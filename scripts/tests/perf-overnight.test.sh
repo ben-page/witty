@@ -1,0 +1,201 @@
+#!/usr/bin/env bash
+# Tests for scripts/perf-overnight.sh against throwaway repos in a temp directory, with stub scripts and binaries.
+# Run: bash scripts/tests/perf-overnight.test.sh   (prints PASS/FAIL per test and a total; exits non-zero on any failure)
+#
+# Safety: perf-overnight.sh finds its repository from its own path (a copy in each throwaway repo); every call runs
+# inside the temp directory, and any path that is empty or outside it aborts the run before a git command can touch
+# another repository. Nothing real is measured: the scripts it calls, the release binaries, cargo and the build are
+# stubs that log their calls.
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+cd "$TMP" || exit 99
+export GIT_CEILING_DIRECTORIES="$TMP"
+PASS=0; FAIL=0; FAILED=()
+
+ok()  { PASS=$((PASS+1)); echo "PASS $1"; }
+bad() { FAIL=$((FAIL+1)); FAILED+=("$1"); echo "FAIL $1: $2"; }
+inside() { case "${1:-}" in "$TMP"/?*) ;; *) echo "ABORT: path '${1:-}' is empty or outside $TMP" >&2; exit 99 ;; esac; }
+
+STUBS="$TMP/stubs"; mkdir -p "$STUBS/scripts" "$STUBS/bin" "$STUBS/path"
+# One stub for every script and binary: logs "<name> <args> CALLGRAPH=<v>" to $ORDER_LOG, records whether the
+# inhibitor is alive, and exits with $<NAME>_RC (name upper-cased, '-' and '.' as '_').
+cat > "$STUBS/stub.sh" <<'STUB'
+#!/usr/bin/env bash
+name="$(basename "$0" .sh)"; var="$(tr 'a-z.-' 'A-Z__' <<<"$name")_RC"
+echo "$name $* CALLGRAPH=${CALLGRAPH:-}" >> "$ORDER_LOG"
+if [ -n "${INHIBIT_PID_FILE:-}" ]; then
+  if [ -s "$INHIBIT_PID_FILE" ] && kill -0 "$(cat "$INHIBIT_PID_FILE")" 2>/dev/null; then echo "$name alive" >> "$INHIBIT_LOG"; else echo "$name dead" >> "$INHIBIT_LOG"; fi
+fi
+case "$name" in
+  release-gate)
+    folder="$RG_ROOT/target/gate/rg-stub"; mkdir -p "$folder"
+    echo "release-gate: $folder"
+    if [ "${RG_FAILING:-0}" = 1 ]; then
+      printf '%s\n' 'scrolling   alacritty/jetty= 0.95 (medians) PASS' 'unicode     alacritty/jetty= 0.70 (medians) FAIL' \
+        'dense_cells FAIL (no samples: alacritty=0 jetty=3)' > "$folder/slice.txt"
+    else
+      echo 'scrolling   alacritty/jetty= 0.95 (medians) PASS' > "$folder/slice.txt"
+    fi
+    ;;
+  bench-slice)
+    [ "${SLICE_FAILING:-0}" != 1 ] || echo 'unicode     alacritty/jetty= 0.70 (medians) FAIL'
+    ;;
+esac
+exit "${!var:-0}"
+STUB
+for s in release-gate bench-idle-mem bench-slice perf-latency profile-windowed bench-headless profile-headless bench-ab; do
+  cp "$STUBS/stub.sh" "$STUBS/scripts/$s.sh"
+done
+for b in jetty-drainbench vt-diff cargo; do cp "$STUBS/stub.sh" "$STUBS/bin/$b"; chmod +x "$STUBS/bin/$b"; done
+printf '#!/usr/bin/env bash\ntouch "$BUILD_MARKER"\nexit "${BUILD_RC:-0}"\n' > "$STUBS/build.sh"
+cat > "$STUBS/inhibit.sh" <<'STUB'
+#!/usr/bin/env bash
+echo $$ > "$INHIBIT_PID_FILE"
+exec sleep 1000
+STUB
+# loginctl reports $LOCKED_HINT (default: unlocked).
+printf '#!/usr/bin/env bash\necho "${LOCKED_HINT:-no}"\n' > "$STUBS/path/loginctl"; chmod +x "$STUBS/path/loginctl"
+export PATH="$STUBS/path:$PATH"
+
+setup() {
+  T="$TMP/$1"; R="$T/jetty"; inside "$R"; mkdir -p "$R"
+  git -C "$R" init -q -b main
+  git -C "$R" config user.email t@example.invalid; git -C "$R" config user.name Test
+  cp -r "$HERE/scripts" "$R/"; rm -rf "$R/scripts/tests"
+  echo 'target/' > "$R/.gitignore"
+  git -C "$R" add .gitignore scripts; git -C "$R" commit -q --no-verify -m one
+  SHA="$(git -C "$R" rev-parse HEAD)"
+  ORDER_LOG="$T/order.log"; BUILD_MARKER="$T/built"; : > "$ORDER_LOG"
+  echo "0.10 0.10 0.10" > "$T/load.ok"; echo "9.00 9.00 9.00" > "$T/load.high"
+  echo performance > "$T/governor"; echo 2 > "$T/paranoid"; : > "$T/uinput"
+  export ORDER_LOG BUILD_MARKER RG_ROOT="$R"
+  export PERF_OVERNIGHT_SCRIPTS="$STUBS/scripts" PERF_OVERNIGHT_BIN="$STUBS/bin" PERF_OVERNIGHT_CARGO="$STUBS/bin/cargo"
+  export PERF_OVERNIGHT_BUILD="bash $STUBS/build.sh" PERF_OVERNIGHT_DATA="$T/data" PERF_OVERNIGHT_UINPUT="$T/uinput"
+  export PERF_OVERNIGHT_INHIBIT=none PERF_OVERNIGHT_LOAD_WAIT=0 INHIBIT_PID_FILE="$T/inhibit.pid" INHIBIT_LOG="$T/inhibit.log"
+  export REFRESH_HZ=120 WAYLAND_DISPLAY=wayland-test SWITCH_BASE="$SHA"
+  export LOADAVG_FILE="$T/load.ok" GOVERNOR_FILE="$T/governor" PARANOID_FILE="$T/paranoid"
+  unset ALLOW_NOISY MAX_LOAD LOCKED_HINT BUILD_RC RG_FAILING SLICE_FAILING PERF_OVERNIGHT_SKIP_WINDOWED PERF_OVERNIGHT_SKIP_HEADLESS
+  unset RELEASE_GATE_RC VT_DIFF_RC JETTY_DRAINBENCH_RC BENCH_AB_RC PROFILE_HEADLESS_RC PERF_OVERNIGHT_BASELINE
+}
+# Run the script in R. Sets OUT_TXT, ERR_TXT, rc and RUN (the overnight folder, if any).
+run() {
+  inside "$R"
+  OUT_TXT="$(cd "$R" && bash scripts/perf-overnight.sh "$@" 2>"$T/stderr")"; rc=$?
+  ERR_TXT="$(cat "$T/stderr")"
+  RUN="$(ls -d "$R"/target/gate/overnight-*/ 2>/dev/null | tail -1)"; RUN="${RUN%/}"
+}
+calls() { awk '{ print $1 }' "$ORDER_LOG" | awk '!seen[$0]++' | tr '\n' ' ' | sed 's/ $//'; }
+row() { grep -E "^$1 " <<<"$OUT_TXT"; }
+refused() { [ $rc -eq 2 ] && [ ! -s "$ORDER_LOG" ] && [ ! -e "$BUILD_MARKER" ] && [ ! -e "$R/target/gate" ] && [ -n "$ERR_TXT" ]; }
+
+HEADLESS_ROWS="bench-headless thread-stats profile-headless criterion vt-diff-gate ab-noise ab-switch idle-1 idle-10 idle-30"
+
+t_dry_run_lists_every_step_and_does_nothing() {
+  setup a; run --dry-run
+  local want="release-gate profile-windowed $HEADLESS_ROWS" got
+  got="$(sed -n 's/^  [a-z]* *\([a-z0-9-]*\)$/\1/p' <<<"$OUT_TXT" | tr '\n' ' ' | sed 's/ $//')"
+  [ $rc -eq 0 ] && [ "$got" = "$want" ] && [ ! -s "$ORDER_LOG" ] && [ ! -e "$BUILD_MARKER" ] && [ ! -e "$R/target/gate" ] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc got='$got'"
+}
+t_full_run_in_order_exits_0() {
+  setup b; run
+  local want="release-gate profile-windowed bench-headless jetty-drainbench profile-headless cargo vt-diff bench-ab"
+  [ $rc -eq 0 ] && [ "$(calls)" = "$want" ] && [ -e "$BUILD_MARKER" ] \
+    && [ "$(head -1 <<<"$OUT_TXT")" = "perf-overnight: $RUN" ] && grep -q "sha: $SHA" "$RUN/env.txt" \
+    && row release-gate | grep -q '^release-gate PASS ' && [ "$(grep -cE '^[a-z0-9-]+ (PASS|DONE) ' <<<"$OUT_TXT")" = 12 ] \
+    && [ -s "$RUN/summary.txt" ] && grep -q '^release-gate folder: ' "$RUN/summary.txt" && [ -e "$RUN/03-bench-headless.txt" ] \
+    && grep -q "^bench-ab HEAD " "$ORDER_LOG" && grep -q "^bench-ab $SHA " "$ORDER_LOG" \
+    && [ "$(grep -c -- '--idle 30 --services' "$ORDER_LOG")" = 9 ] && grep -q -- '--terminals 30' "$ORDER_LOG" \
+    && grep -q -- "--runs 5 --thread-stats $T/data" "$ORDER_LOG" && grep -q '^vt-diff gate' "$ORDER_LOG" && grep -q '^vt-diff bench' "$ORDER_LOG" \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc calls='$(calls)' out=$OUT_TXT"
+}
+t_criterion_runs_four_benches_with_the_baseline() {
+  setup c; PERF_OVERNIGHT_BASELINE=night1 run
+  [ "$(grep -c -- '--save-baseline night1' "$ORDER_LOG")" = 4 ] \
+    && grep -q '^cargo bench -p jetty-term --bench pipeline ' "$ORDER_LOG" && grep -q '^cargo bench -p jetty-ui --bench grid_apply ' "$ORDER_LOG" \
+    && grep -q '^cargo bench -p jetty-render --bench prepare ' "$ORDER_LOG" && grep -q '^cargo bench -p vt-diff --bench feed ' "$ORDER_LOG" \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "log=$(cat "$ORDER_LOG")"
+}
+t_failing_slice_cases_are_profiled_and_the_run_exits_1() {
+  setup d; RG_FAILING=1 RELEASE_GATE_RC=1 run
+  local prof; prof="$(sed -n 's/^profile-windowed \([a-z_]*\) .*/\1/p' "$ORDER_LOG" | tr '\n' ' ' | sed 's/ $//')"
+  [ $rc -eq 1 ] && row release-gate | grep -q '^release-gate FAIL ' && [ "$prof" = "scrolling dense_cells unicode" ] \
+    && row idle-30 | grep -q '^idle-30 DONE ' \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc prof='$prof' out=$OUT_TXT"
+}
+t_unfit_window_environment_skips_windowed_but_runs_headless() {
+  setup e; RELEASE_GATE_RC=2 run
+  [ $rc -eq 1 ] && row release-gate | grep -q '^release-gate UNFIT ' && row profile-windowed | grep -q '^profile-windowed NOT RUN skipped' \
+    && ! grep -q '^profile-windowed' "$ORDER_LOG" && row idle-30 | grep -q '^idle-30 DONE ' \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$OUT_TXT"
+}
+t_engine_gate_outcomes() {
+  setup f; VT_DIFF_RC=3 run; local r3="$rc" o3; o3="$(row vt-diff-gate)"
+  setup f2; VT_DIFF_RC=2 run; local o2; o2="$(row vt-diff-gate)"
+  [ "$r3" = 1 ] && grep -q '^vt-diff-gate FAIL ' <<<"$o3" && grep -q '^vt-diff-gate NOT MEASURED ' <<<"$o2" \
+    && row ab-noise | grep -q '^ab-noise DONE ' \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "o3='$o3' o2='$o2'"
+}
+t_a_failing_step_is_an_error_and_the_run_continues() {
+  setup g; BENCH_AB_RC=1 run
+  [ $rc -eq 1 ] && row ab-noise | grep -q '^ab-noise ERROR ' && row ab-switch | grep -q '^ab-switch ERROR ' && row idle-1 | grep -q '^idle-1 DONE ' \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$OUT_TXT"
+}
+t_exit_130_stops_the_run() {
+  setup h; PROFILE_HEADLESS_RC=130 run
+  [ $rc -eq 130 ] && row profile-headless | grep -q 'stopped: exit 130' && row criterion | grep -q '^criterion NOT RUN' \
+    && ! grep -q '^cargo' "$ORDER_LOG" && [ -s "$RUN/summary.txt" ] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$OUT_TXT"
+}
+t_rehearsal_replaces_release_gate_and_says_so() {
+  setup i; echo powersave > "$T/governor"; ALLOW_NOISY=1 SLICE_FAILING=1 run
+  local prof; prof="$(sed -n 's/^profile-windowed \([a-z_]*\) .*/\1/p' "$ORDER_LOG" | tr '\n' ' ' | sed 's/ $//')"
+  [ $rc -eq 0 ] && ! grep -q '^release-gate' "$ORDER_LOG" && grep -q '^bench-idle-mem' "$ORDER_LOG" && grep -q '^bench-slice' "$ORDER_LOG" \
+    && grep -q '^perf-latency' "$ORDER_LOG" && grep -q '^REHEARSAL' <<<"$OUT_TXT" && [ "$prof" = "scrolling unicode" ] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc prof='$prof' out=$OUT_TXT err=$ERR_TXT"
+}
+t_skip_windowed_needs_no_screen() {
+  setup j; REFRESH_HZ= WAYLAND_DISPLAY= LOCKED_HINT=yes PERF_OVERNIGHT_SKIP_WINDOWED=1 run
+  [ $rc -eq 0 ] && ! grep -qE '^(release-gate|profile-windowed)' "$ORDER_LOG" && row idle-30 | grep -q '^idle-30 DONE ' \
+    && ! row release-gate >/dev/null \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$OUT_TXT err=$ERR_TXT"
+}
+t_callgraph_follows_paranoid() {
+  setup k; echo 1 > "$T/paranoid"; run
+  local on; on="$(grep -c '^profile-.* CALLGRAPH=1$' "$ORDER_LOG")"
+  setup k2; run
+  local off; off="$(grep -c '^profile-.* CALLGRAPH=$' "$ORDER_LOG")"
+  [ "$on" = 5 ] && [ "$off" = 5 ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "on=$on off=$off"
+}
+t_inhibitor_held_for_every_step_then_released() {
+  setup l; PERF_OVERNIGHT_INHIBIT="bash $STUBS/inhibit.sh" run
+  local pid; pid="$(cat "$INHIBIT_PID_FILE" 2>/dev/null)"
+  [ $rc -eq 0 ] && [ -s "$INHIBIT_LOG" ] && ! grep -q ' dead$' "$INHIBIT_LOG" && [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$INHIBIT_LOG" 2>/dev/null)"
+}
+t_a_noisy_step_is_marked() {
+  setup m; LOADAVG_FILE="$T/load.high" run
+  row bench-headless | grep -q '(load 9.00)' && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "out=$OUT_TXT"
+}
+t_build_failure_exits_2_before_measuring() {
+  setup n; BUILD_RC=1 run
+  [ $rc -eq 2 ] && [ ! -s "$ORDER_LOG" ] && [ ! -e "$R/target/gate" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc"
+}
+t_refuses_dirty_tree()          { setup o; echo junk > "$R/untracked.txt"; run; refused && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc err=$ERR_TXT"; }
+t_refuses_slow_governor()       { setup p; echo powersave > "$T/governor"; run; refused && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc err=$ERR_TXT"; }
+t_refuses_unset_refresh_hz()    { setup q; REFRESH_HZ= run; refused && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc err=$ERR_TXT"; }
+t_refuses_no_wayland()          { setup r; WAYLAND_DISPLAY= run; refused && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc err=$ERR_TXT"; }
+t_refuses_unwritable_uinput()   { setup s; PERF_OVERNIGHT_UINPUT="$T/missing" run; refused && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc err=$ERR_TXT"; }
+t_refuses_locked_screen()       { setup t; LOCKED_HINT=yes run; refused && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc err=$ERR_TXT"; }
+t_refuses_bad_switch_base()     { setup u; SWITCH_BASE=0000000 run; refused && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc err=$ERR_TXT"; }
+t_refuses_unknown_argument()    { setup v; run --bogus; refused && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc err=$ERR_TXT"; }
+t_refuses_other_checkout() {
+  setup w; local other="$T/other"; inside "$other"; mkdir -p "$other"; git -C "$other" init -q -b main
+  OUT_TXT="$(cd "$other" && bash "$R/scripts/perf-overnight.sh" 2>"$T/stderr")"; rc=$?; ERR_TXT="$(cat "$T/stderr")"
+  refused && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc err=$ERR_TXT"
+}
+
+for t in $(declare -F | awk '{ print $3 }' | grep '^t_'); do "$t"; done
+echo "perf-overnight tests: Passed: $PASS, Failed: $FAIL"
+[ "$FAIL" = 0 ] || { printf '  %s\n' "${FAILED[@]}"; exit 1; }
