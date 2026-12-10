@@ -10,11 +10,11 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use anyhow::bail;
 use jetty_platform::{Stream, connect_at};
+use jetty_protocol::handshake::{ClientHello, client_handshake};
 use jetty_protocol::{
-    AttachTo, ClientMsg, FrameReader, LayoutNode, MAX_HANDSHAKE_FRAME, MAX_SERVER_FRAME,
-    PROTO_VERSION, ServerMsg, WorkspaceView, write_client_msg,
+    AttachTo, ClientEnv, ClientMsg, FrameReader, LayoutNode, MAX_HANDSHAKE_FRAME, MAX_SERVER_FRAME,
+    SUPPORTED_PROTOS, ServerMsg, WorkspaceView, write_client_msg,
 };
 
 use crate::waits::{Seen, Waiter};
@@ -49,58 +49,21 @@ impl Client {
     pub fn connect(sock: &Path, hz: f32, timeout: Duration) -> anyhow::Result<Self> {
         let stream = Arc::new(connect_at(sock)?);
         let write_lock = Arc::new(Mutex::new(()));
-        send_on(
-            &stream,
-            &write_lock,
-            &ClientMsg::Hello {
-                proto: PROTO_VERSION,
-                client_version: "drainbench".into(),
-            },
-        )?;
-        send_on(
-            &stream,
-            &write_lock,
-            &ClientMsg::Attach {
-                to: AttachTo::Default,
-                launch: None,
-                env: Box::default(),
-            },
-        )?;
         let mut reader =
             FrameReader::with_limit(SharedStream(Arc::clone(&stream)), MAX_HANDSHAKE_FRAME);
-        match reader.read_msg::<ServerMsg>()? {
-            Some(ServerMsg::Welcome { .. }) => {}
-            other @ (None
-            | Some(
-                ServerMsg::Incompatible { .. }
-                | ServerMsg::Workspace(_)
-                | ServerMsg::TermUpdate(_)
-                | ServerMsg::SelectedText { .. }
-                | ServerMsg::ClosedSessions(_)
-                | ServerMsg::ForegroundBusy { .. }
-                | ServerMsg::Notice { .. }
-                | ServerMsg::WindowClosed
-                | ServerMsg::OpenWindow { .. }
-                | ServerMsg::TabDropOffered { .. }
-                | ServerMsg::Workspaces(_)
-                | ServerMsg::RepoOffer { .. }
-                | ServerMsg::Activity { .. }
-                | ServerMsg::ActivityOutput { .. }
-                | ServerMsg::ConsentRequest(_)
-                | ServerMsg::TerminalNotification(_)
-                | ServerMsg::Overview(_)
-                | ServerMsg::Raise { .. }
-                | ServerMsg::OpenOverview { .. }
-                | ServerMsg::OverviewRequest(_)
-                | ServerMsg::Span { .. }
-                | ServerMsg::SearchResult { .. }
-                | ServerMsg::NeedsYou { .. }
-                | ServerMsg::SearchMatches { .. }
-                | ServerMsg::SizeReleased { .. }
-                | ServerMsg::HandedOff
-                | ServerMsg::Link { .. },
-            )) => bail!("expected Welcome, got {other:?}"),
-        }
+        let hello = ClientHello {
+            client_version: "drainbench".into(),
+            attach: AttachTo::Default,
+            launch: None,
+            env: ClientEnv::default(),
+        };
+        client_handshake(
+            |m| send_on(&stream, &write_lock, m),
+            || reader.read_msg::<ServerMsg>(),
+            hello,
+            SUPPORTED_PROTOS,
+        )?;
+        // Welcomed: the answer was read as a handshake frame, the rest under the server's cap.
         reader.set_limit(MAX_SERVER_FRAME);
         send_on(&stream, &write_lock, &ClientMsg::Pace { refresh_hz: hz })?;
         let (tx, seen) = mpsc::channel();

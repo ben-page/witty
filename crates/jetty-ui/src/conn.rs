@@ -3,14 +3,16 @@
 //!
 //! # Threads and the send path
 //!
-//! A [`Connection`] runs two threads. The reader pulls messages with
-//! `recv_timeout`, validates them, queues them for the UI and calls the
-//! repaint callback. The writer drains an unbounded queue of outgoing
-//! messages. [`Connection::send`] only pushes onto that queue, so the UI
-//! thread never waits for the socket, even when the server is slow to read.
-//! The cost is that a stalled server lets the queue grow; input is small and
-//! the server is the user's own process, so this is accepted over dropping
-//! keystrokes.
+//! A [`Connection`] runs two threads. The reader first runs the handshake
+//! ([`client_handshake`]: `Hello`, `Attach`, then the server's answer), then
+//! pulls messages with `recv_timeout`, validates them, queues them for the UI
+//! and calls the repaint callback. The writer drains an unbounded queue of
+//! outgoing messages once the handshake succeeded, so what a window queued
+//! before `Welcome` follows `Attach`, in order. [`Connection::send`] only
+//! pushes onto that queue, so the UI thread never waits for the socket, even
+//! when the server is slow to read. The cost is that a stalled server lets the
+//! queue grow; input is small and the server is the user's own process, so
+//! this is accepted over dropping keystrokes.
 //!
 //! Both halves share one [`Transport`] (`&self` methods), which is what lets
 //! a send go out while the reader is blocked waiting: with a single `&mut`
@@ -25,14 +27,15 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crossbeam_channel::{Receiver, Sender, unbounded};
+use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 use jetty_platform::{
     PidFd, PlatformError, Signal, Stream, peer_is_us, peer_pid, process_name, set_read_timeout,
     shutdown_stream,
 };
+use jetty_protocol::handshake::{ClientHello, HandshakeError, client_handshake};
 use jetty_protocol::{
     AttachTo, ClientEnv, ClientMsg, FrameReader, LaunchSpec, MAX_HANDSHAKE_FRAME, MAX_SERVER_FRAME,
-    PROTO_VERSION, SUPPORTED_PROTOS, ServerMsg, accepts, validate_server_msg, write_client_msg,
+    SUPPORTED_PROTOS, ServerMsg, validate_server_msg, write_client_msg,
 };
 
 use crate::latency::FrameStamps;
@@ -48,8 +51,9 @@ pub enum ConnState {
     Incompatible {
         /// The server's version string.
         server_version: String,
-        /// The server's protocol version: lower than [`PROTO_VERSION`] means
-        /// an older server, which the client may stop and replace.
+        /// The server's protocol version: lower than
+        /// [`jetty_protocol::PROTO_VERSION`] means an older server, which the
+        /// client may stop and replace.
         server_proto: u32,
     },
     /// The connection ended without the server saying why: it stopped, it
@@ -143,6 +147,10 @@ pub trait Transport: Send + Sync + 'static {
     /// Ends the connection, waking a blocked `recv_timeout`. Default: nothing.
     fn close(&self) {}
 
+    /// The handshake succeeded: later messages are read under the server's
+    /// frame cap (the answer was read under the handshake's). Default: nothing.
+    fn welcomed(&self) {}
+
     /// Stops the server process: `SIGTERM`, then `SIGKILL` after `grace`.
     /// Default: [`StopError::Unsupported`].
     ///
@@ -222,17 +230,19 @@ impl<T: Transport> Connection<T> {
         &self.attach
     }
 
-    /// Starts the reader and writer threads and queues `Hello`, then
-    /// `Attach { to: attach, launch, env }` (`launch` starts a workspace the
-    /// attach creates; the app passes the default profile; `env` is this client's session variables). `repaint` runs
-    /// after each message or state change (the app passes
-    /// `ctx.request_repaint`).
+    /// Starts the reader and writer threads. The reader runs the handshake:
+    /// `Hello`, then `Attach { to: attach, launch, env }` (`launch` starts a
+    /// workspace the attach creates; the app passes the default profile; `env`
+    /// is this client's session variables), then it waits for `Welcome`.
+    /// `repaint` runs after each message or state change (the app passes
+    /// `ctx.request_repaint`). Messages sent before `Welcome` are queued and
+    /// written after it.
     ///
-    /// `Attach` is queued right behind `Hello`, which only a client that
-    /// speaks one version may do (the server reads `Attach` after it sent
-    /// `Welcome`). ADR-0029's rule: a client that speaks more than one version
-    /// sends nothing after `Hello` until `Welcome` arrives, since the
-    /// negotiated version decides how later messages are encoded.
+    /// `Attach` goes right behind `Hello`, which only a client that speaks one
+    /// version may do (the server reads `Attach` after it sent `Welcome`).
+    /// ADR-0029's rule: a client that speaks more than one version sends
+    /// nothing after `Hello` until `Welcome` arrives, since the negotiated
+    /// version decides how later messages are encoded.
     ///
     /// # Errors
     /// A thread could not be started.
@@ -274,17 +284,14 @@ impl<T: Transport> Connection<T> {
         });
         let (out, out_rx) = unbounded::<ClientMsg>();
         let (in_tx, incoming) = unbounded::<ServerMsg>();
-        let hello = ClientMsg::Hello {
-            proto: PROTO_VERSION,
+        // The reader sends once when the handshake succeeded; it drops the sender unsent when it did not.
+        let (welcomed_tx, welcomed_rx) = bounded::<()>(1);
+        let hello = ClientHello {
             client_version: env!("CARGO_PKG_VERSION").into(),
-        };
-        // Cannot fail: the receiver is alive.
-        let _ = out.send(hello);
-        let _ = out.send(ClientMsg::Attach {
-            to: attach.clone(),
+            attach: attach.clone(),
             launch,
-            env: Box::new(env),
-        });
+            env,
+        };
         let repaint = Arc::new(Repaint(Mutex::new(repaint)));
         {
             let (t, s, r) = (
@@ -294,13 +301,13 @@ impl<T: Transport> Connection<T> {
             );
             thread::Builder::new()
                 .name("jetty-conn-read".into())
-                .spawn(move || read_loop(&*t, &s, &in_tx, &r, &trace))?;
+                .spawn(move || read_loop(&*t, &s, hello, welcomed_tx, &in_tx, &r, &trace))?;
         }
         {
             let (t, s) = (Arc::clone(&transport), Arc::clone(&shared));
             thread::Builder::new()
                 .name("jetty-conn-write".into())
-                .spawn(move || write_loop(&*t, &s, &out_rx))?;
+                .spawn(move || write_loop(&*t, &s, &welcomed_rx, &out_rx))?;
         }
         Ok(Self {
             transport,
@@ -380,17 +387,91 @@ enum Next {
     Stop,
 }
 
-/// Reads until the connection ends, however it ends, then closes the
-/// transport: the writer stops, and nothing is sent to a dead connection.
+/// Runs the handshake, then (once welcomed, after telling the writer through
+/// `welcomed`) reads until the connection ends, however it ends; then closes
+/// the transport: the writer stops, and nothing is sent to a dead connection.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the reader owns `welcomed`: dropping it when it returns ends a writer still waiting on it"
+)]
 fn read_loop<T: Transport>(
     t: &T,
     shared: &Shared,
+    hello: ClientHello,
+    welcomed: Sender<()>,
     incoming: &Sender<ServerMsg>,
     repaint: &Repaint,
     trace: &FrameStamps,
 ) {
-    read_until_end(t, shared, incoming, repaint, trace);
+    let ok = handshake(t, shared, hello, SUPPORTED_PROTOS);
+    if !shared.stop.load(Ordering::SeqCst) {
+        repaint.call();
+    }
+    if ok {
+        // Cannot fail while the writer waits; a writer already gone needs nothing.
+        let _ = welcomed.send(());
+        read_until_end(t, shared, incoming, repaint, trace);
+    }
     t.close();
+}
+
+/// Runs [`client_handshake`] over `t` and records its outcome in `shared`:
+/// `Ready` at the negotiated version, `Incompatible`, or `ServerGone` (a
+/// hang-up, an invalid answer, anything but `Welcome`). Returns whether the
+/// server welcomed this client.
+///
+/// The wait for the answer checks `shared.stop` every [`POLL`], as the read
+/// loop does, so a connection dropped while it waits ends it (the drop also
+/// closes the transport, which wakes a blocked read or write); a dropped
+/// connection's outcome is not recorded.
+fn handshake<T: Transport>(t: &T, shared: &Shared, hello: ClientHello, supported: &[u32]) -> bool {
+    let recv = || {
+        while !shared.stop.load(Ordering::SeqCst) {
+            match t.recv_timeout(POLL) {
+                Ok(None) => {}
+                Ok(Some(msg)) => {
+                    if let Err(e) = validate_server_msg(&msg) {
+                        tracing::warn!(error = %e, "invalid message from server; treating it as gone");
+                        return Err(io::Error::new(io::ErrorKind::InvalidData, e));
+                    }
+                    return Ok(Some(msg));
+                }
+                Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
+                Err(e) => return Err(e),
+            }
+        }
+        Err(io::Error::new(
+            io::ErrorKind::Interrupted,
+            "the connection was dropped",
+        ))
+    };
+    let outcome = client_handshake(|m| t.send(m), recv, hello, supported);
+    if shared.stop.load(Ordering::SeqCst) {
+        return false;
+    }
+    match outcome {
+        Ok(welcomed) => {
+            t.welcomed();
+            shared.proto.store(welcomed.proto, Ordering::SeqCst);
+            *lock(&shared.state) = ConnState::Ready;
+            true
+        }
+        Err(HandshakeError::Incompatible {
+            server_proto,
+            server_version,
+        }) => {
+            shared.end_with(ConnState::Incompatible {
+                server_version,
+                server_proto,
+            });
+            false
+        }
+        Err(e @ (HandshakeError::NotWelcome | HandshakeError::HungUp | HandshakeError::Io(_))) => {
+            tracing::debug!(error = %e, "handshake failed");
+            shared.end_with(ConnState::ServerGone);
+            false
+        }
+    }
 }
 
 fn read_until_end<T: Transport>(
@@ -409,7 +490,7 @@ fn read_until_end<T: Transport>(
                 {
                     trace.received(u.seq, jetty_platform::monotonic_ns());
                 }
-                let next = handle(msg, shared, incoming, SUPPORTED_PROTOS);
+                let next = handle(msg, shared, incoming);
                 repaint.call();
                 if matches!(next, Next::Stop) {
                     return;
@@ -425,47 +506,19 @@ fn read_until_end<T: Transport>(
     }
 }
 
-/// Applies one server message: validation, handshake, `WindowClosed`, or
-/// delivery to the UI.
-fn handle(
-    msg: ServerMsg,
-    shared: &Shared,
-    incoming: &Sender<ServerMsg>,
-    supported: &[u32],
-) -> Next {
+/// Applies one server message after the handshake: validation,
+/// `WindowClosed`, `HandedOff`, or delivery to the UI.
+fn handle(msg: ServerMsg, shared: &Shared, incoming: &Sender<ServerMsg>) -> Next {
     if let Err(e) = validate_server_msg(&msg) {
         tracing::warn!(error = %e, "invalid message from server; treating it as gone");
         shared.end_with(ConnState::ServerGone);
         return Next::Stop;
     }
     match msg {
-        ServerMsg::Welcome {
-            proto,
-            server_version,
-        } => {
-            if accepts(supported, proto) {
-                let mut cur = lock(&shared.state);
-                if *cur == ConnState::Connecting {
-                    shared.proto.store(proto, Ordering::SeqCst);
-                    *cur = ConnState::Ready;
-                }
-                Next::Continue
-            } else {
-                shared.end_with(ConnState::Incompatible {
-                    server_version: server_version.into_string(),
-                    server_proto: proto,
-                });
-                Next::Stop
-            }
-        }
-        ServerMsg::Incompatible {
-            server_version,
-            server_proto,
-        } => {
-            shared.end_with(ConnState::Incompatible {
-                server_version: server_version.into_string(),
-                server_proto,
-            });
+        // The handshake's answers come once, before this loop: another is out of order.
+        ServerMsg::Welcome { .. } | ServerMsg::Incompatible { .. } => {
+            tracing::warn!("a handshake answer after the handshake; treating the server as gone");
+            shared.end_with(ConnState::ServerGone);
             Next::Stop
         }
         ServerMsg::WindowClosed => {
@@ -517,7 +570,19 @@ fn handle(
 /// It stops once the connection is no longer connecting or ready (the reader
 /// ended): queued messages are not written. Returning drops the queue's
 /// receiver: later sends are discarded.
-fn write_loop<T: Transport>(t: &T, shared: &Shared, outgoing: &Receiver<ClientMsg>) {
+///
+/// It writes nothing until the reader's handshake succeeded (`welcomed`); a
+/// handshake that failed, or a connection dropped first, drops `welcomed`
+/// unsent and the writer returns.
+fn write_loop<T: Transport>(
+    t: &T,
+    shared: &Shared,
+    welcomed: &Receiver<()>,
+    outgoing: &Receiver<ClientMsg>,
+) {
+    if welcomed.recv().is_err() {
+        return;
+    }
     for msg in outgoing {
         if !shared.live() {
             return;
@@ -619,7 +684,7 @@ impl SocketTransport {
         };
         let stream = Arc::new(stream);
         Self {
-            // The first frame is the handshake's answer; `recv_timeout` raises the limit once `Welcome` arrives.
+            // The first frame is the handshake's answer; `welcomed` raises the limit once the handshake succeeded.
             reader: Mutex::new(FrameReader::with_limit(
                 SharedStream(Arc::clone(&stream)),
                 MAX_HANDSHAKE_FRAME,
@@ -642,12 +707,7 @@ impl Transport for SocketTransport {
         set_read_timeout(&self.stream, Some(d.max(Duration::from_millis(1))))?;
         let mut reader = lock(&self.reader);
         match reader.read_msg::<ServerMsg>() {
-            Ok(Some(m)) => {
-                if matches!(m, ServerMsg::Welcome { .. }) {
-                    reader.set_limit(MAX_SERVER_FRAME);
-                }
-                Ok(Some(m))
-            }
+            Ok(m @ Some(_)) => Ok(m),
             Ok(None) => Err(io::ErrorKind::UnexpectedEof.into()),
             Err(e)
                 if matches!(
@@ -663,6 +723,10 @@ impl Transport for SocketTransport {
 
     fn close(&self) {
         let _ = shutdown_stream(&self.stream);
+    }
+
+    fn welcomed(&self) {
+        lock(&self.reader).set_limit(MAX_SERVER_FRAME);
     }
 
     fn stop_server(&self, grace: Duration) -> Result<(), StopError> {
@@ -752,7 +816,7 @@ fn retry_connect(path: &Path, wait: Duration) -> Result<Stream, UiError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jetty_protocol::write_msg;
+    use jetty_protocol::{PROTO_VERSION, write_msg};
     use std::collections::VecDeque;
     use std::sync::atomic::AtomicUsize;
 
@@ -763,17 +827,19 @@ mod tests {
         script: Mutex<Script>,
         sent: Arc<Mutex<Vec<ClientMsg>>>,
         send_delay: Duration,
-        /// Every send fails with `BrokenPipe`.
-        send_fails: bool,
+        /// How many sends succeed; every later one fails with `BrokenPipe`.
+        sends_ok: AtomicUsize,
+        /// How many sends failed.
+        failed_sends: AtomicUsize,
         /// Wait this long before each receive.
         recv_delay: Duration,
         /// How many times `close` was called.
         closes: AtomicUsize,
-        /// Each send waits until the test opens this.
-        send_gate: Option<Gate>,
+        /// Each receive waits until the test opens this.
+        recv_gate: Option<Gate>,
     }
 
-    /// A gate sends wait on until the test opens it.
+    /// A gate receives wait on until the test opens it.
     #[derive(Default)]
     struct Gate {
         open: Mutex<bool>,
@@ -801,10 +867,11 @@ mod tests {
                 script: Mutex::new(script.into()),
                 sent: Arc::clone(&sent),
                 send_delay: Duration::ZERO,
-                send_fails: false,
+                sends_ok: AtomicUsize::new(usize::MAX),
+                failed_sends: AtomicUsize::new(0),
                 recv_delay: Duration::ZERO,
                 closes: AtomicUsize::new(0),
-                send_gate: None,
+                recv_gate: None,
             };
             (fake, sent)
         }
@@ -813,10 +880,12 @@ mod tests {
     impl Transport for Fake {
         fn send(&self, m: &ClientMsg) -> io::Result<()> {
             thread::sleep(self.send_delay);
-            if let Some(gate) = &self.send_gate {
-                gate.wait();
-            }
-            if self.send_fails {
+            if self
+                .sends_ok
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                .is_err()
+            {
+                self.failed_sends.fetch_add(1, Ordering::SeqCst);
                 return Err(io::ErrorKind::BrokenPipe.into());
             }
             lock(&self.sent).push(m.clone());
@@ -825,6 +894,9 @@ mod tests {
 
         fn recv_timeout(&self, d: Duration) -> io::Result<Option<ServerMsg>> {
             thread::sleep(self.recv_delay);
+            if let Some(gate) = &self.recv_gate {
+                gate.wait();
+            }
             let next = lock(&self.script).pop_front();
             next.unwrap_or_else(|| {
                 thread::sleep(d.min(Duration::from_millis(5)));
@@ -911,16 +983,89 @@ mod tests {
         assert!(matches!(sent[2], ClientMsg::Pace { .. }));
     }
 
+    /// A window queues messages before `Welcome` arrives: none is written before it, and then they follow `Attach`,
+    /// in order.
+    #[test]
+    fn messages_queued_before_welcome_follow_attach_in_order() {
+        let (mut fake, _) = Fake::new(vec![Ok(Some(welcome()))]);
+        fake.recv_gate = Some(Gate::default());
+        let fake = Arc::new(fake);
+        let c = Connection::new(
+            Shared2(Arc::clone(&fake)),
+            AttachTo::Default,
+            None,
+            ClientEnv::default(),
+            no_repaint(),
+        )
+        .unwrap();
+        let (first, second) = (
+            ClientMsg::Pace { refresh_hz: 30.0 },
+            ClientMsg::Pace { refresh_hz: 60.0 },
+        );
+        c.send(first.clone());
+        c.send(second.clone());
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while lock(&fake.sent).len() < 2 {
+            assert!(Instant::now() < deadline, "Hello and Attach were not sent");
+            thread::sleep(Duration::from_millis(2));
+        }
+        // Time for a writer that did not wait to write what was queued.
+        thread::sleep(Duration::from_millis(30));
+        {
+            let sent = lock(&fake.sent);
+            assert!(
+                matches!(
+                    sent.as_slice(),
+                    [ClientMsg::Hello { .. }, ClientMsg::Attach { .. }]
+                ),
+                "nothing is written before Welcome: {sent:?}"
+            );
+        }
+        assert_eq!(c.state(), ConnState::Connecting);
+        fake.recv_gate.as_ref().expect("the gate is set").open();
+        wait_for(&c, "Ready", |s| *s == ConnState::Ready);
+        while lock(&fake.sent).len() < 4 {
+            assert!(
+                Instant::now() < deadline,
+                "the queued messages were not sent"
+            );
+            thread::sleep(Duration::from_millis(2));
+        }
+        let sent = lock(&fake.sent);
+        assert!(
+            matches!(
+                sent.as_slice(),
+                [ClientMsg::Hello { .. }, ClientMsg::Attach { .. }, a, b]
+                    if *a == first && *b == second
+            ),
+            "{sent:?}"
+        );
+    }
+
+    fn test_hello() -> ClientHello {
+        ClientHello {
+            client_version: "0.1.0".into(),
+            attach: AttachTo::Default,
+            launch: None,
+            env: ClientEnv::default(),
+        }
+    }
+
     #[test]
     fn welcome_at_a_supported_older_version_is_accepted() {
         let shared = Shared::new();
-        let (tx, _rx) = unbounded();
         let older = PROTO_VERSION - 3;
         let msg = ServerMsg::Welcome {
             proto: older,
             server_version: "0.9.0".into(),
         };
-        handle(msg, &shared, &tx, &[PROTO_VERSION, older]);
+        let (fake, _) = Fake::new(vec![Ok(Some(msg))]);
+        assert!(handshake(
+            &fake,
+            &shared,
+            test_hello(),
+            &[PROTO_VERSION, older]
+        ));
         assert_eq!(*lock(&shared.state), ConnState::Ready);
         assert_eq!(shared.proto(), Some(older));
     }
@@ -928,17 +1073,75 @@ mod tests {
     #[test]
     fn welcome_at_an_unsupported_version_is_incompatible() {
         let shared = Shared::new();
-        let (tx, _rx) = unbounded();
         let msg = ServerMsg::Welcome {
             proto: PROTO_VERSION - 1,
             server_version: "0.9.0".into(),
         };
-        handle(msg, &shared, &tx, &[PROTO_VERSION]);
+        let (fake, _) = Fake::new(vec![Ok(Some(msg))]);
+        assert!(!handshake(&fake, &shared, test_hello(), &[PROTO_VERSION]));
         assert!(matches!(
             *lock(&shared.state),
             ConnState::Incompatible { .. }
         ));
         assert_eq!(shared.proto(), None);
+    }
+
+    /// The server refused and closed before `Attach` was written: the window
+    /// shows the refusal, not a hang-up.
+    #[test]
+    fn a_refusal_behind_a_failed_write_is_incompatible() {
+        let msg = ServerMsg::Incompatible {
+            server_proto: PROTO_VERSION + 1,
+            server_version: "9.9.9".into(),
+        };
+        let (fake, _) = Fake::new(vec![Ok(Some(msg)), eof()]);
+        fake.sends_ok.store(1, Ordering::SeqCst);
+        let c = Connection::new(
+            fake,
+            AttachTo::Default,
+            None,
+            ClientEnv::default(),
+            no_repaint(),
+        )
+        .unwrap();
+        wait_for(&c, "Incompatible", |s| {
+            matches!(s, ConnState::Incompatible { .. })
+        });
+        assert_eq!(
+            c.state(),
+            ConnState::Incompatible {
+                server_version: "9.9.9".into(),
+                server_proto: PROTO_VERSION + 1,
+            }
+        );
+    }
+
+    /// A message before `Welcome`, and a second handshake answer after it,
+    /// end the connection as the server gone.
+    #[test]
+    fn a_handshake_out_of_order_is_server_gone() {
+        let (fake, _) = Fake::new(vec![Ok(Some(notice("early"))), Ok(Some(welcome()))]);
+        let c = Connection::new(
+            fake,
+            AttachTo::Default,
+            None,
+            ClientEnv::default(),
+            no_repaint(),
+        )
+        .unwrap();
+        wait_for(&c, "ServerGone", |s| *s == ConnState::ServerGone);
+        assert_eq!(c.try_iter().count(), 0, "nothing reaches the UI");
+
+        let (fake, _) = Fake::new(vec![Ok(Some(welcome())), Ok(Some(welcome()))]);
+        let c = Connection::new(
+            fake,
+            AttachTo::Default,
+            None,
+            ClientEnv::default(),
+            no_repaint(),
+        )
+        .unwrap();
+        wait_for(&c, "ServerGone", |s| *s == ConnState::ServerGone);
     }
 
     #[test]
@@ -1292,20 +1495,28 @@ mod tests {
 
     #[test]
     fn write_error_does_not_preempt_window_closed() {
-        // The server wrote WindowClosed and hung up; our send hits a broken
-        // pipe before the reader gets to the buffered message.
+        // The server wrote WindowClosed and hung up; our send (after the
+        // handshake's two) hits a broken pipe before the reader gets to the
+        // buffered message.
         let (mut fake, _) = Fake::new(vec![Ok(Some(welcome())), Ok(Some(ServerMsg::WindowClosed))]);
-        fake.send_fails = true;
+        fake.sends_ok = AtomicUsize::new(2);
         fake.recv_delay = Duration::from_millis(100);
+        let fake = Arc::new(fake);
         let c = Connection::new(
-            fake,
+            Shared2(Arc::clone(&fake)),
             AttachTo::Default,
             None,
             ClientEnv::default(),
             no_repaint(),
         )
         .unwrap();
-        thread::sleep(Duration::from_millis(50));
+        c.send(ClientMsg::Pace { refresh_hz: 60.0 });
+        wait_for(&c, "Ready", |s| *s == ConnState::Ready);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while fake.failed_sends.load(Ordering::SeqCst) == 0 {
+            assert!(Instant::now() < deadline, "the writer's send did not fail");
+            thread::sleep(Duration::from_millis(2));
+        }
         assert_ne!(c.state(), ConnState::ServerGone, "writer must not classify");
         wait_for(&c, "Closed", |s| *s == ConnState::Closed);
     }
@@ -1313,7 +1524,7 @@ mod tests {
     #[test]
     fn write_error_then_eof_is_server_gone() {
         let (mut fake, _) = Fake::new(vec![Ok(Some(welcome())), eof()]);
-        fake.send_fails = true;
+        fake.sends_ok = AtomicUsize::new(0);
         fake.recv_delay = Duration::from_millis(50);
         let c = Connection::new(
             fake,
@@ -1365,12 +1576,7 @@ mod tests {
             ("decode error", decode_error()),
         ];
         for (what, ending) in cases {
-            // `Hello` and `Attach` are queued when the reader ends. A send
-            // the writer starts before the reader ended waits until the
-            // transport is closed, so `Attach` meets an ended connection
-            // whatever the threads' timing.
-            let (mut fake, _) = Fake::new(vec![ending]);
-            fake.send_gate = Some(Gate::default());
+            let (fake, _) = Fake::new(vec![ending]);
             let fake = Arc::new(fake);
             let c = Connection::new(
                 Shared2(Arc::clone(&fake)),
@@ -1380,6 +1586,9 @@ mod tests {
                 no_repaint(),
             )
             .unwrap();
+            // Queued while connecting, or dropped once the reader ended: never
+            // written either way.
+            c.send(ClientMsg::Pace { refresh_hz: 30.0 });
             wait_for(&c, what, |s| {
                 !matches!(s, ConnState::Connecting | ConnState::Ready)
             });
@@ -1389,7 +1598,6 @@ mod tests {
                 assert!(Instant::now() < deadline, "{what}: transport not closed");
                 thread::sleep(Duration::from_millis(2));
             }
-            fake.send_gate.as_ref().expect("the gate is set").open();
             // The reader and the writer each hold an `Arc` of the transport;
             // only the connection's own is left once both returned.
             while Arc::strong_count(&c.transport) > 1 {
@@ -1398,14 +1606,15 @@ mod tests {
             }
             assert_eq!(fake.closes.load(Ordering::SeqCst), 1, "{what}");
             c.send(ClientMsg::Pace { refresh_hz: 60.0 });
-            // `Hello` may have been written before the reader ended; the
-            // queued `Attach` and the later `Pace` must not be.
+            // The handshake wrote `Hello` and `Attach` before it read the
+            // answer; nothing queued, before or after the end, is written.
+            let sent = lock(&fake.sent);
             assert!(
-                lock(&fake.sent)
-                    .iter()
-                    .all(|m| matches!(m, ClientMsg::Hello { .. })),
-                "{what}: nothing after the end is written; sent {:?}",
-                lock(&fake.sent)
+                matches!(
+                    sent.as_slice(),
+                    [ClientMsg::Hello { .. }, ClientMsg::Attach { .. }]
+                ),
+                "{what}: nothing after the end is written; sent {sent:?}"
             );
         }
     }

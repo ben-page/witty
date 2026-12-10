@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use crossbeam_channel::RecvTimeoutError;
 use jetty_platform::{accept, connect_at, listen_at, runtime_dir_in, socket_path_in};
-use jetty_protocol::{ClientEnv, write_msg};
+use jetty_protocol::{PROTO_VERSION, write_msg};
 
 /// Every wait: long enough never to fire on a loaded machine.
 const WAIT: Duration = Duration::from_secs(10);
