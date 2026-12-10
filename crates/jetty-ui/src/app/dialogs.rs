@@ -1787,7 +1787,10 @@ mod tests {
                 cwd_from: Some(super::super::test_support::term(1)),
                 name: name.map(WireName::cut),
             },
-            launch: app.profiles.default_launch(&app.settings),
+            launch: app
+                .profiles
+                .default_launch(&app.settings)
+                .expect("within the caps"),
         };
 
         // Switcher mode: Enter in the field creates it here, named.

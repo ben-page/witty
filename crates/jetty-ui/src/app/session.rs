@@ -69,13 +69,25 @@ impl ClientApp {
         }
     }
 
+    /// The default profile's launch for a reconnect; a launch refused at a wire cap is said so and left out (the
+    /// reconnect goes on: the server starts the shell if it makes a workspace).
+    fn reconnect_launch(&mut self) -> Option<LaunchSpec> {
+        self.profiles
+            .default_launch(&self.settings)
+            .unwrap_or_else(|e| {
+                self.show_notice(super::not_launched(&e));
+                None
+            })
+    }
+
     /// Starts the server if needed and connects again, forgetting the old
     /// session's state.
     pub(super) fn restart(&mut self) {
+        let launch = self.reconnect_launch();
         let rx = spawn_connect(
             &self.start_server,
             AttachTo::Default,
-            self.profiles.default_launch(&self.settings),
+            launch,
             self.client_env.clone(),
             &self.ctx,
             &self.trace,
@@ -94,7 +106,7 @@ impl ClientApp {
             self.link = link;
             return;
         };
-        let launch = self.profiles.default_launch(&self.settings);
+        let launch = self.reconnect_launch();
         let rx = spawn_restart(
             conn,
             &self.start_server,

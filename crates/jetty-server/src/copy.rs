@@ -35,7 +35,7 @@ mod tests {
         let (m, n) = selected_text_reply("x".repeat(MAX_SELECTION_BYTES), MAX_SELECTION_BYTES);
         assert_eq!(n, None);
         let mut sink = std::io::sink();
-        jetty_protocol::write_msg(&mut sink, &m).expect("frames under MAX_FRAME");
+        jetty_protocol::write_msg(&mut sink, &m).expect("frames under MAX_SERVER_FRAME");
     }
 
     #[test]

@@ -194,7 +194,8 @@ impl<'de, T: Deserialize<'de>, const MAX: usize> Visitor<'de> for ListVisitor<T,
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
-        // postcard gives no hint when the claimed length is over the bytes left; then the count below stops it.
+        // postcard gives no hint when the claimed length is over the bytes left; then the count below stops it: a
+        // refusal at element `MAX + 1` when the frame holds that many, else the frame ends first (malformed).
         let hint = seq.size_hint().unwrap_or(0);
         if hint > MAX {
             return Err(refusal(too_large("list", MAX, hint)));

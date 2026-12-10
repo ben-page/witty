@@ -162,11 +162,11 @@ text_common!(WireChars<const MAX: usize>);
 /// It is built with `try_new` (or `cut`), never by `.into()`, so nothing cuts a payload by accident (only a
 /// [`WireVersion`] converts from a literal):
 ///
-/// ```compile_fail
+/// ```compile_fail,E0277
 /// let paste: jetty_protocol::WireText<{ jetty_protocol::MAX_PASTE }> = "text".into();
 /// ```
 ///
-/// ```compile_fail
+/// ```compile_fail,E0277
 /// // The key text's cap equals the version's (64 bytes): still no conversion.
 /// let key: jetty_protocol::WireText<{ jetty_protocol::MAX_KEY_TEXT }> = "a".into();
 /// ```

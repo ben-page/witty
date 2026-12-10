@@ -121,8 +121,8 @@ use jetty_core::{ClientState, ClientStateStore};
 use jetty_platform::{Desktop, KeyTap, NoKeyTap};
 use jetty_preview::FileReader;
 use jetty_protocol::{
-    AttachTo, ClientEnv, ClientMsg, LaunchSpec, OverviewRequest, ServerMsg, SessionId, SessionView,
-    TabId, TerminalId, WireName, WorkspaceId, WorkspaceView,
+    AttachTo, CapError, ClientEnv, ClientMsg, LaunchSpec, OverviewRequest, ServerMsg, SessionId,
+    SessionView, TabId, TerminalId, WireName, WorkspaceId, WorkspaceView,
 };
 use jetty_render::{PaintStamp, RenderResources, RenderShared, ViewKey};
 
@@ -279,9 +279,19 @@ pub struct AppOptions {
 /// `first_profile` if there is one, else the default profile's (what a window
 /// opened with these settings starts; a launch's handoff sends it before the
 /// window exists).
-#[must_use]
-pub fn first_launch(settings: &Settings, first_profile: Option<&str>) -> Option<LaunchSpec> {
+///
+/// # Errors
+/// The profile's launch is over a wire cap (refused, never cut; see [`launch_spec`]).
+pub fn first_launch(
+    settings: &Settings,
+    first_profile: Option<&str>,
+) -> Result<Option<LaunchSpec>, CapError> {
     ProfileState::load(settings).first_launch(settings, first_profile)
+}
+
+/// The notice for a launch refused at a wire cap: the wording every UI refusal of a launch uses.
+pub(crate) fn not_launched(e: &CapError) -> String {
+    format!("Not launched: {e}")
 }
 
 /// Window options the app relies on: the wgpu renderer, the app id and icon
@@ -884,6 +894,9 @@ impl ClientApp {
         );
 
         let empty = empty_window::EmptyWindow::new(&opts.attach);
+        // Also for a connection made before the window (a launch's handoff), which sent the same launch: a refusal
+        // is shown once the window is up.
+        let first = profiles.first_launch(s, opts.first_profile.as_deref());
         let (rx, trace) = if let Some(pre) = opts.connection {
             let wake = ctx.clone();
             pre.conn
@@ -894,7 +907,7 @@ impl ClientApp {
             let rx = session::spawn_connect(
                 &opts.start_server,
                 opts.attach,
-                profiles.first_launch(s, opts.first_profile.as_deref()),
+                first.clone().unwrap_or_default(),
                 opts.env.clone(),
                 &ctx,
                 &trace,
@@ -1017,6 +1030,7 @@ impl ClientApp {
             ctx,
         };
         app.take_startup_errors(opts.settings_errors);
+        app.note_refused_launch(first.err().as_ref());
         Ok(app)
     }
 
@@ -1027,6 +1041,17 @@ impl ClientApp {
     fn take_startup_errors(&mut self, errors: Vec<String>) {
         self.notice = notice::startup_notice(&errors);
         self.config_errors = errors;
+    }
+
+    /// Shows that the window's first launch was refused at a wire cap (it started the shell instead), after any
+    /// notice the window opened with.
+    fn note_refused_launch(&mut self, refused: Option<&CapError>) {
+        let Some(e) = refused else { return };
+        let text = match self.notice.take() {
+            Some((before, _)) => format!("{before}\n{}", not_launched(e)),
+            None => not_launched(e),
+        };
+        self.show_notice(text);
     }
 
     /// The connection state; `None` while connecting or after a failure.
@@ -1350,15 +1375,21 @@ impl ProfileState {
     /// The default profile's launch for a workspace this window's attach
     /// creates. No focused terminal: a `Current` folder is left to the
     /// attach's `cwd_from` (New Window) or the server's default.
-    fn default_launch(&self, s: &Settings) -> Option<LaunchSpec> {
+    fn default_launch(&self, s: &Settings) -> Result<Option<LaunchSpec>, CapError> {
         self.first_launch(s, None)
     }
 
     /// The launch for this window's first workspace: the profile named
     /// `first` if there is one, else the default's (an unknown name is
-    /// logged at `warn`). A launch over a wire cap is left out (logged at `warn`): the server then starts the
-    /// user's shell.
-    fn first_launch(&self, s: &Settings, first: Option<&str>) -> Option<LaunchSpec> {
+    /// logged at `warn`); `Ok(None)` with no profile at all.
+    ///
+    /// # Errors
+    /// The profile's launch is over a wire cap ([`launch_spec`]); the caller says so.
+    fn first_launch(
+        &self,
+        s: &Settings,
+        first: Option<&str>,
+    ) -> Result<Option<LaunchSpec>, CapError> {
         let named = first.and_then(|name| {
             let found = s.profiles.iter().find(|p| p.name == name);
             if found.is_none() {
@@ -1368,13 +1399,8 @@ impl ProfileState {
         });
         named
             .or_else(|| s.profiles.get(s.default_profile_index()))
-            .and_then(|p| {
-                launch_spec(p, None, self.home.as_deref(), s.shell_integration.enabled)
-                    .inspect_err(|e| {
-                        tracing::warn!(profile = %p.name, error = %e, "the profile's launch is refused; starting the shell");
-                    })
-                    .ok()
-            })
+            .map(|p| launch_spec(p, None, self.home.as_deref(), s.shell_integration.enabled))
+            .transpose()
     }
 }
 
@@ -1431,16 +1457,51 @@ mod tests {
     fn first_profile_selects_the_launch() {
         let s = Settings::default();
         let state = ProfileState::load(&s);
-        let default = state.default_launch(&s).expect("a default profile");
+        let default = state
+            .default_launch(&s)
+            .expect("within the caps")
+            .expect("a default profile");
         let named = state
             .first_launch(&s, Some("Claude Code here"))
+            .expect("within the caps")
             .expect("a launch");
         assert_eq!(named.profile, "Claude Code here");
         assert_ne!(named.profile, default.profile);
         assert_eq!(
             state.first_launch(&s, Some("No such profile")),
-            Some(default.clone())
+            Ok(Some(default.clone()))
         );
-        assert_eq!(state.first_launch(&s, None), Some(default));
+        assert_eq!(state.first_launch(&s, None), Ok(Some(default)));
+    }
+
+    /// Settings whose default profile starts in `~/x`, and a home that takes the expanded folder over the wire's
+    /// cap: the default launch is refused.
+    pub(super) fn refused_default(app: &mut ClientApp) {
+        let i = app.settings.default_profile_index();
+        app.settings.profiles[i].cwd = jetty_config::ProfileCwd::Fixed("~/x".into());
+        app.profiles.home = Some(format!("/{}", "h".repeat(jetty_protocol::MAX_ARG)));
+    }
+
+    #[test]
+    fn a_refused_first_launch_is_said_once_the_window_is_up() {
+        let mut app = ClientApp::for_test();
+        refused_default(&mut app);
+        let refused = app.profiles.first_launch(&app.settings, None);
+        let e = refused.clone().expect_err("refused");
+        app.note_refused_launch(refused.err().as_ref());
+        assert_eq!(
+            app.notice.as_ref().map(|(t, _)| t.as_str()),
+            Some(not_launched(&e).as_str())
+        );
+        assert!(not_launched(&e).starts_with("Not launched: path is "));
+        // After a notice the window opened with (settings errors), both are said.
+        let mut app = ClientApp::for_test();
+        app.take_startup_errors(vec!["bad key".into()]);
+        let before = app.notice.clone().expect("the settings notice").0;
+        app.note_refused_launch(Some(&e));
+        assert_eq!(
+            app.notice.map(|(t, _)| t),
+            Some(format!("{before}\n{}", not_launched(&e)))
+        );
     }
 }

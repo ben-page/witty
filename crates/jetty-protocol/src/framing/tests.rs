@@ -212,6 +212,8 @@ fn a_claimed_count_over_the_cap_is_refused_early() {
     // A hand-built frame claiming `u32::MAX` arguments, and nothing after the claim. postcard gives no length
     // hint for a claim over the bytes left, so the list counts while it reads and the frame ends first:
     // malformed (the server drops the client), with nothing reserved for the claim and the read buffer as it was.
+    // (Had the frame held `MAX_ARGS + 1` arguments after such a claim, the count would have refused the extra one:
+    // a cap refusal, not a malformed frame.)
     let mut body = launch_head();
     body.extend([0xff, 0xff, 0xff, 0xff, 0x0f]);
     let mut r = reader(frame_of(&body), usize::MAX);

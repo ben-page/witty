@@ -184,9 +184,13 @@ impl ClientApp {
                 profile,
                 name,
             } => {
-                let launch = self
+                let launch = match self
                     .profiles
-                    .first_launch(&self.settings, profile.as_deref());
+                    .first_launch(&self.settings, profile.as_deref())
+                {
+                    Ok(launch) => launch,
+                    Err(e) => return self.show_notice(super::not_launched(&e)),
+                };
                 if let WorkspaceOutcome::Send(msg) =
                     new_workspace(WindowMode::Single, cwd_from, launch, name)
                 {
@@ -546,7 +550,10 @@ mod tests {
                 .is_none(),
             "no window opens"
         );
-        let launch = app.profiles.default_launch(&app.settings);
+        let launch = app
+            .profiles
+            .default_launch(&app.settings)
+            .expect("within the caps");
         assert!(launch.is_some());
         assert_eq!(
             app.take_sent(),
@@ -567,6 +574,43 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_default_launch_says_so_and_sends_nothing() {
+        // Single window mode's New Window (a new workspace here) and New Workspace's Create in each mode.
+        let mut app = app_in(WindowMode::Single);
+        super::super::tests::refused_default(&mut app);
+        app.queue_launch(WindowTarget::NewWorkspace {
+            cwd_from: None,
+            profile: None,
+            name: None,
+        });
+        assert_eq!(
+            app.take_sent(),
+            Vec::<ClientMsg>::new(),
+            "no plain shell instead"
+        );
+        assert!(
+            app.notice
+                .as_ref()
+                .is_some_and(|(t, _)| t.starts_with("Not launched: path is ")),
+            "{:?}",
+            app.notice
+        );
+        for mode in [WindowMode::Window, WindowMode::Switcher, WindowMode::Single] {
+            let mut app = app_in(mode);
+            super::super::tests::refused_default(&mut app);
+            app.start_new_workspace(None);
+            assert_eq!(app.take_sent(), Vec::<ClientMsg>::new(), "{mode:?}");
+            assert!(app.windows.next_launch_for_test(None).is_none(), "{mode:?}");
+            assert!(
+                app.notice
+                    .as_ref()
+                    .is_some_and(|(t, _)| t.starts_with("Not launched: ")),
+                "{mode:?}"
+            );
+        }
+    }
+
+    #[test]
     fn single_mode_new_window_keeps_its_folder_and_profile() {
         let mut app = app_in(WindowMode::Single);
         let name = app.settings.profiles[0].name.clone();
@@ -575,7 +619,10 @@ mod tests {
             profile: Some(name.clone()),
             name: None,
         });
-        let launch = app.profiles.first_launch(&app.settings, Some(&name));
+        let launch = app
+            .profiles
+            .first_launch(&app.settings, Some(&name))
+            .expect("within the caps");
         assert_eq!(
             app.take_sent(),
             vec![ClientMsg::SwitchWorkspace {
@@ -659,7 +706,10 @@ mod tests {
         app.focused = Some(t);
         // New Window's shortcut acts as New Workspace.
         app.run_action(Action::NewWindow);
-        let launch = app.profiles.default_launch(&app.settings);
+        let launch = app
+            .profiles
+            .default_launch(&app.settings)
+            .expect("within the caps");
         assert_eq!(
             app.take_sent(),
             vec![ClientMsg::SwitchWorkspace {

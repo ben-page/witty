@@ -258,8 +258,10 @@ impl ClientApp {
             return;
         }
         let mode = self.settings.workspaces.window_mode;
-        let launch = self.profiles.default_launch(&self.settings);
-        self.carry_out(new_workspace(mode, self.focused, launch, name));
+        match self.profiles.default_launch(&self.settings) {
+            Ok(launch) => self.carry_out(new_workspace(mode, self.focused, launch, name)),
+            Err(e) => self.show_notice(super::not_launched(&e)),
+        }
     }
 
     fn carry_out(&mut self, outcome: WorkspaceOutcome) {
