@@ -45,6 +45,10 @@ pub struct Row {
     wraps: bool,
     marks: MarkKinds,
     extras: Option<Box<Extras>>,
+    /// Where the row starts in its logical line, given by `History` when the row enters history, so that finding a
+    /// held row's start, or the row holding an offset, does not walk the line. It fills padding the other fields
+    /// leave, so it costs no bytes. On a live row it is left over from an earlier time in history and means nothing.
+    history_start: u32,
 }
 
 /// A cell as stored after a write: no row-owned flags carried over.
@@ -60,6 +64,7 @@ impl Row {
             wraps: false,
             marks: MarkKinds::empty(),
             extras: None,
+            history_start: 0,
         }
     }
 
@@ -116,6 +121,16 @@ impl Row {
             .as_ref()
             .and_then(|extras| extras.zero_width.iter().find(|(c, _)| *c == col))
             .map_or("", |(_, marks)| marks.as_str())
+    }
+
+    /// Where a held row starts in its logical line; see `History::row_start`. Meaningless on a live row.
+    pub(in crate::grid) fn history_start(&self) -> u32 {
+        self.history_start
+    }
+
+    /// Records where the row starts in its logical line, as it enters history.
+    pub(in crate::grid) fn set_history_start(&mut self, offset: u32) {
+        self.history_start = offset;
     }
 
     /// The row's text for tests: spacers and zero-width marks skipped, trailing spaces trimmed.
@@ -418,11 +433,13 @@ impl Row {
     /// The row as a state round trip compares it, its cells' styles resolved by `resolve`. A row without extras and
     /// a row with empty extras observe the same; a tab start in the last column is not compared.
     pub(crate) fn observe<S>(&self, resolve: &impl Fn(StyleId) -> S) -> ObservedRow<S> {
+        // `history_start` is `History`'s bookkeeping, not what the row holds: `History` sets it as the row enters.
         let Self {
             cells,
             wraps,
             marks,
             extras,
+            history_start: _,
         } = self;
         let (exit_status, cwd, zero_width) = match extras.as_deref() {
             Some(Extras {

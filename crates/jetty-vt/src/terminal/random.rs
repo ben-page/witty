@@ -128,6 +128,7 @@ fn check_invariants(terminal: &Terminal) {
         offset <= held,
         "the viewport is {offset} rows into a history of {held}"
     );
+    state.viewport.check_anchor(terminal.grid());
 }
 
 /// One thing done to the terminal.

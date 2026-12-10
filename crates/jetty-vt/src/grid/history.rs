@@ -24,9 +24,10 @@ pub(in crate::grid) enum HistoryHit {
 /// Scrollback: a bounded queue of rows, the oldest evicted first.
 ///
 /// History also numbers the logical lines of its grid: every held row has a start (a line number and the offset in
-/// that line), and the start of live row 0 is kept so numbers continue upward after rows are evicted or cleared. The
-/// numbers of held rows never change; a live row's number is derived from the start of live row 0 and the wrap flags
-/// above it, so it can change when a flag does (#314 tracks a line id on live rows).
+/// that line), its offset kept on the row so that finding it does not walk the line, and the start of live row 0 is kept so
+/// numbers continue upward after rows are evicted or cleared. The numbers of held rows never change; a live row's
+/// number is derived from the start of live row 0 and the wrap flags above it, so it can change when a flag does
+/// (#314 tracks a line id on live rows).
 #[derive(Debug)]
 pub struct History {
     rows: VecDeque<Row>,
@@ -74,8 +75,9 @@ impl History {
 
     /// Adds `row` as the newest, numbered as live row 0 was. Returns a row whose buffer the caller can reuse: the
     /// evicted oldest row, or `row` itself when the history keeps nothing.
-    pub(crate) fn push(&mut self, row: Row) -> Option<Row> {
-        let live = self.lines.live().after(&row);
+    pub(crate) fn push(&mut self, mut row: Row) -> Option<Row> {
+        let start = self.lines.live();
+        let live = start.after(&row);
         if self.cap == 0 {
             self.lines.skip(live);
             return Some(row);
@@ -83,6 +85,7 @@ impl History {
         let evicted = self.evict_if_full();
         self.make_room();
         self.lines.push(self.rows.len(), live);
+        row.set_history_start(start.offset);
         self.rows.push_back(row);
         evicted
     }
@@ -93,7 +96,7 @@ impl History {
         }
         let held = self.rows.len();
         let oldest = self.rows.pop_front()?;
-        self.lines.evict_oldest(held, oldest.content_len());
+        self.lines.evict_oldest(held);
         Some(oldest)
     }
 
@@ -156,21 +159,19 @@ impl History {
         self.lines.live()
     }
 
-    /// Where the row `index` places after the oldest starts.
+    /// Where the row `index` places after the oldest starts. The row keeps its offset ([`Row::history_start`]); its
+    /// line is found in O(log lines held), whatever the length of the line.
     pub(in crate::grid) fn row_start(&self, index: usize) -> Option<LineOffset> {
-        let span = self
-            .lines
-            .span_of_row(index, self.rows.len())
-            .filter(|_| index < self.rows.len())?;
-        let before = self.rows.range(span.first..index).map(Row::content_len);
-        let offset = before.fold(span.base, u32::saturating_add);
+        let row = self.rows.get(index)?;
+        let span = self.lines.span_of_row(index, self.rows.len())?;
         Some(LineOffset {
             line: span.line,
-            offset,
+            offset: row.history_start(),
         })
     }
 
-    /// The held row holding `at`: the last row of its line that starts at or before it.
+    /// The held row holding `at`: the last row of its line that starts at or before it, by a binary search of the
+    /// line's rows (their starts never decrease along a line).
     pub(in crate::grid) fn find(&self, at: LineOffset) -> HistoryHit {
         if at >= self.lines.live() {
             return HistoryHit::Later;
@@ -178,19 +179,31 @@ impl History {
         let Some(span) = self.lines.span_of_line(at.line, self.rows.len()) else {
             return HistoryHit::Gone;
         };
-        if at.offset < span.base {
+        let starts_at_or_before = |index: usize| {
+            self.rows
+                .get(index)
+                .is_some_and(|row| row.history_start() <= at.offset)
+        };
+        if !starts_at_or_before(span.first) {
             return HistoryHit::Gone;
         }
-        let mut hit = span.first;
-        let mut start = span.base;
-        for (index, row) in self.rows.range(span.first..span.end).enumerate() {
-            if start > at.offset {
-                break;
+        // The line's first row starts at or before `at`: find the first row after it that starts past `at`.
+        let (mut low, mut high) = (span.first + 1, span.end);
+        while low < high {
+            let middle = low + (high - low) / 2;
+            if starts_at_or_before(middle) {
+                low = middle + 1;
+            } else {
+                high = middle;
             }
-            hit = span.first + index;
-            start = start.saturating_add(row.content_len());
         }
-        HistoryHit::Row(hit)
+        HistoryHit::Row(low - 1)
+    }
+
+    /// A number that changes whenever the held rows, their starts or the live start change: while it is unchanged,
+    /// [`find`](Self::find) and [`row_start`](Self::row_start) give the same answers.
+    pub(crate) fn version(&self) -> u64 {
+        self.lines.version()
     }
 
     /// Removes every held row and returns them oldest first, with where the first starts (or where the live screen
@@ -213,10 +226,18 @@ impl History {
         debug_assert_eq!(rows.len(), starts.len(), "every row needs a start");
         let dropped = rows.len().saturating_sub(self.cap);
         self.rows.clear();
+        let starts = starts.get(dropped..).unwrap_or_default();
         self.rows.reserve_exact(rows.len() - dropped);
-        self.rows.extend(rows.into_iter().skip(dropped));
-        self.lines
-            .rebuild(starts.get(dropped..).unwrap_or_default(), live);
+        self.rows.extend(
+            rows.into_iter()
+                .skip(dropped)
+                .zip(starts)
+                .map(|(mut row, start)| {
+                    row.set_history_start(start.offset);
+                    row
+                }),
+        );
+        self.lines.rebuild(starts, live);
     }
 }
 
@@ -274,6 +295,32 @@ impl Grid {
 
 #[cfg(test)]
 impl History {
+    /// Where the row `index` places after the oldest starts, summed over the rows before it in its line, as
+    /// [`row_start`](Self::row_start) found it before starts were kept: the oracle the kept starts are checked against
+    /// ([`check_invariants`](super::testing::check_invariants)). Only the oldest line can have lost its first rows, so
+    /// only its first held row's kept start is trusted; every other line starts at 0.
+    pub(in crate::grid) fn summed_row_start(&self, index: usize) -> Option<LineOffset> {
+        let span = self.lines.span_of_row(index, self.rows.len())?;
+        let base = if span.first == 0 {
+            self.rows.front()?.history_start()
+        } else {
+            0
+        };
+        let before = self.rows.range(span.first..index).map(Row::content_len);
+        let offset = before.fold(base, u32::saturating_add);
+        Some(LineOffset {
+            line: span.line,
+            offset,
+        })
+    }
+
+    /// Overwrites the kept start of the held row `index`, to show that the checks catch a wrong one.
+    pub(in crate::grid) fn set_start_for_test(&mut self, index: usize, offset: u32) {
+        if let Some(row) = self.rows.get_mut(index) {
+            row.set_history_start(offset);
+        }
+    }
+
     /// Moves the live start, to test offsets near `u32::MAX`.
     pub(in crate::grid) fn set_live_for_test(&mut self, at: LineOffset) {
         self.lines.skip(at);

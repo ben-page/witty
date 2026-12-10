@@ -92,12 +92,22 @@ pub(crate) fn check_invariants_of(grid: &Grid, name: &str) {
         history.len() <= history.cap(),
         "{name}: history holds more than its cap"
     );
+    assert_eq!(
+        history.row_start(history.len()),
+        None,
+        "{name}: history keeps a start past its newest row"
+    );
     let mut next = history.row_start(0);
     for (i, row) in history.iter().enumerate() {
         check_pairs(row, &format!("{name}: history row {i}"));
         let start = history
             .row_start(i)
             .unwrap_or_else(|| panic!("{name}: held row {i} has no start"));
+        assert_eq!(
+            Some(start),
+            history.summed_row_start(i),
+            "{name}: held row {i} does not start where its line's rows before it sum to"
+        );
         if let Some(next) = next {
             assert_eq!(
                 start, next,
@@ -177,6 +187,28 @@ mod tests {
             3,
             Cell::new('中', StyleId::DEFAULT).with_kind(CellKind::Wide),
         );
+        check_invariants(&grid);
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "grid: held row 2 does not start where its line's rows before it sum to"
+    )]
+    fn check_invariants_rejects_a_kept_start_that_is_not_the_sum() {
+        let mut grid = grid(5, 1, 9, &["abcde+", "fghij+", "klmno+", "pq"]);
+        assert_eq!(grid.history().len(), 3);
+        grid.history.set_start_for_test(2, 11);
+        check_invariants(&grid);
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "grid: held row 1 does not start where its line's rows before it sum to"
+    )]
+    fn check_invariants_rejects_a_line_after_the_oldest_that_does_not_start_at_0() {
+        let mut grid = grid(5, 1, 9, &["ab", "cdefg+", "hi", "x"]);
+        assert_eq!(grid.history().len(), 3);
+        grid.history.set_start_for_test(1, 3);
         check_invariants(&grid);
     }
 
