@@ -91,6 +91,8 @@ impl Terminal {
             hooked: &mut self.hooked,
         };
         self.parser.advance(bytes, &mut dispatcher);
+        let grid = &self.state.screens.active().grid;
+        self.state.viewport.reanchor(grid);
     }
 
     /// The bytes that recreate this terminal's state: plain VT, which a fresh [`Terminal`] parses like any program
@@ -108,6 +110,8 @@ impl Terminal {
     /// Gives the terminal a new size. The primary screen reflows its text; the alternate screen truncates.
     pub fn resize(&mut self, size: Size) {
         ops::resize::resize(&mut self.state, size);
+        let grid = &self.state.screens.active().grid;
+        self.state.viewport.reanchor(grid);
     }
 
     /// The size of the screen.

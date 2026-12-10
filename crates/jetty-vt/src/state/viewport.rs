@@ -14,18 +14,19 @@ pub(crate) struct Viewport {
 
 /// Where the top row of the view starts, with how many rows into history that text was when it was last located.
 ///
-/// Locating the text is a history lookup; the offset found is kept until the history changes, so reading every row
-/// of the view after a scroll or a damage report locates the text once, not once per row. A version is only
+/// Locating the text is a history lookup; the offset found is kept until the history changes. Every `&mut` path of
+/// `Terminal` that can change the history locates it again ([`Viewport::reanchor`]), so reading every row of the
+/// view locates the text once per change, not once per row. A version is only
 /// compared with the grid it was read from: the viewport follows the active screen's grid and returns to the live
 /// screen on every screen switch, which drops the anchor.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Anchor {
     at: LineOffset,
     /// The offset found when `at` was in a held row, and the history's version then.
     located: Option<Located>,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Located {
     version: u64,
     offset: usize,
@@ -73,14 +74,23 @@ impl Viewport {
         self.top = None;
     }
 
+    /// Locates the top text again if the history changed since it was last located, so that reading the view costs
+    /// no lookup: one lookup per call while scrolled back and the history changed, none otherwise. `Terminal`
+    /// calls it at the end of every `&mut` path that can change the history (`feed`, `resize`, `take_damage`).
+    pub(crate) fn reanchor(&mut self, grid: &Grid) {
+        if let Some(top) = self.top.as_mut().filter(|top| top.current(grid).is_none()) {
+            *top = Anchor::new(grid, top.at);
+        }
+    }
+
     /// How many rows into history the view is. A view whose top text was evicted pins to the oldest row. Costs no
-    /// lookup after a scroll or a damage report until the history next changes.
+    /// lookup once [`reanchor`](Self::reanchor) has run since the history last changed.
     pub(crate) fn offset(&self, grid: &Grid) -> usize {
         self.top.map_or(0, |top| top.offset(grid))
     }
 
-    /// The row shown at screen row `row`. Costs no lookup after a scroll or a damage report until the history next
-    /// changes.
+    /// The row shown at screen row `row`. Costs no lookup once [`reanchor`](Self::reanchor) has run since the
+    /// history last changed.
     pub(crate) fn row<'g>(&self, grid: &'g Grid, row: u16) -> Option<&'g Row> {
         if row >= grid.size().rows() {
             return None;
@@ -94,11 +104,9 @@ impl Viewport {
     }
 
     /// Appends the screen rows that changed to `out`; returns whether every row did. Locates the top text again if
-    /// the history changed, so that the rows read after it cost no lookup.
+    /// the history changed ([`reanchor`](Self::reanchor)).
     pub(crate) fn take_damage(&mut self, grid: &mut Grid, out: &mut Vec<u16>) -> bool {
-        if let Some(top) = self.top.as_mut().filter(|top| top.current(grid).is_none()) {
-            *top = Anchor::new(grid, top.at);
-        }
+        self.reanchor(grid);
         let offset = self.offset(grid);
         let top = history_start(grid, offset);
         let base = out.len();
@@ -152,21 +160,20 @@ fn history_start(grid: &Grid, n: usize) -> Option<LineOffset> {
 
 #[cfg(test)]
 impl Viewport {
-    /// Panics if a kept offset that is still current differs from the one a fresh lookup finds.
+    /// Panics unless the anchor is what locating its text now gives: located against the history as it is, with the
+    /// offset a fresh lookup finds. Every `&mut` path of `Terminal` leaves it so.
     pub(crate) fn check_anchor(&self, grid: &Grid) {
-        if let Some(top) = self.top
-            && let Some(kept) = top.current(grid)
-        {
+        if let Some(top) = self.top {
             assert_eq!(
-                kept,
-                locate(grid, top.at).0,
-                "the viewport's kept offset is not where its top text is"
+                top,
+                Anchor::new(grid, top.at),
+                "the viewport's anchor was not located again after the history changed"
             );
         }
     }
 
     /// Whether reading a row costs no lookup: the view is live, or its kept offset is current.
-    fn costs_no_lookup(&self, grid: &Grid) -> bool {
+    pub(crate) fn costs_no_lookup(&self, grid: &Grid) -> bool {
         self.top.is_none_or(|top| top.current(grid).is_some())
     }
 }

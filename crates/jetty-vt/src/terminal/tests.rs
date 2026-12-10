@@ -1,6 +1,7 @@
-//! Terminal-level tests of the link table's limits, which need the private state.
+//! Tests of `Terminal`'s own paths, including the link table's limits, which need the private state.
 
 use super::*;
+use crate::event::Discard;
 use crate::grid::Links;
 
 fn uri_at(t: &Terminal, col: u16) -> Option<String> {
@@ -79,4 +80,49 @@ fn interleaved_successes_do_not_defeat_the_retry_throttle() {
         forced <= bound,
         "{forced} forced collections for {SEQUENCES} sequences, bound {bound}"
     );
+}
+
+/// A 10x3 terminal whose history holds one soft-wrapped line of 40 rows, scrolled 20 rows back into it.
+fn scrolled_into_a_long_line() -> Terminal {
+    let mut config = Config::new(Size::new(10, 3));
+    config.scrollback = 100;
+    let mut terminal = Terminal::new(config);
+    let now = Instant::now();
+    let line: Vec<u8> = (0..400_u16)
+        .map(|i| b'a' + u8::try_from(i % 26).unwrap_or(0))
+        .collect();
+    terminal.feed(&line, now, &mut Discard);
+    terminal.feed(b"\r\n\r\n\r\n", now, &mut Discard);
+    terminal.scroll_viewport(20);
+    terminal
+}
+
+fn shown(terminal: &Terminal) -> Vec<String> {
+    (0..terminal.size().rows())
+        .filter_map(|row| terminal.viewport_row(row).map(Row::text))
+        .collect()
+}
+
+#[test]
+fn a_feed_while_scrolled_back_leaves_the_view_costing_no_lookup() {
+    let mut terminal = scrolled_into_a_long_line();
+    let before = shown(&terminal);
+    terminal.feed(b"more\r\n", Instant::now(), &mut Discard);
+    assert!(
+        terminal.state.viewport.costs_no_lookup(terminal.grid()),
+        "a feed that changed the history locates the view's top text again"
+    );
+    assert_eq!(shown(&terminal), before, "the view stays on its text");
+    terminal.state.viewport.check_anchor(terminal.grid());
+}
+
+#[test]
+fn a_resize_while_scrolled_back_leaves_the_view_costing_no_lookup() {
+    let mut terminal = scrolled_into_a_long_line();
+    terminal.resize(Size::new(7, 3));
+    assert!(
+        terminal.state.viewport.costs_no_lookup(terminal.grid()),
+        "a reflow locates the view's top text again"
+    );
+    terminal.state.viewport.check_anchor(terminal.grid());
 }
