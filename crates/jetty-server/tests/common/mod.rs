@@ -552,34 +552,34 @@ impl TestClient {
     fn apply(&mut self, msg: &ServerMsg) {
         match msg {
             ServerMsg::Workspace(w) => self.workspace = Some(w.clone()),
-            ServerMsg::ClosedSessions(s) => self.closed = Some(s.clone()),
-            ServerMsg::Notice { text } => self.notices.push(text.clone()),
-            ServerMsg::SelectedText { text } => self.selected = Some(text.clone()),
+            ServerMsg::ClosedSessions(s) => self.closed = Some(s.to_vec()),
+            ServerMsg::Notice { text } => self.notices.push(text.to_string()),
+            ServerMsg::SelectedText { text } => self.selected = Some(text.to_string()),
             ServerMsg::Span { request, range, .. } => self.spans.push((*request, *range)),
             ServerMsg::SearchResult {
                 request, outcome, ..
             } => self.searches.push((*request, outcome.clone())),
             ServerMsg::SearchMatches {
                 request, matches, ..
-            } => self.visible_matches.push((*request, matches.clone())),
+            } => self.visible_matches.push((*request, matches.to_vec())),
             ServerMsg::Link { request, link, .. } => self.links.push((*request, link.clone())),
             ServerMsg::WindowClosed => self.window_closed = true,
             ServerMsg::OpenWindow { workspace } => self.opened.push(workspace.0),
             ServerMsg::TabDropOffered { tab } => self.offers.push(tab.0),
-            ServerMsg::Workspaces(list) => self.workspaces = Some(list.clone()),
+            ServerMsg::Workspaces(list) => self.workspaces = Some(list.to_vec()),
             ServerMsg::RepoOffer {
                 term,
                 repo,
                 repo_name,
             } => self
                 .repo_offers
-                .push((term.0, repo.clone(), repo_name.clone())),
+                .push((term.0, repo.to_string(), repo_name.to_string())),
             ServerMsg::TerminalNotification(n) => self.notifications.push(n.clone()),
             ServerMsg::Activity {
                 term,
                 reset,
                 entries,
-            } => self.activity.push((term.0, *reset, entries.clone())),
+            } => self.activity.push((term.0, *reset, entries.to_vec())),
             ServerMsg::ActivityOutput {
                 term,
                 entry,
@@ -587,13 +587,16 @@ impl TestClient {
                 truncated,
             } => self
                 .activity_outputs
-                .push((term.0, *entry, text.clone(), *truncated)),
+                .push((term.0, *entry, text.to_string(), *truncated)),
             ServerMsg::ConsentRequest(c) => self.consents.push(c.clone()),
             ServerMsg::Overview(v) => {
                 self.overview = Some(v.clone());
                 self.overviews += 1;
             }
-            ServerMsg::Raise { activation_token } => self.raises.push(activation_token.clone()),
+            ServerMsg::Raise { activation_token } => {
+                self.raises
+                    .push(activation_token.as_deref().map(str::to_owned));
+            }
             ServerMsg::OverviewRequest(r) => self.overview_requests.push(*r),
             ServerMsg::OpenOverview { request } => self.open_overviews.push(*request),
             ServerMsg::NeedsYou { count } => self.needs_you = Some(*count),

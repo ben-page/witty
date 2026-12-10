@@ -55,7 +55,7 @@ impl Router {
             HandoffRequest::Raise => {}
         }
         // The view goes out (coalesced) before the `Raise` queued here.
-        self.send(target, ServerMsg::Raise { activation_token });
+        self.send(target, ServerMsg::raise(activation_token));
         tracing::info!(
             window = target.get(),
             launch = link.window.get(),

@@ -122,9 +122,9 @@ pub struct Tab {
 /// refuses a longer one, so every producer cuts to it.
 pub const MAX_DISPLAY_NAME: usize = 256;
 
-/// The most terminals one workspace may hold on the wire. Nothing in the model enforces it yet; the
-/// protocol's workspace view check refuses a list longer than this.
-pub const MAX_WORKSPACE_TERMINALS: usize = 2 * 1024;
+/// The most terminals one workspace may hold on the wire. Nothing in the model enforces it yet: the server's
+/// workspace view keeps the first this many, and a client refuses a longer list.
+pub const MAX_WORKSPACE_TERMINALS: usize = 1024;
 
 /// The longest workspace name, in characters. Names are cut to it, so a
 /// workspace's name always fits on the wire.

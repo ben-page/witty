@@ -376,10 +376,10 @@ fn server_messages_are_pinned() {
     sum.id = WorkspaceId::from(7);
     sum.name = "jetty".into();
     sum.shown = true;
-    sum.repo = Some("/r/.git".into());
+    sum.repo = Some(jetty_protocol::WirePath::new("/r/.git").expect("fits"));
     sum.tabs = 2;
     assert_bytes(
-        &ServerMsg::Workspaces(vec![sum]),
+        &ServerMsg::Workspaces([sum].into()),
         "14 00 00 00 0b 01 07 05 6a 65 74 74 79 01 01 07 2f 72 2f 2e 67 69 74 02",
     );
     // The workspace gains `terminals` and `repo` after `scratch`; a terminal is
@@ -388,7 +388,7 @@ fn server_messages_are_pinned() {
     // `status` (Idle), `status_msg` and `agent` (both None): `00 00 00`; PROTO_VERSION 19 appends
     // its `profile` (None): `00`; PROTO_VERSION 20 its `held_command` (None): `00`.
     let mut ctx = ContextView::default();
-    ctx.repo = "/r/.git".into();
+    ctx.repo = jetty_protocol::WirePath::new("/r/.git").expect("fits");
     ctx.repo_name = "r".into();
     ctx.branch = BranchView::Named("main".into());
     let mut term = TerminalView::default();
@@ -396,7 +396,7 @@ fn server_messages_are_pinned() {
     term.context = Some(ctx);
     let mut ws = WorkspaceView::default();
     ws.id = WorkspaceId::from(7);
-    ws.terminals = vec![term];
+    ws.terminals = [term].into();
     assert_bytes(
         &ServerMsg::Workspace(ws),
         "20 00 00 00 02 07 00 00 00 00 01 09 01 07 2f 72 2f 2e 67 69 74 01 72 00 01 04 6d 61 69 6e 00 00 00 00 00 00",
@@ -404,7 +404,7 @@ fn server_messages_are_pinned() {
     assert_bytes(
         &ServerMsg::RepoOffer {
             term: TerminalId::from(5),
-            repo: "/r/.git".into(),
+            repo: jetty_protocol::WirePath::new("/r/.git").expect("fits"),
             repo_name: "r".into(),
         },
         "0c 00 00 00 0c 05 07 2f 72 2f 2e 67 69 74 01 72",
@@ -420,7 +420,7 @@ fn agent_server_messages_are_pinned() {
     tab.status = StatusView::NeedsYou;
     let mut ws = WorkspaceView::default();
     ws.id = WorkspaceId::from(7);
-    ws.tabs = vec![tab];
+    ws.tabs = [tab].into();
     assert_bytes(
         &ServerMsg::Workspace(ws),
         "0d 00 00 00 02 07 00 01 00 00 00 00 06 00 00 00 00",
@@ -438,7 +438,7 @@ fn agent_server_messages_are_pinned() {
     let mut activity = ServerMsg::Activity {
         term: TerminalId::from(7),
         reset: false,
-        entries: vec![entry],
+        entries: [entry].into(),
     };
     assert_bytes(
         &activity,
@@ -516,14 +516,14 @@ fn overview_messages_are_pinned() {
     tab.id = TabId::from(3);
     tab.title = "t".into();
     tab.status = StatusView::NeedsYou;
-    tab.terminals = vec![term];
+    tab.terminals = [term].into();
     let mut ws = OverviewWorkspace::default();
     ws.id = WorkspaceId::from(7);
     ws.name = "w".into();
     ws.detached_at_unix = Some(1000);
-    ws.tabs = vec![tab];
+    ws.tabs = [tab].into();
     let mut overview = OverviewView::default();
-    overview.workspaces = vec![ws];
+    overview.workspaces = [ws].into();
     // workspaces: len 1; workspace: id 7, name "w", window None, detached
     // Some(1000 = e8 07), active_tab 0, tabs len 1; tab: id 3, title "t",
     // status 6, terminals len 1; terminal: view (id 5, context None, status 6,
@@ -665,7 +665,7 @@ fn query_messages_are_pinned() {
         &ServerMsg::SearchMatches {
             term,
             request: 5,
-            matches: vec![range],
+            matches: [range].into(),
         },
         "0c 00 00 00 18 07 05 01 00 ac 02 05 00 ac 02 09",
     );
@@ -673,7 +673,7 @@ fn query_messages_are_pinned() {
         &ServerMsg::SearchMatches {
             term,
             request: 5,
-            matches: vec![],
+            matches: jetty_protocol::WireVec::cut(vec![]),
         },
         "04 00 00 00 18 07 05 00",
     );
@@ -840,7 +840,7 @@ fn held_commands_are_pinned() {
     term.held_command = Some("make".into());
     let mut ws = WorkspaceView::default();
     ws.id = WorkspaceId::from(7);
-    ws.terminals = vec![term];
+    ws.terminals = [term].into();
     assert_bytes(
         &ServerMsg::Workspace(ws),
         "14 00 00 00 02 07 00 00 00 00 01 09 00 00 00 00 00 01 04 6d 61 6b 65 00",

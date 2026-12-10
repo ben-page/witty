@@ -17,16 +17,16 @@
 use std::time::{Duration, Instant};
 
 use jetty_core::{
-    ContextKey, Effect, Launch, SessionId, TabId, TerminalContext, TerminalId, WindowId,
+    ContextKey, Effect, Launch, Model, SessionId, TabId, TerminalContext, TerminalId, WindowId,
     WorkspaceDest, WorkspaceId,
 };
 use jetty_protocol::{
-    AttachTo, ClientPrefs, LaunchSpec, ServerMsg, WindowModeView, WorkspaceSummary, WorkspaceTarget,
+    AttachTo, ClientPrefs, LaunchSpec, MAX_WORKSPACES, ServerMsg, WindowModeView, WireName,
+    WirePath, WireVec, WorkspaceSummary, WorkspaceTarget,
 };
 
 use super::launch::model_launch;
 use super::{Router, now_unix};
-use jetty_protocol::convert::wire_path;
 
 /// How long a new tab waits for its folder's repo before it is placed in its
 /// window's workspace (ADR-0028).
@@ -80,6 +80,27 @@ fn follows(dest: WorkspaceDest) -> bool {
 /// so they would otherwise pile up unseen.
 fn reattach_notice(name: &str, more: usize) -> String {
     format!("Reattached {name} ({more} more detached)")
+}
+
+/// Every workspace, in id order, as the list clients show, and whether it was cut: the list stops at
+/// [`MAX_WORKSPACES`] (#123).
+pub(super) fn workspace_summaries(
+    model: &Model,
+) -> (WireVec<WorkspaceSummary, MAX_WORKSPACES>, bool) {
+    let mut all = model.workspaces();
+    let list: Vec<WorkspaceSummary> = all
+        .by_ref()
+        .take(MAX_WORKSPACES)
+        .map(|wk| WorkspaceSummary {
+            id: wk.id.into(),
+            name: WireName::cut(wk.name.as_str()),
+            shown: wk.shown_in.is_some(),
+            repo: wk.repo.as_ref().and_then(|r| WirePath::new(r.as_str())),
+            tabs: u32::try_from(wk.tabs.len()).unwrap_or(u32::MAX),
+        })
+        .collect();
+    let cut = all.next().is_some();
+    (WireVec::cut(list), cut)
 }
 
 impl Router {
@@ -304,24 +325,12 @@ impl Router {
         self.pending_tabs.values().map(|p| p.deadline).min()
     }
 
-    /// Every workspace, in id order, as the list clients show.
-    fn summaries(&self) -> Vec<WorkspaceSummary> {
-        self.model
-            .workspaces()
-            .map(|wk| WorkspaceSummary {
-                id: wk.id.into(),
-                name: wk.name.clone(),
-                shown: wk.shown_in.is_some(),
-                repo: wk.repo.as_ref().and_then(|r| wire_path(r.as_str())),
-                tabs: u32::try_from(wk.tabs.len()).unwrap_or(u32::MAX),
-            })
-            .collect()
-    }
-
     /// Gives every client the workspace list when it differs from the one
     /// last sent.
     pub(super) fn publish_workspaces(&mut self) {
-        let list = self.summaries();
+        let (list, cut) = workspace_summaries(&self.model);
+        self.workspaces_cut
+            .note(cut, "workspace list", MAX_WORKSPACES);
         if list == self.sent_workspaces {
             return;
         }
@@ -480,7 +489,7 @@ impl Router {
             Some(shown) if shown == w => {}
             Some(_) => {
                 let text = format!("Moved to {}, open in another window.", wk.name);
-                self.send(w, ServerMsg::Notice { text });
+                self.send(w, ServerMsg::notice(text));
             }
             None => match self.delivery_mode(w) {
                 Some(WindowModeView::Window) => self.open_window(w, dest, activation_token),
@@ -510,7 +519,7 @@ impl Router {
         {
             // The view goes out (coalesced) before the `Raise` queued below.
             self.show_in_place(target, dest);
-            self.send(target, ServerMsg::Raise { activation_token });
+            self.send(target, ServerMsg::raise(activation_token));
             return;
         }
         if self.delivery_mode(w) == Some(WindowModeView::Single) {
@@ -539,5 +548,33 @@ impl Router {
         } else {
             self.attach_empty_window(w, to, launch);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use jetty_core::{Launch, Model, WindowId};
+    use jetty_protocol::MAX_WORKSPACES;
+
+    use super::workspace_summaries;
+
+    #[test]
+    fn a_workspace_list_over_the_cap_is_cut() {
+        let mut m = Model::new(Vec::new());
+        for w in 1..=MAX_WORKSPACES {
+            let _ = m.attach_window_to_new(WindowId::from(w as u64), None, Launch::default());
+        }
+        let (at, cut) = workspace_summaries(&m);
+        assert!(!cut, "at the cap nothing is cut");
+        assert_eq!(at.len(), MAX_WORKSPACES);
+        // One over: the list stops at the cap, in id order.
+        let over = WindowId::from(MAX_WORKSPACES as u64 + 1);
+        let (late, _) = m
+            .attach_window_to_new(over, None, Launch::default())
+            .expect("attached");
+        let (list, cut) = workspace_summaries(&m);
+        assert!(cut);
+        assert_eq!(list, at);
+        assert!(list.iter().all(|s| s.id != late.into()));
     }
 }

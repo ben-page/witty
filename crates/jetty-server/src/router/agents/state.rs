@@ -8,10 +8,9 @@ use std::sync::{Arc, OnceLock};
 
 use crossbeam_channel::Sender;
 use jetty_agents::{AgentCmd, AgentEvent, AgentService, AgentSink};
-use jetty_core::truncate_bytes;
 use jetty_core::{ActivityEntryId, ActivityLimits, ActivityLog, TerminalId};
 use jetty_core::{ActivityEvent, AdapterId, AgentSessionId, LaunchPlan, LaunchRequest};
-use jetty_protocol::{ActivityEntryView, ConsentView, MAX_ACTIVITY_OUTPUT};
+use jetty_protocol::{ActivityEntryView, ConsentView, MAX_ACTIVITY_OUTPUT, WireText};
 
 use crate::router::RouterMsg;
 
@@ -226,14 +225,18 @@ impl Agents {
 
     /// The kept output of `t`'s `entry` as `(text, truncated)`, cut to the
     /// wire's cap; empty for an entry not kept.
-    pub(crate) fn output(&self, t: TerminalId, entry: u64) -> (String, bool) {
-        let (mut text, truncated) = self
+    pub(crate) fn output(
+        &self,
+        t: TerminalId,
+        entry: u64,
+    ) -> (WireText<MAX_ACTIVITY_OUTPUT>, bool) {
+        let (text, truncated) = self
             .logs
             .get(&t)
             .and_then(|log| log.get(ActivityEntryId::from(entry)))
-            .map_or_default(|e| (e.output.clone(), e.output_truncated));
-        let cut = truncate_bytes(&mut text, MAX_ACTIVITY_OUTPUT);
-        (text, truncated || cut)
+            .map_or_default(|e| (e.output.as_str(), e.output_truncated));
+        let cut = text.len() > MAX_ACTIVITY_OUTPUT;
+        (WireText::cut(text), truncated || cut)
     }
 
     /// Keeps `view` for terminal `t` until a window holds it, replacing any

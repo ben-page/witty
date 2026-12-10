@@ -6,12 +6,11 @@
 mod state;
 
 use jetty_agents::{AgentCmd, AgentEvent};
-use jetty_core::truncate_chars;
 use jetty_core::{AdapterId, ConsentChoiceCore, GlobalIntegration, LaunchRequest};
 use jetty_core::{AgentInfo, TerminalId, WindowId};
 use jetty_protocol::{
-    ActivityEntryView, ConsentChoice, ConsentView, MAX_ACTIVITY_ENTRIES, MAX_CONSENT_TEXT,
-    MAX_TITLE, ServerMsg, convert,
+    ActivityEntryView, ConsentChoice, ConsentView, MAX_ACTIVITY_ENTRIES, ServerMsg, WireName,
+    WireText, WireVec, convert,
 };
 
 pub(super) use state::Agents;
@@ -19,28 +18,32 @@ pub use state::{AgentEvents, NoAgents};
 
 use super::Router;
 
-/// `s` cut to at most [`MAX_TITLE`] characters, as tab titles are.
-fn capped(mut s: String) -> String {
-    truncate_chars(&mut s, MAX_TITLE);
-    s
+/// `s` cut to a display name, as the wire carries it: the model keeps an agent's name and title no longer than a
+/// view can show.
+fn capped(s: String) -> String {
+    WireName::cut(s).into_string()
 }
 
-/// A consent request on the wire; `None` when its text is over the wire's
-/// caps (logged), since a client would reject the message.
+/// A consent request on the wire; `None` when its path or addition is over
+/// the wire's caps (logged): the user is shown exactly what would be written,
+/// never a cut of it. The agent's name is cut, as a title is.
 fn consent_view(
     adapter: &AdapterId,
     agent_name: String,
     integration: GlobalIntegration,
 ) -> Option<ConsentView> {
-    if integration.path.len() > MAX_CONSENT_TEXT || integration.addition.len() > MAX_CONSENT_TEXT {
+    let (Ok(path), Ok(addition)) = (
+        WireText::try_new(integration.path),
+        WireText::try_new(integration.addition),
+    ) else {
         tracing::warn!(%adapter, "consent request over the wire's caps; not asked");
         return None;
-    }
+    };
     Some(ConsentView {
-        adapter: adapter.as_str().to_owned(),
-        agent_name: capped(agent_name),
-        path: integration.path,
-        addition: integration.addition,
+        adapter: WireText::cut(adapter.as_str()),
+        agent_name: WireName::cut(agent_name),
+        path,
+        addition,
     })
 }
 
@@ -185,7 +188,7 @@ impl Router {
                 agent_name,
                 integration,
             } => self.consent_needed(terminal, adapter, agent_name, integration),
-            AgentEvent::Notice(text) => self.broadcast(&ServerMsg::Notice { text }),
+            AgentEvent::Notice(text) => self.broadcast(&ServerMsg::notice(text)),
         }
     }
 
@@ -220,7 +223,8 @@ impl Router {
         }
     }
 
-    /// One `Activity` message for terminal `t` to window `w`.
+    /// One `Activity` message for terminal `t` to window `w`; the caller sends
+    /// at most `MAX_ACTIVITY_ENTRIES` entries in one.
     fn send_activity(
         &mut self,
         w: WindowId,
@@ -233,7 +237,7 @@ impl Router {
             ServerMsg::Activity {
                 term: t.into(),
                 reset,
-                entries,
+                entries: WireVec::cut(entries),
             },
         );
     }

@@ -208,7 +208,7 @@ impl ClientApp {
                 }
             }
             ServerMsg::SelectedText { text } => {
-                match route_selected_text(&mut self.copy_targets, text) {
+                match route_selected_text(&mut self.copy_targets, text.into_string()) {
                     Some((CopyTarget::Clipboard, text)) => self.ctx.copy_text(text),
                     Some((CopyTarget::Primary, text)) => self
                         .ctx
@@ -237,7 +237,7 @@ impl ClientApp {
                 matches,
             } => self.search_matches(term, request, &matches),
             ServerMsg::ClosedSessions(list) => {
-                self.closed = list;
+                self.closed = list.into_vec();
                 if let Some(ov) = &mut self.overview {
                     ov.invalidate();
                 }
@@ -248,10 +248,10 @@ impl ClientApp {
             ServerMsg::Notice { text } => self.show_notice(text),
             ServerMsg::OpenWindow { workspace } => self.queue_window(workspace),
             ServerMsg::TabDropOffered { tab } => self.tab_drop_offered(tab),
-            ServerMsg::Workspaces(list) => self.set_workspaces(list),
+            ServerMsg::Workspaces(list) => self.set_workspaces(list.into_vec()),
             ServerMsg::RepoOffer {
                 term, repo_name, ..
-            } => self.offer_repo_move(term, repo_name),
+            } => self.offer_repo_move(term, repo_name.into_string()),
             msg @ (ServerMsg::Activity { term, .. } | ServerMsg::ActivityOutput { term, .. }) => {
                 self.activity_message(term, &msg);
             }

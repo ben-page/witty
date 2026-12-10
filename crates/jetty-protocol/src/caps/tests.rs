@@ -47,23 +47,9 @@ fn validate_accepts_new_messages() {
     }
 }
 
-fn workspace_with_repo(n: usize) -> ServerMsg {
-    use crate::{ContextView, TerminalView, WorkspaceView};
-    ServerMsg::Workspace(WorkspaceView {
-        terminals: vec![TerminalView {
-            context: Some(ContextView {
-                repo: "r".repeat(n),
-                ..ContextView::default()
-            }),
-            ..TerminalView::default()
-        }],
-        ..WorkspaceView::default()
-    })
-}
-
 #[test]
-fn workspace_caps_enforced() {
-    use crate::{AttachTo, TerminalView, WorkspaceId, WorkspaceSummary, WorkspaceView};
+fn workspace_rename_cap_enforced() {
+    use crate::{AttachTo, WorkspaceId};
     let rename = |n: usize| ClientMsg::RenameWorkspace {
         workspace: WorkspaceId(1),
         name: "\u{e9}".repeat(n),
@@ -88,101 +74,6 @@ fn workspace_caps_enforced() {
     assert!(validate_client_msg(&attach(257)).is_err());
     assert!(validate_client_msg(&switch(256)).is_ok());
     assert!(validate_client_msg(&switch(257)).is_err());
-    let list = |n: usize| ServerMsg::Workspaces(vec![WorkspaceSummary::default(); n]);
-    assert!(validate_server_msg(&list(MAX_WORKSPACES)).is_ok());
-    assert!(validate_server_msg(&list(MAX_WORKSPACES + 1)).is_err());
-    let long_name = WorkspaceSummary {
-        name: "x".repeat(257),
-        ..WorkspaceSummary::default()
-    };
-    assert!(validate_server_msg(&ServerMsg::Workspaces(vec![long_name])).is_err());
-    assert!(validate_server_msg(&workspace_with_repo(4096)).is_ok());
-    assert!(validate_server_msg(&workspace_with_repo(4097)).is_err());
-    let many = ServerMsg::Workspace(WorkspaceView {
-        terminals: vec![TerminalView::default(); MAX_LAYOUT_NODES + 1],
-        ..WorkspaceView::default()
-    });
-    assert!(validate_server_msg(&many).is_err());
-    let offer = ServerMsg::RepoOffer {
-        term: crate::TerminalId(1),
-        repo: "r".repeat(4097),
-        repo_name: "r".into(),
-    };
-    assert!(validate_server_msg(&offer).is_err());
-}
-
-/// Asserts `build(limit)` passes and `build(limit + 1)` is rejected.
-#[track_caller]
-fn at_and_over(limit: usize, build: impl Fn(usize) -> ServerMsg) {
-    assert!(validate_server_msg(&build(limit)).is_ok(), "at {limit}");
-    assert!(
-        validate_server_msg(&build(limit + 1)).is_err(),
-        "over {limit}"
-    );
-}
-
-#[test]
-fn every_workspace_field_cap_is_enforced() {
-    use crate::{
-        BranchView, ContextView, TerminalView, WorkspaceId, WorkspaceSummary, WorkspaceView,
-    };
-    let in_ctx = |ctx: ContextView| {
-        ServerMsg::Workspace(WorkspaceView {
-            terminals: vec![TerminalView {
-                context: Some(ctx),
-                ..TerminalView::default()
-            }],
-            ..WorkspaceView::default()
-        })
-    };
-    at_and_over(MAX_ARG, |n| {
-        in_ctx(ContextView {
-            worktree: Some("w".repeat(n)),
-            ..ContextView::default()
-        })
-    });
-    at_and_over(MAX_TITLE, |n| {
-        in_ctx(ContextView {
-            repo_name: "n".repeat(n),
-            ..ContextView::default()
-        })
-    });
-    at_and_over(MAX_TITLE, |n| {
-        in_ctx(ContextView {
-            branch: BranchView::Named("\u{e9}".repeat(n)),
-            ..ContextView::default()
-        })
-    });
-    at_and_over(MAX_TITLE, |n| {
-        in_ctx(ContextView {
-            branch: BranchView::Detached("d".repeat(n)),
-            ..ContextView::default()
-        })
-    });
-    at_and_over(MAX_ARG, |n| {
-        ServerMsg::Workspace(WorkspaceView {
-            repo: Some("r".repeat(n)),
-            ..WorkspaceView::default()
-        })
-    });
-    at_and_over(MAX_TITLE, |n| {
-        ServerMsg::Workspace(WorkspaceView {
-            name: "n".repeat(n),
-            ..WorkspaceView::default()
-        })
-    });
-    at_and_over(MAX_ARG, |n| {
-        ServerMsg::Workspaces(vec![WorkspaceSummary {
-            id: WorkspaceId(1),
-            repo: Some("r".repeat(n)),
-            ..WorkspaceSummary::default()
-        }])
-    });
-    at_and_over(MAX_TITLE, |n| ServerMsg::RepoOffer {
-        term: crate::TerminalId(1),
-        repo: "r".into(),
-        repo_name: "n".repeat(n),
-    });
 }
 
 #[test]
@@ -306,73 +197,6 @@ fn validate_rejects_long_visible_search_pattern() {
 }
 
 #[test]
-fn visible_matches_over_the_cap_are_refused() {
-    let matches = |n| ServerMsg::SearchMatches {
-        term: term(),
-        request: 1,
-        matches: vec![crate::PosRange::default(); n],
-    };
-    assert!(validate_server_msg(&matches(MAX_VISIBLE_MATCHES)).is_ok());
-    assert!(validate_server_msg(&matches(MAX_VISIBLE_MATCHES + 1)).is_err());
-}
-
-fn link(ranges: usize, target: crate::LinkTargetView) -> ServerMsg {
-    ServerMsg::Link {
-        term: term(),
-        request: 1,
-        link: Some(crate::LinkView::new(
-            vec![crate::PosRange::default(); ranges],
-            target,
-        )),
-    }
-}
-
-#[test]
-fn link_ranges_over_the_cap_are_refused() {
-    let url = || crate::LinkTargetView::Url("https://a.example".into());
-    assert!(validate_server_msg(&link(MAX_LINK_RANGES, url())).is_ok());
-    assert!(validate_server_msg(&link(MAX_LINK_RANGES + 1, url())).is_err());
-}
-
-#[test]
-fn link_strings_over_the_cap_are_refused() {
-    use crate::LinkTargetView as T;
-    let targets = |len: usize| {
-        let s = "x".repeat(len);
-        [
-            T::Url(s.clone()),
-            T::File {
-                path: s.clone(),
-                line: Some(1),
-                col: None,
-            },
-            T::RefusedScheme(s.clone()),
-            T::RefusedHost(s),
-        ]
-    };
-    for target in targets(MAX_LINK_BYTES) {
-        assert!(validate_server_msg(&link(1, target)).is_ok());
-    }
-    for target in targets(MAX_LINK_BYTES + 1) {
-        assert!(
-            validate_server_msg(&link(1, target.clone())).is_err(),
-            "{target:?}"
-        );
-    }
-}
-
-#[test]
-fn bad_pattern_message_over_the_cap_is_refused() {
-    let result = |len| ServerMsg::SearchResult {
-        term: term(),
-        request: 1,
-        outcome: crate::SearchOutcome::BadPattern("x".repeat(len)),
-    };
-    assert!(validate_server_msg(&result(MAX_SEARCH_ERROR)).is_ok());
-    assert!(validate_server_msg(&result(MAX_SEARCH_ERROR + 1)).is_err());
-}
-
-#[test]
 fn row_starts_must_match_rows() {
     let update = |starts: usize| {
         ServerMsg::TermUpdate(crate::TermUpdate {
@@ -419,12 +243,6 @@ fn validate_server_rejects_bad_update() {
     u.rows = 1;
     u.changed = vec![EncodedRow::default(), EncodedRow::default()];
     assert!(validate_server_msg(&ServerMsg::TermUpdate(u)).is_err());
-
-    let mut tab = crate::TabView::default();
-    tab.layout.nodes = vec![crate::LayoutNode::Leaf(crate::TerminalId(1)); MAX_LAYOUT_NODES + 1];
-    let mut ws = crate::WorkspaceView::default();
-    ws.tabs.push(tab);
-    assert!(validate_server_msg(&ServerMsg::Workspace(ws)).is_err());
 }
 
 #[test]
@@ -591,139 +409,19 @@ fn launch_caps_reject_hostile_specs() {
 }
 
 #[test]
-fn closed_session_command_is_capped() {
-    let closed = |n| {
-        let v = crate::SessionView {
-            last_command: Some("c".repeat(n)),
-            ..crate::SessionView::default()
+fn a_terminal_profile_with_a_nul_is_refused() {
+    let view = |profile: &'static str| {
+        let t = crate::TerminalView {
+            profile: Some(profile.into()),
+            ..Default::default()
         };
-        validate_server_msg(&ServerMsg::ClosedSessions(vec![v]))
-    };
-    assert!(closed(MAX_COMMAND).is_ok());
-    assert!(closed(MAX_COMMAND + 1).is_err());
-}
-
-#[test]
-fn held_command_is_capped() {
-    use crate::{TerminalView, WorkspaceView};
-    let held = |n| {
-        validate_server_msg(&ServerMsg::Workspace(WorkspaceView {
-            terminals: vec![TerminalView {
-                held_command: Some("c".repeat(n)),
-                ..TerminalView::default()
-            }],
-            ..WorkspaceView::default()
+        validate_server_msg(&ServerMsg::Workspace(crate::WorkspaceView {
+            terminals: [t].into(),
+            ..Default::default()
         }))
     };
-    assert!(held(MAX_COMMAND).is_ok());
-    assert!(held(MAX_COMMAND + 1).is_err());
-}
-
-fn entry(command: String) -> crate::ActivityEntryView {
-    crate::ActivityEntryView {
-        command,
-        ..Default::default()
-    }
-}
-
-fn activity(entries: Vec<crate::ActivityEntryView>) -> ServerMsg {
-    ServerMsg::Activity {
-        term: term(),
-        reset: false,
-        entries,
-    }
-}
-
-#[test]
-fn activity_caps_enforced() {
-    let n = |n| validate_server_msg(&activity(vec![entry("c".into()); n]));
-    assert!(n(MAX_ACTIVITY_ENTRIES).is_ok());
-    assert!(n(MAX_ACTIVITY_ENTRIES + 1).is_err());
-    let cmd = |n| validate_server_msg(&activity(vec![entry("c".repeat(n))]));
-    assert!(cmd(MAX_COMMAND).is_ok());
-    assert!(cmd(MAX_COMMAND + 1).is_err());
-    assert_eq!(MAX_COMMAND + 1, 16_385);
-    let out = |n| {
-        validate_server_msg(&ServerMsg::ActivityOutput {
-            term: term(),
-            entry: 1,
-            text: "o".repeat(n),
-            truncated: false,
-        })
-    };
-    assert!(out(MAX_ACTIVITY_OUTPUT).is_ok());
-    assert!(out(MAX_ACTIVITY_OUTPUT + 1).is_err());
-}
-
-#[test]
-fn terminal_status_caps_enforced() {
-    let view = |msg: String, adapter: String| {
-        let t = crate::TerminalView {
-            status_msg: Some(msg),
-            agent: Some(crate::AgentView {
-                adapter,
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-        let mut ws = crate::WorkspaceView::default();
-        ws.terminals.push(t);
-        validate_server_msg(&ServerMsg::Workspace(ws))
-    };
-    assert!(view("m".repeat(MAX_STATUS_MSG), "a".repeat(MAX_AGENT_ID)).is_ok());
-    assert!(view("m".repeat(MAX_STATUS_MSG + 1), "a".into()).is_err());
-    assert!(view("m".into(), "a".repeat(MAX_AGENT_ID + 1)).is_err());
-}
-
-#[test]
-fn terminal_profile_is_capped() {
-    let view = |profile: String| {
-        let t = crate::TerminalView {
-            profile: Some(profile),
-            ..Default::default()
-        };
-        let mut ws = crate::WorkspaceView::default();
-        ws.terminals.push(t);
-        validate_server_msg(&ServerMsg::Workspace(ws))
-    };
-    assert!(view("p".repeat(MAX_TITLE)).is_ok());
-    assert!(view("p".repeat(MAX_TITLE + 1)).is_err());
-    assert!(view("p\0".into()).is_err());
-}
-
-#[test]
-fn consent_caps_enforced() {
-    let view = |n: usize, adapter: usize| {
-        let c = crate::ConsentView {
-            adapter: "a".repeat(adapter),
-            addition: "x".repeat(n),
-            ..Default::default()
-        };
-        validate_server_msg(&ServerMsg::ConsentRequest(c))
-    };
-    assert!(view(MAX_CONSENT_TEXT, MAX_AGENT_ID).is_ok());
-    assert!(view(MAX_CONSENT_TEXT + 1, 1).is_err());
-    assert!(view(1, MAX_AGENT_ID + 1).is_err());
-    let c = crate::ConsentView {
-        path: "p".repeat(MAX_CONSENT_TEXT + 1),
-        ..Default::default()
-    };
-    assert!(validate_server_msg(&ServerMsg::ConsentRequest(c)).is_err());
-}
-
-#[test]
-fn notification_caps_enforced() {
-    let note = |title: usize, body: usize| {
-        let n = crate::NotificationView {
-            title: Some("é".repeat(title)),
-            body: "é".repeat(body),
-            ..Default::default()
-        };
-        validate_server_msg(&ServerMsg::TerminalNotification(n))
-    };
-    assert!(note(MAX_NOTIFY_TITLE, MAX_NOTIFY_BODY).is_ok());
-    assert!(note(MAX_NOTIFY_TITLE + 1, 0).is_err());
-    assert!(note(0, MAX_NOTIFY_BODY + 1).is_err());
+    assert!(view("p").is_ok());
+    assert_eq!(view("p\0"), Err(CapError::BadText { field: "profile" }));
 }
 
 #[test]
@@ -759,19 +457,6 @@ fn reopen_launch_is_validated_like_launch() {
         ..Default::default()
     };
     assert!(reopen(Some(long)).is_err());
-}
-
-#[test]
-fn session_profile_is_capped() {
-    let closed = |n| {
-        let v = crate::SessionView {
-            profile: Some("p".repeat(n)),
-            ..Default::default()
-        };
-        validate_server_msg(&ServerMsg::ClosedSessions(vec![v]))
-    };
-    assert!(closed(MAX_TITLE).is_ok());
-    assert!(closed(MAX_TITLE + 1).is_err());
 }
 
 fn token_msgs(token: String) -> [ClientMsg; 4] {
@@ -877,13 +562,12 @@ fn activation_token_cap_and_charset() {
             assert!(validate_client_msg(&m).is_err(), "{m:?}");
         }
     }
-    let raise = |t: String| ServerMsg::Raise {
-        activation_token: Some(t),
+    let raise = |t: &'static str| ServerMsg::Raise {
+        activation_token: Some(t.into()),
     };
-    assert!(validate_server_msg(&raise("a".repeat(MAX_ACTIVATION_TOKEN))).is_ok());
-    assert!(validate_server_msg(&raise("a".repeat(MAX_ACTIVATION_TOKEN + 1))).is_err());
-    assert!(validate_server_msg(&raise("a b".into())).is_err());
-    assert!(validate_server_msg(&raise("a\n".into())).is_err());
+    assert!(validate_server_msg(&raise("a")).is_ok());
+    assert!(validate_server_msg(&raise("a b")).is_err());
+    assert!(validate_server_msg(&raise("a\n")).is_err());
     assert!(valid_activation_token(
         &"~!".repeat(MAX_ACTIVATION_TOKEN / 2)
     ));
@@ -903,69 +587,60 @@ fn activation_token_cap_and_charset() {
     );
 }
 
-fn overview_of(ws: crate::OverviewWorkspace) -> ServerMsg {
+fn overview_of(workspaces: Vec<crate::OverviewWorkspace>) -> ServerMsg {
     ServerMsg::Overview(crate::OverviewView {
-        workspaces: vec![ws],
+        workspaces: crate::WireVec::try_new(workspaces).expect("within the workspace cap"),
         ..Default::default()
     })
 }
 
-fn overview_with(terminals: usize, edit: impl Fn(&mut crate::OverviewTerminal)) -> ServerMsg {
-    let mut t = crate::OverviewTerminal::default();
-    edit(&mut t);
-    overview_of(crate::OverviewWorkspace {
-        tabs: vec![crate::OverviewTab {
-            terminals: vec![t; terminals],
+/// A workspace of one tab of `terminals` terminals, and a scratch terminal when `scratch`.
+fn overview_workspace(terminals: usize, scratch: bool) -> crate::OverviewWorkspace {
+    let t = crate::OverviewTerminal::default();
+    crate::OverviewWorkspace {
+        tabs: [crate::OverviewTab {
+            terminals: crate::WireVec::try_new(vec![t.clone(); terminals]).expect("within the cap"),
             ..Default::default()
-        }],
+        }]
+        .into(),
+        scratch_terminal: scratch.then_some(t),
         ..Default::default()
-    })
+    }
 }
 
 #[test]
-fn overview_caps() {
-    let same = |_: &mut crate::OverviewTerminal| {};
-    assert!(validate_server_msg(&overview_with(MAX_OVERVIEW_TERMINALS, same)).is_ok());
-    assert!(validate_server_msg(&overview_with(MAX_OVERVIEW_TERMINALS + 1, same)).is_err());
-    let title = |n: usize| overview_with(1, move |t| t.title = "t".repeat(n));
-    assert!(validate_server_msg(&title(MAX_TITLE)).is_ok());
-    assert!(validate_server_msg(&title(MAX_TITLE + 1)).is_err());
-    let cwd = |n: usize| overview_with(1, move |t| t.cwd = Some("c".repeat(n)));
-    assert!(validate_server_msg(&cwd(MAX_ARG)).is_ok());
-    assert!(validate_server_msg(&cwd(MAX_ARG + 1)).is_err());
-    // The embedded terminal view reuses the Workspace caps.
-    let msg = |n: usize| overview_with(1, move |t| t.view.status_msg = Some("m".repeat(n)));
-    assert!(validate_server_msg(&msg(MAX_STATUS_MSG)).is_ok());
-    assert!(validate_server_msg(&msg(MAX_STATUS_MSG + 1)).is_err());
-    let agent = |n: usize| {
-        overview_with(1, move |t| {
-            t.view.agent = Some(crate::AgentView {
-                adapter: "a".repeat(n),
-                ..Default::default()
-            });
-        })
+fn overview_totals_are_capped_across_workspaces() {
+    let half = MAX_OVERVIEW_TERMINALS / 2;
+    // Terminals: the scratch terminals count, across every workspace.
+    let split = |scratch| {
+        overview_of(vec![
+            overview_workspace(half, scratch),
+            overview_workspace(half, false),
+        ])
     };
-    assert!(validate_server_msg(&agent(MAX_AGENT_ID)).is_ok());
-    assert!(validate_server_msg(&agent(MAX_AGENT_ID + 1)).is_err());
-    // The scratch terminal and the workspace name are checked too.
-    let scratch = crate::OverviewTerminal {
-        title: "t".repeat(MAX_TITLE + 1),
+    assert!(validate_server_msg(&split(false)).is_ok());
+    assert!(validate_server_msg(&split(true)).is_err());
+    // Tabs: a full workspace, and a second whose one tab is over the cap across the two.
+    let full = crate::OverviewWorkspace {
+        tabs: crate::WireVec::try_new(vec![crate::OverviewTab::default(); MAX_OVERVIEW_TERMINALS])
+            .expect("within the cap"),
         ..Default::default()
     };
-    assert!(
-        validate_server_msg(&overview_of(crate::OverviewWorkspace {
-            scratch_terminal: Some(scratch),
-            ..Default::default()
-        }))
-        .is_err()
+    let tabs =
+        |more| overview_of([vec![full.clone()], vec![overview_workspace(0, false); more]].concat());
+    assert!(validate_server_msg(&tabs(0)).is_ok());
+    assert_eq!(
+        validate_server_msg(&tabs(1)),
+        Err(CapError::TooLarge {
+            field: "overview tabs",
+            limit: MAX_OVERVIEW_TERMINALS,
+            actual: MAX_OVERVIEW_TERMINALS + 1,
+        })
     );
-    assert!(
-        validate_server_msg(&overview_of(crate::OverviewWorkspace {
-            name: "n".repeat(MAX_TITLE + 1),
-            ..Default::default()
-        }))
-        .is_err()
-    );
+    // A NUL profile in an Overview terminal is refused as in a workspace view.
+    let mut nul = overview_workspace(1, false);
+    nul.tabs[0].terminals[0].view.profile = Some("p\0".into());
+    assert!(validate_server_msg(&overview_of(vec![nul])).is_err());
 }
 
 #[test]
@@ -977,4 +652,177 @@ fn desktop_hint_cap() {
     };
     assert!(validate_client_msg(&hint(MAX_DESKTOP_HINT)).is_ok());
     assert!(validate_client_msg(&hint(MAX_DESKTOP_HINT + 1)).is_err());
+}
+
+/// A display name at its cap in four-byte characters: the most bytes a `WireName` holds.
+fn widest_name() -> crate::WireName {
+    crate::WireName::try_new("🦀".repeat(MAX_TITLE)).expect("at the cap")
+}
+
+fn longest_path() -> crate::WirePath {
+    crate::WirePath::new("p".repeat(MAX_ARG)).expect("at the cap")
+}
+
+fn text_at<const N: usize>() -> crate::WireText<N> {
+    crate::WireText::try_new("t".repeat(N)).expect("at the cap")
+}
+
+/// A terminal view with every field at its widest.
+fn widest_terminal_view() -> crate::TerminalView {
+    crate::TerminalView {
+        id: crate::TerminalId(u64::MAX),
+        context: Some(crate::ContextView {
+            repo: longest_path(),
+            repo_name: widest_name(),
+            worktree: Some(longest_path()),
+            branch: crate::BranchView::Named(widest_name()),
+        }),
+        status: crate::StatusView::NeedsYou,
+        status_msg: Some(text_at()),
+        agent: Some(crate::AgentView {
+            adapter: text_at(),
+            name: widest_name(),
+            title: Some(widest_name()),
+            session_id: Some(text_at()),
+        }),
+        profile: Some(widest_name()),
+        held_command: Some(text_at()),
+    }
+}
+
+/// `msg` framed and read back as a client reads it; its body's length.
+fn framed_len(msg: &ServerMsg) -> usize {
+    let mut frame = Vec::new();
+    crate::write_msg(&mut frame, msg).expect("fits the frame cap");
+    let got: ServerMsg = crate::FrameReader::new(frame.as_slice())
+        .read_msg()
+        .expect("decodes")
+        .expect("one frame");
+    assert_eq!(validate_server_msg(&got), Ok(()));
+    frame.len() - 4
+}
+
+#[test]
+fn the_largest_server_views_fit_the_frame() {
+    // The Overview at every cap at once: as many workspaces, tabs and terminals as it may carry, every text widest.
+    let terminal = crate::OverviewTerminal {
+        view: widest_terminal_view(),
+        title: widest_name(),
+        cwd: Some(longest_path()),
+        attention: crate::AttentionView::Watched,
+        looking: true,
+        busy: true,
+    };
+    let tab = crate::OverviewTab {
+        id: crate::TabId(u64::MAX),
+        title: widest_name(),
+        status: crate::StatusView::NeedsYou,
+        terminals: [terminal].into(),
+    };
+    // As many workspaces as the Overview carries, sharing out the tabs (one terminal each) evenly.
+    let workspaces = MAX_OVERVIEW_TERMINALS.min(MAX_WORKSPACES);
+    let tabs = MAX_OVERVIEW_TERMINALS / workspaces;
+    assert_eq!(tabs * workspaces, MAX_OVERVIEW_TERMINALS);
+    let workspace = crate::OverviewWorkspace {
+        id: crate::WorkspaceId(u64::MAX),
+        name: widest_name(),
+        window: Some(crate::WindowId(u64::MAX)),
+        detached_at_unix: Some(u64::MAX),
+        active_tab: u32::MAX,
+        tabs: crate::WireVec::try_new(vec![tab; tabs]).expect("within the tab cap"),
+        scratch_terminal: None,
+    };
+    let overview = ServerMsg::Overview(crate::OverviewView {
+        workspaces: crate::WireVec::try_new(vec![workspace; workspaces])
+            .expect("within the workspace cap"),
+        desktop: crate::DesktopServicesView::default(),
+    });
+    let len = framed_len(&overview);
+    assert!(len <= MAX_FRAME, "the Overview is {len} bytes");
+
+    // The workspace view at every cap: as many tabs and terminals as it may carry, each tab's layout at the node cap.
+    let tab = crate::TabView {
+        id: crate::TabId(u64::MAX),
+        title: widest_name(),
+        layout: crate::LayoutView {
+            nodes: crate::WireVec::try_new(vec![
+                crate::LayoutNode::Leaf(crate::TerminalId(
+                    u64::MAX
+                ));
+                MAX_LAYOUT_NODES
+            ])
+            .expect("within the node cap"),
+        },
+        focused: crate::TerminalId(u64::MAX),
+        status: crate::StatusView::NeedsYou,
+    };
+    let workspace = ServerMsg::Workspace(crate::WorkspaceView {
+        id: crate::WorkspaceId(u64::MAX),
+        name: widest_name(),
+        tabs: crate::WireVec::try_new(vec![tab; MAX_WORKSPACE_TERMINALS]).expect("within the cap"),
+        active_tab: u32::MAX,
+        scratch: Some(crate::ScratchView {
+            term: crate::TerminalId(u64::MAX),
+            shown: true,
+        }),
+        terminals: crate::WireVec::try_new(vec![widest_terminal_view(); MAX_WORKSPACE_TERMINALS])
+            .expect("within the cap"),
+        repo: Some(longest_path()),
+    });
+    let len = framed_len(&workspace);
+    assert!(len <= MAX_FRAME, "the workspace view is {len} bytes");
+}
+
+#[test]
+fn over_cap_server_fields_are_refused_while_decoding() {
+    // A message's bytes are its variant index, then its fields: a tuple of plain values encodes as a message whose
+    // fields would be over their caps.
+    let index = |msg: &ServerMsg| postcard::to_allocvec(msg).expect("encodes")[0];
+    let decode = |bytes: Vec<u8>| postcard::from_bytes::<ServerMsg>(&bytes);
+    let notice = index(&ServerMsg::notice(""));
+    let text = |n: usize| postcard::to_allocvec(&(notice, "n".repeat(n))).expect("encodes");
+    assert!(decode(text(MAX_NOTICE)).is_ok());
+    assert_eq!(
+        decode(text(MAX_NOTICE + 1)),
+        Err(postcard::Error::SerdeDeCustom)
+    );
+    let list = index(&ServerMsg::Workspaces(crate::WireVec::default()));
+    let summaries = |n: usize| {
+        postcard::to_allocvec(&(list, vec![crate::WorkspaceSummary::default(); n]))
+            .expect("encodes")
+    };
+    assert!(decode(summaries(MAX_WORKSPACES)).is_ok());
+    assert_eq!(
+        decode(summaries(MAX_WORKSPACES + 1)),
+        Err(postcard::Error::SerdeDeCustom)
+    );
+}
+
+#[test]
+fn over_cap_link_fields_are_refused_while_decoding() {
+    // A `Link` is its variant index, the terminal, the request, then `Some` and a `LinkView`: its ranges, then its
+    // target (the variant, then the string). Plain values encode it with fields over their caps.
+    let index = postcard::to_allocvec(&ServerMsg::Link {
+        term: term(),
+        request: 1,
+        link: None,
+    })
+    .expect("encodes")[0];
+    let decode = |bytes: Vec<u8>| postcard::from_bytes::<ServerMsg>(&bytes);
+    let link = |ranges: usize, url: usize| {
+        let view = (
+            vec![crate::PosRange::default(); ranges],
+            (0u8, "u".repeat(url)),
+        );
+        postcard::to_allocvec(&(index, term(), 1u32, Some(view))).expect("encodes")
+    };
+    assert!(decode(link(MAX_LINK_RANGES, MAX_LINK_BYTES)).is_ok());
+    assert_eq!(
+        decode(link(MAX_LINK_RANGES + 1, 1)),
+        Err(postcard::Error::SerdeDeCustom)
+    );
+    assert_eq!(
+        decode(link(1, MAX_LINK_BYTES + 1)),
+        Err(postcard::Error::SerdeDeCustom)
+    );
 }

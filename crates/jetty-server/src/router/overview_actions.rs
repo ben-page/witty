@@ -100,7 +100,7 @@ impl Router {
         self.apply(fx);
         match self.model.workspace(ws).and_then(|wk| wk.shown_in) {
             Some(shown) if shown == w => {}
-            Some(shown) => self.send(shown, ServerMsg::Raise { activation_token }),
+            Some(shown) => self.send(shown, ServerMsg::raise(activation_token)),
             None => self.deliver(w, ws, true, activation_token),
         }
     }
@@ -121,7 +121,7 @@ impl Router {
         };
         match wk.shown_in {
             Some(shown) if shown == w => {}
-            Some(shown) => self.send(shown, ServerMsg::Raise { activation_token }),
+            Some(shown) => self.send(shown, ServerMsg::raise(activation_token)),
             None => self.deliver(w, ws, true, activation_token),
         }
     }
@@ -137,7 +137,7 @@ impl Router {
     ) {
         match self.last_focused_window() {
             Some(target) => {
-                self.send(target, ServerMsg::Raise { activation_token });
+                self.send(target, ServerMsg::raise(activation_token));
                 self.send(target, ServerMsg::OverviewRequest(request));
             }
             None => self.send(w, ServerMsg::OpenOverview { request }),
@@ -254,7 +254,7 @@ impl Router {
             return;
         };
         match self.last_focused_window() {
-            Some(w) => self.send(w, ServerMsg::Notice { text }),
+            Some(w) => self.send(w, ServerMsg::notice(text)),
             None => self.held_hint = Some(text),
         }
     }
@@ -267,7 +267,7 @@ impl Router {
             return;
         }
         if let Some(text) = self.held_hint.take() {
-            self.send(w, ServerMsg::Notice { text });
+            self.send(w, ServerMsg::notice(text));
         }
     }
 }

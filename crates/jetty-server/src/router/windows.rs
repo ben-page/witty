@@ -142,12 +142,7 @@ impl Router {
         let from = pending.from;
         self.pending_drop = None;
         if self.retires_busy_scratch(src, tab) {
-            self.send(
-                from,
-                ServerMsg::Notice {
-                    text: SCRATCH_BUSY_REFUSAL.to_owned(),
-                },
-            );
+            self.send(from, ServerMsg::notice(SCRATCH_BUSY_REFUSAL));
             return;
         }
         self.record_scratch_cwd_if_emptied(src, |t| t.id == tab);

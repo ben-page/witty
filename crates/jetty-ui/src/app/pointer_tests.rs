@@ -299,9 +299,9 @@ fn drags_end_when(open: fn(&mut ClientApp), close: fn(&mut ClientApp)) {
 /// `ws` with a second tab, the active one, showing only terminal 3.
 fn on_other_tab(mut ws: WorkspaceView) -> WorkspaceView {
     let mut tab = TabView::default();
-    tab.layout.nodes = vec![LayoutNode::Leaf(term(3))];
+    tab.layout.nodes = [LayoutNode::Leaf(term(3))].into();
     tab.focused = term(3);
-    ws.tabs.push(tab);
+    ws.tabs.try_push(tab).expect("within the cap");
     ws.active_tab = 1;
     ws
 }
@@ -311,7 +311,7 @@ fn on_other_tab(mut ws: WorkspaceView) -> WorkspaceView {
 fn on_other_split_tab(mut ws: WorkspaceView) -> WorkspaceView {
     let mut tab = split(SplitDir::Down, term(3), term(4)).tabs.remove(0);
     tab.id = TabId::from(7);
-    ws.tabs.push(tab);
+    ws.tabs.try_push(tab).expect("within the cap");
     ws.active_tab = 1;
     ws
 }
@@ -440,9 +440,9 @@ fn panel_drag_ends_when_its_terminal_closes() {
         // Terminal 1 closed: terminal 2 alone.
         let mut ws = WorkspaceView::default();
         let mut tab = TabView::default();
-        tab.layout.nodes = vec![LayoutNode::Leaf(term(2))];
+        tab.layout.nodes = [LayoutNode::Leaf(term(2))].into();
         tab.focused = term(2);
-        ws.tabs.push(tab);
+        ws.tabs.try_push(tab).expect("within the cap");
         app.show(ws);
         term(2)
     });
@@ -479,9 +479,9 @@ fn thumb_drag_ends_when_its_terminal_closes() {
     thumb_drag_loses_its_terminal(|app| {
         let mut ws = WorkspaceView::default();
         let mut tab = TabView::default();
-        tab.layout.nodes = vec![LayoutNode::Leaf(term(2))];
+        tab.layout.nodes = [LayoutNode::Leaf(term(2))].into();
         tab.focused = term(2);
-        ws.tabs.push(tab);
+        ws.tabs.try_push(tab).expect("within the cap");
         app.show(ws);
         term(2)
     });
@@ -1210,9 +1210,9 @@ fn a_held_press_whose_terminal_closes_is_forgotten() {
     app.terms.remove(&term(2));
     let mut ws = WorkspaceView::default();
     let mut tab = TabView::default();
-    tab.layout.nodes = vec![LayoutNode::Leaf(term(1))];
+    tab.layout.nodes = [LayoutNode::Leaf(term(1))].into();
     tab.focused = term(1);
-    ws.tabs.push(tab);
+    ws.tabs.try_push(tab).expect("within the cap");
     app.show(ws);
     let over_1 = app.pane_rects(term(1)).0.center();
     app.move_to(over_1);

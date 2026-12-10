@@ -32,7 +32,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvError, Sender, select};
 use jetty_core::{PushPacer, TerminalId, WindowId};
-use jetty_protocol::{EncodedRow, Pos, RowBuilder, ServerMsg, TermUpdate, write_msg};
+use jetty_protocol::{EncodedRow, Pos, RowBuilder, ServerMsg, TermUpdate, WireText, write_msg};
 use jetty_term::{DamageKind, RawRows, TermState, encode_rows};
 use parking_lot::Mutex;
 use parking_lot::MutexGuard;
@@ -545,7 +545,7 @@ fn write_or_drop_with(
             tracing::warn!(error = %e, "message dropped");
             if matches!(msg, ServerMsg::SelectedText { .. }) {
                 write(&ServerMsg::SelectedText {
-                    text: String::new(),
+                    text: WireText::default(),
                 })?;
             }
             Ok(())
@@ -911,7 +911,7 @@ mod tests {
     fn oversized_selected_text_is_answered_with_an_empty_one() {
         let mut sent: Vec<String> = Vec::new();
         let big = ServerMsg::SelectedText {
-            text: "x".repeat(10),
+            text: jetty_protocol::WireText::cut("x".repeat(10)),
         };
         write_or_drop_with(&big, &mut |m| {
             let ServerMsg::SelectedText { text } = m else {
@@ -920,7 +920,7 @@ mod tests {
             if text.len() > 3 {
                 return Err(io::ErrorKind::InvalidData.into());
             }
-            sent.push(text.clone());
+            sent.push(text.to_string());
             Ok(())
         })
         .expect("dropped, not an error");
@@ -950,7 +950,7 @@ mod tests {
         let state = Mutex::new(TermState::new(80, 24, 0));
         let (out_tx, inbox) = outbox(QueueBudget::default());
         out_tx.show(Vec::new());
-        assert!(out_tx.msg(ServerMsg::Notice { text: "hi".into() }));
+        assert!(out_tx.msg(ServerMsg::notice("hi")));
         let (locked_tx, locked_rx) = bounded(0);
         let (release_tx, release_rx) = bounded::<()>(0);
         let mut deferred = Vec::new();
@@ -1151,15 +1151,13 @@ mod tests {
         let (outbox, inbox) = outbox(QueueBudget::default());
         for i in 0..100u64 {
             let mut v = jetty_protocol::WorkspaceView::default();
-            v.name = format!("v{i}");
+            v.name = jetty_protocol::WireChars::cut(format!("v{i}"));
             outbox.msg(ServerMsg::Workspace(v));
             let mut sv = jetty_protocol::SessionView::default();
             sv.id = i.into();
-            outbox.msg(ServerMsg::ClosedSessions(vec![sv]));
+            outbox.msg(ServerMsg::ClosedSessions([sv].into()));
         }
-        outbox.msg(ServerMsg::Notice {
-            text: "after".into(),
-        });
+        outbox.msg(ServerMsg::notice("after"));
         assert_eq!(
             inbox.rx.len(),
             2,

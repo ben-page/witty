@@ -553,7 +553,7 @@ fn row_ui(
     });
     // Built only while hovered: the whole command and how it ended.
     resp.on_hover_ui(|ui| {
-        ui.label(RichText::new(&row.entry.command).monospace());
+        ui.label(RichText::new(row.entry.command.as_str()).monospace());
         if let EntryStateView::Failed { exit: Some(code) } = row.entry.state {
             ui.label(format!("Exit status {code}"));
         }

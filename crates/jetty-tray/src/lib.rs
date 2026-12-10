@@ -101,7 +101,7 @@ mod fixtures {
         let mut t = OverviewTerminal::default();
         t.view.id = tid(n);
         t.view.status = status;
-        t.title = format!("t{n}");
+        t.title = jetty_protocol::WireChars::cut(format!("t{n}"));
         t
     }
 
@@ -109,7 +109,7 @@ mod fixtures {
         let mut t = OverviewTab::default();
         t.id = TabId::from(1);
         t.title = "tab".into();
-        t.terminals = terms;
+        t.terminals = jetty_protocol::WireVec::cut(terms);
         t
     }
 
@@ -121,15 +121,15 @@ mod fixtures {
     ) -> OverviewWorkspace {
         let mut w = OverviewWorkspace::default();
         w.id = WorkspaceId::from(id);
-        w.name = name.into();
+        w.name = jetty_protocol::WireName::cut(name);
         w.window = window.map(WindowId::from);
-        w.tabs = vec![tab(terms)];
+        w.tabs = [tab(terms)].into();
         w
     }
 
     pub fn view(workspaces: Vec<OverviewWorkspace>) -> OverviewView {
         let mut v = OverviewView::default();
-        v.workspaces = workspaces;
+        v.workspaces = jetty_protocol::WireVec::cut(workspaces);
         v
     }
 

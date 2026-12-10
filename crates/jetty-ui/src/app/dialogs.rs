@@ -381,7 +381,7 @@ impl ConsentDialog {
             return Arc::clone(&l.galley);
         }
         let galley = ui.painter().layout(
-            self.view.addition.clone(),
+            self.view.addition.as_str().to_owned(),
             key.font.clone(),
             key.color,
             key.wrap_width,
@@ -698,15 +698,16 @@ mod tests {
     /// `ws` with `held` as the commands its terminals hold.
     fn holding(mut ws: WorkspaceView, held: &[(TerminalId, &str)]) -> WorkspaceView {
         ws.tabs[0].title = "web".into();
-        ws.terminals = held
-            .iter()
-            .map(|(t, c)| {
-                let mut v = TerminalView::default();
-                v.id = *t;
-                v.held_command = Some((*c).to_owned());
-                v
-            })
-            .collect();
+        ws.terminals = jetty_protocol::WireVec::cut(
+            held.iter()
+                .map(|(t, c)| {
+                    let mut v = TerminalView::default();
+                    v.id = *t;
+                    v.held_command = Some(jetty_protocol::WireText::cut(*c));
+                    v
+                })
+                .collect(),
+        );
         ws
     }
 
@@ -771,8 +772,8 @@ mod tests {
             &[(term(3), "make")],
         );
         let mut tab = background.tabs[0].clone();
-        tab.layout.nodes = vec![LayoutNode::Leaf(term(3))];
-        background.tabs.push(tab);
+        tab.layout.nodes = [LayoutNode::Leaf(term(3))].into();
+        background.tabs.try_push(tab).expect("within the cap");
         assert!(held_dialog(&background, None, &HashSet::new(), &idle).is_none());
         background.active_tab = 1;
         assert_eq!(
@@ -897,8 +898,8 @@ mod tests {
         let mut s = SessionView::default();
         s.id = SessionId::from(id);
         s.title = "logs".into();
-        s.cwd = Some("/var/log".into());
-        s.last_command = last_command.map(str::to_owned);
+        s.cwd = Some(jetty_protocol::WirePath::new("/var/log").expect("fits"));
+        s.last_command = last_command.map(jetty_protocol::WireText::cut);
         s
     }
 
@@ -1867,7 +1868,7 @@ mod tests {
     /// The consent request the server sends for `adapter`.
     fn consent_view(adapter: &str) -> jetty_protocol::ConsentView {
         let mut view = jetty_protocol::ConsentView::default();
-        view.adapter = adapter.into();
+        view.adapter = jetty_protocol::WireText::cut(adapter);
         view.agent_name = "Claude Code".into();
         view.path = "/home/u/.claude/settings.json".into();
         view.addition = "{ \"hooks\": {} }".into();

@@ -257,7 +257,12 @@ mod tests {
         summary.id = WorkspaceId::from(3);
         summary.name = "w".into();
         let list = vec![summary];
-        let server = serve_once(&path, vec![ServerMsg::Workspaces(list.clone())]);
+        let server = serve_once(
+            &path,
+            vec![ServerMsg::Workspaces(jetty_protocol::WireVec::cut(
+                list.clone(),
+            ))],
+        );
         let r =
             hand_off_at(&path, raise(), None, ClientEnv::default(), false, WAIT).expect("handoff");
         let Handoff::Attached(pre) = r else {
@@ -272,6 +277,9 @@ mod tests {
         }));
         assert!(rx.try_recv().is_ok(), "set_repaint wakes the app once");
         let got: Vec<ServerMsg> = pre.conn.try_iter().collect();
-        assert_eq!(got, vec![ServerMsg::Workspaces(list)]);
+        assert_eq!(
+            got,
+            vec![ServerMsg::Workspaces(jetty_protocol::WireVec::cut(list))]
+        );
     }
 }

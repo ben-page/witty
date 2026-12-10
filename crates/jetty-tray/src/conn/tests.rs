@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use crossbeam_channel::RecvTimeoutError;
 use jetty_platform::{accept, connect_at, listen_at, runtime_dir_in, socket_path_in};
-use jetty_protocol::{ClientEnv, OverviewView};
+use jetty_protocol::ClientEnv;
 
 /// Every wait: long enough never to fire on a loaded machine.
 const WAIT: Duration = Duration::from_secs(10);
@@ -209,13 +209,30 @@ fn a_refused_server_message_is_told_apart_from_a_hang_up() {
     });
     assert_eq!(end, Some(ReadEnd::Refused));
     assert!(got.is_empty(), "{got:?}");
-    // A message that fails validation (a workspace name past the cap).
+    // A message that fails validation (a screen update with no rows).
     let (end, got) = read_end_after(|s| {
-        let mut view = OverviewView::default();
-        let mut w = jetty_protocol::OverviewWorkspace::default();
-        w.name = "x".repeat(10_000);
-        view.workspaces.push(w);
-        write_msg(&mut &*s, &ServerMsg::Overview(view)).unwrap();
+        let update = jetty_protocol::TermUpdate::default();
+        write_msg(&mut &*s, &ServerMsg::TermUpdate(update)).unwrap();
+    });
+    assert_eq!(end, Some(ReadEnd::Refused));
+    assert!(got.is_empty(), "the refused message is not queued: {got:?}");
+    // A message with a field past its cap, refused while it decodes (a notice longer than the wire carries: its
+    // variant index, then its text).
+    let (end, got) = read_end_after(|s| {
+        let mut empty = Vec::new();
+        write_msg(&mut empty, &ServerMsg::notice("")).unwrap();
+        let len = jetty_protocol::MAX_NOTICE + 1;
+        // The index, then the text's length as a little-endian base-128 varint, then the text.
+        let mut body = vec![empty[4]];
+        let mut n = len;
+        while n >= 0x80 {
+            body.push(u8::try_from(n & 0x7f).unwrap() | 0x80);
+            n >>= 7;
+        }
+        body.push(u8::try_from(n).unwrap());
+        body.extend(std::iter::repeat_n(b'x', len));
+        let claimed = u32::try_from(body.len()).unwrap();
+        (&*s).write_all(&raw_frame(claimed, &body)).unwrap();
     });
     assert_eq!(end, Some(ReadEnd::Refused));
     assert!(got.is_empty(), "the refused message is not queued: {got:?}");

@@ -2,15 +2,13 @@
 
 use super::limits::{
     CapError, MAX_AGENT_ID, MAX_ARG, MAX_ARGS, MAX_DESKTOP_HINT, MAX_ENV, MAX_INPUT, MAX_KEY_TEXT,
-    MAX_PASTE, MAX_SEARCH_PATTERN, MAX_TITLE, MAX_WORD_CHARS, check_dim, check_len, check_name,
-    check_token,
+    MAX_PASTE, MAX_SEARCH_PATTERN, MAX_TITLE, MAX_VERSION, MAX_WORD_CHARS, check_dim, check_len,
+    check_name, check_token,
 };
 use crate::{AttachTo, ClientEnv, ClientMsg, KeyCode, KeyEvent, KeyName, LaunchCwd, LaunchSpec};
 
 /// Function keys the engine names, `F1` to `F35`.
 const FUNCTION_KEYS: std::ops::RangeInclusive<u8> = 1..=35;
-/// Longest `client_version` string, in bytes.
-const MAX_VERSION: usize = 64;
 
 fn check_key(event: &KeyEvent) -> Result<(), CapError> {
     check_len("key text", event.text.len(), MAX_KEY_TEXT)?;
@@ -80,7 +78,7 @@ fn check_attach_to(to: &AttachTo) -> Result<(), CapError> {
         } => check_name("workspace name", name),
         AttachTo::Handoff {
             activation_token, ..
-        } => check_token(activation_token.as_ref()),
+        } => check_token(activation_token.as_deref()),
         AttachTo::Default
         | AttachTo::Workspace(_)
         | AttachTo::NewWorkspace { name: None, .. }
@@ -192,7 +190,7 @@ pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
         }
         | ClientMsg::ShowOverview {
             activation_token, ..
-        } => check_token(activation_token.as_ref()),
+        } => check_token(activation_token.as_deref()),
         ClientMsg::DesktopServices {
             hint: Some(hint), ..
         } => check_len("desktop hint", hint.len(), MAX_DESKTOP_HINT),

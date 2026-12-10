@@ -1,6 +1,7 @@
 //! Search requests and their answers.
 
 use crate::positions::{Pos, PosRange};
+use crate::{MAX_SEARCH_ERROR, WireText};
 use serde::{Deserialize, Serialize};
 
 /// How a search pattern is read.
@@ -75,5 +76,5 @@ pub enum SearchOutcome {
     /// The query's `from` names text the terminal no longer holds.
     Gone,
     /// The pattern is not valid; the message says why (at most `MAX_SEARCH_ERROR` bytes).
-    BadPattern(String),
+    BadPattern(WireText<MAX_SEARCH_ERROR>),
 }

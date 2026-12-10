@@ -83,10 +83,7 @@ impl Router {
         if run && busy {
             self.send(
                 w,
-                ServerMsg::Notice {
-                    text: "A program is running in that terminal; its held command waits."
-                        .to_owned(),
-                },
+                ServerMsg::notice("A program is running in that terminal; its held command waits."),
             );
             return;
         }

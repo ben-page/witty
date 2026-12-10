@@ -28,7 +28,7 @@ pub(super) fn model_launch(spec: &LaunchSpec) -> Launch {
         // No terminal exists yet and the window is not in hand: the profile names the launch. It is client text,
         // so it is capped (as a title is) before it is logged.
         tracing::debug!(
-            profile = jetty_protocol::convert::wire_name(&spec.profile),
+            profile = %jetty_protocol::WireName::cut(spec.profile.as_str()),
             "launch names an invalid agent id; no launch plan"
         );
     }
@@ -84,7 +84,7 @@ impl Router {
                         shell.join(" "),
                     );
                     self.shell = shell;
-                    self.broadcast(&ServerMsg::Notice { text });
+                    self.broadcast(&ServerMsg::notice(text));
                     self.terms.insert(id, handle);
                     self.arm(id, nonce);
                     return Ok(());
@@ -375,7 +375,7 @@ impl Router {
     /// [`send`](Self::send) so a client over its queue budget is dropped.
     pub(super) fn notify_holder(&mut self, t: TerminalId, text: String) {
         if let Some(w) = self.holder_of(t) {
-            self.send(w, ServerMsg::Notice { text });
+            self.send(w, ServerMsg::notice(text));
         }
     }
 }

@@ -190,7 +190,7 @@ impl LinkState {
                 let Some(rows) = rows_of(&link) else {
                     return Answer::Ignore;
                 };
-                let path = path.clone();
+                let path = path.to_string();
                 self.waiting = Some(Waiting {
                     term,
                     request,

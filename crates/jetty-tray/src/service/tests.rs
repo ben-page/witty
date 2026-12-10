@@ -971,7 +971,7 @@ fn bodies_are_plain_for_a_server_without_markup() {
     let program = |body: &str| {
         let mut n = NotificationView::default();
         n.term = tid(1);
-        n.body = body.into();
+        n.body = jetty_protocol::WireChars::cut(body);
         ServerMsg::TerminalNotification(n)
     };
     // The capabilities are asked first, so their answer is back once the first notification is shown.
@@ -1325,7 +1325,7 @@ fn notifications_on_starts_the_client() {
 fn program_note(term: u64, body: &str) -> ServerMsg {
     let mut n = NotificationView::default();
     n.term = tid(term);
-    n.body = body.into();
+    n.body = jetty_protocol::WireChars::cut(body);
     ServerMsg::TerminalNotification(n)
 }
 

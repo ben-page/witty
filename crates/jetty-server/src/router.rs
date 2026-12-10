@@ -19,8 +19,8 @@ use jetty_core::{
     WorkspaceId,
 };
 use jetty_protocol::{
-    AttachTo, ClientMsg, ClientPrefs, DesktopServicesView, OverviewView, ServerMsg,
-    WorkspaceSummary,
+    AttachTo, ClientMsg, ClientPrefs, DesktopServicesView, MAX_WORKSPACE_TERMINALS, MAX_WORKSPACES,
+    OverviewView, ServerMsg, WireName, WireVec, WorkspaceSummary,
 };
 use jetty_pty::{IntegrationDir, TerminalIo, TerminalSink, TerminalSpawner};
 use jetty_term::TermEvent;
@@ -63,7 +63,7 @@ use crate::layout_saver::{LayoutSaver, SAVE_DELAY};
 use crate::listener::Listening;
 use crate::output_activity::OutputActivity;
 use crate::persist::PersistWriter;
-use crate::view::{StatusParts, ViewInputs, tab_title, terminal_cwd, workspace_view};
+use crate::view::{CutWarning, StatusParts, ViewInputs, tab_title, terminal_cwd, workspace_view};
 use crate::{ExitWaits, LiveSettings, ServerConfig, ServerError};
 use context::ContextToRouter;
 use jetty_protocol::convert::session_views;
@@ -157,7 +157,7 @@ struct Client {
     /// Last `ForegroundBusy` sent per terminal.
     busy: HashMap<TerminalId, bool>,
     /// Tab titles of the last workspace view sent.
-    titles: Vec<String>,
+    titles: Vec<WireName>,
     /// The window's workspace preferences (`ClientMsg::SetPrefs`).
     prefs: ClientPrefs,
     /// Statuses of the last workspace view sent.
@@ -243,6 +243,8 @@ pub(crate) struct Router {
     ending: bool,
     /// The Overview last published to subscribers.
     last_overview: Option<OverviewView>,
+    /// Logs once when the Overview is cut at its caps (#123).
+    overview_cut: CutWarning,
     /// Subscribers that asked for the Overview (they just attached or
     /// subscribed): the next publish sends them its view even when it equals
     /// the last one.
@@ -295,7 +297,9 @@ pub(crate) struct Router {
     /// [`RouterMsg::Context`].
     context: Box<dyn ContextService>,
     /// The workspace list last given to every client.
-    sent_workspaces: Vec<WorkspaceSummary>,
+    sent_workspaces: WireVec<WorkspaceSummary, MAX_WORKSPACES>,
+    /// Logs once when the workspace list is cut at its cap (#123).
+    workspaces_cut: CutWarning,
     /// The needs-you count last sent to the windows; `None` before the first.
     sent_needs_you: Option<u32>,
     /// The id of the next context probe.
@@ -391,6 +395,7 @@ impl Router {
             overview_dirty: false,
             ending: false,
             last_overview: None,
+            overview_cut: CutWarning::default(),
             fresh_overview: Vec::new(),
             desktop: DesktopServicesView::default(),
             held_hint: None,
@@ -418,7 +423,8 @@ impl Router {
             pending_input: HashMap::new(),
             started: HashMap::new(),
             context,
-            sent_workspaces: Vec::new(),
+            sent_workspaces: WireVec::default(),
+            workspaces_cut: CutWarning::default(),
             sent_needs_you: None,
             next_probe: 0,
             pending_tabs: HashMap::new(),
@@ -681,7 +687,7 @@ impl Router {
         };
         self.register_client(w, link, ws, fx, Carried::default());
         if let Some(text) = notice {
-            self.send(w, ServerMsg::Notice { text });
+            self.send(w, ServerMsg::notice(text));
         }
     }
 
@@ -800,9 +806,9 @@ impl Router {
                         Err(e) => {
                             self.untrack_status(id);
                             tracing::error!(terminal = id.get(), error = %e, "could not start terminal");
-                            self.broadcast(&ServerMsg::Notice {
-                                text: format!("Could not start a terminal: {e}"),
-                            });
+                            self.broadcast(&ServerMsg::notice(format!(
+                                "Could not start a terminal: {e}"
+                            )));
                             queue.extend(self.model.terminal_exited(id, now_unix()));
                         }
                     }
@@ -997,12 +1003,13 @@ impl Router {
             cwd_of: &cwd_of,
             status: &self.status,
         };
-        wk.tabs.len() != c.titles.len()
+        // As the view sends them: at most `MAX_WORKSPACE_TERMINALS` tabs, each title cut.
+        wk.tabs.len().min(MAX_WORKSPACE_TERMINALS) != c.titles.len()
             || wk
                 .tabs
                 .iter()
                 .zip(&c.titles)
-                .any(|(tab, sent)| tab_title(tab, &self.model, &inputs) != *sent)
+                .any(|(tab, sent)| WireName::cut(tab_title(tab, &self.model, &inputs)) != *sent)
     }
 
     /// The folder the OS reports for terminal `t`.

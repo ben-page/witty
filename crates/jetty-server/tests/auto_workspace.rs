@@ -159,7 +159,7 @@ fn repo_of(ws: &WorkspaceView, t: u64) -> Option<String> {
         .iter()
         .find(|v| v.id.0 == t)
         .and_then(|v| v.context.as_ref())
-        .map(|c| c.repo.clone())
+        .map(|c| c.repo.to_string())
 }
 
 fn branch_of(ws: &WorkspaceView, t: u64) -> Option<BranchView> {
@@ -347,7 +347,10 @@ fn long_git_names_reach_the_window_within_the_caps() {
         s.repo.as_deref() == Some(c_repo.as_str())
     });
     let list = c.workspaces.clone().expect("list");
-    assert_eq!(validate_server_msg(&ServerMsg::Workspaces(list)), Ok(()));
+    assert_eq!(
+        validate_server_msg(&ServerMsg::Workspaces(jetty_protocol::WireVec::cut(list))),
+        Ok(())
+    );
 
     // An offer for that repo carries the name cut too.
     let (mut d, u, _) = adopted_window(&rig, WindowModeView::Window);
@@ -384,7 +387,7 @@ fn new_tab_in_another_repo_goes_to_that_repos_workspace() {
     let b = c.wait_workspace(|w| w.name == "b");
     assert_ne!(b.id, view.id);
     assert_eq!(b.tabs.len(), 1);
-    assert_eq!(b.repo, Some(repo_id(&rig.b)));
+    assert_eq!(b.repo.as_deref(), Some(repo_id(&rig.b).as_str()));
     let placed = leaves(&b.tabs[0])[0];
     assert_eq!(repo_of(&b, placed), Some(repo_id(&rig.b)));
     wait_entry(&mut c, view.id, |s| {
@@ -435,7 +438,7 @@ fn new_tab_in_window_mode_opens_a_window_for_a_new_repo_workspace() {
     assert_ne!(new, view.id);
     let listed = entry(&c, new).expect("the new workspace is listed first");
     assert_eq!(listed.name, "b");
-    assert_eq!(listed.repo, Some(repo_id(&rig.b)));
+    assert_eq!(listed.repo.as_deref(), Some(repo_id(&rig.b).as_str()));
     assert!(!listed.shown);
     assert_eq!(listed.tabs, 1);
     sync(&mut c, t, "stayed");

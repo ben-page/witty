@@ -23,15 +23,17 @@ fn agent_beside_a_shell(commands: u64) -> ClientApp {
     agent.id = term(1);
     agent.agent = Some(AgentView::default());
     app.statuses.terminals.insert(term(1), agent);
-    let entries = (1..=commands)
-        .map(|id| {
-            let mut e = ActivityEntryView::default();
-            e.id = id;
-            e.command = format!("cargo test {id}");
-            e.state = EntryStateView::Passed;
-            e
-        })
-        .collect();
+    let entries = jetty_protocol::WireVec::cut(
+        (1..=commands)
+            .map(|id| {
+                let mut e = ActivityEntryView::default();
+                e.id = id;
+                e.command = jetty_protocol::WireText::cut(format!("cargo test {id}"));
+                e.state = EntryStateView::Passed;
+                e
+            })
+            .collect(),
+    );
     let msg = ServerMsg::Activity {
         term: term(1),
         reset: true,

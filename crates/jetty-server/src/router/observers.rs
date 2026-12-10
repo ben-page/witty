@@ -383,7 +383,7 @@ impl Router {
                         || "That workspace is closed.".to_owned(),
                         |wk| format!("{} is open in another window.", wk.name),
                     );
-                    self.send(w, ServerMsg::Notice { text });
+                    self.send(w, ServerMsg::notice(text));
                     return;
                 };
                 Some((ws, fx))
@@ -434,7 +434,7 @@ impl Router {
         };
         self.register_client(w, o.link, ws, fx, carried);
         if let Some(text) = notice {
-            self.send(w, ServerMsg::Notice { text });
+            self.send(w, ServerMsg::notice(text));
         }
     }
 
@@ -653,8 +653,8 @@ impl Router {
         self.overview_dirty = true;
     }
 
-    /// The Overview as it stands.
-    fn overview_now(&self) -> OverviewView {
+    /// The Overview as it stands, and whether it was cut at its caps.
+    fn overview_now(&self) -> (OverviewView, bool) {
         let terms = &self.terms;
         let inputs = ViewInputs {
             cwd_of: &|t| terms.get(&t).and_then(|h| h.cwd()),
@@ -682,7 +682,9 @@ impl Router {
             self.last_overview = None;
             return;
         }
-        let view = self.overview_now();
+        let (view, cut) = self.overview_now();
+        self.overview_cut
+            .note(cut, "overview", jetty_protocol::MAX_OVERVIEW_TERMINALS);
         let to: Vec<WindowId> = if self.last_overview.as_ref() == Some(&view) {
             fresh
                 .into_iter()

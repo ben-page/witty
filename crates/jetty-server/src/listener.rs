@@ -16,7 +16,7 @@ use crossbeam_channel::{Receiver, Sender, bounded};
 use jetty_core::WindowId;
 use jetty_platform::{Listener, Stream, accept, peer_is_us, set_read_timeout};
 use jetty_protocol::{
-    ClientMsg, FrameReader, PROTO_VERSION, SUPPORTED_PROTOS, ServerMsg, pick_proto,
+    ClientMsg, FrameReader, PROTO_VERSION, SUPPORTED_PROTOS, ServerMsg, WireText, pick_proto,
     validate_client_msg, write_msg,
 };
 use parking_lot::{Mutex, RwLock};
@@ -362,7 +362,7 @@ fn handshake(
         tracing::info!(client_proto = proto, "incompatible client");
         let reply = ServerMsg::Incompatible {
             server_proto: PROTO_VERSION,
-            server_version: SERVER_VERSION.into(),
+            server_version: WireText::cut(SERVER_VERSION),
         };
         match write_msg(&mut writer, &reply) {
             Ok(()) => drain_then_close(shared),
@@ -372,7 +372,7 @@ fn handshake(
     };
     let welcome = ServerMsg::Welcome {
         proto: chosen,
-        server_version: SERVER_VERSION.into(),
+        server_version: WireText::cut(SERVER_VERSION),
     };
     // Held until this handshake returns: by then its window is with the
     // router, or it gave up (see `Listening::welcomed`).

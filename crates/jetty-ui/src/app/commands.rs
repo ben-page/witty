@@ -111,7 +111,7 @@ impl ClientApp {
                 if let Some(tab) = self.ws.as_ref().and_then(|w| w.tabs.get(i)) {
                     let d = Dialog::Rename {
                         tab: tab.id,
-                        text: tab.title.clone(),
+                        text: tab.title.to_string(),
                     };
                     self.open_dialog(d);
                 }
@@ -538,16 +538,28 @@ mod tests {
         for terms in tabs {
             let mut tab = TabView::default();
             if let [a, b] = terms {
-                tab.layout.nodes.push(LayoutNode::Split {
-                    dir: SplitDir::Right,
-                    ratio: 0.5,
-                });
-                tab.layout.nodes.push(LayoutNode::Leaf(t(*a)));
-                tab.layout.nodes.push(LayoutNode::Leaf(t(*b)));
+                tab.layout
+                    .nodes
+                    .try_push(LayoutNode::Split {
+                        dir: SplitDir::Right,
+                        ratio: 0.5,
+                    })
+                    .expect("within the cap");
+                tab.layout
+                    .nodes
+                    .try_push(LayoutNode::Leaf(t(*a)))
+                    .expect("within the cap");
+                tab.layout
+                    .nodes
+                    .try_push(LayoutNode::Leaf(t(*b)))
+                    .expect("within the cap");
             } else {
-                tab.layout.nodes.push(LayoutNode::Leaf(t(terms[0])));
+                tab.layout
+                    .nodes
+                    .try_push(LayoutNode::Leaf(t(terms[0])))
+                    .expect("within the cap");
             }
-            ws.tabs.push(tab);
+            ws.tabs.try_push(tab).expect("within the cap");
         }
         let mut scratch = ScratchView::default();
         scratch.term = t(99);
@@ -757,7 +769,7 @@ mod tests {
         named.profile = Some("Notes".into());
         let mut plain = jetty_protocol::TerminalView::default();
         plain.id = t(1);
-        w.terminals = vec![plain, named];
+        w.terminals = [plain, named].into();
         assert_eq!(profile_of(Some(&w), t(2)), Some("Notes"));
         assert_eq!(profile_of(Some(&w), t(1)), None);
         assert_eq!(profile_of(Some(&w), t(7)), None);

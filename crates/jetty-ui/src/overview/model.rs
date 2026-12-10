@@ -274,7 +274,7 @@ struct Entry<'a> {
 /// The title a terminal's row shows: its own, else its tab's.
 pub(crate) fn terminal_title(t: &OverviewTerminal, tab_title: &str) -> String {
     if !t.title.is_empty() {
-        t.title.clone()
+        t.title.to_string()
     } else if !tab_title.is_empty() {
         tab_title.to_owned()
     } else {
@@ -431,8 +431,8 @@ fn workspace_view(
     if !folded {
         out.extend(sessions.into_iter().map(|s| Row::Closed {
             session: s.id,
-            title: s.title.clone(),
-            cwd: s.cwd.clone(),
+            title: s.title.to_string(),
+            cwd: s.cwd.as_deref().map(str::to_owned),
             has_command: s.last_command.as_deref().is_some_and(|c| !c.is_empty()),
         }));
     }
@@ -561,7 +561,7 @@ fn workspace_rows(
     let folded = collapsed.workspace(ws.id) && !open_all;
     out.push(Row::Workspace {
         id: ws.id,
-        name: ws.name.clone(),
+        name: ws.name.to_string(),
         repo_line: repo_line(&ws.name, &contexts),
         place: ws.window.map_or(Place::Detached, Place::Window),
         here: here.is_some() && ws.window == here,
@@ -600,7 +600,7 @@ fn worktree_groups(
             let key = worktree_key(c);
             if !keys.iter().any(|(k, _)| *k == key) {
                 let label = c.worktree.as_deref().map_or_else(
-                    || c.repo_name.clone(),
+                    || c.repo_name.to_string(),
                     |w| {
                         w.trim_end_matches('/')
                             .rsplit('/')
@@ -713,8 +713,8 @@ fn terminal_row(
         ws: ws.id,
         tab,
         title: title.to_owned(),
-        ws_name: ws.name.clone(),
-        folder: t.cwd.clone(),
+        ws_name: ws.name.to_string(),
+        folder: t.cwd.as_deref().map(str::to_owned),
         status: t.view.status,
         branch: t
             .view

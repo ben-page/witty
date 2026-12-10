@@ -119,24 +119,26 @@ fn view(status: StatusView) -> OverviewView {
 
 /// One workspace with a terminal `agent<n>` for each `(n, status)`.
 fn view_of(terms: &[(u64, StatusView)]) -> OverviewView {
-    let terminals = terms
-        .iter()
-        .map(|(n, status)| {
-            let mut t = OverviewTerminal::default();
-            t.view.id = TerminalId::from(*n);
-            t.view.status = *status;
-            t.title = "agent".into();
-            t
-        })
-        .collect();
+    let terminals = jetty_protocol::WireVec::cut(
+        terms
+            .iter()
+            .map(|(n, status)| {
+                let mut t = OverviewTerminal::default();
+                t.view.id = TerminalId::from(*n);
+                t.view.status = *status;
+                t.title = "agent".into();
+                t
+            })
+            .collect(),
+    );
     let mut tab = OverviewTab::default();
     tab.terminals = terminals;
     let mut w = OverviewWorkspace::default();
     w.id = WorkspaceId::from(1);
     w.name = "repo".into();
-    w.tabs = vec![tab];
+    w.tabs = [tab].into();
     let mut v = OverviewView::default();
-    v.workspaces = vec![w];
+    v.workspaces = [w].into();
     v
 }
 

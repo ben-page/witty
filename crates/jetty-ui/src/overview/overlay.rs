@@ -960,7 +960,7 @@ impl OverviewState {
                         .iter()
                         .flat_map(|w| &w.tabs)
                         .find(|t| t.id == tab)
-                        .map_or_else(String::new, |t| t.title.clone());
+                        .map_or_else(String::new, |t| t.title.to_string());
                     self.dialog = Some(OverviewDialog::Rename { tab, title });
                     continue;
                 }

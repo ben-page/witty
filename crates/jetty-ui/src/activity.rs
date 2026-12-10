@@ -151,7 +151,7 @@ impl ActivityPanel {
                     && matches!(row.output, Output::Requested)
                 {
                     row.output = Output::Fetched {
-                        text: text.clone(),
+                        text: text.as_str().to_owned(),
                         truncated: *truncated,
                         fetch,
                     };
@@ -459,7 +459,7 @@ mod tests {
     fn entry(id: u64, command: &str, state: EntryStateView) -> ActivityEntryView {
         let mut e = ActivityEntryView::default();
         e.id = id;
-        e.command = command.into();
+        e.command = jetty_protocol::WireText::cut(command);
         e.state = state;
         e
     }
@@ -468,7 +468,7 @@ mod tests {
         ServerMsg::Activity {
             term: t(term),
             reset,
-            entries,
+            entries: jetty_protocol::WireVec::cut(entries),
         }
     }
 
@@ -544,7 +544,7 @@ mod tests {
         ServerMsg::ActivityOutput {
             term: t(term),
             entry,
-            text: text.into(),
+            text: jetty_protocol::WireText::cut(text),
             truncated: false,
         }
     }
@@ -712,11 +712,11 @@ mod tests {
         assert_eq!(row_text(&e, 0).command, "cargo build…");
         e.command = "\n  echo hi\r\n".into();
         assert_eq!(row_text(&e, 0).command, "echo hi");
-        e.command = "é".repeat(250);
+        e.command = jetty_protocol::WireText::cut("é".repeat(250));
         let c = row_text(&e, 0).command;
         assert_eq!(c.chars().count(), 201);
         assert!(c.ends_with('…'));
-        e.command = "x".repeat(200);
+        e.command = jetty_protocol::WireText::cut("x".repeat(200));
         assert_eq!(row_text(&e, 0).command, "x".repeat(200));
     }
 

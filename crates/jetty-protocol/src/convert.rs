@@ -11,18 +11,21 @@
 //! - `SplitDir`, both ways; `Layout` to `LayoutView`; `LayoutView` to `Layout` (`TryFrom`, [`LayoutError`])
 //! - `Status`, `Attention`, `EntryState`, `NotifySource`, `Urgency`, `Occasion` and their views, both ways
 //! - `ConsentChoice` and `ConsentChoiceCore`; `WorkspaceTarget` and `WorkspaceDest`, both ways
-//! - `Branch` and `BranchView`, both ways (a name is cut to [`MAX_TITLE`] characters going to the wire)
-//! - [`context_view`]: `TerminalContext` to `ContextView`, or `None` (a repo or worktree path over [`MAX_ARG`]
-//!   bytes gives no context, since a cut path names another folder)
+//! - `Branch` and `BranchView`, both ways (a name is cut to [`MAX_TITLE`](crate::MAX_TITLE) characters going to the
+//!   wire)
+//! - [`context_view`]: `TerminalContext` to `ContextView`, or `None` (a repo or worktree path over
+//!   [`MAX_ARG`](crate::MAX_ARG) bytes gives no context, since a cut path names another folder)
 //! - `AgentInfo` to `AgentView`, `ActivityEntry` to `ActivityEntryView`, `SessionRecord` to `SessionView`
 //!   ([`session_views`] for a list), [`notification_view`] (a terminal's `TerminalNotification`)
+//! - [`profile_name`]: a profile name for the wire, or `None` (never cut)
 //! - `LaunchSpec` to `Launch`; its agent id goes through [`adapter_id`], so an id core rejects leaves the launch
 //!   with no agent
 //! - [`adapter_id`]: the one place a wire agent id becomes an `AdapterId`
-//! - [`link_target_view`]: `LinkTarget` to `LinkTargetView`, or `None` (a string over [`MAX_LINK_BYTES`] gives no
-//!   target: a cut URL or path names another one)
+//! - [`link_target_view`]: `LinkTarget` to `LinkTargetView`, or `None` (a string over
+//!   [`MAX_LINK_BYTES`](crate::MAX_LINK_BYTES) gives no target: a cut URL or path names another one)
 //!
-//! [`wire_name`] and [`wire_path`] are the cuts the views above use; the capped wire types replace them.
+//! Text and lists go to the wire through the capped types' constructors ([`WireName::cut`], [`WirePath::new`], …),
+//! the only place a value is cut or dropped for its cap.
 
 use jetty_core::{
     ActivityEntry, AdapterId, AgentInfo, Attention, Branch, ConsentChoiceCore, EntryState, Launch,
@@ -32,13 +35,25 @@ use jetty_core::{
 
 use crate::{
     ActivityEntryView, AgentView, AttentionView, BranchView, ConsentChoice, ContextView,
-    EntryStateView, LaunchSpec, LayoutError, LayoutNode, LayoutView, LinkTargetView, MAX_ARG,
-    MAX_LAYOUT_DEPTH, MAX_LINK_BYTES, MAX_TITLE, NotificationView, NotifySourceView, OccasionView,
-    SessionView, SplitDir, StatusView, TerminalId, UrgencyView, WorkspaceTarget,
+    EntryStateView, LaunchSpec, LayoutError, LayoutNode, LayoutView, LinkTargetView, MAX_AGENT_ID,
+    MAX_CLOSED_SESSIONS, MAX_COMMAND, MAX_LAYOUT_DEPTH, MAX_NOTIFY_BODY, MAX_NOTIFY_TITLE,
+    NotificationView, NotifySourceView, OccasionView, SessionView, SplitDir, StatusView,
+    TerminalId, UrgencyView, WireChars, WireName, WirePath, WireText, WireVec, WorkspaceTarget,
 };
 
 // A layout the server builds (at most `MAX_SPLIT_DEPTH` deep) always passes the wire's depth check.
 const _: () = assert!(MAX_SPLIT_DEPTH <= MAX_LAYOUT_DEPTH);
+// An adapter id core accepts always fits the wire's, so `AgentView.adapter` is never cut.
+const _: () = assert!(jetty_core::MAX_ADAPTER_ID <= MAX_AGENT_ID);
+// An activity command core keeps (at most `MAX_COMMAND_CHARS` characters of at most 4 bytes) always fits the wire's.
+const _: () = assert!(jetty_core::MAX_COMMAND_CHARS * 4 <= MAX_COMMAND);
+// Core's notification caps are the wire's (aliases), so a notification is never cut going to the wire.
+const _: () = assert!(
+    jetty_core::MAX_NOTIFY_TITLE == MAX_NOTIFY_TITLE
+        && jetty_core::MAX_NOTIFY_BODY == MAX_NOTIFY_BODY
+);
+// The Recently closed list is never longer than the wire's list.
+const _: () = assert!(jetty_core::RECENTLY_CLOSED_CAP <= MAX_CLOSED_SESSIONS);
 
 #[cfg(test)]
 mod tests;
@@ -96,7 +111,11 @@ impl From<&Layout> for LayoutView {
         }
         let mut nodes = Vec::new();
         push(layout, &mut nodes);
-        Self { nodes }
+        // A tab of more than `MAX_LAYOUT_NODES` nodes holds more terminals than a workspace view carries; its cut
+        // layout is refused by the client's conversion, not by the decode.
+        Self {
+            nodes: WireVec::cut(nodes),
+        }
     }
 }
 
@@ -314,28 +333,11 @@ impl From<WorkspaceDest> for WorkspaceTarget {
     }
 }
 
-/// `s` cut to the wire's longest display name, [`MAX_TITLE`] characters (git accepts longer branch names, and
-/// folder names can be longer).
-#[must_use]
-pub fn wire_name(s: &str) -> String {
-    s.char_indices()
-        .nth(MAX_TITLE)
-        .map_or(s, |(i, _)| &s[..i])
-        .to_owned()
-}
-
-/// A repo id or worktree path for the wire; `None` when it is longer than the wire carries ([`MAX_ARG`] bytes): a
-/// cut path would name another folder.
-#[must_use]
-pub fn wire_path(s: &str) -> Option<String> {
-    (s.len() <= MAX_ARG).then(|| s.to_owned())
-}
-
 impl From<&Branch> for BranchView {
     fn from(b: &Branch) -> Self {
         match b {
-            Branch::Named(b) => Self::Named(wire_name(b)),
-            Branch::Detached(id) => Self::Detached(wire_name(id)),
+            Branch::Named(b) => Self::Named(WireName::cut(b)),
+            Branch::Detached(id) => Self::Detached(WireName::cut(id)),
             Branch::Unknown => Self::Unknown,
         }
     }
@@ -344,24 +346,24 @@ impl From<&Branch> for BranchView {
 impl From<BranchView> for Branch {
     fn from(b: BranchView) -> Self {
         match b {
-            BranchView::Named(b) => Self::Named(b),
-            BranchView::Detached(id) => Self::Detached(id),
+            BranchView::Named(b) => Self::Named(b.into_string()),
+            BranchView::Detached(id) => Self::Detached(id.into_string()),
             BranchView::Unknown => Self::Unknown,
         }
     }
 }
 
 /// A terminal's context as clients see it: its git context, or `None` outside a repository. Names are cut to the
-/// wire's caps ([`wire_name`]); a repo id or worktree path longer than the wire carries gives no context at all
-/// ([`wire_path`]).
+/// wire's caps ([`WireName::cut`]); a repo id or worktree path longer than the wire carries gives no context at all
+/// ([`WirePath::new`]).
 #[must_use]
 pub fn context_view(ctx: &TerminalContext) -> Option<ContextView> {
     let git = ctx.git.as_ref()?;
     Some(ContextView {
-        repo: wire_path(git.repo.as_str())?,
-        repo_name: wire_name(&git.repo_name),
+        repo: WirePath::new(git.repo.as_str())?,
+        repo_name: WireName::cut(git.repo_name.as_str()),
         worktree: match &git.worktree {
-            Some(w) => Some(wire_path(w)?),
+            Some(w) => Some(WirePath::new(w.as_str())?),
             None => None,
         },
         branch: BranchView::from(&git.branch),
@@ -372,10 +374,14 @@ impl From<&AgentInfo> for AgentView {
     /// A detected agent on the wire.
     fn from(a: &AgentInfo) -> Self {
         Self {
-            adapter: a.adapter.as_str().to_owned(),
-            name: a.name.clone(),
-            title: a.title.clone(),
-            session_id: a.session.as_ref().map(|s| s.as_str().to_owned()),
+            adapter: WireText::cut(a.adapter.as_str()),
+            name: WireName::cut(a.name.as_str()),
+            title: a.title.as_deref().map(WireName::cut),
+            // Core bounds a session id to the wire's cap; an id is never cut.
+            session_id: a
+                .session
+                .as_ref()
+                .and_then(|s| WireText::try_new(s.as_str()).ok()),
         }
     }
 }
@@ -385,7 +391,7 @@ impl From<&ActivityEntry> for ActivityEntryView {
     fn from(e: &ActivityEntry) -> Self {
         Self {
             id: e.id.get(),
-            command: e.command.clone(),
+            command: WireText::cut(e.command.as_str()),
             state: e.state.into(),
             started_unix_ms: e.started_unix_ms,
             duration_ms: e.duration_ms,
@@ -401,29 +407,44 @@ pub fn notification_view(t: jetty_core::TerminalId, n: &TerminalNotification) ->
     NotificationView {
         term: TerminalId::from(t),
         source: n.source.into(),
-        title: n.title.clone(),
-        body: n.body.clone(),
+        title: n.title.as_deref().map(WireChars::cut),
+        body: WireChars::cut(n.body.as_str()),
         urgency: n.urgency.map(Into::into),
         occasion: n.occasion.map(Into::into),
     }
 }
 
 impl From<&SessionRecord> for SessionView {
+    /// A closed session on the wire. A folder, command or profile name the wire cannot carry is left out, never cut
+    /// (a record loaded from an old file may hold one); the title is cut.
     fn from(r: &SessionRecord) -> Self {
         Self {
             id: r.id.into(),
-            title: r.title.clone(),
-            cwd: r.cwd.clone(),
-            last_command: r.last_command.clone(),
-            profile: r.profile.clone(),
+            title: WireName::cut(r.title.as_str()),
+            cwd: r.cwd.as_deref().and_then(WirePath::new),
+            last_command: r
+                .last_command
+                .as_deref()
+                .and_then(|c| WireText::try_new(c).ok()),
+            profile: r.profile.as_deref().and_then(profile_name),
         }
     }
 }
 
-/// The Recently closed list, newest first.
+/// The Recently closed list, newest first (core keeps no more than the wire carries).
 #[must_use]
-pub fn session_views(records: &[SessionRecord]) -> Vec<SessionView> {
-    records.iter().map(SessionView::from).collect()
+pub fn session_views(records: &[SessionRecord]) -> WireVec<SessionView, MAX_CLOSED_SESSIONS> {
+    WireVec::cut(records.iter().map(SessionView::from).collect())
+}
+
+/// A profile name for the wire; `None` when it is over [`MAX_TITLE`](crate::MAX_TITLE) characters or holds a NUL. Never cut: a cut
+/// name names another profile (or none), and a split would launch it.
+#[must_use]
+pub fn profile_name(name: &str) -> Option<WireName> {
+    if name.contains('\0') {
+        return None;
+    }
+    WireName::try_new(name).ok()
 }
 
 /// The core adapter id of a wire agent id; `None` when core rejects it. The caller says why it matters (the
@@ -433,21 +454,23 @@ pub fn adapter_id(s: &str) -> Option<AdapterId> {
     AdapterId::new(s).ok()
 }
 
-/// `target` for the wire; `None` when a string in it is over [`MAX_LINK_BYTES`], which a client refuses. A URL or
-/// path is never cut: a cut one names another.
+/// `target` for the wire; `None` when a string in it is over [`MAX_LINK_BYTES`](crate::MAX_LINK_BYTES), which a
+/// client refuses. A URL, path, scheme or host is never cut: a cut one names another.
 #[must_use]
 pub fn link_target_view(target: LinkTarget) -> Option<LinkTargetView> {
-    let (LinkTarget::Url(text)
-    | LinkTarget::File { path: text, .. }
-    | LinkTarget::Refused(Refusal::Scheme(text) | Refusal::RemoteHost(text))) = &target;
-    if text.len() > MAX_LINK_BYTES {
-        return None;
-    }
     Some(match target {
-        LinkTarget::Url(url) => LinkTargetView::Url(url),
-        LinkTarget::File { path, line, col } => LinkTargetView::File { path, line, col },
-        LinkTarget::Refused(Refusal::Scheme(scheme)) => LinkTargetView::RefusedScheme(scheme),
-        LinkTarget::Refused(Refusal::RemoteHost(host)) => LinkTargetView::RefusedHost(host),
+        LinkTarget::Url(url) => LinkTargetView::Url(WireText::try_new(url).ok()?),
+        LinkTarget::File { path, line, col } => LinkTargetView::File {
+            path: WireText::try_new(path).ok()?,
+            line,
+            col,
+        },
+        LinkTarget::Refused(Refusal::Scheme(scheme)) => {
+            LinkTargetView::RefusedScheme(WireText::try_new(scheme).ok()?)
+        }
+        LinkTarget::Refused(Refusal::RemoteHost(host)) => {
+            LinkTargetView::RefusedHost(WireText::try_new(host).ok()?)
+        }
     })
 }
 

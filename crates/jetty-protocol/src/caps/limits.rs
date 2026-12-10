@@ -41,8 +41,23 @@ pub const MAX_NOTIFY_TITLE: usize = jetty_core::MAX_NOTIFY_TITLE;
 pub const MAX_NOTIFY_BODY: usize = jetty_core::MAX_NOTIFY_BODY;
 /// Longest desktop activation token, in bytes.
 pub const MAX_ACTIVATION_TOKEN: usize = 256;
-/// Most terminals (and, separately, tabs) in one `ServerMsg::Overview`.
-pub const MAX_OVERVIEW_TERMINALS: usize = 4096;
+/// Most terminals (and, separately, tabs) in one `ServerMsg::Overview`. The server stops its Overview here, in build
+/// order (#123); a test pins that an Overview at this count, every text at its cap, fits [`MAX_FRAME`].
+pub const MAX_OVERVIEW_TERMINALS: usize = 1024;
+/// Most terminals (and so tabs, since a tab holds a terminal) in one `ServerMsg::Workspace`.
+pub const MAX_WORKSPACE_TERMINALS: usize = jetty_core::MAX_WORKSPACE_TERMINALS;
+/// Longest `Hello.client_version`, `Welcome.server_version` and `Incompatible.server_version`, in bytes.
+pub const MAX_VERSION: usize = 64;
+/// Longest `Notice` text, in bytes: room for a sentence quoting a command of [`MAX_COMMAND`] bytes. The server cuts
+/// a longer one on a character boundary.
+pub const MAX_NOTICE: usize = 2 * MAX_COMMAND;
+/// Longest `SelectedText`, in bytes: a frame's room, less 1 MiB for the message's own framing. The server answers a
+/// longer selection with an empty text and a notice.
+pub const MAX_SELECTED_TEXT: usize = MAX_FRAME - 1024 * 1024;
+/// Most sessions in one `ServerMsg::ClosedSessions`: the Recently closed list's length.
+pub const MAX_CLOSED_SESSIONS: usize = jetty_core::RECENTLY_CLOSED_CAP;
+/// Longest agent session id, in bytes.
+pub const MAX_AGENT_SESSION_ID: usize = jetty_core::MAX_KEY_LEN;
 /// Longest `DesktopServices` hint, in bytes. What bounds it: the tray's hint is at most two fixed sentences
 /// joined by a space, and `services_check.rs` pins that pair under this cap.
 pub const MAX_DESKTOP_HINT: usize = 2048;
@@ -141,11 +156,6 @@ pub(super) fn check_name(field: &'static str, s: &str) -> Result<(), CapError> {
     check_len(field, s.chars().count(), MAX_TITLE)
 }
 
-/// A repo id or worktree path: at most [`MAX_ARG`] bytes.
-pub(super) fn check_path(field: &'static str, s: &str) -> Result<(), CapError> {
-    check_len(field, s.len(), MAX_ARG)
-}
-
 /// Whether `token` is a valid desktop activation token on the wire: at most [`MAX_ACTIVATION_TOKEN`] bytes of
 /// printable, non-space ASCII (`0x21..=0x7e`). The one rule for every message that carries a token; clients use
 /// it too before passing a token on.
@@ -154,7 +164,7 @@ pub fn valid_activation_token(token: &str) -> bool {
 }
 
 /// An activation token: at most [`MAX_ACTIVATION_TOKEN`] bytes of printable, non-space ASCII.
-pub(super) fn check_token(token: Option<&String>) -> Result<(), CapError> {
+pub(super) fn check_token(token: Option<&str>) -> Result<(), CapError> {
     let Some(token) = token else { return Ok(()) };
     check_len("activation token", token.len(), MAX_ACTIVATION_TOKEN)?;
     if valid_activation_token(token) {

@@ -56,7 +56,7 @@ pub fn switcher_entries(
             let here = current == Some(w.id);
             SwitcherEntry {
                 id: w.id,
-                name: w.name.clone(),
+                name: w.name.to_string(),
                 here,
                 elsewhere: w.shown && !here,
             }
@@ -273,7 +273,7 @@ mod tests {
     fn summary(n: u64, name: &str, shown: bool) -> WorkspaceSummary {
         let mut s = WorkspaceSummary::default();
         s.id = id(n);
-        s.name = name.to_owned();
+        s.name = jetty_protocol::WireChars::cut(name);
         s.shown = shown;
         s
     }

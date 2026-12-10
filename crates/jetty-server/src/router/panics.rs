@@ -340,9 +340,7 @@ impl Router {
             h.kill();
         }
         if self.stopped.insert(t) {
-            self.broadcast(&ServerMsg::Notice {
-                text: STOPPED_NOTICE.to_owned(),
-            });
+            self.broadcast(&ServerMsg::notice(STOPPED_NOTICE));
         }
     }
 

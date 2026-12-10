@@ -153,10 +153,10 @@ mod tests {
 
     fn view(adapter: &str, addition: &str) -> ConsentView {
         let mut v = ConsentView::default();
-        v.adapter = adapter.into();
+        v.adapter = jetty_protocol::WireText::cut(adapter);
         v.agent_name = "Claude Code".into();
         v.path = "/home/u/.claude/settings.json".into();
-        v.addition = addition.into();
+        v.addition = jetty_protocol::WireText::cut(addition);
         v
     }
 

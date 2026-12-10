@@ -379,7 +379,7 @@ mod tests {
     /// `1 | (2 over 3)`: right split at 0.5, the right half split down at 0.25.
     fn sample() -> LayoutView {
         let mut v = LayoutView::default();
-        v.nodes = vec![
+        v.nodes = [
             LayoutNode::Split {
                 dir: WireDir::Right,
                 ratio: 0.5,
@@ -391,7 +391,8 @@ mod tests {
             },
             LayoutNode::Leaf(t(2)),
             LayoutNode::Leaf(t(3)),
-        ];
+        ]
+        .into();
         v
     }
 
@@ -429,15 +430,16 @@ mod tests {
     #[test]
     fn a_single_terminal_or_a_bad_layout_has_no_separators() {
         let mut v = LayoutView::default();
-        v.nodes = vec![LayoutNode::Leaf(t(1))];
+        v.nodes = [LayoutNode::Leaf(t(1))].into();
         assert_eq!(separators(&v, area()), Vec::new());
-        v.nodes.insert(
-            0,
+        v.nodes = [
             LayoutNode::Split {
                 dir: WireDir::Right,
                 ratio: 0.5,
             },
-        );
+            LayoutNode::Leaf(t(1)),
+        ]
+        .into();
         assert_eq!(separators(&v, area()), Vec::new(), "truncated layout");
     }
 
@@ -455,14 +457,15 @@ mod tests {
 
     fn with_root(ratio: f32, right: u64) -> LayoutView {
         let mut v = LayoutView::default();
-        v.nodes = vec![
+        v.nodes = [
             LayoutNode::Split {
                 dir: WireDir::Right,
                 ratio,
             },
             LayoutNode::Leaf(t(1)),
             LayoutNode::Leaf(t(right)),
-        ];
+        ]
+        .into();
         v
     }
 
@@ -528,7 +531,7 @@ mod tests {
     #[test]
     fn nudge_without_a_matching_split_is_none() {
         let mut one = LayoutView::default();
-        one.nodes = vec![LayoutNode::Leaf(t(1))];
+        one.nodes = [LayoutNode::Leaf(t(1))].into();
         assert_eq!(nudge(&one, area(), t(1), FocusDir::Right, 5.0), None);
         // Terminal 1 has no Down split; an unknown terminal has none at all.
         assert_eq!(nudge(&sample(), area(), t(1), FocusDir::Up, 5.0), None);

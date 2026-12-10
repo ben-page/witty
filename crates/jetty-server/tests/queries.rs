@@ -13,7 +13,7 @@ use common::{
 use crossbeam_channel::{Receiver, unbounded};
 use jetty_protocol::{
     AttachTo, ClientMsg, LinkTargetView, LinkView, MAX_SEARCH_ERROR, Pos, PosRange, SearchOutcome,
-    SearchQuery, ServerMsg, SpanKind, TerminalId,
+    SearchQuery, ServerMsg, SpanKind, TerminalId, WireText,
 };
 use jetty_server::{QueueBudget, ServerConfig};
 use jetty_term::TermState;
@@ -451,7 +451,7 @@ fn selected_texts(c: &mut TestClient, n: usize) -> Vec<String> {
             matches!(m, ServerMsg::SelectedText { .. })
         });
         if let ServerMsg::SelectedText { text } = r.msg {
-            texts.push(text);
+            texts.push(text.into_string());
         }
     }
     texts
@@ -778,7 +778,7 @@ fn link_at_resolves_a_relative_path_against_the_marks_folder() {
     });
     let in_b = pos(&c, t, rows_reading(&c, t, "src/x.rs:3")[1], 2);
     let file = |dir: &str| LinkTargetView::File {
-        path: format!("{dir}/src/x.rs"),
+        path: WireText::try_new(format!("{dir}/src/x.rs")).expect("a short path"),
         line: Some(3),
         col: None,
     };

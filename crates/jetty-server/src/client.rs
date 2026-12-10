@@ -31,8 +31,9 @@ use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 use jetty_core::{TerminalId, WindowId};
 use jetty_platform::{Stream, set_read_timeout, shutdown_stream, shutdown_stream_write};
 use jetty_protocol::{
-    AttachTo, ClientMsg, FrameReader, LaunchSpec, NotificationView, OverviewView, ServerMsg,
-    SessionView, WorkspaceSummary, WorkspaceView, validate_client_msg,
+    AttachTo, ClientMsg, FrameReader, LaunchSpec, MAX_CLOSED_SESSIONS, MAX_WORKSPACES,
+    NotificationView, OverviewView, ServerMsg, SessionView, WireVec, WorkspaceSummary,
+    WorkspaceView, validate_client_msg,
 };
 use jetty_term::TermState;
 use parking_lot::Mutex;
@@ -83,9 +84,10 @@ const QUEUED_OVERHEAD: usize = 64;
 pub(crate) fn queued_size(msg: &ServerMsg) -> usize {
     QUEUED_OVERHEAD
         + match msg {
-            ServerMsg::SelectedText { text } | ServerMsg::Notice { text } => text.len(),
+            ServerMsg::SelectedText { text } => text.len(),
+            ServerMsg::Notice { text } => text.len(),
             ServerMsg::TerminalNotification(n) => {
-                n.body.len() + n.title.as_ref().map_or(0, String::len)
+                n.body.len() + n.title.as_ref().map_or(0, |t| t.len())
             }
             // Weighed by the overhead alone.
             ServerMsg::Welcome { .. }
@@ -227,8 +229,8 @@ pub(crate) struct Latest {
 struct LatestSlot {
     workspace: Option<WorkspaceView>,
     /// The list of every workspace.
-    workspaces: Option<Vec<WorkspaceSummary>>,
-    closed: Option<Vec<SessionView>>,
+    workspaces: Option<WireVec<WorkspaceSummary, MAX_WORKSPACES>>,
+    closed: Option<WireVec<SessionView, MAX_CLOSED_SESSIONS>>,
     /// Program notifications not yet written, in order (not coalesced).
     notifications: Vec<NotificationView>,
     overview: Option<OverviewView>,
@@ -419,7 +421,7 @@ impl Outbox {
     /// Queues the list of every workspace, coalesced like a workspace view:
     /// it replaces a list still waiting and is written where the first was
     /// queued. A session that has ended is noticed by its reader.
-    pub(crate) fn workspaces(&self, list: Vec<WorkspaceSummary>) {
+    pub(crate) fn workspaces(&self, list: WireVec<WorkspaceSummary, MAX_WORKSPACES>) {
         let mut slot = self.latest.slot.lock();
         slot.workspaces = Some(list);
         if !slot.queued {
@@ -579,9 +581,7 @@ fn read_loop(
         };
         if let Err(e) = validate_client_msg(&msg) {
             tracing::debug!(error = %e, "invalid client message ignored");
-            let notice = ServerMsg::Notice {
-                text: format!("ignored an invalid message: {e}"),
-            };
+            let notice = ServerMsg::notice(format!("ignored an invalid message: {e}"));
             if !out.msg(notice) {
                 break;
             }
@@ -673,7 +673,7 @@ mod tests {
             msgs: QueueBudget::default().msgs,
         });
         let big = || ServerMsg::SelectedText {
-            text: "x".repeat(1024 * 1024),
+            text: jetty_protocol::WireText::cut("x".repeat(1024 * 1024)),
         };
         // The check is on the backlog already queued: two messages (2 MiB
         // plus overhead) put it over, so the third is refused.
@@ -685,7 +685,7 @@ mod tests {
     fn stuck_client_overflows_and_is_refused() {
         let (out, _inbox) = outbox(QueueBudget::default());
         let big = || ServerMsg::SelectedText {
-            text: "x".repeat(1024 * 1024),
+            text: jetty_protocol::WireText::cut("x".repeat(1024 * 1024)),
         };
         for i in 0..64 {
             assert!(out.msg(big()), "message {i} is accepted");
@@ -697,7 +697,7 @@ mod tests {
     fn taking_a_message_makes_room_for_the_next() {
         let (out, inbox) = outbox(QueueBudget::default());
         let big = || ServerMsg::SelectedText {
-            text: "x".repeat(1024 * 1024),
+            text: jetty_protocol::WireText::cut("x".repeat(1024 * 1024)),
         };
         while out.msg(big()) {}
         assert!(!out.msg(big()), "full");
@@ -741,15 +741,20 @@ mod tests {
         let (out, inbox) = outbox(QueueBudget::default());
         let list = |name: &str| {
             let mut s = WorkspaceSummary::default();
-            s.name = name.to_owned();
+            s.name = jetty_protocol::WireChars::cut(name);
             vec![s]
         };
-        out.workspaces(list("old"));
-        out.workspaces(list("new"));
+        out.workspaces(jetty_protocol::WireVec::cut(list("old")));
+        out.workspaces(jetty_protocol::WireVec::cut(list("new")));
         assert_eq!(inbox.rx.len(), 1, "one Latest queued");
         let mut got = Vec::new();
         inbox.latest.take_into(&mut got);
-        assert_eq!(got, vec![ServerMsg::Workspaces(list("new"))]);
+        assert_eq!(
+            got,
+            vec![ServerMsg::Workspaces(jetty_protocol::WireVec::cut(list(
+                "new"
+            )))]
+        );
     }
 
     #[test]
@@ -757,9 +762,9 @@ mod tests {
         let (out, inbox) = outbox(QueueBudget::default());
         let view = |name: &str| {
             let mut w = jetty_protocol::OverviewWorkspace::default();
-            w.name = name.to_owned();
+            w.name = jetty_protocol::WireChars::cut(name);
             let mut v = OverviewView::default();
-            v.workspaces = vec![w];
+            v.workspaces = [w].into();
             v
         };
         assert!(out.overview(view("old")));
@@ -790,9 +795,9 @@ mod tests {
         let (out, inbox) = outbox(QueueBudget::default());
         let view = |name: &str| {
             let mut w = jetty_protocol::OverviewWorkspace::default();
-            w.name = name.to_owned();
+            w.name = jetty_protocol::WireChars::cut(name);
             let mut v = OverviewView::default();
-            v.workspaces = vec![w];
+            v.workspaces = [w].into();
             v
         };
         let mut n = jetty_protocol::NotificationView::default();

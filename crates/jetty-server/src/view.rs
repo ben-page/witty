@@ -2,8 +2,8 @@
 
 use jetty_core::{Cwd, DEFAULT_TITLE, Model, Tab, TerminalId, Workspace};
 use jetty_protocol::{
-    AgentView, LayoutView, MAX_STATUS_MSG, MAX_TITLE, ScratchView, StatusView, TabView,
-    TerminalView, WorkspaceView, convert,
+    AgentView, LayoutView, MAX_WORKSPACE_TERMINALS, ScratchView, StatusView, TabView, TerminalView,
+    WireName, WirePath, WireText, WireVec, WorkspaceView, convert,
 };
 
 use crate::router::StatusBoard;
@@ -21,7 +21,9 @@ pub(crate) struct ViewInputs<'a> {
     pub(crate) status: &'a StatusBoard,
 }
 
-/// The full view of a workspace, as sent on attach and on every change.
+/// The full view of a workspace, as sent on attach and on every change. A workspace of more than
+/// [`MAX_WORKSPACE_TERMINALS`] terminals (which nothing creates) sends its
+/// first tabs and terminals up to that cap.
 pub(crate) fn workspace_view(
     wk: &Workspace,
     model: &Model,
@@ -29,29 +31,28 @@ pub(crate) fn workspace_view(
 ) -> WorkspaceView {
     WorkspaceView {
         id: wk.id.into(),
-        name: wk.name.clone(),
-        tabs: wk
-            .tabs
-            .iter()
-            .map(|tab| tab_view(tab, model, inputs))
-            .collect(),
+        name: WireName::cut(wk.name.as_str()),
+        tabs: WireVec::cut(
+            wk.tabs
+                .iter()
+                .take(MAX_WORKSPACE_TERMINALS)
+                .map(|tab| tab_view(tab, model, inputs))
+                .collect(),
+        ),
         active_tab: u32::try_from(wk.active_tab).unwrap_or(u32::MAX),
         scratch: wk.scratch.as_ref().map(|s| ScratchView {
             term: s.terminal.into(),
             shown: s.shown,
         }),
         terminals: terminal_views(wk, model, inputs.status),
-        repo: wk
-            .repo
-            .as_ref()
-            .and_then(|r| convert::wire_path(r.as_str())),
+        repo: wk.repo.as_ref().and_then(|r| WirePath::new(r.as_str())),
     }
 }
 
 fn tab_view(tab: &Tab, model: &Model, inputs: &ViewInputs<'_>) -> TabView {
     TabView {
         id: tab.id.into(),
-        title: tab_title(tab, model, inputs),
+        title: WireName::cut(tab_title(tab, model, inputs)),
         layout: LayoutView::from(&tab.layout),
         focused: tab.focused.into(),
         status: inputs.status.tab_status(tab).into(),
@@ -60,11 +61,18 @@ fn tab_view(tab: &Tab, model: &Model, inputs: &ViewInputs<'_>) -> TabView {
 
 /// Every terminal of `wk` (the scratch terminal last) with its context, if
 /// one is known, its status and its detected agent.
-fn terminal_views(wk: &Workspace, model: &Model, status: &StatusBoard) -> Vec<TerminalView> {
-    wk.terminals()
-        .into_iter()
-        .map(|t| terminal_view(t, model, status))
-        .collect()
+fn terminal_views(
+    wk: &Workspace,
+    model: &Model,
+    status: &StatusBoard,
+) -> WireVec<TerminalView, MAX_WORKSPACE_TERMINALS> {
+    WireVec::cut(
+        wk.terminals()
+            .into_iter()
+            .take(MAX_WORKSPACE_TERMINALS)
+            .map(|t| terminal_view(t, model, status))
+            .collect(),
+    )
 }
 
 /// One terminal's view: its status, detected agent, context (if one is
@@ -78,8 +86,8 @@ pub(crate) fn terminal_view(t: TerminalId, model: &Model, status: &StatusBoard) 
         // A name the wire cannot carry (from an old session file) is left out:
         // it would name no profile anyway.
         profile: info
-            .and_then(|i| i.profile.clone())
-            .filter(|p| p.chars().count() <= MAX_TITLE && !p.contains('\0')),
+            .and_then(|i| i.profile.as_deref())
+            .and_then(convert::profile_name),
         ..status_terminal_view(t, model, status)
     }
 }
@@ -91,16 +99,39 @@ fn status_terminal_view(t: TerminalId, model: &Model, status: &StatusBoard) -> T
         id: t.into(),
         context: None,
         status: status.status(t).into(),
-        status_msg: status.message(t).map(|m| {
-            let end = m.floor_char_boundary(MAX_STATUS_MSG);
-            m[..end].to_owned()
-        }),
+        status_msg: status.message(t).map(WireText::cut),
         agent: model
             .terminal(t)
             .and_then(|i| i.detected.as_ref())
             .map(AgentView::from),
         profile: None,
-        held_command: model.terminal(t).and_then(|i| i.held.clone()),
+        // Core holds only commands within the wire's cap; a command is never cut (Run would type another).
+        held_command: model
+            .terminal(t)
+            .and_then(|i| i.held.as_deref())
+            .and_then(|c| WireText::try_new(c).ok()),
+    }
+}
+
+/// Logs at `warn` when a view is cut at a cap (#123): once when the cut starts, not again while it lasts (a view
+/// is built on every publish), and again after a view has fit once more.
+#[derive(Debug, Default)]
+pub(crate) struct CutWarning {
+    warned: bool,
+}
+
+impl CutWarning {
+    /// Notes whether the `view` just built was `cut` at `cap`; whether this call logged.
+    pub(crate) fn note(&mut self, cut: bool, view: &'static str, cap: usize) -> bool {
+        if !cut {
+            self.warned = false;
+            return false;
+        }
+        if std::mem::replace(&mut self.warned, true) {
+            return false;
+        }
+        tracing::warn!(view, cap, "a view is over its cap; the rest is left out");
+        true
     }
 }
 
@@ -205,10 +236,29 @@ fn folder_name(path: &str) -> Option<String> {
 }
 
 #[cfg(test)]
+mod decode_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use jetty_core::{Branch, SplitDir, TerminalId, UnixSeconds, WindowId};
     use jetty_protocol::LayoutNode;
+
+    #[test]
+    fn a_cut_warns_once_until_the_view_fits_again() {
+        let mut warning = CutWarning::default();
+        assert!(!warning.note(false, "overview", 1));
+        assert!(warning.note(true, "overview", 1), "the first cut warns");
+        assert!(
+            !warning.note(true, "overview", 1),
+            "a cut that lasts does not warn again"
+        );
+        assert!(!warning.note(false, "overview", 1));
+        assert!(
+            warning.note(true, "overview", 1),
+            "a new cut after a fit warns"
+        );
+    }
 
     #[test]
     fn view_uses_custom_then_terminal_title_and_flat_layout() {

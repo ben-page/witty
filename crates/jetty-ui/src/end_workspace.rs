@@ -62,7 +62,7 @@ pub fn window_question(ws: &WorkspaceView, busy: impl Fn(TerminalId) -> bool) ->
         let title = if tab.title.is_empty() {
             "(untitled)".to_owned()
         } else {
-            tab.title.clone()
+            tab.title.to_string()
         };
         let running = tab
             .layout

@@ -22,8 +22,8 @@ fn app() -> ClientApp {
     let mut app = ClientApp::for_test();
     let mut ws = split(SplitDir::Right, term(1), term(2));
     ws.id = WorkspaceId::from(5);
-    ws.name = "jetty".to_owned();
-    ws.tabs[0].title = "build".to_owned();
+    ws.name = "jetty".into();
+    ws.tabs[0].title = "build".into();
     app.show(ws);
     app.busy.insert(term(2), true);
     app

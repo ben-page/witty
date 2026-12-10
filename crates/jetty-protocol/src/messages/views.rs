@@ -1,6 +1,11 @@
 //! Read-only view types the server sends: workspaces, tabs, terminals, status, consent, Overview, links.
 
-use crate::{LayoutView, PosRange, SessionId, TabId, TerminalId, WindowId, WorkspaceId};
+use crate::{
+    LayoutView, MAX_AGENT_ID, MAX_AGENT_SESSION_ID, MAX_COMMAND, MAX_CONSENT_TEXT, MAX_LINK_BYTES,
+    MAX_LINK_RANGES, MAX_NOTIFY_BODY, MAX_NOTIFY_TITLE, MAX_OVERVIEW_TERMINALS, MAX_STATUS_MSG,
+    MAX_WORKSPACE_TERMINALS, MAX_WORKSPACES, PosRange, SessionId, TabId, TerminalId, WindowId,
+    WireChars, WireName, WirePath, WireText, WireVec, WorkspaceId,
+};
 use serde::{Deserialize, Serialize};
 
 /// A tab, as shown to clients.
@@ -8,8 +13,8 @@ use serde::{Deserialize, Serialize};
 pub struct TabView {
     /// Tab id.
     pub id: TabId,
-    /// Display title.
-    pub title: String,
+    /// Display title (at most 256 chars; the server cuts a longer one).
+    pub title: WireName,
     /// Terminal layout.
     pub layout: LayoutView,
     /// Focused terminal.
@@ -23,20 +28,20 @@ pub struct TabView {
 pub struct WorkspaceView {
     /// Workspace id.
     pub id: WorkspaceId,
-    /// Workspace name.
-    pub name: String,
-    /// Tabs in order.
-    pub tabs: Vec<TabView>,
+    /// Workspace name (at most 256 chars).
+    pub name: WireName,
+    /// Tabs in order (at most [`MAX_WORKSPACE_TERMINALS`]: a tab holds a terminal).
+    pub tabs: WireVec<TabView, MAX_WORKSPACE_TERMINALS>,
     /// Index of the active tab.
     pub active_tab: u32,
     /// The workspace's scratch terminal, once started.
     pub scratch: Option<ScratchView>,
     /// Every terminal in the workspace (the scratch terminal last), with
-    /// its git context, status and agent.
-    pub terminals: Vec<TerminalView>,
+    /// its git context, status and agent; the server sends the first [`MAX_WORKSPACE_TERMINALS`].
+    pub terminals: WireVec<TerminalView, MAX_WORKSPACE_TERMINALS>,
     /// The id of the repository this workspace belongs to, if any (at most 4096 bytes): assigned when the server
     /// created it as that repo's workspace, or adopted from its only terminal. Its terminals may be in other repos.
-    pub repo: Option<String>,
+    pub repo: Option<WirePath>,
 }
 
 /// A terminal's branch, as shown to clients.
@@ -46,21 +51,21 @@ pub enum BranchView {
     #[default]
     Unknown,
     /// On this branch (at most 256 chars; the server cuts a longer name).
-    Named(String),
+    Named(WireName),
     /// Detached at this short commit id (at most 256 chars; the server cuts a longer one).
-    Detached(String),
+    Detached(WireName),
 }
 
 /// The git context of a terminal's folder.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
 pub struct ContextView {
     /// The repository id: its common git directory (at most 4096 bytes).
-    pub repo: String,
+    pub repo: WirePath,
     /// The repository's display name (at most 256 chars; the server cuts a longer name).
-    pub repo_name: String,
+    pub repo_name: WireName,
     /// The root of the worktree the folder is in, main or linked (at most 4096 bytes); `None` only for a bare
     /// repository or a folder inside the git directory.
-    pub worktree: Option<String>,
+    pub worktree: Option<WirePath>,
     /// The checked-out branch.
     pub branch: BranchView,
 }
@@ -76,15 +81,15 @@ pub struct TerminalView {
     /// Its status.
     pub status: StatusView,
     /// A short message with the status (at most 2048 bytes), if any.
-    pub status_msg: Option<String>,
+    pub status_msg: Option<WireText<MAX_STATUS_MSG>>,
     /// The agent in it, if one was detected or launched.
     pub agent: Option<AgentView>,
-    /// The name of the profile it was launched from (at most 256 chars), if any: a split duplicates it when it runs a
-    /// shell.
-    pub profile: Option<String>,
+    /// The name of the profile it was launched from (at most 256 chars, no NUL), if any: a split duplicates it when it
+    /// runs a shell. A name the wire cannot carry is left out, never cut: a cut name names another profile.
+    pub profile: Option<WireName>,
     /// The command it holds behind the re-run prompt (at most [`MAX_COMMAND`](crate::MAX_COMMAND) bytes): a restored
     /// terminal's, until [`ClientMsg::AnswerHeld`](crate::ClientMsg::AnswerHeld) runs or drops it (ADR-0034).
-    pub held_command: Option<String>,
+    pub held_command: Option<WireText<MAX_COMMAND>>,
 }
 
 /// One workspace in the list of every workspace.
@@ -93,12 +98,12 @@ pub struct WorkspaceSummary {
     /// Workspace id.
     pub id: WorkspaceId,
     /// Workspace name (at most 256 chars).
-    pub name: String,
+    pub name: WireName,
     /// Whether a window shows it.
     pub shown: bool,
     /// The id of the repository this workspace belongs to, if any (at most 4096 bytes); as
     /// [`WorkspaceView::repo`].
-    pub repo: Option<String>,
+    pub repo: Option<WirePath>,
     /// How many tabs it has.
     pub tabs: u32,
 }
@@ -177,13 +182,13 @@ pub enum StatusView {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
 pub struct AgentView {
     /// Adapter id (at most 64 bytes).
-    pub adapter: String,
-    /// Display name of the agent.
-    pub name: String,
-    /// The agent's own title for its work, if it reports one.
-    pub title: Option<String>,
-    /// The agent's session id, if known.
-    pub session_id: Option<String>,
+    pub adapter: WireText<MAX_AGENT_ID>,
+    /// Display name of the agent (at most 256 chars).
+    pub name: WireName,
+    /// The agent's own title for its work, if it reports one (at most 256 chars; the server cuts a longer one).
+    pub title: Option<WireName>,
+    /// The agent's session id, if known (at most 128 bytes).
+    pub session_id: Option<WireText<MAX_AGENT_SESSION_ID>>,
 }
 
 /// How an activity entry ended.
@@ -209,7 +214,7 @@ pub struct ActivityEntryView {
     /// Entry id, unique within its terminal.
     pub id: u64,
     /// The command line (at most 16 KiB).
-    pub command: String,
+    pub command: WireText<MAX_COMMAND>,
     /// How it is going or ended.
     pub state: EntryStateView,
     /// When it started, in milliseconds since the Unix epoch, if known.
@@ -226,13 +231,13 @@ pub struct ActivityEntryView {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
 pub struct ConsentView {
     /// Adapter id (at most 64 bytes).
-    pub adapter: String,
-    /// Display name of the agent.
-    pub agent_name: String,
-    /// The exact settings file the addition goes to.
-    pub path: String,
-    /// The exact text that would be added.
-    pub addition: String,
+    pub adapter: WireText<MAX_AGENT_ID>,
+    /// Display name of the agent (at most 256 chars).
+    pub agent_name: WireName,
+    /// The exact settings file the addition goes to (at most 16 KiB).
+    pub path: WireText<MAX_CONSENT_TEXT>,
+    /// The exact text that would be added (at most 16 KiB).
+    pub addition: WireText<MAX_CONSENT_TEXT>,
 }
 
 /// The user's answer to a [`ConsentView`].
@@ -291,9 +296,9 @@ pub struct NotificationView {
     /// The sequence that carried it.
     pub source: NotifySourceView,
     /// Title (at most 256 chars), if any.
-    pub title: Option<String>,
+    pub title: Option<WireChars<MAX_NOTIFY_TITLE>>,
     /// Body (at most 2048 chars).
-    pub body: String,
+    pub body: WireChars<MAX_NOTIFY_BODY>,
     /// Urgency, if given.
     pub urgency: Option<UrgencyView>,
     /// Occasion, if given.
@@ -338,9 +343,9 @@ pub struct OverviewTerminal {
     /// The terminal as every window sees it: id, context, status, status message and agent.
     pub view: TerminalView,
     /// Its title (at most 256 chars).
-    pub title: String,
+    pub title: WireName,
     /// Its working directory (at most 4096 bytes).
-    pub cwd: Option<String>,
+    pub cwd: Option<WirePath>,
     /// Its attention setting.
     pub attention: AttentionView,
     /// Shown in a focused window's active tab, or previewed in a focused window's open Overview.
@@ -355,11 +360,11 @@ pub struct OverviewTab {
     /// Tab id.
     pub id: TabId,
     /// Display title (at most 256 chars).
-    pub title: String,
+    pub title: WireName,
     /// The loudest status of its terminals.
     pub status: StatusView,
     /// Its terminals.
-    pub terminals: Vec<OverviewTerminal>,
+    pub terminals: WireVec<OverviewTerminal, MAX_OVERVIEW_TERMINALS>,
 }
 
 /// One workspace in the Overview.
@@ -368,7 +373,7 @@ pub struct OverviewWorkspace {
     /// Workspace id.
     pub id: WorkspaceId,
     /// Workspace name (at most 256 chars).
-    pub name: String,
+    pub name: WireName,
     /// The window showing it, or `None` when detached.
     pub window: Option<WindowId>,
     /// When it was detached, in seconds since the Unix epoch.
@@ -376,7 +381,7 @@ pub struct OverviewWorkspace {
     /// Index of its active tab.
     pub active_tab: u32,
     /// Its tabs.
-    pub tabs: Vec<OverviewTab>,
+    pub tabs: WireVec<OverviewTab, MAX_OVERVIEW_TERMINALS>,
     /// Its scratch terminal, if it has one.
     pub scratch_terminal: Option<OverviewTerminal>,
 }
@@ -384,8 +389,9 @@ pub struct OverviewWorkspace {
 /// Every workspace with its tabs and terminals, for the Overview and the tray.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
 pub struct OverviewView {
-    /// All workspaces, shown and detached.
-    pub workspaces: Vec<OverviewWorkspace>,
+    /// All workspaces, shown and detached. The server stops at [`MAX_OVERVIEW_TERMINALS`] tabs, terminals, or
+    /// [`MAX_WORKSPACES`] workspaces, in build order (#123).
+    pub workspaces: WireVec<OverviewWorkspace, MAX_WORKSPACES>,
     /// What the tray helper found on the desktop.
     pub desktop: DesktopServicesView,
 }
@@ -395,54 +401,58 @@ pub struct OverviewView {
 pub struct SessionView {
     /// Session id.
     pub id: SessionId,
-    /// Title at close time.
-    pub title: String,
-    /// Working directory at close time.
-    pub cwd: Option<String>,
+    /// Title at close time (at most 256 chars).
+    pub title: WireName,
+    /// Working directory at close time (at most 4096 bytes); `None` when it is longer.
+    pub cwd: Option<WirePath>,
     /// The command that was running when Jetty closed the terminal, if its
     /// shell reported it through Jetty's integration (nonce-carrying marks).
-    /// None for an idle shell, or a shell that exited on its own.
-    pub last_command: Option<String>,
+    /// None for an idle shell, or a shell that exited on its own, or a command longer than the wire carries.
+    pub last_command: Option<WireText<MAX_COMMAND>>,
     /// Name of the profile the terminal was launched from (at most 256
-    /// chars), if any.
-    pub profile: Option<String>,
+    /// chars, no NUL), if any; left out, never cut, when the wire cannot carry it.
+    pub profile: Option<WireName>,
 }
 
 /// A link under a position: the text it covers and what it names.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct LinkView {
-    /// The text the link covers, in text order, both ends of each included (at most `MAX_LINK_RANGES`). An OSC 8
-    /// link with an `id` may cover several runs; a detected link covers one, which may wrap across rows.
-    pub ranges: Vec<PosRange>,
+    /// The text the link covers, in text order, both ends of each included. An OSC 8 link with an `id` may cover
+    /// several runs; a detected link covers one, which may wrap across rows.
+    pub ranges: WireVec<PosRange, MAX_LINK_RANGES>,
     /// What the link names.
     pub target: LinkTargetView,
 }
 
 impl LinkView {
-    /// A link covering `ranges` that names `target`.
+    /// A link covering `ranges` (the first [`MAX_LINK_RANGES`]: a caller that must keep one puts it among them)
+    /// that names `target`.
     #[must_use]
     pub fn new(ranges: Vec<PosRange>, target: LinkTargetView) -> Self {
-        Self { ranges, target }
+        Self {
+            ranges: WireVec::cut(ranges),
+            target,
+        }
     }
 }
 
 /// What a link names, resolved by the server. Only `Url` and `File` open; the refused kinds are shown but never
-/// opened. Every string is at most `MAX_LINK_BYTES` bytes.
+/// opened. A URL, path, scheme or host is never cut: one over [`MAX_LINK_BYTES`] bytes is no link at all.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum LinkTargetView {
     /// An `http` or `https` URL.
-    Url(String),
+    Url(WireText<MAX_LINK_BYTES>),
     /// A local file.
     File {
         /// Absolute and normalised.
-        path: String,
+        path: WireText<MAX_LINK_BYTES>,
         /// The 1-based line.
         line: Option<u32>,
         /// The 1-based column.
         col: Option<u32>,
     },
     /// A URI whose scheme is not `http`, `https` or `file`; the scheme.
-    RefusedScheme(String),
+    RefusedScheme(WireText<MAX_LINK_BYTES>),
     /// A `file://` URL naming another machine; the host.
-    RefusedHost(String),
+    RefusedHost(WireText<MAX_LINK_BYTES>),
 }

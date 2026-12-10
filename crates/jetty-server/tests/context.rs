@@ -53,7 +53,7 @@ fn branch_of(ws: &WorkspaceView, t: u64) -> Option<BranchView> {
 }
 
 fn named(b: &str) -> BranchView {
-    BranchView::Named(b.to_owned())
+    BranchView::Named(jetty_protocol::WireName::cut(b))
 }
 
 fn locate(t: u64, cwd: &str) -> Call {

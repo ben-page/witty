@@ -1,11 +1,14 @@
 //! Messages from server to client.
 
 use crate::{
-    ActivityEntryView, ConsentView, LinkView, NotificationView, OverviewRequest, OverviewView,
-    PosRange, SearchOutcome, SessionView, TabId, TermUpdate, TerminalId, WorkspaceId,
-    WorkspaceSummary, WorkspaceView,
+    ActivityEntryView, ConsentView, LinkView, MAX_ACTIVATION_TOKEN, MAX_ACTIVITY_ENTRIES,
+    MAX_ACTIVITY_OUTPUT, MAX_CLOSED_SESSIONS, MAX_NOTICE, MAX_SELECTED_TEXT, MAX_VERSION,
+    MAX_VISIBLE_MATCHES, MAX_WORKSPACES, NotificationView, OverviewRequest, OverviewView, PosRange,
+    SearchOutcome, SessionView, TabId, TermUpdate, TerminalId, WireName, WirePath, WireText,
+    WireVec, WorkspaceId, WorkspaceSummary, WorkspaceView,
 };
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 
 /// Messages from server to client.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -14,15 +17,15 @@ pub enum ServerMsg {
     Welcome {
         /// Protocol version.
         proto: u32,
-        /// Server version string.
-        server_version: String,
+        /// Server version string (at most 64 bytes).
+        server_version: WireText<MAX_VERSION>,
     },
     /// Handshake refused: versions do not match.
     Incompatible {
         /// The server's protocol version.
         server_proto: u32,
-        /// Server version string.
-        server_version: String,
+        /// Server version string (at most 64 bytes).
+        server_version: WireText<MAX_VERSION>,
     },
     /// The attached workspace, in full.
     Workspace(WorkspaceView),
@@ -30,11 +33,11 @@ pub enum ServerMsg {
     TermUpdate(TermUpdate),
     /// The text of the current selection.
     SelectedText {
-        /// Selected text.
-        text: String,
+        /// Selected text (at most [`MAX_SELECTED_TEXT`] bytes).
+        text: WireText<MAX_SELECTED_TEXT>,
     },
     /// The recently closed list.
-    ClosedSessions(Vec<SessionView>),
+    ClosedSessions(WireVec<SessionView, MAX_CLOSED_SESSIONS>),
     /// Whether a terminal's foreground process is something other than the shell.
     ForegroundBusy {
         /// The terminal.
@@ -44,8 +47,8 @@ pub enum ServerMsg {
     },
     /// A message to show the user.
     Notice {
-        /// Message text.
-        text: String,
+        /// Message text (at most [`MAX_NOTICE`] bytes; the server cuts a longer one).
+        text: WireText<MAX_NOTICE>,
     },
     /// This client's window was closed on purpose (its last terminal ended,
     /// or Quit all). Sent last; the connection closes right after, and the
@@ -63,15 +66,16 @@ pub enum ServerMsg {
         tab: TabId,
     },
     /// Every workspace, sent on attach and whenever the list, a name, or what is shown changes.
-    Workspaces(Vec<WorkspaceSummary>),
+    /// The server sends the first [`MAX_WORKSPACES`] (#123).
+    Workspaces(WireVec<WorkspaceSummary, MAX_WORKSPACES>),
     /// `term` moved into another repo; offer to move it to that repo's workspace.
     RepoOffer {
         /// The terminal that moved.
         term: TerminalId,
         /// The repository id (at most 4096 bytes).
-        repo: String,
+        repo: WirePath,
         /// The repository's display name (at most 256 chars).
-        repo_name: String,
+        repo_name: WireName,
     },
     /// Changed entries of a terminal's activity log: each is inserted, or
     /// replaces the entry with the same `id`.
@@ -81,7 +85,7 @@ pub enum ServerMsg {
         /// Empty the terminal's list first.
         reset: bool,
         /// Entries to upsert (at most 1000).
-        entries: Vec<ActivityEntryView>,
+        entries: WireVec<ActivityEntryView, MAX_ACTIVITY_ENTRIES>,
     },
     /// The kept output of one activity entry.
     ActivityOutput {
@@ -90,7 +94,7 @@ pub enum ServerMsg {
         /// The entry id.
         entry: u64,
         /// The output text (at most 1 MiB).
-        text: String,
+        text: WireText<MAX_ACTIVITY_OUTPUT>,
         /// Whether the output was cut short.
         truncated: bool,
     },
@@ -105,7 +109,7 @@ pub enum ServerMsg {
     /// Raise this window to the front.
     Raise {
         /// A desktop activation token (at most 256 bytes of printable ASCII).
-        activation_token: Option<String>,
+        activation_token: Option<WireText<MAX_ACTIVATION_TOKEN>>,
     },
     /// There is no window to show the Overview in: the requester spawns `jetty --overview`.
     OpenOverview {
@@ -147,7 +151,7 @@ pub enum ServerMsg {
         /// The request's id.
         request: u32,
         /// The matches, both ends included.
-        matches: Vec<PosRange>,
+        matches: WireVec<PosRange, MAX_VISIBLE_MATCHES>,
     },
     /// Another window's preview let go of the size it gave `term`, a terminal of this window's workspace: the window
     /// sends `term`'s size again.
@@ -168,4 +172,23 @@ pub enum ServerMsg {
         /// The link.
         link: Option<LinkView>,
     },
+}
+
+impl ServerMsg {
+    /// A [`Notice`](Self::Notice) of `text`, cut to [`MAX_NOTICE`] bytes on a character boundary.
+    #[must_use]
+    pub fn notice<'a>(text: impl Into<Cow<'a, str>>) -> Self {
+        Self::Notice {
+            text: WireText::cut(text),
+        }
+    }
+
+    /// A [`Raise`](Self::Raise) with `activation_token`, left out when it is over [`MAX_ACTIVATION_TOKEN`] bytes: a
+    /// token is never cut (the server relays one a client sent, already checked against the same cap).
+    #[must_use]
+    pub fn raise(activation_token: Option<String>) -> Self {
+        Self::Raise {
+            activation_token: activation_token.and_then(|t| WireText::try_new(t).ok()),
+        }
+    }
 }

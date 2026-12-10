@@ -202,14 +202,15 @@ fn layout_view_roundtrips_through_core_layout() {
 #[test]
 fn layout_view_clamps_and_rejects_bad_ratio() {
     let mut v = LayoutView {
-        nodes: vec![
+        nodes: [
             LayoutNode::Split {
                 dir: SplitDir::Right,
                 ratio: 7.0,
             },
             LayoutNode::Leaf(t(1)),
             LayoutNode::Leaf(t(2)),
-        ],
+        ]
+        .into(),
     };
     match Layout::try_from(&v).unwrap() {
         Layout::Split { ratio, .. } => assert!((ratio - jetty_core::MAX_SPLIT_RATIO).abs() < 1e-6),
@@ -225,39 +226,44 @@ fn layout_view_clamps_and_rejects_bad_ratio() {
 #[test]
 fn layout_view_rejects_too_deep() {
     let deep = |splits: usize| {
-        let mut v = LayoutView::default();
+        let mut nodes = Vec::new();
         for _ in 0..splits {
-            v.nodes.push(LayoutNode::Split {
+            nodes.push(LayoutNode::Split {
                 dir: SplitDir::Right,
                 ratio: 0.5,
             });
         }
-        v.nodes.push(LayoutNode::Leaf(t(1)));
+        nodes.push(LayoutNode::Leaf(t(1)));
         for _ in 0..splits {
-            v.nodes.push(LayoutNode::Leaf(t(1)));
+            nodes.push(LayoutNode::Leaf(t(1)));
         }
-        v
+        LayoutView {
+            nodes: WireVec::try_new(nodes).expect("within the node cap"),
+        }
     };
     assert!(Layout::try_from(&deep(MAX_LAYOUT_DEPTH)).is_ok());
     assert_eq!(
         Layout::try_from(&deep(MAX_LAYOUT_DEPTH + 1)),
         Err(LayoutError::TooDeep)
     );
+    // As deep as the node cap allows.
     assert_eq!(
-        Layout::try_from(&deep(1_000_000)),
+        Layout::try_from(&deep((crate::MAX_LAYOUT_NODES - 1) / 2)),
         Err(LayoutError::TooDeep)
     );
 }
 
 #[test]
 fn layout_view_rejects_truncated_and_trailing() {
-    let mut v = LayoutView::from(&sample_core());
-    v.nodes.push(LayoutNode::Leaf(t(9)));
-    assert_eq!(Layout::try_from(&v), Err(LayoutError::Trailing));
-    v.nodes.truncate(3);
-    assert_eq!(Layout::try_from(&v), Err(LayoutError::Truncated));
-    v.nodes.clear();
-    assert_eq!(Layout::try_from(&v), Err(LayoutError::Empty));
+    let mut nodes = LayoutView::from(&sample_core()).nodes.into_vec();
+    let view = |nodes: &[LayoutNode]| LayoutView {
+        nodes: WireVec::try_new(nodes.to_vec()).expect("within the node cap"),
+    };
+    nodes.push(LayoutNode::Leaf(t(9)));
+    assert_eq!(Layout::try_from(&view(&nodes)), Err(LayoutError::Trailing));
+    nodes.truncate(3);
+    assert_eq!(Layout::try_from(&view(&nodes)), Err(LayoutError::Truncated));
+    assert_eq!(Layout::try_from(&view(&[])), Err(LayoutError::Empty));
 }
 
 // The conversions the server's view tests used to cover.
@@ -308,7 +314,7 @@ fn in_workspace_msg(ctx: Option<ContextView>) -> crate::ServerMsg {
     let mut term = TerminalView::default();
     term.context = ctx;
     let mut v = WorkspaceView::default();
-    v.terminals = vec![term];
+    v.terminals = [term].into();
     crate::ServerMsg::Workspace(v)
 }
 

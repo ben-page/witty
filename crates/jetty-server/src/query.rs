@@ -11,8 +11,8 @@ use std::sync::Arc;
 
 use jetty_core::TerminalId;
 use jetty_protocol::{
-    MAX_SEARCH_ERROR, MAX_VISIBLE_MATCHES, Pos, PosRange, SearchOutcome, SearchQuery, ServerMsg,
-    SpanKind,
+    MAX_VISIBLE_MATCHES, Pos, PosRange, SearchOutcome, SearchQuery, ServerMsg, SpanKind, WireText,
+    WireVec,
 };
 use jetty_term::{Chunk, LineText, Search, SearchError, TermState};
 use parking_lot::Mutex;
@@ -264,10 +264,11 @@ impl Query {
                 request,
                 outcome,
             },
+            // The search stops at `MAX_VISIBLE_MATCHES`, so nothing is cut here.
             Answer::Matches(matches) => ServerMsg::SearchMatches {
                 term,
                 request,
-                matches,
+                matches: WireVec::cut(matches),
             },
             Answer::Link(found) => ServerMsg::Link {
                 term,
@@ -293,10 +294,12 @@ impl Query {
                     from: query.from,
                 },
                 Err(SearchError::Pattern(why)) => {
-                    return Some(Answer::Search(SearchOutcome::BadPattern(truncated(why))));
+                    return Some(Answer::Search(SearchOutcome::BadPattern(WireText::cut(
+                        why,
+                    ))));
                 }
                 Err(other) => {
-                    return Some(Answer::Search(SearchOutcome::BadPattern(truncated(
+                    return Some(Answer::Search(SearchOutcome::BadPattern(WireText::cut(
                         other.to_string(),
                     ))));
                 }
@@ -411,12 +414,6 @@ fn text(range: PosRange, block: bool) -> Work {
         block,
         out: String::new(),
     }
-}
-
-/// `message` cut to the wire's limit on a character boundary.
-fn truncated(mut message: String) -> String {
-    message.truncate(message.floor_char_boundary(MAX_SEARCH_ERROR));
-    message
 }
 
 #[cfg(test)]

@@ -145,7 +145,7 @@ fn a_panicking_query_step_answers_empty_and_reports_it() {
     assert_eq!(
         f.read(),
         ServerMsg::SelectedText {
-            text: String::new()
+            text: jetty_protocol::WireText::default()
         }
     );
     assert!(
@@ -157,7 +157,7 @@ fn a_panicking_query_step_answers_empty_and_reports_it() {
     assert_eq!(
         f.read(),
         ServerMsg::SelectedText {
-            text: String::new()
+            text: jetty_protocol::WireText::default()
         }
     );
     assert_eq!(steps.get(), 1, "the terminal is not read again");
@@ -217,7 +217,7 @@ fn a_selection_over_the_limit_is_answered_empty_with_a_notice() {
     assert_eq!(
         f.read(),
         ServerMsg::SelectedText {
-            text: String::new()
+            text: jetty_protocol::WireText::default()
         }
     );
     assert!(matches!(f.read(), ServerMsg::Notice { text } if text.contains("not copied")));
@@ -235,7 +235,7 @@ fn a_query_superseded_while_waiting_for_its_lock_gives_up_the_wait() {
     // Stands in for a PTY reader holding the lock through a long batch.
     let guard = state.lock();
     // Queued while the session waits: a notice, then a newer search.
-    assert!(f.out.msg(ServerMsg::Notice { text: "hi".into() }));
+    assert!(f.out.msg(ServerMsg::notice("hi")));
     assert!(
         f.out
             .query(Query::new(t, Some(Arc::clone(&state)), search(2), 100))
@@ -255,7 +255,7 @@ fn a_query_superseded_while_waiting_for_its_lock_gives_up_the_wait() {
         gave_up
     });
     assert!(gave_up, "the wait went on with the lock held");
-    assert_eq!(f.read(), ServerMsg::Notice { text: "hi".into() });
+    assert_eq!(f.read(), ServerMsg::notice("hi"));
     assert!(matches!(
         f.read(),
         ServerMsg::SearchResult {
@@ -299,9 +299,7 @@ fn every_ready_message_is_written_before_the_next_chunk() {
         usize::MAX
     )));
     for n in 0..MESSAGES {
-        assert!(f.out.msg(ServerMsg::Notice {
-            text: n.to_string()
-        }));
+        assert!(f.out.msg(ServerMsg::notice(n.to_string())));
     }
     let steps = std::cell::Cell::new(0);
     let mut step = |q: &mut Query, s: &TermState| {
@@ -324,9 +322,7 @@ fn every_ready_message_is_written_before_the_next_chunk() {
     for n in 0..MESSAGES {
         assert_eq!(
             f.read(),
-            ServerMsg::Notice {
-                text: n.to_string()
-            },
+            ServerMsg::notice(n.to_string()),
             "in arrival order"
         );
     }

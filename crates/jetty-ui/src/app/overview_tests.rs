@@ -23,7 +23,7 @@ pub(super) fn overview_term(id: TerminalId, status: StatusView) -> OverviewTermi
     let mut t = OverviewTerminal::default();
     t.view.id = id;
     t.view.status = status;
-    t.title = "zsh".to_owned();
+    t.title = "zsh".into();
     t
 }
 
@@ -51,18 +51,19 @@ pub(super) fn with_overview() -> ClientApp {
 pub(super) fn jetty_view(app: &ClientApp) -> OverviewView {
     let mut tab = OverviewTab::default();
     tab.id = TabId::from(10);
-    tab.title = "zsh".to_owned();
-    tab.terminals = vec![
+    tab.title = "zsh".into();
+    tab.terminals = [
         overview_term(term(1), StatusView::Idle),
         overview_term(term(2), StatusView::Done),
-    ];
+    ]
+    .into();
     let mut ws = OverviewWorkspace::default();
     ws.id = app.ws.as_ref().expect("a workspace").id;
-    ws.name = "jetty".to_owned();
+    ws.name = "jetty".into();
     ws.window = Some(WindowId::from(1));
-    ws.tabs = vec![tab];
+    ws.tabs = [tab].into();
     let mut view = OverviewView::default();
-    view.workspaces = vec![ws];
+    view.workspaces = [ws].into();
     view
 }
 
@@ -74,12 +75,12 @@ fn with_two_cards() -> ClientApp {
     let mut view = jetty_view(&app);
     let mut tab = OverviewTab::default();
     tab.id = TabId::from(11);
-    tab.terminals = vec![overview_term(term(3), StatusView::Idle)];
+    tab.terminals = [overview_term(term(3), StatusView::Idle)].into();
     let mut docs = OverviewWorkspace::default();
     docs.id = WorkspaceId::from(99);
-    docs.name = "docs".to_owned();
-    docs.tabs = vec![tab];
-    view.workspaces.push(docs);
+    docs.name = "docs".into();
+    docs.tabs = [tab].into();
+    view.workspaces.try_push(docs).expect("within the cap");
     app.overview_view(view);
     if let Some(ov) = app.overview.as_mut() {
         ov.set_group(GroupBy::Workspace);
@@ -433,16 +434,18 @@ fn pinned_view(app: &ClientApp, three: Option<StatusView>) -> OverviewView {
     let mut view = jetty_view(app);
     let mut tab = OverviewTab::default();
     tab.id = TabId::from(11);
-    tab.terminals = three
-        .map(|s| overview_term(term(3), s))
-        .into_iter()
-        .chain([4, 5].map(|n| overview_term(term(n), StatusView::Done)))
-        .collect();
+    tab.terminals = jetty_protocol::WireVec::cut(
+        three
+            .map(|s| overview_term(term(3), s))
+            .into_iter()
+            .chain([4, 5].map(|n| overview_term(term(n), StatusView::Done)))
+            .collect(),
+    );
     let mut docs = OverviewWorkspace::default();
     docs.id = WorkspaceId::from(99);
-    docs.name = "docs".to_owned();
-    docs.tabs = vec![tab];
-    view.workspaces.push(docs);
+    docs.name = "docs".into();
+    docs.tabs = [tab].into();
+    view.workspaces.try_push(docs).expect("within the cap");
     view
 }
 
@@ -714,12 +717,12 @@ fn a_click_on_a_heading_between_two_clicks_on_a_row_is_no_double_click() {
     let mut view = jetty_view(&app);
     let mut tab = OverviewTab::default();
     tab.id = TabId::from(11);
-    tab.terminals = vec![overview_term(term(3), StatusView::Done)];
+    tab.terminals = [overview_term(term(3), StatusView::Done)].into();
     let mut docs = OverviewWorkspace::default();
     docs.id = WorkspaceId::from(99);
-    docs.name = "docs".to_owned();
-    docs.tabs = vec![tab];
-    view.workspaces.push(docs);
+    docs.name = "docs".into();
+    docs.tabs = [tab].into();
+    view.workspaces.try_push(docs).expect("within the cap");
     app.overview_view(view);
     app.refresh_overview();
     for _ in 0..2 {

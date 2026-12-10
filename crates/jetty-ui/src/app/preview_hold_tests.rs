@@ -69,12 +69,12 @@ fn size_msgs(sent: Vec<ClientMsg>) -> Vec<ClientMsg> {
 fn other_workspace() -> OverviewWorkspace {
     let mut tab = OverviewTab::default();
     tab.id = TabId::from(12);
-    tab.terminals = vec![overview_term(term(9), StatusView::Idle)];
+    tab.terminals = [overview_term(term(9), StatusView::Idle)].into();
     let mut other = OverviewWorkspace::default();
     other.id = WorkspaceId::from(98);
-    other.name = "other".to_owned();
+    other.name = "other".into();
     other.window = Some(WindowId::from(2));
-    other.tabs = vec![tab];
+    other.tabs = [tab].into();
     other
 }
 
@@ -178,7 +178,9 @@ fn releasing_another_windows_terminal_sends_release() {
     let mut app = with_preview();
     // Window 2's workspace, with terminal 9: outside this window's.
     let mut view = jetty_view(&app);
-    view.workspaces.push(other_workspace());
+    view.workspaces
+        .try_push(other_workspace())
+        .expect("within the cap");
     app.overview_view(view);
     app.refresh_overview();
     select_term(&mut app, term(9));
@@ -236,7 +238,7 @@ fn an_overview_window_holds_and_releases_on_close() {
     app.empty = EmptyWindow::new(&AttachTo::Overview);
     app.open_overview(OverviewRequest::Show);
     let mut view = OverviewView::default();
-    view.workspaces = vec![other_workspace()];
+    view.workspaces = [other_workspace()].into();
     app.overview_view(view);
     app.refresh_overview();
     select_term(&mut app, term(9));
@@ -271,7 +273,9 @@ fn a_new_fit_during_the_hold_is_sent() {
 fn moving_the_selection_ends_the_old_hold_before_the_new_one() {
     let mut app = with_preview();
     let mut view = jetty_view(&app);
-    view.workspaces.push(other_workspace());
+    view.workspaces
+        .try_push(other_workspace())
+        .expect("within the cap");
     app.overview_view(view);
     app.refresh_overview();
     select_term(&mut app, term(9));
@@ -330,9 +334,9 @@ fn with_hidden_tab() -> (ClientApp, (u16, u16)) {
     let mut app = ClientApp::for_test();
     let mut ws = split(SplitDir::Right, term(1), term(2));
     let mut tab = TabView::default();
-    tab.layout.nodes = vec![LayoutNode::Leaf(term(3))];
+    tab.layout.nodes = [LayoutNode::Leaf(term(3))].into();
     tab.focused = term(3);
-    ws.tabs.push(tab);
+    ws.tabs.try_push(tab).expect("within the cap");
     ws.active_tab = 1;
     app.show(ws.clone());
     app.window_frame();
@@ -346,8 +350,11 @@ fn with_hidden_tab() -> (ClientApp, (u16, u16)) {
     let mut view = jetty_view(&app);
     let mut other = OverviewTab::default();
     other.id = TabId::from(13);
-    other.terminals = vec![overview_term(term(3), StatusView::Idle)];
-    view.workspaces[0].tabs.push(other);
+    other.terminals = [overview_term(term(3), StatusView::Idle)].into();
+    view.workspaces[0]
+        .tabs
+        .try_push(other)
+        .expect("within the cap");
     app.overview_view(view);
     app.refresh_overview();
     select_term(&mut app, term(3));

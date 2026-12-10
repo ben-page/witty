@@ -214,8 +214,8 @@ impl ClientApp {
                 if let Some(ws) = &self.ws {
                     let d = Dialog::RenameWorkspace {
                         workspace: ws.id,
-                        current: ws.name.clone(),
-                        text: ws.name.clone(),
+                        current: ws.name.to_string(),
+                        text: ws.name.to_string(),
                     };
                     self.open_dialog(d);
                 }
@@ -339,13 +339,19 @@ mod tests {
     fn tab(terms: &[u64]) -> TabView {
         let mut tab = TabView::default();
         if terms.len() > 1 {
-            tab.layout.nodes.push(LayoutNode::Split {
-                dir: SplitDir::Right,
-                ratio: 0.5,
-            });
+            tab.layout
+                .nodes
+                .try_push(LayoutNode::Split {
+                    dir: SplitDir::Right,
+                    ratio: 0.5,
+                })
+                .expect("within the cap");
         }
         for &n in terms {
-            tab.layout.nodes.push(LayoutNode::Leaf(t(n)));
+            tab.layout
+                .nodes
+                .try_push(LayoutNode::Leaf(t(n)))
+                .expect("within the cap");
         }
         tab
     }
@@ -353,18 +359,18 @@ mod tests {
     #[test]
     fn only_the_lone_terminal_of_a_workspace_cannot_move() {
         let mut ws = WorkspaceView::default();
-        ws.tabs = vec![tab(&[1])];
+        ws.tabs = [tab(&[1])].into();
         assert!(only_terminal(&ws, t(1)));
-        ws.tabs = vec![tab(&[1, 2])];
+        ws.tabs = [tab(&[1, 2])].into();
         assert!(!only_terminal(&ws, t(1)));
-        ws.tabs = vec![tab(&[1]), tab(&[2])];
+        ws.tabs = [tab(&[1]), tab(&[2])].into();
         assert!(!only_terminal(&ws, t(1)));
     }
 
     #[test]
     fn alone_in_tab_is_per_tab() {
         let mut ws = WorkspaceView::default();
-        ws.tabs = vec![tab(&[1]), tab(&[2, 3])];
+        ws.tabs = [tab(&[1]), tab(&[2, 3])].into();
         assert!(alone_in_tab(&ws, t(1)));
         assert!(!alone_in_tab(&ws, t(2)));
         assert!(!alone_in_tab(&ws, t(9)));

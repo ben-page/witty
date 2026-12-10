@@ -689,7 +689,7 @@ mod tests {
         );
         // One pane alone is drawn as is.
         let mut one = split(SplitDir::Right, term(1), term(2));
-        one.tabs[0].layout.nodes = vec![jetty_protocol::LayoutNode::Leaf(term(1))];
+        one.tabs[0].layout.nodes = [jetty_protocol::LayoutNode::Leaf(term(1))].into();
         app.show(one.clone());
         app.focused = Some(term(1));
         app.update_pane_focus();
@@ -749,7 +749,7 @@ mod tests {
     fn named(id: u64, name: &str) -> jetty_protocol::WorkspaceView {
         let mut ws = jetty_protocol::WorkspaceView::default();
         ws.id = jetty_protocol::WorkspaceId::from(id);
-        ws.name = name.into();
+        ws.name = jetty_protocol::WireName::cut(name);
         ws
     }
 
@@ -879,14 +879,16 @@ mod tests {
         use super::super::test_support::{split, term};
         let mut ws = split(jetty_protocol::SplitDir::Right, term(1), term(2));
         let first = ws.tabs.remove(0);
-        ws.tabs = (1..=n)
-            .map(|i| {
-                let mut tab = first.clone();
-                tab.id = jetty_protocol::TabId::from(i);
-                tab.title = format!("tab {i}");
-                tab
-            })
-            .collect();
+        ws.tabs = jetty_protocol::WireVec::cut(
+            (1..=n)
+                .map(|i| {
+                    let mut tab = first.clone();
+                    tab.id = jetty_protocol::TabId::from(i);
+                    tab.title = jetty_protocol::WireChars::cut(format!("tab {i}"));
+                    tab
+                })
+                .collect(),
+        );
         ws.active_tab = u32::try_from(n - 1).unwrap();
         ws
     }

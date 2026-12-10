@@ -258,7 +258,7 @@ fn a_selection_over_the_limit_stops_reading_and_answers_with_a_notice() {
     assert_eq!(
         reply,
         ServerMsg::SelectedText {
-            text: String::new()
+            text: jetty_protocol::WireText::default()
         }
     );
     assert!(
@@ -372,7 +372,7 @@ fn a_refused_query_is_answered_empty() {
         ServerMsg::SearchMatches {
             term: TerminalId::from(3).into(),
             request: 5,
-            matches: Vec::new(),
+            matches: jetty_protocol::WireVec::cut(Vec::new()),
         }
     );
     let q = refused(Ask::Span {
@@ -397,7 +397,7 @@ fn a_refused_query_is_answered_empty() {
     assert_eq!(
         q.reply(q.empty()).0,
         ServerMsg::SelectedText {
-            text: String::new()
+            text: jetty_protocol::WireText::default()
         }
     );
 }

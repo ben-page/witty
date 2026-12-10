@@ -316,20 +316,20 @@ impl ClientApp {
     pub(super) fn open_link(&mut self, hover: &Hover) {
         let kind = hover.facts.as_ref().map(|f| f.kind);
         let open = match (&hover.link.target, kind) {
-            (LinkTargetView::Url(url), _) => Open::Url(url.clone()),
+            (LinkTargetView::Url(url), _) => Open::Url(url.to_string()),
             (LinkTargetView::File { path, .. }, Some(FileKind::Text)) => {
                 match self.text_plan(hover) {
                     Some(OpenPlan::InTab { argv, .. }) => Open::InTab {
                         argv,
-                        file: path.clone(),
+                        file: path.to_string(),
                         term: hover.term,
                     },
                     Some(OpenPlan::Detached { argv, .. }) => Open::Editor {
                         argv,
-                        file: path.clone(),
+                        file: path.to_string(),
                     },
                     Some(OpenPlan::Desktop) | None => Open::Path {
-                        path: path.clone(),
+                        path: path.to_string(),
                         kind: FileKind::Text,
                     },
                 }
@@ -340,7 +340,7 @@ impl ClientApp {
                     kind @ (FileKind::Image | FileKind::Audio | FileKind::Video | FileKind::Folder),
                 ),
             ) => Open::Path {
-                path: path.clone(),
+                path: path.to_string(),
                 kind,
             },
             // `Other`, a file never checked, a refused link, or a target a newer server names.

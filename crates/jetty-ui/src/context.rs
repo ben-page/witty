@@ -40,7 +40,7 @@ pub fn branch_label(b: &BranchView) -> Option<String> {
     match b {
         BranchView::Named(name) => Some(match name.char_indices().nth(MAX_BRANCH_LABEL) {
             Some((cut, _)) => format!("{}…", &name[..cut]),
-            None => name.clone(),
+            None => name.to_string(),
         }),
         BranchView::Detached(id) => Some(format!(
             "@{}",
@@ -90,9 +90,10 @@ mod tests {
 
     fn ctx(repo: &str, worktree: Option<&str>, branch: BranchView) -> ContextView {
         let mut c = ContextView::default();
-        c.repo = repo.to_owned();
-        c.repo_name = format!("name-of-{}", worktree.unwrap_or("main"));
-        c.worktree = worktree.map(str::to_owned);
+        c.repo = jetty_protocol::WirePath::new(repo.to_owned()).expect("fits");
+        c.repo_name =
+            jetty_protocol::WireChars::cut(format!("name-of-{}", worktree.unwrap_or("main")));
+        c.worktree = worktree.and_then(jetty_protocol::WirePath::new);
         c.branch = branch;
         c
     }
@@ -133,7 +134,10 @@ mod tests {
         );
         let long = "x".repeat(30);
         let want = format!("{}…", "x".repeat(24));
-        assert_eq!(branch_label(&BranchView::Named(long)), Some(want));
+        assert_eq!(
+            branch_label(&BranchView::Named(jetty_protocol::WireChars::cut(long))),
+            Some(want)
+        );
         assert_eq!(
             branch_label(&BranchView::Detached("1a2b3c4d5".into())).as_deref(),
             Some("@1a2b3c4")
@@ -145,15 +149,16 @@ mod tests {
     fn decos_follow_the_focused_terminal() {
         let repo = "/r/.git";
         let mut ws = WorkspaceView::default();
-        ws.terminals = vec![
+        ws.terminals = [
             term(1, None),
             term(2, Some(ctx(repo, None, BranchView::Named("dev".into())))),
-        ];
-        ws.tabs = vec![tab(1)];
+        ]
+        .into();
+        ws.tabs = [tab(1)].into();
         let mut out = Vec::new();
         tab_decos(&ws, &palette(), &mut out);
         assert_eq!(out, vec![TabDeco::default()]);
-        ws.tabs = vec![tab(2)];
+        ws.tabs = [tab(2)].into();
         tab_decos(&ws, &palette(), &mut out);
         assert_eq!(
             out,
@@ -167,7 +172,7 @@ mod tests {
     #[test]
     fn same_repo_tabs_share_a_tint_across_worktrees() {
         let mut ws = WorkspaceView::default();
-        ws.terminals = vec![
+        ws.terminals = [
             term(
                 1,
                 Some(ctx("/r/.git", None, BranchView::Named("main".into()))),
@@ -180,8 +185,9 @@ mod tests {
                     BranchView::Named("feat".into()),
                 )),
             ),
-        ];
-        ws.tabs = vec![tab(1), tab(2)];
+        ]
+        .into();
+        ws.tabs = [tab(1), tab(2)].into();
         let mut out = Vec::new();
         tab_decos(&ws, &palette(), &mut out);
         assert_eq!(out.len(), 2);
@@ -192,8 +198,8 @@ mod tests {
     #[test]
     fn no_context_no_deco() {
         let mut ws = WorkspaceView::default();
-        ws.terminals = vec![term(1, None)];
-        ws.tabs = vec![tab(1), tab(9)];
+        ws.terminals = [term(1, None)].into();
+        ws.tabs = [tab(1), tab(9)].into();
         let mut out = vec![TabDeco {
             branch: Some("stale".into()),
             tint: None,

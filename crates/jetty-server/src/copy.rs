@@ -1,31 +1,29 @@
 //! Selected text bigger than one frame. A `SelectedText` over the protocol's
 //! frame cap cannot be written; the answer is empty, with a notice.
 
-use jetty_protocol::{MAX_FRAME, ServerMsg};
+use jetty_protocol::{MAX_SELECTED_TEXT, ServerMsg, WireText};
 
-/// Largest selection answered in full: a frame's room, less 1 MiB for the
+/// Largest selection answered in full: the wire's [`MAX_SELECTED_TEXT`], a frame's room less 1 MiB for the
 /// message's own framing.
-pub const MAX_SELECTION_BYTES: usize = MAX_FRAME - 1024 * 1024;
+pub const MAX_SELECTION_BYTES: usize = MAX_SELECTED_TEXT;
 
 /// What a client is told when its selection is over the limit.
 const TOO_LARGE: &str = "The selection is larger than 63 MiB and was not copied.";
 
 /// The answer to one selection: the `SelectedText` (empty when `text` is
-/// longer than `limit` bytes) and, in that case, the `Notice` to show.
+/// longer than `limit` bytes, or than the wire carries) and, in that case, the `Notice` to show.
 /// Every request is answered by exactly one `SelectedText`: the client
 /// queues one copy target per request.
 pub(crate) fn selected_text_reply(text: String, limit: usize) -> (ServerMsg, Option<ServerMsg>) {
-    if text.len() > limit {
-        return (
+    match WireText::try_new(text) {
+        Ok(text) if text.len() <= limit => (ServerMsg::SelectedText { text }, None),
+        _ => (
             ServerMsg::SelectedText {
-                text: String::new(),
+                text: WireText::default(),
             },
-            Some(ServerMsg::Notice {
-                text: TOO_LARGE.to_owned(),
-            }),
-        );
+            Some(ServerMsg::notice(TOO_LARGE)),
+        ),
     }
-    (ServerMsg::SelectedText { text }, None)
 }
 
 #[cfg(test)]
@@ -53,14 +51,14 @@ mod tests {
         assert_eq!(
             m,
             ServerMsg::SelectedText {
-                text: String::new()
+                text: jetty_protocol::WireText::default()
             }
         );
         assert_eq!(
             n,
-            Some(ServerMsg::Notice {
-                text: "The selection is larger than 63 MiB and was not copied.".into()
-            })
+            Some(ServerMsg::notice(
+                "The selection is larger than 63 MiB and was not copied."
+            ))
         );
     }
 }

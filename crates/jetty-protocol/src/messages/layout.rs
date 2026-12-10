@@ -1,6 +1,6 @@
 //! Split direction and the flattened layout tree.
 
-use crate::TerminalId;
+use crate::{MAX_LAYOUT_NODES, TerminalId, WireVec};
 use serde::{Deserialize, Serialize};
 
 /// Direction of a split.
@@ -34,8 +34,8 @@ pub enum LayoutNode {
 /// recursion while deserializing or dropping).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct LayoutView {
-    /// Nodes in preorder.
-    pub nodes: Vec<LayoutNode>,
+    /// Nodes in preorder (at most [`MAX_LAYOUT_NODES`]).
+    pub nodes: WireVec<LayoutNode, MAX_LAYOUT_NODES>,
 }
 
 /// A [`LayoutView`] could not be converted to a layout.

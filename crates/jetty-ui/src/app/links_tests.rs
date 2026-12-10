@@ -8,7 +8,7 @@ use jetty_preview::{FileFacts, FileKind};
 use jetty_protocol::{
     ClientMsg, EncodedRow, LaunchCwd, LaunchPlace, LaunchSpec, LayoutNode, LinkTargetView,
     LinkView, MouseKind, MouseMode, Pos, PosRange, ScreenView, ServerMsg, TabView, TermUpdate,
-    WorkspaceView,
+    WireText, WorkspaceView,
 };
 use jetty_render::{LinkLook, SelRange};
 
@@ -20,10 +20,10 @@ use crate::links::{Opener, PillText, pill_text};
 /// A workspace whose one tab shows terminal 1 alone.
 fn one_pane() -> WorkspaceView {
     let mut tab = TabView::default();
-    tab.layout.nodes = vec![LayoutNode::Leaf(term(1))];
+    tab.layout.nodes = [LayoutNode::Leaf(term(1))].into();
     tab.focused = term(1);
     let mut ws = WorkspaceView::default();
-    ws.tabs.push(tab);
+    ws.tabs = [tab].into();
     ws
 }
 
@@ -90,7 +90,7 @@ fn url(row: u16, c0: u16, c1: u16) -> LinkView {
 
 fn file(row: u16, c0: u16, c1: u16, path: &str) -> LinkView {
     let target = LinkTargetView::File {
-        path: path.into(),
+        path: WireText::try_new(path).expect("a short path"),
         line: None,
         col: None,
     };
@@ -440,7 +440,7 @@ fn facts(kind: FileKind, mime: &str) -> FileFacts {
 
 fn file_target(path: &str, line: Option<u32>) -> LinkTargetView {
     LinkTargetView::File {
-        path: path.into(),
+        path: WireText::try_new(path).expect("a short path"),
         line,
         col: None,
     }
@@ -708,7 +708,7 @@ fn a_hover_on_a_terminal_no_longer_drawn_is_dropped() {
     let mut app = app();
     hovering_url(&mut app, 3, 2, 2, 10);
     let mut other = one_pane();
-    other.tabs[0].layout.nodes = vec![LayoutNode::Leaf(term(2))];
+    other.tabs[0].layout.nodes = [LayoutNode::Leaf(term(2))].into();
     other.tabs[0].focused = term(2);
     app.add_term(term(2), term_view(80, 24, 10, 0));
     app.show(other);
@@ -1300,7 +1300,7 @@ fn a_tab_for_a_terminal_closed_meanwhile_is_not_launched() {
     app.release_with(here, PointerButton::Primary, Modifiers::CTRL);
     // The worker's answer waits; meanwhile the terminal closes (its workspace no longer shows it).
     let mut other = one_pane();
-    other.tabs[0].layout.nodes = vec![LayoutNode::Leaf(term(2))];
+    other.tabs[0].layout.nodes = [LayoutNode::Leaf(term(2))].into();
     other.tabs[0].focused = term(2);
     app.inbox.push(ServerMsg::Workspace(other));
     app.drain();

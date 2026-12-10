@@ -452,8 +452,8 @@ mod tests {
     fn program(term: u64, title: Option<&str>, body: &str) -> NotificationView {
         let mut n = NotificationView::default();
         n.term = tid(term);
-        n.title = title.map(Into::into);
-        n.body = body.into();
+        n.title = title.map(jetty_protocol::WireChars::cut);
+        n.body = jetty_protocol::WireChars::cut(body);
         n
     }
 
@@ -936,7 +936,9 @@ mod tests {
             panic!("{a:?}")
         };
         assert_eq!(summary, "t1");
-        let v = one(vec![with(term(1, StatusView::Idle), |t| t.title.clear())]);
+        let v = one(vec![with(term(1, StatusView::Idle), |t| {
+            t.title = jetty_protocol::WireName::default();
+        })]);
         let a = p.on_program(&program(1, None, "b"), &v, &settings(), t0);
         let NotifyAction::Show { summary, .. } = &a[0] else {
             panic!("{a:?}")

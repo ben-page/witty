@@ -307,14 +307,15 @@ pub(super) fn term(n: u64) -> TerminalId {
 /// right of `a` (`SplitDir::Right`) or below it (`SplitDir::Down`).
 pub(super) fn split(dir: SplitDir, a: TerminalId, b: TerminalId) -> WorkspaceView {
     let mut tab = TabView::default();
-    tab.layout.nodes = vec![
+    tab.layout.nodes = [
         LayoutNode::Split { dir, ratio: 0.5 },
         LayoutNode::Leaf(a),
         LayoutNode::Leaf(b),
-    ];
+    ]
+    .into();
     tab.focused = a;
     let mut ws = WorkspaceView::default();
-    ws.tabs.push(tab);
+    ws.tabs.try_push(tab).expect("within the cap");
     ws
 }
 

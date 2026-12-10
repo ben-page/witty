@@ -40,9 +40,9 @@ fn terminal_view(id: u64) -> TerminalView {
     TerminalView {
         id: TerminalId(id),
         context: Some(ContextView {
-            repo: "/r/.git".into(),
+            repo: jetty_protocol::WirePath::new("/r/.git").unwrap(),
             repo_name: "r".into(),
-            worktree: Some("/r/wt".into()),
+            worktree: Some(jetty_protocol::WirePath::new("/r/wt").unwrap()),
             branch: BranchView::Detached("abc1234".into()),
         }),
         status: StatusView::NeedsYou,
@@ -62,7 +62,7 @@ fn overview_terminal(id: u64) -> OverviewTerminal {
     OverviewTerminal {
         view: terminal_view(id),
         title: "zsh".into(),
-        cwd: Some("/home".into()),
+        cwd: Some(jetty_protocol::WirePath::new("/home").unwrap()),
         attention: AttentionView::Muted,
         looking: true,
         busy: true,
@@ -123,22 +123,23 @@ fn server_builds_a_workspace_and_its_list() {
     let workspace = WorkspaceView {
         id: WorkspaceId(7),
         name: "jetty".into(),
-        tabs: vec![TabView {
+        tabs: [TabView {
             id: TabId(1),
             title: "zsh".into(),
             layout: LayoutView {
-                nodes: vec![LayoutNode::Leaf(TerminalId(9))],
+                nodes: [LayoutNode::Leaf(TerminalId(9))].into(),
             },
             focused: TerminalId(9),
             status: StatusView::Working,
-        }],
+        }]
+        .into(),
         active_tab: 0,
         scratch: Some(ScratchView {
             term: TerminalId(10),
             shown: true,
         }),
-        terminals: vec![terminal_view(9), terminal_view(10)],
-        repo: Some("/r/.git".into()),
+        terminals: [terminal_view(9), terminal_view(10)].into(),
+        repo: Some(jetty_protocol::WirePath::new("/r/.git").unwrap()),
     };
     let summary = WorkspaceSummary {
         id: WorkspaceId(7),
@@ -149,7 +150,7 @@ fn server_builds_a_workspace_and_its_list() {
     };
     for msg in [
         ServerMsg::Workspace(workspace),
-        ServerMsg::Workspaces(vec![summary]),
+        ServerMsg::Workspaces([summary].into()),
     ] {
         assert!(jetty_protocol::validate_server_msg(&msg).is_ok(), "{msg:?}");
         round_trip(&msg);
@@ -159,20 +160,22 @@ fn server_builds_a_workspace_and_its_list() {
 #[test]
 fn server_builds_the_overview() {
     let view = OverviewView {
-        workspaces: vec![OverviewWorkspace {
+        workspaces: [OverviewWorkspace {
             id: WorkspaceId(7),
             name: "jetty".into(),
             window: Some(WindowId(2)),
             detached_at_unix: None,
             active_tab: 0,
-            tabs: vec![OverviewTab {
+            tabs: [OverviewTab {
                 id: TabId(1),
                 title: "zsh".into(),
                 status: StatusView::NeedsYou,
-                terminals: vec![overview_terminal(4)],
-            }],
+                terminals: [overview_terminal(4)].into(),
+            }]
+            .into(),
             scratch_terminal: Some(overview_terminal(5)),
-        }],
+        }]
+        .into(),
         desktop: DesktopServicesView {
             checked: true,
             tray_host: true,
@@ -190,7 +193,7 @@ fn server_builds_activity_consent_notifications_and_sessions() {
         ServerMsg::Activity {
             term: TerminalId(1),
             reset: false,
-            entries: vec![ActivityEntryView {
+            entries: [ActivityEntryView {
                 id: 1,
                 command: "make".into(),
                 state: EntryStateView::Failed { exit: Some(2) },
@@ -198,7 +201,8 @@ fn server_builds_activity_consent_notifications_and_sessions() {
                 duration_ms: Some(2),
                 output_bytes: 3,
                 output_truncated: false,
-            }],
+            }]
+            .into(),
         },
         ServerMsg::ConsentRequest(ConsentView {
             adapter: "claude-code".into(),
@@ -214,13 +218,16 @@ fn server_builds_activity_consent_notifications_and_sessions() {
             urgency: Some(UrgencyView::Critical),
             occasion: Some(OccasionView::Unfocused),
         }),
-        ServerMsg::ClosedSessions(vec![SessionView {
-            id: SessionId(1),
-            title: "zsh".into(),
-            cwd: Some("/home".into()),
-            last_command: Some("make".into()),
-            profile: None,
-        }]),
+        ServerMsg::ClosedSessions(
+            [SessionView {
+                id: SessionId(1),
+                title: "zsh".into(),
+                cwd: Some(jetty_protocol::WirePath::new("/home").unwrap()),
+                last_command: Some("make".into()),
+                profile: None,
+            }]
+            .into(),
+        ),
     ];
     for msg in &msgs {
         assert!(jetty_protocol::validate_server_msg(msg).is_ok(), "{msg:?}");

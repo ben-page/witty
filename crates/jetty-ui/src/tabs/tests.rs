@@ -1099,17 +1099,18 @@ fn a_tabs_state_never_changes_the_row_split() {
 fn tab_message_comes_from_the_loudest_terminal() {
     let t = TerminalId::from;
     let mut tab = TabView::default();
-    tab.layout.nodes = vec![
+    tab.layout.nodes = [
         LayoutNode::Leaf(t(1)),
         LayoutNode::Leaf(t(2)),
         LayoutNode::Leaf(t(3)),
-    ];
+    ]
+    .into();
     tab.status = StatusView::NeedsYou;
     let view = |n: u64, status, msg: Option<&str>| {
         let mut v = TerminalView::default();
         v.id = t(n);
         v.status = status;
-        v.status_msg = msg.map(str::to_owned);
+        v.status_msg = msg.map(jetty_protocol::WireText::cut);
         (t(n), v)
     };
     let terms: HashMap<_, _> = [
@@ -1142,7 +1143,7 @@ fn tabs(titles: &[&str]) -> Vec<TabView> {
         .map(|(i, t)| {
             let mut v = TabView::default();
             v.id = TabId::from(u64::try_from(i).unwrap());
-            v.title = (*t).to_owned();
+            v.title = jetty_protocol::WireChars::cut(*t);
             v
         })
         .collect()

@@ -452,7 +452,7 @@ fn handle(
                 Next::Continue
             } else {
                 shared.end_with(ConnState::Incompatible {
-                    server_version,
+                    server_version: server_version.into_string(),
                     server_proto: proto,
                 });
                 Next::Stop
@@ -463,7 +463,7 @@ fn handle(
             server_proto,
         } => {
             shared.end_with(ConnState::Incompatible {
-                server_version,
+                server_version: server_version.into_string(),
                 server_proto,
             });
             Next::Stop
@@ -853,7 +853,7 @@ mod tests {
     }
 
     fn notice(text: &str) -> ServerMsg {
-        ServerMsg::Notice { text: text.into() }
+        ServerMsg::notice(text)
     }
 
     fn no_repaint() -> Box<dyn Fn() + Send> {

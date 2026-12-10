@@ -13,7 +13,7 @@ use jetty_core::{ContextKey, ContextSink, Effect, GitContext, TerminalContext, T
 use jetty_protocol::ServerMsg;
 
 use super::{Router, RouterMsg};
-use jetty_protocol::convert::{wire_name, wire_path};
+use jetty_protocol::{WireName, WirePath};
 
 /// The context service's sink: forwards every answer into the router's inbox.
 pub(super) struct ContextToRouter {
@@ -130,13 +130,13 @@ impl Router {
         };
         // A repo id longer than the wire carries gets no offer (its
         // terminal shows no context either).
-        let Some(repo) = wire_path(git.repo.as_str()) else {
+        let Some(repo) = WirePath::new(git.repo.as_str()) else {
             return;
         };
         let msg = ServerMsg::RepoOffer {
             term: t.into(),
             repo,
-            repo_name: wire_name(&git.repo_name),
+            repo_name: WireName::cut(git.repo_name.as_str()),
         };
         self.send(w, msg);
     }

@@ -88,7 +88,9 @@ pub(super) enum Summons {
 #[allow(clippy::wildcard_enum_match_arm)]
 pub(super) fn summons(msg: ServerMsg) -> Option<Summons> {
     match msg {
-        ServerMsg::Raise { activation_token } => Some(Summons::Raise(activation_token)),
+        ServerMsg::Raise { activation_token } => {
+            Some(Summons::Raise(activation_token.map(String::from)))
+        }
         ServerMsg::OverviewRequest(request) => Some(Summons::OpenOverlay(request)),
         ServerMsg::OpenOverview { request } => {
             Some(Summons::Launch(WindowTarget::Overview { request }))

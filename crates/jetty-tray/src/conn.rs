@@ -99,7 +99,7 @@ pub fn connect_tray(stream: Stream) -> Result<TrayConnection, TrayError> {
             server_version,
         } => {
             return Err(TrayError::Incompatible {
-                server_version,
+                server_version: server_version.into_string(),
                 server_proto: proto,
             });
         }
@@ -108,7 +108,7 @@ pub fn connect_tray(stream: Stream) -> Result<TrayConnection, TrayError> {
             server_version,
         } => {
             return Err(TrayError::Incompatible {
-                server_version,
+                server_version: server_version.into_string(),
                 server_proto,
             });
         }

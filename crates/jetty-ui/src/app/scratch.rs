@@ -248,8 +248,11 @@ mod tests {
     fn ws(scratch: Option<bool>) -> WorkspaceView {
         let mut ws = WorkspaceView::default();
         let mut tab = TabView::default();
-        tab.layout.nodes.push(LayoutNode::Leaf(t(1)));
-        ws.tabs.push(tab);
+        tab.layout
+            .nodes
+            .try_push(LayoutNode::Leaf(t(1)))
+            .expect("within the cap");
+        ws.tabs.try_push(tab).expect("within the cap");
         ws.scratch = scratch.map(|shown| {
             let mut s = ScratchView::default();
             s.term = t(9);

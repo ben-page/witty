@@ -422,7 +422,8 @@ fn selection_follows_its_row_when_the_view_changes() {
     s.take_effects();
     let mut v = sample();
     // A new workspace shown first moves every row down.
-    v.workspaces.insert(
+    let mut workspaces = v.workspaces.into_vec();
+    workspaces.insert(
         0,
         ws(
             9,
@@ -432,6 +433,7 @@ fn selection_follows_its_row_when_the_view_changes() {
             vec![tab(90, "x", vec![term(9, "x", StatusView::Idle)])],
         ),
     );
+    v.workspaces = jetty_protocol::WireVec::cut(workspaces);
     s.set_view(v);
     s.refresh(&[], mine());
     assert_eq!(s.selected, Some(row_of(&s, 4)));
@@ -867,10 +869,11 @@ fn the_preview_is_marked_seen_after_a_focused_dwell() {
 /// and terminal 4 as `four`.
 fn two_done(four: StatusView) -> OverviewView {
     let mut v = sample();
-    v.workspaces[2].tabs[0].terminals = vec![term(4, "logs", four)];
+    v.workspaces[2].tabs[0].terminals = [term(4, "logs", four)].into();
     v.workspaces[2]
         .tabs
-        .push(tab(31, "tests", vec![term(5, "tests", StatusView::Done)]));
+        .try_push(tab(31, "tests", vec![term(5, "tests", StatusView::Done)]))
+        .expect("within the cap");
     v
 }
 
@@ -1141,7 +1144,8 @@ fn the_status_view_holds_a_selected_row_under_its_heading_across_rebuilds() {
     for n in 0..2 {
         let mut v = sample();
         v.workspaces[2].tabs[0].terminals[0].view.status = StatusView::Idle;
-        v.workspaces[0].tabs[1].terminals[0].title = format!("cargo {n}");
+        v.workspaces[0].tabs[1].terminals[0].title =
+            jetty_protocol::WireChars::cut(format!("cargo {n}"));
         s.set_view(v);
         s.refresh(&[], mine());
         assert!(under_done(&s), "after update {n}");

@@ -35,15 +35,15 @@ fn term() -> TerminalId {
 fn closed_session(id: u64, title: &str, cwd: Option<&str>) -> SessionView {
     let mut s = SessionView::default();
     s.id = SessionId::from(id);
-    s.title = title.to_owned();
-    s.cwd = cwd.map(str::to_owned);
+    s.title = jetty_protocol::WireChars::cut(title);
+    s.cwd = cwd.and_then(jetty_protocol::WirePath::new);
     s
 }
 
 fn tab(id: u64, title: &str) -> TabView {
     let mut t = TabView::default();
     t.id = TabId::from(id);
-    t.title = title.to_owned();
+    t.title = jetty_protocol::WireChars::cut(title);
     t
 }
 
@@ -810,10 +810,10 @@ fn panel_item_says_when_the_terminal_is_too_narrow() {
 fn session_labels_show_the_folder() {
     let mut s = SessionView::default();
     s.title = "vim".into();
-    s.cwd = Some("/tmp".into());
+    s.cwd = Some(jetty_protocol::WirePath::new("/tmp").expect("fits"));
     assert_eq!(session_label(&s), "vim — /tmp");
     s.cwd = None;
-    s.title.clear();
+    s.title = jetty_protocol::WireName::default();
     assert_eq!(session_label(&s), "(untitled)");
 }
 

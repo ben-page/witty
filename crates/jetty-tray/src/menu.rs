@@ -600,7 +600,8 @@ mod tests {
         let mut three = two_workspaces();
         three
             .workspaces
-            .push(ws(3, "web", Some(4), vec![term(4, StatusView::Idle)]));
+            .try_push(ws(3, "web", Some(4), vec![term(4, StatusView::Idle)]))
+            .expect("within the cap");
         let mut without_first = two_workspaces();
         without_first.workspaces.remove(0);
         // A workspace and a terminal with one number; a workspace id beyond the range; the largest ids in range.
@@ -781,7 +782,9 @@ mod tests {
             1,
             &nasty,
             Some(1),
-            vec![with(term(1, StatusView::Idle), |t| t.title = nasty.clone())],
+            vec![with(term(1, StatusView::Idle), |t| {
+                t.title = jetty_protocol::WireName::cut(nasty.as_str());
+            })],
         );
         w.window = None;
         let (m, _) = tray_model(&view(vec![w]), &MenuState::default());
@@ -822,7 +825,9 @@ mod tests {
             Some(1),
             vec![
                 with(term(1, StatusView::Idle), |t| t.title = only.into()),
-                with(term(2, StatusView::Idle), |t| t.title = spaced.clone()),
+                with(term(2, StatusView::Idle), |t| {
+                    t.title = jetty_protocol::WireName::cut(spaced.as_str());
+                }),
             ],
         );
         let (m, _) = tray_model(&view(vec![w]), &MenuState::default());

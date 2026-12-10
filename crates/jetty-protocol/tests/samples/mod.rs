@@ -112,9 +112,9 @@ fn attach(to: AttachTo, launch: Option<LaunchSpec>) -> ClientMsg {
 
 fn terminal_view() -> TerminalView {
     let mut context = ContextView::default();
-    context.repo = "/r/.git".into();
+    context.repo = jetty_protocol::WirePath::new("/r/.git").expect("fits");
     context.repo_name = "r".into();
-    context.worktree = Some("/r/wt".into());
+    context.worktree = Some(jetty_protocol::WirePath::new("/r/wt").expect("fits"));
     context.branch = BranchView::Named("main".into());
     let mut agent = jetty_protocol::AgentView::default();
     agent.adapter = "claude-code".into();
@@ -134,14 +134,15 @@ fn terminal_view() -> TerminalView {
 
 fn workspace_view() -> WorkspaceView {
     let mut layout = LayoutView::default();
-    layout.nodes = vec![
+    layout.nodes = [
         LayoutNode::Split {
             dir: SplitDir::Right,
             ratio: 0.25,
         },
         LayoutNode::Leaf(term(1)),
         LayoutNode::Leaf(term(2)),
-    ];
+    ]
+    .into();
     let mut tab_view = TabView::default();
     tab_view.id = tab(1);
     tab_view.title = "zsh".into();
@@ -154,10 +155,10 @@ fn workspace_view() -> WorkspaceView {
     let mut ws = WorkspaceView::default();
     ws.id = workspace_id(1);
     ws.name = "workspace-1".into();
-    ws.tabs = vec![tab_view];
+    ws.tabs = [tab_view].into();
     ws.scratch = Some(scratch);
-    ws.terminals = vec![terminal_view(), TerminalView::default()];
-    ws.repo = Some("/r/.git".into());
+    ws.terminals = [terminal_view(), TerminalView::default()].into();
+    ws.repo = Some(jetty_protocol::WirePath::new("/r/.git").expect("fits"));
     ws
 }
 
@@ -207,7 +208,7 @@ fn overview_view() -> OverviewView {
     let mut overview_term = OverviewTerminal::default();
     overview_term.view = terminal_view();
     overview_term.title = "zsh".into();
-    overview_term.cwd = Some("/home".into());
+    overview_term.cwd = Some(jetty_protocol::WirePath::new("/home").expect("fits"));
     overview_term.attention = AttentionView::Watched;
     overview_term.looking = true;
     overview_term.busy = true;
@@ -215,17 +216,17 @@ fn overview_view() -> OverviewView {
     overview_tab.id = tab(4);
     overview_tab.title = "tab".into();
     overview_tab.status = StatusView::Done;
-    overview_tab.terminals = vec![overview_term.clone()];
+    overview_tab.terminals = [overview_term.clone()].into();
     let mut overview_ws = OverviewWorkspace::default();
     overview_ws.id = WorkspaceId::from(1);
     overview_ws.name = "one".into();
     overview_ws.window = Some(WindowId::from(2));
     overview_ws.detached_at_unix = Some(1_700_000_000);
     overview_ws.active_tab = 1;
-    overview_ws.tabs = vec![overview_tab];
+    overview_ws.tabs = [overview_tab].into();
     overview_ws.scratch_terminal = Some(overview_term);
     let mut view = OverviewView::default();
-    view.workspaces = vec![overview_ws, OverviewWorkspace::default()];
+    view.workspaces = [overview_ws, OverviewWorkspace::default()].into();
     view.desktop.checked = true;
     view.desktop.tray_host = true;
     view
@@ -855,12 +856,12 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
     summary.id = workspace_id(7);
     summary.name = "jetty".into();
     summary.shown = true;
-    summary.repo = Some("/r/.git".into());
+    summary.repo = Some(jetty_protocol::WirePath::new("/r/.git").expect("fits"));
     summary.tabs = 2;
     let mut session = SessionView::default();
     session.id = SessionId::from(5);
     session.title = "vim".into();
-    session.cwd = Some("/tmp".into());
+    session.cwd = Some(jetty_protocol::WirePath::new("/tmp").expect("fits"));
     session.last_command = Some("cargo test".into());
     session.profile = Some("Claude Code here".into());
     let mut consent = ConsentView::default();
@@ -892,7 +893,10 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
             "SelectedText",
             ServerMsg::SelectedText { text: "sel".into() },
         ),
-        m("ClosedSessions", ServerMsg::ClosedSessions(vec![session])),
+        m(
+            "ClosedSessions",
+            ServerMsg::ClosedSessions([session].into()),
+        ),
         m(
             "ForegroundBusy",
             ServerMsg::ForegroundBusy {
@@ -909,12 +913,12 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
             },
         ),
         m("TabDropOffered", ServerMsg::TabDropOffered { tab: tab(4) }),
-        m("Workspaces", ServerMsg::Workspaces(vec![summary])),
+        m("Workspaces", ServerMsg::Workspaces([summary].into())),
         m(
             "RepoOffer",
             ServerMsg::RepoOffer {
                 term: term(5),
-                repo: "/r/.git".into(),
+                repo: jetty_protocol::WirePath::new("/r/.git").expect("fits"),
                 repo_name: "r".into(),
             },
         ),
@@ -923,13 +927,14 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
             ServerMsg::Activity {
                 term: term(2),
                 reset: true,
-                entries: vec![
+                entries: [
                     activity_entry(1, EntryStateView::Running),
                     activity_entry(2, EntryStateView::Passed),
                     activity_entry(3, EntryStateView::Failed { exit: Some(-1) }),
                     activity_entry(4, EntryStateView::Failed { exit: None }),
                     activity_entry(5, EntryStateView::Interrupted),
-                ],
+                ]
+                .into(),
             },
         ),
         m(
@@ -1000,7 +1005,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
             ServerMsg::SearchMatches {
                 term: term(1),
                 request: 4,
-                matches: vec![PosRange::new(at(4, 3), at(4, 5))],
+                matches: [PosRange::new(at(4, 3), at(4, 5))].into(),
             },
         ),
         m("SizeReleased", ServerMsg::SizeReleased { term: term(3) }),

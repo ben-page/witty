@@ -15,7 +15,7 @@ pub(super) fn term(id: u64, title: &str, status: StatusView) -> OverviewTerminal
     let mut t = OverviewTerminal::default();
     t.view.id = TerminalId::from(id);
     t.view.status = status;
-    t.title = title.to_owned();
+    t.title = jetty_protocol::WireChars::cut(title);
     t
 }
 
@@ -32,10 +32,10 @@ fn in_named_repo(
     branch: &str,
 ) -> OverviewTerminal {
     let mut c = ContextView::default();
-    c.repo = format!("/src/{repo}/.git");
-    c.repo_name = repo.to_owned();
-    c.worktree = worktree.map(str::to_owned);
-    c.branch = BranchView::Named(branch.to_owned());
+    c.repo = jetty_protocol::WirePath::new(format!("/src/{repo}/.git")).expect("fits");
+    c.repo_name = jetty_protocol::WireChars::cut(repo);
+    c.worktree = worktree.and_then(jetty_protocol::WirePath::new);
+    c.branch = BranchView::Named(jetty_protocol::WireChars::cut(branch));
     t.view.context = Some(c);
     t
 }
@@ -43,8 +43,8 @@ fn in_named_repo(
 pub(super) fn tab(id: u64, title: &str, terminals: Vec<OverviewTerminal>) -> OverviewTab {
     let mut t = OverviewTab::default();
     t.id = TabId::from(id);
-    t.title = title.to_owned();
-    t.terminals = terminals;
+    t.title = jetty_protocol::WireChars::cut(title);
+    t.terminals = jetty_protocol::WireVec::cut(terminals);
     t
 }
 
@@ -57,16 +57,16 @@ pub(super) fn ws(
 ) -> OverviewWorkspace {
     let mut w = OverviewWorkspace::default();
     w.id = WorkspaceId::from(id);
-    w.name = name.to_owned();
+    w.name = jetty_protocol::WireChars::cut(name);
     w.window = window.map(WindowId::from);
     w.detached_at_unix = detached_at;
-    w.tabs = tabs;
+    w.tabs = jetty_protocol::WireVec::cut(tabs);
     w
 }
 
 pub(super) fn view(workspaces: Vec<OverviewWorkspace>) -> OverviewView {
     let mut v = OverviewView::default();
-    v.workspaces = workspaces;
+    v.workspaces = jetty_protocol::WireVec::cut(workspaces);
     v.desktop = services(true, true, true);
     v
 }
@@ -82,9 +82,9 @@ fn services(checked: bool, tray_host: bool, notification_service: bool) -> Deskt
 pub(super) fn session(id: u64, title: &str, cwd: Option<&str>, cmd: Option<&str>) -> SessionView {
     let mut s = SessionView::default();
     s.id = SessionId::from(id);
-    s.title = title.to_owned();
-    s.cwd = cwd.map(str::to_owned);
-    s.last_command = cmd.map(str::to_owned);
+    s.title = jetty_protocol::WireChars::cut(title);
+    s.cwd = cwd.and_then(jetty_protocol::WirePath::new);
+    s.last_command = cmd.map(jetty_protocol::WireText::cut);
     s
 }
 
@@ -118,7 +118,7 @@ fn status_list(query: &str) -> ListOptions {
 }
 
 fn at(mut t: OverviewTerminal, cwd: &str) -> OverviewTerminal {
-    t.cwd = Some(cwd.to_owned());
+    t.cwd = Some(jetty_protocol::WirePath::new(cwd.to_owned()).expect("fits"));
     t
 }
 
@@ -1281,7 +1281,9 @@ fn restore_with_command_asks() {
 fn quit_all_text_lists_every_terminal_by_workspace() {
     let mut v = sample();
     v.workspaces[1].scratch_terminal = Some(term(6, "ignored", StatusView::Idle));
-    v.workspaces.push(ws(9, "empty", None, Some(1), vec![]));
+    v.workspaces
+        .try_push(ws(9, "empty", None, Some(1), vec![]))
+        .expect("within the cap");
     insta::assert_snapshot!(quit_all_text(&v));
     assert!(quit_all_text(&OverviewView::default()).contains("There are no terminals."));
 }
@@ -1602,7 +1604,7 @@ fn repo_view() -> OverviewView {
 fn home(id: u64, repo: Option<&str>) -> WorkspaceSummary {
     let mut w = WorkspaceSummary::default();
     w.id = WorkspaceId::from(id);
-    w.repo = repo.map(str::to_owned);
+    w.repo = repo.and_then(jetty_protocol::WirePath::new);
     w
 }
 
