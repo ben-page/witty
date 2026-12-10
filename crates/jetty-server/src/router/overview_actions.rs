@@ -146,12 +146,7 @@ impl Router {
 
     /// Sets how much terminal `t` may interrupt the user.
     pub(super) fn set_attention(&mut self, t: TerminalId, attention: AttentionView) {
-        let a = match attention {
-            AttentionView::Normal => Attention::Normal,
-            AttentionView::Muted => Attention::Muted,
-            AttentionView::Watched => Attention::Watched,
-        };
-        let fx = self.model.set_attention(t, a);
+        let fx = self.model.set_attention(t, Attention::from(attention));
         self.apply(fx);
     }
 
