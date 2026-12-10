@@ -776,3 +776,45 @@ fn handoff_without_a_window_attaches_normally() {
     );
     assert!(!plain.handed_off);
 }
+
+#[test]
+fn a_tab_moves_by_id_after_an_earlier_tab_closed() {
+    let server = TestServer::start();
+    let (mut c, view) = attach_with_two_tabs(&server);
+    c.send(&ClientMsg::NewTab { cwd_from: None });
+    let view3 = c.wait_workspace(|w| w.tabs.len() == 3);
+    let ids = tab_ids(&view3);
+    assert_eq!(&ids[..2], &tab_ids(&view)[..]);
+    c.send(&ClientMsg::CloseTab { tab: ids[0] });
+    c.wait_workspace(|w| tab_ids(w) == vec![ids[1], ids[2]]);
+    c.send(&ClientMsg::MoveTab { tab: ids[2], to: 0 });
+    c.wait_workspace(|w| tab_ids(w) == vec![ids[2], ids[1]]);
+    // Past the end clamps to the last place.
+    c.send(&ClientMsg::MoveTab {
+        tab: ids[2],
+        to: 99,
+    });
+    c.wait_workspace(|w| tab_ids(w) == vec![ids[1], ids[2]]);
+}
+
+#[test]
+fn selecting_a_tab_of_another_workspace_is_ignored() {
+    let server = TestServer::start();
+    let (mut a, a_view) = attach_with_two_tabs(&server);
+    let (b, _) = attach(&server);
+    let other = only_tab(&b);
+    let before = a_view.active_tab;
+    a.send(&ClientMsg::SelectTab { tab: other });
+    // An id that never existed is ignored too.
+    a.send(&ClientMsg::SelectTab {
+        tab: TabId(u64::MAX),
+    });
+    a.send(&ClientMsg::MoveTab { tab: other, to: 0 });
+    // A later change proves the earlier messages were handled.
+    let other_index = 1 - before;
+    a.send(&ClientMsg::SelectTab {
+        tab: tab_ids(&a_view)[other_index as usize],
+    });
+    let v = a.wait_workspace(|w| w.active_tab != before);
+    assert_eq!(tab_ids(&v), tab_ids(&a_view));
+}

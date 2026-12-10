@@ -117,6 +117,15 @@ impl Router {
         }
     }
 
+    /// Where `tab` sits in `ws`; `None` when the workspace does not hold it.
+    fn tab_position(&self, ws: WorkspaceId, tab: jetty_core::TabId) -> Option<usize> {
+        self.model
+            .workspace(ws)?
+            .tabs
+            .iter()
+            .position(|t| t.id == tab)
+    }
+
     #[allow(clippy::too_many_lines)] // one arm per message: the match names every variant
     pub(super) fn command(&mut self, w: WindowId, msg: ClientMsg) {
         if self.observers.contains_key(&w) {
@@ -138,10 +147,17 @@ impl Router {
             ClientMsg::PromoteScratch => self.model.promote_scratch(ws),
             ClientMsg::PromotePane { term } => self.model.promote_pane(ws, term.into()),
             ClientMsg::Focus { term } => self.model.focus(ws, term.into()),
-            ClientMsg::SelectTab { index } => self.model.select_tab(ws, index_of(index)),
-            ClientMsg::MoveTab { from, to } => {
-                self.model.move_tab(ws, index_of(from), index_of(to))
-            }
+            ClientMsg::SelectTab { tab } => match self.tab_position(ws, tab.into()) {
+                Some(index) => self.model.select_tab(ws, index),
+                None => return,
+            },
+            ClientMsg::MoveTab { tab, to } => match self.tab_position(ws, tab.into()) {
+                Some(from) => {
+                    let last = self.model.workspace(ws).map_or(0, |wk| wk.tabs.len() - 1);
+                    self.model.move_tab(ws, from, index_of(to).min(last))
+                }
+                None => return,
+            },
             // Only within the client's own workspace (`ws`): the model looks
             // the tab up there.
             ClientMsg::SetRatio { tab, a, b, ratio } => {

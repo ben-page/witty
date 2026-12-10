@@ -239,7 +239,8 @@ fn profile_command_bell_in_hidden_tab_needs_you() {
         place: LaunchPlace::NewTab,
     });
     c.wait_workspace(|w| w.tabs.len() == 2);
-    c.send(&ClientMsg::SelectTab { index: 0 });
+    let first_tab = c.workspace.as_ref().expect("view").tabs[0].id;
+    c.send(&ClientMsg::SelectTab { tab: first_tab });
     let ws = c.wait_workspace(|w| {
         w.tabs.len() == 2 && w.active_tab == 0 && w.tabs[1].status == StatusView::NeedsYou
     });

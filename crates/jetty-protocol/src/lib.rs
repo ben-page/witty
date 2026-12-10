@@ -90,5 +90,6 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 /// - 22: `LinkAt` with `ServerMsg::Link`, the link under a position.
 /// - 23: `AttachTo::NewWorkspace::name`, a new workspace named by the user.
 /// - 24: `ClientMsg::Input`, `SelectText` and `SelectTextAbs`, and `TermUpdate::epoch` and `scrolled`, are removed
-///   (nothing sent them; `Text`, `Key` and `SelectRange` replace them).
+///   (nothing sent them; `Text`, `Key` and `SelectRange` replace them); `SelectTab` and `MoveTab` name the tab by
+///   `TabId` (`MoveTab { tab, to }`) instead of by index.
 pub const PROTO_VERSION: u32 = 24;

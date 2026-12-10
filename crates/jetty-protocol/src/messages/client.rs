@@ -97,16 +97,17 @@ pub enum ClientMsg {
         /// Terminal to focus.
         term: TerminalId,
     },
-    /// Activate the tab at `index`.
+    /// Activate a tab of the window's workspace; any other tab is ignored.
     SelectTab {
-        /// Tab index.
-        index: u32,
+        /// Tab to activate.
+        tab: TabId,
     },
-    /// Move a tab.
+    /// Move a tab of the window's workspace to position `to`, clamped to the
+    /// end; any other tab is ignored.
     MoveTab {
-        /// Current index.
-        from: u32,
-        /// New index.
+        /// Tab to move.
+        tab: TabId,
+        /// New position.
         to: u32,
     },
     /// Rename a tab; `None` clears the custom title.

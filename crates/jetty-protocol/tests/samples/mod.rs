@@ -335,8 +335,8 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
         m("CloseTerminal", ClientMsg::CloseTerminal { term: term(1) }),
         m("CloseTab", ClientMsg::CloseTab { tab: tab(4) }),
         m("Focus", ClientMsg::Focus { term: term(2) }),
-        m("SelectTab", ClientMsg::SelectTab { index: 2 }),
-        m("MoveTab", ClientMsg::MoveTab { from: 0, to: 3 }),
+        m("SelectTab", ClientMsg::SelectTab { tab: tab(2) }),
+        m("MoveTab", ClientMsg::MoveTab { tab: tab(5), to: 3 }),
         m(
             "RenameTab",
             ClientMsg::RenameTab {

@@ -186,7 +186,9 @@ fn looking_follows_window_focus_and_active_tab() {
     let t2 = active_terms(&ws)[0];
     tray.wait_overview(|v| looking(v) == [t2]);
 
-    a.send(&ClientMsg::SelectTab { index: 0 });
+    let first_tab = a.workspace.as_ref().expect("view").tabs[0].id;
+
+    a.send(&ClientMsg::SelectTab { tab: first_tab });
     tray.wait_overview(|v| looking(v) == [t1]);
 
     // An empty window, focused, previews nothing: it looks at nothing.
@@ -708,7 +710,8 @@ fn attach_split_focused_second(server: &TestServer) -> (TestClient, u64, u64) {
         .expect("the split's new pane");
     c.send(&ClientMsg::NewTab { cwd_from: None });
     c.wait_workspace(|w| w.tabs.len() == 2 && w.active_tab == 1);
-    c.send(&ClientMsg::SelectTab { index: 0 });
+    let first_tab = c.workspace.as_ref().expect("view").tabs[0].id;
+    c.send(&ClientMsg::SelectTab { tab: first_tab });
     c.send(&ClientMsg::Focus {
         term: TerminalId::from(b),
     });
@@ -1316,7 +1319,8 @@ fn done_and_new_output(c: &mut TestClient) -> (u64, u64) {
     let ws = c.wait_workspace(|w| w.tabs.len() == 2 && w.active_tab == 1);
     let new = active_terms(&ws)[0];
     c.type_str(done, &format!("{DONE}\r"));
-    c.send(&ClientMsg::SelectTab { index: 0 });
+    let first_tab = c.workspace.as_ref().expect("view").tabs[0].id;
+    c.send(&ClientMsg::SelectTab { tab: first_tab });
     c.wait_workspace(|w| w.active_tab == 0);
     c.type_str(new, "echo out-$((40+2))\r");
     let status =

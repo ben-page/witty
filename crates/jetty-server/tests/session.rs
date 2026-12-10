@@ -149,7 +149,8 @@ fn switching_tab_sends_full_update_for_newly_visible_terminals() {
 
     // t1 is hidden and idle: its emulator has no damage, yet showing it again
     // must resend every row.
-    c.send(&ClientMsg::SelectTab { index: 0 });
+    let first_tab = c.workspace.as_ref().expect("view").tabs[0].id;
+    c.send(&ClientMsg::SelectTab { tab: first_tab });
     let (_, u) = c.wait_update(t1, |_| true);
     assert!(u.full);
     assert_eq!(u.changed.len(), usize::from(u.rows));

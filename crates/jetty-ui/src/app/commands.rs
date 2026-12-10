@@ -85,13 +85,19 @@ impl ClientApp {
             Command::SetTabStyle(style) => self.set_tab_style(style),
             Command::SetTabPosition(position) => self.set_tab_position(position),
             Command::ReopenClosed(session) => self.reopen(session),
-            Command::SelectTab(i) => self.send(ClientMsg::SelectTab {
-                index: wire_index(i),
-            }),
-            Command::MoveTab { from, to } => self.send(ClientMsg::MoveTab {
-                from: wire_index(from),
-                to: wire_index(to),
-            }),
+            Command::SelectTab(i) => {
+                if let Some(tab) = self.tab_id_at(i) {
+                    self.send(ClientMsg::SelectTab { tab });
+                }
+            }
+            Command::MoveTab { from, to } => {
+                if let Some(tab) = self.tab_id_at(from) {
+                    self.send(ClientMsg::MoveTab {
+                        tab,
+                        to: wire_index(to),
+                    });
+                }
+            }
             Command::CloseTab(i) => self.close_tabs(
                 |j| j == i,
                 "A program is still running in this tab. Close it?",

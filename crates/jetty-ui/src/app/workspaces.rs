@@ -5,8 +5,8 @@
 //! between workspaces; the Rename Workspace dialog is in `dialogs`).
 
 use jetty_protocol::{
-    ClientMsg, ClientPrefs, TerminalId, WireName, WorkspaceId, WorkspaceSummary, WorkspaceTarget,
-    WorkspaceView,
+    ClientMsg, ClientPrefs, TabId, TerminalId, WireName, WorkspaceId, WorkspaceSummary,
+    WorkspaceTarget, WorkspaceView,
 };
 
 use std::time::Instant;
@@ -71,6 +71,12 @@ impl WorkspacesUi {
 }
 
 impl ClientApp {
+    /// The id of the tab at `i` in the workspace view held; `None` when out
+    /// of range (or no view).
+    pub(super) fn tab_id_at(&self, i: usize) -> Option<TabId> {
+        self.ws.as_ref()?.tabs.get(i).map(|t| t.id)
+    }
+
     /// Moves tab `i` into a new window, or says why it cannot be.
     pub(super) fn move_tab_to_new_window(&mut self, i: usize) {
         match self.ws.as_ref().map(|ws| move_tab_outcome(ws, i)) {
