@@ -1,14 +1,9 @@
 //! Conversions from the domain model to wire views.
 
-use jetty_core::{
-    ActivityEntry, AgentInfo, Branch, Cwd, DEFAULT_TITLE, EntryState, Model, NotifySource,
-    Occasion, SessionRecord, Status, Tab, TerminalContext, TerminalId, TerminalNotification,
-    Urgency, Workspace,
-};
+use jetty_core::{Cwd, DEFAULT_TITLE, Model, Tab, TerminalId, Workspace};
 use jetty_protocol::{
-    ActivityEntryView, AgentView, BranchView, ContextView, EntryStateView, LayoutView, MAX_ARG,
-    MAX_STATUS_MSG, MAX_TITLE, NotificationView, NotifySourceView, OccasionView, ScratchView,
-    SessionView, StatusView, TabView, TerminalView, UrgencyView, WorkspaceView,
+    AgentView, LayoutView, MAX_STATUS_MSG, MAX_TITLE, ScratchView, StatusView, TabView,
+    TerminalView, WorkspaceView, convert,
 };
 
 use crate::router::StatusBoard;
@@ -46,45 +41,11 @@ pub(crate) fn workspace_view(
             shown: s.shown,
         }),
         terminals: terminal_views(wk, model, inputs.status),
-        repo: wk.repo.as_ref().and_then(|r| wire_path(r.as_str())),
+        repo: wk
+            .repo
+            .as_ref()
+            .and_then(|r| convert::wire_path(r.as_str())),
     }
-}
-
-/// `s` cut to the wire's longest display name, [`MAX_TITLE`] characters
-/// (git accepts longer branch names, and folder names can be longer).
-pub(crate) fn wire_name(s: &str) -> String {
-    s.char_indices()
-        .nth(MAX_TITLE)
-        .map_or(s, |(i, _)| &s[..i])
-        .to_owned()
-}
-
-/// A repo id or worktree path for the wire; `None` when it is longer than
-/// the wire carries ([`MAX_ARG`] bytes): a cut path would name another
-/// folder.
-pub(crate) fn wire_path(s: &str) -> Option<String> {
-    (s.len() <= MAX_ARG).then(|| s.to_owned())
-}
-
-/// A terminal's context as clients see it: its git context, or `None`
-/// outside a repository. Names are cut to the wire's caps
-/// ([`wire_name`]); a repo id or worktree path longer than the wire
-/// carries gives no context at all ([`wire_path`]).
-pub(crate) fn context_view(ctx: &TerminalContext) -> Option<ContextView> {
-    let git = ctx.git.as_ref()?;
-    Some(ContextView {
-        repo: wire_path(git.repo.as_str())?,
-        repo_name: wire_name(&git.repo_name),
-        worktree: match &git.worktree {
-            Some(w) => Some(wire_path(w)?),
-            None => None,
-        },
-        branch: match &git.branch {
-            Branch::Named(b) => BranchView::Named(wire_name(b)),
-            Branch::Detached(id) => BranchView::Detached(wire_name(id)),
-            Branch::Unknown => BranchView::Unknown,
-        },
-    })
 }
 
 fn tab_view(tab: &Tab, model: &Model, inputs: &ViewInputs<'_>) -> TabView {
@@ -93,7 +54,7 @@ fn tab_view(tab: &Tab, model: &Model, inputs: &ViewInputs<'_>) -> TabView {
         title: tab_title(tab, model, inputs),
         layout: LayoutView::from(&tab.layout),
         focused: tab.focused.into(),
-        status: status_view(inputs.status.tab_status(tab)),
+        status: inputs.status.tab_status(tab).into(),
     }
 }
 
@@ -111,7 +72,9 @@ fn terminal_views(wk: &Workspace, model: &Model, status: &StatusBoard) -> Vec<Te
 pub(crate) fn terminal_view(t: TerminalId, model: &Model, status: &StatusBoard) -> TerminalView {
     let info = model.terminal(t);
     TerminalView {
-        context: info.and_then(|i| i.context.as_ref()).and_then(context_view),
+        context: info
+            .and_then(|i| i.context.as_ref())
+            .and_then(convert::context_view),
         // A name the wire cannot carry (from an old session file) is left out:
         // it would name no profile anyway.
         profile: info
@@ -127,7 +90,7 @@ fn status_terminal_view(t: TerminalId, model: &Model, status: &StatusBoard) -> T
     TerminalView {
         id: t.into(),
         context: None,
-        status: status_view(status.status(t)),
+        status: status.status(t).into(),
         status_msg: status.message(t).map(|m| {
             let end = m.floor_char_boundary(MAX_STATUS_MSG);
             m[..end].to_owned()
@@ -135,37 +98,9 @@ fn status_terminal_view(t: TerminalId, model: &Model, status: &StatusBoard) -> T
         agent: model
             .terminal(t)
             .and_then(|i| i.detected.as_ref())
-            .map(agent_view),
+            .map(AgentView::from),
         profile: None,
         held_command: model.terminal(t).and_then(|i| i.held.clone()),
-    }
-}
-
-/// A detected agent on the wire.
-fn agent_view(a: &AgentInfo) -> AgentView {
-    AgentView {
-        adapter: a.adapter.as_str().to_owned(),
-        name: a.name.clone(),
-        title: a.title.clone(),
-        session_id: a.session.as_ref().map(|s| s.as_str().to_owned()),
-    }
-}
-
-/// An activity entry on the wire (its output goes separately, on request).
-pub(crate) fn activity_entry_view(e: &ActivityEntry) -> ActivityEntryView {
-    ActivityEntryView {
-        id: e.id.get(),
-        command: e.command.clone(),
-        state: match e.state {
-            EntryState::Running => EntryStateView::Running,
-            EntryState::Passed => EntryStateView::Passed,
-            EntryState::Failed { exit } => EntryStateView::Failed { exit },
-            EntryState::Interrupted => EntryStateView::Interrupted,
-        },
-        started_unix_ms: e.started_unix_ms,
-        duration_ms: e.duration_ms,
-        output_bytes: u32::try_from(e.output.len()).unwrap_or(u32::MAX),
-        output_truncated: e.output_truncated,
     }
 }
 
@@ -203,50 +138,13 @@ pub(crate) fn status_parts(wk: &Workspace, model: &Model, status: &StatusBoard) 
         tabs: wk
             .tabs
             .iter()
-            .map(|tab| status_view(status.tab_status(tab)))
+            .map(|tab| status.tab_status(tab).into())
             .collect(),
         terminals: wk
             .terminals()
             .into_iter()
             .map(|t| status_terminal_view(t, model, status))
             .collect(),
-    }
-}
-
-/// A status on the wire.
-pub(crate) fn status_view(s: Status) -> StatusView {
-    match s {
-        Status::Idle => StatusView::Idle,
-        Status::NewOutput => StatusView::NewOutput,
-        Status::Working => StatusView::Working,
-        Status::GoneQuiet => StatusView::GoneQuiet,
-        Status::Done => StatusView::Done,
-        Status::Failed => StatusView::Failed,
-        Status::NeedsYou => StatusView::NeedsYou,
-    }
-}
-
-/// Terminal `t`'s notification on the wire.
-pub(crate) fn notification_view(t: TerminalId, n: &TerminalNotification) -> NotificationView {
-    NotificationView {
-        term: t.into(),
-        source: match n.source {
-            NotifySource::Osc9 => NotifySourceView::Osc9,
-            NotifySource::Osc99 => NotifySourceView::Osc99,
-            NotifySource::Osc777 => NotifySourceView::Osc777,
-        },
-        title: n.title.clone(),
-        body: n.body.clone(),
-        urgency: n.urgency.map(|u| match u {
-            Urgency::Low => UrgencyView::Low,
-            Urgency::Normal => UrgencyView::Normal,
-            Urgency::Critical => UrgencyView::Critical,
-        }),
-        occasion: n.occasion.map(|o| match o {
-            Occasion::Always => OccasionView::Always,
-            Occasion::Unfocused => OccasionView::Unfocused,
-            Occasion::Invisible => OccasionView::Invisible,
-        }),
     }
 }
 
@@ -306,24 +204,10 @@ fn folder_name(path: &str) -> Option<String> {
     trimmed.rsplit('/').next().map(str::to_owned)
 }
 
-/// The Recently closed list, newest first.
-pub(crate) fn session_views(records: &[SessionRecord]) -> Vec<SessionView> {
-    records
-        .iter()
-        .map(|r| SessionView {
-            id: r.id.into(),
-            title: r.title.clone(),
-            cwd: r.cwd.clone(),
-            last_command: r.last_command.clone(),
-            profile: r.profile.clone(),
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jetty_core::{SessionId, SplitDir, TerminalId, UnixSeconds, WindowId};
+    use jetty_core::{Branch, SplitDir, TerminalId, UnixSeconds, WindowId};
     use jetty_protocol::LayoutNode;
 
     #[test]
@@ -458,93 +342,6 @@ mod tests {
         assert_eq!(c.repo_name, "jetty");
         assert_eq!(c.worktree.as_deref(), Some("/r/jetty"));
         assert_eq!(v.repo, None);
-    }
-
-    #[test]
-    fn context_view_maps_every_branch() {
-        use jetty_core::{Branch, GitContext, RepoId, TerminalContext};
-        use jetty_protocol::BranchView;
-
-        assert_eq!(context_view(&TerminalContext::default()), None);
-        let with = |branch| TerminalContext {
-            git: Some(GitContext {
-                repo: RepoId::new("/x.git".into()),
-                repo_name: "x".into(),
-                worktree: None,
-                branch,
-            }),
-        };
-        let branch = |b| context_view(&with(b)).expect("view").branch;
-        assert_eq!(branch(Branch::Unknown), BranchView::Unknown);
-        assert_eq!(
-            branch(Branch::Named("dev".into())),
-            BranchView::Named("dev".into())
-        );
-        assert_eq!(
-            branch(Branch::Detached("abc1234".into())),
-            BranchView::Detached("abc1234".into())
-        );
-        assert_eq!(
-            context_view(&with(Branch::Unknown)).expect("view").worktree,
-            None
-        );
-    }
-
-    fn long_git(
-        repo: String,
-        repo_name: String,
-        worktree: String,
-        branch: Branch,
-    ) -> TerminalContext {
-        use jetty_core::{GitContext, RepoId};
-        TerminalContext {
-            git: Some(GitContext {
-                repo: RepoId::new(repo),
-                repo_name,
-                worktree: Some(worktree),
-                branch,
-            }),
-        }
-    }
-
-    /// `ctx` as the only terminal context of a workspace message.
-    fn in_workspace_msg(ctx: Option<ContextView>) -> jetty_protocol::ServerMsg {
-        let mut term = TerminalView::default();
-        term.context = ctx;
-        let mut v = WorkspaceView::default();
-        v.terminals = vec![term];
-        jetty_protocol::ServerMsg::Workspace(v)
-    }
-
-    #[test]
-    fn context_view_cuts_long_names_to_the_wire_cap() {
-        use jetty_protocol::{MAX_TITLE, validate_server_msg};
-        let long = "\u{e9}".repeat(300);
-        for branch in [Branch::Named(long.clone()), Branch::Detached(long.clone())] {
-            let ctx = long_git("/x/.git".into(), long.clone(), "/x".into(), branch);
-            let v = context_view(&ctx).expect("view");
-            assert_eq!(v.repo_name, "\u{e9}".repeat(MAX_TITLE));
-            let (BranchView::Named(b) | BranchView::Detached(b)) = &v.branch else {
-                panic!("branch kind kept: {:?}", v.branch);
-            };
-            assert_eq!(*b, "\u{e9}".repeat(MAX_TITLE));
-            let msg = in_workspace_msg(Some(v));
-            assert_eq!(validate_server_msg(&msg), Ok(()));
-        }
-    }
-
-    #[test]
-    fn context_view_drops_an_over_long_repo_or_worktree() {
-        use jetty_protocol::MAX_ARG;
-        let at = "r".repeat(MAX_ARG);
-        let over = "r".repeat(MAX_ARG + 1);
-        let named = || Branch::Named("main".into());
-        let ok = long_git(at.clone(), "x".into(), at.clone(), named());
-        assert!(context_view(&ok).is_some(), "at the cap");
-        let repo = long_git(over.clone(), "x".into(), "/x".into(), named());
-        assert_eq!(context_view(&repo), None, "repo over the cap");
-        let worktree = long_git("/x/.git".into(), "x".into(), over, named());
-        assert_eq!(context_view(&worktree), None, "worktree over the cap");
     }
 
     #[test]
@@ -689,39 +486,6 @@ mod tests {
         assert_eq!(v.terminals[1].status, StatusView::Idle);
         assert_eq!(v.terminals[2].status, StatusView::Failed);
         assert_eq!(status_parts(wk, &m, &board), StatusParts::of(&v));
-    }
-
-    #[test]
-    fn session_views_keep_order_and_fields() {
-        let recs = vec![SessionRecord {
-            id: SessionId::from(7),
-            cwd: Some("/w".into()),
-            title: "t".into(),
-            closed_at_unix: UnixSeconds(1),
-            last_command: None,
-            agent: None,
-            profile: None,
-        }];
-        let v = session_views(&recs);
-        assert_eq!(v.len(), 1);
-        assert_eq!(v[0].id.0, 7);
-        assert_eq!(v[0].cwd.as_deref(), Some("/w"));
-    }
-
-    #[test]
-    fn session_views_carry_the_last_command() {
-        let rec = |id, last_command: Option<&str>| SessionRecord {
-            id: SessionId::from(id),
-            cwd: None,
-            title: "t".into(),
-            closed_at_unix: UnixSeconds(1),
-            last_command: last_command.map(str::to_owned),
-            agent: None,
-            profile: None,
-        };
-        let v = session_views(&[rec(1, Some("make test")), rec(2, None)]);
-        assert_eq!(v[0].last_command.as_deref(), Some("make test"));
-        assert_eq!(v[1].last_command, None);
     }
 
     fn inputs<'a>(cwd_of: CwdOf<'a>, status: &'a StatusBoard) -> ViewInputs<'a> {

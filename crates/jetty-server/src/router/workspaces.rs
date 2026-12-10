@@ -24,9 +24,9 @@ use jetty_protocol::{
     AttachTo, ClientPrefs, LaunchSpec, ServerMsg, WindowModeView, WorkspaceSummary, WorkspaceTarget,
 };
 
-use super::launch::launch_of;
+use super::launch::model_launch;
 use super::{Router, now_unix};
-use crate::view::wire_path;
+use jetty_protocol::convert::wire_path;
 
 /// How long a new tab waits for its folder's repo before it is placed in its
 /// window's workspace (ADR-0028).
@@ -67,15 +67,6 @@ fn spawned(fx: &[Effect]) -> Option<TerminalId> {
         Effect::SpawnTerminal { id, .. } => Some(*id),
         _ => None,
     })
-}
-
-/// The model's destination for a wire target.
-fn dest_of(t: &WorkspaceTarget) -> WorkspaceDest {
-    match t {
-        WorkspaceTarget::Existing(id) => WorkspaceDest::Existing((*id).into()),
-        WorkspaceTarget::New => WorkspaceDest::New,
-        WorkspaceTarget::Repo => WorkspaceDest::Repo,
-    }
 }
 
 /// Whether a move to `dest` follows it in switcher mode: "Move to
@@ -378,7 +369,7 @@ impl Router {
             }
             AttachTo::NewWorkspace { cwd_from, name } => {
                 let cwd = self.new_workspace_cwd(launch, *cwd_from);
-                let launch = launch.map_or_default(launch_of);
+                let launch = launch.map_or_default(model_launch);
                 let Some((ws, fx)) = self.new_named_workspace(name.as_deref(), |m| {
                     m.switch_window_to_new(w, cwd, launch, now)
                 }) else {
@@ -428,7 +419,7 @@ impl Router {
         let Some(ws) = self.model.workspace_of_tab(tab) else {
             return;
         };
-        let dest = dest_of(to);
+        let dest = WorkspaceDest::from(to);
         let terms = self
             .model
             .workspace(ws)
@@ -452,7 +443,7 @@ impl Router {
     /// its workspace's only terminal, or a destination that is its own
     /// workspace changes nothing.
     pub(super) fn move_terminal(&mut self, w: WindowId, t: TerminalId, to: &WorkspaceTarget) {
-        let dest = dest_of(to);
+        let dest = WorkspaceDest::from(to);
         if !self.terms.contains_key(&t) {
             return;
         }

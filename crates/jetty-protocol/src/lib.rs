@@ -8,6 +8,7 @@
 #![deny(clippy::wildcard_enum_match_arm)]
 
 mod caps;
+pub mod convert;
 mod framing;
 mod keys;
 mod messages;

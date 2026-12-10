@@ -63,12 +63,11 @@ use crate::layout_saver::{LayoutSaver, SAVE_DELAY};
 use crate::listener::Listening;
 use crate::output_activity::OutputActivity;
 use crate::persist::PersistWriter;
-use crate::view::{
-    StatusParts, ViewInputs, session_views, tab_title, terminal_cwd, workspace_view,
-};
+use crate::view::{StatusParts, ViewInputs, tab_title, terminal_cwd, workspace_view};
 use crate::{ExitWaits, LiveSettings, ServerConfig, ServerError};
 use context::ContextToRouter;
-use launch::{launch_of, path_of};
+use jetty_protocol::convert::session_views;
+use launch::{model_launch, path_of};
 use observers::{Observer, shown_elsewhere};
 use queries::LinkLookup;
 use rerun::PendingInput;
@@ -647,7 +646,7 @@ impl Router {
             link.attach = request.attach_to();
         }
         let w = link.window;
-        let launch = link.launch.as_deref().map_or_default(launch_of);
+        let launch = link.launch.as_deref().map_or_default(model_launch);
         let launch_path = link.launch.as_deref().and_then(path_of);
         let mut notice = None;
         let attached = match &link.attach {

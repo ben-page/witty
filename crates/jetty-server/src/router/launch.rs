@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use jetty_core::{
-    AdapterId, CommandEvent, Effect, Launch, ShellMark, StatusInput, TerminalContext, TerminalId,
-    WindowId, WorkspaceId,
+    CommandEvent, Effect, Launch, ShellMark, StatusInput, TerminalContext, TerminalId, WindowId,
+    WorkspaceId,
 };
 use jetty_protocol::{LaunchCwd, LaunchPlace, LaunchSpec, ServerMsg};
 use jetty_pty::{PtyError, SpawnSpec, TerminalIo, prepare_shell, wrap_in_shell};
@@ -20,27 +20,19 @@ use super::{INITIAL_SIZE, Router};
 /// A launched command that exits non-zero sooner than this gets a notice.
 const QUICK_EXIT: Duration = Duration::from_secs(2);
 
-/// The model's launch for a client's resolved profile. The folder is chosen
-/// separately ([`Router::launch_cwd`]).
-pub(super) fn launch_of(spec: &LaunchSpec) -> Launch {
-    Launch {
-        command: spec.command.clone(),
-        env: spec.env.clone(),
-        shell_integration: Some(spec.shell_integration),
-        profile: Some(spec.profile.clone()).filter(|p| !p.is_empty()),
-        agent: spec.agent.as_deref().and_then(|a| {
-            AdapterId::new(a)
-                .inspect_err(|_| {
-                    // No terminal exists yet and the window is not in hand: the profile names the
-                    // launch. It is client text, so it is capped (as a title is) before it is logged.
-                    tracing::debug!(
-                        profile = crate::view::wire_name(&spec.profile),
-                        "launch names an invalid agent id; no launch plan"
-                    );
-                })
-                .ok()
-        }),
+/// The model's launch for a client's resolved profile ([`Launch::from`]). The folder is chosen separately
+/// ([`Router::launch_cwd`]). An agent id core rejects leaves the launch with no agent; that is logged here.
+pub(super) fn model_launch(spec: &LaunchSpec) -> Launch {
+    let launch = Launch::from(spec);
+    if spec.agent.is_some() && launch.agent.is_none() {
+        // No terminal exists yet and the window is not in hand: the profile names the launch. It is client text,
+        // so it is capped (as a title is) before it is logged.
+        tracing::debug!(
+            profile = jetty_protocol::convert::wire_name(&spec.profile),
+            "launch names an invalid agent id; no launch plan"
+        );
     }
+    launch
 }
 
 /// The folder a launch on `Attach` names: only a path. `FromTerminal` is
@@ -143,7 +135,7 @@ impl Router {
         place: &LaunchPlace,
     ) -> Vec<Effect> {
         let cwd = self.launch_cwd(&spec.cwd);
-        let launch = launch_of(spec);
+        let launch = model_launch(spec);
         match place {
             LaunchPlace::NewTab if self.auto_on(w) => {
                 let known = self.known_context(&spec.cwd, cwd.as_deref());
@@ -385,48 +377,5 @@ impl Router {
         if let Some(w) = self.holder_of(t) {
             self.send(w, ServerMsg::Notice { text });
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn launch_of_maps_the_spec() {
-        let mut spec = LaunchSpec::default();
-        spec.command = vec!["claude".into()];
-        spec.env = vec![("A".into(), "1".into())];
-        spec.agent = Some("claude-code".into());
-        spec.shell_integration = false;
-        let l = launch_of(&spec);
-        assert_eq!(l.command, ["claude"]);
-        assert_eq!(l.env, [("A".to_owned(), "1".to_owned())]);
-        assert_eq!(l.agent.as_ref().map(AdapterId::as_str), Some("claude-code"));
-        assert_eq!(l.shell_integration, Some(false));
-        assert_eq!(l.profile, None, "an empty profile name is none");
-        spec.profile = "Shell".into();
-        assert_eq!(launch_of(&spec).profile.as_deref(), Some("Shell"));
-    }
-
-    #[test]
-    fn launch_of_drops_an_agent_id_core_rejects() {
-        let launch_for = |agent: &str| {
-            let mut spec = LaunchSpec::default();
-            spec.command = vec!["claude".into()];
-            spec.agent = Some(agent.to_owned());
-            launch_of(&spec)
-        };
-        for bad in ["", "Claude-Code", &"a".repeat(65), "claude code"] {
-            let l = launch_for(bad);
-            assert_eq!(l.agent, None, "{bad:?} is no agent id");
-            assert_eq!(l.command, ["claude"], "the launch itself is kept");
-        }
-        let kept = launch_for("no-adapter-answers-to-this");
-        assert_eq!(
-            kept.agent.as_ref().map(AdapterId::as_str),
-            Some("no-adapter-answers-to-this")
-        );
-        assert_eq!(launch_of(&LaunchSpec::default()).agent, None);
     }
 }

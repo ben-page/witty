@@ -9,7 +9,7 @@ use jetty_protocol::ClientMsg;
 use jetty_pty::TerminalIo;
 use jetty_term::{TermEvent, TermState};
 
-use super::launch::launch_of;
+use super::launch::model_launch;
 use super::overview_actions::is_row_action;
 use super::{Router, panics};
 use crate::query::Ask;
@@ -154,7 +154,13 @@ impl Router {
                 session,
                 rerun,
                 launch,
-            } => self.reopen_in(w, ws, session.into(), rerun, launch.as_ref().map(launch_of)),
+            } => self.reopen_in(
+                w,
+                ws,
+                session.into(),
+                rerun,
+                launch.as_ref().map(model_launch),
+            ),
             ClientMsg::QuitAll => self.quit_all(w),
             ClientMsg::Detach => return self.detach(w),
             ClientMsg::DropTabOutside { tab } => return self.drop_tab_outside(w, tab.into()),

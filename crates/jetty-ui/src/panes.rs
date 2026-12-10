@@ -44,7 +44,7 @@ pub struct Separator {
 #[must_use]
 pub fn separators(layout: &LayoutView, area: Rect) -> Vec<Separator> {
     // Validating first bounds the recursion below (depth <= MAX_LAYOUT_DEPTH).
-    let Ok(layout) = layout.to_layout() else {
+    let Ok(layout) = jetty_core::Layout::try_from(layout) else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -149,7 +149,7 @@ pub fn nudge(
         FocusDir::Left | FocusDir::Right => SplitDir::Right,
         FocusDir::Up | FocusDir::Down => SplitDir::Down,
     };
-    let tree = layout.to_layout().ok()?;
+    let tree = jetty_core::Layout::try_from(layout).ok()?;
     let node = innermost(&tree, focused, want, &mut 0).1?;
     let sep = separators(layout, area)
         .into_iter()

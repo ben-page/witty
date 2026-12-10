@@ -14,7 +14,6 @@ use jetty_core::{ActivityEvent, AdapterId, AgentSessionId, LaunchPlan, LaunchReq
 use jetty_protocol::{ActivityEntryView, ConsentView, MAX_ACTIVITY_OUTPUT};
 
 use crate::router::RouterMsg;
-use crate::view::activity_entry_view;
 
 /// The agent host's [`AgentSink`] into the server: a handle bound to the
 /// router's inbox when the server starts. Create it before the agent host,
@@ -208,7 +207,7 @@ impl Agents {
         changed
             .into_iter()
             .filter_map(|id| log.get(id))
-            .map(activity_entry_view)
+            .map(ActivityEntryView::from)
             .collect()
     }
 
@@ -222,7 +221,7 @@ impl Agents {
     pub(crate) fn snapshot(&self, t: TerminalId) -> Vec<ActivityEntryView> {
         self.logs
             .get(&t)
-            .map_or_default(|log| log.entries().map(activity_entry_view).collect())
+            .map_or_default(|log| log.entries().map(ActivityEntryView::from).collect())
     }
 
     /// The kept output of `t`'s `entry` as `(text, truncated)`, cut to the

@@ -1,16 +1,14 @@
 //! The Overview: every workspace, shown or detached, with its tabs and
 //! terminals, as subscribed windows, empty windows and the tray see it.
 
-use jetty_core::{Attention, Model, Tab, TerminalId, Workspace};
+use jetty_core::{Model, Tab, TerminalId, Workspace};
 use jetty_protocol::{
     AttentionView, DesktopServicesView, OverviewTab, OverviewTerminal, OverviewView,
     OverviewWorkspace,
+    convert::{wire_name, wire_path},
 };
 
-use crate::view::{
-    ViewInputs, status_view, tab_title, terminal_cwd, terminal_title, terminal_view, wire_name,
-    wire_path,
-};
+use crate::view::{ViewInputs, tab_title, terminal_cwd, terminal_title, terminal_view};
 
 /// Per-terminal answers the Overview needs from the router.
 struct Facts<'a> {
@@ -23,7 +21,7 @@ struct Facts<'a> {
 /// whether someone is looking at a terminal (`Router::looking`), `busy`
 /// whether a program, not the shell, owns its foreground; `desktop` is what
 /// the tray helper last reported. Titles and folders are cut to the wire's
-/// caps ([`wire_name`], [`wire_path`]).
+/// caps ([`wire_name`], [`wire_path`], from `jetty_protocol::convert`).
 pub(crate) fn overview_view(
     model: &Model,
     inputs: &ViewInputs<'_>,
@@ -65,7 +63,7 @@ fn tab_of(tab: &Tab, model: &Model, facts: &Facts<'_>) -> OverviewTab {
     OverviewTab {
         id: tab.id.into(),
         title: wire_name(&tab_title(tab, model, facts.inputs)),
-        status: status_view(facts.inputs.status.tab_status(tab)),
+        status: facts.inputs.status.tab_status(tab).into(),
         terminals: tab
             .layout
             .terminals()
@@ -85,18 +83,9 @@ fn terminal(t: TerminalId, model: &Model, facts: &Facts<'_>) -> OverviewTerminal
             .and_then(wire_path),
         attention: model
             .terminal(t)
-            .map_or(AttentionView::Normal, |i| attention_view(i.attention)),
+            .map_or(AttentionView::Normal, |i| i.attention.into()),
         looking: (facts.looking)(t),
         busy: (facts.busy)(t),
-    }
-}
-
-/// An attention setting on the wire.
-fn attention_view(a: Attention) -> AttentionView {
-    match a {
-        Attention::Normal => AttentionView::Normal,
-        Attention::Muted => AttentionView::Muted,
-        Attention::Watched => AttentionView::Watched,
     }
 }
 

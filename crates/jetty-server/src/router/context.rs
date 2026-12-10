@@ -13,7 +13,7 @@ use jetty_core::{ContextKey, ContextSink, Effect, GitContext, TerminalContext, T
 use jetty_protocol::ServerMsg;
 
 use super::{Router, RouterMsg};
-use crate::view::{wire_name, wire_path};
+use jetty_protocol::convert::{wire_name, wire_path};
 
 /// The context service's sink: forwards every answer into the router's inbox.
 pub(super) struct ContextToRouter {

@@ -377,7 +377,7 @@ impl ClientApp {
         let active = usize::try_from(ws.active_tab).unwrap_or(usize::MAX);
         let tab = ws.tabs.get(active);
         self.focused = tab.map(|t| t.focused);
-        self.active_layout = tab.and_then(|t| match t.layout.to_layout() {
+        self.active_layout = tab.and_then(|t| match jetty_core::Layout::try_from(&t.layout) {
             Ok(l) => Some(l),
             Err(e) => {
                 tracing::warn!(error = %e, "server sent an invalid layout");
@@ -443,7 +443,10 @@ impl ClientApp {
     pub(super) fn refresh_active_layout(&mut self) {
         let Some(ws) = &self.ws else { return };
         let active = usize::try_from(ws.active_tab).unwrap_or(usize::MAX);
-        self.active_layout = ws.tabs.get(active).and_then(|t| t.layout.to_layout().ok());
+        self.active_layout = ws
+            .tabs
+            .get(active)
+            .and_then(|t| jetty_core::Layout::try_from(&t.layout).ok());
         self.geom.valid = false;
     }
 

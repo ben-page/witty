@@ -33,13 +33,14 @@ use jetty_protocol::{
     AttachTo, ClientMsg, ClientPrefs, LaunchSpec, OverviewView, ServerMsg, WindowModeView,
 };
 
-use super::launch::{launch_of, path_of};
+use super::launch::{model_launch, path_of};
 use super::overview_actions::is_row_action;
 use super::status::publish_visibility;
 use super::{Carried, Client, Router, shown_set, stream, streamed_set};
 use crate::client::ClientLink;
 use crate::overview_view::overview_view;
-use crate::view::{ViewInputs, session_views};
+use crate::view::ViewInputs;
+use jetty_protocol::convert::session_views;
 
 /// What a connection without a workspace is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -196,7 +197,7 @@ impl Router {
                 session,
                 rerun,
                 launch,
-            } => self.reopen_detached(w, session.into(), rerun, launch.as_ref().map(launch_of)),
+            } => self.reopen_detached(w, session.into(), rerun, launch.as_ref().map(model_launch)),
             ClientMsg::DesktopServices {
                 tray_host,
                 notification_service,
@@ -389,7 +390,7 @@ impl Router {
             }
             AttachTo::NewWorkspace { cwd_from, name } => {
                 let cwd = self.new_workspace_cwd(launch, *cwd_from);
-                let launch = launch.map_or_default(launch_of);
+                let launch = launch.map_or_default(model_launch);
                 self.new_named_workspace(name.as_deref(), |m| {
                     m.attach_window_to_new(w, cwd, launch)
                 })
@@ -398,7 +399,7 @@ impl Router {
                 .attach_default(
                     w,
                     launch.and_then(path_of),
-                    launch.map_or_default(launch_of),
+                    launch.map_or_default(model_launch),
                 )
                 .map(|(ws, fx, said)| {
                     notice = said;

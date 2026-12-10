@@ -19,7 +19,8 @@ use jetty_protocol::ServerMsg;
 
 use super::Router;
 use crate::output_activity::OutputActivity;
-use crate::view::{notification_view, status_parts};
+use crate::view::status_parts;
+use jetty_protocol::convert::notification_view;
 
 /// At most this many notifications per terminal per [`NOTIFY_WINDOW`] leave
 /// the server (to its window and the tray helper); the rest are dropped

@@ -1,8 +1,9 @@
 //! The link under a position: found in one query step under the terminal's lock, resolved after the lock is
 //! released, when the session writes the answer.
 
-use jetty_core::{Base, DetectedKind, LinkTarget, RawLink, Refusal, resolve_link};
-use jetty_protocol::{LinkTargetView, LinkView, MAX_LINK_BYTES, MAX_LINK_RANGES, Pos, PosRange};
+use jetty_core::{Base, DetectedKind, RawLink, resolve_link};
+use jetty_protocol::convert::link_target_view;
+use jetty_protocol::{LinkView, MAX_LINK_RANGES, Pos, PosRange};
 use jetty_term::{LineText, RawHit, TermState};
 
 /// Programs whose output comes from another machine: in their foreground, plain-text paths are not links.
@@ -57,7 +58,7 @@ pub(super) fn find(state: &TermState, at: Pos, scratch: &mut LineText) -> Option
 /// `found` resolved against the folder current where it was printed, else the terminal's known folder. Paths are
 /// off when the mark's host or the terminal's latest OSC 7 host is another machine, or when a program that
 /// reaches another machine is in the foreground. `None` when nothing opens or a string in the target is over
-/// [`MAX_LINK_BYTES`]; ranges past [`MAX_LINK_RANGES`] are cut, keeping the one under `at`.
+/// [`MAX_LINK_BYTES`](jetty_protocol::MAX_LINK_BYTES) ([`link_target_view`]); ranges past [`MAX_LINK_RANGES`] are cut, keeping the one under `at`.
 pub(super) fn resolve(found: Found, at: Pos, context: &LinkContext) -> Option<LinkView> {
     let Found { hit, cwd } = found;
     let (host, dir) = match &cwd {
@@ -77,7 +78,7 @@ pub(super) fn resolve(found: Found, at: Pos, context: &LinkContext) -> Option<Li
     )?;
     let mut ranges = hit.ranges;
     cap_ranges(&mut ranges, at);
-    Some(LinkView::new(ranges, target_view(target)?))
+    Some(LinkView::new(ranges, link_target_view(target)?))
 }
 
 /// Whether resolving `raw` needs the folder stored at the nearest mark above it: its path for a relative path,
@@ -126,22 +127,6 @@ fn foreground_is_remote(pid: Option<u32>) -> bool {
 /// `local_host`. The same test as [`resolve_link`] makes.
 pub(crate) fn host_is_remote(host: &str, local_host: &str) -> bool {
     !(host.is_empty() || host.eq_ignore_ascii_case("localhost") || host == local_host)
-}
-
-/// `target` for the wire; `None` when a string in it is over [`MAX_LINK_BYTES`], which the client would refuse.
-fn target_view(target: LinkTarget) -> Option<LinkTargetView> {
-    let (LinkTarget::Url(text)
-    | LinkTarget::File { path: text, .. }
-    | LinkTarget::Refused(Refusal::Scheme(text) | Refusal::RemoteHost(text))) = &target;
-    if text.len() > MAX_LINK_BYTES {
-        return None;
-    }
-    Some(match target {
-        LinkTarget::Url(url) => LinkTargetView::Url(url),
-        LinkTarget::File { path, line, col } => LinkTargetView::File { path, line, col },
-        LinkTarget::Refused(Refusal::Scheme(scheme)) => LinkTargetView::RefusedScheme(scheme),
-        LinkTarget::Refused(Refusal::RemoteHost(host)) => LinkTargetView::RefusedHost(host),
-    })
 }
 
 #[cfg(test)]
@@ -216,44 +201,5 @@ mod tests {
         // An unknown local name: only an empty host or localhost is local.
         assert!(host_is_remote("box", ""));
         assert!(!host_is_remote("", ""));
-    }
-
-    #[test]
-    fn every_target_maps_to_its_view() {
-        assert_eq!(
-            target_view(LinkTarget::Url("https://a".into())),
-            Some(LinkTargetView::Url("https://a".into()))
-        );
-        assert_eq!(
-            target_view(LinkTarget::File {
-                path: "/a".into(),
-                line: Some(3),
-                col: Some(4),
-            }),
-            Some(LinkTargetView::File {
-                path: "/a".into(),
-                line: Some(3),
-                col: Some(4),
-            })
-        );
-        assert_eq!(
-            target_view(LinkTarget::Refused(Refusal::Scheme("ssh".into()))),
-            Some(LinkTargetView::RefusedScheme("ssh".into()))
-        );
-        assert_eq!(
-            target_view(LinkTarget::Refused(Refusal::RemoteHost("h".into()))),
-            Some(LinkTargetView::RefusedHost("h".into()))
-        );
-    }
-
-    #[test]
-    fn a_target_over_the_wire_cap_is_dropped() {
-        let file = |len| LinkTarget::File {
-            path: "/".repeat(len),
-            line: None,
-            col: None,
-        };
-        assert!(target_view(file(MAX_LINK_BYTES)).is_some());
-        assert_eq!(target_view(file(MAX_LINK_BYTES + 1)), None);
     }
 }

@@ -11,7 +11,7 @@ use jetty_core::{AdapterId, ConsentChoiceCore, GlobalIntegration, LaunchRequest}
 use jetty_core::{AgentInfo, TerminalId, WindowId};
 use jetty_protocol::{
     ActivityEntryView, ConsentChoice, ConsentView, MAX_ACTIVITY_ENTRIES, MAX_CONSENT_TEXT,
-    MAX_TITLE, ServerMsg,
+    MAX_TITLE, ServerMsg, convert,
 };
 
 pub(super) use state::Agents;
@@ -278,15 +278,11 @@ impl Router {
     /// `ClientMsg::Consent`: the answer goes to the host. An invalid adapter
     /// id is ignored.
     pub(super) fn consent(&self, adapter: &str, choice: ConsentChoice) {
-        let Ok(adapter) = AdapterId::new(adapter) else {
+        let Some(adapter) = convert::adapter_id(adapter) else {
             tracing::debug!("consent for an invalid adapter id ignored");
             return;
         };
-        let choice = match choice {
-            ConsentChoice::Add => ConsentChoiceCore::Add,
-            ConsentChoice::NotNow => ConsentChoiceCore::NotNow,
-            ConsentChoice::Never => ConsentChoiceCore::Never,
-        };
+        let choice = ConsentChoiceCore::from(choice);
         self.agents.send(AgentCmd::Consent { adapter, choice });
     }
 }
