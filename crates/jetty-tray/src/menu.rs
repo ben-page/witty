@@ -800,7 +800,7 @@ mod tests {
         assert!(!label.contains('\x1b') && !label.contains('\n'));
         let (m, _) = tray_model(
             &one(vec![with(term(1, StatusView::Idle), |t| {
-                t.title = "\x07".into();
+                t.title = jetty_protocol::WireName::cut("\x07");
             })]),
             &MenuState::default(),
         );
@@ -824,7 +824,9 @@ mod tests {
             &format!("n{only}m"),
             Some(1),
             vec![
-                with(term(1, StatusView::Idle), |t| t.title = only.into()),
+                with(term(1, StatusView::Idle), |t| {
+                    t.title = jetty_protocol::WireName::try_new(only).expect("within the cap");
+                }),
                 with(term(2, StatusView::Idle), |t| {
                     t.title = jetty_protocol::WireName::cut(spaced.as_str());
                 }),

@@ -1,7 +1,14 @@
 //! The size limits, the cap error, and the checks both directions share.
 
-/// Largest frame body accepted or written (64 MiB).
-pub const MAX_FRAME: usize = 64 * 1024 * 1024;
+/// Largest frame body of a server-to-client message (64 MiB): the server writes none larger and a client reads none
+/// larger once welcomed.
+pub const MAX_SERVER_FRAME: usize = 64 * 1024 * 1024;
+/// Largest frame body of a client-to-server message once the handshake is done (16 MiB): room for a `Paste` of
+/// [`MAX_PASTE`]. A client writes none larger; the server drops a client that sends one.
+pub const MAX_CLIENT_FRAME: usize = 16 * 1024 * 1024;
+/// Largest frame body read during the handshake, in either direction (4 MiB): room for the largest valid `Attach`
+/// (about 3 MiB, a launch with every list and text at its cap), so a peer cannot claim more before it said `Hello`.
+pub const MAX_HANDSHAKE_FRAME: usize = 4 * 1024 * 1024;
 /// Largest terminal dimension (columns or rows) a client may request.
 pub const MAX_DIM: u16 = 1000;
 /// Largest `Input` payload (1 MiB).
@@ -42,7 +49,7 @@ pub const MAX_NOTIFY_BODY: usize = jetty_core::MAX_NOTIFY_BODY;
 /// Longest desktop activation token, in bytes.
 pub const MAX_ACTIVATION_TOKEN: usize = 256;
 /// Most terminals (and, separately, tabs) in one `ServerMsg::Overview`. The server stops its Overview here, in build
-/// order (#123); a test pins that an Overview at this count, every text at its cap, fits [`MAX_FRAME`].
+/// order (#123); a test pins that an Overview at this count, every text at its cap, fits [`MAX_SERVER_FRAME`].
 pub const MAX_OVERVIEW_TERMINALS: usize = 1024;
 /// Most terminals (and so tabs, since a tab holds a terminal) in one `ServerMsg::Workspace`.
 pub const MAX_WORKSPACE_TERMINALS: usize = jetty_core::MAX_WORKSPACE_TERMINALS;
@@ -53,7 +60,7 @@ pub const MAX_VERSION: usize = 64;
 pub const MAX_NOTICE: usize = 2 * MAX_COMMAND;
 /// Longest `SelectedText`, in bytes: a frame's room, less 1 MiB for the message's own framing. The server answers a
 /// longer selection with an empty text and a notice.
-pub const MAX_SELECTED_TEXT: usize = MAX_FRAME - 1024 * 1024;
+pub const MAX_SELECTED_TEXT: usize = MAX_SERVER_FRAME - 1024 * 1024;
 /// Most sessions in one `ServerMsg::ClosedSessions`: the Recently closed list's length.
 pub const MAX_CLOSED_SESSIONS: usize = jetty_core::RECENTLY_CLOSED_CAP;
 /// Longest agent session id, in bytes.
@@ -148,30 +155,12 @@ pub(super) fn check_dim(field: &'static str, actual: u16) -> Result<(), CapError
     }
 }
 
-// The model cuts workspace names to `jetty_core::MAX_WORKSPACE_NAME`, so every name it holds passes `check_name`.
+// The model cuts workspace names to `jetty_core::MAX_WORKSPACE_NAME`, so every name it holds fits a `WireName`.
 const _: () = assert!(jetty_core::MAX_WORKSPACE_NAME <= MAX_TITLE);
 
-/// A display name: at most [`MAX_TITLE`] characters.
-pub(super) fn check_name(field: &'static str, s: &str) -> Result<(), CapError> {
-    check_len(field, s.chars().count(), MAX_TITLE)
-}
-
-/// Whether `token` is a valid desktop activation token on the wire: at most [`MAX_ACTIVATION_TOKEN`] bytes of
-/// printable, non-space ASCII (`0x21..=0x7e`). The one rule for every message that carries a token; clients use
-/// it too before passing a token on.
+/// Whether `token` is a valid desktop activation token on the wire: 1 to [`MAX_ACTIVATION_TOKEN`] bytes of printable,
+/// non-space ASCII (`0x21..=0x7e`), the rule [`crate::WireToken`] enforces. Clients use it before passing a token on.
+#[must_use]
 pub fn valid_activation_token(token: &str) -> bool {
-    token.len() <= MAX_ACTIVATION_TOKEN && token.bytes().all(|b| b.is_ascii_graphic())
-}
-
-/// An activation token: at most [`MAX_ACTIVATION_TOKEN`] bytes of printable, non-space ASCII.
-pub(super) fn check_token(token: Option<&str>) -> Result<(), CapError> {
-    let Some(token) = token else { return Ok(()) };
-    check_len("activation token", token.len(), MAX_ACTIVATION_TOKEN)?;
-    if valid_activation_token(token) {
-        Ok(())
-    } else {
-        Err(CapError::BadText {
-            field: "activation token",
-        })
-    }
+    crate::capped::token_fault(token).is_none()
 }

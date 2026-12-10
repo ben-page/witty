@@ -23,7 +23,7 @@ pub(super) fn overview_term(id: TerminalId, status: StatusView) -> OverviewTermi
     let mut t = OverviewTerminal::default();
     t.view.id = id;
     t.view.status = status;
-    t.title = "zsh".into();
+    t.title = jetty_protocol::WireName::cut("zsh");
     t
 }
 
@@ -51,7 +51,7 @@ pub(super) fn with_overview() -> ClientApp {
 pub(super) fn jetty_view(app: &ClientApp) -> OverviewView {
     let mut tab = OverviewTab::default();
     tab.id = TabId::from(10);
-    tab.title = "zsh".into();
+    tab.title = jetty_protocol::WireName::cut("zsh");
     tab.terminals = [
         overview_term(term(1), StatusView::Idle),
         overview_term(term(2), StatusView::Done),
@@ -59,7 +59,7 @@ pub(super) fn jetty_view(app: &ClientApp) -> OverviewView {
     .into();
     let mut ws = OverviewWorkspace::default();
     ws.id = app.ws.as_ref().expect("a workspace").id;
-    ws.name = "jetty".into();
+    ws.name = jetty_protocol::WireName::cut("jetty");
     ws.window = Some(WindowId::from(1));
     ws.tabs = [tab].into();
     let mut view = OverviewView::default();
@@ -78,7 +78,7 @@ fn with_two_cards() -> ClientApp {
     tab.terminals = [overview_term(term(3), StatusView::Idle)].into();
     let mut docs = OverviewWorkspace::default();
     docs.id = WorkspaceId::from(99);
-    docs.name = "docs".into();
+    docs.name = jetty_protocol::WireName::cut("docs");
     docs.tabs = [tab].into();
     view.workspaces.try_push(docs).expect("within the cap");
     app.overview_view(view);
@@ -443,7 +443,7 @@ fn pinned_view(app: &ClientApp, three: Option<StatusView>) -> OverviewView {
     );
     let mut docs = OverviewWorkspace::default();
     docs.id = WorkspaceId::from(99);
-    docs.name = "docs".into();
+    docs.name = jetty_protocol::WireName::cut("docs");
     docs.tabs = [tab].into();
     view.workspaces.try_push(docs).expect("within the cap");
     view
@@ -720,7 +720,7 @@ fn a_click_on_a_heading_between_two_clicks_on_a_row_is_no_double_click() {
     tab.terminals = [overview_term(term(3), StatusView::Done)].into();
     let mut docs = OverviewWorkspace::default();
     docs.id = WorkspaceId::from(99);
-    docs.name = "docs".into();
+    docs.name = jetty_protocol::WireName::cut("docs");
     docs.tabs = [tab].into();
     view.workspaces.try_push(docs).expect("within the cap");
     app.overview_view(view);

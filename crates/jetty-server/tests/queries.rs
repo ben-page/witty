@@ -138,12 +138,15 @@ fn a_gone_position_answers_empty() {
         request: 1,
         at: range.start,
         kind: SpanKind::Word,
-        word_chars: String::new(),
+        word_chars: jetty_protocol::WireText::try_new(String::new()).expect("within the cap"),
     });
     c.send(&ClientMsg::Search {
         term,
         request: 2,
-        query: SearchQuery::new("x".to_owned(), range.start),
+        query: SearchQuery::new(
+            jetty_protocol::WireText::try_new("x".to_owned()).expect("within the cap"),
+            range.start,
+        ),
     });
     c.wait_until("both answers", |c| {
         !c.spans.is_empty() && !c.searches.is_empty()
@@ -163,7 +166,7 @@ fn span_returns_the_word_under_a_position() {
         request: 7,
         at: pos(&c, t, r, 5),
         kind: SpanKind::Word,
-        word_chars: "-".to_owned(),
+        word_chars: jetty_protocol::WireText::try_new("-".to_owned()).expect("within the cap"),
     });
     c.wait_until("a span", |c| !c.spans.is_empty());
     let (request, range) = c.spans[0];
@@ -174,7 +177,10 @@ fn span_returns_the_word_under_a_position() {
 
 fn search(c: &mut TestClient, t: u64, request: u32, pattern: &str, regex: bool) -> SearchOutcome {
     let last = *c.row_starts[&t].last().expect("a row");
-    let mut query = SearchQuery::new(pattern.to_owned(), last);
+    let mut query = SearchQuery::new(
+        jetty_protocol::WireText::try_new(pattern.to_owned()).expect("within the cap"),
+        last,
+    );
     if regex {
         query.kind = jetty_protocol::PatternKind::Regex;
     }
@@ -272,7 +278,10 @@ fn search_visible(
     c.send(&ClientMsg::SearchVisible {
         term: TerminalId::from(t),
         request,
-        query: SearchQuery::new(pattern.to_owned(), within.end),
+        query: SearchQuery::new(
+            jetty_protocol::WireText::try_new(pattern.to_owned()).expect("within the cap"),
+            within.end,
+        ),
         within,
     });
     c.wait_until("visible matches", |c| {
@@ -419,7 +428,10 @@ fn search_needle(c: &TestClient, t: u64, request: u32) -> ClientMsg {
     ClientMsg::Search {
         term: TerminalId::from(t),
         request,
-        query: SearchQuery::new("needle".to_owned(), last),
+        query: SearchQuery::new(
+            jetty_protocol::WireText::try_new("needle".to_owned()).expect("within the cap"),
+            last,
+        ),
     }
 }
 
@@ -430,7 +442,10 @@ fn visible_needle(c: &TestClient, t: u64, request: u32) -> ClientMsg {
     ClientMsg::SearchVisible {
         term: TerminalId::from(t),
         request,
-        query: SearchQuery::new("needle".to_owned(), within.end),
+        query: SearchQuery::new(
+            jetty_protocol::WireText::try_new("needle".to_owned()).expect("within the cap"),
+            within.end,
+        ),
         within,
     }
 }
@@ -506,7 +521,7 @@ fn a_query_waiting_for_a_terminal_does_not_stall_the_router() {
         request: 100,
         at: needle.start,
         kind: SpanKind::Word,
-        word_chars: String::new(),
+        word_chars: jetty_protocol::WireText::try_new(String::new()).expect("within the cap"),
     });
     a.send(&search_needle(&a, t, 2));
     a.send(&visible_needle(&a, t, 3));
@@ -668,7 +683,10 @@ fn a_window_flooding_queries_without_reading_is_dropped() {
         ("searches", |t, i| ClientMsg::Search {
             term: TerminalId::from(t),
             request: i,
-            query: SearchQuery::new("x".to_owned(), Pos::default()),
+            query: SearchQuery::new(
+                jetty_protocol::WireText::try_new("x".to_owned()).expect("within the cap"),
+                Pos::default(),
+            ),
         }),
     ];
     for (n, (what, flood)) in floods.into_iter().enumerate() {
@@ -731,7 +749,10 @@ fn link_at_answers_an_osc8_link() {
     let r = wait_row(&mut c, t, "here");
     let at = pos(&c, t, r, 1);
     let link = link_at(&mut c, t, 1, at).expect("a link");
-    assert_eq!(link.target, LinkTargetView::Url("https://a.example".into()));
+    assert_eq!(
+        link.target,
+        LinkTargetView::Url(jetty_protocol::WireText::cut("https://a.example"))
+    );
     assert_eq!(
         link.ranges,
         [PosRange::new(pos(&c, t, r, 0), pos(&c, t, r, 3))]
@@ -804,7 +825,9 @@ fn a_remote_osc7_host_turns_paths_off() {
     let at = pos(&c, t, r, 2);
     assert_eq!(
         target_at(&mut c, t, 2, at),
-        Some(LinkTargetView::Url("https://a.example".into()))
+        Some(LinkTargetView::Url(jetty_protocol::WireText::cut(
+            "https://a.example"
+        )))
     );
 }
 
@@ -824,7 +847,7 @@ fn a_remote_program_in_the_foreground_turns_paths_off() {
     let r = wait_row(&mut c, t, "/etc/hosts");
     let at = pos(&c, t, r, 2);
     let hosts = LinkTargetView::File {
-        path: "/etc/hosts".into(),
+        path: jetty_protocol::WireText::cut("/etc/hosts"),
         line: None,
         col: None,
     };
@@ -886,7 +909,7 @@ fn link_at_answers_once_for_a_gone_position() {
         request: 2,
         at,
         kind: SpanKind::Word,
-        word_chars: String::new(),
+        word_chars: WireText::default(),
     });
     c.wait_until("the span", |c| !c.spans.is_empty());
     assert_eq!(c.links, [(1, None)]);

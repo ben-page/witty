@@ -72,7 +72,7 @@ fn other_workspace() -> OverviewWorkspace {
     tab.terminals = [overview_term(term(9), StatusView::Idle)].into();
     let mut other = OverviewWorkspace::default();
     other.id = WorkspaceId::from(98);
-    other.name = "other".into();
+    other.name = jetty_protocol::WireName::cut("other");
     other.window = Some(WindowId::from(2));
     other.tabs = [tab].into();
     other

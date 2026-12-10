@@ -172,7 +172,7 @@ impl Router {
                 return self.switch_workspace(w, &to, launch.as_ref());
             }
             ClientMsg::RenameWorkspace { workspace, name } => {
-                return self.rename_workspace(workspace.into(), name);
+                return self.rename_workspace(workspace.into(), name.into_string());
             }
             ClientMsg::EndWorkspace { workspace } => {
                 return self.end_workspace(w, workspace.into());
@@ -256,7 +256,7 @@ impl Router {
             ClientMsg::Input { term, bytes } => {
                 let t = term.into();
                 if self
-                    .guarded_in(Reach::Shown, w, t, "input", |h| h.write(bytes))
+                    .guarded_in(Reach::Shown, w, t, "input", |h| h.write(bytes.into_vec()))
                     .is_some()
                 {
                     self.status_input(t, StatusInput::UserInput);
@@ -317,7 +317,7 @@ impl Router {
                     request,
                     at,
                     kind,
-                    word_chars,
+                    word_chars: word_chars.into_string(),
                 };
                 self.query(w, term, "span", ask);
             }

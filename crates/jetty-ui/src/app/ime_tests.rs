@@ -101,7 +101,7 @@ fn commit_goes_to_the_key_target_as_text() {
         app.take_sent(),
         [ClientMsg::Text {
             term: term(2),
-            text: "你好".to_owned()
+            text: jetty_protocol::WireText::try_new("你好".to_owned()).expect("within the cap")
         }],
         "the commit is typed text; the server encodes it"
     );
@@ -128,7 +128,7 @@ fn commit_goes_to_the_scratch_terminal_when_it_has_the_keyboard() {
         app.take_sent(),
         [ClientMsg::Text {
             term: term(3),
-            text: "你".to_owned()
+            text: jetty_protocol::WireText::try_new("你".to_owned()).expect("within the cap")
         }]
     );
 }

@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use jetty_config::WindowMode;
 use jetty_platform::peer_is_us;
-use jetty_protocol::{AttachTo, ClientEnv, HandoffRequest, LaunchSpec};
+use jetty_protocol::{AttachTo, ClientEnv, HandoffRequest, LaunchSpec, WireToken};
 
 use crate::conn::{ConnState, Connection, SocketTransport, UiError};
 use crate::latency::FrameStamps;
@@ -77,7 +77,7 @@ pub struct PreConnected {
 /// connection thread could not start.
 pub fn hand_off(
     request: HandoffRequest,
-    activation_token: Option<String>,
+    activation_token: Option<WireToken>,
     launch: Option<LaunchSpec>,
     env: ClientEnv,
     latency_trace: bool,
@@ -178,7 +178,9 @@ mod tests {
     fn raise() -> AttachTo {
         AttachTo::Handoff {
             request: HandoffRequest::Raise,
-            activation_token: Some("tok".into()),
+            activation_token: Some(
+                jetty_protocol::WireToken::try_new("tok").expect("a valid token"),
+            ),
         }
     }
 
@@ -255,7 +257,7 @@ mod tests {
         let path = dir.path().join("s.sock");
         let mut summary = WorkspaceSummary::default();
         summary.id = WorkspaceId::from(3);
-        summary.name = "w".into();
+        summary.name = jetty_protocol::WireName::cut("w");
         let list = vec![summary];
         let server = serve_once(
             &path,

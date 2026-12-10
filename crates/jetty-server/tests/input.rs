@@ -11,7 +11,7 @@ use jetty_protocol::{
 
 fn key(c: char) -> KeyEvent {
     let mut e = KeyEvent::new(KeyCode::Char(c), KeyKind::Press);
-    e.text = c.to_string();
+    e.text = jetty_protocol::WireText::cut(c.to_string());
     e
 }
 
@@ -59,7 +59,7 @@ fn text_is_typed_as_given() {
     c.wait_screen(t, "r2");
     c.send(&ClientMsg::Text {
         term: TerminalId::from(t),
-        text: "日本".to_owned(),
+        text: jetty_protocol::WireText::try_new("日本".to_owned()).expect("within the cap"),
     });
     send_key(&c, t, enter());
     c.wait_until("the echo and cat's copy", |c| {
@@ -75,7 +75,7 @@ fn paste_is_bracketed_by_the_engine() {
     c.wait_screen(t, "r2");
     c.send(&ClientMsg::Paste {
         term: TerminalId::from(t),
-        text: "hi".to_owned(),
+        text: jetty_protocol::WireText::try_new("hi".to_owned()).expect("within the cap"),
     });
     send_key(&c, t, enter());
     c.wait_screen(t, "^[[200~hi^[[201~");

@@ -1315,6 +1315,7 @@ fn open_config_sends_a_new_tab_launch() {
         crate::settings_dialog::open_config::open_config_launch(std::path::Path::new(
             "/x/config.toml"
         ))
+        .expect("within the caps")
     );
     assert!(
         matches!(app.dialog.as_ref(), Some(Dialog::Settings(_))),

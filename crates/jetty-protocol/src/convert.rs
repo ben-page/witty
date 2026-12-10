@@ -479,10 +479,18 @@ impl From<&LaunchSpec> for Launch {
     /// agent ([`adapter_id`]). The folder is chosen separately.
     fn from(spec: &LaunchSpec) -> Self {
         Self {
-            command: spec.command.clone(),
-            env: spec.env.clone(),
+            command: spec
+                .command
+                .iter()
+                .map(|arg| arg.as_str().to_owned())
+                .collect(),
+            env: spec
+                .env
+                .iter()
+                .map(|(key, value)| (key.as_str().to_owned(), value.as_str().to_owned()))
+                .collect(),
             shell_integration: Some(spec.shell_integration),
-            profile: Some(spec.profile.clone()).filter(|p| !p.is_empty()),
+            profile: Some(spec.profile.as_str().to_owned()).filter(|p| !p.is_empty()),
             agent: spec.agent.as_deref().and_then(adapter_id),
         }
     }

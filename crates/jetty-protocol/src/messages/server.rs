@@ -1,11 +1,11 @@
 //! Messages from server to client.
 
 use crate::{
-    ActivityEntryView, ConsentView, LinkView, MAX_ACTIVATION_TOKEN, MAX_ACTIVITY_ENTRIES,
-    MAX_ACTIVITY_OUTPUT, MAX_CLOSED_SESSIONS, MAX_NOTICE, MAX_SELECTED_TEXT, MAX_VERSION,
-    MAX_VISIBLE_MATCHES, MAX_WORKSPACES, NotificationView, OverviewRequest, OverviewView, PosRange,
-    SearchOutcome, SessionView, TabId, TermUpdate, TerminalId, WireName, WirePath, WireText,
-    WireVec, WorkspaceId, WorkspaceSummary, WorkspaceView,
+    ActivityEntryView, ConsentView, LinkView, MAX_ACTIVITY_ENTRIES, MAX_ACTIVITY_OUTPUT,
+    MAX_CLOSED_SESSIONS, MAX_NOTICE, MAX_SELECTED_TEXT, MAX_VISIBLE_MATCHES, MAX_WORKSPACES,
+    NotificationView, OverviewRequest, OverviewView, PosRange, SearchOutcome, SessionView, TabId,
+    TermUpdate, TerminalId, WireName, WirePath, WireText, WireToken, WireVec, WireVersion,
+    WorkspaceId, WorkspaceSummary, WorkspaceView,
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -18,14 +18,14 @@ pub enum ServerMsg {
         /// Protocol version.
         proto: u32,
         /// Server version string (at most 64 bytes).
-        server_version: WireText<MAX_VERSION>,
+        server_version: WireVersion,
     },
     /// Handshake refused: versions do not match.
     Incompatible {
         /// The server's protocol version.
         server_proto: u32,
         /// Server version string (at most 64 bytes).
-        server_version: WireText<MAX_VERSION>,
+        server_version: WireVersion,
     },
     /// The attached workspace, in full.
     Workspace(WorkspaceView),
@@ -108,8 +108,8 @@ pub enum ServerMsg {
     Overview(OverviewView),
     /// Raise this window to the front.
     Raise {
-        /// A desktop activation token (at most 256 bytes of printable ASCII).
-        activation_token: Option<WireText<MAX_ACTIVATION_TOKEN>>,
+        /// A desktop activation token.
+        activation_token: Option<WireToken>,
     },
     /// There is no window to show the Overview in: the requester spawns `jetty --overview`.
     OpenOverview {
@@ -183,12 +183,10 @@ impl ServerMsg {
         }
     }
 
-    /// A [`Raise`](Self::Raise) with `activation_token`, left out when it is over [`MAX_ACTIVATION_TOKEN`] bytes: a
-    /// token is never cut (the server relays one a client sent, already checked against the same cap).
+    /// A [`Raise`](Self::Raise) with `activation_token`: the token a client sent, relayed as it arrived (a
+    /// [`WireToken`] holds only a valid one).
     #[must_use]
-    pub fn raise(activation_token: Option<String>) -> Self {
-        Self::Raise {
-            activation_token: activation_token.and_then(|t| WireText::try_new(t).ok()),
-        }
+    pub fn raise(activation_token: Option<WireToken>) -> Self {
+        Self::Raise { activation_token }
     }
 }

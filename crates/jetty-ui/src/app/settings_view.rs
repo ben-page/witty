@@ -172,13 +172,13 @@ impl ClientApp {
             SettingsOutcome::OpenConfig if !self.is_live() => {
                 self.show_notice(NOT_CONNECTED_FOR_CONFIG);
             }
-            SettingsOutcome::OpenConfig => {
-                let spec = open_config_launch(&self.settings_path);
-                self.send(ClientMsg::Launch {
+            SettingsOutcome::OpenConfig => match open_config_launch(&self.settings_path) {
+                Ok(spec) => self.send(ClientMsg::Launch {
                     spec,
                     place: LaunchPlace::NewTab,
-                });
-            }
+                }),
+                Err(e) => self.show_notice(format!("Not opened: {e}")),
+            },
             SettingsOutcome::Open => {}
         }
     }

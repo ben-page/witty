@@ -82,7 +82,7 @@ pub use device_loss::WindowFailure;
 pub use gpu::{GpuPower, PowerSource};
 pub use handoff::{Handoff, PreConnected, hand_off, handoff_request};
 pub use input::{PasteError, check_paste, key_event};
-pub use profiles::{ProfileSource, launch_spec, reopen_launch};
+pub use profiles::{ProfileSource, ReopenError, launch_spec, reopen_launch};
 pub use selection::{SelKind, Selection};
 pub use shortcuts::match_action;
 pub use workspaces::WorkspaceSource;

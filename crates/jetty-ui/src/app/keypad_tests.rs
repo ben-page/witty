@@ -49,7 +49,7 @@ fn keys_to(sent: &[ClientMsg], to: TerminalId) -> Vec<(KeyKind, KeyCode, String)
     sent.iter()
         .filter_map(|m| match m {
             ClientMsg::Key { term, event } if *term == to => {
-                Some((event.kind, event.key, event.text.clone()))
+                Some((event.kind, event.key, event.text.to_string()))
             }
             _ => None,
         })
@@ -332,7 +332,7 @@ fn mods_to(sent: &[ClientMsg], to: TerminalId) -> Vec<(KeyKind, KeyCode, u8)> {
 fn texts_to(sent: &[ClientMsg], to: TerminalId) -> Vec<String> {
     sent.iter()
         .filter_map(|m| match m {
-            ClientMsg::Text { term, text } if *term == to => Some(text.clone()),
+            ClientMsg::Text { term, text } if *term == to => Some(text.to_string()),
             _ => None,
         })
         .collect()

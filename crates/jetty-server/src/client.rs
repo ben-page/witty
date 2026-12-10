@@ -33,7 +33,7 @@ use jetty_platform::{Stream, set_read_timeout, shutdown_stream, shutdown_stream_
 use jetty_protocol::{
     AttachTo, ClientMsg, FrameReader, LaunchSpec, MAX_CLOSED_SESSIONS, MAX_WORKSPACES,
     NotificationView, OverviewView, ServerMsg, SessionView, WireVec, WorkspaceSummary,
-    WorkspaceView, validate_client_msg,
+    WorkspaceView, cap_refusal, validate_client_msg,
 };
 use jetty_term::TermState;
 use parking_lot::Mutex;
@@ -553,8 +553,15 @@ impl Drop for GoneOnDrop<'_> {
     }
 }
 
+/// The notice for a client message the server ignored: `why` is a cap refusal (naming the message) or a
+/// validation error.
+fn invalid_notice(why: &impl std::fmt::Display) -> ServerMsg {
+    ServerMsg::notice(format!("ignored an invalid message: {why}"))
+}
+
 /// Decodes and validates client messages until the connection ends, then
-/// reports the client gone.
+/// reports the client gone. A value over its cap ([`cap_refusal`]) or a message the validator refuses is ignored
+/// with a notice; a malformed or oversized frame drops the client.
 fn read_loop(
     window: WindowId,
     mut reader: FrameReader<SharedStream>,
@@ -568,6 +575,15 @@ fn read_loop(
         let msg = match reader.read_msg::<ClientMsg>() {
             Ok(Some(m)) => m,
             Ok(None) => break,
+            Err(e) if cap_refusal(&e).is_some() => {
+                // A value over its cap in a well-formed frame: the reader consumed the frame, so the message is
+                // ignored with the notice an invalid one gets and the connection reads on.
+                tracing::debug!(error = %e, "over-cap client message ignored");
+                if !out.msg(invalid_notice(&e)) {
+                    break;
+                }
+                continue;
+            }
             Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
                 // A frame that does not decode (or is too long): the client
                 // is dropped for it, which is worth a line at the default level.
@@ -581,8 +597,7 @@ fn read_loop(
         };
         if let Err(e) = validate_client_msg(&msg) {
             tracing::debug!(error = %e, "invalid client message ignored");
-            let notice = ServerMsg::notice(format!("ignored an invalid message: {e}"));
-            if !out.msg(notice) {
+            if !out.msg(invalid_notice(&e)) {
                 break;
             }
             continue;
@@ -801,7 +816,7 @@ mod tests {
             v
         };
         let mut n = jetty_protocol::NotificationView::default();
-        n.body = "done".into();
+        n.body = jetty_protocol::WireChars::cut("done");
         // A view waits (its `Latest` queued, not yet written), then the
         // notification, then the view it caused.
         assert!(out.overview(view("before")));

@@ -128,7 +128,7 @@ fn decoding_over_the_cap_is_refused() {
     READ.set(0);
     refused(decode::<WireVec<Counted, 2>>(&claim).map(drop));
     assert_eq!(READ.get(), 0, "no element read");
-    // With no claim to go by (another format), the count stops at the element after the cap.
+    // A claim at the cap, its elements present, decodes them all.
     claim.truncate(3);
     claim[0] = 2;
     assert_eq!(
@@ -136,10 +136,24 @@ fn decoding_over_the_cap_is_refused() {
         Ok(2)
     );
     assert_eq!(READ.get(), 2);
-    // A claim larger than the bytes left gives postcard no hint: the count stops it instead, as malformed.
+    // A claim larger than the bytes left gives postcard no hint, so the list counts while it reads: elements that
+    // take a byte each run out first, as malformed.
     assert_eq!(
         decode::<WireVec<u8, 2>>(&[0xff, 0xff, 0xff, 0xff, 0x0f, 1]).map(drop),
         Err(postcard::Error::DeserializeUnexpectedEnd)
+    );
+    // Elements that take no bytes never run out: a claim of 5 with nothing after it gives no hint (5 is over the
+    // 0 bytes left), and the count refuses the third element.
+    crate::capped::clear_refusal();
+    refused(decode::<WireVec<(), 2>>(&[0x05]).map(drop));
+    assert_eq!(
+        crate::capped::take_refusal(),
+        Some(CapError::TooLarge {
+            field: "list",
+            limit: 2,
+            actual: 3,
+        }),
+        "refused by the count, not the claim (which would say 5)"
     );
     // Lists of capped text nest.
     let names = encode(&vec!["ab", "cdé"]);

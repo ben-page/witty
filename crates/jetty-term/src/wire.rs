@@ -53,7 +53,7 @@ pub(crate) fn key_event(ev: &jetty_protocol::KeyEvent) -> Option<jetty_vt::KeyEv
         key,
         mods: modifiers(ev.mods),
         kind,
-        text: ev.text.clone(),
+        text: ev.text.as_str().to_owned(),
         shifted: ev.shifted,
         base_layout: ev.base_layout,
     })

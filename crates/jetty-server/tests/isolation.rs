@@ -326,12 +326,12 @@ fn query_msg(kind: Query, term: jetty_protocol::TerminalId, at: Pos) -> ClientMs
             request: 5,
             at,
             kind: SpanKind::Word,
-            word_chars: String::new(),
+            word_chars: jetty_protocol::WireText::default(),
         },
         Query::Search => ClientMsg::Search {
             term,
             request: 5,
-            query: SearchQuery::new("x".to_owned(), at),
+            query: SearchQuery::new(jetty_protocol::WireText::cut("x"), at),
         },
         Query::LinkAt => ClientMsg::LinkAt {
             term,
@@ -422,7 +422,7 @@ fn input_for_another_windows_terminal_is_ignored() {
     let before = b.screen_text(b_term);
 
     let mut event = KeyEvent::new(KeyCode::Char('x'), KeyKind::Press);
-    event.text = "x".to_owned();
+    event.text = jetty_protocol::WireText::cut("x");
     for t in [b_term, 9999] {
         let term = jetty_protocol::TerminalId::from(t);
         a.send(&ClientMsg::Key {
@@ -431,11 +431,11 @@ fn input_for_another_windows_terminal_is_ignored() {
         });
         a.send(&ClientMsg::Text {
             term,
-            text: "yy".to_owned(),
+            text: jetty_protocol::WireText::try_new("yy".to_owned()).expect("within the cap"),
         });
         a.send(&ClientMsg::Paste {
             term,
-            text: "zz".to_owned(),
+            text: jetty_protocol::WireText::try_new("zz".to_owned()).expect("within the cap"),
         });
         a.send(&ClientMsg::FocusReport {
             term,
@@ -477,12 +477,12 @@ fn queries_for_another_windows_terminal_answer_empty() {
             request: 11,
             at,
             kind: SpanKind::Word,
-            word_chars: String::new(),
+            word_chars: jetty_protocol::WireText::default(),
         });
         a.send(&ClientMsg::Search {
             term,
             request: 12,
-            query: SearchQuery::new("x".to_owned(), at),
+            query: SearchQuery::new(jetty_protocol::WireText::cut("x"), at),
         });
         a.send(&ClientMsg::LinkAt {
             term,

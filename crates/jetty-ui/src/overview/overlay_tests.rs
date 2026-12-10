@@ -159,7 +159,7 @@ fn send_key(term: u64, event: KeyEvent) -> Effect {
 fn send_text(term: u64, text: &str) -> Effect {
     Effect::Send(ClientMsg::Text {
         term: t(term),
-        text: text.into(),
+        text: jetty_protocol::WireText::try_new(text).expect("within the cap"),
     })
 }
 
@@ -247,7 +247,7 @@ fn preview_keys_go_to_the_terminal_except_overlay_chords() {
         s.take_effects(),
         vec![Effect::Send(ClientMsg::Paste {
             term: t(3),
-            text: "hi".into(),
+            text: jetty_protocol::WireText::cut("hi"),
         })]
     );
     // A paste nobody asked for is dropped.
@@ -1058,7 +1058,7 @@ fn a_paste_goes_only_to_the_terminal_it_was_asked_for() {
         s.take_effects(),
         vec![Effect::Send(ClientMsg::Paste {
             term: t(3),
-            text: "ls".into(),
+            text: jetty_protocol::WireText::cut("ls"),
         })]
     );
 

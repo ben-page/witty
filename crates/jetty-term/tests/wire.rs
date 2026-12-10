@@ -201,7 +201,10 @@ fn span_of_a_line_covers_the_logical_line() {
 }
 
 fn query(pattern: &str, from: Pos, direction: Direction) -> SearchQuery {
-    let mut q = SearchQuery::new(pattern.to_owned(), from);
+    let mut q = SearchQuery::new(
+        jetty_protocol::WireText::try_new(pattern.to_owned()).expect("within the cap"),
+        from,
+    );
     q.direction = direction;
     q
 }
@@ -403,7 +406,10 @@ fn visible(
 fn visible_matches_are_bounded_to_within() {
     let t = term(20, 6, 0, "ab\r\nab\r\nab\r\nab\r\nab\r\nab");
     let s = row_starts(&t);
-    let q = SearchQuery::new("ab".to_owned(), s[0]);
+    let q = SearchQuery::new(
+        jetty_protocol::WireText::try_new("ab".to_owned()).expect("within the cap"),
+        s[0],
+    );
     // The first row starts exactly at `within.start`; rows 0 and 4 and 5 lie outside.
     let within = PosRange::new(s[1], at(s[3], 1));
     let found = visible(&t, &q, within, 100, 512);
@@ -415,7 +421,10 @@ fn visible_matches_are_bounded_to_within() {
 fn visible_matches_cap() {
     let t = term(20, 6, 0, "ab\r\nab\r\nab\r\nab\r\nab\r\nab");
     let s = row_starts(&t);
-    let q = SearchQuery::new("ab".to_owned(), s[0]);
+    let q = SearchQuery::new(
+        jetty_protocol::WireText::try_new("ab".to_owned()).expect("within the cap"),
+        s[0],
+    );
     let found = visible(&t, &q, PosRange::new(s[0], s[5]), 2, 512);
     assert_eq!(found.len(), 2);
     assert_eq!(found[0].start, s[0]);
@@ -425,7 +434,10 @@ fn visible_matches_cap() {
 fn visible_matches_stop_at_the_end_of_within_with_a_small_budget() {
     let t = term(5, 3, 200, &fifty_lines("\r\n"));
     let s = row_starts(&t);
-    let q = SearchQuery::new("L".to_owned(), s[0]);
+    let q = SearchQuery::new(
+        jetty_protocol::WireText::try_new("L".to_owned()).expect("within the cap"),
+        s[0],
+    );
     let found = visible(&t, &q, PosRange::new(s[0], s[2]), 1024, 1);
     // The last row is empty: "L48" and "L49" are the matches, and nothing past `within` is looked for.
     assert_eq!(
@@ -439,7 +451,10 @@ fn visible_matches_on_one_long_line_take_one_call() {
     // 1024 matches on one logical line of 1,024 rows: one call with a one-row budget collects them all.
     let line = "x.........".repeat(1024);
     let t = term(10, 4, 2_000, &format!("{line}\r\nend"));
-    let q = SearchQuery::new("x".to_owned(), t.oldest());
+    let q = SearchQuery::new(
+        jetty_protocol::WireText::try_new("x".to_owned()).expect("within the cap"),
+        t.oldest(),
+    );
     let end = row_starts(&t)[3];
     let (found, calls) = visible_calls(&t, &q, PosRange::new(t.oldest(), end), 1024, 1);
     assert_eq!(found.len(), 1024);
@@ -454,7 +469,10 @@ fn visible_matches_on_one_long_line_take_one_call() {
 fn visible_matches_cross_a_soft_wrap() {
     let t = term(5, 3, 0, "abcdefgh\r\nxy");
     let s = row_starts(&t);
-    let q = SearchQuery::new("defg".to_owned(), s[0]);
+    let q = SearchQuery::new(
+        jetty_protocol::WireText::try_new("defg".to_owned()).expect("within the cap"),
+        s[0],
+    );
     let found = visible(&t, &q, PosRange::new(s[0], s[2]), 1024, 512);
     assert_eq!(found, [PosRange::new(at(s[0], 3), at(s[0], 6))]);
 }
@@ -487,7 +505,10 @@ fn scroll_to_reveals_a_history_position() {
 
 /// The matches that start in `within`, for a literal `pattern`.
 fn matches_in(t: &TermState, pattern: &str, within: PosRange) -> Vec<PosRange> {
-    let q = SearchQuery::new(pattern.to_owned(), within.start);
+    let q = SearchQuery::new(
+        jetty_protocol::WireText::try_new(pattern.to_owned()).expect("within the cap"),
+        within.start,
+    );
     visible(t, &q, within, 1024, 512)
 }
 
@@ -534,7 +555,10 @@ fn a_match_in_a_one_column_terminal_is_found_at_a_line_start() {
 #[test]
 fn a_gone_start_is_an_error_not_no_match() {
     let t = term(5, 3, 0, "abc");
-    let q = SearchQuery::new("a".to_owned(), Pos::default());
+    let q = SearchQuery::new(
+        jetty_protocol::WireText::try_new("a".to_owned()).expect("within the cap"),
+        Pos::default(),
+    );
     let search = Search::new(&q).expect("valid");
     let gone = Pos::new(ScreenView::Primary, u64::MAX / 2, 3);
     let held = row_starts(&t)[2];

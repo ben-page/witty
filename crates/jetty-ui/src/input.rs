@@ -2,7 +2,8 @@
 
 use egui::{Key, Modifiers};
 use jetty_platform::{KeyMods, KeypadKey};
-use jetty_protocol::{KeyCode, KeyEvent, KeyKind, KeyName, MAX_PASTE};
+use jetty_protocol::{KeyCode, KeyEvent, KeyKind, KeyName, MAX_PASTE, WireText};
+use std::borrow::Cow;
 
 /// The kitty modifier bits egui knows: 1 Shift, 2 Alt, 4 Ctrl. A mouse report carries only these; a key event
 /// adds the key tap's Super, Hyper, Meta and lock bits to them (ADR-0033).
@@ -37,24 +38,25 @@ pub enum PasteError {
     },
 }
 
-/// Refuses a paste the server would refuse.
+/// `text` as a paste's payload, refused (never cut) over what the wire carries.
 ///
 /// # Errors
 /// [`PasteError::TooLarge`] if `text` is longer than `MAX_PASTE` bytes.
-pub fn check_paste(text: &str) -> Result<(), PasteError> {
-    if text.len() > MAX_PASTE {
-        return Err(PasteError::TooLarge {
-            len: text.len(),
-            max: MAX_PASTE,
-        });
-    }
-    Ok(())
+pub fn check_paste<'a>(text: impl Into<Cow<'a, str>>) -> Result<WireText<MAX_PASTE>, PasteError> {
+    let text = text.into();
+    let len = text.len();
+    WireText::try_new(text).map_err(|_| PasteError::TooLarge {
+        len,
+        max: MAX_PASTE,
+    })
 }
 
 /// The key event for an egui key.
 ///
 /// `key` is the logical key, `physical` the key's place on the keyboard (when egui knows it) and `text` what the
-/// press typed (empty when nothing was). Returns `None` for keys the wire has no name for (browser and launch keys).
+/// press typed (empty when nothing was). Returns `None` for keys the wire has no name for (browser and launch keys),
+/// and for a press whose text is over `MAX_KEY_TEXT` bytes, which the wire refuses (a key types a character or two;
+/// longer text comes as an input method's commit).
 ///
 /// The key's character is the unshifted one: the physical key's for shifted symbols, the typed character's
 /// (lowercased) when a non-Latin layout typed one. The shifted character is the typed character when Shift is held
@@ -68,6 +70,7 @@ pub fn key_event(
     text: &str,
 ) -> Option<KeyEvent> {
     let text: String = text.chars().filter(|c| !c.is_control()).collect();
+    let text = WireText::try_new(text).ok()?;
     let typed = single_char(&text);
     let base_layout = physical.and_then(char_of);
     let code = match named_key(key) {
@@ -326,7 +329,7 @@ mod tests {
     ) -> KeyEvent {
         let mut e = KeyEvent::new(key, KeyKind::Press);
         e.mods = mods;
-        e.text = text.into();
+        e.text = jetty_protocol::WireText::try_new(text).expect("within the cap");
         e.shifted = shifted;
         e.base_layout = base;
         e
@@ -538,7 +541,7 @@ mod tests {
     #[test]
     fn control_text_is_dropped_but_printable_text_beside_it_stays() {
         let got = press(Key::A, Key::A, Modifiers::NONE, "a\n");
-        assert_eq!(got.map(|e| e.text), Some("a".to_owned()));
+        assert_eq!(got.map(|e| e.text.into_string()), Some("a".to_owned()));
     }
 
     #[test]
@@ -551,6 +554,9 @@ mod tests {
                 max: MAX_PASTE
             })
         );
-        assert_eq!(check_paste(&"x".repeat(MAX_PASTE)), Ok(()));
+        assert_eq!(
+            check_paste("x".repeat(MAX_PASTE)).map(|t| t.len()),
+            Ok(MAX_PASTE)
+        );
     }
 }

@@ -12,7 +12,7 @@ use egui::{Atom, Button, Checkbox, Color32, RichText, Stroke, Ui};
 use jetty_config::{Action, Chord, Profile, TabPosition, TabStyle, WindowMode};
 use jetty_core::FocusDir;
 use jetty_protocol::{
-    MAX_TITLE, SessionId, SessionView, SplitDir, StatusView, TabView, TerminalId, WorkspaceId,
+    SessionId, SessionView, SplitDir, StatusView, TabView, TerminalId, WireName, WorkspaceId,
 };
 
 use crate::chrome::{ChromeColors, MenuStyles};
@@ -753,10 +753,10 @@ pub fn scratch_menu(ui: &mut Ui, term: TerminalId, has_selection: bool) -> Optio
 }
 
 /// A name typed for a tab or a workspace: trimmed and cut to what the server
-/// accepts ([`MAX_TITLE`] chars). Empty means "no name".
+/// accepts ([`MAX_TITLE`](jetty_protocol::MAX_TITLE) chars). Empty means "no name".
 #[must_use]
-pub fn cut_name(text: &str) -> String {
-    text.trim().chars().take(MAX_TITLE).collect()
+pub fn cut_name(text: &str) -> WireName {
+    WireName::cut(text.trim())
 }
 
 /// "title — folder" for a Recently Closed entry.

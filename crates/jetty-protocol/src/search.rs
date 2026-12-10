@@ -1,7 +1,7 @@
 //! Search requests and their answers.
 
 use crate::positions::{Pos, PosRange};
-use crate::{MAX_SEARCH_ERROR, WireText};
+use crate::{MAX_SEARCH_ERROR, MAX_SEARCH_PATTERN, WireText};
 use serde::{Deserialize, Serialize};
 
 /// How a search pattern is read.
@@ -39,8 +39,8 @@ pub enum Direction {
 /// A search over a terminal's text.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct SearchQuery {
-    /// The pattern (at most `MAX_SEARCH_PATTERN` bytes).
-    pub pattern: String,
+    /// The pattern.
+    pub pattern: WireText<MAX_SEARCH_PATTERN>,
     /// How `pattern` is read.
     pub kind: PatternKind,
     /// Whether case matters.
@@ -54,7 +54,7 @@ pub struct SearchQuery {
 impl SearchQuery {
     /// A literal, smart-case, backward search for `pattern` from `from`.
     #[must_use]
-    pub fn new(pattern: String, from: Pos) -> Self {
+    pub fn new(pattern: WireText<MAX_SEARCH_PATTERN>, from: Pos) -> Self {
         Self {
             pattern,
             kind: PatternKind::default(),

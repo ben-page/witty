@@ -799,7 +799,7 @@ fn a_middle_click_paste_on_the_lane_pastes() {
     assert!(
         sent.contains(&ClientMsg::Paste {
             term: term(1),
-            text: "hi".to_owned()
+            text: jetty_protocol::WireText::try_new("hi".to_owned()).expect("within the cap")
         }),
         "{sent:?}"
     );
@@ -1315,7 +1315,7 @@ fn a_double_click_asks_for_the_word_with_the_configured_word_chars() {
                 kind,
                 word_chars,
                 ..
-            } => Some((at, kind, word_chars)),
+            } => Some((at, kind, word_chars.to_string())),
             _ => None,
         })
         .collect();

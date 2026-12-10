@@ -93,7 +93,7 @@ fn rename_workspace_updates_view_and_list() {
     let id = shown_id(&a);
     a.send(&ClientMsg::RenameWorkspace {
         workspace: id,
-        name: "build".into(),
+        name: jetty_protocol::WireName::cut("build"),
     });
     a.wait_workspace(|w| w.name == "build");
     wait_entry(&mut a, id, |s| s.name == "build");
@@ -200,7 +200,7 @@ fn switch_to_a_named_new_workspace() {
         &a,
         AttachTo::NewWorkspace {
             cwd_from: None,
-            name: Some("  release prep ".into()),
+            name: Some(jetty_protocol::WireName::cut("  release prep ")),
         },
     );
     let view = a.wait_workspace(|w| w.id != old);
@@ -212,7 +212,7 @@ fn switch_to_a_named_new_workspace() {
         &a,
         AttachTo::NewWorkspace {
             cwd_from: None,
-            name: Some("   ".into()),
+            name: Some(jetty_protocol::WireName::cut("   ")),
         },
     );
     let view = a.wait_workspace(|w| w.id != named);
@@ -232,7 +232,7 @@ fn attach_to_a_named_new_workspace() {
         &server,
         AttachTo::NewWorkspace {
             cwd_from: None,
-            name: Some("docs".into()),
+            name: Some(jetty_protocol::WireName::cut("docs")),
         },
     );
     let view = c.wait_workspace(|w| !w.tabs.is_empty());
@@ -641,7 +641,7 @@ fn single_mode_tray_open_goes_to_the_last_focused_window() {
 
     tray.send(&ClientMsg::Reveal {
         term: TerminalId::from(td),
-        activation_token: Some("tok".into()),
+        activation_token: Some(jetty_protocol::WireToken::try_new("tok").expect("a valid token")),
     });
     // b shows it (the revealed tab active), then is raised with the token.
     b.wait_for("Raise", |_, m| matches!(m, ServerMsg::Raise { .. }));
@@ -722,7 +722,7 @@ fn single_mode_tray_open_can_go_to_an_empty_window() {
 
     tray.send(&ClientMsg::Reveal {
         term: TerminalId::from(td),
-        activation_token: Some("tok".into()),
+        activation_token: Some(jetty_protocol::WireToken::try_new("tok").expect("a valid token")),
     });
     // The empty window shows it in place, then is raised.
     e.wait_for("Raise", |_, m| matches!(m, ServerMsg::Raise { .. }));
@@ -749,7 +749,7 @@ fn single_mode_tray_open_without_a_window_opens_one() {
 
     tray.send(&ClientMsg::Reveal {
         term: TerminalId::from(td),
-        activation_token: Some("tok".into()),
+        activation_token: Some(jetty_protocol::WireToken::try_new("tok").expect("a valid token")),
     });
     tray.wait_until("OpenWindow", |c| !c.opened.is_empty());
     assert_eq!(tray.opened, [d.0]);

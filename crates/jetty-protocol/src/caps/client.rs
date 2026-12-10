@@ -1,17 +1,16 @@
-//! Validation of client messages.
+//! Validation of client messages: the rules a capped type does not carry. Each text and list field caps itself (the
+//! capped types refuse an over-cap value while it decodes, and the reader reports it apart from a malformed frame),
+//! so what is left here is numbers, dimensions, and content rules: no NUL in what becomes a program's argument,
+//! variable, path, profile or agent id; an environment key that is not empty and holds no `=`; a session variable that
+//! is not empty.
 
-use super::limits::{
-    CapError, MAX_AGENT_ID, MAX_ARG, MAX_ARGS, MAX_DESKTOP_HINT, MAX_ENV, MAX_INPUT, MAX_KEY_TEXT,
-    MAX_PASTE, MAX_SEARCH_PATTERN, MAX_TITLE, MAX_VERSION, MAX_WORD_CHARS, check_dim, check_len,
-    check_name, check_token,
-};
-use crate::{AttachTo, ClientEnv, ClientMsg, KeyCode, KeyEvent, KeyName, LaunchCwd, LaunchSpec};
+use super::limits::{CapError, MAX_ARG, check_dim};
+use crate::{ClientEnv, ClientMsg, KeyCode, KeyEvent, KeyName, LaunchCwd, LaunchSpec};
 
 /// Function keys the engine names, `F1` to `F35`.
 const FUNCTION_KEYS: std::ops::RangeInclusive<u8> = 1..=35;
 
 fn check_key(event: &KeyEvent) -> Result<(), CapError> {
-    check_len("key text", event.text.len(), MAX_KEY_TEXT)?;
     match event.key {
         KeyCode::Named(KeyName::F(n)) if !FUNCTION_KEYS.contains(&n) => Err(CapError::BadNumber {
             field: "function key",
@@ -21,10 +20,8 @@ fn check_key(event: &KeyEvent) -> Result<(), CapError> {
     }
 }
 
-/// A launch string: within `limit` bytes and free of NUL, which no OS accepts
-/// in an argument, variable or path.
-fn check_launch_str(field: &'static str, s: &str, limit: usize) -> Result<(), CapError> {
-    check_len(field, s.len(), limit)?;
+/// A launch string free of NUL, which no OS accepts in an argument, variable or path.
+fn check_launch_str(field: &'static str, s: &str) -> Result<(), CapError> {
     if s.contains('\0') {
         return Err(CapError::BadText { field });
     }
@@ -32,7 +29,7 @@ fn check_launch_str(field: &'static str, s: &str, limit: usize) -> Result<(), Ca
 }
 
 /// Why a [`ClientEnv`] value is refused: `None` when it is acceptable. The one rule, for [`check_client_env`] and
-/// [`valid_client_env_value`].
+/// [`valid_client_env_value`]; on the wire the value's cap is its type's.
 fn client_env_fault(field: &'static str, value: &str) -> Option<CapError> {
     if value.len() > MAX_ARG {
         Some(CapError::TooLarge {
@@ -69,61 +66,35 @@ fn check_client_env(env: &ClientEnv) -> Result<(), CapError> {
     Ok(())
 }
 
-/// Where an attach or a switch goes: a new workspace's name is a workspace
-/// name, a handoff's token a valid token.
-fn check_attach_to(to: &AttachTo) -> Result<(), CapError> {
-    match to {
-        AttachTo::NewWorkspace {
-            name: Some(name), ..
-        } => check_name("workspace name", name),
-        AttachTo::Handoff {
-            activation_token, ..
-        } => check_token(activation_token.as_deref()),
-        AttachTo::Default
-        | AttachTo::Workspace(_)
-        | AttachTo::NewWorkspace { name: None, .. }
-        | AttachTo::Overview
-        | AttachTo::Tray => Ok(()),
-    }
-}
-
 /// The shared checks for `Launch.spec` and `Attach.launch`.
 fn check_launch_spec(spec: &LaunchSpec) -> Result<(), CapError> {
-    check_len("profile", spec.profile.chars().count(), MAX_TITLE)?;
-    if spec.profile.contains('\0') {
-        return Err(CapError::BadText { field: "profile" });
-    }
-    check_len("command args", spec.command.len(), MAX_ARGS)?;
+    check_launch_str("profile", &spec.profile)?;
     for arg in &spec.command {
-        check_launch_str("command arg", arg, MAX_ARG)?;
+        check_launch_str("command arg", arg)?;
     }
     if let LaunchCwd::Path(path) = &spec.cwd {
-        check_launch_str("cwd path", path, MAX_ARG)?;
+        check_launch_str("cwd path", path)?;
     }
-    check_len("env pairs", spec.env.len(), MAX_ENV)?;
     for (key, value) in &spec.env {
-        check_launch_str("env key", key, MAX_ARG)?;
+        check_launch_str("env key", key)?;
         if key.is_empty() || key.contains('=') {
             return Err(CapError::BadText { field: "env key" });
         }
-        check_launch_str("env value", value, MAX_ARG)?;
+        check_launch_str("env value", value)?;
     }
     if let Some(agent) = &spec.agent {
-        check_launch_str("agent", agent, MAX_AGENT_ID)?;
+        check_launch_str("agent", agent)?;
     }
     Ok(())
 }
 
-/// Checks every peer-supplied size in `msg` against the caps.
+/// Checks the rules a client message's types do not carry: numbers, dimensions, and the content rules in this
+/// module's doc.
 ///
 /// # Errors
 /// Returns the first [`CapError`] found.
-#[allow(clippy::too_many_lines)] // one arm per variant: the match names every message
 pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
     match msg {
-        ClientMsg::Hello { client_version, .. } => {
-            check_len("client_version", client_version.len(), MAX_VERSION)
-        }
         ClientMsg::Pace { refresh_hz } => {
             if refresh_hz.is_finite() && *refresh_hz > 0.0 {
                 Ok(())
@@ -140,23 +111,11 @@ pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
                 Err(CapError::BadNumber { field: "draw_ms" })
             }
         }
-        ClientMsg::Input { bytes, .. } => check_len("input", bytes.len(), MAX_INPUT),
-        ClientMsg::Paste { text, .. } => check_len("paste", text.len(), MAX_PASTE),
         ClientMsg::Key { event, .. } => check_key(event),
-        ClientMsg::Text { text, .. } => check_len("text", text.len(), MAX_INPUT),
-        ClientMsg::Span { word_chars, .. } => {
-            check_len("word chars", word_chars.len(), MAX_WORD_CHARS)
-        }
-        ClientMsg::Search { query, .. } | ClientMsg::SearchVisible { query, .. } => {
-            check_len("search pattern", query.pattern.len(), MAX_SEARCH_PATTERN)
-        }
         ClientMsg::Resize { cols, rows, .. } => {
             check_dim("cols", *cols)?;
             check_dim("rows", *rows)
         }
-        ClientMsg::RenameTab {
-            title: Some(title), ..
-        } => check_len("title", title.chars().count(), MAX_TITLE),
         ClientMsg::SetRatio { ratio, .. } => {
             if ratio.is_finite() {
                 Ok(())
@@ -164,39 +123,35 @@ pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
                 Err(CapError::BadNumber { field: "ratio" })
             }
         }
-        ClientMsg::Attach { to, launch, env } => {
+        // The attach target holds ids, a name and a token, whose rules are their types'.
+        ClientMsg::Attach { launch, env, .. } => {
             check_client_env(env)?;
-            if let Some(spec) = launch {
-                check_launch_spec(spec)?;
-            }
-            check_attach_to(to)
-        }
-        ClientMsg::SwitchWorkspace { to, launch } => {
-            if let Some(spec) = launch {
-                check_launch_spec(spec)?;
-            }
-            check_attach_to(to)
+            launch.as_ref().map_or(Ok(()), check_launch_spec)
         }
         ClientMsg::Launch { spec, .. }
+        | ClientMsg::SwitchWorkspace {
+            launch: Some(spec), ..
+        }
         | ClientMsg::ReopenClosed {
             launch: Some(spec), ..
         } => check_launch_spec(spec),
-        ClientMsg::RenameWorkspace { name, .. } => check_name("workspace name", name),
-        ClientMsg::Reveal {
-            activation_token, ..
-        }
-        | ClientMsg::RaiseWorkspace {
-            activation_token, ..
-        }
-        | ClientMsg::ShowOverview {
-            activation_token, ..
-        } => check_token(activation_token.as_deref()),
-        ClientMsg::DesktopServices {
-            hint: Some(hint), ..
-        } => check_len("desktop hint", hint.len(), MAX_DESKTOP_HINT),
-        ClientMsg::Consent { adapter, .. } => check_launch_str("adapter", adapter, MAX_AGENT_ID),
-        // Nothing peer-sized to check: ids, positions, flags and enums only.
-        ClientMsg::Scroll { .. }
+        ClientMsg::Consent { adapter, .. } => check_launch_str("adapter", adapter),
+        // Each text and list field caps itself, and no number or content rule applies: ids, positions, flags,
+        // enums, and capped values only.
+        ClientMsg::Hello { .. }
+        | ClientMsg::Input { .. }
+        | ClientMsg::Paste { .. }
+        | ClientMsg::Text { .. }
+        | ClientMsg::Span { .. }
+        | ClientMsg::Search { .. }
+        | ClientMsg::SearchVisible { .. }
+        | ClientMsg::RenameTab { .. }
+        | ClientMsg::RenameWorkspace { .. }
+        | ClientMsg::Reveal { .. }
+        | ClientMsg::RaiseWorkspace { .. }
+        | ClientMsg::ShowOverview { .. }
+        | ClientMsg::DesktopServices { .. }
+        | ClientMsg::Scroll { .. }
         | ClientMsg::ScrollToBottom { .. }
         | ClientMsg::Mouse { .. }
         | ClientMsg::SelectText { .. }
@@ -207,7 +162,6 @@ pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
         | ClientMsg::Focus { .. }
         | ClientMsg::SelectTab { .. }
         | ClientMsg::MoveTab { .. }
-        | ClientMsg::RenameTab { title: None, .. }
         | ClientMsg::ReopenClosed { launch: None, .. }
         | ClientMsg::QuitAll
         | ClientMsg::Detach
@@ -218,6 +172,7 @@ pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
         | ClientMsg::PromoteScratch
         | ClientMsg::SelectTextAbs { .. }
         | ClientMsg::SetPrefs(_)
+        | ClientMsg::SwitchWorkspace { launch: None, .. }
         | ClientMsg::MoveTabToWorkspace { .. }
         | ClientMsg::MoveTerminalToWorkspace { .. }
         | ClientMsg::MarkSeen { .. }
@@ -226,7 +181,6 @@ pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
         | ClientMsg::Preview { .. }
         | ClientMsg::SetAttention { .. }
         | ClientMsg::WindowFocused { .. }
-        | ClientMsg::DesktopServices { hint: None, .. }
         | ClientMsg::FocusReport { .. }
         | ClientMsg::SelectRange { .. }
         | ClientMsg::ScrollTo { .. }

@@ -18,8 +18,8 @@ use jetty_protocol::{
     OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, PatternKind, Pos, PosRange,
     Run, ScratchView, ScreenView, SearchOutcome, SearchQuery, ServerMsg, SessionId, SessionView,
     SpanKind, SplitDir, StatusView, Style, TabId, TabView, TermUpdate, TerminalId, TerminalView,
-    UrgencyView, WindowId, WindowModeView, WorkspaceId, WorkspaceSummary, WorkspaceTarget,
-    WorkspaceView,
+    UrgencyView, WindowId, WindowModeView, WireText, WorkspaceId, WorkspaceSummary,
+    WorkspaceTarget, WorkspaceView,
 };
 
 /// An enum's index table and its samples.
@@ -79,26 +79,26 @@ fn range() -> PosRange {
 }
 
 fn query() -> SearchQuery {
-    SearchQuery::new("a.c".into(), at(4, 3))
+    SearchQuery::new(jetty_protocol::WireText::cut("a.c"), at(4, 3))
 }
 
 fn full_spec() -> LaunchSpec {
     let mut spec = LaunchSpec::default();
-    spec.profile = "Claude Code here".into();
-    spec.command = vec!["claude".into(), "--resume".into()];
+    spec.profile = jetty_protocol::WireName::cut("Claude Code here");
+    spec.command = [WireText::cut("claude"), WireText::cut("--resume")].into();
     spec.cwd = LaunchCwd::FromTerminal(term(3));
-    spec.env = vec![("FOO".into(), "bar".into())];
+    spec.env = [(WireText::cut("FOO"), WireText::cut("bar"))].into();
     spec.shell_integration = true;
-    spec.agent = Some("claude-code".into());
+    spec.agent = Some(jetty_protocol::WireText::cut("claude-code"));
     spec
 }
 
 fn full_env() -> ClientEnv {
     let mut env = ClientEnv::default();
-    env.display = Some(":0".into());
-    env.wayland_display = Some("wayland-0".into());
-    env.ssh_auth_sock = Some("/run/ssh.sock".into());
-    env.session_bus = Some("unix:path=/run/bus".into());
+    env.display = Some(jetty_protocol::WireText::cut(":0"));
+    env.wayland_display = Some(jetty_protocol::WireText::cut("wayland-0"));
+    env.ssh_auth_sock = Some(jetty_protocol::WireText::cut("/run/ssh.sock"));
+    env.session_bus = Some(jetty_protocol::WireText::cut("unix:path=/run/bus"));
     env
 }
 
@@ -113,22 +113,22 @@ fn attach(to: AttachTo, launch: Option<LaunchSpec>) -> ClientMsg {
 fn terminal_view() -> TerminalView {
     let mut context = ContextView::default();
     context.repo = jetty_protocol::WirePath::new("/r/.git").expect("fits");
-    context.repo_name = "r".into();
+    context.repo_name = jetty_protocol::WireName::cut("r");
     context.worktree = Some(jetty_protocol::WirePath::new("/r/wt").expect("fits"));
-    context.branch = BranchView::Named("main".into());
+    context.branch = BranchView::Named(jetty_protocol::WireName::cut("main"));
     let mut agent = jetty_protocol::AgentView::default();
-    agent.adapter = "claude-code".into();
-    agent.name = "Claude Code".into();
-    agent.title = Some("fix the bug".into());
-    agent.session_id = Some("s-1".into());
+    agent.adapter = jetty_protocol::WireText::cut("claude-code");
+    agent.name = jetty_protocol::WireName::cut("Claude Code");
+    agent.title = Some(jetty_protocol::WireName::cut("fix the bug"));
+    agent.session_id = Some(jetty_protocol::WireText::cut("s-1"));
     let mut view = TerminalView::default();
     view.id = term(3);
     view.context = Some(context);
     view.status = StatusView::Working;
-    view.status_msg = Some("busy".into());
+    view.status_msg = Some(jetty_protocol::WireText::cut("busy"));
     view.agent = Some(agent);
-    view.profile = Some("Claude Code here".into());
-    view.held_command = Some("npm run dev".into());
+    view.profile = Some(jetty_protocol::WireName::cut("Claude Code here"));
+    view.held_command = Some(jetty_protocol::WireText::cut("npm run dev"));
     view
 }
 
@@ -145,7 +145,7 @@ fn workspace_view() -> WorkspaceView {
     .into();
     let mut tab_view = TabView::default();
     tab_view.id = tab(1);
-    tab_view.title = "zsh".into();
+    tab_view.title = jetty_protocol::WireName::cut("zsh");
     tab_view.layout = layout;
     tab_view.focused = term(2);
     tab_view.status = StatusView::NeedsYou;
@@ -154,7 +154,7 @@ fn workspace_view() -> WorkspaceView {
     scratch.shown = true;
     let mut ws = WorkspaceView::default();
     ws.id = workspace_id(1);
-    ws.name = "workspace-1".into();
+    ws.name = jetty_protocol::WireName::cut("workspace-1");
     ws.tabs = [tab_view].into();
     ws.scratch = Some(scratch);
     ws.terminals = [terminal_view(), TerminalView::default()].into();
@@ -207,19 +207,19 @@ fn term_update() -> TermUpdate {
 fn overview_view() -> OverviewView {
     let mut overview_term = OverviewTerminal::default();
     overview_term.view = terminal_view();
-    overview_term.title = "zsh".into();
+    overview_term.title = jetty_protocol::WireName::cut("zsh");
     overview_term.cwd = Some(jetty_protocol::WirePath::new("/home").expect("fits"));
     overview_term.attention = AttentionView::Watched;
     overview_term.looking = true;
     overview_term.busy = true;
     let mut overview_tab = OverviewTab::default();
     overview_tab.id = tab(4);
-    overview_tab.title = "tab".into();
+    overview_tab.title = jetty_protocol::WireName::cut("tab");
     overview_tab.status = StatusView::Done;
     overview_tab.terminals = [overview_term.clone()].into();
     let mut overview_ws = OverviewWorkspace::default();
     overview_ws.id = WorkspaceId::from(1);
-    overview_ws.name = "one".into();
+    overview_ws.name = jetty_protocol::WireName::cut("one");
     overview_ws.window = Some(WindowId::from(2));
     overview_ws.detached_at_unix = Some(1_700_000_000);
     overview_ws.active_tab = 1;
@@ -235,7 +235,7 @@ fn overview_view() -> OverviewView {
 fn activity_entry(id: u64, state: EntryStateView) -> ActivityEntryView {
     let mut entry = ActivityEntryView::default();
     entry.id = id;
-    entry.command = "cargo test".into();
+    entry.command = jetty_protocol::WireText::cut("cargo test");
     entry.state = state;
     entry.started_unix_ms = Some(1_700_000_000_000);
     entry.output_bytes = 12;
@@ -247,7 +247,7 @@ fn notification() -> NotificationView {
     let mut n = NotificationView::default();
     n.term = term(2);
     n.source = NotifySourceView::Osc777;
-    n.body = "done".into();
+    n.body = jetty_protocol::WireChars::cut("done");
     n.urgency = Some(UrgencyView::Low);
     n.occasion = Some(OccasionView::Invisible);
     n
@@ -290,14 +290,14 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
             "Input",
             ClientMsg::Input {
                 term: term(1),
-                bytes: vec![0, 1, 255],
+                bytes: [0, 1, 255].into(),
             },
         ),
         m(
             "Paste",
             ClientMsg::Paste {
                 term: term(1),
-                text: "héllo".into(),
+                text: jetty_protocol::WireText::cut("héllo"),
             },
         ),
         m(
@@ -358,7 +358,7 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
             "RenameTab",
             ClientMsg::RenameTab {
                 tab: tab(4),
-                title: Some("build".into()),
+                title: Some(jetty_protocol::WireName::cut("build")),
             },
         ),
         m(
@@ -412,7 +412,9 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
             attach(
                 AttachTo::NewWorkspace {
                     cwd_from: Some(term(3)),
-                    name: Some("w".repeat(256)),
+                    name: Some(
+                        jetty_protocol::WireName::try_new("w".repeat(256)).expect("at the cap"),
+                    ),
                 },
                 None,
             ),
@@ -424,7 +426,9 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
             ClientMsg::Attach {
                 to: AttachTo::Handoff {
                     request: HandoffRequest::Raise,
-                    activation_token: Some("tok".into()),
+                    activation_token: Some(
+                        jetty_protocol::WireToken::try_new("tok").expect("a valid token"),
+                    ),
                 },
                 launch: None,
                 env: Box::new(full_env()),
@@ -501,7 +505,7 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
             "RenameWorkspace",
             ClientMsg::RenameWorkspace {
                 workspace: workspace_id(7),
-                name: "jetty".into(),
+                name: jetty_protocol::WireName::cut("jetty"),
             },
         ),
         m(
@@ -536,7 +540,7 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
         m(
             "Consent",
             ClientMsg::Consent {
-                adapter: "claude-code".into(),
+                adapter: jetty_protocol::WireText::cut("claude-code"),
                 choice: ConsentChoice::NotNow,
             },
         ),
@@ -555,7 +559,9 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
             "Reveal",
             ClientMsg::Reveal {
                 term: term(7),
-                activation_token: Some("tok".into()),
+                activation_token: Some(
+                    jetty_protocol::WireToken::try_new("tok").expect("a valid token"),
+                ),
             },
         ),
         m(
@@ -576,7 +582,9 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
         m(
             "ShowOverview",
             ClientMsg::ShowOverview {
-                activation_token: Some("tok".into()),
+                activation_token: Some(
+                    jetty_protocol::WireToken::try_new("tok").expect("a valid token"),
+                ),
                 request: OverviewRequest::ConfirmQuitAll,
             },
         ),
@@ -592,7 +600,7 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
             ClientMsg::DesktopServices {
                 tray_host: true,
                 notification_service: false,
-                hint: Some("no tray host".into()),
+                hint: Some(jetty_protocol::WireText::cut("no tray host")),
             },
         ),
         m(
@@ -606,7 +614,7 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
             "Text",
             ClientMsg::Text {
                 term: term(1),
-                text: "日本".into(),
+                text: jetty_protocol::WireText::cut("日本"),
             },
         ),
         m(
@@ -631,7 +639,7 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
                 request: 2,
                 at: at(4, 3),
                 kind: SpanKind::Word,
-                word_chars: "-_".into(),
+                word_chars: jetty_protocol::WireText::cut("-_"),
             },
         ),
         m(
@@ -681,7 +689,9 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
             "RaiseWorkspace",
             ClientMsg::RaiseWorkspace {
                 workspace: workspace_id(7),
-                activation_token: Some("tok".into()),
+                activation_token: Some(
+                    jetty_protocol::WireToken::try_new("tok").expect("a valid token"),
+                ),
             },
         ),
         m(
@@ -854,21 +864,21 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
     let m = |name, msg| (name, msg);
     let mut summary = WorkspaceSummary::default();
     summary.id = workspace_id(7);
-    summary.name = "jetty".into();
+    summary.name = jetty_protocol::WireName::cut("jetty");
     summary.shown = true;
     summary.repo = Some(jetty_protocol::WirePath::new("/r/.git").expect("fits"));
     summary.tabs = 2;
     let mut session = SessionView::default();
     session.id = SessionId::from(5);
-    session.title = "vim".into();
+    session.title = jetty_protocol::WireName::cut("vim");
     session.cwd = Some(jetty_protocol::WirePath::new("/tmp").expect("fits"));
-    session.last_command = Some("cargo test".into());
-    session.profile = Some("Claude Code here".into());
+    session.last_command = Some(jetty_protocol::WireText::cut("cargo test"));
+    session.profile = Some(jetty_protocol::WireName::cut("Claude Code here"));
     let mut consent = ConsentView::default();
-    consent.adapter = "claude-code".into();
-    consent.agent_name = "Claude Code".into();
-    consent.path = "/home/u/.claude/settings.json".into();
-    consent.addition = "{}".into();
+    consent.adapter = jetty_protocol::WireText::cut("claude-code");
+    consent.agent_name = jetty_protocol::WireName::cut("Claude Code");
+    consent.path = jetty_protocol::WireText::cut("/home/u/.claude/settings.json");
+    consent.addition = jetty_protocol::WireText::cut("{}");
     let mut unset = term_update();
     unset.cursor.shape = CursorShape::Unset;
     let samples = vec![
@@ -891,7 +901,9 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
         m("TermUpdate", ServerMsg::TermUpdate(unset)),
         m(
             "SelectedText",
-            ServerMsg::SelectedText { text: "sel".into() },
+            ServerMsg::SelectedText {
+                text: jetty_protocol::WireText::cut("sel"),
+            },
         ),
         m(
             "ClosedSessions",
@@ -904,7 +916,12 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
                 busy: true,
             },
         ),
-        m("Notice", ServerMsg::Notice { text: "hi".into() }),
+        m(
+            "Notice",
+            ServerMsg::Notice {
+                text: jetty_protocol::WireText::cut("hi"),
+            },
+        ),
         m("WindowClosed", ServerMsg::WindowClosed),
         m(
             "OpenWindow",
@@ -919,7 +936,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
             ServerMsg::RepoOffer {
                 term: term(5),
                 repo: jetty_protocol::WirePath::new("/r/.git").expect("fits"),
-                repo_name: "r".into(),
+                repo_name: jetty_protocol::WireName::cut("r"),
             },
         ),
         m(
@@ -942,7 +959,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
             ServerMsg::ActivityOutput {
                 term: term(2),
                 entry: 3,
-                text: "out".into(),
+                text: jetty_protocol::WireText::cut("out"),
                 truncated: true,
             },
         ),
@@ -956,7 +973,9 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
         m(
             "Raise",
             ServerMsg::Raise {
-                activation_token: Some("tok".into()),
+                activation_token: Some(
+                    jetty_protocol::WireToken::try_new("tok").expect("a valid token"),
+                ),
             },
         ),
         m(
@@ -996,7 +1015,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
             ServerMsg::SearchResult {
                 term: term(1),
                 request: 3,
-                outcome: SearchOutcome::BadPattern("unclosed group".into()),
+                outcome: SearchOutcome::BadPattern(jetty_protocol::WireText::cut("unclosed group")),
             },
         ),
         m("NeedsYou", ServerMsg::NeedsYou { count: 3 }),
@@ -1017,7 +1036,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
                 request: 9,
                 link: Some(LinkView::new(
                     vec![range(), range()],
-                    LinkTargetView::Url("https://a.example".into()),
+                    LinkTargetView::Url(jetty_protocol::WireText::cut("https://a.example")),
                 )),
             },
         ),
@@ -1179,8 +1198,8 @@ wire_enum!(
     BranchView,
     [
         ("Unknown", 0, BranchView::Unknown => BranchView::Unknown),
-        ("Named", 1, BranchView::Named(..) => BranchView::Named("main".into())),
-        ("Detached", 2, BranchView::Detached(..) => BranchView::Detached("abc1234".into())),
+        ("Named", 1, BranchView::Named(..) => BranchView::Named(jetty_protocol::WireName::cut("main"))),
+        ("Detached", 2, BranchView::Detached(..) => BranchView::Detached(jetty_protocol::WireName::cut("abc1234"))),
     ]
 );
 
@@ -1273,7 +1292,7 @@ wire_enum!(
 pub fn attach_to() -> WireEnum<AttachTo> {
     let handoff = |request| AttachTo::Handoff {
         request,
-        activation_token: Some("tok".into()),
+        activation_token: Some(jetty_protocol::WireToken::try_new("tok").expect("a valid token")),
     };
     WireEnum {
         name: "AttachTo",
@@ -1299,7 +1318,7 @@ pub fn attach_to() -> WireEnum<AttachTo> {
                 "NewWorkspace",
                 AttachTo::NewWorkspace {
                     cwd_from: Some(term(3)),
-                    name: Some("release prep".into()),
+                    name: Some(jetty_protocol::WireName::cut("release prep")),
                 },
             ),
             ("Overview", AttachTo::Overview),
@@ -1378,7 +1397,7 @@ wire_enum!(
     [
         ("Default", 0, LaunchCwd::Default => LaunchCwd::Default),
         ("FromTerminal", 1, LaunchCwd::FromTerminal(..) => LaunchCwd::FromTerminal(term(3))),
-        ("Path", 2, LaunchCwd::Path(..) => LaunchCwd::Path("/tmp".into())),
+        ("Path", 2, LaunchCwd::Path(..) => LaunchCwd::Path(jetty_protocol::WirePath::new("/tmp").expect("within the cap"))),
     ]
 );
 
@@ -1461,7 +1480,7 @@ wire_enum!(
         (
             "BadPattern",
             3,
-            SearchOutcome::BadPattern(..) => SearchOutcome::BadPattern("unclosed group".into())
+            SearchOutcome::BadPattern(..) => SearchOutcome::BadPattern(jetty_protocol::WireText::cut("unclosed group"))
         ),
     ]
 );
@@ -1470,12 +1489,12 @@ wire_enum!(
     link_target_view,
     LinkTargetView,
     [
-        ("Url", 0, LinkTargetView::Url(..) => LinkTargetView::Url("https://a.example".into())),
+        ("Url", 0, LinkTargetView::Url(..) => LinkTargetView::Url(jetty_protocol::WireText::cut("https://a.example"))),
         (
             "File",
             1,
             LinkTargetView::File { .. } => LinkTargetView::File {
-                path: "/src/x.rs".into(),
+                path: jetty_protocol::WireText::cut("/src/x.rs"),
                 line: Some(3),
                 col: None,
             }
@@ -1483,12 +1502,12 @@ wire_enum!(
         (
             "RefusedScheme",
             2,
-            LinkTargetView::RefusedScheme(..) => LinkTargetView::RefusedScheme("ssh".into())
+            LinkTargetView::RefusedScheme(..) => LinkTargetView::RefusedScheme(jetty_protocol::WireText::cut("ssh"))
         ),
         (
             "RefusedHost",
             3,
-            LinkTargetView::RefusedHost(..) => LinkTargetView::RefusedHost("elsewhere".into())
+            LinkTargetView::RefusedHost(..) => LinkTargetView::RefusedHost(jetty_protocol::WireText::cut("elsewhere"))
         ),
     ]
 );

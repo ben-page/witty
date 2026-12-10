@@ -8,7 +8,7 @@
 //! workspace the server attaches unasked (a launch's handoff, the tray's
 //! open in single window mode) closes the overlay too.
 
-use jetty_protocol::{AttachTo, ClientMsg, LaunchSpec, OverviewRequest};
+use jetty_protocol::{AttachTo, ClientMsg, LaunchSpec, OverviewRequest, WireName};
 
 use super::ClientApp;
 use crate::menus::Command;
@@ -73,7 +73,7 @@ impl EmptyWindow {
     /// The message that attaches a new workspace named `name` here (`None`:
     /// a generated name), its one tab running `launch` (`SwitchWorkspace`
     /// from a window with no workspace).
-    pub(super) fn attach_new(launch: LaunchSpec, name: Option<String>) -> ClientMsg {
+    pub(super) fn attach_new(launch: LaunchSpec, name: Option<WireName>) -> ClientMsg {
         ClientMsg::SwitchWorkspace {
             to: AttachTo::NewWorkspace {
                 cwd_from: None,
@@ -142,18 +142,22 @@ impl ClientApp {
     /// own folder), named `name` (`None`: a generated name); the overlay
     /// closes when its view arrives. An index the settings no longer have
     /// does nothing.
-    pub(super) fn attach_new_here(&mut self, index: usize, name: Option<String>) {
+    pub(super) fn attach_new_here(&mut self, index: usize, name: Option<WireName>) {
         let Some(profile) = self.settings.profiles.get(index) else {
             return;
         };
-        let spec = launch_spec(
+        match launch_spec(
             profile,
             None,
             self.profiles.home.as_deref(),
             self.settings.shell_integration.enabled,
-        );
-        self.send(EmptyWindow::attach_new(spec, name));
-        self.close_overlay(true);
+        ) {
+            Ok(spec) => {
+                self.send(EmptyWindow::attach_new(spec, name));
+                self.close_overlay(true);
+            }
+            Err(e) => self.show_notice(format!("Not launched: {e}")),
+        }
     }
 
     /// Closes a window with no workspace: there is nothing to detach (the
@@ -277,13 +281,13 @@ mod tests {
             assert_eq!(attach_new_profile(&other, default), None, "{other:?}");
         }
         let mut spec = LaunchSpec::default();
-        spec.profile = "Claude".into();
+        spec.profile = jetty_protocol::WireName::cut("Claude");
         assert_eq!(
-            EmptyWindow::attach_new(spec.clone(), Some("docs".into())),
+            EmptyWindow::attach_new(spec.clone(), Some(WireName::cut("docs"))),
             ClientMsg::SwitchWorkspace {
                 to: AttachTo::NewWorkspace {
                     cwd_from: None,
-                    name: Some("docs".into())
+                    name: Some(jetty_protocol::WireName::cut("docs"))
                 },
                 launch: Some(spec),
             }

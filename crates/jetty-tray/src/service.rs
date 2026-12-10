@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, Sender, TryRecvError, never, select};
 use jetty_config::NotificationSettings;
 use jetty_protocol::{
-    ClientMsg, OverviewRequest, OverviewView, ServerMsg, TerminalId, valid_activation_token,
+    ClientMsg, OverviewRequest, OverviewView, ServerMsg, TerminalId, WireText, WireToken,
 };
 
 use crate::Hints;
@@ -278,13 +278,12 @@ where
 /// `token` if it is a valid activation token by the protocol's rule, else `None`. The desktop's tokens were
 /// checked by jetty-dbus already; this keeps an invalid one from the server and from a window's environment
 /// whatever the source.
-fn checked(token: Option<String>) -> Option<String> {
-    token.filter(|t| {
-        let ok = valid_activation_token(t);
-        if !ok {
-            tracing::debug!(len = t.len(), "dropping an invalid activation token");
-        }
-        ok
+fn checked(token: Option<String>) -> Option<WireToken> {
+    token.and_then(|t| {
+        let len = t.len();
+        WireToken::try_new(t)
+            .inspect_err(|_| tracing::debug!(len, "dropping an invalid activation token"))
+            .ok()
     })
 }
 
@@ -815,10 +814,10 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
         &mut self,
         token: Option<String>,
         now: Instant,
-        msg: impl FnOnce(Option<String>) -> ClientMsg,
+        msg: impl FnOnce(Option<WireToken>) -> ClientMsg,
     ) {
         let token = checked(token);
-        self.token = token.clone().map(|t| (t, now));
+        self.token = token.as_ref().map(|t| (t.as_str().to_owned(), now));
         let _ = self.out.send(msg(token));
     }
 
@@ -831,7 +830,10 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
     }
 
     fn launch(&self, what: Launch, token: Option<String>) {
-        if let Err(e) = self.launcher.launch(what, checked(token)) {
+        if let Err(e) = self
+            .launcher
+            .launch(what, checked(token).map(WireToken::into_string))
+        {
             tracing::warn!(error = %e, "could not open a window");
         }
     }
@@ -931,7 +933,8 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
         let _ = self.out.send(ClientMsg::DesktopServices {
             tray_host: wanted.tray_host,
             notification_service: wanted.notification_service,
-            hint,
+            // Display text: at most two fixed sentences, pinned under the cap (`services_check.rs`).
+            hint: hint.map(WireText::cut),
         });
     }
 }

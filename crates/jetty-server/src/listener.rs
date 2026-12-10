@@ -16,8 +16,8 @@ use crossbeam_channel::{Receiver, Sender, bounded};
 use jetty_core::WindowId;
 use jetty_platform::{Listener, Stream, accept, peer_is_us, set_read_timeout};
 use jetty_protocol::{
-    ClientMsg, FrameReader, PROTO_VERSION, SUPPORTED_PROTOS, ServerMsg, WireText, pick_proto,
-    validate_client_msg, write_msg,
+    ClientMsg, FrameReader, MAX_CLIENT_FRAME, MAX_HANDSHAKE_FRAME, PROTO_VERSION, SUPPORTED_PROTOS,
+    ServerMsg, WireText, WireVersion, pick_proto, validate_client_msg, write_msg,
 };
 use parking_lot::{Mutex, RwLock};
 
@@ -340,7 +340,9 @@ fn handshake(
     // One deadline for the whole handshake: every read, however it is
     // split, ends by then.
     shared.set_deadline(Some(Instant::now() + welcoming.handshake));
-    let mut reader = FrameReader::new(shared.clone());
+    // Handshake frames are capped apart: a peer cannot claim more than the largest valid `Attach` before it said
+    // `Hello`.
+    let mut reader = FrameReader::with_limit(shared.clone(), MAX_HANDSHAKE_FRAME);
     let mut writer = shared.clone();
     let hello = match reader.read_msg::<ClientMsg>() {
         Ok(Some(m)) => m,
@@ -362,7 +364,7 @@ fn handshake(
         tracing::info!(client_proto = proto, "incompatible client");
         let reply = ServerMsg::Incompatible {
             server_proto: PROTO_VERSION,
-            server_version: WireText::cut(SERVER_VERSION),
+            server_version: WireVersion::cut(SERVER_VERSION),
         };
         match write_msg(&mut writer, &reply) {
             Ok(()) => drain_then_close(shared),
@@ -372,7 +374,7 @@ fn handshake(
     };
     let welcome = ServerMsg::Welcome {
         proto: chosen,
-        server_version: WireText::cut(SERVER_VERSION),
+        server_version: WireVersion::cut(SERVER_VERSION),
     };
     // Held until this handshake returns: by then its window is with the
     // router, or it gave up (see `Listening::welcomed`).
@@ -397,7 +399,7 @@ fn handshake(
                 tracing::debug!("message after Hello was not Attach");
                 return;
             };
-            (to, launch, env.session_bus)
+            (to, launch, env.session_bus.map(WireText::into_string))
         }
         Ok(None) => return,
         Err(e) => {
@@ -406,6 +408,7 @@ fn handshake(
         }
     };
     shared.set_deadline(None);
+    reader.set_limit(MAX_CLIENT_FRAME);
     if let Err(e) = set_read_timeout(shared.get(), None) {
         tracing::debug!(error = %e, "could not clear the handshake timeout");
         return;

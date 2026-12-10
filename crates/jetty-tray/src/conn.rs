@@ -15,8 +15,8 @@ use std::time::Duration;
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 use jetty_platform::{Stream, peer_is_us, set_read_timeout, shutdown_stream};
 use jetty_protocol::{
-    AttachTo, ClientMsg, FrameReader, PROTO_VERSION, SUPPORTED_PROTOS, ServerMsg, accepts,
-    validate_server_msg, write_msg,
+    AttachTo, ClientMsg, FrameReader, MAX_HANDSHAKE_FRAME, MAX_SERVER_FRAME, PROTO_VERSION,
+    SUPPORTED_PROTOS, ServerMsg, accepts, validate_server_msg, write_client_msg,
 };
 
 use crate::TrayError;
@@ -64,6 +64,7 @@ impl Read for SharedStream {
 /// [`TrayError::UntrustedPeer`] when another user owns the socket; [`TrayError::Incompatible`] when the server
 /// speaks another protocol version; [`TrayError::Handshake`] when it hangs up, stays silent or answers with
 /// something other than `Welcome`; [`TrayError::Io`] when writing or a thread fails.
+#[allow(clippy::too_many_lines)] // the answer's match names every server message
 pub fn connect_tray(stream: Stream) -> Result<TrayConnection, TrayError> {
     if !peer_is_us(&stream) {
         return Err(TrayError::UntrustedPeer);
@@ -71,7 +72,7 @@ pub fn connect_tray(stream: Stream) -> Result<TrayConnection, TrayError> {
     let stream = Arc::new(stream);
     let hello = ClientMsg::Hello {
         proto: PROTO_VERSION,
-        client_version: env!("CARGO_PKG_VERSION").to_owned(),
+        client_version: env!("CARGO_PKG_VERSION").into(),
     };
     let attach = ClientMsg::Attach {
         to: AttachTo::Tray,
@@ -80,12 +81,13 @@ pub fn connect_tray(stream: Stream) -> Result<TrayConnection, TrayError> {
     };
     // A server that refuses may close before the handshake is all written: the write then fails as a hang-up,
     // but the refusal is already queued here, so it is read before the failed write is reported.
-    let sent =
-        match write_msg(&mut &*stream, &hello).and_then(|()| write_msg(&mut &*stream, &attach)) {
-            Err(e) if !hung_up(&e) => return Err(handshake_error(e)),
-            sent => sent,
-        };
-    let mut reader = FrameReader::new(SharedStream(Arc::clone(&stream)));
+    let write = |m: &ClientMsg| write_client_msg(&mut &*stream, m);
+    let sent = match write(&hello).and_then(|()| write(&attach)) {
+        Err(e) if !hung_up(&e) => return Err(handshake_error(e)),
+        sent => sent,
+    };
+    let mut reader =
+        FrameReader::with_limit(SharedStream(Arc::clone(&stream)), MAX_HANDSHAKE_FRAME);
     set_read_timeout(&stream, Some(HANDSHAKE_TIMEOUT))?;
     let first = match reader.read_msg::<ServerMsg>() {
         Ok(Some(m)) => m,
@@ -146,6 +148,8 @@ pub fn connect_tray(stream: Stream) -> Result<TrayConnection, TrayError> {
     // Only a refusal outranks a failed write.
     sent.map_err(handshake_error)?;
     set_read_timeout(&stream, None)?;
+    // Welcomed: the answer was read as a handshake frame, the rest under the server's cap.
+    reader.set_limit(MAX_SERVER_FRAME);
 
     let (in_tx, incoming) = unbounded();
     let (end_tx, read_end) = bounded(1);
@@ -237,7 +241,7 @@ fn read_loop(reader: &mut FrameReader<SharedStream>, incoming: &Sender<ServerMsg
 /// the reader).
 fn write_loop(stream: &Stream, outgoing: &Receiver<ClientMsg>) {
     for msg in outgoing {
-        if let Err(e) = write_msg(&mut &*stream, &msg) {
+        if let Err(e) = write_client_msg(&mut &*stream, &msg) {
             tracing::debug!(error = %e, "writing to the server failed");
             break;
         }

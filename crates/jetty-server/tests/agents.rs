@@ -167,10 +167,10 @@ fn terminal_env_has_id_and_hook_socket() {
     let h = Harness::start(None, Some("/run/jetty-test/hooks.sock"));
     // A profile's environment cannot override them.
     let mut launch = LaunchSpec::default();
-    launch.env = vec![
-        ("JETTY_TERMINAL_ID".into(), "bogus".into()),
-        ("JETTY_HOOK_SOCKET".into(), "/elsewhere".into()),
-    ];
+    launch.env = common::env_pairs(&[
+        ("JETTY_TERMINAL_ID", "bogus"),
+        ("JETTY_HOOK_SOCKET", "/elsewhere"),
+    ]);
     let mut c = h.server.connect_with(ClientOptions {
         launch: Some(launch),
         ..ClientOptions::default()
@@ -186,7 +186,7 @@ fn terminal_env_has_id_and_hook_socket() {
     // own environment has one (a server started inside a Jetty terminal).
     let h = Harness::start(None, None);
     let mut launch = LaunchSpec::default();
-    launch.env = vec![("JETTY_HOOK_SOCKET".into(), "/elsewhere".into())];
+    launch.env = common::env_pairs(&[("JETTY_HOOK_SOCKET", "/elsewhere")]);
     let mut c = h.server.connect_with(ClientOptions {
         launch: Some(launch),
         ..ClientOptions::default()
@@ -398,11 +398,11 @@ fn consent_request_held_until_terminal_shown() {
 
     // The answer reaches the host; an invalid adapter id is ignored.
     shown.send(&ClientMsg::Consent {
-        adapter: "Not Valid".into(),
+        adapter: jetty_protocol::WireText::cut("Not Valid"),
         choice: ConsentChoice::Add,
     });
     shown.send(&ClientMsg::Consent {
-        adapter: "claude-code".into(),
+        adapter: jetty_protocol::WireText::cut("claude-code"),
         choice: ConsentChoice::NotNow,
     });
     let cmd = h.wait_cmd("a consent", |c| matches!(c, AgentCmd::Consent { .. }));
@@ -487,10 +487,10 @@ fn profile_launch_gets_hook_settings() {
     );
 
     let mut spec = LaunchSpec::default();
-    spec.profile = "Claude Code here".into();
-    spec.command = vec!["true".into()];
-    spec.agent = Some("claude-code".into());
-    spec.env = vec![("JETTY_TERMINAL_ID".into(), "bogus".into())];
+    spec.profile = jetty_protocol::WireName::cut("Claude Code here");
+    spec.command = common::args(&["true"]);
+    spec.agent = Some(jetty_protocol::WireText::cut("claude-code"));
+    spec.env = common::env_pairs(&[("JETTY_TERMINAL_ID", "bogus")]);
     c.send(&ClientMsg::Launch {
         spec,
         place: LaunchPlace::NewTab,

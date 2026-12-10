@@ -84,7 +84,7 @@ fn url(row: u16, c0: u16, c1: u16) -> LinkView {
         row,
         c0,
         c1,
-        LinkTargetView::Url("https://a.example/x".into()),
+        LinkTargetView::Url(jetty_protocol::WireText::cut("https://a.example/x")),
     )
 }
 
@@ -516,7 +516,10 @@ fn pill_text_for_each_target() {
         pill_text(target, facts, Opener::Desktop, home)
     };
     assert_eq!(
-        plain(&LinkTargetView::Url("https://a.example/x".into()), None),
+        plain(
+            &LinkTargetView::Url(jetty_protocol::WireText::cut("https://a.example/x")),
+            None
+        ),
         pill("Open https://a.example/x", Some("https://a.example/x")),
         "a URL"
     );
@@ -527,12 +530,18 @@ fn pill_text_for_each_target() {
         "another file type"
     );
     assert_eq!(
-        plain(&LinkTargetView::RefusedScheme("ssh".into()), None),
+        plain(
+            &LinkTargetView::RefusedScheme(jetty_protocol::WireText::cut("ssh")),
+            None
+        ),
         pill("Jetty doesn't open ssh: links", None),
         "another scheme"
     );
     assert_eq!(
-        plain(&LinkTargetView::RefusedHost("box".into()), None),
+        plain(
+            &LinkTargetView::RefusedHost(jetty_protocol::WireText::cut("box")),
+            None
+        ),
         pill("File on box, not this computer", None),
         "another machine's file"
     );
@@ -540,16 +549,15 @@ fn pill_text_for_each_target() {
 
 #[test]
 fn pill_text_escapes_controls_and_bidi() {
-    let target = LinkTargetView::Url(
-        "https://a.example/\u{202E}x\x1b[2J\u{85}\u{2067}y\u{200E}\u{200F}\u{61C}\u{2028}\u{2029}z"
-            .into(),
-    );
+    let target = LinkTargetView::Url(WireText::cut(
+        "https://a.example/\u{202E}x\x1b[2J\u{85}\u{2067}y\u{200E}\u{200F}\u{61C}\u{2028}\u{2029}z",
+    ));
     let shown = "https://a.example/\u{FFFD}x\u{FFFD}[2J\u{FFFD}\u{FFFD}y\u{FFFD}\u{FFFD}\u{FFFD}\u{FFFD}\u{FFFD}z";
     assert_eq!(
         pill_text(&target, None, Opener::Desktop, None),
         pill(&format!("Open {shown}"), Some(shown))
     );
-    let host = LinkTargetView::RefusedHost("evil\u{202D}\u{7f}".into());
+    let host = LinkTargetView::RefusedHost(jetty_protocol::WireText::cut("evil\u{202D}\u{7f}"));
     assert_eq!(
         pill_text(&host, None, Opener::Desktop, None).text,
         "File on evil\u{FFFD}\u{FFFD}, not this computer"
@@ -617,7 +625,7 @@ fn a_text_file_pill_names_the_editor_plan_open_chose() {
     app.move_to(at(&app, 3, 2));
     let (a, _) = one_request(&app);
     let target = LinkTargetView::File {
-        path: "/home/u/a.rs".into(),
+        path: jetty_protocol::WireText::cut("/home/u/a.rs"),
         line: Some(4),
         col: None,
     };
@@ -783,7 +791,10 @@ fn launches(sent: &[ClientMsg]) -> Vec<(LaunchSpec, LaunchPlace)> {
 #[test]
 fn ctrl_click_on_a_url_opens_it() {
     let (mut app, _, desktop) = app_with(&[]);
-    hovering(&mut app, LinkTargetView::Url("https://a.example/x".into()));
+    hovering(
+        &mut app,
+        LinkTargetView::Url(jetty_protocol::WireText::cut("https://a.example/x")),
+    );
     app.take_sent();
     ctrl_click(&mut app, 5, 2);
     assert_eq!(
@@ -795,6 +806,23 @@ fn ctrl_click_on_a_url_opens_it() {
 }
 
 #[test]
+fn an_editor_argument_over_its_wire_cap_is_not_launched() {
+    // Helix takes `{file}:{line}:{col}` as one argument: a path just under the cap makes it longer than an argument
+    // may be. The launch is refused and says so; nothing is cut.
+    let path = format!("/{}", "a".repeat(jetty_protocol::MAX_ARG - 2));
+    let text = facts(FileKind::Text, "text/plain");
+    let (mut app, _, desktop) = app_with(&[(path.as_str(), Some(text))]);
+    app.editor_env.visual = Some("hx".into());
+    hovering(&mut app, file_target(&path, Some(42)));
+    app.take_sent();
+    ctrl_click(&mut app, 5, 2);
+    assert_eq!(launches(&app.take_sent()), []);
+    assert_eq!(opened(&desktop), []);
+    let (notice, _) = app.notice.expect("a notice");
+    assert!(notice.starts_with("Not launched: "), "{notice:?}");
+}
+
+#[test]
 fn ctrl_click_on_a_text_file_launches_the_editor_in_a_tab() {
     let text = facts(FileKind::Text, "text/plain");
     let (mut app, _, desktop) = app_with(&[("/r/src/pty.rs", Some(text))]);
@@ -803,7 +831,12 @@ fn ctrl_click_on_a_text_file_launches_the_editor_in_a_tab() {
     app.take_sent();
     ctrl_click(&mut app, 5, 2);
     let mut want = LaunchSpec::default();
-    want.command = vec!["nvim".into(), "+42".into(), "/r/src/pty.rs".into()];
+    want.command = [
+        WireText::cut("nvim"),
+        WireText::cut("+42"),
+        WireText::cut("/r/src/pty.rs"),
+    ]
+    .into();
     want.cwd = LaunchCwd::FromTerminal(term(1));
     assert_eq!(launches(&app.take_sent()), [(want, LaunchPlace::NewTab)]);
     assert_eq!(opened(&desktop), [], "the tab runs it, not the desktop");
@@ -883,8 +916,8 @@ fn ctrl_click_on_other_or_refused_does_nothing() {
     };
     for target in [
         file_target("/bin/x", None),
-        LinkTargetView::RefusedScheme("ssh".into()),
-        LinkTargetView::RefusedHost("box".into()),
+        LinkTargetView::RefusedScheme(jetty_protocol::WireText::cut("ssh")),
+        LinkTargetView::RefusedHost(jetty_protocol::WireText::cut("box")),
     ] {
         let (mut app, _, desktop) = app_with(&[("/bin/x", Some(other.clone()))]);
         app.terms.get_mut(&term(1)).expect("terminal 1").modes.mouse = MouseMode::Click;
@@ -903,7 +936,10 @@ fn ctrl_click_on_other_or_refused_does_nothing() {
 fn ctrl_click_on_a_link_is_not_reported() {
     let (mut app, _, desktop) = app_with(&[]);
     app.terms.get_mut(&term(1)).expect("terminal 1").modes.mouse = MouseMode::Drag;
-    hovering(&mut app, LinkTargetView::Url("https://a.example/x".into()));
+    hovering(
+        &mut app,
+        LinkTargetView::Url(jetty_protocol::WireText::cut("https://a.example/x")),
+    );
     app.take_sent();
     ctrl_click(&mut app, 5, 2);
     assert_eq!(reports(&app.take_sent()), [], "neither press nor release");
@@ -936,7 +972,10 @@ fn ctrl_click_on_a_link_is_not_reported() {
 fn ctrl_click_off_a_link_is_reported() {
     let (mut app, _, desktop) = app_with(&[]);
     app.terms.get_mut(&term(1)).expect("terminal 1").modes.mouse = MouseMode::Drag;
-    hovering(&mut app, LinkTargetView::Url("https://a.example/x".into()));
+    hovering(
+        &mut app,
+        LinkTargetView::Url(jetty_protocol::WireText::cut("https://a.example/x")),
+    );
     // Off the link: the pointer leaves it, and its cell has no link.
     app.move_to(at(&app, 20, 2));
     let (id, _) = one_request(&app);
@@ -959,7 +998,10 @@ fn shift_click_is_unchanged() {
     for mods in [Modifiers::SHIFT, Modifiers::SHIFT | Modifiers::CTRL] {
         let (mut app, _, desktop) = app_with(&[]);
         app.terms.get_mut(&term(1)).expect("terminal 1").modes.mouse = MouseMode::Drag;
-        hovering(&mut app, LinkTargetView::Url("https://a.example/x".into()));
+        hovering(
+            &mut app,
+            LinkTargetView::Url(jetty_protocol::WireText::cut("https://a.example/x")),
+        );
         app.take_sent();
         let here = at(&app, 5, 2);
         app.press_button_with(here, PointerButton::Primary, mods);
@@ -976,7 +1018,10 @@ fn shift_click_is_unchanged() {
 fn a_failed_open_shows_a_notice() {
     let (mut app, _, desktop) = app_with(&[]);
     *desktop.fail.lock().expect("fail lock") = Some("no browser".into());
-    hovering(&mut app, LinkTargetView::Url("https://a.example/x".into()));
+    hovering(
+        &mut app,
+        LinkTargetView::Url(jetty_protocol::WireText::cut("https://a.example/x")),
+    );
     ctrl_click(&mut app, 5, 2);
     assert_eq!(
         app.notice.map(|(text, _)| text),
@@ -1023,7 +1068,7 @@ fn the_failure_notice_escapes_what_it_shows() {
     *desktop.fail.lock().expect("fail lock") = Some("bad\u{1b}[2J".into());
     hovering(
         &mut app,
-        LinkTargetView::Url("https://a.example/\u{202e}x".into()),
+        LinkTargetView::Url(jetty_protocol::WireText::cut("https://a.example/\u{202e}x")),
     );
     ctrl_click(&mut app, 5, 2);
     assert_eq!(
@@ -1038,7 +1083,10 @@ fn a_ctrl_click_on_a_link_ends_a_click_count() {
     let t = next(&app);
     // A click on the link's cell just before.
     assert_eq!(app.clicks.press(t, p(5, 2)), 1);
-    hovering(&mut app, LinkTargetView::Url("https://a.example/x".into()));
+    hovering(
+        &mut app,
+        LinkTargetView::Url(jetty_protocol::WireText::cut("https://a.example/x")),
+    );
     ctrl_click(&mut app, 5, 2);
     assert_eq!(
         app.clicks.press(t, p(5, 2)),
@@ -1216,7 +1264,10 @@ fn an_editor_still_opens_a_script() {
     ctrl_click(&mut app, 5, 2);
     let launched = launches(&app.take_sent());
     assert_eq!(launched.len(), 1);
-    assert_eq!(launched[0].0.command, ["nvim", "/r/run.sh"]);
+    assert_eq!(
+        launched[0].0.command,
+        [WireText::cut("nvim"), WireText::cut("/r/run.sh")]
+    );
     assert_eq!(opened(&desktop), []);
     assert_eq!(app.notice, None);
 }
@@ -1225,7 +1276,10 @@ fn an_editor_still_opens_a_script() {
 fn focus_lost_after_a_consumed_press_forgets_it() {
     let (mut app, _, _) = app_with(&[]);
     app.terms.get_mut(&term(1)).expect("terminal 1").modes.mouse = MouseMode::Click;
-    hovering(&mut app, LinkTargetView::Url("https://a.example/x".into()));
+    hovering(
+        &mut app,
+        LinkTargetView::Url(jetty_protocol::WireText::cut("https://a.example/x")),
+    );
     app.press_button_with(at(&app, 5, 2), PointerButton::Primary, Modifiers::CTRL);
     assert!(app.link_press, "the press was Jetty's");
     app.feed(vec![egui::Event::WindowFocused(false)]);

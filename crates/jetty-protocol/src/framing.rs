@@ -2,10 +2,18 @@
 //!
 //! Errors are reported as [`io::Error`]: `InvalidData` for oversized frames and undecodable
 //! bodies (the postcard error is kept as the source), `UnexpectedEof` for a stream that ends
-//! inside a frame.
+//! inside a frame. A body that decodes only as far as a capped value over its cap is a cap refusal, told apart from a
+//! malformed body by [`cap_refusal`]; either way the whole frame is consumed, so the next message reads in step.
+//!
+//! Frame caps go by direction: a client writes with [`write_client_msg`] (within [`MAX_CLIENT_FRAME`]), the server
+//! with [`write_msg`] (within [`MAX_SERVER_FRAME`]), and a reader reads within the limit its owner sets
+//! ([`FrameReader::with_limit`]): [`MAX_HANDSHAKE_FRAME`] until the handshake is done, then the direction's cap.
 
-use crate::caps::MAX_FRAME;
-use serde::{Serialize, de::DeserializeOwned};
+use crate::caps::{MAX_CLIENT_FRAME, MAX_HANDSHAKE_FRAME, MAX_SERVER_FRAME};
+use crate::{CapError, ClientMsg, capped};
+use serde::de::{self, DeserializeOwned, Deserializer, Visitor};
+use serde::{Serialize, forward_to_deserialize_any};
+use std::fmt;
 use std::io::{self, Read, Write};
 
 const HEADER: usize = 4;
@@ -18,27 +26,135 @@ fn invalid(msg: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> io::Erro
     io::Error::new(io::ErrorKind::InvalidData, msg)
 }
 
-/// Writes one frame (length prefix + postcard body) with a single `write_all`, then flushes.
+// The handshake's cap is the smallest: a handshake frame fits either direction's cap.
+const _: () =
+    assert!(MAX_HANDSHAKE_FRAME <= MAX_CLIENT_FRAME && MAX_CLIENT_FRAME <= MAX_SERVER_FRAME);
+// Every cap fits the 4-byte length.
+const _: () = assert!(MAX_SERVER_FRAME <= u32::MAX as usize);
+
+/// Writes one frame (length prefix + postcard body) with a single `write_all`, then flushes: what the server
+/// writes, within [`MAX_SERVER_FRAME`], the largest frame either direction carries.
 ///
 /// # Errors
-/// `InvalidData` if the message cannot be encoded or its body exceeds `MAX_FRAME`; otherwise
-/// any error from the writer.
+/// `InvalidData` if the message cannot be encoded or its body exceeds [`MAX_SERVER_FRAME`], and nothing is
+/// written; otherwise any error from the writer.
 pub fn write_msg<W: Write, T: Serialize>(w: &mut W, msg: &T) -> io::Result<()> {
+    write_frame(w, msg, MAX_SERVER_FRAME)
+}
+
+/// Writes one client message as [`write_msg`] does, within [`MAX_CLIENT_FRAME`]: what a client writes, so a message
+/// the server would drop the connection for is refused here instead.
+///
+/// # Errors
+/// `InvalidData` if the message cannot be encoded or its body exceeds [`MAX_CLIENT_FRAME`], and nothing is
+/// written; otherwise any error from the writer.
+pub fn write_client_msg<W: Write>(w: &mut W, msg: &ClientMsg) -> io::Result<()> {
+    write_frame(w, msg, MAX_CLIENT_FRAME)
+}
+
+/// [`write_msg`] within `limit` bytes of body.
+fn write_frame<W: Write, T: Serialize>(w: &mut W, msg: &T, limit: usize) -> io::Result<()> {
     let mut frame = postcard::to_extend(msg, vec![0u8; HEADER]).map_err(invalid)?;
     let body = frame.len() - HEADER;
-    if body > MAX_FRAME {
-        return Err(invalid(format!("frame of {body} bytes exceeds limit")));
+    if body > limit {
+        return Err(invalid(format!(
+            "frame of {body} bytes exceeds limit of {limit}"
+        )));
     }
-    // `body <= MAX_FRAME` (64 MiB), so it always fits in a u32.
+    // Every cap is within `u32::MAX` (asserted above); a larger `limit` is refused here, not wrapped.
     let len = u32::try_from(body).map_err(|_| invalid("frame too large"))?;
     frame[..HEADER].copy_from_slice(&len.to_le_bytes());
     w.write_all(&frame)?;
     w.flush()
 }
 
+/// A frame whose body a capped value refused while it decoded: the message it named (its variant, when the frame's
+/// type is an enum) and the refusal. Carried inside an `InvalidData` [`io::Error`]; [`cap_refusal`] finds it.
+#[derive(Debug)]
+struct CapRefusal {
+    message: Option<&'static str>,
+    cap: CapError,
+}
+
+impl fmt::Display for CapRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.message {
+            Some(message) => write!(f, "{message}: {}", self.cap),
+            None => write!(f, "{}", self.cap),
+        }
+    }
+}
+
+impl std::error::Error for CapRefusal {}
+
+/// The cap refusal `e` reports, when [`FrameReader::read_msg`] failed because a capped value in the frame was over
+/// its cap: the frame was well formed up to it, so a reader may answer it and read on. `None` for any other error,
+/// a malformed body included.
+#[must_use]
+pub fn cap_refusal(e: &io::Error) -> Option<&CapError> {
+    e.get_ref()?
+        .downcast_ref::<CapRefusal>()
+        .map(|refusal| &refusal.cap)
+}
+
+/// The name of the message `body` begins with, for a frame of `T`: the variant its leading index names when `T` is an
+/// enum (postcard writes the index first, as a varint), from the variant list serde's derive gives `T`.
+fn message_name<T: DeserializeOwned>(body: &[u8]) -> Option<&'static str> {
+    let (index, _) = postcard::take_from_bytes::<u32>(body).ok()?;
+    let Err(Variants(variants)) = T::deserialize(VariantNames) else {
+        return None;
+    };
+    variants.get(usize::try_from(index).ok()?).copied()
+}
+
+/// A deserializer that holds no data: it stops an enum's `Deserialize` at its first call, `deserialize_enum`, and
+/// returns the variant names serde's derive passes there, in variant-index order.
+struct VariantNames;
+
+/// The variant names [`VariantNames`] stopped with; empty for a type that is not an enum.
+#[derive(Debug)]
+struct Variants(&'static [&'static str]);
+
+impl fmt::Display for Variants {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} variants", self.0.len())
+    }
+}
+
+impl std::error::Error for Variants {}
+
+impl de::Error for Variants {
+    fn custom<M: fmt::Display>(_: M) -> Self {
+        Self(&[])
+    }
+}
+
+impl<'de> Deserializer<'de> for VariantNames {
+    type Error = Variants;
+
+    fn deserialize_any<V: Visitor<'de>>(self, _: V) -> Result<V::Value, Variants> {
+        Err(Variants(&[]))
+    }
+
+    fn deserialize_enum<V: Visitor<'de>>(
+        self,
+        _name: &'static str,
+        variants: &'static [&'static str],
+        _: V,
+    ) -> Result<V::Value, Variants> {
+        Err(Variants(variants))
+    }
+
+    forward_to_deserialize_any! {
+        bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string bytes byte_buf option unit
+        unit_struct newtype_struct seq tuple tuple_struct map struct identifier ignored_any
+    }
+}
+
 /// Reassembles frames from a byte stream that may split or merge them arbitrarily.
 ///
-/// The internal buffer is reused across frames and grows only to the largest frame seen.
+/// The internal buffer is reused across frames and grows only to the largest frame seen, which is at most the
+/// reader's limit.
 #[derive(Debug)]
 pub struct FrameReader<R> {
     inner: R,
@@ -47,17 +163,30 @@ pub struct FrameReader<R> {
     pos: usize,
     /// End of valid bytes in `buf`.
     filled: usize,
+    /// Largest frame body read.
+    limit: usize,
 }
 
 impl<R: Read> FrameReader<R> {
-    /// Wraps `inner`.
+    /// Wraps `inner`, reading frames up to [`MAX_SERVER_FRAME`], the largest either direction carries.
     pub fn new(inner: R) -> Self {
+        Self::with_limit(inner, MAX_SERVER_FRAME)
+    }
+
+    /// Wraps `inner`, reading frames up to `limit` bytes: [`MAX_HANDSHAKE_FRAME`] while the handshake runs.
+    pub fn with_limit(inner: R, limit: usize) -> Self {
         Self {
             inner,
             buf: vec![0; INITIAL_CAP],
             pos: 0,
             filled: 0,
+            limit,
         }
+    }
+
+    /// Reads later frames up to `limit` bytes: the direction's cap once the handshake is done.
+    pub fn set_limit(&mut self, limit: usize) {
+        self.limit = limit;
     }
 
     /// The underlying reader.
@@ -69,7 +198,8 @@ impl<R: Read> FrameReader<R> {
     ///
     /// # Errors
     /// `UnexpectedEof` on EOF mid-frame; `InvalidData` if the length prefix exceeds
-    /// `MAX_FRAME` (checked before any allocation) or the body does not decode as `T`;
+    /// the reader's limit (checked before any allocation) or the body does not decode as `T`
+    /// ([`cap_refusal`] tells a capped value over its cap from a malformed body; the frame is consumed either way);
     /// otherwise any error from the reader.
     pub fn read_msg<T: DeserializeOwned>(&mut self) -> io::Result<Option<T>> {
         if !self.fill(HEADER)? {
@@ -77,17 +207,29 @@ impl<R: Read> FrameReader<R> {
         }
         let h = &self.buf[self.pos..self.pos + HEADER];
         let len = u32::from_le_bytes([h[0], h[1], h[2], h[3]]) as usize;
-        if len > MAX_FRAME {
-            return Err(invalid(format!("frame of {len} bytes exceeds limit")));
+        if len > self.limit {
+            return Err(invalid(format!(
+                "frame of {len} bytes exceeds limit of {}",
+                self.limit
+            )));
         }
         if !self.fill(HEADER + len)? {
             return Err(io::ErrorKind::UnexpectedEof.into());
         }
         let body = &self.buf[self.pos + HEADER..self.pos + HEADER + len];
-        let msg = match postcard::take_from_bytes::<T>(body) {
+        capped::clear_refusal();
+        let decoded = postcard::take_from_bytes::<T>(body);
+        let refused = capped::take_refusal();
+        let msg = match decoded {
             Ok((msg, [])) => Ok(msg),
             Ok(_) => Err(invalid("trailing bytes after message")),
-            Err(e) => Err(invalid(e)),
+            Err(e) => Err(match refused {
+                Some(cap) => invalid(CapRefusal {
+                    message: message_name::<T>(body),
+                    cap,
+                }),
+                None => invalid(e),
+            }),
         };
         self.pos += HEADER + len;
         if self.pos == self.filled {
@@ -125,110 +267,4 @@ impl<R: Read> FrameReader<R> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::messages::ClientMsg;
-
-    /// Returns at most `chunk` bytes per read.
-    struct Chunked {
-        data: Vec<u8>,
-        at: usize,
-        chunk: usize,
-    }
-
-    impl Read for Chunked {
-        fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
-            let k = self.chunk.min(out.len()).min(self.data.len() - self.at);
-            out[..k].copy_from_slice(&self.data[self.at..self.at + k]);
-            self.at += k;
-            Ok(k)
-        }
-    }
-
-    fn reader(data: Vec<u8>, chunk: usize) -> FrameReader<Chunked> {
-        FrameReader::new(Chunked { data, at: 0, chunk })
-    }
-
-    fn input(n: u8) -> ClientMsg {
-        ClientMsg::Input {
-            term: crate::TerminalId(7),
-            bytes: vec![n; 300],
-        }
-    }
-
-    fn framed(msgs: &[ClientMsg]) -> Vec<u8> {
-        let mut out = Vec::new();
-        for m in msgs {
-            write_msg(&mut out, m).unwrap();
-        }
-        out
-    }
-
-    #[test]
-    fn reads_frames_split_across_reads() {
-        let mut r = reader(framed(&[input(1), input(2)]), 1);
-        assert_eq!(r.read_msg::<ClientMsg>().unwrap(), Some(input(1)));
-        assert_eq!(r.read_msg::<ClientMsg>().unwrap(), Some(input(2)));
-        assert_eq!(r.read_msg::<ClientMsg>().unwrap(), None);
-    }
-
-    #[test]
-    fn two_frames_in_one_read_both_returned() {
-        let mut r = reader(framed(&[input(1), input(2)]), usize::MAX);
-        assert_eq!(r.read_msg::<ClientMsg>().unwrap(), Some(input(1)));
-        assert_eq!(r.read_msg::<ClientMsg>().unwrap(), Some(input(2)));
-        assert_eq!(r.read_msg::<ClientMsg>().unwrap(), None);
-    }
-
-    #[test]
-    fn eof_mid_frame_is_error() {
-        let mut data = framed(&[input(1)]);
-        data.truncate(data.len() - 1);
-        let err = reader(data, 16).read_msg::<ClientMsg>().unwrap_err();
-        assert_eq!(err.kind(), io::ErrorKind::UnexpectedEof);
-        // Also mid-header.
-        let err = reader(vec![1, 0], 16).read_msg::<ClientMsg>().unwrap_err();
-        assert_eq!(err.kind(), io::ErrorKind::UnexpectedEof);
-    }
-
-    #[test]
-    fn oversized_length_rejected() {
-        let len = u32::try_from(MAX_FRAME + 1).unwrap();
-        let mut r = reader(len.to_le_bytes().to_vec(), 16);
-        let err = r.read_msg::<ClientMsg>().unwrap_err();
-        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
-        assert!(
-            r.buf.len() <= INITIAL_CAP,
-            "must not allocate for the claimed size"
-        );
-    }
-
-    #[test]
-    fn frame_larger_than_initial_buffer_roundtrips() {
-        let big = ClientMsg::Input {
-            term: crate::TerminalId(1),
-            bytes: vec![9; 3 * INITIAL_CAP],
-        };
-        let mut r = reader(framed(&[big.clone(), input(1)]), 1000);
-        assert_eq!(r.read_msg::<ClientMsg>().unwrap(), Some(big));
-        assert_eq!(r.read_msg::<ClientMsg>().unwrap(), Some(input(1)));
-    }
-
-    #[test]
-    fn undecodable_body_is_invalid_data() {
-        let mut data = 1u32.to_le_bytes().to_vec();
-        data.push(0xff);
-        let err = reader(data, 16).read_msg::<ClientMsg>().unwrap_err();
-        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
-    }
-
-    #[test]
-    fn write_rejects_oversized_body() {
-        let big = ClientMsg::Paste {
-            term: crate::TerminalId(1),
-            text: "x".repeat(MAX_FRAME + 1),
-        };
-        let err = write_msg(&mut Vec::new(), &big).unwrap_err();
-        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
-    }
-}
+mod tests;

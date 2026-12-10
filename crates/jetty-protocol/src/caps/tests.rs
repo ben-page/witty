@@ -22,7 +22,7 @@ fn validate_accepts_new_messages() {
         ClientMsg::Attach {
             to: AttachTo::NewWorkspace {
                 cwd_from: Some(crate::TerminalId(3)),
-                name: Some("w".repeat(256)),
+                name: Some(crate::WireName::try_new("w".repeat(256)).expect("at the cap")),
             },
             launch: None,
             env: Box::default(),
@@ -48,46 +48,20 @@ fn validate_accepts_new_messages() {
 }
 
 #[test]
-fn workspace_rename_cap_enforced() {
-    use crate::{AttachTo, WorkspaceId};
-    let rename = |n: usize| ClientMsg::RenameWorkspace {
-        workspace: WorkspaceId(1),
-        name: "\u{e9}".repeat(n),
-    };
-    assert!(validate_client_msg(&rename(256)).is_ok());
-    assert!(validate_client_msg(&rename(257)).is_err());
-    // A new workspace's name, by attach or by switch, has the same cap.
-    let new = |n: usize| AttachTo::NewWorkspace {
-        cwd_from: None,
-        name: Some("\u{e9}".repeat(n)),
-    };
-    let attach = |n: usize| ClientMsg::Attach {
-        to: new(n),
-        launch: None,
-        env: Box::default(),
-    };
-    let switch = |n: usize| ClientMsg::SwitchWorkspace {
-        to: new(n),
-        launch: None,
-    };
-    assert!(validate_client_msg(&attach(256)).is_ok());
-    assert!(validate_client_msg(&attach(257)).is_err());
-    assert!(validate_client_msg(&switch(256)).is_ok());
-    assert!(validate_client_msg(&switch(257)).is_err());
-}
-
-#[test]
 fn switch_workspace_launch_is_validated() {
     use crate::AttachTo;
     let spec = LaunchSpec {
-        profile: "p".repeat(257),
+        profile: crate::WireName::cut("p\0"),
         ..LaunchSpec::default()
     };
     let msg = ClientMsg::SwitchWorkspace {
         to: AttachTo::Default,
         launch: Some(spec),
     };
-    assert!(validate_client_msg(&msg).is_err());
+    assert_eq!(
+        validate_client_msg(&msg),
+        Err(CapError::BadText { field: "profile" })
+    );
 }
 
 #[test]
@@ -98,16 +72,6 @@ fn validate_rejects_oversized() {
         rows: 10,
     };
     assert!(validate_client_msg(&resize).is_err());
-    let input = ClientMsg::Input {
-        term: term(),
-        bytes: vec![0; 2 * 1024 * 1024],
-    };
-    assert!(validate_client_msg(&input).is_err());
-    let paste = ClientMsg::Paste {
-        term: term(),
-        text: "x".repeat(11 * 1024 * 1024),
-    };
-    assert!(validate_client_msg(&paste).is_err());
 }
 
 fn key_msg(event: crate::KeyEvent) -> ClientMsg {
@@ -115,25 +79,6 @@ fn key_msg(event: crate::KeyEvent) -> ClientMsg {
         term: term(),
         event,
     }
-}
-
-fn key_with_text(len: usize) -> ClientMsg {
-    let mut event = crate::KeyEvent::new(crate::KeyCode::Char('a'), crate::KeyKind::Press);
-    event.text = "x".repeat(len);
-    key_msg(event)
-}
-
-#[test]
-fn key_text_over_the_cap_is_refused() {
-    assert!(validate_client_msg(&key_with_text(MAX_KEY_TEXT)).is_ok());
-    assert_eq!(
-        validate_client_msg(&key_with_text(MAX_KEY_TEXT + 1)),
-        Err(CapError::TooLarge {
-            field: "key text",
-            limit: MAX_KEY_TEXT,
-            actual: MAX_KEY_TEXT + 1
-        })
-    );
 }
 
 #[test]
@@ -148,52 +93,6 @@ fn f_key_out_of_range_is_refused() {
     assert!(validate_client_msg(&f(35)).is_ok());
     assert!(validate_client_msg(&f(0)).is_err());
     assert!(validate_client_msg(&f(36)).is_err());
-}
-
-#[test]
-fn text_over_max_input_is_refused() {
-    let text = |len| ClientMsg::Text {
-        term: term(),
-        text: "x".repeat(len),
-    };
-    assert!(validate_client_msg(&text(MAX_INPUT)).is_ok());
-    assert!(validate_client_msg(&text(MAX_INPUT + 1)).is_err());
-}
-
-#[test]
-fn word_chars_over_the_cap_is_refused() {
-    let span = |len| ClientMsg::Span {
-        term: term(),
-        request: 1,
-        at: crate::Pos::default(),
-        kind: crate::SpanKind::Word,
-        word_chars: "x".repeat(len),
-    };
-    assert!(validate_client_msg(&span(MAX_WORD_CHARS)).is_ok());
-    assert!(validate_client_msg(&span(MAX_WORD_CHARS + 1)).is_err());
-}
-
-#[test]
-fn search_pattern_over_the_cap_is_refused() {
-    let search = |len| ClientMsg::Search {
-        term: term(),
-        request: 1,
-        query: crate::SearchQuery::new("x".repeat(len), crate::Pos::default()),
-    };
-    assert!(validate_client_msg(&search(MAX_SEARCH_PATTERN)).is_ok());
-    assert!(validate_client_msg(&search(MAX_SEARCH_PATTERN + 1)).is_err());
-}
-
-#[test]
-fn validate_rejects_long_visible_search_pattern() {
-    let search = |len| ClientMsg::SearchVisible {
-        term: term(),
-        request: 1,
-        query: crate::SearchQuery::new("x".repeat(len), crate::Pos::default()),
-        within: crate::PosRange::default(),
-    };
-    assert!(validate_client_msg(&search(MAX_SEARCH_PATTERN)).is_ok());
-    assert!(validate_client_msg(&search(MAX_SEARCH_PATTERN + 1)).is_err());
 }
 
 #[test]
@@ -260,24 +159,6 @@ fn validate_accepts_limits_and_rejects_the_rest() {
     assert!(ok(10, 0).is_err());
     assert!(ok(MAX_DIM + 1, 10).is_err());
 
-    let title = |n| {
-        validate_client_msg(&ClientMsg::RenameTab {
-            tab: crate::TabId(1),
-            title: Some("é".repeat(n)),
-        })
-    };
-    assert!(title(MAX_TITLE).is_ok());
-    assert!(title(MAX_TITLE + 1).is_err());
-
-    let hello = |n| {
-        validate_client_msg(&ClientMsg::Hello {
-            proto: 1,
-            client_version: "v".repeat(n),
-        })
-    };
-    assert!(hello(64).is_ok());
-    assert!(hello(65).is_err());
-
     assert!(validate_client_msg(&ClientMsg::Pace { refresh_hz: 0.0 }).is_err());
     assert!(
         validate_client_msg(&ClientMsg::Pace {
@@ -304,14 +185,21 @@ fn validate_accepts_limits_and_rejects_the_rest() {
     assert!(ratio(f32::INFINITY).is_err());
 }
 
+/// `n` copies of `s` as capped texts.
+fn texts<const MAX: usize>(s: &str, n: usize) -> Vec<crate::WireText<MAX>> {
+    vec![crate::WireText::try_new(s).expect("within the cap"); n]
+}
+
+/// A launch with every list full and every text at its cap: the most bytes a `LaunchSpec` holds.
 fn spec_at_limits() -> crate::LaunchSpec {
+    let arg = || crate::WireText::try_new("a".repeat(MAX_ARG)).expect("at the cap");
     crate::LaunchSpec {
-        profile: "p".repeat(MAX_TITLE),
-        command: vec!["a".repeat(MAX_ARG); MAX_ARGS],
-        cwd: crate::LaunchCwd::Path("/".repeat(MAX_ARG)),
-        env: vec![("K".repeat(MAX_ARG), "v".repeat(MAX_ARG)); MAX_ENV],
+        profile: crate::WireName::try_new("🦀".repeat(MAX_TITLE)).expect("at the cap"),
+        command: crate::WireVec::try_new(vec![arg(); MAX_ARGS]).expect("at the cap"),
+        cwd: crate::LaunchCwd::Path(crate::WirePath::new("/".repeat(MAX_ARG)).expect("at the cap")),
+        env: crate::WireVec::try_new(vec![(arg(), arg()); MAX_ENV]).expect("at the cap"),
         shell_integration: true,
-        agent: Some("a".repeat(MAX_AGENT_ID)),
+        agent: Some(crate::WireText::try_new("a".repeat(MAX_AGENT_ID)).expect("at the cap")),
     }
 }
 
@@ -333,73 +221,56 @@ fn attach(spec: crate::LaunchSpec) -> ClientMsg {
 type Hurt = Box<dyn Fn(&mut crate::LaunchSpec)>;
 
 #[test]
-fn launch_caps_reject_hostile_specs() {
+fn launch_content_rules_reject_hostile_specs() {
+    let pair = |k: &str, v: &str| {
+        crate::WireVec::try_new(vec![(
+            crate::WireText::try_new(k).expect("short"),
+            crate::WireText::try_new(v).expect("short"),
+        )])
+        .expect("one pair")
+    };
     let hostile: Vec<(&str, Hurt)> = vec![
         (
-            "257 args",
-            Box::new(|s| s.command = vec!["a".into(); MAX_ARGS + 1]),
+            "NUL arg",
+            Box::new(|s| s.command = crate::WireVec::try_new(texts("a\0b", 1)).expect("one")),
         ),
-        (
-            "long arg",
-            Box::new(|s| s.command = vec!["a".repeat(MAX_ARG + 1)]),
-        ),
-        ("NUL arg", Box::new(|s| s.command = vec!["a\0b".into()])),
         (
             "env key with =",
-            Box::new(|s| s.env = vec![("A=B".into(), "v".into())]),
+            Box::new(move |s| s.env = pair("A=B", "v")),
+        ),
+        ("empty env key", Box::new(move |s| s.env = pair("", "v"))),
+        ("NUL env value", Box::new(move |s| s.env = pair("K", "v\0"))),
+        ("NUL env key", Box::new(move |s| s.env = pair("K\0", "v"))),
+        (
+            "NUL profile",
+            Box::new(|s| s.profile = crate::WireName::cut("p\0")),
         ),
         (
-            "empty env key",
-            Box::new(|s| s.env = vec![(String::new(), "v".into())]),
+            "NUL agent",
+            Box::new(|s| s.agent = Some(crate::WireText::try_new("a\0").expect("short"))),
         ),
-        (
-            "257 env pairs",
-            Box::new(|s| s.env = vec![("A".into(), "b".into()); MAX_ENV + 1]),
-        ),
-        (
-            "long env key",
-            Box::new(|s| s.env = vec![("K".repeat(MAX_ARG + 1), "v".into())]),
-        ),
-        (
-            "long env value",
-            Box::new(|s| s.env = vec![("K".into(), "v".repeat(MAX_ARG + 1))]),
-        ),
-        (
-            "NUL env value",
-            Box::new(|s| s.env = vec![("K".into(), "v\0".into())]),
-        ),
-        (
-            "NUL env key",
-            Box::new(|s| s.env = vec![("K\0".into(), "v".into())]),
-        ),
-        (
-            "long profile",
-            Box::new(|s| s.profile = "p".repeat(MAX_TITLE + 1)),
-        ),
-        ("NUL profile", Box::new(|s| s.profile = "p\0".into())),
-        (
-            "long agent",
-            Box::new(|s| s.agent = Some("a".repeat(MAX_AGENT_ID + 1))),
-        ),
-        ("NUL agent", Box::new(|s| s.agent = Some("a\0".into()))),
         (
             "NUL path",
-            Box::new(|s| s.cwd = crate::LaunchCwd::Path("/a\0".into())),
-        ),
-        (
-            "long path",
-            Box::new(|s| s.cwd = crate::LaunchCwd::Path("/".repeat(MAX_ARG + 1))),
+            Box::new(|s| {
+                s.cwd = crate::LaunchCwd::Path(crate::WirePath::new("/a\0").expect("short"));
+            }),
         ),
     ];
     for (name, hurt) in &hostile {
         let mut spec = crate::LaunchSpec::default();
         hurt(&mut spec);
         assert!(
-            validate_client_msg(&launch(spec.clone())).is_err(),
+            matches!(
+                validate_client_msg(&launch(spec.clone())),
+                Err(CapError::BadText { .. })
+            ),
             "Launch: {name}"
         );
         assert!(
-            validate_client_msg(&attach(spec)).is_err(),
+            matches!(
+                validate_client_msg(&attach(spec)),
+                Err(CapError::BadText { .. })
+            ),
             "Attach: {name}"
         );
     }
@@ -412,7 +283,7 @@ fn launch_caps_reject_hostile_specs() {
 fn a_terminal_profile_with_a_nul_is_refused() {
     let view = |profile: &'static str| {
         let t = crate::TerminalView {
-            profile: Some(profile.into()),
+            profile: Some(crate::WireName::cut(profile)),
             ..Default::default()
         };
         validate_server_msg(&ServerMsg::Workspace(crate::WorkspaceView {
@@ -425,15 +296,15 @@ fn a_terminal_profile_with_a_nul_is_refused() {
 }
 
 #[test]
-fn adapter_id_cap_enforced_on_client_consent() {
-    let consent = |n| {
+fn a_consent_adapter_with_a_nul_is_refused() {
+    let consent = |adapter: &str| {
         validate_client_msg(&ClientMsg::Consent {
-            adapter: "a".repeat(n),
+            adapter: crate::WireText::try_new(adapter).expect("within the cap"),
             choice: crate::ConsentChoice::Add,
         })
     };
-    assert!(consent(MAX_AGENT_ID).is_ok());
-    assert!(consent(MAX_AGENT_ID + 1).is_err());
+    assert!(consent(&"a".repeat(MAX_AGENT_ID)).is_ok());
+    assert_eq!(consent("a\0"), Err(CapError::BadText { field: "adapter" }));
 }
 
 #[test]
@@ -448,48 +319,19 @@ fn reopen_launch_is_validated_like_launch() {
     assert!(reopen(None).is_ok());
     assert!(reopen(Some(spec_at_limits())).is_ok());
     let bad = crate::LaunchSpec {
-        command: vec!["a\0b".into()],
+        command: crate::WireVec::try_new(texts("a\0b", 1)).expect("one"),
         ..Default::default()
     };
     assert!(reopen(Some(bad)).is_err());
-    let long = crate::LaunchSpec {
-        profile: "p".repeat(MAX_TITLE + 1),
-        ..Default::default()
-    };
-    assert!(reopen(Some(long)).is_err());
-}
-
-fn token_msgs(token: String) -> [ClientMsg; 4] {
-    [
-        ClientMsg::Attach {
-            to: crate::AttachTo::Handoff {
-                request: crate::HandoffRequest::Raise,
-                activation_token: Some(token.clone()),
-            },
-            launch: None,
-            env: Box::default(),
-        },
-        ClientMsg::Reveal {
-            term: term(),
-            activation_token: Some(token.clone()),
-        },
-        ClientMsg::RaiseWorkspace {
-            workspace: crate::WorkspaceId(7),
-            activation_token: Some(token.clone()),
-        },
-        ClientMsg::ShowOverview {
-            activation_token: Some(token),
-            request: crate::OverviewRequest::Show,
-        },
-    ]
 }
 
 /// An `Attach` whose `env` holds `value` in each of its four variables, one at a time, with the
 /// variable's name.
 fn env_attaches(value: &str) -> Vec<(&'static str, ClientMsg)> {
-    let with = |set: fn(&mut ClientEnv, String)| {
+    let value = crate::WireText::try_new(value).expect("within the cap");
+    let with = |set: fn(&mut ClientEnv, crate::WireText<MAX_ARG>)| {
         let mut env = ClientEnv::default();
-        set(&mut env, value.to_owned());
+        set(&mut env, value.clone());
         ClientMsg::Attach {
             to: crate::AttachTo::Default,
             launch: None,
@@ -518,16 +360,6 @@ fn client_env_accepts_none_and_values_up_to_the_cap() {
 }
 
 #[test]
-fn client_env_values_over_the_cap_are_refused() {
-    for (field, msg) in env_attaches(&"a".repeat(MAX_ARG + 1)) {
-        assert!(
-            matches!(validate_client_msg(&msg), Err(CapError::TooLarge { .. })),
-            "{field}"
-        );
-    }
-}
-
-#[test]
 fn client_env_empty_values_are_refused() {
     for (field, msg) in env_attaches("") {
         assert!(
@@ -545,46 +377,10 @@ fn client_env_values_with_a_nul_are_refused() {
             "{field}"
         );
     }
-}
-
-#[test]
-fn activation_token_cap_and_charset() {
-    for m in token_msgs("a".repeat(MAX_ACTIVATION_TOKEN)) {
-        assert!(validate_client_msg(&m).is_ok(), "{m:?}");
-    }
-    for bad in [
-        "a".repeat(MAX_ACTIVATION_TOKEN + 1),
-        "a b".into(),
-        "a\nb".into(),
-        "caf\u{e9}".into(),
-    ] {
-        for m in token_msgs(bad) {
-            assert!(validate_client_msg(&m).is_err(), "{m:?}");
-        }
-    }
-    let raise = |t: &'static str| ServerMsg::Raise {
-        activation_token: Some(t.into()),
-    };
-    assert!(validate_server_msg(&raise("a")).is_ok());
-    assert!(validate_server_msg(&raise("a b")).is_err());
-    assert!(validate_server_msg(&raise("a\n")).is_err());
-    assert!(valid_activation_token(
-        &"~!".repeat(MAX_ACTIVATION_TOKEN / 2)
-    ));
-    for bad in [
-        "a".repeat(MAX_ACTIVATION_TOKEN + 1),
-        "a b".into(),
-        "\x7f".into(),
-        "caf\u{e9}".into(),
-    ] {
-        assert!(!valid_activation_token(&bad), "{bad:?}");
-    }
-    assert!(
-        validate_server_msg(&ServerMsg::Raise {
-            activation_token: None
-        })
-        .is_ok()
-    );
+    assert!(!valid_client_env_value("a\0"));
+    assert!(!valid_client_env_value(""));
+    assert!(!valid_client_env_value(&"a".repeat(MAX_ARG + 1)));
+    assert!(valid_client_env_value(&"a".repeat(MAX_ARG)));
 }
 
 fn overview_of(workspaces: Vec<crate::OverviewWorkspace>) -> ServerMsg {
@@ -639,19 +435,8 @@ fn overview_totals_are_capped_across_workspaces() {
     );
     // A NUL profile in an Overview terminal is refused as in a workspace view.
     let mut nul = overview_workspace(1, false);
-    nul.tabs[0].terminals[0].view.profile = Some("p\0".into());
+    nul.tabs[0].terminals[0].view.profile = Some(crate::WireName::cut("p\0"));
     assert!(validate_server_msg(&overview_of(vec![nul])).is_err());
-}
-
-#[test]
-fn desktop_hint_cap() {
-    let hint = |n: usize| ClientMsg::DesktopServices {
-        tray_host: false,
-        notification_service: true,
-        hint: Some("h".repeat(n)),
-    };
-    assert!(validate_client_msg(&hint(MAX_DESKTOP_HINT)).is_ok());
-    assert!(validate_client_msg(&hint(MAX_DESKTOP_HINT + 1)).is_err());
 }
 
 /// A display name at its cap in four-byte characters: the most bytes a `WireName` holds.
@@ -738,7 +523,7 @@ fn the_largest_server_views_fit_the_frame() {
         desktop: crate::DesktopServicesView::default(),
     });
     let len = framed_len(&overview);
-    assert!(len <= MAX_FRAME, "the Overview is {len} bytes");
+    assert!(len <= MAX_SERVER_FRAME, "the Overview is {len} bytes");
 
     // The workspace view at every cap: as many tabs and terminals as it may carry, each tab's layout at the node cap.
     let tab = crate::TabView {
@@ -770,7 +555,7 @@ fn the_largest_server_views_fit_the_frame() {
         repo: Some(longest_path()),
     });
     let len = framed_len(&workspace);
-    assert!(len <= MAX_FRAME, "the workspace view is {len} bytes");
+    assert!(len <= MAX_SERVER_FRAME, "the workspace view is {len} bytes");
 }
 
 #[test]
@@ -825,4 +610,208 @@ fn over_cap_link_fields_are_refused_while_decoding() {
         decode(link(1, MAX_LINK_BYTES + 1)),
         Err(postcard::Error::SerdeDeCustom)
     );
+}
+
+/// `msg` framed by its sender and read back under `limit`, as the peer reads it; its body's length.
+fn client_framed_len(msg: &ClientMsg, limit: usize) -> usize {
+    let mut frame = Vec::new();
+    crate::write_client_msg(&mut frame, msg).expect("within the client frame cap");
+    let got: ClientMsg = crate::FrameReader::with_limit(frame.as_slice(), limit)
+        .read_msg()
+        .expect("decodes within the limit")
+        .expect("one frame");
+    assert_eq!(validate_client_msg(&got), Ok(()));
+    assert_eq!(&got, msg);
+    frame.len() - 4
+}
+
+#[test]
+fn the_largest_valid_message_fits_its_frame_cap() {
+    // After the handshake: a paste at its cap, and a launch with every list and text at its cap.
+    let paste = ClientMsg::Paste {
+        term: crate::TerminalId(u64::MAX),
+        text: crate::WireText::try_new("p".repeat(MAX_PASTE)).expect("at the cap"),
+    };
+    let len = client_framed_len(&paste, MAX_CLIENT_FRAME);
+    assert!(
+        len > MAX_HANDSHAKE_FRAME,
+        "a paste needs more than a handshake frame"
+    );
+    client_framed_len(&launch(spec_at_limits()), MAX_CLIENT_FRAME);
+    // The handshake: the largest `Attach` (a full launch, a full session environment, a handoff token at its cap)
+    // fits a handshake frame, and so does `Hello`.
+    let var = || Some(crate::WireText::try_new("e".repeat(MAX_ARG)).expect("at the cap"));
+    let attach = ClientMsg::Attach {
+        to: crate::AttachTo::Handoff {
+            request: crate::HandoffRequest::NewWorkspace {
+                cwd_from: Some(crate::TerminalId(u64::MAX)),
+            },
+            activation_token: Some(
+                crate::WireToken::try_new("t".repeat(MAX_ACTIVATION_TOKEN)).expect("at the cap"),
+            ),
+        },
+        launch: Some(spec_at_limits()),
+        env: Box::new(ClientEnv {
+            display: var(),
+            wayland_display: var(),
+            ssh_auth_sock: var(),
+            session_bus: var(),
+        }),
+    };
+    let len = client_framed_len(&attach, MAX_HANDSHAKE_FRAME);
+    assert!(len > 3 * 1024 * 1024, "the Attach is {len} bytes");
+    let hello = ClientMsg::Hello {
+        proto: u32::MAX,
+        client_version: crate::WireVersion::try_new("v".repeat(MAX_VERSION)).expect("at the cap"),
+    };
+    client_framed_len(&hello, MAX_HANDSHAKE_FRAME);
+}
+
+#[test]
+fn an_empty_activation_token_is_refused() {
+    // The one rule (#125): 1 to 256 bytes of printable, non-space ASCII.
+    assert!(!valid_activation_token(""));
+    assert_eq!(
+        crate::WireToken::try_new(""),
+        Err(CapError::BadText {
+            field: "activation token"
+        })
+    );
+    assert!(valid_activation_token(
+        &"~!".repeat(MAX_ACTIVATION_TOKEN / 2)
+    ));
+    assert!(crate::WireToken::try_new("a".repeat(MAX_ACTIVATION_TOKEN)).is_ok());
+    for bad in ["a b", "a\nb", "\x7f", "caf\u{e9}"] {
+        assert!(!valid_activation_token(bad), "{bad:?}");
+        assert!(crate::WireToken::try_new(bad).is_err(), "{bad:?}");
+    }
+    assert_eq!(
+        crate::WireToken::try_new("a".repeat(MAX_ACTIVATION_TOKEN + 1)),
+        Err(CapError::TooLarge {
+            field: "activation token",
+            limit: MAX_ACTIVATION_TOKEN,
+            actual: MAX_ACTIVATION_TOKEN + 1,
+        })
+    );
+    // On the wire, in either direction, an empty token is refused while it decodes, as a cap refusal; no token is
+    // `None`.
+    let reveal = postcard::to_allocvec(&ClientMsg::Reveal {
+        term: term(),
+        activation_token: None,
+    })
+    .expect("encodes");
+    let with_token = |token: &str| {
+        let mut body = reveal[..reveal.len() - 1].to_vec();
+        body.extend(postcard::to_allocvec(&Some(token)).expect("encodes"));
+        body
+    };
+    let read = |body: Vec<u8>| {
+        let mut frame = u32::try_from(body.len())
+            .expect("small")
+            .to_le_bytes()
+            .to_vec();
+        frame.extend(body);
+        crate::FrameReader::new(frame.as_slice()).read_msg::<ClientMsg>()
+    };
+    assert!(matches!(
+        read(with_token("tok-1")),
+        Ok(Some(ClientMsg::Reveal { activation_token: Some(t), .. })) if t == "tok-1"
+    ));
+    let err = read(with_token("")).expect_err("refused");
+    assert_eq!(
+        crate::cap_refusal(&err),
+        Some(&CapError::BadText {
+            field: "activation token"
+        })
+    );
+    assert!(err.to_string().starts_with("Reveal: "), "{err}");
+    let raise = postcard::to_allocvec(&ServerMsg::Raise {
+        activation_token: None,
+    })
+    .expect("encodes");
+    let mut body = raise[..raise.len() - 1].to_vec();
+    body.extend(postcard::to_allocvec(&Some("")).expect("encodes"));
+    assert_eq!(
+        postcard::from_bytes::<ServerMsg>(&body),
+        Err(postcard::Error::SerdeDeCustom)
+    );
+}
+
+#[test]
+fn over_cap_client_fields_are_refused_while_decoding() {
+    // A message's bytes are its variant index, then its fields: a tuple of plain values encodes as a message whose
+    // field is over its cap. Each is read as the server reads it: refused, with the cap, the message named.
+    let index = |msg: &ClientMsg| postcard::to_allocvec(msg).expect("encodes")[0];
+    let refusal = |body: Vec<u8>| {
+        let mut frame = u32::try_from(body.len())
+            .expect("small")
+            .to_le_bytes()
+            .to_vec();
+        frame.extend(body);
+        let err = crate::FrameReader::new(frame.as_slice())
+            .read_msg::<ClientMsg>()
+            .expect_err("refused");
+        let cap = crate::cap_refusal(&err).cloned().expect("a cap refusal");
+        (err.to_string(), cap)
+    };
+    let too_large = |field, limit: usize, actual| CapError::TooLarge {
+        field,
+        limit,
+        actual,
+    };
+    let paste = index(&ClientMsg::Paste {
+        term: term(),
+        text: crate::WireText::default(),
+    });
+    let body = postcard::to_allocvec(&(paste, 1u64, "p".repeat(MAX_PASTE + 1))).expect("encodes");
+    let (said, cap) = refusal(body);
+    assert_eq!(cap, too_large("text", MAX_PASTE, MAX_PASTE + 1));
+    assert_eq!(
+        said,
+        format!(
+            "Paste: text is {}, over the limit of {MAX_PASTE}",
+            MAX_PASTE + 1
+        )
+    );
+    let rename = index(&ClientMsg::RenameWorkspace {
+        workspace: crate::WorkspaceId(1),
+        name: crate::WireName::default(),
+    });
+    let body = postcard::to_allocvec(&(rename, 1u64, "é".repeat(MAX_TITLE + 1))).expect("encodes");
+    assert_eq!(refusal(body).1, too_large("name", MAX_TITLE, MAX_TITLE + 1));
+    // A new workspace's name, by attach or by switch, has the same cap: AttachTo::NewWorkspace is variant 2, its
+    // `cwd_from` an Option, then its `name` an Option.
+    let new_named = |msg: u8| (msg, 2u8, None::<u64>, Some("é".repeat(MAX_TITLE + 1)));
+    let switch = index(&ClientMsg::SwitchWorkspace {
+        to: crate::AttachTo::Default,
+        launch: None,
+    });
+    for msg in [index(&attach(LaunchSpec::default())), switch] {
+        let body = postcard::to_allocvec(&new_named(msg)).expect("encodes");
+        assert_eq!(refusal(body).1, too_large("name", MAX_TITLE, MAX_TITLE + 1));
+    }
+    let hello = index(&ClientMsg::Hello {
+        proto: 1,
+        client_version: "".into(),
+    });
+    let body = postcard::to_allocvec(&(hello, 1u32, "v".repeat(MAX_VERSION + 1))).expect("encodes");
+    assert_eq!(
+        refusal(body).1,
+        too_large("text", MAX_VERSION, MAX_VERSION + 1)
+    );
+    let input = index(&ClientMsg::Input {
+        term: term(),
+        bytes: crate::WireVec::default(),
+    });
+    let body = postcard::to_allocvec(&(input, 1u64, vec![0u8; MAX_INPUT + 1])).expect("encodes");
+    assert_eq!(refusal(body).1, too_large("list", MAX_INPUT, MAX_INPUT + 1));
+    // A launch's arguments: one too many (refused by the claim, before an argument is read), and one too long.
+    let launch_index = index(&launch(LaunchSpec::default()));
+    let body = postcard::to_allocvec(&(launch_index, "", vec![""; MAX_ARGS + 1])).expect("encodes");
+    let (said, cap) = refusal(body);
+    assert_eq!(cap, too_large("list", MAX_ARGS, MAX_ARGS + 1));
+    assert!(said.starts_with("Launch: list"), "{said}");
+    let body =
+        postcard::to_allocvec(&(launch_index, "", vec!["a".repeat(MAX_ARG + 1)])).expect("encodes");
+    assert_eq!(refusal(body).1, too_large("text", MAX_ARG, MAX_ARG + 1));
 }

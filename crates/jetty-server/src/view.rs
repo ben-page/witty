@@ -387,7 +387,10 @@ mod tests {
         assert_eq!(v.terminals[0].context, None);
         assert_eq!(v.terminals[2].context, None);
         let c = v.terminals[1].context.as_ref().expect("context");
-        assert_eq!(c.branch, BranchView::Named("main".into()));
+        assert_eq!(
+            c.branch,
+            BranchView::Named(jetty_protocol::WireName::cut("main"))
+        );
         assert_eq!(c.repo, "/r/jetty/.git");
         assert_eq!(c.repo_name, "jetty");
         assert_eq!(c.worktree.as_deref(), Some("/r/jetty"));
@@ -454,8 +457,8 @@ mod tests {
         let v = view(&m, &board);
         assert_eq!(v.tabs[0].title, "proj");
         let mut want = AgentView::default();
-        want.adapter = "generic".into();
-        want.name = "Generic".into();
+        want.adapter = jetty_protocol::WireText::cut("generic");
+        want.name = jetty_protocol::WireName::cut("Generic");
         assert_eq!(v.terminals[0].agent, Some(want.clone()));
         m.set_title(t, "vim".into());
         assert_eq!(view(&m, &board).tabs[0].title, "vim");
@@ -477,8 +480,8 @@ mod tests {
         m.set_agent_session(t, AgentSessionId::new("s-1").expect("id"));
         let v = view(&m, &board);
         assert_eq!(v.tabs[0].title, "fix the build");
-        want.title = Some("fix the build".into());
-        want.session_id = Some("s-1".into());
+        want.title = Some(jetty_protocol::WireName::cut("fix the build"));
+        want.session_id = Some(jetty_protocol::WireText::cut("s-1"));
         assert_eq!(v.terminals[0].agent, Some(want));
         let wk = m.workspace(ws).expect("workspace");
         assert_eq!(status_parts(wk, &m, &board), StatusParts::of(&v));

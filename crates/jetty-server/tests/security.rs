@@ -9,9 +9,11 @@ use std::io::Read;
 use std::time::{Duration, Instant};
 
 use common::{ClientOptions, LIVENESS, TestServer, active_terms, attach, leaves, send_hello};
-use jetty_platform::{set_read_timeout, shutdown_stream};
+use jetty_platform::{Stream, set_read_timeout, shutdown_stream};
 use jetty_protocol::{
-    AttachTo, ClientMsg, FrameReader, PROTO_VERSION, ServerMsg, TerminalId, write_msg,
+    AttachTo, ClientMsg, FrameReader, LaunchPlace, LaunchSpec, MAX_ARG, MAX_CLIENT_FRAME,
+    MAX_HANDSHAKE_FRAME, MAX_INPUT, MAX_VERSION, PROTO_VERSION, ServerMsg, TerminalId, WireText,
+    WireVec, write_msg,
 };
 use jetty_server::ExitWaits;
 
@@ -72,6 +74,187 @@ fn oversized_resize_rejected_not_applied() {
         rows: 30,
     });
     c.wait_update(t, |u| u.cols == 100 && u.rows == 30);
+}
+
+/// `body` behind its length prefix: a frame a `ClientMsg` cannot hold.
+fn frame(body: &[u8]) -> Vec<u8> {
+    let mut out = u32::try_from(body.len())
+        .expect("a test frame")
+        .to_le_bytes()
+        .to_vec();
+    out.extend_from_slice(body);
+    out
+}
+
+/// `n` as postcard writes an integer or a length: a varint.
+fn varint(mut n: u64) -> Vec<u8> {
+    let mut out = Vec::new();
+    loop {
+        let low = u8::try_from(n & 0x7f).expect("seven bits");
+        n >>= 7;
+        if n == 0 {
+            out.push(low);
+            return out;
+        }
+        out.push(low | 0x80);
+    }
+}
+
+/// The variant index `msg` encodes with (every index is under 128, so one byte).
+fn index(msg: &ClientMsg) -> u8 {
+    let mut bytes = Vec::new();
+    write_msg(&mut bytes, msg).expect("encode");
+    bytes[4]
+}
+
+/// A string as postcard writes it: its length, then its bytes.
+fn text_bytes(s: &str) -> Vec<u8> {
+    let mut out = varint(s.len() as u64);
+    out.extend_from_slice(s.as_bytes());
+    out
+}
+
+/// Every frame the server sends on `s` until it closes the connection.
+fn read_to_end(s: &Stream) -> Vec<ServerMsg> {
+    set_read_timeout(s, Some(LIVENESS)).expect("timeout");
+    let mut reader = FrameReader::new(s);
+    let mut got = Vec::new();
+    while let Some(m) = reader
+        .read_msg::<ServerMsg>()
+        .expect("closed, not timed out")
+    {
+        got.push(m);
+    }
+    got
+}
+
+#[test]
+fn an_over_cap_text_gets_a_notice_and_the_next_message_works() {
+    let server = TestServer::start();
+    let (mut c, t) = attach(&server);
+    c.wait_until("first update", |c| c.size_of(t).is_some());
+
+    // A `Text` one byte over its cap, in a frame well within the client frame cap: refused while it decodes.
+    let text = ClientMsg::Text {
+        term: TerminalId::from(t),
+        text: WireText::default(),
+    };
+    let mut body = vec![index(&text)];
+    body.extend(varint(t));
+    body.extend(text_bytes(&"x".repeat(MAX_INPUT + 1)));
+    c.send_raw(&frame(&body)).expect("send");
+    c.wait_until("notice", |c| !c.notices.is_empty());
+    assert_eq!(
+        c.notices[0],
+        format!(
+            "ignored an invalid message: Text: text is {}, over the limit of {MAX_INPUT}",
+            MAX_INPUT + 1
+        )
+    );
+
+    // A NUL in a launch argument: no type refuses it, the validator does, with a notice too.
+    let nul = LaunchSpec {
+        command: WireVec::try_new(vec![
+            WireText::try_new("sh").expect("short"),
+            WireText::try_new("a\0b").expect("short"),
+        ])
+        .expect("two arguments"),
+        ..LaunchSpec::default()
+    };
+    c.send(&ClientMsg::Launch {
+        spec: nul,
+        place: LaunchPlace::NewTab,
+    });
+    c.wait_until("second notice", |c| c.notices.len() == 2);
+    assert_eq!(
+        c.notices[1],
+        "ignored an invalid message: command arg holds a character it cannot carry"
+    );
+
+    // The connection is kept, no tab was started, and the next message works.
+    c.type_str(t, "echo $((300+33))\n");
+    c.wait_screen(t, "333");
+    assert!(!c.eof);
+    assert_eq!(c.workspace.as_ref().map(|w| w.tabs.len()), Some(1));
+}
+
+#[test]
+fn a_frame_over_the_client_cap_drops_the_client() {
+    let server = TestServer::start();
+    let (mut c, _) = attach(&server);
+    let (mut other, t) = attach(&server);
+    // A length one over the cap: refused from the length alone, before any body arrives.
+    let len = u32::try_from(MAX_CLIENT_FRAME + 1).expect("fits");
+    c.send_raw(&len.to_le_bytes()).expect("send");
+    c.wait_eof();
+    assert!(c.notices.is_empty(), "dropped without a notice");
+    // Another client is unaffected.
+    other.type_str(t, "echo $((40+2))\n");
+    other.wait_screen(t, "42");
+}
+
+#[test]
+fn a_claimed_count_over_the_frame_drops_the_client() {
+    let server = TestServer::start();
+    let (mut c, _) = attach(&server);
+    // A `Launch` whose command claims `u32::MAX` arguments in a frame that holds none: postcard gives no length
+    // hint for a claim over the bytes left, the list stops at the frame's end, and the frame is malformed.
+    let launch = ClientMsg::Launch {
+        spec: LaunchSpec::default(),
+        place: LaunchPlace::NewTab,
+    };
+    let mut body = vec![index(&launch), 0x00];
+    body.extend(varint(u64::from(u32::MAX)));
+    c.send_raw(&frame(&body)).expect("send");
+    c.wait_eof();
+    assert!(
+        c.notices.is_empty(),
+        "a malformed frame drops the client, no notice"
+    );
+}
+
+#[test]
+fn an_over_cap_hello_is_dropped_without_a_notice() {
+    let server = TestServer::start();
+    // A handshake frame over the handshake cap: dropped from the length alone, at once, not when the handshake's
+    // deadline (2 s) ends the wait for a body that never comes.
+    let s = server.raw_stream();
+    let len = u32::try_from(MAX_HANDSHAKE_FRAME + 1).expect("fits");
+    let started = Instant::now();
+    std::io::Write::write_all(&mut &s, &len.to_le_bytes()).expect("send");
+    assert!(read_to_end(&s).is_empty(), "no Welcome, no notice");
+    let took = started.elapsed();
+    assert!(took < Duration::from_millis(1500), "dropped after {took:?}");
+
+    // A `Hello` whose version is one byte over its cap: refused while it decodes, dropped.
+    let s = server.raw_stream();
+    let mut body = vec![index(&common::hello())];
+    body.extend(varint(u64::from(PROTO_VERSION)));
+    body.extend(text_bytes(&"v".repeat(MAX_VERSION + 1)));
+    std::io::Write::write_all(&mut &s, &frame(&body)).expect("send");
+    assert!(read_to_end(&s).is_empty(), "no Welcome, no notice");
+
+    // An `Attach` whose session variable is one byte over its cap: welcomed, then dropped.
+    let s = server.raw_stream();
+    send_hello(&s);
+    let attach_msg = ClientMsg::Attach {
+        to: AttachTo::Default,
+        launch: None,
+        env: Box::default(),
+    };
+    // `to: Default`, `launch: None`, then the four variables: `display` over the cap, the rest `None`.
+    let mut body = vec![index(&attach_msg), 0x00, 0x00, 0x01];
+    body.extend(text_bytes(&"d".repeat(MAX_ARG + 1)));
+    body.extend([0x00, 0x00, 0x00]);
+    std::io::Write::write_all(&mut &s, &frame(&body)).expect("send");
+    let got = read_to_end(&s);
+    assert!(
+        matches!(got.as_slice(), [ServerMsg::Welcome { .. }]),
+        "Welcome, then the end: {got:?}"
+    );
+    // The server keeps running for a normal client.
+    let (c, _) = attach(&server);
+    assert!(c.workspace.is_some());
 }
 
 #[test]
@@ -432,7 +615,7 @@ fn client_that_stops_reading_is_dropped_not_buffered() {
         &mut &s,
         &ClientMsg::Input {
             term: TerminalId::from(term),
-            bytes: input.into_bytes(),
+            bytes: WireVec::try_new(input.into_bytes()).expect("within the input cap"),
         },
     )
     .expect("type");

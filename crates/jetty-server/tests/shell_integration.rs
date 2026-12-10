@@ -149,12 +149,9 @@ fn wait_ready(c: &mut TestClient, t: u64) {
 /// A launch spec for `command` with `env`.
 fn spec(command: &[&str], env: &[(&str, &str)], cwd: LaunchCwd) -> LaunchSpec {
     let mut s = LaunchSpec::default();
-    s.profile = "Test".into();
-    s.command = command.iter().map(|x| (*x).to_owned()).collect();
-    s.env = env
-        .iter()
-        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-        .collect();
+    s.profile = jetty_protocol::WireName::cut("Test");
+    s.command = common::args(command);
+    s.env = common::env_pairs(env);
     s.cwd = cwd;
     s.shell_integration = true;
     s
@@ -352,7 +349,7 @@ fn launch_starts_the_profile_command_with_env_and_cwd() {
         spec: spec(
             &["sh", "-c", "echo P=$PROF; pwd; sleep 30"],
             &[("PROF", "yes")],
-            LaunchCwd::Path(path.clone()),
+            LaunchCwd::Path(jetty_protocol::WirePath::new(path.clone()).expect("within the cap")),
         ),
         place: LaunchPlace::NewTab,
     });
@@ -372,7 +369,7 @@ fn launch_split_places_the_terminal_and_uses_the_given_cwd() {
         spec: spec(
             &["sh", "-c", "pwd; sleep 30"],
             &[],
-            LaunchCwd::Path(path.clone()),
+            LaunchCwd::Path(jetty_protocol::WirePath::new(path.clone()).expect("within the cap")),
         ),
         place: LaunchPlace::Split {
             term: TerminalId::from(first),
@@ -525,7 +522,7 @@ fn new_window_attach_uses_the_profile_path_cwd() {
         Some(spec(
             &["sh", "-c", "pwd; sleep 30"],
             &[],
-            LaunchCwd::Path(path.clone()),
+            LaunchCwd::Path(jetty_protocol::WirePath::new(path.clone()).expect("within the cap")),
         ))
     };
     // `Default` with nothing detached creates the workspace.

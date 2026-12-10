@@ -48,7 +48,9 @@ fn a_show_the_new_server_answered_before_its_takeover_was_reported_is_tracked() 
         h.next_out(),
         ClientMsg::Reveal {
             term: tid(1),
-            activation_token: Some("new".into()),
+            activation_token: Some(
+                jetty_protocol::WireToken::try_new("new").expect("a valid token")
+            ),
         }
     );
     let mut seen = term(1, StatusView::NeedsYou);
@@ -79,7 +81,9 @@ fn a_waiting_show_outlasts_the_old_server_leaving_and_is_tracked_when_the_new_on
         h.next_out(),
         ClientMsg::Reveal {
             term: tid(1),
-            activation_token: Some("new".into()),
+            activation_token: Some(
+                jetty_protocol::WireToken::try_new("new").expect("a valid token")
+            ),
         }
     );
 }
@@ -187,7 +191,9 @@ fn a_stale_answer_is_settled_so_the_terminals_next_show_is_tracked() {
         h.next_out(),
         ClientMsg::Reveal {
             term: tid(1),
-            activation_token: Some("new".into()),
+            activation_token: Some(
+                jetty_protocol::WireToken::try_new("new").expect("a valid token")
+            ),
         }
     );
     assert!(h.note_calls.try_recv().is_err(), "nothing was closed");

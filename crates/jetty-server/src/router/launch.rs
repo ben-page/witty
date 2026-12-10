@@ -40,7 +40,7 @@ pub(super) fn model_launch(spec: &LaunchSpec) -> Launch {
 /// leaves the choice to it.
 pub(super) fn path_of(spec: &LaunchSpec) -> Option<String> {
     match &spec.cwd {
-        LaunchCwd::Path(p) => Some(p.clone()),
+        LaunchCwd::Path(p) => Some(p.as_str().to_owned()),
         LaunchCwd::Default | LaunchCwd::FromTerminal(_) => None,
     }
 }
@@ -206,7 +206,7 @@ impl Router {
     fn launch_cwd(&self, cwd: &LaunchCwd) -> Option<String> {
         match cwd {
             LaunchCwd::FromTerminal(t) => self.known_cwd((*t).into()),
-            LaunchCwd::Path(p) => Some(p.clone()),
+            LaunchCwd::Path(p) => Some(p.as_str().to_owned()),
             LaunchCwd::Default => None,
         }
     }

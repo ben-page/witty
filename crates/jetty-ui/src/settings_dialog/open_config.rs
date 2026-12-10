@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use jetty_protocol::{LaunchCwd, LaunchSpec};
+use jetty_protocol::{CapError, LaunchCwd, LaunchSpec, WireName, WireVec};
 
 /// The script `sh -c` runs; the config path arrives as `$1`, never inside it.
 ///
@@ -36,21 +36,24 @@ exec "${SHELL:-/bin/sh}""#;
 /// fish; for any other shell the command runs unwrapped, with no login
 /// files. A login shell that is not interactive reads `.zprofile` but not
 /// `.zshrc`, so an editor set only there is not seen.
-pub(crate) fn open_config_launch(path: &Path) -> LaunchSpec {
-    LaunchSpec {
-        profile: String::new(),
-        command: vec![
-            "sh".into(),
-            "-c".into(),
-            OPEN_CONFIG_SCRIPT.into(),
-            "jetty-open-config".into(),
-            path.to_string_lossy().into_owned(),
-        ],
+///
+/// # Errors
+/// The path is over the wire's cap on an argument (refused, never cut).
+pub(crate) fn open_config_launch(path: &Path) -> Result<LaunchSpec, CapError> {
+    Ok(LaunchSpec {
+        profile: WireName::default(),
+        command: crate::profiles::wire_args(&[
+            "sh",
+            "-c",
+            OPEN_CONFIG_SCRIPT,
+            "jetty-open-config",
+            &path.to_string_lossy(),
+        ])?,
         cwd: LaunchCwd::Default,
-        env: Vec::new(),
+        env: WireVec::default(),
         shell_integration: false,
         agent: None,
-    }
+    })
 }
 
 #[cfg(test)]
@@ -77,9 +80,15 @@ mod tests {
             Path::new(SH).exists(),
             "this test needs {SH}, which does not exist"
         );
-        let spec = open_config_launch(Path::new(path));
+        let spec = open_config_launch(Path::new(path)).expect("within the caps");
         let mut cmd = Command::new(SH);
-        cmd.args(&spec.command[1..]).env_clear();
+        cmd.args(
+            spec.command
+                .iter()
+                .skip(1)
+                .map(jetty_protocol::WireText::as_str),
+        )
+        .env_clear();
         cmd.env("PATH", "/usr/bin:/bin");
         cmd.envs(env.iter().copied());
         cmd.stdin(Stdio::piped())
@@ -189,9 +198,12 @@ mod tests {
 
     #[test]
     fn the_launch_spec_carries_the_script_and_the_path() {
-        let spec = open_config_launch(Path::new("/x/config.toml"));
+        let spec = open_config_launch(Path::new("/x/config.toml")).expect("within the caps");
         assert_eq!(
-            spec.command,
+            spec.command
+                .iter()
+                .map(jetty_protocol::WireText::as_str)
+                .collect::<Vec<_>>(),
             [
                 "sh",
                 "-c",
@@ -203,7 +215,7 @@ mod tests {
         assert!(!spec.shell_integration);
         assert_eq!(spec.profile, "");
         assert_eq!(spec.cwd, LaunchCwd::Default);
-        assert_eq!(spec.env, []);
+        assert!(spec.env.is_empty());
         assert!(spec.agent.is_none());
     }
 }

@@ -3,6 +3,7 @@
 //! These mirror the engine's key types: the client sends what the user pressed and the server's engine decides which
 //! bytes the program receives.
 
+use crate::{MAX_KEY_TEXT, WireText};
 use serde::{Deserialize, Serialize};
 
 macro_rules! key_names {
@@ -71,8 +72,8 @@ pub struct KeyEvent {
     pub mods: u8,
     /// Press, repeat or release.
     pub kind: KeyKind,
-    /// The text the key produced (at most `MAX_KEY_TEXT` bytes); empty when it produced none.
-    pub text: String,
+    /// The text the key produced; empty when it produced none.
+    pub text: WireText<MAX_KEY_TEXT>,
     /// The character the key produces with shift held, if the client knows it.
     pub shifted: Option<char>,
     /// The character the key has on the standard layout, if the client knows it.
@@ -87,7 +88,7 @@ impl KeyEvent {
             key,
             mods: 0,
             kind,
-            text: String::new(),
+            text: WireText::default(),
             shifted: None,
             base_layout: None,
         }

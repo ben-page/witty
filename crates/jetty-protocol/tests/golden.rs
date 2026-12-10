@@ -16,8 +16,9 @@ use jetty_protocol::{
     LinkTargetView, LinkView, NotificationView, NotifySourceView, OccasionView, OverviewTab,
     OverviewTerminal, OverviewView, OverviewWorkspace, PROTO_VERSION, Pos, PosRange, Run,
     ScratchView, ScreenView, SearchOutcome, SearchQuery, ServerMsg, SpanKind, StatusView, Style,
-    TabId, TabView, TermUpdate, TerminalId, TerminalView, UrgencyView, WindowModeView, WorkspaceId,
-    WorkspaceSummary, WorkspaceTarget, WorkspaceView, flags, write_msg,
+    TabId, TabView, TermUpdate, TerminalId, TerminalView, UrgencyView, WindowModeView, WireChars,
+    WireName, WirePath, WireText, WireToken, WireVec, WorkspaceId, WorkspaceSummary,
+    WorkspaceTarget, WorkspaceView, flags, write_msg,
 };
 
 fn framed<T: serde::Serialize>(msg: &T) -> Vec<u8> {
@@ -111,7 +112,7 @@ fn new_workspace_attach_is_pinned() {
         &ClientMsg::Attach {
             to: AttachTo::NewWorkspace {
                 cwd_from: None,
-                name: Some("ab".into()),
+                name: Some(jetty_protocol::WireName::cut("ab")),
             },
             launch: None,
             env: Box::default(),
@@ -132,7 +133,7 @@ fn client_messages_are_pinned() {
     assert_bytes(
         &ClientMsg::Input {
             term: TerminalId::from(7),
-            bytes: b"ls\r".to_vec(),
+            bytes: (*b"ls\r").into(),
         },
         "06 00 00 00 03 07 03 6c 73 0d",
     );
@@ -230,7 +231,7 @@ fn agent_client_messages_are_pinned() {
     // The last variant: an insert before it (not an append) moves its index.
     assert_bytes(
         &ClientMsg::Consent {
-            adapter: "a".into(),
+            adapter: WireText::cut("a"),
             choice: ConsentChoice::Never,
         },
         "04 00 00 00 25 01 61 02",
@@ -291,8 +292,8 @@ fn notification() -> NotificationView {
     let mut n = NotificationView::default();
     n.term = TerminalId::from(7);
     n.source = NotifySourceView::Osc99;
-    n.title = Some("hi".into());
-    n.body = "ok".into();
+    n.title = Some(WireName::cut("hi"));
+    n.body = WireChars::cut("ok");
     n.urgency = Some(UrgencyView::Critical);
     n.occasion = Some(OccasionView::Unfocused);
     n
@@ -374,9 +375,9 @@ fn server_messages_are_pinned() {
     // Appended in PROTO_VERSION 7: Workspaces is variant 11 (0x0b), RepoOffer 12 (0x0c).
     let mut sum = WorkspaceSummary::default();
     sum.id = WorkspaceId::from(7);
-    sum.name = "jetty".into();
+    sum.name = WireName::cut("jetty");
     sum.shown = true;
-    sum.repo = Some(jetty_protocol::WirePath::new("/r/.git").expect("fits"));
+    sum.repo = Some(WirePath::new("/r/.git").expect("fits"));
     sum.tabs = 2;
     assert_bytes(
         &ServerMsg::Workspaces([sum].into()),
@@ -388,9 +389,9 @@ fn server_messages_are_pinned() {
     // `status` (Idle), `status_msg` and `agent` (both None): `00 00 00`; PROTO_VERSION 19 appends
     // its `profile` (None): `00`; PROTO_VERSION 20 its `held_command` (None): `00`.
     let mut ctx = ContextView::default();
-    ctx.repo = jetty_protocol::WirePath::new("/r/.git").expect("fits");
-    ctx.repo_name = "r".into();
-    ctx.branch = BranchView::Named("main".into());
+    ctx.repo = WirePath::new("/r/.git").expect("fits");
+    ctx.repo_name = WireName::cut("r");
+    ctx.branch = BranchView::Named(WireName::cut("main"));
     let mut term = TerminalView::default();
     term.id = TerminalId::from(9);
     term.context = Some(ctx);
@@ -404,8 +405,8 @@ fn server_messages_are_pinned() {
     assert_bytes(
         &ServerMsg::RepoOffer {
             term: TerminalId::from(5),
-            repo: jetty_protocol::WirePath::new("/r/.git").expect("fits"),
-            repo_name: "r".into(),
+            repo: WirePath::new("/r/.git").expect("fits"),
+            repo_name: WireName::cut("r"),
         },
         "0c 00 00 00 0c 05 07 2f 72 2f 2e 67 69 74 01 72",
     );
@@ -429,7 +430,7 @@ fn agent_server_messages_are_pinned() {
     // variant 2; 1000 is the varint e8 07.
     let mut entry = ActivityEntryView::default();
     entry.id = 3;
-    entry.command = "ls".into();
+    entry.command = WireText::cut("ls");
     entry.state = EntryStateView::Failed { exit: Some(1) };
     entry.started_unix_ms = Some(1000);
     entry.duration_ms = Some(5);
@@ -460,7 +461,7 @@ fn activity_output_and_consent_request_are_pinned() {
         &ServerMsg::ActivityOutput {
             term: TerminalId::from(7),
             entry: 3,
-            text: "ok".into(),
+            text: WireText::cut("ok"),
             truncated: true,
         },
         "07 00 00 00 0e 07 03 02 6f 6b 01",
@@ -468,10 +469,10 @@ fn activity_output_and_consent_request_are_pinned() {
     // ConsentRequest is ServerMsg variant 15 (0x0f): four strings, each its
     // length then its bytes ("a", "A", "/p", "{}").
     let mut consent = ConsentView::default();
-    consent.adapter = "a".into();
-    consent.agent_name = "A".into();
-    consent.path = "/p".into();
-    consent.addition = "{}".into();
+    consent.adapter = WireText::cut("a");
+    consent.agent_name = WireName::cut("A");
+    consent.path = WireText::cut("/p");
+    consent.addition = WireText::cut("{}");
     assert_bytes(
         &ServerMsg::ConsentRequest(consent),
         "0b 00 00 00 0f 01 61 01 41 02 2f 70 02 7b 7d",
@@ -493,7 +494,7 @@ fn overview_messages_are_pinned() {
     assert_bytes(
         &ClientMsg::Reveal {
             term: TerminalId::from(7),
-            activation_token: Some("t".into()),
+            activation_token: Some(WireToken::try_new("t").expect("a valid token")),
         },
         "05 00 00 00 28 07 01 01 74",
     );
@@ -509,17 +510,17 @@ fn overview_messages_are_pinned() {
     view.status = StatusView::NeedsYou;
     let mut term = OverviewTerminal::default();
     term.view = view;
-    term.title = "sh".into();
+    term.title = WireName::cut("sh");
     term.attention = AttentionView::Muted;
     term.busy = true;
     let mut tab = OverviewTab::default();
     tab.id = TabId::from(3);
-    tab.title = "t".into();
+    tab.title = WireName::cut("t");
     tab.status = StatusView::NeedsYou;
     tab.terminals = [term].into();
     let mut ws = OverviewWorkspace::default();
     ws.id = WorkspaceId::from(7);
-    ws.name = "w".into();
+    ws.name = WireName::cut("w");
     ws.detached_at_unix = Some(1000);
     ws.tabs = [tab].into();
     let mut overview = OverviewView::default();
@@ -546,7 +547,7 @@ fn key_and_text_messages_are_pinned() {
     // length-prefixed string; `Named` is variant 1, and `KeyName::F` is variant 76 (0x4c).
     let mut event = KeyEvent::new(KeyCode::Char('a'), KeyKind::Press);
     event.mods = 5;
-    event.text = "a".into();
+    event.text = WireText::cut("a");
     event.shifted = Some('A');
     event.base_layout = Some('a');
     assert_bytes(
@@ -566,7 +567,7 @@ fn key_and_text_messages_are_pinned() {
     assert_bytes(
         &ClientMsg::Text {
             term: TerminalId::from(7),
-            text: "日本".into(),
+            text: WireText::cut("日本"),
         },
         "09 00 00 00 2e 07 06 e6 97 a5 e6 9c ac",
     );
@@ -598,7 +599,7 @@ fn query_messages_are_pinned() {
             request: 3,
             at: at(300, 5),
             kind: SpanKind::Line,
-            word_chars: "-_".into(),
+            word_chars: WireText::cut("-_"),
         },
         "0b 00 00 00 31 07 03 00 ac 02 05 01 02 2d 5f",
     );
@@ -607,7 +608,7 @@ fn query_messages_are_pinned() {
         &ClientMsg::Search {
             term,
             request: 4,
-            query: SearchQuery::new("ab".into(), at(300, 5)),
+            query: SearchQuery::new(WireText::cut("ab"), at(300, 5)),
         },
         "0d 00 00 00 32 07 04 02 61 62 00 02 00 ac 02 05 01",
     );
@@ -640,7 +641,7 @@ fn query_messages_are_pinned() {
     assert_bytes(&result(SearchOutcome::NotFound), "04 00 00 00 16 07 04 01");
     assert_bytes(&result(SearchOutcome::Gone), "04 00 00 00 16 07 04 02");
     assert_bytes(
-        &result(SearchOutcome::BadPattern("x".into())),
+        &result(SearchOutcome::BadPattern(WireText::cut("x"))),
         "06 00 00 00 16 07 04 03 01 78",
     );
     // Appended in PROTO_VERSION 12: SearchVisible is ClientMsg variant 51 (0x33) and ScrollTo 52 (0x34);
@@ -649,7 +650,7 @@ fn query_messages_are_pinned() {
         &ClientMsg::SearchVisible {
             term,
             request: 5,
-            query: SearchQuery::new("ab".into(), at(300, 5)),
+            query: SearchQuery::new(WireText::cut("ab"), at(300, 5)),
             within: range,
         },
         "15 00 00 00 33 07 05 02 61 62 00 02 00 ac 02 05 01 00 ac 02 05 00 ac 02 09",
@@ -673,7 +674,7 @@ fn query_messages_are_pinned() {
         &ServerMsg::SearchMatches {
             term,
             request: 5,
-            matches: jetty_protocol::WireVec::cut(vec![]),
+            matches: WireVec::default(),
         },
         "04 00 00 00 18 07 05 00",
     );
@@ -740,9 +741,9 @@ fn attach_env_is_pinned() {
     // Appended in PROTO_VERSION 18: `Attach.env` is a `ClientEnv` of four Option<String>s, in the order
     // display, wayland_display, ssh_auth_sock, session_bus.
     let mut env = ClientEnv::default();
-    env.display = Some(":0".into());
-    env.wayland_display = Some("w".into());
-    env.session_bus = Some("b".into());
+    env.display = Some(WireText::cut(":0"));
+    env.wayland_display = Some(WireText::cut("w"));
+    env.session_bus = Some(WireText::cut("b"));
     assert_bytes(
         &ClientMsg::Attach {
             to: AttachTo::Default,
@@ -761,7 +762,7 @@ fn launch_handoff_is_pinned() {
     let attach = |request| ClientMsg::Attach {
         to: AttachTo::Handoff {
             request,
-            activation_token: Some("t".into()),
+            activation_token: Some(WireToken::try_new("t").expect("a valid token")),
         },
         launch: None,
         env: Box::default(),
@@ -810,7 +811,7 @@ fn raise_workspace_is_pinned() {
     assert_bytes(
         &ClientMsg::RaiseWorkspace {
             workspace: WorkspaceId::from(7),
-            activation_token: Some("tok".into()),
+            activation_token: Some(WireToken::try_new("tok").expect("a valid token")),
         },
         "07 00 00 00 3a 07 01 03 74 6f 6b",
     );
@@ -837,7 +838,7 @@ fn held_commands_are_pinned() {
     // TerminalView's `held_command` follows `profile`: Some is 01, then the length-prefixed string.
     let mut term = TerminalView::default();
     term.id = TerminalId::from(9);
-    term.held_command = Some("make".into());
+    term.held_command = Some(WireText::cut("make"));
     let mut ws = WorkspaceView::default();
     ws.id = WorkspaceId::from(7);
     ws.terminals = [term].into();
@@ -869,14 +870,17 @@ fn link_messages_are_pinned() {
         link: Some(LinkView::new(ranges, target)),
     };
     assert_bytes(
-        &link(vec![range], LinkTargetView::Url("ab".into())),
+        &link(
+            vec![range],
+            LinkTargetView::Url(jetty_protocol::WireText::cut("ab")),
+        ),
         "11 00 00 00 1b 07 03 01 01 00 ac 02 05 00 ac 02 09 00 02 61 62",
     );
     assert_bytes(
         &link(
             vec![],
             LinkTargetView::File {
-                path: "/p".into(),
+                path: jetty_protocol::WireText::cut("/p"),
                 line: Some(3),
                 col: None,
             },
@@ -884,11 +888,17 @@ fn link_messages_are_pinned() {
         "0c 00 00 00 1b 07 03 01 00 01 02 2f 70 01 03 00",
     );
     assert_bytes(
-        &link(vec![], LinkTargetView::RefusedScheme("x".into())),
+        &link(
+            vec![],
+            LinkTargetView::RefusedScheme(jetty_protocol::WireText::cut("x")),
+        ),
         "08 00 00 00 1b 07 03 01 00 02 01 78",
     );
     assert_bytes(
-        &link(vec![], LinkTargetView::RefusedHost("h".into())),
+        &link(
+            vec![],
+            LinkTargetView::RefusedHost(jetty_protocol::WireText::cut("h")),
+        ),
         "08 00 00 00 1b 07 03 01 00 03 01 68",
     );
     assert_bytes(

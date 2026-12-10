@@ -14,7 +14,7 @@ use egui::{Event, Key, Modifiers};
 use jetty_config::{Action, Chord};
 use jetty_protocol::{
     ClientMsg, Direction, MAX_SEARCH_PATTERN, PatternKind, Pos, PosRange, SearchOutcome,
-    SearchQuery, TerminalId,
+    SearchQuery, TerminalId, WireText,
 };
 
 /// Where searches start and wrap, from the terminal's view.
@@ -333,7 +333,19 @@ impl SearchBar {
             self.status = SearchStatus::Idle;
             return BarKey::Consumed;
         }
-        BarKey::Send(self.send_search(Direction::Backward, edges.start, false))
+        let Some(pattern) = self.pattern() else {
+            // Over the wire's cap (typing keeps it within; only a query set from outside can be): refused, as a
+            // pattern the server could not read.
+            self.search = None;
+            self.status = SearchStatus::BadQuery;
+            return BarKey::Consumed;
+        };
+        BarKey::Send(self.send_search(pattern, Direction::Backward, edges.start, false))
+    }
+
+    /// The query as the wire carries it; `None` over `MAX_SEARCH_PATTERN` bytes (refused, never cut).
+    fn pattern(&self) -> Option<WireText<MAX_SEARCH_PATTERN>> {
+        WireText::try_new(self.query.as_str()).ok()
     }
 
     /// Enter or Shift+Enter: the next match from the current one (from the
@@ -342,13 +354,22 @@ impl SearchBar {
         if self.query.is_empty() || self.status == SearchStatus::BadQuery {
             return BarKey::Consumed;
         }
+        let Some(pattern) = self.pattern() else {
+            return BarKey::Consumed;
+        };
         let from = self.current.map_or(edges.start, |c| c.start);
-        BarKey::Send(self.send_search(direction, from, false))
+        BarKey::Send(self.send_search(pattern, direction, from, false))
     }
 
-    /// The search for the query from `from`, remembered as the one whose
+    /// The search for `pattern` (the query) from `from`, remembered as the one whose
     /// answer is wanted.
-    fn send_search(&mut self, direction: Direction, from: Pos, wrapped: bool) -> ClientMsg {
+    fn send_search(
+        &mut self,
+        pattern: WireText<MAX_SEARCH_PATTERN>,
+        direction: Direction,
+        from: Pos,
+        wrapped: bool,
+    ) -> ClientMsg {
         let id = self.next_request();
         self.search = Some(PendingSearch {
             id,
@@ -360,13 +381,18 @@ impl SearchBar {
         ClientMsg::Search {
             term: self.term,
             request: id,
-            query: self.query_from(from, direction),
+            query: self.query_from(pattern, from, direction),
         }
     }
 
     /// The query as the server takes it: smart case, literal or regex.
-    fn query_from(&self, from: Pos, direction: Direction) -> SearchQuery {
-        let mut q = SearchQuery::new(self.query.clone(), from);
+    fn query_from(
+        &self,
+        pattern: WireText<MAX_SEARCH_PATTERN>,
+        from: Pos,
+        direction: Direction,
+    ) -> SearchQuery {
+        let mut q = SearchQuery::new(pattern, from);
         q.kind = if self.regex {
             PatternKind::Regex
         } else {
@@ -417,8 +443,11 @@ impl SearchBar {
                 };
                 // Once, and only if the search did not already start at the edge
                 // (a current match always lies inside it).
-                if !p.wrapped && (self.current.is_some() || p.from != edge) {
-                    return Some(self.send_search(p.direction, edge, true));
+                if !p.wrapped
+                    && (self.current.is_some() || p.from != edge)
+                    && let Some(pattern) = self.pattern()
+                {
+                    return Some(self.send_search(pattern, p.direction, edge, true));
                 }
                 self.current = None;
                 self.status = SearchStatus::NotFound;
@@ -445,6 +474,7 @@ impl SearchBar {
             return None;
         }
         let (&first, &last) = (row_starts.first()?, row_starts.last()?);
+        let pattern = self.pattern()?;
         let key = VisibleKey {
             first,
             last,
@@ -468,7 +498,7 @@ impl SearchBar {
         Some(ClientMsg::SearchVisible {
             term: self.term,
             request: id,
-            query: self.query_from(first, Direction::Forward),
+            query: self.query_from(pattern, first, Direction::Forward),
             within: PosRange::new(first, end),
         })
     }
@@ -757,7 +787,11 @@ mod tests {
         let id = type_query(&mut b, "(");
         b.visible.push(r(19, 0, 0));
         assert_eq!(
-            b.on_result(id, SearchOutcome::BadPattern("unclosed".into()), &edges()),
+            b.on_result(
+                id,
+                SearchOutcome::BadPattern(jetty_protocol::WireText::cut("unclosed")),
+                &edges()
+            ),
             None
         );
         assert_eq!(b.status, SearchStatus::BadQuery);

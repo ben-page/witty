@@ -109,7 +109,7 @@ fn large_paste_does_not_block_router() {
 
     c.send(&ClientMsg::Paste {
         term: TerminalId::from(t),
-        text: "a".repeat(MAX_PASTE),
+        text: jetty_protocol::WireText::try_new("a".repeat(MAX_PASTE)).expect("within the cap"),
     });
     let sent = Instant::now();
     c.send(&ClientMsg::NewTab { cwd_from: None });

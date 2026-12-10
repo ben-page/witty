@@ -4,7 +4,9 @@
 use egui::Key;
 use jetty_config::Action;
 use jetty_core::FocusDir;
-use jetty_protocol::{ClientMsg, KeyEvent, KeyKind, SessionId, SplitDir, TabId, TerminalId};
+use jetty_protocol::{
+    ClientMsg, KeyEvent, KeyKind, SessionId, SplitDir, TabId, TerminalId, WireText,
+};
 
 use super::ClientApp;
 use crate::input::{PasteError, check_paste, is_modifier};
@@ -279,8 +281,13 @@ impl ClientApp {
         let Some(term) = self.key_target() else {
             return;
         };
-        self.start_typing(term);
-        self.send(ClientMsg::Text { term, text });
+        match WireText::try_new(text) {
+            Ok(text) => {
+                self.start_typing(term);
+                self.send(ClientMsg::Text { term, text });
+            }
+            Err(e) => self.show_notice(format!("Not typed: {e}")),
+        }
     }
 
     /// Typing returns a scrolled-back terminal to the live screen and drops
@@ -309,12 +316,9 @@ impl ClientApp {
     /// Pastes `text` into `term`; the server frames it for the program.
     pub(super) fn paste_to(&mut self, term: TerminalId, text: &str) {
         match check_paste(text) {
-            Ok(()) => {
+            Ok(text) => {
                 self.scroll_to_live(term);
-                self.send(ClientMsg::Paste {
-                    term,
-                    text: text.to_owned(),
-                });
+                self.send(ClientMsg::Paste { term, text });
             }
             Err(e @ PasteError::TooLarge { .. }) => self.show_notice(format!("Not pasted: {e}")),
         }

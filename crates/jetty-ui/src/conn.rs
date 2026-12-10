@@ -31,8 +31,8 @@ use jetty_platform::{
     shutdown_stream,
 };
 use jetty_protocol::{
-    AttachTo, ClientEnv, ClientMsg, FrameReader, LaunchSpec, PROTO_VERSION, SUPPORTED_PROTOS,
-    ServerMsg, accepts, validate_server_msg, write_msg,
+    AttachTo, ClientEnv, ClientMsg, FrameReader, LaunchSpec, MAX_HANDSHAKE_FRAME, MAX_SERVER_FRAME,
+    PROTO_VERSION, SUPPORTED_PROTOS, ServerMsg, accepts, validate_server_msg, write_client_msg,
 };
 
 use crate::latency::FrameStamps;
@@ -276,7 +276,7 @@ impl<T: Transport> Connection<T> {
         let (in_tx, incoming) = unbounded::<ServerMsg>();
         let hello = ClientMsg::Hello {
             proto: PROTO_VERSION,
-            client_version: env!("CARGO_PKG_VERSION").to_owned(),
+            client_version: env!("CARGO_PKG_VERSION").into(),
         };
         // Cannot fail: the receiver is alive.
         let _ = out.send(hello);
@@ -619,7 +619,11 @@ impl SocketTransport {
         };
         let stream = Arc::new(stream);
         Self {
-            reader: Mutex::new(FrameReader::new(SharedStream(Arc::clone(&stream)))),
+            // The first frame is the handshake's answer; `recv_timeout` raises the limit once `Welcome` arrives.
+            reader: Mutex::new(FrameReader::with_limit(
+                SharedStream(Arc::clone(&stream)),
+                MAX_HANDSHAKE_FRAME,
+            )),
             stream,
             write_lock: Mutex::new(()),
             server,
@@ -630,14 +634,20 @@ impl SocketTransport {
 impl Transport for SocketTransport {
     fn send(&self, m: &ClientMsg) -> io::Result<()> {
         let _one_writer = lock(&self.write_lock);
-        write_msg(&mut &*self.stream, m)
+        write_client_msg(&mut &*self.stream, m)
     }
 
     fn recv_timeout(&self, d: Duration) -> io::Result<Option<ServerMsg>> {
         // A zero timeout would mean "block forever" to the OS.
         set_read_timeout(&self.stream, Some(d.max(Duration::from_millis(1))))?;
-        match lock(&self.reader).read_msg::<ServerMsg>() {
-            Ok(Some(m)) => Ok(Some(m)),
+        let mut reader = lock(&self.reader);
+        match reader.read_msg::<ServerMsg>() {
+            Ok(Some(m)) => {
+                if matches!(m, ServerMsg::Welcome { .. }) {
+                    reader.set_limit(MAX_SERVER_FRAME);
+                }
+                Ok(Some(m))
+            }
             Ok(None) => Err(io::ErrorKind::UnexpectedEof.into()),
             Err(e)
                 if matches!(
@@ -742,6 +752,7 @@ fn retry_connect(path: &Path, wait: Duration) -> Result<Stream, UiError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jetty_protocol::write_msg;
     use std::collections::VecDeque;
     use std::sync::atomic::AtomicUsize;
 
@@ -975,9 +986,9 @@ mod tests {
             name: None,
         };
         let mut launch = LaunchSpec::default();
-        launch.profile = "Claude Code here".into();
-        launch.command = vec!["claude".into()];
-        launch.agent = Some("claude-code".into());
+        launch.profile = jetty_protocol::WireName::cut("Claude Code here");
+        launch.command = [jetty_protocol::WireText::cut("claude")].into();
+        launch.agent = Some(jetty_protocol::WireText::cut("claude-code"));
         let (fake, sent) = Fake::new(vec![Ok(Some(welcome()))]);
         let c = Connection::new(
             fake,
@@ -1007,10 +1018,14 @@ mod tests {
     #[test]
     fn attach_carries_the_clients_session_variables() {
         let mut env = ClientEnv::default();
-        env.display = Some(":0".into());
-        env.wayland_display = Some("wayland-1".into());
-        env.ssh_auth_sock = Some("/run/user/1000/ssh-agent.socket".into());
-        env.session_bus = Some("unix:path=/run/user/1000/bus".into());
+        env.display = Some(jetty_protocol::WireText::cut(":0"));
+        env.wayland_display = Some(jetty_protocol::WireText::cut("wayland-1"));
+        env.ssh_auth_sock = Some(jetty_protocol::WireText::cut(
+            "/run/user/1000/ssh-agent.socket",
+        ));
+        env.session_bus = Some(jetty_protocol::WireText::cut(
+            "unix:path=/run/user/1000/bus",
+        ));
         let (fake, sent) = Fake::new(vec![Ok(Some(welcome()))]);
         let c = Connection::new(fake, AttachTo::Default, None, env.clone(), no_repaint()).unwrap();
         wait_for(&c, "Ready", |s| *s == ConnState::Ready);

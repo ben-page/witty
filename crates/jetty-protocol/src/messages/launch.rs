@@ -1,6 +1,9 @@
 //! What a client asks to attach to or launch.
 
-use crate::{SplitDir, TerminalId, WorkspaceId};
+use crate::{
+    MAX_AGENT_ID, MAX_ARG, MAX_ARGS, MAX_ENV, SplitDir, TerminalId, WireName, WirePath, WireText,
+    WireToken, WireVec, WorkspaceId,
+};
 use serde::{Deserialize, Serialize};
 
 /// Which workspace a new connection's window shows. Later variants (the
@@ -22,7 +25,7 @@ pub enum AttachTo {
         /// The name the user gave it, taken as a rename takes one (trimmed
         /// and cut; it is then never named after its repo). `None` or blank:
         /// a generated name.
-        name: Option<String>,
+        name: Option<WireName>,
     },
     /// A window with no workspace yet, showing only the Overview. Only `Attach` takes it. The window then picks a
     /// workspace with `SwitchWorkspace`.
@@ -35,9 +38,8 @@ pub enum AttachTo {
     Handoff {
         /// What the launch asks for.
         request: HandoffRequest,
-        /// The desktop activation token the launch was started with (at most 256 bytes of
-        /// printable ASCII), for the raise.
-        activation_token: Option<String>,
+        /// The desktop activation token the launch was started with, for the raise.
+        activation_token: Option<WireToken>,
     },
 }
 
@@ -93,40 +95,41 @@ pub enum LaunchCwd {
     /// window; only its folder is read). Unknown: the default folder.
     FromTerminal(TerminalId),
     /// This absolute path, already resolved by the client.
-    Path(String),
+    Path(WirePath),
 }
 
 /// The launching client's session variables (ADR-0030's list), each `None` when the client has none. The server starts
-/// the tray helper with the latest window's `session_bus`; applying the rest to shells is #294.
+/// the tray helper with the latest window's `session_bus`; applying the rest to shells is #294. A value is at most
+/// [`MAX_ARG`] bytes; `validate_client_msg` refuses an empty one or one holding NUL.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
 pub struct ClientEnv {
     /// `DISPLAY`.
-    pub display: Option<String>,
+    pub display: Option<WireText<MAX_ARG>>,
     /// `WAYLAND_DISPLAY`.
-    pub wayland_display: Option<String>,
+    pub wayland_display: Option<WireText<MAX_ARG>>,
     /// `SSH_AUTH_SOCK`.
-    pub ssh_auth_sock: Option<String>,
+    pub ssh_auth_sock: Option<WireText<MAX_ARG>>,
     /// `DBUS_SESSION_BUS_ADDRESS`: the D-Bus session bus the tray helper connects to.
-    pub session_bus: Option<String>,
+    pub session_bus: Option<WireText<MAX_ARG>>,
 }
 
-/// What to start: a profile resolved by the client, sent as plain data.
+/// What to start: a profile resolved by the client, sent as plain data. Its texts and lists refuse over their caps;
+/// `validate_client_msg` refuses NUL in any of them and an empty or `=`-holding environment key.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
 pub struct LaunchSpec {
-    /// Profile name (at most 256 chars; empty for none): kept with the
-    /// terminal, and named in the notice when its command fails right after
-    /// starting.
-    pub profile: String,
+    /// Profile name (empty for none): kept with the terminal, and named in the notice when its command fails right
+    /// after starting.
+    pub profile: WireName,
     /// Program and arguments; empty means the user's shell.
-    pub command: Vec<String>,
+    pub command: WireVec<WireText<MAX_ARG>, MAX_ARGS>,
     /// Where it starts.
     pub cwd: LaunchCwd,
     /// Extra environment variables, applied in order.
-    pub env: Vec<(String, String)>,
+    pub env: WireVec<(WireText<MAX_ARG>, WireText<MAX_ARG>), MAX_ENV>,
     /// Whether to inject shell integration when the program is a shell.
     pub shell_integration: bool,
-    /// Opaque agent id (at most 64 bytes) when the profile hosts an agent.
-    pub agent: Option<String>,
+    /// Opaque agent id when the profile hosts an agent.
+    pub agent: Option<WireText<MAX_AGENT_ID>>,
 }
 
 /// Where a launched terminal goes.

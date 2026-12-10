@@ -5,7 +5,7 @@
 //! between workspaces; the Rename Workspace dialog is in `dialogs`).
 
 use jetty_protocol::{
-    ClientMsg, ClientPrefs, TerminalId, WorkspaceId, WorkspaceSummary, WorkspaceTarget,
+    ClientMsg, ClientPrefs, TerminalId, WireName, WorkspaceId, WorkspaceSummary, WorkspaceTarget,
     WorkspaceView,
 };
 
@@ -252,7 +252,7 @@ impl ClientApp {
     /// this window shows it, in window mode a new window opens on it, and a
     /// window with no workspace attaches it in place. New Workspace, once
     /// named; New Window's shortcut in single window mode, unnamed.
-    pub(super) fn start_new_workspace(&mut self, name: Option<String>) {
+    pub(super) fn start_new_workspace(&mut self, name: Option<WireName>) {
         if !self.has_workspace() {
             self.attach_new_here(self.settings.default_profile_index(), name);
             return;

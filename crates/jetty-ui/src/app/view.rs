@@ -719,14 +719,14 @@ mod tests {
         };
         let mut app = ClientApp::for_test();
         let mut ws = jetty_protocol::WorkspaceView::default();
-        ws.name = "api".into();
+        ws.name = jetty_protocol::WireName::cut("api");
         app.show(ws);
         let area = super::super::test_support::AREA;
         let out = app.frame_in(area, 1.0, Vec::new(), |app, _| app.sync_title());
         assert_eq!(title_commands(&out), ["api | Jetty"]);
         let out = app.frame_in(area, 2.0, Vec::new(), |app, _| app.sync_title());
         assert_eq!(title_commands(&out), Vec::<String>::new());
-        app.ws.as_mut().unwrap().name = "web".into();
+        app.ws.as_mut().unwrap().name = jetty_protocol::WireName::cut("web");
         let out = app.frame_in(area, 3.0, Vec::new(), |app, _| app.sync_title());
         assert_eq!(title_commands(&out), ["web | Jetty"]);
     }

@@ -4,7 +4,7 @@
 
 use jetty_protocol::{
     ClientMsg, LaunchPlace, LayoutNode, Pos, SessionId, SpanKind, SplitDir, TabId, TabView,
-    TerminalId, WorkspaceView,
+    TerminalId, WireText, WorkspaceView,
 };
 
 use super::dialogs::{
@@ -14,7 +14,7 @@ use super::empty_window::attach_new_profile;
 use super::{ClientApp, Confirmed, CopyTarget, Dialog};
 use crate::menus::Command;
 use crate::palette::{ActionSource, Palette, PaletteContext, PaletteSource};
-use crate::profiles::{launch_spec, reopen_launch, split_launch};
+use crate::profiles::{ReopenError, launch_spec, reopen_launch, split_launch};
 use crate::selection::{SelKind, Selection};
 
 // A loaded `[selection] word_chars` always fits a `Span` request.
@@ -144,7 +144,10 @@ impl ClientApp {
                     self.settings.shell_integration.enabled,
                 );
                 let place = LaunchPlace::Split { term, dir };
-                self.send(ClientMsg::Launch { spec, place });
+                match spec {
+                    Ok(spec) => self.send(ClientMsg::Launch { spec, place }),
+                    Err(e) => self.show_notice(format!("Not launched: {e}")),
+                }
             }
             // Commands run in `ui`, after this frame's `logic`: the next
             // frame asks for the activation token.
@@ -158,13 +161,15 @@ impl ClientApp {
         let Some(profile) = self.settings.profiles.get(index) else {
             return;
         };
-        let spec = launch_spec(
+        match launch_spec(
             profile,
             cwd_from,
             self.profiles.home.as_deref(),
             self.settings.shell_integration.enabled,
-        );
-        self.send(ClientMsg::Launch { spec, place });
+        ) {
+            Ok(spec) => self.send(ClientMsg::Launch { spec, place }),
+            Err(e) => self.show_notice(format!("Not launched: {e}")),
+        }
     }
 
     /// Reopens a recently closed session, asking first when it has a last
@@ -183,7 +188,11 @@ impl ClientApp {
             self.settings.shell_integration.enabled,
         ) {
             Ok(launch) => (launch, None),
-            Err(name) => (None, Some(name)),
+            Err(ReopenError::Missing(name)) => (None, Some(name)),
+            Err(ReopenError::Refused(e)) => {
+                self.show_notice(format!("Not reopened: {e}"));
+                return;
+            }
         };
         match reopen_request(&s, launch, missing) {
             Reopen::Ask {
@@ -294,6 +303,14 @@ impl ClientApp {
     /// characters (the loader caps them to fit the request);
     /// [`ClientApp::pending_span`] remembers which answer is wanted.
     pub(super) fn request_span(&mut self, term: TerminalId, at: Pos) {
+        // The config keeps `word_chars` within the wire's cap.
+        let word_chars = match WireText::try_new(self.settings.selection.word_chars.as_str()) {
+            Ok(word_chars) => word_chars,
+            Err(e) => {
+                self.show_notice(format!("Not selected: {e}"));
+                return;
+            }
+        };
         let request = self.next_request;
         self.next_request = request.wrapping_add(1);
         self.pending_span = Some((term, request));
@@ -302,7 +319,7 @@ impl ClientApp {
             request,
             at,
             kind: SpanKind::Word,
-            word_chars: self.settings.selection.word_chars.clone(),
+            word_chars,
         });
     }
 
@@ -766,7 +783,7 @@ mod tests {
         let mut w = ws(&[&[1, 2]]);
         let mut named = jetty_protocol::TerminalView::default();
         named.id = t(2);
-        named.profile = Some("Notes".into());
+        named.profile = Some(jetty_protocol::WireName::cut("Notes"));
         let mut plain = jetty_protocol::TerminalView::default();
         plain.id = t(1);
         w.terminals = [plain, named].into();

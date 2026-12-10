@@ -15,7 +15,8 @@ use egui::{Align2, CursorIcon, Frame, Id, LayerId, Pos2, Rect, TextStyle, Ui, po
 use jetty_platform::{DesktopApp, EditorEnv, EditorSetting, OpenPlan, plan_open};
 use jetty_preview::{FileFacts, FileKind};
 use jetty_protocol::{
-    ClientMsg, LaunchCwd, LaunchPlace, LaunchSpec, LinkTargetView, LinkView, TerminalId,
+    ClientMsg, LaunchCwd, LaunchPlace, LaunchSpec, LinkTargetView, LinkView, TerminalId, WireName,
+    WireVec,
 };
 
 use super::ClientApp;
@@ -24,6 +25,7 @@ use crate::chrome::{ChromeColors, medium};
 use crate::links::{
     Answer, Hover, Opener, PillText, not_for_desktop_notice, open_failure_notice, pill_text,
 };
+use crate::profiles::wire_args;
 use crate::term_view::range_cells;
 
 /// Space between the pill and the link's cell, in points.
@@ -195,19 +197,21 @@ impl ClientApp {
                     result: Ok(()),
                 } => {
                     // `profile` names a configured profile (Recently closed reopens by it), so an
-                    // editor's name stays out of it.
-                    let spec = LaunchSpec {
-                        profile: String::new(),
-                        command: argv,
-                        cwd: LaunchCwd::FromTerminal(term),
-                        env: Vec::new(),
-                        shell_integration: false,
-                        agent: None,
-                    };
-                    self.send(ClientMsg::Launch {
-                        spec,
-                        place: LaunchPlace::NewTab,
-                    });
+                    // editor's name stays out of it. An argument over its cap is refused, never cut.
+                    match wire_args(&argv) {
+                        Ok(command) => self.send(ClientMsg::Launch {
+                            spec: LaunchSpec {
+                                profile: WireName::default(),
+                                command,
+                                cwd: LaunchCwd::FromTerminal(term),
+                                env: WireVec::default(),
+                                shell_integration: false,
+                                agent: None,
+                            },
+                            place: LaunchPlace::NewTab,
+                        }),
+                        Err(e) => self.show_notice(format!("Not launched: {e}")),
+                    }
                 }
                 Reply::Opened { result: Ok(()), .. } => {}
                 Reply::Opened {

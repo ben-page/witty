@@ -626,7 +626,7 @@ fn single_mode_drop_with_no_other_window_detaches_without_opening() {
 fn handoff(request: HandoffRequest) -> AttachTo {
     AttachTo::Handoff {
         request,
-        activation_token: Some("tok".into()),
+        activation_token: jetty_protocol::WireToken::try_new("tok").ok(),
     }
 }
 

@@ -518,7 +518,9 @@ mod tests {
             true,
             vec![entry(9, "x", EntryStateView::Running)],
         ));
-        p.apply(&ServerMsg::Notice { text: "n".into() });
+        p.apply(&ServerMsg::Notice {
+            text: jetty_protocol::WireText::cut("n"),
+        });
         assert_eq!(ids(&p).len(), 3);
 
         // A reset replaces the list.
@@ -665,7 +667,7 @@ mod tests {
         assert_eq!(rows, [("cargo build…", "4.2s"), ("make", "")]);
         running.state = EntryStateView::Failed { exit: Some(2) };
         running.duration_ms = Some(63_000);
-        running.command = "make all".into();
+        running.command = jetty_protocol::WireText::cut("make all");
         p.apply(&activity(1, false, vec![running]));
         let last = p.rows().last().map(|r| (r.command, r.duration));
         assert_eq!(last, Some(("make all", "1m 03s")));
@@ -708,9 +710,9 @@ mod tests {
         assert_eq!(row_text(&e, 999_000).duration, "0s (running)");
 
         // The first line only, cut at 200 characters.
-        e.command = "cargo build\ncargo test".into();
+        e.command = jetty_protocol::WireText::cut("cargo build\ncargo test");
         assert_eq!(row_text(&e, 0).command, "cargo build…");
-        e.command = "\n  echo hi\r\n".into();
+        e.command = jetty_protocol::WireText::cut("\n  echo hi\r\n");
         assert_eq!(row_text(&e, 0).command, "echo hi");
         e.command = jetty_protocol::WireText::cut("é".repeat(250));
         let c = row_text(&e, 0).command;

@@ -1451,7 +1451,7 @@ fn cache_refreshes_only_on_change() {
     let p = cache.titles[0].as_ptr();
     assert!(!cache.refresh(&t, &[], 1, |_| panic!("measured when unchanged")));
     assert_eq!(cache.titles[0].as_ptr(), p);
-    t[1].title = "nvim".into();
+    t[1].title = jetty_protocol::WireName::cut("nvim");
     assert!(cache.refresh(&t, &[], 1, |s| s.chars().count() as f32));
     assert_eq!(cache.titles[1], "nvim");
     assert!(

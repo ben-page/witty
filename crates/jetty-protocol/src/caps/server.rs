@@ -1,10 +1,10 @@
 //! Validation of server messages: the rules that span fields. Each text and list field caps itself
 //! ([`crate::WireText`] and the other capped types refuse an over-cap value while it decodes), so what is left here
 //! is what one field cannot know: a screen update's counts against its dimensions, the Overview's totals across its
-//! lists, and two content rules no capped type carries (a profile name holds no NUL; an activation token is
-//! printable ASCII).
+//! lists, and one content rule no capped type carries (a profile name holds no NUL). An activation token's rule is
+//! its type's ([`crate::WireToken`]).
 
-use super::limits::{CapError, MAX_OVERVIEW_TERMINALS, check_dim, check_len, check_token};
+use super::limits::{CapError, MAX_OVERVIEW_TERMINALS, check_dim, check_len};
 use crate::{OverviewTerminal, OverviewView, SearchOutcome, ServerMsg, TermUpdate, TerminalView};
 
 /// A terminal's profile name holds no NUL (the server leaves such a name out).
@@ -73,9 +73,9 @@ pub fn validate_server_msg(msg: &ServerMsg) -> Result<(), CapError> {
         ServerMsg::TermUpdate(u) => check_update(u),
         ServerMsg::Workspace(w) => w.terminals.iter().try_for_each(check_terminal_view),
         ServerMsg::Overview(view) => check_overview(view),
-        ServerMsg::Raise { activation_token } => check_token(activation_token.as_deref()),
         // Each field of these caps itself; no rule spans fields.
-        ServerMsg::Welcome { .. }
+        ServerMsg::Raise { .. }
+        | ServerMsg::Welcome { .. }
         | ServerMsg::Incompatible { .. }
         | ServerMsg::SelectedText { .. }
         | ServerMsg::ClosedSessions(_)

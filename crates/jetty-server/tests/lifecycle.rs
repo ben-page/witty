@@ -55,8 +55,8 @@ fn reopened_profile_session_runs_its_command() {
     let server = TestServer::start();
     let (mut c, _) = attach(&server);
     let mut spec = LaunchSpec::default();
-    spec.profile = "Echo".into();
-    spec.command = vec!["sh".into(), "-c".into(), "echo profile-ran; exec sh".into()];
+    spec.profile = jetty_protocol::WireName::cut("Echo");
+    spec.command = common::args(&["sh", "-c", "echo profile-ran; exec sh"]);
     spec.shell_integration = false;
     c.send(&ClientMsg::Launch {
         spec: spec.clone(),

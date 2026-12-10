@@ -809,7 +809,7 @@ fn panel_item_says_when_the_terminal_is_too_narrow() {
 #[test]
 fn session_labels_show_the_folder() {
     let mut s = SessionView::default();
-    s.title = "vim".into();
+    s.title = jetty_protocol::WireName::cut("vim");
     s.cwd = Some(jetty_protocol::WirePath::new("/tmp").expect("fits"));
     assert_eq!(session_label(&s), "vim — /tmp");
     s.cwd = None;

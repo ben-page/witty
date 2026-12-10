@@ -181,7 +181,7 @@ fn select(c: &mut Criterion) {
     // A pattern absent from every line, searched backward from the last viewport row in 512-row
     // chunks as `router/queries.rs` does, so every line of the history is visited.
     let query = SearchQuery::new(
-        "needle".to_owned(),
+        jetty_protocol::WireText::try_new("needle").unwrap(),
         Pos::new(last.screen, last.line, u32::MAX),
     );
     let search = Search::new(&query).unwrap();

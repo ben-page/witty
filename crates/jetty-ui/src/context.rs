@@ -129,7 +129,7 @@ mod tests {
     #[test]
     fn branch_labels() {
         assert_eq!(
-            branch_label(&BranchView::Named("main".into())).as_deref(),
+            branch_label(&BranchView::Named(jetty_protocol::WireName::cut("main"))).as_deref(),
             Some("main")
         );
         let long = "x".repeat(30);
@@ -139,7 +139,10 @@ mod tests {
             Some(want)
         );
         assert_eq!(
-            branch_label(&BranchView::Detached("1a2b3c4d5".into())).as_deref(),
+            branch_label(&BranchView::Detached(jetty_protocol::WireName::cut(
+                "1a2b3c4d5"
+            )))
+            .as_deref(),
             Some("@1a2b3c4")
         );
         assert_eq!(branch_label(&BranchView::Unknown), None);
@@ -151,7 +154,14 @@ mod tests {
         let mut ws = WorkspaceView::default();
         ws.terminals = [
             term(1, None),
-            term(2, Some(ctx(repo, None, BranchView::Named("dev".into())))),
+            term(
+                2,
+                Some(ctx(
+                    repo,
+                    None,
+                    BranchView::Named(jetty_protocol::WireName::cut("dev")),
+                )),
+            ),
         ]
         .into();
         ws.tabs = [tab(1)].into();
@@ -175,14 +185,18 @@ mod tests {
         ws.terminals = [
             term(
                 1,
-                Some(ctx("/r/.git", None, BranchView::Named("main".into()))),
+                Some(ctx(
+                    "/r/.git",
+                    None,
+                    BranchView::Named(jetty_protocol::WireName::cut("main")),
+                )),
             ),
             term(
                 2,
                 Some(ctx(
                     "/r/.git",
                     Some("/wt"),
-                    BranchView::Named("feat".into()),
+                    BranchView::Named(jetty_protocol::WireName::cut("feat")),
                 )),
             ),
         ]

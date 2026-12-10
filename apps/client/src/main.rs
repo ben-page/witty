@@ -74,7 +74,7 @@ use anyhow::{Context, anyhow, bail};
 use jetty_config::Action;
 use jetty_core::{ClientState, ClientStateStore};
 use jetty_persist::JsonClientStateStore;
-use jetty_protocol::{AttachTo, ClientEnv, OverviewRequest};
+use jetty_protocol::{AttachTo, ClientEnv, OverviewRequest, WireName, WireText, WireToken};
 use jetty_ui::{
     AppOptions, ClientApp, GpuPower, Handoff, OpenWindow, PreConnected, ProfileSource, Screenshot,
     StartServer, WindowFailure, WindowLaunch, WindowTarget, WorkspaceSource, native_options,
@@ -164,7 +164,8 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> anyhow::Result<Args> {
             "--new-workspace" => new_workspace = true,
             "--cwd-from" => cwd_from = Some(parse_id(&arg, "TERMINAL", it.next())?),
             "--profile" => profile = Some(it.next().context("--profile needs NAME")?),
-            "--name" => name = Some(it.next().context("--name needs NAME")?),
+            // Display text: cut on a character boundary, as the window cut it.
+            "--name" => name = Some(WireName::cut(it.next().context("--name needs NAME")?)),
             "--overview" => overview = true,
             "--confirm-quit-all" => confirm_quit_all = true,
             "-h" | "--help" => args.help = true,
@@ -210,14 +211,18 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> anyhow::Result<Args> {
 /// The activation token the desktop started this process with
 /// (`XDG_ACTIVATION_TOKEN`), if it is one the protocol accepts; an empty or
 /// malformed one is dropped.
-fn activation_token(value: Option<String>) -> Option<String> {
-    value.filter(|t| !t.is_empty() && jetty_protocol::valid_activation_token(t))
+fn activation_token(value: Option<String>) -> Option<WireToken> {
+    value.and_then(|t| WireToken::try_new(t).ok())
 }
 
 /// This process's session variables for `Attach.env` (ADR-0030's list), read through `get`; an empty value, or one
 /// the protocol would refuse, is dropped (the server would close the connection over it).
 fn client_env(get: impl Fn(&str) -> Option<String>) -> ClientEnv {
-    let var = |name: &str| get(name).filter(|v| jetty_protocol::valid_client_env_value(v));
+    let var = |name: &str| {
+        get(name)
+            .filter(|v| jetty_protocol::valid_client_env_value(v))
+            .and_then(|v| WireText::try_new(v).ok())
+    };
     ClientEnv {
         display: var("DISPLAY"),
         wayland_display: var("WAYLAND_DISPLAY"),
@@ -427,7 +432,7 @@ fn window_command(exe: &Path, launch: &WindowLaunch) -> Command {
                 cmd.arg("--profile").arg(profile);
             }
             if let Some(name) = name {
-                cmd.arg("--name").arg(name);
+                cmd.arg("--name").arg(name.as_str());
             }
         }
         WindowTarget::Overview { request } => {
@@ -888,7 +893,7 @@ mod tests {
                 .attach,
             AttachTo::NewWorkspace {
                 cwd_from: None,
-                name: Some("release prep".into())
+                name: Some(WireName::cut("release prep"))
             }
         );
         assert!(parse(&["--name", "x"]).is_err(), "needs --new-workspace");
@@ -898,7 +903,7 @@ mod tests {
             target: WindowTarget::NewWorkspace {
                 cwd_from: Some(9.into()),
                 profile: None,
-                name: Some("release prep".into()),
+                name: Some(WireName::cut("release prep")),
             },
             activation_token: None,
         };
@@ -920,7 +925,7 @@ mod tests {
             parse_args(args.into_iter()).unwrap().attach,
             AttachTo::NewWorkspace {
                 cwd_from: Some(9.into()),
-                name: Some("release prep".into())
+                name: Some(WireName::cut("release prep"))
             }
         );
     }

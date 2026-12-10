@@ -3,7 +3,10 @@
 //! the Tab menu show, and the command palette's "New Tab: <name>" entries.
 
 use jetty_config::{Chord, Profile, ProfileCwd, ProfileSplit, profile_bindings};
-use jetty_protocol::{LaunchCwd, LaunchSpec, SessionView, SplitDir, TerminalId};
+use jetty_protocol::{
+    CapError, LaunchCwd, LaunchSpec, MAX_ARG, MAX_ARGS, SessionView, SplitDir, TerminalId,
+    WireName, WirePath, WireText, WireVec,
+};
 
 use crate::menus::{Command, profile_chord_label};
 use crate::palette::{PaletteContext, PaletteEntry, PaletteSource, PaletteTarget};
@@ -14,30 +17,58 @@ use crate::palette::{PaletteContext, PaletteEntry, PaletteSource, PaletteTarget}
 /// with no focused terminal); a fixed `~` or `~/…` is expanded against
 /// `home` (the server's default when `home` is unknown); an absolute path
 /// is sent as given.
-#[must_use]
+///
+/// # Errors
+/// A value over its wire cap, refused, never cut: a loaded profile is within every cap (the config checks it), so
+/// only a fixed folder expanded against a long `home` can be.
 pub fn launch_spec(
     profile: &Profile,
     focused: Option<TerminalId>,
     home: Option<&str>,
     shell_integration: bool,
-) -> LaunchSpec {
-    LaunchSpec {
-        profile: profile.name.clone(),
-        command: profile.command.clone().unwrap_or_default(),
+) -> Result<LaunchSpec, CapError> {
+    Ok(LaunchSpec {
+        profile: WireName::try_new(profile.name.as_str())?,
+        command: wire_args(profile.command.as_deref().unwrap_or_default())?,
         cwd: match &profile.cwd {
-            ProfileCwd::Fixed(path) => fixed_cwd(path, home),
+            ProfileCwd::Fixed(path) => fixed_cwd(path, home)?,
             // `Current` and any future kind: the focused terminal's folder.
             _ => focused.map_or(LaunchCwd::Default, LaunchCwd::FromTerminal),
         },
         // A `BTreeMap` iterates in key order.
-        env: profile
-            .env
-            .iter()
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect(),
+        env: WireVec::try_new(
+            profile
+                .env
+                .iter()
+                .map(|(k, v)| {
+                    Ok((
+                        WireText::try_new(k.as_str())?,
+                        WireText::try_new(v.as_str())?,
+                    ))
+                })
+                .collect::<Result<_, CapError>>()?,
+        )?,
         shell_integration,
-        agent: profile.agent.clone(),
-    }
+        agent: profile
+            .agent
+            .as_deref()
+            .map(WireText::try_new)
+            .transpose()?,
+    })
+}
+
+/// A program and its arguments for a launch, each refused over its cap.
+///
+/// # Errors
+/// More than [`MAX_ARGS`] arguments, or one over [`MAX_ARG`] bytes.
+pub(crate) fn wire_args<S: AsRef<str>>(
+    args: &[S],
+) -> Result<WireVec<WireText<MAX_ARG>, MAX_ARGS>, CapError> {
+    WireVec::try_new(
+        args.iter()
+            .map(|a| WireText::try_new(a.as_ref()))
+            .collect::<Result<_, _>>()?,
+    )
 }
 
 /// The launch a split starts: a shell in the same place. `from` names the profile the split
@@ -49,7 +80,9 @@ pub fn launch_spec(
 ///   split never starts a second agent, so that gives the user's shell, with no profile.
 ///
 /// It starts in `cwd_from`'s folder whatever the profile's `cwd` says.
-#[must_use]
+///
+/// # Errors
+/// As [`launch_spec`].
 pub fn split_launch(
     profiles: &[Profile],
     from: Option<&str>,
@@ -57,25 +90,25 @@ pub fn split_launch(
     cwd_from: Option<TerminalId>,
     home: Option<&str>,
     shell_integration: bool,
-) -> LaunchSpec {
+) -> Result<LaunchSpec, CapError> {
     let duplicate = from
         .and_then(|name| profiles.iter().find(|p| p.name == name))
         .filter(|p| splits_into_itself(p));
     let profile = duplicate.or_else(|| profiles.get(default).filter(|p| p.agent.is_none()));
     let mut spec = if let Some(p) = profile {
-        launch_spec(p, cwd_from, home, shell_integration)
+        launch_spec(p, cwd_from, home, shell_integration)?
     } else {
         LaunchSpec {
-            profile: String::new(),
-            command: Vec::new(),
+            profile: WireName::default(),
+            command: WireVec::default(),
             cwd: LaunchCwd::Default,
-            env: Vec::new(),
+            env: WireVec::default(),
             shell_integration,
             agent: None,
         }
     };
     spec.cwd = cwd_from.map_or(LaunchCwd::Default, LaunchCwd::FromTerminal);
-    spec
+    Ok(spec)
 }
 
 /// Whether a split of a terminal started from `p` starts `p` again.
@@ -88,47 +121,60 @@ fn splits_into_itself(p: &Profile) -> bool {
     }
 }
 
+/// Why a closed session cannot be reopened through its profile.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReopenError {
+    /// `profiles` has no profile of this name any more.
+    Missing(String),
+    /// The profile's launch is over a wire cap ([`launch_spec`]).
+    Refused(CapError),
+}
+
 /// The launch that reopens the closed session `s`: `Ok(None)` when it ran no
 /// profile, else the profile of that name resolved as for any launch (the
 /// server keeps no profile table; it uses the record's folder, not the
-/// profile's). `Err(name)` when the profile no longer exists.
+/// profile's).
 ///
 /// # Errors
-/// The profile's name, when `profiles` has no profile of that name.
+/// [`ReopenError::Missing`] with the profile's name, when `profiles` has no profile of that name;
+/// [`ReopenError::Refused`] when its launch is over a wire cap.
 pub fn reopen_launch(
     s: &SessionView,
     profiles: &[Profile],
     home: Option<&str>,
     shell_integration: bool,
-) -> Result<Option<LaunchSpec>, String> {
+) -> Result<Option<LaunchSpec>, ReopenError> {
     let Some(name) = s.profile.as_deref() else {
         return Ok(None);
     };
-    profiles
+    let p = profiles
         .iter()
         .find(|p| p.name == name)
-        .map(|p| Some(launch_spec(p, None, home, shell_integration)))
-        .ok_or_else(|| name.to_owned())
+        .ok_or_else(|| ReopenError::Missing(name.to_owned()))?;
+    launch_spec(p, None, home, shell_integration)
+        .map(Some)
+        .map_err(ReopenError::Refused)
 }
 
 /// A fixed folder: `~` and `~/…` expanded against `home`, else as given.
-fn fixed_cwd(path: &str, home: Option<&str>) -> LaunchCwd {
+fn fixed_cwd(path: &str, home: Option<&str>) -> Result<LaunchCwd, CapError> {
     let rest = if path == "~" {
         ""
     } else if let Some(rest) = path.strip_prefix("~/") {
         rest
     } else {
-        return LaunchCwd::Path(path.to_owned());
+        return WirePath::try_new(path).map(LaunchCwd::Path);
     };
     let Some(home) = home.filter(|h| !h.is_empty()) else {
-        return LaunchCwd::Default;
+        return Ok(LaunchCwd::Default);
     };
     let home = home.trim_end_matches('/');
-    LaunchCwd::Path(match (home.is_empty(), rest.is_empty()) {
+    WirePath::try_new(match (home.is_empty(), rest.is_empty()) {
         (true, true) => "/".to_owned(),
         (_, true) => home.to_owned(),
         (_, false) => format!("{home}/{rest}"),
     })
+    .map(LaunchCwd::Path)
 }
 
 /// What a profile's row shows: its icon, if any, then its name.
@@ -212,6 +258,19 @@ mod tests {
 
     use crate::palette::{ActionSource, Palette};
 
+    /// A launch's arguments as plain text.
+    fn strs(args: &WireVec<WireText<MAX_ARG>, MAX_ARGS>) -> Vec<&str> {
+        args.iter().map(WireText::as_str).collect()
+    }
+
+    /// A launch's environment as plain text.
+    fn pairs(spec: &LaunchSpec) -> Vec<(&str, &str)> {
+        spec.env
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect()
+    }
+
     /// A split is a shell in the same place, and never a second agent.
     #[test]
     fn a_split_duplicates_a_shell_profile_else_starts_the_default() {
@@ -219,6 +278,7 @@ mod tests {
         let here = LaunchCwd::FromTerminal(TerminalId::from(4));
         let split = |profiles: &[Profile], from: Option<&str>, default: usize| {
             split_launch(profiles, from, default, focus, Some("/home/u"), true)
+                .expect("within the caps")
         };
         let mut notes = Profile::default();
         notes.name = "Notes".into();
@@ -234,7 +294,7 @@ mod tests {
         // (not its own fixed one).
         let spec = split(&profiles, Some("Notes"), 0);
         assert_eq!(spec.profile, "Notes");
-        assert_eq!(spec.env, [("K".to_owned(), "v".to_owned())]);
+        assert_eq!(pairs(&spec), [("K", "v")]);
         assert_eq!(spec.cwd, here);
         // An agent profile, a command profile, an unknown name or none: the
         // default profile.
@@ -245,13 +305,16 @@ mod tests {
         }
         // `split = "duplicate"` connects again; `"default"` does not duplicate.
         profiles[3].split = Some(ProfileSplit::Duplicate);
-        assert_eq!(split(&profiles, Some("Box"), 0).command, ["ssh", "box"]);
+        assert_eq!(
+            strs(&split(&profiles, Some("Box"), 0).command),
+            ["ssh", "box"]
+        );
         profiles[2].split = Some(ProfileSplit::Default);
         assert_eq!(split(&profiles, Some("Notes"), 0).profile, "Shell");
         // An agent default profile gives the user's shell, no profile.
         let spec = split(&profiles, Some("Claude Code here"), 1);
         assert_eq!(spec.profile, "");
-        assert_eq!(spec.command, Vec::<String>::new());
+        assert!(spec.command.is_empty());
         assert_eq!(spec.agent, None);
         assert_eq!(spec.cwd, here);
         assert!(spec.shell_integration);
@@ -279,7 +342,7 @@ mod tests {
             .map(|i| (format!("K{i}"), x.clone()))
             .collect();
         p.agent = Some("a".repeat(64));
-        let spec = launch_spec(&p, None, None, true);
+        let spec = launch_spec(&p, None, None, true).expect("within the caps");
         let msg = jetty_protocol::ClientMsg::Launch {
             spec,
             place: jetty_protocol::LaunchPlace::NewTab,
@@ -296,18 +359,18 @@ mod tests {
         let mut s = SessionView::default();
         assert_eq!(reopen_launch(&s, &profiles, None, true), Ok(None));
 
-        s.profile = Some("Claude Code here".into());
+        s.profile = Some(jetty_protocol::WireName::cut("Claude Code here"));
         let spec = reopen_launch(&s, &profiles, None, false)
             .unwrap()
             .expect("a launch");
         assert_eq!(spec.profile, "Claude Code here");
-        assert_eq!(spec.command, ["claude"]);
+        assert_eq!(strs(&spec.command), ["claude"]);
         assert!(!spec.shell_integration);
 
-        s.profile = Some("Gone".into());
+        s.profile = Some(jetty_protocol::WireName::cut("Gone"));
         assert_eq!(
             reopen_launch(&s, &profiles, None, true),
-            Err("Gone".to_owned())
+            Err(ReopenError::Missing("Gone".to_owned()))
         );
     }
 
@@ -323,7 +386,9 @@ mod tests {
     }
 
     fn cwd_of(cwd: ProfileCwd, focused: Option<TerminalId>, home: Option<&str>) -> LaunchCwd {
-        launch_spec(&with_cwd(cwd), focused, home, true).cwd
+        launch_spec(&with_cwd(cwd), focused, home, true)
+            .expect("within the caps")
+            .cwd
     }
 
     #[test]
@@ -336,11 +401,11 @@ mod tests {
         assert_eq!(cwd_of(ProfileCwd::Current, None, home), LaunchCwd::Default);
         assert_eq!(
             cwd_of(ProfileCwd::Fixed("~/logs".into()), Some(t(4)), home),
-            LaunchCwd::Path("/home/u/logs".into())
+            LaunchCwd::Path(jetty_protocol::WirePath::new("/home/u/logs").expect("within the cap"))
         );
         assert_eq!(
             cwd_of(ProfileCwd::Fixed("~".into()), None, home),
-            LaunchCwd::Path("/home/u".into())
+            LaunchCwd::Path(jetty_protocol::WirePath::new("/home/u").expect("within the cap"))
         );
         assert_eq!(
             cwd_of(ProfileCwd::Fixed("~/x".into()), Some(t(4)), None),
@@ -348,35 +413,65 @@ mod tests {
         );
         assert_eq!(
             cwd_of(ProfileCwd::Fixed("/srv".into()), Some(t(4)), None),
-            LaunchCwd::Path("/srv".into())
+            LaunchCwd::Path(jetty_protocol::WirePath::new("/srv").expect("within the cap"))
         );
         // A trailing slash on HOME does not double up.
         assert_eq!(
             cwd_of(ProfileCwd::Fixed("~/logs".into()), None, Some("/home/u/")),
-            LaunchCwd::Path("/home/u/logs".into())
+            LaunchCwd::Path(jetty_protocol::WirePath::new("/home/u/logs").expect("within the cap"))
         );
 
         let mut p = with_cwd(ProfileCwd::Current);
         p.name = "Logs".into();
         p.env.insert("ZED".into(), "1".into());
         p.env.insert("ALPHA".into(), "2".into());
-        let spec = launch_spec(&p, None, home, false);
-        assert_eq!(spec.command, Vec::<String>::new());
-        assert_eq!(
-            spec.env,
-            vec![("ALPHA".into(), "2".into()), ("ZED".into(), "1".into())]
-        );
+        let spec = launch_spec(&p, None, home, false).expect("within the caps");
+        assert!(spec.command.is_empty());
+        assert_eq!(pairs(&spec), [("ALPHA", "2"), ("ZED", "1")]);
         assert!(!spec.shell_integration);
         assert_eq!(spec.agent, None);
         assert_eq!(spec.profile, "Logs");
 
         let claude = &default_profiles()[1];
-        let spec = launch_spec(claude, Some(t(2)), home, true);
-        assert_eq!(spec.command, vec!["claude".to_owned()]);
+        let spec = launch_spec(claude, Some(t(2)), home, true).expect("within the caps");
+        assert_eq!(strs(&spec.command), ["claude"]);
         assert_eq!(spec.agent.as_deref(), Some("claude-code"));
         assert_eq!(spec.profile, "Claude Code here");
         assert!(spec.shell_integration);
         assert_eq!(spec.cwd, LaunchCwd::FromTerminal(t(2)));
+    }
+
+    #[test]
+    fn a_launch_over_a_wire_cap_is_refused_not_cut() {
+        // A fixed folder within the config's cap, expanded against a long `home`, is over the wire's: refused.
+        let home = format!("/{}", "h".repeat(MAX_ARG));
+        let err = launch_spec(
+            &with_cwd(ProfileCwd::Fixed("~/logs".into())),
+            None,
+            Some(&home),
+            true,
+        )
+        .expect_err("refused");
+        assert!(
+            matches!(
+                err,
+                CapError::TooLarge {
+                    field: "path",
+                    limit: MAX_ARG,
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
+        // A name the config would refuse (over the wire's characters) is refused too.
+        let mut p = Profile::default();
+        p.name = "n".repeat(jetty_protocol::MAX_TITLE + 1);
+        assert!(launch_spec(&p, None, None, true).is_err());
+        // An argument with a NUL is the validator's to refuse (no type carries that rule); the launch builds.
+        let mut nul = Profile::default();
+        nul.name = "nul".into();
+        nul.command = Some(vec!["a\0b".into()]);
+        assert!(launch_spec(&nul, None, None, true).is_ok());
     }
 
     #[test]

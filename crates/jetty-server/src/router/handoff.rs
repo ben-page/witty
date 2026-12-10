@@ -8,7 +8,7 @@
 //! instead.
 
 use jetty_core::{WindowId, WorkspaceId};
-use jetty_protocol::{AttachTo, HandoffRequest, ServerMsg};
+use jetty_protocol::{AttachTo, HandoffRequest, ServerMsg, WireToken};
 
 use super::Router;
 use crate::client::ClientLink;
@@ -28,7 +28,7 @@ impl Router {
         &mut self,
         mut target: WindowId,
         request: HandoffRequest,
-        activation_token: Option<String>,
+        activation_token: Option<WireToken>,
         link: ClientLink,
     ) {
         match request {

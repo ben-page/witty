@@ -11,8 +11,8 @@ use std::borrow::Cow;
 use egui::Ui;
 use jetty_config::{Settings, WindowMode};
 use jetty_protocol::{
-    AttachTo, ClientMsg, ClientPrefs, LaunchSpec, TerminalId, WindowModeView, WorkspaceId,
-    WorkspaceSummary,
+    AttachTo, ClientMsg, ClientPrefs, LaunchSpec, TerminalId, WindowModeView, WireName,
+    WorkspaceId, WorkspaceSummary,
 };
 
 use crate::chrome::ChromeColors;
@@ -98,7 +98,7 @@ pub enum WorkspaceOutcome {
     OpenWindow(WorkspaceId),
     /// Open a window on a new workspace (as New Window does), named this
     /// (`None`: a generated name).
-    NewWindow(Option<String>),
+    NewWindow(Option<WireName>),
     /// Show this notice.
     Notice(&'static str),
     /// Nothing to do.
@@ -143,7 +143,7 @@ pub fn new_workspace(
     mode: WindowMode,
     cwd_from: Option<TerminalId>,
     launch: Option<LaunchSpec>,
-    name: Option<String>,
+    name: Option<WireName>,
 ) -> WorkspaceOutcome {
     if mode.switches() {
         WorkspaceOutcome::Send(ClientMsg::SwitchWorkspace {
@@ -158,7 +158,7 @@ pub fn new_workspace(
 /// The name the New Workspace dialog's `text` gives (see [`cut_name`]);
 /// `None` when it is blank: the server then generates one.
 #[must_use]
-pub fn new_workspace_name(text: &str) -> Option<String> {
+pub fn new_workspace_name(text: &str) -> Option<WireName> {
     let name = cut_name(text);
     (!name.is_empty()).then_some(name)
 }
@@ -387,12 +387,12 @@ mod tests {
                 WindowMode::Switcher,
                 None,
                 None,
-                Some("release prep".into())
+                Some(WireName::cut("release prep"))
             ),
             WorkspaceOutcome::Send(ClientMsg::SwitchWorkspace {
                 to: AttachTo::NewWorkspace {
                     cwd_from: None,
-                    name: Some("release prep".into())
+                    name: Some(WireName::cut("release prep"))
                 },
                 launch: None,
             })
@@ -402,15 +402,15 @@ mod tests {
                 WindowMode::Window,
                 Some(t),
                 Some(launch),
-                Some("docs".into())
+                Some(WireName::cut("docs"))
             ),
-            WorkspaceOutcome::NewWindow(Some("docs".into()))
+            WorkspaceOutcome::NewWindow(Some(WireName::cut("docs")))
         );
     }
 
     #[test]
     fn a_blank_new_workspace_name_is_none() {
-        assert_eq!(new_workspace_name("  docs  "), Some("docs".to_owned()));
+        assert_eq!(new_workspace_name("  docs  "), Some(WireName::cut("docs")));
         assert_eq!(new_workspace_name("   "), None);
         assert_eq!(new_workspace_name(""), None);
         assert_eq!(
@@ -439,7 +439,8 @@ mod tests {
             rename_message(id(2), "jetty", "  notes \n"),
             Some(ClientMsg::RenameWorkspace {
                 workspace: id(2),
-                name: "notes".to_owned(),
+                name: jetty_protocol::WireName::try_new("notes".to_owned())
+                    .expect("within the cap"),
             })
         );
         assert_eq!(rename_message(id(2), "jetty", ""), None);

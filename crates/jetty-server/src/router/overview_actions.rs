@@ -8,7 +8,10 @@
 #![deny(clippy::wildcard_enum_match_arm)]
 
 use jetty_core::{Attention, Launch, SessionId, TerminalId, WindowId, WorkspaceId};
-use jetty_protocol::{AttentionView, ClientMsg, DesktopServicesView, OverviewRequest, ServerMsg};
+use jetty_protocol::{
+    AttentionView, ClientMsg, DesktopServicesView, MAX_DESKTOP_HINT, OverviewRequest, ServerMsg,
+    WireName, WireText, WireToken,
+};
 
 use super::{Router, now_unix};
 
@@ -92,7 +95,12 @@ impl Router {
     /// shows it in place, the tray is told to open a window (while a window
     /// is in single window mode, the window used most recently shows it and
     /// is raised with `activation_token`; see [`deliver`](Self::deliver)).
-    pub(super) fn reveal(&mut self, w: WindowId, t: TerminalId, activation_token: Option<String>) {
+    pub(super) fn reveal(
+        &mut self,
+        w: WindowId,
+        t: TerminalId,
+        activation_token: Option<WireToken>,
+    ) {
         let Some((ws, fx)) = self.model.reveal(t) else {
             return;
         };
@@ -114,7 +122,7 @@ impl Router {
         &mut self,
         w: WindowId,
         ws: WorkspaceId,
-        activation_token: Option<String>,
+        activation_token: Option<WireToken>,
     ) {
         let Some(wk) = self.model.workspace(ws) else {
             return;
@@ -132,7 +140,7 @@ impl Router {
     pub(super) fn show_overview(
         &mut self,
         w: WindowId,
-        activation_token: Option<String>,
+        activation_token: Option<WireToken>,
         request: OverviewRequest,
     ) {
         match self.last_focused_window() {
@@ -166,7 +174,8 @@ impl Router {
                 let Some(ws) = self.model.workspace_of_tab(tab) else {
                     return;
                 };
-                self.model.rename_tab(ws, tab, title)
+                self.model
+                    .rename_tab(ws, tab, title.map(WireName::into_string))
             }
             ClientMsg::CloseTab { tab } => {
                 let tab = tab.into();
@@ -242,7 +251,7 @@ impl Router {
         &mut self,
         tray_host: bool,
         notification_service: bool,
-        hint: Option<String>,
+        hint: Option<WireText<MAX_DESKTOP_HINT>>,
     ) {
         self.desktop = DesktopServicesView {
             checked: true,
@@ -250,7 +259,7 @@ impl Router {
             notification_service,
         };
         self.overview_dirty = true;
-        let Some(text) = hint else {
+        let Some(text) = hint.map(WireText::into_string) else {
             return;
         };
         match self.last_focused_window() {

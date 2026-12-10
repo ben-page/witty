@@ -122,7 +122,7 @@ use jetty_platform::{Desktop, KeyTap, NoKeyTap};
 use jetty_preview::FileReader;
 use jetty_protocol::{
     AttachTo, ClientEnv, ClientMsg, LaunchSpec, OverviewRequest, ServerMsg, SessionId, SessionView,
-    TabId, TerminalId, WorkspaceId, WorkspaceView,
+    TabId, TerminalId, WireName, WorkspaceId, WorkspaceView,
 };
 use jetty_render::{PaintStamp, RenderResources, RenderShared, ViewKey};
 
@@ -163,7 +163,7 @@ pub enum WindowTarget {
         profile: Option<String>,
         /// The name the user gave the workspace (New Workspace); `None`: a
         /// generated name.
-        name: Option<String>,
+        name: Option<WireName>,
     },
     /// A window with no workspace showing only the Overview, opened for
     /// `request` (the server's `OpenOverview`: no window to show it in).
@@ -1356,7 +1356,8 @@ impl ProfileState {
 
     /// The launch for this window's first workspace: the profile named
     /// `first` if there is one, else the default's (an unknown name is
-    /// logged at `warn`).
+    /// logged at `warn`). A launch over a wire cap is left out (logged at `warn`): the server then starts the
+    /// user's shell.
     fn first_launch(&self, s: &Settings, first: Option<&str>) -> Option<LaunchSpec> {
         let named = first.and_then(|name| {
             let found = s.profiles.iter().find(|p| p.name == name);
@@ -1367,7 +1368,13 @@ impl ProfileState {
         });
         named
             .or_else(|| s.profiles.get(s.default_profile_index()))
-            .map(|p| launch_spec(p, None, self.home.as_deref(), s.shell_integration.enabled))
+            .and_then(|p| {
+                launch_spec(p, None, self.home.as_deref(), s.shell_integration.enabled)
+                    .inspect_err(|e| {
+                        tracing::warn!(profile = %p.name, error = %e, "the profile's launch is refused; starting the shell");
+                    })
+                    .ok()
+            })
     }
 }
 

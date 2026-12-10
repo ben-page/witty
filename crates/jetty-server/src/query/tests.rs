@@ -123,7 +123,10 @@ fn a_query_step_visits_one_chunk() {
     let from = last_row(&state);
     let mut q = query(Ask::Search {
         request: 1,
-        query: SearchQuery::new("zz".to_owned(), from),
+        query: SearchQuery::new(
+            jetty_protocol::WireText::try_new("zz".to_owned()).expect("within the cap"),
+            from,
+        ),
     });
     assert_eq!(q.prepare(), None);
     assert_eq!(q.step(&Guard::take(&state, &live)), None, "not done");
@@ -144,7 +147,10 @@ fn a_query_step_visits_one_chunk() {
     // Matches in a range: the same.
     let mut q = query(Ask::Visible {
         request: 2,
-        query: SearchQuery::new("line".to_owned(), from),
+        query: SearchQuery::new(
+            jetty_protocol::WireText::try_new("line".to_owned()).expect("within the cap"),
+            from,
+        ),
         within: whole_range(&state),
     });
     assert_eq!(q.prepare(), None);
@@ -230,7 +236,10 @@ fn a_gone_position_answers_empty() {
     assert_eq!(run(&mut q, &state).0, Answer::Text(String::new()));
     let mut q = query(Ask::Search {
         request: 1,
-        query: SearchQuery::new("line".to_owned(), gone),
+        query: SearchQuery::new(
+            jetty_protocol::WireText::try_new("line".to_owned()).expect("within the cap"),
+            gone,
+        ),
     });
     assert_eq!(run(&mut q, &state).0, Answer::Search(SearchOutcome::Gone));
     let mut q = query(Ask::Span {
@@ -269,7 +278,10 @@ fn a_selection_over_the_limit_stops_reading_and_answers_with_a_notice() {
 
 #[test]
 fn a_bad_pattern_is_answered_before_the_lock() {
-    let mut regex = SearchQuery::new("(".to_owned(), Pos::default());
+    let mut regex = SearchQuery::new(
+        jetty_protocol::WireText::try_new("(".to_owned()).expect("within the cap"),
+        Pos::default(),
+    );
     regex.kind = PatternKind::Regex;
     let mut q = query(Ask::Search {
         request: 1,
@@ -279,7 +291,13 @@ fn a_bad_pattern_is_answered_before_the_lock() {
         matches!(q.prepare(), Some(Answer::Search(SearchOutcome::BadPattern(m))) if !m.is_empty())
     );
     let within = PosRange::default();
-    for pattern in [regex, SearchQuery::new(String::new(), Pos::default())] {
+    for pattern in [
+        regex,
+        SearchQuery::new(
+            jetty_protocol::WireText::try_new(String::new()).expect("within the cap"),
+            Pos::default(),
+        ),
+    ] {
         let mut q = query(Ask::Visible {
             request: 2,
             query: pattern,
@@ -297,7 +315,10 @@ fn only_a_newer_search_of_the_same_kind_and_terminal_supersedes() {
             t,
             Ask::Search {
                 request,
-                query: SearchQuery::new("x".to_owned(), Pos::default()),
+                query: SearchQuery::new(
+                    jetty_protocol::WireText::try_new("x".to_owned()).expect("within the cap"),
+                    Pos::default(),
+                ),
             },
         )
     };
@@ -306,7 +327,10 @@ fn only_a_newer_search_of_the_same_kind_and_terminal_supersedes() {
             t,
             Ask::Visible {
                 request,
-                query: SearchQuery::new("x".to_owned(), Pos::default()),
+                query: SearchQuery::new(
+                    jetty_protocol::WireText::try_new("x".to_owned()).expect("within the cap"),
+                    Pos::default(),
+                ),
                 within: PosRange::default(),
             },
         )
@@ -348,7 +372,10 @@ fn a_refused_query_is_answered_empty() {
     let refused = |ask| Query::new(TerminalId::from(3), None, ask, usize::MAX);
     let q = refused(Ask::Search {
         request: 4,
-        query: SearchQuery::new("x".to_owned(), Pos::default()),
+        query: SearchQuery::new(
+            jetty_protocol::WireText::try_new("x".to_owned()).expect("within the cap"),
+            Pos::default(),
+        ),
     });
     assert!(q.state().is_none());
     assert_eq!(
@@ -364,7 +391,10 @@ fn a_refused_query_is_answered_empty() {
     );
     let q = refused(Ask::Visible {
         request: 5,
-        query: SearchQuery::new("x".to_owned(), Pos::default()),
+        query: SearchQuery::new(
+            jetty_protocol::WireText::try_new("x".to_owned()).expect("within the cap"),
+            Pos::default(),
+        ),
         within: PosRange::default(),
     });
     assert_eq!(
@@ -407,7 +437,10 @@ fn an_unprepared_search_is_answered_empty_without_compiling() {
     let state = TermState::new(1, 1, 0);
     let mut q = query(Ask::Search {
         request: 1,
-        query: SearchQuery::new("x".to_owned(), Pos::default()),
+        query: SearchQuery::new(
+            jetty_protocol::WireText::try_new("x".to_owned()).expect("within the cap"),
+            Pos::default(),
+        ),
     });
     let live = Cell::new(0);
     assert_eq!(
@@ -416,7 +449,10 @@ fn an_unprepared_search_is_answered_empty_without_compiling() {
     );
     let mut q = query(Ask::Visible {
         request: 2,
-        query: SearchQuery::new("x".to_owned(), Pos::default()),
+        query: SearchQuery::new(
+            jetty_protocol::WireText::try_new("x".to_owned()).expect("within the cap"),
+            Pos::default(),
+        ),
         within: PosRange::default(),
     });
     live.set(0);

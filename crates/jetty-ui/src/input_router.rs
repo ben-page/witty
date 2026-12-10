@@ -8,7 +8,7 @@ use egui::{Event, Key, Modifiers};
 use jetty_config::{Action, Chord};
 use jetty_core::FocusDir;
 use jetty_platform::{KeyMods, KeypadKey};
-use jetty_protocol::{KeyCode, KeyEvent, KeyKind, MAX_KEY_TEXT, Modes, MouseMode, Pos};
+use jetty_protocol::{KeyCode, KeyEvent, KeyKind, MAX_KEY_TEXT, Modes, MouseMode, Pos, WireText};
 
 use crate::input::{egui_mod_bits, key_event, keypad_name, may_type_text, platform_mod_bits};
 use crate::key_tags::{KeyTagger, KeypadTag, TextKeypad, keypad_types_text};
@@ -272,10 +272,15 @@ impl KeyRouter {
     /// Sends a text-only keypad key's press or repeat, typing `text`, and
     /// owes its release.
     fn send_text_keypad(&mut self, keypad: TextKeypad, text: &str, out: &mut Vec<Routed>) {
+        // Too long for a key event (a keypad key types one character): the text alone, as for a press.
+        let Ok(text) = WireText::try_new(text) else {
+            out.push(Routed::Text(text.to_owned()));
+            return;
+        };
         let mut event = KeyEvent::new(KeyCode::Named(keypad_name(keypad.key)), keypad.kind);
         // egui reports no modifiers with a `Text`, so every modifier is the tap's.
         event.mods = keypad.mods.bits();
-        text.clone_into(&mut event.text);
+        event.text = text;
         if !self.held_text.contains(&keypad.key) {
             self.held_text.push(keypad.key);
         }
@@ -639,7 +644,7 @@ mod tests {
     fn keypad(name: KeyName, mods: u8, kind: KeyKind, text: &str) -> Routed {
         let mut e = KeyEvent::new(KeyCode::Named(name), kind);
         e.mods = mods;
-        e.text = text.into();
+        e.text = jetty_protocol::WireText::try_new(text).expect("within the cap");
         Routed::Key(e)
     }
 
@@ -661,7 +666,7 @@ mod tests {
     fn sent(code: KeyCode, mods: u8, kind: KeyKind, text: &str) -> Routed {
         let mut e = KeyEvent::new(code, kind);
         e.mods = mods;
-        e.text = text.into();
+        e.text = jetty_protocol::WireText::try_new(text).expect("within the cap");
         e.base_layout = match code {
             KeyCode::Char(c) => Some(c),
             KeyCode::Named(_) => None,
@@ -920,7 +925,7 @@ mod tests {
         let got = run(&[key(Key::Period, alt_shift), text(">")]);
         let mut want = KeyEvent::new(KeyCode::Char('.'), KeyKind::Press);
         want.mods = 3;
-        want.text = ">".into();
+        want.text = jetty_protocol::WireText::cut(">");
         want.shifted = Some('>');
         want.base_layout = Some('.');
         assert_eq!(got, vec![Routed::Key(want)]);

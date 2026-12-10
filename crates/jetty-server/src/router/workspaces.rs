@@ -22,7 +22,7 @@ use jetty_core::{
 };
 use jetty_protocol::{
     AttachTo, ClientPrefs, LaunchSpec, MAX_WORKSPACES, ServerMsg, WindowModeView, WireName,
-    WirePath, WireVec, WorkspaceSummary, WorkspaceTarget,
+    WirePath, WireToken, WireVec, WorkspaceSummary, WorkspaceTarget,
 };
 
 use super::launch::model_launch;
@@ -480,7 +480,7 @@ impl Router {
         w: WindowId,
         dest: WorkspaceId,
         follow: bool,
-        activation_token: Option<String>,
+        activation_token: Option<WireToken>,
     ) {
         let Some(wk) = self.model.workspace(dest) else {
             return;
@@ -511,7 +511,7 @@ impl Router {
         &mut self,
         w: WindowId,
         dest: WorkspaceId,
-        activation_token: Option<String>,
+        activation_token: Option<WireToken>,
     ) {
         if self.is_tray(w)
             && self.any_single_window()

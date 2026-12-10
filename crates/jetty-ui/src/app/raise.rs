@@ -20,7 +20,8 @@ use std::time::Instant;
 
 use jetty_platform::{KeyTap, WaylandSession};
 use jetty_protocol::{
-    ClientMsg, OverviewRequest, ServerMsg, TerminalId, WorkspaceId, valid_activation_token,
+    ClientMsg, OverviewRequest, ServerMsg, TerminalId, WireToken, WorkspaceId,
+    valid_activation_token,
 };
 
 use super::windows::{TOKEN_POLL, TOKEN_WAIT};
@@ -114,15 +115,10 @@ pub(super) enum RaisePlan {
 /// attention.
 pub(super) fn raise_plan(token: Option<String>, can_activate: bool) -> RaisePlan {
     match token {
-        Some(t) if can_activate && is_token(&t) => RaisePlan::Activate(t),
+        // The protocol's rule refuses an empty token too: an empty token is no token.
+        Some(t) if can_activate && valid_activation_token(&t) => RaisePlan::Activate(t),
         _ => RaisePlan::Attention,
     }
-}
-
-/// Whether `t` may be passed on: the protocol's rule, and not empty (an
-/// empty token is no token).
-fn is_token(t: &str) -> bool {
-    !t.is_empty() && valid_activation_token(t)
 }
 
 /// What the Overview brings to the front in another window.
@@ -136,7 +132,7 @@ pub(super) enum Bring {
 
 impl Bring {
     /// The message that brings it, with `activation_token`.
-    fn msg(self, activation_token: Option<String>) -> ClientMsg {
+    fn msg(self, activation_token: Option<WireToken>) -> ClientMsg {
         match self {
             Self::Terminal(term) => ClientMsg::Reveal {
                 term,
@@ -202,7 +198,7 @@ impl RevealWait {
         let (target, asked) = self.pending?;
         if let Some(t) = token {
             self.pending = None;
-            return Some(target.msg(Some(t).filter(|t| is_token(t))));
+            return Some(target.msg(WireToken::try_new(t).ok()));
         }
         let at = asked?;
         if now.saturating_duration_since(at) < TOKEN_WAIT {
@@ -409,8 +405,8 @@ mod tests {
         Bring::Terminal(TerminalId::from(n))
     }
 
-    fn reveal(target: Bring, activation_token: Option<String>) -> ClientMsg {
-        target.msg(activation_token)
+    fn reveal(target: Bring, activation_token: Option<&str>) -> ClientMsg {
+        target.msg(activation_token.map(|t| WireToken::try_new(t).expect("a valid token")))
     }
 
     #[test]
@@ -447,7 +443,7 @@ mod tests {
         assert_eq!(w.poll(None, t0 + ms(100)), None, "still waiting");
         assert_eq!(
             w.poll(Some("tok".into()), t0 + ms(120)),
-            Some(reveal(t(3), Some("tok".into())))
+            Some(reveal(t(3), Some("tok")))
         );
         assert!(!w.waiting());
         assert_eq!(w.poll(Some("late".into()), t0 + ms(130)), None, "dropped");
@@ -473,7 +469,7 @@ mod tests {
         assert!(w.token_request(t0), "the new reveal asks again");
         assert_eq!(
             w.poll(Some("tok-7".into()), t0 + ms(5)),
-            Some(reveal(t(7), Some("tok-7".into())))
+            Some(reveal(t(7), Some("tok-7")))
         );
 
         // No session (X11): at once, without a token.
@@ -493,7 +489,9 @@ mod tests {
             w.poll(Some("tok".into()), t0),
             Some(ClientMsg::RaiseWorkspace {
                 workspace: WorkspaceId::from(4),
-                activation_token: Some("tok".into()),
+                activation_token: Some(
+                    jetty_protocol::WireToken::try_new("tok").expect("a valid token")
+                ),
             })
         );
         // No session: at once, without a token.
@@ -519,7 +517,7 @@ mod tests {
         assert!(!w.take_close(), "the token has not arrived");
         assert_eq!(
             w.poll(Some("tok".into()), t0),
-            Some(reveal(t(3), Some("tok".into())))
+            Some(reveal(t(3), Some("tok")))
         );
         assert!(w.take_close(), "closes once the Reveal is sent");
         assert!(!w.take_close(), "once");
@@ -761,7 +759,9 @@ mod tests {
         }
         assert_eq!(
             summons(ServerMsg::Raise {
-                activation_token: Some("tok".into())
+                activation_token: Some(
+                    jetty_protocol::WireToken::try_new("tok").expect("a valid token")
+                )
             }),
             Some(Summons::Raise(Some("tok".into())))
         );

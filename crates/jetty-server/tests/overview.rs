@@ -27,8 +27,8 @@ use jetty_platform::set_read_timeout;
 use jetty_protocol::{
     AttachTo, AttentionView, ClientEnv, ClientMsg, FrameReader, KeyCode, KeyEvent, KeyKind,
     KeyName, NotifySourceView, OverviewRequest, OverviewTerminal, OverviewView, PROTO_VERSION,
-    ServerMsg, SplitDir, StatusView, TerminalId, WindowModeView, WorkspaceId, WorkspaceView,
-    write_msg,
+    ServerMsg, SplitDir, StatusView, TerminalId, WindowModeView, WireText, WorkspaceId,
+    WorkspaceView, write_msg,
 };
 use jetty_server::{HelperEnd, HelperExit, LiveSettings};
 
@@ -140,7 +140,7 @@ fn subscribed_window_sees_every_workspace() {
     let tab = a.workspace.as_ref().expect("view").tabs[0].id;
     a.send(&ClientMsg::RenameTab {
         tab,
-        title: Some("renamed".into()),
+        title: Some(jetty_protocol::WireName::cut("renamed")),
     });
     a.wait_workspace(|w| w.tabs[0].title == "renamed");
     a.drain_quiet(QUIET);
@@ -213,7 +213,7 @@ fn views_are_coalesced() {
     for (i, tab) in ws.tabs.iter().enumerate() {
         a.send(&ClientMsg::RenameTab {
             tab: tab.id,
-            title: Some(big(900 + i)),
+            title: Some(jetty_protocol::WireName::try_new(big(900 + i)).expect("within the cap")),
         });
     }
     let last_setup = big(900 + TABS - 1);
@@ -244,7 +244,7 @@ fn views_are_coalesced() {
     for i in 0..RENAMES {
         a.send(&ClientMsg::RenameTab {
             tab: tab0,
-            title: Some(big(i)),
+            title: Some(jetty_protocol::WireName::try_new(big(i)).expect("within the cap")),
         });
     }
     let last = big(RENAMES - 1);
@@ -326,7 +326,8 @@ fn input_to_a_terminal_neither_shown_nor_previewed_is_dropped() {
         c.type_str(tb, &format!("echo {tag}-$((40+2))\r"));
         c.send(&ClientMsg::Paste {
             term: TerminalId::from(tb),
-            text: format!("echo {tag}-paste-$((40+2))\r"),
+            text: WireText::try_new(format!("echo {tag}-paste-$((40+2))\r"))
+                .expect("within the cap"),
         });
     };
 
@@ -370,7 +371,7 @@ fn key_str(c: &TestClient, t: u64, s: &str) {
             KeyEvent::new(KeyCode::Named(KeyName::Enter), KeyKind::Press)
         } else {
             let mut e = KeyEvent::new(KeyCode::Char(ch), KeyKind::Press);
-            e.text = ch.to_string();
+            e.text = jetty_protocol::WireText::try_new(ch.to_string()).expect("within the cap");
             e
         };
         c.send(&ClientMsg::Key {
@@ -388,7 +389,7 @@ fn key_events_and_text_reach_a_previewed_terminal_only() {
     let text = |c: &TestClient, s: &str| {
         c.send(&ClientMsg::Text {
             term: TerminalId::from(tb),
-            text: s.into(),
+            text: jetty_protocol::WireText::try_new(s).expect("within the cap"),
         });
         key_str(c, tb, "\r");
     };
@@ -664,7 +665,7 @@ fn reveal_raises_the_other_window_with_the_token() {
     let (mut a, ta) = attach(&server);
     a.send(&ClientMsg::Reveal {
         term: TerminalId::from(tb),
-        activation_token: Some("tok".into()),
+        activation_token: Some(jetty_protocol::WireToken::try_new("tok").expect("a valid token")),
     });
     b.wait_for("Raise", |_, m| matches!(m, ServerMsg::Raise { .. }));
     let ws = b.workspace.as_ref().expect("view");
@@ -682,7 +683,7 @@ fn reveal_in_own_window_raises_nothing() {
     let (mut b, _) = attach(&server);
     a.send(&ClientMsg::Reveal {
         term: TerminalId::from(ta),
-        activation_token: Some("tok".into()),
+        activation_token: Some(jetty_protocol::WireToken::try_new("tok").expect("a valid token")),
     });
     a.wait_workspace(|w| w.active_tab == 0);
     sync(&mut a, ta, "after");
@@ -722,7 +723,9 @@ fn raise_workspace_raises_its_window_and_changes_nothing_in_it() {
     let ws_b = ws_of(&b);
     let raise = |token: &str| ClientMsg::RaiseWorkspace {
         workspace: ws_b,
-        activation_token: Some(token.to_owned()),
+        activation_token: Some(
+            jetty_protocol::WireToken::try_new(token.to_owned()).expect("a valid token"),
+        ),
     };
     let (mut a, ta) = attach(&server);
     let unchanged = |c: &TestClient| {
@@ -841,7 +844,7 @@ fn empty_window_attaches_a_chosen_workspace() {
     e2.send(&ClientMsg::SwitchWorkspace {
         to: AttachTo::NewWorkspace {
             cwd_from: None,
-            name: Some("from the overview".into()),
+            name: Some(jetty_protocol::WireName::cut("from the overview")),
         },
         launch: None,
     });
@@ -856,7 +859,7 @@ fn show_overview_goes_to_the_last_focused_window_or_back() {
     let _keep = detached_workspace(&server);
     let mut tray = attach_with(&server, AttachTo::Tray);
     tray.send(&ClientMsg::ShowOverview {
-        activation_token: Some("t1".into()),
+        activation_token: Some(jetty_protocol::WireToken::try_new("t1").expect("a valid token")),
         request: OverviewRequest::Show,
     });
     tray.wait_until("OpenOverview", |c| !c.open_overviews.is_empty());
@@ -877,7 +880,7 @@ fn show_overview_goes_to_the_last_focused_window_or_back() {
     tray.wait_overview(|v| looking(v) == [tb]);
 
     tray.send(&ClientMsg::ShowOverview {
-        activation_token: Some("tok".into()),
+        activation_token: Some(jetty_protocol::WireToken::try_new("tok").expect("a valid token")),
         request: OverviewRequest::ConfirmQuitAll,
     });
     b.wait_until("OverviewRequest", |c| !c.overview_requests.is_empty());
@@ -989,7 +992,7 @@ fn desktop_hint_is_one_notice_and_is_held_without_a_window() {
     tray.send(&ClientMsg::DesktopServices {
         tray_host: false,
         notification_service: true,
-        hint: Some("Install a tray host".into()),
+        hint: Some(jetty_protocol::WireText::cut("Install a tray host")),
     });
     let v = tray.wait_overview(|v| v.desktop.checked);
     assert!(!v.desktop.tray_host && v.desktop.notification_service);
@@ -1009,7 +1012,9 @@ fn desktop_hint_is_one_notice_and_is_held_without_a_window() {
     tray.send(&ClientMsg::DesktopServices {
         tray_host: false,
         notification_service: false,
-        hint: Some("Install a notification service".into()),
+        hint: Some(jetty_protocol::WireText::cut(
+            "Install a notification service",
+        )),
     });
     a.wait_until("the second hint", |c| c.notices.len() == 2);
     b.drain_quiet(QUIET);
@@ -1048,7 +1053,7 @@ fn row_actions_act_by_id() {
     let (b, _) = attach(&server);
     b.send(&ClientMsg::RenameTab {
         tab: tab(0),
-        title: Some("by-b".into()),
+        title: Some(jetty_protocol::WireName::cut("by-b")),
     });
     a.wait_workspace(|w| w.tabs[0].title == "by-b");
     b.send(&ClientMsg::CloseTab { tab: tab(1) });
@@ -1058,7 +1063,7 @@ fn row_actions_act_by_id() {
     let mut e = attach_with(&server, AttachTo::Overview);
     e.send(&ClientMsg::RenameTab {
         tab: tab(0),
-        title: Some("by-e".into()),
+        title: Some(jetty_protocol::WireName::cut("by-e")),
     });
     a.wait_workspace(|w| w.tabs[0].title == "by-e");
     e.send(&ClientMsg::CloseTerminal {
@@ -1192,7 +1197,7 @@ fn a_slow_tray_gets_the_notification_before_the_overview_it_caused() {
     for (i, tab) in ws.tabs.iter().enumerate() {
         a.send(&ClientMsg::RenameTab {
             tab: tab.id,
-            title: Some(big(900 + i)),
+            title: Some(jetty_protocol::WireName::try_new(big(900 + i)).expect("within the cap")),
         });
     }
     let last_setup = big(900 + TABS - 1);
@@ -1225,7 +1230,7 @@ fn a_slow_tray_gets_the_notification_before_the_overview_it_caused() {
     for i in 0..RENAMES {
         a.send(&ClientMsg::RenameTab {
             tab: tab0,
-            title: Some(big(i)),
+            title: Some(jetty_protocol::WireName::try_new(big(i)).expect("within the cap")),
         });
     }
     let last = big(RENAMES - 1);
@@ -1579,7 +1584,7 @@ fn a_running_helper_is_started_once() {
 /// A window with a workspace that sends `bus` as its session bus address.
 fn attach_on_bus(server: &TestServer, bus: Option<&str>) -> TestClient {
     let mut env = ClientEnv::default();
-    env.session_bus = bus.map(str::to_owned);
+    env.session_bus = bus.map(|b| WireText::try_new(b).expect("within the cap"));
     let mut c = server.connect_with(ClientOptions {
         env,
         ..ClientOptions::default()
@@ -1715,7 +1720,9 @@ fn an_overflowing_tray_reaches_the_helper() {
         for i in 0..RENAMES {
             a.send(&ClientMsg::RenameTab {
                 tab: tab.id,
-                title: Some(big_title(i)),
+                title: Some(
+                    jetty_protocol::WireName::try_new(big_title(i)).expect("within the cap"),
+                ),
             });
         }
     }
@@ -1770,7 +1777,9 @@ fn an_overflowing_window_starts_no_helper() {
         for i in 0..RENAMES {
             let rename = ClientMsg::RenameTab {
                 tab: tab.id,
-                title: Some(big_title(i)),
+                title: Some(
+                    jetty_protocol::WireName::try_new(big_title(i)).expect("within the cap"),
+                ),
             };
             write_msg(&mut &stream, &rename).expect("rename");
         }
@@ -1780,7 +1789,7 @@ fn an_overflowing_window_starts_no_helper() {
     // that follows, so the router has dropped the window by then.
     let input = ClientMsg::Input {
         term: TerminalId::from(ta),
-        bytes: format!("{NOTIFY_THEN_TITLE}\r").into_bytes(),
+        bytes: common::input_bytes(&format!("{NOTIFY_THEN_TITLE}\r")),
     };
     write_msg(&mut &stream, &input).expect("type");
     let mut e = attach_with(&server, AttachTo::Overview);

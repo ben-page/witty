@@ -202,7 +202,7 @@ pub fn drain(args: &Args, workload: &Workload) -> anyhow::Result<(f64, Vec<Threa
             let before = args.thread_stats.then(snapshot_threads);
             s.client.send(&ClientMsg::Input {
                 term,
-                bytes: b"\n".to_vec(),
+                bytes: (*b"\n").into(),
             })?;
             let ms = wait_times(&times_file(&s.state))?;
             let threads =
@@ -212,7 +212,7 @@ pub fn drain(args: &Args, workload: &Workload) -> anyhow::Result<(f64, Vec<Threa
             // Release the shell so it exits.
             s.client.send(&ClientMsg::Input {
                 term,
-                bytes: b"\n".to_vec(),
+                bytes: (*b"\n").into(),
             })?;
             Ok((ms, threads))
         },

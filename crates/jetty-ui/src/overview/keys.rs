@@ -12,7 +12,7 @@
 
 use egui::{Event, Key, Modifiers};
 use jetty_config::Action;
-use jetty_protocol::{ClientMsg, KeyKind};
+use jetty_protocol::{ClientMsg, KeyKind, WireText};
 
 use super::actions::RowAction;
 use super::model::{GroupBy, Place, Row, select_next};
@@ -196,8 +196,10 @@ impl OverviewState {
                 Routed::Text(text) => {
                     if let Some(term) = term {
                         self.typed = Some(term);
-                        self.effects
-                            .push(Effect::Send(ClientMsg::Text { term, text }));
+                        self.effects.push(match WireText::try_new(text) {
+                            Ok(text) => Effect::Send(ClientMsg::Text { term, text }),
+                            Err(e) => Effect::Notice(format!("Not typed: {e}")),
+                        });
                     }
                 }
                 Routed::Paste(text) => {
@@ -205,8 +207,8 @@ impl OverviewState {
                     // previewed; otherwise dropped.
                     if let Some(term) = self.paste_for.take().filter(|t| term == Some(*t)) {
                         self.typed = Some(term);
-                        self.effects.push(match check_paste(&text) {
-                            Ok(()) => Effect::Send(ClientMsg::Paste { term, text }),
+                        self.effects.push(match check_paste(text) {
+                            Ok(text) => Effect::Send(ClientMsg::Paste { term, text }),
                             Err(e) => Effect::Notice(format!("Not pasted: {e}")),
                         });
                     }

@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 
-use jetty_protocol::{ClientMsg, ConsentChoice, ConsentView};
+use jetty_protocol::{ClientMsg, ConsentChoice, ConsentView, MAX_AGENT_ID, WireText};
 
 /// The dialog's heading and its whole body as plain text: the introduction
 /// naming the path, then the exact addition, then the closing notes. (The
@@ -66,7 +66,7 @@ pub fn pick(button: Option<ConsentPick>, escape: bool) -> ConsentPick {
 
 /// The message that answers `adapter`'s request; `None` while still open.
 #[must_use]
-pub fn reply(adapter: &str, pick: ConsentPick) -> Option<ClientMsg> {
+pub fn reply(adapter: &WireText<MAX_AGENT_ID>, pick: ConsentPick) -> Option<ClientMsg> {
     let choice = match pick {
         ConsentPick::Open => return None,
         ConsentPick::Add => ConsentChoice::Add,
@@ -74,16 +74,16 @@ pub fn reply(adapter: &str, pick: ConsentPick) -> Option<ClientMsg> {
         ConsentPick::Never => ConsentChoice::Never,
     };
     Some(ClientMsg::Consent {
-        adapter: adapter.to_owned(),
+        adapter: adapter.clone(),
         choice,
     })
 }
 
 /// What closing the window with the dialog open sends: Not now.
 #[must_use]
-pub fn close_reply(adapter: &str) -> ClientMsg {
+pub fn close_reply(adapter: &WireText<MAX_AGENT_ID>) -> ClientMsg {
     ClientMsg::Consent {
-        adapter: adapter.to_owned(),
+        adapter: adapter.clone(),
         choice: ConsentChoice::NotNow,
     }
 }
@@ -151,11 +151,16 @@ impl ConsentQueue {
 mod tests {
     use super::*;
 
+    /// An adapter id as the consent request carried it.
+    fn id(s: &str) -> WireText<MAX_AGENT_ID> {
+        WireText::try_new(s).expect("within the cap")
+    }
+
     fn view(adapter: &str, addition: &str) -> ConsentView {
         let mut v = ConsentView::default();
         v.adapter = jetty_protocol::WireText::cut(adapter);
-        v.agent_name = "Claude Code".into();
-        v.path = "/home/u/.claude/settings.json".into();
+        v.agent_name = jetty_protocol::WireName::cut("Claude Code");
+        v.path = jetty_protocol::WireText::cut("/home/u/.claude/settings.json");
         v.addition = jetty_protocol::WireText::cut(addition);
         v
     }
@@ -182,19 +187,22 @@ mod tests {
         let p = pick(None, true);
         assert_eq!(p, ConsentPick::NotNow);
         assert_eq!(
-            reply("claude-code", p),
+            reply(&id("claude-code"), p),
             Some(ClientMsg::Consent {
-                adapter: "claude-code".into(),
+                adapter: jetty_protocol::WireText::cut("claude-code"),
                 choice: ConsentChoice::NotNow
             })
         );
-        assert_eq!(close_reply("claude-code"), reply("claude-code", p).unwrap());
-        assert_eq!(reply("a", pick(None, false)), None);
+        assert_eq!(
+            close_reply(&id("claude-code")),
+            reply(&id("claude-code"), p).unwrap()
+        );
+        assert_eq!(reply(&id("a"), pick(None, false)), None);
     }
 
     #[test]
     fn buttons_map_to_their_choice() {
-        let c = |p| match reply("a", p) {
+        let c = |p| match reply(&id("a"), p) {
             Some(ClientMsg::Consent { choice, .. }) => choice,
             _ => panic!("no consent"),
         };

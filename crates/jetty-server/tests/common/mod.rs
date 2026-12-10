@@ -7,7 +7,7 @@ mod context;
 mod helpers;
 
 use std::collections::HashMap;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -25,9 +25,10 @@ use jetty_platform::{
 };
 use jetty_protocol::{
     ActivityEntryView, AttachTo, ClientEnv, ClientMsg, ClientPrefs, ConsentView, FrameReader,
-    LaunchSpec, LayoutNode, LinkView, NotificationView, OverviewRequest, OverviewView,
-    PROTO_VERSION, Pos, PosRange, ScreenView, SearchOutcome, ServerMsg, SessionView, SpanKind,
-    TabView, TermUpdate, TerminalId, WindowModeView, WorkspaceSummary, WorkspaceView, write_msg,
+    LaunchSpec, LayoutNode, LinkView, MAX_ARG, MAX_ARGS, MAX_ENV, MAX_INPUT, NotificationView,
+    OverviewRequest, OverviewView, PROTO_VERSION, Pos, PosRange, ScreenView, SearchOutcome,
+    ServerMsg, SessionView, SpanKind, TabView, TermUpdate, TerminalId, WindowModeView, WireText,
+    WireVec, WorkspaceSummary, WorkspaceView, write_client_msg, write_msg,
 };
 use jetty_pty::{PtyError, PtySpawner, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
 use jetty_server::{
@@ -433,7 +434,7 @@ pub struct TestClient {
 
 fn send_on(stream: &Stream, lock: &Mutex<()>, msg: &ClientMsg) -> io::Result<()> {
     let _guard = lock.lock().expect("write lock");
-    write_msg(&mut &*stream, msg)
+    write_client_msg(&mut &*stream, msg)
 }
 
 impl TestClient {
@@ -536,11 +537,17 @@ impl TestClient {
         send_on(&self.stream, &self.write_lock, msg)
     }
 
+    /// Writes `bytes` as they are, under the write lock: a hand-built frame, for a value no `ClientMsg` can hold.
+    pub fn send_raw(&self, bytes: &[u8]) -> io::Result<()> {
+        let _guard = self.write_lock.lock().expect("write lock");
+        (&*self.stream).write_all(bytes)
+    }
+
     /// Types `s` into terminal `t`.
     pub fn type_str(&self, t: u64, s: &str) {
         self.send(&ClientMsg::Input {
             term: TerminalId::from(t),
-            bytes: s.as_bytes().to_vec(),
+            bytes: input_bytes(s),
         });
     }
 
@@ -803,7 +810,7 @@ pub fn flush(c: &mut TestClient) {
         request,
         at: Pos::new(ScreenView::Primary, 0, 0),
         kind: SpanKind::Word,
-        word_chars: String::new(),
+        word_chars: jetty_protocol::WireText::default(),
     });
     c.wait_until("the span answer", |c| {
         c.spans.iter().any(|(r, _)| *r == request)
@@ -835,6 +842,36 @@ pub fn attach_with(server: &TestServer, to: AttachTo) -> TestClient {
         attach: to,
         ..ClientOptions::default()
     })
+}
+
+/// A launch's program and arguments, each within its cap.
+pub fn args(xs: &[&str]) -> WireVec<WireText<MAX_ARG>, MAX_ARGS> {
+    WireVec::try_new(
+        xs.iter()
+            .map(|x| WireText::try_new(*x).expect("within the cap"))
+            .collect(),
+    )
+    .expect("within the cap")
+}
+
+/// A launch's environment pairs, each within its cap.
+pub fn env_pairs(xs: &[(&str, &str)]) -> WireVec<(WireText<MAX_ARG>, WireText<MAX_ARG>), MAX_ENV> {
+    WireVec::try_new(
+        xs.iter()
+            .map(|(k, v)| {
+                (
+                    WireText::try_new(*k).expect("within the cap"),
+                    WireText::try_new(*v).expect("within the cap"),
+                )
+            })
+            .collect(),
+    )
+    .expect("within the cap")
+}
+
+/// Bytes for `Input`, within its cap.
+pub fn input_bytes(s: &str) -> WireVec<u8, MAX_INPUT> {
+    WireVec::try_new(s.as_bytes().to_vec()).expect("within the input cap")
 }
 
 /// The `Hello` a test client sends.

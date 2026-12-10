@@ -41,27 +41,27 @@ fn terminal_view(id: u64) -> TerminalView {
         id: TerminalId(id),
         context: Some(ContextView {
             repo: jetty_protocol::WirePath::new("/r/.git").unwrap(),
-            repo_name: "r".into(),
+            repo_name: jetty_protocol::WireName::cut("r"),
             worktree: Some(jetty_protocol::WirePath::new("/r/wt").unwrap()),
-            branch: BranchView::Detached("abc1234".into()),
+            branch: BranchView::Detached(jetty_protocol::WireName::cut("abc1234")),
         }),
         status: StatusView::NeedsYou,
-        status_msg: Some("waiting".into()),
+        status_msg: Some(jetty_protocol::WireText::cut("waiting")),
         agent: Some(AgentView {
-            adapter: "claude-code".into(),
-            name: "Claude Code".into(),
-            title: Some("fixing".into()),
-            session_id: Some("s1".into()),
+            adapter: jetty_protocol::WireText::cut("claude-code"),
+            name: jetty_protocol::WireName::cut("Claude Code"),
+            title: Some(jetty_protocol::WireName::cut("fixing")),
+            session_id: Some(jetty_protocol::WireText::cut("s1")),
         }),
-        profile: Some("Claude Code here".into()),
-        held_command: Some("make".into()),
+        profile: Some(jetty_protocol::WireName::cut("Claude Code here")),
+        held_command: Some(jetty_protocol::WireText::cut("make")),
     }
 }
 
 fn overview_terminal(id: u64) -> OverviewTerminal {
     OverviewTerminal {
         view: terminal_view(id),
-        title: "zsh".into(),
+        title: jetty_protocol::WireName::cut("zsh"),
         cwd: Some(jetty_protocol::WirePath::new("/home").unwrap()),
         attention: AttentionView::Muted,
         looking: true,
@@ -122,10 +122,10 @@ fn server_builds_a_term_update() {
 fn server_builds_a_workspace_and_its_list() {
     let workspace = WorkspaceView {
         id: WorkspaceId(7),
-        name: "jetty".into(),
+        name: jetty_protocol::WireName::cut("jetty"),
         tabs: [TabView {
             id: TabId(1),
-            title: "zsh".into(),
+            title: jetty_protocol::WireName::cut("zsh"),
             layout: LayoutView {
                 nodes: [LayoutNode::Leaf(TerminalId(9))].into(),
             },
@@ -143,7 +143,7 @@ fn server_builds_a_workspace_and_its_list() {
     };
     let summary = WorkspaceSummary {
         id: WorkspaceId(7),
-        name: "jetty".into(),
+        name: jetty_protocol::WireName::cut("jetty"),
         shown: true,
         repo: None,
         tabs: 1,
@@ -162,13 +162,13 @@ fn server_builds_the_overview() {
     let view = OverviewView {
         workspaces: [OverviewWorkspace {
             id: WorkspaceId(7),
-            name: "jetty".into(),
+            name: jetty_protocol::WireName::cut("jetty"),
             window: Some(WindowId(2)),
             detached_at_unix: None,
             active_tab: 0,
             tabs: [OverviewTab {
                 id: TabId(1),
-                title: "zsh".into(),
+                title: jetty_protocol::WireName::cut("zsh"),
                 status: StatusView::NeedsYou,
                 terminals: [overview_terminal(4)].into(),
             }]
@@ -195,7 +195,7 @@ fn server_builds_activity_consent_notifications_and_sessions() {
             reset: false,
             entries: [ActivityEntryView {
                 id: 1,
-                command: "make".into(),
+                command: jetty_protocol::WireText::cut("make"),
                 state: EntryStateView::Failed { exit: Some(2) },
                 started_unix_ms: Some(1),
                 duration_ms: Some(2),
@@ -205,25 +205,25 @@ fn server_builds_activity_consent_notifications_and_sessions() {
             .into(),
         },
         ServerMsg::ConsentRequest(ConsentView {
-            adapter: "claude-code".into(),
-            agent_name: "Claude Code".into(),
-            path: "/home/u/.claude/settings.json".into(),
-            addition: "{}".into(),
+            adapter: jetty_protocol::WireText::cut("claude-code"),
+            agent_name: jetty_protocol::WireName::cut("Claude Code"),
+            path: jetty_protocol::WireText::cut("/home/u/.claude/settings.json"),
+            addition: jetty_protocol::WireText::cut("{}"),
         }),
         ServerMsg::TerminalNotification(NotificationView {
             term: TerminalId(1),
             source: NotifySourceView::Osc99,
-            title: Some("done".into()),
-            body: "built".into(),
+            title: Some(jetty_protocol::WireName::cut("done")),
+            body: jetty_protocol::WireChars::cut("built"),
             urgency: Some(UrgencyView::Critical),
             occasion: Some(OccasionView::Unfocused),
         }),
         ServerMsg::ClosedSessions(
             [SessionView {
                 id: SessionId(1),
-                title: "zsh".into(),
+                title: jetty_protocol::WireName::cut("zsh"),
                 cwd: Some(jetty_protocol::WirePath::new("/home").unwrap()),
-                last_command: Some("make".into()),
+                last_command: Some(jetty_protocol::WireText::cut("make")),
                 profile: None,
             }]
             .into(),
@@ -238,24 +238,32 @@ fn server_builds_activity_consent_notifications_and_sessions() {
 #[test]
 fn client_builds_an_attach_with_a_launch_and_its_env() {
     let spec = LaunchSpec {
-        profile: "Claude Code here".into(),
-        command: vec!["claude".into()],
+        profile: jetty_protocol::WireName::cut("Claude Code here"),
+        command: [jetty_protocol::WireText::cut("claude")].into(),
         cwd: LaunchCwd::FromTerminal(TerminalId(4)),
-        env: vec![("A".into(), "b".into())],
+        env: [(
+            jetty_protocol::WireText::cut("A"),
+            jetty_protocol::WireText::cut("b"),
+        )]
+        .into(),
         shell_integration: true,
-        agent: Some("claude-code".into()),
+        agent: Some(jetty_protocol::WireText::cut("claude-code")),
     };
     let env = ClientEnv {
-        display: Some(":0".into()),
-        wayland_display: Some("wayland-1".into()),
-        ssh_auth_sock: Some("/run/user/1000/ssh-agent.socket".into()),
-        session_bus: Some("unix:path=/run/user/1000/bus".into()),
+        display: Some(jetty_protocol::WireText::cut(":0")),
+        wayland_display: Some(jetty_protocol::WireText::cut("wayland-1")),
+        ssh_auth_sock: Some(jetty_protocol::WireText::cut(
+            "/run/user/1000/ssh-agent.socket",
+        )),
+        session_bus: Some(jetty_protocol::WireText::cut(
+            "unix:path=/run/user/1000/bus",
+        )),
     };
     let msgs = [
         ClientMsg::Attach {
             to: AttachTo::NewWorkspace {
                 cwd_from: Some(TerminalId(9)),
-                name: Some("release prep".into()),
+                name: Some(jetty_protocol::WireName::cut("release prep")),
             },
             launch: Some(spec.clone()),
             env: Box::new(env),
@@ -288,7 +296,7 @@ fn client_builds_keys_mice_selections_and_searches() {
                 key: KeyCode::Named(KeyName::Enter),
                 mods: 1,
                 kind: KeyKind::Repeat,
-                text: "\r".into(),
+                text: jetty_protocol::WireText::cut("\r"),
                 shifted: Some('A'),
                 base_layout: Some('a'),
             },
@@ -312,7 +320,7 @@ fn client_builds_keys_mice_selections_and_searches() {
             term: TerminalId(1),
             request: 1,
             query: SearchQuery {
-                pattern: "a+".into(),
+                pattern: jetty_protocol::WireText::cut("a+"),
                 kind: PatternKind::Regex,
                 case: CaseMode::Insensitive,
                 from: pos(4, 0),
@@ -335,7 +343,7 @@ fn link_types_are_constructible() {
         link: Some(LinkView::new(
             vec![PosRange::new(at, at)],
             LinkTargetView::File {
-                path: "/a".into(),
+                path: jetty_protocol::WireText::cut("/a"),
                 line: Some(1),
                 col: Some(2),
             },

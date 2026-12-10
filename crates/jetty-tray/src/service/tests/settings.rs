@@ -28,7 +28,8 @@ fn overview_asked(h: &Harness, token: Option<&str>) {
     assert_eq!(
         h.next_out(),
         ClientMsg::ShowOverview {
-            activation_token: token.map(str::to_owned),
+            activation_token: token
+                .map(|t| jetty_protocol::WireToken::try_new(t).expect("a valid token")),
             request: OverviewRequest::Show,
         }
     );

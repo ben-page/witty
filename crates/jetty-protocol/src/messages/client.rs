@@ -1,9 +1,13 @@
 //! Messages from client to server.
+//!
+//! Every text and list field is a capped type that refuses, never cuts: what a client sends is meant literally (a
+//! paste, a command, a pattern, a token), and a cut one would run or find something the user did not ask for.
 
 use crate::{
     AttachTo, AttentionView, ClientEnv, ClientPrefs, ConsentChoice, KeyEvent, LaunchPlace,
-    LaunchSpec, MouseEvent, OverviewRequest, Pos, PosRange, SearchQuery, SessionId, SpanKind,
-    SplitDir, TabId, TerminalId, WorkspaceId, WorkspaceTarget,
+    LaunchSpec, MAX_AGENT_ID, MAX_DESKTOP_HINT, MAX_INPUT, MAX_PASTE, MAX_WORD_CHARS, MouseEvent,
+    OverviewRequest, Pos, PosRange, SearchQuery, SessionId, SpanKind, SplitDir, TabId, TerminalId,
+    WireName, WireText, WireToken, WireVec, WireVersion, WorkspaceId, WorkspaceTarget,
 };
 use serde::{Deserialize, Serialize};
 
@@ -14,8 +18,8 @@ pub enum ClientMsg {
     Hello {
         /// Protocol version the client speaks.
         proto: u32,
-        /// Client version string (at most 64 bytes).
-        client_version: String,
+        /// Client version string.
+        client_version: WireVersion,
     },
     /// The client display's refresh rate.
     Pace {
@@ -36,7 +40,7 @@ pub enum ClientMsg {
         /// Target terminal.
         term: TerminalId,
         /// Bytes to write to the PTY.
-        bytes: Vec<u8>,
+        bytes: WireVec<u8, MAX_INPUT>,
     },
     /// Text to paste: raw text, which the server encodes for the terminal's
     /// modes (bracketed when the program asked for it). Meaning changed in
@@ -45,7 +49,7 @@ pub enum ClientMsg {
         /// Target terminal.
         term: TerminalId,
         /// Text to paste.
-        text: String,
+        text: WireText<MAX_PASTE>,
     },
     /// The terminal's viewport size changed.
     Resize {
@@ -134,8 +138,8 @@ pub enum ClientMsg {
     RenameTab {
         /// Tab to rename.
         tab: TabId,
-        /// New title (at most 256 chars).
-        title: Option<String>,
+        /// New title.
+        title: Option<WireName>,
     },
     /// Reopen a recently closed session.
     ReopenClosed {
@@ -238,8 +242,8 @@ pub enum ClientMsg {
     RenameWorkspace {
         /// The workspace.
         workspace: WorkspaceId,
-        /// The new name (at most 256 chars).
-        name: String,
+        /// The new name.
+        name: WireName,
     },
     /// Move a tab to another workspace.
     MoveTabToWorkspace {
@@ -270,8 +274,8 @@ pub enum ClientMsg {
     },
     /// The user's answer to a `ServerMsg::ConsentRequest`.
     Consent {
-        /// Adapter id the request named (at most 64 bytes).
-        adapter: String,
+        /// Adapter id the request named.
+        adapter: WireText<MAX_AGENT_ID>,
         /// The answer.
         choice: ConsentChoice,
     },
@@ -290,8 +294,8 @@ pub enum ClientMsg {
     Reveal {
         /// The terminal.
         term: TerminalId,
-        /// A desktop activation token to pass to the window raise (at most 256 bytes of printable ASCII).
-        activation_token: Option<String>,
+        /// A desktop activation token to pass to the window raise.
+        activation_token: Option<WireToken>,
     },
     /// Set a terminal's attention.
     SetAttention {
@@ -308,7 +312,7 @@ pub enum ClientMsg {
     /// Open the Overview in a window (any window, or a new one).
     ShowOverview {
         /// A desktop activation token, as for `Reveal`.
-        activation_token: Option<String>,
+        activation_token: Option<WireToken>,
         /// What to open it for.
         request: OverviewRequest,
     },
@@ -318,8 +322,8 @@ pub enum ClientMsg {
         tray_host: bool,
         /// Whether a notification service is present.
         notification_service: bool,
-        /// A short hint for the user when something is missing (at most 2048 bytes).
-        hint: Option<String>,
+        /// A short hint for the user when something is missing.
+        hint: Option<WireText<MAX_DESKTOP_HINT>>,
     },
     /// A key event for a terminal; the server's engine decides which bytes the program receives.
     Key {
@@ -332,8 +336,8 @@ pub enum ClientMsg {
     Text {
         /// Target terminal.
         term: TerminalId,
-        /// The text (at most `MAX_INPUT` bytes).
-        text: String,
+        /// The text.
+        text: WireText<MAX_INPUT>,
     },
     /// The terminal gained or lost the keyboard's focus. The server sends the program a focus report if it asked for
     /// them.
@@ -364,9 +368,8 @@ pub enum ClientMsg {
         at: Pos,
         /// Word or line.
         kind: SpanKind,
-        /// Characters besides letters and digits that belong to a word (at
-        /// most `MAX_WORD_CHARS` bytes).
-        word_chars: String,
+        /// Characters besides letters and digits that belong to a word.
+        word_chars: WireText<MAX_WORD_CHARS>,
     },
     /// Search a terminal's text. Answered with exactly one [`ServerMsg::SearchResult`](crate::ServerMsg::SearchResult) carrying the same `request`.
     Search {
@@ -430,7 +433,7 @@ pub enum ClientMsg {
         /// The workspace.
         workspace: WorkspaceId,
         /// A desktop activation token, as for `Reveal`.
-        activation_token: Option<String>,
+        activation_token: Option<WireToken>,
     },
     /// The answer to `term`'s re-run prompt ([`TerminalView::held_command`](crate::TerminalView::held_command)): with `run` the server types the held
     /// command at the shell's prompt, without it drops the command. A terminal running a program keeps its command and
@@ -511,7 +514,7 @@ mod tests {
         let attach = |cwd_from, name: Option<&str>| ClientMsg::Attach {
             to: AttachTo::NewWorkspace {
                 cwd_from,
-                name: name.map(str::to_owned),
+                name: name.map(WireName::cut),
             },
             launch: None,
             env: Box::default(),

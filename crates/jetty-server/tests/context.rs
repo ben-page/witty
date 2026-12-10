@@ -76,7 +76,7 @@ fn context_reaches_the_workspace_view() {
     let (server, _log) = server(HashMap::from([(dir.clone(), git(&dir, "main"))]));
     let (mut c, _) = attach(&server);
     let mut spec = LaunchSpec::default();
-    spec.cwd = LaunchCwd::Path(dir.clone());
+    spec.cwd = LaunchCwd::Path(jetty_protocol::WirePath::new(dir.clone()).expect("within the cap"));
     c.send(&ClientMsg::Launch {
         spec,
         place: LaunchPlace::NewTab,

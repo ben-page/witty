@@ -99,7 +99,8 @@ fn rig_with(answer_probes: bool, hold: bool) -> Rig {
 
 fn spec_in(dir: &str) -> LaunchSpec {
     let mut spec = LaunchSpec::default();
-    spec.cwd = LaunchCwd::Path(dir.to_owned());
+    spec.cwd =
+        LaunchCwd::Path(jetty_protocol::WirePath::new(dir.to_owned()).expect("within the cap"));
     spec
 }
 
@@ -592,7 +593,9 @@ fn cd_into_another_repo_sends_one_offer() {
     // A branch change in the same repo offers nothing.
     rig.map.insert(&rig.b, git(&rig.b, "b", "topic"));
     c.type_str(t, "printf '\\033]133;A\\007'\n");
-    c.wait_workspace(|w| branch_of(w, t) == Some(BranchView::Named("topic".into())));
+    c.wait_workspace(|w| {
+        branch_of(w, t) == Some(BranchView::Named(jetty_protocol::WireName::cut("topic")))
+    });
 
     // Back into the workspace's own repo: nothing to offer.
     c.type_str(t, &osc7(&rig.a));

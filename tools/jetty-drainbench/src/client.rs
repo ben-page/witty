@@ -13,8 +13,8 @@ use std::time::Duration;
 use anyhow::bail;
 use jetty_platform::{Stream, connect_at};
 use jetty_protocol::{
-    AttachTo, ClientMsg, FrameReader, LayoutNode, PROTO_VERSION, ServerMsg, WorkspaceView,
-    write_msg,
+    AttachTo, ClientMsg, FrameReader, LayoutNode, MAX_HANDSHAKE_FRAME, MAX_SERVER_FRAME,
+    PROTO_VERSION, ServerMsg, WorkspaceView, write_client_msg,
 };
 
 use crate::waits::{Seen, Waiter};
@@ -40,7 +40,7 @@ fn send_on(stream: &Stream, lock: &Mutex<()>, msg: &ClientMsg) -> io::Result<()>
     let _guard = lock
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    write_msg(&mut &*stream, msg)
+    write_client_msg(&mut &*stream, msg)
 }
 
 impl Client {
@@ -66,7 +66,8 @@ impl Client {
                 env: Box::default(),
             },
         )?;
-        let mut reader = FrameReader::new(SharedStream(Arc::clone(&stream)));
+        let mut reader =
+            FrameReader::with_limit(SharedStream(Arc::clone(&stream)), MAX_HANDSHAKE_FRAME);
         match reader.read_msg::<ServerMsg>()? {
             Some(ServerMsg::Welcome { .. }) => {}
             other @ (None
@@ -100,6 +101,7 @@ impl Client {
                 | ServerMsg::Link { .. },
             )) => bail!("expected Welcome, got {other:?}"),
         }
+        reader.set_limit(MAX_SERVER_FRAME);
         send_on(&stream, &write_lock, &ClientMsg::Pace { refresh_hz: hz })?;
         let (tx, seen) = mpsc::channel();
         thread::Builder::new()

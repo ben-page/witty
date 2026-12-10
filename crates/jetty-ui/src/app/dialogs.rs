@@ -11,7 +11,7 @@ use std::sync::Arc;
 use egui::{Color32, Context, FontId, Galley, Id, Key, Ui};
 use jetty_config::Action;
 use jetty_protocol::{
-    ClientMsg, LaunchSpec, LayoutNode, SessionId, SessionView, TerminalId, WorkspaceView,
+    ClientMsg, LaunchSpec, LayoutNode, SessionId, SessionView, TerminalId, WireName, WorkspaceView,
 };
 
 use super::activity_view::{AtlasState, atlas_was_reset};
@@ -259,7 +259,7 @@ enum Named {
     /// Send this, if anything (an unchanged workspace name sends nothing).
     Send(Option<ClientMsg>),
     /// Start a new workspace with this name (`None`: a generated one).
-    CreateWorkspace(Option<String>),
+    CreateWorkspace(Option<WireName>),
 }
 
 /// The open rename or New Workspace dialog for one frame: its answer once
@@ -302,7 +302,7 @@ fn rename_dialog(
     ok: &str,
     text: &mut String,
     close: &mut bool,
-) -> Option<String> {
+) -> Option<WireName> {
     let mut enter = false;
     let body = |ui: &mut Ui| {
         ui.label(prompt);
@@ -697,7 +697,7 @@ mod tests {
 
     /// `ws` with `held` as the commands its terminals hold.
     fn holding(mut ws: WorkspaceView, held: &[(TerminalId, &str)]) -> WorkspaceView {
-        ws.tabs[0].title = "web".into();
+        ws.tabs[0].title = jetty_protocol::WireName::cut("web");
         ws.terminals = jetty_protocol::WireVec::cut(
             held.iter()
                 .map(|(t, c)| {
@@ -897,7 +897,7 @@ mod tests {
     fn closed(id: u64, last_command: Option<&str>) -> SessionView {
         let mut s = SessionView::default();
         s.id = SessionId::from(id);
-        s.title = "logs".into();
+        s.title = jetty_protocol::WireName::cut("logs");
         s.cwd = Some(jetty_protocol::WirePath::new("/var/log").expect("fits"));
         s.last_command = last_command.map(jetty_protocol::WireText::cut);
         s
@@ -929,7 +929,7 @@ mod tests {
     #[test]
     fn reopen_carries_the_launch_and_defers_the_missing_profile_notice() {
         let mut spec = LaunchSpec::default();
-        spec.profile = "Claude Code here".into();
+        spec.profile = jetty_protocol::WireName::cut("Claude Code here");
         let Reopen::Ask {
             launch, missing, ..
         } = reopen_request(&closed(3, Some("x")), Some(spec.clone()), None)
@@ -1051,10 +1051,10 @@ mod tests {
     #[test]
     fn enter_does_nothing_in_confirm_consent_or_rerun() {
         let mut view = jetty_protocol::ConsentView::default();
-        view.adapter = "claude-code".into();
-        view.agent_name = "Claude Code".into();
-        view.path = "/home/u/.claude/settings.json".into();
-        view.addition = "{ \"hooks\": {} }".into();
+        view.adapter = jetty_protocol::WireText::cut("claude-code");
+        view.agent_name = jetty_protocol::WireName::cut("Claude Code");
+        view.path = jetty_protocol::WireText::cut("/home/u/.claude/settings.json");
+        view.addition = jetty_protocol::WireText::cut("{ \"hooks\": {} }");
         let cases = [
             (
                 "Confirm",
@@ -1240,7 +1240,7 @@ mod tests {
     /// The consent dialog's Add answer.
     fn add() -> ClientMsg {
         ClientMsg::Consent {
-            adapter: "claude-code".into(),
+            adapter: jetty_protocol::WireText::cut("claude-code"),
             choice: jetty_protocol::ConsentChoice::Add,
         }
     }
@@ -1661,7 +1661,7 @@ mod tests {
             app.take_sent(),
             vec![ClientMsg::RenameTab {
                 tab,
-                title: Some("logs".into()),
+                title: Some(jetty_protocol::WireName::cut("logs")),
             }]
         );
         assert!(!app.dialog.is_open());
@@ -1683,7 +1683,7 @@ mod tests {
         use super::super::test_support::AREA;
         let rename_tab = |tab, title: &str| ClientMsg::RenameTab {
             tab,
-            title: Some(title.into()),
+            title: Some(jetty_protocol::WireName::try_new(title).expect("within the cap")),
         };
         let tab = jetty_protocol::TabId::from(7);
         let open = |d: Dialog| {
@@ -1785,7 +1785,7 @@ mod tests {
         let switch = |name: Option<&str>, app: &ClientApp| ClientMsg::SwitchWorkspace {
             to: AttachTo::NewWorkspace {
                 cwd_from: Some(super::super::test_support::term(1)),
-                name: name.map(str::to_owned),
+                name: name.map(WireName::cut),
             },
             launch: app.profiles.default_launch(&app.settings),
         };
@@ -1824,7 +1824,7 @@ mod tests {
             crate::WindowTarget::NewWorkspace {
                 cwd_from: app.key_target(),
                 profile: None,
-                name: Some("docs".into()),
+                name: Some(WireName::cut("docs")),
             }
         );
 
@@ -1869,9 +1869,9 @@ mod tests {
     fn consent_view(adapter: &str) -> jetty_protocol::ConsentView {
         let mut view = jetty_protocol::ConsentView::default();
         view.adapter = jetty_protocol::WireText::cut(adapter);
-        view.agent_name = "Claude Code".into();
-        view.path = "/home/u/.claude/settings.json".into();
-        view.addition = "{ \"hooks\": {} }".into();
+        view.agent_name = jetty_protocol::WireName::cut("Claude Code");
+        view.path = jetty_protocol::WireText::cut("/home/u/.claude/settings.json");
+        view.addition = jetty_protocol::WireText::cut("{ \"hooks\": {} }");
         view
     }
 
@@ -1883,7 +1883,7 @@ mod tests {
     /// The Not now answer for `adapter`.
     fn not_now(adapter: &str) -> ClientMsg {
         ClientMsg::Consent {
-            adapter: adapter.into(),
+            adapter: jetty_protocol::WireText::try_new(adapter).expect("within the cap"),
             choice: jetty_protocol::ConsentChoice::NotNow,
         }
     }

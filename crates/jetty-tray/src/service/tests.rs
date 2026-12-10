@@ -607,7 +607,9 @@ fn click_reveals_with_the_token() {
         h.next_out(),
         ClientMsg::Reveal {
             term: tid(1),
-            activation_token: Some("tok".into()),
+            activation_token: Some(
+                jetty_protocol::WireToken::try_new("tok").expect("a valid token")
+            ),
         }
     );
 }
@@ -631,7 +633,9 @@ fn a_click_that_overtakes_its_id_still_reveals() {
         h.next_out(),
         ClientMsg::Reveal {
             term: tid(1),
-            activation_token: Some("early".into()),
+            activation_token: Some(
+                jetty_protocol::WireToken::try_new("early").expect("a valid token")
+            ),
         }
     );
 }
@@ -733,7 +737,9 @@ fn reveal_of_detached_launches_with_the_saved_token() {
         h.next_out(),
         ClientMsg::Reveal {
             term: tid(1),
-            activation_token: Some("tok".into()),
+            activation_token: Some(
+                jetty_protocol::WireToken::try_new("tok").expect("a valid token")
+            ),
         }
     );
     // The terminal's workspace was detached: the server asks for a window.
@@ -780,7 +786,7 @@ fn tray_click_and_close_all_ask_for_the_overview() {
     assert_eq!(
         h.next_out(),
         ClientMsg::ShowOverview {
-            activation_token: Some("a".into()),
+            activation_token: Some(jetty_protocol::WireToken::try_new("a").expect("a valid token")),
             request: OverviewRequest::Show,
         }
     );
@@ -790,7 +796,7 @@ fn tray_click_and_close_all_ask_for_the_overview() {
     assert_eq!(
         h.next_out(),
         ClientMsg::ShowOverview {
-            activation_token: Some("b".into()),
+            activation_token: Some(jetty_protocol::WireToken::try_new("b").expect("a valid token")),
             request: OverviewRequest::ConfirmQuitAll,
         }
     );
@@ -806,7 +812,7 @@ fn open_overview_reply_launches_it() {
     assert_eq!(
         h.next_out(),
         ClientMsg::ShowOverview {
-            activation_token: Some("o".into()),
+            activation_token: Some(jetty_protocol::WireToken::try_new("o").expect("a valid token")),
             request: OverviewRequest::Show,
         }
     );
@@ -950,8 +956,8 @@ fn program_notification_is_shown() {
     h.view(one(vec![term(1, StatusView::Idle)]));
     let mut n = NotificationView::default();
     n.term = tid(1);
-    n.title = Some("Build".into());
-    n.body = "done <ok>".into();
+    n.title = Some(jetty_protocol::WireName::cut("Build"));
+    n.body = jetty_protocol::WireChars::cut("done <ok>");
     h.send(ServerMsg::TerminalNotification(n));
     let call = h.next_note();
     assert_eq!(notified(&call).summary, "Build");
@@ -1315,8 +1321,8 @@ fn notifications_on_starts_the_client() {
     h.enabled.send((true, true)).unwrap();
     let mut n = NotificationView::default();
     n.term = tid(1);
-    n.title = Some("Build".into());
-    n.body = "done".into();
+    n.title = Some(jetty_protocol::WireName::cut("Build"));
+    n.body = jetty_protocol::WireChars::cut("done");
     h.send(ServerMsg::TerminalNotification(n));
     assert_eq!(notified(&h.next_note()).summary, "Build");
     assert_eq!(h.note_starts.load(Ordering::SeqCst), 1);
@@ -1524,7 +1530,9 @@ fn a_restarted_notification_server_forgets_what_was_on_screen() {
         h.next_out(),
         ClientMsg::Reveal {
             term: tid(2),
-            activation_token: Some("new".into()),
+            activation_token: Some(
+                jetty_protocol::WireToken::try_new("new").expect("a valid token")
+            ),
         }
     );
 }
@@ -1586,7 +1594,9 @@ fn a_new_server_that_numbers_from_1_again_reveals_only_its_own() {
         h.next_out(),
         ClientMsg::Reveal {
             term: tid(2),
-            activation_token: Some("new".into()),
+            activation_token: Some(
+                jetty_protocol::WireToken::try_new("new").expect("a valid token")
+            ),
         }
     );
     // At exit both notifications numbered 1 are closed, each at the server that showed it.
@@ -1631,7 +1641,9 @@ fn a_click_buffered_before_the_restart_does_not_replay_into_the_new_id() {
         h.next_out(),
         ClientMsg::Reveal {
             term: tid(1),
-            activation_token: Some("new".into()),
+            activation_token: Some(
+                jetty_protocol::WireToken::try_new("new").expect("a valid token")
+            ),
         }
     );
 }
@@ -1690,7 +1702,9 @@ fn a_notification_the_replaced_server_answered_across_a_change_is_not_tracked() 
         h.next_out(),
         ClientMsg::Reveal {
             term: tid(2),
-            activation_token: Some("new".into()),
+            activation_token: Some(
+                jetty_protocol::WireToken::try_new("new").expect("a valid token")
+            ),
         }
     );
     // Looking at terminal 1 closes nothing either: its show was never tracked.
@@ -1925,7 +1939,9 @@ fn a_client_retired_by_a_switch_off_reaches_the_loop_with_nothing() {
             h.next_out(),
             ClientMsg::Reveal {
                 term: tid(1),
-                activation_token: Some(token.into()),
+                activation_token: Some(
+                    jetty_protocol::WireToken::try_new(token).expect("a valid token")
+                ),
             }
         );
     }

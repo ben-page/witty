@@ -156,7 +156,7 @@ fn branch_round_trips_with_its_payload() {
     }
     assert_eq!(
         BranchView::from(&Branch::Detached("abc1234".into())),
-        BranchView::Detached("abc1234".into())
+        BranchView::Detached(crate::WireName::cut("abc1234"))
     );
 }
 
@@ -166,7 +166,8 @@ fn adapter_id_is_the_one_place_core_judges_a_wire_id() {
         adapter_id("claude-code").as_ref().map(AdapterId::as_str),
         Some("claude-code")
     );
-    for bad in ["", "Claude-Code", &"a".repeat(65), "claude code"] {
+    // An id over 64 bytes cannot arrive: its wire type refuses it while it decodes.
+    for bad in ["", "Claude-Code", "claude code"] {
         assert_eq!(adapter_id(bad), None, "{bad:?}");
     }
 }
@@ -285,11 +286,11 @@ fn context_view_maps_every_branch() {
     assert_eq!(branch(Branch::Unknown), BranchView::Unknown);
     assert_eq!(
         branch(Branch::Named("dev".into())),
-        BranchView::Named("dev".into())
+        BranchView::Named(crate::WireName::cut("dev"))
     );
     assert_eq!(
         branch(Branch::Detached("abc1234".into())),
-        BranchView::Detached("abc1234".into())
+        BranchView::Detached(crate::WireName::cut("abc1234"))
     );
     assert_eq!(
         context_view(&with(Branch::Unknown)).expect("view").worktree,
@@ -385,9 +386,9 @@ fn session_views_carry_the_last_command() {
 #[test]
 fn launch_of_maps_the_spec() {
     let mut spec = LaunchSpec::default();
-    spec.command = vec!["claude".into()];
-    spec.env = vec![("A".into(), "1".into())];
-    spec.agent = Some("claude-code".into());
+    spec.command = [crate::WireText::cut("claude")].into();
+    spec.env = [(crate::WireText::cut("A"), crate::WireText::cut("1"))].into();
+    spec.agent = Some(crate::WireText::cut("claude-code"));
     spec.shell_integration = false;
     let l = Launch::from(&spec);
     assert_eq!(l.command, ["claude"]);
@@ -395,7 +396,7 @@ fn launch_of_maps_the_spec() {
     assert_eq!(l.agent.as_ref().map(AdapterId::as_str), Some("claude-code"));
     assert_eq!(l.shell_integration, Some(false));
     assert_eq!(l.profile, None, "an empty profile name is none");
-    spec.profile = "Shell".into();
+    spec.profile = crate::WireName::cut("Shell");
     assert_eq!(Launch::from(&spec).profile.as_deref(), Some("Shell"));
 }
 
@@ -403,11 +404,12 @@ fn launch_of_maps_the_spec() {
 fn launch_of_drops_an_agent_id_core_rejects() {
     let launch_for = |agent: &str| {
         let mut spec = LaunchSpec::default();
-        spec.command = vec!["claude".into()];
-        spec.agent = Some(agent.to_owned());
+        spec.command = [crate::WireText::cut("claude")].into();
+        spec.agent = Some(crate::WireText::try_new(agent).expect("within the cap"));
         Launch::from(&spec)
     };
-    for bad in ["", "Claude-Code", &"a".repeat(65), "claude code"] {
+    // An id over 64 bytes cannot arrive: its wire type refuses it while it decodes.
+    for bad in ["", "Claude-Code", "claude code"] {
         let l = launch_for(bad);
         assert_eq!(l.agent, None, "{bad:?} is no agent id");
         assert_eq!(l.command, ["claude"], "the launch itself is kept");
@@ -425,7 +427,9 @@ fn every_link_target_maps_to_its_view() {
     use jetty_core::{LinkTarget, Refusal};
     assert_eq!(
         link_target_view(LinkTarget::Url("https://a".into())),
-        Some(crate::LinkTargetView::Url("https://a".into()))
+        Some(crate::LinkTargetView::Url(crate::WireText::cut(
+            "https://a"
+        )))
     );
     assert_eq!(
         link_target_view(LinkTarget::File {
@@ -434,18 +438,22 @@ fn every_link_target_maps_to_its_view() {
             col: Some(4),
         }),
         Some(crate::LinkTargetView::File {
-            path: "/a".into(),
+            path: crate::WireText::cut("/a"),
             line: Some(3),
             col: Some(4),
         })
     );
     assert_eq!(
         link_target_view(LinkTarget::Refused(Refusal::Scheme("ssh".into()))),
-        Some(crate::LinkTargetView::RefusedScheme("ssh".into()))
+        Some(crate::LinkTargetView::RefusedScheme(crate::WireText::cut(
+            "ssh"
+        )))
     );
     assert_eq!(
         link_target_view(LinkTarget::Refused(Refusal::RemoteHost("h".into()))),
-        Some(crate::LinkTargetView::RefusedHost("h".into()))
+        Some(crate::LinkTargetView::RefusedHost(crate::WireText::cut(
+            "h"
+        )))
     );
 }
 

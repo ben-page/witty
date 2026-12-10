@@ -233,11 +233,7 @@ fn profile_command_bell_in_hidden_tab_needs_you() {
     let server = TestServer::start();
     let (mut c, _) = attach(&server);
     let mut spec = LaunchSpec::default();
-    spec.command = vec![
-        "sh".into(),
-        "-c".into(),
-        r#"sleep 2; printf "\a"; sleep 5"#.into(),
-    ];
+    spec.command = common::args(&["sh", "-c", r#"sleep 2; printf "\a"; sleep 5"#]);
     c.send(&ClientMsg::Launch {
         spec,
         place: LaunchPlace::NewTab,

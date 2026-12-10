@@ -13,6 +13,13 @@ use crate::CapError;
 /// Most bytes a decoding list reserves before it has read its elements (as serde's own cautious preallocation).
 const MAX_PREALLOC_BYTES: usize = 1024 * 1024;
 
+#[cfg(test)]
+thread_local! {
+    /// The elements the last list decoded on this thread reserved before reading any (`None` when it was refused
+    /// first): what the tests check no claim sizes.
+    pub(crate) static RESERVED: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
 /// A list of at most `MAX` elements.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct WireVec<T, const MAX: usize>(Vec<T>);
@@ -193,7 +200,10 @@ impl<'de, T: Deserialize<'de>, const MAX: usize> Visitor<'de> for ListVisitor<T,
             return Err(refusal(too_large("list", MAX, hint)));
         }
         let room = MAX_PREALLOC_BYTES / size_of::<T>().max(1);
-        let mut v = Vec::with_capacity(hint.min(room));
+        let reserve = hint.min(room);
+        #[cfg(test)]
+        RESERVED.set(Some(reserve));
+        let mut v = Vec::with_capacity(reserve);
         while let Some(x) = seq.next_element()? {
             if v.len() == MAX {
                 return Err(refusal(too_large("list", MAX, MAX + 1)));

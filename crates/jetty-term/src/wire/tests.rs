@@ -34,7 +34,7 @@ fn every_fixed_name_maps_to_the_engine_key_of_the_same_name() {
 fn key_events_convert_with_their_fields() {
     let mut ev = jetty_protocol::KeyEvent::new(KeyCode::Char('a'), KeyKind::Repeat);
     ev.mods = 0b101;
-    ev.text = "A".into();
+    ev.text = jetty_protocol::WireText::cut("A");
     ev.shifted = Some('A');
     ev.base_layout = Some('q');
     let out = key_event(&ev).expect("a character key converts");

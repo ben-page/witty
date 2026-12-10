@@ -108,7 +108,7 @@ mod fixtures {
     pub fn tab(terms: Vec<OverviewTerminal>) -> OverviewTab {
         let mut t = OverviewTab::default();
         t.id = TabId::from(1);
-        t.title = "tab".into();
+        t.title = jetty_protocol::WireName::cut("tab");
         t.terminals = jetty_protocol::WireVec::cut(terms);
         t
     }

@@ -41,7 +41,12 @@ mod tests {
     #[test]
     fn under_the_cap_answers_the_text() {
         let (m, n) = selected_text_reply("abc".into(), 3);
-        assert_eq!(m, ServerMsg::SelectedText { text: "abc".into() });
+        assert_eq!(
+            m,
+            ServerMsg::SelectedText {
+                text: jetty_protocol::WireText::cut("abc")
+            }
+        );
         assert_eq!(n, None);
     }
 

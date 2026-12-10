@@ -126,7 +126,7 @@ fn view_of(terms: &[(u64, StatusView)]) -> OverviewView {
                 let mut t = OverviewTerminal::default();
                 t.view.id = TerminalId::from(*n);
                 t.view.status = *status;
-                t.title = "agent".into();
+                t.title = jetty_protocol::WireName::cut("agent");
                 t
             })
             .collect(),
@@ -135,7 +135,7 @@ fn view_of(terms: &[(u64, StatusView)]) -> OverviewView {
     tab.terminals = terminals;
     let mut w = OverviewWorkspace::default();
     w.id = WorkspaceId::from(1);
-    w.name = "repo".into();
+    w.name = jetty_protocol::WireName::cut("repo");
     w.tabs = [tab].into();
     let mut v = OverviewView::default();
     v.workspaces = [w].into();
@@ -276,7 +276,9 @@ fn overview_notifies_and_a_click_reveals_through_the_bus() {
         out.recv_timeout(WAIT).unwrap(),
         ClientMsg::Reveal {
             term: TerminalId::from(7),
-            activation_token: Some("tok-1".into()),
+            activation_token: Some(
+                jetty_protocol::WireToken::try_new("tok-1").expect("a valid token")
+            ),
         }
     );
 
@@ -348,7 +350,9 @@ fn a_stale_id_from_a_new_notification_server_reveals_nothing() {
         rig.out.recv_timeout(WAIT).unwrap(),
         ClientMsg::Reveal {
             term: TerminalId::from(7),
-            activation_token: Some("tok-new".into()),
+            activation_token: Some(
+                jetty_protocol::WireToken::try_new("tok-new").expect("a valid token")
+            ),
         }
     );
 
@@ -401,7 +405,9 @@ fn a_new_server_that_numbers_from_1_again_reveals_only_its_own() {
         rig.out.recv_timeout(WAIT).unwrap(),
         ClientMsg::Reveal {
             term: TerminalId::from(8),
-            activation_token: Some("tok-new".into()),
+            activation_token: Some(
+                jetty_protocol::WireToken::try_new("tok-new").expect("a valid token")
+            ),
         }
     );
     drop(rig.server_tx);
@@ -429,7 +435,9 @@ fn a_click_buffered_before_the_restart_does_not_replay_into_the_new_id() {
         rig.out.recv_timeout(WAIT).unwrap(),
         ClientMsg::Reveal {
             term: TerminalId::from(7),
-            activation_token: Some("tok-new".into()),
+            activation_token: Some(
+                jetty_protocol::WireToken::try_new("tok-new").expect("a valid token")
+            ),
         }
     );
     drop(rig.server_tx);

@@ -102,7 +102,7 @@ fn search(request: u32) -> Ask {
     Ask::Search {
         request,
         query: SearchQuery::new(
-            "x".to_owned(),
+            jetty_protocol::WireText::try_new("x".to_owned()).expect("within the cap"),
             Pos::new(jetty_protocol::ScreenView::Primary, 2, 9),
         ),
     }

@@ -8,7 +8,7 @@ use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::{refusal, too_large};
-use crate::{CapError, MAX_ARG, MAX_TITLE};
+use crate::{CapError, MAX_ARG, MAX_TITLE, MAX_VERSION};
 
 /// `s`'s length in characters when that is over `max`; `None` when it fits.
 fn chars_over(s: &str, max: usize) -> Option<usize> {
@@ -154,17 +154,22 @@ impl<const MAX: usize> WireChars<MAX> {
     }
 }
 
-impl<const MAX: usize> From<&'static str> for WireChars<MAX> {
-    /// A literal in the source, cut as [`cut`](Self::cut).
-    fn from(s: &'static str) -> Self {
-        Self::cut(s)
-    }
-}
-
 text_common!(WireChars<const MAX: usize>);
 
 /// Text of at most `MAX` bytes: display text a person reads (cut on a character boundary), or text meant literally
 /// (a command, an id, a settings path: refused).
+///
+/// It is built with `try_new` (or `cut`), never by `.into()`, so nothing cuts a payload by accident (only a
+/// [`WireVersion`] converts from a literal):
+///
+/// ```compile_fail
+/// let paste: jetty_protocol::WireText<{ jetty_protocol::MAX_PASTE }> = "text".into();
+/// ```
+///
+/// ```compile_fail
+/// // The key text's cap equals the version's (64 bytes): still no conversion.
+/// let key: jetty_protocol::WireText<{ jetty_protocol::MAX_KEY_TEXT }> = "a".into();
+/// ```
 #[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
 pub struct WireText<const MAX: usize>(String);
 
@@ -193,14 +198,43 @@ impl<const MAX: usize> WireText<MAX> {
     }
 }
 
-impl<const MAX: usize> From<&'static str> for WireText<MAX> {
+text_common!(WireText<const MAX: usize>);
+
+/// A peer's version text (`Hello.client_version`, `Welcome.server_version`, `Incompatible.server_version`): at most
+/// [`MAX_VERSION`] bytes, cut on a character boundary (a version is shown, not run). Its own type, so it alone
+/// converts from a literal in the source (the frozen handshake's test builds its messages so):
+///
+/// ```
+/// let version: jetty_protocol::WireVersion = "1.0.0".into();
+/// assert_eq!(version, "1.0.0");
+/// ```
+#[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
+pub struct WireVersion(String);
+
+impl WireVersion {
+    /// `s` cut to at most [`MAX_VERSION`] bytes, on a character boundary.
+    #[must_use]
+    pub fn cut<'a>(s: impl Into<Cow<'a, str>>) -> Self {
+        Self(WireText::<MAX_VERSION>::cut(s).0)
+    }
+
+    /// `s` whole.
+    ///
+    /// # Errors
+    /// [`CapError::TooLarge`] when `s` is over [`MAX_VERSION`] bytes.
+    pub fn try_new<'a>(s: impl Into<Cow<'a, str>>) -> Result<Self, CapError> {
+        WireText::<MAX_VERSION>::try_new(s).map(|t| Self(t.0))
+    }
+}
+
+impl From<&'static str> for WireVersion {
     /// A literal in the source, cut as [`cut`](Self::cut).
     fn from(s: &'static str) -> Self {
         Self::cut(s)
     }
 }
 
-text_common!(WireText<const MAX: usize>);
+text_common!(WireVersion);
 
 /// A repo id or folder path of at most [`MAX_ARG`] bytes. Never cut, since a cut path names another folder: a longer
 /// one is not carried at all.
@@ -214,11 +248,25 @@ impl WirePath {
         let s = s.into();
         (s.len() <= MAX_ARG).then(|| Self(s.into_owned()))
     }
+
+    /// `s` whole, for a path a peer means literally (a launch's folder).
+    ///
+    /// # Errors
+    /// [`CapError::TooLarge`] when `s` is over [`MAX_ARG`] bytes.
+    pub fn try_new<'a>(s: impl Into<Cow<'a, str>>) -> Result<Self, CapError> {
+        let s = s.into();
+        if s.len() > MAX_ARG {
+            return Err(too_large("path", MAX_ARG, s.len()));
+        }
+        Ok(Self(s.into_owned()))
+    }
 }
 
 text_common!(WirePath);
 
-/// Decodes text checked by `check` (`Err` with the refusal when it does not fit) before it is copied.
+/// Decodes text checked by `check` (`Err` with the refusal when it does not fit) before it is copied: the types ask
+/// for a `&str` (`deserialize_str`), which postcard lends from the frame, so an over-cap text is measured, never
+/// copied. A format that hands over an owned `String` instead keeps it without a copy.
 struct TextVisitor<T> {
     what: &'static str,
     check: fn(&str) -> Result<(), CapError>,
@@ -245,7 +293,7 @@ impl<T> Visitor<'_> for TextVisitor<T> {
 
 impl<'de, const MAX: usize> Deserialize<'de> for WireChars<MAX> {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        d.deserialize_string(TextVisitor {
+        d.deserialize_str(TextVisitor {
             what: "a string of capped characters",
             check: |s| chars_over(s, MAX).map_or(Ok(()), |n| Err(too_large("name", MAX, n))),
             make: Self,
@@ -255,7 +303,7 @@ impl<'de, const MAX: usize> Deserialize<'de> for WireChars<MAX> {
 
 impl<'de, const MAX: usize> Deserialize<'de> for WireText<MAX> {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        d.deserialize_string(TextVisitor {
+        d.deserialize_str(TextVisitor {
             what: "a string of capped bytes",
             check: |s| {
                 if s.len() > MAX {
@@ -269,9 +317,25 @@ impl<'de, const MAX: usize> Deserialize<'de> for WireText<MAX> {
     }
 }
 
+impl<'de> Deserialize<'de> for WireVersion {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        d.deserialize_str(TextVisitor {
+            what: "a version of capped bytes",
+            check: |s| {
+                if s.len() > MAX_VERSION {
+                    Err(too_large("text", MAX_VERSION, s.len()))
+                } else {
+                    Ok(())
+                }
+            },
+            make: Self,
+        })
+    }
+}
+
 impl<'de> Deserialize<'de> for WirePath {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        d.deserialize_string(TextVisitor {
+        d.deserialize_str(TextVisitor {
             what: "a path of capped bytes",
             check: |s| {
                 if s.len() > MAX_ARG {
