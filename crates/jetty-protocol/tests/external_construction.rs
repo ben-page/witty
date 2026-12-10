@@ -342,3 +342,24 @@ fn link_types_are_constructible() {
     };
     assert!(jetty_protocol::validate_client_msg(&ask).is_ok());
 }
+
+#[test]
+fn defaults_are_the_documented_ones() {
+    assert_eq!(AttachTo::default(), AttachTo::Default);
+    assert_eq!(LaunchPlace::default(), LaunchPlace::NewTab);
+    assert_eq!(
+        jetty_protocol::OverviewRequest::default(),
+        jetty_protocol::OverviewRequest::Show
+    );
+    assert_eq!(AttentionView::default(), AttentionView::Normal);
+    assert_eq!(ClientPrefs::default().window_mode, WindowModeView::Window);
+    assert_eq!(
+        ClientEnv::default(),
+        ClientEnv {
+            display: None,
+            wayland_display: None,
+            ssh_auth_sock: None,
+            session_bus: None,
+        }
+    );
+}
