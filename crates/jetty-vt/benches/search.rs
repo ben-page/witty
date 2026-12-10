@@ -3,31 +3,14 @@
 #![allow(missing_docs, clippy::unwrap_used, clippy::expect_used)]
 
 use std::hint::black_box;
-use std::time::Instant;
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use jetty_vt::{CaseMode, Config, Direction, PatternKind, Search, SearchStep, Size, Terminal};
+use jetty_vt::{CaseMode, Direction, PatternKind, Search, SearchStep, Terminal};
 
-const LINES: usize = 10_050;
-const SCROLLBACK: usize = 10_000;
+#[path = "support/scrollback.rs"]
+mod scrollback;
 
-/// A terminal whose scrollback is full; "line 00000" is its oldest held row.
-fn full_scrollback() -> Terminal {
-    let mut config = Config::new(Size::new(103, 50));
-    config.scrollback = SCROLLBACK;
-    let mut terminal = Terminal::new(config);
-    let alphabet = "abcdefghijklmnopqrstuvwxyz".repeat(4);
-    let text = (0..LINES)
-        .map(|i| {
-            let mut line = format!("line {i:05} ");
-            line.push_str(&alphabet[..80 - line.len()]);
-            line
-        })
-        .collect::<Vec<_>>()
-        .join("\r\n");
-    terminal.feed(text.as_bytes(), Instant::now(), &mut Vec::new());
-    terminal
-}
+use scrollback::{SCROLLBACK, full_scrollback};
 
 /// Searches from the bottom row's last cell until the search ends, returning how it ended.
 fn run(terminal: &Terminal, search: &Search, direction: Direction) -> SearchStep {

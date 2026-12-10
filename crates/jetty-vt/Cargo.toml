@@ -23,5 +23,9 @@ harness = false
 name = "state_vt"
 harness = false
 
+[[bench]]
+name = "history"
+harness = false
+
 [lints]
 workspace = true
