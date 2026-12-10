@@ -1,0 +1,172 @@
+//! Messages from server to client.
+
+use crate::{
+    ActivityEntryView, ConsentView, LinkView, NotificationView, OverviewRequest, OverviewView,
+    PosRange, SearchOutcome, SessionView, TabId, TermUpdate, TerminalId, WorkspaceId,
+    WorkspaceSummary, WorkspaceView,
+};
+use serde::{Deserialize, Serialize};
+
+/// Messages from server to client.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub enum ServerMsg {
+    /// Handshake accepted.
+    Welcome {
+        /// Protocol version.
+        proto: u32,
+        /// Server version string.
+        server_version: String,
+    },
+    /// Handshake refused: versions do not match.
+    Incompatible {
+        /// The server's protocol version.
+        server_proto: u32,
+        /// Server version string.
+        server_version: String,
+    },
+    /// The attached workspace, in full.
+    Workspace(WorkspaceView),
+    /// A screen update.
+    TermUpdate(TermUpdate),
+    /// The text of the current selection.
+    SelectedText {
+        /// Selected text.
+        text: String,
+    },
+    /// The recently closed list.
+    ClosedSessions(Vec<SessionView>),
+    /// Whether a terminal's foreground process is something other than the shell.
+    ForegroundBusy {
+        /// The terminal.
+        term: TerminalId,
+        /// True if busy.
+        busy: bool,
+    },
+    /// A message to show the user.
+    Notice {
+        /// Message text.
+        text: String,
+    },
+    /// This client's window was closed on purpose (its last terminal ended,
+    /// or Quit all). Sent last; the connection closes right after, and the
+    /// client should exit instead of reporting a lost server.
+    WindowClosed,
+    /// Open a new window (a new client process) showing `workspace`.
+    OpenWindow {
+        /// The workspace the new window shows.
+        workspace: WorkspaceId,
+    },
+    /// Another window released `tab` outside itself; claim it if the pointer
+    /// just entered this window.
+    TabDropOffered {
+        /// The offered tab.
+        tab: TabId,
+    },
+    /// Every workspace, sent on attach and whenever the list, a name, or what is shown changes.
+    Workspaces(Vec<WorkspaceSummary>),
+    /// `term` moved into another repo; offer to move it to that repo's workspace.
+    RepoOffer {
+        /// The terminal that moved.
+        term: TerminalId,
+        /// The repository id (at most 4096 bytes).
+        repo: String,
+        /// The repository's display name (at most 256 chars).
+        repo_name: String,
+    },
+    /// Changed entries of a terminal's activity log: each is inserted, or
+    /// replaces the entry with the same `id`.
+    Activity {
+        /// The terminal.
+        term: TerminalId,
+        /// Empty the terminal's list first.
+        reset: bool,
+        /// Entries to upsert (at most 1000).
+        entries: Vec<ActivityEntryView>,
+    },
+    /// The kept output of one activity entry.
+    ActivityOutput {
+        /// The terminal.
+        term: TerminalId,
+        /// The entry id.
+        entry: u64,
+        /// The output text (at most 1 MiB).
+        text: String,
+        /// Whether the output was cut short.
+        truncated: bool,
+    },
+    /// Ask the user before adding a Jetty hook to an agent's settings;
+    /// answered with `ClientMsg::Consent`.
+    ConsentRequest(ConsentView),
+    /// A terminal asked for a desktop notification. One message per event,
+    /// never merged.
+    TerminalNotification(NotificationView),
+    /// The Overview; sent to subscribers on every change.
+    Overview(OverviewView),
+    /// Raise this window to the front.
+    Raise {
+        /// A desktop activation token (at most 256 bytes of printable ASCII).
+        activation_token: Option<String>,
+    },
+    /// There is no window to show the Overview in: the requester spawns `jetty --overview`.
+    OpenOverview {
+        /// What to open it for.
+        request: OverviewRequest,
+    },
+    /// Open the Overview in this window with this request.
+    OverviewRequest(OverviewRequest),
+    /// The answer to [`ClientMsg::Span`](crate::ClientMsg::Span); `None` when the position names no text.
+    Span {
+        /// The terminal.
+        term: TerminalId,
+        /// The request's id.
+        request: u32,
+        /// The span, both ends included.
+        range: Option<PosRange>,
+    },
+    /// The answer to [`ClientMsg::Search`](crate::ClientMsg::Search).
+    SearchResult {
+        /// The terminal.
+        term: TerminalId,
+        /// The request's id.
+        request: u32,
+        /// What the search found.
+        outcome: SearchOutcome,
+    },
+    /// How many terminals need the user (Needs you, not muted) across every workspace. Sent to every window showing a
+    /// workspace when it attaches and whenever the count changes; a window with no workspace (an observer) never gets
+    /// it.
+    NeedsYou {
+        /// The count.
+        count: u32,
+    },
+    /// The answer to [`ClientMsg::SearchVisible`](crate::ClientMsg::SearchVisible): the matches that start in its range, in text order, at most
+    /// `MAX_VISIBLE_MATCHES`; empty when the pattern is bad or the position is gone.
+    SearchMatches {
+        /// The terminal.
+        term: TerminalId,
+        /// The request's id.
+        request: u32,
+        /// The matches, both ends included.
+        matches: Vec<PosRange>,
+    },
+    /// Another window's preview let go of the size it gave `term`, a terminal of this window's workspace: the window
+    /// sends `term`'s size again.
+    SizeReleased {
+        /// The terminal.
+        term: TerminalId,
+    },
+    /// The answer to an [`AttachTo::Handoff`](crate::AttachTo::Handoff) attach when the server carried out the request in another window: the
+    /// connection closes right after, and the launching process exits without showing a window.
+    HandedOff,
+    /// The answer to [`ClientMsg::LinkAt`](crate::ClientMsg::LinkAt); `None` when no link is under the position, the
+    /// position is gone, or the terminal is not the client's.
+    Link {
+        /// The terminal.
+        term: TerminalId,
+        /// The request's id.
+        request: u32,
+        /// The link.
+        link: Option<LinkView>,
+    },
+}

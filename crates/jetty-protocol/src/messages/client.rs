@@ -1,0 +1,527 @@
+//! Messages from client to server.
+
+use crate::{
+    AttachTo, AttentionView, ClientEnv, ClientPrefs, ConsentChoice, KeyEvent, LaunchPlace,
+    LaunchSpec, MouseEvent, OverviewRequest, Pos, PosRange, SearchQuery, SessionId, SpanKind,
+    SplitDir, TabId, TerminalId, WorkspaceId, WorkspaceTarget,
+};
+use serde::{Deserialize, Serialize};
+
+/// Messages from client to server.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub enum ClientMsg {
+    /// First message: protocol version and client build.
+    Hello {
+        /// Protocol version the client speaks.
+        proto: u32,
+        /// Client version string (at most 64 bytes).
+        client_version: String,
+    },
+    /// The client display's refresh rate.
+    Pace {
+        /// Refresh rate in Hz.
+        refresh_hz: f32,
+    },
+    /// The client finished drawing update `seq`.
+    FrameDone {
+        /// Sequence number of the update.
+        seq: u64,
+        /// Time spent drawing, in milliseconds.
+        draw_ms: f32,
+    },
+    /// Keyboard input bytes for a terminal, written as given. The Jetty
+    /// client sends [`ClientMsg::Key`] and [`ClientMsg::Text`] instead since
+    /// `PROTO_VERSION` 10; tests and tools still use this.
+    Input {
+        /// Target terminal.
+        term: TerminalId,
+        /// Bytes to write to the PTY.
+        bytes: Vec<u8>,
+    },
+    /// Text to paste: raw text, which the server encodes for the terminal's
+    /// modes (bracketed when the program asked for it). Meaning changed in
+    /// `PROTO_VERSION` 10; before it the client framed the text itself.
+    Paste {
+        /// Target terminal.
+        term: TerminalId,
+        /// Text to paste.
+        text: String,
+    },
+    /// The terminal's viewport size changed.
+    Resize {
+        /// Target terminal.
+        term: TerminalId,
+        /// Columns.
+        cols: u16,
+        /// Rows.
+        rows: u16,
+    },
+    /// Scroll the viewport; positive is toward older lines.
+    Scroll {
+        /// Target terminal.
+        term: TerminalId,
+        /// Lines to scroll.
+        delta: i32,
+    },
+    /// Return the viewport to the live bottom.
+    ScrollToBottom {
+        /// Target terminal.
+        term: TerminalId,
+    },
+    /// A mouse event for a terminal that requested reporting.
+    Mouse {
+        /// Target terminal.
+        term: TerminalId,
+        /// The event.
+        event: MouseEvent,
+    },
+    /// Asks for the text between two `(line, column)` positions, answered with
+    /// [`ServerMsg::SelectedText`](crate::ServerMsg::SelectedText). Lines are live-relative: 0 is the top line of
+    /// the live screen and negative lines are history. The server resolves them
+    /// against its own scroll position, so the client's (possibly stale)
+    /// `display_offset` plays no part: viewport row `r` is line
+    /// `r - display_offset` of the update that showed it.
+    SelectText {
+        /// Target terminal.
+        term: TerminalId,
+        /// Selection start.
+        start: (i32, u16),
+        /// Selection end.
+        end: (i32, u16),
+        /// Rectangular selection.
+        block: bool,
+    },
+    /// Open a new tab, optionally in another terminal's working directory.
+    NewTab {
+        /// Terminal whose cwd to inherit.
+        cwd_from: Option<TerminalId>,
+    },
+    /// Split a terminal.
+    Split {
+        /// Terminal to split.
+        term: TerminalId,
+        /// Split direction.
+        dir: SplitDir,
+    },
+    /// Close a terminal.
+    CloseTerminal {
+        /// Terminal to close.
+        term: TerminalId,
+    },
+    /// Close a tab and its terminals.
+    CloseTab {
+        /// Tab to close.
+        tab: TabId,
+    },
+    /// Focus a terminal.
+    Focus {
+        /// Terminal to focus.
+        term: TerminalId,
+    },
+    /// Activate the tab at `index`.
+    SelectTab {
+        /// Tab index.
+        index: u32,
+    },
+    /// Move a tab.
+    MoveTab {
+        /// Current index.
+        from: u32,
+        /// New index.
+        to: u32,
+    },
+    /// Rename a tab; `None` clears the custom title.
+    RenameTab {
+        /// Tab to rename.
+        tab: TabId,
+        /// New title (at most 256 chars).
+        title: Option<String>,
+    },
+    /// Reopen a recently closed session.
+    ReopenClosed {
+        /// Session to reopen.
+        session: SessionId,
+        /// Also re-run the session's last command once the shell is ready.
+        rerun: bool,
+        /// Reopen through this launch (a profile) instead of the plain shell.
+        /// Validated as `Launch` is.
+        launch: Option<LaunchSpec>,
+    },
+    /// Close everything and stop the server.
+    QuitAll,
+    /// Disconnect, leaving the workspace running.
+    Detach,
+    /// Set the ratio of the split separating terminals `a` and `b` in a tab
+    /// (their lowest common split). Sent once at the end of a separator drag.
+    SetRatio {
+        /// The tab.
+        tab: TabId,
+        /// A terminal on one side of the split.
+        a: TerminalId,
+        /// A terminal on the other side.
+        b: TerminalId,
+        /// Fraction given to the left/top side; the server clamps it to
+        /// 0.05..=0.95. Must be finite.
+        ratio: f32,
+    },
+    /// Second message, right after `Hello`: what this window shows.
+    Attach {
+        /// The workspace to show.
+        to: AttachTo,
+        /// What the first tab runs when this attach creates a workspace
+        /// (`AttachTo::NewWorkspace`, or `Default` with nothing detached);
+        /// ignored otherwise. A `LaunchCwd::FromTerminal` in it is ignored:
+        /// `NewWorkspace.cwd_from` says the folder.
+        launch: Option<LaunchSpec>,
+        /// The launching client's session variables. Boxed: by value it makes this the largest `ClientMsg` variant by a
+        /// wide margin, and every enum that holds a message larger.
+        env: Box<ClientEnv>,
+    },
+    /// Move a tab of this window's workspace into a new window.
+    MoveTabToNewWindow {
+        /// The tab to move.
+        tab: TabId,
+    },
+    /// A tab was dragged out and released outside this window.
+    DropTabOutside {
+        /// The dragged tab.
+        tab: TabId,
+    },
+    /// This window takes a tab offered with `TabDropOffered`, at `index`
+    /// (`None` appends).
+    ClaimDroppedTab {
+        /// The offered tab.
+        tab: TabId,
+        /// Where to insert it; the server clamps it.
+        index: Option<u32>,
+    },
+    /// Show or hide this window's scratch terminal (starting it the first time).
+    ToggleScratch,
+    /// Turn this window's scratch terminal into a tab.
+    PromoteScratch,
+    /// Retired in `PROTO_VERSION` 10: answered with exactly one empty
+    /// [`ServerMsg::SelectedText`](crate::ServerMsg::SelectedText). Use [`ClientMsg::SelectRange`]. It was
+    /// [`ClientMsg::SelectText`] with absolute lines that output cannot shift.
+    SelectTextAbs {
+        /// Target terminal.
+        term: TerminalId,
+        /// The [`TermUpdate::epoch`](crate::TermUpdate::epoch) the lines were taken from.
+        epoch: u32,
+        /// Selection start `(absolute line, column)`.
+        start: (u64, u16),
+        /// Selection end.
+        end: (u64, u16),
+        /// Rectangular selection.
+        block: bool,
+    },
+    /// Start a terminal from a resolved profile.
+    Launch {
+        /// What to run.
+        spec: LaunchSpec,
+        /// Where it goes.
+        place: LaunchPlace,
+    },
+    /// The window's workspace preferences; sent once the handshake completes, and again when they change.
+    SetPrefs(ClientPrefs),
+    /// Show another workspace in this window (`Default` is ignored). A workspace shown elsewhere is swapped.
+    ///
+    /// From a workspace-less window (attached with `AttachTo::Overview`) it attaches the chosen
+    /// detached workspace, or a new one, into this window; a workspace shown in another window is
+    /// refused with a notice, never swapped.
+    SwitchWorkspace {
+        /// The workspace to show.
+        to: AttachTo,
+        /// A terminal to start in it, as for `Attach`.
+        launch: Option<LaunchSpec>,
+    },
+    /// Rename a workspace.
+    RenameWorkspace {
+        /// The workspace.
+        workspace: WorkspaceId,
+        /// The new name (at most 256 chars).
+        name: String,
+    },
+    /// Move a tab to another workspace.
+    MoveTabToWorkspace {
+        /// The tab.
+        tab: TabId,
+        /// Where it goes.
+        to: WorkspaceTarget,
+    },
+    /// Move a terminal to another workspace.
+    MoveTerminalToWorkspace {
+        /// The terminal.
+        term: TerminalId,
+        /// Where it goes.
+        to: WorkspaceTarget,
+    },
+    /// The user looked at this terminal: clear its unseen-output status.
+    MarkSeen {
+        /// The terminal.
+        term: TerminalId,
+    },
+    /// Ask for the kept output of an activity entry; answered with
+    /// `ServerMsg::ActivityOutput`.
+    ActivityOutput {
+        /// The terminal.
+        term: TerminalId,
+        /// The entry id.
+        entry: u64,
+    },
+    /// The user's answer to a `ServerMsg::ConsentRequest`.
+    Consent {
+        /// Adapter id the request named (at most 64 bytes).
+        adapter: String,
+        /// The answer.
+        choice: ConsentChoice,
+    },
+    /// Start or stop receiving `ServerMsg::Overview`; sent by a window showing the Overview and by the tray.
+    SubscribeOverview {
+        /// Whether to receive it.
+        on: bool,
+    },
+    /// The Overview previews this terminal (or none): it counts as looked at while the window is
+    /// focused.
+    Preview {
+        /// The terminal, or `None` to stop.
+        term: Option<TerminalId>,
+    },
+    /// Bring a terminal to the front: show it in a window, reopening its workspace if detached.
+    Reveal {
+        /// The terminal.
+        term: TerminalId,
+        /// A desktop activation token to pass to the window raise (at most 256 bytes of printable ASCII).
+        activation_token: Option<String>,
+    },
+    /// Set a terminal's attention.
+    SetAttention {
+        /// The terminal.
+        term: TerminalId,
+        /// The new attention.
+        attention: AttentionView,
+    },
+    /// This window gained or lost focus.
+    WindowFocused {
+        /// Whether it has focus now.
+        focused: bool,
+    },
+    /// Open the Overview in a window (any window, or a new one).
+    ShowOverview {
+        /// A desktop activation token, as for `Reveal`.
+        activation_token: Option<String>,
+        /// What to open it for.
+        request: OverviewRequest,
+    },
+    /// From the tray helper only: which desktop services it found.
+    DesktopServices {
+        /// Whether a tray host is present.
+        tray_host: bool,
+        /// Whether a notification service is present.
+        notification_service: bool,
+        /// A short hint for the user when something is missing (at most 2048 bytes).
+        hint: Option<String>,
+    },
+    /// A key event for a terminal; the server's engine decides which bytes the program receives.
+    Key {
+        /// Target terminal.
+        term: TerminalId,
+        /// The event.
+        event: KeyEvent,
+    },
+    /// Text with no key behind it, such as an input-method commit.
+    Text {
+        /// Target terminal.
+        term: TerminalId,
+        /// The text (at most `MAX_INPUT` bytes).
+        text: String,
+    },
+    /// The terminal gained or lost the keyboard's focus. The server sends the program a focus report if it asked for
+    /// them.
+    FocusReport {
+        /// Target terminal.
+        term: TerminalId,
+        /// Whether it has focus.
+        focused: bool,
+    },
+    /// Ask for the text between two positions. Answered with exactly one [`ServerMsg::SelectedText`](crate::ServerMsg::SelectedText), empty if a
+    /// position names text the terminal no longer holds.
+    SelectRange {
+        /// Target terminal.
+        term: TerminalId,
+        /// The range, both ends included.
+        range: PosRange,
+        /// Rectangular selection.
+        block: bool,
+    },
+    /// Ask for the word or line around a position. Answered with exactly one [`ServerMsg::Span`](crate::ServerMsg::Span) carrying the same
+    /// `request`.
+    Span {
+        /// Target terminal.
+        term: TerminalId,
+        /// The client's id for this request, echoed in the answer.
+        request: u32,
+        /// The position.
+        at: Pos,
+        /// Word or line.
+        kind: SpanKind,
+        /// Characters besides letters and digits that belong to a word (at
+        /// most `MAX_WORD_CHARS` bytes).
+        word_chars: String,
+    },
+    /// Search a terminal's text. Answered with exactly one [`ServerMsg::SearchResult`](crate::ServerMsg::SearchResult) carrying the same `request`.
+    Search {
+        /// Target terminal.
+        term: TerminalId,
+        /// The client's id for this request, echoed in the answer.
+        request: u32,
+        /// What to search for, and from where.
+        query: SearchQuery,
+    },
+    /// Every match of a pattern whose first cell lies in a range. Answered with exactly one
+    /// [`ServerMsg::SearchMatches`](crate::ServerMsg::SearchMatches) carrying the same `request`. `query.from` and `query.direction` are ignored.
+    SearchVisible {
+        /// Target terminal.
+        term: TerminalId,
+        /// The client's id for this request, echoed in the answer.
+        request: u32,
+        /// What to search for.
+        query: SearchQuery,
+        /// Where matches may start, both ends included.
+        within: PosRange,
+    },
+    /// Scroll the viewport so the row of `at` shows: unchanged when it already does, otherwise that row goes to the
+    /// viewport's middle. No answer; a position the terminal no longer holds does nothing.
+    ScrollTo {
+        /// Target terminal.
+        term: TerminalId,
+        /// The position to reveal.
+        at: Pos,
+    },
+    /// Scroll the viewport to exactly `offset` rows back from the live screen, clamped to the history the terminal
+    /// holds; 0 is the live screen, as [`ClientMsg::ScrollToBottom`]. No answer.
+    ScrollToOffset {
+        /// Target terminal.
+        term: TerminalId,
+        /// The wanted `display_offset`.
+        offset: u32,
+    },
+    /// The Overview's Clear all: mark every terminal in every workspace seen, as `MarkSeen` does for one.
+    MarkAllSeen,
+    /// Turn a pane of this window's workspace into a new tab after its own.
+    PromotePane {
+        /// The pane's terminal.
+        term: TerminalId,
+    },
+    /// Ends a workspace: every terminal of it ends and its sessions go to Recently closed (spec §5.2).
+    EndWorkspace {
+        /// The workspace to end, shown or detached.
+        workspace: WorkspaceId,
+    },
+    /// The window's preview lets go of the size it gave `term` with [`ClientMsg::Resize`] (the keyboard left the
+    /// preview). The window showing `term`, if another, gets [`ServerMsg::SizeReleased`](crate::ServerMsg::SizeReleased).
+    ReleasePreviewSize {
+        /// The previewed terminal.
+        term: TerminalId,
+    },
+    /// Bring the window showing `workspace` to the front and change nothing in it: not its tab, its focused pane or its
+    /// scratch terminal (the Overview opening a workspace row; [`ClientMsg::Reveal`] focuses a terminal). A detached
+    /// workspace is delivered as `Reveal` delivers one.
+    RaiseWorkspace {
+        /// The workspace.
+        workspace: WorkspaceId,
+        /// A desktop activation token, as for `Reveal`.
+        activation_token: Option<String>,
+    },
+    /// The answer to `term`'s re-run prompt ([`TerminalView::held_command`](crate::TerminalView::held_command)): with `run` the server types the held
+    /// command at the shell's prompt, without it drops the command. A terminal running a program keeps its command and
+    /// the window gets a notice.
+    AnswerHeld {
+        /// The terminal, in the window's workspace.
+        term: TerminalId,
+        /// Run the command (`false`: drop it).
+        run: bool,
+    },
+    /// Move terminal `term`, in whichever workspace holds it, into a new workspace and open a window on it (the
+    /// Overview's "Move to New Window"): alone in its tab the tab goes, from a split it becomes the new workspace's
+    /// only tab. A workspace's only terminal and the scratch terminal stay. In single window mode the new workspace
+    /// stays detached (ADR-0031).
+    MoveTerminalToNewWindow {
+        /// The terminal.
+        term: TerminalId,
+    },
+    /// Ask for the link under a position. Answered with exactly one [`ServerMsg::Link`](crate::ServerMsg::Link)
+    /// carrying the same `request`.
+    LinkAt {
+        /// Target terminal.
+        term: TerminalId,
+        /// The client's id for this request, echoed in the answer.
+        request: u32,
+        /// The position.
+        at: Pos,
+    },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{FrameReader, write_msg};
+
+    fn t(n: u64) -> TerminalId {
+        TerminalId(n)
+    }
+
+    fn roundtrip<T>(values: Vec<T>)
+    where
+        T: Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
+    {
+        let mut wire = Vec::new();
+        for v in &values {
+            write_msg(&mut wire, v).unwrap();
+        }
+        let mut r = FrameReader::new(wire.as_slice());
+        for v in values {
+            assert_eq!(r.read_msg::<T>().unwrap(), Some(v));
+        }
+        assert_eq!(r.read_msg::<T>().unwrap(), None);
+    }
+
+    #[test]
+    fn hello_layout_is_unchanged() {
+        let mut wire = Vec::new();
+        write_msg(
+            &mut wire,
+            &ClientMsg::Hello {
+                proto: 8,
+                client_version: "jetty".into(),
+            },
+        )
+        .unwrap();
+        let mut r = FrameReader::new(wire.as_slice());
+        assert_eq!(
+            r.read_msg::<ClientMsg>().unwrap(),
+            Some(ClientMsg::Hello {
+                proto: 8,
+                client_version: "jetty".into(),
+            })
+        );
+    }
+
+    #[test]
+    fn attach_to_new_workspace_roundtrips_every_form() {
+        let attach = |cwd_from, name: Option<&str>| ClientMsg::Attach {
+            to: AttachTo::NewWorkspace {
+                cwd_from,
+                name: name.map(str::to_owned),
+            },
+            launch: None,
+            env: Box::default(),
+        };
+        roundtrip(vec![
+            attach(None, None),
+            attach(Some(t(7)), None),
+            attach(None, Some("release prep")),
+            attach(Some(t(7)), Some("")),
+        ]);
+    }
+}

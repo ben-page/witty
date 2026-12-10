@@ -5,14 +5,14 @@
 //! `std::io::{Read, Write}` framing, threads, GUI, or terminal emulation.
 #![forbid(unsafe_code)]
 
-pub mod caps;
-pub mod framing;
-pub mod keys;
-pub mod messages;
-pub mod positions;
-pub mod row;
-pub mod search;
-pub mod version;
+mod caps;
+mod framing;
+mod keys;
+mod messages;
+mod positions;
+mod row;
+mod search;
+mod version;
 
 pub use caps::{
     CapError, MAX_ACTIVATION_TOKEN, MAX_ACTIVITY_ENTRIES, MAX_ACTIVITY_OUTPUT, MAX_AGENT_ID,
