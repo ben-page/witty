@@ -118,7 +118,7 @@ pub struct TermUpdate {
     /// Terminal modes.
     pub modes: Modes,
     /// Lines scrolled back from the bottom (0 = live).
-    pub display_offset: u32,
+    pub viewport_offset: u32,
     /// Lines of scrollback available.
     pub history: u32,
     /// The position of each viewport row's first cell, one per row. A cell's position is its row's start plus its

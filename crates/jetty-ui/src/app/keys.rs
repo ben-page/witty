@@ -299,7 +299,7 @@ impl ClientApp {
 
     /// Returns `term` to the live screen if it is scrolled back.
     pub(super) fn scroll_to_live(&mut self, term: TerminalId) {
-        if self.terms.get(&term).is_some_and(|v| v.display_offset > 0) {
+        if self.terms.get(&term).is_some_and(|v| v.viewport_offset > 0) {
             self.scroll(term, None);
         }
     }

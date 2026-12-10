@@ -295,7 +295,7 @@ fn server_messages_are_pinned() {
     u.cursor.visible = true;
     u.cursor.shape = CursorShape::default();
     u.modes.bracketed_paste = true;
-    u.display_offset = 0;
+    u.viewport_offset = 0;
     u.history = 5;
     u.row_starts = vec![
         Pos::new(ScreenView::Primary, 300, 0),

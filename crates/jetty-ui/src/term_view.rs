@@ -28,7 +28,7 @@ pub struct TermView {
     /// The terminal's input modes.
     pub modes: Modes,
     /// Lines scrolled back from the bottom (0 = live).
-    pub display_offset: u32,
+    pub viewport_offset: u32,
     /// Lines of scrollback available.
     pub history: u32,
     /// The position of every viewport row's first cell.
@@ -36,7 +36,7 @@ pub struct TermView {
     /// The oldest position the terminal's screen still holds.
     pub oldest: Pos,
     /// The last row start of the latest update shown at the live bottom
-    /// (`display_offset == 0`), at its last cell (`offset: u32::MAX`, which
+    /// (`viewport_offset == 0`), at its last cell (`offset: u32::MAX`, which
     /// the server clamps to the row's end): the newest text this client has
     /// seen, where a backward search wraps from. `None` until such an update.
     pub live_bottom: Option<Pos>,
@@ -112,11 +112,11 @@ impl TermView {
         g.cursor = u.cursor;
         self.program_cursor = u.cursor;
         self.modes = u.modes;
-        self.display_offset = u.display_offset;
+        self.viewport_offset = u.viewport_offset;
         self.history = u.history;
         self.row_starts.clone_from(&u.row_starts);
         self.oldest = u.oldest;
-        if u.display_offset == 0
+        if u.viewport_offset == 0
             && let Some(last) = u.row_starts.last()
         {
             self.live_bottom = Some(Pos::new(last.screen, last.line, u32::MAX));
@@ -233,7 +233,7 @@ impl TermView {
         }
         let cols = usize::from(u.cols);
         for r in &u.changed {
-            if r.index >= u.rows || u32::from(r.index) < u.display_offset {
+            if r.index >= u.rows || u32::from(r.index) < u.viewport_offset {
                 continue;
             }
             let Some(&start) = u.row_starts.get(usize::from(r.index)) else {

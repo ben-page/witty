@@ -737,7 +737,7 @@ pub struct ClientApp {
     panel_drag: Option<PanelDrag>,
     /// A scrollbar thumb being dragged.
     scroll_drag: Option<ScrollDrag>,
-    /// Each terminal's scrollbar fade and the `display_offset` it last saw (a
+    /// Each terminal's scrollbar fade and the `viewport_offset` it last saw (a
     /// change counts as scrolling). One entry per terminal, dropped with it.
     scroll_fades: HashMap<TerminalId, (crate::scrollbar::Fade, u32)>,
     /// Resize mode (arrows move pane edges), tied to the tab it began in.

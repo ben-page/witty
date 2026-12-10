@@ -481,26 +481,26 @@ fn visible_matches_cross_a_soft_wrap() {
 fn scroll_to_reveals_a_history_position() {
     let mut t = term(5, 3, 200, &fifty_lines("\r\n"));
     let old = t.position_at_line(-30, 0).expect("held");
-    assert_eq!(t.display_offset(), 0);
+    assert_eq!(t.viewport_offset(), 0);
     assert!(t.scroll_to(old));
     assert_eq!(row_starts(&t)[1], old, "the middle row");
     // Already visible: unchanged.
-    let offset = t.display_offset();
+    let offset = t.viewport_offset();
     let shown = row_starts(&t)[2];
     assert!(t.scroll_to(shown));
-    assert_eq!(t.display_offset(), offset);
+    assert_eq!(t.viewport_offset(), offset);
     // The oldest row clamps to the scrollback.
     assert!(t.scroll_to(t.oldest()));
-    assert_eq!(t.display_offset(), t.history());
+    assert_eq!(t.viewport_offset(), t.history());
     // The newest row cannot go to the middle: the viewport stops at the live screen.
     let last = t.position_at_line(2, 0).expect("held");
     assert!(t.scroll_to(last));
-    assert_eq!(t.display_offset(), 0);
+    assert_eq!(t.viewport_offset(), 0);
     // Gone, and on the other screen.
-    let before = t.display_offset();
+    let before = t.viewport_offset();
     assert!(!t.scroll_to(Pos::new(ScreenView::Primary, u64::MAX / 2, 0)));
     assert!(!t.scroll_to(Pos::new(ScreenView::Alternate, 0, 0)));
-    assert_eq!(t.display_offset(), before);
+    assert_eq!(t.viewport_offset(), before);
 }
 
 /// The matches that start in `within`, for a literal `pattern`.
@@ -579,18 +579,18 @@ fn scroll_to_offset_sets_the_viewport_and_clamps_to_history() {
     let history = t.history();
     assert!(history > 20, "the lines reached history: {history}");
     t.scroll_to_offset(20);
-    assert_eq!(t.display_offset(), 20);
+    assert_eq!(t.viewport_offset(), 20);
     // Absolute, not relative: the same offset again stays put, and a smaller one moves forward.
     t.scroll_to_offset(20);
-    assert_eq!(t.display_offset(), 20);
+    assert_eq!(t.viewport_offset(), 20);
     t.scroll_to_offset(7);
-    assert_eq!(t.display_offset(), 7);
+    assert_eq!(t.viewport_offset(), 7);
     // Past the history clamps to the oldest row.
     t.scroll_to_offset(u32::MAX);
-    assert_eq!(t.display_offset(), history);
+    assert_eq!(t.viewport_offset(), history);
     // Zero is the live screen, as `scroll_to_bottom` leaves it.
     t.scroll_to_offset(0);
-    assert_eq!(t.display_offset(), 0);
+    assert_eq!(t.viewport_offset(), 0);
     let mut bottom = term(5, 3, 200, &fifty_lines("\r\n"));
     bottom.scroll(9);
     bottom.scroll_to_bottom();

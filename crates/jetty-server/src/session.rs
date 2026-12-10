@@ -678,7 +678,7 @@ fn snapshot(
     st.snapshot_rows(&s.rows, &mut s.raw);
     let cursor = st.cursor();
     let modes = st.modes();
-    let display_offset = st.display_offset();
+    let viewport_offset = st.viewport_offset();
     let history = st.history();
     st.row_starts(&mut s.row_starts);
     let oldest = st.oldest();
@@ -695,7 +695,7 @@ fn snapshot(
         full,
         cursor,
         modes,
-        display_offset,
+        viewport_offset,
         history,
         row_starts: std::mem::take(&mut s.row_starts),
         oldest,

@@ -194,7 +194,7 @@ fn term_update() -> TermUpdate {
     update.cursor.visible = true;
     update.cursor.shape = CursorShape::Beam;
     update.modes = modes;
-    update.display_offset = 12;
+    update.viewport_offset = 12;
     update.history = 3400;
     update.row_starts = (0..24)
         .map(|r| Pos::new(ScreenView::Alternate, 90 + r, 0))

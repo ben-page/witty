@@ -293,7 +293,7 @@ impl ClientApp {
     fn drop_redrawn_link(&mut self, u: &jetty_protocol::TermUpdate) {
         if let Some(v) = self.terms.get(&u.term) {
             let dims = (v.grid.cols(), v.grid.rows());
-            self.links.update(u, v.display_offset, dims);
+            self.links.update(u, v.viewport_offset, dims);
         }
     }
 

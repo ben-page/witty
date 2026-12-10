@@ -22,7 +22,7 @@ fn scrollback(v: &TermView) -> Scrollback {
     Scrollback {
         rows: v.grid.rows(),
         history: v.history,
-        offset: v.display_offset,
+        offset: v.viewport_offset,
     }
 }
 
@@ -202,7 +202,7 @@ impl ClientApp {
         if scratch {
             for (term, (_, seen)) in &mut self.scroll_fades {
                 if let Some(v) = self.terms.get(term) {
-                    *seen = v.display_offset;
+                    *seen = v.viewport_offset;
                 }
             }
         }
@@ -242,7 +242,7 @@ mod tests {
 
     fn scroll_to(app: &mut ClientApp, offset: u32) {
         if let Some(v) = app.terms.get_mut(&term(1)) {
-            v.display_offset = offset;
+            v.viewport_offset = offset;
         }
     }
 
@@ -321,7 +321,7 @@ mod tests {
         // On the alternate screen the bar is skipped while its offset changes.
         if let Some(v) = app.terms.get_mut(&term(1)) {
             v.modes.alt_screen = true;
-            v.display_offset = 0;
+            v.viewport_offset = 0;
         }
         assert_eq!(draw(&mut app, 10.0, Some(AWAY)), Duration::MAX);
         // Back on the primary screen at the offset it already has: not active.

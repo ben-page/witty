@@ -335,7 +335,7 @@ pub(super) fn term_view(cols: u16, rows: u16, history: u32, offset: u32) -> Term
     let mut v = TermView::default();
     v.grid.resize(cols, rows);
     v.history = history;
-    v.display_offset = offset;
+    v.viewport_offset = offset;
     v.row_starts = (0..u64::from(rows))
         .map(|line| Pos::new(ScreenView::Primary, line, 0))
         .collect();

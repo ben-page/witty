@@ -229,7 +229,7 @@ impl TermState {
         } else {
             cursor.col
         };
-        let row = u32::from(cursor.row).saturating_add(self.display_offset());
+        let row = u32::from(cursor.row).saturating_add(self.viewport_offset());
         let row = u16::try_from(row)
             .ok()
             .filter(|&r| r < self.term.size().rows());
@@ -249,7 +249,7 @@ impl TermState {
 
     /// Lines the viewport is scrolled back from the bottom (0 = live).
     #[must_use]
-    pub fn display_offset(&self) -> u32 {
+    pub fn viewport_offset(&self) -> u32 {
         u32::try_from(self.term.viewport_offset()).unwrap_or(u32::MAX)
     }
 

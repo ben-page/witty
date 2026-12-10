@@ -19,14 +19,14 @@ const FADE_FRAME_SECS: f64 = 1.0 / 60.0;
 pub const NEAR_EDGE: f32 = 24.0;
 
 /// What the bar shows: the visible rows, the scrollback above them, and how
-/// far back the view is (`display_offset`, 0 = live).
+/// far back the view is (`viewport_offset`, 0 = live).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Scrollback {
     /// Visible rows.
     pub rows: u16,
     /// Lines of scrollback above the visible rows.
     pub history: u32,
-    /// `display_offset`: lines the view is scrolled back, 0 = live.
+    /// `viewport_offset`: lines the view is scrolled back, 0 = live.
     pub offset: u32,
 }
 

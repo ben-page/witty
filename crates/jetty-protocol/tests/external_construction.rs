@@ -106,7 +106,7 @@ fn server_builds_a_term_update() {
             sgr_mouse: true,
             focus_events: false,
         },
-        display_offset: 0,
+        viewport_offset: 0,
         history: 10,
         row_starts: vec![pos(4, 0)],
         oldest: pos(0, 0),

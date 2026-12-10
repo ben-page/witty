@@ -624,8 +624,8 @@ fn a_resize_of_a_terminal_not_previewed_is_still_dropped() {
 
     // The window scrolls one line itself: the first offset it sees is its own.
     b.send(&ClientMsg::Scroll { term, delta: 1 });
-    let (_, u) = b.wait_update(tb, |u| u.display_offset != 0);
-    assert_eq!(u.display_offset, 1, "the preview scrolled the terminal");
+    let (_, u) = b.wait_update(tb, |u| u.viewport_offset != 0);
+    assert_eq!(u.viewport_offset, 1, "the preview scrolled the terminal");
     assert_eq!((u.cols, u.rows), size, "a window not previewing resized");
 }
 

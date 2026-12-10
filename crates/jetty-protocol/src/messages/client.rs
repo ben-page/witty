@@ -365,7 +365,7 @@ pub enum ClientMsg {
     ScrollToOffset {
         /// Target terminal.
         term: TerminalId,
-        /// The wanted `display_offset`.
+        /// The wanted `viewport_offset`.
         offset: u32,
     },
     /// The Overview's Clear all: mark every terminal in every workspace seen, as `MarkSeen` does for one.

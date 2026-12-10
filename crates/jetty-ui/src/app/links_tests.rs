@@ -130,7 +130,7 @@ fn update(app: &ClientApp, rows: &[u16], offset: u32) -> ServerMsg {
     u.cols = v.grid.cols();
     u.rows = v.grid.rows();
     u.history = v.history;
-    u.display_offset = offset;
+    u.viewport_offset = offset;
     u.row_starts.clone_from(&v.row_starts);
     u.changed = rows
         .iter()

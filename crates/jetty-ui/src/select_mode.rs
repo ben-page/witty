@@ -64,7 +64,7 @@ pub struct MarkView<'a> {
     /// The viewport's cells, row-major (`row_starts.len() * cols` of them).
     pub cells: &'a [DecodedCell],
     /// Rows scrolled back from the live bottom (0 = live).
-    pub display_offset: u32,
+    pub viewport_offset: u32,
     /// Rows of scrollback above the live screen.
     pub history: u32,
     /// The oldest position the terminal still holds.
@@ -93,7 +93,7 @@ impl MarkView<'_> {
 
     /// Rows of history above the viewport.
     fn up_room(&self) -> u32 {
-        self.history.saturating_sub(self.display_offset)
+        self.history.saturating_sub(self.viewport_offset)
     }
 }
 
@@ -233,7 +233,7 @@ struct Flight {
     /// The viewport's first row start then.
     top: Option<Pos>,
     /// Its display offset then.
-    display_offset: u32,
+    viewport_offset: u32,
     /// When it expires unseen.
     deadline: f64,
 }
@@ -245,15 +245,15 @@ impl Flight {
     /// viewport stays on the text at its top. A viewport moved by the wheel
     /// counts as landed, so the owed rows are measured afresh.
     fn settled(&self, v: &MarkView<'_>) -> bool {
-        let moved = if self.display_offset == 0 {
-            v.display_offset > 0
+        let moved = if self.viewport_offset == 0 {
+            v.viewport_offset > 0
         } else {
             v.row_starts.first().copied() != self.top
         };
         let no_room = if self.rows > 0 {
             v.up_room() == 0
         } else {
-            v.display_offset == 0
+            v.viewport_offset == 0
         };
         moved || no_room
     }
@@ -527,7 +527,7 @@ impl MarkMode {
                             self.flight = Some(Flight {
                                 rows,
                                 top: v.row_starts.first().copied(),
-                                display_offset: v.display_offset,
+                                viewport_offset: v.viewport_offset,
                                 deadline: now + SETTLE_SECS,
                             });
                             return MarkOutcome::Scroll(rows);
@@ -613,7 +613,7 @@ fn motion(key: Key, mods: Modifiers, rows: u16) -> Option<Motion> {
 /// (it moves the row and the room together).
 fn row_bounds(row: u16, v: &MarkView<'_>) -> (i32, i32) {
     let up_room = i64::from(v.up_room());
-    let down_room = i64::from(v.display_offset);
+    let down_room = i64::from(v.viewport_offset);
     let last = i64::from(v.rows().saturating_sub(1));
     let row = i64::from(row);
     let clamp = |x: i64| i32::try_from(x).unwrap_or(if x < 0 { i32::MIN } else { i32::MAX });
@@ -627,7 +627,7 @@ fn scroll_needed(target: i64, v: &MarkView<'_>) -> i32 {
     let rows = if target < 0 {
         (-target).min(i64::from(v.up_room()))
     } else if target > last {
-        -(target - last).min(i64::from(v.display_offset))
+        -(target - last).min(i64::from(v.viewport_offset))
     } else {
         0
     };
@@ -762,7 +762,7 @@ mod tests {
     struct Fixture {
         starts: Vec<Pos>,
         cells: Vec<DecodedCell>,
-        display_offset: u32,
+        viewport_offset: u32,
         history: u32,
         oldest: Pos,
         word_chars: String,
@@ -775,7 +775,7 @@ mod tests {
             Self {
                 starts: starts(first, rows),
                 cells: cells(&blank),
-                display_offset: 0,
+                viewport_offset: 0,
                 history: 0,
                 oldest: p(0, 0),
                 word_chars: jetty_config::DEFAULT_WORD_CHARS.to_owned(),
@@ -787,7 +787,7 @@ mod tests {
                 row_starts: &self.starts,
                 cols: COLS,
                 cells: &self.cells,
-                display_offset: self.display_offset,
+                viewport_offset: self.viewport_offset,
                 history: self.history,
                 oldest: self.oldest,
                 word_chars: &self.word_chars,
@@ -902,10 +902,10 @@ mod tests {
         assert_eq!(seen(&mut m, &f), MarkOutcome::Consumed);
         assert_eq!(m.cursor, p(10, 4));
         // The scroll landed: the row still needed is asked for from this view.
-        f.display_offset = 1;
+        f.viewport_offset = 1;
         f.starts = starts(9, 5);
         assert_eq!(seen(&mut m, &f), MarkOutcome::Scroll(1));
-        f.display_offset = 2;
+        f.viewport_offset = 2;
         f.starts = starts(8, 5);
         assert_eq!(seen(&mut m, &f), MarkOutcome::Moved);
         assert_eq!(m.cursor, p(8, 4));
@@ -915,7 +915,7 @@ mod tests {
         // A page up asks only for the history left (1 row) and stops at the
         // oldest line.
         assert_eq!(send(&mut m, &f, Key::PageUp, NONE), MarkOutcome::Scroll(1));
-        f.display_offset = 3;
+        f.viewport_offset = 3;
         f.starts = starts(7, 5);
         assert_eq!(seen(&mut m, &f), MarkOutcome::Moved);
         assert_eq!(m.cursor, p(7, 4));
@@ -939,14 +939,14 @@ mod tests {
         // Scrolled back 2 rows: down past the bottom scrolls toward the live
         // screen, no further.
         let mut f = Fixture::new(8, 5);
-        f.display_offset = 2;
+        f.viewport_offset = 2;
         f.history = 5;
         let mut m = MarkMode::new(t(), p(12, 0));
         assert_eq!(
             send(&mut m, &f, Key::PageDown, NONE),
             MarkOutcome::Scroll(-2)
         );
-        f.display_offset = 0;
+        f.viewport_offset = 0;
         f.starts = starts(10, 5);
         assert_eq!(seen(&mut m, &f), MarkOutcome::Moved);
         assert_eq!(m.cursor, p(14, 0));
@@ -965,16 +965,16 @@ mod tests {
         assert_eq!(send(&mut m, &f, Key::ArrowUp, NONE), MarkOutcome::Moved);
         assert_eq!(m.cursor, p(10, 4));
         // It lands: the second row is asked for from the view it shows.
-        f.display_offset = 1;
+        f.viewport_offset = 1;
         f.starts = starts(9, 5);
         assert_eq!(seen(&mut m, &f), MarkOutcome::Scroll(1));
-        f.display_offset = 2;
+        f.viewport_offset = 2;
         f.starts = starts(8, 5);
         assert_eq!(seen(&mut m, &f), MarkOutcome::Moved);
         assert_eq!(m.cursor, p(8, 4));
         // The last row of history is still reachable.
         assert_eq!(send(&mut m, &f, Key::ArrowUp, NONE), MarkOutcome::Scroll(1));
-        f.display_offset = 3;
+        f.viewport_offset = 3;
         f.starts = starts(7, 5);
         assert_eq!(seen(&mut m, &f), MarkOutcome::Moved);
         assert_eq!(m.cursor, p(7, 4));
@@ -996,7 +996,7 @@ mod tests {
         // Home then Left while the scroll is in flight.
         assert_eq!(send(&mut m, &f, Key::Home, NONE), MarkOutcome::Moved);
         assert_eq!(send(&mut m, &f, Key::ArrowLeft, NONE), MarkOutcome::Moved);
-        f.display_offset = 1;
+        f.viewport_offset = 1;
         f.starts = starts(9, 5);
         assert_eq!(seen(&mut m, &f), MarkOutcome::Moved);
         assert_eq!(m.cursor, p(9, 0), "up, then Home, then Left");
@@ -1007,11 +1007,11 @@ mod tests {
         send(&mut m, &f, Key::ArrowUp, NONE);
         send(&mut m, &f, Key::ArrowRight, SHIFT);
         send(&mut m, &f, Key::ArrowRight, SHIFT);
-        f.display_offset = 2;
+        f.viewport_offset = 2;
         f.starts = starts(8, 5);
         assert_eq!(seen(&mut m, &f), MarkOutcome::Scroll(1));
         assert_eq!((m.cursor, m.selection()), (p(8, 1), None));
-        f.display_offset = 3;
+        f.viewport_offset = 3;
         f.starts = starts(7, 5);
         assert_eq!(seen(&mut m, &f), MarkOutcome::Moved);
         let sel = m.selection().expect("a selection");
@@ -1047,11 +1047,11 @@ mod tests {
             "after a dropped press"
         );
         assert_eq!(send(&mut m, &f, Key::Enter, NONE), MarkOutcome::Consumed);
-        f.display_offset = 1;
+        f.viewport_offset = 1;
         f.starts = starts(9, 5);
         // The Up and the Rights apply; the Shift+Up asks for its scroll.
         assert_eq!(seen(&mut m, &f), MarkOutcome::Scroll(1));
-        f.display_offset = 2;
+        f.viewport_offset = 2;
         f.starts = starts(8, 5);
         let want = Selection {
             term: t(),
@@ -1076,12 +1076,12 @@ mod tests {
         f.history = 13;
         assert_eq!(seen(&mut m, &f), MarkOutcome::Consumed);
         // The scroll lands one row back: still off screen, so reveal it.
-        f.display_offset = 1;
+        f.viewport_offset = 1;
         f.starts = starts(12, 5);
         assert_eq!(seen(&mut m, &f), MarkOutcome::Reveal(p(10, 4)));
         assert_eq!(seen(&mut m, &f), MarkOutcome::Consumed, "one reveal");
         // The reveal put its row in the middle: the owed row is applied.
-        f.display_offset = 5;
+        f.viewport_offset = 5;
         f.starts = starts(8, 5);
         assert_eq!(seen(&mut m, &f), MarkOutcome::Moved);
         assert_eq!(m.cursor, p(9, 4));
@@ -1104,7 +1104,7 @@ mod tests {
         // Enter waits for the moves.
         assert_eq!(send(&mut m, &f, Key::Enter, NONE), MarkOutcome::Consumed);
         // Revealed (its row is the 4th): three rows up, then the copy.
-        f.display_offset = 8;
+        f.viewport_offset = 8;
         f.starts = starts(7, 5);
         let want = Selection {
             term: t(),

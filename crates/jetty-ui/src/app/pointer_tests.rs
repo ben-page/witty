@@ -49,7 +49,7 @@ fn scrollback_of(app: &ClientApp, term: TerminalId) -> Scrollback {
     Scrollback {
         rows: v.grid.rows(),
         history: v.history,
-        offset: v.display_offset,
+        offset: v.viewport_offset,
     }
 }
 
@@ -704,7 +704,7 @@ fn thumb_drag_sends_an_absolute_offset_only_when_it_changes() {
     // for its own absolute offset, not a step from the last one.
     if let Some(v) = app.terms.get_mut(&term(1)) {
         v.history = 400;
-        v.display_offset = first + 300;
+        v.viewport_offset = first + 300;
     }
     // The grab is where the press caught the thumb, before it shrank.
     let grab_dy = t.height() / 2.0;

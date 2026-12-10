@@ -37,16 +37,16 @@ fn scrollback_scroll_changes_offset() {
     for i in 0..100 {
         feed(&mut t, &format!("line {i}\r\n"));
     }
-    assert_eq!(t.display_offset(), 0);
+    assert_eq!(t.viewport_offset(), 0);
     assert!(t.history() >= 90);
     t.scroll(5);
-    assert_eq!(t.display_offset(), 5);
+    assert_eq!(t.viewport_offset(), 5);
     t.scroll(-2);
-    assert_eq!(t.display_offset(), 3);
+    assert_eq!(t.viewport_offset(), 3);
     t.scroll_to_bottom();
-    assert_eq!(t.display_offset(), 0);
+    assert_eq!(t.viewport_offset(), 0);
     t.scroll(100_000);
-    assert_eq!(t.display_offset(), t.history());
+    assert_eq!(t.viewport_offset(), t.history());
 }
 
 #[test]
@@ -58,11 +58,11 @@ fn scroll_clamps_extreme_deltas() {
     t.scroll(3);
     // A peer-supplied delta must not overflow the offset arithmetic.
     t.scroll(i32::MAX);
-    assert_eq!(t.display_offset(), t.history());
+    assert_eq!(t.viewport_offset(), t.history());
     t.scroll(i32::MIN);
-    assert_eq!(t.display_offset(), 0);
+    assert_eq!(t.viewport_offset(), 0);
     t.scroll(i32::MIN);
-    assert_eq!(t.display_offset(), 0);
+    assert_eq!(t.viewport_offset(), 0);
 }
 
 #[test]

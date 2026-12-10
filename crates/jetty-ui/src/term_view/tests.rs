@@ -43,7 +43,7 @@ fn full_update_sizes_the_grid_and_fills_it() {
     u.cursor.row = 1;
     u.cursor.col = 2;
     u.cursor.visible = true;
-    u.display_offset = 3;
+    u.viewport_offset = 3;
     u.history = 10;
     u.modes.alt_screen = true;
     v.apply(&u);
@@ -52,7 +52,7 @@ fn full_update_sizes_the_grid_and_fills_it() {
     assert_eq!(text(&v, 0), "ab");
     assert_eq!(text(&v, 1), "cd");
     assert_eq!((v.grid.cursor.row, v.grid.cursor.col), (1, 2));
-    assert_eq!((v.display_offset, v.history), (3, 10));
+    assert_eq!((v.viewport_offset, v.history), (3, 10));
     assert!(v.modes.alt_screen);
     let mut dirty = v.grid.dirty_rows().to_vec();
     dirty.sort_unstable();
@@ -383,7 +383,7 @@ fn history_rows_are_never_compared() {
     let mut v = view_with(&["abcde", "fghij", "klmno"]);
     let s = sel(p(7, 1), p(7, 3), SelKind::Cell);
     let mut u = next(&[(0, "xbcde")]);
-    u.display_offset = 1;
+    u.viewport_offset = 1;
     assert!(v.selection_survives(&s, &u));
 }
 
@@ -403,7 +403,7 @@ fn live_bottom_follows_live_updates_only() {
     assert_eq!(v.live_bottom, Some(p(8, u32::MAX)));
     // Scrolled back: the live bottom stays where it was last seen.
     let mut u = next(&[]);
-    u.display_offset = 4;
+    u.viewport_offset = 4;
     u.row_starts = vec![p(3, 0), p(4, 0), p(5, 0)];
     v.apply(&u);
     assert_eq!(v.live_bottom, Some(p(8, u32::MAX)));
@@ -415,7 +415,7 @@ fn live_bottom_follows_live_updates_only() {
     // Never live yet: unknown.
     let mut v = TermView::default();
     let mut u = next(&[]);
-    u.display_offset = 1;
+    u.viewport_offset = 1;
     v.apply(&u);
     assert_eq!(v.live_bottom, None);
 }

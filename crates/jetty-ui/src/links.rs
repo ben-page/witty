@@ -286,7 +286,7 @@ impl LinkState {
 /// among them, a scroll, or a new size.
 #[must_use]
 fn update_drops_hover(rows: (u16, u16), offset: u32, dims: (u16, u16), u: &TermUpdate) -> bool {
-    u.display_offset != offset
+    u.viewport_offset != offset
         || (u.cols, u.rows) != dims
         || u.changed
             .iter()

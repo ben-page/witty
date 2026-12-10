@@ -477,8 +477,8 @@ impl Router {
     ) {
         let moved = self.guarded(w, t, what, |h| {
             let mut state = h.state().lock();
-            let before = state.display_offset();
-            op(&mut state) && state.display_offset() != before
+            let before = state.viewport_offset();
+            op(&mut state) && state.viewport_offset() != before
         });
         if moved == Some(true) {
             self.damage.mark(t);

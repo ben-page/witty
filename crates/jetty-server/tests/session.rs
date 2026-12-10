@@ -248,7 +248,7 @@ fn copy_after_scrolling_returns_the_selected_text() {
     c.drain_quiet(std::time::Duration::from_millis(200));
 
     c.send(&ClientMsg::Scroll { term, delta: 10 });
-    c.wait_update(t, |u| u.display_offset == 10);
+    c.wait_update(t, |u| u.viewport_offset == 10);
     let top = c.screen_rows(t)[0].trim_end().to_owned();
     assert!(
         top.starts_with('L'),
@@ -262,7 +262,7 @@ fn copy_after_scrolling_returns_the_selected_text() {
     assert_eq!(select(&mut c), top, "copied while scrolled back");
     // The same positions name the same text after returning to the bottom.
     c.send(&ClientMsg::ScrollToBottom { term });
-    c.wait_update(t, |u| u.display_offset == 0);
+    c.wait_update(t, |u| u.viewport_offset == 0);
     assert_eq!(select(&mut c), top, "copied at the live screen");
 }
 
@@ -280,20 +280,20 @@ fn scroll_to_offset_sets_an_absolute_viewport_clamped_to_history() {
     c.drain_quiet(std::time::Duration::from_millis(200));
 
     c.send(&ClientMsg::ScrollToOffset { term, offset: 10 });
-    c.wait_update(t, |u| u.display_offset == 10);
+    c.wait_update(t, |u| u.viewport_offset == 10);
     // Absolute: a smaller offset moves toward the live screen.
     c.send(&ClientMsg::ScrollToOffset { term, offset: 4 });
-    c.wait_update(t, |u| u.display_offset == 4);
+    c.wait_update(t, |u| u.viewport_offset == 4);
     // Past the history clamps to it.
     c.send(&ClientMsg::ScrollToOffset {
         term,
         offset: u32::MAX,
     });
-    let (_, u) = c.wait_update(t, |u| u.display_offset > 4);
-    assert_eq!(u.display_offset, u.history, "clamped to the history");
+    let (_, u) = c.wait_update(t, |u| u.viewport_offset > 4);
+    assert_eq!(u.viewport_offset, u.history, "clamped to the history");
     // Zero is the live screen.
     c.send(&ClientMsg::ScrollToOffset { term, offset: 0 });
-    c.wait_update(t, |u| u.display_offset == 0);
+    c.wait_update(t, |u| u.viewport_offset == 0);
 }
 
 #[test]

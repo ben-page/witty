@@ -19,12 +19,12 @@ Standards §8 left the update message shape and pacing open until the server-cor
   - client-reported values are clamped (refresh 1–1000 Hz, draw time ≤ 1 s, non-finite ignored).
 - **During floods, damage coalesces in the emulator.** While the pacer says wait, nothing is copied. The next push takes all damage accumulated since the last one. If the client falls behind (slow GPU, minimized), acks slow down and the EMA rises, so the interval stretches. When it catches up, the interval shrinks.
 - **Message shape** (`jetty-protocol`):
-  - `TermUpdate { term, seq, cols, rows, changed, full, cursor, modes, display_offset, history }` carries changed viewport rows as attribute runs with palette-indexed colors.
+  - `TermUpdate { term, seq, cols, rows, changed, full, cursor, modes, viewport_offset, history }` carries changed viewport rows as attribute runs with palette-indexed colors.
   - `full: true` replaces the whole viewport. It's sent when a terminal becomes visible (attach, tab switch) and after an update was dropped.
   - All `TermUpdate`s of one push share its `seq`. The pacer counts the push once, and duplicate acks of a `seq` are ignored.
   - Workspace changes, including titles, go as a full `Workspace` view (no deltas). A client that reads slowly gets only the newest pending view and Recently closed list: the server replaces one not yet written rather than queueing more.
 - **Oversized updates** (frame over 64 MiB) are logged and dropped, and the terminal's next update is full. The connection is kept.
-- The scrollback viewport is server-side: the client sends `Scroll` / `ScrollToBottom`, and updates carry the viewport rows plus `display_offset`/`history`. Selection requests (`SelectText`) name live-relative lines (0 = top of the live screen, negative = history), resolved against the server's own scroll position.
+- The scrollback viewport is server-side: the client sends `Scroll` / `ScrollToBottom`, and updates carry the viewport rows plus `viewport_offset`/`history`. Selection requests (`SelectText`) name live-relative lines (0 = top of the live screen, negative = history), resolved against the server's own scroll position.
 - **Wire evolution:**
   - Bump `PROTO_VERSION` on every wire change: a new message or field, a changed encoding, or a changed meaning (as live-relative `SelectText` lines were). A client and server of different builds then refuse each other cleanly at the handshake (`Incompatible`) instead of misreading frames. Version 2 added `WindowClosed` and `SetRatio` and made `SelectText` lines live-relative.
   - Append only: new enum variants and struct fields go at the end, and existing ones are never reordered or removed, since postcard encodes variants by index and fields by position.
