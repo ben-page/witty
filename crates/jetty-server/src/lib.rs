@@ -442,25 +442,3 @@ mod tests {
         assert_eq!(rest, vec![v(&["/bin/sh"])]);
     }
 }
-
-#[cfg(test)]
-mod wire_cap_pins {
-    /// The wire's notification caps equal the core's, so a notification the
-    /// parser accepts is never rejected by `validate_server_msg`.
-    #[test]
-    fn notification_caps_match_core() {
-        assert_eq!(
-            jetty_protocol::MAX_NOTIFY_TITLE,
-            jetty_core::MAX_NOTIFY_TITLE
-        );
-        assert_eq!(jetty_protocol::MAX_NOTIFY_BODY, jetty_core::MAX_NOTIFY_BODY);
-    }
-
-    /// The session store's profile-name cap equals the wire's, so a profile
-    /// name the store keeps never fails a client's `ClosedSessions`
-    /// validation (`SessionView.profile` is checked against `MAX_TITLE`).
-    #[test]
-    fn profile_name_cap_matches_wire() {
-        assert_eq!(jetty_persist::MAX_PROFILE_NAME, jetty_protocol::MAX_TITLE);
-    }
-}

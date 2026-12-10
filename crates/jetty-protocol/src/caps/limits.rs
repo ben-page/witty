@@ -8,8 +8,8 @@ pub const MAX_DIM: u16 = 1000;
 pub const MAX_INPUT: usize = 1024 * 1024;
 /// Largest `Paste` text (10 MiB).
 pub const MAX_PASTE: usize = 10 * 1024 * 1024;
-/// Longest tab title, in characters.
-pub const MAX_TITLE: usize = 256;
+/// Longest display name (tab title, profile, repo, branch), in characters.
+pub const MAX_TITLE: usize = jetty_core::MAX_DISPLAY_NAME;
 /// Most zero-width chars (combining marks) carried per cell; the server drops
 /// the rest when it copies a row, and the renderer draws no more than this.
 pub const MAX_ZEROWIDTH_PER_CELL: usize = 16;
@@ -22,7 +22,7 @@ pub const MAX_ARG: usize = 4096;
 /// Most environment pairs in a launch.
 pub const MAX_ENV: usize = 256;
 /// Longest agent id, in bytes.
-pub const MAX_AGENT_ID: usize = 64;
+pub const MAX_AGENT_ID: usize = jetty_core::MAX_ADAPTER_ID;
 /// Most workspaces a `Workspaces` list may carry.
 pub const MAX_WORKSPACES: usize = 1024;
 /// Longest command text carried in a closed session, in bytes.
@@ -35,17 +35,16 @@ pub const MAX_ACTIVITY_ENTRIES: usize = 1000;
 pub const MAX_ACTIVITY_OUTPUT: usize = 1_048_576;
 /// Longest consent path or addition, in bytes.
 pub const MAX_CONSENT_TEXT: usize = 16_384;
-/// Longest notification title, in characters; the server pins it equal to
-/// `jetty_core::MAX_NOTIFY_TITLE`.
-pub const MAX_NOTIFY_TITLE: usize = MAX_TITLE;
-/// Longest notification body, in characters; the server pins it equal to
-/// `jetty_core::MAX_NOTIFY_BODY`.
-pub const MAX_NOTIFY_BODY: usize = 2048;
+/// Longest notification title, in characters.
+pub const MAX_NOTIFY_TITLE: usize = jetty_core::MAX_NOTIFY_TITLE;
+/// Longest notification body, in characters.
+pub const MAX_NOTIFY_BODY: usize = jetty_core::MAX_NOTIFY_BODY;
 /// Longest desktop activation token, in bytes.
 pub const MAX_ACTIVATION_TOKEN: usize = 256;
 /// Most terminals (and, separately, tabs) in one `ServerMsg::Overview`.
 pub const MAX_OVERVIEW_TERMINALS: usize = 4096;
-/// Longest `DesktopServices` hint, in bytes.
+/// Longest `DesktopServices` hint, in bytes. What bounds it: the tray's hint is at most two fixed sentences
+/// joined by a space, and `services_check.rs` pins that pair under this cap.
 pub const MAX_DESKTOP_HINT: usize = 2048;
 /// Longest `KeyEvent::text`, in bytes.
 pub const MAX_KEY_TEXT: usize = 64;
@@ -58,7 +57,7 @@ pub const MAX_SEARCH_ERROR: usize = 1024;
 /// Most matches in one `ServerMsg::SearchMatches`.
 pub const MAX_VISIBLE_MATCHES: usize = 1024;
 /// Longest string in a `ServerMsg::Link` target, in bytes: a longer URI is never linked (spec §2).
-pub const MAX_LINK_BYTES: usize = 4096;
+pub const MAX_LINK_BYTES: usize = jetty_core::MAX_URI_BYTES;
 /// Most ranges in one `ServerMsg::Link`.
 pub const MAX_LINK_RANGES: usize = 64;
 

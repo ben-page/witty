@@ -118,6 +118,14 @@ pub struct Tab {
     pub custom_title: Option<String>,
 }
 
+/// The longest display name (a tab title, a profile name, a repo or branch name), in characters. The wire
+/// refuses a longer one, so every producer cuts to it.
+pub const MAX_DISPLAY_NAME: usize = 256;
+
+/// The most terminals one workspace may hold on the wire. Nothing in the model enforces it yet; the
+/// protocol's workspace view check refuses a list longer than this.
+pub const MAX_WORKSPACE_TERMINALS: usize = 2 * 1024;
+
 /// The longest workspace name, in characters. Names are cut to it, so a
 /// workspace's name always fits on the wire.
 pub const MAX_WORKSPACE_NAME: usize = 256;

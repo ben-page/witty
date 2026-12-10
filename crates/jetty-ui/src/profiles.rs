@@ -265,10 +265,6 @@ mod tests {
         assert_eq!(jetty_config::MAX_PROFILE_ARGS, jetty_protocol::MAX_ARGS);
         assert_eq!(jetty_config::MAX_PROFILE_TEXT, jetty_protocol::MAX_ARG);
         assert_eq!(jetty_config::MAX_PROFILE_ENV, jetty_protocol::MAX_ENV);
-        assert_eq!(
-            jetty_config::MAX_PROFILE_AGENT,
-            jetty_protocol::MAX_AGENT_ID
-        );
     }
 
     #[test]

@@ -73,6 +73,7 @@ pub use rule::MatchRule;
 pub use settings::read_setting;
 #[cfg(unix)]
 pub use sni::{MAX_PIXMAP_SIZE, StatusNotifier, TrayEvent, TrayModel, tray_host_present};
+pub use token::MAX_ACTIVATION_TOKEN;
 pub use value::{Signature, Value};
 pub use wire::{decode_body, encode_body};
 

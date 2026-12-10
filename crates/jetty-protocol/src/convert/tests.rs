@@ -212,7 +212,7 @@ fn layout_view_clamps_and_rejects_bad_ratio() {
         ],
     };
     match Layout::try_from(&v).unwrap() {
-        Layout::Split { ratio, .. } => assert!((ratio - 0.95).abs() < 1e-6),
+        Layout::Split { ratio, .. } => assert!((ratio - jetty_core::MAX_SPLIT_RATIO).abs() < 1e-6),
         Layout::Leaf(_) => panic!("expected a split"),
     }
     v.nodes[0] = LayoutNode::Split {

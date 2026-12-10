@@ -173,7 +173,7 @@ impl From<&SavedTerminal> for TerminalDto {
     }
 }
 
-/// `s` cut to [`MAX_PROFILE_NAME`] characters (the wire's `MAX_TITLE`), without NULs.
+/// `s` cut to [`MAX_PROFILE_NAME`] characters (the core display-name cap), without NULs.
 fn display_text(s: &str) -> String {
     let clean: String = s.chars().filter(|c| *c != '\0').collect();
     match clean.char_indices().nth(MAX_PROFILE_NAME) {

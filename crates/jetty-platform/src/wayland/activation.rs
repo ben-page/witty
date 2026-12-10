@@ -20,7 +20,7 @@ use crate::PlatformError;
 /// The longest activation token, in bytes, that [`WaylandSession`] passes on or accepts: the wire protocol's cap
 /// (`jetty_protocol::MAX_ACTIVATION_TOKEN`, checked by `jetty_protocol::valid_activation_token`). jetty-platform
 /// does not depend on jetty-protocol (standards §1.2), so the rule is repeated here; a jetty-ui test pins the two
-/// together.
+/// together (a `jetty-tray` test does the same for the copy in jetty-dbus).
 pub const MAX_ACTIVATION_TOKEN: usize = 256;
 
 impl WaylandSession {

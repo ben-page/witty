@@ -26,8 +26,8 @@
 
 use jetty_core::{
     ActivityEntry, AdapterId, AgentInfo, Attention, Branch, ConsentChoiceCore, EntryState, Launch,
-    Layout, LinkTarget, NotifySource, Occasion, Refusal, SessionRecord, Status, TerminalContext,
-    TerminalNotification, Urgency, WorkspaceDest,
+    Layout, LinkTarget, MAX_SPLIT_DEPTH, MAX_SPLIT_RATIO, MIN_SPLIT_RATIO, NotifySource, Occasion,
+    Refusal, SessionRecord, Status, TerminalContext, TerminalNotification, Urgency, WorkspaceDest,
 };
 
 use crate::{
@@ -36,6 +36,9 @@ use crate::{
     MAX_LAYOUT_DEPTH, MAX_LINK_BYTES, MAX_TITLE, NotificationView, NotifySourceView, OccasionView,
     SessionView, SplitDir, StatusView, TerminalId, UrgencyView, WorkspaceTarget,
 };
+
+// A layout the server builds (at most `MAX_SPLIT_DEPTH` deep) always passes the wire's depth check.
+const _: () = assert!(MAX_SPLIT_DEPTH <= MAX_LAYOUT_DEPTH);
 
 #[cfg(test)]
 mod tests;
@@ -97,7 +100,7 @@ impl From<&Layout> for LayoutView {
     }
 }
 
-/// The core layout of a view, ratios clamped to 0.05..=0.95.
+/// The core layout of a view, ratios clamped to the core split limits.
 impl TryFrom<&LayoutView> for Layout {
     type Error = LayoutError;
 
@@ -122,7 +125,7 @@ impl TryFrom<&LayoutView> for Layout {
                     let b = build(nodes, at, depth + 1)?;
                     Ok(Layout::Split {
                         dir: dir.into(),
-                        ratio: ratio.clamp(0.05, 0.95),
+                        ratio: ratio.clamp(MIN_SPLIT_RATIO, MAX_SPLIT_RATIO),
                         a: Box::new(a),
                         b: Box::new(b),
                     })

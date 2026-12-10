@@ -717,7 +717,7 @@ impl Model {
     }
 
     /// Sets the ratio of the split separating terminals `a` and `b` in tab
-    /// `tab` (their lowest common split), clamped to 0.05..=0.95. Unknown
+    /// `tab` (their lowest common split), clamped to the split ratio limits. Unknown
     /// ids, `a == b`, terminals outside the tab, or a NaN ratio change
     /// nothing.
     pub fn set_ratio(
@@ -1387,7 +1387,7 @@ mod tests {
         assert!((root_ratio(&m, ws) - 0.3).abs() < 1e-6);
         // Clamped like every split ratio.
         m.set_ratio(ws, tab, t2, t1, 2.0);
-        assert!((root_ratio(&m, ws) - 0.95).abs() < 1e-6);
+        assert!((root_ratio(&m, ws) - crate::MAX_SPLIT_RATIO).abs() < 1e-6);
 
         // Nothing changes for bad input.
         assert_eq!(m.set_ratio(ws, tab, t1, t2, f32::NAN), NONE);
@@ -1395,7 +1395,7 @@ mod tests {
         assert_eq!(m.set_ratio(ws, TabId::from(999), t1, t2, 0.5), NONE);
         assert_eq!(m.set_ratio(WorkspaceId::from(999), tab, t1, t2, 0.5), NONE);
         assert_eq!(m.set_ratio(ws, tab, t1, TerminalId::from(999), 0.5), NONE);
-        assert!((root_ratio(&m, ws) - 0.95).abs() < 1e-6);
+        assert!((root_ratio(&m, ws) - crate::MAX_SPLIT_RATIO).abs() < 1e-6);
     }
 
     #[test]

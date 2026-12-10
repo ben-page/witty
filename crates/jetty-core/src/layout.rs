@@ -57,7 +57,7 @@ pub enum Layout {
     Split {
         /// Split direction.
         dir: SplitDir,
-        /// Fraction of the area given to `a`, within 0.05..=0.95.
+        /// Fraction of the area given to `a`, within [`MIN_SPLIT_RATIO`], [`MAX_SPLIT_RATIO`].
         ratio: f32,
         /// First (left/top) subtree.
         a: Box<Layout>,
@@ -72,8 +72,10 @@ pub enum Layout {
 /// always reaches the client.
 pub const MAX_SPLIT_DEPTH: usize = 32;
 
-const MIN_RATIO: f32 = 0.05;
-const MAX_RATIO: f32 = 0.95;
+/// Smallest fraction of its area a split gives its first subtree.
+pub const MIN_SPLIT_RATIO: f32 = 0.05;
+/// Largest fraction of its area a split gives its first subtree.
+pub const MAX_SPLIT_RATIO: f32 = 0.95;
 /// Tolerance for edge adjacency in [`Layout::neighbor`], in logical pixels.
 /// Pane edges are sums of f32 products along different paths of the tree;
 /// at a few thousand pixels their rounding error passes 1e-3, while real
@@ -219,7 +221,7 @@ impl Layout {
     }
 
     /// Sets the ratio of the split separating `a` from `b` (their lowest
-    /// common ancestor), clamped to 0.05..=0.95. No-op if there is no such
+    /// common ancestor), clamped to the split ratio limits. No-op if there is no such
     /// split or `ratio` is NaN.
     pub fn set_ratio_at(&mut self, a: TerminalId, b: TerminalId, ratio: f32) {
         if ratio.is_nan() || a == b {
@@ -237,7 +239,7 @@ impl Layout {
         let (a_left, a_right) = (left.contains(a), right.contains(a));
         let (b_left, b_right) = (left.contains(b), right.contains(b));
         if (a_left && b_right) || (a_right && b_left) {
-            *r = ratio.clamp(MIN_RATIO, MAX_RATIO);
+            *r = ratio.clamp(MIN_SPLIT_RATIO, MAX_SPLIT_RATIO);
         } else if a_left && b_left {
             left.set_ratio_at(a, b, ratio);
         } else if a_right && b_right {
@@ -423,11 +425,11 @@ mod tests {
         let mut l = Layout::leaf(t(1));
         l.split(t(1), SplitDir::Right, t(2));
         l.set_ratio_at(t(1), t(2), 0.0);
-        assert!((root_ratio(&l) - 0.05).abs() < f32::EPSILON);
+        assert!((root_ratio(&l) - MIN_SPLIT_RATIO).abs() < f32::EPSILON);
         l.set_ratio_at(t(2), t(1), 2.0);
-        assert!((root_ratio(&l) - 0.95).abs() < f32::EPSILON);
+        assert!((root_ratio(&l) - MAX_SPLIT_RATIO).abs() < f32::EPSILON);
         l.set_ratio_at(t(1), t(2), f32::NAN);
-        assert!((root_ratio(&l) - 0.95).abs() < f32::EPSILON);
+        assert!((root_ratio(&l) - MAX_SPLIT_RATIO).abs() < f32::EPSILON);
     }
 
     #[test]

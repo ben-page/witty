@@ -162,7 +162,7 @@ pub const MAX_PROFILE_ARGS: usize = 256;
 pub const MAX_PROFILE_TEXT: usize = 4096;
 /// Most `env` pairs (`jetty_protocol::MAX_ENV`).
 pub const MAX_PROFILE_ENV: usize = 256;
-/// Longest agent id, in bytes (`jetty_protocol::MAX_AGENT_ID`).
+/// Longest agent id, in bytes (`jetty_core::MAX_ADAPTER_ID`; a `jetty-ui` test pins the two).
 pub const MAX_PROFILE_AGENT: usize = 64;
 
 fn valid_agent_id(s: &str) -> bool {

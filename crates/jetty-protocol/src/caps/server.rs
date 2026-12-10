@@ -121,6 +121,7 @@ fn check_link(link: &LinkView) -> Result<(), CapError> {
 ///
 /// # Errors
 /// Returns the first [`CapError`] found.
+#[allow(clippy::too_many_lines)] // one arm per variant: the match names every message
 pub fn validate_server_msg(msg: &ServerMsg) -> Result<(), CapError> {
     match msg {
         ServerMsg::TermUpdate(u) => check_update(u),
@@ -138,7 +139,11 @@ pub fn validate_server_msg(msg: &ServerMsg) -> Result<(), CapError> {
             for tab in &w.tabs {
                 check_len("layout nodes", tab.layout.nodes.len(), MAX_LAYOUT_NODES)?;
             }
-            check_len("terminals", w.terminals.len(), MAX_LAYOUT_NODES)?;
+            check_len(
+                "terminals",
+                w.terminals.len(),
+                jetty_core::MAX_WORKSPACE_TERMINALS,
+            )?;
             for term in &w.terminals {
                 check_terminal_view(term)?;
             }

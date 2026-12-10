@@ -161,7 +161,7 @@ pub enum ClientMsg {
         /// A terminal on the other side.
         b: TerminalId,
         /// Fraction given to the left/top side; the server clamps it to
-        /// 0.05..=0.95. Must be finite.
+        /// the core split limits (`MIN_SPLIT_RATIO`..=`MAX_SPLIT_RATIO`). Must be finite.
         ratio: f32,
     },
     /// Second message, right after `Hello`: what this window shows.

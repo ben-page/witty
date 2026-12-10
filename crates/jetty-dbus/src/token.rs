@@ -12,8 +12,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// The longest activation token accepted, in bytes; the same cap as Jetty's wire protocol
-/// (`jetty_protocol::MAX_ACTIVATION_TOKEN`, which this crate cannot depend on).
-pub(crate) const MAX_ACTIVATION_TOKEN: usize = 256;
+/// (`jetty_protocol::MAX_ACTIVATION_TOKEN`, which this crate cannot depend on; a `jetty-tray` test pins the two).
+pub const MAX_ACTIVATION_TOKEN: usize = 256;
 /// The most tokens held while they wait for their actions; past that the oldest is dropped.
 const MAX_TOKENS: usize = 16;
 

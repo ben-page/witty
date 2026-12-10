@@ -269,7 +269,7 @@ fn restore_skips_what_it_cannot_use_and_clamps_the_rest() {
     let Layout::Split { ratio, .. } = b.as_ref() else {
         panic!("a split")
     };
-    assert!((ratio - 0.95).abs() < f32::EPSILON);
+    assert!((ratio - crate::MAX_SPLIT_RATIO).abs() < f32::EPSILON);
 }
 
 #[test]

@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use jetty_config::{ACTIVITY_PANEL_WIDTH_MAX, ACTIVITY_PANEL_WIDTH_MIN, PanelSide};
-use jetty_core::{FocusDir, Layout, Rect, SplitDir};
+use jetty_core::{FocusDir, Layout, MAX_SPLIT_RATIO, MIN_SPLIT_RATIO, Rect, SplitDir};
 use jetty_protocol::{LayoutNode, LayoutView, TerminalId};
 
 /// Width of a separator's grab area, in points.
@@ -17,10 +17,6 @@ pub const PANE_PAD: f32 = 4.0;
 /// Width of the lane right of a terminal's grid where its scrollbar draws,
 /// in points: the bar never covers text.
 pub const SCROLL_LANE: f32 = 8.0;
-
-/// The split ratio limits (the same as the server's).
-const MIN_RATIO: f32 = 0.05;
-const MAX_RATIO: f32 = 0.95;
 
 /// One split's separator.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -118,7 +114,7 @@ fn split_area(area: Rect, dir: SplitDir, ratio: f32) -> (Rect, Rect, Rect) {
 }
 
 /// The ratio a drag of `sep` to `pointer` (`x`, `y`) asks for, clamped to
-/// the split limits (0.05..=0.95).
+/// the split limits.
 #[must_use]
 pub fn drag_ratio(sep: &Separator, pointer: (f32, f32)) -> f32 {
     let (pos, start, len) = match sep.dir {
@@ -128,13 +124,13 @@ pub fn drag_ratio(sep: &Separator, pointer: (f32, f32)) -> f32 {
     if !len.is_finite() || len <= 0.0 || !pos.is_finite() {
         return 0.5;
     }
-    ((pos - start) / len).clamp(MIN_RATIO, MAX_RATIO)
+    ((pos - start) / len).clamp(MIN_SPLIT_RATIO, MAX_SPLIT_RATIO)
 }
 
 /// Where moving the focused pane's edge in `dir` by `step_px` puts a split:
 /// the separator of the innermost split that contains `focused` and runs
 /// across `dir`'s axis (Left/Right: a `Right` split; Up/Down: a `Down`
-/// split), and its new ratio, clamped to 0.05..=0.95. The separator moves
+/// split), and its new ratio, clamped to the split limits. The separator moves
 /// `step_px` in `dir`. `None` when no split matches (as tmux's
 /// `resize-pane`), or `focused` is not in `layout`.
 #[must_use]
@@ -170,7 +166,7 @@ pub fn nudge(
     };
     Some((
         sep,
-        (ratio + sign * step_px / len).clamp(MIN_RATIO, MAX_RATIO),
+        (ratio + sign * step_px / len).clamp(MIN_SPLIT_RATIO, MAX_SPLIT_RATIO),
     ))
 }
 
@@ -222,8 +218,10 @@ const UNIT: Rect = Rect {
 impl RatioOverrides {
     /// Records `ratio` for `sep`.
     pub fn set(&mut self, sep: &Separator, ratio: f32) {
-        self.0
-            .insert((sep.a, sep.b), ratio.clamp(MIN_RATIO, MAX_RATIO));
+        self.0.insert(
+            (sep.a, sep.b),
+            ratio.clamp(MIN_SPLIT_RATIO, MAX_SPLIT_RATIO),
+        );
     }
 
     /// Writes the recorded ratios into `layout`.
@@ -451,8 +449,8 @@ mod tests {
         // The inner split spans y 0..100 of the right half.
         assert!((drag_ratio(&seps[1], (120.0, 60.0)) - 0.6).abs() < 1e-6);
         // Clamped to the split limits.
-        assert!((drag_ratio(&seps[0], (-40.0, 0.0)) - 0.05).abs() < 1e-6);
-        assert!((drag_ratio(&seps[1], (0.0, 500.0)) - 0.95).abs() < 1e-6);
+        assert!((drag_ratio(&seps[0], (-40.0, 0.0)) - MIN_SPLIT_RATIO).abs() < 1e-6);
+        assert!((drag_ratio(&seps[1], (0.0, 500.0)) - MAX_SPLIT_RATIO).abs() < 1e-6);
     }
 
     fn with_root(ratio: f32, right: u64) -> LayoutView {
@@ -544,9 +542,9 @@ mod tests {
     #[test]
     fn nudge_clamps_at_the_limits() {
         let (_, hi) = nudge(&sample(), area(), t(1), FocusDir::Right, 1000.0).unwrap();
-        assert!((hi - 0.95).abs() < 1e-6);
+        assert!((hi - MAX_SPLIT_RATIO).abs() < 1e-6);
         let (_, lo) = nudge(&sample(), area(), t(1), FocusDir::Left, 1000.0).unwrap();
-        assert!((lo - 0.05).abs() < 1e-6);
+        assert!((lo - MIN_SPLIT_RATIO).abs() < 1e-6);
     }
 
     #[test]

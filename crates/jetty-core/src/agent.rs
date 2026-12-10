@@ -10,7 +10,7 @@ use crate::ids::TerminalId;
 #[cfg(any(test, feature = "conformance"))]
 pub mod conformance;
 
-/// Longest [`AdapterId`], in bytes (the wire's `MAX_AGENT_ID`).
+/// Longest [`AdapterId`], in bytes (the wire's `MAX_AGENT_ID` is this).
 pub const MAX_ADAPTER_ID: usize = 64;
 /// Longest [`AgentSessionId`] and [`ActivityKey`], in bytes.
 pub const MAX_KEY_LEN: usize = 128;

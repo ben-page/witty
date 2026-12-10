@@ -3,7 +3,7 @@
 use super::{Effect, Model};
 use crate::agent::{AdapterId, AgentSessionId};
 use crate::ids::{TerminalId, WorkspaceId};
-use crate::layout::{Layout, MAX_SPLIT_DEPTH};
+use crate::layout::{Layout, MAX_SPLIT_DEPTH, MAX_SPLIT_RATIO, MIN_SPLIT_RATIO};
 use crate::model::{Launch, MAX_WORKSPACE_NAME, Scratch, Tab, TerminalInfo, cut_chars};
 use crate::saved::{SavedAgent, SavedLayout, SavedPane, SavedTab, SavedTerminal, SavedWorkspace};
 use crate::time::UnixSeconds;
@@ -162,7 +162,7 @@ impl Model {
                 ratio: if ratio.is_nan() {
                     DEFAULT_RATIO
                 } else {
-                    ratio.clamp(0.05, 0.95)
+                    ratio.clamp(MIN_SPLIT_RATIO, MAX_SPLIT_RATIO)
                 },
                 a: Box::new(self.restore_pane(*a, resume, fx)),
                 b: Box::new(self.restore_pane(*b, resume, fx)),

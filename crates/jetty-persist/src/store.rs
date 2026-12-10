@@ -98,10 +98,8 @@ impl From<&SessionRecord> for RecordDto {
     }
 }
 
-/// Most characters a stored session's profile name may have: the wire's
-/// `MAX_TITLE` in `jetty-protocol`, which this crate does not depend on (a
-/// `jetty-server` test pins the two equal).
-pub const MAX_PROFILE_NAME: usize = 256;
+/// Most characters a stored session's profile name may have: the display-name cap the wire shares.
+pub const MAX_PROFILE_NAME: usize = jetty_core::MAX_DISPLAY_NAME;
 
 /// Whether the wire accepts `name` as a session's profile: at most
 /// [`MAX_PROFILE_NAME`] characters and no NUL.

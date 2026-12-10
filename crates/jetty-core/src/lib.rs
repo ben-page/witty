@@ -28,7 +28,7 @@ pub use agent::{
     ActivityEvent, ActivityKey, AdapterId, AgentAdapter, AgentError, AgentInput, AgentIntegration,
     AgentMonitor, AgentOutput, AgentSessionId, CommandOutcome, ConsentChoiceCore, DetectContext,
     Detection, ForegroundProcess, GlobalIntegration, IntegrationError, LaunchPlan, LaunchRequest,
-    MAX_HOOK_PAYLOAD, MonitorContext,
+    MAX_ADAPTER_ID, MAX_HOOK_PAYLOAD, MonitorContext,
 };
 pub use client_state::{
     ClientState, DEFAULT_SCRATCH_HEIGHT, MAX_SCRATCH_HEIGHT, MIN_SCRATCH_HEIGHT, OverviewGrouping,
@@ -43,14 +43,18 @@ pub use context::{
     Branch, ContextChange, ContextFact, ContextKey, GitContext, RepoId, TerminalContext,
 };
 pub use ids::{IdGen, SessionId, TabId, TerminalId, WindowId, WorkspaceId};
-pub use layout::{FocusDir, Layout, MAX_SPLIT_DEPTH, Rect, Removal, SplitDir, grid_dims};
+pub use layout::{
+    FocusDir, Layout, MAX_SPLIT_DEPTH, MAX_SPLIT_RATIO, MIN_SPLIT_RATIO, Rect, Removal, SplitDir,
+    grid_dims,
+};
 pub use lifecycle::{DEFAULT_TITLE, Effect, Model, WorkspaceDest};
 pub use links::{
-    Base, Detected, DetectedKind, LinkTarget, RawLink, Refusal, detect as detect_link,
-    resolve as resolve_link,
+    Base, Detected, DetectedKind, LinkTarget, MAX_URI_BYTES, RawLink, Refusal,
+    detect as detect_link, resolve as resolve_link,
 };
 pub use model::{
-    AgentInfo, Attention, Cwd, Launch, MAX_WORKSPACE_NAME, Scratch, Tab, TerminalInfo, Workspace,
+    AgentInfo, Attention, Cwd, Launch, MAX_DISPLAY_NAME, MAX_WORKSPACE_NAME,
+    MAX_WORKSPACE_TERMINALS, Scratch, Tab, TerminalInfo, Workspace,
 };
 pub use notify::{
     MAX_NOTIFY_BODY, MAX_NOTIFY_TITLE, NotifySource, Occasion, TerminalNotification, Urgency,
