@@ -1,10 +1,10 @@
 //! Golden bytes: the exact framed encoding of representative messages.
 //!
-//! These pin the wire format. If one fails, the encoding changed: a client
-//! and server of different builds can no longer talk. Bump `PROTO_VERSION`
-//! (ADR "feedback-tuned push protocol", Wire evolution) and then update the
-//! bytes here in the same commit. Append enum variants and struct fields
-//! only at the end.
+//! These pin the wire format. If one fails, the encoding changed: a client and server of different builds can no
+//! longer talk. ADR-0029's rule: add new variants only, at the end of their enum; nothing is ever appended to an
+//! existing message or struct, and no variant is reordered or removed. A new variant bumps `PROTO_VERSION`
+//! (ADR "feedback-tuned push protocol", Wire evolution), gets a sample in `tests/samples` and its index in the pin
+//! table in `tests/roundtrip.rs`, and a new test here pins its bytes. Bytes pinned here do not change.
 #![allow(clippy::expect_used)]
 
 use jetty_protocol::{

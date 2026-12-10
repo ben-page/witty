@@ -1,0 +1,1534 @@
+//! One sample of every variant of every enum `jetty-protocol` puts on the wire.
+//!
+//! Each `fn` yields a [`WireEnum`]: the enum's name, its literal index table (variant name to the index postcard
+//! writes, ADR-0029: new variants only, at the end) and at least one sample per variant. `tests/roundtrip.rs`
+//! checks the samples against the table.
+//!
+//! Adding a variant means adding it to the table and a sample here. The wire enums are `#[non_exhaustive]`, so a
+//! test crate cannot match them exhaustively; a variant without a sample instead fails because the first index
+//! past the table no longer fails to decode.
+
+use jetty_protocol::{
+    ActivityEntryView, AttachTo, AttentionView, BranchView, CaseMode, ClientEnv, ClientMsg,
+    ClientPrefs, Color, ConsentChoice, ConsentView, ContextView, CursorShape, Direction,
+    EncodedRow, EntryStateView, HandoffRequest, KeyCode, KeyEvent, KeyKind, KeyName, LaunchCwd,
+    LaunchPlace, LaunchSpec, LayoutNode, LayoutView, LinkTargetView, LinkView, Modes, MouseEvent,
+    MouseKind, MouseMode, NotificationView, NotifySourceView, OccasionView, OverviewRequest,
+    OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, PatternKind, Pos, PosRange,
+    Run, ScratchView, ScreenView, SearchOutcome, SearchQuery, ServerMsg, SessionId, SessionView,
+    SpanKind, SplitDir, StatusView, Style, TabId, TabView, TermUpdate, TerminalId, TerminalView,
+    UrgencyView, WindowId, WindowModeView, WorkspaceId, WorkspaceSummary, WorkspaceTarget,
+    WorkspaceView,
+};
+
+/// An enum's index table and its samples.
+pub struct WireEnum<T> {
+    /// The enum's name, for failure messages.
+    pub name: &'static str,
+    /// Every variant, in declaration order, with the index it has on the wire.
+    pub pins: &'static [(&'static str, u32)],
+    /// Samples labelled with their variant's name; a variant with a payload may have several.
+    pub samples: Vec<(&'static str, T)>,
+}
+
+fn term(n: u64) -> TerminalId {
+    TerminalId::from(n)
+}
+
+fn tab(n: u64) -> TabId {
+    TabId::from(n)
+}
+
+fn workspace_id(n: u64) -> WorkspaceId {
+    WorkspaceId::from(n)
+}
+
+fn at(line: u64, offset: u32) -> Pos {
+    Pos::new(ScreenView::Primary, line, offset)
+}
+
+fn range() -> PosRange {
+    PosRange::new(at(4, 3), at(6, 9))
+}
+
+fn query() -> SearchQuery {
+    SearchQuery::new("a.c".into(), at(4, 3))
+}
+
+fn full_spec() -> LaunchSpec {
+    let mut spec = LaunchSpec::default();
+    spec.profile = "Claude Code here".into();
+    spec.command = vec!["claude".into(), "--resume".into()];
+    spec.cwd = LaunchCwd::FromTerminal(term(3));
+    spec.env = vec![("FOO".into(), "bar".into())];
+    spec.shell_integration = true;
+    spec.agent = Some("claude-code".into());
+    spec
+}
+
+fn full_env() -> ClientEnv {
+    let mut env = ClientEnv::default();
+    env.display = Some(":0".into());
+    env.wayland_display = Some("wayland-0".into());
+    env.ssh_auth_sock = Some("/run/ssh.sock".into());
+    env.session_bus = Some("unix:path=/run/bus".into());
+    env
+}
+
+fn attach(to: AttachTo, launch: Option<LaunchSpec>) -> ClientMsg {
+    ClientMsg::Attach {
+        to,
+        launch,
+        env: Box::default(),
+    }
+}
+
+fn terminal_view() -> TerminalView {
+    let mut context = ContextView::default();
+    context.repo = "/r/.git".into();
+    context.repo_name = "r".into();
+    context.worktree = Some("/r/wt".into());
+    context.branch = BranchView::Named("main".into());
+    let mut agent = jetty_protocol::AgentView::default();
+    agent.adapter = "claude-code".into();
+    agent.name = "Claude Code".into();
+    agent.title = Some("fix the bug".into());
+    agent.session_id = Some("s-1".into());
+    let mut view = TerminalView::default();
+    view.id = term(3);
+    view.context = Some(context);
+    view.status = StatusView::Working;
+    view.status_msg = Some("busy".into());
+    view.agent = Some(agent);
+    view.profile = Some("Claude Code here".into());
+    view.held_command = Some("npm run dev".into());
+    view
+}
+
+fn workspace_view() -> WorkspaceView {
+    let mut layout = LayoutView::default();
+    layout.nodes = vec![
+        LayoutNode::Split {
+            dir: SplitDir::Right,
+            ratio: 0.25,
+        },
+        LayoutNode::Leaf(term(1)),
+        LayoutNode::Leaf(term(2)),
+    ];
+    let mut tab_view = TabView::default();
+    tab_view.id = tab(1);
+    tab_view.title = "zsh".into();
+    tab_view.layout = layout;
+    tab_view.focused = term(2);
+    tab_view.status = StatusView::NeedsYou;
+    let mut scratch = ScratchView::default();
+    scratch.term = term(9);
+    scratch.shown = true;
+    let mut ws = WorkspaceView::default();
+    ws.id = workspace_id(1);
+    ws.name = "workspace-1".into();
+    ws.tabs = vec![tab_view];
+    ws.scratch = Some(scratch);
+    ws.terminals = vec![terminal_view(), TerminalView::default()];
+    ws.repo = Some("/r/.git".into());
+    ws
+}
+
+fn term_update() -> TermUpdate {
+    let mut style = Style::default();
+    style.fg = Color::Rgb(1, 2, 3);
+    style.bg = Color::Indexed(4);
+    style.flags = 33;
+    let mut run = Run::default();
+    run.style = style;
+    run.text = "日e".into();
+    let mut row = EncodedRow::default();
+    row.index = 2;
+    row.runs = vec![run];
+    row.zerowidth = vec![(2, "\u{301}".into())];
+    let mut modes = Modes::default();
+    modes.app_cursor = true;
+    modes.app_keypad = true;
+    modes.bracketed_paste = true;
+    modes.alt_screen = true;
+    modes.mouse = MouseMode::Drag;
+    modes.sgr_mouse = true;
+    modes.focus_events = true;
+    let mut update = TermUpdate::default();
+    update.term = term(1);
+    update.seq = 77;
+    update.cols = 80;
+    update.rows = 24;
+    update.changed = vec![row];
+    update.full = true;
+    update.cursor.row = 1;
+    update.cursor.col = 2;
+    update.cursor.visible = true;
+    update.cursor.shape = CursorShape::Beam;
+    update.modes = modes;
+    update.display_offset = 12;
+    update.history = 3400;
+    update.scrolled = 5;
+    update.row_starts = (0..24)
+        .map(|r| Pos::new(ScreenView::Alternate, 90 + r, 0))
+        .collect();
+    update.oldest = Pos::new(ScreenView::Alternate, 7, 3);
+    update
+}
+
+fn overview_view() -> OverviewView {
+    let mut overview_term = OverviewTerminal::default();
+    overview_term.view = terminal_view();
+    overview_term.title = "zsh".into();
+    overview_term.cwd = Some("/home".into());
+    overview_term.attention = AttentionView::Watched;
+    overview_term.looking = true;
+    overview_term.busy = true;
+    let mut overview_tab = OverviewTab::default();
+    overview_tab.id = tab(4);
+    overview_tab.title = "tab".into();
+    overview_tab.status = StatusView::Done;
+    overview_tab.terminals = vec![overview_term.clone()];
+    let mut overview_ws = OverviewWorkspace::default();
+    overview_ws.id = WorkspaceId::from(1);
+    overview_ws.name = "one".into();
+    overview_ws.window = Some(WindowId::from(2));
+    overview_ws.detached_at_unix = Some(1_700_000_000);
+    overview_ws.active_tab = 1;
+    overview_ws.tabs = vec![overview_tab];
+    overview_ws.scratch_terminal = Some(overview_term);
+    let mut view = OverviewView::default();
+    view.workspaces = vec![overview_ws, OverviewWorkspace::default()];
+    view.desktop.checked = true;
+    view.desktop.tray_host = true;
+    view
+}
+
+fn activity_entry(id: u64, state: EntryStateView) -> ActivityEntryView {
+    let mut entry = ActivityEntryView::default();
+    entry.id = id;
+    entry.command = "cargo test".into();
+    entry.state = state;
+    entry.started_unix_ms = Some(1_700_000_000_000);
+    entry.output_bytes = 12;
+    entry.output_truncated = true;
+    entry
+}
+
+fn notification() -> NotificationView {
+    let mut n = NotificationView::default();
+    n.term = term(2);
+    n.source = NotifySourceView::Osc777;
+    n.body = "done".into();
+    n.urgency = Some(UrgencyView::Low);
+    n.occasion = Some(OccasionView::Invisible);
+    n
+}
+
+fn mouse_event() -> MouseEvent {
+    let mut event = MouseEvent::default();
+    event.kind = MouseKind::WheelUp;
+    event.button = 1;
+    event.col = 3;
+    event.row = 4;
+    event.mods = 5;
+    event
+}
+
+/// `ClientMsg`: every client message.
+#[allow(clippy::too_many_lines)]
+pub fn client_msg() -> WireEnum<ClientMsg> {
+    let m = |name, msg| (name, msg);
+    let mut prefs = ClientPrefs::default();
+    prefs.window_mode = WindowModeView::Switcher;
+    prefs.auto_workspace_per_repo = true;
+    let samples = vec![
+        m(
+            "Hello",
+            ClientMsg::Hello {
+                proto: 1,
+                client_version: "0.1.0".into(),
+            },
+        ),
+        m("Pace", ClientMsg::Pace { refresh_hz: 144.0 }),
+        m(
+            "FrameDone",
+            ClientMsg::FrameDone {
+                seq: 9,
+                draw_ms: 1.5,
+            },
+        ),
+        m(
+            "Input",
+            ClientMsg::Input {
+                term: term(1),
+                bytes: vec![0, 1, 255],
+            },
+        ),
+        m(
+            "Paste",
+            ClientMsg::Paste {
+                term: term(1),
+                text: "héllo".into(),
+            },
+        ),
+        m(
+            "Resize",
+            ClientMsg::Resize {
+                term: term(1),
+                cols: 80,
+                rows: 24,
+            },
+        ),
+        m(
+            "Scroll",
+            ClientMsg::Scroll {
+                term: term(1),
+                delta: -5,
+            },
+        ),
+        m(
+            "ScrollToBottom",
+            ClientMsg::ScrollToBottom { term: term(2) },
+        ),
+        m(
+            "Mouse",
+            ClientMsg::Mouse {
+                term: term(1),
+                event: mouse_event(),
+            },
+        ),
+        m(
+            "SelectText",
+            ClientMsg::SelectText {
+                term: term(1),
+                start: (-3, 2),
+                end: (4, 9),
+                block: true,
+            },
+        ),
+        m(
+            "NewTab",
+            ClientMsg::NewTab {
+                cwd_from: Some(term(3)),
+            },
+        ),
+        m("NewTab", ClientMsg::NewTab { cwd_from: None }),
+        m(
+            "Split",
+            ClientMsg::Split {
+                term: term(1),
+                dir: SplitDir::Down,
+            },
+        ),
+        m("CloseTerminal", ClientMsg::CloseTerminal { term: term(1) }),
+        m("CloseTab", ClientMsg::CloseTab { tab: tab(4) }),
+        m("Focus", ClientMsg::Focus { term: term(2) }),
+        m("SelectTab", ClientMsg::SelectTab { index: 2 }),
+        m("MoveTab", ClientMsg::MoveTab { from: 0, to: 3 }),
+        m(
+            "RenameTab",
+            ClientMsg::RenameTab {
+                tab: tab(4),
+                title: Some("build".into()),
+            },
+        ),
+        m(
+            "RenameTab",
+            ClientMsg::RenameTab {
+                tab: tab(4),
+                title: None,
+            },
+        ),
+        m(
+            "ReopenClosed",
+            ClientMsg::ReopenClosed {
+                session: SessionId::from(8),
+                rerun: true,
+                launch: None,
+            },
+        ),
+        m(
+            "ReopenClosed",
+            ClientMsg::ReopenClosed {
+                session: SessionId::from(8),
+                rerun: false,
+                launch: Some(full_spec()),
+            },
+        ),
+        m("QuitAll", ClientMsg::QuitAll),
+        m("Detach", ClientMsg::Detach),
+        m(
+            "SetRatio",
+            ClientMsg::SetRatio {
+                tab: tab(4),
+                a: term(1),
+                b: term(2),
+                ratio: 0.3,
+            },
+        ),
+        m("Attach", attach(AttachTo::Default, None)),
+        m(
+            "Attach",
+            attach(
+                AttachTo::NewWorkspace {
+                    cwd_from: None,
+                    name: None,
+                },
+                Some(full_spec()),
+            ),
+        ),
+        m("Attach", attach(AttachTo::Workspace(workspace_id(7)), None)),
+        m(
+            "Attach",
+            attach(
+                AttachTo::NewWorkspace {
+                    cwd_from: Some(term(3)),
+                    name: Some("w".repeat(256)),
+                },
+                None,
+            ),
+        ),
+        m("Attach", attach(AttachTo::Overview, None)),
+        m("Attach", attach(AttachTo::Tray, None)),
+        m(
+            "Attach",
+            ClientMsg::Attach {
+                to: AttachTo::Handoff {
+                    request: HandoffRequest::Raise,
+                    activation_token: Some("tok".into()),
+                },
+                launch: None,
+                env: Box::new(full_env()),
+            },
+        ),
+        m(
+            "MoveTabToNewWindow",
+            ClientMsg::MoveTabToNewWindow { tab: tab(4) },
+        ),
+        m("DropTabOutside", ClientMsg::DropTabOutside { tab: tab(4) }),
+        m(
+            "ClaimDroppedTab",
+            ClientMsg::ClaimDroppedTab {
+                tab: tab(4),
+                index: Some(2),
+            },
+        ),
+        m(
+            "ClaimDroppedTab",
+            ClientMsg::ClaimDroppedTab {
+                tab: tab(4),
+                index: None,
+            },
+        ),
+        m("ToggleScratch", ClientMsg::ToggleScratch),
+        m("PromoteScratch", ClientMsg::PromoteScratch),
+        m(
+            "SelectTextAbs",
+            ClientMsg::SelectTextAbs {
+                term: term(1),
+                epoch: 2,
+                start: (300, 2),
+                end: (301, 9),
+                block: true,
+            },
+        ),
+        m(
+            "Launch",
+            ClientMsg::Launch {
+                spec: full_spec(),
+                place: LaunchPlace::Split {
+                    term: term(2),
+                    dir: SplitDir::Down,
+                },
+            },
+        ),
+        m(
+            "Launch",
+            ClientMsg::Launch {
+                spec: LaunchSpec::default(),
+                place: LaunchPlace::NewTab,
+            },
+        ),
+        m("SetPrefs", ClientMsg::SetPrefs(prefs)),
+        m("SetPrefs", ClientMsg::SetPrefs(ClientPrefs::default())),
+        m(
+            "SwitchWorkspace",
+            ClientMsg::SwitchWorkspace {
+                to: AttachTo::Workspace(workspace_id(7)),
+                launch: None,
+            },
+        ),
+        m(
+            "SwitchWorkspace",
+            ClientMsg::SwitchWorkspace {
+                to: AttachTo::NewWorkspace {
+                    cwd_from: None,
+                    name: None,
+                },
+                launch: Some(full_spec()),
+            },
+        ),
+        m(
+            "RenameWorkspace",
+            ClientMsg::RenameWorkspace {
+                workspace: workspace_id(7),
+                name: "jetty".into(),
+            },
+        ),
+        m(
+            "MoveTabToWorkspace",
+            ClientMsg::MoveTabToWorkspace {
+                tab: tab(3),
+                to: WorkspaceTarget::Existing(workspace_id(2)),
+            },
+        ),
+        m(
+            "MoveTabToWorkspace",
+            ClientMsg::MoveTabToWorkspace {
+                tab: tab(3),
+                to: WorkspaceTarget::New,
+            },
+        ),
+        m(
+            "MoveTerminalToWorkspace",
+            ClientMsg::MoveTerminalToWorkspace {
+                term: term(5),
+                to: WorkspaceTarget::Repo,
+            },
+        ),
+        m("MarkSeen", ClientMsg::MarkSeen { term: term(3) }),
+        m(
+            "ActivityOutput",
+            ClientMsg::ActivityOutput {
+                term: term(3),
+                entry: 77,
+            },
+        ),
+        m(
+            "Consent",
+            ClientMsg::Consent {
+                adapter: "claude-code".into(),
+                choice: ConsentChoice::NotNow,
+            },
+        ),
+        m(
+            "SubscribeOverview",
+            ClientMsg::SubscribeOverview { on: true },
+        ),
+        m(
+            "Preview",
+            ClientMsg::Preview {
+                term: Some(term(4)),
+            },
+        ),
+        m("Preview", ClientMsg::Preview { term: None }),
+        m(
+            "Reveal",
+            ClientMsg::Reveal {
+                term: term(7),
+                activation_token: Some("tok".into()),
+            },
+        ),
+        m(
+            "Reveal",
+            ClientMsg::Reveal {
+                term: term(7),
+                activation_token: None,
+            },
+        ),
+        m(
+            "SetAttention",
+            ClientMsg::SetAttention {
+                term: term(7),
+                attention: AttentionView::Watched,
+            },
+        ),
+        m("WindowFocused", ClientMsg::WindowFocused { focused: true }),
+        m(
+            "ShowOverview",
+            ClientMsg::ShowOverview {
+                activation_token: Some("tok".into()),
+                request: OverviewRequest::ConfirmQuitAll,
+            },
+        ),
+        m(
+            "ShowOverview",
+            ClientMsg::ShowOverview {
+                activation_token: None,
+                request: OverviewRequest::Show,
+            },
+        ),
+        m(
+            "DesktopServices",
+            ClientMsg::DesktopServices {
+                tray_host: true,
+                notification_service: false,
+                hint: Some("no tray host".into()),
+            },
+        ),
+        m(
+            "Key",
+            ClientMsg::Key {
+                term: term(1),
+                event: KeyEvent::new(KeyCode::Named(KeyName::PageUp), KeyKind::Repeat),
+            },
+        ),
+        m(
+            "Text",
+            ClientMsg::Text {
+                term: term(1),
+                text: "日本".into(),
+            },
+        ),
+        m(
+            "FocusReport",
+            ClientMsg::FocusReport {
+                term: term(1),
+                focused: false,
+            },
+        ),
+        m(
+            "SelectRange",
+            ClientMsg::SelectRange {
+                term: term(1),
+                range: range(),
+                block: true,
+            },
+        ),
+        m(
+            "Span",
+            ClientMsg::Span {
+                term: term(1),
+                request: 2,
+                at: at(4, 3),
+                kind: SpanKind::Word,
+                word_chars: "-_".into(),
+            },
+        ),
+        m(
+            "Search",
+            ClientMsg::Search {
+                term: term(1),
+                request: 3,
+                query: query(),
+            },
+        ),
+        m(
+            "SearchVisible",
+            ClientMsg::SearchVisible {
+                term: term(1),
+                request: 4,
+                query: query(),
+                within: range(),
+            },
+        ),
+        m(
+            "ScrollTo",
+            ClientMsg::ScrollTo {
+                term: term(1),
+                at: at(4, 3),
+            },
+        ),
+        m(
+            "ScrollToOffset",
+            ClientMsg::ScrollToOffset {
+                term: term(1),
+                offset: 42,
+            },
+        ),
+        m("MarkAllSeen", ClientMsg::MarkAllSeen),
+        m("PromotePane", ClientMsg::PromotePane { term: term(3) }),
+        m(
+            "EndWorkspace",
+            ClientMsg::EndWorkspace {
+                workspace: workspace_id(7),
+            },
+        ),
+        m(
+            "ReleasePreviewSize",
+            ClientMsg::ReleasePreviewSize { term: term(3) },
+        ),
+        m(
+            "RaiseWorkspace",
+            ClientMsg::RaiseWorkspace {
+                workspace: workspace_id(7),
+                activation_token: Some("tok".into()),
+            },
+        ),
+        m(
+            "RaiseWorkspace",
+            ClientMsg::RaiseWorkspace {
+                workspace: workspace_id(7),
+                activation_token: None,
+            },
+        ),
+        m(
+            "AnswerHeld",
+            ClientMsg::AnswerHeld {
+                term: term(3),
+                run: true,
+            },
+        ),
+        m(
+            "MoveTerminalToNewWindow",
+            ClientMsg::MoveTerminalToNewWindow { term: term(3) },
+        ),
+        m(
+            "LinkAt",
+            ClientMsg::LinkAt {
+                term: term(1),
+                request: 9,
+                at: Pos::new(ScreenView::Alternate, 4, 3),
+            },
+        ),
+    ];
+    WireEnum {
+        name: "ClientMsg",
+        pins: &[
+            ("Hello", 0),
+            ("Pace", 1),
+            ("FrameDone", 2),
+            ("Input", 3),
+            ("Paste", 4),
+            ("Resize", 5),
+            ("Scroll", 6),
+            ("ScrollToBottom", 7),
+            ("Mouse", 8),
+            ("SelectText", 9),
+            ("NewTab", 10),
+            ("Split", 11),
+            ("CloseTerminal", 12),
+            ("CloseTab", 13),
+            ("Focus", 14),
+            ("SelectTab", 15),
+            ("MoveTab", 16),
+            ("RenameTab", 17),
+            ("ReopenClosed", 18),
+            ("QuitAll", 19),
+            ("Detach", 20),
+            ("SetRatio", 21),
+            ("Attach", 22),
+            ("MoveTabToNewWindow", 23),
+            ("DropTabOutside", 24),
+            ("ClaimDroppedTab", 25),
+            ("ToggleScratch", 26),
+            ("PromoteScratch", 27),
+            ("SelectTextAbs", 28),
+            ("Launch", 29),
+            ("SetPrefs", 30),
+            ("SwitchWorkspace", 31),
+            ("RenameWorkspace", 32),
+            ("MoveTabToWorkspace", 33),
+            ("MoveTerminalToWorkspace", 34),
+            ("MarkSeen", 35),
+            ("ActivityOutput", 36),
+            ("Consent", 37),
+            ("SubscribeOverview", 38),
+            ("Preview", 39),
+            ("Reveal", 40),
+            ("SetAttention", 41),
+            ("WindowFocused", 42),
+            ("ShowOverview", 43),
+            ("DesktopServices", 44),
+            ("Key", 45),
+            ("Text", 46),
+            ("FocusReport", 47),
+            ("SelectRange", 48),
+            ("Span", 49),
+            ("Search", 50),
+            ("SearchVisible", 51),
+            ("ScrollTo", 52),
+            ("ScrollToOffset", 53),
+            ("MarkAllSeen", 54),
+            ("PromotePane", 55),
+            ("EndWorkspace", 56),
+            ("ReleasePreviewSize", 57),
+            ("RaiseWorkspace", 58),
+            ("AnswerHeld", 59),
+            ("MoveTerminalToNewWindow", 60),
+            ("LinkAt", 61),
+        ],
+        samples,
+    }
+}
+
+/// `ServerMsg`: every server message.
+#[allow(clippy::too_many_lines)]
+pub fn server_msg() -> WireEnum<ServerMsg> {
+    let m = |name, msg| (name, msg);
+    let mut summary = WorkspaceSummary::default();
+    summary.id = workspace_id(7);
+    summary.name = "jetty".into();
+    summary.shown = true;
+    summary.repo = Some("/r/.git".into());
+    summary.tabs = 2;
+    let mut session = SessionView::default();
+    session.id = SessionId::from(5);
+    session.title = "vim".into();
+    session.cwd = Some("/tmp".into());
+    session.last_command = Some("cargo test".into());
+    session.profile = Some("Claude Code here".into());
+    let mut consent = ConsentView::default();
+    consent.adapter = "claude-code".into();
+    consent.agent_name = "Claude Code".into();
+    consent.path = "/home/u/.claude/settings.json".into();
+    consent.addition = "{}".into();
+    let mut unset = term_update();
+    unset.cursor.shape = CursorShape::Unset;
+    let samples = vec![
+        m(
+            "Welcome",
+            ServerMsg::Welcome {
+                proto: 1,
+                server_version: "0.1.0".into(),
+            },
+        ),
+        m(
+            "Incompatible",
+            ServerMsg::Incompatible {
+                server_proto: 2,
+                server_version: "0.2.0".into(),
+            },
+        ),
+        m("Workspace", ServerMsg::Workspace(workspace_view())),
+        m("TermUpdate", ServerMsg::TermUpdate(term_update())),
+        m("TermUpdate", ServerMsg::TermUpdate(unset)),
+        m(
+            "SelectedText",
+            ServerMsg::SelectedText { text: "sel".into() },
+        ),
+        m("ClosedSessions", ServerMsg::ClosedSessions(vec![session])),
+        m(
+            "ForegroundBusy",
+            ServerMsg::ForegroundBusy {
+                term: term(1),
+                busy: true,
+            },
+        ),
+        m("Notice", ServerMsg::Notice { text: "hi".into() }),
+        m("WindowClosed", ServerMsg::WindowClosed),
+        m(
+            "OpenWindow",
+            ServerMsg::OpenWindow {
+                workspace: workspace_id(7),
+            },
+        ),
+        m("TabDropOffered", ServerMsg::TabDropOffered { tab: tab(4) }),
+        m("Workspaces", ServerMsg::Workspaces(vec![summary])),
+        m(
+            "RepoOffer",
+            ServerMsg::RepoOffer {
+                term: term(5),
+                repo: "/r/.git".into(),
+                repo_name: "r".into(),
+            },
+        ),
+        m(
+            "Activity",
+            ServerMsg::Activity {
+                term: term(2),
+                reset: true,
+                entries: vec![
+                    activity_entry(1, EntryStateView::Running),
+                    activity_entry(2, EntryStateView::Passed),
+                    activity_entry(3, EntryStateView::Failed { exit: Some(-1) }),
+                    activity_entry(4, EntryStateView::Failed { exit: None }),
+                    activity_entry(5, EntryStateView::Interrupted),
+                ],
+            },
+        ),
+        m(
+            "ActivityOutput",
+            ServerMsg::ActivityOutput {
+                term: term(2),
+                entry: 3,
+                text: "out".into(),
+                truncated: true,
+            },
+        ),
+        m("ConsentRequest", ServerMsg::ConsentRequest(consent)),
+        m(
+            "TerminalNotification",
+            ServerMsg::TerminalNotification(notification()),
+        ),
+        m("Overview", ServerMsg::Overview(overview_view())),
+        m("Overview", ServerMsg::Overview(OverviewView::default())),
+        m(
+            "Raise",
+            ServerMsg::Raise {
+                activation_token: Some("tok".into()),
+            },
+        ),
+        m(
+            "Raise",
+            ServerMsg::Raise {
+                activation_token: None,
+            },
+        ),
+        m(
+            "OpenOverview",
+            ServerMsg::OpenOverview {
+                request: OverviewRequest::ConfirmQuitAll,
+            },
+        ),
+        m(
+            "OverviewRequest",
+            ServerMsg::OverviewRequest(OverviewRequest::Show),
+        ),
+        m(
+            "Span",
+            ServerMsg::Span {
+                term: term(1),
+                request: 2,
+                range: Some(PosRange::new(at(4, 3), at(4, 7))),
+            },
+        ),
+        m(
+            "Span",
+            ServerMsg::Span {
+                term: term(1),
+                request: 2,
+                range: None,
+            },
+        ),
+        m(
+            "SearchResult",
+            ServerMsg::SearchResult {
+                term: term(1),
+                request: 3,
+                outcome: SearchOutcome::BadPattern("unclosed group".into()),
+            },
+        ),
+        m("NeedsYou", ServerMsg::NeedsYou { count: 3 }),
+        m(
+            "SearchMatches",
+            ServerMsg::SearchMatches {
+                term: term(1),
+                request: 4,
+                matches: vec![PosRange::new(at(4, 3), at(4, 5))],
+            },
+        ),
+        m("SizeReleased", ServerMsg::SizeReleased { term: term(3) }),
+        m("HandedOff", ServerMsg::HandedOff),
+        m(
+            "Link",
+            ServerMsg::Link {
+                term: term(1),
+                request: 9,
+                link: Some(LinkView::new(
+                    vec![range(), range()],
+                    LinkTargetView::Url("https://a.example".into()),
+                )),
+            },
+        ),
+        m(
+            "Link",
+            ServerMsg::Link {
+                term: term(1),
+                request: 10,
+                link: None,
+            },
+        ),
+    ];
+    WireEnum {
+        name: "ServerMsg",
+        pins: &[
+            ("Welcome", 0),
+            ("Incompatible", 1),
+            ("Workspace", 2),
+            ("TermUpdate", 3),
+            ("SelectedText", 4),
+            ("ClosedSessions", 5),
+            ("ForegroundBusy", 6),
+            ("Notice", 7),
+            ("WindowClosed", 8),
+            ("OpenWindow", 9),
+            ("TabDropOffered", 10),
+            ("Workspaces", 11),
+            ("RepoOffer", 12),
+            ("Activity", 13),
+            ("ActivityOutput", 14),
+            ("ConsentRequest", 15),
+            ("TerminalNotification", 16),
+            ("Overview", 17),
+            ("Raise", 18),
+            ("OpenOverview", 19),
+            ("OverviewRequest", 20),
+            ("Span", 21),
+            ("SearchResult", 22),
+            ("NeedsYou", 23),
+            ("SearchMatches", 24),
+            ("SizeReleased", 25),
+            ("HandedOff", 26),
+            ("Link", 27),
+        ],
+        samples,
+    }
+}
+
+/// Builds a [`WireEnum`] from `Name => index, sample` lines; one sample per line.
+macro_rules! wire_enum {
+    ($fn_name:ident, $ty:ty, [$(($variant:literal, $index:literal, $sample:expr)),+ $(,)?]) => {
+        #[doc = concat!("`", stringify!($ty), "`: one sample per variant.")]
+        pub fn $fn_name() -> WireEnum<$ty> {
+            WireEnum {
+                name: stringify!($ty),
+                pins: &[$(($variant, $index)),+],
+                samples: vec![$(($variant, $sample)),+],
+            }
+        }
+    };
+}
+
+wire_enum!(
+    split_dir,
+    SplitDir,
+    [("Right", 0, SplitDir::Right), ("Down", 1, SplitDir::Down),]
+);
+
+wire_enum!(
+    mouse_mode,
+    MouseMode,
+    [
+        ("Off", 0, MouseMode::Off),
+        ("Click", 1, MouseMode::Click),
+        ("Drag", 2, MouseMode::Drag),
+        ("Motion", 3, MouseMode::Motion),
+    ]
+);
+
+wire_enum!(
+    cursor_shape,
+    CursorShape,
+    [
+        ("Block", 0, CursorShape::Block),
+        ("Beam", 1, CursorShape::Beam),
+        ("Underline", 2, CursorShape::Underline),
+        ("Unset", 3, CursorShape::Unset),
+    ]
+);
+
+wire_enum!(
+    mouse_kind,
+    MouseKind,
+    [
+        ("Press", 0, MouseKind::Press),
+        ("Release", 1, MouseKind::Release),
+        ("Move", 2, MouseKind::Move),
+        ("WheelUp", 3, MouseKind::WheelUp),
+        ("WheelDown", 4, MouseKind::WheelDown),
+    ]
+);
+
+wire_enum!(
+    layout_node,
+    LayoutNode,
+    [
+        ("Leaf", 0, LayoutNode::Leaf(term(1))),
+        (
+            "Split",
+            1,
+            LayoutNode::Split {
+                dir: SplitDir::Down,
+                ratio: 0.5
+            }
+        ),
+    ]
+);
+
+wire_enum!(
+    branch_view,
+    BranchView,
+    [
+        ("Unknown", 0, BranchView::Unknown),
+        ("Named", 1, BranchView::Named("main".into())),
+        ("Detached", 2, BranchView::Detached("abc1234".into())),
+    ]
+);
+
+wire_enum!(
+    window_mode_view,
+    WindowModeView,
+    [
+        ("Window", 0, WindowModeView::Window),
+        ("Switcher", 1, WindowModeView::Switcher),
+        ("Single", 2, WindowModeView::Single),
+    ]
+);
+
+wire_enum!(
+    workspace_target,
+    WorkspaceTarget,
+    [
+        ("Existing", 0, WorkspaceTarget::Existing(workspace_id(2))),
+        ("New", 1, WorkspaceTarget::New),
+        ("Repo", 2, WorkspaceTarget::Repo),
+    ]
+);
+
+wire_enum!(
+    status_view,
+    StatusView,
+    [
+        ("Idle", 0, StatusView::Idle),
+        ("NewOutput", 1, StatusView::NewOutput),
+        ("Working", 2, StatusView::Working),
+        ("GoneQuiet", 3, StatusView::GoneQuiet),
+        ("Done", 4, StatusView::Done),
+        ("Failed", 5, StatusView::Failed),
+        ("NeedsYou", 6, StatusView::NeedsYou),
+    ]
+);
+
+wire_enum!(
+    entry_state_view,
+    EntryStateView,
+    [
+        ("Running", 0, EntryStateView::Running),
+        ("Passed", 1, EntryStateView::Passed),
+        ("Failed", 2, EntryStateView::Failed { exit: Some(-1) }),
+        ("Interrupted", 3, EntryStateView::Interrupted),
+    ]
+);
+
+wire_enum!(
+    consent_choice,
+    ConsentChoice,
+    [
+        ("Add", 0, ConsentChoice::Add),
+        ("NotNow", 1, ConsentChoice::NotNow),
+        ("Never", 2, ConsentChoice::Never),
+    ]
+);
+
+wire_enum!(
+    notify_source_view,
+    NotifySourceView,
+    [
+        ("Osc9", 0, NotifySourceView::Osc9),
+        ("Osc99", 1, NotifySourceView::Osc99),
+        ("Osc777", 2, NotifySourceView::Osc777),
+    ]
+);
+
+wire_enum!(
+    urgency_view,
+    UrgencyView,
+    [
+        ("Low", 0, UrgencyView::Low),
+        ("Normal", 1, UrgencyView::Normal),
+        ("Critical", 2, UrgencyView::Critical),
+    ]
+);
+
+wire_enum!(
+    occasion_view,
+    OccasionView,
+    [
+        ("Always", 0, OccasionView::Always),
+        ("Unfocused", 1, OccasionView::Unfocused),
+        ("Invisible", 2, OccasionView::Invisible),
+    ]
+);
+
+/// `AttachTo`; `Handoff` carries a `HandoffRequest`, an enum two levels down.
+pub fn attach_to() -> WireEnum<AttachTo> {
+    let handoff = |request| AttachTo::Handoff {
+        request,
+        activation_token: Some("tok".into()),
+    };
+    WireEnum {
+        name: "AttachTo",
+        pins: &[
+            ("Default", 0),
+            ("Workspace", 1),
+            ("NewWorkspace", 2),
+            ("Overview", 3),
+            ("Tray", 4),
+            ("Handoff", 5),
+        ],
+        samples: vec![
+            ("Default", AttachTo::Default),
+            ("Workspace", AttachTo::Workspace(workspace_id(7))),
+            (
+                "NewWorkspace",
+                AttachTo::NewWorkspace {
+                    cwd_from: None,
+                    name: None,
+                },
+            ),
+            (
+                "NewWorkspace",
+                AttachTo::NewWorkspace {
+                    cwd_from: Some(term(3)),
+                    name: Some("release prep".into()),
+                },
+            ),
+            ("Overview", AttachTo::Overview),
+            ("Tray", AttachTo::Tray),
+            ("Handoff", handoff(HandoffRequest::Raise)),
+            (
+                "Handoff",
+                handoff(HandoffRequest::NewWorkspace {
+                    cwd_from: Some(term(4)),
+                }),
+            ),
+            (
+                "Handoff",
+                handoff(HandoffRequest::Workspace(workspace_id(7))),
+            ),
+            (
+                "Handoff",
+                AttachTo::Handoff {
+                    request: HandoffRequest::NewWorkspace { cwd_from: None },
+                    activation_token: None,
+                },
+            ),
+        ],
+    }
+}
+
+wire_enum!(
+    handoff_request,
+    HandoffRequest,
+    [
+        ("Raise", 0, HandoffRequest::Raise),
+        (
+            "NewWorkspace",
+            1,
+            HandoffRequest::NewWorkspace {
+                cwd_from: Some(term(4))
+            }
+        ),
+        ("Workspace", 2, HandoffRequest::Workspace(workspace_id(7))),
+    ]
+);
+
+wire_enum!(
+    overview_request,
+    OverviewRequest,
+    [
+        ("Show", 0, OverviewRequest::Show),
+        ("ConfirmQuitAll", 1, OverviewRequest::ConfirmQuitAll),
+    ]
+);
+
+wire_enum!(
+    attention_view,
+    AttentionView,
+    [
+        ("Normal", 0, AttentionView::Normal),
+        ("Muted", 1, AttentionView::Muted),
+        ("Watched", 2, AttentionView::Watched),
+    ]
+);
+
+wire_enum!(
+    launch_cwd,
+    LaunchCwd,
+    [
+        ("Default", 0, LaunchCwd::Default),
+        ("FromTerminal", 1, LaunchCwd::FromTerminal(term(3))),
+        ("Path", 2, LaunchCwd::Path("/tmp".into())),
+    ]
+);
+
+wire_enum!(
+    launch_place,
+    LaunchPlace,
+    [
+        ("NewTab", 0, LaunchPlace::NewTab),
+        (
+            "Split",
+            1,
+            LaunchPlace::Split {
+                term: term(2),
+                dir: SplitDir::Down
+            }
+        ),
+    ]
+);
+
+wire_enum!(
+    color,
+    Color,
+    [
+        ("Default", 0, Color::Default),
+        ("Indexed", 1, Color::Indexed(4)),
+        ("Rgb", 2, Color::Rgb(1, 2, 3)),
+    ]
+);
+
+wire_enum!(
+    screen_view,
+    ScreenView,
+    [
+        ("Primary", 0, ScreenView::Primary),
+        ("Alternate", 1, ScreenView::Alternate),
+    ]
+);
+
+wire_enum!(
+    span_kind,
+    SpanKind,
+    [("Word", 0, SpanKind::Word), ("Line", 1, SpanKind::Line),]
+);
+
+wire_enum!(
+    pattern_kind,
+    PatternKind,
+    [
+        ("Literal", 0, PatternKind::Literal),
+        ("Regex", 1, PatternKind::Regex),
+    ]
+);
+
+wire_enum!(
+    case_mode,
+    CaseMode,
+    [
+        ("Sensitive", 0, CaseMode::Sensitive),
+        ("Insensitive", 1, CaseMode::Insensitive),
+        ("Smart", 2, CaseMode::Smart),
+    ]
+);
+
+wire_enum!(
+    direction,
+    Direction,
+    [
+        ("Forward", 0, Direction::Forward),
+        ("Backward", 1, Direction::Backward),
+    ]
+);
+
+wire_enum!(
+    search_outcome,
+    SearchOutcome,
+    [
+        ("Found", 0, SearchOutcome::Found(range())),
+        ("NotFound", 1, SearchOutcome::NotFound),
+        ("Gone", 2, SearchOutcome::Gone),
+        (
+            "BadPattern",
+            3,
+            SearchOutcome::BadPattern("unclosed group".into())
+        ),
+    ]
+);
+
+wire_enum!(
+    link_target_view,
+    LinkTargetView,
+    [
+        ("Url", 0, LinkTargetView::Url("https://a.example".into())),
+        (
+            "File",
+            1,
+            LinkTargetView::File {
+                path: "/src/x.rs".into(),
+                line: Some(3),
+                col: None,
+            }
+        ),
+        (
+            "RefusedScheme",
+            2,
+            LinkTargetView::RefusedScheme("ssh".into())
+        ),
+        (
+            "RefusedHost",
+            3,
+            LinkTargetView::RefusedHost("elsewhere".into())
+        ),
+    ]
+);
+
+wire_enum!(
+    key_kind,
+    KeyKind,
+    [
+        ("Press", 0, KeyKind::Press),
+        ("Repeat", 1, KeyKind::Repeat),
+        ("Release", 2, KeyKind::Release),
+    ]
+);
+
+/// `KeyCode`; `Named` carries a `KeyName`.
+pub fn key_code() -> WireEnum<KeyCode> {
+    WireEnum {
+        name: "KeyCode",
+        pins: &[("Char", 0), ("Named", 1)],
+        samples: vec![
+            ("Char", KeyCode::Char('é')),
+            ("Named", KeyCode::Named(KeyName::Escape)),
+        ],
+    }
+}
+
+/// `KeyName`: every named key, and `F` last.
+#[allow(clippy::too_many_lines)]
+pub fn key_name() -> WireEnum<KeyName> {
+    WireEnum {
+        name: "KeyName",
+        pins: &[
+            ("Escape", 0),
+            ("Enter", 1),
+            ("Tab", 2),
+            ("Backspace", 3),
+            ("Insert", 4),
+            ("Delete", 5),
+            ("Left", 6),
+            ("Right", 7),
+            ("Up", 8),
+            ("Down", 9),
+            ("PageUp", 10),
+            ("PageDown", 11),
+            ("Home", 12),
+            ("End", 13),
+            ("CapsLock", 14),
+            ("ScrollLock", 15),
+            ("NumLock", 16),
+            ("PrintScreen", 17),
+            ("Pause", 18),
+            ("Menu", 19),
+            ("Kp0", 20),
+            ("Kp1", 21),
+            ("Kp2", 22),
+            ("Kp3", 23),
+            ("Kp4", 24),
+            ("Kp5", 25),
+            ("Kp6", 26),
+            ("Kp7", 27),
+            ("Kp8", 28),
+            ("Kp9", 29),
+            ("KpDecimal", 30),
+            ("KpDivide", 31),
+            ("KpMultiply", 32),
+            ("KpSubtract", 33),
+            ("KpAdd", 34),
+            ("KpEnter", 35),
+            ("KpEqual", 36),
+            ("KpSeparator", 37),
+            ("KpLeft", 38),
+            ("KpRight", 39),
+            ("KpUp", 40),
+            ("KpDown", 41),
+            ("KpPageUp", 42),
+            ("KpPageDown", 43),
+            ("KpHome", 44),
+            ("KpEnd", 45),
+            ("KpInsert", 46),
+            ("KpDelete", 47),
+            ("KpBegin", 48),
+            ("MediaPlay", 49),
+            ("MediaPause", 50),
+            ("MediaPlayPause", 51),
+            ("MediaReverse", 52),
+            ("MediaStop", 53),
+            ("MediaFastForward", 54),
+            ("MediaRewind", 55),
+            ("MediaTrackNext", 56),
+            ("MediaTrackPrevious", 57),
+            ("MediaRecord", 58),
+            ("LowerVolume", 59),
+            ("RaiseVolume", 60),
+            ("MuteVolume", 61),
+            ("LeftShift", 62),
+            ("LeftControl", 63),
+            ("LeftAlt", 64),
+            ("LeftSuper", 65),
+            ("LeftHyper", 66),
+            ("LeftMeta", 67),
+            ("RightShift", 68),
+            ("RightControl", 69),
+            ("RightAlt", 70),
+            ("RightSuper", 71),
+            ("RightHyper", 72),
+            ("RightMeta", 73),
+            ("IsoLevel3Shift", 74),
+            ("IsoLevel5Shift", 75),
+            ("F", 76),
+        ],
+        samples: vec![
+            ("Escape", KeyName::Escape),
+            ("Enter", KeyName::Enter),
+            ("Tab", KeyName::Tab),
+            ("Backspace", KeyName::Backspace),
+            ("Insert", KeyName::Insert),
+            ("Delete", KeyName::Delete),
+            ("Left", KeyName::Left),
+            ("Right", KeyName::Right),
+            ("Up", KeyName::Up),
+            ("Down", KeyName::Down),
+            ("PageUp", KeyName::PageUp),
+            ("PageDown", KeyName::PageDown),
+            ("Home", KeyName::Home),
+            ("End", KeyName::End),
+            ("CapsLock", KeyName::CapsLock),
+            ("ScrollLock", KeyName::ScrollLock),
+            ("NumLock", KeyName::NumLock),
+            ("PrintScreen", KeyName::PrintScreen),
+            ("Pause", KeyName::Pause),
+            ("Menu", KeyName::Menu),
+            ("Kp0", KeyName::Kp0),
+            ("Kp1", KeyName::Kp1),
+            ("Kp2", KeyName::Kp2),
+            ("Kp3", KeyName::Kp3),
+            ("Kp4", KeyName::Kp4),
+            ("Kp5", KeyName::Kp5),
+            ("Kp6", KeyName::Kp6),
+            ("Kp7", KeyName::Kp7),
+            ("Kp8", KeyName::Kp8),
+            ("Kp9", KeyName::Kp9),
+            ("KpDecimal", KeyName::KpDecimal),
+            ("KpDivide", KeyName::KpDivide),
+            ("KpMultiply", KeyName::KpMultiply),
+            ("KpSubtract", KeyName::KpSubtract),
+            ("KpAdd", KeyName::KpAdd),
+            ("KpEnter", KeyName::KpEnter),
+            ("KpEqual", KeyName::KpEqual),
+            ("KpSeparator", KeyName::KpSeparator),
+            ("KpLeft", KeyName::KpLeft),
+            ("KpRight", KeyName::KpRight),
+            ("KpUp", KeyName::KpUp),
+            ("KpDown", KeyName::KpDown),
+            ("KpPageUp", KeyName::KpPageUp),
+            ("KpPageDown", KeyName::KpPageDown),
+            ("KpHome", KeyName::KpHome),
+            ("KpEnd", KeyName::KpEnd),
+            ("KpInsert", KeyName::KpInsert),
+            ("KpDelete", KeyName::KpDelete),
+            ("KpBegin", KeyName::KpBegin),
+            ("MediaPlay", KeyName::MediaPlay),
+            ("MediaPause", KeyName::MediaPause),
+            ("MediaPlayPause", KeyName::MediaPlayPause),
+            ("MediaReverse", KeyName::MediaReverse),
+            ("MediaStop", KeyName::MediaStop),
+            ("MediaFastForward", KeyName::MediaFastForward),
+            ("MediaRewind", KeyName::MediaRewind),
+            ("MediaTrackNext", KeyName::MediaTrackNext),
+            ("MediaTrackPrevious", KeyName::MediaTrackPrevious),
+            ("MediaRecord", KeyName::MediaRecord),
+            ("LowerVolume", KeyName::LowerVolume),
+            ("RaiseVolume", KeyName::RaiseVolume),
+            ("MuteVolume", KeyName::MuteVolume),
+            ("LeftShift", KeyName::LeftShift),
+            ("LeftControl", KeyName::LeftControl),
+            ("LeftAlt", KeyName::LeftAlt),
+            ("LeftSuper", KeyName::LeftSuper),
+            ("LeftHyper", KeyName::LeftHyper),
+            ("LeftMeta", KeyName::LeftMeta),
+            ("RightShift", KeyName::RightShift),
+            ("RightControl", KeyName::RightControl),
+            ("RightAlt", KeyName::RightAlt),
+            ("RightSuper", KeyName::RightSuper),
+            ("RightHyper", KeyName::RightHyper),
+            ("RightMeta", KeyName::RightMeta),
+            ("IsoLevel3Shift", KeyName::IsoLevel3Shift),
+            ("IsoLevel5Shift", KeyName::IsoLevel5Shift),
+            ("F", KeyName::F(5)),
+        ],
+    }
+}
