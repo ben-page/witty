@@ -77,16 +77,16 @@ pub fn entry_label(e: &SwitcherEntry) -> Cow<'_, str> {
 /// The preferences the server needs from this window's settings.
 #[must_use]
 pub fn prefs_of(s: &Settings) -> ClientPrefs {
-    let mut p = ClientPrefs::default();
-    p.window_mode = match s.workspaces.window_mode {
-        WindowMode::Switcher => WindowModeView::Switcher,
-        WindowMode::Single => WindowModeView::Single,
-        // `WindowMode` is non-exhaustive: a value this build does not know is
-        // sent as the default.
-        WindowMode::Window | _ => WindowModeView::Window,
-    };
-    p.auto_workspace_per_repo = s.workspaces.auto_per_repo;
-    p
+    ClientPrefs {
+        window_mode: match s.workspaces.window_mode {
+            WindowMode::Switcher => WindowModeView::Switcher,
+            WindowMode::Single => WindowModeView::Single,
+            // `WindowMode` is non-exhaustive: a value this build does not know is
+            // sent as the default.
+            WindowMode::Window | _ => WindowModeView::Window,
+        },
+        auto_workspace_per_repo: s.workspaces.auto_per_repo,
+    }
 }
 
 /// What the app does for a workspace command.

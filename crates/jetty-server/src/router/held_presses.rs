@@ -27,13 +27,13 @@ pub(super) struct HeldPress {
 impl HeldPress {
     /// The release of this press, at its last cell with its modifiers.
     pub(super) fn release(&self) -> MouseEvent {
-        let mut event = MouseEvent::default();
-        event.kind = MouseKind::Release;
-        event.button = self.button;
-        event.col = self.col;
-        event.row = self.row;
-        event.mods = self.mods;
-        event
+        MouseEvent {
+            kind: MouseKind::Release,
+            button: self.button,
+            col: self.col,
+            row: self.row,
+            mods: self.mods,
+        }
     }
 }
 

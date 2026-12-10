@@ -21,23 +21,23 @@ pub fn launch_spec(
     home: Option<&str>,
     shell_integration: bool,
 ) -> LaunchSpec {
-    let mut spec = LaunchSpec::default();
-    spec.profile.clone_from(&profile.name);
-    spec.command = profile.command.clone().unwrap_or_default();
-    spec.cwd = match &profile.cwd {
-        ProfileCwd::Fixed(path) => fixed_cwd(path, home),
-        // `Current` and any future kind: the focused terminal's folder.
-        _ => focused.map_or(LaunchCwd::Default, LaunchCwd::FromTerminal),
-    };
-    // A `BTreeMap` iterates in key order.
-    spec.env = profile
-        .env
-        .iter()
-        .map(|(k, v)| (k.clone(), v.clone()))
-        .collect();
-    spec.shell_integration = shell_integration;
-    spec.agent.clone_from(&profile.agent);
-    spec
+    LaunchSpec {
+        profile: profile.name.clone(),
+        command: profile.command.clone().unwrap_or_default(),
+        cwd: match &profile.cwd {
+            ProfileCwd::Fixed(path) => fixed_cwd(path, home),
+            // `Current` and any future kind: the focused terminal's folder.
+            _ => focused.map_or(LaunchCwd::Default, LaunchCwd::FromTerminal),
+        },
+        // A `BTreeMap` iterates in key order.
+        env: profile
+            .env
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
+        shell_integration,
+        agent: profile.agent.clone(),
+    }
 }
 
 /// The launch a split starts: a shell in the same place. `from` names the profile the split
@@ -65,9 +65,14 @@ pub fn split_launch(
     let mut spec = if let Some(p) = profile {
         launch_spec(p, cwd_from, home, shell_integration)
     } else {
-        let mut spec = LaunchSpec::default();
-        spec.shell_integration = shell_integration;
-        spec
+        LaunchSpec {
+            profile: String::new(),
+            command: Vec::new(),
+            cwd: LaunchCwd::Default,
+            env: Vec::new(),
+            shell_integration,
+            agent: None,
+        }
     };
     spec.cwd = cwd_from.map_or(LaunchCwd::Default, LaunchCwd::FromTerminal);
     spec

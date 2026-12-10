@@ -196,9 +196,14 @@ impl ClientApp {
                 } => {
                     // `profile` names a configured profile (Recently closed reopens by it), so an
                     // editor's name stays out of it.
-                    let mut spec = LaunchSpec::default();
-                    spec.command = argv;
-                    spec.cwd = LaunchCwd::FromTerminal(term);
+                    let spec = LaunchSpec {
+                        profile: String::new(),
+                        command: argv,
+                        cwd: LaunchCwd::FromTerminal(term),
+                        env: Vec::new(),
+                        shell_integration: false,
+                        agent: None,
+                    };
                     self.send(ClientMsg::Launch {
                         spec,
                         place: LaunchPlace::NewTab,

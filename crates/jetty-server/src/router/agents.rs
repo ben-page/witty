@@ -36,12 +36,12 @@ fn consent_view(
         tracing::warn!(%adapter, "consent request over the wire's caps; not asked");
         return None;
     }
-    let mut v = ConsentView::default();
-    adapter.as_str().clone_into(&mut v.adapter);
-    v.agent_name = capped(agent_name);
-    v.path = integration.path;
-    v.addition = integration.addition;
-    Some(v)
+    Some(ConsentView {
+        adapter: adapter.as_str().to_owned(),
+        agent_name: capped(agent_name),
+        path: integration.path,
+        addition: integration.addition,
+    })
 }
 
 impl Router {

@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use jetty_protocol::LaunchSpec;
+use jetty_protocol::{LaunchCwd, LaunchSpec};
 
 /// The script `sh -c` runs; the config path arrives as `$1`, never inside it.
 ///
@@ -37,15 +37,20 @@ exec "${SHELL:-/bin/sh}""#;
 /// files. A login shell that is not interactive reads `.zprofile` but not
 /// `.zshrc`, so an editor set only there is not seen.
 pub(crate) fn open_config_launch(path: &Path) -> LaunchSpec {
-    let mut spec = LaunchSpec::default();
-    spec.command = vec![
-        "sh".into(),
-        "-c".into(),
-        OPEN_CONFIG_SCRIPT.into(),
-        "jetty-open-config".into(),
-        path.to_string_lossy().into_owned(),
-    ];
-    spec
+    LaunchSpec {
+        profile: String::new(),
+        command: vec![
+            "sh".into(),
+            "-c".into(),
+            OPEN_CONFIG_SCRIPT.into(),
+            "jetty-open-config".into(),
+            path.to_string_lossy().into_owned(),
+        ],
+        cwd: LaunchCwd::Default,
+        env: Vec::new(),
+        shell_integration: false,
+        agent: None,
+    }
 }
 
 #[cfg(test)]

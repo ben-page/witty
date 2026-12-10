@@ -141,11 +141,11 @@ fn style_of(style: &VtStyle, wide: bool) -> Style {
     if wide {
         bits |= flags::WIDE;
     }
-    let mut out = Style::default();
-    out.fg = color_of(style.fg);
-    out.bg = color_of(style.bg);
-    out.flags = bits;
-    out
+    Style {
+        fg: color_of(style.fg),
+        bg: color_of(style.bg),
+        flags: bits,
+    }
 }
 
 fn color_of(color: VtColor) -> Color {

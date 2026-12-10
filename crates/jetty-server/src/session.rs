@@ -648,7 +648,6 @@ fn snapshot(
     now: Instant,
     s: &mut Scratch,
 ) -> Option<TermUpdate> {
-    let mut u = TermUpdate::default();
     let (cols, rows) = st.size();
     let kind = if primary {
         st.take_damage(now, &mut s.rows)
@@ -675,25 +674,34 @@ fn snapshot(
     } else if kind == DamageKind::None {
         return None;
     }
-    u.full = *needs_full || kind == DamageKind::Full;
+    let full = *needs_full || kind == DamageKind::Full;
     st.snapshot_rows(&s.rows, &mut s.raw);
-    u.cols = cols;
-    u.rows = rows;
-    u.cursor = st.cursor();
-    u.modes = st.modes();
-    u.display_offset = st.display_offset();
-    u.history = st.history();
+    let cursor = st.cursor();
+    let modes = st.modes();
+    let display_offset = st.display_offset();
+    let history = st.history();
     st.row_starts(&mut s.row_starts);
-    u.oldest = st.oldest();
+    let oldest = st.oldest();
     drop(st);
     *needs_full = false;
     s.encoded.clear();
     encode_rows(&s.raw, &mut s.builder, &mut s.encoded);
-    u.term = id.into();
-    u.seq = seq;
-    u.changed = std::mem::take(&mut s.encoded);
-    u.row_starts = std::mem::take(&mut s.row_starts);
-    Some(u)
+    Some(TermUpdate {
+        term: id.into(),
+        seq,
+        cols,
+        rows,
+        changed: std::mem::take(&mut s.encoded),
+        full,
+        cursor,
+        modes,
+        display_offset,
+        history,
+        epoch: 0,
+        scrolled: 0,
+        row_starts: std::mem::take(&mut s.row_starts),
+        oldest,
+    })
 }
 
 #[cfg(test)]

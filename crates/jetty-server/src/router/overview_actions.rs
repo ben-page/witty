@@ -249,11 +249,11 @@ impl Router {
         notification_service: bool,
         hint: Option<String>,
     ) {
-        let mut d = DesktopServicesView::default();
-        d.checked = true;
-        d.tray_host = tray_host;
-        d.notification_service = notification_service;
-        self.desktop = d;
+        self.desktop = DesktopServicesView {
+            checked: true,
+            tray_host,
+            notification_service,
+        };
         self.overview_dirty = true;
         let Some(text) = hint else {
             return;

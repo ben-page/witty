@@ -59,8 +59,6 @@
 //! `scripts/latency-split.sh`), logged whatever `JETTY_LOG` says. That target
 //! reaches the log only then. A server this window starts inherits the
 //! variable.
-// Some builders still fill a wire struct from `Default` field by field (#198's last bullet).
-#![allow(clippy::field_reassign_with_default)]
 
 use std::ffi::OsStr;
 use std::fs::File;
@@ -220,12 +218,12 @@ fn activation_token(value: Option<String>) -> Option<String> {
 /// the protocol would refuse, is dropped (the server would close the connection over it).
 fn client_env(get: impl Fn(&str) -> Option<String>) -> ClientEnv {
     let var = |name: &str| get(name).filter(|v| jetty_protocol::valid_client_env_value(v));
-    let mut env = ClientEnv::default();
-    env.display = var("DISPLAY");
-    env.wayland_display = var("WAYLAND_DISPLAY");
-    env.ssh_auth_sock = var("SSH_AUTH_SOCK");
-    env.session_bus = var("DBUS_SESSION_BUS_ADDRESS");
-    env
+    ClientEnv {
+        display: var("DISPLAY"),
+        wayland_display: var("WAYLAND_DISPLAY"),
+        ssh_auth_sock: var("SSH_AUTH_SOCK"),
+        session_bus: var("DBUS_SESSION_BUS_ADDRESS"),
+    }
 }
 
 /// What a launch does after single window mode's handoff.

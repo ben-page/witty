@@ -7,21 +7,21 @@ use jetty_vt::{DecMode, Keypad, MouseEncoding, MouseTracking, ScreenKind, Termin
 #[must_use]
 pub(crate) fn modes_of(term: &Terminal) -> Modes {
     let modes = term.modes();
-    let mut out = Modes::default();
-    out.app_cursor = modes.dec(DecMode::CursorKeys);
-    out.app_keypad = modes.keypad() == Keypad::Application;
-    out.bracketed_paste = modes.dec(DecMode::BracketedPaste);
-    out.alt_screen = term.screen_kind() == ScreenKind::Alternate;
-    out.mouse = match modes.mouse_tracking() {
-        MouseTracking::Off => MouseMode::Off,
-        // The client forwards presses and releases; the engine reports what mode 9 reports.
-        MouseTracking::X10 | MouseTracking::Click => MouseMode::Click,
-        MouseTracking::Drag => MouseMode::Drag,
-        MouseTracking::Motion => MouseMode::Motion,
-    };
-    out.sgr_mouse = modes.mouse_encoding() == MouseEncoding::Sgr;
-    out.focus_events = modes.dec(DecMode::FocusEvents);
-    out
+    Modes {
+        app_cursor: modes.dec(DecMode::CursorKeys),
+        app_keypad: modes.keypad() == Keypad::Application,
+        bracketed_paste: modes.dec(DecMode::BracketedPaste),
+        alt_screen: term.screen_kind() == ScreenKind::Alternate,
+        mouse: match modes.mouse_tracking() {
+            MouseTracking::Off => MouseMode::Off,
+            // The client forwards presses and releases; the engine reports what mode 9 reports.
+            MouseTracking::X10 | MouseTracking::Click => MouseMode::Click,
+            MouseTracking::Drag => MouseMode::Drag,
+            MouseTracking::Motion => MouseMode::Motion,
+        },
+        sgr_mouse: modes.mouse_encoding() == MouseEncoding::Sgr,
+        focus_events: modes.dec(DecMode::FocusEvents),
+    }
 }
 
 /// The wire's cursor shape for the engine's; unset means the client draws its configured style.

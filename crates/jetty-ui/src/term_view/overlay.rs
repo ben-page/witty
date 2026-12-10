@@ -4,7 +4,7 @@
 //! ([`Overlay::under`]). Buffers are reused: drawing it again after an update allocates nothing
 //! once they have grown.
 
-use jetty_protocol::{CursorView, DecodedCell, Style, flags};
+use jetty_protocol::{Color, CursorView, DecodedCell, Style, flags};
 use jetty_render::GridView;
 
 use super::{blank_cell, copy_cell};
@@ -121,10 +121,13 @@ impl Overlay {
         self.saved_len = covered.len();
         for c in &self.cells[..self.len] {
             let col = usize::from(start + (c.col - self.first));
-            let mut style = Style::default();
-            style.flags = flags::UNDERLINE
-                | if c.active { flags::INVERSE } else { 0 }
-                | if c.wide { flags::WIDE } else { 0 };
+            let style = Style {
+                fg: Color::Default,
+                bg: Color::Default,
+                flags: flags::UNDERLINE
+                    | if c.active { flags::INVERSE } else { 0 }
+                    | if c.wide { flags::WIDE } else { 0 },
+            };
             if let Some(d) = row.get_mut(col) {
                 d.text.clone_from(&c.text);
                 d.style = style;

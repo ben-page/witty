@@ -265,7 +265,7 @@ impl ClientApp {
             | ServerMsg::OverviewRequest(_)
             | ServerMsg::OpenOverview { .. }) => self.summoned(msg),
             ServerMsg::SizeReleased { term } => self.size_released(term),
-            // The connection's reader ends on these and never passes them on (`conn.rs`); a program's
+            // The connection's reader takes these itself and never passes them on (`conn.rs`); a program's
             // notification is the tray's to show.
             ServerMsg::Welcome { .. }
             | ServerMsg::Incompatible { .. }

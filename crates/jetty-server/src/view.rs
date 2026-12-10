@@ -32,24 +32,22 @@ pub(crate) fn workspace_view(
     model: &Model,
     inputs: &ViewInputs<'_>,
 ) -> WorkspaceView {
-    let mut v = WorkspaceView::default();
-    v.id = wk.id.into();
-    v.name.clone_from(&wk.name);
-    v.tabs = wk
-        .tabs
-        .iter()
-        .map(|tab| tab_view(tab, model, inputs))
-        .collect();
-    v.active_tab = u32::try_from(wk.active_tab).unwrap_or(u32::MAX);
-    v.scratch = wk.scratch.as_ref().map(|s| {
-        let mut sv = ScratchView::default();
-        sv.term = s.terminal.into();
-        sv.shown = s.shown;
-        sv
-    });
-    v.terminals = terminal_views(wk, model, inputs.status);
-    v.repo = wk.repo.as_ref().and_then(|r| wire_path(r.as_str()));
-    v
+    WorkspaceView {
+        id: wk.id.into(),
+        name: wk.name.clone(),
+        tabs: wk
+            .tabs
+            .iter()
+            .map(|tab| tab_view(tab, model, inputs))
+            .collect(),
+        active_tab: u32::try_from(wk.active_tab).unwrap_or(u32::MAX),
+        scratch: wk.scratch.as_ref().map(|s| ScratchView {
+            term: s.terminal.into(),
+            shown: s.shown,
+        }),
+        terminals: terminal_views(wk, model, inputs.status),
+        repo: wk.repo.as_ref().and_then(|r| wire_path(r.as_str())),
+    }
 }
 
 /// `s` cut to the wire's longest display name, [`MAX_TITLE`] characters
@@ -74,29 +72,29 @@ pub(crate) fn wire_path(s: &str) -> Option<String> {
 /// carries gives no context at all ([`wire_path`]).
 pub(crate) fn context_view(ctx: &TerminalContext) -> Option<ContextView> {
     let git = ctx.git.as_ref()?;
-    let mut v = ContextView::default();
-    v.repo = wire_path(git.repo.as_str())?;
-    v.worktree = match &git.worktree {
-        Some(w) => Some(wire_path(w)?),
-        None => None,
-    };
-    v.repo_name = wire_name(&git.repo_name);
-    v.branch = match &git.branch {
-        Branch::Named(b) => BranchView::Named(wire_name(b)),
-        Branch::Detached(id) => BranchView::Detached(wire_name(id)),
-        Branch::Unknown => BranchView::Unknown,
-    };
-    Some(v)
+    Some(ContextView {
+        repo: wire_path(git.repo.as_str())?,
+        repo_name: wire_name(&git.repo_name),
+        worktree: match &git.worktree {
+            Some(w) => Some(wire_path(w)?),
+            None => None,
+        },
+        branch: match &git.branch {
+            Branch::Named(b) => BranchView::Named(wire_name(b)),
+            Branch::Detached(id) => BranchView::Detached(wire_name(id)),
+            Branch::Unknown => BranchView::Unknown,
+        },
+    })
 }
 
 fn tab_view(tab: &Tab, model: &Model, inputs: &ViewInputs<'_>) -> TabView {
-    let mut v = TabView::default();
-    v.id = tab.id.into();
-    v.title = tab_title(tab, model, inputs);
-    v.layout = LayoutView::from(&tab.layout);
-    v.focused = tab.focused.into();
-    v.status = status_view(inputs.status.tab_status(tab));
-    v
+    TabView {
+        id: tab.id.into(),
+        title: tab_title(tab, model, inputs),
+        layout: LayoutView::from(&tab.layout),
+        focused: tab.focused.into(),
+        status: status_view(inputs.status.tab_status(tab)),
+    }
 }
 
 /// Every terminal of `wk` (the scratch terminal last) with its context, if
@@ -111,61 +109,64 @@ fn terminal_views(wk: &Workspace, model: &Model, status: &StatusBoard) -> Vec<Te
 /// One terminal's view: its status, detected agent, context (if one is
 /// known) and profile. The workspace view and the Overview both send it.
 pub(crate) fn terminal_view(t: TerminalId, model: &Model, status: &StatusBoard) -> TerminalView {
-    let mut v = status_terminal_view(t, model, status);
     let info = model.terminal(t);
-    v.context = info.and_then(|i| i.context.as_ref()).and_then(context_view);
-    // A name the wire cannot carry (from an old session file) is left out: it
-    // would name no profile anyway.
-    v.profile = info
-        .and_then(|i| i.profile.clone())
-        .filter(|p| p.chars().count() <= MAX_TITLE && !p.contains('\0'));
-    v
+    TerminalView {
+        context: info.and_then(|i| i.context.as_ref()).and_then(context_view),
+        // A name the wire cannot carry (from an old session file) is left out:
+        // it would name no profile anyway.
+        profile: info
+            .and_then(|i| i.profile.clone())
+            .filter(|p| p.chars().count() <= MAX_TITLE && !p.contains('\0')),
+        ..status_terminal_view(t, model, status)
+    }
 }
 
 /// One terminal's status part of its view (its status and detected agent):
 /// no context.
 fn status_terminal_view(t: TerminalId, model: &Model, status: &StatusBoard) -> TerminalView {
-    let mut v = TerminalView::default();
-    v.id = t.into();
-    v.status = status_view(status.status(t));
-    v.status_msg = status.message(t).map(|m| {
-        let end = m.floor_char_boundary(MAX_STATUS_MSG);
-        m[..end].to_owned()
-    });
-    v.agent = model
-        .terminal(t)
-        .and_then(|i| i.detected.as_ref())
-        .map(agent_view);
-    v.held_command = model.terminal(t).and_then(|i| i.held.clone());
-    v
+    TerminalView {
+        id: t.into(),
+        context: None,
+        status: status_view(status.status(t)),
+        status_msg: status.message(t).map(|m| {
+            let end = m.floor_char_boundary(MAX_STATUS_MSG);
+            m[..end].to_owned()
+        }),
+        agent: model
+            .terminal(t)
+            .and_then(|i| i.detected.as_ref())
+            .map(agent_view),
+        profile: None,
+        held_command: model.terminal(t).and_then(|i| i.held.clone()),
+    }
 }
 
 /// A detected agent on the wire.
 fn agent_view(a: &AgentInfo) -> AgentView {
-    let mut v = AgentView::default();
-    a.adapter.as_str().clone_into(&mut v.adapter);
-    v.name.clone_from(&a.name);
-    v.title.clone_from(&a.title);
-    v.session_id = a.session.as_ref().map(|s| s.as_str().to_owned());
-    v
+    AgentView {
+        adapter: a.adapter.as_str().to_owned(),
+        name: a.name.clone(),
+        title: a.title.clone(),
+        session_id: a.session.as_ref().map(|s| s.as_str().to_owned()),
+    }
 }
 
 /// An activity entry on the wire (its output goes separately, on request).
 pub(crate) fn activity_entry_view(e: &ActivityEntry) -> ActivityEntryView {
-    let mut v = ActivityEntryView::default();
-    v.id = e.id.get();
-    v.command.clone_from(&e.command);
-    v.state = match e.state {
-        EntryState::Running => EntryStateView::Running,
-        EntryState::Passed => EntryStateView::Passed,
-        EntryState::Failed { exit } => EntryStateView::Failed { exit },
-        EntryState::Interrupted => EntryStateView::Interrupted,
-    };
-    v.started_unix_ms = e.started_unix_ms;
-    v.duration_ms = e.duration_ms;
-    v.output_bytes = u32::try_from(e.output.len()).unwrap_or(u32::MAX);
-    v.output_truncated = e.output_truncated;
-    v
+    ActivityEntryView {
+        id: e.id.get(),
+        command: e.command.clone(),
+        state: match e.state {
+            EntryState::Running => EntryStateView::Running,
+            EntryState::Passed => EntryStateView::Passed,
+            EntryState::Failed { exit } => EntryStateView::Failed { exit },
+            EntryState::Interrupted => EntryStateView::Interrupted,
+        },
+        started_unix_ms: e.started_unix_ms,
+        duration_ms: e.duration_ms,
+        output_bytes: u32::try_from(e.output.len()).unwrap_or(u32::MAX),
+        output_truncated: e.output_truncated,
+    }
 }
 
 /// The statuses a workspace view shows: each tab's, then each terminal's
@@ -227,26 +228,26 @@ pub(crate) fn status_view(s: Status) -> StatusView {
 
 /// Terminal `t`'s notification on the wire.
 pub(crate) fn notification_view(t: TerminalId, n: &TerminalNotification) -> NotificationView {
-    let mut v = NotificationView::default();
-    v.term = t.into();
-    v.source = match n.source {
-        NotifySource::Osc9 => NotifySourceView::Osc9,
-        NotifySource::Osc99 => NotifySourceView::Osc99,
-        NotifySource::Osc777 => NotifySourceView::Osc777,
-    };
-    v.title.clone_from(&n.title);
-    v.body.clone_from(&n.body);
-    v.urgency = n.urgency.map(|u| match u {
-        Urgency::Low => UrgencyView::Low,
-        Urgency::Normal => UrgencyView::Normal,
-        Urgency::Critical => UrgencyView::Critical,
-    });
-    v.occasion = n.occasion.map(|o| match o {
-        Occasion::Always => OccasionView::Always,
-        Occasion::Unfocused => OccasionView::Unfocused,
-        Occasion::Invisible => OccasionView::Invisible,
-    });
-    v
+    NotificationView {
+        term: t.into(),
+        source: match n.source {
+            NotifySource::Osc9 => NotifySourceView::Osc9,
+            NotifySource::Osc99 => NotifySourceView::Osc99,
+            NotifySource::Osc777 => NotifySourceView::Osc777,
+        },
+        title: n.title.clone(),
+        body: n.body.clone(),
+        urgency: n.urgency.map(|u| match u {
+            Urgency::Low => UrgencyView::Low,
+            Urgency::Normal => UrgencyView::Normal,
+            Urgency::Critical => UrgencyView::Critical,
+        }),
+        occasion: n.occasion.map(|o| match o {
+            Occasion::Always => OccasionView::Always,
+            Occasion::Unfocused => OccasionView::Unfocused,
+            Occasion::Invisible => OccasionView::Invisible,
+        }),
+    }
 }
 
 /// A tab's title, first of: its custom title, else its focused
@@ -309,14 +310,12 @@ fn folder_name(path: &str) -> Option<String> {
 pub(crate) fn session_views(records: &[SessionRecord]) -> Vec<SessionView> {
     records
         .iter()
-        .map(|r| {
-            let mut v = SessionView::default();
-            v.id = r.id.into();
-            v.title.clone_from(&r.title);
-            v.cwd.clone_from(&r.cwd);
-            v.last_command.clone_from(&r.last_command);
-            v.profile.clone_from(&r.profile);
-            v
+        .map(|r| SessionView {
+            id: r.id.into(),
+            title: r.title.clone(),
+            cwd: r.cwd.clone(),
+            last_command: r.last_command.clone(),
+            profile: r.profile.clone(),
         })
         .collect()
 }

@@ -233,12 +233,12 @@ impl TermState {
         let row = u16::try_from(row)
             .ok()
             .filter(|&r| r < self.term.size().rows());
-        let mut view = CursorView::default();
-        view.row = row.unwrap_or(0);
-        view.col = col;
-        view.visible = row.is_some() && cursor.visible;
-        view.shape = shape_of(cursor.shape);
-        view
+        CursorView {
+            row: row.unwrap_or(0),
+            col,
+            visible: row.is_some() && cursor.visible,
+            shape: shape_of(cursor.shape),
+        }
     }
 
     /// Terminal modes the client needs for input encoding.

@@ -176,12 +176,13 @@ impl ClientApp {
         cell: (u16, u16),
         mods: Modifiers,
     ) {
-        let mut event = MouseEvent::default();
-        event.kind = kind;
-        event.button = button;
-        event.col = cell.0;
-        event.row = cell.1;
-        event.mods = egui_mod_bits(mods);
+        let event = MouseEvent {
+            kind,
+            button,
+            col: cell.0,
+            row: cell.1,
+            mods: egui_mod_bits(mods),
+        };
         self.send(ClientMsg::Mouse { term, event });
     }
 

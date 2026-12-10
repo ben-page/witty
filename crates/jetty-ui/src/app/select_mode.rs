@@ -225,14 +225,20 @@ fn mark_view<'a>(v: &'a TermView, word_chars: &'a str) -> MarkView<'a> {
 /// Select mode's cursor at `pos` as the grid draws it: a block on its cell,
 /// hidden when the cell is not on screen.
 fn mode_cursor(pos: Pos, row_starts: &[Pos], cols: u16) -> CursorView {
-    let mut c = CursorView::default();
-    c.shape = CursorShape::Block;
-    if let Some((row, col)) = cell_of(pos, row_starts, cols) {
-        c.row = row;
-        c.col = col;
-        c.visible = true;
+    match cell_of(pos, row_starts, cols) {
+        Some((row, col)) => CursorView {
+            row,
+            col,
+            visible: true,
+            shape: CursorShape::Block,
+        },
+        None => CursorView {
+            row: 0,
+            col: 0,
+            visible: false,
+            shape: CursorShape::Block,
+        },
     }
-    c
 }
 
 /// Whether select mode `mode` ends: as every mode does ([`mode_ends`]), or

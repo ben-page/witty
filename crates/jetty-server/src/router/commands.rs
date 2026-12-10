@@ -191,7 +191,10 @@ impl Router {
             } => return self.show_overview(w, activation_token, request),
             ClientMsg::AnswerHeld { term, run } => return self.answer_held(w, term.into(), run),
             // Commands aimed at one terminal, and those no window's workspace
-            // acts on (`terminal_command` says who handles them).
+            // acts on (`terminal_command` says who handles them). The row
+            // actions (`CloseTerminal`, `CloseTab`, `RenameTab`, `MoveTab*`,
+            // `MoveTerminal*`) never get here: `is_row_action` diverts them to
+            // `row_action` first.
             other @ (ClientMsg::Hello { .. }
             | ClientMsg::Pace { .. }
             | ClientMsg::FrameDone { .. }
@@ -343,7 +346,9 @@ impl Router {
             // Hello, Pace and FrameDone are handled by the client's threads,
             // Attach by the listener, and DesktopServices only from the tray
             // (`observer_command`); `command` handles the rest before it gets
-            // here.
+            // here. The row actions (`CloseTerminal`, `CloseTab`, `RenameTab`,
+            // `MoveTab*`, `MoveTerminal*`) are diverted to `row_action` by
+            // `is_row_action` before reaching this arm.
             ClientMsg::Hello { .. }
             | ClientMsg::Pace { .. }
             | ClientMsg::FrameDone { .. }

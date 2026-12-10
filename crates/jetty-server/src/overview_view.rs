@@ -36,59 +36,59 @@ pub(crate) fn overview_view(
         looking,
         busy,
     };
-    let mut v = OverviewView::default();
-    v.workspaces = model
-        .workspaces()
-        .map(|wk| workspace(wk, model, &facts))
-        .collect();
-    v.desktop = desktop;
-    v
+    OverviewView {
+        workspaces: model
+            .workspaces()
+            .map(|wk| workspace(wk, model, &facts))
+            .collect(),
+        desktop,
+    }
 }
 
 fn workspace(wk: &Workspace, model: &Model, facts: &Facts<'_>) -> OverviewWorkspace {
-    let mut v = OverviewWorkspace::default();
-    v.id = wk.id.into();
-    v.name = wire_name(&wk.name);
-    v.window = wk.shown_in.map(Into::into);
-    v.detached_at_unix = wk.detached_at.map(|t| t.0);
-    v.active_tab = u32::try_from(wk.active_tab).unwrap_or(u32::MAX);
-    v.tabs = wk
-        .tabs
-        .iter()
-        .map(|tab| tab_of(tab, model, facts))
-        .collect();
-    v.scratch_terminal = wk.scratch.map(|s| terminal(s.terminal, model, facts));
-    v
+    OverviewWorkspace {
+        id: wk.id.into(),
+        name: wire_name(&wk.name),
+        window: wk.shown_in.map(Into::into),
+        detached_at_unix: wk.detached_at.map(|t| t.0),
+        active_tab: u32::try_from(wk.active_tab).unwrap_or(u32::MAX),
+        tabs: wk
+            .tabs
+            .iter()
+            .map(|tab| tab_of(tab, model, facts))
+            .collect(),
+        scratch_terminal: wk.scratch.map(|s| terminal(s.terminal, model, facts)),
+    }
 }
 
 fn tab_of(tab: &Tab, model: &Model, facts: &Facts<'_>) -> OverviewTab {
-    let mut v = OverviewTab::default();
-    v.id = tab.id.into();
-    v.title = wire_name(&tab_title(tab, model, facts.inputs));
-    v.status = status_view(facts.inputs.status.tab_status(tab));
-    v.terminals = tab
-        .layout
-        .terminals()
-        .into_iter()
-        .map(|t| terminal(t, model, facts))
-        .collect();
-    v
+    OverviewTab {
+        id: tab.id.into(),
+        title: wire_name(&tab_title(tab, model, facts.inputs)),
+        status: status_view(facts.inputs.status.tab_status(tab)),
+        terminals: tab
+            .layout
+            .terminals()
+            .into_iter()
+            .map(|t| terminal(t, model, facts))
+            .collect(),
+    }
 }
 
 fn terminal(t: TerminalId, model: &Model, facts: &Facts<'_>) -> OverviewTerminal {
     let inputs = facts.inputs;
-    let mut v = OverviewTerminal::default();
-    v.view = terminal_view(t, model, inputs.status);
-    v.title = wire_name(&terminal_title(t, model, inputs));
-    v.cwd = terminal_cwd(t, model, inputs.cwd_of)
-        .as_deref()
-        .and_then(wire_path);
-    v.attention = model
-        .terminal(t)
-        .map_or(AttentionView::Normal, |i| attention_view(i.attention));
-    v.looking = (facts.looking)(t);
-    v.busy = (facts.busy)(t);
-    v
+    OverviewTerminal {
+        view: terminal_view(t, model, inputs.status),
+        title: wire_name(&terminal_title(t, model, inputs)),
+        cwd: terminal_cwd(t, model, inputs.cwd_of)
+            .as_deref()
+            .and_then(wire_path),
+        attention: model
+            .terminal(t)
+            .map_or(AttentionView::Normal, |i| attention_view(i.attention)),
+        looking: (facts.looking)(t),
+        busy: (facts.busy)(t),
+    }
 }
 
 /// An attention setting on the wire.
