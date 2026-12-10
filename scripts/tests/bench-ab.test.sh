@@ -139,6 +139,86 @@ t_headless_passes_services() {
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "on=$on_rc/$on_runs/$on_with off=$off_rc/$off_runs/$off_with unset=$unset_rc/$unset_runs/$unset_with bad=$bad_rc/$bad_runs out=$on_out"
 }
 
+# Bench mode (BENCH=<package>/<target>). The stub build prints cargo's `--message-format=json` stream naming a stub
+# bench executable for target `t` (beside a library artifact and another bench, which must be ignored); with
+# NO_BENCH_BASE=1 the base build (CARGO_TARGET_DIR ending in /target/ab) succeeds but leaves none. The stub executable
+# lists `grp/one` and `grp/two`; a run logs "<built-from sha> <id> <CRITERION_HOME> <args>" to $BENCH_LOG and writes
+# criterion's benchmark.json and estimates.json, whose median is 1000 ns on the base side and 2000 ns on the head
+# side, plus 10 ns for each earlier run of that side and id.
+cat > "$STUBS/bench-build.sh" <<'STUB'
+#!/usr/bin/env bash
+echo "build ${CARGO_TARGET_DIR:-default}" >> "$BUILD_LOG"
+case "${CARGO_TARGET_DIR:-}" in */target/ab) base=1000; side=base ;; *) base=2000; side=head ;; esac
+echo '{"reason":"compiler-artifact","target":{"kind":["lib"],"name":"pkg"},"executable":null}'
+[ "${NO_BENCH_BASE:-0}" = 1 ] && [ "$side" = base ] && { echo '{"reason":"build-finished","success":true}'; exit 0; }
+out="${CARGO_TARGET_DIR:-target}/release/deps"; mkdir -p "$out"
+cat > "$out/t-0123" <<EXE
+#!/usr/bin/env bash
+if [ "\$1" = --list ]; then printf 'grp/one: benchmark\ngrp/two: benchmark\n'; exit 0; fi
+id="\${@: -1}"; n=\$(grep -c "^$(git rev-parse HEAD) \$id " "\$BENCH_LOG")
+echo "$(git rev-parse HEAD) \$id \$CRITERION_HOME \$*" >> "\$BENCH_LOG"
+d="\$CRITERION_HOME/\${id//\//_}/new"; mkdir -p "\$d"
+printf '{"full_id":"%s"}' "\$id" > "\$d/benchmark.json"
+printf '{"median":{"point_estimate":%s.0}}' "\$(($base + 10 * n))" > "\$d/estimates.json"
+EXE
+chmod +x "$out/t-0123"
+echo '{"reason":"compiler-artifact","target":{"kind":["bench"],"name":"other"},"executable":"/nonexistent/other"}'
+printf '{"reason":"compiler-artifact","manifest_path":"%s/Cargo.toml","target":{"kind":["bench"],"name":"t"},"executable":"%s"}\n' \
+  "$PWD" "$(cd "$out" && pwd)/t-0123"
+echo '{"reason":"build-finished","success":true}'
+STUB
+# Run bench-ab in bench mode in W with the stub build; extra args are env assignments. Sets OUT_TXT, ERR_TXT and rc.
+abench() {
+  inside "$W"; BENCH_LOG="$TMP/bench.log"; : > "$BENCH_LOG"; export BENCH_LOG
+  OUT_TXT="$(cd "$W" && env BENCH_AB_BUILD="bash $STUBS/bench-build.sh" BENCH=pkg/t "$@" \
+    bash scripts/bench-ab.sh 2>"$TMP/bench.err")"; rc=$?; ERR_TXT="$(cat "$TMP/bench.err")"
+}
+# The bench log as "<a|b>:<id>" per run (a: built from M2, b: built from HEAD_SHA).
+bench_order() { awk -v a="$M2" -v b="$HEAD_SHA" '{ print ($1 == a ? "a" : $1 == b ? "b" : "?") ":" $2 }' "$BENCH_LOG" | tr '\n' ' '; }
+
+# Rounds alternate the order per round, each id in turn; each run gets its own criterion directory and runs one id
+# exactly, in criterion's benchmark mode.
+t_ab_bench_mode_alternates_the_sides() {
+  setup bm1; abench CASES="grp/one grp/two" ROUNDS=2
+  order="$(bench_order)"; homes="$(awk '{print $3}' "$BENCH_LOG" | sort -u | wc -l)"
+  args="$(awk '{ $1 = $2 = $3 = ""; print }' "$BENCH_LOG" | sort -u | tr '\n' '|')"
+  [ $rc -eq 0 ] && [ "$order" = "a:grp/one b:grp/one a:grp/two b:grp/two b:grp/one a:grp/one b:grp/two a:grp/two " ] \
+    && [ "$homes" -eq 8 ] && [ "$args" = "   --bench --noplot --exact grp/one|   --bench --noplot --exact grp/two|" ] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc order=$order homes=$homes args=$args err=$ERR_TXT"
+}
+# Adversarial: the base build succeeds but leaves no bench executable. Exit 2 naming the target, before the head build
+# or any run, and the temporary worktree is gone.
+t_ab_bench_mode_refuses_a_bench_missing_at_base() {
+  setup bm2; before="$(wtlist)"; abench NO_BENCH_BASE=1; after="$(wtlist)"
+  [ $rc -eq 2 ] && grep -q 'pkg/t' <<<"$ERR_TXT" && [ "$(wc -l < "$BUILD_LOG")" -eq 1 ] && [ ! -s "$BENCH_LOG" ] \
+    && [ "$before" = "$after" ] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc err=$ERR_TXT builds=$(cat "$BUILD_LOG") runs=$(cat "$BENCH_LOG")"
+}
+# The first line, the environment report, a line naming the bench, then bench-headless.sh's result line per id (every
+# listed id when CASES is unset), in µs with 3 decimals.
+t_ab_bench_mode_prints_the_drain_line_format() {
+  setup bm3; abench ROUNDS=2
+  one="$(printf '%-30s A=%9s µs (min %s, max %s, n=2)  B=%9s µs (min %s, max %s, n=2)  B/A=%5s' \
+    grp/one 1.005 1.000 1.010 2.005 2.000 2.010 2.00)"
+  two="${one/grp\/one/grp/two}"
+  [ $rc -eq 0 ] && [ "$(head -1 <<<"$OUT_TXT")" = "bench-ab: A=$M2 B=$HEAD_SHA" ] \
+    && grep -q '^governor: ' <<<"$OUT_TXT" && grep -q '^load average: ' <<<"$OUT_TXT" \
+    && grep -qx 'bench: pkg/t; rounds=2 ids: grp/one grp/two' <<<"$OUT_TXT" \
+    && grep -qx '== results (median µs; B/A < 1.00 means B is faster)' <<<"$OUT_TXT" \
+    && [ "$(tail -2 <<<"$OUT_TXT")" = "$one"$'\n'"$two" ] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$OUT_TXT err=$ERR_TXT"
+}
+# A malformed BENCH and a CASES id the target does not list exit 2: the first before any build, the second before
+# any run.
+t_ab_bench_mode_refuses_a_bad_bench_or_case() {
+  setup bm4; abench BENCH=pkg; bad_rc=$rc; bad_builds="$(wc -l < "$BUILD_LOG")"
+  abench BENCH=pkg/t/x; deep_rc=$rc
+  abench CASES="grp/one grp/nope"; case_rc=$rc; case_err=$ERR_TXT
+  [ $bad_rc -eq 2 ] && [ "$bad_builds" -eq 0 ] && [ $deep_rc -eq 2 ] \
+    && [ $case_rc -eq 2 ] && grep -q 'grp/nope' <<<"$case_err" && [ ! -s "$BENCH_LOG" ] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "bad=$bad_rc/$bad_builds deep=$deep_rc case=$case_rc err=$case_err"
+}
+
 for t in $(declare -F | awk '$3 ~ /^t_/ {print $3}'); do "$t"; done
 echo "Passed: $PASS, Failed: $FAIL"
 [ "$FAIL" -eq 0 ] || { echo "failed: ${FAILED[*]}"; exit 1; }
