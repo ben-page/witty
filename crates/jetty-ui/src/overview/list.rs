@@ -94,7 +94,7 @@ pub(super) fn status_heading(status: StatusView) -> &'static str {
         StatusView::Working => "Working",
         StatusView::GoneQuiet => "Gone quiet",
         StatusView::NewOutput => "New output",
-        _ => "Quiet",
+        StatusView::Idle => "Quiet",
     }
 }
 
@@ -243,7 +243,7 @@ pub(super) fn texts(rows: &[Row], home: Option<&str>) -> Vec<RowText> {
                         match attention {
                             AttentionView::Muted => parts.push("muted"),
                             AttentionView::Watched => parts.push("watched"),
-                            _ => {}
+                            AttentionView::Normal => {}
                         }
                         t.detail = parts.join("  ");
                         t.status_word = marker(*status).map(|m| m.label);

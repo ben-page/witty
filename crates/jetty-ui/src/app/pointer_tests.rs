@@ -320,7 +320,7 @@ fn on_other_split_tab(mut ws: WorkspaceView) -> WorkspaceView {
 fn ratio_of(app: &ClientApp, i: usize) -> f32 {
     match app.ws.as_ref().expect("a workspace").tabs[i].layout.nodes[0] {
         LayoutNode::Split { ratio, .. } => ratio,
-        _ => panic!("node 0 is not a split"),
+        LayoutNode::Leaf(_) => panic!("node 0 is not a split"),
     }
 }
 

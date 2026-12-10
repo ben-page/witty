@@ -22,6 +22,8 @@
 //! preview moves away, or it leaves; the window then showing the terminal, if
 //! another, gets `SizeReleased` and sends its own size again. The server keeps
 //! no sizes, and the owning window's own resizes apply as before.
+// A match on a wire enum names every variant, so a new variant is a compile error here (#198).
+#![deny(clippy::wildcard_enum_match_arm)]
 
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -200,10 +202,67 @@ impl Router {
                 notification_service,
                 hint,
             } if role == Role::Tray => self.desktop_services(tray_host, notification_service, hint),
-            msg if role == Role::EmptyWindow => self.empty_window_command(w, msg),
-            // Queries (`Span`, `Search`, `LinkAt`, …) name a workspace's terminal: neither this nor
-            // `empty_window_command` answers them.
-            _ => {}
+            // The rest are an empty window's; from the tray they are ignored. Queries (`Span`, `Search`, `LinkAt`,
+            // …) name a workspace's terminal: neither this nor `empty_window_command` answers them.
+            msg @ (ClientMsg::SubscribeOverview { on: false }
+            | ClientMsg::DesktopServices { .. }
+            | ClientMsg::Hello { .. }
+            | ClientMsg::Pace { .. }
+            | ClientMsg::FrameDone { .. }
+            | ClientMsg::Input { .. }
+            | ClientMsg::Paste { .. }
+            | ClientMsg::Resize { .. }
+            | ClientMsg::Scroll { .. }
+            | ClientMsg::ScrollToBottom { .. }
+            | ClientMsg::Mouse { .. }
+            | ClientMsg::SelectText { .. }
+            | ClientMsg::NewTab { .. }
+            | ClientMsg::Split { .. }
+            | ClientMsg::CloseTerminal { .. }
+            | ClientMsg::CloseTab { .. }
+            | ClientMsg::Focus { .. }
+            | ClientMsg::SelectTab { .. }
+            | ClientMsg::MoveTab { .. }
+            | ClientMsg::RenameTab { .. }
+            | ClientMsg::QuitAll
+            | ClientMsg::SetRatio { .. }
+            | ClientMsg::Attach { .. }
+            | ClientMsg::MoveTabToNewWindow { .. }
+            | ClientMsg::DropTabOutside { .. }
+            | ClientMsg::ClaimDroppedTab { .. }
+            | ClientMsg::ToggleScratch
+            | ClientMsg::PromoteScratch
+            | ClientMsg::SelectTextAbs { .. }
+            | ClientMsg::Launch { .. }
+            | ClientMsg::SetPrefs(_)
+            | ClientMsg::SwitchWorkspace { .. }
+            | ClientMsg::RenameWorkspace { .. }
+            | ClientMsg::MoveTabToWorkspace { .. }
+            | ClientMsg::MoveTerminalToWorkspace { .. }
+            | ClientMsg::MarkSeen { .. }
+            | ClientMsg::ActivityOutput { .. }
+            | ClientMsg::Consent { .. }
+            | ClientMsg::Preview { .. }
+            | ClientMsg::Key { .. }
+            | ClientMsg::Text { .. }
+            | ClientMsg::FocusReport { .. }
+            | ClientMsg::SelectRange { .. }
+            | ClientMsg::Span { .. }
+            | ClientMsg::Search { .. }
+            | ClientMsg::SearchVisible { .. }
+            | ClientMsg::ScrollTo { .. }
+            | ClientMsg::ScrollToOffset { .. }
+            | ClientMsg::MarkAllSeen
+            | ClientMsg::PromotePane { .. }
+            | ClientMsg::EndWorkspace { .. }
+            | ClientMsg::ReleasePreviewSize { .. }
+            | ClientMsg::AnswerHeld { .. }
+            | ClientMsg::MoveTerminalToNewWindow { .. }
+            | ClientMsg::LinkAt { .. }) => {
+                if role == Role::EmptyWindow {
+                    self.empty_window_command(w, msg);
+                }
+            }
         }
     }
 
@@ -237,8 +296,64 @@ impl Router {
             | ClientMsg::ReleasePreviewSize { .. }) => {
                 self.terminal_command(w, msg);
             }
-            msg if is_row_action(&msg) => self.row_action(w, msg),
-            _ => {}
+            // A row action applies wherever its tab or terminal is; the rest are ignored: it has no workspace (a
+            // `Default` switch is ignored, as from a window).
+            msg @ (ClientMsg::Hello { .. }
+            | ClientMsg::Pace { .. }
+            | ClientMsg::FrameDone { .. }
+            | ClientMsg::Scroll { .. }
+            | ClientMsg::ScrollToBottom { .. }
+            | ClientMsg::Mouse { .. }
+            | ClientMsg::SelectText { .. }
+            | ClientMsg::NewTab { .. }
+            | ClientMsg::Split { .. }
+            | ClientMsg::CloseTerminal { .. }
+            | ClientMsg::CloseTab { .. }
+            | ClientMsg::Focus { .. }
+            | ClientMsg::SelectTab { .. }
+            | ClientMsg::MoveTab { .. }
+            | ClientMsg::RenameTab { .. }
+            | ClientMsg::ReopenClosed { .. }
+            | ClientMsg::Detach
+            | ClientMsg::SetRatio { .. }
+            | ClientMsg::Attach { .. }
+            | ClientMsg::MoveTabToNewWindow { .. }
+            | ClientMsg::DropTabOutside { .. }
+            | ClientMsg::ClaimDroppedTab { .. }
+            | ClientMsg::ToggleScratch
+            | ClientMsg::PromoteScratch
+            | ClientMsg::SelectTextAbs { .. }
+            | ClientMsg::Launch { .. }
+            | ClientMsg::SwitchWorkspace { .. }
+            | ClientMsg::RenameWorkspace { .. }
+            | ClientMsg::MoveTabToWorkspace { .. }
+            | ClientMsg::MoveTerminalToWorkspace { .. }
+            | ClientMsg::ActivityOutput { .. }
+            | ClientMsg::Consent { .. }
+            | ClientMsg::SubscribeOverview { .. }
+            | ClientMsg::Reveal { .. }
+            | ClientMsg::SetAttention { .. }
+            | ClientMsg::WindowFocused { .. }
+            | ClientMsg::ShowOverview { .. }
+            | ClientMsg::DesktopServices { .. }
+            | ClientMsg::Key { .. }
+            | ClientMsg::Text { .. }
+            | ClientMsg::FocusReport { .. }
+            | ClientMsg::SelectRange { .. }
+            | ClientMsg::Span { .. }
+            | ClientMsg::Search { .. }
+            | ClientMsg::SearchVisible { .. }
+            | ClientMsg::ScrollTo { .. }
+            | ClientMsg::ScrollToOffset { .. }
+            | ClientMsg::PromotePane { .. }
+            | ClientMsg::RaiseWorkspace { .. }
+            | ClientMsg::AnswerHeld { .. }
+            | ClientMsg::MoveTerminalToNewWindow { .. }
+            | ClientMsg::LinkAt { .. }) => {
+                if is_row_action(&msg) {
+                    self.row_action(w, msg);
+                }
+            }
         }
     }
 
@@ -289,7 +404,8 @@ impl Router {
                     notice = said;
                     (ws, fx)
                 }),
-            _ => return,
+            // Not a workspace to show.
+            AttachTo::Overview | AttachTo::Tray | AttachTo::Handoff { .. } => return,
         };
         // `w` is an empty window (an observer), so the model shows nothing in it and never refuses here.
         let Some((ws, fx)) = attached else {

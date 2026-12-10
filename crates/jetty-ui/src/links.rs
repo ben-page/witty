@@ -474,8 +474,6 @@ pub(crate) fn pill_text(
             p.push(host, false);
             p.push(", not this computer", false);
         }
-        // A target a newer server names: say nothing it could mislead with.
-        _ => p.push("Jetty doesn't open this link", false),
     }
     p
 }

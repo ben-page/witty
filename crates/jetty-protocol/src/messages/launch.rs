@@ -6,7 +6,6 @@ use serde::{Deserialize, Serialize};
 /// Which workspace a new connection's window shows. Later variants (the
 /// switcher, the Overview) append.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub enum AttachTo {
     /// The most recently detached workspace, else a new one.
     #[default]
@@ -44,7 +43,6 @@ pub enum AttachTo {
 
 /// What a launch in single window mode hands to the window used most recently ([`AttachTo::Handoff`]).
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub enum HandoffRequest {
     /// Only raise it (a plain `jetty`).
     #[default]
@@ -77,7 +75,6 @@ impl HandoffRequest {
 
 /// What the Overview is opened for.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub enum OverviewRequest {
     /// Just show it.
     #[default]
@@ -88,7 +85,6 @@ pub enum OverviewRequest {
 
 /// Where a launched terminal starts.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub enum LaunchCwd {
     /// The server's default folder.
     #[default]
@@ -103,7 +99,6 @@ pub enum LaunchCwd {
 /// The launching client's session variables (ADR-0030's list), each `None` when the client has none. The server starts
 /// the tray helper with the latest window's `session_bus`; applying the rest to shells is #294.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub struct ClientEnv {
     /// `DISPLAY`.
     pub display: Option<String>,
@@ -117,7 +112,6 @@ pub struct ClientEnv {
 
 /// What to start: a profile resolved by the client, sent as plain data.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub struct LaunchSpec {
     /// Profile name (at most 256 chars; empty for none): kept with the
     /// terminal, and named in the notice when its command fails right after
@@ -137,7 +131,6 @@ pub struct LaunchSpec {
 
 /// Where a launched terminal goes.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub enum LaunchPlace {
     /// A new tab.
     #[default]

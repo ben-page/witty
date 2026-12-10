@@ -12,6 +12,8 @@
     clippy::many_single_char_names,
     clippy::similar_names
 )]
+// Tests fill wire structs from `Default` and set the fields a case needs.
+#![cfg_attr(test, allow(clippy::field_reassign_with_default))]
 
 mod atlas;
 mod boxdraw;

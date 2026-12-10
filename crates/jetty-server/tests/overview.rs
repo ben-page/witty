@@ -13,6 +13,8 @@
 //! preview counts as looked at (#128).
 
 #![allow(clippy::expect_used)]
+// Tests fill wire structs from `Default` and set the fields a case needs.
+#![allow(clippy::field_reassign_with_default)]
 mod common;
 
 use std::time::Duration;

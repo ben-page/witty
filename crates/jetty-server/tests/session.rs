@@ -193,7 +193,7 @@ fn busy_reported_for_background_tabs() {
 fn root_ratio(ws: &jetty_protocol::WorkspaceView) -> Option<f32> {
     match ws.tabs.first()?.layout.nodes.first()? {
         LayoutNode::Split { ratio, .. } => Some(*ratio),
-        _ => None,
+        LayoutNode::Leaf(_) => None,
     }
 }
 

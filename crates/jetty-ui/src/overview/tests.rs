@@ -193,7 +193,7 @@ fn render_as(rows: &[Row], by_status: bool) -> String {
                 match attention {
                     AttentionView::Muted => s.push_str("  muted"),
                     AttentionView::Watched => s.push_str("  watched"),
-                    _ => {}
+                    AttentionView::Normal => {}
                 }
                 if *busy {
                     s.push_str("  busy");

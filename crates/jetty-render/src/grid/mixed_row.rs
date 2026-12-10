@@ -6,13 +6,9 @@ use jetty_protocol::{Color, DecodedCell, Style, flags};
 
 /// A cell holding `text` in `fg` on `bg` with `flags`.
 pub(crate) fn styled(text: &str, fg: Color, bg: Color, flags: u16) -> DecodedCell {
-    let mut style = Style::default();
-    style.fg = fg;
-    style.bg = bg;
-    style.flags = flags;
     DecodedCell {
         text: text.to_owned(),
-        style,
+        style: Style { fg, bg, flags },
         wide_spacer: false,
     }
 }

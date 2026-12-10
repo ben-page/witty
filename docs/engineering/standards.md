@@ -138,7 +138,7 @@ A new crate needs a reason that its neighbors can't absorb. Prefer a module insi
 - **Types:**
   - Newtypes for IDs (`TerminalId`, `TabId`, `WorkspaceId`, `WindowId`, `AgentSessionId`), never bare `u64` or `String`. Time has types too: a moment is `UnixSeconds`, a time since server start is a `Duration`.
   - Enums over booleans for states.
-  - `#[non_exhaustive]` on public enums and structs in `protocol` and `config`.
+  - `#[non_exhaustive]` on public enums and structs in `config` only; `protocol`'s types carry none, because both peers are built from this workspace and another version is refused at the handshake.
   - Make invalid states unrepresentable where cheap.
 - **Visibility:** default to private, `pub(crate)` next, and `pub` only for the crate's API. Each crate's `lib.rs` is a short, curated list of re-exports.
 - **Logging:** `tracing` everywhere, using spans per terminal and per client. No `println!` or `eprintln!` outside `apps/*` argument handling and tool binaries (`tools/*/src/main.rs`, which print their results).

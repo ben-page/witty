@@ -1,4 +1,6 @@
 //! Client commands and terminal events, applied by the router.
+// A match on a wire enum names every variant, so a new variant is a compile error here (#198).
+#![deny(clippy::wildcard_enum_match_arm)]
 
 use std::panic::{self, AssertUnwindSafe};
 
@@ -115,6 +117,7 @@ impl Router {
         }
     }
 
+    #[allow(clippy::too_many_lines)] // one arm per message: the match names every variant
     pub(super) fn command(&mut self, w: WindowId, msg: ClientMsg) {
         if self.observers.contains_key(&w) {
             self.observer_command(w, msg);
@@ -187,7 +190,43 @@ impl Router {
                 request,
             } => return self.show_overview(w, activation_token, request),
             ClientMsg::AnswerHeld { term, run } => return self.answer_held(w, term.into(), run),
-            other => return self.terminal_command(w, other),
+            // Commands aimed at one terminal, and those no window's workspace
+            // acts on (`terminal_command` says who handles them).
+            other @ (ClientMsg::Hello { .. }
+            | ClientMsg::Pace { .. }
+            | ClientMsg::FrameDone { .. }
+            | ClientMsg::Input { .. }
+            | ClientMsg::Paste { .. }
+            | ClientMsg::Resize { .. }
+            | ClientMsg::Scroll { .. }
+            | ClientMsg::ScrollToBottom { .. }
+            | ClientMsg::Mouse { .. }
+            | ClientMsg::SelectText { .. }
+            | ClientMsg::CloseTerminal { .. }
+            | ClientMsg::CloseTab { .. }
+            | ClientMsg::RenameTab { .. }
+            | ClientMsg::Attach { .. }
+            | ClientMsg::MoveTabToNewWindow { .. }
+            | ClientMsg::SelectTextAbs { .. }
+            | ClientMsg::MoveTabToWorkspace { .. }
+            | ClientMsg::MoveTerminalToWorkspace { .. }
+            | ClientMsg::MarkSeen { .. }
+            | ClientMsg::ActivityOutput { .. }
+            | ClientMsg::Consent { .. }
+            | ClientMsg::DesktopServices { .. }
+            | ClientMsg::Key { .. }
+            | ClientMsg::Text { .. }
+            | ClientMsg::FocusReport { .. }
+            | ClientMsg::SelectRange { .. }
+            | ClientMsg::Span { .. }
+            | ClientMsg::Search { .. }
+            | ClientMsg::SearchVisible { .. }
+            | ClientMsg::ScrollTo { .. }
+            | ClientMsg::ScrollToOffset { .. }
+            | ClientMsg::MarkAllSeen
+            | ClientMsg::ReleasePreviewSize { .. }
+            | ClientMsg::MoveTerminalToNewWindow { .. }
+            | ClientMsg::LinkAt { .. }) => return self.terminal_command(w, other),
         };
         self.apply(fx);
     }
@@ -198,6 +237,7 @@ impl Router {
     /// workspace's and its preview); Clear all reaches every terminal;
     /// everything else only its workspace's, so a preview never scrolls or
     /// clicks the real terminal.
+    #[allow(clippy::too_many_lines)] // one arm per message: the match names every variant
     pub(super) fn terminal_command(&mut self, w: WindowId, msg: ClientMsg) {
         match msg {
             ClientMsg::ActivityOutput { term, entry } => {
@@ -300,9 +340,49 @@ impl Router {
                     true
                 });
             }
-            // Hello, Pace and FrameDone are handled by the client's threads;
-            // variants from a newer protocol are ignored.
-            _ => {}
+            // Hello, Pace and FrameDone are handled by the client's threads,
+            // Attach by the listener, and DesktopServices only from the tray
+            // (`observer_command`); `command` handles the rest before it gets
+            // here.
+            ClientMsg::Hello { .. }
+            | ClientMsg::Pace { .. }
+            | ClientMsg::FrameDone { .. }
+            | ClientMsg::NewTab { .. }
+            | ClientMsg::Split { .. }
+            | ClientMsg::CloseTerminal { .. }
+            | ClientMsg::CloseTab { .. }
+            | ClientMsg::Focus { .. }
+            | ClientMsg::SelectTab { .. }
+            | ClientMsg::MoveTab { .. }
+            | ClientMsg::RenameTab { .. }
+            | ClientMsg::ReopenClosed { .. }
+            | ClientMsg::QuitAll
+            | ClientMsg::Detach
+            | ClientMsg::SetRatio { .. }
+            | ClientMsg::Attach { .. }
+            | ClientMsg::MoveTabToNewWindow { .. }
+            | ClientMsg::DropTabOutside { .. }
+            | ClientMsg::ClaimDroppedTab { .. }
+            | ClientMsg::ToggleScratch
+            | ClientMsg::PromoteScratch
+            | ClientMsg::Launch { .. }
+            | ClientMsg::SetPrefs(_)
+            | ClientMsg::SwitchWorkspace { .. }
+            | ClientMsg::RenameWorkspace { .. }
+            | ClientMsg::MoveTabToWorkspace { .. }
+            | ClientMsg::MoveTerminalToWorkspace { .. }
+            | ClientMsg::SubscribeOverview { .. }
+            | ClientMsg::Preview { .. }
+            | ClientMsg::Reveal { .. }
+            | ClientMsg::SetAttention { .. }
+            | ClientMsg::WindowFocused { .. }
+            | ClientMsg::ShowOverview { .. }
+            | ClientMsg::DesktopServices { .. }
+            | ClientMsg::PromotePane { .. }
+            | ClientMsg::EndWorkspace { .. }
+            | ClientMsg::RaiseWorkspace { .. }
+            | ClientMsg::AnswerHeld { .. }
+            | ClientMsg::MoveTerminalToNewWindow { .. } => {}
         }
     }
 

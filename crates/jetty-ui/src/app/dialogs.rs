@@ -640,7 +640,7 @@ pub(super) fn held_dialog(
         .iter()
         .filter_map(|n| match n {
             LayoutNode::Leaf(t) => Some(*t),
-            _ => None,
+            LayoutNode::Split { .. } => None,
         })
         .collect();
     if let Some(f) = focused.filter(|f| order.contains(f)) {

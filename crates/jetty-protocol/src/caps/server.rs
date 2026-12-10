@@ -201,6 +201,25 @@ pub fn validate_server_msg(msg: &ServerMsg) -> Result<(), CapError> {
             }
             Ok(())
         }
-        _ => Ok(()),
+        // No cap applies to these: ids, flags and positions, or text bounded only by the frame.
+        ServerMsg::Welcome { .. }
+        | ServerMsg::Incompatible { .. }
+        | ServerMsg::SelectedText { .. }
+        | ServerMsg::ForegroundBusy { .. }
+        | ServerMsg::Notice { .. }
+        | ServerMsg::WindowClosed
+        | ServerMsg::OpenWindow { .. }
+        | ServerMsg::TabDropOffered { .. }
+        | ServerMsg::OpenOverview { .. }
+        | ServerMsg::OverviewRequest(_)
+        | ServerMsg::Span { .. }
+        | ServerMsg::SearchResult {
+            outcome: SearchOutcome::Found(_) | SearchOutcome::NotFound | SearchOutcome::Gone,
+            ..
+        }
+        | ServerMsg::NeedsYou { .. }
+        | ServerMsg::SizeReleased { .. }
+        | ServerMsg::HandedOff
+        | ServerMsg::Link { link: None, .. } => Ok(()),
     }
 }

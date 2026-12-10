@@ -9,7 +9,6 @@ use serde::{Deserialize, Serialize};
 
 /// Messages from server to client.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[non_exhaustive]
 pub enum ServerMsg {
     /// Handshake accepted.
     Welcome {

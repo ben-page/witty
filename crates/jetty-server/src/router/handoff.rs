@@ -51,8 +51,8 @@ impl Router {
             HandoffRequest::Raise if !self.clients.contains_key(&target) => {
                 self.attach_empty_window(target, &AttachTo::Default, link.launch.as_deref());
             }
-            // `Raise`, and a request from a newer protocol: only the raise.
-            _ => {}
+            // Only the raise.
+            HandoffRequest::Raise => {}
         }
         // The view goes out (coalesced) before the `Raise` queued here.
         self.send(target, ServerMsg::Raise { activation_token });

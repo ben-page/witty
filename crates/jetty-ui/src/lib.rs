@@ -26,6 +26,8 @@
 //! (`app::ClientApp`), which draws grids with `jetty-render`. Nothing here
 //! blocks the UI thread on the socket.
 #![forbid(unsafe_code)]
+// Some builders still fill a wire struct from `Default` field by field (#198's last bullet).
+#![allow(clippy::field_reassign_with_default)]
 
 pub mod activity;
 pub mod app;

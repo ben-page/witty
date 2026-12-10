@@ -3,6 +3,8 @@
 //! guard), command marks, `MarkSeen` and a program exit, on real shells.
 
 #![allow(clippy::expect_used)]
+// Tests fill wire structs from `Default` and set the fields a case needs.
+#![allow(clippy::field_reassign_with_default)]
 mod common;
 
 use std::sync::Arc;

@@ -664,7 +664,7 @@ mod tests {
         e.text = text.into();
         e.base_layout = match code {
             KeyCode::Char(c) => Some(c),
-            _ => None,
+            KeyCode::Named(_) => None,
         };
         Routed::Key(e)
     }

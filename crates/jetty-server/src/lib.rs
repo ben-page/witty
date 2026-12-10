@@ -21,6 +21,8 @@
 //! [`ServerConfig`] at start and [`LiveSettings`] on each reload. Profiles are
 //! resolved by the client and arrive as launch specs.
 #![forbid(unsafe_code)]
+// Some builders still fill a wire struct from `Default` field by field (#198's last bullet).
+#![allow(clippy::field_reassign_with_default)]
 
 mod client;
 mod copy;

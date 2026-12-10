@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 
 /// Which mouse events the terminal application asked to receive.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub enum MouseMode {
     /// No mouse reporting.
     #[default]
@@ -24,7 +23,6 @@ pub enum MouseMode {
 // Independent terminal mode switches (programs set each one on its own); a state machine would not model them.
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub struct Modes {
     /// Application cursor keys.
     pub app_cursor: bool,
@@ -44,7 +42,6 @@ pub struct Modes {
 
 /// Cursor shape.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub enum CursorShape {
     /// Filled block.
     #[default]
@@ -59,7 +56,6 @@ pub enum CursorShape {
 
 /// Cursor position and appearance.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub struct CursorView {
     /// Viewport row.
     pub row: u16,
@@ -73,7 +69,6 @@ pub struct CursorView {
 
 /// What happened to a mouse button or wheel.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub enum MouseKind {
     /// Button pressed.
     #[default]
@@ -90,7 +85,6 @@ pub enum MouseKind {
 
 /// A mouse event in terminal cell coordinates.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub struct MouseEvent {
     /// What happened.
     pub kind: MouseKind,
@@ -106,7 +100,6 @@ pub struct MouseEvent {
 
 /// A screen update for one terminal.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
-#[non_exhaustive]
 pub struct TermUpdate {
     /// The terminal.
     pub term: TerminalId,

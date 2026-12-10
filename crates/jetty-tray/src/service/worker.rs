@@ -619,7 +619,7 @@ mod tests {
             .iter()
             .filter_map(|d| match d {
                 NoteDone::Markup { generation, .. } => Some(*generation),
-                _ => None,
+                NoteDone::Shown { .. } | NoteDone::Failed { .. } => None,
             })
             .collect();
         assert_eq!(

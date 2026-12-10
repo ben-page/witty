@@ -6,7 +6,6 @@ macro_rules! wire_id {
     ($(#[$doc:meta])* $name:ident) => {
         $(#[$doc])*
         #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
-        #[non_exhaustive]
         pub struct $name(pub u64);
 
         impl From<jetty_core::$name> for $name {

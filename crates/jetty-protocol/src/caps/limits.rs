@@ -64,7 +64,6 @@ pub const MAX_LINK_RANGES: usize = 64;
 
 /// A client message violated a cap.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[non_exhaustive]
 pub enum CapError {
     /// A size or length exceeded its limit.
     #[error("{field} is {actual}, over the limit of {limit}")]

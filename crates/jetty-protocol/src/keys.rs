@@ -10,7 +10,6 @@ macro_rules! key_names {
         /// A key with a name rather than a character. Mirrors the engine's named keys, variant for variant and in
         /// the same order.
         #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-        #[non_exhaustive]
         pub enum KeyName {
             $(#[doc = concat!("The `", $name, "` key.")] $variant,)+
             /// A function key, `F1` to `F35`.
@@ -43,7 +42,6 @@ key_names! {
 
 /// A key: a character, or a named key.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum KeyCode {
     /// A character key, unshifted.
     Char(char),
@@ -53,7 +51,6 @@ pub enum KeyCode {
 
 /// Whether a key went down, repeated or came up.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum KeyKind {
     /// The key went down.
     #[default]
@@ -66,7 +63,6 @@ pub enum KeyKind {
 
 /// One key event.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct KeyEvent {
     /// The key.
     pub key: KeyCode,

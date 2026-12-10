@@ -665,7 +665,8 @@ impl Router {
                 self.attach_observer(link);
                 return;
             }
-            _ => self
+            // A handoff with no window to carry it out was turned into the attach it asks for above.
+            AttachTo::Default | AttachTo::Handoff { .. } => self
                 .attach_default(w, launch_path, launch)
                 .map(|(ws, fx, said)| {
                     notice = said;

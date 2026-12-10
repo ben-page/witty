@@ -17,6 +17,8 @@
 //!   [`MAX_QUEUED_BYTES`] or [`MAX_QUEUED_MSGS`] is refused and dropped by
 //!   the router, so a client that stops reading cannot grow the server
 //!   without bound.
+// A match on a wire enum names every variant, so a new variant is a compile error here (#198).
+#![deny(clippy::wildcard_enum_match_arm)]
 
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
@@ -85,7 +87,32 @@ pub(crate) fn queued_size(msg: &ServerMsg) -> usize {
             ServerMsg::TerminalNotification(n) => {
                 n.body.len() + n.title.as_ref().map_or(0, String::len)
             }
-            _ => 0,
+            // Weighed by the overhead alone.
+            ServerMsg::Welcome { .. }
+            | ServerMsg::Incompatible { .. }
+            | ServerMsg::Workspace(_)
+            | ServerMsg::TermUpdate(_)
+            | ServerMsg::ClosedSessions(_)
+            | ServerMsg::ForegroundBusy { .. }
+            | ServerMsg::WindowClosed
+            | ServerMsg::OpenWindow { .. }
+            | ServerMsg::TabDropOffered { .. }
+            | ServerMsg::Workspaces(_)
+            | ServerMsg::RepoOffer { .. }
+            | ServerMsg::Activity { .. }
+            | ServerMsg::ActivityOutput { .. }
+            | ServerMsg::ConsentRequest(_)
+            | ServerMsg::Overview(_)
+            | ServerMsg::Raise { .. }
+            | ServerMsg::OpenOverview { .. }
+            | ServerMsg::OverviewRequest(_)
+            | ServerMsg::Span { .. }
+            | ServerMsg::SearchResult { .. }
+            | ServerMsg::NeedsYou { .. }
+            | ServerMsg::SearchMatches { .. }
+            | ServerMsg::SizeReleased { .. }
+            | ServerMsg::HandedOff
+            | ServerMsg::Link { .. } => 0,
         }
 }
 
@@ -332,7 +359,30 @@ impl Outbox {
             ServerMsg::ForegroundBusy { term, busy } => {
                 slot.busy.insert(term.into(), busy);
             }
-            other => {
+            // The rest are queued in order, counted against the budgets.
+            other @ (ServerMsg::Welcome { .. }
+            | ServerMsg::Incompatible { .. }
+            | ServerMsg::TermUpdate(_)
+            | ServerMsg::SelectedText { .. }
+            | ServerMsg::Notice { .. }
+            | ServerMsg::WindowClosed
+            | ServerMsg::OpenWindow { .. }
+            | ServerMsg::TabDropOffered { .. }
+            | ServerMsg::Workspaces(_)
+            | ServerMsg::RepoOffer { .. }
+            | ServerMsg::Activity { .. }
+            | ServerMsg::ActivityOutput { .. }
+            | ServerMsg::ConsentRequest(_)
+            | ServerMsg::Raise { .. }
+            | ServerMsg::OpenOverview { .. }
+            | ServerMsg::OverviewRequest(_)
+            | ServerMsg::Span { .. }
+            | ServerMsg::SearchResult { .. }
+            | ServerMsg::NeedsYou { .. }
+            | ServerMsg::SearchMatches { .. }
+            | ServerMsg::SizeReleased { .. }
+            | ServerMsg::HandedOff
+            | ServerMsg::Link { .. }) => {
                 drop(slot);
                 if self.latest.over_budget() {
                     return false;
@@ -544,7 +594,67 @@ fn read_loop(
             }
             // Only the handshake acts on these.
             ClientMsg::Hello { .. } | ClientMsg::Attach { .. } => true,
-            other => router.send(RouterMsg::FromClient(window, other)).is_ok(),
+            // The router handles the rest.
+            other @ (ClientMsg::Input { .. }
+            | ClientMsg::Paste { .. }
+            | ClientMsg::Resize { .. }
+            | ClientMsg::Scroll { .. }
+            | ClientMsg::ScrollToBottom { .. }
+            | ClientMsg::Mouse { .. }
+            | ClientMsg::SelectText { .. }
+            | ClientMsg::NewTab { .. }
+            | ClientMsg::Split { .. }
+            | ClientMsg::CloseTerminal { .. }
+            | ClientMsg::CloseTab { .. }
+            | ClientMsg::Focus { .. }
+            | ClientMsg::SelectTab { .. }
+            | ClientMsg::MoveTab { .. }
+            | ClientMsg::RenameTab { .. }
+            | ClientMsg::ReopenClosed { .. }
+            | ClientMsg::QuitAll
+            | ClientMsg::Detach
+            | ClientMsg::SetRatio { .. }
+            | ClientMsg::MoveTabToNewWindow { .. }
+            | ClientMsg::DropTabOutside { .. }
+            | ClientMsg::ClaimDroppedTab { .. }
+            | ClientMsg::ToggleScratch
+            | ClientMsg::PromoteScratch
+            | ClientMsg::SelectTextAbs { .. }
+            | ClientMsg::Launch { .. }
+            | ClientMsg::SetPrefs(_)
+            | ClientMsg::SwitchWorkspace { .. }
+            | ClientMsg::RenameWorkspace { .. }
+            | ClientMsg::MoveTabToWorkspace { .. }
+            | ClientMsg::MoveTerminalToWorkspace { .. }
+            | ClientMsg::MarkSeen { .. }
+            | ClientMsg::ActivityOutput { .. }
+            | ClientMsg::Consent { .. }
+            | ClientMsg::SubscribeOverview { .. }
+            | ClientMsg::Preview { .. }
+            | ClientMsg::Reveal { .. }
+            | ClientMsg::SetAttention { .. }
+            | ClientMsg::WindowFocused { .. }
+            | ClientMsg::ShowOverview { .. }
+            | ClientMsg::DesktopServices { .. }
+            | ClientMsg::Key { .. }
+            | ClientMsg::Text { .. }
+            | ClientMsg::FocusReport { .. }
+            | ClientMsg::SelectRange { .. }
+            | ClientMsg::Span { .. }
+            | ClientMsg::Search { .. }
+            | ClientMsg::SearchVisible { .. }
+            | ClientMsg::ScrollTo { .. }
+            | ClientMsg::ScrollToOffset { .. }
+            | ClientMsg::MarkAllSeen
+            | ClientMsg::PromotePane { .. }
+            | ClientMsg::EndWorkspace { .. }
+            | ClientMsg::ReleasePreviewSize { .. }
+            | ClientMsg::RaiseWorkspace { .. }
+            | ClientMsg::AnswerHeld { .. }
+            | ClientMsg::MoveTerminalToNewWindow { .. }
+            | ClientMsg::LinkAt { .. }) => {
+                router.send(RouterMsg::FromClient(window, other)).is_ok()
+            }
         };
         if !delivered {
             break;
@@ -669,7 +779,7 @@ mod tests {
             match o {
                 Outgoing::Msg(m) => got.push(m),
                 Outgoing::Latest => inbox.latest.take_into(&mut got),
-                _ => {}
+                Outgoing::Show(_) | Outgoing::Close(_) | Outgoing::Query(_) => {}
             }
         }
         got

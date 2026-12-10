@@ -4,6 +4,8 @@
 //! The 200x50 update is built with mixed styles; setup stays outside the timed region.
 
 #![allow(missing_docs, clippy::unwrap_used, clippy::expect_used)]
+// Benchmarks fill wire structs from `Default` and set the fields a case needs.
+#![allow(clippy::field_reassign_with_default)]
 
 use std::hint::black_box;
 

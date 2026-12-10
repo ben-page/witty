@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 
 /// How a search pattern is read.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum PatternKind {
     /// The pattern is the text to find.
     #[default]
@@ -16,7 +15,6 @@ pub enum PatternKind {
 
 /// Whether letter case matters to a search.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum CaseMode {
     /// Case matters.
     Sensitive,
@@ -29,7 +27,6 @@ pub enum CaseMode {
 
 /// Which way a search runs from its starting position.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum Direction {
     /// Toward newer text.
     Forward,
@@ -40,7 +37,6 @@ pub enum Direction {
 
 /// A search over a terminal's text.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct SearchQuery {
     /// The pattern (at most `MAX_SEARCH_PATTERN` bytes).
     pub pattern: String,
@@ -70,7 +66,6 @@ impl SearchQuery {
 
 /// The answer to a search.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum SearchOutcome {
     /// The next match.
     Found(PosRange),

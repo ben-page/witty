@@ -4,9 +4,10 @@
 //! writes, ADR-0029: new variants only, at the end) and at least one sample per variant. `tests/roundtrip.rs`
 //! checks the samples against the table.
 //!
-//! Adding a variant means adding it to the table and a sample here. The wire enums are `#[non_exhaustive]`, so a
-//! test crate cannot match them exhaustively; a variant without a sample instead fails because the first index
-//! past the table no longer fails to decode.
+//! Adding a variant means adding it to the table and a sample here. Each `WireEnum` also carries [`Labels`]: an
+//! exhaustive `match` from each variant to its label, so a variant added to the enum without a row here fails to
+//! compile, and `tests/roundtrip.rs` checks the labels against the table and the samples. A variant without a sample
+//! also fails at run time, because the first index past the table no longer fails to decode.
 
 use jetty_protocol::{
     ActivityEntryView, AttachTo, AttentionView, BranchView, CaseMode, ClientEnv, ClientMsg,
@@ -29,6 +30,32 @@ pub struct WireEnum<T> {
     pub pins: &'static [(&'static str, u32)],
     /// Samples labelled with their variant's name; a variant with a payload may have several.
     pub samples: Vec<(&'static str, T)>,
+    /// The variant's label for any value, from an exhaustive `match`.
+    pub labels: Labels<T>,
+}
+
+/// An exhaustive `match` from each variant of an enum to its label, and every label in the order of its arms.
+pub struct Labels<T> {
+    /// The label of `value`'s variant.
+    pub label: fn(&T) -> &'static str,
+    /// Every label, one per arm.
+    pub all: &'static [&'static str],
+}
+
+/// Builds [`Labels`] from `pattern => "Label"` arms. The `match` names every variant, so a variant added to the enum
+/// without an arm here fails to compile.
+macro_rules! labels {
+    ($ty:ty, [$($pat:pat => $label:literal),+ $(,)?]) => {{
+        fn label(value: &$ty) -> &'static str {
+            match value {
+                $($pat => $label),+
+            }
+        }
+        Labels {
+            label,
+            all: &[$($label),+],
+        }
+    }};
 }
 
 fn term(n: u64) -> TerminalId {
@@ -750,6 +777,73 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
             ("LinkAt", 61),
         ],
         samples,
+        labels: labels!(
+            ClientMsg,
+            [
+        ClientMsg::Hello { .. } => "Hello",
+        ClientMsg::Pace { .. } => "Pace",
+        ClientMsg::FrameDone { .. } => "FrameDone",
+        ClientMsg::Input { .. } => "Input",
+        ClientMsg::Paste { .. } => "Paste",
+        ClientMsg::Resize { .. } => "Resize",
+        ClientMsg::Scroll { .. } => "Scroll",
+        ClientMsg::ScrollToBottom { .. } => "ScrollToBottom",
+        ClientMsg::Mouse { .. } => "Mouse",
+        ClientMsg::SelectText { .. } => "SelectText",
+        ClientMsg::NewTab { .. } => "NewTab",
+        ClientMsg::Split { .. } => "Split",
+        ClientMsg::CloseTerminal { .. } => "CloseTerminal",
+        ClientMsg::CloseTab { .. } => "CloseTab",
+        ClientMsg::Focus { .. } => "Focus",
+        ClientMsg::SelectTab { .. } => "SelectTab",
+        ClientMsg::MoveTab { .. } => "MoveTab",
+        ClientMsg::RenameTab { .. } => "RenameTab",
+        ClientMsg::ReopenClosed { .. } => "ReopenClosed",
+        ClientMsg::QuitAll => "QuitAll",
+        ClientMsg::Detach => "Detach",
+        ClientMsg::SetRatio { .. } => "SetRatio",
+        ClientMsg::Attach { .. } => "Attach",
+        ClientMsg::MoveTabToNewWindow { .. } => "MoveTabToNewWindow",
+        ClientMsg::DropTabOutside { .. } => "DropTabOutside",
+        ClientMsg::ClaimDroppedTab { .. } => "ClaimDroppedTab",
+        ClientMsg::ToggleScratch => "ToggleScratch",
+        ClientMsg::PromoteScratch => "PromoteScratch",
+        ClientMsg::SelectTextAbs { .. } => "SelectTextAbs",
+        ClientMsg::Launch { .. } => "Launch",
+        ClientMsg::SetPrefs(_) => "SetPrefs",
+        ClientMsg::SwitchWorkspace { .. } => "SwitchWorkspace",
+        ClientMsg::RenameWorkspace { .. } => "RenameWorkspace",
+        ClientMsg::MoveTabToWorkspace { .. } => "MoveTabToWorkspace",
+        ClientMsg::MoveTerminalToWorkspace { .. } => "MoveTerminalToWorkspace",
+        ClientMsg::MarkSeen { .. } => "MarkSeen",
+        ClientMsg::ActivityOutput { .. } => "ActivityOutput",
+        ClientMsg::Consent { .. } => "Consent",
+        ClientMsg::SubscribeOverview { .. } => "SubscribeOverview",
+        ClientMsg::Preview { .. } => "Preview",
+        ClientMsg::Reveal { .. } => "Reveal",
+        ClientMsg::SetAttention { .. } => "SetAttention",
+        ClientMsg::WindowFocused { .. } => "WindowFocused",
+        ClientMsg::ShowOverview { .. } => "ShowOverview",
+        ClientMsg::DesktopServices { .. } => "DesktopServices",
+        ClientMsg::Key { .. } => "Key",
+        ClientMsg::Text { .. } => "Text",
+        ClientMsg::FocusReport { .. } => "FocusReport",
+        ClientMsg::SelectRange { .. } => "SelectRange",
+        ClientMsg::Span { .. } => "Span",
+        ClientMsg::Search { .. } => "Search",
+        ClientMsg::SearchVisible { .. } => "SearchVisible",
+        ClientMsg::ScrollTo { .. } => "ScrollTo",
+        ClientMsg::ScrollToOffset { .. } => "ScrollToOffset",
+        ClientMsg::MarkAllSeen => "MarkAllSeen",
+        ClientMsg::PromotePane { .. } => "PromotePane",
+        ClientMsg::EndWorkspace { .. } => "EndWorkspace",
+        ClientMsg::ReleasePreviewSize { .. } => "ReleasePreviewSize",
+        ClientMsg::RaiseWorkspace { .. } => "RaiseWorkspace",
+        ClientMsg::AnswerHeld { .. } => "AnswerHeld",
+        ClientMsg::MoveTerminalToNewWindow { .. } => "MoveTerminalToNewWindow",
+        ClientMsg::LinkAt { .. } => "LinkAt",
+            ]
+        ),
     }
 }
 
@@ -964,18 +1058,53 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
             ("Link", 27),
         ],
         samples,
+        labels: labels!(
+            ServerMsg,
+            [
+        ServerMsg::Welcome { .. } => "Welcome",
+        ServerMsg::Incompatible { .. } => "Incompatible",
+        ServerMsg::Workspace(_) => "Workspace",
+        ServerMsg::TermUpdate(_) => "TermUpdate",
+        ServerMsg::SelectedText { .. } => "SelectedText",
+        ServerMsg::ClosedSessions(_) => "ClosedSessions",
+        ServerMsg::ForegroundBusy { .. } => "ForegroundBusy",
+        ServerMsg::Notice { .. } => "Notice",
+        ServerMsg::WindowClosed => "WindowClosed",
+        ServerMsg::OpenWindow { .. } => "OpenWindow",
+        ServerMsg::TabDropOffered { .. } => "TabDropOffered",
+        ServerMsg::Workspaces(_) => "Workspaces",
+        ServerMsg::RepoOffer { .. } => "RepoOffer",
+        ServerMsg::Activity { .. } => "Activity",
+        ServerMsg::ActivityOutput { .. } => "ActivityOutput",
+        ServerMsg::ConsentRequest(_) => "ConsentRequest",
+        ServerMsg::TerminalNotification(_) => "TerminalNotification",
+        ServerMsg::Overview(_) => "Overview",
+        ServerMsg::Raise { .. } => "Raise",
+        ServerMsg::OpenOverview { .. } => "OpenOverview",
+        ServerMsg::OverviewRequest(_) => "OverviewRequest",
+        ServerMsg::Span { .. } => "Span",
+        ServerMsg::SearchResult { .. } => "SearchResult",
+        ServerMsg::NeedsYou { .. } => "NeedsYou",
+        ServerMsg::SearchMatches { .. } => "SearchMatches",
+        ServerMsg::SizeReleased { .. } => "SizeReleased",
+        ServerMsg::HandedOff => "HandedOff",
+        ServerMsg::Link { .. } => "Link",
+            ]
+        ),
     }
 }
 
-/// Builds a [`WireEnum`] from `Name => index, sample` lines; one sample per line.
+/// Builds a [`WireEnum`] from `("Name", index, pattern => sample)` rows, one per variant; the patterns make its
+/// [`Labels`].
 macro_rules! wire_enum {
-    ($fn_name:ident, $ty:ty, [$(($variant:literal, $index:literal, $sample:expr)),+ $(,)?]) => {
+    ($fn_name:ident, $ty:ty, [$(($variant:literal, $index:literal, $pat:pat => $sample:expr)),+ $(,)?]) => {
         #[doc = concat!("`", stringify!($ty), "`: one sample per variant.")]
         pub fn $fn_name() -> WireEnum<$ty> {
             WireEnum {
                 name: stringify!($ty),
                 pins: &[$(($variant, $index)),+],
                 samples: vec![$(($variant, $sample)),+],
+                labels: labels!($ty, [$($pat => $variant),+]),
             }
         }
     };
@@ -984,17 +1113,20 @@ macro_rules! wire_enum {
 wire_enum!(
     split_dir,
     SplitDir,
-    [("Right", 0, SplitDir::Right), ("Down", 1, SplitDir::Down),]
+    [
+        ("Right", 0, SplitDir::Right => SplitDir::Right),
+        ("Down", 1, SplitDir::Down => SplitDir::Down),
+    ]
 );
 
 wire_enum!(
     mouse_mode,
     MouseMode,
     [
-        ("Off", 0, MouseMode::Off),
-        ("Click", 1, MouseMode::Click),
-        ("Drag", 2, MouseMode::Drag),
-        ("Motion", 3, MouseMode::Motion),
+        ("Off", 0, MouseMode::Off => MouseMode::Off),
+        ("Click", 1, MouseMode::Click => MouseMode::Click),
+        ("Drag", 2, MouseMode::Drag => MouseMode::Drag),
+        ("Motion", 3, MouseMode::Motion => MouseMode::Motion),
     ]
 );
 
@@ -1002,10 +1134,10 @@ wire_enum!(
     cursor_shape,
     CursorShape,
     [
-        ("Block", 0, CursorShape::Block),
-        ("Beam", 1, CursorShape::Beam),
-        ("Underline", 2, CursorShape::Underline),
-        ("Unset", 3, CursorShape::Unset),
+        ("Block", 0, CursorShape::Block => CursorShape::Block),
+        ("Beam", 1, CursorShape::Beam => CursorShape::Beam),
+        ("Underline", 2, CursorShape::Underline => CursorShape::Underline),
+        ("Unset", 3, CursorShape::Unset => CursorShape::Unset),
     ]
 );
 
@@ -1013,11 +1145,11 @@ wire_enum!(
     mouse_kind,
     MouseKind,
     [
-        ("Press", 0, MouseKind::Press),
-        ("Release", 1, MouseKind::Release),
-        ("Move", 2, MouseKind::Move),
-        ("WheelUp", 3, MouseKind::WheelUp),
-        ("WheelDown", 4, MouseKind::WheelDown),
+        ("Press", 0, MouseKind::Press => MouseKind::Press),
+        ("Release", 1, MouseKind::Release => MouseKind::Release),
+        ("Move", 2, MouseKind::Move => MouseKind::Move),
+        ("WheelUp", 3, MouseKind::WheelUp => MouseKind::WheelUp),
+        ("WheelDown", 4, MouseKind::WheelDown => MouseKind::WheelDown),
     ]
 );
 
@@ -1025,11 +1157,11 @@ wire_enum!(
     layout_node,
     LayoutNode,
     [
-        ("Leaf", 0, LayoutNode::Leaf(term(1))),
+        ("Leaf", 0, LayoutNode::Leaf(..) => LayoutNode::Leaf(term(1))),
         (
             "Split",
             1,
-            LayoutNode::Split {
+            LayoutNode::Split { .. } => LayoutNode::Split {
                 dir: SplitDir::Down,
                 ratio: 0.5
             }
@@ -1041,9 +1173,9 @@ wire_enum!(
     branch_view,
     BranchView,
     [
-        ("Unknown", 0, BranchView::Unknown),
-        ("Named", 1, BranchView::Named("main".into())),
-        ("Detached", 2, BranchView::Detached("abc1234".into())),
+        ("Unknown", 0, BranchView::Unknown => BranchView::Unknown),
+        ("Named", 1, BranchView::Named(..) => BranchView::Named("main".into())),
+        ("Detached", 2, BranchView::Detached(..) => BranchView::Detached("abc1234".into())),
     ]
 );
 
@@ -1051,9 +1183,9 @@ wire_enum!(
     window_mode_view,
     WindowModeView,
     [
-        ("Window", 0, WindowModeView::Window),
-        ("Switcher", 1, WindowModeView::Switcher),
-        ("Single", 2, WindowModeView::Single),
+        ("Window", 0, WindowModeView::Window => WindowModeView::Window),
+        ("Switcher", 1, WindowModeView::Switcher => WindowModeView::Switcher),
+        ("Single", 2, WindowModeView::Single => WindowModeView::Single),
     ]
 );
 
@@ -1061,9 +1193,9 @@ wire_enum!(
     workspace_target,
     WorkspaceTarget,
     [
-        ("Existing", 0, WorkspaceTarget::Existing(workspace_id(2))),
-        ("New", 1, WorkspaceTarget::New),
-        ("Repo", 2, WorkspaceTarget::Repo),
+        ("Existing", 0, WorkspaceTarget::Existing(..) => WorkspaceTarget::Existing(workspace_id(2))),
+        ("New", 1, WorkspaceTarget::New => WorkspaceTarget::New),
+        ("Repo", 2, WorkspaceTarget::Repo => WorkspaceTarget::Repo),
     ]
 );
 
@@ -1071,13 +1203,13 @@ wire_enum!(
     status_view,
     StatusView,
     [
-        ("Idle", 0, StatusView::Idle),
-        ("NewOutput", 1, StatusView::NewOutput),
-        ("Working", 2, StatusView::Working),
-        ("GoneQuiet", 3, StatusView::GoneQuiet),
-        ("Done", 4, StatusView::Done),
-        ("Failed", 5, StatusView::Failed),
-        ("NeedsYou", 6, StatusView::NeedsYou),
+        ("Idle", 0, StatusView::Idle => StatusView::Idle),
+        ("NewOutput", 1, StatusView::NewOutput => StatusView::NewOutput),
+        ("Working", 2, StatusView::Working => StatusView::Working),
+        ("GoneQuiet", 3, StatusView::GoneQuiet => StatusView::GoneQuiet),
+        ("Done", 4, StatusView::Done => StatusView::Done),
+        ("Failed", 5, StatusView::Failed => StatusView::Failed),
+        ("NeedsYou", 6, StatusView::NeedsYou => StatusView::NeedsYou),
     ]
 );
 
@@ -1085,10 +1217,10 @@ wire_enum!(
     entry_state_view,
     EntryStateView,
     [
-        ("Running", 0, EntryStateView::Running),
-        ("Passed", 1, EntryStateView::Passed),
-        ("Failed", 2, EntryStateView::Failed { exit: Some(-1) }),
-        ("Interrupted", 3, EntryStateView::Interrupted),
+        ("Running", 0, EntryStateView::Running => EntryStateView::Running),
+        ("Passed", 1, EntryStateView::Passed => EntryStateView::Passed),
+        ("Failed", 2, EntryStateView::Failed { .. } => EntryStateView::Failed { exit: Some(-1) }),
+        ("Interrupted", 3, EntryStateView::Interrupted => EntryStateView::Interrupted),
     ]
 );
 
@@ -1096,9 +1228,9 @@ wire_enum!(
     consent_choice,
     ConsentChoice,
     [
-        ("Add", 0, ConsentChoice::Add),
-        ("NotNow", 1, ConsentChoice::NotNow),
-        ("Never", 2, ConsentChoice::Never),
+        ("Add", 0, ConsentChoice::Add => ConsentChoice::Add),
+        ("NotNow", 1, ConsentChoice::NotNow => ConsentChoice::NotNow),
+        ("Never", 2, ConsentChoice::Never => ConsentChoice::Never),
     ]
 );
 
@@ -1106,9 +1238,9 @@ wire_enum!(
     notify_source_view,
     NotifySourceView,
     [
-        ("Osc9", 0, NotifySourceView::Osc9),
-        ("Osc99", 1, NotifySourceView::Osc99),
-        ("Osc777", 2, NotifySourceView::Osc777),
+        ("Osc9", 0, NotifySourceView::Osc9 => NotifySourceView::Osc9),
+        ("Osc99", 1, NotifySourceView::Osc99 => NotifySourceView::Osc99),
+        ("Osc777", 2, NotifySourceView::Osc777 => NotifySourceView::Osc777),
     ]
 );
 
@@ -1116,9 +1248,9 @@ wire_enum!(
     urgency_view,
     UrgencyView,
     [
-        ("Low", 0, UrgencyView::Low),
-        ("Normal", 1, UrgencyView::Normal),
-        ("Critical", 2, UrgencyView::Critical),
+        ("Low", 0, UrgencyView::Low => UrgencyView::Low),
+        ("Normal", 1, UrgencyView::Normal => UrgencyView::Normal),
+        ("Critical", 2, UrgencyView::Critical => UrgencyView::Critical),
     ]
 );
 
@@ -1126,9 +1258,9 @@ wire_enum!(
     occasion_view,
     OccasionView,
     [
-        ("Always", 0, OccasionView::Always),
-        ("Unfocused", 1, OccasionView::Unfocused),
-        ("Invisible", 2, OccasionView::Invisible),
+        ("Always", 0, OccasionView::Always => OccasionView::Always),
+        ("Unfocused", 1, OccasionView::Unfocused => OccasionView::Unfocused),
+        ("Invisible", 2, OccasionView::Invisible => OccasionView::Invisible),
     ]
 );
 
@@ -1186,6 +1318,17 @@ pub fn attach_to() -> WireEnum<AttachTo> {
                 },
             ),
         ],
+        labels: labels!(
+            AttachTo,
+            [
+        AttachTo::Default => "Default",
+        AttachTo::Workspace(_) => "Workspace",
+        AttachTo::NewWorkspace { .. } => "NewWorkspace",
+        AttachTo::Overview => "Overview",
+        AttachTo::Tray => "Tray",
+        AttachTo::Handoff { .. } => "Handoff",
+            ]
+        ),
     }
 }
 
@@ -1193,15 +1336,15 @@ wire_enum!(
     handoff_request,
     HandoffRequest,
     [
-        ("Raise", 0, HandoffRequest::Raise),
+        ("Raise", 0, HandoffRequest::Raise => HandoffRequest::Raise),
         (
             "NewWorkspace",
             1,
-            HandoffRequest::NewWorkspace {
+            HandoffRequest::NewWorkspace { .. } => HandoffRequest::NewWorkspace {
                 cwd_from: Some(term(4))
             }
         ),
-        ("Workspace", 2, HandoffRequest::Workspace(workspace_id(7))),
+        ("Workspace", 2, HandoffRequest::Workspace(..) => HandoffRequest::Workspace(workspace_id(7))),
     ]
 );
 
@@ -1209,8 +1352,8 @@ wire_enum!(
     overview_request,
     OverviewRequest,
     [
-        ("Show", 0, OverviewRequest::Show),
-        ("ConfirmQuitAll", 1, OverviewRequest::ConfirmQuitAll),
+        ("Show", 0, OverviewRequest::Show => OverviewRequest::Show),
+        ("ConfirmQuitAll", 1, OverviewRequest::ConfirmQuitAll => OverviewRequest::ConfirmQuitAll),
     ]
 );
 
@@ -1218,9 +1361,9 @@ wire_enum!(
     attention_view,
     AttentionView,
     [
-        ("Normal", 0, AttentionView::Normal),
-        ("Muted", 1, AttentionView::Muted),
-        ("Watched", 2, AttentionView::Watched),
+        ("Normal", 0, AttentionView::Normal => AttentionView::Normal),
+        ("Muted", 1, AttentionView::Muted => AttentionView::Muted),
+        ("Watched", 2, AttentionView::Watched => AttentionView::Watched),
     ]
 );
 
@@ -1228,9 +1371,9 @@ wire_enum!(
     launch_cwd,
     LaunchCwd,
     [
-        ("Default", 0, LaunchCwd::Default),
-        ("FromTerminal", 1, LaunchCwd::FromTerminal(term(3))),
-        ("Path", 2, LaunchCwd::Path("/tmp".into())),
+        ("Default", 0, LaunchCwd::Default => LaunchCwd::Default),
+        ("FromTerminal", 1, LaunchCwd::FromTerminal(..) => LaunchCwd::FromTerminal(term(3))),
+        ("Path", 2, LaunchCwd::Path(..) => LaunchCwd::Path("/tmp".into())),
     ]
 );
 
@@ -1238,11 +1381,11 @@ wire_enum!(
     launch_place,
     LaunchPlace,
     [
-        ("NewTab", 0, LaunchPlace::NewTab),
+        ("NewTab", 0, LaunchPlace::NewTab => LaunchPlace::NewTab),
         (
             "Split",
             1,
-            LaunchPlace::Split {
+            LaunchPlace::Split { .. } => LaunchPlace::Split {
                 term: term(2),
                 dir: SplitDir::Down
             }
@@ -1254,9 +1397,9 @@ wire_enum!(
     color,
     Color,
     [
-        ("Default", 0, Color::Default),
-        ("Indexed", 1, Color::Indexed(4)),
-        ("Rgb", 2, Color::Rgb(1, 2, 3)),
+        ("Default", 0, Color::Default => Color::Default),
+        ("Indexed", 1, Color::Indexed(..) => Color::Indexed(4)),
+        ("Rgb", 2, Color::Rgb(..) => Color::Rgb(1, 2, 3)),
     ]
 );
 
@@ -1264,23 +1407,23 @@ wire_enum!(
     screen_view,
     ScreenView,
     [
-        ("Primary", 0, ScreenView::Primary),
-        ("Alternate", 1, ScreenView::Alternate),
+        ("Primary", 0, ScreenView::Primary => ScreenView::Primary),
+        ("Alternate", 1, ScreenView::Alternate => ScreenView::Alternate),
     ]
 );
 
 wire_enum!(
     span_kind,
     SpanKind,
-    [("Word", 0, SpanKind::Word), ("Line", 1, SpanKind::Line),]
+    [("Word", 0, SpanKind::Word => SpanKind::Word), ("Line", 1, SpanKind::Line => SpanKind::Line),]
 );
 
 wire_enum!(
     pattern_kind,
     PatternKind,
     [
-        ("Literal", 0, PatternKind::Literal),
-        ("Regex", 1, PatternKind::Regex),
+        ("Literal", 0, PatternKind::Literal => PatternKind::Literal),
+        ("Regex", 1, PatternKind::Regex => PatternKind::Regex),
     ]
 );
 
@@ -1288,9 +1431,9 @@ wire_enum!(
     case_mode,
     CaseMode,
     [
-        ("Sensitive", 0, CaseMode::Sensitive),
-        ("Insensitive", 1, CaseMode::Insensitive),
-        ("Smart", 2, CaseMode::Smart),
+        ("Sensitive", 0, CaseMode::Sensitive => CaseMode::Sensitive),
+        ("Insensitive", 1, CaseMode::Insensitive => CaseMode::Insensitive),
+        ("Smart", 2, CaseMode::Smart => CaseMode::Smart),
     ]
 );
 
@@ -1298,8 +1441,8 @@ wire_enum!(
     direction,
     Direction,
     [
-        ("Forward", 0, Direction::Forward),
-        ("Backward", 1, Direction::Backward),
+        ("Forward", 0, Direction::Forward => Direction::Forward),
+        ("Backward", 1, Direction::Backward => Direction::Backward),
     ]
 );
 
@@ -1307,13 +1450,13 @@ wire_enum!(
     search_outcome,
     SearchOutcome,
     [
-        ("Found", 0, SearchOutcome::Found(range())),
-        ("NotFound", 1, SearchOutcome::NotFound),
-        ("Gone", 2, SearchOutcome::Gone),
+        ("Found", 0, SearchOutcome::Found(..) => SearchOutcome::Found(range())),
+        ("NotFound", 1, SearchOutcome::NotFound => SearchOutcome::NotFound),
+        ("Gone", 2, SearchOutcome::Gone => SearchOutcome::Gone),
         (
             "BadPattern",
             3,
-            SearchOutcome::BadPattern("unclosed group".into())
+            SearchOutcome::BadPattern(..) => SearchOutcome::BadPattern("unclosed group".into())
         ),
     ]
 );
@@ -1322,11 +1465,11 @@ wire_enum!(
     link_target_view,
     LinkTargetView,
     [
-        ("Url", 0, LinkTargetView::Url("https://a.example".into())),
+        ("Url", 0, LinkTargetView::Url(..) => LinkTargetView::Url("https://a.example".into())),
         (
             "File",
             1,
-            LinkTargetView::File {
+            LinkTargetView::File { .. } => LinkTargetView::File {
                 path: "/src/x.rs".into(),
                 line: Some(3),
                 col: None,
@@ -1335,12 +1478,12 @@ wire_enum!(
         (
             "RefusedScheme",
             2,
-            LinkTargetView::RefusedScheme("ssh".into())
+            LinkTargetView::RefusedScheme(..) => LinkTargetView::RefusedScheme("ssh".into())
         ),
         (
             "RefusedHost",
             3,
-            LinkTargetView::RefusedHost("elsewhere".into())
+            LinkTargetView::RefusedHost(..) => LinkTargetView::RefusedHost("elsewhere".into())
         ),
     ]
 );
@@ -1349,9 +1492,9 @@ wire_enum!(
     key_kind,
     KeyKind,
     [
-        ("Press", 0, KeyKind::Press),
-        ("Repeat", 1, KeyKind::Repeat),
-        ("Release", 2, KeyKind::Release),
+        ("Press", 0, KeyKind::Press => KeyKind::Press),
+        ("Repeat", 1, KeyKind::Repeat => KeyKind::Repeat),
+        ("Release", 2, KeyKind::Release => KeyKind::Release),
     ]
 );
 
@@ -1364,6 +1507,10 @@ pub fn key_code() -> WireEnum<KeyCode> {
             ("Char", KeyCode::Char('é')),
             ("Named", KeyCode::Named(KeyName::Escape)),
         ],
+        labels: labels!(
+            KeyCode,
+            [KeyCode::Char(_) => "Char", KeyCode::Named(_) => "Named"]
+        ),
     }
 }
 
@@ -1530,5 +1677,87 @@ pub fn key_name() -> WireEnum<KeyName> {
             ("IsoLevel5Shift", KeyName::IsoLevel5Shift),
             ("F", KeyName::F(5)),
         ],
+        labels: labels!(
+            KeyName,
+            [
+        KeyName::Escape => "Escape",
+        KeyName::Enter => "Enter",
+        KeyName::Tab => "Tab",
+        KeyName::Backspace => "Backspace",
+        KeyName::Insert => "Insert",
+        KeyName::Delete => "Delete",
+        KeyName::Left => "Left",
+        KeyName::Right => "Right",
+        KeyName::Up => "Up",
+        KeyName::Down => "Down",
+        KeyName::PageUp => "PageUp",
+        KeyName::PageDown => "PageDown",
+        KeyName::Home => "Home",
+        KeyName::End => "End",
+        KeyName::CapsLock => "CapsLock",
+        KeyName::ScrollLock => "ScrollLock",
+        KeyName::NumLock => "NumLock",
+        KeyName::PrintScreen => "PrintScreen",
+        KeyName::Pause => "Pause",
+        KeyName::Menu => "Menu",
+        KeyName::Kp0 => "Kp0",
+        KeyName::Kp1 => "Kp1",
+        KeyName::Kp2 => "Kp2",
+        KeyName::Kp3 => "Kp3",
+        KeyName::Kp4 => "Kp4",
+        KeyName::Kp5 => "Kp5",
+        KeyName::Kp6 => "Kp6",
+        KeyName::Kp7 => "Kp7",
+        KeyName::Kp8 => "Kp8",
+        KeyName::Kp9 => "Kp9",
+        KeyName::KpDecimal => "KpDecimal",
+        KeyName::KpDivide => "KpDivide",
+        KeyName::KpMultiply => "KpMultiply",
+        KeyName::KpSubtract => "KpSubtract",
+        KeyName::KpAdd => "KpAdd",
+        KeyName::KpEnter => "KpEnter",
+        KeyName::KpEqual => "KpEqual",
+        KeyName::KpSeparator => "KpSeparator",
+        KeyName::KpLeft => "KpLeft",
+        KeyName::KpRight => "KpRight",
+        KeyName::KpUp => "KpUp",
+        KeyName::KpDown => "KpDown",
+        KeyName::KpPageUp => "KpPageUp",
+        KeyName::KpPageDown => "KpPageDown",
+        KeyName::KpHome => "KpHome",
+        KeyName::KpEnd => "KpEnd",
+        KeyName::KpInsert => "KpInsert",
+        KeyName::KpDelete => "KpDelete",
+        KeyName::KpBegin => "KpBegin",
+        KeyName::MediaPlay => "MediaPlay",
+        KeyName::MediaPause => "MediaPause",
+        KeyName::MediaPlayPause => "MediaPlayPause",
+        KeyName::MediaReverse => "MediaReverse",
+        KeyName::MediaStop => "MediaStop",
+        KeyName::MediaFastForward => "MediaFastForward",
+        KeyName::MediaRewind => "MediaRewind",
+        KeyName::MediaTrackNext => "MediaTrackNext",
+        KeyName::MediaTrackPrevious => "MediaTrackPrevious",
+        KeyName::MediaRecord => "MediaRecord",
+        KeyName::LowerVolume => "LowerVolume",
+        KeyName::RaiseVolume => "RaiseVolume",
+        KeyName::MuteVolume => "MuteVolume",
+        KeyName::LeftShift => "LeftShift",
+        KeyName::LeftControl => "LeftControl",
+        KeyName::LeftAlt => "LeftAlt",
+        KeyName::LeftSuper => "LeftSuper",
+        KeyName::LeftHyper => "LeftHyper",
+        KeyName::LeftMeta => "LeftMeta",
+        KeyName::RightShift => "RightShift",
+        KeyName::RightControl => "RightControl",
+        KeyName::RightAlt => "RightAlt",
+        KeyName::RightSuper => "RightSuper",
+        KeyName::RightHyper => "RightHyper",
+        KeyName::RightMeta => "RightMeta",
+        KeyName::IsoLevel3Shift => "IsoLevel3Shift",
+        KeyName::IsoLevel5Shift => "IsoLevel5Shift",
+        KeyName::F(_) => "F",
+            ]
+        ),
     }
 }

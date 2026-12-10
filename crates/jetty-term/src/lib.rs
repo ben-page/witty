@@ -5,6 +5,8 @@
 //! [`TermState::snapshot_rows`] under the lock, then runs [`encode_rows`] outside it.
 //! No threads, PTYs or sockets live here.
 #![forbid(unsafe_code)]
+// Some builders still fill a wire struct from `Default` field by field (#198's last bullet).
+#![allow(clippy::field_reassign_with_default)]
 
 mod batch;
 mod decode;

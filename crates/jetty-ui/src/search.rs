@@ -407,13 +407,13 @@ impl SearchBar {
                 self.status = SearchStatus::BadQuery;
                 None
             }
-            outcome => {
+            outcome @ (SearchOutcome::NotFound | SearchOutcome::Gone) => {
                 if outcome == SearchOutcome::Gone {
                     self.current = None;
                 }
                 let edge = match p.direction {
                     Direction::Forward => edges.oldest,
-                    _ => edges.newest,
+                    Direction::Backward => edges.newest,
                 };
                 // Once, and only if the search did not already start at the edge
                 // (a current match always lies inside it).

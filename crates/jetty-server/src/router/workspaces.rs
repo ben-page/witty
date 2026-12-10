@@ -69,14 +69,12 @@ fn spawned(fx: &[Effect]) -> Option<TerminalId> {
     })
 }
 
-/// The model's destination for a wire target; `None` for a target from a
-/// newer protocol.
-fn dest_of(t: &WorkspaceTarget) -> Option<WorkspaceDest> {
+/// The model's destination for a wire target.
+fn dest_of(t: &WorkspaceTarget) -> WorkspaceDest {
     match t {
-        WorkspaceTarget::Existing(id) => Some(WorkspaceDest::Existing((*id).into())),
-        WorkspaceTarget::New => Some(WorkspaceDest::New),
-        WorkspaceTarget::Repo => Some(WorkspaceDest::Repo),
-        _ => None,
+        WorkspaceTarget::Existing(id) => WorkspaceDest::Existing((*id).into()),
+        WorkspaceTarget::New => WorkspaceDest::New,
+        WorkspaceTarget::Repo => WorkspaceDest::Repo,
     }
 }
 
@@ -391,7 +389,10 @@ impl Router {
                 self.set_client_workspace(w, ws);
                 (None, fx)
             }
-            _ => return,
+            // Not a workspace to switch to.
+            AttachTo::Default | AttachTo::Overview | AttachTo::Tray | AttachTo::Handoff { .. } => {
+                return;
+            }
         };
         // A drop from either window named a tab of the workspace it showed.
         self.cancel_drop_from(w);
@@ -426,9 +427,10 @@ impl Router {
     /// unknown tab, its workspace's only tab, or a destination that
     /// is its own workspace changes nothing.
     pub(super) fn move_tab(&mut self, w: WindowId, tab: TabId, to: &WorkspaceTarget) {
-        let (Some(ws), Some(dest)) = (self.model.workspace_of_tab(tab), dest_of(to)) else {
+        let Some(ws) = self.model.workspace_of_tab(tab) else {
             return;
         };
+        let dest = dest_of(to);
         let terms = self
             .model
             .workspace(ws)
@@ -452,9 +454,7 @@ impl Router {
     /// its workspace's only terminal, or a destination that is its own
     /// workspace changes nothing.
     pub(super) fn move_terminal(&mut self, w: WindowId, t: TerminalId, to: &WorkspaceTarget) {
-        let Some(dest) = dest_of(to) else {
-            return;
-        };
+        let dest = dest_of(to);
         if !self.terms.contains_key(&t) {
             return;
         }
@@ -496,7 +496,7 @@ impl Router {
             None => match self.delivery_mode(w) {
                 Some(WindowModeView::Window) => self.open_window(w, dest, activation_token),
                 Some(mode) if mode.switches() && follow => self.show_in_place(w, dest),
-                _ => {}
+                Some(WindowModeView::Switcher | WindowModeView::Single) | None => {}
             },
         }
     }

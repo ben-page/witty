@@ -714,14 +714,13 @@ pub(crate) fn cursor_shape_of(style: CursorStyle) -> DrawnShape {
 }
 
 /// The shape a cursor whose wire shape is `wire` is drawn in: the program's own choice, or
-/// `configured` when it chose none (`Unset`, or a shape a newer protocol adds before the renderer
-/// learns it).
+/// `configured` when it chose none (`Unset`).
 pub(crate) fn drawn_shape(wire: CursorShape, configured: DrawnShape) -> DrawnShape {
     match wire {
         CursorShape::Block => DrawnShape::Block,
         CursorShape::Beam => DrawnShape::Beam,
         CursorShape::Underline => DrawnShape::Underline,
-        _ => configured,
+        CursorShape::Unset => configured,
     }
 }
 

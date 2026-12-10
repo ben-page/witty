@@ -3,6 +3,8 @@
 //! Pure: the helper feeds it every `OverviewView` and program notification with the current time, and acts on the
 //! returned [`NotifyAction`]s. Bodies are escaped only when the notification service renders markup, which the helper
 //! sets with [`NotifyPolicy::set_markup`] from the service's capabilities.
+// A match on a wire enum names every variant, so a new variant is a compile error here (#198).
+#![deny(clippy::wildcard_enum_match_arm)]
 
 use crate::model::Expiry;
 use jetty_config::{NotificationSettings, NotifyWhen};
@@ -83,7 +85,7 @@ pub(crate) fn label(status: StatusView) -> &'static str {
         StatusView::GoneQuiet => "Gone quiet",
         StatusView::Working => "Working",
         StatusView::NewOutput => "New output",
-        _ => "",
+        StatusView::Idle => "",
     }
 }
 
@@ -95,7 +97,7 @@ fn status_enabled(status: StatusView, s: &NotificationSettings) -> bool {
         StatusView::GoneQuiet => s.gone_quiet,
         StatusView::Working => s.working,
         StatusView::NewOutput => s.new_output,
-        _ => false,
+        StatusView::Idle => false,
     }
 }
 
@@ -148,7 +150,7 @@ impl NotifyPolicy {
             let wanted = match t.attention {
                 AttentionView::Muted => false,
                 AttentionView::Watched => status != StatusView::Idle,
-                _ => status_enabled(status, s),
+                AttentionView::Normal => status_enabled(status, s),
             };
             let seen = t.looking && s.when == NotifyWhen::Unfocused;
             // One event, one notification: the program notification covers a single Needs-you.
@@ -239,7 +241,7 @@ impl NotifyPolicy {
         let urgency = match n.urgency {
             Some(UrgencyView::Low) => 0,
             Some(UrgencyView::Critical) => 2,
-            _ => 1,
+            Some(UrgencyView::Normal) | None => 1,
         };
         self.last_program.insert(n.term, now);
         *self.in_flight.entry(n.term).or_default() += 1;

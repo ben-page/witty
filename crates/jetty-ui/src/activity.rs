@@ -2,6 +2,8 @@
 //! agent's shell commands as the server sends them, which rows are expanded
 //! and their fetched output, the text a row shows, and whether a terminal's
 //! panel is open in this window.
+// A match on a wire enum names every variant, so a new variant is a compile error here (#198).
+#![deny(clippy::wildcard_enum_match_arm)]
 
 use std::collections::{HashMap, VecDeque};
 use std::hash::BuildHasher;
@@ -118,6 +120,9 @@ impl ActivityPanel {
     ///
     /// An entry that changes drops its fetched output; while it is expanded
     /// its output is asked for again (see [`ActivityPanel::take_requests`]).
+    // Picks out its own messages: the window passes it only `Activity` and `ActivityOutput`, from the exhaustive
+    // dispatch in `app/session.rs` (`ClientApp::handle`).
+    #[allow(clippy::wildcard_enum_match_arm)]
     pub fn apply(&mut self, msg: &ServerMsg) {
         match msg {
             ServerMsg::Activity {
@@ -286,7 +291,7 @@ pub fn row_text(e: &ActivityEntryView, now_unix_ms: u64) -> RowText {
         EntryStateView::Passed => '✓',
         EntryStateView::Failed { .. } => '✗',
         EntryStateView::Interrupted => '■',
-        _ => '⋯',
+        EntryStateView::Running => '⋯',
     };
     let duration = if e.state == EntryStateView::Running {
         running_duration(e, now_unix_ms)

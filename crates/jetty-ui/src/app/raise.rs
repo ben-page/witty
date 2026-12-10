@@ -13,6 +13,8 @@
 //! obtained. It runs on eframe's thread only, is pumped once per frame, and
 //! is closed when the window closes. It is also the window's key tap
 //! ([`RaiseUi::key_tap`], ADR-0033).
+// A match on a wire enum names every variant, so a new variant is a compile error here (#198).
+#![deny(clippy::wildcard_enum_match_arm)]
 
 use std::time::Instant;
 
@@ -81,6 +83,9 @@ pub(super) enum Summons {
 
 /// What `msg` summons this window to do, if it is a raise or an Overview
 /// request.
+// Picks out its own messages: the window passes it only `Raise`, `OverviewRequest` and `OpenOverview`, from the
+// exhaustive dispatch in `app/session.rs` (`ClientApp::handle`).
+#[allow(clippy::wildcard_enum_match_arm)]
 pub(super) fn summons(msg: ServerMsg) -> Option<Summons> {
     match msg {
         ServerMsg::Raise { activation_token } => Some(Summons::Raise(activation_token)),

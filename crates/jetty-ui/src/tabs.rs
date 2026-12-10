@@ -917,7 +917,7 @@ pub fn tab_message<'a, S: BuildHasher>(
             .get(t)
             .filter(|v| v.status == tab.status)
             .and_then(|v| v.status_msg.as_deref()),
-        _ => None,
+        LayoutNode::Split { .. } => None,
     })
 }
 

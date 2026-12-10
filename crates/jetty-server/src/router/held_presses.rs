@@ -71,7 +71,8 @@ impl HeldPresses {
                     }
                 }
             }
-            _ => {}
+            // A press that wrote nothing, and the wheel, hold nothing.
+            MouseKind::Press | MouseKind::WheelUp | MouseKind::WheelDown => {}
         }
     }
 

@@ -9,6 +9,8 @@
 //! [`PLACEMENT_WAIT`]: the router's 250 ms wait for a new tab's repo.
 
 #![allow(clippy::expect_used)]
+// Tests fill wire structs from `Default` and set the fields a case needs.
+#![allow(clippy::field_reassign_with_default)]
 mod common;
 
 use std::collections::HashMap;

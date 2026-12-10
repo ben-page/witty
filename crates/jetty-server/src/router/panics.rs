@@ -6,6 +6,8 @@
 //! order and the router reports that it ended after a panic. A session that
 //! panics on a terminal reports it (`RouterMsg::TermPanicked`), and the
 //! terminal is stopped the same way.
+// A match on a wire enum names every variant, so a new variant is a compile error here (#198).
+#![deny(clippy::wildcard_enum_match_arm)]
 
 use std::any::Any;
 use std::panic::{self, AssertUnwindSafe};
@@ -86,17 +88,6 @@ fn agent_terminal(ev: &AgentEvent) -> Option<TerminalId> {
 /// The terminal a client command names in its `term`, unless the command
 /// adds a terminal somewhere.
 fn command_terminal(msg: &ClientMsg) -> Option<TerminalId> {
-    // These add a terminal: a split spawns one, and a move puts the
-    // terminal into another (maybe new) workspace. A panic may leave a
-    // half-made terminal or model entry that killing the named terminal
-    // does not clean up, and the named terminal's own emulator calls run
-    // under `guarded_in`, so the panic is not its: blame nobody.
-    if matches!(
-        msg,
-        ClientMsg::Split { .. } | ClientMsg::MoveTerminalToWorkspace { .. }
-    ) {
-        return None;
-    }
     let term = match msg {
         ClientMsg::Input { term, .. }
         | ClientMsg::Paste { term, .. }
@@ -124,9 +115,52 @@ fn command_terminal(msg: &ClientMsg) -> Option<TerminalId> {
         | ClientMsg::ScrollToOffset { term, .. }
         | ClientMsg::PromotePane { term }
         | ClientMsg::ReleasePreviewSize { term } => *term,
+        // These add a terminal: a split spawns one, and a move puts the
+        // terminal into another (maybe new) workspace. A panic may leave a
+        // half-made terminal or model entry that killing the named terminal
+        // does not clean up, and the named terminal's own emulator calls run
+        // under `guarded_in`, so the panic is not its: blame nobody.
+        ClientMsg::Split { .. }
+        | ClientMsg::MoveTerminalToWorkspace { .. }
+        | ClientMsg::MoveTerminalToNewWindow { .. }
         // No terminal, or none it is about (a new tab's `cwd_from` only
-        // lends a folder; `SetRatio` names two), or a newer variant.
-        _ => return None,
+        // lends a folder; `SetRatio` names two). `AnswerHeld` and `LinkAt`
+        // name one and are blamed on nobody, as they have been since they
+        // were added.
+        | ClientMsg::Preview { term: None }
+        | ClientMsg::AnswerHeld { .. }
+        | ClientMsg::LinkAt { .. }
+        | ClientMsg::Hello { .. }
+        | ClientMsg::Pace { .. }
+        | ClientMsg::FrameDone { .. }
+        | ClientMsg::NewTab { .. }
+        | ClientMsg::CloseTab { .. }
+        | ClientMsg::SelectTab { .. }
+        | ClientMsg::MoveTab { .. }
+        | ClientMsg::RenameTab { .. }
+        | ClientMsg::ReopenClosed { .. }
+        | ClientMsg::QuitAll
+        | ClientMsg::Detach
+        | ClientMsg::SetRatio { .. }
+        | ClientMsg::Attach { .. }
+        | ClientMsg::MoveTabToNewWindow { .. }
+        | ClientMsg::DropTabOutside { .. }
+        | ClientMsg::ClaimDroppedTab { .. }
+        | ClientMsg::ToggleScratch
+        | ClientMsg::PromoteScratch
+        | ClientMsg::Launch { .. }
+        | ClientMsg::SetPrefs(_)
+        | ClientMsg::SwitchWorkspace { .. }
+        | ClientMsg::RenameWorkspace { .. }
+        | ClientMsg::MoveTabToWorkspace { .. }
+        | ClientMsg::Consent { .. }
+        | ClientMsg::SubscribeOverview { .. }
+        | ClientMsg::WindowFocused { .. }
+        | ClientMsg::ShowOverview { .. }
+        | ClientMsg::DesktopServices { .. }
+        | ClientMsg::MarkAllSeen
+        | ClientMsg::EndWorkspace { .. }
+        | ClientMsg::RaiseWorkspace { .. } => return None,
     };
     Some(term.into())
 }
@@ -158,7 +192,50 @@ fn command_window(msg: &ClientMsg, w: WindowId) -> Option<WindowId> {
         | ClientMsg::SearchVisible { .. }
         | ClientMsg::ScrollTo { .. }
         | ClientMsg::ScrollToOffset { .. } => Some(w),
-        _ => None,
+        ClientMsg::Hello { .. }
+        | ClientMsg::Pace { .. }
+        | ClientMsg::FrameDone { .. }
+        | ClientMsg::NewTab { .. }
+        | ClientMsg::Split { .. }
+        | ClientMsg::CloseTerminal { .. }
+        | ClientMsg::CloseTab { .. }
+        | ClientMsg::Focus { .. }
+        | ClientMsg::SelectTab { .. }
+        | ClientMsg::MoveTab { .. }
+        | ClientMsg::RenameTab { .. }
+        | ClientMsg::ReopenClosed { .. }
+        | ClientMsg::QuitAll
+        | ClientMsg::Detach
+        | ClientMsg::SetRatio { .. }
+        | ClientMsg::Attach { .. }
+        | ClientMsg::MoveTabToNewWindow { .. }
+        | ClientMsg::DropTabOutside { .. }
+        | ClientMsg::ClaimDroppedTab { .. }
+        | ClientMsg::ToggleScratch
+        | ClientMsg::PromoteScratch
+        | ClientMsg::SelectTextAbs { .. }
+        | ClientMsg::Launch { .. }
+        | ClientMsg::SetPrefs(_)
+        | ClientMsg::SwitchWorkspace { .. }
+        | ClientMsg::RenameWorkspace { .. }
+        | ClientMsg::MoveTabToWorkspace { .. }
+        | ClientMsg::MoveTerminalToWorkspace { .. }
+        | ClientMsg::Consent { .. }
+        | ClientMsg::SubscribeOverview { .. }
+        | ClientMsg::Preview { .. }
+        | ClientMsg::Reveal { .. }
+        | ClientMsg::SetAttention { .. }
+        | ClientMsg::WindowFocused { .. }
+        | ClientMsg::ShowOverview { .. }
+        | ClientMsg::DesktopServices { .. }
+        | ClientMsg::MarkAllSeen
+        | ClientMsg::PromotePane { .. }
+        | ClientMsg::EndWorkspace { .. }
+        | ClientMsg::ReleasePreviewSize { .. }
+        | ClientMsg::RaiseWorkspace { .. }
+        | ClientMsg::AnswerHeld { .. }
+        | ClientMsg::MoveTerminalToNewWindow { .. }
+        | ClientMsg::LinkAt { .. } => None,
     }
 }
 

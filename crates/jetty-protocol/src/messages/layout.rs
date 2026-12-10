@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 
 /// Direction of a split.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub enum SplitDir {
     /// Side by side.
     #[default]
@@ -37,7 +36,6 @@ pub const MAX_LAYOUT_DEPTH: usize = 64;
 
 /// One node of a flattened layout tree.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
-#[non_exhaustive]
 pub enum LayoutNode {
     /// A single terminal.
     Leaf(TerminalId),
@@ -53,7 +51,6 @@ pub enum LayoutNode {
 /// Layout of a tab as a flat preorder node list (flat so hostile input cannot force deep
 /// recursion while deserializing or dropping).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
-#[non_exhaustive]
 pub struct LayoutView {
     /// Nodes in preorder.
     pub nodes: Vec<LayoutNode>,
@@ -61,7 +58,6 @@ pub struct LayoutView {
 
 /// A [`LayoutView`] could not be converted to a layout.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[non_exhaustive]
 pub enum LayoutError {
     /// No nodes.
     #[error("layout is empty")]

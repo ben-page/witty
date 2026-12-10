@@ -643,7 +643,7 @@ fn paint_mark(painter: &egui::Painter, c: egui::Pos2, size: f32, state: EntrySta
             let fill = Color32::from_rgb(0xc5, 0xa4, 0x6a);
             painter.rect_filled(square, CornerRadius::ZERO, fill);
         }
-        _ => {
+        EntryStateView::Running => {
             let fill = Color32::from_rgb(0x81, 0xa2, 0xbe);
             for x in [-0.75, 0.0, 0.75] {
                 painter.circle_filled(at(x, 0.0), 0.18 * size, fill);

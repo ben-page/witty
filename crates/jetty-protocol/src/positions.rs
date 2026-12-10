@@ -9,7 +9,6 @@ use serde::{Deserialize, Serialize};
 #[derive(
     Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash,
 )]
-#[non_exhaustive]
 pub enum ScreenView {
     /// The primary screen, with its scrollback.
     #[default]
@@ -24,7 +23,6 @@ pub enum ScreenView {
 #[derive(
     Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash,
 )]
-#[non_exhaustive]
 pub struct Pos {
     /// The screen.
     pub screen: ScreenView,
@@ -48,7 +46,6 @@ impl Pos {
 
 /// A run of text between two positions.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub struct PosRange {
     /// The first cell.
     pub start: Pos,
@@ -66,7 +63,6 @@ impl PosRange {
 
 /// What a span request selects around a position.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum SpanKind {
     /// The word at the position.
     #[default]

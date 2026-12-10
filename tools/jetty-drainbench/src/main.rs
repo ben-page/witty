@@ -47,6 +47,8 @@
 //!
 //! Profile with, for example, `perf record -m 16 -F 2999 -p <pid>` while it
 //! runs; the reader thread is `jetty-pty-read-<id>`.
+// Tests fill wire structs from `Default` and set the fields a case needs.
+#![cfg_attr(test, allow(clippy::field_reassign_with_default))]
 
 mod client;
 mod run;

@@ -1,4 +1,6 @@
 //! Host input reaches the program through the engine's encoders, and updates carry positions.
+// Tests fill wire structs from `Default` and set the fields a case needs.
+#![allow(clippy::field_reassign_with_default)]
 
 mod common;
 

@@ -5,6 +5,8 @@
 //! is missing. It draws with the font bundled for tests and reads no system font.
 
 #![allow(clippy::pedantic, clippy::expect_used, clippy::unwrap_used)]
+// Tests fill wire structs from `Default` and set the fields a case needs.
+#![allow(clippy::field_reassign_with_default)]
 
 #[path = "support/font.rs"]
 mod font;

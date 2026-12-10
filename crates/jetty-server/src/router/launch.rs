@@ -49,7 +49,7 @@ pub(super) fn launch_of(spec: &LaunchSpec) -> Launch {
 pub(super) fn path_of(spec: &LaunchSpec) -> Option<String> {
     match &spec.cwd {
         LaunchCwd::Path(p) => Some(p.clone()),
-        _ => None,
+        LaunchCwd::Default | LaunchCwd::FromTerminal(_) => None,
     }
 }
 
@@ -158,8 +158,6 @@ impl Router {
                 }
                 self.model.split_with(ws, t, (*dir).into(), cwd, launch)
             }
-            // A place from a newer protocol.
-            _ => Vec::new(),
         }
     }
 
@@ -217,7 +215,7 @@ impl Router {
         match cwd {
             LaunchCwd::FromTerminal(t) => self.known_cwd((*t).into()),
             LaunchCwd::Path(p) => Some(p.clone()),
-            _ => None,
+            LaunchCwd::Default => None,
         }
     }
 

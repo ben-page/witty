@@ -276,7 +276,7 @@ impl Router {
     }
 
     /// `ClientMsg::Consent`: the answer goes to the host. An invalid adapter
-    /// id, or a choice from a newer protocol, is ignored.
+    /// id is ignored.
     pub(super) fn consent(&self, adapter: &str, choice: ConsentChoice) {
         let Ok(adapter) = AdapterId::new(adapter) else {
             tracing::debug!("consent for an invalid adapter id ignored");
@@ -286,7 +286,6 @@ impl Router {
             ConsentChoice::Add => ConsentChoiceCore::Add,
             ConsentChoice::NotNow => ConsentChoiceCore::NotNow,
             ConsentChoice::Never => ConsentChoiceCore::Never,
-            _ => return,
         };
         self.agents.send(AgentCmd::Consent { adapter, choice });
     }

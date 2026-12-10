@@ -1,6 +1,8 @@
 //! The adapter's wire-facing surface: positions, resumable queries and the engine's encoders.
 
 #![allow(clippy::expect_used)]
+// Tests fill wire structs from `Default` and set the fields a case needs.
+#![allow(clippy::field_reassign_with_default)]
 
 use std::fmt::Write as _;
 

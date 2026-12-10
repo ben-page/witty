@@ -2,11 +2,13 @@
 //! round-trip every sample and pin every variant's index to a literal table (ADR-0029: new variants only, at the
 //! end; never reorder).
 //!
-//! The wire enums are `#[non_exhaustive]`, so this crate cannot match them exhaustively. A variant without a
-//! sample is caught instead by the index one past the table: it must fail to decode as an unknown variant, so a
-//! variant added to the enum without a table row and a sample makes that decode succeed and names the enum and
-//! the missing index.
+//! A variant without a sample fails twice. At compile time: each sample set's [`samples::Labels`] is an exhaustive
+//! `match`, which a new variant breaks until it has a row. At run time: the index one past the table must fail to
+//! decode as an unknown variant, so a variant added to the enum without a table row and a sample makes that decode
+//! succeed and names the enum and the missing index.
 #![allow(clippy::expect_used, clippy::panic)]
+// Tests fill wire structs from `Default` and set the fields a case needs.
+#![allow(clippy::field_reassign_with_default)]
 
 mod samples;
 
@@ -113,6 +115,22 @@ where
     }
 }
 
+fn labels_match<T>(e: &WireEnum<T>) {
+    let name = e.name;
+    let pinned: Vec<&str> = e.pins.iter().map(|(v, _)| *v).collect();
+    assert_eq!(
+        e.labels.all, pinned,
+        "{name}: the exhaustive label match must name the pinned variants, in order"
+    );
+    for (variant, sample) in &e.samples {
+        assert_eq!(
+            (e.labels.label)(sample),
+            *variant,
+            "{name}: a sample labelled {variant} is another variant"
+        );
+    }
+}
+
 /// Runs `$check` on every wire enum's samples.
 macro_rules! every_enum {
     ($check:ident) => {
@@ -161,4 +179,9 @@ fn every_variant_round_trips() {
 #[test]
 fn every_variant_index_is_pinned() {
     every_enum!(index_is_pinned);
+}
+
+#[test]
+fn every_sample_is_the_variant_its_exhaustive_label_names() {
+    every_enum!(labels_match);
 }

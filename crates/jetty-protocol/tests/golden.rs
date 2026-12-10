@@ -6,6 +6,8 @@
 //! (ADR "feedback-tuned push protocol", Wire evolution), gets a sample in `tests/samples` and its index in the pin
 //! table in `tests/roundtrip.rs`, and a new test here pins its bytes. Bytes pinned here do not change.
 #![allow(clippy::expect_used)]
+// Tests fill wire structs from `Default` and set the fields a case needs.
+#![allow(clippy::field_reassign_with_default)]
 
 use jetty_protocol::{
     ActivityEntryView, AttachTo, AttentionView, BranchView, ClientEnv, ClientMsg, ClientPrefs,

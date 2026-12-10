@@ -8,6 +8,8 @@
 //! Setup stays outside the timed region; ids are compared across plans, so do not rename them.
 
 #![allow(missing_docs, clippy::unwrap_used, clippy::expect_used)]
+// Benchmarks fill wire structs from `Default` and set the fields a case needs.
+#![allow(clippy::field_reassign_with_default)]
 
 use std::hint::black_box;
 use std::io;

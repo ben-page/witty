@@ -18,7 +18,8 @@ fn check_key(event: &KeyEvent) -> Result<(), CapError> {
         KeyCode::Named(KeyName::F(n)) if !FUNCTION_KEYS.contains(&n) => Err(CapError::BadNumber {
             field: "function key",
         }),
-        _ => Ok(()),
+        // Only a function key carries a number to check.
+        KeyCode::Char(_) | KeyCode::Named(_) => Ok(()),
     }
 }
 
@@ -80,7 +81,11 @@ fn check_attach_to(to: &AttachTo) -> Result<(), CapError> {
         AttachTo::Handoff {
             activation_token, ..
         } => check_token(activation_token.as_ref()),
-        _ => Ok(()),
+        AttachTo::Default
+        | AttachTo::Workspace(_)
+        | AttachTo::NewWorkspace { name: None, .. }
+        | AttachTo::Overview
+        | AttachTo::Tray => Ok(()),
     }
 }
 
@@ -115,6 +120,7 @@ fn check_launch_spec(spec: &LaunchSpec) -> Result<(), CapError> {
 ///
 /// # Errors
 /// Returns the first [`CapError`] found.
+#[allow(clippy::too_many_lines)] // one arm per variant: the match names every message
 pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
     match msg {
         ClientMsg::Hello { client_version, .. } => {
@@ -191,6 +197,48 @@ pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
             hint: Some(hint), ..
         } => check_len("desktop hint", hint.len(), MAX_DESKTOP_HINT),
         ClientMsg::Consent { adapter, .. } => check_launch_str("adapter", adapter, MAX_AGENT_ID),
-        _ => Ok(()),
+        // Nothing peer-sized to check: ids, positions, flags and enums only.
+        ClientMsg::Scroll { .. }
+        | ClientMsg::ScrollToBottom { .. }
+        | ClientMsg::Mouse { .. }
+        | ClientMsg::SelectText { .. }
+        | ClientMsg::NewTab { .. }
+        | ClientMsg::Split { .. }
+        | ClientMsg::CloseTerminal { .. }
+        | ClientMsg::CloseTab { .. }
+        | ClientMsg::Focus { .. }
+        | ClientMsg::SelectTab { .. }
+        | ClientMsg::MoveTab { .. }
+        | ClientMsg::RenameTab { title: None, .. }
+        | ClientMsg::ReopenClosed { launch: None, .. }
+        | ClientMsg::QuitAll
+        | ClientMsg::Detach
+        | ClientMsg::MoveTabToNewWindow { .. }
+        | ClientMsg::DropTabOutside { .. }
+        | ClientMsg::ClaimDroppedTab { .. }
+        | ClientMsg::ToggleScratch
+        | ClientMsg::PromoteScratch
+        | ClientMsg::SelectTextAbs { .. }
+        | ClientMsg::SetPrefs(_)
+        | ClientMsg::MoveTabToWorkspace { .. }
+        | ClientMsg::MoveTerminalToWorkspace { .. }
+        | ClientMsg::MarkSeen { .. }
+        | ClientMsg::ActivityOutput { .. }
+        | ClientMsg::SubscribeOverview { .. }
+        | ClientMsg::Preview { .. }
+        | ClientMsg::SetAttention { .. }
+        | ClientMsg::WindowFocused { .. }
+        | ClientMsg::DesktopServices { hint: None, .. }
+        | ClientMsg::FocusReport { .. }
+        | ClientMsg::SelectRange { .. }
+        | ClientMsg::ScrollTo { .. }
+        | ClientMsg::ScrollToOffset { .. }
+        | ClientMsg::MarkAllSeen
+        | ClientMsg::PromotePane { .. }
+        | ClientMsg::EndWorkspace { .. }
+        | ClientMsg::ReleasePreviewSize { .. }
+        | ClientMsg::AnswerHeld { .. }
+        | ClientMsg::MoveTerminalToNewWindow { .. }
+        | ClientMsg::LinkAt { .. } => Ok(()),
     }
 }

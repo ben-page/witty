@@ -3,6 +3,8 @@
 //! per window, the consent relay, launch plans, and the facts the router
 //! reports to the host.
 #![allow(clippy::expect_used, clippy::match_wild_err_arm)]
+// Tests fill wire structs from `Default` and set the fields a case needs.
+#![allow(clippy::field_reassign_with_default)]
 
 mod common;
 

@@ -4,6 +4,8 @@
 //! search answers (for the search bar), the link under the pointer (see
 //! `links`) and activity; the Overview's views, requests and preview updates;
 //! raises and Overview requests (see `raise`); plus `Pace` and `FrameDone`.
+// A match on a wire enum names every variant, so a new variant is a compile error here (#198).
+#![deny(clippy::wildcard_enum_match_arm)]
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -263,7 +265,13 @@ impl ClientApp {
             | ServerMsg::OverviewRequest(_)
             | ServerMsg::OpenOverview { .. }) => self.summoned(msg),
             ServerMsg::SizeReleased { term } => self.size_released(term),
-            _ => {}
+            // The connection's reader ends on these and never passes them on (`conn.rs`); a program's
+            // notification is the tray's to show.
+            ServerMsg::Welcome { .. }
+            | ServerMsg::Incompatible { .. }
+            | ServerMsg::WindowClosed
+            | ServerMsg::HandedOff
+            | ServerMsg::TerminalNotification(_) => {}
         }
     }
 
@@ -415,7 +423,7 @@ impl ClientApp {
                 .visible
                 .extend(tab.layout.nodes.iter().filter_map(|n| match n {
                     LayoutNode::Leaf(t) => Some(*t),
-                    _ => None,
+                    LayoutNode::Split { .. } => None,
                 }));
         }
         if let Some(s) = self.shown_scratch() {
@@ -600,7 +608,9 @@ fn failure_text(e: &UiError) -> String {
     match e {
         UiError::StopServer(cause) => format!("Could not stop the old Jetty server: {cause}."),
         UiError::StartServer(cause) => format!("Could not start the Jetty server: {cause}."),
-        other => format!("Could not reach the Jetty server: {other}."),
+        other @ (UiError::Connect(_) | UiError::UntrustedPeer | UiError::Io(_)) => {
+            format!("Could not reach the Jetty server: {other}.")
+        }
     }
 }
 

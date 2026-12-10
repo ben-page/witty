@@ -771,7 +771,7 @@ pub fn leaves(tab: &TabView) -> Vec<u64> {
         .iter()
         .filter_map(|n| match n {
             LayoutNode::Leaf(t) => Some(t.0),
-            _ => None,
+            LayoutNode::Split { .. } => None,
         })
         .collect()
 }
@@ -810,9 +810,10 @@ pub fn flush(c: &mut TestClient) {
 /// Tells the server window `c`'s window mode (its prefs, auto workspace per
 /// repo off).
 pub fn set_mode(c: &TestClient, mode: WindowModeView) {
-    let mut p = ClientPrefs::default();
-    p.window_mode = mode;
-    c.send(&ClientMsg::SetPrefs(p));
+    c.send(&ClientMsg::SetPrefs(ClientPrefs {
+        window_mode: mode,
+        auto_workspace_per_repo: false,
+    }));
 }
 
 /// Sends `SubscribeOverview { on: true }` and waits for the fresh view: every

@@ -1,4 +1,6 @@
-//! Conversions between the protocol's wire types and the engine's.
+//! Conversions between the protocol's wire types and the engine's. Every match names each wire variant, so a new
+//! one is a compile error here rather than a default (#198).
+#![deny(clippy::wildcard_enum_match_arm)]
 
 use jetty_protocol::{
     KeyCode, KeyKind, KeyName, MouseKind, Pos, ScreenView, SpanKind as WireSpanKind,
@@ -8,13 +10,12 @@ use jetty_vt::{Key, Modifiers, MouseButton, NamedKey, Position, ScreenKind};
 /// Declares the `KeyName` to `NamedKey` mapping from one list of names, and `ALL` for tests.
 macro_rules! named_key_map {
     ($($variant:ident),+ $(,)?) => {
-        /// The engine's key for a wire key name; `None` for a function key outside `F1` to `F35`, or a
-        /// name this build does not know.
+        /// The engine's key for a wire key name; `None` for a function key outside `F1` to `F35`.
         fn named_key(name: KeyName) -> Option<NamedKey> {
             Some(match name {
                 $(KeyName::$variant => NamedKey::$variant,)+
                 KeyName::F(n) if (1..=35).contains(&n) => NamedKey::F(n),
-                _ => return None,
+                KeyName::F(_) => return None,
             })
         }
 
@@ -36,19 +37,17 @@ named_key_map! {
         IsoLevel5Shift,
 }
 
-/// The engine's key event for the wire's, or `None` when the key names nothing the engine has.
+/// The engine's key event for the wire's, or `None` for a function key outside `F1` to `F35`.
 #[must_use]
 pub(crate) fn key_event(ev: &jetty_protocol::KeyEvent) -> Option<jetty_vt::KeyEvent> {
     let key = match ev.key {
         KeyCode::Char(c) => Key::Char(c),
         KeyCode::Named(name) => Key::Named(named_key(name)?),
-        _ => return None,
     };
     let kind = match ev.kind {
         KeyKind::Press => jetty_vt::KeyKind::Press,
         KeyKind::Repeat => jetty_vt::KeyKind::Repeat,
         KeyKind::Release => jetty_vt::KeyKind::Release,
-        _ => return None,
     };
     Some(jetty_vt::KeyEvent {
         key,
@@ -88,7 +87,6 @@ pub(crate) fn mouse_event(ev: jetty_protocol::MouseEvent) -> Option<jetty_vt::Mo
         ),
         MouseKind::WheelUp => (jetty_vt::MouseKind::Press, MouseButton::WheelUp),
         MouseKind::WheelDown => (jetty_vt::MouseKind::Press, MouseButton::WheelDown),
-        _ => return None,
     };
     Some(jetty_vt::MouseEvent {
         kind,
@@ -113,8 +111,8 @@ pub(crate) fn to_wire(p: Position) -> Pos {
 #[must_use]
 pub(crate) fn from_wire(p: Pos) -> Position {
     let screen = match p.screen {
+        ScreenView::Primary => ScreenKind::Primary,
         ScreenView::Alternate => ScreenKind::Alternate,
-        _ => ScreenKind::Primary,
     };
     Position::new(screen, p.line, p.offset)
 }
@@ -123,8 +121,8 @@ pub(crate) fn from_wire(p: Pos) -> Position {
 #[must_use]
 pub(crate) fn span_kind(kind: WireSpanKind) -> jetty_vt::SpanKind {
     match kind {
+        WireSpanKind::Word => jetty_vt::SpanKind::Word,
         WireSpanKind::Line => jetty_vt::SpanKind::Line,
-        _ => jetty_vt::SpanKind::Word,
     }
 }
 
@@ -132,8 +130,8 @@ pub(crate) fn span_kind(kind: WireSpanKind) -> jetty_vt::SpanKind {
 #[must_use]
 pub(crate) fn pattern_kind(kind: jetty_protocol::PatternKind) -> jetty_vt::PatternKind {
     match kind {
+        jetty_protocol::PatternKind::Literal => jetty_vt::PatternKind::Literal,
         jetty_protocol::PatternKind::Regex => jetty_vt::PatternKind::Regex,
-        _ => jetty_vt::PatternKind::Literal,
     }
 }
 
@@ -143,7 +141,7 @@ pub(crate) fn case_mode(case: jetty_protocol::CaseMode) -> jetty_vt::CaseMode {
     match case {
         jetty_protocol::CaseMode::Sensitive => jetty_vt::CaseMode::Sensitive,
         jetty_protocol::CaseMode::Insensitive => jetty_vt::CaseMode::Insensitive,
-        _ => jetty_vt::CaseMode::Smart,
+        jetty_protocol::CaseMode::Smart => jetty_vt::CaseMode::Smart,
     }
 }
 
@@ -152,7 +150,7 @@ pub(crate) fn case_mode(case: jetty_protocol::CaseMode) -> jetty_vt::CaseMode {
 pub(crate) fn direction(direction: jetty_protocol::Direction) -> jetty_vt::Direction {
     match direction {
         jetty_protocol::Direction::Forward => jetty_vt::Direction::Forward,
-        _ => jetty_vt::Direction::Backward,
+        jetty_protocol::Direction::Backward => jetty_vt::Direction::Backward,
     }
 }
 

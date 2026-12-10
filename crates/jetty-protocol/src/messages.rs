@@ -1,8 +1,8 @@
 //! Client and server messages, and the view types they carry.
 //!
 //! Ids and [`SplitDir`] mirror the `jetty-core` types so serde never enters the core crate;
-//! `From` conversions exist both ways. All public enums and structs are `#[non_exhaustive]`:
-//! match enums with a `_` arm, and build structs with `Default` plus field assignment.
+//! `From` conversions exist both ways. Both peers are built from this workspace, so the types are exhaustive: a
+//! match on a wire enum names every variant, and a new variant is a compile error wherever one is matched.
 
 mod client;
 mod ids;

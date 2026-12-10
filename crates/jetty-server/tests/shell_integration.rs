@@ -3,6 +3,8 @@
 //! notices for a re-run that found no prompt and a launch that failed.
 
 #![allow(clippy::expect_used)]
+// Tests fill wire structs from `Default` and set the fields a case needs.
+#![allow(clippy::field_reassign_with_default)]
 mod common;
 
 use std::sync::Arc;

@@ -9,7 +9,6 @@ use serde::{Deserialize, Serialize};
 
 /// Messages from client to server.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[non_exhaustive]
 pub enum ClientMsg {
     /// First message: protocol version and client build.
     Hello {

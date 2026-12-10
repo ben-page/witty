@@ -1,5 +1,7 @@
 //! The non-GUI protocol client: a socket, a reader thread that acknowledges every update at once, and the
 //! [`Waiter`] fed by that thread.
+// A match on a wire enum names every variant, so a new variant is a compile error here (#198).
+#![deny(clippy::wildcard_enum_match_arm)]
 
 use std::io;
 use std::path::Path;
@@ -67,7 +69,36 @@ impl Client {
         let mut reader = FrameReader::new(SharedStream(Arc::clone(&stream)));
         match reader.read_msg::<ServerMsg>()? {
             Some(ServerMsg::Welcome { .. }) => {}
-            other => bail!("expected Welcome, got {other:?}"),
+            other @ (None
+            | Some(
+                ServerMsg::Incompatible { .. }
+                | ServerMsg::Workspace(_)
+                | ServerMsg::TermUpdate(_)
+                | ServerMsg::SelectedText { .. }
+                | ServerMsg::ClosedSessions(_)
+                | ServerMsg::ForegroundBusy { .. }
+                | ServerMsg::Notice { .. }
+                | ServerMsg::WindowClosed
+                | ServerMsg::OpenWindow { .. }
+                | ServerMsg::TabDropOffered { .. }
+                | ServerMsg::Workspaces(_)
+                | ServerMsg::RepoOffer { .. }
+                | ServerMsg::Activity { .. }
+                | ServerMsg::ActivityOutput { .. }
+                | ServerMsg::ConsentRequest(_)
+                | ServerMsg::TerminalNotification(_)
+                | ServerMsg::Overview(_)
+                | ServerMsg::Raise { .. }
+                | ServerMsg::OpenOverview { .. }
+                | ServerMsg::OverviewRequest(_)
+                | ServerMsg::Span { .. }
+                | ServerMsg::SearchResult { .. }
+                | ServerMsg::NeedsYou { .. }
+                | ServerMsg::SearchMatches { .. }
+                | ServerMsg::SizeReleased { .. }
+                | ServerMsg::HandedOff
+                | ServerMsg::Link { .. },
+            )) => bail!("expected Welcome, got {other:?}"),
         }
         send_on(&stream, &write_lock, &ClientMsg::Pace { refresh_hz: hz })?;
         let (tx, seen) = mpsc::channel();
@@ -97,7 +128,7 @@ fn active_terms(ws: &WorkspaceView) -> Vec<u64> {
             .iter()
             .filter_map(|n| match n {
                 LayoutNode::Leaf(t) => Some(t.0),
-                _ => None,
+                LayoutNode::Split { .. } => None,
             })
             .collect()
     })
@@ -122,7 +153,33 @@ fn read_loop(
                 Seen::Update(Box::new(u))
             }
             ServerMsg::Workspace(w) => Seen::Workspace(active_terms(&w), w.tabs.len()),
-            _ => continue,
+            // The bench watches only its screens and its workspace.
+            ServerMsg::Welcome { .. }
+            | ServerMsg::Incompatible { .. }
+            | ServerMsg::SelectedText { .. }
+            | ServerMsg::ClosedSessions(_)
+            | ServerMsg::ForegroundBusy { .. }
+            | ServerMsg::Notice { .. }
+            | ServerMsg::WindowClosed
+            | ServerMsg::OpenWindow { .. }
+            | ServerMsg::TabDropOffered { .. }
+            | ServerMsg::Workspaces(_)
+            | ServerMsg::RepoOffer { .. }
+            | ServerMsg::Activity { .. }
+            | ServerMsg::ActivityOutput { .. }
+            | ServerMsg::ConsentRequest(_)
+            | ServerMsg::TerminalNotification(_)
+            | ServerMsg::Overview(_)
+            | ServerMsg::Raise { .. }
+            | ServerMsg::OpenOverview { .. }
+            | ServerMsg::OverviewRequest(_)
+            | ServerMsg::Span { .. }
+            | ServerMsg::SearchResult { .. }
+            | ServerMsg::NeedsYou { .. }
+            | ServerMsg::SearchMatches { .. }
+            | ServerMsg::SizeReleased { .. }
+            | ServerMsg::HandedOff
+            | ServerMsg::Link { .. } => continue,
         };
         // The run may have finished and stopped listening; keep acking anyway.
         let _ = tx.send(seen);

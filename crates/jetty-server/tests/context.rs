@@ -4,6 +4,8 @@
 //! answers in workspace views.
 
 #![allow(clippy::expect_used)]
+// Tests fill wire structs from `Default` and set the fields a case needs.
+#![allow(clippy::field_reassign_with_default)]
 mod common;
 
 use std::collections::HashMap;

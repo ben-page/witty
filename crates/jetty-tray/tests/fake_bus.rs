@@ -4,6 +4,8 @@
 //! app name and the item's `Id` are checked end to end.
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
+// Tests fill wire structs from `Default` and set the fields a case needs.
+#![allow(clippy::field_reassign_with_default)]
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;

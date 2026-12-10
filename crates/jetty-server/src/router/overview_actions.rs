@@ -4,6 +4,8 @@
 //! a window, attention, row actions resolved by id rather than by the
 //! requester's workspace, reopening a closed session, and what the tray
 //! helper found on the desktop.
+// A match on a wire enum names every variant, so a new variant is a compile error here (#198).
+#![deny(clippy::wildcard_enum_match_arm)]
 
 use jetty_core::{Attention, Launch, SessionId, TerminalId, WindowId, WorkspaceId};
 use jetty_protocol::{AttentionView, ClientMsg, DesktopServicesView, OverviewRequest, ServerMsg};
@@ -11,18 +13,73 @@ use jetty_protocol::{AttentionView, ClientMsg, DesktopServicesView, OverviewRequ
 use super::{Router, now_unix};
 
 /// Whether `msg` is a row action: it names its tab or terminal by id, so it
-/// applies wherever that tab or terminal is ([`Router::row_action`]).
+/// applies wherever that tab or terminal is ([`Router::row_action`]). It names every
+/// variant, so a new one is classified here.
 pub(super) fn is_row_action(msg: &ClientMsg) -> bool {
-    matches!(
-        msg,
+    match msg {
         ClientMsg::RenameTab { .. }
-            | ClientMsg::CloseTab { .. }
-            | ClientMsg::CloseTerminal { .. }
-            | ClientMsg::MoveTabToNewWindow { .. }
-            | ClientMsg::MoveTabToWorkspace { .. }
-            | ClientMsg::MoveTerminalToWorkspace { .. }
-            | ClientMsg::MoveTerminalToNewWindow { .. }
-    )
+        | ClientMsg::CloseTab { .. }
+        | ClientMsg::CloseTerminal { .. }
+        | ClientMsg::MoveTabToNewWindow { .. }
+        | ClientMsg::MoveTabToWorkspace { .. }
+        | ClientMsg::MoveTerminalToWorkspace { .. }
+        | ClientMsg::MoveTerminalToNewWindow { .. } => true,
+        ClientMsg::Hello { .. }
+        | ClientMsg::Pace { .. }
+        | ClientMsg::FrameDone { .. }
+        | ClientMsg::Input { .. }
+        | ClientMsg::Paste { .. }
+        | ClientMsg::Resize { .. }
+        | ClientMsg::Scroll { .. }
+        | ClientMsg::ScrollToBottom { .. }
+        | ClientMsg::Mouse { .. }
+        | ClientMsg::SelectText { .. }
+        | ClientMsg::NewTab { .. }
+        | ClientMsg::Split { .. }
+        | ClientMsg::Focus { .. }
+        | ClientMsg::SelectTab { .. }
+        | ClientMsg::MoveTab { .. }
+        | ClientMsg::ReopenClosed { .. }
+        | ClientMsg::QuitAll
+        | ClientMsg::Detach
+        | ClientMsg::SetRatio { .. }
+        | ClientMsg::Attach { .. }
+        | ClientMsg::DropTabOutside { .. }
+        | ClientMsg::ClaimDroppedTab { .. }
+        | ClientMsg::ToggleScratch
+        | ClientMsg::PromoteScratch
+        | ClientMsg::SelectTextAbs { .. }
+        | ClientMsg::Launch { .. }
+        | ClientMsg::SetPrefs(_)
+        | ClientMsg::SwitchWorkspace { .. }
+        | ClientMsg::RenameWorkspace { .. }
+        | ClientMsg::MarkSeen { .. }
+        | ClientMsg::ActivityOutput { .. }
+        | ClientMsg::Consent { .. }
+        | ClientMsg::SubscribeOverview { .. }
+        | ClientMsg::Preview { .. }
+        | ClientMsg::Reveal { .. }
+        | ClientMsg::SetAttention { .. }
+        | ClientMsg::WindowFocused { .. }
+        | ClientMsg::ShowOverview { .. }
+        | ClientMsg::DesktopServices { .. }
+        | ClientMsg::Key { .. }
+        | ClientMsg::Text { .. }
+        | ClientMsg::FocusReport { .. }
+        | ClientMsg::SelectRange { .. }
+        | ClientMsg::Span { .. }
+        | ClientMsg::Search { .. }
+        | ClientMsg::SearchVisible { .. }
+        | ClientMsg::ScrollTo { .. }
+        | ClientMsg::ScrollToOffset { .. }
+        | ClientMsg::MarkAllSeen
+        | ClientMsg::PromotePane { .. }
+        | ClientMsg::EndWorkspace { .. }
+        | ClientMsg::ReleasePreviewSize { .. }
+        | ClientMsg::RaiseWorkspace { .. }
+        | ClientMsg::AnswerHeld { .. }
+        | ClientMsg::LinkAt { .. } => false,
+    }
 }
 
 impl Router {
@@ -87,14 +144,12 @@ impl Router {
         }
     }
 
-    /// Sets how much terminal `t` may interrupt the user. A value from a
-    /// newer protocol is ignored.
+    /// Sets how much terminal `t` may interrupt the user.
     pub(super) fn set_attention(&mut self, t: TerminalId, attention: AttentionView) {
         let a = match attention {
             AttentionView::Normal => Attention::Normal,
             AttentionView::Muted => Attention::Muted,
             AttentionView::Watched => Attention::Watched,
-            _ => return,
         };
         let fx = self.model.set_attention(t, a);
         self.apply(fx);
@@ -105,6 +160,9 @@ impl Router {
     /// is then delivered to `w` ([`deliver`](Self::deliver)); "Move Tab to
     /// New Window" tells `w` to open the window. An unknown id changes
     /// nothing.
+    // Picks out its own variants: callers pass only what `is_row_action` accepts, and that match names every
+    // variant.
+    #[allow(clippy::wildcard_enum_match_arm)]
     pub(super) fn row_action(&mut self, w: WindowId, msg: ClientMsg) {
         let now = now_unix();
         let fx = match msg {

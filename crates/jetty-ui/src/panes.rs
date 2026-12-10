@@ -256,7 +256,7 @@ impl RatioOverrides {
                     .into_iter()
                     .filter_map(|s| match l.nodes.get(s.node) {
                         Some(LayoutNode::Split { ratio, .. }) => Some(((s.a, s.b), *ratio)),
-                        _ => None,
+                        Some(LayoutNode::Leaf(_)) | None => None,
                     })
             })
             .collect();
@@ -404,7 +404,7 @@ mod tests {
     fn ratio_at(v: &LayoutView, node: usize) -> f32 {
         match v.nodes[node] {
             LayoutNode::Split { ratio, .. } => ratio,
-            _ => panic!("node {node} is not a split"),
+            LayoutNode::Leaf(_) => panic!("node {node} is not a split"),
         }
     }
 

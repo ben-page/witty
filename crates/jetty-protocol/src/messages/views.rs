@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 
 /// A tab, as shown to clients.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
-#[non_exhaustive]
 pub struct TabView {
     /// Tab id.
     pub id: TabId,
@@ -21,7 +20,6 @@ pub struct TabView {
 
 /// A workspace, as shown to clients. Sent in full on every change.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
-#[non_exhaustive]
 pub struct WorkspaceView {
     /// Workspace id.
     pub id: WorkspaceId,
@@ -43,7 +41,6 @@ pub struct WorkspaceView {
 
 /// A terminal's branch, as shown to clients.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub enum BranchView {
     /// Not known (unborn, or not read yet).
     #[default]
@@ -56,7 +53,6 @@ pub enum BranchView {
 
 /// The git context of a terminal's folder.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub struct ContextView {
     /// The repository id: its common git directory (at most 4096 bytes).
     pub repo: String,
@@ -71,7 +67,6 @@ pub struct ContextView {
 
 /// A terminal, as shown to clients.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub struct TerminalView {
     /// Terminal id.
     pub id: TerminalId,
@@ -94,7 +89,6 @@ pub struct TerminalView {
 
 /// One workspace in the list of every workspace.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub struct WorkspaceSummary {
     /// Workspace id.
     pub id: WorkspaceId,
@@ -111,7 +105,6 @@ pub struct WorkspaceSummary {
 
 /// How a window shows its workspaces (mirrors the client setting).
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub enum WindowModeView {
     /// One workspace per window.
     #[default]
@@ -138,7 +131,6 @@ impl WindowModeView {
 
 /// A window's workspace preferences.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub struct ClientPrefs {
     /// How the window shows workspaces.
     pub window_mode: WindowModeView,
@@ -151,7 +143,6 @@ pub struct ClientPrefs {
 
 /// Where a moved tab or terminal goes.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum WorkspaceTarget {
     /// This workspace.
     Existing(WorkspaceId),
@@ -164,7 +155,6 @@ pub enum WorkspaceTarget {
 /// A terminal's or tab's status, from quiet to loud (the server picks a
 /// tab's as its loudest terminal's).
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub enum StatusView {
     /// Nothing to report.
     #[default]
@@ -185,7 +175,6 @@ pub enum StatusView {
 
 /// The agent running in a terminal.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub struct AgentView {
     /// Adapter id (at most 64 bytes).
     pub adapter: String,
@@ -199,7 +188,6 @@ pub struct AgentView {
 
 /// How an activity entry ended.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub enum EntryStateView {
     /// Still running.
     #[default]
@@ -217,7 +205,6 @@ pub enum EntryStateView {
 
 /// One command in a terminal's activity log.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub struct ActivityEntryView {
     /// Entry id, unique within its terminal.
     pub id: u64,
@@ -237,7 +224,6 @@ pub struct ActivityEntryView {
 
 /// A request to add a Jetty hook to an agent's global settings.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub struct ConsentView {
     /// Adapter id (at most 64 bytes).
     pub adapter: String,
@@ -251,7 +237,6 @@ pub struct ConsentView {
 
 /// The user's answer to a [`ConsentView`].
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub enum ConsentChoice {
     /// Write the addition.
     #[default]
@@ -264,7 +249,6 @@ pub enum ConsentChoice {
 
 /// Which escape sequence carried a notification.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub enum NotifySourceView {
     /// `OSC 9`.
     #[default]
@@ -277,7 +261,6 @@ pub enum NotifySourceView {
 
 /// A notification's urgency, when the program gave one.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub enum UrgencyView {
     /// Low.
     Low,
@@ -290,7 +273,6 @@ pub enum UrgencyView {
 
 /// When a notification should show, when the program gave one.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub enum OccasionView {
     /// Always.
     #[default]
@@ -303,7 +285,6 @@ pub enum OccasionView {
 
 /// A desktop notification a terminal asked for. One per event, never merged.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub struct NotificationView {
     /// The terminal that asked.
     pub term: TerminalId,
@@ -321,7 +302,6 @@ pub struct NotificationView {
 
 /// A workspace's scratch terminal.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub struct ScratchView {
     /// The scratch terminal.
     pub term: TerminalId,
@@ -331,7 +311,6 @@ pub struct ScratchView {
 
 /// How much a terminal may interrupt the user.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub enum AttentionView {
     /// Notifies by the configured rules.
     #[default]
@@ -344,7 +323,6 @@ pub enum AttentionView {
 
 /// Which desktop services the tray helper found.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub struct DesktopServicesView {
     /// Whether a tray helper has reported yet.
     pub checked: bool,
@@ -356,7 +334,6 @@ pub struct DesktopServicesView {
 
 /// One terminal in the Overview.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub struct OverviewTerminal {
     /// The terminal as every window sees it: id, context, status, status message and agent.
     pub view: TerminalView,
@@ -374,7 +351,6 @@ pub struct OverviewTerminal {
 
 /// One tab in the Overview.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub struct OverviewTab {
     /// Tab id.
     pub id: TabId,
@@ -388,7 +364,6 @@ pub struct OverviewTab {
 
 /// One workspace in the Overview.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub struct OverviewWorkspace {
     /// Workspace id.
     pub id: WorkspaceId,
@@ -408,7 +383,6 @@ pub struct OverviewWorkspace {
 
 /// Every workspace with its tabs and terminals, for the Overview and the tray.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub struct OverviewView {
     /// All workspaces, shown and detached.
     pub workspaces: Vec<OverviewWorkspace>,
@@ -418,7 +392,6 @@ pub struct OverviewView {
 
 /// A recently closed session.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub struct SessionView {
     /// Session id.
     pub id: SessionId,
@@ -437,7 +410,6 @@ pub struct SessionView {
 
 /// A link under a position: the text it covers and what it names.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct LinkView {
     /// The text the link covers, in text order, both ends of each included (at most `MAX_LINK_RANGES`). An OSC 8
     /// link with an `id` may cover several runs; a detected link covers one, which may wrap across rows.
@@ -457,7 +429,6 @@ impl LinkView {
 /// What a link names, resolved by the server. Only `Url` and `File` open; the refused kinds are shown but never
 /// opened. Every string is at most `MAX_LINK_BYTES` bytes.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum LinkTargetView {
     /// An `http` or `https` URL.
     Url(String),

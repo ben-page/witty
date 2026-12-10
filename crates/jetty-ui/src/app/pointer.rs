@@ -408,7 +408,7 @@ impl ClientApp {
         let wanted = match mode {
             Some(MouseMode::Drag) => button != NO_BUTTON,
             Some(MouseMode::Motion) => true,
-            _ => false,
+            Some(MouseMode::Off | MouseMode::Click) | None => false,
         };
         if !wanted || (held.is_none() && keymods.shift) {
             return;

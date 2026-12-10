@@ -10,6 +10,8 @@
 //! loop's thread when the user turns the setting on, so the loop may block for that call. Notification ids come
 //! back from the worker over a channel. The
 //! [`Launcher`] and the [`ConfigWriter`] run on the loop's thread: they only spawn a process or replace a file.
+// A match on a wire enum names every variant, so a new variant is a compile error here (#198).
+#![deny(clippy::wildcard_enum_match_arm)]
 
 mod follow;
 mod servers;
@@ -537,7 +539,31 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
                 tracing::info!("the server closed the tray's connection");
                 return Next::Stop(Ended::ServerClosed);
             }
-            _ => {}
+            // The handshake (`connect_tray`) takes `Welcome` and `Incompatible`; the rest are a window's, and the tray
+            // shows none of them.
+            ServerMsg::Welcome { .. }
+            | ServerMsg::Incompatible { .. }
+            | ServerMsg::Workspace(_)
+            | ServerMsg::TermUpdate(_)
+            | ServerMsg::SelectedText { .. }
+            | ServerMsg::ClosedSessions(_)
+            | ServerMsg::ForegroundBusy { .. }
+            | ServerMsg::Notice { .. }
+            | ServerMsg::TabDropOffered { .. }
+            | ServerMsg::Workspaces(_)
+            | ServerMsg::RepoOffer { .. }
+            | ServerMsg::Activity { .. }
+            | ServerMsg::ActivityOutput { .. }
+            | ServerMsg::ConsentRequest(_)
+            | ServerMsg::Raise { .. }
+            | ServerMsg::OverviewRequest(_)
+            | ServerMsg::Span { .. }
+            | ServerMsg::SearchResult { .. }
+            | ServerMsg::NeedsYou { .. }
+            | ServerMsg::SearchMatches { .. }
+            | ServerMsg::SizeReleased { .. }
+            | ServerMsg::HandedOff
+            | ServerMsg::Link { .. } => {}
         }
         Next::Continue
     }

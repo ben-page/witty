@@ -139,8 +139,8 @@ impl Palette {
         match c {
             Color::Indexed(i) => self.indexed(i),
             Color::Rgb(r, g, b) => Rgb(r, g, b),
-            _ if fg => self.foreground,
-            _ => self.background,
+            Color::Default if fg => self.foreground,
+            Color::Default => self.background,
         }
     }
 

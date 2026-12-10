@@ -59,6 +59,8 @@
 //! `scripts/latency-split.sh`), logged whatever `JETTY_LOG` says. That target
 //! reaches the log only then. A server this window starts inherits the
 //! variable.
+// Some builders still fill a wire struct from `Default` field by field (#198's last bullet).
+#![allow(clippy::field_reassign_with_default)]
 
 use std::ffi::OsStr;
 use std::fs::File;

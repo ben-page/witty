@@ -15,6 +15,8 @@
 //! Both halves share one [`Transport`] (`&self` methods), which is what lets
 //! a send go out while the reader is blocked waiting: with a single `&mut`
 //! transport, a send would have to wait for the reader's timeout slice.
+// A match on a wire enum names every variant, so a new variant is a compile error here (#198).
+#![deny(clippy::wildcard_enum_match_arm)]
 
 use std::io::{self, Read};
 use std::path::Path;
@@ -474,7 +476,31 @@ fn handle(
             shared.end_with(ConnState::HandedOff);
             Next::Stop
         }
-        other => {
+        // The rest go to the UI (`app/session.rs` dispatches them).
+        other @ (ServerMsg::Workspace(_)
+        | ServerMsg::TermUpdate(_)
+        | ServerMsg::SelectedText { .. }
+        | ServerMsg::ClosedSessions(_)
+        | ServerMsg::ForegroundBusy { .. }
+        | ServerMsg::Notice { .. }
+        | ServerMsg::OpenWindow { .. }
+        | ServerMsg::TabDropOffered { .. }
+        | ServerMsg::Workspaces(_)
+        | ServerMsg::RepoOffer { .. }
+        | ServerMsg::Activity { .. }
+        | ServerMsg::ActivityOutput { .. }
+        | ServerMsg::ConsentRequest(_)
+        | ServerMsg::TerminalNotification(_)
+        | ServerMsg::Overview(_)
+        | ServerMsg::Raise { .. }
+        | ServerMsg::OpenOverview { .. }
+        | ServerMsg::OverviewRequest(_)
+        | ServerMsg::Span { .. }
+        | ServerMsg::SearchResult { .. }
+        | ServerMsg::NeedsYou { .. }
+        | ServerMsg::SearchMatches { .. }
+        | ServerMsg::SizeReleased { .. }
+        | ServerMsg::Link { .. }) => {
             if incoming.send(other).is_err() {
                 return Next::Stop;
             }

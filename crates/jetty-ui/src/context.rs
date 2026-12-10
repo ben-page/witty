@@ -46,7 +46,7 @@ pub fn branch_label(b: &BranchView) -> Option<String> {
             "@{}",
             id.chars().take(DETACHED_HEX).collect::<String>()
         )),
-        _ => None,
+        BranchView::Unknown => None,
     }
 }
 

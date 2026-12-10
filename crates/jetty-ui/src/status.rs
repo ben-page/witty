@@ -48,7 +48,7 @@ pub fn marker(s: StatusView) -> Option<Marker> {
             true,
             "New output",
         ),
-        _ => return None,
+        StatusView::Idle => return None,
     };
     Some(Marker {
         color,

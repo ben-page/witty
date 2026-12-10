@@ -33,7 +33,6 @@ pub mod flags {
 
 /// A cell colour.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
-#[non_exhaustive]
 pub enum Color {
     /// The terminal's default foreground or background.
     #[default]
@@ -46,7 +45,6 @@ pub enum Color {
 
 /// Colours and attribute flags of a cell. See [`flags`].
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
-#[non_exhaustive]
 pub struct Style {
     /// Foreground colour.
     pub fg: Color,
@@ -58,7 +56,6 @@ pub struct Style {
 
 /// A maximal sequence of cells sharing one style.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
-#[non_exhaustive]
 pub struct Run {
     /// Style of every cell in the run.
     pub style: Style,
@@ -68,7 +65,6 @@ pub struct Run {
 
 /// One screen row, as runs.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
-#[non_exhaustive]
 pub struct EncodedRow {
     /// Row index within the viewport.
     pub index: u16,

@@ -515,7 +515,7 @@ pub(super) fn shows_in_tab(ws: &WorkspaceView, t: TerminalId) -> bool {
 pub(super) fn tab_terms(tab: &TabView) -> impl Iterator<Item = TerminalId> + '_ {
     tab.layout.nodes.iter().filter_map(|n| match n {
         LayoutNode::Leaf(t) => Some(*t),
-        _ => None,
+        LayoutNode::Split { .. } => None,
     })
 }
 

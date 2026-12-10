@@ -4,6 +4,8 @@
 //! After the handshake two threads serve the socket: `jetty-tray-read` validates each server message and queues
 //! it (unbounded, so the server never sees a slow reader and never drops the tray for it), and `jetty-tray-write`
 //! writes what the service queues.
+// A match on a wire enum names every variant, so a new variant is a compile error here (#198).
+#![deny(clippy::wildcard_enum_match_arm)]
 
 use std::io::Read;
 use std::sync::Arc;
@@ -110,7 +112,32 @@ pub fn connect_tray(stream: Stream) -> Result<TrayConnection, TrayError> {
                 server_proto,
             });
         }
-        _ => {
+        ServerMsg::Workspace(_)
+        | ServerMsg::TermUpdate(_)
+        | ServerMsg::SelectedText { .. }
+        | ServerMsg::ClosedSessions(_)
+        | ServerMsg::ForegroundBusy { .. }
+        | ServerMsg::Notice { .. }
+        | ServerMsg::WindowClosed
+        | ServerMsg::OpenWindow { .. }
+        | ServerMsg::TabDropOffered { .. }
+        | ServerMsg::Workspaces(_)
+        | ServerMsg::RepoOffer { .. }
+        | ServerMsg::Activity { .. }
+        | ServerMsg::ActivityOutput { .. }
+        | ServerMsg::ConsentRequest(_)
+        | ServerMsg::TerminalNotification(_)
+        | ServerMsg::Overview(_)
+        | ServerMsg::Raise { .. }
+        | ServerMsg::OpenOverview { .. }
+        | ServerMsg::OverviewRequest(_)
+        | ServerMsg::Span { .. }
+        | ServerMsg::SearchResult { .. }
+        | ServerMsg::NeedsYou { .. }
+        | ServerMsg::SearchMatches { .. }
+        | ServerMsg::SizeReleased { .. }
+        | ServerMsg::HandedOff
+        | ServerMsg::Link { .. } => {
             return Err(TrayError::Handshake(
                 "the server did not start with Welcome",
             ));
@@ -149,6 +176,8 @@ const HUNG_UP: &str = "the server hung up";
 
 /// A handshake I/O error: the server hanging up (end of stream, a reset, a broken pipe) or staying silent is a
 /// failed handshake; anything else is an I/O error.
+// `ErrorKind` is std's and `#[non_exhaustive]`: it cannot be matched without a catch-all.
+#[allow(clippy::wildcard_enum_match_arm)]
 fn handshake_error(e: std::io::Error) -> TrayError {
     use std::io::ErrorKind;
     match e.kind() {

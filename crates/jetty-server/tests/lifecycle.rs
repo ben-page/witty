@@ -1,4 +1,6 @@
 //! Recently closed, reopening, quitting and server exit.
+// Tests fill wire structs from `Default` and set the fields a case needs.
+#![allow(clippy::field_reassign_with_default)]
 
 mod common;
 
