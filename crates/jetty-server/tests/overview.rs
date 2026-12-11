@@ -17,11 +17,9 @@
 #![allow(clippy::field_reassign_with_default)]
 mod common;
 
-use std::time::Duration;
-
 use common::{
-    ClientOptions, LIVENESS, QUIET, TestClient, TestServer, active_terms, attach, attach_with,
-    echo_and_wait, flush, hello, leaves, set_mode, subscribe_and_sync,
+    ClientOptions, LIVENESS, TestClient, TestServer, active_terms, attach, attach_with, flush,
+    hello, leaves, set_mode, subscribe_and_sync,
 };
 use jetty_platform::set_read_timeout;
 use jetty_protocol::{
@@ -30,12 +28,45 @@ use jetty_protocol::{
     SplitDir, StatusView, TerminalId, WindowModeView, WireText, WorkspaceId, WorkspaceView,
     write_msg,
 };
-use jetty_server::{HelperEnd, HelperExit, LiveSettings};
+use jetty_pty::testing::{ScriptedSpawner, TerminalScript};
+use jetty_server::{HelperEnd, HelperExit, LiveSettings, ServerConfig};
 
-/// Longer than the status poll (500 ms), so a poll has run.
-const PAST_POLL: Duration = Duration::from_millis(1200);
 /// A program notification titled "Build" with the body "done".
-const NOTIFY: &str = r"printf '\033]777;notify;Build;done\007'";
+const NOTIFY: &[u8] = b"\x1b]777;notify;Build;done\x07";
+/// A program setting its title to "after-notify".
+const AFTER_NOTIFY: &[u8] = b"\x1b]2;after-notify\x07";
+
+/// Terminal `t`'s script.
+fn script(spawner: &ScriptedSpawner, t: u64) -> TerminalScript {
+    spawner
+        .terminal(jetty_core::TerminalId::from(t))
+        .expect("a scripted terminal")
+}
+
+/// What the server wrote to terminal `t` since the last look.
+fn written(spawner: &ScriptedSpawner, t: u64) -> String {
+    String::from_utf8(script(spawner, t).take_written()).expect("utf-8 input")
+}
+
+/// Types `line` into terminal `t` through `c` and checks that the terminal got it, and nothing else since the
+/// last look.
+fn type_reaches(c: &mut TestClient, spawner: &ScriptedSpawner, t: u64, line: &str) {
+    c.type_str(t, line);
+    c.sync();
+    assert_eq!(written(spawner, t), line, "input to terminal {t}");
+}
+
+/// Prints `tag` in terminal `t` and waits until `c` shows it. A session pushes its terminals in the order they
+/// changed, so every update `c` was due before the print has arrived by then.
+fn print_and_wait(c: &mut TestClient, spawner: &ScriptedSpawner, t: u64, tag: &str) {
+    script(spawner, t).output(tag.as_bytes());
+    c.wait_screen(t, tag);
+}
+
+/// Terminal `t`'s status in a workspace view.
+fn status_of(w: &WorkspaceView, t: u64) -> Option<StatusView> {
+    w.terminals.iter().find(|v| v.id.0 == t).map(|v| v.status)
+}
 
 /// Every terminal in the Overview (tabs only).
 fn terminals(v: &OverviewView) -> impl Iterator<Item = &OverviewTerminal> {
@@ -109,7 +140,7 @@ fn has_tab_titled(v: &OverviewView, title: &str) -> bool {
 
 #[test]
 fn subscribed_window_sees_every_workspace() {
-    let server = TestServer::start();
+    let (server, _) = TestServer::scripted();
     let (mut a, _) = attach(&server);
     let (mut b, _) = attach(&server);
     let a_ws = a.workspace.as_ref().expect("view").id;
@@ -136,7 +167,7 @@ fn subscribed_window_sees_every_workspace() {
         title: Some(jetty_protocol::WireName::cut("renamed")),
     });
     a.wait_workspace(|w| w.tabs[0].title == "renamed");
-    a.drain_quiet(QUIET);
+    a.sync();
     assert!(
         !a.overview
             .as_ref()
@@ -147,7 +178,7 @@ fn subscribed_window_sees_every_workspace() {
 
 #[test]
 fn empty_window_and_tray_do_not_keep_the_server_alive() {
-    let mut server = TestServer::start();
+    let (mut server, _) = TestServer::scripted();
     let (real, _) = attach(&server);
     let mut empty = attach_with(&server, AttachTo::Overview);
     let mut tray = attach_with(&server, AttachTo::Tray);
@@ -164,7 +195,7 @@ fn empty_window_and_tray_do_not_keep_the_server_alive() {
 
 #[test]
 fn looking_follows_window_focus_and_active_tab() {
-    let server = TestServer::start();
+    let (server, _) = TestServer::scripted();
     let (mut a, t1) = attach(&server);
     // Watched from the tray: a window's own Overview covers its panes (#128).
     let mut tray = attach_with(&server, AttachTo::Tray);
@@ -196,7 +227,7 @@ fn looking_follows_window_focus_and_active_tab() {
 fn views_are_coalesced() {
     const TABS: usize = 16;
     const RENAMES: usize = 50;
-    let server = TestServer::start();
+    let (server, _) = TestServer::scripted();
     let (mut a, _) = attach(&server);
     for _ in 1..TABS {
         a.send(&ClientMsg::NewTab { cwd_from: None });
@@ -259,7 +290,7 @@ fn views_are_coalesced() {
 
 #[test]
 fn empty_window_commands_for_workspaces_are_ignored() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut a, t) = attach(&server);
     a.wait_until("first update", |c| c.size_of(t).is_some());
     let size = a.size_of(t);
@@ -281,21 +312,24 @@ fn empty_window_commands_for_workspaces_are_ignored() {
     let v = empty.overview.clone().expect("overview");
     assert_eq!(v.workspaces.len(), 1, "no workspace was made");
     assert_eq!(v.workspaces[0].tabs.len(), 1, "no tab was added");
-    a.drain_quiet(QUIET);
+    // `empty` is synced by the fresh Overview; a resize would show in the update that prints this.
+    a.sync();
+    print_and_wait(&mut a, &spawner, t, "after-commands");
     assert_eq!(a.workspace.as_ref().expect("view").tabs.len(), 1);
     assert_eq!(a.size_of(t), size, "not resized");
 }
 
 #[test]
 fn preview_streams_screen_and_typing_reaches_it() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut b, tb) = attach(&server);
     let (mut a, _) = attach(&server);
     a.send(&ClientMsg::SubscribeOverview { on: true });
     preview(&a, Some(tb));
     a.wait_until("the preview's first update", |c| c.size_of(tb).is_some());
 
-    a.type_str(tb, "echo preview-ok\r");
+    type_reaches(&mut a, &spawner, tb, "echo preview-ok\r");
+    script(&spawner, tb).output(b"preview-ok\r\n");
     a.wait_until("output on the preview", |c| has_line(c, tb, "preview-ok"));
     b.wait_until("output in the holder", |c| has_line(c, tb, "preview-ok"));
 
@@ -303,14 +337,15 @@ fn preview_streams_screen_and_typing_reaches_it() {
     let mut e = attach_with(&server, AttachTo::Overview);
     preview(&e, Some(tb));
     e.wait_until("the preview's first update", |c| c.size_of(tb).is_some());
-    e.type_str(tb, "echo empty-$((40+2))\r");
+    type_reaches(&mut e, &spawner, tb, "echo empty-$((40+2))\r");
+    script(&spawner, tb).output(b"empty-42\r\n");
     e.wait_screen(tb, "empty-42");
     b.wait_screen(tb, "empty-42");
 }
 
 #[test]
 fn input_to_a_terminal_neither_shown_nor_previewed_is_dropped() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut b, tb) = attach(&server);
     let (mut a, ta) = attach(&server);
     let intrude = |c: &TestClient, tag: &str| {
@@ -329,30 +364,31 @@ fn input_to_a_terminal_neither_shown_nor_previewed_is_dropped() {
     preview(&a, Some(tb));
     preview(&a, None);
     intrude(&a, "stopped");
-    // The router handles a connection's messages in order: once `a`'s own
-    // terminal echoes, its input above was handled.
-    echo_and_wait(&mut a, ta, "a-sync");
+    // The router handles a connection's messages in order: once `a` is
+    // synced, its input above was handled.
+    a.sync();
 
-    // An empty window previewing another terminal.
-    let e = attach_with(&server, AttachTo::Overview);
+    // An empty window previewing another terminal, whose typing reaches that one.
+    let mut e = attach_with(&server, AttachTo::Overview);
     preview(&e, Some(ta));
     intrude(&e, "observer");
-    e.type_str(ta, "echo e-sync-$((40+2))\r");
-    a.wait_screen(ta, "e-sync-42");
+    type_reaches(&mut e, &spawner, ta, "echo e-sync-$((40+2))\r");
 
-    // Sent after all of that, so an intruder's line would print first.
-    echo_and_wait(&mut b, tb, "owner");
-    let screen = b.screen_text(tb);
+    // Sent after all of that, so an intruder's line would be written first.
+    b.type_str(tb, "echo owner-$((40+2))\r");
+    b.sync();
+    let input = written(&spawner, tb);
     for tag in ["window", "stopped", "observer"] {
         assert!(
-            !screen.contains(&format!("{tag}-42")),
-            "{tag} typed:\n{screen}"
+            !input.contains(&format!("{tag}-$((40+2))")),
+            "{tag} typed:\n{input}"
         );
         assert!(
-            !screen.contains(&format!("{tag}-paste-42")),
-            "{tag} pasted:\n{screen}"
+            !input.contains(&format!("{tag}-paste-$((40+2))")),
+            "{tag} pasted:\n{input}"
         );
     }
+    assert_eq!(input, "echo owner-$((40+2))\r");
 }
 
 /// Types `s` into terminal `t` as key events, the way the client types; `\r` is Enter.
@@ -374,8 +410,8 @@ fn key_str(c: &TestClient, t: u64, s: &str) {
 
 #[test]
 fn key_events_and_text_reach_a_previewed_terminal_only() {
-    let server = TestServer::start();
-    let (mut b, tb) = attach(&server);
+    let (server, spawner) = TestServer::scripted();
+    let (_b, tb) = attach(&server);
     let (mut a, _) = attach(&server);
     let text = |c: &TestClient, s: &str| {
         c.send(&ClientMsg::Text {
@@ -393,14 +429,23 @@ fn key_events_and_text_reach_a_previewed_terminal_only() {
     preview(&a, Some(tb));
     a.wait_until("the preview's first update", |c| c.size_of(tb).is_some());
     key_str(&a, tb, "echo keys-in-$((40+2))\r");
-    b.wait_screen(tb, "keys-in-42");
+    a.sync();
+    let mut input = written(&spawner, tb);
+    assert!(input.contains("echo keys-in-$((40+2))\r"), "{input:?}");
     text(&a, "echo text-in-$((40+2))");
-    b.wait_screen(tb, "text-in-42");
+    a.sync();
+    input += &written(&spawner, tb);
+    assert!(input.contains("echo text-in-$((40+2))\r"), "{input:?}");
 
-    // `a` sent the dropped input first, so it would have printed first.
-    let screen = b.screen_text(tb);
-    assert!(!screen.contains("keys-out-42"), "keys typed:\n{screen}");
-    assert!(!screen.contains("text-out-42"), "text typed:\n{screen}");
+    // `a` sent the dropped input first, so it would have been written first.
+    assert!(
+        !input.contains("keys-out-$((40+2))"),
+        "keys typed:\n{input}"
+    );
+    assert!(
+        !input.contains("text-out-$((40+2))"),
+        "text typed:\n{input}"
+    );
 }
 
 /// The size a preview resizes to in these tests: not a window's default.
@@ -447,7 +492,7 @@ fn held(server: &TestServer) -> (TestClient, TestClient, u64) {
 
 #[test]
 fn a_preview_resize_reaches_the_terminal() {
-    let server = TestServer::start();
+    let (server, _) = TestServer::scripted();
     let (mut b, tb) = attach(&server);
     b.wait_until("first update", |c| c.size_of(tb).is_some());
     assert_ne!(b.size_of(tb), Some(BIG), "the test's size is the default");
@@ -460,7 +505,7 @@ fn a_preview_resize_reaches_the_terminal() {
 
 #[test]
 fn releasing_tells_the_owner() {
-    let server = TestServer::start();
+    let (server, _) = TestServer::scripted();
     let (mut a, mut b, tb) = held(&server);
     release(&a, tb);
     b.wait_until("SizeReleased", |c| !c.size_released.is_empty());
@@ -472,7 +517,7 @@ fn releasing_tells_the_owner() {
 
 #[test]
 fn moving_the_preview_releases() {
-    let server = TestServer::start();
+    let (server, _) = TestServer::scripted();
     let (mut a, mut b, tb) = held(&server);
     let ta = active_terms(a.workspace.as_ref().expect("view"))[0];
     preview(&a, Some(ta));
@@ -485,7 +530,7 @@ fn moving_the_preview_releases() {
 
 #[test]
 fn disconnecting_releases() {
-    let server = TestServer::start();
+    let (server, _) = TestServer::scripted();
     let (a, mut b, tb) = held(&server);
     a.disconnect();
     b.wait_until("SizeReleased", |c| !c.size_released.is_empty());
@@ -495,7 +540,7 @@ fn disconnecting_releases() {
 
 #[test]
 fn closing_the_holders_window_releases() {
-    let server = TestServer::start();
+    let (server, _) = TestServer::scripted();
     let (mut a, mut b, tb) = held(&server);
     a.send(&ClientMsg::EndWorkspace {
         workspace: ws_of(&a),
@@ -508,7 +553,7 @@ fn closing_the_holders_window_releases() {
 
 #[test]
 fn a_release_from_a_former_holder_is_ignored() {
-    let server = TestServer::start();
+    let (server, _) = TestServer::scripted();
     let (mut a, mut b, tb) = held(&server);
     let (mut c, _) = attach(&server);
     preview_shown(&mut c, tb);
@@ -529,7 +574,7 @@ fn a_release_from_a_former_holder_is_ignored() {
 
 #[test]
 fn hold_follows_the_owner_at_release() {
-    let server = TestServer::start();
+    let (server, _) = TestServer::scripted();
     let (mut b, tb) = attach_two_tabs(&server);
     let (mut a, _) = attach(&server);
     hold(&mut a, tb);
@@ -553,11 +598,11 @@ fn hold_follows_the_owner_at_release() {
 
 #[test]
 fn exited_terminal_clears_its_hold() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut b, tb) = attach_two_tabs(&server);
     let (mut a, _) = attach(&server);
     hold(&mut a, tb);
-    b.type_str(tb, "exit\n");
+    script(&spawner, tb).exit(Some(0));
     b.wait_workspace(|w| w.tabs.len() == 1);
     release(&a, tb);
     flush(&mut a);
@@ -568,7 +613,7 @@ fn exited_terminal_clears_its_hold() {
 
 #[test]
 fn a_detached_terminal_resizes_and_releases_quietly() {
-    let server = TestServer::start();
+    let (server, _) = TestServer::scripted();
     let (_, t) = detached_workspace(&server);
     let (mut a, _) = attach(&server);
     hold(&mut a, t);
@@ -579,7 +624,7 @@ fn a_detached_terminal_resizes_and_releases_quietly() {
 
 #[test]
 fn an_empty_window_preview_resizes_releases_and_leaves() {
-    let server = TestServer::start();
+    let (server, _) = TestServer::scripted();
     let (mut b, tb) = attach(&server);
     let mut e = attach_with(&server, AttachTo::Overview);
     preview(&e, Some(tb));
@@ -599,9 +644,12 @@ fn an_empty_window_preview_resizes_releases_and_leaves() {
 
 #[test]
 fn a_resize_of_a_terminal_not_previewed_is_still_dropped() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut b, tb) = attach(&server);
-    b.type_str(tb, "seq 1 300\n");
+    let lines: Vec<u8> = (1..=300)
+        .flat_map(|i| format!("{i}\r\n").into_bytes())
+        .collect();
+    script(&spawner, tb).output(&lines);
     b.wait_until("the last line", |c| has_line(c, tb, "300"));
     let size = b.size_of(tb).expect("first update");
     let (mut a, _) = attach(&server);
@@ -622,9 +670,9 @@ fn a_resize_of_a_terminal_not_previewed_is_still_dropped() {
 
 #[test]
 fn a_previewed_terminal_stays_visible_when_its_window_looks_away() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut b, tb) = attach(&server);
-    let (mut a, _) = attach(&server);
+    let (mut a, ta) = attach(&server);
     a.send(&ClientMsg::SubscribeOverview { on: true });
     preview(&a, Some(tb));
     a.wait_until("the preview's first update", |c| c.size_of(tb).is_some());
@@ -632,9 +680,14 @@ fn a_previewed_terminal_stays_visible_when_its_window_looks_away() {
     b.send(&ClientMsg::NewTab { cwd_from: None });
     b.wait_workspace(|w| w.tabs.len() == 2 && w.active_tab == 1);
 
-    a.type_str(tb, "echo seen-$((40+2))\r");
+    script(&spawner, tb).output(b"seen-42\r\n");
     a.wait_screen(tb, "seen-42");
-    b.drain_quiet(PAST_POLL);
+    // `a`'s own pane is not looked at while its Overview is open (#128), so
+    // its output becomes New output at a poll. A poll samples every terminal
+    // at once: the one that shows it has sampled `tb`'s output too.
+    script(&spawner, ta).output(b"later\r\n");
+    a.wait_workspace(|w| status_of(w, ta) == Some(StatusView::NewOutput));
+    b.sync();
     let tab0 = |c: &TestClient| c.workspace.as_ref().expect("view").tabs[0].status;
     assert_eq!(
         tab0(&b),
@@ -645,15 +698,15 @@ fn a_previewed_terminal_stays_visible_when_its_window_looks_away() {
     // Without the preview the same output is new.
     preview(&a, None);
     subscribe_and_sync(&mut a);
-    b.type_str(tb, "echo unseen-$((40+2))\r");
+    script(&spawner, tb).output(b"unseen-42\r\n");
     b.wait_until("new output", |c| tab0(c) == StatusView::NewOutput);
 }
 
 #[test]
 fn reveal_raises_the_other_window_with_the_token() {
-    let server = TestServer::start();
+    let (server, _) = TestServer::scripted();
     let (mut b, tb) = attach_two_tabs(&server);
-    let (mut a, ta) = attach(&server);
+    let (mut a, _) = attach(&server);
     a.send(&ClientMsg::Reveal {
         term: TerminalId::from(tb),
         activation_token: Some(jetty_protocol::WireToken::try_new("tok").expect("a valid token")),
@@ -662,14 +715,13 @@ fn reveal_raises_the_other_window_with_the_token() {
     let ws = b.workspace.as_ref().expect("view");
     assert_eq!(ws.active_tab, 0, "the view came before the Raise");
     assert_eq!(b.raises, [Some("tok".to_owned())]);
-    echo_and_wait(&mut a, ta, "after");
-    a.drain_quiet(QUIET);
+    a.sync();
     assert!(a.raises.is_empty(), "the requester is not raised");
 }
 
 #[test]
 fn reveal_in_own_window_raises_nothing() {
-    let server = TestServer::start();
+    let (server, _) = TestServer::scripted();
     let (mut a, ta) = attach_two_tabs(&server);
     let (mut b, _) = attach(&server);
     a.send(&ClientMsg::Reveal {
@@ -677,9 +729,8 @@ fn reveal_in_own_window_raises_nothing() {
         activation_token: Some(jetty_protocol::WireToken::try_new("tok").expect("a valid token")),
     });
     a.wait_workspace(|w| w.active_tab == 0);
-    echo_and_wait(&mut a, ta, "after");
-    a.drain_quiet(QUIET);
-    b.drain_quiet(QUIET);
+    a.sync();
+    b.sync();
     assert!(a.raises.is_empty() && b.raises.is_empty());
     assert!(a.opened.is_empty() && a.notices.is_empty());
 }
@@ -710,7 +761,7 @@ fn attach_split_focused_second(server: &TestServer) -> (TestClient, u64, u64) {
 
 #[test]
 fn raise_workspace_raises_its_window_and_changes_nothing_in_it() {
-    let server = TestServer::start();
+    let (server, _) = TestServer::scripted();
     let (mut b, _, b2) = attach_split_focused_second(&server);
     let ws_b = ws_of(&b);
     let raise = |token: &str| ClientMsg::RaiseWorkspace {
@@ -719,7 +770,7 @@ fn raise_workspace_raises_its_window_and_changes_nothing_in_it() {
             jetty_protocol::WireToken::try_new(token.to_owned()).expect("a valid token"),
         ),
     };
-    let (mut a, ta) = attach(&server);
+    let (mut a, _) = attach(&server);
     let unchanged = |c: &TestClient| {
         let ws = c.workspace.as_ref().expect("view");
         (ws.active_tab, ws.tabs[0].focused)
@@ -730,8 +781,7 @@ fn raise_workspace_raises_its_window_and_changes_nothing_in_it() {
     b.wait_for("Raise", |_, m| matches!(m, ServerMsg::Raise { .. }));
     assert_eq!(b.raises, [Some("tok".to_owned())]);
     assert_eq!(unchanged(&b), (0, TerminalId::from(b2)), "its focus moved");
-    echo_and_wait(&mut a, ta, "after");
-    a.drain_quiet(QUIET);
+    a.sync();
     assert!(a.raises.is_empty(), "the requester is not raised");
 
     // From a window with no workspace: the same.
@@ -743,14 +793,14 @@ fn raise_workspace_raises_its_window_and_changes_nothing_in_it() {
 
     // Its own window: nothing.
     b.send(&raise("tok-b"));
-    b.drain_quiet(QUIET);
+    b.sync();
     assert_eq!(b.raises.len(), 2, "{:?}", b.raises);
     assert!(b.opened.is_empty() && b.notices.is_empty());
 }
 
 #[test]
 fn raise_workspace_of_a_detached_workspace_opens_it_as_reveal_does() {
-    let server = TestServer::start();
+    let (server, _) = TestServer::scripted();
     // Before the detached one: a plain attach takes a detached workspace.
     let (mut a, _) = attach(&server);
     let (d, _) = detached_workspace(&server);
@@ -764,7 +814,7 @@ fn raise_workspace_of_a_detached_workspace_opens_it_as_reveal_does() {
 
 #[test]
 fn reveal_of_a_detached_terminal_asks_the_requester_to_open_it() {
-    let server = TestServer::start();
+    let (server, _) = TestServer::scripted();
     // Before the detached one: a plain attach takes a detached workspace.
     let (mut a, _) = attach(&server);
     let (d, td) = detached_workspace(&server);
@@ -804,7 +854,7 @@ fn reveal_of_a_detached_terminal_asks_the_requester_to_open_it() {
 
 #[test]
 fn empty_window_attaches_a_chosen_workspace() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     // Before the detached one: a plain attach takes a detached workspace.
     let (a, _) = attach(&server);
     let (d, td) = detached_workspace(&server);
@@ -817,7 +867,7 @@ fn empty_window_attaches_a_chosen_workspace() {
     });
     e.wait_workspace(|w| w.id == d);
     // It is a window now: it types into its own terminal.
-    echo_and_wait(&mut e, td, "attached");
+    type_reaches(&mut e, &spawner, td, "echo attached-$((40+2))\r");
 
     // Workspaces shown in a window are refused: it stays empty.
     let mut e2 = attach_with(&server, AttachTo::Overview);
@@ -847,7 +897,7 @@ fn empty_window_attaches_a_chosen_workspace() {
 
 #[test]
 fn show_overview_goes_to_the_last_focused_window_or_back() {
-    let server = TestServer::start();
+    let (server, _) = TestServer::scripted();
     let _keep = detached_workspace(&server);
     let mut tray = attach_with(&server, AttachTo::Tray);
     tray.send(&ClientMsg::ShowOverview {
@@ -878,20 +928,21 @@ fn show_overview_goes_to_the_last_focused_window_or_back() {
     b.wait_until("OverviewRequest", |c| !c.overview_requests.is_empty());
     assert_eq!(b.raises, [Some("tok".to_owned())], "raised first");
     assert_eq!(b.overview_requests, [OverviewRequest::ConfirmQuitAll]);
-    a.drain_quiet(QUIET);
+    tray.sync();
+    a.sync();
     assert!(a.raises.is_empty() && a.overview_requests.is_empty());
     assert_eq!(tray.open_overviews.len(), 1);
 }
 
 #[test]
 fn program_notification_reaches_the_tray() {
-    let server = TestServer::start();
-    let (a, ta) = attach(&server);
+    let (server, spawner) = TestServer::scripted();
+    let (_a, ta) = attach(&server);
     let mut tray = attach_with(&server, AttachTo::Tray);
     tray.wait_overview(|v| v.workspaces.len() == 1);
-    a.type_str(ta, &format!("{NOTIFY}\r"));
+    script(&spawner, ta).output(NOTIFY);
     tray.wait_until("a notification", |c| !c.notifications.is_empty());
-    tray.drain_quiet(QUIET);
+    tray.sync();
     assert_eq!(tray.notifications.len(), 1, "{:?}", tray.notifications);
     let n = &tray.notifications[0];
     assert_eq!(n.term.0, ta);
@@ -900,29 +951,17 @@ fn program_notification_reaches_the_tray() {
     assert_eq!(n.source, NotifySourceView::Osc777);
 }
 
-/// Types into `t` a line that waits for `go` to exist, then prints `then`.
-fn when_file(c: &TestClient, t: u64, go: &std::path::Path, then: &str) {
-    let go = go.to_str().expect("utf-8 path");
-    c.type_str(
-        t,
-        &format!("while [ ! -e '{go}' ]; do sleep 0.05; done; {then}\r"),
-    );
-}
-
 #[test]
 fn program_notification_of_a_detached_terminal_reaches_the_tray() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let go = dir.path().join("go");
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut a, ta) = attach(&server);
     let id = ws_of(&a);
     let mut tray = attach_with(&server, AttachTo::Tray);
-    when_file(&a, ta, &go, NOTIFY);
     a.send(&ClientMsg::Detach);
     a.wait_eof();
     tray.wait_overview(|v| is_detached(v, id));
 
-    std::fs::write(&go, b"").expect("go");
+    script(&spawner, ta).output(NOTIFY);
     tray.wait_until("a notification", |c| !c.notifications.is_empty());
     let n = &tray.notifications[0];
     assert_eq!(n.term.0, ta);
@@ -932,53 +971,48 @@ fn program_notification_of_a_detached_terminal_reaches_the_tray() {
 
 #[test]
 fn program_notification_without_a_tray_is_dropped_quietly() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let go = dir.path().join("go");
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut a, ta) = attach(&server);
     let id = ws_of(&a);
     let (mut b, _) = attach(&server);
     b.send(&ClientMsg::SubscribeOverview { on: true });
-    // The title after the notification proves it was handled.
-    when_file(
-        &a,
-        ta,
-        &go,
-        &format!(r"{NOTIFY}; printf '\033]2;after-notify\007'"),
-    );
     a.send(&ClientMsg::Detach);
     a.wait_eof();
     b.wait_overview(|v| is_detached(v, id));
 
-    std::fs::write(&go, b"").expect("go");
+    // The title after the notification proves it was handled.
+    let s = script(&spawner, ta);
+    s.output(NOTIFY);
+    s.output(AFTER_NOTIFY);
     b.wait_overview(|v| terminal(v, ta).is_some_and(|t| t.title == "after-notify"));
-    b.drain_quiet(QUIET);
+    b.sync();
     assert!(!b.eof && !b.window_closed, "the window stays connected");
     assert!(b.notifications.is_empty(), "{:?}", b.notifications);
     // Nothing was held for a tray that comes later.
     let mut tray = attach_with(&server, AttachTo::Tray);
     tray.wait_overview(|v| v.workspaces.len() == 2);
-    tray.drain_quiet(QUIET);
+    tray.sync();
     assert!(tray.notifications.is_empty(), "{:?}", tray.notifications);
 }
 
 #[test]
 fn program_notification_flood_is_capped_for_the_tray() {
-    let server = TestServer::start();
-    let (mut a, ta) = attach(&server);
+    let (server, spawner) = TestServer::scripted();
+    let (_a, ta) = attach(&server);
     let mut tray = attach_with(&server, AttachTo::Tray);
     tray.wait_overview(|v| v.workspaces.len() == 1);
-    let burst = format!("i=0; while [ $i -lt 20 ]; do {NOTIFY}; i=$((i+1)); done");
-    a.type_str(ta, &format!("{burst}; echo burst-$((40+2))\r"));
-    a.wait_screen(ta, "burst-42");
+    let s = script(&spawner, ta);
+    for _ in 0..20 {
+        s.output(NOTIFY);
+    }
     tray.wait_until("ten notifications", |c| c.notifications.len() >= 10);
-    tray.drain_quiet(PAST_POLL);
+    tray.sync();
     assert_eq!(tray.notifications.len(), 10);
 }
 
 #[test]
 fn desktop_hint_is_one_notice_and_is_held_without_a_window() {
-    let server = TestServer::start();
+    let (server, _) = TestServer::scripted();
     let _keep = detached_workspace(&server);
     let mut tray = attach_with(&server, AttachTo::Tray);
     tray.send(&ClientMsg::DesktopServices {
@@ -993,8 +1027,8 @@ fn desktop_hint_is_one_notice_and_is_held_without_a_window() {
     let (mut a, ta) = attach(&server);
     a.wait_until("the hint", |c| !c.notices.is_empty());
     let (mut b, _) = attach(&server);
-    b.drain_quiet(QUIET);
-    a.drain_quiet(QUIET);
+    b.sync();
+    a.sync();
     assert_eq!(a.notices, ["Install a tray host"]);
     assert!(b.notices.is_empty(), "{:?}", b.notices);
 
@@ -1009,13 +1043,14 @@ fn desktop_hint_is_one_notice_and_is_held_without_a_window() {
         )),
     });
     a.wait_until("the second hint", |c| c.notices.len() == 2);
-    b.drain_quiet(QUIET);
+    tray.sync();
+    b.sync();
     assert!(b.notices.is_empty(), "{:?}", b.notices);
 }
 
 #[test]
 fn attention_is_in_the_view() {
-    let server = TestServer::start();
+    let (server, _) = TestServer::scripted();
     let (mut a, ta) = attach(&server);
     a.send(&ClientMsg::SubscribeOverview { on: true });
     a.send(&ClientMsg::SetAttention {
@@ -1033,7 +1068,7 @@ fn attention_is_in_the_view() {
 
 #[test]
 fn row_actions_act_by_id() {
-    let server = TestServer::start();
+    let (server, _) = TestServer::scripted();
     let (mut a, _) = attach(&server);
     for _ in 0..4 {
         a.send(&ClientMsg::NewTab { cwd_from: None });
@@ -1094,7 +1129,7 @@ fn row_actions_act_by_id() {
 
 #[test]
 fn quit_all_from_an_empty_window_ends_everything() {
-    let mut server = TestServer::start();
+    let (mut server, _) = TestServer::scripted();
     let (mut a, _) = attach(&server);
     let mut e = attach_with(&server, AttachTo::Overview);
     e.wait_overview(|v| v.workspaces.len() == 1);
@@ -1107,7 +1142,7 @@ fn quit_all_from_an_empty_window_ends_everything() {
 
 #[test]
 fn empty_window_can_end_a_workspace() {
-    let server = TestServer::start();
+    let (server, _) = TestServer::scripted();
     let (_a, _) = attach(&server);
     let (d, _) = detached_workspace(&server);
     let mut e = attach_with(&server, AttachTo::Overview);
@@ -1119,51 +1154,50 @@ fn empty_window_can_end_a_workspace() {
 
 #[test]
 fn end_workspace_from_the_tray_is_ignored() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut a, ta) = attach(&server);
     let mut tray = attach_with(&server, AttachTo::Tray);
     tray.send(&ClientMsg::EndWorkspace {
         workspace: ws_of(&a),
     });
     tray.sync();
-    echo_and_wait(&mut a, ta, "alive");
+    type_reaches(&mut a, &spawner, ta, "echo alive-$((40+2))\r");
     assert!(!a.window_closed && !a.eof);
 }
 
 #[test]
 fn quit_all_from_the_tray_is_ignored() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut a, ta) = attach(&server);
     let mut tray = attach_with(&server, AttachTo::Tray);
     tray.send(&ClientMsg::QuitAll);
     tray.sync();
-    echo_and_wait(&mut a, ta, "alive");
+    type_reaches(&mut a, &spawner, ta, "echo alive-$((40+2))\r");
     assert!(!a.window_closed && !a.eof);
 }
 
 #[test]
 fn mark_all_seen_from_the_tray_is_ignored() {
-    let server = TestServer::start();
-    let (mut a, four) = four_to_clear(&server);
+    let (server, spawner) = TestServer::scripted();
+    let (mut a, four) = four_to_clear(&server, &spawner);
     let mut tray = attach_with(&server, AttachTo::Tray);
     tray.wait_overview(|v| {
         four.iter()
             .all(|t| status_in(v, *t) != Some(StatusView::Idle))
     });
     tray.send(&ClientMsg::MarkAllSeen);
+    // A Clear all applies at once: its Overview would come before the `Synced`.
     tray.sync();
-    // Past a status poll, so a Clear all would show.
-    tray.drain_quiet(PAST_POLL);
     let v = tray.overview.clone().expect("overview");
     for t in four {
         assert_ne!(status_in(&v, t), Some(StatusView::Idle), "{t} cleared");
     }
-    echo_and_wait(&mut a, four[0], "alive");
+    type_reaches(&mut a, &spawner, four[0], "echo alive-$((40+2))\r");
 }
 
 #[test]
 fn detach_from_an_observer_closes_it() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut a, ta) = attach(&server);
     for to in [AttachTo::Overview, AttachTo::Tray] {
         let mut o = attach_with(&server, to);
@@ -1171,14 +1205,14 @@ fn detach_from_an_observer_closes_it() {
         o.send(&ClientMsg::Detach);
         o.wait_eof();
     }
-    echo_and_wait(&mut a, ta, "alive");
+    type_reaches(&mut a, &spawner, ta, "echo alive-$((40+2))\r");
 }
 
 #[test]
 fn a_slow_tray_gets_the_notification_before_the_overview_it_caused() {
     const TABS: usize = 32;
     const RENAMES: usize = 50;
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut a, ta) = attach(&server);
     for _ in 1..TABS {
         a.send(&ClientMsg::NewTab { cwd_from: None });
@@ -1225,8 +1259,9 @@ fn a_slow_tray_gets_the_notification_before_the_overview_it_caused() {
     a.wait_workspace(|w| w.tabs[0].title == last);
     // The notification, then a title: the view showing the title is caused
     // after the notification.
-    let title = r"printf '\033]2;after-notify\007'";
-    a.type_str(ta, &format!("{NOTIFY}; {title}\r"));
+    let s = script(&spawner, ta);
+    s.output(NOTIFY);
+    s.output(AFTER_NOTIFY);
     a.wait_overview(|v| terminal(v, ta).is_some_and(|t| t.title == "after-notify"));
 
     let mut notified = false;
@@ -1249,9 +1284,9 @@ fn a_slow_tray_gets_the_notification_before_the_overview_it_caused() {
 
 #[test]
 fn a_preview_of_a_terminal_that_ends_is_cleared() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut b, tb) = attach(&server);
-    let (mut a, _) = attach(&server);
+    let (mut a, ta) = attach(&server);
     a.send(&ClientMsg::SubscribeOverview { on: true });
     let updates = |c: &TestClient, t: u64| c.updates.get(&t).copied().unwrap_or(0);
 
@@ -1270,25 +1305,35 @@ fn a_preview_of_a_terminal_that_ends_is_cleared() {
                 term: TerminalId::from(t),
             });
         } else {
-            a.type_str(t, "exit\r");
+            type_reaches(&mut a, &spawner, t, "exit\r");
+            script(&spawner, t).exit(Some(0));
         }
         a.wait_overview(|v| terminal(v, t).is_none());
         let seen = updates(&a, t);
         a.type_str(t, "echo stale-$((40+2))\r");
         subscribe_and_sync(&mut a);
-        a.drain_quiet(QUIET);
+        // `a` streams its own terminal still: an update of `t` due before
+        // would arrive before this one.
+        print_and_wait(&mut a, &spawner, ta, &format!("{how}-marker"));
         assert_eq!(updates(&a, t), seen, "{how}: the preview still streams");
         assert!(!a.eof && !a.window_closed, "{how}");
     }
     // The preview works again afterwards, and nothing typed above reached
     // a live terminal.
     preview(&a, Some(tb));
-    echo_and_wait(&mut a, tb, "again");
-    assert!(!b.screen_text(tb).contains("stale-42"));
+    a.type_str(tb, "echo again-$((40+2))\r");
+    a.sync();
+    let input = written(&spawner, tb);
+    assert!(input.contains("echo again-$((40+2))"), "{input:?}");
+    script(&spawner, tb).output(b"again-42\r\n");
+    a.wait_screen(tb, "again-42");
+    assert!(!input.contains("stale-$((40+2))"), "{input:?}");
+    let own = written(&spawner, ta);
+    assert!(!own.contains("stale-$((40+2))"), "{own:?}");
 }
 
 /// A program report that its task is done (OSC 7501).
-const DONE: &str = r"printf '\033]7501;state=done\033\\'";
+const DONE: &[u8] = b"\x1b]7501;state=done\x1b\\";
 
 /// Terminal `t`'s status in the Overview.
 fn status_in(v: &OverviewView, t: u64) -> Option<StatusView> {
@@ -1298,32 +1343,31 @@ fn status_in(v: &OverviewView, t: u64) -> Option<StatusView> {
 /// Gives window `c` a second tab, then makes its first tab's terminal Done
 /// and the second tab's terminal New output (output while hidden); returns
 /// both, with the first tab active.
-fn done_and_new_output(c: &mut TestClient) -> (u64, u64) {
+fn done_and_new_output(c: &mut TestClient, spawner: &ScriptedSpawner) -> (u64, u64) {
     let done = active_terms(c.workspace.as_ref().expect("view"))[0];
     c.send(&ClientMsg::NewTab { cwd_from: None });
     let ws = c.wait_workspace(|w| w.tabs.len() == 2 && w.active_tab == 1);
     let new = active_terms(&ws)[0];
-    c.type_str(done, &format!("{DONE}\r"));
+    script(spawner, done).output(DONE);
     let first_tab = c.workspace.as_ref().expect("view").tabs[0].id;
     c.send(&ClientMsg::SelectTab { tab: first_tab });
     c.wait_workspace(|w| w.active_tab == 0);
-    c.type_str(new, "echo out-$((40+2))\r");
-    let status =
-        |w: &WorkspaceView, t: u64| w.terminals.iter().find(|v| v.id.0 == t).map(|v| v.status);
+    script(spawner, new).output(b"out-42\r\n");
     c.wait_workspace(|w| {
-        status(w, done) == Some(StatusView::Done) && status(w, new) == Some(StatusView::NewOutput)
+        status_of(w, done) == Some(StatusView::Done)
+            && status_of(w, new) == Some(StatusView::NewOutput)
     });
     (done, new)
 }
 
 /// Window `a` with a Done and a New output terminal, and a detached
 /// workspace with the same; returns `a` and the four terminals.
-fn four_to_clear(server: &TestServer) -> (TestClient, [u64; 4]) {
+fn four_to_clear(server: &TestServer, spawner: &ScriptedSpawner) -> (TestClient, [u64; 4]) {
     // `a` first: a window attaching later would take the detached workspace.
     let (mut a, _) = attach(server);
-    let (a1, a2) = done_and_new_output(&mut a);
+    let (a1, a2) = done_and_new_output(&mut a, spawner);
     let (mut b, _) = attach(server);
-    let (b1, b2) = done_and_new_output(&mut b);
+    let (b1, b2) = done_and_new_output(&mut b, spawner);
     b.send(&ClientMsg::Detach);
     b.wait_eof();
     (a, [a1, a2, b1, b2])
@@ -1331,8 +1375,8 @@ fn four_to_clear(server: &TestServer) -> (TestClient, [u64; 4]) {
 
 #[test]
 fn mark_all_seen_clears_every_workspace() {
-    let server = TestServer::start();
-    let (mut a, four) = four_to_clear(&server);
+    let (server, spawner) = TestServer::scripted();
+    let (mut a, four) = four_to_clear(&server, &spawner);
     a.send(&ClientMsg::SubscribeOverview { on: true });
     a.wait_overview(|v| {
         four.iter()
@@ -1348,8 +1392,8 @@ fn mark_all_seen_clears_every_workspace() {
 
 #[test]
 fn mark_all_seen_from_an_empty_window() {
-    let server = TestServer::start();
-    let (_a, four) = four_to_clear(&server);
+    let (server, spawner) = TestServer::scripted();
+    let (_a, four) = four_to_clear(&server, &spawner);
     let mut e = attach_with(&server, AttachTo::Overview);
     e.wait_overview(|v| {
         four.iter()
@@ -1377,8 +1421,7 @@ fn split_window_previewing_its_first(server: &TestServer) -> (TestClient, u64, u
     // Subscribes; its first view comes before the preview.
     subscribe_and_sync(&mut a);
     preview(&a, Some(t1));
-    // Waits for the state, not for a count: the shells' own output (a title,
-    // a prompt) publishes Overviews of their own, and one sent before the
+    // Waits for the state, not for a count: an Overview published before the
     // preview reached the server would satisfy a barrier on the count (#302).
     a.wait_overview(|v| looking(v) == [t1]);
     (a, t1, t2)
@@ -1386,17 +1429,17 @@ fn split_window_previewing_its_first(server: &TestServer) -> (TestClient, u64, u
 
 #[test]
 fn subscribed_window_panes_are_not_looked_at() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut a, t1, t2) = split_window_previewing_its_first(&server);
 
-    a.type_str(t2, "echo behind-$((40+2))\r");
+    script(&spawner, t2).output(b"behind-42\r\n");
     let v = a.wait_overview(|v| status_in(v, t2) == Some(StatusView::NewOutput));
     assert_eq!(looking(&v), [t1], "only the preview is looked at");
 }
 
 #[test]
 fn closing_the_overview_restores_looked_at() {
-    let server = TestServer::start();
+    let (server, _) = TestServer::scripted();
     let (a, t1, t2) = split_window_previewing_its_first(&server);
     let mut tray = attach_with(&server, AttachTo::Tray);
     tray.wait_overview(|v| looking(v) == [t1]);
@@ -1406,61 +1449,102 @@ fn closing_the_overview_restores_looked_at() {
     tray.wait_overview(|v| looking(v) == [t1, t2]);
 }
 
-/// Reads `c` until nothing arrives for `QUIET`, counting full updates of
-/// terminal `t`.
-fn full_updates_until_quiet(c: &mut TestClient, t: u64) -> usize {
+/// A `Sync` id that [`TestClient::sync`] never sends (its ids count up from 1).
+const COUNTING_SYNC: u64 = 1 << 40;
+
+/// Reads `c` until a message satisfies `done` (`what`, for a timeout), counting full updates of terminal `t`.
+fn full_updates_until(
+    c: &mut TestClient,
+    t: u64,
+    what: &str,
+    mut done: impl FnMut(&TestClient, &ServerMsg) -> bool,
+) -> usize {
     let mut n = 0;
-    while let Some(r) = c.next(QUIET) {
-        if matches!(&r.msg, ServerMsg::TermUpdate(u) if u.term.0 == t && u.full) {
+    c.wait_for(what, |c, m| {
+        if matches!(m, ServerMsg::TermUpdate(u) if u.term.0 == t && u.full) {
             n += 1;
         }
-    }
+        done(c, m)
+    });
     n
+}
+
+/// Counts the full updates of terminal `t` that reach `c` from now until `c` has synced and then shows `tag`
+/// printed in `marker`, a terminal `c`'s window shows. The `Sync` lets the router hand everything `c` sent
+/// before to its session; a stream that starts then is pushed before, or with, the print's update.
+fn full_updates_through(
+    c: &mut TestClient,
+    spawner: &ScriptedSpawner,
+    t: u64,
+    marker: u64,
+    tag: &str,
+) -> usize {
+    c.send(&ClientMsg::Sync { id: COUNTING_SYNC });
+    let synced = full_updates_until(
+        c,
+        t,
+        "Synced",
+        |_, m| matches!(m, ServerMsg::Synced { id } if *id == COUNTING_SYNC),
+    );
+    script(spawner, marker).output(tag.as_bytes());
+    synced + full_updates_until(c, t, tag, |c, _| c.screen_text(marker).contains(tag))
 }
 
 #[test]
 fn previewing_an_own_terminal_does_not_restream_it() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (_b, tb) = attach(&server);
     let (mut a, t1) = attach(&server);
     a.wait_until("first update", |c| c.size_of(t1).is_some());
     a.send(&ClientMsg::SubscribeOverview { on: true });
-    a.drain_quiet(QUIET);
+    a.sync();
 
     preview(&a, Some(t1));
     assert_eq!(
-        full_updates_until_quiet(&mut a, t1),
+        full_updates_through(&mut a, &spawner, t1, t1, "own"),
         0,
         "own terminal re-streamed"
     );
     // The count sees a stream starting: another window's terminal starts with one.
     preview(&a, Some(tb));
-    assert_eq!(full_updates_until_quiet(&mut a, tb), 1, "foreign preview");
+    assert_eq!(
+        full_updates_through(&mut a, &spawner, tb, t1, "foreign"),
+        1,
+        "foreign preview"
+    );
 }
 
 #[test]
 fn previewing_an_own_background_terminal_streams_it_until_closed() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut a, t) = attach_two_tabs(&server);
     let shown = active_terms(a.workspace.as_ref().expect("view"))[0];
+    a.wait_until("first update", |c| c.size_of(shown).is_some());
     a.send(&ClientMsg::SubscribeOverview { on: true });
-    a.drain_quiet(QUIET);
+    a.sync();
 
     // A terminal in the window's own background tab is not on its screen.
     preview(&a, Some(t));
-    assert_eq!(full_updates_until_quiet(&mut a, t), 1, "background preview");
+    assert_eq!(
+        full_updates_through(&mut a, &spawner, t, shown, "open"),
+        1,
+        "background preview"
+    );
 
     a.send(&ClientMsg::SubscribeOverview { on: false });
     preview(&a, None);
-    // Messages are handled in order: once the shown terminal echoes, the
-    // preview has stopped.
-    echo_and_wait(&mut a, shown, "closed");
+    // Messages are handled in order: once `a` is synced, the preview has
+    // stopped.
+    a.sync();
     let seen = a.updates.get(&t).copied().unwrap_or(0);
-    // Output in `t`, typed through another preview.
+    // Output in `t`, shown through another preview.
     let mut e = attach_with(&server, AttachTo::Overview);
     preview(&e, Some(t));
-    echo_and_wait(&mut e, t, "after");
-    a.drain_quiet(QUIET);
+    e.wait_until("the preview's first update", |c| c.size_of(t).is_some());
+    script(&spawner, t).output(b"after-42\r\n");
+    e.wait_screen(t, "after-42");
+    // An update of `t` due to `a` would arrive before this one.
+    print_and_wait(&mut a, &spawner, shown, "closed");
     assert_eq!(
         a.updates.get(&t).copied().unwrap_or(0),
         seen,
@@ -1486,7 +1570,7 @@ impl HelperServer {
             buses: bus_tx,
             fail: fail.clone(),
         };
-        let server = TestServer::start_with_config(|c| {
+        let (server, _) = TestServer::scripted_with(|c| {
             c.helper = Some(std::sync::Arc::new(fake));
         });
         Self {
@@ -1512,7 +1596,7 @@ impl HelperServer {
             buses: bus_tx,
             fail: fail.clone(),
         };
-        let (server, live) = TestServer::start_live(|c| {
+        let (server, live) = scripted_live(|c| {
             c.helper = Some(std::sync::Arc::new(fake));
             c.helper_wanted = wanted;
         });
@@ -1541,13 +1625,28 @@ impl HelperServer {
             .expect("a launch's address")
     }
 
-    /// No launch within [`QUIET`].
-    fn quiet(&self, why: &str) {
-        assert!(
-            self.launches.recv_timeout(QUIET).is_err(),
-            "launched: {why}"
-        );
+    /// No launch once each of `after` is synced: the router has handled everything they sent, and what reached
+    /// it before (a helper's end, a reload).
+    fn quiet(&self, after: &mut [&mut TestClient], why: &str) {
+        for c in after.iter_mut() {
+            c.sync();
+        }
+        assert!(self.launches.try_recv().is_err(), "launched: {why}");
     }
+}
+
+/// A server on scripted terminals whose settings follow the returned sender, configured by `tweak` first. The
+/// channel is a rendezvous: `send` returns once the router has taken the value, so what a test sends afterwards
+/// is handled under it.
+fn scripted_live(
+    tweak: impl FnOnce(&mut ServerConfig),
+) -> (TestServer, crossbeam_channel::Sender<LiveSettings>) {
+    let (tx, rx) = crossbeam_channel::bounded(0);
+    let (server, _) = TestServer::scripted_with(|c| {
+        tweak(c);
+        c.live = rx;
+    });
+    (server, tx)
 }
 
 fn crashed() -> HelperEnd {
@@ -1564,10 +1663,10 @@ fn a_running_helper_is_started_once() {
     let h = HelperServer::start();
     let (_w1, _) = attach(&h.server);
     let _running = h.launched("the first real window starts it");
-    let _empty = attach_with(&h.server, AttachTo::Overview);
-    let _tray = attach_with(&h.server, AttachTo::Tray);
-    let (_w2, _) = attach(&h.server);
-    h.quiet("one is running");
+    let mut empty = attach_with(&h.server, AttachTo::Overview);
+    let mut tray = attach_with(&h.server, AttachTo::Tray);
+    let (mut w2, _) = attach(&h.server);
+    h.quiet(&mut [&mut empty, &mut tray, &mut w2], "one is running");
 }
 
 /// A window with a workspace that sends `bus` as its session bus address.
@@ -1593,9 +1692,9 @@ fn a_windows_session_bus_reaches_the_helper_launch() {
     );
     // A second window on another bus does not restart it; the next launch uses the latest address, and a window
     // that sends none leaves it.
-    let _w2 = attach_on_bus(&h.server, Some("unix:path=/run/user/1001/bus"));
-    let _w3 = attach_on_bus(&h.server, None);
-    h.quiet("one is running");
+    let mut w2 = attach_on_bus(&h.server, Some("unix:path=/run/user/1001/bus"));
+    let mut w3 = attach_on_bus(&h.server, None);
+    h.quiet(&mut [&mut w2, &mut w3], "one is running");
     exit.ended(crashed());
     let _again = h.launched("restarted after the crash");
     assert_eq!(
@@ -1633,21 +1732,25 @@ const RENAMES: usize = 50;
 /// client's queue, and the receiver of its launches' exit reporters. The
 /// budget is above what a window that reads legitimately queues (an
 /// `Activity` message for each of its terminals, 64 bytes each, when its
-/// session lags) and below four of the notifications [`NOTIFY_THEN_TITLE`]
-/// sends, so only a connection that reads nothing crosses it. (A message
+/// session lags) and below four of the notifications [`notify_then_title`]
+/// prints, so only a connection that reads nothing crosses it. (A message
 /// budget of two is crossed by a window that is merely slow.)
-fn overflow_server() -> (TestServer, crossbeam_channel::Receiver<HelperExit>) {
+fn overflow_server() -> (
+    TestServer,
+    std::sync::Arc<ScriptedSpawner>,
+    crossbeam_channel::Receiver<HelperExit>,
+) {
     let (tx, launches) = crossbeam_channel::unbounded();
     let fake = common::FakeLauncher {
         launches: tx,
         buses: crossbeam_channel::unbounded().0,
         fail: std::sync::Arc::default(),
     };
-    let server = TestServer::start_with_config(|c| {
+    let (server, spawner) = TestServer::scripted_with(|c| {
         c.helper = Some(std::sync::Arc::new(fake));
         c.queue_budget.bytes = 8192;
     });
-    (server, launches)
+    (server, spawner, launches)
 }
 
 /// A title big enough that a few views fill a socket buffer.
@@ -1658,11 +1761,12 @@ fn big_title(i: usize) -> String {
 /// Eight program notifications with the longest body (about 2 KB each, the
 /// most the server keeps; ten a terminal are allowed in ten seconds), then a
 /// title change that follows them.
-const NOTIFY_THEN_TITLE: &str = concat!(
-    r"B=$(head -c 3000 /dev/zero | tr '\0' x); ",
-    r#"for i in 1 2 3 4 5 6 7 8; do printf '\033]777;notify;Build;%s\007' "$B"; done; "#,
-    r"printf '\033]2;after-notify\007'"
-);
+fn notify_then_title() -> Vec<u8> {
+    let notify = format!("\x1b]777;notify;Build;{}\x07", "x".repeat(3000));
+    let mut out = notify.repeat(8).into_bytes();
+    out.extend_from_slice(AFTER_NOTIFY);
+    out
+}
 
 /// A raw connection that has said hello and attached to `to`, with a read
 /// timeout: the test reads what it wants and then reads nothing, so the
@@ -1685,9 +1789,7 @@ fn raw_attach(server: &TestServer, to: AttachTo) -> jetty_platform::Stream {
 
 #[test]
 fn an_overflowing_tray_reaches_the_helper() {
-    let (dir, _) = common::canonical_tempdir();
-    let flag = dir.path().join("go");
-    let (server, launches) = overflow_server();
+    let (server, spawner, launches) = overflow_server();
     let (mut a, ta) = attach(&server);
     let exit = launches.recv_timeout(LIVENESS).expect("first launch");
     for _ in 1..TABS {
@@ -1718,20 +1820,13 @@ fn an_overflowing_tray_reaches_the_helper() {
     let last = big_title(RENAMES - 1);
     a.wait_workspace(|w| w.tabs.iter().all(|t| t.title == last));
 
-    // The terminal notifies once `go` exists, with no window to take them:
-    // only the tray's queue fills.
-    a.type_str(
-        ta,
-        &format!(
-            "until [ -e {} ]; do :; done; {NOTIFY_THEN_TITLE}\r",
-            flag.display()
-        ),
-    );
+    // The terminal notifies once its window has gone, with no window to take
+    // them: only the tray's queue fills.
     a.send(&ClientMsg::Detach);
     a.wait_eof();
     let mut e = attach_with(&server, AttachTo::Overview);
     e.wait_overview(|_| true);
-    std::fs::write(&flag, b"").expect("flag");
+    script(&spawner, ta).output(&notify_then_title());
     e.wait_overview(|v| terminal(v, ta).is_some_and(|t| t.title == "after-notify"));
 
     // The router handled the notifications before the title, so it has
@@ -1744,7 +1839,7 @@ fn an_overflowing_tray_reaches_the_helper() {
 
 #[test]
 fn an_overflowing_window_starts_no_helper() {
-    let (server, launches) = overflow_server();
+    let (server, spawner, launches) = overflow_server();
     // A window that reads up to a workspace of many tabs, then nothing:
     // big workspace views leave its session stuck writing.
     let stream = raw_attach(&server, AttachTo::Default);
@@ -1773,21 +1868,26 @@ fn an_overflowing_window_starts_no_helper() {
             write_msg(&mut &stream, &rename).expect("rename");
         }
     }
-    // The window now reads nothing. Its terminal notifies, which counts
-    // against its queue; a window that watches the Overview sees the title
-    // that follows, so the router has dropped the window by then.
-    let input = ClientMsg::Text {
-        term: TerminalId::from(ta),
-        text: common::typed(&format!("{NOTIFY_THEN_TITLE}\r")),
-    };
-    write_msg(&mut &stream, &input).expect("type");
+    // The window now reads nothing; the Overview shows once the router has
+    // handled every rename. Its terminal notifies, which counts against its
+    // queue; a window that watches the Overview sees the title that follows,
+    // so the router has dropped the window by then.
+    let last = big_title(RENAMES - 1);
     let mut e = attach_with(&server, AttachTo::Overview);
+    e.wait_overview(|v| {
+        v.workspaces
+            .iter()
+            .flat_map(|w| w.tabs.iter())
+            .all(|t| t.title == last)
+    });
+    script(&spawner, ta).output(&notify_then_title());
     e.wait_overview(|v| terminal(v, ta).is_some_and(|t| t.title == "after-notify"));
 
     // A window is not the tray: the helper ending cleanly is not a restart.
     exit.ended(HelperEnd::Exited);
+    e.sync();
     assert!(
-        launches.recv_timeout(QUIET).is_err(),
+        launches.try_recv().is_err(),
         "started again for a window that was dropped"
     );
 }
@@ -1796,8 +1896,8 @@ fn an_overflowing_window_starts_no_helper() {
 fn a_launch_that_failed_is_retried_by_the_next_window() {
     let h = HelperServer::start();
     h.fail.store(true, std::sync::atomic::Ordering::SeqCst);
-    let (_w1, _) = attach(&h.server);
-    h.quiet("the launch failed");
+    let (mut w1, _) = attach(&h.server);
+    h.quiet(&mut [&mut w1], "the launch failed");
     h.fail.store(false, std::sync::atomic::Ordering::SeqCst);
     let (_w2, _) = attach(&h.server);
     let _now = h.launched("the next window retries");
@@ -1806,7 +1906,7 @@ fn a_launch_that_failed_is_retried_by_the_next_window() {
 #[test]
 fn helper_goodbye_is_not_restarted() {
     let h = HelperServer::start();
-    let (_w, _) = attach(&h.server);
+    let (mut w, _) = attach(&h.server);
     let exit = h.launched("first");
     let mut tray = attach_with(&h.server, AttachTo::Tray);
     tray.wait_overview(|_| true);
@@ -1814,20 +1914,21 @@ fn helper_goodbye_is_not_restarted() {
     tray.wait_eof();
     drop(tray);
     exit.ended(HelperEnd::Exited);
-    h.quiet("said goodbye");
-    let (_w2, _) = attach(&h.server);
-    h.quiet("said goodbye, even for a new window");
+    h.quiet(&mut [&mut w], "said goodbye");
+    let (mut w2, _) = attach(&h.server);
+    h.quiet(&mut [&mut w2], "said goodbye, even for a new window");
 }
 
 /// What the test server starts with, and `helper_wanted` as given.
 fn live(helper_wanted: bool) -> LiveSettings {
+    let cfg = ServerConfig::for_tests();
     LiveSettings {
-        shell: vec!["/bin/sh".into()],
-        fallback_shells: Vec::new(),
-        scrollback: 1000,
-        kitty_keyboard: true,
-        shell_integration: true,
-        status: jetty_core::StatusThresholds::default(),
+        shell: cfg.shell,
+        fallback_shells: cfg.fallback_shells,
+        scrollback: cfg.scrollback,
+        kitty_keyboard: cfg.kitty_keyboard,
+        shell_integration: cfg.shell_integration,
+        status: cfg.status,
         helper_wanted,
     }
 }
@@ -1835,7 +1936,7 @@ fn live(helper_wanted: bool) -> LiveSettings {
 #[test]
 fn tray_off_then_on_restarts_the_helper_once() {
     let (h, settings) = HelperServer::start_live();
-    let (_w, _) = attach(&h.server);
+    let (mut w, _) = attach(&h.server);
     let exit = h.launched("first");
     let mut tray = attach_with(&h.server, AttachTo::Tray);
     tray.wait_overview(|_| true);
@@ -1843,19 +1944,19 @@ fn tray_off_then_on_restarts_the_helper_once() {
     tray.wait_eof();
     drop(tray);
     exit.ended(HelperEnd::Exited);
-    h.quiet("said goodbye");
+    h.quiet(&mut [&mut w], "said goodbye");
     settings.send(live(false)).expect("the router takes it");
-    h.quiet("off launches nothing");
+    h.quiet(&mut [&mut w], "off launches nothing");
     settings.send(live(true)).expect("the router takes it");
     let _again = h.launched("the file turned it back on");
     settings.send(live(true)).expect("the router takes it");
-    h.quiet("a second true with no goodbye in between");
+    h.quiet(&mut [&mut w], "a second true with no goodbye in between");
 }
 
 #[test]
 fn jetty_tray_0_wins() {
     // No launcher is configured (`JETTY_TRAY=0`): nothing launches, and the server goes on.
-    let (server, settings) = TestServer::start_live(|_| {});
+    let (server, settings) = scripted_live(|_| {});
     let (_w, _) = attach(&server);
     settings.send(live(true)).expect("the router takes it");
     let (_w2, _) = attach(&server);
@@ -1864,7 +1965,7 @@ fn jetty_tray_0_wins() {
 #[test]
 fn reloads_that_leave_it_on_do_not_restart_the_helper() {
     let (h, settings) = HelperServer::start_live_from(true);
-    let (_w, _) = attach(&h.server);
+    let (mut w, _) = attach(&h.server);
     let exit = h.launched("first");
     let mut tray = attach_with(&h.server, AttachTo::Tray);
     tray.wait_overview(|_| true);
@@ -1877,7 +1978,10 @@ fn reloads_that_leave_it_on_do_not_restart_the_helper() {
         s.scrollback = scrollback;
         settings.send(s).expect("the router takes it");
     }
-    h.quiet("an unrelated change is not the file turning it on");
+    h.quiet(
+        &mut [&mut w],
+        "an unrelated change is not the file turning it on",
+    );
 }
 
 #[test]
@@ -1896,7 +2000,9 @@ fn a_toggle_with_no_window_open_waits_for_the_next_window() {
     w.wait_eof();
     settings.send(live(false)).expect("the router takes it");
     settings.send(live(true)).expect("the router takes it");
-    h.quiet("no window is open");
+    // An empty window that names no session bus changes nothing for the helper.
+    let mut e = attach_with(&h.server, AttachTo::Overview);
+    h.quiet(&mut [&mut e], "no window is open");
     let (_w2, _) = attach(&h.server);
     let _now = h.launched("the next window starts it");
 }
