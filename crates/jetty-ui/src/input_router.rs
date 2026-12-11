@@ -102,13 +102,14 @@ impl KeyRouter {
 
     /// Routes one unit. A tagged press goes as its keypad key (shortcuts
     /// still match egui's key); a tagged bare text as Keypad `*`. `tagger`
-    /// gives the platform's modifiers. `bindings` are the configured
-    /// shortcuts; `profile_bindings` are the profiles' shortcuts (chord,
-    /// profile index), checked after `bindings`.
+    /// gives the platform's modifiers, and matches the text a press did not
+    /// type to Keypad `*`. `bindings` are the configured shortcuts;
+    /// `profile_bindings` are the profiles' shortcuts (chord, profile
+    /// index), checked after `bindings`.
     pub(crate) fn route(
         &mut self,
         unit: &KeyUnit<'_>,
-        tagger: &KeyTagger,
+        tagger: &mut KeyTagger,
         bindings: &[(Chord, Action)],
         profile_bindings: &[(Chord, usize)],
         out: &mut Vec<Routed>,
@@ -137,7 +138,7 @@ impl KeyRouter {
                         unit.tag.map_or(tagger.mods_now(), |t| Some(t.mods)),
                     )
                 };
-                self.route_press(
+                let untyped = self.route_press(
                     Press {
                         key: *key,
                         physical,
@@ -151,6 +152,13 @@ impl KeyRouter {
                     profile_bindings,
                     out,
                 );
+                // The text of a press of a key that types none (a repeat of
+                // Keypad Begin, which pairs as egui's Num5) is not the press's:
+                // it goes as a bare text.
+                if let Some(text) = untyped {
+                    let keypad = tagger.tag_text(text);
+                    self.route_text(text, keypad, tagger, out);
+                }
             }
             Event::Text(text) => self.route_text(text, unit.text_keypad, tagger, out),
             Event::Paste(text) => out.push(Routed::Paste(text.clone())),
@@ -199,19 +207,23 @@ impl KeyRouter {
     /// without Ctrl sends its text with it (too long for a key event: the
     /// text alone, so it types once); with no text it types nothing, unless
     /// Alt is held (the engine's chord). Any other press goes without text:
-    /// a Ctrl chord types nothing, even where the platform sends text.
-    fn route_press(
+    /// a Ctrl chord types nothing, even where the platform sends text; the
+    /// text of a key that types none (by the press it repeats) is returned,
+    /// untyped.
+    fn route_press<'t>(
         &mut self,
         press: Press,
-        text: Option<&str>,
+        text: Option<&'t str>,
         bindings: &[(Chord, Action)],
         profile_bindings: &[(Chord, usize)],
         out: &mut Vec<Routed>,
-    ) {
+    ) -> Option<&'t str> {
         let text = text.filter(|t| !t.is_empty());
         if let Some(shortcut) = shortcut(press, bindings, profile_bindings) {
             out.push(shortcut);
-        } else if types_text(press) && !press.mods.ctrl {
+        } else if press.mods.ctrl {
+            self.send_press(press, "", out);
+        } else if types_text(press) {
             match text {
                 Some(text) if text.len() <= MAX_KEY_TEXT => self.send_press(press, text, out),
                 Some(text) => out.push(Routed::Text(text.to_owned())),
@@ -220,7 +232,9 @@ impl KeyRouter {
             }
         } else {
             self.send_press(press, "", out);
+            return text;
         }
+        None
     }
 
     /// Bare text: Keypad `*` when its unit was tagged, else text.
@@ -507,7 +521,7 @@ mod tests {
     use super::*;
     use crate::input::key_event;
     use crate::key_tags::{FakeTap, KeypadTag};
-    use crate::key_units::{UnitAt, pair_keys, tag_bare_texts};
+    use crate::key_units::{UnitAt, covers, pair_keys, tag_bare_texts};
     use jetty_config::default_bindings;
     use jetty_platform::{KeyMods, KeypadKey};
     use jetty_protocol::KeyName;
@@ -773,7 +787,13 @@ mod tests {
                 ],
             ),
         ];
+        let mut other = Vec::new();
+        pair_keys(&[text("x")], &[], &mut other);
         for (why, events, units, routed) in cases {
+            let mut paired = Vec::new();
+            pair_keys(&events, &[], &mut paired);
+            assert!(covers(&paired, &events), "{why}");
+            assert!(!covers(&other, &events), "a shorter frame's units: {why}");
             assert_eq!(units_of(&events), units, "{why}");
             assert_eq!(run(&events), routed, "{why}");
         }
@@ -801,13 +821,13 @@ mod tests {
     }
 
     #[test]
-    fn plain_key_waits_for_its_text() {
+    fn a_plain_key_goes_with_its_text() {
         let got = run(&[key(Key::A, Modifiers::NONE), text("a")]);
         assert_eq!(got, vec![sent(KeyCode::Char('a'), 0, KeyKind::Press, "a")]);
     }
 
     #[test]
-    fn a_press_without_text_goes_at_frame_end() {
+    fn a_text_key_without_text_goes_only_with_alt() {
         // A text key that got no text types nothing (#220): no press, and so
         // no release.
         let got = run(&[
@@ -904,7 +924,7 @@ mod tests {
         let mut out = Vec::new();
         r.route(
             &KeyUnit::lone(&key(Key::ArrowUp, Modifiers::NONE)),
-            &KeyTagger::default(),
+            &mut KeyTagger::default(),
             &b,
             &[],
             &mut out,
@@ -919,7 +939,7 @@ mod tests {
         let mut out = Vec::new();
         r.route(
             &KeyUnit::lone(&key(Key::C, Modifiers::CTRL)),
-            &KeyTagger::default(),
+            &mut KeyTagger::default(),
             &b,
             &[],
             &mut out,
@@ -1010,9 +1030,9 @@ mod tests {
     }
 
     #[test]
-    fn a_shortcut_flushes_the_waiting_press_first() {
+    fn a_press_without_text_before_a_shortcut_goes_only_with_alt() {
         let ctrl_shift = Modifiers::CTRL | Modifiers::SHIFT;
-        // The waiting press got no text, so it types nothing (#220).
+        // The press got no text, so it types nothing (#220).
         let got = run(&[key(Key::A, Modifiers::NONE), key(Key::T, ctrl_shift)]);
         assert_eq!(got, vec![Routed::Action(Action::NewTab)]);
         // An Alt press without text goes before the shortcut.
@@ -1052,16 +1072,16 @@ mod tests {
     }
 
     #[test]
-    fn a_shortcut_swallows_its_text() {
+    fn a_shortcut_takes_its_text() {
         // Some platforms send a text event alongside a modified key (egui-winit
-        // notes this for Ctrl chords); the shortcut must swallow it.
+        // notes this for Ctrl chords); it goes with the shortcut's press.
         let ctrl_shift = Modifiers::CTRL | Modifiers::SHIFT;
         let got = run(&[key(Key::T, ctrl_shift), text("T")]);
         assert_eq!(got, vec![Routed::Action(Action::NewTab)]);
     }
 
     #[test]
-    fn suppression_ends_at_the_next_key() {
+    fn the_next_press_takes_its_own_text() {
         let got = run(&[
             key(Key::Enter, Modifiers::NONE),
             key(Key::B, Modifiers::NONE),
@@ -1077,7 +1097,7 @@ mod tests {
     }
 
     #[test]
-    fn suppression_ends_with_the_frame() {
+    fn a_text_in_the_frame_after_a_shortcut_is_typed() {
         let mut r = KeyRouter::default();
         let ctrl_shift = Modifiers::CTRL | Modifiers::SHIFT;
         run_with(&mut r, &[key(Key::T, ctrl_shift)]);
@@ -1190,7 +1210,7 @@ mod tests {
                 tag: Some(kp(KeypadKey::Enter)),
                 ..KeyUnit::lone(&enter)
             },
-            &KeyTagger::default(),
+            &mut KeyTagger::default(),
             &b,
             &[],
             &mut out,
@@ -1201,7 +1221,7 @@ mod tests {
                 tag: Some(kp(KeypadKey::Kp5)),
                 ..KeyUnit::lone(&ctrl_5)
             },
-            &KeyTagger::default(),
+            &mut KeyTagger::default(),
             &b,
             &[],
             &mut out,
@@ -1362,7 +1382,7 @@ mod tests {
 
     #[test]
     fn a_keypad_multiply_release_is_sent_only_after_its_press() {
-        // The router sent no press (the text was a shortcut's to swallow), so it sends no release.
+        // The router sent no press (the text went with a shortcut's press), so it sends no release.
         use jetty_platform::KeyAction;
         let (tap, mut tagger) = tagger_with(&[multiply_record(KeyAction::Press)], None);
         let mut r = KeyRouter::default();

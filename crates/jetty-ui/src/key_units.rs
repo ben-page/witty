@@ -59,7 +59,9 @@ pub(crate) struct UnitAt {
 }
 
 impl UnitAt {
-    /// The unit in `events`, the frame [`pair_keys`] read; `None` for another frame's.
+    /// The unit in `events`, which must be the frame [`pair_keys`] read (see [`covers`]). `None` only when
+    /// `events` is too short for it or has no `Text` where its press's text was: other events may still give a
+    /// wrong unit.
     #[must_use]
     pub(crate) fn unit<'a>(&self, events: &'a [Event]) -> Option<KeyUnit<'a>> {
         let event = events.get(self.at)?;
@@ -108,6 +110,20 @@ pub(crate) fn pair_keys(events: &[Event], tags: &[Option<KeypadTag>], units: &mu
         });
         at += if typed { 2 } else { 1 };
     }
+}
+
+/// Whether `units` tile `events`: each starts where the one before ended, and the last ends at the frame's last
+/// event. A `debug_assert` that the units were paired from this frame; another frame of the same shape passes.
+#[must_use]
+pub(crate) fn covers(units: &[UnitAt], events: &[Event]) -> bool {
+    let mut next = 0;
+    for u in units {
+        if u.at != next {
+            return false;
+        }
+        next = u.at + 1 + usize::from(u.typed);
+    }
+    next == events.len()
 }
 
 /// Gives each bare `Text` unit its keypad key, when `tagger` matches it to Keypad `*` ([`KeyTagger::tag_text`]),

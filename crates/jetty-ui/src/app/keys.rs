@@ -12,7 +12,7 @@ use crate::command::{Command, CommandId};
 use crate::input::{PasteError, is_modifier};
 use crate::input_router::{ResizeKey, Routed, resize_key};
 use crate::key_mode::{InputOwner, KeyMode};
-use crate::key_units::{KeyUnit, pair_keys, tag_bare_texts};
+use crate::key_units::{KeyUnit, covers, pair_keys, tag_bare_texts};
 use crate::paste_check::{self, PasteCheck, PasteKind};
 
 impl ClientApp {
@@ -54,6 +54,10 @@ impl ClientApp {
         }
         let events = std::mem::take(&mut self.events);
         let mut routed = Vec::new();
+        debug_assert!(
+            covers(&self.units, &events),
+            "`tag_keys` pairs this frame's events"
+        );
         for i in 0..self.units.len() {
             // `units` are `events`' (paired by `tag_keys`). A release build that broke that would skip the unit, not
             // panic.
@@ -106,7 +110,7 @@ impl ClientApp {
             }
             self.keys.route(
                 &unit,
-                &self.key_tags,
+                &mut self.key_tags,
                 &self.bindings,
                 &self.profiles.bindings,
                 &mut routed,

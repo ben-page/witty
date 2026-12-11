@@ -237,6 +237,10 @@ impl ClientApp {
         let events = std::mem::take(&mut self.events);
         let has_workspace = self.has_workspace();
         let popup_open = egui::Popup::is_any_open(&self.ctx);
+        debug_assert!(
+            crate::key_units::covers(&self.units, &events),
+            "`tag_keys` pairs this frame's events"
+        );
         for i in 0..self.units.len() {
             // `units` are `events`' (paired by `tag_keys`). A release build that broke that would skip the unit, not
             // panic.
@@ -253,7 +257,7 @@ impl ClientApp {
                 continue;
             }
             if let Some(ov) = &mut self.overview {
-                ov.key(&unit, &self.key_tags, has_workspace);
+                ov.key(&unit, &mut self.key_tags, has_workspace);
             }
             self.overview_effects();
         }

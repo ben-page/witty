@@ -161,8 +161,9 @@ type IsOn = fn(&ClientApp) -> bool;
 /// The press that ends a mode, a dialog or the Overview, with the `Text` that
 /// follows it in its frame, types nothing into the terminal: neither the key
 /// nor its text. Each mode is entered and left by an Alt chord egui-winit
-/// sends `Text` for (entering types nothing either); a dialog ends on Escape
-/// in its own pass, after the keys (the window's order).
+/// sends `Text` for (entering types nothing either); a dialog opens on its
+/// chord in the key pass, and ends on Escape in its own pass, after the keys
+/// (the window's order).
 #[test]
 fn the_press_that_ends_any_mode_types_nothing() {
     let chords: [(&str, Action, Key, &str, IsOn); 5] = [
@@ -233,6 +234,16 @@ fn the_press_that_ends_any_mode_types_nothing() {
         if !leaving.is_empty() {
             leaks.push(format!("resize mode by {finish:?}: {leaving:?}"));
         }
+    }
+
+    // A dialog opened by its chord in the key pass: the chord's text, in the
+    // same frame, is not typed into the terminal.
+    let mut app = app_with("alt+p", Action::CommandPalette);
+    app.key_frame(alt_chord(Key::P, "p"));
+    assert!(app.dialog.is_open(), "the chord opens the palette");
+    let opening = typed(&app.take_sent(), term(1));
+    if !opening.is_empty() {
+        leaks.push(format!("dialog opened by its chord: {opening:?}"));
     }
 
     // A dialog closed by Escape in its pass, which runs after the keys.

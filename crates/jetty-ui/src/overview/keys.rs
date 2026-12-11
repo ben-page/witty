@@ -26,9 +26,9 @@ use crate::shortcuts::match_action;
 impl OverviewState {
     /// Handles one unit of input (a key press with its text, its keypad
     /// tags: a keypad press typed into the preview goes as its keypad key);
-    /// `tagger` gives the platform's modifiers. Call
+    /// `tagger` gives the platform's modifiers and Keypad `*`. Call
     /// [`finish_keys`](Self::finish_keys) after the frame's last unit.
-    pub(crate) fn key(&mut self, unit: &KeyUnit<'_>, tagger: &KeyTagger, has_workspace: bool) {
+    pub(crate) fn key(&mut self, unit: &KeyUnit<'_>, tagger: &mut KeyTagger, has_workspace: bool) {
         let ev = unit.event;
         if matches!(
             ev,

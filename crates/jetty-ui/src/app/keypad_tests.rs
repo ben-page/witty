@@ -122,6 +122,32 @@ fn keypad_begin_reaches_the_terminal() {
 }
 
 #[test]
+fn keypad_multiply_tapped_while_keypad_begin_repeats_types_its_star() {
+    // KP_Begin held (its repeats are egui's Num5, untagged) and Keypad `*` tapped in the same frame: the `*` follows
+    // a repeat of a key that types nothing, so it is the `*` key's own text.
+    let tap = FakeTap::default();
+    let mut app = ClientApp::with_key_tap(&tap);
+    let begin = KeyCode::Named(KeyName::KpBegin);
+    tap.push(KeyRecord {
+        mods: KeyMods::EMPTY,
+        ..record(KeypadKey::Begin, KP5)
+    });
+    app.key_frame(vec![key(Key::Num5, true, false)]);
+    tap.push(multiply(KeyAction::Press));
+    tap.push(multiply(KeyAction::Release));
+    app.key_frame(vec![key(Key::Num5, true, true), text("*")]);
+    assert_eq!(
+        keys_to(&app.take_sent(), term(1)),
+        [
+            press(begin, ""),
+            (KeyKind::Repeat, begin, String::new()),
+            press(KP_MUL, "*"),
+            (KeyKind::Release, KP_MUL, String::new()),
+        ]
+    );
+}
+
+#[test]
 fn keypad_enter_still_fires_a_binding_on_enter() {
     let tap = FakeTap::default();
     let mut app = ClientApp::with_key_tap(&tap);

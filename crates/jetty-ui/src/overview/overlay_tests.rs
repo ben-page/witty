@@ -138,7 +138,7 @@ fn frame(s: &mut OverviewState, events: &[Event]) {
     let mut units = Vec::new();
     crate::key_units::pair_keys(events, &[], &mut units);
     for unit in units.iter().filter_map(|u| u.unit(events)) {
-        s.key(&unit, &KeyTagger::default(), true);
+        s.key(&unit, &mut KeyTagger::default(), true);
     }
     s.finish_keys(&mut KeyTagger::default());
 }
