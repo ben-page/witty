@@ -147,6 +147,22 @@ impl Row {
         text.trim_end().to_owned()
     }
 
+    /// The bytes the row has allocated: its cell buffer and its side table with each cell's zero-width text, at
+    /// their capacities. The row's own header and the allocator's overhead are not counted.
+    #[cfg(test)]
+    pub(crate) fn heap_bytes(&self) -> usize {
+        let extras = self.extras.as_ref().map_or(0, |extras| {
+            size_of::<Extras>()
+                + extras.zero_width.capacity() * size_of::<(usize, String)>()
+                + extras
+                    .zero_width
+                    .iter()
+                    .map(|(_, marks)| marks.capacity())
+                    .sum::<usize>()
+        });
+        self.cells.capacity() * size_of::<Cell>() + extras
+    }
+
     #[cfg(test)]
     pub(crate) fn cells_mut(&mut self) -> &mut [Cell] {
         &mut self.cells
@@ -586,6 +602,31 @@ mod tests {
         assert!(!row.push_zero_width(9, '\u{301}'));
         assert!(row.cells()[0].has_extras());
         assert_eq!(row.zero_width(0).chars().count(), MAX_ZERO_WIDTH_PER_CELL);
+    }
+
+    #[test]
+    fn a_row_with_every_cell_at_the_mark_cap_costs_its_measured_bytes() {
+        // 200 columns, as the zero-width bench; the header (a held row's ring slot) is counted with the row.
+        const COLS: usize = 200;
+        let bytes = |row: &Row| size_of::<Row>() + row.heap_bytes();
+        let full = |mark: char| {
+            let mut row = Row::new(COLS, Cell::BLANK);
+            for col in 0..COLS {
+                for _ in 0..MAX_ZERO_WIDTH_PER_CELL {
+                    assert!(row.push_zero_width(col, mark));
+                }
+            }
+            bytes(&row)
+        };
+        assert_eq!(bytes(&Row::new(COLS, Cell::BLANK)), 1_640, "a bare row");
+        // A combining acute accent, 2 bytes of UTF-8: each cell's text is 64 bytes.
+        assert_eq!(full('\u{301}'), 22_680, "32 two-byte marks a cell");
+        // The most a mark can take: 4 bytes of UTF-8, and still no cell of its own (a variation selector).
+        assert_eq!(
+            crate::width::width('\u{E0100}'),
+            Some(crate::width::Width::Zero)
+        );
+        assert_eq!(full('\u{E0100}'), 35_480, "32 four-byte marks a cell");
     }
 
     #[test]
