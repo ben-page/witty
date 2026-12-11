@@ -27,8 +27,8 @@ pub trait Activator {
     /// Activates this window with a token another window obtained.
     ///
     /// # Errors
-    /// [`PlatformError`] when `window` is not the window this session was made for, the window is gone or the
-    /// platform refused the request.
+    /// [`PlatformError`] when `window` is not on the display this session adopted (an implementation checks the
+    /// display, not the window), the window is gone or the platform refused the request.
     fn activate(
         &mut self,
         window: &dyn HasDisplayHandle,

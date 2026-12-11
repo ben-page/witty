@@ -896,10 +896,9 @@ mod tests {
                 .borrow_mut()
                 .activations
                 .push(token.as_str().to_owned());
-            Err(jetty_platform::PlatformError::Io {
+            Err(jetty_platform::PlatformError::Wayland {
                 context: "activate",
-                path: std::path::PathBuf::new(),
-                source: std::io::Error::other("scripted failure"),
+                message: "scripted failure".to_owned(),
             })
         }
     }
