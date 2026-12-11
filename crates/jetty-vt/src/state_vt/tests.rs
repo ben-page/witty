@@ -173,6 +173,30 @@ fn tab_start_cells_round_trip() {
 }
 
 #[test]
+fn a_tab_start_in_the_last_column_is_not_compared() {
+    use super::observe::observe;
+    use crate::Terminal;
+    use crate::event::Discard;
+    let config = small();
+    // ICH moves the tab cell of `a\tx` to the last column, where no tab can mark it again (ruling R11).
+    let input = b"a\tx\x1b[1;1H\x1b[8@";
+    let now = std::time::Instant::now();
+    let mut source = Terminal::new(config.clone());
+    source.feed(input, now, &mut Discard);
+    assert!(
+        source.grid().rows()[0].cells()[9].is_tab_start(),
+        "the fixture holds a tab start in the last column"
+    );
+    assert_round_trips(&config, input);
+    // The mask is the last column's only: a tab start lost mid-row still differs.
+    let mut plain = Terminal::new(config.clone());
+    plain.feed(b"a       x", now, &mut Discard);
+    let mut tabbed = Terminal::new(config);
+    tabbed.feed(b"a\tx", now, &mut Discard);
+    assert_ne!(observe(&plain).primary, observe(&tabbed).primary);
+}
+
+#[test]
 fn history_rows_round_trip() {
     let config = small();
     // Nine lines on a four-row screen: five in history.
