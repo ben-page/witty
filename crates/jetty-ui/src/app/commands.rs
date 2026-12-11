@@ -3,8 +3,7 @@
 //! selecting all, and opening the command palette.
 
 use jetty_protocol::{
-    ClientMsg, LaunchPlace, LayoutNode, Pos, SessionId, SpanKind, SplitDir, TabId, TabView,
-    TerminalId, WireText, WorkspaceView,
+    ClientMsg, LaunchPlace, Pos, SessionId, SpanKind, SplitDir, TerminalId, WireText, WorkspaceView,
 };
 
 use super::dialogs::{
@@ -12,7 +11,7 @@ use super::dialogs::{
 };
 use super::empty_window::attach_new_profile;
 use super::{ClientApp, Confirmed, CopyTarget, Dialog};
-use crate::command::Command;
+use crate::command::{Command, tab_terms};
 use crate::palette::{ActionSource, Palette, PaletteSource};
 use crate::profiles::{ReopenError, launch_spec, reopen_launch, split_launch};
 use crate::selection::{SelKind, Selection};
@@ -35,6 +34,10 @@ impl ClientApp {
             return;
         }
         match cmd {
+            // Single window mode opens no second window (ADR-0031): New
+            // Window's shortcut starts a new workspace here, with a
+            // generated name (only New Workspace asks for one).
+            Command::NewWindow if self.single_window() => self.start_new_workspace(None),
             Command::NewTab
             | Command::NewTabWith(_)
             | Command::NewWindow
@@ -113,15 +116,22 @@ impl ClientApp {
             | Command::MoveTabToWorkspace(..)
             | Command::MovePaneToWorkspace(..) => self.run_workspace_command(cmd),
             Command::ToggleActivityPanel(term) => self.toggle_activity_panel(term),
-            Command::RenameTab(i) => {
-                if let Some(tab) = self.ws.as_ref().and_then(|w| w.tabs.get(i)) {
-                    let d = Dialog::Rename {
-                        tab: tab.id,
-                        text: tab.title.to_string(),
-                    };
-                    self.open_dialog(d);
-                }
-            }
+            Command::FocusPane(dir) => self.move_focus(dir),
+            Command::CycleTab { forward } => self.cycle_tab(forward),
+            Command::ScrollPage { term, up } => self.scroll_page(term, up),
+            Command::ToggleMenuMode => self.toggle_menu_mode(),
+            Command::RenameTab(i) => self.ask_rename_tab(i),
+        }
+    }
+
+    /// Opens the Rename dialog on the tab at index `i`, if there is one.
+    fn ask_rename_tab(&mut self, i: usize) {
+        if let Some(tab) = self.ws.as_ref().and_then(|w| w.tabs.get(i)) {
+            let d = Dialog::Rename {
+                tab: tab.id,
+                text: tab.title.to_string(),
+            };
+            self.open_dialog(d);
         }
     }
 
@@ -435,30 +445,6 @@ pub(super) fn close_question<'q>(
     }
 }
 
-/// Shown when Move Tab to New Window is asked of a window's only tab (the
-/// menus disable it; the shortcut and the palette reach it).
-pub(super) const ONLY_ONE_TAB: &str = "This window has only one tab.";
-
-/// What Move Tab to New Window does with the tab at an index.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum MoveTabOutcome {
-    /// Ask the server to move this tab.
-    Move(TabId),
-    /// The window has only this tab: say so.
-    OnlyTab,
-    /// No tab at that index.
-    Nothing,
-}
-
-/// What Move Tab to New Window does with tab `i` of `ws`.
-pub(super) fn move_tab_outcome(ws: &WorkspaceView, i: usize) -> MoveTabOutcome {
-    match ws.tabs.get(i) {
-        None => MoveTabOutcome::Nothing,
-        Some(_) if ws.tabs.len() < 2 => MoveTabOutcome::OnlyTab,
-        Some(tab) => MoveTabOutcome::Move(tab.id),
-    }
-}
-
 /// What a launch command starts.
 #[derive(Clone, Debug, PartialEq)]
 enum Launch {
@@ -519,19 +505,11 @@ pub(super) fn shows_in_tab(ws: &WorkspaceView, t: TerminalId) -> bool {
     ws.tabs.iter().any(|tab| tab_terms(tab).any(|x| x == t))
 }
 
-/// The terminal ids of a tab.
-pub(super) fn tab_terms(tab: &TabView) -> impl Iterator<Item = TerminalId> + '_ {
-    tab.layout.nodes.iter().filter_map(|n| match n {
-        LayoutNode::Leaf(t) => Some(*t),
-        LayoutNode::Split { .. } => None,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use jetty_config::Action;
-    use jetty_protocol::{Pos, PosRange, ScratchView, ScreenView};
+    use jetty_protocol::{LayoutNode, Pos, PosRange, ScratchView, ScreenView, TabView};
 
     use super::super::test_support::{split, with_scratch};
 
@@ -754,19 +732,6 @@ mod tests {
         let mut app = ClientApp::for_test();
         app.run_action(jetty_config::Action::OpenSettings);
         assert!(matches!(app.dialog.as_ref(), Some(Dialog::Settings(_))));
-    }
-
-    #[test]
-    fn moving_the_only_tab_to_a_new_window_shows_a_notice() {
-        assert_eq!(move_tab_outcome(&ws(&[&[1]]), 0), MoveTabOutcome::OnlyTab);
-        assert_eq!(ONLY_ONE_TAB, "This window has only one tab.");
-        let mut two = ws(&[&[1], &[2]]);
-        two.tabs[1].id = TabId::from(8);
-        assert_eq!(
-            move_tab_outcome(&two, 1),
-            MoveTabOutcome::Move(TabId::from(8))
-        );
-        assert_eq!(move_tab_outcome(&two, 5), MoveTabOutcome::Nothing);
     }
 
     #[test]

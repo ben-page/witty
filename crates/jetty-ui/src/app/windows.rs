@@ -204,7 +204,7 @@ impl ClientApp {
     /// Whether this window is in single window mode (ADR-0031): nothing opens
     /// a second window.
     pub(super) fn single_window(&self) -> bool {
-        self.settings.workspaces.window_mode == WindowMode::Single
+        !crate::command::opens_windows(self.settings.workspaces.window_mode)
     }
 
     /// New Window: a window on a new workspace whose tab starts in

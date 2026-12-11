@@ -24,14 +24,6 @@ use crate::palette::{PaletteEntry, PaletteSource, PaletteTarget};
 /// workspace is already shown by another window.
 pub const IN_ANOTHER_WINDOW: &str = "That workspace is open in another window.";
 
-/// Whether a window in `mode` offers the entries that open another window
-/// (New Window, Move to New Window, Move Tab to New Window): every mode but
-/// single window mode, which hides them (ADR-0031).
-#[must_use]
-pub fn opens_windows(mode: WindowMode) -> bool {
-    mode != WindowMode::Single
-}
-
 /// The entries for the server's workspace list, in the server's order;
 /// `current` is the workspace this window shows (`None` before it is known).
 #[must_use]

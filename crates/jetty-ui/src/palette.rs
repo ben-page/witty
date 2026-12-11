@@ -45,7 +45,7 @@ pub struct ActionSource;
 
 impl PaletteSource for ActionSource {
     fn entries(&self, facts: &WindowFacts<'_>, out: &mut Vec<PaletteEntry>) {
-        let opens_windows = crate::workspaces::opens_windows(facts.window_mode);
+        let opens_windows = crate::command::opens_windows(facts.window_mode);
         let offered = |a: &&Action| {
             opens_windows || !matches!(a, Action::NewWindow | Action::MoveTabToNewWindow)
         };
@@ -515,6 +515,14 @@ mod tests {
         for &a in Action::ALL {
             assert!(!action_label(a).is_empty(), "{a:?}");
             assert_ne!(action_label(a), a.name(), "{a:?} has no label");
+        }
+    }
+
+    #[test]
+    fn the_command_table_names_each_action_as_the_palette_does() {
+        for &a in Action::ALL {
+            let id = crate::command::CommandId::for_action(a);
+            assert_eq!(id.map(|id| id.spec().name), Some(action_label(a)), "{a:?}");
         }
     }
 

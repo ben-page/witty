@@ -1,9 +1,19 @@
-//! What a user can ask for ([`Command`]) and what the window tells the menus and the
-//! palette ([`WindowFacts`]). Pure data: no egui, no I/O.
+//! What a user can ask for ([`Command`]), the table of built-in commands
+//! ([`CommandId`], [`CommandSpec`]), what the window tells the table, the
+//! menus and the palette ([`WindowFacts`]), and the rules about moving tabs
+//! and panes that the table and the app share. Pure data: no egui, no I/O.
 
 use jetty_config::{Action, Chord, Profile, TabPosition, TabStyle, WindowMode};
 use jetty_core::FocusDir;
-use jetty_protocol::{SessionId, SessionView, SplitDir, TabView, TerminalId, WorkspaceId};
+use jetty_protocol::{
+    LayoutNode, SessionId, SessionView, SplitDir, TabView, TerminalId, WorkspaceId,
+};
+
+mod rules;
+mod specs;
+
+pub use rules::ONLY_ONE_TAB;
+pub use specs::{CommandId, CommandSpec, command_for_action};
 
 /// Something the user asked for through a menu, the tab bar or a shortcut.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -111,6 +121,23 @@ pub enum Command {
     MovePaneToWorkspace(TerminalId, WorkspaceChoice),
     /// Show or hide a terminal's activity panel (in this window only).
     ToggleActivityPanel(TerminalId),
+    /// Move pane focus this way (not while the scratch terminal has the
+    /// keyboard).
+    FocusPane(FocusDir),
+    /// Go to the next tab (`forward`) or the previous one, wrapping round.
+    CycleTab {
+        /// Next, not previous.
+        forward: bool,
+    },
+    /// Scroll a terminal one page.
+    ScrollPage {
+        /// The terminal.
+        term: TerminalId,
+        /// Up (back into history), not down.
+        up: bool,
+    },
+    /// Enter menu mode, or leave it.
+    ToggleMenuMode,
 }
 
 /// Where a tab or pane moved from a menu goes.
@@ -169,10 +196,13 @@ pub struct WindowFacts<'a> {
     /// Overview has none: what acts on a workspace is disabled there).
     pub has_workspace: bool,
     /// The window mode: single window mode hides the entries that open
-    /// another window (see [`crate::workspaces::opens_windows`]).
+    /// another window (see [`opens_windows`]).
     pub window_mode: WindowMode,
     /// The workspace the window shows, if any.
     pub workspace: Option<WorkspaceId>,
+    /// Whether the shown scratch terminal has the keyboard (then
+    /// `key_target` is the scratch terminal, not a pane).
+    pub scratch_has_keys: bool,
 }
 
 #[cfg(test)]
@@ -200,6 +230,7 @@ impl WindowFacts<'static> {
             has_workspace: false,
             window_mode: WindowMode::default(),
             workspace: None,
+            scratch_has_keys: false,
         }
     }
 }
@@ -236,27 +267,47 @@ pub struct SwitcherEntry {
     pub elsewhere: bool,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// Whether a window in `mode` offers the entries that open another window
+/// (New Window, Move to New Window, Move Tab to New Window): every mode but
+/// single window mode, which hides them (ADR-0031).
+#[must_use]
+pub fn opens_windows(mode: WindowMode) -> bool {
+    mode != WindowMode::Single
+}
 
-    fn facts(focused: Option<u64>, alone: bool, workspace: Option<u64>) -> WindowFacts<'static> {
-        WindowFacts {
-            focused: focused.map(TerminalId::from),
-            focused_alone: alone,
-            workspace: workspace.map(WorkspaceId::from),
-            ..WindowFacts::empty()
-        }
-    }
+/// Whether a window with `tabs` has at most one: its tab cannot move to a
+/// new window or another workspace.
+#[must_use]
+pub fn only_tab(tabs: &[TabView]) -> bool {
+    tabs.len() < 2
+}
 
-    #[test]
-    fn a_pane_moves_only_with_a_workspace_a_focus_and_company() {
-        assert_eq!(
-            facts(Some(3), false, Some(1)).movable_pane(),
-            Some(TerminalId::from(3))
-        );
-        assert_eq!(facts(Some(3), true, Some(1)).movable_pane(), None);
-        assert_eq!(facts(Some(3), false, None).movable_pane(), None);
-        assert_eq!(facts(None, false, Some(1)).movable_pane(), None);
+/// Whether `term` is the workspace's only terminal (its only tab holds only
+/// it): it cannot be moved out (the scratch terminal does not count).
+#[must_use]
+pub fn only_terminal(tabs: &[TabView], term: TerminalId) -> bool {
+    match tabs {
+        [only] => tab_terms(only).eq([term]),
+        _ => false,
     }
 }
+
+/// Whether `term` is its tab's only terminal (false for the scratch terminal
+/// and unknown terminals, which are in no tab): it cannot be promoted to a tab.
+#[must_use]
+pub fn alone_in_tab(tabs: &[TabView], term: TerminalId) -> bool {
+    tabs.iter()
+        .find(|tab| tab_terms(tab).any(|t| t == term))
+        .is_some_and(|tab| tab_terms(tab).count() == 1)
+}
+
+/// The terminal ids of a tab.
+pub fn tab_terms(tab: &TabView) -> impl Iterator<Item = TerminalId> + '_ {
+    tab.layout.nodes.iter().filter_map(|n| match n {
+        LayoutNode::Leaf(t) => Some(*t),
+        LayoutNode::Split { .. } => None,
+    })
+}
+
+#[cfg(test)]
+mod tests;

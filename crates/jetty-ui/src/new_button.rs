@@ -67,7 +67,7 @@ pub enum NewItem {
 pub fn new_menu_items(profiles: usize, window_mode: WindowMode) -> Vec<NewItem> {
     let mut v: Vec<NewItem> = (0..profiles).map(NewItem::Profile).collect();
     v.push(NewItem::Separator);
-    if crate::workspaces::opens_windows(window_mode) {
+    if crate::command::opens_windows(window_mode) {
         v.push(NewItem::NewWindow);
     }
     v.extend([

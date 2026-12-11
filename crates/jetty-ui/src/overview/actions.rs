@@ -149,7 +149,7 @@ pub fn row_actions(
             if tab.is_some() {
                 // The server leaves a workspace's only terminal where it is.
                 if shares_workspace(wk) {
-                    if crate::workspaces::opens_windows(mode) {
+                    if crate::command::opens_windows(mode) {
                         out.push(RowAction::MoveToNewWindow);
                     }
                     out.extend(

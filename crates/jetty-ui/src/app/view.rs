@@ -17,9 +17,9 @@ use jetty_render::{PaneFocus, RenderResources, TermCallback, ViewKey};
 
 use super::activity_view::{min_grid_width, panel_item};
 use super::banner::BannerAction;
-use super::workspaces::{alone_in_tab, only_terminal};
 use super::{ClientApp, Confirmed, Dialog};
 use crate::command::Command;
+use crate::command::{alone_in_tab, only_terminal};
 use crate::menus::{OverviewButton, menu_bar, pane_menu, scratch_menu};
 use crate::panes::{GRAB, PANE_PAD, SCROLL_LANE, panel_split, separators};
 use crate::scrollbar::THUMB_W;
@@ -545,9 +545,15 @@ impl ClientApp {
                     let c = if scratch == Some(term) {
                         scratch_menu(ui, term, has_selection)
                     } else {
-                        let alone = self.ws.as_ref().is_some_and(|w| only_terminal(w, term));
+                        let alone = self
+                            .ws
+                            .as_ref()
+                            .is_some_and(|w| only_terminal(&w.tabs, term));
                         let switcher = &self.workspaces.switcher;
-                        let alone_in_tab = self.ws.as_ref().is_some_and(|w| alone_in_tab(w, term));
+                        let alone_in_tab = self
+                            .ws
+                            .as_ref()
+                            .is_some_and(|w| alone_in_tab(&w.tabs, term));
                         pane_menu(
                             ui,
                             term,

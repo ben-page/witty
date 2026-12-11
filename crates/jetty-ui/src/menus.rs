@@ -469,7 +469,7 @@ pub fn tab_menu(
     if ui.button("Rename").clicked() {
         picked = Some(Command::RenameTab(index));
     }
-    if crate::workspaces::opens_windows(window_mode)
+    if crate::command::opens_windows(window_mode)
         && ui
             .add_enabled(tab_count > 1, Button::new("Move to New Window"))
             .clicked()

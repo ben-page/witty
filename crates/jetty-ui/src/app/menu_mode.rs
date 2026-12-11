@@ -5,8 +5,7 @@
 use egui::Event;
 
 use super::ClientApp;
-use super::workspaces::{alone_in_tab, only_terminal};
-use crate::command::{Command, PanelItem, WindowFacts};
+use crate::command::{Command, PanelItem, WindowFacts, alone_in_tab, only_terminal};
 use crate::menu_keys::{MenuBarMode, MenuInput, MenuKey, MenuNav, menu_event};
 use crate::menu_tree::TOP_MENUS;
 use crate::menus::{menu_popup_id, path_entries};
@@ -94,16 +93,17 @@ impl ClientApp {
             workspaces: &self.workspaces.switcher,
             focused_alone: ws
                 .zip(self.focused)
-                .is_some_and(|(w, t)| only_terminal(w, t)),
+                .is_some_and(|(w, t)| only_terminal(&w.tabs, t)),
             focused_alone_in_tab: ws
                 .zip(self.focused)
-                .is_some_and(|(w, t)| alone_in_tab(w, t)),
+                .is_some_and(|(w, t)| alone_in_tab(&w.tabs, t)),
             activity_panel: self
                 .focused
                 .map_or_else(PanelItem::default, |t| self.activity_panel_item(t)),
             has_workspace: self.has_workspace(),
             window_mode: self.settings.workspaces.window_mode,
             workspace: ws.map(|w| w.id),
+            scratch_has_keys: self.scratch_has_keys(),
         }
     }
 }

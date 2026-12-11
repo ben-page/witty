@@ -10,10 +10,10 @@ use jetty_config::{Action, TabPosition, TabStyle};
 use jetty_protocol::{SplitDir, TabView};
 
 use super::{panel_item_label, session_label};
-use crate::command::{Command, SwitcherEntry, WindowFacts, WorkspaceChoice};
+use crate::command::{Command, SwitcherEntry, WindowFacts, WorkspaceChoice, opens_windows};
 use crate::menu_tree::{Entry, list_key};
 use crate::shortcuts::{chord_label, profile_chord_label};
-use crate::workspaces::{entry_label, opens_windows};
+use crate::workspaces::entry_label;
 
 /// An entry for `command` showing `action`'s shortcut, if it has one.
 fn bound(cx: &WindowFacts<'_>, label: &str, command: Command, action: Action) -> Entry {

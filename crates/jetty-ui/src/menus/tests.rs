@@ -90,6 +90,7 @@ fn full(f: &Fixture) -> WindowFacts<'_> {
         has_workspace: true,
         window_mode: WindowMode::Window,
         workspace: Some(WorkspaceId::from(1)),
+        scratch_has_keys: false,
     }
 }
 

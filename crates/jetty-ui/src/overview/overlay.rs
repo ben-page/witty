@@ -467,7 +467,7 @@ impl OverviewState {
 
     /// Whether this window offers Move to New Window.
     pub(super) fn opens_windows(&self) -> bool {
-        crate::workspaces::opens_windows(self.window_mode)
+        crate::command::opens_windows(self.window_mode)
     }
 
     /// Takes a new view from the server.

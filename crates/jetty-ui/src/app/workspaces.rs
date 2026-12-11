@@ -15,9 +15,10 @@ use jetty_config::{NewTerminal, Settings};
 
 use crate::WindowTarget;
 
-use super::commands::{MoveTabOutcome, ONLY_ONE_TAB, move_tab_outcome, tab_terms};
 use super::{ClientApp, Confirmed, Dialog};
-use crate::command::{Command, SwitcherEntry, WorkspaceChoice};
+use crate::command::{
+    Command, ONLY_ONE_TAB, SwitcherEntry, WorkspaceChoice, only_tab, only_terminal,
+};
 use crate::conn::ConnState;
 use crate::workspaces::{
     WorkspaceOutcome, new_workspace, open_workspace, prefs_of, switcher_entries,
@@ -242,7 +243,7 @@ impl ClientApp {
                 }
             }
             Command::MovePaneToWorkspace(term, choice) => match &self.ws {
-                Some(ws) if only_terminal(ws, term) => self.show_notice(ONLY_ONE_TAB),
+                Some(ws) if only_terminal(&ws.tabs, term) => self.show_notice(ONLY_ONE_TAB),
                 Some(_) => self.send(ClientMsg::MoveTerminalToWorkspace {
                     term,
                     to: target(choice),
@@ -294,22 +295,25 @@ fn target(choice: WorkspaceChoice) -> WorkspaceTarget {
     }
 }
 
-/// Whether `term` is the workspace's only terminal (its only tab holds only
-/// it): it cannot be moved out (the scratch terminal does not count).
-pub(super) fn only_terminal(ws: &WorkspaceView, term: TerminalId) -> bool {
-    match ws.tabs.as_slice() {
-        [only] => tab_terms(only).eq([term]),
-        _ => false,
-    }
+/// What Move Tab to New Window or to a workspace does with the tab at an
+/// index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum MoveTabOutcome {
+    /// Ask the server to move this tab.
+    Move(TabId),
+    /// The window has only this tab: say so ([`ONLY_ONE_TAB`]).
+    OnlyTab,
+    /// No tab at that index.
+    Nothing,
 }
 
-/// Whether `term` is its tab's only terminal (false for the scratch terminal
-/// and unknown terminals, which are in no tab): it cannot be promoted to a tab.
-pub(super) fn alone_in_tab(ws: &WorkspaceView, term: TerminalId) -> bool {
-    ws.tabs
-        .iter()
-        .find(|tab| tab_terms(tab).any(|t| t == term))
-        .is_some_and(|tab| tab_terms(tab).count() == 1)
+/// What moving tab `i` of `ws` (to a new window or a workspace) does.
+pub(super) fn move_tab_outcome(ws: &WorkspaceView, i: usize) -> MoveTabOutcome {
+    match ws.tabs.get(i) {
+        None => MoveTabOutcome::Nothing,
+        Some(_) if only_tab(&ws.tabs) => MoveTabOutcome::OnlyTab,
+        Some(tab) => MoveTabOutcome::Move(tab.id),
+    }
 }
 
 #[cfg(test)]
@@ -365,23 +369,19 @@ mod tests {
     }
 
     #[test]
-    fn only_the_lone_terminal_of_a_workspace_cannot_move() {
-        let mut ws = WorkspaceView::default();
-        ws.tabs = [tab(&[1])].into();
-        assert!(only_terminal(&ws, t(1)));
-        ws.tabs = [tab(&[1, 2])].into();
-        assert!(!only_terminal(&ws, t(1)));
-        ws.tabs = [tab(&[1]), tab(&[2])].into();
-        assert!(!only_terminal(&ws, t(1)));
-    }
-
-    #[test]
-    fn alone_in_tab_is_per_tab() {
-        let mut ws = WorkspaceView::default();
-        ws.tabs = [tab(&[1]), tab(&[2, 3])].into();
-        assert!(alone_in_tab(&ws, t(1)));
-        assert!(!alone_in_tab(&ws, t(2)));
-        assert!(!alone_in_tab(&ws, t(9)));
+    fn moving_the_only_tab_to_a_new_window_shows_a_notice() {
+        let mut one = WorkspaceView::default();
+        one.tabs = [tab(&[1])].into();
+        assert_eq!(move_tab_outcome(&one, 0), MoveTabOutcome::OnlyTab);
+        assert_eq!(ONLY_ONE_TAB, "This window has only one tab.");
+        let mut two = WorkspaceView::default();
+        two.tabs = [tab(&[1]), tab(&[2])].into();
+        two.tabs[1].id = TabId::from(8);
+        assert_eq!(
+            move_tab_outcome(&two, 1),
+            MoveTabOutcome::Move(TabId::from(8))
+        );
+        assert_eq!(move_tab_outcome(&two, 5), MoveTabOutcome::Nothing);
     }
 
     #[test]

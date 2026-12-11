@@ -12,8 +12,8 @@ use jetty_render::{TermCallback, ViewKey};
 use super::ClientApp;
 use super::commands::shows_in_tab;
 use super::view::pane_grid_rect;
-use super::workspaces::alone_in_tab;
 use crate::chrome::color32;
+use crate::command::alone_in_tab;
 use crate::scratch::{fraction_at, key_target, scratch_rect};
 
 /// Height of the bottom edge that resizes the scratch terminal, in points.
@@ -59,7 +59,7 @@ impl ClientApp {
     /// or alone in its tab.
     pub(super) fn promote_pane(&mut self, term: TerminalId) {
         let promotable = self.ws.as_ref().is_some_and(|w| {
-            w.scratch.as_ref().is_none_or(|s| s.term != term) && !alone_in_tab(w, term)
+            w.scratch.as_ref().is_none_or(|s| s.term != term) && !alone_in_tab(&w.tabs, term)
         });
         if promotable {
             self.send(ClientMsg::PromotePane { term });
