@@ -11,7 +11,6 @@ use crate::grid::{
 use bytemuck::{Pod, Zeroable};
 use egui_wgpu::wgpu;
 use jetty_config::Rgb;
-use std::time::Instant;
 
 /// One grid's uniforms; the layout matches `Uniforms` in `shader.wgsl`.
 #[repr(C)]
@@ -290,7 +289,6 @@ impl GridRenderer {
         grid: &mut GridView,
         viewport_px: [f32; 2],
     ) -> PrepareStats {
-        let start = Instant::now();
         let mut stats = PrepareStats::default();
         let epoch = shared.cpu.epoch();
         let Some(plan) = self
@@ -344,7 +342,6 @@ impl GridRenderer {
         stats.glyphs_rasterized = shared.cpu.atlas_mut().take_rasterized();
         shared.sync_atlas(device, queue);
         self.count = u32::try_from(slots).unwrap_or(u32::MAX);
-        stats.elapsed = start.elapsed();
         stats
     }
 
