@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 pub enum PlatformError {
     /// No home folder: `HOME` is unusable and the user database has none.
     #[error(
-        "no home folder: set HOME, or set XDG_STATE_HOME and XDG_CONFIG_HOME to absolute paths"
+        "no home folder: set HOME to an absolute path, or set XDG_STATE_HOME and XDG_CONFIG_HOME to absolute paths"
     )]
     NoHome,
     /// `XDG_RUNTIME_DIR` is not set.
