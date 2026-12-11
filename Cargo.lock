@@ -1766,6 +1766,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "jetty-e2e"
+version = "0.1.0"
+dependencies = [
+ "crossbeam-channel",
+ "jetty-core",
+ "jetty-platform",
+ "jetty-protocol",
+ "jetty-pty",
+ "jetty-server",
+ "jetty-ui",
+ "tempfile",
+]
+
+[[package]]
 name = "jetty-latency-probe"
 version = "0.1.0"
 dependencies = [
