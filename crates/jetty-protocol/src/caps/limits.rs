@@ -86,7 +86,9 @@ pub const MAX_LINK_BYTES: usize = jetty_core::MAX_URI_BYTES;
 /// Most ranges in one `ServerMsg::Link`.
 pub const MAX_LINK_RANGES: usize = 64;
 
-/// A client message violated a cap.
+/// A message, in either direction, or a capped value (`WireText`, `WireVec` and the like), violated a cap.
+/// In `TooLarge`, `field` is the value's kind ("text", "list", "name", "path") when a capped type raised it, and
+/// a field name when a validator did.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CapError {
     /// A size or length exceeded its limit.

@@ -24,10 +24,10 @@ Standards §8 left the update message shape and pacing open until the server-cor
   - All `TermUpdate`s of one push share its `seq`. The pacer counts the push once, and duplicate acks of a `seq` are ignored.
   - Workspace changes, including titles, go as a full `Workspace` view (no deltas). A client that reads slowly gets only the newest pending view and Recently closed list: the server replaces one not yet written rather than queueing more.
 - **Oversized updates** (frame over 64 MiB) are logged and dropped, and the terminal's next update is full. The connection is kept.
-- The scrollback viewport is server-side: the client sends `Scroll` / `ScrollToBottom`, and updates carry the viewport rows plus `viewport_offset`/`history`. Selection requests (`SelectText`) name live-relative lines (0 = top of the live screen, negative = history), resolved against the server's own scroll position.
+- The scrollback viewport is server-side: the client sends `Scroll` / `ScrollToBottom`, and updates carry the viewport rows plus `viewport_offset`/`history`. Selection requests (`SelectRange`) name absolute positions (screen, logical line from the terminal's start, cell offset), so they stay valid while the viewport scrolls. (Before protocol 24, `SelectText` named live-relative lines; it was removed.)
 - **Wire evolution:**
   - Bump `PROTO_VERSION` on every wire change: a new message or field, a changed encoding, or a changed meaning (as live-relative `SelectText` lines were). A client and server of different builds then refuse each other cleanly at the handshake (`Incompatible`) instead of misreading frames. Version 2 added `WindowClosed` and `SetRatio` and made `SelectText` lines live-relative.
-  - Append only: new enum variants and struct fields go at the end, and existing ones are never reordered or removed, since postcard encodes variants by index and fields by position.
+  - Append only: new enum variants and struct fields go at the end, and existing ones are never reordered or removed, since postcard encodes variants by index and fields by position. ADR-0029 governs this from 1.0; before 1.0 a bump may remove (protocol 24 did).
   - `jetty-protocol/tests/golden.rs` pins the framed bytes of representative messages. A failing golden test means the wire changed: bump the version and update the bytes in the same commit.
 
 ## Alternatives considered

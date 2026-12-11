@@ -530,9 +530,10 @@ stops that terminal.
 
 **Conversions live in `jetty-term`.** `wire.rs` is the only place that converts between `jetty-protocol` and
 `jetty-vt` types; `jetty-server` and `jetty-ui` never name an engine type, and `jetty-protocol` has no engine
-dependency. Protocol enums are `#[non_exhaustive]`, so conversions carry wildcards: an unknown key name sends nothing,
-an unknown screen reads as primary, an unknown span as a word. The list of key names in `wire.rs` is the one place to
-extend when the protocol gains a key.
+dependency. The conversions are total: no protocol enum is `#[non_exhaustive]`, so a new variant fails to compile
+until `wire.rs` handles it. Two inputs are still refused: a key name outside F1-F35 and a mouse button above 2. The list
+of key names in `wire.rs` is the one place to extend when the protocol gains a key.
 
 **The old wire's leftovers.** `Paste` carries raw text the server encodes. `Input`, `SelectText`, `SelectTextAbs`,
-`TermUpdate::epoch` and `scrolled` were removed in protocol 24. The `Modes` fields the client no longer reads are still filled truthfully.
+`TermUpdate::epoch` and `scrolled` were removed in protocol 24. The `Modes` fields the client no longer reads are
+still filled truthfully.

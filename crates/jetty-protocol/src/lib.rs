@@ -93,5 +93,8 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 ///   (nothing sent them; `Text`, `Key` and `SelectRange` replace them); `SelectTab` and `MoveTab` name the tab by
 ///   `TabId` (`MoveTab { tab, to }`) instead of by index; `ClientMsg::Sync` and `ServerMsg::Synced`, a barrier;
 ///   `OverviewView::truncated`, true when the server's Overview stopped at a cap and left something out;
-///   `ConsentView::summary`, the adapter's sentence saying what is added and why (#285).
+///   `ConsentView::summary`, the adapter's sentence saying what is added and why (#285). Decoding changed meaning
+///   too: the Overview terminal cap drops from 4096 to 1024 and the workspace terminal cap from 2048 to 1024;
+///   fields that were unchecked are now capped (tab titles, agent fields, a closed session's title and cwd,
+///   `Notice`, versions); an empty activation token is refused.
 pub const PROTO_VERSION: u32 = 24;
