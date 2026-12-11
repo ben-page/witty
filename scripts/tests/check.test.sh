@@ -100,7 +100,8 @@ t_a_macos_build_break_fails_the_gate() {
     jetty-preview jetty-render jetty-tray; do
     grep -q -e "-p $pkg " <<<"$line" || every=0
   done
-  [ $rc -ne 0 ] && [ $every -eq 1 ] && grep -q -e '--features jetty-platform/window-session -- -D warnings$' <<<"$line" \
+  [ $rc -ne 0 ] && [ $every -eq 1 ] \
+    && grep -q -e '--features jetty-platform/window-session -- -D warnings$' <<<"$line" \
     && ! grep -q -e '^test' "$D/cargo.log" && ! grep -q -e 'deny' "$D/cargo.log" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
 }

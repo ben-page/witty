@@ -38,7 +38,8 @@ functions. The capabilities now live in `src/unix/`, one file each, and the root
   with `jetty-platform`'s feature `window-session`.
 - It runs the same for `aarch64-apple-darwin` on those crates plus the ones whose Unix calls macOS has:
   `jetty-config`, `jetty-persist`, `jetty-preview`, `jetty-render` and `jetty-tray`. The others need Linux-only
-  names (`ProcFs`, `ProcessHandle`, the pty waker's eventfd) and join when #22 supplies them. Random bytes come from
+  names (`ProcFs`, `ProcessHandle`, the pty waker's eventfd) and join when #22 supplies them. The dev tools
+  (`jetty-latency-probe`, `vt-diff`) build there but are not checked: nothing ships them. Random bytes come from
   `getrandom(2)` on Linux and `/dev/urandom` on other Unix systems.
 - `rust-toolchain.toml` lists both targets. Clippy denies warnings for the checked crates only, so their
   dependencies stay cached.
