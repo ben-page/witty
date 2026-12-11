@@ -721,16 +721,14 @@ fn failed(error: jetty_config::ConfigError, file: Settings) -> FileRead {
     })
 }
 
-/// What `logic` and then `ui` do with the settings in one frame: `logic`'s
-/// own settings work (`frame_free_logic`: the watcher's reloads), then the
-/// dialog (its Save reply); then the next frame's `logic` (the prefs a change
-/// sends), which comes only as soon as the returned repaint delay says.
-/// Returns that delay.
+/// One window frame with the dialog open (its `logic` applies the
+/// watcher's reloads, its `ui` the dialog's Save reply), then the next
+/// frame's `logic` alone (a hidden pass: the prefs a change sends), which
+/// comes only as soon as the first frame's repaint delay says. Returns that
+/// delay.
 fn settings_frame(app: &mut ClientApp) -> Duration {
-    let ctx = app.ctx.clone();
-    app.frame_free_logic(&ctx);
     let out = app.show_dialog(big(), 1, Vec::new());
-    app.frame_free_logic(&ctx);
+    app.frame(FrameIn::idle().hidden());
     out.viewport_output[&egui::ViewportId::ROOT].repaint_delay
 }
 
@@ -1217,6 +1215,7 @@ fn a_reload_with_errors_applies_the_rest_and_keeps_the_banner() {
     // still names one error, inside its own sentence).
     assert!(!texts(&out).iter().any(|(t, _)| t
         == "config.toml:3:1: font.size_px 999 is out of range"
+        || t == "config.toml:9:1: window.opacity 7 is out of range"
         || t.starts_with("config.toml has")));
 }
 

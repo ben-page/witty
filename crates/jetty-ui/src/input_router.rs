@@ -522,6 +522,7 @@ mod tests {
     use crate::input::key_event;
     use crate::key_tags::{FakeTap, KeypadTag};
     use crate::key_units::{UnitAt, covers, pair_keys, tag_bare_texts};
+    use crate::test_events::{press_with, release, text};
     use jetty_config::default_bindings;
     use jetty_platform::{KeyMods, KeypadKey};
     use jetty_protocol::KeyName;
@@ -552,30 +553,6 @@ mod tests {
         // Either modifier alone is not a block.
         assert_eq!(press_kind(1, Modifiers::ALT), SelKind::Cell);
         assert_eq!(press_kind(1, Modifiers::CTRL), SelKind::Cell);
-    }
-
-    fn key(key: Key, modifiers: Modifiers) -> Event {
-        Event::Key {
-            key,
-            physical_key: Some(key),
-            pressed: true,
-            repeat: false,
-            modifiers,
-        }
-    }
-
-    fn release(key: Key, modifiers: Modifiers) -> Event {
-        Event::Key {
-            key,
-            physical_key: Some(key),
-            pressed: false,
-            repeat: false,
-            modifiers,
-        }
-    }
-
-    fn text(s: &str) -> Event {
-        Event::Text(s.into())
     }
 
     /// Feeds the events through a router as the app does, then ends the frame.
@@ -696,7 +673,7 @@ mod tests {
     fn a_bare_letter_binding_takes_the_letter() {
         let mut b = default_bindings();
         b.push((jetty_config::parse_chord("t").unwrap(), Action::NewTab));
-        let out = run_bound(&[key(Key::T, Modifiers::NONE), text("t")], &b, &[]);
+        let out = run_bound(&[press_with(Key::T, Modifiers::NONE), text("t")], &b, &[]);
         assert_eq!(out, vec![Routed::Action(Action::NewTab)]);
     }
 
@@ -734,7 +711,7 @@ mod tests {
         let cases: [PairCase<'_>; 8] = [
             (
                 "a press and its text",
-                vec![key(Key::A, none), text("a"), release(Key::A, none)],
+                vec![press_with(Key::A, none), text("a"), release(Key::A, none)],
                 vec![(0, Some("a")), (2, None)],
                 vec![
                     sent(KeyCode::Char('a'), 0, KeyKind::Press, "a"),
@@ -743,13 +720,21 @@ mod tests {
             ),
             (
                 "a dead key's press gets no text; the next key's press gets the composed one",
-                vec![key(Key::Quote, none), key(Key::E, none), text("é")],
+                vec![
+                    press_with(Key::Quote, none),
+                    press_with(Key::E, none),
+                    text("é"),
+                ],
                 vec![(0, None), (1, Some("é"))],
                 vec![typed(Key::E, none, KeyKind::Press, "é")],
             ),
             (
                 "two presses then one text: the text is the second's",
-                vec![key(Key::A, none), key(Key::B, none), text("b")],
+                vec![
+                    press_with(Key::A, none),
+                    press_with(Key::B, none),
+                    text("b"),
+                ],
                 vec![(0, None), (1, Some("b"))],
                 vec![sent(KeyCode::Char('b'), 0, KeyKind::Press, "b")],
             ),
@@ -761,25 +746,25 @@ mod tests {
             ),
             (
                 "a text too long for a key event still pairs; the router types it alone",
-                vec![key(Key::E, none), text(&long)],
+                vec![press_with(Key::E, none), text(&long)],
                 vec![(0, Some(long.as_str()))],
                 vec![Routed::Text(long.clone())],
             ),
             (
                 "an input method event between a press and a text: the text is bare",
-                vec![key(Key::A, none), commit.clone(), text("a")],
+                vec![press_with(Key::A, none), commit.clone(), text("a")],
                 vec![(0, None), (1, None), (2, None)],
                 vec![Routed::Text("a".into())],
             ),
             (
                 "a release between a press and a text: the text is bare",
-                vec![key(Key::A, none), release(Key::A, none), text("a")],
+                vec![press_with(Key::A, none), release(Key::A, none), text("a")],
                 vec![(0, None), (1, None), (2, None)],
                 vec![Routed::Text("a".into())],
             ),
             (
                 "a key that types nothing takes no text (Keypad `*` comes as text only)",
-                vec![key(Key::ArrowLeft, none), text("*")],
+                vec![press_with(Key::ArrowLeft, none), text("*")],
                 vec![(0, None), (1, None)],
                 vec![
                     sent(named(KeyName::Left), 0, KeyKind::Press, ""),
@@ -803,7 +788,7 @@ mod tests {
             key: KeypadKey::Begin,
             mods: KeyMods::EMPTY,
         };
-        let events = [key(Key::Num5, none), text("*")];
+        let events = [press_with(Key::Num5, none), text("*")];
         let mut units = Vec::new();
         pair_keys(&events, &[Some(begin), None], &mut units);
         let units: Vec<_> = units.iter().filter_map(|u| u.unit(&events)).collect();
@@ -815,14 +800,18 @@ mod tests {
         // The buffer is reused: a second frame allocates nothing.
         let mut units = Vec::with_capacity(4);
         let cap = units.capacity();
-        pair_keys(&[key(Key::A, none), text("a")], &[], &mut units);
-        pair_keys(&[text("b"), commit, key(Key::B, none)], &[], &mut units);
+        pair_keys(&[press_with(Key::A, none), text("a")], &[], &mut units);
+        pair_keys(
+            &[text("b"), commit, press_with(Key::B, none)],
+            &[],
+            &mut units,
+        );
         assert_eq!((units.len(), units.capacity()), (3, cap));
     }
 
     #[test]
     fn a_plain_key_goes_with_its_text() {
-        let got = run(&[key(Key::A, Modifiers::NONE), text("a")]);
+        let got = run(&[press_with(Key::A, Modifiers::NONE), text("a")]);
         assert_eq!(got, vec![sent(KeyCode::Char('a'), 0, KeyKind::Press, "a")]);
     }
 
@@ -831,12 +820,12 @@ mod tests {
         // A text key that got no text types nothing (#220): no press, and so
         // no release.
         let got = run(&[
-            key(Key::A, Modifiers::NONE),
+            press_with(Key::A, Modifiers::NONE),
             release(Key::A, Modifiers::NONE),
         ]);
         assert_eq!(got, []);
         // With Alt held the press goes, for the engine's chord.
-        let got = run(&[key(Key::A, Modifiers::ALT)]);
+        let got = run(&[press_with(Key::A, Modifiers::ALT)]);
         assert_eq!(got, vec![sent(KeyCode::Char('a'), 2, KeyKind::Press, "")]);
     }
 
@@ -852,23 +841,27 @@ mod tests {
         // `Text`; the composed character arrives as the next key's text.
         let none = Modifiers::NONE;
         let e_acute = typed(Key::E, none, KeyKind::Press, "é");
-        let got = run(&[key(Key::Quote, none), key(Key::E, none), text("é")]);
+        let got = run(&[
+            press_with(Key::Quote, none),
+            press_with(Key::E, none),
+            text("é"),
+        ]);
         assert_eq!(got, vec![e_acute.clone()]);
 
         // The dead key alone in its frame, the vowel in the next.
         let mut r = KeyRouter::default();
-        assert_eq!(run_with(&mut r, &[key(Key::Quote, none)]), []);
+        assert_eq!(run_with(&mut r, &[press_with(Key::Quote, none)]), []);
         assert_eq!(
-            run_with(&mut r, &[key(Key::E, none), text("é")]),
+            run_with(&mut r, &[press_with(Key::E, none), text("é")]),
             vec![e_acute.clone()]
         );
 
         // A modifier press between the dead key and the vowel.
         let shift = Modifiers::SHIFT;
         let got = run(&[
-            key(Key::Quote, none),
-            key(Key::ShiftLeft, shift),
-            key(Key::E, shift),
+            press_with(Key::Quote, none),
+            press_with(Key::ShiftLeft, shift),
+            press_with(Key::E, shift),
             text("É"),
         ]);
         let mut shift_press = KeyEvent::new(named(KeyName::LeftShift), KeyKind::Press);
@@ -885,9 +878,9 @@ mod tests {
         // e): only the last key types, its text the composed one.
         let menu = key_event(Key::Menu, Some(Key::Menu), none, KeyKind::Press, "").map(Routed::Key);
         let got = run(&[
-            key(Key::Menu, none),
-            key(Key::Quote, none),
-            key(Key::E, none),
+            press_with(Key::Menu, none),
+            press_with(Key::Quote, none),
+            press_with(Key::E, none),
             text("é"),
         ]);
         assert_eq!(
@@ -898,12 +891,16 @@ mod tests {
         );
 
         // Shift held (a dead diaeresis on Shift+').
-        let got = run(&[key(Key::Quote, shift), key(Key::E, shift), text("Ë")]);
+        let got = run(&[
+            press_with(Key::Quote, shift),
+            press_with(Key::E, shift),
+            text("Ë"),
+        ]);
         assert_eq!(got, vec![typed(Key::E, shift, KeyKind::Press, "Ë")]);
 
         // The dead key's release is not sent: its press was not.
         let mut r = KeyRouter::default();
-        assert_eq!(run_with(&mut r, &[key(Key::Quote, none)]), []);
+        assert_eq!(run_with(&mut r, &[press_with(Key::Quote, none)]), []);
         assert_eq!(run_with(&mut r, &[release(Key::Quote, none)]), []);
 
         // A repeat of the dead key types nothing either.
@@ -923,7 +920,7 @@ mod tests {
         let b = default_bindings();
         let mut out = Vec::new();
         r.route(
-            &KeyUnit::lone(&key(Key::ArrowUp, Modifiers::NONE)),
+            &KeyUnit::lone(&press_with(Key::ArrowUp, Modifiers::NONE)),
             &mut KeyTagger::default(),
             &b,
             &[],
@@ -938,7 +935,7 @@ mod tests {
         let b = default_bindings();
         let mut out = Vec::new();
         r.route(
-            &KeyUnit::lone(&key(Key::C, Modifiers::CTRL)),
+            &KeyUnit::lone(&press_with(Key::C, Modifiers::CTRL)),
             &mut KeyTagger::default(),
             &b,
             &[],
@@ -958,7 +955,7 @@ mod tests {
         // no release after it.
         let long = "é".repeat(MAX_KEY_TEXT);
         let got = run(&[
-            key(Key::E, Modifiers::NONE),
+            press_with(Key::E, Modifiers::NONE),
             text(&long),
             release(Key::E, Modifiers::NONE),
         ]);
@@ -968,7 +965,7 @@ mod tests {
     #[test]
     fn release_of_a_sent_press_is_sent() {
         let got = run(&[
-            key(Key::ArrowUp, Modifiers::NONE),
+            press_with(Key::ArrowUp, Modifiers::NONE),
             release(Key::ArrowUp, Modifiers::NONE),
         ]);
         assert_eq!(
@@ -983,7 +980,7 @@ mod tests {
     #[test]
     fn a_release_carries_the_presss_key_and_the_current_mods() {
         let got = run(&[
-            key(Key::A, Modifiers::NONE),
+            press_with(Key::A, Modifiers::NONE),
             text("a"),
             release(Key::A, Modifiers::CTRL),
         ]);
@@ -993,14 +990,14 @@ mod tests {
     #[test]
     fn release_of_a_shortcut_press_is_not_sent() {
         let ctrl_shift = Modifiers::CTRL | Modifiers::SHIFT;
-        let got = run(&[key(Key::T, ctrl_shift), release(Key::T, ctrl_shift)]);
+        let got = run(&[press_with(Key::T, ctrl_shift), release(Key::T, ctrl_shift)]);
         assert_eq!(got, vec![Routed::Action(Action::NewTab)]);
     }
 
     #[test]
     fn forget_drops_owed_releases() {
         let mut r = KeyRouter::default();
-        let got = run_with(&mut r, &[key(Key::ArrowUp, Modifiers::NONE)]);
+        let got = run_with(&mut r, &[press_with(Key::ArrowUp, Modifiers::NONE)]);
         assert_eq!(got.len(), 1);
         r.forget();
         assert_eq!(
@@ -1012,7 +1009,7 @@ mod tests {
     #[test]
     fn modifier_keys_are_sent_as_key_events() {
         let got = run(&[
-            key(Key::ShiftLeft, Modifiers::SHIFT),
+            press_with(Key::ShiftLeft, Modifiers::SHIFT),
             release(Key::ShiftLeft, Modifiers::NONE),
         ]);
         let named_shift = |kind, mods| {
@@ -1033,10 +1030,16 @@ mod tests {
     fn a_press_without_text_before_a_shortcut_goes_only_with_alt() {
         let ctrl_shift = Modifiers::CTRL | Modifiers::SHIFT;
         // The press got no text, so it types nothing (#220).
-        let got = run(&[key(Key::A, Modifiers::NONE), key(Key::T, ctrl_shift)]);
+        let got = run(&[
+            press_with(Key::A, Modifiers::NONE),
+            press_with(Key::T, ctrl_shift),
+        ]);
         assert_eq!(got, vec![Routed::Action(Action::NewTab)]);
         // An Alt press without text goes before the shortcut.
-        let got = run(&[key(Key::A, Modifiers::ALT), key(Key::T, ctrl_shift)]);
+        let got = run(&[
+            press_with(Key::A, Modifiers::ALT),
+            press_with(Key::T, ctrl_shift),
+        ]);
         assert_eq!(
             got,
             vec![
@@ -1049,7 +1052,7 @@ mod tests {
     #[test]
     fn alt_punctuation_carries_its_text() {
         let alt_shift = Modifiers::ALT | Modifiers::SHIFT;
-        let got = run(&[key(Key::Period, alt_shift), text(">")]);
+        let got = run(&[press_with(Key::Period, alt_shift), text(">")]);
         let mut want = KeyEvent::new(KeyCode::Char('.'), KeyKind::Press);
         want.mods = 3;
         want.text = jetty_protocol::WireText::cut(">");
@@ -1076,15 +1079,15 @@ mod tests {
         // Some platforms send a text event alongside a modified key (egui-winit
         // notes this for Ctrl chords); it goes with the shortcut's press.
         let ctrl_shift = Modifiers::CTRL | Modifiers::SHIFT;
-        let got = run(&[key(Key::T, ctrl_shift), text("T")]);
+        let got = run(&[press_with(Key::T, ctrl_shift), text("T")]);
         assert_eq!(got, vec![Routed::Action(Action::NewTab)]);
     }
 
     #[test]
     fn the_next_press_takes_its_own_text() {
         let got = run(&[
-            key(Key::Enter, Modifiers::NONE),
-            key(Key::B, Modifiers::NONE),
+            press_with(Key::Enter, Modifiers::NONE),
+            press_with(Key::B, Modifiers::NONE),
             text("b"),
         ]);
         assert_eq!(
@@ -1100,7 +1103,7 @@ mod tests {
     fn a_text_in_the_frame_after_a_shortcut_is_typed() {
         let mut r = KeyRouter::default();
         let ctrl_shift = Modifiers::CTRL | Modifiers::SHIFT;
-        run_with(&mut r, &[key(Key::T, ctrl_shift)]);
+        run_with(&mut r, &[press_with(Key::T, ctrl_shift)]);
         assert_eq!(
             run_with(&mut r, &[text("é")]),
             vec![Routed::Text("é".into())]
@@ -1113,7 +1116,10 @@ mod tests {
         let profiles = [(jetty_config::parse_chord("ctrl+shift+l").unwrap(), 1)];
         let ctrl_shift = Modifiers::CTRL | Modifiers::SHIFT;
         let out = run_bound(
-            &[key(Key::L, ctrl_shift), key(Key::T, ctrl_shift)],
+            &[
+                press_with(Key::L, ctrl_shift),
+                press_with(Key::T, ctrl_shift),
+            ],
             &b,
             &profiles,
         );
@@ -1145,13 +1151,16 @@ mod tests {
     #[test]
     fn ctrl_minus_stays_a_shortcut() {
         // The font shortcut is matched before the key reaches the engine.
-        let got = run(&[key(Key::Minus, Modifiers::CTRL)]);
+        let got = run(&[press_with(Key::Minus, Modifiers::CTRL)]);
         assert_eq!(got, vec![Routed::Action(Action::FontSmaller)]);
     }
 
     #[test]
     fn ctrl_c_and_ctrl_v_go_to_the_shell() {
-        let got = run(&[key(Key::C, Modifiers::CTRL), key(Key::V, Modifiers::CTRL)]);
+        let got = run(&[
+            press_with(Key::C, Modifiers::CTRL),
+            press_with(Key::V, Modifiers::CTRL),
+        ]);
         assert_eq!(
             got,
             vec![
@@ -1164,8 +1173,8 @@ mod tests {
     #[test]
     fn paste_binding_and_shift_insert_paste() {
         let got = run(&[
-            key(Key::V, Modifiers::CTRL | Modifiers::SHIFT),
-            key(Key::Insert, Modifiers::SHIFT),
+            press_with(Key::V, Modifiers::CTRL | Modifiers::SHIFT),
+            press_with(Key::Insert, Modifiers::SHIFT),
         ]);
         assert_eq!(
             got,
@@ -1181,7 +1190,7 @@ mod tests {
     fn a_tagged_press_goes_as_its_keypad_key_with_its_text() {
         let none = Modifiers::NONE;
         let got = run_tagged(&[
-            (key(Key::Num5, none), Some(kp(KeypadKey::Kp5))),
+            (press_with(Key::Num5, none), Some(kp(KeypadKey::Kp5))),
             (text("5"), None),
         ]);
         // The tag's Num Lock joins egui's bits.
@@ -1193,7 +1202,7 @@ mod tests {
         // As for its main-row twin (#220): no press, and so no release.
         let none = Modifiers::NONE;
         let got = run_tagged(&[
-            (key(Key::Num5, none), Some(kp(KeypadKey::Kp5))),
+            (press_with(Key::Num5, none), Some(kp(KeypadKey::Kp5))),
             (release(Key::Num5, none), None),
         ]);
         assert_eq!(got, []);
@@ -1204,7 +1213,7 @@ mod tests {
         let b = default_bindings();
         let mut r = KeyRouter::default();
         let mut out = Vec::new();
-        let enter = key(Key::Enter, Modifiers::NONE);
+        let enter = press_with(Key::Enter, Modifiers::NONE);
         r.route(
             &KeyUnit {
                 tag: Some(kp(KeypadKey::Enter)),
@@ -1215,7 +1224,7 @@ mod tests {
             &[],
             &mut out,
         );
-        let ctrl_5 = key(Key::Num5, Modifiers::CTRL);
+        let ctrl_5 = press_with(Key::Num5, Modifiers::CTRL);
         r.route(
             &KeyUnit {
                 tag: Some(kp(KeypadKey::Kp5)),
@@ -1239,7 +1248,7 @@ mod tests {
     fn a_keypad_repeat_and_release_name_the_keypad_key() {
         let none = Modifiers::NONE;
         let got = run_tagged(&[
-            (key(Key::Num5, none), Some(kp(KeypadKey::Kp5))),
+            (press_with(Key::Num5, none), Some(kp(KeypadKey::Kp5))),
             (text("5"), None),
             (repeat_of(Key::Num5, Key::Num5), None),
             (text("5"), None),
@@ -1299,7 +1308,7 @@ mod tests {
             mods: KeyMods::EMPTY,
         };
         let got = run_tagged(&[
-            (key(Key::Num5, none), Some(begin)),
+            (press_with(Key::Num5, none), Some(begin)),
             (repeat_of(Key::Num5, Key::Num5), None),
             (release(Key::Num5, none), None),
         ]);
@@ -1318,10 +1327,10 @@ mod tests {
         // egui gives both 5 keys the physical key Num5: the name sticks to the press, not the key.
         let none = Modifiers::NONE;
         let got = run_tagged(&[
-            (key(Key::Num5, none), Some(kp(KeypadKey::Kp5))),
+            (press_with(Key::Num5, none), Some(kp(KeypadKey::Kp5))),
             (text("5"), None),
             (release(Key::Num5, none), None),
-            (key(Key::Num5, none), None),
+            (press_with(Key::Num5, none), None),
             (text("5"), None),
             (repeat_of(Key::Num5, Key::Num5), None),
             (text("5"), None),
@@ -1394,7 +1403,10 @@ mod tests {
         let got = run_frame(
             &mut r,
             &mut tagger,
-            &[(key(Key::Num8, Modifiers::SHIFT), None), (text("*"), None)],
+            &[
+                (press_with(Key::Num8, Modifiers::SHIFT), None),
+                (text("*"), None),
+            ],
             &b,
         );
         assert_eq!(got, vec![Routed::Action(Action::NewTab)]);
@@ -1412,7 +1424,7 @@ mod tests {
         let got = run_tagged_with(
             &mut KeyRouter::default(),
             &[
-                (key(Key::Enter, none), Some(kp(KeypadKey::Enter))),
+                (press_with(Key::Enter, none), Some(kp(KeypadKey::Enter))),
                 (release(Key::Enter, none), None),
             ],
             &b,

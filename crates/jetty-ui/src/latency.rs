@@ -179,6 +179,7 @@ impl FrameTrace {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_events::key_event;
 
     /// Draws frames at `frames` that applied `seq`: `(received, drawn)` for each one that carried a stamp.
     fn drawn(s: &FrameStamps, seq: u64, frames: &[u64]) -> Vec<(u64, u64)> {
@@ -224,24 +225,14 @@ mod tests {
         assert_eq!(drawn(&s, 100, &[200]), [(100, 200)]);
     }
 
-    fn press(key: egui::Key, pressed: bool) -> egui::Event {
-        egui::Event::Key {
-            key,
-            physical_key: None,
-            pressed,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }
-    }
-
     #[test]
     fn key_in_is_stamped_once_per_frame_with_a_key() {
         let mut t = FrameTrace::new(true);
         // Two presses (and the text one types) in one frame: one stamp, logged once.
         let two = [
-            press(egui::Key::Period, true),
+            key_event(egui::Key::Period, true, false, egui::Modifiers::NONE),
             egui::Event::Text(".".into()),
-            press(egui::Key::Backspace, true),
+            key_event(egui::Key::Backspace, true, false, egui::Modifiers::NONE),
         ];
         t.key_in(&two, || 5);
         assert_eq!(t.take_key_in(), Some(5));
@@ -250,7 +241,10 @@ mod tests {
         t.key_in(&[egui::Event::Text("a".into())], || 6);
         assert_eq!(t.take_key_in(), Some(6));
         // No key press and no text: no stamp, and no clock read.
-        let none = [press(egui::Key::Period, false), egui::Event::PointerGone];
+        let none = [
+            key_event(egui::Key::Period, false, false, egui::Modifiers::NONE),
+            egui::Event::PointerGone,
+        ];
         t.key_in(&none, || unreachable!("no key"));
         t.key_in(&[], || unreachable!("no input"));
         assert_eq!(t.take_key_in(), None);

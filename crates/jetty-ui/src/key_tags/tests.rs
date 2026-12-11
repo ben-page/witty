@@ -4,21 +4,7 @@ use jetty_platform::{KeyAction, KeyMods, KeyRecord, KeypadKey, MAX_KEY_RECORDS};
 use jetty_protocol::KeyKind;
 
 use super::*;
-
-fn key(key: Key, pressed: bool, repeat: bool) -> Event {
-    Event::Key {
-        key,
-        physical_key: None,
-        pressed,
-        repeat,
-        modifiers: Modifiers::NONE,
-    }
-}
-
-/// A first press of `k` (no repeat).
-fn press(k: Key) -> Event {
-    key(k, true, false)
-}
+use crate::test_events::{key_event, press};
 
 fn record(key: KeypadKey, action: KeyAction, mods: KeyMods) -> KeyRecord {
     KeyRecord {
@@ -205,8 +191,16 @@ fn a_record_two_frames_old_is_dropped() {
 fn repeats_releases_and_text_consume_no_record() {
     let mut rig = Rig::new();
     rig.frame(&[pressed(KeypadKey::Kp1)]);
-    assert_eq!(rig.tag(&key(Key::Num1, true, true)), None, "a repeat");
-    assert_eq!(rig.tag(&key(Key::Num1, false, false)), None, "a release");
+    assert_eq!(
+        rig.tag(&key_event(Key::Num1, true, true, Modifiers::NONE)),
+        None,
+        "a repeat"
+    );
+    assert_eq!(
+        rig.tag(&key_event(Key::Num1, false, false, Modifiers::NONE)),
+        None,
+        "a release"
+    );
     assert_eq!(rig.tag(&Event::Text("1".into())), None, "text");
     assert_eq!(rig.tag(&Event::WindowFocused(true)), None);
     assert_eq!(rig.pending(), [KeypadKey::Kp1]);

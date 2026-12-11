@@ -734,6 +734,7 @@ fn word_left(v: &MarkView<'_>, row: u16, col: u16) -> (u16, u16) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_events::press_with;
     use jetty_protocol::ScreenView;
 
     const COLS: u16 = 10;
@@ -804,16 +805,6 @@ mod tests {
         }
     }
 
-    fn press(key: Key, modifiers: Modifiers) -> Event {
-        Event::Key {
-            key,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers,
-        }
-    }
-
     fn send(m: &mut MarkMode, f: &Fixture, key: Key, mods: Modifiers) -> MarkOutcome {
         send_at(m, f, key, mods, 0.0)
     }
@@ -826,7 +817,7 @@ mod tests {
             view: f.view(),
             now,
         };
-        m.key(&press(key, mods), &input)
+        m.key(&press_with(key, mods), &input)
     }
 
     const NONE: Modifiers = Modifiers::NONE;
@@ -1363,13 +1354,13 @@ mod tests {
         let events = [
             Event::Text("a".into()),
             Event::Paste("pasted".into()),
-            press(Key::A, NONE),
-            press(Key::C, CTRL),
-            press(Key::Tab, NONE),
-            press(Key::F12, NONE),
-            press(Key::T, ctrl_shift()),
-            press(Key::ArrowLeft, Modifiers::ALT),
-            press(Key::Backspace, NONE),
+            press_with(Key::A, NONE),
+            press_with(Key::C, CTRL),
+            press_with(Key::Tab, NONE),
+            press_with(Key::F12, NONE),
+            press_with(Key::T, ctrl_shift()),
+            press_with(Key::ArrowLeft, Modifiers::ALT),
+            press_with(Key::Backspace, NONE),
             release,
             Event::Ime(egui::ImeEvent::Commit("字".into())),
         ];

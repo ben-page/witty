@@ -523,6 +523,7 @@ fn is_paste(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_events::{press_with, text};
     use jetty_protocol::{CaseMode, ScreenView};
 
     fn t() -> TerminalId {
@@ -544,20 +545,6 @@ mod tests {
             newest: p(30, u32::MAX),
             oldest: p(2, 0),
         }
-    }
-
-    fn press(key: Key, modifiers: Modifiers) -> Event {
-        Event::Key {
-            key,
-            physical_key: Some(key),
-            pressed: true,
-            repeat: false,
-            modifiers,
-        }
-    }
-
-    fn text(s: &str) -> Event {
-        Event::Text(s.to_owned())
     }
 
     fn bar() -> SearchBar {
@@ -668,16 +655,16 @@ mod tests {
         assert_eq!(b.status, SearchStatus::Searching);
         let (_, q) = searched(send(&mut b, &text("b")));
         assert_eq!((q.pattern.as_str(), q.from), ("ab", edges().start));
-        let (_, q) = searched(send(&mut b, &press(Key::Backspace, Modifiers::NONE)));
+        let (_, q) = searched(send(&mut b, &press_with(Key::Backspace, Modifiers::NONE)));
         assert_eq!(q.pattern, "a");
         assert_eq!(
-            send(&mut b, &press(Key::Backspace, Modifiers::NONE)),
+            send(&mut b, &press_with(Key::Backspace, Modifiers::NONE)),
             BarKey::Consumed
         );
         assert_eq!((b.query.as_str(), b.status), ("", SearchStatus::Idle));
         // Nothing left to delete.
         assert_eq!(
-            send(&mut b, &press(Key::Backspace, Modifiers::NONE)),
+            send(&mut b, &press_with(Key::Backspace, Modifiers::NONE)),
             BarKey::Consumed
         );
     }
@@ -690,12 +677,12 @@ mod tests {
         assert_eq!(b.current, Some(r(18, 4, 4)));
         assert_eq!(b.status, SearchStatus::Found { wrapped: false });
 
-        let (id, q) = searched(send(&mut b, &press(Key::Enter, Modifiers::NONE)));
+        let (id, q) = searched(send(&mut b, &press_with(Key::Enter, Modifiers::NONE)));
         assert_eq!((q.direction, q.from), (Direction::Backward, p(18, 4)));
         b.on_result(id, SearchOutcome::Found(r(9, 0, 0)), &edges());
         assert_eq!(b.current, Some(r(9, 0, 0)));
 
-        let (_, q) = searched(send(&mut b, &press(Key::Enter, Modifiers::SHIFT)));
+        let (_, q) = searched(send(&mut b, &press_with(Key::Enter, Modifiers::SHIFT)));
         assert_eq!((q.direction, q.from), (Direction::Forward, p(9, 0)));
         assert_eq!(q.pattern, "x");
     }
@@ -708,7 +695,7 @@ mod tests {
 
         // Backward from the current match finds nothing older: once more
         // from the newest line.
-        let (id, _) = searched(send(&mut b, &press(Key::Enter, Modifiers::NONE)));
+        let (id, _) = searched(send(&mut b, &press_with(Key::Enter, Modifiers::NONE)));
         let (id, q) = search_of(b.on_result(id, SearchOutcome::NotFound, &edges()));
         assert_eq!((q.direction, q.from), (Direction::Backward, edges().newest));
         assert_eq!(b.status, SearchStatus::Searching);
@@ -719,7 +706,7 @@ mod tests {
         assert_eq!(b.current, Some(r(27, 1, 1)));
 
         // Forward wraps from the oldest position, and only once.
-        let (id, _) = searched(send(&mut b, &press(Key::Enter, Modifiers::SHIFT)));
+        let (id, _) = searched(send(&mut b, &press_with(Key::Enter, Modifiers::SHIFT)));
         let (id, q) = search_of(b.on_result(id, SearchOutcome::NotFound, &edges()));
         assert_eq!((q.direction, q.from), (Direction::Forward, edges().oldest));
         assert_eq!(b.on_result(id, SearchOutcome::NotFound, &edges()), None);
@@ -740,7 +727,7 @@ mod tests {
         let mut b = bar();
         let id = type_query(&mut b, "x");
         b.on_result(id, SearchOutcome::Found(r(18, 4, 4)), &edges());
-        let (id, _) = searched(send(&mut b, &press(Key::Enter, Modifiers::NONE)));
+        let (id, _) = searched(send(&mut b, &press_with(Key::Enter, Modifiers::NONE)));
         let (_, q) = search_of(b.on_result(id, SearchOutcome::Gone, &edges()));
         assert_eq!(q.from, edges().newest);
         assert_eq!(b.current, None);
@@ -757,7 +744,7 @@ mod tests {
     #[test]
     fn bad_pattern_says_invalid() {
         let mut b = bar();
-        send(&mut b, &press(Key::R, Modifiers::ALT));
+        send(&mut b, &press_with(Key::R, Modifiers::ALT));
         let id = type_query(&mut b, "(");
         b.visible.push(r(19, 0, 0));
         assert_eq!(
@@ -774,7 +761,7 @@ mod tests {
         assert_eq!(b.visible_request(&[p(19, 0), p(20, 0)], 5), None);
         // Enter does not resend a pattern known to be bad.
         assert_eq!(
-            send(&mut b, &press(Key::Enter, Modifiers::NONE)),
+            send(&mut b, &press_with(Key::Enter, Modifiers::NONE)),
             BarKey::Consumed
         );
     }
@@ -824,15 +811,15 @@ mod tests {
     fn search_bar_swallows_typing_and_paste() {
         let mut b = bar();
         let keys = [
-            press(Key::A, Modifiers::NONE),
-            press(Key::Tab, Modifiers::NONE),
-            press(Key::ArrowUp, Modifiers::NONE),
-            press(Key::PageUp, Modifiers::SHIFT),
-            press(Key::F12, Modifiers::NONE),
-            press(Key::C, Modifiers::CTRL),
-            press(Key::D, Modifiers::CTRL),
-            press(Key::T, Modifiers::CTRL | Modifiers::SHIFT),
-            press(Key::Space, Modifiers::CTRL | Modifiers::SHIFT),
+            press_with(Key::A, Modifiers::NONE),
+            press_with(Key::Tab, Modifiers::NONE),
+            press_with(Key::ArrowUp, Modifiers::NONE),
+            press_with(Key::PageUp, Modifiers::SHIFT),
+            press_with(Key::F12, Modifiers::NONE),
+            press_with(Key::C, Modifiers::CTRL),
+            press_with(Key::D, Modifiers::CTRL),
+            press_with(Key::T, Modifiers::CTRL | Modifiers::SHIFT),
+            press_with(Key::Space, Modifiers::CTRL | Modifiers::SHIFT),
             Event::Key {
                 key: Key::A,
                 physical_key: Some(Key::A),
@@ -856,7 +843,7 @@ mod tests {
         assert_eq!(
             send_typed(
                 &mut b,
-                &press(Key::V, Modifiers::CTRL | Modifiers::SHIFT),
+                &press_with(Key::V, Modifiers::CTRL | Modifiers::SHIFT),
                 "V"
             ),
             BarKey::Paste
@@ -865,13 +852,17 @@ mod tests {
 
         // A Ctrl chord's text never lands in the query either.
         assert_eq!(
-            send_typed(&mut b, &press(Key::C, Modifiers::CTRL), "c"),
+            send_typed(&mut b, &press_with(Key::C, Modifiers::CTRL), "c"),
             BarKey::Consumed
         );
         assert_eq!(b.query, "ls -la");
 
         // A plain key's text is typed.
-        let (_, q) = searched(send_typed(&mut b, &press(Key::X, Modifiers::NONE), "x"));
+        let (_, q) = searched(send_typed(
+            &mut b,
+            &press_with(Key::X, Modifiers::NONE),
+            "x",
+        ));
         assert_eq!(q.pattern, "ls -lax");
 
         // A new bar types the first text it gets: the text of the chord that
@@ -881,7 +872,7 @@ mod tests {
         assert_eq!(q.pattern, "*");
 
         assert_eq!(
-            send(&mut b, &press(Key::Escape, Modifiers::NONE)),
+            send(&mut b, &press_with(Key::Escape, Modifiers::NONE)),
             BarKey::Close
         );
     }
@@ -892,11 +883,11 @@ mod tests {
         type_query(&mut b, "x");
         let ctrl_shift = Modifiers::CTRL | Modifiers::SHIFT;
         assert_eq!(
-            send_typed(&mut b, &press(Key::C, ctrl_shift), "C"),
+            send_typed(&mut b, &press_with(Key::C, ctrl_shift), "C"),
             BarKey::Copy
         );
         assert_eq!(b.query, "x", "the copy chord types nothing");
-        assert_eq!(send(&mut b, &press(Key::F, ctrl_shift)), BarKey::Close);
+        assert_eq!(send(&mut b, &press_with(Key::F, ctrl_shift)), BarKey::Close);
     }
 
     #[test]
@@ -920,21 +911,21 @@ mod tests {
         let mut b = bar();
         // With no query it only flips the flag.
         assert_eq!(
-            send(&mut b, &press(Key::R, Modifiers::ALT)),
+            send(&mut b, &press_with(Key::R, Modifiers::ALT)),
             BarKey::Consumed
         );
         assert!(b.regex);
-        send(&mut b, &press(Key::R, Modifiers::ALT));
+        send(&mut b, &press_with(Key::R, Modifiers::ALT));
         assert!(!b.regex);
 
         let (_, q) = searched(send(&mut b, &text("a.b")));
         assert_eq!(q.kind, PatternKind::Literal);
         // The platform's text for Alt+R is not typed.
-        let (_, q) = searched(send_typed(&mut b, &press(Key::R, Modifiers::ALT), "r"));
+        let (_, q) = searched(send_typed(&mut b, &press_with(Key::R, Modifiers::ALT), "r"));
         assert_eq!((q.kind, q.from), (PatternKind::Regex, edges().start));
         assert!(b.regex);
         assert_eq!(b.query, "a.b");
-        let (_, q) = searched(send(&mut b, &press(Key::R, Modifiers::ALT)));
+        let (_, q) = searched(send(&mut b, &press_with(Key::R, Modifiers::ALT)));
         assert_eq!(q.kind, PatternKind::Literal);
     }
 

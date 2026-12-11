@@ -825,7 +825,7 @@ mod tests {
     use super::*;
     use crate::app::test_support::{AREA, button, split, term};
     use crate::test_events::{key_event, press, press_with, tap};
-    use egui::{Event, Modifiers, Pos2};
+    use egui::{Event, Pos2};
     use jetty_protocol::{SplitDir, TerminalView};
 
     /// `ws` with `held` as the commands its terminals hold.
@@ -957,13 +957,7 @@ mod tests {
 
     #[test]
     fn the_held_prompt_takes_no_answer_until_it_arms() {
-        let escape = || Event::Key {
-            key: egui::Key::Escape,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: Modifiers::NONE,
-        };
+        let escape = || press(Key::Escape);
         let mut app = ClientApp::for_test();
         app.settle();
         app.show(holding(
@@ -986,13 +980,7 @@ mod tests {
     fn the_held_prompts_first_tab_lands_on_cancel() {
         // Don't Run drops the command, so Cancel (which leaves it held) is
         // the safe button: Tab then Space answers nothing.
-        let tab = |key| Event::Key {
-            key,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: Modifiers::NONE,
-        };
+        let tab = press;
         let mut app = ClientApp::for_test();
         app.settle();
         app.show(holding(

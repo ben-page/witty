@@ -468,16 +468,6 @@ fn can_run<'a>(facts: &'a WindowFacts<'a>) -> impl Fn(&PaletteEntry) -> bool + '
     |e| e.target.resolve(facts).is_some()
 }
 
-fn press(key: Key) -> Vec<egui::Event> {
-    vec![egui::Event::Key {
-        key,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers: Modifiers::NONE,
-    }]
-}
-
 fn label(p: &Palette) -> Option<&str> {
     p.chosen().map(|e| e.label.as_str())
 }
@@ -550,13 +540,23 @@ fn enter_runs_nothing_without_an_enabled_row() {
     let mut h = settled(&mut p, &facts);
     p.set_query("gototab5", can_run(&facts));
     assert_eq!(
-        frame_in(&mut h, &mut p, &facts, press(Key::Enter)),
+        frame_in(
+            &mut h,
+            &mut p,
+            &facts,
+            vec![crate::test_events::press(Key::Enter)]
+        ),
         PaletteOutcome::Open
     );
     // Enter on the enabled row runs it.
     p.set_query("gototab2", can_run(&facts));
     assert_eq!(
-        frame_in(&mut h, &mut p, &facts, press(Key::Enter)),
+        frame_in(
+            &mut h,
+            &mut p,
+            &facts,
+            vec![crate::test_events::press(Key::Enter)]
+        ),
         PaletteOutcome::Run(PaletteTarget::Builtin(CommandId::GoToTab2))
     );
 }
@@ -656,7 +656,12 @@ fn a_row_that_becomes_runnable_while_the_palette_is_open_becomes_enabled() {
     let mut h = settled(&mut p, &none);
     p.set_query("copy", can_run(&none));
     assert_eq!(
-        frame_in(&mut h, &mut p, &none, press(Key::Enter)),
+        frame_in(
+            &mut h,
+            &mut p,
+            &none,
+            vec![crate::test_events::press(Key::Enter)]
+        ),
         PaletteOutcome::Open
     );
     assert!(p.chosen().is_none());
@@ -667,7 +672,12 @@ fn a_row_that_becomes_runnable_while_the_palette_is_open_becomes_enabled() {
     assert_eq!(drawn.text_color("Copy"), strong);
     assert_eq!(label(&p), Some("Copy"), "the selection moved onto it");
     assert_eq!(
-        frame_in(&mut h, &mut p, &some, press(Key::Enter)),
+        frame_in(
+            &mut h,
+            &mut p,
+            &some,
+            vec![crate::test_events::press(Key::Enter)]
+        ),
         PaletteOutcome::Run(PaletteTarget::Builtin(CommandId::Copy))
     );
 }

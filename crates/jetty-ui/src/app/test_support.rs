@@ -29,9 +29,10 @@
 //! and drives the pointer with [`ClientApp::press_at`], [`ClientApp::move_to`]
 //! and [`ClientApp::release_at`], which run the real `pointer` on the panes'
 //! layer after an egui pass that draws nothing (a pointer step, not a
-//! frame). The egui context has run two passes over [`AREA`], so
-//! `layer_id_at` finds the panes' (background) layer there, as in a drawn
-//! window, and egui asks for no repaint of its own. [`ClientApp::pass`] and
+//! frame; moving the pointer tests onto the frame is #437). The egui
+//! context has run two passes over [`AREA`], so `layer_id_at` finds the
+//! panes' (background) layer there, as in a drawn window, and egui asks
+//! for no repaint of its own. [`ClientApp::pass`] and
 //! [`ClientApp::pass_in`] run one egui pass around one piece of drawing code
 //! (not a frame) and return the repaint it asked for or egui's output;
 //! [`ClientApp::hover`] moves the pointer between frames.
@@ -77,6 +78,7 @@ pub(super) use crate::mirror::test_views::{split, tabs, term, term_view, with_sc
 use crate::new_button::NewShortcuts;
 use crate::settings_port::fake::TestPort;
 use crate::term_view::TermView;
+use crate::test_events as events;
 use crate::window_settings::WindowSettings;
 
 /// The pane area every test app lays out: 1200 × 800 points at the origin.
@@ -437,7 +439,8 @@ impl FrameIn {
 
     /// A hidden window: eframe runs only `logic`, through egui's
     /// `run_logic`, which takes the window's focus from the input and leaves
-    /// the rest as the last drawn pass left it.
+    /// the rest as the last drawn pass left it. A hidden frame takes no
+    /// events (eframe would keep them for the next shown pass).
     pub(super) fn hidden(mut self) -> Self {
         self.shown = false;
         self
@@ -656,34 +659,24 @@ impl ClientApp {
 
     /// A press of `button` at `pos`.
     pub(super) fn press_button(&mut self, pos: Pos2, button: PointerButton) {
-        self.feed(vec![Event::PointerButton {
-            pos,
-            button,
-            pressed: true,
-            modifiers: Modifiers::NONE,
-        }]);
+        self.feed(vec![events::button(pos, button, true, Modifiers::NONE)]);
     }
 
     /// A primary press at `pos` with `modifiers` held.
     pub(super) fn press_with(&mut self, pos: Pos2, modifiers: Modifiers) {
-        self.feed(vec![Event::PointerButton {
+        self.feed(vec![events::button(
             pos,
-            button: PointerButton::Primary,
-            pressed: true,
+            PointerButton::Primary,
+            true,
             modifiers,
-        }]);
+        )]);
     }
 
     /// A press of `button` at `pos` with `mods` held (from this frame on, as in egui).
     pub(super) fn press_button_with(&mut self, pos: Pos2, button: PointerButton, mods: Modifiers) {
         self.feed(vec![
             Event::ModifiersChanged(mods),
-            Event::PointerButton {
-                pos,
-                button,
-                pressed: true,
-                modifiers: mods,
-            },
+            events::button(pos, button, true, mods),
         ]);
     }
 
@@ -691,12 +684,7 @@ impl ClientApp {
     pub(super) fn release_with(&mut self, pos: Pos2, button: PointerButton, mods: Modifiers) {
         self.feed(vec![
             Event::ModifiersChanged(mods),
-            Event::PointerButton {
-                pos,
-                button,
-                pressed: false,
-                modifiers: mods,
-            },
+            events::button(pos, button, false, mods),
         ]);
     }
 
@@ -712,24 +700,14 @@ impl ClientApp {
 
     /// A release of `button` at `pos`.
     pub(super) fn release_button(&mut self, pos: Pos2, button: PointerButton) {
-        self.feed(vec![Event::PointerButton {
-            pos,
-            button,
-            pressed: false,
-            modifiers: Modifiers::NONE,
-        }]);
+        self.feed(vec![events::button(pos, button, false, Modifiers::NONE)]);
     }
 
     /// egui sees the primary release at `pos`, the app does not: a release
     /// the window lost. The next `feed` is the next frame.
     pub(super) fn lose_release(&mut self, pos: Pos2) {
         let time = self.ctx.input(|i| i.time);
-        let release = Event::PointerButton {
-            pos,
-            button: PointerButton::Primary,
-            pressed: false,
-            modifiers: Modifiers::NONE,
-        };
+        let release = events::primary(pos, false);
         self.pass_with(time, vec![release], |_, _| {});
     }
 
@@ -781,6 +759,10 @@ impl ClientApp {
         mut after: impl FnMut(&egui::Context),
     ) -> FullOutput {
         let input = input.into();
+        debug_assert!(
+            input.shown || input.events.is_empty(),
+            "a hidden frame takes no events"
+        );
         let time = match input.at {
             At::After(dt) => self.ctx.input(|i| i.time) + dt,
             At::Time(t) => t,
