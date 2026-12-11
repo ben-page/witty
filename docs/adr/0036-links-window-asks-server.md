@@ -1,6 +1,6 @@
 # 0036. Links: the window asks the server; the engine keeps the folder per mark; file checks and opens run in the window's worker
 
-- Status: Proposed
+- Status: Accepted (2026-12-11)
 - Date: 2026-12-09
 - Deciders: owner, Claude session
 
