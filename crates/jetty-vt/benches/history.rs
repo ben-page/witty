@@ -149,32 +149,37 @@ fn history(c: &mut Criterion) {
 
 // ---- V2, V3: reflow --------------------------------------------------------------------------------------------
 
-/// `count` numbered lines of 80 characters, each shorter than both widths.
-fn short_lines(count: usize) -> Vec<u8> {
-    let alphabet = "abcdefghijklmnopqrstuvwxyz".repeat(4);
+/// The width of a short line, which fits both `NARROW` and `COLS`: a reflow need not rewrap it.
+const SHORT: usize = 80;
+/// The width of a wide line, between `NARROW` and `COLS`: every narrowing and widening rewraps it.
+const WIDE: usize = 150;
+
+/// `count` numbered lines of `width` characters.
+fn numbered_lines(count: usize, width: usize) -> Vec<u8> {
+    let alphabet = "abcdefghijklmnopqrstuvwxyz".repeat(width.div_ceil(26));
     let mut text = String::new();
     for i in 0..count {
         let start = text.len();
         write!(text, "line {i:07} ").unwrap();
         let used = text.len() - start;
-        text.push_str(&alphabet[..80 - used]);
+        text.push_str(&alphabet[..width - used]);
         text.push_str("\r\n");
     }
     text.truncate(text.len() - 2);
     text.into_bytes()
 }
 
-/// A 200x50 terminal whose history holds `held` rows of short lines under a cap of `cap` rows; with `held == cap`,
-/// as many lines again were evicted first.
-fn short_history(held: usize, cap: usize) -> Terminal {
+/// A 200x50 terminal whose history holds `held` rows of `width`-character lines under a cap of `cap` rows; with
+/// `held == cap`, as many lines again were evicted first.
+fn lines_history(held: usize, cap: usize, width: usize) -> Terminal {
     let mut terminal = terminal(COLS, cap);
     let evicted = if held == cap { cap } else { 0 };
-    let lines = short_lines(evicted + held + usize::from(ROWS));
+    let lines = numbered_lines(evicted + held + usize::from(ROWS), width);
     terminal.feed(&lines, Instant::now(), &mut Discard);
     assert_eq!(
         terminal.grid().history().len(),
         held,
-        "the history should hold {held} rows (cap {cap})"
+        "the history should hold {held} rows of {width}-character lines (cap {cap})"
     );
     terminal
 }
@@ -185,11 +190,28 @@ fn narrow_widen(terminal: &mut Terminal) {
     terminal.resize(Size::new(COLS, ROWS));
 }
 
-/// `short_history`, checked to come back unchanged from one narrowing and widening, so iterations can reuse it.
-fn reflow_state(held: usize, cap: usize) -> Terminal {
-    let mut terminal = short_history(held, cap);
+/// `lines_history`, checked to come back unchanged from one narrowing and widening, so iterations can reuse it.
+///
+/// Wide lines are narrowed and widened once first: at `NARROW` columns the screen's own lines take more rows than it
+/// has, and widening leaves those pushed into history there. They are then checked to take two rows each while
+/// narrow, so every iteration rewraps every line.
+fn reflow_state(held: usize, cap: usize, width: usize) -> Terminal {
+    let mut terminal = lines_history(held, cap, width);
+    let wide = width > usize::from(NARROW);
+    if wide {
+        narrow_widen(&mut terminal);
+    }
+    let held = terminal.grid().history().len();
     let cursor = terminal.cursor();
-    narrow_widen(&mut terminal);
+    terminal.resize(Size::new(NARROW, ROWS));
+    if wide {
+        let narrow = terminal.grid().history().len();
+        assert!(
+            narrow >= 2 * held,
+            "at {NARROW} columns every {width}-character line should take two rows: {narrow} rows for {held}"
+        );
+    }
+    terminal.resize(Size::new(COLS, ROWS));
     assert_eq!(
         terminal.grid().history().len(),
         held,
@@ -209,21 +231,44 @@ const LARGE_HISTORY: usize = 100_000;
 fn resize(c: &mut Criterion) {
     let mut group = timed(c, "resize");
     group.sampling_mode(SamplingMode::Flat);
+    let large = LARGE_HISTORY / 1000;
+    // The short-line ids are a reflow's best case, lines no width rewraps; the wide-line ids rewrap every line.
     let cases = [
-        ("narrow_widen_10k".to_owned(), 10_000, 20_000, 100),
+        ("narrow_widen_10k".to_owned(), 10_000, 20_000, SHORT, 100),
         (
-            format!("narrow_widen_{}k", LARGE_HISTORY / 1000),
+            format!("narrow_widen_{large}k"),
             LARGE_HISTORY,
             2 * LARGE_HISTORY,
+            SHORT,
             10,
         ),
-        ("at_cap_narrow_widen_10k".to_owned(), 10_000, 10_000, 100),
+        (
+            "at_cap_narrow_widen_10k".to_owned(),
+            10_000,
+            10_000,
+            SHORT,
+            100,
+        ),
+        (
+            "narrow_widen_wide_lines_10k".to_owned(),
+            10_000,
+            20_000,
+            WIDE,
+            100,
+        ),
+        (
+            format!("narrow_widen_wide_lines_{large}k"),
+            LARGE_HISTORY,
+            2 * LARGE_HISTORY,
+            WIDE,
+            10,
+        ),
     ];
-    for (name, held, cap, samples) in cases {
+    for (name, held, cap, width, samples) in cases {
         group.sample_size(samples);
         let mut state = None;
         group.bench_function(name, |b| {
-            let terminal = state.get_or_insert_with(|| reflow_state(held, cap));
+            let terminal = state.get_or_insert_with(|| reflow_state(held, cap, width));
             b.iter(|| narrow_widen(terminal));
         });
     }
