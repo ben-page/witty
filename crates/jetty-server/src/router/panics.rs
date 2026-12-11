@@ -90,6 +90,7 @@ fn agent_terminal(ev: &AgentEvent) -> Option<TerminalId> {
 fn command_terminal(msg: &ClientMsg) -> Option<TerminalId> {
     let term = match msg {
         ClientMsg::Paste { term, .. }
+        | ClientMsg::PasteRaw { term, .. }
         | ClientMsg::Resize { term, .. }
         | ClientMsg::Scroll { term, .. }
         | ClientMsg::ScrollToBottom { term }
@@ -173,6 +174,7 @@ fn command_terminal(msg: &ClientMsg) -> Option<TerminalId> {
 fn command_window(msg: &ClientMsg, w: WindowId) -> Option<WindowId> {
     match msg {
         ClientMsg::Paste { .. }
+        | ClientMsg::PasteRaw { .. }
         | ClientMsg::Resize { .. }
         | ClientMsg::Scroll { .. }
         | ClientMsg::ScrollToBottom { .. }

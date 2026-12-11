@@ -81,6 +81,20 @@ fn paste_is_bracketed_by_the_engine() {
     c.wait_screen(t, "^[[200~hi^[[201~");
 }
 
+#[test]
+fn paste_raw_keeps_controls_inside_the_bracket() {
+    let server = TestServer::start();
+    let (mut c, t) = attach(&server);
+    c.type_str(t, "printf '\\033[?2004h'; echo r$((1+1)); cat -v\n");
+    c.wait_screen(t, "r2");
+    c.send(&ClientMsg::PasteRaw {
+        term: TerminalId::from(t),
+        text: jetty_protocol::WireText::try_new("a\x01b".to_owned()).expect("within the cap"),
+    });
+    send_key(&c, t, enter());
+    c.wait_screen(t, "^[[200~a^Ab^[[201~");
+}
+
 fn focus(c: &TestClient, t: u64) {
     c.send(&ClientMsg::FocusReport {
         term: TerminalId::from(t),

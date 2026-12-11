@@ -695,6 +695,13 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
             },
         ),
         m("Sync", ClientMsg::Sync { id: 300 }),
+        m(
+            "PasteRaw",
+            ClientMsg::PasteRaw {
+                term: term(1),
+                text: jetty_protocol::WireText::cut("a\u{1}b"),
+            },
+        ),
     ];
     WireEnum {
         name: "ClientMsg",
@@ -759,6 +766,7 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
             ("MoveTerminalToNewWindow", 57),
             ("LinkAt", 58),
             ("Sync", 59),
+            ("PasteRaw", 60),
         ],
         samples,
         labels: labels!(
@@ -824,6 +832,7 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
                 ClientMsg::MoveTerminalToNewWindow { .. } => "MoveTerminalToNewWindow",
                 ClientMsg::LinkAt { .. } => "LinkAt",
                 ClientMsg::Sync { .. } => "Sync",
+                ClientMsg::PasteRaw { .. } => "PasteRaw",
             ]
         ),
     }

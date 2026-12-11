@@ -97,4 +97,5 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 ///   too: the Overview terminal cap drops from 4096 to 1024 and the workspace terminal cap from 2048 to 1024;
 ///   fields that were unchecked are now capped (tab titles, agent fields, a closed session's title and cwd,
 ///   `Notice`, versions); an empty activation token is refused.
-pub const PROTO_VERSION: u32 = 24;
+/// - 25: `ClientMsg::PasteRaw`, a paste that keeps control characters.
+pub const PROTO_VERSION: u32 = 25;

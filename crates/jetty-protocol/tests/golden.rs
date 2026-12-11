@@ -41,8 +41,8 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_24() {
-    assert_eq!(PROTO_VERSION, 24);
+fn proto_version_is_25() {
+    assert_eq!(PROTO_VERSION, 25);
 }
 
 /// The handshake's bytes never change shape (ADR-0029): a newer or older
@@ -129,7 +129,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "jetty".into(),
         },
-        "08 00 00 00 00 18 05 6a 65 74 74 79",
+        "08 00 00 00 00 19 05 6a 65 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).
@@ -500,7 +500,7 @@ fn overview_messages_are_pinned() {
     // Some(1000 = e8 07), active_tab 0, tabs len 1; tab: id 3, title "t",
     // status 6, terminals len 1; terminal: view (id 5, context None, status 6,
     // no message, no agent, no profile, no held command), title "sh", cwd None, attention 1 (Muted),
-    // looking false, busy true; scratch None; desktop: three false bools; truncated (PROTO_VERSION 24, last).
+    // looking false, busy true; scratch None; desktop: three false bools; truncated (since PROTO_VERSION 24, last).
     assert_bytes(
         &ServerMsg::Overview(overview.clone()),
         "23 00 00 00 11 01 07 01 77 00 01 e8 07 00 01 03 01 74 06 01 05 00 06 00 00 00 00 02 73 68 00 01 00 01 00 00 00 00 00",
@@ -914,4 +914,17 @@ fn sync_and_synced_are_pinned() {
     assert_bytes(&ClientMsg::Sync { id: 300 }, "03 00 00 00 3b ac 02");
     assert_bytes(&ServerMsg::Synced { id: 5 }, "02 00 00 00 1c 05");
     assert_bytes(&ServerMsg::Synced { id: 300 }, "03 00 00 00 1c ac 02");
+}
+
+#[test]
+fn paste_raw_is_pinned() {
+    // PROTO_VERSION 25, after Sync: PasteRaw is ClientMsg variant 60 (0x3c). Like Paste it carries the terminal id
+    // (a u64 varint) and the text (a length-prefixed string).
+    assert_bytes(
+        &ClientMsg::PasteRaw {
+            term: TerminalId(1),
+            text: WireText::cut("a\u{1}b"),
+        },
+        "06 00 00 00 3c 01 03 61 01 62",
+    );
 }

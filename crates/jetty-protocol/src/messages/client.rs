@@ -441,6 +441,14 @@ pub enum ClientMsg {
         /// order).
         id: u64,
     },
+    /// Text to paste with its control characters kept (the Paste Raw command): the server encodes it as `Paste`
+    /// does, but removes nothing but the bracket markers. Added in `PROTO_VERSION` 25.
+    PasteRaw {
+        /// Target terminal.
+        term: TerminalId,
+        /// Text to paste.
+        text: WireText<MAX_PASTE>,
+    },
 }
 
 #[cfg(test)]

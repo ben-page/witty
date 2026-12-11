@@ -34,6 +34,7 @@ pub(super) fn is_row_action(msg: &ClientMsg) -> bool {
         | ClientMsg::Pace { .. }
         | ClientMsg::FrameDone { .. }
         | ClientMsg::Paste { .. }
+        | ClientMsg::PasteRaw { .. }
         | ClientMsg::Resize { .. }
         | ClientMsg::Scroll { .. }
         | ClientMsg::ScrollToBottom { .. }

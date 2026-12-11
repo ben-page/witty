@@ -140,6 +140,7 @@ pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
         // enums, and capped values only.
         ClientMsg::Hello { .. }
         | ClientMsg::Paste { .. }
+        | ClientMsg::PasteRaw { .. }
         | ClientMsg::Text { .. }
         | ClientMsg::Span { .. }
         | ClientMsg::Search { .. }

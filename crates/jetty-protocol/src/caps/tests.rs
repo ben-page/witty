@@ -774,6 +774,21 @@ fn over_cap_client_fields_are_refused_while_decoding() {
             MAX_PASTE + 1
         )
     );
+    let paste_raw = index(&ClientMsg::PasteRaw {
+        term: term(),
+        text: crate::WireText::default(),
+    });
+    let body =
+        postcard::to_allocvec(&(paste_raw, 1u64, "p".repeat(MAX_PASTE + 1))).expect("encodes");
+    let (said, cap) = refusal(body);
+    assert_eq!(cap, too_large("text", MAX_PASTE, MAX_PASTE + 1));
+    assert_eq!(
+        said,
+        format!(
+            "PasteRaw: text is {}, over the limit of {MAX_PASTE}",
+            MAX_PASTE + 1
+        )
+    );
     let rename = index(&ClientMsg::RenameWorkspace {
         workspace: crate::WorkspaceId(1),
         name: crate::WireName::default(),

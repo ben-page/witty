@@ -110,6 +110,7 @@ impl Router {
             | ClientMsg::Pace { .. }
             | ClientMsg::FrameDone { .. }
             | ClientMsg::Paste { .. }
+            | ClientMsg::PasteRaw { .. }
             | ClientMsg::Resize { .. }
             | ClientMsg::Scroll { .. }
             | ClientMsg::ScrollToBottom { .. }
@@ -186,6 +187,7 @@ impl Router {
             }
             // Limited to its preview there, except Clear all; a release ends only its own hold.
             msg @ (ClientMsg::Paste { .. }
+            | ClientMsg::PasteRaw { .. }
             | ClientMsg::Key { .. }
             | ClientMsg::Text { .. }
             | ClientMsg::FocusReport { .. }

@@ -206,6 +206,7 @@ impl Router {
             | ClientMsg::Pace { .. }
             | ClientMsg::FrameDone { .. }
             | ClientMsg::Paste { .. }
+            | ClientMsg::PasteRaw { .. }
             | ClientMsg::Resize { .. }
             | ClientMsg::Scroll { .. }
             | ClientMsg::ScrollToBottom { .. }
@@ -252,6 +253,7 @@ impl Router {
             }
             ClientMsg::Consent { adapter, choice } => self.consent(&adapter, choice),
             ClientMsg::Paste { term, text } => self.paste(w, term, &text),
+            ClientMsg::PasteRaw { term, text } => self.paste_raw(w, term, &text),
             ClientMsg::Key { term, event } => self.key(w, term, &event),
             ClientMsg::Text { term, text } => self.text(w, term, &text),
             ClientMsg::FocusReport { term, focused } => self.focus_report(w, term, focused),

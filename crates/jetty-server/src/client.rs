@@ -673,6 +673,7 @@ fn read_loop(
             ClientMsg::Hello { .. } | ClientMsg::Attach { .. } => true,
             // The router handles the rest.
             other @ (ClientMsg::Paste { .. }
+            | ClientMsg::PasteRaw { .. }
             | ClientMsg::Resize { .. }
             | ClientMsg::Scroll { .. }
             | ClientMsg::ScrollToBottom { .. }

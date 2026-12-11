@@ -72,6 +72,14 @@ impl Router {
         self.typed(term, wrote);
     }
 
+    /// A paste that keeps control characters (the Paste Raw command).
+    pub(super) fn paste_raw(&mut self, w: WindowId, term: TerminalId, text: &str) {
+        let wrote = self.encode_and_write(Reach::Shown, w, term, "paste raw", |st, out| {
+            st.encode_paste_raw(text, out);
+        });
+        self.typed(term, wrote);
+    }
+
     pub(super) fn focus_report(&mut self, w: WindowId, term: TerminalId, focused: bool) {
         self.encode_and_write(Reach::Shown, w, term, "focus", |st, out| {
             st.encode_focus(focused, out);
