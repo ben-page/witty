@@ -3,6 +3,7 @@
 use crossbeam_channel::{Receiver, Sender, unbounded};
 
 use super::{AgentEvents, RouterMsg};
+use crate::KeeperEvents;
 
 /// The router's inbox: the channel through which the sessions, the terminals, the services and
 /// the agent host send the router its work. The composition root makes it first, gives the agent
@@ -26,6 +27,12 @@ impl RouterInbox {
     #[must_use]
     pub fn agent_events(&self) -> AgentEvents {
         AgentEvents::new(self.tx.clone())
+    }
+
+    /// The keeper connection's sink into this inbox.
+    #[must_use]
+    pub fn keeper_events(&self) -> KeeperEvents {
+        KeeperEvents::new(self.tx.clone())
     }
 
     /// A sender into this inbox.

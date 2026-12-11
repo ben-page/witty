@@ -4,7 +4,7 @@
 use jetty_core::{TerminalId, WindowId};
 use jetty_protocol::{AttachTo, ClientMsg, MouseEvent, MouseKind, ServerMsg};
 
-use crate::router::test_support::{self, LIVENESS, RouterHarness};
+use crate::router::test_support::{self, KeeperCall, LIVENESS, RouterHarness};
 use crate::router::{Moment, RouterMsg};
 
 fn w(n: u64) -> WindowId {
@@ -163,4 +163,90 @@ fn an_exit_tells_every_session_after_the_handle_is_dropped() {
     let mut told = h.forgotten.clone();
     told.sort_by_key(|(win, _)| win.get());
     assert_eq!(told, [(w(1), t), (w(2), t)], "every session, once");
+}
+
+/// Window 1 with two tabs, under a recording keeper: the harness, the keeper's record, the first tab's terminal and
+/// the second tab's, each held on its kill (it runs until its script exits).
+fn two_tabs_kept() -> (
+    RouterHarness,
+    test_support::KeeperCalls,
+    TerminalId,
+    TerminalId,
+) {
+    let mut cfg = test_support::config();
+    let keeper = test_support::recording_keeper(&mut cfg);
+    let mut h = RouterHarness::new(cfg);
+    h.attach(1, AttachTo::Default);
+    let now: Moment = h.r.now;
+    h.next_poll = now.at + LIVENESS;
+    let first = h.r.connections.terms_of(w(1))[0];
+    h.from(1, ClientMsg::NewTab { cwd_from: None }, now);
+    let second =
+        h.r.terminals
+            .ids()
+            .find(|t| *t != first)
+            .expect("the new tab's terminal");
+    for t in [first, second] {
+        h.terminal(t).hold_kill();
+    }
+    let _ = h.sent(1);
+    (h, keeper, first, second)
+}
+
+/// R2 of the keeper plan: a terminal stopped after a panic is closed in the keeper as it is stopped (before its
+/// kill), and not again when it exits. Scripted terminals have no copies to hold, so none is registered.
+#[test]
+fn a_terminal_stopped_after_a_panic_is_closed_in_the_keeper_once() {
+    let (mut h, keeper, t, _) = two_tabs_kept();
+    let now = h.r.now;
+    assert!(
+        !keeper
+            .all()
+            .iter()
+            .any(|c| matches!(c, KeeperCall::Register(_))),
+        "a scripted terminal was registered: {:?}",
+        keeper.all()
+    );
+    h.msg(RouterMsg::TermPanicked(t, "snapshot"), now);
+    assert_eq!(h.terminal(t).kills(), 1, "killed");
+    assert_eq!(keeper.closes(t), 1, "closed as it was stopped");
+
+    h.terminal(t).exit(None);
+    h.tick(now);
+    assert!(!h.r.terminals.contains(t), "it exited");
+    assert_eq!(keeper.all(), [KeeperCall::Close(t)], "closed once");
+}
+
+/// R2: closing a tab closes its terminal in the keeper, and its exit after the kill does not close it again.
+#[test]
+fn a_killed_terminal_is_closed_in_the_keeper_once() {
+    let (mut h, keeper, _, t) = two_tabs_kept();
+    let now = h.r.now;
+    let ws = h.r.connections.workspace_of(w(1)).expect("a workspace");
+    let tab = h.r.model.workspace(ws).expect("its workspace").tabs[1].id;
+    h.from(
+        1,
+        ClientMsg::CloseTab {
+            tab: jetty_protocol::TabId::from(tab.get()),
+        },
+        now,
+    );
+    assert_eq!(h.terminal(t).kills(), 1, "killed");
+    assert_eq!(keeper.all(), [KeeperCall::Close(t)]);
+
+    h.terminal(t).exit(None);
+    h.tick(now);
+    assert_eq!(keeper.all(), [KeeperCall::Close(t)], "closed once");
+}
+
+/// R2: ending every terminal (the exit's last step) closes each in the keeper once; one already stopped after a
+/// panic was closed then.
+#[test]
+fn ending_every_terminal_closes_each_in_the_keeper_once() {
+    let (mut h, keeper, stopped, live) = two_tabs_kept();
+    let now = h.r.now;
+    h.msg(RouterMsg::TermPanicked(stopped, "snapshot"), now);
+    assert!(h.r.terminals.kill_all(), "clean");
+    assert_eq!(keeper.closes(stopped), 1, "{:?}", keeper.all());
+    assert_eq!(keeper.closes(live), 1, "{:?}", keeper.all());
 }

@@ -4,6 +4,14 @@
 //! shell settings, launched commands' start times, pending re-runs and the
 //! terminals stopped after a panic.
 //!
+//! Every terminal started is registered with the keeper (ADR-0037), and every
+//! way it ends closes the keeper's copy exactly once, before any kill: a kill
+//! ([`kill`](Terminals::kill)), a stop after a panic
+//! ([`stop`](Terminals::stop)), ending them all at exit
+//! ([`kill_all`](Terminals::kill_all)), or the program's own exit
+//! ([`ended`](Terminals::ended)). A program whose master the keeper still
+//! holds never gets its hangup.
+//!
 //! A call into a terminal's handle that may run its emulator goes through
 //! [`guarded`](Terminals::guarded): a panic in it stops that terminal (see
 //! `panics`) instead of ending the router. The router decides who may reach
@@ -24,6 +32,7 @@ use jetty_term::ports::{
 use super::panics::{contained, panic_text};
 use super::rerun::PendingInput;
 use super::{Router, RouterMsg};
+use crate::TerminalKeeper;
 use crate::damage::{DamageMap, PendingEvents, ServerSink};
 use crate::output_activity::OutputActivity;
 
@@ -51,6 +60,8 @@ pub(super) enum Called<R> {
 pub(super) struct Terminals {
     terms: HashMap<TerminalId, Box<dyn TerminalIo>>,
     spawner: Arc<dyn TerminalSpawner>,
+    /// Holds a copy of every terminal's master, so its program outlives a crash.
+    keeper: Arc<dyn TerminalKeeper>,
     /// What every terminal's reader reports to: `damage`, `activity` and
     /// `pending`, and exits to the router.
     sink: Arc<dyn TerminalSink>,
@@ -73,9 +84,11 @@ pub(super) struct Terminals {
 }
 
 impl Terminals {
-    /// No terminals yet; their readers will report to `router`.
+    /// No terminals yet; their readers will report to `router`, and each is
+    /// registered with `keeper`.
     pub(super) fn new(
         spawner: Arc<dyn TerminalSpawner>,
+        keeper: Arc<dyn TerminalKeeper>,
         shells: Shells,
         router: Sender<RouterMsg>,
     ) -> Self {
@@ -91,6 +104,7 @@ impl Terminals {
         Self {
             terms: HashMap::new(),
             spawner,
+            keeper,
             sink,
             damage,
             pending,
@@ -132,7 +146,7 @@ impl Terminals {
             .shell_spec(self.shells.shell(), cwd, env, integration, nonce);
         let first = match self.spawn_with(id, spec) {
             Ok(handle) => {
-                self.terms.insert(id, handle);
+                self.hold(id, handle);
                 return Ok(None);
             }
             Err(e) => e,
@@ -150,7 +164,7 @@ impl Terminals {
                         shell.join(" "),
                     );
                     self.shells.fell_back_to(shell);
-                    self.terms.insert(id, handle);
+                    self.hold(id, handle);
                     return Ok(Some(text));
                 }
                 Err(e) => tracing::debug!(shell = ?shell, error = %e, "fallback shell failed"),
@@ -172,9 +186,22 @@ impl Terminals {
     ) -> Result<(), PtyError> {
         let spec = self.shells.command_spec(argv, cwd, env);
         let handle = self.spawn_with(id, spec)?;
-        self.terms.insert(id, handle);
+        self.hold(id, handle);
         self.started.insert(id, (now, label));
         Ok(())
+    }
+
+    /// Holds terminal `id`, just started, registering it with the keeper. A
+    /// terminal whose copies cannot be had (a scripted one, or no
+    /// descriptors left) is not registered, and works all the same.
+    fn hold(&mut self, id: TerminalId, handle: Box<dyn TerminalIo>) {
+        match handle.keeper_fds() {
+            Ok(fds) => self.keeper.register(id, handle.shell_pid(), fds),
+            Err(e) => {
+                tracing::debug!(terminal = id.get(), error = %e, "the keeper does not hold this terminal");
+            }
+        }
+        self.terms.insert(id, handle);
     }
 
     /// Starts `spec` for terminal `id`; if a remembered folder is gone,
@@ -193,23 +220,34 @@ impl Terminals {
         }
     }
 
-    /// Kills terminal `t` and lets go of its handle; its reader then reports
-    /// the exit.
+    /// Closes terminal `t` in the keeper (unless a stop after a panic
+    /// already did), kills it and lets go of its handle; its reader then
+    /// reports the exit.
     pub(super) fn kill(&mut self, t: TerminalId) {
         if let Some(h) = self.terms.remove(&t) {
+            if !self.stopped.contains(&t) {
+                self.keeper.close(t);
+            }
             h.kill();
         }
     }
 
-    /// Kills every terminal and drops its handle. Sessions may share a
+    /// Closes every terminal in the keeper (but those a stop after a panic
+    /// already closed), kills it and drops its handle. Sessions may share a
     /// handle, so dropping this copy need not be the last: every process is
-    /// ended explicitly. Each kill is contained on its own: it touches only
-    /// its own handle, so a panic in one still kills the rest. `false` if
-    /// one panicked.
+    /// ended explicitly. Each close and kill is contained on its own: it
+    /// touches only its own handle, so a panic in one still kills the rest.
+    /// `false` if one panicked.
     pub(super) fn kill_all(&mut self) -> bool {
         let mut clean = true;
-        for h in self.terms.values() {
-            clean &= contained("killing a terminal", || h.kill()).is_some();
+        for (t, h) in &self.terms {
+            clean &= contained("killing a terminal", || {
+                if !self.stopped.contains(t) {
+                    self.keeper.close(*t);
+                }
+                h.kill();
+            })
+            .is_some();
         }
         // Every handle was told to end; a panic in a drop leaves the rest
         // to the server's exit.
@@ -238,9 +276,10 @@ impl Terminals {
         }
     }
 
-    /// Stops terminal `t` after a panic in `what`: logs it at `error`, kills
-    /// it (its reader then reports the exit as usual) and drops its later
-    /// events until that exit. `true` the first time `t` is stopped.
+    /// Stops terminal `t` after a panic in `what`: logs it at `error`,
+    /// closes it in the keeper (the first time), kills it (its reader then
+    /// reports the exit as usual) and drops its later events until that exit.
+    /// `true` the first time `t` is stopped.
     #[must_use = "the stopped notice is the router's job"]
     pub(super) fn stop(&mut self, t: TerminalId, what: &'static str, panic: &str) -> bool {
         tracing::error!(
@@ -249,10 +288,14 @@ impl Terminals {
             panic,
             "a terminal panicked; stopping it"
         );
+        let first = self.stopped.insert(t);
         if let Some(h) = self.terms.get(&t) {
+            if first {
+                self.keeper.close(t);
+            }
             h.kill();
         }
-        self.stopped.insert(t)
+        first
     }
 
     /// Whether `t` was stopped after a panic and has not exited yet.
@@ -261,10 +304,14 @@ impl Terminals {
     }
 
     /// Terminal `t`'s process ended: its handle is dropped and it is no
-    /// longer stopped.
+    /// longer stopped. A program that exited by itself is closed in the
+    /// keeper now; a terminal killed or stopped was closed then.
     pub(super) fn ended(&mut self, t: TerminalId) {
-        self.terms.remove(&t);
-        self.stopped.remove(&t);
+        let held = self.terms.remove(&t).is_some();
+        let stopped = self.stopped.remove(&t);
+        if held && !stopped {
+            self.keeper.close(t);
+        }
     }
 
     /// Terminal `t`'s handle, while it runs.

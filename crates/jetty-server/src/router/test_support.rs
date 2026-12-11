@@ -22,7 +22,7 @@ use jetty_term::ports::{
 use super::{Moment, Router, RouterMsg, Wake};
 use crate::client::{ClientLink, Hangup, Inbox, Outgoing, outbox};
 use crate::damage::ClientDamage;
-use crate::{LiveSettings, QueueBudget, ServerConfig};
+use crate::{LiveSettings, Orphan, QueueBudget, ServerConfig, TerminalKeeper};
 
 /// Bounds a unit test's own wait, so a hang fails instead of stalling.
 pub(crate) const LIVENESS: Duration = Duration::from_secs(20);
@@ -90,6 +90,61 @@ impl TerminalIo for KillCounting {
         self.kills.fetch_add(1, Ordering::SeqCst);
         assert!(!self.kill_panics, "deliberate panic in kill");
     }
+}
+
+/// What a [`RecordingKeeper`] was asked, in order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum KeeperCall {
+    Register(TerminalId),
+    Close(TerminalId),
+}
+
+/// The calls a [`RecordingKeeper`] records.
+#[derive(Clone, Default)]
+pub(crate) struct KeeperCalls(Arc<parking_lot::Mutex<Vec<KeeperCall>>>);
+
+impl KeeperCalls {
+    /// Every call so far, in order.
+    pub(crate) fn all(&self) -> Vec<KeeperCall> {
+        self.0.lock().clone()
+    }
+
+    /// How many times terminal `t` was closed.
+    pub(crate) fn closes(&self, t: TerminalId) -> usize {
+        self.all()
+            .iter()
+            .filter(|c| **c == KeeperCall::Close(t))
+            .count()
+    }
+}
+
+/// A keeper that records what it is asked and drops the copies it is given.
+struct RecordingKeeper(KeeperCalls);
+
+impl TerminalKeeper for RecordingKeeper {
+    fn register(
+        &self,
+        id: TerminalId,
+        _pid: u32,
+        _fds: (std::os::fd::OwnedFd, std::os::fd::OwnedFd),
+    ) {
+        self.0.0.lock().push(KeeperCall::Register(id));
+    }
+
+    fn close(&self, id: TerminalId) {
+        self.0.0.lock().push(KeeperCall::Close(id));
+    }
+
+    fn take_orphans(&self) -> Vec<Orphan> {
+        Vec::new()
+    }
+}
+
+/// Points `cfg` at a recording keeper; returns what it records.
+pub(crate) fn recording_keeper(cfg: &mut ServerConfig) -> KeeperCalls {
+    let calls = KeeperCalls::default();
+    cfg.keeper = Arc::new(RecordingKeeper(calls.clone()));
+    calls
 }
 
 /// A configuration that starts scripted terminals and stores nothing

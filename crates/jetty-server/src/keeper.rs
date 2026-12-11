@@ -1,0 +1,86 @@
+//! The keeper (ADR-0037): the per-user process that holds a copy of every terminal's PTY master and a handle on its
+//! program, so the programs outlive a server crash. The server registers each terminal it starts and tells the
+//! keeper to close its copy whenever a terminal ends, by any way: a program the keeper still holds never gets its
+//! hangup. [`NoKeeper`] stands in where there is none (tests, a `--foreground` run, another platform).
+
+use std::os::fd::OwnedFd;
+
+use crossbeam_channel::{Receiver, Sender};
+use jetty_core::TerminalId;
+
+use crate::router::RouterMsg;
+
+/// What every window is told, once, when the keeper is gone while the server runs (decision 7 of the keeper plan).
+pub const KEEPER_LOST_NOTICE: &str =
+    "Jetty can no longer keep your terminals through a crash; restart Jetty to restore it.";
+
+/// The keeper, as the server uses it.
+///
+/// Contract: [`register`](Self::register) and [`close`](Self::close) never block the caller beyond queueing a
+/// message (they are called on the router thread); failures are logged, never returned, because a terminal must
+/// work without a keeper. Once the keeper is gone, both do nothing. Every terminal registered is closed exactly
+/// once, whichever way it ends; a close of a terminal never registered is harmless.
+/// [`take_orphans`](Self::take_orphans) is the one call that waits: it is called once, as the server starts, before
+/// the router runs, and waits a bounded time. Any thread may call any method.
+pub trait TerminalKeeper: Send + Sync {
+    /// Has the keeper hold terminal `id`, whose program is `pid`: `fds` are close-on-exec copies of its PTY master
+    /// and of a pidfd on `pid` (`TerminalIo::keeper_fds`), which the keeper now owns.
+    fn register(&self, id: TerminalId, pid: u32, fds: (OwnedFd, OwnedFd));
+    /// Terminal `id` is ending: the keeper closes its copy, so the program gets its hangup once the server's own
+    /// copies close too. Sent before the server kills the terminal.
+    fn close(&self, id: TerminalId);
+    /// The terminals a server that exited left with the keeper, now this server's to take over, each with what the
+    /// keeper held for it. Waits a bounded time for the keeper's answer and returns what came by then.
+    fn take_orphans(&self) -> Vec<Orphan>;
+}
+
+/// A terminal a crashed server left with the keeper, handed to this server to take over.
+#[derive(Debug)]
+pub struct Orphan {
+    /// The terminal's id, kept across the takeover.
+    pub id: TerminalId,
+    /// Its program.
+    pub pid: u32,
+    /// A copy of its PTY master.
+    pub master: OwnedFd,
+    /// A pidfd on its program.
+    pub pidfd: OwnedFd,
+    /// Its program's exit code, once the keeper reaps it: its parent died with the server that started it, so only
+    /// the keeper can read it. `None` for a program a signal ended. Disconnected without a code when the keeper
+    /// is gone.
+    pub exit: Receiver<Option<i32>>,
+}
+
+/// No keeper: nothing is held, so nothing outlives the server. For tests, a `--foreground` run and platforms
+/// without one.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct NoKeeper;
+
+impl TerminalKeeper for NoKeeper {
+    fn register(&self, _id: TerminalId, _pid: u32, _fds: (OwnedFd, OwnedFd)) {}
+
+    fn close(&self, _id: TerminalId) {}
+
+    fn take_orphans(&self) -> Vec<Orphan> {
+        Vec::new()
+    }
+}
+
+/// Tells the router about the keeper connection: the adapter that speaks to the keeper holds one, from
+/// [`RouterInbox::keeper_events`](crate::RouterInbox::keeper_events).
+#[derive(Clone, Debug)]
+pub struct KeeperEvents(Sender<RouterMsg>);
+
+impl KeeperEvents {
+    /// A sink sending into the inbox `tx` belongs to.
+    pub(crate) fn new(tx: Sender<RouterMsg>) -> Self {
+        Self(tx)
+    }
+
+    /// The keeper is gone while the server runs: every window open now is told once
+    /// ([`KEEPER_LOST_NOTICE`]). Call it once.
+    pub fn lost(&self) {
+        // A server that is gone no longer cares.
+        let _ = self.0.send(RouterMsg::KeeperLost);
+    }
+}

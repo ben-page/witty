@@ -105,6 +105,8 @@ pub(crate) enum RouterMsg {
     /// snapshot or query; the `&'static str` says which): the terminal is
     /// stopped as after a router-side panic (see `panics`).
     TermPanicked(TerminalId, &'static str),
+    /// The keeper is gone while the server runs (see `crate::keeper`).
+    KeeperLost,
 }
 
 /// How [`Router::run`] ended.
@@ -243,7 +245,7 @@ impl Router {
             persist,
             layouts: LayoutSaver::new(SAVE_DELAY),
             to_restore: Some(to_restore),
-            terminals: Terminals::new(cfg.spawner, shells, tx),
+            terminals: Terminals::new(cfg.spawner, cfg.keeper, shells, tx),
             connections: Connections::new(cfg.intervals.close_grace),
             overview: Overview::default(),
             ending: false,
@@ -457,7 +459,16 @@ impl Router {
             RouterMsg::Agent(ev) => self.agent_event(ev),
             RouterMsg::HelperEnded(launch, end) => self.helper.ended(launch, end, self.now.at),
             RouterMsg::TermPanicked(t, what) => self.term_panicked(t, what),
+            RouterMsg::KeeperLost => self.keeper_lost(),
         }
+    }
+
+    /// The keeper is gone (decision 7 of the keeper plan): terminals no longer outlive a crash. Every window open
+    /// now is told once; a window that opens later is not (no notice is kept for later windows). The adapter
+    /// logged it.
+    fn keeper_lost(&mut self) {
+        self.connections
+            .broadcast(&ServerMsg::notice(crate::KEEPER_LOST_NOTICE));
     }
 
     fn attach(&mut self, mut link: ClientLink) {

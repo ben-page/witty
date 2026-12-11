@@ -17,7 +17,8 @@ use jetty_term::ports::{EmulatorSettings, TerminalSpawner};
 
 use crate::router::{NoAgents, RouterInbox};
 use crate::{
-    HANDSHAKE_TIMEOUT, HelperLauncher, Intervals, MAX_SELECTION_BYTES, QueueBudget, STORE_WAIT,
+    HANDSHAKE_TIMEOUT, HelperLauncher, Intervals, MAX_SELECTION_BYTES, NoKeeper, QueueBudget,
+    STORE_WAIT, TerminalKeeper,
 };
 
 /// What the server needs from its composition root.
@@ -68,6 +69,9 @@ pub struct ServerConfig {
     /// reload of `config.toml` turns it back on after a goodbye; `None` for
     /// no helper.
     pub helper: Option<Arc<dyn HelperLauncher>>,
+    /// The keeper (ADR-0037): every terminal started is registered with it, and closed in it whenever it ends.
+    /// [`NoKeeper`] for none.
+    pub keeper: Arc<dyn TerminalKeeper>,
     /// Log the latency split trace's server half: for each key, the update that answered it, at `info` on
     /// target `jetty_latency` (`JETTY_LATENCY_TRACE=1`; see `crate::latency`). Off, nothing is recorded.
     pub latency_trace: bool,
@@ -84,7 +88,7 @@ impl ServerConfig {
     /// `spawner` and applies `settings` at start. Every other field has its
     /// production default; the composition root, a tool or a test sets the
     /// fields it needs: no saved layouts, no shell integration scripts, no
-    /// host name, no context, no agents, no tray helper and no reloads.
+    /// host name, no context, no agents, no tray helper, no keeper and no reloads.
     #[must_use]
     pub fn new(
         store: Box<dyn SessionStore>,
@@ -107,6 +111,7 @@ impl ServerConfig {
             inbox: RouterInbox::new(),
             hook_socket: None,
             helper: None,
+            keeper: Arc::new(NoKeeper),
             latency_trace: false,
             live: crossbeam_channel::never(),
         }
