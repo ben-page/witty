@@ -366,6 +366,11 @@ impl Outbox {
             ServerMsg::ForegroundBusy { term, busy } => {
                 slot.busy.insert(term.into(), busy);
             }
+            // The barrier has one way in: it must not pass through the ordinary arm below.
+            ServerMsg::Synced { id } => {
+                drop(slot);
+                return self.sync(id);
+            }
             // The rest are queued in order, counted against the budgets.
             other @ (ServerMsg::Welcome { .. }
             | ServerMsg::Incompatible { .. }
@@ -389,8 +394,7 @@ impl Outbox {
             | ServerMsg::SearchMatches { .. }
             | ServerMsg::SizeReleased { .. }
             | ServerMsg::HandedOff
-            | ServerMsg::Link { .. }
-            | ServerMsg::Synced { .. }) => {
+            | ServerMsg::Link { .. }) => {
                 drop(slot);
                 if self.latest.over_budget() {
                     return false;

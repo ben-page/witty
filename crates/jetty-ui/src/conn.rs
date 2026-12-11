@@ -566,7 +566,7 @@ fn handle(msg: ServerMsg, shared: &Shared, incoming: &Sender<ServerMsg>) -> Next
 
 /// Writes queued messages until one fails. The writer never classifies the
 /// end of the connection: the server may have sent `WindowClosed` or
-/// `Incompatible` just before hanging up, and only the reader, which drains
+/// `HandedOff` just before hanging up, and only the reader, which drains
 /// those buffered messages and then sees end of stream, can tell. It does
 /// not close the transport either, so the reader keeps what is buffered.
 /// It stops once the connection is no longer connecting or ready (the reader
@@ -1756,6 +1756,54 @@ mod tests {
         .unwrap();
         wait_for(&c, "Closed", |s| *s == ConnState::Closed);
         server.join().unwrap();
+    }
+
+    /// The handshake's answer is read under the handshake's frame cap; once welcomed, the server's cap applies.
+    #[test]
+    fn a_frame_over_the_handshake_cap_arrives_once_welcomed() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("s.sock");
+        let listener = jetty_platform::listen_at(&path).expect("listen");
+        let text = "a".repeat(MAX_HANDSHAKE_FRAME + 1024);
+        let sent = text.clone();
+        let server = thread::spawn(move || {
+            let stream = jetty_platform::accept(&listener).expect("accept");
+            let mut reader = FrameReader::new(SharedStream(Arc::new(stream)));
+            let hello = reader.read_msg::<ClientMsg>().expect("read");
+            assert!(matches!(hello, Some(ClientMsg::Hello { .. })));
+            let stream = Arc::clone(&reader.get_ref().0);
+            write_msg(&mut &*stream, &welcome()).expect("welcome");
+            let big = ServerMsg::SelectedText {
+                text: jetty_protocol::WireText::cut(sent),
+            };
+            write_msg(&mut &*stream, &big).expect("big frame");
+            // Keep the connection open: the client must not have hung up on the frame.
+            thread::sleep(Duration::from_millis(300));
+            stream
+        });
+        let c = connect_or_start_at(
+            &path,
+            || panic!("must not start a server"),
+            Duration::from_secs(1),
+            AttachTo::Default,
+            None,
+            ClientEnv::default(),
+            no_repaint(),
+            no_trace(),
+        )
+        .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut got = None;
+        while got.is_none() {
+            assert!(Instant::now() < deadline, "the big frame never arrived");
+            got = c
+                .try_iter()
+                .find(|m| matches!(m, ServerMsg::SelectedText { .. }));
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(matches!(got, Some(ServerMsg::SelectedText { text: t }) if t.as_str() == text));
+        assert_eq!(c.state(), ConnState::Ready);
+        let _stream = server.join().unwrap();
     }
 
     #[test]

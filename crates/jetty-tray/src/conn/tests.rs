@@ -171,8 +171,11 @@ fn read_end_after(
             Err(RecvTimeoutError::Timeout) => panic!("the connection did not end"),
         }
     }
+    let end = conn.read_end.try_recv().ok();
+    // Closing our side frees a server still writing a frame the reader refused to read.
+    drop(conn);
     server.join().unwrap();
-    (conn.read_end.try_recv().ok(), got)
+    (end, got)
 }
 
 /// A frame whose length prefix is `claimed` and whose body is `body` (which may be shorter).
@@ -264,5 +267,23 @@ fn connect_tray_sends_hello_then_attach() {
             } if **env == ClientEnv::default()
         ),
         "{attach:?}"
+    );
+}
+
+#[test]
+fn a_frame_over_the_handshake_cap_arrives_once_welcomed() {
+    let text = "a".repeat(MAX_HANDSHAKE_FRAME + 1024);
+    let sent = text.clone();
+    let (end, got) = read_end_after(move |s| {
+        let msg = ServerMsg::SelectedText {
+            text: jetty_protocol::WireText::cut(sent),
+        };
+        write_msg(&mut &*s, &msg).unwrap();
+    });
+    assert_eq!(end, Some(ReadEnd::Closed));
+    assert!(
+        matches!(got.as_slice(), [ServerMsg::SelectedText { text: t }] if t.as_str() == text),
+        "{} messages",
+        got.len()
     );
 }
