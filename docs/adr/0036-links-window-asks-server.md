@@ -8,7 +8,9 @@
 Terminal output is full of URLs, file paths with `:line` suffixes, and OSC 8 links that programs send. Jetty should
 underline a link under a resting pointer, arm it with Ctrl, and open it on Ctrl+click: URLs in the browser, text files
 in the editor at the line, media in the desktop's app, folders in the file manager. Design:
-`docs/superpowers/specs/2026-12-09-links-and-previews-design.md` (§1 to §6); user guide: `docs/user/links.md`.
+`docs/superpowers/specs/2026-12-09-links-and-previews-design.md` (§1 to §6; retired, its last version at 7da71101,
+and its previews half is now `docs/superpowers/specs/2026-12-09-previews-design.md`); user guide:
+`docs/user/links.md`.
 
 The forces:
 - the server owns the grid, the soft-wrap flags, the OSC 8 links, the scrollback and the shell marks; the window sees
@@ -20,6 +22,17 @@ The forces:
 - a remote client (#137) will run windows away from the server, so the files a window checks are the window's.
 
 ## Decision
+- **The owner's rules for links** (the design's anti-goals, binding on every later change):
+  - nothing from output is ever executed: no text from output goes into a shell command line, and scripts,
+    executables and `.desktop` files never reach the desktop opener; only `http`, `https` and `file` links open;
+  - no wrong file opens silently: where Jetty can't know which machine or folder a path belongs to, the path is not
+    a link, and the pill always shows the full resolved path;
+  - no link text may disguise its target: what opens is shown first, in the pill;
+  - no cost when nobody points at text: nothing is added to the frame stream, and no request is sent while the
+    pointer is still or off the terminal; Jetty looks for a link only under the pointer, never across the screen
+    (quick-select hints, #65, is the keyboard way to see every match);
+  - nothing blocks the render loop, the router or a PTY read loop;
+  - no pop-up on plain hover: it only underlines; the pill and the hand need Ctrl.
 - **The window asks the server what is under the pointer.** When the pointer enters a new cell outside the current
   link, the window sends one `LinkAt` (terminal, request id, position); the server answers with exactly one `Link`
   carrying the same id: nothing, or the link's cell ranges and its target. One request is in flight per window; a
@@ -27,8 +40,7 @@ The forces:
   dragging. The server answers from the cell's OSC 8 link first, else runs the pure detector (`jetty-core`) on at
   most 16 rows or 4 KiB of the logical line around the pointer; a detected token that runs to an end where that
   window cut the line, or one whose line's first rows have left the scrollback, is not a link, since its cut part
-  could name another target. `PROTO_VERSION` is 22; the pair
-  is appended.
+  could name another target. `PROTO_VERSION` is 22; the pair is appended.
 - **OSC 8 links live in the engine's interned style.** The link is part of the pen. Interned links are collected as
   rows leave the scrollback, with no count cap and a byte ceiling on held link text; past it a new link prints
   unlinked. Wire runs group by the wire style, so links add nothing to the frame stream.
@@ -95,5 +107,5 @@ The forces:
   are redrawn or scrolled.
 - Harder: without `xdg-mime`, media never opens from a link, and text opens only through an editor. Text files on
   FAT or NTFS mounts (every execute bit set) need an editor.
-- Must do: the follow-ups filed from the plan (#253 to #264, #410), the owner's hand check in a real window (#409),
-  and the upstream request for tools to recognise `TERM_PROGRAM=jetty` (#277).
+- Must do: the follow-ups filed from the plan (#253 to #264, #410), Windows and macOS openers (#435), the owner's
+  hand check in a real window (#409), and the upstream request for tools to recognise `TERM_PROGRAM=jetty` (#277).
