@@ -65,6 +65,11 @@ pub(crate) fn encode_paste(modes: &Modes, text: &str, out: &mut Vec<u8>) {
     paste::encode(modes, text, out);
 }
 
+/// Appends the bytes Paste Raw sends: `text` unchanged except that no paste marker survives.
+pub(crate) fn encode_paste_raw(modes: &Modes, text: &str, out: &mut Vec<u8>) {
+    paste::encode_raw(modes, text, out);
+}
+
 /// Appends the bytes a focus change sends, if focus reporting is on.
 pub(crate) fn encode_focus(modes: &Modes, focused: bool, out: &mut Vec<u8>) {
     if modes.dec(DecMode::FocusEvents) {

@@ -26,6 +26,38 @@ pub(super) fn encode(modes: &Modes, text: &str, out: &mut Vec<u8>) {
     }
 }
 
+/// Appends `text` as Paste Raw sends it: every byte kept, controls and line breaks included, but never a marker.
+///
+/// Bracketed like [`encode`]. The body is copied byte by byte; whenever what has been written ends with `ESC [ 200 ~`
+/// or `ESC [ 201 ~`, those six bytes are dropped. A marker that a removal rebuilds is removed in turn, so one pass
+/// leaves the body with no marker, and text holding none comes out unchanged.
+pub(super) fn encode_raw(modes: &Modes, text: &str, out: &mut Vec<u8>) {
+    let bracketed = modes.dec(DecMode::BracketedPaste);
+    out.reserve(text.len() + 12);
+    if bracketed {
+        push_csi(out);
+        out.extend_from_slice(b"200~");
+    }
+    let start = out.len();
+    for &byte in text.as_bytes() {
+        out.push(byte);
+        if byte == b'~' && out.len() - start >= 6 && ends_with_marker(&out[start..]) {
+            out.truncate(out.len() - 6);
+        }
+    }
+    if bracketed {
+        push_csi(out);
+        out.extend_from_slice(b"201~");
+    }
+}
+
+/// Whether `body` ends with `ESC [ 200 ~` or `ESC [ 201 ~`.
+fn ends_with_marker(body: &[u8]) -> bool {
+    body.len()
+        .checked_sub(6)
+        .is_some_and(|at| body[at] == ESC && starts_with_marker(&body[at + 1..]))
+}
+
 fn push_body(bytes: &[u8], out: &mut Vec<u8>) {
     let mut at = 0;
     while at < bytes.len() {
@@ -84,6 +116,83 @@ mod tests {
         let mut out = Vec::new();
         encode(modes, text, &mut out);
         out
+    }
+
+    fn raw(modes: &Modes, text: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        // Bytes that are not UTF-8 never reach the encoder; the tests use ASCII-only alphabets for those.
+        encode_raw(
+            modes,
+            std::str::from_utf8(text).expect("test text is UTF-8"),
+            &mut out,
+        );
+        out
+    }
+
+    #[test]
+    fn raw_keeps_controls_and_line_breaks() {
+        let text = "a\x1b[31mb\x03\n\r\n\u{9b}c";
+        assert_eq!(raw(&off(), text.as_bytes()), text.as_bytes());
+    }
+
+    #[test]
+    fn raw_is_bracketed_when_on() {
+        assert_eq!(raw(&on(), b"x\x1b"), b"\x1b[200~x\x1b\x1b[201~");
+        assert_eq!(raw(&on(), b""), b"\x1b[200~\x1b[201~");
+    }
+
+    #[test]
+    fn raw_removes_markers_on_and_off() {
+        let text = b"a\x1b[201~b\x1b[200~c";
+        assert_eq!(raw(&on(), text), b"\x1b[200~abc\x1b[201~");
+        assert_eq!(raw(&off(), text), b"abc");
+    }
+
+    #[test]
+    fn raw_removal_never_rebuilds_a_marker() {
+        let out = raw(&off(), b"\x1b[20\x1b[201~0~");
+        assert!(!has_marker(&out), "{out:?}");
+        let out = raw(&on(), b"\x1b[20\x1b[201~0~");
+        assert!(!has_marker(&out[6..out.len() - 6]), "{out:?}");
+    }
+
+    fn has_marker(body: &[u8]) -> bool {
+        body.windows(6)
+            .any(|w| w == b"\x1b[200~" || w == b"\x1b[201~")
+    }
+
+    #[test]
+    fn raw_body_never_holds_a_marker_exhaustive() {
+        const ALPHABET: [u8; 7] = [0x1b, b'[', b'2', b'0', b'1', b'~', b'a'];
+        let (on, off) = (on(), off());
+        let mut text = Vec::new();
+        let check = |text: &[u8]| {
+            for (modes, bracketed) in [(&on, true), (&off, false)] {
+                let out = raw(modes, text);
+                let body = if bracketed {
+                    assert!(out.starts_with(b"\x1b[200~") && out.ends_with(b"\x1b[201~"));
+                    &out[6..out.len() - 6]
+                } else {
+                    &out[..]
+                };
+                assert!(!has_marker(body), "{text:?} -> {out:?}");
+                if !has_marker(text) {
+                    assert_eq!(body, text, "{text:?}");
+                }
+            }
+        };
+        // Every string of length 0..=8 (length 10 took 295 s in a debug build), counted in base 7.
+        for len in 0..=8u32 {
+            let total = ALPHABET.len().pow(len);
+            for mut n in 0..total {
+                text.clear();
+                for _ in 0..len {
+                    text.push(ALPHABET[n % ALPHABET.len()]);
+                    n /= ALPHABET.len();
+                }
+                check(&text);
+            }
+        }
     }
 
     #[test]

@@ -114,7 +114,7 @@ change that does not, because the bit is invisible.
 After a feed the host calls `take_damage` for the changed rows and whether the cursor or a mode changed, then reads
 rows through `grid()` or `viewport_row()`, the cursor through `cursor()`, the modes through `modes()`. `Position` names
 text so it survives scrolling; `text`, `search`, `span`, `prompt` and `command_output` are bounded read-only queries
-over the screens. Input goes the other way: `encode_key`, `encode_paste`, `encode_focus`, `encode_mouse` and
+over the screens. Input goes the other way: `encode_key`, `encode_paste`, `encode_paste_raw`, `encode_focus`, `encode_mouse` and
 `encode_text` append to a buffer and never change state.
 
 ## Why it is shaped this way
@@ -222,7 +222,8 @@ only when the pointer changes cell, put the held button in `Move`, report keypad
 
 **Paste** has its markers (`ESC [ 200 ~`, `ESC [ 201 ~`) removed; line breaks become CR, HT is kept, and every other
 control (C0, DEL, C1) becomes a space, in one pass: pasted text must not end the bracket or type controls, whether or not the program
-asked for brackets.
+asked for brackets. **Paste Raw** (`encode_paste_raw`) keeps every byte, controls and line breaks included, and
+removes only the markers, in one pass that also removes a marker a removal rebuilds.
 
 **Alternate scroll** (1007) is the one mouse path that reads the active screen: with no tracking, the alternate
 screen shown and 1007 set, a wheel press sends one cursor up or down (`SS3` under DECCKM). xterm sends five per

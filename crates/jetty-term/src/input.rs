@@ -25,6 +25,12 @@ impl TermState {
         self.term.encode_paste(text, out);
     }
 
+    /// Appends the bytes Paste Raw sends: every byte of `text` kept, controls included, bracketed when the program
+    /// asked, with any paste marker removed.
+    pub fn encode_paste_raw(&self, text: &str, out: &mut Vec<u8>) {
+        self.term.encode_paste_raw(text, out);
+    }
+
     /// Appends the bytes a focus change sends, when the program asked to hear of it.
     pub fn encode_focus(&self, focused: bool, out: &mut Vec<u8>) {
         self.term.encode_focus(focused, out);
