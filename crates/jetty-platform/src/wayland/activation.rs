@@ -42,7 +42,9 @@ impl Activator for WaylandSession {
         if let Some(old) = state.pending.take() {
             old.destroy();
         }
-        // The replaced request's answer, if it came and was not polled, is no answer to this one.
+        // The replaced request's answer, if it came and was not polled, is no answer to this one. A safety net:
+        // jetty-ui polls before every ask, so nothing is left here then; Dispatch also drops a Done for any token
+        // object but `pending`. Not tested here (a `State` needs a live Wayland connection).
         state.token = None;
         let token = activation.get_activation_token(&session.qh, ());
         if let Some((serial, seat)) = state.tracker.latest()

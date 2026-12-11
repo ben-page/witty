@@ -989,7 +989,9 @@ mod tests {
     impl Activator for ScriptedSession {
         fn request_token(&mut self, _window: &dyn HasDisplayHandle) {
             let mut s = self.script.borrow_mut();
-            // The replaced request: its answer never comes, and its token not yet taken is dropped.
+            // The replaced request: its answer never comes, and its token not yet taken is dropped. RaiseUi
+            // polls before every ask, so `answered` is already empty here in these tests: the contract, not a
+            // path they reach.
             s.in_flight.clear();
             s.answered.clear();
             s.requests += 1;
