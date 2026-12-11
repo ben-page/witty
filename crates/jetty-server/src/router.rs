@@ -33,6 +33,7 @@ mod layout;
 mod live_settings;
 mod moment;
 mod observers;
+mod overview;
 mod overview_actions;
 mod panics;
 mod placement;
@@ -62,12 +63,13 @@ use crate::latency::KeyStamps;
 use crate::layout_saver::{LayoutSaver, SAVE_DELAY};
 use crate::listener::Listening;
 use crate::persist::PersistWriter;
-use crate::view::{CutWarning, StatusParts, ViewInputs, tab_title, terminal_cwd, workspace_view};
+use crate::view::{StatusParts, ViewInputs, tab_title, terminal_cwd, workspace_view};
 use crate::{Intervals, LiveSettings, ServerConfig, ServerError};
 use connections::{Connection, Connections, Role, Shows, VisibilityChange};
 use context::ContextToRouter;
 use jetty_protocol::convert::session_views;
 use launch::{model_launch, path_of};
+use overview::Overview;
 use placement::Placement;
 use preview_hold::PreviewHolds;
 use queries::LinkLookup;
@@ -150,14 +152,11 @@ pub(crate) struct Router {
     /// Every window, empty window and tray helper, and what was last sent to
     /// whom.
     connections: Connections,
-    /// Something the Overview shows may have changed since it was last
-    /// published.
-    overview_dirty: bool,
+    /// Whether the Overview is to be published, and its cut warnings.
+    overview: Overview,
     /// Everything is ending (Quit All, a shutdown, a panic): an empty window
     /// no longer keeps the server (`keeping_alive`).
     ending: bool,
-    /// Logs once when the Overview is cut at its caps (#123).
-    overview_cut: CutWarning,
     rx: Receiver<RouterMsg>,
     /// A message here ends everything (`SIGTERM`); replaced by `never()`
     /// once its sender is gone.
@@ -179,8 +178,6 @@ pub(crate) struct Router {
     /// Resolves terminals' contexts off this thread; answers come back as
     /// [`RouterMsg::Context`].
     context: Box<dyn ContextService>,
-    /// Logs once when the workspace list is cut at its cap (#123).
-    workspaces_cut: CutWarning,
     /// New tabs waiting for their folder's repo.
     placement: Placement,
     /// When the server started: the status clock counts from here.
@@ -251,9 +248,8 @@ impl Router {
             to_restore: Some(to_restore),
             terminals: Terminals::new(cfg.spawner, shells, tx),
             connections: Connections::new(cfg.intervals.close_grace),
-            overview_dirty: false,
+            overview: Overview::default(),
             ending: false,
-            overview_cut: CutWarning::default(),
             rx,
             shutdown,
             live: cfg.live,
@@ -263,7 +259,6 @@ impl Router {
             intervals: cfg.intervals,
             selection_limit: cfg.selection_limit,
             context,
-            workspaces_cut: CutWarning::default(),
             placement: Placement::new(cfg.intervals.placement_wait),
             epoch: now.at,
             now,
@@ -383,9 +378,9 @@ impl Router {
             self.observe_unshown_cwds();
             *next_poll = now.at + self.intervals.busy_poll;
         }
-        // `publish_overview` takes the flag, so read it first: attention and
+        // `publish_overview` takes the mark, so read it first: attention and
         // status changes set it, and they are what the count follows.
-        let stale = self.overview_dirty;
+        let stale = self.overview.is_stale();
         self.publish_overview();
         if stale {
             self.publish_needs_you();
@@ -571,7 +566,7 @@ impl Router {
                 self.forget_connection(w, &c);
                 c.link.hangup.shutdown();
                 // A focused empty window may have been looking at its preview.
-                self.overview_dirty = true;
+                self.overview.mark_stale();
                 tracing::info!(window = w.get(), goodbye, "observer removed");
             }
             return;
@@ -582,7 +577,7 @@ impl Router {
         if self.remove_client(w) {
             self.model.detach_window(w, self.now.unix);
             // The workspace is detached now: other windows' lists and the Overview show it so.
-            self.overview_dirty = true;
+            self.overview.mark_stale();
             self.publish_workspaces();
         }
     }
@@ -651,7 +646,7 @@ impl Router {
     /// Executes effects in order; effects produced while doing so (a failed
     /// spawn ends its terminal) are appended. Views are sent once at the end.
     fn apply(&mut self, fx: Vec<Effect>) {
-        self.overview_dirty = true;
+        self.overview.mark_stale();
         let mut queue: VecDeque<Effect> = fx.into();
         let mut changed: Vec<WorkspaceId> = Vec::new();
         let mut persisted = false;
@@ -710,7 +705,7 @@ impl Router {
     /// that client sees. A workspace removed meanwhile is skipped.
     fn refresh(&mut self, ws: WorkspaceId) {
         // Titles that follow a folder change through here without `apply`.
-        self.overview_dirty = true;
+        self.overview.mark_stale();
         let Some(wk) = self.model.workspace(ws) else {
             return;
         };

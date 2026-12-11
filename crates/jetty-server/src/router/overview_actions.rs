@@ -266,7 +266,7 @@ impl Router {
             tray_host,
             notification_service,
         });
-        self.overview_dirty = true;
+        self.overview.mark_stale();
         let Some(text) = hint.map(WireText::into_string) else {
             return;
         };
@@ -280,7 +280,7 @@ impl Router {
     /// not change.
     pub(super) fn want_fresh_overview(&mut self, w: WindowId) {
         self.connections.want_fresh_overview(w);
-        self.overview_dirty = true;
+        self.overview.mark_stale();
     }
 
     /// The Overview as it stands.
@@ -304,7 +304,7 @@ impl Router {
     /// subscriber, unless it equals the last one sent; then only subscribers
     /// that asked for a fresh view get it.
     pub(super) fn publish_overview(&mut self) {
-        if !std::mem::take(&mut self.overview_dirty) {
+        if !self.overview.take_stale() {
             return;
         }
         if !self.connections.has_subscribers() {
@@ -312,11 +312,7 @@ impl Router {
             return;
         }
         let view = self.overview_now();
-        self.overview_cut.note(
-            view.truncated,
-            "overview",
-            jetty_protocol::MAX_OVERVIEW_TERMINALS,
-        );
+        self.overview.note_overview_cut(view.truncated);
         self.connections.publish_overview(view);
     }
 }

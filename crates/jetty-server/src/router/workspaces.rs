@@ -286,8 +286,7 @@ impl Router {
     /// last sent.
     pub(super) fn publish_workspaces(&mut self) {
         let (list, cut) = workspace_summaries(&self.model);
-        self.workspaces_cut
-            .note(cut, "workspace list", MAX_WORKSPACES);
+        self.overview.note_workspaces_cut(cut);
         self.connections.publish_workspaces(list);
     }
 

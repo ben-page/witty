@@ -367,7 +367,9 @@ impl Router {
             let pid = h.foreground_pid();
             let shell = self.status.shell_owns(t, pid, h.shell_pid());
             // The Overview shows each terminal's busy flag.
-            self.overview_dirty |= self.status.foreground_is_shell(t) != Some(shell);
+            if self.status.foreground_is_shell(t) != Some(shell) {
+                self.overview.mark_stale();
+            }
             if self.status.sample(t, self.terminals.activity(), shell, now) {
                 changed.push(t);
             }
@@ -437,7 +439,7 @@ impl Router {
         }
         // The Overview shows every terminal, so it is stale even when no
         // window holds one of `ts`.
-        self.overview_dirty = true;
+        self.overview.mark_stale();
         let stale: Vec<WorkspaceId> =
             self.connections
                 .windows()

@@ -3,7 +3,7 @@
 //! focus.
 //!
 //! The Overview is built once per router iteration, when something it shows
-//! may have changed (`overview_dirty`) and someone receives it: windows that
+//! may have changed (`Overview::mark_stale`) and someone receives it: windows that
 //! subscribed, and every empty window and tray helper (they are always
 //! subscribed). A view equal to the last one published is sent only to
 //! subscribers that just asked for it (see `Connections::publish_overview`).
@@ -378,7 +378,7 @@ impl Router {
             self.end_preview_hold(w, old);
         }
         // Whether someone looks at it may have changed.
-        self.overview_dirty = true;
+        self.overview.mark_stale();
     }
 
     /// Window `w` (with or without a workspace) gained or lost focus.
@@ -391,6 +391,6 @@ impl Router {
         if focused {
             c.focus.at = Some(now);
         }
-        self.overview_dirty = true;
+        self.overview.mark_stale();
     }
 }

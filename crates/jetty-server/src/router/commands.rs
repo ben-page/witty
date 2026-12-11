@@ -434,7 +434,9 @@ impl Router {
             retitled = true;
         }
         // The Overview shows every terminal's title and folder, attached or not.
-        self.overview_dirty |= retitled;
+        if retitled {
+            self.overview.mark_stale();
+        }
         // A tab shows its focused terminal's title, so only that terminal
         // can change the view, and only a changed title is sent (a pane
         // retitling itself in a loop must not flood the client with views).
