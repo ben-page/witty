@@ -20,7 +20,10 @@ use crate::schema::{SettingChange, SettingEdit, edit_text};
 #[must_use = "a write without the lock is to be logged"]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Saved {
-    /// The edits change nothing: nothing was written, locked or created.
+    /// The edits change nothing: nothing was written. Found by the first,
+    /// unlocked read, nothing was locked or created either; found by the read
+    /// under the lock (another program made the same edits meanwhile), the
+    /// folder and the lock file may have been created.
     Unchanged,
     /// Written while holding the config file's lock.
     Locked,
@@ -42,20 +45,22 @@ pub fn write_setting(path: &Path, change: &SettingChange) -> Result<Saved, Confi
 /// Applies every edit in one read, one check and one atomic write, keeping
 /// everything else byte for byte, and says whether the lock was held.
 ///
-/// A missing file is an empty document. Edits that change nothing give
-/// [`Saved::Unchanged`] before anything is locked or created. Otherwise the
-/// folder is created if missing, and the file is replaced through
-/// [`replace_file`]: a temp file beside the file it replaces, synced, renamed
-/// over it, then the folder synced. The file's permission bits are kept (0600
+/// A missing file is an empty document. Edits that change nothing in the
+/// first read give [`Saved::Unchanged`] before anything is locked or created
+/// (if only the read under the lock finds them made, it is still `Unchanged`,
+/// after the folder and the lock file). Otherwise the folder is created if
+/// missing, and the file is replaced through [`replace_file`]: a temp file
+/// beside the file it replaces, synced, renamed over it, then the folder
+/// synced. The file's permission bits are kept (0600
 /// for a new file); a symlinked config file stays a link and its target
 /// changes, but a hard-linked file is replaced by a new inode (the hard link
 /// stops being shared). The edit itself is [`edit_text`]; if it is refused,
 /// nothing is written.
 ///
 /// Two writers keep both edits. Every Jetty writer (each window's process and
-/// the tray) holds the config file's lock from the read to the rename: a
-/// hidden `.<name>.jetty-lock` beside the file that is replaced (a symlink's
-/// target), created when missing and never deleted. The wait for it is
+/// the tray) holds the config file's lock from the locked read to the
+/// rename: a hidden `.<name>.jetty-lock` beside the file that is replaced (a
+/// symlink's target), created when missing and never deleted. The wait for it is
 /// bounded by 2 s. Where the lock cannot be taken for a reason other than
 /// another writer (a file system without locks), the write goes on unlocked
 /// and gives [`Saved::Unlocked`], for the caller to log. A program that does
@@ -446,12 +451,12 @@ mod tests {
     }
 
     #[test]
-    fn a_save_landing_during_the_temp_write_is_kept() {
-        // Another program saves after the writer's read, while it writes its temp file. The
-        // save keeps the old text's length, so the file's size alone cannot tell it apart. The
-        // writer's seam runs after its read, just before `replace_file`: the stamp is compared
-        // after the temp write, so a save anywhere from the read to the comparison is the same
-        // change to it (the platform's own tests put one after the temp file's `fsync`).
+    fn a_same_length_save_after_the_read_is_kept() {
+        // Another program saves after the writer's read under the lock, just before
+        // `replace_file`. The save keeps the old text's length, so the file's size alone cannot
+        // tell it apart. The stamp is compared after the temp write, so a save anywhere from the
+        // read to the comparison is the same change to it; a save landing during the temp write
+        // itself is jetty-platform's `a_target_changed_since_the_stamp_is_refused`.
         let dir = tempfile::tempdir().unwrap();
         let p = file(&dir, COMMENTED);
         let theirs = COMMENTED.replace("5000", "7000");
