@@ -57,7 +57,7 @@ fn click(app: &mut ClientApp, pos: Pos2) {
 }
 
 /// Shows the open dialog until it is laid out and clicks its button `label`.
-fn click_button(app: &mut ClientApp, label: &str) {
+pub(super) fn click_button(app: &mut ClientApp, label: &str) {
     let out = app.show_dialog(AREA, 8, Vec::new());
     click(app, button(&out, label).center());
 }
@@ -70,6 +70,7 @@ fn paste_dialog(app: &ClientApp) -> Option<(TerminalId, PasteKind, &str, &str, &
             text,
             question,
             preview,
+            ..
         }) => Some((
             *term,
             *kind,
@@ -115,6 +116,45 @@ fn confirming_sends_the_held_text() {
             paste(term(1), "a\nb")
         ]
     );
+}
+
+/// 80 KiB on 10 241 lines: over the default 64 KiB, so it asks even into a bracketed terminal.
+pub(super) fn large_lines() -> String {
+    "echo hi\n".repeat(10 * 1024)
+}
+
+/// The question for [`large_lines`] into a terminal with bracketed paste off.
+pub(super) const LARGE_LINES_UNBRACKETED: &str = "Paste this text?\n10241 lines, and the program has not turned on \
+     bracketed paste: each line may run as a command.\n80 KiB.";
+
+#[test]
+fn paste_checks_again_on_confirm() {
+    let mut app = app();
+    let mut v = term_view(80, 24, 100, 0);
+    v.modes.bracketed_paste = true;
+    app.add_term(term(1), v);
+    let text = large_lines();
+    app.paste_to(term(1), &text, PasteKind::Plain);
+    assert_eq!(
+        paste_dialog(&app).map(|d| d.3),
+        Some("Paste this text?\n80 KiB.")
+    );
+    let preview = paste_dialog(&app).map(|d| d.4.to_owned());
+    // The agent CLI exits and a shell without bracketed paste takes the terminal over.
+    if let Some(v) = app.terms.get_mut(&term(1)) {
+        v.modes.bracketed_paste = false;
+    }
+    click_button(&mut app, "Paste");
+    assert_eq!(app.take_sent(), [], "a new reason: nothing sent");
+    assert_eq!(
+        paste_dialog(&app).map(|d| d.3),
+        Some(LARGE_LINES_UNBRACKETED),
+        "asks again, naming the lines"
+    );
+    assert_eq!(paste_dialog(&app).map(|d| d.4.to_owned()), preview);
+    click_button(&mut app, "Paste");
+    assert!(!app.dialog.is_open());
+    assert_eq!(app.take_sent(), [paste(term(1), &text)]);
 }
 
 #[test]

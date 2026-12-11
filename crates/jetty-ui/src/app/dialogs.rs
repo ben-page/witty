@@ -17,7 +17,7 @@ use jetty_protocol::{
 
 use super::activity_view::{AtlasState, atlas_was_reset};
 use super::dialog_frame::{self, NARROW, WIDE};
-use super::{ClientApp, Confirmed, Dialog, help};
+use super::{ClientApp, Confirmed, Dialog, PasteFrom, help};
 use crate::consent::{self, ConsentPick};
 use crate::menus::session_label;
 use crate::palette::{self, PaletteOutcome, PaletteTarget};
@@ -133,15 +133,14 @@ impl ClientApp {
         }
     }
 
-    /// Shows the open paste dialog: Paste (or Paste Raw) sends the held text to its terminal, which returns to its
-    /// live screen; Cancel and Escape send nothing. The user opened it, so it is armed at once.
+    /// Shows the open paste dialog: Paste (or Paste Raw) confirms ([`Self::confirm_paste`]); Cancel and Escape send
+    /// nothing. The user opened it, so it is armed at once.
     fn show_paste_dialog(&mut self, focus_safe: bool) {
         let Some(Dialog::Paste {
-            term,
             kind,
-            text,
             question,
             preview,
+            ..
         }) = self.dialog.as_ref()
         else {
             return;
@@ -153,12 +152,40 @@ impl ClientApp {
         match show_paste(&self.ctx, question, preview, ok, focus_safe) {
             PastePick::Open => {}
             PastePick::Cancel => self.close_dialog(),
-            PastePick::Paste => {
-                let (term, kind, text) = (*term, *kind, text.clone());
-                self.send_paste(term, kind, text);
-                self.close_answered_dialog();
-            }
+            PastePick::Paste => self.confirm_paste(),
         }
+    }
+
+    /// Paste in the open paste dialog. The held text is checked again (not trimmed again) with its terminal's paste
+    /// mode and `[paste]` as they are now, since the program may have changed while the dialog was open. A reason the
+    /// question did not show rebuilds the question in place and sends nothing; otherwise the text goes to its
+    /// terminal, which returns to its live screen.
+    fn confirm_paste(&mut self) {
+        let Some(&Dialog::Paste {
+            term, kind, from, ..
+        }) = self.dialog.as_ref()
+        else {
+            return;
+        };
+        let bracketed = self.paste_mode(term, from);
+        let Some(Dialog::Paste {
+            text,
+            reasons,
+            question,
+            ..
+        }) = self.dialog.as_mut()
+        else {
+            return;
+        };
+        let now = paste_check::reasons(text.as_str(), kind, bracketed, &self.settings.paste);
+        if now.iter().any(|r| !reasons.contains(r)) {
+            *question = paste_question(kind, &now);
+            *reasons = now;
+            return;
+        }
+        let text = text.clone();
+        self.send_paste(term, kind, text);
+        self.close_answered_dialog();
     }
 
     /// Opens a dialog that waited for none to be open: a consent request, else a held command's question.
@@ -632,9 +659,25 @@ fn show_paste(
 pub(super) fn paste_dialog(
     term: TerminalId,
     kind: PasteKind,
+    from: PasteFrom,
     text: WireText<MAX_PASTE>,
-    reasons: &[PasteReason],
+    reasons: Vec<PasteReason>,
 ) -> Dialog {
+    let question = paste_question(kind, &reasons);
+    let preview = paste_check::preview(text.as_str());
+    Dialog::Paste {
+        term,
+        kind,
+        from,
+        text,
+        reasons,
+        question,
+        preview,
+    }
+}
+
+/// The paste dialog's question for a `kind` paste asked about for `reasons`.
+fn paste_question(kind: PasteKind, reasons: &[PasteReason]) -> String {
     let mut question = match kind {
         PasteKind::Plain => "Paste this text?",
         PasteKind::Raw => "Paste this text with its control characters?",
@@ -644,14 +687,7 @@ pub(super) fn paste_dialog(
         question.push('\n');
         question.push_str(&paste_check::reason_line(r));
     }
-    let preview = paste_check::preview(text.as_str());
-    Dialog::Paste {
-        term,
-        kind,
-        text,
-        question,
-        preview,
-    }
+    question
 }
 
 /// The confirmation Quit and End Everything always shows.

@@ -6,8 +6,8 @@ use jetty_config::Action;
 use jetty_core::FocusDir;
 use jetty_protocol::{ClientMsg, KeyEvent, KeyKind, MAX_PASTE, TabId, TerminalId, WireText};
 
-use super::ClientApp;
 use super::dialogs::paste_dialog;
+use super::{ClientApp, PasteFrom};
 use crate::command::{Command, CommandId};
 use crate::input::{PasteError, is_modifier};
 use crate::input_router::{ResizeKey, Routed, resize_key};
@@ -320,30 +320,38 @@ impl ClientApp {
             .send_viewport_cmd(egui::ViewportCommand::RequestPaste);
     }
 
-    /// Pastes `text` into `term` as [`Self::paste_with_mode`] does, with `term`'s paste mode as the window's view
-    /// of it shows (off when the window holds none).
+    /// Pastes `text` into `term` from the window, as [`Self::paste_from`] does.
     pub(super) fn paste_to(&mut self, term: TerminalId, text: &str, kind: PasteKind) {
-        let bracketed = self
-            .terms
-            .get(&term)
-            .is_some_and(|v| v.modes.bracketed_paste);
-        self.paste_with_mode(term, text, kind, bracketed);
+        self.paste_from(term, text, kind, PasteFrom::Window);
     }
 
-    /// The one way a paste reaches a terminal: trims and checks `text` against `[paste]` and `bracketed` (`term`'s
-    /// paste mode), then sends it at once or opens the paste dialog. A paste that must ask while another dialog is
-    /// open is not sent; one over `MAX_PASTE` never is.
-    pub(super) fn paste_with_mode(
+    /// `term`'s paste mode as a paste `from` there sees it: the window's view of it, or the Overview's previewed
+    /// screen; off with none.
+    pub(super) fn paste_mode(&self, term: TerminalId, from: PasteFrom) -> bool {
+        match from {
+            PasteFrom::Window => self
+                .terms
+                .get(&term)
+                .is_some_and(|v| v.modes.bracketed_paste),
+            PasteFrom::OverviewPreview => self.previewed_bracketed(term),
+        }
+    }
+
+    /// The one way a paste reaches a terminal: trims and checks `text` against `[paste]` and `term`'s paste mode (as
+    /// [`Self::paste_mode`] looks it up for `from`), then sends it at once or opens the paste dialog. A paste that must
+    /// ask while another dialog is open is not sent; one over `MAX_PASTE` never is.
+    pub(super) fn paste_from(
         &mut self,
         term: TerminalId,
         text: &str,
         kind: PasteKind,
-        bracketed: bool,
+        from: PasteFrom,
     ) {
+        let bracketed = self.paste_mode(term, from);
         match paste_check::check(text, kind, bracketed, &self.settings.paste) {
             Ok(PasteCheck::Send(text)) => self.send_paste(term, kind, text),
             Ok(PasteCheck::Ask { text, reasons }) => {
-                if !self.open_dialog(paste_dialog(term, kind, text, &reasons)) {
+                if !self.open_dialog(paste_dialog(term, kind, from, text, reasons)) {
                     self.show_notice("Not pasted: another dialog is open.".to_owned());
                 }
             }

@@ -894,6 +894,42 @@ fn overview_preview_multi_line_paste_asks_when_unbracketed() {
 }
 
 #[test]
+fn overview_preview_paste_checks_again_on_confirm() {
+    use super::paste_tests::{LARGE_LINES_UNBRACKETED, click_button, large_lines};
+    let text = large_lines();
+    let mut app = paste_into_the_preview(true, &text);
+    let question = |app: &ClientApp| match app.dialog.as_ref() {
+        Some(super::Dialog::Paste { question, .. }) => Some(question.clone()),
+        _ => None,
+    };
+    assert_eq!(question(&app).as_deref(), Some("Paste this text?\n80 KiB."));
+    // The previewed terminal's program turns bracketed paste off.
+    if let Some(v) = app
+        .overview
+        .as_mut()
+        .and_then(|ov| ov.preview_view.as_mut())
+    {
+        v.modes.bracketed_paste = false;
+    }
+    click_button(&mut app, "Paste");
+    assert!(
+        !app.take_sent()
+            .iter()
+            .any(|m| matches!(m, ClientMsg::Paste { .. })),
+        "sent with a reason not shown"
+    );
+    assert_eq!(question(&app).as_deref(), Some(LARGE_LINES_UNBRACKETED));
+    click_button(&mut app, "Paste");
+    assert!(!app.dialog.is_open());
+    assert!(
+        app.take_sent()
+            .iter()
+            .any(|m| matches!(m, ClientMsg::Paste { term: t, .. } if *t == term(3))),
+        "sent on the second Paste"
+    );
+}
+
+#[test]
 fn overview_preview_paste_sends_when_bracketed() {
     let app = paste_into_the_preview(true, "a\nb");
     assert!(!app.dialog.is_open());

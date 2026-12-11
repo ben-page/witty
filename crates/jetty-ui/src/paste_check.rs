@@ -113,7 +113,7 @@ fn line_count(text: &str) -> usize {
     n
 }
 
-/// Trims (Plain only), refuses over `MAX_PASTE`, and decides.
+/// Trims (Plain only), refuses over `MAX_PASTE`, and decides ([`reasons`]).
 ///
 /// Lines and size count the trimmed text. `bracketed` is the target's paste mode.
 ///
@@ -130,6 +130,26 @@ pub fn check(
         PasteKind::Plain | PasteKind::Raw => text,
     };
     let wire = check_paste(text)?;
+    let reasons = reasons(text, kind, bracketed, s);
+    Ok(if reasons.is_empty() {
+        PasteCheck::Send(wire)
+    } else {
+        PasteCheck::Ask {
+            text: wire,
+            reasons,
+        }
+    })
+}
+
+/// Every reason `text`, as it stands (nothing is trimmed), asks first: lines, size, controls, in that order. The
+/// paste dialog runs it again on Paste, as the paste mode or the settings may have changed while it was open.
+#[must_use]
+pub fn reasons(
+    text: &str,
+    kind: PasteKind,
+    bracketed: bool,
+    s: &PasteSettings,
+) -> Vec<PasteReason> {
     let mut reasons = Vec::new();
     if s.confirm_line_breaks && !bracketed {
         let lines = line_count(text);
@@ -159,14 +179,7 @@ pub fn check(
             reasons.push(PasteReason::Controls { count, names, more });
         }
     }
-    Ok(if reasons.is_empty() {
-        PasteCheck::Send(wire)
-    } else {
-        PasteCheck::Ask {
-            text: wire,
-            reasons,
-        }
-    })
+    reasons
 }
 
 /// One line of the dialog's question for `r`.

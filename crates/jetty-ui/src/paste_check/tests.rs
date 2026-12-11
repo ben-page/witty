@@ -63,6 +63,20 @@ fn trim_off_keeps_the_break_and_asks() {
 }
 
 #[test]
+fn reasons_check_the_text_as_held_without_trimming() {
+    // `check` trims this to `ls` and sends it; the re-check of a held text trims nothing.
+    assert_eq!(
+        reasons("ls\n", PasteKind::Plain, false, &defaults()),
+        [PasteReason::Lines(2)]
+    );
+    assert_eq!(reasons("ls\n", PasteKind::Plain, true, &defaults()), []);
+    assert_eq!(
+        reasons("\x1b", PasteKind::Raw, true, &defaults()),
+        [controls(1, &["ESC"], false)]
+    );
+}
+
+#[test]
 fn two_lines_bracketed_off_asks() {
     assert_eq!(
         plain("a\nb", false, &defaults()),

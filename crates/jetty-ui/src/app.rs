@@ -144,7 +144,7 @@ use crate::menus::mode::MenuNav;
 use crate::new_button::NewShortcuts;
 use crate::palette::{Palette, PaletteSource};
 use crate::panes::{RatioOverrides, Separator};
-use crate::paste_check::PasteKind;
+use crate::paste_check::{PasteKind, PasteReason};
 use crate::profiles::{ProfileLabel, launch_spec, profile_labels};
 use crate::selection::Selection;
 use crate::term_view::{ResizeTracker, TermView};
@@ -438,13 +438,26 @@ enum Dialog {
         term: TerminalId,
         /// Which paste: it names the confirming button and the message sent.
         kind: PasteKind,
+        /// Where the paste came from: where Paste looks up the terminal's paste mode again.
+        from: PasteFrom,
         /// The text sent on Paste (trimmed, for an ordinary paste).
         text: WireText<MAX_PASTE>,
+        /// The reasons the question shows.
+        reasons: Vec<PasteReason>,
         /// The question: a first line, then one line per reason.
         question: String,
         /// The text as the dialog shows it, built once when it opened (`paste_check::preview`).
         preview: String,
     },
+}
+
+/// Where a paste came from, which says where its terminal's paste mode is looked up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PasteFrom {
+    /// The window: its own view of the terminal (off when it holds none).
+    Window,
+    /// The Overview's preview: the previewed screen (off when there is none).
+    OverviewPreview,
 }
 
 /// What the renderer must pick up the next time it is locked.

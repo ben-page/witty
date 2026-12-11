@@ -16,7 +16,7 @@ use super::commands::shows_in_tab;
 use super::empty_window::{CloseStep, Toggle};
 use super::raise::Bring;
 use super::view::grid_rect;
-use super::{ClientApp, Confirmed, Dialog, WindowTarget};
+use super::{ClientApp, Confirmed, Dialog, PasteFrom, WindowTarget};
 use crate::chrome::color32;
 use crate::command::Command;
 use crate::overview::dialogs::OverviewDialog;
@@ -175,7 +175,7 @@ impl ClientApp {
 
     /// Whether the previewed `term` has bracketed paste on: its screen as
     /// the overlay shows it (see [`OverviewState::screen`]); off with none.
-    fn previewed_bracketed(&self, term: TerminalId) -> bool {
+    pub(super) fn previewed_bracketed(&self, term: TerminalId) -> bool {
         let own = self.own_screen(term);
         self.overview
             .as_ref()
@@ -378,8 +378,7 @@ impl ClientApp {
                     .ctx
                     .send_viewport_cmd(egui::ViewportCommand::RequestPaste),
                 Effect::Paste { term, text } => {
-                    let bracketed = self.previewed_bracketed(term);
-                    self.paste_with_mode(term, &text, PasteKind::Plain, bracketed);
+                    self.paste_from(term, &text, PasteKind::Plain, PasteFrom::OverviewPreview);
                 }
                 Effect::Notice(text) => self.show_notice(text),
                 Effect::Reveal(term) => self.reveal_with_token(Bring::Terminal(term)),
