@@ -11,9 +11,11 @@ use std::time::{Duration, Instant};
 
 use egui::{DragAndDrop, Rect};
 use jetty_config::WindowMode;
+use jetty_platform::raw_window_handle::HasDisplayHandle;
 use jetty_protocol::{AttachTo, ClientMsg, TabId, TerminalId, WorkspaceId};
 
 use super::commands::wire_index;
+use super::raise::{RaiseUi, TokenClaim};
 use super::{ClientApp, OpenWindow, WindowLaunch, WindowTarget};
 use crate::ConnState;
 use crate::tab_drag::{DropOffers, Release, classify_release, insert_index};
@@ -55,17 +57,18 @@ impl WindowsUi {
 }
 
 /// Window launches, oldest first, run one at a time with an activation token
-/// each. eframe holds one token at a time (a second reply overwrites the
-/// first), so only the oldest launch asks for one: the next asks once it
-/// has run.
+/// each. The token comes from the window's activator when it has one (see
+/// [`launch_step`]), else from eframe. Each holds one request at a time (a
+/// second reply overwrites the first), so only the oldest launch asks for
+/// one: the next asks once it has run.
 #[derive(Default)]
-struct LaunchQueue {
+pub(super) struct LaunchQueue {
     /// `(target, when its token was asked for)`; only the oldest has asked.
     waiting: VecDeque<(WindowTarget, Option<Instant>)>,
 }
 
 impl LaunchQueue {
-    fn push(&mut self, target: WindowTarget) {
+    pub(super) fn push(&mut self, target: WindowTarget) {
         self.waiting.push_back((target, None));
     }
 
@@ -83,8 +86,9 @@ impl LaunchQueue {
 
     /// The next launch to run: the oldest, with `token` if one arrived, or
     /// without one once [`TOKEN_WAIT`] has passed since it asked. A token
-    /// with no launch waiting is dropped (tokens are single-use and expire);
-    /// one that arrives after its launch went without goes to the next.
+    /// with no launch waiting is dropped (tokens are single-use and expire).
+    /// eframe's token that arrives after its launch went without goes to the
+    /// next; the activator's is dropped (`RaiseUi::take_token`).
     fn next(&mut self, token: Option<String>, now: Instant) -> Option<WindowLaunch> {
         let asked = self.waiting.front()?.1;
         if token.is_none() {
@@ -130,10 +134,35 @@ fn flush_on_exit(quitting: bool, conn: Option<&ConnState>) -> bool {
 
 /// Runs every queued launch through `open` (on exit, when no notice can be
 /// shown: `launch` logs a failure).
-fn flush_launches(open: &OpenWindow, queue: &mut LaunchQueue) {
+pub(super) fn flush_launches(open: &OpenWindow, queue: &mut LaunchQueue) {
     for l in queue.drain_all() {
         let _ = launch(open, l);
     }
+}
+
+/// One frame of launches on a window with an activator, at `now`: the
+/// oldest launch takes a token that arrived for it, or goes without once
+/// [`TOKEN_WAIT`] has passed since it asked (its claim is then given up);
+/// then, if no reveal holds or waits for the window's one request, the
+/// oldest launch not yet asking asks the activator. Returns the launch to
+/// run.
+pub(super) fn launch_step(
+    launches: &mut LaunchQueue,
+    raise: &mut RaiseUi,
+    window: &dyn HasDisplayHandle,
+    now: Instant,
+) -> Option<WindowLaunch> {
+    let token = raise
+        .take_token(TokenClaim::Launch, window, now)
+        .map(|t| t.as_str().to_owned());
+    let next = launches.next(token, now);
+    if next.as_ref().is_some_and(|l| l.activation_token.is_none()) {
+        raise.give_up(TokenClaim::Launch, now);
+    }
+    if raise.may_ask(TokenClaim::Launch) && launches.token_request(now) {
+        raise.ask(TokenClaim::Launch, window);
+    }
+    next
 }
 
 /// Runs `open`; on failure returns the notice to show.
@@ -231,25 +260,38 @@ impl ClientApp {
     /// From `logic`: runs the oldest launch when its token arrives or after
     /// [`TOKEN_WAIT`] without one, then asks for the next launch's token
     /// (one request at a time), repainting every [`TOKEN_POLL`] while one
-    /// waits.
+    /// waits. The token comes from the window's activator when it has one,
+    /// sharing its one request with reveals ([`launch_step`]); else from
+    /// eframe.
     pub(super) fn launch_windows(&mut self, frame: &mut eframe::Frame) {
-        let mut token = frame.take_activation_token();
         let now = Instant::now();
-        while let Some(l) = self.windows.launches.next(token.take(), now) {
-            tracing::debug!(
-                shows = ?l.target,
-                token = l.activation_token.is_some(),
-                "opening a window"
-            );
-            if let Some(notice) = launch(&self.open_window, l) {
-                self.show_notice(notice);
+        if self.raise.can_activate() {
+            if let Some(l) = launch_step(&mut self.windows.launches, &mut self.raise, frame, now) {
+                self.open_launch(l);
             }
-        }
-        if self.windows.launches.token_request(now) {
-            frame.request_activation_token();
+        } else {
+            let mut token = frame.take_activation_token();
+            while let Some(l) = self.windows.launches.next(token.take(), now) {
+                self.open_launch(l);
+            }
+            if self.windows.launches.token_request(now) {
+                frame.request_activation_token();
+            }
         }
         if !self.windows.launches.is_empty() {
             self.ctx.request_repaint_after(TOKEN_POLL);
+        }
+    }
+
+    /// Opens the window `l` asks for; a failure shows a notice.
+    fn open_launch(&mut self, l: WindowLaunch) {
+        tracing::debug!(
+            shows = ?l.target,
+            token = l.activation_token.is_some(),
+            "opening a window"
+        );
+        if let Some(notice) = launch(&self.open_window, l) {
+            self.show_notice(notice);
         }
     }
 
