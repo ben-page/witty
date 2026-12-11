@@ -3,7 +3,6 @@
 
 use crate::chords::chord_label;
 use crate::command::{Command, CommandId, Offer, WindowFacts, WorkspaceChoice};
-use crate::menus::split_with_profile;
 
 /// Rows shown at once.
 pub const MAX_ROWS: usize = 12;
@@ -38,7 +37,7 @@ impl PaletteRow {
     #[must_use]
     pub fn resolve(&self, facts: &WindowFacts<'_>) -> Option<Command> {
         match *self {
-            Self::SplitWithProfile(i) => split_with_profile(facts, i),
+            Self::SplitWithProfile(i) => facts.split_with_profile(i),
             Self::MoveTab(to) => facts
                 .movable_tab()
                 .map(|tab| Command::MoveTabToWorkspace(tab, to)),
@@ -96,8 +95,8 @@ impl PaletteSource for BuiltinSource {
                 .filter(|offer| facts.has_workspace || offer.command.is_some())
                 .map(|Offer { spec, .. }| PaletteEntry {
                     label: spec.name.to_owned(),
-                    keywords: spec.action.map_or_default(|a| a.name().replace('_', " ")),
-                    shortcut: spec.action.and_then(|a| chord_label(facts.bindings, a)),
+                    keywords: spec.action.name().replace('_', " "),
+                    shortcut: chord_label(facts.bindings, spec.action),
                     target: PaletteTarget::Builtin(spec.id),
                 }),
         );

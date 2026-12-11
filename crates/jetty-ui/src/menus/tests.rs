@@ -724,7 +724,7 @@ fn every_entry_with_an_action_shows_its_shortcut() {
         for e in flat(&entries) {
             let Some(spec) = spec_of(e) else { continue };
             asked += 1;
-            let want = spec.action.and_then(|a| chord_label(cx.bindings, a));
+            let want = chord_label(cx.bindings, spec.action);
             assert_eq!(
                 e.shortcut, want,
                 "{} › {} shows the wrong shortcut",

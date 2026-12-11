@@ -29,7 +29,7 @@ fn a_pane_moves_only_with_a_workspace_a_focus_and_company() {
 fn actions_without_one_spec(specs: &[CommandSpec]) -> Vec<(Action, usize)> {
     Action::ALL
         .iter()
-        .map(|&a| (a, specs.iter().filter(|s| s.action == Some(a)).count()))
+        .map(|&a| (a, specs.iter().filter(|s| s.action == a).count()))
         .filter(|&(_, n)| n != 1)
         .collect()
 }
@@ -40,7 +40,7 @@ fn every_action_has_one_spec() {
     assert_eq!(actions_without_one_spec(&specs), []);
     for &a in Action::ALL {
         let id = CommandId::for_action(a).unwrap_or_else(|| panic!("{a:?} has no command"));
-        assert_eq!(id.spec().action, Some(a));
+        assert_eq!(id.spec().action, a);
     }
     // Each id's spec is its own, and the list names each id once.
     for (i, &id) in CommandId::ALL.iter().enumerate() {
@@ -55,17 +55,14 @@ fn every_action_has_one_spec() {
     let missing: Vec<CommandSpec> = specs
         .iter()
         .copied()
-        .filter(|s| s.action != Some(Action::Paste))
+        .filter(|s| s.action != Action::Paste)
         .collect();
     assert_eq!(actions_without_one_spec(&missing), [(Action::Paste, 0)]);
 }
 
 #[test]
 fn specs_with_an_action_keep_action_all_order() {
-    let in_table: Vec<Action> = CommandId::ALL
-        .iter()
-        .filter_map(|id| id.spec().action)
-        .collect();
+    let in_table: Vec<Action> = CommandId::ALL.iter().map(|id| id.spec().action).collect();
     assert_eq!(in_table, Action::ALL);
 }
 
@@ -182,13 +179,6 @@ fn the_palette_and_help_names_are_pinned() {
         .filter_map(|&a| Some((a, CommandId::for_action(a)?.spec().name)))
         .collect();
     assert_eq!(named, ACTION_NAMES);
-    let rest: Vec<(CommandId, &str)> = CommandId::ALL
-        .iter()
-        .filter(|id| id.spec().action.is_none())
-        .map(|&id| (id, id.spec().name))
-        .collect();
-    // Every built-in command has an action.
-    assert_eq!(rest, []);
 }
 
 /// One tab holding `terms` (split when there are two), named by its first

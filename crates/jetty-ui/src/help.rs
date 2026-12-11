@@ -34,8 +34,7 @@ pub fn shortcut_rows(facts: &WindowFacts<'_>, alt_tap: bool) -> Vec<(String, Sho
         .map(|id| id.spec())
         .filter(|spec| (spec.available)(facts))
         .filter_map(|spec| {
-            let action = spec.action?;
-            let (chord, _) = facts.bindings.iter().find(|(_, b)| *b == action)?;
+            let (chord, _) = facts.bindings.iter().find(|(_, b)| *b == spec.action)?;
             Some((spec.name.to_owned(), ShortcutKeys::Chord(chord_keys(chord))))
         })
         .collect();

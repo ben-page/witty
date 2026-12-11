@@ -274,6 +274,15 @@ impl WindowFacts<'_> {
     pub fn split_target(&self) -> Option<TerminalId> {
         self.focused.filter(|_| self.has_workspace)
     }
+
+    /// Split the focused pane with the profile at `index` (the rows of Split
+    /// with Profile, in the bar, the pane menu and the palette); `None` with
+    /// no focused pane or no workspace. Always to the right.
+    #[must_use]
+    pub fn split_with_profile(&self, index: usize) -> Option<Command> {
+        self.split_target()
+            .map(|t| Command::SplitWith(t, jetty_protocol::SplitDir::Right, index))
+    }
 }
 
 /// A terminal's activity panel, as its menu item shows it.

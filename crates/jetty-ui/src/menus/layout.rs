@@ -14,10 +14,7 @@ use std::borrow::Cow;
 use jetty_config::{Action, TabPosition, TabStyle};
 use jetty_protocol::TabView;
 
-use super::{
-    closed_label,
-    context::{panel_item_label, split_with_profile},
-};
+use super::{closed_label, context::panel_item_label};
 use crate::chords::{chord_label, profile_chord_label};
 use crate::command::{Command, CommandId, Offer, SwitcherEntry, WindowFacts, WorkspaceChoice};
 use crate::menus::tree::{Entry, EntryKind, MenuId, list_key};
@@ -241,7 +238,7 @@ fn from_spec(
     make: impl FnOnce(&'static str, Option<Command>) -> Entry,
 ) -> Option<Entry> {
     let Offer { spec, command } = id.offer(cx)?;
-    let shortcut = spec.action.and_then(|a| chord_label(cx.bindings, a));
+    let shortcut = chord_label(cx.bindings, spec.action);
     Some(make(spec.label, command).key(spec.key).shortcut(shortcut))
 }
 
@@ -279,8 +276,7 @@ fn split_rows(cx: &WindowFacts<'_>) -> Vec<Entry> {
         .iter()
         .enumerate()
         .map(|(i, p)| {
-            Entry::command(crate::profiles::item_text(p), split_with_profile(cx, i))
-                .key(list_key(i))
+            Entry::command(crate::profiles::item_text(p), cx.split_with_profile(i)).key(list_key(i))
         })
         .collect()
 }

@@ -2,7 +2,6 @@
 //! rows of the command table.
 
 use egui::{Button, Checkbox, Ui};
-use jetty_protocol::SplitDir;
 
 use super::list_scroll;
 use crate::chrome::MenuStyles;
@@ -51,14 +50,6 @@ pub(super) fn panel_item_label(panel: PanelItem) -> String {
     } else {
         label.to_owned()
     }
-}
-
-/// Split the focused pane with the profile at `index` (the rows of Split
-/// with Profile, in the bar and the pane menu); `None` with no focused pane
-/// or no workspace. Always to the right.
-pub(crate) fn split_with_profile(cx: &WindowFacts<'_>, index: usize) -> Option<Command> {
-    cx.split_target()
-        .map(|t| Command::SplitWith(t, SplitDir::Right, index))
 }
 
 /// A row of a context menu.
@@ -161,7 +152,7 @@ fn context_menu(
             }
             Row::SplitWithProfile => list_submenu(ui, "Split with Profile", styles, |ui| {
                 for (i, p) in cx.profiles.iter().enumerate() {
-                    let command = split_with_profile(cx, i);
+                    let command = cx.split_with_profile(i);
                     let text = crate::profiles::item_text(p);
                     if ui
                         .add_enabled(command.is_some(), Button::new(text))

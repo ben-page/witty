@@ -17,7 +17,6 @@ mod overview_button;
 pub mod tree;
 
 pub use bar::{MenuPick, menu_bar, menu_entries, menu_popup_id, path_entries};
-pub(crate) use context::split_with_profile;
 pub use context::{pane_menu, scratch_menu, tab_menu};
 pub use overview_button::{OverviewButton, badge_text};
 

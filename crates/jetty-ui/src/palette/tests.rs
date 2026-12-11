@@ -105,14 +105,6 @@ fn builtin_rows_list_every_command_with_its_shortcut() {
         .map(|&id| (id.spec().name, PaletteTarget::Builtin(id)))
         .collect();
     assert_eq!(rows, table.iter().map(|(n, t)| (*n, t)).collect::<Vec<_>>());
-    // A command with no action has no shortcut.
-    for e in &p.entries {
-        if let PaletteTarget::Builtin(id) = e.target
-            && id.spec().action.is_none()
-        {
-            assert_eq!(e.shortcut, None, "{id:?}");
-        }
-    }
     let find = |a| {
         p.entries
             .iter()

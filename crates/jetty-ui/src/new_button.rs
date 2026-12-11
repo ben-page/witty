@@ -107,7 +107,7 @@ impl NewShortcuts {
     #[must_use]
     pub fn new(bindings: &[(Chord, Action)]) -> Self {
         Self {
-            texts: COMMANDS.map(|id| id.spec().action.and_then(|a| chord_label(bindings, a))),
+            texts: COMMANDS.map(|id| chord_label(bindings, id.spec().action)),
         }
     }
 
@@ -450,9 +450,8 @@ mod tests {
     fn the_shortcuts_match_the_menu_bars() {
         let mut bindings = jetty_config::default_bindings();
         let shortcuts = NewShortcuts::new(&bindings);
-        let label = |bindings: &[(Chord, Action)], id: CommandId| {
-            id.spec().action.and_then(|a| chord_label(bindings, a))
-        };
+        let label =
+            |bindings: &[(Chord, Action)], id: CommandId| chord_label(bindings, id.spec().action);
         for id in COMMANDS {
             let got = shortcuts.of(id).map(str::to_owned);
             assert!(got.is_some(), "{id:?} has a default chord");
