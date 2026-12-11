@@ -3,23 +3,24 @@
 //! dropped outside its window, claimed by another or opened in a new one (in
 //! single window mode, left in a new detached workspace instead); "Move to New
 //! Window" for one terminal; a launch's
-//! handoff to the window used most recently (single window mode).
+//! handoff to the window used most recently (single window mode). On
+//! scripted terminals: when a drop's claim window ends is decided by router
+//! unit tests at a fake `now` (`router/windows/tests.rs`), and the tests here
+//! that wait for it wait for what it causes.
 
 mod common;
 
-use std::time::Duration;
-
 use common::{
     ClientOptions, TestClient, TestServer, active_terms, attach, attach_with, canonical_tempdir,
-    flush, leaves, scratch_of, set_mode,
+    flush, leaves, scratch_of, script, set_mode, type_reaches,
 };
 use jetty_protocol::{
     AttachTo, ClientMsg, HandoffRequest, SplitDir, TabId, TerminalId, WindowModeView, WorkspaceId,
     WorkspaceView,
 };
 
-/// Longer than the server's 300 ms claim window: a drop has resolved by then.
-const PAST_CLAIM_WINDOW: Duration = Duration::from_millis(600);
+/// A foreground process no real pid names: a program runs in the terminal.
+const PROGRAM: Option<u32> = Some(u32::MAX);
 
 fn tab_ids(view: &WorkspaceView) -> Vec<TabId> {
     view.tabs.iter().map(|t| t.id).collect()
@@ -46,9 +47,19 @@ fn wait_offer(c: &mut TestClient, tab: TabId) {
     assert_eq!(c.offers, vec![tab.0]);
 }
 
+/// The folder scripted terminal `t` was started in.
+fn cwd_of(spawner: &jetty_pty::testing::ScriptedSpawner, t: u64) -> Option<String> {
+    spawner
+        .specs()
+        .into_iter()
+        .rev()
+        .find(|(id, _)| id.get() == t)
+        .and_then(|(_, spec)| spec.cwd)
+}
+
 #[test]
 fn attach_to_a_named_workspace_shows_it() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut first, _) = attach(&server);
     let (mut second, _) = attach(&server);
     let first_view = first.workspace.clone().expect("first workspace");
@@ -71,7 +82,7 @@ fn attach_to_a_named_workspace_shows_it() {
     let named_view = named.wait_workspace(|w| !w.tabs.is_empty());
     assert_eq!(named_view.id, second_view.id);
     assert_eq!(tab_ids(&named_view), tab_ids(&second_view), "sees its tabs");
-    first.drain_quiet(Duration::from_millis(200));
+    first.sync();
     assert_eq!(first.workspace.as_ref().map(|w| w.id), Some(first_view.id));
 
     // The second workspace is shown again: a default launch gets extra's.
@@ -90,7 +101,7 @@ fn detach(mut c: TestClient) -> WorkspaceView {
 
 #[test]
 fn a_launch_that_reattaches_says_how_many_more_are_detached() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut keep, _) = attach(&server);
     // Both attached first, so each gets a workspace of its own.
     let (first, _) = attach(&server);
@@ -120,7 +131,7 @@ fn a_launch_that_reattaches_says_how_many_more_are_detached() {
 
 #[test]
 fn attach_to_a_shown_workspace_is_refused() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut first, term) = attach(&server);
     let first_id = first.workspace.as_ref().expect("first workspace").id;
 
@@ -136,20 +147,19 @@ fn attach_to_a_shown_workspace_is_refused() {
     );
 
     // The first window is unaffected.
-    first.type_str(term, "echo still$((20+2))\n");
-    first.wait_screen(term, "still22");
+    type_reaches(&mut first, &spawner, term, "echo still$((20+2))\n");
     assert!(!first.window_closed && !first.eof);
 }
 
 #[test]
 fn attach_to_a_new_workspace_starts_in_the_given_folder_and_skips_detached() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut a, t) = attach(&server);
     let a_id = a.workspace.as_ref().expect("a's workspace").id;
     let (_d, dir) = canonical_tempdir();
     let name = dir.rsplit('/').next().expect("folder name").to_owned();
-    // `sh` reports no folder (no OSC 7): the server reads it from the OS.
-    a.type_str(t, &format!("cd {dir}\n"));
+    // The program reports no folder (no OSC 7): the server reads it from the OS.
+    script(&spawner, t).set_cwd(Some(dir.clone()));
     a.wait_workspace(|w| w.tabs[0].title == name);
     let (mut gone, _) = attach(&server);
     let detached = gone.workspace.as_ref().expect("detached workspace").id;
@@ -169,8 +179,7 @@ fn attach_to_a_new_workspace_starts_in_the_given_folder_and_skips_detached() {
     assert_eq!(view.tabs.len(), 1);
     assert_eq!(view.tabs[0].title, name, "named after the inherited folder");
     let term = active_terms(&view)[0];
-    fresh.type_str(term, "pwd\n");
-    fresh.wait_screen(term, &dir);
+    assert_eq!(cwd_of(&spawner, term).as_deref(), Some(dir.as_str()));
 
     // The detached workspace stays detached: a default launch gets it.
     let (later, _) = attach(&server);
@@ -179,7 +188,7 @@ fn attach_to_a_new_workspace_starts_in_the_given_folder_and_skips_detached() {
 
 #[test]
 fn move_tab_to_new_window_sends_open_window() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut a, view) = attach_with_two_tabs(&server);
     let (kept, moved) = (view.tabs[0].id, view.tabs[1].id);
 
@@ -199,8 +208,7 @@ fn move_tab_to_new_window_sends_open_window() {
     assert_eq!(b_view.id.0, new);
     assert_eq!(tab_ids(&b_view), vec![moved]);
     let term = active_terms(&b_view)[0];
-    b.type_str(term, "echo moved$((40+2))\n");
-    b.wait_screen(term, "moved42");
+    type_reaches(&mut b, &spawner, term, "echo moved$((40+2))\n");
 }
 
 /// A client whose only tab is split in two, the view and the new pane.
@@ -224,7 +232,7 @@ fn move_terminal_to_new_window_moves_only_that_pane() {
     // In window and switcher mode alike: the pane leaves its split for a new
     // workspace, its sibling stays, and the requester opens a window on it.
     for mode in [WindowModeView::Window, WindowModeView::Switcher] {
-        let server = TestServer::start();
+        let (server, _spawner) = TestServer::scripted();
         let (mut a, view, pane) = attach_with_a_split(&server);
         set_mode(&a, mode);
         a.send(&ClientMsg::MoveTerminalToNewWindow {
@@ -250,20 +258,20 @@ fn move_terminal_to_new_window_moves_only_that_pane() {
 
 #[test]
 fn move_terminal_to_new_window_leaves_a_workspaces_only_terminal() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut a, first) = attach(&server);
     let before = a.workspace.clone().expect("workspace");
     a.send(&ClientMsg::MoveTerminalToNewWindow {
         term: TerminalId::from(first),
     });
-    a.drain_quiet(PAST_CLAIM_WINDOW);
+    a.sync();
     assert!(a.opened.is_empty(), "no OpenWindow: {:?}", a.opened);
     assert_eq!(a.workspace.as_ref(), Some(&before), "view unchanged");
 }
 
 #[test]
 fn single_mode_move_terminal_to_new_window_detaches_without_opening() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut a, view, pane) = attach_with_a_split(&server);
     set_mode(&a, WindowModeView::Single);
     a.send(&ClientMsg::MoveTerminalToNewWindow {
@@ -282,47 +290,19 @@ fn single_mode_move_terminal_to_new_window_detaches_without_opening() {
 
 #[test]
 fn move_only_tab_to_new_window_is_refused() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut a, _) = attach(&server);
     let before = a.workspace.clone().expect("workspace");
 
     a.send(&ClientMsg::MoveTabToNewWindow { tab: only_tab(&a) });
-    a.drain_quiet(PAST_CLAIM_WINDOW);
+    a.sync();
     assert!(a.opened.is_empty(), "no OpenWindow: {:?}", a.opened);
     assert_eq!(a.workspace.as_ref(), Some(&before), "view unchanged");
 }
 
 #[test]
-fn claimed_drop_moves_the_tab_to_the_claiming_window() {
-    let server = TestServer::start();
-    let (mut a, view) = attach_with_two_tabs(&server);
-    let (mut b, _) = attach(&server);
-    let b_tab = only_tab(&b);
-    let tab = view.tabs[1].id;
-
-    a.send(&ClientMsg::DropTabOutside { tab });
-    wait_offer(&mut b, tab);
-    b.send(&ClientMsg::ClaimDroppedTab {
-        tab,
-        index: Some(0),
-    });
-    let b_view = b.wait_workspace(|w| w.tabs.len() == 2);
-    assert_eq!(tab_ids(&b_view), vec![tab, b_tab], "first");
-    assert_eq!(b_view.active_tab, 0, "and active");
-    let term = active_terms(&b_view)[0];
-    b.type_str(term, "echo claimed$((40+3))\n");
-    b.wait_screen(term, "claimed43");
-
-    let a_view = a.wait_workspace(|w| w.tabs.len() == 1);
-    assert!(!tab_ids(&a_view).contains(&tab));
-    a.drain_quiet(PAST_CLAIM_WINDOW);
-    assert!(a.opened.is_empty(), "no OpenWindow: {:?}", a.opened);
-    assert!(a.offers.is_empty(), "the source is not offered its own tab");
-}
-
-#[test]
 fn source_window_cannot_type_into_a_tab_it_gave_away() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut a, view) = attach_with_two_tabs(&server);
     let (mut b, _) = attach(&server);
     let kept = leaves(&view.tabs[0])[0];
@@ -336,22 +316,15 @@ fn source_window_cannot_type_into_a_tab_it_gave_away() {
     a.wait_workspace(|w| w.tabs.len() == 1);
 
     a.type_str(moved, "echo source-$((40+2))\n");
-    // The router handles a window's messages in order: once a terminal `a`
-    // still owns echoes, its input to the moved terminal was handled.
-    a.type_str(kept, "echo source-kept-$((40+2))\n");
-    a.wait_screen(kept, "source-kept-42");
-    // Sent after that, so the shell would have printed the source's line first.
-    b.type_str(moved, "echo claimer-$((40+2))\n");
-    b.wait_screen(moved, "claimer-42");
-    assert!(
-        !b.screen_text(moved).contains("source-42"),
-        "the source typed into a terminal it no longer shows"
-    );
+    type_reaches(&mut a, &spawner, kept, "echo source-kept-$((40+2))\n");
+    // The router handled the source's input to the moved terminal before
+    // its `Synced`: dropped, so only the claimer's arrives.
+    type_reaches(&mut b, &spawner, moved, "echo claimer-$((40+2))\n");
 }
 
 #[test]
 fn claimed_drop_of_the_only_tab_closes_the_source_window() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut a, _) = attach(&server);
     let (mut b, _) = attach(&server);
     let b_tab = only_tab(&b);
@@ -368,11 +341,11 @@ fn claimed_drop_of_the_only_tab_closes_the_source_window() {
 
 #[test]
 fn claimed_drop_of_the_only_tab_saves_the_sources_scratch_in_recently_closed() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut a, t) = attach(&server);
     let (_d, dir) = canonical_tempdir();
     let name = dir.rsplit('/').next().expect("folder name").to_owned();
-    a.type_str(t, &format!("cd {dir}\n"));
+    script(&spawner, t).set_cwd(Some(dir.clone()));
     a.wait_workspace(|w| w.tabs[0].title == name);
     // The scratch starts in the focused terminal's folder.
     a.send(&ClientMsg::ToggleScratch);
@@ -394,7 +367,7 @@ fn claimed_drop_of_the_only_tab_saves_the_sources_scratch_in_recently_closed() {
 
 #[test]
 fn unclaimed_drop_opens_a_new_window() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut a, view) = attach_with_two_tabs(&server);
     let (mut b, _) = attach(&server);
     let tab = view.tabs[1].id;
@@ -409,7 +382,7 @@ fn unclaimed_drop_opens_a_new_window() {
 
 #[test]
 fn drop_with_no_other_window_opens_a_new_window() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut a, view) = attach_with_two_tabs(&server);
     let tab = view.tabs[1].id;
 
@@ -421,53 +394,8 @@ fn drop_with_no_other_window_opens_a_new_window() {
 }
 
 #[test]
-fn unclaimed_drop_of_the_only_tab_does_nothing() {
-    let server = TestServer::start();
-    let (mut a, _) = attach(&server);
-    let (mut b, _) = attach(&server);
-    let tab = only_tab(&a);
-
-    a.send(&ClientMsg::DropTabOutside { tab });
-    wait_offer(&mut b, tab);
-    a.drain_quiet(PAST_CLAIM_WINDOW);
-    assert!(a.opened.is_empty(), "no OpenWindow: {:?}", a.opened);
-    assert!(!a.window_closed);
-    assert_eq!(only_tab(&a), tab, "still has its tab");
-}
-
-#[test]
-fn second_claim_is_ignored() {
-    let server = TestServer::start();
-    let (mut a, view) = attach_with_two_tabs(&server);
-    let (mut b, _) = attach(&server);
-    let (mut c, _) = attach(&server);
-    let tab = view.tabs[1].id;
-
-    a.send(&ClientMsg::DropTabOutside { tab });
-    wait_offer(&mut b, tab);
-    wait_offer(&mut c, tab);
-    let claim = ClientMsg::ClaimDroppedTab { tab, index: None };
-    b.send(&claim);
-    c.send(&claim);
-    a.wait_workspace(|w| w.tabs.len() == 1);
-    for client in [&mut a, &mut b, &mut c] {
-        client.drain_quiet(PAST_CLAIM_WINDOW);
-    }
-    let has_tab = |c: &TestClient| tab_ids(c.workspace.as_ref().expect("view")).contains(&tab);
-    let tabs = |c: &TestClient| c.workspace.as_ref().expect("view").tabs.len();
-    assert!(
-        has_tab(&b) != has_tab(&c),
-        "exactly one claimer has the tab"
-    );
-    let (winner, loser) = if has_tab(&b) { (&b, &c) } else { (&c, &b) };
-    assert_eq!(tabs(winner), 2);
-    assert_eq!(tabs(loser), 1, "the other's tab count is unchanged");
-    assert!(a.opened.is_empty(), "no OpenWindow: {:?}", a.opened);
-}
-
-#[test]
 fn claim_from_the_source_window_is_ignored() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut a, view) = attach_with_two_tabs(&server);
     let (mut b, _) = attach(&server);
     let tab = view.tabs[1].id;
@@ -482,45 +410,22 @@ fn claim_from_the_source_window_is_ignored() {
     a.wait_until("OpenWindow", |c| !c.opened.is_empty());
     assert_eq!(a.opened.len(), 1);
     a.wait_workspace(|w| w.tabs.len() == 1);
-    b.drain_quiet(PAST_CLAIM_WINDOW);
+    // The drop resolved in the turn that sent the `OpenWindow`.
+    b.sync();
     assert_eq!(b.workspace.as_ref().map(|w| w.tabs.len()), Some(1));
-}
-
-#[test]
-fn source_leaving_cancels_the_drop() {
-    let server = TestServer::start();
-    let (mut a, view) = attach_with_two_tabs(&server);
-    let (mut b, _) = attach(&server);
-    let tab = view.tabs[1].id;
-
-    a.send(&ClientMsg::DropTabOutside { tab });
-    wait_offer(&mut b, tab);
-    a.send(&ClientMsg::Detach);
-    // EOF comes after the router dropped the client: the claim follows it.
-    a.wait_eof();
-    b.send(&ClientMsg::ClaimDroppedTab { tab, index: None });
-    b.drain_quiet(PAST_CLAIM_WINDOW);
-    assert_eq!(b.workspace.as_ref().map(|w| w.tabs.len()), Some(1));
-    assert!(a.opened.is_empty() && b.opened.is_empty());
-
-    let mut again = server.connect_with(ClientOptions {
-        attach: AttachTo::Workspace(view.id),
-        ..ClientOptions::default()
-    });
-    let again_view = again.wait_workspace(|w| !w.tabs.is_empty());
-    assert_eq!(tab_ids(&again_view), tab_ids(&view), "the tab stayed");
 }
 
 #[test]
 fn drop_of_a_tab_from_another_workspace_is_ignored() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut a, _) = attach(&server);
     let (mut b, b_view) = attach_with_two_tabs(&server);
     let foreign = b_view.tabs[1].id;
 
     a.send(&ClientMsg::DropTabOutside { tab: foreign });
-    a.drain_quiet(PAST_CLAIM_WINDOW);
-    b.drain_quiet(Duration::from_millis(200));
+    // An offer goes out in the drop's own turn.
+    a.sync();
+    b.sync();
     assert!(b.offers.is_empty(), "no offer: {:?}", b.offers);
     assert!(a.offers.is_empty() && a.opened.is_empty() && b.opened.is_empty());
     assert_eq!(b.workspace.as_ref().map(tab_ids), Some(tab_ids(&b_view)));
@@ -528,13 +433,12 @@ fn drop_of_a_tab_from_another_workspace_is_ignored() {
 
 #[test]
 fn only_tab_drop_refused_while_source_scratch_is_busy() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut a, _) = attach(&server);
     a.send(&ClientMsg::ToggleScratch);
     let view = a.wait_workspace(|w| w.scratch.is_some());
     let (scratch, _) = scratch_of(&view).expect("scratch terminal");
-    // Ended when the server drops: `TestServer`'s drop quits everything.
-    a.type_str(scratch, "sleep 30\n");
+    script(&spawner, scratch).set_foreground(PROGRAM);
     a.wait_until("the scratch terminal busy", |c| {
         c.busy.get(&scratch) == Some(&true)
     });
@@ -553,8 +457,9 @@ fn only_tab_drop_refused_while_source_scratch_is_busy() {
                 .to_owned()
         ]
     );
-    a.drain_quiet(PAST_CLAIM_WINDOW);
-    b.drain_quiet(Duration::from_millis(200));
+    // The refused claim ended the drop in its own turn: nothing is pending.
+    a.sync();
+    b.sync();
     assert!(!a.window_closed, "the source window stays open");
     assert_eq!(only_tab(&a), tab, "the source keeps its tab");
     assert_eq!(
@@ -569,7 +474,7 @@ fn only_tab_drop_refused_while_source_scratch_is_busy() {
 
 #[test]
 fn single_mode_move_tab_to_new_window_detaches_without_opening() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut a, view) = attach_with_two_tabs(&server);
     let (kept, moved) = (view.tabs[0].id, view.tabs[1].id);
     set_mode(&a, WindowModeView::Single);
@@ -604,7 +509,7 @@ fn single_mode_move_tab_to_new_window_detaches_without_opening() {
 
 #[test]
 fn single_mode_drop_with_no_other_window_detaches_without_opening() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut a, view) = attach_with_two_tabs(&server);
     let tab = view.tabs[1].id;
     set_mode(&a, WindowModeView::Single);
@@ -663,7 +568,7 @@ fn detached_workspace(server: &TestServer) -> WorkspaceId {
 
 #[test]
 fn handoff_raises_the_last_focused_window() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut a, _) = attach(&server);
     let (mut b, _) = attach(&server);
     let b_ws = shown(&b);
@@ -685,7 +590,7 @@ fn handoff_raises_the_last_focused_window() {
 
 #[test]
 fn handoff_new_workspace_switches_it() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut a, _) = attach(&server);
     let old = shown(&a);
     focus_single(&mut a);
@@ -711,7 +616,7 @@ fn handoff_new_workspace_switches_it() {
 
 #[test]
 fn handoff_attaches_an_overview_only_window() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let id = detached_workspace(&server);
     let mut e = attach_with(&server, AttachTo::Overview);
     e.send(&ClientMsg::WindowFocused { focused: true });
@@ -728,7 +633,7 @@ fn handoff_attaches_an_overview_only_window() {
 
 #[test]
 fn handoff_raise_attaches_an_overview_only_window_by_default() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let older = detached_workspace(&server);
     let newer = detached_workspace(&server);
     assert_ne!(older, newer);
@@ -749,7 +654,7 @@ fn handoff_raise_attaches_an_overview_only_window_by_default() {
 
 #[test]
 fn handoff_without_a_window_attaches_normally() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let id = detached_workspace(&server);
     // Detached later, so a default attach would take it instead.
     let newer = detached_workspace(&server);
@@ -779,7 +684,7 @@ fn handoff_without_a_window_attaches_normally() {
 
 #[test]
 fn a_tab_moves_by_id_after_an_earlier_tab_closed() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut c, view) = attach_with_two_tabs(&server);
     c.send(&ClientMsg::NewTab { cwd_from: None });
     let view3 = c.wait_workspace(|w| w.tabs.len() == 3);
@@ -799,7 +704,7 @@ fn a_tab_moves_by_id_after_an_earlier_tab_closed() {
 
 #[test]
 fn selecting_a_tab_of_another_workspace_is_ignored() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut a, a_view) = attach_with_two_tabs(&server);
     let (mut b, _) = attach(&server);
     b.send(&ClientMsg::NewTab { cwd_from: None });

@@ -156,8 +156,9 @@ fn server_exits_when_no_terminals_and_no_clients() {
 fn an_empty_overview_window_keeps_a_server_without_terminals() {
     let mut server = TestServer::start();
     let mut empty = attach_with(&server, AttachTo::Overview);
+    // The router decides to exit at the end of a turn: had the attach's turn
+    // decided it, this `Sync` would meet the end of the connection.
     empty.sync();
-    empty.drain_quiet(Duration::from_millis(300));
     assert!(server.running(), "the empty window keeps it");
     assert!(empty.workspace.is_none(), "no stray workspace or shell");
     empty.send(&ClientMsg::Detach);
@@ -174,8 +175,10 @@ fn an_empty_window_outlasts_the_last_terminal() {
     let mut empty = attach_with(&server, AttachTo::Overview);
     empty.sync();
     c.type_str(t, "exit\n");
+    // The window closes in the turn that handles the exit; the `Sync` sent
+    // after its end is handled in a later turn.
     c.wait_eof();
-    empty.drain_quiet(Duration::from_millis(300));
+    empty.sync();
     assert!(server.running(), "the empty window keeps it");
     empty.send(&ClientMsg::Detach);
     empty.wait_eof();

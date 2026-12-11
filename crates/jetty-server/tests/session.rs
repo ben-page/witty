@@ -1,9 +1,41 @@
 //! Attach, input, detach/reattach and workspace views over a real socket.
+//! Most run on scripted terminals; a real shell stays where the test is about
+//! one: the tty's echo, a signal to a foreground program, and the folder only
+//! the OS (`/proc`) sees.
 
 mod common;
 
-use common::{TestServer, active_terms, attach, canonical_tempdir, leaves};
-use jetty_protocol::{ClientMsg, LayoutNode, Pos, PosRange, SplitDir, TabId, TerminalId};
+use common::{
+    TestServer, active_terms, attach, canonical_tempdir, leaves, print_and_wait, script,
+    type_reaches,
+};
+use jetty_protocol::{
+    ClientMsg, LayoutNode, Pos, PosRange, ServerMsg, SplitDir, TabId, TerminalId,
+};
+use jetty_pty::testing::ScriptedSpawner;
+
+/// A foreground process no real pid names: a program runs in the terminal.
+const PROGRAM: Option<u32> = Some(u32::MAX);
+
+/// The `Sync` id the view count reads to: above every id `TestClient::sync` uses.
+const COUNTING_SYNC: u64 = 1 << 40;
+
+/// 60 numbered lines, `L100` to `L159`: more than a screen.
+fn sixty_lines() -> Vec<u8> {
+    (100..160)
+        .flat_map(|n| format!("L{n}\r\n").into_bytes())
+        .collect()
+}
+
+/// The folder scripted terminal `t` was started in.
+fn cwd_of(spawner: &ScriptedSpawner, t: u64) -> Option<String> {
+    spawner
+        .specs()
+        .into_iter()
+        .rev()
+        .find(|(id, _)| id.get() == t)
+        .and_then(|(_, spec)| spec.cwd)
+}
 
 /// A generated name: two lowercase words joined by a dash.
 fn is_generated(name: &str) -> bool {
@@ -16,7 +48,7 @@ fn is_generated(name: &str) -> bool {
 
 #[test]
 fn attach_gets_workspace_and_full_update() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let mut c = server.connect();
     let ws = c.wait_workspace(|w| w.tabs.len() == 1);
     assert!(is_generated(&ws.name), "{}", ws.name);
@@ -41,11 +73,10 @@ fn input_is_echoed() {
 
 #[test]
 fn detach_and_reattach_keeps_terminals_running() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut c1, t) = attach(&server);
     let ws1 = c1.workspace.clone().expect("workspace");
-    c1.type_str(t, "MARK=$((1000+234)); echo ok$((1+1))\n");
-    c1.wait_screen(t, "ok2");
+    print_and_wait(&mut c1, &spawner, t, "ok2");
     c1.send(&ClientMsg::Detach);
     c1.wait_eof();
 
@@ -53,13 +84,14 @@ fn detach_and_reattach_keeps_terminals_running() {
     let ws2 = c2.wait_workspace(|w| !w.tabs.is_empty());
     assert_eq!(ws2.id, ws1.id, "reattached to the detached workspace");
     assert_eq!(active_terms(&ws2), vec![t]);
-    c2.type_str(t, "echo M$MARK\n");
-    c2.wait_screen(t, "M1234");
+    // The same terminal: its screen, and input reaches its program.
+    c2.wait_screen(t, "ok2");
+    type_reaches(&mut c2, &spawner, t, "echo again\n");
 }
 
 #[test]
 fn second_client_gets_separate_workspace() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut c1, t1) = attach(&server);
     let (mut c2, t2) = attach(&server);
     let w1 = c1.workspace.clone().expect("ws1");
@@ -70,16 +102,16 @@ fn second_client_gets_separate_workspace() {
     assert_ne!(w1.name, w2.name);
     assert_ne!(t1, t2);
     // Each client sees only its own terminal.
-    c1.type_str(t1, "echo one$((0+1))\n");
-    c1.wait_screen(t1, "one1");
-    c2.type_str(t2, "echo two$((1+1))\n");
-    c2.wait_screen(t2, "two2");
+    print_and_wait(&mut c1, &spawner, t1, "one1");
+    print_and_wait(&mut c2, &spawner, t2, "two2");
+    // An update of t2 due to c1 would come before this later one of t1.
+    print_and_wait(&mut c1, &spawner, t1, " again1");
     assert_eq!(c1.screen_text(t2), "");
 }
 
 #[test]
 fn new_tab_split_close_reflected_in_workspace_view() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut c, _) = attach(&server);
 
     c.send(&ClientMsg::NewTab { cwd_from: None });
@@ -116,15 +148,11 @@ fn new_tab_split_close_reflected_in_workspace_view() {
 
 #[test]
 fn title_and_cwd_propagate() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut c, t) = attach(&server);
     let (_dir, path) = canonical_tempdir();
-    c.type_str(
-        t,
-        &format!(
-            "printf '\\033]7;file://localhost%s\\007' '{path}'; printf '\\033]2;jt-%s\\007' $((40+2))\n"
-        ),
-    );
+    script(&spawner, t)
+        .output(format!("\x1b]7;file://localhost{path}\x07\x1b]2;jt-42\x07").as_bytes());
     c.wait_workspace(|w| w.tabs[0].title == "jt-42");
 
     // The cwd reported by OSC 7 is inherited by a new tab.
@@ -133,17 +161,16 @@ fn title_and_cwd_propagate() {
     });
     let ws = c.wait_workspace(|w| w.tabs.len() == 2);
     let t2 = leaves(&ws.tabs[1])[0];
-    c.type_str(t2, "pwd\n");
-    c.wait_screen(t2, &path);
+    assert_eq!(cwd_of(&spawner, t2).as_deref(), Some(path.as_str()));
+    c.sync();
     assert!(c.notices.is_empty(), "unexpected notices: {:?}", c.notices);
 }
 
 #[test]
 fn switching_tab_sends_full_update_for_newly_visible_terminals() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut c, t1) = attach(&server);
-    c.type_str(t1, "echo first$((1+1))\n");
-    c.wait_screen(t1, "first2");
+    print_and_wait(&mut c, &spawner, t1, "first2");
     c.send(&ClientMsg::NewTab { cwd_from: None });
     c.wait_workspace(|w| w.tabs.len() == 2 && w.active_tab == 1);
 
@@ -170,7 +197,7 @@ fn foreground_busy_reported_on_change() {
 
 #[test]
 fn busy_reported_for_background_tabs() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut c, t1) = attach(&server);
     c.wait_until("initial busy state", |c| c.busy.get(&t1) == Some(&false));
     c.send(&ClientMsg::NewTab { cwd_from: None });
@@ -180,7 +207,7 @@ fn busy_reported_for_background_tabs() {
         "t1 is in a background tab"
     );
     // A program starts in the background tab: closing that tab must ask.
-    c.type_str(t1, "sleep 30\n");
+    script(&spawner, t1).set_foreground(PROGRAM);
     c.wait_until("background busy", |c| c.busy.get(&t1) == Some(&true));
 
     // A reattached window learns about every tab, not just the active one.
@@ -200,7 +227,7 @@ fn root_ratio(ws: &jetty_protocol::WorkspaceView) -> Option<f32> {
 
 #[test]
 fn set_ratio_persists_across_reattach() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut c, t1) = attach(&server);
     c.send(&ClientMsg::Split {
         term: TerminalId::from(t1),
@@ -226,10 +253,9 @@ fn set_ratio_persists_across_reattach() {
 
 #[test]
 fn select_text_returns_the_text() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut c, t) = attach(&server);
-    c.type_str(t, "echo sel$((5*5))\n");
-    c.wait_screen(t, "sel25");
+    print_and_wait(&mut c, &spawner, t, "sel25");
     let last = c.screen_rows(t).len() - 1;
     let range = PosRange::new(common::pos(&c, t, 0, 0), common::pos(&c, t, last, 79));
     assert!(common::select_range(&mut c, t, range).contains("sel25"));
@@ -237,16 +263,13 @@ fn select_text_returns_the_text() {
 
 #[test]
 fn copy_after_scrolling_returns_the_selected_text() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut c, t) = attach(&server);
     let term = TerminalId::from(t);
-    // 60 numbered lines push the earlier ones into history.
-    c.type_str(
-        t,
-        "i=0; while [ $i -lt 60 ]; do echo L$((i+100)); i=$((i+1)); done\n",
-    );
+    // 60 numbered lines push the earlier ones into history. One output:
+    // the update that shows the last line shows the final screen.
+    script(&spawner, t).output(&sixty_lines());
     c.wait_screen(t, "L159");
-    c.drain_quiet(std::time::Duration::from_millis(200));
 
     c.send(&ClientMsg::Scroll { term, delta: 10 });
     c.wait_update(t, |u| u.viewport_offset == 10);
@@ -269,16 +292,13 @@ fn copy_after_scrolling_returns_the_selected_text() {
 
 #[test]
 fn scroll_to_offset_sets_an_absolute_viewport_clamped_to_history() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut c, t) = attach(&server);
     let term = TerminalId::from(t);
-    // 60 numbered lines push the earlier ones into history.
-    c.type_str(
-        t,
-        "i=0; while [ $i -lt 60 ]; do echo L$((i+100)); i=$((i+1)); done\n",
-    );
+    // 60 numbered lines push the earlier ones into history. One output:
+    // the update that shows the last line shows the final screen.
+    script(&spawner, t).output(&sixty_lines());
     c.wait_screen(t, "L159");
-    c.drain_quiet(std::time::Duration::from_millis(200));
 
     c.send(&ClientMsg::ScrollToOffset { term, offset: 10 });
     c.wait_update(t, |u| u.viewport_offset == 10);
@@ -299,7 +319,7 @@ fn scroll_to_offset_sets_an_absolute_viewport_clamped_to_history() {
 
 #[test]
 fn selecting_in_a_terminal_that_is_not_the_clients_answers_empty() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut c, _) = attach(&server);
     c.selected = None;
     c.send(&ClientMsg::SelectRange {
@@ -311,20 +331,21 @@ fn selecting_in_a_terminal_that_is_not_the_clients_answers_empty() {
     assert_eq!(c.selected.as_deref(), Some(""));
 }
 
-/// Workspace views received within `quiet` of the last message.
-fn count_views(c: &mut common::TestClient, quiet: std::time::Duration) -> usize {
+/// How many workspace views reach `c` up to the answer of a `Sync` sent now:
+/// every view the router queued for `c` before it handled that `Sync`.
+fn views_through_a_sync(c: &mut common::TestClient) -> usize {
+    c.send(&ClientMsg::Sync { id: COUNTING_SYNC });
     let mut views = 0;
-    while let Some(r) = c.next(quiet) {
-        if matches!(r.msg, jetty_protocol::ServerMsg::Workspace(_)) {
-            views += 1;
-        }
-    }
+    c.wait_for("the counting Synced", |_, m| {
+        views += usize::from(matches!(m, ServerMsg::Workspace(_)));
+        matches!(m, ServerMsg::Synced { id } if *id == COUNTING_SYNC)
+    });
     views
 }
 
 #[test]
 fn title_spam_from_an_unfocused_terminal_sends_no_views() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut c, t1) = attach(&server);
     c.send(&ClientMsg::Split {
         term: TerminalId::from(t1),
@@ -333,27 +354,23 @@ fn title_spam_from_an_unfocused_terminal_sends_no_views() {
     let ws = c.wait_workspace(|w| leaves(&w.tabs[0]).len() == 2);
     let t2 = leaves(&ws.tabs[0])[1];
     assert_eq!(ws.tabs[0].focused.0, t2, "the new pane takes focus");
-    c.wait_screen(t2, "$");
-    c.drain_quiet(std::time::Duration::from_millis(300));
+    c.sync();
 
-    // t1 is not focused: its titles cannot change any tab title.
-    c.type_str(
-        t1,
-        "i=0; while [ $i -lt 50 ]; do printf '\\033]0;spam%d\\007' $i; i=$((i+1)); done; echo spun$((1+1))\n",
-    );
-    let mut views = 0;
-    c.wait_for("spam done", |c, m| {
-        views += usize::from(matches!(m, jetty_protocol::ServerMsg::Workspace(_)));
-        c.screen_text(t1).contains("spun2")
-    });
-    views += count_views(&mut c, std::time::Duration::from_millis(300));
+    // t1 is not focused: its titles cannot change any tab title. The titles
+    // reached the router before the `Sync`, so every view they caused comes
+    // before its answer.
+    let spam: Vec<u8> = (0..50)
+        .flat_map(|i| format!("\x1b]0;spam{i}\x07").into_bytes())
+        .collect();
+    script(&spawner, t1).output(&spam);
     assert_eq!(
-        views, 0,
+        views_through_a_sync(&mut c),
+        0,
         "workspace views sent for an unfocused terminal's titles"
     );
 
     // The focused terminal's title still reaches the tab.
-    c.type_str(t2, "printf '\\033]0;focused%d\\007' $((40+2))\n");
+    script(&spawner, t2).output(b"\x1b]0;focused42\x07");
     c.wait_workspace(|w| w.tabs[0].title == "focused42");
 }
 
@@ -448,7 +465,7 @@ fn shell_exiting_on_its_own_records_its_last_folder() {
 #[test]
 fn select_all_over_the_frame_cap_keeps_the_window_connected() {
     const LIMIT: usize = 4096;
-    let server = TestServer::start_with_config(|cfg| {
+    let (server, spawner) = TestServer::scripted_with(|cfg| {
         cfg.selection_limit = LIMIT;
         cfg.queue_budget = jetty_server::QueueBudget {
             bytes: LIMIT,
@@ -456,13 +473,14 @@ fn select_all_over_the_frame_cap_keeps_the_window_connected() {
         };
     });
     let (mut c, t) = attach(&server);
-    // 100 lines of 100 columns: over the limit once selected whole.
-    c.type_str(
-        t,
-        "i=0; while [ $i -lt 100 ]; do printf '%0100d\\n' $i; i=$((i+1)); done; echo done$((1+1))\n",
-    );
+    // 100 lines of 100 columns: over the limit once selected whole. One
+    // output: the update that shows its end shows the final screen.
+    let lines: Vec<u8> = (0..100)
+        .flat_map(|i| format!("{i:0100}\r\n").into_bytes())
+        .chain(*b"done2")
+        .collect();
+    script(&spawner, t).output(&lines);
     c.wait_screen(t, "done2");
-    c.drain_quiet(std::time::Duration::from_millis(300));
 
     // From the oldest line held to the end of the last row.
     let last = c.screen_rows(t).len() - 1;

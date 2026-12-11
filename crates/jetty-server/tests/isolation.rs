@@ -8,7 +8,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use common::{
-    GatedStore, TestServer, active_terms, attach, canonical_tempdir, leaves, osc7, welcomed,
+    GatedStore, TestServer, active_terms, attach, canonical_tempdir, leaves, osc7, script,
+    type_reaches, welcomed, written,
 };
 use jetty_core::{
     ContextKey, ContextService, ContextSink, ContextSpawner, TerminalId as CoreTerminalId,
@@ -402,16 +403,17 @@ fn a_panic_while_querying_still_answers_once() {
     }
 }
 
+/// On scripted terminals: what reached each terminal is read from its script.
 #[test]
 fn input_for_another_windows_terminal_is_ignored() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut a, a_term) = attach(&server);
     let (mut b, b_term) = attach(&server);
     assert_ne!(a_term, b_term);
-    a.type_str(a_term, "cat\n");
-    a.wait_screen(a_term, "cat");
-    b.wait_screen(b_term, "$");
-    let before = b.screen_text(b_term);
+    // b's terminal reports focus and the mouse, so a focus report or a
+    // mouse event would be written too.
+    script(&spawner, b_term).output(b"\x1b[?1004h\x1b[?1000h\x1b[?1006h");
+    b.sync();
 
     let mut event = KeyEvent::new(KeyCode::Char('x'), KeyKind::Press);
     event.text = jetty_protocol::WireText::cut("x");
@@ -438,11 +440,10 @@ fn input_for_another_windows_terminal_is_ignored() {
             event: MouseEvent::default(),
         });
     }
-    // The server is still up, and still types into a's own terminal.
-    a.type_str(a_term, "alive\n");
-    a.wait_screen(a_term, "alive");
-    b.drain_quiet(std::time::Duration::from_millis(300));
-    assert_eq!(b.screen_text(b_term), before);
+    // The server is still up, and still types into a's own terminal; every
+    // message above was handled before a's `Synced`.
+    type_reaches(&mut a, &spawner, a_term, "alive\n");
+    assert_eq!(written(&spawner, b_term), "", "a reached b's terminal");
 }
 
 #[test]

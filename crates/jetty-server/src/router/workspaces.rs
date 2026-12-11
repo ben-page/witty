@@ -551,6 +551,9 @@ impl Router {
 }
 
 #[cfg(test)]
+mod placement_tests;
+
+#[cfg(test)]
 mod tests {
     use jetty_core::{Launch, Model, WindowId};
     use jetty_protocol::MAX_WORKSPACES;

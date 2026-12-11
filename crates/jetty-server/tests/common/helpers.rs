@@ -1,10 +1,11 @@
 //! Helpers shared by the end-to-end tests: a recording spawner, a spawner that hands out each
-//! terminal's state, and the kitty keyboard child.
+//! terminal's state, the kitty keyboard child, and the scripted terminals' helpers.
 
 use std::sync::Arc;
 
 use crossbeam_channel::Sender;
 use jetty_protocol::{ClientMsg, KeyCode, KeyEvent, KeyKind, KeyName, TerminalId};
+use jetty_pty::testing::{ScriptedSpawner, TerminalScript};
 use jetty_pty::{
     PtyError, PtySpawner, SharedTerm, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
 };
@@ -130,4 +131,31 @@ pub fn wait_marks_routed(c: &mut TestClient, t: u64) {
         c.type_str(t, token);
         c.wait_screen(t, token);
     }
+}
+
+/// The script of terminal `t`, which `spawner` started.
+pub fn script(spawner: &ScriptedSpawner, t: u64) -> TerminalScript {
+    spawner
+        .terminal(jetty_core::TerminalId::from(t))
+        .expect("a scripted terminal")
+}
+
+/// What the server wrote to scripted terminal `t` since the last look.
+pub fn written(spawner: &ScriptedSpawner, t: u64) -> String {
+    String::from_utf8(script(spawner, t).take_written()).expect("utf-8 input")
+}
+
+/// Types `line` into scripted terminal `t` through `c` and checks that the terminal got it, and nothing else
+/// since the last look.
+pub fn type_reaches(c: &mut TestClient, spawner: &ScriptedSpawner, t: u64, line: &str) {
+    c.type_str(t, line);
+    c.sync();
+    assert_eq!(written(spawner, t), line, "input to terminal {t}");
+}
+
+/// Prints `tag` in scripted terminal `t` and waits until `c` shows it. A session pushes its terminals in the
+/// order they changed, so every update `c` was due before the print has arrived by then.
+pub fn print_and_wait(c: &mut TestClient, spawner: &ScriptedSpawner, t: u64, tag: &str) {
+    script(spawner, t).output(tag.as_bytes());
+    c.wait_screen(t, tag);
 }

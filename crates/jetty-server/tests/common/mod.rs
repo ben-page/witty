@@ -40,8 +40,8 @@ use tempfile::TempDir;
 pub use context::{Call, FakeContext, FakeGate, FakeLog, FakeMap};
 #[allow(unused_imports)] // only some test binaries use the helpers
 pub use helpers::{
-    RecordingSpawner, StateSpawner, bash_server, echo_and_wait, run_and_sync, run_and_wait,
-    run_kitty_child, wait_marks_routed,
+    RecordingSpawner, StateSpawner, bash_server, echo_and_wait, print_and_wait, run_and_sync,
+    run_and_wait, run_kitty_child, script, type_reaches, wait_marks_routed, written,
 };
 
 /// A launcher that hands each launch's exit reporter to the test, or
@@ -63,10 +63,6 @@ impl HelperLauncher for FakeLauncher {
         Ok(())
     }
 }
-
-/// How long a test reads without a message to call a connection quiet. Only the tests that still use
-/// `drain_quiet` need it, and they go on `sync` or a state wait.
-pub const QUIET: Duration = Duration::from_millis(400);
 
 /// Upper bound for any wait. Generous so loaded machines don't flake.
 pub const LIVENESS: Duration = Duration::from_secs(20);
@@ -218,14 +214,16 @@ impl TestServer {
         Self::scripted_with(|_| {})
     }
 
-    /// Like [`scripted`](Self::scripted), with the configuration changed by `tweak`.
+    /// Like [`scripted`](Self::scripted), with the configuration changed by `tweak` (its `exit_waits`
+    /// included).
     pub fn scripted_with(tweak: impl FnOnce(&mut ServerConfig)) -> (Self, Arc<ScriptedSpawner>) {
         let state = tempfile::tempdir().expect("state dir");
         let spawner = ScriptedSpawner::new();
         let mut cfg = ServerConfig::for_tests();
         cfg.spawner = spawner.clone();
         tweak(&mut cfg);
-        let mut s = Self::start_inner(state.path(), cfg, |_| {}, ExitWaits::default(), None);
+        let waits = cfg.exit_waits;
+        let mut s = Self::start_inner(state.path(), cfg, |_| {}, waits, None);
         s.state_tmp = Some(state);
         (s, spawner)
     }
@@ -768,14 +766,6 @@ impl TestClient {
             let left = deadline.saturating_duration_since(Instant::now());
             assert!(!left.is_zero(), "connection was not closed");
             self.next(left);
-        }
-    }
-
-    /// Reads until nothing arrives for `quiet`.
-    pub fn drain_quiet(&mut self, quiet: Duration) {
-        let deadline = Instant::now() + LIVENESS;
-        while self.next(quiet).is_some() {
-            assert!(Instant::now() < deadline, "terminal never went quiet");
         }
     }
 

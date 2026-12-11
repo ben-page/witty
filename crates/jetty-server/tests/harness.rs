@@ -4,9 +4,8 @@
 mod common;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::time::Instant;
 
-use common::{LIVENESS, TestServer, attach, attach_with};
+use common::{TestServer, attach, attach_with};
 use jetty_protocol::{AttachTo, ClientMsg};
 
 #[test]
@@ -53,13 +52,17 @@ fn sync_fails_at_once_when_the_server_closes() {
     let (server, shutdown) = TestServer::start_with_shutdown();
     let (mut c, _) = attach(&server);
     shutdown.send(()).expect("shutdown");
-    let started = Instant::now();
     let outcome = catch_unwind(AssertUnwindSafe(|| c.sync()));
-    assert!(outcome.is_err(), "sync returned on a closed connection");
+    // It failed on the end of the stream, not at its `LIVENESS` deadline.
+    let Err(panic) = outcome else {
+        panic!("sync returned on a closed connection");
+    };
+    let why = panic
+        .downcast_ref::<String>()
+        .map_or_else(|| format!("{panic:?}"), Clone::clone);
     assert!(
-        started.elapsed() < LIVENESS / 2,
-        "sync waited {:?}, not for the end of file",
-        started.elapsed()
+        why.starts_with("connection closed while waiting"),
+        "sync failed with {why:?}, not at the end of file"
     );
     assert!(c.eof);
 }

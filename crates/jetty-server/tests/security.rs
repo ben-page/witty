@@ -1,49 +1,68 @@
 //! Hostile or broken peers: silent and stuck clients, oversized values,
-//! protocol mismatch.
+//! protocol mismatch. On scripted terminals. A test that a peer is not held
+//! up by another sets the handshake wait past [`LIVENESS`], so only a
+//! handshake that runs on its own lets it through in time; the handshake's
+//! limit is read from `ServerConfig::exit_waits`, never copied.
 
 #![allow(clippy::expect_used)]
 
 mod common;
 
 use std::io::Read;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use common::{ClientOptions, LIVENESS, TestServer, active_terms, attach, leaves, send_hello};
+use common::{
+    ClientOptions, LIVENESS, TestServer, active_terms, attach, leaves, script, send_hello,
+    type_reaches,
+};
 use jetty_platform::{Stream, set_read_timeout, shutdown_stream};
 use jetty_protocol::{
     AttachTo, ClientMsg, FrameReader, LaunchPlace, LaunchSpec, MAX_ARG, MAX_CLIENT_FRAME,
     MAX_HANDSHAKE_FRAME, MAX_INPUT, MAX_VERSION, PROTO_VERSION, Pos, PosRange, ServerMsg,
     TerminalId, WireText, WireVec, write_msg,
 };
-use jetty_server::ExitWaits;
+use jetty_pty::testing::ScriptedSpawner;
+use jetty_server::ServerConfig;
+
+/// A handshake wait no test outlasts.
+const HELD: Duration = Duration::from_secs(600);
+
+/// The server's handshake limit, as the tests' servers have it.
+fn handshake_limit() -> Duration {
+    ServerConfig::for_tests().exit_waits.handshake
+}
+
+/// A server whose handshakes wait [`HELD`]: a peer that is let through in
+/// time was not held up by a handshake that has not ended.
+fn held_handshakes() -> (TestServer, Arc<ScriptedSpawner>) {
+    TestServer::scripted_with(|cfg| cfg.exit_waits.handshake = HELD)
+}
 
 #[test]
 fn silent_client_does_not_block_others() {
-    let server = TestServer::start();
+    let (server, spawner) = held_handshakes();
 
-    // Connected but never says Hello.
-    let silent = server.raw_stream();
-    let started = Instant::now();
+    // Connected but never says Hello: its handshake waits `HELD`, so this
+    // attach completes only if handshakes run off the accept loop.
+    let _silent = server.raw_stream();
     let (mut c, t) = attach(&server);
-    let took = started.elapsed();
-    // Handshakes run off the accept loop: this one completes well before the
-    // silent client's 2 s handshake timeout.
-    assert!(took < Duration::from_millis(1500), "attach took {took:?}");
 
-    // Attached but never reads: its session thread stalls on its own socket.
+    // Attached but never reads, while its terminal floods.
     let stuck = server.connect_with(ClientOptions {
         read: false,
         ..ClientOptions::default()
     });
     let stuck_ws = stuck.workspace.clone().expect("stuck workspace");
-    stuck.type_str(leaves(&stuck_ws.tabs[0])[0], "yes\n");
+    script(&spawner, leaves(&stuck_ws.tabs[0])[0]).output(&b"y\r\n".repeat(256 * 1024));
 
-    c.type_str(t, "echo alive$((2*2))\n");
-    c.wait_screen(t, "alive4");
+    type_reaches(&mut c, &spawner, t, "echo alive$((2*2))\n");
     c.send(&ClientMsg::NewTab { cwd_from: None });
     c.wait_workspace(|w| w.tabs.len() == 2);
 
-    // The silent client is dropped after the handshake timeout.
+    // A silent client is dropped once the handshake's limit ends.
+    let (server, _spawner) = TestServer::scripted();
+    let silent = server.raw_stream();
     set_read_timeout(&silent, Some(LIVENESS)).expect("timeout");
     let mut buf = [0u8; 1];
     let n = (&silent).read(&mut buf).expect("closed, not timed out");
@@ -52,7 +71,7 @@ fn silent_client_does_not_block_others() {
 
 #[test]
 fn oversized_resize_rejected_not_applied() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut c, t) = attach(&server);
     c.wait_until("first update", |c| c.size_of(t).is_some());
     assert_eq!(c.size_of(t), Some((80, 24)));
@@ -64,8 +83,7 @@ fn oversized_resize_rejected_not_applied() {
     });
     c.wait_until("notice", |c| !c.notices.is_empty());
     // The connection is kept and the size unchanged.
-    c.type_str(t, "echo $((300+33))\n");
-    c.wait_screen(t, "333");
+    type_reaches(&mut c, &spawner, t, "echo $((300+33))\n");
     assert_eq!(c.size_of(t), Some((80, 24)));
 
     c.send(&ClientMsg::Resize {
@@ -130,7 +148,7 @@ fn read_to_end(s: &Stream) -> Vec<ServerMsg> {
 
 #[test]
 fn an_over_cap_text_gets_a_notice_and_the_next_message_works() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut c, t) = attach(&server);
     c.wait_until("first update", |c| c.size_of(t).is_some());
 
@@ -172,15 +190,14 @@ fn an_over_cap_text_gets_a_notice_and_the_next_message_works() {
     );
 
     // The connection is kept, no tab was started, and the next message works.
-    c.type_str(t, "echo $((300+33))\n");
-    c.wait_screen(t, "333");
+    type_reaches(&mut c, &spawner, t, "echo $((300+33))\n");
     assert!(!c.eof);
     assert_eq!(c.workspace.as_ref().map(|w| w.tabs.len()), Some(1));
 }
 
 #[test]
 fn a_frame_over_the_client_cap_drops_the_client() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut c, _) = attach(&server);
     let (mut other, t) = attach(&server);
     // A length one over the cap: refused from the length alone, before any body arrives.
@@ -189,13 +206,12 @@ fn a_frame_over_the_client_cap_drops_the_client() {
     c.wait_eof();
     assert!(c.notices.is_empty(), "dropped without a notice");
     // Another client is unaffected.
-    other.type_str(t, "echo $((40+2))\n");
-    other.wait_screen(t, "42");
+    type_reaches(&mut other, &spawner, t, "echo $((40+2))\n");
 }
 
 #[test]
 fn a_claimed_count_over_the_frame_drops_the_client() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut c, _) = attach(&server);
     // A `Launch` whose command claims `u32::MAX` arguments in a frame that holds none: postcard gives no length
     // hint for a claim over the bytes left, the list stops at the frame's end, and the frame is malformed.
@@ -215,16 +231,13 @@ fn a_claimed_count_over_the_frame_drops_the_client() {
 
 #[test]
 fn an_over_cap_hello_is_dropped_without_a_notice() {
-    let server = TestServer::start();
+    let (server, _spawner) = held_handshakes();
     // A handshake frame over the handshake cap: dropped from the length alone, at once, not when the handshake's
-    // deadline (2 s) ends the wait for a body that never comes.
+    // deadline (here `HELD`, past `read_to_end`'s `LIVENESS`) ends the wait for a body that never comes.
     let s = server.raw_stream();
     let len = u32::try_from(MAX_HANDSHAKE_FRAME + 1).expect("fits");
-    let started = Instant::now();
     std::io::Write::write_all(&mut &s, &len.to_le_bytes()).expect("send");
     assert!(read_to_end(&s).is_empty(), "no Welcome, no notice");
-    let took = started.elapsed();
-    assert!(took < Duration::from_millis(1500), "dropped after {took:?}");
 
     // A `Hello` whose version is one byte over its cap: refused while it decodes, dropped.
     let s = server.raw_stream();
@@ -262,11 +275,10 @@ fn trickling_hello_is_cut_at_the_total_deadline() {
     use std::io::Write;
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    // The server's HANDSHAKE_TIMEOUT is 2 s. This covers the Hello half of
-    // the handshake; `attach_dripped_past_the_deadline_is_dropped` covers the
-    // Attach half of the same deadline.
-    const BOUND: Duration = Duration::from_secs(3);
-    let server = TestServer::start();
+    // This covers the Hello half of the handshake's limit;
+    // `attach_dripped_past_the_deadline_is_dropped` covers the Attach half.
+    let limit = handshake_limit();
+    let (server, _spawner) = TestServer::scripted();
     let s = server.raw_stream();
     let mut frame = Vec::new();
     let hello = ClientMsg::Hello {
@@ -274,12 +286,15 @@ fn trickling_hello_is_cut_at_the_total_deadline() {
         client_version: "trickle".into(),
     };
     write_msg(&mut frame, &hello).expect("frame");
+    // The scenario: a peer that trickles one byte per step keeps every read
+    // short, and its whole Hello takes longer than the limit. Only a limit
+    // on the whole handshake ends the connection before the Hello is in; a
+    // server without one would answer it with `Welcome`.
+    let step = limit / 4;
+    let steps = u32::try_from(frame.len()).expect("a short frame");
+    assert!(step * steps > limit, "the trickle must outlast the limit");
 
-    // One byte every 500 ms keeps every single read inside the per-read
-    // timeout; only a total deadline ends the connection. Reading with a
-    // timeout one second past the bound means a regression fails the
-    // assertion below instead of hanging.
-    set_read_timeout(&s, Some(BOUND)).expect("timeout");
+    set_read_timeout(&s, Some(LIVENESS)).expect("timeout");
     let done = AtomicBool::new(false);
     let started = Instant::now();
     let ended = std::thread::scope(|scope| {
@@ -288,11 +303,13 @@ fn trickling_hello_is_cut_at_the_total_deadline() {
                 if done.load(Ordering::Acquire) || (&s).write_all(&[*b]).is_err() {
                     break;
                 }
-                std::thread::sleep(Duration::from_millis(500));
+                // The scenario's pace, not a wait for the server.
+                std::thread::sleep(step);
             }
         });
         let mut byte = [0u8; 1];
-        // EOF or a reset is the server ending the connection; a timeout is not.
+        // EOF or a reset is the server ending the connection; a byte (its
+        // `Welcome`) or a timeout is not.
         let ended = match (&s).read(&mut byte) {
             Ok(0) => true,
             Ok(_) => false,
@@ -306,14 +323,14 @@ fn trickling_hello_is_cut_at_the_total_deadline() {
     });
     assert!(
         ended,
-        "the server kept a trickling handshake open past {BOUND:?} (took {:?})",
+        "the server kept a trickling handshake open (it ended after {:?})",
         started.elapsed()
     );
 }
 
 #[test]
 fn older_client_gets_incompatible() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let s = server.raw_stream();
     let hello = ClientMsg::Hello {
         proto: PROTO_VERSION - 1,
@@ -348,13 +365,7 @@ fn older_client_gets_incompatible() {
 fn a_refused_client_can_still_write_after_it_read_the_end() {
     // A handshake wait no test outlasts: the server is still reading when the
     // late `Attach` arrives, however loaded the machine.
-    let server = TestServer::start_with_waits(
-        |_| {},
-        ExitWaits {
-            handshake: Duration::from_secs(600),
-            ..ExitWaits::default()
-        },
-    );
+    let (server, _spawner) = held_handshakes();
     let s = server.raw_stream();
     let hello = ClientMsg::Hello {
         proto: PROTO_VERSION - 1,
@@ -399,7 +410,7 @@ fn a_refused_client_can_still_write_after_it_read_the_end() {
 #[test]
 fn a_refused_client_that_sent_its_whole_handshake_reads_the_refusal() {
     const ROUNDS: usize = 300;
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let hello = ClientMsg::Hello {
         proto: PROTO_VERSION - 1,
         client_version: "past".into(),
@@ -437,7 +448,7 @@ fn a_refused_client_that_sent_its_whole_handshake_reads_the_refusal() {
 
 #[test]
 fn newer_client_is_welcomed_at_the_servers_version() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let s = server.raw_stream();
     let hello = ClientMsg::Hello {
         proto: PROTO_VERSION + 5,
@@ -456,7 +467,7 @@ fn newer_client_is_welcomed_at_the_servers_version() {
 /// `Hello` until `Welcome` arrives.
 #[test]
 fn attach_after_welcome_is_accepted() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let s = server.raw_stream();
     send_hello(&s);
     set_read_timeout(&s, Some(LIVENESS)).expect("timeout");
@@ -479,17 +490,17 @@ fn attach_after_welcome_is_accepted() {
 
 #[test]
 fn client_that_never_sends_attach_does_not_block_others() {
-    let server = TestServer::start();
-    // Says Hello, then nothing.
+    let (server, _spawner) = held_handshakes();
+    // Says Hello, then nothing: its handshake waits `HELD`, so this attach
+    // completes only if it is not held up by it.
     let half = server.raw_stream();
     send_hello(&half);
-    let started = Instant::now();
     let (_c, _t) = attach(&server);
-    let took = started.elapsed();
-    // Well before the half-open client's 2 s handshake timeout.
-    assert!(took < Duration::from_millis(1500), "attach took {took:?}");
 
-    // The half-open client is dropped after the handshake timeout.
+    // A half-open client is dropped once the handshake's limit ends.
+    let (server, _spawner) = TestServer::scripted();
+    let half = server.raw_stream();
+    send_hello(&half);
     set_read_timeout(&half, Some(LIVENESS)).expect("timeout");
     let mut reader = FrameReader::new(&half);
     // Welcome first, then the end of the connection.
@@ -507,11 +518,12 @@ fn client_that_never_sends_attach_does_not_block_others() {
 
 #[test]
 fn attach_dripped_past_the_deadline_is_dropped() {
-    let server = TestServer::start();
+    let limit = handshake_limit();
+    let (server, _spawner) = TestServer::scripted();
     let s = server.raw_stream();
     send_hello(&s);
-    // Half of an Attach frame, the rest never arrives in time: the 2 s cover
-    // the whole handshake, however slowly the peer sends.
+    // Half of an Attach frame, the rest never arrives in time: the limit
+    // covers the whole handshake, however slowly the peer sends.
     let started = Instant::now();
     let mut bytes = Vec::new();
     write_msg(
@@ -523,13 +535,17 @@ fn attach_dripped_past_the_deadline_is_dropped() {
         },
     )
     .expect("encode");
-    // One byte every 600 ms, the last byte withheld: the drip runs to about
-    // 3 s, well past the 2 s deadline. Only a deadline over the whole
-    // handshake closes the socket mid-drip; a per-read timeout is reset by
-    // every byte and would stay open until the drip stopped.
+    // The scenario: one byte per step, the last byte withheld, the drip
+    // outlasting the limit. Only a limit over the whole handshake closes the
+    // socket mid-drip; a per-read timeout is reset by every byte and would
+    // stay open until the drip stopped.
+    let step = limit * 3 / 10;
+    let steps = u32::try_from(bytes.len() - 1).expect("a short frame");
+    assert!(step * steps > limit, "the drip must outlast the limit");
     let mut closed_at = None;
     for (i, b) in bytes[..bytes.len() - 1].iter().enumerate() {
-        std::thread::sleep(Duration::from_millis(600));
+        // The scenario's pace, not a wait for the server.
+        std::thread::sleep(step);
         if std::io::Write::write_all(&mut &s, std::slice::from_ref(b)).is_err() {
             closed_at = Some(i);
             break;
@@ -540,12 +556,12 @@ fn attach_dripped_past_the_deadline_is_dropped() {
         "the server kept a dripping client open past the handshake deadline ({:?})",
         started.elapsed()
     );
-    assert!(started.elapsed() >= Duration::from_secs(2));
+    assert!(started.elapsed() >= limit, "closed before the limit");
 }
 
 #[test]
 fn first_message_after_hello_must_be_attach() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let s = server.raw_stream();
     send_hello(&s);
     write_msg(&mut &s, &ClientMsg::QuitAll).expect("send QuitAll");
@@ -575,12 +591,41 @@ fn whole_history(u: &jetty_protocol::TermUpdate) -> PosRange {
     )
 }
 
+/// Reads `s`, acknowledging every update, until one satisfies `pred`, and
+/// returns it.
+fn ack_until(
+    s: &Stream,
+    reader: &mut FrameReader<&Stream>,
+    what: &str,
+    pred: impl Fn(&jetty_protocol::TermUpdate) -> bool,
+) -> jetty_protocol::TermUpdate {
+    loop {
+        match reader.read_msg::<ServerMsg>().expect("read") {
+            Some(ServerMsg::TermUpdate(u)) => {
+                write_msg(
+                    &mut &*s,
+                    &ClientMsg::FrameDone {
+                        seq: u.seq,
+                        draw_ms: 1.0,
+                    },
+                )
+                .expect("ack");
+                if pred(&u) {
+                    return u;
+                }
+            }
+            Some(_) => {}
+            None => panic!("eof while waiting for {what}"),
+        }
+    }
+}
+
 #[test]
 fn client_that_stops_reading_is_dropped_not_buffered() {
     const LINES: u32 = 10_000;
     // A small queue budget (64 messages), so a short flood of queries crosses
     // it; the production budget has its own unit test.
-    let server = TestServer::start_with_config(|c| {
+    let (server, spawner) = TestServer::scripted_with(|c| {
         c.scrollback = LINES as usize + 100;
         c.queue_budget.msgs = 64;
     });
@@ -619,34 +664,15 @@ fn client_that_stops_reading_is_dropped_not_buffered() {
         },
     )
     .expect("resize");
-    let input = format!("yes {} | head -n {LINES}\n", "a".repeat(100));
-    write_msg(
-        &mut &s,
-        &ClientMsg::Text {
-            term: TerminalId::from(term),
-            text: WireText::try_new(input).expect("within the input cap"),
-        },
-    )
-    .expect("type");
-    let whole = loop {
-        match reader.read_msg::<ServerMsg>().expect("read") {
-            Some(ServerMsg::TermUpdate(u)) => {
-                write_msg(
-                    &mut &s,
-                    &ClientMsg::FrameDone {
-                        seq: u.seq,
-                        draw_ms: 1.0,
-                    },
-                )
-                .expect("ack");
-                if u.history >= LINES - 50 {
-                    break whole_history(&u);
-                }
-            }
-            Some(_) => {}
-            None => panic!("eof while filling history"),
-        }
-    };
+    // The output follows the resize, as the shell's did: wait until an
+    // update shows the new width.
+    ack_until(&s, &mut reader, "the resize", |u| u.cols == 120);
+    let line = format!("{}\r\n", "a".repeat(100));
+    script(&spawner, term).output(line.repeat(LINES as usize).as_bytes());
+    let full = ack_until(&s, &mut reader, "the filled history", |u| {
+        u.history >= LINES - 50
+    });
+    let whole = whole_history(&full);
 
     // A second window, attached while the first still is.
     let (mut other, other_term) = attach(&server);
@@ -693,8 +719,7 @@ fn client_that_stops_reading_is_dropped_not_buffered() {
     assert!(dropped, "the stuck client was not dropped");
 
     // Another client still works.
-    other.type_str(other_term, "echo alive$((2*2))\n");
-    other.wait_screen(other_term, "alive4");
+    type_reaches(&mut other, &spawner, other_term, "echo alive$((2*2))\n");
 
     // The dropped client's workspace survived: a new window gets it back,
     // terminal included.

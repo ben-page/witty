@@ -19,7 +19,7 @@ mod common;
 
 use common::{
     ClientOptions, LIVENESS, TestClient, TestServer, active_terms, attach, attach_with, flush,
-    hello, leaves, set_mode, subscribe_and_sync,
+    hello, leaves, print_and_wait, script, set_mode, subscribe_and_sync, type_reaches, written,
 };
 use jetty_platform::set_read_timeout;
 use jetty_protocol::{
@@ -28,40 +28,13 @@ use jetty_protocol::{
     SplitDir, StatusView, TerminalId, WindowModeView, WireText, WorkspaceId, WorkspaceView,
     write_msg,
 };
-use jetty_pty::testing::{ScriptedSpawner, TerminalScript};
+use jetty_pty::testing::ScriptedSpawner;
 use jetty_server::{HelperEnd, HelperExit, LiveSettings, ServerConfig};
 
 /// A program notification titled "Build" with the body "done".
 const NOTIFY: &[u8] = b"\x1b]777;notify;Build;done\x07";
 /// A program setting its title to "after-notify".
 const AFTER_NOTIFY: &[u8] = b"\x1b]2;after-notify\x07";
-
-/// Terminal `t`'s script.
-fn script(spawner: &ScriptedSpawner, t: u64) -> TerminalScript {
-    spawner
-        .terminal(jetty_core::TerminalId::from(t))
-        .expect("a scripted terminal")
-}
-
-/// What the server wrote to terminal `t` since the last look.
-fn written(spawner: &ScriptedSpawner, t: u64) -> String {
-    String::from_utf8(script(spawner, t).take_written()).expect("utf-8 input")
-}
-
-/// Types `line` into terminal `t` through `c` and checks that the terminal got it, and nothing else since the
-/// last look.
-fn type_reaches(c: &mut TestClient, spawner: &ScriptedSpawner, t: u64, line: &str) {
-    c.type_str(t, line);
-    c.sync();
-    assert_eq!(written(spawner, t), line, "input to terminal {t}");
-}
-
-/// Prints `tag` in terminal `t` and waits until `c` shows it. A session pushes its terminals in the order they
-/// changed, so every update `c` was due before the print has arrived by then.
-fn print_and_wait(c: &mut TestClient, spawner: &ScriptedSpawner, t: u64, tag: &str) {
-    script(spawner, t).output(tag.as_bytes());
-    c.wait_screen(t, tag);
-}
 
 /// Terminal `t`'s status in a workspace view.
 fn status_of(w: &WorkspaceView, t: u64) -> Option<StatusView> {

@@ -1,7 +1,9 @@
 //! Agents in the router, end to end with a fake agent host: the terminal
 //! environment, detection reaching tab titles and views, the activity feed
 //! per window, the consent relay, launch plans, and the facts the router
-//! reports to the host.
+//! reports to the host. On scripted terminals: what a terminal is started
+//! with is read from its spawn spec, and its foreground program is set on its
+//! script.
 #![allow(clippy::expect_used, clippy::match_wild_err_arm)]
 // Tests fill wire structs from `Default` and set the fields a case needs.
 #![allow(clippy::field_reassign_with_default)]
@@ -9,11 +11,10 @@
 mod common;
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use common::{
-    ClientOptions, LIVENESS, QUIET, RecordingSpawner, TestClient, TestServer, active_terms, attach,
-    flush, leaves,
+    ClientOptions, LIVENESS, TestClient, TestServer, active_terms, attach, flush, leaves, script,
 };
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use jetty_agents::{AgentCmd, AgentEvent, AgentService, AgentSink};
@@ -25,7 +26,11 @@ use jetty_protocol::{
     AttachTo, ClientMsg, ConsentChoice, EntryStateView, LaunchPlace, LaunchSpec, TerminalId,
 };
 use jetty_pty::SpawnSpec;
+use jetty_pty::testing::ScriptedSpawner;
 use jetty_server::AgentEvents;
+
+/// A foreground process no real pid names: a program runs in the terminal.
+const PROGRAM: u32 = u32::MAX;
 
 /// An agent host that records what the router tells it and answers launch
 /// plans with a fixed plan.
@@ -54,16 +59,15 @@ struct Harness {
     events: AgentEvents,
     cmds: Receiver<AgentCmd>,
     plans: Receiver<(AdapterId, LaunchRequest)>,
-    spawned: Receiver<SpawnSpec>,
+    spawner: Arc<ScriptedSpawner>,
 }
 
 impl Harness {
     fn start(plan: Option<LaunchPlan>, hook_socket: Option<&str>) -> Self {
         let (cmd_tx, cmds) = unbounded();
         let (plan_tx, plans) = unbounded();
-        let (spawn_tx, spawned) = unbounded();
         let events = AgentEvents::default();
-        let server = TestServer::start_with_config(|c| {
+        let (server, spawner) = TestServer::scripted_with(|c| {
             c.agents = Arc::new(FakeAgents {
                 cmds: cmd_tx,
                 plans: plan_tx,
@@ -71,15 +75,30 @@ impl Harness {
             });
             c.agent_events = events.clone();
             c.hook_socket = hook_socket.map(str::to_owned);
-            c.spawner = Arc::new(RecordingSpawner(spawn_tx));
         });
         Self {
             server,
             events,
             cmds,
             plans,
-            spawned,
+            spawner,
         }
+    }
+
+    /// The spec terminal `t` was started with.
+    fn spec_of(&self, t: jetty_core::TerminalId) -> SpawnSpec {
+        self.spawner
+            .specs()
+            .into_iter()
+            .rev()
+            .find(|(id, _)| *id == t)
+            .map(|(_, spec)| spec)
+            .expect("the terminal was started")
+    }
+
+    /// Takes every command sent to the agent host so far.
+    fn take_cmds(&self) -> Vec<AgentCmd> {
+        self.cmds.try_iter().collect()
     }
 
     fn inject(&self, ev: AgentEvent) {
@@ -160,6 +179,15 @@ fn detach(mut c: TestClient) {
     c.wait_eof();
 }
 
+/// The value of `key` a terminal started with `spec` sees: the last one set.
+fn env_value(spec: &SpawnSpec, key: &str) -> Option<String> {
+    spec.env
+        .iter()
+        .rev()
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v.clone())
+}
+
 #[test]
 fn terminal_env_has_id_and_hook_socket() {
     let h = Harness::start(None, Some("/run/jetty-test/hooks.sock"));
@@ -174,14 +202,16 @@ fn terminal_env_has_id_and_hook_socket() {
         ..ClientOptions::default()
     });
     let t = active_terms(&c.wait_workspace(|w| !w.tabs.is_empty()))[0];
-    c.type_str(
-        t,
-        "echo \"id=[$JETTY_TERMINAL_ID] sock=[$JETTY_HOOK_SOCKET]\"\n",
+    let spec = h.spec_of(id(t));
+    assert_eq!(env_value(&spec, "JETTY_TERMINAL_ID"), Some(t.to_string()));
+    assert_eq!(
+        env_value(&spec, "JETTY_HOOK_SOCKET").as_deref(),
+        Some("/run/jetty-test/hooks.sock")
     );
-    c.wait_screen(t, &format!("id=[{t}] sock=[/run/jetty-test/hooks.sock]"));
 
-    // Without a hook socket the variable is empty, even when the server's
-    // own environment has one (a server started inside a Jetty terminal).
+    // Without a hook socket the variable is set empty, so one in the
+    // server's own environment (a server started inside a Jetty terminal)
+    // does not reach the terminal.
     let h = Harness::start(None, None);
     let mut launch = LaunchSpec::default();
     launch.env = common::env_pairs(&[("JETTY_HOOK_SOCKET", "/elsewhere")]);
@@ -190,11 +220,9 @@ fn terminal_env_has_id_and_hook_socket() {
         ..ClientOptions::default()
     });
     let t = active_terms(&c.wait_workspace(|w| !w.tabs.is_empty()))[0];
-    c.type_str(
-        t,
-        "echo \"id=[$JETTY_TERMINAL_ID] sock=[$JETTY_HOOK_SOCKET]\"\n",
-    );
-    c.wait_screen(t, &format!("id=[{t}] sock=[]"));
+    let spec = h.spec_of(id(t));
+    assert_eq!(env_value(&spec, "JETTY_TERMINAL_ID"), Some(t.to_string()));
+    assert_eq!(env_value(&spec, "JETTY_HOOK_SOCKET").as_deref(), Some(""));
 }
 
 #[test]
@@ -292,7 +320,7 @@ fn activity_snapshot_on_attach_then_upserts() {
 fn a_long_replay_reaches_the_window_as_one_message() {
     let h = Harness::start(None, None);
     let (mut c, t) = attach(&h.server);
-    c.drain_quiet(QUIET);
+    c.sync();
     let from = c.activity.len();
     let events = (0..5000)
         .map(|n| ActivityEvent::CommandStarted {
@@ -322,8 +350,8 @@ fn a_long_replay_reaches_the_window_as_one_message() {
             },
         ],
     });
-    c.wait_until("both batches", |c| activity_for(c, t, from).len() >= 2);
-    c.drain_quiet(QUIET);
+    // Both batches reached the router before the `Sync`.
+    c.sync();
     let got = activity_for(&c, t, from);
     assert_eq!(got.len(), 2, "one message per batch");
     assert_eq!(got[0].1.len(), 500, "the entries the log kept");
@@ -385,8 +413,8 @@ fn consent_request_held_until_terminal_shown() {
         attach: AttachTo::Workspace(ws),
         ..ClientOptions::default()
     });
-    shown.wait_until("the held request", |c| !c.consents.is_empty());
-    shown.drain_quiet(QUIET);
+    // Held requests go out in the attach's turn, before the `Synced`.
+    shown.sync();
     assert_eq!(shown.consents.len(), 1, "{:?}", shown.consents);
     let req = &shown.consents[0];
     assert_eq!(req.adapter, "claude-code");
@@ -417,7 +445,7 @@ fn consent_request_held_until_terminal_shown() {
     shown.wait_until("a second request", |c| c.consents.len() == 2);
     // A window attaching later gets nothing still held.
     let (mut later, _) = attach(&h.server);
-    later.drain_quiet(QUIET);
+    later.sync();
     assert_eq!(later.consents, []);
 }
 
@@ -452,7 +480,8 @@ fn activity_snapshot_follows_a_moved_tab() {
         activity_for(&b, m, from_b),
         [(false, vec![EntryStateView::Passed])]
     );
-    a.drain_quiet(QUIET);
+    // The event reached the router before a's `Sync`.
+    a.sync();
     assert!(
         activity_for(&a, m, from_a).is_empty(),
         "a no longer holds it"
@@ -468,7 +497,7 @@ fn profile_launch_gets_hook_settings() {
     };
     let h = Harness::start(Some(plan), None);
     let (c, t) = attach(&h.server);
-    let shell = h.spawned.recv_timeout(LIVENESS).expect("the attach shell");
+    let shell = h.spec_of(id(t));
     let cmd = h.wait_cmd(
         "the shell's start",
         |c| matches!(c, AgentCmd::TerminalStarted { terminal, .. } if *terminal == id(t)),
@@ -498,7 +527,11 @@ fn profile_launch_gets_hook_settings() {
     assert_eq!(req.argv, ["true"]);
     assert!(h.plans.try_recv().is_err(), "the shell launch got no plan");
 
-    let launched = h.spawned.recv_timeout(LIVENESS).expect("the launch");
+    // The plan is asked for before the terminal starts.
+    common::poll_until("the launch's terminal started", || {
+        h.spawner.terminal(req.terminal).is_some()
+    });
+    let launched = h.spec_of(req.terminal);
     let want: Vec<String> = ["-l", "-c", "exec \"$@\"", "jetty", "true", "--settings"]
         .into_iter()
         .map(str::to_owned)
@@ -538,6 +571,10 @@ fn profile_launch_gets_hook_settings() {
         "{cmd:?}"
     );
     // `true` exits at once.
+    h.spawner
+        .terminal(req.terminal)
+        .expect("the launch's terminal")
+        .exit(Some(0));
     h.wait_cmd("the launch's end", |c| {
         *c == AgentCmd::TerminalEnded {
             terminal: req.terminal,
@@ -548,43 +585,36 @@ fn profile_launch_gets_hook_settings() {
 #[test]
 fn foreground_change_is_reported_to_agents() {
     let h = Harness::start(None, None);
-    let (mut c, t) = attach(&h.server);
-    c.type_str(t, "echo shellpid=$$\n");
-    c.wait_until("the shell's pid", |c| {
-        c.screen_text(t)
-            .lines()
-            .any(|l| l.starts_with("shellpid=") && l.len() > "shellpid=".len())
-    });
-    let shell: u32 = c
-        .screen_text(t)
-        .lines()
-        .find_map(|l| l.strip_prefix("shellpid="))
-        .and_then(|n| n.trim().parse().ok())
-        .expect("pid");
+    let (_c, t) = attach(&h.server);
     // The host is told whether the leader is the shell: it looks for an agent only in a program.
     let is_fg = |c: &AgentCmd, want: &dyn Fn(u32, bool) -> bool| matches!(c, AgentCmd::Foreground { terminal, pid: Some(p), shell: is_shell } if *terminal == id(t) && want(*p, *is_shell));
-    h.wait_cmd("the shell in the foreground", |c| {
-        is_fg(c, &|p, sh| p == shell && sh)
+    let first = h.wait_cmd("the shell in the foreground", |c| is_fg(c, &|_, sh| sh));
+    let AgentCmd::Foreground {
+        pid: Some(shell), ..
+    } = first
+    else {
+        unreachable!("matched a foreground report")
+    };
+    script(&h.spawner, t).set_foreground(Some(PROGRAM));
+    h.wait_cmd("a program in the foreground", |c| {
+        is_fg(c, &|p, sh| p == PROGRAM && !sh)
     });
-    c.type_str(t, "sleep 2\n");
-    h.wait_cmd("sleep in the foreground", |c| {
-        is_fg(c, &|p, sh| p != shell && !sh)
-    });
+    script(&h.spawner, t).set_foreground(Some(shell));
     h.wait_cmd("the shell back", |c| is_fg(c, &|p, sh| p == shell && sh));
 }
 
 #[test]
 fn status_app_is_reported_to_agents() {
     let h = Harness::start(None, None);
-    let (c, t) = attach(&h.server);
-    c.type_str(t, "printf '\\033]7501;state=done:app=demo\\033\\\\'\n");
+    let (_c, t) = attach(&h.server);
+    script(&h.spawner, t).output(b"\x1b]7501;state=done:app=demo\x1b\\");
     h.wait_cmd("the app", |c| {
         *c == AgentCmd::StatusApp {
             terminal: id(t),
             app: "demo".into(),
         }
     });
-    c.type_str(t, "printf '\\033]7501;state=clear\\033\\\\'\n");
+    script(&h.spawner, t).output(b"\x1b]7501;state=clear\x1b\\");
     h.wait_cmd("no app", |c| {
         *c == AgentCmd::StatusApp {
             terminal: id(t),
@@ -600,12 +630,13 @@ fn closing_a_terminal_tells_the_host_at_once_and_only_once() {
     c.send(&ClientMsg::NewTab { cwd_from: None });
     let view = c.wait_workspace(|w| w.tabs.len() == 2);
     let t = leaves(&view.tabs[1])[0];
-    // The shell ignores SIGHUP, so its exit (and the reader's report of it)
-    // comes only with the SIGKILL 2 s after the close.
-    c.type_str(t, "trap '' HUP; echo trapped-$((40+2))\n");
-    c.wait_screen(t, "trapped-42");
+    // The program ignores the hangup: the terminal ends only when the test
+    // says so, well after the close.
+    let program = script(&h.spawner, t);
+    program.hold_kill();
     // Only what follows the close counts.
-    while h.cmds.try_recv().is_ok() {}
+    c.sync();
+    let _ = h.take_cmds();
     c.send(&ClientMsg::CloseTerminal {
         term: TerminalId::from(t),
     });
@@ -630,17 +661,17 @@ fn closing_a_terminal_tells_the_host_at_once_and_only_once() {
         seen.contains(&AgentCmd::TerminalEnded { terminal: id(t) }),
         "TerminalEnded before the next start: {seen:?}"
     );
-    // The delayed exit tells it nothing more.
-    let deadline = Instant::now() + Duration::from_secs(4);
-    while let Some(left) = deadline.checked_duration_since(Instant::now()) {
-        if let Ok(cmd) = h.cmds.recv_timeout(left) {
-            assert_ne!(
-                cmd,
-                AgentCmd::TerminalEnded { terminal: id(t) },
-                "told twice"
-            );
-        }
-    }
+    assert!(program.kills() > 0, "the close did not end the terminal");
+
+    // The delayed exit tells it nothing more: the exit reached the router
+    // before the `Sync`, and the host is told on the router's thread.
+    program.exit(None);
+    c.sync();
+    let after = h.take_cmds();
+    assert!(
+        !after.contains(&AgentCmd::TerminalEnded { terminal: id(t) }),
+        "told twice: {after:?}"
+    );
 }
 
 #[test]
@@ -650,8 +681,8 @@ fn oversize_consent_request_is_dropped() {
     let long = "/x".repeat(jetty_protocol::MAX_CONSENT_TEXT / 2 + 1);
     h.inject(consent_needed(t, &long));
     h.inject(consent_needed(t, "/home/me/.claude/settings.json"));
-    c.wait_until("a request", |c| !c.consents.is_empty());
-    c.drain_quiet(QUIET);
+    // Both requests reached the router before the `Sync`.
+    c.sync();
     let paths: Vec<&str> = c.consents.iter().map(|r| r.path.as_str()).collect();
     assert_eq!(paths, ["/home/me/.claude/settings.json"]);
 }

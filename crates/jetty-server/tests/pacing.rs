@@ -17,7 +17,10 @@ fn idle_echo_is_pushed_without_waiting() {
     // as soon as the writer thread writes it: the measurement covers the
     // server's path (write, PTY read, parse, push), not shell scheduling.
     c.type_str(t, "cat\n");
-    c.drain_quiet(Duration::from_millis(300));
+    // Settled: `cat` owns the foreground (the busy poll saw it) and its
+    // command line is on screen; neither prints anything more.
+    c.wait_until("cat in the foreground", |c| c.busy.get(&t) == Some(&true));
+    c.wait_screen(t, "cat");
 
     let sent = Instant::now();
     c.type_str(t, "x");
@@ -111,12 +114,8 @@ fn large_paste_does_not_block_router() {
         term: TerminalId::from(t),
         text: jetty_protocol::WireText::try_new("a".repeat(MAX_PASTE)).expect("within the cap"),
     });
-    let sent = Instant::now();
     c.send(&ClientMsg::NewTab { cwd_from: None });
+    // `yes` never reads, so a router that waited on the paste's write would
+    // wait for ever: the `LIVENESS` bound of this wait is the check.
     c.wait_workspace(|w| w.tabs.len() == 2);
-    let took = sent.elapsed();
-    assert!(
-        took < Duration::from_secs(1),
-        "NewTab applied after {took:?}"
-    );
 }

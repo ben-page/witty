@@ -1,18 +1,27 @@
 //! The scratch terminal: a window's drop-down terminal, started by a toggle,
-//! pushed only while shown, kept across detach, and promoted to a tab.
+//! pushed only while shown, kept across detach, and promoted to a tab. On
+//! scripted terminals.
 
 #![allow(clippy::expect_used)]
 mod common;
 
-use common::{QUIET, TestClient, TestServer, active_terms, attach, canonical_tempdir, scratch_of};
+use common::{
+    TestClient, TestServer, active_terms, attach, canonical_tempdir, print_and_wait, scratch_of,
+    script, type_reaches,
+};
 use jetty_protocol::{ClientMsg, TerminalId};
+use jetty_pty::testing::ScriptedSpawner;
 
-/// A client whose first terminal sits in a temp dir, and that dir.
-fn attach_in_tempdir(server: &TestServer) -> (TestClient, u64, tempfile::TempDir, String) {
+/// A client whose first terminal sits in a temp dir (as the OS reports it),
+/// and that dir.
+fn attach_in_tempdir(
+    server: &TestServer,
+    spawner: &ScriptedSpawner,
+) -> (TestClient, u64, tempfile::TempDir, String) {
     let (mut c, t) = attach(server);
     let (d, dir) = canonical_tempdir();
     let name = dir.rsplit('/').next().expect("folder name").to_owned();
-    c.type_str(t, &format!("cd {dir}\n"));
+    script(spawner, t).set_cwd(Some(dir.clone()));
     c.wait_workspace(|w| w.tabs[0].title == name);
     (c, t, d, dir)
 }
@@ -26,30 +35,37 @@ fn toggle_and_get(c: &mut TestClient) -> u64 {
 
 #[test]
 fn toggle_scratch_starts_it_in_the_focused_terminals_folder() {
-    let server = TestServer::start();
-    let (mut c, _t, _d, dir) = attach_in_tempdir(&server);
+    let (server, spawner) = TestServer::scripted();
+    let (mut c, _t, _d, dir) = attach_in_tempdir(&server, &spawner);
     c.send(&ClientMsg::ToggleScratch);
     let ws = c.wait_workspace(|w| w.scratch.is_some());
     let (s, shown) = scratch_of(&ws).expect("scratch");
     assert!(shown);
-    c.type_str(s, "pwd\n");
-    c.wait_screen(s, &dir);
+    let started_in = spawner
+        .specs()
+        .into_iter()
+        .rev()
+        .find(|(id, _)| id.get() == s)
+        .and_then(|(_, spec)| spec.cwd);
+    assert_eq!(started_in.as_deref(), Some(dir.as_str()));
 }
 
+/// Whether the hidden scratch is pushed is checked behind a print in the
+/// window's own terminal: a session pushes its terminals in the order they
+/// changed, so an update of the scratch, had it been due, would come first.
 #[test]
 fn scratch_is_pushed_only_while_shown() {
-    let server = TestServer::start();
-    let (mut c, _t) = attach(&server);
+    let (server, spawner) = TestServer::scripted();
+    let (mut c, t) = attach(&server);
     let s = toggle_and_get(&mut c);
-    c.type_str(s, "echo shown-$((40+2))\n");
-    c.wait_screen(s, "shown-42");
+    print_and_wait(&mut c, &spawner, s, "shown-42");
 
     c.send(&ClientMsg::ToggleScratch);
     c.wait_workspace(|w| scratch_of(w) == Some((s, false)));
-    c.drain_quiet(QUIET);
+    print_and_wait(&mut c, &spawner, t, "hidden-now");
     let before = c.updates.get(&s).copied().unwrap_or(0);
-    c.type_str(s, "echo hidden-$((40+2))\n");
-    c.drain_quiet(QUIET);
+    script(&spawner, s).output(b"\r\nhidden-42");
+    print_and_wait(&mut c, &spawner, t, " after-hidden");
     assert_eq!(
         c.updates.get(&s).copied().unwrap_or(0),
         before,
@@ -63,11 +79,10 @@ fn scratch_is_pushed_only_while_shown() {
 
 #[test]
 fn hidden_scratch_keeps_running_across_detach() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut c, _t) = attach(&server);
     let s = toggle_and_get(&mut c);
-    c.type_str(s, "echo before-$((40+2))\n");
-    c.wait_screen(s, "before-42");
+    print_and_wait(&mut c, &spawner, s, "before-42");
     c.send(&ClientMsg::Detach);
     c.wait_eof();
 
@@ -81,7 +96,7 @@ fn hidden_scratch_keeps_running_across_detach() {
 
 #[test]
 fn promote_scratch_makes_it_a_tab_and_next_toggle_starts_fresh() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut c, _t) = attach(&server);
     let s = toggle_and_get(&mut c);
     c.send(&ClientMsg::PromoteScratch);
@@ -94,10 +109,10 @@ fn promote_scratch_makes_it_a_tab_and_next_toggle_starts_fresh() {
 
 #[test]
 fn scratch_exit_clears_it_from_the_view() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut c, t) = attach(&server);
     let s = toggle_and_get(&mut c);
-    c.type_str(s, "exit\n");
+    script(&spawner, s).exit(Some(0));
     let ws = c.wait_workspace(|w| w.scratch.is_none());
     assert!(!c.window_closed && !c.eof, "the window stays open");
     assert_eq!(active_terms(&ws), vec![t]);
@@ -105,7 +120,7 @@ fn scratch_exit_clears_it_from_the_view() {
 
 #[test]
 fn scratch_terminal_is_owned_by_its_window_only() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut c, _t) = attach(&server);
     let s = toggle_and_get(&mut c);
 
@@ -114,12 +129,8 @@ fn scratch_terminal_is_owned_by_its_window_only() {
         term: TerminalId::from(s),
         text: common::typed("echo intruder-$((40+2))\n"),
     });
-    // The router handles a window's messages in order: once the intruder's
-    // own terminal echoes, its input to the scratch terminal was handled.
-    other.type_str(own, "echo intruder-own-$((40+2))\n");
-    other.wait_screen(own, "intruder-own-42");
-    // Our own marker, sent after that, shows the intruder's input was ignored.
-    c.type_str(s, "echo owner-$((40+2))\n");
-    c.wait_screen(s, "owner-42");
-    assert!(!c.screen_text(s).contains("intruder-42"));
+    // Handled before the intruder's `Synced`.
+    type_reaches(&mut other, &spawner, own, "echo intruder-own-$((40+2))\n");
+    // Only the owner's input reaches the scratch terminal.
+    type_reaches(&mut c, &spawner, s, "echo owner-$((40+2))\n");
 }

@@ -3,14 +3,15 @@
 //! another window, a new one), and moving tabs and terminals between
 //! workspaces with delivery by window mode, including single window mode
 //! (nothing opens a second window, the tray's opens go to the window used
-//! most recently).
+//! most recently). On scripted terminals: typing into a terminal is checked
+//! by what reached it, and a folder the OS would report is set on the script.
 
 #![allow(clippy::expect_used)]
 mod common;
 
 use common::{
-    QUIET, TestClient, TestServer, active_terms, attach, attach_with, canonical_tempdir,
-    echo_and_wait, flush, leaves, set_mode,
+    TestClient, TestServer, active_terms, attach, attach_with, canonical_tempdir, flush, leaves,
+    script, set_mode, type_reaches,
 };
 use jetty_protocol::{
     AttachTo, ClientMsg, OverviewView, ServerMsg, SplitDir, TabId, TerminalId, WindowModeView,
@@ -59,7 +60,7 @@ fn attach_with_two_tabs(server: &TestServer) -> (TestClient, WorkspaceView) {
 
 #[test]
 fn workspace_list_reaches_every_client() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut a, _) = attach(&server);
     let (mut b, _) = attach(&server);
     let ids = [shown_id(&a), shown_id(&b)];
@@ -76,7 +77,7 @@ fn workspace_list_reaches_every_client() {
 
 #[test]
 fn rename_workspace_updates_view_and_list() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut a, _) = attach(&server);
     let id = shown_id(&a);
     a.send(&ClientMsg::RenameWorkspace {
@@ -89,7 +90,7 @@ fn rename_workspace_updates_view_and_list() {
 
 #[test]
 fn switch_to_a_detached_workspace() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut a, _) = attach(&server);
     let old = shown_id(&a);
     let (target, t) = detached_workspace(&server);
@@ -100,12 +101,12 @@ fn switch_to_a_detached_workspace() {
     wait_entry(&mut a, old, |s| !s.shown);
     wait_entry(&mut a, target, |s| s.shown);
     // The window now owns the detached workspace's terminal.
-    echo_and_wait(&mut a, t, "switched");
+    type_reaches(&mut a, &spawner, t, "echo switched\n");
 }
 
 #[test]
 fn switch_to_a_workspace_shown_elsewhere_swaps() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut a, a_term) = attach(&server);
     let (mut b, b_term) = attach(&server);
     let (a_id, b_id) = (shown_id(&a), shown_id(&b));
@@ -120,19 +121,16 @@ fn switch_to_a_workspace_shown_elsewhere_swaps() {
 
     // `a` gave its terminal away: its input there is refused.
     a.type_str(a_term, "echo source-$((40+2))\n");
-    echo_and_wait(&mut a, b_term, "kept");
-    // Sent after that, so the shell would have printed the source's line first.
-    echo_and_wait(&mut b, a_term, "claimer");
-    assert!(
-        !b.screen_text(a_term).contains("source-42"),
-        "the source typed into a terminal it no longer shows"
-    );
+    type_reaches(&mut a, &spawner, b_term, "echo kept\n");
+    // The router handled the source's line before a's `Synced`: only the
+    // claimer's reaches the terminal.
+    type_reaches(&mut b, &spawner, a_term, "echo claimer\n");
 }
 
 #[test]
 fn switch_to_a_workspace_that_closed_is_ignored() {
-    let server = TestServer::start();
-    let (mut a, a_term) = attach(&server);
+    let (server, _spawner) = TestServer::scripted();
+    let (mut a, _) = attach(&server);
     let (mut b, _) = attach(&server);
     let (a_id, b_id) = (shown_id(&a), shown_id(&b));
     let b_tab = b.workspace.as_ref().expect("b's view").tabs[0].id;
@@ -144,20 +142,19 @@ fn switch_to_a_workspace_that_closed_is_ignored() {
 
     switch(&a, AttachTo::Workspace(b_id));
     switch(&a, AttachTo::Default);
-    echo_and_wait(&mut a, a_term, "after");
-    a.drain_quiet(QUIET);
+    a.sync();
     assert_eq!(shown_id(&a), a_id, "no view change");
     assert!(!a.eof && !a.window_closed);
 }
 
 #[test]
 fn switch_to_new_workspace_starts_one_tab() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut a, a_term) = attach(&server);
     let old = shown_id(&a);
     let (_d, dir) = canonical_tempdir();
     let name = dir.rsplit('/').next().expect("folder name").to_owned();
-    a.type_str(a_term, &format!("cd {dir}\n"));
+    script(&spawner, a_term).set_cwd(Some(dir.clone()));
     a.wait_workspace(|w| w.tabs[0].title == name);
 
     switch(
@@ -173,15 +170,20 @@ fn switch_to_new_workspace_starts_one_tab() {
     wait_entry(&mut a, view.id, |s| s.shown && s.tabs == 1);
     // It starts in the folder of the terminal it was asked for.
     let t = active_terms(&view)[0];
-    a.type_str(t, "pwd\n");
-    a.wait_screen(t, &dir);
+    let started_in = spawner
+        .specs()
+        .into_iter()
+        .rev()
+        .find(|(id, _)| id.get() == t)
+        .and_then(|(_, spec)| spec.cwd);
+    assert_eq!(started_in.as_deref(), Some(dir.as_str()));
 }
 
 /// A new workspace asked for with a name has it, trimmed, from its first
 /// view; a blank name leaves it the generated one.
 #[test]
 fn switch_to_a_named_new_workspace() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut a, _) = attach(&server);
     let old = shown_id(&a);
     switch(
@@ -215,7 +217,7 @@ fn switch_to_a_named_new_workspace() {
 /// workspace of that name.
 #[test]
 fn attach_to_a_named_new_workspace() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let mut c = attach_with(
         &server,
         AttachTo::NewWorkspace {
@@ -229,7 +231,7 @@ fn attach_to_a_named_new_workspace() {
 
 #[test]
 fn move_tab_to_a_workspace_shown_in_another_window() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut a, view) = attach_with_two_tabs(&server);
     let (mut b, _) = attach(&server);
     let b_view = b.workspace.clone().expect("b's view");
@@ -252,7 +254,7 @@ fn move_tab_to_a_workspace_shown_in_another_window() {
 
 #[test]
 fn move_tab_to_new_workspace_in_window_mode_opens_a_window() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut a, view) = attach_with_two_tabs(&server);
     let tab = view.tabs[1].id;
     set_mode(&a, WindowModeView::Window);
@@ -274,9 +276,8 @@ fn move_tab_to_new_workspace_in_window_mode_opens_a_window() {
 
 #[test]
 fn move_tab_in_switcher_mode_leaves_the_destination_detached() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut a, view) = attach_with_two_tabs(&server);
-    let kept = leaves(&view.tabs[0])[0];
     let tab = view.tabs[1].id;
     set_mode(&a, WindowModeView::Switcher);
 
@@ -290,8 +291,7 @@ fn move_tab_in_switcher_mode_leaves_the_destination_detached() {
             .as_ref()
             .is_some_and(|l| l.len() == 2 && l.iter().any(|s| !s.shown && s.tabs == 1))
     });
-    echo_and_wait(&mut a, kept, "stayed");
-    a.drain_quiet(QUIET);
+    a.sync();
     assert!(a.opened.is_empty(), "no OpenWindow: {:?}", a.opened);
     assert_eq!(shown_id(&a), view.id, "no switch");
     assert!(a.notices.is_empty(), "{:?}", a.notices);
@@ -299,7 +299,7 @@ fn move_tab_in_switcher_mode_leaves_the_destination_detached() {
 
 #[test]
 fn move_pane_out_of_a_split() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut a, first) = attach(&server);
     let (target, _) = detached_workspace(&server);
     set_mode(&a, WindowModeView::Switcher);
@@ -312,9 +312,9 @@ fn move_pane_out_of_a_split() {
         .into_iter()
         .find(|t| *t != first)
         .expect("the new pane");
-    // A shell variable proves the same shell runs after the move.
-    a.type_str(moved, "PANE=pane-$((40+2))\n");
-    echo_and_wait(&mut a, moved, "set");
+    // Input after the move reaching the same script proves the same
+    // terminal runs on.
+    type_reaches(&mut a, &spawner, moved, "PANE=pane-$((40+2))\n");
 
     a.send(&ClientMsg::MoveTerminalToWorkspace {
         term: TerminalId::from(moved),
@@ -331,13 +331,12 @@ fn move_pane_out_of_a_split() {
         vec![moved],
         "the moved pane is active"
     );
-    a.type_str(moved, "echo \"$PANE\"\n");
-    a.wait_screen(moved, "\npane-42");
+    type_reaches(&mut a, &spawner, moved, "echo \"$PANE\"\n");
 }
 
 #[test]
 fn move_tab_and_terminal_of_another_window_by_id() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut a, a_view) = attach_with_two_tabs(&server);
     let (mut b, _) = attach_with_two_tabs(&server);
     b.send(&ClientMsg::NewTab { cwd_from: None });
@@ -382,7 +381,7 @@ fn wait_gone(c: &mut TestClient, id: WorkspaceId) {
 
 #[test]
 fn end_workspace_shown_elsewhere_closes_that_window() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut a, _) = attach(&server);
     let (mut b, _) = attach_with_two_tabs(&server);
     let (a_ws, b_ws) = (shown_id(&a), shown_id(&b));
@@ -402,7 +401,7 @@ fn end_workspace_shown_elsewhere_closes_that_window() {
 
 #[test]
 fn end_detached_workspace_closes_no_window() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut a, _) = attach(&server);
     let (d, _) = detached_workspace(&server);
     wait_entry(&mut a, d, |s| !s.shown);
@@ -411,13 +410,13 @@ fn end_detached_workspace_closes_no_window() {
     a.wait_until("its session recorded", |c| {
         c.closed.as_ref().is_some_and(|s| s.len() == 1)
     });
-    a.drain_quiet(QUIET);
+    a.sync();
     assert!(!a.window_closed && !a.eof);
 }
 
 #[test]
 fn end_workspace_in_switcher_mode_keeps_the_window() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut a, _) = attach(&server);
     let own = shown_id(&a);
     let (d, _) = detached_workspace(&server);
@@ -426,14 +425,14 @@ fn end_workspace_in_switcher_mode_keeps_the_window() {
     end(&a, own);
     a.wait_workspace(|w| w.id == d);
     wait_gone(&mut a, own);
-    a.drain_quiet(QUIET);
+    a.sync();
     assert!(!a.window_closed && !a.eof);
     assert_eq!(shown_id(&a), d);
 }
 
 #[test]
 fn end_workspace_in_switcher_mode_without_another_closes_the_window() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut a, _) = attach(&server);
     let own = shown_id(&a);
     let mut keep = attach(&server).0;
@@ -446,7 +445,7 @@ fn end_workspace_in_switcher_mode_without_another_closes_the_window() {
 
 #[test]
 fn end_own_workspace_in_window_mode_closes_the_window() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut a, _) = attach(&server);
     let (mut b, _) = attach(&server);
     let own = shown_id(&a);
@@ -459,22 +458,23 @@ fn end_own_workspace_in_window_mode_closes_the_window() {
 
 #[test]
 fn end_unknown_workspace_does_nothing() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut a, t) = attach(&server);
     end(&a, WorkspaceId::from(9999));
-    echo_and_wait(&mut a, t, "alive");
+    type_reaches(&mut a, &spawner, t, "echo alive\n");
     assert!(!a.window_closed && !a.eof);
 }
 
 #[test]
 fn end_workspace_records_last_folders() {
     let (_d, dir) = canonical_tempdir();
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut a, t) = attach(&server);
     let (mut b, _) = attach(&server);
-    // `/bin/sh` without integration reports no folder: only `/proc` sees it.
-    a.type_str(t, &format!("cd '{dir}'; echo CD-$((1+1))\n"));
-    a.wait_screen(t, "CD-2");
+    // The program reports no folder: only the OS (`TerminalIo::cwd`) sees
+    // it, and an ended terminal reports none, so it is read before the end.
+    script(&spawner, t).set_cwd(Some(dir.clone()));
+    a.sync();
     end(&b, shown_id(&a));
     b.wait_until("the folder recorded", |c| {
         c.closed
@@ -507,7 +507,7 @@ fn is_detached(v: &OverviewView, id: WorkspaceId) -> bool {
 
 #[test]
 fn single_mode_new_workspace_switches_this_window() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut a, _) = attach(&server);
     let old = shown_id(&a);
     set_mode(&a, WindowModeView::Single);
@@ -528,9 +528,8 @@ fn single_mode_new_workspace_switches_this_window() {
 
 #[test]
 fn single_mode_menu_move_tab_to_new_workspace_stays_here() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut a, view) = attach_with_two_tabs(&server);
-    let kept = leaves(&view.tabs[0])[0];
     let tab = view.tabs[1].id;
     set_mode(&a, WindowModeView::Single);
 
@@ -546,8 +545,7 @@ fn single_mode_menu_move_tab_to_new_workspace_stays_here() {
             .as_ref()
             .is_some_and(|l| l.len() == 2 && l.iter().any(|s| !s.shown && s.tabs == 1))
     });
-    echo_and_wait(&mut a, kept, "stayed");
-    a.drain_quiet(QUIET);
+    a.sync();
     assert!(a.opened.is_empty(), "no OpenWindow: {:?}", a.opened);
     assert_eq!(shown_id(&a), view.id, "no switch");
     assert!(a.notices.is_empty(), "{:?}", a.notices);
@@ -555,7 +553,7 @@ fn single_mode_menu_move_tab_to_new_workspace_stays_here() {
 
 #[test]
 fn single_mode_menu_move_pane_to_new_workspace_stays_here() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut a, first) = attach(&server);
     let ws = shown_id(&a);
     set_mode(&a, WindowModeView::Single);
@@ -579,15 +577,14 @@ fn single_mode_menu_move_pane_to_new_workspace_stays_here() {
             .as_ref()
             .is_some_and(|l| l.len() == 2 && l.iter().any(|s| !s.shown && s.tabs == 1))
     });
-    echo_and_wait(&mut a, first, "stayed");
-    a.drain_quiet(QUIET);
+    a.sync();
     assert!(a.opened.is_empty(), "no OpenWindow: {:?}", a.opened);
     assert_eq!(shown_id(&a), ws, "no switch");
 }
 
 #[test]
 fn single_mode_reveal_of_a_detached_terminal_switches_here() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     // Before the detached one: a plain attach takes a detached workspace.
     let (mut a, _) = attach(&server);
     let (d, td) = detached_with_two_tabs(&server);
@@ -604,12 +601,12 @@ fn single_mode_reveal_of_a_detached_terminal_switches_here() {
     flush(&mut a);
     assert!(a.opened.is_empty(), "no OpenWindow: {:?}", a.opened);
     // It owns the terminal now.
-    echo_and_wait(&mut a, td, "revealed");
+    type_reaches(&mut a, &spawner, td, "echo revealed\n");
 }
 
 #[test]
 fn single_mode_tray_open_goes_to_the_last_focused_window() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     // Before the detached one: a plain attach takes a detached workspace.
     let (mut a, _) = attach(&server);
     let (mut b, _) = attach(&server);
@@ -650,7 +647,7 @@ fn single_mode_tray_open_goes_to_the_last_focused_window() {
 
 #[test]
 fn single_mode_tray_reopen_goes_to_the_last_focused_window() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut a, a_view) = attach_with_two_tabs(&server);
     let (mut b, _) = attach(&server);
     let b_ws = shown_id(&b);
@@ -699,7 +696,7 @@ fn single_mode_tray_reopen_goes_to_the_last_focused_window() {
 
 #[test]
 fn single_mode_tray_open_can_go_to_an_empty_window() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (d, td) = detached_with_two_tabs(&server);
     let mut e = attach_with(&server, AttachTo::Overview);
     set_mode(&e, WindowModeView::Single);
@@ -724,7 +721,7 @@ fn single_mode_tray_open_can_go_to_an_empty_window() {
 
 #[test]
 fn single_mode_tray_open_without_a_window_opens_one() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     // A single-mode window came and went: with no window connected, the
     // tray opens one.
     let (mut a, _) = attach(&server);
@@ -745,7 +742,7 @@ fn single_mode_tray_open_without_a_window_opens_one() {
 
 #[test]
 fn end_workspace_in_single_mode_keeps_the_window() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut a, _) = attach(&server);
     let own = shown_id(&a);
     let (d, _) = detached_workspace(&server);

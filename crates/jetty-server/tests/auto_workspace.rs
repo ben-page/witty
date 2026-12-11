@@ -1,12 +1,15 @@
 //! Auto workspace per repo end to end, with a fake context service mapping
 //! two folders to repos `a` and `b`: a window's workspace adopts the repo
 //! its only terminal starts in or enters, a new or reopened tab goes to its
-//! repo's workspace (waiting [`PLACEMENT_WAIT`] at most for the lookup), a
+//! repo's workspace (waiting `Intervals::placement_wait` at most for the lookup), a
 //! terminal that enters another repo offers a move unless it is its
 //! workspace's only terminal, and "Move to *repo* workspace" follows in
-//! switcher mode. With the setting off none of it happens.
+//! switcher mode. With the setting off none of it happens. On scripted
+//! terminals: when the placement wait ends is a router unit test
+//! (`router/workspaces/placement_tests.rs`, `placement_falls_back_after_the_wait`).
 //!
-//! [`PLACEMENT_WAIT`]: the router's 250 ms wait for a new tab's repo.
+//! The fake context service answers on the router's thread, into the inbox a
+//! `Sync` goes through: [`settle`] waits for one round of answers.
 
 #![allow(clippy::expect_used)]
 // Tests fill wire structs from `Default` and set the fields a case needs.
@@ -14,11 +17,11 @@
 mod common;
 
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::sync::Arc;
 
 use common::{
-    Call, ClientOptions, FakeContext, FakeGate, FakeLog, FakeMap, LIVENESS, QUIET, TestClient,
-    TestServer, active_terms, canonical_tempdir, echo_and_wait, leaves, osc7,
+    Call, ClientOptions, FakeContext, FakeGate, FakeLog, FakeMap, LIVENESS, TestClient, TestServer,
+    active_terms, canonical_tempdir, leaves, script,
 };
 use jetty_core::{Branch, ContextKey, GitContext, RepoId, TerminalContext};
 use jetty_protocol::{
@@ -26,12 +29,22 @@ use jetty_protocol::{
     ServerMsg, SplitDir, TerminalId, WindowModeView, WorkspaceId, WorkspaceSummary, WorkspaceView,
     validate_server_msg,
 };
+use jetty_pty::testing::ScriptedSpawner;
 use tempfile::TempDir;
 
-/// The router's placement wait (ADR-0028).
-const PLACEMENT_WAIT: Duration = Duration::from_millis(250);
-/// The latest a fallen-back placement may appear after its `Launch`.
-const PLACEMENT_LATEST: Duration = Duration::from_secs(1);
+/// A program's OSC 7 report of folder `path`.
+fn osc7(path: &str) -> Vec<u8> {
+    format!("\x1b]7;file://localhost{path}\x07").into_bytes()
+}
+
+/// Waits until the router has handled everything `c` sent and the context
+/// answers that caused: the fake answers into the router's inbox while the
+/// router handles a lookup, so an answer to a lookup made before the first
+/// `Sync` is handled before the second.
+fn settle(c: &mut TestClient) {
+    c.sync();
+    c.sync();
+}
 
 /// A git context for the repository named `name` rooted at `root`.
 fn git(root: &str, name: &str, branch: &str) -> TerminalContext {
@@ -54,6 +67,7 @@ fn repo_id(root: &str) -> String {
 /// folder `b` to repo `b`; `c` is in no repository.
 struct Rig {
     server: TestServer,
+    spawner: Arc<ScriptedSpawner>,
     log: FakeLog,
     map: FakeMap,
     gate: FakeGate,
@@ -83,9 +97,10 @@ fn rig_with(answer_probes: bool, hold: bool) -> Rig {
     if hold {
         gate.close();
     }
-    let server = TestServer::start_with_config(move |cfg| cfg.context = Box::new(fake));
+    let (server, spawner) = TestServer::scripted_with(move |cfg| cfg.context = Box::new(fake));
     Rig {
         server,
+        spawner,
         log,
         map,
         gate,
@@ -209,7 +224,7 @@ fn first_window_adopts_its_repo() {
     let rig = rig_with(true, true);
     let (mut c, t) = connect_in(&rig.server, &rig.a);
     set_prefs(&c, WindowModeView::Window, true);
-    echo_and_wait(&mut c, t, "prefs");
+    settle(&mut c);
     let before = c.workspace.clone().expect("view");
     assert_eq!(before.repo, None);
     assert_eq!(repo_of(&before, t), None, "no context yet");
@@ -251,11 +266,11 @@ fn cd_from_outside_any_repo_adopts_the_repo() {
     let rig = rig(true);
     let (mut c, t) = connect_in(&rig.server, &rig.c);
     set_prefs(&c, WindowModeView::Window, true);
-    echo_and_wait(&mut c, t, "prefs");
+    settle(&mut c);
     let before = c.workspace.clone().expect("view");
     assert_eq!(before.repo, None);
 
-    c.type_str(t, &osc7(&rig.a));
+    script(&rig.spawner, t).output(&osc7(&rig.a));
     let a_repo = repo_id(&rig.a);
     let view = c.wait_workspace(|w| w.repo.as_deref() == Some(a_repo.as_str()));
     assert_eq!(view.id, before.id);
@@ -264,8 +279,7 @@ fn cd_from_outside_any_repo_adopts_the_repo() {
     wait_entry(&mut c, view.id, |s| {
         s.name == "a" && s.repo.as_deref() == Some(a_repo.as_str())
     });
-    echo_and_wait(&mut c, t, "adopted");
-    c.drain_quiet(QUIET);
+    settle(&mut c);
     assert!(c.repo_offers.is_empty(), "{:?}", c.repo_offers);
 }
 
@@ -282,12 +296,11 @@ fn lone_terminal_entering_a_repo_with_a_workspace_gets_nothing() {
 
     let (mut c, t) = connect_in(&rig.server, &rig.c);
     set_prefs(&c, WindowModeView::Window, true);
-    echo_and_wait(&mut c, t, "prefs");
+    settle(&mut c);
     let before = c.workspace.clone().expect("view");
-    c.type_str(t, &osc7(&rig.b));
+    script(&rig.spawner, t).output(&osc7(&rig.b));
     c.wait_workspace(|w| repo_of(w, t).as_deref() == Some(b_repo.as_str()));
-    echo_and_wait(&mut c, t, "entered");
-    c.drain_quiet(QUIET);
+    settle(&mut c);
     assert!(c.repo_offers.is_empty(), "{:?}", c.repo_offers);
     let view = c.workspace.clone().expect("view");
     assert_eq!(view.repo, None, "adopted a repo with a workspace");
@@ -303,7 +316,7 @@ fn lone_terminal_entering_another_repo_takes_its_workspace_along() {
     let (mut c, t, before) = adopted_window(&rig, WindowModeView::Window);
     assert_eq!(before.name, "a");
 
-    c.type_str(t, &osc7(&rig.b));
+    script(&rig.spawner, t).output(&osc7(&rig.b));
     let b_repo = repo_id(&rig.b);
     let view = c.wait_workspace(|w| w.repo.as_deref() == Some(b_repo.as_str()));
     assert_eq!(view.id, before.id);
@@ -312,10 +325,9 @@ fn lone_terminal_entering_another_repo_takes_its_workspace_along() {
         s.name == "b" && s.repo.as_deref() == Some(b_repo.as_str())
     });
 
-    c.type_str(t, &osc7(&rig.c));
+    script(&rig.spawner, t).output(&osc7(&rig.c));
     c.wait_workspace(|w| repo_of(w, t).is_none());
-    echo_and_wait(&mut c, t, "left");
-    c.drain_quiet(QUIET);
+    settle(&mut c);
     let view = c.workspace.clone().expect("view");
     assert_eq!(view.repo.as_deref(), Some(b_repo.as_str()));
     assert_eq!(view.name, "b");
@@ -347,7 +359,7 @@ fn long_git_names_reach_the_window_within_the_caps() {
     // An offer for that repo carries the name cut too.
     let (mut d, u, _) = adopted_window(&rig, WindowModeView::Window);
     let pane = split_in(&mut d, u, &rig.a);
-    d.type_str(pane, &osc7(&rig.c));
+    script(&rig.spawner, pane).output(&osc7(&rig.c));
     d.wait_until("an offer", |d| !d.repo_offers.is_empty());
     let (term, repo, repo_name) = d.repo_offers[0].clone();
     assert_eq!((term, repo.as_str()), (pane, c_repo.as_str()));
@@ -361,8 +373,7 @@ fn new_tab_in_the_same_repo_stays() {
     launch_tab_in(&c, &rig.a);
     let after = c.wait_workspace(|w| w.tabs.len() == 2);
     assert_eq!(after.id, view.id);
-    echo_and_wait(&mut c, leaves(&after.tabs[1])[0], "placed");
-    c.drain_quiet(QUIET);
+    settle(&mut c);
     assert_eq!(
         c.workspaces.as_ref().map(Vec::len),
         Some(1),
@@ -399,7 +410,7 @@ fn new_tab_in_a_terminals_folder_with_known_context_is_placed_at_once() {
     let (mut c, t, view) = adopted_window(&rig, WindowModeView::Switcher);
     split_in(&mut c, t, &rig.a);
     let b_repo = repo_id(&rig.b);
-    c.type_str(t, &osc7(&rig.b));
+    script(&rig.spawner, t).output(&osc7(&rig.b));
     c.wait_workspace(|w| repo_of(w, t).as_deref() == Some(b_repo.as_str()));
 
     let mut spec = LaunchSpec::default();
@@ -422,7 +433,7 @@ fn new_tab_in_a_terminals_folder_with_known_context_is_placed_at_once() {
 #[test]
 fn new_tab_in_window_mode_opens_a_window_for_a_new_repo_workspace() {
     let rig = rig(true);
-    let (mut c, t, view) = adopted_window(&rig, WindowModeView::Window);
+    let (mut c, _t, view) = adopted_window(&rig, WindowModeView::Window);
     launch_tab_in(&c, &rig.b);
     c.wait_until("OpenWindow", |c| !c.opened.is_empty());
     assert_eq!(c.opened.len(), 1);
@@ -433,7 +444,7 @@ fn new_tab_in_window_mode_opens_a_window_for_a_new_repo_workspace() {
     assert_eq!(listed.repo.as_deref(), Some(repo_id(&rig.b).as_str()));
     assert!(!listed.shown);
     assert_eq!(listed.tabs, 1);
-    echo_and_wait(&mut c, t, "stayed");
+    settle(&mut c);
     assert_eq!(c.workspace.as_ref().map(|w| w.tabs.len()), Some(1));
 }
 
@@ -444,40 +455,13 @@ fn new_tab_outside_any_repo_stays_in_the_current_workspace() {
     launch_tab_in(&c, &rig.c);
     let after = c.wait_workspace(|w| w.tabs.len() == 2);
     assert_eq!(after.id, view.id);
-    echo_and_wait(&mut c, leaves(&after.tabs[1])[0], "placed");
-    c.drain_quiet(QUIET);
+    settle(&mut c);
     assert_eq!(
         c.workspaces.as_ref().map(Vec::len),
         Some(1),
         "no new workspace"
     );
     assert!(c.opened.is_empty() && c.notices.is_empty());
-}
-
-/// The upper bound does not catch a missing placement deadline in the
-/// router's wake time: the 500 ms busy poll also wakes it within the bound.
-#[test]
-fn placement_falls_back_after_the_wait() {
-    let rig = rig(false);
-    let (mut c, _t, view) = adopted_window(&rig, WindowModeView::Window);
-    let sent = Instant::now();
-    launch_tab_in(&c, &rig.b);
-    let got = c.wait_for("the placed tab", |c, _| {
-        c.workspace.as_ref().is_some_and(|w| w.tabs.len() == 2)
-    });
-    let took = got.at.duration_since(sent);
-    assert!(
-        (PLACEMENT_WAIT..PLACEMENT_LATEST).contains(&took),
-        "placed after {took:?}"
-    );
-    assert_eq!(c.workspace.as_ref().map(|w| w.id), Some(view.id));
-    let probed = rig
-        .log
-        .calls()
-        .iter()
-        .any(|call| matches!(call, Call::Locate(ContextKey::Probe(_), p) if *p == rig.b));
-    assert!(probed, "no probe for the folder: {:?}", rig.log.calls());
-    assert!(c.opened.is_empty(), "no OpenWindow: {:?}", c.opened);
 }
 
 #[test]
@@ -497,7 +481,7 @@ fn fallback_placement_does_not_pull_the_window_back() {
     let other = c.wait_workspace(|w| w.id != view.id && !w.tabs.is_empty());
     // A pull back would be queued with the list that names the placed tab.
     wait_entry(&mut c, view.id, |s| !s.shown && s.tabs == 2);
-    c.drain_quiet(QUIET);
+    settle(&mut c);
     assert_eq!(
         c.workspace.as_ref().map(|w| w.id),
         Some(other.id),
@@ -577,25 +561,25 @@ fn cd_into_another_repo_sends_one_offer() {
     // A second terminal, so `t` is not alone in its workspace and can move.
     split_in(&mut c, t, &rig.a);
 
-    c.type_str(t, &osc7(&rig.b));
+    script(&rig.spawner, t).output(&osc7(&rig.b));
     c.wait_until("an offer", |c| !c.repo_offers.is_empty());
     assert_eq!(c.repo_offers, vec![(t, b_repo.clone(), "b".to_owned())]);
 
     // A branch change in the same repo offers nothing.
     rig.map.insert(&rig.b, git(&rig.b, "b", "topic"));
-    c.type_str(t, "printf '\\033]133;A\\007'\n");
+    script(&rig.spawner, t).output(b"\x1b]133;A\x07");
     c.wait_workspace(|w| {
         branch_of(w, t) == Some(BranchView::Named(jetty_protocol::WireName::cut("topic")))
     });
 
     // Back into the workspace's own repo: nothing to offer.
-    c.type_str(t, &osc7(&rig.a));
+    script(&rig.spawner, t).output(&osc7(&rig.a));
     c.wait_workspace(|w| repo_of(w, t).as_deref() == Some(a_repo.as_str()));
 
     // Into `b` again: the repo changed again.
-    c.type_str(t, &osc7(&rig.b));
+    script(&rig.spawner, t).output(&osc7(&rig.b));
     c.wait_until("a second offer", |c| c.repo_offers.len() >= 2);
-    c.drain_quiet(QUIET);
+    settle(&mut c);
     assert_eq!(
         c.repo_offers,
         vec![
@@ -649,13 +633,10 @@ fn auto_off_never_places_or_offers() {
     launch_tab_in(&c, &rig.b);
     let after = c.wait_workspace(|w| w.tabs.len() == 2);
     assert_eq!(after.id, first.id);
-    // The new tab is active: only its terminal's screen is sent.
-    let shown = leaves(&after.tabs[1])[0];
 
-    c.type_str(t, &osc7(&rig.b));
+    script(&rig.spawner, t).output(&osc7(&rig.b));
     c.wait_workspace(|w| repo_of(w, t).as_deref() == Some(b_repo.as_str()));
-    echo_and_wait(&mut c, shown, "after");
-    c.drain_quiet(QUIET);
+    settle(&mut c);
     assert!(c.repo_offers.is_empty(), "{:?}", c.repo_offers);
     let view = c.workspace.clone().expect("view");
     assert_eq!(view.repo, None, "no adoption");

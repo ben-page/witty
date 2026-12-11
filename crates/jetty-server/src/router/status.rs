@@ -447,7 +447,7 @@ mod tests {
     use jetty_core::{Layout, ReportState, SplitDir, StatusReport, TabId, UnixSeconds, WindowId};
     use jetty_protocol::AttentionView;
 
-    use crate::router::test_support::router;
+    use crate::router::test_support::{RouterHarness, router};
 
     /// A router whose window `w` holds a workspace with `n` terminals (one
     /// per tab), each registered on the status board.
@@ -581,6 +581,47 @@ mod tests {
         }
         assert_eq!(changes, 1);
         assert_eq!(board.status(t), Status::NewOutput);
+    }
+
+    /// A program reports Working, then exits: the shell is back in front.
+    /// The poll that first sees the shell drops Working, and a turn before
+    /// that poll, however late, does not (moved from `tests/status.rs`,
+    /// where it waited for real polls on a real shell).
+    #[test]
+    fn program_exit_drops_working() {
+        let mut h = RouterHarness::new(crate::router::test_support::config());
+        h.attach(1, jetty_protocol::AttachTo::Default);
+        let t = h.r.clients[&WindowId::from(1)].terms[0];
+        let poll = h.r.intervals.busy_poll;
+        let ms = |d: Duration| u64::try_from(d.as_millis()).expect("a poll in range");
+        let shell = h.r.terms[&t].shell_pid();
+        let program = h.terminal(t);
+        program.set_foreground(Some(shell + 1));
+        program.output(b"\x1b]7501;state=working\x1b\\");
+        h.tick(RouterHarness::at(ms(poll)));
+        assert_eq!(
+            h.r.status.status(t),
+            Status::Working,
+            "the program's report"
+        );
+
+        // The program exits just after that poll: the next one is due a
+        // whole interval later.
+        program.set_foreground(Some(shell));
+        h.tick(RouterHarness::at(ms(2 * poll) - 1));
+        assert_eq!(
+            h.r.status.status(t),
+            Status::Working,
+            "dropped before the poll saw the shell"
+        );
+        let _ = h.sent(1);
+        h.tick(RouterHarness::at(ms(2 * poll)));
+        assert_eq!(h.r.status.status(t), Status::Idle, "the poll saw the shell");
+        let idle = h.sent(1).iter().any(|m| {
+            matches!(m, jetty_protocol::ServerMsg::Workspace(v)
+                if v.tabs[0].status == jetty_protocol::StatusView::Idle)
+        });
+        assert!(idle, "the window was not sent the Idle tab");
     }
 
     #[test]
