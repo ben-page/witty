@@ -124,6 +124,7 @@ const COLLECT_FLOOR: usize = 1 << 16;
 /// ids are reused afterwards: read a cell's style while holding the terminal and never keep a [`StyleId`] across
 /// feeds.
 #[derive(Debug)]
+#[cfg_attr(test, derive(Clone))]
 pub struct Styles {
     slots: Vec<Style>,
     index: BTreeMap<Style, StyleId>,

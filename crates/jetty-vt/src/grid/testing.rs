@@ -1,7 +1,11 @@
 //! Builders, readers and an invariant checker for grid tests.
 
+use std::sync::Arc;
+
 use crate::config::Size;
-use crate::grid::{Cell, CellKind, Grid, Row, StyleId};
+use crate::grid::{
+    Cell, CellKind, ColumnResize, Grid, GridCursor, MarkKinds, Point, Row, StyleId, Styles,
+};
 
 /// Builds one row of `cols` cells from `text`: `中` is a wide cell and its spacer, a final `>` writes a leading
 /// spacer in the last column, a combining mark attaches to the cell before it, and a trailing `+` makes the row wrap.
@@ -126,6 +130,91 @@ pub(crate) fn check_invariants_of(grid: &Grid, name: &str) {
     for (i, row) in grid.rows().iter().enumerate() {
         check_pairs(row, &format!("{name}: live row {i}"));
     }
+}
+
+/// Reflows copies of `grid` to `cols` columns with the cursor at `cursor`, by [`Grid::resize_cols`], which moves a
+/// line that fits unchanged, and by the full rewrap, which rewrites every row; panics, naming `case`, where the two
+/// differ: a row's cells, wrap flag, shell marks, exit status, folder or zero-width text, a held row's start, the live start,
+/// the cursor, or [`Grid::position_at`] of any point. The moving reflow interns its leading spacers' styles in
+/// `styles`, as a resize does, and the full rewrap in a copy of it. Returns the grid the moving reflow left and its
+/// cursor.
+pub(crate) fn check_reflow_against_full_rewrap(
+    grid: &Grid,
+    styles: &mut Styles,
+    cols: u16,
+    cursor: GridCursor,
+    case: &str,
+) -> (Grid, GridCursor) {
+    let mut full_styles = styles.clone();
+    let mut moving = grid.clone();
+    let moved = moving.resize_cols(cols, ColumnResize::Reflow, cursor, styles);
+    let mut full = grid.clone();
+    let rewrapped = full.reflow_cols_rewrapping_all(cols, cursor, &mut full_styles);
+    let to = format!("{case}, reflowed to {cols}");
+    assert_eq!(moved, rewrapped, "{to}: the cursor differs");
+    let (history, oracle) = (moving.history(), full.history());
+    assert_eq!(history.len(), oracle.len(), "{to}: history lengths differ");
+    for (i, (row, expected)) in history.iter().zip(oracle.iter()).enumerate() {
+        assert_eq!(
+            row_parts(row),
+            row_parts(expected),
+            "{to}: history row {i} differs"
+        );
+        assert_eq!(
+            history.row_start(i),
+            oracle.row_start(i),
+            "{to}: history row {i} starts elsewhere"
+        );
+    }
+    assert_eq!(
+        history.live_start(),
+        oracle.live_start(),
+        "{to}: the live start differs"
+    );
+    assert_eq!(moving.size(), full.size(), "{to}: sizes differ");
+    for (i, (row, expected)) in moving.rows().iter().zip(full.rows()).enumerate() {
+        assert_eq!(
+            row_parts(row),
+            row_parts(expected),
+            "{to}: live row {i} differs"
+        );
+    }
+    let held = i64::try_from(history.len()).unwrap_or(i64::MAX);
+    for row in -held..i64::from(moving.size().rows()) {
+        for col in 0..=cols {
+            let point = Point { row, col };
+            assert_eq!(
+                moving.position_at(point),
+                full.position_at(point),
+                "{to}: the position at {point:?} differs"
+            );
+        }
+    }
+    check_invariants_of(&moving, &to);
+    (moving, moved)
+}
+
+/// Everything a reflow writes into a row: its cells, wrap flag, shell marks, exit status, folder and each cell's
+/// zero-width text.
+type RowParts = (
+    Vec<Cell>,
+    bool,
+    MarkKinds,
+    Option<i32>,
+    Option<Arc<[u8]>>,
+    Vec<String>,
+);
+
+fn row_parts(row: &Row) -> RowParts {
+    let zero_width = (0..row.len()).map(|col| row.zero_width(col).to_owned());
+    (
+        row.cells().to_vec(),
+        row.wraps(),
+        row.marks(),
+        row.exit_status(),
+        row.cwd().cloned(),
+        zero_width.collect(),
+    )
 }
 
 fn check_pairs(row: &Row, which: &str) {

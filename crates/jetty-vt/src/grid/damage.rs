@@ -14,6 +14,7 @@ pub struct DamageReport {
 
 /// A bit per row, plus a flag for "everything".
 #[derive(Debug)]
+#[cfg_attr(test, derive(Clone))]
 pub(crate) struct Damage {
     bits: Vec<u64>,
     rows: u16,

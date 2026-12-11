@@ -29,6 +29,7 @@ pub(in crate::grid) enum HistoryHit {
 /// number is derived from the start of live row 0 and the wrap flags above it, so it can change when a flag does
 /// (#314 tracks a line id on live rows).
 #[derive(Debug)]
+#[cfg_attr(test, derive(Clone))]
 pub struct History {
     rows: VecDeque<Row>,
     cap: usize,

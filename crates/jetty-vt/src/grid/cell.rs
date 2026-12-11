@@ -103,6 +103,20 @@ impl Cell {
         Self { word, ..self }
     }
 
+    /// The bits in which the cell differs from `other`: zero exactly when the two are equal. A scan of many cells can
+    /// fold it without a branch per cell.
+    #[must_use]
+    pub(crate) fn difference(self, other: Self) -> u32 {
+        (self.word ^ other.word) | (self.style.0 ^ other.style.0)
+    }
+
+    /// The cell's [`CellKind`] as bits: zero exactly for a narrow cell. A scan of many cells can fold it without a
+    /// branch per cell.
+    #[must_use]
+    pub(crate) fn kind_bits(self) -> u32 {
+        self.word & KIND_MASK
+    }
+
     #[must_use]
     pub(crate) fn with_kind(self, kind: CellKind) -> Self {
         Self {

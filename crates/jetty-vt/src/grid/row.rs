@@ -24,6 +24,7 @@ flags! {
 
 /// Rarely used row data, allocated only while some exists.
 #[derive(Debug, Default)]
+#[cfg_attr(test, derive(Clone))]
 struct Extras {
     exit_status: Option<i32>,
     /// The raw OSC 7 payload that was current at the row's last shell mark.
@@ -40,6 +41,7 @@ impl Extras {
 
 /// One line of the screen or of history.
 #[derive(Debug)]
+#[cfg_attr(test, derive(Clone))]
 pub struct Row {
     cells: Vec<Cell>,
     wraps: bool,
@@ -154,6 +156,13 @@ impl Row {
     pub(crate) fn set_tab_start(&mut self, col: usize) {
         if let Some(cell) = self.cells.get_mut(col) {
             *cell = cell.with_tab_start(true);
+        }
+    }
+
+    /// Clears the tab-start bit of every cell, as rewriting each cell would.
+    pub(in crate::grid) fn clear_tab_starts(&mut self) {
+        for cell in &mut self.cells {
+            *cell = cell.with_tab_start(false);
         }
     }
 

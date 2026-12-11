@@ -20,12 +20,16 @@ struct Metadata {
     cwd: Option<Arc<[u8]>>,
 }
 
-/// Rewraps rows fed in order, reusing the buffers of rows it has consumed before allocating new ones.
+/// Rewraps rows fed in order, reusing the buffers of rows it has consumed before allocating new ones. A row that is a
+/// whole line and fits the new width ([`fits_unchanged`]) is moved as it is, since rewrapping it would rewrite the same
+/// cells.
 pub(super) struct Rewrapper<'s> {
     /// Where a leading spacer's style is interned.
     styles: &'s mut Styles,
     cols: usize,
     first: LineOffset,
+    /// Whether a row that fits unchanged is moved instead of rewritten; off only for the full rewrap tests compare with.
+    move_fitting: bool,
     rows: Vec<Row>,
     starts: Vec<LineOffset>,
     spare: Vec<Row>,
@@ -44,12 +48,23 @@ impl<'s> Rewrapper<'s> {
             styles,
             cols: usize::from(cols),
             first,
+            move_fitting: true,
             rows: Vec::new(),
             starts: Vec::new(),
             spare: Vec::new(),
             fill: 0,
             continuing: false,
             pending: None,
+        }
+    }
+
+    /// A rewrapper that rewrites every row, the reflow as it was before rows that fit were moved: the oracle a moving
+    /// reflow is compared with.
+    #[cfg(test)]
+    pub(super) fn rewrapping_all(cols: u16, first: LineOffset, styles: &'s mut Styles) -> Self {
+        Self {
+            move_fitting: false,
+            ..Self::new(cols, first, styles)
         }
     }
 
@@ -60,6 +75,13 @@ impl<'s> Rewrapper<'s> {
 
     /// Consumes the next input row.
     pub(super) fn push(&mut self, row: Row) {
+        if !self.continuing
+            && self.move_fitting
+            && let Some(fit) = fits_unchanged(&row, self.cols)
+        {
+            self.place(row, fit);
+            return;
+        }
         if !self.continuing {
             self.open_row();
         }
@@ -162,15 +184,82 @@ impl<'s> Rewrapper<'s> {
     }
 
     fn open_row(&mut self) {
-        let start = match (self.starts.last(), self.rows.last()) {
-            (Some(&start), Some(row)) => start.after(row),
-            _ => self.first,
-        };
+        let start = self.next_start();
         let row = take_row(&mut self.spare, self.cols);
         self.rows.push(row);
         self.starts.push(start);
         self.fill = 0;
     }
+
+    /// Moves in a row that [`fits_unchanged`] as the next output row, made `cols` wide. The cells a rewrap writes go
+    /// through [`Row::put`], which clears a tab-start bit, so the row's bits are cleared too. The next row opens a
+    /// new one, as a row that does not wrap leaves nothing to continue, so `fill` is not read before it is reset.
+    fn place(&mut self, mut row: Row, fit: Fit) {
+        let start = self.next_start();
+        row.resize(self.cols, Cell::BLANK);
+        if fit.tab_starts {
+            row.clear_tab_starts();
+        }
+        self.rows.push(row);
+        self.starts.push(start);
+        self.continuing = false;
+    }
+
+    /// Where the next output row starts: after the last one, or at `first`.
+    fn next_start(&self) -> LineOffset {
+        match (self.starts.last(), self.rows.last()) {
+            (Some(&start), Some(row)) => start.after(row),
+            _ => self.first,
+        }
+    }
+}
+
+/// A row that [`fits_unchanged`].
+#[derive(Clone, Copy)]
+struct Fit {
+    /// Whether a cell has its tab-start bit, which a rewrap would clear.
+    tab_starts: bool,
+}
+
+/// Whether rewrapping `row` alone, as a whole line, into rows `cols` wide gives one row holding its cells (less their
+/// tab-start bits): it does not wrap, nothing at or past `cols` is text ([`Row::reflow_len`]), and every wide
+/// character is a head and the spacer [`Rewrapper::put_wide`] writes for it. A row without its line's start (the
+/// oldest held row, after eviction) counts as a whole line: a rewrap starts there too. A blank with a zero-width mark
+/// is a narrow cell like any other; the row keeps its marks (the cell bit says whether it has any, as `Row` keeps
+/// them in step), its shell marks, its exit status and its folder, as the rewrap's single output row would.
+fn fits_unchanged(row: &Row, cols: usize) -> Option<Fit> {
+    if row.wraps() {
+        return None;
+    }
+    let cells = row.cells();
+    let (kept, cut) = cells.split_at(cols.min(cells.len()));
+    // Folds, not early exits, so that both scans vectorize: most rows pass them, and each cell is read once.
+    let text_cut = cut
+        .iter()
+        .fold(0, |bits, cell| bits | cell.difference(Cell::BLANK));
+    let (kinds, tab_starts) = kept.iter().fold((0, false), |(kinds, tabs), cell| {
+        (kinds | cell.kind_bits(), tabs | cell.is_tab_start())
+    });
+    (text_cut == 0 && (kinds == 0 || pairs_as_written(kept))).then_some(Fit { tab_starts })
+}
+
+/// Whether every wide character in `cells` is followed by the spacer [`Rewrapper::put_wide`] writes for it (a blank
+/// spacer in its style, with no zero-width marks; a tab-start bit is cleared anyway), and no other spacer is there.
+fn pairs_as_written(cells: &[Cell]) -> bool {
+    let mut cells = cells.iter();
+    while let Some(&cell) = cells.next() {
+        match cell.kind() {
+            CellKind::Narrow => {}
+            CellKind::Wide => {
+                let written = Cell::new(' ', cell.style()).with_kind(CellKind::Spacer);
+                if cells.next().map(|spacer| spacer.with_tab_start(false)) != Some(written) {
+                    return false;
+                }
+            }
+            CellKind::Spacer | CellKind::LeadingSpacer => return false,
+        }
+    }
+    true
 }
 
 /// A blank row of `width` cells, reusing a buffer from `spare` when there is one.

@@ -55,6 +55,7 @@ pub struct Point {
 
 /// A screen's rows, its scrollback and which rows changed.
 #[derive(Debug)]
+#[cfg_attr(test, derive(Clone))]
 pub struct Grid {
     rows: Vec<Row>,
     size: Size,

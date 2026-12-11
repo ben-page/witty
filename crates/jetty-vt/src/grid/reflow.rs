@@ -96,17 +96,42 @@ impl Grid {
         styles: &mut Styles,
     ) -> GridCursor {
         let cursor = match how {
-            ColumnResize::Reflow => self.reflow_cols(cols, cursor, styles),
+            ColumnResize::Reflow => self.reflow_cols(cols, cursor, styles, Rewrapper::new),
             ColumnResize::Truncate => self.truncate_cols(cols, cursor),
         };
-        self.size = Size::new(cols, self.size.rows());
-        self.damage.resize(self.size.rows());
+        self.set_cols(cols);
         cursor
     }
 
-    /// Re-splits every soft-wrapped line, scrollback included, at `cols`. The screen keeps the text at its top
+    /// [`resize_cols`](Self::resize_cols) by reflow, rewriting every row, as the reflow did before a row that fits
+    /// the new width was moved: the oracle a moving reflow is compared with.
+    #[cfg(test)]
+    pub(in crate::grid) fn reflow_cols_rewrapping_all(
+        &mut self,
+        cols: u16,
+        cursor: GridCursor,
+        styles: &mut Styles,
+    ) -> GridCursor {
+        let cursor = self.reflow_cols(cols, cursor, styles, Rewrapper::rewrapping_all);
+        self.set_cols(cols);
+        cursor
+    }
+
+    fn set_cols(&mut self, cols: u16) {
+        self.size = Size::new(cols, self.size.rows());
+        self.damage.resize(self.size.rows());
+    }
+
+    /// Re-splits every soft-wrapped line, scrollback included, at `cols`, with the rewrapper `rewrapper` makes; a line
+    /// that is one row and fits `cols` is moved, not rewritten ([`Rewrapper`]). The screen keeps the text at its top
     /// where it can, and the cursor stays on its character. Rows that overflow the screen go to history.
-    fn reflow_cols(&mut self, cols: u16, cursor: GridCursor, styles: &mut Styles) -> GridCursor {
+    fn reflow_cols<'s>(
+        &mut self,
+        cols: u16,
+        cursor: GridCursor,
+        styles: &'s mut Styles,
+        rewrapper: fn(u16, LineOffset, &'s mut Styles) -> Rewrapper<'s>,
+    ) -> GridCursor {
         let rows = usize::from(self.size.rows());
         let used = self.used_rows(cursor.row);
         let top = self.history.live_start();
@@ -123,7 +148,7 @@ impl Grid {
             });
 
         let (first, held) = self.history.take_rows();
-        let mut rewrapper = Rewrapper::new(cols, first, styles);
+        let mut rewrapper = rewrapper(cols, first, styles);
         let mut screen = mem::take(&mut self.rows);
         for row in screen.split_off(used) {
             rewrapper.recycle(row);

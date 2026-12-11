@@ -382,7 +382,11 @@ each soft-wrapped line with `Rewrapper`, carrying a row's shell marks and exit s
 first cell; rebuild `History` from the rows above the screen; relocate the cursor by its offset (one past the last
 column is a pending wrap, beyond it clamps). Placement keeps the old screen-top text on screen with the rest of its
 line, so history rows joined to that line can move onto the screen; scrollback is not otherwise pulled down. In one
-column a wide character becomes two blanks, so no later offset shifts.
+column a wide character becomes two blanks, so no later offset shifts. A line that is one row, does not wrap and has
+no text at or past the new width is moved, not rewritten: the row is cut or padded to the width and loses its
+tab-start bits, which gives exactly the row a rewrite would (each wide character must be its head and the spacer the
+rewrite writes; any other row is rewritten). Tests compare every reflow with the full rewrap
+(`a_skipping_reflow_equals_the_full_rewrap` and each resize of the seeded random test).
 
 **`GridCursor`.** `grid` cannot name `state`, so the cursor crosses the boundary as a `GridCursor` (row, column,
 pending wrap) that `Cursor::grid_cursor` builds and `Cursor::follow_grid` unpacks.

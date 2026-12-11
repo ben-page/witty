@@ -23,6 +23,7 @@ pub(super) struct LineSpan {
 /// newest held line or the one after it. [`skip`](Self::skip) keeps that only when it moves the live start at most to
 /// the line after the newest held one, or when no row is held; `History::start_live_at` asserts the second.
 #[derive(Debug, Default)]
+#[cfg_attr(test, derive(Clone))]
 pub(super) struct LineIndex {
     /// Per held line, the sequence number of its first held row; oldest line first.
     firsts: VecDeque<u64>,
