@@ -83,9 +83,17 @@ Jetty saves the layout of every workspace as it changes: its tabs, their splits 
 folder, title and profile, and the command or agent it was running. It never saves what a terminal showed or its
 scrollback.
 
-- **When the server stops without Quit and End Everything** (it crashed, you logged out or rebooted, or a newer Jetty
-  restarted it with **Restart Now…**), the next server brings every workspace back **detached**, with a fresh shell in
-  each terminal's folder. They wait in the switcher and the [Overview](notifications-and-tray.md#the-overview) like any
+- **When the server crashes on Linux, running programs keep running,** as long as the `jetty-keeper` process that
+  starts the server is installed and still alive. Jetty restarts the server at once (at most 3 times in 10 minutes;
+  after that the next `jetty` starts one), and each program returns to its terminal's place in the saved layout with a
+  blank screen, which a full-screen program redraws. A terminal the saved layout does not name appears in a detached
+  workspace called "Recovered". Without the keeper (not installed, or after the notice "Jetty can no longer keep your
+  terminals through a crash; restart Jetty to restore it."), a crash ends every program as it did before.
+- **Shell integration marks stop working in a terminal taken over after a crash,** until its shell restarts: the
+  terminal keeps running, but Jetty refuses its marks, so its command questions and agent session are not tracked.
+- **When the server stops any other way** (you logged out or rebooted, a newer Jetty restarted it with **Restart
+  Now…**, or it crashed with no keeper), the next server brings every workspace back **detached**, with a fresh shell
+  in each terminal's folder. They wait in the switcher and the [Overview](notifications-and-tray.md#the-overview) like any
   detached workspace, and running `jetty` opens the one you used last.
 - **Nothing runs again on its own.** A terminal that was running a command, or an agent, comes back as a shell holding
   that command: for Claude Code with a known session, the command that resumes it (`claude --resume=…`); otherwise the
