@@ -3,7 +3,8 @@
 Everything in Jetty can be done from the keyboard. There are three ways in: shortcuts, menu mode, and the command
 palette (Ctrl+Shift+P). Every command in the menus is also in the palette, with or without a shortcut, along with a
 Move Pane to Workspace row for each workspace the focused pane can move to. In a window with no workspace (one that
-shows only the Overview), the palette lists only the commands that can run there.
+shows only the Overview), the palette lists only the commands that can run there. In a window with a workspace, a
+command that cannot act now is greyed; it still matches your search, but the arrows and Enter skip it.
 
 ## Menu mode
 
