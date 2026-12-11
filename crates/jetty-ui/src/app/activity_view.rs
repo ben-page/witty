@@ -18,7 +18,7 @@ use egui::{
     Align, Align2, Color32, CornerRadius, FontId, Frame, Galley, Label, Layout, Margin, Rect,
     RichText, Role, ScrollArea, Sense, Stroke, TextStyle, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
-use jetty_config::{PanelSide, SettingChange};
+use jetty_config::PanelSide;
 use jetty_protocol::{EntryStateView, ServerMsg, TerminalId};
 
 use super::{ClientApp, Link};
@@ -223,7 +223,7 @@ impl ClientApp {
     /// Whether `term`'s activity panel is open in this window.
     pub(super) fn activity_panel_open(&self, term: TerminalId) -> bool {
         self.mirror
-            .activity_panel_open(term, self.settings.activity_panel.open_for_agents)
+            .activity_panel_open(term, self.settings.get().activity_panel.open_for_agents)
     }
 
     /// `term`'s activity panel as its menu items show it: open, and whether
@@ -239,10 +239,9 @@ impl ClientApp {
     pub(super) fn toggle_activity_panel(&mut self, term: TerminalId) {
         let chosen = self
             .mirror
-            .toggle_activity_panel(term, self.settings.activity_panel.open_for_agents);
+            .toggle_activity_panel(term, self.settings.get().activity_panel.open_for_agents);
         if let Some(open) = chosen {
-            self.settings.activity_panel.open_for_agents = open;
-            self.save_setting(&SettingChange::ActivityPanelOpen(open));
+            self.settings.set_panel_open_for_agents(open);
         }
     }
 
@@ -256,7 +255,7 @@ impl ClientApp {
         if self.overview.is_some() {
             return None;
         }
-        let side = self.settings.activity_panel.side;
+        let side = self.settings.get().activity_panel.side;
         let searching = self.search.bar().map(|b| b.term);
         let mut picked = None;
         for &PaneRect { term, outer, .. } in self.mirror.tab_panes() {
@@ -309,7 +308,7 @@ impl ClientApp {
             return None;
         }
         let now = unix_ms_now();
-        let side = self.settings.activity_panel.side;
+        let side = self.settings.get().activity_panel.side;
         let covered = self.mirror.scratch_rect();
         let mut picked = None;
         let mut ticking = false;

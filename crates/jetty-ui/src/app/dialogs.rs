@@ -177,7 +177,7 @@ impl ClientApp {
         else {
             return;
         };
-        let now = paste_check::reasons(text.as_str(), kind, bracketed, &self.settings.paste);
+        let now = paste_check::reasons(text.as_str(), kind, bracketed, &self.settings.get().paste);
         if now.iter().any(|r| !reasons.contains(r)) {
             *question = paste_question(kind, &now);
             *reasons = now;
@@ -1427,7 +1427,7 @@ mod tests {
     #[test]
     fn the_repo_toast_takes_no_focus_while_a_dialog_is_open() {
         let mut app = ClientApp::for_test();
-        app.settings.workspaces.auto_per_repo = true;
+        app.settings.get_mut().workspaces.auto_per_repo = true;
         app.offer_repo_move(jetty_protocol::TerminalId::from(1), "jetty".into());
         assert!(app.toasts.visible(std::time::Instant::now()).is_some());
         app.deliver(consent_request("claude-code"));
@@ -1898,7 +1898,7 @@ mod tests {
         let typed = |t: &str| vec![egui::Event::Text(t.into())];
         let asked = |mode: WindowMode| {
             let mut app = with_workspace();
-            app.settings.workspaces.window_mode = mode;
+            app.settings.get_mut().workspaces.window_mode = mode;
             app.mirror.focus(super::super::test_support::term(1));
             app.run(Command::NewWorkspace);
             assert!(
@@ -1916,7 +1916,7 @@ mod tests {
             },
             launch: app
                 .profiles
-                .default_launch(&app.settings)
+                .default_launch(app.settings.get())
                 .expect("within the caps"),
         };
 
@@ -2383,7 +2383,7 @@ mod tests {
         use crate::app::link_worker::LinkWorker;
         use crate::app::test_support::{DesktopCall, FakeDesktop, FakeFiles};
         use crate::command::SwitcherEntry;
-        use jetty_config::{SettingChange, TabPosition, TabStyle};
+        use jetty_config::{SettingValue, TabPosition, TabStyle};
         use jetty_protocol::{LayoutNode, TabId, TabView, WorkspaceId};
 
         // Two tabs (terminals 1 and 2 split, then terminal 3), the keyboard
@@ -2410,8 +2410,8 @@ mod tests {
             .push(Box::new(crate::workspaces::WorkspaceSource));
         let desktop = FakeDesktop::default();
         app.link_worker = LinkWorker::inline(FakeFiles::with(&[]), Arc::new(desktop.clone()));
-        app.tab_style = TabStyle::Wrap;
-        app.tab_position = TabPosition::Top;
+        app.settings.choose_tab_style(TabStyle::Wrap);
+        app.settings.choose_tab_position(TabPosition::Top);
 
         assert_eq!(pick(&mut app, "Keyboard Shortcuts"), None);
         assert!(matches!(app.dialog.as_ref(), Some(Dialog::Shortcuts(_))));
@@ -2425,23 +2425,15 @@ mod tests {
             desktop.calls(),
             [DesktopCall::Url(crate::help::USER_GUIDES_URL.to_owned())]
         );
-        for (name, change) in [
-            (
-                "Tab Style: Scroll",
-                SettingChange::TabStyle(TabStyle::Scroll),
-            ),
-            ("Tab Style: Wrap", SettingChange::TabStyle(TabStyle::Wrap)),
-            (
-                "Tab Position: Bottom",
-                SettingChange::TabPosition(TabPosition::Bottom),
-            ),
-            (
-                "Tab Position: Top",
-                SettingChange::TabPosition(TabPosition::Top),
-            ),
+        for (name, key, value) in [
+            ("Tab Style: Scroll", "tabs.style", "scroll"),
+            ("Tab Style: Wrap", "tabs.style", "wrap"),
+            ("Tab Position: Bottom", "tabs.position", "bottom"),
+            ("Tab Position: Top", "tabs.position", "top"),
         ] {
+            let change = ClientApp::catalogue_edit(key, &SettingValue::Str(value.into()));
             assert_eq!(pick(&mut app, name), None);
-            assert_eq!(app.take_saved(), [change.edit()], "{name}");
+            assert_eq!(app.take_saved(), [change], "{name}");
         }
         let _ = app.take_sent();
         assert_eq!(pick(&mut app, "Close Other Tabs"), None);
@@ -2465,7 +2457,7 @@ mod tests {
         let path = dir.path().join("config.toml");
         app.test_port()
             .attach_file(&path, jetty_config::Settings::default(), Box::new(|| {}));
-        app.font_px = 21.0;
+        app.settings.set_font_px(21.0);
         assert_eq!(pick(&mut app, "Save Font Size as Default"), None);
         app.test_port().close_file(); // flushes the queued write
         let written = std::fs::read_to_string(&path).expect("written");

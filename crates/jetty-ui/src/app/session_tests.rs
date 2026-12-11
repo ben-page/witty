@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use egui::{OutputCommand, pos2};
-use jetty_config::SettingChange;
+use jetty_config::SettingValue;
 use jetty_core::{ClientState, ClientStateStore, StoreError};
 use jetty_protocol::{
     AttachTo, ClientMsg, LayoutNode, MouseKind, MouseMode, PROTO_VERSION, Pos, PosRange,
@@ -395,7 +395,7 @@ fn thumb_of(app: &ClientApp, t: TerminalId) -> egui::Rect {
 
 /// `t`'s activity panel drag handle.
 fn panel_edge_of(app: &ClientApp, t: TerminalId) -> egui::Rect {
-    panel_edge(app.panel_rect(t), app.settings.activity_panel.side)
+    panel_edge(app.panel_rect(t), app.settings.get().activity_panel.side)
 }
 
 /// Whether `sent` holds a message `is` matches.
@@ -413,13 +413,18 @@ fn reconnect_mid_panel_drag() -> Vec<String> {
         app.move_to(pos2(650.0, e.center().y));
     });
     let saved = app.take_saved();
-    if saved != [SettingChange::ActivityPanelWidth(550.0).edit()] {
+    if saved
+        != [ClientApp::catalogue_edit(
+            "activity_panel.width_px",
+            &SettingValue::Float(550.0),
+        )]
+    {
         wrong.push(format!("panel: the dragged width is saved once: {saved:?}"));
     }
     let y = panel_edge_of(&app, term(1)).center().y;
     app.move_to(pos2(500.0, y));
     app.release_at(pos2(500.0, y));
-    let width = app.settings.activity_panel.width_px;
+    let width = app.settings.get().activity_panel.width_px;
     let saved = app.take_saved();
     if (width - 550.0).abs() > f32::EPSILON || !saved.is_empty() {
         wrong.push(format!(

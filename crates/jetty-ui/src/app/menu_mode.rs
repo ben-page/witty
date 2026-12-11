@@ -34,8 +34,8 @@ impl ClientApp {
                 tops: TOP_MENUS,
                 open_entries: &open,
                 bindings: &self.bindings,
-                alt_tap: self.settings.menus.alt_tap,
-                alt_letters: self.settings.menus.alt_letters,
+                alt_tap: self.settings.get().menus.alt_tap,
+                alt_letters: self.settings.get().menus.alt_letters,
                 inside_menu: &inside,
             };
             route_in_menu_mode(&mut nav, &input, std::slice::from_ref(ev))
@@ -82,14 +82,14 @@ impl ClientApp {
             focused: self.mirror.focused(),
             key_target: self.key_target(),
             closed: self.mirror.closed(),
-            tab_style: self.tab_style,
-            tab_position: self.tab_position,
+            tab_style: self.settings.tab_style(),
+            tab_position: self.settings.tab_position(),
             has_selection: self.selection.is_some(),
             active_tab: self.active_tab_id(),
             tabs: ws.map_or(&[], |w| w.tabs.as_slice()),
             has_scratch: ws.is_some_and(|w| w.scratch.is_some()),
             bindings: &self.bindings,
-            profiles: &self.settings.profiles,
+            profiles: &self.settings.get().profiles,
             profile_bindings: &self.profiles.bindings,
             workspaces: &self.workspaces.switcher,
             focused_alone: ws
@@ -103,7 +103,7 @@ impl ClientApp {
                 .focused()
                 .map_or_else(PanelItem::default, |t| self.activity_panel_item(t)),
             has_workspace: self.has_workspace(),
-            window_mode: self.settings.workspaces.window_mode,
+            window_mode: self.settings.get().workspaces.window_mode,
             workspace: ws.map(|w| w.id),
             scratch_has_keys: self.scratch_has_keys(),
         }
@@ -405,7 +405,7 @@ mod tests {
     fn a_click_runs_an_entry_inside_a_submenu() {
         let app = two_tabs();
         let style = index_of(&app, &[TAB], "Tab Style");
-        let (other, label) = if app.tab_style == jetty_config::TabStyle::Wrap {
+        let (other, label) = if app.settings.tab_style() == jetty_config::TabStyle::Wrap {
             (jetty_config::TabStyle::Scroll, "Scroll")
         } else {
             (jetty_config::TabStyle::Wrap, "Wrap")
@@ -414,7 +414,7 @@ mod tests {
         // the top menu's drop-down does not hold it.
         let (mut app, out) = opened_at(&[TAB, style]);
         click(&mut app, entry_at(&out, label));
-        assert_eq!(app.tab_style, other);
+        assert_eq!(app.settings.tab_style(), other);
         assert_eq!(app.menu.mode, MenuBarMode::Off);
     }
 

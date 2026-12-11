@@ -217,7 +217,7 @@ impl ClientApp {
             } => {
                 let launch = match self
                     .profiles
-                    .first_launch(&self.settings, profile.as_deref())
+                    .first_launch(self.settings.get(), profile.as_deref())
                 {
                     Ok(launch) => launch,
                     Err(e) => return self.show_notice(super::not_launched(&e)),
@@ -235,7 +235,7 @@ impl ClientApp {
     /// Whether this window is in single window mode (ADR-0031): nothing opens
     /// a second window.
     pub(super) fn single_window(&self) -> bool {
-        !crate::command::opens_windows(self.settings.workspaces.window_mode)
+        !crate::command::opens_windows(self.settings.get().workspaces.window_mode)
     }
 
     /// New Window: a window on a new workspace whose tab starts in
@@ -579,7 +579,7 @@ mod tests {
     /// A test app in `mode`.
     fn app_in(mode: WindowMode) -> ClientApp {
         let mut app = ClientApp::for_test();
-        app.settings.workspaces.window_mode = mode;
+        app.settings.get_mut().workspaces.window_mode = mode;
         app
     }
 
@@ -596,7 +596,7 @@ mod tests {
         );
         let launch = app
             .profiles
-            .default_launch(&app.settings)
+            .default_launch(app.settings.get())
             .expect("within the caps");
         assert!(launch.is_some());
         assert_eq!(
@@ -657,7 +657,7 @@ mod tests {
     #[test]
     fn single_mode_new_window_keeps_its_folder_and_profile() {
         let mut app = app_in(WindowMode::Single);
-        let name = app.settings.profiles[0].name.clone();
+        let name = app.settings.get().profiles[0].name.clone();
         app.queue_launch(WindowTarget::NewWorkspace {
             cwd_from: Some(TerminalId::from(4)),
             profile: Some(name.clone()),
@@ -665,7 +665,7 @@ mod tests {
         });
         let launch = app
             .profiles
-            .first_launch(&app.settings, Some(&name))
+            .first_launch(app.settings.get(), Some(&name))
             .expect("within the caps");
         assert_eq!(
             app.take_sent(),
@@ -720,7 +720,7 @@ mod tests {
     #[test]
     fn single_mode_new_terminal_window_opens_a_tab() {
         let mut app = app_in(WindowMode::Single);
-        app.settings.new_terminal = jetty_config::NewTerminal::Window;
+        app.settings.get_mut().new_terminal = jetty_config::NewTerminal::Window;
         let t = TerminalId::from(1);
         app.show(split(SplitDir::Right, t, TerminalId::from(2)));
         app.run(Command::NewTab);
@@ -752,7 +752,7 @@ mod tests {
         app.run_action(Action::NewWindow);
         let launch = app
             .profiles
-            .default_launch(&app.settings)
+            .default_launch(app.settings.get())
             .expect("within the caps");
         assert_eq!(
             app.take_sent(),

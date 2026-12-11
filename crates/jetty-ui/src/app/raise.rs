@@ -765,11 +765,11 @@ mod tests {
         let mut app = showing_two_terminals();
         app.hidden_frame(true);
         app.take_sent();
-        let new = edited(&app.settings);
+        let new = edited(app.settings.get());
         app.reload_file(new.clone());
         app.hidden_frame(true);
-        assert_eq!(app.settings, new, "applied");
-        assert_eq!(app.tab_style, jetty_config::TabStyle::Scroll);
+        assert_eq!(*app.settings.get(), new, "applied");
+        assert_eq!(app.settings.tab_style(), jetty_config::TabStyle::Scroll);
         assert_eq!(
             set_prefs(&app.take_sent()),
             [ClientMsg::SetPrefs(crate::workspaces::prefs_of(&new))],
@@ -784,7 +784,7 @@ mod tests {
         let sent = app.take_sent();
         assert_eq!(focus_reports(&sent), [focus_report(1, true)]);
         assert_eq!(set_prefs(&sent).len(), 1, "the first prefs");
-        let new = edited(&app.settings);
+        let new = edited(app.settings.get());
         app.reload_file(new.clone());
         // `logic` then `ui` in one pass, the window losing focus.
         app.shown_frame(false);
@@ -794,7 +794,7 @@ mod tests {
             set_prefs(&sent),
             [ClientMsg::SetPrefs(crate::workspaces::prefs_of(&new))]
         );
-        assert_eq!(app.settings, new);
+        assert_eq!(*app.settings.get(), new);
         assert_eq!(app.test_port().unread(), 0, "the reload is taken");
     }
 
@@ -805,7 +805,10 @@ mod tests {
         app.hidden_frame(true);
         app.take_sent();
         let d = super::super::Dialog::Settings(Box::new(
-            super::super::settings_view::SettingsDialog::new(app.settings.clone(), app.font_px),
+            super::super::settings_view::SettingsDialog::new(
+                app.settings.get().clone(),
+                app.settings.font_px(),
+            ),
         ));
         assert!(app.open_dialog(d));
         let Some(super::super::Dialog::Settings(d)) = app.dialog.as_mut() else {
@@ -816,15 +819,19 @@ mod tests {
             SettingValue::Str("gruvbox-dark".into()),
         );
         app.preview_settings();
-        let new = edited(&app.settings);
+        let new = edited(app.settings.get());
         app.reload_file(new.clone());
         app.hidden_frame(false);
         assert_eq!(
-            app.settings.colors.name(),
+            app.settings.get().colors.name(),
             "gruvbox-dark",
             "still previewed"
         );
-        assert_eq!(app.tab_style, jetty_config::TabStyle::Scroll, "the file's");
+        assert_eq!(
+            app.settings.tab_style(),
+            jetty_config::TabStyle::Scroll,
+            "the file's"
+        );
         assert_eq!(
             set_prefs(&app.take_sent()),
             [ClientMsg::SetPrefs(crate::workspaces::prefs_of(&new))],

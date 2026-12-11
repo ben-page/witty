@@ -75,8 +75,8 @@ fn a_save_reply_after_the_dialog_closed_still_applies() {
         let second = name == "a second dialog";
         let dir = tempfile::tempdir().expect("tempdir");
         let (mut app, path) = saving_app(dir.path(), None);
-        assert_eq!(app.settings.colors.name(), "crisp-dark");
-        let mode = other_window_mode(&app.settings);
+        assert_eq!(app.settings.get().colors.name(), "crisp-dark");
+        let mode = other_window_mode(app.settings.get());
         set(&mut app, "new_terminal", SettingValue::Str("window".into()));
         set(
             &mut app,
@@ -98,15 +98,15 @@ fn a_save_reply_after_the_dialog_closed_still_applies() {
         close(&mut app);
         settings_frame(&mut app);
         assert_ne!(
-            new_terminal.read(&app.settings),
+            new_terminal.read(app.settings.get()),
             SettingValue::Str("window".into()),
             "{name}: not applied before the reply"
         );
         // Closing the dialog that saved puts nothing back: the window never
         // shows the settings from before the Save.
-        assert_ne!(app.settings.colors.name(), "crisp-dark", "{name}");
+        assert_ne!(app.settings.get().colors.name(), "crisp-dark", "{name}");
         if !second {
-            assert_eq!(app.settings.colors.name(), SAVED_SCHEME, "{name}");
+            assert_eq!(app.settings.get().colors.name(), SAVED_SCHEME, "{name}");
         }
         app.take_sent();
         let reads = app.test_port().taken();
@@ -115,16 +115,16 @@ fn a_save_reply_after_the_dialog_closed_still_applies() {
         settings_frame(&mut app);
         let file = read_back(&path);
         assert_eq!(
-            new_terminal.read(&app.settings),
+            new_terminal.read(app.settings.get()),
             SettingValue::Str("window".into()),
             "{name}: the saved value applies"
         );
         assert_eq!(
-            window_mode.read(&app.settings),
+            window_mode.read(app.settings.get()),
             SettingValue::Str(mode.into()),
             "{name}"
         );
-        assert!(app.pending_save.is_none(), "{name}: the reply is taken");
+        assert!(!app.settings.is_saving(), "{name}: the reply is taken");
         // The reply is read from the port exactly once (how often it is
         // applied is not counted: the effects above are what is checked).
         assert_eq!(
@@ -145,7 +145,7 @@ fn a_save_reply_after_the_dialog_closed_still_applies() {
             let d = the_dialog(&mut app);
             assert_eq!(d.draft.base(), &file, "{name}: rebased");
             assert!(d.draft.is_dirty(), "{name}: keeps its edit");
-            assert_eq!(app.settings.colors.name(), "gruvbox-dark", "{name}");
+            assert_eq!(app.settings.get().colors.name(), "gruvbox-dark", "{name}");
             // Closing it unsaved puts back the saved file, not the older
             // settings it opened over.
             cancel_and_discard(&mut app);
@@ -154,11 +154,18 @@ fn a_save_reply_after_the_dialog_closed_still_applies() {
             // No revert and re-apply: the colours never changed.
             assert!(!app.render_changes.colors, "{name}: no flicker");
         }
-        assert_eq!(app.settings, file, "{name}: the window shows the file");
+        assert_eq!(
+            *app.settings.get(),
+            file,
+            "{name}: the window shows the file"
+        );
     }
 }
 
 #[test]
+// Two cases of one duty; the accessors of `WindowSettings` reflowed it past
+// the limit.
+#[allow(clippy::too_many_lines)]
 fn a_failed_save_after_the_dialog_closed_is_not_silent() {
     // A write that fails, from a real writer over a file that does not
     // parse: the window applies the file as read after the failure (which
@@ -166,7 +173,7 @@ fn a_failed_save_after_the_dialog_closed_is_not_silent() {
     // use), and its banner shows that file's error.
     let dir = tempfile::tempdir().expect("tempdir");
     let (mut app, _) = saving_app(dir.path(), Some("[font\n"));
-    app.config_errors = vec!["the file's error".into()];
+    app.settings.set_errors(vec!["the file's error".into()]);
     set(&mut app, "new_terminal", SettingValue::Str("window".into()));
     set(
         &mut app,
@@ -178,7 +185,11 @@ fn a_failed_save_after_the_dialog_closed_is_not_silent() {
     let held = hold_reply(&mut app);
     cancel_saving(&mut app);
     assert_eq!(notice_text(&app), None);
-    assert_eq!(app.settings.colors.name(), SAVED_SCHEME, "still previewed");
+    assert_eq!(
+        app.settings.get().colors.name(),
+        SAVED_SCHEME,
+        "still previewed"
+    );
     release(&mut app, &held);
     settings_frame(&mut app);
     let text = notice_text(&app).expect("a notice");
@@ -186,13 +197,22 @@ fn a_failed_save_after_the_dialog_closed_is_not_silent() {
         text.starts_with("Settings not saved: ") && text.contains("config.toml:"),
         "{text}"
     );
-    assert!(app.pending_save.is_none());
-    assert_eq!(app.settings, Settings::default(), "the file read again");
-    assert_eq!(app.config_errors.len(), 1, "{:?}", app.config_errors);
+    assert!(!app.settings.is_saving());
+    assert_eq!(
+        *app.settings.get(),
+        Settings::default(),
+        "the file read again"
+    );
+    assert_eq!(
+        app.settings.errors().len(),
+        1,
+        "{:?}",
+        app.settings.errors()
+    );
     assert!(
-        app.config_errors[0].contains("config.toml:"),
+        app.settings.errors()[0].contains("config.toml:"),
         "the file's own error: {:?}",
-        app.config_errors
+        app.settings.errors()
     );
 
     // A writer that stopped before it answered, in a zoomed window: the
@@ -202,19 +222,31 @@ fn a_failed_save_after_the_dialog_closed_is_not_silent() {
     open(&mut app);
     set(&mut app, "font.size_px", SettingValue::Float(16.0));
     app.preview_settings();
-    assert_eq!(app.font_px.to_bits(), 16.0f32.to_bits());
-    app.config_errors = vec!["the file's error".into()];
+    assert_eq!(app.settings.font_px().to_bits(), 16.0f32.to_bits());
+    app.settings.set_errors(vec!["the file's error".into()]);
     pending_save(&mut app);
     cancel_saving(&mut app);
-    assert_eq!(app.font_px.to_bits(), 16.0f32.to_bits(), "still previewed");
+    assert_eq!(
+        app.settings.font_px().to_bits(),
+        16.0f32.to_bits(),
+        "still previewed"
+    );
     hang_up(&mut app);
     settings_frame(&mut app);
     assert_eq!(notice_text(&app).as_deref(), Some(super::WRITER_STOPPED));
-    assert!(app.pending_save.is_none());
-    assert_eq!(app.font_px.to_bits(), 20.0f32.to_bits(), "the zoom");
-    assert_eq!(app.settings, Settings::default(), "the base is put back");
+    assert!(!app.settings.is_saving());
     assert_eq!(
-        app.config_errors,
+        app.settings.font_px().to_bits(),
+        20.0f32.to_bits(),
+        "the zoom"
+    );
+    assert_eq!(
+        *app.settings.get(),
+        Settings::default(),
+        "the base is put back"
+    );
+    assert_eq!(
+        app.settings.errors(),
         ["the file's error"],
         "the banner is kept"
     );
@@ -232,8 +264,12 @@ fn a_failed_save_after_the_dialog_closed_is_not_silent() {
     let text = error.to_string();
     tx.send(written(Loaded::new(saved, vec![error])));
     settings_frame(&mut app);
-    assert_eq!(app.tab_style, TabStyle::Scroll, "the rest applies");
-    assert_eq!(app.config_errors, std::slice::from_ref(&text));
+    assert_eq!(
+        app.settings.tab_style(),
+        TabStyle::Scroll,
+        "the rest applies"
+    );
+    assert_eq!(app.settings.errors(), std::slice::from_ref(&text));
     assert_eq!(notice_text(&app), Some(notice::settings_errors(&[text])));
 
     // With a newer dialog open, the failure is the window's notice: the
@@ -260,9 +296,13 @@ fn a_failed_save_after_the_dialog_closed_is_not_silent() {
     assert!(app.dialog.is_open(), "the newer dialog stays");
     assert_eq!(the_dialog(&mut app).error, None);
     assert_eq!(the_dialog(&mut app).draft.base(), &edited_file());
-    assert_eq!(app.settings.colors.name(), "crisp-dark");
-    assert_eq!(app.tab_style, TabStyle::Scroll, "the file read again");
-    assert!(app.pending_save.is_none());
+    assert_eq!(app.settings.get().colors.name(), "crisp-dark");
+    assert_eq!(
+        app.settings.tab_style(),
+        TabStyle::Scroll,
+        "the file read again"
+    );
+    assert!(!app.settings.is_saving());
 }
 
 #[test]
@@ -280,20 +320,20 @@ fn a_failed_save_with_its_dialog_open_applies_nothing() {
     );
     app.preview_settings();
     let tx = pending_save(&mut app);
-    let before = app.settings.clone();
+    let before = app.settings.get().clone();
     let base = the_dialog(&mut app).draft.base().clone();
     assert_ne!(base, edited_file());
     tx.send(failed(write_error(), edited_file()));
     settings_frame(&mut app);
-    assert!(app.pending_save.is_none());
+    assert!(!app.settings.is_saving());
     assert!(app.dialog.is_open(), "the dialog stays");
     let d = the_dialog(&mut app);
     assert!(!d.saving, "Save is enabled again");
     assert_eq!(d.error, Some(write_error().to_string()));
     assert!(d.draft.is_dirty(), "keeps its draft");
     assert_eq!(d.draft.base(), &base, "not rebased");
-    assert_eq!(app.settings, before, "nothing applied");
-    assert_eq!(app.tab_style, TabStyle::Wrap);
+    assert_eq!(*app.settings.get(), before, "nothing applied");
+    assert_eq!(app.settings.tab_style(), TabStyle::Wrap);
 }
 
 /// The file after an outside edit: the default settings with scrolling tabs.
@@ -320,16 +360,20 @@ fn a_failed_save_after_the_dialog_closed_keeps_a_reload_applied_meanwhile() {
     cancel_saving(&mut app);
     app.reload_file(edited_file());
     settings_frame(&mut app);
-    assert_eq!(app.tab_style, TabStyle::Scroll, "the reload applied");
+    assert_eq!(
+        app.settings.tab_style(),
+        TabStyle::Scroll,
+        "the reload applied"
+    );
     tx.send(failed(write_error(), edited_file()));
     settings_frame(&mut app);
-    assert!(app.pending_save.is_none());
+    assert!(!app.settings.is_saving());
     assert_eq!(
         notice_text(&app),
         Some(format!("Settings not saved: {}", write_error()))
     );
-    assert_eq!(app.settings, edited_file(), "the file as it is now");
-    assert_eq!(app.tab_style, TabStyle::Scroll);
+    assert_eq!(*app.settings.get(), edited_file(), "the file as it is now");
+    assert_eq!(app.settings.tab_style(), TabStyle::Scroll);
 }
 
 #[test]
@@ -341,7 +385,7 @@ fn a_failed_save_after_the_dialog_closed_keeps_a_zoom_made_since() {
         open(app);
         set(app, "font.size_px", SettingValue::Float(16.0));
         app.preview_settings();
-        assert_eq!(app.font_px.to_bits(), 16.0f32.to_bits());
+        assert_eq!(app.settings.font_px().to_bits(), 16.0f32.to_bits());
         let tx = pending_save(app);
         cancel_saving(app);
         tx
@@ -352,16 +396,24 @@ fn a_failed_save_after_the_dialog_closed_keeps_a_zoom_made_since() {
     app.set_font_px(18.0);
     tx.send(failed(write_error(), Settings::default()));
     settings_frame(&mut app);
-    assert!(app.pending_save.is_none());
-    assert_eq!(app.font_px.to_bits(), 18.0f32.to_bits(), "the later zoom");
-    assert_eq!(app.settings, Settings::default());
+    assert!(!app.settings.is_saving());
+    assert_eq!(
+        app.settings.font_px().to_bits(),
+        18.0f32.to_bits(),
+        "the later zoom"
+    );
+    assert_eq!(*app.settings.get(), Settings::default());
     // Not zoomed since: the size the dialog opened over comes back.
     let mut app = ClientApp::for_test();
     let tx = start(&mut app);
     tx.send(failed(write_error(), Settings::default()));
     settings_frame(&mut app);
-    assert_eq!(app.font_px.to_bits(), 20.0f32.to_bits(), "the zoom at open");
-    assert_eq!(app.settings, Settings::default());
+    assert_eq!(
+        app.settings.font_px().to_bits(),
+        20.0f32.to_bits(),
+        "the zoom at open"
+    );
+    assert_eq!(*app.settings.get(), Settings::default());
 }
 
 #[test]
@@ -382,8 +434,8 @@ fn a_port_that_cannot_write_says_so() {
         assert_eq!(d.error.as_deref(), Some(super::WRITER_STOPPED), "{attempt}");
         assert!(!d.saving, "{attempt}: Save is enabled again");
         assert!(d.draft.is_dirty(), "{attempt}: the draft is kept");
-        assert!(app.pending_save.is_none(), "{attempt}");
-        assert!(app.settings_port.is_some(), "{attempt}: still held");
+        assert!(!app.settings.is_saving(), "{attempt}");
+        assert!(app.settings.port().is_some(), "{attempt}: still held");
     }
     assert_eq!(app.test_port().take_batches(), Vec::<Vec<_>>::new());
 }

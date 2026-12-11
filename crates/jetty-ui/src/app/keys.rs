@@ -354,7 +354,7 @@ impl ClientApp {
         from: PasteFrom,
     ) {
         let bracketed = self.paste_mode(term, from);
-        match paste_check::check(text, kind, bracketed, &self.settings.paste) {
+        match paste_check::check(text, kind, bracketed, &self.settings.get().paste) {
             Ok(PasteCheck::Send(text)) => self.send_paste(term, kind, text),
             Ok(PasteCheck::Ask { text, reasons }) => {
                 if !self.open_dialog(paste_dialog(term, kind, from, text, reasons)) {
@@ -572,7 +572,7 @@ mod tests {
         ));
         scratch.scratch.focus = true;
         let mut single = showing(tabs(&[1, 2]));
-        single.settings.workspaces.window_mode = WindowMode::Single;
+        single.settings.get_mut().workspaces.window_mode = WindowMode::Single;
         let mut with_closed = showing(tabs(&[1]));
         with_closed.mirror.set_closed(vec![closed(5)]);
         let mut selection = showing(tabs(&[1]));
@@ -790,7 +790,7 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
         // opening a window the keyboard's.
         let app = || {
             let mut app = ClientApp::for_test();
-            app.settings.workspaces.window_mode = WindowMode::Single;
+            app.settings.get_mut().workspaces.window_mode = WindowMode::Single;
             app.show(with_scratch(
                 split(SplitDir::Right, term(1), term(2)),
                 term(99),

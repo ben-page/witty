@@ -69,7 +69,7 @@ impl ClientApp {
     /// reconnect goes on: the server starts the shell if it makes a workspace).
     fn reconnect_launch(&mut self) -> Option<LaunchSpec> {
         self.profiles
-            .default_launch(&self.settings)
+            .default_launch(self.settings.get())
             .unwrap_or_else(|e| {
                 self.show_notice(super::not_launched(&e));
                 None
@@ -343,7 +343,9 @@ impl ClientApp {
     ///
     /// [`Mirror::set_workspace`]: crate::mirror::Mirror::set_workspace
     pub(super) fn set_workspace(&mut self, ws: WorkspaceView) {
-        let change = self.mirror.set_workspace(ws, &self.settings.colors.palette);
+        let change = self
+            .mirror
+            .set_workspace(ws, &self.settings.get().colors.palette);
         self.removed
             .extend(change.gone.iter().map(|&t| ViewKey::Terminal(t)));
         let mirror = &self.mirror;
@@ -377,7 +379,8 @@ impl ClientApp {
     /// Recomputes the tab decorations from the workspace view and the colour
     /// scheme (the scheme changed).
     pub(super) fn refresh_tab_decos(&mut self) {
-        self.mirror.refresh_tab_decos(&self.settings.colors.palette);
+        self.mirror
+            .refresh_tab_decos(&self.settings.get().colors.palette);
     }
 
     /// Marks the terminals in view seen (see [`crate::status::seen_to_send`]):

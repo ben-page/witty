@@ -316,7 +316,7 @@ impl ClientApp {
             editor: self.editor_env.editor.as_deref(),
             desktop_text_app: hover.app.as_ref().map(|a| a.id.as_str()),
         };
-        let setting = editor_setting(&self.settings.links.editor);
+        let setting = editor_setting(&self.settings.get().links.editor);
         Some(plan_open(setting, &env, path, *line, *col))
     }
 
@@ -399,14 +399,14 @@ impl ClientApp {
         let generation = self.links.generation();
         let fresh = self.link_pill.as_ref().is_some_and(|p| {
             p.generation == generation
-                && p.editor == self.settings.links.editor
+                && p.editor == self.settings.get().links.editor
                 && p.colors == self.chrome
         });
         if !fresh {
             let text = self.hover_pill_text(hover);
             self.link_pill = Some(PillCache {
                 generation,
-                editor: self.settings.links.editor.clone(),
+                editor: self.settings.get().links.editor.clone(),
                 colors: self.chrome,
                 job: Arc::new(pill_job(&text, style, &self.chrome)),
             });

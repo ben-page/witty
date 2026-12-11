@@ -2,7 +2,7 @@
 //! `test_support`).
 
 use egui::{PointerButton, Rect, pos2};
-use jetty_config::SettingChange;
+use jetty_config::SettingValue;
 use jetty_protocol::{
     ClientMsg, LayoutNode, MouseKind, MouseMode, OverviewRequest, SplitDir, TabId, TabView,
     TerminalId, WorkspaceView,
@@ -34,7 +34,7 @@ fn grab(app: &ClientApp) -> Rect {
 
 /// `term`'s panel drag handle.
 fn edge(app: &ClientApp, term: TerminalId) -> Rect {
-    panel_edge(app.panel_rect(term), app.settings.activity_panel.side)
+    panel_edge(app.panel_rect(term), app.settings.get().activity_panel.side)
 }
 
 /// `term`'s scrollbar lane.
@@ -233,17 +233,20 @@ fn panel_drag_saves_its_width_once_on_release() {
     app.press_at(e.center());
     app.move_to(pos2(700.0, e.center().y));
     app.move_to(pos2(650.0, e.center().y));
-    assert_eq!(app.settings.activity_panel.width_px, 550.0);
+    assert_eq!(app.settings.get().activity_panel.width_px, 550.0);
     assert_eq!(app.take_saved(), [], "saved during the drag");
     app.release_at(pos2(650.0, e.center().y));
     assert!(app.pointer.panel_drag().is_none());
     assert_eq!(
         app.take_saved(),
-        vec![SettingChange::ActivityPanelWidth(550.0).edit()]
+        vec![ClientApp::catalogue_edit(
+            "activity_panel.width_px",
+            &SettingValue::Float(550.0)
+        )]
     );
     // Over: moving changes nothing more.
     app.move_to(pos2(500.0, e.center().y));
-    assert_eq!(app.settings.activity_panel.width_px, 550.0);
+    assert_eq!(app.settings.get().activity_panel.width_px, 550.0);
     assert_eq!(app.take_saved(), []);
 }
 
@@ -322,7 +325,10 @@ fn drags_end_when(open: fn(&mut ClientApp), close: fn(&mut ClientApp)) {
     assert!(app.pointer.panel_drag().is_none(), "the panel drag goes on");
     assert_eq!(
         app.take_saved(),
-        vec![SettingChange::ActivityPanelWidth(550.0).edit()]
+        vec![ClientApp::catalogue_edit(
+            "activity_panel.width_px",
+            &SettingValue::Float(550.0)
+        )]
     );
     close(&mut app);
     let t = thumb_of(&app, term(1));
@@ -338,7 +344,7 @@ fn drags_end_when(open: fn(&mut ClientApp), close: fn(&mut ClientApp)) {
     close(&mut app);
     app.move_to(t.center() - egui::vec2(0.0, 100.0));
     assert_eq!(app.take_sent(), []);
-    assert_eq!(app.settings.activity_panel.width_px, 550.0);
+    assert_eq!(app.settings.get().activity_panel.width_px, 550.0);
     assert_eq!(app.take_saved(), []);
 }
 
@@ -483,7 +489,10 @@ fn panel_drag_loses_its_terminal(leave: fn(&mut ClientApp) -> TerminalId) {
     assert!(sent.iter().any(|m| is_mouse_move(m, shown)), "{sent:?}");
     assert_eq!(
         app.take_saved(),
-        vec![SettingChange::ActivityPanelWidth(550.0).edit()]
+        vec![ClientApp::catalogue_edit(
+            "activity_panel.width_px",
+            &SettingValue::Float(550.0)
+        )]
     );
     app.release_at(over_2);
     assert_eq!(app.take_saved(), [], "saved twice");
@@ -613,11 +622,14 @@ fn a_lost_release_ends_the_panel_drag_and_saves_once() {
     assert!(app.pointer.panel_drag().is_none(), "the panel drag goes on");
     assert_eq!(
         app.take_saved(),
-        vec![SettingChange::ActivityPanelWidth(550.0).edit()]
+        vec![ClientApp::catalogue_edit(
+            "activity_panel.width_px",
+            &SettingValue::Float(550.0)
+        )]
     );
     app.release_at(pos2(650.0, e.center().y));
     app.move_to(pos2(500.0, e.center().y));
-    assert_eq!(app.settings.activity_panel.width_px, 550.0);
+    assert_eq!(app.settings.get().activity_panel.width_px, 550.0);
     assert_eq!(app.take_saved(), [], "saved twice");
 }
 
@@ -647,7 +659,10 @@ fn a_release_in_the_frame_egui_sees_it_saves_once() {
     app.release_at(pos2(650.0, e.center().y));
     assert_eq!(
         app.take_saved(),
-        vec![SettingChange::ActivityPanelWidth(550.0).edit()]
+        vec![ClientApp::catalogue_edit(
+            "activity_panel.width_px",
+            &SettingValue::Float(550.0)
+        )]
     );
 }
 
@@ -663,7 +678,10 @@ fn losing_focus_ends_a_panel_drag_and_saves_once() {
     assert!(app.pointer.panel_drag().is_none(), "the panel drag goes on");
     assert_eq!(
         app.take_saved(),
-        vec![SettingChange::ActivityPanelWidth(550.0).edit()]
+        vec![ClientApp::catalogue_edit(
+            "activity_panel.width_px",
+            &SettingValue::Float(550.0)
+        )]
     );
     app.take_sent();
     let over_2 = app.pane_rects(term(2)).0.center();
@@ -712,7 +730,10 @@ fn a_move_in_the_frame_of_the_release_still_drags_the_panel() {
     app.feed(vec![egui::Event::PointerMoved(end), release_event(end)]);
     assert_eq!(
         app.take_saved(),
-        vec![SettingChange::ActivityPanelWidth(600.0).edit()]
+        vec![ClientApp::catalogue_edit(
+            "activity_panel.width_px",
+            &SettingValue::Float(600.0)
+        )]
     );
 }
 
@@ -1382,7 +1403,7 @@ fn double_click(app: &mut ClientApp, p: egui::Pos2) {
 fn a_double_click_asks_for_the_word_with_the_configured_word_chars() {
     use jetty_protocol::{Pos, ScreenView, SpanKind};
     let mut app = stacked_with_panel();
-    app.settings.selection.word_chars = "_".to_owned();
+    app.settings.get_mut().selection.word_chars = "_".to_owned();
     let inner = app.pane_rects(term(1)).0;
     double_click(&mut app, pos2(inner.left() + 4.0, inner.top() + 8.0));
     let spans: Vec<_> = app

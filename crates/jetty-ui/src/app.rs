@@ -25,9 +25,9 @@
 //! composition), `menu_mode` (the menu bar
 //! from the keyboard), `commands` (menu and palette
 //! commands), `dialogs` (the modal dialogs), `dialog_slot` (the one owner
-//! of opening and closing them), `dialog_frame` (the frame they share), `help` (the Help menu's dialogs), `persist`
-//! (saving settings), `client_state` (saving the scratch height and the Overview layout), `view_settings` (font size, tab style, tab position, saving the font
-//! size), `pointer` (mouse and wheel), `drags`
+//! of opening and closing them), `dialog_frame` (the frame they share), `help` (the Help menu's dialogs),
+//! `client_state` (saving the scratch height and the Overview layout), `view_settings` (zoom, tab style, tab position, saving the font
+//! size, through `crate::window_settings`), `pointer` (mouse and wheel), `drags`
 //! (separator and activity panel edge drags), `view` (chrome and
 //! panes), `scratch` (the drop-down scratch terminal), `windows` (opening
 //! windows, dragging tabs between them), `workspaces` (the workspace list,
@@ -84,7 +84,6 @@ mod overview;
 mod overview_tests;
 #[cfg(test)]
 mod paste_tests;
-mod persist;
 mod pointer;
 #[cfg(test)]
 mod pointer_tests;
@@ -117,7 +116,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::Receiver;
 use egui::Event;
-use jetty_config::{Action, Chord, Loaded, Settings, TabPosition, TabStyle};
+use jetty_config::{Action, Chord, Loaded, Settings};
 use jetty_core::{ClientState, ClientStateStore};
 use jetty_platform::{Desktop, KeyTap, NoKeyTap};
 use jetty_preview::FileReader;
@@ -144,6 +143,7 @@ use crate::pointer::PointerState;
 use crate::profiles::{ProfileLabel, launch_spec, profile_labels};
 use crate::selection::SelectionState;
 use crate::settings_port::SettingsPort;
+use crate::window_settings::WindowSettings;
 
 /// What a new window shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -563,29 +563,17 @@ pub struct ClientApp {
     /// next frame.
     paint_stamp: Arc<PaintStamp>,
 
-    settings: Settings,
+    /// The settings in effect: the file's values as last read and this
+    /// window's overrides, the port to the file, the settings dialog's
+    /// pending Save and the file's errors.
+    settings: WindowSettings,
     bindings: Vec<(Chord, Action)>,
     /// The shortcut text of the New button's window and split rows.
     new_shortcuts: NewShortcuts,
     /// The profiles' shortcuts and tab bar rows, rebuilt with `bindings`.
     profiles: ProfileState,
-    /// Saves tab bar and font size choices to the config file, and is the
-    /// window's one reader of it, with the watch that reloads it live; `None`
-    /// once the port's thread ended and the window let it go
-    /// (`settings_view::writer_gone`).
-    settings_port: Option<Box<dyn SettingsPort>>,
-    /// The settings dialog's Save, until the writer answers it. The window
-    /// holds it, not the dialog, so a Save applies whatever became of the
-    /// dialog meanwhile (`settings_view::apply_file_reads`).
-    pending_save: Option<settings_view::PendingSave>,
-    /// The last load's errors (at start or on a reload), until a reload has
-    /// none; the settings dialog lists them above its pages.
-    config_errors: Vec<String>,
     /// The config file, which the settings dialog's Open config.toml opens.
     settings_path: PathBuf,
-    tab_style: TabStyle,
-    tab_position: TabPosition,
-    font_px: f32,
     ppp: f32,
     /// Cell size in physical pixels, from the renderer.
     cell_px: (f32, f32),
@@ -807,16 +795,10 @@ impl ClientApp {
             link_press: false,
             link,
             chrome,
-            tab_style: s.tabs.style,
-            tab_position: s.tabs.position,
-            font_px: s.font.size_px,
             bindings,
             new_shortcuts,
-            settings: opts.settings,
+            settings: WindowSettings::new(opts.settings, settings_port),
             profiles,
-            settings_port: Some(settings_port),
-            pending_save: None,
-            config_errors: Vec::new(),
             settings_path: opts.settings_path,
             ppp,
             cell_px,
@@ -888,7 +870,7 @@ impl ClientApp {
     /// reload with errors.
     fn take_startup_errors(&mut self, errors: Vec<String>) {
         self.notice = notice::startup_notice(&errors);
-        self.config_errors = errors;
+        self.settings.set_errors(errors);
     }
 
     /// Shows that the window's first launch was refused at a wire cap (it started the shell instead), after any
@@ -993,11 +975,7 @@ impl ClientApp {
     /// reads in the order they were made (`apply_file_reads`): the last one
     /// applied is the newest file.
     fn reload_settings(&mut self) {
-        let failed = self
-            .settings_port
-            .as_ref()
-            .map_or_else(Vec::new, |p| p.take_errors());
-        for e in failed {
+        for e in self.settings.take_write_errors() {
             self.show_notice(format!("Settings not saved: {e}"));
         }
         self.apply_file_reads();
@@ -1012,7 +990,7 @@ impl ClientApp {
         if !loaded.errors.is_empty() {
             let errors: Vec<String> = loaded.errors.iter().map(ToString::to_string).collect();
             self.show_notice(notice::settings_errors(&errors));
-            self.config_errors = errors;
+            self.settings.set_errors(errors);
         }
     }
 
@@ -1319,8 +1297,8 @@ mod tests {
     /// Settings whose default profile starts in `~/x`, and a home that takes the expanded folder over the wire's
     /// cap: the default launch is refused.
     pub(super) fn refused_default(app: &mut ClientApp) {
-        let i = app.settings.default_profile_index();
-        app.settings.profiles[i].cwd = jetty_config::ProfileCwd::Fixed("~/x".into());
+        let i = app.settings.get().default_profile_index();
+        app.settings.get_mut().profiles[i].cwd = jetty_config::ProfileCwd::Fixed("~/x".into());
         app.profiles.home = Some(format!("/{}", "h".repeat(jetty_protocol::MAX_ARG)));
     }
 
@@ -1328,7 +1306,7 @@ mod tests {
     fn a_refused_first_launch_is_said_once_the_window_is_up() {
         let mut app = ClientApp::for_test();
         refused_default(&mut app);
-        let refused = app.profiles.first_launch(&app.settings, None);
+        let refused = app.profiles.first_launch(app.settings.get(), None);
         let e = refused.clone().expect_err("refused");
         app.note_refused_launch(refused.err().as_ref());
         assert_eq!(

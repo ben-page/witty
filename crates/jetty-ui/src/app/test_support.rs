@@ -64,7 +64,7 @@ use egui::output::IMEOutput;
 use egui::{
     Event, FullOutput, Galley, LayerId, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape, pos2,
 };
-use jetty_config::{FileRead, Loaded, SettingEdit, Settings};
+use jetty_config::{FileRead, Loaded, SettingEdit, SettingValue, Settings};
 use jetty_core::{ClientState, ClientStateStore, StoreError};
 use jetty_platform::{Desktop, DesktopApp, ShellEditor};
 use jetty_preview::{FileFacts, FileHead, FileReader, PreviewError};
@@ -80,6 +80,7 @@ pub(super) use crate::mirror::test_views::{split, term, term_view, with_scratch}
 use crate::new_button::NewShortcuts;
 use crate::settings_port::fake::TestPort;
 use crate::term_view::TermView;
+use crate::window_settings::WindowSettings;
 
 /// The pane area every test app lays out: 1200 × 800 points at the origin.
 pub(super) const AREA: Rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(1200.0, 800.0));
@@ -388,8 +389,8 @@ impl ClientApp {
     /// ([`Self::reload_file`]) and the saves it was given. Panics once the
     /// window let the port go (`writer_gone`): keep a clone first.
     pub(super) fn test_port(&self) -> TestPort {
-        self.settings_port
-            .as_deref()
+        self.settings
+            .port()
             .and_then(|p| (p as &dyn std::any::Any).downcast_ref::<TestPort>())
             .cloned()
             .expect("the test app's settings port")
@@ -436,18 +437,12 @@ impl ClientApp {
             new_shortcuts: NewShortcuts::new(&bindings),
             bindings,
             profiles: ProfileState::load(&settings, None),
-            settings_port: Some(Box::new(TestPort::default())),
-            pending_save: None,
-            config_errors: Vec::new(),
             settings_path: std::path::PathBuf::new(),
-            tab_style: settings.tabs.style,
-            tab_position: settings.tabs.position,
-            font_px: settings.font.size_px,
             ppp: 1.0,
             cell_px: CELL_PX,
             render_changes: RenderChanges::default(),
             transparent: false,
-            settings,
+            settings: WindowSettings::new(settings, Box::new(TestPort::default())),
             mirror: crate::mirror::Mirror::default(),
             activity_galleys: super::activity_view::LayoutCache::default(),
             seqs: Vec::new(),
@@ -944,6 +939,14 @@ impl ClientApp {
             Link::Live(c) => c.peer().map_or_else(Vec::new, |p| p.sent()),
             _ => Vec::new(),
         }
+    }
+
+    /// The edit the settings catalogue makes for `key` set to `value`: what
+    /// a menu or a drag queues for the config file.
+    pub(super) fn catalogue_edit(key: &str, value: &SettingValue) -> SettingEdit {
+        jetty_config::entry(key)
+            .expect("a catalogue key")
+            .edit(value)
     }
 
     /// The settings queued for the config file since the last call.

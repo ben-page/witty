@@ -17,7 +17,8 @@
 //! Overview's rows, actions and outcomes (`overview`), the search bar's
 //! query, matches and requests (`search`), select mode's keyboard
 //! cursor and selection (`select_mode`), the latency trace's update
-//! stamps (`latency`), the window title (`window_title`), a launch's
+//! stamps (`latency`), the window title (`window_title`), the settings in
+//! effect with this window's overrides of them (`window_settings`), a launch's
 //! handoff to the window used most recently in single window mode
 //! (`handoff`, which connects before the window opens), a lost GPU
 //! device closing the window with a failure (`device_loss`), the GPU
@@ -79,6 +80,7 @@ pub mod term_view;
 #[cfg(test)]
 mod test_frame;
 pub mod toast;
+mod window_settings;
 pub mod window_title;
 pub mod workspaces;
 

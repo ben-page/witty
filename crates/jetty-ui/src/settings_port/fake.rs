@@ -73,6 +73,11 @@ struct Shared {
     refuses: AtomicBool,
     /// How many reads the app has taken, fed or the file's.
     taken: AtomicUsize,
+    /// Saves stay pending until [`TestPort::write_saves`] (see
+    /// [`TestPort::hold_saves`]).
+    holds_saves: AtomicBool,
+    /// The keys of the saves held pending.
+    pending: Mutex<Vec<&'static str>>,
 }
 
 /// The port a test app holds. Clones share their state, so the test keeps a
@@ -122,6 +127,19 @@ impl TestPort {
         self.0.refuses.store(true, Ordering::SeqCst);
     }
 
+    /// From now on a key given to `save` is pending until
+    /// [`Self::write_saves`]: the write is queued and not yet done.
+    pub(crate) fn hold_saves(&self) {
+        self.0.holds_saves.store(true, Ordering::SeqCst);
+    }
+
+    /// The held saves are written: none is pending, and saves are no
+    /// longer held.
+    pub(crate) fn write_saves(&self) {
+        self.0.holds_saves.store(false, Ordering::SeqCst);
+        lock(&self.0.pending).clear();
+    }
+
     /// Puts a real file behind the port: saves reach `path`, and its reads
     /// follow the fed ones.
     pub(crate) fn attach_file(
@@ -169,6 +187,9 @@ impl TestPort {
 impl SettingsPort for TestPort {
     fn save(&self, edits: Vec<SettingEdit>) {
         lock(&self.0.saved).extend(edits.iter().cloned());
+        if self.0.holds_saves.load(Ordering::SeqCst) {
+            lock(&self.0.pending).extend(edits.iter().map(|e| e.key));
+        }
         if let Some(f) = lock(&self.0.file).as_ref() {
             f.save(edits);
         }
@@ -198,9 +219,10 @@ impl SettingsPort for TestPort {
     }
 
     fn is_pending(&self, key: &str) -> bool {
-        lock(&self.0.file)
-            .as_ref()
-            .is_some_and(|f| f.is_pending(key))
+        lock(&self.0.pending).contains(&key)
+            || lock(&self.0.file)
+                .as_ref()
+                .is_some_and(|f| f.is_pending(key))
     }
 
     fn take_errors(&self) -> Vec<ConfigError> {

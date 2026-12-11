@@ -259,7 +259,7 @@ fn single_mode_opening_a_detached_workspace_shows_it_here_and_closes() {
     use jetty_config::WindowMode;
     use jetty_protocol::AttachTo;
     let mut app = with_two_cards();
-    app.settings.workspaces.window_mode = WindowMode::Single;
+    app.settings.get_mut().workspaces.window_mode = WindowMode::Single;
     let ov = app.overview.as_mut().expect("open");
     ov.set_window_mode(WindowMode::Single);
     let docs = WorkspaceId::from(99);

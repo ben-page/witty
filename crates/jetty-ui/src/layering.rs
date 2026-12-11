@@ -1004,7 +1004,6 @@ fn assigned_fields(t: &[&str], fields: &[String]) -> BTreeSet<String> {
 const SHARED_FIELDS: &[&str] = &[
     "bindings",
     "client_state",
-    "config_errors",
     "detached",
     "empty",
     "events",
@@ -1020,9 +1019,6 @@ const SHARED_FIELDS: &[&str] = &[
     "resize_mode",
     "scratch",
     "select",
-    "settings",
-    "tab_position",
-    "tab_style",
     "tags",
     "windows",
 ];

@@ -25,7 +25,8 @@ impl ClientApp {
     /// Carries out a command from a menu, the tab bar or a shortcut.
     pub(super) fn run(&mut self, cmd: Command) {
         if !self.has_workspace()
-            && let Some(index) = attach_new_profile(&cmd, self.settings.default_profile_index())
+            && let Some(index) =
+                attach_new_profile(&cmd, self.settings.get().default_profile_index())
         {
             // No workspace here: a new one attaches in place.
             self.attach_new_here(index, None);
@@ -80,8 +81,8 @@ impl ClientApp {
             Command::SelectAll(term) => self.select_all(term),
             Command::Find(term) => self.open_search(term),
             Command::SelectMode(term) => self.enter_select_mode(term),
-            Command::FontBigger => self.set_font_px(self.font_px + 1.0),
-            Command::FontSmaller => self.set_font_px(self.font_px - 1.0),
+            Command::FontBigger => self.set_font_px(self.settings.font_px() + 1.0),
+            Command::FontSmaller => self.set_font_px(self.settings.font_px() - 1.0),
             Command::FontReset => self.reset_font_px(),
             Command::SaveFontSize => self.save_font_size(),
             Command::SetTabStyle(style) => self.set_tab_style(style),
@@ -150,7 +151,7 @@ impl ClientApp {
                 place,
                 cwd_from,
             } => {
-                let index = profile.unwrap_or_else(|| self.settings.default_profile_index());
+                let index = profile.unwrap_or_else(|| self.settings.get().default_profile_index());
                 self.launch(index, cwd_from, place);
             }
             Launch::Split {
@@ -159,12 +160,12 @@ impl ClientApp {
                 cwd_from,
             } => {
                 let spec = split_launch(
-                    &self.settings.profiles,
+                    &self.settings.get().profiles,
                     profile_of(self.mirror.workspace(), term),
-                    self.settings.default_profile_index(),
+                    self.settings.get().default_profile_index(),
                     cwd_from,
                     self.profiles.home.as_deref(),
-                    self.settings.shell_integration.enabled,
+                    self.settings.get().shell_integration.enabled,
                 );
                 let place = LaunchPlace::Split { term, dir };
                 match spec {
@@ -181,14 +182,14 @@ impl ClientApp {
     /// Starts the profile at `index` at `place`; a `Current` folder is
     /// `cwd_from`'s. An index the settings no longer have does nothing.
     fn launch(&mut self, index: usize, cwd_from: Option<TerminalId>, place: LaunchPlace) {
-        let Some(profile) = self.settings.profiles.get(index) else {
+        let Some(profile) = self.settings.get().profiles.get(index) else {
             return;
         };
         match launch_spec(
             profile,
             cwd_from,
             self.profiles.home.as_deref(),
-            self.settings.shell_integration.enabled,
+            self.settings.get().shell_integration.enabled,
         ) {
             Ok(spec) => self.send(ClientMsg::Launch { spec, place }),
             Err(e) => self.show_notice(format!("Not launched: {e}")),
@@ -212,9 +213,9 @@ impl ClientApp {
         };
         let (launch, missing) = match reopen_launch(
             &s,
-            &self.settings.profiles,
+            &self.settings.get().profiles,
             self.profiles.home.as_deref(),
-            self.settings.shell_integration.enabled,
+            self.settings.get().shell_integration.enabled,
         ) {
             Ok(launch) => (launch, None),
             Err(ReopenError::Missing(name)) => (None, Some(name)),
@@ -339,7 +340,8 @@ impl ClientApp {
     /// ([`SelectionState::span_requested`](crate::selection::SelectionState::span_requested)).
     pub(super) fn request_span(&mut self, term: TerminalId, at: Pos) {
         // The config keeps `word_chars` within the wire's cap.
-        let word_chars = match WireText::try_new(self.settings.selection.word_chars.as_str()) {
+        let word_chars = match WireText::try_new(self.settings.get().selection.word_chars.as_str())
+        {
             Ok(word_chars) => word_chars,
             Err(e) => {
                 self.show_notice(format!("Not selected: {e}"));
@@ -730,7 +732,7 @@ mod tests {
         let Some(Dialog::Settings(d)) = app.dialog.as_mut() else {
             panic!("the settings dialog opens");
         };
-        assert_eq!(d.draft.base(), &app.settings);
+        assert_eq!(d.draft.base(), app.settings.get());
         assert!(!d.draft.is_dirty());
         assert_eq!(d.opened_font_px.to_bits(), 20.0f32.to_bits());
         assert_eq!(d.category, jetty_config::Category::Appearance);

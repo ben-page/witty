@@ -53,7 +53,7 @@ impl ClientApp {
         let view = self
             .mirror
             .term(mode.term)
-            .map(|v| mark_view(v, &self.settings.selection.word_chars));
+            .map(|v| mark_view(v, &self.settings.get().selection.word_chars));
         if select_mode_ends(
             mode,
             self.key_target(),
@@ -81,7 +81,7 @@ impl ClientApp {
         };
         let input = MarkInput {
             bindings: &self.bindings,
-            view: mark_view(v, &self.settings.selection.word_chars),
+            view: mark_view(v, &self.settings.get().selection.word_chars),
             now: self.ctx.input(|i| i.time),
         };
         let outcome = mode.key(ev, &input);
@@ -108,7 +108,7 @@ impl ClientApp {
             mode.anchor = None;
         }
         let outcome = mode.on_view(
-            &mark_view(v, &self.settings.selection.word_chars),
+            &mark_view(v, &self.settings.get().selection.word_chars),
             self.ctx.input(|i| i.time),
         );
         self.carry_out_select(term, outcome);
@@ -126,7 +126,10 @@ impl ClientApp {
             return;
         };
         let now = self.ctx.input(|i| i.time);
-        let outcome = mode.tick(&mark_view(v, &self.settings.selection.word_chars), now);
+        let outcome = mode.tick(
+            &mark_view(v, &self.settings.get().selection.word_chars),
+            now,
+        );
         let deadline = mode.deadline();
         self.carry_out_select(term, outcome);
         if let Some(at) = deadline {
@@ -146,7 +149,7 @@ impl ClientApp {
         let Some(v) = self.mirror.term(term) else {
             return;
         };
-        let outcome = mode.viewport_moved(&mark_view(v, &self.settings.selection.word_chars));
+        let outcome = mode.viewport_moved(&mark_view(v, &self.settings.get().selection.word_chars));
         self.carry_out_select(term, outcome);
     }
 

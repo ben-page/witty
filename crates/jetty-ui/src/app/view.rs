@@ -171,7 +171,7 @@ impl ClientApp {
     /// at 1.0 whatever the setting says.
     pub(super) fn window_opacity(&self) -> f32 {
         if self.transparent {
-            self.settings.window.opacity
+            self.settings.get().window.opacity
         } else {
             1.0
         }
@@ -200,7 +200,7 @@ impl ClientApp {
     ) -> Option<Command> {
         let ws = self.mirror.workspace()?;
         let entries = self.workspaces.switcher.as_slice();
-        let switcher = self.settings.workspaces.window_mode.switches();
+        let switcher = self.settings.get().workspaces.window_mode.switches();
         let tab_facts = |tab| self.window_facts_for_tab(tab);
         let frame = crate::chrome::bar_frame(&self.chrome);
         // The whole bar, its frame included, takes at most a third of the
@@ -210,7 +210,7 @@ impl ClientApp {
             tabs: &ws.tabs,
             decos: self.mirror.tab_decos(),
             active: usize::try_from(ws.active_tab).unwrap_or(usize::MAX),
-            style: self.tab_style,
+            style: self.settings.tab_style(),
             max_height,
             profiles: &self.profiles.labels,
             shortcuts: &self.new_shortcuts,
@@ -219,7 +219,7 @@ impl ClientApp {
             terminals: self.mirror.statuses(),
             colors: &self.chrome,
         };
-        let panel = match self.tab_position {
+        let panel = match self.settings.tab_position() {
             TabPosition::Bottom => egui::Panel::bottom("jetty-tabs"),
             // Top, and any position added later until it is drawn.
             _ => egui::Panel::top("jetty-tabs"),
@@ -247,7 +247,7 @@ impl ClientApp {
     /// The panes area.
     pub(super) fn central(&mut self, ui: &mut Ui, frame: &eframe::Frame) {
         // Premultiplied, like the grid's clear: the default background only.
-        let bg = crate::chrome::color32(self.settings.colors.background)
+        let bg = crate::chrome::color32(self.settings.get().colors.background)
             .gamma_multiply(self.window_opacity());
         egui::CentralPanel::default()
             .frame(Frame::NONE.fill(bg))
@@ -403,29 +403,30 @@ impl ClientApp {
             return;
         };
         if changes.colors {
-            res.shared.set_colors(&self.settings.colors);
+            res.shared.set_colors(&self.settings.get().colors);
             let (hover, armed) = crate::chrome::link_colors(&self.chrome);
             res.shared.set_link_colors(hover, armed);
         }
         if changes.emoji {
-            res.shared.set_emoji_font(&self.settings.emoji_font);
+            res.shared.set_emoji_font(&self.settings.get().emoji_font);
         }
         if changes.cursor {
-            res.shared.set_cursor_style(self.settings.cursor.style);
+            res.shared
+                .set_cursor_style(self.settings.get().cursor.style);
         }
         if changes.opacity {
             res.shared.set_opacity(self.window_opacity());
         }
         if changes.dim {
             res.shared
-                .set_unfocused_dim(self.settings.panes.unfocused_dim);
+                .set_unfocused_dim(self.settings.get().panes.unfocused_dim);
         }
         if changes.ligatures {
-            res.shared.set_ligatures(self.settings.font.ligatures);
+            res.shared.set_ligatures(self.settings.get().font.ligatures);
         }
         if changes.font {
-            let mut font = self.settings.font.clone();
-            font.size_px = self.font_px;
+            let mut font = self.settings.get().font.clone();
+            font.size_px = self.settings.font_px();
             res.shared.set_font(&font, self.ppp);
             self.cell_px = res.shared.cell_size();
             self.mirror.invalidate_layout();
@@ -479,7 +480,7 @@ impl ClientApp {
     /// ([`crate::mirror::Mirror::lay_out`]).
     pub(super) fn layout_geometry(&mut self, area: egui::Rect) {
         let input = LayoutInput {
-            panel: &self.settings.activity_panel,
+            panel: &self.settings.get().activity_panel,
             ppp: self.ppp,
             cell_px: self.cell_px,
             scratch_height: self.client_state.scratch_height,
@@ -880,7 +881,7 @@ mod tests {
 
             let mut app = ClientApp::for_test();
             crate::chrome::install_fonts(&app.ctx);
-            app.tab_style = jetty_config::TabStyle::Wrap;
+            app.settings.choose_tab_style(jetty_config::TabStyle::Wrap);
             app.show(many_tabs(n));
             let mut left = egui::Rect::NOTHING;
             // Half a second of egui's clock: any scroll's animation ends.

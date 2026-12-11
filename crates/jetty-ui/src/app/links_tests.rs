@@ -929,7 +929,7 @@ fn the_windows_own_editor_wins_over_the_login_shells() {
 fn ctrl_click_on_a_gui_editor_or_no_editor_goes_through_the_worker() {
     let text = facts(FileKind::Text, "text/plain");
     let (mut app, _, desktop) = app_with(&[("/r/a.rs", Some(text))]);
-    app.settings.links.editor = "gedit +{line} {file}".into();
+    app.settings.get_mut().links.editor = "gedit +{line} {file}".into();
     hovering(&mut app, file_target("/r/a.rs", Some(3)));
     app.take_sent();
     ctrl_click(&mut app, 5, 2);

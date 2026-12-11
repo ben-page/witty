@@ -280,12 +280,14 @@ impl ClientApp {
 
     /// Closes the open dialog left without an answer, running its duty: a
     /// settings dialog puts back the settings it previewed, unless its Save
-    /// is pending (its draft is what was sent, and the answer applies it or
-    /// the file as read after a failure, `apply_file_reads`); a consent
-    /// dialog answers Not now on a live connection.
+    /// is pending (its draft is what was sent and its preview stays, and the
+    /// answer applies it or the file as read after a failure,
+    /// `apply_file_reads`); a consent dialog answers Not now on a live
+    /// connection.
     pub(super) fn close_dialog(&mut self) {
         match self.dialog.as_ref() {
             Some(Dialog::Settings(d)) if !d.saving => self.restore_settings(),
+            Some(Dialog::Settings(_)) => self.settings.keep_preview(),
             Some(Dialog::Consent(c)) if self.conn_state() == Some(ConnState::Ready) => {
                 self.send(crate::consent::close_reply(&c.view.adapter));
             }
@@ -297,8 +299,11 @@ impl ClientApp {
 
     /// Closes the open dialog after its own choice was carried out (Save, a
     /// confirmation's OK, Rename, a re-run pick, a palette entry, a consent
-    /// answer): no duty runs.
+    /// answer): no duty runs, and a settings dialog's preview stays.
     pub(super) fn close_answered_dialog(&mut self) {
+        if matches!(self.dialog.as_ref(), Some(Dialog::Settings(_))) {
+            self.settings.keep_preview();
+        }
         self.dialog.clear();
         self.repaint_for_waiting_consent();
     }
@@ -308,8 +313,10 @@ impl ClientApp {
     /// [`Self::close_dialog`]); a consent dialog answers nothing (the new
     /// server never asked, and the old one is gone).
     pub(super) fn drop_dialog_on_reconnect(&mut self) {
-        if matches!(self.dialog.as_ref(), Some(Dialog::Settings(d)) if !d.saving) {
-            self.restore_settings();
+        match self.dialog.as_ref() {
+            Some(Dialog::Settings(d)) if !d.saving => self.restore_settings(),
+            Some(Dialog::Settings(_)) => self.settings.keep_preview(),
+            _ => {}
         }
         self.dialog.clear();
     }

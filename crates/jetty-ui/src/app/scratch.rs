@@ -151,7 +151,7 @@ impl ClientApp {
         painter.rect_filled(
             outer,
             CornerRadius::ZERO,
-            color32(self.settings.colors.background),
+            color32(self.settings.get().colors.background),
         );
         if self.mirror.term(term).is_some() {
             painter.add(egui_wgpu::Callback::new_paint_callback(

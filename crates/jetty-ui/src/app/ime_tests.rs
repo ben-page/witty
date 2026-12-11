@@ -408,7 +408,7 @@ type TurnOn = fn(&mut ClientApp);
 #[test]
 fn ime_is_off_while_a_mode_dialog_or_the_setting_takes_the_keyboard() {
     let cases: [(&str, TurnOn); 6] = [
-        ("setting off", |a| a.settings.keyboard.ime = false),
+        ("setting off", |a| a.settings.get_mut().keyboard.ime = false),
         ("menu mode", |a| a.menu.enter()),
         ("search bar", |a| a.search.open(term(1))),
         ("select mode", |a| {

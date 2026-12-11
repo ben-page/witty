@@ -25,7 +25,7 @@ impl ClientApp {
     pub(super) fn shortcuts_dialog(&self) -> Dialog {
         Dialog::Shortcuts(shortcut_rows(
             &self.window_facts(),
-            self.settings.menus.alt_tap,
+            self.settings.get().menus.alt_tap,
         ))
     }
 

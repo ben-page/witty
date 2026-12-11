@@ -53,7 +53,7 @@ impl ClientApp {
             );
             ov.set_home(self.home.clone());
             ov.set_homes(self.workspace_list());
-            ov.set_window_mode(self.settings.workspaces.window_mode);
+            ov.set_window_mode(self.settings.get().workspaces.window_mode);
             ov.set_layout(self.client_state.overview);
             self.overview = Some(ov);
         }
@@ -316,7 +316,8 @@ impl ClientApp {
     /// Draws the overlay and carries out what the pointer asked for.
     pub(super) fn draw_overview(&mut self, rects: &OverlayRects, grid: Rect) {
         let has_workspace = self.has_workspace();
-        let bg = color32(self.settings.colors.background).gamma_multiply(self.window_opacity());
+        let bg =
+            color32(self.settings.get().colors.background).gamma_multiply(self.window_opacity());
         let has_screen = self.overview.as_ref().is_some_and(|ov| {
             let own = ov.preview.and_then(|t| self.own_screen(t));
             ov.preview.is_some() && ov.screen(own).is_some()
@@ -324,7 +325,7 @@ impl ClientApp {
         let look = Look {
             chrome: self.chrome,
             bg,
-            rows: self.settings.overview.rows,
+            rows: self.settings.get().overview.rows,
         };
         let Some(ov) = &mut self.overview else { return };
         frame::draw(

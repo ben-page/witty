@@ -103,7 +103,7 @@ impl ClientApp {
         if self.conn_state() != Some(ConnState::Ready) {
             return;
         }
-        let prefs = prefs_of(&self.settings);
+        let prefs = prefs_of(self.settings.get());
         if self.workspaces.sent_prefs.as_ref() != Some(&prefs) {
             self.send(ClientMsg::SetPrefs(prefs.clone()));
             self.workspaces.sent_prefs = Some(prefs);
@@ -134,7 +134,7 @@ impl ClientApp {
     /// Shows the offer to move `term` to its new repo's workspace (ignored
     /// when auto workspace per repo is off here).
     pub(super) fn offer_repo_move(&mut self, term: TerminalId, repo_name: String) {
-        let auto_on = self.settings.workspaces.auto_per_repo;
+        let auto_on = self.settings.get().workspaces.auto_per_repo;
         self.toasts.offer(term, repo_name, Instant::now(), auto_on);
     }
 
@@ -189,10 +189,10 @@ impl ClientApp {
     /// single window mode, which treats `"window"` as `"tab"` (ADR-0031),
     /// leaving the command to the tab path.
     pub(super) fn new_terminal(&mut self, cmd: &Command) -> bool {
-        if self.settings.new_terminal != NewTerminal::Window || self.single_window() {
+        if self.settings.get().new_terminal != NewTerminal::Window || self.single_window() {
             return false;
         }
-        if let Some(target) = new_terminal_target(&self.settings, cmd, self.key_target()) {
+        if let Some(target) = new_terminal_target(self.settings.get(), cmd, self.key_target()) {
             self.queue_launch(target);
         } else {
             tracing::debug!(?cmd, "new terminal: no such profile");
@@ -215,7 +215,7 @@ impl ClientApp {
 
     /// Carries out a workspace command; other commands do nothing here.
     pub(super) fn run_workspace_command(&mut self, cmd: Command) {
-        let mode = self.settings.workspaces.window_mode;
+        let mode = self.settings.get().workspaces.window_mode;
         let CommandKind::Workspace(cmd) = cmd.kind() else {
             return;
         };
@@ -270,11 +270,11 @@ impl ClientApp {
     /// named; New Window's shortcut in single window mode, unnamed.
     pub(super) fn start_new_workspace(&mut self, name: Option<WireName>) {
         if !self.has_workspace() {
-            self.attach_new_here(self.settings.default_profile_index(), name);
+            self.attach_new_here(self.settings.get().default_profile_index(), name);
             return;
         }
-        let mode = self.settings.workspaces.window_mode;
-        match self.profiles.default_launch(&self.settings) {
+        let mode = self.settings.get().workspaces.window_mode;
+        match self.profiles.default_launch(self.settings.get()) {
             Ok(launch) => self.carry_out(new_workspace(mode, self.mirror.focused(), launch, name)),
             Err(e) => self.show_notice(super::not_launched(&e)),
         }

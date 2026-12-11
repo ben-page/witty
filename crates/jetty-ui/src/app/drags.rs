@@ -8,7 +8,6 @@
 //! [`PointerState`](crate::pointer::PointerState)'s.
 
 use egui::{CursorIcon, LayerId, Pos2};
-use jetty_config::SettingChange;
 use jetty_protocol::{ClientMsg, TabId, TerminalId};
 
 use super::ClientApp;
@@ -55,10 +54,7 @@ impl ClientApp {
             self.edge_drag_ended(start);
         }
         if let Some(drag) = ended.panel {
-            let width = self.settings.activity_panel.width_px;
-            if (width - drag.start).abs() > f32::EPSILON {
-                self.save_setting(&SettingChange::ActivityPanelWidth(width));
-            }
+            self.settings.end_panel_drag(drag.start);
         }
     }
 
@@ -90,7 +86,7 @@ impl ClientApp {
         if self.mirror.scratch_rect().is_some_and(|r| r.contains(pos)) {
             return false;
         }
-        let side = self.settings.activity_panel.side;
+        let side = self.settings.get().activity_panel.side;
         self.mirror
             .panels()
             .iter()
@@ -102,7 +98,7 @@ impl ClientApp {
         if self.mirror.scratch_rect().is_some_and(|r| r.contains(pos)) {
             return false;
         }
-        let side = self.settings.activity_panel.side;
+        let side = self.settings.get().activity_panel.side;
         let Some(term) = self
             .mirror
             .panels()
@@ -113,7 +109,7 @@ impl ClientApp {
             return false;
         };
         self.pointer
-            .start_panel_drag(term, self.settings.activity_panel.width_px);
+            .start_panel_drag(term, self.settings.get().activity_panel.width_px);
         true
     }
 
@@ -136,7 +132,7 @@ impl ClientApp {
             self.end_orphaned_drags();
             return false;
         };
-        let ap = &mut self.settings.activity_panel;
+        let ap = &self.settings.get().activity_panel;
         let width = panel_width_at(
             outer.union(panel),
             ap.side,
@@ -144,8 +140,7 @@ impl ClientApp {
             min_grid_width(self.cell_px.0, self.ppp),
             ap.width_px,
         );
-        if (width - ap.width_px).abs() > f32::EPSILON {
-            ap.width_px = width;
+        if self.settings.drag_panel_width(width) {
             self.mirror.invalidate_layout();
         }
         true

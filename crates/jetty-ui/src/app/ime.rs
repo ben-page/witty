@@ -224,7 +224,7 @@ impl ClientApp {
         let focus = super::view::terminal_focus_id();
         let focused = self.ctx.input(|i| i.focused) && self.ctx.memory(|m| m.has_focus(focus));
         allowed(ImeGate {
-            setting: self.settings.keyboard.ime,
+            setting: self.settings.get().keyboard.ime,
             focused,
             dialog: self.dialog.is_open(),
             menu: self.menu.is_on(),

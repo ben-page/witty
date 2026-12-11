@@ -1,9 +1,11 @@
 //! The settings dialog's state, and the one way settings reach the window.
 //!
-//! A file reload, a preview of the dialog's draft and Cancel all apply
-//! settings through [`ClientApp::apply_settings`], so the three cannot drift
-//! apart. A Save's answer carries the file as read after the write, which
-//! applies as a reload does, whether or not the dialog that saved is still
+//! A file reload, a preview of the dialog's draft and Cancel each change the
+//! settings in effect in
+//! [`WindowSettings`](crate::window_settings::WindowSettings), and the window
+//! carries the change out through [`ClientApp::settings_shown`], so the three
+//! cannot drift apart. A Save's answer carries the file as read after the
+//! write, which applies as a reload does, whether or not the dialog that saved is still
 //! open; reloads and answers come on one channel in the order the file was
 //! read ([`ClientApp::apply_file_reads`]). The dialog is drawn by [`draw`].
 
@@ -13,13 +15,11 @@ use jetty_config::{Category, Entry, FileRead, Loaded, SaveOutcome, Settings, ent
 use jetty_protocol::{ClientMsg, LaunchPlace};
 use jetty_render::FontFamilies;
 
-use super::persist::{self, PendingSetting};
-use super::{
-    ClientApp, Dialog, NewShortcuts, chrome, load_bindings, opacity_notice, view_settings,
-};
+use super::{ClientApp, Dialog, NewShortcuts, chrome, load_bindings, opacity_notice};
 use crate::settings_dialog::draft::Draft;
 use crate::settings_dialog::open_config::open_config_launch;
 use crate::settings_dialog::search::search;
+use crate::window_settings::{PendingSave, Preview, Shown, next_font_px};
 
 mod draw;
 mod prompt;
@@ -42,23 +42,6 @@ const SAVE_BACKSTOP: Duration = Duration::from_millis(100);
 /// which would start the editor's tab.
 pub(super) const NOT_CONNECTED_FOR_CONFIG: &str =
     "Not connected to the server: config.toml was not opened.";
-
-/// A Save the writer has not answered yet, held by the window so that it
-/// applies whatever becomes of the dialog that saved. The answer comes on
-/// the window's one channel of file reads ([`FileRead::Saved`]).
-pub(super) struct PendingSave {
-    /// The saving dialog's base, the settings from before the Save, which
-    /// a failure puts back once that dialog is gone if there is no file read
-    /// after it to apply instead (the writer stopped).
-    base: Settings,
-    /// The window's font size when the saving dialog opened (it may have
-    /// been zoomed), put back after a failure with that dialog gone.
-    opened_font_px: f32,
-    /// The window's font size when Save was pressed: a failure puts
-    /// `opened_font_px` back only if the window still shows this, so a zoom
-    /// since then is kept.
-    saved_font_px: f32,
-}
 
 /// The open settings dialog.
 pub(super) struct SettingsDialog {
@@ -106,6 +89,19 @@ impl SettingsDialog {
         }
     }
 
+    /// The draft, as far as its entries preview, with the font size the
+    /// window shows with it: the draft's, or with none the size the window
+    /// had when the dialog opened (so a zoom survives a reverted edit).
+    fn preview(&self) -> Preview {
+        let settings = self.draft.preview();
+        let font_px = if entry("font.size_px").is_some_and(|e| self.draft.is_changed(e)) {
+            settings.font.size_px
+        } else {
+            self.opened_font_px
+        };
+        Preview { settings, font_px }
+    }
+
     /// The entries matching the search box, by category; recomputed only
     /// when the query changed since the last call.
     fn results(&mut self) -> &[(Category, Vec<&'static Entry>)] {
@@ -126,8 +122,8 @@ impl ClientApp {
             return;
         }
         let d = Dialog::Settings(Box::new(SettingsDialog::new(
-            self.settings.clone(),
-            self.font_px,
+            self.settings.get().clone(),
+            self.settings.font_px(),
         )));
         if self.open_dialog(d) {
             self.render_changes.font_list = true;
@@ -143,7 +139,7 @@ impl ClientApp {
         }
         // Any Save of this window, not only this dialog's: one is answered
         // at a time.
-        let save_pending = self.pending_save.is_some();
+        let save_pending = self.settings.is_saving();
         let Some(Dialog::Settings(d)) = self.dialog.as_mut() else {
             return;
         };
@@ -151,9 +147,9 @@ impl ClientApp {
             &self.ctx,
             d,
             save_pending,
-            &self.settings.profiles,
+            &self.settings.get().profiles,
             &self.chrome,
-            &self.config_errors,
+            self.settings.errors(),
         );
         match outcome {
             SettingsOutcome::Changed => self.preview_settings(),
@@ -186,7 +182,7 @@ impl ClientApp {
     /// without writing. Does nothing while a Save is pending (its button is
     /// disabled then): the window waits for one answer at a time.
     fn save_settings(&mut self) {
-        if self.pending_save.is_some() {
+        if self.settings.is_saving() {
             return;
         }
         let Some(Dialog::Settings(d)) = self.dialog.as_mut() else {
@@ -200,18 +196,12 @@ impl ClientApp {
         }
         d.error = None;
         if self
-            .settings_port
-            .as_ref()
-            .is_some_and(|p| p.save_now(edits))
+            .settings
+            .save_now(edits, d.draft.base().clone(), d.opened_font_px)
         {
-            self.pending_save = Some(PendingSave {
-                base: d.draft.base().clone(),
-                opened_font_px: d.opened_font_px,
-                saved_font_px: self.font_px,
-            });
             d.saving = true;
         } else {
-            if self.settings_port.is_some() {
+            if self.settings.port().is_some() {
                 // Nobody else logs a writer that went away.
                 tracing::warn!("settings not saved: the settings writer stopped");
             }
@@ -233,9 +223,9 @@ impl ClientApp {
         let mut closed = false;
         // Asked before the reads are taken: a thread that had ended by now
         // sent every read it will, so none is left behind when it is let go.
-        let gone = self.settings_port.as_ref().is_some_and(|p| !p.is_running());
+        let gone = self.settings.port_stopped();
         loop {
-            match self.next_file_read() {
+            match self.settings.try_read() {
                 Some(FileRead::Reload(loaded)) => self.apply_reload(loaded),
                 Some(FileRead::Saved(outcome)) => closed |= self.on_saved(outcome),
                 None => break,
@@ -244,17 +234,12 @@ impl ClientApp {
         if gone {
             self.writer_gone();
         }
-        if self.pending_save.is_some() {
+        if self.settings.is_saving() {
             // The writer wakes the context when it answers; this is the
             // backstop.
             self.ctx.request_repaint_after(SAVE_BACKSTOP);
         }
         closed
-    }
-
-    /// The next read of the config file, if the port has one.
-    fn next_file_read(&self) -> Option<FileRead> {
-        self.settings_port.as_ref().and_then(|p| p.try_read())
     }
 
     /// The pending Save's answer, whatever became of the dialog that saved.
@@ -266,7 +251,7 @@ impl ClientApp {
     /// failed write is [`Self::save_failed`]'s. Returns whether the dialog
     /// closed.
     fn on_saved(&mut self, outcome: SaveOutcome) -> bool {
-        let Some(pending) = self.pending_save.take() else {
+        let Some(pending) = self.settings.take_save() else {
             // No Save is sent without one held; should one come anyway, it
             // is a read of the file like any other.
             let (SaveOutcome::Written(file) | SaveOutcome::Failed { file, .. }) = outcome;
@@ -303,7 +288,7 @@ impl ClientApp {
     /// the file is no longer saved or reloaded live, and a later Save is
     /// refused at once. With no port there is nothing to let go.
     fn writer_gone(&mut self) {
-        if let Some(pending) = self.pending_save.take() {
+        if let Some(pending) = self.settings.take_save() {
             // Nobody else logs a writer that went away.
             tracing::warn!("settings not saved: the settings writer stopped");
             self.save_failed(
@@ -313,7 +298,7 @@ impl ClientApp {
                 None,
             );
         }
-        if self.settings_port.take().is_some() {
+        if self.settings.drop_port() {
             tracing::warn!(
                 "the settings writer stopped: settings will not be saved or reload live"
             );
@@ -345,142 +330,107 @@ impl ClientApp {
             d.error = Some(error);
             return;
         }
-        let zoomed_since = pending.saved_font_px.to_bits() != self.font_px.to_bits();
+        let zoomed_since = self.settings.zoomed_since(&pending);
         let opened = if let Some(file) = file {
             // The size at opening follows the file like any window's would:
             // a zoomed one keeps its zoom.
-            let opened = view_settings::next_font_px(
-                pending.opened_font_px,
-                pending.base.font.size_px,
-                file.settings.font.size_px,
-            );
+            let opened = pending.opened_font_px_after(file.settings.font.size_px);
             self.apply_reload(file);
             opened
         } else {
-            let banner = std::mem::take(&mut self.config_errors);
-            self.on_settings_loaded(pending.base);
-            self.config_errors = banner;
-            pending.opened_font_px
+            let opened = pending.opened_font_px();
+            let banner = self.settings.take_errors();
+            self.on_settings_loaded(pending.into_base());
+            self.settings.set_errors(banner);
+            opened
         };
         // After the reload, whose own notice (errors, opacity) it replaces.
         self.show_notice(notice);
         if !zoomed_since
             && !matches!(self.dialog.as_ref(), Some(Dialog::Settings(_)))
-            && opened.to_bits() != self.font_px.to_bits()
+            && self.settings.set_font_px(opened)
         {
-            self.font_px = opened;
             self.render_changes.font = true;
         }
     }
 
-    /// Applies `new` to the window: colours, font (a zoomed window keeps its
-    /// size), ligatures, emoji, cursor, opacity, the unfocused panes' dim, shortcuts, profiles, tab
-    /// style and position, the activity panel and the chrome. Touches no
-    /// channel and no writer.
-    pub(super) fn apply_settings(&mut self, new: Settings) {
-        if new.colors != self.settings.colors {
-            self.render_changes.colors = true;
-        }
-        // Family, size or fallbacks: `set_font` applies all three.
-        // A zoomed window keeps its size; family or fallbacks apply.
-        let next =
-            view_settings::next_font_px(self.font_px, self.settings.font.size_px, new.font.size_px);
+    /// Carries out a change of the settings in effect, from `shown.before`
+    /// to what [`WindowSettings::get`](crate::window_settings::WindowSettings::get)
+    /// gives now: colours, font (a zoomed window keeps its size; the font
+    /// size is `shown.font_px`), ligatures, emoji, cursor, opacity, the
+    /// unfocused panes' dim, shortcuts, profiles, the activity panel and
+    /// the chrome. Touches no channel and no writer.
+    pub(super) fn settings_shown(&mut self, shown: Shown) {
+        let Shown {
+            before: old,
+            font_px,
+        } = shown;
+        let (old, new) = (&old, self.settings.get());
+        let colors = new.colors != old.colors;
+        // Family, size or fallbacks: `set_font` applies all three; the size
+        // is the window's own. Ligatures alone need no new font:
+        // `set_ligatures` applies them.
         let mut same_size = new.font.clone();
-        same_size.size_px = self.settings.font.size_px;
-        // Ligatures alone need no new font: `set_ligatures` applies them.
-        same_size.ligatures = self.settings.font.ligatures;
-        if same_size != self.settings.font || next.to_bits() != self.font_px.to_bits() {
-            self.font_px = next;
-            self.render_changes.font = true;
-        }
-        if new.font.ligatures != self.settings.font.ligatures {
-            self.render_changes.ligatures = true;
-        }
-        if new.emoji_font != self.settings.emoji_font {
-            self.render_changes.emoji = true;
-        }
-        if new.cursor != self.settings.cursor {
-            self.render_changes.cursor = true;
-        }
-        if new.panes != self.settings.panes {
-            self.render_changes.dim = true;
-        }
-        if new.window.opacity.to_bits() != self.settings.window.opacity.to_bits() {
-            self.render_changes.opacity = true;
-            if let Some(text) = opacity_notice(self.transparent, new.window.opacity) {
-                self.show_notice(text);
-            }
-        }
-        self.bindings = load_bindings(&new);
+        same_size.size_px = old.font.size_px;
+        same_size.ligatures = old.font.ligatures;
+        let changes = &mut self.render_changes;
+        changes.colors |= colors;
+        changes.font |= same_size != old.font || font_px;
+        changes.ligatures |= new.font.ligatures != old.font.ligatures;
+        changes.emoji |= new.emoji_font != old.emoji_font;
+        changes.cursor |= new.cursor != old.cursor;
+        changes.dim |= new.panes != old.panes;
+        let opacity = new.window.opacity;
+        let opacity_changed = opacity.to_bits() != old.window.opacity.to_bits();
+        changes.opacity |= opacity_changed;
+        self.bindings = load_bindings(new);
         self.new_shortcuts = NewShortcuts::new(&self.bindings);
         if let Some(ov) = &mut self.overview {
             ov.set_bindings(&self.bindings);
         }
-        self.profiles.reload(&new);
-        self.tab_style = new.tabs.style;
-        self.tab_position = new.tabs.position;
-        if new.activity_panel != self.settings.activity_panel {
+        self.profiles.reload(new);
+        if new.activity_panel != old.activity_panel {
             self.mirror.invalidate_layout();
         }
-        let colors = self.render_changes.colors;
-        self.settings = new;
+        if opacity_changed && let Some(text) = opacity_notice(self.transparent, opacity) {
+            self.show_notice(text);
+        }
         if colors {
-            self.chrome = chrome::chrome_colors(&self.settings.colors);
+            self.chrome = chrome::chrome_colors(&self.settings.get().colors);
             chrome::apply_style(&self.ctx, &self.chrome);
             self.refresh_tab_decos();
         }
     }
 
-    /// One good reload of the config file. A value with a save pending keeps
-    /// what the window shows. With the settings dialog open, the held result
-    /// becomes the draft's new base and the draft's preview is applied;
-    /// otherwise the held result is applied.
+    /// One good reload of the config file, through
+    /// [`WindowSettings::reload`](crate::window_settings::WindowSettings::reload):
+    /// a value with a save pending keeps what the window shows. With the
+    /// settings dialog open, the held result becomes the draft's new base
+    /// and the draft's preview is shown; otherwise the held result is.
     pub(super) fn on_settings_loaded(&mut self, new: Settings) {
         let dragging = self.pointer.panel_drag().is_some();
-        let is_pending = |s: PendingSetting| {
-            let queued = self
-                .settings_port
-                .as_ref()
-                .is_some_and(|p| p.is_pending(s.key()));
-            persist::held_during_drag(s, queued, dragging)
-        };
-        let tabs = is_pending(PendingSetting::TabStyle);
-        let position = is_pending(PendingSetting::TabPosition);
-        // What the file held last, not a preview of it.
-        let old = match self.dialog.as_ref() {
-            Some(Dialog::Settings(d)) => d.draft.base(),
-            _ => &self.settings,
-        };
-        let held = persist::hold_pending(new, old, is_pending);
-        // A held tab setting keeps the window's own value, which a menu
-        // choice set before the file had it.
-        let (style, place) = (self.tab_style, self.tab_position);
-        if let Some(Dialog::Settings(d)) = self.dialog.as_mut() {
+        let dialog = &mut self.dialog;
+        let shown = self.settings.reload(new, dragging, |held| {
+            let Some(Dialog::Settings(d)) = dialog.as_mut() else {
+                return None;
+            };
             // The size the window had at opening follows the file like any
             // window's would: a zoomed one keeps its zoom.
-            d.opened_font_px = view_settings::next_font_px(
+            d.opened_font_px = next_font_px(
                 d.opened_font_px,
                 d.draft.base().font.size_px,
                 held.font.size_px,
             );
-            d.draft.rebase(held);
+            d.draft.rebase(held.clone());
             // A failed Save's error is as stale as the banner.
             d.error = None;
-            self.preview_settings();
-        } else {
-            self.apply_settings(held);
-        }
-        if tabs {
-            self.tab_style = style;
-        }
-        if position {
-            self.tab_position = place;
-        }
-        self.config_errors.clear();
+            Some(d.preview())
+        });
+        self.settings_shown(shown);
         tracing::info!("settings reloaded");
     }
 
-    /// Applies the open dialog's draft, as far as its entries preview. The
+    /// Shows the open dialog's draft, as far as its entries preview. The
     /// window shows the draft's font size, or with none the size it had when
     /// the dialog opened (so a zoom survives a reverted edit). Does nothing
     /// with no dialog open.
@@ -488,30 +438,17 @@ impl ClientApp {
         let Some(Dialog::Settings(d)) = self.dialog.as_ref() else {
             return;
         };
-        let new = d.draft.preview();
-        let px = if entry("font.size_px").is_some_and(|e| d.draft.is_changed(e)) {
-            new.font.size_px
-        } else {
-            d.opened_font_px
-        };
-        self.apply_settings(new);
-        if px.to_bits() != self.font_px.to_bits() {
-            self.font_px = px;
-            self.render_changes.font = true;
-        }
+        let shown = self.settings.show_preview(d.preview());
+        self.settings_shown(shown);
     }
 
-    /// Puts the window back as it was when the dialog opened: the draft's
-    /// base, and the font size the window had then.
+    /// Puts the window back as it was when the dialog opened: the file's
+    /// values (the draft's base), and the font size the window had then.
     pub(super) fn restore_settings(&mut self) {
         let Some(Dialog::Settings(d)) = self.dialog.as_ref() else {
             return;
         };
-        let (base, opened) = (d.draft.base().clone(), d.opened_font_px);
-        self.apply_settings(base);
-        if opened.to_bits() != self.font_px.to_bits() {
-            self.font_px = opened;
-            self.render_changes.font = true;
-        }
+        let shown = self.settings.close_preview(d.opened_font_px);
+        self.settings_shown(shown);
     }
 }

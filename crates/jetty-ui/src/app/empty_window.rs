@@ -145,14 +145,14 @@ impl ClientApp {
     /// closes when its view arrives. An index the settings no longer have
     /// does nothing.
     pub(super) fn attach_new_here(&mut self, index: usize, name: Option<WireName>) {
-        let Some(profile) = self.settings.profiles.get(index) else {
+        let Some(profile) = self.settings.get().profiles.get(index) else {
             return;
         };
         match launch_spec(
             profile,
             None,
             self.profiles.home.as_deref(),
-            self.settings.shell_integration.enabled,
+            self.settings.get().shell_integration.enabled,
         ) {
             Ok(spec) => {
                 self.send(EmptyWindow::attach_new(spec, name));
