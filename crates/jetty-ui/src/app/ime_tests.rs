@@ -404,8 +404,8 @@ fn select_mode_entered_while_composing_shows_its_cursor_at_once() {
 fn an_interrupt_that_no_frame_sent_does_not_outlive_the_next_frame() {
     let mut app = app();
     app.frame(vec![preedit("ni")]);
-    // A frame that returned before `ime_output` (no render state) leaves
-    // the interrupt of an ended composition behind.
+    // A press between frames (no `ime_output` ran) leaves the interrupt of
+    // an ended composition behind.
     app.ime_pointer_press();
     assert!(app.ime.interrupting());
     let out = app.frame(Vec::new()).platform_output.ime.expect("IME on");

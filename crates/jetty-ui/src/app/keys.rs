@@ -25,8 +25,8 @@ impl ClientApp {
     /// text. The search bar and select mode take every unit; menu mode its
     /// keys; resize mode its arrows, Enter and Escape.
     pub(super) fn handle_keys(&mut self) {
-        // An interrupt `ime_output` did not send (a frame that returned before it)
-        // must not outlive that frame.
+        // An interrupt `ime_output` did not send (asked for between frames)
+        // must not outlive the next frame.
         self.ime.take_interrupt();
         self.events.clear();
         let events = &mut self.events;
