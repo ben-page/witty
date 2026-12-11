@@ -3,8 +3,8 @@
 //! Deciding what an event becomes ([`decide`]) is kept apart from writing it ([`Report::write`]).
 
 use super::keymap::{self, KeyClass, KittyForm, LegacyForm};
-use super::seq::{push_csi, push_decimal};
 use super::{Key, KeyEvent, KeyKind, Modifiers, NamedKey};
+use crate::encode::{push_csi, push_decimal};
 use crate::state::KittyFlags;
 
 /// The modifiers that make a text key a chord (everything but Shift and the locks).

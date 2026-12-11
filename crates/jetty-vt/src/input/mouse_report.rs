@@ -1,7 +1,8 @@
 //! Mouse reports: which events a tracking level reports, and how the three encodings write them.
 
-use super::seq::{push_csi, push_decimal, push_ss3};
+use super::seq::push_ss3;
 use super::{Modifiers, MouseButton, MouseEvent, MouseKind};
+use crate::encode::{push_csi, push_decimal};
 use crate::grid::ScreenKind;
 use crate::state::{DecMode, Modes, MouseEncoding, MouseTracking};
 

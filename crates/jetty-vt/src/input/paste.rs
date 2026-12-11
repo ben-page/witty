@@ -1,6 +1,6 @@
 //! Pasted text: bracketing and sanitizing.
 
-use super::seq::{ESC, push_csi};
+use crate::encode::{ESC, push_csi};
 use crate::state::{DecMode, Modes};
 
 /// The tail of both bracketed-paste markers after `ESC [`: `200~` starts a paste, `201~` ends it.

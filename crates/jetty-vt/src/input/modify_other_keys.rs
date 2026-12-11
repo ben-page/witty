@@ -2,8 +2,8 @@
 
 use super::keymap::{self, KeyClass};
 use super::legacy::{chord_char, ctrl_byte, modifier_param};
-use super::seq::{push_csi, push_decimal};
 use super::{Key, KeyEvent, Modifiers};
+use crate::encode::{push_csi, push_decimal};
 use crate::state::ModifyOtherKeys;
 
 /// The modifiers `modifyOtherKeys` looks at.

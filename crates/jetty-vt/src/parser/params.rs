@@ -2,7 +2,7 @@
 
 use std::iter::FusedIterator;
 
-use crate::input::seq::push_decimal;
+use crate::encode::push_decimal;
 
 /// Values, parameters and sub-parameters together; later ones are dropped.
 pub(crate) const MAX_PARAMS: usize = 32;

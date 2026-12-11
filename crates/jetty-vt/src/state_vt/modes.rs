@@ -5,7 +5,7 @@
 //! (they change how bytes print, and setting them keeps a pending wrap); `?12` with the cursor style; `?1048` with
 //! the saved cursor; the alternate-screen modes with the screens.
 
-use crate::input::seq::{push_csi, push_decimal};
+use crate::encode::{push_csi, push_decimal};
 use crate::state::{AnsiMode, CursorShape, CursorStyle, DecMode, Keypad, Modes, ModifyOtherKeys};
 
 /// Whether [`write_modes`] writes `mode`: a mode with no effect on the bytes written after it. The match names every

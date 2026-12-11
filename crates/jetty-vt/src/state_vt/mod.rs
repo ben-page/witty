@@ -12,8 +12,8 @@ mod screen;
 #[cfg(test)]
 mod tests;
 
+use crate::encode::push_csi;
 use crate::grid::{ScreenKind, Style};
-use crate::input::seq::push_csi;
 use crate::parser::Parser;
 use crate::state::{Charsets, DecMode, State, TitleState};
 

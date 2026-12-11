@@ -1,7 +1,7 @@
 //! A cell's part of the written bytes: the pen changes before it (SGR, OSC 8) and its character.
 
+use crate::encode::{push_csi, push_decimal};
 use crate::grid::{Attrs, Blink, Color, Link, Links, Style, Underline};
-use crate::input::seq::{push_csi, push_decimal};
 
 /// Makes the target's pen `style`, writing only what changes: an SGR when the rendition differs, an OSC 8 when the
 /// link does. `pen` is the target's pen before and after.

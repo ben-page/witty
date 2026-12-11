@@ -10,7 +10,7 @@ mod modify_other_keys;
 mod mouse;
 mod mouse_report;
 mod paste;
-pub(crate) mod seq;
+mod seq;
 
 pub use key::{Key, KeyEvent, KeyKind, Modifiers, NamedKey};
 pub use mouse::{MouseButton, MouseEvent, MouseKind};
@@ -68,7 +68,7 @@ pub(crate) fn encode_paste(modes: &Modes, text: &str, out: &mut Vec<u8>) {
 /// Appends the bytes a focus change sends, if focus reporting is on.
 pub(crate) fn encode_focus(modes: &Modes, focused: bool, out: &mut Vec<u8>) {
     if modes.dec(DecMode::FocusEvents) {
-        seq::push_csi(out);
+        crate::encode::push_csi(out);
         out.push(if focused { b'I' } else { b'O' });
     }
 }

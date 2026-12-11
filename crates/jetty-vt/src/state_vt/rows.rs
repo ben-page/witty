@@ -14,8 +14,8 @@ use std::sync::Arc;
 
 use super::cells::{write_char, write_pen};
 use super::{write_cwd, write_osc};
+use crate::encode::{push_csi, push_decimal};
 use crate::grid::{Cell, CellKind, Color, Links, MarkKinds, Row, Style, StyleId, Styles};
-use crate::input::seq::{push_csi, push_decimal};
 
 /// A wide character the target prints where a wrapping row's leading spacer must be made but the next row does not
 /// begin with a wide character in a matching pen; the next row overwrites it.

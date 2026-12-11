@@ -59,8 +59,8 @@ cases quote the retired design at `68540ac`.
 ## Layers
 
 ```
-parser -> dispatch -> ops -> state -> grid        leaves: config, event, width, flags
-                      input, query: beside ops, read only
+parser -> dispatch -> ops -> state -> grid        leaves: config, encode, event, width, flags
+                      input, query, state_vt: beside ops, read only
 terminal: the public facade over all of it
 ```
 
@@ -93,8 +93,11 @@ Each layer uses only the layers to its right.
   - the modes: a mode without a hook has its flag stored by dispatch; a mode with a hook leaves its flag to the
     hook, which may decline to store it (DECCOLM).
 - `parser` turns bytes into actions with a table-driven state machine and decodes UTF-8. It knows no terminal state.
+- `state_vt` is the state writer. It reads `state` and `grid` and the parser's place (`Parser::pending_bytes`) and
+  changes nothing.
 - The leaves have no dependencies on the layers: `config` and `event` are the embedder's vocabulary, `width` pins the
-  Unicode width table, `flags` is the bit-set macro.
+  Unicode width table, `flags` is the bit-set macro, `encode` holds the VT byte writers (`ESC`, `push_csi`,
+  `push_decimal`) that the parser, `input` and `state_vt` share.
 
 ## A feed
 

@@ -7,8 +7,8 @@
 use super::modes::write_dec;
 use super::rows::Writer;
 use crate::config::Size;
+use crate::encode::{push_csi, push_decimal};
 use crate::grid::{CellKind, Grid};
-use crate::input::seq::{push_csi, push_decimal};
 use crate::state::{
     Charset, Charsets, Cursor, DecMode, KittyFlags, Margins, SavedCursor, Screen, TabStops,
 };

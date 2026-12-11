@@ -13,6 +13,7 @@
 mod flags;
 mod config;
 mod dispatch;
+mod encode;
 mod event;
 mod grid;
 mod input;

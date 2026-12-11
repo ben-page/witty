@@ -1,8 +1,9 @@
 //! The xterm key encoding: named keys, keypad modes, text keys, Ctrl and Alt.
 
 use super::keymap::{self, KeyClass, LegacyForm};
-use super::seq::{ESC, push_csi, push_decimal, push_ss3};
+use super::seq::push_ss3;
 use super::{Key, KeyEvent, Modifiers};
+use crate::encode::{ESC, push_csi, push_decimal};
 use crate::state::{DecMode, Keypad, Modes};
 
 /// Encodes a press or repeat with no kitty flags and no modifyOtherKeys report.
