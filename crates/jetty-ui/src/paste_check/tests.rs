@@ -259,6 +259,21 @@ fn preview_cuts_at_200_lines() {
 }
 
 #[test]
+fn preview_closing_line_counts_one_line_in_the_singular() {
+    let lines = (0..201).map(|i| format!("l{i}")).collect::<Vec<_>>();
+    let want = lines[..200].join("\n");
+    assert_eq!(preview(&lines.join("\n")), format!("{want}\n… 1 more line"));
+}
+
+#[test]
+fn preview_of_200_lines_and_a_final_break_has_no_closing_line() {
+    let lines = (0..200).map(|i| format!("l{i}")).collect::<Vec<_>>();
+    let want = lines.join("\n");
+    assert_eq!(preview(&format!("{want}\n")), want);
+    assert_eq!(preview(&format!("{want}\r\n")), want);
+}
+
+#[test]
 fn preview_cuts_at_16_kib_mid_line() {
     let text = "x".repeat(40 * 1024);
     assert_eq!(

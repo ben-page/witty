@@ -211,8 +211,15 @@ pub(crate) fn visible_controls(text: &str) -> String {
     out
 }
 
+/// Appends the preview's closing line for `n` lines left.
+fn more_lines(out: &mut String, n: usize) {
+    let noun = if n == 1 { "line" } else { "lines" };
+    let _ = write!(out, "… {n} more {noun}");
+}
+
 /// The dialog's preview of `text`: line breaks (`\n`, `\r`, `\r\n`) as breaks, tab kept, C0 and DEL in caret
-/// notation, C1 as `<U+009B>`, cut at 200 lines or 16 KiB with a closing line saying how much is left.
+/// notation, C1 as `<U+009B>`, cut at 200 lines or 16 KiB with a closing line saying how much is left (none when
+/// only a final line break is left).
 #[must_use]
 pub fn preview(text: &str) -> String {
     let mut out = String::with_capacity(text.len().min(PREVIEW_BYTES + 64));
@@ -223,14 +230,17 @@ pub fn preview(text: &str) -> String {
         if is_break && lines == PREVIEW_LINES {
             let skip = usize::from(c == '\r' && text[i + 1..].starts_with('\n'));
             let rest = &text[i + 1 + skip..];
-            let _ = write!(out, "\n… {} more lines", line_count(rest));
+            if !rest.is_empty() {
+                out.push('\n');
+                more_lines(&mut out, line_count(rest));
+            }
             return out;
         }
         if i + c.len_utf8() > PREVIEW_BYTES {
             let rest = &text[i..];
             let at_line_start = text[..i].ends_with(['\n', '\r']);
             if at_line_start {
-                let _ = write!(out, "… {} more lines", line_count(rest));
+                more_lines(&mut out, line_count(rest));
             } else {
                 let _ = write!(out, "\n… {} more KiB", rest.len().div_ceil(1024));
             }
