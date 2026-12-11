@@ -8,18 +8,14 @@
 #![allow(clippy::expect_used)]
 mod common;
 
-use std::time::Duration;
-
 use common::{
-    TestClient, TestServer, active_terms, attach, attach_with, canonical_tempdir, flush, leaves,
-    round_trip, set_mode,
+    QUIET, TestClient, TestServer, active_terms, attach, attach_with, canonical_tempdir,
+    echo_and_wait, flush, leaves, set_mode,
 };
 use jetty_protocol::{
     AttachTo, ClientMsg, OverviewView, ServerMsg, SplitDir, TabId, TerminalId, WindowModeView,
     WorkspaceId, WorkspaceSummary, WorkspaceTarget, WorkspaceView,
 };
-
-const QUIET: Duration = Duration::from_millis(300);
 
 /// The workspace client `c` shows.
 fn shown_id(c: &TestClient) -> WorkspaceId {
@@ -59,14 +55,6 @@ fn attach_with_two_tabs(server: &TestServer) -> (TestClient, WorkspaceView) {
     c.send(&ClientMsg::NewTab { cwd_from: None });
     let view = c.wait_workspace(|w| w.tabs.len() == 2);
     (c, view)
-}
-
-/// Waits until terminal `t`, which `c` owns, has run an `echo` sent after
-/// everything `c` sent before: the router handles a window's messages in
-/// order, so those were handled.
-fn sync(c: &mut TestClient, t: u64, tag: &str) {
-    c.type_str(t, &format!("echo {tag}-$((40+2))\n"));
-    c.wait_screen(t, &format!("{tag}-42"));
 }
 
 #[test]
@@ -112,7 +100,7 @@ fn switch_to_a_detached_workspace() {
     wait_entry(&mut a, old, |s| !s.shown);
     wait_entry(&mut a, target, |s| s.shown);
     // The window now owns the detached workspace's terminal.
-    sync(&mut a, t, "switched");
+    echo_and_wait(&mut a, t, "switched");
 }
 
 #[test]
@@ -132,9 +120,9 @@ fn switch_to_a_workspace_shown_elsewhere_swaps() {
 
     // `a` gave its terminal away: its input there is refused.
     a.type_str(a_term, "echo source-$((40+2))\n");
-    sync(&mut a, b_term, "kept");
+    echo_and_wait(&mut a, b_term, "kept");
     // Sent after that, so the shell would have printed the source's line first.
-    sync(&mut b, a_term, "claimer");
+    echo_and_wait(&mut b, a_term, "claimer");
     assert!(
         !b.screen_text(a_term).contains("source-42"),
         "the source typed into a terminal it no longer shows"
@@ -156,7 +144,7 @@ fn switch_to_a_workspace_that_closed_is_ignored() {
 
     switch(&a, AttachTo::Workspace(b_id));
     switch(&a, AttachTo::Default);
-    sync(&mut a, a_term, "after");
+    echo_and_wait(&mut a, a_term, "after");
     a.drain_quiet(QUIET);
     assert_eq!(shown_id(&a), a_id, "no view change");
     assert!(!a.eof && !a.window_closed);
@@ -302,7 +290,7 @@ fn move_tab_in_switcher_mode_leaves_the_destination_detached() {
             .as_ref()
             .is_some_and(|l| l.len() == 2 && l.iter().any(|s| !s.shown && s.tabs == 1))
     });
-    sync(&mut a, kept, "stayed");
+    echo_and_wait(&mut a, kept, "stayed");
     a.drain_quiet(QUIET);
     assert!(a.opened.is_empty(), "no OpenWindow: {:?}", a.opened);
     assert_eq!(shown_id(&a), view.id, "no switch");
@@ -326,7 +314,7 @@ fn move_pane_out_of_a_split() {
         .expect("the new pane");
     // A shell variable proves the same shell runs after the move.
     a.type_str(moved, "PANE=pane-$((40+2))\n");
-    sync(&mut a, moved, "set");
+    echo_and_wait(&mut a, moved, "set");
 
     a.send(&ClientMsg::MoveTerminalToWorkspace {
         term: TerminalId::from(moved),
@@ -474,7 +462,7 @@ fn end_unknown_workspace_does_nothing() {
     let server = TestServer::start();
     let (mut a, t) = attach(&server);
     end(&a, WorkspaceId::from(9999));
-    sync(&mut a, t, "alive");
+    echo_and_wait(&mut a, t, "alive");
     assert!(!a.window_closed && !a.eof);
 }
 
@@ -558,7 +546,7 @@ fn single_mode_menu_move_tab_to_new_workspace_stays_here() {
             .as_ref()
             .is_some_and(|l| l.len() == 2 && l.iter().any(|s| !s.shown && s.tabs == 1))
     });
-    sync(&mut a, kept, "stayed");
+    echo_and_wait(&mut a, kept, "stayed");
     a.drain_quiet(QUIET);
     assert!(a.opened.is_empty(), "no OpenWindow: {:?}", a.opened);
     assert_eq!(shown_id(&a), view.id, "no switch");
@@ -591,7 +579,7 @@ fn single_mode_menu_move_pane_to_new_workspace_stays_here() {
             .as_ref()
             .is_some_and(|l| l.len() == 2 && l.iter().any(|s| !s.shown && s.tabs == 1))
     });
-    sync(&mut a, first, "stayed");
+    echo_and_wait(&mut a, first, "stayed");
     a.drain_quiet(QUIET);
     assert!(a.opened.is_empty(), "no OpenWindow: {:?}", a.opened);
     assert_eq!(shown_id(&a), ws, "no switch");
@@ -616,7 +604,7 @@ fn single_mode_reveal_of_a_detached_terminal_switches_here() {
     flush(&mut a);
     assert!(a.opened.is_empty(), "no OpenWindow: {:?}", a.opened);
     // It owns the terminal now.
-    sync(&mut a, td, "revealed");
+    echo_and_wait(&mut a, td, "revealed");
 }
 
 #[test]
@@ -651,7 +639,7 @@ fn single_mode_tray_open_goes_to_the_last_focused_window() {
     assert_eq!(b.raises, [Some("tok".to_owned())]);
     wait_entry(&mut b, b_ws, |s| !s.shown);
 
-    round_trip(&mut tray);
+    tray.sync();
     flush(&mut a);
     flush(&mut b);
     assert!(tray.opened.is_empty(), "no OpenWindow: {:?}", tray.opened);
@@ -700,7 +688,7 @@ fn single_mode_tray_reopen_goes_to_the_last_focused_window() {
     assert_eq!(b.raises, [None]);
     wait_entry(&mut b, b_ws, |s| !s.shown);
 
-    round_trip(&mut tray);
+    tray.sync();
     flush(&mut a);
     flush(&mut b);
     assert!(tray.opened.is_empty(), "no OpenWindow: {:?}", tray.opened);
@@ -716,7 +704,7 @@ fn single_mode_tray_open_can_go_to_an_empty_window() {
     let mut e = attach_with(&server, AttachTo::Overview);
     set_mode(&e, WindowModeView::Single);
     e.send(&ClientMsg::WindowFocused { focused: true });
-    round_trip(&mut e);
+    e.sync();
     let mut tray = attach_with(&server, AttachTo::Tray);
     tray.wait_overview(|v| is_detached(v, d));
 
@@ -730,7 +718,7 @@ fn single_mode_tray_open_can_go_to_an_empty_window() {
     assert_eq!(view.id, d, "the view came before the Raise");
     assert_eq!(active_terms(&view), [td]);
     assert_eq!(e.raises, [Some("tok".to_owned())]);
-    round_trip(&mut tray);
+    tray.sync();
     assert!(tray.opened.is_empty(), "no OpenWindow: {:?}", tray.opened);
 }
 

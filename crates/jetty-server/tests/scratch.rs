@@ -4,12 +4,8 @@
 #![allow(clippy::expect_used)]
 mod common;
 
-use std::time::Duration;
-
-use common::{TestClient, TestServer, active_terms, attach, canonical_tempdir, scratch_of};
+use common::{QUIET, TestClient, TestServer, active_terms, attach, canonical_tempdir, scratch_of};
 use jetty_protocol::{ClientMsg, TerminalId};
-
-const QUIET: Duration = Duration::from_millis(400);
 
 /// A client whose first terminal sits in a temp dir, and that dir.
 fn attach_in_tempdir(server: &TestServer) -> (TestClient, u64, tempfile::TempDir, String) {

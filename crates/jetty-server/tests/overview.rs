@@ -20,19 +20,18 @@ mod common;
 use std::time::Duration;
 
 use common::{
-    ClientOptions, LIVENESS, TestClient, TestServer, active_terms, attach, attach_with, flush,
-    leaves, round_trip, set_mode,
+    ClientOptions, LIVENESS, QUIET, TestClient, TestServer, active_terms, attach, attach_with,
+    echo_and_wait, flush, hello, leaves, set_mode, subscribe_and_sync,
 };
 use jetty_platform::set_read_timeout;
 use jetty_protocol::{
     AttachTo, AttentionView, ClientEnv, ClientMsg, FrameReader, KeyCode, KeyEvent, KeyKind,
-    KeyName, NotifySourceView, OverviewRequest, OverviewTerminal, OverviewView, PROTO_VERSION,
-    ServerMsg, SplitDir, StatusView, TerminalId, WindowModeView, WireText, WorkspaceId,
-    WorkspaceView, write_msg,
+    KeyName, NotifySourceView, OverviewRequest, OverviewTerminal, OverviewView, ServerMsg,
+    SplitDir, StatusView, TerminalId, WindowModeView, WireText, WorkspaceId, WorkspaceView,
+    write_msg,
 };
 use jetty_server::{HelperEnd, HelperExit, LiveSettings};
 
-const QUIET: Duration = Duration::from_millis(300);
 /// Longer than the status poll (500 ms), so a poll has run.
 const PAST_POLL: Duration = Duration::from_millis(1200);
 /// A program notification titled "Build" with the body "done".
@@ -48,12 +47,6 @@ fn terminals(v: &OverviewView) -> impl Iterator<Item = &OverviewTerminal> {
 /// Terminal `t` in the Overview.
 fn terminal(v: &OverviewView, t: u64) -> Option<&OverviewTerminal> {
     terminals(v).find(|o| o.view.id.0 == t)
-}
-
-/// Types a line printing `{tag}-42` into `t` and waits for it on `c`'s screen of `t`.
-fn sync(c: &mut TestClient, t: u64, tag: &str) {
-    c.type_str(t, &format!("echo {tag}-$((40+2))\r"));
-    c.wait_screen(t, &format!("{tag}-42"));
 }
 
 /// Whether a row of `c`'s screen of `t` is exactly `line` (output, not the typed command).
@@ -224,11 +217,7 @@ fn views_are_coalesced() {
     // A subscriber that reads its first Overview (so it is attached), then
     // nothing until every rename is applied.
     let stream = server.raw_stream();
-    let hello = ClientMsg::Hello {
-        proto: PROTO_VERSION,
-        client_version: "test".into(),
-    };
-    write_msg(&mut &stream, &hello).expect("hello");
+    write_msg(&mut &stream, &hello()).expect("hello");
     let attach_msg = ClientMsg::Attach {
         to: AttachTo::Overview,
         launch: None,
@@ -342,7 +331,7 @@ fn input_to_a_terminal_neither_shown_nor_previewed_is_dropped() {
     intrude(&a, "stopped");
     // The router handles a connection's messages in order: once `a`'s own
     // terminal echoes, its input above was handled.
-    sync(&mut a, ta, "a-sync");
+    echo_and_wait(&mut a, ta, "a-sync");
 
     // An empty window previewing another terminal.
     let e = attach_with(&server, AttachTo::Overview);
@@ -352,7 +341,7 @@ fn input_to_a_terminal_neither_shown_nor_previewed_is_dropped() {
     a.wait_screen(ta, "e-sync-42");
 
     // Sent after all of that, so an intruder's line would print first.
-    sync(&mut b, tb, "owner");
+    echo_and_wait(&mut b, tb, "owner");
     let screen = b.screen_text(tb);
     for tag in ["window", "stopped", "observer"] {
         assert!(
@@ -655,7 +644,7 @@ fn a_previewed_terminal_stays_visible_when_its_window_looks_away() {
 
     // Without the preview the same output is new.
     preview(&a, None);
-    round_trip(&mut a);
+    subscribe_and_sync(&mut a);
     b.type_str(tb, "echo unseen-$((40+2))\r");
     b.wait_until("new output", |c| tab0(c) == StatusView::NewOutput);
 }
@@ -673,7 +662,7 @@ fn reveal_raises_the_other_window_with_the_token() {
     let ws = b.workspace.as_ref().expect("view");
     assert_eq!(ws.active_tab, 0, "the view came before the Raise");
     assert_eq!(b.raises, [Some("tok".to_owned())]);
-    sync(&mut a, ta, "after");
+    echo_and_wait(&mut a, ta, "after");
     a.drain_quiet(QUIET);
     assert!(a.raises.is_empty(), "the requester is not raised");
 }
@@ -688,7 +677,7 @@ fn reveal_in_own_window_raises_nothing() {
         activation_token: Some(jetty_protocol::WireToken::try_new("tok").expect("a valid token")),
     });
     a.wait_workspace(|w| w.active_tab == 0);
-    sync(&mut a, ta, "after");
+    echo_and_wait(&mut a, ta, "after");
     a.drain_quiet(QUIET);
     b.drain_quiet(QUIET);
     assert!(a.raises.is_empty() && b.raises.is_empty());
@@ -741,7 +730,7 @@ fn raise_workspace_raises_its_window_and_changes_nothing_in_it() {
     b.wait_for("Raise", |_, m| matches!(m, ServerMsg::Raise { .. }));
     assert_eq!(b.raises, [Some("tok".to_owned())]);
     assert_eq!(unchanged(&b), (0, TerminalId::from(b2)), "its focus moved");
-    sync(&mut a, ta, "after");
+    echo_and_wait(&mut a, ta, "after");
     a.drain_quiet(QUIET);
     assert!(a.raises.is_empty(), "the requester is not raised");
 
@@ -828,7 +817,7 @@ fn empty_window_attaches_a_chosen_workspace() {
     });
     e.wait_workspace(|w| w.id == d);
     // It is a window now: it types into its own terminal.
-    sync(&mut e, td, "attached");
+    echo_and_wait(&mut e, td, "attached");
 
     // Workspaces shown in a window are refused: it stays empty.
     let mut e2 = attach_with(&server, AttachTo::Overview);
@@ -840,7 +829,7 @@ fn empty_window_attaches_a_chosen_workspace() {
         });
         e2.wait_until("a Notice", |c| c.notices.len() > before);
     }
-    round_trip(&mut e2);
+    e2.sync();
     assert!(e2.workspace.is_none() && !e2.eof, "still an empty window");
 
     // A new workspace, with the name the user gave it.
@@ -1136,8 +1125,8 @@ fn end_workspace_from_the_tray_is_ignored() {
     tray.send(&ClientMsg::EndWorkspace {
         workspace: ws_of(&a),
     });
-    round_trip(&mut tray);
-    sync(&mut a, ta, "alive");
+    tray.sync();
+    echo_and_wait(&mut a, ta, "alive");
     assert!(!a.window_closed && !a.eof);
 }
 
@@ -1147,8 +1136,8 @@ fn quit_all_from_the_tray_is_ignored() {
     let (mut a, ta) = attach(&server);
     let mut tray = attach_with(&server, AttachTo::Tray);
     tray.send(&ClientMsg::QuitAll);
-    round_trip(&mut tray);
-    sync(&mut a, ta, "alive");
+    tray.sync();
+    echo_and_wait(&mut a, ta, "alive");
     assert!(!a.window_closed && !a.eof);
 }
 
@@ -1162,14 +1151,14 @@ fn mark_all_seen_from_the_tray_is_ignored() {
             .all(|t| status_in(v, *t) != Some(StatusView::Idle))
     });
     tray.send(&ClientMsg::MarkAllSeen);
-    round_trip(&mut tray);
+    tray.sync();
     // Past a status poll, so a Clear all would show.
     tray.drain_quiet(PAST_POLL);
     let v = tray.overview.clone().expect("overview");
     for t in four {
         assert_ne!(status_in(&v, t), Some(StatusView::Idle), "{t} cleared");
     }
-    sync(&mut a, four[0], "alive");
+    echo_and_wait(&mut a, four[0], "alive");
 }
 
 #[test]
@@ -1182,7 +1171,7 @@ fn detach_from_an_observer_closes_it() {
         o.send(&ClientMsg::Detach);
         o.wait_eof();
     }
-    sync(&mut a, ta, "alive");
+    echo_and_wait(&mut a, ta, "alive");
 }
 
 #[test]
@@ -1209,11 +1198,7 @@ fn a_slow_tray_gets_the_notification_before_the_overview_it_caused() {
 
     // A tray that reads its first Overview, then nothing for a while.
     let stream = server.raw_stream();
-    let hello = ClientMsg::Hello {
-        proto: PROTO_VERSION,
-        client_version: "test".into(),
-    };
-    write_msg(&mut &stream, &hello).expect("hello");
+    write_msg(&mut &stream, &hello()).expect("hello");
     let attach_msg = ClientMsg::Attach {
         to: AttachTo::Tray,
         launch: None,
@@ -1290,7 +1275,7 @@ fn a_preview_of_a_terminal_that_ends_is_cleared() {
         a.wait_overview(|v| terminal(v, t).is_none());
         let seen = updates(&a, t);
         a.type_str(t, "echo stale-$((40+2))\r");
-        round_trip(&mut a);
+        subscribe_and_sync(&mut a);
         a.drain_quiet(QUIET);
         assert_eq!(updates(&a, t), seen, "{how}: the preview still streams");
         assert!(!a.eof && !a.window_closed, "{how}");
@@ -1298,7 +1283,7 @@ fn a_preview_of_a_terminal_that_ends_is_cleared() {
     // The preview works again afterwards, and nothing typed above reached
     // a live terminal.
     preview(&a, Some(tb));
-    sync(&mut a, tb, "again");
+    echo_and_wait(&mut a, tb, "again");
     assert!(!b.screen_text(tb).contains("stale-42"));
 }
 
@@ -1390,11 +1375,11 @@ fn split_window_previewing_its_first(server: &TestServer) -> (TestClient, u64, u
     let t2 = leaves(&ws.tabs[0])[1];
     a.send(&ClientMsg::WindowFocused { focused: true });
     // Subscribes; its first view comes before the preview.
-    round_trip(&mut a);
+    subscribe_and_sync(&mut a);
     preview(&a, Some(t1));
     // Waits for the state, not for a count: the shells' own output (a title,
     // a prompt) publishes Overviews of their own, and one sent before the
-    // preview reached the server would satisfy a `round_trip` (#302).
+    // preview reached the server would satisfy a barrier on the count (#302).
     a.wait_overview(|v| looking(v) == [t1]);
     (a, t1, t2)
 }
@@ -1469,12 +1454,12 @@ fn previewing_an_own_background_terminal_streams_it_until_closed() {
     preview(&a, None);
     // Messages are handled in order: once the shown terminal echoes, the
     // preview has stopped.
-    sync(&mut a, shown, "closed");
+    echo_and_wait(&mut a, shown, "closed");
     let seen = a.updates.get(&t).copied().unwrap_or(0);
     // Output in `t`, typed through another preview.
     let mut e = attach_with(&server, AttachTo::Overview);
     preview(&e, Some(t));
-    sync(&mut e, t, "after");
+    echo_and_wait(&mut e, t, "after");
     a.drain_quiet(QUIET);
     assert_eq!(
         a.updates.get(&t).copied().unwrap_or(0),

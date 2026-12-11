@@ -11,8 +11,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use common::{
-    ClientOptions, HomeSpawner, TestClient, TestServer, active_terms, attach, canonical_tempdir,
-    leaves,
+    ClientOptions, HomeSpawner, TestClient, TestServer, active_terms, attach, bash_server,
+    canonical_tempdir, leaves, run_and_sync, wait_marks_routed,
 };
 use jetty_core::{SessionId, SessionRecord, SessionStore, StoreError, UnixSeconds};
 use jetty_protocol::{
@@ -70,11 +70,6 @@ fn shell_server(
     (scripts, home, server)
 }
 
-/// A bash server: [`shell_server`] with no rc files.
-fn bash_server(tweak: impl FnOnce(&mut ServerConfig)) -> (TempDir, TempDir, TestServer) {
-    shell_server("bash", &[], tweak)
-}
-
 /// Fails the test, naming `shell`, unless it is on `PATH`.
 fn require_shell(shell: &str) {
     let found = std::env::var_os("PATH")
@@ -88,37 +83,6 @@ fn new_tab(c: &mut TestClient) -> u64 {
     c.send(&ClientMsg::NewTab { cwd_from: None });
     let ws = c.wait_workspace(|w| w.tabs.len() == before + 1);
     leaves(&ws.tabs[before])[0]
-}
-
-/// Runs `line` in `t`, then waits for a sentinel printed after it and for the
-/// marks to be routed ([`wait_marks_routed`]): the sentinel alone only proves
-/// the screen has it, and the screen can lead the marks.
-fn run_and_sync(c: &mut TestClient, t: u64, line: &str) {
-    c.type_str(t, &format!("{line}; echo SYNC-$((20+3))\n"));
-    c.wait_screen(t, "SYNC-23");
-    wait_marks_routed(c, t);
-}
-
-/// Waits until every mark the shell printed before this call has reached the
-/// router. The screen can lead the marks: the reader parses each read of a
-/// batch at once but routes the batch's marks only after its last read, and a
-/// screen push can come in between. Typed text (no newline) is echoed as new
-/// output, by the tty to a command that reads no input (the tests' `sleep`) or
-/// by the line editor at a prompt.
-///
-/// One echo is not enough: it can be read in the same batch as the marks. The
-/// session pushes a terminal only while it is pending, and the pending set is
-/// filled from dirty marks that `damaged` sets after `route`. So a push that
-/// shows the second token, typed once the first was seen, needs a batch that
-/// started after that sighting; its `damaged` follows its `route`, and an
-/// earlier batch's marks were routed before it. This relies on that push rule
-/// (jetty-server session.rs pending and dirty marks; jetty-pty feed.rs `route`
-/// before `damaged`): revisit it if either changes.
-fn wait_marks_routed(c: &mut TestClient, t: u64) {
-    for token in ["ECHO-SYNC-A", "ECHO-SYNC-B"] {
-        c.type_str(t, token);
-        c.wait_screen(t, token);
-    }
 }
 
 /// Closes `t` and returns the single Recently closed record it leaves.

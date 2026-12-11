@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use common::{
     ClientOptions, TestClient, TestServer, active_terms, attach, attach_with, canonical_tempdir,
-    flush, leaves, round_trip, scratch_of, set_mode,
+    flush, leaves, scratch_of, set_mode,
 };
 use jetty_protocol::{
     AttachTo, ClientMsg, HandoffRequest, SplitDir, TabId, TerminalId, WindowModeView, WorkspaceId,
@@ -108,11 +108,11 @@ fn a_launch_that_reattaches_says_how_many_more_are_detached() {
     // The last detached one: reattached with no notice, nothing else waits.
     let (mut b, _) = attach(&server);
     assert_eq!(b.workspace.as_ref().map(|w| w.id), Some(older.id));
-    round_trip(&mut b);
+    b.sync();
     assert!(b.notices.is_empty(), "{:?}", b.notices);
     // A new workspace says nothing either; nor does the window that was there.
     let (mut c, _) = attach(&server);
-    round_trip(&mut c);
+    c.sync();
     assert!(c.notices.is_empty(), "{:?}", c.notices);
     flush(&mut keep);
     assert!(keep.notices.is_empty(), "{:?}", keep.notices);
@@ -715,7 +715,7 @@ fn handoff_attaches_an_overview_only_window() {
     let id = detached_workspace(&server);
     let mut e = attach_with(&server, AttachTo::Overview);
     e.send(&ClientMsg::WindowFocused { focused: true });
-    round_trip(&mut e);
+    e.sync();
 
     let mut h = attach_with(&server, handoff(HandoffRequest::Workspace(id)));
     h.wait_until("HandedOff", |c| c.handed_off);
@@ -734,7 +734,7 @@ fn handoff_raise_attaches_an_overview_only_window_by_default() {
     assert_ne!(older, newer);
     let mut e = attach_with(&server, AttachTo::Overview);
     e.send(&ClientMsg::WindowFocused { focused: true });
-    round_trip(&mut e);
+    e.sync();
 
     let mut h = attach_with(&server, handoff(HandoffRequest::Raise));
     h.wait_until("HandedOff", |c| c.handed_off);
@@ -756,7 +756,7 @@ fn handoff_without_a_window_attaches_normally() {
     assert_ne!(id, newer);
     // The tray is no window: the launch still opens one.
     let mut tray = attach_with(&server, AttachTo::Tray);
-    round_trip(&mut tray);
+    tray.sync();
 
     let mut h = attach_with(&server, handoff(HandoffRequest::Workspace(id)));
     let view = h.wait_workspace(|w| !w.tabs.is_empty());
@@ -820,8 +820,8 @@ fn selecting_a_tab_of_another_workspace_is_ignored() {
         to: 0,
     });
     // The router has handled all of it once it answers a later message.
-    round_trip(&mut a);
-    round_trip(&mut b);
+    a.sync();
+    b.sync();
     let a_now = a.workspace.clone().expect("a view");
     let b_now = b.workspace.clone().expect("b view");
     assert_eq!((tab_ids(&a_now), a_now.active_tab), (tab_ids(&a_view), 1));

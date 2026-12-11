@@ -24,10 +24,11 @@ use jetty_platform::{
 use jetty_protocol::{
     ActivityEntryView, AttachTo, ClientEnv, ClientMsg, ClientPrefs, ConsentView, FrameReader,
     LaunchSpec, LayoutNode, LinkView, MAX_ARG, MAX_ARGS, MAX_ENV, MAX_INPUT, NotificationView,
-    OverviewRequest, OverviewView, PROTO_VERSION, Pos, PosRange, ScreenView, SearchOutcome,
-    ServerMsg, SessionView, SpanKind, TabView, TermUpdate, TerminalId, WindowModeView, WireText,
-    WireVec, WorkspaceSummary, WorkspaceView, write_client_msg, write_msg,
+    OverviewRequest, OverviewView, PROTO_VERSION, Pos, PosRange, SearchOutcome, ServerMsg,
+    SessionView, TabView, TermUpdate, TerminalId, WindowModeView, WireText, WireVec,
+    WorkspaceSummary, WorkspaceView, write_client_msg, write_msg,
 };
+use jetty_pty::testing::ScriptedSpawner;
 use jetty_pty::{PtyError, PtySpawner, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
 use jetty_server::{
     ExitWaits, HelperExit, HelperLauncher, LiveSettings, ServerConfig, ServerError,
@@ -38,7 +39,10 @@ use tempfile::TempDir;
 #[allow(unused_imports)] // only some test binaries use the fake
 pub use context::{Call, FakeContext, FakeGate, FakeLog, FakeMap};
 #[allow(unused_imports)] // only some test binaries use the helpers
-pub use helpers::{RecordingSpawner, StateSpawner, run_kitty_child};
+pub use helpers::{
+    RecordingSpawner, StateSpawner, bash_server, echo_and_wait, run_and_sync, run_and_wait,
+    run_kitty_child, wait_marks_routed,
+};
 
 /// A launcher that hands each launch's exit reporter to the test, or
 /// refuses to launch while `fail` is set.
@@ -59,6 +63,10 @@ impl HelperLauncher for FakeLauncher {
         Ok(())
     }
 }
+
+/// How long a test reads without a message to call a connection quiet. Only the tests that still use
+/// `drain_quiet` need it, and they go on `sync` or a state wait.
+pub const QUIET: Duration = Duration::from_millis(400);
 
 /// Upper bound for any wait. Generous so loaded machines don't flake.
 pub const LIVENESS: Duration = Duration::from_secs(20);
@@ -94,6 +102,18 @@ pub fn process_running(_pid: u32) -> bool {
     false
 }
 
+/// The configuration of a server on real shells: `/bin/sh` on real PTYs, its stores in `state`.
+fn real_config(state: &Path) -> ServerConfig {
+    let mut cfg = ServerConfig::new(
+        Box::new(JsonSessionStore::new(state)),
+        Arc::new(PtySpawner),
+        vec!["/bin/sh".into()],
+    );
+    cfg.scrollback = 1000;
+    cfg.layouts = Box::new(JsonLayoutStore::new(state));
+    cfg
+}
+
 /// A server running `run` on its own thread.
 pub struct TestServer {
     _runtime: TempDir,
@@ -122,7 +142,13 @@ impl TestServer {
 
     /// A server with a fresh runtime dir and the given state dir.
     pub fn start_with_state(state: &Path) -> Self {
-        Self::start_inner(state, |_| {}, ExitWaits::default(), None)
+        Self::start_inner(
+            state,
+            real_config(state),
+            |_| {},
+            ExitWaits::default(),
+            None,
+        )
     }
 
     /// A server with fresh dirs that ends everything, as on `SIGTERM`, when
@@ -139,7 +165,13 @@ impl TestServer {
     ) -> (Self, Sender<()>) {
         let state = tempfile::tempdir().expect("state dir");
         let (tx, rx) = bounded(1);
-        let mut s = Self::start_inner(state.path(), tweak, waits, Some(rx));
+        let mut s = Self::start_inner(
+            state.path(),
+            real_config(state.path()),
+            tweak,
+            waits,
+            Some(rx),
+        );
         s.state_tmp = Some(state);
         (s, tx)
     }
@@ -155,7 +187,7 @@ impl TestServer {
     /// while a [`GatedStore`] is closed).
     pub fn start_with_waits(tweak: impl FnOnce(&mut ServerConfig), waits: ExitWaits) -> Self {
         let state = tempfile::tempdir().expect("state dir");
-        let mut s = Self::start_inner(state.path(), tweak, waits, None);
+        let mut s = Self::start_inner(state.path(), real_config(state.path()), tweak, waits, None);
         s.state_tmp = Some(state);
         s
     }
@@ -168,6 +200,7 @@ impl TestServer {
         let (tx, rx) = bounded(0);
         let mut s = Self::start_inner(
             state.path(),
+            real_config(state.path()),
             |cfg| {
                 tweak(cfg);
                 cfg.live = rx;
@@ -179,8 +212,27 @@ impl TestServer {
         (s, tx)
     }
 
+    /// A server on scripted terminals ([`ServerConfig::for_tests`]: nothing stored, no real process), and the
+    /// spawner a test drives them through.
+    pub fn scripted() -> (Self, Arc<ScriptedSpawner>) {
+        Self::scripted_with(|_| {})
+    }
+
+    /// Like [`scripted`](Self::scripted), with the configuration changed by `tweak`.
+    pub fn scripted_with(tweak: impl FnOnce(&mut ServerConfig)) -> (Self, Arc<ScriptedSpawner>) {
+        let state = tempfile::tempdir().expect("state dir");
+        let spawner = ScriptedSpawner::new();
+        let mut cfg = ServerConfig::for_tests();
+        cfg.spawner = spawner.clone();
+        tweak(&mut cfg);
+        let mut s = Self::start_inner(state.path(), cfg, |_| {}, ExitWaits::default(), None);
+        s.state_tmp = Some(state);
+        (s, spawner)
+    }
+
     fn start_inner(
         state: &Path,
+        mut cfg: ServerConfig,
         tweak: impl FnOnce(&mut ServerConfig),
         waits: ExitWaits,
         caller_shutdown: Option<Receiver<()>>,
@@ -198,13 +250,6 @@ impl TestServer {
         let dir = runtime_dir_in(runtime.path()).expect("runtime_dir_in");
         let sock = socket_path_in(&dir);
         let listener = listen_at(&sock).expect("listen_at");
-        let mut cfg = ServerConfig::new(
-            Box::new(JsonSessionStore::new(state)),
-            Arc::new(PtySpawner),
-            vec!["/bin/sh".into()],
-        );
-        cfg.scrollback = 1000;
-        cfg.layouts = Box::new(JsonLayoutStore::new(state));
         cfg.exit_waits = waits;
         tweak(&mut cfg);
         let (tx, done) = unbounded();
@@ -412,6 +457,10 @@ pub struct TestClient {
     pub size_released: Vec<u64>,
     /// `HandedOff` arrived (a handoff attach was carried out in another window).
     pub handed_off: bool,
+    /// The ids of every `Synced` that arrived, in order.
+    pub synced: Vec<u64>,
+    /// The id the next [`sync`](Self::sync) sends.
+    next_sync: u64,
 }
 
 fn send_on(stream: &Stream, lock: &Mutex<()>, msg: &ClientMsg) -> io::Result<()> {
@@ -478,6 +527,8 @@ impl TestClient {
             open_overviews: Vec::new(),
             size_released: Vec::new(),
             handed_off: false,
+            synced: Vec::new(),
+            next_sync: 1,
         };
         // A refused attach may already have ended the connection: the
         // write can fail, and the reader still sees `WindowClosed`, then EOF.
@@ -591,6 +642,7 @@ impl TestClient {
             ServerMsg::NeedsYou { count } => self.needs_you = Some(*count),
             ServerMsg::SizeReleased { term } => self.size_released.push(term.0),
             ServerMsg::HandedOff => self.handed_off = true,
+            ServerMsg::Synced { id } => self.synced.push(*id),
             ServerMsg::ForegroundBusy { term, busy } => {
                 self.busy.insert(term.0, *busy);
             }
@@ -612,6 +664,23 @@ impl TestClient {
             }
             _ => {}
         }
+    }
+
+    /// Waits until the router has handled every message this client sent before, and the session has written
+    /// everything those caused (and answered every query handed over before): sends `Sync` with a fresh id and
+    /// reads to its `Synced`, past any older one. Fails after [`LIVENESS`], or at once at the end of the stream.
+    ///
+    /// It says nothing about PTY output: the router handles a terminal's events from the same inbox, so scripted
+    /// output that returned before the `Sync` was sent is covered, a real shell's is not.
+    pub fn sync(&mut self) {
+        let id = self.next_sync;
+        self.next_sync += 1;
+        // A write that fails is a closed connection; the wait below reads to its end and says so.
+        let _ = self.try_send(&ClientMsg::Sync { id });
+        self.wait_for(
+            "Synced",
+            |_, m| matches!(m, ServerMsg::Synced { id: got } if *got == id),
+        );
     }
 
     /// The next message within `timeout`, applied to the mirrored state.
@@ -781,22 +850,17 @@ pub fn attach(server: &TestServer) -> (TestClient, u64) {
     (c, t)
 }
 
-/// Waits until the router has handled everything window `c` (one with a workspace) sent, and `c` has read
-/// every message the router queued for it before: the router hands the span query (for terminal 0, refused)
-/// to the session after them, and the session answers it in its turn, after writing everything queued
-/// before it and answering every query handed over before it.
+/// Waits until the router has handled everything `c` sent, and `c` has read every message the router queued
+/// for it before: a [`TestClient::sync`]. The session writes a `Synced` after the answers of every query handed
+/// over before it, so the span query this once sent is not needed.
 pub fn flush(c: &mut TestClient) {
-    let request = u32::try_from(c.spans.len()).expect("few spans");
-    c.send(&ClientMsg::Span {
-        term: TerminalId::from(0),
-        request,
-        at: Pos::new(ScreenView::Primary, 0, 0),
-        kind: SpanKind::Word,
-        word_chars: jetty_protocol::WireText::default(),
-    });
-    c.wait_until("the span answer", |c| {
-        c.spans.iter().any(|(r, _)| *r == request)
-    });
+    c.sync();
+}
+
+/// Subscribes `c` to the Overview and waits until the router handled it and `c` has read the fresh view.
+pub fn subscribe_and_sync(c: &mut TestClient) {
+    c.send(&ClientMsg::SubscribeOverview { on: true });
+    c.sync();
 }
 
 /// Tells the server window `c`'s window mode (its prefs, auto workspace per
@@ -806,15 +870,6 @@ pub fn set_mode(c: &TestClient, mode: WindowModeView) {
         window_mode: mode,
         auto_workspace_per_repo: false,
     }));
-}
-
-/// Sends `SubscribeOverview { on: true }` and waits for the fresh view: every
-/// message `c` sent before has been handled, and `c` has read what the router
-/// queued for it before (the barrier for the tray and an empty window).
-pub fn round_trip(c: &mut TestClient) {
-    let before = c.overviews;
-    c.send(&ClientMsg::SubscribeOverview { on: true });
-    c.wait_until("a fresh Overview", |c| c.overviews > before);
 }
 
 /// Connects with `to` (an empty window or the tray, say) and the default

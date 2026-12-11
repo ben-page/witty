@@ -9,7 +9,10 @@ use jetty_pty::{
     PtyError, PtySpawner, SharedTerm, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
 };
 
-use super::TestClient;
+use jetty_server::ServerConfig;
+use tempfile::TempDir;
+
+use super::{HomeSpawner, TestClient, TestServer};
 
 /// Starts terminals on real PTYs and sends every spec it was given.
 pub struct RecordingSpawner(pub Sender<SpawnSpec>);
@@ -66,4 +69,65 @@ pub fn run_kitty_child(c: &mut TestClient, term: u64, replies: usize) -> String 
     c.send(&shift_enter(term));
     c.wait_screen(term, "end1");
     c.screen_text(term)
+}
+
+/// Types a line printing `{tag}-42` into `t` and waits for it on `c`'s screen of `t`: the shell has run
+/// everything typed before it.
+pub fn echo_and_wait(c: &mut TestClient, t: u64, tag: &str) {
+    c.type_str(t, &format!("echo {tag}-$((40+2))\r"));
+    c.wait_screen(t, &format!("{tag}-42"));
+}
+
+/// A bash server with a temp `HOME` (so bash reads and writes none of the user's files) and shell integration
+/// installed (plain `bash` gets it injected), configured by `tweak`. Bind the result in this order so the
+/// server ends first.
+pub fn bash_server(tweak: impl FnOnce(&mut ServerConfig)) -> (TempDir, TempDir, TestServer) {
+    let scripts = tempfile::tempdir().expect("scripts");
+    let dir = jetty_pty::install_shell_integration(&scripts.path().join("si")).expect("install");
+    let home = tempfile::tempdir().expect("home");
+    let path = home.path().to_path_buf();
+    let server = TestServer::start_with_config(move |cfg| {
+        cfg.spawner = Arc::new(HomeSpawner { home: path });
+        cfg.shell = vec!["bash".into()];
+        cfg.integration_dir = Some(dir);
+        tweak(cfg);
+    });
+    (scripts, home, server)
+}
+
+/// Runs `line` in `t` and waits for a sentinel, `SYNC-{1000 + n}`, printed after it.
+pub fn run_and_wait(c: &mut TestClient, t: u64, line: &str, n: u32) {
+    c.type_str(t, &format!("{line}; echo SYNC-$((1000+{n}))\r"));
+    c.wait_screen(t, &format!("SYNC-{}", 1000 + n));
+}
+
+/// Runs `line` in `t`, then waits for a sentinel printed after it and for the
+/// marks to be routed ([`wait_marks_routed`]): the sentinel alone only proves
+/// the screen has it, and the screen can lead the marks.
+pub fn run_and_sync(c: &mut TestClient, t: u64, line: &str) {
+    c.type_str(t, &format!("{line}; echo SYNC-$((20+3))\n"));
+    c.wait_screen(t, "SYNC-23");
+    wait_marks_routed(c, t);
+}
+
+/// Waits until every mark the shell printed before this call has reached the
+/// router. The screen can lead the marks: the reader parses each read of a
+/// batch at once but routes the batch's marks only after its last read, and a
+/// screen push can come in between. Typed text (no newline) is echoed as new
+/// output, by the tty to a command that reads no input (the tests' `sleep`) or
+/// by the line editor at a prompt.
+///
+/// One echo is not enough: it can be read in the same batch as the marks. The
+/// session pushes a terminal only while it is pending, and the pending set is
+/// filled from dirty marks that `damaged` sets after `route`. So a push that
+/// shows the second token, typed once the first was seen, needs a batch that
+/// started after that sighting; its `damaged` follows its `route`, and an
+/// earlier batch's marks were routed before it. This relies on that push rule
+/// (jetty-server session.rs pending and dirty marks; jetty-pty feed.rs `route`
+/// before `damaged`): revisit it if either changes.
+pub fn wait_marks_routed(c: &mut TestClient, t: u64) {
+    for token in ["ECHO-SYNC-A", "ECHO-SYNC-B"] {
+        c.type_str(t, token);
+        c.wait_screen(t, token);
+    }
 }

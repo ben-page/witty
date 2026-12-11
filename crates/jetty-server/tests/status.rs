@@ -7,44 +7,16 @@
 #![allow(clippy::field_reassign_with_default)]
 mod common;
 
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use common::{HomeSpawner, TestClient, TestServer, attach, leaves};
+use common::{TestClient, TestServer, attach, bash_server, leaves, run_and_wait};
 use jetty_protocol::{
     AttentionView, ClientMsg, LaunchPlace, LaunchSpec, NotifySourceView, ServerMsg, StatusView,
     TerminalId,
 };
-use jetty_pty::install_shell_integration;
-use jetty_server::ServerConfig;
-use tempfile::TempDir;
 
 /// The server's status poll interval (`BUSY_POLL`).
 const POLL: Duration = Duration::from_millis(500);
-
-/// A bash server with a temp `HOME` (so bash reads and writes none of the
-/// user's files) and shell integration installed (plain `bash` gets it
-/// injected), configured by `tweak`.
-/// Bind the result in this order so the server ends first.
-fn bash_server(tweak: impl FnOnce(&mut ServerConfig)) -> (TempDir, TempDir, TestServer) {
-    let scripts = tempfile::tempdir().expect("scripts");
-    let dir = install_shell_integration(&scripts.path().join("si")).expect("install");
-    let home = tempfile::tempdir().expect("home");
-    let path = home.path().to_path_buf();
-    let server = TestServer::start_with_config(move |cfg| {
-        cfg.spawner = Arc::new(HomeSpawner { home: path });
-        cfg.shell = vec!["bash".into()];
-        cfg.integration_dir = Some(dir);
-        tweak(cfg);
-    });
-    (scripts, home, server)
-}
-
-/// Runs `line` in `t` and waits for a sentinel printed after it.
-fn run_and_sync(c: &mut TestClient, t: u64, line: &str, n: u32) {
-    c.type_str(t, &format!("{line}; echo SYNC-$((1000+{n}))\r"));
-    c.wait_screen(t, &format!("SYNC-{}", 1000 + n));
-}
 
 /// Shell text printing `OSC 7501` with `fields`.
 fn osc7501(fields: &str) -> String {
@@ -141,7 +113,7 @@ fn program_notification_reaches_its_window_once_per_event() {
     let (mut a, t) = attach(&server);
     let (mut b, _) = attach(&server);
     let one = r"printf '\033]777;notify;T;B\a'";
-    run_and_sync(&mut a, t, &format!("{one}; {one}"), 1);
+    run_and_wait(&mut a, t, &format!("{one}; {one}"), 1);
     a.wait_until("two notifications", |c| c.notifications.len() >= 2);
     a.drain_quiet(POLL);
     assert_eq!(a.notifications.len(), 2, "{:?}", a.notifications);
@@ -157,7 +129,7 @@ fn program_notification_reaches_its_window_once_per_event() {
     let ws = a.wait_workspace(|w| w.tabs.len() == 2);
     let t2 = leaves(&ws.tabs[1])[0];
     let burst = format!("i=0; while [ $i -lt 20 ]; do {one}; i=$((i+1)); done");
-    run_and_sync(&mut a, t2, &burst, 2);
+    run_and_wait(&mut a, t2, &burst, 2);
     let from_t2 = |c: &TestClient| c.notifications.iter().filter(|n| n.term.0 == t2).count();
     a.wait_until("ten notifications", |c| from_t2(c) >= 10);
     a.drain_quiet(2 * POLL);
@@ -191,7 +163,7 @@ fn mark_seen_clears_done_for_owner_only() {
     });
     // The router handles b's messages in order: once b's next input has
     // run, its MarkSeen has been applied.
-    run_and_sync(&mut b, tb, "true", 1);
+    run_and_wait(&mut b, tb, "true", 1);
     a.drain_quiet(POLL);
     let ws = a.workspace.clone().expect("workspace");
     assert_eq!(ws.tabs[0].status, StatusView::Done);

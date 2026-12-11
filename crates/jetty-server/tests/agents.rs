@@ -12,8 +12,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use common::{
-    ClientOptions, LIVENESS, RecordingSpawner, TestClient, TestServer, active_terms, attach, flush,
-    leaves,
+    ClientOptions, LIVENESS, QUIET, RecordingSpawner, TestClient, TestServer, active_terms, attach,
+    flush, leaves,
 };
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use jetty_agents::{AgentCmd, AgentEvent, AgentService, AgentSink};
@@ -26,9 +26,6 @@ use jetty_protocol::{
 };
 use jetty_pty::SpawnSpec;
 use jetty_server::AgentEvents;
-
-/// Long enough for anything the router would still send to arrive.
-const QUIET: Duration = Duration::from_millis(300);
 
 /// An agent host that records what the router tells it and answers launch
 /// plans with a fixed plan.

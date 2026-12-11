@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::{
-    ClientOptions, HomeSpawner, LIVENESS, StateSpawner, TestClient, TestServer, attach,
+    ClientOptions, LIVENESS, StateSpawner, TestClient, TestServer, attach, bash_server,
     canonical_tempdir, flush, pos, select_range,
 };
 use crossbeam_channel::{Receiver, unbounded};
@@ -18,7 +18,6 @@ use jetty_protocol::{
 };
 use jetty_pty::SharedTerm;
 use jetty_server::{QueueBudget, ServerConfig};
-use tempfile::TempDir;
 
 /// Waits for a row that reads exactly `text` and returns its index.
 fn wait_row(c: &mut TestClient, t: u64, text: &str) -> usize {
@@ -470,7 +469,6 @@ fn a_query_waiting_for_a_terminal_does_not_stall_the_router() {
         .try_lock_for(Duration::from_secs(5))
         .expect("the terminal is free");
     a.send(&select_msg(t, needle));
-    // Not a small number: `flush` counts its span requests up from 0.
     a.send(&ClientMsg::Span {
         term,
         request: 100,
@@ -501,7 +499,7 @@ fn a_query_waiting_for_a_terminal_does_not_stall_the_router() {
     a.selected = None;
     flush(&mut a);
     assert_eq!(a.selected, None, "one answer per selection");
-    assert_eq!(a.spans.len(), 2, "the span and flush's: {:?}", a.spans);
+    assert_eq!(a.spans.len(), 1, "one answer per span: {:?}", a.spans);
     assert_eq!(a.spans[0], (100, Some(needle)));
     assert_eq!(outcomes(&a, 2).len(), 1, "{:?}", a.searches);
     assert!(matches!(outcomes(&a, 2)[0], SearchOutcome::Found(_)));
@@ -713,20 +711,6 @@ fn link_at_answers_an_osc8_link() {
     );
 }
 
-/// A bash server with shell integration, a temp `HOME` and its scripts dir (bound so the server ends first).
-fn bash_server() -> (TempDir, TempDir, TestServer) {
-    let scripts = tempfile::tempdir().expect("scripts");
-    let dir = jetty_pty::install_shell_integration(&scripts.path().join("si")).expect("install");
-    let home = tempfile::tempdir().expect("home");
-    let path = home.path().to_path_buf();
-    let server = TestServer::start_with_config(move |cfg| {
-        cfg.spawner = Arc::new(HomeSpawner { home: path });
-        cfg.shell = vec!["bash".into()];
-        cfg.integration_dir = Some(dir);
-    });
-    (scripts, home, server)
-}
-
 fn rows_reading(c: &TestClient, t: u64, text: &str) -> Vec<usize> {
     c.screen_rows(t)
         .iter()
@@ -738,7 +722,7 @@ fn rows_reading(c: &TestClient, t: u64, text: &str) -> Vec<usize> {
 
 #[test]
 fn link_at_resolves_a_relative_path_against_the_marks_folder() {
-    let (_scripts, _home, server) = bash_server();
+    let (_scripts, _home, server) = bash_server(|_| {});
     let (_da, a) = canonical_tempdir();
     let (_db, b) = canonical_tempdir();
     let (mut c, t) = attach(&server);
@@ -884,7 +868,7 @@ fn barrier_label(m: &ServerMsg) -> Option<String> {
 /// `Synced` comes after every reply the messages sent before its `Sync` caused, the answers to
 /// queries still waiting for a locked terminal included, while a later message is answered first.
 #[test]
-fn synced_follows_every_earlier_reply() {
+fn the_synced_follows_every_earlier_reply() {
     let mut f = Locking::start();
     let (mut a, t) = attach(&f.server);
     let needle = print_needle(&mut a, t);

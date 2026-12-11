@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use common::{
     ClientOptions, Gate, GatedStore, LIVENESS, TestServer, attach, attach_with, canonical_tempdir,
-    leaves, round_trip, send_hello, welcomed,
+    leaves, send_hello, welcomed,
 };
 use jetty_platform::{accept, connect_at, listen_at, set_read_timeout};
 use jetty_protocol::{
@@ -156,7 +156,7 @@ fn server_exits_when_no_terminals_and_no_clients() {
 fn an_empty_overview_window_keeps_a_server_without_terminals() {
     let mut server = TestServer::start();
     let mut empty = attach_with(&server, AttachTo::Overview);
-    round_trip(&mut empty);
+    empty.sync();
     empty.drain_quiet(Duration::from_millis(300));
     assert!(server.running(), "the empty window keeps it");
     assert!(empty.workspace.is_none(), "no stray workspace or shell");
@@ -172,7 +172,7 @@ fn an_empty_window_outlasts_the_last_terminal() {
     let mut server = TestServer::start();
     let (mut c, t) = attach(&server);
     let mut empty = attach_with(&server, AttachTo::Overview);
-    round_trip(&mut empty);
+    empty.sync();
     c.type_str(t, "exit\n");
     c.wait_eof();
     empty.drain_quiet(Duration::from_millis(300));
@@ -190,7 +190,7 @@ fn quit_all_from_an_empty_window_ends_the_server() {
     let mut server = TestServer::start();
     let (mut c, _) = attach(&server);
     let mut empty = attach_with(&server, AttachTo::Overview);
-    round_trip(&mut empty);
+    empty.sync();
     empty.send(&ClientMsg::QuitAll);
     c.wait_eof();
     server.wait_exit();

@@ -17,8 +17,8 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use common::{
-    Call, ClientOptions, FakeContext, FakeGate, FakeLog, FakeMap, LIVENESS, TestClient, TestServer,
-    active_terms, canonical_tempdir, leaves, osc7,
+    Call, ClientOptions, FakeContext, FakeGate, FakeLog, FakeMap, LIVENESS, QUIET, TestClient,
+    TestServer, active_terms, canonical_tempdir, echo_and_wait, leaves, osc7,
 };
 use jetty_core::{Branch, ContextKey, GitContext, RepoId, TerminalContext};
 use jetty_protocol::{
@@ -28,7 +28,6 @@ use jetty_protocol::{
 };
 use tempfile::TempDir;
 
-const QUIET: Duration = Duration::from_millis(300);
 /// The router's placement wait (ADR-0028).
 const PLACEMENT_WAIT: Duration = Duration::from_millis(250);
 /// The latest a fallen-back placement may appear after its `Launch`.
@@ -203,14 +202,6 @@ fn long_named(root: &str) -> TerminalContext {
     }
 }
 
-/// Waits until terminal `t`, which `c` shows, has run an `echo` sent after
-/// everything `c` sent before (the router handles a window's messages in
-/// order).
-fn sync(c: &mut TestClient, t: u64, tag: &str) {
-    c.type_str(t, &format!("echo {tag}-$((40+2))\n"));
-    c.wait_screen(t, &format!("{tag}-42"));
-}
-
 #[test]
 fn first_window_adopts_its_repo() {
     // The prefs are handled before the first context: adoption comes with
@@ -218,7 +209,7 @@ fn first_window_adopts_its_repo() {
     let rig = rig_with(true, true);
     let (mut c, t) = connect_in(&rig.server, &rig.a);
     set_prefs(&c, WindowModeView::Window, true);
-    sync(&mut c, t, "prefs");
+    echo_and_wait(&mut c, t, "prefs");
     let before = c.workspace.clone().expect("view");
     assert_eq!(before.repo, None);
     assert_eq!(repo_of(&before, t), None, "no context yet");
@@ -260,7 +251,7 @@ fn cd_from_outside_any_repo_adopts_the_repo() {
     let rig = rig(true);
     let (mut c, t) = connect_in(&rig.server, &rig.c);
     set_prefs(&c, WindowModeView::Window, true);
-    sync(&mut c, t, "prefs");
+    echo_and_wait(&mut c, t, "prefs");
     let before = c.workspace.clone().expect("view");
     assert_eq!(before.repo, None);
 
@@ -273,7 +264,7 @@ fn cd_from_outside_any_repo_adopts_the_repo() {
     wait_entry(&mut c, view.id, |s| {
         s.name == "a" && s.repo.as_deref() == Some(a_repo.as_str())
     });
-    sync(&mut c, t, "adopted");
+    echo_and_wait(&mut c, t, "adopted");
     c.drain_quiet(QUIET);
     assert!(c.repo_offers.is_empty(), "{:?}", c.repo_offers);
 }
@@ -291,11 +282,11 @@ fn lone_terminal_entering_a_repo_with_a_workspace_gets_nothing() {
 
     let (mut c, t) = connect_in(&rig.server, &rig.c);
     set_prefs(&c, WindowModeView::Window, true);
-    sync(&mut c, t, "prefs");
+    echo_and_wait(&mut c, t, "prefs");
     let before = c.workspace.clone().expect("view");
     c.type_str(t, &osc7(&rig.b));
     c.wait_workspace(|w| repo_of(w, t).as_deref() == Some(b_repo.as_str()));
-    sync(&mut c, t, "entered");
+    echo_and_wait(&mut c, t, "entered");
     c.drain_quiet(QUIET);
     assert!(c.repo_offers.is_empty(), "{:?}", c.repo_offers);
     let view = c.workspace.clone().expect("view");
@@ -323,7 +314,7 @@ fn lone_terminal_entering_another_repo_takes_its_workspace_along() {
 
     c.type_str(t, &osc7(&rig.c));
     c.wait_workspace(|w| repo_of(w, t).is_none());
-    sync(&mut c, t, "left");
+    echo_and_wait(&mut c, t, "left");
     c.drain_quiet(QUIET);
     let view = c.workspace.clone().expect("view");
     assert_eq!(view.repo.as_deref(), Some(b_repo.as_str()));
@@ -370,7 +361,7 @@ fn new_tab_in_the_same_repo_stays() {
     launch_tab_in(&c, &rig.a);
     let after = c.wait_workspace(|w| w.tabs.len() == 2);
     assert_eq!(after.id, view.id);
-    sync(&mut c, leaves(&after.tabs[1])[0], "placed");
+    echo_and_wait(&mut c, leaves(&after.tabs[1])[0], "placed");
     c.drain_quiet(QUIET);
     assert_eq!(
         c.workspaces.as_ref().map(Vec::len),
@@ -442,7 +433,7 @@ fn new_tab_in_window_mode_opens_a_window_for_a_new_repo_workspace() {
     assert_eq!(listed.repo.as_deref(), Some(repo_id(&rig.b).as_str()));
     assert!(!listed.shown);
     assert_eq!(listed.tabs, 1);
-    sync(&mut c, t, "stayed");
+    echo_and_wait(&mut c, t, "stayed");
     assert_eq!(c.workspace.as_ref().map(|w| w.tabs.len()), Some(1));
 }
 
@@ -453,7 +444,7 @@ fn new_tab_outside_any_repo_stays_in_the_current_workspace() {
     launch_tab_in(&c, &rig.c);
     let after = c.wait_workspace(|w| w.tabs.len() == 2);
     assert_eq!(after.id, view.id);
-    sync(&mut c, leaves(&after.tabs[1])[0], "placed");
+    echo_and_wait(&mut c, leaves(&after.tabs[1])[0], "placed");
     c.drain_quiet(QUIET);
     assert_eq!(
         c.workspaces.as_ref().map(Vec::len),
@@ -663,7 +654,7 @@ fn auto_off_never_places_or_offers() {
 
     c.type_str(t, &osc7(&rig.b));
     c.wait_workspace(|w| repo_of(w, t).as_deref() == Some(b_repo.as_str()));
-    sync(&mut c, shown, "after");
+    echo_and_wait(&mut c, shown, "after");
     c.drain_quiet(QUIET);
     assert!(c.repo_offers.is_empty(), "{:?}", c.repo_offers);
     let view = c.workspace.clone().expect("view");
