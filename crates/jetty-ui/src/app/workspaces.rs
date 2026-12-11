@@ -18,7 +18,7 @@ use crate::WindowTarget;
 use super::{ClientApp, Confirmed, Dialog};
 use crate::command::{
     Command, CommandKind, LaunchCommand, ONLY_ONE_TAB, SwitcherEntry, WorkspaceChoice,
-    WorkspaceCommand, only_tab, only_terminal,
+    WorkspaceCommand, only_tab, only_terminal, tab_index,
 };
 use crate::conn::ConnState;
 use crate::workspaces::{
@@ -77,15 +77,17 @@ impl WorkspacesUi {
 }
 
 impl ClientApp {
-    /// The id of the tab at `i` in the workspace view held; `None` when out
-    /// of range (or no view).
-    pub(super) fn tab_id_at(&self, i: usize) -> Option<TabId> {
-        self.ws.as_ref()?.tabs.get(i).map(|t| t.id)
+    /// Whether the workspace view held has `tab`: a tab command naming a
+    /// tab that is gone does nothing.
+    pub(super) fn has_tab(&self, tab: TabId) -> bool {
+        self.ws
+            .as_ref()
+            .is_some_and(|ws| tab_index(&ws.tabs, tab).is_some())
     }
 
-    /// Moves tab `i` into a new window, or says why it cannot be.
-    pub(super) fn move_tab_to_new_window(&mut self, i: usize) {
-        match self.ws.as_ref().map(|ws| move_tab_outcome(ws, i)) {
+    /// Moves `tab` into a new window, or says why it cannot be.
+    pub(super) fn move_tab_to_new_window(&mut self, tab: TabId) {
+        match self.ws.as_ref().map(|ws| move_tab_outcome(ws, tab)) {
             Some(MoveTabOutcome::Move(tab)) => {
                 self.send(ClientMsg::MoveTabToNewWindow { tab });
             }
@@ -240,8 +242,8 @@ impl ClientApp {
                 let outcome = open_workspace(mode, id, &self.workspaces.switcher);
                 self.carry_out(outcome);
             }
-            WorkspaceCommand::MoveTab(i, choice) => {
-                match self.ws.as_ref().map(|ws| move_tab_outcome(ws, i)) {
+            WorkspaceCommand::MoveTab(tab, choice) => {
+                match self.ws.as_ref().map(|ws| move_tab_outcome(ws, tab)) {
                     Some(MoveTabOutcome::Move(tab)) => self.send(ClientMsg::MoveTabToWorkspace {
                         tab,
                         to: target(choice),
@@ -302,24 +304,25 @@ fn target(choice: WorkspaceChoice) -> WorkspaceTarget {
     }
 }
 
-/// What Move Tab to New Window or to a workspace does with the tab at an
-/// index.
+/// What Move Tab to New Window or to a workspace does with a tab.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum MoveTabOutcome {
     /// Ask the server to move this tab.
     Move(TabId),
     /// The window has only this tab: say so ([`ONLY_ONE_TAB`]).
     OnlyTab,
-    /// No tab at that index.
+    /// The workspace has no such tab (it is gone).
     Nothing,
 }
 
-/// What moving tab `i` of `ws` (to a new window or a workspace) does.
-pub(super) fn move_tab_outcome(ws: &WorkspaceView, i: usize) -> MoveTabOutcome {
-    match ws.tabs.get(i) {
-        None => MoveTabOutcome::Nothing,
-        Some(_) if only_tab(&ws.tabs) => MoveTabOutcome::OnlyTab,
-        Some(tab) => MoveTabOutcome::Move(tab.id),
+/// What moving `tab` of `ws` (to a new window or a workspace) does.
+pub(super) fn move_tab_outcome(ws: &WorkspaceView, tab: TabId) -> MoveTabOutcome {
+    if tab_index(&ws.tabs, tab).is_none() {
+        MoveTabOutcome::Nothing
+    } else if only_tab(&ws.tabs) {
+        MoveTabOutcome::OnlyTab
+    } else {
+        MoveTabOutcome::Move(tab)
     }
 }
 
@@ -379,16 +382,22 @@ mod tests {
     fn moving_the_only_tab_to_a_new_window_shows_a_notice() {
         let mut one = WorkspaceView::default();
         one.tabs = [tab(&[1])].into();
-        assert_eq!(move_tab_outcome(&one, 0), MoveTabOutcome::OnlyTab);
+        assert_eq!(
+            move_tab_outcome(&one, TabId::default()),
+            MoveTabOutcome::OnlyTab
+        );
         assert_eq!(ONLY_ONE_TAB, "This window has only one tab.");
         let mut two = WorkspaceView::default();
         two.tabs = [tab(&[1]), tab(&[2])].into();
         two.tabs[1].id = TabId::from(8);
         assert_eq!(
-            move_tab_outcome(&two, 1),
+            move_tab_outcome(&two, TabId::from(8)),
             MoveTabOutcome::Move(TabId::from(8))
         );
-        assert_eq!(move_tab_outcome(&two, 5), MoveTabOutcome::Nothing);
+        assert_eq!(
+            move_tab_outcome(&two, TabId::from(5)),
+            MoveTabOutcome::Nothing
+        );
     }
 
     #[test]

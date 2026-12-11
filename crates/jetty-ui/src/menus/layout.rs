@@ -334,8 +334,8 @@ fn go_to_rows(cx: &WindowFacts<'_>) -> Vec<Entry> {
             let row = if cx.has_workspace {
                 Entry::radio(
                     tab_label(t),
-                    Command::SelectTab(i),
-                    cx.active_tab == Some(i),
+                    Command::SelectTab(t.id),
+                    cx.active_tab == Some(t.id),
                 )
             } else {
                 Entry::command(tab_label(t), None)
@@ -376,7 +376,7 @@ fn switch_rows(cx: &WindowFacts<'_>) -> Vec<Entry> {
 /// Where the active tab can move; a note when it is the window's only one.
 fn move_tab_rows(cx: &WindowFacts<'_>) -> Vec<Entry> {
     match cx.movable_tab() {
-        Some(i) => move_choices(cx.workspaces, |c| Command::MoveTabToWorkspace(i, c)),
+        Some(tab) => move_choices(cx.workspaces, |c| Command::MoveTabToWorkspace(tab, c)),
         None => vec![Entry::note("The only tab cannot move")],
     }
 }

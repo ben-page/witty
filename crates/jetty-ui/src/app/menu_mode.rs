@@ -3,7 +3,7 @@
 //! ends when the window loses focus or a dialog opens.
 
 use egui::Event;
-use jetty_protocol::TerminalId;
+use jetty_protocol::{TabId, TerminalId};
 
 use super::ClientApp;
 use crate::command::{Command, PanelItem, WindowFacts, alone_in_tab, only_terminal};
@@ -85,7 +85,7 @@ impl ClientApp {
             tab_style: self.tab_style,
             tab_position: self.tab_position,
             has_selection: self.selection.is_some(),
-            active_tab: ws.and_then(|w| usize::try_from(w.active_tab).ok()),
+            active_tab: self.active_tab_id(),
             tabs: ws.map_or(&[], |w| w.tabs.as_slice()),
             has_scratch: ws.is_some_and(|w| w.scratch.is_some()),
             bindings: &self.bindings,
@@ -137,16 +137,19 @@ impl ClientApp {
         }
     }
 
-    /// The window's facts aimed at the tab at `index`, for its context
-    /// menu: it is the active tab, and its focused terminal the focused
-    /// pane (see [`Self::window_facts_for_pane`]). A tab that is gone has
-    /// no target: its menu's rows are disabled.
-    pub(super) fn window_facts_for_tab(&self, index: usize) -> WindowFacts<'_> {
-        let tab = self.ws.as_ref().and_then(|w| w.tabs.get(index));
-        match tab {
-            Some(tab) => WindowFacts {
-                active_tab: Some(index),
-                ..self.window_facts_for_pane(tab.focused)
+    /// The window's facts aimed at `tab`, for its context menu: it is the
+    /// active tab, and its focused terminal the focused pane (see
+    /// [`Self::window_facts_for_pane`]). A tab that is gone has no target:
+    /// its menu's rows are disabled.
+    pub(super) fn window_facts_for_tab(&self, tab: TabId) -> WindowFacts<'_> {
+        let view = self
+            .ws
+            .as_ref()
+            .and_then(|w| w.tabs.iter().find(|t| t.id == tab));
+        match view {
+            Some(view) => WindowFacts {
+                active_tab: Some(tab),
+                ..self.window_facts_for_pane(view.focused)
             },
             None => WindowFacts {
                 focused: None,
@@ -318,6 +321,7 @@ mod tests {
         use jetty_protocol::{LayoutNode, SplitDir, TabView};
         let mut ws = with_scratch(split(SplitDir::Right, term(1), term(2)), term(99));
         let mut tab = TabView::default();
+        tab.id = TabId::from(1);
         tab.layout.nodes = [LayoutNode::Leaf(term(3))].into();
         tab.focused = term(3);
         ws.tabs.try_push(tab).expect("within the cap");
@@ -482,15 +486,19 @@ mod tests {
         );
 
         // A tab that is not the active one: it and its focused terminal.
-        let tab = app.window_facts_for_tab(1);
-        assert_eq!((tab.active_tab, tab.focused), (Some(1), Some(term(3))));
-        assert_eq!(runs(CommandId::CloseTab, &tab), Some(Command::CloseTab(1)));
+        let second = TabId::from(1);
+        let tab = app.window_facts_for_tab(second);
+        assert_eq!((tab.active_tab, tab.focused), (Some(second), Some(term(3))));
+        assert_eq!(
+            runs(CommandId::CloseTab, &tab),
+            Some(Command::CloseTab(second))
+        );
         assert_eq!(
             runs(CommandId::ToggleActivityPanel, &tab),
             Some(Command::ToggleActivityPanel(term(3)))
         );
         // A tab that is gone: nothing to act on.
-        let gone = app.window_facts_for_tab(5);
+        let gone = app.window_facts_for_tab(TabId::from(5));
         assert_eq!((gone.active_tab, gone.focused), (None, None));
         assert_eq!(runs(CommandId::CloseTab, &gone), None);
 
@@ -498,7 +506,7 @@ mod tests {
         let window = app.window_facts();
         assert_eq!(
             (window.active_tab, window.focused),
-            (Some(0), Some(term(1)))
+            (Some(TabId::from(0)), Some(term(1)))
         );
     }
 }

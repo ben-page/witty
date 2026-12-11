@@ -1940,7 +1940,7 @@ mod tests {
         [
             (
                 "Rename Tab",
-                |a| a.run(Command::RenameTab(0)),
+                |a| a.run(Command::RenameTab(jetty_protocol::TabId::default())),
                 |d| matches!(d, Dialog::Rename { .. }),
             ),
             (
@@ -1981,7 +1981,7 @@ mod tests {
             // Terminal 2 is busy: the close asks first.
             (
                 "the confirm helper",
-                |a| a.run(Command::CloseTab(0)),
+                |a| a.run(Command::CloseTab(jetty_protocol::TabId::default())),
                 |d| {
                     matches!(
                         d,

@@ -1,5 +1,5 @@
 use jetty_config::Action;
-use jetty_protocol::{TabView, TerminalId, WorkspaceId};
+use jetty_protocol::{TabId, TabView, TerminalId, WorkspaceId};
 
 use super::*;
 
@@ -156,9 +156,11 @@ fn the_palette_and_help_names_are_pinned() {
     assert_eq!(rest, ACTIONLESS_NAMES);
 }
 
-/// One tab holding `terms` (split when there are two).
+/// One tab holding `terms` (split when there are two), named by its first
+/// terminal's number.
 fn tab(terms: &[u64]) -> TabView {
     let mut tab = TabView::default();
+    tab.id = TabId::from(terms.first().copied().unwrap_or_default());
     if terms.len() > 1 {
         tab.layout
             .nodes
@@ -183,7 +185,7 @@ fn promote_pane_targets_the_keyboards_pane() {
     let split = WindowFacts {
         focused: Some(t(1)),
         key_target: Some(t(1)),
-        active_tab: Some(0),
+        active_tab: Some(TabId::from(1)),
         tabs: &tabs,
         has_workspace: true,
         workspace: Some(WorkspaceId::from(1)),
@@ -214,7 +216,7 @@ fn a_refused_move_says_why() {
     let one = WindowFacts {
         focused: Some(t(1)),
         key_target: Some(t(1)),
-        active_tab: Some(0),
+        active_tab: Some(TabId::from(1)),
         tabs: &tabs,
         has_workspace: true,
         workspace: Some(WorkspaceId::from(1)),
@@ -234,7 +236,7 @@ fn a_refused_move_says_why() {
     };
     assert_eq!(
         (to_window.resolve)(&two),
-        Some(Command::MoveTabToNewWindow(0))
+        Some(Command::MoveTabToNewWindow(TabId::from(1)))
     );
     assert_eq!((to_window.refusal)(&two), None);
 }

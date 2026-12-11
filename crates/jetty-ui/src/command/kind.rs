@@ -3,7 +3,7 @@
 //! `Command` that they share: a new variant must be placed here, so it
 //! never falls through a wildcard arm.
 
-use jetty_protocol::{SplitDir, TerminalId, WorkspaceId};
+use jetty_protocol::{SplitDir, TabId, TerminalId, WorkspaceId};
 
 use super::{Command, WorkspaceChoice};
 
@@ -34,8 +34,8 @@ pub enum WorkspaceCommand {
     End(WorkspaceId),
     /// Open a workspace.
     Open(WorkspaceId),
-    /// Move the tab at an index to a workspace.
-    MoveTab(usize, WorkspaceChoice),
+    /// Move a tab to a workspace.
+    MoveTab(TabId, WorkspaceChoice),
     /// Move a pane to a workspace.
     MovePane(TerminalId, WorkspaceChoice),
 }
@@ -66,7 +66,9 @@ impl Command {
             Self::RenameWorkspace => Workspace(WorkspaceCommand::Rename),
             Self::EndWorkspace(id) => Workspace(WorkspaceCommand::End(id)),
             Self::OpenWorkspace(id) => Workspace(WorkspaceCommand::Open(id)),
-            Self::MoveTabToWorkspace(i, choice) => Workspace(WorkspaceCommand::MoveTab(i, choice)),
+            Self::MoveTabToWorkspace(tab, choice) => {
+                Workspace(WorkspaceCommand::MoveTab(tab, choice))
+            }
             Self::MovePaneToWorkspace(term, choice) => {
                 Workspace(WorkspaceCommand::MovePane(term, choice))
             }
@@ -117,6 +119,10 @@ mod tests {
     use jetty_core::FocusDir;
     use jetty_protocol::SessionId;
 
+    fn tab(n: u64) -> TabId {
+        TabId::from(n)
+    }
+
     fn t(n: u64) -> TerminalId {
         TerminalId::from(n)
     }
@@ -151,8 +157,8 @@ mod tests {
                 Workspace(WorkspaceCommand::Open(w)),
             ),
             (
-                Command::MoveTabToWorkspace(1, WorkspaceChoice::New),
-                Workspace(WorkspaceCommand::MoveTab(1, WorkspaceChoice::New)),
+                Command::MoveTabToWorkspace(tab(1), WorkspaceChoice::New),
+                Workspace(WorkspaceCommand::MoveTab(tab(1), WorkspaceChoice::New)),
             ),
             (
                 Command::MovePaneToWorkspace(t(2), WorkspaceChoice::Existing(w)),
@@ -166,8 +172,8 @@ mod tests {
             (Command::OpenOverview, Other),
             (Command::CloseWindow, Other),
             (Command::ReopenClosed(SessionId::from(1)), Other),
-            (Command::SelectTab(0), Other),
-            (Command::MoveTabToNewWindow(0), Other),
+            (Command::SelectTab(tab(0)), Other),
+            (Command::MoveTabToNewWindow(tab(0)), Other),
             (Command::ToggleScratch, Other),
             (Command::PromoteScratch, Other),
             (Command::FocusPane(FocusDir::Left), Other),

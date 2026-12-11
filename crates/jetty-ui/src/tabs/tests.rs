@@ -31,15 +31,16 @@ fn the_close_button_has_the_titles_font() {
 fn a_click_on_the_slot_closes_elsewhere_selects() {
     let tab = Rect::from_min_size(pos2(10.0, 0.0), vec2(120.0, TAB_H));
     let slot = marker_slot(tab);
+    let id = TabId::from(2);
     assert_eq!(
-        click_command(2, slot, Some(slot.center())),
-        Command::CloseTab(2)
+        click_command(id, slot, Some(slot.center())),
+        Command::CloseTab(id)
     );
     assert_eq!(
-        click_command(2, slot, Some(pos2(tab.left() + 5.0, tab.center().y))),
-        Command::SelectTab(2)
+        click_command(id, slot, Some(pos2(tab.left() + 5.0, tab.center().y))),
+        Command::SelectTab(id)
     );
-    assert_eq!(click_command(2, slot, None), Command::SelectTab(2));
+    assert_eq!(click_command(id, slot, None), Command::SelectTab(id));
 }
 
 #[test]
@@ -116,13 +117,13 @@ impl Bar {
         // it at that tab and its focused terminal.
         let facts = WindowFacts {
             tabs: f.tabs,
-            active_tab: Some(f.active),
+            active_tab: f.tabs.get(f.active).map(|t| t.id),
             has_workspace: true,
             ..WindowFacts::empty()
         };
-        let tab_facts = |i: usize| WindowFacts {
-            active_tab: Some(i),
-            focused: f.tabs.get(i).map(|t| t.focused),
+        let tab_facts = |tab: TabId| WindowFacts {
+            active_tab: Some(tab),
+            focused: f.tabs.iter().find(|t| t.id == tab).map(|t| t.focused),
             ..facts
         };
         let mut picked = None;
@@ -416,7 +417,13 @@ fn a_drop_moves_the_dragged_tab_after_an_earlier_tab_closes() {
     closed.remove(1);
     picked.push(bar.step(&closed, Vec::new()));
     picked.extend(release(&mut bar, &closed, first));
-    assert_eq!(commands(picked), vec![Command::MoveTab { from: 2, to: 0 }]);
+    assert_eq!(
+        commands(picked),
+        vec![Command::MoveTab {
+            tab: TabId::from(3),
+            to: 0
+        }]
+    );
 }
 
 #[test]
@@ -433,7 +440,13 @@ fn a_drop_moves_the_dragged_tab_after_a_tab_is_inserted_before_it() {
     picked.push(bar.step(&inserted, Vec::new()));
     let onto = front(bar.rects[0]);
     picked.extend(release(&mut bar, &inserted, onto));
-    assert_eq!(commands(picked), vec![Command::MoveTab { from: 4, to: 0 }]);
+    assert_eq!(
+        commands(picked),
+        vec![Command::MoveTab {
+            tab: TabId::from(3),
+            to: 0
+        }]
+    );
 }
 
 #[test]
@@ -474,7 +487,7 @@ fn a_click_after_a_lost_tab_release_selects() {
         let picked = click(&mut bar, &all, second);
         assert_eq!(
             commands(picked),
-            vec![Command::SelectTab(1)],
+            vec![Command::SelectTab(TabId::from(1))],
             "{how}: the click selects"
         );
         assert_eq!(dragged(&bar), None, "{how}: no drag is left");
@@ -495,7 +508,11 @@ fn a_click_after_a_lost_tab_release_selects() {
             button(second, egui::PointerButton::Primary, false),
         ],
     ));
-    assert_eq!(commands(picked), vec![Command::SelectTab(1)], "one frame");
+    assert_eq!(
+        commands(picked),
+        vec![Command::SelectTab(TabId::from(1))],
+        "one frame"
+    );
     assert_eq!(dragged(&bar), None, "one frame: no drag is left");
     // A release that does arrive, with the next press in the same frame,
     // is still a drop.
@@ -509,7 +526,13 @@ fn a_click_after_a_lost_tab_release_selects() {
             button(at, egui::PointerButton::Primary, true),
         ],
     ));
-    assert_eq!(commands(picked), vec![Command::MoveTab { from: 3, to: 0 }]);
+    assert_eq!(
+        commands(picked),
+        vec![Command::MoveTab {
+            tab: TabId::from(3),
+            to: 0
+        }]
+    );
 }
 
 #[test]
@@ -520,7 +543,12 @@ fn a_same_window_drop_lands_by_the_half_hit() {
     let mut bar = bar_of(&all);
     assert_eq!(bar.rows().len(), 1, "five tabs fit one row");
     let r = bar.rects.clone();
-    let mv = |from, to| vec![Command::MoveTab { from, to }];
+    let mv = |tab: u64, to| {
+        vec![Command::MoveTab {
+            tab: TabId::from(tab),
+            to,
+        }]
+    };
     let none = Vec::<Command>::new();
     // Before or after a tab by the half hit.
     assert_eq!(drop_at(&mut bar, &all, 3, back(r[0])), mv(3, 1));
@@ -641,7 +669,13 @@ fn a_dragged_tab_opens_a_slot_at_the_gap_it_would_drop_in() {
         "the floating tab 3 at {drawn:?}"
     );
     picked.extend(release(&mut bar, &all, at));
-    assert_eq!(commands(picked), vec![Command::MoveTab { from: 3, to: 1 }]);
+    assert_eq!(
+        commands(picked),
+        vec![Command::MoveTab {
+            tab: TabId::from(3),
+            to: 1
+        }]
+    );
 
     // Rightward: tab 1 over tab 3's back half, the gap after tab 3. The
     // tabs between close up; the slot opens where they end.
@@ -666,7 +700,13 @@ fn a_dragged_tab_opens_a_slot_at_the_gap_it_would_drop_in() {
         assert_moved(&bar, &all, i, rest[i], shift);
     }
     picked.extend(release(&mut bar, &all, at));
-    assert_eq!(commands(picked), vec![Command::MoveTab { from: 1, to: 3 }]);
+    assert_eq!(
+        commands(picked),
+        vec![Command::MoveTab {
+            tab: TabId::from(1),
+            to: 3
+        }]
+    );
 }
 
 #[test]
@@ -776,7 +816,10 @@ fn over_the_empty_space_the_slot_opens_at_the_end_and_the_space_is_outlined() {
         picked.extend(release(&mut bar, &all, at));
         assert_eq!(
             commands(picked),
-            vec![Command::MoveTab { from: 1, to: 4 }],
+            vec![Command::MoveTab {
+                tab: TabId::from(1),
+                to: 4
+            }],
             "{style:?}"
         );
     }
@@ -806,7 +849,7 @@ fn wrapped_rows_reflow_around_the_slot() {
     assert_eq!(
         commands(picked),
         vec![Command::MoveTab {
-            from: first1,
+            tab: all[first1].id,
             to: 0
         }]
     );
@@ -839,7 +882,10 @@ fn between_wrapped_rows_the_slot_stays_on_a_row() {
     picked.extend(release(&mut bar, &ten, at));
     let moved = commands(picked);
     assert!(
-        matches!(moved.as_slice(), [Command::MoveTab { from: 0, to }] if *to < 9),
+        matches!(
+            moved.as_slice(),
+            [Command::MoveTab { tab, to }] if *tab == TabId::from(0) && *to < 9
+        ),
         "the drop stays on a row: {moved:?}"
     );
 }
@@ -905,7 +951,10 @@ fn a_scroll_style_drag_to_the_edge_scrolls_the_slot_into_view() {
     picked.extend(release(&mut bar, &all, at));
     assert_eq!(
         commands(picked),
-        vec![Command::MoveTab { from: 1, to: seen }]
+        vec![Command::MoveTab {
+            tab: TabId::from(1),
+            to: seen
+        }]
     );
 }
 
@@ -919,7 +968,13 @@ fn a_drop_keeps_its_order_until_the_new_order_arrives() {
     let drop = |bar: &mut Bar| {
         let mut picked = start_drag(bar, &all, 3, at);
         picked.extend(release(bar, &all, at));
-        assert_eq!(commands(picked), vec![Command::MoveTab { from: 3, to: 1 }]);
+        assert_eq!(
+            commands(picked),
+            vec![Command::MoveTab {
+                tab: TabId::from(3),
+                to: 1
+            }]
+        );
     };
     drop(&mut bar);
     // The release frame and the next, before the new order arrives: tab 3
@@ -1006,7 +1061,7 @@ fn an_open_tab_menu_stays_on_its_tab() {
     picked.push(bar.step(&closed, Vec::new()));
     assert!(bar.text_rect("Close").is_some(), "the menu is still open");
     picked.extend(click_entry(&mut bar, &closed, "Close"));
-    assert_eq!(commands(picked), vec![Command::CloseTab(2)]);
+    assert_eq!(commands(picked), vec![Command::CloseTab(TabId::from(3))]);
 }
 
 #[test]
@@ -1269,7 +1324,13 @@ fn a_drop_on_the_new_button_lands_beside_a_tab_in_view() {
     // The right end of the button, over tabs hidden behind it.
     let at = pos2(bar.window.x - 2.0, new.center().y);
     let moved = drop_at(&mut bar, &all, 1, at);
-    assert_eq!(moved, vec![Command::MoveTab { from: 1, to: seen }]);
+    assert_eq!(
+        moved,
+        vec![Command::MoveTab {
+            tab: TabId::from(1),
+            to: seen
+        }]
+    );
 }
 
 #[test]
@@ -1364,7 +1425,13 @@ fn a_wrap_style_drag_moves_the_new_buttons_to_the_right_end() {
         "right-aligned while dragging: {list:?}"
     );
     picked.extend(release(&mut bar, &all, at));
-    assert_eq!(commands(picked), vec![Command::MoveTab { from: 2, to: 0 }]);
+    assert_eq!(
+        commands(picked),
+        vec![Command::MoveTab {
+            tab: TabId::from(2),
+            to: 0
+        }]
+    );
     settle(&mut bar, &all);
     let plus = bar.labeled("New tab").expect("the + button is named");
     assert!(

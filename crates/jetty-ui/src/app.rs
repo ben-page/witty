@@ -43,7 +43,7 @@
 //! `link_worker` (the thread that checks a link's file, asks the desktop and
 //! opens links and the user guides),
 //! and in tests only `test_support` (a `ClientApp` without a window, for routing
-//! tests), `pointer_tests`, `ime_tests`, `activity_tests` and `links_tests`.
+//! tests), `pointer_tests`, `ime_tests`, `activity_tests`, `links_tests` and `tab_id_tests`.
 
 #[cfg(test)]
 mod activity_tests;
@@ -93,6 +93,8 @@ mod search;
 mod select_mode;
 mod session;
 mod settings_view;
+#[cfg(test)]
+mod tab_id_tests;
 #[cfg(test)]
 mod test_support;
 mod view;

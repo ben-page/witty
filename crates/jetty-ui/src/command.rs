@@ -6,7 +6,7 @@
 use jetty_config::{Action, Chord, Profile, TabPosition, TabStyle, WindowMode};
 use jetty_core::FocusDir;
 use jetty_protocol::{
-    LayoutNode, SessionId, SessionView, SplitDir, TabView, TerminalId, WorkspaceId,
+    LayoutNode, SessionId, SessionView, SplitDir, TabId, TabView, TerminalId, WorkspaceId,
 };
 
 mod fixed_keys;
@@ -20,6 +20,10 @@ pub use rules::ONLY_ONE_TAB;
 pub use specs::{CommandId, CommandSpec, Offer, command_for_action};
 
 /// Something the user asked for through a menu, the tab bar or a shortcut.
+///
+/// A tab command names its tab by [`TabId`], not by position: built from a
+/// menu or a drag and run a frame later, it acts on the same tab even if
+/// the tabs moved in between, and on none if the tab is gone.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Command {
     /// Open a tab with the default profile (in the keyboard's terminal's
@@ -68,21 +72,21 @@ pub enum Command {
     /// Reopen a recently closed session (asking first whether to run its
     /// last command again, when it has one).
     ReopenClosed(SessionId),
-    /// Activate the tab at an index.
-    SelectTab(usize),
-    /// Move a tab.
+    /// Activate a tab.
+    SelectTab(TabId),
+    /// Move a tab to a position in its workspace's tabs.
     MoveTab {
-        /// Current index.
-        from: usize,
-        /// New index.
+        /// The tab.
+        tab: TabId,
+        /// Its new index.
         to: usize,
     },
-    /// Close the tab at an index (asks first if a program is running in it).
-    CloseTab(usize),
+    /// Close a tab (asks first if a program is running in it).
+    CloseTab(TabId),
     /// Close every tab but this one.
-    CloseOtherTabs(usize),
-    /// Start renaming the tab at an index.
-    RenameTab(usize),
+    CloseOtherTabs(TabId),
+    /// Start renaming a tab.
+    RenameTab(TabId),
     /// Open the command palette.
     OpenPalette,
     /// Open the settings (a notice says where the file is, until the
@@ -94,9 +98,9 @@ pub enum Command {
     PromoteScratch,
     /// Move a pane out of its split into a new tab after its own.
     PromotePane(TerminalId),
-    /// Move the tab at an index into a new window (with one tab, a notice
-    /// says so instead).
-    MoveTabToNewWindow(usize),
+    /// Move a tab into a new window (with one tab, a notice says so
+    /// instead).
+    MoveTabToNewWindow(TabId),
     /// Enter resize mode: arrows move the focused pane's edges.
     ResizeMode,
     /// Move the focused pane's edge one cell this way.
@@ -117,9 +121,8 @@ pub enum Command {
     /// Show this workspace: in switcher mode here, in window mode in its own
     /// window.
     OpenWorkspace(WorkspaceId),
-    /// Move the tab at an index to a workspace (with one tab, a notice says
-    /// so instead).
-    MoveTabToWorkspace(usize, WorkspaceChoice),
+    /// Move a tab to a workspace (with one tab, a notice says so instead).
+    MoveTabToWorkspace(TabId, WorkspaceChoice),
     /// Move a pane to a workspace (the workspace's only terminal: a notice
     /// says so instead).
     MovePaneToWorkspace(TerminalId, WorkspaceChoice),
@@ -180,9 +183,9 @@ pub struct WindowFacts<'a> {
     pub tab_position: TabPosition,
     /// Whether there is a selection to copy.
     pub has_selection: bool,
-    /// The active tab's index, if any: what the tab commands act on (a
-    /// tab's context menu: the tab clicked).
-    pub active_tab: Option<usize>,
+    /// The active tab, if any: what the tab commands act on (a tab's
+    /// context menu: the tab clicked).
+    pub active_tab: Option<TabId>,
     /// The workspace's tabs, in order (Go to Tab lists them).
     pub tabs: &'a [TabView],
     /// Whether the workspace has a scratch terminal (shown or hidden).
@@ -250,7 +253,7 @@ impl WindowFacts<'_> {
     /// The active tab, unless it is the window's only one (which cannot
     /// move): Move Tab to Workspace's subject.
     #[must_use]
-    pub fn movable_tab(&self) -> Option<usize> {
+    pub fn movable_tab(&self) -> Option<TabId> {
         self.active_tab
             .filter(|_| self.has_workspace && !only_tab(self.tabs))
     }
@@ -308,6 +311,12 @@ pub fn opens_windows(mode: WindowMode) -> bool {
 #[must_use]
 pub fn only_tab(tabs: &[TabView]) -> bool {
     tabs.len() < 2
+}
+
+/// Where `tab` is in `tabs`, if it is there.
+#[must_use]
+pub fn tab_index(tabs: &[TabView], tab: TabId) -> Option<usize> {
+    tabs.iter().position(|t| t.id == tab)
 }
 
 /// Whether `term` is the workspace's only terminal (its only tab holds only

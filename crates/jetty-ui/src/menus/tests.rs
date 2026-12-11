@@ -83,7 +83,7 @@ fn full(f: &Fixture) -> WindowFacts<'_> {
         tab_style: TabStyle::Wrap,
         tab_position: TabPosition::Top,
         has_selection: true,
-        active_tab: Some(0),
+        active_tab: Some(TabId::from(1)),
         tabs: &f.tabs,
         has_scratch: true,
         bindings: &f.bindings,
@@ -387,7 +387,7 @@ fn every_old_item_is_still_in_the_menus() {
         ("Scroll", Command::SetTabStyle(TabStyle::Scroll), true),
         (
             "Move Tab to New Window",
-            Command::MoveTabToNewWindow(0),
+            Command::MoveTabToNewWindow(TabId::from(1)),
             true,
         ),
         ("Promote Scratch to Tab", Command::PromoteScratch, true),
@@ -458,13 +458,16 @@ fn every_old_item_is_still_in_the_menus() {
 fn tab_entries_act_on_the_active_tab() {
     let f = fixture();
     let cx = WindowFacts {
-        active_tab: Some(1),
+        active_tab: Some(TabId::from(2)),
         ..full(&f)
     };
     for (label, command) in [
-        ("Rename Tab…", Command::RenameTab(1)),
-        ("Close Other Tabs", Command::CloseOtherTabs(1)),
-        ("Move Tab to New Window", Command::MoveTabToNewWindow(1)),
+        ("Rename Tab…", Command::RenameTab(TabId::from(2))),
+        ("Close Other Tabs", Command::CloseOtherTabs(TabId::from(2))),
+        (
+            "Move Tab to New Window",
+            Command::MoveTabToNewWindow(TabId::from(2)),
+        ),
     ] {
         let (menu, e) = find(&cx, command).unwrap_or_else(|| panic!("{label} is missing"));
         assert_eq!((menu, e.label.as_str()), ("Tab", label));
@@ -476,7 +479,9 @@ fn tab_entries_act_on_the_active_tab() {
         ..full(&f)
     };
     assert!(!enabled(&find_label(&cx, "Close Other Tabs").unwrap().1));
-    assert!(enabled(&find(&cx, Command::RenameTab(0)).unwrap().1));
+    assert!(enabled(
+        &find(&cx, Command::RenameTab(TabId::from(1))).unwrap().1
+    ));
     // No active tab: no tab to act on, so shown but disabled.
     let cx = WindowFacts {
         active_tab: None,
@@ -560,12 +565,18 @@ fn items_sit_in_their_noun_menus() {
         ("Tab", Command::SetTabPosition(TabPosition::Top)),
         ("Tab", Command::NewTab),
         ("Tab", Command::NewTabWith(0)),
-        ("Tab", Command::RenameTab(0)),
-        ("Tab", Command::CloseOtherTabs(0)),
-        ("Tab", Command::MoveTabToNewWindow(0)),
-        ("Tab", Command::CloseTab(0)),
-        ("Tab", Command::MoveTab { from: 0, to: 1 }),
-        ("Tab", Command::SelectTab(0)),
+        ("Tab", Command::RenameTab(TabId::from(1))),
+        ("Tab", Command::CloseOtherTabs(TabId::from(1))),
+        ("Tab", Command::MoveTabToNewWindow(TabId::from(1))),
+        ("Tab", Command::CloseTab(TabId::from(1))),
+        (
+            "Tab",
+            Command::MoveTab {
+                tab: TabId::from(1),
+                to: 1,
+            },
+        ),
+        ("Tab", Command::SelectTab(TabId::from(1))),
         ("Tab", Command::ReopenClosed(SessionId::from(7))),
         ("Workspace", Command::NewWorkspace),
         ("Workspace", Command::RenameWorkspace),
@@ -573,7 +584,7 @@ fn items_sit_in_their_noun_menus() {
         ("Workspace", Command::OpenWorkspace(WorkspaceId::from(1))),
         (
             "Workspace",
-            Command::MoveTabToWorkspace(0, WorkspaceChoice::New),
+            Command::MoveTabToWorkspace(TabId::from(1), WorkspaceChoice::New),
         ),
         ("Pane", Command::PromotePane(t)),
         ("Workspace", Command::ToggleScratch),
@@ -1009,21 +1020,35 @@ fn tab_keyboard_entries_follow_the_active_tab_and_show_shortcuts() {
     let (_, left) = find_label(&cx, "Move Tab Left").unwrap();
     assert!(!enabled(&left));
     assert_eq!(left.letter, Some('h'));
-    let (_, right) = find(&cx, Command::MoveTab { from: 0, to: 1 }).unwrap();
+    let (_, right) = find(
+        &cx,
+        Command::MoveTab {
+            tab: TabId::from(1),
+            to: 1,
+        },
+    )
+    .unwrap();
     assert!(enabled(&right));
     assert_eq!(right.letter, Some('l'));
     assert_eq!(right.shortcut.as_deref(), Some("Ctrl+Shift+Right"));
     // Last tab of two: the other way round.
     let cx = WindowFacts {
-        active_tab: Some(1),
+        active_tab: Some(TabId::from(2)),
         ..full(&f)
     };
-    let (_, left) = find(&cx, Command::MoveTab { from: 1, to: 0 }).unwrap();
+    let (_, left) = find(
+        &cx,
+        Command::MoveTab {
+            tab: TabId::from(2),
+            to: 0,
+        },
+    )
+    .unwrap();
     assert!(enabled(&left));
     assert_eq!(left.shortcut.as_deref(), Some("Ctrl+Shift+Left"));
     assert!(!enabled(&find_label(&cx, "Move Tab Right").unwrap().1));
     // Close Tab and Reopen Last Closed.
-    let (_, close) = find(&cx, Command::CloseTab(1)).unwrap();
+    let (_, close) = find(&cx, Command::CloseTab(TabId::from(2))).unwrap();
     assert!(enabled(&close));
     // The closed list is newest first: Reopen Last Closed reopens [0].
     let (_, reopen) = find_label(&cx, "Reopen Last Closed").unwrap();
@@ -1090,13 +1115,13 @@ fn go_to_tab_lists_the_tabs_with_list_keys_and_stays_when_empty() {
             (
                 "zsh",
                 Some('1'),
-                Some(Command::SelectTab(0)),
+                Some(Command::SelectTab(TabId::from(1))),
                 Some("Ctrl+Alt+1".into())
             ),
             (
                 "vim",
                 Some('2'),
-                Some(Command::SelectTab(1)),
+                Some(Command::SelectTab(TabId::from(2))),
                 Some("Ctrl+Alt+2".into())
             ),
         ]
@@ -1119,13 +1144,16 @@ fn go_to_tab_marks_the_active_tab() {
     };
     assert_eq!(marks(&full(&f)), [true, false]);
     let mut cx = full(&f);
-    cx.active_tab = Some(1);
+    cx.active_tab = Some(TabId::from(2));
     assert_eq!(marks(&cx), [false, true]);
     // A marked entry keeps its list key and its chord.
     let sub = tab_sub(&cx, "Go to Tab");
     assert_eq!(sub[1].shortcut.as_deref(), Some("Ctrl+Alt+2"));
     assert_eq!(sub[1].letter, Some('2'));
-    assert_eq!(command_of(&sub[1]), Some(Command::SelectTab(1)));
+    assert_eq!(
+        command_of(&sub[1]),
+        Some(Command::SelectTab(TabId::from(2)))
+    );
     // No active tab: no mark.
     cx.active_tab = None;
     assert_eq!(marks(&cx), [false, false]);
@@ -1133,7 +1161,7 @@ fn go_to_tab_marks_the_active_tab() {
     let tabs: Vec<TabView> = (0..9).map(|i| tab(i + 1, &format!("t{i}"))).collect();
     let mut cx = full(&f);
     cx.tabs = &tabs;
-    cx.active_tab = Some(8);
+    cx.active_tab = Some(TabId::from(9));
     let sub = tab_sub(&cx, "Go to Tab");
     assert_eq!(sub.len(), 9);
     assert!(matches!(
@@ -1208,14 +1236,17 @@ fn move_to_workspace_offers_the_others_then_a_new_one() {
         vec![
             (
                 "notes (in another window)".to_owned(),
-                Some(Command::MoveTabToWorkspace(0, other)),
+                Some(Command::MoveTabToWorkspace(TabId::from(1), other)),
                 true,
                 false
             ),
             sep.clone(),
             (
                 "New Workspace".to_owned(),
-                Some(Command::MoveTabToWorkspace(0, WorkspaceChoice::New)),
+                Some(Command::MoveTabToWorkspace(
+                    TabId::from(1),
+                    WorkspaceChoice::New
+                )),
                 true,
                 false
             ),
@@ -1298,7 +1329,7 @@ fn a_window_with_no_workspace_disables_what_needs_one() {
     }
     // The moves offer no destination (a note stands in their submenus).
     for command in [
-        Command::MoveTabToWorkspace(0, WorkspaceChoice::New),
+        Command::MoveTabToWorkspace(TabId::from(1), WorkspaceChoice::New),
         Command::MovePaneToWorkspace(t, WorkspaceChoice::New),
     ] {
         assert!(find(&cx, command).is_none(), "{command:?} is offered");
@@ -1750,7 +1781,7 @@ fn tab_menu_of(
 ) -> impl FnMut(&mut Ui, &crate::chrome::MenuStyles) -> Option<Command> + '_ {
     let facts = WindowFacts {
         tabs: &f.tabs[..tab_count],
-        active_tab: Some(tab_count - 1),
+        active_tab: f.tabs[..tab_count].last().map(|t| t.id),
         activity_panel: PANEL,
         window_mode: mode,
         ..full(f)
@@ -1762,10 +1793,13 @@ fn tab_menu_of(
 fn the_tab_menu_runs_each_entry_on_its_tab() {
     let f = fixture();
     for (label, want) in [
-        ("Close", Command::CloseTab(1)),
-        ("Close Others", Command::CloseOtherTabs(1)),
-        ("Rename", Command::RenameTab(1)),
-        ("Move to New Window", Command::MoveTabToNewWindow(1)),
+        ("Close", Command::CloseTab(TabId::from(2))),
+        ("Close Others", Command::CloseOtherTabs(TabId::from(2))),
+        ("Rename", Command::RenameTab(TabId::from(2))),
+        (
+            "Move to New Window",
+            Command::MoveTabToNewWindow(TabId::from(2)),
+        ),
         ("Activity panel", Command::ToggleActivityPanel(term())),
     ] {
         let mut menu = tab_menu_of(&f, 2, WindowMode::Window);
@@ -1781,14 +1815,14 @@ fn the_tab_menu_runs_each_entry_on_its_tab() {
 fn the_tab_menu_of_a_lone_tab_offers_only_what_one_tab_can_do() {
     let f = fixture();
     let mut menu = tab_menu_of(&f, 1, WindowMode::Window);
-    // Close and Rename act on the one tab (it is tab 0 of 1).
+    // Close and Rename act on the one tab (tab 1, the only one).
     assert_eq!(
         MenuRig::new().click("Close", &mut menu),
-        Some(Command::CloseTab(0))
+        Some(Command::CloseTab(TabId::from(1)))
     );
     assert_eq!(
         MenuRig::new().click("Rename", &mut menu),
-        Some(Command::RenameTab(0))
+        Some(Command::RenameTab(TabId::from(1)))
     );
     // The rows that need a second tab are drawn but give no command.
     for label in ["Close Others", "Move to New Window"] {
@@ -1826,7 +1860,7 @@ fn the_tab_menu_moves_a_tab_to_a_workspace() {
     assert_eq!(
         rig.frame(click_at(at), &mut menu).0,
         Some(Command::MoveTabToWorkspace(
-            1,
+            TabId::from(2),
             WorkspaceChoice::Existing(WorkspaceId::from(2))
         ))
     );
@@ -1834,7 +1868,10 @@ fn the_tab_menu_moves_a_tab_to_a_workspace() {
     let _ = rig.click("Move to Workspace", &mut menu);
     assert_eq!(
         rig.click("New Workspace", &mut menu),
-        Some(Command::MoveTabToWorkspace(1, WorkspaceChoice::New))
+        Some(Command::MoveTabToWorkspace(
+            TabId::from(2),
+            WorkspaceChoice::New
+        ))
     );
 }
 
@@ -2154,7 +2191,7 @@ fn in_menu_mode_a_click_opens_a_submenu_and_runs_an_entry_inside_one() {
     let vim = &tab_sub(&cx, "Go to Tab")[1];
     assert_eq!(
         mode_click(&cx, &[TAB_MENU, go], &badged_text(vim)),
-        Some(MenuPick::Run(Command::SelectTab(1)))
+        Some(MenuPick::Run(Command::SelectTab(TabId::from(2))))
     );
     // The parent of the open submenu: it opens it again (stays open).
     assert_eq!(

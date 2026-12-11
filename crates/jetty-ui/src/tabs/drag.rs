@@ -205,11 +205,9 @@ impl DragState {
     ) {
         let now = ui.input(|i| i.time);
         self.hold(ui, bar);
-        if let Some(Command::MoveTab { from, to }) = dropped
-            && let Some(t) = bar.tabs.get(from)
-        {
+        if let Some(Command::MoveTab { tab, to }) = dropped {
             self.pending = Some(Pending {
-                tab: t.id,
+                tab,
                 to,
                 since: now,
             });

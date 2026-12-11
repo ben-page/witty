@@ -37,7 +37,7 @@ fn a_window_with_no_workspace_lists_only_what_can_run() {
         has_workspace: false,
         focused: Some(TerminalId::from(1)),
         key_target: Some(TerminalId::from(1)),
-        active_tab: Some(0),
+        active_tab: tabs.first().map(|t| t.id),
         tabs: &tabs,
         has_selection: true,
         has_scratch: true,
@@ -450,7 +450,7 @@ fn two_tabs<'a>(
         bindings,
         window_mode: jetty_config::WindowMode::Window,
         has_workspace: true,
-        active_tab: Some(0),
+        active_tab: tabs.first().map(|t| t.id),
         tabs,
         has_selection,
         ..WindowFacts::empty()

@@ -172,8 +172,8 @@ fn context_menu(
                 ui.add_enabled_ui(tab.is_some(), |ui| {
                     submenu(ui, "Move to Workspace", styles, |ui| {
                         let choice = workspace_choices(ui, cx.workspaces);
-                        if let (Some(i), Some(c)) = (tab, choice) {
-                            picked = Some(Command::MoveTabToWorkspace(i, c));
+                        if let (Some(tab), Some(c)) = (tab, choice) {
+                            picked = Some(Command::MoveTabToWorkspace(tab, c));
                         }
                     });
                 });

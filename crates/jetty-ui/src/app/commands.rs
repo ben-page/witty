@@ -3,7 +3,8 @@
 //! selecting all, and opening the command palette.
 
 use jetty_protocol::{
-    ClientMsg, LaunchPlace, Pos, SessionId, SpanKind, SplitDir, TerminalId, WireText, WorkspaceView,
+    ClientMsg, LaunchPlace, Pos, SessionId, SpanKind, SplitDir, TabId, TerminalId, WireText,
+    WorkspaceView,
 };
 
 use super::dialogs::{
@@ -64,7 +65,7 @@ impl ClientApp {
             Command::ToggleScratch => self.send(ClientMsg::ToggleScratch),
             Command::PromoteScratch => self.promote_scratch(),
             Command::PromotePane(term) => self.promote_pane(term),
-            Command::MoveTabToNewWindow(i) => self.move_tab_to_new_window(i),
+            Command::MoveTabToNewWindow(tab) => self.move_tab_to_new_window(tab),
             Command::ResizeMode => self.toggle_resize_mode(),
             Command::Resize(dir) => self.nudge_pane(dir, 1),
             Command::ShowShortcuts => self.show_shortcuts(),
@@ -88,25 +89,29 @@ impl ClientApp {
             Command::SetTabStyle(style) => self.set_tab_style(style),
             Command::SetTabPosition(position) => self.set_tab_position(position),
             Command::ReopenClosed(session) => self.reopen(session),
-            Command::SelectTab(i) => {
-                if let Some(tab) = self.tab_id_at(i) {
+            // A tab command whose tab is gone (closed since the command
+            // was built) does nothing.
+            Command::SelectTab(tab) => {
+                if self.has_tab(tab) {
                     self.send(ClientMsg::SelectTab { tab });
                 }
             }
-            Command::MoveTab { from, to } => {
-                if let Some(tab) = self.tab_id_at(from) {
+            Command::MoveTab { tab, to } => {
+                if self.has_tab(tab) {
                     self.send(ClientMsg::MoveTab {
                         tab,
                         to: wire_index(to),
                     });
                 }
             }
-            Command::CloseTab(i) => self.close_tabs(
-                |j| j == i,
+            Command::CloseTab(tab) => self.close_tabs(
+                tab,
+                |t| t == tab,
                 "A program is still running in this tab. Close it?",
             ),
-            Command::CloseOtherTabs(i) => self.close_tabs(
-                |j| j != i,
+            Command::CloseOtherTabs(tab) => self.close_tabs(
+                tab,
+                |t| t != tab,
                 "A program is still running in another tab. Close the other tabs?",
             ),
             Command::NewWorkspace
@@ -120,13 +125,17 @@ impl ClientApp {
             Command::CycleTab { forward } => self.cycle_tab(forward),
             Command::ScrollPage { term, up } => self.scroll_page(term, up),
             Command::ToggleMenuMode => self.toggle_menu_mode(),
-            Command::RenameTab(i) => self.ask_rename_tab(i),
+            Command::RenameTab(tab) => self.ask_rename_tab(tab),
         }
     }
 
-    /// Opens the Rename dialog on the tab at index `i`, if there is one.
-    fn ask_rename_tab(&mut self, i: usize) {
-        if let Some(tab) = self.ws.as_ref().and_then(|w| w.tabs.get(i)) {
+    /// Opens the Rename dialog on `tab`, if the workspace still has it.
+    fn ask_rename_tab(&mut self, tab: TabId) {
+        if let Some(tab) = self
+            .ws
+            .as_ref()
+            .and_then(|w| w.tabs.iter().find(|t| t.id == tab))
+        {
             let d = Dialog::Rename {
                 tab: tab.id,
                 text: tab.title.to_string(),
@@ -248,18 +257,21 @@ impl ClientApp {
         }
     }
 
-    /// Closes the tabs whose index passes `which`, asking first if a terminal
+    /// Closes the tabs whose id passes `which`, asking first if a terminal
     /// the close ends is busy (the server reports every terminal of the
-    /// workspace, the scratch terminal included).
-    fn close_tabs(&mut self, which: impl Fn(usize) -> bool, question: &str) {
+    /// workspace, the scratch terminal included). Nothing when the
+    /// workspace no longer has `tab`, the tab the command named.
+    fn close_tabs(&mut self, tab: TabId, which: impl Fn(TabId) -> bool, question: &str) {
+        if !self.has_tab(tab) {
+            return;
+        }
         let Some(ws) = &self.ws else { return };
         let ended = tabs_close_ends(ws, &which);
         let msgs: Vec<_> = ws
             .tabs
             .iter()
-            .enumerate()
-            .filter(|(i, _)| which(*i))
-            .map(|(_, tab)| ClientMsg::CloseTab { tab: tab.id })
+            .filter(|tab| which(tab.id))
+            .map(|tab| ClientMsg::CloseTab { tab: tab.id })
             .collect();
         match close_question(&ended, |t| self.is_busy(t), question) {
             Some(q) => self.confirm(q, msgs),
@@ -392,11 +404,11 @@ pub(super) struct Ended {
     pub scratch: Option<TerminalId>,
 }
 
-/// What closing the tabs whose index passes `which` ends.
-pub(super) fn tabs_close_ends(ws: &WorkspaceView, which: &dyn Fn(usize) -> bool) -> Ended {
+/// What closing the tabs whose id passes `which` ends.
+pub(super) fn tabs_close_ends(ws: &WorkspaceView, which: &dyn Fn(TabId) -> bool) -> Ended {
     let mut terms = Vec::new();
     let mut closed = 0;
-    for (_, tab) in ws.tabs.iter().enumerate().filter(|(i, _)| which(*i)) {
+    for tab in ws.tabs.iter().filter(|tab| which(tab.id)) {
         terms.extend(tab_terms(tab));
         closed += 1;
     }
@@ -517,12 +529,19 @@ mod tests {
         TerminalId::from(n)
     }
 
+    /// Tab `n`.
+    fn tab(n: u64) -> TabId {
+        TabId::from(n)
+    }
+
     /// A workspace whose tabs hold these terminals (two terminals split),
-    /// with scratch terminal 99.
+    /// each named by its first terminal's number ([`tab`]), with scratch
+    /// terminal 99.
     fn ws(tabs: &[&[u64]]) -> WorkspaceView {
         let mut ws = WorkspaceView::default();
         for terms in tabs {
             let mut tab = TabView::default();
+            tab.id = self::tab(terms[0]);
             if let [a, b] = terms {
                 tab.layout
                     .nodes
@@ -613,15 +632,15 @@ mod tests {
     fn closing_the_last_tab_ends_the_scratch_terminal() {
         let w = ws(&[&[1, 2]]);
         assert_eq!(
-            tabs_close_ends(&w, &|i| i == 0),
+            tabs_close_ends(&w, &|id| id == tab(1)),
             Ended {
                 terms: vec![t(1), t(2)],
                 scratch: Some(t(99)),
             }
         );
         let w = ws(&[&[1], &[2]]);
-        assert_eq!(tabs_close_ends(&w, &|i| i == 0).scratch, None);
-        assert_eq!(tabs_close_ends(&w, &|i| i != 1).scratch, None);
+        assert_eq!(tabs_close_ends(&w, &|id| id == tab(1)).scratch, None);
+        assert_eq!(tabs_close_ends(&w, &|id| id != tab(2)).scratch, None);
     }
 
     #[test]
@@ -657,7 +676,7 @@ mod tests {
         );
         assert_eq!(close_question(&ended, |_| true, own), Some(BOTH_BUSY));
         // A busy scratch terminal the close leaves running asks nothing.
-        let ended = tabs_close_ends(&ws(&[&[1], &[2]]), &|i| i == 0);
+        let ended = tabs_close_ends(&ws(&[&[1], &[2]]), &|id| id == tab(1));
         assert_eq!(close_question(&ended, |x| x == t(99), own), None);
     }
 

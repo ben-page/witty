@@ -25,7 +25,7 @@ use jetty_config::TabStyle;
 use jetty_protocol::{LayoutNode, TabId, TabView, TerminalId, TerminalView};
 
 use crate::chrome::{self, ChromeColors};
-use crate::command::{Command, WindowFacts};
+use crate::command::{Command, WindowFacts, tab_index};
 use crate::context::TabDeco;
 use crate::menus::tab_menu;
 use crate::new_button::{NewShortcuts, PINNED_W, button_width, new_button, pinned_new_buttons};
@@ -227,9 +227,9 @@ pub struct TabBarModel<'a> {
     /// The window's facts: the list's rows read them (single window mode
     /// leaves out New Window; the splits act on the focused pane).
     pub facts: WindowFacts<'a>,
-    /// The facts aimed at the tab at an index, for its menu (asked only
-    /// while the menu is open).
-    pub tab_facts: &'a dyn Fn(usize) -> WindowFacts<'a>,
+    /// The facts aimed at a tab, for its menu (asked only while the menu is
+    /// open).
+    pub tab_facts: &'a dyn Fn(TabId) -> WindowFacts<'a>,
     /// Each terminal's status, for each tab's status message (see
     /// [`tab_message`]).
     pub terminals: &'a HashMap<TerminalId, TerminalView>,
@@ -312,7 +312,6 @@ pub fn tab_bar(
         for &i in &order[row.clone()] {
             let tab = TabInput {
                 face: face(i),
-                index: i,
                 id: tabs[i].id,
                 full_title: &tabs[i].title,
                 width: widths[i] - GAP,
@@ -605,7 +604,6 @@ struct TabFace<'a> {
 
 struct TabInput<'a> {
     face: TabFace<'a>,
-    index: usize,
     id: TabId,
     full_title: &'a str,
     width: f32,
@@ -711,13 +709,13 @@ fn on_slot(slot: Rect, pos: Option<egui::Pos2>) -> bool {
     pos.is_some_and(|p| slot.contains(p))
 }
 
-/// What a click at `pos` on tab `index` does: close it if the pointer is on
-/// the marker `slot` (the hover close button), otherwise select it.
-fn click_command(index: usize, slot: Rect, pos: Option<egui::Pos2>) -> Command {
+/// What a click at `pos` on `tab` does: close it if the pointer is on the
+/// marker `slot` (the hover close button), otherwise select it.
+fn click_command(tab: TabId, slot: Rect, pos: Option<egui::Pos2>) -> Command {
     if on_slot(slot, pos) {
-        Command::CloseTab(index)
+        Command::CloseTab(tab)
     } else {
-        Command::SelectTab(index)
+        Command::SelectTab(tab)
     }
 }
 
@@ -730,18 +728,18 @@ fn tab_widget_id(tab: TabId) -> egui::Id {
 /// What dropping the dragged tab `dragged` in the gap `gap` of `tabs`
 /// (this frame's list, counted before the tab leaves it, as
 /// [`crate::tab_drag::insert_index`] counts) does: it moves the tab from its index in
-/// `tabs`. The server's `MoveTab` removes the tab at `from`, then inserts it
+/// `tabs` to `to`. The server's `MoveTab` takes the tab out, then inserts it
 /// at `to`, so a gap past the tab is one less; no gap (beside every row)
 /// is the end. A drop in either gap beside the tab, or of a tab no longer in
 /// the list, moves nothing.
 fn drop_command(tabs: &[TabView], dragged: TabId, gap: Option<usize>) -> Option<Command> {
-    let from = tabs.iter().position(|t| t.id == dragged)?;
+    let from = tab_index(tabs, dragged)?;
     let to = match gap {
         Some(g) if g > from => g - 1,
         Some(g) => g,
         None => tabs.len() - 1,
     };
-    (from != to).then_some(Command::MoveTab { from, to })
+    (from != to).then_some(Command::MoveTab { tab: dragged, to })
 }
 
 /// The part of `rect` inside `clip`: [`Rect::NOTHING`], which no point is
@@ -793,7 +791,7 @@ fn place_tab<'a>(
     hover: Option<Pos2>,
     font: &FontId,
     colors: &ChromeColors,
-    tab_facts: &dyn Fn(usize) -> WindowFacts<'a>,
+    tab_facts: &dyn Fn(TabId) -> WindowFacts<'a>,
 ) -> (Placed, Option<Command>) {
     let (_, rect) = ui.allocate_space(vec2(tab.width, TAB_H));
     // A drop sees only the part of the tab in view: none of a tab scrolled
@@ -817,10 +815,10 @@ fn place_tab<'a>(
     let slot = marker_slot(rect);
     let mut picked = None;
     if resp.clicked() {
-        picked = Some(click_command(tab.index, slot, resp.interact_pointer_pos()));
+        picked = Some(click_command(tab.id, slot, resp.interact_pointer_pos()));
     }
     if resp.middle_clicked() {
-        picked = Some(Command::CloseTab(tab.index));
+        picked = Some(Command::CloseTab(tab.id));
     }
     resp.dnd_set_drag_payload(TabDrag { tab: tab.id });
     describe_tab(&resp, tab);
@@ -828,7 +826,7 @@ fn place_tab<'a>(
     egui::Popup::context_menu(&resp)
         .style(styles.popup.clone())
         .show(|ui| {
-            if let Some(c) = tab_menu(ui, &tab_facts(tab.index), &styles) {
+            if let Some(c) = tab_menu(ui, &tab_facts(tab.id), &styles) {
                 picked = Some(c);
             }
         });

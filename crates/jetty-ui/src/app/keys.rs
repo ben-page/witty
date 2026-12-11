@@ -402,7 +402,10 @@ impl ClientApp {
         } else {
             (cur + n - 1) % n
         };
-        self.run(Command::SelectTab(next));
+        let Some(tab) = ws.tabs.get(next).map(|t| t.id) else {
+            return;
+        };
+        self.run(Command::SelectTab(tab));
     }
 
     /// Scrolls `term` one page (its grid's rows) up or down.
@@ -467,11 +470,13 @@ mod tests {
     use super::super::test_support::{split, term, with_scratch};
     use crate::command::ONLY_ONE_TAB;
 
-    /// A workspace whose tabs each hold one terminal, the first active.
+    /// A workspace whose tabs each hold one terminal, the first active;
+    /// tab `n` holds terminal `n`.
     fn tabs(terms: &[u64]) -> WorkspaceView {
         let mut ws = WorkspaceView::default();
         for &n in terms {
             let mut tab = TabView::default();
+            tab.id = TabId::from(n);
             tab.layout.nodes = [LayoutNode::Leaf(term(n))].into();
             tab.focused = term(n);
             ws.tabs.try_push(tab).expect("within the cap");
@@ -538,6 +543,7 @@ mod tests {
             .replace("TerminalId(", "t(")
             .replace("SessionId(", "s(")
             .replace("WorkspaceId(", "w(")
+            .replace("TabId(", "tab(")
     }
 
     /// Every action's outcome in every window: the header row, then a row
@@ -633,7 +639,7 @@ promote_scratch        -              -                  -                      
 # A pane alone in its tab: nothing (promote_pane refused it); the one predicate, not a listed row.
 promote_pane           -              -                  -                              -                              PromotePane(t(1))              -                               -                              -                              -
 # Only-tab row: `refusal` shows the notice the executor showed.
-move_tab_to_new_window -              -                  Notice(ONLY_ONE_TAB)           MoveTabToNewWindow(0)          Notice(ONLY_ONE_TAB)           Notice(ONLY_ONE_TAB)            -                              Notice(ONLY_ONE_TAB)           Notice(ONLY_ONE_TAB)
+move_tab_to_new_window -              -                  Notice(ONLY_ONE_TAB)           MoveTabToNewWindow(tab(1))     Notice(ONLY_ONE_TAB)           Notice(ONLY_ONE_TAB)            -                              Notice(ONLY_ONE_TAB)           Notice(ONLY_ONE_TAB)
 close_window           CloseWindow    CloseWindow        CloseWindow                    CloseWindow                    CloseWindow                    CloseWindow                     CloseWindow                    CloseWindow                    CloseWindow
 quit_all               QuitAll        QuitAll            QuitAll                        QuitAll                        QuitAll                        QuitAll                         QuitAll                        QuitAll                        QuitAll
 # #130: with no workspace (no focused pane), nothing (the mode and the nudge did nothing).
@@ -644,20 +650,21 @@ resize_up              -              -                  Resize(Up)             
 resize_down            -              -                  Resize(Down)                   Resize(Down)                   Resize(Down)                   Resize(Down)                    Resize(Down)                   Resize(Down)                   Resize(Down)
 # Other decisions (ToggleMenuMode): the early return is a command.
 menu_mode              ToggleMenuMode ToggleMenuMode     ToggleMenuMode                 ToggleMenuMode                 ToggleMenuMode                 ToggleMenuMode                  ToggleMenuMode                 ToggleMenuMode                 ToggleMenuMode
-close_tab              -              -                  CloseTab(0)                    CloseTab(0)                    CloseTab(0)                    CloseTab(0)                     CloseTab(0)                    CloseTab(0)                    CloseTab(0)
-rename_tab             -              -                  RenameTab(0)                   RenameTab(0)                   RenameTab(0)                   RenameTab(0)                    RenameTab(0)                   RenameTab(0)                   RenameTab(0)
+# #380: a tab command names its tab by id (tab(n)); `split` and `scratch` show tab 0.
+close_tab              -              -                  CloseTab(tab(1))               CloseTab(tab(1))               CloseTab(tab(0))               CloseTab(tab(0))                CloseTab(tab(1))               CloseTab(tab(1))               CloseTab(tab(1))
+rename_tab             -              -                  RenameTab(tab(1))              RenameTab(tab(1))              RenameTab(tab(0))              RenameTab(tab(0))               RenameTab(tab(1))              RenameTab(tab(1))              RenameTab(tab(1))
 reopen_closed          -              ReopenClosed(s(5)) -                              -                              -                              -                               -                              ReopenClosed(s(5))             -
-go_to_tab_1            -              -                  SelectTab(0)                   SelectTab(0)                   SelectTab(0)                   SelectTab(0)                    SelectTab(0)                   SelectTab(0)                   SelectTab(0)
-go_to_tab_2            -              -                  -                              SelectTab(1)                   -                              -                               SelectTab(1)                   -                              -
+go_to_tab_1            -              -                  SelectTab(tab(1))              SelectTab(tab(1))              SelectTab(tab(0))              SelectTab(tab(0))               SelectTab(tab(1))              SelectTab(tab(1))              SelectTab(tab(1))
+go_to_tab_2            -              -                  -                              SelectTab(tab(2))              -                              -                               SelectTab(tab(2))              -                              -
 go_to_tab_3            -              -                  -                              -                              -                              -                               -                              -                              -
 go_to_tab_4            -              -                  -                              -                              -                              -                               -                              -                              -
 go_to_tab_5            -              -                  -                              -                              -                              -                               -                              -                              -
 go_to_tab_6            -              -                  -                              -                              -                              -                               -                              -                              -
 go_to_tab_7            -              -                  -                              -                              -                              -                               -                              -                              -
 go_to_tab_8            -              -                  -                              -                              -                              -                               -                              -                              -
-go_to_last_tab         -              -                  SelectTab(0)                   SelectTab(1)                   SelectTab(0)                   SelectTab(0)                    SelectTab(1)                   SelectTab(0)                   SelectTab(0)
+go_to_last_tab         -              -                  SelectTab(tab(1))              SelectTab(tab(2))              SelectTab(tab(0))              SelectTab(tab(0))               SelectTab(tab(2))              SelectTab(tab(1))              SelectTab(tab(1))
 move_tab_left          -              -                  -                              -                              -                              -                               -                              -                              -
-move_tab_right         -              -                  -                              MoveTab{from:0,to:1}           -                              -                               MoveTab{from:0,to:1}           -                              -
+move_tab_right         -              -                  -                              MoveTab{tab:tab(1),to:1}       -                              -                               MoveTab{tab:tab(1),to:1}       -                              -
 new_workspace          NewWorkspace   NewWorkspace       NewWorkspace                   NewWorkspace                   NewWorkspace                   NewWorkspace                    NewWorkspace                   NewWorkspace                   NewWorkspace
 # #130, last row: with no workspace, nothing (the executor did nothing).
 rename_workspace       -              -                  RenameWorkspace                RenameWorkspace                RenameWorkspace                RenameWorkspace                 RenameWorkspace                RenameWorkspace                RenameWorkspace

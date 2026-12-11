@@ -267,7 +267,14 @@ mod tests {
     use super::*;
     use crate::test_frame::HeadlessUi;
     use jetty_config::default_bindings;
-    use jetty_protocol::{LaunchCwd, MAX_TITLE, TabView};
+    use jetty_protocol::{LaunchCwd, MAX_TITLE, TabId, TabView};
+
+    /// A tab named `n`.
+    fn tab(n: u64) -> TabView {
+        let mut tab = TabView::default();
+        tab.id = TabId::from(n);
+        tab
+    }
 
     fn id(n: u64) -> WorkspaceId {
         WorkspaceId::from(n)
@@ -508,17 +515,18 @@ mod tests {
         assert!(!prefs_of(&s).auto_workspace_per_repo);
     }
 
-    fn palette_rows(active_tab: Option<usize>) -> Vec<(String, PaletteTarget)> {
+    fn palette_rows(active_tab: Option<TabId>) -> Vec<(String, PaletteTarget)> {
         palette_rows_with(active_tab, None)
     }
 
+    /// The palette's workspace rows in a window with tabs 1 and 2.
     fn palette_rows_with(
-        active_tab: Option<usize>,
+        active_tab: Option<TabId>,
         movable_pane: Option<TerminalId>,
     ) -> Vec<(String, PaletteTarget)> {
         let b = default_bindings();
         let entries = three();
-        let tabs = [TabView::default(), TabView::default()];
+        let tabs = [tab(1), tab(2)];
         let cx = WindowFacts {
             bindings: &b,
             workspaces: &entries,
@@ -537,7 +545,7 @@ mod tests {
     #[test]
     fn the_palette_moves_the_focused_pane_to_a_workspace() {
         let pane = TerminalId::from(7);
-        let rows = palette_rows_with(Some(0), Some(pane));
+        let rows = palette_rows_with(Some(TabId::from(1)), Some(pane));
         let moves: Vec<&(String, PaletteTarget)> = rows
             .iter()
             .filter(|(l, _)| l.starts_with("Move Pane"))
@@ -553,7 +561,7 @@ mod tests {
         );
         // A workspace's only terminal (no movable pane) cannot move.
         assert!(
-            palette_rows_with(Some(0), None)
+            palette_rows_with(Some(TabId::from(1)), None)
                 .iter()
                 .all(|(l, _)| !l.starts_with("Move Pane"))
         );
@@ -564,7 +572,7 @@ mod tests {
         let cmd = PaletteTarget::Command;
         let mv = |n| PaletteTarget::Deferred(PaletteRow::MoveTab(WorkspaceChoice::Existing(id(n))));
         assert_eq!(
-            palette_rows(Some(1)),
+            palette_rows(Some(TabId::from(2))),
             vec![
                 (
                     "Switch to Workspace: notes".to_owned(),
@@ -582,12 +590,12 @@ mod tests {
         assert_eq!(palette_rows(None).len(), 2);
     }
 
-    /// Facts at pick time: `tabs` tabs, the second active, `pane` focused
+    /// Facts at pick time: `tabs` tabs, the last active, `pane` focused
     /// (not alone in its workspace).
     fn facts_at_pick(tabs: &[TabView], pane: Option<TerminalId>) -> WindowFacts<'_> {
         WindowFacts {
             tabs,
-            active_tab: Some(tabs.len().saturating_sub(1)),
+            active_tab: tabs.last().map(|t| t.id),
             focused: pane,
             workspace: Some(id(1)),
             has_workspace: true,
@@ -598,12 +606,12 @@ mod tests {
     #[test]
     fn move_rows_resolve_against_the_window_when_picked() {
         let to = WorkspaceChoice::Existing(id(2));
-        let two = [TabView::default(), TabView::default()];
+        let two = [tab(1), tab(2)];
         let pane = TerminalId::from(7);
         let at_pick = facts_at_pick(&two, Some(pane));
         assert_eq!(
             PaletteTarget::Deferred(PaletteRow::MoveTab(to)).resolve(&at_pick),
-            Some(Command::MoveTabToWorkspace(1, to))
+            Some(Command::MoveTabToWorkspace(TabId::from(2), to))
         );
         assert_eq!(
             PaletteTarget::Deferred(PaletteRow::MovePane(to)).resolve(&at_pick),
@@ -616,7 +624,7 @@ mod tests {
             None
         );
         // Only one tab is left: it cannot move.
-        let one = [TabView::default()];
+        let one = [tab(1)];
         let alone = facts_at_pick(&one, Some(pane));
         assert_eq!(
             PaletteTarget::Deferred(PaletteRow::MoveTab(to)).resolve(&alone),
@@ -628,12 +636,12 @@ mod tests {
     fn a_window_with_one_tab_lists_no_move_tab_rows() {
         let b = default_bindings();
         let entries = three();
-        let one = [TabView::default()];
+        let one = [tab(1)];
         let cx = WindowFacts {
             bindings: &b,
             workspaces: &entries,
             tabs: &one,
-            active_tab: Some(0),
+            active_tab: Some(TabId::from(1)),
             has_workspace: true,
             ..WindowFacts::empty()
         };
