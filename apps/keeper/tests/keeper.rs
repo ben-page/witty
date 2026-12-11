@@ -179,12 +179,13 @@ fn start_server_runs_it_as_our_child_and_reports_its_exit() {
     let (s, answer) = sandbox.hello(Role::Starter);
     assert_eq!(answer, WELCOME);
 
-    // A stand-in server: it writes its parent's pid, says a line on stdout naming two variables, and exits 4.
-    // It runs with exactly the starter's environment: the keeper's own `HOME` does not reach it.
+    // A stand-in server: it writes its parent's pid, says a line on stdout naming two variables and its folder,
+    // and exits 4. It runs with exactly the starter's environment (the keeper's own `HOME` does not reach it), in
+    // `/`, so it pins no folder of whoever started the keeper.
     let ppid = sandbox.path().join("ppid");
     let log = sandbox.path().join("server.log");
     let script = format!(
-        "echo $PPID > '{}'; echo \"started var=$JETTY_STARTER_VAR home=${{HOME-unset}}\"; exit 4",
+        "echo $PPID > '{}'; echo \"started var=$JETTY_STARTER_VAR home=${{HOME-unset}} cwd=$(pwd)\"; exit 4",
         ppid.display()
     );
     send(
@@ -216,7 +217,7 @@ fn start_server_runs_it_as_our_child_and_reports_its_exit() {
     );
     let out = std::fs::read_to_string(&log).expect("read server log");
     assert!(
-        out.contains("started var=from-starter home=unset"),
+        out.contains("started var=from-starter home=unset cwd=/\n"),
         "server.log: {out}"
     );
 

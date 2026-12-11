@@ -13,7 +13,8 @@
 //! its process is a server the keeper started and still runs. Either may list the terminals held. A message the
 //! role does not allow is logged at `warn` and closes the connection.
 //!
-//! A server runs with exactly its starter's environment (sent in `StartServer`), never the keeper's own.
+//! A server runs with exactly its starter's environment (sent in `StartServer`), never the keeper's own, and in `/`,
+//! as the keeper itself does once its starter has started it there.
 //!
 //! When a server exits, its starter (if still connected) is told (`ServerExited`). A server that left terminals
 //! held is restarted at once, with the command line and environment it was started with, up to 3 times in 600 s;
@@ -772,7 +773,8 @@ impl Keeper {
 }
 
 /// Starts a server: its own process group, exactly the environment `env` (its starter's, none of the keeper's),
-/// stdin from `/dev/null`, stdout and stderr appended to `log`. Only its pid is kept: the `Child` is dropped (that
+/// in `/` (it uses no relative path, and a shell starts in its own folder or the home folder, so a server long-lived
+/// as the keeper pins no folder of a starter), stdin from `/dev/null`, stdout and stderr appended to `log`. Only its pid is kept: the `Child` is dropped (that
 /// neither kills nor waits), and the server is reaped through `reap_any`, which a `Child::wait` would race.
 fn spawn_server(
     exe: &Path,
@@ -785,6 +787,7 @@ fn spawn_server(
         .args(args)
         .env_clear()
         .envs(env.iter().map(|(k, v)| (k, v)))
+        .current_dir("/")
         .process_group(0)
         .stdin(Stdio::null())
         .stdout(out)

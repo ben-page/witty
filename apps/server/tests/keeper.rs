@@ -7,6 +7,7 @@
 
 mod support;
 
+use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -57,6 +58,18 @@ fn the_server_is_the_keepers_child() {
         "the server's parent is not the keeper; {}",
         keeper_log(tmp.path())
     );
+
+    // Neither pins the folder `jetty-server` was started in (this test's) for its whole life.
+    for (pid, what) in [(server_pid, "server")]
+        .into_iter()
+        .chain(keeper_pid.map(|p| (p, "keeper")))
+    {
+        assert_eq!(
+            std::fs::read_link(format!("/proc/{pid}/cwd")).expect("read cwd"),
+            Path::new("/"),
+            "the {what}'s folder"
+        );
+    }
 
     // The server holds no terminal: once it stops, the keeper has nothing left and exits, removing its socket.
     assert!(server.stop(LIVENESS), "the server kept running");

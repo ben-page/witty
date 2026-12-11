@@ -165,10 +165,12 @@ fn hello(socket: &Path, deadline: Instant) -> anyhow::Result<HelloAnswer> {
 /// `jetty-server`). Its stdin, stdout and stderr are `/dev/null`, so it holds none of this process's pipes open (a
 /// client reading this process's stderr to its end would otherwise wait for the keeper); every other descriptor
 /// here is close-on-exec. It is not put in a process group: it leaves this session itself (`setsid`), which a group
-/// leader cannot. It outlives this process, which only checks whether it has exited ([`Child::try_wait`]).
+/// leader cannot. It runs in `/`, so it pins no folder of this process for its whole life. It outlives this process,
+/// which only checks whether it has exited ([`Child::try_wait`]).
 fn spawn_keeper() -> anyhow::Result<Child> {
     let program = launch::sibling_binary(launch::KEEPER_PROGRAM);
     Command::new(&program)
+        .current_dir("/")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
