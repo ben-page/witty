@@ -333,38 +333,30 @@ fn list_menu(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_frame::HeadlessUi;
 
     /// Runs `new_button` in headless frames, clicks at the point `click`
     /// picks in the button's rect, and returns the labels of the widgets
     /// reported clicked.
     fn clicked_labels(click: impl Fn(Rect) -> egui::Pos2) -> Vec<String> {
-        let ctx = egui::Context::default();
-        ctx.set_fonts(crate::chrome::fonts());
+        let mut h = HeadlessUi::new(vec2(1440.0, 900.0));
         let colors = crate::chrome::chrome_colors(&jetty_config::ColorScheme::default());
         let area = std::cell::Cell::new(Rect::NOTHING);
-        let frame = |events: Vec<egui::Event>| {
-            let mut out = ctx.run_ui(
-                egui::RawInput {
-                    events,
-                    ..Default::default()
-                },
-                |ui| {
-                    ui.horizontal(|ui| {
-                        let start = ui.cursor().min;
-                        let _ = new_button(
-                            ui,
-                            &[],
-                            &NewShortcuts::default(),
-                            None,
-                            WindowMode::Window,
-                            &colors,
-                        );
-                        area.set(Rect::from_min_size(start, vec2(button_width(ui), TAB_H)));
-                    });
-                },
-            );
-            out.textures_delta.clear();
-            out.platform_output.events
+        let mut frame = |events: Vec<egui::Event>| {
+            h.frame(events, |ui| {
+                ui.horizontal(|ui| {
+                    let start = ui.cursor().min;
+                    let _ = new_button(
+                        ui,
+                        &[],
+                        &NewShortcuts::default(),
+                        None,
+                        WindowMode::Window,
+                        &colors,
+                    );
+                    area.set(Rect::from_min_size(start, vec2(button_width(ui), TAB_H)));
+                });
+            })
         };
         let _ = frame(vec![]);
         let _ = frame(vec![]);
@@ -376,13 +368,7 @@ mod tests {
             pressed,
             modifiers: egui::Modifiers::NONE,
         };
-        frame(vec![button(true), button(false)])
-            .into_iter()
-            .filter_map(|e| match e {
-                egui::output::OutputEvent::Clicked(info) => info.label,
-                _ => None,
-            })
-            .collect()
+        frame(vec![button(true), button(false)]).clicked_labels()
     }
 
     #[test]
@@ -486,17 +472,15 @@ mod tests {
 
     /// A headless window with the button, driven frame by frame.
     struct Rig {
-        ctx: egui::Context,
+        headless: std::cell::RefCell<HeadlessUi>,
         colors: ChromeColors,
         area: std::cell::Cell<Rect>,
     }
 
     impl Rig {
         fn new() -> Self {
-            let ctx = egui::Context::default();
-            ctx.set_fonts(crate::chrome::fonts());
             let rig = Self {
-                ctx,
+                headless: std::cell::RefCell::new(HeadlessUi::new(vec2(1440.0, 900.0))),
                 colors: crate::chrome::chrome_colors(&jetty_config::ColorScheme::default()),
                 area: std::cell::Cell::new(Rect::NOTHING),
             };
@@ -507,30 +491,23 @@ mod tests {
         fn frame(&self, events: Vec<egui::Event>) -> Drawn {
             let mut width = 0.0;
             let mut reserved = 0.0;
-            let mut out = self.ctx.run_ui(
-                egui::RawInput {
-                    events,
-                    ..Default::default()
-                },
-                |ui| {
-                    let r = ui.horizontal(|ui| {
-                        let start = ui.cursor().min;
-                        let _ = new_button(
-                            ui,
-                            &[],
-                            &NewShortcuts::default(),
-                            None,
-                            WindowMode::Window,
-                            &self.colors,
-                        );
-                        reserved = button_width(ui);
-                        self.area
-                            .set(Rect::from_min_size(start, vec2(reserved, TAB_H)));
-                    });
-                    width = r.response.rect.width();
-                },
-            );
-            out.textures_delta.clear();
+            let out = self.headless.borrow_mut().frame(events, |ui| {
+                let r = ui.horizontal(|ui| {
+                    let start = ui.cursor().min;
+                    let _ = new_button(
+                        ui,
+                        &[],
+                        &NewShortcuts::default(),
+                        None,
+                        WindowMode::Window,
+                        &self.colors,
+                    );
+                    reserved = button_width(ui);
+                    self.area
+                        .set(Rect::from_min_size(start, vec2(reserved, TAB_H)));
+                });
+                width = r.response.rect.width();
+            });
             let mut fills = Vec::new();
             let mut texts = Vec::new();
             for s in &out.shapes {

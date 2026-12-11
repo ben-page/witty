@@ -438,6 +438,7 @@ pub fn show(ctx: &egui::Context, p: &mut Palette, toggle_chord: Option<&Chord>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_frame::HeadlessUi;
     use jetty_config::default_bindings;
 
     fn actions() -> Palette {
@@ -727,17 +728,12 @@ mod tests {
     }
 
     /// Runs one egui frame with `events`, showing the palette in it.
-    fn frame(ctx: &egui::Context, p: &mut Palette, events: Vec<egui::Event>) -> PaletteOutcome {
+    fn frame(h: &mut HeadlessUi, p: &mut Palette, events: Vec<egui::Event>) -> PaletteOutcome {
         let chord = palette_chord();
         let mut outcomes = Vec::new();
-        let mut out = ctx.run_ui(
-            egui::RawInput {
-                events,
-                ..Default::default()
-            },
-            |ui| outcomes.push(show(ui.ctx(), p, Some(&chord))),
-        );
-        out.textures_delta.clear();
+        let _ = h.frame(events, |ui| {
+            outcomes.push(show(ui.ctx(), p, Some(&chord)));
+        });
         outcomes.remove(0)
     }
 
@@ -745,24 +741,33 @@ mod tests {
     fn the_chord_that_opened_the_palette_does_not_close_it() {
         // The app opens the palette from this frame's key events, then shows
         // it in the same frame: that press must not toggle it shut again.
-        let ctx = egui::Context::default();
+        let mut h = HeadlessUi::new(egui::vec2(1440.0, 900.0));
         let mut p = actions();
-        assert_eq!(frame(&ctx, &mut p, vec![key_p(true)]), PaletteOutcome::Open);
+        assert_eq!(
+            frame(&mut h, &mut p, vec![key_p(true)]),
+            PaletteOutcome::Open
+        );
     }
 
     #[test]
     fn holding_the_chord_keeps_the_palette_open_and_a_new_press_closes_it() {
-        let ctx = egui::Context::default();
+        let mut h = HeadlessUi::new(egui::vec2(1440.0, 900.0));
         let mut p = actions();
-        assert_eq!(frame(&ctx, &mut p, vec![key_p(true)]), PaletteOutcome::Open);
-        // Still held: egui marks the next press a key-repeat.
-        assert_eq!(frame(&ctx, &mut p, vec![key_p(true)]), PaletteOutcome::Open);
         assert_eq!(
-            frame(&ctx, &mut p, vec![key_p(false)]),
+            frame(&mut h, &mut p, vec![key_p(true)]),
+            PaletteOutcome::Open
+        );
+        // Still held: egui marks the next press a key-repeat.
+        assert_eq!(
+            frame(&mut h, &mut p, vec![key_p(true)]),
             PaletteOutcome::Open
         );
         assert_eq!(
-            frame(&ctx, &mut p, vec![key_p(true)]),
+            frame(&mut h, &mut p, vec![key_p(false)]),
+            PaletteOutcome::Open
+        );
+        assert_eq!(
+            frame(&mut h, &mut p, vec![key_p(true)]),
             PaletteOutcome::Close
         );
     }

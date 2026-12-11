@@ -1,6 +1,7 @@
 //! Tests for the menu bar's entries and the chord labels.
 
 use super::*;
+use crate::test_frame::{Drawn, HeadlessUi, click_at};
 use crate::workspaces::SwitcherEntry;
 use jetty_config::{TabPosition, WindowMode, default_bindings, default_profiles, parse_chord};
 use jetty_protocol::{TabId, WorkspaceId};
@@ -1114,121 +1115,68 @@ fn badge_counts_and_caps() {
 /// Runs one headless frame of the menu bar (menu mode off) in a window
 /// 1440 wide and returns what it picked.
 fn bar_frame(
-    ctx: &egui::Context,
+    h: &mut HeadlessUi,
     f: &Fixture,
     overview: OverviewButton,
     events: Vec<egui::Event>,
 ) -> Option<Command> {
-    bar_frame_at(ctx, f, overview, events, 1440.0)
+    bar_frame_at(h, f, overview, events, 1440.0)
 }
 
 /// [`bar_frame`] in a window `width` wide.
 fn bar_frame_at(
-    ctx: &egui::Context,
+    h: &mut HeadlessUi,
     f: &Fixture,
     overview: OverviewButton,
     events: Vec<egui::Event>,
     width: f32,
 ) -> Option<Command> {
-    let colors = crate::chrome::chrome_colors(&jetty_config::scheme("crisp-dark").unwrap());
-    crate::chrome::apply_style(ctx, &colors);
+    let colors = crisp_dark();
     let mut picked = None;
-    let mut out = ctx.run_ui(
-        egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(width, 900.0),
-            )),
-            events,
-            ..Default::default()
-        },
-        |ui| {
-            egui::Panel::top("jetty-menu")
-                .frame(crate::chrome::menu_frame(&colors))
-                .show_separator_line(false)
-                .show(ui, |ui| {
-                    picked = menu_bar(ui, &full(f), &MenuBarMode::Off, None, &colors, overview);
-                });
-        },
-    );
-    out.textures_delta.clear();
-    SHAPES.with(|c| *c.borrow_mut() = out.shapes);
-    OUTPUT.with(|c| *c.borrow_mut() = out.platform_output.events);
+    h.screen = egui::vec2(width, 900.0);
+    let drawn = h.frame(events, |ui| {
+        egui::Panel::top("jetty-menu")
+            .frame(crate::chrome::menu_frame(&colors))
+            .show_separator_line(false)
+            .show(ui, |ui| {
+                picked = menu_bar(ui, &full(f), &MenuBarMode::Off, None, &colors, overview);
+            });
+    });
+    LAST.with(|c| *c.borrow_mut() = drawn);
     picked
 }
 
 thread_local! {
-    /// The shapes of the last [`bar_frame`].
-    static SHAPES: std::cell::RefCell<Vec<egui::epaint::ClippedShape>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-    /// The output events (clicks with their widget info) of the last
-    /// [`bar_frame`].
-    static OUTPUT: std::cell::RefCell<Vec<egui::output::OutputEvent>> =
-        const { std::cell::RefCell::new(Vec::new()) };
+    /// What the last [`bar_frame`] drew and reported.
+    static LAST: std::cell::RefCell<Drawn> = std::cell::RefCell::new(Drawn::default());
 }
 
-/// The colour the last frame drew the text `s` in.
+/// The colour the last bar frame drew the text `s` in.
 fn text_color(s: &str) -> Color32 {
-    SHAPES.with(|c| {
-        c.borrow()
-            .iter()
-            .find_map(|cs| match &cs.shape {
-                egui::Shape::Text(t) if t.galley.text() == s => {
-                    Some(t.override_text_color.unwrap_or_else(|| {
-                        let own = t.galley.job.sections[0].format.color;
-                        if own == Color32::PLACEHOLDER {
-                            t.fallback_color
-                        } else {
-                            own
-                        }
-                    }))
-                }
-                _ => None,
-            })
-            .unwrap_or_else(|| panic!("no text {s:?} drawn"))
-    })
+    LAST.with(|c| c.borrow().text_color(s))
 }
 
-/// The labels of the widgets the last frame reported clicked.
+/// The labels of the widgets the last bar frame reported clicked.
 fn clicked_labels() -> Vec<String> {
-    OUTPUT.with(|c| {
-        c.borrow()
-            .iter()
-            .filter_map(|e| match e {
-                egui::output::OutputEvent::Clicked(info) => info.label.clone(),
-                _ => None,
-            })
-            .collect()
-    })
+    LAST.with(|c| c.borrow().clicked_labels())
 }
 
-/// The vertical centre of the text `s` the last frame drew.
+/// The vertical centre of the text `s` the last bar frame drew.
 fn text_center_y(s: &str) -> f32 {
-    SHAPES.with(|c| {
-        c.borrow()
-            .iter()
-            .find_map(|cs| match &cs.shape {
-                egui::Shape::Text(t) if t.galley.text() == s => {
-                    Some(t.visual_bounding_rect().center().y)
-                }
-                _ => None,
-            })
-            .unwrap_or_else(|| panic!("no text {s:?} drawn"))
-    })
+    LAST.with(|c| c.borrow().text_center_y(s))
 }
 
 #[test]
 fn the_overview_label_shares_the_menu_titles_line() {
     let f = fixture();
-    let ctx = egui::Context::default();
-    ctx.set_fonts(crate::chrome::fonts());
+    let mut h = HeadlessUi::new(egui::vec2(1440.0, 900.0));
     let shown = OverviewButton {
         count: 0,
         open: false,
         shown: true,
     };
-    let _ = bar_frame(&ctx, &f, shown, vec![]);
-    let _ = bar_frame(&ctx, &f, shown, vec![]);
+    let _ = bar_frame(&mut h, &f, shown, vec![]);
+    let _ = bar_frame(&mut h, &f, shown, vec![]);
     let (title, label) = (text_center_y("Pane"), text_center_y("Overview"));
     assert!((title - label).abs() < 1.0, "title {title}, label {label}");
 }
@@ -1244,31 +1192,20 @@ fn badge_text_is_readable_on_every_scheme() {
     }
 }
 
-fn click_at(pos: egui::Pos2) -> Vec<egui::Event> {
-    let button = |pressed| egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
-    vec![egui::Event::PointerMoved(pos), button(true), button(false)]
-}
-
 #[test]
 fn the_overview_button_sits_at_the_right_and_a_click_opens_it() {
     let f = fixture();
-    let ctx = egui::Context::default();
-    ctx.set_fonts(crate::chrome::fonts());
+    let mut h = HeadlessUi::new(egui::vec2(1440.0, 900.0));
     let shown = OverviewButton {
         count: 3,
         open: false,
         shown: true,
     };
-    let _ = bar_frame(&ctx, &f, shown, vec![]);
+    let _ = bar_frame(&mut h, &f, shown, vec![]);
     let at = egui::pos2(1400.0, 15.0);
-    let _ = bar_frame(&ctx, &f, shown, vec![egui::Event::PointerMoved(at)]);
+    let _ = bar_frame(&mut h, &f, shown, vec![egui::Event::PointerMoved(at)]);
     assert_eq!(
-        bar_frame(&ctx, &f, shown, click_at(at)),
+        bar_frame(&mut h, &f, shown, click_at(at)),
         Some(Command::OpenOverview)
     );
 }
@@ -1276,42 +1213,26 @@ fn the_overview_button_sits_at_the_right_and_a_click_opens_it() {
 #[test]
 fn no_button_when_the_window_has_no_workspace() {
     let f = fixture();
-    let ctx = egui::Context::default();
-    ctx.set_fonts(crate::chrome::fonts());
+    let mut h = HeadlessUi::new(egui::vec2(1440.0, 900.0));
     let hidden = OverviewButton {
         count: 3,
         open: false,
         shown: false,
     };
-    let _ = bar_frame(&ctx, &f, hidden, vec![]);
+    let _ = bar_frame(&mut h, &f, hidden, vec![]);
     let at = egui::pos2(1400.0, 15.0);
-    let _ = bar_frame(&ctx, &f, hidden, vec![egui::Event::PointerMoved(at)]);
-    assert_eq!(bar_frame(&ctx, &f, hidden, click_at(at)), None);
+    let _ = bar_frame(&mut h, &f, hidden, vec![egui::Event::PointerMoved(at)]);
+    assert_eq!(bar_frame(&mut h, &f, hidden, click_at(at)), None);
 }
 
-/// The galley rect of the text `s` the last frame drew.
+/// The galley rect of the text `s` the last bar frame drew.
 fn text_rect(s: &str) -> egui::Rect {
-    SHAPES.with(|c| {
-        c.borrow()
-            .iter()
-            .find_map(|cs| match &cs.shape {
-                egui::Shape::Text(t) if t.galley.text() == s => {
-                    Some(egui::Rect::from_min_size(t.pos, t.galley.size()))
-                }
-                _ => None,
-            })
-            .unwrap_or_else(|| panic!("no text {s:?} drawn"))
-    })
+    LAST.with(|c| c.borrow().text_rect(s))
 }
 
-/// The rectangle filled with `fill` holding `at` that the last frame drew.
+/// The rectangle filled with `fill` holding `at` that the last bar frame drew.
 fn filled_rect_at(fill: Color32, at: egui::Pos2) -> Option<egui::Rect> {
-    SHAPES.with(|c| {
-        c.borrow().iter().find_map(|cs| match &cs.shape {
-            egui::Shape::Rect(r) if r.fill == fill && r.rect.contains(at) => Some(r.rect),
-            _ => None,
-        })
-    })
+    LAST.with(|c| c.borrow().filled_rect_at(fill, at))
 }
 
 fn crisp_dark() -> ChromeColors {
@@ -1327,20 +1248,19 @@ const NO_OVERVIEW: OverviewButton = OverviewButton {
 #[test]
 fn a_menu_title_has_the_chrome_padding() {
     let f = fixture();
-    let ctx = egui::Context::default();
-    ctx.set_fonts(crate::chrome::fonts());
-    let _ = bar_frame(&ctx, &f, NO_OVERVIEW, vec![]);
-    let _ = bar_frame(&ctx, &f, NO_OVERVIEW, vec![]);
+    let mut h = HeadlessUi::new(egui::vec2(1440.0, 900.0));
+    let _ = bar_frame(&mut h, &f, NO_OVERVIEW, vec![]);
+    let _ = bar_frame(&mut h, &f, NO_OVERVIEW, vec![]);
     let text = text_rect("Pane");
     let _ = bar_frame(
-        &ctx,
+        &mut h,
         &f,
         NO_OVERVIEW,
         vec![egui::Event::PointerMoved(text.center())],
     );
-    let _ = bar_frame(&ctx, &f, NO_OVERVIEW, vec![]);
+    let _ = bar_frame(&mut h, &f, NO_OVERVIEW, vec![]);
     let fill = filled_rect_at(crisp_dark().hover, text.center()).expect("no hovered title fill");
-    let expansion = ctx.global_style().visuals.widgets.hovered.expansion;
+    let expansion = h.ctx.global_style().visuals.widgets.hovered.expansion;
     let want = text.width() + 2.0 * 10.0 + 2.0 * expansion;
     assert!(
         (fill.width() - want).abs() < 0.5,
@@ -1353,22 +1273,26 @@ fn a_menu_title_has_the_chrome_padding() {
 #[test]
 fn a_hovered_menu_row_gets_the_pop_up_fill_and_padding() {
     let f = fixture();
-    let ctx = egui::Context::default();
-    ctx.set_fonts(crate::chrome::fonts());
-    let _ = bar_frame(&ctx, &f, NO_OVERVIEW, vec![]);
-    let _ = bar_frame(&ctx, &f, NO_OVERVIEW, vec![]);
-    let _ = bar_frame(&ctx, &f, NO_OVERVIEW, click_at(text_rect("Help").center()));
-    let _ = bar_frame(&ctx, &f, NO_OVERVIEW, vec![]);
+    let mut h = HeadlessUi::new(egui::vec2(1440.0, 900.0));
+    let _ = bar_frame(&mut h, &f, NO_OVERVIEW, vec![]);
+    let _ = bar_frame(&mut h, &f, NO_OVERVIEW, vec![]);
+    let _ = bar_frame(
+        &mut h,
+        &f,
+        NO_OVERVIEW,
+        click_at(text_rect("Help").center()),
+    );
+    let _ = bar_frame(&mut h, &f, NO_OVERVIEW, vec![]);
     let row = text_rect("About Jetty");
     let _ = bar_frame(
-        &ctx,
+        &mut h,
         &f,
         NO_OVERVIEW,
         vec![egui::Event::PointerMoved(row.center())],
     );
     // Past the pop-up's fade-in, which draws its fills translucent.
     for _ in 0..10 {
-        let _ = bar_frame(&ctx, &f, NO_OVERVIEW, vec![]);
+        let _ = bar_frame(&mut h, &f, NO_OVERVIEW, vec![]);
     }
     let fill = filled_rect_at(crisp_dark().popup_hover, row.center())
         .expect("no hovered row in the pop-up hover fill");
@@ -1389,89 +1313,85 @@ const THREE: OverviewButton = OverviewButton {
 #[test]
 fn the_overview_label_turns_strong_when_hovered_or_open_like_the_titles() {
     let f = fixture();
-    let ctx = egui::Context::default();
-    ctx.set_fonts(crate::chrome::fonts());
+    let mut h = HeadlessUi::new(egui::vec2(1440.0, 900.0));
     let colors = crisp_dark();
-    let _ = bar_frame(&ctx, &f, THREE, vec![]);
-    let _ = bar_frame(&ctx, &f, THREE, vec![]);
+    let _ = bar_frame(&mut h, &f, THREE, vec![]);
+    let _ = bar_frame(&mut h, &f, THREE, vec![]);
     assert_eq!(text_color("Overview"), colors.text, "at rest");
     let at = text_rect("Overview").center();
-    let _ = bar_frame(&ctx, &f, THREE, vec![egui::Event::PointerMoved(at)]);
-    let _ = bar_frame(&ctx, &f, THREE, vec![]);
+    let _ = bar_frame(&mut h, &f, THREE, vec![egui::Event::PointerMoved(at)]);
+    let _ = bar_frame(&mut h, &f, THREE, vec![]);
     assert_eq!(text_color("Overview"), colors.strong, "hovered");
     let open = OverviewButton {
         open: true,
         ..THREE
     };
-    let _ = bar_frame(&ctx, &f, open, vec![egui::Event::PointerGone]);
+    let _ = bar_frame(&mut h, &f, open, vec![egui::Event::PointerGone]);
     assert_eq!(text_color("Overview"), colors.strong, "open");
 }
 
 #[test]
 fn the_overview_button_names_itself_and_its_count() {
     let f = fixture();
-    let ctx = egui::Context::default();
-    ctx.set_fonts(crate::chrome::fonts());
-    let _ = bar_frame(&ctx, &f, THREE, vec![]);
-    let _ = bar_frame(&ctx, &f, THREE, vec![]);
+    let mut h = HeadlessUi::new(egui::vec2(1440.0, 900.0));
+    let _ = bar_frame(&mut h, &f, THREE, vec![]);
+    let _ = bar_frame(&mut h, &f, THREE, vec![]);
     let at = text_rect("Overview").center();
-    let _ = bar_frame(&ctx, &f, THREE, vec![egui::Event::PointerMoved(at)]);
-    let _ = bar_frame(&ctx, &f, THREE, click_at(at));
+    let _ = bar_frame(&mut h, &f, THREE, vec![egui::Event::PointerMoved(at)]);
+    let _ = bar_frame(&mut h, &f, THREE, click_at(at));
     assert_eq!(
         clicked_labels(),
         vec!["Overview, 3 terminals need you".to_owned()]
     );
     let none = OverviewButton { count: 0, ..THREE };
-    let _ = bar_frame(&ctx, &f, none, vec![]);
-    let _ = bar_frame(&ctx, &f, none, click_at(at));
+    let _ = bar_frame(&mut h, &f, none, vec![]);
+    let _ = bar_frame(&mut h, &f, none, click_at(at));
     assert_eq!(clicked_labels(), vec!["Overview".to_owned()]);
 }
 
 #[test]
 fn in_a_narrow_window_the_overview_button_leaves_the_menus_their_clicks() {
     let f = fixture();
-    let ctx = egui::Context::default();
-    ctx.set_fonts(crate::chrome::fonts());
+    let mut h = HeadlessUi::new(egui::vec2(1440.0, 900.0));
     let wide = OverviewButton {
         count: 100,
         ..THREE
     };
-    let _ = bar_frame(&ctx, &f, wide, vec![]);
-    let _ = bar_frame(&ctx, &f, wide, vec![]);
+    let _ = bar_frame(&mut h, &f, wide, vec![]);
+    let _ = bar_frame(&mut h, &f, wide, vec![]);
     // Room for every title, but not for the Overview button beside them.
     let help = text_rect("Help");
     let width = help.right() + 10.0 + 10.0 + 20.0;
-    let _ = bar_frame_at(&ctx, &f, wide, vec![], width);
-    let _ = bar_frame_at(&ctx, &f, wide, vec![], width);
+    let _ = bar_frame_at(&mut h, &f, wide, vec![], width);
+    let _ = bar_frame_at(&mut h, &f, wide, vec![], width);
     let at = text_rect("Help").center();
-    let _ = bar_frame_at(&ctx, &f, wide, vec![egui::Event::PointerMoved(at)], width);
-    let picked = bar_frame_at(&ctx, &f, wide, click_at(at), width);
+    let _ = bar_frame_at(&mut h, &f, wide, vec![egui::Event::PointerMoved(at)], width);
+    let picked = bar_frame_at(&mut h, &f, wide, click_at(at), width);
     assert_eq!(picked, None, "the click went to the Overview button");
-    let _ = bar_frame_at(&ctx, &f, wide, vec![], width);
+    let _ = bar_frame_at(&mut h, &f, wide, vec![], width);
     let _ = text_rect("About Jetty"); // the Help menu opened
 }
 
 #[test]
 fn the_overview_button_is_filled_with_the_chromes_hover_and_active_colours() {
     let f = fixture();
-    let ctx = egui::Context::default();
-    ctx.set_fonts(crate::chrome::fonts());
+    let mut h = HeadlessUi::new(egui::vec2(1440.0, 900.0));
     let colors = crisp_dark();
-    let _ = bar_frame(&ctx, &f, THREE, vec![]);
-    let _ = bar_frame(&ctx, &f, THREE, vec![]);
+    let _ = bar_frame(&mut h, &f, THREE, vec![]);
+    let _ = bar_frame(&mut h, &f, THREE, vec![]);
     let at = text_rect("Overview").center();
     for fill in [colors.hover, colors.active] {
         assert_eq!(filled_rect_at(fill, at), None, "{fill:?} at rest");
     }
-    let _ = bar_frame(&ctx, &f, THREE, vec![egui::Event::PointerMoved(at)]);
-    let _ = bar_frame(&ctx, &f, THREE, vec![]);
+    let _ = bar_frame(&mut h, &f, THREE, vec![egui::Event::PointerMoved(at)]);
+    let _ = bar_frame(&mut h, &f, THREE, vec![]);
     assert!(filled_rect_at(colors.hover, at).is_some(), "hover fill");
     assert_eq!(filled_rect_at(colors.active, at), None, "only hover");
     let open = OverviewButton {
         open: true,
         ..THREE
     };
-    let _ = bar_frame(&ctx, &f, open, vec![egui::Event::PointerGone]);
+    let _ = bar_frame(&mut h, &f, open, vec![egui::Event::PointerGone]);
     assert!(filled_rect_at(colors.active, at).is_some(), "open fill");
     assert_eq!(filled_rect_at(colors.hover, at), None, "only active");
 }
@@ -1479,12 +1399,11 @@ fn the_overview_button_is_filled_with_the_chromes_hover_and_active_colours() {
 #[test]
 fn the_badge_is_a_needs_you_pill_with_readable_text() {
     let f = fixture();
-    let ctx = egui::Context::default();
-    ctx.set_fonts(crate::chrome::fonts());
+    let mut h = HeadlessUi::new(egui::vec2(1440.0, 900.0));
     let colors = crisp_dark();
     let marker = crate::status::marker(StatusView::NeedsYou).unwrap().color;
-    let _ = bar_frame(&ctx, &f, THREE, vec![]);
-    let _ = bar_frame(&ctx, &f, THREE, vec![]);
+    let _ = bar_frame(&mut h, &f, THREE, vec![]);
+    let _ = bar_frame(&mut h, &f, THREE, vec![]);
     let digit = text_rect("3").center();
     let pill = filled_rect_at(marker, digit).expect("no pill behind the count");
     assert!(pill.width() >= pill.height(), "a pill is as wide as tall");
@@ -1493,7 +1412,7 @@ fn the_badge_is_a_needs_you_pill_with_readable_text() {
     let ratio = crate::chrome::contrast32(ink, marker);
     assert!(ratio >= 4.5, "the count reads on the pill: {ratio:.2}");
     let none = OverviewButton { count: 0, ..THREE };
-    let _ = bar_frame(&ctx, &f, none, vec![]);
+    let _ = bar_frame(&mut h, &f, none, vec![]);
     assert_eq!(filled_rect_at(marker, digit), None, "no badge at zero");
 }
 
@@ -1541,4 +1460,349 @@ fn single_mode_hides_new_window_entries() {
             "New Window and Move Tab to New Window in {mode:?}"
         );
     }
+}
+
+/// A headless window holding one context menu's function in a plain panel,
+/// driven a frame at a time.
+struct MenuRig {
+    h: HeadlessUi,
+    styles: crate::chrome::MenuStyles,
+}
+
+type MenuFn<'a> = dyn FnMut(&mut Ui, &crate::chrome::MenuStyles) -> Option<Command> + 'a;
+
+impl MenuRig {
+    fn new() -> Self {
+        let h = HeadlessUi::new(egui::vec2(800.0, 600.0));
+        let styles = crate::chrome::menu_styles(&h.ctx, &crisp_dark());
+        Self { h, styles }
+    }
+
+    /// One frame with `events`: what the menu picked in it, and what it drew.
+    fn frame(
+        &mut self,
+        events: Vec<egui::Event>,
+        menu: &mut MenuFn<'_>,
+    ) -> (Option<Command>, Drawn) {
+        let mut picked = None;
+        let styles = &self.styles;
+        let drawn = self.h.frame(events, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| picked = menu(ui, styles));
+        });
+        (picked, drawn)
+    }
+
+    /// Two frames with no input: the fonts installed, the layout settled.
+    fn settle(&mut self, menu: &mut MenuFn<'_>) -> Drawn {
+        let _ = self.frame(vec![], menu);
+        self.frame(vec![], menu).1
+    }
+
+    /// Finds the text `label` in one frame, hovers it in the next and
+    /// clicks it in the third; the command the click picked.
+    fn click(&mut self, label: &str, menu: &mut MenuFn<'_>) -> Option<Command> {
+        let at = self.settle(menu).text_rect(label).center();
+        let _ = self.frame(vec![egui::Event::PointerMoved(at)], menu);
+        self.frame(click_at(at), menu).0
+    }
+}
+
+fn drew(drawn: &Drawn, text: &str) -> bool {
+    drawn
+        .shapes
+        .iter()
+        .any(|cs| matches!(&cs.shape, egui::Shape::Text(t) if t.galley.text() == text))
+}
+
+const PANEL: PanelItem = PanelItem {
+    open: false,
+    too_narrow: false,
+};
+
+/// The tab menu of tab 1 of `tab_count`, in `mode`, with the fixture's
+/// workspaces.
+fn tab_menu_of(
+    f: &Fixture,
+    tab_count: usize,
+    mode: WindowMode,
+) -> impl FnMut(&mut Ui, &crate::chrome::MenuStyles) -> Option<Command> + '_ {
+    move |ui, styles| {
+        let index = tab_count - 1;
+        tab_menu(
+            ui,
+            index,
+            tab_count,
+            &f.workspaces,
+            term(),
+            PANEL,
+            mode,
+            styles,
+        )
+    }
+}
+
+#[test]
+fn the_tab_menu_runs_each_entry_on_its_tab() {
+    let f = fixture();
+    for (label, want) in [
+        ("Close", Command::CloseTab(1)),
+        ("Close Others", Command::CloseOtherTabs(1)),
+        ("Rename", Command::RenameTab(1)),
+        ("Move to New Window", Command::MoveTabToNewWindow(1)),
+        ("Activity panel", Command::ToggleActivityPanel(term())),
+    ] {
+        let mut menu = tab_menu_of(&f, 2, WindowMode::Window);
+        assert_eq!(
+            MenuRig::new().click(label, &mut menu),
+            Some(want),
+            "{label}"
+        );
+    }
+}
+
+#[test]
+fn the_tab_menu_of_a_lone_tab_offers_only_what_one_tab_can_do() {
+    let f = fixture();
+    let mut menu = tab_menu_of(&f, 1, WindowMode::Window);
+    // Close and Rename act on the one tab (it is tab 0 of 1).
+    assert_eq!(
+        MenuRig::new().click("Close", &mut menu),
+        Some(Command::CloseTab(0))
+    );
+    assert_eq!(
+        MenuRig::new().click("Rename", &mut menu),
+        Some(Command::RenameTab(0))
+    );
+    // The rows that need a second tab are drawn but give no command.
+    for label in ["Close Others", "Move to New Window"] {
+        let mut rig = MenuRig::new();
+        assert_eq!(rig.click(label, &mut menu), None, "{label}");
+    }
+    // Move to Workspace's submenu does not open.
+    let mut rig = MenuRig::new();
+    assert_eq!(rig.click("Move to Workspace", &mut menu), None);
+    let after = rig.settle(&mut menu);
+    assert!(!drew(&after, "New Workspace"), "the submenu opened");
+}
+
+#[test]
+fn the_tab_menu_in_single_window_mode_has_no_new_window_row() {
+    let f = fixture();
+    let mut menu = tab_menu_of(&f, 2, WindowMode::Single);
+    let drawn = MenuRig::new().settle(&mut menu);
+    assert!(!drew(&drawn, "Move to New Window"));
+    for label in ["Close", "Close Others", "Rename", "Move to Workspace"] {
+        assert!(drew(&drawn, label), "{label} is missing");
+    }
+}
+
+#[test]
+fn the_tab_menu_moves_a_tab_to_a_workspace() {
+    let f = fixture();
+    let mut menu = tab_menu_of(&f, 2, WindowMode::Window);
+    let mut rig = MenuRig::new();
+    assert_eq!(rig.click("Move to Workspace", &mut menu), None);
+    let open = rig.settle(&mut menu);
+    assert!(drew(&open, "notes (in another window)"));
+    let at = open.text_rect("notes (in another window)").center();
+    let _ = rig.frame(vec![egui::Event::PointerMoved(at)], &mut menu);
+    assert_eq!(
+        rig.frame(click_at(at), &mut menu).0,
+        Some(Command::MoveTabToWorkspace(
+            1,
+            WorkspaceChoice::Existing(WorkspaceId::from(2))
+        ))
+    );
+    let mut rig = MenuRig::new();
+    let _ = rig.click("Move to Workspace", &mut menu);
+    assert_eq!(
+        rig.click("New Workspace", &mut menu),
+        Some(Command::MoveTabToWorkspace(1, WorkspaceChoice::New))
+    );
+}
+
+/// The pane menu of terminal 1: the pane's facts as the call site knows them.
+#[derive(Clone, Copy)]
+struct PaneFacts {
+    has_selection: bool,
+    alone: bool,
+    alone_in_tab: bool,
+}
+
+const PANE: PaneFacts = PaneFacts {
+    has_selection: true,
+    alone: false,
+    alone_in_tab: false,
+};
+
+fn pane_menu_of<'a>(
+    f: &'a Fixture,
+    facts: PaneFacts,
+    labels: &'a [crate::profiles::ProfileLabel],
+) -> impl FnMut(&mut Ui, &crate::chrome::MenuStyles) -> Option<Command> + 'a {
+    move |ui, styles| {
+        pane_menu(
+            ui,
+            term(),
+            facts.has_selection,
+            labels,
+            &f.workspaces,
+            facts.alone,
+            facts.alone_in_tab,
+            PANEL,
+            styles,
+        )
+    }
+}
+
+fn profile_labels(f: &Fixture) -> Vec<crate::profiles::ProfileLabel> {
+    f.profiles
+        .iter()
+        .map(|p| crate::profiles::ProfileLabel {
+            text: p.name.clone(),
+            shortcut: None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_pane_menu_runs_each_entry_on_its_pane() {
+    let f = fixture();
+    let labels = profile_labels(&f);
+    let t = term();
+    for (label, want) in [
+        ("Copy", Command::Copy),
+        ("Paste", Command::Paste(t)),
+        ("Split Right", Command::Split(t, SplitDir::Right)),
+        ("Split Down", Command::Split(t, SplitDir::Down)),
+        ("Promote Pane to Tab", Command::PromotePane(t)),
+        ("Activity panel", Command::ToggleActivityPanel(t)),
+        ("Close", Command::CloseTerminal(t)),
+    ] {
+        let mut menu = pane_menu_of(&f, PANE, &labels);
+        assert_eq!(
+            MenuRig::new().click(label, &mut menu),
+            Some(want),
+            "{label}"
+        );
+    }
+}
+
+#[test]
+fn the_pane_menu_without_a_selection_cannot_copy() {
+    let f = fixture();
+    let labels = profile_labels(&f);
+    let facts = PaneFacts {
+        has_selection: false,
+        ..PANE
+    };
+    let mut menu = pane_menu_of(&f, facts, &labels);
+    assert_eq!(MenuRig::new().click("Copy", &mut menu), None);
+    assert_eq!(
+        MenuRig::new().click("Paste", &mut menu),
+        Some(Command::Paste(term()))
+    );
+}
+
+#[test]
+fn the_pane_menu_splits_with_a_profile() {
+    let f = fixture();
+    let labels = profile_labels(&f);
+    let mut menu = pane_menu_of(&f, PANE, &labels);
+    let mut rig = MenuRig::new();
+    assert_eq!(rig.click("Split with Profile", &mut menu), None);
+    let second = labels[1].text.clone();
+    assert_eq!(
+        rig.click(&second, &mut menu),
+        Some(Command::SplitWith(term(), SplitDir::Right, 1))
+    );
+}
+
+#[test]
+fn a_pane_alone_in_its_tab_cannot_be_promoted_but_can_move() {
+    let f = fixture();
+    let labels = profile_labels(&f);
+    let facts = PaneFacts {
+        alone_in_tab: true,
+        ..PANE
+    };
+    let mut menu = pane_menu_of(&f, facts, &labels);
+    assert_eq!(MenuRig::new().click("Promote Pane to Tab", &mut menu), None);
+    let mut rig = MenuRig::new();
+    assert_eq!(rig.click("Move Pane to Workspace", &mut menu), None);
+    assert_eq!(
+        rig.click("New Workspace", &mut menu),
+        Some(Command::MovePaneToWorkspace(term(), WorkspaceChoice::New))
+    );
+}
+
+#[test]
+fn a_pane_alone_in_its_workspace_can_be_promoted_but_not_moved() {
+    let f = fixture();
+    let labels = profile_labels(&f);
+    let facts = PaneFacts {
+        alone: true,
+        ..PANE
+    };
+    let mut menu = pane_menu_of(&f, facts, &labels);
+    assert_eq!(
+        MenuRig::new().click("Promote Pane to Tab", &mut menu),
+        Some(Command::PromotePane(term()))
+    );
+    let mut rig = MenuRig::new();
+    assert_eq!(rig.click("Move Pane to Workspace", &mut menu), None);
+    let after = rig.settle(&mut menu);
+    assert!(!drew(&after, "New Workspace"), "the submenu opened");
+}
+
+#[test]
+fn the_activity_panel_row_says_when_the_terminal_is_too_narrow() {
+    let f = fixture();
+    let labels = profile_labels(&f);
+    let narrow = PanelItem {
+        open: true,
+        too_narrow: true,
+    };
+    let mut menu = |ui: &mut Ui, styles: &crate::chrome::MenuStyles| {
+        pane_menu(
+            ui,
+            term(),
+            true,
+            &labels,
+            &f.workspaces,
+            false,
+            false,
+            narrow,
+            styles,
+        )
+    };
+    assert_eq!(
+        MenuRig::new().click("Activity panel (terminal too narrow)", &mut menu),
+        Some(Command::ToggleActivityPanel(term()))
+    );
+}
+
+#[test]
+fn the_scratch_menu_runs_each_entry() {
+    let t = term();
+    for (label, want) in [
+        ("Copy", Command::Copy),
+        ("Paste", Command::Paste(t)),
+        ("Promote to Tab", Command::PromoteScratch),
+        ("Hide", Command::ToggleScratch),
+    ] {
+        let mut menu = |ui: &mut Ui, _: &crate::chrome::MenuStyles| scratch_menu(ui, t, true);
+        assert_eq!(
+            MenuRig::new().click(label, &mut menu),
+            Some(want),
+            "{label}"
+        );
+    }
+    // Nothing selected: Copy is drawn but gives no command.
+    let mut menu = |ui: &mut Ui, _: &crate::chrome::MenuStyles| scratch_menu(ui, t, false);
+    assert_eq!(MenuRig::new().click("Copy", &mut menu), None);
+    assert_eq!(
+        MenuRig::new().click("Hide", &mut menu),
+        Some(Command::ToggleScratch)
+    );
 }

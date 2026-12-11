@@ -263,6 +263,7 @@ impl PaletteSource for WorkspaceSource {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_frame::HeadlessUi;
     use jetty_config::default_bindings;
     use jetty_protocol::{LaunchCwd, MAX_TITLE};
 
@@ -584,8 +585,7 @@ mod tests {
     /// The colours of every rect the switcher fills in a headless frame,
     /// with the pointer at `pointer` (`None`: away).
     fn switcher_fills(pointer: Option<egui::Pos2>, colors: &ChromeColors) -> Vec<egui::Color32> {
-        let ctx = egui::Context::default();
-        ctx.set_fonts(crate::chrome::fonts());
+        let mut h = HeadlessUi::new(egui::vec2(1440.0, 900.0));
         let entries = three();
         let mut fills = Vec::new();
         for _ in 0..3 {
@@ -593,17 +593,10 @@ mod tests {
             if let Some(p) = pointer {
                 events.push(egui::Event::PointerMoved(p));
             }
-            let mut out = ctx.run_ui(
-                egui::RawInput {
-                    events,
-                    ..Default::default()
-                },
-                |ui| {
-                    crate::chrome::apply_style_to(ui.style_mut(), colors);
-                    let _ = workspace_switcher(ui, &entries, "main", colors);
-                },
-            );
-            out.textures_delta.clear();
+            let out = h.frame(events, |ui| {
+                crate::chrome::apply_style_to(ui.style_mut(), colors);
+                let _ = workspace_switcher(ui, &entries, "main", colors);
+            });
             fills.clear();
             for s in &out.shapes {
                 if let egui::Shape::Rect(r) = &s.shape
