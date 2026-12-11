@@ -37,8 +37,9 @@ t_every_cargo_call_is_locked() {
 }
 t_each_app_is_checked_alone() {
   sandbox b; out="$(run)"; rc=$?
-  per_app="$(grep -c -e '^clippy .*-p jetty-' "$D/cargo.log")"
-  multi="$(grep -c -e '^clippy .*-p .* -p ' "$D/cargo.log")"
+  host="$(grep -v -e '--target' "$D/cargo.log")"
+  per_app="$(grep -c -e '^clippy .*-p jetty-' <<<"$host")"
+  multi="$(grep -c -e '^clippy .*-p .* -p ' <<<"$host")"
   one_each=1
   for pkg in jetty-client-app jetty-server-app jetty-tray-app; do
     [ "$(grep -c -e "^clippy --locked -p $pkg -- -D warnings$" "$D/cargo.log")" -eq 1 ] || one_each=0
@@ -83,10 +84,23 @@ t_apps_whose_tree_names_other_crates_pass() {
 }
 
 t_a_windows_build_break_fails_the_gate() {
-  sandbox i; out="$(CARGO_FAILS=--target run)"; rc=$?
-  line="$(grep -e '^check --locked --target x86_64-pc-windows-gnu ' "$D/cargo.log")"
+  sandbox i; out="$(CARGO_FAILS=windows-gnu run)"; rc=$?
+  line="$(grep -e '^clippy --locked --target x86_64-pc-windows-gnu ' "$D/cargo.log")"
   [ $rc -ne 0 ] && grep -q -e '-p jetty-platform ' <<<"$line" && grep -q -e '-p jetty-dbus' <<<"$line" \
-    && grep -q -e '--features jetty-platform/window-session' <<<"$line" \
+    && grep -q -e '--features jetty-platform/window-session -- -D warnings$' <<<"$line" \
+    && ! grep -q -e 'apple-darwin' "$D/cargo.log" \
+    && ! grep -q -e '^test' "$D/cargo.log" && ! grep -q -e 'deny' "$D/cargo.log" \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
+}
+t_a_macos_build_break_fails_the_gate() {
+  sandbox j; out="$(CARGO_FAILS=apple-darwin run)"; rc=$?
+  line="$(grep -e '^clippy --locked --target aarch64-apple-darwin ' "$D/cargo.log")"
+  every=1
+  for pkg in jetty-platform jetty-core jetty-protocol jetty-vt jetty-term jetty-dbus jetty-config jetty-persist \
+    jetty-preview jetty-render jetty-tray; do
+    grep -q -e "-p $pkg " <<<"$line" || every=0
+  done
+  [ $rc -ne 0 ] && [ $every -eq 1 ] && grep -q -e '--features jetty-platform/window-session -- -D warnings$' <<<"$line" \
     && ! grep -q -e '^test' "$D/cargo.log" && ! grep -q -e 'deny' "$D/cargo.log" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
 }

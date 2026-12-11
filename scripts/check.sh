@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Pre-commit gate: fmt, script tests, clippy (the workspace, then each shipped app alone), a Windows check, tests,
-# cargo-deny. Runs from the repo root. Every cargo command that resolves dependencies runs `--locked`, so a stale
+# Pre-commit gate: fmt, script tests, clippy (the workspace, then each shipped app alone), Windows and macOS checks,
+# tests, cargo-deny. Runs from the repo root. Every cargo command that resolves dependencies runs `--locked`, so a stale
 # Cargo.lock fails here.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -25,9 +25,14 @@ while read -r name pkg; do
   fi
 done < <(apps)
 [ "$linked" -eq 0 ] || exit 1
-# A Windows build of `jetty-platform` and the pure crates (ADR-0038): Unix code stays in `jetty-platform`'s `src/unix/`
-# and its desktop modules, so a Unix-only call in a shared file fails here, not at the start of a port.
-cargo check --locked --target x86_64-pc-windows-gnu -p jetty-platform -p jetty-core -p jetty-protocol -p jetty-vt \
-  -p jetty-term -p jetty-dbus --features jetty-platform/window-session
+# Windows and macOS builds of the crates that build there (ADR-0038), linted with warnings denied: OS code stays in
+# `jetty-platform`'s `src/unix/` and its desktop modules, so an OS-only call in a shared file fails here, not at the
+# start of a port. macOS adds the crates whose Unix calls it has; the rest need Linux-only names (`ProcFs`,
+# `ProcessHandle`, the pty waker's eventfd).
+portable=(-p jetty-platform -p jetty-core -p jetty-protocol -p jetty-vt -p jetty-term -p jetty-dbus)
+cargo clippy --locked --target x86_64-pc-windows-gnu "${portable[@]}" --features jetty-platform/window-session \
+  -- -D warnings
+cargo clippy --locked --target aarch64-apple-darwin "${portable[@]}" -p jetty-config -p jetty-persist -p jetty-preview \
+  -p jetty-render -p jetty-tray --features jetty-platform/window-session -- -D warnings
 cargo test --locked --workspace
 cargo deny --locked check

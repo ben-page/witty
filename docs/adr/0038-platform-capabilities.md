@@ -1,4 +1,4 @@
-# 0038. Platform capabilities are cfg-selected modules, and the gate checks a Windows build
+# 0038. Platform capabilities are cfg-selected modules, and the gate checks Windows and macOS builds
 
 - Status: Proposed
 - Date: 2026-12-11
@@ -32,14 +32,20 @@ functions. The capabilities now live in `src/unix/`, one file each, and the root
   `cfg(unix)` (or `target_os = "linux"`), so a missing port is a compile error at the caller, never a weaker guarantee
   at run time.
 
-### The gate checks a Windows build, narrowly
-- `scripts/check.sh` runs `cargo check --locked --target x86_64-pc-windows-gnu` for `jetty-platform` and the pure
-  crates that build there: `jetty-core`, `jetty-protocol`, `jetty-vt`, `jetty-term` and `jetty-dbus`, with
-  `jetty-platform`'s feature `window-session`. `rust-toolchain.toml` lists the target.
-- It proves one thing: no Unix code outside `src/unix/` and the desktop modules, in those crates' libraries with
-  default features and `window-session`. It does not check their tests, features `conformance`, `pty`, `wayland` or
-  `desktop-settings`, or any other crate; it does not deny warnings, so a Windows-only warning passes; and it proves
-  nothing about running on Windows.
+### The gate checks Windows and macOS builds, narrowly
+- `scripts/check.sh` runs `cargo clippy --locked --target x86_64-pc-windows-gnu -- -D warnings` for `jetty-platform`
+  and the pure crates that build there: `jetty-core`, `jetty-protocol`, `jetty-vt`, `jetty-term` and `jetty-dbus`,
+  with `jetty-platform`'s feature `window-session`.
+- It runs the same for `aarch64-apple-darwin` on those crates plus the ones whose Unix calls macOS has:
+  `jetty-config`, `jetty-persist`, `jetty-preview`, `jetty-render` and `jetty-tray`. The others need Linux-only
+  names (`ProcFs`, `ProcessHandle`, the pty waker's eventfd) and join when #22 supplies them. Random bytes come from
+  `getrandom(2)` on Linux and `/dev/urandom` on other Unix systems.
+- `rust-toolchain.toml` lists both targets. Clippy denies warnings for the checked crates only, so their
+  dependencies stay cached.
+- It proves one thing: no OS code outside `src/unix/` and the desktop modules, in those crates' libraries with
+  default features and `window-session`, and no warning there on either target. It does not check their tests,
+  features `conformance`, `pty`, `wayland` or `desktop-settings`, or any other crate, and it proves nothing about
+  running on Windows or macOS.
 - On Windows the root holds the portable names only: `PlatformError`, `ActivationToken`, `MAX_ACTIVATION_TOKEN`,
   `launch`, `MonospaceFamilies`, the editor plan (`EditorEnv`, `EditorSetting`, `OpenPlan`, `plan_open`), the key
   tap's types (`KeyTap`, `NoKeyTap`, `KeyAction`, `KeyMods`, `KeyRecord`, `KeypadKey`, `MAX_KEY_RECORDS`) and, with
@@ -85,10 +91,12 @@ library crates that depend on `jetty-config` stop compiling for Windows through 
   and a stubbed security check reads as a passed one.
 - **No Windows check.** The split holds only until the next `use std::os::unix` in a shared file, and #21 would
   start by untangling it again.
+- **`cargo check` with `RUSTFLAGS=-D warnings`.** Changed flags rebuild every dependency for the target; clippy's
+  `-D warnings` reaches only the checked crates.
 
 ## Consequences
 - A `use std::os::unix` (or a Unix-only crate) in a shared file of a checked crate fails the gate.
-- The gate needs the Windows target installed (`rust-toolchain.toml` lists it: one download), so it fails offline on
-  a fresh machine until then; gate time grows (not measured).
-- `cargo check` of the Windows target does not link and runs no test: Windows behaviour stays untested until #21.
+- The gate needs the Windows and macOS targets installed (`rust-toolchain.toml` lists them: two downloads), so it
+  fails offline on a fresh machine until then. Each cross check takes about 2 s on a warm cache.
+- A cross check does not link and runs no test: Windows and macOS behaviour stays untested until #21 and #22.
 - A crate that is not checked can regress for Windows unseen; it joins the check when its port lands.
