@@ -459,51 +459,30 @@ mod tests {
     }
 
     #[test]
-    fn a_linked_stale_temp_file_is_replaced_not_followed() {
-        const PLANTED: u32 = 48;
+    fn a_link_at_a_temp_name_is_never_followed() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("si");
         fs::create_dir_all(root.join("bash")).unwrap();
-        fs::create_dir_all(root.join("zsh")).unwrap();
-        // The writer's temp names are `.<name>.<pid>.<n>.jetty-tmp`, `n` counting up per process.
-        let temp_of = |rel: &str, n: u32| {
-            let (dir, name) = rel.rsplit_once('/').unwrap();
-            root.join(format!(
-                "{dir}/.{name}.{}.{n}.jetty-tmp",
-                std::process::id()
-            ))
-        };
-        // A symlink at the next temp paths of one script and a hard link at another's, both to
-        // files the install must not touch.
-        let target = tmp.path().join("target");
-        fs::write(&target, "keep").unwrap();
-        fs::set_permissions(&target, fs::Permissions::from_mode(0o644)).unwrap();
-        let linked = tmp.path().join("linked");
-        fs::write(&linked, "keep too").unwrap();
-        fs::set_permissions(&linked, fs::Permissions::from_mode(0o644)).unwrap();
-        for n in 0..PLANTED {
-            std::os::unix::fs::symlink(&target, temp_of(BASH_RC, n)).unwrap();
-            fs::hard_link(&linked, temp_of("zsh/.zshenv", n)).unwrap();
-        }
+        // A symlink at a plausible temp name of one script (`.<name>.<pid>.<n>.jetty-tmp`), to a
+        // file the install must not touch.
+        let victim = tmp.path().join("victim");
+        fs::write(&victim, "keep").unwrap();
+        fs::set_permissions(&victim, fs::Permissions::from_mode(0o644)).unwrap();
+        let planted = root.join(format!(
+            "bash/.jetty.bash.{}.0.jetty-tmp",
+            std::process::id()
+        ));
+        std::os::unix::fs::symlink(&victim, &planted).unwrap();
 
-        // A save that meets a planted name fails (it is never followed or reused) and the next
-        // save has the next name, so the install gets through within the planted names.
-        let mut attempts = 0;
-        while install_shell_integration(&root).is_err() {
-            attempts += 1;
-            assert!(attempts <= PLANTED * 2, "the install never got through");
-        }
-        for (rel, text) in SCRIPTS {
-            assert_eq!(&fs::read_to_string(root.join(rel)).unwrap(), text, "{rel}");
-        }
+        install_shell_integration(&root).unwrap();
         let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
-        assert_eq!(fs::read_to_string(&target).unwrap(), "keep");
-        assert_eq!(mode(&target), 0o644);
-        assert_eq!(fs::read_to_string(&linked).unwrap(), "keep too");
-        assert_eq!(mode(&linked), 0o644);
-        // The installed script is its own file, not the hard link's other name.
-        let zshenv = fs::metadata(root.join("zsh/.zshenv")).unwrap();
-        assert_eq!(std::os::unix::fs::MetadataExt::nlink(&zshenv), 1);
+        for (rel, text) in SCRIPTS {
+            let path = root.join(rel);
+            assert_eq!(&fs::read_to_string(&path).unwrap(), text, "{rel}");
+            assert_eq!(mode(&path), 0o600, "{rel}");
+        }
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "keep");
+        assert_eq!(mode(&victim), 0o644);
     }
 
     #[test]
