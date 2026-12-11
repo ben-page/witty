@@ -93,10 +93,7 @@ impl SeqStream {
     /// # Errors
     /// The `shutdown` failed (not connected, say).
     pub fn shutdown(&self) -> io::Result<()> {
-        Ok(rustix::net::shutdown(
-            &self.0,
-            rustix::net::Shutdown::Both,
-        )?)
+        Ok(rustix::net::shutdown(&self.0, rustix::net::Shutdown::Both)?)
     }
 }
 
