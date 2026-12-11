@@ -1523,3 +1523,83 @@ fn single_mode_offers_no_move_to_new_window() {
     press(&mut s, &key(Key::Enter, Modifiers::SHIFT));
     assert_eq!(s.take_effects(), vec![], "Shift+Enter does nothing");
 }
+
+/// The event for a key as `OVERVIEW_KEYS` writes it ("Shift+Enter", "`PgUp`").
+fn listed_key(text: &str) -> Event {
+    let mut modifiers = Modifiers::NONE;
+    let mut name = text;
+    while let Some((m, rest)) = name.split_once('+') {
+        match m {
+            "Ctrl" => modifiers.ctrl = true,
+            "Shift" => modifiers.shift = true,
+            "Alt" => modifiers.alt = true,
+            other => panic!("unknown modifier {other:?}"),
+        }
+        name = rest;
+    }
+    let name = match name {
+        "Up" => "ArrowUp",
+        "Down" => "ArrowDown",
+        "Left" => "ArrowLeft",
+        "Right" => "ArrowRight",
+        "PgUp" => "PageUp",
+        "PgDn" => "PageDown",
+        "Esc" => "Escape",
+        other => other,
+    };
+    modifiers.command = modifiers.ctrl;
+    key(
+        Key::from_name(name).unwrap_or_else(|| panic!("no key named {name:?}")),
+        modifiers,
+    )
+}
+
+/// What a key could change in the overlay: its selection, focus, folds, menu,
+/// dialog and effects.
+fn overlay_state(s: &mut OverviewState) -> String {
+    let effects = s.take_effects();
+    let state = format!(
+        "{:?} {:?} {:?} {:?} {:?} {:?} {effects:?}",
+        s.selected,
+        s.focus,
+        s.toolbar,
+        s.menu.is_some(),
+        s.dialog,
+        s.collapsed,
+    );
+    s.effects = effects;
+    state
+}
+
+#[test]
+fn every_listed_overview_key_does_something() {
+    use crate::command::{OVERVIEW_KEYS, WindowFacts};
+    for listed in OVERVIEW_KEYS {
+        assert!(
+            (listed.shown)(&WindowFacts::empty()),
+            "Window mode lists {listed:?}"
+        );
+        for text in listed.keys {
+            let mut s = open();
+            // The fold keys act on a workspace's section, the rest from the
+            // middle of the list.
+            let fold = matches!(*text, "Left" | "Right");
+            s.select(if fold { 0 } else { row_of(&s, 2) });
+            assert_eq!(
+                fold,
+                matches!(
+                    s.rows()[s.selected.expect("selected")],
+                    Row::Workspace { .. }
+                )
+            );
+            if *text == "Right" {
+                press(&mut s, &listed_key("Left"));
+            }
+            s.refresh(&[], mine());
+            s.take_effects();
+            let before = overlay_state(&mut s);
+            press(&mut s, &listed_key(text));
+            assert_ne!(overlay_state(&mut s), before, "{text} does nothing");
+        }
+    }
+}

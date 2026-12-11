@@ -24,9 +24,7 @@ impl ClientApp {
     /// The Keyboard Shortcuts dialog for the shortcuts as they are bound now.
     pub(super) fn shortcuts_dialog(&self) -> Dialog {
         Dialog::Shortcuts(shortcut_rows(
-            &self.bindings,
-            &self.settings.profiles,
-            &self.profiles.bindings,
+            &self.window_facts(),
             self.settings.menus.alt_tap,
         ))
     }

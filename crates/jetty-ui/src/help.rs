@@ -1,11 +1,10 @@
 //! The Help menu's content as plain data: the shortcut list and the About
 //! lines. Pure: the dialogs that show them live in `app::help`.
 
-use jetty_config::{Action, Chord, Profile};
 use jetty_protocol::PROTO_VERSION;
 
-use crate::command::CommandId;
-use crate::shortcuts::{chord_keys, chord_text};
+use crate::command::{CommandId, FIXED_KEYS, FixedKeys, WindowFacts};
+use crate::shortcuts::chord_keys;
 
 /// The user guides' address (opened in the browser).
 pub const USER_GUIDES_URL: &str = "https://github.com/ben-page/jetty/blob/main/docs/user/README.md";
@@ -23,78 +22,46 @@ pub enum ShortcutKeys {
     Prose(String),
 }
 
-/// Every shortcut as (what, keys): the actions that have a binding, in
+/// Every shortcut as (what, keys) for the window `facts` describes: the
+/// commands that have a bound action and that the window offers, in
 /// [`Action::ALL`] order; then the profiles' shortcuts ("New Tab: name");
-/// then the fixed keys of resize mode, the search bar and select mode.
+/// then each mode's fixed keys (`FIXED_KEYS`), `alt_tap` being the `[menus]
+/// alt_tap` setting.
 #[must_use]
-pub fn shortcut_rows(
-    bindings: &[(Chord, Action)],
-    profiles: &[Profile],
-    profile_bindings: &[(Chord, usize)],
-    alt_tap: bool,
-) -> Vec<(String, ShortcutKeys)> {
-    let mut rows: Vec<(String, ShortcutKeys)> = Action::ALL
+pub fn shortcut_rows(facts: &WindowFacts<'_>, alt_tap: bool) -> Vec<(String, ShortcutKeys)> {
+    let mut rows: Vec<(String, ShortcutKeys)> = CommandId::ALL
         .iter()
-        .filter_map(|&a| {
-            let (chord, _) = bindings.iter().find(|(_, b)| *b == a)?;
-            // Every action has a spec (`every_action_has_one_spec`).
-            let name = CommandId::for_action(a).map_or(a.name(), |id| id.spec().name);
-            Some((name.to_owned(), ShortcutKeys::Chord(chord_keys(chord))))
+        .map(|id| id.spec())
+        .filter(|spec| (spec.available)(facts))
+        .filter_map(|spec| {
+            let action = spec.action?;
+            let (chord, _) = facts.bindings.iter().find(|(_, b)| *b == action)?;
+            Some((spec.name.to_owned(), ShortcutKeys::Chord(chord_keys(chord))))
         })
         .collect();
-    for (i, p) in profiles.iter().enumerate() {
-        if let Some((chord, _)) = profile_bindings.iter().find(|(_, j)| *j == i) {
+    for (i, p) in facts.profiles.iter().enumerate() {
+        if let Some((chord, _)) = facts.profile_bindings.iter().find(|(_, j)| *j == i) {
             rows.push((
                 format!("New Tab: {}", p.name),
                 ShortcutKeys::Chord(chord_keys(chord)),
             ));
         }
     }
-    // The chord that enters menu mode is the "Menu Mode" row above; the Alt
-    // tap is the `[menus] alt_tap` setting.
-    if alt_tap {
-        rows.push((
-            "Menu mode (Alt tap)".to_owned(),
-            ShortcutKeys::Chord(vec!["Alt".to_owned()]),
-        ));
-    }
-    rows.push((
-        "Resize mode".to_owned(),
-        ShortcutKeys::Prose(
-            "Arrows move the pane's edge, Shift+Arrows move it further, Enter or Esc finishes"
-                .to_owned(),
-        ),
-    ));
-    // The search bar's own keys; the chord that opens it is the "Find" row.
-    rows.push((
-        "Find Next".to_owned(),
-        ShortcutKeys::Chord(vec!["Enter".to_owned()]),
-    ));
-    rows.push((
-        "Find Previous".to_owned(),
-        ShortcutKeys::Chord(vec!["Shift".to_owned(), "Enter".to_owned()]),
-    ));
-    rows.push((
-        "Search bar".to_owned(),
-        ShortcutKeys::Prose("Type to search, Alt+R turns regex on or off, Esc closes".to_owned()),
-    ));
-    // Select mode's own keys; the chord that turns it on is the "Select
-    // Mode" row. The copy and select mode chords act in the mode too.
-    let mut keys = String::from(
-        "Arrows move, Ctrl+Left/Right move by word, PgUp/PgDn a page, Home/End the row's ends; \
-         Shift extends; Enter",
+    rows.extend(
+        FIXED_KEYS
+            .iter()
+            .filter(|row| (row.shown)(facts, alt_tap))
+            .map(|row| {
+                let keys = match row.keys {
+                    FixedKeys::Chord(keys) => {
+                        ShortcutKeys::Chord(keys.iter().map(|k| (*k).to_owned()).collect())
+                    }
+                    FixedKeys::Prose(text) => ShortcutKeys::Prose(text.to_owned()),
+                    FixedKeys::Built(build) => ShortcutKeys::Prose(build(facts)),
+                };
+                (row.what.to_owned(), keys)
+            }),
     );
-    for (action, then) in [
-        (Action::Copy, " copies; Esc"),
-        (Action::SelectMode, " exits"),
-    ] {
-        if let Some((chord, _)) = bindings.iter().find(|(_, a)| *a == action) {
-            keys.push_str(" or ");
-            keys.push_str(&chord_text(chord));
-        }
-        keys.push_str(then);
-    }
-    rows.push(("In Select Mode".to_owned(), ShortcutKeys::Prose(keys)));
     rows
 }
 
@@ -111,10 +78,24 @@ pub fn about_lines() -> [String; 3] {
 
 #[cfg(test)]
 mod tests {
-    use jetty_config::{KeyOverrides, bindings, parse_chord};
+    use jetty_config::{Action, KeyOverrides, Profile, WindowMode, bindings, parse_chord};
 
     use super::ShortcutKeys::{Chord, Prose};
     use super::*;
+
+    /// A window offering every command, with these bindings.
+    fn facts<'a>(
+        bindings: &'a [(jetty_config::Chord, Action)],
+        profiles: &'a [jetty_config::Profile],
+        profile_bindings: &'a [(jetty_config::Chord, usize)],
+    ) -> WindowFacts<'a> {
+        WindowFacts {
+            bindings,
+            profiles,
+            profile_bindings,
+            ..WindowFacts::empty()
+        }
+    }
 
     #[test]
     fn shortcut_rows_follow_bindings_and_profiles() {
@@ -127,7 +108,7 @@ mod tests {
         htop.name = "Htop".to_owned();
         let profiles = [Profile::default(), htop];
         let pb = [(parse_chord("ctrl+alt+h").unwrap(), 1)];
-        let rows = shortcut_rows(&bound, &profiles, &pb, true);
+        let rows = shortcut_rows(&facts(&bound, &profiles, &pb), true);
         let find = |what: &str| rows.iter().find(|(w, _)| w == what).map(|(_, k)| k);
         assert_eq!(
             find("New Tab"),
@@ -155,7 +136,7 @@ mod tests {
         let mut keys = KeyOverrides::default();
         keys.0.insert("new_tab".to_owned(), "None".to_owned());
         let bound = bindings(&keys).unwrap();
-        let rows = shortcut_rows(&bound, &[], &[], true);
+        let rows = shortcut_rows(&facts(&bound, &[], &[]), true);
         assert!(rows.iter().all(|(w, _)| w != "New Tab"), "{rows:?}");
         assert!(rows.iter().any(|(w, _)| w == "New Window"));
     }
@@ -163,7 +144,7 @@ mod tests {
     #[test]
     fn search_bar_keys_are_listed() {
         let bound = bindings(&KeyOverrides::default()).unwrap();
-        let rows = shortcut_rows(&bound, &[], &[], true);
+        let rows = shortcut_rows(&facts(&bound, &[], &[]), true);
         let find = |what: &str| rows.iter().find(|(w, _)| w == what).map(|(_, k)| k);
         assert_eq!(
             find("Find"),
@@ -184,7 +165,7 @@ mod tests {
         let mut keys = KeyOverrides::default();
         keys.0.insert("copy".to_owned(), "ctrl+alt+c".to_owned());
         let bound = bindings(&keys).unwrap();
-        let rows = shortcut_rows(&bound, &[], &[], true);
+        let rows = shortcut_rows(&facts(&bound, &[], &[]), true);
         let find = |what: &str| rows.iter().find(|(w, _)| w == what).map(|(_, k)| k);
         assert_eq!(
             find("Select Mode"),
@@ -209,9 +190,40 @@ mod tests {
     #[test]
     fn alt_tap_row_is_absent_when_the_tap_is_off() {
         let bound = bindings(&KeyOverrides::default()).unwrap();
-        let rows = shortcut_rows(&bound, &[], &[], false);
+        let rows = shortcut_rows(&facts(&bound, &[], &[]), false);
         assert!(rows.iter().all(|(w, _)| !w.contains("Alt tap")));
         assert!(rows.iter().any(|(w, _)| w == "Menu Mode"));
+    }
+
+    #[test]
+    fn the_overview_s_keys_are_listed() {
+        let bound = bindings(&KeyOverrides::default()).unwrap();
+        let text = |mode| {
+            let f = WindowFacts {
+                window_mode: mode,
+                ..facts(&bound, &[], &[])
+            };
+            let rows = shortcut_rows(&f, true);
+            match rows.into_iter().find(|(w, _)| w == "In the Overview") {
+                Some((_, Prose(t))) => t,
+                other => panic!("the Overview's row: {other:?}"),
+            }
+        };
+        let window = text(WindowMode::Window);
+        for k in [
+            "Up/Down",
+            "Enter opens",
+            "Shift+Enter opens it in a new window",
+            "Delete ends",
+            "Ctrl+Enter/Menu",
+            "Ctrl+F",
+            "Esc",
+        ] {
+            assert!(window.contains(k), "{k:?} in {window:?}");
+        }
+        let single = text(WindowMode::Single);
+        assert!(!single.contains("Shift+Enter"), "{single:?}");
+        assert!(single.contains("Enter opens"), "{single:?}");
     }
 
     #[test]

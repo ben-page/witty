@@ -9,9 +9,11 @@ use jetty_protocol::{
     LayoutNode, SessionId, SessionView, SplitDir, TabView, TerminalId, WorkspaceId,
 };
 
+mod fixed_keys;
 mod rules;
 mod specs;
 
+pub use fixed_keys::{FIXED_KEYS, FixedKeyRow, FixedKeys, OVERVIEW_KEYS, OverviewKey};
 pub use rules::ONLY_ONE_TAB;
 pub use specs::{CommandId, CommandSpec, Offer, command_for_action};
 

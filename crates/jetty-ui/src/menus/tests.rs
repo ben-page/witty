@@ -1929,3 +1929,48 @@ fn the_scratch_menu_runs_each_entry() {
         Some(Command::ToggleScratch)
     );
 }
+
+#[test]
+fn single_window_mode_offers_no_second_window_anywhere() {
+    use crate::new_button::{NewItem, new_menu_items};
+    use crate::palette::{BuiltinSource, PaletteSource, PaletteTarget};
+    let second_window = [CommandId::NewWindow, CommandId::MoveTabToNewWindow];
+    let f = fixture();
+    // Each surface, in the mode that has no second window and in the one
+    // that has: the bar, the tab menu, the New button, the palette, Help.
+    for (mode, expect) in [
+        (WindowMode::Single, false),
+        (WindowMode::Window, true),
+        (WindowMode::Switcher, true),
+    ] {
+        let cx = WindowFacts {
+            window_mode: mode,
+            ..full(&f)
+        };
+        let bar = all_commands(&cx)
+            .into_iter()
+            .any(|c| matches!(c, Command::NewWindow | Command::MoveTabToNewWindow(_)));
+        let mut menu = tab_menu_of(&f, 2, mode);
+        let tab_menu = drew(&MenuRig::new().settle(&mut menu), "Move to New Window");
+        let button = new_menu_items(1, &cx)
+            .into_iter()
+            .any(|i| matches!(i, NewItem::Command(id) if second_window.contains(&id)));
+        let mut entries = Vec::new();
+        BuiltinSource.entries(&cx, &mut entries);
+        let palette = entries
+            .iter()
+            .any(|e| matches!(e.target, PaletteTarget::Builtin(id) if second_window.contains(&id)));
+        let help = crate::help::shortcut_rows(&cx, true)
+            .iter()
+            .any(|(what, _)| second_window.iter().any(|id| what == id.spec().name));
+        for (surface, listed) in [
+            ("bar", bar),
+            ("tab menu", tab_menu),
+            ("New button", button),
+            ("palette", palette),
+            ("Help", help),
+        ] {
+            assert_eq!(listed, expect, "{surface} in {mode:?}");
+        }
+    }
+}
