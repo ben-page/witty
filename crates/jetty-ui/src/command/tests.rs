@@ -1,4 +1,4 @@
-use jetty_config::Action;
+use jetty_config::{Action, TabPosition, TabStyle};
 use jetty_protocol::{TabId, TabView, TerminalId, WorkspaceId};
 
 use super::*;
@@ -69,6 +69,44 @@ fn specs_with_an_action_keep_action_all_order() {
     assert_eq!(in_table, Action::ALL);
 }
 
+#[test]
+fn a_binding_of_a_command_without_a_default_chord_runs_it() {
+    let two = [tab(&[1]), tab(&[2])];
+    let f = WindowFacts {
+        has_workspace: true,
+        workspace: Some(WorkspaceId::from(1)),
+        active_tab: Some(TabId::from(1)),
+        tabs: &two,
+        ..WindowFacts::empty()
+    };
+    let runs = [
+        (Action::ShowShortcuts, Command::ShowShortcuts),
+        (Action::OpenUserGuides, Command::OpenUserGuides),
+        (Action::ShowAbout, Command::ShowAbout),
+        (Action::SaveFontSize, Command::SaveFontSize),
+        (
+            Action::CloseOtherTabs,
+            Command::CloseOtherTabs(TabId::from(1)),
+        ),
+        (Action::TabStyleWrap, Command::SetTabStyle(TabStyle::Wrap)),
+        (
+            Action::TabStyleScroll,
+            Command::SetTabStyle(TabStyle::Scroll),
+        ),
+        (
+            Action::TabPositionTop,
+            Command::SetTabPosition(TabPosition::Top),
+        ),
+        (
+            Action::TabPositionBottom,
+            Command::SetTabPosition(TabPosition::Bottom),
+        ),
+    ];
+    for (action, command) in runs {
+        assert_eq!(command_for_action(action, &f), Some(command), "{action:?}");
+    }
+}
+
 /// The palette's and Help's name for each action: pinned here so a spec's
 /// `name` cannot drift.
 const ACTION_NAMES: &[(Action, &str)] = &[
@@ -90,6 +128,7 @@ const ACTION_NAMES: &[(Action, &str)] = &[
     (Action::FontBigger, "Font Bigger"),
     (Action::FontSmaller, "Font Smaller"),
     (Action::FontReset, "Font Reset"),
+    (Action::SaveFontSize, "Save Font Size as Default"),
     (Action::SelectAll, "Select All"),
     (Action::CommandPalette, "Command Palette"),
     (Action::OpenSettings, "Open Settings"),
@@ -106,6 +145,7 @@ const ACTION_NAMES: &[(Action, &str)] = &[
     (Action::ResizeDown, "Resize Pane Down"),
     (Action::MenuMode, "Menu Mode"),
     (Action::CloseTab, "Close Tab"),
+    (Action::CloseOtherTabs, "Close Other Tabs"),
     (Action::RenameTab, "Rename Tab"),
     (Action::ReopenClosed, "Reopen Last Closed"),
     (Action::GoToTab1, "Go to Tab 1"),
@@ -119,6 +159,10 @@ const ACTION_NAMES: &[(Action, &str)] = &[
     (Action::GoToLastTab, "Go to Last Tab"),
     (Action::MoveTabLeft, "Move Tab Left"),
     (Action::MoveTabRight, "Move Tab Right"),
+    (Action::TabStyleWrap, "Tab Style: Wrap"),
+    (Action::TabStyleScroll, "Tab Style: Scroll"),
+    (Action::TabPositionTop, "Tab Position: Top"),
+    (Action::TabPositionBottom, "Tab Position: Bottom"),
     (Action::NewWorkspace, "New Workspace…"),
     (Action::RenameWorkspace, "Rename Workspace"),
     (Action::EndWorkspace, "End Workspace"),
@@ -126,19 +170,9 @@ const ACTION_NAMES: &[(Action, &str)] = &[
     (Action::OpenOverview, "Open Overview"),
     (Action::Find, "Find"),
     (Action::SelectMode, "Select Mode"),
-];
-
-/// The palette's names for the commands with no action (decisions row 4).
-const ACTIONLESS_NAMES: &[(CommandId, &str)] = &[
-    (CommandId::ShowShortcuts, "Keyboard Shortcuts"),
-    (CommandId::OpenUserGuides, "User Guides"),
-    (CommandId::ShowAbout, "About Jetty"),
-    (CommandId::SaveFontSize, "Save Font Size as Default"),
-    (CommandId::CloseOtherTabs, "Close Other Tabs"),
-    (CommandId::TabStyleWrap, "Tab Style: Wrap"),
-    (CommandId::TabStyleScroll, "Tab Style: Scroll"),
-    (CommandId::TabPositionTop, "Tab Position: Top"),
-    (CommandId::TabPositionBottom, "Tab Position: Bottom"),
+    (Action::ShowShortcuts, "Keyboard Shortcuts"),
+    (Action::OpenUserGuides, "User Guides"),
+    (Action::ShowAbout, "About Jetty"),
 ];
 
 #[test]
@@ -153,7 +187,8 @@ fn the_palette_and_help_names_are_pinned() {
         .filter(|id| id.spec().action.is_none())
         .map(|&id| (id, id.spec().name))
         .collect();
-    assert_eq!(rest, ACTIONLESS_NAMES);
+    // Every built-in command has an action.
+    assert_eq!(rest, []);
 }
 
 /// One tab holding `terms` (split when there are two), named by its first

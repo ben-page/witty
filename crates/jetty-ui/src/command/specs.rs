@@ -242,6 +242,10 @@ commands! {
     FontSmaller: "Font Smaller", Some(Action::FontSmaller), |_| Some(Command::FontSmaller);
     /// Font size back to the configured one.
     FontReset: "Font Reset", Some(Action::FontReset), |_| Some(Command::FontReset);
+    /// Write this window's font size to the config file as the default.
+    SaveFontSize: "Save Font Size as Default", Some(Action::SaveFontSize),
+        |_| Some(Command::SaveFontSize) =>
+        letter('d');
     /// Select all of the keyboard's terminal.
     SelectAll: "Select All", Some(Action::SelectAll), |f| keys(f).map(Command::SelectAll);
     /// Open the command palette.
@@ -289,6 +293,10 @@ commands! {
     /// Close the active tab.
     CloseTab: "Close Tab", Some(Action::CloseTab), |f| tab(f).map(Command::CloseTab) =>
         short("Close");
+    /// Close every tab but the active one.
+    CloseOtherTabs: "Close Other Tabs", Some(Action::CloseOtherTabs),
+        |f| tab(f).filter(|_| !only_tab(f.tabs)).map(Command::CloseOtherTabs) =>
+        short("Close Others");
     /// Rename the active tab.
     RenameTab: "Rename Tab…", Some(Action::RenameTab), |f| tab(f).map(Command::RenameTab) =>
         short("Rename");
@@ -322,6 +330,22 @@ commands! {
     MoveTabRight: "Move Tab Right", Some(Action::MoveTabRight),
         tab_right =>
         letter('l');
+    /// Tabs that do not fit wrap onto more rows.
+    TabStyleWrap: "Wrap", Some(Action::TabStyleWrap),
+        |_| Some(Command::SetTabStyle(TabStyle::Wrap)) =>
+        named("Tab Style: Wrap");
+    /// Tabs that do not fit scroll.
+    TabStyleScroll: "Scroll", Some(Action::TabStyleScroll),
+        |_| Some(Command::SetTabStyle(TabStyle::Scroll)) =>
+        named("Tab Style: Scroll");
+    /// The tab bar at the top of the window.
+    TabPositionTop: "Top", Some(Action::TabPositionTop),
+        |_| Some(Command::SetTabPosition(TabPosition::Top)) =>
+        named("Tab Position: Top");
+    /// The tab bar at the bottom of the window.
+    TabPositionBottom: "Bottom", Some(Action::TabPositionBottom),
+        |_| Some(Command::SetTabPosition(TabPosition::Bottom)) =>
+        named("Tab Position: Bottom");
     /// Start a new workspace (asks for its name).
     NewWorkspace: "New Workspace…", Some(Action::NewWorkspace), |_| Some(Command::NewWorkspace) =>
         named("New Workspace…");
@@ -342,28 +366,10 @@ commands! {
     /// Select and copy text in the keyboard's terminal with the keyboard.
     SelectMode: "Select Mode", Some(Action::SelectMode), |f| keys(f).map(Command::SelectMode);
     /// Show the list of keyboard shortcuts.
-    ShowShortcuts: "Keyboard Shortcuts", None, |_| Some(Command::ShowShortcuts);
+    ShowShortcuts: "Keyboard Shortcuts", Some(Action::ShowShortcuts),
+        |_| Some(Command::ShowShortcuts);
     /// Open the user guides in the browser.
-    OpenUserGuides: "User Guides", None, |_| Some(Command::OpenUserGuides);
+    OpenUserGuides: "User Guides", Some(Action::OpenUserGuides), |_| Some(Command::OpenUserGuides);
     /// Show the About dialog.
-    ShowAbout: "About Jetty", None, |_| Some(Command::ShowAbout);
-    /// Write this window's font size to the config file as the default.
-    SaveFontSize: "Save Font Size as Default", None, |_| Some(Command::SaveFontSize) =>
-        letter('d');
-    /// Close every tab but the active one.
-    CloseOtherTabs: "Close Other Tabs", None,
-        |f| tab(f).filter(|_| !only_tab(f.tabs)).map(Command::CloseOtherTabs) =>
-        short("Close Others");
-    /// Tabs that do not fit wrap onto more rows.
-    TabStyleWrap: "Wrap", None, |_| Some(Command::SetTabStyle(TabStyle::Wrap)) =>
-        named("Tab Style: Wrap");
-    /// Tabs that do not fit scroll.
-    TabStyleScroll: "Scroll", None, |_| Some(Command::SetTabStyle(TabStyle::Scroll)) =>
-        named("Tab Style: Scroll");
-    /// The tab bar at the top of the window.
-    TabPositionTop: "Top", None, |_| Some(Command::SetTabPosition(TabPosition::Top)) =>
-        named("Tab Position: Top");
-    /// The tab bar at the bottom of the window.
-    TabPositionBottom: "Bottom", None, |_| Some(Command::SetTabPosition(TabPosition::Bottom)) =>
-        named("Tab Position: Bottom");
+    ShowAbout: "About Jetty", Some(Action::ShowAbout), |_| Some(Command::ShowAbout);
 }
