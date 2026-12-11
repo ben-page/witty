@@ -202,7 +202,7 @@ fn prefix_beats_inner_match() {
 #[test]
 fn the_palette_lists_paste_raw() {
     let mut p = actions();
-    p.set_query("paste raw");
+    p.set_query("paste raw", |_| true);
     let first = p.matches.first().map(|&i| p.entries[i].target.clone());
     assert_eq!(first, Some(PaletteTarget::Builtin(CommandId::PasteRaw)));
 }

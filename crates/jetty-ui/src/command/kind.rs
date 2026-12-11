@@ -78,6 +78,7 @@ impl Command {
             | Self::QuitAll
             | Self::Copy
             | Self::Paste(_)
+            | Self::PasteRaw(_)
             | Self::SelectAll(_)
             | Self::Find(_)
             | Self::SelectMode(_)
