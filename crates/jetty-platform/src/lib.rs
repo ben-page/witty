@@ -1,6 +1,20 @@
-//! Linux OS integration for Jetty: paths, the server socket, fd polling,
-//! random nonces, the monotonic clock, the system's monospace font (with feature `desktop-settings`, the
-//! desktop's setting read from the XDG settings portal through `jetty-dbus`).
+//! OS integration for Jetty, grouped by capability. The root names what callers use; each name is implemented in a
+//! file of `src/unix/` (Linux first; a Windows or macOS port adds a sibling module), so no other crate reaches
+//! for the OS directly. A capability, a trait or a module, and why:
+//!
+//! - Child processes (`unix/child.rs`): [`ProcessHandle`] (a pidfd, so a recycled pid is never signalled),
+//!   [`wait_readable`] and [`wait_readable_or_exit`]. The sealed trait [`Pollable`] takes the reader, so callers
+//!   name no descriptor type and EINTR is retried in one place.
+//! - Files (`unix/files.rs`): private files and folders (0600 and 0700, owner checked through the open
+//!   handle), no-follow opens and the `flock` locks ([`lock_server`], [`lock_state`]).
+//! - The process (`unix/process.rs`): its priority, standard streams, user database entry and host name.
+//! - `/proc` (`unix/procfs.rs`, Linux): [`ProcFs`], a process's identity, working directory and group.
+//! - The server socket (`unix/ipc.rs`) and its paths (`unix/paths.rs`), the clock and local midnight
+//!   (`unix/time.rs`) and random nonces (`unix/random.rs`).
+//! - The PTY's descriptor (`unix/pty.rs`): [`dup_master_fd`], [`set_nonblocking`] and the writer's [`Waker`]; the
+//!   one module whose signatures name a descriptor type, because a PTY master is nothing else.
+//! - Desktop modules (the font, opening files and URLs, the XDG settings portal, the Wayland session and its key
+//!   tap) name the desktop's interfaces and may use `std::os::unix` for what they speak.
 //!
 //! This crate is the product library crates' home for system calls of their
 //! own and for `unsafe` code (a tool may make its own, as
@@ -20,62 +34,63 @@
 //! modifier set, through libxkbcommon loaded at run time).
 #![deny(unsafe_code)]
 
-mod clock;
 #[cfg(all(target_os = "linux", feature = "desktop-settings"))]
 mod desktop;
 mod editors;
+mod error;
 mod font;
-mod host;
 mod keys;
-mod localtime;
-mod lock;
 mod open;
-mod paths;
-mod proc;
-mod procfs;
-mod random;
-mod socket;
-mod stdio;
-mod user;
+#[cfg(unix)]
+mod unix;
 #[cfg(feature = "wayland")]
 mod wayland;
 #[cfg(feature = "wayland")]
 mod xkb;
 
-pub use clock::monotonic_ns;
 pub use editors::{EditorEnv, EditorSetting, OpenPlan, plan_open};
+pub use error::PlatformError;
 pub use font::MonospaceFamilies;
-pub use host::host_name;
 pub use keys::{KeyAction, KeyMods, KeyRecord, KeyTap, KeypadKey, MAX_KEY_RECORDS, NoKeyTap};
-pub use localtime::next_local_midnight;
-pub use lock::{ServerLock, StateLock, lock_server, lock_state};
 pub use open::{Desktop, DesktopApp, XdgDesktop};
-pub use paths::{
-    APP_ID, PlatformError, config_path, config_path_from, home_dir, home_dir_from, runtime_dir,
-    runtime_dir_in, socket_path, socket_path_in, state_dir, state_dir_from,
+#[cfg(unix)]
+pub use unix::child::{Pollable, Signal, wait_readable};
+#[cfg(all(unix, target_os = "linux"))]
+pub use unix::child::{ProcessHandle, Ready, wait_readable_or_exit};
+#[cfg(unix)]
+pub use unix::files::{
+    ServerLock, StateLock, create_new_private_file, create_private_dir_all, create_private_file,
+    file_change_time, file_identity, lock_server, lock_state, mode_bits, open_read_no_follow,
+    open_read_nonblocking, open_regular, utf8_entry_names,
 };
-pub use proc::{
-    PidFd, ProcIdentity, Ready, Signal, Waker, Writable, create_new_private_file,
-    create_private_dir_all, create_private_file, dup_master_fd, file_change_time, file_identity,
-    lower_thread_priority, mode_bits, open_read_no_follow, open_read_nonblocking, open_regular,
-    poll_pty_and_child, poll_readable, poll_writable_or_woken, proc_cwd, proc_identity,
-    process_name, set_nonblocking, utf8_entry_names,
+#[cfg(unix)]
+pub use unix::ipc::{
+    Listener, Stream, accept, connect, connect_at, listen, listen_at, own_euid, peer_is_us,
+    peer_pid, set_read_timeout, shutdown_listener, shutdown_stream, shutdown_stream_write,
 };
-pub use procfs::{MAX_GROUP_MEMBERS, ProcFs};
-pub use random::random_nonce;
-pub use socket::{
-    accept, connect, connect_at, listen, listen_at, own_euid, peer_is_us, peer_pid,
-    set_read_timeout, shutdown_listener, shutdown_stream, shutdown_stream_write,
+#[cfg(unix)]
+pub use unix::paths::{
+    APP_ID, config_path, config_path_from, home_dir, home_dir_from, runtime_dir, runtime_dir_in,
+    socket_path, socket_path_in, state_dir, state_dir_from,
 };
-pub use stdio::redirect_stdout_stderr;
-pub use user::{login_shell, passwd_home};
+#[cfg(unix)]
+pub use unix::process::{
+    host_name, login_shell, lower_thread_priority, passwd_home, redirect_stdout_stderr,
+};
+#[cfg(all(unix, target_os = "linux"))]
+pub use unix::procfs::{
+    MAX_GROUP_MEMBERS, ProcFs, ProcIdentity, proc_cwd, proc_identity, process_name,
+};
+#[cfg(all(unix, target_os = "linux"))]
+pub use unix::pty::{Waker, Writable, poll_writable_or_woken};
+#[cfg(unix)]
+pub use unix::pty::{dup_master_fd, set_nonblocking};
+#[cfg(unix)]
+pub use unix::random::random_nonce;
+#[cfg(unix)]
+pub use unix::time::{monotonic_ns, next_local_midnight};
 #[cfg(feature = "wayland")]
 pub use wayland::{MAX_ACTIVATION_TOKEN, WaylandSession};
-
-/// The server's listening socket and a connected byte stream. Re-exported so
-/// other crates need no direct dependency on the transport crate; `&Stream`
-/// implements `Read` and `Write`.
-pub use interprocess::local_socket::{Listener, Stream};
 
 /// The contract suites for this crate's ports, for adapter crates' own tests.
 #[cfg(any(test, feature = "conformance"))]

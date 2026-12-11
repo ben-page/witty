@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use crate::paths::home_dir;
+use crate::home_dir;
 
 /// What the UI asks of the desktop. A trait so the UI spawns no process itself and tests record calls.
 pub trait Desktop: Send + Sync {

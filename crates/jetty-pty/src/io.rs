@@ -40,8 +40,8 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use jetty_core::TerminalId;
 use jetty_platform::{
-    PidFd, Signal, Waker, Writable, dup_master_fd, poll_pty_and_child, poll_readable,
-    poll_writable_or_woken, proc_cwd, set_nonblocking,
+    ProcessHandle, Signal, Waker, Writable, dup_master_fd, poll_writable_or_woken, proc_cwd,
+    set_nonblocking, wait_readable, wait_readable_or_exit,
 };
 use jetty_term::TermState;
 use parking_lot::Mutex;
@@ -83,7 +83,7 @@ pub struct TerminalHandle {
     state: SharedTerm,
     writer_tx: Sender<WriterMsg>,
     master: Mutex<Box<dyn MasterPty + Send>>,
-    pidfd: Arc<PidFd>,
+    pidfd: Arc<ProcessHandle>,
     kill_started: AtomicBool,
     pending_reply: Arc<AtomicUsize>,
     child_pid: u32,
@@ -125,6 +125,7 @@ impl TerminalHandle {
     /// The shell command is empty, `cwd` is not a folder, the PTY could not be opened, the program
     /// could not be started, or a thread could not be spawned.
     #[allow(clippy::needless_pass_by_value)] // the spec is part of the by-value spawn contract
+    #[allow(clippy::too_many_lines)] // the renamed handle's longer name wraps one line
     pub fn spawn(
         id: TerminalId,
         spec: SpawnSpec,
@@ -187,7 +188,8 @@ impl TerminalHandle {
             .pid()
             .ok_or_else(|| pty_err(id, "get child pid", &"no pid"))?;
         // Opened while the child is unreaped, so it cannot name a recycled pid.
-        let pidfd = Arc::new(PidFd::open(child_pid).map_err(|e| io_err(id, "open pidfd", e))?);
+        let pidfd =
+            Arc::new(ProcessHandle::open(child_pid).map_err(|e| io_err(id, "open pidfd", e))?);
 
         let writer_thread = thread::Builder::new()
             .name(format!("jetty-pty-write-{}", id.get()))
@@ -335,7 +337,7 @@ impl TerminalIo for TerminalHandle {
         let spawned = thread::Builder::new()
             .name(format!("jetty-pty-kill-{}", self.id.get()))
             .spawn(move || {
-                if !matches!(poll_readable(&*pidfd, Some(KILL_GRACE)), Ok(true)) {
+                if !matches!(pidfd.wait_exit(KILL_GRACE), Ok(true)) {
                     let _ = pidfd.send_signal(Signal::Kill);
                 }
             });
@@ -490,7 +492,7 @@ fn abandon_queue(rx: &Receiver<WriterMsg>, pending: &AtomicUsize) {
 /// batch, not the stream (`Feeder::batch`).
 struct PtySource<'a> {
     pty: &'a File,
-    child: &'a PidFd,
+    child: &'a ProcessHandle,
 }
 
 impl Source for PtySource<'_> {
@@ -499,15 +501,15 @@ impl Source for PtySource<'_> {
     }
 
     fn ready(&mut self) -> bool {
-        matches!(poll_readable(self.pty, Some(Duration::ZERO)), Ok(true))
+        matches!(wait_readable(self.pty, Some(Duration::ZERO)), Ok(true))
     }
 
     fn wait(&mut self, timeout: Option<Duration>) -> Wait {
-        // `poll_pty_and_child` retries EINTR with the remaining time.
-        match poll_pty_and_child(self.pty, self.child, timeout) {
-            Ok(r) if r.pty || r.child => Wait::Ready {
-                pty: r.pty,
-                child: r.child,
+        // `wait_readable_or_exit` retries EINTR with the remaining time.
+        match wait_readable_or_exit(self.pty, self.child, timeout) {
+            Ok(r) if r.readable || r.exited => Wait::Ready {
+                pty: r.readable,
+                child: r.exited,
             },
             Ok(_) => Wait::TimedOut,
             Err(e) => Wait::Failed(e),
@@ -519,13 +521,13 @@ impl Source for PtySource<'_> {
     }
 
     fn recheck(&mut self) -> bool {
-        matches!(poll_readable(self.pty, Some(EXIT_RECHECK)), Ok(true))
+        matches!(wait_readable(self.pty, Some(EXIT_RECHECK)), Ok(true))
     }
 }
 
 struct Reader {
     fd: File,
-    pidfd: Arc<PidFd>,
+    pidfd: Arc<ProcessHandle>,
     feeder: Feeder,
 }
 

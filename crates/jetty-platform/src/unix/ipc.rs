@@ -1,15 +1,18 @@
 //! The per-user server socket and peer checks.
 
-use crate::paths::PlatformError;
-use interprocess::local_socket::{
-    GenericFilePath, Listener, ListenerOptions, Stream, ToFsName, prelude::*,
-};
+use crate::PlatformError;
+use interprocess::local_socket::{GenericFilePath, ListenerOptions, ToFsName, prelude::*};
 use rustix::net::sockopt::{Timeout, set_socket_timeout};
 use std::io;
 use std::net::Shutdown;
 use std::os::fd::AsFd;
 use std::path::Path;
 use std::time::Duration;
+
+/// The server's listening socket and a connected byte stream. Re-exported so
+/// other crates need no direct dependency on the transport crate; `&Stream`
+/// implements `Read` and `Write`.
+pub use interprocess::local_socket::{Listener, Stream};
 
 /// Binds the server socket at the default path.
 ///
@@ -163,7 +166,7 @@ pub fn peer_is_us(s: &Stream) -> bool {
 /// The process id of the peer of `s` (`SO_PEERCRED`): for a connected
 /// client, the process that created the listening socket. The kernel
 /// records it at `connect`/`listen`, so the process may have exited and the
-/// pid may name another process by now: open a [`PidFd`](crate::PidFd) on
+/// pid may name another process by now: open a [`ProcessHandle`](crate::ProcessHandle) on
 /// it right away and check its name before acting on it. `None` on any
 /// error.
 #[must_use]

@@ -10,7 +10,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use jetty_platform::{PidFd, Signal};
+use jetty_platform::{ProcessHandle, Signal};
 
 const LIVENESS: Duration = Duration::from_secs(20);
 
@@ -45,7 +45,7 @@ fn sigterm_ends_the_server_gracefully() {
         .spawn()
         .map(ChildGuard)
         .expect("spawn jetty-server");
-    let pidfd = PidFd::open(child.0.id()).expect("pidfd");
+    let pidfd = ProcessHandle::open(child.0.id()).expect("pidfd");
 
     // Listening means the handler is installed (it is set first).
     let sock = runtime.join("jetty").join("server.sock");

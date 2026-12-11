@@ -29,8 +29,8 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 use jetty_platform::{
-    PidFd, PlatformError, Signal, Stream, peer_is_us, peer_pid, process_name, set_read_timeout,
-    shutdown_stream,
+    PlatformError, ProcessHandle, Signal, Stream, peer_is_us, peer_pid, process_name,
+    set_read_timeout, shutdown_stream,
 };
 use jetty_protocol::handshake::{ClientHello, HandshakeError, client_handshake};
 use jetty_protocol::{
@@ -612,14 +612,14 @@ pub struct SocketTransport {
 /// it), opened together right after the connect.
 struct ServerProcess {
     pid: u32,
-    pidfd: PidFd,
+    pidfd: ProcessHandle,
 }
 
 impl ServerProcess {
     fn open(pid: u32) -> io::Result<Self> {
         Ok(Self {
             pid,
-            pidfd: PidFd::open(pid)?,
+            pidfd: ProcessHandle::open(pid)?,
         })
     }
 }

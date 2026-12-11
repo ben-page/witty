@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use common::{ID, TestSink, screen, start, start_sized, wait_until};
 use crossbeam_channel::{Sender, unbounded};
 use jetty_core::TerminalId;
-use jetty_platform::{PidFd, Signal};
+use jetty_platform::{ProcessHandle, Signal};
 use jetty_pty::{
     EmulatorSettings, KILL_GRACE, PtySpawner, SpawnSpec, TerminalHandle, TerminalIo, TerminalSink,
     TerminalSpawner,
@@ -369,7 +369,7 @@ impl Lifeline {
 /// A process that holds a terminal's slave open after its shell is gone: it ignores SIGHUP and
 /// never reads the tty. Killed on drop; its lifeline ends it however the test ends.
 struct SlaveHolder {
-    pidfd: PidFd,
+    pidfd: ProcessHandle,
     _lifeline: Lifeline,
 }
 
@@ -437,7 +437,7 @@ fn blocked_writer(
     });
     let pid = pid.expect("parsed above");
     let holder = SlaveHolder {
-        pidfd: PidFd::open(pid).expect("open the holder's pidfd"),
+        pidfd: ProcessHandle::open(pid).expect("open the holder's pidfd"),
         _lifeline: lifeline,
     };
     assert_eq!(

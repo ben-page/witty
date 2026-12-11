@@ -1,0 +1,278 @@
+//! The PTY master's descriptor and the wake-up the PTY writer waits on. The only module of this crate whose public
+//! signatures name a descriptor type.
+
+use std::io;
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::time::Duration;
+
+use rustix::event::{EventfdFlags, PollFd, PollFlags, eventfd, poll};
+use rustix::fs::OFlags;
+use rustix::io::Errno;
+
+use super::child::{deadline_after, timespec_until};
+
+/// A one-shot wake-up that another thread's [`poll_writable_or_woken`] waits on, backed by an
+/// `eventfd` (close-on-exec). Once woken it stays woken: a wake before the wait is not lost,
+/// and every later wait sees it at once.
+#[cfg(target_os = "linux")]
+#[derive(Debug)]
+pub struct Waker(OwnedFd);
+
+#[cfg(target_os = "linux")]
+impl Waker {
+    /// A waker that has not been woken.
+    ///
+    /// # Errors
+    /// The kernel refused the `eventfd` (for example, too many open files).
+    pub fn new() -> io::Result<Self> {
+        Ok(Self(eventfd(
+            0,
+            EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK,
+        )?))
+    }
+
+    /// Wakes every wait, now and later. Idempotent, never blocks, safe from any thread.
+    pub fn wake(&self) {
+        loop {
+            // Adding 1 to the counter makes the eventfd readable for good: nothing reads it.
+            // EAGAIN (the counter is full) means it is already woken; nothing else can fail
+            // for an 8-byte write to an eventfd we own.
+            match rustix::io::write(&self.0, &1u64.to_ne_bytes()) {
+                Err(Errno::INTR) => {}
+                _ => return,
+            }
+        }
+    }
+
+    /// True once [`wake`](Self::wake) has been called.
+    #[cfg(test)]
+    fn is_woken(&self) -> bool {
+        matches!(
+            super::child::wait_readable(&self.0, Some(Duration::ZERO)),
+            Ok(true)
+        )
+    }
+}
+
+/// What a [`poll_writable_or_woken`] saw.
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Writable {
+    /// The descriptor can be written (or hung up / errored, so a write reports it).
+    Ready,
+    /// The waker was woken; this wins over `Ready` when both hold.
+    Woken,
+    /// The timeout passed with neither.
+    TimedOut,
+}
+
+/// Waits until `fd` is writable or `waker` has been woken, or `timeout` passes (`None` waits
+/// forever). EINTR is retried with the remaining time.
+///
+/// # Errors
+/// Any other `poll` failure.
+#[cfg(target_os = "linux")]
+pub fn poll_writable_or_woken(
+    fd: impl AsFd,
+    waker: &Waker,
+    timeout: Option<Duration>,
+) -> io::Result<Writable> {
+    let deadline = deadline_after(timeout);
+    loop {
+        let ts = timespec_until(deadline);
+        let mut fds = [
+            PollFd::new(&fd, PollFlags::OUT),
+            PollFd::new(&waker.0, PollFlags::IN),
+        ];
+        match poll(&mut fds, ts.as_ref()) {
+            Ok(_) if !fds[1].revents().is_empty() => return Ok(Writable::Woken),
+            Ok(_) if !fds[0].revents().is_empty() => return Ok(Writable::Ready),
+            Ok(_) => return Ok(Writable::TimedOut),
+            Err(Errno::INTR) => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+}
+
+/// Sets `O_NONBLOCK` on `fd`'s open file description, so every descriptor duplicated from it
+/// (or it from) becomes non-blocking too.
+///
+/// # Errors
+/// Reading or setting the file status flags failed.
+pub fn set_nonblocking(fd: impl AsFd) -> io::Result<()> {
+    let flags = rustix::fs::fcntl_getfl(&fd)?;
+    Ok(rustix::fs::fcntl_setfl(&fd, flags | OFlags::NONBLOCK)?)
+}
+
+/// Duplicates the PTY master's file descriptor into an independently owned
+/// one. The duplicate is close-on-exec, so subprocesses never inherit it.
+///
+/// `portable-pty` exposes its master only as a raw fd; this lets callers hold
+/// their own handle (and poll it) without touching the original.
+///
+/// # Errors
+/// The master reports no raw fd, or `dup` fails.
+#[allow(unsafe_code)]
+pub fn dup_master_fd(master: &dyn portable_pty::MasterPty) -> io::Result<OwnedFd> {
+    let raw = master
+        .as_raw_fd()
+        .ok_or_else(|| io::Error::other("pty master has no raw fd"))?;
+    // SAFETY: `master` is borrowed for the whole call and (for portable-pty's
+    // native master, which is what `as_raw_fd` is meant to describe; the trait
+    // itself is safe to implement) owns `raw`, so the descriptor stays open
+    // while it is duplicated; the borrow does not outlive this function, and
+    // the result is a fresh duplicate that owns its own descriptor.
+    let borrowed = unsafe { BorrowedFd::borrow_raw(raw) };
+    Ok(rustix::io::fcntl_dupfd_cloexec(borrowed, 0)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs::File;
+    use std::io::{Read, Write};
+    use std::time::Instant;
+
+    #[cfg(target_os = "linux")]
+    /// A pipe whose write end is non-blocking and full: writing more would block.
+    fn full_pipe() -> (OwnedFd, File) {
+        let (r, w) = rustix::pipe::pipe().unwrap();
+        set_nonblocking(&w).unwrap();
+        let mut w = File::from(w);
+        let chunk = [0u8; 4096];
+        loop {
+            match w.write(&chunk) {
+                Ok(_) => {}
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => return (r, w),
+                Err(e) => panic!("filling the pipe: {e}"),
+            }
+        }
+    }
+
+    #[test]
+    fn set_nonblocking_makes_an_empty_read_would_block() {
+        let (r, _w) = rustix::pipe::pipe().unwrap();
+        set_nonblocking(&r).unwrap();
+        assert!(
+            rustix::fs::fcntl_getfl(&r)
+                .unwrap()
+                .contains(OFlags::NONBLOCK)
+        );
+        let err = File::from(r).read(&mut [0u8; 1]).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::WouldBlock);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn poll_writable_or_woken_reports_writable() {
+        let (_r, w) = rustix::pipe::pipe().unwrap();
+        let waker = Waker::new().unwrap();
+        assert!(!waker.is_woken());
+        assert_eq!(
+            poll_writable_or_woken(&w, &waker, Some(Duration::ZERO)).unwrap(),
+            Writable::Ready
+        );
+        assert_eq!(
+            poll_writable_or_woken(&w, &waker, None).unwrap(),
+            Writable::Ready
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn poll_writable_or_woken_times_out_on_a_full_pipe() {
+        let (_r, w) = full_pipe();
+        let waker = Waker::new().unwrap();
+        assert_eq!(
+            poll_writable_or_woken(&w, &waker, Some(Duration::ZERO)).unwrap(),
+            Writable::TimedOut
+        );
+        let start = Instant::now();
+        assert_eq!(
+            poll_writable_or_woken(&w, &waker, Some(Duration::from_millis(20))).unwrap(),
+            Writable::TimedOut
+        );
+        assert!(start.elapsed() >= Duration::from_millis(20));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn poll_writable_or_woken_reports_a_wake_from_another_thread() {
+        let (_r, w) = full_pipe();
+        let waker = std::sync::Arc::new(Waker::new().unwrap());
+        let waking = std::thread::spawn({
+            let waker = std::sync::Arc::clone(&waker);
+            move || waker.wake()
+        });
+        // The wake comes before or during the wait; the timeout only bounds a lost wake.
+        assert_eq!(
+            poll_writable_or_woken(&w, &waker, Some(Duration::from_secs(10))).unwrap(),
+            Writable::Woken
+        );
+        waking.join().unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_wake_before_the_wait_is_not_lost_and_stays() {
+        let (_r, w) = full_pipe();
+        let waker = Waker::new().unwrap();
+        waker.wake();
+        waker.wake(); // idempotent
+        assert!(waker.is_woken());
+        for _ in 0..2 {
+            assert_eq!(
+                poll_writable_or_woken(&w, &waker, Some(Duration::ZERO)).unwrap(),
+                Writable::Woken
+            );
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn woken_wins_over_writable() {
+        let (_r, w) = rustix::pipe::pipe().unwrap();
+        let waker = Waker::new().unwrap();
+        waker.wake();
+        assert_eq!(
+            poll_writable_or_woken(&w, &waker, Some(Duration::ZERO)).unwrap(),
+            Writable::Woken
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_waker_is_close_on_exec() {
+        let waker = Waker::new().unwrap();
+        let flags = rustix::io::fcntl_getfd(&waker.0).unwrap();
+        assert!(flags.contains(rustix::io::FdFlags::CLOEXEC));
+    }
+
+    #[test]
+    fn dup_master_fd_is_independent() {
+        use portable_pty::{PtySize, native_pty_system};
+        use std::io::Read;
+        use std::os::fd::AsRawFd;
+        let pair = native_pty_system()
+            .openpty(PtySize {
+                rows: 24,
+                cols: 80,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .unwrap();
+        let master_raw = pair.master.as_raw_fd().unwrap();
+        let dup = dup_master_fd(&*pair.master).unwrap();
+        assert_ne!(dup.as_raw_fd(), master_raw);
+        let flags = rustix::io::fcntl_getfd(&dup).unwrap();
+        assert!(flags.contains(rustix::io::FdFlags::CLOEXEC));
+        // The line discipline echoes input back out of the master; it is
+        // readable through the duplicate even after the original is dropped.
+        let mut writer = pair.master.take_writer().unwrap();
+        drop(pair.master);
+        writer.write_all(b"x").unwrap();
+        let mut buf = [0u8; 1];
+        File::from(dup).read_exact(&mut buf).unwrap();
+        assert_eq!(&buf, b"x");
+    }
+}

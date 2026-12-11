@@ -1,0 +1,24 @@
+//! The Unix implementation of the capabilities the root of this crate exports, one file per capability. Every
+//! call into `std::os::unix`, `rustix` or `nix` lives here (or in a desktop module), so a Windows or macOS port
+//! adds a sibling of this module and leaves the root's names alone. Code that only Linux has (pidfd, `/proc`,
+//! eventfd) is under `cfg(target_os = "linux")`.
+
+/// Waiting on descriptors and child processes, and the process handle.
+pub(crate) mod child;
+/// Private files and folders, no-follow opens, file identity and `flock` locks.
+pub(crate) mod files;
+/// The per-user server socket and peer checks.
+pub(crate) mod ipc;
+/// Well-known directories and files.
+pub(crate) mod paths;
+/// The process's priority, standard streams, user and host name.
+pub(crate) mod process;
+/// `/proc` readers.
+#[cfg(target_os = "linux")]
+pub(crate) mod procfs;
+/// The PTY master's descriptor and the PTY writer's wake-up.
+pub(crate) mod pty;
+/// Random nonces from the OS.
+pub(crate) mod random;
+/// The monotonic clock and the next local midnight.
+pub(crate) mod time;

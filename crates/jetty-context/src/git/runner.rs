@@ -13,7 +13,7 @@ use std::io::{self, ErrorKind, Read};
 use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
-use jetty_platform::{PidFd, Signal, poll_pty_and_child, poll_readable};
+use jetty_platform::{ProcessHandle, Signal, wait_readable, wait_readable_or_exit};
 
 use super::{GitConfig, MAX_GIT_OUTPUT};
 
@@ -229,7 +229,8 @@ impl GitRunner {
 /// Waits up to `timeout` for `child` to exit while reading its stdout, then
 /// reaps it. On a timeout or an error the child is killed and reaped.
 fn wait_and_read(child: &mut Child, timeout: Duration) -> Result<(ExitStatus, Vec<u8>), WaitError> {
-    let (Some(mut stdout), Ok(pidfd)) = (child.stdout.take(), PidFd::open(child.id())) else {
+    let (Some(mut stdout), Ok(pidfd)) = (child.stdout.take(), ProcessHandle::open(child.id()))
+    else {
         // Neither happens in practice (stdout is piped; the kernel has
         // pidfds since 5.3), but without both there is no bounded wait.
         let _ = child.kill();
@@ -250,7 +251,7 @@ fn wait_and_read(child: &mut Child, timeout: Duration) -> Result<(ExitStatus, Ve
 /// Reads `stdout` (keeping at most [`MAX_GIT_OUTPUT`] bytes, discarding the
 /// rest so the child never blocks on a full pipe) until the child exits.
 fn read_until_exit(
-    pidfd: &PidFd,
+    pidfd: &ProcessHandle,
     stdout: &mut ChildStdout,
     timeout: Duration,
 ) -> Result<Vec<u8>, WaitError> {
@@ -264,11 +265,11 @@ fn read_until_exit(
             return Err(WaitError::TimedOut(timeout));
         }
         if open {
-            let ready = poll_pty_and_child(&*stdout, pidfd, Some(left))?;
-            if ready.pty {
+            let ready = wait_readable_or_exit(&*stdout, pidfd, Some(left))?;
+            if ready.readable {
                 open = read_chunk(stdout, &mut chunk, &mut out)?;
             }
-            if ready.child {
+            if ready.exited {
                 break;
             }
         } else if pidfd.wait_exit(left)? {
@@ -277,7 +278,7 @@ fn read_until_exit(
     }
     // Everything the child wrote is in the pipe now. Take it without waiting:
     // a process it left behind may hold the pipe open.
-    while open && out.len() < MAX_GIT_OUTPUT && poll_readable(&*stdout, Some(Duration::ZERO))? {
+    while open && out.len() < MAX_GIT_OUTPUT && wait_readable(&*stdout, Some(Duration::ZERO))? {
         open = read_chunk(stdout, &mut chunk, &mut out)?;
     }
     Ok(out)

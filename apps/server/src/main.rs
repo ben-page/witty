@@ -404,7 +404,7 @@ fn run_log(log: &ForegroundLog<'_>) -> Option<RotatingLog> {
         ForegroundLog::File(path) => RotatingLog::open(
             path.to_path_buf(),
             LOG_RUN_MAX,
-            Box::new(|file| jetty_platform::redirect_stdout_stderr(file)),
+            Box::new(jetty_platform::redirect_stdout_stderr),
         )
         .ok(),
     }
