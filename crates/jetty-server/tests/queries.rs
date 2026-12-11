@@ -85,7 +85,7 @@ fn a_selection_survives_a_resize() {
 
 #[test]
 fn a_gone_position_answers_empty() {
-    let server = TestServer::start_with_config(|cfg| cfg.scrollback = 10);
+    let server = TestServer::start_with_config(|cfg| cfg.settings.emulator.scrollback = 10);
     let (mut c, t) = attach(&server);
     c.type_str(t, "echo gone0\n");
     let r = wait_row(&mut c, t, "gone0");
@@ -829,7 +829,7 @@ fn the_run_under_the_pointer_survives_the_range_cap() {
 
 #[test]
 fn link_at_answers_once_for_a_gone_position() {
-    let server = TestServer::start_with_config(|cfg| cfg.scrollback = 10);
+    let server = TestServer::start_with_config(|cfg| cfg.settings.emulator.scrollback = 10);
     let (mut c, t) = attach(&server);
     c.type_str(t, "echo https://gone.example\n");
     let r = wait_row(&mut c, t, "https://gone.example");

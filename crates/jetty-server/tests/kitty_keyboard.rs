@@ -18,7 +18,7 @@ fn kitty_on_reports_shift_enter_and_answers_the_query() {
 
 #[test]
 fn kitty_off_gives_legacy_keys_and_no_query_reply() {
-    let server = TestServer::start_with_config(|c| c.kitty_keyboard = false);
+    let server = TestServer::start_with_config(|c| c.settings.emulator.kitty_keyboard = false);
     // DA1 (9 bytes) + `\r`.
     let (mut c, t) = attach(&server);
     let screen = run_kitty_child(&mut c, t, 9 + 1);

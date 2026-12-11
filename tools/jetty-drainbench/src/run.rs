@@ -12,7 +12,7 @@ use jetty_persist::JsonSessionStore;
 use jetty_platform::{listen_at, runtime_dir_in, socket_path_in};
 use jetty_protocol::{ClientMsg, TerminalId, WireText};
 use jetty_pty::PtySpawner;
-use jetty_server::{ServerConfig, run};
+use jetty_server::{LiveSettings, ServerConfig, run};
 use jetty_server_app::{Composition, Services, compose};
 
 use crate::{Args, Idle, ThreadStat, Workload, deltas, print_threads, snapshot_threads};
@@ -48,14 +48,14 @@ pub fn on_off(b: bool) -> &'static str {
 /// agent host, no shell integration and no tray helper: the lean composition
 /// ([`services`] adds the server's).
 fn server_config(cmd: String, scrollback: usize, state: &Path) -> ServerConfig {
-    let mut cfg = ServerConfig::new(
+    let mut settings = LiveSettings::new(vec!["sh".into(), "-c".into(), cmd]);
+    settings.emulator.scrollback = scrollback;
+    settings.shell_integration = false;
+    ServerConfig::new(
         Box::new(JsonSessionStore::new(state)),
         Arc::new(PtySpawner),
-        vec!["sh".into(), "-c".into(), cmd],
-    );
-    cfg.scrollback = scrollback;
-    cfg.shell_integration = false;
-    cfg
+        settings,
+    )
 }
 
 /// Gives `cfg` the server's services, composed by `jetty_server_app::compose`
@@ -89,7 +89,7 @@ fn services(cfg: &mut ServerConfig, runtime: &Path, state: &Path) -> anyhow::Res
     cfg.agent_events = agent_events;
     cfg.hook_socket = hook_socket;
     cfg.integration_dir = integration_dir;
-    cfg.shell_integration = true;
+    cfg.settings.shell_integration = true;
     Ok(())
 }
 

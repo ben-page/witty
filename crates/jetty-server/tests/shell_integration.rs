@@ -58,7 +58,7 @@ fn shell_server(
     let dir = install_shell_integration(&scripts.path().join("si")).expect("install");
     let shell = shell.to_owned();
     let (home, server) = server_with_home(move |cfg| {
-        cfg.shell = vec![shell];
+        cfg.settings.shell = vec![shell];
         cfg.integration_dir = Some(dir);
         tweak(cfg);
     });
@@ -454,7 +454,7 @@ fn integration_setting_off_sets_no_injection_env() {
     c.type_str(t, &format!("{probe}\n"));
     c.wait_screen(t, "INJ=none/1");
 
-    let (_scripts2, _home2, off) = bash_server(|cfg| cfg.shell_integration = false);
+    let (_scripts2, _home2, off) = bash_server(|cfg| cfg.settings.shell_integration = false);
     let (mut c, t) = attach(&off);
     c.type_str(t, &format!("{probe}\n"));
     c.wait_screen(t, "INJ=none/none");

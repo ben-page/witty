@@ -9,7 +9,7 @@ use std::time::Duration;
 use common::{HomeSpawner, RecordingSpawner, TestServer, active_terms, attach, run_kitty_child};
 use jetty_core::StatusThresholds;
 use jetty_protocol::{ClientMsg, StatusView};
-use jetty_pty::install_shell_integration;
+use jetty_pty::{EmulatorSettings, install_shell_integration};
 use jetty_server::LiveSettings;
 
 /// What the test server starts with (see `common`): the starting point of each change.
@@ -17,8 +17,10 @@ fn base() -> LiveSettings {
     LiveSettings {
         shell: vec!["/bin/sh".into()],
         fallback_shells: Vec::new(),
-        scrollback: 1000,
-        kitty_keyboard: true,
+        emulator: EmulatorSettings {
+            scrollback: 1000,
+            kitty_keyboard: true,
+        },
         shell_integration: true,
         status: StatusThresholds::default(),
         helper_wanted: true,
@@ -33,7 +35,7 @@ fn status_thresholds_follow_the_file() {
     let path = home.path().to_path_buf();
     let (server, live) = TestServer::start_live(move |cfg| {
         cfg.spawner = Arc::new(HomeSpawner { home: path });
-        cfg.shell = vec!["bash".into()];
+        cfg.settings.shell = vec!["bash".into()];
         cfg.integration_dir = Some(dir);
     });
     let (mut c, t) = attach(&server);
@@ -55,7 +57,10 @@ fn kitty_off_applies_to_new_terminals_only() {
     let (server, live) = TestServer::start_live(|_| {});
     let (mut c, first) = attach(&server);
     live.send(LiveSettings {
-        kitty_keyboard: false,
+        emulator: EmulatorSettings {
+            kitty_keyboard: false,
+            ..base().emulator
+        },
         ..base()
     })
     .expect("send");
@@ -86,7 +91,10 @@ fn scrollback_and_shell_apply_to_new_terminals() {
             "-c".into(),
             "echo marker-$((40+2)); exec cat".into(),
         ],
-        scrollback: 77,
+        emulator: EmulatorSettings {
+            scrollback: 77,
+            ..base().emulator
+        },
         shell_integration: false,
         ..base()
     })

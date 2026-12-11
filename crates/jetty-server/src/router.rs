@@ -14,11 +14,10 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, at, never, select};
 use jetty_core::{
-    ContextKey, ContextService, Effect, Model, TerminalContext, TerminalId, UnixSeconds, WindowId,
-    WorkspaceId,
+    ContextKey, ContextService, Effect, Model, StatusThresholds, TerminalContext, TerminalId,
+    UnixSeconds, WindowId, WorkspaceId,
 };
 use jetty_protocol::{AttachTo, ClientMsg, MAX_WORKSPACE_TERMINALS, ServerMsg, WireName};
-use jetty_pty::EmulatorSettings;
 
 mod agents;
 mod commands;
@@ -239,24 +238,12 @@ impl Router {
                     source,
                 }
             })?;
-        let helper = Helper::new(
-            cfg.helper,
-            tx.clone(),
-            cfg.helper_wanted,
-            cfg.intervals.helper_window,
-        );
-        let emulator = EmulatorSettings {
-            scrollback: cfg.scrollback,
-            kitty_keyboard: cfg.kitty_keyboard,
-        };
-        let shells = Shells::new(
-            cfg.shell,
-            cfg.fallback_shells,
-            emulator,
-            cfg.integration_dir,
-            cfg.shell_integration,
-        );
-        Ok(Self {
+        // The settings are applied below, by `apply_settings` as on a reload:
+        // until then the helper is not wanted, no terminal has a shell and
+        // the status limits are the defaults.
+        let helper = Helper::new(cfg.helper, tx.clone(), false, cfg.intervals.helper_window);
+        let shells = Shells::new(cfg.integration_dir);
+        let mut router = Self {
             listening: None,
             model: Model::new(recent).with_name_seed(name_seed()),
             persist,
@@ -280,7 +267,7 @@ impl Router {
             placement: Placement::new(cfg.intervals.placement_wait),
             epoch: now.at,
             now,
-            status: StatusBoard::new(cfg.status),
+            status: StatusBoard::new(StatusThresholds::default()),
             agents: Agents::new(cfg.agents, cfg.hook_socket),
             helper,
             latency,
@@ -291,7 +278,9 @@ impl Router {
             links: LinkLookup::new(
                 jetty_platform::home_dir().and_then(|p| p.into_os_string().into_string().ok()),
             ),
-        })
+        };
+        router.apply_settings(cfg.settings);
+        Ok(router)
     }
 
     /// Handles messages until the model allows the server to exit. A panic

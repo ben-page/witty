@@ -1571,7 +1571,7 @@ impl HelperServer {
         };
         let (server, live) = scripted_live(|c| {
             c.helper = Some(std::sync::Arc::new(fake));
-            c.helper_wanted = wanted;
+            c.settings.helper_wanted = wanted;
         });
         (
             Self {
@@ -1894,15 +1894,9 @@ fn helper_goodbye_is_not_restarted() {
 
 /// What the test server starts with, and `helper_wanted` as given.
 fn live(helper_wanted: bool) -> LiveSettings {
-    let cfg = ServerConfig::for_tests();
     LiveSettings {
-        shell: cfg.shell,
-        fallback_shells: cfg.fallback_shells,
-        scrollback: cfg.scrollback,
-        kitty_keyboard: cfg.kitty_keyboard,
-        shell_integration: cfg.shell_integration,
-        status: cfg.status,
         helper_wanted,
+        ..ServerConfig::for_tests().settings
     }
 }
 
@@ -1948,7 +1942,7 @@ fn reloads_that_leave_it_on_do_not_restart_the_helper() {
     exit.ended(HelperEnd::Exited);
     for scrollback in [500, 600] {
         let mut s = live(true);
-        s.scrollback = scrollback;
+        s.emulator.scrollback = scrollback;
         settings.send(s).expect("the router takes it");
     }
     h.quiet(

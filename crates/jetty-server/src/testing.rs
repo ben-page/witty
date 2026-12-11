@@ -5,7 +5,7 @@
 use jetty_core::{SessionRecord, SessionStore, StoreError};
 use jetty_pty::testing::ScriptedSpawner;
 
-use crate::ServerConfig;
+use crate::{LiveSettings, ServerConfig};
 
 /// A [`SessionStore`] that discards: it loads nothing and saves nothing.
 struct NullStore;
@@ -28,7 +28,7 @@ impl ServerConfig {
         Self::new(
             Box::new(NullStore),
             ScriptedSpawner::new(),
-            vec!["sh".to_owned()],
+            LiveSettings::new(vec!["sh".to_owned()]),
         )
     }
 }

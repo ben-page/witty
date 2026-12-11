@@ -21,19 +21,16 @@ pub(in crate::router) struct Shells {
 }
 
 impl Shells {
-    pub(in crate::router) fn new(
-        shell: Vec<String>,
-        fallback: Vec<Vec<String>>,
-        emulator: EmulatorSettings,
-        integration_dir: Option<IntegrationDir>,
-        integration: bool,
-    ) -> Self {
+    /// Settings with the integration scripts in `integration_dir` and no
+    /// shell: the router [`set`](Self::set)s the rest before any terminal
+    /// starts.
+    pub(in crate::router) fn new(integration_dir: Option<IntegrationDir>) -> Self {
         Self {
-            shell,
-            fallback: fallback.into(),
-            emulator,
+            shell: Vec::new(),
+            fallback: VecDeque::new(),
+            emulator: EmulatorSettings::default(),
             integration_dir,
-            integration,
+            integration: false,
         }
     }
 

@@ -103,9 +103,9 @@ fn real_config(state: &Path) -> ServerConfig {
     let mut cfg = ServerConfig::new(
         Box::new(JsonSessionStore::new(state)),
         Arc::new(PtySpawner),
-        vec!["/bin/sh".into()],
+        LiveSettings::new(vec!["/bin/sh".into()]),
     );
-    cfg.scrollback = 1000;
+    cfg.settings.emulator.scrollback = 1000;
     cfg.layouts = Box::new(JsonLayoutStore::new(state));
     cfg
 }

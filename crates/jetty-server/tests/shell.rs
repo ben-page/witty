@@ -31,8 +31,8 @@ impl TerminalSpawner for RejectingSpawner {
 #[test]
 fn a_bad_shell_setting_falls_back_with_a_notice() {
     let server = TestServer::start_with_config(|cfg| {
-        cfg.shell = vec!["no-such-shell".into(), "-l".into()];
-        cfg.fallback_shells = vec![vec!["also-missing".into()], vec!["/bin/sh".into()]];
+        cfg.settings.shell = vec!["no-such-shell".into(), "-l".into()];
+        cfg.settings.fallback_shells = vec![vec!["also-missing".into()], vec!["/bin/sh".into()]];
         cfg.spawner = Arc::new(RejectingSpawner {
             bad: "no-such-shell",
         });

@@ -1,0 +1,134 @@
+//! Running the server: [`run`] and [`run_with_shutdown`] start the router and
+//! the accept loop and wait for the router to end.
+
+use std::sync::Arc;
+use std::thread;
+
+use crossbeam_channel::{Receiver, unbounded};
+use jetty_platform::{Listener, shutdown_listener};
+
+use crate::latency::KeyStamps;
+use crate::listener;
+use crate::router::{self, Router, RouterEnd};
+use crate::{ServerConfig, ServerError};
+
+/// Serves clients on `listener` until the model says the server may exit (no
+/// live terminals and no clients, after at least one client attached), or
+/// until no client has reached it within `NO_CLIENT_EXIT` (its launch gave
+/// up or died) while it holds no terminals.
+///
+/// Once the router decides to exit, and before it closes any window, no
+/// window is welcomed any more, the accept loop is stopped and the listener
+/// is dropped (removing its socket file), so a new server can start on the
+/// same path while this one finishes. If the accept loop cannot be stopped,
+/// its thread is left running and the listener is kept open, its file left
+/// for the next `listen_at` to replace. Then every window is closed, the
+/// last save of Recently closed is waited for (at most [`STORE_WAIT`](crate::STORE_WAIT)) and
+/// remaining terminals are told to end. Every wait on the way is bounded.
+///
+/// # Errors
+/// [`ServerError::Thread`] if the accept or router thread cannot start;
+/// [`ServerError::RouterPanicked`] if the router panics with no terminal to
+/// blame (a panic blamed on a terminal ends only that terminal); everything
+/// is ended first, as on `shutdown`.
+pub fn run(listener: Listener, cfg: ServerConfig) -> Result<(), ServerError> {
+    run_with_shutdown(listener, cfg, crossbeam_channel::never())
+}
+
+/// Like [`run`], and a message on `shutdown` (the composition root sends one
+/// on `SIGTERM`) ends everything for a restart: the terminals' folders are
+/// noted, the workspace layouts are saved for the next server to restore
+/// (ADR-0034), every terminal ends without a Recently closed record, every
+/// window is told `WindowClosed`, and the server returns. A disconnected
+/// `shutdown` is ignored.
+///
+/// # Errors
+/// As [`run`].
+pub fn run_with_shutdown(
+    listener: Listener,
+    cfg: ServerConfig,
+    shutdown: Receiver<()>,
+) -> Result<(), ServerError> {
+    run_inner(listener, cfg, shutdown, shutdown_listener)
+}
+
+/// [`run_with_shutdown`], with the call that stops the accept loop given: a test
+/// injects its failure.
+fn run_inner(
+    listener: Listener,
+    cfg: ServerConfig,
+    shutdown: Receiver<()>,
+    stop_accepting: listener::ShutdownListener,
+) -> Result<(), ServerError> {
+    let waits = cfg.exit_waits;
+    let now = router::Moment::read();
+    let epoch = now.at;
+    let queue_budget = cfg.queue_budget;
+    let latency = Arc::new(KeyStamps::new(cfg.latency_trace));
+    let (tx, rx) = unbounded();
+    cfg.agent_events.bind(tx.clone());
+    // Built before the accept thread so a failed writer spawn leaks nothing.
+    let state = Router::new(cfg, now, rx, tx.clone(), shutdown, Arc::clone(&latency))?;
+    // The router stops it once it decides to exit; dropped with the router
+    // if that thread never starts.
+    let listening = listener::Listening::start(
+        listener,
+        tx,
+        epoch,
+        queue_budget,
+        latency,
+        stop_accepting,
+        waits.handshake,
+    )
+    .map_err(|source| ServerError::Thread {
+        what: "accept",
+        source,
+    })?;
+    thread::Builder::new()
+        .name("jetty-router".into())
+        .spawn(move || state.run(listening))
+        .map_err(|source| ServerError::Thread {
+            what: "router",
+            source,
+        })
+        .and_then(|h| match h.join() {
+            Ok(RouterEnd::Clean) => Ok(()),
+            // Ended after a panic no terminal could be blamed for, or a
+            // panic escaped the router's own containment.
+            Ok(RouterEnd::Panicked) | Err(_) => Err(ServerError::RouterPanicked),
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used)]
+
+    use super::*;
+    use crate::router::test_support::LIVENESS;
+
+    fn refuse_shutdown(_listener: &Listener) -> std::io::Result<()> {
+        Err(std::io::Error::other(
+            "injected: the listener cannot be shut down",
+        ))
+    }
+
+    /// The accept loop cannot be woken: the server still returns, without
+    /// joining the accept thread (still blocked in `accept`).
+    #[test]
+    fn the_server_returns_when_the_listener_cannot_be_stopped() {
+        let dir = tempfile::tempdir().expect("dir");
+        let listener = jetty_platform::listen_at(&dir.path().join("s.sock")).expect("listen");
+        let (shutdown_tx, shutdown) = crossbeam_channel::bounded(1);
+        let (done_tx, done) = crossbeam_channel::bounded(1);
+        thread::spawn(move || {
+            let cfg = router::test_support::config();
+            let r = run_inner(listener, cfg, shutdown, refuse_shutdown);
+            let _ = done_tx.send(r);
+        });
+        shutdown_tx.send(()).expect("signal shutdown");
+        let r = done
+            .recv_timeout(LIVENESS)
+            .expect("the server returned although its listener could not be stopped");
+        assert!(r.is_ok(), "{r:?}");
+    }
+}

@@ -60,7 +60,7 @@ use jetty_platform::{
     PlatformError, StateLock, config_path, connect_at, create_private_dir_all, listen_at,
     lock_server, lock_state, peer_is_us, runtime_dir, socket_path_in, state_dir,
 };
-use jetty_pty::PtySpawner;
+use jetty_pty::{EmulatorSettings, PtySpawner};
 use jetty_server::{
     HelperExit, HelperLauncher, LiveSettings, STORE_WAIT, ServerConfig, run_with_shutdown,
     shell_choice,
@@ -108,7 +108,7 @@ fn status_thresholds(s: &StatusSettings) -> StatusThresholds {
     }
 }
 
-/// What the router applies of `s` while the server runs.
+/// What the router applies of `s`, at start and on each reload.
 fn live_settings(s: &jetty_config::Settings) -> LiveSettings {
     let (shell, fallback_shells) = shell_choice(
         s.shell.clone(),
@@ -118,8 +118,10 @@ fn live_settings(s: &jetty_config::Settings) -> LiveSettings {
     LiveSettings {
         shell,
         fallback_shells,
-        scrollback: s.scrollback_lines,
-        kitty_keyboard: s.keyboard.kitty_protocol,
+        emulator: EmulatorSettings {
+            scrollback: s.scrollback_lines,
+            kitty_keyboard: s.keyboard.kitty_protocol,
+        },
         shell_integration: s.shell_integration.enabled,
         status: status_thresholds(&s.status),
         helper_wanted: s.notifications.enabled || s.tray.enabled,
@@ -860,11 +862,7 @@ fn serve(log: &ForegroundLog<'_>) -> anyhow::Result<()> {
     let loaded = jetty_config::load(&config_path(), &jetty_config::Settings::default());
     warn_settings_errors(&loaded.errors);
     let settings = loaded.settings;
-    let (shell, fallback_shells) = shell_choice(
-        settings.shell.clone(),
-        jetty_platform::login_shell(),
-        std::env::var("SHELL").ok(),
-    );
+    let at_start = live_settings(&settings);
     let dir = runtime_dir().context("runtime directory")?;
     // The lock comes first: bind and listen are separate steps, so a second
     // server starting at the same moment could otherwise take the socket.
@@ -914,28 +912,22 @@ fn serve(log: &ForegroundLog<'_>) -> anyhow::Result<()> {
     let _watcher = jetty_config::watch(&config_path(), settings.clone(), forward_reloads(live_tx))
         .inspect_err(|e| tracing::warn!(error = %e, "settings will not follow the file"))
         .ok();
-    tracing::info!(shell = ?shell, pid = std::process::id(), "server starting");
+    tracing::info!(shell = ?at_start.shell, pid = std::process::id(), "server starting");
     let mut cfg = ServerConfig::new(
         Box::new(JsonSessionStore::new(&state)),
         Arc::new(PtySpawner),
-        shell,
+        at_start,
     );
-    cfg.fallback_shells = fallback_shells;
-    cfg.scrollback = settings.scrollback_lines;
-    cfg.kitty_keyboard = settings.keyboard.kitty_protocol;
     cfg.layouts = Box::new(JsonLayoutStore::new(&state));
     cfg.integration_dir = integration_dir;
-    cfg.shell_integration = settings.shell_integration.enabled;
     cfg.host_name = jetty_platform::host_name();
     cfg.context = context;
-    cfg.status = status_thresholds(&settings.status);
     cfg.agents = agents;
     cfg.agent_events = agent_events;
     cfg.hook_socket = hook_socket;
     cfg.helper = tray_launcher(std::env::var("JETTY_TRAY").ok().as_deref());
     cfg.latency_trace = latency_trace;
     cfg.live = live;
-    cfg.helper_wanted = settings.notifications.enabled || settings.tray.enabled;
     run_with_shutdown(listener, cfg, shutdown).context("server")?;
     tracing::info!("server stopped");
     Ok(())
@@ -987,8 +979,8 @@ mod tests {
         assert_eq!(live.shell, vec!["/bin/zsh".to_owned(), "-l".to_owned()]);
         assert!(!live.fallback_shells.contains(&live.shell));
         assert!(live.fallback_shells.contains(&vec!["/bin/sh".to_owned()]));
-        assert_eq!(live.scrollback, 321);
-        assert!(!live.kitty_keyboard);
+        assert_eq!(live.emulator.scrollback, 321);
+        assert!(!live.emulator.kitty_keyboard);
         assert!(!live.shell_integration);
         assert_eq!(live.status, status_thresholds(&s.status));
         assert_eq!(live.status.long_running, Duration::from_secs(3));
@@ -1013,7 +1005,7 @@ mod tests {
         std::fs::write(&path, "shell = []\nscrollback_lines = 99\n").expect("write");
         on_change(jetty_config::load(&path, &running));
         let live = rx.try_recv().expect("a reload with an error still applies");
-        assert_eq!(live.scrollback, 99, "the good key applies");
+        assert_eq!(live.emulator.scrollback, 99, "the good key applies");
         assert_eq!(
             live.shell,
             vec!["/bin/zsh".to_owned()],
@@ -1023,7 +1015,7 @@ mod tests {
         std::fs::write(&path, "scrollback_lines = \n").expect("write");
         on_change(jetty_config::load(&path, &running));
         let live = rx.try_recv().expect("a reload");
-        assert_eq!(live.scrollback, running.scrollback_lines);
+        assert_eq!(live.emulator.scrollback, running.scrollback_lines);
         assert_eq!(live.shell, vec!["/bin/zsh".to_owned()]);
     }
 

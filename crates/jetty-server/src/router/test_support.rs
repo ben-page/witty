@@ -20,7 +20,7 @@ use jetty_term::TermState;
 use super::{Moment, Router, RouterMsg, Wake};
 use crate::client::{ClientLink, Hangup, Inbox, Outgoing, outbox};
 use crate::damage::ClientDamage;
-use crate::{QueueBudget, ServerConfig};
+use crate::{LiveSettings, QueueBudget, ServerConfig};
 
 /// Bounds a unit test's own wait, so a hang fails instead of stalling.
 pub(crate) const LIVENESS: Duration = Duration::from_secs(20);
@@ -95,8 +95,8 @@ impl TerminalIo for KillCounting {
 /// integration, a small selection limit and a one-second re-run wait.
 pub(crate) fn config() -> ServerConfig {
     let mut cfg = ServerConfig::for_tests();
-    cfg.scrollback = 10;
-    cfg.shell_integration = false;
+    cfg.settings.emulator.scrollback = 10;
+    cfg.settings.shell_integration = false;
     cfg.selection_limit = 1024;
     cfg.intervals.rerun_prompt = Duration::from_secs(1);
     cfg
@@ -366,6 +366,17 @@ impl RouterHarness {
         self.cuts
             .get(&WindowId::from(w))
             .map_or(0, |c| c.load(Ordering::SeqCst))
+    }
+
+    /// The settings file changed to `s`: one turn at `now`, as the loop's
+    /// wake for a reload runs it.
+    pub(crate) fn reload(&mut self, s: LiveSettings, now: Moment) {
+        self.turn(Wake::Live(s), now);
+    }
+
+    /// Every spec the router started a terminal with, in order.
+    pub(crate) fn specs(&self) -> Vec<(TerminalId, SpawnSpec)> {
+        self.scripts.specs()
     }
 
     /// The script of terminal `t`, which the router started.

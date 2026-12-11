@@ -628,7 +628,7 @@ fn client_that_stops_reading_is_dropped_not_buffered() {
     // A small queue budget (64 messages), so a short flood of queries crosses
     // it; the production budget has its own unit test.
     let (server, spawner) = TestServer::scripted_with(|c| {
-        c.scrollback = LINES as usize + 100;
+        c.settings.emulator.scrollback = LINES as usize + 100;
         c.queue_budget.msgs = 64;
     });
 

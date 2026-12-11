@@ -98,7 +98,7 @@ pub fn bash_server(tweak: impl FnOnce(&mut ServerConfig)) -> (TempDir, TempDir, 
     let path = home.path().to_path_buf();
     let server = TestServer::start_with_config(move |cfg| {
         cfg.spawner = Arc::new(HomeSpawner { home: path });
-        cfg.shell = vec!["bash".into()];
+        cfg.settings.shell = vec!["bash".into()];
         cfg.integration_dir = Some(dir);
         tweak(cfg);
     });

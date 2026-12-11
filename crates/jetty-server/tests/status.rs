@@ -105,7 +105,8 @@ fn closing_a_needs_you_terminal_updates_every_windows_count() {
 
 #[test]
 fn capability_query_is_answered_in_band() {
-    let (_scripts, _home, server) = bash_server(|c| c.shell = vec!["bash".into(), "--norc".into()]);
+    let (_scripts, _home, server) =
+        bash_server(|c| c.settings.shell = vec!["bash".into(), "--norc".into()]);
     let (mut c, t) = attach(&server);
     c.type_str(
         t,
@@ -148,7 +149,8 @@ fn program_notification_reaches_its_window_once_per_event() {
 
 #[test]
 fn long_command_marks_reach_working_then_done() {
-    let (_scripts, _home, server) = bash_server(|c| c.status.long_running = Duration::from_secs(1));
+    let (_scripts, _home, server) =
+        bash_server(|c| c.settings.status.long_running = Duration::from_secs(1));
     let (mut c, t) = attach(&server);
     c.type_str(t, "sleep 2\r");
     c.wait_workspace(|w| w.tabs[0].status == StatusView::Working);
