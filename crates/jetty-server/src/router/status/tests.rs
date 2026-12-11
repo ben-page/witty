@@ -1,0 +1,121 @@
+//! The router's status glue, through the router: the needs-you count and
+//! the poll.
+
+use std::time::Duration;
+
+use jetty_core::{
+    ReportState, Status, StatusInput, StatusReport, TerminalId, UnixSeconds, WindowId, WorkspaceId,
+};
+use jetty_protocol::AttentionView;
+
+use crate::router::Router;
+use crate::router::test_support::{RouterHarness, router};
+
+/// A router whose window `w` holds a workspace with `n` terminals (one
+/// per tab), each registered on the status board.
+fn router_with_terminals(n: usize) -> (Router, WorkspaceId, Vec<TerminalId>) {
+    let mut r = router();
+    let (ws, _) = r.model.attach_window(WindowId::from(1)).unwrap();
+    for _ in 1..n {
+        let _ = r.model.new_tab(ws, None);
+    }
+    let ts = r.model.workspace(ws).expect("workspace").terminals();
+    assert_eq!(ts.len(), n);
+    for t in &ts {
+        r.status.register(*t, Duration::ZERO);
+    }
+    (r, ws, ts)
+}
+
+#[test]
+fn needs_you_count_follows_status_attention_and_closing() {
+    let (mut r, _, ts) = router_with_terminals(2);
+    assert_eq!(r.needs_you_count(), 0);
+    for t in &ts {
+        r.status_input(*t, report(ReportState::Blocked));
+    }
+    assert_eq!(r.needs_you_count(), 2);
+    // Muted: no longer counted.
+    r.set_attention(ts[0], AttentionView::Muted);
+    assert_eq!(r.needs_you_count(), 1);
+    // Watched still counts.
+    r.set_attention(ts[0], AttentionView::Watched);
+    assert_eq!(r.needs_you_count(), 2);
+    r.set_attention(ts[0], AttentionView::Muted);
+    // Closed: gone from the count.
+    let fx = r.model.close_terminal(ts[1], UnixSeconds(0));
+    r.apply(fx);
+    assert_eq!(r.needs_you_count(), 0);
+}
+
+#[test]
+fn needs_you_count_spans_workspaces_so_a_move_keeps_it() {
+    let (mut r, ws1, ts) = router_with_terminals(2);
+    let (ws2, _) = r.model.attach_window(WindowId::from(2)).unwrap();
+    r.status_input(ts[0], report(ReportState::Blocked));
+    assert_eq!(r.needs_you_count(), 1);
+    let tab = r.model.workspace(ws1).expect("ws1").tabs[0].id;
+    let _ = r
+        .model
+        .move_tab_to_workspace(ws1, tab, ws2, None, UnixSeconds(0));
+    assert!(
+        r.model
+            .workspace(ws2)
+            .expect("ws2")
+            .terminals()
+            .contains(&ts[0]),
+        "the terminal moved"
+    );
+    assert_eq!(r.needs_you_count(), 1, "counted once, in either workspace");
+}
+
+fn report(state: ReportState) -> StatusInput {
+    StatusInput::Report(StatusReport {
+        state,
+        id: None,
+        app: None,
+        title: None,
+        msg: None,
+    })
+}
+
+/// A program reports Working, then exits: the shell is back in front.
+/// The poll that first sees the shell drops Working, and a turn before
+/// that poll, however late, does not (moved from `tests/status.rs`,
+/// where it waited for real polls on a real shell).
+#[test]
+fn program_exit_drops_working() {
+    let mut h = RouterHarness::new(crate::router::test_support::config());
+    h.attach(1, jetty_protocol::AttachTo::Default);
+    let t = h.r.connections.terms_of(WindowId::from(1))[0];
+    let poll = h.r.intervals.busy_poll;
+    let ms = |d: Duration| u64::try_from(d.as_millis()).expect("a poll in range");
+    let shell = h.r.terminals.get(t).expect("its terminal").shell_pid();
+    let program = h.terminal(t);
+    program.set_foreground(Some(shell + 1));
+    program.output(b"\x1b]7501;state=working\x1b\\");
+    h.tick(RouterHarness::at(ms(poll)));
+    assert_eq!(
+        h.r.status.status(t),
+        Status::Working,
+        "the program's report"
+    );
+
+    // The program exits just after that poll: the next one is due a
+    // whole interval later.
+    program.set_foreground(Some(shell));
+    h.tick(RouterHarness::at(ms(2 * poll) - 1));
+    assert_eq!(
+        h.r.status.status(t),
+        Status::Working,
+        "dropped before the poll saw the shell"
+    );
+    let _ = h.sent(1);
+    h.tick(RouterHarness::at(ms(2 * poll)));
+    assert_eq!(h.r.status.status(t), Status::Idle, "the poll saw the shell");
+    let idle = h.sent(1).iter().any(|m| {
+        matches!(m, jetty_protocol::ServerMsg::Workspace(v)
+            if v.tabs[0].status == jetty_protocol::StatusView::Idle)
+    });
+    assert!(idle, "the window was not sent the Idle tab");
+}
