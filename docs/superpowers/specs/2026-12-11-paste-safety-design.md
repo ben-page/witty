@@ -119,7 +119,8 @@ buttons.
   - C0 and DEL show in caret notation (`^[`).
   - C1 shows as `<U+009B>`.
   - The preview is cut to its first 200 lines or 16 KiB, whichever comes first, followed by a line
-    `… N more lines` (or `… N more KiB` when the cut falls mid-line).
+    `… N more lines` (`… 1 more line` for one, or `… N more KiB` when the cut falls mid-line). When all that is left
+    is a final line break, there is no such line.
 
   The re-run dialog's `visible_controls` is extended or a sibling is added. Its existing callers keep their current
   output.
@@ -131,6 +132,10 @@ buttons.
 - **On Paste,** the held text is sent as `ClientMsg::Paste` or `ClientMsg::PasteRaw` to the terminal that was the
   target when the paste was asked for, and that terminal returns to its live screen. If the terminal has closed
   meanwhile, the server's existing handling of an unknown terminal applies.
+- **On Paste, the check runs again** on the held text (not trimmed again), with the terminal's paste mode and the
+  `[paste]` settings as they are now, the mode looked up where the paste came from (the window or the Overview's
+  preview); a reason the question did not show rebuilds the question in place, keeps the dialog open and sends
+  nothing, so a program that turned bracketed paste off meanwhile cannot run the lines unwarned.
 - **On Cancel,** nothing is sent.
 - **When another dialog is open,** the new one cannot open (`open_dialog` refuses). The paste is then not sent, and the
   notice `Not pasted: another dialog is open.` shows.
@@ -183,15 +188,18 @@ buttons.
   exposes it as `Terminal::encode_paste_raw`.
 - **Bracketing.** With bracketed paste on, the body is wrapped in `ESC [200~` … `ESC [201~`, even when it is empty,
   as `encode` does.
-- **The body.** The body is the text's bytes unchanged, with one exception: every occurrence of `ESC [200~` and
-  `ESC [201~` is removed, with bracketed paste on or off.
-- **The invariant.** The body never contains either marker, including one that a removal rebuilds, for example
+- **The body.** The body is the text's bytes unchanged, with one exception: every occurrence of four markers is
+  removed, with bracketed paste on or off. The markers are `ESC [200~`, `ESC [201~` and their C1 forms
+  `U+009B 200~`, `U+009B 201~` (U+009B is UTF-8 `c2 9b`), exactly these byte forms. A parameter variant such as
+  `ESC [0201~` is not recognised; it still needs an ESC or a U+009B, which the dialog names first.
+- **The invariant.** The body never contains a marker, including one that a removal rebuilds, for example
   `ESC [20` + `ESC [201~` + `0~`. Removal repeats until none is left. This is the paste-jacking guard: the clipboard
   cannot end the bracket.
 - **What stays literal.** Line breaks are kept as they are, not turned into CR. C1 stays as its UTF-8 bytes.
-- **Tests.** An exhaustive test over a small alphabet (`ESC`, `[`, `2`, `0`, `1`, `~`, `a`), every string up to
-  length 10, checks the invariant, and checks that the body equals the input when the input holds no marker. There is
-  no proptest dependency in the workspace, and none is added.
+- **Tests.** An exhaustive test over the 7-bit alphabet (`ESC`, `[`, `2`, `0`, `1`, `~`, `a`), every string up to
+  length 8, checks the invariant, and checks that the body equals the input when the input holds no marker. A seeded
+  test of 200 000 strings of length 12 to 40, built from marker fragments of both forms, checks the body against an
+  oracle that removes markers until none is left. There is no proptest dependency in the workspace, and none is added.
 
 ## Left to the builder
 
