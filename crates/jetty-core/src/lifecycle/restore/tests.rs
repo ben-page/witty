@@ -435,6 +435,35 @@ fn new_ids_start_after_the_largest_adopted_id() {
     assert!(spawned(&fx).iter().all(|t| t.get() > 40));
 }
 
+/// A fresh shell's id never equals any saved leaf's id: if this server crashes before it saves its own layout, the
+/// next takes the fresh shell over by its id and would put it in the leaf the saved layout names by that id.
+#[test]
+fn new_ids_start_after_the_largest_saved_id() {
+    let saved = SavedLayout {
+        workspaces: vec![SavedWorkspace {
+            scratch: Some(adopted_leaf(6, "/s")),
+            ..workspace(
+                "w",
+                vec![
+                    tab(SavedPane::Leaf(adopted_leaf(1, "/a"))),
+                    tab(SavedPane::Split {
+                        dir: SplitDir::Right,
+                        ratio: 0.5,
+                        a: Box::new(SavedPane::Leaf(adopted_leaf(2, "/b"))),
+                        b: Box::new(SavedPane::Leaf(adopted_leaf(3, "/c"))),
+                    }),
+                ],
+            )
+        }],
+    };
+    let mut r = Model::new(vec![]);
+    // Nothing is taken over: every leaf is a fresh shell.
+    let fx = r.restore(saved, &[], &no_resume, UnixSeconds(5));
+    let fresh = spawned(&fx);
+    assert_eq!(fresh.len(), 4);
+    assert!(fresh.iter().all(|t| t.get() > 6), "{fresh:?}");
+}
+
 #[test]
 fn an_adopted_id_already_live_is_not_taken_twice() {
     let mut r = Model::new(vec![]);

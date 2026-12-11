@@ -106,8 +106,9 @@ impl Model {
     /// ([`Effect::AdoptTerminal`]). Those no restored leaf names come back first in the detached list, so after the
     /// saved ones, in a new workspace named "Recovered" with one tab each (or a generated name, if that one is
     /// taken). An id already live, 0, or at or past the id limit is not taken over. Every id issued from now on is
-    /// past the largest adopted one. A saved leaf whose id is not adopted is a fresh shell under a new id: its old id
-    /// names no live program and is never reused.
+    /// past the largest adopted one and the largest saved one. A saved leaf whose id is not adopted is a fresh shell
+    /// under a new id, never one a leaf of `saved` names: until this server saves its own layout, a crash makes
+    /// `saved` the layout the next server places the terminals it takes over by.
     pub fn restore(
         &mut self,
         saved: SavedLayout,
@@ -121,8 +122,23 @@ impl Model {
                 .copied()
                 .filter(|t| (1..ID_LIMIT).contains(&t.get()) && !self.terminals.contains_key(t))
                 .collect();
-            // Before any id is issued, so none collides with a terminal taken over.
-            if let Some(last) = adopting.last() {
+            // Before any id is issued, so none collides with a terminal taken over, nor with any saved leaf's id:
+            // until this server saves its own layout, a crash leaves `saved` the layout the next server places
+            // the terminals by, and a fresh shell under another leaf's saved id would land in that leaf.
+            let last_saved = saved
+                .workspaces
+                .iter()
+                .flat_map(|w| {
+                    w.tabs
+                        .iter()
+                        .flat_map(|t| t.tree.terminals())
+                        .chain(w.scratch.as_ref())
+                })
+                .filter_map(|t| t.id)
+                // A damaged id, as a loaded record's, is not one to skip past.
+                .filter(|t| t.get() < ID_LIMIT)
+                .max();
+            if let Some(last) = adopting.last().copied().max(last_saved) {
                 self.ids.skip_past(last.get());
             }
             let mut r = Restoring {
