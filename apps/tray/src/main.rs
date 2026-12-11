@@ -14,8 +14,8 @@
 //! Log level: `JETTY_LOG` (`error`, `warn`, `info`, `debug`, `trace`; default `warn`), to stderr.
 
 use std::io::Cursor;
-use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::path::PathBuf;
+use std::process::ExitCode;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -23,6 +23,8 @@ use anyhow::Context;
 use crossbeam_channel::{Sender, bounded, never, unbounded};
 use jetty_config::{NotificationSettings, SettingChange, Settings};
 use jetty_dbus::{AppIdentity, Connection, Notifications};
+use jetty_platform::ActivationToken;
+use jetty_platform::launch::{self, LaunchTarget};
 use jetty_protocol::{OverviewRequest, OverviewView};
 use jetty_tray::{
     ConfigWriter, Ended, FileHints, FileShown, Hints, Inputs, Launch, Launcher, MaybeRecording,
@@ -30,8 +32,6 @@ use jetty_tray::{
     SniTray, Starter, TrayError, TrayEvent, TrayService, check_services, connect_tray, tray_model,
 };
 
-/// The window program: a sibling of this executable.
-const CLIENT_PROGRAM: &str = "jetty";
 /// How long after start the desktop services are checked (a panel or notification daemon started with the
 /// session may come up after the helper).
 const CHECK_DELAY: Duration = Duration::from_secs(3);
@@ -110,68 +110,42 @@ fn icon_pixmaps() -> Vec<(u32, Vec<u8>)> {
         .collect()
 }
 
-/// `jetty` next to this executable if it is there, else from `PATH`.
-fn client_binary() -> PathBuf {
-    std::env::current_exe()
-        .ok()
-        .map(|p| p.with_file_name(CLIENT_PROGRAM))
-        .filter(|p| p.exists())
-        .unwrap_or_else(|| PathBuf::from(CLIENT_PROGRAM))
+/// `what` as the client's command line says it; `None` for a workspace id 0, which no server issues and the client
+/// refuses.
+fn launch_target(what: &Launch) -> Option<LaunchTarget> {
+    Some(match what {
+        Launch::AttachWorkspace(ws) => LaunchTarget::Workspace((ws.0 != 0).then_some(ws.0)?),
+        Launch::NewWorkspace => LaunchTarget::NewWorkspace {
+            cwd_from: None,
+            profile: None,
+            name: None,
+        },
+        Launch::Overview(request) => LaunchTarget::Overview {
+            confirm_quit_all: *request == OverviewRequest::ConfirmQuitAll,
+        },
+    })
 }
 
-/// The command that opens a window on `what`: `exe` with `--attach-workspace ID`, `--new-workspace` or
-/// `--overview [--confirm-quit-all]`, stdin closed, and the activation token in `XDG_ACTIVATION_TOKEN` (Wayland)
-/// and `DESKTOP_STARTUP_ID` (X11). With no token, or one the protocol's rule refuses, both are removed, so the
-/// window never reuses one this process was started with (as `window_command` in `apps/client` does).
-fn launch_command(exe: &Path, what: &Launch, token: Option<&str>) -> Command {
-    const TOKEN_VARS: [&str; 2] = ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"];
-    let mut cmd = Command::new(exe);
-    match what {
-        Launch::AttachWorkspace(ws) => {
-            cmd.arg("--attach-workspace").arg(ws.0.to_string());
-        }
-        Launch::NewWorkspace => {
-            cmd.arg("--new-workspace");
-        }
-        Launch::Overview(request) => {
-            cmd.arg("--overview");
-            if *request == OverviewRequest::ConfirmQuitAll {
-                cmd.arg("--confirm-quit-all");
-            }
-        }
-    }
-    cmd.stdin(Stdio::null());
-    // Checked again here, whatever the caller did: an invalid token never reaches a child's environment.
-    let token = token.filter(|t| jetty_protocol::valid_activation_token(t));
-    for var in TOKEN_VARS {
-        match token {
-            Some(t) => cmd.env(var, t),
-            None => cmd.env_remove(var),
-        };
-    }
-    cmd
-}
-
-/// Starts windows as `jetty` processes; a detached thread reaps each, so none lingers as a zombie.
+/// Starts windows as `jetty` processes (the sibling of this executable, else from `PATH`) with the activation token,
+/// if it is a valid one; a detached thread reaps each, so none lingers as a zombie.
 struct ProcessLauncher {
     exe: PathBuf,
 }
 
 impl Launcher for ProcessLauncher {
     fn launch(&self, what: Launch, token: Option<String>) -> std::io::Result<()> {
-        let mut child = launch_command(&self.exe, &what, token.as_deref()).spawn()?;
-        let waiter = thread::Builder::new()
-            .name("jetty-tray-reap".into())
-            .spawn(move || {
-                if let Err(e) = child.wait() {
-                    tracing::warn!(error = %e, "could not wait for a window process");
-                }
-            });
-        if let Err(e) = waiter {
-            // The window opened; only its exit status goes unreaped.
-            tracing::warn!(error = %e, "could not start the thread that waits for a window");
-        }
-        Ok(())
+        let target = launch_target(&what).ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "no window opens on workspace 0",
+            )
+        })?;
+        // Checked here, whatever the caller did: an invalid token never reaches a child's environment.
+        let token = token.as_deref().and_then(ActivationToken::new);
+        launch::spawn_reaped(
+            launch::command(&self.exe, &target, token.as_ref()),
+            "jetty-tray-reap",
+        )
     }
 }
 
@@ -404,7 +378,7 @@ fn main() -> anyhow::Result<ExitCode> {
         notifier,
         icon,
         ProcessLauncher {
-            exe: client_binary(),
+            exe: launch::sibling_binary(launch::CLIENT_PROGRAM),
         },
         FileConfigWriter {
             path: config_path.clone(),
@@ -465,26 +439,6 @@ mod tests {
         assert_ne!(process_key(reused.pid), Some(reused));
     }
 
-    fn args(cmd: &Command) -> Vec<String> {
-        cmd.get_args()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect()
-    }
-
-    fn envs(cmd: &Command) -> Vec<(String, Option<String>)> {
-        let mut v: Vec<_> = cmd
-            .get_envs()
-            .map(|(k, v)| {
-                (
-                    k.to_string_lossy().into_owned(),
-                    v.map(|v| v.to_string_lossy().into_owned()),
-                )
-            })
-            .collect();
-        v.sort();
-        v
-    }
-
     #[test]
     fn the_identity_is_jettys() {
         assert_eq!(
@@ -524,45 +478,32 @@ mod tests {
     }
 
     #[test]
-    fn overview_launch_args() {
-        let exe = Path::new("/opt/jetty/jetty");
-        let quit = launch_command(
-            exe,
-            &Launch::Overview(OverviewRequest::ConfirmQuitAll),
-            Some("t"),
-        );
-        assert_eq!(quit.get_program(), exe);
-        assert_eq!(args(&quit), ["--overview", "--confirm-quit-all"]);
-        let show = launch_command(exe, &Launch::Overview(OverviewRequest::Show), None);
-        assert_eq!(args(&show), ["--overview"]);
-    }
-
-    #[test]
-    fn window_launch_args_and_token() {
-        let exe = Path::new("jetty");
-        let attach = launch_command(
-            exe,
-            &Launch::AttachWorkspace(WorkspaceId::from(7)),
-            Some("tok-1"),
-        );
-        assert_eq!(args(&attach), ["--attach-workspace", "7"]);
-        let set = |v: &str| Some(v.to_owned());
+    fn launches_map_to_launch_targets() {
         assert_eq!(
-            envs(&attach),
-            [
-                ("DESKTOP_STARTUP_ID".to_owned(), set("tok-1")),
-                ("XDG_ACTIVATION_TOKEN".to_owned(), set("tok-1")),
-            ]
+            launch_target(&Launch::AttachWorkspace(WorkspaceId::from(7))),
+            Some(LaunchTarget::Workspace(7))
         );
-        let new = launch_command(exe, &Launch::NewWorkspace, None);
-        assert_eq!(args(&new), ["--new-workspace"]);
         assert_eq!(
-            envs(&new),
-            [
-                ("DESKTOP_STARTUP_ID".to_owned(), None),
-                ("XDG_ACTIVATION_TOKEN".to_owned(), None),
-            ],
-            "an inherited token is never passed on"
+            launch_target(&Launch::NewWorkspace),
+            Some(LaunchTarget::NewWorkspace {
+                cwd_from: None,
+                profile: None,
+                name: None,
+            })
+        );
+        for (request, confirm_quit_all) in [
+            (OverviewRequest::Show, false),
+            (OverviewRequest::ConfirmQuitAll, true),
+        ] {
+            assert_eq!(
+                launch_target(&Launch::Overview(request)),
+                Some(LaunchTarget::Overview { confirm_quit_all })
+            );
+        }
+        // Id 0 is no workspace: the client refuses it, so it is never produced.
+        assert_eq!(
+            launch_target(&Launch::AttachWorkspace(WorkspaceId::from(0))),
+            None
         );
     }
 
@@ -582,24 +523,6 @@ mod tests {
                 "{size} px: opaque at its centre (alpha last; the tray converts to the item's order)"
             );
         }
-    }
-
-    #[test]
-    fn an_invalid_token_never_reaches_a_window() {
-        for bad in ["a b", "tok\n", "caf\u{e9}"] {
-            let cmd = launch_command(Path::new("jetty"), &Launch::NewWorkspace, Some(bad));
-            assert_eq!(
-                envs(&cmd),
-                [
-                    ("DESKTOP_STARTUP_ID".to_owned(), None),
-                    ("XDG_ACTIVATION_TOKEN".to_owned(), None),
-                ],
-                "{bad:?}"
-            );
-        }
-        let long = "t".repeat(jetty_protocol::MAX_ACTIVATION_TOKEN + 1);
-        let cmd = launch_command(Path::new("jetty"), &Launch::NewWorkspace, Some(&long));
-        assert!(envs(&cmd).iter().all(|(_, v)| v.is_none()));
     }
 
     #[test]

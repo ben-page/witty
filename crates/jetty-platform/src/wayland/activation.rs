@@ -15,13 +15,7 @@ use wayland_protocols::xdg::activation::v1::client::xdg_activation_token_v1::{
 use wayland_protocols::xdg::activation::v1::client::xdg_activation_v1::XdgActivationV1;
 
 use super::{State, WaylandSession};
-use crate::PlatformError;
-
-/// The longest activation token, in bytes, that [`WaylandSession`] passes on or accepts: the wire protocol's cap
-/// (`jetty_protocol::MAX_ACTIVATION_TOKEN`, checked by `jetty_protocol::valid_activation_token`). jetty-platform
-/// does not depend on jetty-protocol (standards §1.2), so the rule is repeated here; a jetty-ui test pins the two
-/// together (a `jetty-tray` test does the same for the copy in jetty-dbus).
-pub const MAX_ACTIVATION_TOKEN: usize = 256;
+use crate::{PlatformError, token};
 
 impl WaylandSession {
     /// Whether the compositor offers `xdg_activation_v1`, so tokens and activation work. Without it
@@ -86,7 +80,10 @@ impl WaylandSession {
         display: &impl HasDisplayHandle,
         token: &str,
     ) -> Result<(), PlatformError> {
-        check_token(token)?;
+        // The activation token rule, defined once: `ActivationToken`'s.
+        if !token::valid(token) {
+            return Err(PlatformError::InvalidActivationToken);
+        }
         let not_live = || PlatformError::Wayland {
             context: "activate",
             message: "the display handle is not this window's Wayland display".to_owned(),
@@ -108,19 +105,6 @@ impl WaylandSession {
         }
         activation.activate(token.to_owned(), &state.surface);
         session.flush("activate")
-    }
-}
-
-/// The activation token rule: non-empty, at most [`MAX_ACTIVATION_TOKEN`] bytes, every byte printable, non-space
-/// ASCII (`0x21..=0x7e`). The protocol allows an absent token, never an empty one we would send.
-fn check_token(token: &str) -> Result<(), PlatformError> {
-    let valid = !token.is_empty()
-        && token.len() <= MAX_ACTIVATION_TOKEN
-        && token.bytes().all(|b| b.is_ascii_graphic());
-    if valid {
-        Ok(())
-    } else {
-        Err(PlatformError::InvalidActivationToken)
     }
 }
 
@@ -154,37 +138,7 @@ impl Dispatch<XdgActivationTokenV1, ()> for State {
             state.pending = None;
             token.destroy();
             // Tokens are checked before any use: one that breaks the rule is dropped, never handed on.
-            state.token = check_token(&value).is_ok().then_some(value);
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn check_token_applies_the_protocol_rule() {
-        let longest = "a".repeat(256);
-        for good in ["x", "kwin-12345_abc.DEF~!", longest.as_str()] {
-            assert!(check_token(good).is_ok(), "{good:?} is a valid token");
-        }
-        let too_long = "a".repeat(257);
-        for bad in [
-            "",
-            " ",
-            "has space",
-            "tab\there",
-            "new\nline",
-            "nul\0",
-            "\u{7f}",
-            "caf\u{e9}",
-            too_long.as_str(),
-        ] {
-            assert!(
-                matches!(check_token(bad), Err(PlatformError::InvalidActivationToken)),
-                "{bad:?} is refused"
-            );
+            state.token = token::valid(&value).then_some(value);
         }
     }
 }

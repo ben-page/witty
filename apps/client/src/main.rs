@@ -67,13 +67,14 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread;
 use std::time::Duration;
 
 use anyhow::{Context, anyhow, bail};
 use jetty_config::Action;
 use jetty_core::{ClientState, ClientStateStore};
 use jetty_persist::JsonClientStateStore;
+use jetty_platform::ActivationToken;
+use jetty_platform::launch::{self, LaunchTarget};
 use jetty_protocol::{AttachTo, ClientEnv, OverviewRequest, WireName, WireText, WireToken};
 use jetty_ui::{
     AppOptions, ClientApp, GpuPower, Handoff, OpenWindow, PreConnected, ProfileSource, Screenshot,
@@ -158,16 +159,18 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> anyhow::Result<Args> {
                 args.grid = Some(parse_grid(&spec)?);
             }
             "--maximized" => args.maximized = true,
-            "--attach-workspace" => {
+            launch::FLAG_ATTACH_WORKSPACE => {
                 attach_workspace = Some(parse_id(&arg, "ID", it.next())?);
             }
-            "--new-workspace" => new_workspace = true,
-            "--cwd-from" => cwd_from = Some(parse_id(&arg, "TERMINAL", it.next())?),
-            "--profile" => profile = Some(it.next().context("--profile needs NAME")?),
+            launch::FLAG_NEW_WORKSPACE => new_workspace = true,
+            launch::FLAG_CWD_FROM => cwd_from = Some(parse_id(&arg, "TERMINAL", it.next())?),
+            launch::FLAG_PROFILE => profile = Some(it.next().context("--profile needs NAME")?),
             // Display text: cut on a character boundary, as the window cut it.
-            "--name" => name = Some(WireName::cut(it.next().context("--name needs NAME")?)),
-            "--overview" => overview = true,
-            "--confirm-quit-all" => confirm_quit_all = true,
+            launch::FLAG_NAME => {
+                name = Some(WireName::cut(it.next().context("--name needs NAME")?));
+            }
+            launch::FLAG_OVERVIEW => overview = true,
+            launch::FLAG_CONFIRM_QUIT_ALL => confirm_quit_all = true,
             "-h" | "--help" => args.help = true,
             other => bail!("unknown argument {other:?}\n{USAGE}"),
         }
@@ -353,15 +356,6 @@ fn init_tracing(latency_trace: bool) {
         .init();
 }
 
-/// `jetty-server` next to this executable if it is there, else from `PATH`.
-fn server_binary() -> PathBuf {
-    std::env::current_exe()
-        .ok()
-        .map(|p| p.with_file_name("jetty-server"))
-        .filter(|p| p.exists())
-        .unwrap_or_else(|| PathBuf::from("jetty-server"))
-}
-
 /// Most bytes of `jetty-server`'s stderr that a failed start reports.
 const START_ERROR_MAX: usize = 512;
 
@@ -370,7 +364,8 @@ const START_ERROR_MAX: usize = 512;
 /// A server that did not start fails with what `jetty-server` said on stderr
 /// ([`start_error_text`]), so the window can say why (#344).
 fn start_server(foreground: bool) -> io::Result<()> {
-    let exe = server_binary();
+    // `jetty-server` next to this executable if it is there, else from `PATH`.
+    let exe = launch::sibling_binary(launch::SERVER_PROGRAM);
     if foreground {
         // Debug only: the child is not waited for while the window is open.
         Command::new(&exe)
@@ -410,71 +405,45 @@ fn start_error_text(stderr: &str) -> Option<String> {
     Some(format!("{}{CUT}", text[..end].trim_end()))
 }
 
-/// The command that opens a window on `launch`'s target: this executable
-/// with `--attach-workspace ID` (a detached workspace), `--new-workspace`
-/// and, if known, `--cwd-from TERMINAL`, `--profile NAME` and `--name NAME`
-/// (New Window, New Workspace in window mode), or `--overview` (and
-/// `--confirm-quit-all`, as the tray starts it), stdin closed, and the
-/// activation token (Wayland's `XDG_ACTIVATION_TOKEN`, X11's
-/// `DESKTOP_STARTUP_ID`) so the new window gets focus. With no token both are
-/// removed, so the child never reuses one this process was started with.
-fn window_command(exe: &Path, launch: &WindowLaunch) -> Command {
-    const TOKEN_VARS: [&str; 2] = ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"];
-    let mut cmd = Command::new(exe);
-    match &launch.target {
-        WindowTarget::Workspace(ws) => {
-            cmd.arg("--attach-workspace").arg(ws.0.to_string());
-        }
+/// `target` as the client's command line says it; `None` for an id 0, which no server issues and the parser
+/// refuses.
+fn launch_target(target: &WindowTarget) -> Option<LaunchTarget> {
+    let id = |raw: u64| (raw != 0).then_some(raw);
+    Some(match target {
+        WindowTarget::Workspace(ws) => LaunchTarget::Workspace(id(ws.0)?),
         WindowTarget::NewWorkspace {
             cwd_from,
             profile,
             name,
-        } => {
-            cmd.arg("--new-workspace");
-            if let Some(t) = cwd_from {
-                cmd.arg("--cwd-from").arg(t.0.to_string());
-            }
-            if let Some(profile) = profile {
-                cmd.arg("--profile").arg(profile);
-            }
-            if let Some(name) = name {
-                cmd.arg("--name").arg(name.as_str());
-            }
-        }
-        WindowTarget::Overview { request } => {
-            cmd.arg("--overview");
-            if *request == OverviewRequest::ConfirmQuitAll {
-                cmd.arg("--confirm-quit-all");
-            }
-        }
-    }
-    cmd.stdin(Stdio::null());
-    for var in TOKEN_VARS {
-        match &launch.activation_token {
-            Some(token) => cmd.env(var, token),
-            None => cmd.env_remove(var),
-        };
-    }
-    cmd
+        } => LaunchTarget::NewWorkspace {
+            cwd_from: match cwd_from {
+                Some(t) => Some(id(t.0)?),
+                None => None,
+            },
+            profile: profile.clone(),
+            name: name.as_ref().map(|n| n.as_str().to_owned()),
+        },
+        WindowTarget::Overview { request } => LaunchTarget::Overview {
+            confirm_quit_all: *request == OverviewRequest::ConfirmQuitAll,
+        },
+    })
 }
 
-/// Opens a window on `launch`'s target as a new client process. A
-/// detached thread waits for the child, so it never lingers as a zombie.
+/// Opens a window on `launch`'s target as a new client process: this executable (or, once an upgrade replaced its
+/// file, the `jetty` beside it; [`launch::own_binary`]) with the target's arguments and the activation token, if
+/// it is a valid one. A detached thread waits for the child, so it never lingers as a zombie.
 fn open_window(launch: &WindowLaunch) -> io::Result<()> {
-    let exe = std::env::current_exe()?;
-    let mut child = window_command(&exe, launch).spawn()?;
-    let waiter = thread::Builder::new()
-        .name("jetty-window-wait".into())
-        .spawn(move || {
-            if let Err(e) = child.wait() {
-                tracing::warn!(error = %e, "could not wait for a window process");
-            }
-        });
-    if let Err(e) = waiter {
-        // The window opened; only its exit status goes unreaped.
-        tracing::warn!(error = %e, "could not start the thread that waits for a window");
-    }
-    Ok(())
+    let target = launch_target(&launch.target)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no window opens on id 0"))?;
+    let token = launch
+        .activation_token
+        .as_deref()
+        .and_then(ActivationToken::new);
+    let exe = launch::own_binary(launch::CLIENT_PROGRAM);
+    launch::spawn_reaped(
+        launch::command(&exe, &target, token.as_ref()),
+        "jetty-window-wait",
+    )
 }
 
 fn save_png(path: &Path, img: &egui::ColorImage) -> anyhow::Result<()> {
@@ -785,114 +754,123 @@ mod tests {
         }
     }
 
-    /// The command's environment changes, as `(name, value)`; `None`
-    /// removes the variable.
-    fn env_changes(cmd: &Command) -> Vec<(String, Option<String>)> {
-        let mut v: Vec<_> = cmd
-            .get_envs()
-            .map(|(k, v)| {
-                (
-                    k.to_string_lossy().into_owned(),
-                    v.map(|v| v.to_string_lossy().into_owned()),
-                )
-            })
-            .collect();
-        v.sort();
-        v
-    }
-
-    #[test]
-    fn window_command_attaches_the_workspace_and_passes_the_token() {
-        let exe = Path::new("/opt/jetty/jetty");
-        let cmd = window_command(
-            exe,
-            &WindowLaunch {
-                target: WindowTarget::Workspace(7.into()),
-                activation_token: Some("tok-1".into()),
+    /// The launch target the parsed command line `a` asks for. Every field of `LaunchTarget` is named (no `..`), so
+    /// a new one does not compile until it is parsed back here.
+    fn parsed_target(a: &Args) -> LaunchTarget {
+        match (&a.attach, a.overview) {
+            (AttachTo::Workspace(ws), None) => LaunchTarget::Workspace(ws.0),
+            (AttachTo::NewWorkspace { cwd_from, name }, None) => LaunchTarget::NewWorkspace {
+                cwd_from: cwd_from.map(|t| t.0),
+                profile: a.profile.clone(),
+                name: name.as_ref().map(|n| n.as_str().to_owned()),
             },
-        );
-        assert_eq!(cmd.get_program(), exe);
-        let args: Vec<_> = cmd.get_args().collect();
-        assert_eq!(args, ["--attach-workspace", "7"]);
-        let set = |v: &str| Some(v.to_owned());
-        assert_eq!(
-            env_changes(&cmd),
-            [
-                ("DESKTOP_STARTUP_ID".to_owned(), set("tok-1")),
-                ("XDG_ACTIVATION_TOKEN".to_owned(), set("tok-1")),
-            ]
-        );
-        // The parsed form of those arguments attaches that workspace.
-        let reparsed = args.iter().map(|a| a.to_string_lossy().into_owned());
-        assert_eq!(
-            parse_args(reparsed).unwrap().attach,
-            AttachTo::Workspace(7.into())
-        );
-    }
-
-    #[test]
-    fn window_command_without_a_token_removes_inherited_ones() {
-        let cmd = window_command(
-            Path::new("jetty"),
-            &WindowLaunch {
-                target: WindowTarget::Workspace(2.into()),
-                activation_token: None,
+            (AttachTo::Overview, Some(request)) => LaunchTarget::Overview {
+                confirm_quit_all: request == OverviewRequest::ConfirmQuitAll,
             },
-        );
-        assert_eq!(
-            env_changes(&cmd),
-            [
-                ("DESKTOP_STARTUP_ID".to_owned(), None),
-                ("XDG_ACTIVATION_TOKEN".to_owned(), None),
-            ]
-        );
+            (attach, overview) => panic!("not a launch target: {attach:?} {overview:?}"),
+        }
     }
 
-    #[test]
-    fn window_command_for_a_new_workspace_passes_the_folder_terminal() {
-        let launch = |cwd_from| WindowLaunch {
-            target: WindowTarget::NewWorkspace {
+    /// Samples of every launch target, adversarial ones included. The `match` is exhaustive: a new variant does not
+    /// compile until it has an arm, and its arm's number fails the count until it is sampled.
+    fn launch_target_samples() -> Vec<LaunchTarget> {
+        let new =
+            |cwd_from, profile: Option<&str>, name: Option<&str>| LaunchTarget::NewWorkspace {
                 cwd_from,
+                profile: profile.map(Into::into),
+                name: name.map(Into::into),
+            };
+        let samples = vec![
+            LaunchTarget::Workspace(1),
+            LaunchTarget::Workspace(u64::MAX),
+            new(None, None, None),
+            new(Some(9), Some("Claude Code here"), Some("release prep")),
+            new(Some(u64::MAX), Some("--overview"), Some("--overview")),
+            new(None, Some(""), Some("")),
+            new(None, Some("été  日本 ✓"), Some("  café -- x  ")),
+            new(Some(1), Some("-h"), None),
+            LaunchTarget::Overview {
+                confirm_quit_all: false,
+            },
+            LaunchTarget::Overview {
+                confirm_quit_all: true,
+            },
+        ];
+        let variant = |t: &LaunchTarget| match t {
+            LaunchTarget::Workspace(_) => 0,
+            LaunchTarget::NewWorkspace { .. } => 1,
+            LaunchTarget::Overview { .. } => 2,
+        };
+        let variants: std::collections::BTreeSet<_> = samples.iter().map(variant).collect();
+        assert_eq!(variants.len(), 3, "every variant is sampled");
+        samples
+    }
+
+    #[test]
+    fn every_launch_target_round_trips_through_the_parser() {
+        for target in launch_target_samples() {
+            let args = launch::args(&target);
+            let parsed = parse_args(args.clone().into_iter())
+                .unwrap_or_else(|e| panic!("{args:?} does not parse: {e}"));
+            assert_eq!(parsed_target(&parsed), target, "{args:?}");
+            // A launch is never a debugging one, so single window mode may hand it off.
+            assert!(may_hand_off(&parsed), "{args:?}");
+        }
+        // Id 0 is no workspace or terminal: the parser refuses it, and the mapping never produces it.
+        assert!(parse(&["--attach-workspace", "0"]).is_err());
+        assert!(parse(&["--new-workspace", "--cwd-from", "0"]).is_err());
+        assert_eq!(launch_target(&WindowTarget::Workspace(0.into())), None);
+        let from_zero = WindowTarget::NewWorkspace {
+            cwd_from: Some(0.into()),
+            profile: None,
+            name: None,
+        };
+        assert_eq!(launch_target(&from_zero), None);
+    }
+
+    #[test]
+    fn window_targets_map_to_launch_targets() {
+        assert_eq!(
+            launch_target(&WindowTarget::Workspace(7.into())),
+            Some(LaunchTarget::Workspace(7))
+        );
+        assert_eq!(
+            launch_target(&WindowTarget::NewWorkspace {
+                cwd_from: Some(9.into()),
+                profile: Some("Claude Code here".into()),
+                name: Some(WireName::cut("release prep")),
+            }),
+            Some(LaunchTarget::NewWorkspace {
+                cwd_from: Some(9),
+                profile: Some("Claude Code here".into()),
+                name: Some("release prep".into()),
+            })
+        );
+        assert_eq!(
+            launch_target(&WindowTarget::NewWorkspace {
+                cwd_from: None,
                 profile: None,
                 name: None,
-            },
-            activation_token: Some("tok-2".into()),
-        };
-        let args_of = |l: &WindowLaunch| -> Vec<String> {
-            window_command(Path::new("jetty"), l)
-                .get_args()
-                .map(|a| a.to_string_lossy().into_owned())
-                .collect()
-        };
-        let with = launch(Some(9.into()));
-        assert_eq!(args_of(&with), ["--new-workspace", "--cwd-from", "9"]);
-        assert_eq!(
-            parse_args(args_of(&with).into_iter()).unwrap().attach,
-            AttachTo::NewWorkspace {
-                cwd_from: Some(9.into()),
-                name: None,
-            }
-        );
-        let without = launch(None);
-        assert_eq!(args_of(&without), ["--new-workspace"]);
-        assert_eq!(
-            parse_args(args_of(&without).into_iter()).unwrap().attach,
-            AttachTo::NewWorkspace {
+            }),
+            Some(LaunchTarget::NewWorkspace {
                 cwd_from: None,
-                name: None
-            }
+                profile: None,
+                name: None,
+            })
         );
-        let cmd = window_command(Path::new("jetty"), &with);
-        assert!(
-            env_changes(&cmd)
-                .iter()
-                .all(|(_, v)| v.as_deref() == Some("tok-2")),
-            "the token goes to the new window"
-        );
+        for (request, confirm_quit_all) in [
+            (OverviewRequest::Show, false),
+            (OverviewRequest::ConfirmQuitAll, true),
+        ] {
+            assert_eq!(
+                launch_target(&WindowTarget::Overview { request }),
+                Some(LaunchTarget::Overview { confirm_quit_all })
+            );
+        }
     }
 
     #[test]
-    fn parses_and_passes_the_workspace_name() {
+    fn parses_the_workspace_name() {
         assert_eq!(
             parse(&["--new-workspace", "--name", "release prep"])
                 .unwrap()
@@ -905,35 +883,6 @@ mod tests {
         assert!(parse(&["--name", "x"]).is_err(), "needs --new-workspace");
         assert!(parse(&["--new-workspace", "--name"]).is_err());
         assert!(parse(&["--overview", "--name", "x"]).is_err());
-        let l = WindowLaunch {
-            target: WindowTarget::NewWorkspace {
-                cwd_from: Some(9.into()),
-                profile: None,
-                name: Some(WireName::cut("release prep")),
-            },
-            activation_token: None,
-        };
-        let args: Vec<String> = window_command(Path::new("jetty"), &l)
-            .get_args()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
-        assert_eq!(
-            args,
-            [
-                "--new-workspace",
-                "--cwd-from",
-                "9",
-                "--name",
-                "release prep"
-            ]
-        );
-        assert_eq!(
-            parse_args(args.into_iter()).unwrap().attach,
-            AttachTo::NewWorkspace {
-                cwd_from: Some(9.into()),
-                name: Some(WireName::cut("release prep"))
-            }
-        );
     }
 
     #[test]
@@ -943,36 +892,6 @@ mod tests {
         assert_eq!(parse(&["--new-workspace"]).unwrap().profile, None);
         assert!(parse(&["--profile", "x"]).is_err());
         assert!(parse(&["--new-workspace", "--profile"]).is_err());
-    }
-
-    #[test]
-    fn window_command_passes_the_profile() {
-        let l = WindowLaunch {
-            target: WindowTarget::NewWorkspace {
-                cwd_from: Some(9.into()),
-                profile: Some("Claude Code here".into()),
-                name: None,
-            },
-            activation_token: None,
-        };
-        let args: Vec<String> = window_command(Path::new("jetty"), &l)
-            .get_args()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
-        assert_eq!(
-            args,
-            [
-                "--new-workspace",
-                "--cwd-from",
-                "9",
-                "--profile",
-                "Claude Code here"
-            ]
-        );
-        assert_eq!(
-            parse_args(args.into_iter()).unwrap().profile.as_deref(),
-            Some("Claude Code here")
-        );
     }
 
     #[test]
@@ -1091,35 +1010,6 @@ mod tests {
         assert_eq!(window_exit(true, ExitCode::FAILURE), ExitCode::FAILURE);
         assert_eq!(window_exit(false, ExitCode::SUCCESS), ExitCode::SUCCESS);
         assert_eq!(window_exit(false, ExitCode::FAILURE), ExitCode::FAILURE);
-    }
-
-    #[test]
-    fn window_command_for_overview() {
-        let args_of = |request| -> Vec<String> {
-            window_command(
-                Path::new("jetty"),
-                &WindowLaunch {
-                    target: WindowTarget::Overview { request },
-                    activation_token: Some("tok-3".into()),
-                },
-            )
-            .get_args()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect()
-        };
-        // The same arguments as the tray's launcher.
-        let show = args_of(OverviewRequest::Show);
-        assert_eq!(show, ["--overview"]);
-        let quit = args_of(OverviewRequest::ConfirmQuitAll);
-        assert_eq!(quit, ["--overview", "--confirm-quit-all"]);
-        for (args, request) in [
-            (show, OverviewRequest::Show),
-            (quit, OverviewRequest::ConfirmQuitAll),
-        ] {
-            let a = parse_args(args.into_iter()).unwrap();
-            assert_eq!(a.attach, AttachTo::Overview);
-            assert_eq!(a.overview, Some(request));
-        }
     }
 
     #[test]

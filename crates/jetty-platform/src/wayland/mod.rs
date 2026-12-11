@@ -43,8 +43,6 @@ use self::seat::{Seat, SerialTracker};
 use crate::PlatformError;
 use crate::keys::{KeyTap, NoKeyTap};
 
-pub use self::activation::MAX_ACTIVATION_TOKEN;
-
 /// Our own view of eframe's Wayland connection: a private event queue on the foreign display, our own `wl_seat`
 /// keyboard and pointer listeners (to learn the latest input serial on our surface, and to tap the keyboard), and,
 /// when the compositor offers it, `xdg_activation_v1`. The session has two capabilities: activation
@@ -99,7 +97,7 @@ struct State {
     tracker: SerialTracker,
     /// The token request in flight, if any.
     pending: Option<XdgActivationTokenV1>,
-    /// The token the compositor sent (already checked by `activation`'s `check_token`), until
+    /// The token the compositor sent (already checked by the activation token rule, `ActivationToken`'s), until
     /// [`WaylandSession::poll_token`] takes it.
     token: Option<String>,
     /// The key tap, fed by every seat's keyboard.

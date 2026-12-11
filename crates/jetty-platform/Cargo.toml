@@ -21,8 +21,8 @@ raw-window-handle = { workspace = true, optional = true }
 jetty-dbus = { workspace = true, optional = true }
 # The key tap's keymap and modifier state: libxkbcommon loaded at run time (`dlopen`), as winit does (ADR-0033).
 xkbcommon-dl = { workspace = true, optional = true }
-# The key tap's one warning (a keymap it cannot use).
-tracing = { workspace = true, optional = true }
+# The key tap's one warning (a keymap it cannot use), and `launch::spawn_reaped`'s (a child it cannot wait for).
+tracing.workspace = true
 
 # The Unix implementation (`src/unix/`): system calls through `rustix`, peer credentials through `interprocess`
 # and the user database and C time functions through `nix`.
@@ -46,7 +46,6 @@ wayland = [
     "dep:wayland-protocols",
     "dep:raw-window-handle",
     "dep:xkbcommon-dl",
-    "dep:tracing",
 ]
 ## The desktop's settings through the XDG settings portal (`jetty-dbus`): the desktop's monospace font for
 ## `MonospaceFamilies`. Only jetty-ui enables it; the server never links D-Bus (ADR-0021). The desktop and Pango

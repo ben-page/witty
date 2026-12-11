@@ -18,6 +18,10 @@
 //! - The PTY's descriptor (`unix/pty.rs`, feature `pty`, which only `jetty-pty` enables): `dup_master_fd`,
 //!   `set_nonblocking` and the writer's `Waker`; the one module whose signatures name a descriptor type, because a
 //!   PTY master is nothing else.
+//! - Starting Jetty's programs ([`launch`], std only, so it builds on every platform): the client's command line
+//!   for a [`launch::LaunchTarget`], the activation token's variables, the lookup of a sibling or replaced binary
+//!   and the reaped spawn, for `apps/client` and `apps/tray`. [`ActivationToken`] (`token.rs`) is a token only a
+//!   valid one can build.
 //! - Desktop modules (the font, opening files and URLs, the XDG settings portal, the Wayland session and its key
 //!   tap) name the desktop's interfaces and may use `std::os::unix` for what they speak.
 //!
@@ -45,7 +49,9 @@ mod editors;
 mod error;
 mod font;
 mod keys;
+pub mod launch;
 mod open;
+mod token;
 #[cfg(unix)]
 mod unix;
 #[cfg(feature = "wayland")]
@@ -58,6 +64,7 @@ pub use error::PlatformError;
 pub use font::MonospaceFamilies;
 pub use keys::{KeyAction, KeyMods, KeyRecord, KeyTap, KeypadKey, MAX_KEY_RECORDS, NoKeyTap};
 pub use open::{Desktop, DesktopApp, XdgDesktop};
+pub use token::{ActivationToken, MAX_ACTIVATION_TOKEN};
 #[cfg(unix)]
 pub use unix::child::{Pollable, Signal, wait_readable};
 #[cfg(all(unix, target_os = "linux"))]
@@ -99,7 +106,7 @@ pub use unix::replace::{
 #[cfg(unix)]
 pub use unix::time::{monotonic_ns, next_local_midnight};
 #[cfg(feature = "wayland")]
-pub use wayland::{MAX_ACTIVATION_TOKEN, WaylandSession};
+pub use wayland::WaylandSession;
 
 /// The contract suites for this crate's ports, for adapter crates' own tests.
 #[cfg(any(test, feature = "conformance"))]
