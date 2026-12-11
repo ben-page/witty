@@ -15,8 +15,24 @@ use tempfile::TempDir;
 
 use super::{HomeSpawner, TestClient, TestServer};
 
-/// Starts terminals on real PTYs and sends every spec it was given.
-pub struct RecordingSpawner(pub Sender<SpawnSpec>);
+/// Sends every spec it is given, before its inner spawner starts the terminal: a spawn on the router's thread
+/// is recorded by the end of the turn that made it.
+pub struct RecordingSpawner {
+    inner: Arc<dyn TerminalSpawner>,
+    specs: Sender<SpawnSpec>,
+}
+
+impl RecordingSpawner {
+    /// Records into `specs` and starts terminals on real PTYs.
+    pub fn new(specs: Sender<SpawnSpec>) -> Self {
+        Self::wrapping(Arc::new(PtySpawner), specs)
+    }
+
+    /// Records into `specs` and starts terminals with `inner`.
+    pub fn wrapping(inner: Arc<dyn TerminalSpawner>, specs: Sender<SpawnSpec>) -> Self {
+        Self { inner, specs }
+    }
+}
 
 impl TerminalSpawner for RecordingSpawner {
     fn spawn(
@@ -25,8 +41,8 @@ impl TerminalSpawner for RecordingSpawner {
         spec: SpawnSpec,
         sink: Arc<dyn TerminalSink>,
     ) -> Result<Box<dyn TerminalIo>, PtyError> {
-        let _ = self.0.send(spec.clone());
-        PtySpawner.spawn(id, spec, sink)
+        let _ = self.specs.send(spec.clone());
+        self.inner.spawn(id, spec, sink)
     }
 }
 

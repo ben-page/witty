@@ -11,8 +11,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::{
-    ClientOptions, HomeSpawner, TestClient, TestServer, active_terms, attach, bash_server,
-    canonical_tempdir, leaves, run_and_sync, wait_marks_routed,
+    ClientOptions, HomeSpawner, RecordingSpawner, TestClient, TestServer, active_terms, attach,
+    bash_server, canonical_tempdir, leaves, run_and_sync, wait_marks_routed,
 };
 use jetty_core::{SessionId, SessionRecord, SessionStore, StoreError, UnixSeconds};
 use jetty_protocol::{
@@ -354,7 +354,10 @@ fn launch_split_places_the_terminal_and_uses_the_given_cwd() {
 
 #[test]
 fn launch_split_of_a_terminal_the_client_does_not_own_is_refused() {
-    let (_home, server) = server_with_home(|_| {});
+    let (spawned_tx, spawned) = crossbeam_channel::unbounded();
+    let (_home, server) = server_with_home(move |cfg| {
+        cfg.spawner = Arc::new(RecordingSpawner::wrapping(cfg.spawner.clone(), spawned_tx));
+    });
     let (mut mine, _) = attach(&server);
     let mut other = server.connect_with(ClientOptions {
         attach: AttachTo::NewWorkspace {
@@ -390,8 +393,24 @@ fn launch_split_of_a_terminal_the_client_does_not_own_is_refused() {
     mine.wait_screen(leaves(&ws.tabs[1])[0], "OK-2");
     assert_eq!(leaves(&ws.tabs[0]).len(), 1, "no split in its own window");
     // Both launches were handled before mine's `Synced`, and a view they
-    // queued for the other window comes before its own.
+    // queued for the other window comes before its own. The router starts a
+    // launch's terminal in the turn that handles it, so every spawn they
+    // caused is recorded by then: the refused command was never started.
     mine.sync();
+    let refused = format!("touch {marker}");
+    let started: Vec<Vec<String>> = spawned.try_iter().map(|s| s.shell).collect();
+    assert!(
+        !started
+            .iter()
+            .any(|argv| argv.iter().any(|a| a.contains(&refused))),
+        "the refused command was started: {started:?}"
+    );
+    assert!(
+        started
+            .iter()
+            .any(|argv| argv.iter().any(|a| a.contains("OK-$((1+1))"))),
+        "the allowed launch was not recorded: {started:?}"
+    );
     other.sync();
     let theirs_now = other.workspace.as_ref().expect("workspace");
     assert_eq!(theirs_now.tabs.len(), 1);
@@ -400,6 +419,8 @@ fn launch_split_of_a_terminal_the_client_does_not_own_is_refused() {
         [theirs],
         "no split in the other window"
     );
+    // A second look only, not the barrier: a command started anyway may not
+    // have touched its marker yet.
     assert!(
         !std::path::Path::new(&marker).exists(),
         "the refused command was started"

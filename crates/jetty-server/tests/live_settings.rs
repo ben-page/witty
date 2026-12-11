@@ -77,7 +77,7 @@ fn kitty_off_applies_to_new_terminals_only() {
 fn scrollback_and_shell_apply_to_new_terminals() {
     let (spec_tx, specs) = crossbeam_channel::unbounded();
     let (server, live) = TestServer::start_live(move |cfg| {
-        cfg.spawner = Arc::new(RecordingSpawner(spec_tx));
+        cfg.spawner = Arc::new(RecordingSpawner::new(spec_tx));
     });
     let (mut c, _first) = attach(&server);
     live.send(LiveSettings {
