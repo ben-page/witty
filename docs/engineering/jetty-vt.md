@@ -393,9 +393,11 @@ rewrite writes; any other row is rewritten). Tests compare every reflow with the
 `History::REFLOW_CAP_MULTIPLE` (4) times its cap; past that, the oldest go. A push into a history at or over its cap
 evicts one row, so the excess neither grows nor is trimmed, and widening back restores all text not evicted meanwhile.
 A state round trip keeps the newest cap rows: the receiver reads the held rows into a history held to its cap.
-The ring and the line index give the extra room back once fewer rows need it. A held row costs 48 bytes beyond its
-cells (its 40-byte slot and at most one 8-byte line entry), so four caps of the largest `scrollback_lines` hold 183 MiB
-of headers.
+The ring and the line index give the extra room back once fewer rows need it, and over the cap both have room for
+exactly the rows held, so neither grows. A held row costs 48 bytes beyond its cells (its 40-byte slot and at most one
+8-byte line entry; measured), plus the allocator's overhead on its own cell buffer: with glibc up to 16 bytes (24 for
+rows of 3 columns or fewer), an estimate no test measures. So four caps of the largest `scrollback_lines` hold about
+64 bytes a row, 244.1 MiB of headers.
 
 **`GridCursor`.** `grid` cannot name `state`, so the cursor crosses the boundary as a `GridCursor` (row, column,
 pending wrap) that `Cursor::grid_cursor` builds and `Cursor::follow_grid` unpacks.
