@@ -13,12 +13,15 @@
 //! its process is a server the keeper started and still runs. Either may list the terminals held. A message the
 //! role does not allow is logged at `warn` and closes the connection.
 //!
+//! A server runs with exactly its starter's environment (sent in `StartServer`), never the keeper's own.
+//!
 //! When a server exits, its starter (if still connected) is told (`ServerExited`). A server that left terminals
-//! held is restarted at once, up to 3 times in 600 s; past that the terminals stay held for the next server
-//! started. An orphan's exit is sent to the server that took it over, and dropped (logged at `info`) before any
-//! has. `SIGTERM` (logout) stops restarts, and a pending `SIGTERM` is applied before any server's exit is decided.
-//! The keeper exits, removing `keeper.sock`, once it holds no terminal and runs no server: when its last server or
-//! orphan exits, on `SIGTERM`, when its last connection closes, and after 6 s with no connection at all.
+//! held is restarted at once, with the command line and environment it was started with, up to 3 times in 600 s;
+//! past that the terminals stay held for the next server started. An orphan's exit is sent to the server that took
+//! it over, and dropped (logged at `info`) before any has. `SIGTERM` (logout) stops restarts, and a pending
+//! `SIGTERM` is applied before any server's exit is decided. The keeper exits, removing `keeper.sock`, once it
+//! holds no terminal and runs no server: when its last server or orphan exits, on `SIGTERM`, when its last
+//! connection closes, and after 6 s with no connection at all.
 //!
 //! Log level: `JETTY_LOG` (`error`, `warn`, `info`, `debug`, `trace`; default `info`).
 //!
@@ -585,8 +588,13 @@ impl Keeper {
             return Flow::Go;
         }
         match msg {
-            ToKeeper::StartServer { exe, args, log } => {
-                return self.start_server(conn, exe, args, log);
+            ToKeeper::StartServer {
+                exe,
+                args,
+                env,
+                log,
+            } => {
+                return self.start_server(conn, exe, args, env, log);
             }
             ToKeeper::Register { terminal, pid } => {
                 let Ok([master, pidfd]) = <[OwnedFd; 2]>::try_from(fds) else {
@@ -650,15 +658,26 @@ impl Keeper {
         Flow::Go
     }
 
-    /// Starts a server for starter `conn` and answers it.
-    fn start_server(&mut self, conn: u64, exe: Vec<u8>, args: Vec<Vec<u8>>, log: Vec<u8>) -> Flow {
+    /// Starts a server for starter `conn`, with the starter's environment `env`, and answers it.
+    fn start_server(
+        &mut self,
+        conn: u64,
+        exe: Vec<u8>,
+        args: Vec<Vec<u8>>,
+        env: Vec<(Vec<u8>, Vec<u8>)>,
+        log: Vec<u8>,
+    ) -> Flow {
         let exe = PathBuf::from(OsString::from_vec(exe));
         let args: Vec<OsString> = args.into_iter().map(OsString::from_vec).collect();
+        let env: Vec<(OsString, OsString)> = env
+            .into_iter()
+            .map(|(k, v)| (OsString::from_vec(k), OsString::from_vec(v)))
+            .collect();
         let log = PathBuf::from(OsString::from_vec(log));
-        match spawn_server(&exe, &args, &log) {
+        match spawn_server(&exe, &args, &env, &log) {
             Ok(pid) => {
                 tracing::info!(pid, exe = %exe.display(), "started a server");
-                self.table.server_started(pid, exe, args, log);
+                self.table.server_started(pid, exe, args, env, log);
                 self.starters.insert(pid, conn);
                 self.send(conn, FromKeeper::Started { pid });
                 Flow::Go
@@ -717,15 +736,20 @@ impl Keeper {
             self.send(conn, FromKeeper::ServerExited { code });
         }
         match decide_server_exit(&mut self.table, &self.term, pid, Instant::now()) {
-            Decision::Restart { exe, args, log } => {
-                match spawn_server(&exe, &args, &log) {
+            Decision::Restart {
+                exe,
+                args,
+                env,
+                log,
+            } => {
+                match spawn_server(&exe, &args, &env, &log) {
                     Ok(new) => {
                         tracing::warn!(
                             crashed = pid,
                             pid = new,
                             "restarted the server: it left terminals"
                         );
-                        self.table.server_started(new, exe, args, log);
+                        self.table.server_started(new, exe, args, env, log);
                     }
                     Err(e) => {
                         tracing::error!(error = %e, "the server did not restart; its terminals stay held");
@@ -750,13 +774,20 @@ impl Keeper {
     }
 }
 
-/// Starts a server: its own process group, stdin from `/dev/null`, stdout and stderr appended to `log`. Only its
-/// pid is kept: the `Child` is dropped (that neither kills nor waits), and the server is reaped through
-/// `reap_any`, which a `Child::wait` would race.
-fn spawn_server(exe: &Path, args: &[OsString], log: &Path) -> std::io::Result<u32> {
+/// Starts a server: its own process group, exactly the environment `env` (its starter's, none of the keeper's),
+/// stdin from `/dev/null`, stdout and stderr appended to `log`. Only its pid is kept: the `Child` is dropped (that
+/// neither kills nor waits), and the server is reaped through `reap_any`, which a `Child::wait` would race.
+fn spawn_server(
+    exe: &Path,
+    args: &[OsString],
+    env: &[(OsString, OsString)],
+    log: &Path,
+) -> std::io::Result<u32> {
     let (out, err) = log_stdio(log);
     let child = Command::new(exe)
         .args(args)
+        .env_clear()
+        .envs(env.iter().map(|(k, v)| (k, v)))
         .process_group(0)
         .stdin(Stdio::null())
         .stdout(out)
@@ -799,7 +830,7 @@ mod tests {
 
     fn crashed_with_a_terminal() -> Table<&'static str> {
         let mut table = Table::new();
-        table.server_started(10, "/bin/server".into(), vec![], "/log".into());
+        table.server_started(10, "/bin/server".into(), vec![], vec![], "/log".into());
         table.register(10, jetty_protocol::TerminalId(1), 100, "t1");
         table
     }

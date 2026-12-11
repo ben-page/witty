@@ -179,15 +179,20 @@ fn start_server_runs_it_as_our_child_and_reports_its_exit() {
     let (s, answer) = sandbox.hello(Role::Starter);
     assert_eq!(answer, WELCOME);
 
-    // A stand-in server: it writes its parent's pid, says a line on stdout and exits 4.
+    // A stand-in server: it writes its parent's pid, says a line on stdout naming two variables, and exits 4.
+    // It runs with exactly the starter's environment: the keeper's own `HOME` does not reach it.
     let ppid = sandbox.path().join("ppid");
     let log = sandbox.path().join("server.log");
-    let script = format!("echo $PPID > '{}'; echo started; exit 4", ppid.display());
+    let script = format!(
+        "echo $PPID > '{}'; echo \"started var=$JETTY_STARTER_VAR home=${{HOME-unset}}\"; exit 4",
+        ppid.display()
+    );
     send(
         &s,
         &ToKeeper::StartServer {
             exe: b"/bin/sh".to_vec(),
             args: vec![b"-c".to_vec(), script.into_bytes()],
+            env: vec![(b"JETTY_STARTER_VAR".to_vec(), b"from-starter".to_vec())],
             log: log.as_os_str().as_encoded_bytes().to_vec(),
         },
     );
@@ -210,7 +215,10 @@ fn start_server_runs_it_as_our_child_and_reports_its_exit() {
         "not the keeper's child"
     );
     let out = std::fs::read_to_string(&log).expect("read server log");
-    assert!(out.contains("started"), "server.log: {out}");
+    assert!(
+        out.contains("started var=from-starter home=unset"),
+        "server.log: {out}"
+    );
 
     // Nothing held and no server: the keeper exits and removes its socket.
     let status = exit_of(&mut keeper, "the keeper");

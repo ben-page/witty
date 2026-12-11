@@ -48,12 +48,15 @@ pub enum ToKeeper {
         /// Who is speaking.
         role: Role,
     },
-    /// Start a server (starter only). Paths and arguments are OS bytes.
+    /// Start a server (starter only). Paths, arguments and the environment are OS bytes.
     StartServer {
         /// The server executable.
         exe: Vec<u8>,
         /// Its arguments.
         args: Vec<Vec<u8>>,
+        /// Its whole environment, as `(name, value)`: the starter's own, so the server (and the tray helper it
+        /// starts) gets this session's bus and display, not those of whichever starter first started the keeper.
+        env: Vec<(Vec<u8>, Vec<u8>)>,
         /// The path of its log file.
         log: Vec<u8>,
     },

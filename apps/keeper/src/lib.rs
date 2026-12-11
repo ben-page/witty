@@ -37,6 +37,7 @@ mod tests {
         let start = ToKeeper::StartServer {
             exe: b"/bin/true".to_vec(),
             args: vec![],
+            env: vec![],
             log: b"/dev/null".to_vec(),
         };
         let register = ToKeeper::Register {

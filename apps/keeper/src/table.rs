@@ -20,13 +20,15 @@ pub const RESTART_WINDOW: Duration = Duration::from_secs(600);
 /// What the keeper does after a server it started has exited.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {
-    /// Start a new server at once, with the command line the one that crashed was started with: it held
-    /// terminals, which no other server can take now.
+    /// Start a new server at once, with the command line and environment the one that crashed was started
+    /// with: it held terminals, which no other server can take now.
     Restart {
         /// The server executable.
         exe: PathBuf,
         /// Its arguments.
         args: Vec<OsString>,
+        /// Its whole environment, its starter's.
+        env: Vec<(OsString, OsString)>,
         /// The log its stdout and stderr append to.
         log: PathBuf,
     },
@@ -42,6 +44,7 @@ pub enum Decision {
 struct Start {
     exe: PathBuf,
     args: Vec<OsString>,
+    env: Vec<(OsString, OsString)>,
     log: PathBuf,
 }
 
@@ -116,10 +119,25 @@ impl<H> Table<H> {
         }
     }
 
-    /// Records that the keeper started server `server` (its pid) with this command line, which a restart
-    /// re-runs.
-    pub fn server_started(&mut self, server: u32, exe: PathBuf, args: Vec<OsString>, log: PathBuf) {
-        self.servers.insert(server, Start { exe, args, log });
+    /// Records that the keeper started server `server` (its pid) with this command line and environment, which
+    /// a restart re-runs.
+    pub fn server_started(
+        &mut self,
+        server: u32,
+        exe: PathBuf,
+        args: Vec<OsString>,
+        env: Vec<(OsString, OsString)>,
+        log: PathBuf,
+    ) {
+        self.servers.insert(
+            server,
+            Start {
+                exe,
+                args,
+                env,
+                log,
+            },
+        );
     }
 
     /// Whether `pid` is a server the keeper started that has not been reported exited: only such a process may
@@ -170,9 +188,17 @@ impl<H> Table<H> {
             return Decision::Wait;
         }
         match start {
-            Some(Start { exe, args, log }) if self.budget.try_take(now) => {
-                Decision::Restart { exe, args, log }
-            }
+            Some(Start {
+                exe,
+                args,
+                env,
+                log,
+            }) if self.budget.try_take(now) => Decision::Restart {
+                exe,
+                args,
+                env,
+                log,
+            },
             _ => Decision::Wait,
         }
     }

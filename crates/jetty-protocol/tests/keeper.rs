@@ -20,6 +20,11 @@ fn all_to() -> Vec<ToKeeper> {
         ToKeeper::StartServer {
             exe: b"/usr/bin/jetty-server".to_vec(),
             args: vec![b"--serve".to_vec(), vec![0xff, 0x00, 0x80]],
+            env: vec![
+                (b"HOME".to_vec(), b"/home/u".to_vec()),
+                (b"EMPTY".to_vec(), vec![]),
+                (vec![0xfe, b'X'], vec![0xff, b'=', 0x00]),
+            ],
             log: b"/tmp/log".to_vec(),
         },
         ToKeeper::Register {
@@ -142,6 +147,15 @@ fn an_oversized_packet_is_refused() {
     let msg = ToKeeper::StartServer {
         exe: vec![b'x'; KEEPER_MAX_PACKET],
         args: vec![],
+        env: vec![],
+        log: vec![],
+    };
+    assert!(matches!(encode(&msg), Err(KeeperError::TooLarge { .. })));
+    // An environment counts toward the cap too.
+    let msg = ToKeeper::StartServer {
+        exe: b"/usr/bin/jetty-server".to_vec(),
+        args: vec![],
+        env: vec![(b"BIG".to_vec(), vec![b'x'; KEEPER_MAX_PACKET])],
         log: vec![],
     };
     assert!(matches!(encode(&msg), Err(KeeperError::TooLarge { .. })));

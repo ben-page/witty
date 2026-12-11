@@ -12,6 +12,13 @@ fn args() -> Vec<OsString> {
     vec![OsString::from("--foreground")]
 }
 
+fn env() -> Vec<(OsString, OsString)> {
+    vec![(
+        OsString::from("DBUS_SESSION_BUS_ADDRESS"),
+        OsString::from("unix:path=/run/user/1000/bus"),
+    )]
+}
+
 fn log() -> PathBuf {
     PathBuf::from("/state/jetty/server.log")
 }
@@ -20,14 +27,15 @@ fn restart() -> Decision {
     Decision::Restart {
         exe: exe(),
         args: args(),
+        env: env(),
         log: log(),
     }
 }
 
-/// A table with server `server` started with [`exe`], [`args`] and [`log`].
+/// A table with server `server` started with [`exe`], [`args`], [`env`] and [`log`].
 fn started(server: u32) -> Table<&'static str> {
     let mut t = Table::new();
-    t.server_started(server, exe(), args(), log());
+    t.server_started(server, exe(), args(), env(), log());
     t
 }
 
@@ -61,7 +69,7 @@ fn a_server_exit_with_nothing_held_and_no_other_server_exits() {
 
     // Another server still runs: the keeper waits for it.
     let mut t = started(10);
-    t.server_started(11, exe(), args(), log());
+    t.server_started(11, exe(), args(), env(), log());
     assert_eq!(t.server_exited(11, now), Decision::Wait);
     assert!(!t.is_empty());
     assert_eq!(t.server_exited(10, now), Decision::Exit);
@@ -75,7 +83,7 @@ fn the_fourth_crash_in_600_s_waits() {
     for (i, server) in (10..13).enumerate() {
         let at = now + Duration::from_secs(u64::try_from(i).unwrap() * 100);
         assert_eq!(t.server_exited(server, at), restart(), "crash {}", i + 1);
-        t.server_started(server + 1, exe(), args(), log());
+        t.server_started(server + 1, exe(), args(), env(), log());
     }
     // A fourth crash 300 s after the first: the budget is spent, and the terminal stays held.
     assert_eq!(
@@ -86,7 +94,7 @@ fn the_fourth_crash_in_600_s_waits() {
     assert!(!t.is_empty());
 
     // The next server started takes it over; once the first crash is 600 s old, a crash restarts again.
-    t.server_started(14, exe(), args(), log());
+    t.server_started(14, exe(), args(), env(), log());
     assert_eq!(t.take_orphans(14).len(), 1);
     assert_eq!(t.server_exited(14, now + RESTART_WINDOW), restart());
 }
@@ -115,7 +123,7 @@ fn an_orphan_exit_names_its_terminal_and_current_server() {
     let mut t = started(10);
     t.register(10, T1, 100, "t1");
     assert_eq!(t.server_exited(10, now), restart());
-    t.server_started(11, exe(), args(), log());
+    t.server_started(11, exe(), args(), env(), log());
     assert_eq!(t.take_orphans(11), vec![(T1, 100, &"t1")]);
     assert_eq!(t.orphan_exited(100), Some((11, T1)));
     assert_eq!(t.held(), vec![]);
@@ -129,7 +137,7 @@ fn an_orphan_exiting_before_takeover_is_dropped() {
     let mut t = started(10);
     t.register(10, T1, 100, "t1");
     assert_eq!(t.server_exited(10, now), restart());
-    t.server_started(11, exe(), args(), log());
+    t.server_started(11, exe(), args(), env(), log());
     assert_eq!(t.orphan_exited(100), None);
     assert_eq!(t.held(), vec![]);
     assert_eq!(t.take_orphans(11), vec![]);
@@ -142,7 +150,7 @@ fn take_orphans_moves_ownership_to_the_new_server() {
     t.register(10, T2, 200, "t2");
     t.register(10, T1, 100, "t1");
     assert_eq!(t.server_exited(10, now), restart());
-    t.server_started(11, exe(), args(), log());
+    t.server_started(11, exe(), args(), env(), log());
     t.register(11, TerminalId(3), 300, "t3");
     assert_eq!(
         t.take_orphans(11),
@@ -166,7 +174,7 @@ fn take_orphans_moves_ownership_to_the_new_server() {
 fn close_returns_the_handle_so_it_drops() {
     let h = Rc::new(());
     let mut t = Table::new();
-    t.server_started(10, exe(), args(), log());
+    t.server_started(10, exe(), args(), env(), log());
     t.register(10, T1, 100, Rc::clone(&h));
     assert_eq!(Rc::strong_count(&h), 2);
     assert!(t.close(10, T2).is_none(), "an unknown terminal");
@@ -191,7 +199,7 @@ fn an_exit_no_orphan_explains_is_ignored() {
 fn registering_a_terminal_again_replaces_it() {
     let h = Rc::new(());
     let mut t = Table::new();
-    t.server_started(10, exe(), args(), log());
+    t.server_started(10, exe(), args(), env(), log());
     t.register(10, T1, 100, Rc::clone(&h));
     t.register(10, T1, 101, Rc::new(()));
     assert_eq!(Rc::strong_count(&h), 1, "the earlier copy was let go");
