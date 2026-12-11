@@ -238,8 +238,10 @@ fn an_empty_keeper_lists_nothing() {
     assert_eq!(recv(&s), Some(FromKeeper::Held { terminals: vec![] }));
 }
 
+/// A newer peer (its `Hello` says a later version) is welcomed in the keeper's own version, which both then speak:
+/// after an install, the server the keeper restarts is a newer build. Only version 0 is refused.
 #[test]
-fn a_hello_in_another_protocol_is_refused() {
+fn a_newer_hello_is_welcomed_in_the_keepers_version_and_0_is_refused() {
     let sandbox = Sandbox::new();
     let _keeper = sandbox.running_keeper();
     let s = seq_connect_at(&sandbox.socket()).expect("connect");
@@ -250,6 +252,18 @@ fn a_hello_in_another_protocol_is_refused() {
             role: Role::Starter,
         },
     );
+    assert_eq!(recv(&s), WELCOME, "{}", sandbox.log());
+    send(&s, &ToKeeper::List);
+    assert_eq!(recv(&s), Some(FromKeeper::Held { terminals: vec![] }));
+
+    let s = seq_connect_at(&sandbox.socket()).expect("connect");
+    send(
+        &s,
+        &ToKeeper::Hello {
+            proto: 0,
+            role: Role::Starter,
+        },
+    );
     assert_eq!(
         recv(&s),
         Some(FromKeeper::Refused {
@@ -257,6 +271,24 @@ fn a_hello_in_another_protocol_is_refused() {
         })
     );
     assert_eq!(recv(&s), None, "the keeper closes the connection");
+}
+
+/// A packet the keeper cannot read (a newer peer's message, say) is skipped: the connection goes on.
+#[test]
+fn a_packet_the_keeper_cannot_read_is_skipped() {
+    let sandbox = Sandbox::new();
+    let _keeper = sandbox.running_keeper();
+    let (s, answer) = sandbox.hello(Role::Starter);
+    assert_eq!(answer, WELCOME);
+    send_with_fds(&s, &[0x7f, 0x01], &[]).expect("send");
+    send(&s, &ToKeeper::List);
+    assert_eq!(
+        recv(&s),
+        Some(FromKeeper::Held { terminals: vec![] }),
+        "{}",
+        sandbox.log()
+    );
+    assert!(sandbox.log().contains("skipped"), "{}", sandbox.log());
 }
 
 #[test]

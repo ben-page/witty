@@ -2,18 +2,19 @@
 //! checks its role, and a writer that does all writes to the socket. They talk to the main thread
 //! ([`Keeper`](crate::Keeper)) only through [`Event`]s and each connection's [`Link`].
 
+use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::sync::Arc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use anyhow::{Context, bail};
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 use jetty_platform::{
     SeqListener, SeqStream, own_euid, recv_with_fds, send_with_fds, wait_readable,
 };
 use jetty_protocol::keeper::{
-    FromKeeper, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, ToKeeper, decode, encode,
+    FromKeeper, KEEPER_MAX_FDS, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, ToKeeper, decode, encode,
+    negotiate,
 };
 
 use crate::allows;
@@ -22,8 +23,6 @@ use crate::allows;
 pub const HELLO_WAIT: Duration = Duration::from_secs(2);
 /// The pause after a failed `accept` (out of descriptors, say) before the next.
 const ACCEPT_RETRY: Duration = Duration::from_millis(100);
-/// The most descriptors any message to the keeper carries (`Register`'s two).
-const MAX_FDS: usize = 2;
 
 /// One message to send, with the descriptors that travel beside it (closed here once sent).
 #[derive(Debug)]
@@ -60,11 +59,13 @@ pub struct Link {
 pub enum Event {
     /// The accept thread took a connection.
     Accepted,
-    /// The connection said `Hello` in our protocol. The main thread answers `verdict` (`false`: the reader closes
-    /// the connection) and, when it accepts, keeps `link` and sends `Welcome`.
+    /// The connection said `Hello` in a version the keeper speaks. The main thread answers `verdict` (`false`:
+    /// the reader closes the connection) and, when it accepts, keeps `link` and sends `Welcome { proto }`.
     Hello {
         /// The connection.
         conn: u64,
+        /// The version the connection speaks: the lower of the peer's and the keeper's.
+        proto: u32,
         /// Who it speaks as.
         role: Role,
         /// Its process.
@@ -154,7 +155,9 @@ fn start_connection(
     Ok(())
 }
 
-/// Sends every queued message until the last sender is dropped or the peer is gone. `_flushed` drops on return.
+/// Sends every queued message until the last sender is dropped or a send fails. A failed send shuts the
+/// connection down, so its reader ends too and the main thread hears `Gone`: a connection never lives on with
+/// what it should have been sent silently dropped. `_flushed` drops on return.
 #[allow(clippy::needless_pass_by_value)] // owned so that it drops when the writer stops
 fn write_loop(stream: &SeqStream, out: &Receiver<Out>, _flushed: Sender<()>) {
     for Out { msg, fds } in out {
@@ -167,54 +170,27 @@ fn write_loop(stream: &SeqStream, out: &Receiver<Out>, _flushed: Sender<()>) {
         };
         let borrowed: Vec<BorrowedFd<'_>> = fds.iter().map(AsFd::as_fd).collect();
         if let Err(e) = send_with_fds(stream, &bytes, &borrowed) {
-            tracing::debug!(error = %e, "the peer is gone");
+            tracing::debug!(error = %e, "a send failed; closing the connection");
+            // A peer that is gone has nothing left to shut down.
+            let _ = stream.shutdown();
             return;
         }
     }
 }
 
 /// Reads connection `conn` (from process `pid`): the `Hello` within [`HELLO_WAIT`], then each message its role
-/// allows, until it closes or breaks a rule.
+/// allows, until it closes, a receive fails, or it breaks a rule (a first message that is not a `Hello`, or a
+/// message its role may not send). A packet that cannot be read is skipped. The main thread hears `Gone` once the
+/// connection it accepted ends.
 fn read_loop(conn: u64, stream: &SeqStream, pid: u32, link: Link, events: &Sender<Event>) {
     let mut buf = vec![0u8; KEEPER_MAX_PACKET];
-    match wait_readable(stream, Some(HELLO_WAIT)) {
-        Ok(true) => {}
-        Ok(false) => {
-            tracing::info!(conn, pid, "no hello in time; closing");
-            return;
-        }
-        Err(e) => {
-            tracing::warn!(conn, pid, error = %e, "closing");
-            return;
-        }
-    }
-    let role = match read_msg(stream, &mut buf) {
-        Ok(Some((ToKeeper::Hello { proto, role }, _))) if proto == KEEPER_PROTO => role,
-        Ok(Some((ToKeeper::Hello { proto, .. }, _))) => {
-            tracing::info!(conn, pid, proto, "refused a hello in another protocol");
-            let _ = link.out.send(Out::plain(FromKeeper::Refused {
-                keeper_proto: KEEPER_PROTO,
-            }));
-            return;
-        }
-        Ok(Some((msg, _))) => {
-            tracing::warn!(
-                conn,
-                pid,
-                ?msg,
-                "the first message was not a hello; closing"
-            );
-            return;
-        }
-        Ok(None) => return,
-        Err(e) => {
-            tracing::warn!(conn, pid, error = %e, "closing");
-            return;
-        }
+    let Some((proto, role)) = read_hello(conn, stream, pid, &link, &mut buf) else {
+        return;
     };
     let (verdict_tx, verdict_rx) = bounded(1);
     let hello = Event::Hello {
         conn,
+        proto,
         role,
         pid,
         link,
@@ -225,7 +201,7 @@ fn read_loop(conn: u64, stream: &SeqStream, pid: u32, link: Link, events: &Sende
     }
     loop {
         match read_msg(stream, &mut buf) {
-            Ok(Some((msg, fds))) => {
+            Ok(Read::Msg(msg, fds)) => {
                 if !allows(role, &msg) {
                     tracing::warn!(
                         conn,
@@ -240,7 +216,10 @@ fn read_loop(conn: u64, stream: &SeqStream, pid: u32, link: Link, events: &Sende
                     break;
                 }
             }
-            Ok(None) => break,
+            Ok(Read::Skipped(why)) => {
+                tracing::warn!(conn, pid, why, "skipped a packet that cannot be read");
+            }
+            Ok(Read::Closed) => break,
             Err(e) => {
                 tracing::warn!(conn, pid, error = %e, "closing");
                 break;
@@ -250,26 +229,109 @@ fn read_loop(conn: u64, stream: &SeqStream, pid: u32, link: Link, events: &Sende
     let _ = events.send(Event::Gone { conn });
 }
 
-/// Reads one message and its descriptors; `None` when the peer has closed.
+/// Reads connection `conn`'s `Hello` within [`HELLO_WAIT`], skipping packets that cannot be read: the version
+/// the connection speaks and its role. `None` when the connection is to close: no `Hello` in time, the peer
+/// closed or a receive failed, the first message is another, or the `Hello` names version 0 (answered
+/// `Refused`).
+fn read_hello(
+    conn: u64,
+    stream: &SeqStream,
+    pid: u32,
+    link: &Link,
+    buf: &mut [u8],
+) -> Option<(u32, Role)> {
+    let deadline = Instant::now() + HELLO_WAIT;
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match wait_readable(stream, Some(left)) {
+            Ok(true) => {}
+            Ok(false) => {
+                tracing::info!(conn, pid, "no hello in time; closing");
+                return None;
+            }
+            Err(e) => {
+                tracing::warn!(conn, pid, error = %e, "closing");
+                return None;
+            }
+        }
+        match read_msg(stream, buf) {
+            Ok(Read::Msg(ToKeeper::Hello { proto, role }, _)) => {
+                if let Some(spoken) = negotiate(proto) {
+                    return Some((spoken, role));
+                }
+                tracing::info!(
+                    conn,
+                    pid,
+                    proto,
+                    "refused a hello in no version the keeper speaks"
+                );
+                let _ = link.out.send(Out::plain(FromKeeper::Refused {
+                    keeper_proto: KEEPER_PROTO,
+                }));
+                return None;
+            }
+            Ok(Read::Msg(msg, _)) => {
+                tracing::warn!(
+                    conn,
+                    pid,
+                    ?msg,
+                    "the first message was not a hello; closing"
+                );
+                return None;
+            }
+            Ok(Read::Skipped(why)) => {
+                tracing::warn!(conn, pid, why, "skipped a packet that cannot be read");
+            }
+            Ok(Read::Closed) => return None,
+            Err(e) => {
+                tracing::warn!(conn, pid, error = %e, "closing");
+                return None;
+            }
+        }
+    }
+}
+
+/// What one receive on a connection came to.
+#[derive(Debug)]
+enum Read {
+    /// A message and its descriptors.
+    Msg(ToKeeper, Vec<OwnedFd>),
+    /// A packet that is not one message the keeper knows, or that carries another number of descriptors than its
+    /// message says (or more than any message does): skipped, its descriptors closed.
+    Skipped(String),
+    /// The peer has closed.
+    Closed,
+}
+
+/// Receives one packet and reads it.
 ///
 /// # Errors
-/// The read failed, the packet is not one message, or it carries another number of descriptors than the
-/// message says.
-fn read_msg(
-    stream: &SeqStream,
-    buf: &mut [u8],
-) -> anyhow::Result<Option<(ToKeeper, Vec<OwnedFd>)>> {
-    let (n, fds) = recv_with_fds(stream, buf, MAX_FDS).context("receive")?;
+/// The receive failed: the connection cannot go on.
+fn read_msg(stream: &SeqStream, buf: &mut [u8]) -> io::Result<Read> {
+    let (n, fds) = match recv_with_fds(stream, buf, KEEPER_MAX_FDS) {
+        Ok(got) => got,
+        // The packet was too long or carried too many descriptors: it is consumed, and its descriptors closed.
+        Err(e) if e.kind() == io::ErrorKind::InvalidData => {
+            return Ok(Read::Skipped(e.to_string()));
+        }
+        Err(e) => return Err(e),
+    };
     if n == 0 && fds.is_empty() {
-        return Ok(None);
+        return Ok(Read::Closed);
     }
-    let msg: ToKeeper = decode(&buf[..n])?;
+    let msg: ToKeeper = match decode(&buf[..n]) {
+        Ok(msg) => msg,
+        Err(e) => return Ok(Read::Skipped(e.to_string())),
+    };
     if fds.len() != msg.fd_count() {
-        bail!(
-            "{msg:?} carried {} descriptors, not {}",
+        return Ok(Read::Skipped(format!(
+            "a message carried {} descriptors, not {}",
             fds.len(),
             msg.fd_count()
-        );
+        )));
     }
-    Ok(Some((msg, fds)))
+    Ok(Read::Msg(msg, fds))
 }
+
+#[cfg(test)]
+mod tests;

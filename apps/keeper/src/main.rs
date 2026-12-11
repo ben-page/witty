@@ -8,10 +8,13 @@
 //! `<runtime>/keeper.sock` (`SOCK_SEQPACKET`; the keeper protocol, `jetty_protocol::keeper`). Its stdout and
 //! stderr go to `$XDG_STATE_HOME/jetty/keeper.log` (over 1 MiB at a start, it becomes `keeper.log.1`).
 //!
-//! Every connection must come from our own user. It says `Hello` first, within 2 s; another protocol version gets
-//! `Refused`. A starter may only ask to start a server (`StartServer`); a connection may speak as a server only if
-//! its process is a server the keeper started and still runs. Either may list the terminals held. A message the
-//! role does not allow is logged at `warn` and closes the connection.
+//! Every connection must come from our own user. It says `Hello` first, within 2 s, and is welcomed in the lower
+//! of its keeper protocol version and the keeper's, which it speaks from then on (only version 0 gets `Refused`):
+//! a server the keeper restarts after an install may be a newer build. A starter may only ask to start a server
+//! (`StartServer`); a connection may speak as a server only if its process is a server the keeper started and
+//! still runs. Either may list the terminals held. A message the role does not allow is logged at `warn` and
+//! closes the connection; a packet that is not one message the keeper knows is skipped (logged at `warn`), and the
+//! connection goes on.
 //!
 //! A server runs with exactly its starter's environment (sent in `StartServer`), never the keeper's own, and in `/`,
 //! as the keeper itself does once its starter has started it there.

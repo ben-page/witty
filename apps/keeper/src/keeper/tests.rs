@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use crossbeam_channel::{Sender, bounded, unbounded};
 use jetty_protocol::TerminalId;
+use jetty_protocol::keeper::KEEPER_PROTO;
 
 use super::*;
 
@@ -128,6 +129,7 @@ impl Rig {
         };
         let event = Event::Hello {
             conn,
+            proto: KEEPER_PROTO,
             role,
             pid,
             link,

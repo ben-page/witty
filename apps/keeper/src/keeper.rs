@@ -10,9 +10,9 @@ use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use crossbeam_channel::{Receiver, never, select};
+use crossbeam_channel::{Receiver, Sender, never, select};
 use jetty_platform::ChildExit;
-use jetty_protocol::keeper::{FromKeeper, KEEPER_PROTO, Role, ToKeeper};
+use jetty_protocol::keeper::{FromKeeper, Role, ToKeeper};
 
 use crate::conn::{Event, HELLO_WAIT, Link, Out};
 use crate::{Decision, Table};
@@ -58,7 +58,33 @@ pub trait Processes {
 struct Conn {
     role: Role,
     pid: u32,
-    link: Link,
+    out: Outbox,
+    /// Disconnects once the connection's writer has stopped.
+    flushed: Receiver<()>,
+}
+
+/// A connection's writer queue, and the version the connection speaks: a message is sent only if that version
+/// has it (`since`).
+#[derive(Clone)]
+struct Outbox {
+    out: Sender<Out>,
+    proto: u32,
+}
+
+impl Outbox {
+    /// Queues `out`, unless the connection's version does not have its message (it is dropped, with its
+    /// descriptors), or the writer has stopped.
+    fn send(&self, out: Out) {
+        if out.msg.since() > self.proto {
+            tracing::debug!(
+                proto = self.proto,
+                since = out.msg.since(),
+                "not sent: the peer's version does not have it"
+            );
+            return;
+        }
+        let _ = self.out.send(out);
+    }
 }
 
 /// Whether the main loop goes on.
@@ -136,7 +162,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
     /// Lets every writer send what is queued, waiting for them until `deadline`.
     pub fn flush(self, deadline: Instant) {
         for (_, conn) in self.conns {
-            let Link { out, flushed } = conn.link;
+            let Conn { out, flushed, .. } = conn;
             drop(out);
             // Disconnected once the writer stops; a peer that does not read is left at the deadline.
             let _ = flushed.recv_deadline(deadline);
@@ -145,7 +171,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
 
     fn send(&self, conn: u64, msg: FromKeeper) {
         if let Some(c) = self.conns.get(&conn) {
-            let _ = c.link.out.send(Out::plain(msg));
+            c.out.send(Out::plain(msg));
         }
     }
 
@@ -163,6 +189,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             Event::Accepted => Flow::Go,
             Event::Hello {
                 conn,
+                proto,
                 role,
                 pid,
                 link,
@@ -170,14 +197,20 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             } => {
                 let accepted = role == Role::Starter || self.table.is_server(pid);
                 if accepted {
-                    let _ = link.out.send(Out::plain(FromKeeper::Welcome {
-                        proto: KEEPER_PROTO,
-                    }));
+                    let Link { out, flushed } = link;
+                    let out = Outbox { out, proto };
+                    out.send(Out::plain(FromKeeper::Welcome { proto }));
                     if role == Role::Server {
                         self.server_conns.insert(pid, conn);
                     }
-                    self.conns.insert(conn, Conn { role, pid, link });
-                    tracing::info!(conn, pid, ?role, "connected");
+                    let c = Conn {
+                        role,
+                        pid,
+                        out,
+                        flushed,
+                    };
+                    self.conns.insert(conn, c);
+                    tracing::info!(conn, pid, proto, ?role, "connected");
                 } else {
                     tracing::warn!(
                         conn,
@@ -212,7 +245,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             return Flow::Go;
         };
         let peer = c.pid;
-        let out = c.link.out.clone();
+        let out = c.out.clone();
         let from_server = matches!(
             msg,
             ToKeeper::Register { .. } | ToKeeper::Close { .. } | ToKeeper::TakeOrphans
@@ -272,7 +305,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                                 pid,
                                 "handed over an orphan"
                             );
-                            let _ = out.send(Out {
+                            out.send(Out {
                                 msg: FromKeeper::Orphan { terminal, pid },
                                 fds: fds.into(),
                             });
@@ -282,10 +315,10 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                         }
                     }
                 }
-                let _ = out.send(Out::plain(FromKeeper::OrphansDone));
+                out.send(Out::plain(FromKeeper::OrphansDone));
             }
             ToKeeper::List => {
-                let _ = out.send(Out::plain(FromKeeper::Held {
+                out.send(Out::plain(FromKeeper::Held {
                     terminals: self.table.held(),
                 }));
             }
