@@ -37,15 +37,24 @@ The forces:
   10 000 rows up and only for a plain-text path or a `file:` URL (a web URL needs no folder); if that mark stored no
   folder, or there is no mark, the server uses the terminal's current folder (OSC 7, else `/proc`). An OSC 7 over
   4096 bytes makes the folder unknown.
-- **Paths from another machine are not links.** When the terminal's OSC 7 names another host, or its foreground
-  program is `ssh`, `mosh`, `mosh-client` or `et`, plain-text paths and `file://` URLs with an empty or local host
-  are not links; URLs still are. A `file://` URL naming another host is a link that does not open.
+- **Paths from another machine or a container are not links.** When the terminal's OSC 7 names another host, or
+  its foreground program is `ssh`, `mosh`, `mosh-client` or `et`, or a container or machine entry (`docker`,
+  `podman` or `nerdctl` `exec`/`run`/`attach`, `kubectl` or `oc` `exec`/`attach`/`run`/`debug`, `toolbox`,
+  `distrobox`, `lxc` or `incus` `exec`/`shell`, `machinectl shell`, `vagrant ssh`; the list is in `query/link.rs`),
+  plain-text paths and `file://` URLs with an empty or local host are not links; URLs still are. The same programs
+  on this machine's files (`docker build`, `kubectl apply`) keep their paths. A `file://` URL naming another host
+  is a link that does not open.
 - **File checks and opens run on one worker thread per window.** The worker `stat`s and sniffs a file target before
   the underline shows (cached 2 s; only an existing regular file or folder is a link; a FIFO or device is never
   opened for reading), checks the file again before opening, runs `xdg-mime` with a 2 s deadline, and makes every
-  spawn. The render loop only sends jobs and reads replies.
+  spawn. A helper past its deadline is killed with its process group, and its output is read with the same
+  deadline, so a child it left holding the pipe can't stall the worker. The render loop only sends jobs and reads
+  replies.
 - **What opens is decided by `plan_open` in `jetty-platform`:** `[links] editor` (`auto` or a template); `auto` tries
-  `$VISUAL`, `$EDITOR`, the desktop's text app when the editor table knows it, then the desktop opener. A template's
+  `$VISUAL`, `$EDITOR`, the desktop's text app when the editor table knows it, then the desktop opener. `$VISUAL`
+  and `$EDITOR` come from the window's environment; when it has neither (a window started from the desktop, which
+  never ran the shell's startup files), the worker asks the login shell once, interactive with no terminal and a
+  3 s deadline, and uses its answer. A template's
   program word is never filled from output, and the config refuses a template whose program is a placeholder or
   that is a shell running a command string (`sh -c`, `bash -lc`, …); `plan_open` plans the desktop opener for one.
 - **The desktop opener is guarded in layers.** A text file goes to it only with no execute bit, no `#!` start, no

@@ -35,7 +35,7 @@ fn app(id: &str, name: &str) -> DesktopApp {
 #[test]
 fn facts_are_cached_for_two_seconds() {
     let files = FakeFiles::with(&[("/a.txt", Some(text()))]);
-    let mut core = WorkerCore::new(files.clone(), Arc::new(FakeDesktop::default()));
+    let mut core = WorkerCore::new(files.clone(), Arc::new(FakeDesktop::default()), false);
     let t0 = Instant::now();
     for t in [t0, t0 + Duration::from_millis(1999)] {
         let Reply::Facts { facts, .. } = core.run(facts_job("/a.txt"), t) else {
@@ -54,7 +54,7 @@ fn the_facts_cache_is_capped() {
     let entries: Vec<(&str, Option<FileFacts>)> =
         paths.iter().map(|p| (p.as_str(), Some(text()))).collect();
     let files = FakeFiles::with(&entries);
-    let mut core = WorkerCore::new(files.clone(), Arc::new(FakeDesktop::default()));
+    let mut core = WorkerCore::new(files.clone(), Arc::new(FakeDesktop::default()), false);
     let t0 = Instant::now();
     // Every entry is fresh (well inside the 2 s), each a little newer than the last.
     for (n, path) in paths.iter().enumerate() {
@@ -73,7 +73,7 @@ fn the_facts_cache_is_capped() {
 #[test]
 fn an_unreadable_file_has_no_facts() {
     let files = FakeFiles::with(&[]);
-    let mut core = WorkerCore::new(files, Arc::new(FakeDesktop::default()));
+    let mut core = WorkerCore::new(files, Arc::new(FakeDesktop::default()), false);
     let reply = core.run(facts_job("/nope"), Instant::now());
     assert_eq!(
         reply,
@@ -81,7 +81,8 @@ fn an_unreadable_file_has_no_facts() {
             term: TerminalId::from(1),
             request: 7,
             facts: None,
-            app: None
+            app: None,
+            editor: None,
         }
     );
 }
@@ -101,7 +102,7 @@ fn the_text_app_is_asked_once_and_media_apps_once_per_type() {
             app("org.kde.gwenview.desktop", "Gwenview"),
         ),
     ]);
-    let mut core = WorkerCore::new(files, Arc::new(desktop.clone()));
+    let mut core = WorkerCore::new(files, Arc::new(desktop.clone()), false);
     let now = Instant::now();
     let app_of = |r: Reply| match r {
         Reply::Facts { app, .. } => app.map(|a| a.name),
@@ -149,7 +150,7 @@ fn open_with(core: &mut WorkerCore, open: Open) -> Result<(), OpenFailure> {
 #[test]
 fn only_web_addresses_reach_the_desktop() {
     let desktop = FakeDesktop::default();
-    let mut core = WorkerCore::new(FakeFiles::with(&[]), Arc::new(desktop.clone()));
+    let mut core = WorkerCore::new(FakeFiles::with(&[]), Arc::new(desktop.clone()), false);
     for url in ["https://a.example/", "HTTP://a.example/"] {
         assert_eq!(open_with(&mut core, Open::Url(url.into())), Ok(()));
     }
@@ -186,7 +187,7 @@ fn a_file_is_checked_again_before_it_opens() {
         .lock()
         .expect("file types lock")
         .push(("/a.png".into(), "image/png".into()));
-    let mut core = WorkerCore::new(files.clone(), Arc::new(desktop.clone()));
+    let mut core = WorkerCore::new(files.clone(), Arc::new(desktop.clone()), false);
     let now = Instant::now();
     // Cached by a hover's check: the open reads it again all the same.
     core.run(facts_job("/a.png"), now);
@@ -249,7 +250,7 @@ fn an_open_with_no_worker_fails_at_once() {
 fn the_thread_answers_and_wakes_the_window() {
     let files = FakeFiles::with(&[("/a.txt", Some(text()))]);
     let (woke_tx, woke) = unbounded();
-    let mut worker = LinkWorker::spawn(files, Arc::new(FakeDesktop::default()), move || {
+    let mut worker = LinkWorker::spawn(files, Arc::new(FakeDesktop::default()), false, move || {
         let _ = woke_tx.send(());
     });
     worker.send(facts_job("/a.txt"));

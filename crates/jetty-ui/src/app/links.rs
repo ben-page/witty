@@ -19,8 +19,8 @@ use jetty_protocol::{
     WireVec,
 };
 
-use super::ClientApp;
 use super::link_worker::{Job, Open, OpenFailure, Origin, Reply};
+use super::{ClientApp, EditorVars};
 use crate::chrome::{ChromeColors, medium};
 use crate::links::{
     Answer, Hover, Opener, PillText, not_for_desktop_notice, open_failure_notice, pill_text,
@@ -179,7 +179,18 @@ impl ClientApp {
                     request,
                     facts,
                     app,
+                    editor,
                 } => {
+                    // The login shell's editor stands in only for a window started with neither.
+                    if let Some(vars) = editor
+                        && self.editor_env.visual.is_none()
+                        && self.editor_env.editor.is_none()
+                    {
+                        self.editor_env = EditorVars {
+                            visual: vars.visual,
+                            editor: vars.editor,
+                        };
+                    }
                     if let Some(link) = self.links.facts(term, request, facts.as_ref()) {
                         self.show_link(term, link, facts, app);
                         self.ctx.request_repaint();

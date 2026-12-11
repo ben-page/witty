@@ -76,7 +76,7 @@ pub use error::PlatformError;
 pub use font::MonospaceFamilies;
 pub use keys::{KeyAction, KeyMods, KeyRecord, KeyTap, KeypadKey, MAX_KEY_RECORDS, NoKeyTap};
 #[cfg(unix)]
-pub use open::{Desktop, DesktopApp, XdgDesktop};
+pub use open::{Desktop, DesktopApp, ShellEditor, XdgDesktop};
 /// The window handle traits the `WindowSession` and `Activator` methods take, at the version this crate uses.
 #[cfg(feature = "window-session")]
 pub use raw_window_handle;

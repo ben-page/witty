@@ -949,6 +949,8 @@ impl ClientApp {
             (rx, trace)
         };
         let link = Link::Connecting(rx);
+        // A window started from the desktop never ran the shell's startup files, where `$EDITOR` is often set.
+        let ask_login_shell = opts.editor_env.visual.is_none() && opts.editor_env.editor.is_none();
         let mut app = Self {
             start_server: opts.start_server,
             client_env: opts.env,
@@ -956,10 +958,15 @@ impl ClientApp {
             frame_trace,
             paint_stamp,
             open_window: opts.open_window,
-            link_worker: link_worker::LinkWorker::spawn(opts.files, opts.desktop, {
-                let ctx = ctx.clone();
-                move || ctx.request_repaint()
-            }),
+            link_worker: link_worker::LinkWorker::spawn(
+                opts.files,
+                opts.desktop,
+                ask_login_shell,
+                {
+                    let ctx = ctx.clone();
+                    move || ctx.request_repaint()
+                },
+            ),
             editor_env: opts.editor_env,
             links: crate::links::LinkState::default(),
             link_pill: None,

@@ -65,7 +65,7 @@ use egui::{
 };
 use jetty_config::{Loaded, SettingChange, Settings};
 use jetty_core::{ClientState, ClientStateStore, StoreError};
-use jetty_platform::{Desktop, DesktopApp};
+use jetty_platform::{Desktop, DesktopApp, ShellEditor};
 use jetty_preview::{FileFacts, FileHead, FileReader, PreviewError};
 use jetty_protocol::{
     AttachTo, ClientEnv, ClientMsg, LayoutNode, Pos, ScratchView, ScreenView, SplitDir, TabView,
@@ -122,6 +122,8 @@ pub(super) enum DesktopCall {
     DefaultApp(String),
     /// `file_type`, with the path asked about.
     FileType(std::path::PathBuf),
+    /// `login_shell_editor`.
+    LoginEditor,
 }
 
 /// A [`Desktop`] that records its calls instead of opening anything.
@@ -139,6 +141,8 @@ pub(super) struct FakeDesktop {
     pub(super) apps: Arc<Mutex<Vec<(String, DesktopApp)>>>,
     /// The desktop's type for each path.
     pub(super) file_types: Arc<Mutex<Vec<(String, String)>>>,
+    /// What the login shell sets `$VISUAL` and `$EDITOR` to; `None`: no answer.
+    pub(super) login_editor: Arc<Mutex<Option<ShellEditor>>>,
 }
 
 impl FakeDesktop {
@@ -189,6 +193,14 @@ impl Desktop for FakeDesktop {
             .iter()
             .find(|(p, _)| Path::new(p) == path)
             .map(|(_, t)| t.clone())
+    }
+
+    fn login_shell_editor(&self) -> Option<ShellEditor> {
+        self.calls
+            .lock()
+            .expect("calls lock")
+            .push(DesktopCall::LoginEditor);
+        self.login_editor.lock().expect("login editor lock").clone()
     }
 }
 

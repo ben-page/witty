@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use egui::{CursorIcon, Modifiers, PointerButton, Pos2, Rect, vec2};
-use jetty_platform::DesktopApp;
+use jetty_platform::{DesktopApp, ShellEditor};
 use jetty_preview::{FileFacts, FileKind};
 use jetty_protocol::{
     ClientMsg, EncodedRow, LaunchCwd, LaunchPlace, LaunchSpec, LayoutNode, LinkTargetView,
@@ -840,6 +840,75 @@ fn ctrl_click_on_a_text_file_launches_the_editor_in_a_tab() {
     want.cwd = LaunchCwd::FromTerminal(term(1));
     assert_eq!(launches(&app.take_sent()), [(want, LaunchPlace::NewTab)]);
     assert_eq!(opened(&desktop), [], "the tab runs it, not the desktop");
+}
+
+/// The command a `Launch` for `argv` in terminal 1's folder carries.
+fn launch_of<const N: usize>(argv: [&str; N]) -> LaunchSpec {
+    let mut want = LaunchSpec::default();
+    want.command = argv.map(WireText::cut).into();
+    want.cwd = LaunchCwd::FromTerminal(term(1));
+    want
+}
+
+/// How often the fake desktop was asked for the login shell's editor.
+fn login_shell_asks(desktop: &FakeDesktop) -> usize {
+    desktop
+        .calls()
+        .iter()
+        .filter(|c| matches!(c, DesktopCall::LoginEditor))
+        .count()
+}
+
+#[test]
+fn a_window_without_an_editor_takes_the_login_shells_once() {
+    let text = facts(FileKind::Text, "text/plain");
+    let (mut app, files, desktop) = app_with(&[("/r/src/pty.rs", Some(text))]);
+    *desktop.login_editor.lock().unwrap() = Some(ShellEditor {
+        visual: Some("nvim".into()),
+        editor: None,
+    });
+    app.link_worker = LinkWorker::inline_asking_login_shell(files, Arc::new(desktop.clone()));
+    hovering(&mut app, file_target("/r/src/pty.rs", Some(42)));
+    app.take_sent();
+    ctrl_click(&mut app, 5, 2);
+    assert_eq!(
+        launches(&app.take_sent()),
+        [(
+            launch_of(["nvim", "+42", "/r/src/pty.rs"]),
+            LaunchPlace::NewTab
+        )]
+    );
+    // A second file link asks the shell no more.
+    app.move_to(at(&app, 30, 4));
+    app.take_sent();
+    hovering(&mut app, file_target("/r/src/pty.rs", Some(7)));
+    assert_eq!(login_shell_asks(&desktop), 1);
+}
+
+#[test]
+fn the_windows_own_editor_wins_over_the_login_shells() {
+    let text = facts(FileKind::Text, "text/plain");
+    let (mut app, files, desktop) = app_with(&[("/r/src/pty.rs", Some(text.clone()))]);
+    *desktop.login_editor.lock().unwrap() = Some(ShellEditor {
+        visual: Some("code".into()),
+        editor: None,
+    });
+    app.editor_env.visual = Some("nvim".into());
+    app.link_worker = LinkWorker::inline_asking_login_shell(files, Arc::new(desktop.clone()));
+    hovering(&mut app, file_target("/r/src/pty.rs", Some(42)));
+    app.take_sent();
+    ctrl_click(&mut app, 5, 2);
+    assert_eq!(
+        launches(&app.take_sent()),
+        [(
+            launch_of(["nvim", "+42", "/r/src/pty.rs"]),
+            LaunchPlace::NewTab
+        )]
+    );
+    // A worker not told to ask (the window had an editor at start) never runs the shell.
+    let (mut app, _, desktop) = app_with(&[("/r/src/pty.rs", Some(text))]);
+    hovering(&mut app, file_target("/r/src/pty.rs", Some(42)));
+    assert_eq!(login_shell_asks(&desktop), 0);
 }
 
 #[test]

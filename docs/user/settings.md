@@ -268,8 +268,10 @@ without an agent they show or hide that terminal's panel in this window only.
 With `auto`, Jetty tries these in order: `$VISUAL`, then `$EDITOR`, then the desktop's default text editor (found
 with `xdg-mime`, and used only if Jetty knows how to open that editor at a line), then the desktop opener with the
 file only, which loses the line. It never falls back to vi. Jetty reads `$VISUAL` and `$EDITOR` from its own
-environment, which in a desktop session often lacks the variables your shell sets; this differs from Open config.toml
-above, which asks your login shell.
+environment; when it has neither (a window started from the desktop often hasn't run your shell's startup files), it
+asks your login shell once, in the background, and uses what its startup files set (zsh reads `~/.zshrc`, fish
+`config.fish`, and bash its profile, which usually reads `~/.bashrc`). A shell that takes more than 3 seconds to
+start gives no answer.
 
 A template is a command line such as `"nvim +{line} {file}"` or `"code -g {file}:{line}:{col}"`. `{file}` is the
 path, `{line}` the line number and `{col}` the column; each is 1 when the link gives none. The template must hold

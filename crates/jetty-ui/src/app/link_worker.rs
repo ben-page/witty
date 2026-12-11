@@ -21,7 +21,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
-use jetty_platform::{Desktop, DesktopApp};
+use jetty_platform::{Desktop, DesktopApp, ShellEditor};
 use jetty_preview::{FileFacts, FileKind, FileReader, desktop_refusal, media_desktop_refusal};
 use jetty_protocol::TerminalId;
 
@@ -160,6 +160,9 @@ pub(super) enum Reply {
         /// The desktop's app for it: the default `text/plain` app for text, the type's default
         /// app for an image, audio or video; `None` otherwise or when unknown.
         app: Option<DesktopApp>,
+        /// For a text file, `$VISUAL` and `$EDITOR` as the login shell sets them, when the worker was
+        /// told to ask ([`LinkWorker::spawn`]) and the shell answered.
+        editor: Option<ShellEditor>,
     },
     /// The outcome of [`Job::Open`].
     Opened {
@@ -215,15 +218,46 @@ struct WorkerCore {
     facts: HashMap<String, (Instant, Option<FileFacts>)>,
     /// Each type's default app, once asked (`text/plain` for every text file).
     apps: HashMap<String, Option<DesktopApp>>,
+    /// The login shell's `$VISUAL` and `$EDITOR`.
+    login_editor: LoginEditor,
+}
+
+/// Whether the worker asks the login shell for `$VISUAL` and `$EDITOR`, and its answer.
+enum LoginEditor {
+    /// The window has its own: never ask.
+    NotWanted,
+    /// Wanted, not asked yet.
+    Unasked,
+    /// Asked once; the answer stays for the window's life.
+    Known(Option<ShellEditor>),
 }
 
 impl WorkerCore {
-    fn new(files: Arc<dyn FileReader>, desktop: Arc<dyn Desktop>) -> Self {
+    fn new(files: Arc<dyn FileReader>, desktop: Arc<dyn Desktop>, ask_login_shell: bool) -> Self {
         Self {
             files,
             desktop,
             facts: HashMap::new(),
             apps: HashMap::new(),
+            login_editor: if ask_login_shell {
+                LoginEditor::Unasked
+            } else {
+                LoginEditor::NotWanted
+            },
+        }
+    }
+
+    /// The login shell's `$VISUAL` and `$EDITOR`, asked the first time (slow: the shell starts) and
+    /// remembered; `None` when not wanted or the shell gave no answer.
+    fn login_editor(&mut self) -> Option<ShellEditor> {
+        match &self.login_editor {
+            LoginEditor::NotWanted => None,
+            LoginEditor::Known(vars) => vars.clone(),
+            LoginEditor::Unasked => {
+                let vars = self.desktop.login_shell_editor();
+                self.login_editor = LoginEditor::Known(vars.clone());
+                vars
+            }
         }
     }
 
@@ -237,11 +271,17 @@ impl WorkerCore {
             } => {
                 let facts = self.facts_of(path, now);
                 let app = facts.as_ref().and_then(|f| self.app_for(f));
+                let editor = if facts.as_ref().map(|f| f.kind) == Some(FileKind::Text) {
+                    self.login_editor()
+                } else {
+                    None
+                };
                 Reply::Facts {
                     term,
                     request,
                     facts,
                     app,
+                    editor,
                 }
             }
             Job::Open { open, origin } => {
@@ -429,18 +469,25 @@ pub(super) struct LinkWorker {
 impl LinkWorker {
     /// Starts the worker thread; `wake` runs after each reply (a repaint request). If the thread
     /// cannot start, the worker is off (logged) and file links never hover.
+    ///
+    /// With `ask_login_shell` (the window's own environment has neither `$VISUAL` nor `$EDITOR`),
+    /// the thread first asks the login shell for them ([`Desktop::login_shell_editor`]), and text
+    /// files' facts carry the answer.
     pub(super) fn spawn(
         files: Arc<dyn FileReader>,
         desktop: Arc<dyn Desktop>,
+        ask_login_shell: bool,
         wake: impl Fn() + Send + 'static,
     ) -> Self {
         let (jobs_tx, jobs_rx) = unbounded::<Job>();
         let (replies_tx, replies) = unbounded();
         let not_run = replies_tx.clone();
-        let mut core = WorkerCore::new(files, desktop);
+        let mut core = WorkerCore::new(files, desktop, ask_login_shell);
         let spawned = std::thread::Builder::new()
             .name("jetty-links".into())
             .spawn(move || {
+                // Before any job: the shell is slow to start, and no one points at a link this early.
+                core.login_editor();
                 let mut batch = Vec::new();
                 // Ends when the window drops its sender.
                 while let Ok(first) = jobs_rx.recv() {
@@ -474,7 +521,21 @@ impl LinkWorker {
     pub(super) fn inline(files: Arc<dyn FileReader>, desktop: Arc<dyn Desktop>) -> Self {
         let (tx, replies) = unbounded();
         Self {
-            mode: Mode::Inline(Box::new(WorkerCore::new(files, desktop)), tx.clone()),
+            mode: Mode::Inline(Box::new(WorkerCore::new(files, desktop, false)), tx.clone()),
+            replies,
+            not_run: tx,
+        }
+    }
+
+    /// An [`inline`](Self::inline) worker that asks the login shell for an editor (tests only).
+    #[cfg(test)]
+    pub(super) fn inline_asking_login_shell(
+        files: Arc<dyn FileReader>,
+        desktop: Arc<dyn Desktop>,
+    ) -> Self {
+        let (tx, replies) = unbounded();
+        Self {
+            mode: Mode::Inline(Box::new(WorkerCore::new(files, desktop, true)), tx.clone()),
             replies,
             not_run: tx,
         }

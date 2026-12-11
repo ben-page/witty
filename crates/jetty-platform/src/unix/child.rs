@@ -83,6 +83,19 @@ pub fn wait_readable(reader: impl Pollable, timeout: Option<Duration>) -> io::Re
     })
 }
 
+/// Kills (`SIGKILL`) the process group `child` leads: a child spawned with `process_group(0)`, and every process
+/// it started that stayed in its group. Call it before `child` is reaped: until then its pid, and so the group's
+/// id, can't name a later process.
+pub(crate) fn kill_group(child: &std::process::Child) {
+    if let Some(pid) = i32::try_from(child.id())
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+    {
+        // Fails only when the group is already empty.
+        let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
+    }
+}
+
 /// Signals [`ProcessHandle::send_signal`] can deliver.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Signal {

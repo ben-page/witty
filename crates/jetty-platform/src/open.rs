@@ -39,6 +39,24 @@ pub trait Desktop: Send + Sync {
     /// lowercased; `None` for a path that is not absolute, when the tools are missing, fail or take over
     /// 2 s, or when the answer is not a plain `type/subtype`.
     fn file_type(&self, path: &Path) -> Option<String>;
+
+    /// `$VISUAL` and `$EDITOR` as the user's login shell sets them, for a window started from the desktop, whose
+    /// own environment never ran the shell's startup files. The shell runs once per call as an interactive login
+    /// shell (zsh reads `~/.zshrc`, fish `config.fish`, bash its profile), with no terminal, and is killed with
+    /// everything it started after 3 s; `None` when there is no login shell, it fails, or it takes longer. Slow: call it off
+    /// the render loop, once.
+    fn login_shell_editor(&self) -> Option<ShellEditor> {
+        None
+    }
+}
+
+/// `$VISUAL` and `$EDITOR` as the user's login shell sets them ([`Desktop::login_shell_editor`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ShellEditor {
+    /// `$VISUAL`; `None` when unset or empty.
+    pub visual: Option<String>,
+    /// `$EDITOR`; `None` when unset or empty.
+    pub editor: Option<String>,
 }
 
 /// A desktop application.
@@ -106,6 +124,15 @@ impl Desktop for XdgDesktop {
         Some(DesktopApp { id, name })
     }
 
+    fn login_shell_editor(&self) -> Option<ShellEditor> {
+        let shell = crate::login_shell()?;
+        let out = bounded_stdout(
+            Command::new(shell).args(["-l", "-i", "-c", "exec env"]),
+            LOGIN_SHELL_TIMEOUT,
+        )?;
+        Some(editor_vars(&out))
+    }
+
     fn file_type(&self, path: &Path) -> Option<String> {
         // An absolute path cannot be read as an option by xdg-mime.
         if !path.is_absolute() {
@@ -121,45 +148,78 @@ impl Desktop for XdgDesktop {
     }
 }
 
+/// How long the login shell may take to start and print its environment: an interactive shell's startup files
+/// (a framework, a prompt) can take a second or more.
+const LOGIN_SHELL_TIMEOUT: Duration = Duration::from_secs(3);
+
 /// How long an `xdg-mime` query may take before it is killed and counts as no answer: a hung one must not
 /// hold up the link worker and every job behind it.
 const XDG_MIME_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// `command`'s standard output when it exits successfully within `deadline`; `None` when it cannot start,
-/// fails, or is still running at the deadline (then it is killed and reaped).
+/// fails, writes more than [`BOUNDED_OUTPUT_MAX`], or is still running at the deadline.
 ///
-/// The output is read once the child exits: the answers asked for are one short line, far below a pipe's
-/// buffer. A child that writes more blocks on the full pipe and is killed at the deadline.
+/// The child runs in a process group of its own. At the deadline the whole group is killed (a helper's own
+/// children with it) and the child is reaped. The output is read while the child runs and, once it has exited,
+/// until the pipe closes or the deadline: a background process the child left behind that holds the pipe open
+/// can't hold up the answer.
 fn bounded_stdout(command: &mut Command, deadline: Duration) -> Option<Vec<u8>> {
     use std::io::Read;
-    /// How often the child is checked on.
+    use std::os::unix::process::CommandExt;
+    /// The longest wait between checks on the child.
     const POLL: Duration = Duration::from_millis(5);
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
+        .process_group(0)
         .spawn()
         .ok()?;
     let started = Instant::now();
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if started.elapsed() < deadline => std::thread::sleep(POLL),
-            // Still running at the deadline, or it cannot be waited on: stop it and reap it.
-            Ok(None) | Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
+    let mut stdout = child.stdout.take();
+    let mut out = Vec::new();
+    let mut chunk = [0_u8; 4096];
+    let mut exited = None;
+    loop {
+        if exited.is_none() {
+            match child.try_wait() {
+                Ok(status) => exited = status,
+                Err(_) => break,
             }
         }
-    };
-    if !status.success() {
-        return None;
+        let left = deadline.saturating_sub(started.elapsed());
+        match (exited, &stdout) {
+            // Exited and read to the end, or exited and out of time: the answer is what it wrote.
+            (Some(status), None) => return status.success().then_some(out),
+            (Some(status), Some(_)) if left.is_zero() => return status.success().then_some(out),
+            (None, _) if left.is_zero() => break,
+            _ => {}
+        }
+        let Some(pipe) = &mut stdout else {
+            std::thread::sleep(POLL.min(left));
+            continue;
+        };
+        match crate::wait_readable(&*pipe, Some(POLL.min(left))) {
+            Ok(false) => {}
+            Ok(true) => match pipe.read(&mut chunk) {
+                Ok(0) | Err(_) => stdout = None,
+                Ok(n) if out.len() + n > BOUNDED_OUTPUT_MAX => break,
+                Ok(n) => out.extend_from_slice(&chunk[..n]),
+            },
+            Err(_) => stdout = None,
+        }
     }
-    let mut out = Vec::new();
-    child.stdout.take()?.read_to_end(&mut out).ok()?;
-    Some(out)
+    // Still running at the deadline, too much output, or it cannot be waited on: stop the group and reap it.
+    if exited.is_none() {
+        crate::unix::child::kill_group(&child);
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    None
 }
+
+/// The most output [`bounded_stdout`] keeps: an `xdg-mime` answer is one short line, and `env` a few KiB.
+const BOUNDED_OUTPUT_MAX: usize = 1024 * 1024;
 
 /// Spawns `command` with stdio null and reaps it on a named thread so it never lingers as a zombie.
 fn spawn_reaped(command: &mut Command, thread: &str) -> io::Result<()> {
@@ -194,6 +254,24 @@ fn check_web_url(url: &str) -> io::Result<()> {
             format!("only http:// and https:// addresses can be opened, not {url:?}"),
         )),
     }
+}
+
+/// `VISUAL` and `EDITOR` in `env`'s output, one `NAME=value` per line. Whatever a startup file printed comes
+/// before it, so the last line for a name wins; an empty value, or one that isn't UTF-8, is none.
+fn editor_vars(env: &[u8]) -> ShellEditor {
+    let mut vars = ShellEditor::default();
+    for line in env.split(|&b| b == b'\n') {
+        let Ok(line) = std::str::from_utf8(line) else {
+            continue;
+        };
+        let value = |v: &str| (!v.is_empty()).then(|| v.to_owned());
+        if let Some(v) = line.strip_prefix("VISUAL=") {
+            vars.visual = value(v);
+        } else if let Some(v) = line.strip_prefix("EDITOR=") {
+            vars.editor = value(v);
+        }
+    }
+    vars
 }
 
 /// `xdg-mime query filetype`'s output as a MIME type: trimmed and lowercased, `None` unless plain.
@@ -428,5 +506,82 @@ mod tests {
             applications_dirs(Some("/d".into()), Some("/a:rel:/b".into()), home),
             ["/d/applications", "/a/applications", "/b/applications"].map(PathBuf::from)
         );
+    }
+
+    /// Whether process `pid` is gone or a zombie, within a second.
+    fn ends_soon(pid: &str) -> bool {
+        let stat = format!("/proc/{pid}/stat");
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_secs(1) {
+            match std::fs::read_to_string(&stat) {
+                Err(_) => return true,
+                Ok(text)
+                    if text
+                        .rsplit(") ")
+                        .next()
+                        .is_some_and(|rest| rest.starts_with('Z')) =>
+                {
+                    return true;
+                }
+                Ok(_) => std::thread::sleep(Duration::from_millis(10)),
+            }
+        }
+        false
+    }
+
+    #[test]
+    fn a_child_left_running_past_the_deadline_is_killed_with_its_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("pid");
+        let started = Instant::now();
+        let out = bounded_stdout(
+            Command::new("sh")
+                .arg("-c")
+                .arg("sleep 30 & echo $! > \"$1\"; wait")
+                .arg("sh")
+                .arg(&pid_file),
+            Duration::from_millis(300),
+        );
+        assert_eq!(out, None);
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            started.elapsed()
+        );
+        let grandchild = std::fs::read_to_string(&pid_file).unwrap();
+        assert!(
+            ends_soon(grandchild.trim()),
+            "the shell's sleep outlived the deadline"
+        );
+    }
+
+    #[test]
+    fn a_background_child_holding_the_output_open_does_not_hold_the_answer() {
+        // The command exits at once, but a background child keeps its standard output open: the answer is what
+        // was written by the deadline, not a read that waits for the child.
+        let started = Instant::now();
+        let out = bounded_stdout(
+            Command::new("sh").arg("-c").arg("echo hi; sleep 30 &"),
+            Duration::from_millis(300),
+        );
+        assert_eq!(out.as_deref(), Some(&b"hi\n"[..]));
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn editor_vars_come_from_env_output() {
+        let vars = editor_vars(b"Welcome!\nVISUAL=nvim\nPATH=/bin\nEDITOR=vi -e\n");
+        assert_eq!(
+            (vars.visual.as_deref(), vars.editor.as_deref()),
+            (Some("nvim"), Some("vi -e"))
+        );
+        // Unset or empty is none; the last line of a name wins (an rc's greeting comes first).
+        let vars = editor_vars(b"EDITOR=\nVISUAL=a\nVISUAL=b\nMY_VISUAL=c\n");
+        assert_eq!((vars.visual.as_deref(), vars.editor), (Some("b"), None));
+        assert_eq!(editor_vars(b""), ShellEditor::default());
     }
 }
