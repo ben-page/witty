@@ -256,7 +256,7 @@ fn list_entry(list: List, cx: &WindowFacts<'_>) -> Entry {
         List::SwitchToWorkspace => ("Switch to Workspace", Some('w'), switch_rows(cx)),
         List::MoveTabToWorkspace => ("Move Tab to Workspace", None, move_tab_rows(cx)),
     };
-    Entry::submenu(title, rows).key(key)
+    Entry::list(title, rows).key(key)
 }
 
 /// A new tab with each profile, with the profile's shortcut.

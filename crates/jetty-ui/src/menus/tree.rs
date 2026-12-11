@@ -91,6 +91,10 @@ pub struct Entry {
     pub shortcut: Option<String>,
     /// What the entry is.
     pub kind: EntryKind,
+    /// Whether this submenu lists what the window has (tabs, workspaces,
+    /// closed sessions, profiles), so its rows have no fixed count: drawn,
+    /// it scrolls when taller than the window. Fixed submenus never do.
+    pub list: bool,
 }
 
 /// What a menu entry is.
@@ -133,6 +137,7 @@ impl Entry {
             letter: None,
             shortcut: None,
             kind,
+            list: false,
         }
     }
 
@@ -173,6 +178,16 @@ impl Entry {
     #[must_use]
     pub fn submenu(label: impl Into<String>, entries: Vec<Entry>) -> Self {
         Self::new(label, EntryKind::Submenu(entries))
+    }
+
+    /// A submenu listing what the window has: its `rows` scroll when they
+    /// are taller than the window.
+    #[must_use]
+    pub fn list(label: impl Into<String>, rows: Vec<Entry>) -> Self {
+        Self {
+            list: true,
+            ..Self::submenu(label, rows)
+        }
     }
 
     /// A line between groups.

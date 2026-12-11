@@ -8,7 +8,7 @@ use jetty_protocol::SessionView;
 use super::mode::MenuBarMode;
 use super::overview_button::{OverviewButton, OverviewSizes, overview_button, overview_height};
 use super::tree::{Entry, EntryKind, TOP_MENUS, TopMenu, assign_letters, letter_span};
-use super::{layout, mode_view};
+use super::{layout, list_scroll, mode_view};
 use crate::chrome::ChromeColors;
 use crate::command::{Command, WindowFacts};
 
@@ -196,7 +196,9 @@ fn draw_entries(ui: &mut Ui, entries: &[Entry], picked: &mut Option<Command>) {
                 }
             }
             EntryKind::Submenu(children) => {
-                ui.menu_button(entry_text(ui, e), |ui| draw_entries(ui, children, picked));
+                ui.menu_button(entry_text(ui, e), |ui| {
+                    list_scroll::list_rows(ui, e.list, |ui| draw_entries(ui, children, picked));
+                });
             }
         }
     }

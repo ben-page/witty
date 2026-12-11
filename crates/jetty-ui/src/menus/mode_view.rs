@@ -10,6 +10,7 @@ use egui::{
 };
 
 use super::bar::{MenuPick, draw_menu, menu_entries, menu_popup_id};
+use super::list_scroll::{keep_in_view, list_rows};
 use crate::chrome::MenuStyles;
 use crate::command::WindowFacts;
 use crate::menus::mode::MenuBarMode;
@@ -80,7 +81,8 @@ fn breadcrumb(path: &[usize], root: Option<&[Entry]>) -> String {
 
 /// Draws one drop-down per level of `path`: the top menu under its title,
 /// each submenu beside its entry. The deepest level shows `highlight`; the
-/// levels above it mark the entry whose submenu is open.
+/// levels above it mark the entry whose submenu is open. A list's level
+/// scrolls, its marked entry kept in view.
 fn draw_open_path(
     ui: &Ui,
     root: &[Entry],
@@ -91,6 +93,7 @@ fn draw_open_path(
     picked: &mut Option<MenuPick>,
 ) {
     let mut level = root;
+    let mut list = false;
     let mut anchor = anchor;
     let mut align = RectAlign::BOTTOM_START;
     for depth in 0..path.len() {
@@ -107,53 +110,57 @@ fn draw_open_path(
         .layout(Layout::top_down_justified(Align::Min))
         .show(|ui| {
             ui.set_min_width(MIN_MENU_WIDTH);
-            draw_level(ui, level, depth, marked, child, picked)
+            list_rows(ui, list, |ui| {
+                draw_level(ui, level, depth, marked, child, list, picked)
+            })
         });
         let (Some(child), Some(Some(child_anchor))) = (child, shown.map(|r| r.inner)) else {
             break;
         };
-        let Some(EntryKind::Submenu(children)) = level.get(child).map(|e| &e.kind) else {
+        let Some((EntryKind::Submenu(children), child_list)) =
+            level.get(child).map(|e| (&e.kind, e.list))
+        else {
             break;
         };
         level = children;
+        list = child_list;
         anchor = child_anchor;
         align = RectAlign::RIGHT_START;
     }
 }
 
-/// The entries of the open level at `depth`, `marked` highlighted. A click
-/// runs an entry or opens a submenu, as its letter does; a disabled entry
-/// or a note takes no click. Returns where the entry at `child` is, to
-/// anchor its submenu.
+/// The entries of the open level at `depth`, `marked` highlighted (kept
+/// in view when the level is a scrolling `list`). A click runs an entry or
+/// opens a submenu, as its letter does; a disabled entry or a note takes no
+/// click. Returns where the entry at `child` is, to anchor its submenu.
 fn draw_level(
     ui: &mut Ui,
     entries: &[Entry],
     depth: usize,
     marked: Option<usize>,
     child: Option<usize>,
+    list: bool,
     picked: &mut Option<MenuPick>,
 ) -> Option<PopupAnchor> {
     let mut child_anchor = None;
     for (i, e) in entries.iter().enumerate() {
         let selected = marked == Some(i);
-        match &e.kind {
-            EntryKind::Separator => {
-                ui.separator();
-            }
-            EntryKind::Note => {
-                ui.add_enabled(false, Button::new(e.label.as_str()));
-            }
+        let r = match &e.kind {
+            EntryKind::Separator => ui.separator(),
+            EntryKind::Note => ui.add_enabled(false, Button::new(e.label.as_str())),
             EntryKind::Command { command } => {
                 let mut button =
                     Button::new(badged(ui, e.letter, &e.label, false)).selected(selected);
                 if let Some(shortcut) = &e.shortcut {
                     button = button.shortcut_text(shortcut.as_str());
                 }
-                if ui.add_enabled(command.is_some(), button).clicked()
+                let r = ui.add_enabled(command.is_some(), button);
+                if r.clicked()
                     && let Some(command) = command
                 {
                     *picked = Some(MenuPick::Run(*command));
                 }
+                r
             }
             EntryKind::Radio {
                 command,
@@ -168,9 +175,11 @@ fn draw_level(
                 let button = Button::new(badged(ui, e.letter, &e.label, false))
                     .selected(selected)
                     .shortcut_text(text);
-                if ui.add(button).clicked() {
+                let r = ui.add(button);
+                if r.clicked() {
                     *picked = Some(MenuPick::Run(*command));
                 }
+                r
             }
             EntryKind::Check { command, checked } => {
                 let shortcut = e.shortcut.as_deref().unwrap_or_default();
@@ -182,11 +191,13 @@ fn draw_level(
                 let button = Button::new(badged(ui, e.letter, &e.label, false))
                     .selected(selected)
                     .shortcut_text(text);
-                if ui.add_enabled(command.is_some(), button).clicked()
+                let r = ui.add_enabled(command.is_some(), button);
+                if r.clicked()
                     && let Some(command) = command
                 {
                     *picked = Some(MenuPick::Run(*command));
                 }
+                r
             }
             EntryKind::Submenu(_) => {
                 let button = Button::new(badged(ui, e.letter, &e.label, false))
@@ -199,7 +210,11 @@ fn draw_level(
                 if child == Some(i) {
                     child_anchor = Some(PopupAnchor::from(&r));
                 }
+                r
             }
+        };
+        if list && selected {
+            keep_in_view(&r);
         }
     }
     child_anchor

@@ -1,0 +1,333 @@
+//! Tests that a list submenu taller than the window scrolls inside it
+//! (#379): in the bar, in the context menus and in menu mode, where the
+//! highlighted row stays in view. Fixed menus never scroll.
+
+use super::mode::MenuBarMode;
+use super::tree::{Entry, EntryKind, TOP_MENUS};
+use super::*;
+use crate::chrome::ChromeColors;
+use crate::command::{Command, SwitcherEntry, WindowFacts};
+use crate::test_frame::{Drawn, HeadlessUi, click_at};
+use egui::{Event, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, Rect, Ui, Vec2};
+use jetty_protocol::{TabId, TabView, WorkspaceId};
+
+/// The bar tests' window.
+const SCREEN: Vec2 = egui::vec2(1440.0, 900.0);
+
+/// The Tab menu's index in the bar.
+const TAB_MENU: usize = 3;
+
+/// `n` tabs, "tab 0" to "tab n-1".
+fn tabs(n: u64) -> Vec<TabView> {
+    (0..n)
+        .map(|i| {
+            let mut t = TabView::default();
+            t.id = TabId::from(i + 1);
+            t.title = jetty_protocol::WireChars::cut(format!("tab {i}"));
+            t
+        })
+        .collect()
+}
+
+/// This window's workspace "here", then `n` others, "workspace 0" to
+/// "workspace n-1".
+fn workspaces(n: u64) -> Vec<SwitcherEntry> {
+    let entry = |id: u64, name: String, here: bool| SwitcherEntry {
+        id: WorkspaceId::from(id),
+        name,
+        here,
+        elsewhere: false,
+    };
+    std::iter::once(entry(1, "here".to_owned(), true))
+        .chain((0..n).map(|i| entry(i + 2, format!("workspace {i}"), false)))
+        .collect()
+}
+
+/// A window with a workspace, `tabs` (the first active) and `workspaces`.
+fn facts<'a>(tabs: &'a [TabView], workspaces: &'a [SwitcherEntry]) -> WindowFacts<'a> {
+    WindowFacts {
+        tabs,
+        active_tab: tabs.first().map(|t| t.id),
+        workspaces,
+        has_workspace: true,
+        workspace: Some(WorkspaceId::from(1)),
+        ..WindowFacts::empty()
+    }
+}
+
+fn crisp_dark() -> ChromeColors {
+    crate::chrome::chrome_colors(&jetty_config::scheme("crisp-dark").unwrap())
+}
+
+/// One frame of the menu bar in `mode` with `highlight`: what it picked
+/// and what it drew.
+fn bar_frame(
+    h: &mut HeadlessUi,
+    cx: &WindowFacts<'_>,
+    mode: &MenuBarMode,
+    highlight: Option<usize>,
+    events: Vec<Event>,
+) -> (Option<MenuPick>, Drawn) {
+    let colors = crisp_dark();
+    let mut picked = None;
+    let overview = OverviewButton {
+        count: 0,
+        open: false,
+        shown: false,
+    };
+    let drawn = h.frame(events, |ui| {
+        egui::Panel::top("jetty-menu")
+            .frame(crate::chrome::menu_frame(&colors))
+            .show_separator_line(false)
+            .show(ui, |ui| {
+                picked = menu_bar(ui, cx, mode, highlight, &colors, overview);
+            });
+    });
+    (picked, drawn)
+}
+
+/// Whether the frame drew the text `text`.
+fn drew(drawn: &Drawn, text: &str) -> bool {
+    drawn
+        .shapes
+        .iter()
+        .any(|cs| matches!(&cs.shape, egui::Shape::Text(t) if t.galley.text() == text))
+}
+
+/// The rect of every area shown last frame: the panels and each open
+/// drop-down.
+fn area_rects(h: &HeadlessUi) -> Vec<Rect> {
+    h.ctx.memory(|m| {
+        m.areas()
+            .visible_layer_ids()
+            .into_iter()
+            .filter_map(|l| m.area_rect(l.id))
+            .collect()
+    })
+}
+
+/// Asserts every area shown last frame lies inside the window.
+fn assert_inside_the_window(h: &HeadlessUi) {
+    let screen = Rect::from_min_size(Pos2::ZERO, h.screen);
+    for r in area_rects(h) {
+        assert!(screen.contains_rect(r), "{r:?} is outside {screen:?}");
+    }
+}
+
+/// A wheel turn of one page down, over `at`.
+fn page_down(at: Pos2) -> Vec<Event> {
+    vec![
+        Event::PointerMoved(at),
+        Event::MouseWheel {
+            unit: MouseWheelUnit::Page,
+            delta: egui::vec2(0.0, -1.0),
+            phase: egui::TouchPhase::Move,
+            source: MouseWheelSource::Unknown,
+            modifiers: Modifiers::NONE,
+        },
+    ]
+}
+
+#[test]
+fn only_the_lists_a_window_has_are_marked_as_lists() {
+    let tabs = tabs(2);
+    let ws = workspaces(1);
+    let cx = facts(&tabs, &ws);
+    let mut lists = Vec::new();
+    let mut fixed = Vec::new();
+    for top in TOP_MENUS {
+        for e in menu_entries(top, &cx) {
+            if let EntryKind::Submenu(_) = e.kind {
+                if e.list {
+                    lists.push(e.label);
+                } else {
+                    fixed.push(e.label);
+                }
+            }
+        }
+    }
+    assert_eq!(
+        lists,
+        [
+            "Split with Profile",
+            "Move Pane to Workspace",
+            "New Tab with Profile",
+            "Go to Tab",
+            "Recently Closed",
+            "Switch to Workspace",
+            "Move Tab to Workspace",
+        ]
+    );
+    assert_eq!(fixed, ["Tab Style", "Tab Position"]);
+    // An entry is not a list unless it is made one.
+    assert!(!Entry::submenu("More", vec![]).list);
+}
+
+#[test]
+fn go_to_tab_with_two_hundred_tabs_fits_the_window_and_scrolls() {
+    let tabs = tabs(200);
+    let cx = facts(&tabs, &[]);
+    let mut h = HeadlessUi::new(SCREEN);
+    let off = MenuBarMode::Off;
+    let frame = |h: &mut HeadlessUi, events| bar_frame(h, &cx, &off, None, events).1;
+    let settle = |h: &mut HeadlessUi, events| {
+        let _ = frame(h, events);
+        let mut drawn = Drawn::default();
+        for _ in 0..12 {
+            drawn = frame(h, vec![]);
+        }
+        drawn
+    };
+    let title = settle(&mut h, vec![]).text_rect("Tab").center();
+    let go = settle(&mut h, click_at(title))
+        .text_rect("Go to Tab")
+        .center();
+    let open = settle(&mut h, vec![Event::PointerMoved(go)]);
+    // The first row shows its key before the label, which lacks it.
+    assert!(drew(&open, "1  tab 0"), "Go to Tab did not open");
+    assert_inside_the_window(&h);
+    // The wheel reaches the last tab (past the 36th, no key).
+    let first = open.text_rect("1  tab 0").center();
+    let mut drawn = open;
+    for _ in 0..40 {
+        if drew(&drawn, "tab 199") {
+            break;
+        }
+        drawn = settle(&mut h, page_down(first));
+    }
+    assert!(drew(&drawn, "tab 199"), "the last tab is out of reach");
+    let screen = Rect::from_min_size(Pos2::ZERO, h.screen);
+    assert!(screen.contains_rect(drawn.text_rect("tab 199")));
+    assert_inside_the_window(&h);
+}
+
+#[test]
+fn a_context_menu_list_fits_the_window_and_scrolls() {
+    let tabs = tabs(2);
+    let ws = workspaces(200);
+    let cx = WindowFacts {
+        active_tab: Some(tabs[1].id),
+        ..facts(&tabs, &ws)
+    };
+    let styles = crate::chrome::menu_styles(&HeadlessUi::new(SCREEN).ctx, &crisp_dark());
+    let mut h = HeadlessUi::new(egui::vec2(800.0, 600.0));
+    let mut menu = |ui: &mut Ui| {
+        egui::CentralPanel::default().show(ui, |ui| tab_menu(ui, &cx, &styles));
+    };
+    let mut settle = |h: &mut HeadlessUi, events| {
+        let _ = h.frame(events, &mut menu);
+        let mut drawn = Drawn::default();
+        for _ in 0..12 {
+            drawn = h.frame(vec![], &mut menu);
+        }
+        drawn
+    };
+    let row = settle(&mut h, vec![])
+        .text_rect("Move to Workspace")
+        .center();
+    let _ = settle(&mut h, vec![Event::PointerMoved(row)]);
+    let open = settle(&mut h, click_at(row));
+    assert!(drew(&open, "workspace 0"), "Move to Workspace did not open");
+    assert_inside_the_window(&h);
+    let first = open.text_rect("workspace 0").center();
+    let mut drawn = open;
+    for _ in 0..40 {
+        if drew(&drawn, "New Workspace") {
+            break;
+        }
+        drawn = settle(&mut h, page_down(first));
+    }
+    assert!(
+        drew(&drawn, "workspace 199"),
+        "the last workspace is out of reach"
+    );
+    assert!(
+        drew(&drawn, "New Workspace"),
+        "New Workspace is out of reach"
+    );
+    assert_inside_the_window(&h);
+}
+
+#[test]
+fn in_menu_mode_the_highlighted_row_of_a_long_list_stays_in_view() {
+    let tabs = tabs(200);
+    let cx = facts(&tabs, &[]);
+    let go = menu_entries(&TOP_MENUS[TAB_MENU], &cx)
+        .iter()
+        .position(|e| e.label == "Go to Tab")
+        .unwrap();
+    let mode = MenuBarMode::Open(vec![TAB_MENU, go]);
+    let mut h = HeadlessUi::new(SCREEN);
+    let screen = Rect::from_min_size(Pos2::ZERO, h.screen);
+    let settled = |h: &mut HeadlessUi, highlight| {
+        let mut drawn = Drawn::default();
+        for _ in 0..12 {
+            drawn = bar_frame(h, &cx, &mode, highlight, vec![]).1;
+        }
+        drawn
+    };
+    // Rows past the 36th have no key: the text is the label alone.
+    let drawn = settled(&mut h, Some(199));
+    assert!(
+        drew(&drawn, "tab 199"),
+        "the highlighted last tab is not drawn"
+    );
+    assert!(screen.contains_rect(drawn.text_rect("tab 199")));
+    assert_inside_the_window(&h);
+    // Back to the first row: it scrolls back into view.
+    let drawn = settled(&mut h, Some(0));
+    assert!(
+        drew(&drawn, "1tab 0"),
+        "the highlighted first tab is not drawn"
+    );
+    assert!(screen.contains_rect(drawn.text_rect("1tab 0")));
+}
+
+#[test]
+fn in_menu_mode_a_short_list_is_drawn_as_before() {
+    // Two tabs: Go to Tab's drop-down keeps the place and the size it had
+    // before lists could scroll (measured then): its first row 217 right of
+    // and 6 below Go to Tab, the drop-down 192 by 68.
+    let tabs = tabs(2);
+    let cx = facts(&tabs, &[]);
+    let entries = menu_entries(&TOP_MENUS[TAB_MENU], &cx);
+    let go = entries.iter().position(|e| e.label == "Go to Tab").unwrap();
+    let mode = MenuBarMode::Open(vec![TAB_MENU, go]);
+    let mut h = HeadlessUi::new(SCREEN);
+    let mut drawn = Drawn::default();
+    for _ in 0..12 {
+        drawn = bar_frame(&mut h, &cx, &mode, Some(0), vec![]).1;
+    }
+    let parent = drawn.text_rect("GGo to Tab");
+    let first = drawn.text_rect("1tab 0");
+    assert_eq!(first.min - parent.min, egui::vec2(217.0, 6.0));
+    let popup: Vec<Vec2> = area_rects(&h)
+        .into_iter()
+        .filter(|r| r.contains_rect(first) && r.width() < h.screen.x)
+        .map(|r| r.size())
+        .collect();
+    assert_eq!(popup, [egui::vec2(192.0, 68.0)]);
+}
+
+#[test]
+fn a_bar_pick_inside_a_scrolled_list_still_runs() {
+    let tabs = tabs(200);
+    let cx = facts(&tabs, &[]);
+    let go = menu_entries(&TOP_MENUS[TAB_MENU], &cx)
+        .iter()
+        .position(|e| e.label == "Go to Tab")
+        .unwrap();
+    let mode = MenuBarMode::Open(vec![TAB_MENU, go]);
+    let mut h = HeadlessUi::new(SCREEN);
+    let mut drawn = Drawn::default();
+    for _ in 0..12 {
+        drawn = bar_frame(&mut h, &cx, &mode, Some(199), vec![]).1;
+    }
+    let at = drawn.text_rect("tab 199").center();
+    let _ = bar_frame(&mut h, &cx, &mode, Some(199), vec![Event::PointerMoved(at)]);
+    let (picked, _) = bar_frame(&mut h, &cx, &mode, Some(199), click_at(at));
+    assert_eq!(
+        picked,
+        Some(MenuPick::Run(Command::SelectTab(TabId::from(200))))
+    );
+}

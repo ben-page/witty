@@ -4,6 +4,7 @@
 use egui::{Button, Checkbox, Ui};
 use jetty_protocol::SplitDir;
 
+use super::list_scroll;
 use crate::chrome::MenuStyles;
 use crate::command::{
     Command, CommandId, Offer, PanelItem, SwitcherEntry, WindowFacts, WorkspaceChoice,
@@ -11,11 +12,13 @@ use crate::command::{
 use crate::workspaces::entry_label;
 
 /// A submenu of a context menu, styled like the menu it opens from: egui
-/// gives a context menu's submenus its own menu style otherwise.
+/// gives a context menu's submenus its own menu style otherwise. Each lists
+/// what the window has (profiles, workspaces), so its rows scroll when
+/// taller than the window.
 fn submenu(ui: &mut Ui, label: &str, styles: &MenuStyles, add_contents: impl FnOnce(&mut Ui)) {
     egui::containers::menu::SubMenuButton::new(label)
         .config(styles.config())
-        .ui(ui, add_contents);
+        .ui(ui, |ui| list_scroll::list_rows(ui, true, add_contents));
 }
 
 /// The destinations of a move: every workspace but this window's, then New

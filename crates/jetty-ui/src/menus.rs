@@ -10,6 +10,7 @@
 mod bar;
 mod context;
 mod layout;
+mod list_scroll;
 pub mod mode;
 mod mode_view;
 mod overview_button;
@@ -23,5 +24,7 @@ pub use overview_button::{OverviewButton, badge_text};
 pub(crate) use bar::{closed_label, session_label};
 pub(crate) use mode_view::keycap_format;
 
+#[cfg(test)]
+mod scroll_tests;
 #[cfg(test)]
 mod tests;
