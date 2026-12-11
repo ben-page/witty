@@ -229,6 +229,7 @@ impl<'a> Loader<'a> {
             "selection" => take!(selection),
             "panes" => take!(panes),
             "links" => take!(links),
+            "paste" => take!(paste),
             unknown => {
                 let path = self.path.to_owned();
                 let key = Some(unknown.to_owned());

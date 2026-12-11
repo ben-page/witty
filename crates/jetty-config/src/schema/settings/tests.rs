@@ -757,6 +757,8 @@ word_chars = \"_\"
 unfocused_dim = 0.4
 [links]
 editor = \"nvim +{line} {file}\"
+[paste]
+confirm_over_kib = 0
 ";
 
 #[test]
@@ -793,6 +795,7 @@ fn every_top_level_key_loads_into_its_field() {
         selection,
         panes,
         links,
+        paste,
     } = &l.settings;
     for (key, differs) in [
         ("font", *font != d.font),
@@ -823,6 +826,7 @@ fn every_top_level_key_loads_into_its_field() {
         ("selection", *selection != d.selection),
         ("panes", *panes != d.panes),
         ("links", *links != d.links),
+        ("paste", *paste != d.paste),
     ] {
         assert!(differs, "{key} kept its default");
     }

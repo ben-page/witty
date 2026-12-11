@@ -12,6 +12,7 @@ use serde::de::DeserializeOwned;
 
 use crate::schema::edit::{SettingEdit, SettingValue};
 use crate::schema::panes::{MAX_UNFOCUSED_DIM, MIN_UNFOCUSED_DIM};
+use crate::schema::paste::MAX_CONFIRM_OVER_KIB;
 use crate::schema::schemes;
 use crate::schema::selection::MAX_WORD_CHARS_BYTES;
 use crate::schema::settings::{
@@ -246,6 +247,7 @@ fn set_name_or_none(field: &mut Option<String>, v: &SettingValue) {
 
 #[allow(clippy::cast_possible_wrap)] // 1,000,000 fits an i64
 const SCROLLBACK_MAX: i64 = MAX_SCROLLBACK as i64;
+const CONFIRM_OVER_KIB_MAX: i64 = MAX_CONFIRM_OVER_KIB as i64;
 
 const STATUS_SECS: Kind = Kind::Int {
     min: 1,
@@ -434,6 +436,46 @@ static ENTRIES: &[Entry] = &[
                 s.selection.word_chars.clone_from(chars);
             }
         },
+    },
+    Entry {
+        key: "paste.confirm_line_breaks",
+        category: Category::Terminal,
+        label: "Ask before multi-line paste",
+        hint: Some(
+            "When the program hasn't turned on bracketed paste, lines could run as commands",
+        ),
+        kind: Kind::Switch,
+        applies: Applies::Now,
+        previews: false,
+        read: |s| SettingValue::Bool(s.paste.confirm_line_breaks),
+        write: |s, v| set_bool(&mut s.paste.confirm_line_breaks, v),
+    },
+    Entry {
+        key: "paste.confirm_over_kib",
+        category: Category::Terminal,
+        label: "Ask before large paste",
+        hint: Some("Above this size; 0 turns it off"),
+        kind: Kind::Int {
+            min: 0,
+            max: CONFIRM_OVER_KIB_MAX,
+            step: 16,
+            unit: "KiB",
+        },
+        applies: Applies::Now,
+        previews: false,
+        read: |s| int(s.paste.confirm_over_kib),
+        write: |s, v| set_int(&mut s.paste.confirm_over_kib, v),
+    },
+    Entry {
+        key: "paste.trim_final_line_break",
+        category: Category::Terminal,
+        label: "Trim final line break",
+        hint: Some("A copied single line pastes without its line break"),
+        kind: Kind::Switch,
+        applies: Applies::Now,
+        previews: false,
+        read: |s| SettingValue::Bool(s.paste.trim_final_line_break),
+        write: |s, v| set_bool(&mut s.paste.trim_final_line_break, v),
     },
     Entry {
         key: "shell_integration.enabled",

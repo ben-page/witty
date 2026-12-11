@@ -11,6 +11,7 @@ use crate::schema::keys;
 use crate::schema::links::LinksSettings;
 use crate::schema::notifications::{NotificationSettings, TraySettings};
 use crate::schema::panes::PaneSettings;
+use crate::schema::paste::PasteSettings;
 use crate::schema::profiles::{self, Profile, default_profiles};
 use crate::schema::selection::SelectionSettings;
 
@@ -579,6 +580,16 @@ impl Check for SelectionSettings {
     }
 }
 
+impl Check for PasteSettings {
+    /// `confirm_over_kib` above its cap.
+    fn problems(&self) -> Vec<Problem> {
+        self.confirm_over_kib_problem()
+            .map(|why| Problem::new(why).at("confirm_over_kib"))
+            .into_iter()
+            .collect()
+    }
+}
+
 /// All user settings. Every field is optional in the file; missing ones take
 /// their defaults, and unknown keys are errors. [`load`](crate::load) reads each top-level
 /// key by itself.
@@ -640,6 +651,8 @@ pub struct Settings {
     pub panes: PaneSettings,
     /// Links (`[links]`).
     pub links: LinksSettings,
+    /// Paste confirmation and trim (`[paste]`).
+    pub paste: PasteSettings,
 }
 
 impl Default for Settings {
@@ -670,6 +683,7 @@ impl Default for Settings {
             selection: SelectionSettings::default(),
             panes: PaneSettings::default(),
             links: LinksSettings::default(),
+            paste: PasteSettings::default(),
         }
     }
 }
@@ -746,6 +760,7 @@ impl Settings {
             selection,
             panes,
             links,
+            paste,
         } = self;
         let mut out = Vec::new();
         let mut add = |key, ps: Vec<Problem>| out.extend(ps.into_iter().map(|p| (key, p)));
@@ -774,6 +789,7 @@ impl Settings {
         add("selection", selection.problems());
         add("panes", panes.problems());
         add("links", links.problems());
+        add("paste", paste.problems());
         if let Some((pair, ps)) = Pair::ALL.iter().find_map(|r| {
             let ps = r.check(self);
             (!ps.is_empty()).then_some((r, ps))

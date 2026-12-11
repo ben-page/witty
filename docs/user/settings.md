@@ -210,6 +210,19 @@ its query string, a path, `user@host:path` or `--flag=value`. One trailing `.`, 
 sentence), unless you double-clicked on it. Select mode's word moves (Ctrl+Left and Ctrl+Right) use the same set.
 An empty string makes words letters and digits only.
 
+## `[paste]`
+
+| Setting | Default | Range |
+|---|---|---|
+| `confirm_line_breaks` | `true` | `true` or `false`; ask before a multi-line paste into a program that has not turned on bracketed paste |
+| `confirm_over_kib` | `64` | 0 to 10,240; ask before a paste over this many KiB, and 0 turns the check off |
+| `trim_final_line_break` | `true` | `true` or `false`; a text that ends in exactly one line break and holds no other pastes without it |
+
+The window asks before it pastes when the text has a line break and the program has not turned on bracketed paste
+(each line could run as a command), or when the text is over `confirm_over_kib`. Paste Raw also asks when the text
+holds control characters, and says which. The questions are only asked of what you paste, never of what a program
+does.
+
 ## `[shell_integration]`
 
 | Setting | Default | Range |

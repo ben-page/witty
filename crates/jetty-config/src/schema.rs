@@ -11,6 +11,7 @@ mod keys;
 mod links;
 mod notifications;
 mod panes;
+mod paste;
 mod profiles;
 mod schemes;
 mod selection;
@@ -26,6 +27,7 @@ pub use keys::{Action, Chord, bindings, default_bindings, parse_chord};
 pub use links::LinksSettings;
 pub use notifications::{NotificationSettings, NotifyWhen, TraySettings};
 pub use panes::{DEFAULT_UNFOCUSED_DIM, PaneSettings};
+pub use paste::{MAX_CONFIRM_OVER_KIB, PasteSettings};
 pub use profiles::{
     MAX_PROFILE_AGENT, MAX_PROFILE_ARGS, MAX_PROFILE_ENV, MAX_PROFILE_TEXT, Profile, ProfileCwd,
     ProfileSplit, default_profiles, profile_bindings,
