@@ -101,7 +101,7 @@ impl Router {
 
     /// Reports terminal `t`'s status app to the host if it changed.
     pub(super) fn sync_status_app(&mut self, t: TerminalId) {
-        let app = self.status.app(t);
+        let app = self.status.board().app(t);
         self.agents.status_app(t, app);
     }
 

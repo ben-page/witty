@@ -86,7 +86,7 @@ fn marking_all_seen_then_a_poll_keeps_them_seen() {
     h.tick(RouterHarness::at(poll));
 
     assert_ne!(
-        h.r.status.status(hidden),
+        h.r.status.board().status(hidden),
         Status::NewOutput,
         "output from before Clear all came back as New output at the poll"
     );
@@ -110,7 +110,7 @@ fn output_after_marking_all_seen_is_new_output_at_the_poll() {
     h.tick(RouterHarness::at(poll));
 
     assert_eq!(
-        h.r.status.status(hidden),
+        h.r.status.board().status(hidden),
         Status::NewOutput,
         "Clear all swallowed output that arrived after it"
     );

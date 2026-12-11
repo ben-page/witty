@@ -156,7 +156,7 @@ impl Router {
         let wake = self.next_rerun_wake().map_or(wake, |d| d.min(wake));
         let wake = self.next_placement().map_or(wake, |d| d.min(wake));
         let wake = self.layouts.deadline().map_or(wake, |d| d.min(wake));
-        self.status_wake().map_or(wake, |d| d.min(wake))
+        self.status.wake().map_or(wake, |d| d.min(wake))
     }
 
     /// Resolves a pending drop whose deadline passed unclaimed: the tab

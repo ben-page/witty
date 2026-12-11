@@ -9,8 +9,12 @@
 //! counters too, before it marks them seen. A change refreshes the
 //! workspace showing the terminal only when a status it shows actually
 //! changed.
+//!
+//! The board, the clock it counts from and the poll's schedule are the
+//! [`StatusTracker`]'s (`tracker`); the board's engines are in `board`. What
+//! is here reads the terminals and the model and sends what changed.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use jetty_core::{Attention, StatusInput, TerminalId, TerminalNotification, WindowId, WorkspaceId};
 use jetty_protocol::ServerMsg;
@@ -22,21 +26,16 @@ use jetty_protocol::convert::notification_view;
 mod board;
 #[cfg(test)]
 mod tests;
+mod tracker;
 
 pub(crate) use board::StatusBoard;
-pub(super) use board::publish_visibility;
+pub(super) use tracker::StatusTracker;
 
 impl Router {
-    /// Time since the server started: the status engines' clock.
-    pub(super) fn since_start(&self) -> Duration {
-        self.now.at.saturating_duration_since(self.epoch)
-    }
-
     /// Terminal `t` is starting: its output is counted and it gets a status.
     pub(super) fn track_status(&mut self, t: TerminalId) {
         self.terminals.count_output(t);
-        let now = self.since_start();
-        self.status.register(t, now);
+        self.status.register(t, self.now.at);
     }
 
     /// Terminal `t` is gone (or never started): its status goes with it.
@@ -51,6 +50,7 @@ impl Router {
     pub(super) fn needs_you_count(&self) -> u32 {
         let n = self
             .status
+            .board()
             .needs_you()
             .filter(|t| {
                 self.model
@@ -77,8 +77,7 @@ impl Router {
 
     /// Applies `input` to `t`'s status and publishes a change.
     pub(super) fn status_input(&mut self, t: TerminalId, input: StatusInput) {
-        let now = self.since_start();
-        if self.status.apply(t, input, now) {
+        if self.status.apply(t, input, self.now.at) {
             self.status_changed(&[t]);
         }
     }
@@ -91,7 +90,7 @@ impl Router {
     /// as New output at the next poll (#342). Output after Clear all is
     /// left to the poll.
     pub(super) fn mark_all_seen(&mut self) {
-        let now = self.since_start();
+        let now = self.now.at;
         let changed: Vec<TerminalId> = self
             .terminals
             .ids()
@@ -113,13 +112,13 @@ impl Router {
     /// reports status app changes to the agent host, and lets due timers
     /// fire.
     pub(super) fn poll_status(&mut self) {
-        let now = self.since_start();
+        let now = self.now.at;
         let mut changed: Vec<TerminalId> = Vec::new();
         for (t, h) in self.terminals.iter() {
             let pid = h.foreground_pid();
-            let shell = self.status.shell_owns(t, pid, h.shell_pid());
+            let shell = self.status.board().shell_owns(t, pid, h.shell_pid());
             // The Overview shows each terminal's busy flag.
-            if self.status.foreground_is_shell(t) != Some(shell) {
+            if self.status.board().foreground_is_shell(t) != Some(shell) {
                 self.overview.mark_stale();
             }
             if self.status.sample(t, self.terminals.activity(), shell, now) {
@@ -127,7 +126,7 @@ impl Router {
             }
             self.agents.foreground(t, pid, shell);
             // The shell's return drops a program's working records.
-            self.agents.status_app(t, self.status.app(t));
+            self.agents.status_app(t, self.status.board().app(t));
         }
         for t in self.status.tick_all(now) {
             if !changed.contains(&t) {
@@ -139,16 +138,8 @@ impl Router {
 
     /// Between polls: lets status timers fire once one is due.
     pub(super) fn tick_status(&mut self) {
-        let now = self.since_start();
-        if self.status.next_deadline().is_some_and(|d| d <= now) {
-            let changed = self.status.tick_all(now);
-            self.status_changed(&changed);
-        }
-    }
-
-    /// When the next status timer is due, if one is pending.
-    pub(super) fn status_wake(&self) -> Option<Instant> {
-        self.status.next_deadline().map(|d| self.epoch + d)
+        let changed = self.status.tick_due(self.now.at);
+        self.status_changed(&changed);
     }
 
     /// A notification from terminal `t`'s program: it feeds `t`'s status
@@ -163,7 +154,7 @@ impl Router {
         &mut self,
         t: TerminalId,
         n: &TerminalNotification,
-        now: Duration,
+        now: Instant,
     ) -> bool {
         let changed = self
             .status
@@ -192,17 +183,17 @@ impl Router {
         // The Overview shows every terminal, so it is stale even when no
         // window holds one of `ts`.
         self.overview.mark_stale();
-        let stale: Vec<WorkspaceId> =
-            self.connections
-                .windows()
-                .filter(|(_, c)| ts.iter().any(|t| c.terms.contains(t)))
-                .filter(|(w, c)| {
-                    self.model.workspace(c.workspace).is_some_and(|wk| {
-                        status_parts(wk, &self.model, &self.status) != c.sent_status
-                    }) || self.titles_changed(*w)
-                })
-                .map(|(_, c)| c.workspace)
-                .collect();
+        let stale: Vec<WorkspaceId> = self
+            .connections
+            .windows()
+            .filter(|(_, c)| ts.iter().any(|t| c.terms.contains(t)))
+            .filter(|(w, c)| {
+                self.model.workspace(c.workspace).is_some_and(|wk| {
+                    status_parts(wk, &self.model, self.status.board()) != c.sent_status
+                }) || self.titles_changed(*w)
+            })
+            .map(|(_, c)| c.workspace)
+            .collect();
         for ws in stale {
             self.refresh(ws);
         }

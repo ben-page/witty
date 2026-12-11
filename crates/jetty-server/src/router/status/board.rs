@@ -245,7 +245,7 @@ impl StatusBoard {
 /// terminal it stops showing stays visible while `elsewhere` says another
 /// connection shows it: a window (a tab moved between windows may be shown
 /// by its new window first) or a preview.
-pub(in crate::router) fn publish_visibility(
+pub(super) fn publish_visibility(
     status: &mut StatusBoard,
     elsewhere: impl Fn(TerminalId) -> bool,
     (old, new): (&[TerminalId], &[TerminalId]),

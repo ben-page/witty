@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, at, never, select};
 use jetty_core::{
-    ContextKey, ContextService, Effect, Model, StatusThresholds, TerminalContext, TerminalId,
-    UnixSeconds, WindowId, WorkspaceId,
+    ContextKey, ContextService, Effect, Model, TerminalContext, TerminalId, UnixSeconds, WindowId,
+    WorkspaceId,
 };
 use jetty_protocol::{AttachTo, ClientMsg, MAX_WORKSPACE_TERMINALS, ServerMsg, WireName};
 
@@ -55,7 +55,7 @@ use held_presses::HeldPresses;
 pub(crate) use moment::Moment;
 pub(crate) use panics::panic_text;
 pub(crate) use status::StatusBoard;
-use status::publish_visibility;
+use status::StatusTracker;
 
 use crate::client::ClientLink;
 use crate::helper::{Helper, HelperEnd};
@@ -180,21 +180,17 @@ pub(crate) struct Router {
     context: Box<dyn ContextService>,
     /// New tabs waiting for their folder's repo.
     placement: Placement,
-    /// When the server started: the status clock counts from here.
-    epoch: Instant,
     /// The clock as the current loop turn read it. Only [`turn`](Self::turn)
     /// writes it; everything a turn calls reads it, so a turn has one `now`.
     now: Moment,
-    /// Every live terminal's status.
-    status: StatusBoard,
+    /// Every live terminal's status, the clock it counts from and the poll.
+    status: StatusTracker,
     /// The agent host and the activity feed.
     agents: Agents,
     /// The tray helper's launcher and launch bookkeeping.
     helper: Helper,
     /// The latency trace's key stamps (see `crate::latency`).
     latency: Arc<KeyStamps>,
-    /// Busy polls since the last look at unshown terminals' folders.
-    unshown_polls: u8,
     /// Who holds a previewed terminal's size (see `preview_hold`).
     preview_holds: PreviewHolds,
     /// Mouse presses reported to terminals and not yet released: released
@@ -260,13 +256,11 @@ impl Router {
             selection_limit: cfg.selection_limit,
             context,
             placement: Placement::new(cfg.intervals.placement_wait),
-            epoch: now.at,
             now,
-            status: StatusBoard::new(StatusThresholds::default()),
+            status: StatusTracker::new(now.at, cfg.intervals.busy_poll),
             agents: Agents::new(cfg.agents, cfg.hook_socket),
             helper,
             latency,
-            unshown_polls: 0,
             preview_holds: PreviewHolds::default(),
             held_presses: HeldPresses::default(),
             welcomed_wait: waits.handshake,
@@ -372,11 +366,11 @@ impl Router {
         // terminal out of a window's reach (an expired tab drop, for one).
         self.release_lost_presses();
         self.tick_status();
-        if now.at >= *next_poll {
+        if let Some(next) = self.status.poll_due(now.at, *next_poll) {
             self.poll_status();
             self.poll_busy_all();
             self.observe_unshown_cwds();
-            *next_poll = now.at + self.intervals.busy_poll;
+            *next_poll = next;
         }
         // `publish_overview` takes the mark, so read it first: attention and
         // status changes set it, and they are what the count follows.
@@ -612,9 +606,9 @@ impl Router {
     fn forget_connection(&mut self, w: WindowId, c: &Connection) {
         self.end_preview_holds_of(w);
         self.terminals.stop_streaming(&c.link.damage, c.streamed());
-        let now = self.since_start();
         let elsewhere = self.connections.shown_elsewhere(w);
-        publish_visibility(&mut self.status, elsewhere, (c.shown(), &[]), now);
+        self.status
+            .publish_visibility(elsewhere, (c.shown(), &[]), self.now.at);
     }
 
     /// The turn's detach point: lets every connection marked overflowed go,
@@ -740,7 +734,7 @@ impl Router {
         let terminals = &self.terminals;
         let inputs = ViewInputs {
             cwd_of: &|t| terminals.cwd(t),
-            status: &self.status,
+            status: self.status.board(),
         };
         let view = workspace_view(wk, &self.model, &inputs);
         s.titles = view.tabs.iter().map(|t| t.title.clone()).collect();
@@ -764,10 +758,9 @@ impl Router {
     /// Tells the status engines what connection `w` stopped and started
     /// counting as shown (see `connections::shown_set`).
     fn publish_shown(&mut self, w: WindowId, change: &VisibilityChange) {
-        let now = self.since_start();
         let elsewhere = self.connections.shown_elsewhere(w);
         let sets = (&change.old.shown[..], &change.new.shown[..]);
-        publish_visibility(&mut self.status, elsewhere, sets, now);
+        self.status.publish_visibility(elsewhere, sets, self.now.at);
     }
 
     /// Makes connection `w`'s session stream what `change` gives, with its
@@ -808,10 +801,10 @@ impl Router {
             };
             // The status poll's sample when there is one (one ioctl per
             // terminal per poll), else asked now.
-            let shell = self.status.foreground_is_shell(*t).unwrap_or_else(|| {
-                self.status
-                    .shell_owns(*t, h.foreground_pid(), h.shell_pid())
-            });
+            let board = self.status.board();
+            let shell = board
+                .foreground_is_shell(*t)
+                .unwrap_or_else(|| board.shell_owns(*t, h.foreground_pid(), h.shell_pid()));
             let busy = !shell;
             if s.busy.insert(*t, busy) != Some(busy) {
                 let msg = ServerMsg::ForegroundBusy {
@@ -859,7 +852,7 @@ impl Router {
         let cwd_of = |t| self.io_cwd(t);
         let inputs = ViewInputs {
             cwd_of: &cwd_of,
-            status: &self.status,
+            status: self.status.board(),
         };
         // As the view sends them: at most `MAX_WORKSPACE_TERMINALS` tabs, each title cut.
         wk.tabs.len().min(MAX_WORKSPACE_TERMINALS) != c.titles.len()

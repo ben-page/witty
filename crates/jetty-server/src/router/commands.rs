@@ -393,7 +393,7 @@ impl Router {
         // Whether a program status report arrived (its app or title may
         // have changed).
         let mut reported = false;
-        let now = self.since_start();
+        let now = self.now.at;
         for ev in events.drain(..) {
             match ev {
                 TermEvent::Title(title) => {

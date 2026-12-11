@@ -22,7 +22,7 @@ fn router_with_terminals(n: usize) -> (Router, WorkspaceId, Vec<TerminalId>) {
     let ts = r.model.workspace(ws).expect("workspace").terminals();
     assert_eq!(ts.len(), n);
     for t in &ts {
-        r.status.register(*t, Duration::ZERO);
+        r.status.register(*t, r.now.at);
     }
     (r, ws, ts)
 }
@@ -96,7 +96,7 @@ fn program_exit_drops_working() {
     program.output(b"\x1b]7501;state=working\x1b\\");
     h.tick(RouterHarness::at(ms(poll)));
     assert_eq!(
-        h.r.status.status(t),
+        h.r.status.board().status(t),
         Status::Working,
         "the program's report"
     );
@@ -106,13 +106,17 @@ fn program_exit_drops_working() {
     program.set_foreground(Some(shell));
     h.tick(RouterHarness::at(ms(2 * poll) - 1));
     assert_eq!(
-        h.r.status.status(t),
+        h.r.status.board().status(t),
         Status::Working,
         "dropped before the poll saw the shell"
     );
     let _ = h.sent(1);
     h.tick(RouterHarness::at(ms(2 * poll)));
-    assert_eq!(h.r.status.status(t), Status::Idle, "the poll saw the shell");
+    assert_eq!(
+        h.r.status.board().status(t),
+        Status::Idle,
+        "the poll saw the shell"
+    );
     let idle = h.sent(1).iter().any(|m| {
         matches!(m, jetty_protocol::ServerMsg::Workspace(v)
             if v.tabs[0].status == jetty_protocol::StatusView::Idle)

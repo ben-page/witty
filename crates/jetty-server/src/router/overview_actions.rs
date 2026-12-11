@@ -288,13 +288,13 @@ impl Router {
         let terminals = &self.terminals;
         let inputs = ViewInputs {
             cwd_of: &|t| terminals.cwd(t),
-            status: &self.status,
+            status: self.status.board(),
         };
         overview_view(
             &self.model,
             &inputs,
             &|t| self.connections.looking(t),
-            &|t| self.status.foreground_is_shell(t) == Some(false),
+            &|t| self.status.board().foreground_is_shell(t) == Some(false),
             self.connections.desktop(),
         )
     }

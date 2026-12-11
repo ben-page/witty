@@ -70,7 +70,7 @@ impl Router {
         let Some(ws) = self.model.workspace_of(t) else {
             return;
         };
-        let busy = self.status.foreground_is_shell(t) == Some(false)
+        let busy = self.status.board().foreground_is_shell(t) == Some(false)
             || self
                 .model
                 .terminal(t)
