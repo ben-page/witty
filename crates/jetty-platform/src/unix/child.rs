@@ -34,7 +34,7 @@ pub trait Pollable: sealed::Sealed {}
 
 impl<T: AsFd> Pollable for T {}
 
-pub(super) fn timespec_until(deadline: Option<Instant>) -> Option<Timespec> {
+fn timespec_until(deadline: Option<Instant>) -> Option<Timespec> {
     deadline.map(|d| {
         let left = d.saturating_duration_since(Instant::now());
         Timespec {
@@ -46,14 +46,14 @@ pub(super) fn timespec_until(deadline: Option<Instant>) -> Option<Timespec> {
 
 /// A deadline `timeout` from now; `None` (wait forever) if it is `None` or
 /// does not fit in an `Instant`.
-pub(super) fn deadline_after(timeout: Option<Duration>) -> Option<Instant> {
+fn deadline_after(timeout: Option<Duration>) -> Option<Instant> {
     timeout.and_then(|t| Instant::now().checked_add(t))
 }
 
 /// Runs `poll_once` with the time left until `timeout` (`None` waits forever), and again with the time then left
 /// each time it fails with EINTR. Any other failure is returned. The poll call is an argument so a test can script
 /// an interrupted one.
-fn retry_interrupted<T>(
+pub(super) fn retry_interrupted<T>(
     timeout: Option<Duration>,
     mut poll_once: impl FnMut(Option<&Timespec>) -> Result<T, Errno>,
 ) -> io::Result<T> {

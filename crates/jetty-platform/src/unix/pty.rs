@@ -9,7 +9,7 @@ use rustix::event::{EventfdFlags, PollFd, PollFlags, eventfd, poll};
 use rustix::fs::OFlags;
 use rustix::io::Errno;
 
-use super::child::{deadline_after, timespec_until};
+use super::child::retry_interrupted;
 
 /// A one-shot wake-up that another thread's [`poll_writable_or_woken`] waits on, backed by an
 /// `eventfd` (close-on-exec). Once woken it stays woken: a wake before the wait is not lost,
@@ -77,21 +77,21 @@ pub fn poll_writable_or_woken(
     waker: &Waker,
     timeout: Option<Duration>,
 ) -> io::Result<Writable> {
-    let deadline = deadline_after(timeout);
-    loop {
-        let ts = timespec_until(deadline);
+    retry_interrupted(timeout, |ts| {
         let mut fds = [
             PollFd::new(&fd, PollFlags::OUT),
             PollFd::new(&waker.0, PollFlags::IN),
         ];
-        match poll(&mut fds, ts.as_ref()) {
-            Ok(_) if !fds[1].revents().is_empty() => return Ok(Writable::Woken),
-            Ok(_) if !fds[0].revents().is_empty() => return Ok(Writable::Ready),
-            Ok(_) => return Ok(Writable::TimedOut),
-            Err(Errno::INTR) => {}
-            Err(e) => return Err(e.into()),
-        }
-    }
+        poll(&mut fds, ts).map(|_| {
+            if !fds[1].revents().is_empty() {
+                Writable::Woken
+            } else if !fds[0].revents().is_empty() {
+                Writable::Ready
+            } else {
+                Writable::TimedOut
+            }
+        })
+    })
 }
 
 /// Sets `O_NONBLOCK` on `fd`'s open file description, so every descriptor duplicated from it
