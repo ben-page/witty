@@ -1,18 +1,18 @@
-//! The server follows `config.toml` while it runs: what a `LiveSettings` changes, end to end, on real shells.
+//! The server follows `config.toml` while it runs: what a `LiveSettings` changes, end to end, on scripted
+//! terminals.
 
 #![allow(clippy::expect_used)]
 mod common;
 
-use std::sync::Arc;
 use std::time::Duration;
 
-use common::{HomeSpawner, RecordingSpawner, TestServer, active_terms, attach, run_kitty_child};
+use common::{PROGRAM, TestServer, active_terms, attach, script, spec_of};
 use jetty_core::StatusThresholds;
-use jetty_protocol::{ClientMsg, StatusView};
-use jetty_pty::{EmulatorSettings, install_shell_integration};
+use jetty_protocol::{ClientMsg, KeyCode, KeyEvent, KeyKind, KeyName, StatusView, TerminalId};
+use jetty_pty::EmulatorSettings;
 use jetty_server::LiveSettings;
 
-/// What the test server starts with (see `common`): the starting point of each change.
+/// What each test's server starts with: the starting point of each change.
 fn base() -> LiveSettings {
     LiveSettings {
         shell: vec!["/bin/sh".into()],
@@ -27,16 +27,51 @@ fn base() -> LiveSettings {
     }
 }
 
+/// A command start mark, as a shell's integration prints it before a command runs.
+const COMMAND_START: &[u8] = b"\x1b]133;C\x1b\\";
+
+/// What a program that turns the kitty protocol on (`CSI > 1 u`) and asks for its flags and DA1 prints.
+const KITTY_QUERIES: &[u8] = b"\x1b[>1u\x1b[?u\x1b[c";
+
+/// Shift+Enter, pressed in terminal `t`.
+fn shift_enter(t: u64) -> ClientMsg {
+    let mut event = KeyEvent::new(KeyCode::Named(KeyName::Enter), KeyKind::Press);
+    event.mods = 1;
+    ClientMsg::Key {
+        term: TerminalId::from(t),
+        event,
+    }
+}
+
+/// Runs the kitty queries in scripted terminal `t`, then presses Shift+Enter: what the terminal answered and
+/// what the key wrote, as text (escapes as `\e`).
+fn kitty_round_trip(
+    c: &mut common::TestClient,
+    spawner: &jetty_pty::testing::ScriptedSpawner,
+    t: u64,
+) -> String {
+    let s = script(spawner, t);
+    s.output(KITTY_QUERIES);
+    c.send(&shift_enter(t));
+    c.sync();
+    let mut got = s.take_replies();
+    got.extend(s.take_written());
+    String::from_utf8(got)
+        .expect("utf-8")
+        .replace('\x1b', r"\e")
+}
+
 #[test]
 fn status_thresholds_follow_the_file() {
-    let scripts = tempfile::tempdir().expect("scripts");
-    let dir = install_shell_integration(&scripts.path().join("si")).expect("install");
-    let home = tempfile::tempdir().expect("home");
-    let path = home.path().to_path_buf();
-    let (server, live) = TestServer::start_live(move |cfg| {
-        cfg.spawner = Arc::new(HomeSpawner { home: path });
-        cfg.settings.shell = vec!["bash".into()];
-        cfg.integration_dir = Some(dir);
+    // The server starts with a limit no wait reaches: only the new one can show Working.
+    let (server, spawner, live) = TestServer::scripted_live(|cfg| {
+        cfg.settings = LiveSettings {
+            status: StatusThresholds {
+                long_running: Duration::from_secs(3600),
+                ..StatusThresholds::default()
+            },
+            ..base()
+        };
     });
     let (mut c, t) = attach(&server);
     live.send(LiveSettings {
@@ -47,14 +82,16 @@ fn status_thresholds_follow_the_file() {
         ..base()
     })
     .expect("send");
-    // The command ends after 5 s, before the default 10 s: only the new limit can show Working.
-    c.type_str(t, "sleep 5\r");
+    // A command starts and a program takes the foreground, and neither ends.
+    let s = script(&spawner, t);
+    s.output(COMMAND_START);
+    s.set_foreground(Some(PROGRAM));
     c.wait_workspace(|w| w.tabs[0].status == StatusView::Working);
 }
 
 #[test]
 fn kitty_off_applies_to_new_terminals_only() {
-    let (server, live) = TestServer::start_live(|_| {});
+    let (server, spawner, live) = TestServer::scripted_live(|cfg| cfg.settings = base());
     let (mut c, first) = attach(&server);
     live.send(LiveSettings {
         emulator: EmulatorSettings {
@@ -65,32 +102,27 @@ fn kitty_off_applies_to_new_terminals_only() {
     })
     .expect("send");
     // The terminal started before the change keeps the protocol.
-    let screen = run_kitty_child(&mut c, first, 5 + 9 + 7);
-    assert!(
-        screen.contains(r"got:033[?1u033[?62;22c033[13;2u"),
-        "{screen}"
-    );
+    let got = kitty_round_trip(&mut c, &spawner, first);
+    assert_eq!(got, r"\e[?1u\e[?62;22c\e[13;2u");
     // A terminal started after it gets legacy keys and no reply to `CSI ? u`.
     c.send(&ClientMsg::NewTab { cwd_from: None });
     let ws = c.wait_workspace(|w| w.tabs.len() == 2);
     let second = active_terms(&ws)[0];
-    let screen = run_kitty_child(&mut c, second, 9 + 1);
-    assert!(screen.contains(r"got:033[?62;22c\r"), "{screen}");
+    let got = kitty_round_trip(&mut c, &spawner, second);
+    assert_eq!(got, "\\e[?62;22c\r");
 }
 
 #[test]
 fn scrollback_and_shell_apply_to_new_terminals() {
-    let (spec_tx, specs) = crossbeam_channel::unbounded();
-    let (server, live) = TestServer::start_live(move |cfg| {
-        cfg.spawner = Arc::new(RecordingSpawner::new(spec_tx));
-    });
-    let (mut c, _first) = attach(&server);
+    let (server, spawner, live) = TestServer::scripted_live(|cfg| cfg.settings = base());
+    let (mut c, first) = attach(&server);
+    let new_shell: Vec<String> = vec![
+        "/bin/sh".into(),
+        "-c".into(),
+        "echo marker-$((40+2)); exec cat".into(),
+    ];
     live.send(LiveSettings {
-        shell: vec![
-            "/bin/sh".into(),
-            "-c".into(),
-            "echo marker-$((40+2)); exec cat".into(),
-        ],
+        shell: new_shell.clone(),
         emulator: EmulatorSettings {
             scrollback: 77,
             ..base().emulator
@@ -102,10 +134,10 @@ fn scrollback_and_shell_apply_to_new_terminals() {
     c.send(&ClientMsg::NewTab { cwd_from: None });
     let ws = c.wait_workspace(|w| w.tabs.len() == 2);
     let second = active_terms(&ws)[0];
-    c.wait_screen(second, "marker-42");
-    let specs: Vec<_> = specs.try_iter().collect();
+    assert_eq!(spec_of(&spawner, second).shell, new_shell);
+    let specs = spawner.specs();
     assert_eq!(specs.len(), 2);
-    assert_eq!(specs[0].emulator.scrollback, 1000);
-    assert_eq!(specs[1].emulator.scrollback, 77);
-    assert_eq!(specs[0].shell, vec!["/bin/sh".to_owned()]);
+    assert_eq!(spec_of(&spawner, first).emulator.scrollback, 1000);
+    assert_eq!(spec_of(&spawner, second).emulator.scrollback, 77);
+    assert_eq!(spec_of(&spawner, first).shell, vec!["/bin/sh".to_owned()]);
 }

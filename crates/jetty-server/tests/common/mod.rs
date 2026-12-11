@@ -228,6 +228,18 @@ impl TestServer {
         (s, spawner)
     }
 
+    /// Like [`start_live`](Self::start_live), on scripted terminals ([`scripted_with`](Self::scripted_with)).
+    pub fn scripted_live(
+        tweak: impl FnOnce(&mut ServerConfig),
+    ) -> (Self, Arc<ScriptedSpawner>, Sender<LiveSettings>) {
+        let (tx, rx) = bounded(0);
+        let (server, spawner) = Self::scripted_with(|cfg| {
+            tweak(cfg);
+            cfg.live = rx;
+        });
+        (server, spawner, tx)
+    }
+
     fn start_inner(
         state: &Path,
         mut cfg: ServerConfig,
