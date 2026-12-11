@@ -880,3 +880,22 @@ fn link_messages_are_pinned() {
         "04 00 00 00 1b 07 03 00",
     );
 }
+
+#[test]
+fn tab_by_id_commands_are_pinned() {
+    // PROTO_VERSION 24: SelectTab is ClientMsg variant 13 (0x0d), MoveTab 14 (0x0e); each names the tab by
+    // TabId (a varint), MoveTab then the position `to`.
+    assert_bytes(
+        &ClientMsg::SelectTab {
+            tab: TabId::from(5),
+        },
+        "02 00 00 00 0d 05",
+    );
+    assert_bytes(
+        &ClientMsg::MoveTab {
+            tab: TabId::from(5),
+            to: 3,
+        },
+        "03 00 00 00 0e 05 03",
+    );
+}

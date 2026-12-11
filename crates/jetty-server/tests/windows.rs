@@ -801,20 +801,29 @@ fn a_tab_moves_by_id_after_an_earlier_tab_closed() {
 fn selecting_a_tab_of_another_workspace_is_ignored() {
     let server = TestServer::start();
     let (mut a, a_view) = attach_with_two_tabs(&server);
-    let (b, _) = attach(&server);
-    let other = only_tab(&b);
-    let before = a_view.active_tab;
-    a.send(&ClientMsg::SelectTab { tab: other });
-    // An id that never existed is ignored too.
+    let (mut b, _) = attach(&server);
+    b.send(&ClientMsg::NewTab { cwd_from: None });
+    let b_view = b.wait_workspace(|w| w.tabs.len() == 2);
+    assert_eq!((a_view.active_tab, b_view.active_tab), (1, 1));
+    let b_first = tab_ids(&b_view)[0];
+    // A tab of another workspace, then an id that never existed.
+    a.send(&ClientMsg::SelectTab { tab: b_first });
+    a.send(&ClientMsg::MoveTab {
+        tab: b_first,
+        to: 0,
+    });
     a.send(&ClientMsg::SelectTab {
         tab: TabId(u64::MAX),
     });
-    a.send(&ClientMsg::MoveTab { tab: other, to: 0 });
-    // A later change proves the earlier messages were handled.
-    let other_index = 1 - before;
-    a.send(&ClientMsg::SelectTab {
-        tab: tab_ids(&a_view)[other_index as usize],
+    a.send(&ClientMsg::MoveTab {
+        tab: TabId(u64::MAX),
+        to: 0,
     });
-    let v = a.wait_workspace(|w| w.active_tab != before);
-    assert_eq!(tab_ids(&v), tab_ids(&a_view));
+    // The router has handled all of it once it answers a later message.
+    round_trip(&mut a);
+    round_trip(&mut b);
+    let a_now = a.workspace.clone().expect("a view");
+    let b_now = b.workspace.clone().expect("b view");
+    assert_eq!((tab_ids(&a_now), a_now.active_tab), (tab_ids(&a_view), 1));
+    assert_eq!((tab_ids(&b_now), b_now.active_tab), (tab_ids(&b_view), 1));
 }
