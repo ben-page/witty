@@ -252,3 +252,20 @@ fn a_preview_of_a_terminal_another_window_shows_leaves_that_window_as_it_was() {
     assert_eq!(sets(&h, 2), (vec![own], vec![], None));
     assert_eq!(sets(&h, 1), window_1, "window 1's sets changed");
 }
+
+/// A window's focus is stamped with its turn's `now`: nothing in a turn
+/// reads the clock.
+#[test]
+fn focus_is_stamped_with_the_turns_now() {
+    let mut h = RouterHarness::new(ServerConfig::for_tests());
+    h.attach(1, AttachTo::Default);
+
+    h.from(
+        1,
+        ClientMsg::WindowFocused { focused: true },
+        RouterHarness::at(7),
+    );
+
+    let at = h.r.connections.get(w(1)).expect("window 1").focus.at;
+    assert_eq!(at, Some(RouterHarness::at(7).at));
+}

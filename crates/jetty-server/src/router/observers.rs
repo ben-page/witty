@@ -19,8 +19,6 @@
 // A match on a wire enum names every variant, so a new variant is a compile error here (#198).
 #![deny(clippy::wildcard_enum_match_arm)]
 
-use std::time::Instant;
-
 use jetty_core::{TerminalId, WindowId, WorkspaceId};
 use jetty_protocol::{AttachTo, ClientMsg, LaunchSpec, ServerMsg};
 
@@ -385,12 +383,13 @@ impl Router {
 
     /// Window `w` (with or without a workspace) gained or lost focus.
     pub(super) fn window_focused(&mut self, w: WindowId, focused: bool) {
+        let now = self.now.at;
         let Some(c) = self.connections.get_mut(w) else {
             return;
         };
         c.focus.focused = focused;
         if focused {
-            c.focus.at = Some(Instant::now());
+            c.focus.at = Some(now);
         }
         self.overview_dirty = true;
     }

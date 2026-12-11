@@ -62,15 +62,16 @@ fn an_overflow_mid_turn_hides_the_window_at_once_and_detaches_it_once() {
         ClientMsg::WindowFocused { focused: true },
         RouterHarness::at(0),
     );
+    // Later than window 2: focus is stamped with the turn's `now`.
     h.from(
         1,
         ClientMsg::WindowFocused { focused: true },
-        RouterHarness::at(0),
+        RouterHarness::at(1),
     );
     h.from(
         1,
         ClientMsg::DropTabOutside { tab: tab.into() },
-        RouterHarness::at(0),
+        RouterHarness::at(1),
     );
     assert_eq!(
         h.r.connections.last_focused_window(),
@@ -122,7 +123,7 @@ fn an_overflow_mid_turn_hides_the_window_at_once_and_detaches_it_once() {
     );
 
     // The turn's detach point, in a turn at the drop's deadline.
-    h.tick(RouterHarness::at(claim));
+    h.tick(RouterHarness::at(1 + claim));
 
     assert!(!connected(&h, 1), "window 1 is still connected");
     assert!(!connected(&h, 3), "the tray is still connected");
@@ -139,7 +140,7 @@ fn an_overflow_mid_turn_hides_the_window_at_once_and_detaches_it_once() {
     // the drop asked for it to be started again.
     let first = exits.try_recv().expect("the helper was launched");
     first.ended(HelperEnd::Exited);
-    h.tick(RouterHarness::at(claim * 2));
+    h.tick(RouterHarness::at(1 + claim * 2));
     assert!(
         exits.try_recv().is_ok(),
         "the helper was not started again: the tray's drop was not reported"
