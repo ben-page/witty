@@ -47,17 +47,19 @@ use frame::FrameMemory;
 use jetty_protocol::TerminalId;
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 const INSTANCE_SIZE: u64 = std::mem::size_of::<Instance>() as u64;
 
-/// CPU-side counts for one `prepare` call. It reads no clock: a caller that wants the time
-/// takes it around the call.
+/// CPU-side timings and counts for one `prepare` call.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PrepareStats {
     /// Rows whose instances were rebuilt.
     pub rows_rebuilt: u32,
     /// Glyphs newly rasterized into the atlas.
     pub glyphs_rasterized: u32,
+    /// Time spent in `prepare`.
+    pub elapsed: Duration,
 }
 
 /// What a renderer is kept under: a terminal's pane, or the Overview's preview. The preview is a
