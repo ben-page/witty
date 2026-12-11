@@ -56,6 +56,7 @@ pub mod new_button;
 pub mod overview;
 pub mod palette;
 pub mod panes;
+pub mod paste_check;
 pub mod profiles;
 pub mod scratch;
 pub mod scrollbar;

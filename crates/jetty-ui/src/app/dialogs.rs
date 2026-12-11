@@ -20,6 +20,7 @@ use super::{ClientApp, Confirmed, Dialog, help};
 use crate::consent::{self, ConsentPick};
 use crate::menus::session_label;
 use crate::palette::{self, PaletteOutcome, PaletteTarget};
+use crate::paste_check::visible_controls;
 use crate::workspaces::cut_name;
 use crate::workspaces::{new_workspace_name, rename_message};
 
@@ -679,25 +680,6 @@ pub(super) fn held_dialog(
                 ),
             })
         })
-}
-
-/// `text` with C0 controls (but newline and tab) and DEL in caret notation
-/// (`^@` to `^_`, `^?`): plain ASCII, which every font draws (egui's default
-/// fonts lack the Control Pictures block).
-fn visible_controls(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '\n' | '\t' => out.push(c),
-            '\u{0}'..='\u{1f}' | '\u{7f}' => {
-                out.push('^');
-                // XOR 0x40 maps 0x00..=0x1f to '@'..='_' and 0x7f to '?'.
-                out.push(char::from(u8::try_from(c).unwrap_or(b'?') ^ 0x40));
-            }
-            _ => out.push(c),
-        }
-    }
-    out
 }
 
 #[cfg(test)]
