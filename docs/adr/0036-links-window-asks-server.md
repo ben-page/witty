@@ -26,7 +26,8 @@ The forces:
   newer one supersedes it; a stale answer is dropped. Nothing is sent while the pointer is still, off the grid, or
   dragging. The server answers from the cell's OSC 8 link first, else runs the pure detector (`jetty-core`) on at
   most 16 rows or 4 KiB of the logical line around the pointer; a detected token that runs to an end where that
-  window cut the line is not a link, since its cut part could name another target. `PROTO_VERSION` is 22; the pair
+  window cut the line, or one whose line's first rows have left the scrollback, is not a link, since its cut part
+  could name another target. `PROTO_VERSION` is 22; the pair
   is appended.
 - **OSC 8 links live in the engine's interned style.** The link is part of the pen. Interned links are collected as
   rows leave the scrollback, with no count cap and a byte ceiling on held link text; past it a new link prints
@@ -50,10 +51,10 @@ The forces:
 - **The desktop opener is guarded in layers.** A text file goes to it only with no execute bit, no `#!` start, no
   `.desktop` name, no `[Desktop Entry]` line, and an `xdg-mime query filetype` answer whose default app
   (`xdg-mime query default`, asked afresh) is the default `text/plain` app, whatever its top type: the desktop
-  would open it as text anyway. `text/html` and desktop types refuse even then. A media file goes to it only when `xdg-mime`'s type has the
-  sniffed kind's top type (`image/`, `audio/`, `video/`), isn't `image/svg+xml`, and the name isn't `.desktop`. An
-  unknown type or default app (no `xdg-mime`, a failure, a timeout) refuses. Only `http`, `https` and `file` links open; editors
-  still open scripts, as text.
+  would open it as text anyway. `text/html` and desktop types refuse even then. A media file goes to it only when
+  `xdg-mime`'s type has the sniffed kind's top type (`image/`, `audio/`, `video/`), isn't `image/svg+xml`, and the
+  name isn't `.desktop`. An unknown type or default app (no `xdg-mime`, a failure, a timeout) refuses. Only `http`,
+  `https` and `file` links open; editors still open scripts, as text.
 - **Ctrl+click is Jetty's only over an armed link.** Over one, neither the press nor the release reaches a program
   with mouse reporting on; elsewhere the click is reported as before. Shift wins over Ctrl.
 
@@ -85,5 +86,5 @@ The forces:
   are redrawn or scrolled.
 - Harder: without `xdg-mime`, media never opens from a link, and text opens only through an editor. Text files on
   FAT or NTFS mounts (every execute bit set) need an editor.
-- Must do: the follow-ups filed from the plan (#253 to #261), and the upstream request for tools to recognise
-  `TERM_PROGRAM=jetty`.
+- Must do: the follow-ups filed from the plan (#253 to #264, #410), the owner's hand check in a real window (#409),
+  and the upstream request for tools to recognise `TERM_PROGRAM=jetty` (#277).

@@ -1,8 +1,8 @@
 # Links and previews (v2): OSC 8 hyperlinks, Ctrl+click paths and URLs, media previews
 
-**Status:** design, approved by the owner on 2026-12-09. **Next:** the links plan
-(`docs/superpowers/plans/2026-12-09-links.md`), then a previews plan. **Issues:** #61 (OSC 8), #155 (media
-previews); spec §8 "Ctrl/Cmd+click file paths … URLs are clickable too".
+**Status:** design, approved by the owner on 2026-12-09. Links (§1 to §6, §8) shipped on 2026-12-10 (landed in
+f6f8de3d; the plan is retired: `git show 96cc6f9b:docs/superpowers/plans/2026-12-09-links.md`). **Next:** a previews
+plan (§7). **Issues:** #61 (OSC 8), #155 (media previews); spec §8 "Ctrl/Cmd+click file paths … URLs are clickable too".
 
 **As of 2026-12-09 the links plan changed this design in these places** (reasons in
 [ADR-0036](../../adr/0036-links-window-asks-server.md)):
@@ -17,7 +17,7 @@ previews); spec §8 "Ctrl/Cmd+click file paths … URLs are clickable too".
 - §5 and §6: when the desktop opener opens a text file, the pill reads "Open · {path}" with no line.
 - §5: the desktop opener gets a text file only with no execute bit, no `#!`, no `.desktop` name or `[Desktop Entry]`
   line, and an `xdg-mime` type whose default app is the default `text/plain` app (not `text/html` or a desktop
-  type; R38); a media file only when `xdg-mime`'s type matches its sniffed kind and isn't `image/svg+xml`; an
+  type); a media file only when `xdg-mime`'s type matches its sniffed kind and isn't `image/svg+xml`; an
   unknown type or default app refuses.
 - §4: a detected token that runs to an end where the 16-row / 4 KiB window cut the line is not a link.
 - §2: `TERM_PROGRAM` is `jetty`, lowercase, and comes with `TERM_PROGRAM_VERSION` from the terminal child

@@ -267,7 +267,7 @@ sources = [
 [case.expect]
 output = [ { event = 'program-status state=working:app=claude-code' } ]
 
-# OSC 8 hyperlinks (links plan, Task 2). CellExpect cannot compare links across the engines, so these cases check
+# OSC 8 hyperlinks (ADR-0036). CellExpect cannot compare links across the engines, so these cases check
 # only that the text prints, the pen keeps its attributes and the cursor moves as for plain text; the links
 # themselves are pinned in crates/jetty-vt/tests/sequences/osc.rs.
 
