@@ -605,3 +605,43 @@ fn the_kitty_stack_round_trips() {
     }
     assert_round_trips(&config, &deep);
 }
+
+#[test]
+fn a_pending_wrap_on_a_leading_spacer_is_not_compared() {
+    use crate::grid::CellKind;
+    let config = small();
+    // Ruling R13: a save at a pending wrap, then a wide character wraps off that row and leaves a leading spacer
+    // under it.
+    let input = "\x1b)00123456789\x1b7\x0e\x1bM中\x1b[5B".as_bytes();
+    let source = fed(&config, input);
+    let saved = source
+        .primary
+        .saved
+        .as_ref()
+        .expect("the fixture saves the cursor");
+    let cell =
+        &source.primary.rows[usize::from(saved.cursor.row)].cells[usize::from(saved.cursor.col)];
+    assert_eq!(
+        cell.kind,
+        CellKind::LeadingSpacer,
+        "the fixture's save is on a leading spacer"
+    );
+    assert_round_trips(&config, input);
+    // Restored, the live cursor is on the leading spacer.
+    let restored = [input, b"\x1b8"].concat();
+    let cursor = fed(&config, &restored).cursor;
+    assert_eq!((cursor.row, cursor.col), (0, 9));
+    assert_round_trips(&config, &restored);
+    // The mask is the leading spacer's only: a pending wrap on an ordinary last cell still differs.
+    let (pending, placed) = (
+        fed(&config, b"0123456789"),
+        fed(&config, b"0123456789\x1b[1;10H"),
+    );
+    assert!(pending.cursor.pending_wrap);
+    assert_ne!(pending.cursor, placed.cursor);
+    let (pending, placed) = (
+        fed(&config, b"0123456789\x1b7"),
+        fed(&config, b"0123456789\x1b[1;10H\x1b7"),
+    );
+    assert_ne!(pending.primary.saved, placed.primary.saved);
+}

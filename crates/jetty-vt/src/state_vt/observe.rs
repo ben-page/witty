@@ -14,7 +14,8 @@ use crate::config::Config;
 use crate::dispatch::Hooked;
 use crate::event::Discard;
 use crate::grid::{
-    Attrs, Blink, Color, Links, ObservedLink, ObservedRow, ScreenKind, Style, StyleId, Underline,
+    Attrs, Blink, CellKind, Color, Links, ObservedLink, ObservedRow, ScreenKind, Style, StyleId,
+    Underline,
 };
 use crate::state::{
     Charsets, CursorStyle, Margins, Modes, ObservedCursor, ObservedKitty, ObservedTabs,
@@ -110,12 +111,19 @@ pub(crate) fn observe(t: &Terminal) -> Observed {
         ScreenKind::Primary => primary,
         ScreenKind::Alternate => alternate,
     };
+    let primary = observe_screen(primary, &resolve);
+    let alternate = observe_screen(alternate, &resolve);
+    let rows = match active {
+        ScreenKind::Primary => &primary.rows,
+        ScreenKind::Alternate => &alternate.rows,
+    };
+    let cursor = mask_pending_wrap_on_leading_spacer(cursor.observe(&resolve), rows);
     Observed {
         config: config.clone(),
-        primary: observe_screen(primary, &resolve),
-        alternate: observe_screen(alternate, &resolve),
+        primary,
+        alternate,
         active,
-        cursor: cursor.observe(&resolve),
+        cursor,
         margins: *margins,
         tabs: tabs.observe(config.size.cols()),
         charsets: *charsets,
@@ -141,12 +149,35 @@ fn observe_screen(screen: &Screen, resolve: &impl Fn(StyleId) -> ObservedStyle) 
         kitty,
     } = screen;
     let grid = grid.observe(resolve);
+    let saved = saved.as_ref().map(|saved| {
+        let mut saved = observe_saved(saved, resolve);
+        saved.cursor = mask_pending_wrap_on_leading_spacer(saved.cursor, &grid.rows);
+        saved
+    });
     ObservedScreen {
         history: grid.history,
         rows: grid.rows,
-        saved: saved.as_ref().map(|saved| observe_saved(saved, resolve)),
+        saved,
         kitty: kitty.observe(),
     }
+}
+
+/// Ruling R13: a pending wrap on a leading spacer is not compared. Only a print makes a wrap pending, and no print
+/// leaves one on a leading spacer (a wide character printed in the last column wraps; a narrow one replaces the
+/// spacer), so no VT recreates it. It is reached when the cell under a pending wrap becomes a leading spacer after
+/// the wrap was saved (`ESC 7`) or before it is restored (`ESC 8`). A pending wrap on any other cell is compared.
+fn mask_pending_wrap_on_leading_spacer(
+    mut cursor: ObservedCursor<ObservedStyle>,
+    rows: &[ObservedRow<ObservedStyle>],
+) -> ObservedCursor<ObservedStyle> {
+    let on_spacer = rows
+        .get(usize::from(cursor.row))
+        .and_then(|row| row.cells.get(usize::from(cursor.col)))
+        .is_some_and(|cell| cell.kind == CellKind::LeadingSpacer);
+    if on_spacer {
+        cursor.pending_wrap = false;
+    }
+    cursor
 }
 
 fn observe_saved(
