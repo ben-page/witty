@@ -682,7 +682,7 @@ fn save_writes_the_draft_and_closes_on_ok() {
 /// progress, and hands it to the app for its next frame to read.
 fn await_reply(app: &mut ClientApp) {
     let held = hold_reply(app);
-    release(&held);
+    release(app, held);
 }
 
 /// The writer, taken from the app so its answer is held back from it (the
@@ -700,12 +700,14 @@ fn hold_reply(app: &mut ClientApp) -> HeldReply {
 }
 
 /// Waits for the held answer and passes it on, after whatever the app was
-/// fed already, for the app's next frame to read.
-fn release((writer, tx): &HeldReply) {
+/// fed already, for the app's next frame to read, and gives the writer back
+/// to the app.
+fn release(app: &mut ClientApp, (writer, tx): HeldReply) {
     writer.settle();
     let read = writer.try_read().expect("the writer answers");
     assert!(matches!(read, FileRead::Saved(_)), "{read:?}");
     tx.send(read).expect("the app holds the receiver");
+    app.settings_writer = Some(writer);
 }
 
 /// A Save pending, as `save_settings` leaves one with a writer; returns
@@ -856,7 +858,7 @@ fn an_older_reload_around_a_save_ends_on_the_saved_settings() {
     // the Save's answer, and both arrive in one frame, in that order, so
     // the answer wins.
     app.reload_file(before.clone());
-    release(&held);
+    release(&mut app, held);
     settings_frame(&mut app);
     assert!(!app.dialog.is_open());
     let file = read_back(&path);

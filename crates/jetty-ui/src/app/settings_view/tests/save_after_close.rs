@@ -109,7 +109,7 @@ fn a_save_reply_after_the_dialog_closed_still_applies() {
         }
         app.take_sent();
         let reloads = app.recorded.reloads;
-        release(&held);
+        release(&mut app, held);
         settings_frame(&mut app);
         settings_frame(&mut app);
         let file = read_back(&path);
@@ -173,7 +173,7 @@ fn a_failed_save_after_the_dialog_closed_is_not_silent() {
     cancel_saving(&mut app);
     assert_eq!(notice_text(&app), None);
     assert_eq!(app.settings.colors.name(), SAVED_SCHEME, "still previewed");
-    release(&held);
+    release(&mut app, held);
     settings_frame(&mut app);
     let text = notice_text(&app).expect("a notice");
     assert!(

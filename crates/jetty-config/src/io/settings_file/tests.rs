@@ -279,6 +279,7 @@ fn the_watch_reads_through_the_writer() {
     let (wake, wakes) = wake_into();
     let w = SettingsFile::start(&path, Settings::default(), DELAY, wake).expect("start");
     std::fs::write(&path, "scrollback_lines = 11\n").expect("edit");
+    assert!(w.watcher.is_some(), "the watch started");
     assert_eq!(next_reload(&w, &wakes).settings.scrollback_lines, 11);
 }
 
@@ -312,6 +313,14 @@ fn returns_in_time<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) ->
     rx.recv_timeout(WAIT).expect("it returned")
 }
 
+/// `w` after its barrier answered; fails if that takes longer than [`WAIT`].
+fn settled(w: SettingsFile) -> SettingsFile {
+    returns_in_time(move || {
+        w.settle();
+        w
+    })
+}
+
 #[test]
 fn a_barrier_answers_after_every_earlier_job() {
     // Behind a debounced change: the change is written before the answer,
@@ -320,14 +329,14 @@ fn a_barrier_answers_after_every_earlier_job() {
     let path = dir.path().join("config.toml");
     let (w, _wakes) = start(&path, NEVER);
     w.save(font(15.0));
-    w.settle();
+    let w = settled(w);
     assert!(!w.is_pending("font.size_px"));
     let text = std::fs::read_to_string(&path).expect("written");
     assert!(text.contains("15"), "{text}");
     // Behind a Save and a reload: both are done, and their reads queued.
     assert!(w.save_now(vec![font_edit()]));
     w.reloader()();
-    w.settle();
+    let w = settled(w);
     assert!(matches!(w.try_read(), Some(FileRead::Saved(_))));
     assert!(matches!(w.try_read(), Some(FileRead::Reload(_))));
     assert!(w.try_read().is_none());
@@ -338,7 +347,7 @@ fn a_barrier_answers_after_every_earlier_job() {
     std::fs::write(&path, "[tabs]\nstyle = \"nope\"\nposition = \"nope\"\n").expect("seed");
     let (w, _wakes) = start(&path, NEVER);
     w.save(vec![SettingChange::TabStyle(TabStyle::Scroll).edit()]);
-    w.settle();
+    let w = settled(w);
     assert!(!w.is_pending("tabs.style"), "the failed write is done");
     assert_eq!(w.take_errors().len(), 1);
     assert!(w.take_errors().is_empty(), "taken once");
