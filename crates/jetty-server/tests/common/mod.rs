@@ -218,13 +218,44 @@ impl TestServer {
     /// included).
     pub fn scripted_with(tweak: impl FnOnce(&mut ServerConfig)) -> (Self, Arc<ScriptedSpawner>) {
         let state = tempfile::tempdir().expect("state dir");
+        let (mut s, spawner) = Self::scripted_inner(state.path(), false, tweak, None);
+        s.state_tmp = Some(state);
+        (s, spawner)
+    }
+
+    /// Like [`scripted_with`](Self::scripted_with), its stores the JSON ones in `state`, as a real server's
+    /// are: what it saves (Recently closed, the layouts) is there for a server started on `state` later.
+    pub fn scripted_in(
+        state: &Path,
+        tweak: impl FnOnce(&mut ServerConfig),
+    ) -> (Self, Arc<ScriptedSpawner>) {
+        Self::scripted_inner(state, true, tweak, None)
+    }
+
+    /// Like [`scripted_in`](Self::scripted_in), ending everything, as on `SIGTERM`, when the returned sender
+    /// sends.
+    pub fn scripted_in_with_shutdown(state: &Path) -> (Self, Arc<ScriptedSpawner>, Sender<()>) {
+        let (tx, rx) = bounded(1);
+        let (s, spawner) = Self::scripted_inner(state, true, |_| {}, Some(rx));
+        (s, spawner, tx)
+    }
+
+    fn scripted_inner(
+        state: &Path,
+        stored: bool,
+        tweak: impl FnOnce(&mut ServerConfig),
+        caller_shutdown: Option<Receiver<()>>,
+    ) -> (Self, Arc<ScriptedSpawner>) {
         let spawner = ScriptedSpawner::new();
         let mut cfg = ServerConfig::for_tests();
         cfg.spawner = spawner.clone();
+        if stored {
+            cfg.store = Box::new(JsonSessionStore::new(state));
+            cfg.layouts = Box::new(JsonLayoutStore::new(state));
+        }
         tweak(&mut cfg);
         let waits = cfg.exit_waits;
-        let mut s = Self::start_inner(state.path(), cfg, |_| {}, waits, None);
-        s.state_tmp = Some(state);
+        let s = Self::start_inner(state, cfg, |_| {}, waits, caller_shutdown);
         (s, spawner)
     }
 

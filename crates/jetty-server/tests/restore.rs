@@ -1,5 +1,6 @@
 //! Saved workspace layouts (ADR-0034): kept through a restart, a crash and a detach, cleared by Quit and End
-//! Everything, restored as detached workspaces with fresh shells, and held commands run only when asked.
+//! Everything, restored as detached workspaces with fresh shells, and held commands run only when asked. On
+//! scripted terminals whose servers keep their stores in a state dir, as a real server does.
 
 mod common;
 
@@ -7,7 +8,10 @@ use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use common::{LIVENESS, TestServer, attach, attach_with, canonical_tempdir, leaves};
+use common::{
+    LIVENESS, PROGRAM, TestServer, attach, attach_with, canonical_tempdir, cwd_of, leaves, script,
+    type_reaches, written,
+};
 use jetty_core::{LayoutStore, SavedLayout};
 use jetty_persist::JsonLayoutStore;
 use jetty_protocol::{AttachTo, ClientMsg, SplitDir, TerminalId};
@@ -37,11 +41,12 @@ fn terminals(l: &SavedLayout) -> usize {
 
 #[test]
 fn a_restart_restores_the_split_layout_detached_with_fresh_shells() {
-    let (mut server, shutdown) = TestServer::start_with_shutdown();
+    let state = tempfile::tempdir().expect("state dir");
+    let (mut server, spawner, shutdown) = TestServer::scripted_in_with_shutdown(state.path());
     let (mut c, t) = attach(&server);
     let (_d, dir) = canonical_tempdir();
-    // `sh` reports no folder: the server reads it from the OS.
-    c.type_str(t, &format!("cd {dir}\n"));
+    // The shell reports no folder: the server reads it from the OS.
+    script(&spawner, t).set_cwd(Some(dir.clone()));
     let name = dir.rsplit('/').next().expect("folder name").to_owned();
     c.wait_workspace(|w| w.tabs[0].title == name);
     c.send(&ClientMsg::Split {
@@ -53,10 +58,10 @@ fn a_restart_restores_the_split_layout_detached_with_fresh_shells() {
     shutdown.send(()).expect("signal shutdown");
     c.wait_eof();
     server.wait_exit();
-    let saved = JsonLayoutStore::new(&server.state).load().expect("load");
+    let saved = JsonLayoutStore::new(state.path()).load().expect("load");
     assert_eq!(terminals(&saved), 2, "{saved:?}");
 
-    let restarted = TestServer::start_with_state(&server.state);
+    let (restarted, spawner) = TestServer::scripted_in(state.path(), |_| {});
     let mut c = restarted.connect();
     // A plain attach takes the most recently detached workspace: the restored one.
     let ws = c.wait_workspace(|w| !w.tabs.is_empty());
@@ -67,8 +72,8 @@ fn a_restart_restores_the_split_layout_detached_with_fresh_shells() {
         ws.terminals.iter().all(|v| v.held_command.is_none()),
         "plain shells hold nothing"
     );
-    c.type_str(panes[0], "pwd\n");
-    c.wait_screen(panes[0], &dir);
+    // A fresh shell, started in the saved folder.
+    assert_eq!(cwd_of(&spawner, panes[0]).as_deref(), Some(dir.as_str()));
     c.wait_until("Recently closed", |c| c.closed.is_some());
     assert_eq!(
         c.closed.as_ref().map(Vec::len),
@@ -80,7 +85,7 @@ fn a_restart_restores_the_split_layout_detached_with_fresh_shells() {
 #[test]
 fn quit_and_end_everything_clears_the_saved_layouts() {
     let state = tempfile::tempdir().expect("state dir");
-    let mut server = TestServer::start_with_state(state.path());
+    let (mut server, _spawner) = TestServer::scripted_in(state.path(), |_| {});
     let (mut c, t) = attach(&server);
     c.send(&ClientMsg::Split {
         term: TerminalId::from(t),
@@ -95,7 +100,7 @@ fn quit_and_end_everything_clears_the_saved_layouts() {
     let saved = JsonLayoutStore::new(state.path()).load().expect("load");
     assert_eq!(saved, SavedLayout::default());
 
-    let restarted = TestServer::start_with_state(state.path());
+    let (restarted, _spawner) = TestServer::scripted_in(state.path(), |_| {});
     let mut c = restarted.connect();
     let ws = c.wait_workspace(|w| !w.tabs.is_empty());
     assert_eq!(
@@ -108,7 +113,7 @@ fn quit_and_end_everything_clears_the_saved_layouts() {
 #[test]
 fn closing_a_window_keeps_its_layout_saved() {
     let state = tempfile::tempdir().expect("state dir");
-    let server = TestServer::start_with_state(state.path());
+    let (server, _spawner) = TestServer::scripted_in(state.path(), |_| {});
     let (mut c, t) = attach(&server);
     c.send(&ClientMsg::Split {
         term: TerminalId::from(t),
@@ -138,7 +143,7 @@ fn after_a_crash_a_held_command_runs_only_when_asked() {
     let state = tempfile::tempdir().expect("state dir");
     let (_d, dir) = canonical_tempdir();
     std::fs::write(state.path().join("layouts.json"), crashed_layout(&dir)).expect("write");
-    let server = TestServer::start_with_state(state.path());
+    let (server, spawner) = TestServer::scripted_in(state.path(), |_| {});
     let mut c = server.connect();
     let ws = c.wait_workspace(|w| !w.tabs.is_empty());
     let panes = leaves(&ws.tabs[0]);
@@ -152,17 +157,16 @@ fn after_a_crash_a_held_command_runs_only_when_asked() {
     assert_eq!(held(&ws, panes[0]).as_deref(), Some("echo held-$((40+2))"));
     assert_eq!(held(&ws, panes[1]), None);
 
-    // Not run on its own: the shell answers a later command first.
-    c.type_str(panes[0], "echo shell-$((1+1))\n");
-    c.wait_screen(panes[0], "shell-2");
-    assert!(!c.screen_text(panes[0]).contains("held-42"));
+    // Not run on its own: the shell gets a later command, and nothing before it.
+    type_reaches(&mut c, &spawner, panes[0], "echo shell-$((1+1))\n");
 
     c.send(&ClientMsg::AnswerHeld {
         term: TerminalId::from(panes[0]),
         run: true,
     });
-    c.wait_screen(panes[0], "held-42");
     let ws = c.wait_workspace(|w| w.terminals.iter().all(|v| v.held_command.is_none()));
+    let typed = written(&spawner, panes[0]);
+    assert!(typed.contains("echo held-$((40+2))"), "{typed:?}");
     assert_eq!(leaves(&ws.tabs[0]), panes);
     wait_layouts(state.path(), "the answered command no longer saved", |l| {
         l.workspaces
@@ -178,7 +182,7 @@ fn a_dismissed_held_command_is_dropped_unrun() {
     let state = tempfile::tempdir().expect("state dir");
     let (_d, dir) = canonical_tempdir();
     std::fs::write(state.path().join("layouts.json"), crashed_layout(&dir)).expect("write");
-    let server = TestServer::start_with_state(state.path());
+    let (server, spawner) = TestServer::scripted_in(state.path(), |_| {});
     let mut c = server.connect();
     let ws = c.wait_workspace(|w| !w.tabs.is_empty());
     let t = leaves(&ws.tabs[0])[0];
@@ -187,9 +191,8 @@ fn a_dismissed_held_command_is_dropped_unrun() {
         run: false,
     });
     c.wait_workspace(|w| w.terminals.iter().all(|v| v.held_command.is_none()));
-    c.type_str(t, "echo shell-$((1+1))\n");
-    c.wait_screen(t, "shell-2");
-    assert!(!c.screen_text(t).contains("held-42"));
+    // The shell gets a later command, and nothing before it.
+    type_reaches(&mut c, &spawner, t, "echo shell-$((1+1))\n");
 }
 
 #[test]
@@ -197,7 +200,7 @@ fn restored_workspaces_wait_detached_in_the_overview() {
     let state = tempfile::tempdir().expect("state dir");
     let (_d, dir) = canonical_tempdir();
     std::fs::write(state.path().join("layouts.json"), crashed_layout(&dir)).expect("write");
-    let server = TestServer::start_with_state(state.path());
+    let (server, _spawner) = TestServer::scripted_in(state.path(), |_| {});
     let mut o = attach_with(&server, AttachTo::Overview);
     o.send(&ClientMsg::SubscribeOverview { on: true });
     let view = o.wait_overview(|v| v.workspaces.iter().any(|w| w.name == "crashed"));
@@ -216,11 +219,11 @@ fn a_held_command_waits_while_a_program_runs() {
     let state = tempfile::tempdir().expect("state dir");
     let (_d, dir) = canonical_tempdir();
     std::fs::write(state.path().join("layouts.json"), crashed_layout(&dir)).expect("write");
-    let server = TestServer::start_with_state(state.path());
+    let (server, spawner) = TestServer::scripted_in(state.path(), |_| {});
     let mut c = server.connect();
     let ws = c.wait_workspace(|w| !w.tabs.is_empty());
     let t = leaves(&ws.tabs[0])[0];
-    c.type_str(t, "sleep 30\n");
+    script(&spawner, t).set_foreground(Some(PROGRAM));
     c.wait_until("the terminal busy", |c| c.busy.get(&t) == Some(&true));
     c.send(&ClientMsg::AnswerHeld {
         term: TerminalId::from(t),
