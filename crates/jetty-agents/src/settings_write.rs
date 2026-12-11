@@ -3,14 +3,16 @@
 //! Runs only after the user chose Add in the consent dialog. The file is never left half
 //! written: the new contents go to a temp file beside it, synced, then renamed over it.
 
-use std::fs::{self, File, Metadata, Permissions};
+use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use jetty_core::{AgentIntegration, IntegrationError};
-use jetty_platform::{create_new_private_file, file_change_time, file_identity};
+use jetty_platform::{
+    FileMode, FileStamp, OnSymlink, ReplaceError, ReplaceOptions, create_new_private_file,
+    replace_file,
+};
 
 use crate::files::{MAX_READ, Symlink, open_regular, read_capped, read_regular};
 use crate::guard::guarded;
@@ -86,32 +88,10 @@ pub(crate) enum AfterFailedVerify {
 /// How many `<file>.jetty-backup-<digits>` files (any ASCII digits) stay after a good write.
 const BACKUPS_KEPT: usize = 3;
 
-/// What identifies the file Jetty read: which file it was, how big and when last written.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Stamp {
-    id: (u64, u64),
-    len: u64,
-    modified: Option<SystemTime>,
-    /// Status change time: moves on an in-place rewrite that restored the modification time.
-    changed: (i64, i64),
-}
-
-impl Stamp {
-    fn of(meta: &Metadata) -> Self {
-        Self {
-            id: file_identity(meta),
-            len: meta.len(),
-            modified: meta.modified().ok(),
-            changed: file_change_time(meta),
-        }
-    }
-}
-
 /// The settings file as Jetty read it.
 struct Original {
     bytes: Vec<u8>,
-    perms: Permissions,
-    stamp: Stamp,
+    stamp: FileStamp,
 }
 
 /// What to do with a settings file that failed its read-back check, given whether it existed
@@ -168,10 +148,15 @@ pub(crate) fn apply(path: &Path, integration: &dyn AgentIntegration) -> Result<(
         None => None,
     };
     still_the_one_read(&target, original.as_ref())?;
-    let perms = original.as_ref().map(|o| o.perms.clone());
-    replace(&target, &new, perms.clone()).map_err(|source| WriteError::Write {
-        path: target.clone(),
-        source,
+    // The last check is inside the writer, after the temp file is written, so only the rename is
+    // unguarded.
+    let read = original.as_ref().map_or(FileStamp::absent(), |o| o.stamp);
+    replace(&target, &new, Some(read)).map_err(|e| match e {
+        ReplaceError::Changed => WriteError::ChangedSinceRead(target.clone()),
+        ReplaceError::Io(source) => WriteError::Write {
+            path: target.clone(),
+            source,
+        },
     })?;
     let reread = read_regular(&target, Symlink::Follow).ok();
     // A panic reads as "not there", so the file is put back like any failed read-back.
@@ -186,7 +171,7 @@ pub(crate) fn apply(path: &Path, integration: &dyn AgentIntegration) -> Result<(
         after_failed_verify(original.is_some(), reread.as_deref(), &new),
         &original,
     ) {
-        (Undo::Restore, Some(o)) => match replace(&target, &o.bytes, perms) {
+        (Undo::Restore, Some(o)) => match replace(&target, &o.bytes, None) {
             Ok(()) => AfterFailedVerify::Restored,
             Err(e) => {
                 tracing::error!(
@@ -218,13 +203,13 @@ pub(crate) fn apply(path: &Path, integration: &dyn AgentIntegration) -> Result<(
 
 /// Fails unless `target` is still what was read: absent if it was absent, otherwise the same
 /// regular file (identity, size, modification and change time). A symlink swapped in is not a
-/// regular file. A change between this check and the rename cannot be seen; the read-back catches
-/// what it can.
+/// regular file. This is the early check, before the backup; the one before the rename is the
+/// writer's.
 fn still_the_one_read(target: &Path, original: Option<&Original>) -> Result<(), WriteError> {
     let now = fs::symlink_metadata(target);
     let same = match (&now, original) {
         (Err(e), None) => e.kind() == io::ErrorKind::NotFound,
-        (Ok(m), Some(o)) => m.is_file() && Stamp::of(m) == o.stamp,
+        (Ok(m), Some(o)) => m.is_file() && FileStamp::of(m) == o.stamp,
         _ => false,
     };
     if same {
@@ -317,8 +302,7 @@ fn read_original(target: &Path) -> Result<Option<Original>, WriteError> {
     let bytes = read_capped(file).map_err(read_err)?;
     Ok(Some(Original {
         bytes,
-        perms: meta.permissions(),
-        stamp: Stamp::of(&meta),
+        stamp: FileStamp::of(&meta),
     }))
 }
 
@@ -354,31 +338,24 @@ fn write_backup(target: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
     ))
 }
 
-/// Replaces `target` with `bytes`: a temp file in its folder with mode `perms` (0600 if `None`),
-/// synced, renamed over it. The temp file is removed on failure.
-fn replace(target: &Path, bytes: &[u8], perms: Option<Permissions>) -> io::Result<()> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    let tmp = with_suffix(target, &format!(".jetty-{}-{n}.tmp", std::process::id()));
-    let mut f = create_new_private_file(&tmp)?;
-    let write = || -> io::Result<()> {
-        f.write_all(bytes)?;
-        if let Some(p) = perms {
-            f.set_permissions(p)?;
-        }
-        f.sync_all()?;
-        fs::rename(&tmp, target)
+/// Replaces `target` (already resolved through any link) with `bytes`, refusing when it no longer
+/// matches `unless_changed`.
+fn replace(
+    target: &Path,
+    bytes: &[u8],
+    unless_changed: Option<FileStamp>,
+) -> Result<(), ReplaceError> {
+    // KeepExisting: the user's settings file keeps the mode they chose (0600 when new).
+    // ReplaceLink: `target` is already the link's resolved target, and a link swapped in since the
+    // read is refused, not followed. sync_dir: the user was told it is saved. The stamp is the
+    // file as read (None when restoring: that file is Jetty's own write).
+    let options = ReplaceOptions {
+        mode: FileMode::KeepExisting,
+        symlink: OnSymlink::ReplaceLink,
+        sync_dir: true,
+        unless_changed,
     };
-    write().inspect_err(|_| {
-        let _ = fs::remove_file(&tmp);
-    })?;
-    // Make the rename itself durable; a failure here leaves a correct file.
-    if let Some(dir) = target.parent()
-        && let Err(e) = File::open(dir).and_then(|d| d.sync_all())
-    {
-        tracing::debug!(path = %dir.display(), error = %e, "could not sync the settings folder");
-    }
-    Ok(())
+    replace_file(target, bytes, &options)
 }
 
 #[cfg(test)]
