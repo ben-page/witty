@@ -22,6 +22,15 @@ pub(crate) use sync::SyncState;
 pub(crate) use title::{MAX_TITLE_BYTES, SavedTitles, TitleState};
 pub(crate) use viewport::Viewport;
 
+#[cfg(test)]
+pub(crate) use modes::ObservedKitty;
+#[cfg(test)]
+pub(crate) use screen::ObservedCursor;
+#[cfg(test)]
+pub(crate) use tabs::ObservedTabs;
+#[cfg(test)]
+pub(crate) use title::ObservedTitles;
+
 use std::sync::Arc;
 
 use crate::config::Config;

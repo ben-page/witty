@@ -401,6 +401,48 @@ impl Row {
     }
 }
 
+/// What a state round trip compares of a row, its cells' styles resolved by the caller (`S`).
+#[cfg(test)]
+#[derive(Debug, PartialEq)]
+pub(crate) struct ObservedRow<S> {
+    pub(crate) cells: Vec<super::cell::ObservedCell<S>>,
+    pub(crate) wraps: bool,
+    pub(crate) marks: MarkKinds,
+    pub(crate) exit_status: Option<i32>,
+    pub(crate) cwd: Option<Arc<[u8]>>,
+    pub(crate) zero_width: Vec<(usize, String)>,
+}
+
+#[cfg(test)]
+impl Row {
+    /// The row as a state round trip compares it, its cells' styles resolved by `resolve`. A row without extras and
+    /// a row with empty extras observe the same.
+    pub(crate) fn observe<S>(&self, resolve: &impl Fn(StyleId) -> S) -> ObservedRow<S> {
+        let Self {
+            cells,
+            wraps,
+            marks,
+            extras,
+        } = self;
+        let (exit_status, cwd, zero_width) = match extras.as_deref() {
+            Some(Extras {
+                exit_status,
+                cwd,
+                zero_width,
+            }) => (*exit_status, cwd.clone(), zero_width.clone()),
+            None => (None, None, Vec::new()),
+        };
+        ObservedRow {
+            cells: cells.iter().map(|cell| cell.observe(resolve)).collect(),
+            wraps: *wraps,
+            marks: *marks,
+            exit_status,
+            cwd,
+            zero_width,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

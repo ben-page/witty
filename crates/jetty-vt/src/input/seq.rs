@@ -1,10 +1,10 @@
-//! Byte writers shared by the input encoders.
+//! Byte writers shared by the input encoders and the state writer.
 
 /// The escape byte.
 pub(super) const ESC: u8 = 0x1b;
 
 /// Appends the control sequence introducer, `ESC [`.
-pub(super) fn push_csi(out: &mut Vec<u8>) {
+pub(crate) fn push_csi(out: &mut Vec<u8>) {
     out.extend_from_slice(&[ESC, b'[']);
 }
 
@@ -14,7 +14,7 @@ pub(super) fn push_ss3(out: &mut Vec<u8>) {
 }
 
 /// Appends `n` in ASCII decimal with no leading zeros.
-pub(super) fn push_decimal(out: &mut Vec<u8>, n: u32) {
+pub(crate) fn push_decimal(out: &mut Vec<u8>, n: u32) {
     let mut digits = [0u8; 10];
     let mut start = digits.len();
     let mut rest = n;

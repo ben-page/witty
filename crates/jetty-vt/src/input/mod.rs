@@ -10,7 +10,7 @@ mod modify_other_keys;
 mod mouse;
 mod mouse_report;
 mod paste;
-mod seq;
+pub(crate) mod seq;
 
 pub use key::{Key, KeyEvent, KeyKind, Modifiers, NamedKey};
 pub use mouse::{MouseButton, MouseEvent, MouseKind};

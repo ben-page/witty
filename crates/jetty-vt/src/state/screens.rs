@@ -97,6 +97,19 @@ impl Screens {
 }
 
 #[cfg(test)]
+impl Screens {
+    /// The primary screen, the alternate screen and which is active, for a state round trip's projection.
+    pub(crate) fn observe(&self) -> (&Screen, &Screen, ScreenKind) {
+        let Self {
+            primary,
+            alternate,
+            active,
+        } = self;
+        (primary, alternate, *active)
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::config::Size;

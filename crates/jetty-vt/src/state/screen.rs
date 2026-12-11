@@ -289,6 +289,38 @@ impl Screen {
     }
 }
 
+/// What a state round trip compares of a cursor, its pens resolved by the caller (`S`).
+#[cfg(test)]
+#[derive(Debug, PartialEq)]
+pub(crate) struct ObservedCursor<S> {
+    pub(crate) row: u16,
+    pub(crate) col: u16,
+    pub(crate) pending_wrap: bool,
+    pub(crate) pen: S,
+    pub(crate) erase: S,
+}
+
+#[cfg(test)]
+impl Cursor {
+    /// The cursor as a state round trip compares it, its pens resolved by `resolve`.
+    pub(crate) fn observe<S>(&self, resolve: &impl Fn(StyleId) -> S) -> ObservedCursor<S> {
+        let Self {
+            row,
+            col,
+            pending_wrap,
+            pen,
+            erase,
+        } = *self;
+        ObservedCursor {
+            row,
+            col,
+            pending_wrap,
+            pen: resolve(pen),
+            erase: resolve(erase),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

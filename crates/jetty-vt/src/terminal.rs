@@ -15,6 +15,7 @@ use crate::query::{
     TextProgress, TextRange, TextShape,
 };
 use crate::state::{CursorShape, DecMode, KittyFlags, Modes, State};
+use crate::state_vt;
 
 /// Where the cursor is and how it is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,6 +91,18 @@ impl Terminal {
             hooked: &mut self.hooked,
         };
         self.parser.advance(bytes, &mut dispatcher);
+    }
+
+    /// The bytes that recreate this terminal's state: plain VT, which a fresh [`Terminal`] parses like any program
+    /// output.
+    ///
+    /// The bytes do not encode the configuration. Feed them to a terminal built from the [`Config`] this one has now
+    /// (after a [`resize`](Self::resize), with the new size), and to nothing else first.
+    #[must_use]
+    pub fn state_as_vt(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        state_vt::write(&self.state, &mut out);
+        out
     }
 
     /// Gives the terminal a new size. The primary screen reflows its text; the alternate screen truncates.
@@ -373,6 +386,21 @@ impl Terminal {
     /// [`QueryError`] when `at` is stale or on the other screen.
     pub fn command_output(&self, at: Position) -> Result<Option<TextRange>, QueryError> {
         query::command_output(&self.state.screens, at)
+    }
+}
+
+#[cfg(test)]
+impl Terminal {
+    /// The parser, the DCS in progress and the state, for a state round trip's projection.
+    pub(crate) fn observe_parts(&self) -> (&Parser, Hooked, &State) {
+        // `seen` is what the host last saw (decision 5: transient host state).
+        let Self {
+            parser,
+            hooked,
+            state,
+            seen: _,
+        } = self;
+        (parser, *hooked, state)
     }
 }
 

@@ -54,6 +54,33 @@ impl TitleState {
     }
 }
 
+/// What a state round trip compares of the titles.
+#[cfg(test)]
+#[derive(Debug, PartialEq)]
+pub(crate) struct ObservedTitles {
+    pub(crate) title: Option<String>,
+    pub(crate) icon_name: Option<String>,
+    /// The saved entries, oldest first.
+    pub(crate) stack: Vec<SavedTitles>,
+}
+
+#[cfg(test)]
+impl TitleState {
+    /// The titles and their stack as a state round trip compares them.
+    pub(crate) fn observe(&self) -> ObservedTitles {
+        let Self {
+            title,
+            icon_name,
+            stack,
+        } = self;
+        ObservedTitles {
+            title: title.clone(),
+            icon_name: icon_name.clone(),
+            stack: stack.iter().cloned().collect(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

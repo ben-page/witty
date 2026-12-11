@@ -122,6 +122,32 @@ impl Cell {
     }
 }
 
+/// What a state round trip compares of a cell, its style resolved by the caller (`S`).
+#[cfg(test)]
+#[derive(Debug, PartialEq)]
+pub(crate) struct ObservedCell<S> {
+    pub(crate) ch: char,
+    pub(crate) kind: CellKind,
+    pub(crate) style: S,
+    pub(crate) tab_start: bool,
+}
+
+#[cfg(test)]
+impl Cell {
+    /// The cell as a state round trip compares it, its style resolved by `resolve`.
+    pub(crate) fn observe<S>(self, resolve: &impl Fn(StyleId) -> S) -> ObservedCell<S> {
+        // `word` is read through `ch`, `kind` and `is_tab_start`; its extras bit mirrors the row's zero-width
+        // characters, which the row's projection compares.
+        let Self { word: _, style } = self;
+        ObservedCell {
+            ch: self.ch(),
+            kind: self.kind(),
+            style: resolve(style),
+            tab_start: self.is_tab_start(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

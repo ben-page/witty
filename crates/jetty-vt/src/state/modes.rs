@@ -418,6 +418,54 @@ impl Modes {
     }
 }
 
+/// What a state round trip compares of a screen's kitty keyboard flags.
+#[cfg(test)]
+#[derive(Debug, PartialEq)]
+pub(crate) struct ObservedKitty {
+    pub(crate) current: KittyFlags,
+    /// The pushed sets in use, oldest first.
+    pub(crate) saved: Vec<KittyFlags>,
+}
+
+#[cfg(test)]
+impl KittyStack {
+    /// The stack as a state round trip compares it: the sets past `len` are leftovers no pop reaches.
+    pub(crate) fn observe(&self) -> ObservedKitty {
+        let Self {
+            current,
+            saved,
+            len,
+        } = self;
+        ObservedKitty {
+            current: *current,
+            saved: saved[..usize::from(*len)].to_vec(),
+        }
+    }
+}
+
+#[cfg(test)]
+impl Modes {
+    /// The modes as a state round trip compares them: every field.
+    pub(crate) fn observe(&self) -> Self {
+        let Self {
+            dec,
+            ansi,
+            tracking,
+            encoding,
+            keypad,
+            modify_other_keys,
+        } = *self;
+        Self {
+            dec,
+            ansi,
+            tracking,
+            encoding,
+            keypad,
+            modify_other_keys,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

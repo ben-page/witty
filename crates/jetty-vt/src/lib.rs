@@ -20,6 +20,7 @@ mod ops;
 mod parser;
 mod query;
 mod state;
+mod state_vt;
 mod terminal;
 mod width;
 

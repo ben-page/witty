@@ -31,6 +31,24 @@ impl Link {
     pub(crate) fn has_id(&self) -> bool {
         self.id.is_some()
     }
+
+    /// The link as a state round trip compares it: by its `id` and URI, never by where it is interned.
+    #[cfg(test)]
+    pub(crate) fn observe(&self) -> ObservedLink {
+        let Self { id, uri } = self;
+        ObservedLink {
+            id: id.as_deref().map(<[u8]>::to_vec),
+            uri: uri.to_string(),
+        }
+    }
+}
+
+/// What a state round trip compares of a link.
+#[cfg(test)]
+#[derive(Debug, PartialEq)]
+pub(crate) struct ObservedLink {
+    pub(crate) id: Option<Vec<u8>>,
+    pub(crate) uri: String,
 }
 
 /// The bytes the table charges for a link of `text` bytes (URI and id): the text, held once, and a fixed share for

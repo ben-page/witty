@@ -121,6 +121,34 @@ fn bit(col: u16) -> u64 {
     1 << (usize::from(col) % WORD)
 }
 
+/// What a state round trip compares of the tab stops: their behaviour, not their representation (decision 6).
+#[cfg(test)]
+#[derive(Debug, PartialEq)]
+pub(crate) struct ObservedTabs {
+    /// The columns, up to the width, that hold a stop.
+    pub(crate) stops: Vec<u16>,
+    /// Whether columns a later grow adds get the default stops.
+    pub(crate) defaults_beyond: bool,
+}
+
+#[cfg(test)]
+impl TabStops {
+    /// The stops of a screen `cols` wide as a state round trip compares them.
+    pub(crate) fn observe(&self, cols: u16) -> ObservedTabs {
+        // `stops` is read through `is_stop`; `tracked` is bookkeeping that equivalent stops may differ in (decision
+        // 6).
+        let Self {
+            stops: _,
+            tracked: _,
+            defaults_beyond,
+        } = self;
+        ObservedTabs {
+            stops: (0..cols).filter(|&col| self.is_stop(col)).collect(),
+            defaults_beyond: *defaults_beyond,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

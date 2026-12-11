@@ -18,12 +18,16 @@ pub use cell::{Cell, CellKind};
 pub use damage::DamageReport;
 pub use history::History;
 pub use link::LinkId;
+#[cfg(test)]
+pub(crate) use link::ObservedLink;
 pub(crate) use link::{Links, Refused};
 pub(crate) use position::LineOffset;
 pub use position::Position;
 pub(crate) use reflow::{ColumnResize, GridCursor};
 #[cfg(test)]
 pub(crate) use row::MAX_ZERO_WIDTH_PER_CELL;
+#[cfg(test)]
+pub(crate) use row::ObservedRow;
 pub use row::{MarkKinds, Row};
 pub use style::{Attrs, Blink, Color, Style, StyleId, Styles, Underline};
 
@@ -232,6 +236,30 @@ impl Grid {
     pub(crate) fn text(&self, row: u16) -> String {
         self.rows[usize::from(row)].text()
     }
+
+    /// The grid as a state round trip compares it, its cells' styles resolved by `resolve`.
+    pub(crate) fn observe<S>(&self, resolve: &impl Fn(StyleId) -> S) -> ObservedGrid<S> {
+        // `size` is the config's, which the round trip compares once. `damage` is what the host has yet to draw
+        // (decision 5: transient host state).
+        let Self {
+            rows,
+            size: _,
+            history,
+            damage: _,
+        } = self;
+        ObservedGrid {
+            history: history.observe(resolve),
+            rows: rows.iter().map(|row| row.observe(resolve)).collect(),
+        }
+    }
+}
+
+/// What a state round trip compares of a grid: its history rows, oldest first, then its live rows.
+#[cfg(test)]
+#[derive(Debug, PartialEq)]
+pub(crate) struct ObservedGrid<S> {
+    pub(crate) history: Vec<ObservedRow<S>>,
+    pub(crate) rows: Vec<ObservedRow<S>>,
 }
 
 #[cfg(test)]

@@ -6,6 +6,8 @@ use std::collections::VecDeque;
 
 use super::position::LineOffset;
 use super::{Cell, Grid, Row};
+#[cfg(test)]
+use super::{StyleId, row::ObservedRow};
 use lines::LineIndex;
 
 /// Where a text offset is, relative to the held rows.
@@ -275,6 +277,18 @@ impl History {
     /// Moves the live start, to test offsets near `u32::MAX`.
     pub(in crate::grid) fn set_live_for_test(&mut self, at: LineOffset) {
         self.lines.skip(at);
+    }
+
+    /// The held rows, oldest first, as a state round trip compares them.
+    pub(crate) fn observe<S>(&self, resolve: &impl Fn(StyleId) -> S) -> Vec<ObservedRow<S>> {
+        // `cap` is the config's scrollback, which the round trip compares once. `lines` numbers positions, which
+        // do not outlive the host that held them (decision 5: transient host state).
+        let Self {
+            rows,
+            cap: _,
+            lines: _,
+        } = self;
+        rows.iter().map(|row| row.observe(resolve)).collect()
     }
 }
 

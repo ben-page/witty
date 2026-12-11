@@ -289,6 +289,24 @@ impl Default for Parser {
     }
 }
 
+#[cfg(test)]
+impl Parser {
+    /// Whether the parser is between sequences and characters, as a state round trip compares it.
+    pub(crate) fn observe(&self) -> bool {
+        // The sequence collected so far is compared as the bytes that recreate it once the writer writes them
+        // (decision 1); until then a round trip requires the parser at rest.
+        let Self {
+            state,
+            utf8,
+            params: _,
+            marker: _,
+            intermediates: _,
+            osc: _,
+        } = self;
+        *state == table::State::Ground && !utf8.is_pending()
+    }
+}
+
 const ESC: u8 = 0x1B;
 const BEL: u8 = 0x07;
 
