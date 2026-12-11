@@ -3,8 +3,8 @@
 
 use jetty_protocol::TerminalId;
 use jetty_protocol::keeper::{
-    FromKeeper, HeldTerminal, KEEPER_MAX_PACKET, KEEPER_PROTO, KeeperError, Role, ToKeeper, decode,
-    encode,
+    FromKeeper, HeldTerminal, KEEPER_MAX_FDS, KEEPER_MAX_PACKET, KEEPER_PROTO, KeeperError, Role,
+    ToKeeper, decode, encode, negotiate,
 };
 
 fn all_to() -> Vec<ToKeeper> {
@@ -135,6 +135,39 @@ fn fd_counts_are_pinned() {
         };
         assert_eq!(msg.fd_count(), want, "{msg:?}");
     }
+}
+
+/// Every reader takes up to `KEEPER_MAX_FDS` descriptors with a packet, so no message may carry more.
+#[test]
+fn no_message_carries_more_than_keeper_max_fds() {
+    assert_eq!(KEEPER_MAX_FDS, 2);
+    for msg in all_to() {
+        assert!(msg.fd_count() <= KEEPER_MAX_FDS, "{msg:?}");
+    }
+    for msg in all_from() {
+        assert!(msg.fd_count() <= KEEPER_MAX_FDS, "{msg:?}");
+    }
+}
+
+/// The version each message first appeared in: a sender sends it only to a peer that speaks that version or a
+/// later one. Every message is in version 1; a message appended later names its own version here.
+#[test]
+fn every_message_is_in_version_1() {
+    for msg in all_to() {
+        assert_eq!(msg.since(), 1, "{msg:?}");
+    }
+    for msg in all_from() {
+        assert_eq!(msg.since(), 1, "{msg:?}");
+    }
+}
+
+/// Both ends speak the lower of their versions; a peer that says version 0 speaks none.
+#[test]
+fn a_connection_speaks_the_lower_version() {
+    assert_eq!(negotiate(0), None);
+    assert_eq!(negotiate(1), Some(1));
+    assert_eq!(negotiate(KEEPER_PROTO + 1), Some(KEEPER_PROTO));
+    assert_eq!(negotiate(u32::MAX), Some(KEEPER_PROTO));
 }
 
 #[test]

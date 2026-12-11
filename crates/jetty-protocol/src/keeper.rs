@@ -4,6 +4,10 @@
 //!
 //! Variant order is part of the wire format (postcard encodes the variant index): new messages are only ever
 //! appended, as the last variants of their enum.
+//!
+//! Versions: each side says its [`KEEPER_PROTO`] (`Hello`, `Welcome`), and a connection speaks the lower of the two
+//! ([`negotiate`]). A message appended later belongs to a later version (its `since`), and is sent only to a peer
+//! that speaks it. A reader skips a packet it cannot decode (a newer peer's message, say) and goes on.
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
@@ -14,6 +18,16 @@ pub const KEEPER_PROTO: u32 = 1;
 
 /// The largest packet either side sends or accepts.
 pub const KEEPER_MAX_PACKET: usize = 64 * 1024;
+
+/// The most descriptors any message carries (`Register` and `Orphan` carry 2): what a reader takes with a packet.
+pub const KEEPER_MAX_FDS: usize = 2;
+
+/// The version a connection speaks when the peer says `theirs` in its `Hello`: the lower of the two. `None` for
+/// version 0, which no build speaks: the keeper answers it `Refused`.
+#[must_use]
+pub fn negotiate(theirs: u32) -> Option<u32> {
+    (theirs >= 1).then(|| theirs.min(KEEPER_PROTO))
+}
 
 /// A keeper packet that cannot be encoded or decoded.
 #[derive(Debug, thiserror::Error)]
@@ -141,6 +155,20 @@ pub enum FromKeeper {
 }
 
 impl ToKeeper {
+    /// The protocol version this message first appeared in: it is sent only on a connection that speaks it or
+    /// a later one.
+    #[must_use]
+    pub fn since(&self) -> u32 {
+        match self {
+            Self::Hello { .. }
+            | Self::StartServer { .. }
+            | Self::Register { .. }
+            | Self::Close { .. }
+            | Self::TakeOrphans
+            | Self::List => 1,
+        }
+    }
+
     /// How many file descriptors travel beside this message.
     #[must_use]
     pub fn fd_count(&self) -> usize {
@@ -156,6 +184,23 @@ impl ToKeeper {
 }
 
 impl FromKeeper {
+    /// The protocol version this message first appeared in: it is sent only on a connection that speaks it or
+    /// a later one.
+    #[must_use]
+    pub fn since(&self) -> u32 {
+        match self {
+            Self::Welcome { .. }
+            | Self::Refused { .. }
+            | Self::Started { .. }
+            | Self::StartFailed { .. }
+            | Self::ServerExited { .. }
+            | Self::Exited { .. }
+            | Self::Orphan { .. }
+            | Self::OrphansDone
+            | Self::Held { .. } => 1,
+        }
+    }
+
     /// How many file descriptors travel beside this message.
     #[must_use]
     pub fn fd_count(&self) -> usize {
