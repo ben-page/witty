@@ -11,7 +11,7 @@ mod text;
 pub use line_text::LineText;
 pub use links::LinkAt;
 pub use search::{CaseMode, PatternKind, RangeStep, Search, SearchError, SearchStep};
-pub use spans::{Span, SpanKind};
+pub use spans::SpanKind;
 pub use text::{TextProgress, TextShape};
 
 pub(crate) use line_text::line_text;

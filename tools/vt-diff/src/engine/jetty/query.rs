@@ -77,10 +77,7 @@ pub(super) fn answer(engine: &JettyVt, query: &Query) -> Option<QueryResult> {
             kind,
             at,
             word_chars,
-        } => term
-            // Unbounded, as the engines it is compared with are.
-            .span(position(at)?, *kind, word_chars, usize::MAX)
-            .map(|span| range(span.range)),
+        } => term.span(position(at)?, *kind, word_chars).map(range),
         Query::Prompt { from, backward } => {
             let direction = if *backward {
                 Direction::Backward

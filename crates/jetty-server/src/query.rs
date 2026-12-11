@@ -333,9 +333,7 @@ impl Query {
                 at,
                 kind,
                 word_chars,
-            } => Some(Answer::Span(
-                state.span(*at, *kind, word_chars, QUERY_BUDGET_ROWS).ok(),
-            )),
+            } => Some(Answer::Span(state.span(*at, *kind, word_chars).ok())),
             Work::Link { at, scratch, .. } => Some(Answer::Link(link::find(state, *at, scratch))),
             Work::Searching { search, from } => {
                 match state.search_chunk(search, *from, QUERY_BUDGET_ROWS) {

@@ -11,7 +11,7 @@ use crate::input::{self, KeyEvent, MouseEvent};
 use crate::ops::{self, Ctx};
 use crate::parser::Parser;
 use crate::query::{
-    self, Direction, LineText, LinkAt, QueryError, RangeStep, Search, SearchStep, Span, SpanKind,
+    self, Direction, LineText, LinkAt, QueryError, RangeStep, Search, SearchStep, SpanKind,
     TextProgress, TextRange, TextShape,
 };
 use crate::state::{CursorShape, DecMode, KittyFlags, Modes, State};
@@ -312,9 +312,6 @@ impl Terminal {
 
     /// The word or line around `at`; `word_chars` are the punctuation characters that belong to words.
     ///
-    /// A word is read within the `budget` rows centred on the row of `at`'s character (0 behaves as 1), and
-    /// [`Span::stopped`] says whether it goes on past them. A line is read whole.
-    ///
     /// # Errors
     ///
     /// [`QueryError`] when `at` is stale or on the other screen.
@@ -323,9 +320,8 @@ impl Terminal {
         at: Position,
         kind: SpanKind,
         word_chars: &str,
-        budget: usize,
-    ) -> Result<Span, QueryError> {
-        query::span(&self.state.screens, at, kind, word_chars, budget)
+    ) -> Result<TextRange, QueryError> {
+        query::span(&self.state.screens, at, kind, word_chars)
     }
 
     /// The nearest prompt from `from` in `direction`.
