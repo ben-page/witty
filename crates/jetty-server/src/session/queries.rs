@@ -65,6 +65,18 @@ impl Queries {
         self.waiting.is_empty()
     }
 
+    /// Lets go of the state of every waiting query on terminal `t`: each is
+    /// answered empty in its turn, as a refused one.
+    pub(super) fn drop_states_of(&mut self, t: TerminalId) {
+        for (_, w) in &mut self.waiting {
+            if let Waiting::Query(q) = w
+                && q.term() == t
+            {
+                q.drop_state();
+            }
+        }
+    }
+
     /// The id of the query answered next.
     pub(super) fn next_id(&self) -> Option<u64> {
         self.waiting.front().map(|(id, _)| *id)

@@ -112,7 +112,8 @@ pub(crate) struct Session {
     visible: Vec<Visible>,
     /// Visible terminals with damage not yet pushed.
     pending: Vec<TerminalId>,
-    /// Visibility changes received in the middle of a push, applied after it.
+    /// Visibility changes and exits received in the middle of a push or a
+    /// query step, applied after it.
     deferred: Vec<Deferred>,
     scratch: Scratch,
     /// The latency trace's key stamps, shared with the router.
@@ -324,6 +325,11 @@ impl Session {
     /// `panicked` does not grow. It is no longer visible or pending either,
     /// so a report of a panic cannot follow the exit.
     fn forget(&mut self, t: TerminalId) {
+        // A query handed over before the exit holds the terminal's state: it
+        // must not read what the session stopped reading.
+        if self.panicked.contains(&t) {
+            self.queries.drop_states_of(t);
+        }
         self.panicked.retain(|p| *p != t);
         self.visible.retain(|v| v.id != t);
         self.pending.retain(|p| *p != t);
@@ -629,8 +635,8 @@ pub(crate) enum Deferred {
 
 /// Locks `state`, writing queued router messages while waiting: a PTY reader
 /// feeding a large batch must not delay workspace views or replies.
-/// Visibility changes are queued in `deferred` for after the current push or
-/// query step, and queries join `queries` (answering any they supersede).
+/// Visibility changes and terminal exits are queued in `deferred` for after
+/// the current push or query step, and queries join `queries` (answering any they supersede).
 /// With `for_query`, the wait is for that query's step: `None` once a newer
 /// search superseded it.
 fn lock_responsive<'a>(

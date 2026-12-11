@@ -417,3 +417,30 @@ fn synced_waits_for_a_running_query() {
     assert_eq!(f.read(), ServerMsg::Synced { id: 7 });
     assert_eq!(f.queued(), 0);
 }
+
+/// A query handed over for a terminal whose snapshot panicked is waiting when
+/// the terminal exits: the session never reads it, so it is answered empty.
+#[test]
+fn a_query_waiting_on_a_panicked_terminal_is_not_read_after_its_exit() {
+    let mut f = fixture();
+    let t = TerminalId::from(1);
+    let state = terminal(b"oops");
+    f.session.stop_reading(t, "snapshot", &"boom");
+    assert!(f.router.try_recv().is_ok(), "reported");
+    f.hand_over(Query::new(t, Some(state.clone()), whole(&state), 100));
+
+    f.session.forget(t);
+
+    let mut step = |_: &mut Query, _: &TermState| -> Option<Answer> {
+        panic!("read a terminal the session stopped reading")
+    };
+    f.session.query_step_with(&mut step).expect("step");
+    assert_eq!(
+        f.read(),
+        ServerMsg::SelectedText {
+            text: jetty_protocol::WireText::default()
+        }
+    );
+    assert!(f.router.try_recv().is_err(), "no second report");
+    assert!(f.session.panicked.is_empty(), "pruned and not re-added");
+}

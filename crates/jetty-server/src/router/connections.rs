@@ -292,10 +292,11 @@ impl Connections {
         }
     }
 
-    /// Tells every connection's session that terminal `t` exited, so it
+    /// Tells every window's session that terminal `t` exited, so it
     /// forgets it. Costs nothing against the budgets, so none overflows.
     pub(super) fn forget_terminal(&self, t: TerminalId) {
-        for c in self.all.values() {
+        // A tray helper never streams a terminal: nothing to forget.
+        for c in self.all.values().filter(|c| !matches!(c.role, Role::Tray)) {
             c.link.out.forget(t);
         }
     }

@@ -190,6 +190,11 @@ impl Query {
         self.state.as_ref()
     }
 
+    /// Lets go of the terminal's state: the query is answered empty in its turn, as a refused one.
+    pub(crate) fn drop_state(&mut self) {
+        self.state = None;
+    }
+
     /// Bytes of text the query held when handed over.
     pub(crate) fn held(&self) -> usize {
         self.held
