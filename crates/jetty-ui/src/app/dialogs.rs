@@ -41,9 +41,12 @@ impl ClientApp {
     /// Carries out the palette entry the user chose: a built-in row
     /// resolves now, against the window as it is (as its chord would).
     fn run_palette_target(&mut self, target: &PaletteTarget) {
-        match *target {
-            PaletteTarget::Builtin(id) => self.run_builtin(id),
-            PaletteTarget::Command(c) => self.run(c),
+        let command = target.resolve(&self.window_facts());
+        match (command, target) {
+            (Some(c), _) => self.run(c),
+            // A built-in that cannot act may say why.
+            (None, PaletteTarget::Builtin(id)) => self.run_builtin(*id),
+            (None, _) => {}
         }
     }
 

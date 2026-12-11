@@ -18,7 +18,7 @@ use jetty_protocol::{
 use crate::chrome::ChromeColors;
 use crate::command::{Command, SwitcherEntry, WindowFacts, WorkspaceChoice};
 use crate::elide::short_name;
-use crate::palette::{PaletteEntry, PaletteSource, PaletteTarget};
+use crate::palette::{PaletteEntry, PaletteRow, PaletteSource, PaletteTarget};
 
 /// Shown when window mode is "one workspace per window" and the chosen
 /// workspace is already shown by another window.
@@ -231,26 +231,24 @@ impl PaletteSource for WorkspaceSource {
             shortcut: None,
             target: PaletteTarget::Command(Command::OpenWorkspace(e.id)),
         }));
-        if let Some(active) = facts.active_tab {
+        if facts.movable_tab().is_some() {
             out.extend(others().map(|e| PaletteEntry {
                 label: format!("Move Tab to Workspace: {}", short_name(&e.name)),
                 keywords: keywords("workspace", &e.name),
                 shortcut: None,
-                target: PaletteTarget::Command(Command::MoveTabToWorkspace(
-                    active,
-                    WorkspaceChoice::Existing(e.id),
-                )),
+                target: PaletteTarget::Deferred(PaletteRow::MoveTab(WorkspaceChoice::Existing(
+                    e.id,
+                ))),
             }));
         }
-        if let Some(pane) = facts.movable_pane() {
+        if facts.movable_pane().is_some() {
             out.extend(others().map(|e| PaletteEntry {
                 label: format!("Move Pane to Workspace: {}", short_name(&e.name)),
                 keywords: keywords("workspace terminal", &e.name),
                 shortcut: None,
-                target: PaletteTarget::Command(Command::MovePaneToWorkspace(
-                    pane,
-                    WorkspaceChoice::Existing(e.id),
-                )),
+                target: PaletteTarget::Deferred(PaletteRow::MovePane(WorkspaceChoice::Existing(
+                    e.id,
+                ))),
             }));
         }
     }
@@ -269,7 +267,7 @@ mod tests {
     use super::*;
     use crate::test_frame::HeadlessUi;
     use jetty_config::default_bindings;
-    use jetty_protocol::{LaunchCwd, MAX_TITLE};
+    use jetty_protocol::{LaunchCwd, MAX_TITLE, TabView};
 
     fn id(n: u64) -> WorkspaceId {
         WorkspaceId::from(n)
@@ -520,9 +518,11 @@ mod tests {
     ) -> Vec<(String, PaletteTarget)> {
         let b = default_bindings();
         let entries = three();
+        let tabs = [TabView::default(), TabView::default()];
         let cx = WindowFacts {
             bindings: &b,
             workspaces: &entries,
+            tabs: &tabs,
             active_tab,
             focused: movable_pane,
             workspace: Some(id(1)),
@@ -542,23 +542,13 @@ mod tests {
             .iter()
             .filter(|(l, _)| l.starts_with("Move Pane"))
             .collect();
+        let row =
+            |n| PaletteTarget::Deferred(PaletteRow::MovePane(WorkspaceChoice::Existing(id(n))));
         assert_eq!(
             moves,
             vec![
-                &(
-                    "Move Pane to Workspace: notes".to_owned(),
-                    PaletteTarget::Command(Command::MovePaneToWorkspace(
-                        pane,
-                        WorkspaceChoice::Existing(id(2))
-                    ))
-                ),
-                &(
-                    "Move Pane to Workspace: scratch".to_owned(),
-                    PaletteTarget::Command(Command::MovePaneToWorkspace(
-                        pane,
-                        WorkspaceChoice::Existing(id(3))
-                    ))
-                ),
+                &("Move Pane to Workspace: notes".to_owned(), row(2)),
+                &("Move Pane to Workspace: scratch".to_owned(), row(3)),
             ]
         );
         // A workspace's only terminal (no movable pane) cannot move.
@@ -572,6 +562,7 @@ mod tests {
     #[test]
     fn workspace_palette_entries() {
         let cmd = PaletteTarget::Command;
+        let mv = |n| PaletteTarget::Deferred(PaletteRow::MoveTab(WorkspaceChoice::Existing(id(n))));
         assert_eq!(
             palette_rows(Some(1)),
             vec![
@@ -583,24 +574,72 @@ mod tests {
                     "Switch to Workspace: scratch".to_owned(),
                     cmd(Command::OpenWorkspace(id(3)))
                 ),
-                (
-                    "Move Tab to Workspace: notes".to_owned(),
-                    cmd(Command::MoveTabToWorkspace(
-                        1,
-                        WorkspaceChoice::Existing(id(2))
-                    ))
-                ),
-                (
-                    "Move Tab to Workspace: scratch".to_owned(),
-                    cmd(Command::MoveTabToWorkspace(
-                        1,
-                        WorkspaceChoice::Existing(id(3))
-                    ))
-                ),
+                ("Move Tab to Workspace: notes".to_owned(), mv(2)),
+                ("Move Tab to Workspace: scratch".to_owned(), mv(3)),
             ]
         );
         // No tab, nothing to move.
         assert_eq!(palette_rows(None).len(), 2);
+    }
+
+    /// Facts at pick time: `tabs` tabs, the second active, `pane` focused
+    /// (not alone in its workspace).
+    fn facts_at_pick(tabs: &[TabView], pane: Option<TerminalId>) -> WindowFacts<'_> {
+        WindowFacts {
+            tabs,
+            active_tab: Some(tabs.len().saturating_sub(1)),
+            focused: pane,
+            workspace: Some(id(1)),
+            has_workspace: true,
+            ..WindowFacts::empty()
+        }
+    }
+
+    #[test]
+    fn move_rows_resolve_against_the_window_when_picked() {
+        let to = WorkspaceChoice::Existing(id(2));
+        let two = [TabView::default(), TabView::default()];
+        let pane = TerminalId::from(7);
+        let at_pick = facts_at_pick(&two, Some(pane));
+        assert_eq!(
+            PaletteTarget::Deferred(PaletteRow::MoveTab(to)).resolve(&at_pick),
+            Some(Command::MoveTabToWorkspace(1, to))
+        );
+        assert_eq!(
+            PaletteTarget::Deferred(PaletteRow::MovePane(to)).resolve(&at_pick),
+            Some(Command::MovePaneToWorkspace(pane, to))
+        );
+        // The pane went away while the palette was open: nothing to move.
+        let gone = facts_at_pick(&two, None);
+        assert_eq!(
+            PaletteTarget::Deferred(PaletteRow::MovePane(to)).resolve(&gone),
+            None
+        );
+        // Only one tab is left: it cannot move.
+        let one = [TabView::default()];
+        let alone = facts_at_pick(&one, Some(pane));
+        assert_eq!(
+            PaletteTarget::Deferred(PaletteRow::MoveTab(to)).resolve(&alone),
+            None
+        );
+    }
+
+    #[test]
+    fn a_window_with_one_tab_lists_no_move_tab_rows() {
+        let b = default_bindings();
+        let entries = three();
+        let one = [TabView::default()];
+        let cx = WindowFacts {
+            bindings: &b,
+            workspaces: &entries,
+            tabs: &one,
+            active_tab: Some(0),
+            has_workspace: true,
+            ..WindowFacts::empty()
+        };
+        let mut out = Vec::new();
+        WorkspaceSource.entries(&cx, &mut out);
+        assert!(out.iter().all(|e| !e.label.starts_with("Move Tab")));
     }
 
     #[test]

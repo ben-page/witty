@@ -5,7 +5,8 @@ use egui::{Align2, FontId, Id, Key, Modal, Modifiers, Sense, TextEdit, Vec2};
 use jetty_config::Chord;
 
 use crate::chords::chord_label;
-use crate::command::{Command, CommandId, Offer, WindowFacts};
+use crate::command::{Command, CommandId, Offer, WindowFacts, WorkspaceChoice};
+use crate::menus::split_with_profile;
 use crate::shortcuts::chord_matches;
 
 /// Rows shown at once.
@@ -20,6 +21,49 @@ pub enum PaletteTarget {
     Builtin(CommandId),
     /// Run a menu command.
     Command(Command),
+    /// A row whose target (a pane or a tab) is found when the row is picked.
+    Deferred(PaletteRow),
+}
+
+/// A palette row that stores what it means, not the pane or tab it acts on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaletteRow {
+    /// Split the focused pane (right) with the profile at this index.
+    SplitWithProfile(usize),
+    /// Move the active tab to this workspace.
+    MoveTab(WorkspaceChoice),
+    /// Move the focused pane to this workspace.
+    MovePane(WorkspaceChoice),
+}
+
+impl PaletteRow {
+    /// The command this row runs in the window as it is now: `None` when
+    /// its pane or tab is gone, or cannot move (as the menus disable it).
+    #[must_use]
+    pub fn resolve(&self, facts: &WindowFacts<'_>) -> Option<Command> {
+        match *self {
+            Self::SplitWithProfile(i) => split_with_profile(facts, i),
+            Self::MoveTab(to) => facts
+                .movable_tab()
+                .map(|tab| Command::MoveTabToWorkspace(tab, to)),
+            Self::MovePane(to) => facts
+                .movable_pane()
+                .map(|pane| Command::MovePaneToWorkspace(pane, to)),
+        }
+    }
+}
+
+impl PaletteTarget {
+    /// The command this row runs in the window as it is now, or `None`
+    /// when it resolves to nothing (such a row runs nothing).
+    #[must_use]
+    pub fn resolve(&self, facts: &WindowFacts<'_>) -> Option<Command> {
+        match self {
+            Self::Builtin(id) => (id.spec().resolve)(facts),
+            Self::Command(c) => Some(*c),
+            Self::Deferred(row) => row.resolve(facts),
+        }
+    }
 }
 
 /// One row of the palette.

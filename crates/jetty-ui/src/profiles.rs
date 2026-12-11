@@ -4,14 +4,14 @@
 
 use jetty_config::{Chord, Profile, ProfileCwd, ProfileSplit, profile_bindings};
 use jetty_protocol::{
-    CapError, LaunchCwd, LaunchSpec, MAX_ARG, MAX_ARGS, SessionView, SplitDir, TerminalId,
-    WireName, WirePath, WireText, WireVec,
+    CapError, LaunchCwd, LaunchSpec, MAX_ARG, MAX_ARGS, SessionView, TerminalId, WireName,
+    WirePath, WireText, WireVec,
 };
 
 use crate::chords::profile_chord_label;
 use crate::command::{Command, WindowFacts};
 use crate::elide::short_name;
-use crate::palette::{PaletteEntry, PaletteSource, PaletteTarget};
+use crate::palette::{PaletteEntry, PaletteRow, PaletteSource, PaletteTarget};
 
 /// The launch for `profile`: its command (empty for the user's shell), its
 /// environment as pairs sorted by name, its agent id and name, and where it
@@ -234,7 +234,7 @@ impl PaletteSource for ProfileSource {
                     target: PaletteTarget::Command(Command::NewTabWith(i)),
                 }),
         );
-        if let Some(t) = facts.split_target() {
+        if facts.split_target().is_some() {
             out.extend(
                 facts
                     .profiles
@@ -244,7 +244,7 @@ impl PaletteSource for ProfileSource {
                         label: format!("Split with Profile: {}", short_name(&p.name)),
                         keywords: format!("split pane profile {}", p.name),
                         shortcut: None,
-                        target: PaletteTarget::Command(Command::SplitWith(t, SplitDir::Right, i)),
+                        target: PaletteTarget::Deferred(PaletteRow::SplitWithProfile(i)),
                     }),
             );
         }
@@ -547,14 +547,32 @@ mod tests {
             [
                 (
                     "Split with Profile: Shell".to_owned(),
-                    PaletteTarget::Command(Command::SplitWith(t(4), SplitDir::Right, 0))
+                    PaletteTarget::Deferred(PaletteRow::SplitWithProfile(0))
                 ),
                 (
                     "Split with Profile: Claude Code here".to_owned(),
-                    PaletteTarget::Command(Command::SplitWith(t(4), SplitDir::Right, 1))
+                    PaletteTarget::Deferred(PaletteRow::SplitWithProfile(1))
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn split_with_profile_rows_resolve_against_the_window_when_picked() {
+        let row = PaletteTarget::Deferred(PaletteRow::SplitWithProfile(1));
+        let mut cx = WindowFacts {
+            focused: Some(t(9)),
+            has_workspace: true,
+            ..WindowFacts::empty()
+        };
+        // The pane focused now, not the one focused when the palette opened.
+        assert_eq!(
+            row.resolve(&cx),
+            Some(Command::SplitWith(t(9), SplitDir::Right, 1))
+        );
+        // The pane went away.
+        cx.focused = None;
+        assert_eq!(row.resolve(&cx), None);
     }
 
     #[test]
