@@ -7,8 +7,8 @@ use jetty_protocol::TerminalId;
 
 use super::ClientApp;
 use crate::command::{Command, PanelItem, WindowFacts, alone_in_tab, only_terminal};
-use crate::menu_keys::{MenuBarMode, MenuInput, MenuKey, MenuNav, menu_event};
-use crate::menu_tree::TOP_MENUS;
+use crate::menus::mode::{MenuBarMode, MenuInput, MenuKey, MenuNav, menu_event};
+use crate::menus::tree::TOP_MENUS;
 use crate::menus::{menu_popup_id, path_entries};
 
 impl ClientApp {
@@ -192,7 +192,7 @@ pub(super) fn route_in_menu_mode(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::menu_tree::Entry;
+    use crate::menus::tree::Entry;
     use egui::{Key, Modifiers, Pos2};
     use jetty_config::default_bindings;
 
@@ -215,7 +215,7 @@ mod tests {
             [0] => vec![Entry::command("New Window", Command::NewWindow)],
             _ => Vec::new(),
         };
-        crate::menu_tree::assign_letters(&mut v);
+        crate::menus::tree::assign_letters(&mut v);
         v
     }
 

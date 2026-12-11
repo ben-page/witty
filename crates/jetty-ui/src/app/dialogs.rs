@@ -18,8 +18,9 @@ use super::activity_view::{AtlasState, atlas_was_reset};
 use super::dialog_frame::{self, NARROW, WIDE};
 use super::{ClientApp, Confirmed, Dialog, help};
 use crate::consent::{self, ConsentPick};
-use crate::menus::{cut_name, session_label};
+use crate::menus::session_label;
 use crate::palette::{self, PaletteOutcome, PaletteTarget};
+use crate::workspaces::cut_name;
 use crate::workspaces::{new_workspace_name, rename_message};
 
 /// The tallest the re-run dialog's command box and the consent dialog's

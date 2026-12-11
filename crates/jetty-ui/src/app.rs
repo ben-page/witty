@@ -135,7 +135,7 @@ use crate::gpu::GpuPower;
 use crate::input_router::{ClickCounter, KeyRouter, WheelAccum};
 use crate::key_tags::{KeyTagger, KeypadTag};
 use crate::latency::{FrameStamps, FrameTrace};
-use crate::menu_keys::MenuNav;
+use crate::menus::mode::MenuNav;
 use crate::new_button::NewShortcuts;
 use crate::palette::{Palette, PaletteSource};
 use crate::panes::{RatioOverrides, Separator};

@@ -17,7 +17,6 @@ use jetty_protocol::{
 
 use crate::chrome::ChromeColors;
 use crate::command::{Command, SwitcherEntry, WindowFacts, WorkspaceChoice};
-use crate::menus::cut_name;
 use crate::palette::{PaletteEntry, PaletteSource, PaletteTarget};
 
 /// Shown when window mode is "one workspace per window" and the chosen
@@ -133,6 +132,13 @@ pub fn new_workspace(
     } else {
         WorkspaceOutcome::NewWindow(name)
     }
+}
+
+/// A name typed for a tab or a workspace: trimmed and cut to what the server
+/// accepts ([`MAX_TITLE`](jetty_protocol::MAX_TITLE) chars). Empty means "no name".
+#[must_use]
+pub fn cut_name(text: &str) -> WireName {
+    WireName::cut(text.trim())
 }
 
 /// The name the New Workspace dialog's `text` gives (see [`cut_name`]);

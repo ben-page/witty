@@ -10,7 +10,7 @@ use super::ClientApp;
 use crate::command::{Command, CommandId};
 use crate::input::{PasteError, check_paste, is_modifier};
 use crate::input_router::{ResizeKey, Routed, resize_key};
-use crate::menu_keys::MenuNav;
+use crate::menus::mode::MenuNav;
 use crate::search::SearchSlot;
 use crate::select_mode::MarkMode;
 use crate::selection::Selection;

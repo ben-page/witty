@@ -1,15 +1,23 @@
 //! Tests for the menu bar's entries and the chord labels.
 
+use super::context::panel_item_label;
+use super::layout;
+use super::mode::MenuBarMode;
+use super::overview_button::badge_text_color;
+use super::tree::{Entry, EntryKind, MenuId, TOP_MENUS, TopMenu};
 use super::*;
-use crate::command::{CommandId, PanelItem, SwitcherEntry, WindowFacts};
-use crate::menu_tree::MenuId;
+use crate::chrome::ChromeColors;
+use crate::command::{Command, CommandId, PanelItem, SwitcherEntry, WindowFacts, WorkspaceChoice};
 use crate::shortcuts::{chord_keys, chord_label};
 use crate::test_frame::{Drawn, HeadlessUi, click_at};
+use egui::{Color32, Ui};
 use jetty_config::{
     Action, Chord, Profile, TabPosition, TabStyle, WindowMode, default_bindings, default_profiles,
     parse_chord,
 };
-use jetty_protocol::{SessionId, TabId, TabView, TerminalId, WorkspaceId};
+use jetty_protocol::{
+    SessionId, SessionView, SplitDir, StatusView, TabId, TabView, TerminalId, WorkspaceId,
+};
 use std::fmt::Write as _;
 
 /// The window state the menu tests share: default bindings, two
@@ -747,12 +755,12 @@ const PALETTE_ONLY: &[CommandId] = &[
 
 /// The title of the menu each table command in `items` sits in (fixed
 /// submenus included), into `out`.
-fn placed(title: &'static str, items: &[entries::Item], out: &mut Vec<(CommandId, &'static str)>) {
+fn placed(title: &'static str, items: &[layout::Item], out: &mut Vec<(CommandId, &'static str)>) {
     for &item in items {
         if let Some(id) = item.id() {
             out.push((id, title));
         }
-        if let entries::Item::Submenu(_, _, sub) = item {
+        if let layout::Item::Submenu(_, _, sub) = item {
             placed(title, sub, out);
         }
     }
@@ -760,10 +768,7 @@ fn placed(title: &'static str, items: &[entries::Item], out: &mut Vec<(CommandId
 
 /// Each table command not in exactly one place, a bar menu (by title) or
 /// `palette_only`, with the places it is in.
-fn misplaced(
-    menus: &[(&'static str, &[entries::Item])],
-    palette_only: &[CommandId],
-) -> Vec<String> {
+fn misplaced(menus: &[(&'static str, &[layout::Item])], palette_only: &[CommandId]) -> Vec<String> {
     let mut at = Vec::new();
     for (title, items) in menus {
         placed(title, items, &mut at);
@@ -785,10 +790,10 @@ fn misplaced(
 }
 
 /// The bar's menus as (title, layout).
-fn bar_layouts() -> Vec<(&'static str, &'static [entries::Item])> {
+fn bar_layouts() -> Vec<(&'static str, &'static [layout::Item])> {
     TOP_MENUS
         .iter()
-        .map(|m| (m.title, entries::layout(m.id)))
+        .map(|m| (m.title, layout::layout(m.id)))
         .collect()
 }
 
@@ -804,7 +809,7 @@ fn every_command_is_placed_or_palette_only() {
 
 #[test]
 fn a_command_in_two_places_or_none_is_misplaced() {
-    const TWICE: &[entries::Item] = &[entries::Item::Command(CommandId::Copy)];
+    const TWICE: &[layout::Item] = &[layout::Item::Command(CommandId::Copy)];
     let mut menus = bar_layouts();
     menus.push(("Twice", TWICE));
     assert_eq!(

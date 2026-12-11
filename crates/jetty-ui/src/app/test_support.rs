@@ -523,7 +523,7 @@ impl ClientApp {
             scroll_drag: None,
             scroll_fades: std::collections::HashMap::new(),
             resize_mode: None,
-            menu: crate::menu_keys::MenuNav::default(),
+            menu: crate::menus::mode::MenuNav::default(),
             scratch: ScratchUi::default(),
             windows: windows::WindowsUi::default(),
             client_state: ClientState::default(),

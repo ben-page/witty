@@ -12,9 +12,12 @@
 use jetty_config::{Action, TabPosition, TabStyle};
 use jetty_protocol::TabView;
 
-use super::{panel_item_label, session_label, split_with_profile};
+use super::{
+    context::{panel_item_label, split_with_profile},
+    session_label,
+};
 use crate::command::{Command, CommandId, Offer, SwitcherEntry, WindowFacts, WorkspaceChoice};
-use crate::menu_tree::{Entry, EntryKind, MenuId, list_key};
+use crate::menus::tree::{Entry, EntryKind, MenuId, list_key};
 use crate::shortcuts::{chord_label, profile_chord_label};
 use crate::workspaces::entry_label;
 

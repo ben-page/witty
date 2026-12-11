@@ -9,11 +9,11 @@ use egui::{
     Align, Button, Color32, CornerRadius, Layout, Margin, Popup, PopupAnchor, RectAlign, Stroke, Ui,
 };
 
-use super::{MenuPick, draw_menu, menu_entries, menu_popup_id};
+use super::bar::{MenuPick, draw_menu, menu_entries, menu_popup_id};
 use crate::chrome::MenuStyles;
 use crate::command::WindowFacts;
-use crate::menu_keys::MenuBarMode;
-use crate::menu_tree::{Entry, EntryKind, TOP_MENUS};
+use crate::menus::mode::MenuBarMode;
+use crate::menus::tree::{Entry, EntryKind, TOP_MENUS};
 
 /// The least width of a drop-down, so short menus do not look cramped.
 const MIN_MENU_WIDTH: f32 = 180.0;

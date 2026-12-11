@@ -2,8 +2,9 @@
 //! Pane 2, Tab 3, Workspace 4, Help 5) with test entries.
 
 use super::*;
-use crate::menu_tree::{TOP_MENUS, assign_letters};
-use jetty_config::{default_bindings, parse_chord};
+use crate::menus::tree::{TOP_MENUS, assign_letters};
+use egui::{Event, Pos2};
+use jetty_config::{Action, Chord, default_bindings, parse_chord};
 use jetty_protocol::TerminalId;
 
 fn term() -> TerminalId {

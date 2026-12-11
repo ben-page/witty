@@ -9,8 +9,8 @@
 //! tab rows (`tabs::tab_rows_into`), split separators (`panes`), the window icon
 //! (`icon`), the scratch terminal's geometry and keyboard target (`scratch`),
 //! dragging tabs between windows (`tab_drag`), profiles resolved into launches (`profiles`),
-//! the menu bar as data with its chord letters (`menu_tree`), menu mode's
-//! keys (`menu_keys`), the workspace switcher's rules (`workspaces`), and the
+//! the menu bar as data with its chord letters (`menus::tree`), menu mode's
+//! keys (`menus::mode`), the workspace switcher's rules (`workspaces`), and the
 //! activity panel's entries, row text and open state (`activity`), the
 //! Overview's rows, actions and outcomes (`overview`), the search bar's
 //! query, matches and requests (`search`), select mode's keyboard
@@ -49,8 +49,6 @@ pub mod input_router;
 mod key_tags;
 pub mod latency;
 mod links;
-pub mod menu_keys;
-pub mod menu_tree;
 pub mod menus;
 pub mod new_button;
 pub mod overview;
