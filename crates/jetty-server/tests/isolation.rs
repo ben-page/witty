@@ -1,5 +1,7 @@
 //! A panic on the router thread ends the terminal it is blamed on, not the
-//! server; a panic with no terminal to blame ends everything in order.
+//! server; a panic with no terminal to blame ends everything in order. On
+//! scripted terminals, but for the panic while a terminal exits, which checks
+//! that no real shell outlives the server.
 
 mod common;
 
@@ -8,8 +10,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use common::{
-    GatedStore, TestServer, active_terms, attach, canonical_tempdir, leaves, osc7, script,
-    type_reaches, welcomed, written,
+    GatedStore, TestServer, active_terms, attach, canonical_tempdir, leaves, script, type_reaches,
+    welcomed, written,
 };
 use jetty_core::{
     ContextKey, ContextService, ContextSink, ContextSpawner, TerminalId as CoreTerminalId,
@@ -18,16 +20,26 @@ use jetty_protocol::{
     ClientMsg, KeyCode, KeyEvent, KeyKind, MouseEvent, Pos, PosRange, SearchOutcome, SearchQuery,
     SpanKind,
 };
-use jetty_pty::{
-    PtyError, PtySpawner, SharedTerm, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
-};
-use jetty_server::{ExitWaits, ServerError};
+use jetty_pty::testing::ScriptedSpawner;
+use jetty_pty::{PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
+use jetty_server::{ExitWaits, ServerConfig, ServerError};
+use tempfile::TempDir;
 
-/// Starts real PTYs whose `resize` panics, and whose `state` panics once for
-/// the terminal whose id `panic_on_state` holds (0: none).
+/// Starts scripted terminals whose `resize` panics, and whose `state` panics
+/// once for the terminal whose id `panic_on_state` holds (0: none).
 #[derive(Default)]
 struct PanickingSpawner {
+    inner: Arc<ScriptedSpawner>,
     panic_on_state: Arc<AtomicU64>,
+}
+
+impl PanickingSpawner {
+    /// A server on a panicking spawner, and the scripts of its terminals.
+    fn server(self) -> (TestServer, Arc<ScriptedSpawner>) {
+        let scripts = Arc::clone(&self.inner);
+        let (server, _) = TestServer::scripted_with(|cfg| cfg.spawner = Arc::new(self));
+        (server, scripts)
+    }
 }
 
 struct PanickingIo {
@@ -77,10 +89,44 @@ impl TerminalSpawner for PanickingSpawner {
         sink: Arc<dyn TerminalSink>,
     ) -> Result<Box<dyn TerminalIo>, PtyError> {
         Ok(Box::new(PanickingIo {
-            inner: PtySpawner.spawn(id, spec, sink)?,
+            inner: self.inner.spawn(id, spec, sink)?,
             id: id.get(),
             armed: Arc::clone(&self.panic_on_state),
         }))
+    }
+}
+
+/// Starts scripted terminals in `folder` when their spec names none, as a
+/// real shell starts in the server's folder: a new terminal has a folder to
+/// look up.
+struct InFolder {
+    inner: Arc<ScriptedSpawner>,
+    folder: String,
+}
+
+impl InFolder {
+    /// Configures `cfg` to start its terminals through an `InFolder` in a
+    /// fresh folder, and returns their scripts and that folder.
+    fn install(cfg: &mut ServerConfig) -> (Arc<ScriptedSpawner>, TempDir) {
+        let (dir, folder) = canonical_tempdir();
+        let inner = ScriptedSpawner::new();
+        cfg.spawner = Arc::new(Self {
+            inner: Arc::clone(&inner),
+            folder,
+        });
+        (inner, dir)
+    }
+}
+
+impl TerminalSpawner for InFolder {
+    fn spawn(
+        &self,
+        id: CoreTerminalId,
+        mut spec: SpawnSpec,
+        sink: Arc<dyn TerminalSink>,
+    ) -> Result<Box<dyn TerminalIo>, PtyError> {
+        spec.cwd.get_or_insert_with(|| self.folder.clone());
+        self.inner.spawn(id, spec, sink)
     }
 }
 
@@ -120,6 +166,11 @@ impl ContextService for PanickingContext {
     }
 }
 
+/// An OSC 7 report of folder `path`, as a shell prints it.
+fn osc7(path: &str) -> String {
+    format!("\x1b]7;file://localhost{path}\x07")
+}
+
 /// The pid a shell printed with `printf 'pid:%s:\n' $$`, once on `screen`.
 fn printed_pid(screen: &str) -> Option<u32> {
     screen.lines().find_map(|l| {
@@ -136,26 +187,31 @@ fn a_panic_handling_a_terminals_events_ends_that_terminal_only() {
         marker: Some(marker.clone()),
         ..PanickingContext::default()
     };
-    let server = TestServer::start_with_config(move |cfg| cfg.context = Box::new(fake));
+    let (server, spawner) = TestServer::scripted_with(move |cfg| cfg.context = Box::new(fake));
     let (mut c, first) = attach(&server);
     c.send(&ClientMsg::NewTab { cwd_from: None });
     let ws = c.wait_workspace(|w| w.tabs.len() == 2);
     let last = leaves(&ws.tabs[1])[0];
 
-    // Each pass moves the folder to the marker anew, so events whose lookup
-    // panics keep arriving after the first one panicked.
-    c.type_str(
-        last,
-        &format!("while :; do\n{}{}done\n", osc7(&marker), osc7(&other)),
-    );
+    // The program outlives the kill, so events whose lookup panics keep
+    // arriving after the first one panicked, until it exits. Each moves the
+    // folder to the marker anew (a batch's folder reports reach the router
+    // as its last).
+    let s = script(&spawner, last);
+    s.hold_kill();
+    s.output(osc7(&marker).as_bytes());
     c.wait_until("a notice", |c| !c.notices.is_empty());
+    for _ in 0..3 {
+        s.output(osc7(&other).as_bytes());
+        s.output(osc7(&marker).as_bytes());
+    }
+    s.exit(None);
     let ws = c.wait_workspace(|w| w.tabs.len() == 1);
     assert_eq!(leaves(&ws.tabs[0]), [first]);
 
     // The router still serves the other tab, after every event of the
-    // stopped terminal (they precede its exit).
-    c.type_str(first, "echo alive$((1+1))\n");
-    c.wait_screen(first, "alive2");
+    // stopped terminal (they reached it before this `Sync`).
+    type_reaches(&mut c, &spawner, first, "echo alive\n");
     assert_eq!(c.notices.len(), 1, "{:?}", c.notices);
     assert!(c.notices[0].contains("internal error"), "{:?}", c.notices);
 }
@@ -164,13 +220,19 @@ fn a_panic_handling_a_terminals_events_ends_that_terminal_only() {
 fn a_panic_with_no_terminal_to_blame_ends_everything_and_records_the_sessions() {
     let fake = PanickingContext::default();
     let arm = Arc::clone(&fake.locate_next);
-    let mut server = TestServer::start_with_config(move |cfg| cfg.context = Box::new(fake));
+    let state = tempfile::tempdir().expect("state dir");
+    let mut folder = None;
+    let (mut server, _) = TestServer::scripted_in(state.path(), |cfg| {
+        cfg.context = Box::new(fake);
+        folder = Some(InFolder::install(cfg));
+    });
+    let (spawner, _folder) = folder.expect("installed");
     let (mut c, t) = attach(&server);
     let (_d, dir) = canonical_tempdir();
     let name = dir.rsplit('/').next().unwrap_or_default().to_owned();
-    // `sh` reports no folder: the server must read it from the OS before
-    // the terminal ends.
-    c.type_str(t, &format!("cd {dir}\n"));
+    // The shell reports no folder: the server must read it from the OS
+    // before the terminal ends (an ended terminal reports none).
+    script(&spawner, t).set_cwd(Some(dir.clone()));
     c.wait_workspace(|w| w.tabs[0].title == name);
 
     // `NewTab` names no terminal; the new terminal's lookup panics.
@@ -182,7 +244,7 @@ fn a_panic_with_no_terminal_to_blame_ends_everything_and_records_the_sessions() 
     let end = server.wait_result();
     assert!(matches!(end, Err(ServerError::RouterPanicked)), "{end:?}");
 
-    let restarted = TestServer::start_with_state(&server.state);
+    let (restarted, _spawner) = TestServer::scripted_in(state.path(), |_| {});
     let mut c = restarted.connect();
     c.wait_until("the ended session's folder", |c| {
         c.closed
@@ -198,16 +260,16 @@ fn a_panic_that_ends_everything_stops_listening_first() {
     let fake = PanickingContext::default();
     let arm = Arc::clone(&fake.locate_next);
     let (store, gate) = GatedStore::new();
-    let server = TestServer::start_with_waits(
-        move |cfg| {
-            cfg.context = Box::new(fake);
-            cfg.store = Box::new(store);
-        },
-        ExitWaits {
+    let mut folder = None;
+    let (server, _spawner) = TestServer::scripted_with(|cfg| {
+        cfg.context = Box::new(fake);
+        folder = Some(InFolder::install(cfg));
+        cfg.store = Box::new(store);
+        cfg.exit_waits = ExitWaits {
             store: Duration::from_secs(600),
             ..ExitWaits::default()
-        },
-    );
+        };
+    });
     let _release = gate.release_on_drop();
     let (mut c, _) = attach(&server);
     arm.store(true, Ordering::SeqCst);
@@ -274,8 +336,7 @@ fn a_panic_while_a_terminal_exits_ends_everything() {
 
 #[test]
 fn a_panicking_terminal_call_ends_that_terminal_not_the_server() {
-    let server =
-        TestServer::start_with_config(|cfg| cfg.spawner = Arc::new(PanickingSpawner::default()));
+    let (server, spawner) = PanickingSpawner::default().server();
     let (mut c, first) = attach(&server);
     // A second tab, so the window survives losing the first terminal.
     c.send(&ClientMsg::NewTab { cwd_from: None });
@@ -295,8 +356,7 @@ fn a_panicking_terminal_call_ends_that_terminal_not_the_server() {
     c.send(&ClientMsg::NewTab { cwd_from: None });
     let ws = c.wait_workspace(|w| w.tabs.len() == 2);
     let t = active_terms(&ws)[0];
-    c.type_str(t, "echo alive$((1+1))\n");
-    c.wait_screen(t, "alive2");
+    type_reaches(&mut c, &spawner, t, "echo alive\n");
 }
 
 /// The request kinds that read a terminal's text.
@@ -339,7 +399,7 @@ fn query_msg(kind: Query, term: jetty_protocol::TerminalId, at: Pos) -> ClientMs
 fn a_panic_while_querying_still_answers_once() {
     let spawner = PanickingSpawner::default();
     let armed = Arc::clone(&spawner.panic_on_state);
-    let server = TestServer::start_with_config(|cfg| cfg.spawner = Arc::new(spawner));
+    let (server, _scripts) = spawner.server();
     let (mut c, _first) = attach(&server);
 
     // Each request gets its own live terminal, which the panic ends. The
@@ -403,7 +463,7 @@ fn a_panic_while_querying_still_answers_once() {
     }
 }
 
-/// On scripted terminals: what reached each terminal is read from its script.
+/// What reached each terminal is read from its script.
 #[test]
 fn input_for_another_windows_terminal_is_ignored() {
     let (server, spawner) = TestServer::scripted();
@@ -448,7 +508,7 @@ fn input_for_another_windows_terminal_is_ignored() {
 
 #[test]
 fn queries_for_another_windows_terminal_answer_empty() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (mut a, _a_term) = attach(&server);
     let (mut b, b_term) = attach(&server);
     b.wait_until("b's first update", |c| c.row_starts.contains_key(&b_term));
