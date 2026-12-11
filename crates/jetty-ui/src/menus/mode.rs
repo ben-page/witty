@@ -4,8 +4,8 @@
 //! (`menu_mode`, Ctrl+Shift+Space by default) or a lone Alt tap enters menu
 //! mode; then a top menu's letter opens it, an entry's letter runs it (or
 //! opens its submenu), and Esc backs out one level. While menu mode is on,
-//! every key and every `Text` event belongs to it, so nothing reaches a
-//! terminal.
+//! every key (with its text) and every `Text` event belongs to it, so
+//! nothing reaches a terminal.
 
 use egui::{Key, Modifiers};
 
@@ -14,7 +14,8 @@ use crate::menus::tree::{Entry, EntryKind, TopMenu};
 
 mod events;
 
-pub use events::{AltTap, MenuInput, alt_letter_opens, menu_event};
+pub(crate) use events::menu_event;
+pub use events::{AltTap, MenuInput, alt_letter_opens};
 
 /// Where menu mode is.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -39,9 +40,10 @@ pub struct MenuNav {
     /// highlighted top menu (`Bar`); moved by the arrows.
     pub highlight: Option<usize>,
     tap: AltTap,
-    /// A key just ended menu mode: the `Text` and key repeats it still
-    /// produces are swallowed until the next fresh key press.
-    swallow: bool,
+    /// A key just ended menu mode: its repeats (each with its text) are
+    /// dropped until the next fresh key press. Its own text went with its
+    /// press.
+    drop_repeats: bool,
 }
 
 /// Menu mode while it is on: where it is (`Bar` or `Open`) and the
@@ -77,11 +79,12 @@ impl MenuOn {
 }
 
 /// What menu mode keeps while it is off, and across the times it is on: an
-/// Alt press in progress, and the swallow after a key that ended the mode.
+/// Alt press in progress, and the repeats to drop of a key that ended the
+/// mode.
 #[derive(Debug, Default)]
 pub struct MenuKeys {
     tap: AltTap,
-    swallow: bool,
+    drop_repeats: bool,
 }
 
 impl MenuKeys {
@@ -348,7 +351,7 @@ impl MenuNav {
             mode: on.mode,
             highlight: on.highlight,
             tap: keys.tap,
-            swallow: keys.swallow,
+            drop_repeats: keys.drop_repeats,
         }
     }
 
@@ -357,7 +360,7 @@ impl MenuNav {
     pub fn split(self) -> (Option<MenuOn>, MenuKeys) {
         let keys = MenuKeys {
             tap: self.tap,
-            swallow: self.swallow,
+            drop_repeats: self.drop_repeats,
         };
         let on = (self.mode != MenuBarMode::Off).then_some(MenuOn {
             mode: self.mode,

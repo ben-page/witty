@@ -11,7 +11,8 @@ use jetty_platform::{KeyMods, KeypadKey};
 use jetty_protocol::{KeyCode, KeyEvent, KeyKind, MAX_KEY_TEXT, Modes, MouseMode, Pos, WireText};
 
 use crate::input::{egui_mod_bits, key_event, keypad_name, may_type_text, platform_mod_bits};
-use crate::key_tags::{KeyTagger, KeypadTag, TextKeypad, keypad_types_text};
+use crate::key_tags::{KeyTagger, TextKeypad, keypad_types_text};
+use crate::key_units::KeyUnit;
 use crate::selection::SelKind;
 
 /// What one input event turned into.
@@ -30,9 +31,9 @@ pub enum Routed {
     Paste(String),
 }
 
-/// A press of a key that types text, waiting for the `Text` event that follows it.
+/// A key press (or repeat) as the router reads it.
 #[derive(Clone, Copy, Debug)]
-struct WaitingPress {
+struct Press {
     key: Key,
     physical: Option<Key>,
     mods: Modifiers,
@@ -51,29 +52,22 @@ struct HeldPress {
     keypad: Option<KeypadKey>,
 }
 
-/// Turns egui input events into shortcuts and key events.
+/// Turns units of egui input ([`KeyUnit`]) into shortcuts and key events.
 ///
-/// egui reports a key press both as a `Key` event and, for keys that type
-/// something, as a following `Text` event. The router sends one key event for
-/// the pair. It also owns the rules the server cannot know: a key used by a
-/// shortcut never reaches the terminal (its `Text` and its release are
-/// dropped); a press of a text key without Ctrl or Alt that got no `Text` (a
-/// dead key, a Compose step) is dropped, since the engine would type the
-/// key's own character for it; and only the releases of presses it sent are
-/// sent.
+/// A press and its text arrive as one unit, and the router sends one key event for it. It also owns the rules
+/// the server cannot know: a key used by a shortcut never reaches the terminal (its text goes with its unit, and
+/// its release is dropped); a press of a text key without Ctrl or Alt that got no text (a dead key, a Compose
+/// step) is dropped, since the engine would type the key's own character for it; and only the releases of
+/// presses it sent are sent.
 ///
-/// A key event's modifiers are egui's Shift, Alt and Ctrl with the key
-/// tagger's Super, Hyper, Meta, Caps Lock and Num Lock: a tagged press's
-/// record's, else the frame's (ADR-0033). Keypad `*`, which egui reports as
-/// text only, goes as its keypad key when the tagger matches its text.
+/// A key event's modifiers are egui's Shift, Alt and Ctrl with the key tagger's Super, Hyper, Meta, Caps Lock
+/// and Num Lock: a tagged press's record's, else the frame's (ADR-0033). Keypad `*`, which egui reports as text
+/// only, goes as its keypad key when its unit was tagged ([`crate::key_units::tag_bare_texts`]).
 ///
-/// Call order for each event: [`flush_pending`](Self::flush_pending),
-/// [`owed_release`](Self::owed_release), [`route`](Self::route); after the
-/// frame's last event, [`finish_frame`](Self::finish_frame).
+/// Call order for each unit: [`owed_release`](Self::owed_release), [`route`](Self::route); after the frame's
+/// last unit, [`finish_frame`](Self::finish_frame).
 #[derive(Debug, Default)]
 pub struct KeyRouter {
-    waiting: Option<WaitingPress>,
-    suppress_text: bool,
     /// The presses sent and not yet released, by physical key (the logical
     /// key when egui has no physical one).
     held: HashMap<Key, HeldPress>,
@@ -84,14 +78,6 @@ pub struct KeyRouter {
 }
 
 impl KeyRouter {
-    /// Ends the wait of the press waiting for its text (see
-    /// [`finish_frame`](Self::finish_frame)), unless `ev` is the text itself.
-    pub fn flush_pending(&mut self, ev: &Event, out: &mut Vec<Routed>) {
-        if !matches!(ev, Event::Text(_)) {
-            self.send_waiting(out);
-        }
-    }
-
     /// Sends the release of a press this router sent. A release of any other
     /// press (a shortcut's, or one from before [`forget`](Self::forget)) is
     /// not sent.
@@ -114,21 +100,20 @@ impl KeyRouter {
         }
     }
 
-    /// Routes one event. `tag` is the key tagger's for `ev`: a tagged press
-    /// goes as its keypad key (shortcuts still match egui's key). `tagger`
-    /// gives the platform's modifiers and matches bare text to Keypad `*`.
-    /// `bindings` are the configured shortcuts; `profile_bindings` are the
-    /// profiles' shortcuts (chord, profile index), checked after `bindings`.
+    /// Routes one unit. A tagged press goes as its keypad key (shortcuts
+    /// still match egui's key); a tagged bare text as Keypad `*`. `tagger`
+    /// gives the platform's modifiers. `bindings` are the configured
+    /// shortcuts; `profile_bindings` are the profiles' shortcuts (chord,
+    /// profile index), checked after `bindings`.
     pub(crate) fn route(
         &mut self,
-        ev: &Event,
-        tag: Option<KeypadTag>,
-        tagger: &mut KeyTagger,
+        unit: &KeyUnit<'_>,
+        tagger: &KeyTagger,
         bindings: &[(Chord, Action)],
         profile_bindings: &[(Chord, usize)],
         out: &mut Vec<Routed>,
     ) {
-        match ev {
+        match unit.event {
             Event::Key {
                 key,
                 physical_key,
@@ -148,12 +133,12 @@ impl KeyRouter {
                 } else {
                     (
                         KeyKind::Press,
-                        tag.map(|t| t.key),
-                        tag.map_or(tagger.mods_now(), |t| Some(t.mods)),
+                        unit.tag.map(|t| t.key),
+                        unit.tag.map_or(tagger.mods_now(), |t| Some(t.mods)),
                     )
                 };
                 self.route_press(
-                    WaitingPress {
+                    Press {
                         key: *key,
                         physical,
                         mods: *modifiers,
@@ -161,12 +146,13 @@ impl KeyRouter {
                         keypad,
                         platform: platform_mod_bits(platform),
                     },
+                    unit.text,
                     bindings,
                     profile_bindings,
                     out,
                 );
             }
-            Event::Text(text) => self.route_text(text, tagger, out),
+            Event::Text(text) => self.route_text(text, unit.text_keypad, tagger, out),
             Event::Paste(text) => out.push(Routed::Paste(text.clone())),
             // Releases are `owed_release`'s. Copy/Cut only arrive when egui's
             // clipboard shortcuts are on; the app turns them off so Ctrl+C and
@@ -175,23 +161,10 @@ impl KeyRouter {
         }
     }
 
-    /// Drops a `Text` that follows `ev` in this frame when `ev` is a key
-    /// press a mode took before the router (one that closed the search bar
-    /// or left select mode): the press was the mode's, so its text is too.
-    pub fn swallow_text_of(&mut self, ev: &Event) {
-        if matches!(ev, Event::Key { pressed: true, .. }) {
-            self.suppress_text = true;
-        }
-    }
-
-    /// Ends the wait of the press still waiting for its text, at the end of
-    /// the frame: with Alt held it is sent without text (for the engine's
-    /// chord); otherwise it got no text, so it types nothing and is dropped.
-    /// Then sends the release of each Keypad `*` press it sent whose release
-    /// record `tagger` drained this frame, with the frame's modifiers.
+    /// Ends the frame: sends the release of each Keypad `*` press it sent
+    /// whose release record `tagger` drained this frame, with the frame's
+    /// modifiers.
     pub(crate) fn finish_frame(&mut self, tagger: &mut KeyTagger, out: &mut Vec<Routed>) {
-        self.send_waiting(out);
-        self.suppress_text = false;
         tagger.take_releases(&mut self.releases);
         let mods = tagger.mods_now();
         for i in 0..self.releases.len() {
@@ -220,52 +193,55 @@ impl KeyRouter {
     pub fn forget(&mut self) {
         self.held.clear();
         self.held_text.clear();
-        self.waiting = None;
-        self.suppress_text = false;
     }
 
+    /// A press and its text (empty: none). A shortcut takes both. A text key
+    /// without Ctrl sends its text with it (too long for a key event: the
+    /// text alone, so it types once); with no text it types nothing, unless
+    /// Alt is held (the engine's chord). Any other press goes without text:
+    /// a Ctrl chord types nothing, even where the platform sends text.
     fn route_press(
         &mut self,
-        press: WaitingPress,
+        press: Press,
+        text: Option<&str>,
         bindings: &[(Chord, Action)],
         profile_bindings: &[(Chord, usize)],
         out: &mut Vec<Routed>,
     ) {
+        let text = text.filter(|t| !t.is_empty());
         if let Some(shortcut) = shortcut(press, bindings, profile_bindings) {
-            self.suppress_text = true;
             out.push(shortcut);
         } else if types_text(press) && !press.mods.ctrl {
-            self.suppress_text = false;
-            self.waiting = Some(press);
+            match text {
+                Some(text) if text.len() <= MAX_KEY_TEXT => self.send_press(press, text, out),
+                Some(text) => out.push(Routed::Text(text.to_owned())),
+                None if press.mods.alt => self.send_press(press, "", out),
+                None => {}
+            }
         } else {
-            // A Ctrl chord types nothing, even where the platform sends text.
-            self.suppress_text = press.mods.ctrl;
             self.send_press(press, "", out);
         }
     }
 
-    fn route_text(&mut self, text: &str, tagger: &mut KeyTagger, out: &mut Vec<Routed>) {
+    /// Bare text: Keypad `*` when its unit was tagged, else text.
+    fn route_text(
+        &mut self,
+        text: &str,
+        keypad: Option<TextKeypad>,
+        tagger: &KeyTagger,
+        out: &mut Vec<Routed>,
+    ) {
         if text.is_empty() {
             return;
         }
-        if let Some(press) = self.waiting.take() {
-            if text.len() <= MAX_KEY_TEXT {
-                self.send_press(press, text, out);
-            } else {
-                // Too long for a key event: the text alone, so it types once.
-                out.push(Routed::Text(text.to_owned()));
-            }
-        } else if !std::mem::take(&mut self.suppress_text) {
-            // Bare text: Keypad `*` when the tagger has its record.
-            match tagger.tag_text(text) {
-                Some(keypad) => {
-                    if keypad.release_first {
-                        self.send_text_release(keypad.key, tagger.mods_now(), out);
-                    }
-                    self.send_text_keypad(keypad, text, out);
+        match keypad {
+            Some(keypad) => {
+                if keypad.release_first {
+                    self.send_text_release(keypad.key, tagger.mods_now(), out);
                 }
-                None => out.push(Routed::Text(text.to_owned())),
+                self.send_text_keypad(keypad, text, out);
             }
+            None => out.push(Routed::Text(text.to_owned())),
         }
     }
 
@@ -287,17 +263,9 @@ impl KeyRouter {
         out.push(Routed::Key(event));
     }
 
-    /// Ends the wait: a press with Alt held goes without text; any other
-    /// (a text key that got no `Text`) is dropped, with its release.
-    fn send_waiting(&mut self, out: &mut Vec<Routed>) {
-        if let Some(press) = self.waiting.take().filter(|p| p.mods.alt) {
-            self.send_press(press, "", out);
-        }
-    }
-
     /// Sends the press as a key event (its keypad key's, when it has one)
     /// and owes its release.
-    fn send_press(&mut self, press: WaitingPress, text: &str, out: &mut Vec<Routed>) {
+    fn send_press(&mut self, press: Press, text: &str, out: &mut Vec<Routed>) {
         let Some(mut event) = key_event(press.key, press.physical, press.mods, press.kind, text)
         else {
             return;
@@ -322,7 +290,7 @@ impl KeyRouter {
 
 /// Whether a `Text` event follows the press: a keypad key's says (Keypad Begin, egui's `Num5`, types none), else egui's
 /// key's.
-fn types_text(press: WaitingPress) -> bool {
+fn types_text(press: Press) -> bool {
     press
         .keypad
         .map_or_else(|| may_type_text(press.key), keypad_types_text)
@@ -330,7 +298,7 @@ fn types_text(press: WaitingPress) -> bool {
 
 /// The shortcut a key press fires, if any: an action, else a profile.
 fn shortcut(
-    press: WaitingPress,
+    press: Press,
     bindings: &[(Chord, Action)],
     profile_bindings: &[(Chord, usize)],
 ) -> Option<Routed> {
@@ -538,7 +506,8 @@ pub fn middle_paste_target(reporting: bool, shift: bool) -> bool {
 mod tests {
     use super::*;
     use crate::input::key_event;
-    use crate::key_tags::FakeTap;
+    use crate::key_tags::{FakeTap, KeypadTag};
+    use crate::key_units::{UnitAt, pair_keys, tag_bare_texts};
     use jetty_config::default_bindings;
     use jetty_platform::{KeyMods, KeypadKey};
     use jetty_protocol::KeyName;
@@ -618,14 +587,45 @@ mod tests {
         events: &[(Event, Option<KeypadTag>)],
         bindings: &[(Chord, Action)],
     ) -> Vec<Routed> {
+        run_profiles(router, tagger, events, bindings, &[])
+    }
+
+    /// [`run_frame`] with `profile_bindings` too: pairs the frame's events into units, tags their bare texts and
+    /// routes each unit, as the app does.
+    fn run_profiles(
+        router: &mut KeyRouter,
+        tagger: &mut KeyTagger,
+        events: &[(Event, Option<KeypadTag>)],
+        bindings: &[(Chord, Action)],
+        profile_bindings: &[(Chord, usize)],
+    ) -> Vec<Routed> {
+        let (events, tags): (Vec<Event>, Vec<Option<KeypadTag>>) = events.iter().cloned().unzip();
+        let mut units = Vec::new();
+        pair_keys(&events, &tags, &mut units);
+        tag_bare_texts(&events, &mut units, tagger);
         let mut out = Vec::new();
-        for (ev, tag) in events {
-            router.flush_pending(ev, &mut out);
-            router.owed_release(ev, tagger, &mut out);
-            router.route(ev, *tag, tagger, bindings, &[], &mut out);
+        for unit in units.iter().filter_map(|u| u.unit(&events)) {
+            router.owed_release(unit.event, tagger, &mut out);
+            router.route(&unit, tagger, bindings, profile_bindings, &mut out);
         }
         router.finish_frame(tagger, &mut out);
         out
+    }
+
+    /// One frame of untagged `events` under `bindings` and `profile_bindings`.
+    fn run_bound(
+        events: &[Event],
+        bindings: &[(Chord, Action)],
+        profile_bindings: &[(Chord, usize)],
+    ) -> Vec<Routed> {
+        let untagged: Vec<_> = events.iter().map(|ev| (ev.clone(), None)).collect();
+        run_profiles(
+            &mut KeyRouter::default(),
+            &mut KeyTagger::default(),
+            &untagged,
+            bindings,
+            profile_bindings,
+        )
     }
 
     fn run_tagged(events: &[(Event, Option<KeypadTag>)]) -> Vec<Routed> {
@@ -682,13 +682,122 @@ mod tests {
     fn a_bare_letter_binding_takes_the_letter() {
         let mut b = default_bindings();
         b.push((jetty_config::parse_chord("t").unwrap(), Action::NewTab));
-        let mut r = KeyRouter::default();
-        let mut out = Vec::new();
-        for ev in [key(Key::T, Modifiers::NONE), text("t")] {
-            r.route(&ev, None, &mut KeyTagger::default(), &b, &[], &mut out);
-        }
-        r.finish_frame(&mut KeyTagger::default(), &mut out);
+        let out = run_bound(&[key(Key::T, Modifiers::NONE), text("t")], &b, &[]);
         assert_eq!(out, vec![Routed::Action(Action::NewTab)]);
+    }
+
+    /// The units [`pair_keys`] makes of `events` (untagged): each unit's event index and its press's text.
+    fn units_of(events: &[Event]) -> Vec<(usize, Option<&str>)> {
+        let mut units = vec![UnitAt::default(); 3];
+        pair_keys(events, &[], &mut units);
+        units
+            .iter()
+            .filter_map(|u| u.unit(events))
+            .map(|u| {
+                let at = events
+                    .iter()
+                    .position(|e| std::ptr::eq(e, u.event))
+                    .expect("a unit's event is one of the frame's");
+                (at, u.text)
+            })
+            .collect()
+    }
+
+    /// Why, the frame's events, its units, and what the router sends for them.
+    type PairCase<'a> = (
+        &'a str,
+        Vec<Event>,
+        Vec<(usize, Option<&'a str>)>,
+        Vec<Routed>,
+    );
+
+    #[test]
+    fn a_press_is_paired_with_the_text_that_follows_it() {
+        let none = Modifiers::NONE;
+        let long = "é".repeat(MAX_KEY_TEXT);
+        let commit = Event::Ime(egui::ImeEvent::Commit("x".into()));
+        let repeat_a = repeat_of(Key::A, Key::A);
+        let cases: [PairCase<'_>; 8] = [
+            (
+                "a press and its text",
+                vec![key(Key::A, none), text("a"), release(Key::A, none)],
+                vec![(0, Some("a")), (2, None)],
+                vec![
+                    sent(KeyCode::Char('a'), 0, KeyKind::Press, "a"),
+                    sent(KeyCode::Char('a'), 0, KeyKind::Release, ""),
+                ],
+            ),
+            (
+                "a dead key's press gets no text; the next key's press gets the composed one",
+                vec![key(Key::Quote, none), key(Key::E, none), text("é")],
+                vec![(0, None), (1, Some("é"))],
+                vec![typed(Key::E, none, KeyKind::Press, "é")],
+            ),
+            (
+                "two presses then one text: the text is the second's",
+                vec![key(Key::A, none), key(Key::B, none), text("b")],
+                vec![(0, None), (1, Some("b"))],
+                vec![sent(KeyCode::Char('b'), 0, KeyKind::Press, "b")],
+            ),
+            (
+                "a repeat with its text",
+                vec![repeat_a.clone(), text("a")],
+                vec![(0, Some("a"))],
+                vec![sent(KeyCode::Char('a'), 0, KeyKind::Repeat, "a")],
+            ),
+            (
+                "a text too long for a key event still pairs; the router types it alone",
+                vec![key(Key::E, none), text(&long)],
+                vec![(0, Some(long.as_str()))],
+                vec![Routed::Text(long.clone())],
+            ),
+            (
+                "an input method event between a press and a text: the text is bare",
+                vec![key(Key::A, none), commit.clone(), text("a")],
+                vec![(0, None), (1, None), (2, None)],
+                vec![Routed::Text("a".into())],
+            ),
+            (
+                "a release between a press and a text: the text is bare",
+                vec![key(Key::A, none), release(Key::A, none), text("a")],
+                vec![(0, None), (1, None), (2, None)],
+                vec![Routed::Text("a".into())],
+            ),
+            (
+                "a key that types nothing takes no text (Keypad `*` comes as text only)",
+                vec![key(Key::ArrowLeft, none), text("*")],
+                vec![(0, None), (1, None)],
+                vec![
+                    sent(named(KeyName::Left), 0, KeyKind::Press, ""),
+                    Routed::Text("*".into()),
+                ],
+            ),
+        ];
+        for (why, events, units, routed) in cases {
+            assert_eq!(units_of(&events), units, "{why}");
+            assert_eq!(run(&events), routed, "{why}");
+        }
+
+        // A keypad press that types nothing (KP_Begin, egui's Num5) takes no text either.
+        let begin = KeypadTag {
+            key: KeypadKey::Begin,
+            mods: KeyMods::EMPTY,
+        };
+        let events = [key(Key::Num5, none), text("*")];
+        let mut units = Vec::new();
+        pair_keys(&events, &[Some(begin), None], &mut units);
+        let units: Vec<_> = units.iter().filter_map(|u| u.unit(&events)).collect();
+        assert_eq!(
+            units.iter().map(|u| (u.text, u.tag)).collect::<Vec<_>>(),
+            [(None, Some(begin)), (None, None)]
+        );
+
+        // The buffer is reused: a second frame allocates nothing.
+        let mut units = Vec::with_capacity(4);
+        let cap = units.capacity();
+        pair_keys(&[key(Key::A, none), text("a")], &[], &mut units);
+        pair_keys(&[text("b"), commit, key(Key::B, none)], &[], &mut units);
+        assert_eq!((units.len(), units.capacity()), (3, cap));
     }
 
     #[test]
@@ -794,9 +903,8 @@ mod tests {
         let b = default_bindings();
         let mut out = Vec::new();
         r.route(
-            &key(Key::ArrowUp, Modifiers::NONE),
-            None,
-            &mut KeyTagger::default(),
+            &KeyUnit::lone(&key(Key::ArrowUp, Modifiers::NONE)),
+            &KeyTagger::default(),
             &b,
             &[],
             &mut out,
@@ -810,9 +918,8 @@ mod tests {
         let b = default_bindings();
         let mut out = Vec::new();
         r.route(
-            &key(Key::C, Modifiers::CTRL),
-            None,
-            &mut KeyTagger::default(),
+            &KeyUnit::lone(&key(Key::C, Modifiers::CTRL)),
+            &KeyTagger::default(),
             &b,
             &[],
             &mut out,
@@ -985,18 +1092,11 @@ mod tests {
         let b = default_bindings();
         let profiles = [(jetty_config::parse_chord("ctrl+shift+l").unwrap(), 1)];
         let ctrl_shift = Modifiers::CTRL | Modifiers::SHIFT;
-        let mut r = KeyRouter::default();
-        let mut out = Vec::new();
-        for ev in [key(Key::L, ctrl_shift), key(Key::T, ctrl_shift)] {
-            r.route(
-                &ev,
-                None,
-                &mut KeyTagger::default(),
-                &b,
-                &profiles,
-                &mut out,
-            );
-        }
+        let out = run_bound(
+            &[key(Key::L, ctrl_shift), key(Key::T, ctrl_shift)],
+            &b,
+            &profiles,
+        );
         assert_eq!(
             out,
             vec![Routed::Profile(1), Routed::Action(Action::NewTab)]
@@ -1018,18 +1118,7 @@ mod tests {
             repeat: false,
             modifiers: ctrl_shift,
         };
-        let mut r = KeyRouter::default();
-        let mut out = Vec::new();
-        for ev in [bang, text("!")] {
-            r.route(
-                &ev,
-                None,
-                &mut KeyTagger::default(),
-                &b,
-                &profiles,
-                &mut out,
-            );
-        }
+        let out = run_bound(&[bang, text("!")], &b, &profiles);
         assert_eq!(out, vec![Routed::Profile(0)]);
     }
 
@@ -1097,18 +1186,22 @@ mod tests {
         let mut out = Vec::new();
         let enter = key(Key::Enter, Modifiers::NONE);
         r.route(
-            &enter,
-            Some(kp(KeypadKey::Enter)),
-            &mut KeyTagger::default(),
+            &KeyUnit {
+                tag: Some(kp(KeypadKey::Enter)),
+                ..KeyUnit::lone(&enter)
+            },
+            &KeyTagger::default(),
             &b,
             &[],
             &mut out,
         );
         let ctrl_5 = key(Key::Num5, Modifiers::CTRL);
         r.route(
-            &ctrl_5,
-            Some(kp(KeypadKey::Kp5)),
-            &mut KeyTagger::default(),
+            &KeyUnit {
+                tag: Some(kp(KeypadKey::Kp5)),
+                ..KeyUnit::lone(&ctrl_5)
+            },
+            &KeyTagger::default(),
             &b,
             &[],
             &mut out,

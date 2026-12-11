@@ -597,6 +597,26 @@ fn shift_8_stays_the_main_row_key_typing_a_star() {
 }
 
 #[test]
+fn a_keypad_multiply_a_mode_takes_uses_up_its_record() {
+    // The search bar takes a Keypad `*` tap. Its record goes with the text it tagged: once the bar closes, a bare
+    // `*` (a Compose result) in the next frame is text, not a second Keypad `*`.
+    let tap = FakeTap::default();
+    let mut app = ClientApp::with_key_tap(&tap);
+    app.open_search(term(1));
+    app.key_frame(Vec::new());
+    tap.push(multiply(KeyAction::Press));
+    tap.push(multiply(KeyAction::Release));
+    app.key_frame(vec![text("*")]);
+    assert_eq!(app.mode.search().map(|b| b.query.as_str()), Some("*"));
+    app.end_mode();
+    app.take_sent();
+    app.key_frame(vec![text("*")]);
+    let sent = app.take_sent();
+    assert_eq!(keys_to(&sent, term(1)), []);
+    assert_eq!(texts_to(&sent, term(1)), ["*"]);
+}
+
+#[test]
 fn a_bare_star_with_no_record_stays_text() {
     // A compose result, or an input method's commit, types `*` with no key behind it.
     let tap = FakeTap::default();

@@ -601,6 +601,9 @@ pub struct ClientApp {
     key_tags: KeyTagger,
     /// The tag of each of `events`, by index, filled before any mode sees them.
     tags: Vec<Option<KeypadTag>>,
+    /// `events` paired into units (a press with its text), with their tags: what the mode chain takes. Reused
+    /// across frames.
+    units: Vec<crate::key_units::UnitAt>,
     /// The window lacked the keyboard in this pass, or in one since the tagger last drained the tap while the
     /// window had it: what the tagger drains next may be from before the focus change.
     key_focus_lost: bool,
@@ -624,7 +627,7 @@ pub struct ClientApp {
     /// `enter_mode` and `end_mode` (`app/modes.rs`).
     mode: KeyMode,
     /// What menu mode keeps while off: an Alt press in progress, and the
-    /// swallow after the key that ended it.
+    /// repeats of the key that ended it, which it drops.
     menu: MenuKeys,
     /// The search request ids, which outlive each search bar.
     search: crate::search::SearchSlot,
@@ -815,6 +818,7 @@ impl ClientApp {
             events: Vec::new(),
             key_tags: KeyTagger::default(),
             tags: Vec::new(),
+            units: Vec::new(),
             key_focus_lost: false,
             other_key_tap: Box::new(NoKeyTap),
             keys: KeyRouter::default(),

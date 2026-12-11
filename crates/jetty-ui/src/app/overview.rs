@@ -229,31 +229,31 @@ impl ClientApp {
         }
     }
 
-    /// Gives this frame's events to the overlay (menu mode first). Stops
-    /// when the overlay closes or a dialog opens. Escape with a popup open
-    /// (the Show menu) only closes the popup: egui does that when it draws
-    /// it.
+    /// Gives this frame's units (a key press with its text) to the overlay
+    /// (menu mode first). Stops when the overlay closes or a dialog opens.
+    /// Escape with a popup open (the Show menu) only closes the popup: egui
+    /// does that when it draws it.
     pub(super) fn overview_keys(&mut self) {
         let events = std::mem::take(&mut self.events);
-        let tags = std::mem::take(&mut self.tags);
         let has_workspace = self.has_workspace();
         let popup_open = egui::Popup::is_any_open(&self.ctx);
-        debug_assert_eq!(tags.len(), events.len(), "`tag_keys` tags every event");
-        for (i, ev) in events.iter().enumerate() {
-            // `tags` is `events`' (filled by `tag_keys`). A release build that broke that would go untagged, not
+        for i in 0..self.units.len() {
+            // `units` are `events`' (paired by `tag_keys`). A release build that broke that would skip the unit, not
             // panic.
-            let tag = tags.get(i).copied().flatten();
+            let Some(unit) = self.units[i].unit(&events) else {
+                continue;
+            };
             if self.overview.is_none() || self.dialog.is_open() {
                 break;
             }
-            if popup_open && is_escape(ev) {
+            if popup_open && is_escape(unit.event) {
                 continue;
             }
-            if self.menu_mode_event(ev) {
+            if self.menu_mode_event(&unit) {
                 continue;
             }
             if let Some(ov) = &mut self.overview {
-                ov.key(ev, tag, &mut self.key_tags, has_workspace);
+                ov.key(&unit, &self.key_tags, has_workspace);
             }
             self.overview_effects();
         }
@@ -262,7 +262,6 @@ impl ClientApp {
         }
         self.overview_effects();
         self.events = events;
-        self.tags = tags;
         // A filter or fold changed by a key shows in this frame's drawing.
         self.refresh_overview();
     }

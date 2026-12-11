@@ -14,6 +14,7 @@ use jetty_protocol::TerminalId;
 use super::ClientApp;
 use crate::ime::{ImeOut, ImeState, PreeditCell, layout};
 use crate::key_mode::InputOwner;
+use crate::key_units::KeyUnit;
 use crate::term_view::TermView;
 
 /// The window's composition: the IME's state, the terminal it belongs to, and whether egui must
@@ -159,15 +160,17 @@ pub(super) fn cursor_rect(
 }
 
 impl ClientApp {
-    /// Handles `Event::Ime` (always consumed), and while a preedit shows, consumes key presses,
-    /// repeats and `Text` (releases pass). The preedit is drawn into the keyboard's
-    /// terminal; a commit goes there as `ClientMsg::Text` through `send_text` (typed input: it
-    /// returns the terminal to the live screen and clears the selection). While IME is not
-    /// allowed, what the platform still sends is neither shown nor typed. Nor is what it sends
-    /// for a preedit shown in a terminal that has since lost the keyboard (the composition
-    /// ends there), up to the frame's output, which carries the interrupt: winit delivers the
-    /// end of a composition as a batch (an empty preedit, then the commit).
-    pub(super) fn ime_event(&mut self, ev: &Event) -> bool {
+    /// Handles a unit of `Event::Ime` (always consumed), and while a preedit shows, consumes
+    /// key presses and repeats (with their text) and `Text` (releases pass). The preedit is
+    /// drawn into the keyboard's terminal; a commit goes there as `ClientMsg::Text` through
+    /// `send_text` (typed input: it returns the terminal to the live screen and clears the
+    /// selection). While IME is not allowed, what the platform still sends is neither shown
+    /// nor typed. Nor is what it sends for a preedit shown in a terminal that has since lost
+    /// the keyboard (the composition ends there), up to the frame's output, which carries the
+    /// interrupt: winit delivers the end of a composition as a batch (an empty preedit, then
+    /// the commit).
+    pub(super) fn ime_event(&mut self, unit: &KeyUnit<'_>) -> bool {
+        let ev = unit.event;
         if matches!(ev, Event::Ime(_)) {
             if !self.ime_allowed() {
                 return true;

@@ -7,6 +7,11 @@ use egui::{Event, Pos2};
 use jetty_config::{Action, Chord, default_bindings, parse_chord};
 use jetty_protocol::TerminalId;
 
+/// Menu mode's step for `ev` alone: a unit with no text.
+fn menu_event(nav: &mut MenuNav, input: &MenuInput<'_>, ev: &Event) -> Option<MenuKey> {
+    super::menu_event(nav, input, &crate::key_units::KeyUnit::lone(ev))
+}
+
 fn term() -> TerminalId {
     TerminalId::from(1)
 }

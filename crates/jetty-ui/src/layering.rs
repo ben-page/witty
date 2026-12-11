@@ -1017,7 +1017,6 @@ const SHARED_FIELDS: &[&str] = &[
     "quitting",
     "render_changes",
     "scratch",
-    "tags",
     "windows",
 ];
 

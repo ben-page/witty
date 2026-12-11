@@ -5,21 +5,21 @@
 //! `ClientApp::menu`. It ends when the window loses focus or a dialog opens
 //! (`ClientApp::end_stale_mode`).
 
-use egui::Event;
 use jetty_protocol::{TabId, TerminalId};
 
 use super::ClientApp;
 use crate::command::{Command, PanelItem, WindowFacts, alone_in_tab, only_terminal};
 use crate::key_mode::KeyMode;
+use crate::key_units::KeyUnit;
 use crate::menus::mode::{MenuBarMode, MenuInput, MenuKey, MenuNav, MenuOn, menu_event};
 use crate::menus::tree::TOP_MENUS;
 use crate::menus::{menu_popup_id, path_entries};
 
 impl ClientApp {
-    /// Gives `ev` to menu mode first: `true` when it belongs to menu mode
-    /// (every key and `Text` event while the mode is on), and the caller
-    /// skips it. Runs the command an entry's letter picked.
-    pub(super) fn menu_mode_event(&mut self, ev: &Event) -> bool {
+    /// Gives `unit` to menu mode first: `true` when it belongs to menu mode
+    /// (every key, with its text, and `Text` while the mode is on), and the
+    /// caller skips it. Runs the command an entry's letter picked.
+    pub(super) fn menu_mode_event(&mut self, unit: &KeyUnit<'_>) -> bool {
         let on = self.mode.menu_mut().map(std::mem::take);
         let was_on = on.is_some();
         let mut nav = MenuNav::join(on, std::mem::take(&mut self.menu));
@@ -43,7 +43,7 @@ impl ClientApp {
                 alt_letters: self.settings.get().menus.alt_letters,
                 inside_menu: &inside,
             };
-            route_in_menu_mode(&mut nav, &input, std::slice::from_ref(ev))
+            route_in_menu_mode(&mut nav, &input, std::slice::from_ref(unit))
         };
         let (on, keys) = nav.split();
         self.menu = keys;
@@ -165,23 +165,24 @@ impl ClientApp {
     }
 }
 
-/// Routes `events` through menu mode: the commands picked, and how many
-/// events menu mode consumed (none of those reach a terminal).
+/// Routes `units` through menu mode: the commands picked, and how many
+/// events menu mode consumed (a press and its text are two; none of those
+/// reach a terminal).
 pub(super) fn route_in_menu_mode(
     nav: &mut MenuNav,
     input: &MenuInput<'_>,
-    events: &[Event],
+    units: &[KeyUnit<'_>],
 ) -> (Vec<Command>, usize) {
     let mut commands = Vec::new();
     let mut consumed = 0;
-    for ev in events {
-        match menu_event(nav, input, ev) {
+    for unit in units {
+        match menu_event(nav, input, unit) {
             None => {}
             Some(MenuKey::Run(c)) => {
                 commands.push(c);
-                consumed += 1;
+                consumed += unit.events();
             }
-            Some(MenuKey::Consumed | MenuKey::Left) => consumed += 1,
+            Some(MenuKey::Consumed | MenuKey::Left) => consumed += unit.events(),
         }
     }
     (commands, consumed)
@@ -191,7 +192,7 @@ pub(super) fn route_in_menu_mode(
 mod tests {
     use super::*;
     use crate::menus::tree::Entry;
-    use egui::{Key, Modifiers, Pos2};
+    use egui::{Event, Key, Modifiers, Pos2};
     use jetty_config::default_bindings;
 
     fn key(key: Key) -> Event {
@@ -217,7 +218,11 @@ mod tests {
         v
     }
 
+    /// Routes `events`, paired into units as the window pairs a frame's.
     fn route(nav: &mut MenuNav, events: &[Event]) -> (Vec<Command>, usize) {
+        let mut at = Vec::new();
+        crate::key_units::pair_keys(events, &[], &mut at);
+        let units: Vec<_> = at.iter().filter_map(|u| u.unit(events)).collect();
         let bindings = default_bindings();
         let outside = |_: Pos2| false;
         let input = MenuInput {
@@ -228,7 +233,7 @@ mod tests {
             alt_letters: false,
             inside_menu: &outside,
         };
-        route_in_menu_mode(nav, &input, events)
+        route_in_menu_mode(nav, &input, &units)
     }
 
     fn bar() -> MenuNav {
@@ -240,7 +245,8 @@ mod tests {
     #[test]
     fn menu_mode_swallows_every_key_and_text() {
         let mut nav = bar();
-        let events = [key(Key::X), text("x"), key(Key::Escape), text("\u{1b}")];
+        // (egui-winit sends no `Text` for Escape: its text is a control character.)
+        let events = [key(Key::X), text("x"), key(Key::Escape)];
         assert_eq!(route(&mut nav, &events), (Vec::new(), events.len()));
         assert_eq!(nav.mode, MenuBarMode::Off);
     }

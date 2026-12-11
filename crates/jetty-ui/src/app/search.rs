@@ -10,6 +10,7 @@ use jetty_render::SelRange;
 
 use super::ClientApp;
 use crate::key_mode::KeyMode;
+use crate::key_units::KeyUnit;
 use crate::paste_check::PasteKind;
 use crate::search::{BarInput, BarKey, SearchBar, SearchEdges};
 use crate::term_view::{TermView, range_cells};
@@ -34,9 +35,10 @@ impl ClientApp {
         self.enter_mode(KeyMode::Search(bar));
     }
 
-    /// Gives `ev` to the search bar: `true` while the bar is open (it takes
-    /// every event, so none reaches a terminal or a shortcut).
-    pub(super) fn search_event(&mut self, ev: &Event) -> bool {
+    /// Gives `unit` to the search bar: `true` while the bar is open (it takes
+    /// every unit, a press's text with it, so none reaches a terminal or a
+    /// shortcut).
+    pub(super) fn search_event(&mut self, unit: &KeyUnit<'_>) -> bool {
         let Some(bar) = self.mode.search_mut() else {
             return false;
         };
@@ -44,9 +46,9 @@ impl ClientApp {
             bindings: &self.bindings,
             edges: edges_of(self.mirror.term(bar.term)),
         };
-        let outcome = bar.key(ev, &input);
+        let outcome = bar.key(unit, &input);
         self.selection
-            .update_queued_paste(|paste| pending_paste_after(ev, paste));
+            .update_queued_paste(|paste| pending_paste_after(unit.event, paste));
         match outcome {
             BarKey::Consumed => {}
             BarKey::Send(msg) => self.send(msg),
@@ -57,13 +59,6 @@ impl ClientApp {
             BarKey::Copy => self.copy(),
         }
         true
-    }
-
-    /// Ends the frame for the search bar.
-    pub(super) fn finish_search_frame(&mut self) {
-        if let Some(bar) = self.mode.search_mut() {
-            bar.finish_frame();
-        }
     }
 
     /// Takes the answer to a search (and sends the wrap or the reveal it
@@ -239,9 +234,8 @@ mod tests {
             bindings: &bindings,
             edges: edges_of(None),
         };
-        bar.finish_frame();
         let BarKey::Send(ClientMsg::Search { request, .. }) =
-            bar.key(&Event::Text("x".into()), &input)
+            bar.key(&KeyUnit::lone(&Event::Text("x".into())), &input)
         else {
             panic!("typing searches");
         };
@@ -320,9 +314,8 @@ mod tests {
             edges: edges_of(Some(&v)),
         };
         let mut bar = SearchBar::new(t(1));
-        bar.finish_frame();
         let BarKey::Send(ClientMsg::Search { request: id, .. }) =
-            bar.key(&Event::Text("gh".into()), &input)
+            bar.key(&KeyUnit::lone(&Event::Text("gh".into())), &input)
         else {
             panic!("typing searches");
         };
@@ -387,8 +380,7 @@ mod tests {
                 edges: edges_of(Some(&v)),
             };
             let mut bar = SearchBar::new(t(1));
-            bar.finish_frame();
-            let BarKey::Send(m) = bar.key(&Event::Text("gh".into()), &input) else {
+            let BarKey::Send(m) = bar.key(&KeyUnit::lone(&Event::Text("gh".into())), &input) else {
                 panic!("typing searches");
             };
             let id = search_id(Some(m));
@@ -403,7 +395,7 @@ mod tests {
                     repeat: false,
                     modifiers: egui::Modifiers::NONE,
                 };
-                let BarKey::Send(m) = bar.key(&enter, &input) else {
+                let BarKey::Send(m) = bar.key(&KeyUnit::lone(&enter), &input) else {
                     panic!("Enter searches");
                 };
                 let id = search_id(Some(m));

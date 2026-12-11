@@ -4,12 +4,13 @@
 //! over its terminal's pane (an overlay: it never resizes the panes). The
 //! model is [`crate::select_mode`].
 
-use egui::{Event, Ui};
+use egui::Ui;
 use jetty_protocol::{ClientMsg, CursorShape, CursorView, Pos, TerminalId};
 
 use super::ClientApp;
 use super::search::pending_paste_after;
 use crate::key_mode::KeyMode;
+use crate::key_units::KeyUnit;
 use crate::select_mode::{MarkInput, MarkMode, MarkOutcome, MarkView, start_pos};
 use crate::selection::CopyTarget;
 use crate::term_view::TermView;
@@ -51,9 +52,11 @@ impl ClientApp {
         })
     }
 
-    /// Gives `ev` to select mode: `true` while the mode is on (it takes
-    /// every event, so none reaches a terminal or a shortcut).
-    pub(super) fn select_event(&mut self, ev: &Event) -> bool {
+    /// Gives `unit` to select mode: `true` while the mode is on (it takes
+    /// every unit, a press's text with it, so none reaches a terminal or a
+    /// shortcut).
+    pub(super) fn select_event(&mut self, unit: &KeyUnit<'_>) -> bool {
+        let ev = unit.event;
         let Some(mode) = self.mode.select_mut() else {
             return false;
         };

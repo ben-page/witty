@@ -12,16 +12,18 @@ use crate::command::{Command, CommandId};
 use crate::input::{PasteError, is_modifier};
 use crate::input_router::{ResizeKey, Routed, resize_key};
 use crate::key_mode::{InputOwner, KeyMode};
+use crate::key_units::{KeyUnit, pair_keys, tag_bare_texts};
 use crate::paste_check::{self, PasteCheck, PasteKind};
 
 impl ClientApp {
     /// Routes this frame's keyboard events by who owns the input
     /// ([`Self::input_owner`]): nothing reaches a terminal while a dialog
     /// owns it, the Overview overlay routes its own, and a keyboard mode
-    /// sees each event before the input method, shortcuts and the terminal
-    /// the keyboard drives (the scratch terminal when it has focus). The
-    /// search bar and select mode take every event; menu mode its keys;
-    /// resize mode its arrows, Enter and Escape.
+    /// sees each unit (a key press with its text, see [`pair_keys`]) before
+    /// the input method, shortcuts and the terminal the keyboard drives (the
+    /// scratch terminal when it has focus). Whoever takes a press takes its
+    /// text. The search bar and select mode take every unit; menu mode its
+    /// keys; resize mode its arrows, Enter and Escape.
     pub(super) fn handle_keys(&mut self) {
         // An interrupt `ime_output` did not send (a frame that returned before it)
         // must not outlive that frame.
@@ -51,16 +53,16 @@ impl ClientApp {
             | InputOwner::Nobody => {}
         }
         let events = std::mem::take(&mut self.events);
-        let tags = std::mem::take(&mut self.tags);
         let mut routed = Vec::new();
-        debug_assert_eq!(tags.len(), events.len(), "`tag_keys` tags every event");
-        for (i, ev) in events.iter().enumerate() {
-            // `tags` is `events`' (filled by `tag_keys`). A release build that broke that would go untagged, not
+        for i in 0..self.units.len() {
+            // `units` are `events`' (paired by `tag_keys`). A release build that broke that would skip the unit, not
             // panic.
-            let tag = tags.get(i).copied().flatten();
-            // A dialog opened by an earlier event of this frame takes the rest
+            let Some(unit) = self.units[i].unit(&events) else {
+                continue;
+            };
+            // A dialog opened by an earlier unit of this frame takes the rest
             // (its text field gets focus next frame); nothing reaches a terminal.
-            // So does the Overview opened by an earlier event.
+            // So does the Overview opened by an earlier unit.
             if matches!(
                 self.input_owner(),
                 InputOwner::Dialog | InputOwner::Overview
@@ -69,15 +71,15 @@ impl ClientApp {
             }
             // A release owed to the terminal is sent even when a mode takes
             // the event.
-            self.keys.flush_pending(ev, &mut routed);
-            self.keys.owed_release(ev, &self.key_tags, &mut routed);
+            self.keys
+                .owed_release(unit.event, &self.key_tags, &mut routed);
             self.dispatch(&mut routed);
-            if self.mode_event(ev) {
+            if self.mode_event(&unit) {
                 continue;
             }
             // The input method's events, and key presses and text while a
             // preedit shows (releases go on to the key router).
-            if self.ime_event(ev) {
+            if self.ime_event(&unit) {
                 continue;
             }
             // In resize mode the arrows, Enter and Escape are the mode's.
@@ -88,7 +90,7 @@ impl ClientApp {
                     pressed: true,
                     modifiers,
                     ..
-                } = ev
+                } = unit.event
             {
                 match resize_key(*key, *modifiers) {
                     ResizeKey::Nudge(dir, cells) => {
@@ -103,9 +105,8 @@ impl ClientApp {
                 }
             }
             self.keys.route(
-                ev,
-                tag,
-                &mut self.key_tags,
+                &unit,
+                &self.key_tags,
                 &self.bindings,
                 &self.profiles.bindings,
                 &mut routed,
@@ -119,23 +120,23 @@ impl ClientApp {
                 self.end_mode();
             }
             // Holding the chord that just closed the palette must not reopen it.
-            if matches!(ev, egui::Event::Key { repeat: true, .. }) {
+            if matches!(unit.event, egui::Event::Key { repeat: true, .. }) {
                 routed.retain(|r| !matches!(r, Routed::Action(Action::CommandPalette)));
             }
             self.dispatch(&mut routed);
         }
         self.keys.finish_frame(&mut self.key_tags, &mut routed);
         self.dispatch(&mut routed);
-        self.finish_search_frame();
         self.events = events;
-        self.tags = tags;
     }
 
-    /// Matches the key tap's new records to the frame's events (ADR-0033):
-    /// each event goes through the tagger once, here, before a dialog, the
-    /// Overview, the search bar, select mode, menu mode, the input method or
-    /// resize mode sees it, so a keypad press any of them takes still
-    /// consumes its record. `tags[i]` is `events[i]`'s tag.
+    /// Matches the key tap's new records to the frame's events (ADR-0033),
+    /// then pairs the events into units ([`pair_keys`]): each event goes
+    /// through the tagger once, here, before a dialog, the Overview, the
+    /// search bar, select mode, menu mode, the input method or resize mode
+    /// sees it, so a keypad press any of them takes still consumes its
+    /// record. `tags[i]` is `events[i]`'s tag; a unit carries its press's
+    /// tag, and a bare `Text`'s Keypad `*` record ([`tag_bare_texts`]).
     ///
     /// What it drains while the window lacks the keyboard, and in the first
     /// frame after a pass that lacked it, is dropped: the tap keeps its queue
@@ -152,31 +153,21 @@ impl ClientApp {
         for ev in &self.events {
             self.tags.push(self.key_tags.tag(ev));
         }
+        pair_keys(&self.events, &self.tags, &mut self.units);
+        tag_bare_texts(&self.events, &mut self.units, &mut self.key_tags);
     }
 
-    /// Gives `ev` to the keyboard mode first: `true` when the mode took it
+    /// Gives `unit` to the keyboard mode first: `true` when the mode took it
     /// and nothing else sees it. The open search bar and select mode take
-    /// every event; the press that closed the bar or left select mode (its
-    /// chord, say) types nothing: its `Text`, which follows, reaches the
-    /// router with the mode gone. Otherwise menu mode sees the event (its
-    /// keys while on; the Alt tap that enters it while off).
-    fn mode_event(&mut self, ev: &egui::Event) -> bool {
+    /// every unit; the press that closed the bar or left select mode (its
+    /// chord, say) types nothing, since its text is in its unit. Otherwise
+    /// menu mode sees the unit (its keys while on; the Alt tap that enters
+    /// it while off).
+    fn mode_event(&mut self, unit: &KeyUnit<'_>) -> bool {
         match self.mode {
-            KeyMode::Search(_) => {
-                self.search_event(ev);
-                if self.mode.search().is_none() {
-                    self.keys.swallow_text_of(ev);
-                }
-                true
-            }
-            KeyMode::Select(_) => {
-                self.select_event(ev);
-                if self.mode.select().is_none() {
-                    self.keys.swallow_text_of(ev);
-                }
-                true
-            }
-            KeyMode::Normal | KeyMode::Menu(_) | KeyMode::Resize(_) => self.menu_mode_event(ev),
+            KeyMode::Search(_) => self.search_event(unit),
+            KeyMode::Select(_) => self.select_event(unit),
+            KeyMode::Normal | KeyMode::Menu(_) | KeyMode::Resize(_) => self.menu_mode_event(unit),
         }
     }
 

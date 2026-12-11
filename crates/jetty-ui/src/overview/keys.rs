@@ -19,21 +19,17 @@ use super::model::{GroupBy, Place, Row, select_next};
 use super::overlay::{Effect, Focus, OverviewState, SHOW_FILTERS, ToolbarItem};
 use crate::input::is_modifier;
 use crate::input_router::Routed;
-use crate::key_tags::{KeyTagger, KeypadTag};
+use crate::key_tags::KeyTagger;
+use crate::key_units::KeyUnit;
 use crate::shortcuts::match_action;
 
 impl OverviewState {
-    /// Handles one input event; `tag` is the key tagger's for it (a keypad
-    /// press typed into the preview goes as its keypad key) and `tagger` the
-    /// tagger itself (the platform's modifiers, Keypad `*`). Call
-    /// [`finish_keys`](Self::finish_keys) after the frame's last event.
-    pub(crate) fn key(
-        &mut self,
-        ev: &Event,
-        tag: Option<KeypadTag>,
-        tagger: &mut KeyTagger,
-        has_workspace: bool,
-    ) {
+    /// Handles one unit of input (a key press with its text, its keypad
+    /// tags: a keypad press typed into the preview goes as its keypad key);
+    /// `tagger` gives the platform's modifiers. Call
+    /// [`finish_keys`](Self::finish_keys) after the frame's last unit.
+    pub(crate) fn key(&mut self, unit: &KeyUnit<'_>, tagger: &KeyTagger, has_workspace: bool) {
+        let ev = unit.event;
         if matches!(
             ev,
             Event::Key { pressed: true, .. } | Event::Text(_) | Event::Paste(_)
@@ -42,10 +38,9 @@ impl OverviewState {
             // hold on the rows.
             self.release_rows();
         }
-        // The key router's order: a press waiting for its text, then a
-        // release owed to the preview, whatever the focus is now.
+        // The key router's order: a release owed to the preview, whatever
+        // the focus is now.
         let mut routed = Vec::new();
-        self.keys.flush_pending(ev, &mut routed);
         self.keys.owed_release(ev, tagger, &mut routed);
         self.preview_routed(routed);
         if let Event::Key {
@@ -68,7 +63,7 @@ impl OverviewState {
         if self.focus == Focus::Preview {
             let mut routed = Vec::new();
             self.keys
-                .route(ev, tag, tagger, &self.exempt, &[], &mut routed);
+                .route(unit, tagger, &self.exempt, &[], &mut routed);
             self.preview_routed(routed);
             return;
         }
@@ -78,11 +73,7 @@ impl OverviewState {
             return;
         }
         if let Event::Text(text) = ev {
-            if self.searching() {
-                let mut query = self.list.query.clone();
-                query.extend(text.chars().filter(|c| !c.is_control()));
-                self.set_query(query);
-            }
+            self.type_text(text);
             return;
         }
         let Event::Key {
@@ -95,8 +86,9 @@ impl OverviewState {
         else {
             return;
         };
-        if match_action(&self.exempt, *key, *physical_key, *modifiers) == Some(Action::OpenOverview)
-        {
+        let closes = match_action(&self.exempt, *key, *physical_key, *modifiers)
+            == Some(Action::OpenOverview);
+        if closes {
             self.effects.push(Effect::RunAction(Action::OpenOverview));
         } else if self.menu.is_some() {
             self.menu_key(*key, has_workspace);
@@ -109,6 +101,21 @@ impl OverviewState {
             self.toolbar_key(*key, *modifiers);
         } else {
             self.list_key(*key, *modifiers, has_workspace);
+        }
+        // The press's text, after the press (the Overview's chord closes the
+        // overlay: its text goes with it).
+        if !closes && let Some(text) = unit.text {
+            self.type_text(text);
+        }
+    }
+
+    /// Text typed outside the preview: it edits the search while the keys
+    /// are in the search box.
+    fn type_text(&mut self, text: &str) {
+        if self.searching() {
+            let mut query = self.list.query.clone();
+            query.extend(text.chars().filter(|c| !c.is_control()));
+            self.set_query(query);
         }
     }
 
@@ -161,8 +168,8 @@ impl OverviewState {
         }
     }
 
-    /// Sends the preview's key press still waiting for its text, at the end
-    /// of the frame.
+    /// Ends the frame for the preview: the releases of its Keypad `*`
+    /// presses.
     pub(crate) fn finish_keys(&mut self, tagger: &mut KeyTagger) {
         let mut routed = Vec::new();
         self.keys.finish_frame(tagger, &mut routed);

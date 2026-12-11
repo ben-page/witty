@@ -7,8 +7,8 @@
 //! older text from the viewport's last cell; Enter moves to the next older
 //! match and Shift+Enter to the next newer one, from the current match. A
 //! search that finds nothing wraps once from the edge of the text. Every
-//! key, `Text` and `Paste` event goes to the bar while it is open: none
-//! reaches a terminal.
+//! key press (with its text), `Text` and `Paste` event goes to the bar while
+//! it is open: none reaches a terminal.
 
 use egui::{Event, Key, Modifiers};
 use jetty_config::{Action, Chord};
@@ -16,6 +16,8 @@ use jetty_protocol::{
     ClientMsg, Direction, MAX_SEARCH_PATTERN, PatternKind, Pos, PosRange, SearchOutcome,
     SearchQuery, TerminalId, WireText,
 };
+
+use crate::key_units::KeyUnit;
 
 /// Where searches start and wrap, from the terminal's view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -159,8 +161,6 @@ pub struct SearchBar {
     visible_in_flight: Option<VisibleInFlight>,
     /// Bumped whenever the query or the regex flag changes.
     generation: u32,
-    /// Drop the next `Text`: it belongs to a chord the bar used.
-    suppress_text: bool,
 }
 
 /// The request ids, which outlive each bar: a reopened bar never takes an
@@ -188,8 +188,7 @@ impl SearchSlot {
 }
 
 impl SearchBar {
-    /// An empty bar for `term`. The `Text` of the chord that opened it, if
-    /// one follows in the same frame, is dropped.
+    /// An empty bar for `term`.
     #[must_use]
     pub fn new(term: TerminalId) -> Self {
         Self {
@@ -204,57 +203,47 @@ impl SearchBar {
             visible_sent: None,
             visible_in_flight: None,
             generation: 0,
-            suppress_text: true,
         }
     }
 
-    /// Reads one input event. Text and pasted text append to the query and
-    /// search toward older text from the viewport's last cell; Backspace
-    /// deletes; Enter searches toward older text from the current match,
-    /// Shift+Enter toward newer; Alt+R toggles regex and searches again;
-    /// the paste chord asks for the clipboard; the copy chord copies the
-    /// window's selection; Esc or the find chord closes. Every other event
-    /// is consumed. Text that would take the query past
+    /// Reads one unit of input (a key press with its text). Text, a key's
+    /// text and pasted text append to the query and search toward older
+    /// text from the viewport's last cell; Backspace deletes; Enter searches
+    /// toward older text from the current match, Shift+Enter toward newer;
+    /// Alt+R toggles regex and searches again; the paste chord asks for the
+    /// clipboard; the copy chord copies the window's selection; Esc or the
+    /// find chord closes. A key the bar uses, or a chord, types nothing.
+    /// Every other unit is consumed. Text that would take the query past
     /// `MAX_SEARCH_PATTERN` bytes is not added.
-    pub fn key(&mut self, ev: &Event, input: &BarInput<'_>) -> BarKey {
-        match ev {
-            Event::Text(text) => {
-                if std::mem::take(&mut self.suppress_text) {
-                    BarKey::Consumed
-                } else {
-                    self.append(text, &input.edges)
-                }
-            }
-            Event::Paste(text) => self.append(text, &input.edges),
+    pub(crate) fn key(&mut self, unit: &KeyUnit<'_>, input: &BarInput<'_>) -> BarKey {
+        match unit.event {
+            Event::Text(text) | Event::Paste(text) => self.append(text, &input.edges),
             Event::Key {
                 key,
                 physical_key,
                 pressed: true,
                 modifiers,
                 ..
-            } => self.press(*key, *physical_key, *modifiers, input),
+            } => self.press(*key, *physical_key, *modifiers, unit.text, input),
             _ => BarKey::Consumed,
         }
     }
 
-    /// A key press: the bar's own keys, the paste, copy or find chord, or
-    /// nothing.
+    /// A key press and its text: the bar's own keys, the paste, copy or find
+    /// chord, or typing.
     fn press(
         &mut self,
         key: Key,
         physical: Option<Key>,
         mods: Modifiers,
+        text: Option<&str>,
         input: &BarInput<'_>,
     ) -> BarKey {
         if is_paste(key, physical, mods, input.bindings) {
-            self.suppress_text = true;
             return BarKey::Paste;
         }
         match crate::shortcuts::match_action(input.bindings, key, physical, mods) {
-            Some(Action::Copy) => {
-                self.suppress_text = true;
-                return BarKey::Copy;
-            }
+            Some(Action::Copy) => return BarKey::Copy,
             Some(Action::Find) => return BarKey::Close,
             _ => {}
         }
@@ -277,15 +266,14 @@ impl SearchBar {
                 }
             }
             Key::R if mods.alt && !mods.ctrl && !mods.shift => {
-                self.suppress_text = true;
                 self.regex = !self.regex;
                 self.query_changed(&input.edges)
             }
-            _ => {
-                // A chord types nothing, even where the platform sends text.
-                self.suppress_text = chord;
-                BarKey::Consumed
-            }
+            // A chord types nothing, even where the platform sends text.
+            _ => match text {
+                Some(text) if !chord => self.append(text, &input.edges),
+                _ => BarKey::Consumed,
+            },
         }
     }
 
@@ -516,11 +504,6 @@ impl SearchBar {
     pub fn rows_changed(&mut self) {
         self.visible_sent = None;
     }
-
-    /// Ends the frame: a `Text` after this belongs to no chord the bar used.
-    pub fn finish_frame(&mut self) {
-        self.suppress_text = false;
-    }
 }
 
 /// Whether a key press is a paste chord, Paste Raw's too (or Shift+Insert, which pastes
@@ -577,21 +560,27 @@ mod tests {
         Event::Text(s.to_owned())
     }
 
-    /// A bar past the frame it opened in.
     fn bar() -> SearchBar {
-        let mut b = SearchBar::new(t());
-        b.finish_frame();
-        b
+        SearchBar::new(t())
     }
 
     fn send(b: &mut SearchBar, ev: &Event) -> BarKey {
-        send_at(b, ev, edges())
+        send_at(b, &KeyUnit::lone(ev), edges())
     }
 
-    fn send_at(b: &mut SearchBar, ev: &Event, edges: SearchEdges) -> BarKey {
+    /// The press `ev` with the text it typed, as one unit.
+    fn send_typed(b: &mut SearchBar, ev: &Event, text: &str) -> BarKey {
+        let unit = KeyUnit {
+            text: Some(text),
+            ..KeyUnit::lone(ev)
+        };
+        send_at(b, &unit, edges())
+    }
+
+    fn send_at(b: &mut SearchBar, unit: &KeyUnit<'_>, edges: SearchEdges) -> BarKey {
         let bindings = jetty_config::default_bindings();
         b.key(
-            ev,
+            unit,
             &BarInput {
                 bindings: &bindings,
                 edges,
@@ -630,7 +619,6 @@ mod tests {
         let rows = [p(19, 0), p(20, 0)];
         let mut slot = SearchSlot::default();
         let mut first = slot.open(t());
-        first.finish_frame();
         let old = type_query(&mut first, "x");
         let Some(ClientMsg::SearchVisible { request: old_v, .. }) = first.visible_request(&rows, 5)
         else {
@@ -639,7 +627,6 @@ mod tests {
         // Esc, then Ctrl+Shift+F again on the same terminal.
         slot.close(&first);
         let mut bar = slot.open(t());
-        bar.finish_frame();
         let new = type_query(&mut bar, "y");
         assert!(new != old && new != old_v, "ids are not reused");
         assert_eq!(bar.on_result(old, SearchOutcome::NotFound, &edges()), None);
@@ -662,7 +649,6 @@ mod tests {
         // window's `open_search`.)
         slot.close(&bar);
         let mut other = slot.open(TerminalId::from(9));
-        other.finish_frame();
         let BarKey::Send(ClientMsg::Search { request: z, .. }) = send(&mut other, &text("z"))
         else {
             panic!("expected a search");
@@ -746,7 +732,7 @@ mod tests {
             ..edges()
         };
         let mut b = bar();
-        let (id, _) = searched(send_at(&mut b, &text("q"), live));
+        let (id, _) = searched(send_at(&mut b, &KeyUnit::lone(&text("q")), live));
         assert_eq!(b.on_result(id, SearchOutcome::NotFound, &live), None);
         assert_eq!(b.status, SearchStatus::NotFound);
 
@@ -772,7 +758,6 @@ mod tests {
     fn bad_pattern_says_invalid() {
         let mut b = bar();
         send(&mut b, &press(Key::R, Modifiers::ALT));
-        b.finish_frame();
         let id = type_query(&mut b, "(");
         b.visible.push(r(19, 0, 0));
         assert_eq!(
@@ -858,7 +843,6 @@ mod tests {
         ];
         for ev in &keys {
             assert_eq!(send(&mut b, ev), BarKey::Consumed, "{ev:?}");
-            b.finish_frame();
         }
         assert_eq!(b.query, "");
 
@@ -870,25 +854,31 @@ mod tests {
 
         // The paste chord asks for the clipboard; its own text is dropped.
         assert_eq!(
-            send(&mut b, &press(Key::V, Modifiers::CTRL | Modifiers::SHIFT)),
+            send_typed(
+                &mut b,
+                &press(Key::V, Modifiers::CTRL | Modifiers::SHIFT),
+                "V"
+            ),
             BarKey::Paste
         );
-        assert_eq!(send(&mut b, &text("V")), BarKey::Consumed);
         assert_eq!(b.query, "ls -la");
-        b.finish_frame();
 
         // A Ctrl chord's text never lands in the query either.
         assert_eq!(
-            send(&mut b, &press(Key::C, Modifiers::CTRL)),
+            send_typed(&mut b, &press(Key::C, Modifiers::CTRL), "c"),
             BarKey::Consumed
         );
-        assert_eq!(send(&mut b, &text("c")), BarKey::Consumed);
         assert_eq!(b.query, "ls -la");
 
-        // The text of the chord that opened the bar is dropped too.
+        // A plain key's text is typed.
+        let (_, q) = searched(send_typed(&mut b, &press(Key::X, Modifiers::NONE), "x"));
+        assert_eq!(q.pattern, "ls -lax");
+
+        // A new bar types the first text it gets: the text of the chord that
+        // opened it went with that chord's unit, before the bar opened.
         let mut fresh = SearchBar::new(t());
-        assert_eq!(send(&mut fresh, &text("F")), BarKey::Consumed);
-        assert_eq!(fresh.query, "");
+        let (_, q) = searched(send(&mut fresh, &text("*")));
+        assert_eq!(q.pattern, "*");
 
         assert_eq!(
             send(&mut b, &press(Key::Escape, Modifiers::NONE)),
@@ -901,10 +891,11 @@ mod tests {
         let mut b = bar();
         type_query(&mut b, "x");
         let ctrl_shift = Modifiers::CTRL | Modifiers::SHIFT;
-        assert_eq!(send(&mut b, &press(Key::C, ctrl_shift)), BarKey::Copy);
-        assert_eq!(send(&mut b, &text("C")), BarKey::Consumed);
+        assert_eq!(
+            send_typed(&mut b, &press(Key::C, ctrl_shift), "C"),
+            BarKey::Copy
+        );
         assert_eq!(b.query, "x", "the copy chord types nothing");
-        b.finish_frame();
         assert_eq!(send(&mut b, &press(Key::F, ctrl_shift)), BarKey::Close);
     }
 
@@ -935,17 +926,14 @@ mod tests {
         assert!(b.regex);
         send(&mut b, &press(Key::R, Modifiers::ALT));
         assert!(!b.regex);
-        b.finish_frame();
 
         let (_, q) = searched(send(&mut b, &text("a.b")));
         assert_eq!(q.kind, PatternKind::Literal);
-        let (_, q) = searched(send(&mut b, &press(Key::R, Modifiers::ALT)));
+        // The platform's text for Alt+R is not typed.
+        let (_, q) = searched(send_typed(&mut b, &press(Key::R, Modifiers::ALT), "r"));
         assert_eq!((q.kind, q.from), (PatternKind::Regex, edges().start));
         assert!(b.regex);
-        // The platform's text for Alt+R is not typed.
-        assert_eq!(send(&mut b, &text("r")), BarKey::Consumed);
         assert_eq!(b.query, "a.b");
-        b.finish_frame();
         let (_, q) = searched(send(&mut b, &press(Key::R, Modifiers::ALT)));
         assert_eq!(q.kind, PatternKind::Literal);
     }

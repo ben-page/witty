@@ -130,7 +130,16 @@ fn row_of(s: &OverviewState, id: u64) -> usize {
 
 /// One event in a frame of its own.
 fn press(s: &mut OverviewState, ev: &Event) {
-    s.key(ev, None, &mut KeyTagger::default(), true);
+    frame(s, std::slice::from_ref(ev));
+}
+
+/// One frame of `events`, paired into units as the window pairs them.
+fn frame(s: &mut OverviewState, events: &[Event]) {
+    let mut units = Vec::new();
+    crate::key_units::pair_keys(events, &[], &mut units);
+    for unit in units.iter().filter_map(|u| u.unit(events)) {
+        s.key(&unit, &KeyTagger::default(), true);
+    }
     s.finish_keys(&mut KeyTagger::default());
 }
 
@@ -288,19 +297,10 @@ fn a_preview_key_goes_with_its_text_and_owes_its_release() {
         modifiers: Modifiers::NONE,
     };
     // One frame: the press and the text it typed are one key event.
-    s.key(
-        &key(Key::A, Modifiers::NONE),
-        None,
-        &mut KeyTagger::default(),
-        true,
+    frame(
+        &mut s,
+        &[key(Key::A, Modifiers::NONE), Event::Text("a".into())],
     );
-    s.key(
-        &Event::Text("a".into()),
-        None,
-        &mut KeyTagger::default(),
-        true,
-    );
-    s.finish_keys(&mut KeyTagger::default());
     let a = key_event(Key::A, None, Modifiers::NONE, KeyKind::Press, "a").expect("event");
     assert_eq!(s.take_effects(), vec![send_key(3, a)]);
     assert_eq!(s.typed, Some(t(3)));
@@ -1253,19 +1253,10 @@ fn typing_in_search_edits_the_query_and_sends_nothing() {
     press(&mut s, &ctrl_f());
     assert_eq!((s.focus, s.toolbar), (Focus::Toolbar, ToolbarItem::Search));
     // A printable key's press is ignored: its text carries the character.
-    s.key(
-        &key(Key::C, Modifiers::NONE),
-        None,
-        &mut KeyTagger::default(),
-        true,
+    frame(
+        &mut s,
+        &[key(Key::C, Modifiers::NONE), Event::Text("cla".into())],
     );
-    s.key(
-        &Event::Text("cla".into()),
-        None,
-        &mut KeyTagger::default(),
-        true,
-    );
-    s.finish_keys(&mut KeyTagger::default());
     // Control characters are dropped.
     press(&mut s, &Event::Text("\u{7f}\t".into()));
     press(&mut s, &key(Key::Backspace, Modifiers::NONE));

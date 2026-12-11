@@ -452,6 +452,7 @@ impl ClientApp {
             events: Vec::new(),
             key_tags: crate::key_tags::KeyTagger::default(),
             tags: Vec::new(),
+            units: Vec::new(),
             key_focus_lost: false,
             other_key_tap: Box::new(jetty_platform::NoKeyTap),
             keys: crate::input_router::KeyRouter::default(),

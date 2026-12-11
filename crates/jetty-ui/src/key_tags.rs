@@ -8,7 +8,7 @@
 //! predicts goes on untagged.
 //!
 //! Keypad `*` has no egui key: egui reports it as `Text("*")` only. [`KeyTagger::tag_text`] matches its record to a
-//! `Text` the key router would send as bare text, makes the same text a repeat while the key is held, and
+//! bare `Text` (one no key press took), makes the same text a repeat while the key is held, and
 //! [`KeyTagger::take_releases`] hands out its release record (paired with its press by code).
 
 use egui::{Event, Key};
@@ -177,15 +177,16 @@ impl KeyTagger {
         Some(tag)
     }
 
-    /// What `text` is when the key router would send it as bare text (no key press behind it): a press of the
-    /// oldest pending text-only record that types it, which is consumed; else, while such a key is held (its press
-    /// matched, its release record not drained before this frame), a repeat; else `None`, and it stays text. A
-    /// press takes the key's release still due in this frame, drained before it, as `release_first`.
+    /// What `text` is when it is a bare text unit (no key press behind it, see
+    /// [`crate::key_units::pair_keys`]): a press of the oldest pending text-only record that types it, which is
+    /// consumed; else, while such a key is held (its press matched, its release record not drained before this
+    /// frame), a repeat; else `None`, and it stays text. A press takes the key's release still due in this frame,
+    /// drained before it, as `release_first`.
     ///
-    /// When a mode takes the `*` text before the router (the search bar, a preedit, menu mode, the Overview's list
-    /// search), its record is not consumed: it stays pending up to the age limit and may tag one later bare
-    /// `Text("*")`. Only Keypad `*` itself, a Compose result or synthetic input make one; a main-row press is never
-    /// tagged, since Shift+8's text pairs with its press.
+    /// The app asks once for each bare text unit, before any mode sees it, so a `*` a mode takes (the search bar, a
+    /// preedit, menu mode, the Overview's list search) still uses up its record. Only Keypad `*` itself, a Compose
+    /// result or synthetic input make a bare text; a main-row press is never tagged, since Shift+8's text pairs
+    /// with its press.
     pub(crate) fn tag_text(&mut self, text: &str) -> Option<TextKeypad> {
         let types = |k: KeypadKey| keypad_text(k) == Some(text);
         if let Some(i) = self.pending.iter().position(|p| types(p.record.key)) {

@@ -5,6 +5,7 @@ use egui::{Event, Key, Modifiers, Pos2};
 use jetty_config::{Action, Chord};
 
 use super::{MenuKey, MenuNav, key_char, menu_key};
+use crate::key_units::KeyUnit;
 use crate::menus::tree::{Entry, TopMenu};
 
 /// Detects a lone Alt tap: Alt pressed then released with no other key,
@@ -114,15 +115,21 @@ pub struct MenuInput<'a> {
     pub inside_menu: &'a dyn Fn(Pos2) -> bool,
 }
 
-/// One input event, seen before anything else routes it. `None`: not menu
-/// mode's, route it as usual. `Some`: menu mode used it (every key and
-/// `Text` while the mode is on, and the ones that enter it).
+/// One unit of input (a key press with its text), seen before anything else
+/// routes it. `None`: not menu mode's, route it as usual. `Some`: menu mode
+/// used it (every key and `Text` while the mode is on, and the ones that
+/// enter it), a press's text with it.
 ///
 /// Enters on a lone Alt tap (with `alt_tap`) or Alt+letter (with
 /// `alt_letters`); the leader chord enters through the normal shortcut
 /// path. Leaves on the leader chord or an Alt tap while on, on focus loss,
 /// and on a pointer press outside the open menus.
-pub fn menu_event(nav: &mut MenuNav, input: &MenuInput<'_>, ev: &Event) -> Option<MenuKey> {
+pub(crate) fn menu_event(
+    nav: &mut MenuNav,
+    input: &MenuInput<'_>,
+    unit: &KeyUnit<'_>,
+) -> Option<MenuKey> {
+    let ev = unit.event;
     let tap = nav.tap.feed(ev);
     match ev {
         Event::WindowFocused(false) => {
@@ -180,7 +187,7 @@ pub fn menu_event(nav: &mut MenuNav, input: &MenuInput<'_>, ev: &Event) -> Optio
             } else {
                 menu_key(nav, input.tops, input.open_entries, *key, *modifiers)
             };
-            nav.swallow = !nav.is_on();
+            nav.drop_repeats = !nav.is_on();
             Some(out)
         }
         Event::Key { .. } | Event::Text(_) | Event::Ime(_) => Some(MenuKey::Consumed),
@@ -188,13 +195,13 @@ pub fn menu_event(nav: &mut MenuNav, input: &MenuInput<'_>, ev: &Event) -> Optio
     }
 }
 
-/// An event while menu mode is off: swallows what the key that ended the
-/// mode still produces, and opens a menu on Alt+letter (`alt_letters`).
+/// An event while menu mode is off: drops the repeats of the key that ended
+/// the mode, and opens a menu on Alt+letter (`alt_letters`).
 fn off_event(nav: &mut MenuNav, input: &MenuInput<'_>, ev: &Event) -> Option<MenuKey> {
-    if nav.swallow {
+    if nav.drop_repeats {
         match ev {
-            Event::Text(_) | Event::Key { repeat: true, .. } => return Some(MenuKey::Consumed),
-            Event::Key { pressed: true, .. } => nav.swallow = false,
+            Event::Key { repeat: true, .. } => return Some(MenuKey::Consumed),
+            Event::Key { pressed: true, .. } => nav.drop_repeats = false,
             _ => {}
         }
     }
