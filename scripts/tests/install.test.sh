@@ -40,7 +40,8 @@ t_installs_every_binary_locked_from_the_repo() {
   sandbox a; out="$(run)"; rc=$?
   want="install --locked --path $HERE/apps/client
 install --locked --path $HERE/apps/server
-install --locked --path $HERE/apps/tray"
+install --locked --path $HERE/apps/tray
+install --locked --path $HERE/apps/keeper"
   got="$(cat "$D/cargo.log" 2>&1)"
   [ $rc -eq 0 ] && [ "$got" = "$want" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$got out=$out"
 }
@@ -68,7 +69,8 @@ t_uninstall_removes_binaries_and_desktop_files() {
   sandbox f; run >/dev/null; : >"$D/cargo.log"; out="$(run --uninstall)"; rc=$?
   want="uninstall jetty-client-app
 uninstall jetty-server-app
-uninstall jetty-tray-app"
+uninstall jetty-tray-app
+uninstall jetty-keeper-app"
   got="$(cat "$D/cargo.log")"; left="$(find "$D/data" -name 'jetty*')"
   [ $rc -eq 0 ] && [ "$got" = "$want" ] && [ -z "$left" ] \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$got left=$left out=$out"

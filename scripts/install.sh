@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs Jetty for the current user (no root): every binary with `cargo install --locked` from this checkout
-# (`jetty`, `jetty-server`, `jetty-tray`; the server starts `jetty-tray` from its own directory), then the desktop
-# entry and icons (scripts/install-desktop.sh). Run it again after pulling to upgrade.
+# (`jetty`, `jetty-server`, `jetty-tray`, `jetty-keeper`; the server starts `jetty-tray` from its own directory),
+# then the desktop entry and icons (scripts/install-desktop.sh). Run it again after pulling to upgrade.
 # `--uninstall` removes the binaries and the desktop files. A running server keeps its old build until restarted.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -10,6 +10,7 @@ apps() {
   echo "client jetty-client-app"
   echo "server jetty-server-app"
   echo "tray jetty-tray-app"
+  echo "keeper jetty-keeper-app"
 }
 # Sourced (by scripts/check.sh and scripts/bench-common.sh), this file only defines `apps`.
 [[ "${BASH_SOURCE[0]}" != "$0" ]] && return 0

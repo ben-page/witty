@@ -65,6 +65,7 @@ apps/
   server/      # thin main: parse args, build adapters, run server
   client/      # thin main: parse args, build adapters, run UI
   tray/        # thin main of the tray helper (binary jetty-tray; the name is part of the server's contract, ADR-0021)
+  keeper/      # jetty-keeper (Linux): starts every server, holds each terminal's PTY master copy, reaps orphans, restarts a crashed server (ADR-0037); its table and role rules are a pure lib
 tools/         # dev binaries (benchmarks, latency probe); composition roots like apps/*, never shipped
 tests/         # cross-crate end-to-end tests (spawn real server + headless client)
 ```

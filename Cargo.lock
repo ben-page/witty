@@ -1781,6 +1781,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "jetty-keeper-app"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "jetty-platform",
+ "jetty-protocol",
+ "signal-hook",
+ "tempfile",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "jetty-latency-probe"
 version = "0.1.0"
 dependencies = [

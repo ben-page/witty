@@ -41,15 +41,15 @@ t_each_app_is_checked_alone() {
   per_app="$(grep -c -e '^clippy .*-p jetty-' <<<"$host")"
   multi="$(grep -c -e '^clippy .*-p .* -p ' <<<"$host")"
   one_each=1
-  for pkg in jetty-client-app jetty-server-app jetty-tray-app; do
+  for pkg in jetty-client-app jetty-server-app jetty-tray-app jetty-keeper-app; do
     [ "$(grep -c -e "^clippy --locked -p $pkg -- -D warnings$" "$D/cargo.log")" -eq 1 ] || one_each=0
   done
-  [ $rc -eq 0 ] && [ "$per_app" -eq 3 ] && [ "$multi" -eq 0 ] && [ $one_each -eq 1 ] \
+  [ $rc -eq 0 ] && [ "$per_app" -eq 4 ] && [ "$multi" -eq 0 ] && [ $one_each -eq 1 ] \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc per_app=$per_app multi=$multi log=$(cat "$D/cargo.log") out=$out"
 }
-t_a_fourth_app_is_checked_without_editing_check_sh() {
+t_another_app_is_checked_without_editing_check_sh() {
   sandbox c
-  sed -i 's|^  echo "tray jetty-tray-app"$|&\n  echo "extra jetty-extra-app"|' "$D/tree/scripts/install.sh"
+  sed -i 's|^  echo "keeper jetty-keeper-app"$|&\n  echo "extra jetty-extra-app"|' "$D/tree/scripts/install.sh"
   out="$(run)"; rc=$?
   [ $rc -eq 0 ] && grep -q -e '^clippy --locked -p jetty-extra-app -- -D warnings$' "$D/cargo.log" \
     && cmp -s "$HERE/scripts/check.sh" "$D/tree/scripts/check.sh" \
@@ -75,6 +75,12 @@ t_an_app_that_links_a_pty_library_fails() {
 t_the_tray_app_may_not_link_a_pty_library_either() {
   sandbox g; out="$(CARGO_TREE_OUT=portable-pty run)"; rc=$?
   [ $rc -ne 0 ] && grep -q -e '^tree --locked -p jetty-tray-app' "$D/cargo.log" \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
+}
+t_the_keeper_app_may_not_link_a_pty_library_either() {
+  sandbox k; out="$(CARGO_TREE_OUT=portable-pty run)"; rc=$?
+  [ $rc -ne 0 ] && grep -q -e '^tree --locked -p jetty-keeper-app' "$D/cargo.log" \
+    && ! grep -q -e '^tree --locked -p jetty-server-app' "$D/cargo.log" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
 }
 t_apps_whose_tree_names_other_crates_pass() {

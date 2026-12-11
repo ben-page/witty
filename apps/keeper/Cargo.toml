@@ -1,0 +1,31 @@
+[package]
+name = "jetty-keeper-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "jetty-keeper"
+path = "src/main.rs"
+
+# No `jetty-platform` feature `pty`: the keeper holds PTY masters but never reads, writes or sizes one, and the gate
+# refuses a shipped app other than the server that links `portable-pty`.
+[dependencies]
+jetty-platform.workspace = true
+jetty-protocol.workspace = true
+anyhow.workspace = true
+crossbeam-channel.workspace = true
+signal-hook.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
