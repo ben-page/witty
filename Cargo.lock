@@ -1934,6 +1934,7 @@ dependencies = [
  "jetty-protocol",
  "jetty-pty",
  "jetty-server",
+ "jetty-server-app",
  "jetty-term",
  "signal-hook",
  "tempfile",

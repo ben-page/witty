@@ -30,7 +30,10 @@ use crate::{ServerConfig, ServerError};
 /// [`ServerError::Thread`] if the accept or router thread cannot start;
 /// [`ServerError::RouterPanicked`] if the router panics with no terminal to
 /// blame (a panic blamed on a terminal ends only that terminal); everything
-/// is ended first, as on `shutdown`.
+/// is ended first, as on `shutdown`. When a keeper keeps the terminals
+/// ([`TerminalKeeper::keeps`](crate::TerminalKeeper::keeps)), such a panic
+/// ends none: [`ServerError::TerminalsLeftToKeeper`], and the caller exits at
+/// once.
 pub fn run(listener: Listener, cfg: ServerConfig) -> Result<(), ServerError> {
     run_with_shutdown(listener, cfg, crossbeam_channel::never())
 }
@@ -95,6 +98,7 @@ fn run_inner(
             // Ended after a panic no terminal could be blamed for, or a
             // panic escaped the router's own containment.
             Ok(RouterEnd::Panicked) | Err(_) => Err(ServerError::RouterPanicked),
+            Ok(RouterEnd::LeftToKeeper) => Err(ServerError::TerminalsLeftToKeeper),
         })
 }
 

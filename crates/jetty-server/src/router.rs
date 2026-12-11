@@ -116,6 +116,11 @@ pub(crate) enum RouterEnd {
     Clean,
     /// A panic no terminal could be blamed for ended everything.
     Panicked,
+    /// A panic no terminal could be blamed for, with a keeper that keeps the
+    /// terminals: every terminal was left to it, unended, as after a crash
+    /// (see `panics`). The process exits at once, without dropping anything
+    /// more, so the keeper restarts the server.
+    LeftToKeeper,
 }
 
 /// What a loop turn of the router came to.
@@ -161,6 +166,9 @@ pub(crate) struct Router {
     /// Everything is ending (Quit All, a shutdown, a panic): an empty window
     /// no longer keeps the server (`keeping_alive`).
     ending: bool,
+    /// After a panic no terminal could be blamed for, every terminal was
+    /// left to the keeper (`panics`): the exit closes and saves nothing.
+    left_to_keeper: bool,
     rx: Receiver<RouterMsg>,
     /// A message here ends everything (`SIGTERM`); replaced by `never()`
     /// once its sender is gone.
@@ -249,6 +257,7 @@ impl Router {
             connections: Connections::new(cfg.intervals.close_grace),
             overview: Overview::default(),
             ending: false,
+            left_to_keeper: false,
             rx,
             shutdown,
             live: cfg.live,
@@ -279,7 +288,9 @@ impl Router {
     /// in a loop turn is contained (see `panics`): blamed on a terminal the
     /// router holds, it stops that terminal and the router goes on;
     /// otherwise everything is ended and the router returns
-    /// [`RouterEnd::Panicked`]. Once it decides to exit, it stops
+    /// [`RouterEnd::Panicked`], unless a keeper keeps the terminals: then
+    /// they are left to it unended, no window is closed, and the router
+    /// returns [`RouterEnd::LeftToKeeper`]. Once it decides to exit, it stops
     /// `listening` before it closes any window (see `exit`); then every
     /// window is closed (those welcomed before the stop too), the store is
     /// flushed (bounded) and every terminal is killed before it returns,
@@ -316,6 +327,13 @@ impl Router {
                 }
             }
         };
+        if self.left_to_keeper {
+            // As after a crash: no window is told it closed, and nothing new
+            // is saved. Only the saves queued before the panic are waited for
+            // (bounded): they were true.
+            panics::contained("waiting for the last save", || self.persist.finish());
+            return RouterEnd::LeftToKeeper;
+        }
         if !self.finish_exit() {
             end = RouterEnd::Panicked;
         }

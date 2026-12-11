@@ -13,6 +13,11 @@ path = "src/lib.rs"
 name = "jetty-server"
 path = "src/main.rs"
 
+[features]
+# A trigger for the end-to-end tests only (`test_hooks`): never in a shipped build. The tests turn it on through the
+# dev-dependency on this package below, so `cargo test` builds the server binary with it.
+test-hooks = []
+
 [dependencies]
 jetty-server.workspace = true
 jetty-platform.workspace = true
@@ -31,6 +36,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
+jetty-server-app = { path = ".", features = ["test-hooks"] }
 tempfile.workspace = true
 
 [lints]

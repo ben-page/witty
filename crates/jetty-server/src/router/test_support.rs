@@ -118,8 +118,9 @@ impl KeeperCalls {
     }
 }
 
-/// A keeper that records what it is asked and drops the copies it is given.
-struct RecordingKeeper(KeeperCalls);
+/// A keeper that records what it is asked and drops the copies it is given; it [keeps](TerminalKeeper::keeps)
+/// the terminals when `.1` says so.
+struct RecordingKeeper(KeeperCalls, bool);
 
 impl TerminalKeeper for RecordingKeeper {
     fn register(
@@ -138,12 +139,25 @@ impl TerminalKeeper for RecordingKeeper {
     fn take_orphans(&self) -> Vec<Orphan> {
         Vec::new()
     }
+
+    fn keeps(&self) -> bool {
+        self.1
+    }
 }
 
-/// Points `cfg` at a recording keeper; returns what it records.
+/// Points `cfg` at a recording keeper that does not keep the terminals (its link is down); returns what it
+/// records.
 pub(crate) fn recording_keeper(cfg: &mut ServerConfig) -> KeeperCalls {
     let calls = KeeperCalls::default();
-    cfg.keeper = Arc::new(RecordingKeeper(calls.clone()));
+    cfg.keeper = Arc::new(RecordingKeeper(calls.clone(), false));
+    calls
+}
+
+/// Points `cfg` at a recording keeper that keeps the terminals, as a keeper whose link is up does; returns what it
+/// records.
+pub(crate) fn keeping_keeper(cfg: &mut ServerConfig) -> KeeperCalls {
+    let calls = KeeperCalls::default();
+    cfg.keeper = Arc::new(RecordingKeeper(calls.clone(), true));
     calls
 }
 

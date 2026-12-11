@@ -261,6 +261,10 @@ impl TerminalKeeper for KeeperLink {
     fn take_orphans(&self) -> Vec<Orphan> {
         self.take_orphans_by(Instant::now() + ORPHANS_WAIT)
     }
+
+    fn keeps(&self) -> bool {
+        !self.is_lost()
+    }
 }
 
 /// Sends every queued message until the link is dropped or the keeper is gone.

@@ -11,6 +11,9 @@
 //!
 //! Prints nothing; failures the server survives are logged through `tracing`.
 
+#[cfg(feature = "test-hooks")]
+pub mod test_hooks;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 

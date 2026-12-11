@@ -32,6 +32,10 @@ pub trait TerminalKeeper: Send + Sync {
     /// The terminals a server that exited left with the keeper, now this server's to take over, each with what the
     /// keeper held for it. Waits a bounded time for the keeper's answer and returns what came by then.
     fn take_orphans(&self) -> Vec<Orphan>;
+    /// Whether the keeper keeps the terminals registered with it now: its link is up, so the programs outlive this
+    /// process and a server it restarts takes them over. When it does, a panic no terminal is blamed for ends
+    /// none of them: the server exits as after a crash, leaving them to the keeper.
+    fn keeps(&self) -> bool;
 }
 
 /// A terminal a crashed server left with the keeper, handed to this server to take over.
@@ -63,6 +67,10 @@ impl TerminalKeeper for NoKeeper {
 
     fn take_orphans(&self) -> Vec<Orphan> {
         Vec::new()
+    }
+
+    fn keeps(&self) -> bool {
+        false
     }
 }
 

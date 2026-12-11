@@ -353,6 +353,31 @@ impl Terminals {
         clean
     }
 
+    /// Whether the keeper keeps the terminals registered with it now
+    /// ([`TerminalKeeper::keeps`]).
+    pub(super) fn keeps(&self) -> bool {
+        self.keeper.keeps()
+    }
+
+    /// Leaves every terminal to the keeper as a crash would, for a server
+    /// that exits at once: none is closed in the keeper or killed, and no
+    /// handle is dropped, since dropping one kills its program. The handles
+    /// are leaked (`mem::forget`), which is safe as the process ends next:
+    /// its exit closes this server's copies of each PTY, the keeper's copies
+    /// keep the programs running, and the server it starts takes them over.
+    /// The orphans not yet taken over are dropped: the keeper still holds
+    /// them. How many terminals were left.
+    pub(super) fn leave_to_keeper(&mut self) -> usize {
+        let left = self.terms.len();
+        for (_, handle) in self.terms.drain() {
+            // Invariant: the process exits next (see above); a handle's drop would kill its program.
+            std::mem::forget(handle);
+        }
+        self.stopped.clear();
+        self.orphans.clear();
+        left
+    }
+
     /// Runs `call` on terminal `t` with a panic in it contained: the
     /// terminal is then stopped ([`stop`](Self::stop)). The emulator lock is
     /// a `parking_lot` mutex: it unlocks on unwind and does not poison, so

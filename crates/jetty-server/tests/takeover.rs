@@ -50,6 +50,10 @@ impl TerminalKeeper for OrphanKeeper {
         self.log.lock().expect("log").push(Call::TakeOrphans);
         std::mem::take(&mut *self.orphans.lock().expect("orphans"))
     }
+
+    fn keeps(&self) -> bool {
+        true
+    }
 }
 
 /// A stand-in descriptor: a scripted terminal opens no PTY.

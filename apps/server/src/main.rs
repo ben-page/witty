@@ -74,7 +74,7 @@ use jetty_platform::{
     state_dir,
 };
 use jetty_pty::PtySpawner;
-use jetty_server::{ServerConfig, run_with_shutdown};
+use jetty_server::{ServerConfig, ServerError, run_with_shutdown};
 use jetty_server_app::{Composition, OnFailure, Services, compose};
 
 use crate::daemon::{daemonize, serve_exit};
@@ -182,11 +182,10 @@ fn serve(run: &Foreground<'_>) -> anyhow::Result<()> {
         .inspect_err(|e| tracing::warn!(error = %e, "settings will not follow the file"))
         .ok();
     tracing::info!(shell = ?at_start.shell, pid = std::process::id(), "server starting");
-    let mut cfg = ServerConfig::new(
-        Box::new(JsonSessionStore::new(&state)),
-        Arc::new(PtySpawner),
-        at_start,
-    );
+    let spawner: Arc<dyn jetty_term::ports::TerminalSpawner> = Arc::new(PtySpawner);
+    #[cfg(feature = "test-hooks")]
+    let spawner = jetty_server_app::test_hooks::spawner(spawner);
+    let mut cfg = ServerConfig::new(Box::new(JsonSessionStore::new(&state)), spawner, at_start);
     cfg.layouts = Box::new(JsonLayoutStore::new(&state));
     cfg.integration_dir = integration_dir;
     cfg.host_name = jetty_platform::host_name();
@@ -203,9 +202,12 @@ fn serve(run: &Foreground<'_>) -> anyhow::Result<()> {
     cfg.live = live;
     let served = run_with_shutdown(listener, cfg, shutdown);
     // Every terminal is closed in the keeper by now: once it has handled that, it holds nothing for this server,
-    // so it does not restart it when it exits.
+    // so it does not restart it when it exits. Not after a panic that left the terminals to the keeper: the
+    // process exits at once, non-zero (the error below), and the keeper restarts the server, which takes them over.
     #[cfg(target_os = "linux")]
-    if let Some(link) = &keeper {
+    if let Some(link) = &keeper
+        && !matches!(served, Err(ServerError::TerminalsLeftToKeeper))
+    {
         link.finish(keeper::FINISH_WAIT);
     }
     served.context("server")?;

@@ -83,6 +83,10 @@ impl TerminalKeeper for RecordingKeeper {
     fn take_orphans(&self) -> Vec<Orphan> {
         Vec::new()
     }
+
+    fn keeps(&self) -> bool {
+        true
+    }
 }
 
 /// Real shells whose kills are logged beside the keeper's calls.

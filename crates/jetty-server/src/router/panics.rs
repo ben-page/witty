@@ -300,8 +300,30 @@ impl Router {
         // listener open (see `Listening::stop`) and touches nothing else, so
         // ending everything still runs on what the first panic left.
         contained("stopping listening after a panic", || self.stop_listening());
-        self.end_after_panic();
+        if self.terminals.keeps() {
+            self.leave_to_keeper();
+        } else {
+            self.end_after_panic();
+        }
         false
+    }
+
+    /// After a panic no terminal could be blamed for, with a keeper that
+    /// keeps the terminals: the server goes as a crash would, so the keeper
+    /// restarts it and the next server takes every terminal over (ADR-0037).
+    /// Nothing is ended, closed or recorded: the layouts last saved stay the
+    /// ones the next server restores, Recently closed gets no entry for a
+    /// terminal that runs on, and no window is told it closed (each sees its
+    /// connection end, as after a crash). The caller exits at once
+    /// ([`RouterEnd::LeftToKeeper`](super::RouterEnd::LeftToKeeper)).
+    pub(super) fn leave_to_keeper(&mut self) {
+        self.layouts.abandon();
+        let left = self.terminals.leave_to_keeper();
+        self.left_to_keeper = true;
+        tracing::error!(
+            terminals = left,
+            "the router panicked with no terminal to blame; leaving every terminal to the keeper and exiting"
+        );
     }
 
     /// After a panic in a loop turn: with `blame` naming a terminal the
@@ -750,6 +772,53 @@ mod tests {
         assert!(
             r.connections.every_id(|c| c.shows().is_some()).is_empty(),
             "every window was closed"
+        );
+    }
+
+    /// A panic no terminal is blamed for, with a keeper that keeps the terminals: every terminal is left to it,
+    /// as after a crash. None is closed in the keeper, killed or dropped (dropping a handle kills its program),
+    /// none is recorded in Recently closed, and no window is told it closed: each sees the server go, and the
+    /// server the keeper starts next takes the terminals over.
+    #[test]
+    fn a_panic_with_a_keeping_keeper_leaves_every_terminal_to_it() {
+        let mut cfg = test_support::config();
+        let keeper = test_support::keeping_keeper(&mut cfg);
+        let mut h = test_support::RouterHarness::new(cfg);
+        h.attach(1, AttachTo::Default);
+        let now = h.r.now;
+        h.from(1, ClientMsg::NewTab { cwd_from: None }, now);
+        let terms: Vec<TerminalId> = h.r.terminals.ids().collect();
+        assert_eq!(terms.len(), 2, "two tabs");
+        let first: Box<dyn Any + Send> = Box::new("the first panic");
+
+        assert!(!h.r.after_panic(None, &*first), "the router ends");
+
+        assert!(
+            !keeper
+                .all()
+                .iter()
+                .any(|c| matches!(c, test_support::KeeperCall::Close(_))),
+            "closed in the keeper: {:?}",
+            keeper.all()
+        );
+        for t in terms {
+            assert_eq!(h.terminal(t).kills(), 0, "terminal {} killed", t.get());
+        }
+        assert!(h.r.terminals.is_empty(), "the router still holds terminals");
+        assert!(
+            !h.r.rx
+                .try_iter()
+                .any(|m| matches!(m, RouterMsg::TermExited(..))),
+            "a terminal ended: its handle was dropped"
+        );
+        assert!(
+            h.r.model.recently_closed().is_empty(),
+            "recorded as closed: {:?}",
+            h.r.model.recently_closed()
+        );
+        assert!(
+            !h.r.connections.every_id(|c| c.shows().is_some()).is_empty(),
+            "the window was closed"
         );
     }
 

@@ -11,6 +11,7 @@
 mod support;
 
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::io::Read;
 use std::path::Path;
 use std::process::Stdio;
@@ -125,6 +126,16 @@ struct Started {
 /// Starts `jetty-server` in the sandbox `tmp`, its terminals running `/bin/sh`, with `JETTY_LOG` set to `log` if
 /// given (a server the keeper restarts gets the same environment), and connects to it.
 fn start(tmp: &Path, runtime: &Path, log: Option<&str>) -> (Started, Stream) {
+    start_with(tmp, runtime, log, &[])
+}
+
+/// [`start`], with `env` added to the server's environment.
+fn start_with(
+    tmp: &Path,
+    runtime: &Path,
+    log: Option<&str>,
+    env: &[(&str, &OsStr)],
+) -> (Started, Stream) {
     // The user's login shell comes before `$SHELL`: the setting names the shell outright.
     let config = tmp.join("config").join("jetty");
     std::fs::create_dir_all(&config).expect("config dir");
@@ -133,6 +144,7 @@ fn start(tmp: &Path, runtime: &Path, log: Option<&str>) -> (Started, Stream) {
     if let Some(level) = log {
         cmd.env("JETTY_LOG", level);
     }
+    cmd.envs(env.iter().copied());
     let out = cmd
         .stderr(Stdio::piped())
         .output()
@@ -658,6 +670,51 @@ fn a_killed_server_is_replaced_and_its_shell_keeps_running() {
         rows.iter().any(|r| r.trim_end() == "alive-2")
     });
     assert!(!shell.has_exited(), "the shell exited");
+
+    started.stop(tmp.path());
+    assert!(
+        shell.exits_within(LIVENESS),
+        "the shell outlived its server"
+    );
+}
+
+/// ADR-0037 names a panic first among the crashes the keeper survives. A router panic no terminal is blamed for (here
+/// a new tab's start, through the `test-hooks` trigger) leaves every terminal to the keeper, unended, and the server
+/// exits at once; the keeper restarts it, and the new server takes the shell over: the same process, still usable.
+#[test]
+fn a_router_panic_keeps_running_programs() {
+    require_keeper();
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let runtime = runtime_dir(tmp.path(), "run");
+    let trigger = tmp.path().join("panic-now");
+    let env = [("JETTY_TEST_PANIC_FILE", trigger.as_os_str())];
+    let (mut started, stream) = start_with(tmp.path(), &runtime, None, &env);
+    let (window, term) = first_terminal(stream);
+    let (shell_pid, shell) = shell_of(&window, term, tmp.path(), "pid");
+
+    std::fs::write(&trigger, b"").expect("arm the panic");
+    window.send(&ClientMsg::NewTab { cwd_from: None });
+    assert!(
+        started.server.exits_within(LIVENESS),
+        "the server outlived its panic; {}",
+        server_log(tmp.path())
+    );
+    assert!(!trigger.exists(), "the panic was never triggered");
+    let stream = started.replacement(tmp.path(), &runtime);
+    assert!(
+        !shell.has_exited(),
+        "the shell died with its server; {}{}",
+        server_log(tmp.path()),
+        keeper_log(tmp.path())
+    );
+    assert!(
+        server_log(tmp.path()).contains("leaving every terminal to the keeper"),
+        "{}",
+        server_log(tmp.path())
+    );
+
+    let mut window = reattach(stream, term);
+    same_shell(&mut window, term, shell_pid);
 
     started.stop(tmp.path());
     assert!(
