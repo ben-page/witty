@@ -100,15 +100,17 @@ pub struct SettingEdit {
 /// and the text of any key that has an error). `path` is used only in error
 /// text. It does no file system call.
 ///
-/// An error in a top-level key the edits do not touch does not block it. A
+/// An error in a top-level key the edits do not touch does not block it,
+/// unless the edits caused it: a key that had no error and has one after the
+/// edits (a profile whose shortcut an edit to `[keys]` takes) refuses them. A
 /// top-level key is the first segment of an edit's key (`font` for
 /// `font.size_px`).
 ///
 /// # Errors
 /// [`ConfigError::Parse`] if `text` is not TOML, [`ConfigError::Edit`] if an
 /// edit cannot be applied, and the first error (in file order, with its place
-/// in the new text) of a top-level key an edit touched, if that key has one
-/// after the edits.
+/// in the new text) of a top-level key that, after the edits, has an error and
+/// was touched by an edit or had no error before.
 pub fn edit_text(path: &Path, text: &str, edits: &[SettingEdit]) -> Result<String, ConfigError> {
     let mut doc: DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| {
         let (line, col) = e.span().map_or((1, 1), |s| line_col(text, s.start));
@@ -131,11 +133,18 @@ pub fn edit_text(path: &Path, text: &str, edits: &[SettingEdit]) -> Result<Strin
         .iter()
         .filter_map(|e| e.key.split('.').next())
         .collect();
+    // A key paired with another (`[keys]` and `[[profiles]]`, `[[profiles]]`
+    // and `default_profile`) can break through an edit that does not touch
+    // it: an error at a key that had none before is the edit's too.
+    let before = parse(path, text, &Settings::default()).errors;
+    let had_error = |k: &str| before.iter().any(|e| e.key() == Some(k));
     match parse(path, &out, &Settings::default())
         .errors
         .into_iter()
-        .find(|e| e.key().is_some_and(|k| touched.contains(&k)))
-    {
+        .find(|e| {
+            e.key()
+                .is_some_and(|k| touched.contains(&k) || !had_error(k))
+        }) {
         Some(e) => Err(e),
         None => Ok(out),
     }
@@ -340,6 +349,61 @@ mod tests {
         );
         assert_eq!(err.key(), Some("font"), "{err:?}");
         assert!(err.to_string().contains("font.size_px"), "{err}");
+    }
+
+    #[test]
+    fn an_edit_that_breaks_another_key_is_refused() {
+        // A profile's shortcut on Ctrl+Shift+K, which no action ships on.
+        let logs = "[[profiles]]\nname = \"Logs\"\nshortcut = \"ctrl+shift+k\"\n";
+        let take_k = || {
+            edit(
+                "keys.new_tab",
+                Some(SettingValue::Str("ctrl+shift+k".into())),
+            )
+        };
+        // `[keys]` takes the profile's chord: the edit's own key is fine, the
+        // clash lands on `profiles`, which had no error.
+        let text = format!("[keys]\nnew_tab = \"ctrl+shift+t\"\n\n{logs}");
+        loaded(&text);
+        let err = refused(&text, &[take_k()]);
+        assert_eq!(err.key(), Some("profiles"), "{err:?}");
+        assert!(err.to_string().contains("clashes"), "{err}");
+        // The clash drops the file's profiles, so the profile `default_profile`
+        // names is gone too: the first broken key in file order is returned.
+        let text =
+            format!("default_profile = \"Logs\"\n\n[keys]\nnew_tab = \"ctrl+shift+t\"\n\n{logs}");
+        loaded(&text);
+        let err = refused(&text, &[take_k()]);
+        assert_eq!(err.key(), Some("default_profile"), "{err:?}");
+        assert!(err.to_string().starts_with("config.toml:1:"), "{err}");
+        // `profiles` already had an error (two profiles of one name): the
+        // edit is accepted, as an edit beside an error elsewhere is.
+        let text = format!("[keys]\nnew_tab = \"ctrl+shift+t\"\n\n{logs}{logs}");
+        let before = parse(Path::new("config.toml"), &text, &Settings::default());
+        assert!(
+            before.errors.iter().all(|e| e.key() == Some("profiles")) && !before.errors.is_empty(),
+            "{:?}",
+            before.errors
+        );
+        let out = done(&text, &[take_k()]);
+        assert!(out.contains("new_tab = \"ctrl+shift+k\""), "{out}");
+        // An edit that repairs the pair: `[keys]` gives the chord back.
+        let text = format!("[keys]\nnew_tab = \"ctrl+shift+k\"\n\n{logs}");
+        let before = parse(Path::new("config.toml"), &text, &Settings::default());
+        assert_eq!(
+            before.errors[0].key(),
+            Some("profiles"),
+            "{:?}",
+            before.errors
+        );
+        let out = done(
+            &text,
+            &[edit(
+                "keys.new_tab",
+                Some(SettingValue::Str("ctrl+shift+t".into())),
+            )],
+        );
+        loaded(&out);
     }
 
     #[test]
