@@ -105,16 +105,14 @@ fn an_overflow_mid_turn_hides_the_window_at_once_and_detaches_it_once() {
         None,
         "the tray still takes deliveries"
     );
-    h.r.claim_dropped_tab(w(2), tab, None);
-    assert_eq!(
-        h.r.model.workspace_of_tab(tab),
-        Some(ws1),
-        "the tab was claimed"
+    assert!(
+        h.r.tab_drop.deadline().is_some(),
+        "the drop is still pending before the turn's detach point"
     );
     assert_eq!(
         h.r.model.workspace(ws1).and_then(|wk| wk.shown_in),
         Some(w(1)),
-        "the model's detach ran before the turn's detach point"
+        "the model still shows window 1's workspace before the turn's detach point"
     );
     assert_eq!(
         (h.cuts(1), h.cuts(3)),
@@ -132,7 +130,7 @@ fn an_overflow_mid_turn_hides_the_window_at_once_and_detaches_it_once() {
             .workspace(ws1)
             .expect("window 1's workspace survives");
     assert_eq!(wk.shown_in, None, "window 1's workspace is still shown");
-    assert_eq!(wk.tabs.len(), 2, "the dropped tab left its workspace");
+    assert_eq!(wk.tabs.len(), 2, "both tabs stay in the workspace");
     assert_eq!(h.r.tab_drop.deadline(), None, "the drop is still pending");
     assert_eq!(h.r.connections.last_focused_window(), Some(w(2)));
 

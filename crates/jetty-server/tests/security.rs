@@ -48,7 +48,8 @@ fn silent_client_does_not_block_others() {
     let _silent = server.raw_stream();
     let (mut c, t) = attach(&server);
 
-    // Attached but never reads, while its terminal floods.
+    // Attached but never reads, after its terminal wrote a burst far over its
+    // queue budget.
     let stuck = server.connect_with(ClientOptions {
         read: false,
         ..ClientOptions::default()

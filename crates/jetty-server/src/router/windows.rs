@@ -112,6 +112,8 @@ impl Router {
         let Some(dst) = self.connections.workspace_of(w) else {
             return;
         };
+        // The claim consumes the offer first; an overflowed source's offer is
+        // otherwise cancelled at the turn's detach point.
         let Some(from) = self.tab_drop.claim(w, tab, self.now.at) else {
             return;
         };
