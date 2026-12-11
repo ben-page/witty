@@ -17,7 +17,8 @@ use crate::WindowTarget;
 
 use super::{ClientApp, Confirmed, Dialog};
 use crate::command::{
-    Command, ONLY_ONE_TAB, SwitcherEntry, WorkspaceChoice, only_tab, only_terminal,
+    Command, CommandKind, LaunchCommand, ONLY_ONE_TAB, SwitcherEntry, WorkspaceChoice,
+    WorkspaceCommand, only_tab, only_terminal,
 };
 use crate::conn::ConnState;
 use crate::workspaces::{
@@ -37,10 +38,14 @@ fn new_terminal_target(
     if settings.new_terminal != NewTerminal::Window {
         return None;
     }
-    let index = match cmd {
-        Command::NewTab => settings.default_profile_index(),
-        Command::NewTabWith(i) => *i,
-        _ => return None,
+    let index = match cmd.kind() {
+        CommandKind::Launch(LaunchCommand::NewTab) => settings.default_profile_index(),
+        CommandKind::Launch(LaunchCommand::NewTabWith(i)) => i,
+        CommandKind::Launch(
+            LaunchCommand::NewWindow | LaunchCommand::Split(..) | LaunchCommand::SplitWith(..),
+        )
+        | CommandKind::Workspace(_)
+        | CommandKind::Other => return None,
     };
     let profile = settings.profiles.get(index)?;
     Some(WindowTarget::NewWorkspace {
@@ -209,15 +214,18 @@ impl ClientApp {
     /// Carries out a workspace command; other commands do nothing here.
     pub(super) fn run_workspace_command(&mut self, cmd: Command) {
         let mode = self.settings.workspaces.window_mode;
+        let CommandKind::Workspace(cmd) = cmd.kind() else {
+            return;
+        };
         match cmd {
             // Asks for a name first: the dialog's Create runs
             // `start_new_workspace`.
-            Command::NewWorkspace => {
+            WorkspaceCommand::New => {
                 self.open_dialog(Dialog::NewWorkspace {
                     text: String::new(),
                 });
             }
-            Command::RenameWorkspace => {
+            WorkspaceCommand::Rename => {
                 if let Some(ws) = &self.ws {
                     let d = Dialog::RenameWorkspace {
                         workspace: ws.id,
@@ -227,12 +235,12 @@ impl ClientApp {
                     self.open_dialog(d);
                 }
             }
-            Command::EndWorkspace(id) => self.ask_end_workspace(id),
-            Command::OpenWorkspace(id) => {
+            WorkspaceCommand::End(id) => self.ask_end_workspace(id),
+            WorkspaceCommand::Open(id) => {
                 let outcome = open_workspace(mode, id, &self.workspaces.switcher);
                 self.carry_out(outcome);
             }
-            Command::MoveTabToWorkspace(i, choice) => {
+            WorkspaceCommand::MoveTab(i, choice) => {
                 match self.ws.as_ref().map(|ws| move_tab_outcome(ws, i)) {
                     Some(MoveTabOutcome::Move(tab)) => self.send(ClientMsg::MoveTabToWorkspace {
                         tab,
@@ -242,7 +250,7 @@ impl ClientApp {
                     Some(MoveTabOutcome::Nothing) | None => {}
                 }
             }
-            Command::MovePaneToWorkspace(term, choice) => match &self.ws {
+            WorkspaceCommand::MovePane(term, choice) => match &self.ws {
                 Some(ws) if only_terminal(&ws.tabs, term) => self.show_notice(ONLY_ONE_TAB),
                 Some(_) => self.send(ClientMsg::MoveTerminalToWorkspace {
                     term,
@@ -250,7 +258,6 @@ impl ClientApp {
                 }),
                 None => {}
             },
-            _ => {}
         }
     }
 

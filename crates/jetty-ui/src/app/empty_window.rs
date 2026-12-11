@@ -11,7 +11,7 @@
 use jetty_protocol::{AttachTo, ClientMsg, LaunchSpec, OverviewRequest, WireName};
 
 use super::ClientApp;
-use crate::command::Command;
+use crate::command::{Command, CommandKind, LaunchCommand};
 use crate::profiles::launch_spec;
 
 /// Whether this window still has no workspace.
@@ -118,10 +118,12 @@ impl EmptyWindow {
 /// New Tab with Profile its own. `None` for every other command (New
 /// Workspace asks for a name first, then attaches the same way).
 pub(super) fn attach_new_profile(cmd: &Command, default: usize) -> Option<usize> {
-    match cmd {
-        Command::NewWindow | Command::NewTab => Some(default),
-        Command::NewTabWith(i) => Some(*i),
-        _ => None,
+    match cmd.kind() {
+        CommandKind::Launch(LaunchCommand::NewWindow | LaunchCommand::NewTab) => Some(default),
+        CommandKind::Launch(LaunchCommand::NewTabWith(i)) => Some(i),
+        CommandKind::Launch(LaunchCommand::Split(..) | LaunchCommand::SplitWith(..))
+        | CommandKind::Workspace(_)
+        | CommandKind::Other => None,
     }
 }
 

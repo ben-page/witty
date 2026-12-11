@@ -11,7 +11,7 @@ use super::dialogs::{
 };
 use super::empty_window::attach_new_profile;
 use super::{ClientApp, Confirmed, CopyTarget, Dialog};
-use crate::command::{Command, tab_terms};
+use crate::command::{Command, CommandKind, LaunchCommand, tab_terms};
 use crate::palette::{BuiltinSource, Palette, PaletteSource};
 use crate::profiles::{ReopenError, launch_spec, reopen_launch, split_launch};
 use crate::selection::{SelKind, Selection};
@@ -484,20 +484,20 @@ fn launch_of(cmd: Command, keys: Option<TerminalId>) -> Option<Launch> {
         place,
         cwd_from: keys,
     };
-    match cmd {
-        Command::NewTab => Some(terminal(None, LaunchPlace::NewTab)),
-        Command::NewTabWith(i) => Some(terminal(Some(i), LaunchPlace::NewTab)),
-        Command::Split(term, dir) => Some(Launch::Split {
+    Some(match cmd.kind() {
+        CommandKind::Launch(LaunchCommand::NewTab) => terminal(None, LaunchPlace::NewTab),
+        CommandKind::Launch(LaunchCommand::NewTabWith(i)) => terminal(Some(i), LaunchPlace::NewTab),
+        CommandKind::Launch(LaunchCommand::Split(term, dir)) => Launch::Split {
             term,
             dir,
             cwd_from: keys,
-        }),
-        Command::SplitWith(term, dir, i) => {
-            Some(terminal(Some(i), LaunchPlace::Split { term, dir }))
+        },
+        CommandKind::Launch(LaunchCommand::SplitWith(term, dir, i)) => {
+            terminal(Some(i), LaunchPlace::Split { term, dir })
         }
-        Command::NewWindow => Some(Launch::Window { cwd_from: keys }),
-        _ => None,
-    }
+        CommandKind::Launch(LaunchCommand::NewWindow) => Launch::Window { cwd_from: keys },
+        CommandKind::Workspace(_) | CommandKind::Other => return None,
+    })
 }
 
 /// Whether some tab of `ws` shows terminal `t`.
