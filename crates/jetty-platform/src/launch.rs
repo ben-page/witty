@@ -5,7 +5,7 @@
 //! (ADR-0014); the token lets the new window take focus (ADR-0021).
 //!
 //! Each app maps its own target type onto [`LaunchTarget`]; `apps/client`'s parser matches on the flag constants
-//! below, and its test round-trips every target through that parser. Only std is used, so the module builds on
+//! below, and its test round-trips every target through that parser. It uses only std and `tracing`, so it builds on
 //! every platform.
 
 use std::io;

@@ -84,7 +84,15 @@ use tracing_subscriber::filter::{LevelFilter, Targets};
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
 
-const USAGE: &str = "usage: jetty [--overview [--confirm-quit-all]] [--foreground-server] [--maximized] [--screenshot FILE MS] [--debug-action NAME]...";
+/// The usage line. The window-launch flags other than the Overview's are hidden (they are for Jetty's own launches),
+/// so it names only those two; it takes their spelling from [`launch`].
+fn usage() -> String {
+    format!(
+        "usage: jetty [{} [{}]] [--foreground-server] [--maximized] [--screenshot FILE MS] [--debug-action NAME]...",
+        launch::FLAG_OVERVIEW,
+        launch::FLAG_CONFIRM_QUIT_ALL
+    )
+}
 
 /// Parsed command line.
 #[derive(Default)]
@@ -130,6 +138,12 @@ fn parse_id(flag: &str, what: &str, value: Option<String>) -> anyhow::Result<u64
 }
 
 fn parse_args(mut it: impl Iterator<Item = String>) -> anyhow::Result<Args> {
+    // The flags' spellings for the messages; the match below names them by path, so no pattern binds by mistake.
+    use launch::{
+        FLAG_ATTACH_WORKSPACE as ATTACH, FLAG_CONFIRM_QUIT_ALL as CONFIRM, FLAG_CWD_FROM as CWD,
+        FLAG_NAME as NAME, FLAG_NEW_WORKSPACE as NEW, FLAG_OVERVIEW as OVERVIEW,
+        FLAG_PROFILE as PROFILE,
+    };
     let mut args = Args::default();
     let mut attach_workspace = None;
     let mut new_workspace = false;
@@ -164,30 +178,36 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> anyhow::Result<Args> {
             }
             launch::FLAG_NEW_WORKSPACE => new_workspace = true,
             launch::FLAG_CWD_FROM => cwd_from = Some(parse_id(&arg, "TERMINAL", it.next())?),
-            launch::FLAG_PROFILE => profile = Some(it.next().context("--profile needs NAME")?),
+            launch::FLAG_PROFILE => {
+                let value = it.next();
+                profile = Some(value.with_context(|| format!("{arg} needs NAME"))?);
+            }
             // Display text: cut on a character boundary, as the window cut it.
             launch::FLAG_NAME => {
-                name = Some(WireName::cut(it.next().context("--name needs NAME")?));
+                let value = it.next();
+                name = Some(WireName::cut(
+                    value.with_context(|| format!("{arg} needs NAME"))?,
+                ));
             }
             launch::FLAG_OVERVIEW => overview = true,
             launch::FLAG_CONFIRM_QUIT_ALL => confirm_quit_all = true,
             "-h" | "--help" => args.help = true,
-            other => bail!("unknown argument {other:?}\n{USAGE}"),
+            other => bail!("unknown argument {other:?}\n{}", usage()),
         }
     }
     if overview && cwd_from.is_some() {
-        bail!("--overview excludes --cwd-from");
+        bail!("{OVERVIEW} excludes {CWD}");
     }
     if overview && (attach_workspace.is_some() || new_workspace) {
-        bail!("--overview excludes --attach-workspace and --new-workspace");
+        bail!("{OVERVIEW} excludes {ATTACH} and {NEW}");
     }
     if confirm_quit_all && !overview {
-        bail!("--confirm-quit-all needs --overview");
+        bail!("{CONFIRM} needs {OVERVIEW}");
     }
     args.attach = match (attach_workspace, new_workspace, cwd_from) {
         _ if overview => AttachTo::Overview,
-        (Some(_), true, _) => bail!("--attach-workspace and --new-workspace exclude each other"),
-        (_, false, Some(_)) => bail!("--cwd-from needs --new-workspace"),
+        (Some(_), true, _) => bail!("{ATTACH} and {NEW} exclude each other"),
+        (_, false, Some(_)) => bail!("{CWD} needs {NEW}"),
         (Some(id), false, None) => AttachTo::Workspace(id.into()),
         (None, true, cwd_from) => AttachTo::NewWorkspace {
             cwd_from: cwd_from.map(Into::into),
@@ -196,11 +216,11 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> anyhow::Result<Args> {
         (None, false, None) => AttachTo::Default,
     };
     if profile.is_some() && !new_workspace {
-        bail!("--profile needs --new-workspace");
+        bail!("{PROFILE} needs {NEW}");
     }
     // Taken by a new workspace's attach above.
     if name.is_some() {
-        bail!("--name needs --new-workspace");
+        bail!("{NAME} needs {NEW}");
     }
     args.profile = profile;
     args.overview = overview.then_some(if confirm_quit_all {
@@ -496,7 +516,7 @@ fn main() -> anyhow::Result<ExitCode> {
     init_tracing(latency_trace);
     let args = parse_args(std::env::args().skip(1))?;
     if args.help {
-        println!("{USAGE}");
+        println!("{}", usage());
         return Ok(ExitCode::SUCCESS);
     }
     let settings_path = jetty_platform::config_path();
@@ -771,8 +791,20 @@ mod tests {
         }
     }
 
-    /// Samples of every launch target, adversarial ones included. The `match` is exhaustive: a new variant does not
-    /// compile until it has an arm, and its arm's number fails the count until it is sampled.
+    /// How many variants `LaunchTarget` has: [`launch_target_samples`]'s arms number them `0..` this. A new variant's
+    /// arm needs a new number, which does not compile until this is raised.
+    const LAUNCH_TARGET_VARIANTS: usize = 3;
+
+    /// `i`, checked at compile time (each arm calls it in a `const` block) to be below [`LAUNCH_TARGET_VARIANTS`].
+    const fn arm(i: usize) -> usize {
+        assert!(i < LAUNCH_TARGET_VARIANTS, "raise LAUNCH_TARGET_VARIANTS");
+        i
+    }
+
+    /// Samples of every launch target, adversarial ones included. The `match` is exhaustive, so a new variant does not
+    /// compile until it has an arm; its arm's new number does not compile until [`LAUNCH_TARGET_VARIANTS`] is raised;
+    /// and the raised count fails the assertion below until the variant is sampled. (An arm that reuses another's
+    /// number would defeat it; give each its own.)
     fn launch_target_samples() -> Vec<LaunchTarget> {
         let new =
             |cwd_from, profile: Option<&str>, name: Option<&str>| LaunchTarget::NewWorkspace {
@@ -797,12 +829,16 @@ mod tests {
             },
         ];
         let variant = |t: &LaunchTarget| match t {
-            LaunchTarget::Workspace(_) => 0,
-            LaunchTarget::NewWorkspace { .. } => 1,
-            LaunchTarget::Overview { .. } => 2,
+            LaunchTarget::Workspace(_) => const { arm(0) },
+            LaunchTarget::NewWorkspace { .. } => const { arm(1) },
+            LaunchTarget::Overview { .. } => const { arm(2) },
         };
         let variants: std::collections::BTreeSet<_> = samples.iter().map(variant).collect();
-        assert_eq!(variants.len(), 3, "every variant is sampled");
+        assert_eq!(
+            variants,
+            (0..LAUNCH_TARGET_VARIANTS).collect(),
+            "every variant is sampled"
+        );
         samples
     }
 
@@ -890,7 +926,14 @@ mod tests {
         let a = parse(&["--new-workspace", "--profile", "Claude Code here"]).unwrap();
         assert_eq!(a.profile.as_deref(), Some("Claude Code here"));
         assert_eq!(parse(&["--new-workspace"]).unwrap().profile, None);
-        assert!(parse(&["--profile", "x"]).is_err());
+        assert_eq!(
+            parse(&["--profile", "x"])
+                .err()
+                .map(|e| e.to_string())
+                .as_deref(),
+            Some("--profile needs --new-workspace"),
+            "the message spells the flags as before"
+        );
         assert!(parse(&["--new-workspace", "--profile"]).is_err());
     }
 

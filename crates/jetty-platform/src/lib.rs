@@ -18,10 +18,10 @@
 //! - The PTY's descriptor (`unix/pty.rs`, feature `pty`, which only `jetty-pty` enables): `dup_master_fd`,
 //!   `set_nonblocking` and the writer's `Waker`; the one module whose signatures name a descriptor type, because a
 //!   PTY master is nothing else.
-//! - Starting Jetty's programs ([`launch`], std only, so it builds on every platform): the client's command line
-//!   for a [`launch::LaunchTarget`], the activation token's variables, the lookup of a sibling or replaced binary
-//!   and the reaped spawn, for `apps/client` and `apps/tray`. [`ActivationToken`] (`token.rs`) is a token only a
-//!   valid one can build.
+//! - Starting Jetty's programs ([`launch`], std and `tracing` only, so it builds on every platform): the client's
+//!   command line for a [`launch::LaunchTarget`], the activation token's variables, the lookup of a sibling or
+//!   replaced binary and the reaped spawn, for `apps/client` and `apps/tray`. [`ActivationToken`] (`token.rs`) is a
+//!   token only a valid one can build.
 //! - Desktop modules (the font, opening files and URLs, the XDG settings portal, the Wayland session and its key
 //!   tap) name the desktop's interfaces and may use `std::os::unix` for what they speak.
 //!
