@@ -188,25 +188,28 @@ impl Write for SharedStream {
     }
 }
 
-/// The router's hold on a client's connection: all it does with it is cut it.
+/// The router's hold on a client's connection: all it can do with it is cut
+/// it. It names no socket: production's cuts the client's socket (see
+/// [`Hangup::socket`]); a test's does what the test needs.
 #[derive(Clone)]
-pub(crate) enum Hangup {
-    /// Shuts the client's socket down in both directions, waking its
-    /// session's blocked write and its reader.
-    Socket(SharedStream),
-    /// A router harness's link: no connection, nothing to cut.
-    #[cfg(test)]
-    Nothing,
-}
+pub(crate) struct Hangup(Arc<dyn Fn() + Send + Sync>);
 
 impl Hangup {
-    /// Ends the connection (see [`SharedStream::shutdown`]).
+    /// Shuts `stream` down in both directions when cut, waking its
+    /// session's blocked write and its reader.
+    pub(crate) fn socket(stream: SharedStream) -> Self {
+        Self(Arc::new(move || stream.shutdown()))
+    }
+
+    /// Runs `cut` when cut: a test's connection.
+    #[cfg(test)]
+    pub(crate) fn new(cut: impl Fn() + Send + Sync + 'static) -> Self {
+        Self(Arc::new(cut))
+    }
+
+    /// Ends the connection.
     pub(crate) fn shutdown(&self) {
-        match self {
-            Self::Socket(s) => s.shutdown(),
-            #[cfg(test)]
-            Self::Nothing => {}
-        }
+        (self.0)();
     }
 }
 
@@ -567,7 +570,7 @@ pub(crate) fn start(
         window,
         out: out_tx.clone(),
         damage,
-        hangup: Hangup::Socket(stream.clone()),
+        hangup: Hangup::socket(stream.clone()),
         attach,
         launch: launch.map(Box::new),
         session_bus,

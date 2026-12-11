@@ -4,7 +4,7 @@
 //! fakes the panic tests need.
 
 use std::collections::HashMap;
-use std::io::{self, Read};
+use std::io;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::thread;
@@ -12,15 +12,13 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Sender, bounded, never, unbounded};
 use jetty_core::{TerminalId, UnixSeconds, WindowId};
-use jetty_platform::{Listener, Stream, accept, connect_at, listen_at};
 use jetty_protocol::{AttachTo, ClientMsg, ServerMsg};
 use jetty_pty::testing::{ScriptedSpawner, TerminalScript};
 use jetty_pty::{PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
 use jetty_term::TermState;
-use tempfile::TempDir;
 
 use super::{Moment, Router, RouterMsg, Wake};
-use crate::client::{ClientLink, Hangup, Inbox, Outgoing, SharedStream, outbox};
+use crate::client::{ClientLink, Hangup, Inbox, Outgoing, outbox};
 use crate::damage::ClientDamage;
 use crate::{QueueBudget, ServerConfig};
 
@@ -127,12 +125,10 @@ impl TerminalSpawner for CwdPanicSpawner {
     }
 }
 
-/// What keeps a [`link`] going: the socket's other end, held open, and the
-/// window's inbox.
+/// What keeps a [`link`] going: the window's inbox, and a way to end its
+/// session that only a cut uses.
 pub(super) struct LinkGuard {
-    _dir: TempDir,
-    _listener: Listener,
-    _client: Stream,
+    _cut: Sender<()>,
     inbox: Option<Inbox>,
 }
 
@@ -144,56 +140,56 @@ impl LinkGuard {
     }
 }
 
-/// A window's link on a real socket pair, with a session thread that ends
-/// once the connection is cut. Keep the returned guard alive.
+/// A window's link with no connection, whose session thread runs until the
+/// link's hangup cuts it, as a session writing to a client that stopped
+/// reading runs until its connection is cut. Keep the returned guard alive:
+/// it holds the session open however the router drops the link.
 pub(super) fn link(w: WindowId, attach: AttachTo) -> (ClientLink, LinkGuard) {
-    let dir = tempfile::tempdir().expect("dir");
-    let path = dir.path().join("s.sock");
-    let listener = listen_at(&path).expect("listen");
-    // Held open: the server side's read ends only when it is cut.
-    let client = connect_at(&path).expect("connect");
-    let stream = SharedStream::new(accept(&listener).expect("accept"));
-    let session = thread::spawn({
-        let stream = stream.clone();
-        move || {
-            let mut byte = [0u8; 1];
-            let _ = stream.get().read(&mut byte);
-        }
+    let (cut, cut_rx) = bounded::<()>(1);
+    let session = thread::spawn(move || {
+        let _ = cut_rx.recv();
     });
     let (out, inbox) = outbox(QueueBudget::default());
+    let hangup = Hangup::new({
+        let cut = cut.clone();
+        move || {
+            let _ = cut.try_send(());
+        }
+    });
     let link = ClientLink {
         window: w,
         out,
         damage: Arc::new(ClientDamage::new(bounded(1).0)),
-        hangup: Hangup::Socket(stream),
+        hangup,
         attach,
         launch: None,
         session_bus: None,
         session,
     };
     let guard = LinkGuard {
-        _dir: dir,
-        _listener: listener,
-        _client: client,
+        _cut: cut,
         inbox: Some(inbox),
     };
     (link, guard)
 }
 
 /// A window's link with no connection: its session is a thread that ends at
-/// once, and what the router queues for the window stays in the returned
-/// inbox.
+/// once, what the router queues for the window stays in the returned inbox,
+/// and each cut of the connection is counted in `cuts`.
 pub(super) fn memory_link(
     w: WindowId,
     attach: AttachTo,
     budget: QueueBudget,
+    cuts: Arc<AtomicUsize>,
 ) -> (ClientLink, Inbox) {
     let (out, inbox) = outbox(budget);
     let link = ClientLink {
         window: w,
         out,
         damage: Arc::new(ClientDamage::new(bounded(1).0)),
-        hangup: Hangup::Nothing,
+        hangup: Hangup::new(move || {
+            cuts.fetch_add(1, Ordering::SeqCst);
+        }),
         attach,
         launch: None,
         session_bus: None,
@@ -261,6 +257,7 @@ pub(crate) struct RouterHarness {
     spawner: Arc<ScriptedSpawner>,
     budget: QueueBudget,
     inboxes: HashMap<WindowId, Inbox>,
+    cuts: HashMap<WindowId, Arc<AtomicUsize>>,
 }
 
 impl RouterHarness {
@@ -282,6 +279,7 @@ impl RouterHarness {
             spawner,
             budget,
             inboxes: HashMap::new(),
+            cuts: HashMap::new(),
         }
     }
 
@@ -289,8 +287,10 @@ impl RouterHarness {
     /// last turn's `now`.
     pub(crate) fn attach(&mut self, w: u64, to: AttachTo) {
         let w = WindowId::from(w);
-        let (link, inbox) = memory_link(w, to, self.budget);
+        let cuts = Arc::new(AtomicUsize::new(0));
+        let (link, inbox) = memory_link(w, to, self.budget, Arc::clone(&cuts));
         self.inboxes.insert(w, inbox);
+        self.cuts.insert(w, cuts);
         let now = self.r.now;
         self.msg(RouterMsg::Attach(link), now);
     }
@@ -351,6 +351,14 @@ impl RouterHarness {
             }
         }
         got
+    }
+
+    /// How many times the router cut window `w`'s connection; 0 for a window
+    /// the harness did not attach.
+    pub(crate) fn cuts(&self, w: u64) -> usize {
+        self.cuts
+            .get(&WindowId::from(w))
+            .map_or(0, |c| c.load(Ordering::SeqCst))
     }
 
     /// The script of terminal `t`, which the router started.

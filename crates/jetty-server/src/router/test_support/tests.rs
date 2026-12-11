@@ -101,7 +101,12 @@ fn marking_all_seen_then_a_poll_keeps_them_seen() {
 fn for_tests_starts_no_process() {
     let mut r = router_of(ServerConfig::for_tests());
     let w = WindowId::from(1);
-    let (link, _inbox) = memory_link(w, AttachTo::Default, crate::QueueBudget::default());
+    let (link, _inbox) = memory_link(
+        w,
+        AttachTo::Default,
+        crate::QueueBudget::default(),
+        std::sync::Arc::default(),
+    );
 
     r.attach(link);
 
@@ -144,4 +149,21 @@ fn the_harness_delivers_what_terminals_send() {
         !h.r.terms.contains_key(&t),
         "the router still holds the exited terminal"
     );
+}
+
+/// A window's connection is cut once when the router lets it go, and not
+/// before: the harness counts the cuts of its links.
+#[test]
+fn the_harness_counts_each_cut_of_a_connection() {
+    let mut h = RouterHarness::new(ServerConfig::for_tests());
+    h.attach(1, AttachTo::Default);
+    h.attach(2, AttachTo::Default);
+    assert_eq!(h.cuts(1), 0, "cut while attached");
+
+    h.msg(
+        crate::router::RouterMsg::ClientGone(WindowId::from(1)),
+        RouterHarness::at(1),
+    );
+
+    assert_eq!((h.cuts(1), h.cuts(2)), (1, 0), "cuts of windows 1 and 2");
 }
