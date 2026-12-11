@@ -18,7 +18,7 @@ use crate::grid::{
     Underline,
 };
 use crate::state::{
-    Charsets, CursorStyle, Margins, Modes, ObservedCursor, ObservedKitty, ObservedTabs,
+    Charsets, CursorStyle, DecMode, Margins, Modes, ObservedCursor, ObservedKitty, ObservedTabs,
     ObservedTitles, SavedCursor, Screen, State,
 };
 use crate::terminal::Terminal;
@@ -102,7 +102,7 @@ pub(crate) fn observe(t: &Terminal) -> Observed {
     let Screen {
         grid: _,
         cursor,
-        saved: _,
+        saved,
         margins,
         tabs,
         charsets,
@@ -117,7 +117,17 @@ pub(crate) fn observe(t: &Terminal) -> Observed {
         ScreenKind::Primary => &primary.rows,
         ScreenKind::Alternate => &alternate.rows,
     };
-    let cursor = mask_pending_wrap_on_leading_spacer(cursor.observe(&resolve), rows);
+    // A pending wrap on a leading spacer is carried by restoring the save that holds it (`ESC 8`).
+    let held = SavedCursor {
+        cursor: *cursor,
+        charsets: *charsets,
+        origin: modes.dec(DecMode::Origin),
+    };
+    let cursor = if saved.as_ref() == Some(&held) {
+        cursor.observe(&resolve)
+    } else {
+        mask_pending_wrap_on_leading_spacer(cursor.observe(&resolve), rows)
+    };
     Observed {
         config: config.clone(),
         primary,
@@ -148,12 +158,14 @@ fn observe_screen(screen: &Screen, resolve: &impl Fn(StyleId) -> ObservedStyle) 
         charsets: _,
         kitty,
     } = screen;
-    let grid = grid.observe(resolve);
-    let saved = saved.as_ref().map(|saved| {
-        let mut saved = observe_saved(saved, resolve);
-        saved.cursor = mask_pending_wrap_on_leading_spacer(saved.cursor, &grid.rows);
-        saved
-    });
+    let size = grid.size();
+    let (one_row, one_column) = (size.rows() == 1, size.cols() == 1);
+    let mut grid = grid.observe(resolve);
+    if one_row || one_column {
+        mask_last_column_tab_starts(&mut grid.history, one_column);
+        mask_last_column_tab_starts(&mut grid.rows, one_column);
+    }
+    let saved = saved.as_ref().map(|saved| observe_saved(saved, resolve));
     ObservedScreen {
         history: grid.history,
         rows: grid.rows,
@@ -162,11 +174,24 @@ fn observe_screen(screen: &Screen, resolve: &impl Fn(StyleId) -> ObservedStyle) 
     }
 }
 
-/// A pending wrap on a leading spacer is not carried (`docs/engineering/jetty-vt.md` § The state writer), so it is
-/// not compared. Only a print makes a wrap pending, and no print leaves one on a leading spacer (a wide character
-/// printed in the last column wraps; a narrow one replaces the spacer), so no VT recreates it. It is reached when the
-/// cell under a pending wrap becomes a leading spacer after the wrap was saved (`ESC 7`) or before it is restored
-/// (`ESC 8`). A pending wrap on any other cell is compared.
+/// A tab start in the last column is not carried on a one-column screen, nor in a wrapped row on a one-row screen
+/// (`docs/engineering/jetty-vt.md` § The state writer), so it is not compared there: the writer makes it in the
+/// column to its left, which a one-column screen lacks, and moves it into a wrapped row from the next row, which on a
+/// one-row screen has scrolled that row away. `every_row` masks every row's, else only the wrapped rows'. Any other
+/// tab start is compared.
+fn mask_last_column_tab_starts(rows: &mut [ObservedRow<ObservedStyle>], every_row: bool) {
+    for row in rows.iter_mut().filter(|row| every_row || row.wraps) {
+        if let Some(last) = row.cells.last_mut() {
+            last.tab_start = false;
+        }
+    }
+}
+
+/// A live pending wrap on a leading spacer that the screen's save does not hold is not carried
+/// (`docs/engineering/jetty-vt.md` § The state writer), so it is not compared. Only a print makes a wrap pending, and
+/// no print leaves one on a leading spacer (a wide character printed in the last column wraps; a narrow one replaces
+/// the spacer), so only `ESC 8` restores one there; a scroll under a pending wrap (`SU`) makes one no save holds. A
+/// saved one, and any pending wrap on another cell, is compared.
 fn mask_pending_wrap_on_leading_spacer(
     mut cursor: ObservedCursor<ObservedStyle>,
     rows: &[ObservedRow<ObservedStyle>],

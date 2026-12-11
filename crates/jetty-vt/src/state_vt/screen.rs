@@ -1,22 +1,25 @@
 //! The cursor and what goes with it: a screen's saved cursor and kitty stack, the tab stops, the margins, the
 //! character sets, and the cursor's place with its pending wrap.
 //!
-//! No sequence makes a wrap pending; printing does. So a pending wrap is recreated by printing again the cell it is
-//! pending on, as the cell already is: the cell does not change and the wrap is pending after it.
+//! No sequence makes a wrap pending; printing does. So the live cursor's pending wrap is recreated by printing again
+//! the cell it is pending on, as the cell already is: the cell does not change and the wrap is pending after it. A
+//! leading spacer cannot be printed, so a wrap pending on one is restored from the save that holds it (`ESC 8`). A
+//! saved cursor is written before its screen's rows, so its pending wrap is made by printing a placeholder, which is
+//! erased once the cursor is saved.
 
 use super::modes::write_dec;
 use super::rows::Writer;
 use crate::config::Size;
 use crate::encode::{push_csi, push_decimal};
-use crate::grid::{CellKind, Grid};
+use crate::grid::{CellKind, Grid, Style};
 use crate::state::{
     Charset, Charsets, Cursor, DecMode, KittyFlags, Margins, SavedCursor, Screen, TabStops,
 };
 
-/// Writes what belongs to `screen` alone: its saved cursor, then its kitty keyboard stack. `with_1048` (mode `?1048`
-/// is set) saves the cursor by setting that mode instead of `ESC 7`, which saves the same and sets the mode.
-/// `screen` must be active in the target, its rows written, with origin mode reset, the whole screen as the margins,
-/// the default character sets, autowrap set and IRM reset.
+/// Writes what belongs to `screen` alone: its saved cursor, then its kitty keyboard stack, leaving the target's
+/// cursor home. `with_1048` (mode `?1048` is set) saves the cursor by setting that mode instead of `ESC 7`, which
+/// saves the same and sets the mode. `screen` must be active in the target, its rows not yet written (it is blank),
+/// with origin mode reset, the whole screen as the margins, the default character sets, autowrap set and IRM reset.
 pub(super) fn write_screen(
     out: &mut Vec<u8>,
     writer: &mut Writer<'_>,
@@ -24,17 +27,18 @@ pub(super) fn write_screen(
     with_1048: bool,
 ) {
     if let Some(saved) = &screen.saved {
-        write_saved(out, writer, &screen.grid, saved, with_1048);
+        write_saved(out, writer, screen.grid.size().cols(), saved, with_1048);
     }
     write_kitty(out, screen.kitty.current(), screen.kitty.saved());
 }
 
-/// Makes the target's cursor what `saved` holds, saves it, then puts back origin mode and the character sets. The
-/// margins are the whole screen, so the place is written absolute even under origin mode.
+/// Makes the target's cursor what `saved` holds on a blank screen `cols` wide, saves it, erases the placeholder that
+/// made its pending wrap, then puts back origin mode and the character sets and homes the cursor. The margins are
+/// the whole screen, so the place is written absolute even under origin mode.
 fn write_saved(
     out: &mut Vec<u8>,
     writer: &mut Writer<'_>,
-    grid: &Grid,
+    cols: u16,
     saved: &SavedCursor,
     with_1048: bool,
 ) {
@@ -46,7 +50,12 @@ fn write_saved(
     if origin {
         write_dec(out, DecMode::Origin, true);
     }
-    write_place(out, writer, grid, cursor, 0);
+    // A wrap pending anywhere but the last column is not made: printing makes none.
+    let pending = cursor.pending_wrap() && cursor.col() + 1 == cols;
+    write_cup(out, cursor.row(), cursor.col());
+    if pending {
+        out.push(b' ');
+    }
     write_cursor_pen(out, writer, cursor);
     write_charsets(out, Charsets::default(), charsets);
     if with_1048 {
@@ -55,9 +64,41 @@ fn write_saved(
         out.extend_from_slice(b"\x1b7");
     }
     write_charsets(out, charsets, Charsets::default());
+    if pending {
+        // Erased under the default pen, the placeholder's cell is blank again (`ECH`).
+        super::cells::write_pen(out, &mut writer.pen, &Style::default(), writer.links);
+        push_csi(out);
+        out.push(b'X');
+    }
     if origin {
         write_dec(out, DecMode::Origin, false);
     }
+    write_cup(out, 0, 0);
+}
+
+/// Moves the target's cursor to `row` and `col`, counted from the top-left cell (`CUP`).
+fn write_cup(out: &mut Vec<u8>, row: u16, col: u16) {
+    push_csi(out);
+    push_decimal(out, u32::from(row) + 1);
+    out.push(b';');
+    push_decimal(out, u32::from(col) + 1);
+    out.push(b'H');
+}
+
+/// Whether the live cursor is restored from `screen`'s save (`ESC 8`) rather than placed: its wrap is pending on a
+/// leading spacer, which no print recreates, and the save holds it, with the character sets and `origin` mode.
+pub(super) fn restores_place(screen: &Screen, origin: bool) -> bool {
+    let cursor = screen.cursor;
+    let on_spacer = screen.grid.rows()[usize::from(cursor.row())]
+        .cells()
+        .get(usize::from(cursor.col()))
+        .is_some_and(|cell| cell.kind() == CellKind::LeadingSpacer);
+    let held = SavedCursor {
+        cursor,
+        charsets: screen.charsets,
+        origin,
+    };
+    cursor.pending_wrap() && on_spacer && screen.saved == Some(held)
 }
 
 /// Makes the target's pen the pen of `cursor`; its erase style follows from the pen.
@@ -172,14 +213,8 @@ pub(super) fn write_place(
     } else {
         None
     };
-    let col = reprint.map_or(u32::from(cursor.col()), |col| {
-        u32::try_from(col).unwrap_or(u32::MAX)
-    });
-    push_csi(out);
-    push_decimal(out, u32::from(cursor.row().saturating_sub(top)) + 1);
-    out.push(b';');
-    push_decimal(out, col + 1);
-    out.push(b'H');
+    let col = reprint.map_or(cursor.col(), |col| u16::try_from(col).unwrap_or(u16::MAX));
+    write_cup(out, cursor.row().saturating_sub(top), col);
     if let Some(col) = reprint {
         writer.write_cell(out, row, col, cells[col]);
     }

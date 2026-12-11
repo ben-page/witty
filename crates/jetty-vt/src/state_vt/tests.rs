@@ -198,29 +198,82 @@ fn tab_start_cells_round_trip() {
     assert_text_round_trips(&config, b"abcdefghijk\tl");
 }
 
+/// Whether any row of `source`, history included, holds a tab start in its last column.
+fn has_last_column_tab_start(source: &crate::Terminal) -> bool {
+    let grid = source.grid();
+    grid.history()
+        .iter()
+        .chain(grid.rows())
+        .any(|row| row.cells().last().is_some_and(|cell| cell.is_tab_start()))
+}
+
 #[test]
-fn a_tab_start_in_the_last_column_is_not_compared() {
-    use super::observe::observe;
-    use crate::Terminal;
-    use crate::event::Discard;
+fn a_tab_start_in_the_last_column_round_trips() {
     let config = small();
-    // ICH moves the tab cell of `a\tx` to the last column, where no tab can mark it again: not carried
-    // (`docs/engineering/jetty-vt.md` § The state writer).
-    let input = b"a\tx\x1b[1;1H\x1b[8@";
-    let now = std::time::Instant::now();
-    let mut source = Terminal::new(config.clone());
-    source.feed(input, now, &mut Discard);
-    assert!(
-        source.grid().rows()[0].cells()[9].is_tab_start(),
-        "the fixture holds a tab start in the last column"
+    // ICH moves the tab cell of `a\tx` to the last column, where no tab starts: on a row that ends there, one that
+    // wraps, each with a wide character before it, and a wrapped row the stream scrolls into history.
+    for input in [
+        &b"a\tx\x1b[1;1H\x1b[8@"[..],
+        b"a\txyz\x1b[1;1H\x1b[8@",
+        "\u{4e2d}\t\x1b[1;1H\x1b[7@".as_bytes(),
+        "\u{4e2d}\tyzw\x1b[1;1H\x1b[7@".as_bytes(),
+        b"a\txyz\x1b[1;1H\x1b[8@\x1b[4;1H\n\n\n\n",
+    ] {
+        let source = terminal(&config, input);
+        assert!(
+            has_last_column_tab_start(&source),
+            "the fixture holds a tab start in the last column: {}",
+            input.escape_ascii()
+        );
+        assert_round_trips(&config, input);
+    }
+    // Two columns: the tab start is made in column 0, and the next row's wide character leaves a wrap pending.
+    let narrow = Config::new(Size::new(2, 3));
+    let input = "\tz\u{4e2d}\x1b[1;1H\x1b[@".as_bytes();
+    assert!(has_last_column_tab_start(&terminal(&narrow, input)));
+    assert_round_trips(&narrow, input);
+    // The mask is the one-row screen's only: a tab start lost in the last column on a taller screen still differs.
+    let (plain, tabbed) = (
+        fed(&config, b"a\txy\x1b[1;1H\x1b[8@\x1b[1;10H \x1b[1;1H"),
+        fed(&config, b"a\txy\x1b[1;1H\x1b[8@"),
     );
-    assert_round_trips(&config, input);
-    // The mask is the last column's only: a tab start lost mid-row still differs.
-    let mut plain = Terminal::new(config.clone());
-    plain.feed(b"a       x", now, &mut Discard);
-    let mut tabbed = Terminal::new(config);
-    tabbed.feed(b"a\tx", now, &mut Discard);
-    assert_ne!(observe(&plain).primary, observe(&tabbed).primary);
+    assert_ne!(plain.primary, tabbed.primary);
+}
+
+#[test]
+fn a_tab_start_on_a_one_column_screen_is_not_compared() {
+    use super::observe::assert_terminal_round_trips;
+    // A shrink crops the alternate screen and leaves the tab start of `\t` in the only column, with no column to its
+    // left to make it in (`docs/engineering/jetty-vt.md` § The state writer).
+    let mut source = terminal(&Config::new(Size::new(2, 3)), b"\x1b[?47h\t");
+    source.resize(Size::new(1, 3));
+    assert!(
+        source.grid().rows()[0].cells()[0].is_tab_start(),
+        "the fixture holds a tab start in the only column"
+    );
+    assert_terminal_round_trips(&source, b"");
+}
+
+#[test]
+fn a_tab_start_in_the_last_column_of_a_wrapped_row_on_a_one_row_screen_is_not_compared() {
+    use super::observe::assert_terminal_round_trips;
+    // The row's tab start is moved into the last column from the next row, after its first character makes the
+    // wrap; on a one-row screen that wrap has scrolled the row into history, out of reach
+    // (`docs/engineering/jetty-vt.md` § The state writer).
+    let tall = small();
+    let mut source = terminal(&tall, b"a\txyz\x1b[1;1H\x1b[8@\x1b[2;2H");
+    source.resize(Size::new(10, 1));
+    let row = source
+        .grid()
+        .history()
+        .iter()
+        .last()
+        .expect("the resize pushes the wrapped row into history");
+    assert!(
+        row.wraps() && row.cells()[9].is_tab_start(),
+        "the fixture holds a wrapped row with a tab start in its last column"
+    );
+    assert_terminal_round_trips(&source, b"");
 }
 
 #[test]
@@ -635,43 +688,58 @@ fn the_kitty_stack_round_trips() {
 }
 
 #[test]
-fn a_pending_wrap_on_a_leading_spacer_is_not_compared() {
+fn a_pending_wrap_on_a_leading_spacer_round_trips() {
     use crate::grid::CellKind;
     let config = small();
-    // A save at a pending wrap, then a wide character wraps off that row and leaves a leading spacer under it: the
-    // saved pending wrap is not carried (`docs/engineering/jetty-vt.md` § The state writer).
-    let input = "\x1b)00123456789\x1b7\x0e\x1bM中\x1b[5B".as_bytes();
-    let source = fed(&config, input);
-    let saved = source
-        .primary
-        .saved
-        .as_ref()
-        .expect("the fixture saves the cursor");
-    let cell =
-        &source.primary.rows[usize::from(saved.cursor.row)].cells[usize::from(saved.cursor.col)];
+    // A save at a pending wrap, then a wide character wraps off that row and leaves a leading spacer under it; on
+    // either screen, and saved by `?1048h` as well as by `ESC 7`.
+    let fixture = "\x1b)00123456789\x1b7\x0e\x1bM\u{4e2d}\x1b[5B".as_bytes();
+    for prefix in [&b""[..], b"\x1b[?47h", b"\x1b[?1048h"] {
+        let input = [prefix, fixture].concat();
+        let source = fed(&config, &input);
+        let screen = if prefix == b"\x1b[?47h" {
+            &source.alternate
+        } else {
+            &source.primary
+        };
+        let saved = screen.saved.as_ref().expect("the fixture saves the cursor");
+        let cell = &screen.rows[usize::from(saved.cursor.row)].cells[usize::from(saved.cursor.col)];
+        assert!(
+            saved.cursor.pending_wrap && cell.kind == CellKind::LeadingSpacer,
+            "the fixture's save is a pending wrap on a leading spacer"
+        );
+        assert_round_trips(&config, &input);
+        // Restored, the live cursor is on the leading spacer with its wrap pending.
+        let restored = [&input[..], b"\x1b8"].concat();
+        let cursor = fed(&config, &restored).cursor;
+        assert_eq!((cursor.row, cursor.col, cursor.pending_wrap), (0, 9, true));
+        assert_round_trips(&config, &restored);
+    }
+}
+
+#[test]
+fn a_pending_wrap_a_scroll_puts_on_a_leading_spacer_is_not_compared() {
+    // `SU` keeps the pending wrap of `xyz` while its cell becomes the leading spacer of `ab中`: only `ESC 8` restores
+    // a wrap pending there, and no save holds this one (`docs/engineering/jetty-vt.md` § The state writer).
+    let config = Config::new(Size::new(3, 3));
+    let input = "\x1b[2;1Hab\u{4e2d}\x1b[1;1Hxyz\x1b[S".as_bytes();
+    let source = terminal(&config, input);
+    assert!(
+        source.cursor().pending_wrap,
+        "the fixture's wrap is pending"
+    );
     assert_eq!(
-        cell.kind,
-        CellKind::LeadingSpacer,
-        "the fixture's save is on a leading spacer"
+        source.grid().rows()[0].cells()[2].kind(),
+        crate::grid::CellKind::LeadingSpacer,
+        "on a leading spacer"
     );
     assert_round_trips(&config, input);
-    // Restored, the live cursor is on the leading spacer.
-    let restored = [input, b"\x1b8"].concat();
-    let cursor = fed(&config, &restored).cursor;
-    assert_eq!((cursor.row, cursor.col), (0, 9));
-    assert_round_trips(&config, &restored);
+    // A save elsewhere does not hold it either.
+    assert_round_trips(&config, &[b"\x1b[3;1H\x1b7".as_slice(), input].concat());
     // The mask is the leading spacer's only: a pending wrap on an ordinary last cell still differs.
-    let (pending, placed) = (
-        fed(&config, b"0123456789"),
-        fed(&config, b"0123456789\x1b[1;10H"),
-    );
+    let (pending, placed) = (fed(&config, b"xyz"), fed(&config, b"xyz\x1b[1;3H"));
     assert!(pending.cursor.pending_wrap);
     assert_ne!(pending.cursor, placed.cursor);
-    let (pending, placed) = (
-        fed(&config, b"0123456789\x1b7"),
-        fed(&config, b"0123456789\x1b[1;10H\x1b7"),
-    );
-    assert_ne!(pending.primary.saved, placed.primary.saved);
 }
 
 /// Feeds `input` to a terminal built from `config`, for a test that goes on to change it.

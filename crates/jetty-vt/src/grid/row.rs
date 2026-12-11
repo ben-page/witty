@@ -481,20 +481,7 @@ impl Row {
             None => (None, None, Vec::new()),
         };
         ObservedRow {
-            cells: cells
-                .iter()
-                .enumerate()
-                .map(|(col, cell)| {
-                    let mut observed = cell.observe(resolve);
-                    // A tab start in the last column is not carried
-                    // (`docs/engineering/jetty-vt.md` § The state writer): a tab never starts there (it would move
-                    // nowhere), and only ICH or a column shrink moves a tab cell there.
-                    if col + 1 == cells.len() {
-                        observed.tab_start = false;
-                    }
-                    observed
-                })
-                .collect(),
+            cells: cells.iter().map(|cell| cell.observe(resolve)).collect(),
             wraps: *wraps,
             marks: *marks,
             exit_status,

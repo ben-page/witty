@@ -20,8 +20,8 @@ use crate::state::{Charsets, DecMode, State, TitleState};
 /// Appends to `out` the bytes that recreate `state`, and the place of the `parser` that feeds it, in a fresh terminal
 /// built from the same configuration.
 ///
-/// The order: the primary screen's rows, then what belongs to it alone (its saved cursor and kitty stack); the
-/// alternate screen's rows and what belongs to it alone, entered and, when the primary is active, left again
+/// The order: what belongs to the primary screen alone (its saved cursor and kitty stack), then its rows; what
+/// belongs to the alternate screen alone and its rows, entered and, when the primary is active, left again
 /// ([`write_alternate`]); the state the active screen shares ([`write_shared`]); then the sequence the parser has not
 /// finished ([`pending::write_pending`]).
 pub(crate) fn write(state: &State, parser: &Parser, out: &mut Vec<u8>) {
@@ -32,25 +32,26 @@ pub(crate) fn write(state: &State, parser: &Parser, out: &mut Vec<u8>) {
         links: &state.links,
         pen: Style::default(),
         cwd: None,
+        screen_rows: state.config.size.rows(),
     };
-    rows::write_rows(out, grid.history().iter().chain(grid.rows()), &mut writer);
     let with_1048 = state.modes.dec(DecMode::SaveCursor1048);
     screen::write_screen(out, &mut writer, primary, with_1048);
+    rows::write_rows(out, grid.history().iter().chain(grid.rows()), &mut writer);
     write_alternate(state, out, &mut writer, with_1048);
     write_shared(state, out, &mut writer);
     pending::write_pending(parser, out);
 }
 
-/// Writes the alternate screen: entered with `?47h`, its rows from its top-left cell, its saved cursor and kitty
-/// stack, then left with `?47l` when the primary is active.
+/// Writes the alternate screen: entered with `?47h`, its saved cursor and kitty stack, its rows from its top-left
+/// cell, then left with `?47l` when the primary is active.
 ///
 /// It is written whether or not it is active, because `?47` and `?1049` leave its text, its saved cursor and its
 /// kitty stack behind when the primary becomes active again. `?47` is the switch because it does nothing but switch:
 /// `?1049h` would save the cursor over the primary's saved cursor, already written, and `?1047l` and `?1049h` clear
-/// the alternate screen. `?47h` and `?47l` touch neither the primary's rows nor its history: a switch that scrolled or cleared them would lose the primary's text. The
-/// switch gives the alternate screen the primary's cursor, margins, tab stops and charsets, which are still those
-/// [`screen::write_screen`] requires; the active screen's own are written after, by [`write_shared`]: a switch
-/// overwrites the inactive screen's, so they are not carried.
+/// the alternate screen. `?47h` and `?47l` touch neither the primary's rows nor its history: a switch that scrolled
+/// or cleared them would lose the primary's text. The switch gives the alternate screen the primary's cursor,
+/// margins, tab stops and charsets, which are still those [`screen::write_screen`] requires; the active screen's own
+/// are written after, by [`write_shared`]: a switch overwrites the inactive screen's, so they are not carried.
 ///
 /// Every switch and every `?1048` set `?47`, `?1047` and `?1049` together to whether the alternate screen is
 /// active, and only RIS otherwise sets them (it clears them and makes the primary active). So in the source the
@@ -64,11 +65,11 @@ fn write_alternate(
 ) {
     let alternate = state.screens.get(ScreenKind::Alternate);
     modes::write_dec(out, DecMode::AltScreen47, true);
+    screen::write_screen(out, writer, alternate, with_1048);
     push_csi(out);
     out.push(b'H');
     let grid = &alternate.grid;
     rows::write_rows(out, grid.history().iter().chain(grid.rows()), writer);
-    screen::write_screen(out, writer, alternate, with_1048);
     if state.screens.kind() == ScreenKind::Primary {
         modes::write_dec(out, DecMode::AltScreen47, false);
     }
@@ -77,8 +78,8 @@ fn write_alternate(
 /// Writes the state the active screen shares, after all text, in an order where no sequence undoes an earlier one:
 /// the tab stops and margins (each moves the cursor), the cursor style, the titles and the working directory, the
 /// modes that change nothing printed, origin mode (it homes the cursor), the cursor's place and pending wrap (a
-/// print, so under ASCII, autowrap and no IRM), then what keeps a pending wrap: the character sets, autowrap, IRM and
-/// LNM, and the pen.
+/// print, so under ASCII, autowrap and no IRM, or `ESC 8` when the save holds it, which also restores the pen and
+/// character sets), then what keeps a pending wrap: the character sets, autowrap, IRM and LNM, and the pen.
 fn write_shared(state: &State, out: &mut Vec<u8>, writer: &mut rows::Writer<'_>) {
     let active = state.screens.active();
     let size = active.grid.size();
@@ -98,8 +99,17 @@ fn write_shared(state: &State, out: &mut Vec<u8>, writer: &mut rows::Writer<'_>)
     } else {
         0
     };
-    screen::write_place(out, writer, &active.grid, active.cursor, top);
-    screen::write_charsets(out, Charsets::default(), active.charsets);
+    let origin = state.modes.dec(DecMode::Origin);
+    let charsets = if screen::restores_place(active, origin) {
+        // The save holds the cursor's place, pending wrap, pen and character sets.
+        out.extend_from_slice(b"\x1b8");
+        writer.pen = *writer.styles.get(active.cursor.pen());
+        active.charsets
+    } else {
+        screen::write_place(out, writer, &active.grid, active.cursor, top);
+        Charsets::default()
+    };
+    screen::write_charsets(out, charsets, active.charsets);
     modes::write_printing_modes(out, &state.modes);
     screen::write_cursor_pen(out, writer, active.cursor);
 }

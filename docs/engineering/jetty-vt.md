@@ -457,21 +457,24 @@ and the parser only when called and writes only sequences the engine already par
 
 **Output order.**
 
-1. The primary screen's history rows, then its grid rows, as one stream from the top-left cell: text with SGR and
+1. The primary's saved cursor (`ESC 7`, or `?1048h` when `?1048` is set, which saves the same) and its kitty keyboard
+   stack, on the blank screen: a saved pending wrap is made by printing a placeholder in the last column, erased
+   after the save.
+2. The primary screen's history rows, then its grid rows, as one stream from the top-left cell: text with SGR and
    OSC 8; CRLF after a row that does not wrap and nothing after one that does, so autowrap recreates the wrap, and a
-   wide character printed in the last column recreates a leading spacer; a tab start as an HT under the default stops;
-   a row's shell marks after its text, a prompt as `OSC 133;P` (`A` starts a fresh line, which would split the row),
-   with an `OSC 7` first when the mark's stamp differs from the last one written.
-2. The primary's saved cursor (`ESC 7`, or `?1048h` when `?1048` is set, which saves the same) and its kitty keyboard
-   stack.
+   wide character printed in the last column recreates a leading spacer; a tab start as an HT under the default stops,
+   and one in the last column, where no HT starts, made in the column to its left and moved there with ICH (on a row
+   that wraps, from the next row, once its first character has made the wrap); a row's shell marks after its text, a
+   prompt as `OSC 133;P` (`A` starts a fresh line, which would split the row), with an `OSC 7` first when the mark's
+   stamp differs from the last one written.
 3. The alternate screen, active or not, because `?47` and `?1049` leave its text, saved cursor and kitty stack behind:
-   entered with `?47h`, its rows, its saved cursor and kitty stack, then left with `?47l` when the primary is active.
+   entered with `?47h`, its saved cursor and kitty stack, its rows, then left with `?47l` when the primary is active.
    `?47` only switches: `?1049h` would save over the primary's saved cursor, and `?1047l` and `?1049h` clear the
    alternate screen.
 4. The active screen's shared state, after all text: tab stops, margins, cursor style, the title stack and titles, the
    working directory, the modes that change nothing printed, origin mode, the cursor's place and pending wrap (the
-   cell under it printed again), then what that print needs set after it: the character sets, autowrap, IRM and LNM,
-   and the pen.
+   cell under it printed again, or `ESC 8` when the wrap is pending on a leading spacer and the save holds the
+   cursor), then what that print needs set after it: the character sets, autowrap, IRM and LNM, and the pen.
 5. The unfinished sequence, rebuilt from the parser's state: CSI parameters and intermediates, an OSC buffer, a DCS
    header, a partial UTF-8 character. The engine discards DCS data, so a header is all a DCS carries.
 
@@ -490,10 +493,12 @@ the width), not by their representation.
   the wraps that make the lines are carried).
 - Tab stops past the current width: `TabStops` keeps them across a shrink, but no sequence addresses a column past
   the width, so a stop cleared or set there is lost, and the source and the receiver differ once both grow back.
-- A tab start in the last column: no HT starts there (only ICH or a shrink moves one there), so copied text holds a
-  space in its place.
-- A pending wrap on a leading spacer, live or saved: only a print makes a wrap pending and no print leaves one there
-  (it arises when a scroll changes the cell under a pending wrap); the cursor is placed without it.
+- A tab start in the last column on a one-column screen (no column to its left to make it in), or in a wrapped row
+  on a one-row screen (the wrap into the next row, which makes the move, has scrolled the row away): copied text holds
+  a space in its place.
+- A live pending wrap on a leading spacer that the screen's save does not hold: no print leaves a wrap pending there,
+  so only `ESC 8` restores one; a scroll under a pending wrap (`SU`) makes one no save holds. The cursor is placed
+  without it.
 - History rows a reflow kept over the cap (decision D10 of plan 19): the receiver reads the rows into a history held
   to its cap, so a round trip keeps the newest `cap` rows, and the projection compares those.
 - A held row's start in its line (`Row::history_start`): `History`'s bookkeeping, not the row's content; `History`

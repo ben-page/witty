@@ -9,6 +9,10 @@
 //! stream wraps into, it is not there until the row's first character prints), each stamped with the row's folder
 //! (`OSC 7` first when that differs from the target's). A prompt is marked with `OSC 133 P`, not `A`: `A` starts a
 //! fresh line, which would split the row or break the wrap into it.
+//!
+//! No tab starts in a row's last column (it would move nowhere); ICH or a shrink moves one there. So the target makes
+//! it one cell to the left and moves it there with ICH ([`Shift`]): at once on a row that does not wrap, and on a row
+//! that wraps after the next row's first character makes the wrap, from that row, as ICH clears a pending wrap.
 
 use std::sync::Arc;
 
@@ -33,10 +37,52 @@ enum Entry {
     Spacer(StyleId),
 }
 
+/// A tab start in a row's last column, which no tab makes: it is made in `col`, the column of the cell before the
+/// last, then ICH moves it `width` columns right, into the last column, and the cell that belongs in `col`, `width`
+/// wide, is written there.
+#[derive(Clone, Copy, Debug)]
+struct Shift {
+    col: usize,
+    width: usize,
+}
+
+impl Shift {
+    /// The shift of `row`'s last-column tab start, if it has one the target can make on a screen `screen_rows`
+    /// high: a row that wraps is shifted from the next row, which on a one-row screen has scrolled it away.
+    fn of(row: &Row, screen_rows: u16) -> Option<Self> {
+        let cells = row.cells();
+        let last = cells.len().checked_sub(1).filter(|&last| last > 0)?;
+        let tab = cells[last];
+        if !tab.is_tab_start() || tab.kind() != CellKind::Narrow || (row.wraps() && screen_rows < 2)
+        {
+            return None;
+        }
+        let width = if cells[last - 1].kind() == CellKind::Spacer {
+            2
+        } else {
+            1
+        };
+        Some(Self {
+            col: last - width,
+            width,
+        })
+    }
+}
+
+/// Where the target's cursor goes back to after shifting the row above: a column, or the cell written last when it
+/// left a wrap pending, written again.
+#[derive(Clone, Copy)]
+enum Back {
+    Column(usize),
+    Reprint(usize),
+}
+
 /// The tables a row's cells are written through, and the pen the target holds.
 pub(super) struct Writer<'a> {
     pub(super) styles: &'a Styles,
     pub(super) links: &'a Links,
+    /// The height of the target's screens.
+    pub(super) screen_rows: u16,
     /// The target's pen.
     pub(super) pen: Style,
     /// The target's working directory: the last `OSC 7` written.
@@ -50,11 +96,16 @@ pub(super) fn write_rows<'r>(
     writer: &mut Writer<'_>,
 ) {
     let mut entry = Entry::Fresh;
+    let mut owed = None;
     for (i, row) in rows.enumerate() {
         if i > 0 && entry == Entry::Fresh {
             writer.line_break(out);
         }
-        entry = writer.write_row(out, row, entry);
+        (entry, owed) = writer.write_row(out, row, entry, owed);
+    }
+    // The last row wraps into none: its shift is made on it, where the cursor is.
+    if let Some((row, shift)) = owed {
+        writer.shift(out, row, shift);
     }
 }
 
@@ -82,11 +133,19 @@ impl Writer<'_> {
     }
 
     /// Writes `row`'s cells, the target's cursor standing as `entry` says, and returns how it stands for the next
-    /// row: a row that wraps leaves a wrap pending, or its last column for the leading spacer.
+    /// row: a row that wraps leaves a wrap pending, or its last column for the leading spacer. `owed` is the row
+    /// above's shift, made once this row's first character has made the wrap into it; the returned one is this
+    /// row's, owed by the next row.
     ///
     /// A row that does not wrap is written up to its last cell that is not [`Cell::BLANK`]; a row that wraps is
     /// written whole, so the target wraps where it did.
-    fn write_row(&mut self, out: &mut Vec<u8>, row: &Row, entry: Entry) -> Entry {
+    fn write_row<'r>(
+        &mut self,
+        out: &mut Vec<u8>,
+        row: &'r Row,
+        entry: Entry,
+        mut owed: Option<(&Row, Shift)>,
+    ) -> (Entry, Option<(&'r Row, Shift)>) {
         let cells = row.cells();
         let cols = cells.len();
         let leading = row.wraps()
@@ -105,13 +164,42 @@ impl Writer<'_> {
         if entry != Entry::Fresh {
             end = end.max(1).min(cols);
         }
+        let shift = Shift::of(row, self.screen_rows);
         let dirty = self.enter(out, cells, entry);
-        for (col, &cell) in cells[..end].iter().enumerate() {
+        for (col, &cell) in cells[..shift.map_or(end, |shift| shift.col)]
+            .iter()
+            .enumerate()
+        {
             if cell.is_spacer() {
                 continue;
             }
             self.write_cell(out, row, col, cell);
+            let width = if cell.kind() == CellKind::Wide { 2 } else { 1 };
+            let back = if col + width == cols {
+                Back::Reprint(col)
+            } else {
+                Back::Column(col + width)
+            };
+            self.pay(out, &mut owed, row, back);
         }
+        let mut next = None;
+        if let Some(shift) = shift {
+            let last = cols - 1;
+            self.write_cell_at(out, row, last, shift.col, cells[last]);
+            self.pay(out, &mut owed, row, Back::Column(shift.col + 1));
+            if row.wraps() {
+                // A placeholder in the last column makes the wrap pending; the shift pushes it off the row.
+                write_column(out, last);
+                write_char(out, ' ');
+                next = Some((row, shift));
+            } else {
+                self.shift(out, row, shift);
+            }
+        }
+        debug_assert!(
+            owed.is_none(),
+            "a row that wraps into another is written whole"
+        );
         if dirty && !row.wraps() && end < cols {
             // The row opened under a colored pen: its blanks past the text take the default background.
             self.reset_rendition(out);
@@ -119,11 +207,42 @@ impl Writer<'_> {
             out.push(b'K');
         }
         self.write_marks(out, row);
-        match (row.wraps(), cells.last()) {
+        let entry = match (row.wraps(), cells.last()) {
             (true, Some(last)) if leading => Entry::Spacer(last.style()),
             (true, _) => Entry::Pending,
             (false, _) => Entry::Fresh,
+        };
+        (entry, next)
+    }
+
+    /// Makes the shift `owed` by the row above, if any, from the cursor's row, then puts the cursor back as `back`
+    /// says.
+    fn pay(&mut self, out: &mut Vec<u8>, owed: &mut Option<(&Row, Shift)>, row: &Row, back: Back) {
+        let Some((above, shift)) = owed.take() else {
+            return;
+        };
+        push_csi(out);
+        out.push(b'A');
+        self.shift(out, above, shift);
+        push_csi(out);
+        out.push(b'B');
+        match back {
+            Back::Column(col) => write_column(out, col),
+            Back::Reprint(col) => {
+                write_column(out, col);
+                self.write_cell(out, row, col, row.cells()[col]);
+            }
         }
+    }
+
+    /// Moves the tab start made in `shift.col` of the cursor's row into the last column (ICH), then writes the cell
+    /// of `row` that belongs in `shift.col`.
+    fn shift(&mut self, out: &mut Vec<u8>, row: &Row, shift: Shift) {
+        write_column(out, shift.col);
+        push_csi(out);
+        push_decimal(out, u32::try_from(shift.width).unwrap_or(u32::MAX));
+        out.push(b'@');
+        self.write_cell(out, row, shift.col, row.cells()[shift.col]);
     }
 
     /// Prepares the row the stream wraps into and returns whether the target may hold blanks in a colored
@@ -177,11 +296,17 @@ impl Writer<'_> {
 
     /// Writes the cell at `col`, then the tab that began there, then its zero-width characters.
     pub(super) fn write_cell(&mut self, out: &mut Vec<u8>, row: &Row, col: usize, cell: Cell) {
+        self.write_cell_at(out, row, col, col, cell);
+    }
+
+    /// Writes `cell`, the cell of `row` at `col`, in column `at` of the cursor's row: the cell, the tab that began
+    /// there, then its zero-width characters.
+    fn write_cell_at(&mut self, out: &mut Vec<u8>, row: &Row, col: usize, at: usize, cell: Cell) {
         let style = *self.style(cell.style());
         write_pen(out, &mut self.pen, &style, self.links);
         write_char(out, cell.ch());
-        if cell.is_tab_start() && cell.kind() == CellKind::Narrow && col + 1 < row.len() {
-            write_tab_start(out, col);
+        if cell.is_tab_start() && cell.kind() == CellKind::Narrow && at + 1 < row.len() {
+            write_tab_start(out, at);
         }
         if cell.has_extras() {
             for mark in row.zero_width(col).chars() {
@@ -198,8 +323,13 @@ fn write_tab_start(out: &mut Vec<u8>, col: usize) {
     push_csi(out);
     out.push(b'D');
     out.push(b'\t');
+    write_column(out, col + 1);
+}
+
+/// Moves the cursor to column `col` of its row (`CHA`).
+fn write_column(out: &mut Vec<u8>, col: usize) {
     push_csi(out);
-    push_decimal(out, u32::try_from(col + 2).unwrap_or(u32::MAX));
+    push_decimal(out, u32::try_from(col + 1).unwrap_or(u32::MAX));
     out.push(b'G');
 }
 
