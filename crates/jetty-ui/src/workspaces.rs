@@ -45,7 +45,7 @@ pub fn switcher_entries(
 }
 
 /// An entry's text: its name cut to
-/// [`NAME_COLUMNS`](crate::elide::NAME_COLUMNS), marked when another window
+/// `NAME_COLUMNS`, marked when another window
 /// shows it.
 #[must_use]
 pub fn entry_label(e: &SwitcherEntry) -> Cow<'_, str> {
@@ -218,7 +218,7 @@ pub fn workspace_switcher(
 /// this window's, then "Move Tab to Workspace: *name*" for each of them when
 /// there is an active tab, and "Move Pane to Workspace: *name*" when the
 /// focused pane can move. (New Workspace and Rename Workspace are built-in
-/// rows.) A name is cut to [`NAME_COLUMNS`](crate::elide::NAME_COLUMNS);
+/// rows.) A name is cut to `NAME_COLUMNS`;
 /// a cut one is in the row's keywords whole, so a search still finds it.
 pub struct WorkspaceSource;
 

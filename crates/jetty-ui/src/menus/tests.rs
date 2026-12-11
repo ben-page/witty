@@ -6,9 +6,9 @@ use super::mode::MenuBarMode;
 use super::overview_button::badge_text_color;
 use super::tree::{Entry, EntryKind, MenuId, TOP_MENUS, TopMenu};
 use super::*;
+use crate::chords::{chord_keys, chord_label};
 use crate::chrome::ChromeColors;
 use crate::command::{Command, CommandId, PanelItem, SwitcherEntry, WindowFacts, WorkspaceChoice};
-use crate::shortcuts::{chord_keys, chord_label};
 use crate::test_frame::{Drawn, HeadlessUi, click_at};
 use egui::{Color32, Ui};
 use jetty_config::{

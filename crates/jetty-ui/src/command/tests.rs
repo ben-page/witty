@@ -11,6 +11,7 @@ fn facts(focused: Option<u64>, alone: bool, workspace: Option<u64>) -> WindowFac
     WindowFacts {
         focused: focused.map(TerminalId::from),
         focused_alone: alone,
+        has_workspace: workspace.is_some(),
         workspace: workspace.map(WorkspaceId::from),
         ..WindowFacts::empty()
     }
@@ -68,9 +69,8 @@ fn specs_with_an_action_keep_action_all_order() {
     assert_eq!(in_table, Action::ALL);
 }
 
-/// The palette's and Help's name for each action, as they were before the
-/// table (the palette's `action_label`): pinned here so a spec's `name`
-/// cannot drift.
+/// The palette's and Help's name for each action: pinned here so a spec's
+/// `name` cannot drift.
 const ACTION_NAMES: &[(Action, &str)] = &[
     (Action::NewTab, "New Tab"),
     (Action::NewWindow, "New Window"),
@@ -129,7 +129,7 @@ const ACTION_NAMES: &[(Action, &str)] = &[
 ];
 
 /// The palette's names for the commands with no action (decisions row 4).
-const NO_ACTION_NAMES: &[(CommandId, &str)] = &[
+const ACTIONLESS_NAMES: &[(CommandId, &str)] = &[
     (CommandId::ShowShortcuts, "Keyboard Shortcuts"),
     (CommandId::OpenUserGuides, "User Guides"),
     (CommandId::ShowAbout, "About Jetty"),
@@ -153,7 +153,7 @@ fn the_palette_and_help_names_are_pinned() {
         .filter(|id| id.spec().action.is_none())
         .map(|&id| (id, id.spec().name))
         .collect();
-    assert_eq!(rest, NO_ACTION_NAMES);
+    assert_eq!(rest, ACTIONLESS_NAMES);
 }
 
 /// One tab holding `terms` (split when there are two).

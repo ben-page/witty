@@ -53,8 +53,7 @@ pub(super) fn panel_item_label(panel: PanelItem) -> String {
 /// with Profile, in the bar and the pane menu); `None` with no focused pane
 /// or no workspace. Always to the right.
 pub(super) fn split_with_profile(cx: &WindowFacts<'_>, index: usize) -> Option<Command> {
-    cx.focused
-        .filter(|_| cx.has_workspace)
+    cx.split_target()
         .map(|t| Command::SplitWith(t, SplitDir::Right, index))
 }
 

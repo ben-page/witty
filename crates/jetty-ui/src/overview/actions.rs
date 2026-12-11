@@ -366,7 +366,7 @@ fn attention(term: TerminalId, attention: AttentionView) -> Vec<Outcome> {
 
 /// The list the "Quit and End Everything" confirmation shows: every
 /// terminal of every workspace, shown and detached, grouped by workspace.
-/// Names and titles are cut to [`NAME_COLUMNS`](crate::elide::NAME_COLUMNS).
+/// Names and titles are cut to `NAME_COLUMNS`.
 #[must_use]
 pub fn quit_all_text(view: &OverviewView) -> String {
     let mut out =

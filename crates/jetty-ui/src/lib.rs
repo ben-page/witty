@@ -31,6 +31,7 @@
 
 pub mod activity;
 pub mod app;
+pub mod chords;
 pub mod chrome;
 pub mod command;
 pub mod conn;

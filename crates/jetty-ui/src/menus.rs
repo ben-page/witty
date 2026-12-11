@@ -1,9 +1,9 @@
 //! The menu bar and the right-click menus of tabs, panes and the scratch
-//! terminal (spec §6.3). Menus only report the [`Command`] the user picked;
+//! terminal (spec §6.3). Menus only report the [`Command`](crate::command::Command) the user picked;
 //! the app carries it out.
 //!
 //! The bar's menus are arranged by noun: File, Edit, Pane, Tab,
-//! Workspace, Help. Each is built as [`Entry`] data by [`menu_entries`], with
+//! Workspace, Help. Each is built as [`Entry`](tree::Entry) data by [`menu_entries`], with
 //! chord letters from [`tree`], and drawn from that data. Menu
 //! mode ([`mode`]) draws the same entries with key badges.
 

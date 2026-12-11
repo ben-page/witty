@@ -3,8 +3,8 @@
 
 use jetty_protocol::PROTO_VERSION;
 
+use crate::chords::chord_keys;
 use crate::command::{CommandId, FIXED_KEYS, FixedKeys, WindowFacts};
-use crate::shortcuts::chord_keys;
 
 /// The user guides' address (opened in the browser).
 pub const USER_GUIDES_URL: &str = "https://github.com/ben-page/jetty/blob/main/docs/user/README.md";
@@ -24,7 +24,7 @@ pub enum ShortcutKeys {
 
 /// Every shortcut as (what, keys) for the window `facts` describes: the
 /// commands that have a bound action and that the window offers, in
-/// [`Action::ALL`] order; then the profiles' shortcuts ("New Tab: name");
+/// [`Action::ALL`](jetty_config::Action::ALL) order; then the profiles' shortcuts ("New Tab: name");
 /// then each mode's fixed keys (`FIXED_KEYS`), `alt_tap` being the `[menus]
 /// alt_tap` setting.
 #[must_use]

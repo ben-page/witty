@@ -8,10 +8,10 @@ use jetty_protocol::{
     WireName, WirePath, WireText, WireVec,
 };
 
+use crate::chords::profile_chord_label;
 use crate::command::{Command, WindowFacts};
 use crate::elide::short_name;
 use crate::palette::{PaletteEntry, PaletteSource, PaletteTarget};
-use crate::shortcuts::profile_chord_label;
 
 /// The launch for `profile`: its command (empty for the user's shell), its
 /// environment as pairs sorted by name, its agent id and name, and where it
@@ -212,9 +212,9 @@ pub fn profile_labels(profiles: &[Profile], bindings: &[(Chord, usize)]) -> Vec<
 }
 
 /// Command palette entries "New Tab: <name>", one per configured profile,
-/// with the profile's shortcut, then (while a pane has focus) "Split with
+/// with the profile's shortcut, then (while a pane has focus in a workspace) "Split with
 /// Profile: <name>", splitting it right; a name is cut to
-/// [`NAME_COLUMNS`](crate::elide::NAME_COLUMNS) (the keywords keep it
+/// `NAME_COLUMNS` (the keywords keep it
 /// whole). Registered by the composition root after the built-in actions.
 pub struct ProfileSource;
 
@@ -234,7 +234,7 @@ impl PaletteSource for ProfileSource {
                     target: PaletteTarget::Command(Command::NewTabWith(i)),
                 }),
         );
-        if let Some(t) = facts.focused {
+        if let Some(t) = facts.split_target() {
             out.extend(
                 facts
                     .profiles
@@ -541,6 +541,7 @@ mod tests {
         };
         assert_eq!(splits(&cx), []);
         cx.focused = Some(t(4));
+        cx.has_workspace = true;
         assert_eq!(
             splits(&cx),
             [
@@ -554,6 +555,24 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn profile_source_lists_no_split_with_profile_without_a_workspace() {
+        let s = Settings::default();
+        let b = default_bindings();
+        // A stale focus: the window shows no workspace (only the Overview).
+        let cx = WindowFacts {
+            profiles: &s.profiles,
+            bindings: &b,
+            focused: Some(t(4)),
+            has_workspace: false,
+            ..WindowFacts::empty()
+        };
+        let mut out = Vec::new();
+        ProfileSource.entries(&cx, &mut out);
+        let splits = out.iter().filter(|e| e.label.starts_with("Split")).count();
+        assert_eq!(splits, 0);
     }
 
     #[test]

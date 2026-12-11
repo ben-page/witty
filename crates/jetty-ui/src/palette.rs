@@ -4,8 +4,9 @@
 use egui::{Align2, FontId, Id, Key, Modal, Modifiers, Sense, TextEdit, Vec2};
 use jetty_config::Chord;
 
+use crate::chords::chord_label;
 use crate::command::{Command, CommandId, Offer, WindowFacts};
-use crate::shortcuts::{chord_label, chord_matches};
+use crate::shortcuts::chord_matches;
 
 /// Rows shown at once.
 pub const MAX_ROWS: usize = 12;

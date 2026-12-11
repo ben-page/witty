@@ -14,10 +14,10 @@
 use egui::{Align2, CornerRadius, Id, Rect, Sense, Stroke, TextStyle, Ui, pos2, vec2};
 use jetty_config::{Action, Chord};
 
+use crate::chords::chord_label;
 use crate::chrome::ChromeColors;
 use crate::command::{Command, CommandId, WindowFacts};
 use crate::profiles::ProfileLabel;
-use crate::shortcuts::chord_label;
 use crate::tabs::{RADIUS, TAB_H};
 
 /// The label of the main half.

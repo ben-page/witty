@@ -253,12 +253,21 @@ impl WindowFacts<'_> {
             .filter(|_| self.has_workspace && !only_tab(self.tabs))
     }
 
-    /// The focused pane, unless it is its workspace's only terminal (which
-    /// cannot move): Move Pane to Workspace's subject.
+    /// The focused pane: needs the window's workspace view (`has_workspace`
+    /// and `workspace`), a focused pane, and a pane that is not its
+    /// workspace's only terminal (which cannot move). Move Pane to
+    /// Workspace's subject.
     #[must_use]
     pub fn movable_pane(&self) -> Option<TerminalId> {
         self.focused
-            .filter(|_| self.workspace.is_some() && !self.focused_alone)
+            .filter(|_| self.has_workspace && self.workspace.is_some() && !self.focused_alone)
+    }
+
+    /// The pane Split with Profile splits: the focused one, when the window
+    /// shows a workspace. The bar, the pane menu and the palette share it.
+    #[must_use]
+    pub fn split_target(&self) -> Option<TerminalId> {
+        self.focused.filter(|_| self.has_workspace)
     }
 }
 

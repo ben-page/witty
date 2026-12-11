@@ -6,7 +6,7 @@ use jetty_config::Action;
 
 use super::WindowFacts;
 use super::rules::opens;
-use crate::shortcuts::chord_text;
+use crate::chords::chord_text;
 
 /// What a fixed-keys row shows.
 #[derive(Clone, Copy, Debug)]
@@ -118,8 +118,9 @@ fn any_window(_: &WindowFacts<'_>) -> bool {
     true
 }
 
-/// Every key the Overview's key handler (`overview/keys.rs`) acts on in its
-/// list and toolbar: the keys in its preview are the terminal's.
+/// The keys the Overview's key handler (`overview/keys.rs`) acts on: the
+/// list's keys, plus Ctrl+F, Ctrl+Tab and Esc; the keys in its preview are
+/// the terminal's.
 pub const OVERVIEW_KEYS: [OverviewKey; 11] = [
     OverviewKey {
         keys: &["Up", "Down"],
@@ -143,7 +144,7 @@ pub const OVERVIEW_KEYS: [OverviewKey; 11] = [
     },
     OverviewKey {
         keys: &["Enter"],
-        does: "opens the row",
+        does: "opens the row's terminal or workspace",
         shown: any_window,
     },
     OverviewKey {
@@ -153,7 +154,7 @@ pub const OVERVIEW_KEYS: [OverviewKey; 11] = [
     },
     OverviewKey {
         keys: &["Delete"],
-        does: "ends the row",
+        does: "ends the row's terminal",
         shown: any_window,
     },
     OverviewKey {

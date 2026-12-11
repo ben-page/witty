@@ -18,9 +18,9 @@ use super::{
     closed_label,
     context::{panel_item_label, split_with_profile},
 };
+use crate::chords::{chord_label, profile_chord_label};
 use crate::command::{Command, CommandId, Offer, SwitcherEntry, WindowFacts, WorkspaceChoice};
 use crate::menus::tree::{Entry, EntryKind, MenuId, list_key};
-use crate::shortcuts::{chord_label, profile_chord_label};
 use crate::workspaces::entry_label;
 
 // Short names for the layouts below.
@@ -287,7 +287,7 @@ fn split_rows(cx: &WindowFacts<'_>) -> Vec<Entry> {
 
 /// Where the focused pane can move; a note when it cannot.
 fn move_pane_rows(cx: &WindowFacts<'_>) -> Vec<Entry> {
-    match cx.focused.filter(|_| cx.has_workspace && !cx.focused_alone) {
+    match cx.movable_pane() {
         Some(t) => move_choices(cx.workspaces, |c| Command::MovePaneToWorkspace(t, c)),
         None => vec![Entry::note("The only terminal cannot move")],
     }
