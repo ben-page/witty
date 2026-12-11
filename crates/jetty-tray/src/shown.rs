@@ -24,7 +24,8 @@ const MAX_ENTRIES: usize = 128;
 const MAX_FILE: usize = 16 * 1024;
 /// The most names in the record folder looked at; more are not ours.
 const MAX_FILES: usize = 256;
-/// The suffix of a record file being written.
+/// The suffix of a record file being written by an older build (the writer's own temp names end
+/// in `.jetty-tmp`); the leftovers of a crash under that build are still taken and deleted.
 const TMP: &str = ".tmp";
 
 /// One process for the life of the machine: its pid and when it started (in clock ticks since boot).

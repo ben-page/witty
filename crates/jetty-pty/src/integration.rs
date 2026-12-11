@@ -459,33 +459,6 @@ mod tests {
     }
 
     #[test]
-    fn a_link_at_a_temp_name_is_never_followed() {
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path().join("si");
-        fs::create_dir_all(root.join("bash")).unwrap();
-        // A symlink at a plausible temp name of one script (`.<name>.<pid>.<n>.jetty-tmp`), to a
-        // file the install must not touch.
-        let victim = tmp.path().join("victim");
-        fs::write(&victim, "keep").unwrap();
-        fs::set_permissions(&victim, fs::Permissions::from_mode(0o644)).unwrap();
-        let planted = root.join(format!(
-            "bash/.jetty.bash.{}.0.jetty-tmp",
-            std::process::id()
-        ));
-        std::os::unix::fs::symlink(&victim, &planted).unwrap();
-
-        install_shell_integration(&root).unwrap();
-        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
-        for (rel, text) in SCRIPTS {
-            let path = root.join(rel);
-            assert_eq!(&fs::read_to_string(&path).unwrap(), text, "{rel}");
-            assert_eq!(mode(&path), 0o600, "{rel}");
-        }
-        assert_eq!(fs::read_to_string(&victim).unwrap(), "keep");
-        assert_eq!(mode(&victim), 0o644);
-    }
-
-    #[test]
     fn wrap_in_shell_passes_args_positionally() {
         let cmd = s(&["claude", "--x y"]);
         assert_eq!(

@@ -136,7 +136,8 @@ pub(crate) fn apply(path: &Path, integration: &dyn AgentIntegration) -> Result<(
     if original.as_ref().is_some_and(|o| o.bytes == new) {
         return Ok(());
     }
-    // Checked before the backup (a refused write leaves none) and again before the rename.
+    // Checked before the backup, so a refused write leaves none; the check before the rename is the
+    // writer's.
     still_the_one_read(&target, original.as_ref())?;
     let backup = match &original {
         Some(o) => Some(
@@ -147,7 +148,6 @@ pub(crate) fn apply(path: &Path, integration: &dyn AgentIntegration) -> Result<(
         ),
         None => None,
     };
-    still_the_one_read(&target, original.as_ref())?;
     // The last check is inside the writer, after the temp file is written, so only the rename is
     // unguarded.
     let read = original.as_ref().map_or(FileStamp::absent(), |o| o.stamp);
@@ -281,7 +281,7 @@ fn resolve(path: &Path) -> Result<PathBuf, WriteError> {
     }
 }
 
-/// The target's bytes, mode and stamp, or `None` when it does not exist. Opened once, without
+/// The target's bytes and stamp, or `None` when it does not exist. Opened once, without
 /// waiting on a FIFO, and checked through that open file.
 fn read_original(target: &Path) -> Result<Option<Original>, WriteError> {
     let read_err = |source| WriteError::Read {

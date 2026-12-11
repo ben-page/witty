@@ -124,9 +124,10 @@ pub enum ReplaceError {
 ///
 /// # Errors
 /// [`ReplaceError::Changed`] when the stamp no longer matches; [`ReplaceError::Io`] for any I/O
-/// error: `AlreadyExists` when something is at each of the temp names tried (8; a planted entry is skipped, never followed or removed), `NotFound` for a missing folder or
-/// a dangling link written through, and the rename's error when `path` is a folder. Nothing is
-/// replaced in either case.
+/// error: `AlreadyExists` when something is at each of the temp names tried (8; a planted entry
+/// is skipped, never followed or removed), `NotFound` for a missing folder or a dangling link
+/// written through, and the rename's error when `path` is a folder. Nothing is replaced in
+/// either case.
 pub fn replace_file(
     path: &Path,
     bytes: &[u8],
