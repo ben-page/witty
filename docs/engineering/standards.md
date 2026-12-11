@@ -37,7 +37,7 @@ Sources of truth, in order:
 - **`core` is pure.** It holds the workspace/tab/terminal/session model, the status state machine, lifecycle rules and context types. It does no I/O and spawns no threads. Behavior is tested with plain unit tests, with no PTYs or windows.
 - **Ports are traits defined in `core`** (e.g. `AgentAdapter`, `ContextProvider`, `SessionStore`, `ClientStateStore`). Concrete implementations live in adapter crates. Time is not a port: core reads no clock and takes the moment as an argument (`now`); the server reads the clock once per loop iteration. This is how new agents, context providers and (v3) plugins get added without touching existing code.
 - **The UI never touches PTYs, git or the filesystem.** It talks to the server through `protocol` only.
-- **OS-specific code lives only in `platform` crates** (or behind `#[cfg]` inside `pty`), each behind a trait. No `#[cfg(target_os)]` in `core`, `protocol`, `agents` or `ui` logic.
+- **OS-specific code lives only in `platform` crates** (or behind `#[cfg]` inside `pty`). A capability with one implementation per target is a `cfg`-selected module; one chosen at run time or needing a fake is a trait (`Activator`, `WindowSession`); PTY plumbing is a feature module (ADR-0038). No `#[cfg(target_os)]` in `core`, `protocol`, `agents` or `ui` logic.
 
 ### 1.2 Target workspace layout (v1)
 
@@ -60,7 +60,7 @@ crates/
   render/      # wgpu terminal grid renderer, glyph atlas, shaping
   tray/        # the tray helper's decisions and service loop (notification policy, tray menu, badge); depends on dbus; the server never links it
   ui/          # egui chrome: tabs, panes, menus, palette, Overview, activity panel
-  platform/    # OS integration behind traits: IPC transport, process cwd, Wayland session: activation and the key tap (feature wayland), desktop settings (feature desktop-settings)
+  platform/    # OS integration by capability: src/unix/ (IPC, files, processes, paths, time; PTY plumbing, feature pty), Wayland session (feature wayland), desktop settings (feature desktop-settings); checked for Windows
 apps/
   server/      # thin main: parse args, build adapters, run server
   client/      # thin main: parse args, build adapters, run UI

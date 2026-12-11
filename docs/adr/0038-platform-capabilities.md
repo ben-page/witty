@@ -1,0 +1,90 @@
+# 0038. Platform capabilities are cfg-selected modules, and the gate checks a Windows build
+
+- Status: Proposed
+- Date: 2026-12-11
+- Deciders: owner, Claude session
+
+## Context
+`jetty-platform` is the one crate that makes system calls and holds `unsafe` (standards §1.1). Linux comes first
+(ADR-0005); Windows support (#21) is not started. Until now the crate's OS code sat in flat files beside its portable
+code, called unconditionally, so `cargo check --target x86_64-pc-windows-gnu` stopped in `jetty-platform` with 30
+errors (#239). Standards §1.1 said each OS capability sits "behind a trait", but none did: callers used free
+functions. The capabilities now live in `src/unix/`, one file each, and the root re-exports them.
+
+## Decision
+
+### Capabilities: a module per target, a trait only where a caller chooses
+- **A capability with one implementation per target is a `cfg`-selected module**, chosen at compile time: child
+  processes, process facts, the IPC endpoint, private files and locks, replacing a file, paths, time and random
+  nonces (`src/unix/*.rs`). The ports that need fakes already sit above them (`jetty-pty`'s `Source`, `jetty-core`'s
+  ports), so a trait here would have no second implementation to check it against. For IPC and private files a trait
+  would also let a caller supply an implementation that skips the peer check or the file mode.
+- **A capability chosen at run time, or that a caller fakes, is a trait**: `WindowSession` and `Activator`
+  (`window.rs`, feature `window-session`). Which session a window gets depends on its display.
+- **PTY plumbing is a feature module** (`src/unix/pty.rs`, feature `pty`, which only `jetty-pty` enables). It is Unix
+  by nature; the gate's `cargo tree` check keeps `portable-pty` out of the client and the tray.
+- **Desktop modules** name the desktop's interfaces and may use `std::os::unix` for what they speak: `open.rs`
+  (`Desktop`, `XdgDesktop`: `xdg-open` and `xdg-mime`), `desktop.rs` (the settings portal, Linux, feature
+  `desktop-settings`), `wayland/` and `xkb.rs` (feature `wayland`), and `font.rs` (`fc-match`; the portal's answer only
+  on Linux).
+- **Unix-only capabilities are absent on other targets, never stubbed.** The `mod` and its `pub use` are behind
+  `cfg(unix)` (or `target_os = "linux"`), so a missing port is a compile error at the caller, never a weaker guarantee
+  at run time.
+
+### The gate checks a Windows build, narrowly
+- `scripts/check.sh` runs `cargo check --locked --target x86_64-pc-windows-gnu` for `jetty-platform` and the pure
+  crates that build there: `jetty-core`, `jetty-protocol`, `jetty-vt`, `jetty-term` and `jetty-dbus`.
+  `rust-toolchain.toml` lists the target.
+- It proves one thing: no Unix code outside `src/unix/` and the desktop modules, in those crates' libraries with
+  default features. It does not check their tests, features `window-session`, `conformance`, `pty`, `wayland` or
+  `desktop-settings`, or any other crate, and it proves nothing about running on Windows.
+- On Windows the root holds the portable names only: `PlatformError`, `ActivationToken`, `MAX_ACTIVATION_TOKEN`,
+  `launch`, `MonospaceFamilies`, the editor plan (`EditorEnv`, `EditorSetting`, `OpenPlan`, `plan_open`), the key
+  tap's types (`KeyTap`, `NoKeyTap`, `KeyAction`, `KeyMods`, `KeyRecord`, `KeypadKey`, `MAX_KEY_RECORDS`) and, with
+  feature `window-session`, `WindowSession`, `Activator`, `window_session` and `raw_window_handle`.
+
+### What a port must supply
+A port (`src/windows/`, `src/macos/`) is a sibling of `src/unix/` that the root re-exports under its own `cfg`. It
+supplies the names `src/unix/` supplies, or the callers that use a missing one stay Unix-only:
+- Child processes: `Pollable`, `Signal`, `wait_readable`; on Linux also `ProcessHandle`, `Ready`,
+  `wait_readable_or_exit`.
+- Files: `FileLock`, `LockError`, `ServerLock`, `StateLock`, `create_new_private_file`, `create_private_dir_all`,
+  `file_change_time`, `file_identity`, `lock_file`, `lock_server`, `lock_state`, `mode_bits`, `open_read_no_follow`,
+  `open_read_nonblocking`, `open_regular`, `utf8_entry_names`.
+- Replacing a file: `FileMode`, `FileStamp`, `OnSymlink`, `ReplaceError`, `ReplaceOptions`, `remove_stale_temps`,
+  `replace_file`.
+- IPC: `ConnectError`, `Listener`, `Stream`, `accept`, `connect`, `connect_at`, `connect_trusted_at`, `listen`,
+  `listen_at`, `own_euid`, `peer_is_us`, `peer_pid`, `set_read_timeout`, `shutdown_listener`, `shutdown_stream`,
+  `shutdown_stream_write`.
+- Paths: `APP_ID`, `config_path`, `config_path_from`, `home_dir`, `home_dir_from`, `runtime_dir`, `runtime_dir_in`,
+  `socket_path`, `socket_path_in`, `state_dir`, `state_dir_from`.
+- The process: `host_name`, `login_shell`, `lower_thread_priority`, `passwd_home`, `redirect_stdout_stderr`.
+- `/proc` (Linux only; another target answers the same questions its own way): `MAX_GROUP_MEMBERS`, `ProcFs`,
+  `ProcIdentity`, `proc_cwd`, `proc_identity`, `process_name`.
+- Random and time: `random_nonce`, `monotonic_ns`, `next_local_midnight`.
+- PTY plumbing (feature `pty`): `dup_master_fd`, `set_nonblocking`; on Linux also `Waker`, `Writable`,
+  `poll_writable_or_woken`.
+- The desktop modules, each its own: an opener in place of `XdgDesktop`, a session in place of `WaylandSession`, the
+  desktop's font setting.
+
+The security guarantees (standards §1.5: private folders and files with the owner checked through the open handle,
+`peer_is_us`) are part of each name's contract, not of the Unix file. Until files and replacing a file are ported,
+`jetty-config` (its settings writer uses `lock_file` and `replace_file`) does not compile for Windows, nor do the
+other `replace_file` callers: `jetty-agents` (`settings_write.rs`), `jetty-persist` (`versioned.rs`), `jetty-pty`
+(`integration.rs`) and `jetty-tray` (`hints.rs`, `shown.rs`).
+
+## Alternatives considered
+- **A trait per capability.** It would thread a `dyn` or a generic through `PtySpawner`, the git runner and every
+  store, with no second implementation to check it against, and would make the peer check and the file mode
+  replaceable by a caller.
+- **Stubs on Windows** (functions that return `Unsupported`). A missing port would compile and fail at run time,
+  and a stubbed security check reads as a passed one.
+- **No Windows check.** The split holds only until the next `use std::os::unix` in a shared file, and #21 would
+  start by untangling it again.
+
+## Consequences
+- A `use std::os::unix` (or a Unix-only crate) in a shared file of a checked crate fails the gate.
+- The gate needs the Windows target installed (`rust-toolchain.toml` lists it: one download), so it fails offline on
+  a fresh machine until then; gate time grows (not measured).
+- `cargo check` of the Windows target does not link and runs no test: Windows behaviour stays untested until #21.
+- A crate that is not checked can regress for Windows unseen; it joins the check when its port lands.
