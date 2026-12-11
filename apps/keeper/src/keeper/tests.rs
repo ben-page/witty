@@ -1,0 +1,271 @@
+#![allow(clippy::expect_used)]
+
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::rc::Rc;
+
+use crossbeam_channel::{Sender, bounded, unbounded};
+use jetty_protocol::TerminalId;
+
+use super::*;
+
+/// Held as the keeper holds it, over any two descriptors.
+#[derive(Debug)]
+struct FakeHeld([OwnedFd; 2]);
+
+impl Hold for FakeHeld {
+    fn from_fds(master: OwnedFd, pidfd: OwnedFd) -> Self {
+        Self([master, pidfd])
+    }
+
+    fn copies(&self) -> io::Result<[OwnedFd; 2]> {
+        Ok([self.0[0].try_clone()?, self.0[1].try_clone()?])
+    }
+}
+
+/// What a [`FakeProcs`] did and will report, shared with the test.
+#[derive(Default)]
+struct ProcState {
+    /// The pid the next spawn gets.
+    next: u32,
+    /// Every server started, by its executable.
+    spawned: Vec<(u32, PathBuf)>,
+    /// The exits the next reaps report, in order.
+    exits: VecDeque<(u32, ChildExit)>,
+}
+
+/// Starts nothing: each spawn gets the next pid; each reap reports what the test queued.
+#[derive(Clone)]
+struct FakeProcs(Rc<RefCell<ProcState>>);
+
+impl FakeProcs {
+    fn new() -> Self {
+        Self(Rc::new(RefCell::new(ProcState {
+            next: 100,
+            ..ProcState::default()
+        })))
+    }
+
+    /// Queues `pid`'s exit for the next reap.
+    fn exits(&self, pid: u32, exit: ChildExit) {
+        self.0.borrow_mut().exits.push_back((pid, exit));
+    }
+
+    fn spawned(&self) -> Vec<(u32, PathBuf)> {
+        self.0.borrow().spawned.clone()
+    }
+}
+
+impl Processes for FakeProcs {
+    fn spawn(
+        &mut self,
+        exe: &Path,
+        _args: &[OsString],
+        _env: &[(OsString, OsString)],
+        _log: &Path,
+    ) -> io::Result<u32> {
+        let mut s = self.0.borrow_mut();
+        let pid = s.next;
+        s.next += 1;
+        s.spawned.push((pid, exe.to_path_buf()));
+        Ok(pid)
+    }
+
+    fn reap(&mut self) -> io::Result<Option<(u32, ChildExit)>> {
+        Ok(self.0.borrow_mut().exits.pop_front())
+    }
+}
+
+/// A keeper under test, the fake processes it starts and its `SIGTERM` sender.
+struct Rig {
+    keeper: Keeper<FakeHeld, FakeProcs>,
+    procs: FakeProcs,
+    term: Sender<()>,
+    now: Instant,
+}
+
+/// What a connection under test receives.
+struct Peer {
+    conn: u64,
+    out: Receiver<Out>,
+    // Kept so the keeper's `flushed` stays connected, as a running writer's does.
+    _flushed: Sender<()>,
+}
+
+impl Peer {
+    /// Everything sent to it so far.
+    fn received(&self) -> Vec<Out> {
+        self.out.try_iter().collect()
+    }
+
+    /// Everything sent to it so far, without descriptors.
+    fn msgs(&self) -> Vec<FromKeeper> {
+        self.received().into_iter().map(|o| o.msg).collect()
+    }
+}
+
+impl Rig {
+    fn new() -> Self {
+        let procs = FakeProcs::new();
+        let (term, term_rx) = bounded(1);
+        let now = Instant::now();
+        Self {
+            keeper: Keeper::new(procs.clone(), term_rx, now),
+            procs,
+            term,
+            now,
+        }
+    }
+
+    /// Connection `conn` from process `pid` says `Hello` as `role`; whether it was accepted, and the peer.
+    fn hello(&mut self, conn: u64, role: Role, pid: u32) -> (bool, Peer) {
+        let (out_tx, out) = unbounded();
+        let (flushed_tx, flushed) = bounded(0);
+        let (verdict, answer) = bounded(1);
+        let link = Link {
+            out: out_tx,
+            flushed,
+        };
+        let event = Event::Hello {
+            conn,
+            role,
+            pid,
+            link,
+            verdict,
+        };
+        assert_eq!(self.keeper.on_event(event, self.now), Flow::Go);
+        let accepted = answer.try_recv().expect("a verdict");
+        let peer = Peer {
+            conn,
+            out,
+            _flushed: flushed_tx,
+        };
+        (accepted, peer)
+    }
+
+    fn msg(&mut self, peer: &Peer, msg: ToKeeper, fds: Vec<OwnedFd>) -> Flow {
+        let event = Event::Msg {
+            conn: peer.conn,
+            msg,
+            fds,
+        };
+        self.keeper.on_event(event, self.now)
+    }
+
+    /// A starter connection asks for a server; its pid.
+    fn start_server(&mut self, conn: u64) -> (u32, Peer) {
+        let (accepted, starter) = self.hello(conn, Role::Starter, 1);
+        assert!(accepted);
+        let start = ToKeeper::StartServer {
+            exe: b"/bin/jetty-server".to_vec(),
+            args: vec![],
+            env: vec![],
+            log: b"/log".to_vec(),
+        };
+        assert_eq!(self.msg(&starter, start, vec![]), Flow::Go);
+        let msgs = starter.msgs();
+        let Some(FromKeeper::Started { pid }) = msgs.last() else {
+            panic!("no start: {msgs:?}");
+        };
+        (*pid, starter)
+    }
+
+    /// `pid` exits with `exit`, and the keeper reaps it.
+    fn exit(&mut self, pid: u32, exit: ChildExit) -> Flow {
+        self.procs.exits(pid, exit);
+        self.keeper.reap(self.now)
+    }
+}
+
+/// Two descriptors standing in for a master and a pidfd.
+fn fds() -> Vec<OwnedFd> {
+    let (r, w) = std::io::pipe().expect("pipe");
+    vec![OwnedFd::from(r), OwnedFd::from(w)]
+}
+
+#[test]
+fn a_crashed_server_is_restarted_and_the_next_takes_its_terminal_over() {
+    let mut rig = Rig::new();
+    let (server, starter) = rig.start_server(1);
+    let (accepted, s) = rig.hello(2, Role::Server, server);
+    assert!(accepted);
+    assert_eq!(
+        s.msgs(),
+        [FromKeeper::Welcome {
+            proto: KEEPER_PROTO
+        }]
+    );
+    let register = ToKeeper::Register {
+        terminal: TerminalId(7),
+        pid: 500,
+    };
+    assert_eq!(rig.msg(&s, register, fds()), Flow::Go);
+
+    assert_eq!(rig.exit(server, ChildExit::Signal(9)), Flow::Go);
+    assert_eq!(
+        starter.msgs().last(),
+        Some(&FromKeeper::ServerExited { code: None })
+    );
+    let spawned = rig.procs.spawned();
+    assert_eq!(spawned.len(), 2, "restarted: {spawned:?}");
+    let restarted = spawned[1].0;
+
+    let (accepted, s) = rig.hello(3, Role::Server, restarted);
+    assert!(accepted);
+    let _ = s.received();
+    assert_eq!(rig.msg(&s, ToKeeper::TakeOrphans, vec![]), Flow::Go);
+    let got = s.received();
+    assert_eq!(got.len(), 2, "{got:?}");
+    assert_eq!(
+        got[0].msg,
+        FromKeeper::Orphan {
+            terminal: TerminalId(7),
+            pid: 500
+        }
+    );
+    assert_eq!(got[0].fds.len(), 2, "the orphan's copies");
+    assert_eq!(got[1].msg, FromKeeper::OrphansDone);
+}
+
+#[test]
+fn a_server_hello_from_a_process_the_keeper_did_not_start_is_refused() {
+    let mut rig = Rig::new();
+    let (accepted, s) = rig.hello(1, Role::Server, 4242);
+    assert!(!accepted);
+    assert!(s.msgs().is_empty(), "no welcome");
+}
+
+#[test]
+fn sigterm_with_nothing_held_exits() {
+    let mut rig = Rig::new();
+    assert_eq!(rig.keeper.on_term(), Flow::Exit);
+    drop(rig.term);
+}
+
+fn crashed_with_a_terminal() -> Table<&'static str> {
+    let mut table = Table::new();
+    table.server_started(10, "/bin/server".into(), vec![], vec![], "/log".into());
+    table.register(10, jetty_protocol::TerminalId(1), 100, "t1");
+    table
+}
+
+#[test]
+fn a_pending_sigterm_is_applied_before_a_server_exit_is_decided() {
+    // `select!` picks a ready arm at random: at logout the server's exit may be handled before the keeper's
+    // own SIGTERM. The pending SIGTERM must still stop the restart.
+    let (term_tx, term_rx) = bounded(1);
+    term_tx.try_send(()).unwrap();
+    let mut table = crashed_with_a_terminal();
+    assert_eq!(
+        decide_server_exit(&mut table, &term_rx, 10, Instant::now()),
+        Decision::Wait
+    );
+    assert!(term_rx.try_recv().is_err(), "the SIGTERM was taken");
+
+    // No SIGTERM: the crash restarts the server.
+    let mut table = crashed_with_a_terminal();
+    assert!(matches!(
+        decide_server_exit(&mut table, &term_rx, 10, Instant::now()),
+        Decision::Restart { .. }
+    ));
+}
