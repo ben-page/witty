@@ -68,10 +68,9 @@ impl Router {
     }
 
     /// Terminal `t` ended: no connection previews it or holds its size any
-    /// more. Its hold is dropped first, so nobody is told about a terminal
-    /// that is gone.
+    /// more. Ending each preview releases its hold, so the window showing `t`
+    /// is told as when a preview ends any other way.
     pub(super) fn forget_previews(&mut self, t: TerminalId) {
-        self.preview_holds.holder.remove(&t);
         let previewing: Vec<WindowId> = self
             .connections
             .iter()

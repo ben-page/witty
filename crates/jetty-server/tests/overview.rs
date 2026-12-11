@@ -577,11 +577,14 @@ fn exited_terminal_clears_its_hold() {
     hold(&mut a, tb);
     script(&spawner, tb).exit(Some(0));
     b.wait_workspace(|w| w.tabs.len() == 1);
+    // The exit ends the hold as any end of it does: the window that showed
+    // the terminal is told once; the holder is not.
+    b.wait_until("SizeReleased", |c| !c.size_released.is_empty());
     release(&a, tb);
     flush(&mut a);
     flush(&mut b);
     assert!(a.size_released.is_empty(), "{:?}", a.size_released);
-    assert!(b.size_released.is_empty(), "{:?}", b.size_released);
+    assert_eq!(b.size_released, [tb]);
 }
 
 #[test]

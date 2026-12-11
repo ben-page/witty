@@ -41,9 +41,9 @@ fn references(h: &RouterHarness, t: TerminalId) -> [bool; 8] {
 /// holds its size; `t` waits to re-run a command, was stopped after a panic
 /// (its kill held, so it is still running), and has events left in its slot
 /// (as `a_stopped_terminals_events_are_dropped_until_its_exit` leaves them).
-/// Its exit clears every reference, in today's order: the preview's size
-/// hold is dropped before the preview, so nobody is told the size of a
-/// terminal that is gone, and the held press is dropped unwritten.
+/// Its exit clears every reference: ending the preview releases its size
+/// hold, so window 1, which still showed `t`, is sent one `SizeReleased`,
+/// and the held press is dropped unwritten.
 #[test]
 fn an_exit_clears_a_stopped_previewed_terminal_with_a_rerun_and_a_held_press() {
     let mut h = RouterHarness::new(test_support::config());
@@ -120,13 +120,13 @@ fn an_exit_clears_a_stopped_previewed_terminal_with_a_rerun_and_a_held_press() {
         "something still refers to it"
     );
     assert!(h.r.model.terminal(t).is_none(), "the model forgot it");
-    // Dropping the hold after the preview would tell window 1, which still
-    // showed `t`, that its size is released.
+    // The preview's end releases the hold, as any other end of it does: the
+    // window showing `t` hears of it once; the previewing window does not.
     let (one, two) = (h.sent(1), h.sent(2));
     assert_eq!(
         (size_releases(&one), size_releases(&two)),
-        (0, 0),
-        "a size release for a terminal that is gone"
+        (1, 0),
+        "one size release, to the window showing the terminal"
     );
     assert!(script.take_written().is_empty(), "the press was released");
     assert!(
