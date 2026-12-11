@@ -483,7 +483,7 @@ impl Router {
         }
     }
 
-    /// The keeper is gone (decision 7 of the keeper plan): terminals no longer outlive a crash. Every window open
+    /// The keeper is gone: terminals no longer outlive a crash. Every window open
     /// now is told once; a window that opens later is not (no notice is kept for later windows). The adapter
     /// logged it.
     fn keeper_lost(&mut self) {

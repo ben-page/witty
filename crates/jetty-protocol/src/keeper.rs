@@ -3,7 +3,8 @@
 //! (`fd_count` says how many), never inside it.
 //!
 //! Variant order is part of the wire format (postcard encodes the variant index): new messages are only ever
-//! appended, as the last variants of their enum.
+//! appended, as the last variants of their enum. `Hello` and `Welcome` never change, since every keeper and server
+//! build reads them first: `hello_and_welcome_are_frozen` pins their bytes, written by hand and never regenerated.
 //!
 //! Versions: each side says its [`KEEPER_PROTO`] (`Hello`, `Welcome`), and a connection speaks the lower of the two
 //! ([`negotiate`]). A message appended later belongs to a later version (its `since`), and is sent only to a peer

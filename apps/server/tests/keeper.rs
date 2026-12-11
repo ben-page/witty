@@ -554,10 +554,9 @@ fn a_start_the_keeper_cannot_take_falls_back_to_a_plain_start() {
     assert!(server.stop(LIVENESS), "the server kept running");
 }
 
-/// Review focus 1 of the keeper plan: the keeper's copy of a master left open keeps a program from its hangup, an
-/// invisible process. The program here ignores `SIGHUP` and reads the terminal, as an editor might, in the foreground
-/// of the tab's shell: only the terminal's hangup ends it, and that comes only once every copy of the master is
-/// closed, the keeper's included.
+/// The keeper's copy of a master left open keeps a program from its hangup, an invisible process. The program here
+/// ignores `SIGHUP` and reads the terminal, as an editor might, in the foreground of the tab's shell: only the
+/// terminal's hangup ends it, and that comes only once every copy of the master is closed, the keeper's included.
 #[test]
 fn ending_a_terminal_hangs_up_its_program_with_a_keeper() {
     require_keeper();
@@ -571,7 +570,7 @@ fn ending_a_terminal_hangs_up_its_program_with_a_keeper() {
     let view = window.workspace(|w| w.tabs.len() == 2);
     let term = leaves(&view, 1)[0];
 
-    // The keeper holds the new tab's terminal, with its shell's pid (the list R1 added).
+    // The keeper holds the new tab's terminal, with its shell's pid (the keeper's `List`).
     let shell_pid = poll("the keeper holds the new tab", || {
         held(&runtime)
             .into_iter()
@@ -773,10 +772,10 @@ fn counter_in(file: &Path) -> Option<u64> {
 /// 20,000 is three times what the buffers could absorb: reaching it needs a reader, the server that took over.
 const RESUMED: u64 = 20_000;
 
-/// Review focus 2 of the keeper plan: a program writing as fast as it can when its server is killed blocks on the
-/// full PTY (the keeper holds a copy of the master but never reads it), and resumes once the new server reads it.
-/// Its progress is read from its own counter, not the screen: the screen only shows what a server has read, and the
-/// buffers alone hold thousands of ticks past the last one shown before the kill.
+/// A program writing as fast as it can when its server is killed blocks on the full PTY (the keeper holds a copy of the
+/// master but never reads it), and resumes once the new server reads it. Its progress is read from its own counter, not
+/// the screen: the screen only shows what a server has read, and the buffers alone hold thousands of ticks past the
+/// last one shown before the kill.
 #[test]
 fn a_fast_writer_resumes_after_a_crash() {
     require_keeper();

@@ -13,7 +13,7 @@
 //! has. A packet it cannot read (a newer keeper's message, say) is skipped with a `warn`.
 //!
 //! When the keeper goes while the server runs, or a send to it fails, the link logs it at `warn`, reports it once
-//! (decision 7 of the keeper plan: the router tells every window) and shuts the connection down; from then on
+//! (the router tells every window open then) and shuts the connection down; from then on
 //! every call does nothing. The server runs on, its terminals no longer protected from a crash; a later keeper is
 //! not used, since it would not be the server's parent.
 
@@ -36,8 +36,8 @@ use jetty_server::{KeeperEvents, Orphan, TerminalKeeper};
 
 /// How long the server waits for the keeper's `Welcome`.
 pub(crate) const HELLO_WAIT: Duration = Duration::from_secs(2);
-/// How long [`TerminalKeeper::take_orphans`] waits for the keeper's `OrphansDone` (R6 of the keeper plan: it is
-/// called once, as the server starts, before the router runs).
+/// How long [`TerminalKeeper::take_orphans`] waits for the keeper's `OrphansDone`: the link's one bounded wait, called
+/// once, as the server starts, before the router runs.
 pub(crate) const ORPHANS_WAIT: Duration = Duration::from_secs(2);
 /// How long a stopping server waits for the keeper to have handled its last closes ([`KeeperLink::finish`]).
 pub(crate) const FINISH_WAIT: Duration = Duration::from_secs(1);
@@ -136,7 +136,7 @@ struct Loss {
     lost: AtomicBool,
     /// The server is stopping: the keeper going is no news.
     ending: AtomicBool,
-    /// Tells the router (decision 7).
+    /// Tells the router the keeper is gone, so it tells every window.
     notify: Box<dyn Fn() + Send + Sync>,
 }
 

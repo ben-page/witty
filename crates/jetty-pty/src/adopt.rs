@@ -5,8 +5,7 @@
 //! - its emulator starts blank at the PTY's size, and its program is sent `SIGWINCH` once the reader runs, so a
 //!   full-screen program redraws into it;
 //! - its program is not this server's child, so its exit code comes from the keeper, which reaps it. After the end
-//!   of its output the reader waits up to [`EXIT_CODE_WAIT`] for it, then reports `None` (decision 5 of the
-//!   keeper plan).
+//!   of its output the reader waits up to [`EXIT_CODE_WAIT`] for it, then reports `None`.
 
 use std::os::fd::AsFd;
 use std::sync::Arc;

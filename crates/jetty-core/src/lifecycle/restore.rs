@@ -101,14 +101,14 @@ impl Model {
     /// user runs or dismisses it. A workspace without a tab, and a tab deeper than [`MAX_SPLIT_DEPTH`], are skipped;
     /// a scratch terminal comes back hidden. A name already taken gets a generated one.
     ///
-    /// `adopted` are the terminals a crashed server left running, which this server takes over (ADR-0037): a leaf
-    /// whose saved id is one of them is that terminal, under its id, holding no command
-    /// ([`Effect::AdoptTerminal`]). Those no restored leaf names come back first in the detached list, so after the
-    /// saved ones, in a new workspace named "Recovered" with one tab each (or a generated name, if that one is
-    /// taken). An id already live, 0, or at or past the id limit is not taken over. Every id issued from now on is
-    /// past the largest adopted one and the largest saved one. A saved leaf whose id is not adopted is a fresh shell
-    /// under a new id, never one a leaf of `saved` names: until this server saves its own layout, a crash makes
-    /// `saved` the layout the next server places the terminals it takes over by.
+    /// `adopted` are the terminals a crashed server left running, which this server takes over (ADR-0037): a leaf whose
+    /// saved id is one of them is that terminal, under its id (its shell's `JETTY_TERMINAL_ID`, and so its agent hooks,
+    /// name it), holding no command ([`Effect::AdoptTerminal`]). Those no restored leaf names come back first in the
+    /// detached list, so after the saved ones, in a new workspace named "Recovered" with one tab each (or a generated
+    /// name, if that one is taken). An id already live, 0, or at or past the id limit is not taken over. Every id
+    /// issued from now on is past the largest adopted one and the largest saved one. A saved leaf whose id is not
+    /// adopted is a fresh shell under a new id, never one a leaf of `saved` names: until this server saves its own
+    /// layout, a crash makes `saved` the layout the next server places the terminals it takes over by.
     pub fn restore(
         &mut self,
         saved: SavedLayout,
@@ -268,9 +268,8 @@ impl Model {
         fx.push(Effect::AdoptTerminal { id });
     }
 
-    /// The adopted terminals no leaf took (decision 6 of the keeper plan): a new detached workspace, "Recovered",
-    /// with one tab each, put at `front` of the detached list so the workspaces restored with it are reattached
-    /// first.
+    /// The adopted terminals no leaf took (no program may run unseen, ADR-0037): a new detached workspace, "Recovered",
+    /// with one tab each, put at `front` of the detached list so the workspaces restored with it are reattached first.
     fn recover(&mut self, now_unix: UnixSeconds, front: usize, r: &mut Restoring<'_>) {
         if r.adopting.is_empty() {
             return;

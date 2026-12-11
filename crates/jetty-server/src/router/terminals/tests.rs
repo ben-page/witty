@@ -193,8 +193,9 @@ fn two_tabs_kept() -> (
     (h, keeper, first, second)
 }
 
-/// R2 of the keeper plan: a terminal stopped after a panic is closed in the keeper as it is stopped (before its
-/// kill), and not again when it exits. Scripted terminals have no copies to hold, so none is registered.
+/// Every way a terminal ends closes it in the keeper (ADR-0037). A terminal stopped after a panic is closed in the
+/// keeper as it is stopped (before its kill), and not again when it exits. Scripted terminals have no copies to hold,
+/// so none is registered.
 #[test]
 fn a_terminal_stopped_after_a_panic_is_closed_in_the_keeper_once() {
     let (mut h, keeper, t, _) = two_tabs_kept();
@@ -217,7 +218,7 @@ fn a_terminal_stopped_after_a_panic_is_closed_in_the_keeper_once() {
     assert_eq!(keeper.all(), [KeeperCall::Close(t)], "closed once");
 }
 
-/// R2: closing a tab closes its terminal in the keeper, and its exit after the kill does not close it again.
+/// Closing a tab closes its terminal in the keeper, and its exit after the kill does not close it again.
 #[test]
 fn a_killed_terminal_is_closed_in_the_keeper_once() {
     let (mut h, keeper, _, t) = two_tabs_kept();
@@ -239,7 +240,7 @@ fn a_killed_terminal_is_closed_in_the_keeper_once() {
     assert_eq!(keeper.all(), [KeeperCall::Close(t)], "closed once");
 }
 
-/// R2: ending every terminal (the exit's last step) closes each in the keeper once; one already stopped after a
+/// Ending every terminal (the exit's last step) closes each in the keeper once; one already stopped after a
 /// panic was closed then.
 #[test]
 fn ending_every_terminal_closes_each_in_the_keeper_once() {

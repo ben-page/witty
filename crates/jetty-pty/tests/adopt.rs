@@ -1,7 +1,6 @@
 //! Taking over a terminal a crashed server left (ADR-0037): the program and its PTY were started by someone
 //! else (here the test, standing in for the old server and the keeper), and the adopted terminal reads,
-//! writes, resizes and ends it with the same machinery as a spawned one. Its exit code comes from the keeper
-//! (decision 5 of the keeper plan).
+//! writes, resizes and ends it with the same machinery as a spawned one. Its exit code comes from the keeper.
 #![allow(clippy::expect_used)]
 
 mod common;

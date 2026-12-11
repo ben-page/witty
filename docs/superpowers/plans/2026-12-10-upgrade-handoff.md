@@ -42,9 +42,9 @@ for the clipboard fd). No new dependency.
 process per window), ADR-0015, ADR-0029 (wire rules), ADR-0031 (the existing *launch* handoff: a different thing
 with the same word; this plan names its types `Takeover*`/`Upgrade*` to keep them apart), ADR-0034.
 
-**Lands after:** the VT state writer (#371, `2026-12-10-vt-state-writer.md`), the keeper (#372,
-`2026-12-10-keeper.md`), and review plans 17 (ui app split) and 18 (ui overview), which rewrite the client files
-this plan edits. Task 0 stops until all four are on `main`.
+**Lands after:** the VT state writer (#371, `2026-12-10-vt-state-writer.md`), the keeper (#372, landed: `apps/keeper`,
+`crates/jetty-protocol/src/keeper.rs`, `apps/server/src/keeper.rs`), and review plans 17 (ui app split) and 18 (ui
+overview), which rewrite the client files this plan edits. Task 0 stops until all four are on `main`.
 
 ## Global Constraints
 
@@ -94,15 +94,16 @@ The executor keeps rulings (deviations, with reason and cost if wrong) here and 
 
 ### Task 0: Pre-flight
 
-- [ ] **Step 1:** Stop unless `2026-12-10-vt-state-writer.md`, `2026-12-10-keeper.md`,
-  `2026-12-10-review-17-ui-app-split.md` and `2026-12-10-review-18-ui-overview.md` are gone from `main`'s
-  `docs/superpowers/plans/`.
+- [ ] **Step 1:** Stop unless `2026-12-10-vt-state-writer.md`, `2026-12-10-review-17-ui-app-split.md` and
+  `2026-12-10-review-18-ui-overview.md` are gone from `main`'s `docs/superpowers/plans/` (the keeper, #372, has
+  landed).
 - [ ] **Step 2:** Re-locate, recording moves in the Ledger: `banner()`, `BannerAction`, `restart_server`,
   `spawn_restart`, `drop_dialog_on_reconnect`, `copy_targets`/`CopyTarget`, `window_command`, `parse_args`
   (`jetty-ui`, `apps/client`); `ServerMsg`, `ClientMsg`, `OverviewView`, `PROTO_VERSION`, `tests/samples`
   (`jetty-protocol`); `Listening::start`/`stop`, `HookListener` (and its drop removing the file), `LayoutSaver`,
   `restore_layouts`, `Router::run` (`jetty-server`, `jetty-agents`); `Feeder::run` (`jetty-pty`);
-  `TermState` (`jetty-term`); `TerminalKeeper`, `ToKeeper`, `FromKeeper`, `Table` (the keeper plan's names).
+  `TermState` (`jetty-term`); `TerminalKeeper`, `ToKeeper`, `FromKeeper`, `Table` (the keeper's:
+  `crates/jetty-server/src/keeper.rs`, `crates/jetty-protocol/src/keeper.rs`, `apps/keeper/src/table.rs`).
 - [ ] **Step 3:** Reproduce decision 9: a client whose `PROTO_VERSION` is one above the server's connects with
   `AttachTo::Default` to a server with no workspace; count workspaces after it is refused. Record the result; if
   none is created, mark Task 1 dropped in the Ledger.
@@ -149,7 +150,7 @@ uses them; `decode_layout` migrates and refuses a newer version with `StoreError
   bool, text: String } }`; `FromKeeper::{ HandoffRequested { client: Vec<u8> }, HandoffChannel, Held { server: u32,
   terminal: TerminalId, pid: u32 }, HeldDone, Server { pid: u32, takeover_proto: u32, build: String }, ServersDone,
   TakeOverDone { ok: bool, text: String }, Busy }`. `HandoffRequested` and `HandoffChannel` carry 1 fd each;
-  `TakeTerminals` is answered with the keeper plan's `Orphan` items (2 fds each) then `OrphansDone`; `ListHeld` with
+  `TakeTerminals` is answered with the keeper's `Orphan` items (2 fds each) then `OrphansDone`; `ListHeld` with
   `Held` items (no fds) then `HeldDone`; `ListServers` with `Server` items then `ServersDone`. `client` is the new
   client binary's path, which the old server puts in each `Relaunch`.
 
@@ -251,8 +252,8 @@ by the wire rules; `ClientMsg::EndOlderTerminal { pid }`), `crates/jetty-server/
 `crates/jetty-ui/src/overview/model.rs` (`Row::Older`, after the notices), `apps/server/tests/upgrade.rs`.
 
 - [ ] **Step 1:** Failing unit tests: `older_terminals_list_after_the_notices`, `end_older_terminal_asks_the_keeper`.
-- [ ] **Step 2:** End-to-end tests (two `jetty-server` processes of this build, sandboxed as the keeper plan's
-  tests; a protocol client drives them):
+- [ ] **Step 2:** End-to-end tests (two `jetty-server` processes of this build, sandboxed as
+  `apps/server/tests/keeper.rs` does; a protocol client drives them):
   - `an_upgrade_keeps_a_busy_shell_and_its_screen`: a shell printing a counter; after the upgrade the counter keeps
     rising and the screen's earlier lines are there (Review Focus 1).
   - `an_upgrade_keeps_a_full_screen_programs_modes`: a program that enables the alternate screen, mouse reporting

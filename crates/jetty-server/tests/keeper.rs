@@ -1,7 +1,7 @@
 //! The server and the keeper (ADR-0037): every terminal started is registered with the keeper, and every way a
 //! terminal ends closes the keeper's copy, before the terminal is killed when it is. A recording keeper stands in
 //! for the real one, on real shells; it holds the copies it is given, as the keeper does, until they are closed.
-//! Decision 7 of the keeper plan: when the keeper is gone, every window open is told once.
+//! When the keeper is gone, every window open is told once.
 #![allow(clippy::expect_used)]
 // Tests fill wire structs from `Default` and set the fields a case needs.
 #![allow(clippy::field_reassign_with_default)]

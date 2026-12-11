@@ -10,7 +10,7 @@ use jetty_core::TerminalId;
 
 use crate::router::RouterMsg;
 
-/// What every window is told, once, when the keeper is gone while the server runs (decision 7 of the keeper plan).
+/// What every window is told, once, when the keeper is gone while the server runs.
 pub const KEEPER_LOST_NOTICE: &str =
     "Jetty can no longer keep your terminals through a crash; restart Jetty to restore it.";
 
