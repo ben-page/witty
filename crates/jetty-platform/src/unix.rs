@@ -21,5 +21,7 @@ pub(crate) mod procfs;
 pub(crate) mod pty;
 /// Random nonces from the OS.
 pub(crate) mod random;
+/// Replacing a file through a temp file and a rename, and sweeping the temp files of crashed saves.
+pub(crate) mod replace;
 /// The monotonic clock and the next local midnight.
 pub(crate) mod time;

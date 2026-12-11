@@ -6,7 +6,11 @@
 //!   [`wait_readable`] and [`wait_readable_or_exit`]. The sealed trait [`Pollable`] takes the reader, so callers
 //!   name no descriptor type and EINTR is retried in one place.
 //! - Files (`unix/files.rs`): private files and folders (0600 and 0700, owner checked through the open
-//!   handle), no-follow opens and the `flock` locks ([`lock_server`], [`lock_state`]).
+//!   handle; a FIFO or other non-regular file at a private path refused without waiting), no-follow opens and
+//!   the `flock` locks ([`lock_server`], [`lock_state`]).
+//! - Replacing a file (`unix/replace.rs`): [`replace_file`], one temp-file-and-rename writer whose fixed
+//!   guarantees are its own and whose choices ([`ReplaceOptions`]: the mode, a symlink, the folder sync, the
+//!   [`FileStamp`] check) each caller names; [`remove_stale_temps`] sweeps the temp files of crashed saves.
 //! - The process (`unix/process.rs`): its priority, standard streams, user database entry and host name.
 //! - `/proc` (`unix/procfs.rs`, Linux): [`ProcFs`], a process's identity, working directory and group.
 //! - The server socket (`unix/ipc.rs`) and its paths (`unix/paths.rs`), the clock and local midnight
@@ -88,6 +92,10 @@ pub use unix::pty::{Waker, Writable, poll_writable_or_woken};
 pub use unix::pty::{dup_master_fd, set_nonblocking};
 #[cfg(unix)]
 pub use unix::random::random_nonce;
+#[cfg(unix)]
+pub use unix::replace::{
+    FileMode, FileStamp, OnSymlink, ReplaceError, ReplaceOptions, remove_stale_temps, replace_file,
+};
 #[cfg(unix)]
 pub use unix::time::{monotonic_ns, next_local_midnight};
 #[cfg(feature = "wayland")]

@@ -13,12 +13,15 @@ use rustix::io::Errno;
 use crate::PlatformError;
 
 /// Creates (or empties) `path` for writing with mode 0600. A symlink in the last component is
-/// refused (`ELOOP`), never followed; an existing file owned by another user is refused; an
-/// existing file of ours is set to mode 0600 and only then emptied, all through the open handle.
+/// refused (`ELOOP`), never followed; an existing file owned by another user is refused; anything
+/// that is not a regular file (a FIFO, a device, a socket) is refused without waiting for a
+/// reader; an existing file of ours is set to mode 0600 and only then emptied, all through the
+/// open handle.
 ///
 /// # Errors
 /// Any I/O error from opening, checking, setting the mode of or emptying the file; a symlink
-/// fails with `ELOOP` and another user's file with `PermissionDenied`, both before any change.
+/// fails with `ELOOP`, another user's file with `PermissionDenied` and anything but a regular file
+/// with `InvalidInput`, all before any change.
 pub fn create_private_file(path: &Path) -> io::Result<File> {
     let file = open_private(path)?;
     file.set_len(0)?;
@@ -26,23 +29,38 @@ pub fn create_private_file(path: &Path) -> io::Result<File> {
 }
 
 /// Opens (creating with mode 0600) `path` for writing without emptying it, as
-/// [`create_private_file`] does: a symlink and another user's file are refused, and an existing
-/// file is set to mode 0600.
+/// [`create_private_file`] does: a symlink, another user's file and anything but a regular file
+/// are refused, and an existing file is set to mode 0600.
 pub(crate) fn open_private_no_truncate(path: &Path) -> io::Result<File> {
     open_private(path)
 }
 
 /// Opens `path` for writing with `O_NOFOLLOW` and without `O_TRUNC`, creating it with mode 0600;
 /// then, through the opened handle (so the file checked is the file written), refuses a file
-/// owned by another user (`fstat`) and resets an existing file's mode to 0600 (`fchmod`).
+/// owned by another user and anything but a regular file (`fstat`), and resets an existing file's
+/// mode to 0600 (`fchmod`).
+///
+/// The open has `O_NONBLOCK`, so a FIFO never stalls it: with no reader the open fails at once
+/// (`ENXIO`), with one it opens and the type check refuses it. `O_NOCTTY` keeps a terminal device
+/// from becoming ours. `O_NONBLOCK` is cleared on the regular file handed back.
 fn open_private(path: &Path) -> io::Result<File> {
-    let file = OpenOptions::new()
+    let flags = OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::NOCTTY;
+    let file = match OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(false)
         .mode(0o600)
-        .custom_flags(OFlags::NOFOLLOW.bits().cast_signed())
-        .open(path)?;
+        .custom_flags(flags.bits().cast_signed())
+        .open(path)
+    {
+        Ok(file) => file,
+        // A FIFO with no reader (or a socket, or a device with no driver) refuses a non-blocking
+        // open for writing.
+        Err(e) if e.raw_os_error() == Some(Errno::NXIO.raw_os_error()) => {
+            return Err(not_a_regular_file());
+        }
+        Err(e) => return Err(e),
+    };
     let meta = file.metadata()?;
     if meta.uid() != crate::own_euid() {
         return Err(io::Error::new(
@@ -50,10 +68,20 @@ fn open_private(path: &Path) -> io::Result<File> {
             "the file is owned by another user",
         ));
     }
+    if !meta.is_file() {
+        return Err(not_a_regular_file());
+    }
     if meta.mode() & 0o7777 != 0o600 {
         file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
     }
+    let status = rustix::fs::fcntl_getfl(&file)?;
+    rustix::fs::fcntl_setfl(&file, status - OFlags::NONBLOCK)?;
     Ok(file)
+}
+
+/// The refusal of a FIFO, a device, a socket or a folder where a regular file was expected.
+fn not_a_regular_file() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, "not a regular file")
 }
 
 /// Opens `path` for reading without following a symlink in its last component (`O_NOFOLLOW`)
@@ -543,6 +571,72 @@ mod tests {
             err.to_string().contains("another user"),
             "refused by the owner check, not by a failed chmod: {err}"
         );
+    }
+
+    /// Makes a FIFO at `path` with permission bits `mode`.
+    fn mkfifo(path: &Path, mode: u32) {
+        rustix::fs::mknodat(
+            rustix::fs::CWD,
+            path,
+            rustix::fs::FileType::Fifo,
+            rustix::fs::Mode::from_raw_mode(mode),
+            0,
+        )
+        .expect("mkfifo");
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).expect("chmod");
+    }
+
+    /// `f()` on another thread; panics if it has not returned within 5 s (it hung).
+    fn within_5s<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) -> R {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(f());
+        });
+        rx.recv_timeout(Duration::from_secs(5))
+            .expect("hung: an open for writing waited on a FIFO")
+    }
+
+    #[test]
+    fn a_fifo_at_a_private_path_is_refused_without_waiting() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let fifo = dir.path().join("fifo");
+        mkfifo(&fifo, 0o644);
+        for with_reader in [false, true] {
+            // A reader holds the FIFO open (opened without waiting for a writer), or none does.
+            let reader = with_reader.then(|| open_read_nonblocking(&fifo).expect("a reader"));
+            let path = fifo.clone();
+            let kinds = within_5s(move || {
+                [
+                    create_private_file(&path).map(drop),
+                    open_private_no_truncate(&path).map(drop),
+                    create_new_private_file(&path).map(drop),
+                ]
+                .map(|r| r.map_err(|e| e.kind()))
+            });
+            assert_eq!(
+                kinds,
+                [
+                    Err(io::ErrorKind::InvalidInput),
+                    Err(io::ErrorKind::InvalidInput),
+                    Err(io::ErrorKind::AlreadyExists),
+                ],
+                "with a reader: {with_reader}"
+            );
+            // Refused before any change: still a FIFO, its mode untouched.
+            let meta = std::fs::symlink_metadata(&fifo).expect("lstat");
+            assert!(meta.file_type().is_fifo(), "with a reader: {with_reader}");
+            assert_eq!(mode_of(&fifo), 0o644, "with a reader: {with_reader}");
+            drop(reader);
+        }
+        // A regular file is handed back as an ordinary blocking handle.
+        let file = dir.path().join("file");
+        for opened in [
+            create_private_file(&file).expect("create"),
+            open_private_no_truncate(&file).expect("open"),
+        ] {
+            let status = rustix::fs::fcntl_getfl(&opened).expect("fcntl");
+            assert!(!status.contains(OFlags::NONBLOCK), "{status:?}");
+        }
     }
 
     #[test]
