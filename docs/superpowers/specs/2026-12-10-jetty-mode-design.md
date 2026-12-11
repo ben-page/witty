@@ -216,7 +216,9 @@ input routing, where Jetty mode decides what a key does when it would otherwise 
 - Configurable menu letters, keyed by those names, with the `c`/`d`/`z` refusal and clash reporting.
 - The Keyboard page in Settings (replaces the line "Shortcuts are in config.toml under [keys]."); Help › Keyboard
   Shortcuts opens it.
-- The first-run screen (its look settled from mockups before the plan is written); close #83.
+- The first-run screen; close #83.
+- The looks of the Keyboard page and the first-run screen are both settled from mockups with the owner before stage
+  2's plan is written.
 
 ## Left to the builder
 
@@ -243,5 +245,5 @@ decide which chords to give up.
 
 ## Related issues
 
-#215 (the single list of commands: review plan 16), #405 (capture mode), #83 (replaced by the first run), #87, #130, #213, #218 (menus and
-input precedence), #22 (macOS).
+#215 (the single list of commands: review plan 16), #405 (capture mode), #83 (replaced by the first run), #87, #130,
+#213, #218 (menus and input precedence), #22 (macOS).
