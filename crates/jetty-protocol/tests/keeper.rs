@@ -161,6 +161,41 @@ fn every_message_is_in_version_1() {
     }
 }
 
+/// A message's name, for logs: the variant alone, never its fields (`StartServer` carries the starter's whole
+/// environment, API keys included).
+#[test]
+fn a_message_name_is_its_variant_alone() {
+    let to: Vec<&str> = all_to().iter().map(ToKeeper::name).collect();
+    assert_eq!(
+        to,
+        [
+            "Hello",
+            "Hello",
+            "StartServer",
+            "Register",
+            "Close",
+            "TakeOrphans",
+            "List"
+        ]
+    );
+    let from: Vec<&str> = all_from().iter().map(FromKeeper::name).collect();
+    assert_eq!(
+        from,
+        [
+            "Welcome",
+            "Refused",
+            "Started",
+            "StartFailed",
+            "ServerExited",
+            "ServerExited",
+            "Exited",
+            "Orphan",
+            "OrphansDone",
+            "Held"
+        ]
+    );
+}
+
 /// Both ends speak the lower of their versions; a peer that says version 0 speaks none.
 #[test]
 fn a_connection_speaks_the_lower_version() {

@@ -155,6 +155,20 @@ pub enum FromKeeper {
 }
 
 impl ToKeeper {
+    /// The message's name, for logs: its variant alone, never its fields (`StartServer` carries the starter's
+    /// whole environment, API keys included).
+    #[must_use]
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Hello { .. } => "Hello",
+            Self::StartServer { .. } => "StartServer",
+            Self::Register { .. } => "Register",
+            Self::Close { .. } => "Close",
+            Self::TakeOrphans => "TakeOrphans",
+            Self::List => "List",
+        }
+    }
+
     /// The protocol version this message first appeared in: it is sent only on a connection that speaks it or
     /// a later one.
     #[must_use]
@@ -184,6 +198,22 @@ impl ToKeeper {
 }
 
 impl FromKeeper {
+    /// The message's name, for logs: its variant alone, never its fields.
+    #[must_use]
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Welcome { .. } => "Welcome",
+            Self::Refused { .. } => "Refused",
+            Self::Started { .. } => "Started",
+            Self::StartFailed { .. } => "StartFailed",
+            Self::ServerExited { .. } => "ServerExited",
+            Self::Exited { .. } => "Exited",
+            Self::Orphan { .. } => "Orphan",
+            Self::OrphansDone => "OrphansDone",
+            Self::Held { .. } => "Held",
+        }
+    }
+
     /// The protocol version this message first appeared in: it is sent only on a connection that speaks it or
     /// a later one.
     #[must_use]
