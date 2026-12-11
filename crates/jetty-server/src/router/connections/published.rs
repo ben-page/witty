@@ -1,0 +1,141 @@
+//! What was last sent to whom: the workspace list and the needs-you count
+//! every window was given, the Overview last published, the subscribers that
+//! asked for a fresh one, and what the tray helper reported (the desktop,
+//! and a hint held for the next window).
+
+use jetty_core::WindowId;
+use jetty_protocol::{
+    DesktopServicesView, MAX_WORKSPACES, OverviewView, ServerMsg, WireVec, WorkspaceSummary,
+};
+
+use super::{Connection, Connections, Shows};
+
+#[derive(Default)]
+pub(super) struct Published {
+    /// The workspace list last given to every window.
+    workspaces: WireVec<WorkspaceSummary, MAX_WORKSPACES>,
+    /// The needs-you count last sent to the windows; `None` before the first.
+    needs_you: Option<u32>,
+    /// The Overview last published to subscribers.
+    overview: Option<OverviewView>,
+    /// Subscribers that asked for the Overview (they just attached or
+    /// subscribed): the next publish sends them its view even when it equals
+    /// the last one.
+    fresh_overview: Vec<WindowId>,
+    /// What the tray helper last reported about the desktop.
+    desktop: DesktopServicesView,
+    /// The tray helper's hint, held until a window attaches.
+    held_hint: Option<String>,
+}
+
+impl Connections {
+    /// Gives every window `list` when it differs from the one last sent.
+    pub(in crate::router) fn publish_workspaces(
+        &mut self,
+        list: WireVec<WorkspaceSummary, MAX_WORKSPACES>,
+    ) {
+        if list == self.published.workspaces {
+            return;
+        }
+        for (_, c) in self.iter().filter(|(_, c)| c.shows().is_some()) {
+            c.link.out.workspaces(list.clone());
+        }
+        self.published.workspaces = list;
+    }
+
+    /// Gives window `w` the workspace list last published (a window that
+    /// just attached gets it even when the list did not change).
+    pub(in crate::router) fn give_workspaces(&self, w: WindowId) {
+        if let Some(c) = self.get(w).filter(|c| c.shows().is_some()) {
+            c.link.out.workspaces(self.published.workspaces.clone());
+        }
+    }
+
+    /// Gives every window the needs-you `count` when it differs from the one
+    /// last sent.
+    pub(in crate::router) fn publish_needs_you(&mut self, count: u32) {
+        if self.published.needs_you == Some(count) {
+            return;
+        }
+        self.published.needs_you = Some(count);
+        self.broadcast(&ServerMsg::NeedsYou { count });
+    }
+
+    /// Gives window `w` the needs-you `count` (one that just attached gets it
+    /// even when it did not change).
+    pub(in crate::router) fn give_needs_you(&mut self, w: WindowId, count: u32) {
+        if self.published.needs_you == Some(count) {
+            self.send(w, ServerMsg::NeedsYou { count });
+        } else {
+            self.published.needs_you = Some(count);
+            self.broadcast(&ServerMsg::NeedsYou { count });
+        }
+    }
+
+    /// Subscriber `w` gets the Overview at the next publish, even if it did
+    /// not change.
+    pub(in crate::router) fn want_fresh_overview(&mut self, w: WindowId) {
+        if !self.published.fresh_overview.contains(&w) {
+            self.published.fresh_overview.push(w);
+        }
+    }
+
+    /// Nobody receives the Overview: the next subscriber gets the next one
+    /// built.
+    pub(in crate::router) fn forget_overview(&mut self) {
+        self.published.fresh_overview.clear();
+        self.published.overview = None;
+    }
+
+    /// Sends `view` to every subscriber (windows whose Overview is open,
+    /// then empty windows and tray helpers), unless it equals the last one
+    /// sent; then only to subscribers that asked for a fresh view. One whose
+    /// queue refuses it is marked overflowed.
+    pub(in crate::router) fn publish_overview(&mut self, view: OverviewView) {
+        let fresh = std::mem::take(&mut self.published.fresh_overview);
+        let to: Vec<WindowId> = if self.published.overview.as_ref() == Some(&view) {
+            fresh
+                .into_iter()
+                .filter(|w| self.get(*w).is_some_and(Connection::subscribed))
+                .collect()
+        } else {
+            let windows = self
+                .iter()
+                .filter(|(_, c)| c.shows().is_some_and(Shows::subscribed));
+            let observers = self.iter().filter(|(_, c)| c.shows().is_none());
+            windows.chain(observers).map(|(w, _)| w).collect()
+        };
+        for w in to {
+            self.send_with(w, |out| out.overview(view.clone()));
+        }
+        self.published.overview = Some(view);
+    }
+
+    /// What the tray helper last reported about the desktop.
+    pub(in crate::router) fn desktop(&self) -> DesktopServicesView {
+        self.published.desktop
+    }
+
+    /// The tray helper reported `desktop`.
+    pub(in crate::router) fn set_desktop(&mut self, desktop: DesktopServicesView) {
+        self.published.desktop = desktop;
+    }
+
+    /// Holds the tray helper's hint `text` for the next window that attaches.
+    pub(in crate::router) fn hold_hint(&mut self, text: String) {
+        self.published.held_hint = Some(text);
+    }
+
+    /// Window `w` (with a workspace or empty) attached: it gets the held
+    /// desktop hint, if any, which is then dropped. A window already marked
+    /// overflowed (its queue refused what it was sent on attach) leaves it
+    /// held.
+    pub(in crate::router) fn give_held_hint(&mut self, w: WindowId) {
+        if self.get(w).is_none() {
+            return;
+        }
+        if let Some(text) = self.published.held_hint.take() {
+            self.send(w, ServerMsg::notice(text));
+        }
+    }
+}

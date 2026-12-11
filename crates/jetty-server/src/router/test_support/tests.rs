@@ -13,14 +13,18 @@ use crate::ServerConfig;
 fn two_tabs() -> (RouterHarness, TerminalId) {
     let mut h = RouterHarness::new(ServerConfig::for_tests());
     h.attach(1, AttachTo::Default);
-    let first = h.r.clients[&WindowId::from(1)].terms[0];
+    let first = h.r.connections.terms_of(WindowId::from(1))[0];
     h.from(
         1,
         ClientMsg::NewTab { cwd_from: None },
         RouterHarness::at(0),
     );
     assert!(
-        !h.r.clients[&WindowId::from(1)].visible.contains(&first),
+        !h.r.connections
+            .shows(WindowId::from(1))
+            .expect("a window")
+            .visible()
+            .contains(&first),
         "the first tab is still visible"
     );
     let _ = h.sent(1);
@@ -110,7 +114,7 @@ fn for_tests_starts_no_process() {
 
     r.attach(link);
 
-    let t = r.clients[&w].terms[0];
+    let t = r.connections.terms_of(w)[0];
     let io = &r.terms[&t];
     assert!(
         io.shell_pid() > 1 << 22,
@@ -129,7 +133,7 @@ fn for_tests_starts_no_process() {
 fn the_harness_delivers_what_terminals_send() {
     let mut h = RouterHarness::new(ServerConfig::for_tests());
     h.attach(1, AttachTo::Default);
-    let t = h.r.clients[&WindowId::from(1)].terms[0];
+    let t = h.r.connections.terms_of(WindowId::from(1))[0];
     let _ = h.sent(1);
 
     h.terminal(t).output(b"\x1b]2;scripted title\x07");

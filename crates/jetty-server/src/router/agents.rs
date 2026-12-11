@@ -105,14 +105,6 @@ impl Router {
         self.agents.status_app(t, app);
     }
 
-    /// The window whose workspace holds terminal `t` (its `Client.terms`).
-    pub(super) fn holder_of(&self, t: TerminalId) -> Option<WindowId> {
-        self.clients
-            .iter()
-            .find(|(_, c)| c.terms.contains(&t))
-            .map(|(w, _)| *w)
-    }
-
     /// Applies an event from the agent host. Events for a terminal that is
     /// no longer running are dropped.
     pub(super) fn agent_event(&mut self, ev: AgentEvent) {
@@ -169,7 +161,7 @@ impl Router {
                 if entries.is_empty() {
                     return;
                 }
-                if let Some(w) = self.holder_of(terminal) {
+                if let Some(w) = self.connections.holder_of(terminal) {
                     for chunk in entries.chunks(MAX_ACTIVITY_ENTRIES) {
                         self.send_activity(w, terminal, false, chunk.to_vec());
                     }
@@ -179,7 +171,7 @@ impl Router {
                 if !self.agents.reset_activity(terminal) {
                     return;
                 }
-                if let Some(w) = self.holder_of(terminal) {
+                if let Some(w) = self.connections.holder_of(terminal) {
                     self.send_activity(w, terminal, true, Vec::new());
                 }
             }
@@ -189,7 +181,7 @@ impl Router {
                 agent_name,
                 integration,
             } => self.consent_needed(terminal, adapter, agent_name, integration),
-            AgentEvent::Notice(text) => self.broadcast(&ServerMsg::notice(text)),
+            AgentEvent::Notice(text) => self.connections.broadcast(&ServerMsg::notice(text)),
         }
     }
 
@@ -217,8 +209,8 @@ impl Router {
         let Some(view) = consent_view(&adapter, agent_name, integration) else {
             return;
         };
-        if let Some(w) = self.holder_of(t) {
-            self.send(w, ServerMsg::ConsentRequest(view));
+        if let Some(w) = self.connections.holder_of(t) {
+            self.connections.send(w, ServerMsg::ConsentRequest(view));
         } else {
             self.agents.hold(t, adapter, view);
         }
@@ -233,7 +225,7 @@ impl Router {
         reset: bool,
         entries: Vec<ActivityEntryView>,
     ) {
-        self.send(
+        self.connections.send(
             w,
             ServerMsg::Activity {
                 term: t.into(),
@@ -257,7 +249,7 @@ impl Router {
                 self.send_activity(w, t, false, chunk.to_vec());
             }
             for view in self.agents.take_held(t) {
-                self.send(w, ServerMsg::ConsentRequest(view));
+                self.connections.send(w, ServerMsg::ConsentRequest(view));
             }
         }
     }
@@ -269,7 +261,7 @@ impl Router {
             return;
         }
         let (text, truncated) = self.agents.output(t, entry);
-        self.send(
+        self.connections.send(
             w,
             ServerMsg::ActivityOutput {
                 term: t.into(),

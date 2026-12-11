@@ -7,10 +7,9 @@
 //! client's `Outbox` (views and busy flags coalesced, the rest budgeted), so a
 //! stuck client cannot stall it and one that stops reading is dropped.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::Arc;
-use std::thread;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, at, never, select};
@@ -18,15 +17,13 @@ use jetty_core::{
     ContextKey, ContextService, Effect, Model, TerminalContext, TerminalId, UnixSeconds, WindowId,
     WorkspaceId,
 };
-use jetty_protocol::{
-    AttachTo, ClientMsg, ClientPrefs, DesktopServicesView, MAX_WORKSPACE_TERMINALS, MAX_WORKSPACES,
-    OverviewView, ServerMsg, WireName, WireVec, WorkspaceSummary,
-};
+use jetty_protocol::{AttachTo, ClientMsg, MAX_WORKSPACE_TERMINALS, ServerMsg, WireName};
 use jetty_pty::{IntegrationDir, TerminalIo, TerminalSink, TerminalSpawner};
 use jetty_term::TermEvent;
 
 mod agents;
 mod commands;
+mod connections;
 mod context;
 mod end_workspace;
 mod exit;
@@ -40,6 +37,7 @@ mod moment;
 mod observers;
 mod overview_actions;
 mod panics;
+mod preview_hold;
 mod queries;
 mod rerun;
 mod restore;
@@ -57,7 +55,7 @@ pub(crate) use panics::panic_text;
 pub(crate) use status::StatusBoard;
 use status::publish_visibility;
 
-use crate::client::{ClientLink, Outbox, Shown};
+use crate::client::{ClientLink, Shown};
 use crate::damage::{DamageMap, PendingEvents, ServerSink};
 use crate::helper::{Helper, HelperEnd};
 use crate::latency::KeyStamps;
@@ -67,10 +65,11 @@ use crate::output_activity::OutputActivity;
 use crate::persist::PersistWriter;
 use crate::view::{CutWarning, StatusParts, ViewInputs, tab_title, terminal_cwd, workspace_view};
 use crate::{Intervals, LiveSettings, ServerConfig, ServerError};
+use connections::{Connection, Connections, Role, Shows, VisibilityChange};
 use context::ContextToRouter;
 use jetty_protocol::convert::session_views;
 use launch::{model_launch, path_of};
-use observers::{Observer, shown_elsewhere};
+use preview_hold::PreviewHolds;
 use queries::LinkLookup;
 use rerun::PendingInput;
 use windows::PendingDrop;
@@ -135,81 +134,6 @@ enum Wake {
     ShutdownGone,
 }
 
-/// What the router knows about an attached client.
-struct Client {
-    link: ClientLink,
-    workspace: WorkspaceId,
-    /// Every terminal in the client's workspace (commands are limited to these).
-    terms: Vec<TerminalId>,
-    /// Terminals of the active tab, plus the scratch terminal while shown.
-    visible: Vec<TerminalId>,
-    /// What its session streams: `visible` plus the preview (see
-    /// [`streamed_set`]).
-    streamed: Vec<TerminalId>,
-    /// What counts as shown for statuses (`Visible`) and looking: `visible`,
-    /// or only the preview while its Overview is open (see [`shown_set`]).
-    shown: Vec<TerminalId>,
-    /// The preview while the window does not also show it: its session does
-    /// not consume its damage (see `crate::damage`).
-    preview_only: Option<TerminalId>,
-    /// Last `ForegroundBusy` sent per terminal.
-    busy: HashMap<TerminalId, bool>,
-    /// Tab titles of the last workspace view sent.
-    titles: Vec<WireName>,
-    /// The window's workspace preferences (`ClientMsg::SetPrefs`).
-    prefs: ClientPrefs,
-    /// Statuses of the last workspace view sent.
-    sent_status: StatusParts,
-    /// The window receives the Overview (`ClientMsg::SubscribeOverview`).
-    subscribed: bool,
-    /// The terminal its open Overview previews, if any (only while
-    /// subscribed).
-    preview: Option<TerminalId>,
-    /// Whether the window has focus (`ClientMsg::WindowFocused`).
-    focused: bool,
-    /// When the window last gained focus.
-    focused_at: Option<Instant>,
-}
-
-/// What a new client starts with: defaults for a window that attached, the
-/// state of an empty window that chose a workspace.
-#[derive(Default)]
-struct Carried {
-    prefs: ClientPrefs,
-    subscribed: bool,
-    preview: Option<TerminalId>,
-    focused: bool,
-    focused_at: Option<Instant>,
-}
-
-/// The terminals a window streams: those it shows (`visible`) and the one
-/// its Overview previews, once each; and the preview when only previewed.
-/// A preview of a terminal it shows is not streamed again.
-fn streamed_set(
-    visible: &[TerminalId],
-    preview: Option<TerminalId>,
-) -> (Vec<TerminalId>, Option<TerminalId>) {
-    let only = preview.filter(|p| !visible.contains(p));
-    let mut streamed = visible.to_vec();
-    streamed.extend(only);
-    (streamed, only)
-}
-
-/// The terminals a window counts as shown (statuses and looking): those it
-/// shows (`visible`), or while `subscribed` only the one its Overview
-/// previews, since the Overview covers its panes (#128).
-fn shown_set(
-    visible: &[TerminalId],
-    preview: Option<TerminalId>,
-    subscribed: bool,
-) -> Vec<TerminalId> {
-    if subscribed {
-        preview.into_iter().collect()
-    } else {
-        streamed_set(visible, preview).0
-    }
-}
-
 #[allow(clippy::struct_excessive_bools)] // independent switches: config copies and dirty flags
 pub(crate) struct Router {
     /// The listener, from [`run`](Self::run) until the router decides to
@@ -230,27 +154,17 @@ pub(crate) struct Router {
     scrollback: usize,
     kitty_keyboard: bool,
     terms: HashMap<TerminalId, Box<dyn TerminalIo>>,
-    clients: BTreeMap<WindowId, Client>,
-    /// Connections without a workspace: empty windows and the tray helper.
-    observers: BTreeMap<WindowId, Observer>,
+    /// Every window, empty window and tray helper, and what was last sent to
+    /// whom.
+    connections: Connections,
     /// Something the Overview shows may have changed since it was last
     /// published.
     overview_dirty: bool,
     /// Everything is ending (Quit All, a shutdown, a panic): an empty window
     /// no longer keeps the server (`keeping_alive`).
     ending: bool,
-    /// The Overview last published to subscribers.
-    last_overview: Option<OverviewView>,
     /// Logs once when the Overview is cut at its caps (#123).
     overview_cut: CutWarning,
-    /// Subscribers that asked for the Overview (they just attached or
-    /// subscribed): the next publish sends them its view even when it equals
-    /// the last one.
-    fresh_overview: Vec<WindowId>,
-    /// What the tray helper last reported about the desktop.
-    desktop: DesktopServicesView,
-    /// The tray helper's hint, held until a window attaches.
-    held_hint: Option<String>,
     rx: Receiver<RouterMsg>,
     /// A message here ends everything (`SIGTERM`); replaced by `never()`
     /// once its sender is gone.
@@ -263,16 +177,9 @@ pub(crate) struct Router {
     pending: Arc<PendingEvents>,
     /// A taken slot's events while they are applied, kept for its capacity.
     taken: Vec<TermEvent>,
-    /// A client has come (a refused one counts): until then the server
-    /// waits for one, at most until `no_client_until`, rather than exit when
-    /// it holds nothing.
-    had_client: bool,
     /// Until when a server no client has reached waits for one (see
     /// `exit`); `None` for ever.
     no_client_until: Option<Instant>,
-    /// Sessions of clients told `WindowClosed`; joined before the router
-    /// returns so the message is written before the server exits.
-    closing: Vec<thread::JoinHandle<()>>,
     /// A tab dropped outside its window, offered to the others.
     pending_drop: Option<PendingDrop>,
     /// The installed integration scripts, if any.
@@ -294,12 +201,8 @@ pub(crate) struct Router {
     /// Resolves terminals' contexts off this thread; answers come back as
     /// [`RouterMsg::Context`].
     context: Box<dyn ContextService>,
-    /// The workspace list last given to every client.
-    sent_workspaces: WireVec<WorkspaceSummary, MAX_WORKSPACES>,
     /// Logs once when the workspace list is cut at its cap (#123).
     workspaces_cut: CutWarning,
-    /// The needs-you count last sent to the windows; `None` before the first.
-    sent_needs_you: Option<u32>,
     /// The id of the next context probe.
     next_probe: u64,
     /// New tabs waiting for their folder's repo, by probe id.
@@ -321,17 +224,14 @@ pub(crate) struct Router {
     latency: Arc<KeyStamps>,
     /// Busy polls since the last look at unshown terminals' folders.
     unshown_polls: u8,
-    /// For each terminal a preview resized, the window whose preview resize was applied last: when its hold
-    /// ends, the window showing the terminal is told so (see `observers`). No sizes are kept.
-    preview_holds: HashMap<TerminalId, WindowId>,
+    /// Who holds a previewed terminal's size (see `preview_hold`).
+    preview_holds: PreviewHolds,
     /// Terminals stopped after a panic: their events are dropped until they
     /// exit (see `panics`).
     stopped: HashSet<TerminalId>,
     /// Mouse presses reported to terminals and not yet released: released
     /// by the router once their window cannot reach their terminal.
     held_presses: HeldPresses,
-    /// Starts a closing window's watchdog (see `exit`).
-    spawn_watchdog: exit::SpawnThread,
     /// How long the exit waits for windows welcomed before it
     /// (`ExitWaits::handshake`; see `exit`).
     welcomed_wait: Duration,
@@ -388,15 +288,10 @@ impl Router {
             scrollback: cfg.scrollback,
             kitty_keyboard: cfg.kitty_keyboard,
             terms: HashMap::new(),
-            clients: BTreeMap::new(),
-            observers: BTreeMap::new(),
+            connections: Connections::new(cfg.intervals.close_grace),
             overview_dirty: false,
             ending: false,
-            last_overview: None,
             overview_cut: CutWarning::default(),
-            fresh_overview: Vec::new(),
-            desktop: DesktopServicesView::default(),
-            held_hint: None,
             rx,
             shutdown,
             live: cfg.live,
@@ -409,9 +304,7 @@ impl Router {
             damage,
             pending,
             taken: Vec::new(),
-            had_client: false,
             no_client_until: now.at.checked_add(waits.no_client),
-            closing: Vec::new(),
             pending_drop: None,
             integration_dir: cfg.integration_dir,
             shell_integration: cfg.shell_integration,
@@ -421,9 +314,7 @@ impl Router {
             pending_input: HashMap::new(),
             started: HashMap::new(),
             context,
-            sent_workspaces: WireVec::default(),
             workspaces_cut: CutWarning::default(),
-            sent_needs_you: None,
             next_probe: 0,
             pending_tabs: HashMap::new(),
             epoch: now.at,
@@ -434,10 +325,9 @@ impl Router {
             helper,
             latency,
             unshown_polls: 0,
-            preview_holds: HashMap::new(),
+            preview_holds: PreviewHolds::default(),
             stopped: HashSet::new(),
             held_presses: HeldPresses::default(),
-            spawn_watchdog: exit::spawn_thread,
             welcomed_wait: waits.handshake,
             links: LinkLookup::new(
                 jetty_platform::home_dir().and_then(|p| p.into_os_string().into_string().ok()),
@@ -490,8 +380,10 @@ impl Router {
         end
     }
 
-    /// One loop turn: handles `wake`, then the timers. While a message is
-    /// handled, `blame` names the terminal a panic would be blamed on.
+    /// One loop turn: handles `wake`, lets go of the connections whose queue
+    /// refused a message ([`drop_overflowed`](Self::drop_overflowed)), then
+    /// runs the timers. While a message is handled, `blame` names the
+    /// terminal a panic would be blamed on.
     fn turn(
         &mut self,
         wake: Wake,
@@ -526,6 +418,9 @@ impl Router {
                 return Turn::Exit;
             }
         }
+        // The one point a turn lets overflowed connections go: after the
+        // message, before the timers (see `connections`).
+        self.drop_overflowed();
         self.expire_drop();
         self.expire_placements();
         self.service_reruns();
@@ -547,7 +442,7 @@ impl Router {
         if stale {
             self.publish_needs_you();
         }
-        if self.had_client && self.nothing_left() {
+        if self.connections.had_client() && self.nothing_left() {
             tracing::info!("no terminals and no windows left; exiting");
             return Turn::Exit;
         }
@@ -560,16 +455,20 @@ impl Router {
 
     /// Waits for the next message, the shutdown signal, or (with clients
     /// attached, tabs waiting for placement or terminals alive) the next
-    /// timer; with none of those, the end of the wait for a first client.
+    /// timer; with none of those, the end of the wait for a first client. A
+    /// connection marked overflowed after this turn's detach point ends the
+    /// wait at once, so the next turn lets it go.
     ///
     /// A closed inbox cannot happen (the router holds senders of its own
     /// inbox); it takes the shutdown path.
     fn next(&self, next_poll: Instant) -> Wake {
-        let idle = self.clients.is_empty()
+        let idle = !self.connections.has_windows()
             && self.pending_tabs.is_empty()
             && self.terms.is_empty()
             && self.layouts.deadline().is_none();
-        let until = if idle {
+        let until = if self.connections.has_overflowed() {
+            Some(self.now.at)
+        } else if idle {
             self.no_client_wait()
         } else {
             Some(self.next_wake(next_poll))
@@ -647,7 +546,7 @@ impl Router {
             let request = *request;
             // A launch in single window mode: the window used most recently
             // carries it out; with no window open it attaches as asked.
-            if let Some(target) = self.last_focused_window() {
+            if let Some(target) = self.connections.last_focused_window() {
                 let token = activation_token.clone();
                 self.hand_off(target, request, token, link);
                 return;
@@ -684,70 +583,63 @@ impl Router {
         // A new connection's window id is fresh, so only a workspace shown elsewhere or gone is refused here.
         let Some((ws, fx)) = attached else {
             tracing::info!(window = w.get(), attach = ?link.attach, "attach refused");
-            self.had_client = true;
-            self.close_link(w, link);
+            self.connections.refuse(w, link);
             return;
         };
-        self.register_client(w, link, ws, fx, Carried::default());
+        self.register_client(w, link, ws, fx);
         if let Some(text) = notice {
-            self.send(w, ServerMsg::notice(text));
+            self.connections.send(w, ServerMsg::notice(text));
         }
     }
 
-    /// Registers window `w`, which the model shows `ws` in, applies `fx` and
-    /// gives it what a window gets on attach: the workspace list, Recently
-    /// closed, busy flags and a held desktop hint.
-    fn register_client(
-        &mut self,
-        w: WindowId,
-        link: ClientLink,
-        ws: WorkspaceId,
-        fx: Vec<Effect>,
-        carried: Carried,
-    ) {
-        self.clients.insert(
-            w,
-            Client {
-                link,
-                workspace: ws,
-                terms: Vec::new(),
-                visible: Vec::new(),
-                // An empty window's session already streams its preview,
-                // which alone counts as shown while its Overview is open.
-                streamed: carried.preview.into_iter().collect(),
-                shown: carried.preview.into_iter().collect(),
-                preview_only: carried.preview,
-                busy: HashMap::new(),
-                titles: Vec::new(),
-                prefs: carried.prefs,
-                sent_status: StatusParts::default(),
-                subscribed: carried.subscribed,
-                preview: carried.preview,
-                focused: carried.focused,
-                focused_at: carried.focused_at,
-            },
-        );
-        self.had_client = true;
+    /// Registers window `w`, which the model shows `ws` in, and welcomes it
+    /// ([`window_attached`](Self::window_attached)).
+    fn register_client(&mut self, w: WindowId, link: ClientLink, ws: WorkspaceId, fx: Vec<Effect>) {
+        let role = Role::Window(Shows::new(ws, false));
+        self.connections.insert(w, Connection::new(link, role));
+        self.window_attached(w, ws, fx);
+    }
+
+    /// Window `w` now shows `ws` (it attached, or an empty window chose it):
+    /// applies `fx` and gives it what a window gets on attach: the workspace
+    /// list, Recently closed, busy flags and a held desktop hint.
+    fn window_attached(&mut self, w: WindowId, ws: WorkspaceId, fx: Vec<Effect>) {
         tracing::info!(window = w.get(), workspace = ws.get(), "client attached");
         self.helper.window_attached(self.now.at);
         self.apply(fx);
         self.give_workspaces(w);
         self.give_needs_you(w);
         let closed = session_views(self.model.recently_closed());
-        self.send(w, ServerMsg::ClosedSessions(closed));
+        self.connections.send(w, ServerMsg::ClosedSessions(closed));
         self.poll_busy(w);
-        self.give_held_hint(w);
+        self.connections.give_held_hint(w);
     }
 
-    /// The client left (`Detach` or connection end): its workspace stays.
-    /// An observer is just forgotten.
+    /// The client left (`Detach` or connection end), or the router lets it
+    /// go after its queue refused a message: its workspace stays. An empty
+    /// window or the tray is just forgotten.
     fn detach(&mut self, w: WindowId) {
-        if self.remove_observer(w) {
+        self.let_go(w, false);
+    }
+
+    /// Lets connection `w` go, marked overflowed or not; `goodbye` when it
+    /// said `Detach` first.
+    fn let_go(&mut self, w: WindowId, goodbye: bool) {
+        let Some(c) = self.connections.any(w) else {
             return;
-        }
+        };
+        let Some(terms) = c.shows().map(|s| s.terms.clone()) else {
+            if let Some(c) = self.connections.remove(w) {
+                self.forget_connection(w, &c);
+                c.link.hangup.shutdown();
+                // A focused empty window may have been looking at its preview.
+                self.overview_dirty = true;
+                tracing::info!(window = w.get(), goodbye, "observer removed");
+            }
+            return;
+        };
         self.cancel_drop_from(w);
         // The terminals stay unobserved while detached: note their folders now.
-        let terms = self.clients.get(&w).map_or_default(|c| c.terms.clone());
         self.observe_cwds(&terms);
         if self.remove_client(w) {
             self.model.detach_window(w, self.now.unix);
@@ -757,17 +649,13 @@ impl Router {
         }
     }
 
-    /// Forgets a client and closes its connection. Returns whether it existed.
+    /// Forgets a window, marked overflowed or not, and cuts its connection.
+    /// Returns whether it existed.
     fn remove_client(&mut self, w: WindowId) -> bool {
-        let Some(c) = self.clients.remove(&w) else {
+        let Some(c) = self.connections.remove(w) else {
             return false;
         };
-        self.end_preview_holds_of(w);
-        self.damage
-            .set_shown(&c.link.damage, &c.streamed, &[], None);
-        let now = self.since_start();
-        let elsewhere = shown_elsewhere(&self.clients, &self.observers, w);
-        publish_visibility(&mut self.status, elsewhere, (&c.shown, &[]), now);
+        self.forget_connection(w, &c);
         // Also unblocks a session thread stuck writing to a client that
         // stopped reading.
         c.link.hangup.shutdown();
@@ -778,16 +666,49 @@ impl Router {
     /// Closes a client's window on purpose: tells it so, after everything
     /// already queued for it, and lets its session end the connection.
     fn close_window(&mut self, w: WindowId) {
-        let Some(c) = self.clients.remove(&w) else {
+        let Some(c) = self.connections.take_window(w) else {
             return;
         };
+        self.forget_connection(w, &c);
+        self.connections.close(w, c.link, ServerMsg::WindowClosed);
+    }
+
+    /// Connection `w`, just forgotten, shows nothing any more: its preview
+    /// size holds end, its damage routing stops and the status board learns
+    /// what it no longer shows.
+    fn forget_connection(&mut self, w: WindowId, c: &Connection) {
         self.end_preview_holds_of(w);
         self.damage
-            .set_shown(&c.link.damage, &c.streamed, &[], None);
+            .set_shown(&c.link.damage, c.streamed(), &[], None);
         let now = self.since_start();
-        let elsewhere = shown_elsewhere(&self.clients, &self.observers, w);
-        publish_visibility(&mut self.status, elsewhere, (&c.shown, &[]), now);
-        self.close_link(w, c.link);
+        let elsewhere = self.connections.shown_elsewhere(w);
+        publish_visibility(&mut self.status, elsewhere, (c.shown(), &[]), now);
+    }
+
+    /// The turn's detach point: lets every connection marked overflowed go,
+    /// in the order they were marked, until none is left (letting one go
+    /// sends to others, which may mark them).
+    fn drop_overflowed(&mut self) {
+        loop {
+            let marked = self.connections.take_overflowed();
+            if marked.is_empty() {
+                return;
+            }
+            for w in marked {
+                tracing::warn!(
+                    window = w.get(),
+                    "client's queue refused a message (over budget or session ended); dropping it"
+                );
+                if self
+                    .connections
+                    .any(w)
+                    .is_some_and(|c| matches!(c.role, Role::Tray))
+                {
+                    self.helper.connection_dropped();
+                }
+                self.detach(w);
+            }
+        }
     }
 
     /// Executes effects in order; effects produced while doing so (a failed
@@ -809,7 +730,7 @@ impl Router {
                         Err(e) => {
                             self.untrack_status(id);
                             tracing::error!(terminal = id.get(), error = %e, "could not start terminal");
-                            self.broadcast(&ServerMsg::notice(format!(
+                            self.connections.broadcast(&ServerMsg::notice(format!(
                                 "Could not start a terminal: {e}"
                             )));
                             queue.extend(self.model.terminal_exited(id, self.now.unix));
@@ -844,8 +765,8 @@ impl Router {
         }
         if persisted {
             let msg = ServerMsg::ClosedSessions(session_views(self.model.recently_closed()));
-            self.broadcast(&msg);
-            self.tell_observers(&msg);
+            self.connections.broadcast(&msg);
+            self.connections.tell_observers(&msg);
         }
         self.publish_workspaces();
     }
@@ -867,14 +788,23 @@ impl Router {
             .get(wk.active_tab)
             .map_or_default(|t| t.layout.terminals());
         visible.extend(wk.scratch.iter().filter(|s| s.shown).map(|s| s.terminal));
-        let Some(c) = self.clients.get(&w) else {
+        let Some(s) = self.connections.shows(w) else {
             return;
         };
-        let (streamed, only) = streamed_set(&visible, c.preview);
-        let shown = shown_set(&visible, c.preview, c.subscribed);
+        let reshown = visible != s.visible();
+        self.connections.set_visible(w, visible);
+        let change = self.connections.sync_visibility(w);
         // Before the view, so a status timer this lets fire is in it.
-        self.publish_shown(w, shown);
-        let (Some(wk), Some(c)) = (self.model.workspace(ws), self.clients.get_mut(&w)) else {
+        self.publish_shown(w, &change);
+        let (Some(wk), Some(c)) = (self.model.workspace(ws), self.connections.get_mut(w)) else {
+            return;
+        };
+        let Connection {
+            link,
+            role: Role::Window(s),
+            ..
+        } = c
+        else {
             return;
         };
         let terms = &self.terms;
@@ -883,19 +813,17 @@ impl Router {
             status: &self.status,
         };
         let view = workspace_view(wk, &self.model, &inputs);
-        c.titles = view.tabs.iter().map(|t| t.title.clone()).collect();
-        c.sent_status = StatusParts::of(&view);
-        c.link.out.msg(ServerMsg::Workspace(view));
+        s.titles = view.tabs.iter().map(|t| t.title.clone()).collect();
+        s.sent_status = StatusParts::of(&view);
+        link.out.msg(ServerMsg::Workspace(view));
         let terms = wk.terminals();
         let entered: Vec<TerminalId> = terms
             .iter()
-            .filter(|t| !c.terms.contains(t))
+            .filter(|t| !s.terms.contains(t))
             .copied()
             .collect();
-        c.terms = terms;
-        let reshown = visible != c.visible;
-        c.visible = visible;
-        self.stream(w, streamed, only);
+        s.terms = terms;
+        self.stream(w, &change);
         // After the view, so the window knows the terminals first.
         self.terminals_entered(w, &entered);
         if reshown {
@@ -903,50 +831,50 @@ impl Router {
         }
     }
 
-    /// Window `w` now counts `shown` as shown (see [`shown_set`]): tells the
-    /// status engines what it stopped and started showing.
-    fn publish_shown(&mut self, w: WindowId, shown: Vec<TerminalId>) {
-        let Some(c) = self.clients.get(&w) else {
-            return;
-        };
+    /// Tells the status engines what connection `w` stopped and started
+    /// counting as shown (see `connections::shown_set`).
+    fn publish_shown(&mut self, w: WindowId, change: &VisibilityChange) {
         let now = self.since_start();
-        let elsewhere = shown_elsewhere(&self.clients, &self.observers, w);
-        publish_visibility(&mut self.status, elsewhere, (&c.shown, &shown), now);
-        if let Some(c) = self.clients.get_mut(&w) {
-            c.shown = shown;
-        }
+        let elsewhere = self.connections.shown_elsewhere(w);
+        let sets = (&change.old.shown[..], &change.new.shown[..]);
+        publish_visibility(&mut self.status, elsewhere, sets, now);
     }
 
-    /// Makes window `w`'s session stream `streamed`, with `only` (the
-    /// preview, when only previewed) in full (see [`streamed_set`]).
-    /// Statuses are the caller's ([`publish_shown`](Self::publish_shown)).
-    fn stream(&mut self, w: WindowId, streamed: Vec<TerminalId>, only: Option<TerminalId>) {
-        let Some(c) = self.clients.get_mut(&w) else {
-            return;
-        };
-        if streamed == c.streamed && only == c.preview_only {
+    /// Makes connection `w`'s session stream what `change` gives, with its
+    /// preview only (when only previewed) in full (see
+    /// `connections::streamed_set`). Statuses are the caller's
+    /// ([`publish_shown`](Self::publish_shown)).
+    fn stream(&mut self, w: WindowId, change: &VisibilityChange) {
+        if !change.restreams() {
             return;
         }
+        let Some(c) = self.connections.get(w) else {
+            return;
+        };
         stream(
             &self.damage,
             &self.terms,
             &c.link,
-            (&c.streamed, &streamed),
-            only,
+            (&change.old.streamed, &change.new.streamed),
+            change.new.preview_only,
         );
-        c.streamed = streamed;
-        c.preview_only = only;
     }
 
     /// Sends `ForegroundBusy` for every terminal in client `w`'s workspace
     /// (all tabs, so closing a background tab can ask first) whose state
-    /// changed or was never sent.
+    /// changed or was never sent. A window whose queue refuses one is marked
+    /// overflowed.
     fn poll_busy(&mut self, w: WindowId) {
-        let Some(c) = self.clients.get_mut(&w) else {
+        let Some(Connection {
+            link,
+            role: Role::Window(s),
+            ..
+        }) = self.connections.get_mut(w)
+        else {
             return;
         };
         let mut overflowed = false;
-        for t in &c.terms {
+        for t in &s.terms {
             let Some(h) = self.terms.get(t) else {
                 continue;
             };
@@ -957,36 +885,35 @@ impl Router {
                     .shell_owns(*t, h.foreground_pid(), h.shell_pid())
             });
             let busy = !shell;
-            if c.busy.insert(*t, busy) != Some(busy) {
+            if s.busy.insert(*t, busy) != Some(busy) {
                 let msg = ServerMsg::ForegroundBusy {
                     term: (*t).into(),
                     busy,
                 };
-                if !c.link.out.msg(msg) {
+                if !link.out.msg(msg) {
                     overflowed = true;
                     break;
                 }
             }
         }
-        let terms = &c.terms;
-        c.busy.retain(|t, _| terms.contains(t));
-        c.link.out.retain_busy(terms);
+        let terms = &s.terms;
+        s.busy.retain(|t, _| terms.contains(t));
+        link.out.retain_busy(terms);
         if overflowed {
-            self.drop_overflowed(w);
+            self.connections.mark_overflowed(w);
         }
     }
 
     /// Every `busy_poll`: busy flags, and tab titles that follow a folder
     /// only the OS knows (a shell without OSC 7 changing directory).
     fn poll_busy_all(&mut self) {
-        let windows: Vec<WindowId> = self.clients.keys().copied().collect();
-        for w in windows {
+        for w in self.connections.window_ids() {
             self.poll_busy(w);
             // One `/proc` read per terminal not reporting OSC 7, per poll.
-            let terms = self.clients.get(&w).map_or_default(|c| c.terms.clone());
+            let terms = self.connections.terms_of(w);
             self.observe_cwds(&terms);
             if self.titles_changed(w)
-                && let Some(ws) = self.clients.get(&w).map(|c| c.workspace)
+                && let Some(ws) = self.connections.workspace_of(w)
             {
                 self.refresh(ws);
             }
@@ -995,7 +922,7 @@ impl Router {
 
     /// Whether client `w`'s tab titles differ from the last view it was sent.
     fn titles_changed(&self, w: WindowId) -> bool {
-        let Some(c) = self.clients.get(&w) else {
+        let Some(c) = self.connections.shows(w) else {
             return false;
         };
         let Some(wk) = self.model.workspace(c.workspace) else {
@@ -1059,49 +986,6 @@ impl Router {
         if let Some(s) = scratch {
             self.observe_cwds(&[s]);
         }
-    }
-
-    /// The outbox of connection `w`: a window or an observer.
-    fn outbox(&self, w: WindowId) -> Option<&Outbox> {
-        match (self.clients.get(&w), self.observers.get(&w)) {
-            (Some(c), _) => Some(&c.link.out),
-            (None, Some(o)) => Some(&o.link.out),
-            (None, None) => None,
-        }
-    }
-
-    /// Queues `msg` for connection `w` (a window or an observer); one over
-    /// its backlog budget is dropped like a lost connection.
-    fn send(&mut self, w: WindowId, msg: ServerMsg) {
-        if self.outbox(w).is_some_and(|out| !out.msg(msg)) {
-            self.drop_overflowed(w);
-        }
-    }
-
-    fn broadcast(&mut self, msg: &ServerMsg) {
-        let full: Vec<WindowId> = self
-            .clients
-            .iter()
-            .filter(|(_, c)| !c.link.out.msg(msg.clone()))
-            .map(|(w, _)| *w)
-            .collect();
-        for w in full {
-            self.drop_overflowed(w);
-        }
-    }
-
-    /// Drops a client whose queue refused a message (it stopped reading and
-    /// is over its budget, or its session already ended): closes its
-    /// connection and detaches it, so its workspace survives.
-    fn drop_overflowed(&mut self, w: WindowId) {
-        tracing::warn!(
-            window = w.get(),
-            "client's queue refused a message (over budget or session ended); dropping it"
-        );
-        if self.is_tray(w) {
-            self.helper.connection_dropped();
-        }
-        self.detach(w);
     }
 }
 

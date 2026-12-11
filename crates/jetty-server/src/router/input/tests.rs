@@ -52,11 +52,12 @@ impl Fixture {
         let now = h.r.now;
         // The status and busy polls stay out of these turns.
         h.next_poll = now.at + LIVENESS;
-        let term = h.r.clients[&w(1)]
-            .terms
-            .first()
-            .copied()
-            .expect("window 1's terminal");
+        let term =
+            h.r.connections
+                .terms_of(w(1))
+                .first()
+                .copied()
+                .expect("window 1's terminal");
         let f = Self { h, term, now };
         f.feed(modes);
         f
@@ -123,7 +124,7 @@ impl Fixture {
             },
         );
         assert!(
-            !self.h.r.clients[&w(1)].terms.contains(&self.term),
+            !self.h.r.connections.terms_of(w(1)).contains(&self.term),
             "no switch"
         );
     }
@@ -140,14 +141,14 @@ impl Fixture {
         self.from(1, ClientMsg::DropTabOutside { tab });
         self.from(2, ClientMsg::ClaimDroppedTab { tab, index: None });
         assert!(
-            self.h.r.clients[&w(2)].terms.contains(&self.term),
+            self.h.r.connections.terms_of(w(2)).contains(&self.term),
             "the tab did not move to window 2"
         );
     }
 
     /// Window 1's tab with the terminal (its first).
     fn tab(&self) -> jetty_protocol::TabId {
-        let ws = self.h.r.clients[&w(1)].workspace;
+        let ws = self.h.r.connections.workspace_of(w(1)).expect("a window");
         self.h
             .r
             .model
@@ -194,7 +195,10 @@ fn a_held_press_is_released_when_its_tab_is_dragged_into_a_new_window() {
     let due = f.later(f.h.r.intervals.drop_claim);
     f.turn_of(Wake::Timeout, due);
 
-    assert!(!f.h.r.clients[&w(1)].terms.contains(&f.term), "no move");
+    assert!(
+        !f.h.r.connections.terms_of(w(1)).contains(&f.term),
+        "no move"
+    );
     assert_eq!(f.take_written(), RELEASE);
     assert!(f.h.r.held_presses.is_empty(), "the press is still held");
 }
@@ -320,7 +324,7 @@ fn a_dropped_tab_is_claimable_until_its_deadline_at_the_turns_now() {
         Intervals::default().drop_claim.saturating_sub(ms(1)),
     );
     assert!(
-        f.h.r.clients[&w(2)].terms.contains(&f.term),
+        f.h.r.connections.terms_of(w(2)).contains(&f.term),
         "a claim one millisecond before the deadline did not take the tab"
     );
 
@@ -330,7 +334,7 @@ fn a_dropped_tab_is_claimable_until_its_deadline_at_the_turns_now() {
     f.from(1, ClientMsg::DropTabOutside { tab });
     claim(&mut f, tab, Intervals::default().drop_claim);
     assert!(
-        !f.h.r.clients[&w(2)].terms.contains(&f.term),
+        !f.h.r.connections.terms_of(w(2)).contains(&f.term),
         "a claim at the deadline took the tab"
     );
 
@@ -342,7 +346,10 @@ fn a_dropped_tab_is_claimable_until_its_deadline_at_the_turns_now() {
     let due = f.later(f.h.r.intervals.drop_claim);
     f.turn_of(Wake::Timeout, due);
     assert!(f.h.r.pending_drop.is_none(), "the drop is still pending");
-    assert!(!f.h.r.clients[&w(1)].terms.contains(&f.term), "no move");
+    assert!(
+        !f.h.r.connections.terms_of(w(1)).contains(&f.term),
+        "no move"
+    );
     assert_eq!(
         f.h.r.model.workspaces().count(),
         windows_before + 1,
@@ -368,7 +375,7 @@ fn claimed_after(drop_claim: Duration, after: Duration) -> bool {
         )),
         now,
     );
-    f.h.r.clients[&w(2)].terms.contains(&f.term)
+    f.h.r.connections.terms_of(w(2)).contains(&f.term)
 }
 
 /// With no time to claim in, the deadline is the drop's own `now`: a claim in that same turn is at the deadline,
@@ -401,7 +408,7 @@ fn a_turn_uses_its_own_now_for_every_timer() {
     f.from(1, ClientMsg::NewTab { cwd_from: None });
     let tab = f.tab();
     f.from(1, ClientMsg::DropTabOutside { tab });
-    let ws = f.h.r.clients[&w(1)].workspace;
+    let ws = f.h.r.connections.workspace_of(w(1)).expect("a window");
     f.h.r.request_tab(
         w(1),
         ws,

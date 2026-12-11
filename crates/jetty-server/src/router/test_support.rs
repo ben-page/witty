@@ -272,7 +272,7 @@ impl RouterHarness {
         let now = Self::at(0);
         let next_poll = now.at + cfg.intervals.busy_poll;
         let (mut r, _) = router_at(cfg, now);
-        r.spawn_watchdog = no_watchdog;
+        r.connections.set_spawn_watchdog(no_watchdog);
         Self {
             r,
             next_poll,
@@ -312,13 +312,17 @@ impl RouterHarness {
 
     /// One turn of `wake` at `now`, then one turn at the same `now` for each
     /// message in the router's inbox (what terminals sent: events, exits),
-    /// as the loop's next wakes would deliver them, until it is empty.
+    /// and one more while a connection marked overflowed waits to be let go,
+    /// as the loop's next wakes would deliver them, until neither is left.
     fn turn(&mut self, wake: Wake, now: Moment) {
         let _ = self.r.turn(wake, now, &mut None, &mut self.next_poll);
-        while let Ok(m) = self.r.rx.try_recv() {
-            let _ = self
-                .r
-                .turn(Wake::Msg(m), now, &mut None, &mut self.next_poll);
+        loop {
+            let wake = match self.r.rx.try_recv() {
+                Ok(m) => Wake::Msg(m),
+                Err(_) if self.r.connections.has_overflowed() => Wake::Timeout,
+                Err(_) => return,
+            };
+            let _ = self.r.turn(wake, now, &mut None, &mut self.next_poll);
         }
     }
 

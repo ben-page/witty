@@ -2,18 +2,20 @@
 //! router: revealing a terminal and raising the window that shows it,
 //! raising a workspace's window without changing it, opening the Overview in
 //! a window, attention, row actions resolved by id rather than by the
-//! requester's workspace, reopening a closed session, and what the tray
-//! helper found on the desktop.
+//! requester's workspace, reopening a closed session, what the tray
+//! helper found on the desktop, and publishing the Overview.
 // A match on a wire enum names every variant, so a new variant is a compile error here (#198).
 #![deny(clippy::wildcard_enum_match_arm)]
 
 use jetty_core::{Attention, Launch, SessionId, TerminalId, WindowId, WorkspaceId};
 use jetty_protocol::{
-    AttentionView, ClientMsg, DesktopServicesView, MAX_DESKTOP_HINT, OverviewRequest, ServerMsg,
-    WireName, WireText, WireToken,
+    AttentionView, ClientMsg, DesktopServicesView, MAX_DESKTOP_HINT, OverviewRequest, OverviewView,
+    ServerMsg, WireName, WireText, WireToken,
 };
 
 use super::Router;
+use crate::overview_view::overview_view;
+use crate::view::ViewInputs;
 
 /// Whether `msg` is a row action: it names its tab or terminal by id, so it
 /// applies wherever that tab or terminal is ([`Router::row_action`]). It names every
@@ -106,7 +108,9 @@ impl Router {
         self.apply(fx);
         match self.model.workspace(ws).and_then(|wk| wk.shown_in) {
             Some(shown) if shown == w => {}
-            Some(shown) => self.send(shown, ServerMsg::raise(activation_token)),
+            Some(shown) => self
+                .connections
+                .send(shown, ServerMsg::raise(activation_token)),
             None => self.deliver(w, ws, true, activation_token),
         }
     }
@@ -127,7 +131,9 @@ impl Router {
         };
         match wk.shown_in {
             Some(shown) if shown == w => {}
-            Some(shown) => self.send(shown, ServerMsg::raise(activation_token)),
+            Some(shown) => self
+                .connections
+                .send(shown, ServerMsg::raise(activation_token)),
             None => self.deliver(w, ws, true, activation_token),
         }
     }
@@ -141,12 +147,16 @@ impl Router {
         activation_token: Option<WireToken>,
         request: OverviewRequest,
     ) {
-        match self.last_focused_window() {
+        match self.connections.last_focused_window() {
             Some(target) => {
-                self.send(target, ServerMsg::raise(activation_token));
-                self.send(target, ServerMsg::OverviewRequest(request));
+                self.connections
+                    .send(target, ServerMsg::raise(activation_token));
+                self.connections
+                    .send(target, ServerMsg::OverviewRequest(request));
             }
-            None => self.send(w, ServerMsg::OpenOverview { request }),
+            None => self
+                .connections
+                .send(w, ServerMsg::OpenOverview { request }),
         }
     }
 
@@ -251,30 +261,62 @@ impl Router {
         notification_service: bool,
         hint: Option<WireText<MAX_DESKTOP_HINT>>,
     ) {
-        self.desktop = DesktopServicesView {
+        self.connections.set_desktop(DesktopServicesView {
             checked: true,
             tray_host,
             notification_service,
-        };
+        });
         self.overview_dirty = true;
         let Some(text) = hint.map(WireText::into_string) else {
             return;
         };
-        match self.last_focused_window() {
-            Some(w) => self.send(w, ServerMsg::notice(text)),
-            None => self.held_hint = Some(text),
+        match self.connections.last_focused_window() {
+            Some(w) => self.connections.send(w, ServerMsg::notice(text)),
+            None => self.connections.hold_hint(text),
         }
     }
 
-    /// Window `w` (with a workspace or empty) attached: it gets the held
-    /// desktop hint, if any, which is then dropped. A window already dropped
-    /// (its queue refused what it was sent on attach) leaves it held.
-    pub(super) fn give_held_hint(&mut self, w: WindowId) {
-        if self.outbox(w).is_none() {
+    /// Subscriber `w` gets the Overview at the next publish, even if it did
+    /// not change.
+    pub(super) fn want_fresh_overview(&mut self, w: WindowId) {
+        self.connections.want_fresh_overview(w);
+        self.overview_dirty = true;
+    }
+
+    /// The Overview as it stands.
+    fn overview_now(&self) -> OverviewView {
+        let terms = &self.terms;
+        let inputs = ViewInputs {
+            cwd_of: &|t| terms.get(&t).and_then(|h| h.cwd()),
+            status: &self.status,
+        };
+        overview_view(
+            &self.model,
+            &inputs,
+            &|t| self.connections.looking(t),
+            &|t| self.status.foreground_is_shell(t) == Some(false),
+            self.connections.desktop(),
+        )
+    }
+
+    /// Once per router iteration: when something the Overview shows may have
+    /// changed and anyone receives it, builds one view and sends it to every
+    /// subscriber, unless it equals the last one sent; then only subscribers
+    /// that asked for a fresh view get it.
+    pub(super) fn publish_overview(&mut self) {
+        if !std::mem::take(&mut self.overview_dirty) {
             return;
         }
-        if let Some(text) = self.held_hint.take() {
-            self.send(w, ServerMsg::notice(text));
+        if !self.connections.has_subscribers() {
+            self.connections.forget_overview();
+            return;
         }
+        let view = self.overview_now();
+        self.overview_cut.note(
+            view.truncated,
+            "overview",
+            jetty_protocol::MAX_OVERVIEW_TERMINALS,
+        );
+        self.connections.publish_overview(view);
     }
 }

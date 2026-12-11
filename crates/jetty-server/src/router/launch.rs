@@ -80,7 +80,7 @@ impl Router {
                         shell.join(" "),
                     );
                     self.shell = shell;
-                    self.broadcast(&ServerMsg::notice(text));
+                    self.connections.broadcast(&ServerMsg::notice(text));
                     self.terms.insert(id, handle);
                     self.arm(id, nonce);
                     return Ok(());
@@ -338,9 +338,9 @@ impl Router {
     /// why.
     fn keep_workspace_open(&mut self, t: TerminalId) {
         let Some(ws) = self
+            .connections
             .holder_of(t)
-            .and_then(|w| self.clients.get(&w))
-            .map(|c| c.workspace)
+            .and_then(|w| self.connections.workspace_of(w))
             .filter(|ws| {
                 self.model.workspace(*ws).is_some_and(|wk| {
                     wk.tabs
@@ -373,8 +373,8 @@ impl Router {
     /// (each window is its own client process), through
     /// [`send`](Self::send) so a client over its queue budget is dropped.
     pub(super) fn notify_holder(&mut self, t: TerminalId, text: String) {
-        if let Some(w) = self.holder_of(t) {
-            self.send(w, ServerMsg::notice(text));
+        if let Some(w) = self.connections.holder_of(t) {
+            self.connections.send(w, ServerMsg::notice(text));
         }
     }
 }

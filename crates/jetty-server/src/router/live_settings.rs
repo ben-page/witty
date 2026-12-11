@@ -24,7 +24,10 @@ impl Router {
         self.kitty_keyboard = s.kitty_keyboard;
         self.shell_integration = s.shell_integration;
         self.status.set_thresholds(s.status);
-        self.helper
-            .file_wants_changed(s.helper_wanted, !self.clients.is_empty(), self.now.at);
+        self.helper.file_wants_changed(
+            s.helper_wanted,
+            self.connections.has_windows(),
+            self.now.at,
+        );
     }
 }

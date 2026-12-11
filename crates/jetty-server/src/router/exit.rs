@@ -33,12 +33,10 @@ use std::thread;
 use std::time::Instant;
 
 use crossbeam_channel::select;
-use jetty_core::WindowId;
 use jetty_protocol::ServerMsg;
 
 use super::panics::contained;
 use super::{Router, RouterMsg};
-use crate::client::ClientLink;
 use crate::listener::Listening;
 
 /// Starts a named thread running `f`: [`spawn_thread`] in production; a
@@ -54,7 +52,7 @@ impl Router {
     /// When the wait for a first client ends: `None` once one came, or for
     /// a wait too long to count.
     pub(super) fn no_client_wait(&self) -> Option<Instant> {
-        if self.had_client {
+        if self.connections.had_client() {
             None
         } else {
             self.no_client_until
@@ -67,12 +65,16 @@ impl Router {
     /// stray shell). Never the tray helper, which has no window to show, and
     /// no empty window once everything is ending (Quit All, a shutdown).
     pub(super) fn keeping_alive(&self) -> usize {
-        let empty = if self.ending { 0 } else { self.empty_windows() };
-        self.clients.len() + empty
+        let empty = if self.ending {
+            0
+        } else {
+            self.connections.empty_windows()
+        };
+        self.connections.windows().count() + empty
     }
 
     /// The server holds nothing and nobody keeps it: it exits (once a client
-    /// came, see `had_client`).
+    /// came, see `Connections::had_client`).
     pub(super) fn nothing_left(&self) -> bool {
         self.model.should_exit(self.keeping_alive())
     }
@@ -114,8 +116,8 @@ impl Router {
         // Only the closing sessions' handles are touched; a panic leaves
         // the rest unjoined, which the server's exit ends anyway.
         clean &= contained("waiting for closing windows", || {
-            for h in self.closing.drain(..) {
-                // Bounded: `close_link_with` arms a watchdog that shuts a
+            for h in self.connections.take_closing() {
+                // Bounded: `Connections::close` arms a watchdog that shuts a
                 // stuck client's socket down, or shuts it down at once.
                 let _ = h.join();
             }
@@ -204,46 +206,8 @@ impl Router {
                 window = w.get(),
                 "closing a window welcomed before the exit"
             );
-            self.close_link(w, link);
+            self.connections.close(w, link, ServerMsg::WindowClosed);
         }
-    }
-
-    /// Tells a client (registered or refused) its window is closed and lets
-    /// its session end the connection.
-    pub(super) fn close_link(&mut self, w: WindowId, link: ClientLink) {
-        self.close_link_with(w, link, ServerMsg::WindowClosed);
-    }
-
-    /// Sends a client `last` (`WindowClosed`, or `HandedOff` to a launch
-    /// whose request another window carried out) and lets its session end
-    /// the connection.
-    pub(super) fn close_link_with(&mut self, w: WindowId, link: ClientLink, last: ServerMsg) {
-        let ClientLink {
-            out,
-            hangup,
-            session,
-            ..
-        } = link;
-        out.close(last);
-        // A client that stopped reading would keep its session stuck in the
-        // write: cut the connection after a grace period, or at once with no
-        // watchdog, so the router's wait for the session stays bounded.
-        let watched = hangup.clone();
-        let grace = self.intervals.close_grace;
-        let spawned = (self.spawn_watchdog)(
-            format!("jetty-close-{}", w.get()),
-            Box::new(move || {
-                thread::sleep(grace);
-                watched.shutdown();
-            }),
-        );
-        if let Err(e) = spawned {
-            tracing::warn!(error = %e, "could not start close watchdog; cutting the connection now");
-            hangup.shutdown();
-        }
-        self.closing.retain(|h| !h.is_finished());
-        self.closing.push(session);
-        tracing::info!(window = w.get(), "window closed");
     }
 }
 
@@ -255,6 +219,7 @@ mod tests {
     use std::time::Duration;
 
     use crossbeam_channel::bounded;
+    use jetty_core::WindowId;
     use jetty_protocol::AttachTo;
 
     use super::*;
@@ -305,7 +270,7 @@ mod tests {
         let w = WindowId::from(1);
         let (link, _guard) = link(w, AttachTo::Default);
         r.attach(link);
-        assert_eq!(r.clients.len(), 1, "the window attached");
+        assert_eq!(r.connections.window_ids().len(), 1, "the window attached");
         assert!(
             r.no_client_until.is_some_and(|at| Instant::now() >= at),
             "the wait is over"
@@ -328,7 +293,7 @@ mod tests {
     fn terminals_keep_the_server_after_the_wait() {
         let mut r = router_waiting(Duration::ZERO);
         let _ = r.model.attach_window(WindowId::from(1)).expect("attach");
-        assert!(!r.had_client);
+        assert!(!r.connections.had_client());
         assert!(matches!(turn(&mut r), Turn::Continue));
     }
 
@@ -424,7 +389,7 @@ mod tests {
     fn quit_all_stops_listening_before_it_closes_any_window() {
         for from_empty in [false, true] {
             let mut r = test_support::router();
-            r.spawn_watchdog = note_listening;
+            r.connections.set_spawn_watchdog(note_listening);
             let dir = tempfile::tempdir().expect("dir");
             let path = dir.path().join("s.sock");
             let listener = jetty_platform::listen_at(&path).expect("listen");
@@ -584,13 +549,13 @@ mod tests {
     #[test]
     fn a_close_without_a_watchdog_cuts_the_connection() {
         let mut r = test_support::router();
-        r.spawn_watchdog = no_thread;
+        r.connections.set_spawn_watchdog(no_thread);
         let w = WindowId::from(1);
         let (link, _guard) = link(w, AttachTo::Default);
 
-        r.close_link(w, link);
+        r.connections.close(w, link, ServerMsg::WindowClosed);
 
-        let closing = std::mem::take(&mut r.closing);
+        let closing = r.connections.take_closing();
         let (done_tx, done) = bounded(1);
         thread::spawn(move || {
             for h in closing {

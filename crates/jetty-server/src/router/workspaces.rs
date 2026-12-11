@@ -131,22 +131,24 @@ impl Router {
     /// ([`on_context`](Self::on_context)); prefs sent again with it still on
     /// adopt nothing.
     pub(super) fn set_prefs(&mut self, w: WindowId, p: ClientPrefs) {
-        let Some(c) = self.clients.get_mut(&w) else {
+        let Some(c) = self.connections.get_mut(w) else {
+            return;
+        };
+        let Some(ws) = c.shows().map(|s| s.workspace) else {
             return;
         };
         let was_on = c.prefs.auto_workspace_per_repo;
         c.prefs = p;
         if !was_on && c.prefs.auto_workspace_per_repo {
-            let ws = c.workspace;
             self.maybe_adopt(ws);
         }
     }
 
     /// Whether window `w` has auto workspace per repo on.
     pub(super) fn auto_on(&self, w: WindowId) -> bool {
-        self.clients
-            .get(&w)
-            .is_some_and(|c| c.prefs.auto_workspace_per_repo)
+        self.connections
+            .get(w)
+            .is_some_and(|c| c.shows().is_some() && c.prefs.auto_workspace_per_repo)
     }
 
     /// Makes `ws` its only terminal's repo's workspace, when the window
@@ -294,7 +296,7 @@ impl Router {
         // Only a tab placed by its repo is followed. One that fell back to
         // the workspace it was asked from stays there: if the window left
         // that workspace meanwhile, it is not pulled back (no jumps).
-        if by_repo && self.clients.contains_key(&p.window) {
+        if by_repo && self.connections.shows(p.window).is_some() {
             self.deliver(p.window, dest, true, None);
         }
     }
@@ -327,22 +329,14 @@ impl Router {
         let (list, cut) = workspace_summaries(&self.model);
         self.workspaces_cut
             .note(cut, "workspace list", MAX_WORKSPACES);
-        if list == self.sent_workspaces {
-            return;
-        }
-        for c in self.clients.values() {
-            c.link.out.workspaces(list.clone());
-        }
-        self.sent_workspaces = list;
+        self.connections.publish_workspaces(list);
     }
 
     /// Gives client `w` the current workspace list (a client that just
     /// attached gets it even when the list did not change).
     pub(super) fn give_workspaces(&mut self, w: WindowId) {
         self.publish_workspaces();
-        if let Some(c) = self.clients.get(&w) {
-            c.link.out.workspaces(self.sent_workspaces.clone());
-        }
+        self.connections.give_workspaces(w);
     }
 
     /// Shows workspace `to` in window `w`: a detached one replaces `w`'s
@@ -356,7 +350,7 @@ impl Router {
         to: &AttachTo,
         launch: Option<&LaunchSpec>,
     ) {
-        let Some(cur) = self.clients.get(&w).map(|c| c.workspace) else {
+        let Some(cur) = self.connections.workspace_of(w) else {
             return;
         };
         let now = self.now.unix;
@@ -396,7 +390,7 @@ impl Router {
         // Without a swap `w`'s former terminals go unobserved: note their
         // folders now, as `detach` does.
         if other.is_none() {
-            let terms = self.clients.get(&w).map_or_default(|c| c.terms.clone());
+            let terms = self.connections.terms_of(w);
             self.observe_cwds(&terms);
         }
         self.apply(fx);
@@ -404,8 +398,8 @@ impl Router {
 
     /// Records that client `w` now shows workspace `ws`.
     fn set_client_workspace(&mut self, w: WindowId, ws: WorkspaceId) {
-        if let Some(c) = self.clients.get_mut(&w) {
-            c.workspace = ws;
+        if let Some(s) = self.connections.shows_mut(w) {
+            s.workspace = ws;
         }
     }
 
@@ -488,9 +482,9 @@ impl Router {
             Some(shown) if shown == w => {}
             Some(_) => {
                 let text = format!("Moved to {}, open in another window.", wk.name);
-                self.send(w, ServerMsg::notice(text));
+                self.connections.send(w, ServerMsg::notice(text));
             }
-            None => match self.delivery_mode(w) {
+            None => match self.connections.delivery_mode(w) {
                 Some(WindowModeView::Window) => self.open_window(w, dest, activation_token),
                 Some(mode) if mode.switches() && follow => self.show_in_place(w, dest),
                 Some(WindowModeView::Switcher | WindowModeView::Single) | None => {}
@@ -512,19 +506,20 @@ impl Router {
         dest: WorkspaceId,
         activation_token: Option<WireToken>,
     ) {
-        if self.is_tray(w)
-            && self.any_single_window()
-            && let Some(target) = self.last_focused_window()
+        if self.connections.is_tray(w)
+            && self.connections.any_single_window()
+            && let Some(target) = self.connections.last_focused_window()
         {
             // The view goes out (coalesced) before the `Raise` queued below.
             self.show_in_place(target, dest);
-            self.send(target, ServerMsg::raise(activation_token));
+            self.connections
+                .send(target, ServerMsg::raise(activation_token));
             return;
         }
-        if self.delivery_mode(w) == Some(WindowModeView::Single) {
+        if self.connections.delivery_mode(w) == Some(WindowModeView::Single) {
             return;
         }
-        self.send(
+        self.connections.send(
             w,
             ServerMsg::OpenWindow {
                 workspace: dest.into(),
@@ -542,7 +537,7 @@ impl Router {
     /// `launch`) in place: a window switches to it, an empty window attaches
     /// it.
     pub(super) fn show_here(&mut self, w: WindowId, to: &AttachTo, launch: Option<&LaunchSpec>) {
-        if self.clients.contains_key(&w) {
+        if self.connections.shows(w).is_some() {
             self.switch_workspace(w, to, launch);
         } else {
             self.attach_empty_window(w, to, launch);

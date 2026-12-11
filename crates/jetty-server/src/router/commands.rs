@@ -21,14 +21,14 @@ pub(super) enum Reach {
     Workspace,
     /// Those it shows: its workspace's and its preview. Typing (keys, text
     /// and raw input), pasting, focus reports, marking seen and resizing (a
-    /// preview's resize holds the size, see `observers`).
+    /// preview's resize holds the size, see `preview_hold`).
     Shown,
 }
 
 impl Router {
     /// The terminal `t` if client `w`'s workspace contains it.
     pub(super) fn owned(&self, w: WindowId, t: TerminalId) -> Option<&dyn TerminalIo> {
-        let c = self.clients.get(&w)?;
+        let c = self.connections.shows(w)?;
         if !c.terms.contains(&t) {
             return None;
         }
@@ -38,11 +38,9 @@ impl Router {
     /// The terminal `t` if connection `w` shows it: its window's workspace
     /// holds it, or its Overview previews it (a window or an empty window).
     pub(super) fn shown_to(&self, w: WindowId, t: TerminalId) -> Option<&dyn TerminalIo> {
-        let shows = match (self.clients.get(&w), self.observers.get(&w)) {
-            (Some(c), _) => c.terms.contains(&t) || c.preview == Some(t),
-            (None, Some(o)) => o.preview == Some(t),
-            (None, None) => false,
-        };
+        let shows = self.connections.get(w).is_some_and(|c| {
+            c.preview() == Some(t) || c.shows().is_some_and(|s| s.terms.contains(&t))
+        });
         if !shows {
             return None;
         }
@@ -128,11 +126,11 @@ impl Router {
 
     #[allow(clippy::too_many_lines)] // one arm per message: the match names every variant
     pub(super) fn command(&mut self, w: WindowId, msg: ClientMsg) {
-        if self.observers.contains_key(&w) {
-            self.observer_command(w, msg);
+        let Some(c) = self.connections.get(w) else {
             return;
-        }
-        let Some(ws) = self.clients.get(&w).map(|c| c.workspace) else {
+        };
+        let Some(ws) = c.shows().map(|s| s.workspace) else {
+            self.observer_command(w, msg);
             return;
         };
         // Overview rows name their tab or terminal by id, in any workspace.
@@ -456,8 +454,8 @@ impl Router {
         // can change the view, and only a changed title is sent (a pane
         // retitling itself in a loop must not flood the client with views).
         if retitled
-            && let Some(w) = self.holder_of(t)
-            && let Some(ws) = self.clients.get(&w).map(|c| c.workspace)
+            && let Some(w) = self.connections.holder_of(t)
+            && let Some(ws) = self.connections.workspace_of(w)
             && self.is_focused(ws, t)
             && self.titles_changed(w)
         {

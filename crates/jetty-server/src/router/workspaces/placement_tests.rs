@@ -56,7 +56,7 @@ fn placement_falls_back_after_the_wait() {
     h.next_poll = RouterHarness::at(3_600_000).at;
     h.attach(1, AttachTo::Default);
     let w = WindowId::from(1);
-    let ws = h.r.clients[&w].workspace;
+    let ws = h.r.connections.workspace_of(w).expect("a window");
     let mut prefs = ClientPrefs::default();
     prefs.window_mode = WindowModeView::Window;
     prefs.auto_workspace_per_repo = true;
@@ -85,7 +85,11 @@ fn placement_falls_back_after_the_wait() {
     assert_eq!(tab_count(&h, ws), 1, "placed before the wait ended");
     h.tick(RouterHarness::at(wait));
     assert_eq!(tab_count(&h, ws), 2, "not placed when the wait ended");
-    assert_eq!(h.r.clients[&w].workspace, ws, "the window moved");
+    assert_eq!(
+        h.r.connections.workspace_of(w).expect("a window"),
+        ws,
+        "the window moved"
+    );
     let sent = h.sent(1);
     assert!(
         !sent

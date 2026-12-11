@@ -49,7 +49,7 @@ impl Router {
             .terms
             .keys()
             .copied()
-            .filter(|t| !self.clients.values().any(|c| c.terms.contains(t)))
+            .filter(|t| self.connections.holder_of(*t).is_none())
             .collect();
         self.observe_cwds(&unshown);
     }
@@ -120,11 +120,7 @@ impl Router {
     /// workspace, when that window has auto workspace per repo on. The repo
     /// name is cut to the wire's cap.
     fn offer_repo(&mut self, t: TerminalId, git: &GitContext) {
-        let holder = self
-            .clients
-            .iter()
-            .find(|(_, c)| c.terms.contains(&t))
-            .map(|(w, _)| *w);
+        let holder = self.connections.holder_of(t);
         let Some(w) = holder.filter(|w| self.auto_on(*w)) else {
             return;
         };
@@ -138,7 +134,7 @@ impl Router {
             repo,
             repo_name: WireName::cut(git.repo_name.as_str()),
         };
-        self.send(w, msg);
+        self.connections.send(w, msg);
     }
 }
 

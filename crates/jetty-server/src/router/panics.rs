@@ -279,11 +279,19 @@ impl Router {
     /// `false`. A panic while containing ends everything too.
     pub(super) fn after_panic(&mut self, blame: Option<Blame>, panic: &(dyn Any + Send)) -> bool {
         // Stopping the blamed terminal tells every window, and a window whose
-        // queue refuses is detached through `apply`: the machinery the first
+        // queue refuses is let go here (the panic may have cut the turn short
+        // of its detach point) through `detach`: the machinery the first
         // panic may have left half-changed. A panic there is treated as one
         // no terminal is blamed for: what it leaves is only read, to record
         // and close, by `end_after_panic`, whose steps are contained.
-        if contained("containing a panic", || self.contain(blame, panic)) == Some(true) {
+        let went_on = contained("containing a panic", || {
+            let went_on = self.contain(blame, panic);
+            if went_on {
+                self.drop_overflowed();
+            }
+            went_on
+        });
+        if went_on == Some(true) {
             return true;
         }
         // Before anything is closed (see `exit`). A panic in it keeps the
@@ -336,7 +344,8 @@ impl Router {
             h.kill();
         }
         if self.stopped.insert(t) {
-            self.broadcast(&ServerMsg::notice(STOPPED_NOTICE));
+            self.connections
+                .broadcast(&ServerMsg::notice(STOPPED_NOTICE));
         }
     }
 
@@ -376,8 +385,9 @@ impl Router {
                 self.persist.save(self.model.recently_closed().to_vec());
             });
         }
-        let windows: Vec<WindowId> = self.clients.keys().copied().collect();
-        for w in windows {
+        // Every window, one marked overflowed too: until the turn's detach
+        // point lets it go it is still the router's to close.
+        for w in self.connections.every_id(|c| c.shows().is_some()) {
             // Not `close_window`: its visibility bookkeeping (preview holds,
             // damage routing, the status board) runs before `WindowClosed`,
             // and a panic there on the state this path exists for would drop
@@ -385,8 +395,8 @@ impl Router {
             // ending, so the bookkeeping is skipped: the client leaves the map
             // and is told at once, and a panic leaves the next window to close.
             contained("closing a window after a panic", || {
-                if let Some(c) = self.clients.remove(&w) {
-                    self.close_link(w, c.link);
+                if let Some(c) = self.connections.remove(w) {
+                    self.connections.close(w, c.link, ServerMsg::WindowClosed);
                 }
             });
         }
@@ -395,16 +405,32 @@ impl Router {
     /// The router's own connections closed, with a panic contained: `false`
     /// if one panicked. The terminals and the store are left to the caller.
     pub(super) fn close_connections(&mut self) -> bool {
-        // Only the router's maps of connections are touched, and each
+        // Only the router's map of connections is touched, and each
         // removal drops the entry before telling the connection.
         contained("closing the connections", || {
-            let windows: Vec<WindowId> = self.clients.keys().copied().collect();
-            for w in windows {
+            // Cut, as the turn's detach point cuts one marked overflowed.
+            for w in self.connections.every_id(|c| c.shows().is_some()) {
                 self.remove_client(w);
             }
             self.close_observers();
         })
         .is_some()
+    }
+
+    /// The server is exiting: every empty window and tray helper is told its
+    /// window is closed; one marked overflowed is cut, as the turn's detach
+    /// point cuts it.
+    fn close_observers(&mut self) {
+        for w in self.connections.every_id(|c| c.shows().is_none()) {
+            let Some(c) = self.connections.remove(w) else {
+                continue;
+            };
+            if c.is_overflowed() {
+                c.link.hangup.shutdown();
+            } else {
+                self.connections.close(w, c.link, ServerMsg::WindowClosed);
+            }
+        }
     }
 }
 
@@ -667,7 +693,10 @@ mod tests {
             )
         });
         assert!(!went_on, "the router ends");
-        assert!(r.clients.is_empty(), "every window was closed");
+        assert!(
+            r.connections.every_id(|c| c.shows().is_some()).is_empty(),
+            "every window was closed"
+        );
         assert!(
             !r.model.recently_closed().is_empty(),
             "the session was recorded"
@@ -707,7 +736,10 @@ mod tests {
             matches!(went_on, Ok(false)),
             "the panic escaped, or the router went on"
         );
-        assert!(r.clients.is_empty(), "every window was closed");
+        assert!(
+            r.connections.every_id(|c| c.shows().is_some()).is_empty(),
+            "every window was closed"
+        );
     }
 
     /// Loads `recent`, and records every list saved.
@@ -760,7 +792,10 @@ mod tests {
         r.persist.finish();
 
         assert_eq!(*saved.lock(), [recent], "Recently closed was not saved");
-        assert!(r.clients.is_empty(), "every window was closed");
+        assert!(
+            r.connections.every_id(|c| c.shows().is_some()).is_empty(),
+            "every window was closed"
+        );
     }
 
     /// A session that ends in a turn is stamped with that turn's wall time,
@@ -834,8 +869,9 @@ mod tests {
             );
             r.attach(la);
             r.attach(lb);
-            let term = r.clients[&WindowId::from(2)]
-                .terms
+            let term = r
+                .connections
+                .terms_of(WindowId::from(2))
                 .first()
                 .copied()
                 .expect("window 2's terminal");
@@ -870,8 +906,9 @@ mod tests {
         );
         r.attach(la);
         r.attach(lb);
-        let term = r.clients[&WindowId::from(2)]
-            .terms
+        let term = r
+            .connections
+            .terms_of(WindowId::from(2))
             .first()
             .copied()
             .expect("window 2's terminal");
@@ -893,9 +930,7 @@ mod tests {
         };
         r.stopped.clear();
         assert!(!r.contain(blamed(&resize()), &*panicked), "not shown to 1");
-        if let Some(c) = r.clients.get_mut(&WindowId::from(1)) {
-            c.preview = Some(term);
-        }
+        r.connections.set_preview(WindowId::from(1), Some(term));
         assert!(r.contain(blamed(&resize()), &*panicked), "1 previews it");
         assert!(r.stopped.contains(&term));
     }

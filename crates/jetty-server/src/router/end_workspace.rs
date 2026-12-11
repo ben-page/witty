@@ -25,9 +25,9 @@ impl Router {
         );
         self.observe_cwds(&terms);
         let switcher = shown_in.is_some_and(|sw| {
-            self.clients
-                .get(&sw)
-                .is_some_and(|c| c.prefs.window_mode.switches())
+            self.connections
+                .get(sw)
+                .is_some_and(|c| c.shows().is_some() && c.prefs.window_mode.switches())
         });
         if let (Some(sw), true) = (shown_in, switcher)
             && let Some(to) = self

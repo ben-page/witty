@@ -48,20 +48,22 @@ impl Router {
             }
             // A plain launch leaves the user a terminal: an empty window
             // attaches as `AttachTo::Default` would.
-            HandoffRequest::Raise if !self.clients.contains_key(&target) => {
+            HandoffRequest::Raise if self.connections.shows(target).is_none() => {
                 self.attach_empty_window(target, &AttachTo::Default, link.launch.as_deref());
             }
             // Only the raise.
             HandoffRequest::Raise => {}
         }
         // The view goes out (coalesced) before the `Raise` queued here.
-        self.send(target, ServerMsg::raise(activation_token));
+        self.connections
+            .send(target, ServerMsg::raise(activation_token));
         tracing::info!(
             window = target.get(),
             launch = link.window.get(),
             ?request,
             "launch handed off"
         );
-        self.close_link_with(link.window, link, ServerMsg::HandedOff);
+        self.connections
+            .close(link.window, link, ServerMsg::HandedOff);
     }
 }

@@ -43,7 +43,7 @@ fn reopened(rerun: bool) -> (String, Vec<ServerMsg>) {
     // The status and busy polls stay out of these turns.
     h.next_poll = RouterHarness::at(3_600_000).at;
     h.attach(1, AttachTo::Default);
-    let before = h.r.clients[&WindowId::from(1)].terms.clone();
+    let before = h.r.connections.terms_of(WindowId::from(1)).clone();
     h.from(
         1,
         ClientMsg::ReopenClosed {
@@ -53,11 +53,12 @@ fn reopened(rerun: bool) -> (String, Vec<ServerMsg>) {
         },
         RouterHarness::at(0),
     );
-    let t = *h.r.clients[&WindowId::from(1)]
-        .terms
-        .iter()
-        .find(|t| !before.contains(t))
-        .expect("the reopened terminal");
+    let t =
+        *h.r.connections
+            .terms_of(WindowId::from(1))
+            .iter()
+            .find(|t| !before.contains(t))
+            .expect("the reopened terminal");
     let _ = h.sent(1);
 
     let shell = h.terminal(t);

@@ -42,7 +42,7 @@ fn harness(windows: u64) -> RouterHarness {
 
 /// The tabs of the workspace window `n` shows, in order.
 fn tabs(h: &RouterHarness, n: u64) -> Vec<TabId> {
-    tabs_of(h, h.r.clients[&w(n)].workspace)
+    tabs_of(h, h.r.connections.workspace_of(w(n)).expect("a window"))
 }
 
 /// The tabs of workspace `ws`, in order.
@@ -118,14 +118,14 @@ fn claimed_drop_moves_the_tab_to_the_claiming_window() {
     let last_chance = RouterHarness::at(deadline(&h) - 1);
     claim(&mut h, 2, tab, Some(0), last_chance);
     assert_eq!(tabs(&h, 2), vec![tab, b_tab], "first");
-    let ws = h.r.clients[&w(2)].workspace;
+    let ws = h.r.connections.workspace_of(w(2)).expect("a window");
     assert_eq!(
         h.r.model.workspace(ws).map(|wk| wk.active_tab),
         Some(0),
         "and active"
     );
     assert_eq!(tabs(&h, 1), vec![kept]);
-    let term = h.r.clients[&w(2)].terms[0];
+    let term = h.r.connections.terms_of(w(2))[0];
     h.from(
         2,
         ClientMsg::Text {
@@ -179,7 +179,7 @@ fn unclaimed_drop_of_the_only_tab_does_nothing() {
             .any(|m| matches!(m, ServerMsg::OpenWindow { .. } | ServerMsg::WindowClosed)),
         "{sent:?}"
     );
-    assert!(h.r.clients.contains_key(&w(1)), "the window closed");
+    assert!(h.r.connections.shows(w(1)).is_some(), "the window closed");
     assert_eq!(tabs(&h, 1), vec![tab], "still has its tab");
     assert_eq!(h.r.model.workspaces().count(), workspaces);
 }
@@ -217,7 +217,7 @@ fn second_claim_is_ignored() {
 #[test]
 fn source_leaving_cancels_the_drop() {
     let mut h = harness(2);
-    let ws = h.r.clients[&w(1)].workspace;
+    let ws = h.r.connections.workspace_of(w(1)).expect("a window");
     let before = tabs(&h, 1);
     let tab = before[1];
     drop_tab(&mut h, 1, tab);
@@ -228,7 +228,10 @@ fn source_leaving_cancels_the_drop() {
     );
 
     h.from(1, ClientMsg::Detach, RouterHarness::at(1));
-    assert!(!h.r.clients.contains_key(&w(1)), "window 1 did not leave");
+    assert!(
+        h.r.connections.shows(w(1)).is_none(),
+        "window 1 did not leave"
+    );
     claim(&mut h, 2, tab, None, RouterHarness::at(2));
     past_the_window(&mut h);
 

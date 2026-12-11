@@ -298,23 +298,14 @@ impl Router {
     /// last sent.
     pub(super) fn publish_needs_you(&mut self) {
         let count = self.needs_you_count();
-        if self.sent_needs_you == Some(count) {
-            return;
-        }
-        self.sent_needs_you = Some(count);
-        self.broadcast(&ServerMsg::NeedsYou { count });
+        self.connections.publish_needs_you(count);
     }
 
     /// Gives window `w` the current count (one that just attached gets it
     /// even when it did not change).
     pub(super) fn give_needs_you(&mut self, w: WindowId) {
         let count = self.needs_you_count();
-        if self.sent_needs_you == Some(count) {
-            self.send(w, ServerMsg::NeedsYou { count });
-        } else {
-            self.sent_needs_you = Some(count);
-            self.broadcast(&ServerMsg::NeedsYou { count });
-        }
+        self.connections.give_needs_you(w, count);
     }
 
     /// Applies `input` to `t`'s status and publishes a change.
@@ -405,10 +396,10 @@ impl Router {
             .allow_notification(t, now, self.intervals.notify_window)
         {
             let msg = ServerMsg::TerminalNotification(notification_view(t, n));
-            if let Some(w) = self.holder_of(t) {
-                self.send(w, msg.clone());
+            if let Some(w) = self.connections.holder_of(t) {
+                self.connections.send(w, msg.clone());
             }
-            self.tell_trays(&msg);
+            self.connections.tell_trays(&msg);
         }
         changed
     }
@@ -425,13 +416,13 @@ impl Router {
         // window holds one of `ts`.
         self.overview_dirty = true;
         let stale: Vec<WorkspaceId> =
-            self.clients
-                .iter()
+            self.connections
+                .windows()
                 .filter(|(_, c)| ts.iter().any(|t| c.terms.contains(t)))
                 .filter(|(w, c)| {
                     self.model.workspace(c.workspace).is_some_and(|wk| {
                         status_parts(wk, &self.model, &self.status) != c.sent_status
-                    }) || self.titles_changed(**w)
+                    }) || self.titles_changed(*w)
                 })
                 .map(|(_, c)| c.workspace)
                 .collect();
@@ -591,7 +582,7 @@ mod tests {
     fn program_exit_drops_working() {
         let mut h = RouterHarness::new(crate::router::test_support::config());
         h.attach(1, jetty_protocol::AttachTo::Default);
-        let t = h.r.clients[&WindowId::from(1)].terms[0];
+        let t = h.r.connections.terms_of(WindowId::from(1))[0];
         let poll = h.r.intervals.busy_poll;
         let ms = |d: Duration| u64::try_from(d.as_millis()).expect("a poll in range");
         let shell = h.r.terms[&t].shell_pid();

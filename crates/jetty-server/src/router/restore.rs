@@ -76,7 +76,7 @@ impl Router {
                 .terminal(t)
                 .is_some_and(|i| i.command.phase() == CommandPhase::Running);
         if run && busy {
-            self.send(
+            self.connections.send(
                 w,
                 ServerMsg::notice("A program is running in that terminal; its held command waits."),
             );

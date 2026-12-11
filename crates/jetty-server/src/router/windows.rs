@@ -84,15 +84,20 @@ impl Router {
     /// resolves at once. Ignored unless `tab` is in `w`'s workspace.
     pub(super) fn drop_tab_outside(&mut self, w: WindowId, tab: TabId) {
         let owned = self
-            .clients
-            .get(&w)
-            .and_then(|c| self.model.workspace(c.workspace))
+            .connections
+            .workspace_of(w)
+            .and_then(|ws| self.model.workspace(ws))
             .is_some_and(|wk| wk.tabs.iter().any(|t| t.id == tab));
         if !owned {
             return;
         }
         self.pending_drop = None;
-        let others: Vec<WindowId> = self.clients.keys().copied().filter(|o| *o != w).collect();
+        let others: Vec<WindowId> = self
+            .connections
+            .window_ids()
+            .into_iter()
+            .filter(|o| *o != w)
+            .collect();
         if others.is_empty() {
             self.move_tab_to_new_window(w, tab);
             return;
@@ -103,7 +108,8 @@ impl Router {
             deadline: self.now.at + self.intervals.drop_claim,
         });
         for o in others {
-            self.send(o, ServerMsg::TabDropOffered { tab: tab.into() });
+            self.connections
+                .send(o, ServerMsg::TabDropOffered { tab: tab.into() });
         }
     }
 
@@ -122,15 +128,16 @@ impl Router {
             return;
         }
         let (Some(src), Some(dst)) = (
-            self.clients.get(&pending.from).map(|c| c.workspace),
-            self.clients.get(&w).map(|c| c.workspace),
+            self.connections.workspace_of(pending.from),
+            self.connections.workspace_of(w),
         ) else {
             return;
         };
         let from = pending.from;
         self.pending_drop = None;
         if self.retires_busy_scratch(src, tab) {
-            self.send(from, ServerMsg::notice(SCRATCH_BUSY_REFUSAL));
+            self.connections
+                .send(from, ServerMsg::notice(SCRATCH_BUSY_REFUSAL));
             return;
         }
         self.record_scratch_cwd_if_emptied(src, |t| t.id == tab);

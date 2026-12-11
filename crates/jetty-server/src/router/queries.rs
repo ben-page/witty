@@ -62,18 +62,16 @@ impl Router {
     /// Answers connection `w`'s `Sync { id }`, from any kind of window: everything the messages `w`
     /// sent before it caused is queued by now (one message a turn), so its session writes
     /// `Synced { id }` after those, once the queries handed over before it are answered
-    /// (`Outbox::sync`). A connection over its backlog budget is dropped like a lost connection.
+    /// (`Outbox::sync`). A connection over its backlog budget is marked overflowed (see `connections`).
     pub(super) fn sync(&mut self, w: WindowId, id: u64) {
-        if self.outbox(w).is_some_and(|out| !out.sync(id)) {
-            self.drop_overflowed(w);
-        }
+        self.connections.send_with(w, |out| out.sync(id));
     }
 
-    /// Queues `q` for window `w`'s session; a window over its backlog budget is dropped like a
-    /// lost connection.
+    /// Queues `q` for window `w`'s session; a window over its backlog budget is marked overflowed
+    /// (see `connections`).
     fn hand_over(&mut self, w: WindowId, q: Query) {
-        if self.clients.get(&w).is_some_and(|c| !c.link.out.query(q)) {
-            self.drop_overflowed(w);
+        if self.connections.shows(w).is_some() {
+            self.connections.send_with(w, |out| out.query(q));
         }
     }
 }
