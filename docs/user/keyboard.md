@@ -116,17 +116,19 @@ A selection larger than 63 MiB, made with the keyboard or the mouse, is not copi
 
 The menus are by noun.
 
-- **File**: New Window, Command Palette, Settings (the [Settings dialog](settings.md#the-settings-dialog), shown with its shortcut Ctrl+Comma), Close
-  Window, Quit and End Everything.
+- **File**: New Window, Command Palette, Settings (the [Settings dialog](settings.md#the-settings-dialog), shown with
+  its shortcut Ctrl+Comma), Close Window, Quit and End Everything.
 - **Edit**: Copy, Paste, Select All, Find, Select Mode, Font Bigger, Font Smaller, Font Reset, Save Font Size as
   Default.
-- **Pane**: Split Right, Split Down, Split with Profile, Resize Panes, Promote Pane to Tab (moves the pane out of its split into a new
-  tab after its own), Move Pane to Workspace, Activity panel, Close Pane.
+- **Pane**: Split Right, Split Down, Split with Profile, Resize Panes, Promote Pane to Tab (moves the pane out of its
+  split into a new tab after its own), Move Pane to Workspace, Activity panel, Close Pane.
 - **Tab**: New Tab, New Tab with Profile, Rename Tab, Close Tab, Close Other Tabs, Move Tab Left, Move Tab Right, Move
   Tab to New Window, Go to Tab (marks the active tab), Reopen Last Closed, Recently Closed, Tab Style, Tab Position.
 - **Workspace**: New Workspace, Rename Workspace, End Workspace, Switch to Workspace, Open Overview, Move Tab to
   Workspace, Scratch Terminal, Promote Scratch to Tab.
-- **Help**: Keyboard Shortcuts (a dialog listing the shortcuts, with a row "In the Overview" for the Overview's keys; single window mode leaves out New Window and Move Tab to New Window), User Guides (opens these guides), About Jetty.
+- **Help**: Keyboard Shortcuts (a dialog listing the shortcuts, with a row "In the Overview" for the Overview's keys;
+  single window mode leaves out New Window and Move Tab to New Window), User Guides (opens these guides), About
+  Jetty.
 
 Font Bigger and Font Smaller change the size in this window only. Save Font Size as Default writes it to
 `font.size_px` in `config.toml`, and every window picks it up.
