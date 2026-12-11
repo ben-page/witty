@@ -73,12 +73,10 @@ fn a_router_turns_scripted_output_into_new_output_at_a_fake_now() {
     );
 }
 
-/// #342's suspected order: output arrives, Clear all is pressed before the
-/// poll has sampled it, then the poll runs. Clear all should hold; today it
-/// does not: `MarkAllSeen` clears only what the status board has seen, and the
-/// poll then samples the earlier output as new.
+/// #342's order: output arrives, Clear all is pressed before the poll has
+/// sampled it, then the poll runs. Clear all holds: the output came before it,
+/// so it is seen.
 #[test]
-#[ignore = "#342: a poll after Clear all turns output from before it into New output"]
 fn marking_all_seen_then_a_poll_keeps_them_seen() {
     let (mut h, hidden) = two_tabs();
     let poll = poll_ms(&h);
@@ -96,6 +94,30 @@ fn marking_all_seen_then_a_poll_keeps_them_seen() {
         status_in(&h.sent(1), hidden),
         Some(StatusView::NewOutput),
         "a view sent after Clear all shows New output"
+    );
+}
+
+/// The other order: Clear all is pressed, then output arrives before the poll.
+/// That output came after Clear all, so the poll shows it as New output.
+#[test]
+fn output_after_marking_all_seen_is_new_output_at_the_poll() {
+    let (mut h, hidden) = two_tabs();
+    let poll = poll_ms(&h);
+
+    h.terminal(hidden).output(b"before\r\n");
+    h.from(1, ClientMsg::MarkAllSeen, RouterHarness::at(1));
+    h.terminal(hidden).output(b"after\r\n");
+    h.tick(RouterHarness::at(poll));
+
+    assert_eq!(
+        h.r.status.status(hidden),
+        Status::NewOutput,
+        "Clear all swallowed output that arrived after it"
+    );
+    assert_eq!(
+        status_in(&h.sent(1), hidden),
+        Some(StatusView::NewOutput),
+        "the poll did not send a view with the later New output"
     );
 }
 

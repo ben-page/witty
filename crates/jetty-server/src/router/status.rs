@@ -135,18 +135,31 @@ impl StatusBoard {
         fg_shell: bool,
         now: Duration,
     ) -> bool {
+        let mut changed = self.sample_output(t, activity, now);
         let Some(s) = self.slots.get_mut(&t) else {
             return false;
         };
-        let mut changed = false;
-        if activity.changed_since(t, &mut s.output_seen) {
-            changed |= s.engine.apply(StatusInput::Output, now);
-        }
         if !fg_shell || s.fg_shell == Some(false) {
             changed |= s.engine.apply(StatusInput::ForegroundShell(fg_shell), now);
         }
         s.fg_shell = Some(fg_shell);
         changed
+    }
+
+    /// The output half of [`sample`](Self::sample): output since the last
+    /// sample becomes one `Output` at `now`, however much arrived. Nothing
+    /// else is sampled: not the foreground, not the timers. True when `t`'s
+    /// status, message or title changed.
+    pub(crate) fn sample_output(
+        &mut self,
+        t: TerminalId,
+        activity: &OutputActivity,
+        now: Duration,
+    ) -> bool {
+        let Some(s) = self.slots.get_mut(&t) else {
+            return false;
+        };
+        activity.changed_since(t, &mut s.output_seen) && s.engine.apply(StatusInput::Output, now)
     }
 
     /// Lets every engine's due timers fire; returns the terminals whose
@@ -318,13 +331,22 @@ impl Router {
 
     /// The Overview's Clear all: every live terminal, in every workspace,
     /// is seen. `Seen` clears only New output, Done and Failed, so applying
-    /// it to all is exact.
+    /// it to all is exact. Output that arrived before Clear all but that the
+    /// poll has not sampled yet is sampled first (its output counter only:
+    /// no foreground, no timers), so it is seen too and does not come back
+    /// as New output at the next poll (#342). Output after Clear all is
+    /// left to the poll.
     pub(super) fn mark_all_seen(&mut self) {
         let now = self.since_start();
         let changed: Vec<TerminalId> = self
             .terminals
             .ids()
-            .filter(|t| self.status.apply(*t, StatusInput::Seen, now))
+            .filter(|t| {
+                let sampled = self
+                    .status
+                    .sample_output(*t, self.terminals.activity(), now);
+                self.status.apply(*t, StatusInput::Seen, now) | sampled
+            })
             .collect();
         self.status_changed(&changed);
     }
