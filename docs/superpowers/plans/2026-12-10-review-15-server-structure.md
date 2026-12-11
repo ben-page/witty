@@ -110,13 +110,13 @@ Roadmap: `docs/superpowers/plans/2026-12-09-review-00-roadmap.md` (brief "15 Ser
 
 ### Task 0: Pre-flight
 
-- [ ] **Predecessors.** Plan 08: `test -f crates/jetty-server/src/router/panics.rs`. Plan 13:
+- [x] **Predecessors.** Plan 08: `test -f crates/jetty-server/src/router/panics.rs`. Plan 13:
   `git grep -n 'Sync {' -- crates/jetty-protocol/src` and `git grep -n 'Synced' -- crates/jetty-server/src` both
   print lines, and `git grep -n 'pub fn client_handshake' crates/jetty-protocol/src` prints one. Stop if any fails.
-- [ ] **Read** plan 13's file and its execution record, plan 08's record, and the files of plans 14 and 16. Record
+- [x] **Read** plan 13's file and its execution record, plan 08's record, and the files of plans 14 and 16. Record
   which tasks here they did, changed or made unnecessary. Read where the router answers `Sync`, and whether
   `Synced` is ordered behind the answers of queries handed over before it (Task 6 depends on the answer).
-- [ ] **Re-locate** what the tasks name (record each output in the ledger):
+- [x] **Re-locate** what the tasks name (record each output in the ledger):
   - the router: `git grep -n 'pub(crate) struct Router' crates/jetty-server/src`
   - clock reads: `git grep -n 'Instant::now()\|SystemTime::now()\|\.elapsed()\|now_unix()' -- crates/jetty-server/src/router.rs crates/jetty-server/src/router`
   - intervals: `git grep -n -E 'const [A-Z_]+: Duration' -- crates/jetty-server/src`
@@ -127,7 +127,7 @@ Roadmap: `docs/superpowers/plans/2026-12-09-review-00-roadmap.md` (brief "15 Ser
     `git grep -n -E 'POLL|PLACEMENT_WAIT|CLAIM_WINDOW|QUIET' -- crates/jetty-server/tests`
   - the UI's connection: `git grep -n 'pub struct Connection\|pub struct Link\|pub trait Transport\|pub struct SocketTransport' crates/jetty-ui/src`
   - how a crate enables its own test feature: `git grep -n 'features = \["testing"\]' -- crates/*/Cargo.toml`
-- [ ] **Claims.** These held at `0d7ac49b`. If one no longer does, record a ruling and drop or shrink its task.
+- [x] **Claims.** These held at `0d7ac49b`. If one no longer does, record a ruling and drop or shrink its task.
   #249: 63 `drain_quiet` calls in 10 files; `status.rs`, `auto_workspace.rs`, `windows.rs` and `overview.rs` each
   copy an interval. #246: `Router` has 50 fields; `ServerConfig` has 20 and is a literal in four places; `lib.rs` is
   436 lines. #239: only `TerminalIo::state` exposes the mutex (`TerminalSink` does not). #269:
@@ -136,7 +136,7 @@ Roadmap: `docs/superpowers/plans/2026-12-09-review-00-roadmap.md` (brief "15 Ser
   #169: `split_window_previewing_its_first` (`tests/overview.rs`) already waits on state (since #302), and
   `round_trip` is still in `tests/common/mod.rs`. #151: `text_is_typed_as_given` already waits for `r2`. D2's
   sentence is already in the standards (`grep -n 'Time is not a port' docs/engineering/standards.md`).
-- [ ] Run `scripts/check.sh`. Record "Passed: N, Failed: 0" for `jetty-server` and `jetty-pty`.
+- [x] Run `scripts/check.sh`. Record "Passed: N, Failed: 0" for `jetty-server` and `jetty-pty`.
 
 ### Task 1: One `Moment` per turn
 
@@ -158,9 +158,9 @@ Roadmap: `docs/superpowers/plans/2026-12-09-review-00-roadmap.md` (brief "15 Ser
     one turn settles all three. Adversarial: a turn whose `now` is before the previous turn's.
   - `a_closed_session_is_stamped_with_the_turns_wall_time`: the recording store of
     `a_panic_while_ending_everything_still_saves_recently_closed` (`router/panics.rs`) builds the state.
-- [ ] Write the tests. Run `cargo test -p jetty-server --lib the_turns`; expect a compile failure (`turn` takes no
+- [x] Write the tests. Run `cargo test -p jetty-server --lib the_turns`; expect a compile failure (`turn` takes no
   `Moment`). Implement. Run them, then `cargo test -p jetty-server`; record counts.
-- [ ] Commit: `refactor(jetty-server): the router reads the clock once per turn` (`Refs #249`).
+- [x] Commit: `refactor(jetty-server): the router reads the clock once per turn` (`Refs #249`).
 
 ### Task 2: Intervals and exit waits in `ServerConfig`
 
@@ -178,9 +178,9 @@ Roadmap: `docs/superpowers/plans/2026-12-09-review-00-roadmap.md` (brief "15 Ser
 - **Tests:** `the_default_intervals_are_todays_values` (one assertion per field, so a change is deliberate). Task 1's
   drop test runs again with `drop_claim` of zero and of an hour. The 34 tests in `helper.rs` already take `now`;
   they pass with `helper_window` given.
-- [ ] Write the tests; run `cargo test -p jetty-server --lib default_intervals`; expect a compile failure.
+- [x] Write the tests; run `cargo test -p jetty-server --lib default_intervals`; expect a compile failure.
   Implement; run `cargo test -p jetty-server` and `cargo build --workspace --all-targets`; record counts.
-- [ ] Commit: `refactor(jetty-server): the router's intervals and the exit waits are in ServerConfig` (`Refs #249`).
+- [x] Commit: `refactor(jetty-server): the router's intervals and the exit waits are in ServerConfig` (`Refs #249`).
 
 ### Task 3: `SharedTerm`, and the ports that expose it
 
@@ -201,9 +201,9 @@ Roadmap: `docs/superpowers/plans/2026-12-09-review-00-roadmap.md` (brief "15 Ser
   `try_lock_for_gives_up_while_another_thread_holds_the_lock` (a channel handshake orders the threads; no sleep);
   `a_panic_inside_with_leaves_the_state_usable` (the containment in `panics.rs` relies on a lock that does not
   poison). `fixture()` in `jetty-pty/src/feed.rs` builds a state. Otherwise a pure move: every existing test passes.
-- [ ] Write the tests; run `cargo test -p jetty-pty shared`; expect "unresolved import `SharedTerm`". Implement;
+- [x] Write the tests; run `cargo test -p jetty-pty shared`; expect "unresolved import `SharedTerm`". Implement;
   run `cargo test -p jetty-pty` and `cargo test -p jetty-server`; record counts.
-- [ ] Commit: `refactor(jetty-pty): SharedTerm owns a terminal's emulator state` (`Refs #239`).
+- [x] Commit: `refactor(jetty-pty): SharedTerm owns a terminal's emulator state` (`Refs #239`).
 
 ### Task 4: A scripted spawner and an in-memory terminal
 
@@ -232,9 +232,9 @@ Roadmap: `docs/superpowers/plans/2026-12-09-review-00-roadmap.md` (brief "15 Ser
   - In `feed.rs`: the test script's `Answer` gains "child exited, PTY readable, nothing queued", and
     `an_exit_with_a_readable_pty_and_nothing_queued_ends_after_the_recheck` sits beside
     `exit_without_output_finishes_after_recheck`.
-- [ ] Write the tests; run `cargo test -p jetty-pty --test scripted`; expect "unresolved import
+- [x] Write the tests; run `cargo test -p jetty-pty --test scripted`; expect "unresolved import
   `jetty_pty::testing`". Implement; run `cargo test -p jetty-pty`; record counts.
-- [ ] Commit: `feat(jetty-pty): a scripted spawner and an in-memory terminal behind the testing feature`
+- [x] Commit: `feat(jetty-pty): a scripted spawner and an in-memory terminal behind the testing feature`
   (`Refs #239`, `Refs #306`).
 
 ### Task 5: `ServerConfig::new`, `ServerConfig::for_tests()` and the router harness
@@ -261,9 +261,9 @@ Roadmap: `docs/superpowers/plans/2026-12-09-review-00-roadmap.md` (brief "15 Ser
   - `marking_all_seen_then_a_poll_keeps_them_seen` (#342's suspected order): output, then `MarkAllSeen`, then a
     poll turn. If the status comes back, that is #342's cause: record it in the ledger and file it; do not fix it.
   - `for_tests_starts_no_process`: a router from `for_tests()` attaches a window; its terminal is a scripted one.
-- [ ] Write the tests; run `cargo test -p jetty-server --lib at_a_fake_now`; expect "cannot find `RouterHarness`".
+- [x] Write the tests; run `cargo test -p jetty-server --lib at_a_fake_now`; expect "cannot find `RouterHarness`".
   Implement; run `cargo test -p jetty-server` and `cargo build --workspace --all-targets`; record counts.
-- [ ] Commit: `test(jetty-server): ServerConfig::for_tests and a router harness on scripted terminals` (`Refs #249`).
+- [x] Commit: `test(jetty-server): ServerConfig::for_tests and a router harness on scripted terminals` (`Refs #249`).
 
 ### Task 6: The integration harness on `Sync`
 
@@ -285,9 +285,9 @@ Roadmap: `docs/superpowers/plans/2026-12-09-review-00-roadmap.md` (brief "15 Ser
   `sync_works_for_an_empty_window_and_the_tray`; `an_older_synced_is_not_taken_for_a_newer_sync`;
   `sync_fails_at_once_when_the_server_closes` (end of file, not a 20 s wait);
   `scripted_output_then_sync_covers_its_events` (a title change is scripted; after `sync` the view has it).
-- [ ] Write the tests; run `cargo test -p jetty-server --test harness`; expect "no method named `sync`".
+- [x] Write the tests; run `cargo test -p jetty-server --test harness`; expect "no method named `sync`".
   Implement; run `cargo test -p jetty-server`; record counts.
-- [ ] Commit: `test(jetty-server): one set of test helpers, and a Sync barrier` (`Refs #249`).
+- [x] Commit: `test(jetty-server): one set of test helpers, and a Sync barrier` (`Refs #249`).
 
 ### Task 7: `tests/overview.rs` off quiet windows
 
@@ -302,9 +302,9 @@ Roadmap: `docs/superpowers/plans/2026-12-09-review-00-roadmap.md` (brief "15 Ser
   state and on the scripted terminal's status; no shell prints a prompt, so no unprompted Overview is left to
   race. #342: `mark_all_seen_from_an_empty_window` no longer depends on when a shell's prompt meets the poll.
   Adversarial: show each converted negative assertion failing once, by sending the message it says is absent.
-- [ ] Convert in groups of about ten tests; run `cargo test -p jetty-server --test overview` after each group.
+- [x] Convert in groups of about ten tests; run `cargo test -p jetty-server --test overview` after each group.
   Record the final counts and the tests moved to `router/`.
-- [ ] Commit: `test(jetty-server): the Overview tests run on scripted terminals` (`Refs #249`, `Refs #169`, `Refs #342`).
+- [x] Commit: `test(jetty-server): the Overview tests run on scripted terminals` (`Refs #249`, `Refs #169`, `Refs #342`).
 
 ### Task 8: The other quiet windows, the copied intervals and the sleep census
 
@@ -324,9 +324,9 @@ Roadmap: `docs/superpowers/plans/2026-12-09-review-00-roadmap.md` (brief "15 Ser
   synchronisation point or the proof of a negative.
 - **Tests:** No new integration test. Each moved timing assertion keeps its test name in `router/`. Adversarial, as
   in Task 7: every converted negative is shown failing once.
-- [ ] Convert one file at a time; run that file's test binary after each; record counts. Then run
+- [x] Convert one file at a time; run that file's test binary after each; record counts. Then run
   `cargo test -p jetty-server`.
-- [ ] Commit: `test(jetty-server): no quiet-window waits and no copied intervals` (`Refs #249`, `Refs #196`).
+- [x] Commit: `test(jetty-server): no quiet-window waits and no copied intervals` (`Refs #249`, `Refs #196`).
 
 ### Task 9: Cut `Connections`
 
@@ -354,10 +354,10 @@ Roadmap: `docs/superpowers/plans/2026-12-09-review-00-roadmap.md` (brief "15 Ser
   - `the_visibility_sets_match_streamed_set_and_shown_set_for_every_combination` (Review Focus 3): all eight
     combinations, and a preview of a terminal that another window shows.
   - Unchanged: the fenced tests, and every test in `tests/overview.rs`, `tests/windows.rs`, `tests/tray_attach.rs`.
-- [ ] Write the three tests on today's code (2 and 3 pass before the cut and pin it; 1 fails, since the drop is
+- [x] Write the three tests on today's code (2 and 3 pass before the cut and pin it; 1 fails, since the drop is
   re-entrant). Run `cargo test -p jetty-server --lib overflow_mid_turn`; record the failure.
-- [ ] Cut; run `cargo test -p jetty-server`; record counts and the paths renamed in fenced files.
-- [ ] Commit: `refactor(jetty-server): Connections owns every connection and its derived sets` (`Refs #246`, `Refs #187`).
+- [x] Cut; run `cargo test -p jetty-server`; record counts and the paths renamed in fenced files.
+- [x] Commit: `refactor(jetty-server): Connections owns every connection and its derived sets` (`Refs #246`, `Refs #187`).
 
 ### Task 10: Cut `Terminals`
 
@@ -372,8 +372,8 @@ Roadmap: `docs/superpowers/plans/2026-12-09-review-00-roadmap.md` (brief "15 Ser
   from `RouterHarness` and from `a_stopped_terminals_events_are_dropped_until_its_exit` (`panics.rs`). After the
   exit turn nothing refers to the terminal and one preview-hold release was sent. Unchanged: the fenced tests,
   `router/held_presses/tests.rs`, `router/input/tests.rs`.
-- [ ] Write the test (it passes before the cut: it pins the order). Cut; run `cargo test -p jetty-server`.
-- [ ] Commit: `refactor(jetty-server): Terminals owns the terminal handles and their guard` (`Refs #246`).
+- [x] Write the test (it passes before the cut: it pins the order). Cut; run `cargo test -p jetty-server`.
+- [x] Commit: `refactor(jetty-server): Terminals owns the terminal handles and their guard` (`Refs #246`).
 
 ### Task 11: Cut `Placement`
 
@@ -388,9 +388,9 @@ Roadmap: `docs/superpowers/plans/2026-12-09-review-00-roadmap.md` (brief "15 Ser
 - **Tests** (in `placement.rs`): `a_tab_is_due_at_its_deadline_not_before` (Review Focus 4);
   `an_answer_after_the_deadline_finds_nothing`; `due_tabs_come_in_probe_order`;
   `an_answer_for_an_unknown_probe_is_ignored`. Unchanged: `tests/auto_workspace.rs`, and the tests Task 8 moved.
-- [ ] Write the tests; run `cargo test -p jetty-server --lib placement`; expect "unresolved `Placement`". Cut; run
+- [x] Write the tests; run `cargo test -p jetty-server --lib placement`; expect "unresolved `Placement`". Cut; run
   `cargo test -p jetty-server`.
-- [ ] Commit: `refactor(jetty-server): Placement is a state machine that takes now` (`Refs #246`).
+- [x] Commit: `refactor(jetty-server): Placement is a state machine that takes now` (`Refs #246`).
 
 ### Task 12: Cut `TabDrop`
 
@@ -404,7 +404,7 @@ Roadmap: `docs/superpowers/plans/2026-12-09-review-00-roadmap.md` (brief "15 Ser
 - **Tests** (in `tab_drop.rs`): `a_claim_at_the_deadline_is_refused` (Review Focus 4);
   `a_claim_by_the_source_or_for_another_tab_is_refused_and_keeps_the_offer`; `a_second_offer_replaces_the_first`;
   `a_cancelled_offer_never_expires`. Unchanged: `tests/windows.rs` and Task 1's router test.
-- [ ] Write the tests; run `cargo test -p jetty-server --lib tab_drop`; expect "unresolved `TabDrop`". Cut; run
+- [x] Write the tests; run `cargo test -p jetty-server --lib tab_drop`; expect "unresolved `TabDrop`". Cut; run
   `cargo test -p jetty-server`. Commit: `refactor(jetty-server): TabDrop is a state machine that takes now` (`Refs #246`).
 
 ### Task 13: The helper's states
@@ -416,7 +416,7 @@ Roadmap: `docs/superpowers/plans/2026-12-09-review-00-roadmap.md` (brief "15 Ser
   nothing (the router's flags moved in Tasks 9 and 10).
 - **Tests:** The 34 tests in `helper.rs` pass with no change to their bodies. New, with `attach` and `failed()` of
   that module: `a_goodbye_with_nothing_running_owes_no_restart`, `a_bus_named_while_the_leaving_helper_runs_restarts_it_once`.
-- [ ] Write the two tests on today's flags and record whether each passes. Change the type; run
+- [x] Write the two tests on today's flags and record whether each passes. Change the type; run
   `cargo test -p jetty-server --lib helper`. Commit: `refactor(jetty-server): the helper's process state is one enum` (`Fixes #269`).
 
 ### Task 14: `lib.rs` and the reloadable settings
@@ -433,9 +433,9 @@ Roadmap: `docs/superpowers/plans/2026-12-09-review-00-roadmap.md` (brief "15 Ser
 - **Tests:** `the_settings_given_at_start_are_applied_as_a_reload_is`: a `RouterHarness` built with settings S, and
   one built with defaults and then sent S, spawn their next terminal with the same `SpawnSpec` (read from
   `ScriptedSpawner::specs`). Unchanged: the three tests in `tests/live_settings.rs` and the tests moved from `lib.rs`.
-- [ ] Write the test; run `cargo test -p jetty-server --lib applied_as_a_reload`; expect a compile failure.
+- [x] Write the test; run `cargo test -p jetty-server --lib applied_as_a_reload`; expect a compile failure.
   Implement; run `cargo test -p jetty-server` and `cargo build --workspace --all-targets`; record counts.
-- [ ] Commit: `refactor(jetty-server): lib.rs is re-exports; reloadable settings are listed once` (`Fixes #246`).
+- [x] Commit: `refactor(jetty-server): lib.rs is re-exports; reloadable settings are listed once` (`Fixes #246`).
 
 ### Task 15: The session's panicked list and `push_with`
 
@@ -447,9 +447,9 @@ Roadmap: `docs/superpowers/plans/2026-12-09-review-00-roadmap.md` (brief "15 Ser
 - **Tests:** `a_session_forgets_a_panicked_terminal_when_it_exits`, beside the `push_with` panic tests in
   `session.rs` (their fake `Snapshot` builds the state). Adversarial: the exit arrives before the panic report; an
   exit for a terminal the session never saw. The existing panic tests are unchanged.
-- [ ] Write the test; run `cargo test -p jetty-server --lib forgets_a_panicked`; expect a failure (the list keeps
+- [x] Write the test; run `cargo test -p jetty-server --lib forgets_a_panicked`; expect a failure (the list keeps
   the id). Implement; run `cargo test -p jetty-server`; record counts.
-- [ ] Commit: `fix(jetty-server): a session forgets a panicked terminal at its exit` (`Refs #341`).
+- [x] Commit: `fix(jetty-server): a session forgets a panicked terminal at its exit` (`Refs #341`).
 
 ### Task 16: The end-to-end crate
 
@@ -471,29 +471,29 @@ Roadmap: `docs/superpowers/plans/2026-12-09-review-00-roadmap.md` (brief "15 Ser
   `take_written`); `scripted_output_reaches_the_window` (a `TermUpdate` with the row); `sync_is_answered_in_order`;
   `the_connection_ends_when_the_server_exits`; `a_server_of_another_protocol_version_is_refused_with_its_reason`
   (adversarial: a raw listener answers the hello with a refusal).
-- [ ] Write the crate and its tests; run `cargo test -p jetty-e2e`. Show each test failing once by breaking its
+- [x] Write the crate and its tests; run `cargo test -p jetty-e2e`. Show each test failing once by breaking its
   expectation, then restore it. Run `cargo deny check`.
-- [ ] Commit: `test(jetty-e2e): jetty-ui's connection against a real server, headless` (`Fixes #249`).
+- [x] Commit: `test(jetty-e2e): jetty-ui's connection against a real server, headless` (`Fixes #249`).
 
 ### Task 17: Closing
 
-- [ ] Rebase onto `main` first. `git config rerere.enabled` must print nothing or `false`. Then
+- [x] Rebase onto `main` first. `git config rerere.enabled` must print nothing or `false`. Then
   `git tag pre-rebase-server-structure HEAD` and `git rebase main`. Re-read every file both sides changed
   (`apps/server/src/main.rs`, `tools/jetty-drainbench`, `crates/jetty-pty/Cargo.toml`, the root `Cargo.toml`). Rebuild.
-- [ ] **The gate, three times under load.** Start one `yes > /dev/null` per core and note the pids. Run
+- [x] **The gate, three times under load.** Start one `yes > /dev/null` per core and note the pids. Run
   `scripts/check.sh` three times in a row; record "Passed: N, Failed: 0" for each run. Stop only those pids.
-- [ ] **Done when** (record each output). `a_router_turns_scripted_output_into_new_output_at_a_fake_now` passes.
+- [x] **Done when** (record each output). `a_router_turns_scripted_output_into_new_output_at_a_fake_now` passes.
   `git grep -n -E 'POLL|PLACEMENT_WAIT|CLAIM_WINDOW|QUIET|drain_quiet|round_trip' -- crates/jetty-server/tests`
   prints nothing. Every structural check of Tasks 1 to 16 still prints what its task says.
-- [ ] **Flaky tests:** 100 runs each under the same load, counts recorded. #169:
+- [x] **Flaky tests:** 100 runs each under the same load, counts recorded. #169:
   `cargo test -p jetty-server --test overview subscribed_window_panes_are_not_looked_at`. #342: the whole
   `overview` binary. #151: the whole `input` binary, with a second copy of the loop as load, as the issue
   reproduced it. With zero failures in 100 the issue is closed after landing, naming what removed its cause (#169
   and #342: Task 7; #151: the wait #149 added, confirmed here). On any failure keep the output, leave the issue
   open and comment with it.
-- [ ] **Issues.** This branch closes #246, #249 and #269 and, by the loops, #169, #151 and #342. Comment on the
+- [x] **Issues.** This branch closes #246, #249 and #269 and, by the loops, #169, #151 and #342. Comment on the
   shared ones with what is left and for whom: #239 (plan 14, the platform half), #196 (plan 17, the UI census;
   plan 12, docs), #187 (plan 17, `app/windows.rs`), #306 (the bullets under Out of scope), #341
   (`QUEUED_OVERHEAD`). File the follow-up issues named under Out of scope, and one per ruling the ledger defers.
-- [ ] Report the ledger of rulings, the census table and the counts. Do not land.
-- [ ] After the owner lands: `gh issue close <n> --comment "landed in <sha>"` for each closed issue.
+- [x] Report the ledger of rulings, the census table and the counts. Do not land.
+- [x] After the owner lands: `gh issue close <n> --comment "landed in <sha>"` for each closed issue.
