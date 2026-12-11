@@ -105,14 +105,15 @@ impl ClientApp {
         if !self.on_scratch_edge(pos) {
             return false;
         }
-        self.scratch.edge_drag = Some(self.client_state.scratch_height);
+        self.pointer
+            .start_edge_drag(self.client_state.scratch_height);
         true
     }
 
     /// Follows an edge drag: the height changes live. Returns whether a drag
     /// is in progress.
     pub(super) fn drag_edge(&mut self, pos: Pos2) -> bool {
-        if self.scratch.edge_drag.is_none() {
+        if self.pointer.edge_drag().is_none() {
             return false;
         }
         let fraction = fraction_at(self.mirror.area(), pos.y);
@@ -125,11 +126,10 @@ impl ClientApp {
         true
     }
 
-    /// Ends an edge drag; if the height changed, saves it.
-    pub(super) fn end_edge_drag(&mut self) {
-        if let Some(start) = self.scratch.edge_drag.take()
-            && (start - self.client_state.scratch_height).abs() > f32::EPSILON
-        {
+    /// An edge drag that began at height `start` ended: if the height
+    /// changed, saves it.
+    pub(super) fn edge_drag_ended(&mut self, start: f32) {
+        if (start - self.client_state.scratch_height).abs() > f32::EPSILON {
             let height = self.client_state.scratch_height;
             self.save_client_state(move |s| *s = s.with_scratch_height(height));
         }

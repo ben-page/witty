@@ -1,6 +1,11 @@
-//! The text selection of one terminal: pure positions, no screen access.
+//! The text selection of one terminal (pure positions, no screen access),
+//! and the window's selection state around it ([`SelectionState`]).
+
+use std::collections::VecDeque;
 
 use jetty_protocol::{Pos, PosRange, TerminalId};
+
+use crate::paste_check::PasteKind;
 
 /// How the selection grows while dragging.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,6 +129,145 @@ impl Selection {
     }
 }
 
+/// Where a requested text goes when the server answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CopyTarget {
+    Clipboard,
+    Primary,
+}
+
+/// The window's selection: the selection itself, the word-span request whose
+/// answer is still wanted, who asked for each outstanding `SelectRange`, and
+/// the paste waiting for the clipboard's text. [`SelectionState`] is their
+/// one writer; a reconnect replaces it whole (the new server answers none
+/// of the old requests).
+#[derive(Debug, Default)]
+pub(crate) struct SelectionState {
+    selection: Option<Selection>,
+    /// The word-span request whose answer is still wanted: its terminal and id.
+    pending_span: Option<(TerminalId, u32)>,
+    /// Who asked for each outstanding `SelectRange`, in request order: the
+    /// server answers every request exactly once, in order.
+    copy_targets: VecDeque<CopyTarget>,
+    /// The terminal (and kind of paste) the clipboard text asked for will go to.
+    paste: Option<(TerminalId, PasteKind)>,
+}
+
+impl SelectionState {
+    /// The selection, if any.
+    pub(crate) fn current(&self) -> Option<&Selection> {
+        self.selection.as_ref()
+    }
+
+    /// The selection, to change in place (a drag, a word span).
+    pub(crate) fn current_mut(&mut self) -> Option<&mut Selection> {
+        self.selection.as_mut()
+    }
+
+    /// Whether there is a selection.
+    pub(crate) fn is_some(&self) -> bool {
+        self.selection.is_some()
+    }
+
+    /// Makes `selection` the selection (`None`: no selection).
+    pub(crate) fn set(&mut self, selection: Option<Selection>) {
+        self.selection = selection;
+    }
+
+    /// Drops the selection.
+    pub(crate) fn clear(&mut self) {
+        self.selection = None;
+    }
+
+    /// A word span was asked of the server for `term`, as request `id`: its
+    /// answer is the one wanted, and any earlier request's is not.
+    pub(crate) fn span_requested(&mut self, term: TerminalId, id: u32) {
+        self.pending_span = Some((term, id));
+    }
+
+    /// No word-span answer is wanted any more.
+    pub(crate) fn forget_span(&mut self) {
+        self.pending_span = None;
+    }
+
+    /// Whether a word-span answer is still wanted.
+    pub(crate) fn span_pending(&self) -> bool {
+        self.pending_span.is_some()
+    }
+
+    /// Whether a `Span` answer is the one wanted: it is for the pending
+    /// request, which is then done. Any other answer changes nothing.
+    pub(crate) fn span_answered(&mut self, term: TerminalId, request: u32) -> bool {
+        span_answer(&mut self.pending_span, term, request)
+    }
+
+    /// A `SelectRange` was sent for `target`.
+    pub(crate) fn copy_requested(&mut self, target: CopyTarget) {
+        self.copy_targets.push_back(target);
+    }
+
+    /// The server's answer to the oldest outstanding `SelectRange`: its
+    /// target and the text, or `None` for an empty answer (it consumes its
+    /// target) or one nobody asked for.
+    pub(crate) fn copy_answered(&mut self, text: String) -> Option<(CopyTarget, String)> {
+        route_selected_text(&mut self.copy_targets, text)
+    }
+
+    /// The clipboard's text is asked for, to be pasted into `term` as `kind`.
+    pub(crate) fn queue_paste(&mut self, term: TerminalId, kind: PasteKind) {
+        self.paste = Some((term, kind));
+    }
+
+    /// The paste waiting for the clipboard's text, now due: it is no longer
+    /// queued.
+    pub(crate) fn queued_paste_due(&mut self) -> Option<(TerminalId, PasteKind)> {
+        self.paste.take()
+    }
+
+    /// The paste still queued after `after` decides on it (the search bar or
+    /// select mode took an event).
+    pub(crate) fn update_queued_paste(
+        &mut self,
+        after: impl FnOnce(Option<(TerminalId, PasteKind)>) -> Option<(TerminalId, PasteKind)>,
+    ) {
+        self.paste = after(self.paste);
+    }
+}
+
+#[cfg(test)]
+impl SelectionState {
+    /// The word-span request whose answer is still wanted.
+    pub(crate) fn pending_span(&self) -> Option<(TerminalId, u32)> {
+        self.pending_span
+    }
+
+    /// The paste waiting for the clipboard's text.
+    pub(crate) fn queued_paste(&self) -> Option<(TerminalId, PasteKind)> {
+        self.paste
+    }
+}
+
+/// Whether a `Span` answer is the one wanted: it is for the pending request,
+/// which is then done. Any other answer leaves `pending` as it was.
+fn span_answer(pending: &mut Option<(TerminalId, u32)>, term: TerminalId, request: u32) -> bool {
+    if *pending == Some((term, request)) {
+        *pending = None;
+        true
+    } else {
+        false
+    }
+}
+
+/// Pops the target the answer belongs to; empty text consumes its target
+/// but sets nothing.
+fn route_selected_text(
+    targets: &mut VecDeque<CopyTarget>,
+    text: String,
+) -> Option<(CopyTarget, String)> {
+    let target = targets.pop_front()?;
+    (!text.is_empty()).then_some((target, text))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -141,6 +285,45 @@ mod tests {
             kind,
             word: None,
         }
+    }
+
+    #[test]
+    fn span_answer_applies_only_to_the_pending_request() {
+        let t = TerminalId::from(1);
+        let mut pending = Some((t, 7));
+        assert!(!span_answer(&mut pending, t, 6), "an older request");
+        assert!(
+            !span_answer(&mut pending, TerminalId::from(2), 7),
+            "another terminal"
+        );
+        assert_eq!(pending, Some((t, 7)));
+        assert!(span_answer(&mut pending, t, 7));
+        assert_eq!(pending, None);
+        assert!(!span_answer(&mut pending, t, 7), "answered once");
+    }
+
+    #[test]
+    fn answers_go_to_their_targets_in_order() {
+        let mut q = VecDeque::from([CopyTarget::Primary, CopyTarget::Clipboard]);
+        assert_eq!(
+            route_selected_text(&mut q, "a".into()),
+            Some((CopyTarget::Primary, "a".into()))
+        );
+        assert_eq!(
+            route_selected_text(&mut q, "b".into()),
+            Some((CopyTarget::Clipboard, "b".into()))
+        );
+        assert!(q.is_empty());
+    }
+
+    #[test]
+    fn empty_answers_still_consume_a_target() {
+        let mut q = VecDeque::from([CopyTarget::Primary, CopyTarget::Clipboard]);
+        assert_eq!(route_selected_text(&mut q, String::new()), None);
+        assert_eq!(
+            route_selected_text(&mut q, "b".into()),
+            Some((CopyTarget::Clipboard, "b".into()))
+        );
     }
 
     #[test]

@@ -260,7 +260,7 @@ fn a_plain_click_on_a_link_asks_again_so_ctrl_arms_without_moving() {
     app.press_at(here);
     assert!(app.links.hover().is_none(), "the press started a selection");
     app.release_at(here);
-    assert!(app.selection.is_none(), "no drag, no selection");
+    assert!(app.selection.current().is_none(), "no drag, no selection");
     let (id, asked) = one_request(&app);
     assert_eq!(asked, p(3, 2), "the cell under the pointer");
     answer(&mut app, id, Some(url(2, 2, 10)));
@@ -816,7 +816,7 @@ fn ctrl_click_on_a_url_opens_it() {
         [DesktopCall::Url("https://a.example/x".into())]
     );
     assert_eq!(app.notice, None);
-    assert!(app.selection.is_none(), "no selection started");
+    assert!(app.selection.current().is_none(), "no selection started");
 }
 
 #[test]
@@ -1034,11 +1034,11 @@ fn ctrl_click_on_a_link_is_not_reported() {
     app.take_sent();
     ctrl_click(&mut app, 5, 2);
     assert_eq!(reports(&app.take_sent()), [], "neither press nor release");
-    assert!(app.reported.iter().all(Option::is_none));
+    assert!(!app.pointer.holds_press());
     assert_eq!(opened(&desktop).len(), 1);
     // A program's press whose release the window lost is released when the button is pressed
     // again, as for any press; the Ctrl+click itself, press and release, stays Jetty's.
-    app.reported[0] = Some(super::ReportedPress {
+    app.pointer.hold(crate::pointer::ReportedPress {
         term: term(1),
         button: 0,
         cell: (3, 1),
@@ -1049,7 +1049,7 @@ fn ctrl_click_on_a_link_is_not_reported() {
         [(MouseKind::Release, 3, 1, 4)],
         "only the lost press's release, with the Ctrl held then"
     );
-    assert!(app.reported.iter().all(Option::is_none));
+    assert!(!app.pointer.holds_press());
     // The next plain click is reported as ever.
     click_with(&mut app, 5, 2, Modifiers::NONE);
     let sent = app.take_sent();
@@ -1105,7 +1105,7 @@ fn shift_click_is_unchanged() {
         let here = at(&app, 5, 2);
         app.press_button_with(here, PointerButton::Primary, mods);
         assert!(app.selection.is_some(), "a selection starts: {mods:?}");
-        assert_eq!(app.sel_drag, Some(term(1)));
+        assert_eq!(app.pointer.selection_drag(), Some(term(1)));
         app.release_with(here, PointerButton::Primary, mods);
         app.flush_worker();
         assert_eq!(reports(&app.take_sent()), [], "{mods:?}");
@@ -1181,14 +1181,14 @@ fn a_ctrl_click_on_a_link_ends_a_click_count() {
     let (mut app, _, _) = app_with(&[]);
     let t = next(&app);
     // A click on the link's cell just before.
-    assert_eq!(app.clicks.press(t, p(5, 2)), 1);
+    assert_eq!(app.pointer.click(t, p(5, 2)), 1);
     hovering(
         &mut app,
         LinkTargetView::Url(jetty_protocol::WireText::cut("https://a.example/x")),
     );
     ctrl_click(&mut app, 5, 2);
     assert_eq!(
-        app.clicks.press(t, p(5, 2)),
+        app.pointer.click(t, p(5, 2)),
         1,
         "the next click there is a single click"
     );

@@ -7,7 +7,6 @@
 // A match on a wire enum names every variant, so a new variant is a compile error here (#198).
 #![deny(clippy::wildcard_enum_match_arm)]
 
-use std::collections::VecDeque;
 use std::sync::Arc;
 use std::thread;
 use std::time::Instant;
@@ -19,12 +18,13 @@ use jetty_protocol::{
 use jetty_render::ViewKey;
 
 use super::scratch::selection_survives_scratch;
-use super::{ClientApp, CopyTarget, DEFAULT_HZ, Link};
+use super::{ClientApp, DEFAULT_HZ, Link};
 use crate::conn::{Connect, ConnectRequest, Connection, STOP_GRACE, UiError};
 use crate::consent::OpenDialog;
 use crate::focus_report::FocusState;
 use crate::latency::FrameStamps;
 use crate::overview::overlay::{OverviewState, UpdateRoute};
+use crate::selection::{CopyTarget, SelectionState};
 
 impl ClientApp {
     /// Picks up a finished background connect.
@@ -126,12 +126,16 @@ impl ClientApp {
         self.preview_hold = None;
         self.seqs.clear();
         self.sent_hz = None;
-        self.selection = None;
-        self.sel_drag = None;
-        // The new server has none of these presses to release.
-        self.reported = [None; 3];
-        self.sep_drag = None;
-        self.scratch.edge_drag = None;
+        // The selection and every request about it, in one: the new server
+        // answers none of the old one's requests, and the queued paste goes.
+        self.selection = SelectionState::default();
+        // Every drag ends and every press is forgotten, in one (the new
+        // server has none of these presses to release). What a drag changed
+        // in the window (a panel's width, the scratch height) is saved as its
+        // release would save it; a separator's ratio was for the old
+        // server's tab, so it is not sent.
+        let ended = std::mem::take(&mut self.pointer).end_drags();
+        self.finish_drags(crate::pointer::Ended { sep: None, ..ended });
         self.scratch.focus = false;
         // A settings dialog puts the window back; no consent answer.
         self.drop_dialog_on_reconnect();
@@ -140,11 +144,7 @@ impl ClientApp {
         // Requests from the old connection: the new server never made them.
         self.consent_queue.clear();
         self.quitting = false;
-        self.pending_paste = None;
-        self.copy_targets.clear();
-        self.pending_span = None;
         self.links = crate::links::LinkState::default();
-        self.last_report_cell = None;
         self.reset_windows();
         self.workspaces.reset();
         self.raise.reset();
@@ -194,11 +194,11 @@ impl ClientApp {
                 let view = self.mirror.term_or_new(u.term);
                 if self
                     .selection
-                    .as_ref()
+                    .current()
                     .is_some_and(|s| s.term == u.term && !view.selection_survives(s, &u))
                 {
                     // The text under the selection's lines changed or was lost.
-                    self.selection = None;
+                    self.selection.clear();
                 }
                 view.apply(&u);
                 self.select_mode_updated(u.term);
@@ -208,7 +208,7 @@ impl ClientApp {
                 }
             }
             ServerMsg::SelectedText { text } => {
-                match route_selected_text(&mut self.copy_targets, text.into_string()) {
+                match self.selection.copy_answered(text.into_string()) {
                     Some((CopyTarget::Clipboard, text)) => self.ctx.copy_text(text),
                     Some((CopyTarget::Primary, text)) => self
                         .ctx
@@ -292,10 +292,10 @@ impl ClientApp {
     /// already up, is offered as PRIMARY. An
     /// answer for any other request changes nothing.
     fn apply_span(&mut self, term: TerminalId, request: u32, range: Option<PosRange>) {
-        if !span_answer(&mut self.pending_span, term, request) {
+        if !self.selection.span_answered(term, request) {
             return;
         }
-        let Some(sel) = self.selection.as_mut().filter(|s| s.term == term) else {
+        let Some(sel) = self.selection.current_mut().filter(|s| s.term == term) else {
             return;
         };
         match range {
@@ -307,11 +307,11 @@ impl ClientApp {
                 sel.apply_span(range);
             }
             // Nothing to select: drop the click the word was to grow from.
-            None if sel.anchor == sel.head => self.selection = None,
+            None if sel.anchor == sel.head => self.selection.clear(),
             None => {}
         }
-        if self.sel_drag.is_none()
-            && let Some(sel) = self.selection.clone()
+        if self.pointer.selection_drag().is_none()
+            && let Some(sel) = self.selection.current().cloned()
         {
             self.request_text(&sel, CopyTarget::Primary);
         }
@@ -358,11 +358,11 @@ impl ClientApp {
         if let Some(ws) = mirror.workspace()
             && self
                 .selection
-                .as_ref()
+                .current()
                 .is_some_and(|s| !selection_survives_scratch(s.term, ws))
         {
-            self.selection = None;
-            self.sel_drag = None;
+            self.selection.clear();
+            self.pointer.end_selection_drag();
         }
         self.scratch.focus =
             mirror.shown_scratch().is_some() && (self.scratch.focus || change.scratch_shown);
@@ -562,46 +562,10 @@ fn failure_text(e: &UiError) -> String {
     }
 }
 
-/// Whether a `Span` answer is the one wanted: it is for the pending request,
-/// which is then done. Any other answer leaves `pending` as it was.
-fn span_answer(pending: &mut Option<(TerminalId, u32)>, term: TerminalId, request: u32) -> bool {
-    if *pending == Some((term, request)) {
-        *pending = None;
-        true
-    } else {
-        false
-    }
-}
-
-/// Pops the target the answer belongs to; empty text consumes its target
-/// but sets nothing.
-fn route_selected_text(
-    targets: &mut VecDeque<CopyTarget>,
-    text: String,
-) -> Option<(CopyTarget, String)> {
-    let target = targets.pop_front()?;
-    (!text.is_empty()).then_some((target, text))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::conn::StopError;
-
-    #[test]
-    fn span_answer_applies_only_to_the_pending_request() {
-        let t = TerminalId::from(1);
-        let mut pending = Some((t, 7));
-        assert!(!span_answer(&mut pending, t, 6), "an older request");
-        assert!(
-            !span_answer(&mut pending, TerminalId::from(2), 7),
-            "another terminal"
-        );
-        assert_eq!(pending, Some((t, 7)));
-        assert!(span_answer(&mut pending, t, 7));
-        assert_eq!(pending, None);
-        assert!(!span_answer(&mut pending, t, 7), "answered once");
-    }
 
     #[test]
     fn a_stop_failure_is_not_called_unreachable() {
@@ -628,30 +592,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn answers_go_to_their_targets_in_order() {
-        let mut q = VecDeque::from([CopyTarget::Primary, CopyTarget::Clipboard]);
-        assert_eq!(
-            route_selected_text(&mut q, "a".into()),
-            Some((CopyTarget::Primary, "a".into()))
-        );
-        assert_eq!(
-            route_selected_text(&mut q, "b".into()),
-            Some((CopyTarget::Clipboard, "b".into()))
-        );
-        assert!(q.is_empty());
-    }
-
-    #[test]
-    fn empty_answers_still_consume_a_target() {
-        let mut q = VecDeque::from([CopyTarget::Primary, CopyTarget::Clipboard]);
-        assert_eq!(route_selected_text(&mut q, String::new()), None);
-        assert_eq!(
-            route_selected_text(&mut q, "b".into()),
-            Some((CopyTarget::Clipboard, "b".into()))
-        );
-    }
-
     use super::super::test_support::{split, term, term_view};
     use crate::selection::{SelKind, Selection};
     use jetty_protocol::{Pos, ScreenView, SplitDir};
@@ -671,9 +611,9 @@ mod tests {
         }
         app.add_term(term(1), v);
         app.add_term(term(2), term_view(10, 3, 0, 0));
-        app.selection = Some(Selection::new(term(1), p(click)));
+        app.selection.set(Some(Selection::new(term(1), p(click))));
         app.request_span(term(1), p(click));
-        let request = app.pending_span.expect("a request").1;
+        let request = app.selection.pending_span().expect("a request").1;
         (app, request)
     }
 
@@ -685,7 +625,7 @@ mod tests {
             request,
             range: Some(PosRange::new(p(0), p(4))),
         });
-        let sel = app.selection.expect("the word");
+        let sel = app.selection.current().cloned().expect("the word");
         assert_eq!(
             (sel.anchor, sel.head, sel.kind),
             (p(0), p(3), SelKind::Word)

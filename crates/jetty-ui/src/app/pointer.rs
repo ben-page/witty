@@ -13,13 +13,14 @@
 use egui::{Event, LayerId, Modifiers, MouseWheelUnit, PointerButton, Pos2, Vec2};
 use jetty_protocol::{ClientMsg, MouseEvent, MouseKind, MouseMode, Pos, TabId, TerminalId};
 
-use super::{ClientApp, CopyTarget, ReportedPress, SepDrag};
+use super::ClientApp;
 use crate::input::egui_mod_bits;
 use crate::input_router::{WheelAction, cell_at, middle_paste_target, press_kind, wheel_action};
 use crate::mirror::PaneRect;
 use crate::panes::{Separator, drag_ratio};
 use crate::paste_check::PasteKind;
-use crate::selection::{SelKind, Selection};
+use crate::pointer::ReportedPress;
+use crate::selection::{CopyTarget, SelKind, Selection};
 
 /// Mouse report button for "no button held" on motion events.
 const NO_BUTTON: u8 = 3;
@@ -53,17 +54,17 @@ impl ClientApp {
         let covered = self.dialog.is_open() || self.overview.is_some();
         self.release_lost_presses(down, covered || focus_lost, mods);
         if covered {
-            self.sel_drag = None;
             self.end_drags();
             self.drop_link_hover();
             return;
         }
-        // A lost release or lost focus ends every drag as a release would.
+        // A lost release or lost focus ends every drag as a release would,
+        // but the selection's (see `PointerState::end_drags_but_selection`).
         // A release in this pass is left to its event, in order after any
         // motion before it (egui already counts that button as up).
         let released = released_in(&self.events, PointerButton::Primary);
         if (!primary_down && !released) || focus_lost {
-            self.end_drags();
+            self.end_drags_but_selection();
             // A Ctrl+click whose release was lost: no later release is its.
             self.link_press = false;
         }
@@ -184,7 +185,7 @@ impl ClientApp {
     /// window hidden, the panes not drawn).
     fn release_lost_presses(&mut self, down: [bool; 3], all: bool, mods: Modifiers) {
         for (i, button) in REPORTED_BUTTONS.into_iter().enumerate() {
-            let Some(press) = self.reported[i] else {
+            let Some(press) = self.pointer.reported(i) else {
                 continue;
             };
             let lost = all
@@ -204,7 +205,7 @@ impl ClientApp {
     /// forgotten: the server releases a press whose terminal left the
     /// window's reach.
     fn release_reported(&mut self, i: usize, pos: Option<Pos2>, mods: Modifiers) {
-        let Some(press) = self.reported.get_mut(i).and_then(Option::take) else {
+        let Some(press) = self.pointer.let_go(i) else {
             return;
         };
         if self.mirror.term(press.term).is_none() {
@@ -245,11 +246,7 @@ impl ClientApp {
             && let Some(sep) = self.separator_at(pos)
             && let Some(tab) = self.active_tab_id()
         {
-            self.sep_drag = Some(SepDrag {
-                sep,
-                tab,
-                ratio: None,
-            });
+            self.pointer.start_sep_drag(sep, tab);
             return;
         }
         if button == PointerButton::Primary && self.press_lane(pos) {
@@ -277,19 +274,16 @@ impl ClientApp {
             self.open_link(&hover);
             self.link_press = true;
             // It ends a click count, so the next click on this cell is a single click.
-            self.clicks = crate::input_router::ClickCounter::default();
+            self.pointer.forget_clicks();
             return;
         }
         if self.reporting(term, mods) {
             self.report(term, MouseKind::Press, btn, cell, mods);
-            if let Some(slot) = self.reported.get_mut(usize::from(btn)) {
-                *slot = Some(ReportedPress {
-                    term,
-                    button: btn,
-                    cell,
-                });
-            }
-            self.last_report_cell = Some(cell);
+            self.pointer.hold(ReportedPress {
+                term,
+                button: btn,
+                cell,
+            });
             return;
         }
         if button != PointerButton::Primary {
@@ -299,13 +293,13 @@ impl ClientApp {
             return;
         };
         let mut sel = Selection::new(term, at);
-        self.pending_span = None;
-        sel.kind = press_kind(self.clicks.press(time, at), mods);
+        self.selection.forget_span();
+        sel.kind = press_kind(self.pointer.click(time, at), mods);
         if sel.kind == SelKind::Word {
             self.request_span(term, at);
         }
-        self.selection = Some(sel);
-        self.sel_drag = Some(term);
+        self.selection.set(Some(sel));
+        self.pointer.start_selection_drag(term);
         self.drop_link_hover();
     }
 
@@ -314,22 +308,24 @@ impl ClientApp {
         if button == PointerButton::Primary && std::mem::take(&mut self.link_press) {
             return;
         }
-        if button == PointerButton::Primary {
-            self.end_drags();
-        }
+        let selection_drag = if button == PointerButton::Primary {
+            self.end_drags()
+        } else {
+            None
+        };
         if let Some(btn) = button_number(button) {
             self.release_reported(usize::from(btn), Some(pos), mods);
         }
-        if button == PointerButton::Primary && self.sel_drag.take().is_some() {
-            match self.selection.clone() {
+        if selection_drag.is_some() {
+            match self.selection.current().cloned() {
                 // A click, no drag: its press dropped the link under the pointer, so ask again, and
                 // a Ctrl+click without moving finds it armed.
                 Some(sel) if sel.is_empty() => {
-                    self.selection = None;
+                    self.selection.clear();
                     self.link_pointer_at(pos, layer);
                 }
                 // The word span is not here yet; its answer offers the text.
-                Some(_) if self.pending_span.is_some() => {}
+                Some(_) if self.selection.span_pending() => {}
                 // The selection settled: offer it as PRIMARY.
                 Some(sel) => self.request_text(&sel, CopyTarget::Primary),
                 None => {}
@@ -353,36 +349,30 @@ impl ClientApp {
     }
 
     fn moved(&mut self, pos: Pos2, keymods: Modifiers, layer: LayerId) {
+        // A drag belongs to its tab or terminal: with it gone (or another tab
+        // shown) the drag is over (a separator's last ratio goes to its own
+        // tab) and this move routes normally.
+        self.end_orphaned_drags();
         if self.drag_edge(pos) || self.drag_panel(pos) || self.drag_scroll(pos) {
             return;
         }
-        // The drag belongs to its tab: with another tab shown, or the tab
-        // gone, it is over (its last ratio goes to its own tab) and this
-        // move routes normally.
-        if self
-            .sep_drag
-            .is_some_and(|d| self.active_tab_id() != Some(d.tab))
-        {
-            self.end_sep_drag();
-        }
-        if let Some(drag) = &mut self.sep_drag {
-            let sep = drag.sep;
-            let ratio = drag_ratio(&sep, (pos.x, pos.y));
-            drag.ratio = Some(ratio);
-            self.set_ratio(&sep, ratio);
+        if let Some(drag) = self.pointer.sep_drag() {
+            let ratio = drag_ratio(&drag.sep, (pos.x, pos.y));
+            self.pointer.sep_dragged_to(ratio);
+            self.set_ratio(&drag.sep, ratio);
             return;
         }
-        if let Some(term) = self.sel_drag {
+        if let Some(term) = self.pointer.selection_drag() {
             if let Some(cell) = self.cell(term, pos) {
                 let head = self.pos_of(term, cell);
-                if let (Some(sel), Some(head)) = (&mut self.selection, head) {
+                if let (Some(sel), Some(head)) = (self.selection.current_mut(), head) {
                     sel.drag_to(head);
                 }
             }
             return;
         }
         // With buttons held, motion goes to the lowest one's terminal.
-        let held = self.reported.iter().flatten().next().copied();
+        let held = self.pointer.lowest_held();
         // A button held for the program is its drag: no link is asked about meanwhile. Either
         // way what the program is told below is as it was.
         if held.is_none() {
@@ -402,17 +392,12 @@ impl ClientApp {
         if !wanted || (held.is_none() && keymods.shift) {
             return;
         }
-        let last = held.map_or(self.last_report_cell, |r| Some(r.cell));
+        let last = held.map_or(self.pointer.last_report_cell(), |r| Some(r.cell));
         if let Some(cell) = self.cell(term, pos)
             && last != Some(cell)
         {
-            self.last_report_cell = Some(cell);
             // The cell is reported to `term`: each press held there ends here.
-            for r in self.reported.iter_mut().flatten() {
-                if r.term == term {
-                    r.cell = cell;
-                }
-            }
+            self.pointer.motion_reported(term, cell);
             self.report(term, MouseKind::Move, button, cell, keymods);
         }
     }
@@ -441,7 +426,7 @@ impl ClientApp {
             MouseWheelUnit::Page => delta.y * f32::from(v.grid.rows().max(1)),
             MouseWheelUnit::Point => delta.y / cell_h_points,
         };
-        let n = self.wheel.add(notches);
+        let n = self.pointer.wheel(notches);
         match wheel_action(&modes, keymods.shift, n) {
             Some(WheelAction::Report { up, count }) => {
                 self.report_wheel(term, pos, up, count.min(100), keymods);

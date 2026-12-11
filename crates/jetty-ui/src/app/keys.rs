@@ -185,13 +185,15 @@ impl ClientApp {
 
     /// Ends every keyboard mode before another turns on (see [`end_modes`]).
     pub(super) fn end_modes(&mut self) {
+        let mut selection = self.selection.current().cloned();
         end_modes(
             &mut self.menu,
             &mut self.resize_mode,
             &mut self.search,
             &mut self.select,
-            &mut self.selection,
+            &mut selection,
         );
+        self.selection.set(selection);
     }
 
     /// Moves the focused pane's edge `cells` cells towards `dir` (the
@@ -294,7 +296,7 @@ impl ClientApp {
     /// the selection.
     fn start_typing(&mut self, term: TerminalId) {
         self.scroll_to_live(term);
-        self.selection = None;
+        self.selection.clear();
     }
 
     /// Returns `term` to the live screen if it is scrolled back.
@@ -311,7 +313,7 @@ impl ClientApp {
     /// Clipboard text arrived; it is pasted only if the paste action asked
     /// for it.
     fn paste_text(&mut self, text: &str) {
-        let Some((term, kind)) = self.pending_paste.take() else {
+        let Some((term, kind)) = self.selection.queued_paste_due() else {
             return;
         };
         self.paste_to(term, text, kind);
@@ -319,7 +321,7 @@ impl ClientApp {
 
     /// Asks the clipboard for its text, to be pasted into `term` as `kind` when it arrives.
     pub(super) fn request_paste(&mut self, term: TerminalId, kind: PasteKind) {
-        self.pending_paste = Some((term, kind));
+        self.selection.queue_paste(term, kind);
         self.ctx
             .send_viewport_cmd(egui::ViewportCommand::RequestPaste);
     }
@@ -574,7 +576,10 @@ mod tests {
         let mut with_closed = showing(tabs(&[1]));
         with_closed.mirror.set_closed(vec![closed(5)]);
         let mut selection = showing(tabs(&[1]));
-        selection.selection = Some(Selection::new(term(1), jetty_protocol::Pos::default()));
+        selection.selection.set(Some(Selection::new(
+            term(1),
+            jetty_protocol::Pos::default(),
+        )));
         vec![
             ("none", no_workspace()),
             ("none+closed", none_closed),

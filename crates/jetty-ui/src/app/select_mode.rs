@@ -7,10 +7,11 @@
 use egui::{Event, Ui};
 use jetty_protocol::{ClientMsg, CursorShape, CursorView, Pos, TerminalId};
 
+use super::ClientApp;
 use super::modes::mode_ends;
 use super::search::pending_paste_after;
-use super::{ClientApp, CopyTarget};
 use crate::select_mode::{MarkInput, MarkMode, MarkOutcome, MarkView, start_pos};
+use crate::selection::CopyTarget;
 use crate::term_view::TermView;
 use crate::term_view::cell_of;
 
@@ -35,11 +36,11 @@ impl ClientApp {
             return;
         };
         self.end_modes();
-        self.pending_span = None;
+        self.selection.forget_span();
         // A drag still under way would fight the mode over the selection.
-        self.sel_drag = None;
+        self.pointer.end_selection_drag();
         self.select = Some(MarkMode::new(term, start));
-        self.selection = None;
+        self.selection.clear();
     }
 
     /// Ends select mode when its terminal no longer has the keyboard (it
@@ -71,7 +72,8 @@ impl ClientApp {
         let Some(mode) = self.select.as_mut() else {
             return false;
         };
-        self.pending_paste = pending_paste_after(ev, self.pending_paste);
+        self.selection
+            .update_queued_paste(|paste| pending_paste_after(ev, paste));
         let term = mode.term;
         let Some(v) = self.mirror.term(term) else {
             self.leave_select_mode();
@@ -102,7 +104,7 @@ impl ClientApp {
         let Some(v) = self.mirror.term(term) else {
             return;
         };
-        if mode.anchor.is_some() && self.selection.is_none() {
+        if mode.anchor.is_some() && !self.selection.is_some() {
             mode.anchor = None;
         }
         let outcome = mode.on_view(
@@ -154,13 +156,13 @@ impl ClientApp {
         let selection = self.select.as_ref().and_then(MarkMode::selection);
         match outcome {
             MarkOutcome::Consumed => {}
-            MarkOutcome::Moved => self.selection = selection,
+            MarkOutcome::Moved => self.selection.set(selection),
             MarkOutcome::Scroll(rows) => {
-                self.selection = selection;
+                self.selection.set(selection);
                 self.scroll(term, Some(rows));
             }
             MarkOutcome::Reveal(at) => {
-                self.selection = selection;
+                self.selection.set(selection);
                 self.send(ClientMsg::ScrollTo { term, at });
             }
             MarkOutcome::Copy(sel) => {
@@ -181,7 +183,7 @@ impl ClientApp {
     /// a copy, a press, a mode ending it, focus loss).
     fn leave_select_mode(&mut self) {
         if self.select.take().is_some() {
-            self.selection = None;
+            self.selection.clear();
         }
     }
 

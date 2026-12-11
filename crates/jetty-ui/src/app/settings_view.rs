@@ -436,7 +436,7 @@ impl ClientApp {
     /// becomes the draft's new base and the draft's preview is applied;
     /// otherwise the held result is applied.
     pub(super) fn on_settings_loaded(&mut self, new: Settings) {
-        let dragging = self.panel_drag.is_some();
+        let dragging = self.pointer.panel_drag().is_some();
         let is_pending = |s: PendingSetting| {
             let queued = self
                 .settings_port

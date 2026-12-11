@@ -541,7 +541,7 @@ impl ClientApp {
 
     /// Shows the selection in its terminal's grid; clears it elsewhere.
     fn update_selection_ranges(&mut self) {
-        let selection = self.selection.as_ref();
+        let selection = self.selection.current();
         for (t, v) in self.mirror.terms_mut() {
             v.grid.selection = selection
                 .filter(|s| s.term == t)

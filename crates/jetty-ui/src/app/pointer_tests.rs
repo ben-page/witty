@@ -84,8 +84,11 @@ fn panel_edge_press_beats_the_separator_beside_it() {
     let p = pos2(edge(&app, term(1)).center().x, sep.center().y - 1.0);
     assert!(edge(&app, term(1)).contains(p) && sep.contains(p));
     app.press_at(p);
-    assert_eq!(app.panel_drag.map(|d| d.term), Some(term(1)));
-    assert!(app.sep_drag.is_none(), "the separator took the press");
+    assert_eq!(app.pointer.panel_drag().map(|d| d.term), Some(term(1)));
+    assert!(
+        app.pointer.sep_drag().is_none(),
+        "the separator took the press"
+    );
 }
 
 #[test]
@@ -95,8 +98,8 @@ fn separator_press_beats_the_pane() {
     let p = pos2(400.0, sep.center().y - 1.0);
     assert!(app.pane_at(p).is_some());
     app.press_at(p);
-    assert!(app.sep_drag.is_some());
-    assert!(app.selection.is_none());
+    assert!(app.pointer.sep_drag().is_some());
+    assert!(app.selection.current().is_none());
     assert_eq!(app.take_sent(), []);
 }
 
@@ -126,9 +129,9 @@ fn lane_press_beats_the_pane() {
     assert_eq!(app.take_sent(), []);
     // On the thumb: a drag, still no report and no selection.
     app.press_at(thumb.center());
-    assert_eq!(app.scroll_drag.map(|d| d.term), Some(term(1)));
+    assert_eq!(app.pointer.scroll_drag().map(|d| d.term), Some(term(1)));
     assert_eq!(app.take_sent(), []);
-    assert!(app.selection.is_none() && app.reported.iter().all(Option::is_none));
+    assert!(app.selection.current().is_none() && !app.pointer.holds_press());
 }
 
 #[test]
@@ -146,8 +149,8 @@ fn scratch_edge_beats_a_panel_edge_under_it() {
     let p = pos2(edge(&app, term(1)).center().x, scratch.bottom() - 1.0);
     assert!(edge(&app, term(1)).contains(p));
     app.press_at(p);
-    assert!(app.scratch.edge_drag.is_some());
-    assert!(app.panel_drag.is_none());
+    assert!(app.pointer.edge_drag().is_some());
+    assert!(app.pointer.panel_drag().is_none());
 }
 
 #[test]
@@ -168,13 +171,13 @@ fn panel_edge_press_inside_the_scratch_terminal_goes_to_the_scratch_terminal() {
     let p = pos2(edge(&app, term(1)).center().x, scratch.center().y);
     assert!(edge(&app, term(1)).contains(p));
     app.press_at(p);
-    assert!(app.panel_drag.is_none(), "a panel drag started");
+    assert!(app.pointer.panel_drag().is_none(), "a panel drag started");
     assert!(
         app.scratch.focus,
         "the scratch terminal did not get the keys"
     );
-    assert_eq!(app.sel_drag, Some(term(9)));
-    assert_eq!(app.selection.as_ref().map(|s| s.term), Some(term(9)));
+    assert_eq!(app.pointer.selection_drag(), Some(term(9)));
+    assert_eq!(app.selection.current().map(|s| s.term), Some(term(9)));
 }
 
 #[test]
@@ -183,7 +186,7 @@ fn lane_press_without_scrollback_reaches_the_program() {
     let p = lane(&app, term(1)).center();
     // No reporting: a selection starts.
     app.press_at(p);
-    assert_eq!(app.sel_drag, Some(term(1)));
+    assert_eq!(app.pointer.selection_drag(), Some(term(1)));
     app.release_at(p);
     // Reporting: the program gets the press.
     let mut v = term_view(80, 24, 0, 0);
@@ -193,7 +196,7 @@ fn lane_press_without_scrollback_reaches_the_program() {
     app.press_at(p);
     let sent = app.take_sent();
     assert!(sent.iter().any(|m| is_mouse_press(m, term(1))), "{sent:?}");
-    assert!(app.scroll_drag.is_none());
+    assert!(app.pointer.scroll_drag().is_none());
 }
 
 #[test]
@@ -206,7 +209,7 @@ fn a_middle_press_on_the_lane_is_not_swallowed() {
     app.press_button(lane(&app, term(1)).center(), egui::PointerButton::Middle);
     let sent = app.take_sent();
     assert!(sent.iter().any(|m| is_mouse_press(m, term(1))), "{sent:?}");
-    assert!(app.scroll_drag.is_none());
+    assert!(app.pointer.scroll_drag().is_none());
 }
 
 #[test]
@@ -220,7 +223,7 @@ fn lane_press_on_the_alternate_screen_reaches_the_program() {
     let sent = app.take_sent();
     assert!(sent.iter().any(|m| is_mouse_press(m, term(1))), "{sent:?}");
     assert!(!sent.iter().any(|m| matches!(m, ClientMsg::Scroll { .. })));
-    assert!(app.scroll_drag.is_none());
+    assert!(app.pointer.scroll_drag().is_none());
 }
 
 #[test]
@@ -233,7 +236,7 @@ fn panel_drag_saves_its_width_once_on_release() {
     assert_eq!(app.settings.activity_panel.width_px, 550.0);
     assert_eq!(app.take_saved(), [], "saved during the drag");
     app.release_at(pos2(650.0, e.center().y));
-    assert!(app.panel_drag.is_none());
+    assert!(app.pointer.panel_drag().is_none());
     assert_eq!(
         app.take_saved(),
         vec![SettingChange::ActivityPanelWidth(550.0).edit()]
@@ -250,7 +253,7 @@ fn panel_drag_back_to_its_start_saves_nothing() {
     let e = edge(&app, term(1));
     app.press_at(e.center());
     app.release_at(e.center());
-    assert!(app.panel_drag.is_none());
+    assert!(app.pointer.panel_drag().is_none());
     app.press_at(e.center());
     app.move_to(pos2(700.0, e.center().y));
     app.move_to(e.center());
@@ -271,9 +274,38 @@ fn scroll_drag_ends_on_release() {
     app.move_to(up);
     assert_eq!(app.take_sent(), vec![scroll_to_offset(target)]);
     app.release_at(t.center());
-    assert!(app.scroll_drag.is_none());
+    assert!(app.pointer.scroll_drag().is_none());
     app.move_to(t.center() - egui::vec2(0.0, 200.0));
     assert_eq!(app.take_sent(), []);
+}
+
+/// Today's behaviour, pinned (a likely bug, ruling R2 of plan 17): a focus
+/// loss ends every drag but the selection's, so after the window comes back
+/// with the button up, a move with no button held still extends the
+/// selection, and a press on a separator starts a second drag beside it.
+#[test]
+fn after_a_focus_loss_mid_selection_a_move_with_no_button_extends_it() {
+    let mut app = stacked_with_panel();
+    let p = app.pane_rects(term(2)).0.center();
+    app.press_at(p);
+    app.move_to(p - egui::vec2(40.0, 0.0));
+    let before = app.selection.current().expect("a selection").range();
+    app.feed(vec![egui::Event::WindowFocused(false)]);
+    // The release happened elsewhere; the window finds the button up.
+    app.lose_release(p);
+    app.feed(Vec::new());
+    assert_eq!(
+        app.pointer.selection_drag(),
+        Some(term(2)),
+        "the drag ended"
+    );
+    app.move_to(p - egui::vec2(120.0, 0.0));
+    let after = app.selection.current().expect("a selection").range();
+    assert!(after.start < before.start, "{before:?} -> {after:?}");
+    // A second drag starts beside it.
+    app.press_at(grab(&app).center());
+    assert!(app.pointer.sep_drag().is_some());
+    assert_eq!(app.pointer.selection_drag(), Some(term(2)));
 }
 
 /// Starts each drag with its own press, then `open` (a dialog or the
@@ -287,7 +319,7 @@ fn drags_end_when(open: fn(&mut ClientApp), close: fn(&mut ClientApp)) {
     app.move_to(pos2(650.0, e.center().y));
     open(&mut app);
     app.feed(Vec::new());
-    assert!(app.panel_drag.is_none(), "the panel drag goes on");
+    assert!(app.pointer.panel_drag().is_none(), "the panel drag goes on");
     assert_eq!(
         app.take_saved(),
         vec![SettingChange::ActivityPanelWidth(550.0).edit()]
@@ -295,11 +327,14 @@ fn drags_end_when(open: fn(&mut ClientApp), close: fn(&mut ClientApp)) {
     close(&mut app);
     let t = thumb_of(&app, term(1));
     app.press_at(t.center());
-    assert!(app.scroll_drag.is_some());
+    assert!(app.pointer.scroll_drag().is_some());
     app.take_sent();
     open(&mut app);
     app.feed(Vec::new());
-    assert!(app.scroll_drag.is_none(), "the thumb drag goes on");
+    assert!(
+        app.pointer.scroll_drag().is_none(),
+        "the thumb drag goes on"
+    );
     close(&mut app);
     app.move_to(t.center() - egui::vec2(0.0, 100.0));
     assert_eq!(app.take_sent(), []);
@@ -351,7 +386,10 @@ fn sep_drag_loses_its_tab(leave: fn(&mut ClientApp), other: usize) {
     app.take_sent();
     leave(&mut app);
     app.move_to(pos2(g.x, g.y - 100.0));
-    assert!(app.sep_drag.is_none(), "the separator drag goes on");
+    assert!(
+        app.pointer.sep_drag().is_none(),
+        "the separator drag goes on"
+    );
     assert_eq!(ratio_of(&app, other), 0.5, "the other tab's split moved");
     let sent = app.take_sent();
     assert!(
@@ -399,7 +437,10 @@ fn separator_drag_ends_when_its_tab_closes() {
     ws.active_tab = 0;
     app.show(ws);
     app.move_to(pos2(g.x, g.y - 100.0));
-    assert!(app.sep_drag.is_none(), "the separator drag goes on");
+    assert!(
+        app.pointer.sep_drag().is_none(),
+        "the separator drag goes on"
+    );
     assert_eq!(ratio_of(&app, 0), 0.5, "the other tab's split moved");
     let sent = app.take_sent();
     assert!(
@@ -437,7 +478,7 @@ fn panel_drag_loses_its_terminal(leave: fn(&mut ClientApp) -> TerminalId) {
     let over_2 = app.pane_rects(shown).0.center();
     app.take_sent();
     app.move_to(over_2);
-    assert!(app.panel_drag.is_none(), "the panel drag goes on");
+    assert!(app.pointer.panel_drag().is_none(), "the panel drag goes on");
     let sent = app.take_sent();
     assert!(sent.iter().any(|m| is_mouse_move(m, shown)), "{sent:?}");
     assert_eq!(
@@ -478,12 +519,15 @@ fn thumb_drag_loses_its_terminal(leave: fn(&mut ClientApp) -> TerminalId) {
     app.add_term(term(1), term_view(80, 24, 100, 0));
     let t = thumb_of(&app, term(1));
     app.press_at(t.center());
-    assert!(app.scroll_drag.is_some());
+    assert!(app.pointer.scroll_drag().is_some());
     let shown = leave(&mut app);
     let over_2 = app.pane_rects(shown).0.center();
     app.take_sent();
     app.move_to(over_2);
-    assert!(app.scroll_drag.is_none(), "the thumb drag goes on");
+    assert!(
+        app.pointer.scroll_drag().is_none(),
+        "the thumb drag goes on"
+    );
     let sent = app.take_sent();
     assert!(sent.iter().any(|m| is_mouse_move(m, shown)), "{sent:?}");
 }
@@ -519,7 +563,10 @@ fn a_lost_release_ends_the_separator_drag_like_its_release() {
     assert_eq!(app.take_sent(), []);
     app.lose_release(g.center());
     app.feed(Vec::new());
-    assert!(app.sep_drag.is_none(), "the separator drag goes on");
+    assert!(
+        app.pointer.sep_drag().is_none(),
+        "the separator drag goes on"
+    );
     let sent = app.take_sent();
     assert!(
         matches!(sent.as_slice(), [ClientMsg::SetRatio { .. }]),
@@ -548,10 +595,10 @@ fn a_lost_release_ends_the_scratch_edge_drag() {
         .expect("the scratch terminal is shown");
     let p = pos2(10.0, scratch.bottom() - 1.0);
     app.press_at(p);
-    assert!(app.scratch.edge_drag.is_some());
+    assert!(app.pointer.edge_drag().is_some());
     app.lose_release(p);
     app.feed(Vec::new());
-    assert!(app.scratch.edge_drag.is_none(), "the edge drag goes on");
+    assert!(app.pointer.edge_drag().is_none(), "the edge drag goes on");
 }
 
 #[test]
@@ -563,7 +610,7 @@ fn a_lost_release_ends_the_panel_drag_and_saves_once() {
     app.lose_release(pos2(650.0, e.center().y));
     // The frame that delivers the late release also saves once.
     app.feed(Vec::new());
-    assert!(app.panel_drag.is_none(), "the panel drag goes on");
+    assert!(app.pointer.panel_drag().is_none(), "the panel drag goes on");
     assert_eq!(
         app.take_saved(),
         vec![SettingChange::ActivityPanelWidth(550.0).edit()]
@@ -582,7 +629,10 @@ fn a_lost_release_ends_the_thumb_drag() {
     app.press_at(t.center());
     app.lose_release(t.center());
     app.feed(Vec::new());
-    assert!(app.scroll_drag.is_none(), "the thumb drag goes on");
+    assert!(
+        app.pointer.scroll_drag().is_none(),
+        "the thumb drag goes on"
+    );
     app.take_sent();
     app.move_to(t.center() - egui::vec2(0.0, 100.0));
     assert_eq!(app.take_sent(), []);
@@ -610,7 +660,7 @@ fn losing_focus_ends_a_panel_drag_and_saves_once() {
     app.move_to(pos2(650.0, e.center().y));
     assert_eq!(app.take_saved(), []);
     app.feed(vec![egui::Event::WindowFocused(false)]);
-    assert!(app.panel_drag.is_none(), "the panel drag goes on");
+    assert!(app.pointer.panel_drag().is_none(), "the panel drag goes on");
     assert_eq!(
         app.take_saved(),
         vec![SettingChange::ActivityPanelWidth(550.0).edit()]
@@ -630,9 +680,12 @@ fn losing_focus_ends_a_thumb_drag() {
     app.add_term(term(1), term_view(80, 24, 100, 0));
     let t = thumb_of(&app, term(1));
     app.press_at(t.center());
-    assert!(app.scroll_drag.is_some());
+    assert!(app.pointer.scroll_drag().is_some());
     app.feed(vec![egui::Event::WindowFocused(false)]);
-    assert!(app.scroll_drag.is_none(), "the thumb drag goes on");
+    assert!(
+        app.pointer.scroll_drag().is_none(),
+        "the thumb drag goes on"
+    );
     app.take_sent();
     app.move_to(app.pane_rects(term(2)).0.center());
     let sent = app.take_sent();
@@ -774,7 +827,7 @@ fn a_thumb_drag_ends_when_its_bar_goes_away() {
     app.add_term(term(1), term_view(80, 24, 100, 0));
     let t = thumb_of(&app, term(1));
     app.press_at(t.center());
-    assert!(app.scroll_drag.is_some());
+    assert!(app.pointer.scroll_drag().is_some());
     // The program enters the alternate screen and asks for mouse reports.
     if let Some(v) = app.mirror.term_mut(term(1)) {
         v.modes.alt_screen = true;
@@ -783,7 +836,10 @@ fn a_thumb_drag_ends_when_its_bar_goes_away() {
     app.take_sent();
     let over_1 = app.pane_rects(term(1)).0.center();
     app.move_to(over_1);
-    assert!(app.scroll_drag.is_none(), "the drag outlived its bar");
+    assert!(
+        app.pointer.scroll_drag().is_none(),
+        "the drag outlived its bar"
+    );
     let sent = app.take_sent();
     assert!(
         !sent
@@ -794,13 +850,16 @@ fn a_thumb_drag_ends_when_its_bar_goes_away() {
     // History cleared mid-drag ends it too.
     app.add_term(term(1), term_view(80, 24, 100, 0));
     app.press_at(thumb_of(&app, term(1)).center());
-    assert!(app.scroll_drag.is_some());
+    assert!(app.pointer.scroll_drag().is_some());
     if let Some(v) = app.mirror.term_mut(term(1)) {
         v.history = 0;
     }
     app.take_sent();
     app.move_to(over_1);
-    assert!(app.scroll_drag.is_none(), "the drag outlived its history");
+    assert!(
+        app.pointer.scroll_drag().is_none(),
+        "the drag outlived its history"
+    );
     assert_eq!(app.take_sent(), []);
 }
 
@@ -847,7 +906,7 @@ fn a_triple_click_on_a_partly_evicted_line_starts_at_oldest() {
             }],
         );
     }
-    let kind = app.selection.as_ref().map(|s| s.kind);
+    let kind = app.selection.current().map(|s| s.kind);
     assert_eq!(kind, Some(crate::selection::SelKind::Line));
     let ranges: Vec<PosRange> = app
         .take_sent()
@@ -915,7 +974,7 @@ fn word_span(request: u32, start: u32, end: u32) -> jetty_protocol::ServerMsg {
 
 /// Terminal 1's selected span, as offsets on row 0.
 fn selected_offsets(app: &ClientApp) -> (u32, u32) {
-    let range = app.selection.as_ref().expect("a selection").range();
+    let range = app.selection.current().expect("a selection").range();
     assert_eq!((range.start.line, range.end.line), (0, 0), "{range:?}");
     (range.start.offset, range.end.offset)
 }
@@ -978,7 +1037,7 @@ fn two_presses_on_one_spot_are_two_single_clicks() {
     let p = app.pane_rects(term(1)).0.center();
     for _ in 0..2 {
         app.press_at(p);
-        let kind = app.selection.as_ref().map(|s| s.kind);
+        let kind = app.selection.current().map(|s| s.kind);
         assert_eq!(kind, Some(crate::selection::SelKind::Cell));
         app.release_at(p);
     }
@@ -1257,7 +1316,10 @@ fn ctrl_alt_drag_selects_a_block_and_copies_it_as_one() {
         )
     };
     app.press_with(at(10.0, 1.0), egui::Modifiers::CTRL | egui::Modifiers::ALT);
-    assert_eq!(app.selection.as_ref().map(|s| s.kind), Some(SelKind::Block));
+    assert_eq!(
+        app.selection.current().map(|s| s.kind),
+        Some(SelKind::Block)
+    );
     app.move_to(at(3.0, 4.0));
     app.take_sent();
     app.release_at(at(3.0, 4.0));
@@ -1271,7 +1333,7 @@ fn ctrl_alt_drag_selects_a_block_and_copies_it_as_one() {
         }]
     );
     // The highlight is the rectangle: columns 3 to 10 on rows 1 to 4.
-    let sel = app.selection.clone().expect("a selection");
+    let sel = app.selection.current().cloned().expect("a selection");
     let v = &app.mirror.term(term(1)).expect("a screen");
     let cells = crate::term_view::sel_range(&sel, &v.row_starts, v.grid.cols()).expect("visible");
     assert!(cells.block);

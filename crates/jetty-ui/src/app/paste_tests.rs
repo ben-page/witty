@@ -272,9 +272,12 @@ fn middle_click_multi_line_asks() {
 fn paste_raw_command_requests_the_clipboard_and_pastes_raw() {
     let mut app = app();
     app.run(Command::PasteRaw(term(1)));
-    assert_eq!(app.pending_paste, Some((term(1), PasteKind::Raw)));
+    assert_eq!(
+        app.selection.queued_paste(),
+        Some((term(1), PasteKind::Raw))
+    );
     app.key_frame(vec![Event::Paste("\x1b".into())]);
-    assert_eq!(app.pending_paste, None);
+    assert_eq!(app.selection.queued_paste(), None);
     assert_eq!(app.take_sent(), []);
     assert_eq!(
         paste_dialog(&app).map(|(t, kind, text, ..)| (t, kind, text)),
@@ -292,7 +295,7 @@ fn paste_raw_command_with_the_search_bar_open_fills_the_query() {
     app.run(Command::PasteRaw(term(1)));
     app.key_frame(vec![Event::Paste("abc".into())]);
     assert_eq!(app.search.bar().map(|b| b.query.as_str()), Some("abc"));
-    assert_eq!(app.pending_paste, None);
+    assert_eq!(app.selection.queued_paste(), None);
     assert!(!app.dialog.is_open());
     // The bar searched; nothing was pasted to the terminal.
     assert!(

@@ -109,14 +109,6 @@ mod view_settings;
 mod windows;
 mod workspaces;
 
-/// Where a requested text goes when the server answers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum CopyTarget {
-    Clipboard,
-    Primary,
-}
-
-use std::collections::VecDeque;
 use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -140,17 +132,17 @@ use crate::conn::{ConnState, Connect, Connection, UiError};
 use crate::device_loss::{DeviceLoss, WindowFailure};
 use crate::focus_report::{FocusState, focus_changes, remembered_focus};
 use crate::gpu::GpuPower;
-use crate::input_router::{ClickCounter, KeyRouter, WheelAccum};
+use crate::input_router::KeyRouter;
 use crate::key_tags::{KeyTagger, KeypadTag};
 use crate::latency::{FrameStamps, FrameTrace};
 use crate::menus::mode::MenuNav;
 use crate::mirror::Mirror;
 use crate::new_button::NewShortcuts;
 use crate::palette::{Palette, PaletteSource};
-use crate::panes::Separator;
 use crate::paste_check::{PasteKind, PasteReason};
+use crate::pointer::PointerState;
 use crate::profiles::{ProfileLabel, launch_spec, profile_labels};
-use crate::selection::Selection;
+use crate::selection::SelectionState;
 use crate::settings_port::SettingsPort;
 
 /// What a new window shows.
@@ -498,56 +490,12 @@ fn opacity_notice(opened_transparent: bool, new_opacity: f32) -> Option<&'static
     (!opened_transparent && new_opacity < 1.0).then_some("Opacity takes effect in new windows.")
 }
 
-/// A separator being dragged.
-#[derive(Clone, Copy)]
-struct SepDrag {
-    sep: Separator,
-    /// The tab the split is in.
-    tab: TabId,
-    /// The last ratio dragged to (`None` until the pointer moves).
-    ratio: Option<f32>,
-}
-
-/// A scrollbar thumb being dragged.
-#[derive(Clone, Copy)]
-struct ScrollDrag {
-    /// The terminal whose thumb is dragged.
-    term: TerminalId,
-    /// The pointer's distance below the thumb's top when the drag began.
-    grab_dy: f32,
-    /// The offset the drag last asked the server for (the view's offset at
-    /// the press until it sends one): a move sends its target only when the
-    /// target differs from it.
-    last_sent: u32,
-}
-
-/// An activity panel's edge being dragged.
-#[derive(Clone, Copy)]
-struct PanelDrag {
-    /// The terminal whose panel is dragged.
-    term: TerminalId,
-    /// The width when the drag began.
-    start: f32,
-}
-
 /// The window's side of the scratch terminal.
 #[derive(Default)]
 struct ScratchUi {
     /// Whether the shown scratch terminal has the keyboard (see
     /// [`crate::scratch::key_target`]).
     focus: bool,
-    /// The height when a drag of the bottom edge started.
-    edge_drag: Option<f32>,
-}
-
-/// A mouse button held down and reported to a terminal.
-#[derive(Clone, Copy)]
-struct ReportedPress {
-    term: TerminalId,
-    button: u8,
-    /// The cell last reported for this press: its release goes here when
-    /// the pointer's own cell is not known (the pane left the view).
-    cell: (u16, u16),
 }
 
 /// Progress of the `--grid` option: the window is resized until the first
@@ -674,25 +622,14 @@ pub struct ClientApp {
     ime: ime::ImeUi,
     /// The focus last reported to the server.
     focus: FocusState,
-    selection: Option<Selection>,
-    /// The terminal a selection drag is in.
-    sel_drag: Option<TerminalId>,
-    clicks: ClickCounter,
+    /// The selection, the word span asked for, who asked for each copy, and
+    /// the paste waiting for the clipboard.
+    selection: SelectionState,
+    /// The drags, the presses reported to programs, the click count and the
+    /// wheel's remainder.
+    pointer: PointerState,
     /// The id the next `Span` or `Search` request carries.
     next_request: u32,
-    /// The word-span request whose answer is still wanted: its terminal and id.
-    pending_span: Option<(TerminalId, u32)>,
-    /// The reported presses held, by report button number (0 left,
-    /// 1 middle, 2 right): one per button, each released once.
-    reported: [Option<ReportedPress>; 3],
-    /// The cell last reported for motion, whichever terminal it went to.
-    last_report_cell: Option<(u16, u16)>,
-    wheel: WheelAccum,
-    sep_drag: Option<SepDrag>,
-    /// An activity panel's edge being dragged.
-    panel_drag: Option<PanelDrag>,
-    /// A scrollbar thumb being dragged.
-    scroll_drag: Option<ScrollDrag>,
     /// Resize mode (arrows move pane edges), tied to the tab it began in.
     resize_mode: Option<TabId>,
     /// Menu mode: the menu bar driven from the keyboard.
@@ -707,11 +644,6 @@ pub struct ClientApp {
     client_state_store: Arc<dyn ClientStateStore>,
     /// Whether a refusal to save over a newer client-state file has been warned about.
     client_state_newer: Arc<jetty_core::NewerOnce>,
-    /// The terminal (and kind of paste) the clipboard text asked for will go to.
-    pending_paste: Option<(TerminalId, PasteKind)>,
-    /// Who asked for each outstanding `SelectRange`, in request order: the
-    /// server answers every request exactly once, in order.
-    copy_targets: VecDeque<CopyTarget>,
 
     /// The open dialog: opened and closed only through `dialog_slot`.
     dialog: dialog_slot::DialogSlot,
@@ -904,17 +836,9 @@ impl ClientApp {
             keys: KeyRouter::default(),
             ime: ime::ImeUi::default(),
             focus: FocusState::default(),
-            selection: None,
-            sel_drag: None,
-            clicks: ClickCounter::default(),
+            selection: SelectionState::default(),
+            pointer: PointerState::default(),
             next_request: 0,
-            pending_span: None,
-            reported: [None; 3],
-            last_report_cell: None,
-            wheel: WheelAccum::default(),
-            sep_drag: None,
-            panel_drag: None,
-            scroll_drag: None,
             resize_mode: None,
             menu: MenuNav::default(),
             search: crate::search::SearchSlot::default(),
@@ -924,8 +848,6 @@ impl ClientApp {
             client_state: opts.client_state,
             client_state_store: opts.client_state_store,
             client_state_newer: Arc::default(),
-            pending_paste: None,
-            copy_targets: VecDeque::new(),
             dialog: dialog_slot::DialogSlot::empty(),
             about_icon: help::AboutIcon::default(),
             consent_queue: crate::consent::ConsentQueue::default(),

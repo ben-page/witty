@@ -3,8 +3,9 @@
 //! Pure client logic, tested without a window: the connection state machine
 //! (`conn`), key events and paste checks (`input`), shortcut matching
 //! (`shortcuts`), tab branch labels and repo tints (`context`), input routing (`input_router`), keypad records
-//! matched to egui's key presses (`key_tags`), the selection model
-//! (`selection`), focus reports (`focus_report`), the client's copy of each
+//! matched to egui's key presses (`key_tags`), the selection model and the
+//! window's selection state (`selection`), the pointer's drags, reported
+//! presses, click count and wheel remainder (`pointer`), focus reports (`focus_report`), the client's copy of each
 //! terminal's screen (`term_view`), the window's mirror of the server's model
 //! and its pane layout (`mirror`), input methods (`ime`),
 //! tab rows (`tabs::tab_rows_into`), split separators (`panes`), the window icon
@@ -61,6 +62,7 @@ pub mod overview;
 pub mod palette;
 pub mod panes;
 pub mod paste_check;
+mod pointer;
 pub mod profiles;
 pub mod scratch;
 pub mod scrollbar;

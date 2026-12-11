@@ -57,7 +57,8 @@ impl ClientApp {
             edges: edges_of(self.mirror.term(bar.term)),
         };
         let outcome = bar.key(ev, &input);
-        self.pending_paste = pending_paste_after(ev, self.pending_paste);
+        self.selection
+            .update_queued_paste(|paste| pending_paste_after(ev, paste));
         match outcome {
             BarKey::Consumed => {}
             BarKey::Send(msg) => self.send(msg),

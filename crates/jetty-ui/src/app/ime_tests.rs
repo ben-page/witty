@@ -90,7 +90,8 @@ fn is_key(m: &ClientMsg, to: TerminalId, kind: KeyKind) -> bool {
 fn commit_goes_to_the_key_target_as_text() {
     let mut app = app();
     app.mirror.focus(term(2));
-    app.selection = Some(Selection::new(term(2), Pos::default()));
+    app.selection
+        .set(Some(Selection::new(term(2), Pos::default())));
     app.key_frame(vec![preedit("ni")]);
     assert_eq!(row_text(&app, term(2), 1), "   ni");
     assert_eq!(
@@ -110,7 +111,10 @@ fn commit_goes_to_the_key_target_as_text() {
     );
     assert_eq!(row_text(&app, term(2), 1), "", "the preedit is gone");
     assert_eq!(cursor_col(&app, term(2)), 3);
-    assert!(app.selection.is_none(), "typed input clears the selection");
+    assert!(
+        app.selection.current().is_none(),
+        "typed input clears the selection"
+    );
 }
 
 #[test]

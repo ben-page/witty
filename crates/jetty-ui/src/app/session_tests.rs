@@ -7,23 +7,29 @@
 use std::io;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use egui::OutputCommand;
+use egui::{OutputCommand, pos2};
+use jetty_config::SettingChange;
+use jetty_core::{ClientState, ClientStateStore, StoreError};
 use jetty_protocol::{
-    AttachTo, ClientMsg, LayoutNode, PROTO_VERSION, Pos, ScreenView, ServerMsg, SplitDir,
-    TermUpdate, TerminalId, WireText,
+    AttachTo, ClientMsg, LayoutNode, MouseKind, MouseMode, PROTO_VERSION, Pos, PosRange,
+    ScreenView, ServerMsg, SplitDir, TermUpdate, TerminalId, WireText,
 };
 use jetty_render::ViewKey;
 
 use super::banner::BannerAction;
 use super::overview_tests::with_two_cards;
-use super::test_support::{AREA, split, term, term_view};
-use super::{ClientApp, CopyTarget, Link, session};
+use super::test_support::{AREA, split, term, term_view, with_scratch};
+use super::view::pane_lane;
+use super::{ClientApp, Link, session};
+use crate::command::Command;
 use crate::conn::{ConnState, Connection, Peer, UiError};
 use crate::overview::Row;
 use crate::overview::overlay::OverviewState;
-use crate::selection::Selection;
+use crate::panes::panel_edge;
+use crate::scrollbar::{Scrollback, thumb};
+use crate::selection::{CopyTarget, SelKind, Selection};
 
 /// An update of `t`'s 80 × 24 screen, numbered `seq`, that the server's caps accept.
 fn update(t: TerminalId, seq: u64) -> ServerMsg {
@@ -305,8 +311,9 @@ fn a_workspace_view_ends_what_pointed_at_a_gone_terminal() {
 
     // A selection being dragged in terminal 2; then 2 closes.
     open_both(&mut app);
-    app.selection = Some(Selection::new(term(2), Pos::default()));
-    app.sel_drag = Some(term(2));
+    app.selection
+        .set(Some(Selection::new(term(2), Pos::default())));
+    app.pointer.start_selection_drag(term(2));
     peer.deliver(ServerMsg::Workspace(alone.clone()));
     drain_frame(&mut app);
     assert!(
@@ -314,12 +321,13 @@ fn a_workspace_view_ends_what_pointed_at_a_gone_terminal() {
         "its screen is forgotten"
     );
     assert!(app.removed.contains(&ViewKey::Terminal(term(2))));
-    assert!(app.selection.is_none(), "the selection ends");
-    assert!(app.sel_drag.is_none(), "the drag ends");
+    assert!(app.selection.current().is_none(), "the selection ends");
+    assert!(app.pointer.selection_drag().is_none(), "the drag ends");
 
     // A selection in the terminal that stays is kept.
     open_both(&mut app);
-    app.selection = Some(Selection::new(term(1), Pos::default()));
+    app.selection
+        .set(Some(Selection::new(term(1), Pos::default())));
     peer.deliver(ServerMsg::Workspace(alone.clone()));
     drain_frame(&mut app);
     assert!(app.selection.is_some(), "terminal 1 is still shown");
@@ -336,5 +344,286 @@ fn a_workspace_view_ends_what_pointed_at_a_gone_terminal() {
     assert!(app.select.is_some(), "the view alone does not end it");
     app.key_frame(Vec::new());
     assert!(app.select.is_none(), "select mode ends");
-    assert!(app.selection.is_none());
+    assert!(app.selection.current().is_none());
+}
+
+/// A client-state store that hands each saved state to a channel.
+struct SavesTo(Mutex<crossbeam_channel::Sender<ClientState>>);
+
+impl ClientStateStore for SavesTo {
+    fn load(&self) -> Result<ClientState, StoreError> {
+        Ok(ClientState::default())
+    }
+    fn save(&self, state: &ClientState) -> Result<(), StoreError> {
+        let _ = self.0.lock().expect("not poisoned").send(*state);
+        Ok(())
+    }
+}
+
+/// What a drag or a held press left behind after a reconnect, as the window
+/// shows it to the new server: the same split (terminal 1 scrolled back with
+/// its activity panel open, terminal 2 reporting the mouse) and the new
+/// server's end, with nothing sent yet.
+fn reconnected_while(hold: impl FnOnce(&mut ClientApp)) -> (ClientApp, Peer) {
+    let shown = |app: &mut ClientApp| {
+        app.show(split(SplitDir::Down, term(1), term(2)));
+        app.add_term(term(1), term_view(80, 24, 100, 0));
+        let mut v = term_view(80, 24, 0, 0);
+        v.modes.mouse = MouseMode::Motion;
+        app.add_term(term(2), v);
+        app.open_panel(term(1));
+    };
+    let mut app = ClientApp::for_test();
+    shown(&mut app);
+    hold(&mut app);
+    let peer = app.reconnect();
+    shown(&mut app);
+    (app, peer)
+}
+
+/// `term`'s scrollbar thumb as its screen is now.
+fn thumb_of(app: &ClientApp, t: TerminalId) -> egui::Rect {
+    let (inner, outer) = app.pane_rects(t);
+    let v = app.mirror.term(t).expect("a screen");
+    let sb = Scrollback {
+        rows: v.grid.rows(),
+        history: v.history,
+        offset: v.viewport_offset,
+    };
+    thumb(pane_lane(inner, outer).expect("a lane"), &sb).expect("a thumb")
+}
+
+/// `t`'s activity panel drag handle.
+fn panel_edge_of(app: &ClientApp, t: TerminalId) -> egui::Rect {
+    panel_edge(app.panel_rect(t), app.settings.activity_panel.side)
+}
+
+/// Whether `sent` holds a message `is` matches.
+fn any_sent(sent: &[ClientMsg], is: impl Fn(&ClientMsg) -> bool) -> bool {
+    sent.iter().any(is)
+}
+
+/// A panel-edge drag: the width it reached is the window's, saved once as its
+/// release would save it; the drag itself is over.
+fn reconnect_mid_panel_drag() -> Vec<String> {
+    let mut wrong = Vec::new();
+    let (mut app, _) = reconnected_while(|app| {
+        let e = panel_edge_of(app, term(1));
+        app.press_at(e.center());
+        app.move_to(pos2(650.0, e.center().y));
+    });
+    let saved = app.take_saved();
+    if saved != [SettingChange::ActivityPanelWidth(550.0).edit()] {
+        wrong.push(format!("panel: the dragged width is saved once: {saved:?}"));
+    }
+    let y = panel_edge_of(&app, term(1)).center().y;
+    app.move_to(pos2(500.0, y));
+    app.release_at(pos2(500.0, y));
+    let width = app.settings.activity_panel.width_px;
+    let saved = app.take_saved();
+    if (width - 550.0).abs() > f32::EPSILON || !saved.is_empty() {
+        wrong.push(format!(
+            "panel: the drag went on: width {width}, saved {saved:?}"
+        ));
+    }
+    wrong
+}
+
+/// The scratch terminal's edge drag: the height it reached is saved, as its
+/// release would save it.
+fn reconnect_mid_scratch_edge_drag() -> Vec<String> {
+    let (to_store, saved_states) = crossbeam_channel::unbounded();
+    let mut app = ClientApp::for_test();
+    app.client_state_store = Arc::new(SavesTo(Mutex::new(to_store)));
+    app.show(with_scratch(
+        split(SplitDir::Down, term(1), term(2)),
+        term(9),
+    ));
+    app.add_term(term(9), term_view(80, 10, 0, 0));
+    let scratch = app
+        .mirror
+        .scratch_rect()
+        .expect("the scratch terminal is shown");
+    app.press_at(pos2(10.0, scratch.bottom() - 1.0));
+    app.move_to(pos2(10.0, scratch.bottom() + 60.0));
+    let dragged = app.client_state.scratch_height;
+    app.reconnect();
+    let saved = saved_states
+        .recv_timeout(Duration::from_secs(10))
+        .map(|s| s.scratch_height);
+    if saved == Ok(dragged) {
+        Vec::new()
+    } else {
+        vec![format!("scratch edge: {dragged} is not saved: {saved:?}")]
+    }
+}
+
+/// A scrollbar thumb drag: no offset goes to the new server.
+fn reconnect_mid_thumb_drag() -> Vec<String> {
+    let (mut app, peer) = reconnected_while(|app| {
+        let t = thumb_of(app, term(1));
+        app.press_at(t.center());
+    });
+    let up = thumb_of(&app, term(1)).center() - egui::vec2(0.0, 100.0);
+    app.move_to(up);
+    app.release_at(up);
+    let sent = peer.sent();
+    if any_sent(&sent, |m| matches!(m, ClientMsg::ScrollToOffset { .. })) {
+        vec![format!("thumb: the drag went on: {sent:?}")]
+    } else {
+        Vec::new()
+    }
+}
+
+/// A separator drag: its ratio was for the old server's tab.
+fn reconnect_mid_separator_drag() -> Vec<String> {
+    let grab_of = |app: &ClientApp| {
+        let g = app.mirror.separators()[0].grab;
+        pos2(g.x + g.w / 2.0, g.y + g.h / 2.0)
+    };
+    let (mut app, peer) = reconnected_while(|app| {
+        let at = grab_of(app);
+        app.press_at(at);
+        app.move_to(at + egui::vec2(0.0, 100.0));
+    });
+    let up = grab_of(&app) - egui::vec2(0.0, 100.0);
+    app.move_to(up);
+    app.release_at(up);
+    let sent = peer.sent();
+    if any_sent(&sent, |m| matches!(m, ClientMsg::SetRatio { .. })) {
+        vec![format!(
+            "separator: a ratio went to the new server: {sent:?}"
+        )]
+    } else {
+        Vec::new()
+    }
+}
+
+/// A selection being dragged: its release offers nothing as PRIMARY.
+fn reconnect_mid_selection_drag() -> Vec<String> {
+    let (mut app, peer) = reconnected_while(|app| {
+        let p = app.pane_rects(term(1)).0.center();
+        app.press_at(p);
+        app.move_to(p + egui::vec2(40.0, 0.0));
+    });
+    let p = app.pane_rects(term(1)).0.center() + egui::vec2(80.0, 0.0);
+    app.move_to(p);
+    app.release_at(p);
+    let sent = peer.sent();
+    if any_sent(&sent, |m| matches!(m, ClientMsg::SelectRange { .. })) {
+        vec![format!("selection: the drag went on: {sent:?}")]
+    } else {
+        Vec::new()
+    }
+}
+
+/// A press held in a reporting terminal: the new server never had it, so no
+/// release (lost or real) and no held motion goes to it.
+fn reconnect_with_a_held_press() -> Vec<String> {
+    let (mut app, peer) = reconnected_while(|app| {
+        let p = app.pane_rects(term(2)).0.center();
+        app.press_at(p);
+        app.move_to(p + egui::vec2(30.0, 20.0));
+    });
+    app.feed(Vec::new());
+    let p = app.pane_rects(term(2)).0.center();
+    app.move_to(p);
+    app.release_at(p);
+    let sent = peer.sent();
+    let held = |m: &ClientMsg| {
+        matches!(m, ClientMsg::Mouse { event, .. }
+            if event.kind == MouseKind::Release || (event.kind == MouseKind::Move && event.button == 0))
+    };
+    if any_sent(&sent, held) {
+        vec![format!("press: the old press is still held: {sent:?}")]
+    } else {
+        Vec::new()
+    }
+}
+
+/// A paste waiting for the clipboard: the text that arrives after the
+/// reconnect goes nowhere.
+fn reconnect_with_a_queued_paste() -> Vec<String> {
+    let (mut app, peer) = reconnected_while(|app| app.run(Command::Paste(term(1))));
+    app.key_frame(vec![egui::Event::Paste("x".into())]);
+    let sent = peer.sent();
+    let pasted = |m: &ClientMsg| matches!(m, ClientMsg::Paste { .. } | ClientMsg::PasteRaw { .. });
+    if any_sent(&sent, pasted) || app.dialog.is_open() {
+        vec![format!("paste: the queued paste went on: {sent:?}")]
+    } else {
+        Vec::new()
+    }
+}
+
+/// Clicks the middle of terminal 1 and asks for the word there: the position
+/// and the request's id, as `peer` saw it.
+fn click_and_ask_span(app: &mut ClientApp, peer: &Peer) -> (Pos, u32) {
+    let p = app.pane_rects(term(1)).0.center();
+    app.press_at(p);
+    let cell = app.cell(term(1), p).expect("a cell");
+    let at = app.pos_of(term(1), cell).expect("a position");
+    app.request_span(term(1), at);
+    let request = peer.sent().iter().find_map(|m| match m {
+        ClientMsg::Span { request, .. } => Some(*request),
+        _ => None,
+    });
+    (at, request.expect("the server was asked"))
+}
+
+/// A word span asked of the old server for a clicked selection: an answer
+/// carrying its id is not one the new connection waits for, and its own
+/// request's answer is taken as ever.
+fn reconnect_with_a_span_asked() -> Vec<String> {
+    let mut wrong = Vec::new();
+    let mut asked = None;
+    let (mut app, peer) = reconnected_while(|app| {
+        let peer = app.peer();
+        asked = Some(click_and_ask_span(app, &peer));
+    });
+    let (at, old) = asked.expect("asked");
+    let span = |request| ServerMsg::Span {
+        term: term(1),
+        request,
+        range: Some(PosRange::new(at, at)),
+    };
+    let mut answer = |app: &mut ClientApp, request, want: Option<SelKind>, what: &str| {
+        peer.deliver(span(request));
+        drain_frame(app);
+        let kind = app.selection.current().map(|s| s.kind);
+        if kind != want {
+            wrong.push(format!("span: {what}: {kind:?}"));
+        }
+    };
+    answer(&mut app, old, None, "the old request's answer was taken");
+    let (_, new) = click_and_ask_span(&mut app, &peer);
+    assert_ne!(old, new);
+    answer(
+        &mut app,
+        old,
+        Some(SelKind::Cell),
+        "the old request's answer was taken",
+    );
+    answer(
+        &mut app,
+        new,
+        Some(SelKind::Word),
+        "the new request's answer was not taken",
+    );
+    wrong
+}
+
+#[test]
+fn a_reconnect_ends_every_drag_and_forgets_every_held_press() {
+    let cases: [fn() -> Vec<String>; 8] = [
+        reconnect_mid_panel_drag,
+        reconnect_mid_scratch_edge_drag,
+        reconnect_mid_thumb_drag,
+        reconnect_mid_separator_drag,
+        reconnect_mid_selection_drag,
+        reconnect_with_a_held_press,
+        reconnect_with_a_queued_paste,
+        reconnect_with_a_span_asked,
+    ];
+    let wrong: Vec<String> = cases.into_iter().flat_map(|case| case()).collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

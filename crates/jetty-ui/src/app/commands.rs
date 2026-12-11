@@ -11,12 +11,12 @@ use super::dialogs::{
     Reopen, missing_profile_notice, quit_all_dialog, reopen_request, rerun_choice, rerun_dialog,
 };
 use super::empty_window::attach_new_profile;
-use super::{ClientApp, Confirmed, CopyTarget, Dialog};
+use super::{ClientApp, Confirmed, Dialog};
 use crate::command::{Command, CommandKind, LaunchCommand, tab_terms};
 use crate::palette::{BuiltinSource, Palette, PaletteSource};
 use crate::paste_check::PasteKind;
 use crate::profiles::{ReopenError, launch_spec, reopen_launch, split_launch};
-use crate::selection::{SelKind, Selection};
+use crate::selection::{CopyTarget, SelKind, Selection};
 
 // A loaded `[selection] word_chars` always fits a `Span` request.
 const _: () = assert!(jetty_config::MAX_WORD_CHARS_BYTES <= jetty_protocol::MAX_WORD_CHARS);
@@ -306,7 +306,7 @@ impl ClientApp {
     /// The selection names positions, so output arriving meanwhile cannot
     /// shift it.
     pub(super) fn copy(&mut self) {
-        let Some(sel) = self.selection.clone() else {
+        let Some(sel) = self.selection.current().cloned() else {
             return;
         };
         self.request_text(&sel, CopyTarget::Clipboard);
@@ -325,7 +325,7 @@ impl ClientApp {
         // No range starts before what the engine still holds: it answers
         // such a start with nothing.
         let range = sel.range_within(v.oldest);
-        self.copy_targets.push_back(target);
+        self.selection.copy_requested(target);
         self.send(ClientMsg::SelectRange {
             term: sel.term,
             range,
@@ -335,7 +335,8 @@ impl ClientApp {
 
     /// Asks the server for the word around `at` with the configured word
     /// characters (the loader caps them to fit the request);
-    /// [`ClientApp::pending_span`] remembers which answer is wanted.
+    /// the selection state remembers which answer is wanted
+    /// ([`SelectionState::span_requested`](crate::selection::SelectionState::span_requested)).
     pub(super) fn request_span(&mut self, term: TerminalId, at: Pos) {
         // The config keeps `word_chars` within the wire's cap.
         let word_chars = match WireText::try_new(self.settings.selection.word_chars.as_str()) {
@@ -347,7 +348,7 @@ impl ClientApp {
         };
         let request = self.next_request;
         self.next_request = request.wrapping_add(1);
-        self.pending_span = Some((term, request));
+        self.selection.span_requested(term, request);
         self.send(ClientMsg::Span {
             term,
             request,
@@ -364,17 +365,16 @@ impl ClientApp {
         let Some(last) = v.row_starts.last() else {
             return;
         };
-        self.pending_span = None;
-        self.selection = Some(Selection {
+        let sel = Selection {
             term,
             anchor: v.oldest,
             head: Pos::new(last.screen, last.line, u32::MAX),
             kind: SelKind::Line,
             word: None,
-        });
-        if let Some(sel) = self.selection.clone() {
-            self.request_text(&sel, CopyTarget::Primary);
-        }
+        };
+        self.selection.forget_span();
+        self.selection.set(Some(sel.clone()));
+        self.request_text(&sel, CopyTarget::Primary);
     }
 
     /// Opens the command palette, listing the built-in commands then each

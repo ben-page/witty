@@ -7,9 +7,10 @@ use std::time::Duration;
 use egui::{CornerRadius, Pos2, Rect, Ui, pos2};
 use jetty_protocol::{ClientMsg, TerminalId};
 
+use super::ClientApp;
 use super::view::pane_lane;
-use super::{ClientApp, ScrollDrag};
 use crate::mirror::PaneRect;
+use crate::pointer::ScrollDrag;
 use crate::scrollbar::{
     Scrollback, THUMB_W, lane_hit, near_edge, page_delta, shows, target_offset, thumb,
 };
@@ -72,7 +73,7 @@ impl ClientApp {
         };
         match page_delta(t, pos.y, sb.rows) {
             0 => {
-                self.scroll_drag = Some(ScrollDrag {
+                self.pointer.start_scroll_drag(ScrollDrag {
                     term,
                     grab_dy: pos.y - t.top(),
                     last_sent: sb.offset,
@@ -87,10 +88,11 @@ impl ClientApp {
     /// pointer, only when it differs from the one last sent, so each move
     /// lands the view exactly on the thumb's offset (a still pointer leaves
     /// the view anchored to its text). Returns whether a drag is in progress;
-    /// a drag whose terminal left the layout or whose bar no longer shows
-    /// (the alternate screen, cleared history) ends here.
+    /// a drag whose bar no longer shows (the alternate screen, cleared
+    /// history) or has no lane ends here (one whose terminal left the layout
+    /// ended at the move's `end_orphaned_drags`).
     pub(super) fn drag_scroll(&mut self, pos: Pos2) -> bool {
-        let Some(mut drag) = self.scroll_drag else {
+        let Some(drag) = self.pointer.scroll_drag() else {
             return false;
         };
         let lane = self
@@ -98,13 +100,13 @@ impl ClientApp {
             .pane(drag.term)
             .and_then(|p| pane_lane(p.grid, p.outer));
         let (Some(lane), Some(v)) = (lane, self.mirror.term(drag.term)) else {
-            // The terminal left the layout: the drag is over.
-            self.scroll_drag = None;
+            // No lane to drag in: the drag is over.
+            self.pointer.end_scroll_drag();
             return false;
         };
         if !shows(&scrollback(v), v.modes.alt_screen) {
             // The bar is gone (alternate screen, history cleared): so is the drag.
-            self.scroll_drag = None;
+            self.pointer.end_scroll_drag();
             return false;
         }
         // The server's offset may lag the messages sent: where the thumb
@@ -119,8 +121,7 @@ impl ClientApp {
                 term: drag.term,
                 offset: target,
             });
-            drag.last_sent = target;
-            self.scroll_drag = Some(drag);
+            self.pointer.scroll_sent(target);
         }
         true
     }
@@ -150,7 +151,7 @@ impl ClientApp {
         let visuals = ui.visuals();
         let (thumb_color, track_color) = (visuals.weak_text_color(), visuals.extreme_bg_color);
         let painter = ui.painter();
-        let dragged = self.scroll_drag.map(|d| d.term);
+        let dragged = self.pointer.scroll_drag().map(|d| d.term);
         let ppp = self.ppp;
         let mut next: Option<f64> = None;
         let count = if scratch {
@@ -289,7 +290,7 @@ mod tests {
     #[test]
     fn a_dragged_bar_asks_for_no_repaint() {
         let mut app = side_by_side(0);
-        app.scroll_drag = Some(ScrollDrag {
+        app.pointer.start_scroll_drag(ScrollDrag {
             term: term(1),
             grab_dy: 0.0,
             last_sent: 0,
