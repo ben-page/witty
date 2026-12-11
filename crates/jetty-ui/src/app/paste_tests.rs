@@ -2,13 +2,14 @@
 //! preview, Paste or Paste Raw, Cancel, Escape, no Enter default, the first Tab on Cancel), through the real
 //! `ClientApp` (see `test_support`).
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2};
+use egui::{Event, Key, PointerButton, Pos2};
 use jetty_protocol::{ClientMsg, MAX_PASTE, SplitDir, TerminalId, WireText};
 
-use super::test_support::{AREA, button, split, term, term_view};
+use super::test_support::{AREA, FrameIn, button, split, term, term_view};
 use super::{ClientApp, Confirmed, Dialog};
 use crate::command::Command;
 use crate::paste_check::PasteKind;
+use crate::test_events::press;
 
 /// Terminals 1 and 2 side by side; neither scrolls back, reports the mouse or has bracketed paste on.
 fn app() -> ClientApp {
@@ -16,6 +17,10 @@ fn app() -> ClientApp {
     app.show(split(SplitDir::Right, term(1), term(2)));
     app.add_term(term(1), term_view(80, 24, 100, 0));
     app.add_term(term(2), term_view(80, 24, 100, 0));
+    // One frame, as in a drawn window: what it sends (the window's focus,
+    // prefs, pace and the panes' sizes) is taken.
+    app.frame(Vec::new());
+    app.take_sent();
     app
 }
 
@@ -30,29 +35,11 @@ fn paste(term: TerminalId, text: &str) -> ClientMsg {
     }
 }
 
-/// A press of `key`.
-fn press(key: Key) -> Vec<Event> {
-    vec![Event::Key {
-        key,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers: Modifiers::NONE,
-    }]
-}
-
 /// A primary click at `pos` on the open dialog.
 fn click(app: &mut ClientApp, pos: Pos2) {
-    let primary = |pressed| Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    };
     app.show_dialog(AREA, 1, vec![Event::PointerMoved(pos)]);
-    for events in [vec![primary(true)], vec![primary(false)]] {
-        let time = app.ctx.input(|i| i.time) + 0.1;
-        app.frame_in(AREA, time, events, |app, _| app.dialogs());
+    for pressed in [true, false] {
+        app.frame(FrameIn::new(vec![crate::test_events::primary(pos, pressed)]).after(0.1));
     }
 }
 
@@ -169,7 +156,7 @@ fn cancel_and_escape_send_nothing() {
     let mut app = self::app();
     app.paste_to(term(1), "a\nb", PasteKind::Plain);
     app.show_dialog(AREA, 3, Vec::new());
-    app.show_dialog(AREA, 1, press(Key::Escape));
+    app.show_dialog(AREA, 1, vec![press(Key::Escape)]);
     assert!(!app.dialog.is_open(), "Escape");
     assert_eq!(app.take_sent(), [], "Escape");
 }
@@ -178,8 +165,8 @@ fn cancel_and_escape_send_nothing() {
 fn enter_does_not_confirm() {
     let mut app = app();
     app.paste_to(term(1), "a\nb", PasteKind::Plain);
-    app.show_dialog(AREA, 1, press(Key::Enter));
-    app.show_dialog(AREA, 1, press(Key::Enter));
+    app.show_dialog(AREA, 1, vec![press(Key::Enter)]);
+    app.show_dialog(AREA, 1, vec![press(Key::Enter)]);
     assert_eq!(app.take_sent(), []);
     assert!(paste_dialog(&app).is_some(), "still open");
 }
@@ -190,8 +177,8 @@ fn first_tab_focuses_cancel() {
         let mut app = app();
         app.paste_to(term(1), "a\nb", PasteKind::Plain);
         app.show_dialog(AREA, 3, Vec::new());
-        app.show_dialog(AREA, 1, press(Key::Tab));
-        app.show_dialog(AREA, 1, press(then));
+        app.show_dialog(AREA, 1, vec![press(Key::Tab)]);
+        app.show_dialog(AREA, 1, vec![press(then)]);
         assert_eq!(app.take_sent(), [], "{then:?}");
         assert!(!app.dialog.is_open(), "{then:?}: Cancel closed it");
     }
@@ -276,7 +263,7 @@ fn paste_raw_command_requests_the_clipboard_and_pastes_raw() {
         app.selection.queued_paste(),
         Some((term(1), PasteKind::Raw))
     );
-    app.key_frame(vec![Event::Paste("\x1b".into())]);
+    app.frame(vec![Event::Paste("\x1b".into())]);
     assert_eq!(app.selection.queued_paste(), None);
     assert_eq!(app.take_sent(), []);
     assert_eq!(
@@ -289,20 +276,20 @@ fn paste_raw_command_requests_the_clipboard_and_pastes_raw() {
 fn paste_raw_command_with_the_search_bar_open_fills_the_query() {
     let mut app = app();
     app.mirror.focus(term(1));
-    app.key_frame(Vec::new());
+    app.frame(Vec::new());
     app.open_search(term(1));
     assert!(app.mode.search().is_some());
     app.run(Command::PasteRaw(term(1)));
-    app.key_frame(vec![Event::Paste("abc".into())]);
+    app.frame(vec![Event::Paste("abc".into())]);
     assert_eq!(app.mode.search().map(|b| b.query.as_str()), Some("abc"));
     assert_eq!(app.selection.queued_paste(), None);
     assert!(!app.dialog.is_open());
-    // The bar searched; nothing was pasted to the terminal.
-    assert!(
-        app.take_sent()
-            .iter()
-            .all(|m| matches!(m, ClientMsg::Search { .. }))
-    );
+    // The bar searched (and asked for this frame's visible matches);
+    // nothing was pasted to the terminal.
+    assert!(app.take_sent().iter().all(|m| matches!(
+        m,
+        ClientMsg::Search { .. } | ClientMsg::SearchVisible { .. }
+    )));
 }
 
 #[test]

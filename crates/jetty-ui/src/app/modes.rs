@@ -174,7 +174,7 @@ mod tests {
     use jetty_protocol::{OverviewRequest, SplitDir};
 
     use super::super::Dialog;
-    use super::super::test_support::{split, tabs, term, with_scratch};
+    use super::super::test_support::{FrameIn, split, tabs, term, with_scratch};
     use super::*;
     use crate::key_mode::KeyMode;
 
@@ -258,7 +258,7 @@ mod tests {
                 enter(&mut app);
                 assert!(!matches!(app.mode, KeyMode::Normal), "{mode} is on");
                 make(&mut app);
-                app.key_frame_in(focused, Vec::new());
+                app.frame(FrameIn::new(Vec::new()).focused(focused));
                 assert_eq!(
                     matches!(app.mode, KeyMode::Normal),
                     ends,

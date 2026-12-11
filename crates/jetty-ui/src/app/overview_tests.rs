@@ -13,8 +13,9 @@ use jetty_protocol::{
 };
 
 use super::ClientApp;
-use super::test_support::{AREA, split, term, term_view};
+use super::test_support::{AREA, FrameIn, split, term, term_view};
 use crate::overview::{CARD_GAP, GroupBy, Row, frame};
+use crate::test_events::press_with;
 
 /// A spot on the scrim, outside the panel.
 const ON_SCRIM: Pos2 = pos2(20.0, 20.0);
@@ -40,7 +41,7 @@ pub(super) fn with_overview() -> ClientApp {
     app.overview_view(view);
     app.refresh_overview();
     for _ in 0..2 {
-        app.overview_frame(&[], |_| {});
+        app.frame(FrameIn::new(vec![]).after(0.1));
     }
     app.take_sent();
     app
@@ -87,7 +88,7 @@ pub(super) fn with_two_cards() -> ClientApp {
     }
     app.refresh_overview();
     for _ in 0..2 {
-        app.overview_frame(&[], |_| {});
+        app.frame(FrameIn::new(vec![]).after(0.1));
     }
     app.take_sent();
     app
@@ -102,18 +103,11 @@ fn click(app: &mut ClientApp, pos: Pos2, mut after: impl FnMut(&egui::Context)) 
         pressed,
         modifiers: Modifiers::NONE,
     };
-    app.overview_frame(&[Event::PointerMoved(pos), button(true)], &mut after);
-    app.overview_frame(&[button(false)], &mut after);
-}
-
-fn key(key: Key, modifiers: Modifiers) -> Event {
-    Event::Key {
-        key,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers,
-    }
+    app.frame_then(
+        FrameIn::new(vec![Event::PointerMoved(pos), button(true)]).after(0.1),
+        &mut after,
+    );
+    app.frame_then(FrameIn::new(vec![button(false)]).after(0.1), &mut after);
 }
 
 fn layout() -> frame::OverlayRects {
@@ -135,7 +129,7 @@ fn popup(ctx: &egui::Context) {
 
 fn open_popup(app: &mut ClientApp) {
     Popup::open_id(&app.ctx, Id::unique("test-popup"));
-    app.overview_frame(&[], popup);
+    app.frame_then(FrameIn::new(vec![]).after(0.1), popup);
     assert!(Popup::is_any_open(&app.ctx), "the popup stays open");
 }
 
@@ -181,8 +175,8 @@ fn a_click_outside_the_panel_closes_an_open_row_menu_first() {
         command: true,
         ..Modifiers::NONE
     };
-    app.overview_frame(&[key(Key::Enter, ctrl)], |_| {});
-    app.overview_frame(&[], |_| {});
+    app.frame(FrameIn::new(vec![press_with(Key::Enter, ctrl)]).after(0.1));
+    app.frame(FrameIn::new(vec![]).after(0.1));
     let menu_open = |app: &ClientApp| {
         app.overview
             .as_ref()
@@ -212,10 +206,16 @@ fn a_click_outside_the_panel_closes_an_open_popup_first() {
 fn escape_closes_an_open_popup_first() {
     let mut app = with_overview();
     open_popup(&mut app);
-    app.overview_frame(&[key(Key::Escape, Modifiers::NONE)], popup);
+    app.frame_then(
+        FrameIn::new(vec![press_with(Key::Escape, Modifiers::NONE)]).after(0.1),
+        popup,
+    );
     assert!(app.overview.is_some(), "Escape closed the Overview");
     assert!(!Popup::is_any_open(&app.ctx), "the popup stays open");
-    app.overview_frame(&[key(Key::Escape, Modifiers::NONE)], popup);
+    app.frame_then(
+        FrameIn::new(vec![press_with(Key::Escape, Modifiers::NONE)]).after(0.1),
+        popup,
+    );
     assert!(app.overview.is_none(), "the next Escape closes it");
 }
 
@@ -270,7 +270,7 @@ fn single_mode_opening_a_detached_workspace_shows_it_here_and_closes() {
         .expect("docs's row");
     ov.select(i);
     ov.choose(RowAction::OpenWorkspace, true);
-    app.overview_frame(&[], |_| {});
+    app.frame(FrameIn::new(vec![]).after(0.1));
     assert!(
         app.take_sent().contains(&ClientMsg::SwitchWorkspace {
             to: AttachTo::Workspace(docs),
@@ -310,12 +310,12 @@ fn clicks_apart_with(
         modifiers: Modifiers::NONE,
     };
     let t0 = app.ctx.input(|i| i.time) + 1.0;
-    app.overview_frame_at(t0, &[Event::PointerMoved(pos), button(true)], |_| {});
-    app.overview_frame_at(t0 + 0.05, &[button(false)], |_| {});
+    app.frame(FrameIn::new(vec![Event::PointerMoved(pos), button(true)]).at(t0));
+    app.frame(FrameIn::new(vec![button(false)]).at(t0 + 0.05));
     between(app, t0);
-    app.overview_frame_at(t0 + gap, &[button(true)], |_| {});
-    app.overview_frame_at(t0 + gap + 0.05, &[button(false)], |_| {});
-    app.overview_frame_at(t0 + gap + 0.15, &[], |_| {});
+    app.frame(FrameIn::new(vec![button(true)]).at(t0 + gap));
+    app.frame(FrameIn::new(vec![button(false)]).at(t0 + gap + 0.05));
+    app.frame(FrameIn::new(vec![]).at(t0 + gap + 0.15));
 }
 
 /// A double click on a row opens it at the pace a terminal pane takes as
@@ -407,7 +407,7 @@ fn a_double_click_right_after_a_click_on_another_row_opens() {
         (0.45, vec![]),
     ];
     for (n, (dt, events)) in frames.into_iter().enumerate() {
-        app.overview_frame_at(t0 + dt, &events, |_| {});
+        app.frame(FrameIn::new(events).at(t0 + dt));
         if n == 1 {
             let ov = app.overview.as_ref().expect("open");
             assert_eq!(
@@ -470,7 +470,7 @@ fn with_a_pinned_row() -> ClientApp {
     app.overview_view(view);
     app.refresh_overview();
     for _ in 0..2 {
-        app.overview_frame(&[], |_| {});
+        app.frame(FrameIn::new(vec![]).after(0.1));
     }
     assert_eq!(listed(&app), [term(2), term(3), term(4), term(5)]);
     assert_eq!(selected_terminal(&app), Some(term(3)));
@@ -541,7 +541,7 @@ fn a_double_click_below_a_pinned_row_opens_it() {
     assert!(!sent.contains(&reveal(5)), "5 opened: {sent:?}");
     // Once the sequence is over, the pin goes.
     let later = app.ctx.input(|i| i.time) + 1.0;
-    app.overview_frame_at(later, &[], |_| {});
+    app.frame(FrameIn::new(vec![]).at(later));
     assert_eq!(listed(&app), [term(2), term(4), term(5)]);
     assert_eq!(selected_terminal(&app), Some(term(4)));
 }
@@ -559,13 +559,13 @@ fn a_double_click_below_a_pinned_row_opens_it_when_the_server_drops_the_pin_betw
         app.overview_view(view);
         // As `logic` runs it, then a frame of its own.
         app.refresh_overview();
-        app.overview_frame_at(t0 + 0.15, &[], |_| {});
+        app.frame(FrameIn::new(vec![]).at(t0 + 0.15));
     });
     let sent = app.take_sent();
     assert!(sent.contains(&reveal(4)), "4 not opened: {sent:?}");
     assert!(!sent.contains(&reveal(5)), "5 opened: {sent:?}");
     let later = app.ctx.input(|i| i.time) + 1.0;
-    app.overview_frame_at(later, &[], |_| {});
+    app.frame(FrameIn::new(vec![]).at(later));
     assert_eq!(listed(&app), [term(2), term(4), term(5)]);
     assert_eq!(selected_terminal(&app), Some(term(4)));
 }
@@ -649,7 +649,7 @@ fn a_key_between_two_clicks_below_a_pinned_row_rebuilds_at_once() {
     let mut app = with_a_pinned_row();
     let p = row_center(&app, 4);
     clicks_apart_with(&mut app, p, MULTI_CLICK_SECS - 0.05, |app, t0| {
-        app.overview_frame_at(t0 + 0.15, &[key(Key::ArrowDown, Modifiers::NONE)], |_| {});
+        app.frame(FrameIn::new(vec![press_with(Key::ArrowDown, Modifiers::NONE)]).at(t0 + 0.15));
         assert_eq!(selected_terminal(app), Some(term(5)));
         assert_eq!(
             listed(app),
@@ -696,7 +696,7 @@ fn a_click_elsewhere_between_two_clicks_on_a_row_is_no_double_click() {
         (0.25, vec![button(row, false)]),
         (0.35, vec![]),
     ] {
-        app.overview_frame_at(t0 + dt, &events, |_| {});
+        app.frame(FrameIn::new(events).at(t0 + dt));
     }
     let sent = app.take_sent();
     assert!(
@@ -726,7 +726,7 @@ fn a_click_on_a_heading_between_two_clicks_on_a_row_is_no_double_click() {
     app.overview_view(view);
     app.refresh_overview();
     for _ in 0..2 {
-        app.overview_frame(&[], |_| {});
+        app.frame(FrameIn::new(vec![]).after(0.1));
     }
     app.take_sent();
     let (row, heading) = {
@@ -768,7 +768,7 @@ fn a_click_on_a_heading_between_two_clicks_on_a_row_is_no_double_click() {
         (0.25, vec![button(row, false)]),
         (0.35, vec![]),
     ] {
-        app.overview_frame_at(t0 + dt, &events, |_| {});
+        app.frame(FrameIn::new(events).at(t0 + dt));
     }
     let sent = app.take_sent();
     assert!(
@@ -798,19 +798,19 @@ fn resize_mode_ends_when_the_overview_opens() {
     let mut app = in_resize_mode();
     app.run(crate::command::Command::OpenOverview);
     assert!(app.overview.is_some());
-    app.key_frame(Vec::new());
+    app.frame(Vec::new());
     assert!(app.mode.resize().is_none(), "after the command");
     app.close_overview();
-    app.key_frame(Vec::new());
+    app.frame(Vec::new());
     assert!(app.mode.resize().is_none(), "after the Overview closes");
 
     // By `open_overview` itself (the tray's path).
     let mut app = in_resize_mode();
     app.open_overview(OverviewRequest::Show);
-    app.key_frame(Vec::new());
+    app.frame(Vec::new());
     assert!(app.mode.resize().is_none(), "after open_overview");
     app.close_overview();
-    app.key_frame(Vec::new());
+    app.frame(Vec::new());
     assert!(app.mode.resize().is_none(), "after the Overview closes");
 }
 
@@ -836,7 +836,7 @@ fn a_grouping_or_fold_change_is_remembered_but_not_the_filter_or_search() {
         ov.set_group(GroupBy::Workspace);
         ov.toggle_closed();
     }
-    app.overview_frame(&[], |_| {});
+    app.frame(FrameIn::new(vec![]).after(0.1));
     let remembered = app.client_state.overview;
     assert_eq!(remembered.group, jetty_core::OverviewGrouping::Workspace);
     assert!(remembered.closed_folded);
@@ -845,7 +845,7 @@ fn a_grouping_or_fold_change_is_remembered_but_not_the_filter_or_search() {
     if let Some(ov) = app.overview.as_mut() {
         ov.set_filter(crate::overview::StateFilter::Only(StatusView::Failed));
     }
-    app.overview_frame(&[], |_| {});
+    app.frame(FrameIn::new(vec![]).after(0.1));
     assert_eq!(app.client_state.overview, remembered);
     // A window opened next (a fresh app with this state) starts unfiltered.
     let mut next = ClientApp::for_test();
@@ -874,8 +874,10 @@ fn paste_into_the_preview(bracketed: bool, text: &str) -> ClientApp {
     v.modes.bracketed_paste = bracketed;
     ov.preview_view = Some(v);
     app.take_sent();
-    app.overview_frame(&[key(Key::V, Modifiers::CTRL | Modifiers::SHIFT)], |_| {});
-    app.overview_frame(&[Event::Paste(text.to_owned())], |_| {});
+    app.frame(
+        FrameIn::new(vec![press_with(Key::V, Modifiers::CTRL | Modifiers::SHIFT)]).after(0.1),
+    );
+    app.frame(FrameIn::new(vec![Event::Paste(text.to_owned())]).after(0.1));
     app
 }
 

@@ -1,22 +1,13 @@
 //! End Workspace through the real `ClientApp`: it asks first, Cancel sends
 //! nothing, and OK sends `EndWorkspace` for the window's workspace.
 
-use egui::{Event, Key, Modifiers};
+use egui::Key;
 use jetty_protocol::{ClientMsg, SplitDir, WorkspaceId};
 
 use super::test_support::{AREA, split, term};
 use super::{ClientApp, Confirmed, Dialog};
 use crate::command::Command;
-
-fn press(key: Key) -> Vec<Event> {
-    vec![Event::Key {
-        key,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers: Modifiers::NONE,
-    }]
-}
+use crate::test_events::press;
 
 fn app() -> ClientApp {
     let mut app = ClientApp::for_test();
@@ -26,6 +17,7 @@ fn app() -> ClientApp {
     ws.tabs[0].title = jetty_protocol::WireName::cut("build");
     app.show(ws);
     app.mirror.set_busy(term(2), true);
+    app.settle();
     app
 }
 
@@ -51,7 +43,7 @@ fn cancel_sends_nothing() {
     let mut app = app();
     app.run(Command::EndWorkspace(WorkspaceId::from(5)));
     app.show_dialog(AREA, 3, Vec::new());
-    app.show_dialog(AREA, 1, press(Key::Escape));
+    app.show_dialog(AREA, 1, vec![press(Key::Escape)]);
     assert!(!app.dialog.is_open());
     assert_eq!(app.take_sent(), Vec::<ClientMsg>::new());
 }
@@ -62,9 +54,9 @@ fn confirm_sends_end_workspace() {
     app.run(Command::EndWorkspace(WorkspaceId::from(5)));
     app.show_dialog(AREA, 3, Vec::new());
     // The first Tab lands on Cancel, the second goes round to End Workspace.
-    app.show_dialog(AREA, 1, press(Key::Tab));
-    app.show_dialog(AREA, 1, press(Key::Tab));
-    app.show_dialog(AREA, 1, press(Key::Space));
+    app.show_dialog(AREA, 1, vec![press(Key::Tab)]);
+    app.show_dialog(AREA, 1, vec![press(Key::Tab)]);
+    app.show_dialog(AREA, 1, vec![press(Key::Space)]);
     assert_eq!(
         app.take_sent(),
         vec![ClientMsg::EndWorkspace {

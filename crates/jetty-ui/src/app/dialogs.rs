@@ -821,9 +821,11 @@ pub(super) fn held_dialog(
 
 #[cfg(test)]
 mod tests {
+    use super::super::test_support::FrameIn;
     use super::*;
     use crate::app::test_support::{AREA, button, split, term};
-    use egui::{Event, Modifiers, PointerButton, Pos2};
+    use crate::test_events::{key_event, press, press_with, tap};
+    use egui::{Event, Modifiers, Pos2};
     use jetty_protocol::{SplitDir, TerminalView};
 
     /// `ws` with `held` as the commands its terminals hold.
@@ -914,16 +916,10 @@ mod tests {
     }
 
     fn click(app: &mut ClientApp, pos: Pos2) {
-        let press = |pressed| Event::PointerButton {
-            pos,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        };
         app.show_dialog(AREA, 1, vec![Event::PointerMoved(pos)]);
-        for events in [vec![press(true)], vec![press(false)]] {
-            let time = app.ctx.input(|i| i.time) + 0.1;
-            app.frame_in(AREA, time, events, |app, _| app.dialogs());
+        for pressed in [true, false] {
+            let events = vec![crate::test_events::primary(pos, pressed)];
+            app.frame(FrameIn::new(events).after(0.1));
         }
     }
 
@@ -931,6 +927,7 @@ mod tests {
     fn a_window_showing_a_held_command_asks_and_sends_the_answer() {
         for (label, run) in [("Run", true), ("Don't Run", false)] {
             let mut app = ClientApp::for_test();
+            app.settle();
             app.show(holding(
                 split(SplitDir::Right, term(1), term(2)),
                 &[(term(1), "npm run dev")],
@@ -968,14 +965,15 @@ mod tests {
             modifiers: Modifiers::NONE,
         };
         let mut app = ClientApp::for_test();
+        app.settle();
         app.show(holding(
             split(SplitDir::Right, term(1), term(2)),
             &[(term(1), "npm run dev")],
         ));
         // Jetty opened it, not the user: typing that was meant for the terminal must not answer it.
         let t0 = app.ctx.input(|i| i.time);
-        app.frame_in(AREA, t0 + 0.05, Vec::new(), |app, _| app.dialogs());
-        app.frame_in(AREA, t0 + 0.1, vec![escape()], |app, _| app.dialogs());
+        app.frame(FrameIn::idle().at(t0 + 0.05));
+        app.frame(FrameIn::new(vec![escape()]).at(t0 + 0.1));
         assert!(
             matches!(app.dialog.as_ref(), Some(Dialog::Held { .. })),
             "unarmed"
@@ -996,12 +994,15 @@ mod tests {
             modifiers: Modifiers::NONE,
         };
         let mut app = ClientApp::for_test();
+        app.settle();
         app.show(holding(
             split(SplitDir::Right, term(1), term(2)),
             &[(term(1), "npm run dev")],
         ));
         // Each frame a second after the last: armed by the second.
         app.show_dialog(AREA, 3, Vec::new());
+        // The frames report the keyboard's terminal and send the panes' sizes.
+        app.take_sent();
         app.show_dialog(AREA, 1, vec![tab(egui::Key::Tab)]);
         app.show_dialog(AREA, 1, vec![tab(egui::Key::Space)]);
         assert_eq!(app.take_sent(), Vec::new());
@@ -1011,6 +1012,7 @@ mod tests {
     #[test]
     fn cancel_leaves_the_command_held_unanswered() {
         let mut app = ClientApp::for_test();
+        app.settle();
         app.show(holding(
             split(SplitDir::Right, term(1), term(2)),
             &[(term(1), "npm run dev")],
@@ -1163,22 +1165,6 @@ mod tests {
         assert_eq!(shown, "echo hi^[[201~^Mrm -rf ~^G^?\tend");
     }
 
-    /// A press of Enter.
-    fn enter() -> Vec<egui::Event> {
-        press(Key::Enter)
-    }
-
-    /// A press of `key`.
-    fn press(key: Key) -> Vec<egui::Event> {
-        vec![egui::Event::Key {
-            key,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }]
-    }
-
     #[test]
     fn enter_does_nothing_in_confirm_consent_or_rerun() {
         let mut view = jetty_protocol::ConsentView::default();
@@ -1205,9 +1191,10 @@ mod tests {
         ];
         for (name, d) in cases {
             let mut app = ClientApp::for_test();
+            app.settle();
             assert!(app.open_dialog(d));
             app.show_dialog(super::super::test_support::AREA, 3, Vec::new());
-            let out = app.show_dialog(super::super::test_support::AREA, 1, enter());
+            let out = app.show_dialog(super::super::test_support::AREA, 1, vec![press(Key::Enter)]);
             assert_eq!(app.take_sent(), Vec::new(), "{name}");
             assert!(app.dialog.is_open(), "{name}: still open");
             // Quit not started: `quit_all` sets `quitting` when connected and
@@ -1220,17 +1207,6 @@ mod tests {
                 "{name}: {commands:?}"
             );
         }
-    }
-
-    /// A press of `key` with Shift held.
-    fn shift_press(key: Key) -> Vec<egui::Event> {
-        vec![egui::Event::Key {
-            key,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::SHIFT,
-        }]
     }
 
     #[test]
@@ -1258,14 +1234,18 @@ mod tests {
                 ),
             ]
         };
-        for first in [press(Key::Tab), shift_press(Key::Tab)] {
+        for first in [
+            vec![press(Key::Tab)],
+            vec![press_with(Key::Tab, egui::Modifiers::SHIFT)],
+        ] {
             for then in [Key::Space, Key::Enter] {
                 for (name, d, picked) in cases() {
                     let mut app = ClientApp::for_test();
+                    app.settle();
                     assert!(app.open_dialog(d));
                     app.show_dialog(super::super::test_support::AREA, 3, Vec::new());
                     app.show_dialog(super::super::test_support::AREA, 1, first.clone());
-                    app.show_dialog(super::super::test_support::AREA, 1, press(then));
+                    app.show_dialog(super::super::test_support::AREA, 1, vec![press(then)]);
                     assert_eq!(app.take_sent(), picked, "{name} {then:?}");
                     assert!(!app.dialog.is_open(), "{name} {then:?}: closed");
                     assert!(!app.quitting, "{name}");
@@ -1279,6 +1259,7 @@ mod tests {
         // Past the safe button the keyboard reaches every button: from
         // Cancel, the next Tab goes round to the confirming one.
         let mut app = ClientApp::for_test();
+        app.settle();
         assert!(app.open_dialog(Dialog::Confirm {
             text: "Detach?".into(),
             ok: "Detach",
@@ -1286,9 +1267,9 @@ mod tests {
         }));
         app.show_dialog(super::super::test_support::AREA, 3, Vec::new());
         for _ in 0..2 {
-            app.show_dialog(super::super::test_support::AREA, 1, press(Key::Tab));
+            app.show_dialog(super::super::test_support::AREA, 1, vec![press(Key::Tab)]);
         }
-        app.show_dialog(super::super::test_support::AREA, 1, press(Key::Space));
+        app.show_dialog(super::super::test_support::AREA, 1, vec![press(Key::Space)]);
         assert_eq!(app.take_sent(), vec![ClientMsg::Detach]);
     }
 
@@ -1298,13 +1279,10 @@ mod tests {
         // is open; a dialog the user opens takes it, so its first Tab still
         // lands on the safe button.
         let mut app = ClientApp::for_test();
+        app.settle();
         let area = super::super::test_support::AREA;
-        // The window's order: the terminal area, then the dialogs.
         let frame = |app: &mut ClientApp, time: f64, events| {
-            app.frame_in(area, time, events, |app, ui| {
-                app.hold_keyboard_focus(ui, area);
-                app.dialogs();
-            })
+            app.frame(FrameIn::new(events).at(time).screen(area))
         };
         frame(&mut app, 1.0, Vec::new());
         assert!(app.ctx.memory(egui::Memory::focused).is_some());
@@ -1312,8 +1290,8 @@ mod tests {
         for t in 2..5 {
             frame(&mut app, f64::from(t), Vec::new());
         }
-        frame(&mut app, 5.0, press(Key::Tab));
-        let out = frame(&mut app, 6.0, press(Key::Enter));
+        frame(&mut app, 5.0, vec![press(Key::Tab)]);
+        let out = frame(&mut app, 6.0, vec![press(Key::Enter)]);
         assert!(!app.dialog.is_open(), "Cancel closed it");
         // Quit not started (the test app's failed link would close the window).
         assert!(!app.quitting);
@@ -1327,41 +1305,17 @@ mod tests {
     /// The clock when an arming test's dialog is first shown, in seconds.
     const T0: f64 = 10.0;
 
-    /// A key event: `key` pressed or released, a repeat or not.
-    fn key(key: Key, pressed: bool, repeat: bool) -> egui::Event {
-        egui::Event::Key {
-            key,
-            physical_key: None,
-            pressed,
-            repeat,
-            modifiers: egui::Modifiers::NONE,
-        }
-    }
-
-    /// A press and release of `key` in one frame.
-    fn tap(k: Key) -> Vec<egui::Event> {
-        vec![key(k, true, false), key(k, false, false)]
-    }
-
     /// The primary button pressed or released at `pos`, the pointer there.
     fn primary(pos: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
         vec![
             egui::Event::PointerMoved(pos),
-            egui::Event::PointerButton {
-                pos,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: egui::Modifiers::NONE,
-            },
+            crate::test_events::primary(pos, pressed),
         ]
     }
 
-    /// One frame of the open dialog (the real `dialogs`) at `time` with
-    /// `events`.
+    /// One window frame (the open dialog in it) at `time` with `events`.
     fn dialog_at(app: &mut ClientApp, time: f64, events: Vec<egui::Event>) -> egui::FullOutput {
-        app.frame_in(super::super::test_support::AREA, time, events, |app, _| {
-            app.dialogs();
-        })
+        app.frame(super::super::test_support::FrameIn::new(events).at(time))
     }
 
     /// The widget holding egui's keyboard focus, if any.
@@ -1394,6 +1348,7 @@ mod tests {
         // Built as in the test above, and as the server's request opens it.
         for arrives in [false, true] {
             let mut app = ClientApp::for_test();
+            app.settle();
             if arrives {
                 app.deliver(consent_request("claude-code"));
             } else {
@@ -1403,31 +1358,28 @@ mod tests {
             for t in [0.0, 0.1, 0.2] {
                 dialog_at(&mut app, T0 + t, Vec::new());
             }
-            dialog_at(&mut app, T0 + 0.3, press(Key::Tab));
+            dialog_at(&mut app, T0 + 0.3, vec![press(Key::Tab)]);
             assert_eq!(focus(&app), None, "{arrives}: Tab focused nothing");
-            dialog_at(&mut app, T0 + 0.4, press(Key::Space));
+            dialog_at(&mut app, T0 + 0.4, vec![press(Key::Space)]);
             assert_eq!(app.take_sent(), Vec::new(), "{arrives}");
             assert_eq!(asking(&app), Some("claude-code"), "{arrives}: still open");
         }
     }
 
-    /// One frame in the window's order for what this test models: the
-    /// dialogs, then the repo toast (as `app.rs` draws them).
+    /// One window frame (the dialogs, then the repo toast) at `time`.
     fn dialog_and_toast_at(
         app: &mut ClientApp,
         time: f64,
         events: Vec<egui::Event>,
     ) -> egui::FullOutput {
-        app.frame_in(super::super::test_support::AREA, time, events, |app, _| {
-            app.dialogs();
-            app.draw_toast();
-        })
+        app.frame(FrameIn::new(events).at(time))
     }
 
     #[test]
     fn the_repo_toast_takes_no_focus_while_a_dialog_is_open() {
         let mut app = ClientApp::for_test();
         app.settings.get_mut().workspaces.auto_per_repo = true;
+        app.settle();
         app.offer_repo_move(jetty_protocol::TerminalId::from(1), "jetty".into());
         assert!(app.toasts.visible(std::time::Instant::now()).is_some());
         app.deliver(consent_request("claude-code"));
@@ -1437,9 +1389,9 @@ mod tests {
             dialog_and_toast_at(&mut app, T0 + t, Vec::new());
         }
         // Inside the arming time: Tab then Space answers nothing anywhere.
-        dialog_and_toast_at(&mut app, T0 + 0.3, press(Key::Tab));
+        dialog_and_toast_at(&mut app, T0 + 0.3, vec![press(Key::Tab)]);
         assert_eq!(focus(&app), None, "Tab focused nothing while unarmed");
-        dialog_and_toast_at(&mut app, T0 + 0.4, press(Key::Space));
+        dialog_and_toast_at(&mut app, T0 + 0.4, vec![press(Key::Space)]);
         assert_eq!(app.take_sent(), Vec::new(), "nothing pressed while unarmed");
         assert!(app.toasts.visible(std::time::Instant::now()).is_some());
         assert_eq!(asking(&app), Some("claude-code"), "still open");
@@ -1447,8 +1399,8 @@ mod tests {
         for t in [0.5, 0.6] {
             dialog_and_toast_at(&mut app, T0 + t, Vec::new());
         }
-        dialog_and_toast_at(&mut app, T0 + 0.7, press(Key::Tab));
-        dialog_and_toast_at(&mut app, T0 + 0.8, press(Key::Space));
+        dialog_and_toast_at(&mut app, T0 + 0.7, vec![press(Key::Tab)]);
+        dialog_and_toast_at(&mut app, T0 + 0.8, vec![press(Key::Space)]);
         assert_eq!(
             app.take_sent(),
             vec![not_now("claude-code")],
@@ -1458,13 +1410,14 @@ mod tests {
         // Closed: the toast takes Tab focus again.
         assert!(!app.dialog.is_open());
         dialog_and_toast_at(&mut app, T0 + 0.9, Vec::new());
-        dialog_and_toast_at(&mut app, T0 + 1.0, press(Key::Tab));
+        dialog_and_toast_at(&mut app, T0 + 1.0, vec![press(Key::Tab)]);
         assert!(focus(&app).is_some(), "the toast's button takes Tab again");
     }
 
     #[test]
     fn an_armed_consent_dialog_takes_tab_then_space() {
         let mut app = ClientApp::for_test();
+        app.settle();
         app.deliver(consent_request("claude-code"));
         // The repaint the dialog asks for at its arming time comes at 0.5.
         for t in [0.0, 0.1, 0.2, 0.5] {
@@ -1472,19 +1425,20 @@ mod tests {
         }
         // The first Tab lands on Not now, the safe answer; the next on Never,
         // the one after goes round to Add.
-        dialog_at(&mut app, T0 + 0.6, press(Key::Tab));
-        dialog_at(&mut app, T0 + 0.7, press(Key::Space));
+        dialog_at(&mut app, T0 + 0.6, vec![press(Key::Tab)]);
+        dialog_at(&mut app, T0 + 0.7, vec![press(Key::Space)]);
         assert_eq!(app.take_sent(), vec![not_now("claude-code")]);
         assert!(!app.dialog.is_open(), "closed");
         let mut app = ClientApp::for_test();
+        app.settle();
         app.deliver(consent_request("claude-code"));
         for t in [0.0, 0.1, 0.2, 0.5] {
             dialog_at(&mut app, T0 + t, Vec::new());
         }
         for t in [0.6, 0.7, 0.8] {
-            dialog_at(&mut app, T0 + t, press(Key::Tab));
+            dialog_at(&mut app, T0 + t, vec![press(Key::Tab)]);
         }
-        dialog_at(&mut app, T0 + 0.9, press(Key::Space));
+        dialog_at(&mut app, T0 + 0.9, vec![press(Key::Space)]);
         assert_eq!(app.take_sent(), vec![add()]);
     }
 
@@ -1496,6 +1450,7 @@ mod tests {
             for queued in [false, true] {
                 let name = format!("held {held}, queued {queued}");
                 let mut app = ClientApp::for_test();
+                app.settle();
                 if queued {
                     assert!(app.open_dialog(Dialog::About));
                     app.deliver(consent_request("claude-code"));
@@ -1505,7 +1460,7 @@ mod tests {
                     app.deliver(consent_request("claude-code"));
                 }
                 let escape = if held {
-                    press(Key::Escape)
+                    vec![press(Key::Escape)]
                 } else {
                     tap(Key::Escape)
                 };
@@ -1513,7 +1468,11 @@ mod tests {
                 assert_eq!(app.take_sent(), Vec::new(), "{name}");
                 assert_eq!(asking(&app), Some("claude-code"), "{name}: still open");
                 // Released, then armed: Escape is Not now again.
-                dialog_at(&mut app, T0 + 0.1, vec![key(Key::Escape, false, false)]);
+                dialog_at(
+                    &mut app,
+                    T0 + 0.1,
+                    vec![key_event(Key::Escape, false, false, egui::Modifiers::NONE)],
+                );
                 dialog_at(&mut app, T0 + 0.5, Vec::new());
                 dialog_at(&mut app, T0 + 0.6, tap(Key::Escape));
                 assert_eq!(app.take_sent(), vec![not_now("claude-code")], "{name}");
@@ -1525,13 +1484,22 @@ mod tests {
     #[test]
     fn a_key_held_since_before_the_dialog_keeps_it_unarmed() {
         let mut app = ClientApp::for_test();
+        app.settle();
         // Tab goes down before the request arrives.
-        dialog_at(&mut app, T0 - 0.1, vec![key(Key::Tab, true, false)]);
+        dialog_at(
+            &mut app,
+            T0 - 0.1,
+            vec![key_event(Key::Tab, true, false, egui::Modifiers::NONE)],
+        );
         app.deliver(consent_request("claude-code"));
         dialog_at(&mut app, T0, Vec::new());
         // It repeats past the arming time; Space after it answers nothing.
         for t in [0.5, 0.6, 0.7, 0.8] {
-            dialog_at(&mut app, T0 + t, vec![key(Key::Tab, true, true)]);
+            dialog_at(
+                &mut app,
+                T0 + t,
+                vec![key_event(Key::Tab, true, true, egui::Modifiers::NONE)],
+            );
         }
         assert_eq!(focus(&app), None, "the repeats focused nothing");
         dialog_at(&mut app, T0 + 0.9, tap(Key::Space));
@@ -1541,7 +1509,10 @@ mod tests {
         // Released after a last repeat: the frame that sees it arms the
         // dialog but takes nothing (the repeat focuses no button for the
         // Space after it); then the dialog takes Tab and Space.
-        let last = vec![key(Key::Tab, true, true), key(Key::Tab, false, false)];
+        let last = vec![
+            key_event(Key::Tab, true, true, egui::Modifiers::NONE),
+            key_event(Key::Tab, false, false, egui::Modifiers::NONE),
+        ];
         dialog_at(&mut app, T0 + 1.0, last);
         assert_eq!(focus(&app), None, "the last repeat focused nothing");
         dialog_at(&mut app, T0 + 1.05, tap(Key::Space));
@@ -1560,7 +1531,12 @@ mod tests {
         // egui keeps a key pressed as `1` and released under Shift as `!`
         // down until the window loses focus: its release never reads.
         let mut app = ClientApp::for_test();
-        dialog_at(&mut app, T0 - 0.1, vec![key(Key::Num1, true, false)]);
+        app.settle();
+        dialog_at(
+            &mut app,
+            T0 - 0.1,
+            vec![key_event(Key::Num1, true, false, egui::Modifiers::NONE)],
+        );
         app.deliver(consent_request("claude-code"));
         for t in [0.0, 0.5, 1.0, 1.5] {
             dialog_at(&mut app, T0 + t, Vec::new());
@@ -1575,6 +1551,7 @@ mod tests {
     #[test]
     fn a_pointer_button_held_since_before_the_dialog_keeps_it_unarmed() {
         let mut app = ClientApp::for_test();
+        app.settle();
         // Pressed on the terminal area before the request arrives.
         dialog_at(&mut app, T0 - 0.1, primary(egui::pos2(5.0, 5.0), true));
         app.deliver(consent_request("claude-code"));
@@ -1602,6 +1579,7 @@ mod tests {
         // egui clears the keys down when the window loses focus, but not
         // the pointer buttons: the button stops holding the dialog anyway.
         let mut app = ClientApp::for_test();
+        app.settle();
         dialog_at(&mut app, T0 - 0.1, primary(egui::pos2(5.0, 5.0), true));
         app.deliver(consent_request("claude-code"));
         dialog_at(&mut app, T0, Vec::new());
@@ -1619,6 +1597,7 @@ mod tests {
     #[test]
     fn a_press_and_release_inside_the_arming_time_answers_nothing() {
         let mut app = ClientApp::for_test();
+        app.settle();
         app.deliver(consent_request("claude-code"));
         dialog_at(&mut app, T0, Vec::new());
         dialog_at(&mut app, T0 + 0.1, Vec::new());
@@ -1660,6 +1639,7 @@ mod tests {
         // Tab then Space at once, on the safe button: Cancel, Just Reopen.
         for (name, d, picked) in cases {
             let mut app = ClientApp::for_test();
+            app.settle();
             assert!(app.open_dialog(d));
             dialog_at(&mut app, T0, Vec::new());
             dialog_at(&mut app, T0 + 0.01, tap(Key::Tab));
@@ -1669,6 +1649,7 @@ mod tests {
         }
         // Escape in its first frame closes it.
         let mut app = ClientApp::for_test();
+        app.settle();
         assert!(app.open_dialog(quit_all_dialog()));
         dialog_at(&mut app, T0, tap(Key::Escape));
         assert!(!app.dialog.is_open(), "Escape closed it");
@@ -1679,6 +1660,7 @@ mod tests {
         let delay =
             |out: &egui::FullOutput| out.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
         let mut app = ClientApp::for_test();
+        app.settle();
         app.deliver(consent_request("claude-code"));
         // The first frames size and centre the dialog.
         for t in [0.0, 0.05, 0.1, 0.15, 0.2] {
@@ -1693,7 +1675,12 @@ mod tests {
 
         // A key held since before it: asked again at the two-second bound.
         let mut app = ClientApp::for_test();
-        dialog_at(&mut app, T0 - 0.1, vec![key(Key::Num1, true, false)]);
+        app.settle();
+        dialog_at(
+            &mut app,
+            T0 - 0.1,
+            vec![key_event(Key::Num1, true, false, egui::Modifiers::NONE)],
+        );
         app.deliver(consent_request("claude-code"));
         for t in [0.0, 0.05, 0.1, 0.15, 0.2] {
             dialog_at(&mut app, T0 + t, Vec::new());
@@ -1706,6 +1693,7 @@ mod tests {
     #[test]
     fn an_unarmed_dialog_draws_its_buttons_disabled() {
         let mut app = ClientApp::for_test();
+        app.settle();
         app.deliver(consent_request("claude-code"));
         dialog_at(&mut app, T0, Vec::new());
         dialog_at(&mut app, T0 + 0.1, Vec::new());
@@ -1723,14 +1711,10 @@ mod tests {
     #[test]
     fn keys_typed_around_an_unarmed_dialog_reach_no_terminal() {
         use super::super::test_support::{split, term};
-        // The window's order: the request in `logic`, then the keys, then
-        // the dialogs.
+        // A window frame: the request in `logic`, then the keys, then the
+        // dialogs.
         let frame = |app: &mut ClientApp, t: f64, events: Vec<egui::Event>| {
-            app.frame_in(super::super::test_support::AREA, t, events, |app, ui| {
-                app.handle_keys();
-                app.hold_keyboard_focus(ui, super::super::test_support::AREA);
-                app.dialogs();
-            });
+            app.frame(FrameIn::new(events).at(t));
         };
         let typed = |c: &str| {
             let k = match c {
@@ -1738,12 +1722,13 @@ mod tests {
                 _ => Key::Space,
             };
             vec![
-                key(k, true, false),
+                key_event(k, true, false, egui::Modifiers::NONE),
                 egui::Event::Text(c.into()),
-                key(k, false, false),
+                key_event(k, false, false, egui::Modifiers::NONE),
             ]
         };
         let mut app = ClientApp::for_test();
+        app.settle();
         app.show(split(jetty_protocol::SplitDir::Right, term(1), term(2)));
         app.add_term(term(1), super::super::test_support::term_view(80, 24, 0, 0));
         app.mirror.focus(term(1));
@@ -1776,6 +1761,7 @@ mod tests {
     #[test]
     fn rename_still_confirms_with_enter() {
         let mut app = ClientApp::for_test();
+        app.settle();
         let tab = jetty_protocol::TabId::from(7);
         assert!(app.open_dialog(Dialog::Rename {
             tab,
@@ -1783,7 +1769,7 @@ mod tests {
         }));
         // The field takes the focus once shown.
         app.show_dialog(super::super::test_support::AREA, 3, Vec::new());
-        app.show_dialog(super::super::test_support::AREA, 1, enter());
+        app.show_dialog(super::super::test_support::AREA, 1, vec![press(Key::Enter)]);
         assert_eq!(
             app.take_sent(),
             vec![ClientMsg::RenameTab {
@@ -1792,17 +1778,6 @@ mod tests {
             }]
         );
         assert!(!app.dialog.is_open());
-    }
-
-    /// `key` pressed with `modifiers` held.
-    fn press_with(key: Key, modifiers: egui::Modifiers) -> Vec<egui::Event> {
-        vec![egui::Event::Key {
-            key,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers,
-        }]
     }
 
     #[test]
@@ -1815,6 +1790,7 @@ mod tests {
         let tab = jetty_protocol::TabId::from(7);
         let open = |d: Dialog| {
             let mut app = ClientApp::for_test();
+            app.settle();
             assert!(app.open_dialog(d));
             app.show_dialog(AREA, 3, Vec::new());
             app
@@ -1830,29 +1806,29 @@ mod tests {
         // reaches the field.
         let typed = || vec![egui::Event::Text("x".into())];
         let mut app = open(tab_dialog());
-        app.show_dialog(AREA, 1, press(Key::Tab));
+        app.show_dialog(AREA, 1, vec![press(Key::Tab)]);
         app.show_dialog(AREA, 2, Vec::new());
         app.show_dialog(AREA, 1, typed());
-        app.show_dialog(AREA, 1, enter());
+        app.show_dialog(AREA, 1, vec![press(Key::Enter)]);
         assert_eq!(app.take_sent(), vec![rename_tab(tab, "logs")]);
         assert!(!app.dialog.is_open());
 
         // Tab twice reaches Cancel, which closes without a message.
         let mut app = open(tab_dialog());
         for _ in 0..2 {
-            app.show_dialog(AREA, 2, press(Key::Tab));
+            app.show_dialog(AREA, 2, vec![press(Key::Tab)]);
         }
-        app.show_dialog(AREA, 1, enter());
+        app.show_dialog(AREA, 1, vec![press(Key::Enter)]);
         assert_eq!(app.take_sent(), Vec::new());
         assert!(!app.dialog.is_open());
 
         // Shift+Tab goes back to the field, where Enter still confirms.
         let mut app = open(tab_dialog());
-        app.show_dialog(AREA, 2, press(Key::Tab));
-        app.show_dialog(AREA, 2, press_with(Key::Tab, egui::Modifiers::SHIFT));
+        app.show_dialog(AREA, 2, vec![press(Key::Tab)]);
+        app.show_dialog(AREA, 2, vec![press_with(Key::Tab, egui::Modifiers::SHIFT)]);
         app.show_dialog(AREA, 2, Vec::new());
         app.show_dialog(AREA, 1, typed());
-        app.show_dialog(AREA, 1, enter());
+        app.show_dialog(AREA, 1, vec![press(Key::Enter)]);
         assert_eq!(app.take_sent(), vec![rename_tab(tab, "logsx")]);
 
         // The workspace rename too.
@@ -1862,8 +1838,8 @@ mod tests {
             current: "old".into(),
             text: "new".into(),
         });
-        app.show_dialog(AREA, 2, press(Key::Tab));
-        app.show_dialog(AREA, 1, enter());
+        app.show_dialog(AREA, 2, vec![press(Key::Tab)]);
+        app.show_dialog(AREA, 1, vec![press(Key::Enter)]);
         assert_eq!(
             app.take_sent(),
             rename_message(workspace, "old", "new")
@@ -1879,9 +1855,9 @@ mod tests {
             text: "new".into(),
         });
         for _ in 0..2 {
-            app.show_dialog(AREA, 2, press(Key::Tab));
+            app.show_dialog(AREA, 2, vec![press(Key::Tab)]);
         }
-        app.show_dialog(AREA, 1, enter());
+        app.show_dialog(AREA, 1, vec![press(Key::Enter)]);
         assert_eq!(app.take_sent(), Vec::new());
         assert!(!app.dialog.is_open());
     }
@@ -1907,6 +1883,8 @@ mod tests {
             );
             assert_eq!(app.take_sent(), vec![], "{mode:?}: nothing yet");
             app.show_dialog(AREA, 3, Vec::new());
+            // The frames tell the server the window mode.
+            app.take_sent();
             app
         };
         let switch = |name: Option<&str>, app: &ClientApp| ClientMsg::SwitchWorkspace {
@@ -1923,19 +1901,19 @@ mod tests {
         // Switcher mode: Enter in the field creates it here, named.
         let mut app = asked(WindowMode::Switcher);
         app.show_dialog(AREA, 1, typed(" release prep "));
-        app.show_dialog(AREA, 1, enter());
+        app.show_dialog(AREA, 1, vec![press(Key::Enter)]);
         assert_eq!(app.take_sent(), vec![switch(Some("release prep"), &app)]);
         assert!(!app.dialog.is_open());
 
         // Left empty: a generated name.
         let mut app = asked(WindowMode::Single);
-        app.show_dialog(AREA, 1, enter());
+        app.show_dialog(AREA, 1, vec![press(Key::Enter)]);
         assert_eq!(app.take_sent(), vec![switch(None, &app)]);
 
         // Escape starts nothing.
         let mut app = asked(WindowMode::Switcher);
         app.show_dialog(AREA, 1, typed("docs"));
-        app.show_dialog(AREA, 1, press(Key::Escape));
+        app.show_dialog(AREA, 1, vec![press(Key::Escape)]);
         assert!(!app.dialog.is_open());
         assert_eq!(app.take_sent(), vec![]);
         assert!(app.windows.next_launch_for_test(Some("t".into())).is_none());
@@ -1943,7 +1921,7 @@ mod tests {
         // Window mode: a window opens on it, named.
         let mut app = asked(WindowMode::Window);
         app.show_dialog(AREA, 1, typed("docs"));
-        app.show_dialog(AREA, 1, enter());
+        app.show_dialog(AREA, 1, vec![press(Key::Enter)]);
         assert_eq!(app.take_sent(), vec![]);
         let launch = app
             .windows
@@ -1960,6 +1938,7 @@ mod tests {
 
         // A window with no workspace asks too, then attaches it in place.
         let mut app = ClientApp::for_test();
+        app.settle();
         app.empty = super::super::empty_window::EmptyWindow::new(&AttachTo::Overview);
         app.run(Command::NewWorkspace);
         assert!(matches!(
@@ -1968,7 +1947,7 @@ mod tests {
         ));
         app.show_dialog(AREA, 3, Vec::new());
         app.show_dialog(AREA, 1, typed("docs"));
-        app.show_dialog(AREA, 1, enter());
+        app.show_dialog(AREA, 1, vec![press(Key::Enter)]);
         let sent = app.take_sent();
         assert!(
             matches!(
@@ -2033,11 +2012,13 @@ mod tests {
     fn with_workspace() -> ClientApp {
         use super::super::test_support::{split, term};
         let mut app = ClientApp::for_test();
+        app.settle();
         let mut ws = split(jetty_protocol::SplitDir::Right, term(1), term(2));
         ws.id = jetty_protocol::WorkspaceId::from(5);
         app.show(ws);
         app.mirror.set_busy(term(2), true);
         app.mirror.set_closed(vec![closed(4, Some("make"))]);
+        app.settle();
         app
     }
 
@@ -2214,8 +2195,19 @@ mod tests {
                 assert!(!app.render_changes.font_list, "{name} {arrives}");
                 // Still the user's to answer, and answered once.
                 app.show_dialog(super::super::test_support::AREA, 3, Vec::new());
-                app.show_dialog(super::super::test_support::AREA, 1, press(Key::Escape));
-                assert_eq!(app.take_sent(), vec![not_now("claude-code")], "{name}");
+                app.show_dialog(
+                    super::super::test_support::AREA,
+                    1,
+                    vec![press(Key::Escape)],
+                );
+                // The Overview's opener's frames also subscribe to the
+                // Overview and report the keyboard leaving terminal 1.
+                let answers: Vec<ClientMsg> = app
+                    .take_sent()
+                    .into_iter()
+                    .filter(|m| matches!(m, ClientMsg::Consent { .. }))
+                    .collect();
+                assert_eq!(answers, vec![not_now("claude-code")], "{name}");
                 assert!(app.dialog.as_ref().is_none(), "{name}: closed");
                 // Refused, not deferred: nothing opens once it closes (the
                 // Overview's frame shows its pending dialog every frame).
@@ -2239,9 +2231,15 @@ mod tests {
         use super::super::test_support::AREA;
         // The first Tab lands on the safe button: Cancel for a confirmation
         // (a second Tab reaches its OK), Just Reopen for Re-run (an answer).
-        let tab_tab_space = || vec![press(Key::Tab), press(Key::Tab), press(Key::Space)];
-        let tab_space = || vec![press(Key::Tab), press(Key::Space)];
-        let field_enter = || vec![Vec::new(), enter()];
+        let tab_tab_space = || {
+            vec![
+                vec![press(Key::Tab)],
+                vec![press(Key::Tab)],
+                vec![press(Key::Space)],
+            ]
+        };
+        let tab_space = || vec![vec![press(Key::Tab)], vec![press(Key::Space)]];
+        let field_enter = || vec![Vec::new(), vec![press(Key::Enter)]];
         let cases: [Answered; 4] = [
             (
                 "Confirm",
@@ -2278,10 +2276,11 @@ mod tests {
         for (name, dialog, answer) in cases {
             for escape in [false, true] {
                 let mut app = ClientApp::for_test();
+                app.settle();
                 assert!(app.open_dialog(dialog()), "{name}");
                 app.show_dialog(AREA, 3, Vec::new());
                 let events = if escape {
-                    vec![press(Key::Escape)]
+                    vec![vec![press(Key::Escape)]]
                 } else {
                     answer.clone()
                 };
@@ -2299,7 +2298,7 @@ mod tests {
             panic!("the palette is open");
         };
         p.set_query("open settings", |_| true);
-        app.show_dialog(AREA, 1, enter());
+        app.show_dialog(AREA, 1, vec![press(Key::Enter)]);
         assert!(matches!(app.dialog.as_ref(), Some(Dialog::Settings(_))));
     }
 
@@ -2314,7 +2313,7 @@ mod tests {
             panic!("the palette is open");
         };
         p.set_query("open settings", |_| true);
-        app.show_dialog(super::super::test_support::AREA, 1, enter());
+        app.show_dialog(super::super::test_support::AREA, 1, vec![press(Key::Enter)]);
         assert!(
             matches!(app.dialog.as_ref(), Some(Dialog::Settings(_))),
             "the target opened"
@@ -2344,7 +2343,7 @@ mod tests {
             .unwrap_or_else(|| panic!("{name:?} matched nothing"));
         assert_eq!(row.label, name, "the first match");
         let shortcut = row.shortcut.clone();
-        app.show_dialog(AREA, 1, enter());
+        app.show_dialog(AREA, 1, vec![press(Key::Enter)]);
         assert!(
             !matches!(app.dialog.as_ref(), Some(Dialog::Palette(_))),
             "{name}: the palette closed"
@@ -2370,7 +2369,13 @@ mod tests {
         let _ = app.take_sent();
         // Close Pane acts on the keyboard's terminal when it is picked.
         let _ = choose(&mut app, "Close Pane");
-        let sent = app.take_sent();
+        // The palette's frames also report the keyboard's move to terminal 2
+        // and send its new pane's size.
+        let sent: Vec<ClientMsg> = app
+            .take_sent()
+            .into_iter()
+            .filter(|m| matches!(m, ClientMsg::CloseTerminal { .. }))
+            .collect();
         assert!(
             !sent.contains(&ClientMsg::CloseTerminal { term: term(1) }),
             "nothing for the dead terminal: {sent:?}"
@@ -2389,6 +2394,7 @@ mod tests {
         // Two tabs (terminals 1 and 2 split, then terminal 3), the keyboard
         // on terminal 1, and a second workspace to move it to.
         let mut app = ClientApp::for_test();
+        app.settle();
         let mut ws = split(SplitDir::Right, term(1), term(2));
         ws.id = WorkspaceId::from(5);
         ws.tabs[0].id = TabId::from(10);
@@ -2468,6 +2474,7 @@ mod tests {
     fn a_consent_request_behind_another_dialog_opens_when_it_closes() {
         let area = super::super::test_support::AREA;
         let mut app = ClientApp::for_test();
+        app.settle();
         assert!(app.open_dialog(Dialog::About));
         // Two requests for one adapter: the latest waits, once.
         app.deliver(consent_request("claude-code"));
@@ -2482,7 +2489,7 @@ mod tests {
         // A request for the adapter already asked about is dropped. (The
         // first of these frames arms the dialog; Escape comes in the next.)
         app.deliver(consent_request("claude-code"));
-        app.show_dialog(area, 2, press(Key::Escape));
+        app.show_dialog(area, 2, vec![press(Key::Escape)]);
         assert_eq!(app.take_sent(), vec![not_now("claude-code")]);
         app.show_dialog(area, 1, Vec::new());
         assert_eq!(asking(&app), None, "asked once");
@@ -2502,9 +2509,16 @@ mod tests {
         assert!(app.dialog.as_ref().is_none());
         app.show_dialog(area, 1, Vec::new());
         assert_eq!(asking(&app), None);
-        assert_eq!(first.sent(), Vec::new(), "no answer on a reconnect");
-        assert_eq!(second.sent(), Vec::new(), "no answer on a reconnect");
-        assert_eq!(app.take_sent(), Vec::new(), "nor to the new server");
+        // Each new connection's frames send its first focus, prefs and pace:
+        // no consent answer is among them.
+        let answers = |sent: Vec<ClientMsg>| -> Vec<ClientMsg> {
+            sent.into_iter()
+                .filter(|m| matches!(m, ClientMsg::Consent { .. }))
+                .collect()
+        };
+        assert_eq!(answers(first.sent()), [], "no answer on a reconnect");
+        assert_eq!(answers(second.sent()), [], "no answer on a reconnect");
+        assert_eq!(answers(app.take_sent()), [], "nor to the new server");
     }
 
     #[test]
@@ -2517,6 +2531,7 @@ mod tests {
             } else {
                 ClientApp::for_test_connecting()
             };
+            app.settle();
             app.deliver(consent_request("claude-code"));
             assert_eq!(asking(&app), Some("claude-code"));
             app
@@ -2539,7 +2554,11 @@ mod tests {
         // Answered, then the window: the answer only.
         let mut app = open(true);
         app.show_dialog(super::super::test_support::AREA, 3, Vec::new());
-        app.show_dialog(super::super::test_support::AREA, 1, press(Key::Escape));
+        app.show_dialog(
+            super::super::test_support::AREA,
+            1,
+            vec![press(Key::Escape)],
+        );
         app.on_exit();
         assert_eq!(
             app.take_sent(),

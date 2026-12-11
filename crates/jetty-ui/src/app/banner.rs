@@ -287,7 +287,7 @@ mod tests {
     #[test]
     fn later_closes_a_refused_window() {
         let mut app = ClientApp::for_test();
-        let out = app.frame_in(
+        let out = app.pass_in(
             super::super::test_support::AREA,
             1.0,
             Vec::new(),

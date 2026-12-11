@@ -9,7 +9,8 @@ use super::*;
 use crate::chords::{chord_keys, chord_label};
 use crate::chrome::ChromeColors;
 use crate::command::{Command, CommandId, PanelItem, SwitcherEntry, WindowFacts, WorkspaceChoice};
-use crate::test_frame::{Drawn, HeadlessUi, click_at};
+use crate::test_events::click_at;
+use crate::test_frame::{Drawn, HeadlessUi};
 use egui::{Color32, Ui};
 use jetty_config::{
     Action, Chord, Profile, TabPosition, TabStyle, WindowMode, default_bindings, default_profiles,

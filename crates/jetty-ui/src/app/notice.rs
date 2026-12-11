@@ -75,7 +75,7 @@ mod tests {
     use egui::Rect;
     use jetty_protocol::SplitDir;
 
-    use super::super::test_support::{AREA, split, term, term_view};
+    use super::super::test_support::{AREA, FrameIn, split, term, term_view};
     use super::*;
 
     /// A laid-out two-pane app.
@@ -87,15 +87,11 @@ mod tests {
         app
     }
 
-    /// The space `chrome` leaves for the panes in one frame.
+    /// The space `chrome` leaves for the panes in one window frame: the area
+    /// the frame laid the panes out in.
     fn left_by_chrome(app: &mut ClientApp, time: f64) -> Rect {
-        let mut left = Rect::NOTHING;
-        app.frame_in(AREA, time, Vec::new(), |app, ui| {
-            app.chrome(ui);
-            left = ui.available_rect_before_wrap();
-            app.draw_notice(ui);
-        });
-        left
+        app.frame(FrameIn::idle().at(time));
+        app.mirror.area()
     }
 
     #[test]
@@ -117,7 +113,7 @@ mod tests {
         a.show_notice("x");
         let mut rect = None;
         for t in [1.0, 2.0] {
-            a.frame_in(AREA, t, Vec::new(), |app, ui| rect = app.draw_notice(ui));
+            a.pass_in(AREA, t, Vec::new(), |app, ui| rect = app.draw_notice(ui));
         }
         let rect = rect.expect("the notice is drawn");
         let at = rect.center();
@@ -154,7 +150,7 @@ mod tests {
         let mut a = app();
         a.notice = startup_notice(&two);
         let mut drawn = None;
-        a.frame_in(AREA, 1.0, Vec::new(), |app, ui| drawn = app.draw_notice(ui));
+        a.pass_in(AREA, 1.0, Vec::new(), |app, ui| drawn = app.draw_notice(ui));
         assert!(drawn.is_some(), "the first frame draws it");
     }
 
@@ -166,7 +162,7 @@ mod tests {
             .checked_sub(NOTICE_TIME)
             .expect("an old instant");
         let mut drawn = Some(Rect::NOTHING);
-        a.frame_in(AREA, 1.0, Vec::new(), |app, ui| drawn = app.draw_notice(ui));
+        a.pass_in(AREA, 1.0, Vec::new(), |app, ui| drawn = app.draw_notice(ui));
         assert_eq!(drawn, None);
         assert!(a.notice.is_none());
     }

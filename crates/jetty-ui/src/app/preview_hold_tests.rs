@@ -1,5 +1,5 @@
 //! The Overview preview's hold on its terminal's size, through the real
-//! `ClientApp` and its frame order (see `test_support::window_frame`): the
+//! `ClientApp` and its frames (see `test_support`'s `frame`): the
 //! preview resizes the terminal to its fit while it has the keyboard, the
 //! pane pass leaves a held terminal alone, and every end of the hold gives
 //! the terminal its pane's size back (or tells the server, for a terminal
@@ -15,7 +15,7 @@ use jetty_protocol::{
 use super::ClientApp;
 use super::empty_window::EmptyWindow;
 use super::overview_tests::{jetty_view, overview_term, with_overview};
-use super::test_support::{AREA, CELL_PX, split, term};
+use super::test_support::{AREA, CELL_PX, FrameIn, split, term};
 use crate::overview::{Focus, GroupBy, Row};
 
 /// The grid size a rect of points holds (one pixel per point in tests).
@@ -30,7 +30,7 @@ fn dims(r: Rect) -> (u16, u16) {
 }
 
 /// `t`'s pane grid size.
-fn pane_size(app: &ClientApp, t: TerminalId) -> (u16, u16) {
+pub(super) fn pane_size(app: &ClientApp, t: TerminalId) -> (u16, u16) {
     dims(app.pane_rects(t).0)
 }
 
@@ -44,7 +44,7 @@ fn fit_in(app: &ClientApp, screen: Rect) -> (u16, u16) {
     dims(app.overview_layout(screen, screen).expect("open").1)
 }
 
-fn resize(t: TerminalId, (cols, rows): (u16, u16)) -> ClientMsg {
+pub(super) fn resize(t: TerminalId, (cols, rows): (u16, u16)) -> ClientMsg {
     ClientMsg::Resize {
         term: t,
         cols,
@@ -53,7 +53,7 @@ fn resize(t: TerminalId, (cols, rows): (u16, u16)) -> ClientMsg {
 }
 
 /// The sent messages about terminal sizes: resizes and releases.
-fn size_msgs(sent: Vec<ClientMsg>) -> Vec<ClientMsg> {
+pub(super) fn size_msgs(sent: Vec<ClientMsg>) -> Vec<ClientMsg> {
     sent.into_iter()
         .filter(|m| {
             matches!(
@@ -94,33 +94,27 @@ fn select_term(app: &mut ClientApp, t: TerminalId) {
     assert_eq!(ov.preview, Some(t));
 }
 
-fn set_focus(app: &mut ClientApp, focus: Focus) {
+pub(super) fn set_focus(app: &mut ClientApp, focus: Focus) {
     app.overview.as_mut().expect("open").focus = focus;
 }
 
 /// [`with_overview`] (terminals 1 and 2, the Overview open previewing 1)
-/// after one window frame, so the pane pass has sent both panes' sizes.
+/// after one more window frame. `with_overview`'s frames ran the pane pass,
+/// which sent both panes' sizes, so this one sends none.
 fn with_preview() -> ClientApp {
     let mut app = with_overview();
     select_term(&mut app, term(1));
-    app.window_frame();
-    let sent = size_msgs(app.take_sent());
-    assert_eq!(
-        sent,
-        vec![
-            resize(term(1), pane_size(&app, term(1))),
-            resize(term(2), pane_size(&app, term(2)))
-        ]
-    );
+    app.frame(FrameIn::idle().after(0.1));
+    assert_eq!(size_msgs(app.take_sent()), vec![]);
     app
 }
 
 /// [`with_preview`] with the keyboard in the preview for one frame: the
 /// preview holds terminal 1.
-fn held() -> ClientApp {
+pub(super) fn held() -> ClientApp {
     let mut app = with_preview();
     set_focus(&mut app, Focus::Preview);
-    app.window_frame();
+    app.frame(FrameIn::idle().after(0.1));
     app.take_sent();
     assert!(app.preview_hold.is_some(), "the preview holds terminal 1");
     app
@@ -134,21 +128,32 @@ fn focusing_the_preview_resizes_to_its_fit() {
     assert!(fit.0 < pane.0, "fit {fit:?}, pane {pane:?}");
 
     set_focus(&mut app, Focus::Preview);
-    app.window_frame();
-    assert_eq!(app.take_sent(), vec![resize(term(1), fit)]);
+    app.frame(FrameIn::idle().after(0.1));
+    // The frame also reports terminal 1 gaining the keyboard.
+    assert_eq!(size_msgs(app.take_sent()), vec![resize(term(1), fit)]);
     assert_eq!(app.preview_hold, Some((term(1), fit)));
 }
 
 #[test]
 fn the_pane_pass_leaves_a_held_terminal_alone() {
     let mut app = held();
-    // The panes change size under the Overview: terminal 2's goes out,
-    // terminal 1 keeps the preview's.
-    app.layout_geometry(Rect::from_min_max(pos2(0.0, 0.0), pos2(1000.0, 700.0)));
-    let two = pane_size(&app, term(2));
+    // The panes change size under the Overview (the split moves): terminal
+    // 2's goes out, terminal 1 keeps the preview's.
+    let mut ws = split(SplitDir::Right, term(1), term(2));
+    ws.tabs[0].layout.nodes = [
+        LayoutNode::Split {
+            dir: SplitDir::Right,
+            ratio: 0.3,
+        },
+        LayoutNode::Leaf(term(1)),
+        LayoutNode::Leaf(term(2)),
+    ]
+    .into();
+    app.show(ws);
     for _ in 0..2 {
-        app.window_frame();
+        app.frame(FrameIn::idle().after(0.1));
     }
+    let two = pane_size(&app, term(2));
     assert_eq!(size_msgs(app.take_sent()), vec![resize(term(2), two)]);
 }
 
@@ -156,7 +161,7 @@ fn the_pane_pass_leaves_a_held_terminal_alone() {
 fn leaving_the_preview_restores_the_pane_size() {
     let mut app = held();
     set_focus(&mut app, Focus::List);
-    app.window_frame();
+    app.frame(FrameIn::idle().after(0.1));
     let pane = pane_size(&app, term(1));
     assert_eq!(size_msgs(app.take_sent()), vec![resize(term(1), pane)]);
     assert_eq!(app.preview_hold, None);
@@ -166,7 +171,7 @@ fn leaving_the_preview_restores_the_pane_size() {
 fn closing_the_overview_restores_the_pane_size() {
     let mut app = held();
     app.close_overview();
-    app.window_frame();
+    app.frame(FrameIn::idle().after(0.1));
     let pane = pane_size(&app, term(1));
     assert_eq!(size_msgs(app.take_sent()), vec![resize(term(1), pane)]);
     assert_eq!(app.preview_hold, None);
@@ -183,14 +188,14 @@ fn releasing_another_windows_terminal_sends_release() {
     app.overview_view(view);
     app.refresh_overview();
     select_term(&mut app, term(9));
-    app.window_frame();
+    app.frame(FrameIn::idle().after(0.1));
     app.take_sent();
     let fit = preview_fit(&app);
 
     set_focus(&mut app, Focus::Preview);
-    app.window_frame();
+    app.frame(FrameIn::idle().after(0.1));
     set_focus(&mut app, Focus::List);
-    app.window_frame();
+    app.frame(FrameIn::idle().after(0.1));
     assert_eq!(
         size_msgs(app.take_sent()),
         vec![
@@ -206,8 +211,8 @@ fn size_released_resends_the_pane_size() {
     let mut app = with_preview();
     app.inbox.push(ServerMsg::SizeReleased { term: term(1) });
     app.drain();
-    app.window_frame();
-    app.window_frame();
+    app.frame(FrameIn::idle().after(0.1));
+    app.frame(FrameIn::idle().after(0.1));
     let pane = pane_size(&app, term(1));
     assert_eq!(size_msgs(app.take_sent()), vec![resize(term(1), pane)]);
 }
@@ -222,7 +227,7 @@ fn reconnect_forgets_the_hold() {
     assert_eq!(old.sent(), [], "nothing to the old server");
 
     app.show(split(SplitDir::Right, term(1), term(2)));
-    app.window_frame();
+    app.frame(FrameIn::idle().after(0.1));
     assert_eq!(
         size_msgs(app.take_sent()),
         vec![
@@ -244,12 +249,16 @@ fn an_overview_window_holds_and_releases_on_close() {
     app.overview_view(view);
     app.refresh_overview();
     select_term(&mut app, term(9));
-    app.window_frame();
+    app.frame(FrameIn::idle().after(0.1));
     app.take_sent();
-    let fit = preview_fit(&app);
+    // With no workspace the overlay lies in the panes' area, under the
+    // menu bar: the area the frame laid out.
+    let area = app.mirror.area();
+    assert!(area.top() > AREA.top(), "under the menu bar: {area:?}");
+    let fit = dims(app.overview_layout(AREA, area).expect("open").1);
 
     set_focus(&mut app, Focus::Preview);
-    app.window_frame();
+    app.frame(FrameIn::idle().after(0.1));
     assert_eq!(size_msgs(app.take_sent()), vec![resize(term(9), fit)]);
     // Closing the overlay closes this window.
     app.close_overlay(false);
@@ -266,8 +275,16 @@ fn a_new_fit_during_the_hold_is_sent() {
     let smaller = Rect::from_min_max(pos2(0.0, 0.0), pos2(1000.0, 700.0));
     let fit = fit_in(&app, smaller);
     assert_ne!(fit, preview_fit(&app));
-    app.window_frame_in(smaller);
-    assert_eq!(size_msgs(app.take_sent()), vec![resize(term(1), fit)]);
+    app.frame(FrameIn::idle().after(0.1).screen(smaller));
+    // The panes are laid out in the smaller window too: terminal 2's new
+    // size goes out after the held terminal's fit.
+    assert_eq!(
+        size_msgs(app.take_sent()),
+        vec![
+            resize(term(1), fit),
+            resize(term(2), pane_size(&app, term(2)))
+        ]
+    );
     assert_eq!(app.preview_hold, Some((term(1), fit)));
 }
 
@@ -281,9 +298,9 @@ fn moving_the_selection_ends_the_old_hold_before_the_new_one() {
     app.overview_view(view);
     app.refresh_overview();
     select_term(&mut app, term(9));
-    app.window_frame();
+    app.frame(FrameIn::idle().after(0.1));
     set_focus(&mut app, Focus::Preview);
-    app.window_frame();
+    app.frame(FrameIn::idle().after(0.1));
     let fit = preview_fit(&app);
     assert_eq!(size_msgs(app.take_sent()), vec![resize(term(9), fit)]);
 
@@ -291,7 +308,7 @@ fn moving_the_selection_ends_the_old_hold_before_the_new_one() {
     // released before 1 takes the preview's size.
     select_term(&mut app, term(1));
     set_focus(&mut app, Focus::Preview);
-    app.window_frame();
+    app.frame(FrameIn::idle().after(0.1));
     assert_eq!(
         size_msgs(app.take_sent()),
         vec![
@@ -304,7 +321,7 @@ fn moving_the_selection_ends_the_old_hold_before_the_new_one() {
     // new hold's resize in the same frame).
     select_term(&mut app, term(9));
     set_focus(&mut app, Focus::Preview);
-    app.window_frame();
+    app.frame(FrameIn::idle().after(0.1));
     assert_eq!(
         size_msgs(app.take_sent()),
         vec![
@@ -322,8 +339,8 @@ fn size_released_during_this_windows_hold_resends_the_fit() {
     let fit = preview_fit(&app);
     app.inbox.push(ServerMsg::SizeReleased { term: term(1) });
     app.drain();
-    app.window_frame();
-    app.window_frame();
+    app.frame(FrameIn::idle().after(0.1));
+    app.frame(FrameIn::idle().after(0.1));
     assert_eq!(size_msgs(app.take_sent()), vec![resize(term(1), fit)]);
     assert_eq!(app.preview_hold, Some((term(1), fit)));
 }
@@ -341,11 +358,11 @@ fn with_hidden_tab() -> (ClientApp, (u16, u16)) {
     ws.tabs.try_push(tab).expect("within the cap");
     ws.active_tab = 1;
     app.show(ws.clone());
-    app.window_frame();
+    app.frame(FrameIn::idle().after(0.1));
     let three = pane_size(&app, term(3));
     ws.active_tab = 0;
     app.show(ws);
-    app.window_frame();
+    app.frame(FrameIn::idle().after(0.1));
     app.take_sent();
 
     app.open_overview(OverviewRequest::Show);
@@ -360,7 +377,7 @@ fn with_hidden_tab() -> (ClientApp, (u16, u16)) {
     app.overview_view(view);
     app.refresh_overview();
     select_term(&mut app, term(3));
-    app.window_frame();
+    app.frame(FrameIn::idle().after(0.1));
     app.take_sent();
     (app, three)
 }
@@ -369,13 +386,13 @@ fn with_hidden_tab() -> (ClientApp, (u16, u16)) {
 fn a_hidden_tabs_terminal_gets_its_last_size_back() {
     let (mut app, three) = with_hidden_tab();
     set_focus(&mut app, Focus::Preview);
-    app.window_frame();
+    app.frame(FrameIn::idle().after(0.1));
     let fit = preview_fit(&app);
     assert_eq!(size_msgs(app.take_sent()), vec![resize(term(3), fit)]);
 
     set_focus(&mut app, Focus::List);
-    app.window_frame();
-    app.window_frame();
+    app.frame(FrameIn::idle().after(0.1));
+    app.frame(FrameIn::idle().after(0.1));
     assert_eq!(size_msgs(app.take_sent()), vec![resize(term(3), three)]);
 }
 
@@ -384,7 +401,7 @@ fn size_released_resends_a_hidden_tabs_last_size() {
     let (mut app, three) = with_hidden_tab();
     app.inbox.push(ServerMsg::SizeReleased { term: term(3) });
     app.drain();
-    app.window_frame();
-    app.window_frame();
+    app.frame(FrameIn::idle().after(0.1));
+    app.frame(FrameIn::idle().after(0.1));
     assert_eq!(size_msgs(app.take_sent()), vec![resize(term(3), three)]);
 }

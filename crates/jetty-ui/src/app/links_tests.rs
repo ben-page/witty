@@ -395,7 +395,7 @@ fn the_pill_shows_only_while_armed() {
     hovering_url(&mut app, 3, 2, 2, 10);
     let mut drawn = Some(Rect::NOTHING);
     let t = next(&app);
-    app.frame_in(AREA, t, Vec::new(), |app, ui| {
+    app.pass_in(AREA, t, Vec::new(), |app, ui| {
         drawn = app.draw_link_pill(ui);
     });
     assert_eq!(drawn, None, "plain hover only underlines");
@@ -418,7 +418,7 @@ fn armed_pill(col: u16, row: impl FnOnce(u16) -> u16) -> (Rect, Rect) {
     let mut rect = None;
     for _ in 0..3 {
         let t = next(&app);
-        app.frame_in(AREA, t, Vec::new(), |app, ui| rect = app.draw_link_pill(ui));
+        app.pass_in(AREA, t, Vec::new(), |app, ui| rect = app.draw_link_pill(ui));
     }
     (rect.expect("the pill is drawn"), cell_rect(&app, col, row))
 }

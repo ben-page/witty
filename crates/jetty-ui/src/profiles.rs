@@ -612,10 +612,9 @@ mod tests {
         // list's profile rows among them) use the proportional family; the
         // New button's "▾" is checked with the chrome's other glyphs in
         // `chrome`'s tests.
-        let ctx = egui::Context::default();
-        ctx.set_fonts(crate::chrome::fonts());
-        let mut out = ctx.run_ui(egui::RawInput::default(), |_| {});
-        out.textures_delta.clear();
+        let mut h = crate::test_frame::HeadlessUi::unstyled(egui::Vec2::splat(100.0));
+        h.frame(Vec::new(), |_| {});
+        let ctx = &h.ctx;
         let proportional = egui::FontId::proportional(14.0);
         for p in default_profiles() {
             let icon = p.icon.unwrap_or_default();

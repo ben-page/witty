@@ -7,7 +7,8 @@ use super::tree::{Entry, EntryKind, TOP_MENUS};
 use super::*;
 use crate::chrome::ChromeColors;
 use crate::command::{Command, SwitcherEntry, WindowFacts};
-use crate::test_frame::{Drawn, HeadlessUi, click_at};
+use crate::test_events::click_at;
+use crate::test_frame::{Drawn, HeadlessUi};
 use egui::{Event, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, Rect, Ui, Vec2};
 use jetty_protocol::{TabId, TabView, WorkspaceId};
 

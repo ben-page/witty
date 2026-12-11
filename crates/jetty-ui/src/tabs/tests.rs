@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_frame::HeadlessUi;
 use jetty_protocol::StatusView;
 
 #[test]
@@ -55,12 +56,11 @@ fn the_close_button_shares_the_marker_slot() {
 /// A bar drawn in real frames (Inter installed) in a window (600 × 400
 /// unless set), with what the tests look at.
 struct Bar {
-    ctx: egui::Context,
+    /// The frames' context and the window's size, in points.
+    ui: HeadlessUi,
     cache: TabBarCache,
     style: TabStyle,
     decos: Vec<TabDeco>,
-    /// The window's size, in points.
-    window: egui::Vec2,
     /// The active tab of every [`Bar::step`] frame.
     active: usize,
     /// Where each tab was drawn in the last frame, in index order.
@@ -90,15 +90,13 @@ const STEP: f64 = 1.0 / 60.0;
 
 impl Bar {
     fn new(style: TabStyle, decos: &[TabDeco]) -> Self {
-        let ctx = egui::Context::default();
-        ctx.set_fonts(chrome::fonts());
-        ctx.enable_accesskit();
+        let ui = HeadlessUi::unstyled(vec2(600.0, 400.0));
+        ui.ctx.enable_accesskit();
         Self {
-            ctx,
+            ui,
             cache: TabBarCache::default(),
             style,
             decos: decos.to_vec(),
-            window: vec2(600.0, 400.0),
             active: 0,
             rects: Vec::new(),
             shapes: Vec::new(),
@@ -127,48 +125,27 @@ impl Bar {
             ..facts
         };
         let mut picked = None;
-        let mut out = self.ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), self.window)),
-                time: Some(f.time),
-                events: f.events,
-                ..Default::default()
-            },
-            |ui| {
-                let model = TabBarModel {
-                    tabs: f.tabs,
-                    decos: &self.decos,
-                    active: f.active,
-                    style: self.style,
-                    max_height: self.window.y / 3.0,
-                    profiles: &[],
-                    shortcuts: &shortcuts,
-                    facts,
-                    tab_facts: &tab_facts,
-                    terminals: &terminals,
-                    colors: &colors,
-                };
-                picked = tab_bar(ui, &model, &mut self.cache, &mut self.rects).picked;
-            },
-        );
-        out.textures_delta.clear();
-        self.shapes = out.shapes;
-        self.labels.clear();
-        for (_, node) in out
-            .platform_output
-            .accesskit_update
-            .iter()
-            .flat_map(|u| &u.nodes)
-        {
-            if let (Some(label), Some(b)) = (node.label(), node.bounds()) {
-                #[allow(clippy::cast_possible_truncation)] // test: points fit an f32
-                let rect = Rect::from_min_max(
-                    pos2(b.x0 as f32, b.y0 as f32),
-                    pos2(b.x1 as f32, b.y1 as f32),
-                );
-                self.labels.push((label.to_owned(), rect));
-            }
-        }
+        let max_height = self.ui.screen.y / 3.0;
+        let (decos, style, cache, rects) =
+            (&self.decos, self.style, &mut self.cache, &mut self.rects);
+        let drawn = self.ui.frame_at(f.time, f.events, |ui| {
+            let model = TabBarModel {
+                tabs: f.tabs,
+                decos,
+                active: f.active,
+                style,
+                max_height,
+                profiles: &[],
+                shortcuts: &shortcuts,
+                facts,
+                tab_facts: &tab_facts,
+                terminals: &terminals,
+                colors: &colors,
+            };
+            picked = tab_bar(ui, &model, cache, rects).picked;
+        });
+        self.shapes = drawn.shapes;
+        self.labels = drawn.labels;
         self.time = f.time;
         picked
     }
@@ -233,7 +210,7 @@ impl Bar {
 
     /// The rects the last frame outlined in the selection colour.
     fn selection_outlines(&self) -> Vec<Rect> {
-        let color = self.ctx.global_style().visuals.selection.stroke.color;
+        let color = self.ui.ctx.global_style().visuals.selection.stroke.color;
         self.shapes
             .iter()
             .filter_map(|cs| match &cs.shape {
@@ -268,7 +245,7 @@ impl Bar {
 
     /// The width of `text` in `font`, measured as the bar measures.
     fn width(&self, text: &str, font: FontId) -> f32 {
-        self.ctx.fonts_mut(|f| {
+        self.ui.ctx.fonts_mut(|f| {
             f.layout_no_wrap(text.to_owned(), font, Color32::WHITE)
                 .size()
                 .x
@@ -298,7 +275,7 @@ fn draw_bar(active: usize, status: Option<StatusView>, decos: &[TabDeco]) -> Bar
         all[3].status = s;
     }
     let mut bar = Bar::new(TabStyle::Wrap, decos);
-    bar.window = vec2(600.0, 1600.0);
+    bar.ui.screen = vec2(600.0, 1600.0);
     for _ in 0..2 {
         // The first frame installs the fonts.
         bar.frame(BarFrame {
@@ -360,7 +337,7 @@ fn start_drag(
 
 /// The tab the drag-and-drop payload names, if a tab is being dragged.
 fn dragged(bar: &Bar) -> Option<TabId> {
-    egui::DragAndDrop::payload::<TabDrag>(&bar.ctx).map(|d| d.tab)
+    egui::DragAndDrop::payload::<TabDrag>(&bar.ui.ctx).map(|d| d.tab)
 }
 
 /// Clicks the primary button at `at`, after moving there; returns what
@@ -798,7 +775,7 @@ fn over_the_empty_space_the_slot_opens_at_the_end_and_the_space_is_outlined() {
             "{style:?}: {space:?} after the slot"
         );
         assert!(
-            space.right() <= bar.window.x,
+            space.right() <= bar.ui.screen.x,
             "{style:?}: {space:?} in the window"
         );
         assert_eq!(
@@ -1074,7 +1051,7 @@ fn a_tab_menu_whose_tab_closes_closes() {
     closed.remove(3);
     picked.push(bar.step(&closed, Vec::new()));
     picked.push(bar.step(&closed, Vec::new()));
-    assert!(!egui::Popup::is_any_open(&bar.ctx), "the menu closed");
+    assert!(!egui::Popup::is_any_open(&bar.ui.ctx), "the menu closed");
     assert_eq!(bar.text_rect("Close"), None, "no menu is drawn");
     assert_eq!(commands(picked), Vec::<Command>::new());
 }
@@ -1238,7 +1215,7 @@ fn shown_before_new(bar: &Bar, i: usize) -> bool {
     tab.is_positive()
         && tab.width() >= bar.cache.widths[i] - GAP - 0.5
         && tab.left() >= 0.0
-        && tab.right() <= new.left().min(bar.window.x)
+        && tab.right() <= new.left().min(bar.ui.screen.x)
 }
 
 /// A mouse wheel turn that moves the content by `delta` points.
@@ -1265,7 +1242,7 @@ fn scroll_style_shows_the_active_tab_and_the_new_button() {
     );
     let new = bar.text_rect("+ New").expect("\"+ New\" is drawn");
     assert!(
-        new.right() <= bar.window.x,
+        new.right() <= bar.ui.screen.x,
         "\"+ New\" is in the window: {new:?}"
     );
 
@@ -1282,7 +1259,7 @@ fn scroll_style_shows_the_active_tab_and_the_new_button() {
     assert!(shown_before_new(&bar, 0), "scrolled back to the first tab");
     let new = bar.text_rect("+ New").expect("\"+ New\" is drawn");
     assert!(
-        new.right() <= bar.window.x,
+        new.right() <= bar.ui.screen.x,
         "\"+ New\" is in the window at the first tabs: {new:?}"
     );
     assert!(
@@ -1301,7 +1278,10 @@ fn scroll_style_shows_the_active_tab_and_the_new_button() {
         bar.rects[39]
     );
     let new = bar.text_rect("+ New").expect("\"+ New\" is drawn");
-    assert!(new.right() <= bar.window.x, "\"+ New\" stays in the window");
+    assert!(
+        new.right() <= bar.ui.screen.x,
+        "\"+ New\" stays in the window"
+    );
 }
 
 #[test]
@@ -1322,7 +1302,7 @@ fn a_drop_on_the_new_button_lands_beside_a_tab_in_view() {
         "tabs are scrolled out of sight: tab {seen} is the last in view"
     );
     // The right end of the button, over tabs hidden behind it.
-    let at = pos2(bar.window.x - 2.0, new.center().y);
+    let at = pos2(bar.ui.screen.x - 2.0, new.center().y);
     let moved = drop_at(&mut bar, &all, 1, at);
     assert_eq!(
         moved,
@@ -1339,7 +1319,7 @@ fn wrap_style_puts_the_new_buttons_after_the_last_tab() {
     let mut bar = Bar::new(TabStyle::Wrap, &[]);
     // Narrow enough that the first row holds one tab more at the bar's
     // full width than it would beside the buttons.
-    bar.window = vec2(540.0, 400.0);
+    bar.ui.screen = vec2(540.0, 400.0);
     settle(&mut bar, &all);
     let rows = bar.rows();
     assert_eq!(rows.len(), 2, "two rows: {rows:?}");
@@ -1347,15 +1327,15 @@ fn wrap_style_puts_the_new_buttons_after_the_last_tab() {
     let sum = |row: &[usize]| row.iter().map(|&i| w[i]).sum::<f32>();
     let next = w[rows[1][0]];
     assert!(
-        sum(&rows[0]) + next > bar.window.x,
+        sum(&rows[0]) + next > bar.ui.screen.x,
         "the first row takes the bar's full width: {rows:?}"
     );
     assert!(
-        sum(&rows[0]) > bar.window.x - PINNED_W,
+        sum(&rows[0]) > bar.ui.screen.x - PINNED_W,
         "the first row reaches under the buttons' column, for this to mean anything"
     );
     assert!(
-        sum(&rows[1]) <= bar.window.x - PINNED_W,
+        sum(&rows[1]) <= bar.ui.screen.x - PINNED_W,
         "the bottom row leaves room"
     );
     let plus = bar.labeled("New tab").expect("the + button is named");
@@ -1377,7 +1357,7 @@ fn wrap_style_puts_the_new_buttons_after_the_last_tab() {
         "+ follows the last tab: {plus:?} after {bottom:?}"
     );
     assert!(
-        list.right() < bar.window.x - 10.0,
+        list.right() < bar.ui.screen.x - 10.0,
         "not at the bar's right end: {list:?}"
     );
     // The + is drawn as two strokes, inside the button.
@@ -1412,7 +1392,7 @@ fn a_wrap_style_drag_moves_the_new_buttons_to_the_right_end() {
     let mut bar = bar_of(&all);
     let rest = bar.labeled("New tab").expect("the + button is named");
     assert!(
-        rest.right() < bar.window.x - PINNED_W,
+        rest.right() < bar.ui.screen.x - PINNED_W,
         "+ follows the tabs at rest: {rest:?}"
     );
     let at = front(bar.rects[0]);
@@ -1421,7 +1401,7 @@ fn a_wrap_style_drag_moves_the_new_buttons_to_the_right_end() {
         .labeled("New tab from a profile")
         .expect("the ▾ button is named");
     assert!(
-        (list.right() - bar.window.x).abs() < 0.5,
+        (list.right() - bar.ui.screen.x).abs() < 0.5,
         "right-aligned while dragging: {list:?}"
     );
     picked.extend(release(&mut bar, &all, at));
@@ -1445,9 +1425,9 @@ fn scrolled_wrap_rows_keep_the_new_buttons_in_view() {
     let all = numbered(40);
     let mut bar = Bar::new(TabStyle::Wrap, &[]);
     settle(&mut bar, &all);
-    let max_height = bar.window.y / 3.0;
+    let max_height = bar.ui.screen.y / 3.0;
     // The rows' most height, with half a point for rounding.
-    let area = Rect::from_min_max(pos2(0.0, 0.0), pos2(bar.window.x, max_height)).expand(0.5);
+    let area = Rect::from_min_max(pos2(0.0, 0.0), pos2(bar.ui.screen.x, max_height)).expand(0.5);
     assert!(
         !bar.rects[39].is_positive(),
         "the rows scroll, for this to mean anything"
@@ -1620,8 +1600,8 @@ fn long_titles_are_cut_and_empty_ones_named() {
 /// [`TITLE_MAX_W`] is set for), wide enough for any one tab, in Scroll style.
 fn chrome_bar() -> Bar {
     let mut bar = Bar::new(TabStyle::Scroll, &[]);
-    chrome::apply_style(&bar.ctx, &bar.colors);
-    bar.window = vec2(1600.0, 400.0);
+    chrome::apply_style(&bar.ui.ctx, &bar.colors);
+    bar.ui.screen = vec2(1600.0, 400.0);
     bar
 }
 

@@ -710,16 +710,6 @@ fn losing_focus_ends_a_thumb_drag() {
     assert!(sent.iter().any(|m| is_mouse_move(m, term(2))), "{sent:?}");
 }
 
-/// One frame holding a primary release.
-fn release_event(pos: egui::Pos2) -> egui::Event {
-    egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed: false,
-        modifiers: egui::Modifiers::NONE,
-    }
-}
-
 #[test]
 fn a_move_in_the_frame_of_the_release_still_drags_the_panel() {
     let mut app = stacked_with_panel();
@@ -727,7 +717,10 @@ fn a_move_in_the_frame_of_the_release_still_drags_the_panel() {
     app.press_at(e.center());
     app.move_to(pos2(650.0, e.center().y));
     let end = pos2(600.0, e.center().y);
-    app.feed(vec![egui::Event::PointerMoved(end), release_event(end)]);
+    app.feed(vec![
+        egui::Event::PointerMoved(end),
+        crate::test_events::primary(end, false),
+    ]);
     assert_eq!(
         app.take_saved(),
         vec![ClientApp::catalogue_edit(
@@ -744,7 +737,10 @@ fn a_move_in_the_frame_of_the_release_still_drags_the_separator() {
     app.press_at(g.center());
     app.move_to(g.center() + egui::vec2(0.0, 20.0));
     let end = g.center() + egui::vec2(0.0, 40.0);
-    app.feed(vec![egui::Event::PointerMoved(end), release_event(end)]);
+    app.feed(vec![
+        egui::Event::PointerMoved(end),
+        crate::test_events::primary(end, false),
+    ]);
     let sent = app.take_sent();
     let expected = crate::panes::drag_ratio(&app.mirror.separators()[0], (end.x, end.y));
     assert!(
@@ -764,7 +760,10 @@ fn a_move_in_the_frame_of_the_release_still_drags_the_thumb() {
     let end = t.center() - egui::vec2(0.0, 100.0);
     let target = drag_target(&app, term(1), end.y);
     assert!(target > 0, "{target}");
-    app.feed(vec![egui::Event::PointerMoved(end), release_event(end)]);
+    app.feed(vec![
+        egui::Event::PointerMoved(end),
+        crate::test_events::primary(end, false),
+    ]);
     assert_eq!(app.take_sent(), vec![scroll_to_offset(target)]);
 }
 
@@ -1414,13 +1413,8 @@ fn a_plain_drag_still_copies_a_stream() {
 /// A double click at `p` on terminal 1: two presses within the multi-click
 /// window, in one frame.
 fn double_click(app: &mut ClientApp, p: egui::Pos2) {
-    let press = |pressed| egui::Event::PointerButton {
-        pos: p,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
-    app.feed(vec![press(true), press(false), press(true)]);
+    use crate::test_events::primary;
+    app.feed(vec![primary(p, true), primary(p, false), primary(p, true)]);
 }
 
 #[test]
@@ -1466,7 +1460,7 @@ fn mouse_reports_carry_no_platform_bits() {
     tap.set_mods(Some(
         jetty_platform::KeyMods::SUPER.union(jetty_platform::KeyMods::NUM_LOCK),
     ));
-    app.key_frame(Vec::new());
+    app.frame(Vec::new());
     app.take_sent();
     let at = lane(&app, term(1)).center();
     app.feed(vec![egui::Event::PointerButton {

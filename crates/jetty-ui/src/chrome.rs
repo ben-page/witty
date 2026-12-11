@@ -782,10 +782,9 @@ mod tests {
 
     #[test]
     fn chrome_glyphs_render_with_jetty_fonts() {
-        let ctx = egui::Context::default();
-        ctx.set_fonts(fonts());
-        let mut out = ctx.run_ui(egui::RawInput::default(), |_| {});
-        out.textures_delta.clear();
+        let mut h = crate::test_frame::HeadlessUi::unstyled(egui::Vec2::splat(100.0));
+        h.frame(Vec::new(), |_| {});
+        let ctx = &h.ctx;
         let mut glyphs = vec!["▾".to_owned(), "×".to_owned(), "+ New".to_owned()];
         glyphs.extend(
             jetty_config::default_profiles()

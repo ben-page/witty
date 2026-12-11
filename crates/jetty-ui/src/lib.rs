@@ -80,6 +80,8 @@ pub mod tab_drag;
 pub mod tabs;
 pub mod term_view;
 #[cfg(test)]
+mod test_events;
+#[cfg(test)]
 mod test_frame;
 pub mod toast;
 mod window_settings;

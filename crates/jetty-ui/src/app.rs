@@ -61,6 +61,7 @@ mod drags;
 mod empty_window;
 #[cfg(test)]
 mod end_workspace_tests;
+mod frame;
 mod help;
 mod ime;
 #[cfg(test)]
@@ -99,6 +100,8 @@ mod session;
 #[cfg(test)]
 mod session_tests;
 mod settings_view;
+#[cfg(test)]
+mod tab_bar_tests;
 #[cfg(test)]
 mod tab_id_tests;
 #[cfg(test)]
@@ -1073,60 +1076,11 @@ impl eframe::App for ClientApp {
     }
 
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
-        self.pump_window_session(frame);
-        self.poll_link();
-        // Here rather than in `ui`: eframe calls only `logic` while the
-        // window is hidden, and the reader thread keeps delivering.
-        self.drain();
-        self.drain_link_worker();
-        self.carry_out_raise(frame);
-        self.frame_free_logic(ctx);
-        self.reveal_tokens(frame);
-        self.launch_windows(frame);
-        self.claim_dropped_tab();
-        self.sync_title();
-        if matches!(
-            self.conn_state(),
-            Some(ConnState::Closed | ConnState::HandedOff)
-        ) {
-            // The server closed this window on purpose (last terminal ended,
-            // or Quit and End Everything), or carried out this launch's
-            // request in another window: nothing to detach from.
-            self.detached = true;
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-        }
-        if self.quitting && self.conn_state() != Some(ConnState::Ready) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-        }
-        // Here rather than in `ui`: a hidden window closes too.
-        self.device_loss.close_if_lost(ctx);
-        if self.shot.plan.is_some() || self.shot.in_flight {
-            // A screenshot run must draw even if the window is not on screen
-            // (eframe skips the ui of hidden windows).
-            ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
-        }
-        self.close_session_if_closing(ctx, frame);
+        self.logic_frame(ctx, frame);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-        let frame_start = Instant::now();
-        if self.conn_state() == Some(ConnState::Ready) {
-            self.pace();
-        }
-        self.run_debug_actions();
-        self.handle_keys();
-        self.chrome(ui);
-        self.central(ui, frame);
-        self.dialogs();
-        self.report_terminal_focus();
-        self.draw_toast();
-        // A token for a reveal clicked or keyed in this frame is asked for now.
-        self.reveal_tokens(frame);
-        self.frame_done(frame_start);
-        self.maybe_screenshot();
-        if self.frame_trace.on() {
-            self.trace_frame_end();
-        }
+        self.ui_frame(ui, frame);
     }
 
     fn on_exit(&mut self) {

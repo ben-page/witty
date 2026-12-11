@@ -20,7 +20,7 @@ use jetty_render::ViewKey;
 
 use super::banner::BannerAction;
 use super::overview_tests::with_two_cards;
-use super::test_support::{AREA, split, term, term_view, with_scratch};
+use super::test_support::{AREA, FrameIn, split, term, term_view, with_scratch};
 use super::view::pane_lane;
 use super::{ClientApp, Link, session};
 use crate::command::Command;
@@ -59,7 +59,7 @@ fn acknowledged(sent: &[ClientMsg]) -> Vec<u64> {
 /// clipboard commands it gave egui.
 fn drain_frame(app: &mut ClientApp) -> Vec<OutputCommand> {
     let time = app.ctx.input(|i| i.time) + 1.0;
-    let out = app.frame_in(AREA, time, Vec::new(), |app, _| app.drain());
+    let out = app.pass_in(AREA, time, Vec::new(), |app, _| app.drain());
     out.platform_output.commands
 }
 
@@ -119,7 +119,7 @@ fn previewing_three() -> (ClientApp, Peer) {
     let peer = app.peer();
     let row = row_of(&app, term(3));
     app.overview.as_mut().expect("open").select(row);
-    app.overview_frame(&[], |_| {});
+    app.frame(FrameIn::new(vec![]).after(0.1));
     assert_eq!(
         app.overview.as_ref().and_then(OverviewState::streamed),
         Some(term(3))
@@ -154,7 +154,7 @@ fn an_update_for_a_terminal_not_in_view_is_acknowledged_and_dropped() {
         ("another row", |app| {
             let row = row_of(app, term(1));
             app.overview.as_mut().expect("open").select(row);
-            app.overview_frame(&[], |_| {});
+            app.frame(FrameIn::new(vec![]).after(0.1));
         }),
         ("closed", ClientApp::close_overview),
     ];
@@ -565,7 +565,7 @@ fn reconnect_with_a_held_press() -> Vec<String> {
 /// reconnect goes nowhere.
 fn reconnect_with_a_queued_paste() -> Vec<String> {
     let (mut app, peer) = reconnected_while(|app| app.run(Command::Paste(term(1))));
-    app.key_frame(vec![egui::Event::Paste("x".into())]);
+    app.frame(vec![egui::Event::Paste("x".into())]);
     let sent = peer.sent();
     let pasted = |m: &ClientMsg| matches!(m, ClientMsg::Paste { .. } | ClientMsg::PasteRaw { .. });
     if any_sent(&sent, pasted) || app.dialog.is_open() {
@@ -667,4 +667,83 @@ fn a_reconnect_ends_the_modes_tied_to_a_terminal_or_tab_and_keeps_menu_mode() {
         });
         assert_eq!(!matches!(app.mode, KeyMode::Normal), kept, "{mode}");
     }
+}
+
+/// `ws`'s first tab with terminal 1 left of terminal 2, terminal 1 taking
+/// `ratio` of the width.
+fn split_at(ratio: f32) -> jetty_protocol::WorkspaceView {
+    let mut ws = split(SplitDir::Right, term(1), term(2));
+    ws.tabs[0].layout.nodes = [
+        LayoutNode::Split {
+            dir: SplitDir::Right,
+            ratio,
+        },
+        LayoutNode::Leaf(term(1)),
+        LayoutNode::Leaf(term(2)),
+    ]
+    .into();
+    ws
+}
+
+#[test]
+fn a_frame_runs_the_windows_order() {
+    use super::preview_hold_tests::{held, pane_size, resize, set_focus, size_msgs};
+    use crate::overview::Focus;
+    use crate::test_events::{preedit, primary};
+
+    // The preview's hold before the pane pass: the hold ends in the frame
+    // the panes change size, and the released terminal gets its new pane
+    // size in that frame, with its neighbour's.
+    let mut app = held();
+    set_focus(&mut app, Focus::List);
+    app.show(split_at(0.7));
+    app.frame(FrameIn::idle().after(0.1));
+    assert_eq!(app.preview_hold, None);
+    assert_eq!(
+        size_msgs(app.take_sent()),
+        [
+            resize(term(1), pane_size(&app, term(1))),
+            resize(term(2), pane_size(&app, term(2)))
+        ],
+        "the hold's terminal is resized in the frame that ends the hold"
+    );
+
+    // Panels before pane widgets: where the scratch terminal covers terminal
+    // 1's activity panel, a click is the scratch terminal's, not the
+    // panel's close button under it.
+    app.close_overview();
+    app.show(with_scratch(split_at(0.7), term(9)));
+    app.add_term(term(9), term_view(80, 10, 0, 0));
+    app.open_panel(term(1));
+    app.scratch.focus = false;
+    let mut out = app.frame(FrameIn::idle());
+    for _ in 0..2 {
+        out = app.frame(FrameIn::idle().after(0.1));
+    }
+    let close = super::test_support::button(&out, "×");
+    let scratch = app.mirror.scratch_rect().expect("the scratch terminal");
+    assert!(scratch.contains_rect(close), "{close:?} under {scratch:?}");
+    let at = close.center();
+    app.frame(FrameIn::new(vec![egui::Event::PointerMoved(at), primary(at, true)]).after(0.1));
+    app.frame(FrameIn::new(vec![primary(at, false)]).after(0.1));
+    assert!(app.activity_panel_open(term(1)), "the panel under it stays");
+    assert!(app.scratch.focus, "the scratch terminal took the click");
+
+    // The input method after the geometry and the pointer: a preedit in the
+    // scratch terminal, then a frame that moves the split and clicks
+    // terminal 2 (below the scratch terminal, inside it before and after
+    // the move): the input method's rect is terminal 2's new grid.
+    app.frame(vec![preedit("ni")]);
+    app.show(with_scratch(split_at(0.5), term(9)));
+    let at = pos2(1100.0, 760.0);
+    let ime = app
+        .frame(vec![egui::Event::PointerMoved(at), primary(at, true)])
+        .platform_output
+        .ime
+        .expect("the input method runs");
+    let (grid2, _) = app.pane_rects(term(2));
+    assert!(grid2.contains(at));
+    assert_eq!(app.key_target(), Some(term(2)));
+    assert_eq!(ime.rect, grid2, "terminal 2's grid in this frame's layout");
+    assert!(grid2.contains_rect(ime.cursor_rect));
 }

@@ -754,13 +754,6 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
         assert_eq!(sent, started.take_sent());
     }
 
-    fn preedit(t: &str) -> egui::Event {
-        egui::Event::Ime(egui::ImeEvent::Preedit {
-            text: t.to_owned(),
-            active_range_chars: None,
-        })
-    }
-
     /// A mouse selection in terminal 1.
     fn a_selection() -> Selection {
         Selection::new(term(1), jetty_protocol::Pos::default())
@@ -809,8 +802,8 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
         // (Find from a menu while the bar is open on that terminal).
         let mut app = ClientApp::keyboard_on_1();
         app.open_search(term(1));
-        app.key_frame(Vec::new());
-        app.key_frame(vec![egui::Event::Text("ab".to_owned())]);
+        app.frame(Vec::new());
+        app.frame(vec![egui::Event::Text("ab".to_owned())]);
         app.open_search(term(1));
         assert_eq!(app.mode.search().map(|b| b.query.as_str()), Some("ab"));
         // On another terminal: a new bar.
@@ -819,19 +812,6 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
             app.mode.search().map(|b| (b.term, b.query.as_str())),
             Some((term(2), ""))
         );
-    }
-
-    /// A press and release of `key`.
-    fn tap(key: Key) -> Vec<egui::Event> {
-        [true, false]
-            .map(|pressed| egui::Event::Key {
-                key,
-                physical_key: Some(key),
-                pressed,
-                repeat: false,
-                modifiers: egui::Modifiers::NONE,
-            })
-            .to_vec()
     }
 
     #[test]
@@ -843,9 +823,9 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
         // The Overview owns the input; its routing gives menu mode the first
         // look at each event.
         assert_eq!(app.input_owner(), InputOwner::Overview);
-        let mut e = tap(Key::E);
+        let mut e = crate::test_events::tap(Key::E);
         e.insert(1, egui::Event::Text("e".to_owned()));
-        app.key_frame(e);
+        app.frame(e);
         assert_eq!(
             app.mode.menu().map(|m| &m.mode),
             Some(&MenuBarMode::Open(vec![1])),
@@ -853,12 +833,12 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
         );
         // Escape backs out of the menu, then leaves menu mode: the overlay
         // sees neither.
-        app.key_frame(tap(Key::Escape));
-        app.key_frame(tap(Key::Escape));
+        app.frame(crate::test_events::tap(Key::Escape));
+        app.frame(crate::test_events::tap(Key::Escape));
         assert!(app.mode.menu().is_none(), "menu mode left");
         assert!(app.overview.is_some(), "the overlay saw no Escape");
         // With menu mode off, Escape is the overlay's.
-        app.key_frame(tap(Key::Escape));
+        app.frame(crate::test_events::tap(Key::Escape));
         assert!(app.overview.is_none(), "Escape closes the overlay");
     }
 
@@ -882,9 +862,9 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
         for (n, typed) in [(1, "a"), (2, "b"), (1, "c")] {
             app.mirror.focus(term(n));
             app.open_search(term(n));
-            app.key_frame(Vec::new());
+            app.frame(Vec::new());
             app.take_sent();
-            app.key_frame(vec![egui::Event::Text(typed.to_owned())]);
+            app.frame(vec![egui::Event::Text(typed.to_owned())]);
             ids.push(first_search(&app.take_sent()));
         }
         assert!(ids[0] < ids[1] && ids[1] < ids[2], "{ids:?}");
@@ -892,16 +872,6 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
 
     /// Turns one input owner on.
     type TurnOn = fn(&mut ClientApp);
-
-    fn key_a(pressed: bool) -> egui::Event {
-        egui::Event::Key {
-            key: Key::A,
-            physical_key: Some(Key::A),
-            pressed,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }
-    }
 
     #[test]
     fn a_release_owed_to_a_terminal_reaches_it_under_a_mode_but_not_a_dialog_or_the_overview() {
@@ -926,7 +896,10 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
         ];
         for (why, turn_on, reaches) in owners {
             let mut app = ClientApp::keyboard_on_1();
-            app.key_frame(vec![key_a(true), egui::Event::Text("a".to_owned())]);
+            app.frame(vec![
+                crate::test_events::key_event(Key::A, true, false, egui::Modifiers::NONE),
+                egui::Event::Text("a".to_owned()),
+            ]);
             let pressed = app.take_sent();
             assert!(
                 pressed.iter().any(|m| matches!(
@@ -936,7 +909,12 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
                 "{why}: {pressed:?}"
             );
             turn_on(&mut app);
-            app.key_frame(vec![key_a(false)]);
+            app.frame(vec![crate::test_events::key_event(
+                Key::A,
+                false,
+                false,
+                egui::Modifiers::NONE,
+            )]);
             let released = app.take_sent().iter().any(|m| {
                 matches!(
                     m,
@@ -977,7 +955,7 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
             (
                 "preedit",
                 |a| {
-                    a.key_frame(vec![preedit("ni")]);
+                    a.frame(vec![crate::test_events::preedit("ni")]);
                     assert!(a.ime.showing());
                 },
                 InputOwner::Ime(term(1)),
@@ -1008,7 +986,7 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
         consent.adapter = WireText::cut("claude-code");
         app.deliver(jetty_protocol::ServerMsg::ConsentRequest(consent));
         assert_eq!(app.input_owner(), InputOwner::Dialog);
-        app.key_frame(Vec::new());
+        app.frame(Vec::new());
         assert!(matches!(app.mode, KeyMode::Normal), "select mode ends");
         assert!(app.selection.current().is_none());
 
@@ -1018,17 +996,21 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
         app.toggle_resize_mode();
         app.run(Command::OpenOverview);
         assert_eq!(app.input_owner(), InputOwner::Overview);
-        app.key_frame(Vec::new());
+        app.frame(Vec::new());
         assert!(matches!(app.mode, KeyMode::Normal), "resize mode ends");
 
         // A preedit showing when a menu click begins a mode (Edit ▸ Find runs
         // the command): the mode owns the keys at once, and the frame's
         // input-method pass ends the preedit.
         let mut app = ClientApp::keyboard_on_1();
-        app.key_frame(vec![preedit("ni")]);
+        app.frame(vec![crate::test_events::preedit("ni")]);
         app.run(Command::Find(term(1)));
         assert_eq!(app.input_owner(), InputOwner::Mode);
-        assert_eq!(app.key_frame(Vec::new()), None, "the input method is off");
+        assert_eq!(
+            app.frame(Vec::new()).platform_output.ime,
+            None,
+            "the input method is off"
+        );
         assert!(!app.ime.showing(), "the preedit ended");
         assert_eq!(app.input_owner(), InputOwner::Mode);
 
@@ -1045,7 +1027,7 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
             "a scratch terminal shown takes the keys"
         );
         assert_eq!(app.input_owner(), InputOwner::Terminal(term(99)));
-        app.key_frame(vec![preedit("ni")]);
+        app.frame(vec![crate::test_events::preedit("ni")]);
         assert_eq!(app.input_owner(), InputOwner::Ime(term(99)));
 
         // No workspace: nobody, under a mode or a dialog.

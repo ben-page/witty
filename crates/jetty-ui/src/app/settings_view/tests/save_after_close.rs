@@ -17,7 +17,7 @@ fn cancel_saving(app: &mut ClientApp) {
 
 /// Escape on the dialog whose own Save is pending: as Cancel.
 fn escape_saving(app: &mut ClientApp) {
-    app.show_dialog(big(), 4, press(Key::Escape));
+    app.show_dialog(big(), 4, vec![crate::test_events::press(Key::Escape)]);
     assert!(!app.dialog.is_open(), "Escape closes without asking");
 }
 

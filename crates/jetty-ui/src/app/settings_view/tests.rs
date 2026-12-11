@@ -214,12 +214,12 @@ fn a_reload_while_open_keeps_previewing_the_draft() {
 
 // Drawing the dialog.
 
-use egui::{Event, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Rect, Shape};
+use egui::{Event, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, Rect, Shape};
 use jetty_config::{Category, Kind, entries};
 
 use super::draw::{SIDEBAR_GAP, SIDEBAR_W, snap_float, snap_int};
 use crate::app::dialog_frame::PAD;
-use crate::app::test_support::{button, dialog_rect, shapes, shown, text, window};
+use crate::app::test_support::{FrameIn, button, dialog_rect, shapes, shown, text, window};
 use crate::settings_dialog::search::search;
 
 /// The window most tests show the dialog in: room for its full size.
@@ -300,16 +300,10 @@ fn pane_texts(app: &mut ClientApp, screen: Rect) -> Vec<String> {
 /// release a tenth of a second apart (`show_dialog`'s second between frames
 /// is too long for a click), then a frame to settle.
 fn click(app: &mut ClientApp, screen: Rect, pos: Pos2) {
-    let press = |pressed| Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    };
     app.show_dialog(screen, 1, vec![Event::PointerMoved(pos)]);
-    for events in [vec![press(true)], vec![press(false)]] {
-        let time = app.ctx.input(|i| i.time) + 0.1;
-        app.frame_in(screen, time, events, |app, _| app.dialogs());
+    for pressed in [true, false] {
+        let events = vec![crate::test_events::primary(pos, pressed)];
+        app.frame(FrameIn::new(events).after(0.1).screen(screen));
     }
     app.show_dialog(screen, 1, Vec::new());
 }
@@ -428,7 +422,7 @@ fn a_text_entry_edits_its_draft() {
     let out = app.show_dialog(big(), 8, Vec::new());
     let field = control(&out, "Word characters");
     click(&mut app, big(), field.center());
-    let mut typed = press(egui::Key::End);
+    let mut typed = vec![crate::test_events::press(egui::Key::End)];
     typed.push(Event::Text("!".to_owned()));
     app.show_dialog(big(), 2, typed);
     let want = format!("{}!", jetty_config::DEFAULT_WORD_CHARS);
@@ -548,7 +542,7 @@ fn an_edit_previews_and_discard_restores() {
     click(&mut app, big(), toggle.center());
     assert!(the_dialog(&mut app).draft.is_dirty());
     assert_eq!(app.settings.get().font.ligatures, !on, "previewed");
-    app.show_dialog(big(), 4, press(egui::Key::Escape));
+    app.show_dialog(big(), 4, vec![crate::test_events::press(egui::Key::Escape)]);
     assert!(app.dialog.is_open(), "Escape asks first");
     click_button(&mut app, "Discard");
     assert!(!app.dialog.is_open(), "Discard closes");
@@ -588,17 +582,6 @@ use jetty_config::{FileRead, SaveOutcome};
 use crate::settings_port::fake::TestPort;
 
 mod save_after_close;
-
-/// A key press of `key`.
-fn press(key: egui::Key) -> Vec<Event> {
-    vec![Event::Key {
-        key,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers: Modifiers::NONE,
-    }]
-}
 
 /// An app with the dialog open over a real writer on `dir`'s config file,
 /// holding `file` if any.
@@ -1067,7 +1050,7 @@ fn escape_with_changes_asks_and_keep_editing_returns() {
     let mut app = ClientApp::for_test();
     open(&mut app);
     set(&mut app, "tabs.style", SettingValue::Str("scroll".into()));
-    app.show_dialog(big(), 4, press(egui::Key::Escape));
+    app.show_dialog(big(), 4, vec![crate::test_events::press(egui::Key::Escape)]);
     assert!(app.dialog.is_open());
     let out = app.show_dialog(big(), 2, Vec::new());
     text(&out, "Discard changes?");
@@ -1085,9 +1068,9 @@ fn escape_on_the_prompt_keeps_editing() {
     let mut app = ClientApp::for_test();
     open(&mut app);
     set(&mut app, "tabs.style", SettingValue::Str("scroll".into()));
-    app.show_dialog(big(), 4, press(egui::Key::Escape));
+    app.show_dialog(big(), 4, vec![crate::test_events::press(egui::Key::Escape)]);
     assert!(the_dialog(&mut app).confirm_discard);
-    app.show_dialog(big(), 2, press(egui::Key::Escape));
+    app.show_dialog(big(), 2, vec![crate::test_events::press(egui::Key::Escape)]);
     assert!(app.dialog.is_open());
     assert!(!the_dialog(&mut app).confirm_discard);
     assert!(the_dialog(&mut app).draft.is_dirty());
@@ -1104,7 +1087,7 @@ fn discard_restores_this_window() {
     );
     app.preview_settings();
     assert_eq!(app.settings.get().colors.name(), "gruvbox-dark");
-    app.show_dialog(big(), 4, press(egui::Key::Escape));
+    app.show_dialog(big(), 4, vec![crate::test_events::press(egui::Key::Escape)]);
     click_button(&mut app, "Discard");
     assert!(!app.dialog.is_open());
     assert_eq!(app.settings.get().colors.name(), "crisp-dark");
@@ -1123,7 +1106,7 @@ fn cancel_with_changes_asks_too() {
 fn escape_without_changes_closes() {
     let mut app = ClientApp::for_test();
     open(&mut app);
-    app.show_dialog(big(), 4, press(egui::Key::Escape));
+    app.show_dialog(big(), 4, vec![crate::test_events::press(egui::Key::Escape)]);
     assert!(!app.dialog.is_open());
 }
 
@@ -1132,7 +1115,7 @@ fn enter_commits_nothing() {
     let dir = tempfile::tempdir().expect("tempdir");
     let (mut app, path) = saving_app(dir.path(), None);
     set(&mut app, "tabs.style", SettingValue::Str("scroll".into()));
-    app.show_dialog(big(), 4, press(egui::Key::Enter));
+    app.show_dialog(big(), 4, vec![crate::test_events::press(egui::Key::Enter)]);
     settle(&app);
     assert!(app.dialog.is_open());
     assert!(!app.settings.is_saving(), "no batch queued");
@@ -1230,7 +1213,11 @@ fn a_reload_with_errors_applies_the_rest_and_keeps_the_banner() {
     app.reload_settings();
     assert_eq!(app.settings.errors(), Vec::<String>::new());
     let out = app.show_dialog(big(), 2, Vec::new());
-    assert!(!texts(&out).iter().any(|(t, _)| t.contains("out of range")));
+    // The banner's lines are gone (the window's notice of the first reload
+    // still names one error, inside its own sentence).
+    assert!(!texts(&out).iter().any(|(t, _)| t
+        == "config.toml:3:1: font.size_px 999 is out of range"
+        || t.starts_with("config.toml has")));
 }
 
 #[test]

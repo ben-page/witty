@@ -526,6 +526,7 @@ impl ClientApp {
 
 #[cfg(test)]
 mod tests {
+    use super::super::test_support::FrameIn;
     use std::cell::RefCell;
     use std::collections::VecDeque;
     use std::rc::Rc;
@@ -751,23 +752,23 @@ mod tests {
     #[test]
     fn a_hidden_window_reports_terminal_focus_out() {
         let mut app = showing_two_terminals();
-        app.shown_frame(true);
+        app.frame(FrameIn::idle().focused(true));
         assert_eq!(focus_reports(&app.take_sent()), [focus_report(1, true)]);
         // The window loses focus while hidden: only `logic` runs.
-        app.hidden_frame(false);
+        app.frame(FrameIn::idle().focused(false).hidden());
         assert_eq!(focus_reports(&app.take_sent()), [focus_report(1, false)]);
-        app.hidden_frame(false);
+        app.frame(FrameIn::idle().focused(false).hidden());
         assert_eq!(focus_reports(&app.take_sent()), [], "once");
     }
 
     #[test]
     fn a_hidden_window_applies_a_config_reload() {
         let mut app = showing_two_terminals();
-        app.hidden_frame(true);
+        app.frame(FrameIn::idle().focused(true).hidden());
         app.take_sent();
         let new = edited(app.settings.get());
         app.reload_file(new.clone());
-        app.hidden_frame(true);
+        app.frame(FrameIn::idle().focused(true).hidden());
         assert_eq!(*app.settings.get(), new, "applied");
         assert_eq!(app.settings.tab_style(), jetty_config::TabStyle::Scroll);
         assert_eq!(
@@ -780,14 +781,14 @@ mod tests {
     #[test]
     fn hidden_window_work_happens_once_in_a_shown_window() {
         let mut app = showing_two_terminals();
-        app.shown_frame(true);
+        app.frame(FrameIn::idle().focused(true));
         let sent = app.take_sent();
         assert_eq!(focus_reports(&sent), [focus_report(1, true)]);
         assert_eq!(set_prefs(&sent).len(), 1, "the first prefs");
         let new = edited(app.settings.get());
         app.reload_file(new.clone());
         // `logic` then `ui` in one pass, the window losing focus.
-        app.shown_frame(false);
+        app.frame(FrameIn::idle().focused(false));
         let sent = app.take_sent();
         assert_eq!(focus_reports(&sent), [focus_report(1, false)]);
         assert_eq!(
@@ -802,7 +803,7 @@ mod tests {
     fn a_hidden_window_reload_keeps_the_settings_dialogs_preview() {
         use jetty_config::{SettingValue, entry};
         let mut app = showing_two_terminals();
-        app.hidden_frame(true);
+        app.frame(FrameIn::idle().focused(true).hidden());
         app.take_sent();
         let d = super::super::Dialog::Settings(Box::new(
             super::super::settings_view::SettingsDialog::new(
@@ -821,7 +822,7 @@ mod tests {
         app.preview_settings();
         let new = edited(app.settings.get());
         app.reload_file(new.clone());
-        app.hidden_frame(false);
+        app.frame(FrameIn::idle().focused(false).hidden());
         assert_eq!(
             app.settings.get().colors.name(),
             "gruvbox-dark",
@@ -851,20 +852,20 @@ mod tests {
     #[test]
     fn a_hidden_window_reports_its_own_focus_out() {
         let mut app = showing_two_terminals();
-        app.shown_frame(true);
+        app.frame(FrameIn::idle().focused(true));
         assert_eq!(
             window_reports(&app.take_sent()),
             [ClientMsg::WindowFocused { focused: true }]
         );
-        app.shown_frame(true);
+        app.frame(FrameIn::idle().focused(true));
         assert_eq!(window_reports(&app.take_sent()), [], "once when shown");
         // The window loses focus while hidden: only `logic` runs.
-        app.hidden_frame(false);
+        app.frame(FrameIn::idle().focused(false).hidden());
         assert_eq!(
             window_reports(&app.take_sent()),
             [ClientMsg::WindowFocused { focused: false }]
         );
-        app.hidden_frame(false);
+        app.frame(FrameIn::idle().focused(false).hidden());
         assert_eq!(window_reports(&app.take_sent()), [], "once when hidden");
     }
 
@@ -884,7 +885,7 @@ mod tests {
         };
         let mut app = showing_two_terminals();
         status(&mut app, StatusView::Done);
-        app.shown_frame(true);
+        app.frame(FrameIn::idle().focused(true));
         assert_eq!(
             marks(app.take_sent()),
             [ClientMsg::MarkSeen {
@@ -893,9 +894,9 @@ mod tests {
             "seen while focused"
         );
         // The window loses focus while hidden, then the terminal fails.
-        app.hidden_frame(false);
+        app.frame(FrameIn::idle().focused(false).hidden());
         status(&mut app, StatusView::Failed);
-        app.hidden_frame(false);
+        app.frame(FrameIn::idle().focused(false).hidden());
         assert_eq!(marks(app.take_sent()), [], "not seen while unfocused");
     }
 

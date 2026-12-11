@@ -1,0 +1,158 @@
+//! The tab bar's pointer through the window's own frames (see
+//! `test_support`'s `frame`): a tab dragged and dropped moves, a release
+//! off the bar cancels, outside the window offers the tab to the other
+//! windows, and a middle click closes the tab.
+
+use egui::{Event, PointerButton, Pos2, Rect, pos2, vec2};
+use jetty_protocol::{ClientMsg, TabId};
+
+use super::ClientApp;
+use super::test_support::{FrameIn, tabs, term, term_view};
+use crate::test_events::{button, primary};
+
+/// The time between two frames of a drag (a 60 Hz display).
+const STEP: f64 = 1.0 / 60.0;
+
+/// A window showing two one-terminal tabs (tab 1 with terminal 1, tab 2
+/// with terminal 2), tab 1 active, after the frames that lay out the bar;
+/// what those frames sent is taken.
+fn two_tabs() -> ClientApp {
+    with_tabs(&[(1, 1), (2, 2)])
+}
+
+/// A window showing `list`'s tabs (`(tab, terminal)`), the first active,
+/// settled.
+fn with_tabs(list: &[(u64, u64)]) -> ClientApp {
+    let mut app = ClientApp::for_test();
+    app.show(tabs(list, 0));
+    for &(_, t) in list {
+        app.add_term(term(t), term_view(80, 24, 0, 0));
+    }
+    for _ in 0..2 {
+        app.frame(FrameIn::idle());
+    }
+    app.take_sent();
+    app
+}
+
+/// Where tab `i` was drawn in the last frame.
+fn tab_rect(app: &ClientApp, i: usize) -> Rect {
+    app.windows.tab_rects[i]
+}
+
+/// One drag frame, [`STEP`] after the last.
+fn step(app: &mut ClientApp, events: Vec<Event>) {
+    app.frame(FrameIn::new(events).after(STEP));
+}
+
+/// Presses tab `from` and drags it to `to`, then releases it there.
+fn drag(app: &mut ClientApp, from: usize, to: Pos2) {
+    let at = tab_rect(app, from).center();
+    step(app, vec![Event::PointerMoved(at)]);
+    step(app, vec![primary(at, true)]);
+    step(app, vec![Event::PointerMoved(at + vec2(10.0, 0.0))]);
+    step(app, vec![Event::PointerMoved(to)]);
+    step(app, Vec::new());
+    assert!(
+        egui::DragAndDrop::has_any_payload(&app.ctx),
+        "the drag of tab {from} started"
+    );
+    step(app, vec![primary(to, false)]);
+    step(app, Vec::new());
+}
+
+/// The tab-moving messages among `sent`: moves, drops outside, closes.
+fn tab_msgs(sent: Vec<ClientMsg>) -> Vec<ClientMsg> {
+    sent.into_iter()
+        .filter(|m| {
+            matches!(
+                m,
+                ClientMsg::MoveTab { .. }
+                    | ClientMsg::DropTabOutside { .. }
+                    | ClientMsg::CloseTab { .. }
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_tab_dropped_past_the_other_moves_after_it() {
+    let mut app = two_tabs();
+    let r = tab_rect(&app, 1);
+    let back = r.right_center() - vec2(r.width() / 4.0, 0.0);
+    drag(&mut app, 0, back);
+    assert_eq!(
+        tab_msgs(app.take_sent()),
+        [ClientMsg::MoveTab {
+            tab: TabId::from(1),
+            to: 1
+        }]
+    );
+}
+
+#[test]
+fn a_tab_released_off_the_bar_inside_the_window_stays() {
+    let mut app = two_tabs();
+    // In the panes, well below the bar.
+    let (grid, _) = app.pane_rects(term(1));
+    drag(&mut app, 0, grid.center());
+    assert_eq!(tab_msgs(app.take_sent()), []);
+}
+
+#[test]
+fn a_tab_released_outside_the_window_is_offered_to_the_others() {
+    let mut app = two_tabs();
+    drag(&mut app, 1, pos2(-50.0, 300.0));
+    assert_eq!(
+        tab_msgs(app.take_sent()),
+        [ClientMsg::DropTabOutside {
+            tab: TabId::from(2)
+        }]
+    );
+}
+
+#[test]
+fn a_tab_dropped_on_its_own_slot_moves_nowhere() {
+    let mut app = two_tabs();
+    let r = tab_rect(&app, 0);
+    let front = r.left_center() + vec2(r.width() / 4.0, 0.0);
+    drag(&mut app, 0, front);
+    assert_eq!(tab_msgs(app.take_sent()), []);
+}
+
+/// A middle click on tab `i`: the press in one frame, the release in the
+/// next.
+fn middle_click(app: &mut ClientApp, i: usize) {
+    let at = tab_rect(app, i).center();
+    step(app, vec![Event::PointerMoved(at)]);
+    let middle = |pressed| button(at, PointerButton::Middle, pressed, egui::Modifiers::NONE);
+    step(app, vec![middle(true)]);
+    step(app, vec![middle(false)]);
+}
+
+#[test]
+fn a_middle_click_closes_the_tab() {
+    let mut app = two_tabs();
+    middle_click(&mut app, 1);
+    assert_eq!(
+        tab_msgs(app.take_sent()),
+        [ClientMsg::CloseTab {
+            tab: TabId::from(2)
+        }]
+    );
+}
+
+#[test]
+fn a_middle_click_on_the_only_tab_closes_it() {
+    // Its terminal is idle: no question first, and the server ends the
+    // workspace with its last tab.
+    let mut app = with_tabs(&[(1, 1)]);
+    middle_click(&mut app, 0);
+    assert_eq!(
+        tab_msgs(app.take_sent()),
+        [ClientMsg::CloseTab {
+            tab: TabId::from(1)
+        }]
+    );
+    assert!(!app.dialog.is_open());
+}

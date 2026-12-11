@@ -21,6 +21,9 @@ pub struct Drawn {
     pub shapes: Vec<ClippedShape>,
     /// The frame's output events (clicks with their widget info).
     pub events: Vec<OutputEvent>,
+    /// The widgets the frame named for assistive technology, and where they
+    /// were (empty unless the context has accesskit on).
+    pub labels: Vec<(String, Rect)>,
 }
 
 impl HeadlessUi {
@@ -38,20 +41,56 @@ impl HeadlessUi {
         Self { ctx, screen }
     }
 
+    /// A context with the chrome's fonts and egui's own style, on a screen
+    /// `screen` big.
+    #[must_use]
+    pub fn unstyled(screen: Vec2) -> Self {
+        let ctx = Context::default();
+        ctx.set_fonts(crate::chrome::fonts());
+        Self { ctx, screen }
+    }
+
     /// Runs one frame with `events`, drawing `ui` in it.
     pub fn frame(&mut self, events: Vec<Event>, ui: impl FnMut(&mut Ui)) -> Drawn {
+        self.run(None, events, ui)
+    }
+
+    /// [`Self::frame`] at `time` on egui's clock (it must not go back).
+    pub fn frame_at(&mut self, time: f64, events: Vec<Event>, ui: impl FnMut(&mut Ui)) -> Drawn {
+        self.run(Some(time), events, ui)
+    }
+
+    fn run(&mut self, time: Option<f64>, events: Vec<Event>, ui: impl FnMut(&mut Ui)) -> Drawn {
         let mut out = self.ctx.run_ui(
             egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.screen)),
+                time,
                 events,
                 ..Default::default()
             },
             ui,
         );
         out.textures_delta.clear();
+        let mut labels = Vec::new();
+        for (_, node) in out
+            .platform_output
+            .accesskit_update
+            .iter()
+            .flat_map(|u| &u.nodes)
+        {
+            if let (Some(label), Some(b)) = (node.label(), node.bounds()) {
+                #[allow(clippy::cast_possible_truncation)] // test: points fit an f32
+                let rect = Rect::from_min_max(
+                    Pos2::new(b.x0 as f32, b.y0 as f32),
+                    Pos2::new(b.x1 as f32, b.y1 as f32),
+                );
+                labels.push((label.to_owned(), rect));
+            }
+        }
         Drawn {
             shapes: out.shapes,
             events: out.platform_output.events,
+            labels,
         }
     }
 }
@@ -123,17 +162,4 @@ impl Drawn {
     pub fn text_center_y(&self, text: &str) -> f32 {
         self.text(text).visual_bounding_rect().center().y
     }
-}
-
-/// The events of a primary click at `pos`: the pointer moves there, presses
-/// and releases.
-#[must_use]
-pub fn click_at(pos: Pos2) -> Vec<Event> {
-    let button = |pressed| Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
-    vec![Event::PointerMoved(pos), button(true), button(false)]
 }

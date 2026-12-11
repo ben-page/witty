@@ -21,6 +21,7 @@ use crate::command::Command;
 use crate::menus::mode::MenuBarMode;
 use crate::menus::{MenuPick, OverviewButton, menu_bar, pane_menu, scratch_menu};
 use crate::mirror::{LayoutInput, PaneRect};
+use crate::overview::frame::OverlayRects;
 use crate::panes::{GRAB, SCROLL_LANE};
 use crate::scrollbar::THUMB_W;
 use crate::tabs::{TabBarModel, tab_bar};
@@ -71,6 +72,15 @@ fn banner_button_style(style: &mut egui::Style) {
         v.weak_bg_fill = fill;
         v.fg_stroke = Stroke::new(1.0, Color32::WHITE);
     }
+}
+
+/// What the panes' input-and-layout step leaves for the steps after it: the
+/// Overview's rects and its preview's grid rect (if it is open), and the
+/// command a pane menu, panel or pill picked.
+#[derive(Clone, Copy)]
+struct LaidOut {
+    overview: Option<(OverlayRects, egui::Rect)>,
+    picked: Option<Command>,
 }
 
 /// The terminal area's focus widget: it holds keyboard focus (and the input
@@ -252,37 +262,57 @@ impl ClientApp {
     }
 
     /// The panes area.
-    pub(super) fn central(&mut self, ui: &mut Ui, frame: &eframe::Frame) {
+    pub(super) fn central(&mut self, ui: &mut Ui, rs: Option<&egui_wgpu::RenderState>) {
         // Premultiplied, like the grid's clear: the default background only.
         let bg = crate::chrome::color32(self.settings.get().colors.background)
             .gamma_multiply(self.window_opacity());
         egui::CentralPanel::default()
             .frame(Frame::NONE.fill(bg))
-            .show(ui, |ui| self.panes(ui, frame));
+            .show(ui, |ui| self.panes(ui, rs));
     }
 
-    fn panes(&mut self, ui: &mut Ui, frame: &eframe::Frame) {
+    /// The panes, in four steps: the renderer's changes, input and layout,
+    /// prepare and paint, the overlays. With no render state the two
+    /// renderer steps are skipped (the tests' frames); a window always has
+    /// one.
+    fn panes(&mut self, ui: &mut Ui, rs: Option<&egui_wgpu::RenderState>) {
         let area = ui.max_rect();
-        let layer = ui.layer_id();
-        self.hold_keyboard_focus(ui, area);
+        self.renderer_changes(rs);
+        let laid = self.pane_input(ui, area);
+        if let Some(rs) = rs {
+            self.prepare_and_paint(ui, rs, laid.overview);
+        }
+        self.pane_overlays(ui, laid);
+    }
 
+    /// The renderer's step before layout: a change of scale reaches the
+    /// font (the layout reads the scale, so it is taken with or without a
+    /// renderer), then the colour, font and look changes are applied.
+    fn renderer_changes(&mut self, rs: Option<&egui_wgpu::RenderState>) {
         let ppp = self.ctx.pixels_per_point();
         if (ppp - self.ppp).abs() > f32::EPSILON {
             self.ppp = ppp;
             self.render_changes.font = true;
         }
-        let Some(rs) = frame.wgpu_render_state() else {
-            return;
-        };
-        self.apply_render_changes(rs);
+        if let Some(rs) = rs {
+            self.apply_render_changes(rs);
+        }
+    }
+
+    /// Input and layout, which need no renderer: the keyboard focus hold,
+    /// the geometry, the preview's hold, the panels, the pane widgets, the
+    /// pointer, the selection, the highlights and the input method, in that
+    /// order. Returns what the later steps draw.
+    fn pane_input(&mut self, ui: &mut Ui, area: egui::Rect) -> LaidOut {
+        let layer = ui.layer_id();
+        self.hold_keyboard_focus(ui, area);
         if self.mirror.needs_layout(area) {
             self.layout_geometry(area);
         }
         self.fit_grid();
         let overview = self.overview_layout(self.ctx.content_rect(), area);
-        // Before the pane pass, which leaves a held terminal alone and sends
-        // the pane's size for one just let go. `test_support::window_frame`
-        // copies this order.
+        // Before the pane widgets, which leave a held terminal alone and
+        // send the pane's size for one just let go.
         self.sync_preview_hold(overview.map(|(_, grid)| grid));
 
         // Before the pane widgets, so the scratch terminal's (registered
@@ -300,7 +330,19 @@ impl ClientApp {
         self.ime_output(ui, area);
         // Ending a preedit above put the program's cursor back over select mode's.
         self.update_select_cursor();
+        LaidOut { overview, picked }
+    }
 
+    /// Prepares every shown terminal's grid (and the Overview's preview) on
+    /// the GPU and adds the panes' paint callbacks. Prepares again while an
+    /// atlas eviction left a terminal prepared before it behind.
+    fn prepare_and_paint(
+        &mut self,
+        ui: &Ui,
+        rs: &egui_wgpu::RenderState,
+        overview: Option<(OverlayRects, egui::Rect)>,
+    ) {
+        let ppp = self.ppp;
         {
             let mut renderer = rs.renderer.write();
             let Some(res) = renderer.callback_resources.get_mut::<RenderResources>() else {
@@ -310,7 +352,6 @@ impl ClientApp {
             for key in self.removed.drain(..) {
                 res.remove(key);
             }
-            // Again while an atlas eviction left a terminal prepared before it behind.
             let current = res.prepare_until_current(|res| {
                 if let Some((_, grid)) = overview {
                     self.prepare_overview(res, rs, grid);
@@ -340,6 +381,13 @@ impl ClientApp {
                 ));
             }
         }
+    }
+
+    /// What draws over the panes: the separators, the scrollbars, the
+    /// scratch terminal, the search bar or select mode's hint, the notice,
+    /// the link pill and the Overview; then the command a pane menu or panel
+    /// picked is carried out.
+    fn pane_overlays(&mut self, ui: &mut Ui, laid: LaidOut) {
         self.draw_lines(ui);
         self.draw_tab_scrollbars(ui);
         // The scratch terminal covers the tab's bars under it; its own bar
@@ -350,10 +398,10 @@ impl ClientApp {
         self.draw_select_hint(ui);
         self.draw_notice(ui);
         self.draw_link_pill(ui);
-        if let Some((rects, grid)) = overview {
+        if let Some((rects, grid)) = laid.overview {
             self.draw_overview(&rects, grid);
         }
-        if let Some(c) = picked {
+        if let Some(c) = laid.picked {
             self.run(c);
         }
     }
@@ -618,6 +666,7 @@ pub(super) fn pane_lane(inner: egui::Rect, outer: egui::Rect) -> Option<egui::Re
 
 #[cfg(test)]
 mod tests {
+    use super::super::test_support::FrameIn;
     use super::*;
     use crate::panes::pane_grid_rect;
 
@@ -682,20 +731,20 @@ mod tests {
         ws.name = jetty_protocol::WireName::cut("api");
         app.show(ws);
         let area = super::super::test_support::AREA;
-        let out = app.frame_in(area, 1.0, Vec::new(), |app, _| app.sync_title());
+        let out = app.pass_in(area, 1.0, Vec::new(), |app, _| app.sync_title());
         assert_eq!(title_commands(&out), ["api | Jetty"]);
-        let out = app.frame_in(area, 2.0, Vec::new(), |app, _| app.sync_title());
+        let out = app.pass_in(area, 2.0, Vec::new(), |app, _| app.sync_title());
         assert_eq!(title_commands(&out), Vec::<String>::new());
         let mut renamed = app.mirror.workspace().cloned().expect("a workspace");
         renamed.name = jetty_protocol::WireName::cut("web");
         app.show(renamed);
-        let out = app.frame_in(area, 3.0, Vec::new(), |app, _| app.sync_title());
+        let out = app.pass_in(area, 3.0, Vec::new(), |app, _| app.sync_title());
         assert_eq!(title_commands(&out), ["web | Jetty"]);
     }
 
     /// The titles one frame of `sync_title` sends to the window.
     fn titles_sent(app: &mut ClientApp, t: f64) -> Vec<String> {
-        let out = app.frame_in(super::super::test_support::AREA, t, Vec::new(), |app, _| {
+        let out = app.pass_in(super::super::test_support::AREA, t, Vec::new(), |app, _| {
             app.sync_title();
         });
         out.viewport_output[&egui::ViewportId::ROOT]
@@ -800,7 +849,7 @@ mod tests {
         app.link = super::super::Link::Failed("The Jetty server could not start. ".repeat(6));
         let mut out = None;
         for t in 1..=3 {
-            out = Some(app.frame_in(screen, f64::from(t), Vec::new(), |app, ui| {
+            out = Some(app.pass_in(screen, f64::from(t), Vec::new(), |app, ui| {
                 app.chrome(ui);
             }));
         }
@@ -855,19 +904,12 @@ mod tests {
         ws
     }
 
-    /// One frame of `chrome` (the menu bar, the banner and the tab bar, as
-    /// `ui` draws them before `central`) in a window of `screen` at `time`;
-    /// the panes are laid out in the space it leaves, the space `central`'s
-    /// panel takes. Returns that space. It models the panels' layout, not
-    /// the renderer, the dialogs or the pane widgets.
+    /// One window frame in a window of `screen` at `time`. Returns the
+    /// space the chrome (the menu bar, the banner and the tab bar) left the
+    /// panes: the area the frame laid them out in.
     fn chrome_frame(app: &mut ClientApp, screen: egui::Rect, time: f64) -> egui::Rect {
-        let mut left = egui::Rect::NOTHING;
-        app.frame_in(screen, time, Vec::new(), |app, ui| {
-            app.chrome(ui);
-            left = ui.available_rect_before_wrap();
-            app.layout_geometry(left);
-        });
-        left
+        app.frame(FrameIn::idle().at(time).screen(screen));
+        app.mirror.area()
     }
 
     #[test]

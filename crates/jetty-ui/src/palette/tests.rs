@@ -620,7 +620,7 @@ fn a_click_on_a_disabled_row_does_nothing() {
             &mut h,
             &mut p,
             &facts,
-            crate::test_frame::click_at(at("Go to Tab 5"))
+            crate::test_events::click_at(at("Go to Tab 5"))
         ),
         PaletteOutcome::Open
     );
@@ -638,7 +638,7 @@ fn a_click_on_a_disabled_row_does_nothing() {
             &mut h,
             &mut p,
             &facts,
-            crate::test_frame::click_at(second_row)
+            crate::test_events::click_at(second_row)
         ),
         PaletteOutcome::Run(PaletteTarget::Builtin(CommandId::GoToTab2))
     );

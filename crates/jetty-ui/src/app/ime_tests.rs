@@ -2,39 +2,15 @@
 //! commits, the keyboard moving, keys during a preedit, and the per-frame
 //! glue (`ime_output`, the cursor reset, a resize).
 
-use egui::{Event, ImeEvent, Key, Modifiers};
+use egui::{Event, Key, Modifiers};
 use jetty_protocol::{ClientMsg, KeyKind, OverviewRequest, Pos, SplitDir, TermUpdate, TerminalId};
 
 use super::ClientApp;
 use super::ime::cursor_rect;
-use super::test_support::{CELL_PX, split, term, term_view, with_scratch};
+use super::test_support::{CELL_PX, FrameIn, split, term, term_view, with_scratch};
 use crate::selection::Selection;
 use crate::term_view::TermView;
-
-fn key(key: Key, pressed: bool) -> Event {
-    Event::Key {
-        key,
-        physical_key: Some(key),
-        pressed,
-        repeat: false,
-        modifiers: Modifiers::NONE,
-    }
-}
-
-fn text(t: &str) -> Event {
-    Event::Text(t.to_owned())
-}
-
-fn preedit(t: &str) -> Event {
-    Event::Ime(ImeEvent::Preedit {
-        text: t.to_owned(),
-        active_range_chars: None,
-    })
-}
-
-fn commit(t: &str) -> Event {
-    Event::Ime(ImeEvent::Commit(t.to_owned()))
-}
+use crate::test_events::{commit, key_event, preedit, primary, text};
 
 /// An 80 × 24 screen with 100 lines of history, scrolled back `offset`
 /// lines, the program's cursor at (3, 1).
@@ -54,7 +30,7 @@ fn app() -> ClientApp {
     app.add_term(term(1), screen(0));
     app.add_term(term(2), screen(0));
     app.mirror.focus(term(1));
-    app.key_frame(Vec::new());
+    app.frame(Vec::new());
     app
 }
 
@@ -81,6 +57,14 @@ fn cursor_col(app: &ClientApp, t: TerminalId) -> u16 {
     app.mirror.term(t).expect("a screen").grid.cursor.col
 }
 
+/// The report of `t` gaining (`true`) or losing the keyboard's focus.
+fn focus_report(t: u64, focused: bool) -> ClientMsg {
+    ClientMsg::FocusReport {
+        term: term(t),
+        focused,
+    }
+}
+
 fn is_key(m: &ClientMsg, to: TerminalId, kind: KeyKind) -> bool {
     matches!(m, ClientMsg::Key { term, event } if *term == to && event.kind == kind)
 }
@@ -91,7 +75,7 @@ fn commit_goes_to_the_key_target_as_text() {
     app.mirror.focus(term(2));
     app.selection
         .set(Some(Selection::new(term(2), Pos::default())));
-    app.key_frame(vec![preedit("ni")]);
+    app.frame(vec![preedit("ni")]);
     assert_eq!(row_text(&app, term(2), 1), "   ni");
     assert_eq!(
         row_text(&app, term(1), 1),
@@ -99,7 +83,7 @@ fn commit_goes_to_the_key_target_as_text() {
         "only the keyboard's terminal"
     );
     app.take_sent();
-    app.key_frame(vec![commit("你好")]);
+    app.frame(vec![commit("你好")]);
     assert_eq!(
         app.take_sent(),
         [ClientMsg::Text {
@@ -125,11 +109,11 @@ fn commit_goes_to_the_scratch_terminal_when_it_has_the_keyboard() {
     ));
     app.add_term(term(3), screen(0));
     app.scratch.focus = true;
-    app.key_frame(vec![preedit("ni")]);
+    app.frame(vec![preedit("ni")]);
     assert_eq!(row_text(&app, term(3), 1), "   ni");
     assert_eq!(row_text(&app, term(1), 1), "");
     app.take_sent();
-    app.key_frame(vec![commit("你")]);
+    app.frame(vec![commit("你")]);
     assert_eq!(
         app.take_sent(),
         [ClientMsg::Text {
@@ -144,27 +128,35 @@ fn a_preedit_starting_scrolled_back_returns_to_the_live_screen() {
     let mut app = app();
     app.add_term(term(1), screen(5));
     app.take_sent();
-    app.key_frame(vec![preedit("n")]);
+    app.frame(vec![preedit("n")]);
     assert_eq!(
         app.take_sent(),
         [ClientMsg::ScrollToBottom { term: term(1) }]
     );
     // The next preedit of the composition asks for nothing more.
-    app.key_frame(vec![preedit("ni")]);
+    app.frame(vec![preedit("ni")]);
     assert_eq!(app.take_sent(), []);
 }
 
 #[test]
 fn a_click_in_another_pane_ends_the_composition() {
     let mut app = app();
-    app.key_frame(vec![preedit("ni")]);
+    app.frame(vec![preedit("ni")]);
     assert_eq!(row_text(&app, term(1), 1), "   ni");
     let (grid2, _) = app.pane_rects(term(2));
-    // The harness's pointer pass has no `ime_output` (a window's frame sends
-    // the interrupt in the same frame); the interrupt is asked for here.
-    app.press_at(grid2.center());
-    assert!(app.ime.interrupting());
-    let out = app.key_frame(Vec::new()).expect("IME on in terminal 2");
+    // The frame of the click sends the interrupt.
+    let at = grid2.center();
+    let out = app
+        .frame(vec![Event::PointerMoved(at), primary(at, true)])
+        .platform_output
+        .ime
+        .expect("IME on in terminal 2");
+    assert!(out.should_interrupt_composition, "the click's frame");
+    let out = app
+        .frame(vec![primary(at, false)])
+        .platform_output
+        .ime
+        .expect("IME on in terminal 2");
     assert!(!out.should_interrupt_composition, "a frame later: dropped");
     assert_eq!(
         row_text(&app, term(1), 1),
@@ -174,7 +166,10 @@ fn a_click_in_another_pane_ends_the_composition() {
     assert_eq!(cursor_col(&app, term(1)), 3);
     // Keys reach the new terminal.
     app.take_sent();
-    app.key_frame(vec![key(Key::A, true), text("a")]);
+    app.frame(vec![
+        key_event(Key::A, true, false, Modifiers::NONE),
+        text("a"),
+    ]);
     let sent = app.take_sent();
     assert!(
         sent.iter().any(|m| is_key(m, term(2), KeyKind::Press)),
@@ -185,10 +180,14 @@ fn a_click_in_another_pane_ends_the_composition() {
 #[test]
 fn the_keyboard_moving_without_a_click_ends_the_composition() {
     let mut app = app();
-    app.key_frame(vec![preedit("ni")]);
+    app.frame(vec![preedit("ni")]);
     // The tab bar, a menu command or the server moves the keyboard.
     app.focus(term(2));
-    let out = app.key_frame(Vec::new()).expect("IME on in terminal 2");
+    let out = app
+        .frame(Vec::new())
+        .platform_output
+        .ime
+        .expect("IME on in terminal 2");
     assert!(out.should_interrupt_composition);
     assert_eq!(row_text(&app, term(1), 1), "");
     assert_eq!(row_text(&app, term(2), 1), "", "not carried to terminal 2");
@@ -199,14 +198,22 @@ fn the_keyboard_moving_without_a_click_ends_the_composition() {
 #[test]
 fn a_commit_after_the_keyboard_moved_is_not_typed_elsewhere() {
     let mut app = app();
-    app.key_frame(vec![preedit("ni")]);
+    app.frame(vec![preedit("ni")]);
     // The keyboard moves between frames (a server message); the input
     // method's commit for the preedit shown in terminal 1 arrives before
     // the frame's end (not typed into terminal 2).
     app.focus(term(2));
     app.take_sent();
-    let out = app.key_frame(vec![commit("你")]).expect("IME on");
-    assert_eq!(app.take_sent(), []);
+    let out = app
+        .frame(vec![commit("你")])
+        .platform_output
+        .ime
+        .expect("IME on");
+    // The frame reports the keyboard's move; nothing is typed.
+    assert_eq!(
+        app.take_sent(),
+        [focus_report(1, false), focus_report(2, true)]
+    );
     assert!(out.should_interrupt_composition);
     assert_eq!(row_text(&app, term(1), 1), "");
 }
@@ -214,15 +221,21 @@ fn a_commit_after_the_keyboard_moved_is_not_typed_elsewhere() {
 #[test]
 fn a_commit_batch_after_the_keyboard_moved_is_not_typed_elsewhere() {
     let mut app = app();
-    app.key_frame(vec![preedit("ni")]);
+    app.frame(vec![preedit("ni")]);
     app.focus(term(2));
     app.take_sent();
     // winit on Wayland ends a composition with an empty preedit, then the
     // commit, in one batch.
     let out = app
-        .key_frame(vec![preedit(""), commit("你")])
+        .frame(vec![preedit(""), commit("你")])
+        .platform_output
+        .ime
         .expect("IME on");
-    assert_eq!(app.take_sent(), [], "typed nowhere");
+    assert_eq!(
+        app.take_sent(),
+        [focus_report(1, false), focus_report(2, true)],
+        "typed nowhere"
+    );
     assert!(out.should_interrupt_composition);
     assert_eq!(row_text(&app, term(1), 1), "");
     assert_eq!(row_text(&app, term(2), 1), "");
@@ -231,10 +244,12 @@ fn a_commit_batch_after_the_keyboard_moved_is_not_typed_elsewhere() {
 #[test]
 fn preedits_after_the_keyboard_moved_do_not_start_in_the_new_terminal() {
     let mut app = app();
-    app.key_frame(vec![preedit("ni")]);
+    app.frame(vec![preedit("ni")]);
     app.focus(term(2));
     let out = app
-        .key_frame(vec![preedit("nih"), preedit("niha")])
+        .frame(vec![preedit("nih"), preedit("niha")])
+        .platform_output
+        .ime
         .expect("IME on");
     assert!(out.should_interrupt_composition);
     assert_eq!(row_text(&app, term(1), 1), "");
@@ -242,7 +257,10 @@ fn preedits_after_the_keyboard_moved_do_not_start_in_the_new_terminal() {
     assert_eq!(cursor_col(&app, term(2)), 3);
     // Nothing is left showing to eat keys: a press reaches terminal 2.
     app.take_sent();
-    app.key_frame(vec![key(Key::A, true), text("a")]);
+    app.frame(vec![
+        key_event(Key::A, true, false, Modifiers::NONE),
+        text("a"),
+    ]);
     let sent = app.take_sent();
     assert!(
         sent.iter().any(|m| is_key(m, term(2), KeyKind::Press)),
@@ -253,14 +271,30 @@ fn preedits_after_the_keyboard_moved_do_not_start_in_the_new_terminal() {
 #[test]
 fn window_focus_loss_ends_the_composition() {
     let mut app = app();
-    app.key_frame(vec![preedit("ni")]);
+    app.frame(vec![preedit("ni")]);
     app.take_sent();
-    assert_eq!(app.key_frame_in(false, vec![commit("你")]), None, "IME off");
-    assert_eq!(app.take_sent(), [], "nothing typed");
+    assert_eq!(
+        app.frame(FrameIn::new(vec![commit("你")]).focused(false))
+            .platform_output
+            .ime,
+        None,
+        "IME off"
+    );
+    assert_eq!(
+        app.take_sent(),
+        [
+            ClientMsg::WindowFocused { focused: false },
+            focus_report(1, false)
+        ],
+        "nothing typed"
+    );
     assert_eq!(row_text(&app, term(1), 1), "", "overlay removed");
     assert_eq!(cursor_col(&app, term(1)), 3);
     // Focused again, keys pass: no preedit is left showing.
-    app.key_frame(vec![key(Key::A, true), text("a")]);
+    app.frame(vec![
+        key_event(Key::A, true, false, Modifiers::NONE),
+        text("a"),
+    ]);
     let sent = app.take_sent();
     assert!(
         sent.iter().any(|m| is_key(m, term(1), KeyKind::Press)),
@@ -272,29 +306,35 @@ fn window_focus_loss_ends_the_composition() {
 fn keys_do_not_leak_during_a_preedit() {
     let mut app = app();
     // A press sent before the composition starts.
-    app.key_frame(vec![key(Key::A, true), text("a")]);
+    app.frame(vec![
+        key_event(Key::A, true, false, Modifiers::NONE),
+        text("a"),
+    ]);
     let sent = app.take_sent();
     assert!(
         sent.iter().any(|m| is_key(m, term(1), KeyKind::Press)),
         "{sent:?}"
     );
-    app.key_frame(vec![preedit("ni")]);
+    app.frame(vec![preedit("ni")]);
     app.take_sent();
     // While the preedit shows: presses and text are the input method's; the
     // release of the press sent before still goes out.
-    app.key_frame(vec![
-        key(Key::A, false),
-        key(Key::B, true),
+    app.frame(vec![
+        key_event(Key::A, false, false, Modifiers::NONE),
+        key_event(Key::B, true, false, Modifiers::NONE),
         text("b"),
-        key(Key::B, false),
+        key_event(Key::B, false, false, Modifiers::NONE),
     ]);
     let sent = app.take_sent();
     assert_eq!(sent.len(), 1, "{sent:?}");
     assert!(is_key(&sent[0], term(1), KeyKind::Release));
     // After the commit, keys pass again.
-    app.key_frame(vec![commit("你")]);
+    app.frame(vec![commit("你")]);
     app.take_sent();
-    app.key_frame(vec![key(Key::B, true), text("b")]);
+    app.frame(vec![
+        key_event(Key::B, true, false, Modifiers::NONE),
+        text("b"),
+    ]);
     let sent = app.take_sent();
     assert!(
         sent.iter().any(|m| is_key(m, term(1), KeyKind::Press)),
@@ -305,7 +345,11 @@ fn keys_do_not_leak_during_a_preedit() {
 #[test]
 fn ime_output_is_the_keyboard_terminals_cursor_cell() {
     let mut app = app();
-    let out = app.key_frame(vec![preedit("ni")]).expect("IME on");
+    let out = app
+        .frame(vec![preedit("ni")])
+        .platform_output
+        .ime
+        .expect("IME on");
     let (grid, _) = app.pane_rects(term(1));
     assert_eq!(out.purpose, egui::IMEPurpose::Terminal);
     assert_eq!(out.rect, grid);
@@ -317,7 +361,7 @@ fn ime_output_is_the_keyboard_terminals_cursor_cell() {
 #[test]
 fn the_caret_survives_the_per_frame_cursor_reset() {
     let mut app = app();
-    app.key_frame(vec![preedit("ni")]);
+    app.frame(vec![preedit("ni")]);
     // `update_select_cursor` ran after the preedit was drawn: the drawn
     // cursor is still the caret, the program's is unchanged.
     assert_eq!(cursor_col(&app, term(1)), 5);
@@ -329,7 +373,7 @@ fn the_caret_survives_the_per_frame_cursor_reset() {
             .col,
         3
     );
-    app.key_frame(Vec::new());
+    app.frame(Vec::new());
     assert_eq!(cursor_col(&app, term(1)), 5, "and in the frames after");
     // Terminal 2 keeps the program's cursor.
     assert_eq!(cursor_col(&app, term(2)), 3);
@@ -338,7 +382,7 @@ fn the_caret_survives_the_per_frame_cursor_reset() {
 #[test]
 fn select_mode_entered_while_composing_shows_its_cursor_at_once() {
     let mut app = app();
-    app.key_frame(vec![preedit("ni")]);
+    app.frame(vec![preedit("ni")]);
     app.enter_select_mode(term(1));
     // Away from the program's cursor, so the two cannot be confused.
     let at = app.mirror.term(term(1)).expect("a screen").row_starts[3];
@@ -348,7 +392,7 @@ fn select_mode_entered_while_composing_shows_its_cursor_at_once() {
     }
     // The frame ends the preedit (select mode takes the keyboard), which
     // puts the program's cursor back; select mode's cursor must follow it.
-    app.key_frame(Vec::new());
+    app.frame(Vec::new());
     assert!(!app.mirror.term(term(1)).expect("a screen").has_preedit());
     assert_eq!(
         app.mirror.term(term(1)).expect("a screen").grid.cursor.row,
@@ -359,12 +403,12 @@ fn select_mode_entered_while_composing_shows_its_cursor_at_once() {
 #[test]
 fn an_interrupt_that_no_frame_sent_does_not_outlive_the_next_frame() {
     let mut app = app();
-    app.key_frame(vec![preedit("ni")]);
+    app.frame(vec![preedit("ni")]);
     // A frame that returned before `ime_output` (no render state) leaves
     // the interrupt of an ended composition behind.
     app.ime_pointer_press();
     assert!(app.ime.interrupting());
-    let out = app.key_frame(Vec::new()).expect("IME on");
+    let out = app.frame(Vec::new()).platform_output.ime.expect("IME on");
     assert!(!out.should_interrupt_composition);
     assert!(!app.ime.interrupting());
 }
@@ -372,7 +416,7 @@ fn an_interrupt_that_no_frame_sent_does_not_outlive_the_next_frame() {
 #[test]
 fn a_preedit_is_drawn_again_after_a_resize() {
     let mut app = app();
-    app.key_frame(vec![preedit("ni")]);
+    app.frame(vec![preedit("ni")]);
     let mut u = TermUpdate::default();
     u.cols = 100;
     u.rows = 30;
@@ -385,7 +429,7 @@ fn a_preedit_is_drawn_again_after_a_resize() {
         "",
         "a new size drops the overlay"
     );
-    app.key_frame(Vec::new());
+    app.frame(Vec::new());
     assert_eq!(
         row_text(&app, term(1), 1),
         "   ni",
@@ -398,9 +442,9 @@ fn a_preedit_is_drawn_again_after_a_resize() {
 fn a_preedit_is_drawn_once_its_terminal_has_a_screen() {
     let mut app = app();
     app.mirror.remove_term(term(1));
-    app.key_frame(vec![preedit("ni")]);
+    app.frame(vec![preedit("ni")]);
     app.add_term(term(1), screen(0));
-    app.key_frame(Vec::new());
+    app.frame(Vec::new());
     assert_eq!(row_text(&app, term(1), 1), "   ni");
 }
 
@@ -422,14 +466,18 @@ fn the_input_method_runs_only_when_a_terminal_owns_the_keys() {
     ];
     for (why, turn_on) in cases {
         let mut app = app();
-        app.key_frame(vec![preedit("ni")]);
+        app.frame(vec![preedit("ni")]);
         assert_eq!(row_text(&app, term(1), 1), "   ni", "{why}");
         turn_on(&mut app);
-        assert_eq!(app.key_frame(Vec::new()), None, "{why}: IME off");
+        assert_eq!(
+            app.frame(Vec::new()).platform_output.ime,
+            None,
+            "{why}: IME off"
+        );
         assert_eq!(row_text(&app, term(1), 1), "", "{why}: preedit gone");
         // What the platform still sends is neither shown nor typed.
         app.take_sent();
-        app.key_frame(vec![preedit("ma"), commit("吗")]);
+        app.frame(vec![preedit("ma"), commit("吗")]);
         assert_eq!(row_text(&app, term(1), 1), "", "{why}");
         assert!(
             !app.take_sent()
@@ -441,14 +489,20 @@ fn the_input_method_runs_only_when_a_terminal_owns_the_keys() {
 
     // A terminal owns the keys: a pane, or the scratch terminal.
     let mut app = app();
-    assert!(app.key_frame(Vec::new()).is_some(), "a pane");
+    assert!(
+        app.frame(Vec::new()).platform_output.ime.is_some(),
+        "a pane"
+    );
     app.show(with_scratch(
         split(SplitDir::Right, term(1), term(2)),
         term(3),
     ));
     app.add_term(term(3), screen(0));
     assert!(app.scratch_has_keys());
-    assert!(app.key_frame(Vec::new()).is_some(), "the scratch terminal");
+    assert!(
+        app.frame(Vec::new()).platform_output.ime.is_some(),
+        "the scratch terminal"
+    );
 }
 
 #[test]
@@ -457,9 +511,11 @@ fn today_the_input_method_stays_on_with_no_terminal() {
     // input method runs (at the panes' corner), as it did before the input
     // owner. Its commits reach no terminal.
     let mut app = ClientApp::for_test();
-    app.key_frame(Vec::new());
+    app.frame(Vec::new());
     assert_eq!(app.input_owner(), crate::key_mode::InputOwner::Nobody);
-    assert!(app.key_frame(Vec::new()).is_some());
-    app.key_frame(vec![preedit("ni"), commit("你")]);
+    assert!(app.frame(Vec::new()).platform_output.ime.is_some());
+    // What the first frames sent (the window's focus, prefs and pace).
+    app.take_sent();
+    app.frame(vec![preedit("ni"), commit("你")]);
     assert_eq!(app.take_sent(), []);
 }

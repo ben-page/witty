@@ -262,7 +262,7 @@ mod tests {
             KeyMode::Select(m) => m.cursor = p(5, 2),
             _ => panic!("select mode is on"),
         }
-        app.key_frame(Vec::new());
+        app.frame(Vec::new());
         assert!(app.mode.select().is_some());
         app
     }
@@ -282,13 +282,13 @@ mod tests {
         for (why, change) in cases {
             let mut app = in_select_mode();
             change(app.mirror.term_mut(t(1)).expect("a screen"));
-            app.key_frame(Vec::new());
+            app.frame(Vec::new());
             assert_eq!(app.mode.select().is_none(), why != "text kept", "{why}");
         }
         // No view of its terminal.
         let mut app = in_select_mode();
         app.mirror.remove_term(t(1));
-        app.key_frame(Vec::new());
+        app.frame(Vec::new());
         assert!(app.mode.select().is_none(), "no view");
     }
 

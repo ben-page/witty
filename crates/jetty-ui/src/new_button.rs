@@ -493,10 +493,10 @@ mod tests {
         let _ = frame(vec![]);
         let list = pos2(area.get().right() - 4.0, area.get().center().y);
         let _ = frame(vec![egui::Event::PointerMoved(list)]);
-        let _ = frame(crate::test_frame::click_at(list));
+        let _ = frame(crate::test_events::click_at(list));
         let at = frame(vec![]).1.text_rect(label).center();
         let _ = frame(vec![egui::Event::PointerMoved(at)]);
-        frame(crate::test_frame::click_at(at)).0
+        frame(crate::test_events::click_at(at)).0
     }
 
     #[test]

@@ -2,7 +2,7 @@
 //! `test_support`): an agent's panel stays closed until the user opens it,
 //! its "N commands" pill opens it, and the choice is saved for every window.
 
-use egui::{Event, Modifiers, PointerButton, Pos2};
+use egui::Event;
 use jetty_config::{SettingEdit, SettingValue};
 use jetty_protocol::{
     ActivityEntryView, AgentView, EntryStateView, ServerMsg, SplitDir, TerminalView,
@@ -10,7 +10,8 @@ use jetty_protocol::{
 
 use super::ClientApp;
 use super::activity_view::pill_id;
-use super::test_support::{shapes, split, term, term_view};
+use super::test_support::{FrameIn, shapes, split, term, term_view};
+use crate::test_events::primary;
 
 /// Terminal 1 (an agent that ran `commands` commands) above terminal 2 (a
 /// shell), with the settings' defaults.
@@ -44,30 +45,19 @@ fn agent_beside_a_shell(commands: u64) -> ClientApp {
     app
 }
 
-/// One frame drawing the pills at `time`, given `events`; runs the command
-/// a click picked, as the window does. Returns the drawn texts.
+/// One window frame at `time`, given `events` (the pills drawn, the
+/// command a click picked run). Returns the pills' texts it drew.
 fn pill_frame(app: &mut ClientApp, time: f64, events: Vec<Event>) -> Vec<String> {
     let mut texts = Vec::new();
-    let out = app.frame_in(super::test_support::AREA, time, events, |app, ui| {
-        if let Some(c) = app.draw_activity_pills(ui) {
-            app.run(c);
-        }
-    });
+    let out = app.frame(FrameIn::new(events).at(time));
     for s in shapes(&out) {
-        if let egui::Shape::Text(t) = s {
+        if let egui::Shape::Text(t) = s
+            && (t.galley.text().ends_with(" command") || t.galley.text().ends_with(" commands"))
+        {
             texts.push(t.galley.text().to_owned());
         }
     }
     texts
-}
-
-fn press(pos: Pos2, pressed: bool) -> Event {
-    Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    }
 }
 
 #[test]
@@ -109,9 +99,9 @@ fn the_pill_opens_the_panel_and_saves_the_choice_for_every_window() {
     pill_frame(
         &mut app,
         2.0,
-        vec![Event::PointerMoved(at), press(at, true)],
+        vec![Event::PointerMoved(at), primary(at, true)],
     );
-    pill_frame(&mut app, 2.1, vec![press(at, false)]);
+    pill_frame(&mut app, 2.1, vec![primary(at, false)]);
     assert!(app.settings.get().activity_panel.open_for_agents);
     assert_eq!(
         app.take_saved(),

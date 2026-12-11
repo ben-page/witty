@@ -298,33 +298,10 @@ impl ClientApp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use egui::{ImeEvent, Key, Modifiers, pos2, vec2};
+    use egui::{Key, Modifiers, pos2, vec2};
     use jetty_protocol::TermUpdate;
 
-    fn key(key: Key, pressed: bool) -> Event {
-        Event::Key {
-            key,
-            physical_key: Some(key),
-            pressed,
-            repeat: false,
-            modifiers: Modifiers::NONE,
-        }
-    }
-
-    fn text(t: &str) -> Event {
-        Event::Text(t.to_owned())
-    }
-
-    fn preedit(t: &str) -> Event {
-        Event::Ime(ImeEvent::Preedit {
-            text: t.to_owned(),
-            active_range_chars: None,
-        })
-    }
-
-    fn commit(t: &str) -> Event {
-        Event::Ime(ImeEvent::Commit(t.to_owned()))
-    }
+    use crate::test_events::{commit, key_event, preedit, text};
 
     /// A blank view of `cols` × `rows` with the cursor at (`col`, `row`).
     fn view(cols: u16, rows: u16, col: u16, row: u16) -> TermView {
@@ -428,7 +405,10 @@ mod tests {
     fn keys_do_not_leak_during_preedit() {
         let mut ime = ImeUi::default();
         // No composition: keys and text pass.
-        assert_eq!(ime.route(&key(Key::A, true)), ImeStep::Pass);
+        assert_eq!(
+            ime.route(&key_event(Key::A, true, false, Modifiers::NONE)),
+            ImeStep::Pass
+        );
         assert_eq!(ime.route(&text("a")), ImeStep::Pass);
         // An Ime event is always taken.
         assert_eq!(ime.route(&preedit("")), ImeStep::Consumed);
@@ -441,12 +421,12 @@ mod tests {
             modifiers: Modifiers::NONE,
         };
         let routed: Vec<ImeStep> = [
-            key(Key::A, true),
+            key_event(Key::A, true, false, Modifiers::NONE),
             repeat,
             text("a"),
-            key(Key::A, false),
+            key_event(Key::A, false, false, Modifiers::NONE),
             commit("你"),
-            key(Key::B, true),
+            key_event(Key::B, true, false, Modifiers::NONE),
             text("b"),
         ]
         .iter()
@@ -496,9 +476,15 @@ mod tests {
         }
         // After the change, keys reach the new terminal again.
         let mut ime = composing("ni", t1, &mut v);
-        assert_eq!(ime.route(&key(Key::A, true)), ImeStep::Consumed);
+        assert_eq!(
+            ime.route(&key_event(Key::A, true, false, Modifiers::NONE)),
+            ImeStep::Consumed
+        );
         ime.boundary(Some(t2), true);
-        assert_eq!(ime.route(&key(Key::A, true)), ImeStep::Pass);
+        assert_eq!(
+            ime.route(&key_event(Key::A, true, false, Modifiers::NONE)),
+            ImeStep::Pass
+        );
         // Ending twice removes nothing more and asks for no second interrupt.
         assert_eq!(ime.boundary(Some(t2), true), None);
         assert!(ime.take_interrupt());

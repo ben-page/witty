@@ -13,40 +13,38 @@
 //! takes a server message as `drain` would; [`ClientApp::await_connect`]
 //! waits for a background connect and takes it up as a frame does.
 //!
+//! A test runs the window's frames with [`ClientApp::frame`], the one way
+//! to run a frame: egui runs a pass of a [`FrameIn`] (its events, when it
+//! runs, the window's size and focus, shown or hidden) and the window's own
+//! frame functions run in it, as eframe runs them (`logic_frame`, then
+//! `ui_frame` when shown), with no render state. [`ClientApp::frame_then`]
+//! also draws over the frame, as a popup drawn later would.
+//! [`ClientApp::settle`] runs a frame and drops what a window's first frames
+//! send.
+//!
 //! A test lays out a workspace with [`ClientApp::show`] (taken as a server
 //! view is, so terminals it lacks are forgotten; the real layout code fills
-//! the mirror's geometry for [`AREA`]), adds terminals with [`ClientApp::add_term`],
+//! the mirror's geometry for [`AREA`]; a frame lays it out again in the
+//! space the chrome leaves), adds terminals with [`ClientApp::add_term`],
 //! and drives the pointer with [`ClientApp::press_at`], [`ClientApp::move_to`]
 //! and [`ClientApp::release_at`], which run the real `pointer` on the panes'
-//! layer. The egui context has run two passes over [`AREA`], so `layer_id_at`
-//! finds the panes' (background) layer there, as in a drawn window, and
-//! egui asks for no repaint of its own. [`ClientApp::pass`] runs a frame
-//! with a `Ui` (for drawing code) and returns the repaint it asked for;
+//! layer after an egui pass that draws nothing (a pointer step, not a
+//! frame). The egui context has run two passes over [`AREA`], so
+//! `layer_id_at` finds the panes' (background) layer there, as in a drawn
+//! window, and egui asks for no repaint of its own. [`ClientApp::pass`] and
+//! [`ClientApp::pass_in`] run one egui pass around one piece of drawing code
+//! (not a frame) and return the repaint it asked for or egui's output;
 //! [`ClientApp::hover`] moves the pointer between frames.
-//! [`ClientApp::overview_frame`] runs one frame of the open Overview (its
-//! keys, then its drawing over [`AREA`]) a tenth of a second after the last,
-//! so a press and the next frame's release are an egui click;
-//! [`ClientApp::overview_frame_at`] runs one at a given time.
-//! [`ClientApp::window_frame`] runs one frame in the window's order without
-//! the renderer: the Overview's keys, the preview's hold, the pane pass (its
-//! resizes) and the Overview's drawing.
-//! [`ClientApp::frame_in`] runs a pass in a window of any size and returns
-//! egui's output; [`ClientApp::show_dialog`] runs the open dialog with it.
-//! [`ClientApp::key_frame`] runs a keyboard frame: `handle_keys` and the
-//! per-frame input-method glue.
-//! [`ClientApp::hidden_frame`] runs a pass of a hidden window (only
-//! `logic`'s own focus and settings work, `frame_free_logic`, through egui's
-//! `run_logic`);
-//! [`ClientApp::shown_frame`] runs that work and `ui`'s terminal focus report
-//! in one pass. [`ClientApp::reload_file`] queues a reload of the config file
-//! as the watcher does.
+//! [`ClientApp::show_dialog`] runs window frames with the open dialog.
+//! [`ClientApp::reload_file`] queues a reload of the config file as the
+//! watcher does.
 //!
 //! Every pointer call ([`ClientApp::feed`] and those built on it) advances the
 //! clock one second, so repeated presses on one spot are separate clicks, not
 //! a double click; [`ClientApp::pass`] and [`ClientApp::hover`] take their own
 //! time, which must stay ahead of it.
 //!
-//! [`ClientApp::hover_with`] runs a frame with modifiers held (Ctrl arms a
+//! [`ClientApp::hover_with`] runs a pointer step with modifiers held (Ctrl arms a
 //! link) and returns the cursor it set; [`ClientApp::press_with`] and
 //! [`ClientApp::release_with`] press and release with modifiers held. The link worker runs inline over a
 //! [`FakeFiles`] that knows no file; [`ClientApp::flush_worker`] applies its
@@ -60,7 +58,6 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use egui::output::IMEOutput;
 use egui::{
     Event, FullOutput, Galley, LayerId, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape, pos2,
 };
@@ -297,6 +294,7 @@ pub(super) fn window(w: f32, h: f32) -> Rect {
 /// `app` with `dialog` open, shown for a few passes in `screen`.
 pub(super) fn shown(dialog: Dialog, screen: Rect) -> (ClientApp, FullOutput) {
     let mut app = ClientApp::for_test();
+    app.settle();
     assert!(app.open_dialog(dialog));
     let out = app.show_dialog(screen, 8, Vec::new());
     (app, out)
@@ -362,6 +360,93 @@ fn input_at(screen: Rect, time: f64, events: Vec<Event>) -> RawInput {
         time: Some(time),
         events,
         ..RawInput::default()
+    }
+}
+
+/// The `eframe::Frame` the tests' frames run with: no window, no render
+/// state. eframe builds it for its own test harness (kittest); here only.
+fn test_eframe() -> eframe::Frame {
+    eframe::Frame::_new_kittest()
+}
+
+/// When a test frame runs.
+#[derive(Clone, Copy, Debug)]
+enum At {
+    /// Seconds after the last pass.
+    After(f64),
+    /// At this time on egui's clock (it must not go back).
+    Time(f64),
+}
+
+/// What one test frame gives the window: its events, when it runs, the
+/// window's size, whether the window has the keyboard focus and whether it
+/// is shown. [`FrameIn::new`] (or a `Vec<Event>`) is a shown, focused
+/// window of [`AREA`] a second after the last pass, so presses in separate
+/// frames are separate clicks.
+#[derive(Clone, Debug)]
+pub(super) struct FrameIn {
+    events: Vec<Event>,
+    at: At,
+    screen: Rect,
+    focused: bool,
+    shown: bool,
+}
+
+impl FrameIn {
+    /// `events` in a shown, focused window of [`AREA`], a second after the
+    /// last pass.
+    pub(super) fn new(events: Vec<Event>) -> Self {
+        Self {
+            events,
+            at: At::After(1.0),
+            screen: AREA,
+            focused: true,
+            shown: true,
+        }
+    }
+
+    /// A frame with no events.
+    pub(super) fn idle() -> Self {
+        Self::new(Vec::new())
+    }
+
+    /// Runs `dt` seconds after the last pass (a tenth of a second: a press
+    /// and the next frame's release are an egui click).
+    pub(super) fn after(mut self, dt: f64) -> Self {
+        self.at = At::After(dt);
+        self
+    }
+
+    /// Runs at `time` on egui's clock (it must not go back).
+    pub(super) fn at(mut self, time: f64) -> Self {
+        self.at = At::Time(time);
+        self
+    }
+
+    /// In a window of `screen`.
+    pub(super) fn screen(mut self, screen: Rect) -> Self {
+        self.screen = screen;
+        self
+    }
+
+    /// With the window focused (`true`) or not.
+    pub(super) fn focused(mut self, focused: bool) -> Self {
+        self.focused = focused;
+        self
+    }
+
+    /// A hidden window: eframe runs only `logic`, through egui's
+    /// `run_logic`, which takes the window's focus from the input and leaves
+    /// the rest as the last drawn pass left it.
+    pub(super) fn hidden(mut self) -> Self {
+        self.shown = false;
+        self
+    }
+}
+
+impl From<Vec<Event>> for FrameIn {
+    fn from(events: Vec<Event>) -> Self {
+        Self::new(events)
     }
 }
 
@@ -505,7 +590,7 @@ impl ClientApp {
             app.add_term(term(n), term_view(80, 24, 0, 0));
         }
         app.mirror.focus(term(1));
-        app.key_frame(Vec::new());
+        app.frame(Vec::new());
         app
     }
 
@@ -675,59 +760,59 @@ impl ClientApp {
         self.pass_with(time, Vec::new(), |_, _| {});
     }
 
-    /// One frame of the window with the Overview open, a tenth of a second
-    /// after the last (so a press and its release a frame later are a
-    /// click): the overlay takes `events` as keys, is drawn over [`AREA`]
-    /// (the whole window), then `after` draws over it, as a popup drawn
-    /// later in the frame would.
-    pub(super) fn overview_frame(&mut self, events: &[Event], after: impl FnMut(&egui::Context)) {
-        let time = self.ctx.input(|i| i.time) + 0.1;
-        self.overview_frame_at(time, events, after);
+    /// The one way a test runs a frame of the window: egui runs a pass of
+    /// `input` and, as eframe does, the window's [`logic_frame`] alone for
+    /// a hidden window, or [`logic_frame`] then [`ui_frame`] for a shown
+    /// one, with a test [`eframe::Frame`] that has no render state (so the
+    /// panes' renderer steps are skipped). Returns what egui produced (an
+    /// empty output for a hidden window).
+    ///
+    /// [`logic_frame`]: ClientApp::logic_frame
+    /// [`ui_frame`]: ClientApp::ui_frame
+    pub(super) fn frame(&mut self, input: impl Into<FrameIn>) -> FullOutput {
+        self.frame_then(input, |_| {})
     }
 
-    /// [`Self::overview_frame`] with the clock at `time` seconds (it must
-    /// not go back).
-    pub(super) fn overview_frame_at(
+    /// [`Self::frame`], with `after` called at the end of a shown window's
+    /// pass, as a popup drawn later in the frame would be.
+    pub(super) fn frame_then(
         &mut self,
-        time: f64,
-        events: &[Event],
+        input: impl Into<FrameIn>,
         mut after: impl FnMut(&egui::Context),
-    ) {
-        self.pass_with(time, events.to_vec(), |app, _| {
-            app.events = events.to_vec();
-            app.tag_keys();
-            app.overview_keys();
-            if let Some((rects, grid)) = app.overview_layout(AREA, AREA) {
-                app.draw_overview(&rects, grid);
-            }
-            after(&app.ctx.clone());
-        });
+    ) -> FullOutput {
+        let input = input.into();
+        let time = match input.at {
+            At::After(dt) => self.ctx.input(|i| i.time) + dt,
+            At::Time(t) => t,
+        };
+        let raw = RawInput {
+            focused: input.focused,
+            ..input_at(input.screen, time, input.events)
+        };
+        let ctx = self.ctx.clone();
+        let mut frame = test_eframe();
+        if !input.shown {
+            let _ = ctx.run_logic(&raw, |ctx| self.logic_frame(ctx, &mut frame));
+            return FullOutput::default();
+        }
+        self.run_pass(raw, |app, ui| {
+            app.logic_frame(&ui.ctx().clone(), &mut frame);
+            app.ui_frame(ui, &mut frame);
+            after(ui.ctx());
+        })
     }
 
-    /// One frame of the window in its real order (`view::panes`), without
-    /// the renderer: the Overview's keys (none), the preview's hold
-    /// (`sync_preview_hold` for the preview's grid in [`AREA`]), the pane
-    /// pass (`pane_widgets`, which sends resizes) and the Overview's drawing;
-    /// a tenth of a second after the last frame.
-    pub(super) fn window_frame(&mut self) {
-        self.window_frame_in(AREA);
-    }
-
-    /// [`Self::window_frame`] in a window of `screen`: the Overview is laid
-    /// out over `screen`; the panes keep their layout.
-    pub(super) fn window_frame_in(&mut self, screen: Rect) {
-        let time = self.ctx.input(|i| i.time) + 0.1;
-        self.frame_in(screen, time, Vec::new(), |app, ui| {
-            app.events.clear();
-            app.tag_keys();
-            app.overview_keys();
-            let overview = app.overview_layout(screen, screen);
-            app.sync_preview_hold(overview.map(|(_, grid)| grid));
-            let _ = app.pane_widgets(ui);
-            if let Some((rects, grid)) = overview {
-                app.draw_overview(&rects, grid);
-            }
-        });
+    /// The one egui pass every test frame and pass runs: `draw` with the
+    /// root `Ui`; the textures it made are dropped (no renderer takes them).
+    fn run_pass(
+        &mut self,
+        input: RawInput,
+        mut draw: impl FnMut(&mut Self, &mut egui::Ui),
+    ) -> FullOutput {
+        let ctx = self.ctx.clone();
+        let mut out = ctx.run_ui(input, |ui| draw(self, ui));
+        out.textures_delta.clear();
+        out
     }
 
     fn pass_with(
@@ -736,21 +821,8 @@ impl ClientApp {
         events: Vec<Event>,
         draw: impl FnMut(&mut Self, &mut egui::Ui),
     ) -> Duration {
-        self.frame_in(AREA, time, events, draw)
+        self.pass_in(AREA, time, events, draw)
             .viewport_output
-            .get(&egui::ViewportId::ROOT)
-            .map_or(Duration::MAX, |v| v.repaint_delay)
-    }
-
-    fn pass_input(
-        &mut self,
-        input: RawInput,
-        mut draw: impl FnMut(&mut Self, &mut egui::Ui),
-    ) -> Duration {
-        let ctx = self.ctx.clone();
-        let mut out = ctx.run_ui(input, |ui| draw(self, ui));
-        out.textures_delta.clear();
-        out.viewport_output
             .get(&egui::ViewportId::ROOT)
             .map_or(Duration::MAX, |v| v.repaint_delay)
     }
@@ -758,22 +830,27 @@ impl ClientApp {
     /// Runs one egui pass in a window of `screen` at `time` seconds with
     /// `events`, calling `draw` with the root `Ui`, and returns what egui
     /// produced (its shapes and viewport commands). `time` must not go back.
-    pub(super) fn frame_in(
+    pub(super) fn pass_in(
         &mut self,
         screen: Rect,
         time: f64,
         events: Vec<Event>,
-        mut draw: impl FnMut(&mut Self, &mut egui::Ui),
+        draw: impl FnMut(&mut Self, &mut egui::Ui),
     ) -> egui::FullOutput {
-        let ctx = self.ctx.clone();
-        let mut out = ctx.run_ui(input_at(screen, time, events), |ui| draw(self, ui));
-        out.textures_delta.clear();
-        out
+        self.run_pass(input_at(screen, time, events), draw)
     }
 
-    /// Shows the open dialog (the real `dialogs`) for `frames` passes in a
-    /// window of `screen`, each a second after the last, giving `events` to
-    /// the last pass; returns that pass's output. egui needs a few passes to
+    /// Runs one window frame and drops what it sent: what a window's first
+    /// frames send (its focus, prefs and pace, the keyboard's terminal, the
+    /// panes' sizes), so a test sees only what it causes.
+    pub(super) fn settle(&mut self) {
+        self.frame(FrameIn::idle());
+        self.take_sent();
+    }
+
+    /// Shows the open dialog for `frames` window frames ([`Self::frame`]) in
+    /// a window of `screen`, each a second after the last, giving `events` to
+    /// the last; returns that frame's output. egui needs a few passes to
     /// size a new dialog and centre it.
     pub(super) fn show_dialog(
         &mut self,
@@ -789,71 +866,9 @@ impl ClientApp {
             } else {
                 Vec::new()
             };
-            out = self.frame_in(screen, time, ev, |app, _| app.dialogs());
+            out = self.frame(FrameIn::new(ev).at(time).screen(screen));
         }
         out
-    }
-
-    /// One keyboard frame, in the window's order: egui sees `events`,
-    /// `handle_keys` routes them, the terminal area keeps keyboard focus
-    /// (`hold_keyboard_focus`), select mode's cursor is drawn
-    /// (`update_select_cursor`), the input method's frame runs
-    /// (`ime_output`) and select mode's cursor is drawn again. Returns the
-    /// `PlatformOutput::ime` the app set. The first call gives the terminal
-    /// area focus, as a window's first frame does. Advances the clock one second, like [`Self::feed`].
-    pub(super) fn key_frame(&mut self, events: Vec<Event>) -> Option<IMEOutput> {
-        self.key_frame_in(true, events)
-    }
-
-    /// [`Self::key_frame`] with the window focused (`true`) or not.
-    pub(super) fn key_frame_in(
-        &mut self,
-        window_focused: bool,
-        events: Vec<Event>,
-    ) -> Option<IMEOutput> {
-        let time = self.ctx.input(|i| i.time) + 1.0;
-        let input = RawInput {
-            focused: window_focused,
-            ..input_at(AREA, time, events)
-        };
-        let mut ime = None;
-        self.pass_input(input, |app, ui| {
-            app.handle_keys();
-            app.hold_keyboard_focus(ui, AREA);
-            app.update_select_cursor();
-            app.ime_output(ui, AREA);
-            app.update_select_cursor();
-            ime = ui.ctx().output(|o| o.ime);
-        });
-        ime
-    }
-
-    /// One pass of a hidden window: eframe runs only `logic`, through
-    /// egui's `run_logic`, which takes the window's focus from `RawInput`
-    /// and leaves the rest of the input as the last drawn pass left it.
-    /// Runs `logic`'s own focus and settings work (`frame_free_logic`).
-    pub(super) fn hidden_frame(&mut self, window_focused: bool) {
-        let input = RawInput {
-            focused: window_focused,
-            ..RawInput::default()
-        };
-        let ctx = self.ctx.clone();
-        let _ = ctx.run_logic(&input, |ctx| self.frame_free_logic(ctx));
-    }
-
-    /// One pass of a shown window, a second after the last: `logic`'s own
-    /// focus and settings work (`frame_free_logic`), then `ui`'s terminal
-    /// focus report (after drawing, for a change the frame made).
-    pub(super) fn shown_frame(&mut self, window_focused: bool) {
-        let time = self.ctx.input(|i| i.time) + 1.0;
-        let input = RawInput {
-            focused: window_focused,
-            ..input_at(AREA, time, Vec::new())
-        };
-        self.pass_input(input, |app, ui| {
-            app.frame_free_logic(&ui.ctx().clone());
-            app.report_terminal_focus();
-        });
     }
 
     /// Queues `settings` as the writer does after a good reload of the
@@ -923,18 +938,17 @@ impl ClientApp {
         app.add_term(term(1), term_view(80, 24, 100, 0));
         app.add_term(term(2), term_view(80, 24, 100, 0));
         app.mirror.focus(term(1));
-        app.key_frame(Vec::new());
+        app.frame(Vec::new());
         app
     }
 
-    /// One frame where the modifiers become `mods` (held from then on, as in egui) and the pointer
-    /// moves to `pos` at `time`; the real `pointer` runs on the panes' layer. Returns the cursor the
-    /// frame set.
+    /// One pass where the modifiers become `mods` (held from then on, as in egui) and the pointer
+    /// moves to `pos` at `time`; the real `pointer` runs on the panes' layer (a pointer step).
+    /// Returns the cursor the pass set.
     pub(super) fn hover_with(&mut self, time: f64, pos: Pos2, mods: Modifiers) -> egui::CursorIcon {
         let events = vec![Event::ModifiersChanged(mods), Event::PointerMoved(pos)];
-        let input = input_at(AREA, time, events.clone());
         let mut icon = egui::CursorIcon::Default;
-        self.pass_input(input, |app, ui| {
+        self.pass_in(AREA, time, events.clone(), |app, ui| {
             app.events.clone_from(&events);
             app.pointer(LayerId::background());
             icon = ui.ctx().output(|o| o.cursor_icon);

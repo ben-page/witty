@@ -190,24 +190,11 @@ pub(super) fn route_in_menu_mode(
 
 #[cfg(test)]
 mod tests {
+    use super::super::test_support::FrameIn;
     use super::*;
     use crate::menus::tree::Entry;
     use egui::{Event, Key, Modifiers, Pos2};
     use jetty_config::default_bindings;
-
-    fn key(key: Key) -> Event {
-        Event::Key {
-            key,
-            physical_key: Some(key),
-            pressed: true,
-            repeat: false,
-            modifiers: Modifiers::NONE,
-        }
-    }
-
-    fn text(t: &str) -> Event {
-        Event::Text(t.to_owned())
-    }
 
     fn file_menu(path: &[usize]) -> Vec<Entry> {
         let mut v = match path {
@@ -246,7 +233,11 @@ mod tests {
     fn menu_mode_swallows_every_key_and_text() {
         let mut nav = bar();
         // (egui-winit sends no `Text` for Escape: its text is a control character.)
-        let events = [key(Key::X), text("x"), key(Key::Escape)];
+        let events = [
+            crate::test_events::press(Key::X),
+            crate::test_events::text("x"),
+            crate::test_events::press(Key::Escape),
+        ];
         assert_eq!(route(&mut nav, &events), (Vec::new(), events.len()));
         assert_eq!(nav.mode, MenuBarMode::Off);
     }
@@ -254,20 +245,38 @@ mod tests {
     #[test]
     fn the_text_of_the_key_that_runs_an_entry_is_swallowed() {
         let mut nav = bar();
-        let events = [key(Key::F), text("f"), key(Key::N), text("n")];
+        let events = [
+            crate::test_events::press(Key::F),
+            crate::test_events::text("f"),
+            crate::test_events::press(Key::N),
+            crate::test_events::text("n"),
+        ];
         assert_eq!(
             route(&mut nav, &events),
             (vec![Command::NewWindow], events.len())
         );
         assert_eq!(nav.mode, MenuBarMode::Off);
         // The next fresh key is the terminal's again.
-        assert_eq!(route(&mut nav, &[key(Key::N), text("n")]), (Vec::new(), 0));
+        assert_eq!(
+            route(
+                &mut nav,
+                &[
+                    crate::test_events::press(Key::N),
+                    crate::test_events::text("n")
+                ]
+            ),
+            (Vec::new(), 0)
+        );
     }
 
     #[test]
     fn keys_pass_through_while_off() {
         let mut nav = MenuNav::default();
-        let events = [key(Key::X), text("x"), key(Key::Escape)];
+        let events = [
+            crate::test_events::press(Key::X),
+            crate::test_events::text("x"),
+            crate::test_events::press(Key::Escape),
+        ];
         assert_eq!(route(&mut nav, &events), (Vec::new(), 0));
     }
 
@@ -291,7 +300,7 @@ mod tests {
                 if dialog_open {
                     assert!(app.open_dialog(super::super::Dialog::About));
                 }
-                app.key_frame_in(focused, Vec::new());
+                app.frame(FrameIn::new(Vec::new()).focused(focused));
                 app.close_dialog();
             };
             let mut app = two_tabs();
@@ -302,9 +311,9 @@ mod tests {
             // An Alt press before the dialog or the focus loss is forgotten:
             // its release is not a tap.
             let mut app = two_tabs();
-            app.key_frame(vec![alt(true, Modifiers::NONE)]);
+            app.frame(vec![alt(true, Modifiers::NONE)]);
             stale_frame(&mut app);
-            app.key_frame(vec![alt(false, Modifiers::ALT)]);
+            app.frame(vec![alt(false, Modifiers::ALT)]);
             assert_eq!(app.mode.menu().is_some(), !stale, "{dialog_open} {focused}");
         }
     }
@@ -319,7 +328,16 @@ mod tests {
             route(&mut nav, &[Event::WindowFocused(false)]);
             assert_eq!(nav.mode, MenuBarMode::Off);
             // Keys go to the terminal again.
-            assert_eq!(route(&mut nav, &[key(Key::X), text("x")]), (Vec::new(), 0));
+            assert_eq!(
+                route(
+                    &mut nav,
+                    &[
+                        crate::test_events::press(Key::X),
+                        crate::test_events::text("x")
+                    ]
+                ),
+                (Vec::new(), 0)
+            );
         }
     }
 
@@ -341,16 +359,9 @@ mod tests {
         app
     }
 
-    /// One frame of the window's keys and chrome, in the window's order
-    /// (`handle_keys`, then `chrome`), a second after the last, with
-    /// `events`.
+    /// One window frame a second after the last, with `events`.
     fn menu_frame(app: &mut ClientApp, events: Vec<Event>) -> egui::FullOutput {
-        let time = app.ctx.input(|i| i.time) + 1.0;
-        let screen = super::super::test_support::window(1200.0, 800.0);
-        app.frame_in(screen, time, events, |app, ui| {
-            app.handle_keys();
-            app.chrome(ui);
-        })
+        app.frame(events)
     }
 
     /// The two-tab window with fonts installed and `path` open in menu
@@ -393,7 +404,7 @@ mod tests {
     /// The pointer moves to `at` in one frame and clicks there in the next.
     fn click(app: &mut ClientApp, at: Pos2) {
         menu_frame(app, vec![Event::PointerMoved(at)]);
-        menu_frame(app, crate::test_frame::click_at(at));
+        menu_frame(app, crate::test_events::click_at(at));
     }
 
     const TAB: usize = 3;
@@ -482,8 +493,8 @@ mod tests {
         let mut app = two_tabs();
         crate::chrome::install_fonts(&app.ctx);
         app.add_term(term(99), term_view(80, 24, 0, 0));
-        app.key_frame(Vec::new());
-        app.key_frame(vec![Event::Ime(egui::ImeEvent::Preedit {
+        app.frame(Vec::new());
+        app.frame(vec![Event::Ime(egui::ImeEvent::Preedit {
             text: "ni".to_owned(),
             active_range_chars: None,
         })]);
@@ -502,17 +513,20 @@ mod tests {
             app.mode.search().is_some(),
             "the click opened the search bar"
         );
-        assert!(
-            app.ime.showing(),
-            "the preedit still shows until the IME pass"
-        );
+        // The click's frame ran its input-method pass after the menu bar:
+        // the preedit ended there.
+        assert!(!app.ime.showing(), "the click's frame ended the preedit");
         assert_eq!(
             app.input_owner(),
             InputOwner::Mode,
             "the mode owns the keys"
         );
-        // The frame's input-method pass ends the preedit; the mode stays.
-        assert_eq!(app.key_frame(Vec::new()), None, "the input method is off");
+        // The next frame: the mode stays, the input method is off.
+        assert_eq!(
+            app.frame(Vec::new()).platform_output.ime,
+            None,
+            "the input method is off"
+        );
         assert!(!app.ime.showing());
         assert_eq!(app.input_owner(), InputOwner::Mode);
     }
