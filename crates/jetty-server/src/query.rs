@@ -3,9 +3,10 @@
 //!
 //! The router hands a query to the asking window's session thread (`crate::session`), which runs
 //! it in steps: [`Query::prepare`] does what needs no lock (compiling a pattern), then each
-//! [`Query::step`] reads at most [`QUERY_BUDGET_ROWS`] rows under one take of the terminal's
-//! lock. Between steps the session looks at its other inputs, and the PTY reader is never kept
-//! waiting for a whole range.
+//! [`Query::step`] takes the terminal's lock once. A text, search or matches step reads at most
+//! [`QUERY_BUDGET_ROWS`] rows, so the PTY reader is never kept waiting for a whole range; a span
+//! is answered in one step (see the constant for its rows). Between steps the session looks at
+//! its other inputs.
 
 use jetty_core::TerminalId;
 use jetty_protocol::{
@@ -21,7 +22,9 @@ mod link;
 
 pub(crate) use link::{LinkContext, host_is_remote};
 
-/// The rows one query step may visit under one lock.
+/// The rows a text, search or matches step reads under one lock. A word span reads up to this
+/// many plus one on each side (to tell whether the word goes on); a line span reads its whole
+/// logical line, however long.
 pub(crate) const QUERY_BUDGET_ROWS: usize = 512;
 
 /// What a window asked of one of its terminals.
@@ -304,9 +307,9 @@ impl Query {
         None
     }
 
-    /// One step under the terminal's lock (`state`): at most [`QUERY_BUDGET_ROWS`] rows. `Some`
-    /// when that answers the query. A position the terminal no longer holds answers empty
-    /// (`Gone` for a search); a selection stops once it is past its limit.
+    /// One step under the terminal's lock (`state`), its rows bounded as [`QUERY_BUDGET_ROWS`]
+    /// says. `Some` when that answers the query. A position the terminal no longer holds answers
+    /// empty (`Gone` for a search); a selection stops once it is past its limit.
     pub(crate) fn step(&mut self, state: &TermState) -> Option<Answer> {
         match &mut self.work {
             Work::Text {
