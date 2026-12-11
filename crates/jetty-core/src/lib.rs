@@ -42,7 +42,7 @@ pub use command_line::{editor_template_is_valid, runs_shell_command, split as sp
 pub use context::{
     Branch, ContextChange, ContextFact, ContextKey, GitContext, RepoId, TerminalContext,
 };
-pub use ids::{IdGen, SessionId, TabId, TerminalId, WindowId, WorkspaceId};
+pub use ids::{ID_LIMIT, IdGen, SessionId, TabId, TerminalId, WindowId, WorkspaceId};
 pub use layout::{
     FocusDir, Layout, MAX_SPLIT_DEPTH, MAX_SPLIT_RATIO, MIN_SPLIT_RATIO, Rect, Removal, SplitDir,
     grid_dims,

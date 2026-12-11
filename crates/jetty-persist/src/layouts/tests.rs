@@ -1,4 +1,5 @@
 use super::*;
+use jetty_core::TerminalId;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
@@ -118,7 +119,7 @@ fn the_file_is_versioned_and_holds_no_screen_contents() {
     let v: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(dir.path().join("layouts.json")).unwrap())
             .unwrap();
-    assert_eq!(v["version"], 1);
+    assert_eq!(v["version"], 2);
     let tab = &v["workspaces"][1]["tabs"][0];
     assert_eq!(tab["tree"]["split"]["dir"], "right");
     let leaf = &tab["tree"]["split"]["a"]["leaf"];
@@ -188,16 +189,16 @@ fn a_corrupt_file_is_moved_aside() {
 fn a_newer_file_restores_nothing_and_is_never_overwritten() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("layouts.json");
-    let newer = r#"{"version": 2, "workspaces": [], "windows": []}"#;
+    let newer = r#"{"version": 3, "workspaces": [], "windows": []}"#;
     fs::write(&file, newer).unwrap();
     let store = JsonLayoutStore::new(dir.path());
     assert!(matches!(
         store.load(),
-        Err(StoreError::Newer { found: 2, .. })
+        Err(StoreError::Newer { found: 3, .. })
     ));
     assert!(matches!(
         store.save(&sample()),
-        Err(StoreError::Newer { found: 2, .. })
+        Err(StoreError::Newer { found: 3, .. })
     ));
     assert_eq!(fs::read_to_string(&file).unwrap(), newer);
 }
@@ -242,4 +243,95 @@ fn a_ratio_json_cannot_hold_is_saved_as_an_even_split() {
         panic!("a split");
     };
     assert!((ratio - 0.5).abs() < f32::EPSILON);
+}
+
+/// `sample()` with an id on every terminal: the leaves in order from 11, the scratch 99.
+fn with_ids() -> SavedLayout {
+    fn number(p: &mut SavedPane, next: &mut u64) {
+        match p {
+            SavedPane::Leaf(t) => {
+                t.id = Some(TerminalId::from(*next));
+                *next += 1;
+            }
+            SavedPane::Split { a, b, .. } => {
+                number(a, next);
+                number(b, next);
+            }
+        }
+    }
+    let mut layout = sample();
+    let mut next = 11;
+    for wk in &mut layout.workspaces {
+        for t in &mut wk.tabs {
+            number(&mut t.tree, &mut next);
+        }
+    }
+    layout.workspaces[0].scratch = Some(SavedTerminal {
+        id: Some(TerminalId::from(99)),
+        ..term("/s")
+    });
+    layout
+}
+
+#[test]
+fn ids_round_trip() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = JsonLayoutStore::new(dir.path());
+    store.save(&with_ids()).unwrap();
+    assert_eq!(store.load().unwrap(), with_ids());
+    let v: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(dir.path().join("layouts.json")).unwrap())
+            .unwrap();
+    assert_eq!(v["workspaces"][0]["tabs"][0]["tree"]["leaf"]["id"], 11);
+    assert_eq!(v["workspaces"][0]["scratch"]["id"], 99);
+}
+
+#[test]
+fn a_version_1_layout_migrates_with_no_ids() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("layouts.json");
+    fs::write(
+        &file,
+        r#"{"version":1,"workspaces":[{"name":"w","renamed":true,"tabs":[{"tree":{"split":{
+            "dir":"down","ratio":0.25,
+            "a":{"leaf":{"cwd":"/a","title":"a","command":["htop"]}},
+            "b":{"leaf":{"cwd":"/b","title":"b","held":"make"}}
+        }},"focused":1}],"active_tab":0,"scratch":{"cwd":"/s","title":"s"}}]}"#,
+    )
+    .unwrap();
+    let store = JsonLayoutStore::new(dir.path());
+    let loaded = store.load().unwrap();
+    let wk = &loaded.workspaces[0];
+    assert_eq!((wk.name.as_str(), wk.renamed), ("w", true));
+    let leaves = wk.tabs[0].tree.terminals();
+    let got: Vec<(Option<TerminalId>, Option<&str>)> =
+        leaves.iter().map(|t| (t.id, t.cwd.as_deref())).collect();
+    assert_eq!(got, [(None, Some("/a")), (None, Some("/b"))]);
+    assert_eq!(leaves[0].command, ["htop"]);
+    assert_eq!(leaves[1].held.as_deref(), Some("make"));
+    assert_eq!(wk.scratch.as_ref().map(|s| s.id), Some(None));
+    // Saved again, it is version 2.
+    store.save(&loaded).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(v["version"], 2);
+    assert_eq!(store.load().unwrap(), loaded);
+}
+
+#[test]
+fn an_id_out_of_range_is_dropped_keeping_the_terminal() {
+    for id in [0, jetty_core::ID_LIMIT, u64::MAX] {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("layouts.json"),
+            format!(
+                r#"{{"version":2,"workspaces":[{{"name":"w","tabs":[{{"tree":{{"leaf":{{"id":{id},"cwd":"/ok"}}}}}}]}}]}}"#
+            ),
+        )
+        .unwrap();
+        let loaded = JsonLayoutStore::new(dir.path()).load().unwrap();
+        let SavedPane::Leaf(t) = &loaded.workspaces[0].tabs[0].tree else {
+            panic!("a leaf");
+        };
+        assert_eq!((t.id, t.cwd.as_deref()), (None, Some("/ok")), "{id}");
+    }
 }

@@ -29,7 +29,7 @@ use crate::client_state::{
     ClientState, DEFAULT_SCRATCH_HEIGHT, MAX_SCRATCH_HEIGHT, MIN_SCRATCH_HEIGHT,
 };
 use crate::context::RepoId;
-use crate::ids::SessionId;
+use crate::ids::{SessionId, TerminalId};
 use crate::layout::SplitDir;
 use crate::saved::{SavedAgent, SavedLayout, SavedPane, SavedTab, SavedTerminal, SavedWorkspace};
 use crate::session::{AgentSessionRef, RECENTLY_CLOSED_CAP, SessionRecord};
@@ -231,6 +231,7 @@ pub fn client_state_store_conformance<S: ClientStateStore>(
 /// A terminal with every field set, text a store might mangle.
 fn full_terminal() -> SavedTerminal {
     SavedTerminal {
+        id: Some(TerminalId::from(1 << 40)),
         cwd: Some("/home/user/my project/\u{e9}t\u{e9}".to_owned()),
         title: "\"quoted\" \\ back\\slash \u{2713} \u{1F680} title".to_owned(),
         profile: Some("work".to_owned()),

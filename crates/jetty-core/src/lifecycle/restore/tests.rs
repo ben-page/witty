@@ -90,9 +90,8 @@ fn restore_brings_the_workspaces_back_detached_with_fresh_shells() {
         !fx.iter()
             .any(|e| matches!(e, Effect::TypeAtFirstPrompt { .. }))
     );
-    // The restored model saves the same layout again (ids aside).
-    let again = r.saved_layout();
-    assert_eq!(again, saved);
+    // The restored model saves the same layout again, ids aside: each fresh shell has a new one.
+    assert_eq!(without_ids(r.saved_layout()), without_ids(saved));
     let api = r.workspace(ids[1]).unwrap();
     assert_eq!(api.name, "api");
     assert!(api.scratch.is_some_and(|s| !s.shown));
@@ -286,4 +285,44 @@ fn end_for_restart_records_nothing_and_ends_everything() {
     assert_eq!(m.recently_closed(), []);
     assert_eq!(m.saved_layout(), SavedLayout::default());
     assert!(m.should_exit(0));
+}
+
+#[test]
+fn saved_layout_writes_each_terminals_id() {
+    let (m, a, _) = sample();
+    let saved = m.saved_layout();
+    let api = &saved.workspaces[1];
+    let written: Vec<Option<TerminalId>> =
+        api.tabs[0].tree.terminals().iter().map(|t| t.id).collect();
+    let live: Vec<Option<TerminalId>> = m.workspace(a).unwrap().tabs[0]
+        .layout
+        .terminals()
+        .into_iter()
+        .map(Some)
+        .collect();
+    assert_eq!(written, live);
+    let scratch = m.workspace(a).unwrap().scratch.unwrap().terminal;
+    assert_eq!(api.scratch.as_ref().and_then(|s| s.id), Some(scratch));
+}
+
+/// `layout` with every terminal's id taken out.
+fn without_ids(mut layout: SavedLayout) -> SavedLayout {
+    fn pane(p: &mut SavedPane) {
+        match p {
+            SavedPane::Leaf(t) => t.id = None,
+            SavedPane::Split { a, b, .. } => {
+                pane(a);
+                pane(b);
+            }
+        }
+    }
+    for wk in &mut layout.workspaces {
+        for t in &mut wk.tabs {
+            pane(&mut t.tree);
+        }
+        if let Some(s) = &mut wk.scratch {
+            s.id = None;
+        }
+    }
+    layout
 }

@@ -1,9 +1,11 @@
 //! Saved workspace layouts: what the server keeps on disk so a crash, reboot or upgrade can bring the workspaces back
-//! as detached workspaces with fresh shells (ADR-0034). Pure data; the file format lives in `jetty-persist`.
+//! as detached workspaces with fresh shells (ADR-0034), or with the programs a server taken over after a crash still
+//! runs (ADR-0037). Pure data; the file format lives in `jetty-persist`.
 
 use crate::agent::{AdapterId, AgentSessionId};
 use crate::command::is_valid_command_text;
 use crate::context::RepoId;
+use crate::ids::TerminalId;
 use crate::layout::SplitDir;
 
 /// Every workspace to restore, most recently used last (a plain launch reattaches the last one first).
@@ -91,6 +93,9 @@ impl SavedPane {
 /// What is saved about one terminal. Never its screen or scrollback.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SavedTerminal {
+    /// Its id when it was saved, so a server that takes over its program after a crash puts it back in this place
+    /// (ADR-0037). `None` in a layout saved before ids were kept.
+    pub id: Option<TerminalId>,
     /// Its working folder.
     pub cwd: Option<String>,
     /// Its last title.

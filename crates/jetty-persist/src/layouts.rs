@@ -1,8 +1,8 @@
 //! The JSON-backed [`LayoutStore`]: the saved workspace layouts (ADR-0034).
 
 use jetty_core::{
-    AdapterId, AgentSessionId, LayoutStore, RepoId, SavedAgent, SavedLayout, SavedPane, SavedTab,
-    SavedTerminal, SavedWorkspace, SplitDir, StoreError,
+    AdapterId, AgentSessionId, ID_LIMIT, LayoutStore, RepoId, SavedAgent, SavedLayout, SavedPane,
+    SavedTab, SavedTerminal, SavedWorkspace, SplitDir, StoreError, TerminalId,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -12,7 +12,7 @@ use crate::store::{MAX_PROFILE_NAME, is_valid_profile_name, keep, text_if};
 use crate::versioned::{JsonFormat, VersionedJsonFile, no_older_version};
 
 /// Stores the saved workspace layouts in `<dir>/layouts.json`
-/// (`{"version":1,"workspaces":[…]}`; the shared rules of `versioned` apply: a newer file is left alone, an
+/// (`{"version":2,"workspaces":[…]}`; the shared rules of `versioned` apply: a newer file is left alone, an
 /// unreadable one is moved aside).
 pub struct JsonLayoutStore {
     file: VersionedJsonFile<LayoutFormat>,
@@ -30,16 +30,22 @@ impl JsonLayoutStore {
 
 const FILE_NAME: &str = "layouts.json";
 
-/// `layouts.json`, at version 1.
+/// `layouts.json`, at version 2. Version 2 added each terminal's `id` (ADR-0037).
 struct LayoutFormat;
 
 impl JsonFormat for LayoutFormat {
-    const VERSION: u32 = 1;
+    const VERSION: u32 = 2;
     type Body = BodyDto;
 
-    fn migrate(from: u32, _body: Value) -> Result<Value, serde_json::Error> {
-        // Version 1 is the first: no older version exists.
-        Err(no_older_version(from))
+    fn migrate(from: u32, body: Value) -> Result<Value, serde_json::Error> {
+        match from {
+            // Version 2 only added a terminal's optional `id`, which version 1 never wrote: a version 1 body is a
+            // version 2 body whose terminals have no id. It is parsed as one here, so a body that is not one fails
+            // as corrupt at this step.
+            1 => serde_json::to_value(BodyDto::deserialize(body)?),
+            // Version 1 is the first: no older version exists.
+            _ => Err(no_older_version(from)),
+        }
     }
 }
 
@@ -92,6 +98,9 @@ enum DirDto {
 
 #[derive(Serialize, Deserialize)]
 struct TerminalDto {
+    /// Since version 2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    id: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cwd: Option<String>,
     #[serde(default)]
@@ -159,6 +168,7 @@ impl From<&SavedPane> for PaneDto {
 impl From<&SavedTerminal> for TerminalDto {
     fn from(t: &SavedTerminal) -> Self {
         Self {
+            id: t.id.map(TerminalId::get),
             cwd: t.cwd.clone(),
             title: t.title.clone(),
             profile: t.profile.clone(),
@@ -183,7 +193,7 @@ fn display_text(s: &str) -> String {
 }
 
 /// A loaded workspace. What core or the wire would refuse is dropped (and logged, naming the field, never its text) or
-/// cut, never the terminal: a command that is not valid command text, an agent whose ids core rejects, a profile name
+/// cut, never the terminal: an id core never issues (0, or at or past `ID_LIMIT`), a command that is not valid command text, an agent whose ids core rejects, a profile name
 /// the wire refuses; titles are cut to the wire's cap.
 impl From<WorkspaceDto> for SavedWorkspace {
     fn from(w: WorkspaceDto) -> Self {
@@ -232,6 +242,11 @@ impl From<TerminalDto> for SavedTerminal {
         };
         let command_ok = || text_if(jetty_core::is_valid_command_text);
         Self {
+            id: keep(
+                t.id,
+                |id| (1..ID_LIMIT).contains(&id).then(|| TerminalId::from(id)),
+                || dropped("id"),
+            ),
             cwd: keep(t.cwd, text_if(|c| !c.contains('\0')), || dropped("cwd")),
             title: display_text(&t.title),
             profile: keep(t.profile, text_if(is_valid_profile_name), || {

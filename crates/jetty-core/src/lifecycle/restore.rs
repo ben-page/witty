@@ -239,6 +239,7 @@ fn saved_terminal(info: &TerminalInfo) -> SavedTerminal {
         }),
     };
     SavedTerminal {
+        id: Some(info.id),
         cwd: info.cwd.path().map(str::to_owned),
         title: info.title.clone(),
         profile: info.profile.clone(),
