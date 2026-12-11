@@ -48,7 +48,10 @@ integration, or for lines printed before the first prompt, it uses the terminal'
 
 Jetty can't see another machine's files, so when a terminal is on another machine, file paths in its output are not
 links. URLs still are. A terminal counts as remote when its foreground program is `ssh`, `mosh`, `mosh-client` or
-`et`, or when its shell reports a folder on another host (OSC 7). A `file://` link from a remote terminal is not a
+`et`, or enters a container or another machine (`docker exec`, `docker run`, `podman exec`, `kubectl exec`,
+`toolbox enter`, `distrobox enter`, `incus shell`, `machinectl shell`, `vagrant ssh` and the like), or when its shell
+reports a folder on another host (OSC 7). The same programs working on this machine's files (`docker build`,
+`kubectl apply`) don't make it remote. A `file://` link from a remote terminal is not a
 link either, even with an empty host, since there the empty host means the other machine.
 
 ## What the desktop opener never gets

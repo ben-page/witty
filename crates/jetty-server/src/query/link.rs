@@ -6,8 +6,28 @@ use jetty_protocol::convert::link_target_view;
 use jetty_protocol::{LinkView, MAX_LINK_RANGES, Pos, PosRange};
 use jetty_term::{LineText, RawHit, TermState};
 
-/// Programs whose output comes from another machine: in their foreground, plain-text paths are not links.
-const REMOTE_PROGRAMS: [&str; 4] = ["ssh", "mosh-client", "mosh", "et"];
+/// Programs whose output names another machine's or a container's files: in their foreground, plain-text paths
+/// are not links. Each comes with the subcommands that enter the other side; with none listed, any run does. A
+/// name with subcommands counts only when one is among its arguments (before a `--`), so `docker build` and
+/// `kubectl apply`, which work on this machine's files, still link their paths.
+const ELSEWHERE: &[(&str, &[&str])] = &[
+    ("ssh", &[]),
+    ("mosh-client", &[]),
+    ("mosh", &[]),
+    ("et", &[]),
+    ("docker", &["exec", "run", "attach"]),
+    ("podman", &["exec", "run", "attach"]),
+    ("nerdctl", &["exec", "run", "attach"]),
+    ("kubectl", &["exec", "attach", "run", "debug"]),
+    ("oc", &["exec", "attach", "run", "debug", "rsh"]),
+    ("toolbox", &["enter", "run"]),
+    ("distrobox", &["enter"]),
+    ("distrobox-enter", &[]),
+    ("lxc", &["exec", "shell"]),
+    ("incus", &["exec", "shell"]),
+    ("machinectl", &["shell", "login"]),
+    ("vagrant", &["ssh"]),
+];
 
 /// What the router knows about a terminal when it hands a link query over.
 #[derive(Debug, Default)]
@@ -117,11 +137,35 @@ fn cap_ranges(ranges: &mut Vec<PosRange>, at: Pos) {
     ranges.truncate(MAX_LINK_RANGES);
 }
 
-/// Whether process `pid` reaches another machine, so the paths printed while it is in the foreground are not
-/// ours.
+/// Whether process `pid` reaches another machine or a container ([`ELSEWHERE`]), so the paths printed while it
+/// is in the foreground are not ours. Its command line is read only for a listed name.
 fn foreground_is_remote(pid: Option<u32>) -> bool {
-    pid.and_then(jetty_platform::process_name)
-        .is_some_and(|name| REMOTE_PROGRAMS.contains(&name.as_str()))
+    let Some(pid) = pid else {
+        return false;
+    };
+    let Some(name) = jetty_platform::process_name(pid) else {
+        return false;
+    };
+    if !ELSEWHERE.iter().any(|(program, _)| *program == name) {
+        return false;
+    }
+    let argv = jetty_platform::proc_identity(pid).map_or_else(Vec::new, |identity| identity.argv);
+    runs_elsewhere(&name, &argv)
+}
+
+/// Whether the program named `name` (`/proc/<pid>/comm`) run as `argv` works on another machine's or a
+/// container's files ([`ELSEWHERE`]). `argv[0]` is skipped; a script's path after an interpreter never equals a
+/// subcommand.
+fn runs_elsewhere(name: &str, argv: &[String]) -> bool {
+    ELSEWHERE.iter().any(|(program, subcommands)| {
+        *program == name
+            && (subcommands.is_empty()
+                || argv
+                    .iter()
+                    .skip(1)
+                    .take_while(|arg| *arg != "--")
+                    .any(|arg| subcommands.contains(&arg.as_str())))
+    })
 }
 
 /// Whether `host`, from an OSC 7 or `file://` URL, names another machine: not empty, not `localhost`, not
@@ -190,6 +234,65 @@ mod tests {
         let mut ranges: Vec<PosRange> = (0..70).map(range).collect();
         cap_ranges(&mut ranges, Pos::new(ScreenView::Primary, 3, 0));
         assert_eq!(ranges, (0..64).map(range).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_program_into_another_machine_or_a_container_is_elsewhere() {
+        let argv = |args: &[&str]| args.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>();
+        // Another machine, whatever the arguments.
+        assert!(runs_elsewhere("ssh", &argv(&["ssh", "box"])));
+        assert!(runs_elsewhere("mosh-client", &[]));
+        // A container's shell or command: its paths are the container's.
+        assert!(runs_elsewhere(
+            "docker",
+            &argv(&["docker", "exec", "-it", "c", "bash"])
+        ));
+        assert!(runs_elsewhere(
+            "docker",
+            &argv(&["docker", "compose", "run", "web", "sh"])
+        ));
+        assert!(runs_elsewhere(
+            "podman",
+            &argv(&["podman", "run", "--rm", "-it", "f", "sh"])
+        ));
+        assert!(runs_elsewhere(
+            "kubectl",
+            &argv(&["kubectl", "exec", "-it", "pod", "--", "sh"])
+        ));
+        assert!(runs_elsewhere("toolbox", &argv(&["toolbox", "enter"])));
+        assert!(runs_elsewhere(
+            "distrobox-enter",
+            &argv(&["/bin/sh", "/usr/bin/distrobox-enter", "box"])
+        ));
+        assert!(runs_elsewhere("incus", &argv(&["incus", "shell", "c1"])));
+        assert!(runs_elsewhere(
+            "machinectl",
+            &argv(&["machinectl", "shell", "c1"])
+        ));
+        assert!(runs_elsewhere(
+            "vagrant",
+            &argv(&["/usr/bin/ruby", "/usr/bin/vagrant", "ssh"])
+        ));
+        // The same programs working on this machine's files still link their paths.
+        assert!(!runs_elsewhere(
+            "docker",
+            &argv(&["docker", "build", "-t", "x", "."])
+        ));
+        assert!(!runs_elsewhere(
+            "kubectl",
+            &argv(&["kubectl", "apply", "-f", "k8s/app.yaml"])
+        ));
+        assert!(!runs_elsewhere("toolbox", &argv(&["toolbox", "list"])));
+        // A word after `--` is the command's, not the program's.
+        assert!(!runs_elsewhere(
+            "docker",
+            &argv(&["docker", "build", "--", "exec"])
+        ));
+        // No arguments read: a program that needs a subcommand doesn't count.
+        assert!(!runs_elsewhere("docker", &[]));
+        // Anything else.
+        assert!(!runs_elsewhere("cargo", &argv(&["cargo", "run"])));
+        assert!(!runs_elsewhere("bash", &argv(&["bash"])));
     }
 
     #[test]
