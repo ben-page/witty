@@ -308,11 +308,11 @@ fn crashed_with_a_terminal() -> (Table<FakeHeld>, Program) {
     table.server_started(10, "/bin/server".into(), vec![], vec![], "/log".into());
     let (program, fds) = Program::new();
     let [master, pidfd]: [OwnedFd; 2] = fds.try_into().expect("two");
-    table.register(
-        10,
-        jetty_protocol::TerminalId(1),
-        100,
-        FakeHeld::from_fds(master, pidfd),
+    let held = FakeHeld::from_fds(master, pidfd);
+    assert!(
+        table
+            .register(10, jetty_protocol::TerminalId(1), 100, held)
+            .is_ok()
     );
     (table, program)
 }

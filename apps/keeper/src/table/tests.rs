@@ -56,7 +56,7 @@ fn held(terminal: TerminalId, server: u32, pid: u32) -> HeldTerminal {
 fn a_server_exit_with_terminals_held_restarts_it() {
     let now = Instant::now();
     let mut t = started(10);
-    t.register(10, T1, 100, "t1");
+    assert!(t.register(10, T1, 100, "t1").is_ok());
     assert!(t.is_server(10));
     assert_eq!(t.server_exited(10, now, live), restart());
     assert!(!t.is_server(10));
@@ -67,7 +67,7 @@ fn a_server_exit_with_terminals_held_restarts_it() {
 fn a_server_exit_with_nothing_held_and_no_other_server_exits() {
     let now = Instant::now();
     let mut t = started(10);
-    t.register(10, T1, 100, "t1");
+    assert!(t.register(10, T1, 100, "t1").is_ok());
     assert!(t.close(10, T1).is_some());
     assert_eq!(t.server_exited(10, now, live), Decision::Exit);
     assert!(t.is_empty());
@@ -84,7 +84,7 @@ fn a_server_exit_with_nothing_held_and_no_other_server_exits() {
 fn the_fourth_crash_in_600_s_waits() {
     let now = Instant::now();
     let mut t = started(10);
-    t.register(10, T1, 100, "t1");
+    assert!(t.register(10, T1, 100, "t1").is_ok());
     for (i, server) in (10..13).enumerate() {
         let at = now + Duration::from_secs(u64::try_from(i).unwrap() * 100);
         assert_eq!(
@@ -118,7 +118,7 @@ fn after_stop_restarts_the_last_server_exit_lets_every_terminal_go() {
     let mut t = Table::new();
     t.server_started(10, exe(), args(), env(), log());
     t.server_started(11, exe(), args(), env(), log());
-    t.register(10, T1, 100, Rc::clone(&h));
+    assert!(t.register(10, T1, 100, Rc::clone(&h)).is_ok());
     t.stop_restarts();
     assert_eq!(t.server_exited(10, now, live), Decision::Wait, "11 runs");
     assert_eq!(Rc::strong_count(&h), 2, "held while a server runs");
@@ -138,7 +138,7 @@ fn stopping_restarts_with_no_server_lets_every_terminal_go() {
     let h = Rc::new(());
     let mut t = Table::new();
     t.server_started(10, exe(), args(), env(), log());
-    t.register(10, T1, 100, Rc::clone(&h));
+    assert!(t.register(10, T1, 100, Rc::clone(&h)).is_ok());
     for _ in 0..MAX_RESTARTS {
         assert_eq!(t.server_exited(10, now, live), restart());
         t.server_started(10, exe(), args(), env(), log());
@@ -159,7 +159,7 @@ fn stopping_restarts_with_no_server_lets_every_terminal_go() {
     // While a server runs, it may still take the terminals over.
     let mut t = Table::new();
     t.server_started(10, exe(), args(), env(), log());
-    t.register(10, T1, 100, Rc::clone(&h));
+    assert!(t.register(10, T1, 100, Rc::clone(&h)).is_ok());
     t.stop_restarts();
     assert_eq!(t.release_if_stopped(), 0, "server 10 runs");
 }
@@ -170,13 +170,13 @@ fn stopping_restarts_with_no_server_lets_every_terminal_go() {
 fn a_server_exit_drops_orphans_whose_program_has_exited() {
     let now = Instant::now();
     let mut t = started(10);
-    t.register(10, T1, 100, "live");
-    t.register(10, T2, 200, "dead");
+    assert!(t.register(10, T1, 100, "live").is_ok());
+    assert!(t.register(10, T2, 200, "dead").is_ok());
     assert_eq!(t.server_exited(10, now, |h| *h == "dead"), restart());
     assert_eq!(t.held(), vec![held(T1, 10, 100)]);
 
     let mut t = started(10);
-    t.register(10, T2, 200, "dead");
+    assert!(t.register(10, T2, 200, "dead").is_ok());
     assert_eq!(t.server_exited(10, now, |h| *h == "dead"), Decision::Exit);
 }
 
@@ -184,7 +184,7 @@ fn a_server_exit_drops_orphans_whose_program_has_exited() {
 fn an_orphan_exit_names_its_terminal_and_current_server() {
     let now = Instant::now();
     let mut t = started(10);
-    t.register(10, T1, 100, "t1");
+    assert!(t.register(10, T1, 100, "t1").is_ok());
     assert_eq!(t.server_exited(10, now, live), restart());
     t.server_started(11, exe(), args(), env(), log());
     assert_eq!(t.take_orphans(11), vec![(T1, 100, &"t1")]);
@@ -198,7 +198,7 @@ fn an_orphan_exit_names_its_terminal_and_current_server() {
 fn an_orphan_exiting_before_takeover_is_dropped() {
     let now = Instant::now();
     let mut t = started(10);
-    t.register(10, T1, 100, "t1");
+    assert!(t.register(10, T1, 100, "t1").is_ok());
     assert_eq!(t.server_exited(10, now, live), restart());
     t.server_started(11, exe(), args(), env(), log());
     assert_eq!(t.orphan_exited(100), None);
@@ -210,11 +210,11 @@ fn an_orphan_exiting_before_takeover_is_dropped() {
 fn take_orphans_moves_ownership_to_the_new_server() {
     let now = Instant::now();
     let mut t = started(10);
-    t.register(10, T2, 200, "t2");
-    t.register(10, T1, 100, "t1");
+    assert!(t.register(10, T2, 200, "t2").is_ok());
+    assert!(t.register(10, T1, 100, "t1").is_ok());
     assert_eq!(t.server_exited(10, now, live), restart());
     t.server_started(11, exe(), args(), env(), log());
-    t.register(11, TerminalId(3), 300, "t3");
+    assert!(t.register(11, TerminalId(3), 300, "t3").is_ok());
     assert_eq!(
         t.take_orphans(11),
         vec![(T1, 100, &"t1"), (T2, 200, &"t2")],
@@ -238,7 +238,7 @@ fn close_returns_the_handle_so_it_drops() {
     let h = Rc::new(());
     let mut t = Table::new();
     t.server_started(10, exe(), args(), env(), log());
-    t.register(10, T1, 100, Rc::clone(&h));
+    assert!(t.register(10, T1, 100, Rc::clone(&h)).is_ok());
     assert_eq!(Rc::strong_count(&h), 2);
     assert!(t.close(10, T2).is_none(), "an unknown terminal");
     assert!(t.close(11, T1).is_none(), "another server's terminal");
@@ -252,19 +252,26 @@ fn an_exit_no_orphan_explains_is_ignored() {
     // A program whose server lives is that server's child: its pid reaching the keeper (a recycled pid) is not
     // the terminal's exit. A pid the keeper holds nothing for (a shell's background job) is reaped and forgotten.
     let mut t = started(10);
-    t.register(10, T1, 100, "t1");
+    assert!(t.register(10, T1, 100, "t1").is_ok());
     assert_eq!(t.orphan_exited(100), None);
     assert_eq!(t.orphan_exited(555), None);
     assert_eq!(t.held(), vec![held(T1, 10, 100)]);
 }
 
+/// A terminal registered again (by any server: an orphan's id, say) is refused: the new copies are given back to be
+/// dropped, and the copy held stays, since dropping it could hang up a live program.
 #[test]
-fn registering_a_terminal_again_replaces_it() {
-    let h = Rc::new(());
+fn registering_a_held_terminal_again_is_refused() {
+    let held_first = Rc::new(());
+    let second = Rc::new(());
     let mut t = Table::new();
     t.server_started(10, exe(), args(), env(), log());
-    t.register(10, T1, 100, Rc::clone(&h));
-    t.register(10, T1, 101, Rc::new(()));
-    assert_eq!(Rc::strong_count(&h), 1, "the earlier copy was let go");
-    assert_eq!(t.held(), vec![held(T1, 10, 101)]);
+    t.server_started(11, exe(), args(), env(), log());
+    assert!(t.register(10, T1, 100, Rc::clone(&held_first)).is_ok());
+    let refused = t.register(11, T1, 101, Rc::clone(&second));
+    assert!(refused.is_err(), "registered twice");
+    drop(refused);
+    assert_eq!(Rc::strong_count(&second), 1, "the new copy is kept");
+    assert_eq!(Rc::strong_count(&held_first), 2, "the held copy was let go");
+    assert_eq!(t.held(), vec![held(T1, 10, 100)]);
 }

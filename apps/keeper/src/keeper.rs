@@ -318,14 +318,23 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                     tracing::error!(conn, "a register without its two descriptors");
                     return Flow::Go;
                 };
-                tracing::info!(
-                    server = peer,
-                    terminal = terminal.0,
-                    pid,
-                    "holding a terminal"
-                );
-                self.table
-                    .register(peer, terminal, pid, H::from_fds(master, pidfd));
+                let held = H::from_fds(master, pidfd);
+                if self.table.register(peer, terminal, pid, held).is_ok() {
+                    tracing::info!(
+                        server = peer,
+                        terminal = terminal.0,
+                        pid,
+                        "holding a terminal"
+                    );
+                } else {
+                    // The copies it sent drop here; the copy held stays, so a live program is never hung up.
+                    tracing::warn!(
+                        server = peer,
+                        terminal = terminal.0,
+                        pid,
+                        "refused a register of a terminal held already"
+                    );
+                }
             }
             ToKeeper::Close { terminal } => {
                 if self.table.close(peer, terminal).is_some() {

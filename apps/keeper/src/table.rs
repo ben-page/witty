@@ -2,6 +2,7 @@
 //! Pure: no descriptors and no OS calls. `H` is whatever the keeper holds for a terminal (in the process, its PTY
 //! master copy and the program's process handle); dropping an `H` the table gives back releases it.
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, VecDeque};
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -50,7 +51,7 @@ struct Start {
 
 /// One held terminal.
 #[derive(Debug)]
-struct Entry<H> {
+struct Kept<H> {
     /// The server that owns it: the one that registered it or took it over.
     server: u32,
     /// Its program.
@@ -95,7 +96,7 @@ impl RestartBudget {
 pub struct Table<H> {
     /// Running servers, by pid, with how each was started.
     servers: HashMap<u32, Start>,
-    terminals: HashMap<TerminalId, Entry<H>>,
+    terminals: HashMap<TerminalId, Kept<H>>,
     budget: RestartBudget,
     /// A `SIGTERM` (logout) reached the keeper: a server that exits is not restarted.
     restarts_stopped: bool,
@@ -147,18 +148,24 @@ impl<H> Table<H> {
         self.servers.contains_key(&pid)
     }
 
-    /// Holds `terminal`, whose program is `pid` (a child of `server`), for `server`. A terminal registered again
-    /// replaces the earlier entry, which is dropped.
-    pub fn register(&mut self, server: u32, terminal: TerminalId, pid: u32, h: H) {
-        self.terminals.insert(
-            terminal,
-            Entry {
-                server,
-                pid,
-                orphaned: false,
-                held: h,
-            },
-        );
+    /// Holds `terminal`, whose program is `pid` (a child of `server`), for `server`.
+    ///
+    /// # Errors
+    /// `terminal` is held already (registered by this server or another, or an orphan): `h` is given back for the
+    /// caller to drop, and the copy held stays, since dropping it could hang up a live program.
+    pub fn register(&mut self, server: u32, terminal: TerminalId, pid: u32, h: H) -> Result<(), H> {
+        match self.terminals.entry(terminal) {
+            Entry::Occupied(_) => Err(h),
+            Entry::Vacant(slot) => {
+                slot.insert(Kept {
+                    server,
+                    pid,
+                    orphaned: false,
+                    held: h,
+                });
+                Ok(())
+            }
+        }
     }
 
     /// Stops holding `terminal` for `server`, giving back what was held so the caller drops it. `None` when
