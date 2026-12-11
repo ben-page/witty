@@ -14,7 +14,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use common::{
-    ClientOptions, LIVENESS, TestClient, TestServer, active_terms, attach, flush, leaves, script,
+    ClientOptions, LIVENESS, PROGRAM, TestClient, TestServer, active_terms, attach, flush, leaves,
+    script, spec_of,
 };
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use jetty_agents::{AgentCmd, AgentEvent, AgentService, AgentSink};
@@ -28,9 +29,6 @@ use jetty_protocol::{
 use jetty_pty::SpawnSpec;
 use jetty_pty::testing::ScriptedSpawner;
 use jetty_server::AgentEvents;
-
-/// A foreground process no real pid names: a program runs in the terminal.
-const PROGRAM: u32 = u32::MAX;
 
 /// An agent host that records what the router tells it and answers launch
 /// plans with a fixed plan.
@@ -83,17 +81,6 @@ impl Harness {
             plans,
             spawner,
         }
-    }
-
-    /// The spec terminal `t` was started with.
-    fn spec_of(&self, t: jetty_core::TerminalId) -> SpawnSpec {
-        self.spawner
-            .specs()
-            .into_iter()
-            .rev()
-            .find(|(id, _)| *id == t)
-            .map(|(_, spec)| spec)
-            .expect("the terminal was started")
     }
 
     /// Takes every command sent to the agent host so far.
@@ -202,7 +189,7 @@ fn terminal_env_has_id_and_hook_socket() {
         ..ClientOptions::default()
     });
     let t = active_terms(&c.wait_workspace(|w| !w.tabs.is_empty()))[0];
-    let spec = h.spec_of(id(t));
+    let spec = spec_of(&h.spawner, t);
     assert_eq!(env_value(&spec, "JETTY_TERMINAL_ID"), Some(t.to_string()));
     assert_eq!(
         env_value(&spec, "JETTY_HOOK_SOCKET").as_deref(),
@@ -220,7 +207,7 @@ fn terminal_env_has_id_and_hook_socket() {
         ..ClientOptions::default()
     });
     let t = active_terms(&c.wait_workspace(|w| !w.tabs.is_empty()))[0];
-    let spec = h.spec_of(id(t));
+    let spec = spec_of(&h.spawner, t);
     assert_eq!(env_value(&spec, "JETTY_TERMINAL_ID"), Some(t.to_string()));
     assert_eq!(env_value(&spec, "JETTY_HOOK_SOCKET").as_deref(), Some(""));
 }
@@ -497,7 +484,7 @@ fn profile_launch_gets_hook_settings() {
     };
     let h = Harness::start(Some(plan), None);
     let (c, t) = attach(&h.server);
-    let shell = h.spec_of(id(t));
+    let shell = spec_of(&h.spawner, t);
     let cmd = h.wait_cmd(
         "the shell's start",
         |c| matches!(c, AgentCmd::TerminalStarted { terminal, .. } if *terminal == id(t)),
@@ -531,7 +518,7 @@ fn profile_launch_gets_hook_settings() {
     common::poll_until("the launch's terminal started", || {
         h.spawner.terminal(req.terminal).is_some()
     });
-    let launched = h.spec_of(req.terminal);
+    let launched = spec_of(&h.spawner, req.terminal.get());
     let want: Vec<String> = ["-l", "-c", "exec \"$@\"", "jetty", "true", "--settings"]
         .into_iter()
         .map(str::to_owned)

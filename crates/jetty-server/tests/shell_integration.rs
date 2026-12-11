@@ -8,7 +8,7 @@
 mod common;
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use common::{
     ClientOptions, HomeSpawner, TestClient, TestServer, active_terms, attach, bash_server,
@@ -94,14 +94,6 @@ fn close_and_record(c: &mut TestClient, t: u64) -> SessionView {
         c.closed.as_ref().is_some_and(|v| !v.is_empty())
     });
     c.closed.as_ref().expect("closed")[0].clone()
-}
-
-/// Reads messages for `d`, keeping the mirrored state current.
-fn read_for(c: &mut TestClient, d: Duration) {
-    let end = Instant::now() + d;
-    while let Some(left) = end.checked_duration_since(Instant::now()) {
-        c.next(left);
-    }
 }
 
 /// Waits until `t` runs commands, proving its shell has started.
@@ -264,12 +256,24 @@ fn a_multi_line_command_is_rerun_as_one_command_line() {
 
 #[test]
 fn reopen_without_rerun_runs_nothing() {
-    let (_scripts, _home, server) = bash_server(|_| {});
+    // A re-run would be typed in the turn that routes the first prompt's
+    // mark: with no wait for the line editor, no timer is left to fire later.
+    // That the waits themselves type nothing is the router unit test of the
+    // same name (`router/rerun/harness_tests.rs`).
+    let (_scripts, _home, server) =
+        bash_server(|cfg| cfg.intervals.editor_fallback = Duration::ZERO);
     let (mut c, _) = attach(&server);
     let rec = record_rerun_command(&mut c);
     let t = reopen(&mut c, &rec, false);
-    read_for(&mut c, Duration::from_secs(1));
+    // The shell is at a prompt and its marks have reached the router; the
+    // `Sync` makes the router handle them. A command typed after that
+    // reaches the shell after any re-run would have.
     wait_ready(&mut c, t);
+    wait_marks_routed(&mut c, t);
+    c.sync();
+    // Ctrl-U clears the tokens off the command line first.
+    c.type_str(t, "\x15echo AFTER-$((1+1))\n");
+    c.wait_screen(t, "AFTER-2");
     assert!(
         !c.screen_text(t).contains("RERUN-42"),
         "{}",
@@ -385,7 +389,10 @@ fn launch_split_of_a_terminal_the_client_does_not_own_is_refused() {
     let ws = mine.wait_workspace(|w| w.tabs.len() == 2);
     mine.wait_screen(leaves(&ws.tabs[1])[0], "OK-2");
     assert_eq!(leaves(&ws.tabs[0]).len(), 1, "no split in its own window");
-    read_for(&mut other, Duration::from_millis(500));
+    // Both launches were handled before mine's `Synced`, and a view they
+    // queued for the other window comes before its own.
+    mine.sync();
+    other.sync();
     let theirs_now = other.workspace.as_ref().expect("workspace");
     assert_eq!(theirs_now.tabs.len(), 1);
     assert_eq!(

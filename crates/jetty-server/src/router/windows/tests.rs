@@ -108,6 +108,13 @@ fn claimed_drop_moves_the_tab_to_the_claiming_window() {
             .contains(&ServerMsg::TabDropOffered { tab: tab.into() }),
         "window 2 was not offered the tab"
     );
+    let to_source = h.sent(1);
+    assert!(
+        !to_source
+            .iter()
+            .any(|m| matches!(m, ServerMsg::TabDropOffered { .. })),
+        "the source is offered its own tab: {to_source:?}"
+    );
     let last_chance = RouterHarness::at(deadline(&h) - 1);
     claim(&mut h, 2, tab, Some(0), last_chance);
     assert_eq!(tabs(&h, 2), vec![tab, b_tab], "first");

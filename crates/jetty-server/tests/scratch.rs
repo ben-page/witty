@@ -6,8 +6,8 @@
 mod common;
 
 use common::{
-    TestClient, TestServer, active_terms, attach, canonical_tempdir, print_and_wait, scratch_of,
-    script, type_reaches,
+    TestClient, TestServer, active_terms, attach, canonical_tempdir, cwd_of, print_and_wait,
+    scratch_of, script, type_reaches,
 };
 use jetty_protocol::{ClientMsg, TerminalId};
 use jetty_pty::testing::ScriptedSpawner;
@@ -41,13 +41,7 @@ fn toggle_scratch_starts_it_in_the_focused_terminals_folder() {
     let ws = c.wait_workspace(|w| w.scratch.is_some());
     let (s, shown) = scratch_of(&ws).expect("scratch");
     assert!(shown);
-    let started_in = spawner
-        .specs()
-        .into_iter()
-        .rev()
-        .find(|(id, _)| id.get() == s)
-        .and_then(|(_, spec)| spec.cwd);
-    assert_eq!(started_in.as_deref(), Some(dir.as_str()));
+    assert_eq!(cwd_of(&spawner, s).as_deref(), Some(dir.as_str()));
 }
 
 /// Whether the hidden scratch is pushed is checked behind a print in the

@@ -10,8 +10,8 @@
 mod common;
 
 use common::{
-    TestClient, TestServer, active_terms, attach, attach_with, canonical_tempdir, flush, leaves,
-    script, set_mode, type_reaches,
+    TestClient, TestServer, active_terms, attach, attach_with, canonical_tempdir, cwd_of, flush,
+    leaves, script, set_mode, type_reaches,
 };
 use jetty_protocol::{
     AttachTo, ClientMsg, OverviewView, ServerMsg, SplitDir, TabId, TerminalId, WindowModeView,
@@ -170,13 +170,7 @@ fn switch_to_new_workspace_starts_one_tab() {
     wait_entry(&mut a, view.id, |s| s.shown && s.tabs == 1);
     // It starts in the folder of the terminal it was asked for.
     let t = active_terms(&view)[0];
-    let started_in = spawner
-        .specs()
-        .into_iter()
-        .rev()
-        .find(|(id, _)| id.get() == t)
-        .and_then(|(_, spec)| spec.cwd);
-    assert_eq!(started_in.as_deref(), Some(dir.as_str()));
+    assert_eq!(cwd_of(&spawner, t).as_deref(), Some(dir.as_str()));
 }
 
 /// A new workspace asked for with a name has it, trimmed, from its first

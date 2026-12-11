@@ -289,9 +289,10 @@ fn trickling_hello_is_cut_at_the_total_deadline() {
     // The scenario: a peer that trickles one byte per step keeps every read
     // short, and its whole Hello takes longer than the limit. Only a limit
     // on the whole handshake ends the connection before the Hello is in; a
-    // server without one would answer it with `Welcome`.
-    let step = limit / 4;
+    // server without one would answer it with `Welcome`. The whole Hello
+    // takes about 1.5 limits.
     let steps = u32::try_from(frame.len()).expect("a short frame");
+    let step = limit * 3 / (2 * steps);
     assert!(step * steps > limit, "the trickle must outlast the limit");
 
     set_read_timeout(&s, Some(LIVENESS)).expect("timeout");
@@ -538,9 +539,10 @@ fn attach_dripped_past_the_deadline_is_dropped() {
     // The scenario: one byte per step, the last byte withheld, the drip
     // outlasting the limit. Only a limit over the whole handshake closes the
     // socket mid-drip; a per-read timeout is reset by every byte and would
-    // stay open until the drip stopped.
-    let step = limit * 3 / 10;
+    // stay open until the drip stopped. The whole drip takes about 1.5
+    // limits.
     let steps = u32::try_from(bytes.len() - 1).expect("a short frame");
+    let step = limit * 3 / (2 * steps);
     assert!(step * steps > limit, "the drip must outlast the limit");
     let mut closed_at = None;
     for (i, b) in bytes[..bytes.len() - 1].iter().enumerate() {

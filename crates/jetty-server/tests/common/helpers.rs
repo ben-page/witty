@@ -72,13 +72,6 @@ pub fn run_kitty_child(c: &mut TestClient, term: u64, replies: usize) -> String 
     c.screen_text(term)
 }
 
-/// Types a line printing `{tag}-42` into `t` and waits for it on `c`'s screen of `t`: the shell has run
-/// everything typed before it.
-pub fn echo_and_wait(c: &mut TestClient, t: u64, tag: &str) {
-    c.type_str(t, &format!("echo {tag}-$((40+2))\r"));
-    c.wait_screen(t, &format!("{tag}-42"));
-}
-
 /// A bash server with a temp `HOME` (so bash reads and writes none of the user's files) and shell integration
 /// installed (plain `bash` gets it injected), configured by `tweak`. Bind the result in this order so the
 /// server ends first.
@@ -94,12 +87,6 @@ pub fn bash_server(tweak: impl FnOnce(&mut ServerConfig)) -> (TempDir, TempDir, 
         tweak(cfg);
     });
     (scripts, home, server)
-}
-
-/// Runs `line` in `t` and waits for a sentinel, `SYNC-{1000 + n}`, printed after it.
-pub fn run_and_wait(c: &mut TestClient, t: u64, line: &str, n: u32) {
-    c.type_str(t, &format!("{line}; echo SYNC-$((1000+{n}))\r"));
-    c.wait_screen(t, &format!("SYNC-{}", 1000 + n));
 }
 
 /// Runs `line` in `t`, then waits for a sentinel printed after it and for the
@@ -158,4 +145,23 @@ pub fn type_reaches(c: &mut TestClient, spawner: &ScriptedSpawner, t: u64, line:
 pub fn print_and_wait(c: &mut TestClient, spawner: &ScriptedSpawner, t: u64, tag: &str) {
     script(spawner, t).output(tag.as_bytes());
     c.wait_screen(t, tag);
+}
+
+/// A foreground process no real pid names: set on a script, a program runs in its terminal.
+pub const PROGRAM: u32 = u32::MAX;
+
+/// The spec scripted terminal `t` was started with (the latest, if its id was spawned twice).
+pub fn spec_of(spawner: &ScriptedSpawner, t: u64) -> SpawnSpec {
+    spawner
+        .specs()
+        .into_iter()
+        .rev()
+        .find(|(id, _)| id.get() == t)
+        .map(|(_, spec)| spec)
+        .expect("the terminal was started")
+}
+
+/// The folder scripted terminal `t` was started in.
+pub fn cwd_of(spawner: &ScriptedSpawner, t: u64) -> Option<String> {
+    spec_of(spawner, t).cwd
 }

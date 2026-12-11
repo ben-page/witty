@@ -6,16 +6,12 @@
 mod common;
 
 use common::{
-    TestServer, active_terms, attach, canonical_tempdir, leaves, print_and_wait, script,
-    type_reaches,
+    PROGRAM, TestServer, active_terms, attach, canonical_tempdir, cwd_of, leaves, print_and_wait,
+    script, type_reaches,
 };
 use jetty_protocol::{
     ClientMsg, LayoutNode, Pos, PosRange, ServerMsg, SplitDir, TabId, TerminalId,
 };
-use jetty_pty::testing::ScriptedSpawner;
-
-/// A foreground process no real pid names: a program runs in the terminal.
-const PROGRAM: Option<u32> = Some(u32::MAX);
 
 /// The `Sync` id the view count reads to: above every id `TestClient::sync` uses.
 const COUNTING_SYNC: u64 = 1 << 40;
@@ -25,16 +21,6 @@ fn sixty_lines() -> Vec<u8> {
     (100..160)
         .flat_map(|n| format!("L{n}\r\n").into_bytes())
         .collect()
-}
-
-/// The folder scripted terminal `t` was started in.
-fn cwd_of(spawner: &ScriptedSpawner, t: u64) -> Option<String> {
-    spawner
-        .specs()
-        .into_iter()
-        .rev()
-        .find(|(id, _)| id.get() == t)
-        .and_then(|(_, spec)| spec.cwd)
 }
 
 /// A generated name: two lowercase words joined by a dash.
@@ -207,7 +193,7 @@ fn busy_reported_for_background_tabs() {
         "t1 is in a background tab"
     );
     // A program starts in the background tab: closing that tab must ask.
-    script(&spawner, t1).set_foreground(PROGRAM);
+    script(&spawner, t1).set_foreground(Some(PROGRAM));
     c.wait_until("background busy", |c| c.busy.get(&t1) == Some(&true));
 
     // A reattached window learns about every tab, not just the active one.

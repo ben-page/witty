@@ -158,6 +158,9 @@ impl Router {
 }
 
 #[cfg(test)]
+mod harness_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

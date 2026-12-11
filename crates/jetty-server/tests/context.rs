@@ -9,7 +9,6 @@
 mod common;
 
 use std::collections::HashMap;
-use std::time::Duration;
 
 use common::{
     Call, FakeContext, FakeLog, LIVENESS, TestServer, attach, canonical_tempdir, leaves, osc7,
@@ -18,10 +17,6 @@ use jetty_core::{Branch, ContextKey, GitContext, RepoId, TerminalContext};
 use jetty_protocol::{
     BranchView, ClientMsg, LaunchCwd, LaunchPlace, LaunchSpec, TerminalId, WorkspaceView,
 };
-
-/// How long a `cd` the shell does not report may take to be located: a few
-/// of the router's 500 ms folder observations.
-const OBSERVED_WITHIN: Duration = Duration::from_secs(2);
 
 /// A git context for the repository at `root`, on `branch`.
 fn git(root: &str, branch: &str) -> TerminalContext {
@@ -136,8 +131,8 @@ fn proc_observed_cd_is_located() {
     c.type_str(t, &format!("cd '{dir}'; echo CD-$((1+1))\n"));
     c.wait_screen(t, "CD-2");
     assert!(
-        log.wait_for(|calls| calls.contains(&locate(t, &dir)), OBSERVED_WITHIN),
-        "no locate within {OBSERVED_WITHIN:?}: {:?}",
+        log.wait_for(|calls| calls.contains(&locate(t, &dir)), LIVENESS),
+        "no locate within {LIVENESS:?}: {:?}",
         log.calls()
     );
     c.wait_workspace(|w| branch_of(w, t) == Some(named("main")));

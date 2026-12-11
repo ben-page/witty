@@ -11,16 +11,13 @@
 mod common;
 
 use common::{
-    ClientOptions, TestClient, TestServer, active_terms, attach, attach_with, canonical_tempdir,
-    flush, leaves, scratch_of, script, set_mode, type_reaches,
+    ClientOptions, PROGRAM, TestClient, TestServer, active_terms, attach, attach_with,
+    canonical_tempdir, cwd_of, flush, leaves, scratch_of, script, set_mode, type_reaches,
 };
 use jetty_protocol::{
     AttachTo, ClientMsg, HandoffRequest, SplitDir, TabId, TerminalId, WindowModeView, WorkspaceId,
     WorkspaceView,
 };
-
-/// A foreground process no real pid names: a program runs in the terminal.
-const PROGRAM: Option<u32> = Some(u32::MAX);
 
 fn tab_ids(view: &WorkspaceView) -> Vec<TabId> {
     view.tabs.iter().map(|t| t.id).collect()
@@ -45,16 +42,6 @@ fn only_tab(c: &TestClient) -> TabId {
 fn wait_offer(c: &mut TestClient, tab: TabId) {
     c.wait_until("TabDropOffered", |c| !c.offers.is_empty());
     assert_eq!(c.offers, vec![tab.0]);
-}
-
-/// The folder scripted terminal `t` was started in.
-fn cwd_of(spawner: &jetty_pty::testing::ScriptedSpawner, t: u64) -> Option<String> {
-    spawner
-        .specs()
-        .into_iter()
-        .rev()
-        .find(|(id, _)| id.get() == t)
-        .and_then(|(_, spec)| spec.cwd)
 }
 
 #[test]
@@ -438,7 +425,7 @@ fn only_tab_drop_refused_while_source_scratch_is_busy() {
     a.send(&ClientMsg::ToggleScratch);
     let view = a.wait_workspace(|w| w.scratch.is_some());
     let (scratch, _) = scratch_of(&view).expect("scratch terminal");
-    script(&spawner, scratch).set_foreground(PROGRAM);
+    script(&spawner, scratch).set_foreground(Some(PROGRAM));
     a.wait_until("the scratch terminal busy", |c| {
         c.busy.get(&scratch) == Some(&true)
     });
