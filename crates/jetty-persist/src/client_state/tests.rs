@@ -83,7 +83,7 @@ fn loaded_height_is_clamped() {
 fn load_removes_stale_temp_files() {
     let dir = tempfile::tempdir().unwrap();
     let store = JsonClientStateStore::new(dir.path());
-    let stale = dir.path().join("client-state.json.1.0.tmp");
+    let stale = dir.path().join(".client-state.json.1.0.jetty-tmp");
     let file = fs::File::create(&stale).unwrap();
     file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600))
         .unwrap();

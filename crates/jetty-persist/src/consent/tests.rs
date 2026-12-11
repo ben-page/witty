@@ -125,7 +125,7 @@ fn one_bad_adapter_id_drops_that_answer_only() {
 fn consent_load_removes_stale_temp_files() {
     let dir = tempfile::tempdir().unwrap();
     let store = JsonConsentStore::new(dir.path());
-    let stale = dir.path().join("agent-consent.json.1.0.tmp");
+    let stale = dir.path().join(".agent-consent.json.1.0.jetty-tmp");
     let file = fs::File::create(&stale).unwrap();
     file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600))
         .unwrap();

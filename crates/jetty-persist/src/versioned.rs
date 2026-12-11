@@ -31,7 +31,7 @@
 //! version, a new `#[serde(default)]` field included: without the bump, an older build would load the
 //! file and save it back without the field it does not know.
 
-use crate::atomic::{io_err, quarantine, remove_stale_temps, write_atomic};
+use crate::atomic::{io_err, quarantine};
 use jetty_core::StoreError;
 use serde::de::{self, DeserializeOwned, IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -144,7 +144,7 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
     /// [`StoreError::Newer`] for a newer file (left untouched), [`StoreError::Corrupt`] for one that
     /// was moved aside, and [`StoreError::Io`] when it cannot be read.
     pub(crate) fn load(&self) -> Result<Option<F::Body>, StoreError> {
-        remove_stale_temps(&self.path, SystemTime::now());
+        jetty_platform::remove_stale_temps(&self.path, SystemTime::now());
         let Some(bytes) = self.read()? else {
             return Ok(None);
         };
@@ -184,7 +184,22 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
             path: self.path.display().to_string(),
             source: Box::new(e),
         })?;
-        write_atomic(&self.path, &json).map_err(|e| io_err("write", &self.path, e))
+        // Private: only Jetty reads these stores. ReplaceLink: the store's own file is replaced, never
+        // a link's target. No folder sync and no stamp: state Jetty rewrites often, and the sibling
+        // windows' last save wins.
+        let options = jetty_platform::ReplaceOptions {
+            mode: jetty_platform::FileMode::Private,
+            symlink: jetty_platform::OnSymlink::ReplaceLink,
+            sync_dir: false,
+            unless_changed: None,
+        };
+        jetty_platform::replace_file(&self.path, &json, &options).map_err(|e| {
+            let cause = match e {
+                jetty_platform::ReplaceError::Io(e) => e,
+                jetty_platform::ReplaceError::Changed => io::Error::other(e),
+            };
+            io_err("write", &self.path, cause)
+        })
     }
 
     /// The file's bytes, or `None` when it does not exist.

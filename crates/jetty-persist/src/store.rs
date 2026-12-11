@@ -410,7 +410,7 @@ mod tests {
     fn load_removes_stale_temp_files() {
         let dir = tempfile::tempdir().unwrap();
         let store = JsonSessionStore::new(dir.path());
-        let stale = dir.path().join("recently-closed.json.1.0.tmp");
+        let stale = dir.path().join(".recently-closed.json.1.0.jetty-tmp");
         let file = fs::File::create(&stale).unwrap();
         file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600))
             .unwrap();
