@@ -83,10 +83,7 @@ pub fn save_token_at(path: &Path, token: &str) -> io::Result<()> {
         sync_dir: false,
         unless_changed: None,
     };
-    jetty_platform::replace_file(path, token.as_bytes(), &options).map_err(|e| match e {
-        jetty_platform::ReplaceError::Io(e) => e,
-        jetty_platform::ReplaceError::Changed => io::Error::other(e),
-    })
+    jetty_platform::replace_file(path, token.as_bytes(), &options).map_err(io::Error::from)
 }
 
 /// Saves `token` at [`token_path`].

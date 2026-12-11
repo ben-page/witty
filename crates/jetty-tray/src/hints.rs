@@ -65,10 +65,8 @@ impl HintStore for FileHints {
             sync_dir: false,
             unless_changed: None,
         };
-        jetty_platform::replace_file(path, text.as_bytes(), &options).map_err(|e| match e {
-            jetty_platform::ReplaceError::Io(e) => TrayError::Io(e),
-            jetty_platform::ReplaceError::Changed => TrayError::Io(std::io::Error::other(e)),
-        })?;
+        jetty_platform::replace_file(path, text.as_bytes(), &options)
+            .map_err(|e| TrayError::Io(std::io::Error::from(e)))?;
         Ok(())
     }
 }

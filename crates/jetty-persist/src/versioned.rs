@@ -193,13 +193,8 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
             sync_dir: false,
             unless_changed: None,
         };
-        jetty_platform::replace_file(&self.path, &json, &options).map_err(|e| {
-            let cause = match e {
-                jetty_platform::ReplaceError::Io(e) => e,
-                jetty_platform::ReplaceError::Changed => io::Error::other(e),
-            };
-            io_err("write", &self.path, cause)
-        })
+        jetty_platform::replace_file(&self.path, &json, &options)
+            .map_err(|e| io_err("write", &self.path, io::Error::from(e)))
     }
 
     /// The file's bytes, or `None` when it does not exist.

@@ -124,10 +124,8 @@ pub fn install_shell_integration(dir: &Path) -> Result<IntegrationDir, PtyError>
             sync_dir: false,
             unless_changed: None,
         };
-        jetty_platform::replace_file(&path, text.as_bytes(), &options).map_err(|e| match e {
-            jetty_platform::ReplaceError::Io(e) => err("write", &path)(e),
-            jetty_platform::ReplaceError::Changed => err("write", &path)(io::Error::other(e)),
-        })?;
+        jetty_platform::replace_file(&path, text.as_bytes(), &options)
+            .map_err(|e| err("write", &path)(io::Error::from(e)))?;
     }
     Ok(IntegrationDir(dir.to_path_buf()))
 }

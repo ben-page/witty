@@ -107,6 +107,17 @@ pub enum ReplaceError {
     Io(#[from] io::Error),
 }
 
+impl From<ReplaceError> for io::Error {
+    /// For a caller that passes no [`ReplaceOptions::unless_changed`], so [`ReplaceError::Changed`]
+    /// cannot happen: an I/O error is itself, a change is an error of kind `Other` with its message.
+    fn from(e: ReplaceError) -> Self {
+        match e {
+            ReplaceError::Io(e) => e,
+            ReplaceError::Changed => Self::other(e),
+        }
+    }
+}
+
 /// Replaces the file at `path` with `bytes`, whole: a reader sees the old file or the new one,
 /// never part of either.
 ///
@@ -334,6 +345,15 @@ pub fn remove_stale_temps(path: &Path, now: SystemTime) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replace_error_converts_into_io_error() {
+        let e = io::Error::from(ReplaceError::Io(io::Error::from(io::ErrorKind::NotFound)));
+        assert_eq!(e.kind(), io::ErrorKind::NotFound);
+        let e = io::Error::from(ReplaceError::Changed);
+        assert_eq!(e.kind(), io::ErrorKind::Other);
+        assert_eq!(e.to_string(), ReplaceError::Changed.to_string());
+    }
     use std::os::unix::fs::{PermissionsExt, symlink};
     use std::path::PathBuf;
     use std::time::Duration;
