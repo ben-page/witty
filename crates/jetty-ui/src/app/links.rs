@@ -347,8 +347,9 @@ impl ClientApp {
                 path: path.to_string(),
                 kind,
             },
-            // `Other`, a file never checked, a refused link, or a target a newer server names.
-            _ => return,
+            // `Other`, a file never checked, or a refused link.
+            (LinkTargetView::File { .. }, Some(FileKind::Other) | None)
+            | (LinkTargetView::RefusedScheme(_) | LinkTargetView::RefusedHost(_), _) => return,
         };
         self.link_worker.send(Job::Open {
             open,

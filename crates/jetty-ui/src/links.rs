@@ -199,7 +199,9 @@ impl LinkState {
                 });
                 Answer::Facts(path)
             }
-            _ => Answer::Hover(link),
+            LinkTargetView::Url(_)
+            | LinkTargetView::RefusedScheme(_)
+            | LinkTargetView::RefusedHost(_) => Answer::Hover(link),
         }
     }
 
