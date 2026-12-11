@@ -25,6 +25,7 @@
 //!   fish events) instead of replacing them.
 #![forbid(unsafe_code)]
 
+mod adopt;
 mod env;
 mod feed;
 mod integration;
@@ -37,6 +38,7 @@ pub use integration::{
     wrap_in_shell,
 };
 // Public only so the integration tests (`tests/pty.rs`) can wait out the grace period.
+pub use adopt::EXIT_CODE_WAIT;
 #[doc(hidden)]
 pub use io::KILL_GRACE;
 pub use io::{PtySpawner, TerminalHandle};

@@ -1,5 +1,6 @@
 //! The PTY-backed [`TerminalIo`]: spawning, the reader/parser thread and the
-//! writer thread.
+//! writer thread. A terminal taken over after a crash (`adopt`) runs on the
+//! same threads; only its start and where its exit code comes from differ.
 //!
 //! Threads per terminal:
 //! - `jetty-pty-read-<id>` polls the master, then reads output in batches of
@@ -25,12 +26,12 @@
 //!
 //! A panic on either thread ends only that thread (Rust isolates thread
 //! panics); the process is not affected. The reader's body runs under
-//! `catch_unwind`: if it panics, the child is killed and waited for, and
-//! `exited` is still reported exactly once.
+//! `catch_unwind`: if it panics, the child is killed, its exit code is still
+//! asked for, and `exited` is still reported exactly once.
 
 use std::fs::File;
 use std::io::{self, Write};
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsFd, OwnedFd};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -42,14 +43,15 @@ use crossbeam_channel::{Receiver, Sender, unbounded};
 use jetty_core::TerminalId;
 use jetty_platform::{
     ProcessHandle, Signal, Waker, Writable, dup_master_fd, poll_writable_or_woken, proc_cwd,
-    set_nonblocking, wait_readable, wait_readable_or_exit,
+    pty_foreground_group, set_nonblocking, set_pty_size, wait_readable, wait_readable_or_exit,
 };
 use jetty_term::TermState;
 use jetty_term::ports::{
-    PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
+    AdoptSpec, EmulatorSettings, PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink,
+    TerminalSpawner,
 };
 use parking_lot::Mutex;
-use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
+use portable_pty::{Child, CommandBuilder, PtySize, native_pty_system};
 
 use crate::env::child_env;
 use crate::feed::{End, Feeder, Source, Wait, WriterMsg};
@@ -60,7 +62,7 @@ const EXIT_RECHECK: Duration = Duration::from_millis(50);
 /// How long after SIGHUP a child may live before it is sent SIGKILL.
 pub const KILL_GRACE: Duration = Duration::from_secs(2);
 
-/// Spawns real PTY-backed terminals.
+/// Spawns real PTY-backed terminals, and takes over those a crashed server left.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PtySpawner;
 
@@ -73,19 +75,50 @@ impl TerminalSpawner for PtySpawner {
     ) -> Result<Box<dyn TerminalIo>, PtyError> {
         Ok(Box::new(TerminalHandle::spawn(id, spec, sink)?))
     }
+
+    fn adopt(
+        &self,
+        id: TerminalId,
+        spec: AdoptSpec,
+        sink: Arc<dyn TerminalSink>,
+    ) -> Result<Box<dyn TerminalIo>, PtyError> {
+        Ok(Box::new(TerminalHandle::adopt(id, spec, sink)?))
+    }
 }
 
-/// A running PTY terminal. Dropping it kills the child (SIGHUP, then SIGKILL
-/// after 2 s); the reader thread sees the child exit through its pidfd (or
-/// EOF/EIO on the PTY), drains what is readable, waits for it, reports
-/// `exited` and ends. The writer thread ends when the channel closes, or, if a
+/// How the reader learns the program's exit code once its output is drained: by
+/// waiting for the child it spawned, or from the keeper for a terminal taken
+/// over (`adopt`). Called once, on the reader thread.
+pub(crate) type ExitCode = Box<dyn FnOnce() -> Option<i32> + Send>;
+
+/// A program running on a PTY, however it started: what a terminal's threads
+/// start from ([`TerminalHandle::start`]).
+pub(crate) struct Started {
+    /// The PTY master (the terminal's own copy).
+    pub(crate) master: OwnedFd,
+    /// A handle on the program, opened while it was unreaped.
+    pub(crate) pidfd: ProcessHandle,
+    /// The program's pid.
+    pub(crate) pid: u32,
+    /// The emulator's size: the PTY's.
+    pub(crate) cols: u16,
+    pub(crate) rows: u16,
+    pub(crate) emulator: EmulatorSettings,
+    pub(crate) exit_code: ExitCode,
+}
+
+/// A running PTY terminal, spawned or taken over. Dropping it kills the child
+/// (SIGHUP, then SIGKILL after 2 s); the reader thread sees the child exit
+/// through its pidfd (or EOF/EIO on the PTY), drains what is readable, learns
+/// its exit code (it waits for a child it spawned; the keeper reports one taken
+/// over), reports `exited` and ends. The writer thread ends when the channel closes, or, if a
 /// write is waiting on a program that does not read its input, when the drop
 /// (or the reader, once it has reported `exited`) wakes it.
 pub struct TerminalHandle {
     id: TerminalId,
     state: SharedTerm,
     writer_tx: Sender<WriterMsg>,
-    master: Mutex<Box<dyn MasterPty + Send>>,
+    master: OwnedFd,
     pidfd: Arc<ProcessHandle>,
     kill_started: AtomicBool,
     pending_reply: Arc<AtomicUsize>,
@@ -117,7 +150,7 @@ fn pty_err(id: TerminalId, op: &'static str, e: &impl std::fmt::Display) -> PtyE
     }
 }
 
-fn io_err(id: TerminalId, op: &'static str, source: io::Error) -> PtyError {
+pub(crate) fn io_err(id: TerminalId, op: &'static str, source: io::Error) -> PtyError {
     PtyError::Io { id, op, source }
 }
 
@@ -128,7 +161,6 @@ impl TerminalHandle {
     /// The shell command is empty, `cwd` is not a folder, the PTY could not be opened, the program
     /// could not be started, or a thread could not be spawned.
     #[allow(clippy::needless_pass_by_value)] // the spec is part of the by-value spawn contract
-    #[allow(clippy::too_many_lines)] // the renamed handle's longer name wraps one line
     pub fn spawn(
         id: TerminalId,
         spec: SpawnSpec,
@@ -168,31 +200,71 @@ impl TerminalHandle {
         };
         // The child holds the slave; ours must close so EOF reaches the reader.
         drop(pair.slave);
-        let master = pair.master;
+        // The terminal keeps its own copy; portable-pty's closes here.
+        let master = dup_master_fd(&*pair.master).map_err(|e| io_err(id, "dup master fd", e))?;
+        let child_pid = child
+            .pid()
+            .ok_or_else(|| pty_err(id, "get child pid", &"no pid"))?;
+        // Opened while the child is unreaped, so it cannot name a recycled pid.
+        let pidfd = ProcessHandle::open(child_pid).map_err(|e| io_err(id, "open pidfd", e))?;
+        let started = Started {
+            master,
+            pidfd,
+            pid: child_pid,
+            cols: spec.cols,
+            rows: spec.rows,
+            emulator: spec.emulator,
+            // Until the reader calls this, the guard owns the child: if the
+            // start fails, dropping it kills and reaps the child.
+            exit_code: Box::new(move || wait_code(id, child.disarm())),
+        };
+        Self::start(id, started, sink)
+    }
 
-        let read_fd =
-            File::from(dup_master_fd(&*master).map_err(|e| io_err(id, "dup master fd", e))?);
-        let write_fd =
-            File::from(dup_master_fd(&*master).map_err(|e| io_err(id, "dup master fd", e))?);
+    /// Starts the writer and reader threads of terminal `id` on `started`'s
+    /// PTY, with a blank emulator at its size. The one start of every
+    /// terminal, spawned or taken over.
+    ///
+    /// # Errors
+    /// A copy of the master, the writer's waker or a thread could not be had.
+    pub(crate) fn start(
+        id: TerminalId,
+        started: Started,
+        sink: Arc<dyn TerminalSink>,
+    ) -> Result<Self, PtyError> {
+        let Started {
+            master,
+            pidfd,
+            pid,
+            cols,
+            rows,
+            emulator,
+            exit_code,
+        } = started;
+        let read_fd = File::from(
+            master
+                .try_clone()
+                .map_err(|e| io_err(id, "dup master fd", e))?,
+        );
+        let write_fd = File::from(
+            master
+                .try_clone()
+                .map_err(|e| io_err(id, "dup master fd", e))?,
+        );
         // Shared by the master and both duplicates (it belongs to the open file description):
         // the writer needs it to wait for "writable or woken" instead of blocking in a write.
         set_nonblocking(&write_fd).map_err(|e| io_err(id, "set the master non-blocking", e))?;
         let waker = Arc::new(Waker::new().map_err(|e| io_err(id, "create the writer's waker", e))?);
 
         let state = SharedTerm::new(TermState::with_kitty_keyboard(
-            spec.cols,
-            spec.rows,
-            spec.emulator.scrollback,
-            spec.emulator.kitty_keyboard,
+            cols,
+            rows,
+            emulator.scrollback,
+            emulator.kitty_keyboard,
         ));
         let (writer_tx, writer_rx) = unbounded::<WriterMsg>();
         let pending_reply = Arc::new(AtomicUsize::new(0));
-        let child_pid = child
-            .pid()
-            .ok_or_else(|| pty_err(id, "get child pid", &"no pid"))?;
-        // Opened while the child is unreaped, so it cannot name a recycled pid.
-        let pidfd =
-            Arc::new(ProcessHandle::open(child_pid).map_err(|e| io_err(id, "open pidfd", e))?);
+        let pidfd = Arc::new(pidfd);
 
         let writer_thread = thread::Builder::new()
             .name(format!("jetty-pty-write-{}", id.get()))
@@ -217,8 +289,6 @@ impl TerminalHandle {
         thread::Builder::new()
             .name(format!("jetty-pty-read-{}", id.get()))
             .spawn(move || {
-                // The reader owns the child from here on.
-                let child = child.disarm();
                 // A panic must not leave a stuck terminal: kill the child, then
                 // report the exit as usual.
                 let kill = || {
@@ -230,9 +300,9 @@ impl TerminalHandle {
                     tracing::error!(terminal = id.get(), "pty reader thread panicked");
                     kill();
                 }
-                let code = wait_code(id, child);
+                let code = exit_code();
                 reader.feeder.sink.exited(id, code);
-                // The child is reaped: input still waiting has no reader we owe it to.
+                // The child is gone: input still waiting has no reader we owe it to.
                 reader_waker.wake();
             })
             .map_err(|e| io_err(id, "spawn reader thread", e))?;
@@ -241,14 +311,19 @@ impl TerminalHandle {
             id,
             state,
             writer_tx,
-            master: Mutex::new(master),
+            master,
             pidfd,
             kill_started: AtomicBool::new(false),
             pending_reply,
-            child_pid,
+            child_pid: pid,
             waker,
             writer_thread: Mutex::new(Some(writer_thread)),
         })
+    }
+
+    /// The PTY's foreground process group: the shell, or the job it runs.
+    pub(crate) fn foreground_group(&self) -> io::Result<u32> {
+        pty_foreground_group(self.master.as_fd())
     }
 }
 
@@ -282,28 +357,16 @@ impl TerminalIo for TerminalHandle {
         // cannot parse that redraw until the lock is released, by which time
         // the emulator already has the new size. (Resizing the PTY first
         // would let the redraw be parsed at the old size and garble the
-        // screen.) Lock order: state, then master; nothing takes them the
-        // other way round.
+        // screen.)
         self.state.with(|state| {
             state.resize(cols, rows);
-            self.master
-                .lock()
-                .resize(PtySize {
-                    rows,
-                    cols,
-                    pixel_width: 0,
-                    pixel_height: 0,
-                })
-                .map_err(|e| pty_err(self.id, "resize pty", &e))
+            set_pty_size(self.master.as_fd(), cols, rows)
+                .map_err(|e| io_err(self.id, "resize pty", e))
         })
     }
 
     fn foreground_is_shell(&self) -> bool {
-        let leader = self.master.lock().process_group_leader();
-        match (leader, i32::try_from(self.child_pid).ok()) {
-            (Some(l), Some(p)) => l == p,
-            _ => false,
-        }
+        self.foreground_group().is_ok_and(|g| g == self.child_pid)
     }
 
     fn foreground_pid(&self) -> Option<u32> {
@@ -312,8 +375,7 @@ impl TerminalIo for TerminalHandle {
         if self.pidfd.has_exited() {
             return None;
         }
-        let leader = self.master.lock().process_group_leader()?;
-        u32::try_from(leader).ok().filter(|&p| p > 0)
+        self.foreground_group().ok().filter(|&p| p > 0)
     }
 
     fn shell_pid(&self) -> u32 {
@@ -350,8 +412,8 @@ impl TerminalIo for TerminalHandle {
     }
 
     fn keeper_fds(&self) -> io::Result<(OwnedFd, OwnedFd)> {
-        let master = dup_master_fd(&**self.master.lock())?;
-        Ok((master, self.pidfd.try_clone()?))
+        // `try_clone` duplicates close-on-exec.
+        Ok((self.master.try_clone()?, self.pidfd.try_clone()?))
     }
 }
 
@@ -363,8 +425,9 @@ impl Drop for TerminalHandle {
     }
 }
 
-/// Owns a freshly spawned child until the reader thread takes it. If spawning
-/// fails after the child started, dropping the armed guard kills the child and
+/// Owns a freshly spawned child until the reader thread, its output drained,
+/// takes it to wait for its exit code. If spawning fails after the child
+/// started, dropping the armed guard kills the child and
 /// waits for it on a short-lived thread, so no zombie is left and the caller
 /// (the router) never blocks on the child.
 struct ReapOnDrop {

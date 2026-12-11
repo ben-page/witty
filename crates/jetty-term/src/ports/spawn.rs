@@ -4,6 +4,8 @@
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
 
+#[cfg(unix)]
+use crossbeam_channel::Receiver;
 use jetty_core::TerminalId;
 
 use super::SharedTerm;
@@ -52,6 +54,26 @@ pub struct SpawnSpec {
     /// Environment variables for the child, applied over the server's (a name
     /// listed here survives the removals).
     pub env: Vec<(String, String)>,
+}
+
+/// What a server takes over: a terminal whose program and PTY a server that crashed started, which the keeper
+/// held (ADR-0037). The terminal starts blank, at the PTY's size.
+#[cfg(unix)]
+#[derive(Debug)]
+pub struct AdoptSpec {
+    /// A copy of the PTY master.
+    pub master: OwnedFd,
+    /// A pidfd on the program: the kill and the exit go through it, so a recycled pid is never signalled.
+    pub pidfd: OwnedFd,
+    /// The program's pid: the terminal's [`TerminalIo::shell_pid`].
+    pub pid: u32,
+    /// Scrollback lines kept by the emulator.
+    pub scrollback: usize,
+    /// Whether the terminal speaks the kitty keyboard protocol.
+    pub kitty_keyboard: bool,
+    /// The program's exit code, from the keeper: its parent died with the old server, so only the keeper reaps
+    /// it. `None` for a program a signal ended; disconnected without a code when the keeper is gone.
+    pub exit: Receiver<Option<i32>>,
 }
 
 /// Errors from starting or controlling a terminal's PTY.
@@ -193,4 +215,28 @@ pub trait TerminalSpawner: Send + Sync {
         spec: SpawnSpec,
         sink: Arc<dyn TerminalSink>,
     ) -> Result<Box<dyn TerminalIo>, PtyError>;
+
+    /// Takes over terminal `id` (ADR-0037): starts its reader and writer threads on `spec.master`, with a blank
+    /// emulator at the PTY's size, then asks its program to redraw (`SIGWINCH` to the PTY's foreground group).
+    /// The terminal works as a spawned one does, except that its exit code is the one `spec.exit` brings: after the
+    /// end of its output the reader waits a bounded time for it, then reports `None`. `sink` is notified from
+    /// the reader thread, `exited` once and last.
+    ///
+    /// # Errors
+    /// The terminal could not be started on the PTY (a copy of a descriptor or a thread could not be had). The
+    /// default, for a spawner with no PTYs of its own, is a [`PtyError::Io`] of kind
+    /// [`Unsupported`](std::io::ErrorKind::Unsupported). The program is left running: the caller decides its end.
+    #[cfg(unix)]
+    fn adopt(
+        &self,
+        id: TerminalId,
+        _spec: AdoptSpec,
+        _sink: Arc<dyn TerminalSink>,
+    ) -> Result<Box<dyn TerminalIo>, PtyError> {
+        Err(PtyError::Io {
+            id,
+            op: "take over a terminal",
+            source: std::io::ErrorKind::Unsupported.into(),
+        })
+    }
 }

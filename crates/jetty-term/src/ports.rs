@@ -10,4 +10,6 @@ mod shared;
 mod spawn;
 
 pub use shared::{SharedTerm, TermGuard};
+#[cfg(unix)]
+pub use spawn::AdoptSpec;
 pub use spawn::{EmulatorSettings, PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};

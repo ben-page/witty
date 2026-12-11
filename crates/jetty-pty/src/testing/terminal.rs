@@ -6,9 +6,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use crossbeam_channel::{Receiver, unbounded};
+use crossbeam_channel::{Receiver, RecvTimeoutError, unbounded};
 use jetty_core::TerminalId;
-use jetty_term::ports::{PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink};
+use jetty_term::ports::{
+    AdoptSpec, EmulatorSettings, PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink,
+};
 use jetty_term::{EventBatch, TermState};
 use parking_lot::Mutex;
 
@@ -17,6 +19,8 @@ use crate::feed::{BATCH, Feeder, Source, Wait, WriterMsg};
 /// The first scripted shell pid. Above Linux's largest pid (2^22), so no
 /// `/proc` entry names it.
 const PID_BASE: u32 = 1 << 30;
+/// How often the exit watch of a terminal taken over checks whether it has ended.
+const EXIT_POLL: Duration = Duration::from_millis(50);
 
 /// Drives one scripted terminal. Clones drive the same terminal; all methods
 /// may be called from any thread.
@@ -82,6 +86,44 @@ impl TerminalScript {
             cwd: Mutex::new(spec.cwd.clone()),
             foreground: Mutex::new(Some(shell_pid)),
         }))
+    }
+
+    /// A terminal taken over from `spec` (its descriptors are dropped: a scripted terminal has no PTY), at
+    /// 80 x 24. The exit code the keeper sends on `spec.exit` ends it, as [`exit`](Self::exit) does; a thread
+    /// waits for it until the terminal has ended or the keeper is gone.
+    pub(super) fn adopt(
+        id: TerminalId,
+        spec: AdoptSpec,
+        sink: Arc<dyn TerminalSink>,
+    ) -> io::Result<Self> {
+        let started = SpawnSpec {
+            cols: 80,
+            rows: 24,
+            emulator: EmulatorSettings {
+                scrollback: spec.scrollback,
+                kitty_keyboard: spec.kitty_keyboard,
+            },
+            ..SpawnSpec::default()
+        };
+        let script = Self::start(id, &started, sink);
+        let watched = script.clone();
+        let exit = spec.exit;
+        std::thread::Builder::new()
+            .name(format!("jetty-scripted-exit-{}", id.get()))
+            .spawn(move || {
+                loop {
+                    match exit.recv_timeout(EXIT_POLL) {
+                        Ok(code) => return watched.exit(code),
+                        Err(RecvTimeoutError::Disconnected) => return,
+                        Err(RecvTimeoutError::Timeout) => {
+                            if watched.0.ended.load(Ordering::Acquire) {
+                                return;
+                            }
+                        }
+                    }
+                }
+            })?;
+        Ok(script)
     }
 
     /// The program writes `bytes`: they are parsed in batches of up to 1 MiB,

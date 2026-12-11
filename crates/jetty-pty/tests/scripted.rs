@@ -276,3 +276,46 @@ fn the_sinks_ordering_contract_holds_for_both_spawners() {
         script.exit(Some(0));
     });
 }
+
+/// What a takeover hands a scripted spawner: stand-in descriptors (it opens no PTY) and the exit code channel.
+fn adopt_spec(exit: crossbeam_channel::Receiver<Option<i32>>) -> jetty_term::ports::AdoptSpec {
+    let null = || std::os::fd::OwnedFd::from(std::fs::File::open("/dev/null").expect("/dev/null"));
+    jetty_term::ports::AdoptSpec {
+        master: null(),
+        pidfd: null(),
+        pid: 4242,
+        scrollback: 10,
+        kitty_keyboard: true,
+        exit,
+    }
+}
+
+/// A scripted spawner takes terminals over too, so a router's takeover can be tested in process: the terminal is
+/// scripted like a spawned one, and its exit code is the one the keeper sends.
+#[test]
+fn a_scripted_spawner_adopts_and_reports_the_keepers_exit_code() {
+    let spawner = ScriptedSpawner::new();
+    let (sink, exited, _events) = TestSink::new();
+    let (exit, exit_rx) = unbounded();
+    let id = TerminalId::from(ID);
+    let io = spawner.adopt(id, adopt_spec(exit_rx), sink).expect("adopt");
+    assert_eq!(spawner.adopted(), [id]);
+    assert!(spawner.specs().is_empty(), "nothing was spawned");
+    let script = spawner.terminal(id).expect("a script");
+    script.output(b"hi");
+    assert!(screen(&*io).starts_with("hi"));
+    exit.send(Some(4)).expect("send");
+    assert_eq!(exited.recv_timeout(PATIENCE), Ok(Some(4)));
+}
+
+#[test]
+fn a_scripted_spawner_can_refuse_an_adoption() {
+    let spawner = ScriptedSpawner::new();
+    let (sink, _exited, _events) = TestSink::new();
+    let id = TerminalId::from(ID);
+    spawner.refuse_adoption(id);
+    let (_exit, exit_rx) = unbounded();
+    assert!(spawner.adopt(id, adopt_spec(exit_rx), sink).is_err());
+    assert_eq!(spawner.adopted(), [id], "recorded, refused or not");
+    assert!(spawner.terminal(id).is_none());
+}

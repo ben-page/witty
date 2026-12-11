@@ -2,7 +2,8 @@
 //! compile it).
 //!
 //! [`ScriptedSpawner`] is a [`TerminalSpawner`] whose terminals run no
-//! program. Each holds a real [`TermState`](jetty_term::TermState) in a
+//! program; it takes terminals over too ([`TerminalSpawner::adopt`]), so a
+//! server's takeover can be tested in process. Each holds a real [`TermState`](jetty_term::TermState) in a
 //! [`SharedTerm`](jetty_term::ports::SharedTerm), and the test
 //! drives it through its [`TerminalScript`]:
 //! - [`output`](TerminalScript::output) feeds bytes through the production
@@ -32,7 +33,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use jetty_core::TerminalId;
-use jetty_term::ports::{PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
+use jetty_term::ports::{
+    AdoptSpec, PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
+};
 use parking_lot::Mutex;
 
 mod terminal;
@@ -45,6 +48,8 @@ pub struct ScriptedSpawner {
     terminals: Mutex<HashMap<TerminalId, TerminalScript>>,
     specs: Mutex<Vec<(TerminalId, SpawnSpec)>>,
     refused: Mutex<Vec<String>>,
+    adopted: Mutex<Vec<TerminalId>>,
+    refused_adoptions: Mutex<Vec<TerminalId>>,
 }
 
 impl ScriptedSpawner {
@@ -69,6 +74,16 @@ impl ScriptedSpawner {
     pub fn refuse(&self, program: &str) {
         self.refused.lock().push(program.to_owned());
     }
+
+    /// Every terminal `adopt` was asked to take over, in order, refused ones included.
+    pub fn adopted(&self) -> Vec<TerminalId> {
+        self.adopted.lock().clone()
+    }
+
+    /// From now on, taking over terminal `id` fails.
+    pub fn refuse_adoption(&self, id: TerminalId) {
+        self.refused_adoptions.lock().push(id);
+    }
 }
 
 impl TerminalSpawner for ScriptedSpawner {
@@ -90,6 +105,31 @@ impl TerminalSpawner for ScriptedSpawner {
             });
         }
         let script = TerminalScript::start(id, &spec, sink);
+        self.terminals.lock().insert(id, script.clone());
+        Ok(Box::new(ScriptedTerminal(script)))
+    }
+
+    /// Records `id`, then fails with [`PtyError::Pty`] if the script refuses it; else starts a scripted terminal
+    /// at 80 x 24 that the keeper's exit code ends (`TerminalScript` has it like a spawned one).
+    fn adopt(
+        &self,
+        id: TerminalId,
+        spec: AdoptSpec,
+        sink: Arc<dyn TerminalSink>,
+    ) -> Result<Box<dyn TerminalIo>, PtyError> {
+        self.adopted.lock().push(id);
+        if self.refused_adoptions.lock().contains(&id) {
+            return Err(PtyError::Pty {
+                id,
+                op: "take over a terminal",
+                message: "the script refuses it".to_owned(),
+            });
+        }
+        let script = TerminalScript::adopt(id, spec, sink).map_err(|source| PtyError::Io {
+            id,
+            op: "start the exit watch",
+            source,
+        })?;
         self.terminals.lock().insert(id, script.clone());
         Ok(Box::new(ScriptedTerminal(script)))
     }
