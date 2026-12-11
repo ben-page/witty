@@ -17,10 +17,10 @@ use crate::WindowTarget;
 
 use super::commands::{MoveTabOutcome, ONLY_ONE_TAB, move_tab_outcome, tab_terms};
 use super::{ClientApp, Confirmed, Dialog};
+use crate::command::{Command, SwitcherEntry, WorkspaceChoice};
 use crate::conn::ConnState;
-use crate::menus::{Command, WorkspaceChoice};
 use crate::workspaces::{
-    SwitcherEntry, WorkspaceOutcome, new_workspace, open_workspace, prefs_of, switcher_entries,
+    WorkspaceOutcome, new_workspace, open_workspace, prefs_of, switcher_entries,
 };
 
 /// The window a New Tab command opens under `new_terminal = "window"`: the

@@ -19,7 +19,8 @@ use super::activity_view::{min_grid_width, panel_item};
 use super::banner::BannerAction;
 use super::workspaces::{alone_in_tab, only_terminal};
 use super::{ClientApp, Confirmed, Dialog};
-use crate::menus::{Command, OverviewButton, menu_bar, pane_menu, scratch_menu};
+use crate::command::Command;
+use crate::menus::{OverviewButton, menu_bar, pane_menu, scratch_menu};
 use crate::panes::{GRAB, PANE_PAD, SCROLL_LANE, panel_split, separators};
 use crate::scrollbar::THUMB_W;
 use crate::tabs::{TabBarModel, tab_bar};
@@ -84,7 +85,7 @@ impl ClientApp {
             .frame(menu_frame)
             .show_separator_line(false)
             .show(ui, |ui| {
-                let cx = self.menu_context();
+                let cx = self.window_facts();
                 let overview = OverviewButton {
                     count: self.needs_you,
                     open: self.overview.is_some(),

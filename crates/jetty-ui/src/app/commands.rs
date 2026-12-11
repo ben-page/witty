@@ -12,8 +12,8 @@ use super::dialogs::{
 };
 use super::empty_window::attach_new_profile;
 use super::{ClientApp, Confirmed, CopyTarget, Dialog};
-use crate::menus::Command;
-use crate::palette::{ActionSource, Palette, PaletteContext, PaletteSource};
+use crate::command::Command;
+use crate::palette::{ActionSource, Palette, PaletteSource};
 use crate::profiles::{ReopenError, launch_spec, reopen_launch, split_launch};
 use crate::selection::{SelKind, Selection};
 
@@ -356,26 +356,11 @@ impl ClientApp {
         if self.dialog.is_open() {
             return;
         }
-        let cx = PaletteContext {
-            settings: &self.settings,
-            bindings: &self.bindings,
-            workspaces: &self.workspaces.switcher,
-            active_tab: self
-                .ws
-                .as_ref()
-                .and_then(|w| usize::try_from(w.active_tab).ok()),
-            focused: self.focused,
-            movable_pane: self
-                .ws
-                .as_ref()
-                .zip(self.focused)
-                .filter(|(w, t)| !super::workspaces::only_terminal(w, *t))
-                .map(|(_, t)| t),
-        };
+        let facts = self.window_facts();
         let mut entries = Vec::new();
-        ActionSource.entries(&cx, &mut entries);
+        ActionSource.entries(&facts, &mut entries);
         for source in &self.palette_sources {
-            source.entries(&cx, &mut entries);
+            source.entries(&facts, &mut entries);
         }
         self.open_dialog(Dialog::Palette(Palette::new(entries)));
     }

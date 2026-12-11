@@ -795,7 +795,7 @@ fn in_resize_mode() -> ClientApp {
 fn resize_mode_ends_when_the_overview_opens() {
     // By the command (Workspace menu, palette).
     let mut app = in_resize_mode();
-    app.run(crate::menus::Command::OpenOverview);
+    app.run(crate::command::Command::OpenOverview);
     assert!(app.overview.is_some());
     app.key_frame(Vec::new());
     assert!(app.resize_mode.is_none(), "after the command");

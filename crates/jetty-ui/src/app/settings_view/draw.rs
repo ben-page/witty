@@ -16,8 +16,8 @@ use jetty_render::FontFamilies;
 use super::{SettingsDialog, prompt};
 use crate::app::dialog_frame;
 use crate::chrome::{ChromeColors, menu_styles};
-use crate::menus::chord_text;
 use crate::settings_dialog::draft::Draft;
+use crate::shortcuts::chord_text;
 
 /// What the user did in the settings dialog this frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -20,7 +20,7 @@ use super::{
     paint_tab_face,
 };
 use crate::chrome::ChromeColors;
-use crate::menus::Command;
+use crate::command::Command;
 use crate::tab_drag::{Bounds, Place, Slot, flow, insert_index};
 
 /// The open slot's dashed outline: dash and gap lengths, in points.

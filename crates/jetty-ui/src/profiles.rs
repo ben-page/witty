@@ -8,8 +8,9 @@ use jetty_protocol::{
     WireName, WirePath, WireText, WireVec,
 };
 
-use crate::menus::{Command, profile_chord_label};
-use crate::palette::{PaletteContext, PaletteEntry, PaletteSource, PaletteTarget};
+use crate::command::{Command, WindowFacts};
+use crate::palette::{PaletteEntry, PaletteSource, PaletteTarget};
+use crate::shortcuts::profile_chord_label;
 
 /// The launch for `profile`: its command (empty for the user's shell), its
 /// environment as pairs sorted by name, its agent id and name, and where it
@@ -216,11 +217,11 @@ pub fn profile_labels(profiles: &[Profile], bindings: &[(Chord, usize)]) -> Vec<
 pub struct ProfileSource;
 
 impl PaletteSource for ProfileSource {
-    fn entries(&self, cx: &PaletteContext<'_>, out: &mut Vec<PaletteEntry>) {
+    fn entries(&self, facts: &WindowFacts<'_>, out: &mut Vec<PaletteEntry>) {
         // The settings loader rejects bad shortcuts; a mismatch shows none.
-        let bindings = profile_bindings(&cx.settings.profiles, cx.bindings).unwrap_or_default();
+        let bindings = profile_bindings(facts.profiles, facts.bindings).unwrap_or_default();
         out.extend(
-            cx.settings
+            facts
                 .profiles
                 .iter()
                 .enumerate()
@@ -231,9 +232,9 @@ impl PaletteSource for ProfileSource {
                     target: PaletteTarget::Command(Command::NewTabWith(i)),
                 }),
         );
-        if let Some(t) = cx.focused {
+        if let Some(t) = facts.focused {
             out.extend(
-                cx.settings
+                facts
                     .profiles
                     .iter()
                     .enumerate()
@@ -480,13 +481,10 @@ mod tests {
         s.profiles = default_profiles();
         s.profiles[1].shortcut = Some("ctrl+shift+l".into());
         let b = default_bindings();
-        let cx = PaletteContext {
-            settings: &s,
+        let cx = WindowFacts {
+            profiles: &s.profiles,
             bindings: &b,
-            workspaces: &[],
-            active_tab: None,
-            focused: None,
-            movable_pane: None,
+            ..WindowFacts::empty()
         };
         let mut out = Vec::new();
         ProfileSource.entries(&cx, &mut out);
@@ -526,15 +524,12 @@ mod tests {
     fn profile_source_lists_split_with_profile_when_a_pane_has_focus() {
         let s = Settings::default();
         let b = default_bindings();
-        let mut cx = PaletteContext {
-            settings: &s,
+        let mut cx = WindowFacts {
+            profiles: &s.profiles,
             bindings: &b,
-            workspaces: &[],
-            active_tab: None,
-            focused: None,
-            movable_pane: None,
+            ..WindowFacts::empty()
         };
-        let splits = |cx: &PaletteContext<'_>| {
+        let splits = |cx: &WindowFacts<'_>| {
             let mut out = Vec::new();
             ProfileSource.entries(cx, &mut out);
             out.into_iter()

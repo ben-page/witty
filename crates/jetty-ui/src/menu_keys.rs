@@ -10,8 +10,8 @@
 use egui::{Event, Key, Modifiers, Pos2};
 use jetty_config::{Action, Chord};
 
+use crate::command::Command;
 use crate::menu_tree::{Entry, EntryKind, TopMenu};
-use crate::menus::Command;
 
 /// Where menu mode is.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

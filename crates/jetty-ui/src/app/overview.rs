@@ -18,7 +18,7 @@ use super::raise::Bring;
 use super::view::grid_rect;
 use super::{ClientApp, Confirmed, Dialog, WindowTarget};
 use crate::chrome::color32;
-use crate::menus::Command;
+use crate::command::Command;
 use crate::overview::dialogs::OverviewDialog;
 use crate::overview::frame::{self, Look, OverlayRects};
 use crate::overview::overlay::{Effect, OverviewState, UpdateRoute, route_update};

@@ -1,10 +1,14 @@
 //! Tests for the menu bar's entries and the chord labels.
 
 use super::*;
+use crate::command::{PanelItem, SwitcherEntry, WindowFacts};
+use crate::shortcuts::{chord_keys, chord_label};
 use crate::test_frame::{Drawn, HeadlessUi, click_at};
-use crate::workspaces::SwitcherEntry;
-use jetty_config::{TabPosition, WindowMode, default_bindings, default_profiles, parse_chord};
-use jetty_protocol::{TabId, WorkspaceId};
+use jetty_config::{
+    Action, Chord, Profile, TabPosition, TabStyle, WindowMode, default_bindings, default_profiles,
+    parse_chord,
+};
+use jetty_protocol::{SessionId, TabId, TabView, WorkspaceId};
 use std::fmt::Write as _;
 
 /// The window state the menu tests share: default bindings, two
@@ -62,8 +66,8 @@ fn fixture() -> Fixture {
     }
 }
 
-fn full(f: &Fixture) -> MenuContext<'_> {
-    MenuContext {
+fn full(f: &Fixture) -> WindowFacts<'_> {
+    WindowFacts {
         focused: Some(term()),
         key_target: Some(term()),
         closed: &f.closed,
@@ -85,13 +89,14 @@ fn full(f: &Fixture) -> MenuContext<'_> {
         },
         has_workspace: true,
         window_mode: WindowMode::Window,
+        workspace: Some(WorkspaceId::from(1)),
     }
 }
 
 /// No terminal, no selection, no tab, no scratch terminal, nothing
 /// closed, no activity panel open, the Scroll tab style.
-fn bare(f: &Fixture) -> MenuContext<'_> {
-    MenuContext {
+fn bare(f: &Fixture) -> WindowFacts<'_> {
+    WindowFacts {
         focused: None,
         key_target: None,
         closed: &[],
@@ -135,7 +140,7 @@ fn command_of(e: &Entry) -> Option<Command> {
 }
 
 /// The top menu and the entry that runs `command`, if any menu has it.
-fn find(cx: &MenuContext<'_>, command: Command) -> Option<(&'static str, Entry)> {
+fn find(cx: &WindowFacts<'_>, command: Command) -> Option<(&'static str, Entry)> {
     TOP_MENUS.iter().find_map(|m| {
         let entries = menu_entries(m, cx);
         flat(&entries)
@@ -146,7 +151,7 @@ fn find(cx: &MenuContext<'_>, command: Command) -> Option<(&'static str, Entry)>
 }
 
 /// The top menu and the entry labeled `label`, if any menu has it.
-fn find_label(cx: &MenuContext<'_>, label: &str) -> Option<(&'static str, Entry)> {
+fn find_label(cx: &WindowFacts<'_>, label: &str) -> Option<(&'static str, Entry)> {
     TOP_MENUS.iter().find_map(|m| {
         let entries = menu_entries(m, cx);
         flat(&entries)
@@ -423,7 +428,7 @@ fn every_old_item_is_still_in_the_menus() {
 #[test]
 fn tab_entries_act_on_the_active_tab() {
     let f = fixture();
-    let cx = MenuContext {
+    let cx = WindowFacts {
         active_tab: Some(1),
         ..full(&f)
     };
@@ -437,14 +442,14 @@ fn tab_entries_act_on_the_active_tab() {
         assert!(enabled(&e));
     }
     // One tab: nothing else to close or move away.
-    let cx = MenuContext {
+    let cx = WindowFacts {
         tabs: &f.tabs[..1],
         ..full(&f)
     };
     assert!(!enabled(&find(&cx, Command::CloseOtherTabs(0)).unwrap().1));
     assert!(enabled(&find(&cx, Command::RenameTab(0)).unwrap().1));
     // No active tab: no tab to act on, so shown but disabled.
-    let cx = MenuContext {
+    let cx = WindowFacts {
         active_tab: None,
         ..full(&f)
     };
@@ -460,7 +465,7 @@ fn promote_pane_is_disabled_for_a_lone_pane() {
     let t = term();
     let cx = full(&f);
     assert!(enabled(&find(&cx, Command::PromotePane(t)).unwrap().1));
-    let lone = MenuContext {
+    let lone = WindowFacts {
         focused_alone_in_tab: true,
         ..full(&f)
     };
@@ -731,7 +736,7 @@ fn pane_menu_checks_the_focused_terminals_activity_panel() {
         }
     ));
     // Closed, or no focused terminal to act on.
-    let cx = MenuContext {
+    let cx = WindowFacts {
         activity_panel: PanelItem::default(),
         ..full(&f)
     };
@@ -819,7 +824,7 @@ fn session_labels_show_the_folder() {
 }
 
 /// The entries of the Tab menu's submenu `label`.
-fn tab_sub(cx: &MenuContext<'_>, label: &str) -> Vec<Entry> {
+fn tab_sub(cx: &WindowFacts<'_>, label: &str) -> Vec<Entry> {
     let tab = menu_entries(top("Tab"), cx);
     let e = tab.iter().find(|e| e.label == label).unwrap();
     let EntryKind::Submenu(sub) = &e.kind else {
@@ -831,7 +836,7 @@ fn tab_sub(cx: &MenuContext<'_>, label: &str) -> Vec<Entry> {
 #[test]
 fn tab_keyboard_entries_follow_the_active_tab_and_show_shortcuts() {
     let f = fixture();
-    let tab_labels = |cx: &MenuContext<'_>| -> Vec<String> {
+    let tab_labels = |cx: &WindowFacts<'_>| -> Vec<String> {
         menu_entries(top("Tab"), cx)
             .iter()
             .filter(|e| !matches!(e.kind, EntryKind::Separator))
@@ -866,7 +871,7 @@ fn tab_keyboard_entries_follow_the_active_tab_and_show_shortcuts() {
     assert_eq!(right.letter, Some('l'));
     assert_eq!(right.shortcut.as_deref(), Some("Ctrl+Shift+Right"));
     // Last tab of two: the other way round.
-    let cx = MenuContext {
+    let cx = WindowFacts {
         active_tab: Some(1),
         ..full(&f)
     };
@@ -928,7 +933,7 @@ fn go_to_tab_lists_the_tabs_with_list_keys_and_stays_when_empty() {
     );
 }
 
-fn workspace_sub(cx: &MenuContext<'_>, label: &str) -> Vec<Entry> {
+fn workspace_sub(cx: &WindowFacts<'_>, label: &str) -> Vec<Entry> {
     let menu = if label == "Move Pane to Workspace" {
         "Pane"
     } else {
@@ -1024,7 +1029,7 @@ fn move_to_workspace_offers_the_others_then_a_new_one() {
         ]
     );
     // A lone tab, or a workspace's only terminal, cannot move: a note says so.
-    let lone = MenuContext {
+    let lone = WindowFacts {
         tabs: &f.tabs[..1],
         focused_alone: true,
         ..full(&f)
@@ -1048,7 +1053,7 @@ fn move_to_workspace_offers_the_others_then_a_new_one() {
 fn a_window_with_no_workspace_disables_what_needs_one() {
     let f = fixture();
     // Even with stale targets: nothing here may act on a workspace.
-    let cx = MenuContext {
+    let cx = WindowFacts {
         has_workspace: false,
         ..full(&f)
     };
@@ -1417,7 +1422,7 @@ fn the_badge_is_a_needs_you_pill_with_readable_text() {
 }
 
 /// Every command the bar's menus offer for `cx`, submenus included.
-fn all_commands(cx: &MenuContext<'_>) -> Vec<Command> {
+fn all_commands(cx: &WindowFacts<'_>) -> Vec<Command> {
     TOP_MENUS
         .iter()
         .flat_map(|m| {
@@ -1435,7 +1440,7 @@ fn single_mode_hides_new_window_entries() {
     let f = fixture();
     let opens_window =
         |c: &Command| matches!(c, Command::NewWindow | Command::MoveTabToNewWindow(_));
-    let single = MenuContext {
+    let single = WindowFacts {
         window_mode: WindowMode::Single,
         ..full(&f)
     };
@@ -1450,7 +1455,7 @@ fn single_mode_hides_new_window_entries() {
     let (_, before) = find(&full(&f), Command::OpenOverview).expect("Open Overview");
     assert_eq!(overview.letter, before.letter);
     for mode in [WindowMode::Window, WindowMode::Switcher] {
-        let cx = MenuContext {
+        let cx = WindowFacts {
             window_mode: mode,
             ..full(&f)
         };

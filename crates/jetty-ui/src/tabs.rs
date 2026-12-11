@@ -25,13 +25,14 @@ use jetty_config::{TabStyle, WindowMode};
 use jetty_protocol::{LayoutNode, TabId, TabView, TerminalId, TerminalView};
 
 use crate::chrome::{self, ChromeColors};
+use crate::command::SwitcherEntry;
+use crate::command::{Command, PanelItem};
 use crate::context::TabDeco;
-use crate::menus::{Command, PanelItem, tab_menu};
+use crate::menus::tab_menu;
 use crate::new_button::{NewShortcuts, PINNED_W, button_width, new_button, pinned_new_buttons};
 use crate::profiles::ProfileLabel;
 use crate::status::{Marker, marker};
 use crate::tab_drag::Bounds;
-use crate::workspaces::SwitcherEntry;
 
 /// Tab height, in points.
 pub(crate) const TAB_H: f32 = 32.0;

@@ -9,8 +9,9 @@ use egui::{
     Align, Button, Color32, CornerRadius, Layout, Margin, Popup, PopupAnchor, RectAlign, Stroke, Ui,
 };
 
-use super::{Command, MenuContext, draw_entries, menu_entries, menu_popup_id};
+use super::{draw_entries, menu_entries, menu_popup_id};
 use crate::chrome::MenuStyles;
+use crate::command::{Command, WindowFacts};
 use crate::menu_keys::MenuBarMode;
 use crate::menu_tree::{Entry, EntryKind, TOP_MENUS};
 
@@ -21,7 +22,7 @@ const MIN_MENU_WIDTH: f32 = 180.0;
 /// still open their menus with the mouse.
 pub(super) fn keyboard_bar(
     ui: &mut Ui,
-    cx: &MenuContext<'_>,
+    cx: &WindowFacts<'_>,
     mode: &MenuBarMode,
     highlight: Option<usize>,
     styles: &MenuStyles,

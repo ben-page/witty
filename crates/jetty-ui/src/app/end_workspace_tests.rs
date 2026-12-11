@@ -6,7 +6,7 @@ use jetty_protocol::{ClientMsg, SplitDir, WorkspaceId};
 
 use super::test_support::{AREA, split, term};
 use super::{ClientApp, Confirmed, Dialog};
-use crate::menus::Command;
+use crate::command::Command;
 
 fn press(key: Key) -> Vec<Event> {
     vec![Event::Key {

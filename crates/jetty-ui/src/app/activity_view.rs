@@ -26,7 +26,7 @@ use crate::activity::{
     ActivityPanel, OutputView, RowView, commands, commands_pill, row_text, running_duration,
 };
 use crate::chrome::ChromeColors;
-use crate::menus::{Command, PanelItem};
+use crate::command::{Command, PanelItem};
 use crate::panes::{PANE_PAD, SCROLL_LANE};
 
 /// Columns a terminal keeps beside its panel; a narrower pane shows none.

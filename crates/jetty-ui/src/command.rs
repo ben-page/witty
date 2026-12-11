@@ -1,0 +1,235 @@
+//! What a user can ask for ([`Command`]) and what the window tells the menus and the
+//! palette ([`WindowFacts`]). Pure data: no egui, no I/O.
+
+use jetty_config::{Action, Chord, Profile, TabPosition, TabStyle, WindowMode};
+use jetty_core::FocusDir;
+use jetty_protocol::{SessionId, SessionView, SplitDir, TabView, TerminalId, WorkspaceId};
+
+/// Something the user asked for through a menu, the tab bar or a shortcut.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Command {
+    /// Open a tab with the default profile (in the keyboard's terminal's
+    /// folder when the profile starts in the current folder).
+    NewTab,
+    /// Open a tab with the profile at this index of the settings' profiles.
+    NewTabWith(usize),
+    /// Open a window on a new workspace (its tab in the keyboard's
+    /// terminal's folder).
+    NewWindow,
+    /// Split a terminal: a shell in the same place (`profiles::split_launch`).
+    Split(TerminalId, SplitDir),
+    /// Split a terminal with the profile at this index of the settings' profiles.
+    SplitWith(TerminalId, SplitDir, usize),
+    /// Close a terminal (asks first if a program is running in it).
+    CloseTerminal(TerminalId),
+    /// Open or close the Overview in this window (no round trip to the
+    /// server).
+    OpenOverview,
+    /// Detach and close this window; the workspace keeps running.
+    CloseWindow,
+    /// End every terminal and stop the server.
+    QuitAll,
+    /// Copy the selection.
+    Copy,
+    /// Paste the clipboard into a terminal.
+    Paste(TerminalId),
+    /// Select everything in a terminal, scrollback included.
+    SelectAll(TerminalId),
+    /// Open the search bar on a terminal.
+    Find(TerminalId),
+    /// Turn select mode on in a terminal (keyboard select-and-copy).
+    SelectMode(TerminalId),
+    /// Font size up.
+    FontBigger,
+    /// Font size down.
+    FontSmaller,
+    /// Font size back to the configured one.
+    FontReset,
+    /// Write this window's font size to the config file as the default.
+    SaveFontSize,
+    /// Change how the tab bar handles overflow.
+    SetTabStyle(TabStyle),
+    /// Put the tab bar at the top or the bottom of the window.
+    SetTabPosition(TabPosition),
+    /// Reopen a recently closed session (asking first whether to run its
+    /// last command again, when it has one).
+    ReopenClosed(SessionId),
+    /// Activate the tab at an index.
+    SelectTab(usize),
+    /// Move a tab.
+    MoveTab {
+        /// Current index.
+        from: usize,
+        /// New index.
+        to: usize,
+    },
+    /// Close the tab at an index (asks first if a program is running in it).
+    CloseTab(usize),
+    /// Close every tab but this one.
+    CloseOtherTabs(usize),
+    /// Start renaming the tab at an index.
+    RenameTab(usize),
+    /// Open the command palette.
+    OpenPalette,
+    /// Open the settings (a notice says where the file is, until the
+    /// settings window exists).
+    OpenSettings,
+    /// Show or hide the scratch terminal.
+    ToggleScratch,
+    /// Turn the scratch terminal into a tab.
+    PromoteScratch,
+    /// Move a pane out of its split into a new tab after its own.
+    PromotePane(TerminalId),
+    /// Move the tab at an index into a new window (with one tab, a notice
+    /// says so instead).
+    MoveTabToNewWindow(usize),
+    /// Enter resize mode: arrows move the focused pane's edges.
+    ResizeMode,
+    /// Move the focused pane's edge one cell this way.
+    Resize(FocusDir),
+    /// Show the list of keyboard shortcuts.
+    ShowShortcuts,
+    /// Open the user guides in the browser.
+    OpenUserGuides,
+    /// Show the About dialog.
+    ShowAbout,
+    /// Start a new workspace: in switcher mode this window shows it, in
+    /// window mode a new window opens for it.
+    NewWorkspace,
+    /// Start renaming this window's workspace.
+    RenameWorkspace,
+    /// Ask, then end this workspace and every terminal in it.
+    EndWorkspace(WorkspaceId),
+    /// Show this workspace: in switcher mode here, in window mode in its own
+    /// window.
+    OpenWorkspace(WorkspaceId),
+    /// Move the tab at an index to a workspace (with one tab, a notice says
+    /// so instead).
+    MoveTabToWorkspace(usize, WorkspaceChoice),
+    /// Move a pane to a workspace (the workspace's only terminal: a notice
+    /// says so instead).
+    MovePaneToWorkspace(TerminalId, WorkspaceChoice),
+    /// Show or hide a terminal's activity panel (in this window only).
+    ToggleActivityPanel(TerminalId),
+}
+
+/// Where a tab or pane moved from a menu goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorkspaceChoice {
+    /// This workspace.
+    Existing(WorkspaceId),
+    /// A new workspace.
+    New,
+}
+
+/// What the menus and the palette need to know about the window.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts the menus read about the window, not one state"
+)]
+pub struct WindowFacts<'a> {
+    /// The focused pane, if any (what splits act on).
+    pub focused: Option<TerminalId>,
+    /// The terminal the keyboard drives: the scratch terminal when it has
+    /// focus, else the focused pane (what Close Pane, Paste and Select All
+    /// act on).
+    pub key_target: Option<TerminalId>,
+    /// Recently closed sessions, newest first.
+    pub closed: &'a [SessionView],
+    /// The current tab style.
+    pub tab_style: TabStyle,
+    /// The current tab position.
+    pub tab_position: TabPosition,
+    /// Whether there is a selection to copy.
+    pub has_selection: bool,
+    /// The active tab's index, if any.
+    pub active_tab: Option<usize>,
+    /// The workspace's tabs, in order (Go to Tab lists them).
+    pub tabs: &'a [TabView],
+    /// Whether the workspace has a scratch terminal (shown or hidden).
+    pub has_scratch: bool,
+    /// The shortcut bindings, for the labels.
+    pub bindings: &'a [(Chord, Action)],
+    /// The configured profiles, for New Tab with Profile.
+    pub profiles: &'a [Profile],
+    /// The profiles' shortcuts (chord, profile index), for the labels.
+    pub profile_bindings: &'a [(Chord, usize)],
+    /// Every workspace, as the switcher lists them.
+    pub workspaces: &'a [SwitcherEntry],
+    /// Whether the focused pane is its workspace's only terminal (it cannot
+    /// be moved to another workspace).
+    pub focused_alone: bool,
+    /// Whether the focused pane is its tab's only terminal (it cannot be
+    /// promoted to a tab).
+    pub focused_alone_in_tab: bool,
+    /// The focused pane's activity panel.
+    pub activity_panel: PanelItem,
+    /// Whether the window shows a workspace (a window showing only the
+    /// Overview has none: what acts on a workspace is disabled there).
+    pub has_workspace: bool,
+    /// The window mode: single window mode hides the entries that open
+    /// another window (see [`crate::workspaces::opens_windows`]).
+    pub window_mode: WindowMode,
+    /// The workspace the window shows, if any.
+    pub workspace: Option<WorkspaceId>,
+}
+
+#[cfg(test)]
+impl WindowFacts<'static> {
+    /// A window with no workspace, no focus and nothing listed, for tests to
+    /// build on with struct update syntax.
+    pub(crate) fn empty() -> Self {
+        Self {
+            focused: None,
+            key_target: None,
+            closed: &[],
+            tab_style: TabStyle::default(),
+            tab_position: TabPosition::default(),
+            has_selection: false,
+            active_tab: None,
+            tabs: &[],
+            has_scratch: false,
+            bindings: &[],
+            profiles: &[],
+            profile_bindings: &[],
+            workspaces: &[],
+            focused_alone: false,
+            focused_alone_in_tab: false,
+            activity_panel: PanelItem::default(),
+            has_workspace: false,
+            window_mode: WindowMode::default(),
+            workspace: None,
+        }
+    }
+}
+
+impl WindowFacts<'_> {
+    /// The focused pane, unless it is its workspace's only terminal (which
+    /// cannot move): Move Pane to Workspace's subject.
+    #[must_use]
+    pub fn movable_pane(&self) -> Option<TerminalId> {
+        self.focused.filter(|_| !self.focused_alone)
+    }
+}
+
+/// A terminal's activity panel, as its menu item shows it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PanelItem {
+    /// The panel is open (the item is checked).
+    pub open: bool,
+    /// It is open, but the terminal is too narrow to show it.
+    pub too_narrow: bool,
+}
+
+/// One workspace in the switcher, the Workspace menu and the palette.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SwitcherEntry {
+    /// The workspace.
+    pub id: WorkspaceId,
+    /// Its name.
+    pub name: String,
+    /// This window shows it.
+    pub here: bool,
+    /// Another window shows it.
+    pub elsewhere: bool,
+}

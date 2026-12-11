@@ -1766,7 +1766,7 @@ mod tests {
     #[test]
     fn new_workspace_asks_for_a_name_first() {
         use super::super::test_support::AREA;
-        use crate::menus::Command;
+        use crate::command::Command;
         use jetty_config::WindowMode;
         use jetty_protocol::AttachTo;
         let typed = |t: &str| vec![egui::Event::Text(t.into())];
@@ -1924,7 +1924,7 @@ mod tests {
     /// The ways the user opens a name dialog (renaming, naming a new
     /// workspace), by name, with the dialog each opens.
     fn name_openers() -> [(&'static str, Opener, Opened); 3] {
-        use crate::menus::Command;
+        use crate::command::Command;
         [
             (
                 "Rename Tab",
@@ -1946,7 +1946,7 @@ mod tests {
 
     /// Every way the user opens a dialog, by name, with the dialog it opens.
     fn openers() -> impl Iterator<Item = (&'static str, Opener, Opened)> {
-        use crate::menus::Command;
+        use crate::command::Command;
         let all: [(&'static str, Opener, Opened); 10] = [
             (
                 "Quit All",
@@ -2173,7 +2173,7 @@ mod tests {
         }
         // The palette's Run too.
         let mut app = with_workspace();
-        app.run(crate::menus::Command::OpenPalette);
+        app.run(crate::command::Command::OpenPalette);
         let Some(Dialog::Palette(p)) = app.dialog.as_mut() else {
             panic!("the palette is open");
         };
@@ -2188,7 +2188,7 @@ mod tests {
         // A request arriving behind the palette waits; the palette's Run
         // closes it, so the target opens; the request opens after that.
         let mut app = with_workspace();
-        app.run(crate::menus::Command::OpenPalette);
+        app.run(crate::command::Command::OpenPalette);
         app.deliver(consent_request("claude-code"));
         let Some(Dialog::Palette(p)) = app.dialog.as_mut() else {
             panic!("the palette is open");

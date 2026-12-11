@@ -11,7 +11,7 @@
 use jetty_protocol::{AttachTo, ClientMsg, LaunchSpec, OverviewRequest, WireName};
 
 use super::ClientApp;
-use crate::menus::Command;
+use crate::command::Command;
 use crate::profiles::launch_spec;
 
 /// Whether this window still has no workspace.

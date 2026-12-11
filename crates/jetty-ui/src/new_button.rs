@@ -16,8 +16,9 @@ use jetty_config::{Action, Chord, WindowMode};
 use jetty_protocol::{SplitDir, TerminalId};
 
 use crate::chrome::ChromeColors;
-use crate::menus::{Command, chord_label};
+use crate::command::Command;
 use crate::profiles::ProfileLabel;
+use crate::shortcuts::chord_label;
 use crate::tabs::{RADIUS, TAB_H};
 
 /// The label of the main half.

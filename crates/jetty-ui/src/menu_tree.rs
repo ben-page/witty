@@ -10,7 +10,7 @@
 
 use std::ops::Range;
 
-use crate::menus::Command;
+use crate::command::Command;
 
 /// Which menu of the bar a [`TopMenu`] is, so building its entries is an
 /// exhaustive match.

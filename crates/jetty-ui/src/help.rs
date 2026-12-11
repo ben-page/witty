@@ -4,8 +4,8 @@
 use jetty_config::{Action, Chord, Profile};
 use jetty_protocol::PROTO_VERSION;
 
-use crate::menus::{chord_keys, chord_text};
 use crate::palette::action_label;
+use crate::shortcuts::{chord_keys, chord_text};
 
 /// The user guides' address (opened in the browser).
 pub const USER_GUIDES_URL: &str = "https://github.com/ben-page/jetty/blob/main/docs/user/README.md";

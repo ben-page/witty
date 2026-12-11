@@ -326,7 +326,7 @@ mod tests {
 
     use super::super::test_support::split;
     use super::*;
-    use crate::menus::Command;
+    use crate::command::Command;
 
     fn launch_of(workspace: u64) -> WindowLaunch {
         WindowLaunch {

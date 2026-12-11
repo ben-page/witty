@@ -2,12 +2,10 @@
 //! [`PaletteSource`]s, and the modal that shows it.
 
 use egui::{Align2, FontId, Id, Key, Modal, Modifiers, Sense, TextEdit, Vec2};
-use jetty_config::{Action, Chord, Settings};
-use jetty_protocol::TerminalId;
+use jetty_config::{Action, Chord};
 
-use crate::menus::{Command, chord_label};
-use crate::shortcuts::chord_matches;
-use crate::workspaces::SwitcherEntry;
+use crate::command::{Command, WindowFacts};
+use crate::shortcuts::{chord_label, chord_matches};
 
 /// Rows shown at once.
 pub const MAX_ROWS: usize = 12;
@@ -35,27 +33,10 @@ pub struct PaletteEntry {
     pub target: PaletteTarget,
 }
 
-/// What a source may consult.
-pub struct PaletteContext<'a> {
-    /// The settings.
-    pub settings: &'a Settings,
-    /// The shortcut bindings.
-    pub bindings: &'a [(Chord, Action)],
-    /// Every workspace, as the switcher lists them.
-    pub workspaces: &'a [SwitcherEntry],
-    /// The active tab's index, if any.
-    pub active_tab: Option<usize>,
-    /// The focused terminal, if any: what a split splits.
-    pub focused: Option<TerminalId>,
-    /// The focused pane, unless it is its workspace's only terminal (which
-    /// cannot move): Move Pane to Workspace's subject.
-    pub movable_pane: Option<TerminalId>,
-}
-
 /// Contributes palette entries.
 pub trait PaletteSource {
     /// Appends this source's entries.
-    fn entries(&self, cx: &PaletteContext<'_>, out: &mut Vec<PaletteEntry>);
+    fn entries(&self, facts: &WindowFacts<'_>, out: &mut Vec<PaletteEntry>);
 }
 
 /// One entry per [`Action`], in declaration order, with its bound shortcut.
@@ -63,15 +44,15 @@ pub trait PaletteSource {
 pub struct ActionSource;
 
 impl PaletteSource for ActionSource {
-    fn entries(&self, cx: &PaletteContext<'_>, out: &mut Vec<PaletteEntry>) {
-        let opens_windows = crate::workspaces::opens_windows(cx.settings.workspaces.window_mode);
+    fn entries(&self, facts: &WindowFacts<'_>, out: &mut Vec<PaletteEntry>) {
+        let opens_windows = crate::workspaces::opens_windows(facts.window_mode);
         let offered = |a: &&Action| {
             opens_windows || !matches!(a, Action::NewWindow | Action::MoveTabToNewWindow)
         };
         out.extend(Action::ALL.iter().filter(offered).map(|&a| PaletteEntry {
             label: action_label(a).to_owned(),
             keywords: a.name().replace('_', " "),
-            shortcut: chord_label(cx.bindings, a),
+            shortcut: chord_label(facts.bindings, a),
             target: PaletteTarget::Action(a),
         }));
     }
@@ -448,17 +429,12 @@ mod tests {
     /// The action entries for a window in `mode`.
     fn actions_in(mode: jetty_config::WindowMode) -> Palette {
         let b = default_bindings();
-        let mut s = Settings::default();
-        s.workspaces.window_mode = mode;
         let mut out = Vec::new();
         ActionSource.entries(
-            &PaletteContext {
-                settings: &s,
+            &WindowFacts {
                 bindings: &b,
-                workspaces: &[],
-                active_tab: None,
-                focused: None,
-                movable_pane: None,
+                window_mode: mode,
+                ..WindowFacts::empty()
             },
             &mut out,
         );
@@ -698,7 +674,7 @@ mod tests {
 
     struct Profiles;
     impl PaletteSource for Profiles {
-        fn entries(&self, _: &PaletteContext<'_>, out: &mut Vec<PaletteEntry>) {
+        fn entries(&self, _: &WindowFacts<'_>, out: &mut Vec<PaletteEntry>) {
             out.push(PaletteEntry {
                 label: "Profile: fish".to_owned(),
                 keywords: "shell".to_owned(),
@@ -775,14 +751,9 @@ mod tests {
     #[test]
     fn registered_sources_follow_the_actions() {
         let b = default_bindings();
-        let s = Settings::default();
-        let cx = PaletteContext {
-            settings: &s,
+        let cx = WindowFacts {
             bindings: &b,
-            workspaces: &[],
-            active_tab: None,
-            focused: None,
-            movable_pane: None,
+            ..WindowFacts::empty()
         };
         let sources: Vec<Box<dyn PaletteSource>> = vec![Box::new(ActionSource), Box::new(Profiles)];
         let mut out = Vec::new();

@@ -6,9 +6,10 @@ use egui::Event;
 
 use super::ClientApp;
 use super::workspaces::{alone_in_tab, only_terminal};
+use crate::command::{Command, PanelItem, WindowFacts};
 use crate::menu_keys::{MenuBarMode, MenuInput, MenuKey, MenuNav, menu_event};
 use crate::menu_tree::TOP_MENUS;
-use crate::menus::{Command, MenuContext, PanelItem, menu_popup_id, path_entries};
+use crate::menus::{menu_popup_id, path_entries};
 
 impl ClientApp {
     /// Gives `ev` to menu mode first: `true` when it belongs to menu mode
@@ -18,7 +19,7 @@ impl ClientApp {
         let was_on = self.menu.is_on();
         let mut nav = std::mem::take(&mut self.menu);
         let (commands, consumed) = {
-            let cx = self.menu_context();
+            let cx = self.window_facts();
             let open = |path: &[usize]| path_entries(path, &cx);
             let depth = match &nav.mode {
                 MenuBarMode::Open(path) => path.len(),
@@ -74,10 +75,10 @@ impl ClientApp {
         }
     }
 
-    /// What the menus need to know about the window.
-    pub(super) fn menu_context(&self) -> MenuContext<'_> {
+    /// What the menus and the palette need to know about the window.
+    pub(super) fn window_facts(&self) -> WindowFacts<'_> {
         let ws = self.ws.as_ref();
-        MenuContext {
+        WindowFacts {
             focused: self.focused,
             key_target: self.key_target(),
             closed: &self.closed,
@@ -102,6 +103,7 @@ impl ClientApp {
                 .map_or_else(PanelItem::default, |t| self.activity_panel_item(t)),
             has_workspace: self.has_workspace(),
             window_mode: self.settings.workspaces.window_mode,
+            workspace: ws.map(|w| w.id),
         }
     }
 }

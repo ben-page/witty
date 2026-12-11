@@ -9,15 +9,15 @@
 use jetty_config::{Action, TabPosition, TabStyle};
 use jetty_protocol::{SplitDir, TabView};
 
-use super::{
-    Command, MenuContext, WorkspaceChoice, chord_label, panel_item_label, profile_chord_label,
-    session_label,
-};
+use super::{panel_item_label, session_label};
+use crate::command::SwitcherEntry;
+use crate::command::{Command, WindowFacts, WorkspaceChoice};
 use crate::menu_tree::{Entry, list_key};
-use crate::workspaces::{SwitcherEntry, entry_label, opens_windows};
+use crate::shortcuts::{chord_label, profile_chord_label};
+use crate::workspaces::{entry_label, opens_windows};
 
 /// An entry for `command` showing `action`'s shortcut, if it has one.
-fn bound(cx: &MenuContext<'_>, label: &str, command: Command, action: Action) -> Entry {
+fn bound(cx: &WindowFacts<'_>, label: &str, command: Command, action: Action) -> Entry {
     Entry::command(label, command).shortcut(chord_label(cx.bindings, action))
 }
 
@@ -27,7 +27,7 @@ fn bound(cx: &MenuContext<'_>, label: &str, command: Command, action: Action) ->
 /// disables the entry, and a disabled entry never runs (it is drawn with
 /// `add_enabled(false, ..)`), so the placeholder never reaches the app.
 fn targeted<T: Default>(
-    cx: &MenuContext<'_>,
+    cx: &WindowFacts<'_>,
     target: Option<T>,
     make: impl FnOnce(T) -> Command,
 ) -> (Command, bool) {
@@ -36,7 +36,7 @@ fn targeted<T: Default>(
 }
 
 /// End Workspace… for this window's workspace (disabled without one).
-fn end_workspace_entry(cx: &MenuContext<'_>) -> Entry {
+fn end_workspace_entry(cx: &WindowFacts<'_>) -> Entry {
     let here = cx.workspaces.iter().find(|e| e.here).map(|e| e.id);
     let (command, exists) = targeted(cx, here, Command::EndWorkspace);
     bound(cx, "End Workspace…", command, Action::EndWorkspace).enabled(exists)
@@ -68,7 +68,7 @@ fn go_to_action(index: usize) -> Option<Action> {
 
 /// New Window (not in single window mode); the palette and settings;
 /// closing the window and quitting.
-pub(super) fn file_entries(cx: &MenuContext<'_>) -> Vec<Entry> {
+pub(super) fn file_entries(cx: &WindowFacts<'_>) -> Vec<Entry> {
     let mut v = Vec::with_capacity(7);
     if opens_windows(cx.window_mode) {
         v.push(bound(
@@ -105,7 +105,7 @@ pub(super) fn file_entries(cx: &MenuContext<'_>) -> Vec<Entry> {
 }
 
 /// Copy, Paste, Select All, Find, Select Mode; the font size.
-pub(super) fn edit_entries(cx: &MenuContext<'_>) -> Vec<Entry> {
+pub(super) fn edit_entries(cx: &WindowFacts<'_>) -> Vec<Entry> {
     let (paste, has_key_target) = targeted(cx, cx.key_target, Command::Paste);
     let (select_all, _) = targeted(cx, cx.key_target, Command::SelectAll);
     let (find, _) = targeted(cx, cx.key_target, Command::Find);
@@ -133,7 +133,7 @@ pub(super) fn edit_entries(cx: &MenuContext<'_>) -> Vec<Entry> {
 
 /// The focused pane: split, resize, promote to a tab, move to a workspace, its activity
 /// panel, close.
-pub(super) fn pane_entries(cx: &MenuContext<'_>) -> Vec<Entry> {
+pub(super) fn pane_entries(cx: &WindowFacts<'_>) -> Vec<Entry> {
     let (close, has_key_target) = targeted(cx, cx.key_target, Command::CloseTerminal);
     let (right, has_focus) = targeted(cx, cx.focused, |t| Command::Split(t, SplitDir::Right));
     let (down, _) = targeted(cx, cx.focused, |t| Command::Split(t, SplitDir::Down));
@@ -181,7 +181,7 @@ pub(super) fn pane_entries(cx: &MenuContext<'_>) -> Vec<Entry> {
 
 /// New tabs; the active tab; moving and choosing tabs; reopening; the tab
 /// bar's style and position.
-pub(super) fn tab_entries(cx: &MenuContext<'_>) -> Vec<Entry> {
+pub(super) fn tab_entries(cx: &WindowFacts<'_>) -> Vec<Entry> {
     let profiles = cx
         .profiles
         .iter()
@@ -277,7 +277,7 @@ pub(super) fn tab_entries(cx: &MenuContext<'_>) -> Vec<Entry> {
 
 /// The tab bar's Tab Style and Tab Position submenus, the current ones
 /// selected.
-fn tab_bar_look(cx: &MenuContext<'_>) -> [Entry; 2] {
+fn tab_bar_look(cx: &WindowFacts<'_>) -> [Entry; 2] {
     let styles = [(TabStyle::Wrap, "Wrap"), (TabStyle::Scroll, "Scroll")]
         .into_iter()
         .map(|(style, label)| {
@@ -302,7 +302,7 @@ fn tab_bar_look(cx: &MenuContext<'_>) -> [Entry; 2] {
 
 /// New, rename and switch workspaces; the Overview; move the active tab to
 /// another; the scratch terminal, which belongs to the workspace (ADR-0014).
-pub(super) fn workspace_entries(cx: &MenuContext<'_>) -> Vec<Entry> {
+pub(super) fn workspace_entries(cx: &WindowFacts<'_>) -> Vec<Entry> {
     let switch = if cx.workspaces.is_empty() {
         vec![Entry::note("No workspaces")]
     } else {

@@ -16,8 +16,9 @@ use jetty_protocol::{
 };
 
 use crate::chrome::ChromeColors;
-use crate::menus::{Command, WorkspaceChoice, cut_name};
-use crate::palette::{PaletteContext, PaletteEntry, PaletteSource, PaletteTarget};
+use crate::command::{Command, SwitcherEntry, WindowFacts, WorkspaceChoice};
+use crate::menus::cut_name;
+use crate::palette::{PaletteEntry, PaletteSource, PaletteTarget};
 
 /// Shown when window mode is "one workspace per window" and the chosen
 /// workspace is already shown by another window.
@@ -29,19 +30,6 @@ pub const IN_ANOTHER_WINDOW: &str = "That workspace is open in another window.";
 #[must_use]
 pub fn opens_windows(mode: WindowMode) -> bool {
     mode != WindowMode::Single
-}
-
-/// One workspace in the switcher, the Workspace menu and the palette.
-#[derive(Clone, Debug, PartialEq)]
-pub struct SwitcherEntry {
-    /// The workspace.
-    pub id: WorkspaceId,
-    /// Its name.
-    pub name: String,
-    /// This window shows it.
-    pub here: bool,
-    /// Another window shows it.
-    pub elsewhere: bool,
 }
 
 /// The entries for the server's workspace list, in the server's order;
@@ -227,15 +215,15 @@ pub fn workspace_switcher(
 pub struct WorkspaceSource;
 
 impl PaletteSource for WorkspaceSource {
-    fn entries(&self, cx: &PaletteContext<'_>, out: &mut Vec<PaletteEntry>) {
-        let others = || cx.workspaces.iter().filter(|e| !e.here);
+    fn entries(&self, facts: &WindowFacts<'_>, out: &mut Vec<PaletteEntry>) {
+        let others = || facts.workspaces.iter().filter(|e| !e.here);
         out.extend(others().map(|e| PaletteEntry {
             label: format!("Switch to Workspace: {}", e.name),
             keywords: "workspace".to_owned(),
             shortcut: None,
             target: PaletteTarget::Command(Command::OpenWorkspace(e.id)),
         }));
-        if let Some(active) = cx.active_tab {
+        if let Some(active) = facts.active_tab {
             out.extend(others().map(|e| PaletteEntry {
                 label: format!("Move Tab to Workspace: {}", e.name),
                 keywords: "workspace".to_owned(),
@@ -246,7 +234,7 @@ impl PaletteSource for WorkspaceSource {
                 )),
             }));
         }
-        if let Some(pane) = cx.movable_pane {
+        if let Some(pane) = facts.movable_pane() {
             out.extend(others().map(|e| PaletteEntry {
                 label: format!("Move Pane to Workspace: {}", e.name),
                 keywords: "workspace terminal".to_owned(),
@@ -489,16 +477,16 @@ mod tests {
         active_tab: Option<usize>,
         movable_pane: Option<TerminalId>,
     ) -> Vec<(String, PaletteTarget)> {
-        let s = Settings::default();
         let b = default_bindings();
         let entries = three();
-        let cx = PaletteContext {
-            settings: &s,
+        let cx = WindowFacts {
             bindings: &b,
             workspaces: &entries,
             active_tab,
-            focused: None,
-            movable_pane,
+            focused: movable_pane,
+            workspace: Some(id(1)),
+            has_workspace: true,
+            ..WindowFacts::empty()
         };
         let mut out = Vec::new();
         WorkspaceSource.entries(&cx, &mut out);
