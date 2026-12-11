@@ -12,7 +12,7 @@ mod common;
 
 use std::time::Duration;
 
-use common::{PROGRAM, TestClient, TestServer, attach, bash_server, leaves, script};
+use common::{PROGRAM, TestClient, TestServer, attach, leaves, script, shell_server};
 use jetty_protocol::{
     AttentionView, ClientMsg, LaunchPlace, LaunchSpec, NotifySourceView, ServerMsg, StatusView,
     TerminalId,
@@ -104,8 +104,9 @@ fn closing_a_needs_you_terminal_updates_every_windows_count() {
 
 #[test]
 fn capability_query_is_answered_in_band() {
-    let (_scripts, _home, server) =
-        bash_server(|c| c.settings.shell = vec!["bash".into(), "--norc".into()]);
+    let (_scripts, _home, server) = shell_server("bash", &[], |c| {
+        c.settings.shell = vec!["bash".into(), "--norc".into()];
+    });
     let (mut c, t) = attach(&server);
     c.type_str(
         t,

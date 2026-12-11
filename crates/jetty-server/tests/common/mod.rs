@@ -40,8 +40,8 @@ use tempfile::TempDir;
 pub use context::{Call, FakeContext, FakeGate, FakeLog, FakeMap};
 #[allow(unused_imports)] // only some test binaries use the helpers
 pub use helpers::{
-    PROGRAM, RecordingSpawner, StateSpawner, bash_server, cwd_of, print_and_wait, run_and_sync,
-    run_kitty_child, script, spec_of, type_reaches, wait_marks_routed, written,
+    PROGRAM, RecordingSpawner, cwd_of, print_and_wait, run_and_sync, run_kitty_child, script,
+    shell_server, spec_of, type_reaches, wait_marks_routed, written,
 };
 
 /// A launcher that hands each launch's exit reporter to the test, or

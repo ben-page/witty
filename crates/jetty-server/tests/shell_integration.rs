@@ -12,13 +12,12 @@ use std::time::Duration;
 
 use common::{
     ClientOptions, HomeSpawner, RecordingSpawner, TestClient, TestServer, active_terms, attach,
-    bash_server, canonical_tempdir, leaves, run_and_sync, wait_marks_routed,
+    canonical_tempdir, leaves, run_and_sync, shell_server, wait_marks_routed,
 };
 use jetty_core::{SessionId, SessionRecord, SessionStore, StoreError, UnixSeconds};
 use jetty_protocol::{
     AttachTo, ClientMsg, LaunchCwd, LaunchPlace, LaunchSpec, SessionView, SplitDir, TerminalId,
 };
-use jetty_pty::install_shell_integration;
 use jetty_server::ServerConfig;
 use tempfile::TempDir;
 
@@ -43,31 +42,6 @@ fn server_with_home(tweak: impl FnOnce(&mut ServerConfig)) -> (TempDir, TestServ
         tweak(cfg);
     });
     (home, server)
-}
-
-/// The scripts dir, temp `HOME` and a `shell` server with integration
-/// installed into that dir (bound in this order, as for [`server_with_home`]).
-/// Each `(name, text)` of `rc` is written to the temp `HOME` before the server
-/// starts a terminal.
-fn shell_server(
-    shell: &str,
-    rc: &[(&str, &str)],
-    tweak: impl FnOnce(&mut ServerConfig),
-) -> (TempDir, TempDir, TestServer) {
-    let scripts = tempfile::tempdir().expect("scripts");
-    let dir = install_shell_integration(&scripts.path().join("si")).expect("install");
-    let shell = shell.to_owned();
-    let (home, server) = server_with_home(move |cfg| {
-        cfg.settings.shell = vec![shell];
-        cfg.integration_dir = Some(dir);
-        tweak(cfg);
-    });
-    for (name, text) in rc {
-        let path = home.path().join(name);
-        std::fs::create_dir_all(path.parent().expect("parent")).expect("rc dir");
-        std::fs::write(path, text).expect("write rc");
-    }
-    (scripts, home, server)
 }
 
 /// Fails the test, naming `shell`, unless it is on `PATH`.
@@ -167,7 +141,7 @@ fn reopen(c: &mut TestClient, rec: &SessionView, rerun: bool) -> u64 {
 
 #[test]
 fn reopen_with_rerun_types_the_command_after_the_first_prompt() {
-    let (_scripts, _home, server) = bash_server(|_| {});
+    let (_scripts, _home, server) = shell_server("bash", &[], |_| {});
     let (mut c, _) = attach(&server);
     let rec = record_rerun_command(&mut c);
     let t = reopen(&mut c, &rec, true);
@@ -260,8 +234,9 @@ fn reopen_without_rerun_runs_nothing() {
     // mark: with no wait for the line editor, no timer is left to fire later.
     // That the waits themselves type nothing is the router unit test of the
     // same name (`router/rerun/harness_tests.rs`).
-    let (_scripts, _home, server) =
-        bash_server(|cfg| cfg.intervals.editor_fallback = Duration::ZERO);
+    let (_scripts, _home, server) = shell_server("bash", &[], |cfg| {
+        cfg.intervals.editor_fallback = Duration::ZERO;
+    });
     let (mut c, _) = attach(&server);
     let rec = record_rerun_command(&mut c);
     let t = reopen(&mut c, &rec, false);
@@ -449,12 +424,13 @@ fn integration_setting_off_sets_no_injection_env() {
     // is read from its own marker variable.
     let probe = "echo INJ=${JETTY_BASH_INJECT-none}/${__jetty_loaded-none}";
 
-    let (_scripts, _home, on) = bash_server(|_| {});
+    let (_scripts, _home, on) = shell_server("bash", &[], |_| {});
     let (mut c, t) = attach(&on);
     c.type_str(t, &format!("{probe}\n"));
     c.wait_screen(t, "INJ=none/1");
 
-    let (_scripts2, _home2, off) = bash_server(|cfg| cfg.settings.shell_integration = false);
+    let (_scripts2, _home2, off) =
+        shell_server("bash", &[], |cfg| cfg.settings.shell_integration = false);
     let (mut c, t) = attach(&off);
     c.type_str(t, &format!("{probe}\n"));
     c.wait_screen(t, "INJ=none/none");

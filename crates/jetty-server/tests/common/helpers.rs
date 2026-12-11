@@ -1,14 +1,12 @@
-//! Helpers shared by the end-to-end tests: a recording spawner, a spawner that hands out each
-//! terminal's state, the kitty keyboard child, and the scripted terminals' helpers.
+//! Helpers shared by the end-to-end tests: a recording spawner, the kitty keyboard child, a server on a
+//! real shell with shell integration, and the scripted terminals' helpers.
 
 use std::sync::Arc;
 
 use crossbeam_channel::Sender;
 use jetty_protocol::{ClientMsg, KeyCode, KeyEvent, KeyKind, KeyName, TerminalId};
 use jetty_pty::testing::{ScriptedSpawner, TerminalScript};
-use jetty_pty::{
-    PtyError, PtySpawner, SharedTerm, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
-};
+use jetty_pty::{PtyError, PtySpawner, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
 
 use jetty_server::ServerConfig;
 use tempfile::TempDir;
@@ -46,23 +44,6 @@ impl TerminalSpawner for RecordingSpawner {
     }
 }
 
-/// Starts terminals on real PTYs and sends each one's id and state handle, so a test can hold a
-/// terminal's lock as a PTY reader feeding a long batch does.
-pub struct StateSpawner(pub Sender<(u64, SharedTerm)>);
-
-impl TerminalSpawner for StateSpawner {
-    fn spawn(
-        &self,
-        id: jetty_core::TerminalId,
-        spec: SpawnSpec,
-        sink: Arc<dyn TerminalSink>,
-    ) -> Result<Box<dyn TerminalIo>, PtyError> {
-        let io = PtySpawner.spawn(id, spec, sink)?;
-        let _ = self.0.send((id.get(), io.shared().clone()));
-        Ok(io)
-    }
-}
-
 /// Runs a child that turns the kitty protocol on (`CSI > 1 u`), asks for its flags and DA1, then
 /// prints what it reads from the terminal as `got:<bytes>` after reading one key.
 const KITTY_CHILD: &str = "stty raw -echo; printf '\\033[>1u\\033[?u\\033[c'; printf 'rdy%s\\n' 1; \
@@ -88,20 +69,32 @@ pub fn run_kitty_child(c: &mut TestClient, term: u64, replies: usize) -> String 
     c.screen_text(term)
 }
 
-/// A bash server with a temp `HOME` (so bash reads and writes none of the user's files) and shell integration
-/// installed (plain `bash` gets it injected), configured by `tweak`. Bind the result in this order so the
-/// server ends first.
-pub fn bash_server(tweak: impl FnOnce(&mut ServerConfig)) -> (TempDir, TempDir, TestServer) {
+/// The scripts dir, a temp `HOME` (so the shell reads and writes none of the user's files) and a server running
+/// `shell` with shell integration installed into that dir (a plain `bash`, `zsh` or `fish` gets it injected),
+/// configured by `tweak`. Each `(name, text)` of `rc` is written to the temp `HOME` before the server starts a
+/// terminal. Bind the result in this order so the server ends first: a terminal started without `HOME` (the
+/// harness's teardown attach) would fail.
+pub fn shell_server(
+    shell: &str,
+    rc: &[(&str, &str)],
+    tweak: impl FnOnce(&mut ServerConfig),
+) -> (TempDir, TempDir, TestServer) {
     let scripts = tempfile::tempdir().expect("scripts");
     let dir = jetty_pty::install_shell_integration(&scripts.path().join("si")).expect("install");
     let home = tempfile::tempdir().expect("home");
     let path = home.path().to_path_buf();
+    let shell = shell.to_owned();
     let server = TestServer::start_with_config(move |cfg| {
         cfg.spawner = Arc::new(HomeSpawner { home: path });
-        cfg.settings.shell = vec!["bash".into()];
+        cfg.settings.shell = vec![shell];
         cfg.integration_dir = Some(dir);
         tweak(cfg);
     });
+    for (name, text) in rc {
+        let path = home.path().join(name);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("rc dir");
+        std::fs::write(path, text).expect("write rc");
+    }
     (scripts, home, server)
 }
 
