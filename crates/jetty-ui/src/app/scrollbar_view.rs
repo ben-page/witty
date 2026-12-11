@@ -87,10 +87,10 @@ impl ClientApp {
     /// Follows a thumb drag: asks the server for the absolute offset under the
     /// pointer, only when it differs from the one last sent, so each move
     /// lands the view exactly on the thumb's offset (a still pointer leaves
-    /// the view anchored to its text). Returns whether a drag is in progress;
-    /// a drag whose bar no longer shows (the alternate screen, cleared
-    /// history) or has no lane ends here (one whose terminal left the layout
-    /// ended at the move's `end_orphaned_drags`).
+    /// the view anchored to its text). Returns whether a drag is in progress.
+    /// This is the one place a thumb drag ends before its release: when its
+    /// terminal left the layout (no pane, no screen), has no lane, or its bar
+    /// no longer shows (the alternate screen, cleared history).
     pub(super) fn drag_scroll(&mut self, pos: Pos2) -> bool {
         let Some(drag) = self.pointer.scroll_drag() else {
             return false;
@@ -100,7 +100,7 @@ impl ClientApp {
             .pane(drag.term)
             .and_then(|p| pane_lane(p.grid, p.outer));
         let (Some(lane), Some(v)) = (lane, self.mirror.term(drag.term)) else {
-            // No lane to drag in: the drag is over.
+            // The terminal left the layout, or has no lane: the drag is over.
             self.pointer.end_scroll_drag();
             return false;
         };

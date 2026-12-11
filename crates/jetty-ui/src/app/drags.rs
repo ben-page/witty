@@ -131,8 +131,9 @@ impl ClientApp {
             .find(|(t, _)| *t == drag.term)
             .map(|(_, rect)| *rect);
         let (Some(outer), Some(panel)) = (outer, panel) else {
-            // The terminal or its panel left the layout: the move's
-            // `end_orphaned_drags` ended the drag already.
+            // The terminal or its panel left the layout: the drag is over
+            // (the one owner check ends it and saves a changed width).
+            self.end_orphaned_drags();
             return false;
         };
         let ap = &mut self.settings.activity_panel;

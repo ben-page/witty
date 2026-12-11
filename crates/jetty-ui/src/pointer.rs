@@ -181,7 +181,8 @@ impl PointerState {
     }
 
     /// Ends every drag (a primary release; a dialog or the Overview over the
-    /// panes), returning what ended for the window to finish.
+    /// panes; a reconnect, which then replaces the whole state), returning
+    /// what ended for the window to finish.
     pub(crate) fn end_drags(&mut self) -> Ended {
         let Drags {
             sep,
@@ -212,7 +213,7 @@ impl PointerState {
         }
     }
 
-    /// Ends the thumb drag (its bar is gone).
+    /// Ends the thumb drag (its terminal, lane or bar is gone).
     pub(crate) fn end_scroll_drag(&mut self) {
         self.drags.scroll = None;
     }
@@ -224,10 +225,13 @@ impl PointerState {
     }
 
     /// Ends each drag whose owner left the layout: a separator's tab is no
-    /// longer the active tab (closed, or another shown), a panel edge's
-    /// terminal has no pane or no open panel, a thumb's terminal has no pane
-    /// or no screen. Returns what ended for the window to finish (a
-    /// separator's last ratio goes to its own tab).
+    /// longer the active tab (closed, or another shown), or a panel edge's
+    /// terminal has no pane or no open panel. Returns what ended for the
+    /// window to finish (a separator's last ratio goes to its own tab).
+    ///
+    /// A thumb drag is not checked here: following it needs its lane, so
+    /// `drag_scroll` (`app/scrollbar_view.rs`) is the one place it ends when
+    /// its terminal has no pane, no screen, no lane or no bar.
     pub(crate) fn end_orphaned_drags(&mut self, mirror: &Mirror) -> Ended {
         let mut ended = Ended::default();
         if !self.dragging() {
@@ -242,10 +246,6 @@ impl PointerState {
         };
         if d.panel.is_some_and(|p| !has_panel(p.term)) {
             ended.panel = d.panel.take();
-        }
-        let has_screen = |t: TerminalId| mirror.pane(t).is_some() && mirror.term(t).is_some();
-        if d.scroll.is_some_and(|s| !has_screen(s.term)) {
-            d.scroll = None;
         }
         ended
     }
