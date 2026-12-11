@@ -1,7 +1,6 @@
 # 0037. A keeper holds the terminals, and an upgrade hands them to the new server
 
-- Status: Proposed (2026-12-10; the owner approved the design in review: the keeper, the active handoff, the fallback
-  steps, Linux only, no support for builds before it; the protocols' details await review)
+- Status: Accepted (2026-12-10)
 - Date: 2026-12-10
 - Deciders: owner, Claude session
 

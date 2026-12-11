@@ -1,6 +1,6 @@
 # 0001. Separate background server and GUI client
 
-- Status: Accepted
+- Status: Accepted; amended by 0037: on Linux a server upgrade hands live terminals to the new server, and a keeper process keeps them through a server crash
 - Date: 2026-12-05
 - Deciders: owner, Claude session
 

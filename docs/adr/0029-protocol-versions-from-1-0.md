@@ -1,6 +1,6 @@
 # 0029. Protocol versions from 1.0: a frozen handshake, negotiation and variant-only changes
 
-- Status: Accepted
+- Status: Accepted; amended by 0037: on Linux "Upgrade…", a handoff of the running terminals, takes the place of "Restart Now…"
 - Date: 2026-12-09
 - Deciders: owner, Claude session
 
