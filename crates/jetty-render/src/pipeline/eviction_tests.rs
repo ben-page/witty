@@ -22,7 +22,7 @@ struct Term {
 impl Term {
     fn new() -> Self {
         Self {
-            frame: FrameMemory::new(),
+            frame: FrameMemory::new(u64::MAX),
             grid: GridView::new(4, 3),
         }
     }

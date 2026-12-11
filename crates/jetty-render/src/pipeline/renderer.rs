@@ -118,14 +118,15 @@ impl GridBuffers {
         }
     }
 
-    /// Grows the instance buffer to `grow_to` slots, if given, and binds the uniforms once.
+    /// Replaces the instance buffer with one of `new_buffer` slots, if given, and binds the
+    /// uniforms once.
     fn ensure(
         &mut self,
         device: &wgpu::Device,
         layout: &wgpu::BindGroupLayout,
-        grow_to: Option<u64>,
+        new_buffer: Option<u64>,
     ) {
-        if let Some(capacity) = grow_to {
+        if let Some(capacity) = new_buffer {
             self.instances = make_instances(device, capacity);
         }
         if self.uniform_bg.is_none() {
@@ -159,8 +160,9 @@ impl GridBuffers {
         queue.write_buffer(&self.instances, 0, bytemuck::bytes_of(&clear));
     }
 
-    /// Writes the cursor's instances, the last [`CURSOR_SLOTS`] of a `cols` by `rows` grid: the
-    /// shape's quad in a focused pane, a hollow box in an unfocused one.
+    /// Writes the cursor's instances, the last [`CURSOR_SLOTS`] of a `cols` by `rows` grid (the
+    /// rows drawn; a cursor below them is zero-size): the shape's quad in a focused pane, a
+    /// hollow box in an unfocused one.
     fn write_cursor(
         &self,
         queue: &wgpu::Queue,
@@ -201,25 +203,23 @@ impl GridBuffers {
 }
 
 impl RowWriter {
-    /// Builds and uploads `rows` of `grid` (each inside the grid); returns how many.
+    /// Builds and uploads `rows` of `grid` (each under `drawn`) into the layout of a grid
+    /// `drawn` rows tall; returns how many.
     fn write(
         &mut self,
         cpu: &mut CpuState,
         queue: &wgpu::Queue,
         instances: &wgpu::Buffer,
         grid: &GridView,
+        drawn: u16,
         rows: impl Iterator<Item = u16>,
     ) -> u32 {
         let cols = usize::from(grid.cols());
-        let cells = cols * usize::from(grid.rows());
+        let cells = cols * usize::from(drawn);
         let mut ctx = cpu.row_ctx();
         let mut built = 0;
         for r in rows {
-            debug_assert!(
-                r < grid.rows(),
-                "row {r} outside a grid of {} rows",
-                grid.rows()
-            );
+            debug_assert!(r < drawn, "row {r} outside the {drawn} rows drawn");
             self.scratch.clear();
             let sel = grid.selection.and_then(|s| s.cols_on_row(r, grid.cols()));
             self.row_matches.clear();
@@ -267,11 +267,11 @@ impl RowWriter {
 }
 
 impl GridRenderer {
-    /// An empty renderer; buffers grow on the first `prepare`.
+    /// An empty renderer; its buffers are sized on the first `prepare`.
     #[must_use]
     pub(super) fn new(device: &wgpu::Device) -> Self {
         Self {
-            frame: FrameMemory::new(),
+            frame: FrameMemory::new(device.limits().max_buffer_size / INSTANCE_SIZE),
             buffers: GridBuffers::new(device),
             rows: RowWriter::default(),
             count: 0,
@@ -301,7 +301,7 @@ impl GridRenderer {
             return stats;
         };
         self.buffers
-            .ensure(device, &shared.uniform_bgl, plan.grow_to);
+            .ensure(device, &shared.uniform_bgl, plan.new_buffer);
         self.buffers.write_uniforms(
             queue,
             uniforms(
@@ -315,13 +315,14 @@ impl GridRenderer {
             self.buffers
                 .write_frame_start(queue, &shared.cpu, viewport_px);
         }
-        let (cursor, slots) = (plan.cursor, plan.slots);
+        let (cursor, slots, drawn) = (plan.cursor, plan.slots, plan.rows_drawn);
         let instances = &self.buffers.instances;
         stats.rows_rebuilt += self.rows.write(
             &mut shared.cpu,
             queue,
             instances,
             grid,
+            drawn,
             plan.rows.iter().copied(),
         );
         let after = shared.cpu.epoch();
@@ -330,7 +331,7 @@ impl GridRenderer {
                 // The atlas was evicted mid-build: rows built earlier point at dead rects.
                 stats.rows_rebuilt +=
                     self.rows
-                        .write(&mut shared.cpu, queue, instances, grid, 0..grid.rows());
+                        .write(&mut shared.cpu, queue, instances, grid, drawn, 0..drawn);
                 shared.cpu.epoch()
             });
         if !settled {
@@ -339,7 +340,7 @@ impl GridRenderer {
         self.frame.settle(settled.then(|| shared.cpu.epoch()));
         if let Some(at) = cursor {
             self.buffers
-                .write_cursor(queue, &shared.cpu, at, (grid.cols(), grid.rows()));
+                .write_cursor(queue, &shared.cpu, at, (grid.cols(), drawn));
         }
         stats.glyphs_rasterized = shared.cpu.atlas_mut().take_rasterized();
         shared.sync_atlas(device, queue);

@@ -41,6 +41,10 @@ pub(crate) struct FrameMemory {
     last_cursor: Option<CursorCell>,
     /// Instance slots the GPU buffer holds.
     capacity: u64,
+    /// Most instance slots one buffer may hold: the device's buffer size limit over the slot size.
+    max_slots: u64,
+    /// The last grid planned needed more than `max_slots`, and that was logged.
+    over_limit: bool,
     /// The rows of the frame being planned (reused).
     rows: Vec<u16>,
 }
@@ -56,20 +60,26 @@ pub(crate) struct FramePlan<'a> {
     /// changed. Row instances are placed in pixels from the rect's corner, so a new size alone
     /// rebuilds no row; the uniforms follow it on their own.
     pub(crate) clear: bool,
-    /// The rows to rebuild: sorted, unique, inside the grid; every row when `full`.
+    /// The rows to rebuild: sorted, unique, under `rows_drawn`; every one of them on a full
+    /// rebuild.
     pub(crate) rows: &'a [u16],
     /// The cursor instance is rewritten, from this; `None` keeps the one written.
     pub(crate) cursor: Option<CursorCell>,
-    /// Instance slots the frame draws: the clear, every cell's slots, the cursor's
+    /// Instance slots the frame draws: the clear, every drawn cell's slots, the cursor's
     /// [`CURSOR_SLOTS`].
     pub(crate) slots: u64,
-    /// The new buffer capacity, in slots, when `slots` outgrew the old one.
-    pub(crate) grow_to: Option<u64>,
+    /// The rows drawn: the grid's rows, or fewer when they need more slots than one buffer
+    /// may hold. The buffer's layout is that of a grid this many rows tall.
+    pub(crate) rows_drawn: u16,
+    /// A new buffer's capacity, in slots: `slots` plus an eighth, at most the limit, when
+    /// `slots` outgrew the old buffer or needs under half of it.
+    pub(crate) new_buffer: Option<u64>,
 }
 
 impl FrameMemory {
-    /// The memory of a renderer that has drawn nothing, with a one-slot buffer.
-    pub(crate) fn new() -> Self {
+    /// The memory of a renderer that has drawn nothing, with a one-slot buffer, on a device
+    /// whose buffers hold at most `max_slots` instance slots.
+    pub(crate) fn new(max_slots: u64) -> Self {
         Self {
             dims: (0, 0),
             viewport_px: [0.0; 2],
@@ -81,16 +91,19 @@ impl FrameMemory {
             last_link: None,
             last_cursor: None,
             capacity: 1,
+            max_slots,
+            over_limit: false,
             rows: Vec::new(),
         }
     }
 
     /// Plans the frame that draws `grid` at `epoch` into a `viewport_px` paint rect, drains
-    /// `grid.dirty_rows`, and remembers what the plan draws. `None`: the grid is empty or its
-    /// cells do not match its size, so nothing is drawn and the next drawable frame rebuilds in
-    /// full. `palette` resolves the colours under the cursor. Call [`settle`](Self::settle)
-    /// once the rows are built: until then the memory counts the frame unbuilt, so a plan
-    /// dropped without a settle makes the next frame rebuild in full.
+    /// `grid.dirty_rows`, and remembers what the plan draws. `None`: the grid is empty, its
+    /// cells do not match its size, or not one row fits under the slot limit, so nothing is
+    /// drawn and the next drawable frame rebuilds in full. `palette` resolves the colours under
+    /// the cursor. Call [`settle`](Self::settle) once the rows are built: until then the memory
+    /// counts the frame unbuilt, so a plan dropped without a settle makes the next frame
+    /// rebuild in full.
     pub(crate) fn plan(
         &mut self,
         grid: &mut GridView,
@@ -99,8 +112,13 @@ impl FrameMemory {
         palette: &Palette,
     ) -> Option<FramePlan<'_>> {
         let (cols, rows) = (grid.cols(), grid.rows());
-        if cols == 0 || rows == 0 || !grid.is_consistent() {
-            if cols != 0 && rows != 0 {
+        let drawn = if cols == 0 || rows == 0 {
+            0
+        } else {
+            self.rows_that_fit(cols, rows)
+        };
+        if drawn == 0 || !grid.is_consistent() {
+            if drawn != 0 {
                 tracing::debug!(
                     cells = grid.cells().len(),
                     cols,
@@ -114,11 +132,14 @@ impl FrameMemory {
             return None;
         }
         let slots =
-            1 + u64::from(cols) * u64::from(rows) * SLOTS_PER_CELL as u64 + CURSOR_SLOTS as u64;
+            1 + u64::from(cols) * u64::from(drawn) * SLOTS_PER_CELL as u64 + CURSOR_SLOTS as u64;
         let resized = self.viewport_px.map(f32::to_bits) != viewport_px.map(f32::to_bits);
         let mut full = self.seen_epoch != Some(epoch) || self.dims != (cols, rows);
-        let grow_to = (slots > self.capacity).then(|| slots.next_power_of_two());
-        if let Some(capacity) = grow_to {
+        // The slots plus an eighth (at most the limit, which `slots` is under): a grid that
+        // grows a little keeps its buffer, and one that needs under half of it gives it back.
+        let new_buffer = (slots > self.capacity || slots * 2 < self.capacity)
+            .then(|| (slots + slots / 8).min(self.max_slots));
+        if let Some(capacity) = new_buffer {
             self.capacity = capacity;
             full = true;
         }
@@ -128,13 +149,13 @@ impl FrameMemory {
             self.dims = (cols, rows);
             self.last_cursor = None;
             grid.mark_clean();
-            self.rows.extend(0..rows);
+            self.rows.extend(0..drawn);
         } else {
-            self.rows.extend(grid.drain_dirty().filter(|&r| r < rows));
+            self.rows.extend(grid.drain_dirty().filter(|&r| r < drawn));
         }
-        self.mark_selection(grid.selection, rows);
-        self.mark_search(grid, rows);
-        self.mark_link(grid, rows);
+        self.mark_selection(grid.selection, drawn);
+        self.mark_search(grid, drawn);
+        self.mark_link(grid, drawn);
         self.rows.sort_unstable();
         self.rows.dedup();
         let cursor = self.cursor_changed(grid, palette);
@@ -147,8 +168,37 @@ impl FrameMemory {
             rows: &self.rows,
             cursor,
             slots,
-            grow_to,
+            rows_drawn: drawn,
+            new_buffer,
         })
+    }
+
+    /// How many of a `cols` by `rows` grid's rows (both over 0) fit in one buffer of at most
+    /// `max_slots`: all of them, or as many as fit, logged at `error` once for as long as the
+    /// grid stays over the limit. 0 when not one row fits.
+    fn rows_that_fit(&mut self, cols: u16, rows: u16) -> u16 {
+        let room = self.max_slots.saturating_sub(1 + CURSOR_SLOTS as u64);
+        let fit = room / (u64::from(cols) * SLOTS_PER_CELL as u64);
+        let Some(drawn) = u16::try_from(fit).ok().filter(|&f| f < rows) else {
+            self.over_limit = false;
+            return rows;
+        };
+        if !std::mem::replace(&mut self.over_limit, true) {
+            tracing::error!(
+                cols,
+                rows,
+                drawn,
+                max_slots = self.max_slots,
+                "the grid needs more instance slots than one GPU buffer may hold; drawing the rows that fit"
+            );
+        }
+        drawn
+    }
+
+    /// The bytes of the instance buffer this memory plans for.
+    #[cfg(test)]
+    pub(crate) fn held_bytes(&self) -> u64 {
+        self.capacity * super::INSTANCE_SIZE
     }
 
     /// The planned frame's rows were built at `epoch`; `None` when the atlas kept evicting, so

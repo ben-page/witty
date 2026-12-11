@@ -612,3 +612,30 @@ fn an_unfocused_grid_is_dimmed_with_a_hollow_cursor() {
         "the box's left edge"
     );
 }
+
+#[test]
+#[ignore = "needs a GPU"]
+fn a_grid_over_the_device_buffer_limit_draws_without_a_validation_error() {
+    // 1000x1000 needs 7,000,005 instance slots (267 MiB); the device holds 256 MiB a buffer. A
+    // buffer over that is a validation error, which panics under the debug policy (#224).
+    let (device, queue) = headless_device();
+    device.on_uncaptured_error(Arc::new(uncaptured_error_handler(ValidationPolicy::Panic)));
+    let shared = test_shared(&device, &FontSettings::default(), &ColorScheme::default());
+    let (cw, ch) = shared.cell_size();
+    let mut res = RenderResources::new(shared);
+    let mut grid = GridView::new(1000, 1000);
+    grid.cursor.row = 999;
+    grid.cursor.visible = true;
+    let stats = res.prepare(
+        key(),
+        &device,
+        &queue,
+        &mut grid,
+        [cw * 1000.0, ch * 1000.0],
+    );
+    assert_eq!(stats.rows_rebuilt, 958, "the rows that fit");
+    queue.submit([]);
+    device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .expect("the device finishes the uploads");
+}
