@@ -534,7 +534,5 @@ dependency. Protocol enums are `#[non_exhaustive]`, so conversions carry wildcar
 an unknown screen reads as primary, an unknown span as a word. The list of key names in `wire.rs` is the one place to
 extend when the protocol gains a key.
 
-**The old wire's leftovers (ADR-0012: append only).** `ClientMsg::Input` stays, raw bytes written as given, for tests
-and tools. `Paste` now carries raw text the server encodes. `SelectText` (live-relative lines) is answered through
-positions. `SelectTextAbs` is answered with one empty `SelectedText`. `TermUpdate::epoch` and `scrolled` are always 0.
-The `Modes` fields the client no longer reads are still filled truthfully.
+**The old wire's leftovers.** `Paste` carries raw text the server encodes. `Input`, `SelectText`, `SelectTextAbs`,
+`TermUpdate::epoch` and `scrolled` were removed in protocol 24. The `Modes` fields the client no longer reads are still filled truthfully.

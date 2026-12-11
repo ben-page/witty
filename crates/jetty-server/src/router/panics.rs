@@ -89,16 +89,13 @@ fn agent_terminal(ev: &AgentEvent) -> Option<TerminalId> {
 /// adds a terminal somewhere.
 fn command_terminal(msg: &ClientMsg) -> Option<TerminalId> {
     let term = match msg {
-        ClientMsg::Input { term, .. }
-        | ClientMsg::Paste { term, .. }
+        ClientMsg::Paste { term, .. }
         | ClientMsg::Resize { term, .. }
         | ClientMsg::Scroll { term, .. }
         | ClientMsg::ScrollToBottom { term }
         | ClientMsg::Mouse { term, .. }
-        | ClientMsg::SelectText { term, .. }
         | ClientMsg::CloseTerminal { term }
         | ClientMsg::Focus { term }
-        | ClientMsg::SelectTextAbs { term, .. }
         | ClientMsg::MarkSeen { term }
         | ClientMsg::ActivityOutput { term, .. }
         | ClientMsg::Preview { term: Some(term) }
@@ -170,17 +167,15 @@ fn command_terminal(msg: &ClientMsg) -> Option<TerminalId> {
 /// commands that name a terminal in any workspace by design (a row's
 /// `CloseTerminal`, `SetAttention`, `Reveal`, `Preview`, `ReleasePreviewSize`)
 /// or act on the window's workspace through the model (`Focus`,
-/// `PromotePane`) or touch no terminal (`SelectTextAbs`): their panics keep
+/// `PromotePane`): their panics keep
 /// the blame on the named terminal.
 fn command_window(msg: &ClientMsg, w: WindowId) -> Option<WindowId> {
     match msg {
-        ClientMsg::Input { .. }
-        | ClientMsg::Paste { .. }
+        ClientMsg::Paste { .. }
         | ClientMsg::Resize { .. }
         | ClientMsg::Scroll { .. }
         | ClientMsg::ScrollToBottom { .. }
         | ClientMsg::Mouse { .. }
-        | ClientMsg::SelectText { .. }
         | ClientMsg::MarkSeen { .. }
         | ClientMsg::ActivityOutput { .. }
         | ClientMsg::Key { .. }
@@ -213,7 +208,6 @@ fn command_window(msg: &ClientMsg, w: WindowId) -> Option<WindowId> {
         | ClientMsg::ClaimDroppedTab { .. }
         | ClientMsg::ToggleScratch
         | ClientMsg::PromoteScratch
-        | ClientMsg::SelectTextAbs { .. }
         | ClientMsg::Launch { .. }
         | ClientMsg::SetPrefs(_)
         | ClientMsg::SwitchWorkspace { .. }

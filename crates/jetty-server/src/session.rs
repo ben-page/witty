@@ -697,8 +697,6 @@ fn snapshot(
         modes,
         display_offset,
         history,
-        epoch: 0,
-        scrolled: 0,
         row_starts: std::mem::take(&mut s.row_starts),
         oldest,
     })

@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use jetty_core::WindowId;
-use jetty_protocol::{Pos, PosRange, TerminalId};
+use jetty_protocol::{Pos, TerminalId};
 
 use super::Router;
 use crate::query::{Ask, LinkContext, Query, host_is_remote};
@@ -24,17 +24,6 @@ impl Router {
         let t = term.into();
         let state = self.guarded(w, t, what, |h| Arc::clone(h.state()));
         let q = Query::new(t, state, ask, self.selection_limit);
-        self.hand_over(w, q);
-    }
-
-    /// A selection by absolute lines and epochs, retired by `SelectRange`: answered empty, in its
-    /// turn.
-    pub(super) fn retired_selection(&mut self, w: WindowId, term: TerminalId) {
-        let ask = Ask::Text {
-            range: PosRange::default(),
-            block: false,
-        };
-        let q = Query::new(term.into(), None, ask, self.selection_limit);
         self.hand_over(w, q);
     }
 

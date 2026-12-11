@@ -121,11 +121,6 @@ pub struct TermUpdate {
     pub display_offset: u32,
     /// Lines of scrollback available.
     pub history: u32,
-    /// Retired in `PROTO_VERSION` 10: always 0. Positions ([`Pos`]) replace
-    /// epochs; they survive a resize and a clear.
-    pub epoch: u32,
-    /// Retired in `PROTO_VERSION` 10: always 0 (see [`TermUpdate::row_starts`]).
-    pub scrolled: u64,
     /// The position of each viewport row's first cell, one per row. A cell's position is its row's start plus its
     /// column.
     pub row_starts: Vec<Pos>,

@@ -301,7 +301,6 @@ fn a_panicking_terminal_call_ends_that_terminal_not_the_server() {
 /// The request kinds that read a terminal's text.
 #[derive(Clone, Copy, Debug)]
 enum Query {
-    SelectText,
     SelectRange,
     Span,
     Search,
@@ -310,12 +309,6 @@ enum Query {
 
 fn query_msg(kind: Query, term: jetty_protocol::TerminalId, at: Pos) -> ClientMsg {
     match kind {
-        Query::SelectText => ClientMsg::SelectText {
-            term,
-            start: (0, 0),
-            end: (1, 1),
-            block: false,
-        },
         Query::SelectRange => ClientMsg::SelectRange {
             term,
             range: PosRange::new(at, at),
@@ -351,7 +344,6 @@ fn a_panic_while_querying_still_answers_once() {
     // Each request gets its own live terminal, which the panic ends. The
     // first tab keeps the window alive.
     for kind in [
-        Query::SelectText,
         Query::SelectRange,
         Query::Span,
         Query::Search,
@@ -367,7 +359,7 @@ fn a_panic_while_querying_still_answers_once() {
         // finished syncing the new tab (its own `state()` calls) before the
         // panic is armed; the armed panic is also keyed to this terminal.
         c.selected = None;
-        c.send(&query_msg(Query::SelectText, term, at));
+        c.send(&query_msg(Query::SelectRange, term, at));
         c.wait_until("a barrier answer", |c| c.selected.is_some());
 
         let notices = c.notices.len();
@@ -397,7 +389,7 @@ fn a_panic_while_querying_still_answers_once() {
         c.wait_workspace(|w| w.tabs.len() == 1);
         // Exactly one answer, and an empty one.
         match kind {
-            Query::SelectText | Query::SelectRange => assert_eq!(c.selected.as_deref(), Some("")),
+            Query::SelectRange => assert_eq!(c.selected.as_deref(), Some("")),
             Query::Span => assert_eq!(c.spans, [(5, None)]),
             Query::Search => assert_eq!(c.searches, [(5, SearchOutcome::Gone)]),
             Query::LinkAt => assert_eq!(c.links, [(5, None)]),

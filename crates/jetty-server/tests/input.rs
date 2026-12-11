@@ -141,9 +141,6 @@ fn updates_carry_row_starts() {
     let server = TestServer::start();
     let (mut c, t) = attach(&server);
     c.wait_update(t, |u| {
-        u.row_starts.len() == usize::from(u.rows)
-            && u.oldest.screen == ScreenView::Primary
-            && u.epoch == 0
-            && u.scrolled == 0
+        u.row_starts.len() == usize::from(u.rows) && u.oldest.screen == ScreenView::Primary
     });
 }

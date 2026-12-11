@@ -28,13 +28,6 @@ pub(crate) const QUERY_BUDGET_ROWS: usize = 512;
 
 /// What a window asked of one of its terminals.
 pub(crate) enum Ask {
-    /// The text between live-relative `(line, column)` ends: 0 is the top row of the live screen
-    /// and history is negative. Ends past the text held are clamped.
-    TextAt {
-        start: (i32, u16),
-        end: (i32, u16),
-        block: bool,
-    },
     /// The text between positions, which name the same text however much has scrolled since.
     Text { range: PosRange, block: bool },
     /// The word or line around a position.
@@ -73,12 +66,6 @@ pub(crate) enum Answer {
 
 /// What is left of a query: its next step.
 enum Work {
-    /// Ends not yet resolved (that needs the lock).
-    TextAt {
-        start: (i32, u16),
-        end: (i32, u16),
-        block: bool,
-    },
     /// Reading the text from `next` to `last`, appended to `out`.
     Text {
         next: Pos,
@@ -150,7 +137,6 @@ impl Query {
         limit: usize,
     ) -> Self {
         let (request, held, work) = match ask {
-            Ask::TextAt { start, end, block } => (0, 0, Work::TextAt { start, end, block }),
             Ask::Text { range, block } => (0, 0, text(range, block)),
             Ask::Span {
                 request,
@@ -218,7 +204,7 @@ impl Query {
 
     fn kind(&self) -> Kind {
         match self.work {
-            Work::TextAt { .. } | Work::Text { .. } => Kind::Text,
+            Work::Text { .. } => Kind::Text,
             Work::Span { .. } => Kind::Span,
             Work::Search { .. } | Work::Searching { .. } => Kind::Search,
             Work::Visible { .. } | Work::Matching { .. } => Kind::Visible,
@@ -325,16 +311,6 @@ impl Query {
     /// (`Gone` for a search); a selection stops once it is past its limit.
     pub(crate) fn step(&mut self, state: &TermState) -> Option<Answer> {
         match &mut self.work {
-            Work::TextAt { start, end, block } => {
-                let ends = state
-                    .position_at_line(start.0, start.1)
-                    .zip(state.position_at_line(end.0, end.1));
-                let Some((a, b)) = ends else {
-                    return Some(Answer::Text(String::new()));
-                };
-                self.work = text(PosRange::new(a, b), *block);
-                self.step(state)
-            }
             Work::Text {
                 next,
                 last,

@@ -114,9 +114,9 @@ fn scratch_terminal_is_owned_by_its_window_only() {
     let s = toggle_and_get(&mut c);
 
     let (mut other, own) = attach(&server);
-    other.send(&ClientMsg::Input {
+    other.send(&ClientMsg::Text {
         term: TerminalId::from(s),
-        bytes: common::input_bytes("echo intruder-$((40+2))\n"),
+        text: common::typed("echo intruder-$((40+2))\n"),
     });
     // The router handles a window's messages in order: once the intruder's
     // own terminal echoes, its input to the scratch terminal was handled.

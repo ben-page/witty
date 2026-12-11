@@ -209,12 +209,13 @@ fn assert_numbered_to(text: &str, last: u32) {
 }
 
 #[test]
-fn live_relative_ends_are_resolved_under_the_lock() {
+fn a_range_across_history_and_the_live_screen_is_read_under_the_lock() {
     let state = with_history(10);
     // Row 0 of the live screen and the one above it.
-    let mut q = query(Ask::TextAt {
-        start: (-1, 0),
-        end: (0, 19),
+    let start = state.position_at_line(-1, 0).expect("held");
+    let end = state.position_at_line(0, 19).expect("held");
+    let mut q = query(Ask::Text {
+        range: PosRange::new(start, end),
         block: false,
     });
     let Answer::Text(text) = run(&mut q, &state).0 else {
@@ -419,9 +420,8 @@ fn a_refused_query_is_answered_empty() {
             range: None,
         }
     );
-    let q = refused(Ask::TextAt {
-        start: (0, 0),
-        end: (0, 0),
+    let q = refused(Ask::Text {
+        range: PosRange::default(),
         block: false,
     });
     assert_eq!(

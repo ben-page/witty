@@ -1,10 +1,11 @@
 //! Golden bytes: the exact framed encoding of representative messages.
 //!
 //! These pin the wire format. If one fails, the encoding changed: a client and server of different builds can no
-//! longer talk. ADR-0029's rule: add new variants only, at the end of their enum; nothing is ever appended to an
-//! existing message or struct, and no variant is reordered or removed. A new variant bumps `PROTO_VERSION`
-//! (ADR "feedback-tuned push protocol", Wire evolution), gets a sample in `tests/samples` and its index in the pin
-//! table in `tests/roundtrip.rs`, and a new test here pins its bytes. Bytes pinned here do not change.
+//! longer talk. ADR-0029's rule binds from 1.0: new variants only, at the end of their enum; nothing is appended to
+//! an existing message or struct, no variant is reordered or removed, and bytes pinned here never change. Before
+//! 1.0 (no v1.0 tag exists) a `PROTO_VERSION` bump may remove or append, and the pins move in that commit. Every
+//! wire change bumps `PROTO_VERSION` (ADR "feedback-tuned push protocol", Wire evolution), gets a sample in
+//! `tests/samples` and its index in the pin table there, and a test here pins its bytes.
 #![allow(clippy::expect_used)]
 // Tests fill wire structs from `Default` and set the fields a case needs.
 #![allow(clippy::field_reassign_with_default)]
@@ -40,8 +41,8 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_23() {
-    assert_eq!(PROTO_VERSION, 23);
+fn proto_version_is_24() {
+    assert_eq!(PROTO_VERSION, 24);
 }
 
 /// The handshake's bytes never change shape (ADR-0029): a newer or older
@@ -95,7 +96,7 @@ fn new_workspace_attach_is_pinned() {
             launch: None,
             env: Box::default(),
         },
-        "0a 00 00 00 16 02 01 09 00 00 00 00 00 00",
+        "0a 00 00 00 14 02 01 09 00 00 00 00 00 00",
     );
     assert_bytes(
         &ClientMsg::Attach {
@@ -106,7 +107,7 @@ fn new_workspace_attach_is_pinned() {
             launch: None,
             env: Box::default(),
         },
-        "09 00 00 00 16 02 00 00 00 00 00 00 00",
+        "09 00 00 00 14 02 00 00 00 00 00 00 00",
     );
     assert_bytes(
         &ClientMsg::Attach {
@@ -117,7 +118,7 @@ fn new_workspace_attach_is_pinned() {
             launch: None,
             env: Box::default(),
         },
-        "0c 00 00 00 16 02 00 01 02 61 62 00 00 00 00 00",
+        "0c 00 00 00 14 02 00 01 02 61 62 00 00 00 00 00",
     );
 }
 
@@ -128,105 +129,76 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "jetty".into(),
         },
-        "08 00 00 00 00 17 05 6a 65 74 74 79",
+        "08 00 00 00 00 18 05 6a 65 74 74 79",
     );
-    assert_bytes(
-        &ClientMsg::Input {
-            term: TerminalId::from(7),
-            bytes: (*b"ls\r").into(),
-        },
-        "06 00 00 00 03 07 03 6c 73 0d",
-    );
-    // Lines are live-relative since PROTO_VERSION 2.
-    assert_bytes(
-        &ClientMsg::SelectText {
-            term: TerminalId::from(7),
-            start: (-3, 0),
-            end: (1, 79),
-            block: false,
-        },
-        "07 00 00 00 09 07 05 00 02 4f 00",
-    );
-    // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 22 (0x16),
-    // ClaimDroppedTab variant 25 (0x19).
+    // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
+    // ClaimDroppedTab variant 23 (0x17).
     assert_bytes(
         &ClientMsg::Attach {
             to: AttachTo::Workspace(WorkspaceId::from(7)),
             launch: None,
             env: Box::default(),
         },
-        "08 00 00 00 16 01 07 00 00 00 00 00",
+        "08 00 00 00 14 01 07 00 00 00 00 00",
     );
     assert_bytes(
         &ClientMsg::ClaimDroppedTab {
             tab: TabId::from(5),
             index: Some(2),
         },
-        "04 00 00 00 19 05 01 02",
+        "04 00 00 00 17 05 01 02",
     );
-    assert_bytes(&ClientMsg::PromoteScratch, "01 00 00 00 1b");
-    // Absolute lines since PROTO_VERSION 4: SelectTextAbs is ClientMsg
-    // variant 28 (0x1c).
-    assert_bytes(
-        &ClientMsg::SelectTextAbs {
-            term: TerminalId::from(7),
-            epoch: 2,
-            start: (300, 0),
-            end: (301, 79),
-            block: false,
-        },
-        "0a 00 00 00 1c 07 02 ac 02 00 ad 02 4f 00",
-    );
-    assert_bytes(&empty_launch(), "08 00 00 00 1d 00 00 00 00 01 00 00");
-    // Appended in PROTO_VERSION 7: SetPrefs is variant 30 (0x1e), SwitchWorkspace 31
-    // (0x1f), MoveTerminalToWorkspace 34 (0x22); WindowModeView::Switcher is 1,
+    assert_bytes(&ClientMsg::PromoteScratch, "01 00 00 00 19");
+    assert_bytes(&empty_launch(), "08 00 00 00 1a 00 00 00 00 01 00 00");
+    // Appended in PROTO_VERSION 7: SetPrefs is variant 27 (0x1b), SwitchWorkspace 28
+    // (0x1c), MoveTerminalToWorkspace 31 (0x1f); WindowModeView::Switcher is 1,
     // WorkspaceTarget::Repo is 2.
     let mut prefs = ClientPrefs::default();
     prefs.window_mode = WindowModeView::Switcher;
     prefs.auto_workspace_per_repo = true;
-    assert_bytes(&ClientMsg::SetPrefs(prefs), "03 00 00 00 1e 01 01");
+    assert_bytes(&ClientMsg::SetPrefs(prefs), "03 00 00 00 1b 01 01");
     assert_bytes(
         &ClientMsg::SwitchWorkspace {
             to: AttachTo::Workspace(WorkspaceId::from(7)),
             launch: None,
         },
-        "04 00 00 00 1f 01 07 00",
+        "04 00 00 00 1c 01 07 00",
     );
     assert_bytes(
         &ClientMsg::MoveTerminalToWorkspace {
             term: TerminalId::from(5),
             to: WorkspaceTarget::Repo,
         },
-        "03 00 00 00 22 05 02",
+        "03 00 00 00 1f 05 02",
     );
-    // Appended in PROTO_VERSION 16, after PromotePane: EndWorkspace is variant 56 (0x38), with one
+    // Appended in PROTO_VERSION 16, after PromotePane: EndWorkspace is variant 53 (0x35), with one
     // WorkspaceId field (a varint).
     assert_bytes(
         &ClientMsg::EndWorkspace {
             workspace: WorkspaceId::from(7),
         },
-        "02 00 00 00 38 07",
+        "02 00 00 00 35 07",
     );
 }
 
 #[test]
 fn agent_client_messages_are_pinned() {
-    // Appended in PROTO_VERSION 8: MarkSeen is ClientMsg variant 35 (0x23),
-    // Consent variant 37 (0x25).
+    // Appended in PROTO_VERSION 8: MarkSeen is ClientMsg variant 32 (0x20),
+    // Consent variant 34 (0x22).
     assert_bytes(
         &ClientMsg::MarkSeen {
             term: TerminalId::from(7),
         },
-        "02 00 00 00 23 07",
+        "02 00 00 00 20 07",
     );
-    // ActivityOutput is ClientMsg variant 36 (0x24); entry 300 is the
+    // ActivityOutput is ClientMsg variant 33 (0x21); entry 300 is the
     // varint ac 02.
     assert_bytes(
         &ClientMsg::ActivityOutput {
             term: TerminalId::from(7),
             entry: 300,
         },
-        "04 00 00 00 24 07 ac 02",
+        "04 00 00 00 21 07 ac 02",
     );
     // The last variant: an insert before it (not an append) moves its index.
     assert_bytes(
@@ -234,7 +206,7 @@ fn agent_client_messages_are_pinned() {
             adapter: WireText::cut("a"),
             choice: ConsentChoice::Never,
         },
-        "04 00 00 00 25 01 61 02",
+        "04 00 00 00 22 01 61 02",
     );
 }
 
@@ -257,14 +229,14 @@ fn empty_launch() -> ClientMsg {
 #[test]
 fn launch_and_reopen_are_pinned() {
     // Appended in PROTO_VERSION 5: ReopenClosed (variant 18) gains `rerun`,
-    // Launch is variant 29 (0x1d), Attach (variant 22) gains `launch`.
+    // Launch is variant 26 (0x1a), Attach (variant 20) gains `launch`.
     assert_bytes(
         &ClientMsg::ReopenClosed {
             session: jetty_protocol::SessionId::from(8),
             rerun: true,
             launch: None,
         },
-        "04 00 00 00 12 08 01 00",
+        "04 00 00 00 10 08 01 00",
     );
     // Appended in PROTO_VERSION 8: ReopenClosed gains `launch`.
     assert_bytes(
@@ -273,16 +245,16 @@ fn launch_and_reopen_are_pinned() {
             rerun: true,
             launch: Some(empty_spec()),
         },
-        "0a 00 00 00 12 08 01 01 00 00 00 00 01 00",
+        "0a 00 00 00 10 08 01 01 00 00 00 00 01 00",
     );
-    assert_bytes(&empty_launch(), "08 00 00 00 1d 00 00 00 00 01 00 00");
+    assert_bytes(&empty_launch(), "08 00 00 00 1a 00 00 00 00 01 00 00");
     assert_bytes(
         &ClientMsg::Attach {
             to: AttachTo::Default,
             launch: Some(empty_spec()),
             env: Box::default(),
         },
-        "0d 00 00 00 16 00 01 00 00 00 00 01 00 00 00 00 00",
+        "0d 00 00 00 14 00 01 00 00 00 00 01 00 00 00 00 00",
     );
 }
 
@@ -325,8 +297,6 @@ fn server_messages_are_pinned() {
     u.modes.bracketed_paste = true;
     u.display_offset = 0;
     u.history = 5;
-    u.epoch = 1;
-    u.scrolled = 300;
     u.row_starts = vec![
         Pos::new(ScreenView::Primary, 300, 0),
         Pos::new(ScreenView::Primary, 300, 80),
@@ -335,14 +305,14 @@ fn server_messages_are_pinned() {
     let mut unset = u.clone();
     assert_bytes(
         &ServerMsg::TermUpdate(u),
-        "35 00 00 00 03 07 ac 02 04 02 01 01 01 01 01 02 01 02 03 01 02 68 69 01 01 02 cc 81 00 01 02 01 00 00 00 01 00 00 00 00 00 05 01 ac 02 02 00 ac 02 00 00 ac 02 50 00 0c 00",
+        "32 00 00 00 03 07 ac 02 04 02 01 01 01 01 01 02 01 02 03 01 02 68 69 01 01 02 cc 81 00 01 02 01 00 00 00 01 00 00 00 00 00 05 02 00 ac 02 00 00 ac 02 50 00 0c 00",
     );
     // Appended in PROTO_VERSION 6: `CursorShape::Unset` is variant 3, the
     // cursor's last byte (after row 1, col 2, visible).
     unset.cursor.shape = CursorShape::Unset;
     assert_bytes(
         &ServerMsg::TermUpdate(unset),
-        "35 00 00 00 03 07 ac 02 04 02 01 01 01 01 01 02 01 02 03 01 02 68 69 01 01 02 cc 81 00 01 02 01 03 00 00 01 00 00 00 00 00 05 01 ac 02 02 00 ac 02 00 00 ac 02 50 00 0c 00",
+        "32 00 00 00 03 07 ac 02 04 02 01 01 01 01 01 02 01 02 03 01 02 68 69 01 01 02 cc 81 00 01 02 01 03 00 00 01 00 00 00 00 00 05 02 00 ac 02 00 00 ac 02 50 00 0c 00",
     );
     assert_bytes(&CursorShape::Unset, "01 00 00 00 03");
     assert_bytes(&ServerMsg::WindowClosed, "01 00 00 00 08");
@@ -482,21 +452,21 @@ fn activity_output_and_consent_request_are_pinned() {
 #[test]
 fn overview_messages_are_pinned() {
     // Appended in PROTO_VERSION 9: AttachTo::Overview is variant 3; Reveal is
-    // ClientMsg variant 40 (0x28), its token an Option<String>.
+    // ClientMsg variant 37 (0x25), its token an Option<String>.
     assert_bytes(
         &ClientMsg::Attach {
             to: AttachTo::Overview,
             launch: None,
             env: Box::default(),
         },
-        "07 00 00 00 16 03 00 00 00 00 00",
+        "07 00 00 00 14 03 00 00 00 00 00",
     );
     assert_bytes(
         &ClientMsg::Reveal {
             term: TerminalId::from(7),
             activation_token: Some(WireToken::try_new("t").expect("a valid token")),
         },
-        "05 00 00 00 28 07 01 01 74",
+        "05 00 00 00 25 07 01 01 74",
     );
     // Raise is ServerMsg variant 18 (0x12); Overview is 17 (0x11).
     assert_bytes(
@@ -542,7 +512,7 @@ fn at(line: u64, offset: u32) -> Pos {
 
 #[test]
 fn key_and_text_messages_are_pinned() {
-    // Appended in PROTO_VERSION 10, after the Overview's seven: Key is ClientMsg variant 45 (0x2d),
+    // Appended in PROTO_VERSION 10, after the Overview's seven: Key is ClientMsg variant 42 (0x2a),
     // Text 46, FocusReport 47. A `Char` key is `KeyCode` variant 0 then the char as a
     // length-prefixed string; `Named` is variant 1, and `KeyName::F` is variant 76 (0x4c).
     let mut event = KeyEvent::new(KeyCode::Char('a'), KeyKind::Press);
@@ -555,28 +525,28 @@ fn key_and_text_messages_are_pinned() {
             term: TerminalId::from(7),
             event,
         },
-        "0f 00 00 00 2d 07 00 01 61 05 00 01 61 01 01 41 01 01 61",
+        "0f 00 00 00 2a 07 00 01 61 05 00 01 61 01 01 41 01 01 61",
     );
     assert_bytes(
         &ClientMsg::Key {
             term: TerminalId::from(7),
             event: KeyEvent::new(KeyCode::Named(KeyName::F(12)), KeyKind::Release),
         },
-        "0a 00 00 00 2d 07 01 4c 0c 00 02 00 00 00",
+        "0a 00 00 00 2a 07 01 4c 0c 00 02 00 00 00",
     );
     assert_bytes(
         &ClientMsg::Text {
             term: TerminalId::from(7),
             text: WireText::cut("日本"),
         },
-        "09 00 00 00 2e 07 06 e6 97 a5 e6 9c ac",
+        "09 00 00 00 2b 07 06 e6 97 a5 e6 9c ac",
     );
     assert_bytes(
         &ClientMsg::FocusReport {
             term: TerminalId::from(7),
             focused: true,
         },
-        "03 00 00 00 2f 07 01",
+        "03 00 00 00 2c 07 01",
     );
 }
 
@@ -584,14 +554,14 @@ fn key_and_text_messages_are_pinned() {
 fn query_messages_are_pinned() {
     let term = TerminalId::from(7);
     let range = PosRange::new(at(300, 5), at(300, 9));
-    // ClientMsg variants 48 (0x30) to 50. A `Pos` is screen (0 primary), line varint, offset varint.
+    // ClientMsg variants 45 (0x2d) to 47. A `Pos` is screen (0 primary), line varint, offset varint.
     assert_bytes(
         &ClientMsg::SelectRange {
             term,
             range: PosRange::new(at(300, 5), Pos::new(ScreenView::Alternate, 2, 0)),
             block: true,
         },
-        "0a 00 00 00 30 07 00 ac 02 05 01 02 00 01",
+        "0a 00 00 00 2d 07 00 ac 02 05 01 02 00 01",
     );
     assert_bytes(
         &ClientMsg::Span {
@@ -601,7 +571,7 @@ fn query_messages_are_pinned() {
             kind: SpanKind::Line,
             word_chars: WireText::cut("-_"),
         },
-        "0b 00 00 00 31 07 03 00 ac 02 05 01 02 2d 5f",
+        "0b 00 00 00 2e 07 03 00 ac 02 05 01 02 2d 5f",
     );
     // The query is pattern, kind (literal), case (smart is 2), from, direction (backward is 1).
     assert_bytes(
@@ -610,7 +580,7 @@ fn query_messages_are_pinned() {
             request: 4,
             query: SearchQuery::new(WireText::cut("ab"), at(300, 5)),
         },
-        "0d 00 00 00 32 07 04 02 61 62 00 02 00 ac 02 05 01",
+        "0d 00 00 00 2f 07 04 02 61 62 00 02 00 ac 02 05 01",
     );
     // ServerMsg variants 21 (0x15) and 22, after the Overview's four.
     assert_bytes(
@@ -644,7 +614,7 @@ fn query_messages_are_pinned() {
         &result(SearchOutcome::BadPattern(WireText::cut("x"))),
         "06 00 00 00 16 07 04 03 01 78",
     );
-    // Appended in PROTO_VERSION 12: SearchVisible is ClientMsg variant 51 (0x33) and ScrollTo 52 (0x34);
+    // Appended in PROTO_VERSION 12: SearchVisible is ClientMsg variant 48 (0x30) and ScrollTo 49 (0x31);
     // SearchMatches is ServerMsg variant 24 (0x18).
     assert_bytes(
         &ClientMsg::SearchVisible {
@@ -653,14 +623,14 @@ fn query_messages_are_pinned() {
             query: SearchQuery::new(WireText::cut("ab"), at(300, 5)),
             within: range,
         },
-        "15 00 00 00 33 07 05 02 61 62 00 02 00 ac 02 05 01 00 ac 02 05 00 ac 02 09",
+        "15 00 00 00 30 07 05 02 61 62 00 02 00 ac 02 05 01 00 ac 02 05 00 ac 02 09",
     );
     assert_bytes(
         &ClientMsg::ScrollTo {
             term,
             at: at(300, 5),
         },
-        "06 00 00 00 34 07 00 ac 02 05",
+        "06 00 00 00 31 07 00 ac 02 05",
     );
     assert_bytes(
         &ServerMsg::SearchMatches {
@@ -678,45 +648,45 @@ fn query_messages_are_pinned() {
         },
         "04 00 00 00 18 07 05 00",
     );
-    // Appended in PROTO_VERSION 13: ScrollToOffset is ClientMsg variant 53 (0x35); the offset is a varint.
+    // Appended in PROTO_VERSION 13: ScrollToOffset is ClientMsg variant 50 (0x32); the offset is a varint.
     assert_bytes(
         &ClientMsg::ScrollToOffset { term, offset: 300 },
-        "04 00 00 00 35 07 ac 02",
+        "04 00 00 00 32 07 ac 02",
     );
     assert_bytes(
         &ClientMsg::ScrollToOffset { term, offset: 0 },
-        "03 00 00 00 35 07 00",
+        "03 00 00 00 32 07 00",
     );
 }
 
 #[test]
 fn clear_all_is_pinned() {
-    // Appended in PROTO_VERSION 14, after ScrollToOffset: MarkAllSeen is ClientMsg variant 54 (0x36),
+    // Appended in PROTO_VERSION 14, after ScrollToOffset: MarkAllSeen is ClientMsg variant 51 (0x33),
     // a unit variant with no fields.
-    assert_bytes(&ClientMsg::MarkAllSeen, "01 00 00 00 36");
+    assert_bytes(&ClientMsg::MarkAllSeen, "01 00 00 00 33");
 }
 
 #[test]
 fn promote_pane_is_pinned() {
-    // Appended in PROTO_VERSION 15, after MarkAllSeen: PromotePane is ClientMsg variant 55 (0x37),
+    // Appended in PROTO_VERSION 15, after MarkAllSeen: PromotePane is ClientMsg variant 52 (0x34),
     // with one TerminalId field (a varint).
     assert_bytes(
         &ClientMsg::PromotePane {
             term: TerminalId::from(3),
         },
-        "02 00 00 00 37 03",
+        "02 00 00 00 34 03",
     );
 }
 
 #[test]
 fn preview_size_messages_are_pinned() {
-    // Appended in PROTO_VERSION 17, after EndWorkspace: ReleasePreviewSize is ClientMsg variant 57 (0x39),
+    // Appended in PROTO_VERSION 17, after EndWorkspace: ReleasePreviewSize is ClientMsg variant 54 (0x36),
     // with one TerminalId field (a varint).
     assert_bytes(
         &ClientMsg::ReleasePreviewSize {
             term: TerminalId::from(3),
         },
-        "02 00 00 00 39 03",
+        "02 00 00 00 36 03",
     );
     // After SearchMatches: SizeReleased is ServerMsg variant 25 (0x19), with one TerminalId field.
     assert_bytes(
@@ -730,10 +700,10 @@ fn preview_size_messages_are_pinned() {
 #[test]
 fn single_window_mode_is_pinned() {
     // Appended in PROTO_VERSION 17, after Switcher: WindowModeView::Single is 2. SetPrefs is ClientMsg variant
-    // 30 (0x1e); auto workspace per repo off is 0.
+    // 27 (0x1b); auto workspace per repo off is 0.
     let mut prefs = ClientPrefs::default();
     prefs.window_mode = WindowModeView::Single;
-    assert_bytes(&ClientMsg::SetPrefs(prefs), "03 00 00 00 1e 02 00");
+    assert_bytes(&ClientMsg::SetPrefs(prefs), "03 00 00 00 1b 02 00");
 }
 
 #[test]
@@ -750,14 +720,14 @@ fn attach_env_is_pinned() {
             launch: None,
             env: Box::new(env),
         },
-        "0e 00 00 00 16 00 00 01 02 3a 30 01 01 77 00 01 01 62",
+        "0e 00 00 00 14 00 00 01 02 3a 30 01 01 77 00 01 01 62",
     );
 }
 
 #[test]
 fn launch_handoff_is_pinned() {
     // Appended in PROTO_VERSION 17, after Tray: AttachTo::Handoff is variant 5, its request then an
-    // Option<String> token. Attach is ClientMsg variant 22 (0x16); launch None is 0. HandoffRequest:
+    // Option<String> token. Attach is ClientMsg variant 20 (0x14); launch None is 0. HandoffRequest:
     // Raise 0, NewWorkspace 1 (an Option<TerminalId>), Workspace 2 (a varint id).
     let attach = |request| ClientMsg::Attach {
         to: AttachTo::Handoff {
@@ -769,13 +739,13 @@ fn launch_handoff_is_pinned() {
     };
     assert_bytes(
         &attach(HandoffRequest::Raise),
-        "0b 00 00 00 16 05 00 01 01 74 00 00 00 00 00",
+        "0b 00 00 00 14 05 00 01 01 74 00 00 00 00 00",
     );
     assert_bytes(
         &attach(HandoffRequest::NewWorkspace {
             cwd_from: Some(TerminalId::from(9)),
         }),
-        "0d 00 00 00 16 05 01 01 09 01 01 74 00 00 00 00 00",
+        "0d 00 00 00 14 05 01 01 09 01 01 74 00 00 00 00 00",
     );
     assert_bytes(
         &ClientMsg::Attach {
@@ -786,7 +756,7 @@ fn launch_handoff_is_pinned() {
             launch: None,
             env: Box::default(),
         },
-        "0a 00 00 00 16 05 02 07 00 00 00 00 00 00",
+        "0a 00 00 00 14 05 02 07 00 00 00 00 00 00",
     );
     // After SizeReleased: HandedOff is ServerMsg variant 26 (0x1a), with no fields.
     assert_bytes(&ServerMsg::HandedOff, "01 00 00 00 1a");
@@ -794,46 +764,46 @@ fn launch_handoff_is_pinned() {
 
 #[test]
 fn move_terminal_to_new_window_is_pinned() {
-    // Appended in PROTO_VERSION 21, after AnswerHeld: MoveTerminalToNewWindow is ClientMsg variant 60
-    // (0x3c), with one TerminalId field (a varint).
+    // Appended in PROTO_VERSION 21, after AnswerHeld: MoveTerminalToNewWindow is ClientMsg variant 57
+    // (0x39), with one TerminalId field (a varint).
     assert_bytes(
         &ClientMsg::MoveTerminalToNewWindow {
             term: TerminalId::from(5),
         },
-        "02 00 00 00 3c 05",
+        "02 00 00 00 39 05",
     );
 }
 
 #[test]
 fn raise_workspace_is_pinned() {
-    // Appended in PROTO_VERSION 17, after ReleasePreviewSize: RaiseWorkspace is ClientMsg variant 58
-    // (0x3a), a WorkspaceId (a varint) then an Option<String> token.
+    // Appended in PROTO_VERSION 17, after ReleasePreviewSize: RaiseWorkspace is ClientMsg variant 55
+    // (0x37), a WorkspaceId (a varint) then an Option<String> token.
     assert_bytes(
         &ClientMsg::RaiseWorkspace {
             workspace: WorkspaceId::from(7),
             activation_token: Some(WireToken::try_new("tok").expect("a valid token")),
         },
-        "07 00 00 00 3a 07 01 03 74 6f 6b",
+        "07 00 00 00 37 07 01 03 74 6f 6b",
     );
     assert_bytes(
         &ClientMsg::RaiseWorkspace {
             workspace: WorkspaceId::from(7),
             activation_token: None,
         },
-        "03 00 00 00 3a 07 00",
+        "03 00 00 00 37 07 00",
     );
 }
 
 #[test]
 fn held_commands_are_pinned() {
-    // Appended in PROTO_VERSION 20, after RaiseWorkspace: AnswerHeld is ClientMsg variant 59 (0x3b), a
+    // Appended in PROTO_VERSION 20, after RaiseWorkspace: AnswerHeld is ClientMsg variant 56 (0x38), a
     // TerminalId (a varint) then a bool.
     assert_bytes(
         &ClientMsg::AnswerHeld {
             term: TerminalId::from(3),
             run: true,
         },
-        "03 00 00 00 3b 03 01",
+        "03 00 00 00 38 03 01",
     );
     // TerminalView's `held_command` follows `profile`: Some is 01, then the length-prefixed string.
     let mut term = TerminalView::default();
@@ -852,15 +822,15 @@ fn held_commands_are_pinned() {
 fn link_messages_are_pinned() {
     let term = TerminalId::from(7);
     let range = PosRange::new(at(300, 5), at(300, 9));
-    // Appended in PROTO_VERSION 22, after MoveTerminalToNewWindow: LinkAt is ClientMsg variant 61 (0x3d): term,
-    // request, then a `Pos`.
+    // Appended in PROTO_VERSION 22, after MoveTerminalToNewWindow: LinkAt is ClientMsg variant 58 (0x3a) since 24
+    // removed three before it: term, request, then a `Pos`.
     assert_bytes(
         &ClientMsg::LinkAt {
             term,
             request: 3,
             at: at(300, 5),
         },
-        "07 00 00 00 3d 07 03 00 ac 02 05",
+        "07 00 00 00 3a 07 03 00 ac 02 05",
     );
     // After HandedOff: Link is ServerMsg variant 27 (0x1b): term, request, then an Option<LinkView>; a
     // LinkView is its ranges (a length, then each range) and its target (the variant, then its fields).

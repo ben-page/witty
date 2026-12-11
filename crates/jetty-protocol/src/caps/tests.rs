@@ -799,12 +799,6 @@ fn over_cap_client_fields_are_refused_while_decoding() {
         refusal(body).1,
         too_large("text", MAX_VERSION, MAX_VERSION + 1)
     );
-    let input = index(&ClientMsg::Input {
-        term: term(),
-        bytes: crate::WireVec::default(),
-    });
-    let body = postcard::to_allocvec(&(input, 1u64, vec![0u8; MAX_INPUT + 1])).expect("encodes");
-    assert_eq!(refusal(body).1, too_large("list", MAX_INPUT, MAX_INPUT + 1));
     // A launch's arguments: one too many (refused by the claim, before an argument is read), and one too long.
     let launch_index = index(&launch(LaunchSpec::default()));
     let body = postcard::to_allocvec(&(launch_index, "", vec![""; MAX_ARGS + 1])).expect("encodes");

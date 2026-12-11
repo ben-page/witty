@@ -229,15 +229,9 @@ fn select_text_returns_the_text() {
     let (mut c, t) = attach(&server);
     c.type_str(t, "echo sel$((5*5))\n");
     c.wait_screen(t, "sel25");
-    c.send(&ClientMsg::SelectText {
-        term: TerminalId::from(t),
-        start: (0, 0),
-        end: (23, 79),
-        block: false,
-    });
-    c.wait_until("selected text", |c| {
-        c.selected.as_deref().is_some_and(|s| s.contains("sel25"))
-    });
+    let last = c.screen_rows(t).len() - 1;
+    let range = PosRange::new(common::pos(&c, t, 0, 0), common::pos(&c, t, last, 79));
+    assert!(common::select_range(&mut c, t, range).contains("sel25"));
 }
 
 #[test]
@@ -261,20 +255,12 @@ fn copy_after_scrolling_returns_the_selected_text() {
         "viewport top after scrolling: {top:?}"
     );
 
-    // Viewport row 0 at display offset 10 is live line -10.
-    let select = |c: &mut common::TestClient| {
-        c.selected = None;
-        c.send(&ClientMsg::SelectText {
-            term,
-            start: (-10, 0),
-            end: (-10, 79),
-            block: false,
-        });
-        c.wait_until("selected text", |c| c.selected.is_some());
-        c.selected.clone().expect("selected").trim_end().to_owned()
-    };
+    // Viewport row 0 while scrolled back.
+    let range = PosRange::new(common::pos(&c, t, 0, 0), common::pos(&c, t, 0, 79));
+    let select =
+        |c: &mut common::TestClient| common::select_range(c, t, range).trim_end().to_owned();
     assert_eq!(select(&mut c), top, "copied while scrolled back");
-    // The same live line names the same text after returning to the bottom.
+    // The same positions name the same text after returning to the bottom.
     c.send(&ClientMsg::ScrollToBottom { term });
     c.wait_update(t, |u| u.display_offset == 0);
     assert_eq!(select(&mut c), top, "copied at the live screen");
@@ -314,24 +300,14 @@ fn scroll_to_offset_sets_an_absolute_viewport_clamped_to_history() {
 fn selecting_in_a_terminal_that_is_not_the_clients_answers_empty() {
     let server = TestServer::start();
     let (mut c, _) = attach(&server);
-    for msg in [
-        ClientMsg::SelectText {
-            term: TerminalId::from(9999),
-            start: (0, 0),
-            end: (1, 1),
-            block: false,
-        },
-        ClientMsg::SelectRange {
-            term: TerminalId::from(9999),
-            range: PosRange::new(Pos::default(), Pos::default()),
-            block: false,
-        },
-    ] {
-        c.selected = None;
-        c.send(&msg);
-        c.wait_until("an answer", |c| c.selected.is_some());
-        assert_eq!(c.selected.as_deref(), Some(""));
-    }
+    c.selected = None;
+    c.send(&ClientMsg::SelectRange {
+        term: TerminalId::from(9999),
+        range: PosRange::new(Pos::default(), Pos::default()),
+        block: false,
+    });
+    c.wait_until("an answer", |c| c.selected.is_some());
+    assert_eq!(c.selected.as_deref(), Some(""));
 }
 
 /// Workspace views received within `quiet` of the last message.
@@ -479,7 +455,6 @@ fn select_all_over_the_frame_cap_keeps_the_window_connected() {
         };
     });
     let (mut c, t) = attach(&server);
-    let term = TerminalId::from(t);
     // 100 lines of 100 columns: over the limit once selected whole.
     c.type_str(
         t,
@@ -488,15 +463,14 @@ fn select_all_over_the_frame_cap_keeps_the_window_connected() {
     c.wait_screen(t, "done2");
     c.drain_quiet(std::time::Duration::from_millis(300));
 
-    c.selected = None;
-    c.send(&ClientMsg::SelectText {
-        term,
-        start: (-100, 0),
-        end: (23, 79),
-        block: false,
-    });
-    c.wait_until("selected text", |c| c.selected.is_some());
-    assert_eq!(c.selected.as_deref(), Some(""), "over the limit: empty");
+    // From the oldest line held to the end of the last row.
+    let last = c.screen_rows(t).len() - 1;
+    let whole = PosRange::new(c.oldest[&t], common::pos(&c, t, last, 79));
+    assert_eq!(
+        common::select_range(&mut c, t, whole),
+        "",
+        "over the limit: empty"
+    );
     c.wait_until("notice", |c| {
         c.notices
             .iter()
@@ -504,12 +478,6 @@ fn select_all_over_the_frame_cap_keeps_the_window_connected() {
     });
 
     // Still connected, and a small selection is still answered in full.
-    c.selected = None;
-    c.send(&ClientMsg::SelectText {
-        term,
-        start: (0, 0),
-        end: (0, 9),
-        block: false,
-    });
-    c.wait_until("second answer", |c| c.selected.is_some());
+    let small = PosRange::new(common::pos(&c, t, 0, 0), common::pos(&c, t, 0, 9));
+    common::select_range(&mut c, t, small);
 }

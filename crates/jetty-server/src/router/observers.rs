@@ -210,13 +210,11 @@ impl Router {
             | ClientMsg::Hello { .. }
             | ClientMsg::Pace { .. }
             | ClientMsg::FrameDone { .. }
-            | ClientMsg::Input { .. }
             | ClientMsg::Paste { .. }
             | ClientMsg::Resize { .. }
             | ClientMsg::Scroll { .. }
             | ClientMsg::ScrollToBottom { .. }
             | ClientMsg::Mouse { .. }
-            | ClientMsg::SelectText { .. }
             | ClientMsg::NewTab { .. }
             | ClientMsg::Split { .. }
             | ClientMsg::CloseTerminal { .. }
@@ -233,7 +231,6 @@ impl Router {
             | ClientMsg::ClaimDroppedTab { .. }
             | ClientMsg::ToggleScratch
             | ClientMsg::PromoteScratch
-            | ClientMsg::SelectTextAbs { .. }
             | ClientMsg::Launch { .. }
             | ClientMsg::SetPrefs(_)
             | ClientMsg::SwitchWorkspace { .. }
@@ -289,8 +286,10 @@ impl Router {
                 self.apply(fx);
             }
             // Limited to its preview there, except Clear all; a release ends only its own hold.
-            msg @ (ClientMsg::Input { .. }
-            | ClientMsg::Paste { .. }
+            msg @ (ClientMsg::Paste { .. }
+            | ClientMsg::Key { .. }
+            | ClientMsg::Text { .. }
+            | ClientMsg::FocusReport { .. }
             | ClientMsg::MarkSeen { .. }
             | ClientMsg::MarkAllSeen
             | ClientMsg::Resize { .. }
@@ -305,7 +304,6 @@ impl Router {
             | ClientMsg::Scroll { .. }
             | ClientMsg::ScrollToBottom { .. }
             | ClientMsg::Mouse { .. }
-            | ClientMsg::SelectText { .. }
             | ClientMsg::NewTab { .. }
             | ClientMsg::Split { .. }
             | ClientMsg::CloseTerminal { .. }
@@ -323,7 +321,6 @@ impl Router {
             | ClientMsg::ClaimDroppedTab { .. }
             | ClientMsg::ToggleScratch
             | ClientMsg::PromoteScratch
-            | ClientMsg::SelectTextAbs { .. }
             | ClientMsg::Launch { .. }
             | ClientMsg::SwitchWorkspace { .. }
             | ClientMsg::RenameWorkspace { .. }
@@ -337,9 +334,6 @@ impl Router {
             | ClientMsg::WindowFocused { .. }
             | ClientMsg::ShowOverview { .. }
             | ClientMsg::DesktopServices { .. }
-            | ClientMsg::Key { .. }
-            | ClientMsg::Text { .. }
-            | ClientMsg::FocusReport { .. }
             | ClientMsg::SelectRange { .. }
             | ClientMsg::Span { .. }
             | ClientMsg::Search { .. }

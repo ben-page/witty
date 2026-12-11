@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use common::{
     ClientOptions, HomeSpawner, LIVENESS, StateSpawner, TestClient, TestServer, attach,
-    canonical_tempdir, flush,
+    canonical_tempdir, flush, pos, select_range,
 };
 use crossbeam_channel::{Receiver, unbounded};
 use jetty_protocol::{
@@ -28,23 +28,6 @@ fn wait_row(c: &mut TestClient, t: u64, text: &str) -> usize {
 
 fn row_of(c: &TestClient, t: u64, text: &str) -> Option<usize> {
     c.screen_rows(t).iter().position(|r| r.trim_end() == text)
-}
-
-/// The position of column `col` of viewport row `row`, as of the latest update.
-fn pos(c: &TestClient, t: u64, row: usize, col: u32) -> Pos {
-    let start = &c.row_starts[&t][row];
-    Pos::new(start.screen, start.line, start.offset + col)
-}
-
-fn select_range(c: &mut TestClient, t: u64, range: PosRange) -> String {
-    c.selected = None;
-    c.send(&ClientMsg::SelectRange {
-        term: TerminalId::from(t),
-        range,
-        block: false,
-    });
-    c.wait_until("selected text", |c| c.selected.is_some());
-    c.selected.clone().expect("selected")
 }
 
 /// Runs `script` in the shell and waits until it printed `done`.
@@ -99,22 +82,6 @@ fn a_selection_survives_a_resize() {
     });
     c.wait_update(t, |u| u.cols == 6);
     assert_eq!(select_range(&mut c, t, range), "hello world");
-}
-
-#[test]
-fn select_text_abs_answers_empty() {
-    let server = TestServer::start();
-    let (mut c, t) = attach(&server);
-    c.selected = None;
-    c.send(&ClientMsg::SelectTextAbs {
-        term: TerminalId::from(t),
-        epoch: 0,
-        start: (0, 0),
-        end: (1, 1),
-        block: false,
-    });
-    c.wait_until("an answer", |c| c.selected.is_some());
-    assert_eq!(c.selected.as_deref(), Some(""));
 }
 
 #[test]
@@ -496,25 +463,11 @@ fn a_query_waiting_for_a_terminal_does_not_stall_the_router() {
     let (mut a, t) = attach(&f.server);
     let (mut b, b_term) = attach(&f.server);
     let needle = print_needle(&mut a, t);
-    let row = c_row(&a, t, needle.start);
     let term = TerminalId::from(t);
     let state = f.state(t);
 
     let guard = state.lock();
-    a.send(&ClientMsg::SelectText {
-        term,
-        start: (row, 0),
-        end: (row, 5),
-        block: false,
-    });
     a.send(&select_msg(t, needle));
-    a.send(&ClientMsg::SelectTextAbs {
-        term,
-        epoch: 0,
-        start: (0, 0),
-        end: (0, 5),
-        block: false,
-    });
     // Not a small number: `flush` counts its span requests up from 0.
     a.send(&ClientMsg::Span {
         term,
@@ -539,7 +492,7 @@ fn a_query_waiting_for_a_terminal_does_not_stall_the_router() {
     );
     drop(guard);
 
-    assert_eq!(selected_texts(&mut a, 3), ["needle", "needle", ""]);
+    assert_eq!(selected_texts(&mut a, 1), ["needle"]);
     a.wait_until("every answer", |c| {
         !c.spans.is_empty() && !c.searches.is_empty() && !c.visible_matches.is_empty()
     });
@@ -553,15 +506,6 @@ fn a_query_waiting_for_a_terminal_does_not_stall_the_router() {
     let matches = matches_of(&a, 3);
     assert_eq!(matches.len(), 1, "{:?}", a.visible_matches);
     assert!(!matches[0].is_empty(), "the needle is on screen");
-}
-
-/// The live-relative line of `at`, as of the latest update (the view is at the bottom).
-fn c_row(c: &TestClient, t: u64, at: Pos) -> i32 {
-    let row = c.row_starts[&t]
-        .iter()
-        .rposition(|s| s.screen == at.screen && s.line == at.line && s.offset <= at.offset)
-        .expect("the row is on screen");
-    i32::try_from(row).expect("a row")
 }
 
 #[test]

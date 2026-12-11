@@ -204,19 +204,16 @@ impl Router {
             other @ (ClientMsg::Hello { .. }
             | ClientMsg::Pace { .. }
             | ClientMsg::FrameDone { .. }
-            | ClientMsg::Input { .. }
             | ClientMsg::Paste { .. }
             | ClientMsg::Resize { .. }
             | ClientMsg::Scroll { .. }
             | ClientMsg::ScrollToBottom { .. }
             | ClientMsg::Mouse { .. }
-            | ClientMsg::SelectText { .. }
             | ClientMsg::CloseTerminal { .. }
             | ClientMsg::CloseTab { .. }
             | ClientMsg::RenameTab { .. }
             | ClientMsg::Attach { .. }
             | ClientMsg::MoveTabToNewWindow { .. }
-            | ClientMsg::SelectTextAbs { .. }
             | ClientMsg::MoveTabToWorkspace { .. }
             | ClientMsg::MoveTerminalToWorkspace { .. }
             | ClientMsg::MarkSeen { .. }
@@ -253,15 +250,6 @@ impl Router {
                 self.activity_output(w, term.into(), entry);
             }
             ClientMsg::Consent { adapter, choice } => self.consent(&adapter, choice),
-            ClientMsg::Input { term, bytes } => {
-                let t = term.into();
-                if self
-                    .guarded_in(Reach::Shown, w, t, "input", |h| h.write(bytes.into_vec()))
-                    .is_some()
-                {
-                    self.status_input(t, StatusInput::UserInput);
-                }
-            }
             ClientMsg::Paste { term, text } => self.paste(w, term, &text),
             ClientMsg::Key { term, event } => self.key(w, term, &event),
             ClientMsg::Text { term, text } => self.text(w, term, &text),
@@ -295,17 +283,9 @@ impl Router {
             // Every query is answered once, in its turn, even for a
             // terminal that is not the client's or whose call panicked: the
             // client queues its copies (see `queries`).
-            ClientMsg::SelectText {
-                term,
-                start,
-                end,
-                block,
-            } => self.query(w, term, "select text", Ask::TextAt { start, end, block }),
             ClientMsg::SelectRange { term, range, block } => {
                 self.query(w, term, "select range", Ask::Text { range, block });
             }
-            // Absolute lines and epochs are retired by `SelectRange`.
-            ClientMsg::SelectTextAbs { term, .. } => self.retired_selection(w, term),
             ClientMsg::Span {
                 term,
                 request,

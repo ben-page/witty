@@ -11,7 +11,7 @@ pub const MAX_CLIENT_FRAME: usize = 16 * 1024 * 1024;
 pub const MAX_HANDSHAKE_FRAME: usize = 4 * 1024 * 1024;
 /// Largest terminal dimension (columns or rows) a client may request.
 pub const MAX_DIM: u16 = 1000;
-/// Largest `Input` payload (1 MiB).
+/// Largest `Text` payload (1 MiB).
 pub const MAX_INPUT: usize = 1024 * 1024;
 /// Largest `Paste` text (10 MiB).
 pub const MAX_PASTE: usize = 10 * 1024 * 1024;

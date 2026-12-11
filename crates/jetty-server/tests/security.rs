@@ -12,8 +12,8 @@ use common::{ClientOptions, LIVENESS, TestServer, active_terms, attach, leaves, 
 use jetty_platform::{Stream, set_read_timeout, shutdown_stream};
 use jetty_protocol::{
     AttachTo, ClientMsg, FrameReader, LaunchPlace, LaunchSpec, MAX_ARG, MAX_CLIENT_FRAME,
-    MAX_HANDSHAKE_FRAME, MAX_INPUT, MAX_VERSION, PROTO_VERSION, ServerMsg, TerminalId, WireText,
-    WireVec, write_msg,
+    MAX_HANDSHAKE_FRAME, MAX_INPUT, MAX_VERSION, PROTO_VERSION, Pos, PosRange, ServerMsg,
+    TerminalId, WireText, WireVec, write_msg,
 };
 use jetty_server::ExitWaits;
 
@@ -566,6 +566,15 @@ fn first_message_after_hello_must_be_attach() {
     );
 }
 
+/// The range from the oldest line `u` holds to the end of its last row (120 columns).
+fn whole_history(u: &jetty_protocol::TermUpdate) -> PosRange {
+    let last = u.row_starts.last().expect("a row");
+    PosRange::new(
+        u.oldest,
+        Pos::new(last.screen, last.line, last.offset + 119),
+    )
+}
+
 #[test]
 fn client_that_stops_reading_is_dropped_not_buffered() {
     const LINES: u32 = 10_000;
@@ -613,13 +622,13 @@ fn client_that_stops_reading_is_dropped_not_buffered() {
     let input = format!("yes {} | head -n {LINES}\n", "a".repeat(100));
     write_msg(
         &mut &s,
-        &ClientMsg::Input {
+        &ClientMsg::Text {
             term: TerminalId::from(term),
-            bytes: WireVec::try_new(input.into_bytes()).expect("within the input cap"),
+            text: WireText::try_new(input).expect("within the input cap"),
         },
     )
     .expect("type");
-    loop {
+    let whole = loop {
         match reader.read_msg::<ServerMsg>().expect("read") {
             Some(ServerMsg::TermUpdate(u)) => {
                 write_msg(
@@ -631,13 +640,13 @@ fn client_that_stops_reading_is_dropped_not_buffered() {
                 )
                 .expect("ack");
                 if u.history >= LINES - 50 {
-                    break;
+                    break whole_history(&u);
                 }
             }
             Some(_) => {}
             None => panic!("eof while filling history"),
         }
-    }
+    };
 
     // A second window, attached while the first still is.
     let (mut other, other_term) = attach(&server);
@@ -646,10 +655,9 @@ fn client_that_stops_reading_is_dropped_not_buffered() {
     // read. The session builds one answer at a time and blocks writing it, so
     // no answer is buffered; every query counts against the window's budget
     // until its answer is written, so the unanswered ones cross it.
-    let select = ClientMsg::SelectText {
+    let select = ClientMsg::SelectRange {
         term: TerminalId::from(term),
-        start: (-i32::try_from(LINES).expect("lines"), 0),
-        end: (0, 119),
+        range: whole,
         block: false,
     };
     for _ in 0..1000 {

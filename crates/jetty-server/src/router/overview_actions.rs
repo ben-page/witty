@@ -30,13 +30,11 @@ pub(super) fn is_row_action(msg: &ClientMsg) -> bool {
         ClientMsg::Hello { .. }
         | ClientMsg::Pace { .. }
         | ClientMsg::FrameDone { .. }
-        | ClientMsg::Input { .. }
         | ClientMsg::Paste { .. }
         | ClientMsg::Resize { .. }
         | ClientMsg::Scroll { .. }
         | ClientMsg::ScrollToBottom { .. }
         | ClientMsg::Mouse { .. }
-        | ClientMsg::SelectText { .. }
         | ClientMsg::NewTab { .. }
         | ClientMsg::Split { .. }
         | ClientMsg::Focus { .. }
@@ -51,7 +49,6 @@ pub(super) fn is_row_action(msg: &ClientMsg) -> bool {
         | ClientMsg::ClaimDroppedTab { .. }
         | ClientMsg::ToggleScratch
         | ClientMsg::PromoteScratch
-        | ClientMsg::SelectTextAbs { .. }
         | ClientMsg::Launch { .. }
         | ClientMsg::SetPrefs(_)
         | ClientMsg::SwitchWorkspace { .. }

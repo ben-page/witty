@@ -108,8 +108,6 @@ fn server_builds_a_term_update() {
         },
         display_offset: 0,
         history: 10,
-        epoch: 0,
-        scrolled: 0,
         row_starts: vec![pos(4, 0)],
         oldest: pos(0, 0),
     };

@@ -89,4 +89,6 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 /// - 21: `MoveTerminalToNewWindow`.
 /// - 22: `LinkAt` with `ServerMsg::Link`, the link under a position.
 /// - 23: `AttachTo::NewWorkspace::name`, a new workspace named by the user.
-pub const PROTO_VERSION: u32 = 23;
+/// - 24: `ClientMsg::Input`, `SelectText` and `SelectTextAbs`, and `TermUpdate::epoch` and `scrolled`, are removed
+///   (nothing sent them; `Text`, `Key` and `SelectRange` replace them).
+pub const PROTO_VERSION: u32 = 24;

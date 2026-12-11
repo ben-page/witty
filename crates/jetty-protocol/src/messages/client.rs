@@ -7,7 +7,7 @@ use crate::{
     AttachTo, AttentionView, ClientEnv, ClientPrefs, ConsentChoice, KeyEvent, LaunchPlace,
     LaunchSpec, MAX_AGENT_ID, MAX_DESKTOP_HINT, MAX_INPUT, MAX_PASTE, MAX_WORD_CHARS, MouseEvent,
     OverviewRequest, Pos, PosRange, SearchQuery, SessionId, SpanKind, SplitDir, TabId, TerminalId,
-    WireName, WireText, WireToken, WireVec, WireVersion, WorkspaceId, WorkspaceTarget,
+    WireName, WireText, WireToken, WireVersion, WorkspaceId, WorkspaceTarget,
 };
 use serde::{Deserialize, Serialize};
 
@@ -32,15 +32,6 @@ pub enum ClientMsg {
         seq: u64,
         /// Time spent drawing, in milliseconds.
         draw_ms: f32,
-    },
-    /// Keyboard input bytes for a terminal, written as given. The Jetty
-    /// client sends [`ClientMsg::Key`] and [`ClientMsg::Text`] instead since
-    /// `PROTO_VERSION` 10; tests and tools still use this.
-    Input {
-        /// Target terminal.
-        term: TerminalId,
-        /// Bytes to write to the PTY.
-        bytes: WireVec<u8, MAX_INPUT>,
     },
     /// Text to paste: raw text, which the server encodes for the terminal's
     /// modes (bracketed when the program asked for it). Meaning changed in
@@ -78,22 +69,6 @@ pub enum ClientMsg {
         term: TerminalId,
         /// The event.
         event: MouseEvent,
-    },
-    /// Asks for the text between two `(line, column)` positions, answered with
-    /// [`ServerMsg::SelectedText`](crate::ServerMsg::SelectedText). Lines are live-relative: 0 is the top line of
-    /// the live screen and negative lines are history. The server resolves them
-    /// against its own scroll position, so the client's (possibly stale)
-    /// `display_offset` plays no part: viewport row `r` is line
-    /// `r - display_offset` of the update that showed it.
-    SelectText {
-        /// Target terminal.
-        term: TerminalId,
-        /// Selection start.
-        start: (i32, u16),
-        /// Selection end.
-        end: (i32, u16),
-        /// Rectangular selection.
-        block: bool,
     },
     /// Open a new tab, optionally in another terminal's working directory.
     NewTab {
@@ -203,21 +178,6 @@ pub enum ClientMsg {
     ToggleScratch,
     /// Turn this window's scratch terminal into a tab.
     PromoteScratch,
-    /// Retired in `PROTO_VERSION` 10: answered with exactly one empty
-    /// [`ServerMsg::SelectedText`](crate::ServerMsg::SelectedText). Use [`ClientMsg::SelectRange`]. It was
-    /// [`ClientMsg::SelectText`] with absolute lines that output cannot shift.
-    SelectTextAbs {
-        /// Target terminal.
-        term: TerminalId,
-        /// The [`TermUpdate::epoch`](crate::TermUpdate::epoch) the lines were taken from.
-        epoch: u32,
-        /// Selection start `(absolute line, column)`.
-        start: (u64, u16),
-        /// Selection end.
-        end: (u64, u16),
-        /// Rectangular selection.
-        block: bool,
-    },
     /// Start a terminal from a resolved profile.
     Launch {
         /// What to run.

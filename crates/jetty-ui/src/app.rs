@@ -755,7 +755,7 @@ pub struct ClientApp {
     /// Whether a refusal to save over a newer client-state file has been warned about.
     client_state_newer: Arc<jetty_core::NewerOnce>,
     pending_paste: Option<TerminalId>,
-    /// Who asked for each outstanding `SelectText*`, in request order: the
+    /// Who asked for each outstanding `SelectRange`, in request order: the
     /// server answers every request exactly once, in order.
     copy_targets: VecDeque<CopyTarget>,
 

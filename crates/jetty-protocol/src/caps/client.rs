@@ -139,7 +139,6 @@ pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
         // Each text and list field caps itself, and no number or content rule applies: ids, positions, flags,
         // enums, and capped values only.
         ClientMsg::Hello { .. }
-        | ClientMsg::Input { .. }
         | ClientMsg::Paste { .. }
         | ClientMsg::Text { .. }
         | ClientMsg::Span { .. }
@@ -154,7 +153,6 @@ pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
         | ClientMsg::Scroll { .. }
         | ClientMsg::ScrollToBottom { .. }
         | ClientMsg::Mouse { .. }
-        | ClientMsg::SelectText { .. }
         | ClientMsg::NewTab { .. }
         | ClientMsg::Split { .. }
         | ClientMsg::CloseTerminal { .. }
@@ -170,7 +168,6 @@ pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
         | ClientMsg::ClaimDroppedTab { .. }
         | ClientMsg::ToggleScratch
         | ClientMsg::PromoteScratch
-        | ClientMsg::SelectTextAbs { .. }
         | ClientMsg::SetPrefs(_)
         | ClientMsg::SwitchWorkspace { launch: None, .. }
         | ClientMsg::MoveTabToWorkspace { .. }

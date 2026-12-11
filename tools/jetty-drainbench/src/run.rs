@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, bail};
 use jetty_persist::JsonSessionStore;
 use jetty_platform::{listen_at, runtime_dir_in, socket_path_in};
-use jetty_protocol::{ClientMsg, TerminalId};
+use jetty_protocol::{ClientMsg, TerminalId, WireText};
 use jetty_pty::PtySpawner;
 use jetty_server::{QueueBudget, ServerConfig, run};
 use jetty_server_app::{Composition, Services, compose};
@@ -200,23 +200,25 @@ pub fn drain(args: &Args, workload: &Workload) -> anyhow::Result<(f64, Vec<Threa
         |s| {
             let term = TerminalId::from(s.term);
             let before = args.thread_stats.then(snapshot_threads);
-            s.client.send(&ClientMsg::Input {
-                term,
-                bytes: (*b"\n").into(),
-            })?;
+            s.client.send(&newline(term)?)?;
             let ms = wait_times(&times_file(&s.state))?;
             let threads =
                 before.map_or_else(Vec::new, |before| deltas(&before, &snapshot_threads()));
             // The clock has stopped; the workload must have reached its end.
             s.client.waits.wait_sentinel(s.term, SENTINEL)?;
             // Release the shell so it exits.
-            s.client.send(&ClientMsg::Input {
-                term,
-                bytes: (*b"\n").into(),
-            })?;
+            s.client.send(&newline(term)?)?;
             Ok((ms, threads))
         },
     )
+}
+
+/// A newline typed into `term`: what a `read` in the workload's shell waits for.
+fn newline(term: TerminalId) -> anyhow::Result<ClientMsg> {
+    Ok(ClientMsg::Text {
+        term,
+        text: WireText::try_new("\n").context("a newline fits the input cap")?,
+    })
 }
 
 /// Waits until the shell wrote `s e` (ns) to `out`; returns `e - s` in ms.

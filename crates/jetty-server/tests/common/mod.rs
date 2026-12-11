@@ -545,9 +545,9 @@ impl TestClient {
 
     /// Types `s` into terminal `t`.
     pub fn type_str(&self, t: u64, s: &str) {
-        self.send(&ClientMsg::Input {
+        self.send(&ClientMsg::Text {
             term: TerminalId::from(t),
-            bytes: input_bytes(s),
+            text: typed(s),
         });
     }
 
@@ -869,9 +869,27 @@ pub fn env_pairs(xs: &[(&str, &str)]) -> WireVec<(WireText<MAX_ARG>, WireText<MA
     .expect("within the cap")
 }
 
-/// Bytes for `Input`, within its cap.
-pub fn input_bytes(s: &str) -> WireVec<u8, MAX_INPUT> {
-    WireVec::try_new(s.as_bytes().to_vec()).expect("within the input cap")
+/// Text for `Text`, within its cap.
+pub fn typed(s: &str) -> WireText<MAX_INPUT> {
+    WireText::try_new(s.to_owned()).expect("within the input cap")
+}
+
+/// The position of column `col` of viewport row `row`, as of the latest update.
+pub fn pos(c: &TestClient, t: u64, row: usize, col: u32) -> Pos {
+    let start = &c.row_starts[&t][row];
+    Pos::new(start.screen, start.line, start.offset + col)
+}
+
+/// Asks for the text of `range` and waits for the answer.
+pub fn select_range(c: &mut TestClient, t: u64, range: PosRange) -> String {
+    c.selected = None;
+    c.send(&ClientMsg::SelectRange {
+        term: TerminalId::from(t),
+        range,
+        block: false,
+    });
+    c.wait_until("selected text", |c| c.selected.is_some());
+    c.selected.clone().expect("selected")
 }
 
 /// The `Hello` a test client sends.

@@ -610,13 +610,11 @@ fn read_loop(
             // Only the handshake acts on these.
             ClientMsg::Hello { .. } | ClientMsg::Attach { .. } => true,
             // The router handles the rest.
-            other @ (ClientMsg::Input { .. }
-            | ClientMsg::Paste { .. }
+            other @ (ClientMsg::Paste { .. }
             | ClientMsg::Resize { .. }
             | ClientMsg::Scroll { .. }
             | ClientMsg::ScrollToBottom { .. }
             | ClientMsg::Mouse { .. }
-            | ClientMsg::SelectText { .. }
             | ClientMsg::NewTab { .. }
             | ClientMsg::Split { .. }
             | ClientMsg::CloseTerminal { .. }
@@ -634,7 +632,6 @@ fn read_loop(
             | ClientMsg::ClaimDroppedTab { .. }
             | ClientMsg::ToggleScratch
             | ClientMsg::PromoteScratch
-            | ClientMsg::SelectTextAbs { .. }
             | ClientMsg::Launch { .. }
             | ClientMsg::SetPrefs(_)
             | ClientMsg::SwitchWorkspace { .. }

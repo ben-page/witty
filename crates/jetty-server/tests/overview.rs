@@ -1787,9 +1787,9 @@ fn an_overflowing_window_starts_no_helper() {
     // The window now reads nothing. Its terminal notifies, which counts
     // against its queue; a window that watches the Overview sees the title
     // that follows, so the router has dropped the window by then.
-    let input = ClientMsg::Input {
+    let input = ClientMsg::Text {
         term: TerminalId::from(ta),
-        bytes: common::input_bytes(&format!("{NOTIFY_THEN_TITLE}\r")),
+        text: common::typed(&format!("{NOTIFY_THEN_TITLE}\r")),
     };
     write_msg(&mut &stream, &input).expect("type");
     let mut e = attach_with(&server, AttachTo::Overview);
