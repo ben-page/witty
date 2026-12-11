@@ -64,7 +64,10 @@ pub(super) enum TokenClaim {
 /// or dropped. The activator answers with no id, so the claim says whose an
 /// answer is. A claim ends in bounded time: its asker takes the token or goes
 /// without after [`TOKEN_WAIT`], and a given-up request ends when its answer
-/// comes or [`TOKEN_WAIT`] later. No one asks while a claim is held.
+/// comes or [`TOKEN_WAIT`] later. No one asks while a claim is held, with
+/// one exception: a reveal that replaced a pending reveal asks again while
+/// `Asked(Reveal)` is held (the activator replaces the request; the token
+/// still goes to a reveal).
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Claim {
     /// The token is asked for and has not arrived.
@@ -80,12 +83,12 @@ enum Claim {
 impl RaiseUi {
     /// Forgets what belongs to a server that is gone (its terminal ids and
     /// raises); the next connection gets this window's focus again. A token
-    /// asked for is no one's now: its answer is dropped.
-    pub(super) fn reset(&mut self) {
+    /// asked for is no one's now: its answer is dropped (given up at `now`).
+    pub(super) fn reset(&mut self, now: Instant) {
         self.raise = None;
         self.reveal = RevealWait::default();
         self.claim = match self.claim.take() {
-            Some(Claim::Asked(_)) => Some(Claim::GivenUp(Instant::now())),
+            Some(Claim::Asked(_)) => Some(Claim::GivenUp(now)),
             given_up @ Some(Claim::GivenUp(_)) => given_up,
             Some(Claim::Arrived(..)) | None => None,
         };
@@ -703,7 +706,7 @@ mod tests {
             focus: f,
             ..RaiseUi::default()
         };
-        raise.reset();
+        raise.reset(Instant::now());
         assert_eq!(
             raise.focus.update(false, true),
             Some(ClientMsg::WindowFocused { focused: false })
@@ -1307,22 +1310,65 @@ mod tests {
     #[test]
     fn a_server_gone_mid_wait_leaves_its_token_to_no_one() {
         // The server goes while the launch waits: the queue and the reveal are reset, and the answer to the old
-        // request serves no later one.
+        // request serves no later one. The old request is held TOKEN_WAIT from the reset, not from its ask.
         let t0 = Instant::now();
+        let ms = Duration::from_millis;
+        let just_before = TOKEN_WAIT.saturating_sub(ms(1));
         let mut w = OneRequest::new();
         w.launches.push(ws(9));
         assert_eq!(w.launch(t0), None);
         assert_eq!(w.requests(), 1);
+        let t1 = t0 + ms(10);
         w.launches = LaunchQueue::default();
-        w.raise.reset();
+        w.raise.reset(t1);
         w.launches.push(ws(10));
-        assert_eq!(w.launch(t0), None);
+        assert_eq!(w.launch(t1 + just_before), None);
         assert_eq!(w.requests(), 1, "the old request is still open");
         w.answer();
-        assert_eq!(w.launch(t0), None, "its answer is dropped");
+        assert_eq!(w.launch(t1 + just_before), None, "its answer is dropped");
         assert_eq!(w.requests(), 2);
         w.answer();
-        assert_eq!(w.launch(t0), Some((ws(10), Some(tok(2)))));
+        assert_eq!(w.launch(t1 + TOKEN_WAIT), Some((ws(10), Some(tok(2)))));
+
+        // No answer: the hold ends TOKEN_WAIT after the reset.
+        let t2 = t1 + ms(1000);
+        w.launches.push(ws(11));
+        assert_eq!(w.launch(t2), None);
+        assert_eq!(w.requests(), 3);
+        w.ignore();
+        w.launches = LaunchQueue::default();
+        w.raise.reset(t2 + ms(10));
+        w.launches.push(ws(12));
+        assert_eq!(w.launch(t2 + ms(10) + just_before), None);
+        assert_eq!(w.requests(), 3, "held from the reset");
+        assert_eq!(w.launch(t2 + ms(10) + TOKEN_WAIT), None);
+        assert_eq!(w.requests(), 4, "then the launch asks");
+    }
+
+    #[test]
+    fn a_replacing_reveal_asks_again_and_a_queued_launch_does_not() {
+        let t0 = Instant::now();
+        let ms = Duration::from_millis;
+        let mut w = OneRequest::new();
+        assert_eq!(w.raise.start_reveal(t(3)), NONE);
+        w.launches.push(ws(1));
+        assert_eq!(w.reveal(t0), None);
+        assert_eq!(w.launch(t0), None);
+        assert_eq!(w.requests(), 1);
+        // A second Open replaces the pending reveal, which goes without its token.
+        assert_eq!(w.raise.start_reveal(t(4)), vec![reveal(t(3), None)]);
+        assert_eq!(w.reveal(t0 + ms(10)), None);
+        assert_eq!(w.requests(), 2, "the replacing reveal asks again");
+        assert_eq!(w.launch(t0 + ms(10)), None);
+        assert_eq!(w.requests(), 2, "the launch still does not ask");
+        // The scripted activator answers both requests (a Wayland one would have dropped the first): the reveal
+        // takes the first, the second is no one's, and the launch then asks for its own.
+        w.answer();
+        assert_eq!(w.reveal(t0 + ms(20)), Some(reveal(t(4), Some("tok-1"))));
+        assert_eq!(w.launch(t0 + ms(20)), None, "the second answer is dropped");
+        assert_eq!(w.requests(), 3);
+        w.answer();
+        assert_eq!(w.launch(t0 + ms(30)), Some((ws(1), Some(tok(3)))));
     }
 
     #[test]

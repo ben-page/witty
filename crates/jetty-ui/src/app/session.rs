@@ -159,7 +159,7 @@ impl ClientApp {
         self.last_report_cell = None;
         self.reset_windows();
         self.workspaces.reset();
-        self.raise.reset();
+        self.raise.reset(Instant::now());
         // Every restart attaches by default: the window gets a workspace.
         self.empty = super::empty_window::EmptyWindow::new(&AttachTo::Default);
         // The new connection never subscribed.

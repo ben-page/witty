@@ -58,9 +58,11 @@ impl WindowsUi {
 
 /// Window launches, oldest first, run one at a time with an activation token
 /// each. The token comes from the window's activator when it has one (see
-/// [`launch_step`]), else from eframe. Each holds one request at a time (a
-/// second reply overwrites the first), so only the oldest launch asks for
-/// one: the next asks once it has run.
+/// [`launch_step`]), else from eframe. Each holds one request at a time:
+/// eframe keeps one token, a second reply overwriting the first; the
+/// activator replaces a request in flight, and the replaced request's answer
+/// is never delivered. So only the oldest launch asks for one: the next asks
+/// once it has run.
 #[derive(Default)]
 pub(super) struct LaunchQueue {
     /// `(target, when its token was asked for)`; only the oldest has asked.
