@@ -286,10 +286,17 @@ impl Palette {
         let last = self.matches.len().saturating_sub(1);
         let target = current.saturating_add_signed(delta).min(last);
         let ok = |pos: &usize| self.enabled_at(*pos, &is_enabled);
+        // Past the target, else back toward where it started: a page key
+        // over a run of disabled rows still reaches the enabled rows short of it.
         let found = if delta > 0 {
-            (target..=last).find(ok)
+            (target..=last)
+                .find(ok)
+                .or_else(|| (current + 1..target).rev().find(ok))
         } else {
-            (0..=target).rev().find(ok)
+            (0..=target)
+                .rev()
+                .find(ok)
+                .or_else(|| (target + 1..current).find(ok))
         };
         if found.is_some() {
             self.selected = found;

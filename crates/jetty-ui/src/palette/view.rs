@@ -93,24 +93,25 @@ fn draw_rows(
                 .rect_filled(rect, 3.0, ui.visuals().selection.bg_fill);
         }
         let font = FontId::proportional(14.0);
-        ui.painter().text(
+        // A row that cannot run is faded as the menus fade a disabled entry.
+        let mut painter = ui.painter().clone();
+        if !on {
+            painter.multiply_opacity(ui.visuals().disabled_alpha());
+        }
+        painter.text(
             rect.left_center() + Vec2::new(6.0, 0.0),
             Align2::LEFT_CENTER,
             &entry.label,
             font.clone(),
-            if on {
-                ui.visuals().strong_text_color()
-            } else {
-                ui.visuals().weak_text_color()
-            },
+            ui.visuals().strong_text_color(),
         );
         if let Some(shortcut) = &entry.shortcut {
-            ui.painter().text(
+            painter.text(
                 rect.right_center() - Vec2::new(6.0, 0.0),
                 Align2::RIGHT_CENTER,
                 shortcut,
                 font,
-                shortcut_color(ui.visuals(), selected && on),
+                shortcut_color(ui.visuals(), selected),
             );
         }
         if on && resp.hovered() && moved {

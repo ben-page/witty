@@ -361,7 +361,7 @@ impl ClientApp {
 
     /// Opens the command palette, listing the built-in commands then each
     /// registered source's entries. Built once per opening, and not while
-    /// a dialog is open. A built-in row resolves when it is picked.
+    /// a dialog is open. A row resolves when it is picked.
     fn open_palette(&mut self) {
         if self.dialog.is_open() {
             return;

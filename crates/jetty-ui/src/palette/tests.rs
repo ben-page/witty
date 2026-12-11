@@ -526,9 +526,10 @@ fn selection_and_arrows_skip_disabled_rows() {
     assert_eq!(label(&p), Some("Go to Last Tab"));
     p.move_selection(-1, can_run(&facts));
     assert_eq!(label(&p), Some("Go to Tab 2"));
-    // A page key lands on an enabled row, never a disabled one.
+    // A page key lands on an enabled row further on, never a disabled one.
     p.move_selection(PAGE, can_run(&facts));
     assert!(p.chosen().is_some_and(|e| can_run(&facts)(e)));
+    assert_ne!(label(&p), Some("Go to Tab 2"), "the page key moved");
     p.move_selection(-PAGE, can_run(&facts));
     assert_eq!(label(&p), Some("Go to Tab 1"));
     // A query matching only disabled rows selects nothing.
@@ -568,7 +569,7 @@ fn draw(h: &mut HeadlessUi, p: &mut Palette, facts: &WindowFacts<'_>) -> crate::
 }
 
 #[test]
-fn disabled_rows_are_drawn_weak_and_enabled_rows_strong() {
+fn disabled_rows_are_drawn_faded_like_the_menus_and_enabled_rows_are_not() {
     let b = default_bindings();
     let tabs = [
         jetty_protocol::TabView::default(),
@@ -578,24 +579,24 @@ fn disabled_rows_are_drawn_weak_and_enabled_rows_strong() {
     let mut p = rows_for(&facts);
     let mut h = settled(&mut p, &facts);
     let visuals = h.ctx.global_style().visuals.clone();
-    // Copy has no selection; Go to Tab 5 has no fifth tab.
-    p.set_query("copy", can_run(&facts));
-    let drawn = draw(&mut h, &mut p, &facts);
-    assert_eq!(drawn.text_color("Copy"), visuals.weak_text_color());
-    // The shortcut of a disabled row is weak as well.
-    let chord = p
-        .entries
-        .iter()
-        .find(|e| e.label == "Copy")
-        .unwrap()
-        .shortcut
-        .clone();
-    let chord = chord.expect("Copy has a shortcut");
-    assert_eq!(drawn.text_color(&chord), visuals.weak_text_color());
+    // As the menus draw a disabled entry: an enabled row's look, faded by
+    // the disabled alpha, label and shortcut both. egui fades by changing
+    // the colours; the modal fades as it opens, so compare two rows of the
+    // same frame, neither of them selected (Go to Tab 1 is).
     p.set_query("gototab", can_run(&facts));
     let drawn = draw(&mut h, &mut p, &facts);
-    assert_eq!(drawn.text_color("Go to Tab 5"), visuals.weak_text_color());
-    assert_eq!(drawn.text_color("Go to Tab 1"), visuals.strong_text_color());
+    let shortcut = |label: &str| {
+        let e = p.entries.iter().find(|e| e.label == label).unwrap();
+        e.shortcut.clone().expect("a Go to Tab row has a shortcut")
+    };
+    let fade = |c: egui::Color32| c.gamma_multiply(visuals.disabled_alpha());
+    let paint = |t: &str| drawn.text_painted_color(t);
+    assert_eq!(paint("Go to Tab 5"), fade(paint("Go to Tab 2")));
+    assert_eq!(
+        paint(&shortcut("Go to Tab 5")),
+        fade(paint(&shortcut("Go to Tab 2")))
+    );
+    assert!(visuals.disabled_alpha() < 1.0);
 }
 
 #[test]
@@ -686,4 +687,43 @@ fn a_selected_row_that_stops_being_runnable_hands_the_selection_on() {
     assert_eq!(label(&p), Some("Copy"));
     let _ = draw(&mut h, &mut p, &none);
     assert!(p.chosen().is_none(), "no enabled row matches");
+}
+
+/// Four rows, `e0 e1 d2 d3`: the `d` rows cannot run.
+fn two_and_two() -> Palette {
+    let row = |label: &str| PaletteEntry {
+        label: label.to_owned(),
+        keywords: String::new(),
+        shortcut: None,
+        target: PaletteTarget::Command(Command::NewTab),
+    };
+    Palette::new(["e0", "e1", "d2", "d3"].map(row).into())
+}
+
+fn not_d(e: &PaletteEntry) -> bool {
+    !e.label.starts_with('d')
+}
+
+#[test]
+fn page_down_over_disabled_rows_reaches_the_last_enabled_row() {
+    let mut p = two_and_two();
+    p.set_query("", not_d);
+    assert_eq!(label(&p), Some("e0"));
+    p.move_selection(PAGE, not_d);
+    assert_eq!(label(&p), Some("e1"));
+}
+
+#[test]
+fn page_up_over_disabled_rows_reaches_the_first_enabled_row() {
+    // `d0 d1 e2 e3`, the selection on the last row.
+    let mut p = two_and_two();
+    p.entries.reverse();
+    for (e, l) in p.entries.iter_mut().zip(["d0", "d1", "e2", "e3"]) {
+        l.clone_into(&mut e.label);
+    }
+    p.set_query("", not_d);
+    p.move_selection(2, not_d);
+    assert_eq!(label(&p), Some("e3"));
+    p.move_selection(-PAGE, not_d);
+    assert_eq!(label(&p), Some("e2"));
 }

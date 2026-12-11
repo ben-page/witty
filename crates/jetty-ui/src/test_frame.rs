@@ -89,6 +89,14 @@ impl Drawn {
         })
     }
 
+    /// The colour the frame's painter left on the text `text` once its
+    /// opacity applied: egui fades a painter's shapes by changing their
+    /// colours, so a faded text shows here, not in [`Self::text_color`].
+    #[must_use]
+    pub fn text_painted_color(&self, text: &str) -> Color32 {
+        self.text(text).fallback_color
+    }
+
     /// The labels of the widgets the frame reported clicked.
     #[must_use]
     pub fn clicked_labels(&self) -> Vec<String> {
