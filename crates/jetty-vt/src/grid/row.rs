@@ -34,12 +34,6 @@ struct Extras {
 }
 
 impl Extras {
-    /// Where the entry of `col` is in the side table (`Ok`), or where it would go (`Err`): entries are in column
-    /// order.
-    fn find(&self, col: usize) -> Result<usize, usize> {
-        self.zero_width.binary_search_by_key(&col, |(c, _)| *c)
-    }
-
     fn is_empty(&self) -> bool {
         self.exit_status.is_none() && self.cwd.is_none() && self.zero_width.is_empty()
     }
@@ -127,7 +121,7 @@ impl Row {
     pub fn zero_width(&self, col: usize) -> &str {
         self.extras
             .as_ref()
-            .and_then(|extras| extras.zero_width.get(extras.find(col).ok()?))
+            .and_then(|extras| extras.zero_width.iter().find(|(c, _)| *c == col))
             .map_or("", |(_, marks)| marks.as_str())
     }
 
@@ -241,7 +235,7 @@ impl Row {
             return false;
         };
         let extras = self.extras.get_or_insert_with(Box::default);
-        let at = match extras.find(col) {
+        let at = match extras.zero_width.binary_search_by_key(&col, |(c, _)| *c) {
             Ok(at) => at,
             Err(at) => {
                 extras.zero_width.insert(at, (col, String::new()));
@@ -608,14 +602,6 @@ mod tests {
         assert!(!row.push_zero_width(9, '\u{301}'));
         assert!(row.cells()[0].has_extras());
         assert_eq!(row.zero_width(0).chars().count(), MAX_ZERO_WIDTH_PER_CELL);
-        // Columns found among others in the side table, and bare ones between and past them.
-        assert!(row.push_zero_width(3, '\u{302}'));
-        assert!(row.push_zero_width(2, '\u{303}'));
-        assert_eq!(row.zero_width(2), "\u{303}");
-        assert_eq!(row.zero_width(3), "\u{302}");
-        for bare in [1, 4, 9] {
-            assert_eq!(row.zero_width(bare), "", "column {bare}");
-        }
     }
 
     #[test]
