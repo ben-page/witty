@@ -156,15 +156,11 @@ fn take_orphans_returns_each_orphan_and_its_exit_code_follows() {
     assert_eq!(orphan.exit.recv_timeout(LIVENESS), Ok(Some(3)));
 }
 
+/// Without the keeper's `OrphansDone`, `take_orphans` returns what came by its wait. No timing window: the orphan
+/// is read before the wait starts, and the wait has already run out when it does.
 #[test]
 fn take_orphans_returns_what_came_by_its_wait() {
     let (link, mut fake, _lost, _dir) = linked();
-    let link = Arc::new(link);
-    let taking = {
-        let link = Arc::clone(&link);
-        thread::spawn(move || link.take_orphans_by(Instant::now() + Duration::from_millis(300)))
-    };
-    assert_eq!(fake.recv_plain(), ToKeeper::TakeOrphans);
     let (master, pidfd, _) = pipe();
     fake.send(
         &FromKeeper::Orphan {
@@ -173,13 +169,17 @@ fn take_orphans_returns_what_came_by_its_wait() {
         },
         &[master.as_fd(), pidfd.as_fd()],
     );
+    let deadline = Instant::now() + LIVENESS;
+    while link.orphans.is_empty() {
+        assert!(Instant::now() < deadline, "the orphan was never read");
+        thread::sleep(Duration::from_millis(5));
+    }
     // No `OrphansDone`.
-    let orphans = taking.join().expect("take_orphans");
+    let orphans = link.take_orphans_by(Instant::now());
     assert_eq!(orphans.iter().map(|o| o.id).collect::<Vec<_>>(), [t(9)]);
+    assert_eq!(fake.recv_plain(), ToKeeper::TakeOrphans);
 }
 
-/// An orphan that arrives after `take_orphans` has returned is never taken over: it is closed in the keeper, and
-/// the link lets go of its copies, so its program gets its hangup instead of running unseen.
 #[test]
 fn an_orphan_that_comes_after_the_take_is_closed() {
     let (link, mut fake, _lost, _dir) = linked();
