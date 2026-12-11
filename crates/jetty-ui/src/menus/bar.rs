@@ -247,7 +247,7 @@ fn append(job: &mut LayoutJob, text: &str, format: &TextFormat) {
 
 /// "title — folder" for a closed session; the re-run dialog names it so.
 pub(crate) fn session_label(s: &SessionView) -> String {
-    titled_label(s, session_title(s))
+    titled_label(session_title(s), s.cwd.as_deref())
 }
 
 /// [`session_label`] with the title cut to
@@ -256,12 +256,8 @@ pub(crate) fn session_label(s: &SessionView) -> String {
 /// Closed entry.
 pub(crate) fn closed_label(s: &SessionView) -> String {
     let title = crate::elide::short_name(session_title(s));
-    match &s.cwd {
-        Some(cwd) if !cwd.is_empty() => {
-            format!("{title} — {}", crate::elide::short_folder(cwd))
-        }
-        _ => title.into_owned(),
-    }
+    let folder = s.cwd.as_deref().map(crate::elide::cut_folder_left);
+    titled_label(&title, folder.as_deref())
 }
 
 /// A closed session's title; an untitled one reads "(untitled)".
@@ -273,10 +269,10 @@ fn session_title(s: &SessionView) -> &str {
     }
 }
 
-/// "`title` — folder", or `title` alone when `s` has no folder.
-fn titled_label(s: &SessionView, title: &str) -> String {
-    match &s.cwd {
-        Some(cwd) if !cwd.is_empty() => format!("{title} — {cwd}"),
+/// "`title` — folder", or `title` alone when there is no folder.
+fn titled_label(title: &str, folder: Option<&str>) -> String {
+    match folder {
+        Some(folder) if !folder.is_empty() => format!("{title} — {folder}"),
         _ => title.to_owned(),
     }
 }
