@@ -32,6 +32,11 @@ impl Link {
         self.id.is_some()
     }
 
+    /// The `id` the program gave the link, if any.
+    pub(crate) fn id(&self) -> Option<&[u8]> {
+        self.id.as_deref()
+    }
+
     /// The link as a state round trip compares it: by its `id` and URI, never by where it is interned.
     #[cfg(test)]
     pub(crate) fn observe(&self) -> ObservedLink {

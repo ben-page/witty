@@ -20,7 +20,7 @@ pub use history::History;
 pub use link::LinkId;
 #[cfg(test)]
 pub(crate) use link::ObservedLink;
-pub(crate) use link::{Links, Refused};
+pub(crate) use link::{Link, Links, Refused};
 pub(crate) use position::LineOffset;
 pub use position::Position;
 pub(crate) use reflow::{ColumnResize, GridCursor};
