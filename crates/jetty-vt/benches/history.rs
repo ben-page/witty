@@ -334,9 +334,12 @@ fn styles(c: &mut Criterion) {
 // ---- V5: a word span over an unbroken token --------------------------------------------------------------------
 
 const TOKEN_ROWS: usize = 10_000;
+/// The row budget a word span is given: the server's `QUERY_BUDGET_ROWS`, its rows under one take of the lock.
+const SPAN_BUDGET_ROWS: usize = 512;
 const ALNUM: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 
-/// A history that is one alphanumeric token of 10,000 rows, and a position in its middle.
+/// A history that is one alphanumeric token of 10,000 rows, and a position in its middle; a word span there stops
+/// at its budget.
 fn unbroken_token() -> (Terminal, Position) {
     let mut terminal = terminal(COLS, TOKEN_ROWS);
     let mut text: Vec<u8> = ALNUM
@@ -355,14 +358,30 @@ fn unbroken_token() -> (Terminal, Position) {
     let at = terminal
         .position_at(history_point(&terminal, TOKEN_ROWS / 2, COLS / 2))
         .expect("the token's middle cell");
-    let span = terminal.span(at, SpanKind::Word, "").unwrap();
+    let span = terminal
+        .span(at, SpanKind::Word, "", SPAN_BUDGET_ROWS)
+        .unwrap();
+    let middle = TOKEN_ROWS / 2;
     assert_eq!(
-        (terminal.locate(span.start), terminal.locate(span.end)),
         (
-            Some(history_point(&terminal, 0, 0)),
-            Some(history_point(&terminal, TOKEN_ROWS - 1, COLS - 1))
+            terminal.locate(span.range.start),
+            terminal.locate(span.range.end),
+            span.stopped
         ),
-        "the word span should be the whole token"
+        (
+            Some(history_point(
+                &terminal,
+                middle - (SPAN_BUDGET_ROWS - 1) / 2,
+                0
+            )),
+            Some(history_point(
+                &terminal,
+                middle + SPAN_BUDGET_ROWS / 2,
+                COLS - 1
+            )),
+            true
+        ),
+        "the word span should be the budget's rows of the token, and say it stopped"
     );
     (terminal, at)
 }
@@ -373,7 +392,11 @@ fn span(c: &mut Criterion) {
     let mut state = None;
     group.bench_function("word_unbroken_10k_rows", |b| {
         let (terminal, at) = state.get_or_insert_with(unbroken_token);
-        b.iter(|| terminal.span(black_box(*at), SpanKind::Word, "").unwrap());
+        b.iter(|| {
+            terminal
+                .span(black_box(*at), SpanKind::Word, "", SPAN_BUDGET_ROWS)
+                .unwrap()
+        });
     });
     group.finish();
 }

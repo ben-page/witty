@@ -339,11 +339,22 @@ impl TermState {
 
     /// The word or line around `at`; `word_chars` are the punctuation characters that belong to words.
     ///
+    /// A word is read within the `budget` rows centred on `at`'s row: a longer one is answered cut to them, as the
+    /// wire's answer cannot say that it stopped.
+    ///
     /// # Errors
     ///
     /// [`QueryError`] when `at` is gone or on the other screen.
-    pub fn span(&self, at: Pos, kind: SpanKind, word_chars: &str) -> Result<PosRange, QueryError> {
-        let range = self.term.span(from_wire(at), span_kind(kind), word_chars)?;
-        Ok(range_of(range))
+    pub fn span(
+        &self,
+        at: Pos,
+        kind: SpanKind,
+        word_chars: &str,
+        budget: usize,
+    ) -> Result<PosRange, QueryError> {
+        let span = self
+            .term
+            .span(from_wire(at), span_kind(kind), word_chars, budget)?;
+        Ok(range_of(span.range))
     }
 }
