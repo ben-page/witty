@@ -341,37 +341,47 @@ const LOCK_POLL: Duration = Duration::from_millis(10);
 /// holder to let go; held until the returned [`FileLock`] is dropped. The lock file is opened as a
 /// private file (created with mode 0600 and never truncated; a symlink, another user's file or
 /// anything but a regular file at the path is refused, without waiting on a FIFO). The folder is
-/// not created. A held lock, or a try a signal interrupted (`EINTR`), is tried again every 10 ms,
-/// sleeping in between; it blocks the calling thread for up to `wait`.
+/// not created. A held lock is tried again every 10 ms, sleeping in between; a try a signal
+/// interrupted (`EINTR`) is tried again at once. It blocks the calling thread for up to `wait`.
 ///
 /// # Errors
 /// [`LockError::Busy`] when another holder keeps the lock past `wait`; [`LockError::Unavailable`]
 /// for any other failure to open the lock file or to lock it.
 pub fn lock_file(path: &Path, wait: Duration) -> Result<FileLock, LockError> {
     let file = open_private_no_truncate(path).map_err(LockError::Unavailable)?;
-    lock_open_file(file, wait, try_lock_exclusive)
+    lock_open_file(file, wait, try_lock_exclusive, std::thread::sleep)
 }
 
-/// [`lock_file`]'s wait on the opened `file`, with the one try (`try_lock`) as the tests' seam.
+/// [`lock_file`]'s wait on the opened `file`, with the one try (`try_lock`) and the sleep between
+/// tries of a held lock (`sleep`) as the tests' seams.
 fn lock_open_file(
     file: File,
     wait: Duration,
     mut try_lock: impl FnMut(&File) -> io::Result<bool>,
+    mut sleep: impl FnMut(Duration),
 ) -> Result<FileLock, LockError> {
     let deadline = Instant::now() + wait;
     loop {
+        // Every way round checks the deadline: a held lock, and a storm of signals, end in
+        // `Busy` once the wait is over.
         match try_lock(&file) {
             Ok(true) => return Ok(FileLock { _file: file }),
-            // Held elsewhere, or a signal interrupted the call (`EINTR`): try again within the wait.
-            Ok(false) => {}
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            // Held elsewhere: sleep a poll (or what is left of the wait), then try again.
+            Ok(false) => {
+                let left = deadline.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    return Err(LockError::Busy);
+                }
+                sleep(LOCK_POLL.min(left));
+            }
+            // A signal interrupted the call (`EINTR`): not a held lock, so tried again at once.
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                if Instant::now() >= deadline {
+                    return Err(LockError::Busy);
+                }
+            }
             Err(e) => return Err(LockError::Unavailable(e)),
         }
-        let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err(LockError::Busy);
-        }
-        std::thread::sleep(LOCK_POLL.min(left));
     }
 }
 
@@ -742,26 +752,62 @@ mod tests {
     #[test]
     fn an_interrupted_lock_is_tried_again() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let file = open_private_no_truncate(&dir.path().join("lock")).expect("open");
-        // EINTR twice, then the lock: taken, not `Unavailable`.
+        let open = || open_private_no_truncate(&dir.path().join("lock")).expect("open");
+        // EINTR twice, then the lock: taken at once, without a sleep, not `Unavailable`.
         let mut tries = 0;
-        let taken = lock_open_file(file, Duration::from_secs(5), |_| {
-            tries += 1;
-            if tries <= 2 {
-                Err(io::Error::from(Errno::INTR))
-            } else {
-                Ok(true)
-            }
-        });
+        let mut slept = Vec::new();
+        let taken = lock_open_file(
+            open(),
+            Duration::from_secs(5),
+            |_| {
+                tries += 1;
+                if tries <= 2 {
+                    Err(io::Error::from(Errno::INTR))
+                } else {
+                    Ok(true)
+                }
+            },
+            |d| slept.push(d),
+        );
         assert!(taken.is_ok(), "{taken:?}");
         assert_eq!(tries, 3);
-        // Interrupted for the whole wait: busy after the wait, never `Unavailable`.
-        let file = open_private_no_truncate(&dir.path().join("lock")).expect("open");
-        let wait = Duration::from_millis(50);
-        let start = std::time::Instant::now();
-        let r = lock_open_file(file, wait, |_| Err(io::Error::from(Errno::INTR)));
+        assert_eq!(slept, []);
+        // Interrupted for the whole wait: busy, never `Unavailable`; the deadline is checked
+        // after every interrupted try, so a storm of signals cannot outlast the wait.
+        let mut tries = 0;
+        let r = lock_open_file(
+            open(),
+            Duration::ZERO,
+            |_| {
+                tries += 1;
+                Err(io::Error::from(Errno::INTR))
+            },
+            |d| slept.push(d),
+        );
         assert!(matches!(r, Err(LockError::Busy)), "{r:?}");
-        assert!(start.elapsed() >= wait);
+        assert_eq!(tries, 1);
+        assert_eq!(slept, []);
+    }
+
+    #[test]
+    fn a_held_lock_is_tried_again_after_a_poll() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = open_private_no_truncate(&dir.path().join("lock")).expect("open");
+        // Held once, then free: one sleep of `LOCK_POLL` in between.
+        let mut tries = 0;
+        let mut slept = Vec::new();
+        let taken = lock_open_file(
+            file,
+            Duration::from_secs(5),
+            |_| {
+                tries += 1;
+                Ok(tries > 1)
+            },
+            |d| slept.push(d),
+        );
+        assert!(taken.is_ok(), "{taken:?}");
+        assert_eq!(tries, 2);
+        assert_eq!(slept, [LOCK_POLL]);
     }
 
     #[test]
