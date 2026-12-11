@@ -118,8 +118,8 @@ The menus are by noun.
 
 - **File**: New Window, Command Palette, Settings (the [Settings dialog](settings.md#the-settings-dialog), shown with
   its shortcut Ctrl+Comma), Close Window, Quit and End Everything.
-- **Edit**: Copy, Paste, Select All, Find, Select Mode, Font Bigger, Font Smaller, Font Reset, Save Font Size as
-  Default.
+- **Edit**: Copy, Paste, Paste Raw, Select All, Find, Select Mode, Font Bigger, Font Smaller, Font Reset, Save Font
+  Size as Default.
 - **Pane**: Split Right, Split Down, Split with Profile, Resize Panes, Promote Pane to Tab (moves the pane out of its
   split into a new tab after its own), Move Pane to Workspace, Activity panel, Close Pane.
 - **Tab**: New Tab, New Tab with Profile, Rename Tab, Close Tab, Close Other Tabs, Move Tab Left, Move Tab Right, Move
@@ -137,10 +137,11 @@ Font Bigger and Font Smaller change the size in this window only. Save Font Size
 
 - **Tab** moves between a dialog's buttons and fields, and **Space** or **Enter** presses the highlighted button.
   **Esc** cancels.
-- **The close and end confirmations, Re-run and the Claude Code hooks question have no default button.** Until you
-  Tab to a button, Enter presses nothing in them, so a stray Enter never ends a program, runs a command or changes
-  your agent settings. The first Tab (or Shift+Tab) lands on the safe button (Cancel, Not now, Just Reopen; Cancel
-  in a restored terminal's held-command question), so Tab then Enter is harmless; Tab again to reach the others.
+- **The close and end confirmations, Re-run, the paste question and the Claude Code hooks question have no default
+  button.** Until you Tab to a button, Enter presses nothing in them, so a stray Enter never ends a program, runs a
+  command, pastes or changes your agent settings. The first Tab (or Shift+Tab) lands on the safe button (Cancel, Not
+  now, Just Reopen; Cancel in the paste question and in a restored terminal's held-command question), so Tab then
+  Enter is harmless; Tab again to reach the others.
 - **The Claude Code hooks question and a restored terminal's held-command question ignore keys and clicks for half a
   second after they appear**, and until the keys held then are released, since they can open while you are typing.
 - In a **Rename** dialog, Enter in the name field renames.
@@ -161,7 +162,6 @@ Every shortcut can be remapped with `[keys]` in `config.toml`; see below.
 | `prev_tab` | Ctrl+Shift+Tab |
 | `copy` | Ctrl+Shift+C |
 | `paste` | Ctrl+Shift+V |
-| `paste_raw` | none (it has no default) |
 | `scroll_page_up` | Shift+PageUp |
 | `scroll_page_down` | Shift+PageDown |
 | `font_bigger` | Ctrl+Plus |
@@ -194,11 +194,12 @@ alternate file) in some terminals. While the second or sixth profile exists, Jet
 still send those keys. To give a chord back to programs, give the profile in that place its own `shortcut`.
 
 These actions have no shortcut until you bind one: `paste_raw` (paste with control characters kept),
-`promote_scratch`, `promote_pane`, `move_tab_to_new_window`, `close_window`, `quit_all`, `resize_left`, `resize_right`, `resize_up`, `resize_down`,
-`close_tab`, `rename_tab`, `reopen_closed`, `new_workspace`, `rename_workspace`, `end_workspace` (ends this window's
-workspace, after asking; see [ending a workspace](workspaces.md#ending-a-workspace)), `show_shortcuts`,
-`open_user_guides`, `show_about`, `save_font_size`, `close_other_tabs`, `tab_style_wrap`, `tab_style_scroll`,
-`tab_position_top`, `tab_position_bottom`.
+`promote_scratch`, `promote_pane`, `move_tab_to_new_window`, `close_window`, `quit_all`, `resize_left`,
+`resize_right`, `resize_up`, `resize_down`, `close_tab`, `rename_tab`, `reopen_closed`, `new_workspace`,
+`rename_workspace`, `end_workspace` (ends this window's workspace, after asking; see
+[ending a workspace](workspaces.md#ending-a-workspace)), `show_shortcuts`, `open_user_guides`, `show_about`,
+`save_font_size`, `close_other_tabs`, `tab_style_wrap`, `tab_style_scroll`, `tab_position_top`,
+`tab_position_bottom`.
 (`resize_left` and the other three move the focused pane's edge; resize mode uses the arrows, Enter and Esc.)
 
 ## Input methods
