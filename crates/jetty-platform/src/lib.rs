@@ -11,8 +11,9 @@
 //! - `/proc` (`unix/procfs.rs`, Linux): [`ProcFs`], a process's identity, working directory and group.
 //! - The server socket (`unix/ipc.rs`) and its paths (`unix/paths.rs`), the clock and local midnight
 //!   (`unix/time.rs`) and random nonces (`unix/random.rs`).
-//! - The PTY's descriptor (`unix/pty.rs`): [`dup_master_fd`], [`set_nonblocking`] and the writer's [`Waker`]; the
-//!   one module whose signatures name a descriptor type, because a PTY master is nothing else.
+//! - The PTY's descriptor (`unix/pty.rs`, feature `pty`, which only `jetty-pty` enables): `dup_master_fd`,
+//!   `set_nonblocking` and the writer's `Waker`; the one module whose signatures name a descriptor type, because a
+//!   PTY master is nothing else.
 //! - Desktop modules (the font, opening files and URLs, the XDG settings portal, the Wayland session and its key
 //!   tap) name the desktop's interfaces and may use `std::os::unix` for what they speak.
 //!
@@ -81,9 +82,9 @@ pub use unix::process::{
 pub use unix::procfs::{
     MAX_GROUP_MEMBERS, ProcFs, ProcIdentity, proc_cwd, proc_identity, process_name,
 };
-#[cfg(all(unix, target_os = "linux"))]
+#[cfg(all(unix, target_os = "linux", feature = "pty"))]
 pub use unix::pty::{Waker, Writable, poll_writable_or_woken};
-#[cfg(unix)]
+#[cfg(all(unix, feature = "pty"))]
 pub use unix::pty::{dup_master_fd, set_nonblocking};
 #[cfg(unix)]
 pub use unix::random::random_nonce;

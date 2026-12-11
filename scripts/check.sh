@@ -13,5 +13,16 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 while read -r _ pkg; do
   cargo clippy --locked -p "$pkg" -- -D warnings
 done < <(apps)
+# The client and the tray never link the PTY library (`jetty-platform` feature `pty`); a workspace build cannot show it.
+linked=0
+while read -r name pkg; do
+  [ "$name" = server ] && continue
+  tree="$(cargo tree --locked -p "$pkg" -e normal)"
+  if grep -q 'portable-pty' <<<"$tree"; then
+    echo "check: $pkg links portable-pty; only the server may (jetty-platform feature pty)" >&2
+    linked=1
+  fi
+done < <(apps)
+[ "$linked" -eq 0 ] || exit 1
 cargo test --locked --workspace
 cargo deny --locked check

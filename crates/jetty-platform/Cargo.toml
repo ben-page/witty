@@ -8,7 +8,8 @@ publish.workspace = true
 
 [dependencies]
 jetty-core.workspace = true
-portable-pty.workspace = true
+# Feature `pty` (the PTY master helpers): only jetty-pty enables it, so the client and tray apps never link it.
+portable-pty = { workspace = true, optional = true }
 thiserror.workspace = true
 # Feature `wayland` (the Wayland session for client windows: activation and the key tap). `client_system` puts our
 # objects on the libwayland connection eframe already opened; `dlopen` loads libwayland at run time, as winit does.
@@ -33,6 +34,10 @@ rustix.workspace = true
 [features]
 # Exposes `jetty_platform::conformance`, the contract suites, to adapter crates' tests.
 conformance = []
+## The PTY plumbing (`unix/pty.rs`): `dup_master_fd` (it names `portable_pty::MasterPty`), `set_nonblocking`, `Waker`,
+## `Writable` and `poll_writable_or_woken`. Only jetty-pty enables it; the gate fails if the client or tray app links
+## `portable-pty`.
+pty = ["dep:portable-pty"]
 ## eframe's Wayland connection as a session (`WaylandSession`): xdg-activation (tokens with input serials, and
 ## activation) and the key tap (keypad keys and the full modifier set, through xkb).
 wayland = [

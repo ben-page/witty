@@ -16,7 +16,8 @@ pub(crate) mod process;
 /// `/proc` readers.
 #[cfg(target_os = "linux")]
 pub(crate) mod procfs;
-/// The PTY master's descriptor and the PTY writer's wake-up.
+/// The PTY master's descriptor and the PTY writer's wake-up (feature `pty`).
+#[cfg(feature = "pty")]
 pub(crate) mod pty;
 /// Random nonces from the OS.
 pub(crate) mod random;

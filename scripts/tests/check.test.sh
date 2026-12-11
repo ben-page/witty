@@ -11,7 +11,8 @@ ok()  { PASS=$((PASS+1)); echo "PASS $1"; }
 bad() { FAIL=$((FAIL+1)); FAILED+=("$1"); echo "FAIL $1: $2"; }
 # Points D at a throwaway tree holding copies of check.sh and install.sh, a stub scripts/tests/run-all.sh (the real
 # one would recurse into this suite) and a stand-in cargo in $D/bin. $D/cargo.log has one line per cargo call.
-# CARGO_FAILS=<word> makes the stand-in cargo fail on a call whose arguments contain <word>.
+# CARGO_FAILS=<word> makes the stand-in cargo fail on a call whose arguments contain <word>. CARGO_TREE_OUT=<text> is
+# what a `cargo tree` call prints (nothing by default).
 sandbox() {
   D="$TMP/$1"; mkdir -p "$D/bin" "$D/tree/scripts/tests"
   cp "$HERE/scripts/check.sh" "$HERE/scripts/install.sh" "$D/tree/scripts/"
@@ -20,6 +21,7 @@ sandbox() {
 #!/bin/sh
 echo "\$*" >>"$D/cargo.log"
 case "\$*" in *"\${CARGO_FAILS:-#none#}"*) exit 101 ;; esac
+case "\$1" in tree) printf '%s\n' "\${CARGO_TREE_OUT:-}" ;; esac
 exit 0
 STUB
   chmod +x "$D/bin/cargo"
@@ -61,6 +63,22 @@ t_a_failing_step_stops_the_gate() {
 t_a_failing_first_step_runs_nothing_after() {
   sandbox e; out="$(CARGO_FAILS=fmt run)"; rc=$?
   [ $rc -ne 0 ] && [ "$(wc -l <"$D/cargo.log")" -eq 1 ] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
+}
+t_an_app_that_links_a_pty_library_fails() {
+  sandbox f; out="$(CARGO_TREE_OUT=$'jetty-client-app v0.1.0\n└── portable-pty v0.9.0' run)"; rc=$?
+  [ $rc -ne 0 ] && grep -q -e '^tree --locked -p jetty-client-app' "$D/cargo.log" && ! grep -q -e '^test' "$D/cargo.log" \
+    && ! grep -q -e 'deny' "$D/cargo.log" && grep -q 'portable-pty' <<<"$out" \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
+}
+t_the_tray_app_may_not_link_a_pty_library_either() {
+  sandbox g; out="$(CARGO_TREE_OUT=portable-pty run)"; rc=$?
+  [ $rc -ne 0 ] && grep -q -e '^tree --locked -p jetty-tray-app' "$D/cargo.log" \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
+}
+t_apps_whose_tree_names_other_crates_pass() {
+  sandbox h; out="$(CARGO_TREE_OUT=$'jetty-client-app v0.1.0\n└── rustix v1.0.0' run)"; rc=$?
+  [ $rc -eq 0 ] && grep -q -e '^tree --locked -p jetty-client-app' "$D/cargo.log" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
 }
 

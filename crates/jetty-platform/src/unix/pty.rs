@@ -111,12 +111,19 @@ pub fn set_nonblocking(fd: impl AsFd) -> io::Result<()> {
 /// their own handle (and poll it) without touching the original.
 ///
 /// # Errors
-/// The master reports no raw fd, or `dup` fails.
+/// The master reports no raw fd or a negative one, or `dup` fails.
 #[allow(unsafe_code)]
 pub fn dup_master_fd(master: &dyn portable_pty::MasterPty) -> io::Result<OwnedFd> {
     let raw = master
         .as_raw_fd()
         .ok_or_else(|| io::Error::other("pty master has no raw fd"))?;
+    // `borrow_raw` panics on -1 and a negative number is no descriptor: refuse it before borrowing.
+    if raw < 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "pty master reports a negative raw fd",
+        ));
+    }
     // SAFETY: `master` is borrowed for the whole call and (for portable-pty's
     // native master, which is what `as_raw_fd` is meant to describe; the trait
     // itself is safe to implement) owns `raw`, so the descriptor stays open
@@ -274,5 +281,45 @@ mod tests {
         let mut buf = [0u8; 1];
         File::from(dup).read_exact(&mut buf).unwrap();
         assert_eq!(&buf, b"x");
+    }
+
+    /// A master that only answers `as_raw_fd`: what a test needs to hand `dup_master_fd` a descriptor it cannot trust.
+    struct FakeMaster(Option<i32>);
+
+    impl portable_pty::MasterPty for FakeMaster {
+        fn resize(&self, _: portable_pty::PtySize) -> Result<(), anyhow::Error> {
+            Err(anyhow::anyhow!("a fake master"))
+        }
+        fn get_size(&self) -> Result<portable_pty::PtySize, anyhow::Error> {
+            Err(anyhow::anyhow!("a fake master"))
+        }
+        fn try_clone_reader(&self) -> Result<Box<dyn Read + Send>, anyhow::Error> {
+            Err(anyhow::anyhow!("a fake master"))
+        }
+        fn take_writer(&self) -> Result<Box<dyn Write + Send>, anyhow::Error> {
+            Err(anyhow::anyhow!("a fake master"))
+        }
+        fn process_group_leader(&self) -> Option<i32> {
+            None
+        }
+        fn as_raw_fd(&self) -> Option<i32> {
+            self.0
+        }
+        fn tty_name(&self) -> Option<std::path::PathBuf> {
+            None
+        }
+    }
+
+    #[test]
+    fn a_negative_master_fd_is_refused() {
+        let err = dup_master_fd(&FakeMaster(Some(-1))).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn a_master_without_a_raw_fd_is_refused_with_its_own_error() {
+        let err = dup_master_fd(&FakeMaster(None)).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::Other);
+        assert!(err.to_string().contains("no raw fd"));
     }
 }

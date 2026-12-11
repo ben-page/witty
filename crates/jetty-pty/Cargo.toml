@@ -13,7 +13,7 @@ testing = []
 [dependencies]
 jetty-core.workspace = true
 jetty-term.workspace = true
-jetty-platform.workspace = true
+jetty-platform = { workspace = true, features = ["pty"] }
 portable-pty.workspace = true
 crossbeam-channel.workspace = true
 parking_lot.workspace = true
