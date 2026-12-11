@@ -34,6 +34,7 @@ mod tests;
 pub(super) use shells::Shells;
 
 /// What a [guarded](Terminals::guarded) call came to.
+#[must_use = "a stopped terminal's notice is the router's job"]
 pub(super) enum Called<R> {
     /// The call returned.
     Returned(R),
@@ -238,6 +239,7 @@ impl Terminals {
     /// Stops terminal `t` after a panic in `what`: logs it at `error`, kills
     /// it (its reader then reports the exit as usual) and drops its later
     /// events until that exit. `true` the first time `t` is stopped.
+    #[must_use = "the stopped notice is the router's job"]
     pub(super) fn stop(&mut self, t: TerminalId, what: &'static str, panic: &str) -> bool {
         tracing::error!(
             terminal = t.get(),

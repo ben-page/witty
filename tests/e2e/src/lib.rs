@@ -20,7 +20,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
+use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded, unbounded};
 use jetty_protocol::{AttachTo, ClientEnv, ClientMsg, ServerMsg};
 use jetty_pty::testing::ScriptedSpawner;
 use jetty_server::{ServerConfig, ServerError, run_with_shutdown};
@@ -42,6 +42,8 @@ pub struct Server {
     terminals: Arc<ScriptedSpawner>,
     shutdown: Sender<()>,
     done: Receiver<Result<(), ServerError>>,
+    /// The server's thread, joined once it has ended.
+    thread: Option<thread::JoinHandle<()>>,
     /// Removed after the server returned (fields drop after [`Drop::drop`]).
     _runtime: TempDir,
 }
@@ -67,7 +69,7 @@ impl Server {
         cfg.spawner = terminals.clone();
         let (shutdown, shutdown_rx) = bounded(1);
         let (done_tx, done) = bounded(1);
-        thread::Builder::new()
+        let thread = thread::Builder::new()
             .name("e2e-server".into())
             .spawn(move || {
                 let _ = done_tx.send(run_with_shutdown(listener, cfg, shutdown_rx));
@@ -78,6 +80,7 @@ impl Server {
             terminals,
             shutdown,
             done,
+            thread: Some(thread),
             _runtime: runtime,
         }
     }
@@ -105,9 +108,21 @@ impl Drop for Server {
             return;
         }
         match outcome {
-            Ok(Ok(())) => {}
+            Ok(Ok(())) => {
+                if let Some(t) = self.thread.take() {
+                    let _ = t.join();
+                }
+            }
             Ok(Err(e)) => panic!("the server returned an error: {e}"),
-            Err(e) => panic!("the server did not exit within {LIVENESS:?}: {e}"),
+            Err(RecvTimeoutError::Disconnected) => {
+                if let Some(t) = self.thread.take() {
+                    let _ = t.join();
+                }
+                panic!("the server's thread ended without a result (it panicked)");
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                panic!("the server did not exit within {LIVENESS:?}")
+            }
         }
     }
 }

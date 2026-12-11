@@ -26,8 +26,9 @@ use jetty_core::{TerminalId, WindowId, WorkspaceId};
 use jetty_protocol::{ServerMsg, WindowModeView};
 
 use super::exit::{SpawnThread, spawn_thread};
-use crate::client::{ClientLink, Outbox};
+use crate::client::Outbox;
 
+mod closing;
 mod connection;
 #[cfg(test)]
 mod overflow_tests;
@@ -352,55 +353,5 @@ impl Connections {
     /// Whether a client has come (a refused one counts).
     pub(super) fn had_client(&self) -> bool {
         self.had_client
-    }
-
-    /// Refuses a client that completed its handshake: it counts as come, and
-    /// is told its window is closed.
-    pub(super) fn refuse(&mut self, w: WindowId, link: ClientLink) {
-        self.had_client = true;
-        self.close(w, link, ServerMsg::WindowClosed);
-    }
-
-    /// Sends a client `last` (`WindowClosed`, or `HandedOff` to a launch
-    /// whose request another window carried out) and lets its session end
-    /// the connection.
-    pub(super) fn close(&mut self, w: WindowId, link: ClientLink, last: ServerMsg) {
-        let ClientLink {
-            out,
-            hangup,
-            session,
-            ..
-        } = link;
-        out.close(last);
-        // A client that stopped reading would keep its session stuck in the
-        // write: cut the connection after a grace period, or at once with no
-        // watchdog, so the router's wait for the session stays bounded.
-        let watched = hangup.clone();
-        let grace = self.close_grace;
-        let spawned = (self.spawn_watchdog)(
-            format!("jetty-close-{}", w.get()),
-            Box::new(move || {
-                thread::sleep(grace);
-                watched.shutdown();
-            }),
-        );
-        if let Err(e) = spawned {
-            tracing::warn!(error = %e, "could not start close watchdog; cutting the connection now");
-            hangup.shutdown();
-        }
-        self.closing.retain(|h| !h.is_finished());
-        self.closing.push(session);
-        tracing::info!(window = w.get(), "window closed");
-    }
-
-    /// The sessions of the connections closed so far, to wait for.
-    pub(super) fn take_closing(&mut self) -> Vec<thread::JoinHandle<()>> {
-        std::mem::take(&mut self.closing)
-    }
-
-    /// Starts each closing window's watchdog with `spawn` instead.
-    #[cfg(test)]
-    pub(super) fn set_spawn_watchdog(&mut self, spawn: SpawnThread) {
-        self.spawn_watchdog = spawn;
     }
 }

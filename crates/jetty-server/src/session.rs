@@ -626,7 +626,7 @@ enum Pushed {
 }
 
 /// A change from the router, applied after the current push or query step.
-pub(crate) enum Deferred {
+enum Deferred {
     /// The terminals now visible.
     Show(Vec<Shown>),
     /// A terminal that exited.
@@ -1202,7 +1202,8 @@ mod tests {
         assert!(router_rx.try_recv().is_err(), "reported once");
     }
 
-    /// A session built on a socket nobody reads, with the router's inbox.
+    /// A session on a connected socket that never carries a byte (the peer, the
+    /// folder and the outbox are dropped on return), with the router's inbox.
     fn bare_session() -> (Session, crossbeam_channel::Receiver<RouterMsg>) {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("s.sock");

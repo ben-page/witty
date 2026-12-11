@@ -1,5 +1,5 @@
-//! Launches and command tracking: profile launches from clients, what a new
-//! terminal runs (the shell with integration, or a profile's command), shell
+//! Launches and command tracking: profile launches from clients, how a
+//! launch's command runs (what a new terminal runs is `terminals/shells.rs`), shell
 //! marks turned into command events (a prompt readies a pending re-run,
 //! `rerun.rs`), and the notice for a launched command that fails at once.
 
