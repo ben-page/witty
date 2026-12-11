@@ -572,7 +572,7 @@ fn child_args(log: &Path) -> Vec<OsString> {
 /// reported in one line on stderr ([`start_failure`]) and a failed exit; the
 /// server is never killed.
 fn daemonize() -> anyhow::Result<ExitCode> {
-    let dir = state_dir();
+    let dir = state_dir()?;
     create_private_dir_all(&dir).with_context(|| format!("create {}", dir.display()))?;
     let log = dir.join("server.log");
     let (out, err) = server_stdio(&log);
@@ -848,6 +848,9 @@ fn take_state_lock(state: &Path) -> anyhow::Result<Option<StateLock>> {
 }
 
 fn serve(log: &ForegroundLog<'_>) -> anyhow::Result<()> {
+    // Before the log or anything else opens: with no home folder the server exits here.
+    let config = config_path()?;
+    let state = state_dir()?;
     let latency_trace = latency_trace(std::env::var("JETTY_LATENCY_TRACE").ok().as_deref());
     init_tracing(latency_trace, log);
     // Installed before the socket exists, so any client that can reach this
@@ -859,7 +862,7 @@ fn serve(log: &ForegroundLog<'_>) -> anyhow::Result<()> {
     if let Err(e) = spawn_signal_thread(shutdown_tx) {
         tracing::warn!(error = %e, "SIGTERM will kill the server at once; the last saved layouts still restore");
     }
-    let loaded = jetty_config::load(&config_path(), &jetty_config::Settings::default());
+    let loaded = jetty_config::load(&config, &jetty_config::Settings::default());
     warn_settings_errors(&loaded.errors);
     let settings = loaded.settings;
     let at_start = live_settings(&settings);
@@ -880,7 +883,6 @@ fn serve(log: &ForegroundLog<'_>) -> anyhow::Result<()> {
     // Before the listener, so no client reaches a server that will not run. Taken after the server
     // lock, so dropped before it: a server waiting for a finishing one's server lock finds the
     // state folder free.
-    let state = state_dir();
     let _state_lock = take_state_lock(&state)?;
     let listener = match listen_at(&socket) {
         Ok(l) => l,
@@ -909,7 +911,7 @@ fn serve(log: &ForegroundLog<'_>) -> anyhow::Result<()> {
     // After the lock and the listener: a second server has exited before it watches. Kept until the
     // server returns; without it the server runs on the settings it started with.
     let (live_tx, live) = crossbeam_channel::unbounded();
-    let _watcher = jetty_config::watch(&config_path(), settings.clone(), forward_reloads(live_tx))
+    let _watcher = jetty_config::watch(&config, settings.clone(), forward_reloads(live_tx))
         .inspect_err(|e| tracing::warn!(error = %e, "settings will not follow the file"))
         .ok();
     tracing::info!(shell = ?at_start.shell, pid = std::process::id(), "server starting");

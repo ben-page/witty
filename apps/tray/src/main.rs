@@ -312,7 +312,8 @@ fn settings_errors(errors: &[jetty_config::ConfigError]) -> Vec<SettingsError> {
 
 fn main() -> anyhow::Result<ExitCode> {
     init_tracing();
-    let config_path = jetty_platform::config_path();
+    let config_path = jetty_platform::config_path()?;
+    let state_dir = jetty_platform::state_dir()?;
     let loaded = jetty_config::load(&config_path, &Settings::default());
     warn_settings_errors(&loaded.errors);
     let settings = loaded.settings;
@@ -373,7 +374,7 @@ fn main() -> anyhow::Result<ExitCode> {
     .inspect_err(|e| tracing::warn!(error = %e, "settings will not follow the file"))
     .ok();
 
-    let hints_path = jetty_platform::state_dir().join("tray-hints");
+    let hints_path = state_dir.join("tray-hints");
     let mut service = TrayService::new(
         notifier,
         icon,

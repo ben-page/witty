@@ -6,6 +6,11 @@ use std::path::{Path, PathBuf};
 /// Errors from platform operations. Messages carry the offending path.
 #[derive(Debug, thiserror::Error)]
 pub enum PlatformError {
+    /// No home folder: `HOME` is unusable and the user database has none.
+    #[error(
+        "no home folder: set HOME, or set XDG_STATE_HOME and XDG_CONFIG_HOME to absolute paths"
+    )]
+    NoHome,
     /// `XDG_RUNTIME_DIR` is not set.
     #[error("XDG_RUNTIME_DIR is not set; refusing to fall back to a shared directory")]
     NoRuntimeDir,

@@ -519,7 +519,8 @@ fn main() -> anyhow::Result<ExitCode> {
         println!("{}", usage());
         return Ok(ExitCode::SUCCESS);
     }
-    let settings_path = jetty_platform::config_path();
+    let settings_path = jetty_platform::config_path()?;
+    let state_dir = jetty_platform::state_dir()?;
     let loaded = jetty_config::load(&settings_path, &jetty_config::Settings::default());
     for e in &loaded.errors {
         tracing::warn!(key = e.key().unwrap_or("(whole file)"), error = %e, "settings file error");
@@ -536,7 +537,7 @@ fn main() -> anyhow::Result<ExitCode> {
     };
     // The window is created transparent only when opacity is below 1.0 at start.
     let transparent = settings.window.opacity < 1.0;
-    let client_state_store = Arc::new(JsonClientStateStore::new(&jetty_platform::state_dir()));
+    let client_state_store = Arc::new(JsonClientStateStore::new(&state_dir));
     let client_state = client_state_store.load().unwrap_or_else(|e| {
         tracing::warn!(error = %e, "could not load the client state; using defaults");
         ClientState::default()
