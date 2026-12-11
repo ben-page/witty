@@ -128,6 +128,25 @@ impl Stray {
         self.exits_within(wait)
     }
 
+    /// Sends `SIGKILL` through its pidfd and waits up to `wait` for the exit; `false` if it still runs. Never panics,
+    /// so a guard's `drop` may call it.
+    #[allow(
+        dead_code,
+        reason = "not every test crate that shares this module kills a process"
+    )]
+    pub fn kill(&self, wait: Duration) -> bool {
+        self.0.send_signal(Signal::Kill).is_ok() && self.0.wait_exit(wait).unwrap_or(false)
+    }
+
+    /// Whether it has exited.
+    #[allow(
+        dead_code,
+        reason = "not every test crate that shares this module asks"
+    )]
+    pub fn has_exited(&self) -> bool {
+        self.0.has_exited()
+    }
+
     /// Whether it exits within `wait`.
     pub fn exits_within(&self, wait: Duration) -> bool {
         self.0.wait_exit(wait).expect("wait for an exit")
