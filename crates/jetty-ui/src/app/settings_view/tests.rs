@@ -575,9 +575,11 @@ fn numbers_snap_to_the_step_and_range() {
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use crossbeam_channel::{Receiver, Sender};
+use crossbeam_channel::Sender;
 
-use super::persist::{FileRead, SaveOutcome, SettingsWriter};
+use jetty_config::{FileRead, SaveOutcome, SettingsFile};
+
+use super::persist::SAVE_DELAY;
 
 mod save_after_close;
 
@@ -600,9 +602,14 @@ fn saving_app(dir: &Path, file: Option<&str>) -> (ClientApp, PathBuf) {
         std::fs::write(&path, text).expect("write the file");
     }
     let mut app = ClientApp::for_test();
-    // The writer's reads share the test's channel (`reload_file`).
-    let reads = app.recorded.settings_tx.clone().expect("the test sender");
-    let writer = SettingsWriter::start(path.clone(), app.settings.clone(), reads, app.ctx.clone());
+    // The window takes the writer's reads after the test's own (`reload_file`).
+    let wake = app.ctx.clone();
+    let writer = SettingsFile::start_unwatched(
+        &path,
+        app.settings.clone(),
+        SAVE_DELAY,
+        Box::new(move || wake.request_repaint()),
+    );
     app.settings_writer = Some(writer.expect("the writer starts"));
     open(&mut app);
     (app, path)
@@ -615,6 +622,13 @@ fn click_button(app: &mut ClientApp, label: &str) {
     click(app, big(), at);
 }
 
+/// Waits until the writer has done everything queued before now.
+fn settle(app: &ClientApp) {
+    if let Some(w) = &app.settings_writer {
+        w.settle();
+    }
+}
+
 /// Shows frames until the dialog closes; false after ten seconds.
 fn closes(app: &mut ClientApp) -> bool {
     let end = Instant::now() + Duration::from_secs(10);
@@ -622,8 +636,8 @@ fn closes(app: &mut ClientApp) -> bool {
         if Instant::now() > end {
             return false;
         }
+        settle(app);
         app.show_dialog(big(), 1, Vec::new());
-        std::thread::sleep(Duration::from_millis(10));
     }
     true
 }
@@ -632,12 +646,12 @@ fn closes(app: &mut ClientApp) -> bool {
 fn error_after_save(app: &mut ClientApp) -> String {
     let end = Instant::now() + Duration::from_secs(10);
     loop {
+        settle(app);
         app.show_dialog(big(), 1, Vec::new());
         if let Some(e) = the_dialog(app).error.clone() {
             return e;
         }
         assert!(Instant::now() < end, "the save never answered");
-        std::thread::sleep(Duration::from_millis(10));
     }
 }
 
@@ -647,7 +661,7 @@ fn save_with_no_changes_closes() {
     let (mut app, path) = saving_app(dir.path(), None);
     click_button(&mut app, "Save");
     assert!(!app.dialog.is_open(), "closed at once");
-    std::thread::sleep(Duration::from_millis(100));
+    settle(&app);
     assert!(!path.exists(), "nothing written");
 }
 
@@ -671,29 +685,27 @@ fn await_reply(app: &mut ClientApp) {
     release(&held);
 }
 
-/// The writer's channel of file reads, held back from the app (the first),
-/// and the sender of the relay the app reads instead (the second), which
-/// carries the test's own reloads (`reload_file`) at once and the writer's
-/// answer only at [`release`]: the app keeps a Save pending until then.
-type HeldReply = (Receiver<FileRead>, Sender<FileRead>);
+/// The writer, taken from the app so its answer is held back from it (the
+/// first), and the sender of the app's fed reads (the second), which carries
+/// the test's own reloads (`reload_file`) at once and the writer's answer
+/// only at [`release`]: the app keeps a Save pending until then.
+type HeldReply = (SettingsFile, Sender<FileRead>);
 
 /// Holds the writer's answer to the Save in progress back from the app.
 fn hold_reply(app: &mut ClientApp) -> HeldReply {
     assert!(app.pending_save.is_some(), "a Save in progress");
-    let (tx, relay) = crossbeam_channel::unbounded();
-    let rx = std::mem::replace(&mut app.settings_rx, relay);
-    app.recorded.settings_tx = Some(tx.clone());
-    (rx, tx)
+    let writer = app.settings_writer.take().expect("a writer");
+    let tx = app.recorded.settings_tx.clone().expect("the test sender");
+    (writer, tx)
 }
 
-/// Waits (at most ten seconds) for the held answer and passes it on, after
-/// whatever the relay holds already, for the app's next frame to read.
-fn release((rx, tx): &HeldReply) {
-    let read = rx
-        .recv_timeout(Duration::from_secs(10))
-        .expect("the writer answers");
+/// Waits for the held answer and passes it on, after whatever the app was
+/// fed already, for the app's next frame to read.
+fn release((writer, tx): &HeldReply) {
+    writer.settle();
+    let read = writer.try_read().expect("the writer answers");
     assert!(matches!(read, FileRead::Saved(_)), "{read:?}");
-    tx.send(read).expect("the relay holds the receiver");
+    tx.send(read).expect("the app holds the receiver");
 }
 
 /// A Save pending, as `save_settings` leaves one with a writer; returns
@@ -987,12 +999,11 @@ fn a_writer_found_gone_is_let_go_once() {
     // a later Save is refused at once.
     let dir = tempfile::tempdir().expect("tempdir");
     let mut app = ClientApp::for_test();
-    let (reads, _) = crossbeam_channel::unbounded();
-    let writer = SettingsWriter::start(
-        dir.path().join("config.toml"),
+    let writer = SettingsFile::start_unwatched(
+        &dir.path().join("config.toml"),
         Settings::default(),
-        reads,
-        app.ctx.clone(),
+        SAVE_DELAY,
+        Box::new(|| {}),
     );
     app.settings_writer = Some(writer.expect("the writer starts"));
     hang_up(&mut app);
@@ -1128,7 +1139,7 @@ fn enter_commits_nothing() {
     let (mut app, path) = saving_app(dir.path(), None);
     set(&mut app, "tabs.style", SettingValue::Str("scroll".into()));
     app.show_dialog(big(), 4, press(egui::Key::Enter));
-    std::thread::sleep(Duration::from_millis(200));
+    settle(&app);
     assert!(app.dialog.is_open());
     assert!(app.pending_save.is_none(), "no batch queued");
     assert!(the_dialog(&mut app).draft.is_dirty());

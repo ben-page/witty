@@ -2,10 +2,9 @@
 //! style and the tab position, applied at once; the tab settings and Save Font Size as Default
 //! are queued for the config file (see `persist`).
 
-use jetty_config::{SettingChange, TabPosition, TabStyle};
+use jetty_config::{SettingChange, SettingsFile, TabPosition, TabStyle};
 
 use super::ClientApp;
-use super::persist::SettingsWriter;
 
 /// Font size limits (as validated in the settings).
 const FONT_MIN: f32 = 4.0;
@@ -43,9 +42,9 @@ fn zoom(font_px: &mut f32, font_dirty: &mut bool, px: f32) {
 }
 
 /// Queues `font_px` as the saved default; nothing happens without a writer.
-fn queue_font_save(writer: Option<&SettingsWriter>, font_px: f32) {
+fn queue_font_save(writer: Option<&SettingsFile>, font_px: f32) {
     if let Some(w) = writer {
-        w.save(SettingChange::FontSize(font_px));
+        w.save(vec![SettingChange::FontSize(font_px).edit()]);
     }
 }
 
@@ -74,23 +73,23 @@ impl ClientApp {
     pub(super) fn set_tab_style(&mut self, style: TabStyle) {
         if style != self.tab_style {
             self.tab_style = style;
-            self.save_setting(SettingChange::TabStyle(style));
+            self.save_setting(&SettingChange::TabStyle(style));
         }
     }
 
     pub(super) fn set_tab_position(&mut self, position: TabPosition) {
         if position != self.tab_position {
             self.tab_position = position;
-            self.save_setting(SettingChange::TabPosition(position));
+            self.save_setting(&SettingChange::TabPosition(position));
         }
     }
 
     /// Queues a menu choice for the config file.
-    pub(super) fn save_setting(&self, change: SettingChange) {
+    pub(super) fn save_setting(&self, change: &SettingChange) {
         #[cfg(test)]
         self.recorded.saved.borrow_mut().push(change.clone());
         if let Some(w) = &self.settings_writer {
-            w.save(change);
+            w.save(vec![change.edit()]);
         }
     }
 }
@@ -119,23 +118,14 @@ mod tests {
     }
 
     /// A writer on `path` whose reads nobody takes.
-    fn writer(path: &std::path::Path) -> SettingsWriter {
-        let (reads, _) = crossbeam_channel::unbounded();
-        SettingsWriter::start(
-            path.to_owned(),
+    fn writer(path: &std::path::Path) -> SettingsFile {
+        SettingsFile::start_unwatched(
+            path,
             jetty_config::Settings::default(),
-            reads,
-            egui::Context::default(),
+            super::super::persist::SAVE_DELAY,
+            Box::new(|| {}),
         )
         .expect("start")
-    }
-
-    fn wait_written(w: &SettingsWriter) {
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while w.is_pending(PendingSetting::FontSize) {
-            assert!(std::time::Instant::now() < end, "the write never finished");
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
     }
 
     #[test]
@@ -148,7 +138,7 @@ mod tests {
         zoom(&mut px, &mut dirty, 13.0);
         zoom(&mut px, &mut dirty, 14.0);
         assert!(dirty);
-        assert!(!w.is_pending(PendingSetting::FontSize));
+        assert!(!w.is_pending(PendingSetting::FontSize.key()));
         drop(w); // flushes anything queued
         assert!(!path.exists(), "a zoom wrote the config file");
     }
@@ -159,8 +149,9 @@ mod tests {
         let path = dir.path().join("config.toml");
         let w = writer(&path);
         queue_font_save(Some(&w), 18.0);
-        assert!(w.is_pending(PendingSetting::FontSize));
-        wait_written(&w);
+        assert!(w.is_pending(PendingSetting::FontSize.key()));
+        w.settle();
+        assert!(!w.is_pending(PendingSetting::FontSize.key()));
         assert!(
             std::fs::read_to_string(&path)
                 .expect("written")

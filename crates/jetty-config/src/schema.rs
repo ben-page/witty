@@ -7,6 +7,7 @@
 
 mod catalogue;
 mod edit;
+mod file_read;
 mod keys;
 mod links;
 mod notifications;
@@ -23,6 +24,7 @@ pub(crate) use edit::COMMENTED;
 #[cfg(test)]
 pub(crate) use edit::test_support;
 pub use edit::{SettingChange, SettingEdit, SettingValue, edit_text};
+pub use file_read::{FileRead, SaveOutcome};
 pub use keys::{Action, Chord, bindings, default_bindings, parse_chord};
 pub use links::LinksSettings;
 pub use notifications::{NotificationSettings, NotifyWhen, TraySettings};

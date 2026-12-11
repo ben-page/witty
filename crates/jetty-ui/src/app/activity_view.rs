@@ -268,7 +268,7 @@ impl ClientApp {
         );
         if let Some(open) = chosen {
             self.settings.activity_panel.open_for_agents = open;
-            self.save_setting(SettingChange::ActivityPanelOpen(open));
+            self.save_setting(&SettingChange::ActivityPanelOpen(open));
         }
         self.geom.valid = false;
     }

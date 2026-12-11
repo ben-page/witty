@@ -119,9 +119,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use crossbeam_channel::{Receiver, unbounded};
+use crossbeam_channel::Receiver;
 use egui::Event;
-use jetty_config::{Action, Chord, Loaded, Settings, TabPosition, TabStyle, Watcher};
+#[cfg(test)]
+use jetty_config::FileRead;
+use jetty_config::{Action, Chord, Loaded, Settings, SettingsFile, TabPosition, TabStyle};
 use jetty_core::{ClientState, ClientStateStore};
 use jetty_platform::{Desktop, KeyTap, NoKeyTap};
 use jetty_preview::FileReader;
@@ -680,17 +682,19 @@ pub struct ClientApp {
     new_shortcuts: NewShortcuts,
     /// The profiles' shortcuts and tab bar rows, rebuilt with `bindings`.
     profiles: ProfileState,
-    _watcher: Option<Watcher>,
     /// Saves tab bar and font size choices to the config file, and is the
-    /// window's one reader of it; `None` if its thread did not start.
-    settings_writer: Option<persist::SettingsWriter>,
+    /// window's one reader of it, with the watch that reloads it live; `None`
+    /// if its thread did not start.
+    settings_writer: Option<SettingsFile>,
     /// The settings dialog's Save, until the writer answers it. The window
     /// holds it, not the dialog, so a Save applies whatever became of the
     /// dialog meanwhile (`settings_view::apply_file_reads`).
     pending_save: Option<settings_view::PendingSave>,
-    /// Every read of the config file the window applies, reloads and Saves'
-    /// read-backs, in the order they were made (`persist::FileRead`).
-    settings_rx: Receiver<persist::FileRead>,
+    /// Reads of the config file a test feeds the window, taken before the
+    /// file's own (`SettingsFile::try_read`); its disconnecting is the file's
+    /// thread ending.
+    #[cfg(test)]
+    settings_rx: Receiver<FileRead>,
     /// The last load's errors (at start or on a reload), until a reload has
     /// none; the settings dialog lists them above its pages.
     config_errors: Vec<String>,
@@ -910,22 +914,17 @@ impl ClientApp {
         let profiles = ProfileState::load(s);
         let bindings = load_bindings(s);
         let new_shortcuts = NewShortcuts::new(&bindings);
-        let (reads, settings_rx) = unbounded();
-        let settings_writer = persist::SettingsWriter::start(
-            opts.settings_path.clone(),
-            s.clone(),
-            reads.clone(),
-            ctx.clone(),
-        )
-        .inspect_err(|e| tracing::warn!(error = %e, "settings changes will not be saved"))
-        .ok();
-        let watcher = persist::watch_file(
-            &opts.settings_path,
-            settings_writer.as_ref(),
-            s.clone(),
-            reads,
-            ctx.clone(),
-        );
+        let settings_writer = {
+            let wake = ctx.clone();
+            SettingsFile::start(
+                &opts.settings_path,
+                s.clone(),
+                persist::SAVE_DELAY,
+                Box::new(move || wake.request_repaint()),
+            )
+            .inspect_err(|e| tracing::warn!(error = %e, "settings changes will not be saved"))
+            .ok()
+        };
 
         let empty = empty_window::EmptyWindow::new(&opts.attach);
         // Also for a connection made before the window (a launch's handoff), which sent the same launch: a refusal
@@ -980,10 +979,10 @@ impl ClientApp {
             new_shortcuts,
             settings: opts.settings,
             profiles,
-            _watcher: watcher,
             settings_writer,
             pending_save: None,
-            settings_rx,
+            #[cfg(test)]
+            settings_rx: crossbeam_channel::unbounded().1,
             config_errors: Vec::new(),
             settings_path: opts.settings_path,
             ppp,
@@ -1196,7 +1195,7 @@ impl ClientApp {
         let failed = self
             .settings_writer
             .as_ref()
-            .map_or_else(Vec::new, persist::SettingsWriter::take_errors);
+            .map_or_else(Vec::new, SettingsFile::take_errors);
         for e in failed {
             self.show_notice(format!("Settings not saved: {e}"));
         }

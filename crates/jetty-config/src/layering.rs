@@ -26,6 +26,7 @@ const IO_CRATES: &[&str] = &["jetty_platform", "notify", "tempfile"];
 /// What the I/O half exports at the crate root.
 const ROOT_IO: &[&str] = &[
     "Saved",
+    "SettingsFile",
     "Watcher",
     "load",
     "watch",

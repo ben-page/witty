@@ -21,17 +21,19 @@ pub mod io;
 pub mod schema;
 
 pub use error::{ConfigError, WatchError};
-pub use io::{Saved, Watcher, load, watch, watch_changes, write_setting, write_settings};
+pub use io::{
+    Saved, SettingsFile, Watcher, load, watch, watch_changes, write_setting, write_settings,
+};
 pub use schema::{
     ACTIVITY_PANEL_WIDTH_MAX, ACTIVITY_PANEL_WIDTH_MIN, Action, ActivityPanelSettings, Applies,
     Category, Chord, ColorScheme, CursorSettings, CursorStyle, DEFAULT_UNFOCUSED_DIM,
-    DEFAULT_WORD_CHARS, Entry, FontSettings, GpuSettings, KeyOverrides, KeyboardSettings, Kind,
-    LinksSettings, Loaded, MAX_CONFIRM_OVER_KIB, MAX_FONT_FALLBACK_BYTES, MAX_FONT_FALLBACKS,
+    DEFAULT_WORD_CHARS, Entry, FileRead, FontSettings, GpuSettings, KeyOverrides, KeyboardSettings,
+    Kind, LinksSettings, Loaded, MAX_CONFIRM_OVER_KIB, MAX_FONT_FALLBACK_BYTES, MAX_FONT_FALLBACKS,
     MAX_PROFILE_AGENT, MAX_PROFILE_ARGS, MAX_PROFILE_ENV, MAX_PROFILE_TEXT, MAX_WORD_CHARS_BYTES,
     MenuSettings, NewTerminal, NotificationSettings, NotifyWhen, OverviewSettings, PaneSettings,
     PanelSide, PasteSettings, PowerPreference, Profile, ProfileCwd, ProfileSplit, Rgb, RowLayout,
-    SCHEME_NAMES, SelectionSettings, SettingChange, SettingEdit, SettingValue, Settings,
-    ShellIntegrationSettings, StatusSettings, TabPosition, TabSettings, TabStyle, TraySettings,
-    WindowMode, WindowSettings, WorkspaceSettings, bindings, default_bindings, default_profiles,
-    edit_text, entries, entry, parse_chord, profile_bindings, scheme,
+    SCHEME_NAMES, SaveOutcome, SelectionSettings, SettingChange, SettingEdit, SettingValue,
+    Settings, ShellIntegrationSettings, StatusSettings, TabPosition, TabSettings, TabStyle,
+    TraySettings, WindowMode, WindowSettings, WorkspaceSettings, bindings, default_bindings,
+    default_profiles, edit_text, entries, entry, parse_chord, profile_bindings, scheme,
 };

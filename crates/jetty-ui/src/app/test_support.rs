@@ -63,7 +63,7 @@ use egui::output::IMEOutput;
 use egui::{
     Event, FullOutput, Galley, LayerId, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape, pos2,
 };
-use jetty_config::{Loaded, SettingChange, Settings};
+use jetty_config::{FileRead, Loaded, SettingChange, Settings};
 use jetty_core::{ClientState, ClientStateStore, StoreError};
 use jetty_platform::{Desktop, DesktopApp, ShellEditor};
 use jetty_preview::{FileFacts, FileHead, FileReader, PreviewError};
@@ -73,7 +73,6 @@ use jetty_protocol::{
 };
 
 use super::dialog_frame::modal_id;
-use super::persist::FileRead;
 use super::{
     ActivityState, ClientApp, Dialog, Geometry, Link, ProfileState, RenderChanges, ScratchUi,
     ShotState, StatusState, chrome, empty_window, load_bindings, raise, windows, workspaces,
@@ -483,7 +482,6 @@ impl ClientApp {
             new_shortcuts: NewShortcuts::new(&bindings),
             bindings,
             profiles: ProfileState::load(&settings),
-            _watcher: None,
             settings_writer: None,
             pending_save: None,
             settings_rx,

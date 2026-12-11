@@ -2474,13 +2474,12 @@ mod tests {
         // Save Font Size as Default writes this window's size.
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("config.toml");
-        let (reads, _) = crossbeam_channel::unbounded();
         app.settings_writer = Some(
-            super::super::persist::SettingsWriter::start(
-                path.clone(),
+            jetty_config::SettingsFile::start_unwatched(
+                &path,
                 jetty_config::Settings::default(),
-                reads,
-                egui::Context::default(),
+                super::super::persist::SAVE_DELAY,
+                Box::new(|| {}),
             )
             .expect("start"),
         );

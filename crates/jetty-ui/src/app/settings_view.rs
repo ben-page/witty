@@ -9,12 +9,13 @@
 
 use std::time::Duration;
 
+#[cfg(test)]
 use crossbeam_channel::TryRecvError;
-use jetty_config::{Category, Entry, Loaded, Settings, entry};
+use jetty_config::{Category, Entry, FileRead, Loaded, SaveOutcome, Settings, SettingsFile, entry};
 use jetty_protocol::{ClientMsg, LaunchPlace};
 use jetty_render::FontFamilies;
 
-use super::persist::{self, FileRead, PendingSetting, SaveOutcome};
+use super::persist::{self, PendingSetting};
 use super::{
     ClientApp, Dialog, NewShortcuts, chrome, load_bindings, opacity_notice, view_settings,
 };
@@ -203,7 +204,7 @@ impl ClientApp {
         if self
             .settings_writer
             .as_ref()
-            .is_some_and(|w| w.save_batch(edits))
+            .is_some_and(|w| w.save_now(edits))
         {
             self.pending_save = Some(PendingSave {
                 base: d.draft.base().clone(),
@@ -232,16 +233,21 @@ impl ClientApp {
     /// saved closed.
     pub(super) fn apply_file_reads(&mut self) -> bool {
         let mut closed = false;
+        // Asked before the reads are taken: a thread that had ended by now
+        // sent every read it will, so none is left behind when it is let go.
+        let mut gone = self
+            .settings_writer
+            .as_ref()
+            .is_some_and(|w| !w.is_running());
         loop {
-            match self.settings_rx.try_recv() {
-                Ok(FileRead::Reload(loaded)) => self.apply_reload(loaded),
-                Ok(FileRead::Saved(outcome)) => closed |= self.on_saved(outcome),
-                Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => {
-                    self.writer_gone();
-                    break;
-                }
+            match self.next_file_read(&mut gone) {
+                Some(FileRead::Reload(loaded)) => self.apply_reload(loaded),
+                Some(FileRead::Saved(outcome)) => closed |= self.on_saved(outcome),
+                None => break,
             }
+        }
+        if gone {
+            self.writer_gone();
         }
         if self.pending_save.is_some() {
             // The writer wakes the context when it answers; this is the
@@ -249,6 +255,26 @@ impl ClientApp {
             self.ctx.request_repaint_after(SAVE_BACKSTOP);
         }
         closed
+    }
+
+    /// The next read of the config file: a test's fed read first, then the
+    /// file's own. A fed channel that hung up sets `gone`: the file's thread
+    /// ended (only a test can end it so).
+    fn next_file_read(&self, gone: &mut bool) -> Option<FileRead> {
+        #[cfg(test)]
+        match self.settings_rx.try_recv() {
+            Ok(read) => return Some(read),
+            Err(TryRecvError::Disconnected) => {
+                *gone = true;
+                return None;
+            }
+            Err(TryRecvError::Empty) => {}
+        }
+        #[cfg(not(test))]
+        let _ = gone;
+        self.settings_writer
+            .as_ref()
+            .and_then(SettingsFile::try_read)
     }
 
     /// The pending Save's answer, whatever became of the dialog that saved.
@@ -437,11 +463,11 @@ impl ClientApp {
             self.recorded.reloads += 1;
         }
         let dragging = self.panel_drag.is_some();
-        let is_pending = |s| {
+        let is_pending = |s: PendingSetting| {
             let queued = self
                 .settings_writer
                 .as_ref()
-                .is_some_and(|w| w.is_pending(s));
+                .is_some_and(|w| w.is_pending(s.key()));
             persist::held_during_drag(s, queued, dragging)
         };
         let tabs = is_pending(PendingSetting::TabStyle);

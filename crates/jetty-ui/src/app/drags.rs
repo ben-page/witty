@@ -146,7 +146,7 @@ impl ClientApp {
         if let Some(drag) = self.panel_drag.take() {
             let width = self.settings.activity_panel.width_px;
             if (width - drag.start).abs() > f32::EPSILON {
-                self.save_setting(SettingChange::ActivityPanelWidth(width));
+                self.save_setting(&SettingChange::ActivityPanelWidth(width));
             }
         }
     }
