@@ -57,12 +57,17 @@ impl HintStore for FileHints {
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
             jetty_platform::create_private_dir_all(dir)?;
         }
-        let mut tmp = path.as_os_str().to_owned();
-        tmp.push(format!(".tmp{}", std::process::id()));
-        let tmp = Path::new(&tmp);
-        std::fs::write(tmp, text)?;
-        std::fs::rename(tmp, path).inspect_err(|_| {
-            let _ = std::fs::remove_file(tmp);
+        // Private: only Jetty reads it. ReplaceLink: it is Jetty's own file, never a link's target.
+        // No folder sync and no stamp: a lost hint is told again, and one writer at a time.
+        let options = jetty_platform::ReplaceOptions {
+            mode: jetty_platform::FileMode::Private,
+            symlink: jetty_platform::OnSymlink::ReplaceLink,
+            sync_dir: false,
+            unless_changed: None,
+        };
+        jetty_platform::replace_file(path, text.as_bytes(), &options).map_err(|e| match e {
+            jetty_platform::ReplaceError::Io(e) => TrayError::Io(e),
+            jetty_platform::ReplaceError::Changed => TrayError::Io(std::io::Error::other(e)),
         })?;
         Ok(())
     }
@@ -134,6 +139,24 @@ mod tests {
             std::fs::read_to_string(&path).unwrap(),
             "tray\nnotifications\n"
         );
+    }
+
+    #[test]
+    fn the_hints_file_is_private() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tray-hints");
+        // An existing file with the umask's mode, as the old writer left it.
+        std::fs::write(&path, "tray\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        FileHints::new(&path)
+            .save(Hints {
+                told_tray: true,
+                told_notifications: false,
+            })
+            .unwrap();
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
     }
 
     #[test]

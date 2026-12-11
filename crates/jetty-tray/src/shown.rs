@@ -185,11 +185,18 @@ impl ShownStore for FileShown {
         }
         let text: String = lines.into_iter().collect();
         jetty_platform::create_private_dir_all(&self.dir)?;
-        // One name per process is enough: every save goes through the record's lock.
-        let tmp = self.dir.join(format!("{}{TMP}", self.me.file_name()));
-        std::fs::write(&tmp, text)?;
-        std::fs::rename(&tmp, &path).inspect_err(|_| {
-            let _ = std::fs::remove_file(&tmp);
+        // Private: only Jetty reads the record. ReplaceLink: it is this process's own file, never a
+        // link's target. No folder sync and no stamp: it is rewritten on every notification, and
+        // every save of it goes through the record's lock.
+        let options = jetty_platform::ReplaceOptions {
+            mode: jetty_platform::FileMode::Private,
+            symlink: jetty_platform::OnSymlink::ReplaceLink,
+            sync_dir: false,
+            unless_changed: None,
+        };
+        jetty_platform::replace_file(&path, text.as_bytes(), &options).map_err(|e| match e {
+            jetty_platform::ReplaceError::Io(e) => TrayError::Io(e),
+            jetty_platform::ReplaceError::Changed => TrayError::Io(std::io::Error::other(e)),
         })?;
         Ok(())
     }
