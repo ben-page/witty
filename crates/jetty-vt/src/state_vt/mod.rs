@@ -17,8 +17,9 @@ use crate::state::{Charsets, DecMode, State, TitleState};
 
 /// Appends to `out` the bytes that recreate `state` in a fresh terminal built from the same configuration.
 ///
-/// The order: the primary screen's rows, then what belongs to it alone (its saved cursor and kitty stack), then the
-/// state its screen shares ([`write_shared`]).
+/// The order: the primary screen's rows, then what belongs to it alone (its saved cursor and kitty stack); the
+/// alternate screen's rows and what belongs to it alone, entered and, when the primary is active, left again
+/// ([`write_alternate`]); then the state the active screen shares ([`write_shared`]).
 pub(crate) fn write(state: &State, out: &mut Vec<u8>) {
     let primary = state.screens.get(ScreenKind::Primary);
     let grid = &primary.grid;
@@ -31,7 +32,40 @@ pub(crate) fn write(state: &State, out: &mut Vec<u8>) {
     rows::write_rows(out, grid.history().iter().chain(grid.rows()), &mut writer);
     let with_1048 = state.modes.dec(DecMode::SaveCursor1048);
     screen::write_screen(out, &mut writer, primary, with_1048);
+    write_alternate(state, out, &mut writer, with_1048);
     write_shared(state, out, &mut writer);
+}
+
+/// Writes the alternate screen: entered with `?47h`, its rows from its top-left cell, its saved cursor and kitty
+/// stack, then left with `?47l` when the primary is active.
+///
+/// It is written whether or not it is active, because `?47` and `?1049` leave its text, its saved cursor and its
+/// kitty stack behind when the primary becomes active again. `?47` is the switch because it does nothing but switch:
+/// `?1049h` would save the cursor over the primary's saved cursor, already written, and `?1047l` and `?1049h` clear
+/// the alternate screen. `?47h` and `?47l` touch neither the primary's rows nor its history (Review Focus 3). The
+/// switch gives the alternate screen the primary's cursor, margins, tab stops and charsets, which are still those
+/// [`screen::write_screen`] requires; the active screen's own are written after, by [`write_shared`] (decision 4).
+///
+/// Every switch and every `?1048` set `?47`, `?1047` and `?1049` together to whether the alternate screen is
+/// active, and only RIS otherwise sets them (it clears them and makes the primary active). So in the source the
+/// three follow the active screen, and in the target they follow the screen these switches leave active, whichever
+/// `?1048h` is written between them (ruling R8).
+fn write_alternate(
+    state: &State,
+    out: &mut Vec<u8>,
+    writer: &mut rows::Writer<'_>,
+    with_1048: bool,
+) {
+    let alternate = state.screens.get(ScreenKind::Alternate);
+    modes::write_dec(out, DecMode::AltScreen47, true);
+    push_csi(out);
+    out.push(b'H');
+    let grid = &alternate.grid;
+    rows::write_rows(out, grid.history().iter().chain(grid.rows()), writer);
+    screen::write_screen(out, writer, alternate, with_1048);
+    if state.screens.kind() == ScreenKind::Primary {
+        modes::write_dec(out, DecMode::AltScreen47, false);
+    }
 }
 
 /// Writes the state the active screen shares, after all text, in an order where no sequence undoes an earlier one:

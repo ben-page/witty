@@ -238,14 +238,28 @@ pub(crate) fn assert_round_trips(config: &Config, input: &[u8]) {
 }
 
 /// Writes the state of `source`, which `input` describes, feeds the bytes to a fresh terminal built from the
-/// configuration `source` has now (its size after a resize), and asserts that both observe the same.
+/// configuration `source` has now (its size after a resize), asserts that both observe the same, and returns the
+/// target, so a test can feed both further.
 #[track_caller]
-pub(crate) fn assert_terminal_round_trips(source: &Terminal, input: &[u8]) {
+pub(crate) fn assert_terminal_round_trips(source: &Terminal, input: &[u8]) -> Terminal {
     let written = source.state_as_vt();
     let (_, _, state) = source.observe_parts();
     let mut target = Terminal::new(state.config.clone());
     target.feed(&written, Instant::now(), &mut Discard);
-    let (want, got) = (observe(source), observe(&target));
+    assert_observe_the_same(source, &target, input, &written);
+    target
+}
+
+/// Asserts that `source`, which `input` describes, and `target`, fed `written`, observe the same. A failure names the
+/// first field that differs and shows both byte strings escaped.
+#[track_caller]
+pub(crate) fn assert_observe_the_same(
+    source: &Terminal,
+    target: &Terminal,
+    input: &[u8],
+    written: &[u8],
+) {
+    let (want, got) = (observe(source), observe(target));
     let input = input.escape_ascii();
     let written = written.escape_ascii();
     if let Some(difference) = first_difference(&want, &got) {
