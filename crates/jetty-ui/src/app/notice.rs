@@ -37,7 +37,7 @@ impl ClientApp {
     /// (until `NOTICE_TIME` passes, then drops it). Returns the overlay's rect
     /// when one was drawn.
     pub(super) fn draw_notice(&mut self, ui: &Ui) -> Option<Rect> {
-        let text: &str = if self.resize_mode.is_some() {
+        let text: &str = if self.mode.resize().is_some() {
             RESIZE_HINT
         } else if let Some((text, at)) = &self.notice {
             let shown = at.elapsed();
@@ -105,8 +105,9 @@ mod tests {
         a.show_notice("x");
         assert_eq!(left_by_chrome(&mut a, 2.0), plain, "notice");
         a.notice = None;
-        a.resize_mode = a.active_tab_id();
-        assert!(a.resize_mode.is_some());
+        let tab = a.active_tab_id().expect("a tab");
+        a.enter_mode(crate::key_mode::KeyMode::Resize(tab));
+        assert!(a.mode.resize().is_some());
         assert_eq!(left_by_chrome(&mut a, 3.0), plain, "resize hint");
     }
 

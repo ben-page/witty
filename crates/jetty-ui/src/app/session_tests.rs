@@ -25,6 +25,7 @@ use super::view::pane_lane;
 use super::{ClientApp, Link, session};
 use crate::command::Command;
 use crate::conn::{ConnState, Connection, Peer, UiError};
+use crate::key_mode::KeyMode;
 use crate::overview::Row;
 use crate::overview::overlay::OverviewState;
 use crate::panes::panel_edge;
@@ -332,18 +333,16 @@ fn a_workspace_view_ends_what_pointed_at_a_gone_terminal() {
     drain_frame(&mut app);
     assert!(app.selection.is_some(), "terminal 1 is still shown");
 
-    // Select mode in terminal 2; then 2 closes: the view leaves it on (today's
-    // timing, ruling T4-b), and the next frame's keys end it, with its
-    // selection.
+    // Select mode in terminal 2; then 2 closes: the view's own frame ends it,
+    // with its selection (Review Focus 1; before, the next frame's keys did,
+    // ruling T4-b).
     open_both(&mut app);
     app.mirror.focus(term(2));
     app.enter_select_mode(term(2));
-    assert!(app.select.is_some(), "select mode is on");
+    assert!(matches!(app.mode, KeyMode::Select(_)), "select mode is on");
     peer.deliver(ServerMsg::Workspace(alone));
     drain_frame(&mut app);
-    assert!(app.select.is_some(), "the view alone does not end it");
-    app.key_frame(Vec::new());
-    assert!(app.select.is_none(), "select mode ends");
+    assert!(matches!(app.mode, KeyMode::Normal), "select mode ends");
     assert!(app.selection.current().is_none());
 }
 
@@ -647,4 +646,25 @@ fn a_reconnect_ends_every_drag_and_forgets_every_held_press() {
     ];
     let wrong: Vec<String> = cases.into_iter().flat_map(|case| case()).collect();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_reconnect_ends_the_modes_tied_to_a_terminal_or_tab_and_keeps_menu_mode() {
+    // Before, resize mode outlived the reconnect too; the decision row ends
+    // it with the old server's tab.
+    type Enter = fn(&mut ClientApp);
+    let modes: [(&str, Enter, bool); 4] = [
+        ("menu mode", ClientApp::toggle_menu_mode, true),
+        ("resize mode", ClientApp::toggle_resize_mode, false),
+        ("search bar", |a| a.open_search(term(1)), false),
+        ("select mode", |a| a.enter_select_mode(term(1)), false),
+    ];
+    for (mode, enter, kept) in modes {
+        let (app, _) = reconnected_while(|app| {
+            app.mirror.focus(term(1));
+            enter(app);
+            assert!(!matches!(app.mode, KeyMode::Normal), "{mode} is on");
+        });
+        assert_eq!(!matches!(app.mode, KeyMode::Normal), kept, "{mode}");
+    }
 }

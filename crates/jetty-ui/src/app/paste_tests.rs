@@ -291,10 +291,10 @@ fn paste_raw_command_with_the_search_bar_open_fills_the_query() {
     app.mirror.focus(term(1));
     app.key_frame(Vec::new());
     app.open_search(term(1));
-    assert!(app.search.bar().is_some());
+    assert!(app.mode.search().is_some());
     app.run(Command::PasteRaw(term(1)));
     app.key_frame(vec![Event::Paste("abc".into())]);
-    assert_eq!(app.search.bar().map(|b| b.query.as_str()), Some("abc"));
+    assert_eq!(app.mode.search().map(|b| b.query.as_str()), Some("abc"));
     assert_eq!(app.selection.queued_paste(), None);
     assert!(!app.dialog.is_open());
     // The bar searched; nothing was pasted to the terminal.

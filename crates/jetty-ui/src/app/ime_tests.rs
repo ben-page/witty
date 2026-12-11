@@ -3,12 +3,11 @@
 //! glue (`ime_output`, the cursor reset, a resize).
 
 use egui::{Event, ImeEvent, Key, Modifiers};
-use jetty_protocol::{ClientMsg, KeyKind, Pos, SplitDir, TermUpdate, TerminalId};
+use jetty_protocol::{ClientMsg, KeyKind, OverviewRequest, Pos, SplitDir, TermUpdate, TerminalId};
 
 use super::ClientApp;
 use super::ime::cursor_rect;
 use super::test_support::{CELL_PX, split, term, term_view, with_scratch};
-use crate::select_mode::MarkMode;
 use crate::selection::Selection;
 use crate::term_view::TermView;
 
@@ -343,7 +342,10 @@ fn select_mode_entered_while_composing_shows_its_cursor_at_once() {
     app.enter_select_mode(term(1));
     // Away from the program's cursor, so the two cannot be confused.
     let at = app.mirror.term(term(1)).expect("a screen").row_starts[3];
-    app.select.as_mut().expect("select mode").cursor = at;
+    match &mut app.mode {
+        crate::key_mode::KeyMode::Select(m) => m.cursor = at,
+        _ => panic!("select mode"),
+    }
     // The frame ends the preedit (select mode takes the keyboard), which
     // puts the program's cursor back; select mode's cursor must follow it.
     app.key_frame(Vec::new());
@@ -406,18 +408,17 @@ fn a_preedit_is_drawn_once_its_terminal_has_a_screen() {
 type TurnOn = fn(&mut ClientApp);
 
 #[test]
-fn ime_is_off_while_a_mode_dialog_or_the_setting_takes_the_keyboard() {
-    let cases: [(&str, TurnOn); 6] = [
+fn the_input_method_runs_only_when_a_terminal_owns_the_keys() {
+    let cases: [(&str, TurnOn); 7] = [
         ("setting off", |a| a.settings.get_mut().keyboard.ime = false),
-        ("menu mode", |a| a.menu.enter()),
-        ("search bar", |a| a.search.open(term(1))),
-        ("select mode", |a| {
-            a.select = Some(MarkMode::new(term(1), Pos::default()));
-        }),
-        ("resize mode", |a| a.resize_mode = a.active_tab_id()),
+        ("menu mode", ClientApp::toggle_menu_mode),
+        ("search bar", |a| a.open_search(term(1))),
+        ("select mode", |a| a.enter_select_mode(term(1))),
+        ("resize mode", ClientApp::toggle_resize_mode),
         ("dialog", |a| {
             assert!(a.open_dialog(super::view::restart_server_dialog()));
         }),
+        ("Overview", |a| a.open_overview(OverviewRequest::Show)),
     ];
     for (why, turn_on) in cases {
         let mut app = app();
@@ -437,4 +438,28 @@ fn ime_is_off_while_a_mode_dialog_or_the_setting_takes_the_keyboard() {
             "{why}"
         );
     }
+
+    // A terminal owns the keys: a pane, or the scratch terminal.
+    let mut app = app();
+    assert!(app.key_frame(Vec::new()).is_some(), "a pane");
+    app.show(with_scratch(
+        split(SplitDir::Right, term(1), term(2)),
+        term(3),
+    ));
+    app.add_term(term(3), screen(0));
+    assert!(app.scratch_has_keys());
+    assert!(app.key_frame(Vec::new()).is_some(), "the scratch terminal");
+}
+
+#[test]
+fn today_the_input_method_stays_on_with_no_terminal() {
+    // Pinned, not changed: with no workspace nobody owns the keys, yet the
+    // input method runs (at the panes' corner), as it did before the input
+    // owner. Its commits reach no terminal.
+    let mut app = ClientApp::for_test();
+    app.key_frame(Vec::new());
+    assert_eq!(app.input_owner(), crate::key_mode::InputOwner::Nobody);
+    assert!(app.key_frame(Vec::new()).is_some());
+    app.key_frame(vec![preedit("ni"), commit("你")]);
+    assert_eq!(app.take_sent(), []);
 }

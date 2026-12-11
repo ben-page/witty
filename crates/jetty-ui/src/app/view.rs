@@ -18,6 +18,7 @@ use jetty_render::{PaneFocus, RenderResources, TermCallback, ViewKey};
 use super::banner::BannerAction;
 use super::{ClientApp, Confirmed, Dialog};
 use crate::command::Command;
+use crate::menus::mode::MenuBarMode;
 use crate::menus::{MenuPick, OverviewButton, menu_bar, pane_menu, scratch_menu};
 use crate::mirror::{LayoutInput, PaneRect};
 use crate::panes::{GRAB, SCROLL_LANE};
@@ -28,6 +29,9 @@ use crate::workspaces::workspace_switcher;
 
 /// Window resizes tried for `--grid` before giving up.
 const MAX_FIT_ATTEMPTS: u8 = 5;
+
+/// What the menu bar draws of menu mode while it is off.
+static MENU_OFF: MenuBarMode = MenuBarMode::Off;
 
 /// The confirmation "Restart server" shows.
 pub(super) fn restart_server_dialog() -> Dialog {
@@ -86,28 +90,31 @@ impl ClientApp {
             .show_separator_line(false)
             .show(ui, |ui| {
                 let cx = self.window_facts();
+                let (mode, highlight) = self
+                    .mode
+                    .menu()
+                    .map_or((&MENU_OFF, None), |on| (&on.mode, on.highlight));
                 let overview = OverviewButton {
                     count: self.mirror.needs_you(),
                     open: self.overview.is_some(),
                     shown: cx.has_workspace,
                 };
-                bar = menu_bar(
-                    ui,
-                    &cx,
-                    &self.menu.mode,
-                    self.menu.highlight,
-                    &self.chrome,
-                    overview,
-                );
+                bar = menu_bar(ui, &cx, mode, highlight, &self.chrome, overview);
             });
         match bar {
             None => {}
             Some(MenuPick::Run(c)) => {
                 // Picked with the mouse, from menu mode's drop-down too.
-                self.menu.leave();
+                if self.mode.menu().is_some() {
+                    self.end_mode();
+                }
                 picked = Some(c);
             }
-            Some(MenuPick::OpenSubmenu { depth, index }) => self.menu.open_child(depth, index),
+            Some(MenuPick::OpenSubmenu { depth, index }) => {
+                if let Some(on) = self.mode.menu_mut() {
+                    on.open_child(depth, index);
+                }
+            }
         }
 
         if let Some((text, action)) = self.current_banner() {

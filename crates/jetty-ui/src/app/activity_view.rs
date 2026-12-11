@@ -256,7 +256,7 @@ impl ClientApp {
             return None;
         }
         let side = self.settings.get().activity_panel.side;
-        let searching = self.search.bar().map(|b| b.term);
+        let searching = self.mode.search().map(|b| b.term);
         let mut picked = None;
         for &PaneRect { term, outer, .. } in self.mirror.tab_panes() {
             let n = commands(term, self.mirror.activity_panels());

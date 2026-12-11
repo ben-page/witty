@@ -44,6 +44,50 @@ pub struct MenuNav {
     swallow: bool,
 }
 
+/// Menu mode while it is on: where it is (never `Off`) and the highlighted
+/// entry. The window keeps it in its keyboard mode
+/// ([`crate::key_mode::KeyMode::Menu`]) and joins it with [`MenuKeys`] into a
+/// [`MenuNav`] for each event.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MenuOn {
+    /// Where menu mode is: `Bar` or `Open`.
+    pub mode: MenuBarMode,
+    /// The highlighted entry (see [`MenuNav::highlight`]).
+    pub highlight: Option<usize>,
+}
+
+impl MenuOn {
+    /// Menu mode entered at the bar.
+    #[must_use]
+    pub fn bar() -> Self {
+        Self {
+            mode: MenuBarMode::Bar,
+            highlight: None,
+        }
+    }
+
+    /// Opens the submenu at entry `index` of the open level at `depth` (see
+    /// [`MenuNav::open_child`]).
+    pub fn open_child(&mut self, depth: usize, index: usize) {
+        open_child(&mut self.mode, &mut self.highlight, depth, index);
+    }
+}
+
+/// What menu mode keeps while it is off, and across the times it is on: an
+/// Alt press in progress, and the swallow after a key that ended the mode.
+#[derive(Debug, Default)]
+pub struct MenuKeys {
+    tap: AltTap,
+    swallow: bool,
+}
+
+impl MenuKeys {
+    /// Forgets an Alt press in progress (focus lost, a dialog opened).
+    pub fn reset_tap(&mut self) {
+        self.tap.reset();
+    }
+}
+
 /// What one key press did in menu mode.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MenuKey {
@@ -215,6 +259,18 @@ fn open_key(
     MenuKey::Consumed
 }
 
+/// Opens the submenu at entry `index` of the open level at `depth` in `mode`
+/// (see [`MenuNav::open_child`]).
+fn open_child(mode: &mut MenuBarMode, highlight: &mut Option<usize>, depth: usize, index: usize) {
+    if let MenuBarMode::Open(path) = mode
+        && depth < path.len()
+    {
+        path.truncate(depth + 1);
+        path.push(index);
+        *highlight = None;
+    }
+}
+
 /// The index after `from` (before it with `back`) among `n`, wrapping;
 /// from `None`, the first (or last). `n` must not be 0.
 fn wrap(from: Option<usize>, n: usize, back: bool) -> usize {
@@ -277,24 +333,40 @@ impl MenuNav {
     /// does. The highlight starts over. Nothing happens unless that level
     /// is open.
     pub fn open_child(&mut self, depth: usize, index: usize) {
-        if let MenuBarMode::Open(path) = &mut self.mode
-            && depth < path.len()
-        {
-            path.truncate(depth + 1);
-            path.push(index);
-            self.highlight = None;
+        open_child(&mut self.mode, &mut self.highlight, depth, index);
+    }
+
+    /// Menu mode's state from its two halves: `on` while it is on (`None`:
+    /// off), and what it keeps while off.
+    #[must_use]
+    pub fn join(on: Option<MenuOn>, keys: MenuKeys) -> Self {
+        let on = on.unwrap_or_default();
+        Self {
+            mode: on.mode,
+            highlight: on.highlight,
+            tap: keys.tap,
+            swallow: keys.swallow,
         }
+    }
+
+    /// The two halves [`Self::join`] takes: `Some` while menu mode is on.
+    #[must_use]
+    pub fn split(self) -> (Option<MenuOn>, MenuKeys) {
+        let keys = MenuKeys {
+            tap: self.tap,
+            swallow: self.swallow,
+        };
+        let on = (self.mode != MenuBarMode::Off).then_some(MenuOn {
+            mode: self.mode,
+            highlight: self.highlight,
+        });
+        (on, keys)
     }
 
     /// Leaves menu mode.
     pub fn leave(&mut self) {
         self.mode = MenuBarMode::Off;
         self.highlight = None;
-    }
-
-    /// Forgets an Alt press in progress (focus lost, a dialog opened).
-    pub fn reset_tap(&mut self) {
-        self.tap.reset();
     }
 }
 

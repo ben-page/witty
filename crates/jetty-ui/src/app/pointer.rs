@@ -16,6 +16,7 @@ use jetty_protocol::{ClientMsg, MouseEvent, MouseKind, MouseMode, Pos, TabId, Te
 use super::ClientApp;
 use crate::input::egui_mod_bits;
 use crate::input_router::{WheelAction, cell_at, middle_paste_target, press_kind, wheel_action};
+use crate::key_mode::InputOwner;
 use crate::mirror::PaneRect;
 use crate::panes::{Separator, drag_ratio};
 use crate::paste_check::PasteKind;
@@ -50,8 +51,12 @@ impl ClientApp {
             .events
             .iter()
             .any(|e| matches!(e, Event::WindowFocused(false)));
-        // The Overview covers the panes; the preview takes no mouse input.
-        let covered = self.dialog.is_open() || self.overview.is_some();
+        // A dialog or the Overview owns the input: the Overview covers the
+        // panes, and its preview takes no mouse input.
+        let covered = matches!(
+            self.input_owner(),
+            InputOwner::Dialog | InputOwner::Overview
+        );
         self.release_lost_presses(down, covered || focus_lost, mods);
         if covered {
             self.end_drags();

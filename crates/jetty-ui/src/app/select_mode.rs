@@ -8,8 +8,8 @@ use egui::{Event, Ui};
 use jetty_protocol::{ClientMsg, CursorShape, CursorView, Pos, TerminalId};
 
 use super::ClientApp;
-use super::modes::mode_ends;
 use super::search::pending_paste_after;
+use crate::key_mode::KeyMode;
 use crate::select_mode::{MarkInput, MarkMode, MarkOutcome, MarkView, start_pos};
 use crate::selection::CopyTarget;
 use crate::term_view::TermView;
@@ -24,7 +24,7 @@ impl ClientApp {
     /// when that is hidden or off screen). On already, or with no screen to
     /// select from yet, nothing changes.
     pub(super) fn enter_select_mode(&mut self, term: TerminalId) {
-        if self.select.as_ref().is_some_and(|m| m.term == term) {
+        if self.mode.select().is_some_and(|m| m.term == term) {
             return;
         }
         let Some(v) = self.mirror.term(term) else {
@@ -35,41 +35,26 @@ impl ClientApp {
         let Some(start) = start_pos(&v.row_starts, v.grid.cols(), at) else {
             return;
         };
-        self.end_modes();
+        self.enter_mode(KeyMode::Select(MarkMode::new(term, start)));
         self.selection.forget_span();
         // A drag still under way would fight the mode over the selection.
         self.pointer.end_selection_drag();
-        self.select = Some(MarkMode::new(term, start));
         self.selection.clear();
     }
 
-    /// Ends select mode when its terminal no longer has the keyboard (it
-    /// closed, or another pane or tab took over), a dialog or the Overview
-    /// opened, the window lost focus, or the cursor's text left the screen
-    /// (a screen switch or eviction).
-    pub(super) fn end_stale_select_mode(&mut self) {
-        let Some(mode) = &self.select else { return };
-        let focused = self.ctx.input(|i| i.focused);
-        let view = self
-            .mirror
-            .term(mode.term)
-            .map(|v| mark_view(v, &self.settings.get().selection.word_chars));
-        if select_mode_ends(
-            mode,
-            self.key_target(),
-            view.as_ref(),
-            self.dialog.is_open(),
-            focused,
-            self.overview.is_some(),
-        ) {
-            self.leave_select_mode();
-        }
+    /// Whether select mode `mode`'s cursor text is gone: its terminal has no
+    /// view, or the text left the screen (a screen switch or eviction). See
+    /// [`Self::end_stale_mode`].
+    pub(super) fn select_text_gone(&self, mode: &MarkMode) -> bool {
+        self.mirror.term(mode.term).is_none_or(|v| {
+            mode.text_gone(&mark_view(v, &self.settings.get().selection.word_chars))
+        })
     }
 
     /// Gives `ev` to select mode: `true` while the mode is on (it takes
     /// every event, so none reaches a terminal or a shortcut).
     pub(super) fn select_event(&mut self, ev: &Event) -> bool {
-        let Some(mode) = self.select.as_mut() else {
+        let Some(mode) = self.mode.select_mut() else {
             return false;
         };
         self.selection
@@ -98,14 +83,14 @@ impl ClientApp {
     /// anchor where the cursor is when it runs, so the selection starts
     /// again from there.
     pub(super) fn select_mode_updated(&mut self, term: TerminalId) {
-        let Some(mode) = self.select.as_mut().filter(|m| m.term == term) else {
+        let Some(mode) = self.mode.select_mut().filter(|m| m.term == term) else {
             return;
         };
         let Some(v) = self.mirror.term(term) else {
             return;
         };
-        if mode.anchor.is_some() && !self.selection.is_some() {
-            mode.anchor = None;
+        if !self.selection.is_some() {
+            mode.selection_dropped();
         }
         let outcome = mode.on_view(
             &mark_view(v, &self.settings.get().selection.word_chars),
@@ -118,7 +103,7 @@ impl ClientApp {
     /// passed its deadline expires; a frame is asked for at the
     /// next deadline, so expiry needs no input.
     pub(super) fn tick_select_mode(&mut self) {
-        let Some(mode) = self.select.as_mut() else {
+        let Some(mode) = self.mode.select_mut() else {
             return;
         };
         let term = mode.term;
@@ -143,7 +128,7 @@ impl ClientApp {
     /// select mode is waiting on settles now, so the mode never scrolls
     /// against the user.
     pub(super) fn select_mode_wheel(&mut self, term: TerminalId) {
-        let Some(mode) = self.select.as_mut().filter(|m| m.term == term) else {
+        let Some(mode) = self.mode.select_mut().filter(|m| m.term == term) else {
             return;
         };
         let Some(v) = self.mirror.term(term) else {
@@ -156,7 +141,7 @@ impl ClientApp {
     /// Does what select mode asked for: shows its selection, scrolls or
     /// reveals its cursor, copies, or leaves.
     fn carry_out_select(&mut self, term: TerminalId, outcome: MarkOutcome) {
-        let selection = self.select.as_ref().and_then(MarkMode::selection);
+        let selection = self.mode.select().and_then(MarkMode::selection);
         match outcome {
             MarkOutcome::Consumed => {}
             MarkOutcome::Moved => self.selection.set(selection),
@@ -185,8 +170,8 @@ impl ClientApp {
     /// Leaves select mode, dropping its selection (every way out does: Esc,
     /// a copy, a press, a mode ending it, focus loss).
     fn leave_select_mode(&mut self) {
-        if self.select.take().is_some() {
-            self.selection.clear();
+        if self.mode.select().is_some() {
+            self.end_mode();
         }
     }
 
@@ -194,7 +179,7 @@ impl ClientApp {
     /// terminal's own cursor (the program's, which the mode never changes;
     /// the input method's caret while a preedit is drawn there).
     pub(super) fn update_select_cursor(&mut self) {
-        let mode = self.select.as_ref();
+        let mode = self.mode.select();
         for (t, v) in self.mirror.terms_mut() {
             match mode.filter(|m| m.term == t) {
                 Some(m) => v.grid.cursor = mode_cursor(m.cursor, &v.row_starts, v.grid.cols()),
@@ -207,7 +192,9 @@ impl ClientApp {
 
     /// Draws the hint at its pane's top-right corner.
     pub(super) fn draw_select_hint(&self, ui: &Ui) {
-        let Some(mode) = &self.select else { return };
+        let Some(mode) = self.mode.select() else {
+            return;
+        };
         self.pane_overlay(ui, mode.term, "jetty-select-hint", |ui| {
             ui.label(HINT);
         });
@@ -246,26 +233,6 @@ fn mode_cursor(pos: Pos, row_starts: &[Pos], cols: u16) -> CursorView {
     }
 }
 
-/// Whether select mode `mode` ends: as every mode does ([`mode_ends`]), or
-/// its terminal has no view, or the cursor's text is gone from the view (the
-/// screen switched, or the text was evicted).
-pub(super) fn select_mode_ends(
-    mode: &MarkMode,
-    key_target: Option<TerminalId>,
-    view: Option<&MarkView<'_>>,
-    dialog_open: bool,
-    window_focused: bool,
-    overview_open: bool,
-) -> bool {
-    mode_ends(
-        mode.term,
-        key_target,
-        dialog_open,
-        window_focused,
-        overview_open,
-    ) || view.is_none_or(|v| mode.text_gone(v))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -279,64 +246,47 @@ mod tests {
         Pos::new(ScreenView::Primary, line, offset)
     }
 
+    /// Select mode in terminal 1 of a split, its cursor on line 5 (the
+    /// screen's rows start at lines 0 to 23), with the frame's keys run.
+    fn in_select_mode() -> ClientApp {
+        use super::super::test_support::{split, term_view};
+        let mut app = ClientApp::for_test();
+        app.show(split(jetty_protocol::SplitDir::Right, t(1), t(2)));
+        app.add_term(t(1), term_view(80, 24, 0, 0));
+        app.mirror.focus(t(1));
+        app.enter_select_mode(t(1));
+        match &mut app.mode {
+            KeyMode::Select(m) => m.cursor = p(5, 2),
+            _ => panic!("select mode is on"),
+        }
+        app.key_frame(Vec::new());
+        assert!(app.mode.select().is_some());
+        app
+    }
+
     #[test]
-    fn select_mode_ends_on_dialog_focus_loss_screen_switch_and_terminal_change() {
-        let mode = MarkMode::new(t(1), p(5, 2));
-        let rows = [p(4, 0), p(5, 0), p(6, 0)];
-        let view = MarkView {
-            row_starts: &rows,
-            cols: 10,
-            cells: &[],
-            viewport_offset: 0,
-            history: 0,
-            oldest: p(0, 0),
-            word_chars: "",
-        };
-        let v = Some(&view);
-        assert!(!select_mode_ends(&mode, Some(t(1)), v, false, true, false));
-        assert!(
-            select_mode_ends(&mode, Some(t(1)), v, true, true, false),
-            "dialog"
-        );
-        assert!(
-            select_mode_ends(&mode, Some(t(1)), v, false, false, false),
-            "focus"
-        );
-        assert!(
-            select_mode_ends(&mode, Some(t(1)), v, false, true, true),
-            "Overview"
-        );
-        assert!(
-            select_mode_ends(&mode, Some(t(2)), v, false, true, false),
-            "another pane or tab has the keyboard"
-        );
-        assert!(
-            select_mode_ends(&mode, None, v, false, true, false),
-            "terminal gone"
-        );
-        assert!(
-            select_mode_ends(&mode, Some(t(1)), None, false, true, false),
-            "no view"
-        );
-        let alt: Vec<Pos> = (0..3)
-            .map(|l| Pos::new(ScreenView::Alternate, l, 0))
-            .collect();
-        let switched = MarkView {
-            row_starts: &alt,
-            ..view
-        };
-        assert!(
-            select_mode_ends(&mode, Some(t(1)), Some(&switched), false, true, false),
-            "screen switch"
-        );
-        let evicted = MarkView {
-            oldest: p(6, 0),
-            ..view
-        };
-        assert!(
-            select_mode_ends(&mode, Some(t(1)), Some(&evicted), false, true, false),
-            "text evicted"
-        );
+    fn leaving_the_screen_takes_select_mode_with_it() {
+        type Change = fn(&mut TermView);
+        let cases: [(&str, Change); 3] = [
+            ("screen switch", |v| {
+                for (line, s) in (0..).zip(&mut v.row_starts) {
+                    *s = Pos::new(ScreenView::Alternate, line, 0);
+                }
+            }),
+            ("text evicted", |v| v.oldest = p(6, 0)),
+            ("text kept", |v| v.oldest = p(5, 0)),
+        ];
+        for (why, change) in cases {
+            let mut app = in_select_mode();
+            change(app.mirror.term_mut(t(1)).expect("a screen"));
+            app.key_frame(Vec::new());
+            assert_eq!(app.mode.select().is_none(), why != "text kept", "{why}");
+        }
+        // No view of its terminal.
+        let mut app = in_select_mode();
+        app.mirror.remove_term(t(1));
+        app.key_frame(Vec::new());
+        assert!(app.mode.select().is_none(), "no view");
     }
 
     #[test]

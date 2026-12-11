@@ -9,6 +9,7 @@ use jetty_protocol::{ClientMsg, KeyCode, KeyKind, KeyName, OverviewRequest, Pos,
 
 use super::test_support::term;
 use super::{ClientApp, Dialog};
+use crate::key_mode::KeyMode;
 use crate::key_tags::FakeTap;
 use crate::overview::{Focus, GroupBy, Row};
 use crate::select_mode::MarkMode;
@@ -132,7 +133,7 @@ fn keypad_enter_still_fires_a_binding_on_enter() {
         key(Key::Enter, false, false),
     ]);
     assert!(
-        app.search.bar().is_some(),
+        app.mode.search().is_some(),
         "the binding opened the search bar"
     );
     assert_eq!(keys_to(&app.take_sent(), term(1)), []);
@@ -146,15 +147,19 @@ fn keys_a_mode_takes_still_consume_their_records() {
     let cases: [(&str, Toggle, Toggle); 6] = [
         (
             "search bar",
-            |a| a.search.open(term(1)),
-            |a| a.search.close(),
+            |a| a.open_search(term(1)),
+            ClientApp::end_mode,
         ),
         (
             "select mode",
-            |a| a.select = Some(MarkMode::new(term(1), Pos::default())),
-            |a| a.select = None,
+            |a| a.enter_mode(KeyMode::Select(MarkMode::new(term(1), Pos::default()))),
+            ClientApp::end_mode,
         ),
-        ("menu mode", |a| a.menu.enter(), |a| a.menu.leave()),
+        (
+            "menu mode",
+            ClientApp::toggle_menu_mode,
+            ClientApp::end_mode,
+        ),
         (
             "preedit",
             |a| {

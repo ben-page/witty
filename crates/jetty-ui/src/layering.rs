@@ -1016,9 +1016,7 @@ const SHARED_FIELDS: &[&str] = &[
     "preview_hold",
     "quitting",
     "render_changes",
-    "resize_mode",
     "scratch",
-    "select",
     "tags",
     "windows",
 ];

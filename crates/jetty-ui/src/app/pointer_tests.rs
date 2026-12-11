@@ -1197,6 +1197,30 @@ fn a_held_press_is_released_when_the_overview_opens() {
 }
 
 #[test]
+fn a_press_over_a_pane_reaches_no_terminal_while_the_overview_owns_input() {
+    let mut app = stacked_with_panel();
+    all_report(&mut app);
+    app.mirror.focus(term(1));
+    app.open_overview(OverviewRequest::Show);
+    assert_eq!(app.input_owner(), crate::key_mode::InputOwner::Overview);
+    let _ = app.take_sent();
+    let over_2 = app.pane_rects(term(2)).0.center();
+    app.press_at(over_2);
+    app.move_to(over_2 + egui::vec2(30.0, 20.0));
+    app.release_at(over_2);
+    assert_eq!(reports(&app.take_sent()), [], "no report");
+    assert_eq!(app.mirror.focused(), Some(term(1)), "no focus change");
+    // Nor a selection, in a terminal that does not report.
+    let mut v = term_view(80, 24, 0, 0);
+    v.modes.mouse = MouseMode::Off;
+    app.add_term(term(2), v);
+    app.press_at(over_2);
+    app.move_to(over_2 + egui::vec2(30.0, 20.0));
+    assert!(app.selection.current().is_none(), "no selection");
+    assert!(app.pointer.selection_drag().is_none());
+}
+
+#[test]
 fn a_held_press_whose_release_is_lost_is_released_at_its_last_cell() {
     let mut app = stacked_with_panel();
     terminal_2_reports(&mut app);

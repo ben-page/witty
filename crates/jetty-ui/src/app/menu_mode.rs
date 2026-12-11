@@ -1,13 +1,17 @@
 //! Menu mode in the window: every input event passes through
-//! [`menu_event`] before the shortcuts and the terminal see it, and the mode
-//! ends when the window loses focus or a dialog opens.
+//! [`menu_event`] before the shortcuts and the terminal see it (except while
+//! the search bar or select mode is on: they take every event). Its on-state
+//! is the window's keyboard mode; what it keeps while off (the Alt tap) is
+//! `ClientApp::menu`. It ends when the window loses focus or a dialog opens
+//! (`ClientApp::end_stale_mode`).
 
 use egui::Event;
 use jetty_protocol::{TabId, TerminalId};
 
 use super::ClientApp;
 use crate::command::{Command, PanelItem, WindowFacts, alone_in_tab, only_terminal};
-use crate::menus::mode::{MenuBarMode, MenuInput, MenuKey, MenuNav, menu_event};
+use crate::key_mode::KeyMode;
+use crate::menus::mode::{MenuBarMode, MenuInput, MenuKey, MenuNav, MenuOn, menu_event};
 use crate::menus::tree::TOP_MENUS;
 use crate::menus::{menu_popup_id, path_entries};
 
@@ -16,8 +20,9 @@ impl ClientApp {
     /// (every key and `Text` event while the mode is on), and the caller
     /// skips it. Runs the command an entry's letter picked.
     pub(super) fn menu_mode_event(&mut self, ev: &Event) -> bool {
-        let was_on = self.menu.is_on();
-        let mut nav = std::mem::take(&mut self.menu);
+        let on = self.mode.menu_mut().map(std::mem::take);
+        let was_on = on.is_some();
+        let mut nav = MenuNav::join(on, std::mem::take(&mut self.menu));
         let (commands, consumed) = {
             let cx = self.window_facts();
             let open = |path: &[usize]| path_entries(path, &cx);
@@ -40,13 +45,19 @@ impl ClientApp {
             };
             route_in_menu_mode(&mut nav, &input, std::slice::from_ref(ev))
         };
-        self.menu = nav;
-        if !was_on && self.menu.is_on() {
-            // A menu opened with the mouse would sit under the keyboard's.
-            egui::Popup::close_all(&self.ctx);
-            // One mode at a time. The search bar and select mode take
-            // every event before menu mode, so only resize mode can be on.
-            self.resize_mode = None;
+        let (on, keys) = nav.split();
+        self.menu = keys;
+        match (on, self.mode.menu_mut()) {
+            (Some(on), Some(still)) => *still = on,
+            (Some(on), None) => {
+                // A menu opened with the mouse would sit under the keyboard's.
+                egui::Popup::close_all(&self.ctx);
+                // One mode at a time: this ends resize mode (the search bar
+                // and select mode take every event before menu mode).
+                self.enter_mode(KeyMode::Menu(on));
+            }
+            (None, _) if was_on => self.end_mode(),
+            (None, _) => {}
         }
         for c in commands {
             self.run(c);
@@ -54,24 +65,16 @@ impl ClientApp {
         consumed > 0
     }
 
-    /// Ends menu mode when a dialog (the palette included) is open or the
-    /// window has lost focus; forgets an Alt press either way.
-    pub(super) fn end_stale_menu_mode(&mut self) {
-        let focused = self.ctx.input(|i| i.focused);
-        end_if_stale(&mut self.menu, self.dialog.is_open(), focused);
-    }
-
     /// Runs the `menu_mode` action: enters menu mode when it is off, leaves
     /// it when it is on. In practice it only enters: while the mode is on,
     /// [`menu_event`] takes the chord first, and an open dialog (the
     /// palette) has already ended it. Entering ends the other modes.
     pub(super) fn toggle_menu_mode(&mut self) {
-        if self.menu.is_on() {
-            self.menu.leave();
+        if self.mode.menu().is_some() {
+            self.end_mode();
         } else {
             egui::Popup::close_all(&self.ctx);
-            self.end_modes();
-            self.menu.enter();
+            self.enter_mode(KeyMode::Menu(MenuOn::bar()));
         }
     }
 
@@ -159,15 +162,6 @@ impl ClientApp {
                 ..self.window_facts()
             },
         }
-    }
-}
-
-/// Ends menu mode and forgets an Alt press when a dialog is open or the
-/// window is not focused.
-pub(super) fn end_if_stale(nav: &mut MenuNav, dialog_open: bool, focused: bool) {
-    if dialog_open || !focused {
-        nav.leave();
-        nav.reset_tap();
     }
 }
 
@@ -286,17 +280,26 @@ mod tests {
             (false, false, true),
             (true, false, true),
         ] {
-            let mut nav = bar();
-            end_if_stale(&mut nav, dialog_open, focused);
-            assert_eq!(nav.is_on(), !stale, "{dialog_open} {focused}");
+            // A frame with the dialog open, the window focused or not.
+            let stale_frame = |app: &mut ClientApp| {
+                if dialog_open {
+                    assert!(app.open_dialog(super::super::Dialog::About));
+                }
+                app.key_frame_in(focused, Vec::new());
+                app.close_dialog();
+            };
+            let mut app = two_tabs();
+            app.toggle_menu_mode();
+            stale_frame(&mut app);
+            assert_eq!(app.mode.menu().is_some(), !stale, "{dialog_open} {focused}");
 
             // An Alt press before the dialog or the focus loss is forgotten:
             // its release is not a tap.
-            let mut nav = MenuNav::default();
-            route(&mut nav, &[alt(true, Modifiers::NONE)]);
-            end_if_stale(&mut nav, dialog_open, focused);
-            route(&mut nav, &[alt(false, Modifiers::ALT)]);
-            assert_eq!(nav.is_on(), !stale, "{dialog_open} {focused}");
+            let mut app = two_tabs();
+            app.key_frame(vec![alt(true, Modifiers::NONE)]);
+            stale_frame(&mut app);
+            app.key_frame(vec![alt(false, Modifiers::ALT)]);
+            assert_eq!(app.mode.menu().is_some(), !stale, "{dialog_open} {focused}");
         }
     }
 
@@ -349,7 +352,10 @@ mod tests {
     fn opened_at(path: &[usize]) -> (ClientApp, egui::FullOutput) {
         let mut app = two_tabs();
         crate::chrome::install_fonts(&app.ctx);
-        app.menu.mode = MenuBarMode::Open(path.to_vec());
+        app.enter_mode(KeyMode::Menu(MenuOn {
+            mode: MenuBarMode::Open(path.to_vec()),
+            highlight: None,
+        }));
         let mut out = menu_frame(&mut app, Vec::new());
         for _ in 0..3 {
             out = menu_frame(&mut app, Vec::new());
@@ -391,8 +397,11 @@ mod tests {
         let (mut app, out) = opened_at(&[TAB]);
         let style = index_of(&app, &[TAB], "Tab Style");
         click(&mut app, entry_at(&out, "Tab Style"));
-        assert_eq!(app.menu.mode, MenuBarMode::Open(vec![TAB, style]));
-        assert_eq!(app.menu.highlight, None);
+        assert_eq!(
+            app.mode.menu().map(|m| &m.mode),
+            Some(&MenuBarMode::Open(vec![TAB, style]))
+        );
+        assert_eq!(app.mode.menu().and_then(|m| m.highlight), None);
         // The submenu is drawn (a new drop-down's first frame only sizes
         // it), and nothing ran.
         menu_frame(&mut app, Vec::new());
@@ -415,7 +424,7 @@ mod tests {
         let (mut app, out) = opened_at(&[TAB, style]);
         click(&mut app, entry_at(&out, label));
         assert_eq!(app.settings.tab_style(), other);
-        assert_eq!(app.menu.mode, MenuBarMode::Off);
+        assert_eq!(app.mode.menu(), None);
     }
 
     #[test]
@@ -424,7 +433,10 @@ mod tests {
         let (mut app, out) = opened_at(&[TAB]);
         let _ = (app.take_sent(), app.take_saved());
         click(&mut app, entry_at(&out, "Move Tab Left"));
-        assert_eq!(app.menu.mode, MenuBarMode::Open(vec![TAB]));
+        assert_eq!(
+            app.mode.menu().map(|m| &m.mode),
+            Some(&MenuBarMode::Open(vec![TAB]))
+        );
         assert_eq!((app.take_sent(), app.take_saved()), (vec![], vec![]));
         // Nothing closed: Recently Closed holds a note.
         let app = two_tabs();
@@ -432,7 +444,10 @@ mod tests {
         let (mut app, out) = opened_at(&[TAB, closed]);
         let _ = (app.take_sent(), app.take_saved());
         click(&mut app, entry_at(&out, "Nothing closed yet"));
-        assert_eq!(app.menu.mode, MenuBarMode::Open(vec![TAB, closed]));
+        assert_eq!(
+            app.mode.menu().map(|m| &m.mode),
+            Some(&MenuBarMode::Open(vec![TAB, closed]))
+        );
         assert_eq!((app.take_sent(), app.take_saved()), (vec![], vec![]));
     }
 
@@ -441,10 +456,13 @@ mod tests {
         let app = two_tabs();
         let style = index_of(&app, &[TAB], "Tab Style");
         let (mut app, out) = opened_at(&[TAB, style]);
-        app.menu.highlight = Some(1);
+        app.mode.menu_mut().expect("menu mode").highlight = Some(1);
         click(&mut app, entry_at(&out, "Tab Style"));
-        assert_eq!(app.menu.mode, MenuBarMode::Open(vec![TAB, style]));
-        assert_eq!(app.menu.highlight, None);
+        assert_eq!(
+            app.mode.menu().map(|m| &m.mode),
+            Some(&MenuBarMode::Open(vec![TAB, style]))
+        );
+        assert_eq!(app.mode.menu().and_then(|m| m.highlight), None);
         let out = menu_frame(&mut app, Vec::new());
         let _ = entry_at(&out, "Scroll");
         assert_eq!(app.take_saved(), vec![]);

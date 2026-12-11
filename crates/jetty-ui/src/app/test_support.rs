@@ -424,7 +424,7 @@ impl ClientApp {
             paint_stamp: Arc::new(jetty_render::PaintStamp::new(None)),
             open_window: Arc::new(|_| Ok(())),
             search: crate::search::SearchSlot::default(),
-            select: None,
+            mode: crate::key_mode::KeyMode::Normal,
             editor_env: super::EditorVars::default(),
             links: crate::links::LinkState::default(),
             link_worker: super::link_worker::LinkWorker::inline(
@@ -460,8 +460,7 @@ impl ClientApp {
             selection: crate::selection::SelectionState::default(),
             pointer: crate::pointer::PointerState::default(),
             next_request: 0,
-            resize_mode: None,
-            menu: crate::menus::mode::MenuNav::default(),
+            menu: crate::menus::mode::MenuKeys::default(),
             scratch: ScratchUi::default(),
             windows: windows::WindowsUi::default(),
             client_state: ClientState::default(),

@@ -786,8 +786,9 @@ fn in_resize_mode() -> ClientApp {
     app.show(split(SplitDir::Right, term(1), term(2)));
     app.add_term(term(1), term_view(80, 24, 0, 0));
     app.add_term(term(2), term_view(80, 24, 0, 0));
-    app.resize_mode = app.active_tab_id();
-    assert!(app.resize_mode.is_some());
+    let tab = app.active_tab_id().expect("a tab");
+    app.enter_mode(crate::key_mode::KeyMode::Resize(tab));
+    assert!(app.mode.resize().is_some());
     app
 }
 
@@ -798,19 +799,19 @@ fn resize_mode_ends_when_the_overview_opens() {
     app.run(crate::command::Command::OpenOverview);
     assert!(app.overview.is_some());
     app.key_frame(Vec::new());
-    assert!(app.resize_mode.is_none(), "after the command");
+    assert!(app.mode.resize().is_none(), "after the command");
     app.close_overview();
     app.key_frame(Vec::new());
-    assert!(app.resize_mode.is_none(), "after the Overview closes");
+    assert!(app.mode.resize().is_none(), "after the Overview closes");
 
     // By `open_overview` itself (the tray's path).
     let mut app = in_resize_mode();
     app.open_overview(OverviewRequest::Show);
     app.key_frame(Vec::new());
-    assert!(app.resize_mode.is_none(), "after open_overview");
+    assert!(app.mode.resize().is_none(), "after open_overview");
     app.close_overview();
     app.key_frame(Vec::new());
-    assert!(app.resize_mode.is_none(), "after the Overview closes");
+    assert!(app.mode.resize().is_none(), "after the Overview closes");
 }
 
 #[test]

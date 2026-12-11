@@ -9,7 +9,7 @@ use jetty_protocol::{Pos, PosRange, SearchOutcome, TermUpdate, TerminalId};
 use jetty_render::SelRange;
 
 use super::ClientApp;
-use super::modes::mode_ends;
+use crate::key_mode::KeyMode;
 use crate::paste_check::PasteKind;
 use crate::search::{BarInput, BarKey, SearchBar, SearchEdges};
 use crate::term_view::{TermView, range_cells};
@@ -22,34 +22,22 @@ impl ClientApp {
     /// Opens the search bar on `term`, ending the other modes; an
     /// open bar on `term` keeps its query.
     pub(super) fn open_search(&mut self, term: TerminalId) {
-        if self.search.bar().is_some_and(|b| b.term == term) {
+        if self.mode.search().is_some_and(|b| b.term == term) {
             return;
         }
-        self.end_modes();
-        self.search.open(term);
-    }
-
-    /// Ends the search bar when its terminal no longer has the keyboard (it
-    /// closed, or another pane or tab took over), a dialog or the Overview
-    /// opened, or the window lost focus.
-    pub(super) fn end_stale_search(&mut self) {
-        let Some(bar) = self.search.bar() else { return };
-        let focused = self.ctx.input(|i| i.focused);
-        if mode_ends(
-            bar.term,
-            self.key_target(),
-            self.dialog.is_open(),
-            focused,
-            self.overview.is_some(),
-        ) {
-            self.search.close();
+        // A bar open on another terminal closes first, so the new bar's
+        // request ids follow its.
+        if self.mode.search().is_some() {
+            self.end_mode();
         }
+        let bar = self.search.open(term);
+        self.enter_mode(KeyMode::Search(bar));
     }
 
     /// Gives `ev` to the search bar: `true` while the bar is open (it takes
     /// every event, so none reaches a terminal or a shortcut).
     pub(super) fn search_event(&mut self, ev: &Event) -> bool {
-        let Some(bar) = self.search.bar_mut() else {
+        let Some(bar) = self.mode.search_mut() else {
             return false;
         };
         let input = BarInput {
@@ -65,7 +53,7 @@ impl ClientApp {
             BarKey::Paste => self
                 .ctx
                 .send_viewport_cmd(egui::ViewportCommand::RequestPaste),
-            BarKey::Close => self.search.close(),
+            BarKey::Close => self.end_mode(),
             BarKey::Copy => self.copy(),
         }
         true
@@ -73,7 +61,7 @@ impl ClientApp {
 
     /// Ends the frame for the search bar.
     pub(super) fn finish_search_frame(&mut self) {
-        if let Some(bar) = self.search.bar_mut() {
+        if let Some(bar) = self.mode.search_mut() {
             bar.finish_frame();
         }
     }
@@ -82,7 +70,7 @@ impl ClientApp {
     /// asks for).
     pub(super) fn search_result(&mut self, term: TerminalId, request: u32, outcome: SearchOutcome) {
         let edges = edges_of(self.mirror.term(term));
-        let Some(bar) = self.search.bar_mut().filter(|b| b.term == term) else {
+        let Some(bar) = self.mode.search_mut().filter(|b| b.term == term) else {
             return;
         };
         if let Some(msg) = bar.on_result(request, outcome, &edges) {
@@ -93,7 +81,7 @@ impl ClientApp {
     /// Before update `u` is applied: keeps the search bar of its terminal in
     /// step with it (see [`bar_updated`]).
     pub(super) fn search_updated(&mut self, u: &TermUpdate) {
-        let Some(bar) = self.search.bar_mut().filter(|b| b.term == u.term) else {
+        let Some(bar) = self.mode.search_mut().filter(|b| b.term == u.term) else {
             return;
         };
         if let Some(view) = self.mirror.term_mut(u.term) {
@@ -103,7 +91,7 @@ impl ClientApp {
 
     /// Takes the visible matches the server found.
     pub(super) fn search_matches(&mut self, term: TerminalId, request: u32, matches: &[PosRange]) {
-        if let Some(bar) = self.search.bar_mut().filter(|b| b.term == term) {
+        if let Some(bar) = self.mode.search_mut().filter(|b| b.term == term) {
             bar.on_matches(request, matches);
         }
     }
@@ -111,14 +99,14 @@ impl ClientApp {
     /// Asks for the viewport's matches when it changed, and shows the bar's
     /// matches in its terminal's grid (clearing them elsewhere).
     pub(super) fn update_search_highlights(&mut self) {
-        let msg = self.search.bar_mut().and_then(|bar| {
+        let msg = self.mode.search_mut().and_then(|bar| {
             let v = self.mirror.term(bar.term)?;
             bar.visible_request(&v.row_starts, v.grid.cols())
         });
         if let Some(msg) = msg {
             self.send(msg);
         }
-        let bar = self.search.bar();
+        let bar = self.mode.search();
         for (t, v) in self.mirror.terms_mut() {
             let g = &mut v.grid;
             let cols = g.cols();
@@ -135,7 +123,9 @@ impl ClientApp {
 
     /// Draws the search bar at its pane's top-right corner.
     pub(super) fn draw_search_bar(&self, ui: &Ui) {
-        let Some(bar) = self.search.bar() else { return };
+        let Some(bar) = self.mode.search() else {
+            return;
+        };
         self.pane_overlay(ui, bar.term, "jetty-search-bar", |ui| {
             ui.horizontal(|ui| {
                 ui.label("Find");
@@ -160,7 +150,7 @@ impl ClientApp {
 /// [`TermView::range_survives`]), and any changed row on screen asks for the
 /// visible matches again.
 pub(super) fn bar_updated(bar: &mut SearchBar, view: &mut TermView, u: &TermUpdate) {
-    if bar.current.is_some_and(|c| !view.range_survives(c, u)) {
+    if bar.current().is_some_and(|c| !view.range_survives(c, u)) {
         bar.clear_current();
     }
     if u.changed.iter().any(|r| r.index < u.rows) {
@@ -211,7 +201,7 @@ pub(super) fn map_highlights(
         *current = None;
         return;
     };
-    *current = bar.current.and_then(|r| range_cells(r, row_starts, cols));
+    *current = bar.current().and_then(|r| range_cells(r, row_starts, cols));
     others.extend(
         bar.visible
             .iter()
@@ -241,12 +231,30 @@ mod tests {
         Pos::new(ScreenView::Primary, line, offset)
     }
 
+    /// `bar` with `at` as its current match, as a search answered with it
+    /// leaves it (typing `x` sends the search).
+    fn found_at(bar: &mut SearchBar, at: PosRange) {
+        let bindings = jetty_config::default_bindings();
+        let input = BarInput {
+            bindings: &bindings,
+            edges: edges_of(None),
+        };
+        bar.finish_frame();
+        let BarKey::Send(ClientMsg::Search { request, .. }) =
+            bar.key(&Event::Text("x".into()), &input)
+        else {
+            panic!("typing searches");
+        };
+        let _ = bar.on_result(request, SearchOutcome::Found(at), &input.edges);
+        assert_eq!(bar.current(), Some(at));
+    }
+
     #[test]
     fn highlight_maps_matches_to_rows() {
         // Three 5-column rows: line 7 wraps onto a second row.
         let rows = [p(7, 0), p(7, 5), p(8, 0)];
         let mut bar = SearchBar::new(t(1));
-        bar.current = Some(PosRange::new(p(7, 3), p(7, 6)));
+        found_at(&mut bar, PosRange::new(p(7, 3), p(7, 6)));
         bar.visible = vec![
             PosRange::new(p(7, 3), p(7, 6)),
             PosRange::new(p(8, 2), p(8, 2)),
@@ -264,8 +272,11 @@ mod tests {
         assert_eq!(current, Some(cells((0, 3), (1, 1))));
         assert_eq!(others, [cells((0, 3), (1, 1)), cells((2, 2), (2, 2))]);
 
-        // A current match above the viewport shows nothing.
-        bar.current = Some(PosRange::new(p(2, 0), p(2, 1)));
+        // A current match above the viewport shows nothing. (The search
+        // that found it, a new query, cleared the visible matches.)
+        let visible = bar.visible.clone();
+        found_at(&mut bar, PosRange::new(p(2, 0), p(2, 1)));
+        bar.visible = visible;
         map_highlights(Some(&bar), &rows, 5, &mut current, &mut others);
         assert_eq!(current, None);
         assert_eq!(others.len(), 2);
@@ -310,19 +321,27 @@ mod tests {
         };
         let mut bar = SearchBar::new(t(1));
         bar.finish_frame();
-        let _ = bar.key(&Event::Text("gh".into()), &input);
+        let BarKey::Send(ClientMsg::Search { request: id, .. }) =
+            bar.key(&Event::Text("gh".into()), &input)
+        else {
+            panic!("typing searches");
+        };
         let Some(ClientMsg::SearchVisible { request, .. }) = bar.visible_request(&v.row_starts, 5)
         else {
             panic!("expected a visible request");
         };
         bar.on_matches(request, &[PosRange::new(p(8, 1), p(8, 2))]);
-        bar.current = Some(PosRange::new(p(8, 1), p(8, 2)));
+        let _ = bar.on_result(
+            id,
+            SearchOutcome::Found(PosRange::new(p(8, 1), p(8, 2))),
+            &input.edges,
+        );
 
         // Output elsewhere keeps the current match; any changed row asks again.
         let u = update(false, &[(0, "abcdX")]);
         bar_updated(&mut bar, &mut v, &u);
         v.apply(&u);
-        assert!(bar.current.is_some());
+        assert!(bar.current().is_some());
         let Some(ClientMsg::SearchVisible { request, .. }) = bar.visible_request(&v.row_starts, 5)
         else {
             panic!("a changed row asks again");
@@ -333,7 +352,7 @@ mod tests {
         let u = update(false, &[(1, "fXhij")]);
         bar_updated(&mut bar, &mut v, &u);
         v.apply(&u);
-        assert_eq!(bar.current, None);
+        assert_eq!(bar.current(), None);
         let Some(ClientMsg::SearchVisible { request, .. }) = bar.visible_request(&v.row_starts, 5)
         else {
             panic!("a changed row asks again");
@@ -398,7 +417,7 @@ mod tests {
             bar_updated(&mut bar, &mut v, &u);
             v.apply(&u);
             assert_eq!(
-                (bar.current, bar.status),
+                (bar.current(), bar.status),
                 (Some(gh), SearchStatus::Found { wrapped })
             );
 
@@ -406,7 +425,7 @@ mod tests {
             let u = update(false, &[(1, "fXhij")]);
             bar_updated(&mut bar, &mut v, &u);
             v.apply(&u);
-            assert_eq!(bar.current, None);
+            assert_eq!(bar.current(), None);
             assert!(
                 !matches!(bar.status, SearchStatus::Found { .. }),
                 "{:?} names a match that is gone",

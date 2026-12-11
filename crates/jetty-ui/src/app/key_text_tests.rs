@@ -67,12 +67,12 @@ fn closing_the_search_bar_by_its_chord_types_nothing() {
     let mut app = app_with("alt+f", Action::Find);
     // egui-winit sends Alt chords' text (only Ctrl and Cmd withhold it).
     app.key_frame(vec![alt_key(Key::F), text("f")]);
-    assert!(app.search.bar().is_some(), "the chord opens the bar");
-    assert_eq!(app.search.bar().map(|b| b.query.as_str()), Some(""));
+    assert!(app.mode.search().is_some(), "the chord opens the bar");
+    assert_eq!(app.mode.search().map(|b| b.query.as_str()), Some(""));
     app.take_sent();
 
     app.key_frame(vec![alt_key(Key::F), text("f")]);
-    assert!(app.search.bar().is_none(), "the chord closes the bar");
+    assert!(app.mode.search().is_none(), "the chord closes the bar");
     assert_eq!(typed(&app.take_sent(), term(1)), Vec::<String>::new());
 
     // A second key in the same frame types as usual.
@@ -84,7 +84,7 @@ fn closing_the_search_bar_by_its_chord_types_nothing() {
         plain_key(Key::B),
         text("b"),
     ]);
-    assert!(app.search.bar().is_none());
+    assert!(app.mode.search().is_none());
     assert_eq!(
         typed(&app.take_sent(), term(1)),
         ["key Char('b') \"b\""],
@@ -97,7 +97,7 @@ fn closing_the_search_bar_by_its_chord_types_nothing() {
     app.key_frame(vec![alt_key(Key::F), text("f")]);
     app.take_sent();
     app.key_frame(vec![alt_key(Key::F)]);
-    assert!(app.search.bar().is_none());
+    assert!(app.mode.search().is_none());
     app.key_frame(vec![text("f")]);
     assert_eq!(typed(&app.take_sent(), term(1)), ["text \"f\""]);
 }
@@ -106,11 +106,11 @@ fn closing_the_search_bar_by_its_chord_types_nothing() {
 fn leaving_select_mode_by_its_chord_types_nothing() {
     let mut app = app_with("alt+m", Action::SelectMode);
     app.key_frame(vec![alt_key(Key::M), text("m")]);
-    assert!(app.select.is_some(), "the chord enters select mode");
+    assert!(app.mode.select().is_some(), "the chord enters select mode");
     app.take_sent();
 
     app.key_frame(vec![alt_key(Key::M), text("m")]);
-    assert!(app.select.is_none(), "the chord leaves select mode");
+    assert!(app.mode.select().is_none(), "the chord leaves select mode");
     assert_eq!(typed(&app.take_sent(), term(1)), Vec::<String>::new());
 
     // A second key in the same frame types as usual.
@@ -122,7 +122,7 @@ fn leaving_select_mode_by_its_chord_types_nothing() {
         plain_key(Key::B),
         text("b"),
     ]);
-    assert!(app.select.is_none());
+    assert!(app.mode.select().is_none());
     assert_eq!(
         typed(&app.take_sent(), term(1)),
         ["key Char('b') \"b\""],
@@ -133,7 +133,7 @@ fn leaving_select_mode_by_its_chord_types_nothing() {
     app.key_frame(vec![alt_key(Key::M), text("m")]);
     app.take_sent();
     app.key_frame(vec![alt_key(Key::M)]);
-    assert!(app.select.is_none());
+    assert!(app.mode.select().is_none());
     app.key_frame(vec![text("m")]);
     assert_eq!(typed(&app.take_sent(), term(1)), ["text \"m\""]);
 }

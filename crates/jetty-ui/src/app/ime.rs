@@ -13,6 +13,7 @@ use jetty_protocol::TerminalId;
 
 use super::ClientApp;
 use crate::ime::{ImeOut, ImeState, PreeditCell, layout};
+use crate::key_mode::InputOwner;
 use crate::term_view::TermView;
 
 /// The window's composition: the IME's state, the terminal it belongs to, and whether egui must
@@ -125,37 +126,21 @@ impl ImeUi {
     }
 }
 
-/// What IME availability depends on, one flag per condition.
-// One flag per condition, so the table test can flip each in turn.
-#[allow(clippy::struct_excessive_bools)]
-#[derive(Clone, Copy, Debug)]
-pub(super) struct ImeGate {
-    /// `[keyboard] ime`.
-    pub(super) setting: bool,
-    /// The window is focused and the terminal area's focus widget has egui's focus.
-    pub(super) focused: bool,
-    /// A dialog (the palette included) is open.
-    pub(super) dialog: bool,
-    /// Menu mode is on.
-    pub(super) menu: bool,
-    /// Resize mode is on.
-    pub(super) resize: bool,
-    /// Select mode is on.
-    pub(super) select: bool,
-    /// The search bar is open. It is drawn with labels, not a `TextEdit`, so the terminal area
-    /// keeps egui's focus while it takes the keys: `focused` does not cover it.
-    pub(super) search: bool,
-    /// The Overview is open.
-    pub(super) overview: bool,
-}
-
-/// Whether IME may run: the setting on, the terminal area focused, and no dialog, keyboard
-/// mode (menu, resize, select, the search bar) or Overview. A new key-taking mode goes here.
+/// Whether IME may run: the setting (`[keyboard] ime`) on, the terminal area
+/// focused (the window focused and its focus widget holding egui's focus),
+/// and the input owned by no dialog, Overview or keyboard mode
+/// ([`InputOwner`]; the search bar is drawn with labels, not a `TextEdit`,
+/// so the terminal area keeps egui's focus while it takes the keys:
+/// `focused` does not cover it). With no terminal (nobody owns the keys) IME
+/// still runs, as before: its commits reach no terminal.
 #[must_use]
-pub(super) fn allowed(g: ImeGate) -> bool {
-    g.setting
-        && g.focused
-        && !(g.dialog || g.menu || g.resize || g.select || g.search || g.overview)
+pub(super) fn allowed(setting: bool, focused: bool, owner: InputOwner) -> bool {
+    setting
+        && focused
+        && match owner {
+            InputOwner::Dialog | InputOwner::Overview | InputOwner::Mode => false,
+            InputOwner::Ime(_) | InputOwner::Terminal(_) | InputOwner::Nobody => true,
+        }
 }
 
 /// The cursor cell's rect in points, from the grid rect (points), the cell size in pixels and
@@ -218,21 +203,15 @@ impl ClientApp {
         }
     }
 
-    /// Whether IME may run now ([`allowed`]). The inputs are read as the keyboard modes'
-    /// `mode_ends` reads them.
+    /// Whether IME may run now ([`allowed`], by [`Self::input_owner`]).
     pub(super) fn ime_allowed(&self) -> bool {
         let focus = super::view::terminal_focus_id();
         let focused = self.ctx.input(|i| i.focused) && self.ctx.memory(|m| m.has_focus(focus));
-        allowed(ImeGate {
-            setting: self.settings.get().keyboard.ime,
+        allowed(
+            self.settings.get().keyboard.ime,
             focused,
-            dialog: self.dialog.is_open(),
-            menu: self.menu.is_on(),
-            resize: self.resize_mode.is_some(),
-            select: self.select.is_some(),
-            search: self.search.bar().is_some(),
-            overview: self.overview.is_some(),
-        })
+            self.input_owner(),
+        )
     }
 
     /// Once a frame, after the pointer (the keyboard's terminal and the cursor are this
@@ -382,17 +361,10 @@ mod tests {
         ime
     }
 
-    /// Every condition met: IME is allowed.
-    const OPEN: ImeGate = ImeGate {
-        setting: true,
-        focused: true,
-        dialog: false,
-        menu: false,
-        resize: false,
-        select: false,
-        search: false,
-        overview: false,
-    };
+    /// The keyboard's terminal, which owns the keys.
+    fn t1() -> TerminalId {
+        TerminalId::from(1)
+    }
 
     #[test]
     fn only_the_first_preedit_of_a_composition_starts_it() {
@@ -419,72 +391,31 @@ mod tests {
 
     #[test]
     fn ime_allowed_only_with_the_keyboard() {
-        assert!(allowed(OPEN));
-        let off: [(&str, ImeGate); 8] = [
-            (
-                "setting off",
-                ImeGate {
-                    setting: false,
-                    ..OPEN
-                },
-            ),
-            (
-                "not focused",
-                ImeGate {
-                    focused: false,
-                    ..OPEN
-                },
-            ),
-            (
-                "dialog",
-                ImeGate {
-                    dialog: true,
-                    ..OPEN
-                },
-            ),
-            ("menu mode", ImeGate { menu: true, ..OPEN }),
-            (
-                "resize mode",
-                ImeGate {
-                    resize: true,
-                    ..OPEN
-                },
-            ),
-            (
-                "select mode",
-                ImeGate {
-                    select: true,
-                    ..OPEN
-                },
-            ),
-            (
-                "search bar",
-                ImeGate {
-                    search: true,
-                    ..OPEN
-                },
-            ),
-            (
-                "Overview",
-                ImeGate {
-                    overview: true,
-                    ..OPEN
-                },
-            ),
+        assert!(allowed(true, true, InputOwner::Terminal(t1())));
+        assert!(
+            allowed(true, true, InputOwner::Ime(t1())),
+            "while composing"
+        );
+        let off: [(&str, bool, bool, InputOwner); 5] = [
+            ("setting off", false, true, InputOwner::Terminal(t1())),
+            ("not focused", true, false, InputOwner::Terminal(t1())),
+            ("dialog", true, true, InputOwner::Dialog),
+            ("a keyboard mode", true, true, InputOwner::Mode),
+            ("Overview", true, true, InputOwner::Overview),
         ];
-        for (why, gate) in off {
-            assert!(!allowed(gate), "{why}");
+        for (why, setting, focused, owner) in off {
+            assert!(!allowed(setting, focused, owner), "{why}");
         }
     }
 
     #[test]
     fn menu_mode_disallows_ime() {
-        assert!(!allowed(ImeGate { menu: true, ..OPEN }));
+        assert!(!allowed(true, true, InputOwner::Mode));
         // Menu mode starting while composing ends the preedit and asks for an interrupt.
         let term = TerminalId::from(1);
         let mut v = view(20, 4, 3, 1);
         let mut ime = composing("ni", term, &mut v);
-        let allowed_now = allowed(ImeGate { menu: true, ..OPEN });
+        let allowed_now = allowed(true, true, InputOwner::Mode);
         assert_eq!(ime.boundary(Some(term), allowed_now), Some(term));
         assert!(!ime.showing());
         assert!(ime.take_interrupt());
@@ -581,13 +512,7 @@ mod tests {
         assert_eq!(ime.boundary(Some(term), true), None);
         assert!(ime.showing());
         // Focus lost: IME is not allowed, the preedit ends and its overlay leaves `term`.
-        let gone = ime.boundary(
-            Some(term),
-            allowed(ImeGate {
-                focused: false,
-                ..OPEN
-            }),
-        );
+        let gone = ime.boundary(Some(term), allowed(true, false, InputOwner::Terminal(term)));
         assert_eq!(gone, Some(term));
         assert!(!ime.showing());
         ime.draw(&mut v);

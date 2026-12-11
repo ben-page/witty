@@ -4,25 +4,24 @@
 use egui::Key;
 use jetty_config::Action;
 use jetty_core::FocusDir;
-use jetty_protocol::{ClientMsg, KeyEvent, KeyKind, MAX_PASTE, TabId, TerminalId, WireText};
+use jetty_protocol::{ClientMsg, KeyEvent, KeyKind, MAX_PASTE, TerminalId, WireText};
 
 use super::dialogs::paste_dialog;
 use super::{ClientApp, PasteFrom};
 use crate::command::{Command, CommandId};
 use crate::input::{PasteError, is_modifier};
 use crate::input_router::{ResizeKey, Routed, resize_key};
-use crate::menus::mode::MenuNav;
+use crate::key_mode::{InputOwner, KeyMode};
 use crate::paste_check::{self, PasteCheck, PasteKind};
-use crate::search::SearchSlot;
-use crate::select_mode::MarkMode;
-use crate::selection::Selection;
 
 impl ClientApp {
-    /// Routes this frame's keyboard events to the search bar, select mode,
-    /// menu mode, shortcuts or the terminal the keyboard drives (the scratch
-    /// terminal when it has focus); to the Overview overlay while it is open.
-    /// Nothing goes to the terminal while a dialog is open, the search bar
-    /// is open, or select mode or menu mode is on.
+    /// Routes this frame's keyboard events by who owns the input
+    /// ([`Self::input_owner`]): nothing reaches a terminal while a dialog
+    /// owns it, the Overview overlay routes its own, and a keyboard mode
+    /// sees each event before the input method, shortcuts and the terminal
+    /// the keyboard drives (the scratch terminal when it has focus). The
+    /// search bar and select mode take every event; menu mode its keys;
+    /// resize mode its arrows, Enter and Escape.
     pub(super) fn handle_keys(&mut self) {
         // An interrupt `ime_output` did not send (a frame that returned before it)
         // must not outlive that frame.
@@ -31,22 +30,25 @@ impl ClientApp {
         let events = &mut self.events;
         self.ctx.input(|i| events.extend(i.events.iter().cloned()));
         self.tag_keys();
-        self.end_stale_resize_mode();
-        self.end_stale_menu_mode();
-        self.end_stale_search();
-        self.end_stale_select_mode();
+        self.end_stale_mode();
         self.tick_select_mode();
-        if self.dialog.is_open() {
-            self.keys.forget();
-            self.forward_clipboard_keys_to_dialog();
-            return;
-        }
-        if self.overview.is_some() {
-            // The overlay routes its own keys: a release owed to a terminal
-            // before it opened must not reach another after it closes.
-            self.keys.forget();
-            self.overview_keys();
-            return;
+        match self.input_owner() {
+            InputOwner::Dialog => {
+                self.keys.forget();
+                self.forward_clipboard_keys_to_dialog();
+                return;
+            }
+            InputOwner::Overview => {
+                // The overlay routes its own keys: a release owed to a terminal
+                // before it opened must not reach another after it closes.
+                self.keys.forget();
+                self.overview_keys();
+                return;
+            }
+            InputOwner::Mode
+            | InputOwner::Ime(_)
+            | InputOwner::Terminal(_)
+            | InputOwner::Nobody => {}
         }
         let events = std::mem::take(&mut self.events);
         let tags = std::mem::take(&mut self.tags);
@@ -59,32 +61,18 @@ impl ClientApp {
             // A dialog opened by an earlier event of this frame takes the rest
             // (its text field gets focus next frame); nothing reaches a terminal.
             // So does the Overview opened by an earlier event.
-            if self.dialog.is_open() || self.overview.is_some() {
+            if matches!(
+                self.input_owner(),
+                InputOwner::Dialog | InputOwner::Overview
+            ) {
                 break;
             }
-            // A release owed to the terminal is sent even when menu mode takes
+            // A release owed to the terminal is sent even when a mode takes
             // the event.
             self.keys.flush_pending(ev, &mut routed);
             self.keys.owed_release(ev, &self.key_tags, &mut routed);
             self.dispatch(&mut routed);
-            // The open search bar takes every event. The press that
-            // closed it (its chord, say) types nothing: its `Text`, which
-            // follows, reaches the router with the bar gone.
-            if self.search_event(ev) {
-                if self.search.bar().is_none() {
-                    self.keys.swallow_text_of(ev);
-                }
-                continue;
-            }
-            // So does select mode, and so with the press that left it.
-            if self.select_event(ev) {
-                if self.select.is_none() {
-                    self.keys.swallow_text_of(ev);
-                }
-                continue;
-            }
-            // Menu mode sees every event first; its keys reach nothing else.
-            if self.menu_mode_event(ev) {
+            if self.mode_event(ev) {
                 continue;
             }
             // The input method's events, and key presses and text while a
@@ -94,7 +82,7 @@ impl ClientApp {
             }
             // In resize mode the arrows, Enter and Escape are the mode's.
             let mut leaves = false;
-            if self.resize_mode.is_some()
+            if self.mode.resize().is_some()
                 && let egui::Event::Key {
                     key,
                     pressed: true,
@@ -108,7 +96,7 @@ impl ClientApp {
                         continue;
                     }
                     ResizeKey::Finish => {
-                        self.resize_mode = None;
+                        self.end_mode();
                         continue;
                     }
                     ResizeKey::Other => leaves = true,
@@ -128,7 +116,7 @@ impl ClientApp {
                     .iter()
                     .any(|r| matches!(r, Routed::Action(Action::ResizeMode)))
             {
-                self.resize_mode = None;
+                self.end_mode();
             }
             // Holding the chord that just closed the palette must not reopen it.
             if matches!(ev, egui::Event::Key { repeat: true, .. }) {
@@ -166,34 +154,30 @@ impl ClientApp {
         }
     }
 
-    /// Ends resize mode when a dialog (the palette included) opens, the
-    /// scratch terminal takes the keyboard, the Overview opens (by any path:
-    /// command, mouse, tray), the window loses focus, or the active tab is
-    /// not the one the mode began in.
-    fn end_stale_resize_mode(&mut self) {
-        let Some(tab) = self.resize_mode else { return };
-        let focused = self.ctx.input(|i| i.focused);
-        if self.dialog.is_open()
-            || self.overview.is_some()
-            || self.scratch_has_keys()
-            || !focused
-            || self.active_tab_id() != Some(tab)
-        {
-            self.resize_mode = None;
+    /// Gives `ev` to the keyboard mode first: `true` when the mode took it
+    /// and nothing else sees it. The open search bar and select mode take
+    /// every event; the press that closed the bar or left select mode (its
+    /// chord, say) types nothing: its `Text`, which follows, reaches the
+    /// router with the mode gone. Otherwise menu mode sees the event (its
+    /// keys while on; the Alt tap that enters it while off).
+    fn mode_event(&mut self, ev: &egui::Event) -> bool {
+        match self.mode {
+            KeyMode::Search(_) => {
+                self.search_event(ev);
+                if self.mode.search().is_none() {
+                    self.keys.swallow_text_of(ev);
+                }
+                true
+            }
+            KeyMode::Select(_) => {
+                self.select_event(ev);
+                if self.mode.select().is_none() {
+                    self.keys.swallow_text_of(ev);
+                }
+                true
+            }
+            KeyMode::Normal | KeyMode::Menu(_) | KeyMode::Resize(_) => self.menu_mode_event(ev),
         }
-    }
-
-    /// Ends every keyboard mode before another turns on (see [`end_modes`]).
-    pub(super) fn end_modes(&mut self) {
-        let mut selection = self.selection.current().cloned();
-        end_modes(
-            &mut self.menu,
-            &mut self.resize_mode,
-            &mut self.search,
-            &mut self.select,
-            &mut selection,
-        );
-        self.selection.set(selection);
     }
 
     /// Moves the focused pane's edge `cells` cells towards `dir` (the
@@ -498,37 +482,20 @@ pub(super) enum Shortcut {
     Nothing,
 }
 
-/// Ends every keyboard mode: menu mode, resize mode, the search bar and
-/// select mode. Modes are mutually exclusive: each mode's entry point
-/// calls this before turning itself on. Leaving select mode drops its
-/// selection, as every other way out of it does (Windows Terminal's mark
-/// mode); with select mode off, `selection` (the mouse's) is kept.
-pub(super) fn end_modes(
-    menu: &mut MenuNav,
-    resize: &mut Option<TabId>,
-    search: &mut SearchSlot,
-    select: &mut Option<MarkMode>,
-    selection: &mut Option<Selection>,
-) {
-    menu.leave();
-    *resize = None;
-    search.close();
-    if select.take().is_some() {
-        *selection = None;
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use jetty_config::WindowMode;
     use jetty_protocol::{
-        AttachTo, LayoutNode, SessionId, SessionView, SplitDir, TabView, WorkspaceView,
+        AttachTo, LayoutNode, SessionId, SessionView, SplitDir, TabId, TabView, WorkspaceView,
     };
 
     use super::super::empty_window::EmptyWindow;
-    use super::super::test_support::{split, term, with_scratch};
+    use super::super::test_support::{split, term, term_view, with_scratch};
     use crate::command::ONLY_ONE_TAB;
+    use crate::key_mode::{InputOwner, KeyMode};
+    use crate::selection::Selection;
+    use jetty_protocol::OverviewRequest;
 
     /// A workspace whose tabs each hold one terminal, the first active;
     /// tab `n` holds terminal `n`.
@@ -808,48 +775,248 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
         assert_eq!(sent, started.take_sent());
     }
 
+    /// Terminals 1 and 2 side by side with screens, the keyboard on
+    /// terminal 1. One key frame has run, so the terminal area holds egui's
+    /// focus and the input method may run.
+    fn owned() -> ClientApp {
+        let mut app = ClientApp::for_test();
+        app.show(split(SplitDir::Right, term(1), term(2)));
+        for n in [1, 2] {
+            app.add_term(term(n), term_view(80, 24, 0, 0));
+        }
+        app.mirror.focus(term(1));
+        app.key_frame(Vec::new());
+        app
+    }
+
+    fn preedit(t: &str) -> egui::Event {
+        egui::Event::Ime(egui::ImeEvent::Preedit {
+            text: t.to_owned(),
+            active_range_chars: None,
+        })
+    }
+
+    /// A mouse selection in terminal 1.
+    fn a_selection() -> Selection {
+        Selection::new(term(1), jetty_protocol::Pos::default())
+    }
+
     #[test]
     fn entering_a_mode_ends_the_others() {
-        let mut menu = MenuNav::default();
-        menu.enter();
-        let mut resize = Some(TabId::from(3));
-        let mut search = SearchSlot::default();
-        search.open(TerminalId::from(1));
-        let mut select = Some(MarkMode::new(
-            TerminalId::from(1),
-            jetty_protocol::Pos::default(),
-        ));
-        let mut selection = Some(Selection::new(
-            TerminalId::from(1),
-            jetty_protocol::Pos::default(),
-        ));
-        end_modes(
-            &mut menu,
-            &mut resize,
-            &mut search,
-            &mut select,
-            &mut selection,
+        let mut app = owned();
+        app.toggle_menu_mode();
+        app.toggle_resize_mode();
+        assert!(
+            matches!(app.mode, KeyMode::Resize(_)),
+            "Resize Panes ends menu mode"
         );
-        assert!(!menu.is_on());
-        assert_eq!(resize, None);
-        assert!(search.bar().is_none(), "Resize Panes closes the search bar");
-        assert_eq!(select, None, "and select mode");
-        assert_eq!(selection, None, "leaving select mode drops its selection");
+        app.open_search(term(1));
+        assert!(
+            matches!(app.mode, KeyMode::Search(_)),
+            "Find ends resize mode"
+        );
+        app.toggle_resize_mode();
+        assert!(
+            matches!(app.mode, KeyMode::Resize(_)),
+            "Resize Panes closes the search bar"
+        );
+        app.enter_select_mode(term(1));
+        // Select mode's own selection (Shift extended it).
+        app.selection.set(Some(a_selection()));
+        app.toggle_resize_mode();
+        assert!(matches!(app.mode, KeyMode::Resize(_)), "and select mode");
+        assert!(
+            app.selection.current().is_none(),
+            "leaving select mode drops its selection"
+        );
 
         // With select mode off, a mouse selection stays (the bar's Copy chord
         // copies it).
-        let mut selection = Some(Selection::new(
-            TerminalId::from(1),
-            jetty_protocol::Pos::default(),
-        ));
-        search.open(TerminalId::from(1));
-        end_modes(
-            &mut menu,
-            &mut resize,
-            &mut search,
-            &mut select,
-            &mut selection,
+        app.open_search(term(1));
+        app.selection.set(Some(a_selection()));
+        app.toggle_resize_mode();
+        assert!(app.selection.is_some());
+    }
+
+    #[test]
+    fn find_on_the_bar_s_own_terminal_keeps_the_bar() {
+        // What the search slot did before the bar became the keyboard mode
+        // (Find from a menu while the bar is open on that terminal).
+        let mut app = owned();
+        app.open_search(term(1));
+        app.key_frame(Vec::new());
+        app.key_frame(vec![egui::Event::Text("ab".to_owned())]);
+        app.open_search(term(1));
+        assert_eq!(app.mode.search().map(|b| b.query.as_str()), Some("ab"));
+        // On another terminal: a new bar.
+        app.open_search(term(2));
+        assert_eq!(
+            app.mode.search().map(|b| (b.term, b.query.as_str())),
+            Some((term(2), ""))
         );
-        assert!(selection.is_some());
+    }
+
+    /// Turns one input owner on.
+    type TurnOn = fn(&mut ClientApp);
+
+    fn key_a(pressed: bool) -> egui::Event {
+        egui::Event::Key {
+            key: Key::A,
+            physical_key: Some(Key::A),
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    #[test]
+    fn a_release_owed_to_a_terminal_reaches_it_under_a_mode_but_not_a_dialog_or_the_overview() {
+        // Today's behaviour (Review Focus 4): a mode lets the release of a
+        // press the terminal got through first; a dialog or the Overview
+        // forgets it.
+        let owners: [(&str, TurnOn, bool); 6] = [
+            ("menu mode", ClientApp::toggle_menu_mode, true),
+            ("resize mode", ClientApp::toggle_resize_mode, true),
+            ("search bar", |a| a.open_search(term(1)), true),
+            ("select mode", |a| a.enter_select_mode(term(1)), true),
+            (
+                "dialog",
+                |a| assert!(a.open_dialog(super::super::Dialog::About)),
+                false,
+            ),
+            (
+                "Overview",
+                |a| a.open_overview(OverviewRequest::Show),
+                false,
+            ),
+        ];
+        for (why, turn_on, reaches) in owners {
+            let mut app = owned();
+            app.key_frame(vec![key_a(true), egui::Event::Text("a".to_owned())]);
+            let pressed = app.take_sent();
+            assert!(
+                pressed.iter().any(|m| matches!(
+                    m,
+                    ClientMsg::Key { term: t, event } if *t == term(1) && event.kind == KeyKind::Press
+                )),
+                "{why}: {pressed:?}"
+            );
+            turn_on(&mut app);
+            app.key_frame(vec![key_a(false)]);
+            let released = app.take_sent().iter().any(|m| {
+                matches!(
+                    m,
+                    ClientMsg::Key { term: t, event } if *t == term(1) && event.kind == KeyKind::Release
+                )
+            });
+            assert_eq!(released, reaches, "{why}");
+        }
+    }
+
+    #[test]
+    fn the_higher_owner_wins() {
+        // Highest first. The preedit is the lowest: it is turned on first,
+        // while the input method may run.
+        let owners: [(&str, TurnOn, InputOwner); 7] = [
+            (
+                "dialog",
+                |a| assert!(a.open_dialog(super::super::Dialog::About)),
+                InputOwner::Dialog,
+            ),
+            (
+                "Overview",
+                |a| a.open_overview(OverviewRequest::Show),
+                InputOwner::Overview,
+            ),
+            ("menu mode", ClientApp::toggle_menu_mode, InputOwner::Mode),
+            (
+                "resize mode",
+                ClientApp::toggle_resize_mode,
+                InputOwner::Mode,
+            ),
+            ("search bar", |a| a.open_search(term(1)), InputOwner::Mode),
+            (
+                "select mode",
+                |a| a.enter_select_mode(term(1)),
+                InputOwner::Mode,
+            ),
+            (
+                "preedit",
+                |a| {
+                    a.key_frame(vec![preedit("ni")]);
+                    assert!(a.ime.showing());
+                },
+                InputOwner::Ime(term(1)),
+            ),
+        ];
+        assert_eq!(owned().input_owner(), InputOwner::Terminal(term(1)));
+        for (i, (high, on_high, want)) in owners.iter().enumerate() {
+            let mut app = owned();
+            on_high(&mut app);
+            assert_eq!(app.input_owner(), *want, "{high} alone");
+            for (low, on_low, _) in &owners[i + 1..] {
+                let mut app = owned();
+                on_low(&mut app);
+                on_high(&mut app);
+                assert_eq!(app.input_owner(), *want, "{high} over {low}");
+            }
+        }
+
+        // A dialog the server opens during select mode: the dialog owns the
+        // keys, and the next frame ends the mode and its selection.
+        let mut app = owned();
+        app.enter_select_mode(term(1));
+        app.selection.set(Some(a_selection()));
+        let mut consent = jetty_protocol::ConsentView::default();
+        consent.adapter = WireText::cut("claude-code");
+        app.deliver(jetty_protocol::ServerMsg::ConsentRequest(consent));
+        assert_eq!(app.input_owner(), InputOwner::Dialog);
+        app.key_frame(Vec::new());
+        assert!(matches!(app.mode, KeyMode::Normal), "select mode ends");
+        assert!(app.selection.current().is_none());
+
+        // The Overview opened by mouse (the button runs the command) in
+        // resize mode: the Overview owns the keys, and the mode ends.
+        let mut app = owned();
+        app.toggle_resize_mode();
+        app.run(Command::OpenOverview);
+        assert_eq!(app.input_owner(), InputOwner::Overview);
+        app.key_frame(Vec::new());
+        assert!(matches!(app.mode, KeyMode::Normal), "resize mode ends");
+
+        // A preedit showing when a menu click begins a mode (Edit ▸ Find runs
+        // the command): the mode owns the keys at once, and the frame's
+        // input-method pass ends the preedit.
+        let mut app = owned();
+        app.key_frame(vec![preedit("ni")]);
+        app.run(Command::Find(term(1)));
+        assert_eq!(app.input_owner(), InputOwner::Mode);
+        assert_eq!(app.key_frame(Vec::new()), None, "the input method is off");
+        assert!(!app.ime.showing(), "the preedit ended");
+        assert_eq!(app.input_owner(), InputOwner::Mode);
+
+        // The scratch terminal with the keyboard: it is the terminal, with
+        // and without a preedit.
+        let mut app = owned();
+        app.show(with_scratch(
+            split(SplitDir::Right, term(1), term(2)),
+            term(99),
+        ));
+        app.add_term(term(99), term_view(80, 24, 0, 0));
+        assert!(
+            app.scratch_has_keys(),
+            "a scratch terminal shown takes the keys"
+        );
+        assert_eq!(app.input_owner(), InputOwner::Terminal(term(99)));
+        app.key_frame(vec![preedit("ni")]);
+        assert_eq!(app.input_owner(), InputOwner::Ime(term(99)));
+
+        // No workspace: nobody, under a mode or a dialog.
+        let mut app = ClientApp::for_test();
+        assert_eq!(app.input_owner(), InputOwner::Nobody);
+        app.toggle_menu_mode();
+        assert_eq!(app.input_owner(), InputOwner::Mode);
+        assert!(app.open_dialog(super::super::Dialog::About));
+        assert_eq!(app.input_owner(), InputOwner::Dialog);
     }
 }

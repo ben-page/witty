@@ -51,6 +51,7 @@ mod icon;
 pub mod ime;
 pub mod input;
 pub mod input_router;
+mod key_mode;
 mod key_tags;
 pub mod latency;
 #[cfg(test)]

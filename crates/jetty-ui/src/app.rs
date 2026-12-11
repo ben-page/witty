@@ -132,9 +132,10 @@ use crate::device_loss::{DeviceLoss, WindowFailure};
 use crate::focus_report::{FocusState, focus_changes, remembered_focus};
 use crate::gpu::GpuPower;
 use crate::input_router::KeyRouter;
+use crate::key_mode::KeyMode;
 use crate::key_tags::{KeyTagger, KeypadTag};
 use crate::latency::{FrameStamps, FrameTrace};
-use crate::menus::mode::MenuNav;
+use crate::menus::mode::MenuKeys;
 use crate::mirror::Mirror;
 use crate::new_button::NewShortcuts;
 use crate::palette::{Palette, PaletteSource};
@@ -618,14 +619,14 @@ pub struct ClientApp {
     pointer: PointerState,
     /// The id the next `Span` or `Search` request carries.
     next_request: u32,
-    /// Resize mode (arrows move pane edges), tied to the tab it began in.
-    resize_mode: Option<TabId>,
-    /// Menu mode: the menu bar driven from the keyboard.
-    menu: MenuNav,
-    /// The search bar, while open (it takes every key first).
+    /// The keyboard mode, one at a time: menu mode, resize mode, the search
+    /// bar or select mode. Written only in `app/modes.rs`.
+    mode: KeyMode,
+    /// What menu mode keeps while off: an Alt press in progress, and the
+    /// swallow after the key that ended it.
+    menu: MenuKeys,
+    /// The search request ids, which outlive each search bar.
     search: crate::search::SearchSlot,
-    /// Select mode, while on (it takes every key first).
-    select: Option<crate::select_mode::MarkMode>,
     scratch: ScratchUi,
     windows: windows::WindowsUi,
     client_state: ClientState,
@@ -821,10 +822,9 @@ impl ClientApp {
             selection: SelectionState::default(),
             pointer: PointerState::default(),
             next_request: 0,
-            resize_mode: None,
-            menu: MenuNav::default(),
+            mode: KeyMode::Normal,
+            menu: MenuKeys::default(),
             search: crate::search::SearchSlot::default(),
-            select: None,
             scratch: ScratchUi::default(),
             windows: windows::WindowsUi::default(),
             client_state: opts.client_state,

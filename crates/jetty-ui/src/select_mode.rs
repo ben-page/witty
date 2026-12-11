@@ -266,8 +266,9 @@ pub struct MarkMode {
     pub term: TerminalId,
     /// The keyboard cursor.
     pub cursor: Pos,
-    /// Where the selection started, while Shift extends one.
-    pub anchor: Option<Pos>,
+    /// Where the selection started, while Shift extends one. Private: the
+    /// selection the window shows ([`Self::selection`]) follows it.
+    anchor: Option<Pos>,
     /// The moves waiting for the viewport, applied in the order pressed.
     /// A first move of rows counts them from the cursor's text (negative:
     /// up).
@@ -325,6 +326,14 @@ impl MarkMode {
             kind: SelKind::Cell,
             word: None,
         })
+    }
+
+    /// The window dropped the mode's selection (a program rewrote its text,
+    /// the screen switched, or its text was evicted): the anchor goes too,
+    /// so a queued Shift move takes a new one where the cursor is when it
+    /// runs.
+    pub fn selection_dropped(&mut self) {
+        self.anchor = None;
     }
 
     /// What Enter copies: the selection, or the cursor's cell.

@@ -139,8 +139,12 @@ impl ClientApp {
         self.scratch.focus = false;
         // A settings dialog puts the window back; no consent answer.
         self.drop_dialog_on_reconnect();
-        self.search.close();
-        self.select = None;
+        // The modes tied to the old server's terminals or tabs end (resize
+        // mode, the search bar, select mode); menu mode belongs to the
+        // window and stays.
+        if !self.mode.is_the_windows() {
+            self.end_mode();
+        }
         // Requests from the old connection: the new server never made them.
         self.consent_queue.clear();
         self.quitting = false;
@@ -338,8 +342,9 @@ impl ClientApp {
     /// terminal no longer in the workspace go, a selection (and its drag)
     /// that no tab and no shown scratch terminal holds ends (a hidden scratch
     /// terminal is kept, but not its selection), the scratch terminal takes
-    /// the keyboard when it turns shown, and the switcher and the Overview
-    /// follow.
+    /// the keyboard when it turns shown, the switcher and the Overview
+    /// follow, and a keyboard mode whose terminal or tab went ends
+    /// ([`Self::end_stale_mode`]).
     ///
     /// [`Mirror::set_workspace`]: crate::mirror::Mirror::set_workspace
     pub(super) fn set_workspace(&mut self, ws: WorkspaceView) {
@@ -374,6 +379,8 @@ impl ClientApp {
         self.overview_workspace_changed();
         // After the Overview adopted a preview that joined this workspace.
         self.empty_window_attached();
+        // A mode whose terminal or tab the view took away ends in this frame.
+        self.end_stale_mode();
     }
 
     /// Recomputes the tab decorations from the workspace view and the colour
