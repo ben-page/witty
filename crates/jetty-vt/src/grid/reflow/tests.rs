@@ -138,14 +138,16 @@ fn rows_shrink_with_cap_zero_drops_rows() {
 #[test]
 fn truncate_clamps_the_cursor_and_blanks_a_split_wide_char() {
     let mut grid = grid(5, 1, 0, &["abc中"]);
-    let cursor_after = grid.resize_cols(4, ColumnResize::Truncate, cursor(0, 4));
+    let cursor_after =
+        grid.resize_cols(4, ColumnResize::Truncate, cursor(0, 4), &mut Styles::new());
     assert_eq!(cursor_after, cursor(0, 3));
     let cell = grid.rows()[0].cells()[3];
     assert_eq!((cell, cell.kind()), (Cell::BLANK, CellKind::Narrow));
     check_invariants(&grid);
 
     let mut grid = self::grid(4, 1, 0, &["abcd"]);
-    let cursor_after = grid.resize_cols(6, ColumnResize::Truncate, pending(0, 3));
+    let cursor_after =
+        grid.resize_cols(6, ColumnResize::Truncate, pending(0, 3), &mut Styles::new());
     assert_eq!(cursor_after, cursor(0, 4));
 }
 
@@ -153,11 +155,11 @@ fn truncate_clamps_the_cursor_and_blanks_a_split_wide_char() {
 #[cfg_attr(debug_assertions, should_panic(expected = "needs an empty history"))]
 fn truncate_needs_an_empty_history() {
     let mut grid = grid(6, 2, 10, &["abcdef+", "ghijkl", "m"]);
-    let _ = grid.resize_cols(4, ColumnResize::Truncate, cursor(1, 0));
+    let _ = grid.resize_cols(4, ColumnResize::Truncate, cursor(1, 0), &mut Styles::new());
 }
 
 fn reflow(grid: &mut Grid, cols: u16, at: GridCursor) -> GridCursor {
-    let cursor = grid.resize_cols(cols, ColumnResize::Reflow, at);
+    let cursor = grid.resize_cols(cols, ColumnResize::Reflow, at, &mut Styles::new());
     check_invariants(grid);
     cursor
 }
@@ -217,6 +219,28 @@ fn a_wide_char_moves_whole() {
     assert_eq!(kind(0, 2), CellKind::LeadingSpacer);
     assert_eq!(kind(1, 0), CellKind::Wide);
     assert_eq!(after, cursor(2, 1));
+}
+
+#[test]
+fn a_leading_spacer_made_by_a_reflow_takes_the_style_print_gives() {
+    use crate::Terminal;
+    use crate::config::Config;
+    use crate::event::Discard;
+    let now = std::time::Instant::now();
+    // The spacer a print leaves takes the pen's background only (#375).
+    for input in ["abcdefgh\x1b[1m中\x1b[m", "abcdefgh\x1b[1;31;44m中\x1b[m"] {
+        let mut resized = Terminal::new(Config::new(Size::new(10, 4)));
+        resized.feed(input.as_bytes(), now, &mut Discard);
+        resized.resize(Size::new(9, 4));
+        let mut printed = Terminal::new(Config::new(Size::new(9, 4)));
+        printed.feed(input.as_bytes(), now, &mut Discard);
+        let spacer = |t: &Terminal| {
+            let cell = t.grid().rows()[0].cells()[8];
+            (cell.kind(), *t.styles().get(cell.style()))
+        };
+        assert_eq!(spacer(&printed).0, CellKind::LeadingSpacer, "{input:?}");
+        assert_eq!(spacer(&resized), spacer(&printed), "{input:?}");
+    }
 }
 
 #[test]

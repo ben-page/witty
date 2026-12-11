@@ -127,10 +127,7 @@ impl Writer<'_> {
             Entry::Spacer(spacer) => {
                 // A leading spacer takes the background of the pen that printed the wide character.
                 let spacer = *self.style(spacer);
-                let erase = Style {
-                    bg: spacer.bg,
-                    ..Style::default()
-                };
+                let erase = spacer.erase();
                 let matches = first.kind() == CellKind::Wide && first_bg == spacer.bg;
                 if !matches {
                     write_pen(out, &mut self.pen, &erase, self.links);

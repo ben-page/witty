@@ -4,7 +4,7 @@ mod rewrap;
 
 use std::mem;
 
-use super::{Cell, CellKind, Grid, LineOffset, Point, Row};
+use super::{Cell, CellKind, Grid, LineOffset, Point, Row, Styles};
 use crate::config::Size;
 use rewrap::{Rewrapped, Rewrapper, take_row};
 
@@ -85,16 +85,18 @@ impl Grid {
         }
     }
 
-    /// Gives the grid `cols` columns and returns where `cursor` goes. Damages every row.
+    /// Gives the grid `cols` columns and returns where `cursor` goes. Damages every row. A reflow interns in
+    /// `styles` the style of the leading spacers it makes.
     #[must_use]
     pub(crate) fn resize_cols(
         &mut self,
         cols: u16,
         how: ColumnResize,
         cursor: GridCursor,
+        styles: &mut Styles,
     ) -> GridCursor {
         let cursor = match how {
-            ColumnResize::Reflow => self.reflow_cols(cols, cursor),
+            ColumnResize::Reflow => self.reflow_cols(cols, cursor, styles),
             ColumnResize::Truncate => self.truncate_cols(cols, cursor),
         };
         self.size = Size::new(cols, self.size.rows());
@@ -104,7 +106,7 @@ impl Grid {
 
     /// Re-splits every soft-wrapped line, scrollback included, at `cols`. The screen keeps the text at its top
     /// where it can, and the cursor stays on its character. Rows that overflow the screen go to history.
-    fn reflow_cols(&mut self, cols: u16, cursor: GridCursor) -> GridCursor {
+    fn reflow_cols(&mut self, cols: u16, cursor: GridCursor, styles: &mut Styles) -> GridCursor {
         let rows = usize::from(self.size.rows());
         let used = self.used_rows(cursor.row);
         let top = self.history.live_start();
@@ -121,7 +123,7 @@ impl Grid {
             });
 
         let (first, held) = self.history.take_rows();
-        let mut rewrapper = Rewrapper::new(cols, first);
+        let mut rewrapper = Rewrapper::new(cols, first, styles);
         let mut screen = mem::take(&mut self.rows);
         for row in screen.split_off(used) {
             rewrapper.recycle(row);

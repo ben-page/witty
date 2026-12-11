@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use super::super::position::LineOffset;
-use super::super::{Cell, CellKind, MarkKinds, Row};
+use super::super::{Cell, CellKind, MarkKinds, Row, Styles};
 
 /// Rows of the new width, with where each starts in its line.
 pub(super) struct Rewrapped {
@@ -21,7 +21,9 @@ struct Metadata {
 }
 
 /// Rewraps rows fed in order, reusing the buffers of rows it has consumed before allocating new ones.
-pub(super) struct Rewrapper {
+pub(super) struct Rewrapper<'s> {
+    /// Where a leading spacer's style is interned.
+    styles: &'s mut Styles,
     cols: usize,
     first: LineOffset,
     rows: Vec<Row>,
@@ -34,10 +36,12 @@ pub(super) struct Rewrapper {
     pending: Option<Metadata>,
 }
 
-impl Rewrapper {
-    /// A rewrapper emitting rows `cols` wide whose first row starts at `first`. `cols` must be at least 1.
-    pub(super) fn new(cols: u16, first: LineOffset) -> Self {
+impl<'s> Rewrapper<'s> {
+    /// A rewrapper emitting rows `cols` wide whose first row starts at `first`, interning in `styles` the style of
+    /// the leading spacers it makes. `cols` must be at least 1.
+    pub(super) fn new(cols: u16, first: LineOffset, styles: &'s mut Styles) -> Self {
         Self {
+            styles,
             cols: usize::from(cols),
             first,
             rows: Vec::new(),
@@ -99,7 +103,8 @@ impl Rewrapper {
         self.write(cell, marks);
     }
 
-    /// A wide character that would start in the last column leaves a leading spacer there and moves to the next
+    /// A wide character that would start in the last column leaves a leading spacer there, in the style print
+    /// gives it ([`Style::erase`](super::super::Style::erase) of the character's style), and moves to the next
     /// row. In one column it cannot fit at all, so it becomes two blanks in its style (its marks are dropped), which
     /// keeps every later offset of the line where it was.
     fn put_wide(&mut self, cell: Cell, marks: &str) {
@@ -112,10 +117,9 @@ impl Rewrapper {
         if self.fill == self.cols {
             self.wrap();
         } else if self.fill + 1 == self.cols {
-            self.write(
-                Cell::new(' ', cell.style()).with_kind(CellKind::LeadingSpacer),
-                "",
-            );
+            let erase = self.styles.get(cell.style()).erase();
+            let erase = self.styles.intern(&erase);
+            self.write(Cell::new(' ', erase).with_kind(CellKind::LeadingSpacer), "");
             self.wrap();
         }
         self.apply_metadata();

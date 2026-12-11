@@ -78,6 +78,22 @@ fn wide_chars_and_their_spacers_round_trip() {
 }
 
 #[test]
+fn a_leading_spacer_made_by_a_resize_round_trips() {
+    use super::observe::assert_terminal_round_trips;
+    // A reflow moves the wide character to the next row and leaves a leading spacer (#375).
+    for input in ["abcdefgh\x1b[1m中\x1b[m", "abcdefgh\x1b[1;31;44m中\x1b[m"] {
+        let mut source = crate::Terminal::new(small());
+        source.feed(
+            input.as_bytes(),
+            std::time::Instant::now(),
+            &mut crate::event::Discard,
+        );
+        source.resize(Size::new(9, 4));
+        assert_terminal_round_trips(&source, input.as_bytes());
+    }
+}
+
+#[test]
 fn combining_marks_round_trip() {
     let config = small();
     assert_round_trips(&config, "e\u{301}".as_bytes());

@@ -89,12 +89,8 @@ fn collect_if_due(state: &mut State) {
 
 /// Makes `style` the pen of the active screen; blanks keep only its background (never its link).
 fn set_pen(state: &mut State, style: Style) {
-    let erase = Style {
-        bg: style.bg,
-        ..Style::default()
-    };
     let pen = state.styles.intern(&style);
-    let erase = state.styles.intern(&erase);
+    let erase = state.styles.intern(&style.erase());
     state.screens.active_mut().cursor.set_pens(pen, erase);
 }
 

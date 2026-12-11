@@ -93,6 +93,18 @@ pub struct Style {
     pub link: Option<LinkId>,
 }
 
+impl Style {
+    /// The style of the blanks a pen of this style makes (erases, scrolls, a wide character's leading spacer): its
+    /// background only, never its link.
+    #[must_use]
+    pub(crate) fn erase(&self) -> Self {
+        Self {
+            bg: self.bg,
+            ..Self::default()
+        }
+    }
+}
+
 const DEFAULT_STYLE: Style = Style {
     fg: Color::Default,
     bg: Color::Default,

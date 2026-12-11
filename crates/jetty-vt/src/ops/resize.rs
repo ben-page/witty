@@ -1,7 +1,7 @@
 //! Resizing the terminal.
 
 use crate::config::Size;
-use crate::grid::{ColumnResize, ScreenKind};
+use crate::grid::{ColumnResize, ScreenKind, Styles};
 use crate::state::{DecMode, Screen, State};
 
 /// Gives both screens `size`. Each screen's cursor follows its text, its saved cursor is shifted by the rows that
@@ -15,7 +15,7 @@ pub(crate) fn resize(state: &mut State, size: Size) {
         (ScreenKind::Primary, ColumnResize::Reflow),
         (ScreenKind::Alternate, ColumnResize::Truncate),
     ] {
-        resize_screen(state.screens.get_mut(kind), size, how);
+        resize_screen(state.screens.get_mut(kind), &mut state.styles, size, how);
     }
     state.modes.set_dec(DecMode::Origin, false);
     state.config.size = size;
@@ -25,12 +25,12 @@ pub(crate) fn resize(state: &mut State, size: Size) {
     }
 }
 
-fn resize_screen(screen: &mut Screen, size: Size, how: ColumnResize) {
+fn resize_screen(screen: &mut Screen, styles: &mut Styles, size: Size, how: ColumnResize) {
     let mut cursor = screen.cursor.grid_cursor();
     let mut moved = 0;
     let cols_changed = size.cols() != screen.grid.size().cols();
     if cols_changed {
-        cursor = screen.grid.resize_cols(size.cols(), how, cursor);
+        cursor = screen.grid.resize_cols(size.cols(), how, cursor, styles);
     }
     if size.rows() != screen.grid.size().rows() {
         let resized = screen.grid.resize_rows(size.rows(), cursor);

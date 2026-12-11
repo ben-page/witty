@@ -201,13 +201,20 @@ fn resolve_style(style: &Style, links: &Links) -> ObservedStyle {
 /// the input and the written bytes escaped.
 #[track_caller]
 pub(crate) fn assert_round_trips(config: &Config, input: &[u8]) {
-    let now = Instant::now();
     let mut source = Terminal::new(config.clone());
-    source.feed(input, now, &mut Discard);
+    source.feed(input, Instant::now(), &mut Discard);
+    assert_terminal_round_trips(&source, input);
+}
+
+/// Writes the state of `source`, which `input` describes, feeds the bytes to a fresh terminal built from the
+/// configuration `source` has now (its size after a resize), and asserts that both observe the same.
+#[track_caller]
+pub(crate) fn assert_terminal_round_trips(source: &Terminal, input: &[u8]) {
     let written = source.state_as_vt();
-    let mut target = Terminal::new(config.clone());
-    target.feed(&written, now, &mut Discard);
-    let (want, got) = (observe(&source), observe(&target));
+    let (_, _, state) = source.observe_parts();
+    let mut target = Terminal::new(state.config.clone());
+    target.feed(&written, Instant::now(), &mut Discard);
+    let (want, got) = (observe(source), observe(&target));
     let input = input.escape_ascii();
     let written = written.escape_ascii();
     if let Some(difference) = first_difference(&want, &got) {
