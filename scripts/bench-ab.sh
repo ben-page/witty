@@ -64,10 +64,13 @@ mkdir -p "$AB"
 exec 9>"$AB/lock"
 flock -n 9 || { echo "bench-ab: another bench-ab run holds $AB/lock" >&2; exit 2; }
 TMPD="$(mktemp -d)"; WT=""
-# remove_src: remove the build worktree (a run killed before its cleanup leaves one behind).
+# remove_src: remove the build worktree and its registration (a run killed before its cleanup leaves one behind, or
+# only its registration after `rm -rf target`). Only $SRC's own entry is touched: a repository-wide
+# `git worktree prune` would also drop another session's worktree whose directory is missing at that moment. A
+# directory git does not hold as a worktree (its .git gone) is deleted, then its registration, now missing, removed.
 remove_src() {
   if ! git -C "$ROOT" worktree remove --force "$SRC" >/dev/null 2>&1; then
-    rm -rf "$SRC"; git -C "$ROOT" worktree prune >/dev/null 2>&1 || true
+    rm -rf "$SRC"; git -C "$ROOT" worktree remove --force "$SRC" >/dev/null 2>&1 || true
   fi
 }
 cleanup() {
@@ -79,8 +82,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 # A killed run can leave the build worktree, or only its registration after `rm -rf target`.
-git -C "$ROOT" worktree prune >/dev/null 2>&1 || true
-[ ! -e "$SRC" ] || remove_src
+remove_src
 WT="$SRC"
 git -C "$ROOT" worktree add -q --detach "$SRC" "$BASE_SHA"
 # src_git ARGS: git in the build worktree, refused (exit 2) unless $SRC is the top of a worktree of its own; else git

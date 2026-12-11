@@ -121,6 +121,25 @@ t_ab_survives_a_deleted_build_worktree() {
   [ $rc -eq 0 ] && [ "$before" = "$after" ] && grep -qx "B-prints=$HEAD_SHA" "$HEADLESS_LOG" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc before=$before after=$after"
 }
+# Another session's worktree whose directory is missing while a run cleans up keeps its registration: the run
+# forgets only its own build worktree (no repository-wide `git worktree prune`).
+t_ab_keeps_another_missing_worktree_registered() {
+  setup om; other="$TMP/om/jetty-other"; inside "$other"; git -C "$R" worktree add -q --detach "$other" "$M1"
+  rm -rf "$other"; before="$(wtlist)"; ab; after="$(wtlist)"
+  [ $rc -eq 0 ] && grep -qx "worktree $other" <<<"$after" && [ "$before" = "$after" ] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc before=$before after=$after"
+}
+# The same when the run's own build worktree is also left registered but missing (`rm -rf target`): the run forgets
+# that one and keeps the other.
+t_ab_keeps_another_missing_worktree_beside_its_own() {
+  setup om2; other="$TMP/om2/jetty-other"; inside "$other"; git -C "$R" worktree add -q --detach "$other" "$M1"
+  rm -rf "$other"; before="$(wtlist)"
+  mkdir -p "$W/target/ab"; git -C "$R" worktree add -q --detach "$W/target/ab/src" "$M1"; rm -rf "$W/target/ab/src"
+  ab; after="$(wtlist)"
+  [ $rc -eq 0 ] && grep -qx "worktree $other" <<<"$after" && [ "$before" = "$after" ] \
+    && grep -qx "B-prints=$HEAD_SHA" "$HEADLESS_LOG" \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc before=$before after=$after"
+}
 # A build worktree that is no longer a worktree (its .git gone) exits 2 before a git command can reach the caller's
 # worktree above it: the caller's branch and ignored files are untouched.
 t_ab_never_runs_git_outside_the_build_worktree() {
