@@ -5,7 +5,9 @@
 //! Nothing here blocks the router: [`KeeperLink::register`] and [`KeeperLink::close`] only queue. Two threads own
 //! the socket (ADR-0011): `jetty-keeper-link-write` sends what is queued, and `jetty-keeper-link-read` takes what
 //! the keeper says: orphans and the end of their list for [`KeeperLink::take_orphans`], an orphan's exit code for
-//! that orphan's `exit` receiver, the answer [`KeeperLink::finish`] waits for, and the end of the connection.
+//! that orphan's `exit` receiver, the answer [`KeeperLink::finish`] waits for, and the end of the connection. An
+//! orphan that comes once `take_orphans` has returned is closed in the keeper (logged at `warn`): no window would
+//! ever show it.
 //!
 //! The link speaks the lower of the keeper's version and its own (`Welcome`), and sends only messages that version
 //! has. A packet it cannot read (a newer keeper's message, say) is skipped with a `warn`.
@@ -18,8 +20,8 @@
 use std::collections::HashMap;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -27,12 +29,9 @@ use anyhow::{Context, bail};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded, unbounded};
 use jetty_core::TerminalId;
 use jetty_platform::{
-    SeqStream, keeper_socket_in, own_euid, recv_with_fds, send_with_fds, seq_connect_at,
-    wait_readable,
+    SeqStream, keeper_socket_in, own_euid, send_with_fds, seq_connect_at, wait_readable,
 };
-use jetty_protocol::keeper::{
-    FromKeeper, KEEPER_MAX_FDS, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, ToKeeper, decode, encode,
-};
+use jetty_protocol::keeper::{FromKeeper, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, ToKeeper, encode};
 use jetty_server::{KeeperEvents, Orphan, TerminalKeeper};
 
 /// How long the server waits for the keeper's `Welcome`.
@@ -119,48 +118,6 @@ fn send(stream: &SeqStream, msg: &ToKeeper, fds: &[BorrowedFd<'_>]) -> anyhow::R
     send_with_fds(stream, &bytes, fds).context("send to the keeper")
 }
 
-/// What one receive from the keeper came to.
-enum Received {
-    /// A message and its descriptors.
-    Msg(FromKeeper, Vec<OwnedFd>),
-    /// A packet that is not one message this server knows, or that carries another number of descriptors than its
-    /// message says (or more than any does): skipped, its descriptors closed.
-    Skipped(String),
-    /// The keeper has closed.
-    Closed,
-}
-
-/// Receives the keeper's next packet, waiting for it, and reads it.
-///
-/// # Errors
-/// The receive failed: the connection cannot go on.
-fn recv(stream: &SeqStream, buf: &mut [u8]) -> anyhow::Result<Received> {
-    let (n, fds) = match recv_with_fds(stream, buf, KEEPER_MAX_FDS) {
-        Ok(got) => got,
-        // Too long or too many descriptors: the packet is consumed and its descriptors closed.
-        Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
-            return Ok(Received::Skipped(e.to_string()));
-        }
-        Err(e) => return Err(e).context("receive from the keeper"),
-    };
-    if n == 0 && fds.is_empty() {
-        return Ok(Received::Closed);
-    }
-    let msg: FromKeeper = match decode(&buf[..n]) {
-        Ok(msg) => msg,
-        Err(e) => return Ok(Received::Skipped(e.to_string())),
-    };
-    if fds.len() != msg.fd_count() {
-        return Ok(Received::Skipped(format!(
-            "{} carried {} descriptors, not {}",
-            msg.name(),
-            fds.len(),
-            msg.fd_count()
-        )));
-    }
-    Ok(Received::Msg(msg, fds))
-}
-
 /// One message to the keeper with the descriptors that travel beside it (closed once sent).
 struct Out {
     msg: ToKeeper,
@@ -206,14 +163,67 @@ impl Loss {
     }
 }
 
-/// The connection to the keeper: the [`TerminalKeeper`] of a server the keeper started.
-pub(crate) struct KeeperLink {
-    /// The writer's queue.
+/// The writer's queue, as both threads' callers use it.
+#[derive(Clone)]
+struct Queue {
     out: Sender<Out>,
     /// The version the link speaks: a message is sent only if this version has it.
     proto: u32,
     loss: Arc<Loss>,
+}
+
+impl Queue {
+    /// Queues `msg` with `fds`, unless the link has ended or its version does not have `msg`.
+    fn send(&self, msg: ToKeeper, fds: Vec<OwnedFd>) {
+        if self.loss.is_lost() {
+            return;
+        }
+        if msg.since() > self.proto {
+            tracing::debug!(
+                msg = msg.name(),
+                proto = self.proto,
+                "not sent: the keeper's version does not have it"
+            );
+            return;
+        }
+        // The writer stops only once the link has ended; what it never sends is dropped with the queue.
+        let _ = self.out.send(Out { msg, fds });
+    }
+
+    /// Closes in the keeper an orphan that came once [`KeeperLink::take_orphans`] had returned: nothing will take
+    /// it over, so its copies here are dropped and the keeper's closed, and its program gets its hangup instead of
+    /// running unseen.
+    #[allow(clippy::needless_pass_by_value)] // owned so that its copies drop here
+    fn close_late(&self, orphan: Orphan) {
+        tracing::warn!(
+            terminal = orphan.id.get(),
+            pid = orphan.pid,
+            "an orphan came after the takeover; closed it"
+        );
+        let terminal = jetty_protocol::TerminalId(orphan.id.get());
+        self.send(ToKeeper::Close { terminal }, Vec::new());
+    }
+}
+
+/// Where the reader hands the orphans over, until [`KeeperLink::take_orphans`] has returned (`taken`); from then
+/// on it closes each one that comes. Both sides decide under its lock, so none is left in the channel unread.
+struct Takeover {
+    taken: Mutex<bool>,
+}
+
+impl Takeover {
+    /// Runs `f` with whether the takeover is over, under the lock.
+    fn with<R>(&self, f: impl FnOnce(&mut bool) -> R) -> R {
+        // A panic while held leaves only a flag, which is whole.
+        f(&mut self.taken.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
+/// The connection to the keeper: the [`TerminalKeeper`] of a server the keeper started.
+pub(crate) struct KeeperLink {
+    queue: Queue,
     orphans: Receiver<OrphanNews>,
+    takeover: Arc<Takeover>,
     /// One message per answer to a `List`: the keeper has handled everything sent before it.
     handled: Receiver<()>,
 }
@@ -234,11 +244,18 @@ impl KeeperLink {
             ending: AtomicBool::new(false),
             notify: Box::new(notify),
         });
-        let link = Self {
+        let queue = Queue {
             out,
             proto,
             loss: Arc::clone(&loss),
+        };
+        let takeover = Arc::new(Takeover {
+            taken: Mutex::new(false),
+        });
+        let link = Self {
+            queue: queue.clone(),
             orphans,
+            takeover: Arc::clone(&takeover),
             handled,
         };
         let writes = Arc::clone(&stream);
@@ -249,6 +266,8 @@ impl KeeperLink {
         let reader = Reader {
             stream,
             orphans: orphans_tx,
+            takeover,
+            queue,
             handled: handled_tx,
             exits: HashMap::new(),
             loss,
@@ -261,24 +280,12 @@ impl KeeperLink {
 
     /// Whether the link has ended.
     fn is_lost(&self) -> bool {
-        self.loss.is_lost()
+        self.queue.loss.is_lost()
     }
 
     /// Queues `msg` with `fds`, unless the link has ended or its version does not have `msg`.
     fn queue(&self, msg: ToKeeper, fds: Vec<OwnedFd>) {
-        if self.is_lost() {
-            return;
-        }
-        if msg.since() > self.proto {
-            tracing::debug!(
-                msg = msg.name(),
-                proto = self.proto,
-                "not sent: the keeper's version does not have it"
-            );
-            return;
-        }
-        // The writer stops only once the link has ended; what it never sends is dropped with the queue.
-        let _ = self.out.send(Out { msg, fds });
+        self.queue.send(msg, fds);
     }
 
     /// The server is stopping, every terminal closed: waits up to `wait` until the keeper has handled everything
@@ -286,7 +293,7 @@ impl KeeperLink {
     /// asks for the list of terminals held, which the keeper answers in order. From now on the keeper going is not
     /// reported. `false` if the keeper did not answer in time, or is gone.
     pub(crate) fn finish(&self, wait: Duration) -> bool {
-        self.loss.ending.store(true, Ordering::Release);
+        self.queue.loss.ending.store(true, Ordering::Release);
         if self.is_lost() {
             return false;
         }
@@ -301,8 +308,24 @@ impl KeeperLink {
         }
     }
 
-    /// [`TerminalKeeper::take_orphans`], waiting until `deadline`.
+    /// [`TerminalKeeper::take_orphans`], waiting until `deadline`. Once it returns, an orphan that comes later is
+    /// closed in the keeper, never taken over ([`Queue::close_late`]).
     fn take_orphans_by(&self, deadline: Instant) -> Vec<Orphan> {
+        let taken = self.wait_for_orphans(deadline);
+        self.takeover.with(|over| {
+            *over = true;
+            // Those that came after the wait ended.
+            for news in self.orphans.try_iter() {
+                if let OrphanNews::One(orphan) = news {
+                    self.queue.close_late(orphan);
+                }
+            }
+        });
+        taken
+    }
+
+    /// The orphans that came by `deadline`, or by the keeper's `OrphansDone`.
+    fn wait_for_orphans(&self, deadline: Instant) -> Vec<Orphan> {
         let mut taken = Vec::new();
         if self.is_lost() {
             return taken;
@@ -361,74 +384,9 @@ fn write_loop(stream: &SeqStream, queued: &Receiver<Out>, loss: &Loss) {
     }
 }
 
-/// The reader thread's state.
-struct Reader {
-    stream: Arc<SeqStream>,
-    orphans: Sender<OrphanNews>,
-    handled: Sender<()>,
-    /// The exit code senders of the orphans handed over, by terminal.
-    exits: HashMap<jetty_protocol::TerminalId, Sender<Option<i32>>>,
-    loss: Arc<Loss>,
-}
+mod read;
 
-impl Reader {
-    /// Reads until the connection ends, skipping what it cannot read, then reports the link lost. Its senders drop
-    /// on return: a wait for orphans ends, and each orphan's exit receiver disconnects.
-    fn run(mut self) {
-        let mut buf = vec![0u8; KEEPER_MAX_PACKET];
-        let why = loop {
-            match recv(&self.stream, &mut buf) {
-                Ok(Received::Msg(msg, fds)) => self.on_msg(msg, fds),
-                Ok(Received::Skipped(why)) => {
-                    tracing::warn!(why, "skipped a packet from the keeper that cannot be read");
-                }
-                Ok(Received::Closed) => break "the keeper closed the connection".to_owned(),
-                Err(e) => break format!("{e:#}"),
-            }
-        };
-        self.loss.report(&why);
-    }
-
-    fn on_msg(&mut self, msg: FromKeeper, fds: Vec<OwnedFd>) {
-        match msg {
-            FromKeeper::Orphan { terminal, pid } => {
-                let Ok([master, pidfd]) = <[OwnedFd; 2]>::try_from(fds) else {
-                    // `recv` checked the count.
-                    return;
-                };
-                let (exit_tx, exit) = bounded(1);
-                self.exits.insert(terminal, exit_tx);
-                let orphan = Orphan {
-                    id: TerminalId::from(terminal.0),
-                    pid,
-                    master,
-                    pidfd,
-                    exit,
-                };
-                let _ = self.orphans.send(OrphanNews::One(orphan));
-            }
-            FromKeeper::OrphansDone => {
-                let _ = self.orphans.send(OrphanNews::Done);
-            }
-            FromKeeper::Exited { terminal, code } => match self.exits.remove(&terminal) {
-                Some(exit) => {
-                    let _ = exit.send(code);
-                }
-                None => {
-                    tracing::debug!(
-                        terminal = terminal.0,
-                        ?code,
-                        "an exit for a terminal not taken over"
-                    );
-                }
-            },
-            FromKeeper::Held { .. } => {
-                let _ = self.handled.try_send(());
-            }
-            other => tracing::debug!(msg = other.name(), "an unexpected message from the keeper"),
-        }
-    }
-}
+use read::{Reader, Received, recv};
 
 #[cfg(test)]
 mod tests;

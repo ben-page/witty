@@ -178,6 +178,33 @@ fn take_orphans_returns_what_came_by_its_wait() {
     assert_eq!(orphans.iter().map(|o| o.id).collect::<Vec<_>>(), [t(9)]);
 }
 
+/// An orphan that arrives after `take_orphans` has returned is never taken over: it is closed in the keeper, and
+/// the link lets go of its copies, so its program gets its hangup instead of running unseen.
+#[test]
+fn an_orphan_that_comes_after_the_take_is_closed() {
+    let (link, mut fake, _lost, _dir) = linked();
+    let link = Arc::new(link);
+    let taking = {
+        let link = Arc::clone(&link);
+        thread::spawn(move || link.take_orphans_by(Instant::now()))
+    };
+    assert_eq!(fake.recv_plain(), ToKeeper::TakeOrphans);
+    assert!(taking.join().expect("take_orphans").is_empty());
+
+    let (master, pidfd, mut reads) = pipe();
+    fake.send(
+        &FromKeeper::Orphan {
+            terminal: wire(9),
+            pid: 90,
+        },
+        &[master.as_fd(), pidfd.as_fd()],
+    );
+    drop((master, pidfd));
+    assert_eq!(fake.recv_plain(), ToKeeper::Close { terminal: wire(9) });
+    // Every copy of the pipe's write end (the stand-in pidfd) is closed: the link let go of its own.
+    assert_eq!(reads.read(&mut [0u8; 1]).expect("read"), 0);
+}
+
 #[test]
 fn a_keeper_that_goes_is_reported_once_and_the_link_then_does_nothing() {
     let (link, fake, lost, _dir) = linked();
