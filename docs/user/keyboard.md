@@ -1,8 +1,10 @@
 # Keyboard
 
 Everything in Jetty can be done from the keyboard. There are three ways in: shortcuts, menu mode, and the command
-palette (Ctrl+Shift+P). Every command in the menus is also in the palette. In a window that shows only the Overview,
-the palette lists only the commands that can run there.
+palette (Ctrl+Shift+P). Every command in the menus is also in the palette, with or without a shortcut: Keyboard
+Shortcuts, User Guides, About Jetty, Save Font Size as Default, Close Other Tabs, Tab Style: Wrap and Scroll, Tab
+Position: Top and Bottom, and a Move Pane to Workspace row for each workspace the focused pane can move to. In a
+window with no workspace (one that shows only the Overview), the palette lists only the commands that can run there.
 
 ## Menu mode
 
@@ -21,6 +23,9 @@ does not repeat; held arrows keep moving the highlight.
 
 Menu mode also ends when you tap Alt again, press the menu-mode chord again, the window loses focus, a dialog opens,
 or you click outside the menus.
+
+The mouse works in menu mode too: a click on a submenu entry opens it, and a click inside an open submenu runs the
+entry.
 
 Letters come from the labels and are the same every time you open a menu: an entry that cannot run now is shown
 greyed, not removed, so its letter stays. The built-in letters are pinned by a test.
@@ -111,17 +116,17 @@ A selection larger than 63 MiB, made with the keyboard or the mouse, is not copi
 
 The menus are by noun.
 
-- **File**: New Window, Command Palette, Settings (the [Settings dialog](settings.md#the-settings-dialog)), Close
+- **File**: New Window, Command Palette, Settings (the [Settings dialog](settings.md#the-settings-dialog), shown with its shortcut Ctrl+Comma), Close
   Window, Quit and End Everything.
 - **Edit**: Copy, Paste, Select All, Find, Select Mode, Font Bigger, Font Smaller, Font Reset, Save Font Size as
   Default.
 - **Pane**: Split Right, Split Down, Split with Profile, Resize Panes, Promote Pane to Tab (moves the pane out of its split into a new
   tab after its own), Move Pane to Workspace, Activity panel, Close Pane.
 - **Tab**: New Tab, New Tab with Profile, Rename Tab, Close Tab, Close Other Tabs, Move Tab Left, Move Tab Right, Move
-  Tab to New Window, Go to Tab, Reopen Last Closed, Recently Closed, Tab Style, Tab Position.
+  Tab to New Window, Go to Tab (marks the active tab), Reopen Last Closed, Recently Closed, Tab Style, Tab Position.
 - **Workspace**: New Workspace, Rename Workspace, End Workspace, Switch to Workspace, Open Overview, Move Tab to
   Workspace, Scratch Terminal, Promote Scratch to Tab.
-- **Help**: Keyboard Shortcuts (a dialog listing the shortcuts), User Guides (opens these guides), About Jetty.
+- **Help**: Keyboard Shortcuts (a dialog listing the shortcuts, with a row "In the Overview" for the Overview's keys; single window mode leaves out New Window and Move Tab to New Window), User Guides (opens these guides), About Jetty.
 
 Font Bigger and Font Smaller change the size in this window only. Save Font Size as Default writes it to
 `font.size_px` in `config.toml`, and every window picks it up.
