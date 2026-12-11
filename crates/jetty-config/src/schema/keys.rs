@@ -56,6 +56,7 @@ actions! {
     FontBigger => "font_bigger", "Increase the font size.";
     FontSmaller => "font_smaller", "Decrease the font size.";
     FontReset => "font_reset", "Reset the font size.";
+    SaveFontSize => "save_font_size", "Save this window's font size to the config file as the default (unbound by default).";
     SelectAll => "select_all", "Select the whole terminal contents.";
     CommandPalette => "command_palette", "Open the command palette.";
     OpenSettings => "open_settings", "Open the settings.";
@@ -72,6 +73,7 @@ actions! {
     ResizeDown => "resize_down", "Move the focused pane's edge down.";
     MenuMode => "menu_mode", "Drive the menu bar from the keyboard: letters pick menus and items.";
     CloseTab => "close_tab", "Close the active tab.";
+    CloseOtherTabs => "close_other_tabs", "Close every tab but the active one (unbound by default).";
     RenameTab => "rename_tab", "Rename the active tab.";
     ReopenClosed => "reopen_closed", "Reopen the most recently closed session.";
     GoToTab1 => "go_to_tab_1", "Go to tab 1.";
@@ -85,6 +87,10 @@ actions! {
     GoToLastTab => "go_to_last_tab", "Go to the last tab.";
     MoveTabLeft => "move_tab_left", "Move the active tab one place left.";
     MoveTabRight => "move_tab_right", "Move the active tab one place right.";
+    TabStyleWrap => "tab_style_wrap", "Wrap tabs that do not fit onto more rows (unbound by default).";
+    TabStyleScroll => "tab_style_scroll", "Scroll tabs that do not fit (unbound by default).";
+    TabPositionTop => "tab_position_top", "Put the tab bar at the top of the window (unbound by default).";
+    TabPositionBottom => "tab_position_bottom", "Put the tab bar at the bottom of the window (unbound by default).";
     NewWorkspace => "new_workspace", "Start a new workspace (unbound by default).";
     RenameWorkspace => "rename_workspace", "Rename this window's workspace (unbound by default).";
     EndWorkspace => "end_workspace", "End this window's workspace (unbound by default).";
@@ -92,6 +98,9 @@ actions! {
     OpenOverview => "open_overview", "Open or close the Overview.";
     Find => "find", "Search the terminal's text and scrollback.";
     SelectMode => "select_mode", "Select and copy text with the keyboard.";
+    ShowShortcuts => "show_shortcuts", "Show the list of keyboard shortcuts (unbound by default).";
+    OpenUserGuides => "open_user_guides", "Open the user guides in the browser (unbound by default).";
+    ShowAbout => "show_about", "Show the About dialog (unbound by default).";
 }
 
 /// A key combination: modifiers plus one key name (lowercase, e.g. `"t"`, `"pageup"`).
@@ -473,7 +482,7 @@ mod tests {
             .collect();
         assert_eq!(default_bindings(), expected);
         assert_eq!(bindings(&KeyOverrides::default()).unwrap(), expected);
-        assert_eq!(Action::ALL.len(), 54);
+        assert_eq!(Action::ALL.len(), 63);
         for a in Action::ALL {
             assert_eq!(a.name().parse::<Action>().unwrap(), *a);
         }
@@ -501,6 +510,28 @@ mod tests {
                 .iter()
                 .any(|(_, a)| *a == Action::PromotePane)
         );
+    }
+
+    #[test]
+    fn the_nine_command_actions_parse_and_are_unbound_by_default() {
+        let nine = [
+            ("show_shortcuts", Action::ShowShortcuts),
+            ("open_user_guides", Action::OpenUserGuides),
+            ("show_about", Action::ShowAbout),
+            ("save_font_size", Action::SaveFontSize),
+            ("close_other_tabs", Action::CloseOtherTabs),
+            ("tab_style_wrap", Action::TabStyleWrap),
+            ("tab_style_scroll", Action::TabStyleScroll),
+            ("tab_position_top", Action::TabPositionTop),
+            ("tab_position_bottom", Action::TabPositionBottom),
+        ];
+        for (name, action) in nine {
+            assert_eq!(name.parse::<Action>().unwrap(), action);
+            assert_eq!(action.name(), name);
+            assert!(!default_bindings().iter().any(|(_, a)| *a == action));
+            let over = bindings(&ov(&[(name, "ctrl+alt+f1")])).unwrap();
+            assert!(over.iter().any(|(_, a)| *a == action), "{name}");
+        }
     }
 
     #[test]
