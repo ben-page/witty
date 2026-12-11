@@ -64,9 +64,9 @@ pub use unix::child::{Pollable, Signal, wait_readable};
 pub use unix::child::{ProcessHandle, Ready, wait_readable_or_exit};
 #[cfg(unix)]
 pub use unix::files::{
-    ServerLock, StateLock, create_new_private_file, create_private_dir_all, create_private_file,
-    file_change_time, file_identity, lock_server, lock_state, mode_bits, open_read_no_follow,
-    open_read_nonblocking, open_regular, utf8_entry_names,
+    ServerLock, StateLock, create_new_private_file, create_private_dir_all, file_change_time,
+    file_identity, lock_server, lock_state, mode_bits, open_read_no_follow, open_read_nonblocking,
+    open_regular, utf8_entry_names,
 };
 #[cfg(unix)]
 pub use unix::ipc::{

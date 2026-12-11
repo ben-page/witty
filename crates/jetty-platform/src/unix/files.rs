@@ -22,7 +22,8 @@ use crate::PlatformError;
 /// Any I/O error from opening, checking, setting the mode of or emptying the file; a symlink
 /// fails with `ELOOP`, another user's file with `PermissionDenied` and anything but a regular file
 /// with `InvalidInput`, all before any change.
-pub fn create_private_file(path: &Path) -> io::Result<File> {
+#[cfg(test)]
+pub(crate) fn create_private_file(path: &Path) -> io::Result<File> {
     let file = open_private(path)?;
     file.set_len(0)?;
     Ok(file)
