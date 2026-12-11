@@ -224,7 +224,8 @@ commands! {
     /// Paste into the keyboard's terminal.
     Paste: "Paste", Action::Paste, |f| keys(f).map(Command::Paste);
     /// Paste the clipboard into the keyboard's terminal with its control characters kept.
-    PasteRaw: "Paste Raw", Action::PasteRaw, |f| keys(f).map(Command::PasteRaw);
+    PasteRaw: "Paste Raw", Action::PasteRaw, |f| keys(f).map(Command::PasteRaw) =>
+        letter('w');
     /// Scroll the keyboard's terminal a page up.
     ScrollPageUp: "Scroll Page Up", Action::ScrollPageUp,
         |f| keys(f).map(|term| Command::ScrollPage { term, up: true });
