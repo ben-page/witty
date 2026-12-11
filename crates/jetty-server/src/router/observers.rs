@@ -649,8 +649,8 @@ impl Router {
         self.overview_dirty = true;
     }
 
-    /// The Overview as it stands, and whether it was cut at its caps.
-    fn overview_now(&self) -> (OverviewView, bool) {
+    /// The Overview as it stands.
+    fn overview_now(&self) -> OverviewView {
         let terms = &self.terms;
         let inputs = ViewInputs {
             cwd_of: &|t| terms.get(&t).and_then(|h| h.cwd()),
@@ -678,9 +678,12 @@ impl Router {
             self.last_overview = None;
             return;
         }
-        let (view, cut) = self.overview_now();
-        self.overview_cut
-            .note(cut, "overview", jetty_protocol::MAX_OVERVIEW_TERMINALS);
+        let view = self.overview_now();
+        self.overview_cut.note(
+            view.truncated,
+            "overview",
+            jetty_protocol::MAX_OVERVIEW_TERMINALS,
+        );
         let to: Vec<WindowId> = if self.last_overview.as_ref() == Some(&view) {
             fresh
                 .into_iter()

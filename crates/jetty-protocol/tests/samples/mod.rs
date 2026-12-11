@@ -228,6 +228,7 @@ fn overview_view() -> OverviewView {
     view.workspaces = [overview_ws, OverviewWorkspace::default()].into();
     view.desktop.checked = true;
     view.desktop.tray_host = true;
+    view.truncated = true;
     view
 }
 

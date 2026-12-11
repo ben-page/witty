@@ -91,5 +91,6 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 /// - 23: `AttachTo::NewWorkspace::name`, a new workspace named by the user.
 /// - 24: `ClientMsg::Input`, `SelectText` and `SelectTextAbs`, and `TermUpdate::epoch` and `scrolled`, are removed
 ///   (nothing sent them; `Text`, `Key` and `SelectRange` replace them); `SelectTab` and `MoveTab` name the tab by
-///   `TabId` (`MoveTab { tab, to }`) instead of by index; `ClientMsg::Sync` and `ServerMsg::Synced`, a barrier.
+///   `TabId` (`MoveTab { tab, to }`) instead of by index; `ClientMsg::Sync` and `ServerMsg::Synced`, a barrier;
+///   `OverviewView::truncated`, true when the server's Overview stopped at a cap and left something out.
 pub const PROTO_VERSION: u32 = 24;

@@ -521,6 +521,7 @@ fn the_largest_server_views_fit_the_frame() {
         workspaces: crate::WireVec::try_new(vec![workspace; workspaces])
             .expect("within the workspace cap"),
         desktop: crate::DesktopServicesView::default(),
+        truncated: true,
     });
     let len = framed_len(&overview);
     assert!(len <= MAX_SERVER_FRAME, "the Overview is {len} bytes");

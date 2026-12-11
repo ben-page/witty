@@ -394,6 +394,8 @@ pub struct OverviewView {
     pub workspaces: WireVec<OverviewWorkspace, MAX_WORKSPACES>,
     /// What the tray helper found on the desktop.
     pub desktop: DesktopServicesView,
+    /// The server stopped at a cap and left something out of `workspaces` (#123).
+    pub truncated: bool,
 }
 
 /// A recently closed session.

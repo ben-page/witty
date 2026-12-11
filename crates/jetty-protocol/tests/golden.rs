@@ -499,10 +499,15 @@ fn overview_messages_are_pinned() {
     // Some(1000 = e8 07), active_tab 0, tabs len 1; tab: id 3, title "t",
     // status 6, terminals len 1; terminal: view (id 5, context None, status 6,
     // no message, no agent, no profile, no held command), title "sh", cwd None, attention 1 (Muted),
-    // looking false, busy true; scratch None; desktop: three false bools.
+    // looking false, busy true; scratch None; desktop: three false bools; truncated (PROTO_VERSION 22, last).
+    assert_bytes(
+        &ServerMsg::Overview(overview.clone()),
+        "23 00 00 00 11 01 07 01 77 00 01 e8 07 00 01 03 01 74 06 01 05 00 06 00 00 00 00 02 73 68 00 01 00 01 00 00 00 00 00",
+    );
+    overview.truncated = true;
     assert_bytes(
         &ServerMsg::Overview(overview),
-        "22 00 00 00 11 01 07 01 77 00 01 e8 07 00 01 03 01 74 06 01 05 00 06 00 00 00 00 02 73 68 00 01 00 01 00 00 00 00",
+        "23 00 00 00 11 01 07 01 77 00 01 e8 07 00 01 03 01 74 06 01 05 00 06 00 00 00 00 02 73 68 00 01 00 01 00 00 00 00 01",
     );
 }
 

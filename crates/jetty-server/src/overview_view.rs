@@ -58,18 +58,18 @@ impl Room {
     }
 }
 
-/// The Overview of `model` now, workspaces in id order, and whether it was cut. `looking` says whether someone is
+/// The Overview of `model` now, workspaces in id order. `looking` says whether someone is
 /// looking at a terminal (`Router::looking`), `busy` whether a program, not the shell, owns its foreground;
 /// `desktop` is what the tray helper last reported. Titles are cut and over-long folders left out by the capped wire
 /// types. The view stops, in build order, at [`MAX_WORKSPACES`] workspaces or [`MAX_OVERVIEW_TERMINALS`] tabs or
-/// terminals (#123): the `bool` is `true` when anything was left out.
+/// terminals (#123): `truncated` is `true` when anything was left out.
 pub(crate) fn overview_view(
     model: &Model,
     inputs: &ViewInputs<'_>,
     looking: &dyn Fn(TerminalId) -> bool,
     busy: &dyn Fn(TerminalId) -> bool,
     desktop: DesktopServicesView,
-) -> (OverviewView, bool) {
+) -> OverviewView {
     let facts = Facts {
         inputs,
         looking,
@@ -88,11 +88,11 @@ pub(crate) fn overview_view(
         }
         workspaces.push(workspace(wk, model, &facts, &mut room));
     }
-    let view = OverviewView {
+    OverviewView {
         workspaces: WireVec::cut(workspaces),
         desktop,
-    };
-    (view, room.cut)
+        truncated: room.cut,
+    }
 }
 
 fn workspace(
@@ -180,14 +180,14 @@ mod tests {
             cwd_of: &|_| None,
             status: board,
         };
-        let (v, cut) = overview_view(
+        let v = overview_view(
             m,
             &inputs,
             looking,
             &|_| false,
             DesktopServicesView::default(),
         );
-        assert!(!cut, "under the caps nothing is cut");
+        assert!(!v.truncated, "under the caps nothing is cut");
         v
     }
 
@@ -269,7 +269,7 @@ mod tests {
     }
 
     /// The Overview of `m`, and whether it was cut.
-    fn build(m: &Model) -> (OverviewView, bool) {
+    fn build(m: &Model) -> OverviewView {
         let board = board_for(m);
         let inputs = ViewInputs {
             cwd_of: &|_| None,
@@ -287,8 +287,8 @@ mod tests {
     #[test]
     fn an_overview_over_the_cap_is_cut() {
         let (mut m, shown, gone) = at_the_cap();
-        let (at, cut) = build(&m);
-        assert!(!cut, "at the cap nothing is cut");
+        let at = build(&m);
+        assert!(!at.truncated, "at the cap nothing is cut");
         assert_eq!(terminal_ids(&at).len(), MAX_OVERVIEW_TERMINALS);
         read_back(&at);
 
@@ -296,9 +296,12 @@ mod tests {
         let (late, _) = m
             .attach_window_to_new(WindowId::from(3), None, jetty_core::Launch::default())
             .unwrap();
-        let (v, cut) = build(&m);
-        assert!(cut);
-        assert_eq!(v, at, "the view stops where the cap is reached");
+        let v = build(&m);
+        assert!(v.truncated);
+        assert_eq!(
+            v.workspaces, at.workspaces,
+            "the view stops where the cap is reached"
+        );
         assert!(v.workspaces.iter().all(|w| w.id != late.into()));
         read_back(&v);
 
@@ -306,8 +309,8 @@ mod tests {
         let (mut m, _, _) = at_the_cap();
         let first = active(&m, shown);
         m.split(shown, first, SplitDir::Right, None);
-        let (v, cut) = build(&m);
-        assert!(cut);
+        let v = build(&m);
+        assert!(v.truncated);
         let ids = terminal_ids(&v);
         assert_eq!(ids.len(), MAX_OVERVIEW_TERMINALS);
         assert_eq!(&ids[..2], &[first.get(), active(&m, shown).get()]);
@@ -352,7 +355,7 @@ mod tests {
         let mut desktop = DesktopServicesView::default();
         desktop.checked = true;
         desktop.tray_host = true;
-        let (v, _) = overview_view(&m, &inputs, &|t| t == b, &|t| t == a, desktop);
+        let v = overview_view(&m, &inputs, &|t| t == b, &|t| t == a, desktop);
 
         let tab = &v.workspaces[0].tabs[0];
         assert_eq!(tab.status, StatusView::NeedsYou);

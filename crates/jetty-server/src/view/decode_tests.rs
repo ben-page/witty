@@ -183,14 +183,14 @@ fn check_overview(case: &Case) {
         cwd_of: &|_| None,
         status: &board,
     };
-    let (view, cut) = overview_view(
+    let view = overview_view(
         &m,
         &inputs,
         &|_| false,
         &|_| false,
         DesktopServicesView::default(),
     );
-    assert!(!cut);
+    assert!(!view.truncated);
     let msg = read_back(&ServerMsg::Overview(view));
     let ServerMsg::Overview(v) = msg else {
         unreachable!("read back as sent")

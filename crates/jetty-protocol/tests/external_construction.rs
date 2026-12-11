@@ -179,6 +179,7 @@ fn server_builds_the_overview() {
             tray_host: true,
             notification_service: false,
         },
+        truncated: false,
     };
     let msg = ServerMsg::Overview(view);
     assert!(jetty_protocol::validate_server_msg(&msg).is_ok());
