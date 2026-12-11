@@ -320,7 +320,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                 };
                 let held = H::from_fds(master, pidfd);
                 if self.table.register(peer, terminal, pid, held).is_ok() {
-                    tracing::info!(
+                    tracing::debug!(
                         server = peer,
                         terminal = terminal.0,
                         pid,
@@ -338,7 +338,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             }
             ToKeeper::Close { terminal } => {
                 if self.table.close(peer, terminal).is_some() {
-                    tracing::info!(server = peer, terminal = terminal.0, "closed a terminal");
+                    tracing::debug!(server = peer, terminal = terminal.0, "closed a terminal");
                 } else {
                     tracing::debug!(
                         server = peer,
@@ -351,7 +351,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                 for (terminal, pid, held) in self.table.take_orphans(peer) {
                     match held.copies() {
                         Ok(fds) => {
-                            tracing::info!(
+                            tracing::debug!(
                                 server = peer,
                                 terminal = terminal.0,
                                 pid,
