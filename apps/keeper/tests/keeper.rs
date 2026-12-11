@@ -12,7 +12,8 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use jetty_platform::{
-    SeqStream, own_euid, recv_with_fds, send_with_fds, seq_connect_at, wait_readable,
+    ProcessHandle, SeqStream, Signal, own_euid, recv_with_fds, send_with_fds, seq_connect_at,
+    wait_readable,
 };
 use jetty_protocol::keeper::{
     FromKeeper, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, ToKeeper, decode, encode,
@@ -136,7 +137,12 @@ fn recv_with(s: &SeqStream) -> Option<(FromKeeper, Vec<OwnedFd>)> {
 
 /// Waits for `child` to exit, failing after [`LIVENESS`].
 fn exit_of(child: &mut ChildGuard, what: &str) -> ExitStatus {
-    let deadline = Instant::now() + LIVENESS;
+    exit_within(child, LIVENESS, what)
+}
+
+/// Waits for `child` to exit, failing after `wait`.
+fn exit_within(child: &mut ChildGuard, wait: Duration, what: &str) -> ExitStatus {
+    let deadline = Instant::now() + wait;
     loop {
         if let Some(status) = child.0.try_wait().expect("try_wait") {
             return status;
@@ -264,4 +270,40 @@ fn a_message_the_role_may_not_send_closes_the_connection() {
     send(&s, &ToKeeper::TakeOrphans);
     assert_eq!(recv(&s), None, "{}", sandbox.log());
     assert!(sandbox.log().contains("may not send"), "{}", sandbox.log());
+}
+
+/// How long an idle keeper (nothing held, no server, no connection) waits before it exits: its grace of 6 s.
+const IDLE_GRACE: Duration = Duration::from_secs(6);
+
+#[test]
+fn an_idle_keeper_exits_on_sigterm() {
+    let sandbox = Sandbox::new();
+    let mut keeper = sandbox.running_keeper();
+    let handle = ProcessHandle::open(keeper.0.id()).expect("pidfd");
+    handle.send_signal(Signal::Term).expect("SIGTERM");
+    // Well inside the idle grace, so only the signal can have ended it.
+    let status = exit_within(&mut keeper, IDLE_GRACE / 2, "the keeper after SIGTERM");
+    assert!(status.success(), "exited with {status}; {}", sandbox.log());
+    assert!(!sandbox.socket().exists(), "keeper.sock is left");
+}
+
+#[test]
+fn a_keeper_nobody_asks_exits_after_its_grace() {
+    let sandbox = Sandbox::new();
+    let mut keeper = sandbox.running_keeper();
+    let started = Instant::now();
+    // A connection that only lists keeps nothing alive.
+    let (s, answer) = sandbox.hello(Role::Starter);
+    assert_eq!(answer, WELCOME);
+    send(&s, &ToKeeper::List);
+    assert_eq!(recv(&s), Some(FromKeeper::Held { terminals: vec![] }));
+    let status = exit_of(&mut keeper, "the idle keeper");
+    assert!(status.success(), "exited with {status}; {}", sandbox.log());
+    assert!(
+        started.elapsed() >= IDLE_GRACE / 2,
+        "exited after {:?}, before its grace",
+        started.elapsed()
+    );
+    assert!(!sandbox.socket().exists(), "keeper.sock is left");
+    assert_eq!(recv(&s), None);
 }

@@ -16,8 +16,9 @@
 //! When a server exits, its starter (if still connected) is told (`ServerExited`). A server that left terminals
 //! held is restarted at once, up to 3 times in 600 s; past that the terminals stay held for the next server
 //! started. An orphan's exit is sent to the server that took it over, and dropped (logged at `info`) before any
-//! has. `SIGTERM` (logout) stops restarts. The keeper exits, removing `keeper.sock`, once it holds no terminal and
-//! runs no server.
+//! has. `SIGTERM` (logout) stops restarts, and a pending `SIGTERM` is applied before any server's exit is decided.
+//! The keeper exits, removing `keeper.sock`, once it holds no terminal and runs no server: when its last server or
+//! orphan exits, on `SIGTERM`, when its last connection closes, and after 6 s with no connection at all.
 //!
 //! Log level: `JETTY_LOG` (`error`, `warn`, `info`, `debug`, `trace`; default `info`).
 //!
@@ -64,6 +65,10 @@ const LOG_NAME: &str = "keeper.log";
 const LOG_MAX: u64 = 1024 * 1024;
 /// How long a new connection has to say `Hello`.
 const HELLO_WAIT: Duration = Duration::from_secs(2);
+/// How long a keeper with nothing held and no server waits, after the last connection it saw, before it exits: a
+/// keeper started for a start that never came, or whose only callers listed and left. Three hello waits, so a
+/// connection accepted just before has said `Hello` (or been closed) well before it.
+const IDLE_GRACE: Duration = HELLO_WAIT.saturating_mul(3);
 /// How long the exiting keeper waits for its connections' last messages to be sent.
 const EXIT_FLUSH: Duration = Duration::from_secs(1);
 /// The pause after a failed `accept` (out of descriptors, say) before the next.
@@ -103,8 +108,8 @@ fn main() -> anyhow::Result<ExitCode> {
         .context("spawn the accept thread")?;
     tracing::info!(pid = std::process::id(), "keeper started");
 
-    let mut keeper = Keeper::default();
-    keeper.run(events_rx, &child_rx, &term_rx);
+    let mut keeper = Keeper::new(term_rx);
+    keeper.run(events_rx, &child_rx);
 
     // No connection reaches this keeper from now on; the lock goes last, so a keeper started meanwhile finds it
     // held, never a socket this one is about to remove.
@@ -215,6 +220,8 @@ fn accept_loop(listener: &SeqListener, events: &Sender<Event>) {
         if let Err(e) = start_connection(next, stream, pid, events.clone()) {
             tracing::warn!(conn = next, error = %e, "no threads for a connection");
         }
+        // Restarts the idle grace, so a keeper never exits under a connection still saying `Hello`.
+        let _ = events.send(Event::Accepted);
     }
 }
 
@@ -283,8 +290,10 @@ fn write_loop(stream: &SeqStream, out: &Receiver<Out>, _flushed: Sender<()>) {
     }
 }
 
-/// What a connection's reader tells the main thread.
+/// What a connection's reader (or the accept thread) tells the main thread.
 enum Event {
+    /// The accept thread took a connection.
+    Accepted,
     /// The connection said `Hello` in our protocol. The main thread answers `verdict` (`false`: the reader closes
     /// the connection) and, when it accepts, keeps `link` and sends `Welcome`.
     Hello {
@@ -427,9 +436,12 @@ enum Flow {
 }
 
 /// The main thread's state: the table and the connections.
-#[derive(Default)]
 struct Keeper {
     table: Table<Held>,
+    /// `SIGTERM`'s wake-ups.
+    term: Receiver<()>,
+    /// When the last event from a connection arrived (or the keeper started): the idle grace counts from it.
+    last_seen: Instant,
     conns: HashMap<u64, Conn>,
     /// The latest server connection of each running server, by pid.
     server_conns: HashMap<u32, u64>,
@@ -438,10 +450,28 @@ struct Keeper {
 }
 
 impl Keeper {
+    fn new(term: Receiver<()>) -> Self {
+        Self {
+            table: Table::new(),
+            term,
+            last_seen: Instant::now(),
+            conns: HashMap::new(),
+            server_conns: HashMap::new(),
+            starters: HashMap::new(),
+        }
+    }
+
     /// Handles events, children's exits and `SIGTERM` until the keeper has nothing left.
-    fn run(&mut self, events: Receiver<Event>, child: &Receiver<()>, term: &Receiver<()>) {
+    fn run(&mut self, events: Receiver<Event>, child: &Receiver<()>) {
         let mut events = events;
+        let term = self.term.clone();
         loop {
+            // With nothing held and no server, the keeper exits once no connection has come for the grace.
+            let idle = if self.table.is_empty() {
+                crossbeam_channel::at(self.last_seen + IDLE_GRACE)
+            } else {
+                never()
+            };
             let flow = select! {
                 recv(events) -> event => if let Ok(event) = event {
                     self.on_event(event)
@@ -455,7 +485,11 @@ impl Keeper {
                 recv(term) -> _ => {
                     tracing::info!("SIGTERM: a server that exits from now on is not restarted");
                     self.table.stop_restarts();
-                    Flow::Go
+                    self.exit_if_empty()
+                },
+                recv(idle) -> _ => {
+                    tracing::info!("idle: nothing held, no server and no connection");
+                    Flow::Exit
                 },
             };
             if flow == Flow::Exit {
@@ -481,7 +515,9 @@ impl Keeper {
     }
 
     fn on_event(&mut self, event: Event) -> Flow {
+        self.last_seen = Instant::now();
         match event {
+            Event::Accepted => Flow::Go,
             Event::Hello {
                 conn,
                 role,
@@ -518,7 +554,12 @@ impl Keeper {
                     }
                     self.starters.retain(|_, &mut starter| starter != conn);
                 }
-                Flow::Go
+                // The last caller of a keeper with nothing to do has gone.
+                if self.conns.is_empty() {
+                    self.exit_if_empty()
+                } else {
+                    Flow::Go
+                }
             }
         }
     }
@@ -675,7 +716,7 @@ impl Keeper {
         if let Some(conn) = self.starters.remove(&pid) {
             self.send(conn, FromKeeper::ServerExited { code });
         }
-        match self.table.server_exited(pid, Instant::now()) {
+        match decide_server_exit(&mut self.table, &self.term, pid, Instant::now()) {
             Decision::Restart { exe, args, log } => {
                 match spawn_server(&exe, &args, &log) {
                     Ok(new) => {
@@ -733,5 +774,54 @@ fn log_stdio(path: &Path) -> (Stdio, Stdio) {
             tracing::warn!(log = %path.display(), error = %e, "no server log; its output is discarded");
             (Stdio::null(), Stdio::null())
         }
+    }
+}
+
+/// Server `pid` has exited at `now`: what to do. A `SIGTERM` waiting on `term` is applied first: `select!` picks
+/// among ready arms at random, so at logout the server's exit may be handled before the keeper's own `SIGTERM`, and
+/// that server must not be restarted.
+fn decide_server_exit<H>(
+    table: &mut Table<H>,
+    term: &Receiver<()>,
+    pid: u32,
+    now: Instant,
+) -> Decision {
+    if term.try_recv().is_ok() {
+        tracing::info!("SIGTERM: a server that exits from now on is not restarted");
+        table.stop_restarts();
+    }
+    table.server_exited(pid, now)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn crashed_with_a_terminal() -> Table<&'static str> {
+        let mut table = Table::new();
+        table.server_started(10, "/bin/server".into(), vec![], "/log".into());
+        table.register(10, jetty_protocol::TerminalId(1), 100, "t1");
+        table
+    }
+
+    #[test]
+    fn a_pending_sigterm_is_applied_before_a_server_exit_is_decided() {
+        // `select!` picks a ready arm at random: at logout the server's exit may be handled before the keeper's
+        // own SIGTERM. The pending SIGTERM must still stop the restart.
+        let (term_tx, term_rx) = bounded(1);
+        term_tx.try_send(()).unwrap();
+        let mut table = crashed_with_a_terminal();
+        assert_eq!(
+            decide_server_exit(&mut table, &term_rx, 10, Instant::now()),
+            Decision::Wait
+        );
+        assert!(term_rx.try_recv().is_err(), "the SIGTERM was taken");
+
+        // No SIGTERM: the crash restarts the server.
+        let mut table = crashed_with_a_terminal();
+        assert!(matches!(
+            decide_server_exit(&mut table, &term_rx, 10, Instant::now()),
+            Decision::Restart { .. }
+        ));
     }
 }
