@@ -4,13 +4,17 @@
 //! (`--foreground`, in its own process group, output appended to
 //! `$XDG_STATE_HOME/jetty/server.log`) and returns once that server answers
 //! on the socket, or after 2 s with it still starting. On Linux the server
-//! is started by the per-user `jetty-keeper`, as its child, with this
-//! process's environment (ADR-0037): the keeper is started first when none
-//! runs, found beside this executable or on `PATH`. A server that exits
-//! first is reported in one line on stderr and a failed exit, so whoever
-//! started it can say why (#344). With `--foreground` it serves until no
-//! terminals and no clients remain; refusing to start because another server
-//! uses the state folder, it exits 3.
+//! is started by the per-user `jetty-keeper`, as its child, in `/` and with
+//! this process's environment (ADR-0037): the keeper is started first when
+//! none runs, found beside this executable or on `PATH`, and the 2 s cover
+//! the keeper too. When no working keeper takes the start (none found, none
+//! answering in time, another protocol), one line on stderr says why and the
+//! server starts without one, as on other platforms, waiting up to 2 s more:
+//! it works the same, but its terminals do not outlive a crash. A server
+//! that exits first is reported in one line on stderr and a failed exit, so
+//! whoever started it can say why (#344). With `--foreground` it serves until
+//! no terminals and no clients remain; refusing to start because another
+//! server uses the state folder, it exits 3.
 //!
 //! The daemonized server's log is size-capped: over 1 MiB at a start, and
 //! over 8 MiB within a run (unless its path is not UTF-8), it becomes

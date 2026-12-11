@@ -7,23 +7,17 @@ mod keeper;
 use std::ffi::OsString;
 use std::fmt;
 use std::fs::File;
-#[cfg(not(target_os = "linux"))]
 use std::os::unix::process::CommandExt;
 use std::path::Path;
-#[cfg(not(target_os = "linux"))]
-use std::process::{Command, ExitStatus};
-use std::process::{ExitCode, Stdio};
-use std::time::Duration;
-#[cfg(not(target_os = "linux"))]
-use std::time::Instant;
+use std::process::{Command, ExitCode, ExitStatus, Stdio};
+use std::time::{Duration, Instant};
 
 use anyhow::Context;
-use jetty_platform::{PlatformError, create_private_dir_all, runtime_dir, state_dir};
-#[cfg(not(target_os = "linux"))]
-use jetty_platform::{connect_at, socket_path_in};
+use jetty_platform::{
+    PlatformError, connect_at, create_private_dir_all, runtime_dir, socket_path_in, state_dir,
+};
 
 use crate::log::{LOG_ARG, open_log};
-#[cfg(not(target_os = "linux"))]
 use crate::state_lock::pause_until;
 
 /// How long the daemonizing `jetty-server` waits for the server it started to answer on the
@@ -97,27 +91,50 @@ pub(crate) fn daemonize() -> anyhow::Result<ExitCode> {
     })
 }
 
-/// Has the keeper start the server as its child ([`keeper::start_server`]). The log is rotated
-/// and opened here first, as [`server_stdio`] does, so a log that cannot be opened is still
-/// reported on this process's stderr; the keeper opens it again for the server.
+/// Has the keeper start the server as its child ([`keeper::start_server`]), the whole start
+/// ending [`DAEMON_WAIT`] from now. When no working keeper takes the start, one line on stderr
+/// says why, and the server is started without one ([`start_plain`], with a wait of its own):
+/// it works the same, only its terminals do not outlive a crash. The log is rotated and opened
+/// first, so a log that cannot be opened is reported here either way; the keeper opens it again
+/// for the server it starts.
 ///
 /// # Errors
-/// No runtime folder, or the start through the keeper failed.
+/// The start failed other than for want of a keeper (see [`keeper::KeeperStartError`]), or the
+/// plain start failed.
 #[cfg(target_os = "linux")]
 fn start_in_background(state: &Path, log: &Path) -> anyhow::Result<Started> {
-    drop(server_stdio(log));
-    let runtime = runtime_dir().context("find the runtime folder")?;
-    keeper::start_server(&runtime, state, log)
+    let stdio = server_stdio(log);
+    let deadline = Instant::now() + DAEMON_WAIT;
+    let cause = match runtime_dir().context("find the runtime folder") {
+        Ok(runtime) => match keeper::start_server(&runtime, state, log, deadline) {
+            Ok(started) => return Ok(started),
+            Err(keeper::KeeperStartError::Failed(e)) => return Err(e),
+            Err(keeper::KeeperStartError::NoKeeper(e)) => e,
+        },
+        Err(e) => e,
+    };
+    eprintln!(
+        "jetty-server: starting the server without the keeper, so its terminals will not outlive a crash: {cause:#}"
+    );
+    start_plain(log, stdio)
 }
 
-/// Starts the server detached from this process and the caller's terminal job control (its
-/// own process group), with its output going to `log`, and waits for it.
+/// Starts the server ([`start_plain`]).
 ///
 /// # Errors
 /// The server could not be started.
 #[cfg(not(target_os = "linux"))]
 fn start_in_background(_state: &Path, log: &Path) -> anyhow::Result<Started> {
-    let (out, err) = server_stdio(log);
+    start_plain(log, server_stdio(log))
+}
+
+/// Starts the server detached from this process and the caller's terminal job control (its
+/// own process group), with `stdio` (its stdout and stderr, the log [`server_stdio`] opened),
+/// and waits for it, for at most [`DAEMON_WAIT`].
+///
+/// # Errors
+/// The server could not be started.
+fn start_plain(log: &Path, (out, err): (Stdio, Stdio)) -> anyhow::Result<Started> {
     let exe = std::env::current_exe().context("locate own executable")?;
     let mut child = Command::new(exe)
         .args(child_args(log))
@@ -151,7 +168,6 @@ impl ServerExit {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
 impl From<ExitStatus> for ServerExit {
     fn from(status: ExitStatus) -> Self {
         Self {

@@ -9,7 +9,7 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::Instant;
 
-use anyhow::{Context, bail};
+use anyhow::{Context, anyhow, bail};
 use jetty_platform::{
     SeqStream, connect_at, keeper_log_in, keeper_socket_in, launch, own_euid, recv_with_fds,
     send_with_fds, seq_connect_at, socket_path_in, wait_readable,
@@ -18,21 +18,41 @@ use jetty_protocol::keeper::{
     FromKeeper, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, ToKeeper, decode, encode,
 };
 
-use super::{DAEMON_POLL, DAEMON_WAIT, ServerExit, Started, child_args, wait_for_start};
+use super::{DAEMON_POLL, ServerExit, Started, child_args, wait_for_start};
 use crate::state_lock::pause_until;
+
+/// Why a start through the keeper did not happen.
+#[derive(Debug)]
+pub(crate) enum KeeperStartError {
+    /// No working keeper took the start, so no server was started through it: the keeper was not found or failed
+    /// to start, did not answer in time, speaks another protocol or runs as another user, the start could not be
+    /// sent (an environment over the packet cap, say), or the keeper closed or answered nonsense before saying
+    /// whether it started the server. The server can start without a keeper.
+    NoKeeper(anyhow::Error),
+    /// The start itself failed: this executable cannot be located, or the keeper could not start it
+    /// (`StartFailed`, with its text). Starting it another way would fail the same.
+    Failed(anyhow::Error),
+}
 
 /// Asks the keeper (started first if none runs, [`ensure_keeper`]) to start this executable as
 /// `jetty-server --foreground` with [`child_args`], this process's whole environment and `log`, then waits for
 /// that server as [`wait_for_start`] does: until it answers on the server socket in `runtime`, or the keeper says
-/// it exited (`ServerExited`), for at most [`DAEMON_WAIT`]. A start the keeper has not answered within the wait is
-/// a server still starting.
+/// it exited (`ServerExited`). The whole start, the keeper's included, ends at `deadline`; a start the keeper has
+/// not answered by then is a server still starting.
 ///
 /// # Errors
-/// No keeper could be reached or started, the start could not be sent (an environment over the packet cap, say),
-/// or the keeper did not start the server (`StartFailed`, with its text).
-pub(crate) fn start_server(runtime: &Path, state: &Path, log: &Path) -> anyhow::Result<Started> {
-    let keeper = ensure_keeper(runtime, state)?;
-    let exe = std::env::current_exe().context("locate own executable")?;
+/// See [`KeeperStartError`].
+pub(crate) fn start_server(
+    runtime: &Path,
+    state: &Path,
+    log: &Path,
+    deadline: Instant,
+) -> Result<Started, KeeperStartError> {
+    let exe = std::env::current_exe()
+        .context("locate own executable")
+        .map_err(KeeperStartError::Failed)?;
+    let no_keeper = KeeperStartError::NoKeeper;
+    let keeper = ensure_keeper(runtime, state, deadline).map_err(no_keeper)?;
     let start = ToKeeper::StartServer {
         exe: exe.into_os_string().into_vec(),
         args: child_args(log)
@@ -44,19 +64,31 @@ pub(crate) fn start_server(runtime: &Path, state: &Path, log: &Path) -> anyhow::
             .collect(),
         log: log.as_os_str().to_owned().into_vec(),
     };
-    send(&keeper, &start).context("ask the keeper to start the server")?;
-    let deadline = Instant::now() + DAEMON_WAIT;
+    send(&keeper, &start)
+        .context("ask the keeper to start the server")
+        .map_err(no_keeper)?;
     let mut buf = vec![0u8; KEEPER_MAX_PACKET];
-    match recv_by(&keeper, &mut buf, deadline).context("the keeper's answer to the start")? {
+    let answer = recv_by(&keeper, &mut buf, deadline)
+        .context("the keeper's answer to the start")
+        .map_err(no_keeper)?;
+    match answer {
         Waited::Msg(FromKeeper::Started { .. }) => {}
         Waited::Msg(FromKeeper::StartFailed { text }) => {
-            bail!("the keeper did not start the server: {text}")
+            return Err(KeeperStartError::Failed(anyhow!(
+                "the keeper did not start the server: {text}"
+            )));
         }
-        Waited::Msg(other) => bail!("the keeper answered the start with {other:?}"),
-        Waited::Closed => bail!(
-            "the keeper closed the connection before the server started; see {}",
-            keeper_log_in(state).display()
-        ),
+        Waited::Msg(other) => {
+            return Err(no_keeper(anyhow!(
+                "the keeper answered the start with {other:?}"
+            )));
+        }
+        Waited::Closed => {
+            return Err(no_keeper(anyhow!(
+                "the keeper closed the connection before it answered the start; see {}",
+                keeper_log_in(state).display()
+            )));
+        }
         Waited::Out => return Ok(Started::StillStarting),
     }
     let socket = socket_path_in(runtime);
@@ -75,15 +107,18 @@ pub(crate) fn start_server(runtime: &Path, state: &Path, log: &Path) -> anyhow::
 /// A connection to the keeper listening in `runtime` that has said `Hello` as a starter and been welcomed. When
 /// the connect fails, or the keeper closes before its `Welcome` (it was exiting: its last connection had gone, or
 /// it had been idle), the keeper is started unless one this call started is still starting, and the hello is tried
-/// again every [`DAEMON_POLL`] for [`DAEMON_WAIT`]. A keeper started here that finds another holding the lock exits
+/// again every [`DAEMON_POLL`] until `deadline`. A keeper started here that finds another holding the lock exits
 /// 0 at once, so one is started again while the other finishes exiting.
 ///
 /// # Errors
 /// The keeper refuses our protocol version (naming both), its socket belongs to another user, a keeper started
 /// here failed (`state`'s `keeper.log` may say why), or none answered within the wait.
-pub(crate) fn ensure_keeper(runtime: &Path, state: &Path) -> anyhow::Result<SeqStream> {
+pub(crate) fn ensure_keeper(
+    runtime: &Path,
+    state: &Path,
+    deadline: Instant,
+) -> anyhow::Result<SeqStream> {
     let socket = keeper_socket_in(runtime);
-    let deadline = Instant::now() + DAEMON_WAIT;
     let mut started: Option<Child> = None;
     loop {
         let why = match hello(&socket, deadline) {
@@ -113,8 +148,7 @@ pub(crate) fn ensure_keeper(runtime: &Path, state: &Path) -> anyhow::Result<SeqS
         }
         if !pause_until(deadline, DAEMON_POLL) {
             bail!(
-                "no keeper answered within {} s: {why:#}; see {}",
-                DAEMON_WAIT.as_secs(),
+                "no keeper answered in time: {why:#}; see {}",
                 keeper_log_in(state).display()
             );
         }

@@ -12,7 +12,9 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use jetty_platform::{connect_at, peer_pid};
-use support::{Stray, keeper_log, keeper_pid, require_keeper, runtime_dir, server_command};
+use support::{
+    Stray, keeper_log, keeper_pid, require_keeper, runtime_dir, server_command, server_command_at,
+};
 
 /// How long each step waits.
 const LIVENESS: Duration = Duration::from_secs(12);
@@ -83,4 +85,79 @@ fn the_server_is_the_keepers_child() {
         !runtime.join("jetty").join("keeper.sock").exists(),
         "keeper.sock is left"
     );
+}
+
+#[test]
+fn a_missing_keeper_falls_back_to_a_plain_start() {
+    // A copy of the server alone in a folder, with nothing else on `PATH`: no keeper to be found.
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let bin = tmp.path().join("bin");
+    std::fs::create_dir(&bin).expect("bin dir");
+    let server_exe = bin.join("jetty-server");
+    std::fs::copy(env!("CARGO_BIN_EXE_jetty-server"), &server_exe).expect("copy jetty-server");
+    let runtime = runtime_dir(tmp.path(), "run");
+    let out = server_command_at(&server_exe, tmp.path(), &runtime)
+        .env("PATH", &bin)
+        .stderr(Stdio::piped())
+        .output()
+        .expect("run the copied jetty-server");
+    let said = String::from_utf8_lossy(&out.stderr);
+
+    let sock = runtime.join("jetty").join("server.sock");
+    let server = connect_at(&sock)
+        .ok()
+        .and_then(|s| peer_pid(&s))
+        .and_then(|pid| Stray::open(pid, "jetty-server"));
+    assert!(
+        out.status.success(),
+        "exited with {}; stderr:\n{said}",
+        out.status
+    );
+    let server = server.expect("the server answers");
+    assert_eq!(said.lines().count(), 1, "one warning line; stderr:\n{said}");
+    assert!(
+        said.contains("jetty-keeper") && said.contains("without the keeper"),
+        "the warning names the cause; stderr:\n{said}"
+    );
+    assert!(keeper_pid(tmp.path()).is_none(), "a keeper started");
+    assert!(server.stop(LIVENESS), "the server kept running");
+}
+
+#[test]
+fn a_start_the_keeper_cannot_take_falls_back_to_a_plain_start() {
+    // A keeper answers, but the environment is over the keeper's packet cap, so the start cannot be sent to it.
+    require_keeper();
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let runtime = runtime_dir(tmp.path(), "run");
+    let out = server_command(tmp.path(), &runtime)
+        .env("JETTY_TEST_BIG", "x".repeat(70 * 1024))
+        .stderr(Stdio::piped())
+        .output()
+        .expect("run jetty-server");
+    let said = String::from_utf8_lossy(&out.stderr);
+
+    let sock = runtime.join("jetty").join("server.sock");
+    let server = connect_at(&sock)
+        .ok()
+        .and_then(|s| peer_pid(&s))
+        .and_then(|pid| Stray::open(pid, "jetty-server"));
+    let keeper = keeper_pid(tmp.path()).and_then(|pid| Stray::open(pid, "jetty-keeper"));
+    assert!(
+        out.status.success(),
+        "exited with {}; stderr:\n{said}",
+        out.status
+    );
+    let server = server.expect("the server answers");
+    assert_eq!(said.lines().count(), 1, "one warning line; stderr:\n{said}");
+    assert!(
+        said.contains("without the keeper") && said.contains("byte cap"),
+        "the warning names the cause; stderr:\n{said}"
+    );
+    // The keeper it reached holds nothing and runs no server: it exits once the starter has gone.
+    assert!(
+        keeper.is_none_or(|k| k.exits_within(LIVENESS)),
+        "the keeper kept running; {}",
+        keeper_log(tmp.path())
+    );
+    assert!(server.stop(LIVENESS), "the server kept running");
 }

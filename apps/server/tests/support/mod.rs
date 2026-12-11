@@ -23,7 +23,16 @@ pub fn runtime_dir(tmp: &Path, name: &str) -> PathBuf {
 /// `jetty-server` with its own runtime directory and the state, config and
 /// home directories under `tmp`, stdin and stdout closed.
 pub fn server_command(tmp: &Path, runtime: &Path) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_jetty-server"));
+    server_command_at(Path::new(env!("CARGO_BIN_EXE_jetty-server")), tmp, runtime)
+}
+
+/// [`server_command`] running the server executable at `exe`.
+#[allow(
+    dead_code,
+    reason = "not every test crate that shares this module runs another executable"
+)]
+pub fn server_command_at(exe: &Path, tmp: &Path, runtime: &Path) -> Command {
+    let mut cmd = Command::new(exe);
     cmd.env("XDG_RUNTIME_DIR", runtime)
         .env("XDG_STATE_HOME", tmp.join("state"))
         .env("XDG_CONFIG_HOME", tmp.join("config"))
