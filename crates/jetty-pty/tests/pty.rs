@@ -643,3 +643,50 @@ fn no_folder_starts_in_the_home_folder() {
         screen(&*h.io).replace('\n', "").contains(&want)
     });
 }
+
+/// Whether descriptor `fd` of this process is close-on-exec, from `/proc/self/fdinfo` (its `flags` field, in
+/// octal, holds `O_CLOEXEC`).
+fn close_on_exec(fd: &std::os::fd::OwnedFd) -> bool {
+    use std::os::fd::AsRawFd;
+    const O_CLOEXEC: u32 = 0o2_000_000;
+    let info = std::fs::read_to_string(format!("/proc/self/fdinfo/{}", fd.as_raw_fd()))
+        .expect("read fdinfo");
+    let flags = info
+        .lines()
+        .find_map(|l| l.strip_prefix("flags:"))
+        .and_then(|f| u32::from_str_radix(f.trim(), 8).ok())
+        .expect("fdinfo has flags");
+    flags & O_CLOEXEC != 0
+}
+
+#[test]
+fn keeper_fds_are_close_on_exec_copies_of_the_master_and_the_process() {
+    let h = start(&[
+        "sh",
+        "-c",
+        "stty -echo; read x; printf 'got:%s' \"$x\"; sleep 30",
+    ]);
+    let (master, pidfd) = h.io.keeper_fds().expect("the keeper's copies");
+    assert!(
+        close_on_exec(&master),
+        "the master copy leaks into children"
+    );
+    assert!(close_on_exec(&pidfd), "the pidfd copy leaks into children");
+
+    // The master copy is the terminal's: what is written to it is the program's input.
+    std::io::Write::write_all(&mut std::fs::File::from(master), b"ping\n").expect("write");
+    wait_until("input through the copy", Duration::from_secs(5), || {
+        screen(&*h.io).contains("got:ping")
+    });
+
+    // The pidfd copy names the terminal's process.
+    let process = ProcessHandle::from_owned(pidfd);
+    assert!(!process.has_exited());
+    h.io.kill();
+    assert!(
+        process
+            .wait_exit(KILL_GRACE + Duration::from_secs(5))
+            .expect("wait"),
+        "the copy does not name the killed process"
+    );
+}

@@ -1,5 +1,7 @@
 //! The spawn-side contract: specs, errors and the traits the server uses.
 
+#[cfg(unix)]
+use std::os::fd::OwnedFd;
 use std::sync::Arc;
 
 use jetty_core::TerminalId;
@@ -162,6 +164,20 @@ pub trait TerminalIo: Send + Sync {
     /// Idempotent and harmless after the child has exited. `exited` is
     /// reported by the reader once the child is gone.
     fn kill(&self);
+    /// Close-on-exec copies of the PTY master and of a handle on the
+    /// terminal's process (a pidfd), for the keeper to hold (ADR-0037): the
+    /// caller owns them. Cheap (two `fcntl` calls); does not block on the
+    /// terminal.
+    ///
+    /// # Errors
+    /// [`std::io::ErrorKind::Unsupported`] (the default) for a terminal with
+    /// no PTY or process of its own, such as a scripted one; otherwise the
+    /// failed copy (for example, too many open files). A terminal whose
+    /// copies cannot be had is not held by the keeper and works all the same.
+    #[cfg(unix)]
+    fn keeper_fds(&self) -> std::io::Result<(OwnedFd, OwnedFd)> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
 }
 
 /// Creates terminals. The server holds an `Arc<dyn TerminalSpawner>`.

@@ -30,6 +30,7 @@
 
 use std::fs::File;
 use std::io::{self, Write};
+use std::os::fd::OwnedFd;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -346,6 +347,11 @@ impl TerminalIo for TerminalHandle {
         if spawned.is_err() {
             let _ = self.pidfd.send_signal(Signal::Kill);
         }
+    }
+
+    fn keeper_fds(&self) -> io::Result<(OwnedFd, OwnedFd)> {
+        let master = dup_master_fd(&**self.master.lock())?;
+        Ok((master, self.pidfd.try_clone()?))
     }
 }
 

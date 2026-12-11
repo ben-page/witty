@@ -237,6 +237,14 @@ fn the_working_folder_and_foreground_are_what_the_script_says() {
     assert_eq!((h.io.cwd(), h.io.foreground_pid()), (None, None));
 }
 
+/// A scripted terminal has no PTY or process of its own: the keeper holds nothing for it.
+#[test]
+fn a_scripted_terminal_has_nothing_for_the_keeper() {
+    let (_spawner, h, _script) = scripted();
+    let err = h.io.keeper_fds().expect_err("no copies");
+    assert_eq!(err.kind(), std::io::ErrorKind::Unsupported);
+}
+
 /// The sink's ordering contract (standards §1.3: one suite for every implementation): a terminal
 /// that prints `hi` and exits reports `exited` once, after its last `damaged` or `events`.
 fn the_sinks_ordering_contract_holds(spawner: &dyn TerminalSpawner, run: impl FnOnce()) {
