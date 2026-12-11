@@ -156,9 +156,15 @@ fn draw_level(
                 command,
                 selected: on,
             } => {
+                let shortcut = e.shortcut.as_deref().unwrap_or_default();
+                let text = match (*on, shortcut.is_empty()) {
+                    (true, true) => "✔".to_owned(),
+                    (true, false) => format!("✔ {shortcut}"),
+                    (false, _) => shortcut.to_owned(),
+                };
                 let button = Button::new(badged(ui, e.letter, &e.label, false))
                     .selected(selected)
-                    .shortcut_text(if *on { "✔" } else { "" });
+                    .shortcut_text(text);
                 if ui.add(button).clicked() {
                     *picked = Some(*command);
                 }

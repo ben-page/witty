@@ -322,9 +322,18 @@ fn go_to_rows(cx: &WindowFacts<'_>) -> Vec<Entry> {
         .iter()
         .enumerate()
         .map(|(i, t)| {
-            let select = cx.has_workspace.then_some(Command::SelectTab(i));
-            Entry::command(tab_label(t), select)
-                .key(list_key(i))
+            // The active tab carries the mark Switch to Workspace gives this
+            // workspace; with no workspace every row is disabled and unmarked.
+            let row = if cx.has_workspace {
+                Entry::radio(
+                    tab_label(t),
+                    Command::SelectTab(i),
+                    cx.active_tab == Some(i),
+                )
+            } else {
+                Entry::command(tab_label(t), None)
+            };
+            row.key(list_key(i))
                 .shortcut(go_to_action(i).and_then(|a| chord_label(cx.bindings, a)))
         })
         .collect()

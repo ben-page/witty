@@ -8,7 +8,7 @@
 //! mode ([`crate::menu_keys`]) draws the same entries with key badges.
 
 use egui::text::{LayoutJob, TextFormat};
-use egui::{Atom, Button, Checkbox, Color32, RichText, Stroke, Ui};
+use egui::{Atom, Button, Checkbox, Color32, RadioButton, RichText, Stroke, Ui};
 use jetty_protocol::{SessionView, SplitDir, StatusView, WireName};
 
 use crate::chrome::{ChromeColors, MenuStyles};
@@ -314,7 +314,19 @@ fn draw_entries(ui: &mut Ui, entries: &[Entry], picked: &mut Option<Command>) {
                 }
             }
             EntryKind::Radio { command, selected } => {
-                if ui.radio(*selected, entry_text(ui, e)).clicked() {
+                let clicked = match &e.shortcut {
+                    // A marked entry keeps its chord, at the right edge.
+                    Some(shortcut) => {
+                        let atoms = (
+                            entry_text(ui, e),
+                            Atom::grow(),
+                            RichText::new(shortcut.as_str()).weak(),
+                        );
+                        ui.add(RadioButton::new(*selected, atoms)).clicked()
+                    }
+                    None => ui.radio(*selected, entry_text(ui, e)).clicked(),
+                };
+                if clicked {
                     *picked = Some(*command);
                     ui.close();
                 }

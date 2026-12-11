@@ -600,8 +600,14 @@ fn render(out: &mut String, entries: &[Entry], depth: usize) {
                 out.push('\n');
             }
             EntryKind::Radio { selected, .. } => {
-                let mark = if *selected { " (selected)" } else { "" };
-                writeln!(out, "{pad}{letter} {}{mark}", e.label).unwrap();
+                write!(out, "{pad}{letter} {}", e.label).unwrap();
+                if let Some(s) = &e.shortcut {
+                    write!(out, " [{s}]").unwrap();
+                }
+                if *selected {
+                    out.push_str(" (selected)");
+                }
+                out.push('\n');
             }
             EntryKind::Check { command, checked } => {
                 write!(out, "{pad}{letter} {}", e.label).unwrap();
@@ -1063,6 +1069,42 @@ fn go_to_tab_lists_the_tabs_with_list_keys_and_stays_when_empty() {
         tab_sub(&bare(&f), "Go to Tab").as_slice(),
         [Entry::note("No tabs")]
     );
+}
+
+#[test]
+fn go_to_tab_marks_the_active_tab() {
+    let f = fixture();
+    let marks = |cx: &WindowFacts<'_>| -> Vec<bool> {
+        tab_sub(cx, "Go to Tab")
+            .iter()
+            .map(|e| matches!(e.kind, EntryKind::Radio { selected: true, .. }))
+            .collect()
+    };
+    assert_eq!(marks(&full(&f)), [true, false]);
+    let mut cx = full(&f);
+    cx.active_tab = Some(1);
+    assert_eq!(marks(&cx), [false, true]);
+    // A marked entry keeps its list key and its chord.
+    let sub = tab_sub(&cx, "Go to Tab");
+    assert_eq!(sub[1].shortcut.as_deref(), Some("Ctrl+Alt+2"));
+    assert_eq!(sub[1].letter, Some('2'));
+    assert_eq!(command_of(&sub[1]), Some(Command::SelectTab(1)));
+    // No active tab: no mark.
+    cx.active_tab = None;
+    assert_eq!(marks(&cx), [false, false]);
+    // The ninth tab has no action or chord, and is still marked.
+    let tabs: Vec<TabView> = (0..9).map(|i| tab(i + 1, &format!("t{i}"))).collect();
+    let mut cx = full(&f);
+    cx.tabs = &tabs;
+    cx.active_tab = Some(8);
+    let sub = tab_sub(&cx, "Go to Tab");
+    assert_eq!(sub.len(), 9);
+    assert!(matches!(
+        sub[8].kind,
+        EntryKind::Radio { selected: true, .. }
+    ));
+    assert_eq!(sub[8].shortcut, None);
+    assert_eq!(marks(&cx).iter().filter(|m| **m).count(), 1);
 }
 
 fn workspace_sub(cx: &WindowFacts<'_>, label: &str) -> Vec<Entry> {
