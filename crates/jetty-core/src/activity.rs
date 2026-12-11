@@ -164,6 +164,10 @@ impl ActivityLog {
                     _ => None,
                 };
                 entry.output_truncated = truncate_bytes(&mut output, self.limits.max_entry_output);
+                if entry.output_truncated {
+                    // The cut keeps the buffer it was handed; the log holds only what it keeps.
+                    output.shrink_to_fit();
+                }
                 self.total_output += output.len();
                 entry.output = output;
                 let id = entry.id;
@@ -320,6 +324,33 @@ mod tests {
         let e = l.entries().next().unwrap();
         assert_eq!(e.output, "aaaa");
         assert!(e.output_truncated);
+    }
+
+    #[test]
+    fn a_cut_output_gives_its_allocation_back() {
+        let mut l = ActivityLog::new(ActivityLimits {
+            max_entry_output: 5,
+            ..Default::default()
+        });
+        l.apply(start("a", "x", None));
+        let mut big = String::with_capacity(1 << 16);
+        big.push_str("aaaaéé");
+        l.apply(ActivityEvent::CommandFinished {
+            key: key("a"),
+            outcome: CommandOutcome::Passed,
+            output: big,
+            at_unix_ms: None,
+        });
+        let e = l.entries().next().unwrap();
+        assert!(e.output_truncated);
+        assert!(e.output.capacity() <= 5, "held {}", e.output.capacity());
+
+        // Adversarial: an output exactly at the cap is not cut and holds no more than it.
+        l.apply(start("b", "x", None));
+        l.apply(finish("b", CommandOutcome::Passed, "bbbbb", None));
+        let e = l.entries().last().unwrap();
+        assert!(!e.output_truncated);
+        assert!(e.output.capacity() <= 5, "held {}", e.output.capacity());
     }
 
     #[test]
