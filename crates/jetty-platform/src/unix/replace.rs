@@ -47,7 +47,11 @@ pub struct ReplaceOptions {
     pub sync_dir: bool,
     /// Replace only if the file to be renamed over still matches this stamp (taken from the file
     /// the caller read, or [`FileStamp::absent`] when there was none); otherwise
-    /// [`ReplaceError::Changed`] and nothing is renamed.
+    /// [`ReplaceError::Changed`] and nothing is renamed. With [`OnSymlink::WriteThrough`] the stamp
+    /// is compared with the link's target, and a link at the path that no longer resolves to the
+    /// same target is a change too. With [`OnSymlink::ReplaceLink`] it is compared with whatever is
+    /// at the path itself (a link's own metadata), so a stamp taken through a link always reads as
+    /// changed.
     pub unless_changed: Option<FileStamp>,
 }
 
@@ -141,10 +145,12 @@ fn replace_with(
     n: u64,
     after_sync: impl FnOnce(),
 ) -> Result<(), ReplaceError> {
-    let target = match options.symlink {
-        OnSymlink::ReplaceLink => path.to_path_buf(),
-        OnSymlink::WriteThrough => resolve(path)?,
+    // `Some` when a link at `path` is written through: its final target, as resolved now.
+    let through_link = match options.symlink {
+        OnSymlink::ReplaceLink => None,
+        OnSymlink::WriteThrough => link_target(path)?,
     };
+    let target = through_link.clone().unwrap_or_else(|| path.to_path_buf());
     let tmp = temp_path(&target, n)?;
     let mode = match options.mode {
         FileMode::Private => 0o600,
@@ -157,10 +163,17 @@ fn replace_with(
         .map_err(ReplaceError::Io)
         .and_then(|()| {
             after_sync();
-            if let Some(stamp) = options.unless_changed
-                && stamp_now(&target)? != stamp
-            {
-                return Err(ReplaceError::Changed);
+            if let Some(stamp) = options.unless_changed {
+                // A link written through must still name the same target: one retargeted (or
+                // replaced, or removed) meanwhile is another program's change.
+                if let Some(resolved) = &through_link
+                    && link_target(path).ok().flatten().as_ref() != Some(resolved)
+                {
+                    return Err(ReplaceError::Changed);
+                }
+                if stamp_now(&target)? != stamp {
+                    return Err(ReplaceError::Changed);
+                }
             }
             Ok(fs::rename(&tmp, &target)?)
         });
@@ -196,12 +209,13 @@ fn temp_path(target: &Path, n: u64) -> io::Result<PathBuf> {
 /// The end of every temp file's name.
 const TEMP_SUFFIX: &str = ".jetty-tmp";
 
-/// The file a write through `path` replaces: a symlink's final target, else `path` itself.
-fn resolve(path: &Path) -> io::Result<PathBuf> {
+/// The final target of a symlink at `path` (through any chain of links); `None` when `path` is not
+/// a link (or nothing is there), so a write through it replaces `path` itself.
+fn link_target(path: &Path) -> io::Result<Option<PathBuf>> {
     match fs::symlink_metadata(path) {
-        Ok(m) if m.file_type().is_symlink() => fs::canonicalize(path),
-        Ok(_) => Ok(path.to_path_buf()),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(path.to_path_buf()),
+        Ok(m) if m.file_type().is_symlink() => fs::canonicalize(path).map(Some),
+        Ok(_) => Ok(None),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
     }
 }
@@ -569,6 +583,80 @@ mod tests {
             assert_eq!(fs::read(&path).expect("read"), b"theirs");
             no_temp_in(dir.path());
         }
+    }
+
+    /// One `WriteThrough` save of `jetty's` through the link `settings.json` -> `real.json` (holding
+    /// `original`), stamped through the link, with `change` (given the link) run after the temp
+    /// file is synced. Returns the folder, the link, its target and the result.
+    fn save_through_link_racing(
+        change: impl FnOnce(&Path),
+    ) -> (
+        tempfile::TempDir,
+        PathBuf,
+        PathBuf,
+        Result<(), ReplaceError>,
+    ) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let real = dir.path().join("real.json");
+        fs::write(&real, b"original").expect("write");
+        let link = dir.path().join("settings.json");
+        symlink(&real, &link).expect("symlink");
+        let stamp = FileStamp::of(&fs::metadata(&link).expect("stat"));
+        let options = kept(OnSymlink::WriteThrough, Some(stamp));
+        let result = replace_with(&link, b"jetty's", &options, next_temp_number(), || {
+            change(&link);
+        });
+        (dir, link, real, result)
+    }
+
+    #[test]
+    fn a_link_written_through_is_checked_where_it_points() {
+        let changed = |r: &Result<(), ReplaceError>| matches!(r, Err(ReplaceError::Changed));
+
+        // Unchanged: the save lands in the target and the link stays.
+        let (dir, link, real, r) = save_through_link_racing(|_| {});
+        r.expect("an unchanged target is replaced");
+        assert!(is_link(&link));
+        assert_eq!(fs::read(&real).expect("read"), b"jetty's");
+        no_temp_in(dir.path());
+
+        // Another program saves the link's target (by a rename, as an editor does).
+        let (dir, link, real, r) = save_through_link_racing(|l| {
+            let other = l.with_file_name("other");
+            fs::write(&other, b"theirs").expect("write");
+            fs::rename(&other, l.with_file_name("real.json")).expect("rename");
+        });
+        assert!(changed(&r), "target saved: {r:?}");
+        assert!(is_link(&link));
+        assert_eq!(fs::read(&real).expect("read"), b"theirs");
+        no_temp_in(dir.path());
+
+        // The link is pointed at another file: neither file gets Jetty's bytes.
+        let (dir, link, real, r) = save_through_link_racing(|l| {
+            let elsewhere = l.with_file_name("elsewhere.json");
+            fs::write(&elsewhere, b"theirs").expect("write");
+            let new_link = l.with_file_name("new-link");
+            symlink(&elsewhere, &new_link).expect("symlink");
+            fs::rename(&new_link, l).expect("retarget");
+        });
+        assert!(changed(&r), "retargeted: {r:?}");
+        assert_eq!(fs::read(&real).expect("read"), b"original");
+        assert_eq!(fs::read(&link).expect("read"), b"theirs");
+        assert_eq!(
+            fs::read_link(&link).expect("readlink"),
+            dir.path().join("elsewhere.json")
+        );
+        no_temp_in(dir.path());
+
+        // The link is replaced by a file of its own: the target is no longer what the path names.
+        let (dir, link, real, r) = save_through_link_racing(|l| {
+            fs::remove_file(l).expect("unlink");
+            fs::write(l, b"theirs").expect("write");
+        });
+        assert!(changed(&r), "link replaced by a file: {r:?}");
+        assert_eq!(fs::read(&real).expect("read"), b"original");
+        assert_eq!(fs::read(&link).expect("read"), b"theirs");
+        no_temp_in(dir.path());
     }
 
     #[test]
