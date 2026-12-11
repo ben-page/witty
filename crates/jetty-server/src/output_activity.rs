@@ -2,8 +2,9 @@
 //!
 //! A PTY reader bumps its terminal's counter once per batch (one relaxed
 //! atomic increment under a read lock: no allocation, no channel send, no
-//! clock read). The router samples the counters on its poll and turns a
-//! change into one `StatusInput::Output`, however much output arrived.
+//! clock read). The router samples the counters on its poll and on Clear
+//! all, and turns a change into one `StatusInput::Output`, however much
+//! output arrived.
 
 use std::collections::HashMap;
 use std::sync::Arc;

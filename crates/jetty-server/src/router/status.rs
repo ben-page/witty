@@ -5,8 +5,10 @@
 //! (program reports, bells, notifications), command marks
 //! (`Router::on_command_event`), client commands (input, paste, `MarkSeen`)
 //! and the poll, which samples each terminal's output counter and
-//! foreground process. A change refreshes the workspace showing the
-//! terminal only when a status it shows actually changed.
+//! foreground process. Clear all (`MarkAllSeen`) samples the output
+//! counters too, before it marks them seen. A change refreshes the
+//! workspace showing the terminal only when a status it shows actually
+//! changed.
 
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
