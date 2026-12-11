@@ -108,6 +108,19 @@ pub fn socket_path_in(runtime_dir: &Path) -> PathBuf {
     runtime_dir.join("server.sock")
 }
 
+/// `runtime_dir/keeper.sock`: the keeper's socket (ADR-0037), where `jetty-keeper` listens and `jetty-server`
+/// asks it to start a server.
+#[must_use]
+pub fn keeper_socket_in(runtime_dir: &Path) -> PathBuf {
+    runtime_dir.join("keeper.sock")
+}
+
+/// `state_dir/keeper.log`: the keeper's log, which names where a start through it went wrong.
+#[must_use]
+pub fn keeper_log_in(state_dir: &Path) -> PathBuf {
+    state_dir.join("keeper.log")
+}
+
 /// `$XDG_STATE_HOME/jetty`, else `~/.local/state/jetty`.
 ///
 /// A relative `XDG_STATE_HOME` counts as unset.

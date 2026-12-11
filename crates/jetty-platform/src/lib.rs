@@ -109,8 +109,9 @@ pub use unix::ipc::{
 };
 #[cfg(unix)]
 pub use unix::paths::{
-    APP_ID, config_path, config_path_from, home_dir, home_dir_from, runtime_dir, runtime_dir_in,
-    socket_path, socket_path_in, state_dir, state_dir_from,
+    APP_ID, config_path, config_path_from, home_dir, home_dir_from, keeper_log_in,
+    keeper_socket_in, runtime_dir, runtime_dir_in, socket_path, socket_path_in, state_dir,
+    state_dir_from,
 };
 #[cfg(unix)]
 pub use unix::process::{

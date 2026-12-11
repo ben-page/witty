@@ -1,18 +1,21 @@
 //! Two servers never share a state folder (#299): a server whose state folder
 //! another server holds exits with an error before it listens, and the first
-//! server keeps running. Started the usual way (no `--foreground`), the
-//! second server's daemonizing parent says why on stderr (#344).
+//! server keeps running. Started the usual way (no `--foreground`, so through
+//! the keeper), the second server's starter says why on stderr (#344).
 //!
 //! Each server runs with every XDG directory and `HOME` in temp dirs, so it can
 //! never reach a server the user is running; the test signals only the
-//! children it spawned.
+//! children it spawned, and the keeper it caused, checked by name.
 #![allow(clippy::expect_used)]
 
+mod support;
+
 use std::io::Read as _;
-use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::path::Path;
+use std::process::{Child, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
+
+use support::{Stray, keeper_log, keeper_pid, require_keeper, runtime_dir, server_command};
 
 /// How long each step waits: twice this stays under the 30 s after which the
 /// first server, with no client, exits on its own.
@@ -27,30 +30,6 @@ impl Drop for ChildGuard {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
-}
-
-/// A private runtime directory `<tmp>/<name>`.
-fn runtime_dir(tmp: &Path, name: &str) -> PathBuf {
-    let dir = tmp.join(name);
-    std::fs::create_dir(&dir).expect("runtime dir");
-    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))
-        .expect("chmod runtime dir");
-    dir
-}
-
-/// `jetty-server` with its own runtime directory and the state, config and
-/// home directories under `tmp`, stdin and stdout closed.
-fn server_command(tmp: &Path, runtime: &Path) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_jetty-server"));
-    cmd.env("XDG_RUNTIME_DIR", runtime)
-        .env("XDG_STATE_HOME", tmp.join("state"))
-        .env("XDG_CONFIG_HOME", tmp.join("config"))
-        .env("HOME", tmp)
-        .env("SHELL", "/bin/sh")
-        .env_remove("JETTY_LOG")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null());
-    cmd
 }
 
 /// [`server_command`] with `--foreground`; its stderr goes to `log`.
@@ -114,6 +93,7 @@ fn a_second_server_on_the_same_state_folder_refuses_to_start() {
 
 #[test]
 fn a_second_server_started_in_the_background_says_why_it_did_not_start() {
+    require_keeper();
     let tmp = tempfile::tempdir().expect("tempdir");
     let run_a = runtime_dir(tmp.path(), "run-a");
     let run_b = runtime_dir(tmp.path(), "run-b");
@@ -134,9 +114,14 @@ fn a_second_server_started_in_the_background_says_why_it_did_not_start() {
         .expect("piped stderr")
         .read_to_string(&mut err)
         .expect("read stderr");
-    // The parent fails only once it has reaped a server that exited, so none
-    // outlives the test.
-    assert!(!status.success(), "exited with {status}; stderr:\n{err}");
+    // The starter fails only once the keeper has reaped a server that exited,
+    // so none outlives the test.
+    let keeper = keeper_pid(tmp.path()).and_then(|pid| Stray::open(pid, "jetty-keeper"));
+    assert!(
+        !status.success(),
+        "exited with {status}; stderr:\n{err}{}",
+        keeper_log(tmp.path())
+    );
     let state = tmp.path().join("state").join("jetty");
     assert_eq!(
         err,
@@ -157,5 +142,20 @@ fn a_second_server_started_in_the_background_says_why_it_did_not_start() {
     assert!(
         a.0.try_wait().expect("try_wait").is_none(),
         "the first server stopped"
+    );
+    // Its only server gone, the keeper exits by itself (it may have already).
+    assert!(
+        keeper.is_none_or(|k| k.exits_within(LIVENESS)),
+        "the keeper kept running; {}",
+        keeper_log(tmp.path())
+    );
+    assert!(
+        keeper_pid(tmp.path()).is_some(),
+        "no keeper started; {}",
+        keeper_log(tmp.path())
+    );
+    assert!(
+        !run_b.join("jetty").join("keeper.sock").exists(),
+        "keeper.sock is left"
     );
 }

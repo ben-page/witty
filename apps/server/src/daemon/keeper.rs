@@ -1,0 +1,238 @@
+//! The starter's half of the keeper (ADR-0037, #372), Linux only: `jetty-server` without arguments asks the
+//! per-user `jetty-keeper` to start `jetty-server --foreground` as its child, starting the keeper first when none
+//! runs, so the server's terminals can outlive a server crash. Elsewhere the server starts itself in the
+//! background, as `daemonize` did before the keeper.
+
+use std::ffi::OsString;
+use std::os::unix::ffi::OsStringExt;
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::time::Instant;
+
+use anyhow::{Context, bail};
+use jetty_platform::{
+    SeqStream, connect_at, keeper_log_in, keeper_socket_in, launch, own_euid, recv_with_fds,
+    send_with_fds, seq_connect_at, socket_path_in, wait_readable,
+};
+use jetty_protocol::keeper::{
+    FromKeeper, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, ToKeeper, decode, encode,
+};
+
+use super::{DAEMON_POLL, DAEMON_WAIT, ServerExit, Started, child_args, wait_for_start};
+use crate::state_lock::pause_until;
+
+/// Asks the keeper (started first if none runs, [`ensure_keeper`]) to start this executable as
+/// `jetty-server --foreground` with [`child_args`], this process's whole environment and `log`, then waits for
+/// that server as [`wait_for_start`] does: until it answers on the server socket in `runtime`, or the keeper says
+/// it exited (`ServerExited`), for at most [`DAEMON_WAIT`]. A start the keeper has not answered within the wait is
+/// a server still starting.
+///
+/// # Errors
+/// No keeper could be reached or started, the start could not be sent (an environment over the packet cap, say),
+/// or the keeper did not start the server (`StartFailed`, with its text).
+pub(crate) fn start_server(runtime: &Path, state: &Path, log: &Path) -> anyhow::Result<Started> {
+    let keeper = ensure_keeper(runtime, state)?;
+    let exe = std::env::current_exe().context("locate own executable")?;
+    let start = ToKeeper::StartServer {
+        exe: exe.into_os_string().into_vec(),
+        args: child_args(log)
+            .into_iter()
+            .map(OsString::into_vec)
+            .collect(),
+        env: std::env::vars_os()
+            .map(|(name, value)| (name.into_vec(), value.into_vec()))
+            .collect(),
+        log: log.as_os_str().to_owned().into_vec(),
+    };
+    send(&keeper, &start).context("ask the keeper to start the server")?;
+    let deadline = Instant::now() + DAEMON_WAIT;
+    let mut buf = vec![0u8; KEEPER_MAX_PACKET];
+    match recv_by(&keeper, &mut buf, deadline).context("the keeper's answer to the start")? {
+        Waited::Msg(FromKeeper::Started { .. }) => {}
+        Waited::Msg(FromKeeper::StartFailed { text }) => {
+            bail!("the keeper did not start the server: {text}")
+        }
+        Waited::Msg(other) => bail!("the keeper answered the start with {other:?}"),
+        Waited::Closed => bail!(
+            "the keeper closed the connection before the server started; see {}",
+            keeper_log_in(state).display()
+        ),
+        Waited::Out => return Ok(Started::StillStarting),
+    }
+    let socket = socket_path_in(runtime);
+    let mut exits = ExitWatch {
+        keeper: &keeper,
+        buf,
+        open: true,
+    };
+    Ok(wait_for_start(
+        || connect_at(&socket).is_ok(),
+        || exits.poll(),
+        |d| pause_until(deadline, d),
+    ))
+}
+
+/// A connection to the keeper listening in `runtime` that has said `Hello` as a starter and been welcomed. When
+/// the connect fails, or the keeper closes before its `Welcome` (it was exiting: its last connection had gone, or
+/// it had been idle), the keeper is started unless one this call started is still starting, and the hello is tried
+/// again every [`DAEMON_POLL`] for [`DAEMON_WAIT`]. A keeper started here that finds another holding the lock exits
+/// 0 at once, so one is started again while the other finishes exiting.
+///
+/// # Errors
+/// The keeper refuses our protocol version (naming both), its socket belongs to another user, a keeper started
+/// here failed (`state`'s `keeper.log` may say why), or none answered within the wait.
+pub(crate) fn ensure_keeper(runtime: &Path, state: &Path) -> anyhow::Result<SeqStream> {
+    let socket = keeper_socket_in(runtime);
+    let deadline = Instant::now() + DAEMON_WAIT;
+    let mut started: Option<Child> = None;
+    loop {
+        let why = match hello(&socket, deadline) {
+            Ok(HelloAnswer::Welcome(stream)) => return Ok(stream),
+            Ok(HelloAnswer::Refused { keeper_proto }) => bail!(
+                "the keeper speaks keeper protocol {keeper_proto}, this jetty-server {KEEPER_PROTO}; \
+                 stop the keeper (and its servers) to start this version's"
+            ),
+            Ok(HelloAnswer::Stranger { uid }) => {
+                bail!("{} belongs to user {uid}, not this one", socket.display())
+            }
+            Err(why) => why,
+        };
+        let starting = match started.as_mut().map(Child::try_wait) {
+            None => false,
+            Some(Ok(None)) => true,
+            // Another keeper held the lock; it may be exiting.
+            Some(Ok(Some(status))) if status.success() => false,
+            Some(Ok(Some(status))) => bail!(
+                "the keeper exited at start ({status}); see {}",
+                keeper_log_in(state).display()
+            ),
+            Some(Err(e)) => return Err(e).context("check on the keeper started"),
+        };
+        if !starting {
+            started = Some(spawn_keeper()?);
+        }
+        if !pause_until(deadline, DAEMON_POLL) {
+            bail!(
+                "no keeper answered within {} s: {why:#}; see {}",
+                DAEMON_WAIT.as_secs(),
+                keeper_log_in(state).display()
+            );
+        }
+    }
+}
+
+/// How a keeper answered a hello.
+enum HelloAnswer {
+    /// It welcomed us: a starter's connection.
+    Welcome(SeqStream),
+    /// It speaks another keeper protocol.
+    Refused { keeper_proto: u32 },
+    /// The socket's listener runs as another user.
+    Stranger { uid: u32 },
+}
+
+/// Connects to the keeper at `socket` and says `Hello` as a starter, waiting for the answer until `deadline`.
+///
+/// # Errors
+/// Nothing to connect to, the keeper closed before answering or did not answer by `deadline`, or the exchange
+/// failed: every one worth another try.
+fn hello(socket: &Path, deadline: Instant) -> anyhow::Result<HelloAnswer> {
+    let stream = seq_connect_at(socket)?;
+    let uid = stream.peer_uid().context("the keeper's user")?;
+    if uid != own_euid() {
+        return Ok(HelloAnswer::Stranger { uid });
+    }
+    send(
+        &stream,
+        &ToKeeper::Hello {
+            proto: KEEPER_PROTO,
+            role: Role::Starter,
+        },
+    )?;
+    let mut buf = vec![0u8; KEEPER_MAX_PACKET];
+    match recv_by(&stream, &mut buf, deadline)? {
+        Waited::Msg(FromKeeper::Welcome { .. }) => Ok(HelloAnswer::Welcome(stream)),
+        Waited::Msg(FromKeeper::Refused { keeper_proto }) => {
+            Ok(HelloAnswer::Refused { keeper_proto })
+        }
+        Waited::Msg(other) => bail!("the keeper answered a hello with {other:?}"),
+        Waited::Closed => bail!("the keeper closed the connection before its welcome"),
+        Waited::Out => bail!("the keeper did not answer a hello"),
+    }
+}
+
+/// Starts `jetty-keeper`, beside this executable if it is there, else from `PATH` (as the client finds
+/// `jetty-server`). Its stdin, stdout and stderr are `/dev/null`, so it holds none of this process's pipes open (a
+/// client reading this process's stderr to its end would otherwise wait for the keeper); every other descriptor
+/// here is close-on-exec. It is not put in a process group: it leaves this session itself (`setsid`), which a group
+/// leader cannot. It outlives this process, which only checks whether it has exited ([`Child::try_wait`]).
+fn spawn_keeper() -> anyhow::Result<Child> {
+    let program = launch::sibling_binary(launch::KEEPER_PROGRAM);
+    Command::new(&program)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .with_context(|| format!("start {}", program.display()))
+}
+
+/// The server's exit as the keeper reports it (`ServerExited`), read without waiting.
+struct ExitWatch<'a> {
+    keeper: &'a SeqStream,
+    buf: Vec<u8>,
+    /// Whether the keeper may still say something: after it closed the connection, or sent what cannot be read,
+    /// it is not asked again, and the server socket alone tells how the start went.
+    open: bool,
+}
+
+impl ExitWatch<'_> {
+    /// The server's exit, once the keeper has said it.
+    fn poll(&mut self) -> Option<ServerExit> {
+        while self.open {
+            match recv_by(self.keeper, &mut self.buf, Instant::now()) {
+                Ok(Waited::Msg(FromKeeper::ServerExited { code })) => {
+                    return Some(ServerExit { code });
+                }
+                // Nothing else is sent to a starter; whatever it is, look past it.
+                Ok(Waited::Msg(_)) => {}
+                Ok(Waited::Out) => return None,
+                Ok(Waited::Closed) | Err(_) => self.open = false,
+            }
+        }
+        None
+    }
+}
+
+/// What the keeper said, if anything, by a deadline.
+enum Waited {
+    Msg(FromKeeper),
+    /// It closed the connection.
+    Closed,
+    /// It said nothing by the deadline.
+    Out,
+}
+
+/// Sends `msg` to the keeper as one packet.
+///
+/// # Errors
+/// The message is over the packet cap, or the send failed.
+fn send(stream: &SeqStream, msg: &ToKeeper) -> anyhow::Result<()> {
+    let bytes = encode(msg)?;
+    send_with_fds(stream, &bytes, &[]).context("send to the keeper")
+}
+
+/// The keeper's next message, waiting until `deadline` (a deadline passed checks once, without waiting).
+///
+/// # Errors
+/// The wait or the receive failed, or the packet is not one message without descriptors.
+fn recv_by(stream: &SeqStream, buf: &mut [u8], deadline: Instant) -> anyhow::Result<Waited> {
+    let left = deadline.saturating_duration_since(Instant::now());
+    if !wait_readable(stream, Some(left)).context("wait for the keeper")? {
+        return Ok(Waited::Out);
+    }
+    let (n, _fds) = recv_with_fds(stream, buf, 0).context("receive from the keeper")?;
+    if n == 0 {
+        return Ok(Waited::Closed);
+    }
+    Ok(Waited::Msg(decode(&buf[..n])?))
+}

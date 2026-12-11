@@ -3,7 +3,10 @@
 //! Without arguments it starts itself again in the background
 //! (`--foreground`, in its own process group, output appended to
 //! `$XDG_STATE_HOME/jetty/server.log`) and returns once that server answers
-//! on the socket, or after 2 s with it still starting. A server that exits
+//! on the socket, or after 2 s with it still starting. On Linux the server
+//! is started by the per-user `jetty-keeper`, as its child, with this
+//! process's environment (ADR-0037): the keeper is started first when none
+//! runs, found beside this executable or on `PATH`. A server that exits
 //! first is reported in one line on stderr and a failed exit, so whoever
 //! started it can say why (#344). With `--foreground` it serves until no
 //! terminals and no clients remain; refusing to start because another server

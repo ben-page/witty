@@ -1931,6 +1931,7 @@ dependencies = [
  "jetty-core",
  "jetty-persist",
  "jetty-platform",
+ "jetty-protocol",
  "jetty-pty",
  "jetty-server",
  "jetty-term",

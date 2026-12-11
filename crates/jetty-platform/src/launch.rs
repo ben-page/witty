@@ -19,6 +19,8 @@ use crate::ActivationToken;
 pub const CLIENT_PROGRAM: &str = "jetty";
 /// The server program, `jetty-server`.
 pub const SERVER_PROGRAM: &str = "jetty-server";
+/// The keeper program, `jetty-keeper` (ADR-0037): `jetty-server` starts it when none runs.
+pub const KEEPER_PROGRAM: &str = "jetty-keeper";
 
 /// `--attach-workspace ID`: a window on this detached workspace.
 pub const FLAG_ATTACH_WORKSPACE: &str = "--attach-workspace";

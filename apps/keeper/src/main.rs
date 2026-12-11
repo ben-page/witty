@@ -49,8 +49,9 @@ use crossbeam_channel::{Receiver, Sender, bounded, never, select, unbounded};
 use jetty_keeper_app::{Decision, Table, allows};
 use jetty_platform::{
     ChildExit, LockError, ProcessHandle, SeqListener, SeqStream, become_subreaper,
-    create_private_dir_all, lock_file, new_session, own_euid, reap_any, recv_with_fds,
-    redirect_stdout_stderr, runtime_dir, send_with_fds, seq_listen_at, state_dir, wait_readable,
+    create_private_dir_all, keeper_log_in, keeper_socket_in, lock_file, new_session, own_euid,
+    reap_any, recv_with_fds, redirect_stdout_stderr, runtime_dir, send_with_fds, seq_listen_at,
+    state_dir, wait_readable,
 };
 use jetty_protocol::keeper::{
     FromKeeper, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, ToKeeper, decode, encode,
@@ -60,10 +61,6 @@ use signal_hook::consts::{SIGCHLD, SIGTERM};
 const USAGE: &str = "usage: jetty-keeper";
 /// The single-instance lock, in the runtime folder.
 const LOCK_NAME: &str = "keeper.lock";
-/// The keeper's socket, in the runtime folder.
-const SOCKET_NAME: &str = "keeper.sock";
-/// The keeper's log, in the state folder.
-const LOG_NAME: &str = "keeper.log";
 /// A log over this many bytes at a start becomes `keeper.log.1`.
 const LOG_MAX: u64 = 1024 * 1024;
 /// How long a new connection has to say `Hello`.
@@ -98,7 +95,7 @@ fn main() -> anyhow::Result<ExitCode> {
         tracing::warn!(error = %e, "the keeper stays in its starter's session");
     }
     become_subreaper().context("become a child subreaper")?;
-    let socket = runtime.join(SOCKET_NAME);
+    let socket = keeper_socket_in(&runtime);
     let listener = seq_listen_at(&socket)?;
 
     let (events_tx, events_rx) = unbounded();
@@ -128,7 +125,7 @@ fn main() -> anyhow::Result<ExitCode> {
 /// Points stdout and stderr (so panic output too) at the keeper's log in `state` and logs there.
 fn init_log(state: &Path) -> anyhow::Result<()> {
     create_private_dir_all(state).with_context(|| format!("create {}", state.display()))?;
-    let path = state.join(LOG_NAME);
+    let path = keeper_log_in(state);
     let rotated = rotate_log(&path);
     let file = open_append(&path).with_context(|| format!("open log {}", path.display()))?;
     redirect_stdout_stderr(&file).context("point stdout and stderr at the log")?;

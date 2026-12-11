@@ -16,6 +16,7 @@ path = "src/main.rs"
 [dependencies]
 jetty-server.workspace = true
 jetty-platform.workspace = true
+jetty-protocol.workspace = true
 jetty-persist.workspace = true
 jetty-pty.workspace = true
 jetty-term.workspace = true

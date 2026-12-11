@@ -1,19 +1,29 @@
 //! Starting the server in the background: the child's command line and output, the wait for it to answer, the line
-//! a failed start prints, and the foreground server's exit code.
+//! a failed start prints, and the foreground server's exit code. On Linux the keeper starts it ([`keeper`]).
+
+#[cfg(target_os = "linux")]
+mod keeper;
 
 use std::ffi::OsString;
+use std::fmt;
 use std::fs::File;
+#[cfg(not(target_os = "linux"))]
 use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{Command, ExitCode, ExitStatus, Stdio};
-use std::time::{Duration, Instant};
+#[cfg(not(target_os = "linux"))]
+use std::process::{Command, ExitStatus};
+use std::process::{ExitCode, Stdio};
+use std::time::Duration;
+#[cfg(not(target_os = "linux"))]
+use std::time::Instant;
 
 use anyhow::Context;
-use jetty_platform::{
-    PlatformError, connect_at, create_private_dir_all, runtime_dir, socket_path_in, state_dir,
-};
+use jetty_platform::{PlatformError, create_private_dir_all, runtime_dir, state_dir};
+#[cfg(not(target_os = "linux"))]
+use jetty_platform::{connect_at, socket_path_in};
 
 use crate::log::{LOG_ARG, open_log};
+#[cfg(not(target_os = "linux"))]
 use crate::state_lock::pause_until;
 
 /// How long the daemonizing `jetty-server` waits for the server it started to answer on the
@@ -69,33 +79,15 @@ fn child_args(log: &Path) -> Vec<OsString> {
     args
 }
 
-/// Starts `jetty-server --foreground` detached from this process and the
-/// caller's terminal job control, with its output going to the log file, then
-/// waits for it as [`wait_for_start`] does. A server that exited first is
-/// reported in one line on stderr ([`start_failure`]) and a failed exit; the
+/// Starts `jetty-server --foreground` in the background ([`start_in_background`]), with its
+/// output going to the log file, then waits for it as [`wait_for_start`] does. A server that
+/// exited first is reported in one line on stderr ([`start_failure`]) and a failed exit; the
 /// server is never killed.
 pub(crate) fn daemonize() -> anyhow::Result<ExitCode> {
     let dir = state_dir()?;
     create_private_dir_all(&dir).with_context(|| format!("create {}", dir.display()))?;
     let log = dir.join("server.log");
-    let (out, err) = server_stdio(&log);
-    let exe = std::env::current_exe().context("locate own executable")?;
-    let mut child = Command::new(exe)
-        .args(child_args(&log))
-        .process_group(0)
-        .stdin(Stdio::null())
-        .stdout(out)
-        .stderr(err)
-        .spawn()
-        .context("start background server")?;
-    // No runtime directory: the server fails on it too, and its exit is the report.
-    let socket = runtime_dir().ok().map(|d| socket_path_in(&d));
-    let deadline = Instant::now() + DAEMON_WAIT;
-    let started = wait_for_start(
-        || socket.as_deref().is_some_and(|s| connect_at(s).is_ok()),
-        || child.try_wait().ok().flatten(),
-        |d| pause_until(deadline, d),
-    );
+    let started = start_in_background(&dir, &log)?;
     Ok(match start_failure(started, &dir, &log) {
         None => ExitCode::SUCCESS,
         Some(line) => {
@@ -105,6 +97,78 @@ pub(crate) fn daemonize() -> anyhow::Result<ExitCode> {
     })
 }
 
+/// Has the keeper start the server as its child ([`keeper::start_server`]). The log is rotated
+/// and opened here first, as [`server_stdio`] does, so a log that cannot be opened is still
+/// reported on this process's stderr; the keeper opens it again for the server.
+///
+/// # Errors
+/// No runtime folder, or the start through the keeper failed.
+#[cfg(target_os = "linux")]
+fn start_in_background(state: &Path, log: &Path) -> anyhow::Result<Started> {
+    drop(server_stdio(log));
+    let runtime = runtime_dir().context("find the runtime folder")?;
+    keeper::start_server(&runtime, state, log)
+}
+
+/// Starts the server detached from this process and the caller's terminal job control (its
+/// own process group), with its output going to `log`, and waits for it.
+///
+/// # Errors
+/// The server could not be started.
+#[cfg(not(target_os = "linux"))]
+fn start_in_background(_state: &Path, log: &Path) -> anyhow::Result<Started> {
+    let (out, err) = server_stdio(log);
+    let exe = std::env::current_exe().context("locate own executable")?;
+    let mut child = Command::new(exe)
+        .args(child_args(log))
+        .process_group(0)
+        .stdin(Stdio::null())
+        .stdout(out)
+        .stderr(err)
+        .spawn()
+        .context("start background server")?;
+    // No runtime directory: the server fails on it too, and its exit is the report.
+    let socket = runtime_dir().ok().map(|d| socket_path_in(&d));
+    let deadline = Instant::now() + DAEMON_WAIT;
+    Ok(wait_for_start(
+        || socket.as_deref().is_some_and(|s| connect_at(s).is_ok()),
+        || child.try_wait().ok().flatten().map(ServerExit::from),
+        |d| pause_until(deadline, d),
+    ))
+}
+
+/// How a server `daemonize` started ended: its exit code, or `None` when a signal ended it (the
+/// keeper reports no more than that).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ServerExit {
+    code: Option<i32>,
+}
+
+impl ServerExit {
+    /// Whether it exited with code 0.
+    fn success(self) -> bool {
+        self.code == Some(0)
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+impl From<ExitStatus> for ServerExit {
+    fn from(status: ExitStatus) -> Self {
+        Self {
+            code: status.code(),
+        }
+    }
+}
+
+impl fmt::Display for ServerExit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.code {
+            Some(code) => write!(f, "exit status: {code}"),
+            None => f.write_str("ended by a signal"),
+        }
+    }
+}
+
 /// How the server `daemonize` started went, as far as it waits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Started {
@@ -112,8 +176,8 @@ enum Started {
     Answers,
     /// The wait ended with the server still running.
     StillStarting,
-    /// The server exited first, with this status, and no server answers.
-    Exited(ExitStatus),
+    /// The server exited first, this way, and no server answers.
+    Exited(ServerExit),
 }
 
 /// Waits for a started server: until a server `answers` on the socket, or the server has
@@ -121,7 +185,7 @@ enum Started {
 /// exited with success stepped aside for one already running, so the socket is asked once more.
 fn wait_for_start(
     mut answers: impl FnMut() -> bool,
-    mut exited: impl FnMut() -> Option<ExitStatus>,
+    mut exited: impl FnMut() -> Option<ServerExit>,
     mut pause: impl FnMut(Duration) -> bool,
 ) -> Started {
     loop {
@@ -146,7 +210,7 @@ fn start_failure(started: Started, state: &Path, log: &Path) -> Option<String> {
     let Started::Exited(status) = started else {
         return None;
     };
-    Some(if status.code() == Some(EXIT_STATE_IN_USE.into()) {
+    Some(if status.code == Some(EXIT_STATE_IN_USE.into()) {
         format!("another server uses the state folder ({})", state.display())
     } else if status.success() {
         format!("the server exited without starting; see {}", log.display())
@@ -241,9 +305,8 @@ mod tests {
         assert!(warnings[0].contains("no handles left"), "{warnings:?}");
     }
 
-    fn exit_code(code: i32) -> ExitStatus {
-        use std::os::unix::process::ExitStatusExt as _;
-        ExitStatus::from_raw(code << 8)
+    fn exit_code(code: i32) -> ServerExit {
+        ServerExit { code: Some(code) }
     }
 
     #[test]
@@ -329,6 +392,10 @@ mod tests {
         assert_eq!(
             line(Started::Exited(exit_code(0))).as_deref(),
             Some("the server exited without starting; see /s/jetty/server.log")
+        );
+        assert_eq!(
+            line(Started::Exited(ServerExit { code: None })).as_deref(),
+            Some("the server exited at start (ended by a signal); see /s/jetty/server.log")
         );
     }
 
