@@ -19,7 +19,8 @@ use crate::state_lock::pause_until;
 /// How long the daemonizing `jetty-server` waits for the server it started to answer on the
 /// socket or exit, so a server that refuses to start can say why to whoever started it (#344).
 /// A server still starting after this (waiting for a finishing server's lock, up to
-/// [`LOCK_WAIT`](crate::state_lock::LOCK_WAIT)) is left running and reported as started; the client's own retry covers it.
+/// [`LOCK_WAIT`](crate::state_lock::LOCK_WAIT)) is left running and reported as started; the
+/// client's own retry covers it.
 const DAEMON_WAIT: Duration = Duration::from_secs(2);
 /// The pause between the daemonizing `jetty-server`'s checks on the server it started.
 const DAEMON_POLL: Duration = Duration::from_millis(20);
