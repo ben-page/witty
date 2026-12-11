@@ -1,13 +1,15 @@
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use jetty_core::TerminalId as CoreId;
+use jetty_core::{Launch, TerminalId as CoreId, UnixSeconds};
 use jetty_protocol::{AttachTo, ClientMsg, MouseKind};
 use jetty_term::EventBatch;
 
 use super::*;
 use crate::router::test_support::{self, LinkGuard, RecordingSpawner, Written};
-use crate::router::{RouterMsg, Wake};
+use crate::router::windows::DROP_CLAIM_WINDOW;
+use crate::router::workspaces::{PLACEMENT_WAIT, PendingWhat};
+use crate::router::{Moment, RouterMsg, Wake};
 
 /// Window 1 shows a terminal with mouse reporting on (SGR encoding);
 /// window 2 shows another workspace.
@@ -16,6 +18,8 @@ struct Fixture {
     written: Written,
     term: CoreId,
     poll: Instant,
+    /// The turns' clock: every turn runs at this `Moment`, until a test moves it.
+    now: Moment,
     _guards: [LinkGuard; 2],
 }
 
@@ -43,6 +47,7 @@ impl Fixture {
         );
         r.attach(l1);
         r.attach(l2);
+        let now = r.now;
         let term = r.clients[&w(1)]
             .terms
             .first()
@@ -54,6 +59,7 @@ impl Fixture {
             term,
             // The status and busy polls stay out of these turns.
             poll: Instant::now() + test_support::LIVENESS,
+            now,
             _guards: [g1, g2],
         };
         f.feed(modes);
@@ -61,7 +67,20 @@ impl Fixture {
     }
 
     fn turn(&mut self, msg: RouterMsg) {
-        self.r.turn(Wake::Msg(msg), &mut None, &mut self.poll);
+        self.turn_of(Wake::Msg(msg), self.now);
+    }
+
+    /// One loop turn of `wake` at `now`.
+    fn turn_of(&mut self, wake: Wake, now: Moment) {
+        self.r.turn(wake, now, &mut None, &mut self.poll);
+    }
+
+    /// The fixture's clock `ahead` later.
+    fn later(&self, ahead: Duration) -> Moment {
+        Moment {
+            at: self.now.at + ahead,
+            unix: UnixSeconds(self.now.unix.0 + ahead.as_secs()),
+        }
     }
 
     fn from(&mut self, window: u64, msg: ClientMsg) {
@@ -172,11 +191,8 @@ fn a_held_press_is_released_when_its_tab_is_dragged_into_a_new_window() {
     f.from(1, ClientMsg::DropTabOutside { tab });
     assert_eq!(f.take_written(), "", "released before the tab moved");
 
-    f.r.pending_drop
-        .as_mut()
-        .expect("the pending drop")
-        .expire();
-    f.r.turn(Wake::Timeout, &mut None, &mut f.poll);
+    let due = f.later(DROP_CLAIM_WINDOW);
+    f.turn_of(Wake::Timeout, due);
 
     assert!(!f.r.clients[&w(1)].terms.contains(&f.term), "no move");
     assert_eq!(f.take_written(), RELEASE);
@@ -274,4 +290,131 @@ fn mouse_input_from_a_window_without_reach_leaves_a_held_press_alone() {
     assert!(!f.r.held_presses.is_empty(), "window 2 ended the press");
     f.switch_window_1();
     assert_eq!(f.take_written(), RELEASE);
+}
+
+/// A claim is judged at the claiming turn's `now`, not at a clock read of its
+/// own: one millisecond before the deadline it takes the tab, at the deadline
+/// it is refused, and the `Timeout` turn at the deadline opens the tab in a
+/// new window.
+#[test]
+fn a_dropped_tab_is_claimable_until_its_deadline_at_the_turns_now() {
+    let ms = Duration::from_millis;
+    let claim = |f: &mut Fixture, tab, at: Duration| {
+        let now = f.later(at);
+        f.turn_of(
+            Wake::Msg(RouterMsg::FromClient(
+                w(2),
+                ClientMsg::ClaimDroppedTab { tab, index: None },
+            )),
+            now,
+        );
+    };
+
+    let mut f = Fixture::new();
+    f.from(1, ClientMsg::NewTab { cwd_from: None });
+    let tab = f.tab();
+    f.from(1, ClientMsg::DropTabOutside { tab });
+    claim(&mut f, tab, DROP_CLAIM_WINDOW.saturating_sub(ms(1)));
+    assert!(
+        f.r.clients[&w(2)].terms.contains(&f.term),
+        "a claim one millisecond before the deadline did not take the tab"
+    );
+
+    let mut f = Fixture::new();
+    f.from(1, ClientMsg::NewTab { cwd_from: None });
+    let tab = f.tab();
+    f.from(1, ClientMsg::DropTabOutside { tab });
+    claim(&mut f, tab, DROP_CLAIM_WINDOW);
+    assert!(
+        !f.r.clients[&w(2)].terms.contains(&f.term),
+        "a claim at the deadline took the tab"
+    );
+
+    let mut f = Fixture::new();
+    f.from(1, ClientMsg::NewTab { cwd_from: None });
+    let tab = f.tab();
+    f.from(1, ClientMsg::DropTabOutside { tab });
+    let windows_before = f.r.model.workspaces().count();
+    let due = f.later(DROP_CLAIM_WINDOW);
+    f.turn_of(Wake::Timeout, due);
+    assert!(f.r.pending_drop.is_none(), "the drop is still pending");
+    assert!(!f.r.clients[&w(1)].terms.contains(&f.term), "no move");
+    assert_eq!(
+        f.r.model.workspaces().count(),
+        windows_before + 1,
+        "the tab did not open a new workspace"
+    );
+}
+
+/// Every timer a turn settles is judged at that turn's `now`: a tab drop, a
+/// pending placement and a re-run come due together and one turn settles all
+/// three. A turn whose `now` is before the previous turn's fires nothing early
+/// and nothing twice.
+#[test]
+fn a_turn_uses_its_own_now_for_every_timer() {
+    let ms = Duration::from_millis;
+    let mut f = Fixture::new();
+    f.poll = f.now.at + Duration::from_hours(24);
+    f.from(1, ClientMsg::NewTab { cwd_from: None });
+    let tab = f.tab();
+    f.from(1, ClientMsg::DropTabOutside { tab });
+    let ws = f.r.clients[&w(1)].workspace;
+    f.r.request_tab(
+        w(1),
+        ws,
+        Some("/somewhere".into()),
+        PendingWhat::Launch(Launch::default()),
+        None,
+    );
+    f.r.type_at_first_prompt(f.term, "ls".into());
+    assert!(f.r.pending_drop.is_some(), "the drop");
+    assert_eq!(f.r.pending_tabs.len(), 1, "the placement");
+    assert!(f.r.pending_input.contains_key(&f.term), "the re-run");
+    let rerun_wait = f.r.rerun_prompt_timeout;
+    assert!(
+        rerun_wait > DROP_CLAIM_WINDOW && rerun_wait > PLACEMENT_WAIT,
+        "the re-run is the last to come due"
+    );
+
+    // Just short of every deadline: nothing is due.
+    let early = f.later(PLACEMENT_WAIT.saturating_sub(ms(1)));
+    f.turn_of(Wake::Timeout, early);
+    assert!(f.r.pending_drop.is_some(), "the drop fired early");
+    assert_eq!(f.r.pending_tabs.len(), 1, "the placement fired early");
+    assert!(
+        f.r.pending_input.contains_key(&f.term),
+        "the re-run fired early"
+    );
+
+    // One turn, one `now`: all three are due.
+    let due = f.later(rerun_wait);
+    f.turn_of(Wake::Timeout, due);
+    assert!(f.r.pending_drop.is_none(), "the drop is still pending");
+    assert!(
+        f.r.pending_tabs.is_empty(),
+        "the placement is still pending"
+    );
+    assert!(f.r.pending_input.is_empty(), "the re-run is still pending");
+    let (tabs, terms) = (f.r.model.workspaces().count(), f.r.terms.len());
+
+    // Adversarial: a turn before the previous turn's `now` fires nothing
+    // early (a placement queued at the later `now` is not yet due) and
+    // nothing twice (the settled three stay settled).
+    f.r.request_tab(
+        w(1),
+        ws,
+        Some("/elsewhere".into()),
+        PendingWhat::Launch(Launch::default()),
+        None,
+    );
+    let before = f.later(ms(10));
+    f.turn_of(Wake::Timeout, before);
+    assert_eq!(f.r.pending_tabs.len(), 1, "a backward turn fired a timer");
+    assert_eq!(
+        (f.r.model.workspaces().count(), f.r.terms.len()),
+        (tabs, terms)
+    );
+    let due_again = f.later(rerun_wait + PLACEMENT_WAIT);
+    f.turn_of(Wake::Timeout, due_again);
+    assert!(f.r.pending_tabs.is_empty(), "the placement never fired");
 }

@@ -7,7 +7,7 @@ use std::io::Read;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crossbeam_channel::{bounded, never, unbounded};
 use jetty_core::{SessionRecord, SessionStore, StatusThresholds, StoreError, TerminalId, WindowId};
@@ -295,7 +295,7 @@ pub(super) fn router_and_inbox(
     let (tx, rx) = unbounded();
     let r = Router::new(
         cfg,
-        Instant::now(),
+        super::Moment::read(),
         rx,
         tx.clone(),
         never(),

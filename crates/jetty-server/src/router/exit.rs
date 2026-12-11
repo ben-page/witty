@@ -84,7 +84,7 @@ impl Router {
     /// No client came within the wait, and the server holds nothing: it
     /// exits.
     pub(super) fn nobody_came(&self) -> bool {
-        self.no_client_wait().is_some_and(|at| Instant::now() >= at) && self.nothing_left()
+        self.no_client_wait().is_some_and(|at| self.now.at >= at) && self.nothing_left()
     }
 
     /// The router has decided to exit: stops listening (see
@@ -164,6 +164,8 @@ impl Router {
     /// handles none after its exit decision.
     pub(super) fn close_welcomed(&mut self) {
         if let Some(welcomed) = self.listening.as_ref().map(Listening::welcomed) {
+            // The exit's bounded wait runs past the turn that decided it, so it reads the clock
+            // itself: the turn's `now` would not advance while it waits.
             let deadline = Instant::now() + self.welcomed_wait;
             loop {
                 // `default` fires only while nothing is ready: a busy inbox
@@ -259,7 +261,7 @@ mod tests {
 
     use super::*;
     use crate::router::test_support::{self, LIVENESS, link};
-    use crate::router::{Turn, Wake};
+    use crate::router::{Moment, Turn, Wake};
 
     fn waits(no_client: Duration) -> crate::ExitWaits {
         crate::ExitWaits {
@@ -270,7 +272,7 @@ mod tests {
 
     fn turn(r: &mut Router) -> Turn {
         let mut poll = Instant::now() + LIVENESS;
-        r.turn(Wake::Timeout, &mut None, &mut poll)
+        r.turn(Wake::Timeout, Moment::read(), &mut None, &mut poll)
     }
 
     /// No client reached the server within its wait: its wait for a message
@@ -462,7 +464,7 @@ mod tests {
                 from,
                 jetty_protocol::ClientMsg::QuitAll,
             ));
-            let end = r.turn(wake, &mut None, &mut poll);
+            let end = r.turn(wake, Moment::read(), &mut None, &mut poll);
 
             assert!(matches!(end, Turn::Exit), "from_empty {from_empty}");
             let seen = WATCHED.with(|w| w.borrow().1.clone());

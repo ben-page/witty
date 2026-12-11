@@ -13,7 +13,7 @@ use jetty_protocol::{
     WireName, WireText, WireToken,
 };
 
-use super::{Router, now_unix};
+use super::Router;
 
 /// Whether `msg` is a row action: it names its tab or terminal by id, so it
 /// applies wherever that tab or terminal is ([`Router::row_action`]). It names every
@@ -165,7 +165,7 @@ impl Router {
     // variant.
     #[allow(clippy::wildcard_enum_match_arm)]
     pub(super) fn row_action(&mut self, w: WindowId, msg: ClientMsg) {
-        let now = now_unix();
+        let now = self.now.unix;
         let fx = match msg {
             ClientMsg::RenameTab { tab, title } => {
                 let tab = tab.into();
@@ -232,9 +232,9 @@ impl Router {
         rerun: bool,
         launch: Option<Launch>,
     ) {
-        let Some((ws, fx)) = self
-            .model
-            .reopen_closed_detached(session, rerun, launch, now_unix())
+        let Some((ws, fx)) =
+            self.model
+                .reopen_closed_detached(session, rerun, launch, self.now.unix)
         else {
             return;
         };

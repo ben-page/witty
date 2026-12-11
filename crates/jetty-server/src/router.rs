@@ -11,9 +11,9 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::Arc;
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
-use crossbeam_channel::{Receiver, Sender, never, select};
+use crossbeam_channel::{Receiver, Sender, at, never, select};
 use jetty_core::{
     ContextKey, ContextService, Effect, Model, TerminalContext, TerminalId, UnixSeconds, WindowId,
     WorkspaceId,
@@ -36,6 +36,7 @@ mod input;
 mod launch;
 mod layout;
 mod live_settings;
+mod moment;
 mod observers;
 mod overview_actions;
 mod panics;
@@ -51,6 +52,7 @@ mod workspaces;
 use agents::Agents;
 pub use agents::{AgentEvents, NoAgents};
 use held_presses::HeldPresses;
+pub(crate) use moment::Moment;
 pub(crate) use panics::panic_text;
 pub(crate) use status::StatusBoard;
 use status::publish_visibility;
@@ -308,6 +310,9 @@ pub(crate) struct Router {
     pending_tabs: HashMap<u64, PendingTab>,
     /// When the server started: the status clock counts from here.
     epoch: Instant,
+    /// The clock as the current loop turn read it. Only [`turn`](Self::turn)
+    /// writes it; everything a turn calls reads it, so a turn has one `now`.
+    now: Moment,
     /// Every live terminal's status.
     status: StatusBoard,
     /// Output counters the PTY readers bump, sampled by the status poll.
@@ -338,18 +343,10 @@ pub(crate) struct Router {
     links: LinkLookup,
 }
 
-fn now_unix() -> UnixSeconds {
-    UnixSeconds(
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs()),
-    )
-}
-
 impl Router {
     pub(crate) fn new(
         cfg: ServerConfig,
-        epoch: Instant,
+        now: Moment,
         rx: Receiver<RouterMsg>,
         tx: Sender<RouterMsg>,
         shutdown: Receiver<()>,
@@ -412,7 +409,7 @@ impl Router {
             pending,
             taken: Vec::new(),
             had_client: false,
-            no_client_until: Instant::now().checked_add(waits.no_client),
+            no_client_until: now.at.checked_add(waits.no_client),
             closing: Vec::new(),
             pending_drop: None,
             integration_dir: cfg.integration_dir,
@@ -428,7 +425,8 @@ impl Router {
             sent_needs_you: None,
             next_probe: 0,
             pending_tabs: HashMap::new(),
-            epoch,
+            epoch: now.at,
+            now,
             status: StatusBoard::new(cfg.status),
             activity,
             agents: Agents::new(cfg.agents, cfg.hook_socket),
@@ -460,9 +458,11 @@ impl Router {
         let _span = tracing::info_span!("router").entered();
         self.listening = Some(listening);
         self.restore_layouts();
-        let mut next_poll = Instant::now() + BUSY_POLL;
+        let mut next_poll = self.now.at + BUSY_POLL;
         let mut end = loop {
             let wake = self.next(next_poll);
+            // The turn's one clock reading, taken as the wait ends.
+            let now = Moment::read();
             let mut blame = None;
             // Going on after a panic is safe only when it is blamed on a
             // terminal the router holds (`contain`): that terminal is killed
@@ -471,7 +471,7 @@ impl Router {
             // unlocks on unwind and does not poison. Any other panic ends
             // everything, reading the model only to record and close it.
             let turn = panic::catch_unwind(AssertUnwindSafe(|| {
-                self.turn(wake, &mut blame, &mut next_poll)
+                self.turn(wake, now, &mut blame, &mut next_poll)
             }));
             match turn {
                 Ok(Turn::Continue) => {}
@@ -494,9 +494,11 @@ impl Router {
     fn turn(
         &mut self,
         wake: Wake,
+        now: Moment,
         blame: &mut Option<panics::Blame>,
         next_poll: &mut Instant,
     ) -> Turn {
+        self.now = now;
         match wake {
             Wake::Msg(m) => {
                 *blame = panics::blamed(&m);
@@ -531,11 +533,11 @@ impl Router {
         // terminal out of a window's reach (an expired tab drop, for one).
         self.release_lost_presses();
         self.tick_status();
-        if Instant::now() >= *next_poll {
+        if now.at >= *next_poll {
             self.poll_status();
             self.poll_busy_all();
             self.observe_unshown_cwds();
-            *next_poll = Instant::now() + BUSY_POLL;
+            *next_poll = now.at + BUSY_POLL;
         }
         // `publish_overview` takes the flag, so read it first: attention and
         // status changes set it, and they are what the count follows.
@@ -578,12 +580,12 @@ impl Router {
                 recv(self.live) -> s => s.map_or(Wake::LiveGone, Wake::Live),
             };
         };
-        let left = until.saturating_duration_since(Instant::now());
         select! {
             recv(self.rx) -> m => m.map_or(Wake::Shutdown, Wake::Msg),
             recv(self.shutdown) -> s => s.map_or(Wake::ShutdownGone, |()| Wake::Shutdown),
             recv(self.live) -> s => s.map_or(Wake::LiveGone, Wake::Live),
-            default(left) => Wake::Timeout,
+            // A timer channel, so the wait reads no clock of its own.
+            recv(at(until)) -> _ => Wake::Timeout,
         }
     }
 
@@ -602,7 +604,7 @@ impl Router {
 
     fn handle(&mut self, msg: RouterMsg) {
         // Any message may change the layouts; the saver writes only real changes, at most once per delay.
-        self.layouts.changed(Instant::now());
+        self.layouts.changed(self.now.at);
         match msg {
             RouterMsg::Attach(link) => self.attach(link),
             RouterMsg::FromClient(w, m) => self.command(w, m),
@@ -620,12 +622,12 @@ impl Router {
                 self.forget_previews(t);
                 self.context.forget(t);
                 self.terminal_ended(t, code);
-                let fx = self.model.terminal_exited(t, now_unix());
+                let fx = self.model.terminal_exited(t, self.now.unix);
                 self.apply(fx);
             }
             RouterMsg::Context(key, ctx) => self.on_context(key, ctx),
             RouterMsg::Agent(ev) => self.agent_event(ev),
-            RouterMsg::HelperEnded(launch, end) => self.helper.ended(launch, end, Instant::now()),
+            RouterMsg::HelperEnded(launch, end) => self.helper.ended(launch, end, self.now.at),
             RouterMsg::TermPanicked(t, what) => self.term_panicked(t, what),
         }
     }
@@ -634,7 +636,7 @@ impl Router {
         // Every window says which session bus it lives on, whether or not a window carries its request out.
         if link.attach != AttachTo::Tray {
             self.helper
-                .session_bus_seen(Instant::now(), link.session_bus.as_deref());
+                .session_bus_seen(self.now.at, link.session_bus.as_deref());
         }
         if let AttachTo::Handoff {
             request,
@@ -726,7 +728,7 @@ impl Router {
         );
         self.had_client = true;
         tracing::info!(window = w.get(), workspace = ws.get(), "client attached");
-        self.helper.window_attached(Instant::now());
+        self.helper.window_attached(self.now.at);
         self.apply(fx);
         self.give_workspaces(w);
         self.give_needs_you(w);
@@ -747,7 +749,7 @@ impl Router {
         let terms = self.clients.get(&w).map_or_default(|c| c.terms.clone());
         self.observe_cwds(&terms);
         if self.remove_client(w) {
-            self.model.detach_window(w, now_unix());
+            self.model.detach_window(w, self.now.unix);
             // The workspace is detached now: other windows' lists and the Overview show it so.
             self.overview_dirty = true;
             self.publish_workspaces();
@@ -809,7 +811,7 @@ impl Router {
                             self.broadcast(&ServerMsg::notice(format!(
                                 "Could not start a terminal: {e}"
                             )));
-                            queue.extend(self.model.terminal_exited(id, now_unix()));
+                            queue.extend(self.model.terminal_exited(id, self.now.unix));
                         }
                     }
                 }
@@ -1033,7 +1035,7 @@ impl Router {
                 && let Some(cwd) = self.io_cwd(t)
                 && self.model.observe_cwd(t, cwd)
             {
-                self.layouts.changed(Instant::now());
+                self.layouts.changed(self.now.at);
                 self.locate_terminal(t);
             }
         }
@@ -1128,7 +1130,8 @@ fn stream(
     link.out.show(shown);
 }
 
-/// Seed for new workspace names: the start time's nanoseconds XOR the process id, so servers differ.
+/// Seed for new workspace names: the start time's nanoseconds XOR the process id, so servers differ. Reads the
+/// clock itself: it is entropy, not a time the router acts on, and it runs once, before the first turn.
 #[allow(clippy::cast_possible_truncation)] // Only the low bits matter for a seed.
 fn name_seed() -> u64 {
     let nanos = std::time::SystemTime::now()

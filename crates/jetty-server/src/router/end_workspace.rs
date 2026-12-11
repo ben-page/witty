@@ -3,7 +3,7 @@
 use jetty_core::{WindowId, WorkspaceId};
 use jetty_protocol::AttachTo;
 
-use super::{Router, now_unix};
+use super::Router;
 
 impl Router {
     /// `EndWorkspace` from connection `w`: notes the terminals' folders ([`observe_cwds`]), switches a
@@ -41,7 +41,7 @@ impl Router {
             // The window leaves `ws` (now detached) and shows `to`.
             self.switch_workspace(sw, &AttachTo::Workspace(to.into()), None);
         }
-        let fx = self.model.end_workspace(ws, now_unix());
+        let fx = self.model.end_workspace(ws, self.now.unix);
         self.apply(fx);
     }
 }

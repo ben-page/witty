@@ -4,8 +4,6 @@
 //! (deadlines are computed from them on each tick, so running timers follow at once); the rest is
 //! what terminals started later get, so a running terminal keeps what it started with.
 
-use std::time::Instant;
-
 use super::Router;
 use crate::LiveSettings;
 
@@ -27,6 +25,6 @@ impl Router {
         self.shell_integration = s.shell_integration;
         self.status.set_thresholds(s.status);
         self.helper
-            .file_wants_changed(s.helper_wanted, !self.clients.is_empty(), Instant::now());
+            .file_wants_changed(s.helper_wanted, !self.clients.is_empty(), self.now.at);
     }
 }

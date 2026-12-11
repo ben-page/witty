@@ -43,7 +43,7 @@ mod view;
 
 use std::sync::Arc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crossbeam_channel::{Receiver, unbounded};
 use jetty_agents::AgentService;
@@ -319,7 +319,8 @@ fn run_inner(
     waits: ExitWaits,
     stop_accepting: listener::ShutdownListener,
 ) -> Result<(), ServerError> {
-    let epoch = Instant::now();
+    let now = router::Moment::read();
+    let epoch = now.at;
     let queue_budget = cfg.queue_budget;
     let latency = Arc::new(KeyStamps::new(cfg.latency_trace));
     let (tx, rx) = unbounded();
@@ -327,7 +328,7 @@ fn run_inner(
     // Built before the accept thread so a failed writer spawn leaks nothing.
     let state = Router::new(
         cfg,
-        epoch,
+        now,
         rx,
         tx.clone(),
         shutdown,

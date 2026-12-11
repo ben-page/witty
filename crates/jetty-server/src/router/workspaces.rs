@@ -25,12 +25,12 @@ use jetty_protocol::{
     WirePath, WireToken, WireVec, WorkspaceSummary, WorkspaceTarget,
 };
 
+use super::Router;
 use super::launch::model_launch;
-use super::{Router, now_unix};
 
 /// How long a new tab waits for its folder's repo before it is placed in its
 /// window's workspace (ADR-0028).
-const PLACEMENT_WAIT: Duration = Duration::from_millis(250);
+pub(super) const PLACEMENT_WAIT: Duration = Duration::from_millis(250);
 
 /// A tab that waits for its folder's repo to choose its workspace.
 pub(super) struct PendingTab {
@@ -219,7 +219,7 @@ impl Router {
             workspace: ws,
             cwd,
             what,
-            deadline: Instant::now() + PLACEMENT_WAIT,
+            deadline: self.now.at + PLACEMENT_WAIT,
         };
         let Some(cwd) = p.cwd.clone().filter(|_| known.is_none()) else {
             self.place_tab(p, known);
@@ -251,7 +251,7 @@ impl Router {
         let by_repo = git.is_some();
         let placed = match (git, p.what) {
             (Some(g), PendingWhat::Launch(launch)) => {
-                Some(self.model.new_tab_in_repo(g, p.cwd, launch, now_unix()))
+                Some(self.model.new_tab_in_repo(g, p.cwd, launch, self.now.unix))
             }
             // `None` only for a session no longer in Recently closed, which the guard above returned for.
             (
@@ -263,7 +263,7 @@ impl Router {
                 },
             ) => self
                 .model
-                .reopen_closed_in_repo(g, session, rerun, launch, now_unix()),
+                .reopen_closed_in_repo(g, session, rerun, launch, self.now.unix),
             (None, what) if self.model.workspace(p.workspace).is_some() => {
                 let fx = match what {
                     PendingWhat::Launch(launch) => {
@@ -305,7 +305,7 @@ impl Router {
 
     /// Places every pending tab whose wait is over, without a repo.
     pub(super) fn expire_placements(&mut self) {
-        let now = Instant::now();
+        let now = self.now.at;
         let mut due: Vec<u64> = self
             .pending_tabs
             .iter()
@@ -363,7 +363,7 @@ impl Router {
         let Some(cur) = self.clients.get(&w).map(|c| c.workspace) else {
             return;
         };
-        let now = now_unix();
+        let now = self.now.unix;
         let (other, fx) = match to {
             AttachTo::Workspace(id) => {
                 let to = WorkspaceId::from(*id);
@@ -437,7 +437,7 @@ impl Router {
         if terms.is_empty() {
             return;
         }
-        let Some((to, fx)) = self.model.move_tab_to(ws, tab, dest, now_unix()) else {
+        let Some((to, fx)) = self.model.move_tab_to(ws, tab, dest, self.now.unix) else {
             return;
         };
         // They may go out of view: note their folders now.
@@ -456,7 +456,10 @@ impl Router {
         if !self.terms.contains_key(&t) {
             return;
         }
-        let Some((to, fx)) = self.model.move_terminal_to_workspace(t, dest, now_unix()) else {
+        let Some((to, fx)) = self
+            .model
+            .move_terminal_to_workspace(t, dest, self.now.unix)
+        else {
             return;
         };
         // It may go out of view: note its folder now.

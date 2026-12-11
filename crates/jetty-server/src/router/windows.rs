@@ -13,11 +13,11 @@ use std::time::{Duration, Instant};
 use jetty_core::{Effect, TabId, TerminalId, WindowId, WorkspaceDest, WorkspaceId};
 use jetty_protocol::ServerMsg;
 
+use super::Router;
 use super::commands::index_of;
-use super::{Router, now_unix};
 
 /// How long the other windows have to claim a tab dropped outside its window.
-const DROP_CLAIM_WINDOW: Duration = Duration::from_millis(300);
+pub(super) const DROP_CLAIM_WINDOW: Duration = Duration::from_millis(300);
 
 /// Told to the source window when a claim of its only tab is refused because
 /// the move would end its busy scratch terminal.
@@ -30,15 +30,6 @@ pub(super) struct PendingDrop {
     tab: TabId,
     from: WindowId,
     deadline: Instant,
-}
-
-#[cfg(test)]
-impl PendingDrop {
-    /// Ends the claim window now, so the next loop turn opens the tab in a
-    /// new window.
-    pub(super) fn expire(&mut self) {
-        self.deadline = Instant::now();
-    }
 }
 
 impl Router {
@@ -61,7 +52,7 @@ impl Router {
         };
         let Some((new, fx)) = self
             .model
-            .move_tab_to(ws, tab, WorkspaceDest::New, now_unix())
+            .move_tab_to(ws, tab, WorkspaceDest::New, self.now.unix)
         else {
             return;
         };
@@ -81,7 +72,7 @@ impl Router {
         }
         let Some((new, fx)) =
             self.model
-                .move_terminal_to_workspace(t, WorkspaceDest::New, now_unix())
+                .move_terminal_to_workspace(t, WorkspaceDest::New, self.now.unix)
         else {
             return;
         };
@@ -112,7 +103,7 @@ impl Router {
         self.pending_drop = Some(PendingDrop {
             tab,
             from: w,
-            deadline: Instant::now() + DROP_CLAIM_WINDOW,
+            deadline: self.now.at + DROP_CLAIM_WINDOW,
         });
         for o in others {
             self.send(o, ServerMsg::TabDropOffered { tab: tab.into() });
@@ -130,7 +121,7 @@ impl Router {
         let Some(pending) = &self.pending_drop else {
             return;
         };
-        if pending.tab != tab || pending.from == w || Instant::now() >= pending.deadline {
+        if pending.tab != tab || pending.from == w || self.now.at >= pending.deadline {
             return;
         }
         let (Some(src), Some(dst)) = (
@@ -149,7 +140,7 @@ impl Router {
         let index = index.map(index_of);
         let fx = self
             .model
-            .move_tab_to_workspace(src, tab, dst, index, now_unix());
+            .move_tab_to_workspace(src, tab, dst, index, self.now.unix);
         self.apply(fx);
     }
 
@@ -185,7 +176,7 @@ impl Router {
         let due = self
             .pending_drop
             .as_ref()
-            .is_some_and(|d| Instant::now() >= d.deadline);
+            .is_some_and(|d| self.now.at >= d.deadline);
         if !due {
             return;
         }

@@ -16,7 +16,7 @@ use jetty_agents::AgentEvent;
 use jetty_core::{ContextKey, TerminalId, WindowId};
 use jetty_protocol::{ClientMsg, ServerMsg};
 
-use super::{Router, RouterMsg, now_unix};
+use super::{Router, RouterMsg};
 
 /// What every window is told when a terminal is stopped after a panic.
 const STOPPED_NOTICE: &str = "A terminal stopped after an internal error.";
@@ -364,7 +364,7 @@ impl Router {
         // record sessions and to list what to close, which is the best that
         // can be kept of it. A second panic here is contained like the first.
         let ended = contained("ending everything after a panic", || {
-            let fx = self.end_everything(now_unix());
+            let fx = self.end_everything(self.now.unix);
             self.apply(fx);
         });
         if ended.is_none() {
@@ -417,7 +417,7 @@ mod tests {
     use jetty_protocol::{AttachTo, TerminalId as WireId};
 
     use super::*;
-    use crate::router::{Wake, test_support};
+    use crate::router::{Moment, Wake, test_support};
 
     fn t(n: u64) -> TerminalId {
         TerminalId::from(n)
@@ -511,17 +511,18 @@ mod tests {
 
         r.stopped.insert(term);
         let wake = titled(&r, "dropped");
-        r.turn(wake, &mut None, &mut poll);
+        r.turn(wake, Moment::read(), &mut None, &mut poll);
         assert_ne!(title(&r).as_deref(), Some("dropped"));
         // Its slot was taken and dropped: the next events wake again.
         let wake = titled(&r, "dropped too");
-        r.turn(wake, &mut None, &mut poll);
+        r.turn(wake, Moment::read(), &mut None, &mut poll);
         assert_ne!(title(&r).as_deref(), Some("dropped too"));
 
         // A slot left behind (none is, in the server) still goes at exit.
         assert!(r.pending.merge(term, vec![jetty_term::TermEvent::Bell]));
         r.turn(
             Wake::Msg(RouterMsg::TermExited(term, Some(0))),
+            Moment::read(),
             &mut None,
             &mut poll,
         );
@@ -540,7 +541,12 @@ mod tests {
         let mut poll = std::time::Instant::now() + std::time::Duration::from_secs(60);
         let ev = vec![jetty_term::TermEvent::Title("applied".to_owned())];
         assert!(r.pending.merge(term, ev));
-        r.turn(Wake::Msg(RouterMsg::TermEvents(term)), &mut None, &mut poll);
+        r.turn(
+            Wake::Msg(RouterMsg::TermEvents(term)),
+            Moment::read(),
+            &mut None,
+            &mut poll,
+        );
         let title = r.model.terminal(term).map(|i| i.title.clone());
         assert_eq!(title.as_deref(), Some("applied"));
     }
@@ -575,7 +581,7 @@ mod tests {
         let mut woke = 0;
         while let Ok(m) = r.rx.try_recv() {
             woke += 1;
-            r.turn(Wake::Msg(m), &mut None, &mut poll);
+            r.turn(Wake::Msg(m), Moment::read(), &mut None, &mut poll);
         }
         assert_eq!(woke, 2, "an events wake, then the exit");
         assert!(!r.pending.holds(term), "the exit removed the slot");
@@ -598,10 +604,10 @@ mod tests {
         r.terms.insert(term, io);
         let report = |t| Wake::Msg(RouterMsg::TermPanicked(t, "snapshot"));
 
-        r.turn(report(term), &mut None, &mut poll);
+        r.turn(report(term), Moment::read(), &mut None, &mut poll);
         assert_eq!(kills.load(Ordering::SeqCst), 1);
         assert!(r.stopped.contains(&term), "stopped, so told once");
-        r.turn(report(term), &mut None, &mut poll);
+        r.turn(report(term), Moment::read(), &mut None, &mut poll);
         assert_eq!(
             kills.load(Ordering::SeqCst),
             1,
@@ -610,7 +616,7 @@ mod tests {
 
         // A report that arrives after the terminal's exit: nothing to stop,
         // and nobody is told.
-        r.turn(report(gone), &mut None, &mut poll);
+        r.turn(report(gone), Moment::read(), &mut None, &mut poll);
         assert!(!r.stopped.contains(&gone));
     }
 
@@ -760,6 +766,49 @@ mod tests {
 
         assert_eq!(*saved.lock(), [recent], "Recently closed was not saved");
         assert!(r.clients.is_empty(), "every window was closed");
+    }
+
+    /// A session that ends in a turn is stamped with that turn's wall time,
+    /// not a clock read of its own.
+    #[test]
+    fn a_closed_session_is_stamped_with_the_turns_wall_time() {
+        let saved = Arc::default();
+        let mut cfg = test_support::config();
+        cfg.spawner = Arc::new(test_support::IdleSpawner);
+        cfg.store = Box::new(RecordingStore {
+            recent: Vec::new(),
+            saved: Arc::clone(&saved),
+        });
+        let mut r = test_support::router_of(cfg, crate::ExitWaits::default());
+        let (link, _guard) = test_support::link(WindowId::from(1), AttachTo::Default);
+        r.attach(link);
+        let term = *r.terms.keys().next().expect("the window's terminal");
+        let mut poll = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let now = Moment {
+            at: r.now.at + std::time::Duration::from_secs(5),
+            unix: UnixSeconds(1_700_000_123),
+        };
+
+        r.turn(
+            Wake::Msg(RouterMsg::TermExited(term, Some(0))),
+            now,
+            &mut None,
+            &mut poll,
+        );
+        r.persist.finish();
+
+        let stamps: Vec<UnixSeconds> = saved
+            .lock()
+            .last()
+            .expect("Recently closed was saved")
+            .iter()
+            .map(|s| s.closed_at_unix)
+            .collect();
+        assert_eq!(
+            stamps,
+            [now.unix],
+            "the record carries the turn's wall time"
+        );
     }
 
     /// A panic in a command from a window that cannot reach the named

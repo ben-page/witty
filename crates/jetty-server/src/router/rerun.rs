@@ -97,7 +97,7 @@ impl Router {
         if !self.terms.contains_key(&id) {
             return;
         }
-        let deadline = Instant::now() + self.rerun_prompt_timeout;
+        let deadline = self.now.at + self.rerun_prompt_timeout;
         self.pending_input
             .insert(id, PendingInput::new(text, deadline));
     }
@@ -105,7 +105,7 @@ impl Router {
     /// When the pending re-runs next need a look: a deadline, or, for one
     /// waiting on its line editor, the next mode poll.
     pub(super) fn next_rerun_wake(&self) -> Option<Instant> {
-        let now = Instant::now();
+        let now = self.now.at;
         self.pending_input.values().map(|p| p.wake(now)).min()
     }
 
@@ -114,7 +114,7 @@ impl Router {
     /// the terminal's current paste mode; drops, with a notice, each whose
     /// shell showed no prompt in time.
     pub(super) fn service_reruns(&mut self) {
-        let now = Instant::now();
+        let now = self.now.at;
         let mut expired = Vec::new();
         let mut done = Vec::new();
         for (t, p) in &self.pending_input {

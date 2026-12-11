@@ -2,13 +2,11 @@
 //! change, kept through a restart, cleared by Quit and End Everything; and a restored terminal's held command, run
 //! or dismissed when its window answers the re-run prompt.
 
-use std::time::Instant;
-
 use jetty_core::{CommandPhase, Effect, TerminalId, WindowId};
 use jetty_protocol::ServerMsg;
 
+use super::Router;
 use super::panics::contained;
-use super::{Router, now_unix};
 
 impl Router {
     /// Restores the layouts loaded at start, once.
@@ -24,7 +22,7 @@ impl Router {
         let resume = |a: &_, s: &_| agents.resume_command(a, s);
         // A file that makes the restore panic must not make every later start panic: it is replaced by an empty one.
         let Some(fx) = contained("restoring the saved layouts", || {
-            model.restore(saved, &resume, now_unix())
+            model.restore(saved, &resume, self.now.unix)
         }) else {
             self.persist.save_layout(self.layouts.clear());
             return;
@@ -35,10 +33,7 @@ impl Router {
 
     /// Sends the layouts to the persist thread when a save is due and they changed.
     pub(super) fn save_layouts_if_due(&mut self) {
-        if let Some(l) = self
-            .layouts
-            .due(Instant::now(), || self.model.saved_layout())
-        {
+        if let Some(l) = self.layouts.due(self.now.at, || self.model.saved_layout()) {
             self.persist.save_layout(l);
         }
     }
@@ -60,7 +55,7 @@ impl Router {
     /// The user's Quit and End Everything: [`end_everything`](Self::end_everything), and the saved layouts are
     /// cleared at once, so nothing is restored.
     pub(super) fn quit_all_clearing(&mut self) -> Vec<Effect> {
-        let fx = self.end_everything(now_unix());
+        let fx = self.end_everything(self.now.unix);
         self.persist.save_layout(self.layouts.clear());
         fx
     }

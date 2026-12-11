@@ -4,7 +4,7 @@
 //! `rerun.rs`), and the notice for a launched command that fails at once.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use jetty_core::{
     CommandEvent, Effect, Launch, ShellMark, StatusInput, TerminalContext, TerminalId, WindowId,
@@ -266,7 +266,7 @@ impl Router {
             Some(p) => format!("`{command}` (profile {p})"),
             None => format!("`{command}`"),
         };
-        self.started.insert(id, (Instant::now(), label));
+        self.started.insert(id, (self.now.at, label));
         Ok(())
     }
 
@@ -300,7 +300,7 @@ impl Router {
         let Some(p) = self.pending_input.get_mut(&t) else {
             return;
         };
-        match p.prompt(Instant::now()) {
+        match p.prompt(self.now.at) {
             RerunStep::Drop => self.drop_rerun(t),
             _ => self.service_reruns(),
         }
@@ -318,7 +318,7 @@ impl Router {
         let Some((at, label)) = self.started.remove(&t) else {
             return;
         };
-        if code == Some(0) || at.elapsed() >= QUICK_EXIT {
+        if code == Some(0) || self.now.at.saturating_duration_since(at) >= QUICK_EXIT {
             return;
         }
         let status = code.map_or_else(

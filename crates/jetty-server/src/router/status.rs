@@ -259,7 +259,7 @@ pub(super) fn publish_visibility(
 impl Router {
     /// Time since the server started: the status engines' clock.
     pub(super) fn since_start(&self) -> Duration {
-        self.epoch.elapsed()
+        self.now.at.saturating_duration_since(self.epoch)
     }
 
     /// Terminal `t` is starting: its output is counted and it gets a status.
