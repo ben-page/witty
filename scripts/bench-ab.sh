@@ -2,7 +2,8 @@
 # Headless A/B: builds `jetty-drainbench` at BASE and at HEAD, then runs scripts/bench-headless.sh with A=base and
 # B=head. For agents: no window, so it is safe to run unattended. The windowed gates are the owner's (release-gate.sh).
 # Usage: scripts/bench-ab.sh [BASE]     (from a worktree root; BASE defaults to `git merge-base main HEAD`)
-#   Prints `bench-ab: A=<base sha> B=<head sha>` first, then bench-headless.sh's table (B/A < 1.00 means B is faster).
+#   Prints `bench-ab: A=<base sha> B=<head sha>` first, then `bench-ab: A and B executables are identical` (or
+#   `... differ`; an A/A run must read identical), then bench-headless.sh's table (B/A < 1.00 means B is faster).
 #   Rounds alternate the order (A then B, then B then A). "Slower" means the B/A median is above 1.10 and B's min is
 #   above A's max; "faster" means it is below 0.90 and B's max is below A's min; anything else is "no measurable
 #   change". A verdict needs a noise floor first: run `scripts/bench-ab.sh HEAD` (A and B identical) with the same
@@ -14,23 +15,31 @@
 #   (`--list --format terse`; CASES, default every id A lists, must name listed ids), and per round runs each id once
 #   on each side, A then B in odd rounds and B then A in even ones (`--bench --noplot --exact <id>`, each run in its
 #   own CRITERION_HOME, from its package directory). A sample is one run's median time per iteration of one id, read
-#   from criterion's estimates.json (median.point_estimate). After the first line it prints the environment report,
+#   from criterion's estimates.json (median.point_estimate). After the first two lines it prints the environment report,
 #   `bench: <BENCH>; rounds=<n> ids: <ids>`, a progress line per run, then per id bench-headless.sh's result line in
 #   microseconds: `<id> A=<median> µs (min .., max .., n=..)  B=.. (..)  B/A=<x.xx>` (3 decimals: ids run in ns-µs).
 # Env:   ROUNDS=5 (default) CASES MAX_SECS OUT   passed through to bench-headless.sh (bench mode: ROUNDS and CASES)
 #        BENCH              <package>/<bench target>: bench mode (unset or empty: the drain workloads)
 #        BENCH_AB_BUILD     replace the build command (default: cargo build --release -p jetty-drainbench); runs
-#                           in the source tree and must leave target/release/jetty-drainbench (base: under
-#                           $CARGO_TARGET_DIR instead). In bench mode it replaces the target check and
+#                           in the build worktree with CARGO_TARGET_DIR set and must leave
+#                           $CARGO_TARGET_DIR/release/jetty-drainbench. In bench mode it replaces the target check and
 #                           `cargo bench --no-run --message-format=json-render-diagnostics -p <package> --bench
 #                           <target>`, runs with CARGO_TARGET_DIR set, and must print cargo's JSON messages on stdout,
 #                           a compiler-artifact for the target with kind "bench" naming its executable among them
 #        BENCH_AB_HEADLESS  replace scripts/bench-headless.sh
-# Exit:  0 done · 2 dirty tree or BASE is not a commit · otherwise the failing build's or bench-headless.sh's exit code
+# Exit:  0 done · 2 dirty tree, BASE is not a commit, or another bench-ab run holds this worktree's target/ab/lock ·
+#        otherwise the failing build's or bench-headless.sh's exit code
 #        Bench mode: 2 also for a BENCH not of the form <package>/<target>, a package that does not declare the bench
 #        target or a build that leaves no executable for it (at A or B, naming it), or a CASES id the target does not
 #        list · 1 a bench run that fails or leaves no estimate · otherwise the failing build's or listing's exit code
-# The base is built in a temporary detached worktree (CARGO_TARGET_DIR=<root>/target/ab), removed on every exit path.
+# Builds: both sides are built in one detached worktree at <root>/target/ab/src, A first, then B after a checkout of
+# HEAD there, into one CARGO_TARGET_DIR (<root>/target/ab/target); the worktree is removed on every exit path. The
+# absolute source path is baked into the executables (debug info: [profile.release] has debug = 1; env!
+# ("CARGO_MANIFEST_DIR")), so two source paths would give one commit two code layouts and an A/A a false difference.
+# One path needs no --remap-path-prefix, which would not cover env! and would have to merge with the caller's
+# RUSTFLAGS. The cost: an executable that reads its source tree at run time reads B's on both sides.
+# Each executable is copied to an equal-length path (target/ab/{drain,bench}-{a,b}), so argv and the environment
+# place both stacks alike. The uncommitted tree is refused because B is built from the HEAD commit, not the tree.
 set -euo pipefail
 
 ROOT="$(git rev-parse --show-toplevel)"
@@ -48,19 +57,38 @@ BASE_SHA="$(git -C "$ROOT" rev-parse --verify -q "$BASE_REF^{commit}")" || { ech
 HEAD_SHA="$(git -C "$ROOT" rev-parse HEAD)"
 echo "bench-ab: A=$BASE_SHA B=$HEAD_SHA"
 
+AB="$ROOT/target/ab"; SRC="$AB/src"; TARGET="$AB/target"
+mkdir -p "$AB"
+exec 9>"$AB/lock"
+flock -n 9 || { echo "bench-ab: another bench-ab run holds $AB/lock" >&2; exit 2; }
 TMPD="$(mktemp -d)"; WT=""
-cleanup() {
-  if [ -n "$WT" ] && ! git -C "$ROOT" worktree remove --force "$WT" >/dev/null 2>&1; then
-    git -C "$ROOT" worktree prune >/dev/null 2>&1 || true
+# remove_src: remove the build worktree (a run killed before its cleanup leaves one behind).
+remove_src() {
+  if ! git -C "$ROOT" worktree remove --force "$SRC" >/dev/null 2>&1; then
+    rm -rf "$SRC"; git -C "$ROOT" worktree prune >/dev/null 2>&1 || true
   fi
+}
+cleanup() {
+  if [ -n "$WT" ]; then remove_src; fi
   rm -rf "$TMPD"
 }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-WT="$TMPD/base"
-git -C "$ROOT" worktree add -q --detach "$WT" "$BASE_SHA"
+[ ! -e "$SRC" ] || remove_src
+WT="$SRC"
+git -C "$ROOT" worktree add -q --detach "$SRC" "$BASE_SHA"
+# checkout_head: switch the build worktree to B, dropping anything A's build wrote into it.
+checkout_head() {
+  git -C "$SRC" checkout -q --force --detach "$HEAD_SHA"
+  git -C "$SRC" clean -q -f -d -x
+}
+# report_identity A B: say whether the two executables are byte-identical (an A/A run must be).
+report_identity() {
+  if cmp -s "$1" "$2"; then echo "bench-ab: A and B executables are identical"
+  else echo "bench-ab: A and B executables differ"; fi
+}
 
 # Bench mode (BENCH set): one criterion bench target, A and B interleaved per round.
 PKG="${BENCH%%/*}" TGT="${BENCH#*/}"
@@ -135,15 +163,15 @@ print(json.dumps([tag, id_, vals[0]]))
 PY
 }
 bench_mode() {
-  local art a_exe a_dir b_exe b_dir a_ids b_ids id i round
-  mkdir -p "$ROOT/target/ab"
-  (cd "$WT" && export CARGO_TARGET_DIR="$ROOT/target/ab" && bench_build A) >"$TMPD/a.json"
-  art="$(bench_exe "$TMPD/a.json" A "$WT")"
-  a_dir="${art#*$'\n'}"; a_exe="$ROOT/target/ab/base-bench"
-  cp "${art%%$'\n'*}" "$a_exe"
-  (cd "$ROOT" && export CARGO_TARGET_DIR="$ROOT/target" && bench_build B) >"$TMPD/b.json"
-  art="$(bench_exe "$TMPD/b.json" B "$ROOT")"
-  b_exe="${art%%$'\n'*}"; b_dir="${art#*$'\n'}"
+  local art a_exe="$AB/bench-a" a_dir b_exe="$AB/bench-b" b_dir a_ids b_ids id i round
+  (cd "$SRC" && export CARGO_TARGET_DIR="$TARGET" && bench_build A) >"$TMPD/a.json"
+  art="$(bench_exe "$TMPD/a.json" A "$SRC")"
+  a_dir="${art#*$'\n'}"; cp "${art%%$'\n'*}" "$a_exe"
+  checkout_head
+  (cd "$SRC" && export CARGO_TARGET_DIR="$TARGET" && bench_build B) >"$TMPD/b.json"
+  art="$(bench_exe "$TMPD/b.json" B "$SRC")"
+  b_dir="${art#*$'\n'}"; cp "${art%%$'\n'*}" "$b_exe"
+  report_identity "$a_exe" "$b_exe"
   a_ids="$(list_ids "$a_exe" "$a_dir" A)"; b_ids="$(list_ids "$b_exe" "$b_dir" B)"
   if [ -n "${CASES:-}" ]; then read -r -a IDS <<<"$CASES"; else mapfile -t IDS <<<"$a_ids"; fi
   [ -n "${IDS[*]}" ] || { echo "bench-ab: $BENCH lists no ids at A" >&2; exit 2; }
@@ -184,9 +212,11 @@ PY
 }
 if [ -n "$BENCH" ]; then bench_mode; exit; fi
 
-mkdir -p "$ROOT/target/ab"
-(cd "$WT" && CARGO_TARGET_DIR="$ROOT/target/ab" bash -c "$BUILD") >&2
-cp "$ROOT/target/ab/release/jetty-drainbench" "$ROOT/target/ab/base-drainbench"
-(cd "$ROOT" && CARGO_TARGET_DIR="$ROOT/target" bash -c "$BUILD") >&2
+(cd "$SRC" && CARGO_TARGET_DIR="$TARGET" bash -c "$BUILD") >&2
+cp "$TARGET/release/jetty-drainbench" "$AB/drain-a"
+checkout_head
+(cd "$SRC" && CARGO_TARGET_DIR="$TARGET" bash -c "$BUILD") >&2
+cp "$TARGET/release/jetty-drainbench" "$AB/drain-b"
+report_identity "$AB/drain-a" "$AB/drain-b"
 
-A="$ROOT/target/ab/base-drainbench" B="$ROOT/target/release/jetty-drainbench" ROUNDS="${ROUNDS:-5}" bash -c "$HEADLESS"
+A="$AB/drain-a" B="$AB/drain-b" ROUNDS="${ROUNDS:-5}" bash -c "$HEADLESS"

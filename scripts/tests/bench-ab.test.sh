@@ -18,12 +18,24 @@ bad() { FAIL=$((FAIL+1)); FAILED+=("$1"); echo "FAIL $1: $2"; }
 inside() { case "${1:-}" in "$TMP"/?*) ;; *) echo "ABORT: path '${1:-}' is empty or outside $TMP" >&2; exit 99 ;; esac; }
 
 # Stubs live outside the repos. The build leaves a "binary" that prints the commit it was built from; it logs each
-# run to $BUILD_LOG and exits 7 for the base build (CARGO_TARGET_DIR set) when FAIL_BASE=1.
+# run to $BUILD_LOG as "build <CARGO_TARGET_DIR> <commit> <compiler-visible path>" (the directory it runs in, after
+# any --remap-path-prefix in RUSTFLAGS or CARGO_ENCODED_RUSTFLAGS) and exits 7 for the base build (the commit
+# $STUB_BASE) when FAIL_BASE=1.
 STUBS="$TMP/stubs"; mkdir -p "$STUBS"
+cat > "$STUBS/visible-path.sh" <<'STUB'
+vis="$PWD"; flags="${CARGO_ENCODED_RUSTFLAGS:-}"; flags="${flags//$'\x1f'/ } ${RUSTFLAGS:-}"
+for f in $flags; do
+  case "$f" in --remap-path-prefix=*=*)
+    m="${f#--remap-path-prefix=}"; from="${m%=*}"; to="${m##*=}"
+    case "$vis" in "$from" | "$from"/*) vis="$to${vis#"$from"}" ;; esac ;;
+  esac
+done
+echo "build ${CARGO_TARGET_DIR:-default} $(git rev-parse HEAD) $vis" >> "$BUILD_LOG"
+STUB
 cat > "$STUBS/build.sh" <<'STUB'
 #!/usr/bin/env bash
-echo "build ${CARGO_TARGET_DIR:-default}" >> "$BUILD_LOG"
-[ "${FAIL_BASE:-0}" = 1 ] && [ -n "${CARGO_TARGET_DIR:-}" ] && exit 7
+source "$(dirname "$0")/visible-path.sh"
+[ "${FAIL_BASE:-0}" = 1 ] && [ "$(git rev-parse HEAD)" = "$STUB_BASE" ] && exit 7
 out="${CARGO_TARGET_DIR:-target}/release"; mkdir -p "$out"
 printf '#!/usr/bin/env bash\necho %s\n' "$(git rev-parse HEAD)" > "$out/jetty-drainbench"
 chmod +x "$out/jetty-drainbench"
@@ -46,8 +58,8 @@ setup() {
   W="$TMP/$1/jetty-x"; inside "$W"; git -C "$R" worktree add -q -b plan/x "$W" main
   echo x > "$W/x.txt"; git -C "$W" add x.txt; git -C "$W" commit -q --no-verify -m x
   HEAD_SHA="$(git -C "$W" rev-parse HEAD)"
-  BUILD_LOG="$TMP/$1/build.log"; HEADLESS_LOG="$TMP/$1/headless.log"; : > "$BUILD_LOG"
-  export BUILD_LOG HEADLESS_LOG
+  BUILD_LOG="$TMP/$1/build.log"; HEADLESS_LOG="$TMP/$1/headless.log"; : > "$BUILD_LOG"; STUB_BASE="$M2"
+  export BUILD_LOG HEADLESS_LOG STUB_BASE
 }
 # Run bench-ab in W with the stubs; extra args are passed to it. Sets OUT_TXT and rc.
 ab() {
@@ -85,6 +97,35 @@ t_ab_refuses_dirty_tree() {
 t_ab_refuses_unknown_base() {
   setup f; ab nosuchref
   [ $rc -eq 2 ] && [ ! -s "$BUILD_LOG" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc builds=$(cat "$BUILD_LOG")"
+}
+# The compiler sees one source path for both sides (an absolute path is baked into the executables, so two paths
+# would give an A/A two code layouts), and that path is not the caller's worktree.
+t_ab_builds_both_sides_from_one_path() {
+  setup p; ab
+  a="$(awk -v s="$M2" '$3 == s {print $4}' "$BUILD_LOG")"; b="$(awk -v s="$HEAD_SHA" '$3 == s {print $4}' "$BUILD_LOG")"
+  [ $rc -eq 0 ] && [ "$(wc -l < "$BUILD_LOG")" -eq 2 ] && [ -n "$a" ] && [ "$a" = "$b" ] && [ "$b" != "$W" ] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc builds=$(cat "$BUILD_LOG")"
+}
+# A build worktree left by a killed run is replaced, and gone afterwards with the run's own.
+t_ab_replaces_a_stale_build_worktree() {
+  setup s; before="$(wtlist)"; mkdir -p "$W/target/ab"; git -C "$R" worktree add -q --detach "$W/target/ab/src" "$M1"
+  ab; after="$(wtlist)"
+  [ $rc -eq 0 ] && [ "$before" = "$after" ] && grep -qx "B-prints=$HEAD_SHA" "$HEADLESS_LOG" \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc before=$before after=$after"
+}
+# A second run in the same worktree while one holds its lock exits 2 before any build.
+t_ab_refuses_a_concurrent_run() {
+  setup l; mkdir -p "$W/target/ab"; exec 8>"$W/target/ab/lock"; flock 8; ab; exec 8>&-
+  [ $rc -eq 2 ] && [ ! -s "$BUILD_LOG" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc builds=$(cat "$BUILD_LOG")"
+}
+# An A/A run says its two executables are identical; an A/B run with different executables says they differ and
+# still measures.
+t_ab_reports_identical_executables() {
+  setup q; ab HEAD; aa_rc=$rc; aa_out=$OUT_TXT; ab; ab_rc=$rc
+  [ $aa_rc -eq 0 ] && grep -qx 'bench-ab: A and B executables are identical' <<<"$aa_out" \
+    && [ $ab_rc -eq 0 ] && grep -qx 'bench-ab: A and B executables differ' <<<"$OUT_TXT" \
+    && grep -qx "B-prints=$HEAD_SHA" "$HEADLESS_LOG" \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "aa=$aa_rc ab=$ab_rc aa_out=$aa_out out=$OUT_TXT"
 }
 
 # A fake BENCH_TOOLS ($SB: a data file, a vtebench placeholder) and two stub drainbench binaries ($TMP/$1/drain-a,
@@ -141,16 +182,18 @@ t_headless_passes_services() {
 
 # Bench mode (BENCH=<package>/<target>). The stub build prints cargo's `--message-format=json` stream naming a stub
 # bench executable for target `t` (beside a library artifact and another bench, which must be ignored); with
-# NO_BENCH_BASE=1 the base build (CARGO_TARGET_DIR ending in /target/ab) succeeds but leaves none. The stub executable
+# NO_BENCH_BASE=1 the base build (the commit $STUB_BASE) succeeds but leaves none, and with NO_BENCH_HEAD=1 any other
+# build does. Builds log to $BUILD_LOG as the drain stub's do. The stub executable
 # lists `grp/one` and `grp/two`; a run logs "<built-from sha> <id> <CRITERION_HOME> <args>" to $BENCH_LOG and writes
 # criterion's benchmark.json and estimates.json, whose median is 1000 ns on the base side and 2000 ns on the head
 # side, plus 10 ns for each earlier run of that side and id.
 cat > "$STUBS/bench-build.sh" <<'STUB'
 #!/usr/bin/env bash
-echo "build ${CARGO_TARGET_DIR:-default}" >> "$BUILD_LOG"
-case "${CARGO_TARGET_DIR:-}" in */target/ab) base=1000; side=base ;; *) base=2000; side=head ;; esac
+source "$(dirname "$0")/visible-path.sh"
+if [ "$(git rev-parse HEAD)" = "$STUB_BASE" ]; then base=1000; side=BASE; else base=2000; side=HEAD; fi
 echo '{"reason":"compiler-artifact","target":{"kind":["lib"],"name":"pkg"},"executable":null}'
-[ "${NO_BENCH_BASE:-0}" = 1 ] && [ "$side" = base ] && { echo '{"reason":"build-finished","success":true}'; exit 0; }
+nobench="NO_BENCH_$side"
+[ "${!nobench:-0}" = 1 ] && { echo '{"reason":"build-finished","success":true}'; exit 0; }
 out="${CARGO_TARGET_DIR:-target}/release/deps"; mkdir -p "$out"
 cat > "$out/t-0123" <<EXE
 #!/usr/bin/env bash
@@ -167,11 +210,12 @@ printf '{"reason":"compiler-artifact","manifest_path":"%s/Cargo.toml","target":{
   "$PWD" "$(cd "$out" && pwd)/t-0123"
 echo '{"reason":"build-finished","success":true}'
 STUB
-# Run bench-ab in bench mode in W with the stub build; extra args are env assignments. Sets OUT_TXT, ERR_TXT and rc.
+# Run bench-ab in bench mode in W with the stub build; extra args are env assignments, AB_BASE its BASE argument. Sets
+# OUT_TXT, ERR_TXT and rc.
 abench() {
   inside "$W"; BENCH_LOG="$TMP/bench.log"; : > "$BENCH_LOG"; export BENCH_LOG
   OUT_TXT="$(cd "$W" && env BENCH_AB_BUILD="bash $STUBS/bench-build.sh" BENCH=pkg/t "$@" \
-    bash scripts/bench-ab.sh 2>"$TMP/bench.err")"; rc=$?; ERR_TXT="$(cat "$TMP/bench.err")"
+    bash scripts/bench-ab.sh ${AB_BASE:+"$AB_BASE"} 2>"$TMP/bench.err")"; rc=$?; ERR_TXT="$(cat "$TMP/bench.err")"
 }
 # The bench log as "<a|b>:<id>" per run (a: built from M2, b: built from HEAD_SHA).
 bench_order() { awk -v a="$M2" -v b="$HEAD_SHA" '{ print ($1 == a ? "a" : $1 == b ? "b" : "?") ":" $2 }' "$BENCH_LOG" | tr '\n' ' '; }
@@ -193,6 +237,23 @@ t_ab_bench_mode_refuses_a_bench_missing_at_base() {
   [ $rc -eq 2 ] && grep -q 'pkg/t' <<<"$ERR_TXT" && [ "$(wc -l < "$BUILD_LOG")" -eq 1 ] && [ ! -s "$BENCH_LOG" ] \
     && [ "$before" = "$after" ] \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc err=$ERR_TXT builds=$(cat "$BUILD_LOG") runs=$(cat "$BENCH_LOG")"
+}
+# The same at the head build: exit 2 naming the target, before any run, and the temporary worktree is gone.
+t_ab_bench_mode_refuses_a_bench_missing_at_head() {
+  setup bm5; before="$(wtlist)"; abench NO_BENCH_HEAD=1; after="$(wtlist)"
+  [ $rc -eq 2 ] && grep -q 'at B .*pkg/t\|pkg/t.* at B\|B left no bench executable for pkg/t' <<<"$ERR_TXT" \
+    && [ "$(wc -l < "$BUILD_LOG")" -eq 2 ] && [ ! -s "$BENCH_LOG" ] && [ "$before" = "$after" ] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc err=$ERR_TXT builds=$(cat "$BUILD_LOG") runs=$(cat "$BENCH_LOG")"
+}
+# Bench mode builds both sides from one compiler-visible path too, and an A/A run says its executables are identical.
+t_ab_bench_mode_builds_both_sides_from_one_path() {
+  setup bm6; abench CASES=grp/one ROUNDS=1
+  a="$(awk -v s="$M2" '$3 == s {print $4}' "$BUILD_LOG")"; b="$(awk -v s="$HEAD_SHA" '$3 == s {print $4}' "$BUILD_LOG")"
+  ab_ok=0; [ $rc -eq 0 ] && [ -n "$a" ] && [ "$a" = "$b" ] && [ "$b" != "$W" ] && ab_ok=1
+  ab_builds="$(cat "$BUILD_LOG")"; : > "$BUILD_LOG"
+  AB_BASE=HEAD abench CASES=grp/one ROUNDS=1
+  [ $ab_ok = 1 ] && [ $rc -eq 0 ] && grep -qx 'bench-ab: A and B executables are identical' <<<"$OUT_TXT" \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc builds=$ab_builds out=$OUT_TXT err=$ERR_TXT"
 }
 # The first line, the environment report, a line naming the bench, then bench-headless.sh's result line per id (every
 # listed id when CASES is unset), in µs with 3 decimals.
