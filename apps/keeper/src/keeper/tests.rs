@@ -318,7 +318,8 @@ impl std::io::Write for LogBuf {
 }
 
 /// F10: a long-lived keeper's log rotates only at its start, so what happens per terminal (held, closed, handed
-/// over) is logged at `debug`, not at the default `info`.
+/// over) is logged at `debug`, not at the default `info`. Other tests' lines may reach the log too: at `info`,
+/// none of them is a per-terminal line either.
 #[test]
 fn per_terminal_lines_are_not_logged_at_info() {
     let buf = LogBuf::default();
@@ -328,7 +329,10 @@ fn per_terminal_lines_are_not_logged_at_info() {
         .with_ansi(false)
         .with_writer(move || writer.clone())
         .finish();
-    tracing::subscriber::with_default(subscriber, || {
+    // The process-wide default, which no other test sets: a thread's own default can miss events whose callsite
+    // another test's thread has already found disabled.
+    tracing::subscriber::set_global_default(subscriber).expect("the only global subscriber");
+    {
         let mut rig = Rig::new();
         let (server, _starter) = rig.start_server(1);
         let (accepted, s) = rig.hello(2, Role::Server, server);
@@ -352,7 +356,7 @@ fn per_terminal_lines_are_not_logged_at_info() {
         let (accepted, s) = rig.hello(3, Role::Server, restarted);
         assert!(accepted);
         assert_eq!(rig.msg(&s, ToKeeper::TakeOrphans, vec![]), Flow::Go);
-    });
+    }
     let log = String::from_utf8(buf.0.lock().expect("log").clone()).expect("utf-8");
     for line in [
         "holding a terminal",
