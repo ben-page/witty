@@ -7,7 +7,7 @@
 //!   name no descriptor type and EINTR is retried in one place.
 //! - Files (`unix/files.rs`): private files and folders (0600 and 0700, owner checked through the open
 //!   handle; a FIFO or other non-regular file at a private path refused without waiting), no-follow opens and
-//!   the `flock` locks ([`lock_server`], [`lock_state`]).
+//!   the `flock` locks ([`lock_server`], [`lock_state`], and [`lock_file`], a lock file waited on for a bound).
 //! - Replacing a file (`unix/replace.rs`): [`replace_file`], one temp-file-and-rename writer whose fixed
 //!   guarantees are its own and whose choices ([`ReplaceOptions`]: the mode, a symlink, the folder sync, the
 //!   [`FileStamp`] check) each caller names; [`remove_stale_temps`] sweeps the temp files of crashed saves.
@@ -64,9 +64,9 @@ pub use unix::child::{Pollable, Signal, wait_readable};
 pub use unix::child::{ProcessHandle, Ready, wait_readable_or_exit};
 #[cfg(unix)]
 pub use unix::files::{
-    ServerLock, StateLock, create_new_private_file, create_private_dir_all, file_change_time,
-    file_identity, lock_server, lock_state, mode_bits, open_read_no_follow, open_read_nonblocking,
-    open_regular, utf8_entry_names,
+    FileLock, LockError, ServerLock, StateLock, create_new_private_file, create_private_dir_all,
+    file_change_time, file_identity, lock_file, lock_server, lock_state, mode_bits,
+    open_read_no_follow, open_read_nonblocking, open_regular, utf8_entry_names,
 };
 #[cfg(unix)]
 pub use unix::ipc::{

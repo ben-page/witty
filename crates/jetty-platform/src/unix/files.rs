@@ -6,6 +6,7 @@ use std::io;
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use rustix::fs::{FlockOperation, OFlags, flock};
 use rustix::io::Errno;
@@ -296,10 +297,68 @@ pub fn lock_state(state_dir: &Path) -> Result<StateLock, PlatformError> {
 fn lock_exclusive(path: &Path, held: PlatformError) -> Result<File, PlatformError> {
     let file =
         open_private_no_truncate(path).map_err(|e| PlatformError::io("open lock", path, e))?;
-    match flock(&file, FlockOperation::NonBlockingLockExclusive) {
-        Ok(()) => Ok(file),
-        Err(Errno::WOULDBLOCK) => Err(held),
-        Err(e) => Err(PlatformError::io("lock", path, e.into())),
+    match try_lock_exclusive(&file) {
+        Ok(true) => Ok(file),
+        Ok(false) => Err(held),
+        Err(e) => Err(PlatformError::io("lock", path, e)),
+    }
+}
+
+/// Takes `file`'s exclusive `flock` without blocking: `false` when another open file holds it.
+fn try_lock_exclusive(file: &File) -> io::Result<bool> {
+    match flock(file, FlockOperation::NonBlockingLockExclusive) {
+        Ok(()) => Ok(true),
+        Err(Errno::WOULDBLOCK) => Ok(false),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// An exclusive lock on a lock file, taken with [`lock_file`]; released on drop (and by the OS if
+/// the process dies). The lock file itself stays.
+#[derive(Debug)]
+#[must_use = "the lock is released when it is dropped"]
+pub struct FileLock {
+    _file: File,
+}
+
+/// Why [`lock_file`] did not take the lock.
+#[derive(Debug, thiserror::Error)]
+pub enum LockError {
+    /// Another holder kept the lock for the whole wait.
+    #[error("another process held the lock for the whole wait")]
+    Busy,
+    /// The lock cannot be taken for another reason: the lock file cannot be opened or created
+    /// (a missing folder, a folder, a symlink or another user's file at its name), or the file
+    /// system has no locks (`ENOLCK`, `EOPNOTSUPP`).
+    #[error("the lock cannot be taken: {0}")]
+    Unavailable(#[source] io::Error),
+}
+
+/// How often [`lock_file`] tries a held lock again: short against a hold of milliseconds.
+const LOCK_POLL: Duration = Duration::from_millis(10);
+
+/// Takes the exclusive lock (`flock`) on the lock file at `path`, waiting up to `wait` for another
+/// holder to let go; held until the returned [`FileLock`] is dropped. The lock file is opened as a
+/// private file (created with mode 0600 and never truncated; a symlink, another user's file or
+/// anything but a regular file at the path is refused, without waiting on a FIFO). The folder is
+/// not created. A held lock is tried again every 10 ms, sleeping in between; it blocks the calling
+/// thread for up to `wait`.
+///
+/// # Errors
+/// [`LockError::Busy`] when another holder keeps the lock past `wait`; [`LockError::Unavailable`]
+/// for any other failure to open the lock file or to lock it.
+pub fn lock_file(path: &Path, wait: Duration) -> Result<FileLock, LockError> {
+    let file = open_private_no_truncate(path).map_err(LockError::Unavailable)?;
+    let deadline = Instant::now() + wait;
+    loop {
+        if try_lock_exclusive(&file).map_err(LockError::Unavailable)? {
+            return Ok(FileLock { _file: file });
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(LockError::Busy);
+        }
+        std::thread::sleep(LOCK_POLL.min(left));
     }
 }
 
@@ -307,7 +366,6 @@ fn lock_exclusive(path: &Path, held: PlatformError) -> Result<File, PlatformErro
 mod tests {
     use super::*;
     use std::os::unix::fs::{FileTypeExt, PermissionsExt};
-    use std::time::Duration;
 
     #[test]
     fn open_regular_takes_files_and_refuses_fifos_devices_and_folders() {
@@ -638,6 +696,59 @@ mod tests {
             let status = rustix::fs::fcntl_getfl(&opened).expect("fcntl");
             assert!(!status.contains(OFlags::NONBLOCK), "{status:?}");
         }
+    }
+
+    #[test]
+    fn a_file_lock_is_exclusive_waits_its_bound_and_is_released_on_drop() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join(".config.toml.jetty-lock");
+        let held = lock_file(&path, Duration::ZERO).expect("a free lock is taken");
+        assert_eq!(mode_of(&path), 0o600);
+
+        // Held elsewhere for longer than the wait: busy, after the wait.
+        let wait = Duration::from_millis(100);
+        let start = std::time::Instant::now();
+        let busy = lock_file(&path, wait);
+        assert!(matches!(busy, Err(LockError::Busy)), "{busy:?}");
+        assert!(start.elapsed() >= wait);
+
+        // Let go inside the wait: the waiting lock is taken.
+        let start = std::time::Instant::now();
+        let holder = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            drop(held);
+        });
+        let taken = lock_file(&path, Duration::from_secs(5)).expect("taken once let go");
+        assert!(start.elapsed() >= Duration::from_millis(50));
+        holder.join().expect("holder");
+        drop(taken);
+        // The lock file stays.
+        assert!(path.is_file());
+    }
+
+    #[test]
+    fn a_file_lock_that_cannot_be_taken_is_unavailable() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let unavailable = |path: &Path| {
+            let r = lock_file(path, Duration::from_millis(100));
+            match r {
+                Err(LockError::Unavailable(e)) => e.kind(),
+                other => panic!("{}: {other:?}", path.display()),
+            }
+        };
+        // A folder at the lock file's name.
+        let folder = dir.path().join("folder");
+        std::fs::create_dir(&folder).expect("mkdir");
+        assert_eq!(unavailable(&folder), io::ErrorKind::IsADirectory);
+        // A missing folder: nothing is created.
+        let missing = dir.path().join("missing").join("lock");
+        assert_eq!(unavailable(&missing), io::ErrorKind::NotFound);
+        assert!(!dir.path().join("missing").exists());
+        // A symlink is never followed: its target is not created.
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(dir.path().join("target"), &link).expect("symlink");
+        unavailable(&link);
+        assert!(!dir.path().join("target").exists());
     }
 
     #[test]
