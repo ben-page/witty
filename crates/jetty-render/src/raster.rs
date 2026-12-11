@@ -45,7 +45,9 @@ pub(crate) fn collect_parts(
         let base = run.line_y.round() as i32;
         for g in run.glyphs {
             let p = g.physical((0.0, 0.0), 1.0);
-            let Some(img) = swash.get_image(fonts, p.cache_key).clone() else {
+            // Uncached: the atlas keeps each glyph's pixels, and cosmic-text's own image cache
+            // is never emptied when the atlas is cleared.
+            let Some(img) = swash.get_image_uncached(fonts, p.cache_key) else {
                 continue;
             };
             if img.placement.width == 0 || img.placement.height == 0 {

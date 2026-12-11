@@ -1018,6 +1018,31 @@ mod tests {
     }
 
     #[test]
+    fn drawing_leaves_no_glyph_image_that_clear_keeps() {
+        // 10,000 distinct draws: 100 glyphs the test font has, at 100 sizes. Each size change
+        // clears the atlas, so any image left in cosmic-text's own cache outlives it.
+        let chars: Vec<char> = ('!'..='~').chain('À'..='Å').collect();
+        assert_eq!(chars.len(), 100);
+        let mut atlas = test_atlas(TEST_FAMILY);
+        let mut font = FontSettings::default();
+        font.family = Some(TEST_FAMILY.to_owned());
+        let mut drawn = 0;
+        for size in 0..100u8 {
+            atlas.set_font(&font, 1.0 + f32::from(size) / 20.0);
+            for c in &chars {
+                assert!(atlas.glyph(&c.to_string(), false, false).is_some(), "{c:?}");
+                drawn += 1;
+            }
+        }
+        assert_eq!(drawn, 10_000);
+        let kept = atlas.swash.image_cache.len() + atlas.swash.outline_command_cache.len();
+        assert_eq!(
+            kept, 0,
+            "glyph images cached where Atlas::clear never reaches"
+        );
+    }
+
+    #[test]
     fn cache_holds_a_large_screen_of_distinct_glyphs() {
         // The test font lacks these, so each draws its missing-glyph box: one cache entry and
         // one sheet allocation per char all the same.
