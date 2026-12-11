@@ -6,6 +6,10 @@ license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# `ServerConfig::for_tests`: a server on scripted terminals (`jetty-pty/testing`); dev-dependents enable it.
+testing = ["jetty-pty/testing"]
+
 [dependencies]
 jetty-agents.workspace = true
 jetty-core.workspace = true
@@ -19,6 +23,8 @@ thiserror.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+# This crate's own tests use `ServerConfig::for_tests` and the scripted terminals.
+jetty-server = { path = ".", features = ["testing"] }
 tracing-subscriber.workspace = true
 jetty-core = { workspace = true, features = ["conformance"] }
 jetty-persist.workspace = true

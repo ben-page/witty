@@ -62,8 +62,8 @@ use jetty_platform::{
 };
 use jetty_pty::PtySpawner;
 use jetty_server::{
-    ExitWaits, HelperExit, HelperLauncher, Intervals, LiveSettings, QueueBudget, STORE_WAIT,
-    ServerConfig, run_with_shutdown, shell_choice,
+    HelperExit, HelperLauncher, LiveSettings, STORE_WAIT, ServerConfig, run_with_shutdown,
+    shell_choice,
 };
 use jetty_server_app::{
     Composition, OnFailure, Services, compose, hook_command, registered_adapters,
@@ -915,36 +915,28 @@ fn serve(log: &ForegroundLog<'_>) -> anyhow::Result<()> {
         .inspect_err(|e| tracing::warn!(error = %e, "settings will not follow the file"))
         .ok();
     tracing::info!(shell = ?shell, pid = std::process::id(), "server starting");
-    run_with_shutdown(
-        listener,
-        ServerConfig {
-            shell,
-            fallback_shells,
-            scrollback: settings.scrollback_lines,
-            kitty_keyboard: settings.keyboard.kitty_protocol,
-            store: Box::new(JsonSessionStore::new(&state)),
-            layouts: Box::new(JsonLayoutStore::new(&state)),
-            spawner: Arc::new(PtySpawner),
-            queue_budget: QueueBudget::default(),
-            integration_dir,
-            shell_integration: settings.shell_integration.enabled,
-            host_name: jetty_platform::host_name(),
-            intervals: Intervals::default(),
-            exit_waits: ExitWaits::default(),
-            selection_limit: jetty_server::MAX_SELECTION_BYTES,
-            context,
-            status: status_thresholds(&settings.status),
-            agents,
-            agent_events,
-            hook_socket,
-            helper: tray_launcher(std::env::var("JETTY_TRAY").ok().as_deref()),
-            latency_trace,
-            live,
-            helper_wanted: settings.notifications.enabled || settings.tray.enabled,
-        },
-        shutdown,
-    )
-    .context("server")?;
+    let mut cfg = ServerConfig::new(
+        Box::new(JsonSessionStore::new(&state)),
+        Arc::new(PtySpawner),
+        shell,
+    );
+    cfg.fallback_shells = fallback_shells;
+    cfg.scrollback = settings.scrollback_lines;
+    cfg.kitty_keyboard = settings.keyboard.kitty_protocol;
+    cfg.layouts = Box::new(JsonLayoutStore::new(&state));
+    cfg.integration_dir = integration_dir;
+    cfg.shell_integration = settings.shell_integration.enabled;
+    cfg.host_name = jetty_platform::host_name();
+    cfg.context = context;
+    cfg.status = status_thresholds(&settings.status);
+    cfg.agents = agents;
+    cfg.agent_events = agent_events;
+    cfg.hook_socket = hook_socket;
+    cfg.helper = tray_launcher(std::env::var("JETTY_TRAY").ok().as_deref());
+    cfg.latency_trace = latency_trace;
+    cfg.live = live;
+    cfg.helper_wanted = settings.notifications.enabled || settings.tray.enabled;
+    run_with_shutdown(listener, cfg, shutdown).context("server")?;
     tracing::info!("server stopped");
     Ok(())
 }

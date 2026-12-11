@@ -561,10 +561,8 @@ mod tests {
         use jetty_pty::TerminalSink;
         use jetty_term::TermEvent;
 
-        let (mut r, tx) = crate::router::test_support::router_and_inbox(
-            crate::router::test_support::config(),
-            crate::ExitWaits::default(),
-        );
+        let (mut r, tx) =
+            crate::router::test_support::router_and_inbox(crate::router::test_support::config());
         let (ws, _) = r.model.attach_window(WindowId::from(1)).expect("attach");
         let term = r.model.workspace(ws).expect("workspace").terminals()[0];
         let mut poll = std::time::Instant::now() + std::time::Duration::from_secs(60);
@@ -644,7 +642,7 @@ mod tests {
     fn a_panic_while_containing_a_panic_ends_everything() {
         let spawner = Arc::new(test_support::CwdPanicSpawner::default());
         let arm = Arc::clone(&spawner.cwd);
-        let mut r = test_support::router_with(spawner, crate::ExitWaits::default());
+        let mut r = test_support::router_with(spawner);
         let w = WindowId::from(1);
         let (link, mut guard) = test_support::link(w, AttachTo::Default);
         r.attach(link);
@@ -685,10 +683,7 @@ mod tests {
     /// escaping past the exit's kills.
     #[test]
     fn a_panic_while_stopping_listening_after_a_panic_still_ends_everything() {
-        let mut r = test_support::router_with(
-            Arc::new(test_support::IdleSpawner),
-            crate::ExitWaits::default(),
-        );
+        let mut r = test_support::router();
         let dir = tempfile::tempdir().expect("dir");
         r.listening = Some(
             crate::listener::Listening::start(
@@ -754,7 +749,7 @@ mod tests {
             recent: recent.clone(),
             saved: Arc::clone(&saved),
         });
-        let mut r = test_support::router_of(cfg, crate::ExitWaits::default());
+        let mut r = test_support::router_of(cfg);
         let (link, _guard) = test_support::link(WindowId::from(1), AttachTo::Default);
         r.attach(link);
         arm.store(true, Ordering::SeqCst);
@@ -774,12 +769,11 @@ mod tests {
     fn a_closed_session_is_stamped_with_the_turns_wall_time() {
         let saved = Arc::default();
         let mut cfg = test_support::config();
-        cfg.spawner = Arc::new(test_support::IdleSpawner);
         cfg.store = Box::new(RecordingStore {
             recent: Vec::new(),
             saved: Arc::clone(&saved),
         });
-        let mut r = test_support::router_of(cfg, crate::ExitWaits::default());
+        let mut r = test_support::router_of(cfg);
         let (link, _guard) = test_support::link(WindowId::from(1), AttachTo::Default);
         r.attach(link);
         let term = *r.terms.keys().next().expect("the window's terminal");
@@ -829,7 +823,7 @@ mod tests {
         let panicked: Box<dyn Any + Send> = Box::new("handler");
         let setup = || {
             let spawner = Arc::new(test_support::CwdPanicSpawner::default());
-            let mut r = test_support::router_with(spawner, crate::ExitWaits::default());
+            let mut r = test_support::router_with(spawner);
             let (la, ga) = test_support::link(WindowId::from(1), AttachTo::Default);
             let (lb, gb) = test_support::link(
                 WindowId::from(2),
@@ -865,7 +859,7 @@ mod tests {
     #[test]
     fn cross_window_commands_and_previews_keep_their_blame() {
         let spawner = Arc::new(test_support::CwdPanicSpawner::default());
-        let mut r = test_support::router_with(spawner, crate::ExitWaits::default());
+        let mut r = test_support::router_with(spawner);
         let (la, _ga) = test_support::link(WindowId::from(1), AttachTo::Default);
         let (lb, _gb) = test_support::link(
             WindowId::from(2),

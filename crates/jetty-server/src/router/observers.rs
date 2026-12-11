@@ -139,7 +139,7 @@ impl Router {
         let now = self.since_start();
         let elsewhere = shown_elsewhere(&self.clients, &self.observers, w);
         publish_visibility(&mut self.status, elsewhere, (preview, &[]), now);
-        o.link.stream.shutdown();
+        o.link.hangup.shutdown();
         // A focused empty window may have been looking at its preview.
         self.overview_dirty = true;
         tracing::info!(window = w.get(), goodbye = o.goodbye, "observer removed");

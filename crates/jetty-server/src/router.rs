@@ -770,7 +770,7 @@ impl Router {
         publish_visibility(&mut self.status, elsewhere, (&c.shown, &[]), now);
         // Also unblocks a session thread stuck writing to a client that
         // stopped reading.
-        c.link.stream.shutdown();
+        c.link.hangup.shutdown();
         tracing::info!(window = w.get(), "client removed");
         true
     }

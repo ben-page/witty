@@ -1,70 +1,40 @@
-//! The router unit tests' shared fixture: a router that starts no
-//! terminals and stores nothing, for tests that drive the model and the
-//! status board directly.
+//! The router unit tests' shared fixtures: [`config`], a server that starts
+//! scripted terminals and stores nothing; [`RouterHarness`], which drives a
+//! router one turn at a time at a `now` the test chooses; and the terminal
+//! fakes the panic tests need.
 
 use std::collections::HashMap;
-use std::io::Read;
-use std::sync::Arc;
+use std::io::{self, Read};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, LazyLock};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use crossbeam_channel::{bounded, never, unbounded};
-use jetty_core::{SessionRecord, SessionStore, StatusThresholds, StoreError, TerminalId, WindowId};
+use crossbeam_channel::{Sender, bounded, never, unbounded};
+use jetty_core::{TerminalId, UnixSeconds, WindowId};
 use jetty_platform::{Listener, Stream, accept, connect_at, listen_at};
-use jetty_protocol::AttachTo;
+use jetty_protocol::{AttachTo, ClientMsg, ServerMsg};
+use jetty_pty::testing::{ScriptedSpawner, TerminalScript};
 use jetty_pty::{PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
 use jetty_term::TermState;
-use parking_lot::Mutex;
 use tempfile::TempDir;
 
-use super::Router;
-use crate::client::{ClientLink, Inbox, SharedStream, outbox};
+use super::{Moment, Router, RouterMsg, Wake};
+use crate::client::{ClientLink, Hangup, Inbox, Outgoing, SharedStream, outbox};
 use crate::damage::ClientDamage;
-use crate::{NoAgents, NoContext, QueueBudget, ServerConfig};
+use crate::{QueueBudget, ServerConfig};
 
 /// Bounds a unit test's own wait, so a hang fails instead of stalling.
 pub(crate) const LIVENESS: Duration = Duration::from_secs(20);
 
-struct NullStore;
-
-impl SessionStore for NullStore {
-    fn load(&self) -> Result<Vec<SessionRecord>, StoreError> {
-        Ok(Vec::new())
-    }
-    fn save(&self, _items: &[SessionRecord]) -> Result<(), StoreError> {
-        Ok(())
-    }
-}
-
-/// Starts nothing: these tests drive the model and the status board
-/// directly.
-struct NoSpawner;
-
-impl TerminalSpawner for NoSpawner {
-    fn spawn(
-        &self,
-        id: TerminalId,
-        _spec: SpawnSpec,
-        _sink: Arc<dyn TerminalSink>,
-    ) -> Result<Box<dyn TerminalIo>, PtyError> {
-        Err(PtyError::EmptyShell { id })
-    }
-}
-
-/// What was written to each terminal a [`RecordingSpawner`] started, in order.
-pub(super) type Written = Arc<Mutex<HashMap<TerminalId, Vec<u8>>>>;
-
 /// A terminal handle that counts its `kill`s and does nothing else; its
-/// `cwd` panics once while `cwd_panics` is armed, its `kill` panics
-/// (once counted) with `kill_panics`, and what it is written goes to
-/// `written` under its id, if set.
+/// `cwd` panics once while `cwd_panics` is armed, and its `kill` panics
+/// (once counted) with `kill_panics`.
 struct KillCounting {
     state: SharedTerm,
     kills: Arc<AtomicUsize>,
     cwd_panics: Option<Arc<AtomicBool>>,
     kill_panics: bool,
-    written: Option<(TerminalId, Written)>,
 }
 
 /// A [`KillCounting`] handle, and the count of its kills.
@@ -85,7 +55,6 @@ fn kill_counting_with(kill_panics: bool) -> (Box<dyn TerminalIo>, Arc<AtomicUsiz
         kills: Arc::clone(&kills),
         cwd_panics: None,
         kill_panics,
-        written: None,
     };
     (Box::new(io), kills)
 }
@@ -94,11 +63,7 @@ impl TerminalIo for KillCounting {
     fn shared(&self) -> &SharedTerm {
         &self.state
     }
-    fn write(&self, bytes: Vec<u8>) {
-        if let Some((id, written)) = &self.written {
-            written.lock().entry(*id).or_default().extend(bytes);
-        }
-    }
+    fn write(&self, _bytes: Vec<u8>) {}
     fn resize(&self, _cols: u16, _rows: u16) -> Result<(), PtyError> {
         Ok(())
     }
@@ -127,50 +92,16 @@ impl TerminalIo for KillCounting {
     }
 }
 
-/// A configuration that starts no terminals and stores nothing.
+/// A configuration that starts scripted terminals and stores nothing
+/// ([`ServerConfig::for_tests`]), with a short scrollback, no shell
+/// integration, a small selection limit and a one-second re-run wait.
 pub(crate) fn config() -> ServerConfig {
-    ServerConfig {
-        shell: vec!["sh".into()],
-        fallback_shells: Vec::new(),
-        scrollback: 10,
-        kitty_keyboard: true,
-        store: Box::new(NullStore),
-        layouts: Box::new(crate::NoLayouts),
-        spawner: Arc::new(NoSpawner),
-        queue_budget: QueueBudget::default(),
-        integration_dir: None,
-        shell_integration: false,
-        host_name: None,
-        intervals: crate::Intervals {
-            rerun_prompt: Duration::from_secs(1),
-            ..crate::Intervals::default()
-        },
-        exit_waits: crate::ExitWaits::default(),
-        selection_limit: 1024,
-        context: Box::new(NoContext),
-        status: StatusThresholds::default(),
-        agents: Arc::new(NoAgents),
-        agent_events: crate::AgentEvents::default(),
-        hook_socket: None,
-        helper: None,
-        latency_trace: false,
-        live: crossbeam_channel::never(),
-        helper_wanted: false,
-    }
-}
-
-/// Starts terminals that do nothing ([`KillCounting`] handles).
-pub(super) struct IdleSpawner;
-
-impl TerminalSpawner for IdleSpawner {
-    fn spawn(
-        &self,
-        _id: TerminalId,
-        _spec: SpawnSpec,
-        _sink: Arc<dyn TerminalSink>,
-    ) -> Result<Box<dyn TerminalIo>, PtyError> {
-        Ok(kill_counting().0)
-    }
+    let mut cfg = ServerConfig::for_tests();
+    cfg.scrollback = 10;
+    cfg.shell_integration = false;
+    cfg.selection_limit = 1024;
+    cfg.intervals.rerun_prompt = Duration::from_secs(1);
+    cfg
 }
 
 /// Starts [`KillCounting`] terminals whose `cwd` panics once after `cwd`
@@ -192,31 +123,6 @@ impl TerminalSpawner for CwdPanicSpawner {
             kills: Arc::new(AtomicUsize::new(0)),
             cwd_panics: Some(Arc::clone(&self.cwd)),
             kill_panics: false,
-            written: None,
-        }))
-    }
-}
-
-/// Starts [`KillCounting`] terminals that record what is written to them in
-/// `written`.
-#[derive(Default)]
-pub(super) struct RecordingSpawner {
-    pub(super) written: Written,
-}
-
-impl TerminalSpawner for RecordingSpawner {
-    fn spawn(
-        &self,
-        id: TerminalId,
-        _spec: SpawnSpec,
-        _sink: Arc<dyn TerminalSink>,
-    ) -> Result<Box<dyn TerminalIo>, PtyError> {
-        Ok(Box::new(KillCounting {
-            state: SharedTerm::new(TermState::new(10, 3, 0)),
-            kills: Arc::new(AtomicUsize::new(0)),
-            cwd_panics: None,
-            kill_panics: false,
-            written: Some((id, Arc::clone(&self.written))),
         }))
     }
 }
@@ -259,7 +165,7 @@ pub(super) fn link(w: WindowId, attach: AttachTo) -> (ClientLink, LinkGuard) {
         window: w,
         out,
         damage: Arc::new(ClientDamage::new(bounded(1).0)),
-        stream,
+        hangup: Hangup::Socket(stream),
         attach,
         launch: None,
         session_bus: None,
@@ -274,33 +180,56 @@ pub(super) fn link(w: WindowId, attach: AttachTo) -> (ClientLink, LinkGuard) {
     (link, guard)
 }
 
-pub(super) fn router() -> Router {
-    router_with(Arc::new(NoSpawner), crate::ExitWaits::default())
+/// A window's link with no connection: its session is a thread that ends at
+/// once, and what the router queues for the window stays in the returned
+/// inbox.
+pub(super) fn memory_link(
+    w: WindowId,
+    attach: AttachTo,
+    budget: QueueBudget,
+) -> (ClientLink, Inbox) {
+    let (out, inbox) = outbox(budget);
+    let link = ClientLink {
+        window: w,
+        out,
+        damage: Arc::new(ClientDamage::new(bounded(1).0)),
+        hangup: Hangup::Nothing,
+        attach,
+        launch: None,
+        session_bus: None,
+        session: thread::spawn(|| {}),
+    };
+    (link, inbox)
 }
 
-/// A router starting terminals with `spawner`, with the exit path's `waits`.
-pub(super) fn router_with(spawner: Arc<dyn TerminalSpawner>, waits: crate::ExitWaits) -> Router {
+/// A router of [`config`].
+pub(super) fn router() -> Router {
+    router_of(config())
+}
+
+/// A router of [`config`] starting terminals with `spawner`.
+pub(super) fn router_with(spawner: Arc<dyn TerminalSpawner>) -> Router {
     let mut cfg = config();
     cfg.spawner = spawner;
-    router_of(cfg, waits)
+    router_of(cfg)
 }
 
-/// A router of `cfg`, with the exit path's `waits`.
-pub(super) fn router_of(cfg: ServerConfig, waits: crate::ExitWaits) -> Router {
-    router_and_inbox(cfg, waits).0
+/// A router of `cfg`.
+pub(super) fn router_of(cfg: ServerConfig) -> Router {
+    router_and_inbox(cfg).0
 }
 
-/// A router of `cfg`, with the exit path's `waits`, and a sender into its
-/// inbox.
-pub(super) fn router_and_inbox(
-    mut cfg: ServerConfig,
-    waits: crate::ExitWaits,
-) -> (Router, crossbeam_channel::Sender<super::RouterMsg>) {
-    cfg.exit_waits = waits;
+/// A router of `cfg`, and a sender into its inbox.
+pub(super) fn router_and_inbox(cfg: ServerConfig) -> (Router, Sender<RouterMsg>) {
+    router_at(cfg, Moment::read())
+}
+
+/// A router of `cfg` started at `now`, and a sender into its inbox.
+fn router_at(cfg: ServerConfig, now: Moment) -> (Router, Sender<RouterMsg>) {
     let (tx, rx) = unbounded();
     let r = Router::new(
         cfg,
-        super::Moment::read(),
+        now,
         rx,
         tx.clone(),
         never(),
@@ -310,14 +239,133 @@ pub(super) fn router_and_inbox(
     (r, tx)
 }
 
-#[cfg(test)]
-mod tests {
-    use jetty_core::conformance::{Retention, session_store_conformance};
+/// The fixed instant [`RouterHarness::at`] counts from.
+static BASE: LazyLock<Instant> = LazyLock::new(Instant::now);
 
-    use super::NullStore;
+/// The wall clock at [`BASE`], in seconds since the Unix epoch.
+const BASE_UNIX: u64 = 1_800_000_000;
 
-    #[test]
-    fn the_null_store_meets_the_store_contract() {
-        session_store_conformance(|| NullStore, Retention::Discards);
+/// A router driven one turn per call, at a `now` the test chooses
+/// ([`at`](Self::at)), as `Router::run` drives it, without its wait and its
+/// panic containment. Its terminals are scripted ([`terminal`](Self::terminal))
+/// and its windows' links have no connection: what the router queues for a
+/// window is read back with [`sent`](Self::sent). Messages the terminals'
+/// sinks put in the router's inbox are not delivered; a test sends what it
+/// needs with [`msg`](Self::msg).
+pub(crate) struct RouterHarness {
+    /// The router, for tests that arrange or read its state.
+    pub(crate) r: Router,
+    /// When the next status and busy poll is due, kept as `Router::run`
+    /// keeps it: the poll runs in the first turn at or after it.
+    pub(crate) next_poll: Instant,
+    spawner: Arc<ScriptedSpawner>,
+    budget: QueueBudget,
+    inboxes: HashMap<WindowId, Inbox>,
+}
+
+impl RouterHarness {
+    /// A router of `cfg` started at `at(0)`. `cfg.spawner` is replaced by
+    /// the harness's own [`ScriptedSpawner`], so [`terminal`](Self::terminal)
+    /// reaches every terminal. A closed window's link has nothing to cut, so
+    /// no close watchdog is started.
+    pub(crate) fn new(mut cfg: ServerConfig) -> Self {
+        let spawner = ScriptedSpawner::new();
+        cfg.spawner = spawner.clone();
+        let budget = cfg.queue_budget;
+        let now = Self::at(0);
+        let next_poll = now.at + cfg.intervals.busy_poll;
+        let (mut r, _) = router_at(cfg, now);
+        r.spawn_watchdog = no_watchdog;
+        Self {
+            r,
+            next_poll,
+            spawner,
+            budget,
+            inboxes: HashMap::new(),
+        }
+    }
+
+    /// Window `w` completes its handshake asking for `to`: one turn at the
+    /// last turn's `now`.
+    pub(crate) fn attach(&mut self, w: u64, to: AttachTo) {
+        let w = WindowId::from(w);
+        let (link, inbox) = memory_link(w, to, self.budget);
+        self.inboxes.insert(w, inbox);
+        let now = self.r.now;
+        self.msg(RouterMsg::Attach(link), now);
+    }
+
+    /// Window `w` sends `msg`: one turn at `now`.
+    pub(crate) fn from(&mut self, w: u64, msg: ClientMsg, now: Moment) {
+        self.msg(RouterMsg::FromClient(WindowId::from(w), msg), now);
+    }
+
+    /// One turn handling `m` at `now`, then the timers.
+    pub(crate) fn msg(&mut self, m: RouterMsg, now: Moment) {
+        self.turn(Wake::Msg(m), now);
+    }
+
+    /// One turn with no message at `now`: the timers, and the poll if due.
+    pub(crate) fn tick(&mut self, now: Moment) {
+        self.turn(Wake::Timeout, now);
+    }
+
+    fn turn(&mut self, wake: Wake, now: Moment) {
+        let _ = self.r.turn(wake, now, &mut None, &mut self.next_poll);
+    }
+
+    /// What the router queued for window `w` since the last call, in the
+    /// order its session would write it: messages, the coalesced views,
+    /// lists and flags where their slot was queued, the last message of a
+    /// close, and the `Synced` of a `Sync`. Changes to the shown terminals
+    /// and query answers are not messages the router wrote; they are left
+    /// out. Empty for a window the harness did not attach.
+    pub(crate) fn sent(&mut self, w: u64) -> Vec<ServerMsg> {
+        let mut got = Vec::new();
+        let Some(inbox) = self.inboxes.get(&WindowId::from(w)) else {
+            return got;
+        };
+        while let Ok(o) = inbox.rx.try_recv() {
+            match o {
+                Outgoing::Msg(m) => {
+                    inbox.latest.uncount(&m);
+                    got.push(m);
+                }
+                Outgoing::Latest => inbox.latest.take_into(&mut got),
+                Outgoing::Close(m) => got.push(m),
+                Outgoing::Sync(id) => {
+                    let m = ServerMsg::Synced { id };
+                    inbox.latest.uncount(&m);
+                    got.push(m);
+                }
+                Outgoing::Query(q) => inbox.latest.uncount_query(&q),
+                Outgoing::Show(_) => {}
+            }
+        }
+        got
+    }
+
+    /// The script of terminal `t`, which the router started.
+    pub(crate) fn terminal(&self, t: TerminalId) -> TerminalScript {
+        self.spawner
+            .terminal(t)
+            .expect("the harness's spawner started that terminal")
+    }
+
+    /// The `Moment` `ms` milliseconds after a fixed start, on both clocks:
+    /// every harness's first turn runs at `at(0)`.
+    pub(crate) fn at(ms: u64) -> Moment {
+        Moment {
+            at: *BASE + Duration::from_millis(ms),
+            unix: UnixSeconds(BASE_UNIX + ms / 1000),
+        }
     }
 }
+
+/// Starts no close watchdog: a harness link has no connection to cut.
+#[allow(clippy::unnecessary_wraps)] // the `SpawnThread` seam's signature
+fn no_watchdog(_name: String, _f: Box<dyn FnOnce() + Send>) -> io::Result<()> {
+    Ok(())
+}
+
+mod tests;

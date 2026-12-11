@@ -12,7 +12,7 @@ use jetty_persist::JsonSessionStore;
 use jetty_platform::{listen_at, runtime_dir_in, socket_path_in};
 use jetty_protocol::{ClientMsg, TerminalId, WireText};
 use jetty_pty::PtySpawner;
-use jetty_server::{QueueBudget, ServerConfig, run};
+use jetty_server::{ServerConfig, run};
 use jetty_server_app::{Composition, Services, compose};
 
 use crate::{Args, Idle, ThreadStat, Workload, deltas, print_threads, snapshot_threads};
@@ -48,31 +48,14 @@ pub fn on_off(b: bool) -> &'static str {
 /// agent host, no shell integration and no tray helper: the lean composition
 /// ([`services`] adds the server's).
 fn server_config(cmd: String, scrollback: usize, state: &Path) -> ServerConfig {
-    ServerConfig {
-        shell: vec!["sh".into(), "-c".into(), cmd],
-        fallback_shells: Vec::new(),
-        scrollback,
-        kitty_keyboard: true,
-        store: Box::new(JsonSessionStore::new(state)),
-        layouts: Box::new(jetty_server::NoLayouts),
-        spawner: Arc::new(PtySpawner),
-        queue_budget: QueueBudget::default(),
-        integration_dir: None,
-        shell_integration: false,
-        host_name: None,
-        intervals: jetty_server::Intervals::default(),
-        exit_waits: jetty_server::ExitWaits::default(),
-        selection_limit: jetty_server::MAX_SELECTION_BYTES,
-        context: Box::new(jetty_server::NoContext),
-        status: jetty_core::StatusThresholds::default(),
-        agents: Arc::new(jetty_server::NoAgents),
-        agent_events: jetty_server::AgentEvents::default(),
-        hook_socket: None,
-        helper: None,
-        latency_trace: false,
-        live: crossbeam_channel::never(),
-        helper_wanted: false,
-    }
+    let mut cfg = ServerConfig::new(
+        Box::new(JsonSessionStore::new(state)),
+        Arc::new(PtySpawner),
+        vec!["sh".into(), "-c".into(), cmd],
+    );
+    cfg.scrollback = scrollback;
+    cfg.shell_integration = false;
+    cfg
 }
 
 /// Gives `cfg` the server's services, composed by `jetty_server_app::compose`

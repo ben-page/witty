@@ -1,26 +1,21 @@
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use jetty_core::{Launch, TerminalId as CoreId, UnixSeconds};
+use jetty_core::{Launch, TerminalId as CoreId};
 use jetty_protocol::{AttachTo, ClientMsg, MouseKind};
-use jetty_term::EventBatch;
 
 use super::*;
 use crate::Intervals;
-use crate::router::test_support::{self, LinkGuard, RecordingSpawner, Written};
+use crate::router::test_support::{self, LIVENESS, RouterHarness};
 use crate::router::workspaces::PendingWhat;
 use crate::router::{Moment, RouterMsg, Wake};
 
 /// Window 1 shows a terminal with mouse reporting on (SGR encoding);
 /// window 2 shows another workspace.
 struct Fixture {
-    r: Router,
-    written: Written,
+    h: RouterHarness,
     term: CoreId,
-    poll: Instant,
     /// The turns' clock: every turn runs at this `Moment`, until a test moves it.
     now: Moment,
-    _guards: [LinkGuard; 2],
 }
 
 fn w(n: u64) -> WindowId {
@@ -43,37 +38,26 @@ impl Fixture {
     }
 
     fn with(modes: &[u8], intervals: Intervals) -> Self {
-        let spawner = Arc::new(RecordingSpawner::default());
-        let written = Arc::clone(&spawner.written);
         let mut cfg = test_support::config();
-        cfg.spawner = spawner;
         cfg.intervals = intervals;
-        let mut r = test_support::router_of(cfg, crate::ExitWaits::default());
-        let (l1, g1) = test_support::link(w(1), AttachTo::Default);
-        let (l2, g2) = test_support::link(
-            w(2),
+        let mut h = RouterHarness::new(cfg);
+        h.attach(1, AttachTo::Default);
+        h.attach(
+            2,
             AttachTo::NewWorkspace {
                 cwd_from: None,
                 name: None,
             },
         );
-        r.attach(l1);
-        r.attach(l2);
-        let now = r.now;
-        let term = r.clients[&w(1)]
+        let now = h.r.now;
+        // The status and busy polls stay out of these turns.
+        h.next_poll = now.at + LIVENESS;
+        let term = h.r.clients[&w(1)]
             .terms
             .first()
             .copied()
             .expect("window 1's terminal");
-        let f = Self {
-            r,
-            written,
-            term,
-            // The status and busy polls stay out of these turns.
-            poll: Instant::now() + test_support::LIVENESS,
-            now,
-            _guards: [g1, g2],
-        };
+        let f = Self { h, term, now };
         f.feed(modes);
         f
     }
@@ -84,14 +68,20 @@ impl Fixture {
 
     /// One loop turn of `wake` at `now`.
     fn turn_of(&mut self, wake: Wake, now: Moment) {
-        self.r.turn(wake, now, &mut None, &mut self.poll);
+        match wake {
+            Wake::Msg(m) => self.h.msg(m, now),
+            Wake::Timeout => self.h.tick(now),
+            Wake::Shutdown | Wake::Live(_) | Wake::LiveGone | Wake::ShutdownGone => {
+                unreachable!("these tests turn on messages and timers only")
+            }
+        }
     }
 
     /// The fixture's clock `ahead` later.
     fn later(&self, ahead: Duration) -> Moment {
         Moment {
             at: self.now.at + ahead,
-            unix: UnixSeconds(self.now.unix.0 + ahead.as_secs()),
+            unix: jetty_core::UnixSeconds(self.now.unix.0 + ahead.as_secs()),
         }
     }
 
@@ -115,11 +105,9 @@ impl Fixture {
         self.from(window, ClientMsg::Mouse { term, event });
     }
 
-    /// Feeds `modes` to the terminal, as its program would print them.
+    /// The terminal's program prints `modes`.
     fn feed(&self, modes: &[u8]) {
-        self.r.terms[&self.term]
-            .shared()
-            .with(|s| s.feed(modes, Instant::now(), &mut EventBatch::new()));
+        self.h.terminal(self.term).output(modes);
     }
 
     /// Window 1 switches to a new workspace.
@@ -135,14 +123,14 @@ impl Fixture {
             },
         );
         assert!(
-            !self.r.clients[&w(1)].terms.contains(&self.term),
+            !self.h.r.clients[&w(1)].terms.contains(&self.term),
             "no switch"
         );
     }
 
     /// What the terminal was written since the last call, as text.
     fn take_written(&self) -> String {
-        let bytes = self.written.lock().remove(&self.term).unwrap_or_default();
+        let bytes = self.h.terminal(self.term).take_written();
         String::from_utf8_lossy(&bytes).into_owned()
     }
 
@@ -152,15 +140,16 @@ impl Fixture {
         self.from(1, ClientMsg::DropTabOutside { tab });
         self.from(2, ClientMsg::ClaimDroppedTab { tab, index: None });
         assert!(
-            self.r.clients[&w(2)].terms.contains(&self.term),
+            self.h.r.clients[&w(2)].terms.contains(&self.term),
             "the tab did not move to window 2"
         );
     }
 
     /// Window 1's tab with the terminal (its first).
     fn tab(&self) -> jetty_protocol::TabId {
-        let ws = self.r.clients[&w(1)].workspace;
-        self.r
+        let ws = self.h.r.clients[&w(1)].workspace;
+        self.h
+            .r
             .model
             .workspace(ws)
             .and_then(|wk| wk.tabs.first())
@@ -188,7 +177,7 @@ fn a_held_press_is_released_when_its_tab_moves_to_another_window() {
     f.move_tab_to_window_2();
 
     assert_eq!(f.take_written(), RELEASE);
-    assert!(f.r.held_presses.is_empty(), "the press is still held");
+    assert!(f.h.r.held_presses.is_empty(), "the press is still held");
 }
 
 /// The drop is unclaimed, so the tab opens in a new window when the
@@ -202,12 +191,12 @@ fn a_held_press_is_released_when_its_tab_is_dragged_into_a_new_window() {
     f.from(1, ClientMsg::DropTabOutside { tab });
     assert_eq!(f.take_written(), "", "released before the tab moved");
 
-    let due = f.later(f.r.intervals.drop_claim);
+    let due = f.later(f.h.r.intervals.drop_claim);
     f.turn_of(Wake::Timeout, due);
 
-    assert!(!f.r.clients[&w(1)].terms.contains(&f.term), "no move");
+    assert!(!f.h.r.clients[&w(1)].terms.contains(&f.term), "no move");
     assert_eq!(f.take_written(), RELEASE);
-    assert!(f.r.held_presses.is_empty(), "the press is still held");
+    assert!(f.h.r.held_presses.is_empty(), "the press is still held");
 }
 
 #[test]
@@ -218,7 +207,7 @@ fn a_held_press_is_released_when_its_window_switches_workspace() {
     f.switch_window_1();
 
     assert_eq!(f.take_written(), RELEASE);
-    assert!(f.r.held_presses.is_empty(), "the press is still held");
+    assert!(f.h.r.held_presses.is_empty(), "the press is still held");
 }
 
 #[test]
@@ -229,7 +218,7 @@ fn a_held_press_is_released_when_its_windows_connection_drops() {
     f.turn(RouterMsg::ClientGone(w(1)));
 
     assert_eq!(f.take_written(), RELEASE);
-    assert!(f.r.held_presses.is_empty(), "the press is still held");
+    assert!(f.h.r.held_presses.is_empty(), "the press is still held");
 }
 
 #[test]
@@ -250,7 +239,7 @@ fn a_released_press_is_not_released_again_when_its_tab_moves() {
 fn without_mouse_reporting_a_press_is_not_held() {
     let mut f = Fixture::with_modes(b"");
     f.mouse(MouseKind::Press, 1, 1);
-    assert!(f.r.held_presses.is_empty(), "an unreported press is held");
+    assert!(f.h.r.held_presses.is_empty(), "an unreported press is held");
     f.feed(b"\x1b[?1000h\x1b[?1006h");
 
     f.move_tab_to_window_2();
@@ -268,7 +257,7 @@ fn a_held_press_whose_terminal_exits_is_dropped_unwritten() {
 
     f.turn(RouterMsg::TermExited(f.term, Some(0)));
 
-    assert!(f.r.held_presses.is_empty(), "the press is still held");
+    assert!(f.h.r.held_presses.is_empty(), "the press is still held");
 }
 
 /// A terminal stopped after a panic is being killed: its lost press is
@@ -277,12 +266,12 @@ fn a_held_press_whose_terminal_exits_is_dropped_unwritten() {
 fn a_held_press_on_a_stopped_terminal_is_dropped_unwritten() {
     let mut f = Fixture::new();
     f.hold();
-    f.r.stopped.insert(f.term);
+    f.h.r.stopped.insert(f.term);
 
     f.move_tab_to_window_2();
 
     assert_eq!(f.take_written(), "", "a stopped terminal was written");
-    assert!(f.r.held_presses.is_empty(), "the press is still held");
+    assert!(f.h.r.held_presses.is_empty(), "the press is still held");
 }
 
 /// A stale release or move from a window that cannot reach the terminal
@@ -298,7 +287,7 @@ fn mouse_input_from_a_window_without_reach_leaves_a_held_press_alone() {
     f.mouse_from(2, MouseKind::Move, 7, 0);
 
     assert_eq!(f.take_written(), "", "window 2 reached the terminal");
-    assert!(!f.r.held_presses.is_empty(), "window 2 ended the press");
+    assert!(!f.h.r.held_presses.is_empty(), "window 2 ended the press");
     f.switch_window_1();
     assert_eq!(f.take_written(), RELEASE);
 }
@@ -331,7 +320,7 @@ fn a_dropped_tab_is_claimable_until_its_deadline_at_the_turns_now() {
         Intervals::default().drop_claim.saturating_sub(ms(1)),
     );
     assert!(
-        f.r.clients[&w(2)].terms.contains(&f.term),
+        f.h.r.clients[&w(2)].terms.contains(&f.term),
         "a claim one millisecond before the deadline did not take the tab"
     );
 
@@ -341,7 +330,7 @@ fn a_dropped_tab_is_claimable_until_its_deadline_at_the_turns_now() {
     f.from(1, ClientMsg::DropTabOutside { tab });
     claim(&mut f, tab, Intervals::default().drop_claim);
     assert!(
-        !f.r.clients[&w(2)].terms.contains(&f.term),
+        !f.h.r.clients[&w(2)].terms.contains(&f.term),
         "a claim at the deadline took the tab"
     );
 
@@ -349,13 +338,13 @@ fn a_dropped_tab_is_claimable_until_its_deadline_at_the_turns_now() {
     f.from(1, ClientMsg::NewTab { cwd_from: None });
     let tab = f.tab();
     f.from(1, ClientMsg::DropTabOutside { tab });
-    let windows_before = f.r.model.workspaces().count();
-    let due = f.later(f.r.intervals.drop_claim);
+    let windows_before = f.h.r.model.workspaces().count();
+    let due = f.later(f.h.r.intervals.drop_claim);
     f.turn_of(Wake::Timeout, due);
-    assert!(f.r.pending_drop.is_none(), "the drop is still pending");
-    assert!(!f.r.clients[&w(1)].terms.contains(&f.term), "no move");
+    assert!(f.h.r.pending_drop.is_none(), "the drop is still pending");
+    assert!(!f.h.r.clients[&w(1)].terms.contains(&f.term), "no move");
     assert_eq!(
-        f.r.model.workspaces().count(),
+        f.h.r.model.workspaces().count(),
         windows_before + 1,
         "the tab did not open a new workspace"
     );
@@ -379,7 +368,7 @@ fn claimed_after(drop_claim: Duration, after: Duration) -> bool {
         )),
         now,
     );
-    f.r.clients[&w(2)].terms.contains(&f.term)
+    f.h.r.clients[&w(2)].terms.contains(&f.term)
 }
 
 /// With no time to claim in, the deadline is the drop's own `now`: a claim in that same turn is at the deadline,
@@ -408,53 +397,56 @@ fn a_drop_claim_of_an_hour_holds_the_tab_for_the_hour() {
 fn a_turn_uses_its_own_now_for_every_timer() {
     let ms = Duration::from_millis;
     let mut f = Fixture::new();
-    f.poll = f.now.at + Duration::from_hours(24);
+    f.h.next_poll = f.now.at + Duration::from_hours(24);
     f.from(1, ClientMsg::NewTab { cwd_from: None });
     let tab = f.tab();
     f.from(1, ClientMsg::DropTabOutside { tab });
-    let ws = f.r.clients[&w(1)].workspace;
-    f.r.request_tab(
+    let ws = f.h.r.clients[&w(1)].workspace;
+    f.h.r.request_tab(
         w(1),
         ws,
         Some("/somewhere".into()),
         PendingWhat::Launch(Launch::default()),
         None,
     );
-    f.r.type_at_first_prompt(f.term, "ls".into());
-    assert!(f.r.pending_drop.is_some(), "the drop");
-    assert_eq!(f.r.pending_tabs.len(), 1, "the placement");
-    assert!(f.r.pending_input.contains_key(&f.term), "the re-run");
-    let rerun_wait = f.r.intervals.rerun_prompt;
+    f.h.r.type_at_first_prompt(f.term, "ls".into());
+    assert!(f.h.r.pending_drop.is_some(), "the drop");
+    assert_eq!(f.h.r.pending_tabs.len(), 1, "the placement");
+    assert!(f.h.r.pending_input.contains_key(&f.term), "the re-run");
+    let rerun_wait = f.h.r.intervals.rerun_prompt;
     assert!(
-        rerun_wait > f.r.intervals.drop_claim && rerun_wait > f.r.intervals.placement_wait,
+        rerun_wait > f.h.r.intervals.drop_claim && rerun_wait > f.h.r.intervals.placement_wait,
         "the re-run is the last to come due"
     );
 
     // Just short of every deadline: nothing is due.
-    let early = f.later(f.r.intervals.placement_wait.saturating_sub(ms(1)));
+    let early = f.later(f.h.r.intervals.placement_wait.saturating_sub(ms(1)));
     f.turn_of(Wake::Timeout, early);
-    assert!(f.r.pending_drop.is_some(), "the drop fired early");
-    assert_eq!(f.r.pending_tabs.len(), 1, "the placement fired early");
+    assert!(f.h.r.pending_drop.is_some(), "the drop fired early");
+    assert_eq!(f.h.r.pending_tabs.len(), 1, "the placement fired early");
     assert!(
-        f.r.pending_input.contains_key(&f.term),
+        f.h.r.pending_input.contains_key(&f.term),
         "the re-run fired early"
     );
 
     // One turn, one `now`: all three are due.
     let due = f.later(rerun_wait);
     f.turn_of(Wake::Timeout, due);
-    assert!(f.r.pending_drop.is_none(), "the drop is still pending");
+    assert!(f.h.r.pending_drop.is_none(), "the drop is still pending");
     assert!(
-        f.r.pending_tabs.is_empty(),
+        f.h.r.pending_tabs.is_empty(),
         "the placement is still pending"
     );
-    assert!(f.r.pending_input.is_empty(), "the re-run is still pending");
-    let (tabs, terms) = (f.r.model.workspaces().count(), f.r.terms.len());
+    assert!(
+        f.h.r.pending_input.is_empty(),
+        "the re-run is still pending"
+    );
+    let (tabs, terms) = (f.h.r.model.workspaces().count(), f.h.r.terms.len());
 
     // Adversarial: a turn before the previous turn's `now` fires nothing
     // early (a placement queued at the later `now` is not yet due) and
     // nothing twice (the settled three stay settled).
-    f.r.request_tab(
+    f.h.r.request_tab(
         w(1),
         ws,
         Some("/elsewhere".into()),
@@ -463,12 +455,12 @@ fn a_turn_uses_its_own_now_for_every_timer() {
     );
     let before = f.later(ms(10));
     f.turn_of(Wake::Timeout, before);
-    assert_eq!(f.r.pending_tabs.len(), 1, "a backward turn fired a timer");
+    assert_eq!(f.h.r.pending_tabs.len(), 1, "a backward turn fired a timer");
     assert_eq!(
-        (f.r.model.workspaces().count(), f.r.terms.len()),
+        (f.h.r.model.workspaces().count(), f.h.r.terms.len()),
         (tabs, terms)
     );
-    let due_again = f.later(rerun_wait + f.r.intervals.placement_wait);
+    let due_again = f.later(rerun_wait + f.h.r.intervals.placement_wait);
     f.turn_of(Wake::Timeout, due_again);
-    assert!(f.r.pending_tabs.is_empty(), "the placement never fired");
+    assert!(f.h.r.pending_tabs.is_empty(), "the placement never fired");
 }

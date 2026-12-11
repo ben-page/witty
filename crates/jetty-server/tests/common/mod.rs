@@ -14,10 +14,8 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded, never, unbounded};
-use jetty_core::{
-    LayoutStore, SavedLayout, SessionRecord, SessionStore, StatusThresholds, StoreError,
-};
+use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded, unbounded};
+use jetty_core::{LayoutStore, SavedLayout, SessionRecord, SessionStore, StoreError};
 use jetty_persist::{JsonLayoutStore, JsonSessionStore};
 use jetty_platform::{
     Stream, connect_at, listen_at, runtime_dir_in, set_read_timeout, shutdown_stream,
@@ -32,8 +30,8 @@ use jetty_protocol::{
 };
 use jetty_pty::{PtyError, PtySpawner, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
 use jetty_server::{
-    AgentEvents, ExitWaits, HelperExit, HelperLauncher, Intervals, LiveSettings, NoAgents,
-    NoContext, QueueBudget, ServerConfig, ServerError, run_with_shutdown,
+    ExitWaits, HelperExit, HelperLauncher, LiveSettings, ServerConfig, ServerError,
+    run_with_shutdown,
 };
 use tempfile::TempDir;
 
@@ -200,31 +198,14 @@ impl TestServer {
         let dir = runtime_dir_in(runtime.path()).expect("runtime_dir_in");
         let sock = socket_path_in(&dir);
         let listener = listen_at(&sock).expect("listen_at");
-        let mut cfg = ServerConfig {
-            shell: vec!["/bin/sh".into()],
-            fallback_shells: Vec::new(),
-            scrollback: 1000,
-            kitty_keyboard: true,
-            store: Box::new(JsonSessionStore::new(state)),
-            layouts: Box::new(JsonLayoutStore::new(state)),
-            spawner: Arc::new(PtySpawner),
-            queue_budget: QueueBudget::default(),
-            integration_dir: None,
-            shell_integration: true,
-            host_name: None,
-            intervals: Intervals::default(),
-            exit_waits: waits,
-            selection_limit: jetty_server::MAX_SELECTION_BYTES,
-            context: Box::new(NoContext),
-            status: StatusThresholds::default(),
-            agents: Arc::new(NoAgents),
-            agent_events: AgentEvents::default(),
-            hook_socket: None,
-            helper: None,
-            latency_trace: false,
-            live: never(),
-            helper_wanted: false,
-        };
+        let mut cfg = ServerConfig::new(
+            Box::new(JsonSessionStore::new(state)),
+            Arc::new(PtySpawner),
+            vec!["/bin/sh".into()],
+        );
+        cfg.scrollback = 1000;
+        cfg.layouts = Box::new(JsonLayoutStore::new(state));
+        cfg.exit_waits = waits;
         tweak(&mut cfg);
         let (tx, done) = unbounded();
         thread::Builder::new()

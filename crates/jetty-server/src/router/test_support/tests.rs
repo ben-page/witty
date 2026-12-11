@@ -1,0 +1,119 @@
+//! The harness's own tests: a router driven at a fake `now`, with scripted
+//! terminals.
+
+use jetty_core::{Status, TerminalId, WindowId};
+use jetty_protocol::{AttachTo, ClientMsg, ServerMsg, StatusView, TerminalView};
+
+use super::{RouterHarness, memory_link, router_of};
+use crate::ServerConfig;
+
+/// Window 1 with two tabs, the second active: returns the harness and the
+/// first tab's terminal, which no window shows. What the window was sent so
+/// far is taken.
+fn two_tabs() -> (RouterHarness, TerminalId) {
+    let mut h = RouterHarness::new(ServerConfig::for_tests());
+    h.attach(1, AttachTo::Default);
+    let first = h.r.clients[&WindowId::from(1)].terms[0];
+    h.from(
+        1,
+        ClientMsg::NewTab { cwd_from: None },
+        RouterHarness::at(0),
+    );
+    assert!(
+        !h.r.clients[&WindowId::from(1)].visible.contains(&first),
+        "the first tab is still visible"
+    );
+    let _ = h.sent(1);
+    (h, first)
+}
+
+/// The busy poll's interval, in milliseconds.
+fn poll_ms(h: &RouterHarness) -> u64 {
+    u64::try_from(h.r.intervals.busy_poll.as_millis()).expect("a poll interval in range")
+}
+
+/// `t`'s status in the last workspace view among `sent`, if one was sent.
+fn status_in(sent: &[ServerMsg], t: TerminalId) -> Option<StatusView> {
+    sent.iter()
+        .rev()
+        .find_map(|m| match m {
+            ServerMsg::Workspace(v) => Some(v),
+            _ => None,
+        })
+        .and_then(|v| {
+            v.terminals
+                .iter()
+                .find(|tv: &&TerminalView| tv.id == jetty_protocol::TerminalId::from(t.get()))
+                .map(|tv| tv.status)
+        })
+}
+
+/// The roadmap's first "Done when": output scripted into a hidden terminal
+/// becomes New output at the poll, judged at the turn's fake `now`. No turn
+/// sleeps or reads the clock.
+#[test]
+fn a_router_turns_scripted_output_into_new_output_at_a_fake_now() {
+    let (mut h, hidden) = two_tabs();
+    let poll = poll_ms(&h);
+
+    h.terminal(hidden).output(b"hello\r\n");
+
+    h.tick(RouterHarness::at(poll - 1));
+    assert_eq!(h.sent(1), [], "sent before the poll was due");
+
+    h.tick(RouterHarness::at(poll));
+    assert_eq!(
+        status_in(&h.sent(1), hidden),
+        Some(StatusView::NewOutput),
+        "the poll did not send a view with the hidden terminal's New output"
+    );
+}
+
+/// #342's suspected order: output arrives, Clear all is pressed before the
+/// poll has sampled it, then the poll runs. Clear all should hold; today it
+/// does not: `MarkAllSeen` clears only what the status board has seen, and the
+/// poll then samples the earlier output as new.
+#[test]
+#[ignore = "#342: a poll after Clear all turns output from before it into New output"]
+fn marking_all_seen_then_a_poll_keeps_them_seen() {
+    let (mut h, hidden) = two_tabs();
+    let poll = poll_ms(&h);
+
+    h.terminal(hidden).output(b"hello\r\n");
+    h.from(1, ClientMsg::MarkAllSeen, RouterHarness::at(1));
+    h.tick(RouterHarness::at(poll));
+
+    assert_ne!(
+        h.r.status.status(hidden),
+        Status::NewOutput,
+        "output from before Clear all came back as New output at the poll"
+    );
+    assert_ne!(
+        status_in(&h.sent(1), hidden),
+        Some(StatusView::NewOutput),
+        "a view sent after Clear all shows New output"
+    );
+}
+
+/// `ServerConfig::for_tests` starts no process: a window's terminal is a
+/// scripted one, whose shell pid is above any pid Linux gives (2^22).
+#[test]
+fn for_tests_starts_no_process() {
+    let mut r = router_of(ServerConfig::for_tests());
+    let w = WindowId::from(1);
+    let (link, _inbox) = memory_link(w, AttachTo::Default, crate::QueueBudget::default());
+
+    r.attach(link);
+
+    let t = r.clients[&w].terms[0];
+    let io = &r.terms[&t];
+    assert!(
+        io.shell_pid() > 1 << 22,
+        "pid {} could be a real process",
+        io.shell_pid()
+    );
+    assert!(
+        io.foreground_is_shell(),
+        "a scripted shell owns its terminal"
+    );
+}

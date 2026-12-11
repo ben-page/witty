@@ -220,7 +220,7 @@ impl Router {
     pub(super) fn close_link_with(&mut self, w: WindowId, link: ClientLink, last: ServerMsg) {
         let ClientLink {
             out,
-            stream,
+            hangup,
             session,
             ..
         } = link;
@@ -228,7 +228,7 @@ impl Router {
         // A client that stopped reading would keep its session stuck in the
         // write: cut the connection after a grace period, or at once with no
         // watchdog, so the router's wait for the session stays bounded.
-        let watched = stream.clone();
+        let watched = hangup.clone();
         let grace = self.intervals.close_grace;
         let spawned = (self.spawn_watchdog)(
             format!("jetty-close-{}", w.get()),
@@ -239,7 +239,7 @@ impl Router {
         );
         if let Err(e) = spawned {
             tracing::warn!(error = %e, "could not start close watchdog; cutting the connection now");
-            stream.shutdown();
+            hangup.shutdown();
         }
         self.closing.retain(|h| !h.is_finished());
         self.closing.push(session);
@@ -261,11 +261,12 @@ mod tests {
     use crate::router::test_support::{self, LIVENESS, link};
     use crate::router::{Moment, Turn, Wake};
 
-    fn waits(no_client: Duration) -> crate::ExitWaits {
-        crate::ExitWaits {
-            no_client,
-            ..crate::ExitWaits::default()
-        }
+    /// A router of `test_support::config()` that waits `no_client` for a
+    /// first client.
+    fn router_waiting(no_client: Duration) -> Router {
+        let mut cfg = test_support::config();
+        cfg.exit_waits.no_client = no_client;
+        test_support::router_of(cfg)
     }
 
     fn turn(r: &mut Router) -> Turn {
@@ -277,8 +278,7 @@ mod tests {
     /// ends, and it exits.
     #[test]
     fn a_router_no_client_reached_exits_once_its_wait_is_over() {
-        let r =
-            test_support::router_with(Arc::new(test_support::IdleSpawner), waits(Duration::ZERO));
+        let r = router_waiting(Duration::ZERO);
         let (tx, rx) = bounded(1);
         thread::spawn(move || {
             let mut r = r;
@@ -293,8 +293,7 @@ mod tests {
     /// Before its wait is over, a router no client reached keeps waiting.
     #[test]
     fn a_router_waits_for_its_first_client_until_its_wait_is_over() {
-        let mut r =
-            test_support::router_with(Arc::new(test_support::IdleSpawner), waits(LIVENESS * 30));
+        let mut r = router_waiting(LIVENESS * 30);
         assert!(matches!(turn(&mut r), Turn::Continue));
     }
 
@@ -302,8 +301,7 @@ mod tests {
     /// leaves behind, though the wait for a first client is long over.
     #[test]
     fn a_client_that_came_keeps_the_server_after_the_wait() {
-        let mut r =
-            test_support::router_with(Arc::new(test_support::IdleSpawner), waits(Duration::ZERO));
+        let mut r = router_waiting(Duration::ZERO);
         let w = WindowId::from(1);
         let (link, _guard) = link(w, AttachTo::Default);
         r.attach(link);
@@ -328,8 +326,7 @@ mod tests {
     /// client counted (the model alone holds one here).
     #[test]
     fn terminals_keep_the_server_after_the_wait() {
-        let mut r =
-            test_support::router_with(Arc::new(test_support::IdleSpawner), waits(Duration::ZERO));
+        let mut r = router_waiting(Duration::ZERO);
         let _ = r.model.attach_window(WindowId::from(1)).expect("attach");
         assert!(!r.had_client);
         assert!(matches!(turn(&mut r), Turn::Continue));
@@ -364,11 +361,8 @@ mod tests {
             entered: entered_tx,
             released,
         });
-        let waits = crate::ExitWaits {
-            store: LIVENESS * 30,
-            ..crate::ExitWaits::default()
-        };
-        let mut r = test_support::router_of(cfg, waits);
+        cfg.exit_waits.store = LIVENESS * 30;
+        let mut r = test_support::router_of(cfg);
         let dir = tempfile::tempdir().expect("dir");
         let path = dir.path().join("s.sock");
         let listener = jetty_platform::listen_at(&path).expect("listen");
@@ -429,10 +423,7 @@ mod tests {
     #[test]
     fn quit_all_stops_listening_before_it_closes_any_window() {
         for from_empty in [false, true] {
-            let mut r = test_support::router_with(
-                Arc::new(test_support::IdleSpawner),
-                crate::ExitWaits::default(),
-            );
+            let mut r = test_support::router();
             r.spawn_watchdog = note_listening;
             let dir = tempfile::tempdir().expect("dir");
             let path = dir.path().join("s.sock");
@@ -485,8 +476,7 @@ mod tests {
     #[test]
     fn a_panic_after_the_exit_decision_still_kills_every_terminal() {
         // No client comes and the model holds nothing: the first turn exits.
-        let mut r =
-            test_support::router_with(Arc::new(test_support::IdleSpawner), waits(Duration::ZERO));
+        let mut r = router_waiting(Duration::ZERO);
         let mut kills = Vec::new();
         for t in 1..=2 {
             let (io, k) = test_support::kill_panicking();
@@ -525,11 +515,9 @@ mod tests {
     /// on once its wait is over.
     #[test]
     fn a_busy_inbox_does_not_hold_the_exit_past_its_wait() {
-        let waits = crate::ExitWaits {
-            handshake: Duration::ZERO,
-            ..crate::ExitWaits::default()
-        };
-        let (mut r, inbox) = test_support::router_and_inbox(test_support::config(), waits);
+        let mut cfg = test_support::config();
+        cfg.exit_waits.handshake = Duration::ZERO;
+        let (mut r, inbox) = test_support::router_and_inbox(cfg);
         let dir = tempfile::tempdir().expect("dir");
         let path = dir.path().join("s.sock");
         r.listening = Some(

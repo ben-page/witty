@@ -1881,6 +1881,7 @@ dependencies = [
  "jetty-platform",
  "jetty-protocol",
  "jetty-pty",
+ "jetty-server",
  "jetty-term",
  "parking_lot",
  "tempfile",

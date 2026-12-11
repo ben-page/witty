@@ -40,6 +40,8 @@ mod persist;
 mod query;
 mod router;
 mod session;
+#[cfg(feature = "testing")]
+mod testing;
 mod view;
 
 use std::sync::Arc;
@@ -140,6 +142,50 @@ pub struct ServerConfig {
     pub live: Receiver<LiveSettings>,
     /// What `LiveSettings::helper_wanted` is at start, so a reload that leaves it on is not a change.
     pub helper_wanted: bool,
+}
+
+/// Scrollback lines kept per terminal when nothing sets it: `config.toml`'s default `scrollback_lines`.
+const DEFAULT_SCROLLBACK: usize = 10_000;
+
+impl ServerConfig {
+    /// A server that keeps Recently closed in `store`, starts terminals with
+    /// `spawner` and runs `shell` in each. Every other field has its
+    /// production default (`config.toml`'s defaults where a setting feeds it);
+    /// the composition root, a tool or a test sets the fields it needs: no
+    /// fallback shells, no saved layouts, no shell integration scripts, no
+    /// host name, no context, no agents, no tray helper and no reloads.
+    #[must_use]
+    pub fn new(
+        store: Box<dyn SessionStore>,
+        spawner: Arc<dyn TerminalSpawner>,
+        shell: Vec<String>,
+    ) -> Self {
+        Self {
+            shell,
+            fallback_shells: Vec::new(),
+            scrollback: DEFAULT_SCROLLBACK,
+            kitty_keyboard: true,
+            store,
+            layouts: Box::new(NoLayouts),
+            spawner,
+            queue_budget: QueueBudget::default(),
+            integration_dir: None,
+            shell_integration: true,
+            host_name: None,
+            intervals: Intervals::default(),
+            exit_waits: ExitWaits::default(),
+            selection_limit: MAX_SELECTION_BYTES,
+            context: Box::new(NoContext),
+            status: StatusThresholds::default(),
+            agents: Arc::new(NoAgents),
+            agent_events: AgentEvents::default(),
+            hook_socket: None,
+            helper: None,
+            latency_trace: false,
+            live: crossbeam_channel::never(),
+            helper_wanted: false,
+        }
+    }
 }
 
 /// What the server applies while it runs when `config.toml` changes.

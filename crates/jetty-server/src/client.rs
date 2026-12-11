@@ -188,6 +188,28 @@ impl Write for SharedStream {
     }
 }
 
+/// The router's hold on a client's connection: all it does with it is cut it.
+#[derive(Clone)]
+pub(crate) enum Hangup {
+    /// Shuts the client's socket down in both directions, waking its
+    /// session's blocked write and its reader.
+    Socket(SharedStream),
+    /// A router harness's link: no connection, nothing to cut.
+    #[cfg(test)]
+    Nothing,
+}
+
+impl Hangup {
+    /// Ends the connection (see [`SharedStream::shutdown`]).
+    pub(crate) fn shutdown(&self) {
+        match self {
+            Self::Socket(s) => s.shutdown(),
+            #[cfg(test)]
+            Self::Nothing => {}
+        }
+    }
+}
+
 /// A terminal the client now shows, with the state its session reads.
 pub(crate) struct Shown {
     pub(crate) id: TerminalId,
@@ -490,7 +512,8 @@ pub(crate) struct ClientLink {
     pub(crate) window: WindowId,
     pub(crate) out: Outbox,
     pub(crate) damage: Arc<ClientDamage>,
-    pub(crate) stream: SharedStream,
+    /// Cuts the connection.
+    pub(crate) hangup: Hangup,
     /// The workspace the client asked to show.
     pub(crate) attach: AttachTo,
     /// What the first tab runs when the attach creates a workspace. Boxed:
@@ -544,7 +567,7 @@ pub(crate) fn start(
         window,
         out: out_tx.clone(),
         damage,
-        stream: stream.clone(),
+        hangup: Hangup::Socket(stream.clone()),
         attach,
         launch: launch.map(Box::new),
         session_bus,
