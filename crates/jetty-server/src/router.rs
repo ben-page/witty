@@ -286,7 +286,7 @@ impl Router {
         let _span = tracing::info_span!("router").entered();
         self.listening = Some(listening);
         self.restore_layouts();
-        let mut next_poll = self.now.at + self.intervals.busy_poll;
+        let mut next_poll = self.status.next_poll_after(self.now.at);
         let mut end = loop {
             let wake = self.next(next_poll);
             // The turn's one clock reading, taken as the wait ends.

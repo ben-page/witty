@@ -272,8 +272,8 @@ impl RouterHarness {
         cfg.spawner = spawner.clone();
         let budget = cfg.queue_budget;
         let now = Self::at(0);
-        let next_poll = now.at + cfg.intervals.busy_poll;
         let (mut r, _) = router_at(cfg, now);
+        let next_poll = r.status.next_poll_after(now.at);
         r.connections.set_spawn_watchdog(no_watchdog);
         Self {
             r,

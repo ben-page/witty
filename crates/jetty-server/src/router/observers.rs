@@ -3,10 +3,11 @@
 //! focus.
 //!
 //! The Overview is built once per router iteration, when something it shows
-//! may have changed (`Overview::mark_stale`) and someone receives it: windows that
-//! subscribed, and every empty window and tray helper (they are always
-//! subscribed). A view equal to the last one published is sent only to
-//! subscribers that just asked for it (see `Connections::publish_overview`).
+//! may have changed (`Overview::mark_stale`) and someone receives it:
+//! windows that subscribed, and every empty window and tray helper (they are
+//! always subscribed). A view equal to the last one published is sent only
+//! to subscribers that just asked for it (see
+//! `Connections::publish_overview`).
 //!
 //! A preview streams a terminal to a connection that does not show it: a
 //! window with its Overview open, or an empty window. The terminal then counts

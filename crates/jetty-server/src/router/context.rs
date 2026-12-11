@@ -34,7 +34,8 @@ impl Router {
     /// Called every busy poll; every fourth call
     /// (`StatusTracker::unshown_due`) observes the `/proc` folder of each
     /// live terminal that no window shows and whose shell reports none (one
-    /// readlink each), so a detached terminal keeps its context. Shown terminals are observed by the busy poll itself.
+    /// readlink each), so a detached terminal keeps its context. Shown
+    /// terminals are observed by the busy poll itself.
     pub(super) fn observe_unshown_cwds(&mut self) {
         if !self.status.unshown_due() {
             return;

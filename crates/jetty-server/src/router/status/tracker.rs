@@ -154,11 +154,17 @@ impl StatusTracker {
         publish_visibility(&mut self.board, elsewhere, sets, now);
     }
 
+    /// When the poll after one at `now` is due: `busy_poll` later. The loop
+    /// seeds its first `next_poll` with it, from the router's start.
+    pub(in crate::router) fn next_poll_after(&self, now: Instant) -> Instant {
+        now + self.busy_poll
+    }
+
     /// The poll gate: `Some` with when the next poll is due when the one due
     /// at `next_poll` runs at `now` (`now` is `next_poll` or later); `None`
     /// before.
     pub(in crate::router) fn poll_due(&self, now: Instant, next_poll: Instant) -> Option<Instant> {
-        (now >= next_poll).then(|| now + self.busy_poll)
+        (now >= next_poll).then(|| self.next_poll_after(now))
     }
 
     /// Called every poll: true every [`UNSHOWN_EVERY`]th call, when the
@@ -199,6 +205,15 @@ mod tests {
             Some(late + POLL),
             "a late poll counts the next from when it ran"
         );
+    }
+
+    #[test]
+    fn the_next_poll_is_one_interval_after() {
+        let epoch = Instant::now();
+        let s = StatusTracker::new(epoch, POLL);
+        assert_eq!(s.next_poll_after(epoch), epoch + POLL);
+        let later = epoch + Duration::from_millis(120);
+        assert_eq!(s.next_poll_after(later), later + POLL);
     }
 
     #[test]
