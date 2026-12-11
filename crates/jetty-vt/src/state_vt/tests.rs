@@ -379,3 +379,229 @@ fn titles_and_the_title_stack_round_trip() {
     .concat();
     assert_round_trips(&config, &long);
 }
+
+/// The DEC modes Task 5 carries with the alternate screen.
+fn is_alternate_screen_mode(mode: crate::DecMode) -> bool {
+    use crate::DecMode;
+    matches!(
+        mode,
+        DecMode::AltScreen47 | DecMode::AltScreen1047 | DecMode::AltScreen1049
+    )
+}
+
+#[test]
+fn every_dec_mode_round_trips() {
+    use crate::DecMode;
+    let config = small();
+    let modes = DecMode::ALL
+        .into_iter()
+        .filter(|mode| !is_alternate_screen_mode(*mode));
+    let mut all = Vec::new();
+    for mode in modes {
+        let n = mode.number();
+        for set in ['h', 'l'] {
+            assert_round_trips(&config, format!("\x1b[?{n}{set}").as_bytes());
+            // After text that wraps and a line that does not, the cursor mid-row.
+            let input = format!("abcdefghijklm\r\nxy\x1b[?{n}{set}");
+            assert_round_trips(&config, input.as_bytes());
+        }
+        all.push(n.to_string());
+    }
+    let all = all.join(";");
+    assert_round_trips(&config, format!("ab\r\ncd\x1b[?{all}h").as_bytes());
+    assert_round_trips(&config, format!("ab\r\ncd\x1b[?{all}l").as_bytes());
+}
+
+#[test]
+fn ansi_modes_round_trip() {
+    let config = small();
+    for modes in ["4", "20", "4;20"] {
+        // Set after text: the rows must print as they did, not inserted or with line feeds returning the carriage.
+        assert_round_trips(&config, format!("abc\r\ndef\x1b[{modes}h").as_bytes());
+        assert_round_trips(
+            &config,
+            format!("abcdefghijkl\r\nxyz\x1b[1;2H\x1b[{modes}h").as_bytes(),
+        );
+    }
+}
+
+#[test]
+fn mouse_tracking_and_encoding_round_trip() {
+    let config = small();
+    for tracking in ["", "\x1b[?9h", "\x1b[?1000h", "\x1b[?1002h", "\x1b[?1003h"] {
+        for encoding in ["", "\x1b[?1005h", "\x1b[?1006h"] {
+            assert_round_trips(&config, format!("{tracking}{encoding}").as_bytes());
+        }
+    }
+}
+
+#[test]
+fn keypad_and_modify_other_keys_round_trip() {
+    let config = small();
+    for keypad in ["", "\x1b=", "\x1b=\x1b>"] {
+        for level in ["", "\x1b[>4;1m", "\x1b[>4;2m", "\x1b[>4;2m\x1b[>4m"] {
+            assert_round_trips(&config, format!("{keypad}{level}").as_bytes());
+        }
+    }
+}
+
+#[test]
+fn cursor_style_round_trips() {
+    let config = small();
+    for ps in 0..=6 {
+        assert_round_trips(&config, format!("\x1b[{ps} q").as_bytes());
+        // `?12` sets the blink and keeps the shape; resetting it keeps the shape too.
+        assert_round_trips(&config, format!("\x1b[{ps} q\x1b[?12h").as_bytes());
+        assert_round_trips(&config, format!("\x1b[{ps} q\x1b[?12l").as_bytes());
+    }
+}
+
+#[test]
+fn pending_wrap_round_trips() {
+    let config = small();
+    let input = b"0123456789";
+    let source = fed(&config, input);
+    assert!(
+        source.cursor.pending_wrap,
+        "the fixture leaves a wrap pending"
+    );
+    assert_round_trips(&config, input);
+    // On a wide character's spacer, with combining marks, in a colored or linked cell under another pen.
+    assert_round_trips(&config, "01234567中".as_bytes());
+    assert_round_trips(&config, "01234567中\u{301}".as_bytes());
+    assert_round_trips(&config, "012345678e\u{301}\u{302}".as_bytes());
+    assert_round_trips(&config, b"012345678\x1b[1;44mx\x1b[0;31m");
+    assert_round_trips(&config, b"012345678\x1b]8;id=k;http://x\x07x\x1b]8;;\x07");
+    // On a row above the last and on a row that wraps, then with each setting written after it.
+    assert_round_trips(&config, b"abc\r\n\r\n\x1b[2;1H0123456789");
+    assert_round_trips(&config, b"abcdefghijklmnopqrst");
+    for after in [
+        "\x1b)0\x0e",
+        "\x1b(0",
+        "\x1b[?7l",
+        "\x1b[4h",
+        "\x1b[20h",
+        "\x1b[1;31m",
+        "\x1b]8;;http://y\x07",
+        "\x1b[3 q",
+        "\x1b[?1h",
+    ] {
+        assert_round_trips(&config, format!("0123456789{after}").as_bytes());
+    }
+    // A line-drawing character printed under DEC graphics, left pending in that set.
+    assert_round_trips(&config, b"\x1b(0012345678q");
+    // Inside the margins under origin mode.
+    assert_round_trips(&config, b"\x1b[2;3r\x1b[?6h\x1b[2;1H0123456789");
+}
+
+#[test]
+fn margins_and_origin_mode_round_trip() {
+    let config = small();
+    let input = b"a\r\nb\r\nc\r\nd\x1b[2;4r\x1b[?6h\x1b[2;3H";
+    let source = fed(&config, input);
+    assert_eq!(
+        (source.cursor.row, source.cursor.col),
+        (2, 2),
+        "the fixture's cursor is relative to the top margin"
+    );
+    assert_round_trips(&config, input);
+    // Margins without origin mode, the cursor outside them; origin mode without margins.
+    assert_round_trips(&config, b"abc\x1b[2;3r\x1b[4;5H");
+    assert_round_trips(&config, b"abc\x1b[?6h\x1b[3;5H");
+    // The bottom margin only, and the cursor on it under origin mode.
+    assert_round_trips(&config, b"\x1b[1;2r\x1b[?6h\x1b[5;7Hx");
+}
+
+#[test]
+fn tab_stops_round_trip() {
+    let config = small();
+    let input = b"\x1b[3g\x1b[4G\x1bH\x1b[8G\x1bH\x1b[1G";
+    let tabs = fed(&config, input).tabs;
+    assert_eq!(
+        (tabs.stops, tabs.defaults_beyond),
+        (vec![3, 7], false),
+        "the fixture holds two stops and no defaults"
+    );
+    assert_round_trips(&config, input);
+    // A default stop cleared and one added, the defaults kept beyond; every stop cleared.
+    let wide = Config::new(Size::new(30, 3));
+    assert_round_trips(&wide, b"\x1b[9G\x1b[g\x1b[4G\x1bH\x1b[1G");
+    assert_round_trips(&wide, b"\x1b[3g");
+    // A tab in the text, written under the default stops, then stops that would move it (decision 7).
+    assert_text_round_trips(&wide, b"a\tb\x1b[3g\x1b[3G\x1bH\x1b[1;5H");
+}
+
+#[test]
+fn charsets_round_trip() {
+    let config = small();
+    assert_round_trips(&config, b"\x1b)0\x0e");
+    assert_round_trips(&config, b"\x1b(0");
+    // With text printed through them, and the set left in GL.
+    assert_round_trips(&config, b"\x1b)0\x0eqx\x0fqx\x0e");
+    assert_round_trips(&config, b"\x1b(0lqk\r\nx x\x1b(B\x1b)0");
+}
+
+#[test]
+fn the_saved_cursor_round_trips() {
+    let config = small();
+    // Pen, pending wrap, charsets and origin mode saved by ESC 7 inside margins, then every one changed.
+    let input = b"\x1b[2;4r\x1b[?6h\x1b[2;1H\x1b[1;31m0123456789\x1b)0\x0e\x1b7\
+                  \x1b[m\x0f\x1b(B\x1b[?6l\x1b[r\x1b[4;2Hz";
+    let saved = fed(&config, input)
+        .primary
+        .saved
+        .expect("the fixture saves the cursor");
+    assert!(saved.origin && saved.cursor.pending_wrap && saved.charsets.gl == 1);
+    assert_eq!((saved.cursor.row, saved.cursor.col), (2, 9));
+    assert_round_trips(&config, input);
+    // A plain save; a soft reset's default save; a save on a wide character's spacer.
+    assert_round_trips(&config, b"ab\x1b[2;3H\x1b7\x1b[1;1H");
+    assert_round_trips(&config, b"ab\x1b[!p");
+    assert_round_trips(&config, "01234567中\x1b7\r\n".as_bytes());
+    // Mode ?1048 saves the cursor when set (ruling R6); reset, it restores it and the save stays.
+    assert_round_trips(&config, b"ab\x1b[?1048h\r\ncd");
+    assert_round_trips(
+        &config,
+        b"ab\x1b7\x1b[2;2H\x1b[?1048h\x1b[3;3H\x1b7\x1b[4;4H",
+    );
+    assert_round_trips(&config, b"ab\x1b[?1048h\x1b[2;2H\x1b[?1048l");
+    // A linked pen saved.
+    assert_round_trips(
+        &config,
+        b"\x1b]8;;http://s\x07\x1b[4m\x1b7\x1b]8;;\x07\x1b[m",
+    );
+}
+
+#[test]
+fn the_pen_and_open_link_round_trip() {
+    let config = small();
+    assert_round_trips(
+        &config,
+        b"ab\x1b[1;4:3;38;2;1;2;3;48;5;100m\x1b]8;id=x;http://a\x1b\\",
+    );
+    assert_round_trips(&config, b"ab\x1b]8;;http://a\x07\x1b[2;5H");
+}
+
+#[test]
+fn the_kitty_stack_round_trips() {
+    let config = small();
+    let input = b"\x1b[>1u\x1b[>3u\x1b[=5u";
+    let kitty = fed(&config, input).primary.kitty;
+    assert_eq!(
+        (
+            kitty.current.bits(),
+            kitty.saved.iter().map(|f| f.bits()).collect::<Vec<_>>()
+        ),
+        (5, vec![0, 1]),
+        "the fixture holds two pushed sets"
+    );
+    assert_round_trips(&config, input);
+    assert_round_trips(&config, b"\x1b[=5u");
+    assert_round_trips(&config, b"\x1b[=1u\x1b[>2u\x1b[>0u");
+    // The stack at its depth, after a drop.
+    let mut deep = Vec::new();
+    for n in 1..=10 {
+        deep.extend_from_slice(format!("\x1b[>{n}u").as_bytes());
+    }
+    assert_round_trips(&config, &deep);
+}

@@ -3,19 +3,25 @@
 //! It reads [`State`] and writes only sequences the engine already parses; nothing here runs while bytes are fed.
 
 mod cells;
+mod modes;
 #[cfg(test)]
 pub(crate) mod observe;
 mod rows;
+mod screen;
 #[cfg(test)]
 mod tests;
 
 use crate::grid::{ScreenKind, Style};
-use crate::input::seq::{push_csi, push_decimal};
-use crate::state::{Cursor, State, TitleState};
+use crate::input::seq::push_csi;
+use crate::state::{Charsets, DecMode, State, TitleState};
 
 /// Appends to `out` the bytes that recreate `state` in a fresh terminal built from the same configuration.
+///
+/// The order: the primary screen's rows, then what belongs to it alone (its saved cursor and kitty stack), then the
+/// state its screen shares ([`write_shared`]).
 pub(crate) fn write(state: &State, out: &mut Vec<u8>) {
-    let grid = &state.screens.get(ScreenKind::Primary).grid;
+    let primary = state.screens.get(ScreenKind::Primary);
+    let grid = &primary.grid;
     let mut writer = rows::Writer {
         styles: &state.styles,
         links: &state.links,
@@ -23,14 +29,39 @@ pub(crate) fn write(state: &State, out: &mut Vec<u8>) {
         cwd: None,
     };
     rows::write_rows(out, grid.history().iter().chain(grid.rows()), &mut writer);
+    let with_1048 = state.modes.dec(DecMode::SaveCursor1048);
+    screen::write_screen(out, &mut writer, primary, with_1048);
+    write_shared(state, out, &mut writer);
+}
+
+/// Writes the state the active screen shares, after all text, in an order where no sequence undoes an earlier one:
+/// the tab stops and margins (each moves the cursor), the cursor style, the titles and the working directory, the
+/// modes that change nothing printed, origin mode (it homes the cursor), the cursor's place and pending wrap (a
+/// print, so under ASCII, autowrap and no IRM), then what keeps a pending wrap: the character sets, autowrap, IRM and
+/// LNM, and the pen.
+fn write_shared(state: &State, out: &mut Vec<u8>, writer: &mut rows::Writer<'_>) {
+    let active = state.screens.active();
+    let size = active.grid.size();
+    screen::write_tabs(out, &active.tabs, size.cols());
+    screen::write_margins(out, active.margins, size);
+    let blink_mode = state.modes.dec(DecMode::CursorBlink);
+    modes::write_cursor_style(out, state.cursor_style, blink_mode);
     write_titles(&state.title, out);
     if writer.cwd.as_deref() != state.cwd.as_deref() {
         write_cwd(out, state.cwd.as_deref());
     }
-    let cursor = state.screens.active().cursor;
-    let pen = *state.styles.get(cursor.pen());
-    cells::write_pen(out, &mut writer.pen, &pen, &state.links);
-    write_position(cursor, out);
+    modes::write_modes(out, &state.modes);
+    modes::write_origin(out, &state.modes);
+    // Under origin mode the cursor stays inside the margins, and its row counts from the top margin.
+    let top = if state.modes.dec(DecMode::Origin) {
+        active.margins.top
+    } else {
+        0
+    };
+    screen::write_place(out, writer, &active.grid, active.cursor, top);
+    screen::write_charsets(out, Charsets::default(), active.charsets);
+    modes::write_printing_modes(out, &state.modes);
+    screen::write_pen(out, writer, active.cursor);
 }
 
 /// Writes the title stack, oldest entry first, each set and then pushed (`CSI 22 t`), then the current title and
@@ -67,13 +98,4 @@ fn write_osc(out: &mut Vec<u8>, head: &[u8], payload: &[u8]) {
     out.extend_from_slice(head);
     out.extend_from_slice(payload);
     out.extend_from_slice(b"\x1b\\");
-}
-
-/// Moves the cursor to its row and column (`CUP`).
-fn write_position(cursor: Cursor, out: &mut Vec<u8>) {
-    push_csi(out);
-    push_decimal(out, u32::from(cursor.row()) + 1);
-    out.push(b';');
-    push_decimal(out, u32::from(cursor.col()) + 1);
-    out.push(b'H');
 }

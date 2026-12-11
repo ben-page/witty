@@ -19,6 +19,7 @@ pub(crate) use modes::CursorStyle;
 pub(crate) use screen::{Cursor, Margins, SavedCursor, Screen};
 pub(crate) use screens::Screens;
 pub(crate) use sync::SyncState;
+pub(crate) use tabs::TabStops;
 pub(crate) use title::{MAX_TITLE_BYTES, SavedTitles, TitleState};
 pub(crate) use viewport::Viewport;
 

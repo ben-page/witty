@@ -176,7 +176,7 @@ impl Writer<'_> {
     }
 
     /// Writes the cell at `col`, then the tab that began there, then its zero-width characters.
-    fn write_cell(&mut self, out: &mut Vec<u8>, row: &Row, col: usize, cell: Cell) {
+    pub(super) fn write_cell(&mut self, out: &mut Vec<u8>, row: &Row, col: usize, cell: Cell) {
         let style = *self.style(cell.style());
         write_pen(out, &mut self.pen, &style, self.links);
         write_char(out, cell.ch());

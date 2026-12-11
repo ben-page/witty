@@ -42,11 +42,20 @@ impl TabStops {
     }
 
     /// Whether a tab stops at `col`.
-    #[cfg(test)]
     pub(crate) fn is_stop(&self, col: u16) -> bool {
         self.stops
             .get(usize::from(col) / WORD)
             .is_some_and(|word| word & bit(col) != 0)
+    }
+
+    /// Whether columns a later grow adds get the default stops (false after a clear-all).
+    pub(crate) fn defaults_beyond(&self) -> bool {
+        self.defaults_beyond
+    }
+
+    /// Whether a fresh set of stops ([`TabStops::new`]) stops at `col`.
+    pub(crate) fn is_default_stop(col: u16) -> bool {
+        col != 0 && col.is_multiple_of(INTERVAL)
     }
 
     /// Whether every column of a screen `cols` wide has a known stop, for the terminal's invariant check.

@@ -256,6 +256,11 @@ impl KittyStack {
         self.current
     }
 
+    /// The pushed sets in use, oldest first.
+    pub(crate) fn saved(&self) -> &[KittyFlags] {
+        &self.saved[..usize::from(self.len)]
+    }
+
     /// Replaces the flags in effect; the saved sets stay.
     pub(crate) fn set_current(&mut self, flags: KittyFlags) {
         self.current = flags;
