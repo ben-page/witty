@@ -147,8 +147,8 @@ and the popup). The goal is that **nothing moves or pops when Ctrl or Alt is pre
 
 ## Non-goals
 
-- **Capture mode** (switch Jetty mode off by itself for programs that want every key). Future work, to be filed as an
-  issue with the detection notes below.
+- **Capture mode** (switch Jetty mode off by itself for programs that want every key). Future work: #405, with the
+  detection notes below.
 - macOS. The chord modifier there is probably Cmd; decide it with #22.
 - A separate which-key popup: the menus are the popup.
 - VS Code style sequences on arbitrary keys (Ctrl+K Ctrl+S). Chords are menu paths; direct shortcuts are one press.
@@ -243,5 +243,5 @@ decide which chords to give up.
 
 ## Related issues
 
-#215 (the single list of commands: review plan 16), #83 (replaced by the first run), #87, #130, #213, #218 (menus and
+#215 (the single list of commands: review plan 16), #405 (capture mode), #83 (replaced by the first run), #87, #130, #213, #218 (menus and
 input precedence), #22 (macOS).
