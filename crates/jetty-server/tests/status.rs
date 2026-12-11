@@ -1,10 +1,9 @@
 //! Terminal status end to end: program reports (OSC 7501), the capability
 //! reply, program notifications to the owning window (with the flood
-//! guard), command marks and `MarkSeen`. The program reports and
-//! notifications are scripted; the capability reply, the command marks and a
-//! profile command's bell need a real shell (its integration scripts, or the
-//! login shell's `exec`). When a program's exit is seen is a router unit
-//! test (`router/status.rs`, `program_exit_drops_working`).
+//! guard), command marks and `MarkSeen`. On scripted terminals, but for the
+//! capability reply, which a real program reads back through its PTY. When a
+//! program's exit is seen is a router unit test (`router/status.rs`,
+//! `program_exit_drops_working`).
 
 #![allow(clippy::expect_used)]
 // Tests fill wire structs from `Default` and set the fields a case needs.
@@ -13,7 +12,7 @@ mod common;
 
 use std::time::Duration;
 
-use common::{TestClient, TestServer, attach, bash_server, leaves, script};
+use common::{PROGRAM, TestClient, TestServer, attach, bash_server, leaves, script};
 use jetty_protocol::{
     AttentionView, ClientMsg, LaunchPlace, LaunchSpec, NotifySourceView, ServerMsg, StatusView,
     TerminalId,
@@ -147,13 +146,18 @@ fn program_notification_reaches_its_window_once_per_event() {
     assert!(b.notifications.is_empty(), "{:?}", b.notifications);
 }
 
+/// The marks are printed as a shell's integration prints them around a
+/// command that runs a program for longer than `long_running`.
 #[test]
 fn long_command_marks_reach_working_then_done() {
-    let (_scripts, _home, server) =
-        bash_server(|c| c.settings.status.long_running = Duration::from_secs(1));
+    let (server, spawner) =
+        TestServer::scripted_with(|c| c.settings.status.long_running = Duration::from_secs(1));
     let (mut c, t) = attach(&server);
-    c.type_str(t, "sleep 2\r");
+    let s = script(&spawner, t);
+    s.output(b"\x1b]133;C\x1b\\");
+    s.set_foreground(Some(PROGRAM));
     c.wait_workspace(|w| w.tabs[0].status == StatusView::Working);
+    s.output(b"\x1b]133;D;0\x1b\\\x1b]133;A\x1b\\");
     let ws = c.wait_workspace(|w| w.tabs[0].status == StatusView::Done);
     assert_eq!(ws.terminals[0].status, StatusView::Done);
 }
@@ -192,21 +196,35 @@ fn mark_seen_clears_done_for_owner_only() {
 }
 
 /// A profile's command starts through the login shell, which `exec`s it,
-/// so its foreground pid is the shell's for life; it still counts as a
-/// program in the foreground, and its bell in a hidden tab raises Needs you.
+/// so its foreground pid is the shell's for life (a script's foreground is
+/// its shell's pid until set); it still counts as a program in the
+/// foreground, and its bell in a hidden tab raises Needs you.
 #[test]
 fn profile_command_bell_in_hidden_tab_needs_you() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut c, _) = attach(&server);
     let mut spec = LaunchSpec::default();
-    spec.command = common::args(&["sh", "-c", r#"sleep 2; printf "\a"; sleep 5"#]);
+    spec.command = common::args(&["sh", "-c", r#"printf "\a"; sleep 5"#]);
     c.send(&ClientMsg::Launch {
         spec,
         place: LaunchPlace::NewTab,
     });
-    c.wait_workspace(|w| w.tabs.len() == 2);
-    let first_tab = c.workspace.as_ref().expect("view").tabs[0].id;
+    let ws = c.wait_workspace(|w| w.tabs.len() == 2);
+    let launched = leaves(&ws.tabs[1])[0];
+    // The Overview's busy flag is the status poll's look at the foreground:
+    // once it is set, the status has seen a program there.
+    common::subscribe_and_sync(&mut c);
+    c.wait_overview(|v| {
+        v.workspaces
+            .iter()
+            .flat_map(|w| &w.tabs)
+            .flat_map(|t| &t.terminals)
+            .any(|o| o.view.id.0 == launched && o.busy)
+    });
+    let first_tab = ws.tabs[0].id;
     c.send(&ClientMsg::SelectTab { tab: first_tab });
+    c.wait_workspace(|w| w.active_tab == 0);
+    script(&spawner, launched).output(b"\x07");
     let ws = c.wait_workspace(|w| {
         w.tabs.len() == 2 && w.active_tab == 0 && w.tabs[1].status == StatusView::NeedsYou
     });
