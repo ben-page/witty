@@ -4,20 +4,26 @@
 //!
 //! - Child processes (`unix/child.rs`): [`ProcessHandle`] (a pidfd, so a recycled pid is never signalled),
 //!   [`wait_readable`] and [`wait_readable_or_exit`]. The sealed trait [`Pollable`] takes the reader, so callers
-//!   name no descriptor type and EINTR is retried in one place.
+//!   name no descriptor type and EINTR is retried in one place. [`signal_group`] signals a process group.
+//! - The keeper's socket (`unix/fdpass.rs`, Linux): [`SeqListener`] and [`SeqStream`], `SOCK_SEQPACKET` sockets
+//!   whose packets carry descriptors ([`send_with_fds`], [`recv_with_fds`]; every one received close-on-exec).
+//! - Reaping (`unix/reaper.rs`, Linux): [`become_subreaper`] and [`reap_any`], which reports a [`ChildExit`].
 //! - Files (`unix/files.rs`): private files and folders (0600 and 0700, owner checked through the open
 //!   handle; a FIFO or other non-regular file at a private path refused without waiting), no-follow opens and
 //!   the `flock` locks ([`lock_server`], [`lock_state`], and [`lock_file`], a lock file waited on for a bound).
 //! - Replacing a file (`unix/replace.rs`): [`replace_file`], one temp-file-and-rename writer whose fixed
 //!   guarantees are its own and whose choices ([`ReplaceOptions`]: the mode, a symlink, the folder sync, the
 //!   [`FileStamp`] check) each caller names; [`remove_stale_temps`] sweeps the temp files of crashed saves.
-//! - The process (`unix/process.rs`): its priority, standard streams, user database entry and host name.
+//! - The process (`unix/process.rs`): its priority, standard streams, user database entry, host name and a new
+//!   session ([`new_session`]).
 //! - `/proc` (`unix/procfs.rs`, Linux): [`ProcFs`], a process's identity, working directory and group.
 //! - The server socket (`unix/ipc.rs`) and its paths (`unix/paths.rs`), the clock and local midnight
 //!   (`unix/time.rs`) and random nonces (`unix/random.rs`).
 //! - The PTY's descriptor (`unix/pty.rs`, feature `pty`, which only `jetty-pty` enables): `dup_master_fd`,
-//!   `set_nonblocking` and the writer's `Waker`; the one module whose signatures name a descriptor type, because a
-//!   PTY master is nothing else.
+//!   `set_nonblocking`, the writer's `Waker` and the master's size and foreground group (`pty_size`,
+//!   `set_pty_size`, `pty_foreground_group`). Its signatures name a descriptor type, because a PTY master is
+//!   nothing else; so do the keeper's socket's, whose packets carry descriptors, and
+//!   [`ProcessHandle::from_owned`] and [`ProcessHandle::try_clone`], which hand a pidfd across it.
 //! - Starting Jetty's programs ([`launch`], std and `tracing` only, so it builds on every platform): the client's
 //!   command line for a [`launch::LaunchTarget`], the activation token's variables, the lookup of a sibling or
 //!   replaced binary and the reaped spawn, for `apps/client` and `apps/tray`. [`ActivationToken`] (`token.rs`) is a
@@ -82,9 +88,13 @@ pub use open::{Desktop, DesktopApp, ShellEditor, XdgDesktop};
 pub use raw_window_handle;
 pub use token::{ActivationToken, MAX_ACTIVATION_TOKEN};
 #[cfg(unix)]
-pub use unix::child::{Pollable, Signal, wait_readable};
+pub use unix::child::{Pollable, Signal, signal_group, wait_readable};
 #[cfg(all(unix, target_os = "linux"))]
 pub use unix::child::{ProcessHandle, Ready, wait_readable_or_exit};
+#[cfg(all(unix, target_os = "linux"))]
+pub use unix::fdpass::{
+    SeqListener, SeqStream, recv_with_fds, send_with_fds, seq_connect_at, seq_listen_at,
+};
 #[cfg(unix)]
 pub use unix::files::{
     FileLock, LockError, ServerLock, StateLock, create_new_private_file, create_private_dir_all,
@@ -104,7 +114,7 @@ pub use unix::paths::{
 };
 #[cfg(unix)]
 pub use unix::process::{
-    host_name, login_shell, lower_thread_priority, passwd_home, redirect_stdout_stderr,
+    host_name, login_shell, lower_thread_priority, new_session, passwd_home, redirect_stdout_stderr,
 };
 #[cfg(all(unix, target_os = "linux"))]
 pub use unix::procfs::{
@@ -113,9 +123,11 @@ pub use unix::procfs::{
 #[cfg(all(unix, target_os = "linux", feature = "pty"))]
 pub use unix::pty::{Waker, Writable, poll_writable_or_woken};
 #[cfg(all(unix, feature = "pty"))]
-pub use unix::pty::{dup_master_fd, set_nonblocking};
+pub use unix::pty::{dup_master_fd, pty_foreground_group, pty_size, set_nonblocking, set_pty_size};
 #[cfg(unix)]
 pub use unix::random::random_nonce;
+#[cfg(all(unix, target_os = "linux"))]
+pub use unix::reaper::{ChildExit, become_subreaper, reap_any};
 #[cfg(unix)]
 pub use unix::replace::{
     FileMode, FileStamp, OnSymlink, ReplaceError, ReplaceOptions, remove_stale_temps, replace_file,

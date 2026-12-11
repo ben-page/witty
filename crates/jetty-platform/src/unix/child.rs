@@ -8,8 +8,9 @@ use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
+use rustix::process::{Pid, Signal as RxSignal, kill_process_group};
 #[cfg(target_os = "linux")]
-use rustix::process::{Pid, PidfdFlags, Signal as RxSignal, pidfd_open, pidfd_send_signal};
+use rustix::process::{PidfdFlags, pidfd_open, pidfd_send_signal};
 #[cfg(target_os = "linux")]
 use std::os::fd::OwnedFd;
 
@@ -96,7 +97,7 @@ pub(crate) fn kill_group(child: &std::process::Child) {
     }
 }
 
-/// Signals [`ProcessHandle::send_signal`] can deliver.
+/// Signals [`ProcessHandle::send_signal`] and [`signal_group`] can deliver.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Signal {
     /// `SIGHUP`: the terminal went away.
@@ -105,6 +106,39 @@ pub enum Signal {
     Kill,
     /// `SIGTERM`: asks the process to end.
     Term,
+    /// `SIGWINCH`: the terminal's size changed.
+    Winch,
+}
+
+impl Signal {
+    fn to_rustix(self) -> RxSignal {
+        match self {
+            Self::Hup => RxSignal::HUP,
+            Self::Kill => RxSignal::KILL,
+            Self::Term => RxSignal::TERM,
+            Self::Winch => RxSignal::WINCH,
+        }
+    }
+}
+
+/// Sends `sig` to every process of process group `pgrp` (`kill(-pgrp, sig)`), such as a terminal's
+/// foreground group. A group with no process left is not an error. A group id names no process, so a
+/// recycled id may reach another group: ask for the group (for example the PTY's foreground group) just
+/// before signalling it.
+///
+/// # Errors
+/// `InvalidInput` for 0 (our own group), 1 (`kill(-1)` reaches every process we may signal) and ids past
+/// `i32::MAX`; otherwise any failure other than the group being gone.
+pub fn signal_group(pgrp: u32, sig: Signal) -> io::Result<()> {
+    let pgrp = i32::try_from(pgrp)
+        .ok()
+        .filter(|&p| p > 1)
+        .and_then(Pid::from_raw)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "not a process group id"))?;
+    match kill_process_group(pgrp, sig.to_rustix()) {
+        Ok(()) | Err(Errno::SRCH) => Ok(()),
+        Err(e) => Err(e.into()),
+    }
 }
 
 /// A handle on a process that stays valid (and cannot be confused with a
@@ -134,18 +168,29 @@ impl ProcessHandle {
         Ok(Self(pidfd_open(pid, PidfdFlags::empty())?))
     }
 
+    /// Takes ownership of a pidfd opened elsewhere, such as one received from another process. The
+    /// caller vouches that `fd` is a pidfd: the waits on anything else report what it reports.
+    #[must_use]
+    pub fn from_owned(fd: OwnedFd) -> Self {
+        Self(fd)
+    }
+
+    /// A close-on-exec copy of the handle's descriptor, to hand to another process (it names the same
+    /// process).
+    ///
+    /// # Errors
+    /// The `fcntl(F_DUPFD_CLOEXEC)` failed (for example, too many open files).
+    pub fn try_clone(&self) -> io::Result<OwnedFd> {
+        Ok(rustix::io::fcntl_dupfd_cloexec(&self.0, 0)?)
+    }
+
     /// Sends `sig` to the process. A process that already exited is not an
     /// error.
     ///
     /// # Errors
     /// Any failure other than the process being gone.
     pub fn send_signal(&self, sig: Signal) -> io::Result<()> {
-        let sig = match sig {
-            Signal::Hup => RxSignal::HUP,
-            Signal::Kill => RxSignal::KILL,
-            Signal::Term => RxSignal::TERM,
-        };
-        match pidfd_send_signal(&self.0, sig) {
+        match pidfd_send_signal(&self.0, sig.to_rustix()) {
             Ok(()) | Err(Errno::SRCH) => Ok(()),
             Err(e) => Err(e.into()),
         }
@@ -257,6 +302,69 @@ mod tests {
         assert!(pidfd.wait_exit(Duration::from_secs(5)).unwrap());
         let status = child.0.wait().unwrap();
         assert_eq!(status.signal(), Some(RxSignal::TERM.as_raw()));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_cloned_handle_is_close_on_exec_and_names_the_same_process() {
+        use std::process::Command;
+        let mut child = Command::new("sleep").arg("30").spawn().unwrap();
+        let handle = ProcessHandle::open(child.id()).unwrap();
+        let clone = handle.try_clone().unwrap();
+        let flags = rustix::io::fcntl_getfd(&clone).unwrap();
+        assert!(flags.contains(rustix::io::FdFlags::CLOEXEC));
+        let clone = ProcessHandle::from_owned(clone);
+        drop(handle);
+        assert!(!clone.has_exited());
+        clone.send_signal(Signal::Kill).unwrap();
+        assert!(clone.wait_exit(Duration::from_secs(5)).unwrap());
+        child.wait().unwrap();
+    }
+
+    #[test]
+    fn signal_group_signals_the_group_with_winch() {
+        use std::os::unix::process::CommandExt;
+        use std::process::Command;
+        // The shell leads a group of its own and exits 7 on SIGWINCH; its `sleep` children share the group.
+        // The trap may not be set yet when the first signal comes (the default action ignores it), so the
+        // signal repeats until the shell is gone.
+        let mut child = Command::new("sh")
+            .args(["-c", "trap 'exit 7' WINCH; while :; do sleep 0.05; done"])
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let status = loop {
+            signal_group(child.id(), Signal::Winch).unwrap();
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            if Instant::now() > deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("the group never got SIGWINCH");
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert_eq!(status.code(), Some(7));
+    }
+
+    #[test]
+    fn signal_group_refuses_our_own_group_and_every_process() {
+        // `kill(0, _)` signals our own group and `kill(-1, _)` every process we may signal: neither is a group.
+        for pgrp in [0, 1, u32::MAX] {
+            let err = signal_group(pgrp, Signal::Winch).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidInput, "{pgrp}");
+        }
+    }
+
+    #[test]
+    fn signalling_a_group_that_is_gone_is_not_an_error() {
+        let mut child = std::process::Command::new("true").spawn().unwrap();
+        let pgrp = child.id();
+        child.wait().unwrap();
+        // `true` ran in our group, never in a group of its own, and is reaped: no group has its id.
+        signal_group(pgrp, Signal::Winch).unwrap();
     }
 
     #[cfg(target_os = "linux")]

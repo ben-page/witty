@@ -5,6 +5,9 @@
 
 /// Waiting on descriptors and child processes, and the process handle.
 pub(crate) mod child;
+/// Packet sockets that carry descriptors: the keeper's socket (Linux).
+#[cfg(target_os = "linux")]
+pub(crate) mod fdpass;
 /// Private files and folders, no-follow opens, file identity and `flock` locks.
 pub(crate) mod files;
 /// The per-user server socket and peer checks.
@@ -21,6 +24,9 @@ pub(crate) mod procfs;
 pub(crate) mod pty;
 /// Random nonces from the OS.
 pub(crate) mod random;
+/// The subreaper and reaping any child (Linux).
+#[cfg(target_os = "linux")]
+pub(crate) mod reaper;
 /// Replacing a file through a temp file and a rename, and sweeping the temp files of crashed saves.
 pub(crate) mod replace;
 /// The monotonic clock and the next local midnight.

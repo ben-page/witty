@@ -67,6 +67,16 @@ pub fn redirect_stdout_stderr(file: &File) -> io::Result<()> {
     Ok(())
 }
 
+/// Makes this process the leader of a new session and of a new process group (`setsid`), with no
+/// controlling terminal: a terminal closing or a group signal aimed at the parent's group no longer reaches it.
+///
+/// # Errors
+/// `EPERM` when this process already leads a process group.
+pub fn new_session() -> io::Result<()> {
+    rustix::process::setsid()?;
+    Ok(())
+}
+
 /// The machine's host name (`uname`'s node name, what `gethostname` returns and shells put in
 /// `$HOSTNAME`); `None` when it is empty or not UTF-8.
 #[must_use]

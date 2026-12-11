@@ -1,5 +1,6 @@
-//! The PTY master's descriptor and the wake-up the PTY writer waits on. The only module of this crate whose public
-//! signatures name a descriptor type.
+//! The PTY master's descriptor, its size and foreground group, and the wake-up the PTY writer waits on. Its public
+//! signatures name a descriptor type, because a PTY master is nothing else (as do `fdpass`'s, whose packets carry
+//! descriptors).
 
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
@@ -102,6 +103,40 @@ pub fn poll_writable_or_woken(
 pub fn set_nonblocking(fd: impl AsFd) -> io::Result<()> {
     let flags = rustix::fs::fcntl_getfl(&fd)?;
     Ok(rustix::fs::fcntl_setfl(&fd, flags | OFlags::NONBLOCK)?)
+}
+
+/// The PTY's size in cells, `(cols, rows)` (`TIOCGWINSZ` on the master).
+///
+/// # Errors
+/// The `ioctl` failed (for example, `master` is no terminal).
+pub fn pty_size(master: BorrowedFd<'_>) -> io::Result<(u16, u16)> {
+    let size = rustix::termios::tcgetwinsize(master)?;
+    Ok((size.ws_col, size.ws_row))
+}
+
+/// Sets the PTY's size in cells (`TIOCSWINSZ` on the master); the kernel sends `SIGWINCH` to the PTY's
+/// foreground group when the size changes. The pixel size is left at zero.
+///
+/// # Errors
+/// The `ioctl` failed.
+pub fn set_pty_size(master: BorrowedFd<'_>, cols: u16, rows: u16) -> io::Result<()> {
+    let size = rustix::termios::Winsize {
+        ws_row: rows,
+        ws_col: cols,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    Ok(rustix::termios::tcsetwinsize(master, size)?)
+}
+
+/// The PTY's foreground process group (`TIOCGPGRP` on the master): the job the shell runs, or the shell.
+///
+/// # Errors
+/// The `ioctl` failed, or the PTY has no foreground group (`EOPNOTSUPP`: no session owns it yet).
+pub fn pty_foreground_group(master: BorrowedFd<'_>) -> io::Result<u32> {
+    let pgrp = rustix::termios::tcgetpgrp(master)?;
+    u32::try_from(pgrp.as_raw_pid())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "negative process group"))
 }
 
 /// Duplicates the PTY master's file descriptor into an independently owned
@@ -281,6 +316,55 @@ mod tests {
         let mut buf = [0u8; 1];
         File::from(dup).read_exact(&mut buf).unwrap();
         assert_eq!(&buf, b"x");
+    }
+
+    /// A PTY of 80x24 running `sh`: the master, our own copy of its descriptor, and the shell.
+    fn pty_with_shell() -> (
+        Box<dyn portable_pty::MasterPty + Send>,
+        OwnedFd,
+        Box<dyn portable_pty::Child + Send + Sync>,
+    ) {
+        use portable_pty::{CommandBuilder, PtySize, native_pty_system};
+        let pair = native_pty_system()
+            .openpty(PtySize {
+                rows: 24,
+                cols: 80,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .unwrap();
+        let shell = pair.slave.spawn_command(CommandBuilder::new("sh")).unwrap();
+        let fd = dup_master_fd(&*pair.master).unwrap();
+        (pair.master, fd, shell)
+    }
+
+    #[test]
+    fn pty_size_round_trips() {
+        let (_master, fd, mut shell) = pty_with_shell();
+        assert_eq!(pty_size(fd.as_fd()).unwrap(), (80, 24));
+        set_pty_size(fd.as_fd(), 100, 30).unwrap();
+        assert_eq!(pty_size(fd.as_fd()).unwrap(), (100, 30));
+        shell.kill().unwrap();
+        shell.wait().unwrap();
+    }
+
+    #[test]
+    fn the_foreground_group_is_the_shells() {
+        let (_master, fd, mut shell) = pty_with_shell();
+        let pid = shell.process_id().unwrap();
+        // The shell leads its session and its group; an interactive one may set its group again, so the
+        // answer is polled for a short while.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let got = pty_foreground_group(fd.as_fd());
+            if matches!(got, Ok(p) if p == pid) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "{got:?}, the shell is {pid}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        shell.kill().unwrap();
+        shell.wait().unwrap();
     }
 
     /// A master that only answers `as_raw_fd`: what a test needs to hand `dup_master_fd` a descriptor it cannot trust.
