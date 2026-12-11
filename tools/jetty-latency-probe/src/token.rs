@@ -11,9 +11,9 @@
 //! environment and delegate to them.
 
 use std::ffi::OsString;
-use std::fs::{self, DirBuilder, OpenOptions};
-use std::io::{self, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::fs::{self, DirBuilder};
+use std::io;
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
 /// Directory under the state home that holds this program's state.
@@ -74,20 +74,19 @@ pub fn save_token_at(path: &Path, token: &str) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
     }
-    let mut tmp_name = path.as_os_str().to_owned();
-    tmp_name.push(".tmp");
-    let tmp = PathBuf::from(tmp_name);
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&tmp)?;
-    // `mode` applies only on creation; a stale temp file may be wider.
-    file.set_permissions(fs::Permissions::from_mode(0o600))?;
-    file.write_all(token.as_bytes())?;
-    file.sync_all()?;
-    fs::rename(&tmp, path)
+    // Private: the token lets this program capture the screen. ReplaceLink: the probe's own file is
+    // replaced, never a link's target. No folder sync and no stamp: a lost token only costs a share
+    // dialog, and the probe is the only writer.
+    let options = jetty_platform::ReplaceOptions {
+        mode: jetty_platform::FileMode::Private,
+        symlink: jetty_platform::OnSymlink::ReplaceLink,
+        sync_dir: false,
+        unless_changed: None,
+    };
+    jetty_platform::replace_file(path, token.as_bytes(), &options).map_err(|e| match e {
+        jetty_platform::ReplaceError::Io(e) => e,
+        jetty_platform::ReplaceError::Changed => io::Error::other(e),
+    })
 }
 
 /// Saves `token` at [`token_path`].
