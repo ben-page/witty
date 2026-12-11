@@ -9,8 +9,10 @@ use jetty_protocol::TerminalId;
 use jetty_protocol::keeper::KEEPER_PROTO;
 
 use super::*;
+use crate::MAX_RESTARTS;
 
-/// Held as the keeper holds it, over any two descriptors.
+/// Held as the keeper holds it, over any two descriptors: its program has exited once the second (standing in for
+/// the pidfd) is a pipe's read end with something written to it.
 #[derive(Debug)]
 struct FakeHeld([OwnedFd; 2]);
 
@@ -21,6 +23,10 @@ impl Hold for FakeHeld {
 
     fn copies(&self) -> io::Result<[OwnedFd; 2]> {
         Ok([self.0[0].try_clone()?, self.0[1].try_clone()?])
+    }
+
+    fn has_exited(&self) -> bool {
+        jetty_platform::wait_readable(&self.0[1], Some(std::time::Duration::ZERO)).unwrap_or(false)
     }
 }
 
@@ -179,10 +185,34 @@ impl Rig {
     }
 }
 
-/// Two descriptors standing in for a master and a pidfd.
-fn fds() -> Vec<OwnedFd> {
-    let (r, w) = std::io::pipe().expect("pipe");
-    vec![OwnedFd::from(r), OwnedFd::from(w)]
+/// A program standing in for a terminal's: [`Program::fds`] are its master and pidfd, and the master's other end
+/// tells whether every copy of the master has closed (the program's hangup).
+struct Program {
+    /// The master's other end: reads end-of-file once every copy of the master is closed.
+    slave: std::io::PipeReader,
+    /// Writing here makes the pidfd say the program exited.
+    exits: std::io::PipeWriter,
+}
+
+impl Program {
+    /// A program, and its master and pidfd to register.
+    fn new() -> (Self, Vec<OwnedFd>) {
+        let (slave, master) = std::io::pipe().expect("pipe");
+        let (pidfd, exits) = std::io::pipe().expect("pipe");
+        let fds = vec![OwnedFd::from(master), OwnedFd::from(pidfd)];
+        (Self { slave, exits }, fds)
+    }
+
+    /// Whether every copy of its master is closed: it got its hangup.
+    fn hung_up(&self) -> bool {
+        jetty_platform::wait_readable(&self.slave, Some(std::time::Duration::ZERO)).unwrap_or(false)
+    }
+
+    /// The program exits: its pidfd says so.
+    fn exit(&mut self) {
+        use std::io::Write;
+        self.exits.write_all(b"x").expect("write");
+    }
 }
 
 #[test]
@@ -201,7 +231,8 @@ fn a_crashed_server_is_restarted_and_the_next_takes_its_terminal_over() {
         terminal: TerminalId(7),
         pid: 500,
     };
-    assert_eq!(rig.msg(&s, register, fds()), Flow::Go);
+    let (_program, fds) = Program::new();
+    assert_eq!(rig.msg(&s, register, fds), Flow::Go);
 
     assert_eq!(rig.exit(server, ChildExit::Signal(9)), Flow::Go);
     assert_eq!(
@@ -244,28 +275,92 @@ fn sigterm_with_nothing_held_exits() {
     drop(rig.term);
 }
 
-fn crashed_with_a_terminal() -> Table<&'static str> {
+/// A server that registered a terminal and crashed past its restarts leaves it held with no server.
+fn held_with_no_server(rig: &mut Rig) -> Program {
+    let (server, _starter) = rig.start_server(1);
+    let (accepted, s) = rig.hello(2, Role::Server, server);
+    assert!(accepted);
+    let (program, fds) = Program::new();
+    let register = ToKeeper::Register {
+        terminal: TerminalId(1),
+        pid: 500,
+    };
+    assert_eq!(rig.msg(&s, register, fds), Flow::Go);
+    let mut pid = server;
+    for _ in 0..MAX_RESTARTS {
+        assert_eq!(rig.exit(pid, ChildExit::Signal(9)), Flow::Go);
+        pid = rig.procs.spawned().last().expect("restarted").0;
+    }
+    assert_eq!(rig.exit(pid, ChildExit::Signal(9)), Flow::Go);
+    assert_eq!(
+        rig.procs.spawned().len(),
+        1 + MAX_RESTARTS,
+        "the budget is spent"
+    );
+    assert!(!program.hung_up(), "held");
+    program
+}
+
+/// F3: a keeper holding terminals with no server, told `SIGTERM`, lets every terminal go (its program gets its
+/// hangup) and exits, rather than holding them for a server that will never come.
+#[test]
+fn sigterm_with_terminals_held_and_no_server_lets_them_go_and_exits() {
+    let mut rig = Rig::new();
+    let program = held_with_no_server(&mut rig);
+    assert_eq!(rig.keeper.on_term(), Flow::Exit);
+    assert!(program.hung_up(), "the keeper's copy is still open");
+}
+
+/// F3: an orphan whose program has exited (its dead server reaped it but never closed it) is dropped at a server's
+/// exit, and is no reason to restart one.
+#[test]
+fn an_orphan_whose_program_exited_is_dropped_at_a_server_exit() {
+    let mut rig = Rig::new();
+    let (server, _starter) = rig.start_server(1);
+    let (accepted, s) = rig.hello(2, Role::Server, server);
+    assert!(accepted);
+    let (mut program, fds) = Program::new();
+    let register = ToKeeper::Register {
+        terminal: TerminalId(1),
+        pid: 500,
+    };
+    assert_eq!(rig.msg(&s, register, fds), Flow::Go);
+    program.exit();
+    assert_eq!(rig.exit(server, ChildExit::Signal(9)), Flow::Exit);
+    assert_eq!(rig.procs.spawned().len(), 1, "restarted for a dead program");
+    assert!(program.hung_up(), "still held");
+}
+
+/// A table whose server 10 holds one terminal, and that terminal's program.
+fn crashed_with_a_terminal() -> (Table<FakeHeld>, Program) {
     let mut table = Table::new();
     table.server_started(10, "/bin/server".into(), vec![], vec![], "/log".into());
-    table.register(10, jetty_protocol::TerminalId(1), 100, "t1");
-    table
+    let (program, fds) = Program::new();
+    let [master, pidfd]: [OwnedFd; 2] = fds.try_into().expect("two");
+    table.register(
+        10,
+        jetty_protocol::TerminalId(1),
+        100,
+        FakeHeld::from_fds(master, pidfd),
+    );
+    (table, program)
 }
 
 #[test]
 fn a_pending_sigterm_is_applied_before_a_server_exit_is_decided() {
     // `select!` picks a ready arm at random: at logout the server's exit may be handled before the keeper's
-    // own SIGTERM. The pending SIGTERM must still stop the restart.
+    // own SIGTERM. The pending SIGTERM must still stop the restart: with no server left, the terminal is let go.
     let (term_tx, term_rx) = bounded(1);
     term_tx.try_send(()).unwrap();
-    let mut table = crashed_with_a_terminal();
+    let (mut table, _program) = crashed_with_a_terminal();
     assert_eq!(
         decide_server_exit(&mut table, &term_rx, 10, Instant::now()),
-        Decision::Wait
+        Decision::Exit
     );
     assert!(term_rx.try_recv().is_err(), "the SIGTERM was taken");
 
     // No SIGTERM: the crash restarts the server.
-    let mut table = crashed_with_a_terminal();
+    let (mut table, _program) = crashed_with_a_terminal();
     assert!(matches!(
         decide_server_exit(&mut table, &term_rx, 10, Instant::now()),
         Decision::Restart { .. }

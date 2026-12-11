@@ -19,13 +19,16 @@
 //! A server runs with exactly its starter's environment (sent in `StartServer`), never the keeper's own, and in `/`,
 //! as the keeper itself does once its starter has started it there.
 //!
-//! When a server exits, its starter (if still connected) is told (`ServerExited`). A server that left terminals
-//! held is restarted at once, with the command line and environment it was started with, up to 3 times in 600 s;
-//! past that the terminals stay held for the next server started. An orphan's exit is sent to the server that took
-//! it over, and dropped (logged at `info`) before any has. `SIGTERM` (logout) stops restarts, and a pending
-//! `SIGTERM` is applied before any server's exit is decided. The keeper exits, removing `keeper.sock`, once it
-//! holds no terminal and runs no server: when its last server or orphan exits, on `SIGTERM`, when its last
-//! connection closes, and after 6 s with no connection at all.
+//! When a server exits, its starter (if still connected) is told (`ServerExited`), and every terminal held whose
+//! program has exited (one the dead server reaped but never closed) is dropped. A server that left terminals held
+//! is restarted at once, with the command line and environment it was started with, up to 3 times in 600 s; past
+//! that the terminals stay held for the next server started. An orphan's exit is sent to the server that took it
+//! over, and dropped (logged at `info`) before any has. `SIGTERM` (logout) stops restarts, and a pending `SIGTERM`
+//! is applied before any server's exit is decided; once it has come and no server runs (then, or when the last one
+//! exits), nothing can take the terminals over, so every one is let go (its program gets its hangup). The keeper
+//! exits, removing `keeper.sock`, once it holds no terminal and runs no server: when its last server or orphan
+//! exits, on `SIGTERM` with no server running, when its last connection closes, and after 6 s with no connection
+//! at all.
 //!
 //! Log level: `JETTY_LOG` (`error`, `warn`, `info`, `debug`, `trace`; default `info`).
 //!

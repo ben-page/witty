@@ -31,6 +31,8 @@ pub trait Hold {
     /// # Errors
     /// A copy could not be made (out of descriptors, say).
     fn copies(&self) -> io::Result<[OwnedFd; 2]>;
+    /// Whether the terminal's program has exited (reaped or not), as its pidfd says.
+    fn has_exited(&self) -> bool;
 }
 
 /// How the keeper starts its servers and learns of its children's exits.
@@ -175,10 +177,18 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
         }
     }
 
-    /// `SIGTERM` (logout): a server that exits from now on is not restarted.
+    /// `SIGTERM` (logout): a server that exits from now on is not restarted. With no server running, nothing can
+    /// take the terminals held over any more: every one is let go, and the keeper exits.
     pub fn on_term(&mut self) -> Flow {
         tracing::info!("SIGTERM: a server that exits from now on is not restarted");
         self.table.stop_restarts();
+        let released = self.table.release_if_stopped();
+        if released > 0 {
+            tracing::info!(
+                terminals = released,
+                "no server runs: let go of every terminal held"
+            );
+        }
         self.exit_if_empty()
     }
 
@@ -446,8 +456,8 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
 
 /// Server `pid` has exited at `now`: what to do. A `SIGTERM` waiting on `term` is applied first: `select!` picks
 /// among ready arms at random, so at logout the server's exit may be handled before the keeper's own `SIGTERM`, and
-/// that server must not be restarted.
-fn decide_server_exit<H>(
+/// that server must not be restarted. Orphans whose program has exited are dropped first ([`Table::server_exited`]).
+fn decide_server_exit<H: Hold>(
     table: &mut Table<H>,
     term: &Receiver<()>,
     pid: u32,
@@ -457,7 +467,7 @@ fn decide_server_exit<H>(
         tracing::info!("SIGTERM: a server that exits from now on is not restarted");
         table.stop_restarts();
     }
-    table.server_exited(pid, now)
+    table.server_exited(pid, now, H::has_exited)
 }
 
 #[cfg(test)]

@@ -39,6 +39,11 @@ fn started(server: u32) -> Table<&'static str> {
     t
 }
 
+/// No held terminal's program has exited.
+fn live<H>(_: &H) -> bool {
+    false
+}
+
 fn held(terminal: TerminalId, server: u32, pid: u32) -> HeldTerminal {
     HeldTerminal {
         terminal,
@@ -53,7 +58,7 @@ fn a_server_exit_with_terminals_held_restarts_it() {
     let mut t = started(10);
     t.register(10, T1, 100, "t1");
     assert!(t.is_server(10));
-    assert_eq!(t.server_exited(10, now), restart());
+    assert_eq!(t.server_exited(10, now, live), restart());
     assert!(!t.is_server(10));
     assert!(!t.is_empty(), "the terminal stays held for the new server");
 }
@@ -64,15 +69,15 @@ fn a_server_exit_with_nothing_held_and_no_other_server_exits() {
     let mut t = started(10);
     t.register(10, T1, 100, "t1");
     assert!(t.close(10, T1).is_some());
-    assert_eq!(t.server_exited(10, now), Decision::Exit);
+    assert_eq!(t.server_exited(10, now, live), Decision::Exit);
     assert!(t.is_empty());
 
     // Another server still runs: the keeper waits for it.
     let mut t = started(10);
     t.server_started(11, exe(), args(), env(), log());
-    assert_eq!(t.server_exited(11, now), Decision::Wait);
+    assert_eq!(t.server_exited(11, now, live), Decision::Wait);
     assert!(!t.is_empty());
-    assert_eq!(t.server_exited(10, now), Decision::Exit);
+    assert_eq!(t.server_exited(10, now, live), Decision::Exit);
 }
 
 #[test]
@@ -82,12 +87,17 @@ fn the_fourth_crash_in_600_s_waits() {
     t.register(10, T1, 100, "t1");
     for (i, server) in (10..13).enumerate() {
         let at = now + Duration::from_secs(u64::try_from(i).unwrap() * 100);
-        assert_eq!(t.server_exited(server, at), restart(), "crash {}", i + 1);
+        assert_eq!(
+            t.server_exited(server, at, live),
+            restart(),
+            "crash {}",
+            i + 1
+        );
         t.server_started(server + 1, exe(), args(), env(), log());
     }
     // A fourth crash 300 s after the first: the budget is spent, and the terminal stays held.
     assert_eq!(
-        t.server_exited(13, now + Duration::from_secs(300)),
+        t.server_exited(13, now + Duration::from_secs(300), live),
         Decision::Wait
     );
     assert_eq!(t.held(), vec![held(T1, 10, 100)]);
@@ -96,25 +106,78 @@ fn the_fourth_crash_in_600_s_waits() {
     // The next server started takes it over; once the first crash is 600 s old, a crash restarts again.
     t.server_started(14, exe(), args(), env(), log());
     assert_eq!(t.take_orphans(14).len(), 1);
-    assert_eq!(t.server_exited(14, now + RESTART_WINDOW), restart());
+    assert_eq!(t.server_exited(14, now + RESTART_WINDOW, live), restart());
 }
 
+/// Logout: `SIGTERM` reaches the keeper and the server in any order. Once restarts are stopped and no server runs,
+/// nothing can take the terminals over: every one is let go (its program gets its hangup) and the keeper exits.
 #[test]
-fn after_stop_restarts_a_server_exit_waits_or_exits() {
+fn after_stop_restarts_the_last_server_exit_lets_every_terminal_go() {
     let now = Instant::now();
-    // Logout: SIGTERM reaches the keeper and the server in any order; the server ending its terminals is never
-    // restarted.
-    let mut t = started(10);
-    t.register(10, T1, 100, "t1");
+    let h = Rc::new(());
+    let mut t = Table::new();
+    t.server_started(10, exe(), args(), env(), log());
+    t.server_started(11, exe(), args(), env(), log());
+    t.register(10, T1, 100, Rc::clone(&h));
     t.stop_restarts();
-    assert_eq!(t.server_exited(10, now), Decision::Wait);
-    // Its program exits in turn: nothing is left.
-    assert_eq!(t.orphan_exited(100), None);
+    assert_eq!(t.server_exited(10, now, live), Decision::Wait, "11 runs");
+    assert_eq!(Rc::strong_count(&h), 2, "held while a server runs");
+    assert_eq!(t.server_exited(11, now, live), Decision::Exit);
+    assert_eq!(Rc::strong_count(&h), 1, "let go");
     assert!(t.is_empty());
 
     let mut t = started(10);
     t.stop_restarts();
-    assert_eq!(t.server_exited(10, now), Decision::Exit);
+    assert_eq!(t.server_exited(10, now, live), Decision::Exit);
+}
+
+/// `SIGTERM` after the last server exited (its restart budget spent, say): the terminals held are let go at once.
+#[test]
+fn stopping_restarts_with_no_server_lets_every_terminal_go() {
+    let now = Instant::now();
+    let h = Rc::new(());
+    let mut t = Table::new();
+    t.server_started(10, exe(), args(), env(), log());
+    t.register(10, T1, 100, Rc::clone(&h));
+    for _ in 0..MAX_RESTARTS {
+        assert_eq!(t.server_exited(10, now, live), restart());
+        t.server_started(10, exe(), args(), env(), log());
+    }
+    assert_eq!(
+        t.server_exited(10, now, live),
+        Decision::Wait,
+        "budget spent"
+    );
+    assert_eq!(t.release_if_stopped(), 0, "restarts are not stopped");
+    assert_eq!(Rc::strong_count(&h), 2, "held");
+
+    t.stop_restarts();
+    assert_eq!(t.release_if_stopped(), 1);
+    assert_eq!(Rc::strong_count(&h), 1, "let go");
+    assert!(t.is_empty());
+
+    // While a server runs, it may still take the terminals over.
+    let mut t = Table::new();
+    t.server_started(10, exe(), args(), env(), log());
+    t.register(10, T1, 100, Rc::clone(&h));
+    t.stop_restarts();
+    assert_eq!(t.release_if_stopped(), 0, "server 10 runs");
+}
+
+/// A server's exit drops every orphan whose program has already exited (one the dead server reaped but never
+/// closed): it is no terminal for the next server, and is no reason to restart one.
+#[test]
+fn a_server_exit_drops_orphans_whose_program_has_exited() {
+    let now = Instant::now();
+    let mut t = started(10);
+    t.register(10, T1, 100, "live");
+    t.register(10, T2, 200, "dead");
+    assert_eq!(t.server_exited(10, now, |h| *h == "dead"), restart());
+    assert_eq!(t.held(), vec![held(T1, 10, 100)]);
+
+    let mut t = started(10);
+    t.register(10, T2, 200, "dead");
+    assert_eq!(t.server_exited(10, now, |h| *h == "dead"), Decision::Exit);
 }
 
 #[test]
@@ -122,13 +185,13 @@ fn an_orphan_exit_names_its_terminal_and_current_server() {
     let now = Instant::now();
     let mut t = started(10);
     t.register(10, T1, 100, "t1");
-    assert_eq!(t.server_exited(10, now), restart());
+    assert_eq!(t.server_exited(10, now, live), restart());
     t.server_started(11, exe(), args(), env(), log());
     assert_eq!(t.take_orphans(11), vec![(T1, 100, &"t1")]);
     assert_eq!(t.orphan_exited(100), Some((11, T1)));
     assert_eq!(t.held(), vec![]);
     assert!(!t.is_empty(), "server 11 still runs");
-    assert_eq!(t.server_exited(11, now), Decision::Exit);
+    assert_eq!(t.server_exited(11, now, live), Decision::Exit);
 }
 
 #[test]
@@ -136,7 +199,7 @@ fn an_orphan_exiting_before_takeover_is_dropped() {
     let now = Instant::now();
     let mut t = started(10);
     t.register(10, T1, 100, "t1");
-    assert_eq!(t.server_exited(10, now), restart());
+    assert_eq!(t.server_exited(10, now, live), restart());
     t.server_started(11, exe(), args(), env(), log());
     assert_eq!(t.orphan_exited(100), None);
     assert_eq!(t.held(), vec![]);
@@ -149,7 +212,7 @@ fn take_orphans_moves_ownership_to_the_new_server() {
     let mut t = started(10);
     t.register(10, T2, 200, "t2");
     t.register(10, T1, 100, "t1");
-    assert_eq!(t.server_exited(10, now), restart());
+    assert_eq!(t.server_exited(10, now, live), restart());
     t.server_started(11, exe(), args(), env(), log());
     t.register(11, TerminalId(3), 300, "t3");
     assert_eq!(

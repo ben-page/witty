@@ -128,6 +128,15 @@ impl Stray {
         self.exits_within(wait)
     }
 
+    /// Sends `SIGTERM` and returns at once.
+    #[allow(
+        dead_code,
+        reason = "not every test crate that shares this module signals a process"
+    )]
+    pub fn term(&self) {
+        self.0.send_signal(Signal::Term).expect("SIGTERM");
+    }
+
     /// Sends `SIGKILL` through its pidfd and waits up to `wait` for the exit; `false` if it still runs. Never panics,
     /// so a guard's `drop` may call it.
     #[allow(

@@ -170,17 +170,28 @@ impl<H> Table<H> {
         self.terminals.remove(&terminal).map(|e| e.held)
     }
 
-    /// Server `server` has exited at `now`: its terminals' programs are now the keeper's children. It is
-    /// restarted when it left terminals that no running server owns, no other server runs, restarts are not
-    /// stopped and the budget has room; the keeper exits when nothing is held and no server runs.
-    pub fn server_exited(&mut self, server: u32, now: Instant) -> Decision {
+    /// Server `server` has exited at `now`: its terminals' programs are now the keeper's children. First every
+    /// orphan whose program `ended` says has exited is dropped (one the dead server reaped but never closed: no
+    /// terminal for the next server, and no reason to restart one). With restarts stopped and no server left,
+    /// nothing can take the terminals over: every one is let go, and the keeper exits. Otherwise the server is
+    /// restarted when it left terminals that no running server owns, no other server runs and the budget has
+    /// room; the keeper exits when nothing is held and no server runs.
+    pub fn server_exited(
+        &mut self,
+        server: u32,
+        now: Instant,
+        ended: impl Fn(&H) -> bool,
+    ) -> Decision {
         let start = self.servers.remove(&server);
         for entry in self.terminals.values_mut() {
             if entry.server == server {
                 entry.orphaned = true;
             }
         }
-        if self.is_empty() {
+        let servers = &self.servers;
+        self.terminals
+            .retain(|_, e| servers.contains_key(&e.server) || !ended(&e.held));
+        if self.release_if_stopped() > 0 || self.is_empty() {
             return Decision::Exit;
         }
         let orphans = self.terminals.values().any(|e| !self.is_server(e.server));
@@ -253,6 +264,17 @@ impl<H> Table<H> {
     /// Stops restarts for good (`SIGTERM`, as at logout): a server that exits from now on is not restarted.
     pub fn stop_restarts(&mut self) {
         self.restarts_stopped = true;
+    }
+
+    /// With restarts stopped and no server running, nothing can take the terminals over any more: lets go of
+    /// every one (its program gets its hangup once no other copy of its master is open). How many were let go.
+    pub fn release_if_stopped(&mut self) -> usize {
+        if !self.restarts_stopped || !self.servers.is_empty() {
+            return 0;
+        }
+        let released = self.terminals.len();
+        self.terminals.clear();
+        released
     }
 
     /// Whether nothing is held and no server runs: the keeper has nothing left to do.

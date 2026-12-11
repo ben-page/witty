@@ -723,6 +723,34 @@ fn a_router_panic_keeps_running_programs() {
     );
 }
 
+/// Logout, with the keeper's `SIGTERM` first: the server then ends, and no server will follow it. A keeper that holds
+/// terminals with no server and restarts stopped lets every terminal go (each program gets its hangup) and exits:
+/// it never keeps programs nobody can reach.
+#[test]
+fn after_sigterm_a_keeper_left_without_a_server_lets_its_terminals_go() {
+    require_keeper();
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let runtime = runtime_dir(tmp.path(), "run");
+    let (started, stream) = start(tmp.path(), &runtime, None);
+    let (window, term) = first_terminal(stream);
+    let (_, shell) = shell_of(&window, term, tmp.path(), "pid");
+
+    started.keeper.term();
+    poll("the keeper saw its SIGTERM", || {
+        keeper_log(tmp.path()).contains("SIGTERM").then_some(())
+    });
+    started.kill_server();
+    assert!(
+        started.keeper.exits_within(LIVENESS),
+        "the keeper kept running; {}",
+        keeper_log(tmp.path())
+    );
+    assert!(
+        shell.exits_within(LIVENESS),
+        "the shell never got its hangup"
+    );
+}
+
 /// The numbers of the `tick <n>` rows of `rows`.
 fn ticks(rows: &[String]) -> impl Iterator<Item = u64> + '_ {
     rows.iter()

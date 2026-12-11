@@ -32,6 +32,10 @@ impl Hold for Held {
     fn copies(&self) -> io::Result<[OwnedFd; 2]> {
         Ok([self.master.try_clone()?, self.process.try_clone()?])
     }
+
+    fn has_exited(&self) -> bool {
+        self.process.has_exited()
+    }
 }
 
 /// Starts servers as the keeper's children and reaps any child.
