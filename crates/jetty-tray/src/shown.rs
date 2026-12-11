@@ -98,6 +98,28 @@ impl FileShown {
         self.dir.join(self.me.file_name())
     }
 
+    /// Removes the stale temp files of crashed saves of dead helpers' records (the writer's
+    /// `.<record name>.<pid>.<n>.jetty-tmp`); a live helper's, and a fresh one, are left alone.
+    fn sweep_dead_temps(&self) {
+        let Ok(entries) = std::fs::read_dir(&self.dir) else {
+            return;
+        };
+        let now = std::time::SystemTime::now();
+        let records: std::collections::BTreeSet<String> = entries
+            .take(MAX_FILES)
+            .filter_map(Result::ok)
+            .filter_map(|e| {
+                let name = e.file_name().into_string().ok()?;
+                let record = name.strip_prefix('.')?.split('.').next()?.to_owned();
+                let (key, tmp) = ProcessKey::of_file(&record)?;
+                (!tmp && key != self.me && !(self.alive)(key)).then_some(record)
+            })
+            .collect();
+        for record in records {
+            jetty_platform::remove_stale_temps(&self.dir.join(record), now);
+        }
+    }
+
     /// The files of helpers that are gone, the oldest helper's first (a file being written last among its own):
     /// each its path and whether it is a record (not one being written). Names that are not a helper's file, and
     /// anything but a plain file, are left alone.
@@ -156,6 +178,7 @@ impl ShownStore for FileShown {
                 tracing::debug!(error = %e, path = %path.display(), "a dead tray helper's record was not deleted");
             }
         }
+        self.sweep_dead_temps();
         taken
     }
 
@@ -824,6 +847,28 @@ mod tests {
         // The new helper crashes: the next one closes what it showed, and only that.
         alive.end(2);
         assert_eq!(alive.store(dir, 3).load(), [entry(1, ":1.2")]);
+    }
+
+    #[test]
+    fn a_dead_helpers_stale_save_temp_is_swept_and_a_fresh_one_kept() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let alive = Alive::of(&[1, 4]);
+        let leftover = |name: &str, age_secs: u64| {
+            let file = std::fs::File::create(dir.join(name)).unwrap();
+            let when = std::time::SystemTime::now() - std::time::Duration::from_secs(age_secs);
+            file.set_modified(when).unwrap();
+        };
+        // A crashed save's leftovers: a dead helper's, old and new, and a live one's, old.
+        leftover(".2-20.7.0.jetty-tmp", 3600);
+        leftover(".3-30.7.1.jetty-tmp", 5);
+        leftover(".4-40.7.0.jetty-tmp", 3600);
+        alive.store(dir, 1).load();
+        assert_eq!(
+            names(dir),
+            [".3-30.7.1.jetty-tmp", ".4-40.7.0.jetty-tmp"],
+            "only the dead helper's stale temp goes"
+        );
     }
 
     #[test]
