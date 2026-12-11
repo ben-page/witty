@@ -32,6 +32,9 @@ pub(crate) struct FrameMemory {
     seen_epoch: Option<u64>,
     /// A drawable frame was planned since the last [`take_behind`](Self::take_behind).
     planned: bool,
+    /// A frame was planned, drawable or not, since the last
+    /// [`take_prepared`](Self::take_prepared).
+    prepared: bool,
     last_selection: Option<SelRange>,
     last_search_current: Option<SelRange>,
     last_search_matches: Vec<SelRange>,
@@ -85,6 +88,7 @@ impl FrameMemory {
             viewport_px: [0.0; 2],
             seen_epoch: None,
             planned: false,
+            prepared: false,
             last_selection: None,
             last_search_current: None,
             last_search_matches: Vec::new(),
@@ -111,6 +115,7 @@ impl FrameMemory {
         viewport_px: [f32; 2],
         palette: &Palette,
     ) -> Option<FramePlan<'_>> {
+        self.prepared = true;
         let (cols, rows) = (grid.cols(), grid.rows());
         let drawn = if cols == 0 || rows == 0 {
             0
@@ -196,7 +201,6 @@ impl FrameMemory {
     }
 
     /// The bytes of the instance buffer this memory plans for.
-    #[cfg(test)]
     pub(crate) fn held_bytes(&self) -> u64 {
         self.capacity * super::INSTANCE_SIZE
     }
@@ -213,6 +217,11 @@ impl FrameMemory {
     /// planned mark. A grid that draws nothing is never behind.
     pub(crate) fn take_behind(&mut self, epoch: u64) -> bool {
         std::mem::take(&mut self.planned) && self.seen_epoch != Some(epoch)
+    }
+
+    /// Whether a frame was planned since the last call, drawable or not; clears the mark.
+    pub(crate) fn take_prepared(&mut self) -> bool {
+        std::mem::take(&mut self.prepared)
     }
 
     /// Marks the rows of the old and the new selection when it changed.

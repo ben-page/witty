@@ -13,10 +13,13 @@
 //!    drains `dirty_rows`. The pass runs inside
 //!    [`RenderResources::prepare_until_current`], which runs it again when an atlas eviction
 //!    during it left a terminal prepared earlier pointing at dead rects;
-//! 3. adds `egui_wgpu::Callback::new_paint_callback(rect, TermCallback { key })`.
+//! 3. adds `egui_wgpu::Callback::new_paint_callback(rect, TermCallback { key })`;
+//! 4. after the prepare pass, calls [`RenderResources::retire_unprepared`], which drops the
+//!    renderers of the views the frame did not prepare.
 //!
 //! Renderers are kept under a [`ViewKey`]: a terminal's pane, or the Overview's preview, which
-//! keeps a renderer of its own even while the window shows the same terminal in a pane.
+//! keeps a renderer of its own even while the window shows the same terminal in a pane; each
+//! is retired on its own.
 //!
 //! [`TermCallback::paint`] runs later under egui-wgpu's read lock and only issues draw calls.
 //! egui sets the viewport to the callback rect, so the `viewport_px` passed to `prepare` must be
@@ -129,6 +132,21 @@ impl RenderResources {
         r.prepare(&mut self.shared, device, queue, grid, viewport_px)
     }
 
+    /// Drops the renderer of every view not prepared since the last call. Call it once a frame,
+    /// after the frame's prepare pass ([`prepare_until_current`](Self::prepare_until_current)):
+    /// a view the frame did not draw (a hidden tab, a closed preview) gives its buffers back. A
+    /// view shown again gets a new renderer, which builds every row; the glyph atlas is shared
+    /// and stays. A second call with no prepare between drops every renderer.
+    pub fn retire_unprepared(&mut self) {
+        retire(&mut self.renderers, |r| &mut r.frame);
+    }
+
+    /// The bytes of every view's instance buffer. Read from CPU values alone.
+    #[must_use]
+    pub fn held_bytes(&self) -> u64 {
+        held_bytes(self.renderers.values().map(|r| &r.frame))
+    }
+
     /// Drops the GPU state kept under `key` (a closed terminal, a closed preview).
     pub fn remove(&mut self, key: ViewKey) {
         self.renderers.remove(&key);
@@ -212,6 +230,17 @@ fn until_stable(start: u64, mut pass: impl FnMut() -> u64) -> bool {
 /// ([`FrameMemory::take_behind`]). Reads every one, so each one's mark is cleared.
 fn any_behind<'a>(frames: impl Iterator<Item = &'a mut FrameMemory>, epoch: u64) -> bool {
     frames.fold(false, |behind, f| f.take_behind(epoch) | behind)
+}
+
+/// Keeps the views whose [`FrameMemory`] (`frame` finds it) planned a frame since the last
+/// call ([`FrameMemory::take_prepared`]), and drops the others. Allocates nothing.
+fn retire<T>(views: &mut HashMap<ViewKey, T>, frame: impl Fn(&mut T) -> &mut FrameMemory) {
+    views.retain(|_, v| frame(v).take_prepared());
+}
+
+/// The instance buffer bytes of `frames` ([`FrameMemory::held_bytes`]).
+fn held_bytes<'a>(frames: impl Iterator<Item = &'a FrameMemory>) -> u64 {
+    frames.map(FrameMemory::held_bytes).sum()
 }
 
 /// Runs `pass` (a prepare pass returning whether every renderer it prepared is current) until

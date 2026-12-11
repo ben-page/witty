@@ -639,3 +639,39 @@ fn a_grid_over_the_device_buffer_limit_draws_without_a_validation_error() {
         .poll(wgpu::PollType::wait_indefinitely())
         .expect("the device finishes the uploads");
 }
+
+#[test]
+#[ignore = "needs a GPU"]
+fn a_view_the_frame_did_not_prepare_gives_its_buffer_back() {
+    let (device, queue) = headless_device();
+    device.on_uncaptured_error(Arc::new(uncaptured_error_handler(ValidationPolicy::Panic)));
+    let shared = test_shared(&device, &FontSettings::default(), &ColorScheme::default());
+    let (cw, ch) = shared.cell_size();
+    let vp = [cw * 200.0, ch * 50.0];
+    let mut res = RenderResources::new(shared);
+    let (shown, hidden) = (key(), ViewKey::OverviewPreview);
+    let (mut a, mut b) = (GridView::new(200, 50), GridView::new(200, 50));
+    res.prepare_until_current(|res| {
+        res.prepare(shown, &device, &queue, &mut a, vp);
+        res.prepare(hidden, &device, &queue, &mut b, vp);
+    });
+    res.retire_unprepared();
+    // 200x50 needs 70,005 slots of 40 bytes; each buffer holds an eighth more.
+    assert_eq!(res.held_bytes(), 2 * 3_150_200);
+
+    res.prepare_until_current(|res| {
+        res.prepare(shown, &device, &queue, &mut a, vp);
+    });
+    res.retire_unprepared();
+    assert_eq!(
+        res.held_bytes(),
+        3_150_200,
+        "the hidden view gave its buffer back"
+    );
+    let stats = res.prepare(hidden, &device, &queue, &mut b, vp);
+    assert_eq!(stats.rows_rebuilt, 50, "shown again, it builds every row");
+    queue.submit([]);
+    device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .expect("the device finishes the uploads");
+}

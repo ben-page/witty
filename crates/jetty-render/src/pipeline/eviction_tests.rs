@@ -1,9 +1,10 @@
 //! An atlas eviction during a frame leaves the terminals prepared earlier in it behind; the frame
-//! prepares them again before it is painted. CPU only: `FrameMemory` stands in for the renderer.
+//! prepares them again before it is painted. A view the frame did not prepare is retired. CPU
+//! only: `FrameMemory` stands in for the renderer.
 
 use super::cpu::CpuState;
 use super::frame::FrameMemory;
-use super::{MAX_REBUILD_PASSES, any_behind, until_current};
+use super::{MAX_REBUILD_PASSES, ViewKey, any_behind, held_bytes, retire, until_current};
 use crate::atlas::{MAX_CACHE_ENTRIES, TEST_FAMILY, test_atlas};
 use crate::color::Palette;
 use crate::grid::GridView;
@@ -21,9 +22,13 @@ struct Term {
 
 impl Term {
     fn new() -> Self {
+        Self::sized(4, 3)
+    }
+
+    fn sized(cols: u16, rows: u16) -> Self {
         Self {
             frame: FrameMemory::new(u64::MAX),
-            grid: GridView::new(4, 3),
+            grid: GridView::new(cols, rows),
         }
     }
 
@@ -193,5 +198,136 @@ fn a_renderer_removed_during_the_frame_is_not_waited_for() {
     assert!(
         !any_behind(terms.values_mut().map(|t| &mut t.frame), 1),
         "the behind renderer is gone"
+    );
+}
+
+/// A view map as `RenderResources` keeps one, `Term` standing in for the renderer.
+type Views = HashMap<ViewKey, Term>;
+
+fn pane(id: u64) -> ViewKey {
+    ViewKey::Terminal(TerminalId::from(id))
+}
+
+/// `RenderResources::retire_unprepared` on `views`.
+fn retire_views(views: &mut Views) {
+    retire(views, |t| &mut t.frame);
+}
+
+/// `RenderResources::held_bytes` of `views`.
+fn held(views: &Views) -> u64 {
+    held_bytes(views.values().map(|t| &t.frame))
+}
+
+fn view(views: &mut Views, key: ViewKey) -> &mut Term {
+    views.get_mut(&key).expect("the view is kept")
+}
+
+#[test]
+fn a_view_not_prepared_is_retired_and_the_others_stay() {
+    // Eleven tabs of 200x50, each shown once; then frames that show tab 0 alone.
+    let mut views: Views = (0..11).map(|i| (pane(i), Term::sized(200, 50))).collect();
+    for t in views.values_mut() {
+        t.prepare(0, 0);
+    }
+    retire_views(&mut views);
+    assert_eq!(views.len(), 11, "every view was prepared");
+    assert_eq!(held(&views), 11 * 3_150_200);
+
+    view(&mut views, pane(0)).prepare(0, 0);
+    retire_views(&mut views);
+    assert_eq!(views.keys().copied().collect::<Vec<_>>(), [pane(0)]);
+    assert_eq!(
+        held(&views),
+        3_150_200,
+        "the ten hidden views give back 31,502,000 bytes"
+    );
+    assert!(
+        !view(&mut views, pane(0)).prepare(0, 0),
+        "the view kept is the one drawn: nothing rebuilds"
+    );
+    retire_views(&mut views);
+    assert_eq!(views.len(), 1);
+}
+
+#[test]
+fn retiring_twice_in_a_row_retires_every_view() {
+    let mut views: Views = [(pane(1), Term::new()), (pane(2), Term::new())].into();
+    for t in views.values_mut() {
+        t.prepare(0, 0);
+    }
+    retire_views(&mut views);
+    assert_eq!(views.len(), 2);
+    // No prepare between the two calls: nothing was prepared since the last.
+    retire_views(&mut views);
+    assert!(views.is_empty());
+    assert_eq!(held(&views), 0);
+    retire_views(&mut views);
+    assert!(views.is_empty(), "an empty map stays empty");
+}
+
+#[test]
+fn the_preview_and_the_pane_of_one_terminal_retire_apart() {
+    let (t, preview) = (pane(7), ViewKey::OverviewPreview);
+    let mut views: Views = [(t, Term::sized(80, 24)), (preview, Term::sized(40, 12))].into();
+    for v in views.values_mut() {
+        v.prepare(0, 0);
+    }
+    retire_views(&mut views);
+    assert_eq!(views.len(), 2, "both drawn");
+
+    // The Overview covers the tab: only the preview is drawn, and the pane retires alone.
+    view(&mut views, preview).prepare(0, 0);
+    retire_views(&mut views);
+    assert_eq!(views.keys().copied().collect::<Vec<_>>(), [preview]);
+
+    // The Overview closes: the pane is shown again, new, and the preview retires alone.
+    let shown = views.entry(t).or_insert_with(|| Term::sized(80, 24));
+    assert!(shown.prepare(0, 0), "a new renderer builds every row");
+    retire_views(&mut views);
+    assert_eq!(views.keys().copied().collect::<Vec<_>>(), [t]);
+}
+
+#[test]
+fn a_retired_view_shown_again_rebuilds_in_full() {
+    let (a, b) = (pane(1), pane(2));
+    let mut views: Views = [(a, Term::new()), (b, Term::new())].into();
+    for v in views.values_mut() {
+        v.prepare(0, 0);
+    }
+    any_behind(views.values_mut().map(|t| &mut t.frame), 0);
+    retire_views(&mut views);
+
+    // A frame that hides `b` retires it.
+    view(&mut views, a).prepare(0, 0);
+    any_behind(views.values_mut().map(|t| &mut t.frame), 0);
+    retire_views(&mut views);
+    assert!(!views.contains_key(&b));
+
+    // `b` is shown again in a frame whose atlas evicts after `b` built its rows: the frame
+    // prepares it again, in full both times, and nothing is behind.
+    let (mut epoch, mut passes, mut b_full) = (0, 0, Vec::new());
+    let current = until_current(|| {
+        passes += 1;
+        let shown = views.entry(b).or_insert_with(Term::new);
+        b_full.push(shown.prepare(epoch, epoch));
+        if passes == 1 {
+            view(&mut views, a).prepare(epoch, epoch + 1);
+            epoch += 1;
+        } else {
+            view(&mut views, a).prepare(epoch, epoch);
+        }
+        !any_behind(views.values_mut().map(|t| &mut t.frame), epoch)
+    });
+    assert!(current);
+    assert_eq!(passes, 2, "the eviction repeats the pass once");
+    assert_eq!(b_full, [true, true], "new, then behind the eviction");
+
+    // Adversarial: views prepared in a pass `prepare_until_current` repeated (the check between
+    // passes clears its own mark) are not retired.
+    retire_views(&mut views);
+    assert_eq!(views.len(), 2);
+    assert!(
+        !view(&mut views, b).prepare(epoch, epoch),
+        "b kept its rows"
     );
 }
