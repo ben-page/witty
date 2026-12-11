@@ -288,6 +288,8 @@ impl Router {
     pub(crate) fn run(mut self, listening: Listening) -> RouterEnd {
         let _span = tracing::info_span!("router").entered();
         self.listening = Some(listening);
+        // Before the restore, which places them, and before any window is served.
+        self.take_orphans();
         self.restore_layouts();
         let mut next_poll = self.status.next_poll_after(self.now.at);
         let mut end = loop {
@@ -671,6 +673,25 @@ impl Router {
                             self.connections.broadcast(&ServerMsg::notice(format!(
                                 "Could not start a terminal: {e}"
                             )));
+                            queue.extend(self.model.terminal_exited(id, self.now.unix));
+                        }
+                    }
+                }
+                Effect::AdoptTerminal { id } => {
+                    self.track_status(id);
+                    match self.adopt(id) {
+                        Ok(()) => {
+                            self.locate_terminal(id);
+                            let cwd = self.known_cwd(id);
+                            self.agent_terminal_started(id, cwd.as_deref());
+                        }
+                        Err(e) => {
+                            self.untrack_status(id);
+                            tracing::warn!(
+                                terminal = id.get(),
+                                error = %e,
+                                "could not take over a terminal; closed it in the keeper"
+                            );
                             queue.extend(self.model.terminal_exited(id, self.now.unix));
                         }
                     }

@@ -5,7 +5,9 @@
 //! terminals stopped after a panic.
 //!
 //! Every terminal started is registered with the keeper (ADR-0037), and every
-//! way it ends closes the keeper's copy exactly once, before any kill: a kill
+//! terminal held, started or taken over from the keeper after a crash
+//! ([`adopt`](Terminals::adopt)), is closed in it exactly once whichever way it
+//! ends, before any kill: a kill
 //! ([`kill`](Terminals::kill)), a stop after a panic
 //! ([`stop`](Terminals::stop)), ending them all at exit
 //! ([`kill_all`](Terminals::kill_all)), or the program's own exit
@@ -26,15 +28,15 @@ use crossbeam_channel::Sender;
 use jetty_core::TerminalId;
 use jetty_term::TermEvent;
 use jetty_term::ports::{
-    EmulatorSettings, PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
+    AdoptSpec, EmulatorSettings, PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
 };
 
 use super::panics::{contained, panic_text};
 use super::rerun::PendingInput;
 use super::{Router, RouterMsg};
-use crate::TerminalKeeper;
 use crate::damage::{DamageMap, PendingEvents, ServerSink};
 use crate::output_activity::OutputActivity;
+use crate::{Orphan, TerminalKeeper};
 
 mod output;
 mod reruns;
@@ -54,6 +56,17 @@ pub(super) enum Called<R> {
     /// The call panicked and the terminal is stopped; `first` when it was
     /// not stopped before, so every window is told.
     Stopped { first: bool },
+}
+
+/// How a terminal the router starts holding stands with the keeper.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Keeping {
+    /// Just started: the keeper is given copies of its master and pidfd.
+    Register,
+    /// Taken over from the keeper: it already holds this terminal, and
+    /// `take_orphans` made it this server's, so it is not registered again.
+    /// It is closed in the keeper when it ends, as every terminal held is.
+    TakenOver,
 }
 
 /// Every terminal the router holds, and what it keeps per terminal.
@@ -81,6 +94,9 @@ pub(super) struct Terminals {
     /// Terminals stopped after a panic: their events are dropped until they
     /// exit (see `panics`).
     stopped: HashSet<TerminalId>,
+    /// The terminals a crashed server left with the keeper, taken at start
+    /// and waiting to be taken over ([`adopt`](Self::adopt)).
+    orphans: HashMap<TerminalId, Orphan>,
 }
 
 impl Terminals {
@@ -114,6 +130,7 @@ impl Terminals {
             started: HashMap::new(),
             reruns: HashMap::new(),
             stopped: HashSet::new(),
+            orphans: HashMap::new(),
         }
     }
 
@@ -146,7 +163,7 @@ impl Terminals {
             .shell_spec(self.shells.shell(), cwd, env, integration, nonce);
         let first = match self.spawn_with(id, spec) {
             Ok(handle) => {
-                self.hold(id, handle);
+                self.hold(id, handle, Keeping::Register);
                 return Ok(None);
             }
             Err(e) => e,
@@ -164,7 +181,7 @@ impl Terminals {
                         shell.join(" "),
                     );
                     self.shells.fell_back_to(shell);
-                    self.hold(id, handle);
+                    self.hold(id, handle, Keeping::Register);
                     return Ok(Some(text));
                 }
                 Err(e) => tracing::debug!(shell = ?shell, error = %e, "fallback shell failed"),
@@ -186,19 +203,100 @@ impl Terminals {
     ) -> Result<(), PtyError> {
         let spec = self.shells.command_spec(argv, cwd, env);
         let handle = self.spawn_with(id, spec)?;
-        self.hold(id, handle);
+        self.hold(id, handle, Keeping::Register);
         self.started.insert(id, (now, label));
         Ok(())
     }
 
-    /// Holds terminal `id`, just started, registering it with the keeper. A
-    /// terminal whose copies cannot be had (a scripted one, or no
-    /// descriptors left) is not registered, and works all the same.
-    fn hold(&mut self, id: TerminalId, handle: Box<dyn TerminalIo>) {
-        match handle.keeper_fds() {
-            Ok(fds) => self.keeper.register(id, handle.shell_pid(), fds),
+    /// Takes the terminals a crashed server left from the keeper (the one
+    /// call that waits on it, bounded, made once as the router starts, before
+    /// any window is served) and keeps them until each is taken over or
+    /// closed. How many were taken.
+    pub(super) fn take_orphans(&mut self) -> usize {
+        for orphan in self.keeper.take_orphans() {
+            if let Some(twice) = self.orphans.insert(orphan.id, orphan) {
+                // The copies of the first go with it; the keeper holds one terminal per id.
+                tracing::warn!(
+                    terminal = twice.id.get(),
+                    "the keeper handed over one terminal twice"
+                );
+            }
+        }
+        self.orphans.len()
+    }
+
+    /// The orphans waiting to be taken over, in id order.
+    pub(super) fn orphan_ids(&self) -> Vec<TerminalId> {
+        let mut ids: Vec<TerminalId> = self.orphans.keys().copied().collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    /// Takes over terminal `id`, an orphan from
+    /// [`take_orphans`](Self::take_orphans): it runs from now on as a
+    /// terminal started here does, its emulator blank at its PTY's size with
+    /// the current emulator settings. If it cannot be taken over, it is
+    /// closed in the keeper, so its program gets its hangup instead of
+    /// running unseen.
+    pub(super) fn adopt(&mut self, id: TerminalId) -> Result<(), PtyError> {
+        let Some(Orphan {
+            pid,
+            master,
+            pidfd,
+            exit,
+            ..
+        }) = self.orphans.remove(&id)
+        else {
+            return Err(PtyError::Pty {
+                id,
+                op: "take over a terminal",
+                message: "the keeper handed over no such terminal".to_owned(),
+            });
+        };
+        let emulator = self.shells.emulator();
+        let spec = AdoptSpec {
+            master,
+            pidfd,
+            pid,
+            scrollback: emulator.scrollback,
+            kitty_keyboard: emulator.kitty_keyboard,
+            exit,
+        };
+        match self.spawner.adopt(id, spec, Arc::clone(&self.sink)) {
+            Ok(handle) => {
+                self.hold(id, handle, Keeping::TakenOver);
+                Ok(())
+            }
             Err(e) => {
-                tracing::debug!(terminal = id.get(), error = %e, "the keeper does not hold this terminal");
+                self.keeper.close(id);
+                Err(e)
+            }
+        }
+    }
+
+    /// Closes in the keeper every orphan not taken over (one the model did
+    /// not place: an id already live), so no program runs unseen.
+    pub(super) fn close_orphans_left(&mut self) {
+        for (id, _orphan) in self.orphans.drain() {
+            tracing::warn!(
+                terminal = id.get(),
+                "a terminal the keeper handed over was not taken over; closed it"
+            );
+            self.keeper.close(id);
+        }
+    }
+
+    /// Holds terminal `id`, from now on closed in the keeper whichever way it
+    /// ends. A terminal just started is registered with the keeper first
+    /// ([`Keeping`]); one whose copies cannot be had (a scripted one, or no
+    /// descriptors left) is not registered, and works all the same.
+    fn hold(&mut self, id: TerminalId, handle: Box<dyn TerminalIo>, keeping: Keeping) {
+        if keeping == Keeping::Register {
+            match handle.keeper_fds() {
+                Ok(fds) => self.keeper.register(id, handle.shell_pid(), fds),
+                Err(e) => {
+                    tracing::debug!(terminal = id.get(), error = %e, "the keeper does not hold this terminal");
+                }
             }
         }
         self.terms.insert(id, handle);

@@ -60,6 +60,12 @@ pub enum Effect {
         /// What to run.
         launch: Launch,
     },
+    /// Take over terminal `id`, whose program a server that crashed left running (ADR-0037): its screen starts
+    /// blank and nothing is typed into it.
+    AdoptTerminal {
+        /// The terminal, under the id it had.
+        id: TerminalId,
+    },
     /// Type `text` and Enter at the terminal's first prompt (re-run).
     TypeAtFirstPrompt {
         /// The terminal to type into.
@@ -320,6 +326,12 @@ impl Model {
 
     fn spawn_info(&mut self, cwd: Option<String>, launch: &Launch) -> TerminalId {
         let id: TerminalId = self.ids.next();
+        self.insert_info(id, cwd, launch);
+        id
+    }
+
+    /// Records terminal `id`, started from `launch` in `cwd`.
+    fn insert_info(&mut self, id: TerminalId, cwd: Option<String>, launch: &Launch) {
         self.terminals.insert(
             id,
             TerminalInfo {
@@ -336,7 +348,6 @@ impl Model {
                 attention: Attention::default(),
             },
         );
-        id
     }
 
     /// The folder a terminal started from `from` gets: the one the shell

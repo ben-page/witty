@@ -51,6 +51,11 @@ impl Shells {
         self.integration = integration;
     }
 
+    /// The emulator settings of new terminals, and of those taken over.
+    pub(super) fn emulator(&self) -> EmulatorSettings {
+        self.emulator
+    }
+
     /// The shell new terminals start.
     pub(super) fn shell(&self) -> &[String] {
         &self.shell

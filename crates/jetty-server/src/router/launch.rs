@@ -75,6 +75,14 @@ impl Router {
         Ok(())
     }
 
+    /// Takes over terminal `id`, whose program a crashed server left with the
+    /// keeper (ADR-0037, fallback step 3): its screen starts blank, its
+    /// program is asked to redraw, and nothing is typed into it. If it cannot
+    /// be taken over it is closed in the keeper (see `Terminals::adopt`).
+    pub(super) fn adopt(&mut self, id: TerminalId) -> Result<(), PtyError> {
+        self.terminals.adopt(id)
+    }
+
     /// `ClientMsg::Launch` from client `w` (showing `ws`): a new tab (with
     /// auto workspace per repo on, placed by its folder's repo), or a split
     /// of a terminal `w` owns.

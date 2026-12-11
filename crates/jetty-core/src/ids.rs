@@ -76,6 +76,13 @@ impl IdGen {
         }
     }
 
+    /// Makes sure no id up to `last` is issued from now on: the next is past both it and every id issued
+    /// before. A `last` at or above `ID_LIMIT` is clamped to just below it, as in
+    /// [`starting_after`](Self::starting_after).
+    pub fn skip_past(&mut self, last: u64) {
+        self.next = self.next.max(last.min(ID_LIMIT - 1) + 1);
+    }
+
     /// Returns the next id as the requested type.
     #[allow(clippy::should_implement_trait)] // not an Iterator: generic over the id type
     pub fn next<T: From<u64>>(&mut self) -> T {
@@ -112,6 +119,17 @@ mod tests {
         let s: SessionId = g.next();
         assert_eq!(s.get(), 11);
         assert_eq!(IdGen::starting_after(0).next::<TabId>().get(), 1);
+    }
+
+    #[test]
+    fn skip_past_never_goes_back() {
+        let mut g = IdGen::starting_after(10);
+        g.skip_past(40);
+        assert_eq!(g.next::<TerminalId>().get(), 41);
+        g.skip_past(5);
+        assert_eq!(g.next::<TerminalId>().get(), 42, "an id already passed");
+        g.skip_past(u64::MAX);
+        assert_eq!(g.next::<TerminalId>().get(), ID_LIMIT);
     }
 
     #[test]

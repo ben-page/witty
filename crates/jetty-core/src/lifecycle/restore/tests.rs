@@ -65,7 +65,7 @@ fn restore_brings_the_workspaces_back_detached_with_fresh_shells() {
     let (m, _, _) = sample();
     let saved = m.saved_layout();
     let mut r = Model::new(vec![]);
-    let fx = r.restore(saved.clone(), &no_resume, UnixSeconds(50));
+    let fx = r.restore(saved.clone(), &[], &no_resume, UnixSeconds(50));
 
     assert_eq!(r.detached().len(), 2);
     let ids: Vec<WorkspaceId> = r.detached().to_vec();
@@ -108,7 +108,7 @@ fn restore_brings_the_workspaces_back_detached_with_fresh_shells() {
 fn a_plain_launch_reattaches_the_most_recently_used_restored_workspace() {
     let (m, _, _) = sample();
     let mut r = Model::new(vec![]);
-    r.restore(m.saved_layout(), &no_resume, UnixSeconds(50));
+    r.restore(m.saved_layout(), &[], &no_resume, UnixSeconds(50));
     let (ws, fx) = r.attach_window(w(9)).unwrap();
     assert_eq!(r.workspace(ws).unwrap().name, "api");
     assert!(spawned(&fx).is_empty(), "no new terminal: it reattached");
@@ -127,7 +127,7 @@ fn commands_and_agents_are_held_not_run() {
     };
     m.new_tab_with(ws, Some("/p".into()), launch);
     let mut r = Model::new(vec![]);
-    let fx = r.restore(m.saved_layout(), &no_resume, UnixSeconds(5));
+    let fx = r.restore(m.saved_layout(), &[], &no_resume, UnixSeconds(5));
     let held: Vec<(Option<String>, Option<String>)> = spawned(&fx)
         .iter()
         .map(|t| {
@@ -156,7 +156,7 @@ fn commands_and_agents_are_held_not_run() {
     // A held command survives another save and restore until it is taken.
     let t1 = spawned(&fx)[1];
     let mut again = Model::new(vec![]);
-    let fx = again.restore(r.saved_layout(), &no_resume, UnixSeconds(6));
+    let fx = again.restore(r.saved_layout(), &[], &no_resume, UnixSeconds(6));
     let infos: Vec<Option<String>> = spawned(&fx)
         .iter()
         .map(|t| again.terminal(*t).unwrap().held.clone())
@@ -185,7 +185,7 @@ fn an_agent_with_a_session_holds_its_resume_command() {
             .then(|| vec!["claude".into(), format!("--resume={s}")])
     };
     let mut r = Model::new(vec![]);
-    let fx = r.restore(m.saved_layout(), &resume, UnixSeconds(5));
+    let fx = r.restore(m.saved_layout(), &[], &resume, UnixSeconds(5));
     let info = r.terminal(spawned(&fx)[0]).unwrap();
     assert_eq!(info.held.as_deref(), Some("claude --resume=s-9"));
     assert_eq!(info.detected, None, "a fresh shell, no agent in it yet");
@@ -248,7 +248,7 @@ fn restore_skips_what_it_cannot_use_and_clamps_the_rest() {
         ],
     };
     let mut r = Model::new(vec![]);
-    r.restore(saved, &no_resume, UnixSeconds(5));
+    r.restore(saved, &[], &no_resume, UnixSeconds(5));
     let names: Vec<String> = r
         .detached()
         .iter()
@@ -287,6 +287,28 @@ fn end_for_restart_records_nothing_and_ends_everything() {
     assert!(m.should_exit(0));
 }
 
+fn adopted_leaf(id: u64, cwd: &str) -> SavedTerminal {
+    SavedTerminal {
+        id: Some(TerminalId::from(id)),
+        cwd: Some(cwd.into()),
+        title: format!("t{id}"),
+        ..SavedTerminal::default()
+    }
+}
+
+fn adopt_effects(fx: &[Effect]) -> Vec<TerminalId> {
+    fx.iter()
+        .filter_map(|e| match e {
+            Effect::AdoptTerminal { id } => Some(*id),
+            _ => None,
+        })
+        .collect()
+}
+
+fn ids(raw: &[u64]) -> Vec<TerminalId> {
+    raw.iter().copied().map(TerminalId::from).collect()
+}
+
 #[test]
 fn saved_layout_writes_each_terminals_id() {
     let (m, a, _) = sample();
@@ -303,6 +325,124 @@ fn saved_layout_writes_each_terminals_id() {
     assert_eq!(written, live);
     let scratch = m.workspace(a).unwrap().scratch.unwrap().terminal;
     assert_eq!(api.scratch.as_ref().and_then(|s| s.id), Some(scratch));
+}
+
+#[test]
+fn an_adopted_leaf_keeps_its_id_and_holds_nothing() {
+    let running = SavedTerminal {
+        command: vec!["htop".into()],
+        running: Some("make watch".into()),
+        held: Some("npm test".into()),
+        profile: Some("Top".into()),
+        ..adopted_leaf(5, "/a")
+    };
+    let saved = SavedLayout {
+        workspaces: vec![workspace(
+            "w",
+            vec![tab(SavedPane::Split {
+                dir: SplitDir::Right,
+                ratio: 0.4,
+                a: Box::new(SavedPane::Leaf(running)),
+                b: Box::new(SavedPane::Leaf(adopted_leaf(6, "/b"))),
+            })],
+        )],
+    };
+    let mut r = Model::new(vec![]);
+    let fx = r.restore(saved, &ids(&[5]), &no_resume, UnixSeconds(5));
+
+    assert_eq!(adopt_effects(&fx), ids(&[5]));
+    let wk = r.workspace(r.detached()[0]).unwrap();
+    let panes = wk.tabs[0].layout.terminals();
+    assert_eq!(panes[0], TerminalId::from(5), "in place, under its own id");
+    let info = r.terminal(panes[0]).unwrap();
+    assert_eq!(info.held, None, "its program still runs: nothing is held");
+    assert_eq!(info.title, "t5");
+    assert_eq!(info.profile.as_deref(), Some("Top"));
+    assert_eq!(info.launched, ["htop"]);
+    assert_eq!(info.cwd.path(), Some("/a"));
+    // The leaf no live program holds is a fresh shell under a new id: its saved id is never reused.
+    assert_eq!(spawned(&fx), vec![panes[1]]);
+    assert_ne!(panes[1], TerminalId::from(6));
+    assert!(
+        !fx.iter()
+            .any(|e| matches!(e, Effect::SpawnTerminal { id, .. } if *id == panes[0]))
+    );
+}
+
+#[test]
+fn adopted_ids_no_leaf_names_go_to_a_recovered_workspace() {
+    let saved = SavedLayout {
+        workspaces: vec![workspace(
+            "w",
+            vec![tab(SavedPane::Leaf(adopted_leaf(5, "/a")))],
+        )],
+    };
+    let mut r = Model::new(vec![]);
+    // Unordered, and one id twice.
+    let fx = r.restore(saved, &ids(&[9, 5, 7, 9]), &no_resume, UnixSeconds(5));
+
+    let mut adopted = adopt_effects(&fx);
+    adopted.sort();
+    assert_eq!(adopted, ids(&[5, 7, 9]), "each adopted once");
+    assert_eq!(r.detached().len(), 2);
+    // The saved workspace stays the most recently used: a plain launch reattaches it first.
+    let saved_ws = r.workspace(*r.detached().last().unwrap()).unwrap();
+    assert_eq!(saved_ws.name, "w");
+    let recovered = r.workspace(r.detached()[0]).unwrap();
+    assert_eq!(recovered.name, "Recovered");
+    assert_eq!(recovered.shown_in, None);
+    assert_eq!(recovered.detached_at, Some(UnixSeconds(5)));
+    let tabs: Vec<Vec<TerminalId>> = recovered
+        .tabs
+        .iter()
+        .map(|t| t.layout.terminals())
+        .collect();
+    assert_eq!(tabs, [ids(&[7]), ids(&[9])], "one tab per terminal");
+    for t in ids(&[7, 9]) {
+        assert_eq!(r.terminal(t).unwrap().held, None);
+    }
+    assert!(spawned(&fx).is_empty(), "no fresh shell");
+}
+
+#[test]
+fn new_ids_start_after_the_largest_adopted_id() {
+    let saved = SavedLayout {
+        workspaces: vec![workspace(
+            "w",
+            vec![
+                tab(SavedPane::Leaf(adopted_leaf(3, "/a"))),
+                tab(SavedPane::Leaf(adopted_leaf(2, "/b"))),
+            ],
+        )],
+    };
+    let mut r = Model::new(vec![]);
+    let fx = r.restore(saved, &ids(&[40, 2]), &no_resume, UnixSeconds(5));
+    // The saved leaf 3 that no program holds gets a new id past every adopted one.
+    let fresh = spawned(&fx);
+    assert_eq!(fresh.len(), 1);
+    assert!(fresh[0].get() > 40, "{fresh:?}");
+    // So do the workspaces and tabs, and whatever comes later.
+    for ws in r.detached() {
+        assert!(ws.get() > 40);
+        for t in &r.workspace(*ws).unwrap().tabs {
+            assert!(t.id.get() > 40);
+        }
+    }
+    let (ws, fx) = r
+        .attach_window_to_new(w(1), None, Launch::default())
+        .unwrap();
+    assert!(ws.get() > 40);
+    assert!(spawned(&fx).iter().all(|t| t.get() > 40));
+}
+
+#[test]
+fn an_adopted_id_already_live_is_not_taken_twice() {
+    let mut r = Model::new(vec![]);
+    let (ws, _) = r.attach_window(w(1)).unwrap();
+    let live = first_terminal(&r, ws);
+    let fx = r.restore(SavedLayout::default(), &[live], &no_resume, UnixSeconds(5));
+    assert_eq!(adopt_effects(&fx), []);
+    assert!(r.detached().is_empty(), "no Recovered workspace for it");
 }
 
 /// `layout` with every terminal's id taken out.
