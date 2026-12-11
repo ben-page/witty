@@ -150,9 +150,9 @@ Workspace. A pane can move only when it is not its workspace's only terminal; ot
 why and the context menu's entry is greyed out.
 
 A tab's context menu has **Move to Workspace**. The command palette has "Switch to Workspace: *name*", "Move Tab to
-Workspace: *name*" (when it can move, unless it is the window's only tab), "Move Pane to Workspace: *name*" (for the focused pane, when it can move), New Workspace, Rename
-Workspace and End Workspace. The
-actions `new_workspace`, `rename_workspace` and `end_workspace` have no shortcut by default; bind them under `[keys]`.
+Workspace: *name*" (listed only while the active tab can move (not the window's only tab)), "Move Pane to Workspace:
+*name*" (for the focused pane, when it can move), New Workspace, Rename Workspace and End Workspace. The actions
+`new_workspace`, `rename_workspace` and `end_workspace` have no shortcut by default; bind them under `[keys]`.
 
 In the [Overview](notifications-and-tray.md#the-overview), a terminal's row menu has **Move to New Window**, **Move
 to** each other workspace, **Move to New Workspace** and, when the terminal is in a repository whose workspace is not

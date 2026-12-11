@@ -39,18 +39,24 @@ pub(super) fn list_rows<R>(ui: &mut Ui, list: bool, add_rows: impl FnOnce(&mut U
 /// [`forget_kept`] each frame for the levels not open.
 pub(super) fn keep_in_view(ui: &Ui, depth: usize, index: usize, row: &Response) {
     let id = kept_id();
-    let kept = |ui: &Ui| ui.data(|d| d.get_temp::<Vec<Option<usize>>>(id).unwrap_or_default());
-    if kept(ui).get(depth).copied().flatten() != Some(index) {
+    let seen = ui.data_mut(|d| {
+        let levels = d.get_temp_mut_or_default::<Vec<Option<usize>>>(id);
+        levels.get(depth).copied().flatten()
+    });
+    if seen != Some(index) {
         row.scroll_to_me_animation(None, ScrollAnimation::none());
     }
     // Recorded only once the row shows (the first, sizing pass of a
     // drop-down draws nothing), give or take a point of rounding: scrolled
     // to the bottom, the last row ends a fraction past the clip.
     if ui.clip_rect().contains_rect(row.rect.shrink(1.0)) {
-        let mut levels = kept(ui);
-        levels.resize(levels.len().max(depth + 1), None);
-        levels[depth] = Some(index);
-        ui.data_mut(|d| d.insert_temp(id, levels));
+        ui.data_mut(|d| {
+            let levels = d.get_temp_mut_or_default::<Vec<Option<usize>>>(id);
+            if levels.len() <= depth {
+                levels.resize(depth + 1, None);
+            }
+            levels[depth] = Some(index);
+        });
     }
 }
 
