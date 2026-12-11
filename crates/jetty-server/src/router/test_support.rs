@@ -249,9 +249,9 @@ const BASE_UNIX: u64 = 1_800_000_000;
 /// ([`at`](Self::at)), as `Router::run` drives it, without its wait and its
 /// panic containment. Its terminals are scripted ([`terminal`](Self::terminal))
 /// and its windows' links have no connection: what the router queues for a
-/// window is read back with [`sent`](Self::sent). Messages the terminals'
-/// sinks put in the router's inbox are not delivered; a test sends what it
-/// needs with [`msg`](Self::msg).
+/// window is read back with [`sent`](Self::sent). What the terminals send
+/// the router (events, exits) is delivered after each call's turn, in turns
+/// at the same `now`, as the loop's next wakes would deliver it.
 pub(crate) struct RouterHarness {
     /// The router, for tests that arrange or read its state.
     pub(crate) r: Router,
@@ -310,8 +310,16 @@ impl RouterHarness {
         self.turn(Wake::Timeout, now);
     }
 
+    /// One turn of `wake` at `now`, then one turn at the same `now` for each
+    /// message in the router's inbox (what terminals sent: events, exits),
+    /// as the loop's next wakes would deliver them, until it is empty.
     fn turn(&mut self, wake: Wake, now: Moment) {
         let _ = self.r.turn(wake, now, &mut None, &mut self.next_poll);
+        while let Ok(m) = self.r.rx.try_recv() {
+            let _ = self
+                .r
+                .turn(Wake::Msg(m), now, &mut None, &mut self.next_poll);
+        }
     }
 
     /// What the router queued for window `w` since the last call, in the

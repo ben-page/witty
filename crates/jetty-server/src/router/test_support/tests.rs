@@ -117,3 +117,31 @@ fn for_tests_starts_no_process() {
         "a scripted shell owns its terminal"
     );
 }
+
+/// What a terminal sends the router (here a title, then its exit) reaches it
+/// in the next harness call, as the loop's next wake would deliver it.
+#[test]
+fn the_harness_delivers_what_terminals_send() {
+    let mut h = RouterHarness::new(ServerConfig::for_tests());
+    h.attach(1, AttachTo::Default);
+    let t = h.r.clients[&WindowId::from(1)].terms[0];
+    let _ = h.sent(1);
+
+    h.terminal(t).output(b"\x1b]2;scripted title\x07");
+    h.tick(RouterHarness::at(1));
+    let titled = h.sent(1).iter().any(|m| match m {
+        ServerMsg::Workspace(v) => v
+            .tabs
+            .iter()
+            .any(|tab| tab.title.as_str() == "scripted title"),
+        _ => false,
+    });
+    assert!(titled, "the title never reached the window");
+
+    h.terminal(t).exit(Some(0));
+    h.tick(RouterHarness::at(2));
+    assert!(
+        !h.r.terms.contains_key(&t),
+        "the router still holds the exited terminal"
+    );
+}
