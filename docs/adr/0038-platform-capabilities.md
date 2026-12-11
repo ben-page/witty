@@ -3,6 +3,7 @@
 - Status: Proposed
 - Date: 2026-12-11
 - Deciders: owner, Claude session
+- Related: ADR-0021
 
 ## Context
 `jetty-platform` is the one crate that makes system calls and holds `unsafe` (standards §1.1). Linux comes first
@@ -72,7 +73,9 @@ The security guarantees (standards §1.5: private folders and files with the own
 `peer_is_us`) are part of each name's contract, not of the Unix file. Until files and replacing a file are ported,
 `jetty-config` (its settings writer uses `lock_file` and `replace_file`) does not compile for Windows, nor do the
 other `replace_file` callers: `jetty-agents` (`settings_write.rs`), `jetty-persist` (`versioned.rs`), `jetty-pty`
-(`integration.rs`) and `jetty-tray` (`hints.rs`, `shown.rs`).
+(`integration.rs`) and `jetty-tray` (`hints.rs`, `shown.rs`). Because `jetty-config` depends on `jetty-platform`, the
+library crates that depend on `jetty-config` stop compiling for Windows through it too: `jetty-render`, `jetty-ui` and
+`jetty-tray` (`cargo tree -i jetty-config -e normal`).
 
 ## Alternatives considered
 - **A trait per capability.** It would thread a `dyn` or a generic through `PtySpawner`, the git runner and every
