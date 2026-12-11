@@ -4,6 +4,8 @@
 //! It runs against a [`Source`], so the loop and the batch contract are
 //! tested with a scripted source and a time the test controls instead of a
 //! real PTY and clock. `io` owns the descriptors, the threads and the child.
+//! The scripted terminals of `testing` feed their output through the same
+//! [`Feeder::batch`] on the caller's thread.
 
 use std::io;
 use std::sync::Arc;
@@ -185,7 +187,12 @@ impl Feeder {
     /// parse; reading everything first left the parser idle while the reader
     /// paced itself to the kernel's PTY delivery.
     /// The lock is taken per read, so a session snapshot can come in between.
-    fn batch(&self, src: &mut impl Source, buf: &mut [u8], events: &mut EventBatch) -> Batch {
+    pub(crate) fn batch(
+        &self,
+        src: &mut impl Source,
+        buf: &mut [u8],
+        events: &mut EventBatch,
+    ) -> Batch {
         events.clear();
         let mut out = Batch {
             bytes: 0,
@@ -303,6 +310,9 @@ mod tests {
         Output(&'static [u8]),
         /// The child exited; this output (if any) is still readable.
         Exited(&'static [u8]),
+        /// The child exited and the PTY looks readable, but nothing is
+        /// queued: the read would block.
+        ExitedNothingQueued,
         /// The timeout passed.
         TimedOut,
         /// The stream ends: the PTY is readable and reads 0.
@@ -424,6 +434,13 @@ mod tests {
                     }
                     Wait::Ready {
                         pty: !b.is_empty(),
+                        child: true,
+                    }
+                }
+                Answer::ExitedNothingQueued => {
+                    self.would_block += 1;
+                    Wait::Ready {
+                        pty: true,
                         child: true,
                     }
                 }
@@ -785,6 +802,21 @@ mod tests {
             AfterExit::Finish
         ));
         assert!(asked);
+    }
+
+    #[test]
+    fn an_exit_with_a_readable_pty_and_nothing_queued_ends_after_the_recheck() {
+        let f = fixture();
+        let mut src = f.waits(vec![
+            step(0, Answer::ExitedNothingQueued),
+            // The child's exit stays visible; the PTY now reads empty.
+            step(10, Answer::Exited(b"")),
+        ]);
+        assert!(matches!(f.run(&mut src), End::ChildExited));
+        assert_eq!(src.reads, 1, "the read that would block, then none");
+        assert_eq!(src.timeouts.len(), 2);
+        assert_eq!(src.rechecks, 1, "asked once the PTY read empty");
+        assert_eq!(f.damaged(), 0, "nothing was parsed");
     }
 
     #[test]

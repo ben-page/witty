@@ -1847,6 +1847,7 @@ dependencies = [
  "crossbeam-channel",
  "jetty-core",
  "jetty-platform",
+ "jetty-pty",
  "jetty-term",
  "parking_lot",
  "portable-pty",

@@ -1,0 +1,312 @@
+//! A scripted terminal: its script ([`TerminalScript`]) and its
+//! [`TerminalIo`] ([`ScriptedTerminal`]).
+
+use std::io;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use crossbeam_channel::{Receiver, unbounded};
+use jetty_core::TerminalId;
+use jetty_term::{EventBatch, TermState};
+use parking_lot::Mutex;
+
+use crate::feed::{BATCH, Feeder, Source, Wait, WriterMsg};
+use crate::{PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink};
+
+/// The first scripted shell pid. Above Linux's largest pid (2^22), so no
+/// `/proc` entry names it.
+const PID_BASE: u32 = 1 << 30;
+
+/// Drives one scripted terminal. Clones drive the same terminal; all methods
+/// may be called from any thread.
+#[derive(Clone)]
+pub struct TerminalScript(Arc<Inner>);
+
+struct Inner {
+    feeder: Feeder,
+    /// The writer's queue: input and replies, as a PTY terminal's writer gets them.
+    queue: Receiver<WriterMsg>,
+    /// What [`TerminalScript::take_written`] and [`TerminalScript::take_replies`] have not taken.
+    taken: Mutex<Taken>,
+    /// Held while output feeds the sink and while the terminal ends (see the module docs).
+    life: Mutex<Life>,
+    /// Set once, under `life`; read without it by the calls that only ask.
+    ended: AtomicBool,
+    kills: AtomicUsize,
+    shell_pid: u32,
+    cwd: Mutex<Option<String>>,
+    foreground: Mutex<Option<u32>>,
+}
+
+struct Life {
+    /// A kill only counts (the program ignores the hangup).
+    held: bool,
+    events: EventBatch,
+}
+
+#[derive(Default)]
+struct Taken {
+    written: Vec<u8>,
+    replies: Vec<u8>,
+}
+
+impl TerminalScript {
+    /// A terminal spawned from `spec`, reporting to `sink`.
+    pub(super) fn start(id: TerminalId, spec: &SpawnSpec, sink: Arc<dyn TerminalSink>) -> Self {
+        let state = SharedTerm::new(TermState::with_kitty_keyboard(
+            spec.cols,
+            spec.rows,
+            spec.emulator.scrollback,
+            spec.emulator.kitty_keyboard,
+        ));
+        let (writer_tx, queue) = unbounded();
+        let shell_pid = PID_BASE + u32::try_from(id.get() % u64::from(PID_BASE)).unwrap_or(0);
+        Self(Arc::new(Inner {
+            feeder: Feeder {
+                id,
+                state,
+                sink,
+                writer_tx,
+                pending_reply: Arc::new(AtomicUsize::new(0)),
+            },
+            queue,
+            taken: Mutex::new(Taken::default()),
+            life: Mutex::new(Life {
+                held: false,
+                events: EventBatch::new(),
+            }),
+            ended: AtomicBool::new(false),
+            kills: AtomicUsize::new(0),
+            shell_pid,
+            cwd: Mutex::new(spec.cwd.clone()),
+            foreground: Mutex::new(Some(shell_pid)),
+        }))
+    }
+
+    /// The program writes `bytes`: they are parsed in batches of up to 1 MiB,
+    /// each routed and signalled as a PTY terminal's reader does, before this
+    /// returns. Dropped, with no sink call, once the terminal has ended.
+    pub fn output(&self, bytes: &[u8]) {
+        let mut life = self.0.life.lock();
+        if self.0.ended.load(Ordering::Acquire) {
+            return;
+        }
+        let mut src = Bytes(bytes);
+        let mut buf = vec![0; bytes.len().min(BATCH)];
+        while !src.0.is_empty() {
+            self.0.feeder.batch(&mut src, &mut buf, &mut life.events);
+        }
+    }
+
+    /// The input the server wrote since the last take ([`TerminalIo::write`]),
+    /// without the emulator's query replies.
+    pub fn take_written(&self) -> Vec<u8> {
+        std::mem::take(&mut self.drain().written)
+    }
+
+    /// The emulator's replies to queries in the output since the last take.
+    /// Taking them drains them, as a PTY terminal's writer does; until then
+    /// they count against the pending replies' cap (64 KiB).
+    pub fn take_replies(&self) -> Vec<u8> {
+        std::mem::take(&mut self.drain().replies)
+    }
+
+    /// The program exits with `code` (`None`: killed by a signal): the sink's
+    /// `exited` is called now, unless the terminal has already ended.
+    pub fn exit(&self, code: Option<i32>) {
+        let life = self.0.life.lock();
+        self.end(&life, code);
+    }
+
+    /// From now on a kill (or dropping the terminal) only counts: the
+    /// terminal runs until [`exit`](Self::exit).
+    pub fn hold_kill(&self) {
+        self.0.life.lock().held = true;
+    }
+
+    /// How many times [`TerminalIo::kill`] was called.
+    pub fn kills(&self) -> usize {
+        self.0.kills.load(Ordering::SeqCst)
+    }
+
+    /// The working folder [`TerminalIo::cwd`] reports from now on (at first,
+    /// the spec's `cwd`).
+    pub fn set_cwd(&self, cwd: Option<String>) {
+        *self.0.cwd.lock() = cwd;
+    }
+
+    /// The foreground process [`TerminalIo::foreground_pid`] reports from now
+    /// on (at first, the shell's pid; [`TerminalIo::foreground_is_shell`]
+    /// compares it with that).
+    pub fn set_foreground(&self, pid: Option<u32>) {
+        *self.0.foreground.lock() = pid;
+    }
+
+    /// The terminal's emulator state.
+    pub fn shared(&self) -> SharedTerm {
+        self.0.feeder.state.clone()
+    }
+
+    /// Moves the writer's queue into what the takes return.
+    fn drain(&self) -> parking_lot::MutexGuard<'_, Taken> {
+        let mut taken = self.0.taken.lock();
+        for msg in self.0.queue.try_iter() {
+            match msg {
+                WriterMsg::Input(b) => taken.written.extend(b),
+                WriterMsg::Reply(b) => {
+                    self.0
+                        .feeder
+                        .pending_reply
+                        .fetch_sub(b.len(), Ordering::Relaxed);
+                    taken.replies.extend(b);
+                }
+            }
+        }
+        taken
+    }
+
+    /// Ends the terminal with `code` unless it has ended. `_life` is the held
+    /// script lock, so no output's sink calls can follow.
+    fn end(&self, _life: &Life, code: Option<i32>) {
+        if !self.0.ended.swap(true, Ordering::AcqRel) {
+            self.0.feeder.sink.exited(self.0.feeder.id, code);
+        }
+    }
+
+    /// A hangup: ends the terminal as killed, unless the script holds it.
+    fn hang_up(&self) {
+        let life = self.0.life.lock();
+        if !life.held {
+            self.end(&life, None);
+        }
+    }
+}
+
+/// A scripted terminal's [`TerminalIo`]. Dropping it hangs up, as dropping a
+/// PTY terminal kills its child; that is not counted in
+/// [`TerminalScript::kills`].
+pub struct ScriptedTerminal(pub(super) TerminalScript);
+
+impl TerminalIo for ScriptedTerminal {
+    fn shared(&self) -> &SharedTerm {
+        &self.0.0.feeder.state
+    }
+
+    fn write(&self, bytes: Vec<u8>) {
+        if !self.0.0.ended.load(Ordering::Acquire) {
+            let _ = self.0.0.feeder.writer_tx.send(WriterMsg::Input(bytes));
+        }
+    }
+
+    fn resize(&self, cols: u16, rows: u16) -> Result<(), PtyError> {
+        self.0.0.feeder.state.with(|s| s.resize(cols, rows));
+        Ok(())
+    }
+
+    fn foreground_is_shell(&self) -> bool {
+        self.foreground_pid() == Some(self.0.0.shell_pid)
+    }
+
+    fn foreground_pid(&self) -> Option<u32> {
+        if self.0.0.ended.load(Ordering::Acquire) {
+            return None;
+        }
+        *self.0.0.foreground.lock()
+    }
+
+    fn shell_pid(&self) -> u32 {
+        self.0.0.shell_pid
+    }
+
+    fn cwd(&self) -> Option<String> {
+        if self.0.0.ended.load(Ordering::Acquire) {
+            return None;
+        }
+        self.0.0.cwd.lock().clone()
+    }
+
+    /// Counts the kill, then ends the terminal (`exited(None)`, on this
+    /// thread, after any output running on another) unless the script holds
+    /// it. Harmless after the end.
+    fn kill(&self) {
+        self.0.0.kills.fetch_add(1, Ordering::SeqCst);
+        self.0.hang_up();
+    }
+}
+
+impl Drop for ScriptedTerminal {
+    fn drop(&mut self) {
+        self.0.hang_up();
+    }
+}
+
+/// Scripted output as a [`Source`] for [`Feeder::batch`], which only reads,
+/// asks [`ready`](Source::ready) and takes the time; the waits are never
+/// asked.
+struct Bytes<'a>(&'a [u8]);
+
+impl Source for Bytes<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = buf.len().min(self.0.len());
+        let (now, rest) = self.0.split_at(n);
+        buf[..n].copy_from_slice(now);
+        self.0 = rest;
+        Ok(n)
+    }
+
+    fn ready(&mut self) -> bool {
+        !self.0.is_empty()
+    }
+
+    fn wait(&mut self, _timeout: Option<Duration>) -> Wait {
+        if self.0.is_empty() {
+            Wait::TimedOut
+        } else {
+            Wait::Ready {
+                pty: true,
+                child: false,
+            }
+        }
+    }
+
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+
+    fn recheck(&mut self) -> bool {
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use jetty_term::TermEvent;
+
+    use super::*;
+
+    #[derive(Default)]
+    struct Counting(AtomicUsize);
+
+    impl TerminalSink for Counting {
+        fn damaged(&self, _t: TerminalId) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+        fn events(&self, _t: TerminalId, _ev: Vec<TermEvent>) {}
+        fn exited(&self, _t: TerminalId, _code: Option<i32>) {}
+    }
+
+    #[test]
+    fn output_longer_than_a_batch_is_signalled_once_per_batch() {
+        let sink = Arc::new(Counting::default());
+        let spec = SpawnSpec {
+            shell: vec!["sh".into()],
+            cols: 80,
+            rows: 24,
+            ..SpawnSpec::default()
+        };
+        let script = TerminalScript::start(TerminalId::from(1), &spec, sink.clone());
+        script.output(&vec![b'x'; BATCH + 1]);
+        assert_eq!(sink.0.load(Ordering::SeqCst), 2);
+    }
+}

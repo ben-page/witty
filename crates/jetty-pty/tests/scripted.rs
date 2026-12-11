@@ -1,0 +1,269 @@
+//! The scripted spawner (`jetty_pty::testing`): its terminals parse scripted output with the
+//! production feed code and keep the sink's ordering contract, like a PTY terminal.
+#![allow(clippy::expect_used)]
+
+mod common;
+
+use std::sync::{Arc, OnceLock};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use common::{Call, Harness, ID, TestSink, screen, spec_sized, start_with};
+use crossbeam_channel::{Sender, unbounded};
+use jetty_core::TerminalId;
+use jetty_pty::testing::{ScriptedSpawner, TerminalScript};
+use jetty_pty::{PtySpawner, TerminalSink, TerminalSpawner};
+use jetty_term::TermEvent;
+
+/// How long a test waits for something another thread does before failing.
+const PATIENCE: Duration = Duration::from_secs(10);
+/// How long output pauses inside the sink once a kill has begun on another thread.
+const RACE_PAUSE: Duration = Duration::from_millis(20);
+
+/// A scripted terminal [`ID`] running `sh` at 80 x 24, and its script.
+fn scripted() -> (Arc<ScriptedSpawner>, Harness, TerminalScript) {
+    let spawner = ScriptedSpawner::new();
+    let h = start_with(&*spawner, spec_sized(&["sh"], 80, 24));
+    let script = spawner
+        .terminal(TerminalId::from(ID))
+        .expect("the spawned terminal has a script");
+    (spawner, h, script)
+}
+
+#[test]
+fn scripted_output_is_parsed_and_signalled_before_output_returns() {
+    let (_spawner, h, script) = scripted();
+    script.output(b"hello\x1b]2;the title\x07");
+    // No waiting: `output` returned after the sink was called.
+    assert!(screen(&*h.io).starts_with("hello"), "{}", screen(&*h.io));
+    assert_eq!(
+        h.sink.calls(),
+        vec![
+            Call::Events(vec![TermEvent::Title("the title".into())]),
+            Call::Damaged,
+        ]
+    );
+    // Events are bounded per batch: a hundred bells are one.
+    script.output(&[0x07; 100]);
+    assert_eq!(h.sink.calls().len(), 4);
+    assert_eq!(h.sink.calls()[2], Call::Events(vec![TermEvent::Bell]));
+}
+
+#[test]
+fn a_query_in_scripted_output_is_answered_into_replies_not_input() {
+    let (_spawner, h, script) = scripted();
+    script.output(b"ab\x1b[6n");
+    h.io.write(b"ls\r".to_vec());
+    assert_eq!(script.take_replies(), b"\x1b[1;3R");
+    assert_eq!(script.take_written(), b"ls\r");
+    // Taking empties them.
+    assert_eq!(script.take_replies(), b"");
+    assert_eq!(script.take_written(), b"");
+}
+
+/// The exits the sink saw, in order.
+fn exits(sink: &TestSink) -> Vec<Option<i32>> {
+    sink.calls()
+        .into_iter()
+        .filter_map(|c| match c {
+            Call::Exited(code) => Some(code),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Forwards to a [`TestSink`]; its first `events` call says so on `entered`, then waits until
+/// the terminal has been killed, so a kill is known to run while `output` does.
+struct KilledDuringOutput {
+    inner: Arc<TestSink>,
+    script: OnceLock<TerminalScript>,
+    entered: Sender<()>,
+}
+
+impl TerminalSink for KilledDuringOutput {
+    fn damaged(&self, t: TerminalId) {
+        self.inner.damaged(t);
+    }
+    fn events(&self, t: TerminalId, ev: Vec<TermEvent>) {
+        self.inner.events(t, ev);
+        let _ = self.entered.send(());
+        let script = self.script.get().expect("the script is set before output");
+        let deadline = Instant::now() + PATIENCE;
+        while script.kills() == 0 {
+            assert!(Instant::now() < deadline, "the second thread never killed");
+            thread::yield_now();
+        }
+        // The kill has begun. A kill that did not wait for this output would report its exit
+        // in this pause, before the output's damage; the order the test asserts catches it.
+        // The pause only gives that mistake time to show: a correct kill waits however long.
+        thread::sleep(RACE_PAUSE);
+    }
+    fn exited(&self, t: TerminalId, code: Option<i32>) {
+        self.inner.exited(t, code);
+    }
+}
+
+#[test]
+fn exited_is_reported_once_after_the_last_event() {
+    // Kill twice: one exit, and the kills are counted.
+    let (_s, h, script) = scripted();
+    script.output(b"x");
+    h.io.kill();
+    h.io.kill();
+    assert_eq!(h.sink.calls(), vec![Call::Damaged, Call::Exited(None)]);
+    assert_eq!(script.kills(), 2);
+
+    // An exit after a kill is not reported again.
+    let (_s, h, script) = scripted();
+    h.io.kill();
+    script.exit(Some(0));
+    assert_eq!(exits(&h.sink), vec![None]);
+
+    // Output after the exit is dropped: no sink call, nothing parsed, and writes are dropped too.
+    let (_s, h, script) = scripted();
+    script.exit(Some(2));
+    script.output(b"late\x1b[6n");
+    h.io.write(b"input".to_vec());
+    assert_eq!(h.sink.calls(), vec![Call::Exited(Some(2))]);
+    assert!(!screen(&*h.io).contains("late"), "{}", screen(&*h.io));
+    assert_eq!(script.take_replies(), b"");
+    assert_eq!(script.take_written(), b"");
+
+    // A kill from a second thread while output runs: the exit follows the output's calls.
+    let spawner = ScriptedSpawner::new();
+    let (inner, _exited, _events) = TestSink::new();
+    let (entered, in_output) = unbounded();
+    let sink = Arc::new(KilledDuringOutput {
+        inner: Arc::clone(&inner),
+        script: OnceLock::new(),
+        entered,
+    });
+    let io = spawner
+        .spawn(
+            TerminalId::from(ID),
+            spec_sized(&["sh"], 80, 24),
+            Arc::clone(&sink) as Arc<dyn TerminalSink>,
+        )
+        .expect("spawn");
+    let script = spawner.terminal(TerminalId::from(ID)).expect("script");
+    let _ = sink.script.set(script.clone());
+    thread::scope(|s| {
+        s.spawn(|| {
+            in_output
+                .recv_timeout(PATIENCE)
+                .expect("output reached the sink");
+            io.kill();
+        });
+        script.output(b"\x07x");
+    });
+    assert_eq!(
+        inner.calls(),
+        vec![
+            Call::Events(vec![TermEvent::Bell]),
+            Call::Damaged,
+            Call::Exited(None),
+        ]
+    );
+
+    // A held kill only counts; the program goes on until its exit, which is reported once.
+    let (_s, h, script) = scripted();
+    script.hold_kill();
+    h.io.kill();
+    assert_eq!(script.kills(), 1);
+    script.output(b"still here");
+    script.exit(Some(3));
+    h.io.kill();
+    assert_eq!(h.sink.calls(), vec![Call::Damaged, Call::Exited(Some(3))]);
+    assert_eq!(script.kills(), 2);
+}
+
+#[test]
+fn resize_changes_the_state_and_later_output_is_parsed_at_the_new_size() {
+    let (_spawner, h, script) = scripted();
+    h.io.resize(10, 3).expect("resize");
+    assert_eq!(script.shared().with(|s| s.size()), (10, 3));
+    // Four lines on three rows: the first scrolls off.
+    script.output(b"one\r\ntwo\r\nthree\r\nfour");
+    assert_eq!(screen(&*h.io).trim_end(), "two\nthree\nfour");
+}
+
+#[test]
+fn a_refused_program_fails_to_spawn_and_its_spec_is_recorded() {
+    let spawner = ScriptedSpawner::new();
+    spawner.refuse("fish");
+    let (sink, _exited, _events) = TestSink::new();
+    let refused = spawner.spawn(
+        TerminalId::from(1),
+        spec_sized(&["fish", "-l"], 80, 24),
+        Arc::clone(&sink) as Arc<dyn TerminalSink>,
+    );
+    assert!(refused.is_err());
+    assert!(spawner.terminal(TerminalId::from(1)).is_none());
+    // Another program still starts.
+    let started = spawner.spawn(
+        TerminalId::from(2),
+        spec_sized(&["bash"], 80, 24),
+        Arc::clone(&sink) as Arc<dyn TerminalSink>,
+    );
+    assert!(started.is_ok());
+    assert!(spawner.terminal(TerminalId::from(2)).is_some());
+    let specs: Vec<(u64, Vec<String>)> = spawner
+        .specs()
+        .into_iter()
+        .map(|(id, spec)| (id.get(), spec.shell))
+        .collect();
+    assert_eq!(
+        specs,
+        vec![
+            (1, vec!["fish".to_string(), "-l".to_string()]),
+            (2, vec!["bash".to_string()]),
+        ]
+    );
+    assert_eq!(sink.calls(), Vec::new());
+}
+
+#[test]
+fn the_working_folder_and_foreground_are_what_the_script_says() {
+    let (_spawner, h, script) = scripted();
+    assert_eq!(h.io.foreground_pid(), Some(h.io.shell_pid()));
+    assert!(h.io.foreground_is_shell());
+    script.set_foreground(Some(h.io.shell_pid() + 1));
+    assert!(!h.io.foreground_is_shell());
+    script.set_cwd(Some("/somewhere".into()));
+    assert_eq!(h.io.cwd().as_deref(), Some("/somewhere"));
+    // Once the terminal has ended the OS says nothing, as for a PTY terminal.
+    script.exit(Some(0));
+    assert_eq!((h.io.cwd(), h.io.foreground_pid()), (None, None));
+}
+
+/// The sink's ordering contract (standards §1.3: one suite for every implementation): a terminal
+/// that prints `hi` and exits reports `exited` once, after its last `damaged` or `events`.
+fn the_sinks_ordering_contract_holds(spawner: &dyn TerminalSpawner, run: impl FnOnce()) {
+    let h = start_with(spawner, spec_sized(&["sh", "-c", "printf hi"], 80, 24));
+    run();
+    let code = h
+        .exited
+        .recv_timeout(PATIENCE)
+        .expect("the terminal exited");
+    assert_eq!(code, Some(0));
+    assert!(screen(&*h.io).starts_with("hi"), "{}", screen(&*h.io));
+    // Killing an ended terminal reports nothing more.
+    h.io.kill();
+    let calls = h.sink.calls();
+    assert!(calls.contains(&Call::Damaged), "{calls:?}");
+    assert_eq!(calls.last(), Some(&Call::Exited(Some(0))), "{calls:?}");
+    assert_eq!(exits(&h.sink), vec![Some(0)], "{calls:?}");
+}
+
+#[test]
+fn the_sinks_ordering_contract_holds_for_both_spawners() {
+    the_sinks_ordering_contract_holds(&PtySpawner, || {});
+    let scripted = ScriptedSpawner::new();
+    the_sinks_ordering_contract_holds(&*scripted, || {
+        let script = scripted
+            .terminal(TerminalId::from(ID))
+            .expect("the spawned terminal has a script");
+        script.output(b"hi");
+        script.exit(Some(0));
+    });
+}

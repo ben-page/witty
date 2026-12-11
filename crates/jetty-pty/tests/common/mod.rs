@@ -14,8 +14,18 @@ use jetty_term::TermEvent;
 
 pub const ID: u64 = 7;
 
+/// One call a [`TestSink`] received, in the order they came.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Call {
+    Damaged,
+    Events(Vec<TermEvent>),
+    Exited(Option<i32>),
+}
+
 pub struct TestSink {
     pub damaged: AtomicUsize,
+    /// Every call, in order (the ordering contract's record).
+    pub calls: Mutex<Vec<Call>>,
     /// When each damage signal arrived (the flood-paste progress trace).
     pub stamps: Mutex<Vec<Instant>>,
     pub exited_tx: Sender<Option<i32>>,
@@ -29,25 +39,38 @@ impl TestSink {
         let (events_tx, events) = unbounded();
         let sink = Arc::new(Self {
             damaged: AtomicUsize::new(0),
+            calls: Mutex::new(Vec::new()),
             stamps: Mutex::new(Vec::new()),
             exited_tx,
             events_tx,
         });
         (sink, exited, events)
     }
+
+    /// The calls so far, in order.
+    pub fn calls(&self) -> Vec<Call> {
+        self.calls.lock().expect("calls").clone()
+    }
+
+    fn record(&self, call: Call) {
+        self.calls.lock().expect("calls").push(call);
+    }
 }
 
 impl TerminalSink for TestSink {
     fn damaged(&self, t: TerminalId) {
         assert_eq!(t.get(), ID);
+        self.record(Call::Damaged);
         self.damaged.fetch_add(1, Ordering::SeqCst);
         self.stamps.lock().expect("stamps").push(Instant::now());
     }
     fn events(&self, _t: TerminalId, ev: Vec<TermEvent>) {
         assert!(!matches!(ev.as_slice(), []), "sink got empty events");
+        self.record(Call::Events(ev.clone()));
         let _ = self.events_tx.send(ev);
     }
     fn exited(&self, _t: TerminalId, code: Option<i32>) {
+        self.record(Call::Exited(code));
         let _ = self.exited_tx.send(code);
     }
 }
@@ -64,7 +87,12 @@ pub fn start(shell: &[&str]) -> Harness {
 }
 
 pub fn start_sized(shell: &[&str], cols: u16, rows: u16) -> Harness {
-    start_spec(SpawnSpec {
+    start_spec(spec_sized(shell, cols, rows))
+}
+
+/// What [`start_sized`] spawns: `shell` at `cols` x `rows`, with 1000 lines of scrollback.
+pub fn spec_sized(shell: &[&str], cols: u16, rows: u16) -> SpawnSpec {
+    SpawnSpec {
         shell: shell.iter().map(|s| (*s).to_string()).collect(),
         cols,
         rows,
@@ -73,12 +101,17 @@ pub fn start_sized(shell: &[&str], cols: u16, rows: u16) -> Harness {
             ..EmulatorSettings::default()
         },
         ..SpawnSpec::default()
-    })
+    }
 }
 
 pub fn start_spec(spec: SpawnSpec) -> Harness {
+    start_with(&PtySpawner, spec)
+}
+
+/// Spawns `spec` as terminal [`ID`] with `spawner`, reporting to a new [`TestSink`].
+pub fn start_with(spawner: &dyn TerminalSpawner, spec: SpawnSpec) -> Harness {
     let (sink, exited, events) = TestSink::new();
-    let io = PtySpawner
+    let io = spawner
         .spawn(TerminalId::from(ID), spec, sink.clone())
         .expect("spawn");
     Harness {

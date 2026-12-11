@@ -3,7 +3,8 @@
 //!
 //! The server depends on the [`TerminalSpawner`] / [`TerminalIo`] /
 //! [`TerminalSink`] traits and wires [`PtySpawner`] at its composition root, so
-//! tests can substitute fakes.
+//! tests can substitute fakes. With the `testing` feature,
+//! `testing::ScriptedSpawner` starts terminals whose output a test scripts.
 //!
 //! It also ships the shell integration scripts ([`install_shell_integration`],
 //! [`prepare_shell`]). Every script (bash, zsh, fish) keeps one contract, and a
@@ -25,6 +26,8 @@ mod integration;
 mod io;
 mod shared;
 mod spawn;
+#[cfg(feature = "testing")]
+pub mod testing;
 
 pub use integration::{
     Injected, IntegrationDir, ShellKind, install_shell_integration, prepare_shell, wrap_in_shell,
