@@ -201,7 +201,7 @@ impl ClientApp {
         {
             d.saving = true;
         } else {
-            if self.settings.port().is_some() {
+            if self.settings.has_port() {
                 // Nobody else logs a writer that went away.
                 tracing::warn!("settings not saved: the settings writer stopped");
             }
@@ -346,11 +346,9 @@ impl ClientApp {
         };
         // After the reload, whose own notice (errors, opacity) it replaces.
         self.show_notice(notice);
-        if !zoomed_since
-            && !matches!(self.dialog.as_ref(), Some(Dialog::Settings(_)))
-            && self.settings.set_font_px(opened)
-        {
-            self.render_changes.font = true;
+        if !zoomed_since && !matches!(self.dialog.as_ref(), Some(Dialog::Settings(_))) {
+            let changed = self.settings.set_font_px(opened);
+            self.render_changes.font |= changed;
         }
     }
 

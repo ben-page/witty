@@ -377,6 +377,42 @@ fn a_failed_save_after_the_dialog_closed_keeps_a_reload_applied_meanwhile() {
 }
 
 #[test]
+fn today_a_stopped_writer_undoes_a_reload_applied_while_its_save_was_pending() {
+    // Pins today's behaviour for a follow-up: unlike a failure the writer
+    // answers (above), a writer that stops before answering leaves no file
+    // read to apply, so the settings from before the Save are put back, and
+    // with them the reload applied meanwhile is undone.
+    let mut app = ClientApp::for_test();
+    open(&mut app);
+    set(
+        &mut app,
+        "colors.scheme",
+        SettingValue::Str(SAVED_SCHEME.into()),
+    );
+    app.preview_settings();
+    let base = the_dialog(&mut app).draft.base().clone();
+    let _tx = pending_save(&mut app);
+    cancel_saving(&mut app);
+    app.reload_file(edited_file());
+    settings_frame(&mut app);
+    assert_eq!(
+        app.settings.tab_style(),
+        TabStyle::Scroll,
+        "the reload applied"
+    );
+    hang_up(&mut app);
+    settings_frame(&mut app);
+    assert!(!app.settings.is_saving());
+    assert_eq!(notice_text(&app).as_deref(), Some(super::WRITER_STOPPED));
+    assert_eq!(*app.settings.get(), base, "today: the base is put back");
+    assert_eq!(
+        app.settings.tab_style(),
+        TabStyle::Wrap,
+        "today: the reload's tab style is undone"
+    );
+}
+
+#[test]
 fn a_failed_save_after_the_dialog_closed_keeps_a_zoom_made_since() {
     // The dialog opened over a window zoomed to 20 and previewed 16; Save
     // was pressed at 16.

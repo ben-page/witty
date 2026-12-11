@@ -231,7 +231,14 @@ impl WindowSettings {
         self.port = Some(port);
     }
 
-    /// The port, until the window let it go.
+    /// Whether the window still has its port (it lets it go when the port's
+    /// thread ends).
+    pub(crate) fn has_port(&self) -> bool {
+        self.port.is_some()
+    }
+
+    /// The port, until the window let it go: for a test to reach its fake.
+    #[cfg(test)]
     pub(crate) fn port(&self) -> Option<&dyn SettingsPort> {
         self.port.as_deref()
     }
@@ -383,13 +390,10 @@ impl WindowSettings {
         let file_before = std::mem::replace(&mut self.file, held);
         let shown = if let Some(p) = preview(&self.file) {
             let before = self.preview.replace(p.settings).unwrap_or(file_before);
-            let mut font_px = self.follow(&before);
-            font_px |= self.set_font_px(p.font_px);
-            Shown { before, font_px }
+            self.shown(before, Some(p.font_px))
         } else {
             let before = self.preview.take().unwrap_or(file_before);
-            let font_px = self.follow(&before);
-            Shown { before, font_px }
+            self.shown(before, None)
         };
         if let Some(style) = style {
             self.tab_style = style;
@@ -401,15 +405,26 @@ impl WindowSettings {
         shown
     }
 
+    /// The values in effect changed from `before`: the window follows them
+    /// ([`Self::follow`]), then shows `font_px` if given (the dialog's size).
+    fn shown(&mut self, before: Settings, font_px: Option<f32>) -> Shown {
+        let mut changed = self.follow(&before);
+        if let Some(px) = font_px {
+            changed |= self.set_font_px(px);
+        }
+        Shown {
+            before,
+            font_px: changed,
+        }
+    }
+
     /// Shows the settings dialog's preview over the file's values.
     pub(crate) fn show_preview(&mut self, p: Preview) -> Shown {
         let before = match self.preview.replace(p.settings) {
             Some(before) => before,
             None => self.file.clone(),
         };
-        let mut font_px = self.follow(&before);
-        font_px |= self.set_font_px(p.font_px);
-        Shown { before, font_px }
+        self.shown(before, Some(p.font_px))
     }
 
     /// The settings dialog closed unsaved: the file's values are shown
@@ -420,9 +435,7 @@ impl WindowSettings {
             Some(before) => before,
             None => self.file.clone(),
         };
-        let mut font_px = self.follow(&before);
-        font_px |= self.set_font_px(opened_font_px);
-        Shown { before, font_px }
+        self.shown(before, Some(opened_font_px))
     }
 
     /// The settings dialog closed with its preview kept (its Save is pending

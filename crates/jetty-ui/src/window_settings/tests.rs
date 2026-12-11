@@ -51,8 +51,9 @@ fn a_reload_keeps_a_value_whose_write_is_pending() {
     assert_eq!(ws.font_px().to_bits(), file.to_bits());
 
     // A menu's tab style and position, not yet written: a reload of the
-    // older file keeps the window's choice, in what it shows and in the
-    // file's values it holds.
+    // older file keeps the window's choice in its tab bar. The file's
+    // values it holds keep the file's older tabs (the window's own tab
+    // style and position are apart from them until the file has them).
     port.hold_saves();
     ws.choose_tab_style(TabStyle::Scroll);
     ws.choose_tab_position(TabPosition::Bottom);
@@ -60,6 +61,8 @@ fn a_reload_keeps_a_value_whose_write_is_pending() {
     let _ = reload(&mut ws, older.clone());
     assert_eq!(ws.tab_style(), TabStyle::Scroll);
     assert_eq!(ws.tab_position(), TabPosition::Bottom);
+    assert_eq!(ws.get().tabs.style, TabStyle::Wrap);
+    assert_eq!(ws.get().tabs.position, TabPosition::Top);
     // Saved: Save Font Size as Default and the panel's choice. Each is
     // held while its write is pending; a hand edit of another key applies.
     assert!(ws.zoom(20.0));
