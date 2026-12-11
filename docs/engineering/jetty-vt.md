@@ -494,6 +494,10 @@ the width), not by their representation.
   space in its place.
 - A pending wrap on a leading spacer, live or saved: only a print makes a wrap pending and no print leaves one there
   (it arises when a scroll changes the cell under a pending wrap); the cursor is placed without it.
+- History rows a reflow kept over the cap (decision D10 of plan 19): the receiver reads the rows into a history held
+  to its cap, so a round trip keeps the newest `cap` rows, and the projection compares those.
+- A held row's start in its line (`Row::history_start`): `History`'s bookkeeping, not the row's content; `History`
+  sets it again as each row is pushed into the receiver's history.
 
 **Events.** Parsing the bytes makes the receiver's engine emit events, and no replies (the writer writes no query).
 The shell marks (a command end with its exit status, a prompt as `OSC 133;P`) replay history. The title, the icon
