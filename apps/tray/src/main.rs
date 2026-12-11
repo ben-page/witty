@@ -157,9 +157,10 @@ struct FileConfigWriter {
 impl ConfigWriter for FileConfigWriter {
     fn hide_permanently(&self) -> Result<(), TrayError> {
         let saved = jetty_config::write_setting(&self.path, &SettingChange::TrayEnabled(false))?;
-        if saved == jetty_config::Saved::Unlocked {
+        if let jetty_config::Saved::Unlocked(reason) = saved {
             tracing::warn!(
                 path = %self.path.display(),
+                reason = %reason,
                 "settings saved without the lock; a concurrent Jetty save may be lost"
             );
         }

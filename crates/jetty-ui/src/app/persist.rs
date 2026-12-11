@@ -274,9 +274,10 @@ impl Worker {
         let queued = changes.clone();
         for change in coalesce(changes) {
             match write_setting(&self.path, &change) {
-                Ok(Saved::Unlocked) => {
+                Ok(Saved::Unlocked(reason)) => {
                     tracing::warn!(
                         path = %self.path.display(),
+                        reason = %reason,
                         "settings saved without the lock; a concurrent Jetty save may be lost"
                     );
                 }
@@ -302,9 +303,10 @@ impl Worker {
     fn write_batch(&mut self, edits: &[SettingEdit]) {
         let outcome = match write_settings(&self.path, edits) {
             Ok(saved) => {
-                if saved == Saved::Unlocked {
+                if let Saved::Unlocked(reason) = saved {
                     tracing::warn!(
                         path = %self.path.display(),
+                        reason = %reason,
                         "settings saved without the lock; a concurrent Jetty save may be lost"
                     );
                 }

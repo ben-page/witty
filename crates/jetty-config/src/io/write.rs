@@ -18,7 +18,7 @@ use crate::schema::{SettingChange, SettingEdit, edit_text};
 
 /// What a write of settings did.
 #[must_use = "a write without the lock is to be logged"]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum Saved {
     /// The edits change nothing: nothing was written. Found by the first,
     /// unlocked read, nothing was locked or created either; found by the read
@@ -29,9 +29,10 @@ pub enum Saved {
     Locked,
     /// Written without the lock, which could not be taken for a reason other
     /// than another writer (a file system without locks, or a lock file that
-    /// cannot be opened): only the stamp check guarded the write against
-    /// another Jetty writer. The caller logs it.
-    Unlocked,
+    /// cannot be resolved or opened): only the stamp check guarded the write
+    /// against another Jetty writer. It carries that reason, for the caller to
+    /// log.
+    Unlocked(io::Error),
 }
 
 /// Sets one value in the config file; see [`write_settings`].
@@ -63,7 +64,7 @@ pub fn write_setting(path: &Path, change: &SettingChange) -> Result<Saved, Confi
 /// symlink's target), created when missing and never deleted. The wait for it is
 /// bounded by 2 s. Where the lock cannot be taken for a reason other than
 /// another writer (a file system without locks), the write goes on unlocked
-/// and gives [`Saved::Unlocked`], for the caller to log. A program that does
+/// and gives [`Saved::Unlocked`] with that reason, for the caller to log. A program that does
 /// not take the lock (an editor) can still save after the read: the stamp of
 /// the file read (a symlink's target) is compared again after the temp file
 /// is written, just before the rename, and if it changed the file is read
@@ -116,13 +117,9 @@ fn write_settings_with(
         return Ok(Saved::Unchanged);
     }
     fs::create_dir_all(dir_of(path)).map_err(io_err)?;
-    // Released when dropped, on every return.
+    // The lock, released when dropped, on every return; or why the write goes
+    // on without it.
     let lock = lock(path, lock_wait).map_err(io_err)?;
-    let saved = if lock.is_some() {
-        Saved::Locked
-    } else {
-        Saved::Unlocked
-    };
     for _ in 0..ATTEMPTS {
         // Read again under the lock: another writer may have saved since.
         let (text, stamp) = read(path).map_err(io_err)?;
@@ -141,7 +138,12 @@ fn write_settings_with(
             unless_changed: Some(stamp),
         };
         match replace_file(path, out.as_bytes(), &options) {
-            Ok(()) => return Ok(saved),
+            Ok(()) => {
+                return Ok(match lock {
+                    Ok(_held) => Saved::Locked,
+                    Err(reason) => Saved::Unlocked(reason),
+                });
+            }
             Err(ReplaceError::Changed) => {}
             Err(ReplaceError::Io(e)) => return Err(io_err(e)),
         }
@@ -176,19 +178,20 @@ fn read(path: &Path) -> io::Result<(String, FileStamp)> {
 ///
 /// Only contention waits. When the lock cannot be taken for any other reason
 /// (the lock file cannot be resolved, created or opened, or locking fails:
-/// `ENOLCK` on a mount without lock support, anything else), it gives `None`
-/// and the write goes on unlocked, guarded only by the stamp check before the
-/// rename, as a file system without locks allows.
+/// `ENOLCK` on a mount without lock support, anything else), it gives that
+/// reason as the inner `Err` and the write goes on unlocked, guarded only by
+/// the stamp check before the rename, as a file system without locks allows.
 ///
 /// # Errors
 /// `TimedOut` if another writer still holds the lock after `wait`.
-fn lock(path: &Path, wait: Duration) -> io::Result<Option<FileLock>> {
-    let Ok(lock) = lock_path(path) else {
-        return Ok(None);
+fn lock(path: &Path, wait: Duration) -> io::Result<Result<FileLock, io::Error>> {
+    let lock = match lock_path(path) {
+        Ok(lock) => lock,
+        Err(reason) => return Ok(Err(reason)),
     };
     match lock_file(&lock, wait) {
-        Ok(held) => Ok(Some(held)),
-        Err(LockError::Unavailable(_)) => Ok(None),
+        Ok(held) => Ok(Ok(held)),
+        Err(LockError::Unavailable(reason)) => Ok(Err(reason)),
         Err(LockError::Busy) => Err(io::Error::new(
             io::ErrorKind::TimedOut,
             format!(
@@ -257,6 +260,15 @@ mod tests {
         names
     }
 
+    /// Asserts that a write's [`Saved`] matches `pattern` (and the guard),
+    /// showing it if not: an [`io::Error`] has no `PartialEq`.
+    macro_rules! assert_saved {
+        ($saved:expr, $pattern:pat $(if $guard:expr)? $(,)?) => {{
+            let saved = $saved;
+            assert!(matches!(saved, $pattern $(if $guard)?), "{saved:?}");
+        }};
+    }
+
     /// What a write leaves beside `config.toml`: the file and its lock.
     const LEFT: [&str; 2] = [".config.toml.jetty-lock", "config.toml"];
 
@@ -290,7 +302,7 @@ mod tests {
     fn write_creates_missing_file_and_table() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("sub").join("config.toml");
-        assert_eq!(write_setting(&p, &scroll()).unwrap(), Saved::Locked);
+        assert_saved!(write_setting(&p, &scroll()).unwrap(), Saved::Locked);
         assert_eq!(
             fs::read_to_string(&p).unwrap(),
             "[tabs]\nstyle = \"scroll\"\n"
@@ -313,7 +325,7 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let p = file(&dir, "");
             fs::set_permissions(&p, fs::Permissions::from_mode(0o644)).unwrap();
-            assert_eq!(write_setting(&p, &scroll()).unwrap(), Saved::Locked);
+            assert_saved!(write_setting(&p, &scroll()).unwrap(), Saved::Locked);
             assert_eq!(
                 fs::metadata(&p).unwrap().permissions().mode() & 0o777,
                 0o644
@@ -331,7 +343,7 @@ mod tests {
         fs::write(&target, "[tabs]\nstyle = \"wrap\"\n").unwrap();
         let link = dir.path().join("config.toml");
         std::os::unix::fs::symlink(&target, &link).unwrap();
-        assert_eq!(write_setting(&link, &scroll()).unwrap(), Saved::Locked);
+        assert_saved!(write_setting(&link, &scroll()).unwrap(), Saved::Locked);
         assert!(
             fs::symlink_metadata(&link)
                 .unwrap()
@@ -397,7 +409,7 @@ mod tests {
         let p = file(&dir, COMMENTED);
         let theirs =
             "# mine\nscrollback_lines = 700 # lines\n\n[font]\nfamily = \"Fira Code\" # good\n";
-        assert_eq!(
+        assert_saved!(
             write_between(&p, &size(), once(|| fs::write(&p, theirs).unwrap())).unwrap(),
             Saved::Locked
         );
@@ -407,7 +419,7 @@ mod tests {
         // It saves the same key: the Jetty edit wins, its other keys stay.
         let p = file(&dir, COMMENTED);
         let theirs = "[font]\nsize_px = 12.0 # theirs\n\n[tabs]\nstyle = \"wrap\"\n";
-        assert_eq!(
+        assert_saved!(
             write_between(&p, &size(), once(|| fs::write(&p, theirs).unwrap())).unwrap(),
             Saved::Locked
         );
@@ -426,7 +438,7 @@ mod tests {
 
         // It deletes the file: the edits apply to the empty document.
         let p = file(&dir, COMMENTED);
-        assert_eq!(
+        assert_saved!(
             write_between(&p, &size(), once(|| fs::remove_file(&p).unwrap())).unwrap(),
             Saved::Locked
         );
@@ -472,7 +484,7 @@ mod tests {
             }),
         )
         .unwrap();
-        assert_eq!(saved, Saved::Locked);
+        assert_saved!(saved, Saved::Locked);
         assert_eq!(
             fs::read_to_string(&p).unwrap(),
             format!("{theirs}size_px = 16.0\n")
@@ -510,7 +522,7 @@ mod tests {
                 s.spawn(move || {
                     for i in 1..=ROUNDS {
                         let edits = [edit(key, Some(value(i)))];
-                        assert_eq!(
+                        assert_saved!(
                             write_settings_with(p, &edits, Duration::from_secs(30), || {}).unwrap(),
                             Saved::Locked
                         );
@@ -561,7 +573,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(100));
             drop(held);
         });
-        assert_eq!(
+        assert_saved!(
             write_settings(&p, &[scroll().edit()]).unwrap(),
             Saved::Locked
         );
@@ -584,7 +596,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = file(&dir, COMMENTED);
         fs::create_dir(lock_path(&p).unwrap()).unwrap();
-        assert_eq!(write_setting(&p, &scroll()).unwrap(), Saved::Unlocked);
+        assert_saved!(
+            write_setting(&p, &scroll()).unwrap(),
+            Saved::Unlocked(ref e) if e.kind() == io::ErrorKind::IsADirectory
+        );
         assert_eq!(
             fs::read_to_string(&p).unwrap(),
             format!("{COMMENTED}\n[tabs]\nstyle = \"scroll\"\n")
@@ -592,9 +607,9 @@ mod tests {
         // The stamp check still keeps another program's save.
         let theirs = "scrollback_lines = 700\n";
         let size = [edit("font.size_px", Some(SettingValue::Float(16.0)))];
-        assert_eq!(
+        assert_saved!(
             write_between(&p, &size, once(|| fs::write(&p, theirs).unwrap())).unwrap(),
-            Saved::Unlocked
+            Saved::Unlocked(ref e) if e.kind() == io::ErrorKind::IsADirectory
         );
         assert_eq!(
             fs::read_to_string(&p).unwrap(),
@@ -609,7 +624,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let text = "[keys]\nnew_tab = \"ctrl+\" # bad\n";
         let p = file(&dir, text);
-        assert_eq!(write_setting(&p, &scroll()).unwrap(), Saved::Locked);
+        assert_saved!(write_setting(&p, &scroll()).unwrap(), Saved::Locked);
         assert_eq!(
             fs::read_to_string(&p).unwrap(),
             format!("{text}\n[tabs]\nstyle = \"scroll\"\n")
@@ -645,8 +660,8 @@ mod tests {
             &[edit("font.size_px", None), edit("nothing.here", None)],
         )
         .unwrap();
-        assert_eq!(saved, Saved::Unchanged);
-        assert_eq!(
+        assert_saved!(saved, Saved::Unchanged);
+        assert_saved!(
             write_settings(&p, &[edit("emoji_font", None)]).unwrap(),
             Saved::Unchanged
         );
@@ -668,7 +683,7 @@ mod tests {
         let folder = dir.path().join("jetty");
         let p = folder.join("config.toml");
         let saved = write_settings(&p, &[edit("scrollback_lines", None)]).unwrap();
-        assert_eq!(saved, Saved::Unchanged);
+        assert_saved!(saved, Saved::Unchanged);
         assert!(
             !folder.exists(),
             "a write that changes nothing made its folder"
@@ -680,7 +695,7 @@ mod tests {
     fn a_missing_file_is_an_empty_document() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("config.toml");
-        assert_eq!(
+        assert_saved!(
             write_settings(&p, &[edit("scrollback_lines", None)]).unwrap(),
             Saved::Unchanged
         );
