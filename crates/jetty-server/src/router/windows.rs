@@ -64,7 +64,7 @@ impl Router {
     /// mode but single, where it stays detached (ADR-0031). The scratch
     /// terminal or its workspace's only terminal changes nothing.
     pub(super) fn move_terminal_to_new_window(&mut self, w: WindowId, t: TerminalId) {
-        if !self.terms.contains_key(&t) {
+        if !self.terminals.contains(t) {
             return;
         }
         let Some((new, fx)) =
@@ -156,7 +156,7 @@ impl Router {
             .workspace(ws)
             .filter(|wk| wk.tabs.iter().all(|t| t.id == tab))
             .and_then(|wk| wk.scratch)
-            .and_then(|s| self.terms.get(&s.terminal))
+            .and_then(|s| self.terminals.get(s.terminal))
             .is_some_and(|io| !io.foreground_is_shell())
     }
 

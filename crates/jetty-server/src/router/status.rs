@@ -267,14 +267,14 @@ impl Router {
 
     /// Terminal `t` is starting: its output is counted and it gets a status.
     pub(super) fn track_status(&mut self, t: TerminalId) {
-        self.activity.register(t);
+        self.terminals.count_output(t);
         let now = self.since_start();
         self.status.register(t, now);
     }
 
     /// Terminal `t` is gone (or never started): its status goes with it.
     pub(super) fn untrack_status(&mut self, t: TerminalId) {
-        self.activity.forget(t);
+        self.terminals.uncount_output(t);
         self.status.forget(t);
     }
 
@@ -322,9 +322,8 @@ impl Router {
     pub(super) fn mark_all_seen(&mut self) {
         let now = self.since_start();
         let changed: Vec<TerminalId> = self
-            .terms
-            .keys()
-            .copied()
+            .terminals
+            .ids()
             .filter(|t| self.status.apply(*t, StatusInput::Seen, now))
             .collect();
         self.status_changed(&changed);
@@ -340,17 +339,17 @@ impl Router {
     pub(super) fn poll_status(&mut self) {
         let now = self.since_start();
         let mut changed: Vec<TerminalId> = Vec::new();
-        for (t, h) in &self.terms {
+        for (t, h) in self.terminals.iter() {
             let pid = h.foreground_pid();
-            let shell = self.status.shell_owns(*t, pid, h.shell_pid());
+            let shell = self.status.shell_owns(t, pid, h.shell_pid());
             // The Overview shows each terminal's busy flag.
-            self.overview_dirty |= self.status.foreground_is_shell(*t) != Some(shell);
-            if self.status.sample(*t, &self.activity, shell, now) {
-                changed.push(*t);
+            self.overview_dirty |= self.status.foreground_is_shell(t) != Some(shell);
+            if self.status.sample(t, self.terminals.activity(), shell, now) {
+                changed.push(t);
             }
-            self.agents.foreground(*t, pid, shell);
+            self.agents.foreground(t, pid, shell);
             // The shell's return drops a program's working records.
-            self.agents.status_app(*t, self.status.app(*t));
+            self.agents.status_app(t, self.status.app(t));
         }
         for t in self.status.tick_all(now) {
             if !changed.contains(&t) {
@@ -585,7 +584,7 @@ mod tests {
         let t = h.r.connections.terms_of(WindowId::from(1))[0];
         let poll = h.r.intervals.busy_poll;
         let ms = |d: Duration| u64::try_from(d.as_millis()).expect("a poll in range");
-        let shell = h.r.terms[&t].shell_pid();
+        let shell = h.r.terminals.get(t).expect("its terminal").shell_pid();
         let program = h.terminal(t);
         program.set_foreground(Some(shell + 1));
         program.output(b"\x1b]7501;state=working\x1b\\");

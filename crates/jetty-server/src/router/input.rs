@@ -105,7 +105,7 @@ impl Router {
         // notes a press (checked before it goes back).
         let mut held = std::mem::take(&mut self.held_presses);
         while let Some(lost) = held.take_lost(|w, t| self.owned(w, t).is_some()) {
-            if self.stopped.contains(&lost.term) {
+            if self.terminals.is_stopped(lost.term) {
                 continue;
             }
             let release = lost.release();

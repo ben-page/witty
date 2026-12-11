@@ -1,0 +1,136 @@
+//! Review focus 5 of the `Terminals` cut: a terminal that exits while
+//! everything else still refers to it.
+
+use jetty_core::{TerminalId, WindowId};
+use jetty_protocol::{AttachTo, ClientMsg, MouseEvent, MouseKind, ServerMsg};
+
+use crate::router::test_support::{self, LIVENESS, RouterHarness};
+use crate::router::{Moment, RouterMsg};
+
+fn w(n: u64) -> WindowId {
+    WindowId::from(n)
+}
+
+/// The `SizeReleased` messages in `sent`.
+fn size_releases(sent: &[ServerMsg]) -> usize {
+    sent.iter()
+        .filter(|m| matches!(m, ServerMsg::SizeReleased { .. }))
+        .count()
+}
+
+/// Every place the router keeps terminal `t`: its handle, the stopped set,
+/// its pending events slot, a re-run, a launched command's start, a held
+/// press, a preview and a preview's size hold.
+fn references(h: &RouterHarness, t: TerminalId) -> [bool; 8] {
+    [
+        h.r.terminals.contains(t),
+        h.r.terminals.is_stopped(t),
+        h.r.terminals.pending().holds(t),
+        h.r.terminals.reruns().contains_key(&t),
+        h.r.terminals.started(t),
+        !h.r.held_presses.is_empty(),
+        h.r.connections
+            .get(w(2))
+            .is_some_and(|c| c.preview() == Some(t)),
+        h.r.preview_holds.held_by(t, w(2)),
+    ]
+}
+
+/// Window 1 shows terminal `t` (beside a second tab, so its workspace
+/// survives `t`) with a mouse press held on it; window 2 previews `t` and
+/// holds its size; `t` waits to re-run a command, was stopped after a panic
+/// (its kill held, so it is still running), and has events left in its slot
+/// (as `a_stopped_terminals_events_are_dropped_until_its_exit` leaves them).
+/// Its exit clears every reference, in today's order: the preview's size
+/// hold is dropped before the preview, so nobody is told the size of a
+/// terminal that is gone, and the held press is dropped unwritten.
+#[test]
+fn an_exit_clears_a_stopped_previewed_terminal_with_a_rerun_and_a_held_press() {
+    let mut h = RouterHarness::new(test_support::config());
+    h.attach(1, AttachTo::Default);
+    h.attach(
+        2,
+        AttachTo::NewWorkspace {
+            cwd_from: None,
+            name: None,
+        },
+    );
+    let now: Moment = h.r.now;
+    // The status and busy polls stay out of these turns.
+    h.next_poll = now.at + LIVENESS;
+    let t = h.r.connections.terms_of(w(1))[0];
+    let wire = jetty_protocol::TerminalId::from(t.get());
+    h.from(1, ClientMsg::NewTab { cwd_from: None }, now);
+    assert!(h.r.connections.terms_of(w(1)).contains(&t), "still shown");
+
+    // A press held: reporting on (SGR), then the left button down.
+    let script = h.terminal(t);
+    script.output(b"\x1b[?1000h\x1b[?1006h");
+    let mut press = MouseEvent::default();
+    press.kind = MouseKind::Press;
+    h.from(
+        1,
+        ClientMsg::Mouse {
+            term: wire,
+            event: press,
+        },
+        now,
+    );
+    assert_eq!(script.take_written(), b"\x1b[<0;1;1M", "the press");
+
+    // Window 2 previews it and holds its size.
+    h.from(2, ClientMsg::SubscribeOverview { on: true }, now);
+    h.from(2, ClientMsg::Preview { term: Some(wire) }, now);
+    let resize = ClientMsg::Resize {
+        term: wire,
+        cols: 100,
+        rows: 30,
+    };
+    h.from(2, resize, now);
+
+    // A re-run waiting for its prompt.
+    h.r.type_at_first_prompt(t, "make".to_owned());
+
+    // Stopped after a panic: killed (the kill held) and every window told.
+    script.hold_kill();
+    h.msg(RouterMsg::TermPanicked(t, "snapshot"), now);
+    assert_eq!(script.kills(), 1, "killed once");
+    // A slot left behind (none is, in the server) still goes at exit.
+    assert!(
+        h.r.terminals
+            .pending()
+            .merge(t, vec![jetty_term::TermEvent::Bell])
+    );
+
+    assert_eq!(
+        references(&h, t),
+        // A shell, not a launched command: no start time is kept.
+        [true, true, true, true, false, true, true, true],
+        "the state before the exit"
+    );
+    let _ = (h.sent(1), h.sent(2));
+
+    // The exit, delivered after a turn at the same `now`.
+    script.exit(None);
+    h.tick(now);
+
+    assert_eq!(
+        references(&h, t),
+        [false; 8],
+        "something still refers to it"
+    );
+    assert!(h.r.model.terminal(t).is_none(), "the model forgot it");
+    // Dropping the hold after the preview would tell window 1, which still
+    // showed `t`, that its size is released.
+    let (one, two) = (h.sent(1), h.sent(2));
+    assert_eq!(
+        (size_releases(&one), size_releases(&two)),
+        (0, 0),
+        "a size release for a terminal that is gone"
+    );
+    assert!(script.take_written().is_empty(), "the press was released");
+    assert!(
+        h.r.connections.terms_of(w(1)).len() == 1,
+        "window 1 keeps its other tab"
+    );
+}

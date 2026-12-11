@@ -115,7 +115,7 @@ fn for_tests_starts_no_process() {
     r.attach(link);
 
     let t = r.connections.terms_of(w)[0];
-    let io = &r.terms[&t];
+    let io = r.terminals.get(t).expect("its terminal");
     assert!(
         io.shell_pid() > 1 << 22,
         "pid {} could be a real process",
@@ -150,7 +150,7 @@ fn the_harness_delivers_what_terminals_send() {
     h.terminal(t).exit(Some(0));
     h.tick(RouterHarness::at(2));
     assert!(
-        !h.r.terms.contains_key(&t),
+        !h.r.terminals.contains(t),
         "the router still holds the exited terminal"
     );
 }

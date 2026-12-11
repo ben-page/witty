@@ -7,7 +7,7 @@
 //! client's `Outbox` (views and busy flags coalesced, the rest budgeted), so a
 //! stuck client cannot stall it and one that stops reading is dropped.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -18,8 +18,7 @@ use jetty_core::{
     WorkspaceId,
 };
 use jetty_protocol::{AttachTo, ClientMsg, MAX_WORKSPACE_TERMINALS, ServerMsg, WireName};
-use jetty_pty::{IntegrationDir, TerminalIo, TerminalSink, TerminalSpawner};
-use jetty_term::TermEvent;
+use jetty_pty::EmulatorSettings;
 
 mod agents;
 mod commands;
@@ -42,6 +41,7 @@ mod queries;
 mod rerun;
 mod restore;
 mod status;
+mod terminals;
 #[cfg(test)]
 pub(crate) mod test_support;
 mod windows;
@@ -55,13 +55,11 @@ pub(crate) use panics::panic_text;
 pub(crate) use status::StatusBoard;
 use status::publish_visibility;
 
-use crate::client::{ClientLink, Shown};
-use crate::damage::{DamageMap, PendingEvents, ServerSink};
+use crate::client::ClientLink;
 use crate::helper::{Helper, HelperEnd};
 use crate::latency::KeyStamps;
 use crate::layout_saver::{LayoutSaver, SAVE_DELAY};
 use crate::listener::Listening;
-use crate::output_activity::OutputActivity;
 use crate::persist::PersistWriter;
 use crate::view::{CutWarning, StatusParts, ViewInputs, tab_title, terminal_cwd, workspace_view};
 use crate::{Intervals, LiveSettings, ServerConfig, ServerError};
@@ -71,7 +69,7 @@ use jetty_protocol::convert::session_views;
 use launch::{model_launch, path_of};
 use preview_hold::PreviewHolds;
 use queries::LinkLookup;
-use rerun::PendingInput;
+use terminals::{Shells, Terminals};
 use windows::PendingDrop;
 use workspaces::PendingTab;
 
@@ -147,13 +145,8 @@ pub(crate) struct Router {
     layouts: LayoutSaver,
     /// The layouts loaded at start, restored when the router starts.
     to_restore: Option<jetty_core::SavedLayout>,
-    spawner: Arc<dyn TerminalSpawner>,
-    shell: Vec<String>,
-    /// Shells to try when `shell` cannot be started.
-    fallback_shells: VecDeque<Vec<String>>,
-    scrollback: usize,
-    kitty_keyboard: bool,
-    terms: HashMap<TerminalId, Box<dyn TerminalIo>>,
+    /// Every terminal, and what is kept per terminal.
+    terminals: Terminals,
     /// Every window, empty window and tray helper, and what was last sent to
     /// whom.
     connections: Connections,
@@ -171,21 +164,11 @@ pub(crate) struct Router {
     shutdown: Receiver<()>,
     /// Settings that change while the server runs; see `live_settings`.
     live: Receiver<LiveSettings>,
-    sink: Arc<dyn TerminalSink>,
-    damage: Arc<DamageMap>,
-    /// Each terminal's events not yet applied, shared with the sink.
-    pending: Arc<PendingEvents>,
-    /// A taken slot's events while they are applied, kept for its capacity.
-    taken: Vec<TermEvent>,
     /// Until when a server no client has reached waits for one (see
     /// `exit`); `None` for ever.
     no_client_until: Option<Instant>,
     /// A tab dropped outside its window, offered to the others.
     pending_drop: Option<PendingDrop>,
-    /// The installed integration scripts, if any.
-    integration_dir: Option<IntegrationDir>,
-    /// Integration for launches that do not say.
-    shell_integration: bool,
     /// This machine's host name: an OSC 7 folder from any other host is
     /// not a local folder.
     host_name: Option<String>,
@@ -193,11 +176,6 @@ pub(crate) struct Router {
     intervals: Intervals,
     /// Longest selection answered in full.
     selection_limit: usize,
-    /// Commands to type at a reopened shell's first prompt.
-    pending_input: HashMap<TerminalId, PendingInput>,
-    /// Launched commands (not shells): when they started and how a notice
-    /// names them, for the notice when one fails at once.
-    started: HashMap<TerminalId, (Instant, String)>,
     /// Resolves terminals' contexts off this thread; answers come back as
     /// [`RouterMsg::Context`].
     context: Box<dyn ContextService>,
@@ -214,8 +192,6 @@ pub(crate) struct Router {
     now: Moment,
     /// Every live terminal's status.
     status: StatusBoard,
-    /// Output counters the PTY readers bump, sampled by the status poll.
-    activity: Arc<OutputActivity>,
     /// The agent host and the activity feed.
     agents: Agents,
     /// The tray helper's launcher and launch bookkeeping.
@@ -226,9 +202,6 @@ pub(crate) struct Router {
     unshown_polls: u8,
     /// Who holds a previewed terminal's size (see `preview_hold`).
     preview_holds: PreviewHolds,
-    /// Terminals stopped after a panic: their events are dropped until they
-    /// exit (see `panics`).
-    stopped: HashSet<TerminalId>,
     /// Mouse presses reported to terminals and not yet released: released
     /// by the router once their window cannot reach their terminal.
     held_presses: HeldPresses,
@@ -249,7 +222,6 @@ impl Router {
         latency: Arc<KeyStamps>,
     ) -> Result<Self, ServerError> {
         let waits = cfg.exit_waits;
-        let damage = Arc::new(DamageMap::default());
         let recent = cfg.store.load().unwrap_or_else(|e| {
             tracing::warn!(error = %e, "could not load Recently closed; starting empty");
             Vec::new()
@@ -268,13 +240,22 @@ impl Router {
                     source,
                 }
             })?;
-        let activity = Arc::new(OutputActivity::default());
-        let pending = Arc::new(PendingEvents::default());
         let helper = Helper::new(
             cfg.helper,
             tx.clone(),
             cfg.helper_wanted,
             cfg.intervals.helper_window,
+        );
+        let emulator = EmulatorSettings {
+            scrollback: cfg.scrollback,
+            kitty_keyboard: cfg.kitty_keyboard,
+        };
+        let shells = Shells::new(
+            cfg.shell,
+            cfg.fallback_shells,
+            emulator,
+            cfg.integration_dir,
+            cfg.shell_integration,
         );
         Ok(Self {
             listening: None,
@@ -282,12 +263,7 @@ impl Router {
             persist,
             layouts: LayoutSaver::new(SAVE_DELAY),
             to_restore: Some(to_restore),
-            spawner: cfg.spawner,
-            shell: cfg.shell,
-            fallback_shells: cfg.fallback_shells.into(),
-            scrollback: cfg.scrollback,
-            kitty_keyboard: cfg.kitty_keyboard,
-            terms: HashMap::new(),
+            terminals: Terminals::new(cfg.spawner, shells, tx),
             connections: Connections::new(cfg.intervals.close_grace),
             overview_dirty: false,
             ending: false,
@@ -295,24 +271,11 @@ impl Router {
             rx,
             shutdown,
             live: cfg.live,
-            sink: Arc::new(ServerSink::new(
-                Arc::clone(&damage),
-                Arc::clone(&activity),
-                Arc::clone(&pending),
-                tx,
-            )),
-            damage,
-            pending,
-            taken: Vec::new(),
             no_client_until: now.at.checked_add(waits.no_client),
             pending_drop: None,
-            integration_dir: cfg.integration_dir,
-            shell_integration: cfg.shell_integration,
             host_name: cfg.host_name,
             intervals: cfg.intervals,
             selection_limit: cfg.selection_limit,
-            pending_input: HashMap::new(),
-            started: HashMap::new(),
             context,
             workspaces_cut: CutWarning::default(),
             next_probe: 0,
@@ -320,13 +283,11 @@ impl Router {
             epoch: now.at,
             now,
             status: StatusBoard::new(cfg.status),
-            activity,
             agents: Agents::new(cfg.agents, cfg.hook_socket),
             helper,
             latency,
             unshown_polls: 0,
             preview_holds: PreviewHolds::default(),
-            stopped: HashSet::new(),
             held_presses: HeldPresses::default(),
             welcomed_wait: waits.handshake,
             links: LinkLookup::new(
@@ -470,7 +431,7 @@ impl Router {
         }
         let idle = !self.connections.has_windows()
             && self.pending_tabs.is_empty()
-            && self.terms.is_empty()
+            && self.terminals.is_empty()
             && self.layouts.deadline().is_none();
         let until = if idle {
             self.no_client_wait()
@@ -501,7 +462,7 @@ impl Router {
     fn end_everything(&mut self, now: UnixSeconds) -> Vec<Effect> {
         self.ending = true;
         self.stop_listening();
-        let ts: Vec<TerminalId> = self.terms.keys().copied().collect();
+        let ts: Vec<TerminalId> = self.terminals.ids().collect();
         self.observe_cwds(&ts);
         self.model.quit_all(now)
     }
@@ -514,21 +475,7 @@ impl Router {
             RouterMsg::FromClient(w, m) => self.command(w, m),
             RouterMsg::ClientGone(w) => self.detach(w),
             RouterMsg::TermEvents(t) => self.term_events(t),
-            RouterMsg::TermExited(t, code) => {
-                // Its reader sent every events wake before its exit, so
-                // nothing is left pending here.
-                self.pending.remove(t);
-                if self.model.terminal(t).is_some() {
-                    self.layouts.ended_on_its_own();
-                }
-                self.terms.remove(&t);
-                self.stopped.remove(&t);
-                self.forget_previews(t);
-                self.context.forget(t);
-                self.terminal_ended(t, code);
-                let fx = self.model.terminal_exited(t, self.now.unix);
-                self.apply(fx);
-            }
+            RouterMsg::TermExited(t, code) => self.terminal_exited(t, code),
             RouterMsg::Context(key, ctx) => self.on_context(key, ctx),
             RouterMsg::Agent(ev) => self.agent_event(ev),
             RouterMsg::HelperEnded(launch, end) => self.helper.ended(launch, end, self.now.at),
@@ -682,8 +629,7 @@ impl Router {
     /// what it no longer shows.
     fn forget_connection(&mut self, w: WindowId, c: &Connection) {
         self.end_preview_holds_of(w);
-        self.damage
-            .set_shown(&c.link.damage, c.streamed(), &[], None);
+        self.terminals.stop_streaming(&c.link.damage, c.streamed());
         let now = self.since_start();
         let elsewhere = self.connections.shown_elsewhere(w);
         publish_visibility(&mut self.status, elsewhere, (c.shown(), &[]), now);
@@ -746,9 +692,7 @@ impl Router {
                     self.forget_previews(t);
                     self.forget_terminal(t);
                     self.context.forget(t);
-                    if let Some(h) = self.terms.remove(&t) {
-                        h.kill();
-                    }
+                    self.terminals.kill(t);
                 }
                 Effect::PersistRecentlyClosed => {
                     self.persist.save(self.model.recently_closed().to_vec());
@@ -811,9 +755,9 @@ impl Router {
         else {
             return;
         };
-        let terms = &self.terms;
+        let terminals = &self.terminals;
         let inputs = ViewInputs {
-            cwd_of: &|t| terms.get(&t).and_then(|h| h.cwd()),
+            cwd_of: &|t| terminals.cwd(t),
             status: &self.status,
         };
         let view = workspace_view(wk, &self.model, &inputs);
@@ -855,9 +799,7 @@ impl Router {
         let Some(c) = self.connections.get(w) else {
             return;
         };
-        stream(
-            &self.damage,
-            &self.terms,
+        self.terminals.stream(
             &c.link,
             (&change.old.streamed, &change.new.streamed),
             change.new.preview_only,
@@ -879,7 +821,7 @@ impl Router {
         };
         let mut overflowed = false;
         for t in &s.terms {
-            let Some(h) = self.terms.get(t) else {
+            let Some(h) = self.terminals.get(*t) else {
                 continue;
             };
             // The status poll's sample when there is one (one ioctl per
@@ -948,7 +890,7 @@ impl Router {
 
     /// The folder the OS reports for terminal `t`.
     fn io_cwd(&self, t: TerminalId) -> Option<String> {
-        self.terms.get(&t).and_then(|h| h.cwd())
+        self.terminals.cwd(t)
     }
 
     /// The folder known for terminal `t`: reported by its shell (OSC 7),
@@ -991,32 +933,6 @@ impl Router {
             self.observe_cwds(&[s]);
         }
     }
-}
-
-/// Tells connection `link`'s damage routing and session that it streams
-/// `new` instead of `old`: newly streamed terminals get a full update, then
-/// updates on damage. It consumes the damage of each except `preview_only`
-/// (see `crate::damage`). The damage map learns it before the session, so
-/// no damage is missed: the session treats newly shown terminals as fully
-/// dirty anyway.
-fn stream(
-    damage: &DamageMap,
-    terms: &HashMap<TerminalId, Box<dyn TerminalIo>>,
-    link: &ClientLink,
-    (old, new): (&[TerminalId], &[TerminalId]),
-    preview_only: Option<TerminalId>,
-) {
-    damage.set_shown(&link.damage, old, new, preview_only);
-    let shown = new
-        .iter()
-        .filter_map(|t| {
-            terms.get(t).map(|h| Shown {
-                id: *t,
-                state: h.shared().clone(),
-            })
-        })
-        .collect();
-    link.out.show(shown);
 }
 
 /// Seed for new workspace names: the start time's nanoseconds XOR the process id, so servers differ. Reads the

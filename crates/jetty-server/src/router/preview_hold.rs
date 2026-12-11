@@ -23,7 +23,7 @@ pub(super) struct PreviewHolds {
 
 impl PreviewHolds {
     /// Whether window `w` holds terminal `t`'s size.
-    fn held_by(&self, t: TerminalId, w: WindowId) -> bool {
+    pub(super) fn held_by(&self, t: TerminalId, w: WindowId) -> bool {
         self.holder.get(&t) == Some(&w)
     }
 

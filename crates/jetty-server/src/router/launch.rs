@@ -3,18 +3,16 @@
 //! marks turned into command events (a prompt readies a pending re-run,
 //! `rerun.rs`), and the notice for a launched command that fails at once.
 
-use std::sync::Arc;
-
 use jetty_core::{
     CommandEvent, Effect, Launch, ShellMark, StatusInput, TerminalContext, TerminalId, WindowId,
     WorkspaceId,
 };
 use jetty_protocol::{LaunchCwd, LaunchPlace, LaunchSpec, ServerMsg};
-use jetty_pty::{EmulatorSettings, PtyError, SpawnSpec, TerminalIo, prepare_shell, wrap_in_shell};
+use jetty_pty::PtyError;
 
+use super::Router;
 use super::rerun::RerunStep;
 use super::workspaces::PendingWhat;
-use super::{INITIAL_SIZE, Router};
 
 /// The model's launch for a client's resolved profile ([`Launch::from`]). The folder is chosen separately
 /// ([`Router::launch_cwd`]). An agent id core rejects leaves the launch with no agent; that is logged here.
@@ -43,10 +41,12 @@ pub(super) fn path_of(spec: &LaunchSpec) -> Option<String> {
 
 impl Router {
     /// Starts terminal `id`: `launch.command` if it has one, else the shell
-    /// with a fresh integration nonce. If the shell cannot be started, the
-    /// fallback shells are tried in order; the first that starts becomes the
-    /// shell until the next settings reload, and every client gets a notice
-    /// naming the `shell` setting.
+    /// with a fresh integration nonce, the profile's environment and then
+    /// the terminal's own variables ([`terminal_env`](Self::terminal_env)).
+    /// If the shell cannot be started, the fallback shells are tried in
+    /// order; the first that starts becomes the shell until the next
+    /// settings reload, and every client gets a notice naming the `shell`
+    /// setting (see `Terminals::spawn_shell`).
     pub(super) fn spawn(
         &mut self,
         id: TerminalId,
@@ -59,67 +59,20 @@ impl Router {
         let nonce = jetty_platform::random_nonce()
             .inspect_err(|e| tracing::warn!(error = %e, "no integration nonce"))
             .ok();
-        let spec = self.shell_spec(id, &self.shell, cwd, launch, nonce.as_deref());
-        let first = match self.spawn_with(id, spec) {
-            Ok(handle) => {
-                self.terms.insert(id, handle);
-                self.arm(id, nonce);
-                return Ok(());
-            }
-            Err(e) => e,
-        };
-        while let Some(shell) = self.fallback_shells.pop_front() {
-            let spec = self.shell_spec(id, &shell, cwd, launch, nonce.as_deref());
-            match self.spawn_with(id, spec) {
-                Ok(handle) => {
-                    tracing::warn!(bad = ?self.shell, using = ?shell, error = %first, "shell fell back");
-                    let text = format!(
-                        "Could not start the shell {} ({first}); using {} instead. \
-                         Check the `shell` setting in config.toml.",
-                        self.shell.join(" "),
-                        shell.join(" "),
-                    );
-                    self.shell = shell;
-                    self.connections.broadcast(&ServerMsg::notice(text));
-                    self.terms.insert(id, handle);
-                    self.arm(id, nonce);
-                    return Ok(());
-                }
-                Err(e) => tracing::debug!(shell = ?shell, error = %e, "fallback shell failed"),
-            }
+        let mut env = launch.env.clone();
+        self.terminal_env(id, &mut env);
+        let fell_back = self.terminals.spawn_shell(
+            id,
+            cwd,
+            &env,
+            launch.shell_integration,
+            nonce.as_deref(),
+        )?;
+        if let Some(text) = fell_back {
+            self.connections.broadcast(&ServerMsg::notice(text));
         }
-        Err(first)
-    }
-
-    /// A spec running `shell` in `cwd` at the initial size.
-    fn base_spec(&self, shell: Vec<String>, cwd: Option<&str>) -> SpawnSpec {
-        SpawnSpec {
-            shell,
-            cwd: cwd.map(str::to_owned),
-            cols: INITIAL_SIZE.0,
-            rows: INITIAL_SIZE.1,
-            emulator: EmulatorSettings {
-                scrollback: self.scrollback,
-                kitty_keyboard: self.kitty_keyboard,
-            },
-            ..SpawnSpec::default()
-        }
-    }
-
-    /// Starts `spec` for terminal `id`; if a remembered folder is gone,
-    /// starts it with no folder instead, which is the home folder.
-    fn spawn_with(&self, id: TerminalId, spec: SpawnSpec) -> Result<Box<dyn TerminalIo>, PtyError> {
-        let retry = spec.cwd.is_some().then(|| SpawnSpec {
-            cwd: None,
-            ..spec.clone()
-        });
-        match (self.spawner.spawn(id, spec, Arc::clone(&self.sink)), retry) {
-            (Err(e), Some(retry)) => {
-                tracing::debug!(terminal = id.get(), error = %e, "retrying without cwd");
-                self.spawner.spawn(id, retry, Arc::clone(&self.sink))
-            }
-            (r, _) => r,
-        }
+        self.arm(id, nonce);
+        Ok(())
     }
 
     /// `ClientMsg::Launch` from client `w` (showing `ws`): a new tab (with
@@ -209,34 +162,6 @@ impl Router {
         }
     }
 
-    /// The spec that starts `shell` for terminal `id`'s `launch`: the
-    /// profile's environment first, then the terminal's own variables
-    /// ([`terminal_env`](Self::terminal_env)) and the integration variables
-    /// (and, with `inject`, the argv or environment rewrite that loads the
-    /// script), so a profile cannot override them; `TERM`/`COLORTERM` come
-    /// last, in the spawner. A shell gets no agent launch plan.
-    pub(super) fn shell_spec(
-        &self,
-        id: TerminalId,
-        shell: &[String],
-        cwd: Option<&str>,
-        launch: &Launch,
-        nonce: Option<&str>,
-    ) -> SpawnSpec {
-        let mut spec = self.base_spec(shell.to_vec(), cwd);
-        spec.env.clone_from(&launch.env);
-        self.terminal_env(id, &mut spec.env);
-        let inject = launch.shell_integration.unwrap_or(self.shell_integration);
-        prepare_shell(
-            &mut spec,
-            self.integration_dir.as_ref(),
-            nonce,
-            inject,
-            &|k| std::env::var(k).ok(),
-        );
-        spec
-    }
-
     /// Starts `launch.command` for terminal `id`, through the user's shell
     /// as a login shell (so its `PATH` applies), with no integration. The
     /// command first gets the launch plan of the agent the launch names
@@ -254,17 +179,14 @@ impl Router {
         let mut env = launch.env.clone();
         self.agent_launch(id, launch.agent.as_ref(), &mut argv, &mut env);
         self.terminal_env(id, &mut env);
-        let mut spec = self.base_spec(wrap_in_shell(&self.shell, &argv), cwd);
-        spec.env = env;
-        let handle = self.spawn_with(id, spec)?;
-        self.terms.insert(id, handle);
-        self.status.mark_command(id);
         let command = launch.command.join(" ");
         let label = match &launch.profile {
             Some(p) => format!("`{command}` (profile {p})"),
             None => format!("`{command}`"),
         };
-        self.started.insert(id, (self.now.at, label));
+        self.terminals
+            .spawn_command(id, cwd, &argv, env, (self.now.at, label))?;
+        self.status.mark_command(id);
         Ok(())
     }
 
@@ -295,10 +217,10 @@ impl Router {
             return;
         };
         self.context.refresh(t);
-        let Some(p) = self.pending_input.get_mut(&t) else {
+        let Some(step) = self.terminals.rerun_prompt(t, self.now.at) else {
             return;
         };
-        match p.prompt(self.now.at) {
+        match step {
             RerunStep::Drop => self.drop_rerun(t),
             _ => self.service_reruns(),
         }
@@ -309,11 +231,11 @@ impl Router {
     /// shell if `t` was its workspace's last tab terminal; any pending
     /// re-run is dropped. Call before the model forgets `t`.
     pub(super) fn terminal_ended(&mut self, t: TerminalId, code: Option<i32>) {
-        self.pending_input.remove(&t);
+        self.terminals.take_rerun(t);
         self.links.forget(t);
         self.untrack_status(t);
         self.agent_terminal_gone(t);
-        let Some((at, label)) = self.started.remove(&t) else {
+        let Some((at, label)) = self.terminals.take_started(t) else {
             return;
         };
         if code == Some(0) || self.now.at.saturating_duration_since(at) >= self.intervals.quick_exit
@@ -362,11 +284,11 @@ impl Router {
     /// Terminal `t` is being closed on purpose: nothing about it is
     /// reported later.
     pub(super) fn forget_terminal(&mut self, t: TerminalId) {
-        self.pending_input.remove(&t);
+        self.terminals.take_rerun(t);
         self.links.forget(t);
         self.untrack_status(t);
         self.agent_terminal_gone(t);
-        self.started.remove(&t);
+        self.terminals.take_started(t);
     }
 
     /// Sends a notice to the window whose workspace holds terminal `t`

@@ -46,9 +46,8 @@ impl Router {
         }
         self.unshown_polls = 0;
         let unshown: Vec<TerminalId> = self
-            .terms
-            .keys()
-            .copied()
+            .terminals
+            .ids()
             .filter(|t| self.connections.holder_of(*t).is_none())
             .collect();
         self.observe_cwds(&unshown);
@@ -147,7 +146,7 @@ mod tests {
 
     /// Delivers `ev` to the router as the PTY reader does.
     fn feed(r: &mut super::Router, t: jetty_core::TerminalId, ev: TermEvent) {
-        r.pending.merge(t, vec![ev]);
+        r.terminals.pending().merge(t, vec![ev]);
         r.term_events(t);
     }
 

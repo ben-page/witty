@@ -261,15 +261,14 @@ impl Router {
     /// Whether `blame` names a message to drop: the event of a terminal
     /// stopped after a panic.
     pub(super) fn dropped(&self, blame: Option<Blame>) -> bool {
-        blame.is_some_and(|b| b.event && self.stopped.contains(&b.term))
+        blame.is_some_and(|b| b.event && self.terminals.is_stopped(b.term))
     }
 
     /// Drops a message [`dropped`](Self::dropped) names. An events wake
     /// takes its terminal's slot and drops what it held.
     pub(super) fn discard(&mut self, msg: &RouterMsg) {
         if let RouterMsg::TermEvents(t) = msg {
-            self.pending.take(*t, &mut self.taken);
-            self.taken.clear();
+            self.terminals.discard_events(*t);
         }
     }
 
@@ -313,7 +312,7 @@ impl Router {
             // terminal its window cannot reach is refused there, so a panic
             // handling it is the window's code's, not the terminal's.
             Some(b)
-                if self.terms.contains_key(&b.term)
+                if self.terminals.contains(b.term)
                     && b.window.is_none_or(|w| self.shown_to(w, b.term).is_some()) =>
             {
                 self.stop_after_panic(b.term, b.what, text);
@@ -334,19 +333,16 @@ impl Router {
     /// every window once per terminal, and drops its later events until
     /// that exit.
     pub(super) fn stop_after_panic(&mut self, t: TerminalId, what: &'static str, panic: &str) {
-        tracing::error!(
-            terminal = t.get(),
-            what,
-            panic,
-            "a terminal panicked; stopping it"
-        );
-        if let Some(h) = self.terms.get(&t) {
-            h.kill();
+        if self.terminals.stop(t, what, panic) {
+            self.tell_stopped();
         }
-        if self.stopped.insert(t) {
-            self.connections
-                .broadcast(&ServerMsg::notice(STOPPED_NOTICE));
-        }
+    }
+
+    /// Tells every window that a terminal stopped after a panic: once per
+    /// terminal, when `Terminals::stop` reports its first stop.
+    pub(super) fn tell_stopped(&mut self) {
+        self.connections
+            .broadcast(&ServerMsg::notice(STOPPED_NOTICE));
     }
 
     /// A report that work on terminal `t` off the router thread (`what`)
@@ -355,7 +351,7 @@ impl Router {
     /// stopped, does nothing: there is nothing left to kill, and every window
     /// was told once.
     pub(super) fn term_panicked(&mut self, t: TerminalId, what: &'static str) {
-        if self.terms.contains_key(&t) && !self.stopped.contains(&t) {
+        if self.terminals.contains(t) && !self.terminals.is_stopped(t) {
             self.stop_after_panic(t, what, "(logged by the thread that panicked)");
         }
     }
@@ -530,12 +526,12 @@ mod tests {
         let mut poll = std::time::Instant::now() + std::time::Duration::from_secs(60);
         let titled = |r: &Router, s: &str| {
             let ev = vec![jetty_term::TermEvent::Title(s.to_owned())];
-            assert!(r.pending.merge(term, ev), "the slot was empty");
+            assert!(r.terminals.pending().merge(term, ev), "the slot was empty");
             Wake::Msg(RouterMsg::TermEvents(term))
         };
         let title = |r: &Router| r.model.terminal(term).map(|i| i.title.clone());
 
-        r.stopped.insert(term);
+        r.terminals.stopped_mut().insert(term);
         let wake = titled(&r, "dropped");
         r.turn(wake, Moment::read(), &mut None, &mut poll);
         assert_ne!(title(&r).as_deref(), Some("dropped"));
@@ -545,7 +541,11 @@ mod tests {
         assert_ne!(title(&r).as_deref(), Some("dropped too"));
 
         // A slot left behind (none is, in the server) still goes at exit.
-        assert!(r.pending.merge(term, vec![jetty_term::TermEvent::Bell]));
+        assert!(
+            r.terminals
+                .pending()
+                .merge(term, vec![jetty_term::TermEvent::Bell])
+        );
         r.turn(
             Wake::Msg(RouterMsg::TermExited(term, Some(0))),
             Moment::read(),
@@ -553,10 +553,10 @@ mod tests {
             &mut poll,
         );
         assert!(
-            !r.stopped.contains(&term),
+            !r.terminals.is_stopped(term),
             "its exit is handled as any exit"
         );
-        assert!(!r.pending.holds(term), "its slot goes with it");
+        assert!(!r.terminals.pending().holds(term), "its slot goes with it");
     }
 
     #[test]
@@ -566,7 +566,7 @@ mod tests {
         let term = r.model.workspace(ws).expect("workspace").terminals()[0];
         let mut poll = std::time::Instant::now() + std::time::Duration::from_secs(60);
         let ev = vec![jetty_term::TermEvent::Title("applied".to_owned())];
-        assert!(r.pending.merge(term, ev));
+        assert!(r.terminals.pending().merge(term, ev));
         r.turn(
             Wake::Msg(RouterMsg::TermEvents(term)),
             Moment::read(),
@@ -593,14 +593,19 @@ mod tests {
         let term = r.model.workspace(ws).expect("workspace").terminals()[0];
         let mut poll = std::time::Instant::now() + std::time::Duration::from_secs(60);
 
-        let sink = ServerSink::new(Arc::default(), Arc::default(), Arc::clone(&r.pending), tx);
+        let sink = ServerSink::new(
+            Arc::default(),
+            Arc::default(),
+            Arc::clone(r.terminals.pending()),
+            tx,
+        );
         let cwd = TermEvent::Cwd {
             host: String::new(),
             path: "/last/folder".to_owned(),
         };
         sink.events(term, vec![cwd]);
         sink.exited(term, Some(0));
-        assert!(r.pending.holds(term));
+        assert!(r.terminals.pending().holds(term));
 
         let mut woke = 0;
         while let Ok(m) = r.rx.try_recv() {
@@ -608,7 +613,10 @@ mod tests {
             r.turn(Wake::Msg(m), Moment::read(), &mut None, &mut poll);
         }
         assert_eq!(woke, 2, "an events wake, then the exit");
-        assert!(!r.pending.holds(term), "the exit removed the slot");
+        assert!(
+            !r.terminals.pending().holds(term),
+            "the exit removed the slot"
+        );
         assert!(r.model.terminal(term).is_none(), "the terminal ended");
         let closed = r.model.recently_closed();
         assert_eq!(closed.len(), 1);
@@ -625,12 +633,12 @@ mod tests {
         let mut poll = std::time::Instant::now() + std::time::Duration::from_secs(60);
         let (term, gone) = (t(5), t(6));
         let (io, kills) = crate::router::test_support::kill_counting();
-        r.terms.insert(term, io);
+        r.terminals.insert(term, io);
         let report = |t| Wake::Msg(RouterMsg::TermPanicked(t, "snapshot"));
 
         r.turn(report(term), Moment::read(), &mut None, &mut poll);
         assert_eq!(kills.load(Ordering::SeqCst), 1);
-        assert!(r.stopped.contains(&term), "stopped, so told once");
+        assert!(r.terminals.is_stopped(term), "stopped, so told once");
         r.turn(report(term), Moment::read(), &mut None, &mut poll);
         assert_eq!(
             kills.load(Ordering::SeqCst),
@@ -641,7 +649,7 @@ mod tests {
         // A report that arrives after the terminal's exit: nothing to stop,
         // and nobody is told.
         r.turn(report(gone), Moment::read(), &mut None, &mut poll);
-        assert!(!r.stopped.contains(&gone));
+        assert!(!r.terminals.is_stopped(gone));
     }
 
     /// `term_panicked` itself ignores a terminal already stopped (a report
@@ -653,7 +661,7 @@ mod tests {
         let mut r = crate::router::test_support::router();
         let term = t(5);
         let (io, kills) = crate::router::test_support::kill_counting();
-        r.terms.insert(term, io);
+        r.terminals.insert(term, io);
         r.term_panicked(term, "snapshot");
         assert_eq!(kills.load(Ordering::SeqCst), 1);
         r.term_panicked(term, "query");
@@ -672,7 +680,7 @@ mod tests {
         let w = WindowId::from(1);
         let (link, mut guard) = test_support::link(w, AttachTo::Default);
         r.attach(link);
-        let term = *r.terms.keys().next().expect("the window's terminal");
+        let term = r.terminals.ids().next().expect("the window's terminal");
         guard.end_session();
         arm.store(true, Ordering::SeqCst);
         let blame = Some(Blame {
@@ -811,7 +819,7 @@ mod tests {
         let mut r = test_support::router_of(cfg);
         let (link, _guard) = test_support::link(WindowId::from(1), AttachTo::Default);
         r.attach(link);
-        let term = *r.terms.keys().next().expect("the window's terminal");
+        let term = r.terminals.ids().next().expect("the window's terminal");
         let mut poll = std::time::Instant::now() + std::time::Duration::from_secs(60);
         let now = Moment {
             at: r.now.at + std::time::Duration::from_secs(5),
@@ -881,12 +889,12 @@ mod tests {
         let (mut r, term, _ga, _gb) = setup();
         let blame = blamed(&msg(1, term));
         assert!(!r.contain(blame, &*panicked), "window 1 cannot reach it");
-        assert!(!r.stopped.contains(&term), "its terminal is not stopped");
+        assert!(!r.terminals.is_stopped(term), "its terminal is not stopped");
 
         let (mut r, term, _ga, _gb) = setup();
         let blame = blamed(&msg(2, term));
         assert!(r.contain(blame, &*panicked), "window 2 shows it");
-        assert!(r.stopped.contains(&term), "its terminal is stopped");
+        assert!(r.terminals.is_stopped(term), "its terminal is stopped");
     }
 
     /// A command that names a terminal in any workspace by design (a row's
@@ -919,7 +927,7 @@ mod tests {
             term: WireId::from(term.get()),
         }));
         assert!(r.contain(blame, &*panicked), "a row close names it by id");
-        assert!(r.stopped.contains(&term));
+        assert!(r.terminals.is_stopped(term));
 
         let resize = || {
             from_1(ClientMsg::Resize {
@@ -928,11 +936,11 @@ mod tests {
                 rows: 24,
             })
         };
-        r.stopped.clear();
+        r.terminals.stopped_mut().clear();
         assert!(!r.contain(blamed(&resize()), &*panicked), "not shown to 1");
         r.connections.set_preview(WindowId::from(1), Some(term));
         assert!(r.contain(blamed(&resize()), &*panicked), "1 previews it");
-        assert!(r.stopped.contains(&term));
+        assert!(r.terminals.is_stopped(term));
     }
 
     #[test]

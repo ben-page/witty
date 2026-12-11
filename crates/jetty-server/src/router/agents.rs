@@ -114,7 +114,7 @@ impl Router {
                 adapter,
                 name,
             } => {
-                if !self.terms.contains_key(&terminal) {
+                if !self.terminals.contains(terminal) {
                     return;
                 }
                 let info = AgentInfo {
@@ -152,7 +152,7 @@ impl Router {
                 }
             }
             AgentEvent::Activity { terminal, events } => {
-                if !self.terms.contains_key(&terminal) {
+                if !self.terminals.contains(terminal) {
                     return;
                 }
                 // One batch of the host's, however long a replay it holds,
@@ -187,7 +187,7 @@ impl Router {
 
     /// The agent detected in running terminal `t`, if any.
     fn detected(&self, t: TerminalId) -> Option<&AgentInfo> {
-        if !self.terms.contains_key(&t) {
+        if !self.terminals.contains(t) {
             return None;
         }
         self.model.terminal(t).and_then(|i| i.detected.as_ref())
@@ -203,7 +203,7 @@ impl Router {
         agent_name: String,
         integration: GlobalIntegration,
     ) {
-        if !self.terms.contains_key(&t) {
+        if !self.terminals.contains(t) {
             return;
         }
         let Some(view) = consent_view(&adapter, agent_name, integration) else {

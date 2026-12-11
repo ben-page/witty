@@ -202,7 +202,7 @@ impl Router {
             ClientMsg::CloseTerminal { term } => {
                 let t = term.into();
                 let ws = self.model.workspace_of(t);
-                let Some(ws) = ws.filter(|_| self.terms.contains_key(&t)) else {
+                let Some(ws) = ws.filter(|_| self.terminals.contains(t)) else {
                     return;
                 };
                 self.observe_cwds(&[t]);
@@ -285,9 +285,9 @@ impl Router {
 
     /// The Overview as it stands.
     fn overview_now(&self) -> OverviewView {
-        let terms = &self.terms;
+        let terminals = &self.terminals;
         let inputs = ViewInputs {
-            cwd_of: &|t| terms.get(&t).and_then(|h| h.cwd()),
+            cwd_of: &|t| terminals.cwd(t),
             status: &self.status,
         };
         overview_view(

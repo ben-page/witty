@@ -443,7 +443,7 @@ impl Router {
     /// workspace changes nothing.
     pub(super) fn move_terminal(&mut self, w: WindowId, t: TerminalId, to: &WorkspaceTarget) {
         let dest = WorkspaceDest::from(to);
-        if !self.terms.contains_key(&t) {
+        if !self.terminals.contains(t) {
             return;
         }
         let Some((to, fx)) = self

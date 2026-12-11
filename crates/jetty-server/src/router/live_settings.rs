@@ -18,11 +18,12 @@ impl Router {
             shell_integration = s.shell_integration,
             "settings changed"
         );
-        self.shell = s.shell;
-        self.fallback_shells = s.fallback_shells.into();
-        self.scrollback = s.scrollback;
-        self.kitty_keyboard = s.kitty_keyboard;
-        self.shell_integration = s.shell_integration;
+        let emulator = jetty_pty::EmulatorSettings {
+            scrollback: s.scrollback,
+            kitty_keyboard: s.kitty_keyboard,
+        };
+        self.terminals
+            .set_shells(s.shell, s.fallback_shells, emulator, s.shell_integration);
         self.status.set_thresholds(s.status);
         self.helper.file_wants_changed(
             s.helper_wanted,

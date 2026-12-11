@@ -4,6 +4,7 @@
 use std::time::{Duration, Instant};
 
 use jetty_core::TerminalId;
+use jetty_pty::TerminalIo;
 
 use super::Router;
 use crate::Intervals;
@@ -72,8 +73,20 @@ impl PendingInput {
         }
     }
 
+    /// What to do at `now` for terminal `h`, whose bracketed-paste mode is
+    /// read only while the re-run waits for its line editor; when it is
+    /// time, the text is typed, in that mode.
+    pub(super) fn service(&self, now: Instant, h: &dyn TerminalIo) -> RerunStep {
+        let bracketed = self.prompt_at.is_some() && h.shared().with(|s| s.modes().bracketed_paste);
+        let step = self.step(now, bracketed);
+        if step == RerunStep::Type {
+            h.write(jetty_core::rerun_input(&self.text, bracketed));
+        }
+        step
+    }
+
     /// When this re-run next needs a look.
-    fn wake(&self, now: Instant) -> Instant {
+    pub(super) fn wake(&self, now: Instant) -> Instant {
         match self.prompt_at {
             None => self.deadline,
             Some(at) => (now + self.editor_poll).min(at + self.editor_fallback),
@@ -94,19 +107,18 @@ impl Router {
     /// `Effect::TypeAtFirstPrompt`: waits for terminal `id`'s first prompt.
     /// Nothing waits for a terminal that failed to start.
     pub(super) fn type_at_first_prompt(&mut self, id: TerminalId, text: String) {
-        if !self.terms.contains_key(&id) {
+        if !self.terminals.contains(id) {
             return;
         }
         let deadline = self.now.at + self.intervals.rerun_prompt;
-        self.pending_input
-            .insert(id, PendingInput::new(text, deadline, &self.intervals));
+        let input = PendingInput::new(text, deadline, &self.intervals);
+        self.terminals.add_rerun(id, input);
     }
 
     /// When the pending re-runs next need a look: a deadline, or, for one
     /// waiting on its line editor, the next mode poll.
     pub(super) fn next_rerun_wake(&self) -> Option<Instant> {
-        let now = self.now.at;
-        self.pending_input.values().map(|p| p.wake(now)).min()
+        self.terminals.next_rerun_wake(self.now.at)
     }
 
     /// Types each re-run whose shell showed its prompt and whose line editor
@@ -114,36 +126,14 @@ impl Router {
     /// the terminal's current paste mode; drops, with a notice, each whose
     /// shell showed no prompt in time.
     pub(super) fn service_reruns(&mut self) {
-        let now = self.now.at;
-        let mut expired = Vec::new();
-        let mut done = Vec::new();
-        for (t, p) in &self.pending_input {
-            let Some(h) = self.terms.get(t) else {
-                done.push(*t);
-                continue;
-            };
-            // Read only while the re-run waits for the line editor.
-            let bracketed = p.prompt_at.is_some() && h.shared().with(|s| s.modes().bracketed_paste);
-            match p.step(now, bracketed) {
-                RerunStep::Wait => {}
-                RerunStep::Type => {
-                    h.write(jetty_core::rerun_input(&p.text, bracketed));
-                    done.push(*t);
-                }
-                RerunStep::Drop => expired.push(*t),
-            }
-        }
-        for t in done {
-            self.pending_input.remove(&t);
-        }
-        for t in expired {
+        for t in self.terminals.service_reruns(self.now.at) {
             self.drop_rerun(t);
         }
     }
 
     /// Drops terminal `t`'s re-run, telling the window that holds it.
     pub(super) fn drop_rerun(&mut self, t: TerminalId) {
-        let Some(p) = self.pending_input.remove(&t) else {
+        let Some(p) = self.terminals.take_rerun(t) else {
             return;
         };
         tracing::info!(terminal = t.get(), "re-run dropped: no prompt");

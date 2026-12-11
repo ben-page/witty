@@ -254,7 +254,7 @@ pub(crate) struct RouterHarness {
     /// When the next status and busy poll is due, kept as `Router::run`
     /// keeps it: the poll runs in the first turn at or after it.
     pub(crate) next_poll: Instant,
-    spawner: Arc<ScriptedSpawner>,
+    scripts: Arc<ScriptedSpawner>,
     budget: QueueBudget,
     inboxes: HashMap<WindowId, Inbox>,
     cuts: HashMap<WindowId, Arc<AtomicUsize>>,
@@ -276,7 +276,7 @@ impl RouterHarness {
         Self {
             r,
             next_poll,
-            spawner,
+            scripts: spawner,
             budget,
             inboxes: HashMap::new(),
             cuts: HashMap::new(),
@@ -370,7 +370,7 @@ impl RouterHarness {
 
     /// The script of terminal `t`, which the router started.
     pub(crate) fn terminal(&self, t: TerminalId) -> TerminalScript {
-        self.spawner
+        self.scripts
             .terminal(t)
             .expect("the harness's spawner started that terminal")
     }

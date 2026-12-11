@@ -44,7 +44,7 @@ impl Router {
     pub(super) fn end_for_restart(&mut self) -> Vec<Effect> {
         // Before anything is closed, as for Quit and End Everything (see `exit`).
         self.stop_listening();
-        let ts: Vec<TerminalId> = self.terms.keys().copied().collect();
+        let ts: Vec<TerminalId> = self.terminals.ids().collect();
         self.observe_cwds(&ts);
         if let Some(l) = self.layouts.freeze(|| self.model.saved_layout()) {
             self.persist.save_layout(l);

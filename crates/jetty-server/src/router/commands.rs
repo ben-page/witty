@@ -2,16 +2,15 @@
 // A match on a wire enum names every variant, so a new variant is a compile error here (#198).
 #![deny(clippy::wildcard_enum_match_arm)]
 
-use std::panic::{self, AssertUnwindSafe};
-
 use jetty_core::{DEFAULT_TITLE, StatusInput, TerminalId, WindowId, WorkspaceId};
 use jetty_protocol::ClientMsg;
 use jetty_pty::TerminalIo;
 use jetty_term::{TermEvent, TermState};
 
+use super::Router;
 use super::launch::model_launch;
 use super::overview_actions::is_row_action;
-use super::{Router, panics};
+use super::terminals::Called;
 use crate::query::Ask;
 
 /// Which terminals a command from a connection may reach.
@@ -32,7 +31,7 @@ impl Router {
         if !c.terms.contains(&t) {
             return None;
         }
-        self.terms.get(&t).map(AsRef::as_ref)
+        self.terminals.get(t)
     }
 
     /// The terminal `t` if connection `w` shows it: its window's workspace
@@ -44,7 +43,7 @@ impl Router {
         if !shows {
             return None;
         }
-        self.terms.get(&t).map(AsRef::as_ref)
+        self.terminals.get(t)
     }
 
     /// [`guarded_in`](Self::guarded_in) for client `w`'s workspace.
@@ -60,11 +59,11 @@ impl Router {
 
     /// Runs `f` on terminal `t` if connection `w` can `reach` it, with
     /// a panic in `f` contained: the terminal is stopped
-    /// ([`stop_after_panic`](Self::stop_after_panic): killed, every client
-    /// told once, its later events dropped), so one terminal's bug does not
-    /// end the router thread and every session. `None` when `w` cannot reach
-    /// `t` or `f` panicked. Takes `&mut self` because the notice goes
-    /// through `broadcast`.
+    /// (`Terminals::guarded`: killed, its later events dropped) and every
+    /// client told once, so one terminal's bug does not end the router
+    /// thread and every session. `None` when `w` cannot reach `t` or `f`
+    /// panicked. Takes `&mut self` because the notice goes through
+    /// `broadcast`.
     pub(super) fn guarded_in<R>(
         &mut self,
         reach: Reach,
@@ -73,14 +72,11 @@ impl Router {
         what: &'static str,
         call: impl FnOnce(&dyn TerminalIo) -> R,
     ) -> Option<R> {
-        let handle = match reach {
+        match reach {
             Reach::Workspace => self.owned(window, term),
             Reach::Shown => self.shown_to(window, term),
         }?;
-        // The emulator lock is a `parking_lot` mutex: it unlocks on unwind
-        // and does not poison, so the state stays usable for the kill.
-        let called = panic::catch_unwind(AssertUnwindSafe(|| call(handle)));
-        self.contained_call(term, what, called)
+        self.guarded_term(term, what, call)
     }
 
     /// Runs `f` on terminal `t`, whether or not any window reaches it, with a panic
@@ -93,23 +89,13 @@ impl Router {
         what: &'static str,
         call: impl FnOnce(&dyn TerminalIo) -> R,
     ) -> Option<R> {
-        let handle = self.terms.get(&term)?.as_ref();
-        let called = panic::catch_unwind(AssertUnwindSafe(|| call(handle)));
-        self.contained_call(term, what, called)
-    }
-
-    /// The result of a guarded call on terminal `term` (`what`), the
-    /// terminal stopped if the call panicked.
-    fn contained_call<R>(
-        &mut self,
-        term: TerminalId,
-        what: &'static str,
-        called: std::thread::Result<R>,
-    ) -> Option<R> {
-        match called {
-            Ok(r) => Some(r),
-            Err(p) => {
-                self.stop_after_panic(term, what, panics::panic_text(&*p));
+        match self.terminals.guarded(term, what, call) {
+            Called::Returned(r) => Some(r),
+            Called::Gone => None,
+            Called::Stopped { first } => {
+                if first {
+                    self.tell_stopped();
+                }
                 None
             }
         }
@@ -282,7 +268,7 @@ impl Router {
                 let t = term.into();
                 let done = self.guarded(w, t, "scroll", |h| h.shared().with(|s| s.scroll(delta)));
                 if done.is_some() {
-                    self.damage.mark(t);
+                    self.terminals.mark_damaged(t);
                 }
             }
             ClientMsg::ScrollToBottom { term } => {
@@ -291,7 +277,7 @@ impl Router {
                     h.shared().with(TermState::scroll_to_bottom);
                 });
                 if done.is_some() {
-                    self.damage.mark(t);
+                    self.terminals.mark_damaged(t);
                 }
             }
             ClientMsg::Mouse { term, event } => self.mouse(w, term, event),
@@ -399,8 +385,7 @@ impl Router {
         // The slot's lock is held only for the take: the reader merges into
         // a fresh slot while these are applied, and wakes the router again.
         // A panic below leaves `taken` empty, which only costs its capacity.
-        let mut events = std::mem::take(&mut self.taken);
-        self.pending.take(t, &mut events);
+        let mut events = self.terminals.take_events(t);
         // Whether the terminal's tab title may have changed.
         let mut retitled = false;
         // Whether its status or status message changed.
@@ -439,7 +424,7 @@ impl Router {
                 _ => {}
             }
         }
-        self.taken = events;
+        self.terminals.reuse(events);
         if restatused {
             self.status_changed(&[t]);
         }
@@ -475,7 +460,7 @@ impl Router {
             }
         });
         if done.is_some() {
-            self.damage.mark(t);
+            self.terminals.mark_damaged(t);
             if previewed {
                 self.hold_preview_size(w, t);
             }
@@ -498,7 +483,7 @@ impl Router {
             })
         });
         if moved == Some(true) {
-            self.damage.mark(t);
+            self.terminals.mark_damaged(t);
         }
     }
 

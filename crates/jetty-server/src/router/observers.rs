@@ -357,7 +357,7 @@ impl Router {
     /// as visible. An unknown or exited terminal clears the preview. A preview
     /// that moves away ends the window's hold on its old terminal's size.
     pub(super) fn set_preview(&mut self, w: WindowId, term: Option<TerminalId>) {
-        let term = term.filter(|t| self.terms.contains_key(t));
+        let term = term.filter(|t| self.terminals.contains(*t));
         let Some(c) = self.connections.get(w) else {
             return;
         };

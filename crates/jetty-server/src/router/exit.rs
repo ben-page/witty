@@ -134,23 +134,7 @@ impl Router {
         // server exits, unless the store does not finish within its wait. Only
         // the writer is touched; a panic leaves the save unawaited.
         clean &= contained("waiting for the last save", || self.persist.finish()).is_some();
-        clean &= self.kill_terminals();
-        clean
-    }
-
-    /// Kills every terminal the router holds and drops its handles. Sessions
-    /// may share a handle, so dropping the router's copy need not be the
-    /// last: every process is ended explicitly. Each kill is contained on
-    /// its own: it touches only its own handle, so a panic in one still
-    /// kills the rest. `false` if one panicked.
-    fn kill_terminals(&mut self) -> bool {
-        let mut clean = true;
-        for h in self.terms.values() {
-            clean &= contained("killing a terminal", || h.kill()).is_some();
-        }
-        // Every handle was told to end; a panic in a drop leaves the rest
-        // to the server's exit.
-        clean &= contained("dropping the terminals", || self.terms.clear()).is_some();
+        clean &= self.terminals.kill_all();
         clean
     }
 
@@ -280,7 +264,7 @@ mod tests {
             "kept with its window"
         );
         r.detach(w);
-        assert!(!r.terms.is_empty(), "its terminal stays");
+        assert!(!r.terminals.is_empty(), "its terminal stays");
         assert!(
             matches!(turn(&mut r), Turn::Continue),
             "kept with its terminal"
@@ -445,7 +429,7 @@ mod tests {
         let mut kills = Vec::new();
         for t in 1..=2 {
             let (io, k) = test_support::kill_panicking();
-            r.terms.insert(jetty_core::TerminalId::from(t), io);
+            r.terminals.insert(jetty_core::TerminalId::from(t), io);
             kills.push(k);
         }
         let dir = tempfile::tempdir().expect("dir");

@@ -270,7 +270,7 @@ fn a_held_press_whose_terminal_exits_is_dropped_unwritten() {
 fn a_held_press_on_a_stopped_terminal_is_dropped_unwritten() {
     let mut f = Fixture::new();
     f.hold();
-    f.h.r.stopped.insert(f.term);
+    f.h.r.terminals.stopped_mut().insert(f.term);
 
     f.move_tab_to_window_2();
 
@@ -419,7 +419,7 @@ fn a_turn_uses_its_own_now_for_every_timer() {
     f.h.r.type_at_first_prompt(f.term, "ls".into());
     assert!(f.h.r.pending_drop.is_some(), "the drop");
     assert_eq!(f.h.r.pending_tabs.len(), 1, "the placement");
-    assert!(f.h.r.pending_input.contains_key(&f.term), "the re-run");
+    assert!(f.h.r.terminals.reruns().contains_key(&f.term), "the re-run");
     let rerun_wait = f.h.r.intervals.rerun_prompt;
     assert!(
         rerun_wait > f.h.r.intervals.drop_claim && rerun_wait > f.h.r.intervals.placement_wait,
@@ -432,7 +432,7 @@ fn a_turn_uses_its_own_now_for_every_timer() {
     assert!(f.h.r.pending_drop.is_some(), "the drop fired early");
     assert_eq!(f.h.r.pending_tabs.len(), 1, "the placement fired early");
     assert!(
-        f.h.r.pending_input.contains_key(&f.term),
+        f.h.r.terminals.reruns().contains_key(&f.term),
         "the re-run fired early"
     );
 
@@ -445,10 +445,10 @@ fn a_turn_uses_its_own_now_for_every_timer() {
         "the placement is still pending"
     );
     assert!(
-        f.h.r.pending_input.is_empty(),
+        f.h.r.terminals.reruns().is_empty(),
         "the re-run is still pending"
     );
-    let (tabs, terms) = (f.h.r.model.workspaces().count(), f.h.r.terms.len());
+    let (tabs, terms) = (f.h.r.model.workspaces().count(), f.h.r.terminals.len());
 
     // Adversarial: a turn before the previous turn's `now` fires nothing
     // early (a placement queued at the later `now` is not yet due) and
@@ -464,7 +464,7 @@ fn a_turn_uses_its_own_now_for_every_timer() {
     f.turn_of(Wake::Timeout, before);
     assert_eq!(f.h.r.pending_tabs.len(), 1, "a backward turn fired a timer");
     assert_eq!(
-        (f.h.r.model.workspaces().count(), f.h.r.terms.len()),
+        (f.h.r.model.workspaces().count(), f.h.r.terminals.len()),
         (tabs, terms)
     );
     let due_again = f.later(rerun_wait + f.h.r.intervals.placement_wait);
