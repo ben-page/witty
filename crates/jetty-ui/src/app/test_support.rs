@@ -2,14 +2,16 @@
 //! drags) is tested through its real methods instead of reimplementations.
 //!
 //! [`ClientApp::for_test`] builds the app with no window, renderer, socket,
-//! thread or config file: the link is `Failed`, the settings writer and the
-//! watcher are absent, the cell size is the fixed [`CELL_PX`] at one pixel per
-//! point. What the app would send to the server and queue for the config file
-//! is kept in [`Recorded`] (filled by `send` and `save_setting` in test
-//! builds); [`ClientApp::take_sent`] and [`ClientApp::take_saved`] read it.
-//! [`ClientApp::set_conn_state`] makes the app report a connection state
-//! (a live link) though it has none; [`ClientApp::deliver`] takes a server
-//! message as `drain` would.
+//! thread or config file: the link is live and ready over an in-memory
+//! [`Connection::pair`], the settings port is the fake [`TestPort`], the cell
+//! size is the fixed [`CELL_PX`] at one pixel per point. The app runs its
+//! production `send`, `drain` and `handle`: [`ClientApp::peer`] is the
+//! server's end, [`ClientApp::take_sent`] reads what reached it, and
+//! [`ClientApp::take_saved`] what the port was given.
+//! [`ClientApp::for_test_offline`] is the same app with no connection (a
+//! failed connect): nothing it sends reaches anyone. [`ClientApp::deliver`]
+//! takes a server message as `drain` would; [`ClientApp::await_connect`]
+//! waits for a background connect and takes it up as a frame does.
 //!
 //! A test lays out a workspace with [`ClientApp::show`] (the real layout code
 //! fills `geom` for [`AREA`]), adds terminals with [`ClientApp::add_term`],
@@ -52,7 +54,6 @@
 //! Saving the scratch terminal's height starts a thread: a test that drags
 //! the scratch terminal's edge should not change its height.
 
-use std::cell::RefCell;
 use std::io;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -76,6 +77,7 @@ use super::{
     ActivityState, ClientApp, Dialog, Geometry, Link, ProfileState, RenderChanges, ScratchUi,
     ShotState, StatusState, chrome, empty_window, load_bindings, raise, windows, workspaces,
 };
+use crate::conn::{Connection, Peer};
 use crate::new_button::NewShortcuts;
 use crate::settings_port::fake::TestPort;
 use crate::term_view::TermView;
@@ -85,26 +87,6 @@ pub(super) const AREA: Rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(1200.0, 80
 
 /// The cell size in physical pixels (one pixel per point).
 pub(super) const CELL_PX: (f32, f32) = (8.0, 16.0);
-
-/// What the app sent and saved, in order.
-#[derive(Default)]
-pub(super) struct Recorded {
-    /// Every message given to `send`, connected or not.
-    pub(super) sent: RefCell<Vec<ClientMsg>>,
-    /// The connection state `conn_state` reports instead of the link's
-    /// `None`, when set ([`ClientApp::set_conn_state`]): the test app has no
-    /// connection.
-    pub(super) conn_state: Option<crate::ConnState>,
-    /// The test's handle on the app's settings port: the reads it is fed
-    /// ([`ClientApp::reload_file`]) and the saves it was given.
-    pub(super) port: TestPort,
-    /// How many dialogs closed unanswered (`close_dialog`), whether or not
-    /// their kind has a duty to run.
-    pub(super) unanswered_closes: usize,
-    /// How many reloads applied (`on_settings_loaded`), from the watcher or
-    /// a Save's reply.
-    pub(super) reloads: usize,
-}
 
 /// One call to the recording [`FakeDesktop`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -444,21 +426,43 @@ impl ClientApp {
     /// as the writer's reads do, at the next `reload_settings`. `stop` is
     /// the writer going away.
     pub(super) fn feed_settings(&mut self) -> TestPort {
-        self.recorded.port.clone()
+        self.test_port()
     }
 
-    /// An app with no workspace yet; see the module docs for what it lacks.
+    /// The fake settings port the app was given: the reads it is fed
+    /// ([`Self::reload_file`]) and the saves it was given. Panics once the
+    /// window let the port go (`writer_gone`): keep a clone first.
+    pub(super) fn test_port(&self) -> TestPort {
+        self.settings_port
+            .as_deref()
+            .and_then(crate::SettingsPort::test_fake)
+            .and_then(|f| f.downcast_ref::<TestPort>())
+            .cloned()
+            .expect("the test app's settings port")
+    }
+
+    /// An app with no workspace yet, live and ready over an in-memory pair;
+    /// see the module docs for what it lacks.
+    pub(super) fn for_test() -> Self {
+        let (conn, peer) = Connection::pair();
+        peer.ready(jetty_protocol::PROTO_VERSION);
+        let mut app = Self::for_test_offline();
+        app.link = Link::Live(conn);
+        app
+    }
+
+    /// [`Self::for_test`] with no connection: the link failed, so nothing
+    /// sent reaches anyone and the window is not live.
     // One field per line, as `ClientApp::new` sets them; splitting it would
     // only scatter the fields.
     #[allow(clippy::too_many_lines)]
-    pub(super) fn for_test() -> Self {
+    pub(super) fn for_test_offline() -> Self {
         let ctx = settled_ctx();
         let settings = Settings::default();
         let bindings = load_bindings(&settings);
-        let port = TestPort::default();
         Self {
             chrome: chrome::chrome_colors(&settings.colors),
-            start_server: Arc::new(|| Ok(())),
+            connect: Arc::new(|_| Ok(Connection::pair().0)),
             client_env: ClientEnv::default(),
             trace: Arc::new(crate::latency::FrameStamps::new(false)),
             frame_trace: crate::latency::FrameTrace::new(false),
@@ -478,7 +482,7 @@ impl ClientApp {
             new_shortcuts: NewShortcuts::new(&bindings),
             bindings,
             profiles: ProfileState::load(&settings, None),
-            settings_port: Some(Box::new(port.clone())),
+            settings_port: Some(Box::new(TestPort::default())),
             pending_save: None,
             config_errors: Vec::new(),
             settings_path: std::path::PathBuf::new(),
@@ -560,10 +564,6 @@ impl ClientApp {
             empty: empty_window::EmptyWindow::new(&AttachTo::Default),
             raise: raise::RaiseUi::default(),
             title: crate::window_title::WindowTitle::default(),
-            recorded: Recorded {
-                port,
-                ..Recorded::default()
-            },
             ctx,
         }
     }
@@ -920,21 +920,58 @@ impl ClientApp {
     /// Queues `settings` as the writer does after a good reload of the
     /// config file.
     pub(super) fn reload_file(&self, settings: Settings) {
-        self.recorded
-            .port
+        self.test_port()
             .send(FileRead::Reload(Loaded::new(settings, Vec::new())));
     }
 
-    /// Makes `conn_state` report `state` from now on, whatever the link
-    /// (`ConnState::Ready`: a live, ready connection).
-    pub(super) fn set_conn_state(&mut self, state: crate::ConnState) {
-        self.recorded.conn_state = Some(state);
+    /// The server's end of the app's in-memory connection. Panics when the
+    /// link is not live over one ([`Self::for_test_offline`]).
+    pub(super) fn peer(&self) -> Peer {
+        match &self.link {
+            Link::Live(c) => c.peer().expect("an in-memory connection"),
+            _ => panic!("the test app has no connection"),
+        }
     }
 
-    /// Takes `msg` from the server as `drain` does, in `logic`: before this
-    /// frame's keys, commands and dialogs.
+    /// A reconnect as the window makes one: `reset` onto a new in-memory
+    /// connection, taken up (`poll_link`) and welcomed. Returns the new
+    /// server's end; the old one keeps only what reached it before.
+    pub(super) fn reconnect(&mut self) -> Peer {
+        let (conn, peer) = Connection::pair();
+        self.reset(super::session::connected(conn));
+        self.poll_link();
+        peer.ready(jetty_protocol::PROTO_VERSION);
+        peer
+    }
+
+    /// [`Self::for_test`] with its connection still connecting: live (what
+    /// is sent is queued for the server), but not welcomed yet.
+    pub(super) fn for_test_connecting() -> Self {
+        let mut app = Self::for_test_offline();
+        app.link = Link::Live(Connection::pair().0);
+        app
+    }
+
+    /// Waits for the background connect (`restart`, `restart_server`) to
+    /// answer, then takes it up as a frame does (`poll_link`). No sleep: it
+    /// waits on the connect's own channel, for at most ten seconds.
+    pub(super) fn await_connect(&mut self) {
+        if let Link::Connecting(rx) = &self.link {
+            let mut ready = crossbeam_channel::Select::new();
+            ready.recv(rx);
+            ready
+                .ready_timeout(Duration::from_secs(10))
+                .expect("the connect thread answers");
+        }
+        self.poll_link();
+    }
+
+    /// Takes `msg` from the server as `logic` does, before this frame's keys,
+    /// commands and dialogs: the server's end sends it ([`Peer::deliver`])
+    /// and the window's `drain` takes it. Panics with no connection.
     pub(super) fn deliver(&mut self, msg: jetty_protocol::ServerMsg) {
-        self.handle(msg);
+        self.peer().deliver(msg);
+        self.drain();
     }
 
     /// Terminals 1 and 2 side by side, the keyboard on terminal 1, the app
@@ -971,14 +1008,18 @@ impl ClientApp {
         self.drain_link_worker();
     }
 
-    /// The messages sent since the last call.
+    /// The messages that reached the server's end since the last call;
+    /// none with no connection.
     pub(super) fn take_sent(&self) -> Vec<ClientMsg> {
-        self.recorded.sent.take()
+        match &self.link {
+            Link::Live(c) => c.peer().map_or_else(Vec::new, |p| p.sent()),
+            _ => Vec::new(),
+        }
     }
 
     /// The settings queued for the config file since the last call.
     pub(super) fn take_saved(&self) -> Vec<SettingEdit> {
-        self.recorded.port.take_saved()
+        self.test_port().take_saved()
     }
 }
 

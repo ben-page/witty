@@ -5,7 +5,6 @@
 //! the terminal its pane's size back (or tells the server, for a terminal
 //! outside this window's workspace).
 
-use crossbeam_channel::unbounded;
 use egui::{Rect, pos2};
 use jetty_core::grid_dims;
 use jetty_protocol::{
@@ -216,8 +215,11 @@ fn size_released_resends_the_pane_size() {
 #[test]
 fn reconnect_forgets_the_hold() {
     let mut app = held();
-    app.reset(unbounded().1);
+    let old = app.peer();
+    old.sent();
+    app.reconnect();
     assert_eq!(app.preview_hold, None);
+    assert_eq!(old.sent(), [], "nothing to the old server");
 
     app.show(split(SplitDir::Right, term(1), term(2)));
     app.window_frame();

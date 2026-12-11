@@ -17,7 +17,8 @@
 //!
 //! Nothing here waits on the socket: [`Connection`] queues outgoing messages
 //! and its reader thread wakes the UI with a repaint request. Connecting (and
-//! restarting the server) runs on a short-lived background thread.
+//! restarting the server) runs the injected [`Connect`] on a short-lived
+//! background thread; the window never connects itself.
 //!
 //! Submodules: `session` (connection lifecycle and server messages),
 //! `keys` (keyboard routing, shortcut actions), `ime` (input-method
@@ -42,8 +43,9 @@
 //! (the link under the pointer: its requests, underline, hand pointer and pill),
 //! `link_worker` (the thread that checks a link's file, asks the desktop and
 //! opens links and the user guides),
-//! and in tests only `test_support` (a `ClientApp` without a window, for routing
-//! tests), `pointer_tests`, `ime_tests`, `activity_tests`, `links_tests`, `tab_id_tests` and
+//! and in tests only `test_support` (a `ClientApp` without a window, over an
+//! in-memory connection), `session_tests` (the connection's production path),
+//! `pointer_tests`, `ime_tests`, `activity_tests`, `links_tests`, `tab_id_tests` and
 //! `paste_tests`.
 
 #[cfg(test)]
@@ -95,6 +97,8 @@ mod scrollbar_view;
 mod search;
 mod select_mode;
 mod session;
+#[cfg(test)]
+mod session_tests;
 mod settings_view;
 #[cfg(test)]
 mod tab_id_tests;
@@ -133,7 +137,7 @@ use jetty_render::{PaintStamp, RenderResources, RenderShared, ViewKey};
 
 use crate::activity::{ActivityPanel, PanelOpen};
 use crate::chrome;
-use crate::conn::{ConnState, Connection, SocketTransport, UiError};
+use crate::conn::{ConnState, Connect, Connection, UiError};
 use crate::device_loss::{DeviceLoss, WindowFailure};
 use crate::focus_report::{FocusState, focus_changes, remembered_focus};
 use crate::gpu::GpuPower;
@@ -149,9 +153,6 @@ use crate::profiles::{ProfileLabel, launch_spec, profile_labels};
 use crate::selection::Selection;
 use crate::settings_port::SettingsPort;
 use crate::term_view::{ResizeTracker, TermView};
-
-/// Starts the server (in the background) so the client can connect.
-pub type StartServer = Arc<dyn Fn() -> io::Result<()> + Send + Sync>;
 
 /// What a new window shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -229,8 +230,10 @@ pub struct AppOptions {
     /// text, in file order): each cost its key, which runs on its default.
     /// Empty: the file loaded whole.
     pub settings_errors: Vec<String>,
-    /// Starts the server when none is running.
-    pub start_server: StartServer,
+    /// Connects the window (and its restarts), starting the server when none
+    /// is running; called on a background thread. The window never connects
+    /// itself.
+    pub connect: Connect,
     /// Take a screenshot and close (debugging and GUI checks).
     pub screenshot: Option<Screenshot>,
     /// Shortcut actions to run once the first screen arrives (debugging and
@@ -361,9 +364,9 @@ const DEFAULT_HZ: f32 = 60.0;
 /// The connection's lifecycle as the app sees it.
 enum Link {
     /// A background thread is connecting (and starting the server if needed).
-    Connecting(Receiver<Result<Connection<SocketTransport>, UiError>>),
+    Connecting(Receiver<Result<Connection, UiError>>),
     /// Connected (the handshake may still be in progress).
-    Live(Connection<SocketTransport>),
+    Live(Connection),
     /// Connecting failed.
     Failed(String),
 }
@@ -661,7 +664,8 @@ pub struct ClientApp {
     ctx: egui::Context,
     /// The menu and tab bars' colours, derived from the colour scheme.
     chrome: chrome::ChromeColors,
-    start_server: StartServer,
+    /// Connects the window and its restarts ([`AppOptions::connect`]).
+    connect: Connect,
     /// The session variables every attach of this window sends ([`AppOptions::env`]).
     client_env: ClientEnv,
     open_window: OpenWindow,
@@ -848,10 +852,6 @@ pub struct ClientApp {
     empty: empty_window::EmptyWindow,
     /// Raising this window and others, and reporting its focus.
     raise: raise::RaiseUi,
-    /// Tests only: every message `send` was given and every setting
-    /// `save_setting` queued (see `test_support`).
-    #[cfg(test)]
-    recorded: test_support::Recorded,
 }
 
 impl ClientApp {
@@ -938,7 +938,7 @@ impl ClientApp {
         } else {
             let trace = Arc::new(FrameStamps::new(opts.latency_trace));
             let rx = session::spawn_connect(
-                &opts.start_server,
+                &opts.connect,
                 opts.attach,
                 first.clone().unwrap_or_default(),
                 opts.env.clone(),
@@ -951,7 +951,7 @@ impl ClientApp {
         // A window started from the desktop never ran the shell's startup files, where `$EDITOR` is often set.
         let ask_login_shell = opts.editor_env.visual.is_none() && opts.editor_env.editor.is_none();
         let mut app = Self {
-            start_server: opts.start_server,
+            connect: opts.connect,
             client_env: opts.env,
             trace,
             frame_trace,
@@ -1063,8 +1063,6 @@ impl ClientApp {
             empty,
             raise: raise::RaiseUi::default(),
             title: crate::window_title::WindowTitle::default(),
-            #[cfg(test)]
-            recorded: test_support::Recorded::default(),
             ctx,
         };
         app.take_startup_errors(opts.settings_errors);
@@ -1093,12 +1091,7 @@ impl ClientApp {
     }
 
     /// The connection state; `None` while connecting or after a failure.
-    /// A test can set it (`test_support::Recorded::conn_state`).
     fn conn_state(&self) -> Option<ConnState> {
-        #[cfg(test)]
-        if let Some(state) = &self.recorded.conn_state {
-            return Some(state.clone());
-        }
         match &self.link {
             Link::Live(c) => Some(c.state()),
             _ => None,
@@ -1112,8 +1105,6 @@ impl ClientApp {
 
     /// Queues a message for the server (dropped when not connected).
     fn send(&self, msg: ClientMsg) {
-        #[cfg(test)]
-        self.recorded.sent.borrow_mut().push(msg.clone());
         if let Link::Live(c) = &self.link {
             c.send(msg);
         }

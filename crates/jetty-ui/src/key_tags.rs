@@ -29,9 +29,9 @@ const HELD_TEXT_CAP: usize = 4;
 /// The keypad name and full modifiers a key press gets from its record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct KeypadTag {
-    /// The keypad key the platform recorded.
+    /// The keypad key the platform reported.
     pub key: KeypadKey,
-    /// The modifiers the platform recorded with it.
+    /// The modifiers the platform reported with it.
     pub mods: KeyMods,
 }
 

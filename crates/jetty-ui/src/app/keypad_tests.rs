@@ -255,7 +255,6 @@ fn a_record_drained_before_the_window_lost_focus_tags_no_press_after_it() {
 fn a_keypad_release_after_the_keyboard_moves_reaches_no_terminal() {
     let tap = FakeTap::default();
     let mut app = ClientApp::with_key_tap(&tap);
-    app.set_conn_state(crate::ConnState::Ready);
     app.shown_frame(true);
     tap.push(record(KeypadKey::Kp5, KP5));
     app.key_frame(vec![key(Key::Num5, true, false), text("5")]);
@@ -624,7 +623,6 @@ fn a_release_record_whose_press_a_shortcut_took_sends_nothing() {
     let mut app = ClientApp::with_key_tap(&tap);
     app.bindings
         .push((parse_chord("shift+8").expect("valid chord"), Action::NewTab));
-    app.set_conn_state(crate::ConnState::Ready);
     app.take_sent();
     tap.push(multiply(KeyAction::Press));
     app.key_frame(vec![key_with(Key::Num8, true, Modifiers::SHIFT), text("*")]);
@@ -661,7 +659,6 @@ fn a_keypad_release_record_of_a_shortcuts_key_sends_nothing() {
 fn a_keypad_multiply_release_after_the_keyboard_moves_reaches_no_terminal() {
     let tap = FakeTap::default();
     let mut app = ClientApp::with_key_tap(&tap);
-    app.set_conn_state(crate::ConnState::Ready);
     app.shown_frame(true);
     tap.push(multiply(KeyAction::Press));
     app.key_frame(vec![text("*")]);

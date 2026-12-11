@@ -77,8 +77,8 @@ use anyhow::anyhow;
 use jetty_core::{ClientState, ClientStateStore};
 use jetty_persist::JsonClientStateStore;
 use jetty_ui::{
-    AppOptions, ClientApp, OpenWindow, ProfileSource, Screenshot, StartServer, WindowFailure,
-    WorkspaceSource, native_options,
+    AppOptions, ClientApp, Connect, OpenWindow, ProfileSource, Screenshot, WindowFailure,
+    WorkspaceSource, connect_or_start_server, native_options,
 };
 
 use crate::args::{client_env, parse_args, usage};
@@ -125,7 +125,9 @@ fn main() -> anyhow::Result<ExitCode> {
         ClientState::default()
     });
     let foreground = args.foreground_server;
-    let start_server: StartServer = Arc::new(move || start_server(foreground));
+    // The window's connector: the server's socket, starting the server when none answers.
+    let connect: Connect =
+        Arc::new(move |req| connect_or_start_server(|| start_server(foreground), req));
     let open_window: OpenWindow = Arc::new(|launch| open_window(&launch));
     let screenshot_asked = args.screenshot.is_some();
     let screenshot_taken = Arc::new(AtomicBool::new(false));
@@ -145,7 +147,7 @@ fn main() -> anyhow::Result<ExitCode> {
         settings_port,
         home,
         settings_errors,
-        start_server,
+        connect,
         screenshot,
         debug_actions: args.debug_actions,
         grid: args.grid,

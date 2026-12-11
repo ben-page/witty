@@ -62,7 +62,7 @@ pub enum Handoff {
 /// A connection made before the window, handed to the app in
 /// [`crate::AppOptions::connection`].
 pub struct PreConnected {
-    pub(crate) conn: Connection<SocketTransport>,
+    pub(crate) conn: Connection,
     pub(crate) trace: Arc<FrameStamps>,
 }
 

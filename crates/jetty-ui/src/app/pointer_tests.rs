@@ -904,7 +904,6 @@ fn selected_offsets(app: &ClientApp) -> (u32, u32) {
 #[test]
 fn a_drag_left_from_a_double_clicked_word_keeps_the_word() {
     let mut app = stacked_with_panel();
-    app.set_conn_state(crate::ConnState::Ready);
     // The word is columns 4 to 10; the double-click is on column 6.
     let request = double_click_held(&mut app, 6);
     app.deliver(word_span(request, 4, 10));
@@ -933,7 +932,6 @@ fn a_drag_left_from_a_double_clicked_word_keeps_the_word() {
 fn a_drag_before_the_word_span_arrives_keeps_the_word() {
     use jetty_protocol::{Pos, PosRange, ScreenView};
     let mut app = stacked_with_panel();
-    app.set_conn_state(crate::ConnState::Ready);
     let request = double_click_held(&mut app, 6);
     app.move_to(cell_point(&app, 1, 0));
     app.deliver(word_span(request, 4, 10));

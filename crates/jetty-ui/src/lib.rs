@@ -79,11 +79,12 @@ pub mod window_title;
 pub mod workspaces;
 
 pub use app::{
-    AppError, AppOptions, ClientApp, EditorVars, OpenWindow, Screenshot, StartServer, WindowLaunch,
+    AppError, AppOptions, ClientApp, EditorVars, OpenWindow, Screenshot, WindowLaunch,
     WindowTarget, first_launch, native_options,
 };
 pub use conn::{
-    ConnState, Connection, SocketTransport, StopError, Transport, UiError, connect_or_start_server,
+    ConnState, Connect, ConnectRequest, Connection, SocketTransport, StopError, Transport, UiError,
+    connect_or_start_server,
 };
 pub use device_loss::WindowFailure;
 pub use gpu::{GpuPower, PowerSource};

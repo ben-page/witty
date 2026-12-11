@@ -28,7 +28,7 @@ use jetty_protocol::{ClientMsg, TerminalId};
 use super::ClientApp;
 use crate::overview::overlay::OverviewState;
 
-/// A hold's recorded size when nothing it gave is in force any more, so
+/// A hold's remembered size when nothing it gave is in force any more, so
 /// [`ClientApp::sync_preview_hold`] sends the fit again: no fit is 0 columns
 /// (`grid_dims` gives at least 2).
 const UNSENT: (u16, u16) = (0, 0);

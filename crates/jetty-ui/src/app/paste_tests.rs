@@ -108,7 +108,6 @@ fn confirming_sends_the_held_text() {
     app.paste_to(term(1), "a\nb", PasteKind::Plain);
     click_button(&mut app, "Paste");
     assert!(!app.dialog.is_open());
-    assert_eq!(app.recorded.unanswered_closes, 0, "closed as answered");
     assert_eq!(
         app.take_sent(),
         [
@@ -163,10 +162,6 @@ fn cancel_and_escape_send_nothing() {
     app.paste_to(term(1), "a\nb", PasteKind::Plain);
     click_button(&mut app, "Cancel");
     assert!(!app.dialog.is_open(), "Cancel");
-    assert_eq!(
-        app.recorded.unanswered_closes, 1,
-        "Cancel: closed unanswered"
-    );
     assert_eq!(app.take_sent(), [], "Cancel");
 
     let mut app = self::app();
@@ -174,10 +169,6 @@ fn cancel_and_escape_send_nothing() {
     app.show_dialog(AREA, 3, Vec::new());
     app.show_dialog(AREA, 1, press(Key::Escape));
     assert!(!app.dialog.is_open(), "Escape");
-    assert_eq!(
-        app.recorded.unanswered_closes, 1,
-        "Escape: closed unanswered"
-    );
     assert_eq!(app.take_sent(), [], "Escape");
 }
 

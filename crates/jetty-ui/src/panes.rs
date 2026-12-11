@@ -224,7 +224,7 @@ impl RatioOverrides {
         );
     }
 
-    /// Writes the recorded ratios into `layout`.
+    /// Writes the remembered ratios into `layout`.
     pub fn apply(&self, layout: &mut LayoutView) {
         if self.0.is_empty() {
             return;

@@ -3,6 +3,11 @@
 //! state reach it through injected ports (`SettingsPort`, `FileReader`,
 //! `ClientStateStore`); `apps/client` builds the adapters.
 //!
+//! Beside it, the window's production functions carry no test hooks
+//! ([`production_functions_carry_no_test_hooks`]): tests drive the window
+//! through the same `send`, `drain` and `handle` it runs, over an in-memory
+//! connection, so no function body holds a `#[cfg(test)]` statement.
+//!
 //! The scan reads the crate's non-test code: from `lib.rs` it follows each
 //! `mod name;` that is not under `#[cfg(test)]`, and drops every item,
 //! field, statement or block that is. It matches paths and imports (`use`
@@ -380,10 +385,10 @@ fn rust_files(dir: &Path, out: &mut BTreeSet<PathBuf>) {
     }
 }
 
-/// The scan of the crate: each non-test file read, the names it uses
-/// (`file: name`), and the files found under `src/` that are neither read
+/// The scan of the crate: the names its non-test files use (`file: name`),
+/// the files read, and the files found under `src/` that are neither read
 /// nor declared test-only.
-fn scan_crate(src: &Path) -> (Vec<String>, usize, Vec<PathBuf>) {
+fn scan_crate(src: &Path) -> (Vec<String>, BTreeSet<PathBuf>, Vec<PathBuf>) {
     let mut found = Vec::new();
     let mut read = BTreeSet::new();
     let mut test_only = BTreeSet::new();
@@ -426,13 +431,186 @@ fn scan_crate(src: &Path) -> (Vec<String>, usize, Vec<PathBuf>) {
         .into_iter()
         .filter(|p| !read.contains(p) && !under_test(p))
         .collect();
-    (found, read.len(), unread)
+    (found, read, unread)
+}
+
+/// Whether the attribute tokens `attr` (inside `#[…]`) name the test
+/// build: a `cfg` or `cfg_attr` whose predicate holds `test`.
+fn is_test_cfg(attr: &[&str]) -> bool {
+    matches!(attr.first(), Some(&("cfg" | "cfg_attr"))) && attr.contains(&"test")
+}
+
+/// The functions of `src` whose bodies hold a test-only attribute, one
+/// entry per attribute, in order. A test-only item outside every function
+/// body (a module, an `impl`, a function, a field, a variant) is skipped
+/// whole: only what a production function runs is looked at.
+fn test_hooks_in_functions(src: &str) -> Vec<String> {
+    let t = tokens(src);
+    let ident = |s: &str| s.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_');
+    let mut found = Vec::new();
+    // One entry per open brace: the function whose body it is in, if any.
+    let mut open: Vec<Option<&str>> = Vec::new();
+    // A function whose body opens at the next `{`.
+    let mut body_of: Option<&str> = None;
+    let mut i = 0;
+    while i < t.len() {
+        let in_fn = open.last().copied().flatten();
+        match t[i] {
+            "#" if t.get(i + 1) == Some(&"[") => {
+                let end = block_end(&t, i + 1);
+                let attr = &t[(i + 2).min(end)..end.saturating_sub(1).max(i + 2)];
+                i = end;
+                if is_test_cfg(attr) {
+                    match in_fn {
+                        Some(f) => found.push(f.to_owned()),
+                        None => i = item_end(&t, skip_attributes(&t, i)),
+                    }
+                }
+            }
+            "fn" if t.get(i + 1).is_some_and(|n| ident(n)) => {
+                // The body is the first `{` after the signature; a `;` there
+                // ends a declaration with none.
+                let mut k = i + 2;
+                while k < t.len() && !matches!(t[k], "{" | ";") {
+                    k = if matches!(t[k], "(" | "[") {
+                        block_end(&t, k)
+                    } else {
+                        k + 1
+                    };
+                }
+                if t.get(k) == Some(&"{") {
+                    body_of = Some(t[i + 1]);
+                }
+                i = k;
+            }
+            "{" => {
+                open.push(body_of.take().or(in_fn));
+                i += 1;
+            }
+            "}" => {
+                open.pop();
+                i += 1;
+            }
+            _ => i += 1,
+        }
+    }
+    found
+}
+
+/// Test hooks allowed in a production function, by file and function, with
+/// how many: each is a follow-up, not a pattern.
+const HOOK_EXCEPTIONS: &[(&str, &str, usize)] = &[
+    // The link worker's `Mode::Inline` arm: tests run its jobs on the
+    // caller's thread. An injected executor removes it (plan 17's ruling R4:
+    // a follow-up issue).
+    ("app/link_worker.rs", "send", 1),
+];
+
+#[test]
+fn production_functions_carry_no_test_hooks() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let (_, read, _) = scan_crate(&src);
+    let mut found = Vec::new();
+    let mut files = 0;
+    for file in &read {
+        let shown = file.strip_prefix(&src).unwrap_or(file);
+        let shown = shown.to_string_lossy().replace('\\', "/");
+        if shown != "app.rs" && !shown.starts_with("app/") {
+            continue;
+        }
+        files += 1;
+        let hooks = test_hooks_in_functions(&fs::read_to_string(file).unwrap());
+        let mut fns: Vec<&str> = hooks.iter().map(String::as_str).collect();
+        fns.dedup();
+        for f in fns {
+            let n = hooks.iter().filter(|h| *h == f).count();
+            let allowed = HOOK_EXCEPTIONS
+                .iter()
+                .any(|&(x, g, count)| x == shown && g == f && count == n);
+            if !allowed {
+                found.push(format!("{shown}: {f} ({n})"));
+            }
+        }
+    }
+    assert!(
+        files >= 30,
+        "read {files} window files, want at least 30: the module tree was lost"
+    );
+    assert!(
+        found.is_empty(),
+        "production functions with #[cfg(test)] inside (test through the real path instead):\n{}",
+        found.join("\n")
+    );
+}
+
+#[test]
+fn the_hook_finder_sees_every_test_attribute_in_a_body() {
+    for (src, want) in [
+        ("fn f() {\n    #[cfg(test)]\n    g();\n}", &["f"][..]),
+        (
+            "fn f() {\n    #[cfg(test)]\n    {\n        g();\n    }\n}",
+            &["f"],
+        ),
+        (
+            "fn new() -> Self {\n    Self {\n        a: 1,\n        #[cfg(test)]\n        r: R::default(),\n    }\n}",
+            &["new"],
+        ),
+        (
+            "fn f(m: M) {\n    match m {\n        M::A => {}\n        #[cfg(test)]\n        M::T => {}\n    }\n}",
+            &["f"],
+        ),
+        ("fn f() {\n    #[cfg(not(test))]\n    g();\n}", &["f"]),
+        (
+            "fn f() {\n    #[cfg_attr(test, allow(x))]\n    let a = 1;\n}",
+            &["f"],
+        ),
+        // A method in an impl, and a closure inside it.
+        (
+            "impl A {\n    pub(super) fn send(&self) {\n        let c = || {\n            #[cfg(test)]\n            g();\n        };\n    }\n}",
+            &["send"],
+        ),
+        // A signature with brackets before its body.
+        (
+            "fn f(a: [u8; 3]) -> Vec<u8> {\n    #[cfg(test)]\n    g();\n    vec![]\n}",
+            &["f"],
+        ),
+        // The code after a test-only item is still read.
+        (
+            "#[cfg(test)]\nfn t() { #[cfg(test)] g(); }\nfn f() { #[cfg(test)] g(); }",
+            &["f"],
+        ),
+    ] {
+        assert_eq!(test_hooks_in_functions(src), want, "{src:?}");
+    }
+}
+
+#[test]
+fn the_hook_finder_passes_whole_test_items() {
+    for src in [
+        "#[cfg(test)]\nmod tests;\nfn f() {}",
+        "fn f() {}\n#[cfg(test)]\nmod tests {\n    fn g() {\n        #[cfg(test)]\n        h();\n    }\n}",
+        "#[cfg(test)]\nimpl A {\n    fn g() {\n        #[cfg(test)]\n        h();\n    }\n}",
+        "impl A {\n    #[cfg(test)]\n    fn g(&self) -> usize {\n        1\n    }\n    fn f(&self) {}\n}",
+        "struct S {\n    a: u8,\n    #[cfg(test)]\n    t: T,\n}",
+        "enum Mode {\n    A,\n    #[cfg(test)]\n    Inline(Box<W>),\n    Off,\n}",
+        "trait P {\n    fn f(&self);\n    #[cfg(test)]\n    fn t(&self) -> Option<u8> {\n        None\n    }\n}",
+        // A string or comment that names the attribute is no attribute.
+        "fn f() {\n    let s = \"#[cfg(test)]\";\n    // #[cfg(test)]\n}",
+        "fn f() {\n    #[allow(clippy::x)]\n    g();\n}",
+    ] {
+        assert_eq!(
+            test_hooks_in_functions(src),
+            Vec::<String>::new(),
+            "{src:?}"
+        );
+    }
 }
 
 #[test]
 fn the_ui_names_no_file_or_process_io() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let (found, read, unread) = scan_crate(&src);
+    let read = read.len();
     assert!(
         read >= MIN_FILES,
         "read {read} files, want at least {MIN_FILES}: the module tree was lost"

@@ -711,7 +711,6 @@ mod tests {
     fn showing_two_terminals() -> ClientApp {
         use super::super::test_support::{split, term};
         let mut app = ClientApp::for_test();
-        app.set_conn_state(ConnState::Ready);
         app.show(split(jetty_protocol::SplitDir::Right, term(1), term(2)));
         app.focused = Some(term(1));
         app
@@ -796,7 +795,7 @@ mod tests {
             [ClientMsg::SetPrefs(crate::workspaces::prefs_of(&new))]
         );
         assert_eq!(app.settings, new);
-        assert_eq!(app.recorded.port.unread(), 0, "the reload is taken");
+        assert_eq!(app.test_port().unread(), 0, "the reload is taken");
     }
 
     #[test]

@@ -1,10 +1,10 @@
 //! Test ports: [`TestPort`], the one a test app holds (reads fed by the
-//! test, saves recorded, optionally over a real file), and [`FilePort`], a
+//! test, saves kept, optionally over a real file), and [`FilePort`], a
 //! port over a real [`SettingsFile`] that does not watch.
 
 use std::collections::VecDeque;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use jetty_config::{ConfigError, FileRead, SettingEdit, Settings, SettingsFile};
@@ -71,6 +71,8 @@ struct Shared {
     stopped: AtomicBool,
     /// `save_now` says false while the port runs.
     refuses: AtomicBool,
+    /// How many reads the app has taken, fed or the file's.
+    taken: AtomicUsize,
 }
 
 /// The port a test app holds. Clones share their state, so the test keeps a
@@ -87,6 +89,11 @@ impl TestPort {
     /// already queued.
     pub(crate) fn send(&self, read: FileRead) {
         lock(&self.0.fed).push_back(read);
+    }
+
+    /// How many reads (fed or the file's) the app has taken so far.
+    pub(crate) fn taken(&self) -> usize {
+        self.0.taken.load(Ordering::SeqCst)
     }
 
     /// How many fed reads the app has not taken.
@@ -160,6 +167,10 @@ impl TestPort {
 }
 
 impl SettingsPort for TestPort {
+    fn test_fake(&self) -> Option<&dyn std::any::Any> {
+        Some(self)
+    }
+
     fn save(&self, edits: Vec<SettingEdit>) {
         lock(&self.0.saved).extend(edits.iter().cloned());
         if let Some(f) = lock(&self.0.file).as_ref() {
@@ -178,13 +189,16 @@ impl SettingsPort for TestPort {
     }
 
     fn try_read(&self) -> Option<FileRead> {
-        if let Some(read) = lock(&self.0.fed).pop_front() {
-            return Some(read);
+        let read = lock(&self.0.fed).pop_front().or_else(|| {
+            if self.0.held.load(Ordering::SeqCst) {
+                return None;
+            }
+            lock(&self.0.file).as_ref().and_then(FilePort::try_read)
+        });
+        if read.is_some() {
+            self.0.taken.fetch_add(1, Ordering::SeqCst);
         }
-        if self.0.held.load(Ordering::SeqCst) {
-            return None;
-        }
-        lock(&self.0.file).as_ref().and_then(FilePort::try_read)
+        read
     }
 
     fn is_pending(&self, key: &str) -> bool {

@@ -134,7 +134,7 @@ impl Drop for Server {
 /// # Panics
 /// As [`connect_to`].
 #[must_use]
-pub fn connect(server: &Server, attach: AttachTo) -> Connection<SocketTransport> {
+pub fn connect(server: &Server, attach: AttachTo) -> Connection {
     connect_to(server.socket(), attach)
 }
 
@@ -144,7 +144,7 @@ pub fn connect(server: &Server, attach: AttachTo) -> Connection<SocketTransport>
 /// # Panics
 /// Nothing listens at `socket`, or the connection's threads cannot start.
 #[must_use]
-pub fn connect_to(socket: &Path, attach: AttachTo) -> Connection<SocketTransport> {
+pub fn connect_to(socket: &Path, attach: AttachTo) -> Connection {
     let stream = jetty_platform::connect_at(socket).expect("connect to the socket");
     Connection::new(
         SocketTransport::new(stream),
@@ -175,7 +175,7 @@ pub fn wait_until(what: &str, mut cond: impl FnMut() -> bool) {
 /// # Panics
 /// Nothing picked within [`LIVENESS`], or the connection ended first.
 pub fn wait_for<T>(
-    conn: &Connection<SocketTransport>,
+    conn: &Connection,
     what: &str,
     mut pick: impl FnMut(&ServerMsg) -> Option<T>,
 ) -> T {
@@ -193,7 +193,7 @@ pub fn wait_for<T>(
 }
 
 /// Whether the connection can still carry messages.
-fn conn_live<T: Transport>(conn: &Connection<T>) -> bool {
+fn conn_live(conn: &Connection) -> bool {
     matches!(
         conn.state(),
         jetty_ui::ConnState::Connecting | jetty_ui::ConnState::Ready
@@ -247,10 +247,7 @@ impl<T: Transport> Transport for Tap<T> {
 /// # Panics
 /// As [`connect_to`].
 #[must_use]
-pub fn connect_tapped(
-    server: &Server,
-    attach: AttachTo,
-) -> (Connection<Tap<SocketTransport>>, Receiver<ServerMsg>) {
+pub fn connect_tapped(server: &Server, attach: AttachTo) -> (Connection, Receiver<ServerMsg>) {
     let stream = jetty_platform::connect_at(server.socket()).expect("connect to the socket");
     let (seen, tapped) = unbounded();
     let tap = Tap {

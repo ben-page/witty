@@ -21,8 +21,8 @@ use jetty_render::ViewKey;
 
 use super::commands::shows_in_tab;
 use super::scratch::selection_survives_scratch;
-use super::{ActivityState, ClientApp, CopyTarget, DEFAULT_HZ, Link, StartServer, StatusState};
-use crate::conn::{Connection, STOP_GRACE, SocketTransport, UiError, connect_or_start_server};
+use super::{ActivityState, ClientApp, CopyTarget, DEFAULT_HZ, Link, StatusState};
+use crate::conn::{Connect, ConnectRequest, Connection, STOP_GRACE, UiError};
 use crate::consent::OpenDialog;
 use crate::focus_report::FocusState;
 use crate::latency::FrameStamps;
@@ -85,7 +85,7 @@ impl ClientApp {
     pub(super) fn restart(&mut self) {
         let launch = self.reconnect_launch();
         let rx = spawn_connect(
-            &self.start_server,
+            &self.connect,
             AttachTo::Default,
             launch,
             self.client_env.clone(),
@@ -109,7 +109,7 @@ impl ClientApp {
         let launch = self.reconnect_launch();
         let rx = spawn_restart(
             conn,
-            &self.start_server,
+            &self.connect,
             launch,
             self.client_env.clone(),
             &self.ctx,
@@ -120,7 +120,7 @@ impl ClientApp {
 
     /// Waits on `rx` for the next connection, forgetting the old session's
     /// state.
-    pub(super) fn reset(&mut self, rx: Receiver<Result<Connection<SocketTransport>, UiError>>) {
+    pub(super) fn reset(&mut self, rx: Receiver<Result<Connection, UiError>>) {
         self.link = Link::Connecting(rx);
         self.ws = None;
         self.active_layout = None;
@@ -531,39 +531,48 @@ fn trace_drawn(trace: &FrameStamps, seqs: &[u64]) {
 
 /// A connection made before the window, as [`spawn_connect`]'s result, so
 /// [`ClientApp::poll_link`] takes it up like any other.
-pub(super) fn connected(
-    conn: Connection<SocketTransport>,
-) -> Receiver<Result<Connection<SocketTransport>, UiError>> {
+pub(super) fn connected(conn: Connection) -> Receiver<Result<Connection, UiError>> {
     let (tx, rx) = crossbeam_channel::bounded(1);
     // Cannot fail: the receiver is alive and the channel empty.
     let _ = tx.send(Ok(conn));
     rx
 }
 
-/// Connects (starting the server if needed) on a background thread;
-/// `launch` starts a workspace the attach creates.
+/// What the window asks `connect` for: `attach`, `launch` and `env`, waking
+/// the window through `ctx`, stamping arrivals in `trace`.
+fn request(
+    attach: AttachTo,
+    launch: Option<LaunchSpec>,
+    env: ClientEnv,
+    ctx: &egui::Context,
+    trace: Arc<FrameStamps>,
+) -> ConnectRequest {
+    let wake = ctx.clone();
+    ConnectRequest {
+        attach,
+        launch,
+        env,
+        repaint: Box::new(move || wake.request_repaint()),
+        trace,
+    }
+}
+
+/// Connects with the window's `connect` (which starts the server if needed)
+/// on a background thread; `launch` starts a workspace the attach creates.
 pub(super) fn spawn_connect(
-    start: &StartServer,
+    connect: &Connect,
     attach: AttachTo,
     launch: Option<LaunchSpec>,
     env: ClientEnv,
     ctx: &egui::Context,
     trace: &Arc<FrameStamps>,
-) -> Receiver<Result<Connection<SocketTransport>, UiError>> {
+) -> Receiver<Result<Connection, UiError>> {
     let (tx, rx) = crossbeam_channel::bounded(1);
-    let (start, ctx, trace) = (Arc::clone(start), ctx.clone(), Arc::clone(trace));
+    let (connect, ctx, trace) = (Arc::clone(connect), ctx.clone(), Arc::clone(trace));
     let spawned = thread::Builder::new().name("jetty-connect".into()).spawn({
         let tx = tx.clone();
         move || {
-            let wake = ctx.clone();
-            let r = connect_or_start_server(
-                || start(),
-                attach,
-                launch,
-                env,
-                Box::new(move || wake.request_repaint()),
-                trace,
-            );
+            let r = connect(request(attach, launch, env, &ctx, trace));
             let _ = tx.send(r);
             ctx.request_repaint();
         }
@@ -574,18 +583,19 @@ pub(super) fn spawn_connect(
     rx
 }
 
-/// Stops the server `conn` reached, then connects (starting this version's
-/// server) on a background thread; `launch` as for [`spawn_connect`].
+/// Stops the server `conn` reached, then connects with `connect` (starting
+/// this version's server) on a background thread; `launch` as for
+/// [`spawn_connect`].
 fn spawn_restart(
-    conn: Connection<SocketTransport>,
-    start: &StartServer,
+    conn: Connection,
+    connect: &Connect,
     launch: Option<LaunchSpec>,
     env: ClientEnv,
     ctx: &egui::Context,
     trace: &Arc<FrameStamps>,
-) -> Receiver<Result<Connection<SocketTransport>, UiError>> {
+) -> Receiver<Result<Connection, UiError>> {
     let (tx, rx) = crossbeam_channel::bounded(1);
-    let (start, ctx, trace) = (Arc::clone(start), ctx.clone(), Arc::clone(trace));
+    let (connect, ctx, trace) = (Arc::clone(connect), ctx.clone(), Arc::clone(trace));
     let spawned = thread::Builder::new().name("jetty-restart".into()).spawn({
         let tx = tx.clone();
         move || {
@@ -593,17 +603,7 @@ fn spawn_restart(
             // The old server is gone (or was not stopped): let go of it.
             drop(conn);
             let r = match stopped {
-                Ok(()) => {
-                    let wake = ctx.clone();
-                    connect_or_start_server(
-                        || start(),
-                        AttachTo::Default,
-                        launch,
-                        env,
-                        Box::new(move || wake.request_repaint()),
-                        trace,
-                    )
-                }
+                Ok(()) => connect(request(AttachTo::Default, launch, env, &ctx, trace)),
                 Err(e) => {
                     tracing::warn!(error = %e, "could not stop the old server");
                     Err(UiError::StopServer(e))

@@ -1496,7 +1496,6 @@ mod tests {
             for queued in [false, true] {
                 let name = format!("held {held}, queued {queued}");
                 let mut app = ClientApp::for_test();
-                app.set_conn_state(crate::ConnState::Ready);
                 if queued {
                     assert!(app.open_dialog(Dialog::About));
                     app.deliver(consent_request("claude-code"));
@@ -1561,7 +1560,6 @@ mod tests {
         // egui keeps a key pressed as `1` and released under Shift as `!`
         // down until the window loses focus: its release never reads.
         let mut app = ClientApp::for_test();
-        app.set_conn_state(crate::ConnState::Ready);
         dialog_at(&mut app, T0 - 0.1, vec![key(Key::Num1, true, false)]);
         app.deliver(consent_request("claude-code"));
         for t in [0.0, 0.5, 1.0, 1.5] {
@@ -1577,7 +1575,6 @@ mod tests {
     #[test]
     fn a_pointer_button_held_since_before_the_dialog_keeps_it_unarmed() {
         let mut app = ClientApp::for_test();
-        app.set_conn_state(crate::ConnState::Ready);
         // Pressed on the terminal area before the request arrives.
         dialog_at(&mut app, T0 - 0.1, primary(egui::pos2(5.0, 5.0), true));
         app.deliver(consent_request("claude-code"));
@@ -1605,7 +1602,6 @@ mod tests {
         // egui clears the keys down when the window loses focus, but not
         // the pointer buttons: the button stops holding the dialog anyway.
         let mut app = ClientApp::for_test();
-        app.set_conn_state(crate::ConnState::Ready);
         dialog_at(&mut app, T0 - 0.1, primary(egui::pos2(5.0, 5.0), true));
         app.deliver(consent_request("claude-code"));
         dialog_at(&mut app, T0, Vec::new());
@@ -1623,7 +1619,6 @@ mod tests {
     #[test]
     fn a_press_and_release_inside_the_arming_time_answers_nothing() {
         let mut app = ClientApp::for_test();
-        app.set_conn_state(crate::ConnState::Ready);
         app.deliver(consent_request("claude-code"));
         dialog_at(&mut app, T0, Vec::new());
         dialog_at(&mut app, T0 + 0.1, Vec::new());
@@ -2203,7 +2198,6 @@ mod tests {
             // in `logic`, before this frame's menus, keys and banner run.
             for arrives in [false, true] {
                 let mut app = with_workspace();
-                app.set_conn_state(crate::ConnState::Ready);
                 if arrives {
                     app.deliver(consent_request("claude-code"));
                 } else {
@@ -2295,11 +2289,6 @@ mod tests {
                 }
                 assert!(!app.dialog.is_open(), "{name} {escape}: closed");
                 assert_eq!(app.take_sent().is_empty(), escape, "{name} {escape}");
-                assert_eq!(
-                    app.recorded.unanswered_closes,
-                    usize::from(escape),
-                    "{name} {escape}"
-                );
             }
         }
         // The palette's Run too.
@@ -2311,7 +2300,6 @@ mod tests {
         p.set_query("open settings", |_| true);
         app.show_dialog(AREA, 1, enter());
         assert!(matches!(app.dialog.as_ref(), Some(Dialog::Settings(_))));
-        assert_eq!(app.recorded.unanswered_closes, 0, "palette");
     }
 
     #[test]
@@ -2474,12 +2462,11 @@ mod tests {
         // Save Font Size as Default writes this window's size.
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("config.toml");
-        app.recorded
-            .port
+        app.test_port()
             .attach_file(&path, jetty_config::Settings::default(), Box::new(|| {}));
         app.font_px = 21.0;
         assert_eq!(pick(&mut app, "Save Font Size as Default"), None);
-        app.recorded.port.close_file(); // flushes the queued write
+        app.test_port().close_file(); // flushes the queued write
         let written = std::fs::read_to_string(&path).expect("written");
         assert!(written.contains("21"), "{written}");
     }
@@ -2488,7 +2475,6 @@ mod tests {
     fn a_consent_request_behind_another_dialog_opens_when_it_closes() {
         let area = super::super::test_support::AREA;
         let mut app = ClientApp::for_test();
-        app.set_conn_state(crate::ConnState::Ready);
         assert!(app.open_dialog(Dialog::About));
         // Two requests for one adapter: the latest waits, once.
         app.deliver(consent_request("claude-code"));
@@ -2512,26 +2498,32 @@ mod tests {
         // the old one gets no answer.
         assert!(app.open_dialog(Dialog::About));
         app.deliver(consent_request("claude-code"));
-        app.reset(crossbeam_channel::unbounded().1);
+        let first = app.peer();
+        app.reconnect();
         assert!(app.dialog.as_ref().is_none());
         app.show_dialog(area, 1, Vec::new());
         assert_eq!(asking(&app), None);
         app.deliver(consent_request("claude-code"));
-        app.reset(crossbeam_channel::unbounded().1);
+        let second = app.peer();
+        app.reconnect();
         assert!(app.dialog.as_ref().is_none());
         app.show_dialog(area, 1, Vec::new());
         assert_eq!(asking(&app), None);
-        assert_eq!(app.take_sent(), Vec::new(), "no answer on a reconnect");
+        assert_eq!(first.sent(), Vec::new(), "no answer on a reconnect");
+        assert_eq!(second.sent(), Vec::new(), "no answer on a reconnect");
+        assert_eq!(app.take_sent(), Vec::new(), "nor to the new server");
     }
 
     #[test]
     fn closing_the_window_answers_not_now_once() {
         use eframe::App as _;
+        // Not live: connected, but not welcomed yet.
         let open = |live: bool| {
-            let mut app = ClientApp::for_test();
-            if live {
-                app.set_conn_state(crate::ConnState::Ready);
-            }
+            let mut app = if live {
+                ClientApp::for_test()
+            } else {
+                ClientApp::for_test_connecting()
+            };
             app.deliver(consent_request("claude-code"));
             assert_eq!(asking(&app), Some("claude-code"));
             app
@@ -2562,10 +2554,12 @@ mod tests {
         );
         // A reconnect between: nothing for the old server's request.
         let mut app = open(true);
-        app.reset(crossbeam_channel::unbounded().1);
+        let old = app.peer();
+        app.reconnect();
         app.on_exit();
+        assert_eq!(old.sent(), Vec::new(), "nothing to the old server");
         assert_eq!(app.take_sent(), vec![ClientMsg::Detach]);
-        // No live connection: nothing to answer.
+        // Not welcomed yet: nothing to answer.
         let mut app = open(false);
         app.close_dialog();
         app.on_exit();

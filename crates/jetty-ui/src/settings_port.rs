@@ -37,6 +37,13 @@ pub trait SettingsPort {
     /// Save no one will answer is failed and the window lets the port go.
     #[must_use]
     fn is_running(&self) -> bool;
+
+    /// The test fake behind this port, if it is one: a test reaches the
+    /// port it gave the window through the window's own handle.
+    #[cfg(test)]
+    fn test_fake(&self) -> Option<&dyn std::any::Any> {
+        None
+    }
 }
 
 #[cfg(test)]

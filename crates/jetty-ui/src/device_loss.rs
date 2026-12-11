@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub struct WindowFailure(Arc<AtomicBool>);
 
 impl WindowFailure {
-    /// Whether the window recorded a failure.
+    /// Whether the window noted a failure.
     pub fn failed(&self) -> bool {
         self.0.load(Ordering::SeqCst)
     }
@@ -35,7 +35,7 @@ pub(crate) struct DeviceLoss {
 }
 
 impl DeviceLoss {
-    /// No loss yet; a loss is recorded in `failure`.
+    /// No loss yet; a loss is noted in `failure`.
     pub(crate) fn new(failure: WindowFailure) -> Self {
         Self {
             lost: Arc::new(AtomicBool::new(false)),

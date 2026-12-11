@@ -602,7 +602,7 @@ fn saving_app(dir: &Path, file: Option<&str>) -> (ClientApp, PathBuf) {
     let mut app = ClientApp::for_test();
     // The window takes the writer's reads after the test's own (`reload_file`).
     let wake = app.ctx.clone();
-    app.recorded.port.attach_file(
+    app.test_port().attach_file(
         &path,
         app.settings.clone(),
         Box::new(move || wake.request_repaint()),
@@ -620,7 +620,7 @@ fn click_button(app: &mut ClientApp, label: &str) {
 
 /// Waits until the writer has done everything queued before now.
 fn settle(app: &ClientApp) {
-    app.recorded.port.settle();
+    app.test_port().settle();
 }
 
 /// Shows frames until the dialog closes; false after ten seconds.
@@ -687,8 +687,8 @@ type HeldReply = TestPort;
 /// Holds the writer's answer to the Save in progress back from the app.
 fn hold_reply(app: &mut ClientApp) -> HeldReply {
     assert!(app.pending_save.is_some(), "a Save in progress");
-    app.recorded.port.hold_file();
-    app.recorded.port.clone()
+    app.test_port().hold_file();
+    app.test_port()
 }
 
 /// Waits for the held answer and passes it on, after whatever the app was
@@ -709,12 +709,12 @@ fn pending_save(app: &mut ClientApp) -> TestPort {
         saved_font_px,
     };
     app.pending_save = Some(pending);
-    app.recorded.port.clone()
+    app.test_port()
 }
 
 /// The writer thread going away: the port stops.
 fn hang_up(app: &mut ClientApp) {
-    app.recorded.port.stop();
+    app.test_port().stop();
 }
 
 /// A Save's answer after a good write: `file`, as read back.
@@ -762,7 +762,6 @@ fn no_render_changes(r: &crate::app::RenderChanges) -> bool {
 fn save_applies_the_written_settings_without_a_watcher() {
     let dir = tempfile::tempdir().expect("tempdir");
     let (mut app, path) = saving_app(dir.path(), None);
-    app.set_conn_state(crate::ConnState::Ready);
     app.sync_prefs();
     app.take_sent();
     let new_terminal = entry("new_terminal").expect("entry");
@@ -955,6 +954,7 @@ fn a_stopped_writer_is_an_error() {
     let mut app = ClientApp::for_test();
     open(&mut app);
     set(&mut app, "tabs.style", SettingValue::Str("scroll".into()));
+    let port = app.test_port();
     // No writer at all.
     app.settings_port = None;
     click_button(&mut app, "Save");
@@ -964,7 +964,7 @@ fn a_stopped_writer_is_an_error() {
     assert!(!the_dialog(&mut app).saving);
     assert!(app.pending_save.is_none());
     // A writer that goes away before it answers.
-    app.settings_port = Some(Box::new(app.recorded.port.clone()));
+    app.settings_port = Some(Box::new(port));
     the_dialog(&mut app).error = None;
     pending_save(&mut app);
     hang_up(&mut app);
@@ -1283,7 +1283,6 @@ fn a_file_invalid_at_start_shows_the_banner() {
 #[test]
 fn open_config_sends_a_new_tab_launch() {
     let mut app = ClientApp::for_test();
-    app.set_conn_state(crate::ConnState::Ready);
     app.settings_path = std::path::PathBuf::from("/x/config.toml");
     open(&mut app);
     app.take_sent();
@@ -1313,8 +1312,8 @@ fn open_config_sends_a_new_tab_launch() {
 
 #[test]
 fn open_config_with_no_live_connection_shows_a_notice() {
-    // `for_test` has no connection: the launch would be dropped.
-    let mut app = ClientApp::for_test();
+    // No connection: the launch would be dropped.
+    let mut app = ClientApp::for_test_offline();
     open(&mut app);
     click_button(&mut app, "Open config.toml");
     let notice = app.notice.as_ref().map(|(text, _)| text.as_str());

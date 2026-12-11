@@ -10,7 +10,7 @@ use jetty_protocol::{
     TerminalId, WireText, WorkspaceView, write_msg,
 };
 use jetty_pty::testing::TerminalScript;
-use jetty_ui::{ConnState, Connection, SocketTransport};
+use jetty_ui::{ConnState, Connection};
 
 /// The focused terminal of `w`'s active tab, once it has one.
 fn focused(w: &WorkspaceView) -> Option<TerminalId> {
@@ -27,7 +27,7 @@ fn workspace_terminal(m: &ServerMsg) -> Option<TerminalId> {
 }
 
 /// A window attached to a new workspace, and its terminal.
-fn attached(server: &Server) -> (Connection<SocketTransport>, TerminalId) {
+fn attached(server: &Server) -> (Connection, TerminalId) {
     let conn = connect(server, AttachTo::Default);
     let term = wait_for(
         &conn,

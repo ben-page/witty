@@ -284,10 +284,6 @@ impl ClientApp {
     /// the file as read after a failure, `apply_file_reads`); a consent
     /// dialog answers Not now on a live connection.
     pub(super) fn close_dialog(&mut self) {
-        #[cfg(test)]
-        {
-            self.recorded.unanswered_closes += 1;
-        }
         match self.dialog.as_ref() {
             Some(Dialog::Settings(d)) if !d.saving => self.restore_settings(),
             Some(Dialog::Consent(c)) if self.conn_state() == Some(ConnState::Ready) => {

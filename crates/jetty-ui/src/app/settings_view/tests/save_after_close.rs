@@ -52,7 +52,9 @@ fn a_save_reply_after_the_dialog_closed_still_applies() {
     let closers: [(&str, Closer); 4] = [
         ("Cancel", cancel_saving),
         ("Escape", escape_saving),
-        ("a reconnect", |a| a.reset(crossbeam_channel::unbounded().1)),
+        ("a reconnect", |a| {
+            a.reconnect();
+        }),
         ("a second dialog", |a| {
             cancel_saving(a);
             open(a);
@@ -73,7 +75,6 @@ fn a_save_reply_after_the_dialog_closed_still_applies() {
         let second = name == "a second dialog";
         let dir = tempfile::tempdir().expect("tempdir");
         let (mut app, path) = saving_app(dir.path(), None);
-        app.set_conn_state(crate::ConnState::Ready);
         assert_eq!(app.settings.colors.name(), "crisp-dark");
         let mode = other_window_mode(&app.settings);
         set(&mut app, "new_terminal", SettingValue::Str("window".into()));
@@ -108,7 +109,7 @@ fn a_save_reply_after_the_dialog_closed_still_applies() {
             assert_eq!(app.settings.colors.name(), SAVED_SCHEME, "{name}");
         }
         app.take_sent();
-        let reloads = app.recorded.reloads;
+        let reads = app.test_port().taken();
         release(&mut app, &held);
         settings_frame(&mut app);
         settings_frame(&mut app);
@@ -124,8 +125,8 @@ fn a_save_reply_after_the_dialog_closed_still_applies() {
             "{name}"
         );
         assert!(app.pending_save.is_none(), "{name}: the reply is taken");
-        // The reply goes through the reload path exactly once.
-        assert_eq!(app.recorded.reloads - reloads, 1, "{name}: applied once");
+        // The reply is read exactly once: it goes through the reload path once.
+        assert_eq!(app.test_port().taken() - reads, 1, "{name}: read once");
         // The saved prefs reach the server.
         let prefs: Vec<_> = app
             .take_sent()
@@ -364,7 +365,7 @@ fn a_port_that_cannot_write_says_so() {
     // dialog keeps its draft and shows the error, nothing is pending, and
     // the port is not let go (it did not stop).
     let mut app = ClientApp::for_test();
-    app.recorded.port.refuse_saves();
+    app.test_port().refuse_saves();
     open(&mut app);
     set(&mut app, "tabs.style", SettingValue::Str("scroll".into()));
     for attempt in ["first", "second"] {
@@ -379,5 +380,5 @@ fn a_port_that_cannot_write_says_so() {
         assert!(app.pending_save.is_none(), "{attempt}");
         assert!(app.settings_port.is_some(), "{attempt}: still held");
     }
-    assert_eq!(app.recorded.port.take_batches(), Vec::<Vec<_>>::new());
+    assert_eq!(app.test_port().take_batches(), Vec::<Vec<_>>::new());
 }

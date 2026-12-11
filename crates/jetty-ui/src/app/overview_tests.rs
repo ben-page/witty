@@ -70,7 +70,7 @@ pub(super) fn jetty_view(app: &ClientApp) -> OverviewView {
 /// [`with_overview`] grouped by workspace, with a detached workspace
 /// `docs` (terminal 3) after `jetty`: rows `jetty`, 1, 2, `docs`, 3, so
 /// `docs`'s card has the gap above it.
-fn with_two_cards() -> ClientApp {
+pub(super) fn with_two_cards() -> ClientApp {
     let mut app = with_overview();
     let mut view = jetty_view(&app);
     let mut tab = OverviewTab::default();
@@ -580,7 +580,7 @@ fn watch_repaints(app: &ClientApp) -> Arc<Mutex<Vec<Duration>>> {
     seen
 }
 
-/// The timed repaints (neither at once nor never) recorded so far, taken.
+/// The timed repaints (neither at once nor never) asked for so far, taken.
 fn timed(repaints: &Mutex<Vec<Duration>>) -> Vec<Duration> {
     std::mem::take(&mut *repaints.lock().expect("not poisoned"))
         .into_iter()
