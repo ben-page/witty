@@ -58,7 +58,8 @@ pub(super) fn find(state: &TermState, at: Pos, scratch: &mut LineText) -> Option
 /// `found` resolved against the folder current where it was printed, else the terminal's known folder. Paths are
 /// off when the mark's host or the terminal's latest OSC 7 host is another machine, or when a program that
 /// reaches another machine is in the foreground. `None` when nothing opens or a string in the target is over
-/// [`MAX_LINK_BYTES`](jetty_protocol::MAX_LINK_BYTES) ([`link_target_view`]); ranges past [`MAX_LINK_RANGES`] are cut, keeping the one under `at`.
+/// [`MAX_LINK_BYTES`](jetty_protocol::MAX_LINK_BYTES) ([`link_target_view`]); ranges past [`MAX_LINK_RANGES`] are
+/// cut, keeping the one under `at`.
 pub(super) fn resolve(found: Found, at: Pos, context: &LinkContext) -> Option<LinkView> {
     let Found { hit, cwd } = found;
     let (host, dir) = match &cwd {
