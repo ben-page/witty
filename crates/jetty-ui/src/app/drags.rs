@@ -7,11 +7,10 @@
 
 use egui::{CursorIcon, LayerId, Pos2};
 use jetty_config::SettingChange;
-use jetty_protocol::{ClientMsg, LayoutNode, TabId};
+use jetty_protocol::{ClientMsg, TabId};
 
-use super::activity_view::min_grid_width;
 use super::{ClientApp, PanelDrag, SepDrag};
-use crate::panes::{Separator, panel_edge, panel_width_at};
+use crate::panes::{Separator, min_grid_width, panel_edge, panel_width_at};
 
 impl ClientApp {
     /// Ends every drag a primary release ends: separator, scratch edge,
@@ -48,16 +47,7 @@ impl ClientApp {
 
     /// Records a dragged ratio and applies it to the active tab right away.
     pub(super) fn set_ratio(&mut self, sep: &Separator, ratio: f32) {
-        self.ratios.set(sep, ratio);
-        if let Some(ws) = &mut self.ws {
-            let active = usize::try_from(ws.active_tab).unwrap_or(usize::MAX);
-            if let Some(tab) = ws.tabs.get_mut(active)
-                && let Some(LayoutNode::Split { ratio: r, .. }) = tab.layout.nodes.get_mut(sep.node)
-            {
-                *r = ratio;
-            }
-        }
-        self.refresh_active_layout();
+        self.mirror.set_ratio(sep, ratio);
     }
 
     /// Applies a ratio to the active tab and tells the server at once (a
@@ -71,25 +61,25 @@ impl ClientApp {
 
     /// Whether `pos` is on an open activity panel's drag handle.
     fn on_panel_edge(&self, pos: Pos2) -> bool {
-        if self.geom.scratch.is_some_and(|r| r.contains(pos)) {
+        if self.mirror.scratch_rect().is_some_and(|r| r.contains(pos)) {
             return false;
         }
         let side = self.settings.activity_panel.side;
-        self.geom
-            .panels
+        self.mirror
+            .panels()
             .iter()
             .any(|(_, rect)| panel_edge(*rect, side).contains(pos))
     }
 
     /// Starts dragging the activity panel edge under `pos`, if any.
     pub(super) fn start_panel_drag(&mut self, pos: Pos2) -> bool {
-        if self.geom.scratch.is_some_and(|r| r.contains(pos)) {
+        if self.mirror.scratch_rect().is_some_and(|r| r.contains(pos)) {
             return false;
         }
         let side = self.settings.activity_panel.side;
         let Some(term) = self
-            .geom
-            .panels
+            .mirror
+            .panels()
             .iter()
             .find(|(_, rect)| panel_edge(*rect, side).contains(pos))
             .map(|(t, _)| *t)
@@ -109,15 +99,10 @@ impl ClientApp {
         let Some(drag) = self.panel_drag else {
             return false;
         };
-        let outer = self
-            .geom
-            .panes
-            .iter()
-            .find(|(t, _, _)| *t == drag.term)
-            .map(|(_, _, outer)| *outer);
+        let outer = self.mirror.pane(drag.term).map(|p| p.outer);
         let panel = self
-            .geom
-            .panels
+            .mirror
+            .panels()
             .iter()
             .find(|(t, _)| *t == drag.term)
             .map(|(_, rect)| *rect);
@@ -136,7 +121,7 @@ impl ClientApp {
         );
         if (width - ap.width_px).abs() > f32::EPSILON {
             ap.width_px = width;
-            self.geom.valid = false;
+            self.mirror.invalidate_layout();
         }
         true
     }

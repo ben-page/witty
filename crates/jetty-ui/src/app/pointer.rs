@@ -16,6 +16,7 @@ use jetty_protocol::{ClientMsg, MouseEvent, MouseKind, MouseMode, Pos, TabId, Te
 use super::{ClientApp, CopyTarget, ReportedPress, SepDrag};
 use crate::input::egui_mod_bits;
 use crate::input_router::{WheelAction, cell_at, middle_paste_target, press_kind, wheel_action};
+use crate::mirror::PaneRect;
 use crate::panes::{Separator, drag_ratio};
 use crate::paste_check::PasteKind;
 use crate::selection::{SelKind, Selection};
@@ -112,43 +113,29 @@ impl ClientApp {
 
     /// The topmost pane whose whole rect contains `pos` (the scratch
     /// terminal, if shown there): its terminal, grid rect and outer rect.
-    pub(super) fn top_pane(&self, pos: Pos2) -> Option<&(TerminalId, egui::Rect, egui::Rect)> {
-        self.geom
-            .panes
-            .iter()
-            .rev()
-            .find(|(_, _, outer)| outer.contains(pos))
+    pub(super) fn top_pane(&self, pos: Pos2) -> Option<&PaneRect> {
+        self.mirror.top_pane(pos)
     }
 
     /// The topmost pane under `pos`: its terminal and grid rect.
     pub(super) fn pane_at(&self, pos: Pos2) -> Option<(TerminalId, egui::Rect)> {
-        self.top_pane(pos).map(|&(t, inner, _)| (t, inner))
+        self.top_pane(pos).map(|p| (p.term, p.grid))
     }
 
     /// `term`'s grid rect, if it has a pane (the scratch terminal included).
     pub(super) fn inner_of(&self, term: TerminalId) -> Option<egui::Rect> {
-        self.geom
-            .panes
-            .iter()
-            .find(|(t, _, _)| *t == term)
-            .map(|(_, inner, _)| *inner)
+        self.mirror.pane(term).map(|p| p.grid)
     }
 
     /// The separator under `pos`; none under the scratch terminal.
     pub(super) fn separator_at(&self, pos: Pos2) -> Option<Separator> {
-        if self.geom.scratch.is_some_and(|r| r.contains(pos)) {
-            return None;
-        }
-        self.geom.seps.iter().copied().find(|s| {
-            let g = s.grab;
-            pos.x >= g.x && pos.x <= g.x + g.w && pos.y >= g.y && pos.y <= g.y + g.h
-        })
+        self.mirror.separator_at(pos)
     }
 
     /// The cell of `term` under `pos` (clamped to its grid).
     pub(super) fn cell(&self, term: TerminalId, pos: Pos2) -> Option<(u16, u16)> {
         let inner = self.inner_of(term)?;
-        let v = self.terms.get(&term)?;
+        let v = self.mirror.term(term)?;
         let rel = (
             (pos.x - inner.left()) * self.ppp,
             (pos.y - inner.top()) * self.ppp,
@@ -158,14 +145,14 @@ impl ClientApp {
 
     /// The position of the cell (`col`, `row`) of `term`.
     pub(super) fn pos_of(&self, term: TerminalId, cell: (u16, u16)) -> Option<Pos> {
-        self.terms.get(&term)?.pos_at(cell.1, cell.0)
+        self.mirror.term(term)?.pos_at(cell.1, cell.0)
     }
 
     fn reporting(&self, term: TerminalId, mods: Modifiers) -> bool {
         !mods.shift
             && self
-                .terms
-                .get(&term)
+                .mirror
+                .term(term)
                 .is_some_and(|v| v.modes.mouse != MouseMode::Off)
     }
 
@@ -220,7 +207,7 @@ impl ClientApp {
         let Some(press) = self.reported.get_mut(i).and_then(Option::take) else {
             return;
         };
-        if !self.terms.contains_key(&press.term) {
+        if self.mirror.term(press.term).is_none() {
             return;
         }
         let cell = pos
@@ -406,7 +393,7 @@ impl ClientApp {
             None => self.pane_at(pos).map(|(t, _)| (t, NO_BUTTON)),
         };
         let Some((term, button)) = target else { return };
-        let mode = self.terms.get(&term).map(|v| v.modes.mouse);
+        let mode = self.mirror.term(term).map(|v| v.modes.mouse);
         let wanted = match mode {
             Some(MouseMode::Drag) => button != NO_BUTTON,
             Some(MouseMode::Motion) => true,
@@ -444,7 +431,7 @@ impl ClientApp {
         let Some((term, _)) = self.pane_at(pos) else {
             return;
         };
-        let Some(v) = self.terms.get(&term) else {
+        let Some(v) = self.mirror.term(term) else {
             return;
         };
         let modes = v.modes;
@@ -487,9 +474,7 @@ impl ClientApp {
     }
 
     pub(super) fn active_tab_id(&self) -> Option<TabId> {
-        let ws = self.ws.as_ref()?;
-        let i = usize::try_from(ws.active_tab).ok()?;
-        ws.tabs.get(i).map(|t| t.id)
+        self.mirror.active_tab_id()
     }
 }
 

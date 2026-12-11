@@ -130,8 +130,8 @@ impl ClientApp {
     /// Opens the Rename dialog on `tab`, if the workspace still has it.
     fn ask_rename_tab(&mut self, tab: TabId) {
         if let Some(tab) = self
-            .ws
-            .as_ref()
+            .mirror
+            .workspace()
             .and_then(|w| w.tabs.iter().find(|t| t.id == tab))
         {
             let d = Dialog::Rename {
@@ -160,7 +160,7 @@ impl ClientApp {
             } => {
                 let spec = split_launch(
                     &self.settings.profiles,
-                    profile_of(self.ws.as_ref(), term),
+                    profile_of(self.mirror.workspace(), term),
                     self.settings.default_profile_index(),
                     cwd_from,
                     self.profiles.home.as_deref(),
@@ -198,7 +198,13 @@ impl ClientApp {
     /// Reopens a recently closed session, asking first when it has a last
     /// command to run again.
     fn reopen(&mut self, session: SessionId) {
-        let Some(s) = self.closed.iter().find(|s| s.id == session).cloned() else {
+        let Some(s) = self
+            .mirror
+            .closed()
+            .iter()
+            .find(|s| s.id == session)
+            .cloned()
+        else {
             // Gone from the list since the menu was drawn: the server says
             // so if it no longer has it.
             self.send(rerun_choice(session, false, None));
@@ -237,7 +243,7 @@ impl ClientApp {
     /// Closes the pane showing `term`, asking first if a terminal the close
     /// ends is busy.
     fn close_terminal(&mut self, term: TerminalId) {
-        let ended = self.ws.as_ref().map_or_else(
+        let ended = self.mirror.workspace().map_or_else(
             || Ended {
                 terms: vec![term],
                 scratch: None,
@@ -263,7 +269,9 @@ impl ClientApp {
         if !self.has_tab(tab) {
             return;
         }
-        let Some(ws) = &self.ws else { return };
+        let Some(ws) = self.mirror.workspace() else {
+            return;
+        };
         let ended = tabs_close_ends(ws, &which);
         let msgs: Vec<_> = ws
             .tabs
@@ -283,7 +291,7 @@ impl ClientApp {
 
     /// Whether the server last reported a program running in `term`.
     pub(super) fn is_busy(&self, term: TerminalId) -> bool {
-        self.busy.get(&term).copied().unwrap_or(false)
+        self.mirror.is_busy(term)
     }
 
     fn confirm(&mut self, text: &str, then: Vec<ClientMsg>) {
@@ -308,10 +316,10 @@ impl ClientApp {
     /// `sel`. Every `SelectRange` goes through here: answers arrive once
     /// each, in order, and `SelectedText` pops the queue.
     pub(super) fn request_text(&mut self, sel: &Selection, target: CopyTarget) {
-        if !self.terms.contains_key(&sel.term) {
+        if self.mirror.term(sel.term).is_none() {
             return;
         }
-        let Some(v) = self.terms.get(&sel.term) else {
+        let Some(v) = self.mirror.term(sel.term) else {
             return;
         };
         // No range starts before what the engine still holds: it answers
@@ -350,7 +358,7 @@ impl ClientApp {
     }
 
     fn select_all(&mut self, term: TerminalId) {
-        let Some(v) = self.terms.get(&term) else {
+        let Some(v) = self.mirror.term(term) else {
             return;
         };
         let Some(last) = v.row_starts.last() else {
@@ -510,11 +518,6 @@ fn launch_of(cmd: Command, keys: Option<TerminalId>) -> Option<Launch> {
     })
 }
 
-/// Whether some tab of `ws` shows terminal `t`.
-pub(super) fn shows_in_tab(ws: &WorkspaceView, t: TerminalId) -> bool {
-    ws.tabs.iter().any(|tab| tab_terms(tab).any(|x| x == t))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -608,7 +611,7 @@ mod tests {
     #[test]
     fn select_all_with_nothing_evicted_starts_at_offset_0() {
         let mut app = partly_evicted(ScreenView::Primary);
-        let v = app.terms.get_mut(&t(1)).unwrap();
+        let v = app.mirror.term_mut(t(1)).unwrap();
         v.row_starts[0] = Pos::new(ScreenView::Primary, 0, 0);
         v.oldest = v.row_starts[0];
         app.take_sent();
@@ -690,7 +693,7 @@ mod tests {
     fn promote_pane_key_sends_nothing_while_the_scratch_terminal_holds_the_keyboard() {
         let mut app = ClientApp::for_test();
         app.show(with_scratch(split(SplitDir::Right, t(1), t(2)), t(99)));
-        app.focused = Some(t(1));
+        app.mirror.focus(t(1));
         app.scratch.focus = true;
         app.run_action(Action::PromotePane);
         assert_eq!(app.take_sent(), Vec::new());
@@ -700,7 +703,7 @@ mod tests {
     fn promote_pane_key_sends_for_the_focused_split_pane() {
         let mut app = ClientApp::for_test();
         app.show(split(SplitDir::Right, t(1), t(2)));
-        app.focused = Some(t(2));
+        app.mirror.focus(t(2));
         app.run_action(Action::PromotePane);
         assert_eq!(app.take_sent(), [ClientMsg::PromotePane { term: t(2) }]);
     }

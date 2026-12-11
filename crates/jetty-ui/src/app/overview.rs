@@ -12,10 +12,8 @@ use jetty_core::grid_dims;
 use jetty_protocol::{OverviewRequest, OverviewView, TermUpdate, TerminalId};
 use jetty_render::RenderResources;
 
-use super::commands::shows_in_tab;
 use super::empty_window::{CloseStep, Toggle};
 use super::raise::Bring;
-use super::view::grid_rect;
 use super::{ClientApp, Confirmed, Dialog, PasteFrom, WindowTarget};
 use crate::chrome::color32;
 use crate::command::Command;
@@ -23,6 +21,7 @@ use crate::overview::dialogs::OverviewDialog;
 use crate::overview::frame::{self, Look, OverlayRects};
 use crate::overview::overlay::{Effect, OverviewState, UpdateRoute, route_update};
 use crate::overview::preview::{PREVIEW_PAD, preview_key};
+use crate::panes::grid_rect;
 use crate::paste_check::PasteKind;
 use crate::term_view::TermView;
 
@@ -77,10 +76,8 @@ impl ClientApp {
         // dropped update the window later needs, such as the first full one
         // of a terminal that joins its workspace, is healed by the full
         // update the server sends for the `Resize` of the new pane.
-        if let Some(t) = ov.streamed()
-            && !self.stopped_previews.contains(&t)
-        {
-            self.stopped_previews.push(t);
+        if let Some(t) = ov.streamed() {
+            self.mirror.stop_preview(t);
         }
         for m in OverviewState::closing() {
             self.send(m);
@@ -126,9 +123,7 @@ impl ClientApp {
     /// Whether `term` is in this window's workspace (a tab or the scratch
     /// terminal).
     pub(super) fn in_workspace(&self, term: TerminalId) -> bool {
-        self.ws.as_ref().is_some_and(|ws| {
-            shows_in_tab(ws, term) || ws.scratch.as_ref().is_some_and(|s| s.term == term)
-        })
+        self.mirror.in_workspace(term)
     }
 
     /// Where a screen update for `term` goes (see [`route_update`]): the
@@ -139,10 +134,10 @@ impl ClientApp {
         let streamed = self.overview.as_ref().and_then(OverviewState::streamed);
         route_update(
             term,
-            self.in_workspace(term),
-            self.ws.is_some(),
+            self.mirror.in_workspace(term),
+            self.mirror.has_workspace(),
             streamed,
-            &self.stopped_previews,
+            self.mirror.stopped_previews(),
         )
     }
 
@@ -153,12 +148,11 @@ impl ClientApp {
         }
     }
 
-    /// The workspace view changed: stopped previews are forgotten (their late
-    /// updates have arrived by now or are pruned with the next view), the
-    /// rows rebuild, and a streamed terminal that just joined this workspace
-    /// keeps its live screen (its updates now go to the window's own copy).
+    /// The workspace view changed (the mirror forgot the stopped previews):
+    /// the rows rebuild, and a streamed terminal that just joined this
+    /// workspace keeps its live screen (its updates now go to the window's
+    /// own copy).
     pub(super) fn overview_workspace_changed(&mut self) {
-        self.stopped_previews.clear();
         let Some(t) = self.overview.as_ref().map(OverviewState::streamed) else {
             return;
         };
@@ -169,7 +163,7 @@ impl ClientApp {
             && let Some(v) = ov.preview_view.take()
         {
             // The live screen wins over any copy the window made.
-            self.terms.insert(t, v);
+            self.mirror.adopt_term(t, v);
         }
     }
 
@@ -187,7 +181,7 @@ impl ClientApp {
     /// (a copy of any other terminal would be stale).
     fn own_screen(&self, term: TerminalId) -> Option<&TermView> {
         if self.in_workspace(term) {
-            self.terms.get(&term)
+            self.mirror.term(term)
         } else {
             None
         }
@@ -197,7 +191,7 @@ impl ClientApp {
     /// asks for (a new `Preview`, a waiting dialog). Cheap when nothing
     /// changed; runs every `logic`.
     pub(super) fn refresh_overview(&mut self) {
-        let mine = self.ws.as_ref().map(|w| w.id);
+        let mine = self.mirror.workspace().map(|w| w.id);
         let (now, hidden) = self
             .ctx
             .input(|i| (i.time, i.viewport().visible() == Some(false)));
@@ -212,7 +206,7 @@ impl ClientApp {
             // input.
             self.ctx.request_repaint_after(left);
         }
-        if ov.refresh(&self.closed, mine) {
+        if ov.refresh(self.mirror.closed(), mine) {
             // A change made while drawing (a click) shows next frame.
             self.ctx.request_repaint();
         }
@@ -310,7 +304,7 @@ impl ClientApp {
         let fit = self.preview_fit(grid);
         let Some(ov) = &mut self.overview else { return };
         // By ownership: the window's copy only for its own terminals.
-        let src = match (own, self.terms.get(&term), &ov.preview_view) {
+        let src = match (own, self.mirror.term(term), &ov.preview_view) {
             (true, Some(v), _) | (false, _, Some(v)) => &v.grid,
             _ => return,
         };
@@ -397,11 +391,7 @@ impl ClientApp {
                     }
                 }
                 Effect::CloseWindow => self.close_after_reveal(),
-                Effect::StreamStopped(t) => {
-                    if !self.stopped_previews.contains(&t) {
-                        self.stopped_previews.push(t);
-                    }
-                }
+                Effect::StreamStopped(t) => self.mirror.stop_preview(t),
             }
         }
         self.show_overview_dialog();

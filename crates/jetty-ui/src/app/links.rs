@@ -25,6 +25,7 @@ use crate::chrome::{ChromeColors, medium};
 use crate::links::{
     Answer, Hover, Opener, PillText, not_for_desktop_notice, open_failure_notice, pill_text,
 };
+use crate::mirror::PaneRect;
 use crate::profiles::wire_args;
 use crate::term_view::range_cells;
 
@@ -129,7 +130,7 @@ impl ClientApp {
     /// waiting on the worker, when it is applied, so a stale underline lasts at most until it.
     pub(super) fn apply_link(&mut self, term: TerminalId, request: u32, link: Option<LinkView>) {
         let rows_of = |link: &LinkView| {
-            let v = self.terms.get(&term)?;
+            let v = self.mirror.term(term)?;
             let cells = link
                 .ranges
                 .iter()
@@ -159,7 +160,7 @@ impl ClientApp {
         facts: Option<FileFacts>,
         app: Option<DesktopApp>,
     ) {
-        let Some(v) = self.terms.get(&term) else {
+        let Some(v) = self.mirror.term(term) else {
             return;
         };
         let cells = link
@@ -201,7 +202,7 @@ impl ClientApp {
                     open: Open::InTab { term, .. },
                     origin: Origin::Link,
                     result: Ok(()),
-                } if !self.terms.contains_key(&term) => {}
+                } if self.mirror.term(term).is_none() => {}
                 Reply::Opened {
                     open: Open::InTab { argv, term, .. },
                     origin: Origin::Link,
@@ -255,17 +256,17 @@ impl ClientApp {
     /// when the hover or its look does. A hover whose terminal is no longer drawn (another tab is
     /// shown, the scratch terminal was hidden) is dropped.
     pub(super) fn sync_link_view(&mut self) {
-        let panes = &self.geom.panes;
+        let mirror = &self.mirror;
         if self
             .links
             .hover()
-            .is_some_and(|h| !panes.iter().any(|(t, _, _)| *t == h.term))
+            .is_some_and(|h| mirror.pane(h.term).is_none())
         {
             self.links.drop_hover();
         }
         let want = self.links.hover().map(|h| (h.term, &h.cells, h.look()));
-        for (t, v) in &mut self.terms {
-            let want = want.filter(|(term, _, _)| term == t);
+        for (t, v) in self.mirror.terms_mut() {
+            let want = want.filter(|(term, _, _)| *term == t);
             let same = match (&v.grid.link, want) {
                 (None, None) => true,
                 (Some((cells, look)), Some((_, want_cells, want_look))) => {
@@ -282,7 +283,7 @@ impl ClientApp {
     /// The armed link at cell `cell` (`(col, row)`) of `term`, if the pointer is on one with Ctrl
     /// held.
     pub(super) fn armed_link_at(&self, term: TerminalId, cell: (u16, u16)) -> Option<&Hover> {
-        let cols = self.terms.get(&term)?.grid.cols();
+        let cols = self.mirror.term(term)?.grid.cols();
         self.links
             .hover()
             .filter(|h| h.armed && h.term == term && h.covers(cell, cols))
@@ -421,7 +422,9 @@ impl ClientApp {
         }
         let job = self.pill_job(ui.style())?;
         let hover = self.links.hover()?;
-        let &(_, inner, outer) = self.geom.panes.iter().find(|(t, _, _)| *t == hover.term)?;
+        let &PaneRect {
+            grid: inner, outer, ..
+        } = self.mirror.pane(hover.term)?;
         let (row, col) = hover.cells.first()?.start;
         let (w, h) = (self.cell_px.0 / self.ppp, self.cell_px.1 / self.ppp);
         let cell = Rect::from_min_size(

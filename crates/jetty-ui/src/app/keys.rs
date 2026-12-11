@@ -200,7 +200,7 @@ impl ClientApp {
         if self.scratch_has_keys() {
             return;
         }
-        let (Some(from), Some(ws)) = (self.focused, &self.ws) else {
+        let (Some(from), Some(ws)) = (self.mirror.focused(), self.mirror.workspace()) else {
             return;
         };
         let Some(tab) = usize::try_from(ws.active_tab)
@@ -209,7 +209,7 @@ impl ClientApp {
         else {
             return;
         };
-        let a = self.geom.area;
+        let a = self.mirror.area();
         let area = jetty_core::Rect {
             x: a.left(),
             y: a.top(),
@@ -299,7 +299,11 @@ impl ClientApp {
 
     /// Returns `term` to the live screen if it is scrolled back.
     pub(super) fn scroll_to_live(&mut self, term: TerminalId) {
-        if self.terms.get(&term).is_some_and(|v| v.viewport_offset > 0) {
+        if self
+            .mirror
+            .term(term)
+            .is_some_and(|v| v.viewport_offset > 0)
+        {
             self.scroll(term, None);
         }
     }
@@ -330,8 +334,8 @@ impl ClientApp {
     pub(super) fn paste_mode(&self, term: TerminalId, from: PasteFrom) -> bool {
         match from {
             PasteFrom::Window => self
-                .terms
-                .get(&term)
+                .mirror
+                .term(term)
                 .is_some_and(|v| v.modes.bracketed_paste),
             PasteFrom::OverviewPreview => self.previewed_bracketed(term),
         }
@@ -417,10 +421,11 @@ impl ClientApp {
         if self.scratch_has_keys() {
             return;
         }
-        let (Some(layout), Some(from)) = (&self.active_layout, self.focused) else {
+        let (Some(layout), Some(from)) = (self.mirror.active_layout(), self.mirror.focused())
+        else {
             return;
         };
-        let a = self.geom.area;
+        let a = self.mirror.area();
         let area = jetty_core::Rect {
             x: a.left(),
             y: a.top(),
@@ -434,8 +439,7 @@ impl ClientApp {
 
     /// Focuses `term` now and tells the server.
     pub(super) fn focus(&mut self, term: TerminalId) {
-        if self.focused != Some(term) {
-            self.focused = Some(term);
+        if self.mirror.focus(term) {
             self.send(ClientMsg::Focus { term });
         }
     }
@@ -443,7 +447,9 @@ impl ClientApp {
     /// Goes to the next tab (`forward`) or the previous one, wrapping round;
     /// nothing with fewer than two tabs.
     pub(super) fn cycle_tab(&mut self, forward: bool) {
-        let Some(ws) = &self.ws else { return };
+        let Some(ws) = self.mirror.workspace() else {
+            return;
+        };
         let n = ws.tabs.len();
         if n < 2 {
             return;
@@ -463,8 +469,8 @@ impl ClientApp {
     /// Scrolls `term` one page (its grid's rows) up or down.
     pub(super) fn scroll_page(&mut self, term: TerminalId, up: bool) {
         let rows = self
-            .terms
-            .get(&term)
+            .mirror
+            .term(term)
             .map_or(1, |v| i32::from(v.grid.rows().max(1)));
         self.scroll(term, Some(if up { rows } else { -rows }));
     }
@@ -553,11 +559,11 @@ mod tests {
         let showing = |ws: WorkspaceView| {
             let mut app = ClientApp::for_test();
             app.show(ws);
-            app.focused = Some(term(1));
+            app.mirror.focus(term(1));
             app
         };
         let mut none_closed = no_workspace();
-        none_closed.closed = vec![closed(5)];
+        none_closed.mirror.set_closed(vec![closed(5)]);
         let mut scratch = showing(with_scratch(
             split(SplitDir::Right, term(1), term(2)),
             term(99),
@@ -566,7 +572,7 @@ mod tests {
         let mut single = showing(tabs(&[1, 2]));
         single.settings.workspaces.window_mode = WindowMode::Single;
         let mut with_closed = showing(tabs(&[1]));
-        with_closed.closed = vec![closed(5)];
+        with_closed.mirror.set_closed(vec![closed(5)]);
         let mut selection = showing(tabs(&[1]));
         selection.selection = Some(Selection::new(term(1), jetty_protocol::Pos::default()));
         vec![
@@ -784,7 +790,7 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
                 split(SplitDir::Right, term(1), term(2)),
                 term(99),
             ));
-            app.focused = Some(term(1));
+            app.mirror.focus(term(1));
             app.scratch.focus = true;
             app
         };

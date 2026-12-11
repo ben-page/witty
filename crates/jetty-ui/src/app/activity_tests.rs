@@ -22,7 +22,7 @@ fn agent_beside_a_shell(commands: u64) -> ClientApp {
     let mut agent = TerminalView::default();
     agent.id = term(1);
     agent.agent = Some(AgentView::default());
-    app.statuses.terminals.insert(term(1), agent);
+    app.mirror.insert_status(agent);
     let entries = jetty_protocol::WireVec::cut(
         (1..=commands)
             .map(|id| {
@@ -74,7 +74,7 @@ fn press(pos: Pos2, pressed: bool) -> Event {
 fn an_agents_panel_stays_closed_and_a_pill_counts_its_commands() {
     let mut app = agent_beside_a_shell(3);
     assert!(!app.activity_panel_open(term(1)), "never opens by itself");
-    assert_eq!(app.geom.panels.len(), 0);
+    assert_eq!(app.mirror.panels().len(), 0);
     // egui sizes a new area invisibly first.
     pill_frame(&mut app, 1.0, Vec::new());
     let texts = pill_frame(&mut app, 1.1, Vec::new());
@@ -119,7 +119,7 @@ fn the_pill_opens_the_panel_and_saves_the_choice_for_every_window() {
     );
     app.relayout();
     assert!(app.activity_panel_open(term(1)));
-    assert_eq!(app.geom.panels.len(), 1);
+    assert_eq!(app.mirror.panels().len(), 1);
     // The open panel needs no pill.
     pill_frame(&mut app, 3.0, Vec::new());
     assert_eq!(pill_frame(&mut app, 3.1, Vec::new()), Vec::<String>::new());

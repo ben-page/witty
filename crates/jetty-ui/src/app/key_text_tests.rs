@@ -44,7 +44,7 @@ fn app_with(chord: &str, action: Action) -> ClientApp {
     app.show(split(SplitDir::Right, term(1), term(2)));
     app.add_term(term(1), term_view(80, 24, 100, 0));
     app.add_term(term(2), term_view(80, 24, 100, 0));
-    app.focused = Some(term(1));
+    app.mirror.focus(term(1));
     app.key_frame(Vec::new());
     app
 }

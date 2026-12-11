@@ -1,8 +1,8 @@
-//! The drop-down scratch terminal in the window: its place in the pane
-//! geometry, which terminal the keyboard drives, click focus, drawing (an
-//! opaque fill, the grid, the bottom edge), dragging the bottom edge to
-//! resize it, saving the new height (`client_state`), and promoting the
-//! scratch terminal or a split pane to a tab.
+//! The drop-down scratch terminal in the window: which terminal the keyboard
+//! drives, click focus, drawing (an opaque fill, the grid, the bottom edge),
+//! dragging the bottom edge to resize it, saving the new height
+//! (`client_state`), and promoting the scratch terminal or a split pane to a
+//! tab. Its place in the pane geometry is [`crate::mirror`]'s.
 
 use egui::{CornerRadius, Pos2, Rect, Stroke, Ui, pos2};
 use jetty_core::{ClientState, ClientStateStore, NewerOnce};
@@ -10,11 +10,10 @@ use jetty_protocol::{ClientMsg, ScratchView, TerminalId, WorkspaceView};
 use jetty_render::{TermCallback, ViewKey};
 
 use super::ClientApp;
-use super::commands::shows_in_tab;
-use super::view::pane_grid_rect;
 use crate::chrome::color32;
 use crate::command::alone_in_tab;
-use crate::scratch::{fraction_at, key_target, scratch_rect};
+use crate::mirror::{PaneRect, shows_in_tab};
+use crate::scratch::{fraction_at, key_target};
 
 /// Height of the bottom edge that resizes the scratch terminal, in points.
 const EDGE: f32 = 4.0;
@@ -50,7 +49,7 @@ pub(super) fn save_logged(store: &dyn ClientStateStore, newer: &NewerOnce, state
 impl ClientApp {
     /// Promotes the scratch terminal to a tab, if the window has one.
     pub(super) fn promote_scratch(&mut self) {
-        if self.ws.as_ref().is_some_and(|w| w.scratch.is_some()) {
+        if self.mirror.workspace().is_some_and(|w| w.scratch.is_some()) {
             self.send(ClientMsg::PromoteScratch);
         }
     }
@@ -58,7 +57,7 @@ impl ClientApp {
     /// Promotes split pane `term` to a tab, unless it is the scratch terminal
     /// or alone in its tab.
     pub(super) fn promote_pane(&mut self, term: TerminalId) {
-        let promotable = self.ws.as_ref().is_some_and(|w| {
+        let promotable = self.mirror.workspace().is_some_and(|w| {
             w.scratch.as_ref().is_none_or(|s| s.term != term) && !alone_in_tab(&w.tabs, term)
         });
         if promotable {
@@ -68,34 +67,19 @@ impl ClientApp {
 
     /// The scratch terminal, if it is shown.
     pub(super) fn shown_scratch(&self) -> Option<&ScratchView> {
-        self.ws.as_ref()?.scratch.as_ref().filter(|s| s.shown)
+        self.mirror.shown_scratch()
     }
 
     /// The terminal keystrokes go to: the scratch terminal while it is shown
     /// and has the keyboard, else the focused pane.
     pub(super) fn key_target(&self) -> Option<TerminalId> {
-        let scratch = self.ws.as_ref().and_then(|w| w.scratch.as_ref());
-        key_target(self.focused, scratch, self.scratch.focus)
+        let scratch = self.mirror.workspace().and_then(|w| w.scratch.as_ref());
+        key_target(self.mirror.focused(), scratch, self.scratch.focus)
     }
 
     /// Whether the shown scratch terminal has the keyboard.
     pub(super) fn scratch_has_keys(&self) -> bool {
         self.scratch.focus && self.shown_scratch().is_some()
-    }
-
-    /// Appends the shown scratch terminal to the geometry, over the top of
-    /// the pane area.
-    pub(super) fn layout_scratch(&mut self) {
-        self.geom.scratch = None;
-        let Some(term) = self.shown_scratch().map(|s| s.term) else {
-            return;
-        };
-        let cell_h_pt = self.cell_px.1 / self.ppp;
-        let outer = scratch_rect(self.geom.area, self.client_state.scratch_height, cell_h_pt);
-        self.geom
-            .panes
-            .push((term, pane_grid_rect(outer, self.ppp), outer));
-        self.geom.scratch = Some(outer);
     }
 
     /// A click on `term` gives it the keyboard: the scratch terminal, or a
@@ -111,8 +95,8 @@ impl ClientApp {
 
     /// Whether `pos` is on the scratch terminal's bottom edge.
     pub(super) fn on_scratch_edge(&self, pos: Pos2) -> bool {
-        self.geom
-            .scratch
+        self.mirror
+            .scratch_rect()
             .is_some_and(|r| edge_rect(r).contains(pos))
     }
 
@@ -131,12 +115,12 @@ impl ClientApp {
         if self.scratch.edge_drag.is_none() {
             return false;
         }
-        let fraction = fraction_at(self.geom.area, pos.y);
+        let fraction = fraction_at(self.mirror.area(), pos.y);
         if self.shown_scratch().is_some()
             && (fraction - self.client_state.scratch_height).abs() > f32::EPSILON
         {
             self.client_state = self.client_state.with_scratch_height(fraction);
-            self.geom.valid = false;
+            self.mirror.invalidate_layout();
         }
         true
     }
@@ -155,7 +139,12 @@ impl ClientApp {
     /// grid, and a line on its bottom edge (in the accent colour while it has
     /// the keyboard).
     pub(super) fn draw_scratch(&self, ui: &Ui) {
-        let Some(&(term, inner, outer)) = self.geom.scratch_pane() else {
+        let Some(&PaneRect {
+            term,
+            grid: inner,
+            outer,
+        }) = self.mirror.scratch_pane()
+        else {
             return;
         };
         let painter = ui.painter();
@@ -164,7 +153,7 @@ impl ClientApp {
             CornerRadius::ZERO,
             color32(self.settings.colors.background),
         );
-        if self.terms.contains_key(&term) {
+        if self.mirror.term(term).is_some() {
             painter.add(egui_wgpu::Callback::new_paint_callback(
                 inner,
                 TermCallback {

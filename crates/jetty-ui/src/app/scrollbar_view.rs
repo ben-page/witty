@@ -9,8 +9,9 @@ use jetty_protocol::{ClientMsg, TerminalId};
 
 use super::view::pane_lane;
 use super::{ClientApp, ScrollDrag};
+use crate::mirror::PaneRect;
 use crate::scrollbar::{
-    Fade, Scrollback, THUMB_W, lane_hit, near_edge, page_delta, shows, target_offset, thumb,
+    Scrollback, THUMB_W, lane_hit, near_edge, page_delta, shows, target_offset, thumb,
 };
 use crate::term_view::TermView;
 
@@ -41,8 +42,12 @@ impl ClientApp {
     /// topmost pane there, and only while its bar shows. Anywhere else a press
     /// goes to the pane (selection or a mouse report) as before.
     pub(super) fn lane_target(&self, pos: Pos2) -> Option<(TerminalId, Rect)> {
-        let &(term, inner, outer) = self.top_pane(pos)?;
-        let v = self.terms.get(&term)?;
+        let &PaneRect {
+            term,
+            grid: inner,
+            outer,
+        } = self.top_pane(pos)?;
+        let v = self.mirror.term(term)?;
         let lane = pane_lane(inner, outer)?;
         lane_hit(lane, pos, &scrollback(v), v.modes.alt_screen).then_some((term, lane))
     }
@@ -59,7 +64,7 @@ impl ClientApp {
             return false;
         };
         self.click_focus(term);
-        let Some(sb) = self.terms.get(&term).map(scrollback) else {
+        let Some(sb) = self.mirror.term(term).map(scrollback) else {
             return true;
         };
         let Some(t) = thumb(lane, &sb) else {
@@ -89,12 +94,10 @@ impl ClientApp {
             return false;
         };
         let lane = self
-            .geom
-            .panes
-            .iter()
-            .find(|(t, _, _)| *t == drag.term)
-            .and_then(|&(_, inner, outer)| pane_lane(inner, outer));
-        let (Some(lane), Some(v)) = (lane, self.terms.get(&drag.term)) else {
+            .mirror
+            .pane(drag.term)
+            .and_then(|p| pane_lane(p.grid, p.outer));
+        let (Some(lane), Some(v)) = (lane, self.mirror.term(drag.term)) else {
             // The terminal left the layout: the drag is over.
             self.scroll_drag = None;
             return false;
@@ -143,16 +146,33 @@ impl ClientApp {
         let (now, hover) = ui.input(|i| (i.time, i.pointer.hover_pos()));
         let layer = ui.layer_id();
         let hover = hover.filter(|p| self.ctx.layer_id_at(*p) == Some(layer));
-        let hover_term = hover.and_then(|p| self.top_pane(p)).map(|(t, _, _)| *t);
+        let hover_term = hover.and_then(|p| self.top_pane(p)).map(|p| p.term);
         let visuals = ui.visuals();
         let (thumb_color, track_color) = (visuals.weak_text_color(), visuals.extreme_bg_color);
         let painter = ui.painter();
-        let (tab, scratch_panes) = self.geom.panes.split_at(self.geom.tab_panes().len());
         let dragged = self.scroll_drag.map(|d| d.term);
         let ppp = self.ppp;
         let mut next: Option<f64> = None;
-        for &(term, inner, outer) in if scratch { scratch_panes } else { tab } {
-            let Some(v) = self.terms.get(&term) else {
+        let count = if scratch {
+            usize::from(self.mirror.scratch_pane().is_some())
+        } else {
+            self.mirror.tab_panes().len()
+        };
+        for i in 0..count {
+            let pane = if scratch {
+                self.mirror.scratch_pane()
+            } else {
+                self.mirror.tab_panes().get(i)
+            };
+            let Some(&PaneRect {
+                term,
+                grid: inner,
+                outer,
+            }) = pane
+            else {
+                continue;
+            };
+            let Some(v) = self.mirror.term(term) else {
                 continue;
             };
             let sb = scrollback(v);
@@ -163,10 +183,7 @@ impl ClientApp {
                 continue;
             };
             let here = hover.filter(|_| hover_term == Some(term));
-            let (fade, seen) = self
-                .scroll_fades
-                .entry(term)
-                .or_insert((Fade::default(), sb.offset));
+            let (fade, seen) = self.mirror.scroll_fade(term, sb.offset);
             // Scrolled back, near the edge or dragged: each way out of these
             // brings its own frame, so they ask for no repaint.
             let steady = sb.offset > 0
@@ -200,11 +217,7 @@ impl ClientApp {
         // their offset, so one coming back is not taken for a change. After
         // the scratch terminal's bar, the last to read them.
         if scratch {
-            for (term, (_, seen)) in &mut self.scroll_fades {
-                if let Some(v) = self.terms.get(term) {
-                    *seen = v.viewport_offset;
-                }
-            }
+            self.mirror.sync_fade_offsets();
         }
         if let Some(after) = next.and_then(|s| Duration::try_from_secs_f64(s).ok()) {
             self.ctx.request_repaint_after(after);
@@ -241,7 +254,7 @@ mod tests {
     }
 
     fn scroll_to(app: &mut ClientApp, offset: u32) {
-        if let Some(v) = app.terms.get_mut(&term(1)) {
+        if let Some(v) = app.mirror.term_mut(term(1)) {
             v.viewport_offset = offset;
         }
     }
@@ -319,13 +332,13 @@ mod tests {
         let mut app = side_by_side(2);
         assert_eq!(draw(&mut app, 0.0, Some(AWAY)), Duration::MAX);
         // On the alternate screen the bar is skipped while its offset changes.
-        if let Some(v) = app.terms.get_mut(&term(1)) {
+        if let Some(v) = app.mirror.term_mut(term(1)) {
             v.modes.alt_screen = true;
             v.viewport_offset = 0;
         }
         assert_eq!(draw(&mut app, 10.0, Some(AWAY)), Duration::MAX);
         // Back on the primary screen at the offset it already has: not active.
-        if let Some(v) = app.terms.get_mut(&term(1)) {
+        if let Some(v) = app.mirror.term_mut(term(1)) {
             v.modes.alt_screen = false;
         }
         assert_eq!(draw(&mut app, 20.0, Some(AWAY)), Duration::MAX);

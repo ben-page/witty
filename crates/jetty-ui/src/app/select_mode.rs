@@ -26,7 +26,7 @@ impl ClientApp {
         if self.select.as_ref().is_some_and(|m| m.term == term) {
             return;
         }
-        let Some(v) = self.terms.get(&term) else {
+        let Some(v) = self.mirror.term(term) else {
             return;
         };
         let c = v.program_cursor;
@@ -50,8 +50,8 @@ impl ClientApp {
         let Some(mode) = &self.select else { return };
         let focused = self.ctx.input(|i| i.focused);
         let view = self
-            .terms
-            .get(&mode.term)
+            .mirror
+            .term(mode.term)
             .map(|v| mark_view(v, &self.settings.selection.word_chars));
         if select_mode_ends(
             mode,
@@ -73,7 +73,7 @@ impl ClientApp {
         };
         self.pending_paste = pending_paste_after(ev, self.pending_paste);
         let term = mode.term;
-        let Some(v) = self.terms.get(&term) else {
+        let Some(v) = self.mirror.term(term) else {
             self.leave_select_mode();
             return true;
         };
@@ -99,7 +99,7 @@ impl ClientApp {
         let Some(mode) = self.select.as_mut().filter(|m| m.term == term) else {
             return;
         };
-        let Some(v) = self.terms.get(&term) else {
+        let Some(v) = self.mirror.term(term) else {
             return;
         };
         if mode.anchor.is_some() && self.selection.is_none() {
@@ -120,7 +120,7 @@ impl ClientApp {
             return;
         };
         let term = mode.term;
-        let Some(v) = self.terms.get(&term) else {
+        let Some(v) = self.mirror.term(term) else {
             return;
         };
         let now = self.ctx.input(|i| i.time);
@@ -141,7 +141,7 @@ impl ClientApp {
         let Some(mode) = self.select.as_mut().filter(|m| m.term == term) else {
             return;
         };
-        let Some(v) = self.terms.get(&term) else {
+        let Some(v) = self.mirror.term(term) else {
             return;
         };
         let outcome = mode.viewport_moved(&mark_view(v, &self.settings.selection.word_chars));
@@ -190,8 +190,8 @@ impl ClientApp {
     /// the input method's caret while a preedit is drawn there).
     pub(super) fn update_select_cursor(&mut self) {
         let mode = self.select.as_ref();
-        for (t, v) in &mut self.terms {
-            match mode.filter(|m| m.term == *t) {
+        for (t, v) in self.mirror.terms_mut() {
+            match mode.filter(|m| m.term == t) {
                 Some(m) => v.grid.cursor = mode_cursor(m.cursor, &v.row_starts, v.grid.cols()),
                 // The preedit overlay put the cursor at the caret.
                 None if v.preedit_drawn() => {}

@@ -892,3 +892,257 @@ fn test_code_is_not_read() {
     assert_eq!(s.modules, ["real"]);
     assert_eq!(s.test_modules, ["tests", "more"]);
 }
+
+/// The names of the fields of `struct <name> { … }` in the tokens `t` (test
+/// code already removed): each identifier followed by `:` at the struct's own
+/// depth, after its opening brace, a comma, an attribute or a visibility.
+fn struct_fields(t: &[&str], name: &str) -> Vec<String> {
+    let Some(at) = t.windows(3).position(|w| w[0] == "struct" && w[1] == name) else {
+        return Vec::new();
+    };
+    let Some(open) = t[at..].iter().position(|s| *s == "{").map(|k| at + k) else {
+        return Vec::new();
+    };
+    let end = block_end(t, open);
+    let mut fields = Vec::new();
+    let mut i = open + 1;
+    while i < end.saturating_sub(1) {
+        match t[i] {
+            "(" | "[" | "{" => i = block_end(t, i),
+            s if t.get(i + 1) == Some(&":")
+                && s.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+                && matches!(t[i - 1], "{" | "," | "]" | "pub" | ")") =>
+            {
+                fields.push(s.to_owned());
+                i += 2;
+            }
+            _ => i += 1,
+        }
+    }
+    fields
+}
+
+/// The fields of `fields` that the tokens `t` assign: `self.f = …`,
+/// `self.f.x[i] = …`, an operator assignment (`+=`, `-=`, `|=` and the
+/// like), or `mem::take`, `mem::replace` or `mem::swap` of `&mut self.f…`. A
+/// take-and-put-back buffer counts. Not counted: a method call on the field
+/// (`self.f.push(x)`, `Option::take`), and a write through a binding
+/// (`let x = &mut self.f; x.y = …`), which no token scan can attribute.
+fn assigned_fields(t: &[&str], fields: &[String]) -> BTreeSet<String> {
+    const OPS: [&str; 8] = ["+", "-", "*", "/", "%", "^", "&", "|"];
+    let field_at = |i: usize| -> Option<&str> {
+        (t.get(i) == Some(&"self") && t.get(i + 1) == Some(&"."))
+            .then(|| t.get(i + 2).copied())
+            .flatten()
+            .filter(|f| fields.iter().any(|x| x == f))
+    };
+    let mut found = BTreeSet::new();
+    for i in 0..t.len() {
+        if t[i] == "mem"
+            && t.get(i + 1) == Some(&"::")
+            && t.get(i + 2)
+                .is_some_and(|f| matches!(*f, "take" | "replace" | "swap"))
+            && t.get(i + 3) == Some(&"(")
+        {
+            let end = block_end(t, i + 3);
+            for k in i + 4..end {
+                if t[k - 2..k] == ["&", "mut"]
+                    && let Some(f) = field_at(k)
+                {
+                    found.insert(f.to_owned());
+                }
+            }
+            continue;
+        }
+        let Some(f) = field_at(i) else { continue };
+        // The place: `.name` (not a method call) and `[index]` steps.
+        let mut j = i + 3;
+        loop {
+            if t.get(j) == Some(&".")
+                && t.get(j + 1)
+                    .is_some_and(|n| n.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))
+                && t.get(j + 2) != Some(&"(")
+                && t.get(j + 2) != Some(&"::")
+            {
+                j += 2;
+            } else if t.get(j) == Some(&"[") {
+                j = block_end(t, j);
+            } else {
+                break;
+            }
+        }
+        let assigns = match (t.get(j), t.get(j + 1)) {
+            (Some(&"="), next) => !matches!(next, Some(&"=" | &">")),
+            (Some(op), Some(&"=")) => OPS.contains(op) && t.get(j + 2) != Some(&"="),
+            _ => false,
+        };
+        if assigns {
+            found.insert(f.to_owned());
+        }
+    }
+    found
+}
+
+/// `ClientApp` fields still assigned from more than one file, as the ratchet
+/// found them at Task 4 of plan 17. Each later cut moves its fields behind
+/// one owner and takes them off this list; plan 17's Task 12 empties it. A
+/// field that leaves the list must be taken off it, and none may join.
+const SHARED_FIELDS: &[&str] = &[
+    "bindings",
+    "client_state",
+    "config_errors",
+    "detached",
+    "empty",
+    "events",
+    "focus",
+    "key_focus_lost",
+    "last_report_cell",
+    "next_request",
+    "notice",
+    "overview_list",
+    "pending_paste",
+    "pending_span",
+    "preview_hold",
+    "quitting",
+    "render_changes",
+    "resize_mode",
+    "scratch",
+    "scroll_drag",
+    "sel_drag",
+    "select",
+    "selection",
+    "sep_drag",
+    "settings",
+    "tab_position",
+    "tab_style",
+    "tags",
+    "windows",
+];
+
+#[test]
+fn no_app_field_is_assigned_from_two_files() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let (_, read, _) = scan_crate(&src);
+    let code = |file: &Path| {
+        let text = fs::read_to_string(file).unwrap();
+        let all = tokens(&text);
+        let (kept, _) = without_test_code(&all);
+        kept.into_iter().map(str::to_owned).collect::<Vec<String>>()
+    };
+    let app = code(&src.join("app.rs"));
+    let app: Vec<&str> = app.iter().map(String::as_str).collect();
+    let fields = struct_fields(&app, "ClientApp");
+    assert!(
+        fields.len() >= 60,
+        "found {} ClientApp fields, want at least 60: the struct was not read",
+        fields.len()
+    );
+    let mut writers: std::collections::BTreeMap<String, BTreeSet<String>> =
+        std::collections::BTreeMap::new();
+    let mut files = 0;
+    for file in &read {
+        let shown = file.strip_prefix(&src).unwrap_or(file);
+        let shown = shown.to_string_lossy().replace('\\', "/");
+        if shown != "app.rs" && !shown.starts_with("app/") {
+            continue;
+        }
+        files += 1;
+        let toks = code(file);
+        let toks: Vec<&str> = toks.iter().map(String::as_str).collect();
+        for f in assigned_fields(&toks, &fields) {
+            writers.entry(f).or_default().insert(shown.clone());
+        }
+    }
+    assert!(
+        files >= 30,
+        "read {files} window files, want at least 30: the module tree was lost"
+    );
+    let shared: BTreeSet<&str> = writers
+        .iter()
+        .filter(|(_, files)| files.len() > 1)
+        .map(|(f, _)| f.as_str())
+        .collect();
+    let allowed: BTreeSet<&str> = SHARED_FIELDS.iter().copied().collect();
+    let joined: Vec<String> = shared
+        .difference(&allowed)
+        .map(|f| format!("{f}: {:?}", writers[*f]))
+        .collect();
+    let left: Vec<&&str> = allowed.difference(&shared).collect();
+    assert!(
+        joined.is_empty() && left.is_empty(),
+        "ClientApp fields assigned from more than one file (give each one owner):\n{}\n\
+         no longer shared, take off SHARED_FIELDS: {left:?}",
+        joined.join("\n")
+    );
+}
+
+#[test]
+fn the_write_finder_tells_a_field_from_its_prefix() {
+    let fields: Vec<String> = ["focus", "focused", "events", "a", "b", "terms", "n"]
+        .map(str::to_owned)
+        .to_vec();
+    let found = |src: &str| -> Vec<String> {
+        let t = tokens(src);
+        assigned_fields(&t, &fields).into_iter().collect()
+    };
+    let mut wrong = Vec::new();
+    for (src, want) in [
+        // A field whose name is a prefix of another's.
+        (
+            "fn f(&mut self) { self.focused = Some(t); }",
+            &["focused"][..],
+        ),
+        ("fn f(&mut self) { self.focus = s; }", &["focus"]),
+        ("fn f(&mut self) { self.focus.window = true; }", &["focus"]),
+        // Operator assignments, an index and a deref.
+        ("fn f(&mut self) { self.a += 1; self.b |= x; }", &["a", "b"]),
+        ("fn f(&mut self) { self.n -= 1; }", &["n"]),
+        ("fn f(&mut self) { self.terms[&t] = v; }", &["terms"]),
+        ("fn f(&mut self) { *self.n = 1; }", &["n"]),
+        ("fn f(&mut self) { self.focus.0 = 1; }", &["focus"]),
+        // A take-and-put-back buffer, and a swap of two fields.
+        (
+            "fn f(&mut self) { let e = std::mem::take(&mut self.events); self.events = e; }",
+            &["events"],
+        ),
+        (
+            "fn f(&mut self) { mem::swap(&mut self.a, &mut self.b); }",
+            &["a", "b"],
+        ),
+        (
+            "fn f(&mut self) { let o = mem::replace(&mut self.focused, None); }",
+            &["focused"],
+        ),
+        // Reads, comparisons and method calls are not assignments.
+        ("fn f(&self) -> bool { self.focused == Some(t) }", &[]),
+        (
+            "fn f(&self) -> bool { self.a != 1 && self.b <= 2 && self.n >= 3 }",
+            &[],
+        ),
+        (
+            "fn f(&mut self) { self.terms.insert(t, v); self.focus.take(); }",
+            &[],
+        ),
+        ("fn f(&mut self) { let x = &mut self.a; x.y = 1; }", &[]),
+        (
+            "fn f(&mut self) { match self.a { A => {} } let g = |x| self.b == x; }",
+            &[],
+        ),
+        (
+            "fn f(&mut self) { other.focused = Some(t); self.other = 1; }",
+            &[],
+        ),
+    ] {
+        let want: Vec<String> = want.iter().map(|s| (*s).to_owned()).collect();
+        let got = found(src);
+        if got != want {
+            wrong.push(format!("{src:?}: got {got:?}, want {want:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    // The struct's own fields, past generics, attributes and visibility.
+    let t = tokens(
+        "pub struct ClientApp {\n    a: HashMap<TerminalId, (u8, u16)>,\n    /// Doc.\n    #[allow(x)]\n    pub(crate) focus: Box<dyn Fn(u8) -> u8 + Send>,\n    focused: Option<[u8; 3]>,\n}",
+    );
+    assert_eq!(struct_fields(&t, "ClientApp"), ["a", "focus", "focused"]);
+}

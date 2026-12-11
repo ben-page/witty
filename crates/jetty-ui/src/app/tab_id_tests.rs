@@ -32,7 +32,7 @@ fn ws(order: &[u64]) -> WorkspaceView {
 fn app() -> ClientApp {
     let mut app = ClientApp::for_test();
     app.show(ws(&[1, 2, 3]));
-    app.focused = Some(term(1));
+    app.mirror.focus(term(1));
     app.take_sent();
     app
 }

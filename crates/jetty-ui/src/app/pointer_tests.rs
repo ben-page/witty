@@ -28,7 +28,7 @@ fn stacked_with_panel() -> ClientApp {
 
 /// The first separator's grab band.
 fn grab(app: &ClientApp) -> Rect {
-    let g = app.geom.seps[0].grab;
+    let g = app.mirror.separators()[0].grab;
     Rect::from_min_size(pos2(g.x, g.y), egui::vec2(g.w, g.h))
 }
 
@@ -45,7 +45,7 @@ fn lane(app: &ClientApp, term: TerminalId) -> Rect {
 
 /// What `term`'s bar shows as its screen is now.
 fn scrollback_of(app: &ClientApp, term: TerminalId) -> Scrollback {
-    let v = &app.terms[&term];
+    let v = &app.mirror.term(term).expect("a screen");
     Scrollback {
         rows: v.grid.rows(),
         history: v.history,
@@ -106,6 +106,8 @@ fn lane_press_beats_the_pane() {
     let mut v = term_view(80, 24, 100, 0);
     v.modes.mouse = MouseMode::Click;
     app.add_term(term(1), v);
+    // The keyboard on pane 2: a press on pane 1's lane focuses it.
+    app.mirror.focus(term(2));
     let lane = lane(&app, term(1));
     let thumb = thumb_of(&app, term(1));
     // Above the thumb: a page up, not a mouse report.
@@ -137,7 +139,10 @@ fn scratch_edge_beats_a_panel_edge_under_it() {
         term(9),
     ));
     app.add_term(term(9), term_view(80, 10, 0, 0));
-    let scratch = app.geom.scratch.expect("the scratch terminal is shown");
+    let scratch = app
+        .mirror
+        .scratch_rect()
+        .expect("the scratch terminal is shown");
     let p = pos2(edge(&app, term(1)).center().x, scratch.bottom() - 1.0);
     assert!(edge(&app, term(1)).contains(p));
     app.press_at(p);
@@ -153,7 +158,10 @@ fn panel_edge_press_inside_the_scratch_terminal_goes_to_the_scratch_terminal() {
         term(9),
     ));
     app.add_term(term(9), term_view(80, 10, 0, 0));
-    let scratch = app.geom.scratch.expect("the scratch terminal is shown");
+    let scratch = app
+        .mirror
+        .scratch_rect()
+        .expect("the scratch terminal is shown");
     let p = pos2(edge(&app, term(1)).center().x, scratch.center().y);
     assert!(edge(&app, term(1)).contains(p));
     app.press_at(p);
@@ -318,7 +326,10 @@ fn on_other_split_tab(mut ws: WorkspaceView) -> WorkspaceView {
 
 /// The ratio of the split at node 0 of tab `i`.
 fn ratio_of(app: &ClientApp, i: usize) -> f32 {
-    match app.ws.as_ref().expect("a workspace").tabs[i].layout.nodes[0] {
+    match app.mirror.workspace().expect("a workspace").tabs[i]
+        .layout
+        .nodes[0]
+    {
         LayoutNode::Split { ratio, .. } => ratio,
         LayoutNode::Leaf(_) => panic!("node 0 is not a split"),
     }
@@ -346,7 +357,7 @@ fn sep_drag_loses_its_tab(leave: fn(&mut ClientApp), other: usize) {
         "{sent:?}"
     );
     // Back on the first tab before the release: the drag does not resume.
-    let mut ws = app.ws.clone().expect("a workspace");
+    let mut ws = app.mirror.workspace().cloned().expect("a workspace");
     ws.active_tab = 0;
     app.show(ws);
     app.move_to(pos2(g.x, g.y - 100.0));
@@ -364,7 +375,7 @@ fn sep_drag_loses_its_tab(leave: fn(&mut ClientApp), other: usize) {
 fn separator_drag_ends_when_the_tab_changes() {
     sep_drag_loses_its_tab(
         |app| {
-            let ws = on_other_split_tab(app.ws.clone().expect("a workspace"));
+            let ws = on_other_split_tab(app.mirror.workspace().cloned().expect("a workspace"));
             app.show(ws);
         },
         1,
@@ -380,7 +391,7 @@ fn separator_drag_ends_when_its_tab_closes() {
     let dragged = ratio_of(&app, 0);
     app.take_sent();
     // The first tab closes; the other one, split at the same node, remains.
-    let mut ws = on_other_split_tab(app.ws.clone().expect("a workspace"));
+    let mut ws = on_other_split_tab(app.mirror.workspace().cloned().expect("a workspace"));
     ws.tabs.remove(0);
     ws.active_tab = 0;
     app.show(ws);
@@ -451,7 +462,7 @@ fn panel_drag_ends_when_its_terminal_closes() {
 #[test]
 fn panel_drag_ends_when_the_tab_changes() {
     panel_drag_loses_its_terminal(|app| {
-        let ws = on_other_tab(app.ws.clone().expect("a workspace"));
+        let ws = on_other_tab(app.mirror.workspace().cloned().expect("a workspace"));
         app.show(ws);
         term(3)
     });
@@ -490,7 +501,7 @@ fn thumb_drag_ends_when_its_terminal_closes() {
 #[test]
 fn thumb_drag_ends_when_the_tab_changes() {
     thumb_drag_loses_its_terminal(|app| {
-        let ws = on_other_tab(app.ws.clone().expect("a workspace"));
+        let ws = on_other_tab(app.mirror.workspace().cloned().expect("a workspace"));
         app.show(ws);
         term(3)
     });
@@ -528,7 +539,10 @@ fn a_lost_release_ends_the_scratch_edge_drag() {
         term(9),
     ));
     app.add_term(term(9), term_view(80, 10, 0, 0));
-    let scratch = app.geom.scratch.expect("the scratch terminal is shown");
+    let scratch = app
+        .mirror
+        .scratch_rect()
+        .expect("the scratch terminal is shown");
     let p = pos2(10.0, scratch.bottom() - 1.0);
     app.press_at(p);
     assert!(app.scratch.edge_drag.is_some());
@@ -655,7 +669,7 @@ fn a_move_in_the_frame_of_the_release_still_drags_the_separator() {
     let end = g.center() + egui::vec2(0.0, 40.0);
     app.feed(vec![egui::Event::PointerMoved(end), release_event(end)]);
     let sent = app.take_sent();
-    let expected = crate::panes::drag_ratio(&app.geom.seps[0], (end.x, end.y));
+    let expected = crate::panes::drag_ratio(&app.mirror.separators()[0], (end.x, end.y));
     assert!(
         matches!(sent.as_slice(), [ClientMsg::SetRatio { ratio, .. }] if (*ratio - expected).abs() < 1e-4),
         "{sent:?} expected {expected}"
@@ -681,6 +695,8 @@ fn a_move_in_the_frame_of_the_release_still_drags_the_thumb() {
 fn thumb_drag_sends_an_absolute_offset_only_when_it_changes() {
     let mut app = stacked_with_panel();
     app.add_term(term(1), term_view(80, 24, 100, 0));
+    // The keyboard on pane 2: a press on pane 1's thumb focuses it.
+    app.mirror.focus(term(2));
     let t = thumb_of(&app, term(1));
     app.press_at(t.center());
     assert_eq!(
@@ -702,7 +718,7 @@ fn thumb_drag_sends_an_absolute_offset_only_when_it_changes() {
     // Output streams in: the server's view holds more history and has
     // anchored to its text, further back. The same pointer height asks
     // for its own absolute offset, not a step from the last one.
-    if let Some(v) = app.terms.get_mut(&term(1)) {
+    if let Some(v) = app.mirror.term_mut(term(1)) {
         v.history = 400;
         v.viewport_offset = first + 300;
     }
@@ -757,7 +773,7 @@ fn a_thumb_drag_ends_when_its_bar_goes_away() {
     app.press_at(t.center());
     assert!(app.scroll_drag.is_some());
     // The program enters the alternate screen and asks for mouse reports.
-    if let Some(v) = app.terms.get_mut(&term(1)) {
+    if let Some(v) = app.mirror.term_mut(term(1)) {
         v.modes.alt_screen = true;
         v.modes.mouse = MouseMode::Click;
     }
@@ -776,7 +792,7 @@ fn a_thumb_drag_ends_when_its_bar_goes_away() {
     app.add_term(term(1), term_view(80, 24, 100, 0));
     app.press_at(thumb_of(&app, term(1)).center());
     assert!(app.scroll_drag.is_some());
-    if let Some(v) = app.terms.get_mut(&term(1)) {
+    if let Some(v) = app.mirror.term_mut(term(1)) {
         v.history = 0;
     }
     app.take_sent();
@@ -810,7 +826,7 @@ fn a_triple_click_on_a_partly_evicted_line_starts_at_oldest() {
     use jetty_protocol::{Pos, PosRange, ScreenView};
     let mut app = stacked_with_panel();
     let oldest = Pos::new(ScreenView::Primary, 0, 40);
-    let v = app.terms.get_mut(&term(1)).unwrap();
+    let v = app.mirror.term_mut(term(1)).unwrap();
     v.row_starts[0] = oldest;
     v.oldest = oldest;
     // The first row, the partly evicted one.
@@ -1031,7 +1047,7 @@ fn a_held_press_is_released_when_its_tab_is_left() {
     let mut app = stacked_with_panel();
     terminal_2_reports(&mut app);
     let last = hold_over_2(&mut app);
-    let ws = on_other_tab(app.ws.clone().expect("a workspace"));
+    let ws = on_other_tab(app.mirror.workspace().cloned().expect("a workspace"));
     app.show(ws);
     let over_3 = app.pane_rects(term(3)).0.center();
     app.move_to(over_3);
@@ -1138,7 +1154,7 @@ fn held_presses_in_two_terminals_are_released_each_at_its_last_cell() {
     };
     // The drag over terminal 2 moves only the left press's cell.
     let last_2 = hold_over_2(&mut app);
-    let ws = on_other_tab(app.ws.clone().expect("a workspace"));
+    let ws = on_other_tab(app.mirror.workspace().cloned().expect("a workspace"));
     app.show(ws);
     app.feed(Vec::new());
     assert_eq!(
@@ -1205,7 +1221,7 @@ fn a_held_press_whose_terminal_closes_is_forgotten() {
     all_report(&mut app);
     hold_over_2(&mut app);
     // Terminal 2 closed: terminal 1 alone.
-    app.terms.remove(&term(2));
+    app.mirror.remove_term(term(2));
     let mut ws = WorkspaceView::default();
     let mut tab = TabView::default();
     tab.layout.nodes = [LayoutNode::Leaf(term(1))].into();
@@ -1253,7 +1269,7 @@ fn ctrl_alt_drag_selects_a_block_and_copies_it_as_one() {
     );
     // The highlight is the rectangle: columns 3 to 10 on rows 1 to 4.
     let sel = app.selection.clone().expect("a selection");
-    let v = &app.terms[&term(1)];
+    let v = &app.mirror.term(term(1)).expect("a screen");
     let cells = crate::term_view::sel_range(&sel, &v.row_starts, v.grid.cols()).expect("visible");
     assert!(cells.block);
     assert_eq!(cells.cols_on_row(2, v.grid.cols()), Some((3, 11)));

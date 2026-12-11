@@ -1,7 +1,7 @@
 //! The activity panel beside agent terminals: the server's activity
 //! messages, opening and closing panels, and drawing the active tab's open
 //! panels (header, one row per command, expanded output). Each panel's rect
-//! is carved from its pane in `view::layout_tab`, so the terminal's grid
+//! is carved from its pane in `Mirror::lay_out`, so the terminal's grid
 //! (and the `Resize` it sends) already excludes it.
 //!
 //! Nothing here repaints on a timer except a visible running row, whose
@@ -21,16 +21,14 @@ use egui::{
 use jetty_config::{PanelSide, SettingChange};
 use jetty_protocol::{EntryStateView, ServerMsg, TerminalId};
 
-use super::{ClientApp, Geometry, Link};
+use super::{ClientApp, Link};
 use crate::activity::{
     ActivityPanel, OutputView, RowView, commands, commands_pill, row_text, running_duration,
 };
 use crate::chrome::ChromeColors;
 use crate::command::{Command, PanelItem};
-use crate::panes::{PANE_PAD, SCROLL_LANE};
+use crate::mirror::{Mirror, PaneRect};
 
-/// Columns a terminal keeps beside its panel; a narrower pane shows none.
-const MIN_GRID_COLS: f32 = 20.0;
 /// The panel's header.
 const HEADER: &str = "Agent activity";
 /// Most height of an expanded entry's output, in points.
@@ -47,15 +45,6 @@ const GAP: f32 = 8.0;
 const PILL_MARGIN: f32 = 8.0;
 /// Space inside the "N commands" pill, in points.
 const PILL_PAD: egui::Vec2 = vec2(9.0, 3.0);
-
-/// The least width, in points, a pane keeps for its terminal beside a
-/// panel: [`MIN_GRID_COLS`] cells of `cell_w_px` physical pixels at `ppp`
-/// pixels per point, plus the pane padding on both sides, the scrollbar
-/// lane and one physical pixel that snapping the grid rect to pixels may
-/// take.
-pub(super) fn min_grid_width(cell_w_px: f32, ppp: f32) -> f32 {
-    (MIN_GRID_COLS * cell_w_px + 1.0) / ppp + 2.0 * PANE_PAD + SCROLL_LANE
-}
 
 /// What an expanded entry's output was laid out with: a change in any of
 /// it lays the output out again.
@@ -218,11 +207,7 @@ impl ClientApp {
     /// or a reset to none) lays the panes out again.
     pub(super) fn activity_message(&mut self, term: TerminalId, msg: &ServerMsg) {
         let was_open = self.activity_panel_open(term);
-        let panel = self
-            .activity
-            .panels
-            .entry(term)
-            .or_insert_with(|| ActivityPanel::new(term));
+        let panel = self.mirror.activity_panel_entry(term);
         panel.apply(msg);
         let requests = panel.take_requests();
         if let Link::Live(c) = &self.link {
@@ -231,24 +216,20 @@ impl ClientApp {
             requests.for_each(drop);
         }
         if self.activity_panel_open(term) != was_open {
-            self.geom.valid = false;
+            self.mirror.invalidate_layout();
         }
     }
 
     /// Whether `term`'s activity panel is open in this window.
     pub(super) fn activity_panel_open(&self, term: TerminalId) -> bool {
-        self.activity.open.is_open(
-            term,
-            &self.statuses.terminals,
-            &self.activity.panels,
-            self.settings.activity_panel.open_for_agents,
-        )
+        self.mirror
+            .activity_panel_open(term, self.settings.activity_panel.open_for_agents)
     }
 
     /// `term`'s activity panel as its menu items show it: open, and whether
     /// its pane in the active tab is too narrow to show it.
     pub(super) fn activity_panel_item(&self, term: TerminalId) -> PanelItem {
-        panel_item(term, self.activity_panel_open(term), &self.geom)
+        panel_item(term, self.activity_panel_open(term), &self.mirror)
     }
 
     /// Opens or closes `term`'s activity panel. For a terminal with an
@@ -256,21 +237,13 @@ impl ClientApp {
     /// to `activity_panel.open_for_agents`, so every window and a reattach
     /// follow it. The scratch terminal has none.
     pub(super) fn toggle_activity_panel(&mut self, term: TerminalId) {
-        let scratch = self.ws.as_ref().and_then(|w| w.scratch.as_ref());
-        if scratch.is_some_and(|s| s.term == term) {
-            return;
-        }
-        let chosen = self.activity.open.toggle(
-            term,
-            &self.statuses.terminals,
-            &self.activity.panels,
-            self.settings.activity_panel.open_for_agents,
-        );
+        let chosen = self
+            .mirror
+            .toggle_activity_panel(term, self.settings.activity_panel.open_for_agents);
         if let Some(open) = chosen {
             self.settings.activity_panel.open_for_agents = open;
             self.save_setting(&SettingChange::ActivityPanelOpen(open));
         }
-        self.geom.valid = false;
     }
 
     /// Draws an "N commands" pill at the top of each active-tab pane whose
@@ -286,11 +259,11 @@ impl ClientApp {
         let side = self.settings.activity_panel.side;
         let searching = self.search.bar().map(|b| b.term);
         let mut picked = None;
-        for &(term, _, outer) in self.geom.tab_panes() {
-            let n = commands(term, &self.activity.panels);
+        for &PaneRect { term, outer, .. } in self.mirror.tab_panes() {
+            let n = commands(term, self.mirror.activity_panels());
             let agent = self
-                .statuses
-                .terminals
+                .mirror
+                .statuses()
                 .get(&term)
                 .is_some_and(|v| v.agent.is_some());
             if n == 0 || !agent || searching == Some(term) || self.activity_panel_open(term) {
@@ -306,7 +279,7 @@ impl ClientApp {
                     outer.right_top() + vec2(-PILL_MARGIN, PILL_MARGIN),
                 ),
             };
-            if self.geom.scratch.is_some_and(|r| r.contains(at)) {
+            if self.mirror.scratch_rect().is_some_and(|r| r.contains(at)) {
                 continue;
             }
             let text = commands_pill(n);
@@ -329,25 +302,25 @@ impl ClientApp {
     /// close button); sends output requests for rows expanded this frame.
     pub(super) fn draw_activity_panels(&mut self, ui: &mut Ui) -> Option<Command> {
         let atlas = || AtlasState::of(ui);
-        let galleys = &mut self.activity.galleys;
+        let galleys = &mut self.activity_galleys;
         galleys.begin_frame(atlas);
-        if self.geom.panels.is_empty() {
+        if self.mirror.panels().is_empty() {
             galleys.end_frame(atlas);
             return None;
         }
         let now = unix_ms_now();
         let side = self.settings.activity_panel.side;
-        let covered = self.geom.scratch;
+        let covered = self.mirror.scratch_rect();
         let mut picked = None;
         let mut ticking = false;
-        for i in 0..self.geom.panels.len() {
-            let (term, rect) = self.geom.panels[i];
-            let panel = self.activity.panels.get(&term);
+        for i in 0..self.mirror.panels().len() {
+            let (term, rect) = self.mirror.panels()[i];
+            let panel = self.mirror.activity_panels().get(&term);
             let mut frame = PanelFrame {
                 term,
                 now,
                 covered,
-                galleys: &mut self.activity.galleys,
+                galleys: &mut self.activity_galleys,
                 out: PanelOutcome::default(),
             };
             panel_ui(ui, rect, side, panel, &mut frame);
@@ -358,15 +331,14 @@ impl ClientApp {
             }
             if let Some(id) = out.toggle
                 && let Some(msg) = self
-                    .activity
-                    .panels
-                    .get_mut(&term)
+                    .mirror
+                    .activity_panel_mut(term)
                     .and_then(|p| p.toggle(id))
             {
                 self.send(msg);
             }
         }
-        self.activity.galleys.end_frame(|| AtlasState::of(ui));
+        self.activity_galleys.end_frame(|| AtlasState::of(ui));
         if ticking {
             self.ctx.request_repaint_after(RUNNING_TICK);
         }
@@ -401,10 +373,10 @@ fn commands_pill_ui(ui: &mut Ui, text: &str, colors: &ChromeColors) -> egui::Res
 }
 
 /// A panel's menu item: `open`, and too narrow when its pane is in the
-/// active tab (`geom`) but no panel was laid out for it.
-pub(super) fn panel_item(term: TerminalId, open: bool, geom: &Geometry) -> PanelItem {
-    let in_tab = geom.tab_panes().iter().any(|(t, _, _)| *t == term);
-    let shown = geom.panels.iter().any(|(t, _)| *t == term);
+/// active tab (as `mirror` laid it out) but no panel was laid out for it.
+pub(super) fn panel_item(term: TerminalId, open: bool, mirror: &Mirror) -> PanelItem {
+    let in_tab = mirror.tab_panes().iter().any(|p| p.term == term);
+    let shown = mirror.panels().iter().any(|(t, _)| *t == term);
     PanelItem {
         open,
         too_narrow: open && in_tab && !shown,
@@ -655,7 +627,7 @@ fn paint_mark(painter: &egui::Painter, c: egui::Pos2, size: f32, state: EntrySta
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::panes::panel_split;
+    use crate::panes::{MIN_GRID_COLS, min_grid_width, pane_grid_rect, panel_split};
 
     fn key(fetch: u64, width: f32) -> LayoutKey {
         LayoutKey {
@@ -773,7 +745,7 @@ mod tests {
                     for side in [PanelSide::Left, PanelSide::Right] {
                         let (term, panel) = panel_split(pane, side, 360.0, min_grid);
                         assert!(panel.is_some());
-                        let grid = super::super::view::pane_grid_rect(term, ppp);
+                        let grid = pane_grid_rect(term, ppp);
                         let px = jetty_core::Rect {
                             x: 0.0,
                             y: 0.0,

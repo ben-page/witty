@@ -51,11 +51,10 @@ impl ClientApp {
         } else {
             return None;
         };
-        let area = if self.geom.valid {
-            self.geom.area
-        } else {
-            self.ctx.content_rect()
-        };
+        let area = self
+            .mirror
+            .layout_area()
+            .unwrap_or_else(|| self.ctx.content_rect());
         let shown = egui::Area::new(Id::unique("jetty-notice"))
             .order(egui::Order::Foreground)
             .pivot(Align2::LEFT_BOTTOM)
@@ -122,7 +121,7 @@ mod tests {
         let rect = rect.expect("the notice is drawn");
         let at = rect.center();
         assert!(
-            a.geom.panes.iter().any(|(_, _, outer)| outer.contains(at)),
+            a.mirror.panes().any(|p| p.outer.contains(at)),
             "the notice sits over a pane"
         );
         assert_eq!(
@@ -130,6 +129,8 @@ mod tests {
             Some(egui::LayerId::background()),
             "the click reaches the panes' layer"
         );
+        // The keyboard on pane 2: a press that reaches pane 1 focuses it.
+        a.mirror.focus(term(2));
         a.take_sent();
         a.press_at(at);
         assert!(!a.take_sent().is_empty(), "the pane took the click");

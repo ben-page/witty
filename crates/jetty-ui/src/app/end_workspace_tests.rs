@@ -25,7 +25,7 @@ fn app() -> ClientApp {
     ws.name = jetty_protocol::WireName::cut("jetty");
     ws.tabs[0].title = jetty_protocol::WireName::cut("build");
     app.show(ws);
-    app.busy.insert(term(2), true);
+    app.mirror.set_busy(term(2), true);
     app
 }
 

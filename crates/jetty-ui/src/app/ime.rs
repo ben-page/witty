@@ -255,13 +255,13 @@ impl ClientApp {
         }
         if self.ime.showing()
             && target
-                .and_then(|t| self.terms.get(&t))
+                .and_then(|t| self.mirror.term(t))
                 .is_some_and(|v| !v.has_preedit())
         {
             self.ime_redraw();
         }
         let grid = target.and_then(|t| self.inner_of(t));
-        let view = target.and_then(|t| self.terms.get(&t));
+        let view = target.and_then(|t| self.mirror.term(t));
         let (rect, cursor) = match (grid, view) {
             (Some(grid), Some(v)) => {
                 // The drawn cursor: the caret while composing. Kept on the grid.
@@ -299,7 +299,7 @@ impl ClientApp {
         }
         self.ime.term = if self.ime.showing() { target } else { None };
         if let Some(t) = target
-            && let Some(v) = self.terms.get_mut(&t)
+            && let Some(v) = self.mirror.term_mut(t)
         {
             self.ime.draw(v);
         }
@@ -307,7 +307,7 @@ impl ClientApp {
 
     /// Removes the preedit overlay from `term`'s view.
     fn ime_remove(&mut self, term: TerminalId) {
-        if let Some(v) = self.terms.get_mut(&term) {
+        if let Some(v) = self.mirror.term_mut(term) {
             v.set_preedit(None);
         }
     }

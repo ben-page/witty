@@ -5,7 +5,8 @@
 //! (`shortcuts`), tab branch labels and repo tints (`context`), input routing (`input_router`), keypad records
 //! matched to egui's key presses (`key_tags`), the selection model
 //! (`selection`), focus reports (`focus_report`), the client's copy of each
-//! terminal's screen (`term_view`), input methods (`ime`),
+//! terminal's screen (`term_view`), the window's mirror of the server's model
+//! and its pane layout (`mirror`), input methods (`ime`),
 //! tab rows (`tabs::tab_rows_into`), split separators (`panes`), the window icon
 //! (`icon`), the scratch terminal's geometry and keyboard target (`scratch`),
 //! dragging tabs between windows (`tab_drag`), profiles resolved into launches (`profiles`),
@@ -54,6 +55,7 @@ pub mod latency;
 mod layering;
 mod links;
 pub mod menus;
+mod mirror;
 pub mod new_button;
 pub mod overview;
 pub mod palette;

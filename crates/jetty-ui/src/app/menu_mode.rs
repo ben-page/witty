@@ -77,11 +77,11 @@ impl ClientApp {
 
     /// What the menus and the palette need to know about the window.
     pub(super) fn window_facts(&self) -> WindowFacts<'_> {
-        let ws = self.ws.as_ref();
+        let ws = self.mirror.workspace();
         WindowFacts {
-            focused: self.focused,
+            focused: self.mirror.focused(),
             key_target: self.key_target(),
-            closed: &self.closed,
+            closed: self.mirror.closed(),
             tab_style: self.tab_style,
             tab_position: self.tab_position,
             has_selection: self.selection.is_some(),
@@ -93,13 +93,14 @@ impl ClientApp {
             profile_bindings: &self.profiles.bindings,
             workspaces: &self.workspaces.switcher,
             focused_alone: ws
-                .zip(self.focused)
+                .zip(self.mirror.focused())
                 .is_some_and(|(w, t)| only_terminal(&w.tabs, t)),
             focused_alone_in_tab: ws
-                .zip(self.focused)
+                .zip(self.mirror.focused())
                 .is_some_and(|(w, t)| alone_in_tab(&w.tabs, t)),
             activity_panel: self
-                .focused
+                .mirror
+                .focused()
                 .map_or_else(PanelItem::default, |t| self.activity_panel_item(t)),
             has_workspace: self.has_workspace(),
             window_mode: self.settings.workspaces.window_mode,
@@ -114,7 +115,7 @@ impl ClientApp {
     /// (its workspace's only terminal, its tab's only terminal) and its
     /// activity panel.
     pub(super) fn window_facts_for_pane(&self, term: TerminalId) -> WindowFacts<'_> {
-        let ws = self.ws.as_ref();
+        let ws = self.mirror.workspace();
         let window = self.window_facts();
         if ws
             .and_then(|w| w.scratch.as_ref())
@@ -143,8 +144,8 @@ impl ClientApp {
     /// its menu's rows are disabled.
     pub(super) fn window_facts_for_tab(&self, tab: TabId) -> WindowFacts<'_> {
         let view = self
-            .ws
-            .as_ref()
+            .mirror
+            .workspace()
             .and_then(|w| w.tabs.iter().find(|t| t.id == tab));
         match view {
             Some(view) => WindowFacts {
@@ -327,7 +328,7 @@ mod tests {
         ws.tabs.try_push(tab).expect("within the cap");
         let mut app = ClientApp::for_test();
         app.show(ws);
-        app.focused = Some(term(1));
+        app.mirror.focus(term(1));
         app
     }
 
@@ -512,7 +513,7 @@ mod tests {
         // The view's active index points past its tabs: no active tab, so
         // the tab commands have nothing to act on.
         let mut past = two_tabs();
-        past.ws.as_mut().expect("a workspace").active_tab = 2;
+        past.mirror.workspace_mut().expect("a workspace").active_tab = 2;
         let facts = past.window_facts();
         assert_eq!(facts.active_tab, None);
         assert_eq!(runs(CommandId::CloseTab, &facts), None);

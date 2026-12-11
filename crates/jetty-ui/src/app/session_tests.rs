@@ -11,8 +11,8 @@ use std::time::Instant;
 
 use egui::OutputCommand;
 use jetty_protocol::{
-    AttachTo, ClientMsg, PROTO_VERSION, Pos, ScreenView, ServerMsg, SplitDir, TermUpdate,
-    TerminalId, WireText,
+    AttachTo, ClientMsg, LayoutNode, PROTO_VERSION, Pos, ScreenView, ServerMsg, SplitDir,
+    TermUpdate, TerminalId, WireText,
 };
 use jetty_render::ViewKey;
 
@@ -130,7 +130,7 @@ fn an_update_for_a_terminal_not_in_view_is_acknowledged_and_dropped() {
     let (mut app, peer) = previewing_three();
     peer.deliver(update(term(3), 1));
     drain_frame(&mut app);
-    assert!(!app.terms.contains_key(&term(3)), "no copy in the window");
+    assert!(app.mirror.term(term(3)).is_none(), "no copy in the window");
     assert!(
         app.overview
             .as_ref()
@@ -154,11 +154,14 @@ fn an_update_for_a_terminal_not_in_view_is_acknowledged_and_dropped() {
     for (name, stop) in stops {
         let (mut app, peer) = previewing_three();
         stop(&mut app);
-        assert!(app.stopped_previews.contains(&term(3)), "{name}: stopped");
+        assert!(
+            app.mirror.stopped_previews().contains(&term(3)),
+            "{name}: stopped"
+        );
         peer.sent();
         peer.deliver(update(term(3), 2));
         drain_frame(&mut app);
-        assert!(!app.terms.contains_key(&term(3)), "{name}: dropped");
+        assert!(app.mirror.term(term(3)).is_none(), "{name}: dropped");
         app.frame_done(Instant::now());
         assert_eq!(acknowledged(&peer.sent()), [2], "{name}");
     }
@@ -176,14 +179,17 @@ fn an_update_for_a_terminal_outside_the_workspace_is_kept_until_the_next_view_pr
     drain_frame(&mut app);
     peer.deliver(update(term(4), 4));
     drain_frame(&mut app);
-    assert!(app.terms.contains_key(&term(4)), "kept");
+    assert!(app.mirror.term(term(4)).is_some(), "kept");
     app.frame_done(Instant::now());
     assert_eq!(acknowledged(&peer.sent()), [4]);
     // The next workspace view without it prunes it, and its renderer state
     // is queued for removal.
     peer.deliver(ServerMsg::Workspace(ws));
     drain_frame(&mut app);
-    assert!(!app.terms.contains_key(&term(4)), "pruned by the next view");
+    assert!(
+        app.mirror.term(term(4)).is_none(),
+        "pruned by the next view"
+    );
     assert!(app.removed.contains(&ViewKey::Terminal(term(4))));
 }
 
@@ -280,4 +286,53 @@ fn a_failed_connect_shows_its_reason_and_a_restart_connects_again() {
         *asked.lock().expect("not poisoned"),
         [AttachTo::Default, AttachTo::Default]
     );
+}
+
+#[test]
+fn a_workspace_view_ends_what_pointed_at_a_gone_terminal() {
+    let mut app = ClientApp::for_test();
+    let peer = app.peer();
+    let both = split(SplitDir::Right, term(1), term(2));
+    let mut alone = both.clone();
+    alone.tabs[0].layout.nodes = [LayoutNode::Leaf(term(1))].into();
+    let open_both = |app: &mut ClientApp| {
+        peer.deliver(ServerMsg::Workspace(both.clone()));
+        peer.deliver(update(term(1), 1));
+        peer.deliver(update(term(2), 2));
+        drain_frame(app);
+        assert!(app.mirror.term(term(2)).is_some());
+    };
+
+    // A selection being dragged in terminal 2; then 2 closes.
+    open_both(&mut app);
+    app.selection = Some(Selection::new(term(2), Pos::default()));
+    app.sel_drag = Some(term(2));
+    peer.deliver(ServerMsg::Workspace(alone.clone()));
+    drain_frame(&mut app);
+    assert!(
+        app.mirror.term(term(2)).is_none(),
+        "its screen is forgotten"
+    );
+    assert!(app.removed.contains(&ViewKey::Terminal(term(2))));
+    assert!(app.selection.is_none(), "the selection ends");
+    assert!(app.sel_drag.is_none(), "the drag ends");
+
+    // A selection in the terminal that stays is kept.
+    open_both(&mut app);
+    app.selection = Some(Selection::new(term(1), Pos::default()));
+    peer.deliver(ServerMsg::Workspace(alone.clone()));
+    drain_frame(&mut app);
+    assert!(app.selection.is_some(), "terminal 1 is still shown");
+
+    // Select mode in terminal 2; then 2 closes: the next frame's keys end it,
+    // with its selection.
+    open_both(&mut app);
+    app.mirror.focus(term(2));
+    app.enter_select_mode(term(2));
+    assert!(app.select.is_some(), "select mode is on");
+    peer.deliver(ServerMsg::Workspace(alone));
+    drain_frame(&mut app);
+    app.key_frame(Vec::new());
+    assert!(app.select.is_none(), "select mode ends");
+    assert!(app.selection.is_none());
 }

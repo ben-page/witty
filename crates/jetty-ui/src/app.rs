@@ -6,7 +6,7 @@
 //! `logic` runs before every frame and also while the window is hidden
 //! (eframe then skips `ui`): it drains the server's messages (workspace
 //! views, screen updates, Recently closed, busy flags) and applies screen
-//! updates to its [`TermView`]s in place, so the inbox never grows while the
+//! updates to its [`TermView`](crate::term_view::TermView)s in place, so the inbox never grows while the
 //! window is hidden. `ui` routes keyboard and mouse input, draws the chrome
 //! (menu bar, banner, tab bar) and the panes, prepares the visible grids
 //! with `jetty-render`, and then acknowledges every applied update with
@@ -116,7 +116,7 @@ pub(super) enum CopyTarget {
     Primary,
 }
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -131,11 +131,10 @@ use jetty_platform::{Desktop, KeyTap, NoKeyTap};
 use jetty_preview::FileReader;
 use jetty_protocol::{
     AttachTo, CapError, ClientEnv, ClientMsg, LaunchSpec, MAX_PASTE, OverviewRequest, ServerMsg,
-    SessionId, SessionView, TabId, TerminalId, WireName, WireText, WorkspaceId, WorkspaceView,
+    SessionId, TabId, TerminalId, WireName, WireText, WorkspaceId,
 };
 use jetty_render::{PaintStamp, RenderResources, RenderShared, ViewKey};
 
-use crate::activity::{ActivityPanel, PanelOpen};
 use crate::chrome;
 use crate::conn::{ConnState, Connect, Connection, UiError};
 use crate::device_loss::{DeviceLoss, WindowFailure};
@@ -145,14 +144,14 @@ use crate::input_router::{ClickCounter, KeyRouter, WheelAccum};
 use crate::key_tags::{KeyTagger, KeypadTag};
 use crate::latency::{FrameStamps, FrameTrace};
 use crate::menus::mode::MenuNav;
+use crate::mirror::Mirror;
 use crate::new_button::NewShortcuts;
 use crate::palette::{Palette, PaletteSource};
-use crate::panes::{RatioOverrides, Separator};
+use crate::panes::Separator;
 use crate::paste_check::{PasteKind, PasteReason};
 use crate::profiles::{ProfileLabel, launch_spec, profile_labels};
 use crate::selection::Selection;
 use crate::settings_port::SettingsPort;
-use crate::term_view::{ResizeTracker, TermView};
 
 /// What a new window shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -499,56 +498,6 @@ fn opacity_notice(opened_transparent: bool, new_opacity: f32) -> Option<&'static
     (!opened_transparent && new_opacity < 1.0).then_some("Opacity takes effect in new windows.")
 }
 
-/// Pane geometry of the active tab and the shown scratch terminal,
-/// recomputed only when the layout, the window area, the scratch height or
-/// its visibility changes.
-struct Geometry {
-    /// The area the layout fills.
-    area: egui::Rect,
-    /// `(terminal, grid rect snapped to pixels, whole pane rect)`: the active
-    /// tab's panes, then the scratch terminal last while it is shown (so it
-    /// is resized, prepared and painted like a pane, and is the topmost).
-    panes: Vec<(TerminalId, egui::Rect, egui::Rect)>,
-    /// Split separators.
-    seps: Vec<Separator>,
-    /// `(terminal, panel rect)`: the open activity panels of the active
-    /// tab, each carved from its pane's rect (so `panes` holds what is left
-    /// for the terminal).
-    panels: Vec<(TerminalId, egui::Rect)>,
-    /// The shown scratch terminal's whole rect.
-    scratch: Option<egui::Rect>,
-    valid: bool,
-}
-
-impl Default for Geometry {
-    fn default() -> Self {
-        Self {
-            area: egui::Rect::NOTHING,
-            panes: Vec::new(),
-            seps: Vec::new(),
-            panels: Vec::new(),
-            scratch: None,
-            valid: false,
-        }
-    }
-}
-
-impl Geometry {
-    /// The active tab's panes, without the scratch terminal.
-    fn tab_panes(&self) -> &[(TerminalId, egui::Rect, egui::Rect)] {
-        let n = self
-            .panes
-            .len()
-            .saturating_sub(usize::from(self.scratch.is_some()));
-        &self.panes[..n]
-    }
-
-    /// The shown scratch terminal's entry in `panes`.
-    fn scratch_pane(&self) -> Option<&(TerminalId, egui::Rect, egui::Rect)> {
-        self.scratch.and_then(|_| self.panes.last())
-    }
-}
-
 /// A separator being dragged.
 #[derive(Clone, Copy)]
 struct SepDrag {
@@ -579,30 +528,6 @@ struct PanelDrag {
     term: TerminalId,
     /// The width when the drag began.
     start: f32,
-}
-
-/// The window's copy of the terminals' statuses.
-#[derive(Default)]
-struct StatusState {
-    /// Each terminal's status, as the server last sent it.
-    terminals: HashMap<TerminalId, jetty_protocol::TerminalView>,
-    /// The status each terminal was last marked seen at (see
-    /// [`crate::status::seen_to_send`]).
-    seen_sent: HashMap<TerminalId, jetty_protocol::StatusView>,
-    /// Scratch list of the terminals in view, reused every frame.
-    visible: Vec<TerminalId>,
-}
-
-/// The window's activity panels: each terminal's entries and which panels
-/// are open (this window's process only, ADR-0014).
-#[derive(Default)]
-struct ActivityState {
-    /// Each terminal's panel model, created by its first `Activity`.
-    panels: HashMap<TerminalId, ActivityPanel>,
-    /// Which panels are open.
-    open: PanelOpen,
-    /// Expanded outputs laid out, kept while drawn.
-    galleys: activity_view::LayoutCache<Arc<egui::Galley>>,
 }
 
 /// The window's side of the scratch terminal.
@@ -721,28 +646,12 @@ pub struct ClientApp {
     /// cannot change afterwards.
     transparent: bool,
 
-    ws: Option<WorkspaceView>,
+    /// The window's copy of the server's model, and the layout.
+    mirror: Mirror,
     /// The window title, kept to the shown workspace's name.
     title: crate::window_title::WindowTitle,
-    /// What each tab draws of its focused terminal's git context; recomputed
-    /// when a workspace view or the colour scheme arrives.
-    tab_decos: Vec<crate::context::TabDeco>,
-    /// The active tab's layout as a core layout (ratio overrides applied).
-    active_layout: Option<jetty_core::Layout>,
-    focused: Option<TerminalId>,
-    terms: HashMap<TerminalId, TermView>,
-    closed: Vec<SessionView>,
-    /// How many terminals need the user across every workspace (0 until the
-    /// server says).
-    needs_you: u32,
-    busy: HashMap<TerminalId, bool>,
-    /// Terminal statuses and what was marked seen.
-    statuses: StatusState,
-    /// The activity panels.
-    activity: ActivityState,
-    ratios: RatioOverrides,
-    geom: Geometry,
-    resizes: ResizeTracker,
+    /// The activity panels' expanded outputs laid out, kept while drawn.
+    activity_galleys: activity_view::LayoutCache<Arc<egui::Galley>>,
     /// Update sequence numbers applied this frame, acknowledged after drawing.
     seqs: Vec<u64>,
     /// Views (terminals, the Overview's preview) whose GPU state should be dropped.
@@ -784,9 +693,6 @@ pub struct ClientApp {
     panel_drag: Option<PanelDrag>,
     /// A scrollbar thumb being dragged.
     scroll_drag: Option<ScrollDrag>,
-    /// Each terminal's scrollbar fade and the `viewport_offset` it last saw (a
-    /// change counts as scrolling). One entry per terminal, dropped with it.
-    scroll_fades: HashMap<TerminalId, (crate::scrollbar::Fade, u32)>,
     /// Resize mode (arrows move pane edges), tied to the tab it began in.
     resize_mode: Option<TabId>,
     /// Menu mode: the menu bar driven from the keyboard.
@@ -839,9 +745,6 @@ pub struct ClientApp {
     /// The user's home folder, read once at start (the Overview shows `~`
     /// for it); `None` when unset or not UTF-8.
     home: Option<String>,
-    /// Terminals the Overview stopped previewing since the last workspace
-    /// view: their late updates are dropped (see `overlay::route_update`).
-    stopped_previews: Vec<TerminalId>,
     /// The terminal the Overview's preview holds at its own size while it
     /// has the keyboard, with the size last sent for it (see
     /// `preview_hold`).
@@ -987,19 +890,8 @@ impl ClientApp {
             cell_px,
             render_changes: RenderChanges::default(),
             transparent,
-            ws: None,
-            tab_decos: Vec::new(),
-            active_layout: None,
-            focused: None,
-            terms: HashMap::new(),
-            closed: Vec::new(),
-            needs_you: 0,
-            busy: HashMap::new(),
-            statuses: StatusState::default(),
-            activity: ActivityState::default(),
-            ratios: RatioOverrides::default(),
-            geom: Geometry::default(),
-            resizes: ResizeTracker::default(),
+            mirror: Mirror::default(),
+            activity_galleys: activity_view::LayoutCache::default(),
             seqs: Vec::new(),
             removed: Vec::new(),
             sent_hz: None,
@@ -1023,7 +915,6 @@ impl ClientApp {
             sep_drag: None,
             panel_drag: None,
             scroll_drag: None,
-            scroll_fades: HashMap::new(),
             resize_mode: None,
             menu: MenuNav::default(),
             search: crate::search::SearchSlot::default(),
@@ -1057,7 +948,6 @@ impl ClientApp {
             overview: None,
             overview_list: crate::overview::ListOptions::default(),
             home: opts.home,
-            stopped_previews: Vec::new(),
             preview_hold: None,
             pending_overview: opts.overview,
             empty,
@@ -1210,8 +1100,9 @@ impl ClientApp {
             return;
         }
         let ready = self
-            .focused
-            .and_then(|t| self.terms.get(&t))
+            .mirror
+            .focused()
+            .and_then(|t| self.mirror.term(t))
             .is_some_and(|v| v.grid.rows() > 0);
         if ready {
             for a in std::mem::take(&mut self.debug_actions) {

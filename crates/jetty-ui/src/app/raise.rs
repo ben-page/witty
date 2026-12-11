@@ -712,7 +712,7 @@ mod tests {
         use super::super::test_support::{split, term};
         let mut app = ClientApp::for_test();
         app.show(split(jetty_protocol::SplitDir::Right, term(1), term(2)));
-        app.focused = Some(term(1));
+        app.mirror.focus(term(1));
         app
     }
 
@@ -868,7 +868,7 @@ mod tests {
             let mut v = TerminalView::default();
             v.id = TerminalId::from(1);
             v.status = s;
-            app.statuses.terminals.insert(v.id, v);
+            app.mirror.insert_status(v);
         };
         let marks = |sent: Vec<ClientMsg>| -> Vec<ClientMsg> {
             sent.into_iter()

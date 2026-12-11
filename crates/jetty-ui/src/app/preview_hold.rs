@@ -73,12 +73,12 @@ impl ClientApp {
     /// workspace with no pane on screen by sending its last size now (the
     /// tracker keeps it, as sent); anything else is forgotten.
     fn restore_size(&mut self, term: TerminalId) {
-        let on_screen = self.geom.panes.iter().any(|(t, _, _)| *t == term);
-        match self.resizes.last(term) {
+        let on_screen = self.mirror.pane(term).is_some();
+        match self.mirror.last_resize(term) {
             Some((cols, rows)) if !on_screen && self.in_workspace(term) => {
                 self.send(ClientMsg::Resize { term, cols, rows });
             }
-            _ => self.resizes.forget(term),
+            _ => self.mirror.forget_resize(term),
         }
         self.ctx.request_repaint();
     }

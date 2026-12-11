@@ -420,7 +420,7 @@ impl ClientApp {
         self.tab_style = new.tabs.style;
         self.tab_position = new.tabs.position;
         if new.activity_panel != self.settings.activity_panel {
-            self.geom.valid = false;
+            self.mirror.invalidate_layout();
         }
         let colors = self.render_changes.colors;
         self.settings = new;

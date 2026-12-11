@@ -1,0 +1,53 @@
+//! Workspace views and terminal screens for tests, built without a window:
+//! [`crate::mirror`]'s tests and the window's (`app::test_support`
+//! re-exports them) use the same ones.
+
+use jetty_protocol::{
+    LayoutNode, Pos, ScratchView, ScreenView, SplitDir, TabView, TerminalId, WorkspaceView,
+};
+
+use crate::term_view::TermView;
+
+/// Terminal `n`.
+pub(crate) fn term(n: u64) -> TerminalId {
+    TerminalId::from(n)
+}
+
+/// A workspace with one tab: `a` and `b` split half and half, `b` to the
+/// right of `a` (`SplitDir::Right`) or below it (`SplitDir::Down`).
+pub(crate) fn split(dir: SplitDir, a: TerminalId, b: TerminalId) -> WorkspaceView {
+    let mut tab = TabView::default();
+    tab.layout.nodes = [
+        LayoutNode::Split { dir, ratio: 0.5 },
+        LayoutNode::Leaf(a),
+        LayoutNode::Leaf(b),
+    ]
+    .into();
+    tab.focused = a;
+    let mut ws = WorkspaceView::default();
+    ws.tabs.try_push(tab).expect("within the cap");
+    ws
+}
+
+/// `ws` with `term` as its shown scratch terminal.
+pub(crate) fn with_scratch(mut ws: WorkspaceView, term: TerminalId) -> WorkspaceView {
+    let mut s = ScratchView::default();
+    s.term = term;
+    s.shown = true;
+    ws.scratch = Some(s);
+    ws
+}
+
+/// A primary-screen terminal of `cols` × `rows` with `history` lines of
+/// scrollback, scrolled back `offset` lines, no mouse reporting. Its rows
+/// start at lines 0, 1, 2, … so a press anywhere maps to a position.
+pub(crate) fn term_view(cols: u16, rows: u16, history: u32, offset: u32) -> TermView {
+    let mut v = TermView::default();
+    v.grid.resize(cols, rows);
+    v.history = history;
+    v.viewport_offset = offset;
+    v.row_starts = (0..u64::from(rows))
+        .map(|line| Pos::new(ScreenView::Primary, line, 0))
+        .collect();
+    v
+}

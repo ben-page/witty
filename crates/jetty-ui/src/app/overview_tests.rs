@@ -58,7 +58,7 @@ pub(super) fn jetty_view(app: &ClientApp) -> OverviewView {
     ]
     .into();
     let mut ws = OverviewWorkspace::default();
-    ws.id = app.ws.as_ref().expect("a workspace").id;
+    ws.id = app.mirror.workspace().expect("a workspace").id;
     ws.name = jetty_protocol::WireName::cut("jetty");
     ws.window = Some(WindowId::from(1));
     ws.tabs = [tab].into();

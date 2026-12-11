@@ -14,21 +14,17 @@ use std::time::Instant;
 
 use crossbeam_channel::Receiver;
 use jetty_protocol::{
-    AttachTo, ClientEnv, ClientMsg, LaunchSpec, LayoutNode, PosRange, ServerMsg, TerminalId,
-    WorkspaceView,
+    AttachTo, ClientEnv, ClientMsg, LaunchSpec, PosRange, ServerMsg, TerminalId, WorkspaceView,
 };
 use jetty_render::ViewKey;
 
-use super::commands::shows_in_tab;
 use super::scratch::selection_survives_scratch;
-use super::{ActivityState, ClientApp, CopyTarget, DEFAULT_HZ, Link, StatusState};
+use super::{ClientApp, CopyTarget, DEFAULT_HZ, Link};
 use crate::conn::{Connect, ConnectRequest, Connection, STOP_GRACE, UiError};
 use crate::consent::OpenDialog;
 use crate::focus_report::FocusState;
 use crate::latency::FrameStamps;
 use crate::overview::overlay::{OverviewState, UpdateRoute};
-use crate::scratch::scratch_focus_after;
-use crate::status::seen_to_send;
 
 impl ClientApp {
     /// Picks up a finished background connect.
@@ -122,17 +118,10 @@ impl ClientApp {
     /// state.
     pub(super) fn reset(&mut self, rx: Receiver<Result<Connection, UiError>>) {
         self.link = Link::Connecting(rx);
-        self.ws = None;
-        self.active_layout = None;
-        self.focused = None;
-        self.removed
-            .extend(self.terms.drain().map(|(t, _)| ViewKey::Terminal(t)));
-        self.closed.clear();
-        self.busy.clear();
-        self.statuses = StatusState::default();
-        self.activity = ActivityState::default();
-        self.geom.valid = false;
-        self.resizes.clear();
+        // The model, the layout and every per-terminal map, in one: the
+        // needs-you count is 0 until the new server says.
+        self.removed.extend(self.mirror.reset());
+        self.activity_galleys = super::activity_view::LayoutCache::default();
         // The server ended the hold with the old connection.
         self.preview_hold = None;
         self.seqs.clear();
@@ -144,7 +133,6 @@ impl ClientApp {
         self.sep_drag = None;
         self.scratch.edge_drag = None;
         self.scratch.focus = false;
-        self.ratios.clear();
         // A settings dialog puts the window back; no consent answer.
         self.drop_dialog_on_reconnect();
         self.search.close();
@@ -162,8 +150,8 @@ impl ClientApp {
         self.raise.reset();
         // Every restart attaches by default: the window gets a workspace.
         self.empty = super::empty_window::EmptyWindow::new(&AttachTo::Default);
-        // The new connection never subscribed.
-        self.stopped_previews.clear();
+        // The new connection never subscribed (the mirror's stopped previews
+        // went with it).
         if let Some(ov) = self.overview.take() {
             // The window keeps the options for its life.
             self.overview_list = ov.list_options();
@@ -203,7 +191,7 @@ impl ClientApp {
                 }
                 self.search_updated(&u);
                 self.drop_redrawn_link(&u);
-                let view = self.terms.entry(u.term).or_default();
+                let view = self.mirror.term_or_new(u.term);
                 if self
                     .selection
                     .as_ref()
@@ -249,13 +237,13 @@ impl ClientApp {
                 matches,
             } => self.search_matches(term, request, &matches),
             ServerMsg::ClosedSessions(list) => {
-                self.closed = list.into_vec();
+                self.mirror.set_closed(list.into_vec());
                 if let Some(ov) = &mut self.overview {
                     ov.invalidate();
                 }
             }
             ServerMsg::ForegroundBusy { term, busy } => {
-                self.busy.insert(term, busy);
+                self.mirror.set_busy(term, busy);
             }
             ServerMsg::Notice { text } => self.show_notice(text),
             ServerMsg::OpenWindow { workspace } => self.queue_window(workspace),
@@ -270,7 +258,7 @@ impl ClientApp {
             ServerMsg::ConsentRequest(v) => self.consent_request(v),
             ServerMsg::Overview(view) => self.overview_view(view),
             ServerMsg::NeedsYou { count } => {
-                self.needs_you = count;
+                self.mirror.set_needs_you(count);
                 self.ctx.request_repaint();
             }
             msg @ (ServerMsg::Raise { .. }
@@ -292,7 +280,7 @@ impl ClientApp {
     /// `u` (not applied yet) redraws a row it covers or scrolls its terminal: the underline never
     /// sits on text that is no longer the link.
     fn drop_redrawn_link(&mut self, u: &jetty_protocol::TermUpdate) {
-        if let Some(v) = self.terms.get(&u.term) {
+        if let Some(v) = self.mirror.term(u.term) {
             let dims = (v.grid.cols(), v.grid.rows());
             self.links.update(u, v.viewport_offset, dims);
         }
@@ -313,8 +301,8 @@ impl ClientApp {
         match range {
             Some(range) => {
                 let range = self
-                    .terms
-                    .get(&term)
+                    .mirror
+                    .term(term)
                     .map_or(range, |v| v.trim_word_end(range, sel.anchor));
                 sel.apply_span(range);
             }
@@ -344,64 +332,41 @@ impl ClientApp {
         }
     }
 
-    /// Takes a new workspace view: applies the window's ratio overrides,
-    /// forgets terminals that are gone (a hidden scratch terminal is kept,
-    /// but not its selection),
-    /// follows the server's focus, and gives the scratch terminal the
-    /// keyboard when it turns shown.
-    fn set_workspace(&mut self, mut ws: WorkspaceView) {
-        self.ratios.reconcile(ws.tabs.iter().map(|t| &t.layout));
-        for tab in &mut ws.tabs {
-            self.ratios.apply(&mut tab.layout);
-        }
-        let live = |t: TerminalId| {
-            ws.scratch.as_ref().is_some_and(|s| s.term == t) || shows_in_tab(&ws, t)
-        };
-        let gone: Vec<TerminalId> = self.terms.keys().copied().filter(|t| !live(*t)).collect();
-        for t in gone {
-            self.terms.remove(&t);
-            self.removed.push(ViewKey::Terminal(t));
-        }
-        if self.links.hover().is_some_and(|h| !live(h.term)) {
+    /// Takes a new workspace view into the mirror ([`Mirror::set_workspace`]),
+    /// then acts on what it changed: the renderer state of the terminals gone
+    /// is queued for removal, the link under the pointer and the toasts of a
+    /// terminal no longer in the workspace go, a selection (and its drag)
+    /// that no tab and no shown scratch terminal holds ends (a hidden scratch
+    /// terminal is kept, but not its selection), the scratch terminal takes
+    /// the keyboard when it turns shown, and the switcher and the Overview
+    /// follow.
+    ///
+    /// [`Mirror::set_workspace`]: crate::mirror::Mirror::set_workspace
+    pub(super) fn set_workspace(&mut self, ws: WorkspaceView) {
+        let change = self.mirror.set_workspace(ws, &self.settings.colors.palette);
+        self.removed
+            .extend(change.gone.iter().map(|&t| ViewKey::Terminal(t)));
+        let mirror = &self.mirror;
+        if self
+            .links
+            .hover()
+            .is_some_and(|h| !mirror.in_workspace(h.term))
+        {
             self.links.drop_hover();
         }
-        self.busy.retain(|t, _| live(*t));
-        self.statuses.terminals = ws
-            .terminals
-            .iter()
-            .filter(|v| live(v.id))
-            .map(|v| (v.id, v.clone()))
-            .collect();
-        self.statuses.seen_sent.retain(|t, _| live(*t));
-        self.activity.panels.retain(|t, _| live(*t));
-        self.activity.open.retain(live);
-        self.resizes.retain(live);
-        self.toasts.retain_terminals(live);
-        if self
-            .selection
-            .as_ref()
-            .is_some_and(|s| !selection_survives_scratch(s.term, &ws))
+        self.toasts.retain_terminals(|t| mirror.in_workspace(t));
+        if let Some(ws) = mirror.workspace()
+            && self
+                .selection
+                .as_ref()
+                .is_some_and(|s| !selection_survives_scratch(s.term, ws))
         {
             self.selection = None;
             self.sel_drag = None;
         }
-        let prev = self.ws.as_ref().and_then(|w| w.scratch.as_ref());
-        self.scratch.focus = scratch_focus_after(prev, ws.scratch.as_ref(), self.scratch.focus);
-        let active = usize::try_from(ws.active_tab).unwrap_or(usize::MAX);
-        let tab = ws.tabs.get(active);
-        self.focused = tab.map(|t| t.focused);
-        self.active_layout = tab.and_then(|t| match jetty_core::Layout::try_from(&t.layout) {
-            Ok(l) => Some(l),
-            Err(e) => {
-                tracing::warn!(error = %e, "server sent an invalid layout");
-                None
-            }
-        });
-        let prev_id = self.ws.as_ref().map(|w| w.id);
-        self.ws = Some(ws);
-        self.refresh_tab_decos();
-        self.geom.valid = false;
-        if prev_id != self.ws.as_ref().map(|w| w.id) {
+        self.scratch.focus =
+            mirror.shown_scratch().is_some() && (self.scratch.focus || change.scratch_shown);
+        if change.workspace_changed {
             self.refresh_switcher();
         }
         self.overview_workspace_changed();
@@ -410,15 +375,14 @@ impl ClientApp {
     }
 
     /// Recomputes the tab decorations from the workspace view and the colour
-    /// scheme. Runs when either arrives, never per frame.
+    /// scheme (the scheme changed).
     pub(super) fn refresh_tab_decos(&mut self) {
-        if let Some(ws) = &self.ws {
-            crate::context::tab_decos(ws, &self.settings.colors.palette, &mut self.tab_decos);
-        }
+        self.mirror.refresh_tab_decos(&self.settings.colors.palette);
     }
 
-    /// Marks the terminals in view seen (see [`seen_to_send`]): the active
-    /// tab's and the shown scratch terminal, while the window has focus.
+    /// Marks the terminals in view seen (see [`crate::status::seen_to_send`]):
+    /// the active tab's and the shown scratch terminal, while the window has
+    /// focus.
     pub(super) fn send_seen(&mut self, ctx: &egui::Context) {
         let focused = super::window_has_focus(ctx);
         if self.overview.is_some() {
@@ -426,41 +390,9 @@ impl ClientApp {
             self.overview_seen(focused);
             return;
         }
-        let Some(ws) = &self.ws else { return };
-        self.statuses.visible.clear();
-        if let Some(tab) = usize::try_from(ws.active_tab)
-            .ok()
-            .and_then(|i| ws.tabs.get(i))
-        {
-            self.statuses
-                .visible
-                .extend(tab.layout.nodes.iter().filter_map(|n| match n {
-                    LayoutNode::Leaf(t) => Some(*t),
-                    LayoutNode::Split { .. } => None,
-                }));
-        }
-        if let Some(s) = self.shown_scratch() {
-            self.statuses.visible.push(s.term);
-        }
-        for msg in seen_to_send(
-            focused,
-            &self.statuses.visible,
-            &self.statuses.terminals,
-            &mut self.statuses.seen_sent,
-        ) {
+        for msg in self.mirror.seen_to_send(focused) {
             self.send(msg);
         }
-    }
-
-    /// Re-derives the active layout after a local ratio change.
-    pub(super) fn refresh_active_layout(&mut self) {
-        let Some(ws) = &self.ws else { return };
-        let active = usize::try_from(ws.active_tab).unwrap_or(usize::MAX);
-        self.active_layout = ws
-            .tabs
-            .get(active)
-            .and_then(|t| jetty_core::Layout::try_from(&t.layout).ok());
-        self.geom.valid = false;
     }
 
     /// Sends `Pace` when the display's refresh rate is first known or changes.

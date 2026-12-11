@@ -142,7 +142,7 @@ fn paste_checks_again_on_confirm() {
     );
     let preview = paste_dialog(&app).map(|d| d.4.to_owned());
     // The agent CLI exits and a shell without bracketed paste takes the terminal over.
-    if let Some(v) = app.terms.get_mut(&term(1)) {
+    if let Some(v) = app.mirror.term_mut(term(1)) {
         v.modes.bracketed_paste = false;
     }
     click_button(&mut app, "Paste");
@@ -285,7 +285,7 @@ fn paste_raw_command_requests_the_clipboard_and_pastes_raw() {
 #[test]
 fn paste_raw_command_with_the_search_bar_open_fills_the_query() {
     let mut app = app();
-    app.focused = Some(term(1));
+    app.mirror.focus(term(1));
     app.key_frame(Vec::new());
     app.open_search(term(1));
     assert!(app.search.bar().is_some());

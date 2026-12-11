@@ -14,12 +14,14 @@ impl ClientApp {
     /// Enters Resize mode on the active tab, or leaves it. It needs a focused
     /// pane, and not the scratch terminal holding the keyboard.
     pub(super) fn toggle_resize_mode(&mut self) {
-        let next =
-            if self.resize_mode.is_none() && self.focused.is_some() && !self.scratch_has_keys() {
-                self.active_tab_id()
-            } else {
-                None
-            };
+        let next = if self.resize_mode.is_none()
+            && self.mirror.focused().is_some()
+            && !self.scratch_has_keys()
+        {
+            self.active_tab_id()
+        } else {
+            None
+        };
         if next.is_some() {
             // One mode at a time.
             self.end_modes();
@@ -37,7 +39,7 @@ impl ClientApp {
         id: &'static str,
         add_contents: impl FnOnce(&mut Ui),
     ) {
-        let Some((_, _, outer)) = self.geom.panes.iter().find(|(t, _, _)| *t == term) else {
+        let Some(outer) = self.mirror.pane(term).map(|p| p.outer) else {
             return;
         };
         egui::Area::new(Id::unique(id))

@@ -278,6 +278,43 @@ impl RatioOverrides {
     }
 }
 
+/// Columns a terminal keeps beside its activity panel; a narrower pane shows
+/// none.
+pub(crate) const MIN_GRID_COLS: f32 = 20.0;
+
+/// The least width, in points, a pane keeps for its terminal beside a
+/// panel: [`MIN_GRID_COLS`] cells of `cell_w_px` physical pixels at `ppp`
+/// pixels per point, plus the pane padding on both sides, the scrollbar
+/// lane and one physical pixel that snapping the grid rect to pixels may
+/// take.
+pub(crate) fn min_grid_width(cell_w_px: f32, ppp: f32) -> f32 {
+    (MIN_GRID_COLS * cell_w_px + 1.0) / ppp + 2.0 * PANE_PAD + SCROLL_LANE
+}
+
+/// The grid rect of a pane whose whole rect is `outer`: inset by the pane
+/// padding and snapped to physical pixels.
+pub(crate) fn grid_rect(outer: egui::Rect, ppp: f32) -> egui::Rect {
+    inset_grid(outer, ppp, PANE_PAD)
+}
+
+/// The grid rect of a terminal pane: like [`grid_rect`], with the scrollbar
+/// lane added to the right padding.
+pub(crate) fn pane_grid_rect(outer: egui::Rect, ppp: f32) -> egui::Rect {
+    inset_grid(outer, ppp, PANE_PAD + SCROLL_LANE)
+}
+
+/// `outer` inset by `pad` on every side but the right, which takes `right`,
+/// snapped to physical pixels.
+fn inset_grid(outer: egui::Rect, ppp: f32, right: f32) -> egui::Rect {
+    let snap = |v: f32| (v * ppp).round() / ppp;
+    let min = egui::pos2(snap(outer.min.x + PANE_PAD), snap(outer.min.y + PANE_PAD));
+    let max = egui::pos2(
+        snap(outer.max.x - right).max(min.x),
+        snap(outer.max.y - PANE_PAD).max(min.y),
+    );
+    egui::Rect::from_min_max(min, max)
+}
+
 /// Splits `pane` into its terminal's rect and an activity panel `width`
 /// wide on `side`. No panel (the whole pane for the terminal) when the
 /// terminal would be left narrower than `min_grid`, so a narrow pane never

@@ -80,14 +80,14 @@ impl ClientApp {
     /// Whether the workspace view held has `tab`: a tab command naming a
     /// tab that is gone does nothing.
     pub(super) fn has_tab(&self, tab: TabId) -> bool {
-        self.ws
-            .as_ref()
+        self.mirror
+            .workspace()
             .is_some_and(|ws| tab_index(&ws.tabs, tab).is_some())
     }
 
     /// Moves `tab` into a new window, or says why it cannot be.
     pub(super) fn move_tab_to_new_window(&mut self, tab: TabId) {
-        match self.ws.as_ref().map(|ws| move_tab_outcome(ws, tab)) {
+        match self.mirror.workspace().map(|ws| move_tab_outcome(ws, tab)) {
             Some(MoveTabOutcome::Move(tab)) => {
                 self.send(ClientMsg::MoveTabToNewWindow { tab });
             }
@@ -127,7 +127,7 @@ impl ClientApp {
     /// Recomputes the switcher entries from the list and this window's
     /// workspace (when either changes, never per frame).
     pub(super) fn refresh_switcher(&mut self) {
-        let current = self.ws.as_ref().map(|w| w.id);
+        let current = self.mirror.workspace().map(|w| w.id);
         self.workspaces.switcher = switcher_entries(&self.workspaces.list, current);
     }
 
@@ -202,7 +202,7 @@ impl ClientApp {
 
     /// Asks before ending this window's workspace (`id` must be it).
     fn ask_end_workspace(&mut self, id: WorkspaceId) {
-        let Some(ws) = self.ws.as_ref().filter(|w| w.id == id) else {
+        let Some(ws) = self.mirror.workspace().filter(|w| w.id == id) else {
             return;
         };
         let d = Dialog::Confirm {
@@ -228,7 +228,7 @@ impl ClientApp {
                 });
             }
             WorkspaceCommand::Rename => {
-                if let Some(ws) = &self.ws {
+                if let Some(ws) = self.mirror.workspace() {
                     let d = Dialog::RenameWorkspace {
                         workspace: ws.id,
                         current: ws.name.to_string(),
@@ -243,7 +243,7 @@ impl ClientApp {
                 self.carry_out(outcome);
             }
             WorkspaceCommand::MoveTab(tab, choice) => {
-                match self.ws.as_ref().map(|ws| move_tab_outcome(ws, tab)) {
+                match self.mirror.workspace().map(|ws| move_tab_outcome(ws, tab)) {
                     Some(MoveTabOutcome::Move(tab)) => self.send(ClientMsg::MoveTabToWorkspace {
                         tab,
                         to: target(choice),
@@ -252,7 +252,7 @@ impl ClientApp {
                     Some(MoveTabOutcome::Nothing) | None => {}
                 }
             }
-            WorkspaceCommand::MovePane(term, choice) => match &self.ws {
+            WorkspaceCommand::MovePane(term, choice) => match self.mirror.workspace() {
                 Some(ws) if only_terminal(&ws.tabs, term) => self.show_notice(ONLY_ONE_TAB),
                 Some(_) => self.send(ClientMsg::MoveTerminalToWorkspace {
                     term,
@@ -275,7 +275,7 @@ impl ClientApp {
         }
         let mode = self.settings.workspaces.window_mode;
         match self.profiles.default_launch(&self.settings) {
-            Ok(launch) => self.carry_out(new_workspace(mode, self.focused, launch, name)),
+            Ok(launch) => self.carry_out(new_workspace(mode, self.mirror.focused(), launch, name)),
             Err(e) => self.show_notice(super::not_launched(&e)),
         }
     }

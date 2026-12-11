@@ -95,9 +95,9 @@ impl ClientApp {
         }
         let busy = |t| self.is_busy(t);
         let Some(d) = self
-            .ws
-            .as_ref()
-            .and_then(|ws| held_dialog(ws, self.focused, &self.held_asked, &busy))
+            .mirror
+            .workspace()
+            .and_then(|ws| held_dialog(ws, self.mirror.focused(), &self.held_asked, &busy))
         else {
             return;
         };
@@ -949,10 +949,10 @@ mod tests {
             );
             // Don't Run is asked once in this window, even while the view still shows it held. After Run, a view
             // that still holds it (a program started meanwhile) asks again once the terminal is idle.
-            app.busy.insert(term(1), run);
+            app.mirror.set_busy(term(1), run);
             app.show_dialog(AREA, 2, Vec::new());
             assert!(!app.dialog.is_open(), "{label}");
-            app.busy.insert(term(1), false);
+            app.mirror.set_busy(term(1), false);
             app.show_dialog(AREA, 2, Vec::new());
             assert_eq!(app.dialog.is_open(), run, "{label}");
         }
@@ -1746,7 +1746,7 @@ mod tests {
         let mut app = ClientApp::for_test();
         app.show(split(jetty_protocol::SplitDir::Right, term(1), term(2)));
         app.add_term(term(1), super::super::test_support::term_view(80, 24, 0, 0));
-        app.focused = Some(term(1));
+        app.mirror.focus(term(1));
         frame(&mut app, T0 - 0.2, Vec::new());
         // The control: with no dialog, a typed key reaches terminal 1.
         frame(&mut app, T0 - 0.1, typed("a"));
@@ -1899,7 +1899,7 @@ mod tests {
         let asked = |mode: WindowMode| {
             let mut app = with_workspace();
             app.settings.workspaces.window_mode = mode;
-            app.focused = Some(super::super::test_support::term(1));
+            app.mirror.focus(super::super::test_support::term(1));
             app.run(Command::NewWorkspace);
             assert!(
                 matches!(app.dialog.as_ref(), Some(Dialog::NewWorkspace { .. })),
@@ -2036,8 +2036,8 @@ mod tests {
         let mut ws = split(jetty_protocol::SplitDir::Right, term(1), term(2));
         ws.id = jetty_protocol::WorkspaceId::from(5);
         app.show(ws);
-        app.busy.insert(term(2), true);
-        app.closed = vec![closed(4, Some("make"))];
+        app.mirror.set_busy(term(2), true);
+        app.mirror.set_closed(vec![closed(4, Some("make"))]);
         app
     }
 
@@ -2356,8 +2356,8 @@ mod tests {
     fn a_row_resolves_when_it_is_picked() {
         // The palette opens over a split tab, the keyboard on terminal 1.
         let mut app = with_workspace();
-        app.focused = Some(term(1));
-        app.busy.clear();
+        app.mirror.focus(term(1));
+        app.mirror.clear_busy();
         app.run(crate::command::Command::OpenPalette);
         // Terminal 1 exits while it is open: the tab holds terminal 2 only.
         let mut tab = jetty_protocol::TabView::default();
@@ -2398,7 +2398,7 @@ mod tests {
         other.focused = term(3);
         ws.tabs.try_push(other).expect("within the cap");
         app.show(ws);
-        app.focused = Some(term(1));
+        app.mirror.focus(term(1));
         let entry = |n: u64, name: &str, here: bool| SwitcherEntry {
             id: WorkspaceId::from(n),
             name: name.to_owned(),

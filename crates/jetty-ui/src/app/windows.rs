@@ -747,7 +747,7 @@ mod tests {
         let t = TerminalId::from(1);
         let mut app = app_in(WindowMode::Single);
         app.show(split(SplitDir::Right, t, TerminalId::from(2)));
-        app.focused = Some(t);
+        app.mirror.focus(t);
         // New Window's shortcut acts as New Workspace.
         app.run_action(Action::NewWindow);
         let launch = app

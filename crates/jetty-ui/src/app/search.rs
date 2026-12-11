@@ -54,7 +54,7 @@ impl ClientApp {
         };
         let input = BarInput {
             bindings: &self.bindings,
-            edges: edges_of(self.terms.get(&bar.term)),
+            edges: edges_of(self.mirror.term(bar.term)),
         };
         let outcome = bar.key(ev, &input);
         self.pending_paste = pending_paste_after(ev, self.pending_paste);
@@ -80,7 +80,7 @@ impl ClientApp {
     /// Takes the answer to a search (and sends the wrap or the reveal it
     /// asks for).
     pub(super) fn search_result(&mut self, term: TerminalId, request: u32, outcome: SearchOutcome) {
-        let edges = edges_of(self.terms.get(&term));
+        let edges = edges_of(self.mirror.term(term));
         let Some(bar) = self.search.bar_mut().filter(|b| b.term == term) else {
             return;
         };
@@ -95,7 +95,7 @@ impl ClientApp {
         let Some(bar) = self.search.bar_mut().filter(|b| b.term == u.term) else {
             return;
         };
-        if let Some(view) = self.terms.get_mut(&u.term) {
+        if let Some(view) = self.mirror.term_mut(u.term) {
             bar_updated(bar, view, u);
         }
     }
@@ -111,19 +111,19 @@ impl ClientApp {
     /// matches in its terminal's grid (clearing them elsewhere).
     pub(super) fn update_search_highlights(&mut self) {
         let msg = self.search.bar_mut().and_then(|bar| {
-            let v = self.terms.get(&bar.term)?;
+            let v = self.mirror.term(bar.term)?;
             bar.visible_request(&v.row_starts, v.grid.cols())
         });
         if let Some(msg) = msg {
             self.send(msg);
         }
         let bar = self.search.bar();
-        for (t, v) in &mut self.terms {
+        for (t, v) in self.mirror.terms_mut() {
             let g = &mut v.grid;
             let cols = g.cols();
             let current = &mut g.search_current;
             map_highlights(
-                bar.filter(|b| b.term == *t),
+                bar.filter(|b| b.term == t),
                 &v.row_starts,
                 cols,
                 current,

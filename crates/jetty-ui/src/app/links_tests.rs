@@ -110,7 +110,12 @@ fn answer(app: &mut ClientApp, request: u32, link: Option<LinkView>) {
 /// Terminal 1's link as its grid will draw it, after the frame's sync.
 fn grid_link(app: &mut ClientApp) -> Option<(Vec<SelRange>, LinkLook)> {
     app.sync_link_view();
-    app.terms[&term(1)].grid.link.clone()
+    app.mirror
+        .term(term(1))
+        .expect("a screen")
+        .grid
+        .link
+        .clone()
 }
 
 /// The pointer at terminal 1's cell (`col`, `row`), hovering a URL over row `row`, columns
@@ -124,7 +129,7 @@ fn hovering_url(app: &mut ClientApp, col: u16, row: u16, c0: u16, c1: u16) {
 
 /// An update of terminal 1 at its size and positions, changing `rows`, scrolled back `offset`.
 fn update(app: &ClientApp, rows: &[u16], offset: u32) -> ServerMsg {
-    let v = &app.terms[&term(1)];
+    let v = &app.mirror.term(term(1)).expect("a screen");
     let mut u = TermUpdate::default();
     u.term = term(1);
     u.cols = v.grid.cols();
@@ -362,7 +367,11 @@ fn a_selection_drag_or_leaving_the_pane_drops_the_hover() {
 #[test]
 fn hovering_leaves_mouse_reports_as_they_were() {
     let mut app = app();
-    app.terms.get_mut(&term(1)).expect("terminal 1").modes.mouse = MouseMode::Motion;
+    app.mirror
+        .term_mut(term(1))
+        .expect("terminal 1")
+        .modes
+        .mouse = MouseMode::Motion;
     app.move_to(at(&app, 3, 2));
     let sent = app.take_sent();
     let moves: Vec<_> = sent
@@ -715,9 +724,14 @@ fn a_dialog_drops_the_hover() {
 fn a_hover_on_a_terminal_no_longer_drawn_is_dropped() {
     let mut app = app();
     hovering_url(&mut app, 3, 2, 2, 10);
+    // Another tab of the workspace is shown: terminal 1 stays in it, undrawn.
     let mut other = one_pane();
-    other.tabs[0].layout.nodes = [LayoutNode::Leaf(term(2))].into();
-    other.tabs[0].focused = term(2);
+    let mut tab = other.tabs[0].clone();
+    tab.id = jetty_protocol::TabId::from(1);
+    tab.layout.nodes = [LayoutNode::Leaf(term(2))].into();
+    tab.focused = term(2);
+    other.tabs.try_push(tab).expect("within the cap");
+    other.active_tab = 1;
     app.add_term(term(2), term_view(80, 24, 10, 0));
     app.show(other);
     assert_eq!(grid_link(&mut app), None);
@@ -989,7 +1003,11 @@ fn ctrl_click_on_other_or_refused_does_nothing() {
         LinkTargetView::RefusedHost(jetty_protocol::WireText::cut("box")),
     ] {
         let (mut app, _, desktop) = app_with(&[("/bin/x", Some(other.clone()))]);
-        app.terms.get_mut(&term(1)).expect("terminal 1").modes.mouse = MouseMode::Click;
+        app.mirror
+            .term_mut(term(1))
+            .expect("terminal 1")
+            .modes
+            .mouse = MouseMode::Click;
         hovering(&mut app, target.clone());
         app.take_sent();
         ctrl_click(&mut app, 5, 2);
@@ -1004,7 +1022,11 @@ fn ctrl_click_on_other_or_refused_does_nothing() {
 #[test]
 fn ctrl_click_on_a_link_is_not_reported() {
     let (mut app, _, desktop) = app_with(&[]);
-    app.terms.get_mut(&term(1)).expect("terminal 1").modes.mouse = MouseMode::Drag;
+    app.mirror
+        .term_mut(term(1))
+        .expect("terminal 1")
+        .modes
+        .mouse = MouseMode::Drag;
     hovering(
         &mut app,
         LinkTargetView::Url(jetty_protocol::WireText::cut("https://a.example/x")),
@@ -1040,7 +1062,11 @@ fn ctrl_click_on_a_link_is_not_reported() {
 #[test]
 fn ctrl_click_off_a_link_is_reported() {
     let (mut app, _, desktop) = app_with(&[]);
-    app.terms.get_mut(&term(1)).expect("terminal 1").modes.mouse = MouseMode::Drag;
+    app.mirror
+        .term_mut(term(1))
+        .expect("terminal 1")
+        .modes
+        .mouse = MouseMode::Drag;
     hovering(
         &mut app,
         LinkTargetView::Url(jetty_protocol::WireText::cut("https://a.example/x")),
@@ -1066,7 +1092,11 @@ fn ctrl_click_off_a_link_is_reported() {
 fn shift_click_is_unchanged() {
     for mods in [Modifiers::SHIFT, Modifiers::SHIFT | Modifiers::CTRL] {
         let (mut app, _, desktop) = app_with(&[]);
-        app.terms.get_mut(&term(1)).expect("terminal 1").modes.mouse = MouseMode::Drag;
+        app.mirror
+            .term_mut(term(1))
+            .expect("terminal 1")
+            .modes
+            .mouse = MouseMode::Drag;
         hovering(
             &mut app,
             LinkTargetView::Url(jetty_protocol::WireText::cut("https://a.example/x")),
@@ -1344,7 +1374,11 @@ fn an_editor_still_opens_a_script() {
 #[test]
 fn focus_lost_after_a_consumed_press_forgets_it() {
     let (mut app, _, _) = app_with(&[]);
-    app.terms.get_mut(&term(1)).expect("terminal 1").modes.mouse = MouseMode::Click;
+    app.mirror
+        .term_mut(term(1))
+        .expect("terminal 1")
+        .modes
+        .mouse = MouseMode::Click;
     hovering(
         &mut app,
         LinkTargetView::Url(jetty_protocol::WireText::cut("https://a.example/x")),
@@ -1427,7 +1461,7 @@ fn a_tab_for_a_terminal_closed_meanwhile_is_not_launched() {
     other.tabs[0].focused = term(2);
     app.inbox.push(ServerMsg::Workspace(other));
     app.drain();
-    assert!(!app.terms.contains_key(&term(1)), "terminal 1 is gone");
+    assert!(app.mirror.term(term(1)).is_none(), "terminal 1 is gone");
     app.take_sent();
     app.flush_worker();
     assert_eq!(

@@ -15,12 +15,12 @@ use jetty_core::grid_dims;
 use jetty_protocol::{ClientMsg, MouseMode};
 use jetty_render::{PaneFocus, RenderResources, TermCallback, ViewKey};
 
-use super::activity_view::min_grid_width;
 use super::banner::BannerAction;
 use super::{ClientApp, Confirmed, Dialog};
 use crate::command::Command;
 use crate::menus::{MenuPick, OverviewButton, menu_bar, pane_menu, scratch_menu};
-use crate::panes::{GRAB, PANE_PAD, SCROLL_LANE, panel_split, separators};
+use crate::mirror::{LayoutInput, PaneRect};
+use crate::panes::{GRAB, SCROLL_LANE};
 use crate::scrollbar::THUMB_W;
 use crate::tabs::{TabBarModel, tab_bar};
 use crate::term_view::{grid_fit_delta, sel_range};
@@ -87,7 +87,7 @@ impl ClientApp {
             .show(ui, |ui| {
                 let cx = self.window_facts();
                 let overview = OverviewButton {
-                    count: self.needs_you,
+                    count: self.mirror.needs_you(),
                     open: self.overview.is_some(),
                     shown: cx.has_workspace,
                 };
@@ -158,7 +158,10 @@ impl ClientApp {
     /// Titles the window after the shown workspace (`"<name> | Jetty"`),
     /// sending the title only when the name changes.
     pub(super) fn sync_title(&mut self) {
-        if let Some(title) = self.title.update(self.ws.as_ref().map(|w| w.name.as_str())) {
+        if let Some(title) = self
+            .title
+            .update(self.mirror.workspace().map(|w| w.name.as_str()))
+        {
             self.ctx
                 .send_viewport_cmd(egui::ViewportCommand::Title(title));
         }
@@ -195,7 +198,7 @@ impl ClientApp {
         cache: &mut crate::tabs::TabBarCache,
         tab_rects: &mut Vec<egui::Rect>,
     ) -> Option<Command> {
-        let ws = self.ws.as_ref()?;
+        let ws = self.mirror.workspace()?;
         let entries = self.workspaces.switcher.as_slice();
         let switcher = self.settings.workspaces.window_mode.switches();
         let tab_facts = |tab| self.window_facts_for_tab(tab);
@@ -205,7 +208,7 @@ impl ClientApp {
         let max_height = ui.ctx().content_rect().height() / 3.0 - frame.total_margin().sum().y;
         let model = TabBarModel {
             tabs: &ws.tabs,
-            decos: &self.tab_decos,
+            decos: self.mirror.tab_decos(),
             active: usize::try_from(ws.active_tab).unwrap_or(usize::MAX),
             style: self.tab_style,
             max_height,
@@ -213,7 +216,7 @@ impl ClientApp {
             shortcuts: &self.new_shortcuts,
             facts: self.window_facts(),
             tab_facts: &tab_facts,
-            terminals: &self.statuses.terminals,
+            terminals: self.mirror.statuses(),
             colors: &self.chrome,
         };
         let panel = match self.tab_position {
@@ -265,7 +268,7 @@ impl ClientApp {
             return;
         };
         self.apply_render_changes(rs);
-        if !self.geom.valid || self.geom.area != area {
+        if self.mirror.needs_layout(area) {
             self.layout_geometry(area);
         }
         self.fit_grid();
@@ -296,21 +299,22 @@ impl ClientApp {
             let Some(res) = renderer.callback_resources.get_mut::<RenderResources>() else {
                 return;
             };
+            // A screen's scrollbar fade went with it from the mirror.
             for key in self.removed.drain(..) {
                 res.remove(key);
-                if let Some(t) = key.terminal() {
-                    self.scroll_fades.remove(&t);
-                }
             }
             // Again while an atlas eviction left a terminal prepared before it behind.
             let current = res.prepare_until_current(|res| {
                 if let Some((_, grid)) = overview {
                     self.prepare_overview(res, rs, grid);
                 }
-                for (term, inner, _) in &self.geom.panes {
-                    if let Some(v) = self.terms.get_mut(term) {
-                        let px = [inner.width() * ppp, inner.height() * ppp];
-                        let key = ViewKey::Terminal(*term);
+                for i in 0..self.mirror.pane_count() {
+                    let Some(&PaneRect { term, grid, .. }) = self.mirror.nth_pane(i) else {
+                        continue;
+                    };
+                    if let Some(v) = self.mirror.term_mut(term) {
+                        let px = [grid.width() * ppp, grid.height() * ppp];
+                        let key = ViewKey::Terminal(term);
                         res.prepare(key, &rs.device, &rs.queue, &mut v.grid, px);
                     }
                 }
@@ -319,12 +323,12 @@ impl ClientApp {
                 self.ctx.request_repaint();
             }
         }
-        for (term, inner, _) in self.geom.tab_panes() {
-            if self.terms.contains_key(term) {
+        for p in self.mirror.tab_panes() {
+            if self.mirror.term(p.term).is_some() {
                 ui.painter().add(egui_wgpu::Callback::new_paint_callback(
-                    *inner,
+                    p.grid,
                     TermCallback {
-                        key: ViewKey::Terminal(*term),
+                        key: ViewKey::Terminal(p.term),
                     },
                 ));
             }
@@ -424,7 +428,7 @@ impl ClientApp {
             font.size_px = self.font_px;
             res.shared.set_font(&font, self.ppp);
             self.cell_px = res.shared.cell_size();
-            self.geom.valid = false;
+            self.mirror.invalidate_layout();
         }
         if font_list && let Some(Dialog::Settings(d)) = self.dialog.as_mut() {
             // The font database in memory: no file I/O.
@@ -437,7 +441,7 @@ impl ClientApp {
     /// The chrome (menu bar, tab bar, padding) needs no arithmetic here: the
     /// pane's measured size tells how far off the window is.
     fn fit_grid(&mut self) {
-        let [(_, inner, _)] = self.geom.tab_panes() else {
+        let [PaneRect { grid: inner, .. }] = self.mirror.tab_panes() else {
             return;
         };
         let Some(fit) = &mut self.grid_fit else {
@@ -471,58 +475,16 @@ impl ClientApp {
         }
     }
 
-    /// Recomputes pane, separator and scratch terminal rectangles for `area`.
+    /// Recomputes pane, separator and scratch terminal rectangles for `area`
+    /// ([`crate::mirror::Mirror::lay_out`]).
     pub(super) fn layout_geometry(&mut self, area: egui::Rect) {
-        self.layout_tab(area);
-        self.layout_scratch();
-    }
-
-    /// The active tab's pane, activity panel and separator rectangles. An
-    /// open panel is carved from its pane first, so the grid rect (and the
-    /// `Resize` that `pane_widgets` sends) is what is left for the terminal.
-    fn layout_tab(&mut self, area: egui::Rect) {
-        let g = &mut self.geom;
-        g.area = area;
-        g.panes.clear();
-        g.panels.clear();
-        g.seps.clear();
-        g.valid = true;
-        let Some(layout) = &self.active_layout else {
-            return;
+        let input = LayoutInput {
+            panel: &self.settings.activity_panel,
+            ppp: self.ppp,
+            cell_px: self.cell_px,
+            scratch_height: self.client_state.scratch_height,
         };
-        let core = jetty_core::Rect {
-            x: area.left(),
-            y: area.top(),
-            w: area.width(),
-            h: area.height(),
-        };
-        let ap = &self.settings.activity_panel;
-        let min_grid = min_grid_width(self.cell_px.0, self.ppp);
-        for (t, r) in layout.rects(core) {
-            let term: jetty_protocol::TerminalId = t.into();
-            let pane = egui::Rect::from_min_size(pos2(r.x, r.y), vec2(r.w, r.h));
-            let open = self.activity.open.is_open(
-                term,
-                &self.statuses.terminals,
-                &self.activity.panels,
-                ap.open_for_agents,
-            );
-            let (outer, panel) = if open {
-                panel_split(pane, ap.side, ap.width_px, min_grid)
-            } else {
-                (pane, None)
-            };
-            g.panes.push((term, pane_grid_rect(outer, self.ppp), outer));
-            if let Some(p) = panel {
-                g.panels.push((term, p));
-            }
-        }
-        if let Some(ws) = &self.ws {
-            let active = usize::try_from(ws.active_tab).unwrap_or(usize::MAX);
-            if let Some(tab) = ws.tabs.get(active) {
-                g.seps = separators(&tab.layout, core);
-            }
-        }
+        self.mirror.lay_out(area, &input);
     }
 
     /// Sends resizes for panes whose grid size changed (not for one the
@@ -532,9 +494,16 @@ impl ClientApp {
     pub(super) fn pane_widgets(&mut self, ui: &mut Ui) -> Option<Command> {
         let mut picked = None;
         let shift = ui.input(|i| i.modifiers.shift);
-        let scratch = self.geom.scratch_pane().map(|(t, _, _)| *t);
-        for i in 0..self.geom.panes.len() {
-            let (term, inner, outer) = self.geom.panes[i];
+        let scratch = self.mirror.scratch_pane().map(|p| p.term);
+        for i in 0..self.mirror.pane_count() {
+            let Some(&PaneRect {
+                term,
+                grid: inner,
+                outer,
+            }) = self.mirror.nth_pane(i)
+            else {
+                continue;
+            };
             let px = jetty_core::Rect {
                 x: 0.0,
                 y: 0.0,
@@ -543,13 +512,13 @@ impl ClientApp {
             };
             let (cols, rows) = grid_dims(px, self.cell_px.0, self.cell_px.1);
             // The preview holds its terminal at the preview's size.
-            if !self.holds_size(term) && self.resizes.changed(term, (cols, rows)) {
+            if !self.holds_size(term) && self.mirror.resize_changed(term, (cols, rows)) {
                 self.send(ClientMsg::Resize { term, cols, rows });
             }
             let resp = ui.interact(outer, Id::unique(("jetty-pane", term.0)), Sense::CLICK);
             let reporting = self
-                .terms
-                .get(&term)
+                .mirror
+                .term(term)
                 .is_some_and(|v| v.modes.mouse != MouseMode::Off);
             if !reporting || shift || resp.context_menu_opened() {
                 let styles = crate::chrome::menu_styles(ui.ctx(), &self.chrome);
@@ -572,11 +541,10 @@ impl ClientApp {
 
     /// Shows the selection in its terminal's grid; clears it elsewhere.
     fn update_selection_ranges(&mut self) {
-        for (t, v) in &mut self.terms {
-            v.grid.selection = self
-                .selection
-                .as_ref()
-                .filter(|s| s.term == *t)
+        let selection = self.selection.as_ref();
+        for (t, v) in self.mirror.terms_mut() {
+            v.grid.selection = selection
+                .filter(|s| s.term == t)
                 .and_then(|s| sel_range(s, &v.row_starts, v.grid.cols()));
         }
     }
@@ -587,10 +555,13 @@ impl ClientApp {
     /// single pane is always focused.
     pub(super) fn update_pane_focus(&mut self) {
         let keys = self.key_target();
-        let several = self.geom.panes.len() > 1;
-        for (term, _, _) in &self.geom.panes {
-            if let Some(v) = self.terms.get_mut(term) {
-                v.grid.focus = if several && keys != Some(*term) {
+        let several = self.mirror.pane_count() > 1;
+        for i in 0..self.mirror.pane_count() {
+            let Some(&PaneRect { term, .. }) = self.mirror.nth_pane(i) else {
+                continue;
+            };
+            if let Some(v) = self.mirror.term_mut(term) {
+                v.grid.focus = if several && keys != Some(term) {
                     PaneFocus::Unfocused
                 } else {
                     PaneFocus::Focused
@@ -603,7 +574,7 @@ impl ClientApp {
     fn draw_lines(&self, ui: &Ui) {
         let painter = ui.painter();
         let line = Stroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color);
-        for s in &self.geom.seps {
+        for s in self.mirror.separators() {
             let (a, b) = match s.dir {
                 jetty_core::SplitDir::Right => {
                     let x = s.grab.x + GRAB / 2.0;
@@ -617,18 +588,6 @@ impl ClientApp {
             painter.line_segment([a, b], line);
         }
     }
-}
-
-/// The grid rect of a pane whose whole rect is `outer`: inset by the pane
-/// padding and snapped to physical pixels.
-pub(super) fn grid_rect(outer: egui::Rect, ppp: f32) -> egui::Rect {
-    inset_grid(outer, ppp, PANE_PAD)
-}
-
-/// The grid rect of a terminal pane: like [`grid_rect`], with the scrollbar
-/// lane added to the right padding.
-pub(super) fn pane_grid_rect(outer: egui::Rect, ppp: f32) -> egui::Rect {
-    inset_grid(outer, ppp, PANE_PAD + SCROLL_LANE)
 }
 
 /// The scrollbar lane of a pane whose grid rect is `inner`: just right of the
@@ -649,21 +608,10 @@ pub(super) fn pane_lane(inner: egui::Rect, outer: egui::Rect) -> Option<egui::Re
     (lane.width() >= THUMB_W && lane.height() > 0.0).then_some(lane)
 }
 
-/// `outer` inset by `pad` on every side but the right, which takes `right`,
-/// snapped to physical pixels.
-fn inset_grid(outer: egui::Rect, ppp: f32, right: f32) -> egui::Rect {
-    let snap = |v: f32| (v * ppp).round() / ppp;
-    let min = pos2(snap(outer.min.x + PANE_PAD), snap(outer.min.y + PANE_PAD));
-    let max = pos2(
-        snap(outer.max.x - right).max(min.x),
-        snap(outer.max.y - PANE_PAD).max(min.y),
-    );
-    egui::Rect::from_min_max(min, max)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::panes::pane_grid_rect;
 
     #[test]
     fn panes_without_the_keyboard_are_unfocused_only_when_several_show() {
@@ -674,8 +622,8 @@ mod tests {
         app.add_term(term(1), term_view(80, 24, 0, 0));
         app.add_term(term(2), term_view(80, 24, 0, 0));
         app.add_term(term(9), term_view(80, 10, 0, 0));
-        let focus = |app: &ClientApp, t| app.terms[&term(t)].grid.focus;
-        app.focused = Some(term(1));
+        let focus = |app: &ClientApp, t| app.mirror.term(term(t)).expect("a screen").grid.focus;
+        app.mirror.focus(term(1));
         app.update_pane_focus();
         assert_eq!(app.key_target(), Some(term(1)));
         assert_eq!(
@@ -683,7 +631,7 @@ mod tests {
             (PaneFocus::Focused, PaneFocus::Unfocused)
         );
         // The keyboard moves right.
-        app.focused = Some(term(2));
+        app.mirror.focus(term(2));
         app.update_pane_focus();
         assert_eq!(
             (focus(&app, 1), focus(&app, 2)),
@@ -693,12 +641,14 @@ mod tests {
         let mut one = split(SplitDir::Right, term(1), term(2));
         one.tabs[0].layout.nodes = [jetty_protocol::LayoutNode::Leaf(term(1))].into();
         app.show(one.clone());
-        app.focused = Some(term(1));
+        app.mirror.focus(term(1));
         app.update_pane_focus();
         assert_eq!(focus(&app, 1), PaneFocus::Focused);
         // With the scratch terminal shown and holding the keyboard, the
         // tab's pane is unfocused.
         app.show(with_scratch(one, term(9)));
+        // Its screen, kept once the scratch terminal is in the workspace.
+        app.add_term(term(9), term_view(80, 10, 0, 0));
         app.scratch.focus = true;
         app.update_pane_focus();
         assert_eq!(
@@ -728,7 +678,7 @@ mod tests {
         assert_eq!(title_commands(&out), ["api | Jetty"]);
         let out = app.frame_in(area, 2.0, Vec::new(), |app, _| app.sync_title());
         assert_eq!(title_commands(&out), Vec::<String>::new());
-        app.ws.as_mut().unwrap().name = jetty_protocol::WireName::cut("web");
+        app.mirror.workspace_mut().unwrap().name = jetty_protocol::WireName::cut("web");
         let out = app.frame_in(area, 3.0, Vec::new(), |app, _| app.sync_title());
         assert_eq!(title_commands(&out), ["web | Jetty"]);
     }
@@ -778,7 +728,7 @@ mod tests {
         let mut app = ClientApp::for_test();
         app.show(named(1, "api"));
         assert_eq!(titles_sent(&mut app, 1.0), ["api | Jetty"]);
-        app.ws = None;
+        let _ = app.mirror.reset();
         assert_eq!(titles_sent(&mut app, 2.0), ["Jetty"]);
     }
 

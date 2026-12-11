@@ -13,8 +13,9 @@
 //! takes a server message as `drain` would; [`ClientApp::await_connect`]
 //! waits for a background connect and takes it up as a frame does.
 //!
-//! A test lays out a workspace with [`ClientApp::show`] (the real layout code
-//! fills `geom` for [`AREA`]), adds terminals with [`ClientApp::add_term`],
+//! A test lays out a workspace with [`ClientApp::show`] (taken as a server
+//! view is, so terminals it lacks are forgotten; the real layout code fills
+//! the mirror's geometry for [`AREA`]), adds terminals with [`ClientApp::add_term`],
 //! and drives the pointer with [`ClientApp::press_at`], [`ClientApp::move_to`]
 //! and [`ClientApp::release_at`], which run the real `pointer` on the panes'
 //! layer. The egui context has run two passes over [`AREA`], so `layer_id_at`
@@ -67,17 +68,15 @@ use jetty_config::{FileRead, Loaded, SettingEdit, Settings};
 use jetty_core::{ClientState, ClientStateStore, StoreError};
 use jetty_platform::{Desktop, DesktopApp, ShellEditor};
 use jetty_preview::{FileFacts, FileHead, FileReader, PreviewError};
-use jetty_protocol::{
-    AttachTo, ClientEnv, ClientMsg, LayoutNode, Pos, ScratchView, ScreenView, SplitDir, TabView,
-    TerminalId, WorkspaceView,
-};
+use jetty_protocol::{AttachTo, ClientEnv, ClientMsg, SplitDir, TerminalId, WorkspaceView};
 
 use super::dialog_frame::modal_id;
 use super::{
-    ActivityState, ClientApp, Dialog, Geometry, Link, ProfileState, RenderChanges, ScratchUi,
-    ShotState, StatusState, chrome, empty_window, load_bindings, raise, windows, workspaces,
+    ClientApp, Dialog, Link, ProfileState, RenderChanges, ScratchUi, ShotState, chrome,
+    empty_window, load_bindings, raise, windows, workspaces,
 };
 use crate::conn::{Connection, Peer};
+pub(super) use crate::mirror::test_views::{split, term, term_view, with_scratch};
 use crate::new_button::NewShortcuts;
 use crate::settings_port::fake::TestPort;
 use crate::term_view::TermView;
@@ -289,50 +288,6 @@ impl ClientStateStore for NoStore {
     }
 }
 
-/// Terminal `n`.
-pub(super) fn term(n: u64) -> TerminalId {
-    TerminalId::from(n)
-}
-
-/// A workspace with one tab: `a` and `b` split half and half, `b` to the
-/// right of `a` (`SplitDir::Right`) or below it (`SplitDir::Down`).
-pub(super) fn split(dir: SplitDir, a: TerminalId, b: TerminalId) -> WorkspaceView {
-    let mut tab = TabView::default();
-    tab.layout.nodes = [
-        LayoutNode::Split { dir, ratio: 0.5 },
-        LayoutNode::Leaf(a),
-        LayoutNode::Leaf(b),
-    ]
-    .into();
-    tab.focused = a;
-    let mut ws = WorkspaceView::default();
-    ws.tabs.try_push(tab).expect("within the cap");
-    ws
-}
-
-/// `ws` with `term` as its shown scratch terminal.
-pub(super) fn with_scratch(mut ws: WorkspaceView, term: TerminalId) -> WorkspaceView {
-    let mut s = ScratchView::default();
-    s.term = term;
-    s.shown = true;
-    ws.scratch = Some(s);
-    ws
-}
-
-/// A primary-screen terminal of `cols` × `rows` with `history` lines of
-/// scrollback, scrolled back `offset` lines, no mouse reporting. Its rows
-/// start at lines 0, 1, 2, … so a press anywhere maps to a position.
-pub(super) fn term_view(cols: u16, rows: u16, history: u32, offset: u32) -> TermView {
-    let mut v = TermView::default();
-    v.grid.resize(cols, rows);
-    v.history = history;
-    v.viewport_offset = offset;
-    v.row_starts = (0..u64::from(rows))
-        .map(|line| Pos::new(ScreenView::Primary, line, 0))
-        .collect();
-    v
-}
-
 /// A window `w` × `h` points at the origin.
 pub(super) fn window(w: f32, h: f32) -> Rect {
     Rect::from_min_max(pos2(0.0, 0.0), pos2(w, h))
@@ -493,19 +448,8 @@ impl ClientApp {
             render_changes: RenderChanges::default(),
             transparent: false,
             settings,
-            ws: None,
-            tab_decos: Vec::new(),
-            active_layout: None,
-            focused: None,
-            terms: std::collections::HashMap::new(),
-            closed: Vec::new(),
-            needs_you: 0,
-            busy: std::collections::HashMap::new(),
-            statuses: StatusState::default(),
-            activity: ActivityState::default(),
-            ratios: crate::panes::RatioOverrides::default(),
-            geom: Geometry::default(),
-            resizes: crate::term_view::ResizeTracker::default(),
+            mirror: crate::mirror::Mirror::default(),
+            activity_galleys: super::activity_view::LayoutCache::default(),
             seqs: Vec::new(),
             removed: Vec::new(),
             sent_hz: None,
@@ -529,7 +473,6 @@ impl ClientApp {
             sep_drag: None,
             panel_drag: None,
             scroll_drag: None,
-            scroll_fades: std::collections::HashMap::new(),
             resize_mode: None,
             menu: crate::menus::mode::MenuNav::default(),
             scratch: ScratchUi::default(),
@@ -557,7 +500,6 @@ impl ClientApp {
             overview: None,
             overview_list: crate::overview::ListOptions::default(),
             home: None,
-            stopped_previews: Vec::new(),
             preview_hold: None,
             pending_overview: None,
             empty: empty_window::EmptyWindow::new(&AttachTo::Default),
@@ -567,11 +509,11 @@ impl ClientApp {
         }
     }
 
-    /// Shows `ws` (its active tab and shown scratch terminal) laid out in
-    /// [`AREA`] by the real layout code.
+    /// Shows `ws` (its active tab and shown scratch terminal) as a view from
+    /// the server would ([`ClientApp::set_workspace`]), laid out in [`AREA`]
+    /// by the real layout code.
     pub(super) fn show(&mut self, ws: WorkspaceView) {
-        self.ws = Some(ws);
-        self.refresh_active_layout();
+        self.set_workspace(ws);
         self.relayout();
     }
 
@@ -582,7 +524,7 @@ impl ClientApp {
 
     /// Adds (or replaces) `term`'s screen.
     pub(super) fn add_term(&mut self, term: TerminalId, v: TermView) {
-        self.terms.insert(term, v);
+        self.mirror.adopt_term(term, v);
     }
 
     /// Opens `term`'s activity panel (the real toggle) and lays out again.
@@ -593,8 +535,8 @@ impl ClientApp {
 
     /// `term`'s activity panel rect; panics if it is not open.
     pub(super) fn panel_rect(&self, term: TerminalId) -> Rect {
-        self.geom
-            .panels
+        self.mirror
+            .panels()
             .iter()
             .find(|(t, _)| *t == term)
             .map(|(_, r)| *r)
@@ -603,11 +545,9 @@ impl ClientApp {
 
     /// `term`'s `(grid rect, whole pane rect)`; panics if it has no pane.
     pub(super) fn pane_rects(&self, term: TerminalId) -> (Rect, Rect) {
-        self.geom
-            .panes
-            .iter()
-            .find(|(t, _, _)| *t == term)
-            .map(|(_, inner, outer)| (*inner, *outer))
+        self.mirror
+            .pane(term)
+            .map(|p| (p.grid, p.outer))
             .expect("the terminal has a pane")
     }
 
@@ -982,7 +922,7 @@ impl ClientApp {
         app.show(split(SplitDir::Right, term(1), term(2)));
         app.add_term(term(1), term_view(80, 24, 100, 0));
         app.add_term(term(2), term_view(80, 24, 100, 0));
-        app.focused = Some(term(1));
+        app.mirror.focus(term(1));
         app.key_frame(Vec::new());
         app
     }

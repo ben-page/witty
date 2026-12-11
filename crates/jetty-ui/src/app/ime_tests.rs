@@ -54,13 +54,16 @@ fn app() -> ClientApp {
     app.show(split(SplitDir::Right, term(1), term(2)));
     app.add_term(term(1), screen(0));
     app.add_term(term(2), screen(0));
-    app.focused = Some(term(1));
+    app.mirror.focus(term(1));
     app.key_frame(Vec::new());
     app
 }
 
 fn row_text(app: &ClientApp, t: TerminalId, r: u16) -> String {
-    let s: String = app.terms[&t]
+    let s: String = app
+        .mirror
+        .term(t)
+        .expect("a screen")
         .grid
         .row(r)
         .iter()
@@ -76,7 +79,7 @@ fn row_text(app: &ClientApp, t: TerminalId, r: u16) -> String {
 }
 
 fn cursor_col(app: &ClientApp, t: TerminalId) -> u16 {
-    app.terms[&t].grid.cursor.col
+    app.mirror.term(t).expect("a screen").grid.cursor.col
 }
 
 fn is_key(m: &ClientMsg, to: TerminalId, kind: KeyKind) -> bool {
@@ -86,7 +89,7 @@ fn is_key(m: &ClientMsg, to: TerminalId, kind: KeyKind) -> bool {
 #[test]
 fn commit_goes_to_the_key_target_as_text() {
     let mut app = app();
-    app.focused = Some(term(2));
+    app.mirror.focus(term(2));
     app.selection = Some(Selection::new(term(2), Pos::default()));
     app.key_frame(vec![preedit("ni")]);
     assert_eq!(row_text(&app, term(2), 1), "   ni");
@@ -315,7 +318,14 @@ fn the_caret_survives_the_per_frame_cursor_reset() {
     // `update_select_cursor` ran after the preedit was drawn: the drawn
     // cursor is still the caret, the program's is unchanged.
     assert_eq!(cursor_col(&app, term(1)), 5);
-    assert_eq!(app.terms[&term(1)].program_cursor.col, 3);
+    assert_eq!(
+        app.mirror
+            .term(term(1))
+            .expect("a screen")
+            .program_cursor
+            .col,
+        3
+    );
     app.key_frame(Vec::new());
     assert_eq!(cursor_col(&app, term(1)), 5, "and in the frames after");
     // Terminal 2 keeps the program's cursor.
@@ -328,13 +338,16 @@ fn select_mode_entered_while_composing_shows_its_cursor_at_once() {
     app.key_frame(vec![preedit("ni")]);
     app.enter_select_mode(term(1));
     // Away from the program's cursor, so the two cannot be confused.
-    let at = app.terms[&term(1)].row_starts[3];
+    let at = app.mirror.term(term(1)).expect("a screen").row_starts[3];
     app.select.as_mut().expect("select mode").cursor = at;
     // The frame ends the preedit (select mode takes the keyboard), which
     // puts the program's cursor back; select mode's cursor must follow it.
     app.key_frame(Vec::new());
-    assert!(!app.terms[&term(1)].has_preedit());
-    assert_eq!(app.terms[&term(1)].grid.cursor.row, 3);
+    assert!(!app.mirror.term(term(1)).expect("a screen").has_preedit());
+    assert_eq!(
+        app.mirror.term(term(1)).expect("a screen").grid.cursor.row,
+        3
+    );
 }
 
 #[test]
@@ -360,7 +373,7 @@ fn a_preedit_is_drawn_again_after_a_resize() {
     u.full = true;
     u.cursor.col = 3;
     u.cursor.row = 1;
-    app.terms.get_mut(&term(1)).expect("terminal 1").apply(&u);
+    app.mirror.term_mut(term(1)).expect("terminal 1").apply(&u);
     assert_eq!(
         row_text(&app, term(1), 1),
         "",
@@ -378,7 +391,7 @@ fn a_preedit_is_drawn_again_after_a_resize() {
 #[test]
 fn a_preedit_is_drawn_once_its_terminal_has_a_screen() {
     let mut app = app();
-    app.terms.remove(&term(1));
+    app.mirror.remove_term(term(1));
     app.key_frame(vec![preedit("ni")]);
     app.add_term(term(1), screen(0));
     app.key_frame(Vec::new());
