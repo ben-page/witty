@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use jetty_config::WindowMode;
-use jetty_platform::peer_is_us;
+use jetty_platform::ConnectError;
 use jetty_protocol::{AttachTo, ClientEnv, HandoffRequest, LaunchSpec, WireToken};
 
 use crate::conn::{ConnState, Connection, SocketTransport, UiError};
@@ -98,12 +98,11 @@ fn hand_off_at(
     latency_trace: bool,
     wait: Duration,
 ) -> Result<Handoff, UiError> {
-    let Ok(stream) = jetty_platform::connect_at(path) else {
-        return Ok(Handoff::NoServer);
+    let stream = match jetty_platform::connect_trusted_at(path) {
+        Ok(s) => s,
+        Err(ConnectError::Unreachable(_)) => return Ok(Handoff::NoServer),
+        Err(ConnectError::UntrustedPeer) => return Err(UiError::UntrustedPeer),
     };
-    if !peer_is_us(&stream) {
-        return Err(UiError::UntrustedPeer);
-    }
     // The reader wakes this thread after each message; a wake sent between
     // a check and the wait stays in the channel.
     let (wake, woken) = crossbeam_channel::bounded::<()>(1);

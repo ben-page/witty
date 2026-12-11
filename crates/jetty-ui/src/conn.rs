@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 use jetty_platform::{
-    PlatformError, ProcessHandle, Signal, Stream, peer_is_us, peer_pid, process_name,
+    ConnectError, PlatformError, ProcessHandle, Signal, Stream, peer_pid, process_name,
     set_read_timeout, shutdown_stream,
 };
 use jetty_protocol::handshake::{ClientHello, HandshakeError, client_handshake};
@@ -779,17 +779,15 @@ fn connect_or_start_at(
     repaint: Box<dyn Fn() + Send>,
     trace: Arc<FrameStamps>,
 ) -> Result<Connection<SocketTransport>, UiError> {
-    let (stream, attach) = match jetty_platform::connect_at(path) {
-        Ok(s) => (s, attach),
-        Err(first) => {
+    let stream = match jetty_platform::connect_trusted_at(path) {
+        Ok(s) => s,
+        Err(ConnectError::Unreachable(first)) => {
             tracing::info!(error = %first, "no server running; starting one");
             start().map_err(UiError::StartServer)?;
-            (retry_connect(path, wait)?, attach)
+            retry_connect(path, wait)?
         }
+        Err(ConnectError::UntrustedPeer) => return Err(UiError::UntrustedPeer),
     };
-    if !peer_is_us(&stream) {
-        return Err(UiError::UntrustedPeer);
-    }
     Connection::traced(
         SocketTransport::new(stream),
         attach,
@@ -804,10 +802,13 @@ fn retry_connect(path: &Path, wait: Duration) -> Result<Stream, UiError> {
     let deadline = Instant::now() + wait;
     let mut backoff = BACKOFF_START;
     loop {
-        match jetty_platform::connect_at(path) {
+        match jetty_platform::connect_trusted_at(path) {
             Ok(s) => return Ok(s),
-            Err(e) if Instant::now() >= deadline => return Err(UiError::Connect(e)),
-            Err(_) => {
+            Err(ConnectError::UntrustedPeer) => return Err(UiError::UntrustedPeer),
+            Err(ConnectError::Unreachable(e)) if Instant::now() >= deadline => {
+                return Err(UiError::Connect(e));
+            }
+            Err(ConnectError::Unreachable(_)) => {
                 thread::sleep(backoff);
                 backoff = (backoff * 2).min(BACKOFF_MAX);
             }

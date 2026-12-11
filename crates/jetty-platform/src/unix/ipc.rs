@@ -78,6 +78,33 @@ pub fn connect_at(path: &Path) -> Result<Stream, PlatformError> {
     raw_connect(path).map_err(|e| PlatformError::io("connect", path, e))
 }
 
+/// Why [`connect_trusted_at`] gave no stream.
+#[derive(Debug, thiserror::Error)]
+pub enum ConnectError {
+    /// Nothing could be connected to (no server, or the connect failed).
+    #[error(transparent)]
+    Unreachable(PlatformError),
+    /// Something answered, but its process runs as another user.
+    #[error("the server socket belongs to another user")]
+    UntrustedPeer,
+}
+
+/// Connects to the server socket at `path` and checks that the server runs
+/// as our user ([`peer_is_us`]). Every client path that talks to a server
+/// uses this, so none can connect without the check.
+///
+/// # Errors
+/// [`ConnectError::Unreachable`] when the connect fails;
+/// [`ConnectError::UntrustedPeer`] when another user's process answered.
+pub fn connect_trusted_at(path: &Path) -> Result<Stream, ConnectError> {
+    let stream = connect_at(path).map_err(ConnectError::Unreachable)?;
+    if peer_is_us(&stream) {
+        Ok(stream)
+    } else {
+        Err(ConnectError::UntrustedPeer)
+    }
+}
+
 fn raw_connect(path: &Path) -> io::Result<Stream> {
     Stream::connect(path.to_fs_name::<GenericFilePath>()?)
 }
@@ -182,6 +209,9 @@ mod tests {
     use super::*;
     use std::io::{Read, Write};
 
+    /// How long a test waits for a thread it started before failing.
+    const WAIT: Duration = Duration::from_secs(10);
+
     #[test]
     fn listen_connect_roundtrip_and_peer_is_us() {
         let dir = tempfile::tempdir().unwrap();
@@ -201,6 +231,28 @@ mod tests {
         c.read_exact(&mut buf).unwrap();
         assert_eq!(&buf, b"ping");
         server.join().unwrap();
+    }
+
+    #[test]
+    fn a_trusted_connect_reaches_our_own_listener() {
+        // A peer of another user cannot be built in a test, so the
+        // `UntrustedPeer` arm is NOT MEASURED; it is one `match` on `peer_is_us`.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s.sock");
+        let listener = listen_at(&path).unwrap();
+        let c = connect_trusted_at(&path).unwrap();
+        let _s = accept(&listener).unwrap();
+        assert!(peer_is_us(&c));
+    }
+
+    #[test]
+    fn no_listener_is_unreachable() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("none.sock");
+        assert!(matches!(
+            connect_trusted_at(&path),
+            Err(ConnectError::Unreachable(_))
+        ));
     }
 
     #[test]
@@ -260,15 +312,18 @@ mod tests {
         let listener = listen_at(&path).unwrap();
         let _c = connect_at(&path).unwrap();
         let s = std::sync::Arc::new(accept(&listener).unwrap());
+        let (started, running) = std::sync::mpsc::channel();
         let reader = std::thread::spawn({
             let s = std::sync::Arc::clone(&s);
             move || {
                 let mut buf = [0u8; 1];
+                started.send(()).unwrap();
                 (&*s).read(&mut buf)
             }
         });
-        // Usually lets the reader block first; the assertion holds either way.
-        std::thread::sleep(std::time::Duration::from_millis(50));
+        // The reader is running; it may not have blocked yet, and the
+        // assertion holds either way (a shutdown before the read reads EOF).
+        running.recv_timeout(WAIT).unwrap();
         shutdown_stream(&s).unwrap();
         assert_eq!(reader.join().unwrap().unwrap(), 0);
     }
@@ -300,12 +355,17 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("s.sock");
         let listener = std::sync::Arc::new(listen_at(&path).unwrap());
+        let (started, running) = std::sync::mpsc::channel();
         let acceptor = std::thread::spawn({
             let l = std::sync::Arc::clone(&listener);
-            move || accept(&l).map(|_| ())
+            move || {
+                started.send(()).unwrap();
+                accept(&l).map(|_| ())
+            }
         });
-        // Usually lets the acceptor block first; the assertion holds either way.
-        std::thread::sleep(std::time::Duration::from_millis(50));
+        // The acceptor is running; it may not have blocked yet, and the
+        // assertion holds either way (a later accept fails too).
+        running.recv_timeout(WAIT).unwrap();
         shutdown_listener(&listener).unwrap();
         assert!(acceptor.join().unwrap().is_err());
     }
