@@ -198,7 +198,7 @@ impl ClientApp {
         let ws = self.ws.as_ref()?;
         let entries = self.workspaces.switcher.as_slice();
         let switcher = self.settings.workspaces.window_mode.switches();
-        let tab_facts = |i| self.window_facts_for_tab(i);
+        let tab_facts = |tab| self.window_facts_for_tab(tab);
         let frame = crate::chrome::bar_frame(&self.chrome);
         // The whole bar, its frame included, takes at most a third of the
         // window's height: the panes always keep some.

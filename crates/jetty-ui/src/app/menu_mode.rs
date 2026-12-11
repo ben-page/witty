@@ -508,5 +508,13 @@ mod tests {
             (window.active_tab, window.focused),
             (Some(TabId::from(0)), Some(term(1)))
         );
+
+        // The view's active index points past its tabs: no active tab, so
+        // the tab commands have nothing to act on.
+        let mut past = two_tabs();
+        past.ws.as_mut().expect("a workspace").active_tab = 2;
+        let facts = past.window_facts();
+        assert_eq!(facts.active_tab, None);
+        assert_eq!(runs(CommandId::CloseTab, &facts), None);
     }
 }
