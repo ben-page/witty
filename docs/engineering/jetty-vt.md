@@ -223,8 +223,8 @@ only when the pointer changes cell, put the held button in `Move`, report keypad
 **Paste** has its markers (`ESC [ 200 ~`, `ESC [ 201 ~`) removed; line breaks become CR, HT is kept, and every other
 control (C0, DEL, C1) becomes a space, in one pass: pasted text must not end the bracket or type controls, whether or not the program
 asked for brackets. **Paste Raw** (`encode_paste_raw`) keeps every byte, controls and line breaks included, and
-removes only the markers, both the 7-bit forms and the C1 forms (U+009B for `ESC [`, which a program reading 8-bit C1
-takes for CSI), in one pass that also removes a marker a removal rebuilds.
+removes exactly four forms: `ESC [ 200 ~`, `ESC [ 201 ~`, and the same with U+009B (UTF-8 `c2 9b`) in place of
+`ESC [`, in one pass that also removes a marker a removal rebuilds.
 
 **Alternate scroll** (1007) is the one mouse path that reads the active screen: with no tracking, the alternate
 screen shown and 1007 set, a wheel press sends one cursor up or down (`SS3` under DECCKM). xterm sends five per

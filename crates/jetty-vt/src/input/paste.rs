@@ -31,10 +31,10 @@ const C1_CSI: [u8; 2] = [0xc2, 0x9b];
 
 /// Appends `text` as Paste Raw sends it: every byte kept, controls and line breaks included, but never a marker.
 ///
-/// Bracketed like [`encode`]. The body is copied byte by byte; whenever what has been written ends with a marker
-/// (`ESC [ 200 ~` or `ESC [ 201 ~`, or either with U+009B in place of `ESC [`, which a program that reads 8-bit C1
-/// takes for the marker), those six bytes are dropped. A marker that a removal rebuilds is removed in turn, so one
-/// pass leaves the body with no marker, and text holding none comes out unchanged.
+/// Bracketed like [`encode`]. Exactly four byte forms are markers: `ESC [ 200 ~`, `ESC [ 201 ~`, and the same with
+/// U+009B (UTF-8 `c2 9b`) in place of `ESC [`. The body is copied byte by byte; whenever what has been written ends
+/// with a marker, those six bytes are dropped. A marker that a removal rebuilds is removed in turn, so one pass leaves
+/// the body with none of the four, and text holding none comes out unchanged.
 pub(super) fn encode_raw(modes: &Modes, text: &str, out: &mut Vec<u8>) {
     let bracketed = modes.dec(DecMode::BracketedPaste);
     out.reserve(text.len() + 12);
@@ -55,7 +55,8 @@ pub(super) fn encode_raw(modes: &Modes, text: &str, out: &mut Vec<u8>) {
     }
 }
 
-/// Whether `body` ends with a marker: `ESC [ 200 ~` or `ESC [ 201 ~`, or either with the C1 CSI (U+009B) for `ESC [`.
+/// Whether `body` ends with one of the four markers: `ESC [ 200 ~` or `ESC [ 201 ~`, or either with U+009B (UTF-8
+/// `c2 9b`) for `ESC [`.
 fn ends_with_marker(body: &[u8]) -> bool {
     body.len().checked_sub(6).is_some_and(|at| {
         let (prefix, tail) = body[at..].split_at(2);
