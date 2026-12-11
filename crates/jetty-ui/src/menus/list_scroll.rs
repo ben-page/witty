@@ -7,7 +7,7 @@
 //! count) scrolls inside the window's content height less one row. Fixed
 //! menus never scroll.
 
-use egui::style::ScrollAnimation;
+use egui::style::{ScrollAnimation, ScrollStyle};
 use egui::{Response, ScrollArea, TextStyle, Ui};
 
 /// Draws a submenu's rows with `add_rows`: inside a vertical scroll area
@@ -22,16 +22,31 @@ pub(super) fn list_rows<R>(ui: &mut Ui, list: bool, add_rows: impl FnOnce(&mut U
     // area size), and a scroll area is no taller than its room: give it
     // the room it may fill.
     ui.set_max_height(max);
+    // A solid bar takes its width beside the rows, and only when they
+    // overflow; a floating one would cover the shortcuts at their right.
+    ui.spacing_mut().scroll = ScrollStyle::solid();
     ScrollArea::vertical()
         .max_height(max)
         .show(ui, add_rows)
         .inner
 }
 
-/// Scrolls the list `row` is in, at once, just enough to show it; nothing
-/// when it is in view. Call it inside [`list_rows`]'s `add_rows`.
-pub(super) fn keep_in_view(row: &Response) {
-    row.scroll_to_me_animation(None, ScrollAnimation::none());
+/// Brings the highlighted `row`, at `index` of the list `ui` draws, into
+/// view once: the list scrolls at once, just enough to show it, until the
+/// row has been seen whole. Then the wheel may scroll away from it, until
+/// the highlight moves to another row. Call it inside [`list_rows`]'s
+/// `add_rows`.
+pub(super) fn keep_in_view(ui: &Ui, index: usize, row: &Response) {
+    let id = ui.scope_id().with("kept");
+    if ui.data(|d| d.get_temp::<usize>(id)) != Some(index) {
+        row.scroll_to_me_animation(None, ScrollAnimation::none());
+    }
+    // Recorded only once the row shows (the first, sizing pass of a
+    // drop-down draws nothing), give or take a point of rounding: scrolled
+    // to the bottom, the last row ends a fraction past the clip.
+    if ui.clip_rect().contains_rect(row.rect.shrink(1.0)) {
+        ui.data_mut(|d| d.insert_temp(id, index));
+    }
 }
 
 /// The tallest a list's rows may be: the window's content height less one

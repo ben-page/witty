@@ -11,11 +11,12 @@ use crate::command::{
 };
 use crate::workspaces::entry_label;
 
-/// A submenu of a context menu, styled like the menu it opens from: egui
-/// gives a context menu's submenus its own menu style otherwise. Each lists
-/// what the window has (profiles, workspaces), so its rows scroll when
-/// taller than the window.
-fn submenu(ui: &mut Ui, label: &str, styles: &MenuStyles, add_contents: impl FnOnce(&mut Ui)) {
+/// A submenu of a context menu that lists what the window has (profiles,
+/// workspaces), so its rows scroll when taller than the window. Every
+/// context submenu is such a list; a fixed one would need its own helper.
+/// Styled like the menu it opens from: egui gives a context menu's
+/// submenus its own menu style otherwise.
+fn list_submenu(ui: &mut Ui, label: &str, styles: &MenuStyles, add_contents: impl FnOnce(&mut Ui)) {
     egui::containers::menu::SubMenuButton::new(label)
         .config(styles.config())
         .ui(ui, |ui| list_scroll::list_rows(ui, true, add_contents));
@@ -158,7 +159,7 @@ fn context_menu(
             Row::Separator => {
                 ui.separator();
             }
-            Row::SplitWithProfile => submenu(ui, "Split with Profile", styles, |ui| {
+            Row::SplitWithProfile => list_submenu(ui, "Split with Profile", styles, |ui| {
                 for (i, p) in cx.profiles.iter().enumerate() {
                     let command = split_with_profile(cx, i);
                     let text = crate::profiles::item_text(p);
@@ -173,7 +174,7 @@ fn context_menu(
             Row::MoveTabToWorkspace => {
                 let tab = cx.movable_tab();
                 ui.add_enabled_ui(tab.is_some(), |ui| {
-                    submenu(ui, "Move to Workspace", styles, |ui| {
+                    list_submenu(ui, "Move to Workspace", styles, |ui| {
                         let choice = workspace_choices(ui, cx.workspaces);
                         if let (Some(tab), Some(c)) = (tab, choice) {
                             picked = Some(Command::MoveTabToWorkspace(tab, c));
@@ -184,7 +185,7 @@ fn context_menu(
             Row::MovePaneToWorkspace => {
                 let pane = cx.movable_pane();
                 ui.add_enabled_ui(pane.is_some(), |ui| {
-                    submenu(ui, "Move Pane to Workspace", styles, |ui| {
+                    list_submenu(ui, "Move Pane to Workspace", styles, |ui| {
                         let choice = workspace_choices(ui, cx.workspaces);
                         if let (Some(t), Some(c)) = (pane, choice) {
                             picked = Some(Command::MovePaneToWorkspace(t, c));
