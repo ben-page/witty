@@ -1038,6 +1038,20 @@ fn tab_keyboard_entries_follow_the_active_tab_and_show_shortcuts() {
 }
 
 #[test]
+fn recently_closed_cuts_a_deep_folder_from_the_left() {
+    let deep = format!("/home/{}/project", "d".repeat(40));
+    let s = closed_session(7, "notes", Some(&deep));
+    let label = closed_label(&s);
+    let folder = label.strip_prefix("notes — ").unwrap();
+    assert!(
+        folder.starts_with('…') && folder.ends_with("/project"),
+        "{label}"
+    );
+    assert_eq!(folder.chars().count(), 32);
+    assert!(session_label(&s).ends_with(&deep), "the dialog's is whole");
+}
+
+#[test]
 fn go_to_tab_and_recently_closed_cut_long_titles() {
     let long = "t".repeat(60);
     let cut = format!("{}…", "t".repeat(47));
@@ -1046,7 +1060,7 @@ fn go_to_tab_and_recently_closed_cut_long_titles() {
     f.closed[0] = closed_session(7, &long, Some("/tmp"));
     let sub = tab_sub(&full(&f), "Go to Tab");
     assert_eq!(sub[1].label, cut);
-    // The folder is not a name: only the title is cut.
+    // A short folder is kept whole.
     assert_eq!(closed_label(&f.closed[0]), format!("{cut} — /tmp"));
     assert_eq!(
         session_label(&f.closed[0]),

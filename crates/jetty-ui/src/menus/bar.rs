@@ -251,9 +251,17 @@ pub(crate) fn session_label(s: &SessionView) -> String {
 }
 
 /// [`session_label`] with the title cut to
-/// [`NAME_COLUMNS`](crate::elide::NAME_COLUMNS): a Recently Closed entry.
+/// [`NAME_COLUMNS`](crate::elide::NAME_COLUMNS) and the folder cut from the
+/// left to [`FOLDER_COLUMNS`](crate::elide::FOLDER_COLUMNS): a Recently
+/// Closed entry.
 pub(crate) fn closed_label(s: &SessionView) -> String {
-    titled_label(s, &crate::elide::short_name(session_title(s)))
+    let title = crate::elide::short_name(session_title(s));
+    match &s.cwd {
+        Some(cwd) if !cwd.is_empty() => {
+            format!("{title} — {}", crate::elide::short_folder(cwd))
+        }
+        _ => title.into_owned(),
+    }
 }
 
 /// A closed session's title; an untitled one reads "(untitled)".

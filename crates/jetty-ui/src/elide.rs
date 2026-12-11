@@ -21,6 +21,10 @@ use unicode_width::UnicodeWidthChar;
 /// the Quit All text.
 pub(crate) const NAME_COLUMNS: f32 = 48.0;
 
+/// The most terminal columns a closed session's folder takes in a menu: the
+/// end of the path, which tells folders apart.
+pub(crate) const FOLDER_COLUMNS: f32 = 32.0;
+
 /// What a cut ends with.
 const ELLIPSIS: char = '…';
 
@@ -119,6 +123,38 @@ pub(crate) fn short_name(name: &str) -> Cow<'_, str> {
             Cow::Owned(out)
         }
     }
+}
+
+/// `path` cut from the left to [`FOLDER_COLUMNS`] terminal columns: the end
+/// is kept, after a leading "…" counted within the columns. Whole clusters
+/// only (see the module doc); borrowed when it fits.
+#[must_use]
+pub(crate) fn short_folder(path: &str) -> Cow<'_, str> {
+    let total: f32 = path.chars().map(columns).sum();
+    if total <= FOLDER_COLUMNS {
+        return Cow::Borrowed(path);
+    }
+    let budget = FOLDER_COLUMNS - columns(ELLIPSIS);
+    // Where each cluster starts, and how wide it is.
+    let mut clusters: Vec<(usize, f32)> = Vec::new();
+    let mut last = ZWJ;
+    for (i, c) in path.char_indices() {
+        match clusters.last_mut() {
+            Some(cluster) if zero_width(c) || last == ZWJ => cluster.1 += columns(c),
+            _ => clusters.push((i, columns(c))),
+        }
+        last = c;
+    }
+    let mut used = 0.0;
+    let mut start = path.len();
+    for &(i, w) in clusters.iter().rev() {
+        used += w;
+        if used > budget {
+            break;
+        }
+        start = i;
+    }
+    Cow::Owned(format!("{ELLIPSIS}{}", &path[start..]))
 }
 
 #[cfg(test)]
@@ -236,5 +272,56 @@ mod tests {
         assert_eq!(cut, format!("{}…", "中".repeat(23)));
         let w: f32 = cut.chars().map(columns).sum();
         assert!(w <= NAME_COLUMNS, "{w}");
+    }
+
+    fn folder_width(s: &str) -> f32 {
+        s.chars().map(columns).sum()
+    }
+
+    #[test]
+    fn a_folder_that_fits_is_borrowed_and_a_long_one_keeps_its_end() {
+        assert!(matches!(
+            short_folder("/tmp"),
+            std::borrow::Cow::Borrowed("/tmp")
+        ));
+        let exact = "f".repeat(32);
+        assert!(matches!(
+            short_folder(&exact),
+            std::borrow::Cow::Borrowed(_)
+        ));
+        let over = format!("x{}", "f".repeat(32));
+        assert_eq!(short_folder(&over), format!("…{}", "f".repeat(31)));
+        let deep = format!("/home/{}/project", "d".repeat(40));
+        let cut = short_folder(&deep);
+        assert!(cut.starts_with('…') && cut.ends_with("/project"), "{cut}");
+        assert_eq!(folder_width(&cut), FOLDER_COLUMNS);
+    }
+
+    #[test]
+    fn a_folder_cut_from_the_left_does_not_halve_a_wide_character() {
+        let wide = "中".repeat(20);
+        // 31 columns left for text: 15 wide characters (30 columns).
+        assert_eq!(short_folder(&wide), format!("…{}", "中".repeat(15)));
+    }
+
+    #[test]
+    fn a_folder_cut_from_the_left_keeps_a_zwj_sequence_whole() {
+        let family = "👩\u{200D}👩\u{200D}👧";
+        // 6 columns of family; the cut falls inside it for 26 + 6 + 1.
+        let text = format!("{}{family}{}", "a".repeat(10), "b".repeat(25));
+        let got = short_folder(&text);
+        assert_eq!(got, format!("…{family}{}", "b".repeat(25)));
+        let text = format!("{}{family}{}", "a".repeat(10), "b".repeat(26));
+        let got = short_folder(&text);
+        assert_eq!(got, format!("…{}", "b".repeat(26)));
+        assert!(!got.contains('\u{200D}'));
+    }
+
+    #[test]
+    fn a_folder_cut_from_the_left_keeps_a_mark_with_its_letter() {
+        let text = format!("{}e\u{301}{}", "a".repeat(10), "b".repeat(31));
+        assert_eq!(short_folder(&text), format!("…{}", "b".repeat(31)));
+        let text = format!("{}e\u{301}{}", "a".repeat(10), "b".repeat(30));
+        assert_eq!(short_folder(&text), format!("…e\u{301}{}", "b".repeat(30)));
     }
 }
