@@ -101,7 +101,7 @@ impl Terminal {
     #[must_use]
     pub fn state_as_vt(&self) -> Vec<u8> {
         let mut out = Vec::new();
-        state_vt::write(&self.state, &mut out);
+        state_vt::write(&self.state, &self.parser, &mut out);
         out
     }
 

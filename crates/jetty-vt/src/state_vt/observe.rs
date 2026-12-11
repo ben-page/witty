@@ -70,8 +70,8 @@ pub(crate) struct Observed {
     pub(crate) cursor_style: CursorStyle,
     pub(crate) titles: ObservedTitles,
     pub(crate) cwd: Option<Arc<[u8]>>,
-    /// Whether no sequence or character is half-parsed; Task 6 replaces it with the pending bytes (decision 1).
-    pub(crate) parser_at_ground: bool,
+    /// The bytes of the sequence, string or character the parser has begun and not finished (decision 1).
+    pub(crate) parser_pending: Vec<u8>,
     /// The DCS in progress that a table row matched.
     pub(crate) hooked: Hooked,
 }
@@ -131,7 +131,7 @@ pub(crate) fn observe(t: &Terminal) -> Observed {
         cursor_style: observe_cursor_style(*cursor_style),
         titles: title.observe(),
         cwd: cwd.clone(),
-        parser_at_ground: parser.observe(),
+        parser_pending: parser.observe(),
         hooked,
     }
 }
@@ -284,7 +284,7 @@ fn first_difference(source: &Observed, target: &Observed) -> Option<String> {
         cursor_style,
         titles,
         cwd,
-        parser_at_ground,
+        parser_pending,
         hooked,
     } = source;
     differs("config", config, &target.config)
@@ -301,9 +301,9 @@ fn first_difference(source: &Observed, target: &Observed) -> Option<String> {
         .or_else(|| differs("cwd", cwd, &target.cwd))
         .or_else(|| {
             differs(
-                "parser_at_ground",
-                parser_at_ground,
-                &target.parser_at_ground,
+                "parser_pending",
+                &parser_pending.escape_ascii().to_string(),
+                &target.parser_pending.escape_ascii().to_string(),
             )
         })
         .or_else(|| differs("hooked", hooked, &target.hooked))

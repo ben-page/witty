@@ -470,3 +470,202 @@ fn invalid_utf8_runs_take_linear_time() {
     parser.advance(&b"a\xff".repeat(LEN / 2), &mut sink);
     assert!(sink.0.len() >= LEN / 2);
 }
+
+/// Inputs that leave the parser in each state the table can rest in, with something held there where it can be.
+fn unfinished() -> Vec<(Vec<u8>, table::State)> {
+    use table::State as S;
+    let full = "1;".repeat(params::MAX_PARAMS);
+    let mut truncated = b"\x1b]2;".to_vec();
+    truncated.resize(2 + MAX_OSC_BYTES + 5, b'a');
+    let mut at_cap = b"\x1b]2;".to_vec();
+    at_cap.resize(2 + MAX_OSC_BYTES, b'a');
+    let fixtures: Vec<(&[u8], S)> = vec![
+        (b"", S::Ground),
+        (b"abc", S::Ground),
+        (b"\xc3", S::Ground),
+        (b"\xe4", S::Ground),
+        (b"\xe4\xb8", S::Ground),
+        (b"\xe0\xa0", S::Ground),
+        (b"\xed\x9f", S::Ground),
+        (b"\xf0", S::Ground),
+        (b"\xf0\x9f", S::Ground),
+        (b"\xf0\x9f\x98", S::Ground),
+        (b"\xf4\x8f\xbf", S::Ground),
+        (b"\x1b\xe4\xb8", S::Ground),
+        (b"\x1b[1\xe4", S::Ground),
+        (b"\x1b[1;2m", S::Ground),
+        (b"\x1b", S::Escape),
+        (b"\x1b[1;2\x1b", S::Escape),
+        (b"\x1b]2;t\x1b\x1b", S::Escape),
+        (b"\x1b(", S::EscapeIntermediate),
+        (b"\x1b((", S::EscapeIntermediate),
+        (b"\x1b(((", S::EscapeIntermediate),
+        (b"\x1b", S::Escape),
+        (b"\x1b[", S::CsiEntry),
+        (b"\x1b[\n", S::CsiEntry),
+        (b"\x1b[1;", S::CsiParam),
+        (b"\x1b[?", S::CsiParam),
+        (b"\x1b[>4;", S::CsiParam),
+        (b"\x1b[0", S::CsiParam),
+        (b"\x1b[38:2::1:2", S::CsiParam),
+        (b"\x1b[38:", S::CsiParam),
+        (b"\x1b[99999", S::CsiParam),
+        (b"\x1b[!", S::CsiIntermediate),
+        (b"\x1b[2 ", S::CsiIntermediate),
+        (b"\x1b[?1;2$", S::CsiIntermediate),
+        (b"\x1b[1;   ", S::CsiIntermediate),
+        (b"\x1b[1?", S::CsiIgnore),
+        (b"\x1b[ 1", S::CsiIgnore),
+        (b"\x1bP", S::DcsEntry),
+        (b"\x1bP=", S::DcsParam),
+        (b"\x1bP=1", S::DcsParam),
+        (b"\x1bP1;2:3;", S::DcsParam),
+        (b"\x1bP$", S::DcsIntermediate),
+        (b"\x1bP=1 ", S::DcsIntermediate),
+        (b"\x1bP1   ", S::DcsIntermediate),
+        (b"\x1bP=1s", S::DcsPassthrough),
+        (b"\x1bP=2sdata", S::DcsPassthrough),
+        (b"\x1bP1;2;s", S::DcsPassthrough),
+        (b"\x1bP>1:5;2$tdata\x07", S::DcsPassthrough),
+        (b"\x1bPq#0", S::DcsPassthrough),
+        (b"\x1bP=1?", S::DcsIgnore),
+        (b"\x1bP1   s", S::DcsIgnore),
+        (b"\x1bP\xe4", S::DcsIgnore),
+        (b"\x1b]", S::OscString),
+        (b"\x1b]2;par", S::OscString),
+        (b"\x1b]2;t\xc3\x7f", S::OscString),
+        (b"\x1b]2;title\x1b", S::OscEsc),
+        (b"\x1bP=1sdata\x1b", S::DcsEsc),
+        (b"\x1bPq\x1b", S::DcsEsc),
+        (b"\x1bX", S::SosPmApcString),
+        (b"\x1b^ab", S::SosPmApcString),
+        (b"\x1b_abc", S::SosPmApcString),
+    ];
+    let mut fixtures: Vec<(Vec<u8>, S)> = fixtures
+        .into_iter()
+        .map(|(input, state)| (input.to_vec(), state))
+        .collect();
+    for params in [
+        full.clone(),
+        format!("{full}5"),
+        format!("{full};;"),
+        "1:".repeat(40),
+    ] {
+        fixtures.push((format!("\x1b[{params}").into_bytes(), S::CsiParam));
+    }
+    fixtures.push((format!("\x1bP{full}5").into_bytes(), S::DcsParam));
+    fixtures.push((truncated.clone(), S::OscString));
+    fixtures.push((at_cap, S::OscString));
+    truncated.push(ESC);
+    fixtures.push((truncated, S::OscEsc));
+    fixtures
+}
+
+/// Feeds `bytes` to a fresh parser and returns it.
+fn parsed(bytes: &[u8]) -> Parser {
+    let mut parser = Parser::new();
+    parser.advance(bytes, &mut Log::default());
+    parser
+}
+
+fn pending(parser: &Parser) -> Vec<u8> {
+    let mut out = Vec::new();
+    parser.pending_bytes(&mut out);
+    out
+}
+
+/// What of `parser` the rest of its sequence can still read: the decoder at Ground, the intermediates in an ESC
+/// sequence, the whole header in a CSI or DCS one, the buffer in an OSC string; nothing in an ignore state.
+fn held(parser: &Parser) -> String {
+    use table::State as S;
+    match parser.state {
+        S::Ground => format!("{:?}", parser.utf8),
+        S::Escape | S::EscapeIntermediate => format!("{:?}", parser.intermediates),
+        S::CsiEntry
+        | S::CsiParam
+        | S::CsiIntermediate
+        | S::DcsEntry
+        | S::DcsParam
+        | S::DcsIntermediate => {
+            format!(
+                "{:?} {:?} {:?}",
+                parser.params, parser.marker, parser.intermediates
+            )
+        }
+        // The header was dispatched: its parameters are finished and read no more.
+        S::DcsPassthrough | S::DcsEsc => format!(
+            "{:?} {:?} {:?} {}",
+            parser.params.iter().collect::<Vec<_>>(),
+            parser.marker,
+            parser.intermediates,
+            char::from(parser.dcs_final)
+        ),
+        S::OscString | S::OscEsc => format!(
+            "{} bytes {:?}, truncated {}",
+            parser.osc.data().len(),
+            parser.osc.data().get(..64),
+            parser.osc.is_truncated()
+        ),
+        S::CsiIgnore | S::DcsIgnore | S::SosPmApcString => String::new(),
+    }
+}
+
+#[test]
+fn pending_bytes_bring_a_fresh_parser_to_every_state() {
+    let fixtures = unfinished();
+    let mut states: Vec<table::State> = Vec::new();
+    for (input, state) in &fixtures {
+        let source = parsed(input);
+        let shown = input.get(..40).unwrap_or(input).escape_ascii();
+        assert_eq!(source.state, *state, "the fixture {shown}");
+        let written = pending(&source);
+        let target = parsed(&written);
+        assert_eq!(target.state, source.state, "{shown}");
+        assert_eq!(held(&target), held(&source), "{shown}");
+        assert_eq!(pending(&target), written, "{shown}");
+        if !states.contains(state) {
+            states.push(*state);
+        }
+    }
+    assert_eq!(states.len(), 16, "every state is covered: {states:?}");
+}
+
+#[test]
+fn the_rest_of_a_sequence_finishes_it_the_same_after_pending_bytes() {
+    let rests: [&[u8]; 16] = [
+        b"",
+        b"m",
+        b"5;2:3mX",
+        b":3mX",
+        b" qX",
+        b"<5mX",
+        b"0X",
+        b"s\x1b\\X",
+        b"data\x1b\\X",
+        b"\x1b\\X",
+        b"\\X",
+        b"\x07X",
+        b"\xad\x80X",
+        b"\x18X",
+        b"\x1bXa\x1b\\b",
+        b"\x1b[mX",
+    ];
+    for (input, _) in unfinished() {
+        let written = pending(&parsed(&input));
+        for rest in rests {
+            let mut source = parsed(&input);
+            let mut target = parsed(&written);
+            let (mut want, mut got) = (Log::default(), Log::default());
+            source.advance(rest, &mut want);
+            target.advance(rest, &mut got);
+            let shown = input.get(..40).unwrap_or(&input).escape_ascii();
+            assert_eq!(got.0, want.0, "{shown} then {}", rest.escape_ascii());
+            assert_eq!(
+                pending(&target),
+                pending(&source),
+                "{shown} then {}",
+                rest.escape_ascii()
+            );
+        }
+    }
+}

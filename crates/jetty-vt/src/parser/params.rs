@@ -2,6 +2,8 @@
 
 use std::iter::FusedIterator;
 
+use crate::input::seq::push_decimal;
+
 /// Values, parameters and sub-parameters together; later ones are dropped.
 pub(crate) const MAX_PARAMS: usize = 32;
 
@@ -132,6 +134,24 @@ impl Params {
         (0..self.len()).filter_map(|i| self.get(i))
     }
 
+    /// Appends the parameter bytes that, read into fresh parameters, leave them in this state: each value in decimal
+    /// (a saturated one as 65535, which saturates the same), `;` before a parameter and `:` before a sub-parameter;
+    /// then the separator that ended the input if no value has started since, or that separator and a digit if the
+    /// value started since did not fit. Finished parameters write their values alone, which finish the same.
+    pub(crate) fn pending_bytes(&self, out: &mut Vec<u8>) {
+        for (i, &value) in self.values[..usize::from(self.len)].iter().enumerate() {
+            if i > 0 {
+                out.push(separator_byte(self.starts & (1 << i) != 0));
+            }
+            push_decimal(out, u32::from(value));
+        }
+        match self.open {
+            Open::Closed if self.dangling => out.push(separator_byte(self.next_starts)),
+            Open::Stored | Open::Closed => {}
+            Open::Dropped => out.extend_from_slice(&[separator_byte(self.next_starts), b'0']),
+        }
+    }
+
     fn end_value(&mut self, ends_parameter: bool) {
         if self.open == Open::Closed {
             self.open_value();
@@ -162,6 +182,11 @@ impl Default for Params {
     }
 }
 
+/// `;`, which ends a parameter, or `:`, which ends a sub-parameter.
+const fn separator_byte(ends_parameter: bool) -> u8 {
+    if ends_parameter { b';' } else { b':' }
+}
+
 /// The index of the `n`th (0-based) set bit; the caller guarantees it exists.
 fn nth_set_bit(mut bits: u32, n: usize) -> usize {
     for _ in 0..n {
@@ -174,9 +199,10 @@ fn nth_set_bit(mut bits: u32, n: usize) -> usize {
 mod tests {
     use super::*;
 
-    fn parse(text: &str) -> Params {
+    /// Reads `text` into parameters without finishing them, as a sequence still being read holds them.
+    fn read(text: &[u8]) -> Params {
         let mut params = Params::new();
-        for byte in text.bytes() {
+        for &byte in text {
             match byte {
                 b'0'..=b'9' => params.digit(byte - b'0'),
                 b';' => params.separator(),
@@ -184,6 +210,11 @@ mod tests {
                 _ => unreachable!("not a parameter byte"),
             }
         }
+        params
+    }
+
+    fn parse(text: &str) -> Params {
+        let mut params = read(text.as_bytes());
         params.finish();
         params
     }
@@ -235,6 +266,56 @@ mod tests {
         let params = parse(&format!("{}2004", "1;".repeat(32)));
         assert_eq!(params.len(), 32);
         assert_eq!(params.value(31), 1);
+    }
+
+    fn pending(params: &Params) -> Vec<u8> {
+        let mut out = Vec::new();
+        params.pending_bytes(&mut out);
+        out
+    }
+
+    #[test]
+    fn pending_bytes_recreate_parameters_being_read() {
+        let full = "1;".repeat(MAX_PARAMS);
+        let inputs = [
+            String::new(),
+            "0".into(),
+            "5".into(),
+            "5;".into(),
+            ";".into(),
+            ":".into(),
+            ";;".into(),
+            "38:2::1:2".into(),
+            "38:2::1:".into(),
+            "4:".into(),
+            "1;2:3;".into(),
+            "99999".into(),
+            "65535;7".into(),
+            full.clone(),
+            format!("{full}5"),
+            format!("{full}5:6;7"),
+            format!("{full};;"),
+            format!("{full}5:"),
+            "1:".repeat(MAX_PARAMS + 3),
+        ];
+        for text in inputs {
+            let mut params = read(text.as_bytes());
+            let mut again = read(&pending(&params));
+            // Every field, those `finish` still reads included, and the values beyond `len`.
+            assert_eq!(format!("{again:?}"), format!("{params:?}"), "{text}");
+            params.finish();
+            again.finish();
+            assert_eq!(
+                format!("{again:?}"),
+                format!("{params:?}"),
+                "{text}, finished"
+            );
+            // A DCS header in passthrough holds finished parameters; written again and finished, they read the same
+            // (which separator came last is not kept: finished parameters read no more).
+            let mut rewritten = read(&pending(&params));
+            rewritten.finish();
+            assert!(rewritten.iter().eq(params.iter()), "{text}, rewritten");
+        }
     }
 
     #[test]

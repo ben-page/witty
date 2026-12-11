@@ -6,6 +6,7 @@ mod cells;
 mod modes;
 #[cfg(test)]
 pub(crate) mod observe;
+mod pending;
 mod rows;
 mod screen;
 #[cfg(test)]
@@ -13,14 +14,17 @@ mod tests;
 
 use crate::grid::{ScreenKind, Style};
 use crate::input::seq::push_csi;
+use crate::parser::Parser;
 use crate::state::{Charsets, DecMode, State, TitleState};
 
-/// Appends to `out` the bytes that recreate `state` in a fresh terminal built from the same configuration.
+/// Appends to `out` the bytes that recreate `state`, and the place of the `parser` that feeds it, in a fresh terminal
+/// built from the same configuration.
 ///
 /// The order: the primary screen's rows, then what belongs to it alone (its saved cursor and kitty stack); the
 /// alternate screen's rows and what belongs to it alone, entered and, when the primary is active, left again
-/// ([`write_alternate`]); then the state the active screen shares ([`write_shared`]).
-pub(crate) fn write(state: &State, out: &mut Vec<u8>) {
+/// ([`write_alternate`]); the state the active screen shares ([`write_shared`]); then the sequence the parser has not
+/// finished ([`pending::write_pending`]).
+pub(crate) fn write(state: &State, parser: &Parser, out: &mut Vec<u8>) {
     let primary = state.screens.get(ScreenKind::Primary);
     let grid = &primary.grid;
     let mut writer = rows::Writer {
@@ -34,6 +38,7 @@ pub(crate) fn write(state: &State, out: &mut Vec<u8>) {
     screen::write_screen(out, &mut writer, primary, with_1048);
     write_alternate(state, out, &mut writer, with_1048);
     write_shared(state, out, &mut writer);
+    pending::write_pending(parser, out);
 }
 
 /// Writes the alternate screen: entered with `?47h`, its rows from its top-left cell, its saved cursor and kitty

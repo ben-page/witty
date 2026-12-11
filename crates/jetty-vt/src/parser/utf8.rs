@@ -49,6 +49,32 @@ impl Utf8 {
         was
     }
 
+    /// Appends the bytes of the partial sequence, which pushed to a fresh decoder leave it in this state; nothing
+    /// when idle.
+    ///
+    /// The decoder keeps the bits read so far, not the bytes. They are recovered from how many continuation bytes are
+    /// still needed and how large the bits are, because the first continuation byte excludes overlong forms: with
+    /// two needed, a 3-byte sequence after its lead holds at most `0xF` and a 4-byte one after its first continuation
+    /// at least `0x10`; with one needed, a 2-byte sequence holds at most `0x1F`, a 3-byte one `0x20..=0x3FF` and a
+    /// 4-byte one at least `0x400`.
+    pub(crate) fn pending_bytes(self, out: &mut Vec<u8>) {
+        // The lead's marker bits, which give the sequence's length, and how many of its bytes were read.
+        let (lead_marker, read) = match (self.needed, self.code_point) {
+            (1, 0..0x20) => (0xC0, 1),
+            (2, 0..0x10) => (0xE0, 1),
+            (1, 0x20..0x400) => (0xE0, 2),
+            (3, _) => (0xF0, 1),
+            (2, _) => (0xF0, 2),
+            (1, _) => (0xF0, 3),
+            _ => return,
+        };
+        let continuations = read - 1;
+        out.push(lead_marker | low_bits(self.code_point >> (6 * continuations)));
+        for i in (0..continuations).rev() {
+            out.push(0x80 | (low_bits(self.code_point >> (6 * i)) & 0x3F));
+        }
+    }
+
     /// Feeds one byte.
     pub(crate) fn push(&mut self, byte: u8) -> Utf8Step {
         if self.needed == 0 {
@@ -86,6 +112,11 @@ impl Utf8 {
         self.next = next;
         Utf8Step::Pending
     }
+}
+
+/// The low 8 bits of `bits`.
+fn low_bits(bits: u32) -> u8 {
+    bits.to_le_bytes()[0]
 }
 
 #[cfg(test)]
@@ -144,6 +175,31 @@ mod tests {
         assert!(decoder.is_pending());
         assert_eq!(decoder.push(0xAD), Utf8Step::Char('中'));
         assert!(!decoder.is_pending());
+    }
+
+    #[test]
+    fn pending_bytes_are_the_bytes_of_every_partial_sequence() {
+        // Every character of two bytes or more, cut after each of its bytes but the last.
+        let mut buffer = [0; 4];
+        let mut checked = 0;
+        for c in (0..=0x10_FFFF).filter_map(char::from_u32) {
+            let bytes = c.encode_utf8(&mut buffer).as_bytes();
+            for cut in 1..bytes.len() {
+                let mut decoder = Utf8::new();
+                for &byte in &bytes[..cut] {
+                    assert_eq!(decoder.push(byte), Utf8Step::Pending);
+                }
+                let mut out = Vec::new();
+                decoder.pending_bytes(&mut out);
+                assert_eq!(out, &bytes[..cut], "{c:?} cut after {cut}");
+                checked += 1;
+            }
+        }
+        // Two-byte characters cut once, three-byte ones (surrogates excluded) twice, four-byte ones three times.
+        assert_eq!(checked, 0x780 + 2 * 0xF000 + 3 * 0x10_0000);
+        let mut out = Vec::new();
+        Utf8::new().pending_bytes(&mut out);
+        assert_eq!(out, b"", "an idle decoder holds nothing");
     }
 
     #[test]

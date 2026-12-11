@@ -82,6 +82,15 @@ impl Intermediates {
     fn as_slice(&self) -> &[u8] {
         &self.bytes[..usize::from(self.len)]
     }
+
+    /// Appends the bytes that collect these intermediates: the two kept, and one more when a third overflowed them
+    /// (which one does not matter: it is not kept).
+    fn pending_bytes(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(self.as_slice());
+        if self.overflowed {
+            out.push(b' ');
+        }
+    }
 }
 
 /// Turns bytes into [`Perform`] calls. Feed it any chunking of the stream; it keeps its place between calls.
@@ -93,6 +102,9 @@ pub(crate) struct Parser {
     marker: Option<u8>,
     intermediates: Intermediates,
     osc: osc::OscBuffer,
+    /// The final byte of the DCS header that was hooked, so [`pending_bytes`](Self::pending_bytes) can write the
+    /// header again; set once per DCS, read only when written.
+    dcs_final: u8,
 }
 
 impl Parser {
@@ -105,6 +117,7 @@ impl Parser {
             marker: None,
             intermediates: Intermediates::new(),
             osc: osc::OscBuffer::new(),
+            dcs_final: 0,
         }
     }
 
@@ -192,6 +205,7 @@ impl Parser {
                 }
                 table::Action::Hook => {
                     self.params.finish();
+                    self.dcs_final = byte;
                     if self.intermediates.overflowed {
                         next = table::State::DcsIgnore;
                     } else {
@@ -283,6 +297,55 @@ impl Parser {
     }
 }
 
+impl Parser {
+    /// Appends the bytes that bring a fresh parser to this one's place, so the rest of a sequence, string or
+    /// character it has begun finishes there as here; nothing at rest. It reads what the parser holds already (the
+    /// partial character, an ESC sequence's intermediates, a CSI or DCS header, an OSC string), and runs only when
+    /// called.
+    ///
+    /// The ignore states and SOS, PM and APC hold nothing, so any bytes the table sends there will do. A hooked DCS
+    /// writes its header, whose final byte hooks the same row; its data was discarded. An OSC cut at
+    /// [`MAX_OSC_BYTES`] writes the bytes kept and one more, which is dropped and cuts the target's too.
+    pub(crate) fn pending_bytes(&self, out: &mut Vec<u8>) {
+        use table::State as S;
+        match self.state {
+            S::Ground => self.utf8.pending_bytes(out),
+            S::Escape | S::EscapeIntermediate => {
+                out.push(ESC);
+                self.intermediates.pending_bytes(out);
+            }
+            S::CsiEntry | S::CsiParam | S::CsiIntermediate => self.header_bytes(b'[', out),
+            // A marker after a parameter.
+            S::CsiIgnore => out.extend_from_slice(b"\x1b[0?"),
+            S::DcsEntry | S::DcsParam | S::DcsIntermediate => self.header_bytes(b'P', out),
+            S::DcsPassthrough | S::DcsEsc => {
+                self.header_bytes(b'P', out);
+                out.push(self.dcs_final);
+            }
+            S::DcsIgnore => out.extend_from_slice(b"\x1bP0?"),
+            S::OscString | S::OscEsc => {
+                out.extend_from_slice(b"\x1b]");
+                out.extend_from_slice(self.osc.data());
+                if self.osc.is_truncated() {
+                    out.push(b' ');
+                }
+            }
+            S::SosPmApcString => out.extend_from_slice(b"\x1b_"),
+        }
+        if matches!(self.state, S::OscEsc | S::DcsEsc) {
+            out.push(ESC);
+        }
+    }
+
+    /// Appends `ESC introducer`, then the marker, parameters and intermediates collected so far.
+    fn header_bytes(&self, introducer: u8, out: &mut Vec<u8>) {
+        out.extend_from_slice(&[ESC, introducer]);
+        out.extend(self.marker);
+        self.params.pending_bytes(out);
+        self.intermediates.pending_bytes(out);
+    }
+}
+
 impl Default for Parser {
     fn default() -> Self {
         Self::new()
@@ -291,19 +354,21 @@ impl Default for Parser {
 
 #[cfg(test)]
 impl Parser {
-    /// Whether the parser is between sequences and characters, as a state round trip compares it.
-    pub(crate) fn observe(&self) -> bool {
-        // The sequence collected so far is compared as the bytes that recreate it once the writer writes them
-        // (decision 1); until then a round trip requires the parser at rest.
+    /// The bytes of the sequence, string or character not finished, as a state round trip compares them.
+    pub(crate) fn observe(&self) -> Vec<u8> {
+        // Every field is read by `pending_bytes`, which writes what of each a fresh parser can be brought to.
         let Self {
-            state,
-            utf8,
+            state: _,
+            utf8: _,
             params: _,
             marker: _,
             intermediates: _,
             osc: _,
+            dcs_final: _,
         } = self;
-        *state == table::State::Ground && !utf8.is_pending()
+        let mut out = Vec::new();
+        self.pending_bytes(&mut out);
+        out
     }
 }
 
