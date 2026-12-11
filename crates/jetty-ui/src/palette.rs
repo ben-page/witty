@@ -1,13 +1,9 @@
 //! The command palette: a filter-and-rank model over entries from
 //! [`PaletteSource`]s, and the modal that shows it.
 
-use egui::{Align2, FontId, Id, Key, Modal, Modifiers, Sense, TextEdit, Vec2};
-use jetty_config::Chord;
-
 use crate::chords::chord_label;
 use crate::command::{Command, CommandId, Offer, WindowFacts, WorkspaceChoice};
 use crate::menus::split_with_profile;
-use crate::shortcuts::chord_matches;
 
 /// Rows shown at once.
 pub const MAX_ROWS: usize = 12;
@@ -187,6 +183,8 @@ pub fn score(query: &str, haystack: &str) -> Option<i32> {
 }
 
 /// The palette's state: the entries, the query and the ranked matches.
+/// `Default` is an empty placeholder for taking the palette out of its slot.
+#[derive(Default)]
 pub struct Palette {
     query: String,
     entries: Vec<PaletteEntry>,
@@ -194,7 +192,9 @@ pub struct Palette {
     haystacks: Vec<Vec<char>>,
     /// Indices into `entries`, best first.
     matches: Vec<usize>,
-    selected: usize,
+    /// The position among the matches of the selected row: an enabled one,
+    /// or `None` when no matching row can run.
+    selected: Option<usize>,
     /// Not yet shown: the frame that opened the palette may still hold the
     /// toggle chord's press, which must not close it again.
     fresh: bool,
@@ -214,57 +214,102 @@ impl Palette {
                 h.chars().flat_map(char::to_lowercase).collect()
             })
             .collect();
-        let matches = (0..entries.len()).collect();
+        let matches: Vec<usize> = (0..entries.len()).collect();
+        // The first frame moves it off a row that cannot run ([`Self::settle`]).
+        let selected = (!matches.is_empty()).then_some(0);
         Self {
             query: String::new(),
             entries,
             haystacks,
             matches,
-            selected: 0,
+            selected,
             fresh: true,
         }
     }
 
-    /// Re-ranks for a new query and selects the first match.
-    pub fn set_query(&mut self, q: &str) {
+    /// Re-ranks for a new query and selects the first matching row that
+    /// `is_enabled` accepts.
+    pub fn set_query(&mut self, q: &str, is_enabled: impl Fn(&PaletteEntry) -> bool) {
         self.query.clear();
         self.query.push_str(q);
-        self.selected = 0;
+        self.selected = None;
         let nq = normalize(q);
+        self.matches.clear();
         if nq.is_empty() {
             // Everything matches with score 0: registration order.
-            self.matches.clear();
             self.matches.extend(0..self.entries.len());
-            return;
+        } else {
+            let mut scored: Vec<(i32, usize)> = self
+                .haystacks
+                .iter()
+                .enumerate()
+                .filter_map(|(i, h)| score_chars(&nq, h).map(|s| (s, i)))
+                .collect();
+            // Best score first; equal scores keep declaration order.
+            scored.sort_by(|(sa, ia), (sb, ib)| sb.cmp(sa).then_with(|| ia.cmp(ib)));
+            self.matches.extend(scored.into_iter().map(|(_, i)| i));
         }
-        let mut scored: Vec<(i32, usize)> = self
-            .haystacks
-            .iter()
-            .enumerate()
-            .filter_map(|(i, h)| score_chars(&nq, h).map(|s| (s, i)))
-            .collect();
-        // Best score first; equal scores keep declaration order.
-        scored.sort_by(|(sa, ia), (sb, ib)| sb.cmp(sa).then_with(|| ia.cmp(ib)));
-        self.matches.clear();
-        self.matches.extend(scored.into_iter().map(|(_, i)| i));
+        self.settle(is_enabled);
     }
 
-    /// Moves the selection, staying within the matches.
-    pub fn move_selection(&mut self, delta: isize) {
+    /// Whether the row at `pos` among the matches is enabled.
+    fn enabled_at(&self, pos: usize, is_enabled: &impl Fn(&PaletteEntry) -> bool) -> bool {
+        self.matches
+            .get(pos)
+            .is_some_and(|&i| is_enabled(&self.entries[i]))
+    }
+
+    /// Keeps the selection on an enabled row: a selected row that is
+    /// enabled stays; else the nearest enabled one after it, else before it;
+    /// with none, nothing is selected. A row's state can change while the
+    /// palette is open.
+    pub fn settle(&mut self, is_enabled: impl Fn(&PaletteEntry) -> bool) {
+        if self
+            .selected
+            .is_some_and(|s| self.enabled_at(s, &is_enabled))
+        {
+            return;
+        }
+        let from = self.selected.unwrap_or(0).min(self.matches.len());
+        self.selected = (from..self.matches.len())
+            .chain((0..from).rev())
+            .find(|&pos| self.enabled_at(pos, &is_enabled));
+    }
+
+    /// Moves the selection `delta` rows, skipping rows that are not
+    /// enabled and staying within the matches. At the end of the enabled
+    /// rows it stays where it is.
+    pub fn move_selection(&mut self, delta: isize, is_enabled: impl Fn(&PaletteEntry) -> bool) {
+        let Some(current) = self.selected else {
+            return;
+        };
         let last = self.matches.len().saturating_sub(1);
-        self.selected = self.selected.saturating_add_signed(delta).min(last);
+        let target = current.saturating_add_signed(delta).min(last);
+        let ok = |pos: &usize| self.enabled_at(*pos, &is_enabled);
+        let found = if delta > 0 {
+            (target..=last).find(ok)
+        } else {
+            (0..=target).rev().find(ok)
+        };
+        if found.is_some() {
+            self.selected = found;
+        }
     }
 
     /// The selected entry, if anything matches.
     #[must_use]
     pub fn chosen(&self) -> Option<&PaletteEntry> {
-        self.matches.get(self.selected).map(|&i| &self.entries[i])
+        self.selected
+            .and_then(|s| self.matches.get(s))
+            .map(|&i| &self.entries[i])
     }
 
     /// The rows to draw: at most [`MAX_ROWS`], keeping the selection in
     /// view. Each item is `(position among the matches, entry)`.
     pub fn visible(&self) -> impl Iterator<Item = (usize, &PaletteEntry)> {
-        let start = (self.selected + 1).saturating_sub(MAX_ROWS);
+        let start = self
+            .selected
+            .map_or(0, |s| (s + 1).saturating_sub(MAX_ROWS));
         self.matches
             .iter()
             .enumerate()
@@ -285,124 +330,8 @@ pub enum PaletteOutcome {
     Run(PaletteTarget),
 }
 
-/// Rows one page key moves.
-const PAGE: isize = 12;
-const WIDTH: f32 = 560.0;
-const ROW_HEIGHT: f32 = 24.0;
-
-/// The shortcut text's colour: weak on a plain row, strong on the
-/// highlighted row (weak text on the selection fill has too little
-/// contrast).
-fn shortcut_color(visuals: &egui::Visuals, highlighted: bool) -> egui::Color32 {
-    if highlighted {
-        visuals.strong_text_color()
-    } else {
-        visuals.weak_text_color()
-    }
-}
-
-/// Draws the palette as a modal and handles its keys and mouse.
-pub fn show(ctx: &egui::Context, p: &mut Palette, toggle_chord: Option<&Chord>) -> PaletteOutcome {
-    // Keys are taken before the text field sees them.
-    // The toggle chord counts only as a fresh press (not a key-repeat while
-    // held) after the palette's first frame.
-    let fresh = std::mem::replace(&mut p.fresh, false);
-    let mut close = false;
-    let mut enter = false;
-    ctx.input_mut(|i| {
-        if let Some(chord) = toggle_chord.filter(|_| !fresh) {
-            close |= i.events.iter().any(|e| {
-                matches!(e, egui::Event::Key { key, physical_key, pressed: true, repeat: false, modifiers }
-                    if chord_matches(chord, *key, *physical_key, *modifiers))
-            });
-        }
-        close |= i.consume_key(Modifiers::NONE, Key::Escape);
-        enter = i.consume_key(Modifiers::NONE, Key::Enter);
-        for (key, delta) in [
-            (Key::ArrowUp, -1),
-            (Key::ArrowDown, 1),
-            (Key::PageUp, -PAGE),
-            (Key::PageDown, PAGE),
-        ] {
-            while i.consume_key(Modifiers::NONE, key) {
-                p.move_selection(delta);
-            }
-        }
-    });
-    if close {
-        return PaletteOutcome::Close;
-    }
-    if enter {
-        return p.chosen().map_or(PaletteOutcome::Open, |e| {
-            PaletteOutcome::Run(e.target.clone())
-        });
-    }
-
-    let width = WIDTH.min(ctx.content_rect().width() * 0.9);
-    let mut query = std::mem::take(&mut p.query);
-    let mut changed = false;
-    let mut hover = None;
-    let mut click = None;
-    let res = Modal::new(Id::unique("jetty-palette")).show(ctx, |ui| {
-        ui.set_width(width);
-        let edit = ui.add(
-            TextEdit::singleline(&mut query)
-                .desired_width(f32::INFINITY)
-                .hint_text("Type a command"),
-        );
-        if !edit.has_focus() {
-            edit.request_focus();
-        }
-        changed = edit.changed();
-        ui.add_space(4.0);
-        let moved = ui.input(|i| i.pointer.delta() != Vec2::ZERO);
-        for (pos, entry) in p.visible() {
-            let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, ROW_HEIGHT), Sense::click());
-            if pos == p.selected {
-                ui.painter()
-                    .rect_filled(rect, 3.0, ui.visuals().selection.bg_fill);
-            }
-            let font = FontId::proportional(14.0);
-            ui.painter().text(
-                rect.left_center() + Vec2::new(6.0, 0.0),
-                Align2::LEFT_CENTER,
-                &entry.label,
-                font.clone(),
-                ui.visuals().strong_text_color(),
-            );
-            if let Some(shortcut) = &entry.shortcut {
-                ui.painter().text(
-                    rect.right_center() - Vec2::new(6.0, 0.0),
-                    Align2::RIGHT_CENTER,
-                    shortcut,
-                    font,
-                    shortcut_color(ui.visuals(), pos == p.selected),
-                );
-            }
-            if resp.hovered() && moved {
-                hover = Some(pos);
-            }
-            if resp.clicked() {
-                click = Some(pos);
-            }
-        }
-    });
-    if changed {
-        p.set_query(&query);
-    } else {
-        p.query = query;
-    }
-    if let Some(pos) = hover {
-        p.selected = pos;
-    }
-    if let Some(&i) = click.and_then(|pos| p.matches.get(pos)) {
-        return PaletteOutcome::Run(p.entries[i].target.clone());
-    }
-    if res.backdrop_response.clicked() {
-        return PaletteOutcome::Close;
-    }
-    PaletteOutcome::Open
-}
+mod view;
+pub use view::show;
 
 #[cfg(test)]
 mod tests;

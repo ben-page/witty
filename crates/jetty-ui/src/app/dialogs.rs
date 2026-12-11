@@ -38,8 +38,9 @@ impl ClientApp {
         }
     }
 
-    /// Carries out the palette entry the user chose: a built-in row
-    /// resolves now, against the window as it is (as its chord would).
+    /// Carries out the palette entry the user chose: a row resolves now,
+    /// against the window as it is (a built-in as its chord would, a profile,
+    /// split or move row as the menus would).
     fn run_palette_target(&mut self, target: &PaletteTarget) {
         let command = target.resolve(&self.window_facts());
         match (command, target) {
@@ -52,15 +53,21 @@ impl ClientApp {
 
     /// Shows the open command palette and carries out its outcome.
     fn show_palette(&mut self) {
-        let Some(Dialog::Palette(p)) = self.dialog.as_mut() else {
+        let Some(Dialog::Palette(slot)) = self.dialog.as_mut() else {
             return;
         };
+        // Out of the slot while it is drawn: the facts borrow the whole app.
+        let mut p = std::mem::take(slot);
         let chord = self
             .bindings
             .iter()
             .find(|(_, a)| *a == Action::CommandPalette)
             .map(|(c, _)| c);
-        match palette::show(&self.ctx, p, chord) {
+        let outcome = palette::show(&self.ctx, &mut p, &self.window_facts(), chord);
+        if let Some(Dialog::Palette(slot)) = self.dialog.as_mut() {
+            *slot = p;
+        }
+        match outcome {
             PaletteOutcome::Open => {}
             PaletteOutcome::Close => self.close_dialog(),
             PaletteOutcome::Run(target) => {
@@ -2182,7 +2189,7 @@ mod tests {
         let Some(Dialog::Palette(p)) = app.dialog.as_mut() else {
             panic!("the palette is open");
         };
-        p.set_query("open settings");
+        p.set_query("open settings", |_| true);
         app.show_dialog(AREA, 1, enter());
         assert!(matches!(app.dialog.as_ref(), Some(Dialog::Settings(_))));
         assert_eq!(app.recorded.unanswered_closes, 0, "palette");
@@ -2198,7 +2205,7 @@ mod tests {
         let Some(Dialog::Palette(p)) = app.dialog.as_mut() else {
             panic!("the palette is open");
         };
-        p.set_query("open settings");
+        p.set_query("open settings", |_| true);
         app.show_dialog(super::super::test_support::AREA, 1, enter());
         assert!(
             matches!(app.dialog.as_ref(), Some(Dialog::Settings(_))),
@@ -2223,7 +2230,7 @@ mod tests {
         let Some(Dialog::Palette(p)) = app.dialog.as_mut() else {
             panic!("the palette is open");
         };
-        p.set_query(name);
+        p.set_query(name, |_| true);
         let row = p
             .chosen()
             .unwrap_or_else(|| panic!("{name:?} matched nothing"));

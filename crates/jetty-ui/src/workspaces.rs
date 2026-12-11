@@ -343,7 +343,7 @@ mod tests {
         WorkspaceSource.entries(&cx, &mut out);
         assert_eq!(out[0].label, format!("Switch to Workspace: {cut}"));
         let mut p = crate::palette::Palette::new(out);
-        p.set_query("tail");
+        p.set_query("tail", |_| true);
         assert!(p.chosen().is_some(), "the whole name is searched");
     }
 

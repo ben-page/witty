@@ -1,5 +1,8 @@
+use super::view::{PAGE, shortcut_color};
 use super::*;
 use crate::test_frame::HeadlessUi;
+use egui::{Key, Modifiers};
+use jetty_config::Chord;
 use jetty_config::{Action, default_bindings};
 
 fn actions() -> Palette {
@@ -80,7 +83,7 @@ fn a_window_with_no_workspace_lists_only_what_can_run() {
 }
 
 fn first(p: &mut Palette, q: &str) -> PaletteTarget {
-    p.set_query(q);
+    p.set_query(q, |_| true);
     p.chosen()
         .unwrap_or_else(|| panic!("{q:?} matched nothing"))
         .target
@@ -173,8 +176,8 @@ fn palette_lists_toggle_activity_panel_with_its_chord() {
 #[test]
 fn empty_query_lists_everything_in_order() {
     let mut p = actions();
-    p.set_query("sr");
-    p.set_query("");
+    p.set_query("sr", |_| true);
+    p.set_query("", |_| true);
     assert_eq!(p.matches, (0..CommandId::ALL.len()).collect::<Vec<_>>());
     assert_eq!(
         p.chosen().map(|e| e.target.clone()),
@@ -185,7 +188,7 @@ fn empty_query_lists_everything_in_order() {
 #[test]
 fn word_starts_beat_scattered_letters() {
     let mut p = actions();
-    p.set_query("sr");
+    p.set_query("sr", |_| true);
     let order: Vec<_> = p.visible().map(|(_, e)| e.target.clone()).collect();
     let at = |a| order.iter().position(|t| *t == PaletteTarget::Builtin(a));
     assert!(at(CommandId::SplitRight).unwrap() < at(CommandId::ScrollPageUp).unwrap());
@@ -194,7 +197,7 @@ fn word_starts_beat_scattered_letters() {
 #[test]
 fn prefix_beats_inner_match() {
     let mut p = actions();
-    p.set_query("pa");
+    p.set_query("pa", |_| true);
     let order: Vec<_> = p
         .matches
         .iter()
@@ -224,7 +227,7 @@ fn palette_ties_keep_declaration_order() {
     let promote = "Promote Scratch to Tab scratch";
     // Both say "scratch" at a word start: the same score.
     assert_eq!(score("scratch", toggle), score("scratch", promote));
-    p.set_query("scratch");
+    p.set_query("scratch", |_| true);
     let order: Vec<_> = p
         .matches
         .iter()
@@ -280,7 +283,7 @@ fn query_is_case_insensitive() {
 #[test]
 fn no_match_chooses_nothing() {
     let mut p = actions();
-    p.set_query("xyzzy");
+    p.set_query("xyzzy", |_| true);
     assert_eq!(p.matches.len(), 0);
     assert!(p.chosen().is_none());
     assert_eq!(p.visible().count(), 0);
@@ -289,23 +292,23 @@ fn no_match_chooses_nothing() {
 #[test]
 fn selection_moves_clamps_and_resets_on_new_query() {
     let mut p = actions();
-    p.move_selection(-1);
-    assert_eq!(p.selected, 0);
-    p.move_selection(2);
-    assert_eq!(p.selected, 2);
-    p.move_selection(1000);
-    assert_eq!(p.selected, CommandId::ALL.len() - 1);
-    p.set_query("tab");
-    assert_eq!(p.selected, 0);
-    p.move_selection(-1000);
-    assert_eq!(p.selected, 0);
+    p.move_selection(-1, |_| true);
+    assert_eq!(p.selected, Some(0));
+    p.move_selection(2, |_| true);
+    assert_eq!(p.selected, Some(2));
+    p.move_selection(1000, |_| true);
+    assert_eq!(p.selected, Some(CommandId::ALL.len() - 1));
+    p.set_query("tab", |_| true);
+    assert_eq!(p.selected, Some(0));
+    p.move_selection(-1000, |_| true);
+    assert_eq!(p.selected, Some(0));
 }
 
 #[test]
 fn visible_shows_at_most_twelve_rows_around_the_selection() {
     let mut p = actions();
     assert_eq!(p.visible().count(), MAX_ROWS);
-    p.move_selection(20);
+    p.move_selection(20, |_| true);
     let rows: Vec<_> = p.visible().map(|(i, _)| i).collect();
     assert_eq!(rows.len(), MAX_ROWS);
     assert!(rows.contains(&20));
@@ -315,11 +318,11 @@ fn visible_shows_at_most_twelve_rows_around_the_selection() {
 fn odd_queries_do_not_panic() {
     let mut p = actions();
     for q in ["é", "日本", "   ", &"a".repeat(10_000), "\u{0}"] {
-        p.set_query(q);
+        p.set_query(q, |_| true);
         let _ = p.chosen();
         let _ = p.visible().count();
     }
-    p.set_query("   ");
+    p.set_query("   ", |_| true);
     assert_eq!(p.matches.len(), CommandId::ALL.len());
     assert_eq!(score(&"a".repeat(10_000), "new tab"), None);
 }
@@ -357,10 +360,20 @@ fn key_p(pressed: bool) -> egui::Event {
 
 /// Runs one egui frame with `events`, showing the palette in it.
 fn frame(h: &mut HeadlessUi, p: &mut Palette, events: Vec<egui::Event>) -> PaletteOutcome {
+    frame_in(h, p, &WindowFacts::empty(), events)
+}
+
+/// [`frame`] for a window with these facts.
+fn frame_in(
+    h: &mut HeadlessUi,
+    p: &mut Palette,
+    facts: &WindowFacts<'_>,
+    events: Vec<egui::Event>,
+) -> PaletteOutcome {
     let chord = palette_chord();
     let mut outcomes = Vec::new();
     let _ = h.frame(events, |ui| {
-        outcomes.push(show(ui.ctx(), p, Some(&chord)));
+        outcomes.push(show(ui.ctx(), p, facts, Some(&chord)));
     });
     outcomes.remove(0)
 }
@@ -424,4 +437,253 @@ fn registered_sources_follow_the_actions() {
         first(&mut p, "fish"),
         PaletteTarget::Command(Command::NewTab)
     );
+}
+
+/// A window with a workspace and two tabs, the first active, and no
+/// selection, as `has_selection` says.
+fn two_tabs<'a>(
+    bindings: &'a [(Chord, Action)],
+    tabs: &'a [jetty_protocol::TabView],
+    has_selection: bool,
+) -> WindowFacts<'a> {
+    WindowFacts {
+        bindings,
+        window_mode: jetty_config::WindowMode::Window,
+        has_workspace: true,
+        active_tab: Some(0),
+        tabs,
+        has_selection,
+        ..WindowFacts::empty()
+    }
+}
+
+/// The palette's built-in rows for `facts`.
+fn rows_for(facts: &WindowFacts<'_>) -> Palette {
+    let mut out = Vec::new();
+    BuiltinSource.entries(facts, &mut out);
+    Palette::new(out)
+}
+
+fn can_run<'a>(facts: &'a WindowFacts<'a>) -> impl Fn(&PaletteEntry) -> bool + 'a {
+    |e| e.target.resolve(facts).is_some()
+}
+
+fn press(key: Key) -> Vec<egui::Event> {
+    vec![egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    }]
+}
+
+fn label(p: &Palette) -> Option<&str> {
+    p.chosen().map(|e| e.label.as_str())
+}
+
+/// A headless window that has laid out the palette once (the first frames
+/// run with the fonts installed).
+fn settled(p: &mut Palette, facts: &WindowFacts<'_>) -> HeadlessUi {
+    let mut h = HeadlessUi::new(egui::vec2(1440.0, 900.0));
+    frame_in(&mut h, p, facts, Vec::new());
+    frame_in(&mut h, p, facts, Vec::new());
+    h
+}
+
+#[test]
+fn selection_and_arrows_skip_disabled_rows() {
+    let b = default_bindings();
+    let tabs = [
+        jetty_protocol::TabView::default(),
+        jetty_protocol::TabView::default(),
+    ];
+    let facts = two_tabs(&b, &tabs, false);
+    let mut p = rows_for(&facts);
+    // Disabled rows still match and keep their place: five tab rows, two
+    // of them able to run.
+    p.set_query("gototab", can_run(&facts));
+    let rows: Vec<_> = p
+        .matches
+        .iter()
+        .map(|&i| p.entries[i].label.as_str())
+        .collect();
+    assert_eq!(
+        &rows[..5],
+        [
+            "Go to Tab 1",
+            "Go to Tab 2",
+            "Go to Tab 3",
+            "Go to Tab 4",
+            "Go to Tab 5"
+        ]
+    );
+    assert_eq!(label(&p), Some("Go to Tab 1"));
+    p.move_selection(1, can_run(&facts));
+    assert_eq!(label(&p), Some("Go to Tab 2"));
+    // Down skips the tabs that do not exist; Up comes back over them.
+    p.move_selection(1, can_run(&facts));
+    assert_eq!(label(&p), Some("Go to Last Tab"));
+    p.move_selection(-1, can_run(&facts));
+    assert_eq!(label(&p), Some("Go to Tab 2"));
+    // A page key lands on an enabled row, never a disabled one.
+    p.move_selection(PAGE, can_run(&facts));
+    assert!(p.chosen().is_some_and(|e| can_run(&facts)(e)));
+    p.move_selection(-PAGE, can_run(&facts));
+    assert_eq!(label(&p), Some("Go to Tab 1"));
+    // A query matching only disabled rows selects nothing.
+    p.set_query("gototab5", can_run(&facts));
+    assert_eq!(p.matches.len(), 1);
+    assert_eq!(p.chosen().map(|e| &e.target), None);
+}
+
+#[test]
+fn enter_runs_nothing_without_an_enabled_row() {
+    let b = default_bindings();
+    let tabs = [
+        jetty_protocol::TabView::default(),
+        jetty_protocol::TabView::default(),
+    ];
+    let facts = two_tabs(&b, &tabs, false);
+    let mut p = rows_for(&facts);
+    let mut h = settled(&mut p, &facts);
+    p.set_query("gototab5", can_run(&facts));
+    assert_eq!(
+        frame_in(&mut h, &mut p, &facts, press(Key::Enter)),
+        PaletteOutcome::Open
+    );
+    // Enter on the enabled row runs it.
+    p.set_query("gototab2", can_run(&facts));
+    assert_eq!(
+        frame_in(&mut h, &mut p, &facts, press(Key::Enter)),
+        PaletteOutcome::Run(PaletteTarget::Builtin(CommandId::GoToTab2))
+    );
+}
+
+/// What one frame draws of the palette.
+fn draw(h: &mut HeadlessUi, p: &mut Palette, facts: &WindowFacts<'_>) -> crate::test_frame::Drawn {
+    h.frame(Vec::new(), |ui| {
+        let _ = show(ui.ctx(), p, facts, None);
+    })
+}
+
+#[test]
+fn disabled_rows_are_drawn_weak_and_enabled_rows_strong() {
+    let b = default_bindings();
+    let tabs = [
+        jetty_protocol::TabView::default(),
+        jetty_protocol::TabView::default(),
+    ];
+    let facts = two_tabs(&b, &tabs, false);
+    let mut p = rows_for(&facts);
+    let mut h = settled(&mut p, &facts);
+    let visuals = h.ctx.global_style().visuals.clone();
+    // Copy has no selection; Go to Tab 5 has no fifth tab.
+    p.set_query("copy", can_run(&facts));
+    let drawn = draw(&mut h, &mut p, &facts);
+    assert_eq!(drawn.text_color("Copy"), visuals.weak_text_color());
+    // The shortcut of a disabled row is weak as well.
+    let chord = p
+        .entries
+        .iter()
+        .find(|e| e.label == "Copy")
+        .unwrap()
+        .shortcut
+        .clone();
+    let chord = chord.expect("Copy has a shortcut");
+    assert_eq!(drawn.text_color(&chord), visuals.weak_text_color());
+    p.set_query("gototab", can_run(&facts));
+    let drawn = draw(&mut h, &mut p, &facts);
+    assert_eq!(drawn.text_color("Go to Tab 5"), visuals.weak_text_color());
+    assert_eq!(drawn.text_color("Go to Tab 1"), visuals.strong_text_color());
+}
+
+#[test]
+fn a_click_on_a_disabled_row_does_nothing() {
+    let b = default_bindings();
+    let tabs = [
+        jetty_protocol::TabView::default(),
+        jetty_protocol::TabView::default(),
+    ];
+    let facts = two_tabs(&b, &tabs, false);
+    let mut p = rows_for(&facts);
+    let mut h = settled(&mut p, &facts);
+    p.set_query("gototab", can_run(&facts));
+    // The modal re-centres as its list shrinks: measure once it has.
+    let _ = draw(&mut h, &mut p, &facts);
+    let _ = draw(&mut h, &mut p, &facts);
+    let drawn = draw(&mut h, &mut p, &facts);
+    let at = |t: &str| drawn.text_rect(t).center();
+    assert_eq!(
+        frame_in(
+            &mut h,
+            &mut p,
+            &facts,
+            crate::test_frame::click_at(at("Go to Tab 5"))
+        ),
+        PaletteOutcome::Open
+    );
+    assert_eq!(label(&p), Some("Go to Tab 1"), "the selection did not move");
+    // egui hit-tests against the previous frame: hover, then click.
+    let second_row = at("Go to Tab 2");
+    frame_in(
+        &mut h,
+        &mut p,
+        &facts,
+        vec![egui::Event::PointerMoved(second_row)],
+    );
+    assert_eq!(
+        frame_in(
+            &mut h,
+            &mut p,
+            &facts,
+            crate::test_frame::click_at(second_row)
+        ),
+        PaletteOutcome::Run(PaletteTarget::Builtin(CommandId::GoToTab2))
+    );
+}
+
+#[test]
+fn a_row_that_becomes_runnable_while_the_palette_is_open_becomes_enabled() {
+    let b = default_bindings();
+    let tabs = [
+        jetty_protocol::TabView::default(),
+        jetty_protocol::TabView::default(),
+    ];
+    let mut p = rows_for(&two_tabs(&b, &tabs, false));
+    let none = two_tabs(&b, &tabs, false);
+    let mut h = settled(&mut p, &none);
+    p.set_query("copy", can_run(&none));
+    assert_eq!(
+        frame_in(&mut h, &mut p, &none, press(Key::Enter)),
+        PaletteOutcome::Open
+    );
+    assert!(p.chosen().is_none());
+    // The user selects text; the same open palette now offers Copy.
+    let some = two_tabs(&b, &tabs, true);
+    let drawn = draw(&mut h, &mut p, &some);
+    let strong = h.ctx.global_style().visuals.strong_text_color();
+    assert_eq!(drawn.text_color("Copy"), strong);
+    assert_eq!(label(&p), Some("Copy"), "the selection moved onto it");
+    assert_eq!(
+        frame_in(&mut h, &mut p, &some, press(Key::Enter)),
+        PaletteOutcome::Run(PaletteTarget::Builtin(CommandId::Copy))
+    );
+}
+
+#[test]
+fn a_selected_row_that_stops_being_runnable_hands_the_selection_on() {
+    let b = default_bindings();
+    let tabs = [
+        jetty_protocol::TabView::default(),
+        jetty_protocol::TabView::default(),
+    ];
+    let some = two_tabs(&b, &tabs, true);
+    let none = two_tabs(&b, &tabs, false);
+    let mut p = rows_for(&some);
+    let mut h = settled(&mut p, &some);
+    p.set_query("copy", can_run(&some));
+    assert_eq!(label(&p), Some("Copy"));
+    let _ = draw(&mut h, &mut p, &none);
+    assert!(p.chosen().is_none(), "no enabled row matches");
 }

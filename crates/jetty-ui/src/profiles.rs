@@ -515,7 +515,7 @@ mod tests {
         BuiltinSource.entries(&cx, &mut all);
         ProfileSource.entries(&cx, &mut all);
         let mut p = Palette::new(all);
-        p.set_query("claude");
+        p.set_query("claude", |_| true);
         assert_eq!(
             p.chosen().map(|e| e.target.clone()),
             Some(PaletteTarget::Command(Command::NewTabWith(1)))
