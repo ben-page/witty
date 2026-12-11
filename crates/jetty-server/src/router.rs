@@ -134,7 +134,6 @@ enum Wake {
     ShutdownGone,
 }
 
-#[allow(clippy::struct_excessive_bools)] // independent switches: config copies and dirty flags
 pub(crate) struct Router {
     /// The listener, from [`run`](Self::run) until the router decides to
     /// exit (see `exit`). Declared first, so a router dropped without that

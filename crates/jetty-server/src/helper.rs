@@ -118,27 +118,73 @@ impl RespawnBudget {
     }
 }
 
+/// What the helper's process is doing. `restart` is owed only while a process runs, so no other state holds it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Process {
+    /// No process runs and none said goodbye: the next launch rule that fires starts one.
+    NotRunning,
+    /// The process of this launch runs. `restart`: start another when it ends.
+    Running { launch: u64, restart: bool },
+    /// The process of this launch runs and said goodbye. `restart`: the file wanted a helper meanwhile, or the
+    /// connection was dropped; it only counts once a goodbye is forgotten.
+    RunningAfterGoodbye { launch: u64, restart: bool },
+    /// No process runs and the last one said goodbye: not started again until the file wants it.
+    Left,
+}
+
+impl Process {
+    fn said_goodbye(self) -> Self {
+        match self {
+            Self::NotRunning => Self::Left,
+            Self::Running { launch, restart } => Self::RunningAfterGoodbye { launch, restart },
+            gone @ (Self::RunningAfterGoodbye { .. } | Self::Left) => gone,
+        }
+    }
+
+    /// The goodbye is forgotten; `owe_restart` marks a running process to be replaced when it ends.
+    fn forgot_goodbye(self, owe_restart: bool) -> Self {
+        match self {
+            Self::RunningAfterGoodbye { launch, restart } => Self::Running {
+                launch,
+                restart: restart || owe_restart,
+            },
+            Self::Left => Self::NotRunning,
+            other => other,
+        }
+    }
+
+    /// A running process is to be replaced when it ends.
+    fn owing_restart(self) -> Self {
+        match self {
+            Self::Running { launch, .. } => Self::Running {
+                launch,
+                restart: true,
+            },
+            Self::RunningAfterGoodbye { launch, .. } => Self::RunningAfterGoodbye {
+                launch,
+                restart: true,
+            },
+            other => other,
+        }
+    }
+}
+
 /// The router's view of the helper: whom to launch, whether a window has
-/// wanted it, whether it said goodbye, which launch is running, and the
-/// launch budget.
-#[allow(clippy::struct_excessive_bools)] // launch-rule flags; `restart` is only meaningful with `goodbye` and `running`
+/// wanted it, what its process is doing, and the launch budget.
 pub(crate) struct Helper {
     launcher: Option<Arc<dyn HelperLauncher>>,
     tx: Sender<RouterMsg>,
     /// A window with a workspace has attached.
     window_attached_once: bool,
-    /// The helper said goodbye: not started again until the file wants it ([`Helper::file_wants_changed`]).
-    goodbye: bool,
+    /// What the process is doing; after a goodbye it is not started again until the file wants it
+    /// ([`Helper::file_wants_changed`]).
+    process: Process,
     /// The D-Bus session bus address of the latest window that sent one; each launch is given it.
     session_bus: Option<String>,
     /// A window named a session bus since the latest launch started.
     bus_named_since_launch: bool,
     /// The last `helper_wanted` seen (the file's `[tray]`/`[notifications]` state), seeded at start.
     file_wants: bool,
-    /// The file wanted a helper while the one that said goodbye still ran: start one when it ends.
-    restart: bool,
-    /// The launch whose process is running.
-    running: Option<u64>,
     launches: u64,
     budget: RespawnBudget,
 }
@@ -154,12 +200,10 @@ impl Helper {
             launcher,
             tx,
             window_attached_once: false,
-            goodbye: false,
+            process: Process::NotRunning,
             session_bus: None,
             bus_named_since_launch: false,
             file_wants,
-            restart: false,
-            running: None,
             launches: 0,
             budget: RespawnBudget::new(window),
         }
@@ -185,9 +229,13 @@ impl Helper {
         let Some(bus) = session_bus else { return };
         self.session_bus = Some(bus.to_owned());
         self.bus_named_since_launch = true;
-        if self.goodbye && self.file_wants {
-            self.goodbye = false;
-            self.restart = self.running.is_some();
+        if self.file_wants
+            && matches!(
+                self.process,
+                Process::RunningAfterGoodbye { .. } | Process::Left
+            )
+        {
+            self.process = self.process.forgot_goodbye(true);
             self.ensure(now);
         }
     }
@@ -197,10 +245,10 @@ impl Helper {
     /// again when the process ends.
     pub(crate) fn said_goodbye(&mut self) {
         if self.file_wants && self.bus_named_since_launch {
-            self.restart = self.running.is_some();
+            self.process = self.process.owing_restart();
             return;
         }
-        self.goodbye = true;
+        self.process = self.process.said_goodbye();
     }
 
     /// A reload says whether the file wants a helper (`on`: `[tray]` or `[notifications]` enabled). Only the
@@ -211,9 +259,8 @@ impl Helper {
         if std::mem::replace(&mut self.file_wants, on) || !on {
             return;
         }
-        self.goodbye = false;
+        self.process = self.process.forgot_goodbye(window_open);
         if window_open {
-            self.restart = self.running.is_some();
             self.ensure(now);
         }
     }
@@ -221,28 +268,36 @@ impl Helper {
     /// The server dropped the helper's connection (its queue refused a message). The process notices and exits,
     /// and that clean exit alone would not start it again: so it is started when it ends, unless it said goodbye.
     pub(crate) fn connection_dropped(&mut self) {
-        if !self.goodbye && self.running.is_some() {
-            self.restart = true;
+        if let Process::Running { launch, .. } = self.process {
+            self.process = Process::Running {
+                launch,
+                restart: true,
+            };
         }
     }
 
     /// Launch `launch`'s process ended; one that failed is started again at
     /// once.
     pub(crate) fn ended(&mut self, launch: u64, end: HelperEnd, now: Instant) {
-        if self.running != Some(launch) {
-            return;
-        }
-        self.running = None;
+        let (restart, next) = match self.process {
+            Process::Running { launch: l, restart } if l == launch => {
+                (restart, Process::NotRunning)
+            }
+            Process::RunningAfterGoodbye { launch: l, restart } if l == launch => {
+                (restart, Process::Left)
+            }
+            _ => return,
+        };
+        self.process = next;
         match end {
             HelperEnd::Exited => {
                 tracing::info!("tray helper exited");
-                if std::mem::take(&mut self.restart) {
+                if restart {
                     self.ensure(now);
                 }
             }
             HelperEnd::Failed { how } => {
                 tracing::warn!(%how, "tray helper ended unexpectedly");
-                self.restart = false;
                 self.ensure(now);
             }
         }
@@ -254,7 +309,7 @@ impl Helper {
         let Some(launcher) = &self.launcher else {
             return;
         };
-        if !self.window_attached_once || self.goodbye || self.running.is_some() {
+        if !self.window_attached_once || self.process != Process::NotRunning {
             return;
         }
         if !self.budget.try_take(now) {
@@ -268,7 +323,12 @@ impl Helper {
             launch: self.launches,
         };
         match launcher.launch(exit, self.session_bus.as_deref()) {
-            Ok(()) => self.running = Some(self.launches),
+            Ok(()) => {
+                self.process = Process::Running {
+                    launch: self.launches,
+                    restart: false,
+                };
+            }
             Err(e) => tracing::warn!(error = %e, "could not start the tray helper"),
         }
     }
@@ -362,6 +422,36 @@ mod tests {
         HelperEnd::Failed {
             how: "signal: 9 (SIGKILL)".into(),
         }
+    }
+
+    #[test]
+    fn a_goodbye_with_nothing_running_owes_no_restart() {
+        let (mut h, fake, rx) = helper_seeded(true);
+        let t0 = Instant::now();
+        attach(&mut h, Some("unix:path=/a"), t0);
+        end_latest(&mut h, &fake, &rx, HelperEnd::Exited, t0);
+        h.session_bus_seen(t0, Some("unix:path=/b"));
+        h.said_goodbye();
+        assert_eq!(fake.launches(), 1, "nothing is started by the goodbye");
+        h.window_attached(t0);
+        assert_eq!(fake.launches(), 2, "the goodbye was not kept");
+        end_latest(&mut h, &fake, &rx, HelperEnd::Exited, t0);
+        assert_eq!(fake.launches(), 2, "no restart was owed");
+    }
+
+    #[test]
+    fn a_bus_named_while_the_leaving_helper_runs_restarts_it_once() {
+        let (mut h, fake, rx) = helper_seeded(true);
+        let t0 = Instant::now();
+        attach(&mut h, Some("unix:path=/a"), t0);
+        h.said_goodbye();
+        h.session_bus_seen(t0, Some("unix:path=/b"));
+        assert_eq!(fake.launches(), 1, "the leaving helper still runs");
+        end_latest(&mut h, &fake, &rx, HelperEnd::Exited, t0);
+        assert_eq!(fake.launches(), 2, "started again when it ended");
+        assert_eq!(fake.buses()[1], Some("unix:path=/b".to_owned()));
+        end_latest(&mut h, &fake, &rx, HelperEnd::Exited, t0);
+        assert_eq!(fake.launches(), 2, "once");
     }
 
     #[test]
