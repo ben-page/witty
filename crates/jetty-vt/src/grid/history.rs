@@ -229,7 +229,7 @@ impl History {
     /// [`REFLOW_CAP_MULTIPLE`](Self::REFLOW_CAP_MULTIPLE) caps; live row 0 starts at `live`. Used after a reflow. The
     /// rows over the cap stay until pushes evict them, one for each row pushed. The ring and the line index give back
     /// the room a reflow over the cap took once fewer rows need it: they keep room for the larger of the cap and the
-    /// rows held.
+    /// rows held. Over the cap, both have room for exactly the rows held (a line each, at most), so neither grows.
     pub(in crate::grid) fn rebuild(
         &mut self,
         rows: Vec<Row>,
@@ -255,6 +255,11 @@ impl History {
         self.rows.shrink_to(room);
         self.lines.rebuild(starts, live);
         self.lines.shrink_to(room);
+        if self.rows.len() > self.cap {
+            // Over the cap a push evicts a row for each it adds, so the rows held stay put, but the lines held can
+            // grow up to them: room for one line a row now means the index never grows by doubling meanwhile.
+            self.lines.reserve_exact(self.rows.len());
+        }
     }
 }
 
@@ -313,7 +318,8 @@ impl Grid {
 #[cfg(test)]
 impl History {
     /// The bytes a held row costs beyond its cells: its slot in the ring, and one line-index entry when it is a line
-    /// alone.
+    /// alone. Not counted: the allocator's overhead on the row's own cell buffer (with glibc, up to 16 bytes a row, 24
+    /// for rows of 3 columns or fewer), which no test can measure while `unsafe_code` is forbidden.
     pub(in crate::grid) const HEADER_BYTES_PER_ROW: usize =
         size_of::<Row>() + LineIndex::BYTES_PER_LINE;
 

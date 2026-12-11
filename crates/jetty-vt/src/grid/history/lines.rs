@@ -142,6 +142,12 @@ impl LineIndex {
         self.changed();
     }
 
+    /// Makes room for exactly `lines` held lines in all, if there is less.
+    pub(super) fn reserve_exact(&mut self, lines: usize) {
+        self.firsts
+            .reserve_exact(lines.saturating_sub(self.firsts.len()));
+    }
+
     /// Gives back room past `lines` held lines, or past the lines held if more.
     pub(super) fn shrink_to(&mut self, lines: usize) {
         self.firsts.shrink_to(lines);

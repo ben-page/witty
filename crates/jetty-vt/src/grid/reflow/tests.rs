@@ -460,7 +460,8 @@ fn a_reflow_under_a_cap_of_zero_keeps_nothing() {
 #[test]
 fn a_held_row_costs_the_bytes_the_multiple_assumes() {
     // A held row beyond its cells: its slot in the ring, and at most one line-index entry (when it is a line
-    // alone). A row with no zero-width text and no exit status allocates nothing else.
+    // alone). A row with no zero-width text and no exit status allocates nothing else; the allocator's overhead on
+    // its cell buffer is not counted here (see `History::HEADER_BYTES_PER_ROW`).
     let per_row = History::HEADER_BYTES_PER_ROW;
     assert_eq!(per_row, 48, "a held row's header");
     // `scrollback_lines` allows up to 1,000,000 (docs/user/settings.md); D10 allows 256 MiB of headers at the
@@ -471,8 +472,9 @@ fn a_held_row_costs_the_bytes_the_multiple_assumes() {
         "{worst} bytes of headers pass 256 MiB: D10 says the multiple becomes 2"
     );
 
-    // Measured: a history at four caps whose every row is a line alone, made by pushes after the reflow.
-    let cap = 256;
+    // Measured: a history at four caps whose every row is a line alone, made by pushes after the reflow. The cap is
+    // not a power of two, so an index that grew by doubling would hold more than one entry a row.
+    let cap = 300;
     let line = "x".repeat(4);
     let text: Vec<&str> = std::iter::repeat_n(line.as_str(), cap + 1).collect();
     let mut grid = grid(4, 1, cap, &text);
@@ -490,6 +492,11 @@ fn a_held_row_costs_the_bytes_the_multiple_assumes() {
     assert!(
         bytes <= held * (per_row + size_of::<u64>()),
         "{held} rows, each a line alone, hold {bytes} bytes of headers: over {per_row} a row and the index's slack"
+    );
+    assert_eq!(
+        bytes,
+        held * per_row,
+        "over the cap, the ring and the line index should hold exactly {per_row} bytes a row"
     );
 }
 
