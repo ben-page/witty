@@ -3,7 +3,8 @@
 # B=head. For agents: no window, so it is safe to run unattended. The windowed gates are the owner's (release-gate.sh).
 # Usage: scripts/bench-ab.sh [BASE]     (from a worktree root; BASE defaults to `git merge-base main HEAD`)
 #   Prints `bench-ab: A=<base sha> B=<head sha>` first, then `bench-ab: A and B executables are identical` (or
-#   `... differ`; an A/A run must read identical), then bench-headless.sh's table (B/A < 1.00 means B is faster).
+#   `... differ`), then bench-headless.sh's table (B/A < 1.00 means B is faster). The guarantee is that both sides
+#   build at one source path; in an A/A, B's build reuses A's, so "identical" confirms the two had the same inputs.
 #   Rounds alternate the order (A then B, then B then A). "Slower" means the B/A median is above 1.10 and B's min is
 #   above A's max; "faster" means it is below 0.90 and B's max is below A's min; anything else is "no measurable
 #   change". A verdict needs a noise floor first: run `scripts/bench-ab.sh HEAD` (A and B identical) with the same
@@ -27,7 +28,8 @@
 #                           <target>`, runs with CARGO_TARGET_DIR set, and must print cargo's JSON messages on stdout,
 #                           a compiler-artifact for the target with kind "bench" naming its executable among them
 #        BENCH_AB_HEADLESS  replace scripts/bench-headless.sh
-# Exit:  0 done · 2 dirty tree, BASE is not a commit, or another bench-ab run holds this worktree's target/ab/lock ·
+# Exit:  0 done · 2 dirty tree, BASE is not a commit, another bench-ab run holds this worktree's target/ab/lock, or
+#        target/ab/src is no longer a git worktree of its own when B is checked out there ·
 #        otherwise the failing build's or bench-headless.sh's exit code
 #        Bench mode: 2 also for a BENCH not of the form <package>/<target>, a package that does not declare the bench
 #        target or a build that leaves no executable for it (at A or B, naming it), or a CASES id the target does not
@@ -76,15 +78,26 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+# A killed run can leave the build worktree, or only its registration after `rm -rf target`.
+git -C "$ROOT" worktree prune >/dev/null 2>&1 || true
 [ ! -e "$SRC" ] || remove_src
 WT="$SRC"
 git -C "$ROOT" worktree add -q --detach "$SRC" "$BASE_SHA"
+# src_git ARGS: git in the build worktree, refused (exit 2) unless $SRC is the top of a worktree of its own; else git
+# would walk up to the caller's worktree, and `clean -x` there would delete its target/.
+src_git() {
+  local top=""
+  [ -f "$SRC/.git" ] && top="$(git -C "$SRC" rev-parse --show-toplevel 2>/dev/null)" || true
+  [ -n "$top" ] && [ "$top" = "$(cd "$SRC" && pwd -P)" ] \
+    || { echo "bench-ab: $SRC is no longer a git worktree of its own; refusing to run git there" >&2; exit 2; }
+  git -C "$SRC" "$@"
+}
 # checkout_head: switch the build worktree to B, dropping anything A's build wrote into it.
 checkout_head() {
-  git -C "$SRC" checkout -q --force --detach "$HEAD_SHA"
-  git -C "$SRC" clean -q -f -d -x
+  src_git checkout -q --force --detach "$HEAD_SHA"
+  src_git clean -q -f -d -x
 }
-# report_identity A B: say whether the two executables are byte-identical (an A/A run must be).
+# report_identity A B: say whether the two executables are byte-identical.
 report_identity() {
   if cmp -s "$1" "$2"; then echo "bench-ab: A and B executables are identical"
   else echo "bench-ab: A and B executables differ"; fi

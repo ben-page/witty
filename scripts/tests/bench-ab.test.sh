@@ -20,7 +20,7 @@ inside() { case "${1:-}" in "$TMP"/?*) ;; *) echo "ABORT: path '${1:-}' is empty
 # Stubs live outside the repos. The build leaves a "binary" that prints the commit it was built from; it logs each
 # run to $BUILD_LOG as "build <CARGO_TARGET_DIR> <commit> <compiler-visible path>" (the directory it runs in, after
 # any --remap-path-prefix in RUSTFLAGS or CARGO_ENCODED_RUSTFLAGS) and exits 7 for the base build (the commit
-# $STUB_BASE) when FAIL_BASE=1.
+# $STUB_BASE) when FAIL_BASE=1. With BREAK_SRC=1 the base build deletes the build worktree's .git file.
 STUBS="$TMP/stubs"; mkdir -p "$STUBS"
 cat > "$STUBS/visible-path.sh" <<'STUB'
 vis="$PWD"; flags="${CARGO_ENCODED_RUSTFLAGS:-}"; flags="${flags//$'\x1f'/ } ${RUSTFLAGS:-}"
@@ -36,6 +36,7 @@ cat > "$STUBS/build.sh" <<'STUB'
 #!/usr/bin/env bash
 source "$(dirname "$0")/visible-path.sh"
 [ "${FAIL_BASE:-0}" = 1 ] && [ "$(git rev-parse HEAD)" = "$STUB_BASE" ] && exit 7
+[ "${BREAK_SRC:-0}" = 1 ] && [ "$(git rev-parse HEAD)" = "$STUB_BASE" ] && rm -f .git
 out="${CARGO_TARGET_DIR:-target}/release"; mkdir -p "$out"
 printf '#!/usr/bin/env bash\necho %s\n' "$(git rev-parse HEAD)" > "$out/jetty-drainbench"
 chmod +x "$out/jetty-drainbench"
@@ -112,6 +113,22 @@ t_ab_replaces_a_stale_build_worktree() {
   ab; after="$(wtlist)"
   [ $rc -eq 0 ] && [ "$before" = "$after" ] && grep -qx "B-prints=$HEAD_SHA" "$HEADLESS_LOG" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc before=$before after=$after"
+}
+# A build worktree still registered after its directory was deleted (`rm -rf target`) is pruned, not fatal.
+t_ab_survives_a_deleted_build_worktree() {
+  setup sd; before="$(wtlist)"; mkdir -p "$W/target/ab"; git -C "$R" worktree add -q --detach "$W/target/ab/src" "$M1"
+  rm -rf "$W/target/ab/src"; ab; after="$(wtlist)"
+  [ $rc -eq 0 ] && [ "$before" = "$after" ] && grep -qx "B-prints=$HEAD_SHA" "$HEADLESS_LOG" \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc before=$before after=$after"
+}
+# A build worktree that is no longer a worktree (its .git gone) exits 2 before a git command can reach the caller's
+# worktree above it: the caller's branch and ignored files are untouched.
+t_ab_never_runs_git_outside_the_build_worktree() {
+  setup br; mkdir -p "$W/target"; echo keep > "$W/target/keep"
+  BREAK_SRC=1 ab
+  [ $rc -eq 2 ] && [ -f "$W/target/keep" ] && [ "$(git -C "$W" symbolic-ref -q --short HEAD)" = plan/x ] \
+    && [ "$(git -C "$W" rev-parse HEAD)" = "$HEAD_SHA" ] && [ "$(wc -l < "$BUILD_LOG")" -eq 1 ] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc keep=$(ls "$W/target" 2>&1) head=$(git -C "$W" status -sb | head -1)"
 }
 # A second run in the same worktree while one holds its lock exits 2 before any build.
 t_ab_refuses_a_concurrent_run() {
