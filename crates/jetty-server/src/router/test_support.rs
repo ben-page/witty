@@ -257,6 +257,8 @@ pub(crate) struct RouterHarness {
     scripts: Arc<ScriptedSpawner>,
     budget: QueueBudget,
     inboxes: HashMap<WindowId, Inbox>,
+    /// The terminals each window's session was told exited, in order.
+    pub(crate) forgotten: Vec<(WindowId, TerminalId)>,
     cuts: HashMap<WindowId, Arc<AtomicUsize>>,
 }
 
@@ -279,6 +281,7 @@ impl RouterHarness {
             scripts: spawner,
             budget,
             inboxes: HashMap::new(),
+            forgotten: Vec::new(),
             cuts: HashMap::new(),
         }
     }
@@ -355,6 +358,7 @@ impl RouterHarness {
                 }
                 Outgoing::Query(q) => inbox.latest.uncount_query(&q),
                 Outgoing::Show(_) => {}
+                Outgoing::Forget(t) => self.forgotten.push((WindowId::from(w), t)),
             }
         }
         got

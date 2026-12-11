@@ -336,8 +336,8 @@ impl Terminals {
 
 impl Router {
     /// Terminal `t`'s process ended with `code` and its output is drained:
-    /// everything that refers to it lets go, in this order, then the model
-    /// ends it.
+    /// everything that refers to it lets go, in this order (the sessions
+    /// are told once the handle is gone), then the model ends it.
     pub(super) fn terminal_exited(&mut self, t: TerminalId, code: Option<i32>) {
         // Its reader sent every events wake before its exit, so nothing is
         // left pending here.
@@ -346,6 +346,8 @@ impl Router {
             self.layouts.ended_on_its_own();
         }
         self.terminals.ended(t);
+        // After the handle is dropped: no later `Show` can carry `t`.
+        self.connections.forget_terminal(t);
         self.forget_previews(t);
         self.context.forget(t);
         self.terminal_ended(t, code);

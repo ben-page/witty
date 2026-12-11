@@ -244,6 +244,9 @@ pub(crate) enum Outgoing {
     /// Write `Synced { id }` once every query handed over before it is
     /// answered (see `crate::session`).
     Sync(u64),
+    /// This terminal exited and the router dropped its handle: forget it
+    /// (see `crate::session`). Not counted against the budgets.
+    Forget(TerminalId),
 }
 
 /// The newest workspace view, workspace list, Recently closed list, Overview
@@ -496,6 +499,13 @@ impl Outbox {
     /// Replaces the visible set (see [`Outgoing::Show`]).
     pub(crate) fn show(&self, list: Vec<Shown>) {
         let _ = self.tx.send(Outgoing::Show(list));
+    }
+
+    /// Tells the session terminal `t` exited (see [`Outgoing::Forget`]). Costs
+    /// nothing against the budgets, like a `Show`; a session that has ended
+    /// needs no telling.
+    pub(crate) fn forget(&self, t: TerminalId) {
+        let _ = self.tx.send(Outgoing::Forget(t));
     }
 
     /// Queues the last message (see [`Outgoing::Close`]).
@@ -847,8 +857,11 @@ mod tests {
             match o {
                 Outgoing::Msg(m) => got.push(m),
                 Outgoing::Latest => inbox.latest.take_into(&mut got),
-                Outgoing::Show(_) | Outgoing::Close(_) | Outgoing::Query(_) | Outgoing::Sync(_) => {
-                }
+                Outgoing::Show(_)
+                | Outgoing::Forget(_)
+                | Outgoing::Close(_)
+                | Outgoing::Query(_)
+                | Outgoing::Sync(_) => {}
             }
         }
         got

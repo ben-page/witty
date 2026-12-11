@@ -113,7 +113,7 @@ pub(crate) struct Session {
     /// Visible terminals with damage not yet pushed.
     pending: Vec<TerminalId>,
     /// Visibility changes received in the middle of a push, applied after it.
-    deferred: Vec<Vec<Shown>>,
+    deferred: Vec<Deferred>,
     scratch: Scratch,
     /// The latency trace's key stamps, shared with the router.
     latency: Arc<KeyStamps>,
@@ -121,7 +121,8 @@ pub(crate) struct Session {
     /// step panicked.
     router: Sender<RouterMsg>,
     /// Terminals whose snapshot or query step panicked: never shown or read
-    /// again (the router stops them).
+    /// again (the router stops them). Pruned when the router reports the
+    /// terminal's exit (`forget`).
     panicked: Vec<TerminalId>,
     /// The window's queries not yet answered.
     queries: Queries,
@@ -170,8 +171,11 @@ impl Session {
     pub(crate) fn run(mut self) {
         let _span = tracing::info_span!("client", window = self.window.get()).entered();
         loop {
-            for list in std::mem::take(&mut self.deferred) {
-                self.show(list);
+            for change in std::mem::take(&mut self.deferred) {
+                match change {
+                    Deferred::Show(list) => self.show(list),
+                    Deferred::Forget(t) => self.forget(t),
+                }
             }
             self.collect_damage();
             let now = self.epoch.elapsed();
@@ -238,6 +242,7 @@ impl Session {
             Event::Out(Ok(Outgoing::Close(m))) => return Err(closing(&mut self.stream, &m)),
             Event::Out(Ok(Outgoing::Latest)) => write_latest(&mut self.stream, &self.out.latest)?,
             Event::Out(Ok(Outgoing::Show(list))) => self.show(list),
+            Event::Out(Ok(Outgoing::Forget(t))) => self.forget(t),
             Event::Out(Ok(Outgoing::Query(q))) => {
                 self.queries.arrive(q, &mut self.stream, &self.out.latest)?;
             }
@@ -315,6 +320,15 @@ impl Session {
         self.pending.retain(|t| visible.iter().any(|v| v.id == *t));
     }
 
+    /// Terminal `t` exited and the router dropped its handle: forgets it, so
+    /// `panicked` does not grow. It is no longer visible or pending either,
+    /// so a report of a panic cannot follow the exit.
+    fn forget(&mut self, t: TerminalId) {
+        self.panicked.retain(|p| *p != t);
+        self.visible.retain(|v| v.id != t);
+        self.pending.retain(|p| *p != t);
+    }
+
     /// Pushes every pending terminal as one paced batch sharing `seq`.
     fn push(&mut self, now: Duration) -> io::Result<()> {
         self.push_with(now, &mut snapshot)
@@ -329,78 +343,9 @@ impl Session {
         let mut pending = std::mem::take(&mut self.pending);
         let mut retry = Vec::new();
         for id in pending.drain(..) {
-            let Some(v) = self.visible.iter_mut().find(|v| v.id == id) else {
-                continue;
-            };
-            let guard = match lock_responsive(
-                &v.state,
-                &mut self.stream,
-                &self.out,
-                &mut self.deferred,
-                &mut self.queries,
-                None,
-            ) {
-                Ok(Some(g)) => g,
-                // Only a query's wait gives up, and this wait is not one; were
-                // it to, the terminal's damage stays pending, never dropped.
-                // Were this ever reached it would busy-loop on a zero wait:
-                // it is unreachable, as `lock_responsive` returns `Ok(None)`
-                // only for queries.
-                Ok(None) => {
-                    retry.push(id);
-                    continue;
-                }
-                Err(e) => {
-                    result = Err(e);
-                    break;
-                }
-            };
-            // Asked under the terminal's lock (see `crate::damage`).
-            let primary = self.damage.is_primary(v.id);
-            if primary && !v.primary {
-                v.needs_full = true;
-            }
-            v.primary = primary;
-            let full = (&mut v.needs_full, &mut v.seen_releases, primary);
-            // Under the terminal's lock, before its state is read.
-            let queued = self.latency.on().then(jetty_platform::monotonic_ns);
-            let now = Instant::now();
-            let id = v.id;
-            // Contained so one terminal's bug does not end this window's
-            // session. What a panic leaves is safe to touch: the terminal's
-            // lock (`SharedTerm`) unlocks on unwind and does
-            // not poison, and this session never reads the terminal again;
-            // `needs_full` belongs to its entry, which is dropped; and the
-            // reused buffers are replaced (`skip_panicked`).
-            let snapped = panic::catch_unwind(AssertUnwindSafe(|| {
-                snap(guard, id, full, seq, now, &mut self.scratch)
-            }));
-            let update = match snapped {
-                Ok(Some(update)) => update,
-                Ok(None) => continue,
-                Err(p) => {
-                    self.skip_panicked(id, &*p);
-                    continue;
-                }
-            };
-            let mut out = WriteOutcome::default();
-            match write_update(&mut self.stream, update, &mut out, &mut |w, m| {
-                write_msg(w, m)
-            }) {
-                Ok(rows) => {
-                    // Keep the row buffer for the next push.
-                    self.scratch.encoded = rows;
-                    self.scratch.row_starts = std::mem::take(&mut out.row_starts);
-                    sent |= out.written > 0;
-                    if out.dropped {
-                        v.needs_full = true;
-                    }
-                    if let Some(queued) = queued
-                        && out.written > 0
-                    {
-                        trace_answer(&self.latency, v.id, seq, queued);
-                    }
-                }
+            match self.push_terminal(id, seq, snap, &mut sent) {
+                Ok(Pushed::Done) => {}
+                Ok(Pushed::Retry) => retry.push(id),
                 Err(e) => {
                     result = Err(e);
                     break;
@@ -415,6 +360,98 @@ impl Session {
             self.pacer.pushed(seq, now);
         }
         result
+    }
+
+    /// One terminal's step of a push (batch `seq`): locks it, takes its
+    /// snapshot and writes the update; `sent` is set when something was
+    /// written. A terminal no longer visible is skipped.
+    fn push_terminal(
+        &mut self,
+        id: TerminalId,
+        seq: u64,
+        snap: &mut impl Snapshot,
+        sent: &mut bool,
+    ) -> io::Result<Pushed> {
+        let Some(v) = self.visible.iter_mut().find(|v| v.id == id) else {
+            return Ok(Pushed::Done);
+        };
+        // Only a query's wait gives up, and this wait is not one; were it
+        // to, the terminal's damage stays pending, never dropped. Were this
+        // ever reached it would busy-loop on a zero wait: it is unreachable,
+        // as `lock_responsive` returns `Ok(None)` only for queries.
+        let Some(guard) = lock_responsive(
+            &v.state,
+            &mut self.stream,
+            &self.out,
+            &mut self.deferred,
+            &mut self.queries,
+            None,
+        )?
+        else {
+            return Ok(Pushed::Retry);
+        };
+        // Asked under the terminal's lock (see `crate::damage`).
+        let primary = self.damage.is_primary(v.id);
+        if primary && !v.primary {
+            v.needs_full = true;
+        }
+        v.primary = primary;
+        let full = (&mut v.needs_full, &mut v.seen_releases, primary);
+        // Under the terminal's lock, before its state is read.
+        let queued = self.latency.on().then(jetty_platform::monotonic_ns);
+        let now = Instant::now();
+        let id = v.id;
+        // Contained so one terminal's bug does not end this window's
+        // session. What a panic leaves is safe to touch: the terminal's
+        // lock (`SharedTerm`) unlocks on unwind and does
+        // not poison, and this session never reads the terminal again;
+        // `needs_full` belongs to its entry, which is dropped; and the
+        // reused buffers are replaced (`skip_panicked`).
+        let snapped = panic::catch_unwind(AssertUnwindSafe(|| {
+            snap(guard, id, full, seq, now, &mut self.scratch)
+        }));
+        let update = match snapped {
+            Ok(Some(update)) => update,
+            Ok(None) => return Ok(Pushed::Done),
+            Err(p) => {
+                self.skip_panicked(id, &*p);
+                return Ok(Pushed::Done);
+            }
+        };
+        self.write_pushed(id, update, seq, queued, sent)?;
+        Ok(Pushed::Done)
+    }
+
+    /// Writes terminal `id`'s `update` of batch `seq` (snapshotted at
+    /// `queued`, for the latency trace); `sent` is set when something was
+    /// written.
+    fn write_pushed(
+        &mut self,
+        id: TerminalId,
+        update: TermUpdate,
+        seq: u64,
+        queued: Option<u64>,
+        sent: &mut bool,
+    ) -> io::Result<()> {
+        let mut out = WriteOutcome::default();
+        let rows = write_update(&mut self.stream, update, &mut out, &mut |w, m| {
+            write_msg(w, m)
+        })?;
+        // Keep the row buffer for the next push.
+        self.scratch.encoded = rows;
+        self.scratch.row_starts = std::mem::take(&mut out.row_starts);
+        *sent |= out.written > 0;
+        if out.dropped
+            && let Some(v) = self.visible.iter_mut().find(|v| v.id == id)
+        {
+            v.needs_full = true;
+        }
+        if let Some(queued) = queued
+            && out.written > 0
+        {
+            trace_answer(&self.latency, id, seq, queued);
+        }
+        Ok(())
     }
 
     /// After terminal `t`'s snapshot panicked: forgets the reused buffers
@@ -575,6 +612,21 @@ fn closing(stream: &mut SharedStream, msg: &ServerMsg) -> io::Error {
     }
 }
 
+/// How one terminal's step of a push ended (an error ends the push).
+enum Pushed {
+    Done,
+    /// Its damage stays pending for the next push.
+    Retry,
+}
+
+/// A change from the router, applied after the current push or query step.
+pub(crate) enum Deferred {
+    /// The terminals now visible.
+    Show(Vec<Shown>),
+    /// A terminal that exited.
+    Forget(TerminalId),
+}
+
 /// Locks `state`, writing queued router messages while waiting: a PTY reader
 /// feeding a large batch must not delay workspace views or replies.
 /// Visibility changes are queued in `deferred` for after the current push or
@@ -585,7 +637,7 @@ fn lock_responsive<'a>(
     state: &'a SharedTerm,
     stream: &mut SharedStream,
     out: &Inbox,
-    deferred: &mut Vec<Vec<Shown>>,
+    deferred: &mut Vec<Deferred>,
     queries: &mut Queries,
     for_query: Option<u64>,
 ) -> io::Result<Option<TermGuard<'a>>> {
@@ -600,7 +652,8 @@ fn lock_responsive<'a>(
                     write_or_drop(stream, &m)?;
                 }
                 Outgoing::Latest => write_latest(stream, &out.latest)?,
-                Outgoing::Show(list) => deferred.push(list),
+                Outgoing::Show(list) => deferred.push(Deferred::Show(list)),
+                Outgoing::Forget(t) => deferred.push(Deferred::Forget(t)),
                 Outgoing::Close(m) => return Err(closing(stream, &m)),
                 Outgoing::Query(q) => queries.arrive(q, stream, &out.latest)?,
                 Outgoing::Sync(id) => queries.sync(id, stream, &out.latest)?,
@@ -1141,6 +1194,79 @@ mod tests {
         );
         assert_eq!(reads.get(), 1, "the terminal is not read again");
         assert!(router_rx.try_recv().is_err(), "reported once");
+    }
+
+    /// A session built on a socket nobody reads, with the router's inbox.
+    fn bare_session() -> (Session, crossbeam_channel::Receiver<RouterMsg>) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("s.sock");
+        let listener = listen_at(&path).expect("listen");
+        let _peer = connect_at(&path).expect("connect");
+        let stream = SharedStream::new(accept(&listener).expect("accept"));
+        let (_out, inbox) = outbox(QueueBudget::default());
+        let (_ctl_tx, ctl_rx) = bounded(1);
+        let (wake_tx, wake_rx) = bounded(1);
+        let (router_tx, router_rx) = unbounded();
+        let session = Session::new(
+            WindowId::from(1),
+            stream,
+            inbox,
+            ctl_rx,
+            wake_rx,
+            Arc::new(ClientDamage::new(wake_tx)),
+            Instant::now(),
+            Arc::new(KeyStamps::new(false)),
+            router_tx,
+        );
+        (session, router_rx)
+    }
+
+    /// The router drops a terminal's handle, then tells every session it
+    /// exited: the session forgets the id, so its list does not grow.
+    #[test]
+    fn a_session_forgets_a_panicked_terminal_when_it_exits() {
+        let (mut session, router_rx) = bare_session();
+        let (bad, other) = (TerminalId::from(1), TerminalId::from(2));
+        let state = SharedTerm::new(TermState::new(10, 3, 0));
+        session.show(vec![Shown {
+            id: bad,
+            state: state.clone(),
+        }]);
+        session.stop_reading(bad, "snapshot", &"boom");
+        assert_eq!(session.panicked, vec![bad]);
+        assert!(router_rx.try_recv().is_ok(), "reported");
+
+        // An exit for a terminal the session never saw changes nothing.
+        session.forget(other);
+        assert_eq!(session.panicked, vec![bad]);
+
+        session.forget(bad);
+        assert!(session.panicked.is_empty(), "the exit pruned the list");
+    }
+
+    /// The exit arrives before the panic report: the terminal is no longer
+    /// shown or pending, so no later push can read it and report it again.
+    #[test]
+    fn an_exit_before_the_panic_report_leaves_nothing_to_read() {
+        let (mut session, router_rx) = bare_session();
+        let t = TerminalId::from(1);
+        let state = SharedTerm::new(TermState::new(10, 3, 0));
+        session.show(vec![Shown { id: t, state }]);
+        session.forget(t);
+        assert!(session.visible.is_empty() && session.pending.is_empty());
+        session
+            .push_with(Duration::ZERO, &mut |_: TermGuard<'_>,
+                                             _: TerminalId,
+                                             _: (&mut bool, &mut u64, bool),
+                                             _: u64,
+                                             _: Instant,
+                                             _: &mut Scratch|
+             -> Option<TermUpdate> {
+                panic!("read a terminal that exited")
+            })
+            .expect("push");
+        assert_eq!(session.panicked, Vec::<TerminalId>::new());
+        assert!(router_rx.try_recv().is_err(), "nothing reported");
     }
 
     #[test]

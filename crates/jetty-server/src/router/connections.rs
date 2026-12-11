@@ -292,6 +292,14 @@ impl Connections {
         }
     }
 
+    /// Tells every connection's session that terminal `t` exited, so it
+    /// forgets it. Costs nothing against the budgets, so none overflows.
+    pub(super) fn forget_terminal(&self, t: TerminalId) {
+        for c in self.all.values() {
+            c.link.out.forget(t);
+        }
+    }
+
     /// Sends `msg` to every window with a workspace.
     pub(super) fn broadcast(&mut self, msg: &ServerMsg) {
         self.send_where(msg, |c| c.shows().is_some());

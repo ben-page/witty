@@ -134,3 +134,33 @@ fn an_exit_clears_a_stopped_previewed_terminal_with_a_rerun_and_a_held_press() {
         "window 1 keeps its other tab"
     );
 }
+
+/// An exit tells every window's session, after the router dropped the
+/// handle, so the session forgets the terminal.
+#[test]
+fn an_exit_tells_every_session_after_the_handle_is_dropped() {
+    let mut h = RouterHarness::new(test_support::config());
+    h.attach(1, AttachTo::Default);
+    h.attach(
+        2,
+        AttachTo::NewWorkspace {
+            cwd_from: None,
+            name: None,
+        },
+    );
+    let now: Moment = h.r.now;
+    h.next_poll = now.at + LIVENESS;
+    let t = h.r.connections.terms_of(w(1))[0];
+    h.from(1, ClientMsg::NewTab { cwd_from: None }, now);
+    let _ = (h.sent(1), h.sent(2));
+    assert_eq!(h.forgotten, vec![], "nobody told yet");
+
+    h.terminal(t).exit(None);
+    h.tick(now);
+    let _ = (h.sent(1), h.sent(2));
+
+    assert!(!h.r.terminals.contains(t), "the handle is gone");
+    let mut told = h.forgotten.clone();
+    told.sort_by_key(|(win, _)| win.get());
+    assert_eq!(told, [(w(1), t), (w(2), t)], "every session, once");
+}
