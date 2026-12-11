@@ -1,0 +1,204 @@
+//! The keeper protocol: what a server or starter says to the per-user `jetty-keeper` (ADR-0037), and what it says
+//! back. One message per `SOCK_SEQPACKET` packet, encoded with postcard; file descriptors travel beside the packet
+//! (`fd_count` says how many), never inside it.
+//!
+//! Variant order is part of the wire format (postcard encodes the variant index): new messages are only ever
+//! appended, as the last variants of their enum.
+
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+
+use crate::TerminalId;
+
+/// The keeper protocol version, exchanged in `Hello` / `Welcome`.
+pub const KEEPER_PROTO: u32 = 1;
+
+/// The largest packet either side sends or accepts.
+pub const KEEPER_MAX_PACKET: usize = 64 * 1024;
+
+/// A keeper packet that cannot be encoded or decoded.
+#[derive(Debug, thiserror::Error)]
+pub enum KeeperError {
+    /// The packet is over [`KEEPER_MAX_PACKET`].
+    #[error("keeper packet of {len} bytes is over the {KEEPER_MAX_PACKET} byte cap")]
+    TooLarge {
+        /// The packet's length in bytes.
+        len: usize,
+    },
+    /// The bytes are not one whole message (including trailing bytes after one).
+    #[error("malformed keeper packet: {0}")]
+    Malformed(String),
+}
+
+/// Who is talking to the keeper.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Role {
+    /// A starter: asks the keeper to start a server.
+    Starter,
+    /// A server: registers its terminals.
+    Server,
+}
+
+/// A message to the keeper. New messages are only ever appended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ToKeeper {
+    /// The first message: the protocol version and who is speaking.
+    Hello {
+        /// The sender's [`KEEPER_PROTO`].
+        proto: u32,
+        /// Who is speaking.
+        role: Role,
+    },
+    /// Start a server (starter only). Paths and arguments are OS bytes.
+    StartServer {
+        /// The server executable.
+        exe: Vec<u8>,
+        /// Its arguments.
+        args: Vec<Vec<u8>>,
+        /// The path of its log file.
+        log: Vec<u8>,
+    },
+    /// Hold a terminal; carries the PTY master and a pidfd (2 fds).
+    Register {
+        /// The terminal.
+        terminal: TerminalId,
+        /// The terminal's child process.
+        pid: u32,
+    },
+    /// Stop holding a terminal.
+    Close {
+        /// The terminal.
+        terminal: TerminalId,
+    },
+    /// Ask for the terminals whose server has gone.
+    TakeOrphans,
+    /// Ask which terminals the keeper holds, and their servers.
+    List,
+}
+
+/// One terminal the keeper holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldTerminal {
+    /// The terminal.
+    pub terminal: TerminalId,
+    /// The pid of the server it was registered by.
+    pub server: u32,
+    /// The terminal's child process.
+    pub pid: u32,
+}
+
+/// A message from the keeper. New messages are only ever appended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FromKeeper {
+    /// The keeper accepts the `Hello`.
+    Welcome {
+        /// The keeper's [`KEEPER_PROTO`].
+        proto: u32,
+    },
+    /// The keeper cannot talk this protocol.
+    Refused {
+        /// The keeper's [`KEEPER_PROTO`].
+        keeper_proto: u32,
+    },
+    /// The server started.
+    Started {
+        /// The server's pid.
+        pid: u32,
+    },
+    /// The server did not start.
+    StartFailed {
+        /// Why.
+        text: String,
+    },
+    /// The server the keeper started has exited.
+    ServerExited {
+        /// Its exit code, if it had one.
+        code: Option<i32>,
+    },
+    /// A held terminal's child exited.
+    Exited {
+        /// The terminal.
+        terminal: TerminalId,
+        /// Its exit code, if it had one.
+        code: Option<i32>,
+    },
+    /// An orphaned terminal; carries the PTY master and a pidfd (2 fds).
+    Orphan {
+        /// The terminal.
+        terminal: TerminalId,
+        /// The terminal's child process.
+        pid: u32,
+    },
+    /// No more orphans follow.
+    OrphansDone,
+    /// The terminals the keeper holds, answering `List`.
+    Held {
+        /// Every held terminal.
+        terminals: Vec<HeldTerminal>,
+    },
+}
+
+impl ToKeeper {
+    /// How many file descriptors travel beside this message.
+    #[must_use]
+    pub fn fd_count(&self) -> usize {
+        match self {
+            Self::Register { .. } => 2,
+            Self::Hello { .. }
+            | Self::StartServer { .. }
+            | Self::Close { .. }
+            | Self::TakeOrphans
+            | Self::List => 0,
+        }
+    }
+}
+
+impl FromKeeper {
+    /// How many file descriptors travel beside this message.
+    #[must_use]
+    pub fn fd_count(&self) -> usize {
+        match self {
+            Self::Orphan { .. } => 2,
+            Self::Welcome { .. }
+            | Self::Refused { .. }
+            | Self::Started { .. }
+            | Self::StartFailed { .. }
+            | Self::ServerExited { .. }
+            | Self::Exited { .. }
+            | Self::OrphansDone
+            | Self::Held { .. } => 0,
+        }
+    }
+}
+
+/// Encodes one message as one packet.
+///
+/// # Errors
+/// [`KeeperError::TooLarge`] if the packet would be over [`KEEPER_MAX_PACKET`]; [`KeeperError::Malformed`] if
+/// postcard cannot serialize it.
+pub fn encode<T: Serialize>(msg: &T) -> Result<Vec<u8>, KeeperError> {
+    let bytes = postcard::to_allocvec(msg).map_err(|e| KeeperError::Malformed(e.to_string()))?;
+    if bytes.len() > KEEPER_MAX_PACKET {
+        return Err(KeeperError::TooLarge { len: bytes.len() });
+    }
+    Ok(bytes)
+}
+
+/// Decodes one packet as one message.
+///
+/// # Errors
+/// [`KeeperError::TooLarge`] for a packet over [`KEEPER_MAX_PACKET`] (refused before parsing);
+/// [`KeeperError::Malformed`] if the bytes are not exactly one message.
+pub fn decode<T: DeserializeOwned>(packet: &[u8]) -> Result<T, KeeperError> {
+    if packet.len() > KEEPER_MAX_PACKET {
+        return Err(KeeperError::TooLarge { len: packet.len() });
+    }
+    let (msg, rest) =
+        postcard::take_from_bytes(packet).map_err(|e| KeeperError::Malformed(e.to_string()))?;
+    if !rest.is_empty() {
+        return Err(KeeperError::Malformed(format!(
+            "{} trailing bytes",
+            rest.len()
+        )));
+    }
+    Ok(msg)
+}

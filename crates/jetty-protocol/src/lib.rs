@@ -12,6 +12,7 @@ mod caps;
 pub mod convert;
 mod framing;
 pub mod handshake;
+pub mod keeper;
 mod keys;
 mod messages;
 mod positions;
