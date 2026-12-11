@@ -26,11 +26,15 @@ pub(super) fn encode(modes: &Modes, text: &str, out: &mut Vec<u8>) {
     }
 }
 
+/// U+009B, the C1 control for `ESC [`, in UTF-8.
+const C1_CSI: [u8; 2] = [0xc2, 0x9b];
+
 /// Appends `text` as Paste Raw sends it: every byte kept, controls and line breaks included, but never a marker.
 ///
-/// Bracketed like [`encode`]. The body is copied byte by byte; whenever what has been written ends with `ESC [ 200 ~`
-/// or `ESC [ 201 ~`, those six bytes are dropped. A marker that a removal rebuilds is removed in turn, so one pass
-/// leaves the body with no marker, and text holding none comes out unchanged.
+/// Bracketed like [`encode`]. The body is copied byte by byte; whenever what has been written ends with a marker
+/// (`ESC [ 200 ~` or `ESC [ 201 ~`, or either with U+009B in place of `ESC [`, which a program that reads 8-bit C1
+/// takes for the marker), those six bytes are dropped. A marker that a removal rebuilds is removed in turn, so one
+/// pass leaves the body with no marker, and text holding none comes out unchanged.
 pub(super) fn encode_raw(modes: &Modes, text: &str, out: &mut Vec<u8>) {
     let bracketed = modes.dec(DecMode::BracketedPaste);
     out.reserve(text.len() + 12);
@@ -51,11 +55,12 @@ pub(super) fn encode_raw(modes: &Modes, text: &str, out: &mut Vec<u8>) {
     }
 }
 
-/// Whether `body` ends with `ESC [ 200 ~` or `ESC [ 201 ~`.
+/// Whether `body` ends with a marker: `ESC [ 200 ~` or `ESC [ 201 ~`, or either with the C1 CSI (U+009B) for `ESC [`.
 fn ends_with_marker(body: &[u8]) -> bool {
-    body.len()
-        .checked_sub(6)
-        .is_some_and(|at| body[at] == ESC && starts_with_marker(&body[at + 1..]))
+    body.len().checked_sub(6).is_some_and(|at| {
+        let (prefix, tail) = body[at..].split_at(2);
+        (prefix == [ESC, b'['] || prefix == C1_CSI) && MARKER_TAILS.contains(&tail)
+    })
 }
 
 fn push_body(bytes: &[u8], out: &mut Vec<u8>) {
@@ -157,8 +162,39 @@ mod tests {
     }
 
     fn has_marker(body: &[u8]) -> bool {
-        body.windows(6)
-            .any(|w| w == b"\x1b[200~" || w == b"\x1b[201~")
+        body.windows(6).any(|w| MARKERS.contains(&w))
+    }
+
+    /// The four markers: the 7-bit forms and the C1 forms (U+009B is `c2 9b`).
+    const MARKERS: [&[u8]; 4] = [b"\x1b[200~", b"\x1b[201~", b"\xc2\x9b200~", b"\xc2\x9b201~"];
+
+    /// Deleting the markers until none is left: the oracle for the stack pass, valid because deletion is confluent.
+    fn reference(text: &[u8]) -> Vec<u8> {
+        let mut text = text.to_vec();
+        while let Some(at) = text.windows(6).position(|w| MARKERS.contains(&w)) {
+            text.drain(at..at + 6);
+        }
+        text
+    }
+
+    #[test]
+    fn raw_removes_c1_markers() {
+        let text = "a\u{9b}201~b\u{9b}200~c";
+        assert_eq!(raw(&off(), text.as_bytes()), b"abc");
+        assert_eq!(raw(&on(), text.as_bytes()), b"\x1b[200~abc\x1b[201~");
+    }
+
+    #[test]
+    fn raw_removal_never_rebuilds_a_marker_across_forms() {
+        for text in [
+            "\u{9b}20\x1b[201~0~",
+            "\x1b[20\u{9b}201~0~",
+            "\u{9b}\u{9b}200~200~",
+        ] {
+            let out = raw(&off(), text.as_bytes());
+            assert!(!has_marker(&out), "{text:?} -> {out:?}");
+            assert_eq!(out, reference(text.as_bytes()));
+        }
     }
 
     #[test]
@@ -197,7 +233,7 @@ mod tests {
 
     #[test]
     fn raw_body_never_holds_a_marker_seeded() {
-        const TOKENS: [&[u8]; 8] = [
+        const TOKENS: [&[u8]; 12] = [
             b"\x1b[200~",
             b"\x1b[201~",
             b"\x1b[20",
@@ -206,6 +242,10 @@ mod tests {
             b"\x1b",
             b"[",
             b"a",
+            "\u{9b}200~".as_bytes(),
+            "\u{9b}201~".as_bytes(),
+            "\u{9b}20".as_bytes(),
+            "\u{9b}".as_bytes(),
         ];
         const ALPHABET: [u8; 7] = [0x1b, b'[', b'2', b'0', b'1', b'~', b'a'];
         // xorshift64 with a fixed seed: the same strings on every run.
@@ -237,6 +277,7 @@ mod tests {
                     &out[..]
                 };
                 assert!(!has_marker(body), "{text:?} -> {out:?}");
+                assert_eq!(body, reference(&text), "{text:?}");
             }
         }
     }
