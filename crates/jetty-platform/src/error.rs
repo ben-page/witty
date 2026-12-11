@@ -58,6 +58,11 @@ pub enum PlatformError {
 }
 
 impl PlatformError {
+    /// A [`PlatformError::Io`] for `path`: the OS implementations' helper (only `src/unix/` exists yet).
+    #[cfg_attr(
+        not(unix),
+        expect(dead_code, reason = "no implementation for this target yet")
+    )]
     pub(crate) fn io(context: &'static str, path: &Path, source: io::Error) -> Self {
         Self::Io {
             context,
