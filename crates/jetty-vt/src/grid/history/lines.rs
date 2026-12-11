@@ -124,6 +124,15 @@ impl LineIndex {
         self.changed();
     }
 
+    /// Gives back the room of an index that holds no line, as `History::clear` gives back the ring's.
+    pub(super) fn release(&mut self) {
+        debug_assert!(
+            self.firsts.is_empty(),
+            "only an index that holds no line gives its room back"
+        );
+        self.firsts = VecDeque::new();
+    }
+
     /// Replaces the index to match rows that start at `starts`, with the live screen at `live`.
     pub(super) fn rebuild(&mut self, starts: &[LineOffset], live: LineOffset) {
         self.head = 0;

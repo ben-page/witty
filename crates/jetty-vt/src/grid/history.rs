@@ -143,7 +143,7 @@ impl History {
         }
     }
 
-    /// Drops every row and the ring's capacity. Line numbers are not reused.
+    /// Drops every row and gives back the room of the ring and the line index. Line numbers are not reused.
     pub(crate) fn clear(&mut self) {
         let Self {
             rows,
@@ -151,6 +151,7 @@ impl History {
             lines,
         } = self;
         lines.clear(rows.len());
+        lines.release();
         *rows = VecDeque::new();
     }
 

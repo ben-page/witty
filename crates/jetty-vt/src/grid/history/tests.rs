@@ -123,6 +123,16 @@ fn clear_gives_the_rings_memory_back() {
 }
 
 #[test]
+fn clear_gives_the_line_indexs_memory_back() {
+    // ED 3 and RIS: a user clearing scrollback expects its memory back, the line index's as well as the ring's.
+    let mut history = history(100, &["a", "b", "c"]);
+    assert!(history.lines.slots() >= 3);
+    history.clear();
+    assert_eq!(history.lines.slots(), 0);
+    assert_eq!(history.header_bytes(), 0);
+}
+
+#[test]
 fn clear_forgets_rows_but_not_numbers() {
     let mut history = history(9, &["a", "b", "c"]);
     history.clear();
