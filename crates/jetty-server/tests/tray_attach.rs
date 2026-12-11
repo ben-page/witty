@@ -1,6 +1,7 @@
 //! What the server sends a tray attach, seen from the server's side (the tray's own tests script a fake server).
 //! That the tray gets the Overview unasked and that `Detach` ends an observer's connection are checked in
-//! `overview.rs`; this file adds what those leave open: a tray is never given a workspace, and it can `Sync`.
+//! `overview.rs`; this file adds what those leave open: a tray is never given a workspace, and it can `Sync`. On
+//! scripted terminals.
 
 #![allow(clippy::expect_used)]
 mod common;
@@ -10,7 +11,7 @@ use jetty_protocol::{AttachTo, ClientMsg, ServerMsg};
 
 #[test]
 fn a_tray_attach_gets_the_overview_and_detach_hangs_up() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     // A window with a workspace, so there is one a wrongly attached tray could be handed.
     let (_window, _term) = attach(&server);
 
@@ -33,7 +34,7 @@ fn a_tray_attach_gets_the_overview_and_detach_hangs_up() {
 /// Overview it asked for.
 #[test]
 fn a_tray_connection_can_sync() {
-    let server = TestServer::start();
+    let (server, _spawner) = TestServer::scripted();
     let (_window, _term) = attach(&server);
     let mut tray = attach_with(&server, AttachTo::Tray);
     tray.wait_overview(|v| v.workspaces.len() == 1);
