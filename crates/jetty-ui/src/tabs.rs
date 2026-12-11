@@ -25,8 +25,7 @@ use jetty_config::{TabStyle, WindowMode};
 use jetty_protocol::{LayoutNode, TabId, TabView, TerminalId, TerminalView};
 
 use crate::chrome::{self, ChromeColors};
-use crate::command::SwitcherEntry;
-use crate::command::{Command, PanelItem};
+use crate::command::{Command, PanelItem, SwitcherEntry};
 use crate::context::TabDeco;
 use crate::menus::tab_menu;
 use crate::new_button::{NewShortcuts, PINNED_W, button_width, new_button, pinned_new_buttons};

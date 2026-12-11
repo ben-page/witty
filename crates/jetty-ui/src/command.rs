@@ -123,6 +123,7 @@ pub enum WorkspaceChoice {
 }
 
 /// What the menus and the palette need to know about the window.
+#[derive(Clone, Copy)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "independent facts the menus read about the window, not one state"
@@ -208,7 +209,8 @@ impl WindowFacts<'_> {
     /// cannot move): Move Pane to Workspace's subject.
     #[must_use]
     pub fn movable_pane(&self) -> Option<TerminalId> {
-        self.focused.filter(|_| !self.focused_alone)
+        self.focused
+            .filter(|_| self.workspace.is_some() && !self.focused_alone)
     }
 }
 
@@ -232,4 +234,29 @@ pub struct SwitcherEntry {
     pub here: bool,
     /// Another window shows it.
     pub elsewhere: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn facts(focused: Option<u64>, alone: bool, workspace: Option<u64>) -> WindowFacts<'static> {
+        WindowFacts {
+            focused: focused.map(TerminalId::from),
+            focused_alone: alone,
+            workspace: workspace.map(WorkspaceId::from),
+            ..WindowFacts::empty()
+        }
+    }
+
+    #[test]
+    fn a_pane_moves_only_with_a_workspace_a_focus_and_company() {
+        assert_eq!(
+            facts(Some(3), false, Some(1)).movable_pane(),
+            Some(TerminalId::from(3))
+        );
+        assert_eq!(facts(Some(3), true, Some(1)).movable_pane(), None);
+        assert_eq!(facts(Some(3), false, None).movable_pane(), None);
+        assert_eq!(facts(None, false, Some(1)).movable_pane(), None);
+    }
 }
