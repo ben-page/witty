@@ -1,0 +1,87 @@
+//! The server's locks: the server lock, waited for while another server finishes, and the state folder's lock.
+
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use anyhow::Context;
+use jetty_platform::{PlatformError, StateLock, lock_state};
+use jetty_server::STORE_WAIT;
+
+/// How long a server started while another finishes waits for the server
+/// lock: the finishing server's store wait, plus a margin for its closing
+/// windows' grace (2 s) and the rest of its exit.
+pub(crate) const LOCK_WAIT: Duration = STORE_WAIT.saturating_add(Duration::from_secs(5));
+/// The first pause before the server lock is tried again; it doubles after
+/// each try, up to [`LOCK_BACKOFF_MAX`].
+const LOCK_BACKOFF: Duration = Duration::from_millis(20);
+/// The longest pause between tries of the server lock.
+const LOCK_BACKOFF_MAX: Duration = Duration::from_millis(500);
+
+/// Sleeps `d`, cut short at `deadline`; `false` once `deadline` has passed.
+pub(crate) fn pause_until(deadline: Instant, d: Duration) -> bool {
+    let left = deadline.saturating_duration_since(Instant::now());
+    if left.is_zero() {
+        return false;
+    }
+    std::thread::sleep(d.min(left));
+    true
+}
+
+/// Takes the server lock with `lock`. While another process holds it: if a
+/// server `answers` on the socket, it is running, and `None` is returned at
+/// once; if none answers, a server is finishing (it stops listening first and
+/// lets go of the lock last), so the lock is tried again after a `pause`
+/// that starts at [`LOCK_BACKOFF`] and doubles up to [`LOCK_BACKOFF_MAX`],
+/// until `pause` says the wait is over (`None`).
+///
+/// # Errors
+/// Any failure of `lock` other than [`PlatformError::AlreadyRunning`].
+pub(crate) fn take_lock<L>(
+    mut lock: impl FnMut() -> Result<L, PlatformError>,
+    mut answers: impl FnMut() -> bool,
+    mut pause: impl FnMut(Duration) -> bool,
+) -> Result<Option<L>, PlatformError> {
+    let mut backoff = LOCK_BACKOFF;
+    let mut said = false;
+    loop {
+        match lock() {
+            Ok(l) => return Ok(Some(l)),
+            Err(PlatformError::AlreadyRunning { .. }) => {}
+            Err(e) => return Err(e),
+        }
+        if answers() {
+            tracing::info!("a server is already running; exiting");
+            return Ok(None);
+        }
+        if !std::mem::replace(&mut said, true) {
+            tracing::info!("a server is finishing; waiting for its lock");
+        }
+        if !pause(backoff) {
+            tracing::warn!(wait = ?LOCK_WAIT, "the finishing server kept its lock; exiting");
+            return Ok(None);
+        }
+        backoff = backoff.saturating_mul(2).min(LOCK_BACKOFF_MAX);
+    }
+}
+
+/// Takes the state folder's lock, so two servers never write the same store files (#299).
+///
+/// # Errors
+/// Another server holds it: this server refuses to start. Any other failure is logged and the
+/// server runs without the lock, as its stores could not write to such a folder either.
+pub(crate) fn take_state_lock(state: &Path) -> anyhow::Result<Option<StateLock>> {
+    match lock_state(state) {
+        Ok(lock) => Ok(Some(lock)),
+        Err(e @ PlatformError::StateInUse { .. }) => {
+            tracing::error!(error = %e, "refusing to start");
+            Err(e).context("refusing to start")
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "running without the state folder's lock");
+            Ok(None)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
