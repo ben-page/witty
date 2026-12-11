@@ -1,9 +1,9 @@
 //! The modal dialogs: showing the open one (the command palette, a
 //! confirmation, the re-run dialog, renaming a tab or a workspace, naming a
-//! new workspace) and
+//! new workspace, the paste dialog) and
 //! carrying out its choice; building the Quit and End Everything
-//! confirmation and the re-run dialog for Reopen and for a restored
-//! terminal's held command.
+//! confirmation, the re-run dialog for Reopen and for a restored
+//! terminal's held command, and the paste dialog.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -11,7 +11,8 @@ use std::sync::Arc;
 use egui::{Color32, Context, FontId, Galley, Id, Key, Ui};
 use jetty_config::Action;
 use jetty_protocol::{
-    ClientMsg, LaunchSpec, LayoutNode, SessionId, SessionView, TerminalId, WireName, WorkspaceView,
+    ClientMsg, LaunchSpec, LayoutNode, MAX_PASTE, SessionId, SessionView, TerminalId, WireName,
+    WireText, WorkspaceView,
 };
 
 use super::activity_view::{AtlasState, atlas_was_reset};
@@ -20,12 +21,12 @@ use super::{ClientApp, Confirmed, Dialog, help};
 use crate::consent::{self, ConsentPick};
 use crate::menus::session_label;
 use crate::palette::{self, PaletteOutcome, PaletteTarget};
-use crate::paste_check::visible_controls;
+use crate::paste_check::{self, PasteKind, PasteReason, visible_controls};
 use crate::workspaces::cut_name;
 use crate::workspaces::{new_workspace_name, rename_message};
 
-/// The tallest the re-run dialog's command box and the consent dialog's
-/// addition get, in points (a longer text scrolls).
+/// The tallest the re-run dialog's command box (and the paste dialog's text)
+/// and the consent dialog's addition get, in points (a longer text scrolls).
 const RERUN_HEIGHT: f32 = 240.0;
 
 impl ClientApp {
@@ -132,6 +133,34 @@ impl ClientApp {
         }
     }
 
+    /// Shows the open paste dialog: Paste (or Paste Raw) sends the held text to its terminal, which returns to its
+    /// live screen; Cancel and Escape send nothing. The user opened it, so it is armed at once.
+    fn show_paste_dialog(&mut self, focus_safe: bool) {
+        let Some(Dialog::Paste {
+            term,
+            kind,
+            text,
+            question,
+            preview,
+        }) = self.dialog.as_ref()
+        else {
+            return;
+        };
+        let ok = match kind {
+            PasteKind::Plain => "Paste",
+            PasteKind::Raw => "Paste Raw",
+        };
+        match show_paste(&self.ctx, question, preview, ok, focus_safe) {
+            PastePick::Open => {}
+            PastePick::Cancel => self.close_dialog(),
+            PastePick::Paste => {
+                let (term, kind, text) = (*term, *kind, text.clone());
+                self.send_paste(term, kind, text);
+                self.close_answered_dialog();
+            }
+        }
+    }
+
     /// Opens a dialog that waited for none to be open: a consent request, else a held command's question.
     fn open_waiting_dialog(&mut self) {
         self.open_waiting_consent();
@@ -139,12 +168,13 @@ impl ClientApp {
     }
 
     /// Shows the open dialog if it draws its own frame and carries out its own outcome (the palette, the settings
-    /// dialog, a held command's question); `false` for any other.
+    /// dialog, a held command's question, the paste dialog); `false` for any other.
     fn show_own_frame_dialog(&mut self, armed: bool, focus_safe: bool) -> bool {
         match self.dialog.as_ref() {
             Some(Dialog::Palette(_)) => self.show_palette(),
             Some(Dialog::Settings(_)) => self.show_settings_dialog(),
             Some(Dialog::Held { .. }) => self.show_held_dialog(armed, focus_safe),
+            Some(Dialog::Paste { .. }) => self.show_paste_dialog(focus_safe),
             _ => return false,
         }
         true
@@ -197,7 +227,10 @@ impl ClientApp {
                 }
             }
             // Shown above.
-            Dialog::Palette(_) | Dialog::Settings(_) | Dialog::Held { .. } => {}
+            Dialog::Palette(_)
+            | Dialog::Settings(_)
+            | Dialog::Held { .. }
+            | Dialog::Paste { .. } => {}
             Dialog::Shortcuts(rows) => close = help::show_shortcuts(&ctx, rows),
             Dialog::About => {
                 close = help::show_about(&ctx, &mut self.about_icon);
@@ -516,18 +549,7 @@ fn show_rerun(
     armed: bool,
     focus_safe: bool,
 ) -> RerunPick {
-    let body = |ui: &mut Ui| {
-        ui.label(label);
-        ui.add_space(6.0);
-        egui::Frame::group(ui.style()).show(ui, |ui| {
-            egui::ScrollArea::vertical()
-                .max_height(RERUN_HEIGHT)
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    ui.add(egui::Label::new(egui::RichText::new(command).monospace()).wrap());
-                });
-        });
-    };
+    let body = |ui: &mut Ui| question_and_text(ui, label, command);
     let (run, reopen, cancel) = dialog_frame::dialog(ctx, WIDE, body, |ui| {
         if !armed {
             ui.disable();
@@ -550,6 +572,85 @@ fn show_rerun(
         RerunPick::Cancel
     } else {
         RerunPick::Open
+    }
+}
+
+/// The re-run dialog's body, which the paste dialog shares: the question
+/// `label`, then `text` in a monospace, wrapped box that scrolls past
+/// [`RERUN_HEIGHT`].
+fn question_and_text(ui: &mut Ui, label: &str, text: &str) {
+    ui.label(label);
+    ui.add_space(6.0);
+    egui::Frame::group(ui.style()).show(ui, |ui| {
+        egui::ScrollArea::vertical()
+            .max_height(RERUN_HEIGHT)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.add(egui::Label::new(egui::RichText::new(text).monospace()).wrap());
+            });
+    });
+}
+
+/// What the user did in the paste dialog this frame.
+enum PastePick {
+    /// Nothing yet.
+    Open,
+    /// Paste (or Paste Raw).
+    Paste,
+    /// Cancel or Escape.
+    Cancel,
+}
+
+/// Shows the paste dialog in the re-run dialog's frame: the `question`, the
+/// `preview` in its scroll box, then `ok` (Paste or Paste Raw) and Cancel.
+/// Enter presses only a focused button; the first Tab focuses Cancel
+/// (`focus_safe`); Escape is Cancel.
+fn show_paste(
+    ctx: &Context,
+    question: &str,
+    preview: &str,
+    ok: &str,
+    focus_safe: bool,
+) -> PastePick {
+    let body = |ui: &mut Ui| question_and_text(ui, question, preview);
+    let (paste, cancel) = dialog_frame::dialog(ctx, WIDE, body, |ui| {
+        let paste = ui.button(ok).clicked();
+        (paste, safe_button(ui, "Cancel", focus_safe).clicked())
+    });
+    if paste {
+        PastePick::Paste
+    } else if cancel || ctx.input(|i| i.key_pressed(Key::Escape)) {
+        PastePick::Cancel
+    } else {
+        PastePick::Open
+    }
+}
+
+/// The paste dialog for `text` bound for `term`: the question (`Paste this
+/// text?`, or for Paste Raw `Paste this text with its control characters?`,
+/// then one line per reason) and the preview, built once here.
+pub(super) fn paste_dialog(
+    term: TerminalId,
+    kind: PasteKind,
+    text: WireText<MAX_PASTE>,
+    reasons: &[PasteReason],
+) -> Dialog {
+    let mut question = match kind {
+        PasteKind::Plain => "Paste this text?",
+        PasteKind::Raw => "Paste this text with its control characters?",
+    }
+    .to_owned();
+    for r in reasons {
+        question.push('\n');
+        question.push_str(&paste_check::reason_line(r));
+    }
+    let preview = paste_check::preview(text.as_str());
+    Dialog::Paste {
+        term,
+        kind,
+        text,
+        question,
+        preview,
     }
 }
 

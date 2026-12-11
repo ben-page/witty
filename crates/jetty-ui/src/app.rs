@@ -43,7 +43,8 @@
 //! `link_worker` (the thread that checks a link's file, asks the desktop and
 //! opens links and the user guides),
 //! and in tests only `test_support` (a `ClientApp` without a window, for routing
-//! tests), `pointer_tests`, `ime_tests`, `activity_tests`, `links_tests` and `tab_id_tests`.
+//! tests), `pointer_tests`, `ime_tests`, `activity_tests`, `links_tests`, `tab_id_tests` and
+//! `paste_tests`.
 
 #[cfg(test)]
 mod activity_tests;
@@ -79,6 +80,8 @@ mod notice;
 mod overview;
 #[cfg(test)]
 mod overview_tests;
+#[cfg(test)]
+mod paste_tests;
 mod persist;
 mod pointer;
 #[cfg(test)]
@@ -123,8 +126,8 @@ use jetty_core::{ClientState, ClientStateStore};
 use jetty_platform::{Desktop, KeyTap, NoKeyTap};
 use jetty_preview::FileReader;
 use jetty_protocol::{
-    AttachTo, CapError, ClientEnv, ClientMsg, LaunchSpec, OverviewRequest, ServerMsg, SessionId,
-    SessionView, TabId, TerminalId, WireName, WorkspaceId, WorkspaceView,
+    AttachTo, CapError, ClientEnv, ClientMsg, LaunchSpec, MAX_PASTE, OverviewRequest, ServerMsg,
+    SessionId, SessionView, TabId, TerminalId, WireName, WireText, WorkspaceId, WorkspaceView,
 };
 use jetty_render::{PaintStamp, RenderResources, RenderShared, ViewKey};
 
@@ -141,6 +144,7 @@ use crate::menus::mode::MenuNav;
 use crate::new_button::NewShortcuts;
 use crate::palette::{Palette, PaletteSource};
 use crate::panes::{RatioOverrides, Separator};
+use crate::paste_check::PasteKind;
 use crate::profiles::{ProfileLabel, launch_spec, profile_labels};
 use crate::selection::Selection;
 use crate::term_view::{ResizeTracker, TermView};
@@ -427,6 +431,20 @@ enum Dialog {
     },
     /// Asks before Jetty adds hooks to an agent's global settings.
     Consent(dialogs::ConsentDialog),
+    /// Asks before a paste that could run lines, is large, or (Paste Raw) holds control characters: the re-run
+    /// dialog's frame with Paste (or Paste Raw) and Cancel.
+    Paste {
+        /// The terminal that was the target when the paste was asked for.
+        term: TerminalId,
+        /// Which paste: it names the confirming button and the message sent.
+        kind: PasteKind,
+        /// The text sent on Paste (trimmed, for an ordinary paste).
+        text: WireText<MAX_PASTE>,
+        /// The question: a first line, then one line per reason.
+        question: String,
+        /// The text as the dialog shows it, built once when it opened (`paste_check::preview`).
+        preview: String,
+    },
 }
 
 /// What the renderer must pick up the next time it is locked.

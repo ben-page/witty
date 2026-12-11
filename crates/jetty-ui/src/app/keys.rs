@@ -4,13 +4,15 @@
 use egui::Key;
 use jetty_config::Action;
 use jetty_core::FocusDir;
-use jetty_protocol::{ClientMsg, KeyEvent, KeyKind, TabId, TerminalId, WireText};
+use jetty_protocol::{ClientMsg, KeyEvent, KeyKind, MAX_PASTE, TabId, TerminalId, WireText};
 
 use super::ClientApp;
+use super::dialogs::paste_dialog;
 use crate::command::{Command, CommandId};
-use crate::input::{PasteError, check_paste, is_modifier};
+use crate::input::{PasteError, is_modifier};
 use crate::input_router::{ResizeKey, Routed, resize_key};
 use crate::menus::mode::MenuNav;
+use crate::paste_check::{self, PasteCheck, PasteKind};
 use crate::search::SearchSlot;
 use crate::select_mode::MarkMode;
 use crate::selection::Selection;
@@ -308,18 +310,53 @@ impl ClientApp {
         let Some(term) = self.pending_paste.take() else {
             return;
         };
-        self.paste_to(term, text);
+        self.paste_to(term, text, PasteKind::Plain);
     }
 
-    /// Pastes `text` into `term`; the server frames it for the program.
-    pub(super) fn paste_to(&mut self, term: TerminalId, text: &str) {
-        match check_paste(text) {
-            Ok(text) => {
-                self.scroll_to_live(term);
-                self.send(ClientMsg::Paste { term, text });
+    /// Pastes `text` into `term` as [`Self::paste_with_mode`] does, with `term`'s paste mode as the window's view
+    /// of it shows (off when the window holds none).
+    pub(super) fn paste_to(&mut self, term: TerminalId, text: &str, kind: PasteKind) {
+        let bracketed = self
+            .terms
+            .get(&term)
+            .is_some_and(|v| v.modes.bracketed_paste);
+        self.paste_with_mode(term, text, kind, bracketed);
+    }
+
+    /// The one way a paste reaches a terminal: trims and checks `text` against `[paste]` and `bracketed` (`term`'s
+    /// paste mode), then sends it at once or opens the paste dialog. A paste that must ask while another dialog is
+    /// open is not sent; one over `MAX_PASTE` never is.
+    pub(super) fn paste_with_mode(
+        &mut self,
+        term: TerminalId,
+        text: &str,
+        kind: PasteKind,
+        bracketed: bool,
+    ) {
+        match paste_check::check(text, kind, bracketed, &self.settings.paste) {
+            Ok(PasteCheck::Send(text)) => self.send_paste(term, kind, text),
+            Ok(PasteCheck::Ask { text, reasons }) => {
+                if !self.open_dialog(paste_dialog(term, kind, text, &reasons)) {
+                    self.show_notice("Not pasted: another dialog is open.".to_owned());
+                }
             }
             Err(e @ PasteError::TooLarge { .. }) => self.show_notice(format!("Not pasted: {e}")),
         }
+    }
+
+    /// Returns `term` to its live screen and sends it `text` as a `kind` paste; the server frames it for the
+    /// program.
+    pub(super) fn send_paste(
+        &mut self,
+        term: TerminalId,
+        kind: PasteKind,
+        text: WireText<MAX_PASTE>,
+    ) {
+        self.scroll_to_live(term);
+        self.send(match kind {
+            PasteKind::Plain => ClientMsg::Paste { term, text },
+            PasteKind::Raw => ClientMsg::PasteRaw { term, text },
+        });
     }
 
     /// Carries out a shortcut (see [`Self::shortcut_outcome`]).

@@ -17,6 +17,7 @@ use super::{ClientApp, CopyTarget, ReportedPress, SepDrag};
 use crate::input::egui_mod_bits;
 use crate::input_router::{WheelAction, cell_at, middle_paste_target, press_kind, wheel_action};
 use crate::panes::{Separator, drag_ratio};
+use crate::paste_check::PasteKind;
 use crate::selection::{SelKind, Selection};
 
 /// Mouse report button for "no button held" on motion events.
@@ -360,7 +361,7 @@ impl ClientApp {
         };
         let reporting = self.reporting(term, Modifiers::NONE);
         if middle_paste_target(reporting, mods.shift) {
-            self.paste_to(term, text);
+            self.paste_to(term, text, PasteKind::Plain);
         }
     }
 

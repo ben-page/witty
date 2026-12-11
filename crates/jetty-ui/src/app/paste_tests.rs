@@ -1,0 +1,271 @@
+//! Every window paste through `paste_to`: sent at once, or asked about in the paste dialog (its question and
+//! preview, Paste or Paste Raw, Cancel, Escape, no Enter default, the first Tab on Cancel), through the real
+//! `ClientApp` (see `test_support`).
+
+use egui::{Event, Key, Modifiers, PointerButton, Pos2};
+use jetty_protocol::{ClientMsg, MAX_PASTE, SplitDir, TerminalId, WireText};
+
+use super::test_support::{AREA, button, split, term, term_view};
+use super::{ClientApp, Confirmed, Dialog};
+use crate::paste_check::PasteKind;
+
+/// Terminals 1 and 2 side by side; neither scrolls back, reports the mouse or has bracketed paste on.
+fn app() -> ClientApp {
+    let mut app = ClientApp::for_test();
+    app.show(split(SplitDir::Right, term(1), term(2)));
+    app.add_term(term(1), term_view(80, 24, 100, 0));
+    app.add_term(term(2), term_view(80, 24, 100, 0));
+    app
+}
+
+fn wire(text: &str) -> WireText<MAX_PASTE> {
+    WireText::try_new(text.to_owned()).expect("within the cap")
+}
+
+fn paste(term: TerminalId, text: &str) -> ClientMsg {
+    ClientMsg::Paste {
+        term,
+        text: wire(text),
+    }
+}
+
+/// A press of `key`.
+fn press(key: Key) -> Vec<Event> {
+    vec![Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    }]
+}
+
+/// A primary click at `pos` on the open dialog.
+fn click(app: &mut ClientApp, pos: Pos2) {
+    let primary = |pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    app.show_dialog(AREA, 1, vec![Event::PointerMoved(pos)]);
+    for events in [vec![primary(true)], vec![primary(false)]] {
+        let time = app.ctx.input(|i| i.time) + 0.1;
+        app.frame_in(AREA, time, events, |app, _| app.dialogs());
+    }
+}
+
+/// Shows the open dialog until it is laid out and clicks its button `label`.
+fn click_button(app: &mut ClientApp, label: &str) {
+    let out = app.show_dialog(AREA, 8, Vec::new());
+    click(app, button(&out, label).center());
+}
+
+fn paste_dialog(app: &ClientApp) -> Option<(TerminalId, PasteKind, &str, &str, &str)> {
+    match app.dialog.as_ref() {
+        Some(Dialog::Paste {
+            term,
+            kind,
+            text,
+            question,
+            preview,
+        }) => Some((
+            *term,
+            *kind,
+            text.as_str(),
+            question.as_str(),
+            preview.as_str(),
+        )),
+        _ => None,
+    }
+}
+
+#[test]
+fn multi_line_paste_into_unbracketed_terminal_opens_the_dialog() {
+    let mut app = app();
+    app.paste_to(term(1), "a\nb", PasteKind::Plain);
+    assert_eq!(app.take_sent(), []);
+    assert_eq!(
+        paste_dialog(&app),
+        Some((
+            term(1),
+            PasteKind::Plain,
+            "a\nb",
+            "Paste this text?\n2 lines, and the program has not turned on bracketed paste: each line may run as a \
+             command.",
+            "a\nb",
+        ))
+    );
+}
+
+#[test]
+fn confirming_sends_the_held_text() {
+    let mut app = app();
+    // Scrolled back: Paste returns it to the live screen first.
+    app.add_term(term(1), term_view(80, 24, 100, 5));
+    app.paste_to(term(1), "a\nb", PasteKind::Plain);
+    click_button(&mut app, "Paste");
+    assert!(!app.dialog.is_open());
+    assert_eq!(app.recorded.unanswered_closes, 0, "closed as answered");
+    assert_eq!(
+        app.take_sent(),
+        [
+            ClientMsg::ScrollToBottom { term: term(1) },
+            paste(term(1), "a\nb")
+        ]
+    );
+}
+
+#[test]
+fn cancel_and_escape_send_nothing() {
+    let mut app = app();
+    app.paste_to(term(1), "a\nb", PasteKind::Plain);
+    click_button(&mut app, "Cancel");
+    assert!(!app.dialog.is_open(), "Cancel");
+    assert_eq!(app.take_sent(), [], "Cancel");
+
+    let mut app = self::app();
+    app.paste_to(term(1), "a\nb", PasteKind::Plain);
+    app.show_dialog(AREA, 3, Vec::new());
+    app.show_dialog(AREA, 1, press(Key::Escape));
+    assert!(!app.dialog.is_open(), "Escape");
+    assert_eq!(app.take_sent(), [], "Escape");
+}
+
+#[test]
+fn enter_does_not_confirm() {
+    let mut app = app();
+    app.paste_to(term(1), "a\nb", PasteKind::Plain);
+    app.show_dialog(AREA, 1, press(Key::Enter));
+    app.show_dialog(AREA, 1, press(Key::Enter));
+    assert_eq!(app.take_sent(), []);
+    assert!(paste_dialog(&app).is_some(), "still open");
+}
+
+#[test]
+fn first_tab_focuses_cancel() {
+    for then in [Key::Space, Key::Enter] {
+        let mut app = app();
+        app.paste_to(term(1), "a\nb", PasteKind::Plain);
+        app.show_dialog(AREA, 3, Vec::new());
+        app.show_dialog(AREA, 1, press(Key::Tab));
+        app.show_dialog(AREA, 1, press(then));
+        assert_eq!(app.take_sent(), [], "{then:?}");
+        assert!(!app.dialog.is_open(), "{then:?}: Cancel closed it");
+    }
+}
+
+#[test]
+fn bracketed_terminal_pastes_lines_at_once() {
+    let mut app = app();
+    let mut v = term_view(80, 24, 100, 0);
+    v.modes.bracketed_paste = true;
+    app.add_term(term(1), v);
+    app.paste_to(term(1), "a\nb", PasteKind::Plain);
+    assert!(!app.dialog.is_open());
+    assert_eq!(app.take_sent(), [paste(term(1), "a\nb")]);
+}
+
+#[test]
+fn unknown_terminal_counts_as_unbracketed() {
+    let mut app = app();
+    app.paste_to(term(9), "a\nb", PasteKind::Plain);
+    assert_eq!(app.take_sent(), []);
+    assert_eq!(paste_dialog(&app).map(|d| d.0), Some(term(9)));
+}
+
+#[test]
+fn single_copied_line_is_trimmed() {
+    let mut app = app();
+    app.paste_to(term(1), "ls\n", PasteKind::Plain);
+    assert!(!app.dialog.is_open());
+    assert_eq!(app.take_sent(), [paste(term(1), "ls")]);
+}
+
+#[test]
+fn paste_while_a_dialog_is_open_is_not_sent() {
+    let mut app = app();
+    assert!(app.open_dialog(Dialog::Confirm {
+        text: "Detach?".into(),
+        ok: "Detach",
+        then: Confirmed::Send(vec![ClientMsg::Detach]),
+    }));
+    app.paste_to(term(1), "a\nb", PasteKind::Plain);
+    assert_eq!(app.take_sent(), []);
+    assert!(matches!(app.dialog.as_ref(), Some(Dialog::Confirm { .. })));
+    assert_eq!(
+        app.notice.as_ref().map(|(t, _)| t.as_str()),
+        Some("Not pasted: another dialog is open.")
+    );
+}
+
+#[test]
+fn a_paste_that_needs_no_question_is_sent_under_a_dialog() {
+    let mut app = app();
+    assert!(app.open_dialog(Dialog::About));
+    app.paste_to(term(1), "ls", PasteKind::Plain);
+    assert_eq!(app.take_sent(), [paste(term(1), "ls")]);
+    assert!(app.notice.is_none());
+}
+
+#[test]
+fn middle_click_multi_line_asks() {
+    let mut app = app();
+    let p = app.pane_rects(term(1)).0.center();
+    app.press_button(p, PointerButton::Middle);
+    // The press focuses the pane.
+    app.take_sent();
+    app.feed(vec![Event::MiddleClickPaste {
+        pos: p,
+        text: "a\nb".to_owned(),
+    }]);
+    assert_eq!(app.take_sent(), []);
+    assert_eq!(
+        paste_dialog(&app).map(|d| (d.0, d.1)),
+        Some((term(1), PasteKind::Plain))
+    );
+}
+
+#[test]
+fn raw_paste_sends_paste_raw_after_confirm() {
+    let mut app = app();
+    app.paste_to(term(1), "\x1b", PasteKind::Raw);
+    assert_eq!(app.take_sent(), []);
+    assert_eq!(
+        paste_dialog(&app),
+        Some((
+            term(1),
+            PasteKind::Raw,
+            "\x1b",
+            "Paste this text with its control characters?\n1 control character (ESC), sent as typed.",
+            "^[",
+        ))
+    );
+    click_button(&mut app, "Paste Raw");
+    assert!(!app.dialog.is_open());
+    assert_eq!(
+        app.take_sent(),
+        [ClientMsg::PasteRaw {
+            term: term(1),
+            text: wire("\x1b"),
+        }]
+    );
+}
+
+#[test]
+fn a_raw_paste_keeps_its_line_break_and_without_one_is_sent_at_once() {
+    let mut app = app();
+    app.paste_to(term(1), "ls\n", PasteKind::Raw);
+    // Paste Raw keeps the text as is: no trim, and a line break still asks.
+    assert!(paste_dialog(&app).is_some());
+    let mut app = self::app();
+    app.paste_to(term(1), "ls", PasteKind::Raw);
+    assert!(!app.dialog.is_open());
+    assert_eq!(
+        app.take_sent(),
+        [ClientMsg::PasteRaw {
+            term: term(1),
+            text: wire("ls"),
+        }]
+    );
+}
