@@ -66,7 +66,7 @@ impl Fixture {
         };
         let s = &mut self.session;
         s.queries
-            .arrive(*q, &mut s.stream, &s.out.latest)
+            .arrive(q, &mut s.stream, &s.out.latest)
             .expect("taken in");
     }
 
@@ -356,4 +356,60 @@ fn a_window_that_lets_go_while_a_query_runs_ends_the_session() {
     assert!(!f.session.queries.is_empty(), "the query needs more chunks");
     drop(f.out);
     assert!(!f.session.turn_with(&mut Query::step).expect("turn"));
+}
+
+/// A `Sync` handed over behind a query still running: its `Synced` is written
+/// after that query's answer, not as soon as the session takes it in (other
+/// messages overtake a running query; the barrier must not).
+#[test]
+fn synced_waits_for_a_running_query() {
+    let mut f = fixture();
+    let t = TerminalId::from(1);
+    let state = Arc::new(Mutex::new(TermState::new(20, 5, 5000)));
+    for n in 0..5000 {
+        state.lock().feed(
+            format!("line {n}\r\n").as_bytes(),
+            Instant::now(),
+            &mut EventBatch::new(),
+        );
+    }
+    // `search`'s pattern, from the last line back: no line holds an `x`, so
+    // the search reads every line, a chunk a turn, and finds nothing.
+    let Ask::Search { request, mut query } = search(1) else {
+        unreachable!("`search` asks a search");
+    };
+    query.from = crate::query::tests::whole_range(&state.lock()).end;
+    let ask = Ask::Search { request, query };
+    assert!(
+        f.out
+            .query(Query::new(t, Some(Arc::clone(&state)), ask, 100))
+    );
+    assert!(f.out.sync(7));
+    assert_eq!(f.queued(), 2, "the query and the sync, from the hand-over");
+    let steps = std::cell::Cell::new(0);
+    let mut step = |q: &mut Query, s: &TermState| {
+        steps.set(steps.get() + 1);
+        q.step(s)
+    };
+    let mut turns = 0;
+    loop {
+        assert!(f.session.turn_with(&mut step).expect("turn"));
+        turns += 1;
+        assert!(turns < 100, "the search never finished");
+        if f.session.queries.is_empty() {
+            break;
+        }
+    }
+    assert!(steps.get() >= 2, "several chunks: {}", steps.get());
+    assert_eq!(
+        f.read(),
+        ServerMsg::SearchResult {
+            term: t.into(),
+            request: 1,
+            outcome: SearchOutcome::NotFound,
+        },
+        "the running search's answer first"
+    );
+    assert_eq!(f.read(), ServerMsg::Synced { id: 7 });
+    assert_eq!(f.queued(), 0);
 }

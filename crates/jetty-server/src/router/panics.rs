@@ -157,7 +157,8 @@ fn command_terminal(msg: &ClientMsg) -> Option<TerminalId> {
         | ClientMsg::DesktopServices { .. }
         | ClientMsg::MarkAllSeen
         | ClientMsg::EndWorkspace { .. }
-        | ClientMsg::RaiseWorkspace { .. } => return None,
+        | ClientMsg::RaiseWorkspace { .. }
+        | ClientMsg::Sync { .. } => return None,
     };
     Some(term.into())
 }
@@ -229,7 +230,8 @@ fn command_window(msg: &ClientMsg, w: WindowId) -> Option<WindowId> {
         | ClientMsg::RaiseWorkspace { .. }
         | ClientMsg::AnswerHeld { .. }
         | ClientMsg::MoveTerminalToNewWindow { .. }
-        | ClientMsg::LinkAt { .. } => None,
+        | ClientMsg::LinkAt { .. }
+        | ClientMsg::Sync { .. } => None,
     }
 }
 

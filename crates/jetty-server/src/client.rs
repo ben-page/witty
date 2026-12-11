@@ -6,17 +6,18 @@
 //!   to the pacer without a router hop. The channel is bounded so a client
 //!   that floods acks while not reading its socket only blocks its own reader.
 //! - reader → router (`RouterMsg`, unbounded): every other command.
-//! - router → session ([`Outbox`]): views, replies, visibility and queries.
+//! - router → session ([`Outbox`]): views, replies, visibility, queries and
+//!   `Sync`s.
 //!   The router never blocks on a slow client. Workspace views, the workspace list, the
 //!   Recently closed list, the Overview and busy flags are coalesced: a newer one replaces one
 //!   not yet written, so a client that reads slowly (or not at all) gets the latest of each.
 //!   Program notifications wait beside them and are written just before the
 //!   Overview, so no Overview queued after a notification overtakes it.
-//!   Every other message is counted, and so is a query, from its hand-over
-//!   until the session has written its answer; a client whose backlog is over
-//!   [`MAX_QUEUED_BYTES`] or [`MAX_QUEUED_MSGS`] is refused and dropped by
-//!   the router, so a client that stops reading cannot grow the server
-//!   without bound.
+//!   Every other message is counted, and so is a query or a `Sync`, from its
+//!   hand-over until the session has written its answer or its `Synced`; a
+//!   client whose backlog is over [`MAX_QUEUED_BYTES`] or [`MAX_QUEUED_MSGS`]
+//!   is refused and dropped by the router, so a client that stops reading
+//!   cannot grow the server without bound.
 // A match on a wire enum names every variant, so a new variant is a compile error here (#198).
 #![deny(clippy::wildcard_enum_match_arm)]
 
@@ -114,7 +115,8 @@ pub(crate) fn queued_size(msg: &ServerMsg) -> usize {
             | ServerMsg::SearchMatches { .. }
             | ServerMsg::SizeReleased { .. }
             | ServerMsg::HandedOff
-            | ServerMsg::Link { .. } => 0,
+            | ServerMsg::Link { .. }
+            | ServerMsg::Synced { .. } => 0,
         }
 }
 
@@ -214,6 +216,9 @@ pub(crate) enum Outgoing {
     /// Answer this query in its turn (see `crate::session`). Boxed: a query
     /// is larger than the other variants.
     Query(Box<Query>),
+    /// Write `Synced { id }` once every query handed over before it is
+    /// answered (see `crate::session`).
+    Sync(u64),
 }
 
 /// The newest workspace view, workspace list, Recently closed list, Overview
@@ -384,7 +389,8 @@ impl Outbox {
             | ServerMsg::SearchMatches { .. }
             | ServerMsg::SizeReleased { .. }
             | ServerMsg::HandedOff
-            | ServerMsg::Link { .. }) => {
+            | ServerMsg::Link { .. }
+            | ServerMsg::Synced { .. }) => {
                 drop(slot);
                 if self.latest.over_budget() {
                     return false;
@@ -416,6 +422,22 @@ impl Outbox {
             .fetch_add(query_size(&q), Ordering::Relaxed);
         self.latest.queued_msgs.fetch_add(1, Ordering::Relaxed);
         self.tx.send(Outgoing::Query(Box::new(q))).is_ok()
+    }
+
+    /// Hands a `Sync { id }` to the session, which writes `Synced { id }` once
+    /// every query handed over before it is answered: after everything queued
+    /// before it, unlike a message, which overtakes a running query. Counted
+    /// like a query until the `Synced` is written. Returns false once the
+    /// session has ended, or once the client's backlog is already over a
+    /// budget: the caller drops it.
+    pub(crate) fn sync(&self, id: u64) -> bool {
+        if self.latest.over_budget() {
+            return false;
+        }
+        let size = queued_size(&ServerMsg::Synced { id });
+        self.latest.queued_bytes.fetch_add(size, Ordering::Relaxed);
+        self.latest.queued_msgs.fetch_add(1, Ordering::Relaxed);
+        self.tx.send(Outgoing::Sync(id)).is_ok()
     }
 
     /// Queues the list of every workspace, coalesced like a workspace view:
@@ -664,9 +686,8 @@ fn read_loop(
             | ClientMsg::RaiseWorkspace { .. }
             | ClientMsg::AnswerHeld { .. }
             | ClientMsg::MoveTerminalToNewWindow { .. }
-            | ClientMsg::LinkAt { .. }) => {
-                router.send(RouterMsg::FromClient(window, other)).is_ok()
-            }
+            | ClientMsg::LinkAt { .. }
+            | ClientMsg::Sync { .. }) => router.send(RouterMsg::FromClient(window, other)).is_ok(),
         };
         if !delivered {
             break;
@@ -796,7 +817,8 @@ mod tests {
             match o {
                 Outgoing::Msg(m) => got.push(m),
                 Outgoing::Latest => inbox.latest.take_into(&mut got),
-                Outgoing::Show(_) | Outgoing::Close(_) | Outgoing::Query(_) => {}
+                Outgoing::Show(_) | Outgoing::Close(_) | Outgoing::Query(_) | Outgoing::Sync(_) => {
+                }
             }
         }
         got

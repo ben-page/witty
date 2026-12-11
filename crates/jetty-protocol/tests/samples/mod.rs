@@ -693,6 +693,7 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
                 at: Pos::new(ScreenView::Alternate, 4, 3),
             },
         ),
+        m("Sync", ClientMsg::Sync { id: 300 }),
     ];
     WireEnum {
         name: "ClientMsg",
@@ -756,6 +757,7 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
             ("AnswerHeld", 56),
             ("MoveTerminalToNewWindow", 57),
             ("LinkAt", 58),
+            ("Sync", 59),
         ],
         samples,
         labels: labels!(
@@ -820,6 +822,7 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
                 ClientMsg::AnswerHeld { .. } => "AnswerHeld",
                 ClientMsg::MoveTerminalToNewWindow { .. } => "MoveTerminalToNewWindow",
                 ClientMsg::LinkAt { .. } => "LinkAt",
+                ClientMsg::Sync { .. } => "Sync",
             ]
         ),
     }
@@ -1015,6 +1018,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
                 link: None,
             },
         ),
+        m("Synced", ServerMsg::Synced { id: 300 }),
     ];
     WireEnum {
         name: "ServerMsg",
@@ -1047,6 +1051,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
             ("SizeReleased", 25),
             ("HandedOff", 26),
             ("Link", 27),
+            ("Synced", 28),
         ],
         samples,
         labels: labels!(
@@ -1080,6 +1085,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
                 ServerMsg::SizeReleased { .. } => "SizeReleased",
                 ServerMsg::HandedOff => "HandedOff",
                 ServerMsg::Link { .. } => "Link",
+                ServerMsg::Synced { .. } => "Synced",
             ]
         ),
     }

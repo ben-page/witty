@@ -27,7 +27,8 @@ pub(super) fn is_row_action(msg: &ClientMsg) -> bool {
         | ClientMsg::MoveTabToWorkspace { .. }
         | ClientMsg::MoveTerminalToWorkspace { .. }
         | ClientMsg::MoveTerminalToNewWindow { .. } => true,
-        ClientMsg::Hello { .. }
+        ClientMsg::Sync { .. }
+        | ClientMsg::Hello { .. }
         | ClientMsg::Pace { .. }
         | ClientMsg::FrameDone { .. }
         | ClientMsg::Paste { .. }

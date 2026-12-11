@@ -507,7 +507,7 @@ fn read_until_end<T: Transport>(
 }
 
 /// Applies one server message after the handshake: validation,
-/// `WindowClosed`, `HandedOff`, or delivery to the UI.
+/// `WindowClosed`, `HandedOff`, `Synced`, or delivery to the UI.
 fn handle(msg: ServerMsg, shared: &Shared, incoming: &Sender<ServerMsg>) -> Next {
     if let Err(e) = validate_server_msg(&msg) {
         tracing::warn!(error = %e, "invalid message from server; treating it as gone");
@@ -529,6 +529,8 @@ fn handle(msg: ServerMsg, shared: &Shared, incoming: &Sender<ServerMsg>) -> Next
             shared.end_with(ConnState::HandedOff);
             Next::Stop
         }
+        // Nothing in this client sends `Sync`: a `Synced` answers nothing it asked, and is dropped here.
+        ServerMsg::Synced { .. } => Next::Continue,
         // The rest go to the UI (`app/session.rs` dispatches them).
         other @ (ServerMsg::Workspace(_)
         | ServerMsg::TermUpdate(_)

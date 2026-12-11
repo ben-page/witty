@@ -562,7 +562,9 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
             | ServerMsg::SearchMatches { .. }
             | ServerMsg::SizeReleased { .. }
             | ServerMsg::HandedOff
-            | ServerMsg::Link { .. } => {}
+            | ServerMsg::Link { .. }
+            // Nothing in the tray sends `Sync`.
+            | ServerMsg::Synced { .. } => {}
         }
         Next::Continue
     }

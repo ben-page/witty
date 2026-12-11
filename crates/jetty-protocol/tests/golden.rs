@@ -899,3 +899,13 @@ fn tab_by_id_commands_are_pinned() {
         "03 00 00 00 0e 05 03",
     );
 }
+
+#[test]
+fn sync_and_synced_are_pinned() {
+    // PROTO_VERSION 24, after LinkAt: Sync is ClientMsg variant 59 (0x3b); after Link: Synced is ServerMsg variant
+    // 28 (0x1c). Each carries its id, a u64 varint.
+    assert_bytes(&ClientMsg::Sync { id: 5 }, "02 00 00 00 3b 05");
+    assert_bytes(&ClientMsg::Sync { id: 300 }, "03 00 00 00 3b ac 02");
+    assert_bytes(&ServerMsg::Synced { id: 5 }, "02 00 00 00 1c 05");
+    assert_bytes(&ServerMsg::Synced { id: 300 }, "03 00 00 00 1c ac 02");
+}

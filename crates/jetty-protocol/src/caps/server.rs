@@ -105,6 +105,7 @@ pub fn validate_server_msg(msg: &ServerMsg) -> Result<(), CapError> {
         | ServerMsg::SearchMatches { .. }
         | ServerMsg::SizeReleased { .. }
         | ServerMsg::HandedOff
-        | ServerMsg::Link { .. } => Ok(()),
+        | ServerMsg::Link { .. }
+        | ServerMsg::Synced { .. } => Ok(()),
     }
 }

@@ -144,7 +144,9 @@ fn read_loop(
             | ServerMsg::SearchMatches { .. }
             | ServerMsg::SizeReleased { .. }
             | ServerMsg::HandedOff
-            | ServerMsg::Link { .. } => continue,
+            | ServerMsg::Link { .. }
+            // Nothing in the bench sends `Sync`.
+            | ServerMsg::Synced { .. } => continue,
         };
         // The run may have finished and stopped listening; keep acking anyway.
         let _ = tx.send(seen);

@@ -172,6 +172,21 @@ pub enum ServerMsg {
         /// The link.
         link: Option<LinkView>,
     },
+    /// The answer to [`ClientMsg::Sync`](crate::ClientMsg::Sync), with its `id`.
+    ///
+    /// The guarantee: the server sends `Synced { id }` on the same connection after the router has handled every
+    /// message that connection sent before the `Sync`, and has queued every reply and push those messages caused. It
+    /// is written after every such reply on that connection, including the answer to a query still running. It
+    /// promises nothing about PTY output (nor any `TermUpdate`: updates are paced, a scroll's too), the agent host or
+    /// the context host, nor about `Pace` and `FrameDone` (they never reach the router), nor about the pushes the
+    /// router sends from a timer: an expired tab drop or tab placement, a held re-run's notice, status timers and the
+    /// busy poll (status, busy flags, tab titles, folder lookups), and what those change in the Overview and the
+    /// Needs-you count. A push to another window is queued there, not yet read. `Sync` counts against the queue
+    /// budget like a query.
+    Synced {
+        /// The `Sync`'s id.
+        id: u64,
+    },
 }
 
 impl ServerMsg {

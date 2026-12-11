@@ -183,6 +183,7 @@ pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
         | ClientMsg::ScrollTo { .. }
         | ClientMsg::ScrollToOffset { .. }
         | ClientMsg::MarkAllSeen
+        | ClientMsg::Sync { .. }
         | ClientMsg::PromotePane { .. }
         | ClientMsg::EndWorkspace { .. }
         | ClientMsg::ReleasePreviewSize { .. }

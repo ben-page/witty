@@ -203,6 +203,7 @@ impl Router {
                 notification_service,
                 hint,
             } if role == Role::Tray => self.desktop_services(tray_host, notification_service, hint),
+            ClientMsg::Sync { id } => self.sync(w, id),
             // The rest are an empty window's; from the tray they are ignored. Queries (`Span`, `Search`, `LinkAt`,
             // …) name a workspace's terminal: neither this nor `empty_window_command` answers them.
             msg @ (ClientMsg::SubscribeOverview { on: false }
@@ -344,7 +345,8 @@ impl Router {
             | ClientMsg::RaiseWorkspace { .. }
             | ClientMsg::AnswerHeld { .. }
             | ClientMsg::MoveTerminalToNewWindow { .. }
-            | ClientMsg::LinkAt { .. }) => {
+            | ClientMsg::LinkAt { .. }
+            | ClientMsg::Sync { .. }) => {
                 if is_row_action(&msg) {
                     self.row_action(w, msg);
                 }

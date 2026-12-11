@@ -12,7 +12,8 @@
 //!
 //! It also answers the window's queries of its terminals' text, in the order
 //! the router handed them over, a step at a time between looks at its other
-//! inputs (see `queries`).
+//! inputs, and writes each `Synced` after the answers of the queries handed
+//! over before its `Sync` (see `queries`).
 //!
 //! A panic in one terminal's snapshot or encode is contained (standards §2):
 //! the push skips that terminal and sends the others, the session never
@@ -239,8 +240,10 @@ impl Session {
             Event::Out(Ok(Outgoing::Latest)) => write_latest(&mut self.stream, &self.out.latest)?,
             Event::Out(Ok(Outgoing::Show(list))) => self.show(list),
             Event::Out(Ok(Outgoing::Query(q))) => {
-                self.queries
-                    .arrive(*q, &mut self.stream, &self.out.latest)?;
+                self.queries.arrive(q, &mut self.stream, &self.out.latest)?;
+            }
+            Event::Out(Ok(Outgoing::Sync(id))) => {
+                self.queries.sync(id, &mut self.stream, &self.out.latest)?;
             }
             Event::Ctl(Ok(Control::Pace(hz))) => self.pacer.set_refresh_hz(hz),
             Event::Ctl(Ok(Control::FrameDone { seq, draw_ms })) => {
@@ -600,7 +603,8 @@ fn lock_responsive<'a>(
                 Outgoing::Latest => write_latest(stream, &out.latest)?,
                 Outgoing::Show(list) => deferred.push(list),
                 Outgoing::Close(m) => return Err(closing(stream, &m)),
-                Outgoing::Query(q) => queries.arrive(*q, stream, &out.latest)?,
+                Outgoing::Query(q) => queries.arrive(q, stream, &out.latest)?,
+                Outgoing::Sync(id) => queries.sync(id, stream, &out.latest)?,
             }
         }
         if for_query.is_some_and(|id| queries.next_id() != Some(id)) {

@@ -858,3 +858,137 @@ fn link_at_answers_once_for_a_gone_position() {
     c.wait_until("the span", |c| !c.spans.is_empty());
     assert_eq!(c.links, [(1, None)]);
 }
+
+/// A label for each message `synced_follows_every_earlier_reply` and
+/// `two_syncs_with_one_id_are_each_answered` follow; `None` for the rest.
+fn barrier_label(m: &ServerMsg) -> Option<String> {
+    match m {
+        ServerMsg::SearchResult { request, .. } => Some(format!("search {request}")),
+        ServerMsg::SelectedText { text } => Some(format!("selected {}", text.as_str())),
+        ServerMsg::Synced { id } => Some(format!("synced {id}")),
+        ServerMsg::Link { request, .. } => Some(format!("link {request}")),
+        _ => None,
+    }
+}
+
+/// `Synced` comes after every reply the messages sent before its `Sync` caused, the answers to
+/// queries still waiting for a locked terminal included, while a later message is answered first.
+#[test]
+fn synced_follows_every_earlier_reply() {
+    let mut f = Locking::start();
+    let (mut a, t) = attach(&f.server);
+    let needle = print_needle(&mut a, t);
+    let state = f.state(t);
+
+    let guard = state.lock();
+    a.send(&search_needle(&a, t, 2));
+    a.send(&select_msg(t, needle));
+    // A link query runs in the same line as the others: `Synced` follows its answer too.
+    a.send(&ClientMsg::LinkAt {
+        term: TerminalId::from(t),
+        request: 4,
+        at: needle.start,
+    });
+    a.send(&ClientMsg::Sync { id: 7 });
+    // Sent after the `Sync`: its view shows the router handled the `Sync` too.
+    a.send(&ClientMsg::NewTab { cwd_from: None });
+    let mut order = Vec::new();
+    a.wait_for("the new tab's view", |c, m| {
+        order.extend(barrier_label(m));
+        c.workspace.as_ref().is_some_and(|w| w.tabs.len() == 2)
+    });
+    assert!(
+        order.is_empty(),
+        "nothing before the lock is let go: {order:?}"
+    );
+    drop(guard);
+
+    a.wait_for("the Synced", |_, m| {
+        order.extend(barrier_label(m));
+        matches!(m, ServerMsg::Synced { .. })
+    });
+    assert_eq!(order, ["search 2", "selected needle", "link 4", "synced 7"]);
+}
+
+/// Adversarial: two `Sync`s with one id each get their own `Synced`, in order: the first, with no
+/// query waiting, at once; the second after the query sent between them.
+#[test]
+fn two_syncs_with_one_id_are_each_answered() {
+    let mut f = Locking::start();
+    let (mut a, t) = attach(&f.server);
+    let needle = print_needle(&mut a, t);
+    let state = f.state(t);
+
+    let guard = state.lock();
+    a.send(&ClientMsg::Sync { id: 5 });
+    a.send(&select_msg(t, needle));
+    a.send(&ClientMsg::Sync { id: 5 });
+    a.send(&ClientMsg::NewTab { cwd_from: None });
+    let mut order = Vec::new();
+    a.wait_for("the first Synced and the new tab's view", |c, m| {
+        order.extend(barrier_label(m));
+        !order.is_empty() && c.workspace.as_ref().is_some_and(|w| w.tabs.len() == 2)
+    });
+    assert_eq!(
+        order,
+        ["synced 5"],
+        "only the first, while the lock is held"
+    );
+    drop(guard);
+
+    a.wait_for("the second Synced", |_, m| {
+        order.extend(barrier_label(m));
+        order.len() == 3
+    });
+    assert_eq!(order, ["synced 5", "selected needle", "synced 5"]);
+}
+
+/// Adversarial: a window that floods `Sync` without reading is dropped at its queue budget, as a
+/// flood of queries is (`a_window_flooding_queries_without_reading_is_dropped`): each `Sync` is
+/// counted until its `Synced` is written. Behind a query waiting for a locked terminal, every
+/// `Sync` stays queued; with nothing to wait for, each `Synced` is written at once, until the
+/// socket's send buffer is full and the writer blocks.
+#[test]
+fn a_window_flooding_syncs_without_reading_is_dropped() {
+    let mut f = Locking::start_with(|cfg| {
+        cfg.queue_budget = QueueBudget {
+            bytes: 1024 * 1024,
+            msgs: 64,
+        };
+    });
+    let (mut b, b_term) = attach(&f.server);
+    f.state(b_term);
+    for (n, behind_a_query) in [true, false].into_iter().enumerate() {
+        let x = f.server.connect_with(ClientOptions {
+            read: false,
+            attach: AttachTo::NewWorkspace {
+                cwd_from: None,
+                name: None,
+            },
+            ..ClientOptions::default()
+        });
+        let ws = x.workspace.as_ref().expect("a workspace").id;
+        let (xt, state) = f.next_spawned();
+        let guard = state.lock();
+        if behind_a_query {
+            x.send(&select_msg(xt, PosRange::default()));
+        }
+        for id in 0..20_000 {
+            if x.try_send(&ClientMsg::Sync { id }).is_err() {
+                break; // already dropped
+            }
+        }
+        b.wait_until(
+            &format!("the window flooding syncs dropped (behind a query: {behind_a_query})"),
+            |c| {
+                c.workspaces
+                    .as_ref()
+                    .is_some_and(|l| l.iter().any(|s| s.id == ws && !s.shown))
+            },
+        );
+        drop(guard);
+        // Another window still works.
+        b.type_str(b_term, &format!("echo alive$(({n}+50))\n"));
+        b.wait_screen(b_term, &format!("alive{}", n + 50));
+    }
+}

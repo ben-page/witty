@@ -154,7 +154,8 @@ where
         | ServerMsg::SearchMatches { .. }
         | ServerMsg::SizeReleased { .. }
         | ServerMsg::HandedOff
-        | ServerMsg::Link { .. } => Err(HandshakeError::NotWelcome),
+        | ServerMsg::Link { .. }
+        | ServerMsg::Synced { .. } => Err(HandshakeError::NotWelcome),
     }
 }
 

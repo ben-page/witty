@@ -7,6 +7,9 @@
 //! (`crate::query`) and answers every query exactly once, in the order the router handed them
 //! over (a superseded search excepted). A query the router refused (not the window's terminal, or
 //! the call panicked) is handed over all the same and answered empty in its turn.
+//!
+//! A `Sync` takes the same road: handed to the session, which writes its `Synced` once every query
+//! handed over before it is answered.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -55,6 +58,16 @@ impl Router {
             self.links.remote_cwd.insert(t);
         } else {
             self.links.remote_cwd.remove(&t);
+        }
+    }
+
+    /// Answers connection `w`'s `Sync { id }`, from any kind of window: everything the messages `w`
+    /// sent before it caused is queued by now (one message a turn), so its session writes
+    /// `Synced { id }` after those, once the queries handed over before it are answered
+    /// (`Outbox::sync`). A connection over its backlog budget is dropped like a lost connection.
+    pub(super) fn sync(&mut self, w: WindowId, id: u64) {
+        if self.outbox(w).is_some_and(|out| !out.sync(id)) {
+            self.drop_overflowed(w);
         }
     }
 
