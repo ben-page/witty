@@ -23,6 +23,7 @@ use crate::overview::dialogs::OverviewDialog;
 use crate::overview::frame::{self, Look, OverlayRects};
 use crate::overview::overlay::{Effect, OverviewState, UpdateRoute, route_update};
 use crate::overview::preview::{PREVIEW_PAD, preview_key};
+use crate::paste_check::PasteKind;
 use crate::term_view::TermView;
 
 /// Whether `ev` is the Escape key (pressed or released).
@@ -170,6 +171,16 @@ impl ClientApp {
             // The live screen wins over any copy the window made.
             self.terms.insert(t, v);
         }
+    }
+
+    /// Whether the previewed `term` has bracketed paste on: its screen as
+    /// the overlay shows it (see [`OverviewState::screen`]); off with none.
+    fn previewed_bracketed(&self, term: TerminalId) -> bool {
+        let own = self.own_screen(term);
+        self.overview
+            .as_ref()
+            .and_then(|ov| ov.screen(own))
+            .is_some_and(|v| v.modes.bracketed_paste)
     }
 
     /// The window's own copy of `term`, only while it is in this workspace
@@ -366,6 +377,10 @@ impl ClientApp {
                 Effect::RequestPaste => self
                     .ctx
                     .send_viewport_cmd(egui::ViewportCommand::RequestPaste),
+                Effect::Paste { term, text } => {
+                    let bracketed = self.previewed_bracketed(term);
+                    self.paste_with_mode(term, &text, PasteKind::Plain, bracketed);
+                }
                 Effect::Notice(text) => self.show_notice(text),
                 Effect::Reveal(term) => self.reveal_with_token(Bring::Terminal(term)),
                 Effect::RaiseWorkspace(ws) => self.reveal_with_token(Bring::Workspace(ws)),

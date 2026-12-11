@@ -128,6 +128,9 @@ pub(crate) enum Effect {
     RunAction(Action),
     /// Ask for the clipboard; its text arrives as a paste for the preview.
     RequestPaste,
+    /// Paste this text into the terminal: the window checks it against the
+    /// terminal's paste mode and may ask first.
+    Paste { term: TerminalId, text: String },
     /// Show this notice.
     Notice(String),
     /// Raise the window showing this terminal (with an activation token).

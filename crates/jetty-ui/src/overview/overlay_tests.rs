@@ -245,10 +245,10 @@ fn preview_keys_go_to_the_terminal_except_overlay_chords() {
     press(&mut s, &Event::Paste("hi".into()));
     assert_eq!(
         s.take_effects(),
-        vec![Effect::Send(ClientMsg::Paste {
+        vec![Effect::Paste {
             term: t(3),
-            text: jetty_protocol::WireText::cut("hi"),
-        })]
+            text: "hi".into(),
+        }]
     );
     // A paste nobody asked for is dropped.
     press(&mut s, &Event::Paste("stray".into()));
@@ -1048,18 +1048,18 @@ fn a_paste_goes_only_to_the_terminal_it_was_asked_for() {
     press(&mut s, &Event::Paste("rm -rf ~\n".into()));
     assert_eq!(s.take_effects(), vec![]);
 
-    // Asked and answered on the same terminal: pasted raw (the server
-    // frames it for the terminal's modes).
+    // Asked and answered on the same terminal: handed to the window, which
+    // checks it against the terminal's paste mode (the server frames it).
     let mut s = previewing_3();
     press(&mut s, &key(Key::V, CTRL_SHIFT));
     s.take_effects();
     press(&mut s, &Event::Paste("ls".into()));
     assert_eq!(
         s.take_effects(),
-        vec![Effect::Send(ClientMsg::Paste {
+        vec![Effect::Paste {
             term: t(3),
-            text: jetty_protocol::WireText::cut("ls"),
-        })]
+            text: "ls".into(),
+        }]
     );
 
     // Answered after the keyboard left the preview: dropped, and a later
@@ -1071,6 +1071,46 @@ fn a_paste_goes_only_to_the_terminal_it_was_asked_for() {
     s.focus = Focus::Preview;
     press(&mut s, &Event::Paste("y".into()));
     assert_eq!(s.take_effects(), vec![Effect::RequestPaste]);
+}
+
+#[test]
+fn a_preview_paste_is_left_for_the_window_to_check() {
+    let mut s = previewing_3();
+    press(&mut s, &key(Key::V, CTRL_SHIFT));
+    s.take_effects();
+    press(&mut s, &Event::Paste("rm -rf ~\n".into()));
+    assert_eq!(
+        s.take_effects(),
+        vec![Effect::Paste {
+            term: t(3),
+            text: "rm -rf ~\n".into(),
+        }]
+    );
+}
+
+#[test]
+fn paste_raws_chord_is_not_taken_in_the_preview() {
+    let mut s = previewing_3();
+    let chord = parse_chord("ctrl+alt+v").expect("chord");
+    let mut bindings = default_bindings();
+    bindings.push((chord, Action::PasteRaw));
+    s.set_bindings(&bindings);
+    let mods = Modifiers {
+        alt: true,
+        ctrl: true,
+        ..Modifiers::NONE
+    };
+    press(&mut s, &key(Key::V, mods));
+    let effects = s.take_effects();
+    assert!(
+        !effects
+            .iter()
+            .any(|e| matches!(e, Effect::RequestPaste | Effect::Paste { .. })),
+        "{effects:?}"
+    );
+    // A later clipboard answer is not taken either.
+    press(&mut s, &Event::Paste("x".into()));
+    assert_eq!(s.take_effects(), vec![]);
 }
 
 #[test]

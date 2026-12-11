@@ -856,3 +856,52 @@ fn a_grouping_or_fold_change_is_remembered_but_not_the_filter_or_search() {
     assert_eq!(opts.filter, crate::overview::StateFilter::All);
     assert_eq!(opts.query, "");
 }
+
+/// `with_two_cards` with terminal 3 (another window's) previewed, the keyboard in the preview, its streamed screen
+/// having bracketed paste `bracketed`, and a paste of `text` asked for and answered.
+fn paste_into_the_preview(bracketed: bool, text: &str) -> ClientApp {
+    let mut app = with_two_cards();
+    let ov = app.overview.as_mut().expect("open");
+    let row = ov
+        .rows()
+        .iter()
+        .position(|r| matches!(r, Row::Terminal { id, .. } if *id == term(3)))
+        .expect("terminal 3's row");
+    ov.select(row);
+    ov.focus = crate::overview::overlay::Focus::Preview;
+    let mut v = term_view(80, 24, 0, 0);
+    v.modes.bracketed_paste = bracketed;
+    ov.preview_view = Some(v);
+    app.take_sent();
+    app.overview_frame(&[key(Key::V, Modifiers::CTRL | Modifiers::SHIFT)], |_| {});
+    app.overview_frame(&[Event::Paste(text.to_owned())], |_| {});
+    app
+}
+
+#[test]
+fn overview_preview_multi_line_paste_asks_when_unbracketed() {
+    let app = paste_into_the_preview(false, "a\nb");
+    assert!(
+        !app.take_sent()
+            .iter()
+            .any(|m| matches!(m, ClientMsg::Paste { .. })),
+        "sent before asking"
+    );
+    assert!(
+        matches!(app.dialog.as_ref(), Some(super::Dialog::Paste { term: t, .. }) if *t == term(3)),
+        "no paste dialog"
+    );
+}
+
+#[test]
+fn overview_preview_paste_sends_when_bracketed() {
+    let app = paste_into_the_preview(true, "a\nb");
+    assert!(!app.dialog.is_open());
+    let sent = app.take_sent();
+    assert!(
+        sent.iter()
+            .any(|m| matches!(m, ClientMsg::Paste { term: t, text }
+            if *t == term(3) && text.as_str() == "a\nb")),
+        "{sent:?}"
+    );
+}

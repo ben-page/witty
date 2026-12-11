@@ -17,7 +17,7 @@ use jetty_protocol::{ClientMsg, KeyKind, WireText};
 use super::actions::RowAction;
 use super::model::{GroupBy, Place, Row, select_next};
 use super::overlay::{Effect, Focus, OverviewState, SHOW_FILTERS, ToolbarItem};
-use crate::input::{check_paste, is_modifier};
+use crate::input::is_modifier;
 use crate::input_router::Routed;
 use crate::key_tags::{KeyTagger, KeypadTag};
 use crate::shortcuts::match_action;
@@ -207,10 +207,7 @@ impl OverviewState {
                     // previewed; otherwise dropped.
                     if let Some(term) = self.paste_for.take().filter(|t| term == Some(*t)) {
                         self.typed = Some(term);
-                        self.effects.push(match check_paste(text) {
-                            Ok(text) => Effect::Send(ClientMsg::Paste { term, text }),
-                            Err(e) => Effect::Notice(format!("Not pasted: {e}")),
-                        });
+                        self.effects.push(Effect::Paste { term, text });
                     }
                 }
                 _ => {}
