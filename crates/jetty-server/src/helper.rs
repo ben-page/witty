@@ -144,12 +144,13 @@ impl Process {
     /// The goodbye is forgotten; `owe_restart` marks a running process to be replaced when it ends.
     fn forgot_goodbye(self, owe_restart: bool) -> Self {
         match self {
-            Self::RunningAfterGoodbye { launch, restart } => Self::Running {
-                launch,
-                restart: restart || owe_restart,
-            },
-            Self::Left => Self::NotRunning,
-            other => other,
+            Self::RunningAfterGoodbye { launch, restart } | Self::Running { launch, restart } => {
+                Self::Running {
+                    launch,
+                    restart: restart || owe_restart,
+                }
+            }
+            Self::Left | Self::NotRunning => Self::NotRunning,
         }
     }
 
@@ -452,6 +453,17 @@ mod tests {
         assert_eq!(fake.buses()[1], Some("unix:path=/b".to_owned()));
         end_latest(&mut h, &fake, &rx, HelperEnd::Exited, t0);
         assert_eq!(fake.launches(), 2, "once");
+    }
+
+    #[test]
+    fn turning_the_file_on_with_a_window_open_restarts_a_running_helper_when_it_ends() {
+        let (mut h, fake, rx) = helper_seeded(false);
+        let t0 = Instant::now();
+        attach(&mut h, Some("unix:path=/a"), t0);
+        h.file_wants_changed(true, true, t0);
+        assert_eq!(fake.launches(), 1, "the running helper is left alone");
+        end_latest(&mut h, &fake, &rx, HelperEnd::Exited, t0);
+        assert_eq!(fake.launches(), 2, "started again when it ended");
     }
 
     #[test]
