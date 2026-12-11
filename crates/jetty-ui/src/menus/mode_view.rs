@@ -214,7 +214,7 @@ fn draw_level(
             }
         };
         if list && selected {
-            keep_in_view(ui, i, &r);
+            keep_in_view(ui, depth, i, &r);
         }
     }
     child_anchor

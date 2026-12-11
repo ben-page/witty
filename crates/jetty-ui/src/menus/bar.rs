@@ -47,6 +47,11 @@ pub fn menu_bar(
     overview: OverviewButton,
 ) -> Option<MenuPick> {
     let mut picked = None;
+    let open_levels = match mode {
+        MenuBarMode::Open(path) => path.len(),
+        MenuBarMode::Bar | MenuBarMode::Off => 0,
+    };
+    list_scroll::forget_kept(ui.ctx(), open_levels);
     let styles = crate::chrome::menu_styles(ui.ctx(), colors);
     let bar = egui::MenuBar::new()
         .style(styles.bar.clone())

@@ -317,6 +317,39 @@ fn in_menu_mode_the_wheel_can_scroll_away_from_the_highlight() {
 }
 
 #[test]
+fn reopening_menu_mode_brings_the_same_highlight_back_into_view() {
+    let tabs = tabs(200);
+    let cx = facts(&tabs, &[]);
+    let go = menu_entries(&TOP_MENUS[TAB_MENU], &cx)
+        .iter()
+        .position(|e| e.label == "Go to Tab")
+        .unwrap();
+    let mode = MenuBarMode::Open(vec![TAB_MENU, go]);
+    let mut h = HeadlessUi::new(SCREEN);
+    let settled = |h: &mut HeadlessUi, mode: &MenuBarMode, events: Vec<Event>| {
+        let mut drawn = bar_frame(h, &cx, mode, Some(199), events).1;
+        for _ in 0..40 {
+            drawn = bar_frame(h, &cx, mode, Some(199), vec![]).1;
+        }
+        drawn
+    };
+    let at = settled(&mut h, &mode, vec![]).text_rect("tab 199").center();
+    let mut wheel = page_down(at);
+    if let Event::MouseWheel { delta, .. } = &mut wheel[1] {
+        *delta = egui::vec2(0.0, 1.0);
+    }
+    let away = settled(&mut h, &mode, wheel);
+    assert!(!drew(&away, "tab 199"), "the wheel did not scroll away");
+    // Menu mode ends, then starts again on the same highlight.
+    let _ = settled(&mut h, &MenuBarMode::Off, vec![]);
+    let drawn = settled(&mut h, &mode, vec![]);
+    assert!(
+        drew(&drawn, "tab 199"),
+        "the list kept the wheel's scroll, not the highlight"
+    );
+}
+
+#[test]
 fn in_menu_mode_a_short_list_is_drawn_as_before() {
     // Two tabs: Go to Tab's drop-down keeps the place and the size it had
     // before lists could scroll (measured then): its first row 217 right of

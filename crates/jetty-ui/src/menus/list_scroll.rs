@@ -8,7 +8,7 @@
 //! menus never scroll.
 
 use egui::style::{ScrollAnimation, ScrollStyle};
-use egui::{Response, ScrollArea, TextStyle, Ui};
+use egui::{Context, Id, Response, ScrollArea, TextStyle, Ui};
 
 /// Draws a submenu's rows with `add_rows`: inside a vertical scroll area
 /// no taller than the window when `list`, as they are otherwise. A list
@@ -34,19 +34,44 @@ pub(super) fn list_rows<R>(ui: &mut Ui, list: bool, add_rows: impl FnOnce(&mut U
 /// Brings the highlighted `row`, at `index` of the list `ui` draws, into
 /// view once: the list scrolls at once, just enough to show it, until the
 /// row has been seen whole. Then the wheel may scroll away from it, until
-/// the highlight moves to another row. Call it inside [`list_rows`]'s
-/// `add_rows`.
-pub(super) fn keep_in_view(ui: &Ui, index: usize, row: &Response) {
-    let id = ui.scope_id().with("kept");
-    if ui.data(|d| d.get_temp::<usize>(id)) != Some(index) {
+/// the highlight moves to another row. `depth` is the list's level of the
+/// open menu path. Call it inside [`list_rows`]'s `add_rows`, and
+/// [`forget_kept`] each frame for the levels not open.
+pub(super) fn keep_in_view(ui: &Ui, depth: usize, index: usize, row: &Response) {
+    let id = kept_id();
+    let kept = |ui: &Ui| ui.data(|d| d.get_temp::<Vec<Option<usize>>>(id).unwrap_or_default());
+    if kept(ui).get(depth).copied().flatten() != Some(index) {
         row.scroll_to_me_animation(None, ScrollAnimation::none());
     }
     // Recorded only once the row shows (the first, sizing pass of a
     // drop-down draws nothing), give or take a point of rounding: scrolled
     // to the bottom, the last row ends a fraction past the clip.
     if ui.clip_rect().contains_rect(row.rect.shrink(1.0)) {
-        ui.data_mut(|d| d.insert_temp(id, index));
+        let mut levels = kept(ui);
+        levels.resize(levels.len().max(depth + 1), None);
+        levels[depth] = Some(index);
+        ui.data_mut(|d| d.insert_temp(id, levels));
     }
+}
+
+/// Forgets the rows kept in view at `open` levels and deeper: a level that
+/// is closed, or menu mode ended, brings its highlight into view again when
+/// it opens.
+pub(super) fn forget_kept(ctx: &Context, open: usize) {
+    let id = kept_id();
+    ctx.data_mut(|d| {
+        if let Some(levels) = d
+            .get_temp_mut_or_default::<Vec<Option<usize>>>(id)
+            .get_mut(open..)
+        {
+            levels.fill(None);
+        }
+    });
+}
+
+/// Where the rows kept in view are stored, by level.
+fn kept_id() -> Id {
+    Id::unique("jetty-menu-list-kept")
 }
 
 /// The tallest a list's rows may be: the window's content height less one
