@@ -32,9 +32,15 @@ for f in $flags; do
 done
 echo "build ${CARGO_TARGET_DIR:-default} $(git rev-parse HEAD) $vis" >> "$BUILD_LOG"
 STUB
+# With LINGER=<file>, a stub leaves a child running past its own exit (as a compiler cache's server does), its stdio
+# closed and its pid appended to <file>.
+cat > "$STUBS/linger.sh" <<'STUB'
+[ -n "${LINGER:-}" ] && { sleep 60 </dev/null >/dev/null 2>&1 & echo $! >> "$LINGER"; }
+STUB
 cat > "$STUBS/build.sh" <<'STUB'
 #!/usr/bin/env bash
 source "$(dirname "$0")/visible-path.sh"
+source "$(dirname "$0")/linger.sh"
 [ "${FAIL_BASE:-0}" = 1 ] && [ "$(git rev-parse HEAD)" = "$STUB_BASE" ] && exit 7
 [ "${BREAK_SRC:-0}" = 1 ] && [ "$(git rev-parse HEAD)" = "$STUB_BASE" ] && rm -f .git
 out="${CARGO_TARGET_DIR:-target}/release"; mkdir -p "$out"
@@ -43,6 +49,7 @@ chmod +x "$out/jetty-drainbench"
 STUB
 cat > "$STUBS/headless.sh" <<'STUB'
 #!/usr/bin/env bash
+source "$(dirname "$0")/linger.sh"
 { echo "A=$A"; echo "B=$B"; echo "ROUNDS=$ROUNDS"; echo "A-prints=$("$A")"; echo "B-prints=$("$B")"; } > "$HEADLESS_LOG"
 STUB
 
@@ -154,6 +161,17 @@ t_ab_refuses_a_concurrent_run() {
   setup l; mkdir -p "$W/target/ab"; exec 8>"$W/target/ab/lock"; flock 8; ab; exec 8>&-
   [ $rc -eq 2 ] && [ ! -s "$BUILD_LOG" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc builds=$(cat "$BUILD_LOG")"
 }
+# A child a build or the measurement leaves running does not keep the lock: once the run exits, the next one in this
+# worktree may start while the children linger.
+t_ab_releases_the_lock_past_lingering_children() {
+  setup lk; pids="$TMP/lk/pids"; : > "$pids"; LINGER="$pids" ab; first=$rc
+  alive=0; while read -r p; do kill -0 "$p" 2>/dev/null && alive=$((alive+1)); done < "$pids"
+  free=1; flock -n "$W/target/ab/lock" true || free=0
+  ab; second=$rc
+  while read -r p; do kill "$p" 2>/dev/null; done < "$pids"
+  [ $first -eq 0 ] && [ "$alive" -eq 3 ] && [ $free = 1 ] && [ $second -eq 0 ] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "first=$first alive=$alive free=$free second=$second"
+}
 # An A/A run says its two executables are identical; an A/B run with different executables says they differ and
 # still measures.
 t_ab_reports_identical_executables() {
@@ -226,6 +244,7 @@ t_headless_passes_services() {
 cat > "$STUBS/bench-build.sh" <<'STUB'
 #!/usr/bin/env bash
 source "$(dirname "$0")/visible-path.sh"
+source "$(dirname "$0")/linger.sh"
 if [ "$(git rev-parse HEAD)" = "$STUB_BASE" ]; then base=1000; side=BASE; else base=2000; side=HEAD; fi
 echo '{"reason":"compiler-artifact","target":{"kind":["lib"],"name":"pkg"},"executable":null}'
 nobench="NO_BENCH_$side"
@@ -233,6 +252,7 @@ nobench="NO_BENCH_$side"
 out="${CARGO_TARGET_DIR:-target}/release/deps"; mkdir -p "$out"
 cat > "$out/t-0123" <<EXE
 #!/usr/bin/env bash
+source "$(dirname "$0")/linger.sh"
 if [ "\$1" = --list ]; then printf 'grp/one: benchmark\ngrp/two: benchmark\n'; exit 0; fi
 id="\${@: -1}"; n=\$(grep -c "^$(git rev-parse HEAD) \$id " "\$BENCH_LOG")
 echo "$(git rev-parse HEAD) \$id \$CRITERION_HOME \$*" >> "\$BENCH_LOG"
@@ -304,6 +324,15 @@ t_ab_bench_mode_prints_the_drain_line_format() {
     && grep -qx '== results (median µs; B/A < 1.00 means B is faster)' <<<"$OUT_TXT" \
     && [ "$(tail -2 <<<"$OUT_TXT")" = "$one"$'\n'"$two" ] \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$OUT_TXT err=$ERR_TXT"
+}
+# In bench mode too, children the builds, the listings and the runs leave running do not keep the lock.
+t_ab_bench_mode_releases_the_lock_past_lingering_children() {
+  setup bm7; pids="$TMP/bm7/pids"; : > "$pids"; LINGER="$pids" abench CASES=grp/one ROUNDS=1; first=$rc
+  alive=0; while read -r p; do kill -0 "$p" 2>/dev/null && alive=$((alive+1)); done < "$pids"
+  free=1; flock -n "$W/target/ab/lock" true || free=0
+  while read -r p; do kill "$p" 2>/dev/null; done < "$pids"
+  [ $first -eq 0 ] && [ "$alive" -eq 6 ] && [ $free = 1 ] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "first=$first alive=$alive free=$free err=$ERR_TXT"
 }
 # A malformed BENCH and a CASES id the target does not list exit 2: the first before any build, the second before
 # any run.

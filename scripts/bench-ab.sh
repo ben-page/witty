@@ -61,6 +61,9 @@ echo "bench-ab: A=$BASE_SHA B=$HEAD_SHA"
 
 AB="$ROOT/target/ab"; SRC="$AB/src"; TARGET="$AB/target"
 mkdir -p "$AB"
+# The lock is held on fd 9 by this shell alone: every build, listing, bench run, measurement and git command starts
+# with `9>&-`, so a process one leaves running past the run (a compiler cache's server, a stray bench process) does not
+# keep it. Short-lived helpers (mktemp, cp, rm, cmp, sed, python3) exit before the script does.
 exec 9>"$AB/lock"
 flock -n 9 || { echo "bench-ab: another bench-ab run holds $AB/lock" >&2; exit 2; }
 TMPD="$(mktemp -d)"; WT=""
@@ -69,8 +72,8 @@ TMPD="$(mktemp -d)"; WT=""
 # `git worktree prune` would also drop another session's worktree whose directory is missing at that moment. A
 # directory git does not hold as a worktree (its .git gone) is deleted, then its registration, now missing, removed.
 remove_src() {
-  if ! git -C "$ROOT" worktree remove --force "$SRC" >/dev/null 2>&1; then
-    rm -rf "$SRC"; git -C "$ROOT" worktree remove --force "$SRC" >/dev/null 2>&1 || true
+  if ! git -C "$ROOT" worktree remove --force "$SRC" >/dev/null 2>&1 9>&-; then
+    rm -rf "$SRC"; git -C "$ROOT" worktree remove --force "$SRC" >/dev/null 2>&1 9>&- || true
   fi
 }
 cleanup() {
@@ -84,15 +87,15 @@ trap 'exit 143' TERM
 # A killed run can leave the build worktree, or only its registration after `rm -rf target`.
 remove_src
 WT="$SRC"
-git -C "$ROOT" worktree add -q --detach "$SRC" "$BASE_SHA"
+git -C "$ROOT" worktree add -q --detach "$SRC" "$BASE_SHA" 9>&-
 # src_git ARGS: git in the build worktree, refused (exit 2) unless $SRC is the top of a worktree of its own; else git
 # would walk up to the caller's worktree, and `clean -x` there would delete its target/.
 src_git() {
   local top=""
-  [ -f "$SRC/.git" ] && top="$(git -C "$SRC" rev-parse --show-toplevel 2>/dev/null)" || true
+  [ -f "$SRC/.git" ] && top="$(git -C "$SRC" rev-parse --show-toplevel 2>/dev/null 9>&-)" || true
   [ -n "$top" ] && [ "$top" = "$(cd "$SRC" && pwd -P)" ] \
     || { echo "bench-ab: $SRC is no longer a git worktree of its own; refusing to run git there" >&2; exit 2; }
-  git -C "$SRC" "$@"
+  git -C "$SRC" "$@" 9>&-
 }
 # checkout_head: switch the build worktree to B, dropping anything A's build wrote into it.
 checkout_head() {
@@ -150,7 +153,7 @@ PY
 # list_ids EXE DIR SIDE: the ids the executable lists (criterion's terse list: `<id>: benchmark`).
 list_ids() {
   local out rc=0
-  out="$(cd "$2" && env -u CARGO_CRITERION_PORT "$1" --list --format terse)" || rc=$?
+  out="$(cd "$2" && env -u CARGO_CRITERION_PORT "$1" --list --format terse 9>&-)" || rc=$?
   [ "$rc" = 0 ] || { echo "bench-ab: listing the ids of $BENCH at $3 failed" >&2; exit "$rc"; }
   sed -n 's/: benchmark$//p' <<<"$out"
 }
@@ -159,7 +162,7 @@ list_ids() {
 run_bench() {
   local tag=$1 exe=$2 dir=$3 id=$4 home="$TMPD/runs/$1-$5-$6"
   mkdir -p "$home"
-  (cd "$dir" && env -u CARGO_CRITERION_PORT CRITERION_HOME="$home" "$exe" --bench --noplot --exact "$id") >"$home.log" 2>&1 \
+  (cd "$dir" && env -u CARGO_CRITERION_PORT CRITERION_HOME="$home" "$exe" --bench --noplot --exact "$id") >"$home.log" 2>&1 9>&- \
     || { cat "$home.log" >&2; echo "bench-ab: the ${tag^^} run of '$id' failed (round $5)" >&2; exit 1; }
   python3 -I - "$home" "$id" "$tag" >>"$SAMPLES" <<'PY' || { cat "$home.log" >&2; echo "bench-ab: the ${tag^^} run of '$id' left no estimate (round $5)" >&2; exit 1; }
 import json, os, sys
@@ -179,11 +182,11 @@ PY
 }
 bench_mode() {
   local art a_exe="$AB/bench-a" a_dir b_exe="$AB/bench-b" b_dir a_ids b_ids id i round
-  (cd "$SRC" && export CARGO_TARGET_DIR="$TARGET" && bench_build A) >"$TMPD/a.json"
+  (cd "$SRC" && export CARGO_TARGET_DIR="$TARGET" && bench_build A) >"$TMPD/a.json" 9>&-
   art="$(bench_exe "$TMPD/a.json" A "$SRC")"
   a_dir="${art#*$'\n'}"; cp "${art%%$'\n'*}" "$a_exe"
   checkout_head
-  (cd "$SRC" && export CARGO_TARGET_DIR="$TARGET" && bench_build B) >"$TMPD/b.json"
+  (cd "$SRC" && export CARGO_TARGET_DIR="$TARGET" && bench_build B) >"$TMPD/b.json" 9>&-
   art="$(bench_exe "$TMPD/b.json" B "$SRC")"
   b_dir="${art#*$'\n'}"; cp "${art%%$'\n'*}" "$b_exe"
   report_identity "$a_exe" "$b_exe"
@@ -196,7 +199,7 @@ bench_mode() {
   done
   ROUNDS="${ROUNDS:-5}"; SAMPLES="$TMPD/samples"; : >"$SAMPLES"
   echo "== environment"
-  (BENCH_HEADLESS=1 BENCH_NO_OUT=1 && source "$ROOT/scripts/bench-common.sh" && env_report)
+  (BENCH_HEADLESS=1 BENCH_NO_OUT=1 && source "$ROOT/scripts/bench-common.sh" && env_report) 9>&-
   echo "bench: $BENCH; rounds=$ROUNDS ids: ${IDS[*]}"
   for round in $(seq 1 "$ROUNDS"); do
     for i in "${!IDS[@]}"; do
@@ -227,11 +230,11 @@ PY
 }
 if [ -n "$BENCH" ]; then bench_mode; exit; fi
 
-(cd "$SRC" && CARGO_TARGET_DIR="$TARGET" bash -c "$BUILD") >&2
+(cd "$SRC" && CARGO_TARGET_DIR="$TARGET" bash -c "$BUILD") >&2 9>&-
 cp "$TARGET/release/jetty-drainbench" "$AB/drain-a"
 checkout_head
-(cd "$SRC" && CARGO_TARGET_DIR="$TARGET" bash -c "$BUILD") >&2
+(cd "$SRC" && CARGO_TARGET_DIR="$TARGET" bash -c "$BUILD") >&2 9>&-
 cp "$TARGET/release/jetty-drainbench" "$AB/drain-b"
 report_identity "$AB/drain-a" "$AB/drain-b"
 
-A="$AB/drain-a" B="$AB/drain-b" ROUNDS="${ROUNDS:-5}" bash -c "$HEADLESS"
+A="$AB/drain-a" B="$AB/drain-b" ROUNDS="${ROUNDS:-5}" bash -c "$HEADLESS" 9>&-
