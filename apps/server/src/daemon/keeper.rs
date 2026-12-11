@@ -15,7 +15,7 @@ use jetty_platform::{
     send_with_fds, seq_connect_at, socket_path_in, wait_readable,
 };
 use jetty_protocol::keeper::{
-    FromKeeper, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, ToKeeper, decode, encode,
+    FromKeeper, KEEPER_MAX_FDS, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, ToKeeper, decode, encode,
 };
 
 use super::{DAEMON_POLL, ServerExit, Started, child_args, wait_for_start};
@@ -80,7 +80,8 @@ pub(crate) fn start_server(
         }
         Waited::Msg(other) => {
             return Err(no_keeper(anyhow!(
-                "the keeper answered the start with {other:?}"
+                "the keeper answered the start with {}",
+                other.name()
             )));
         }
         Waited::Closed => {
@@ -189,7 +190,7 @@ fn hello(socket: &Path, deadline: Instant) -> anyhow::Result<HelloAnswer> {
         Waited::Msg(FromKeeper::Refused { keeper_proto }) => {
             Ok(HelloAnswer::Refused { keeper_proto })
         }
-        Waited::Msg(other) => bail!("the keeper answered a hello with {other:?}"),
+        Waited::Msg(other) => bail!("the keeper answered a hello with {}", other.name()),
         Waited::Closed => bail!("the keeper closed the connection before its welcome"),
         Waited::Out => bail!("the keeper did not answer a hello"),
     }
@@ -257,18 +258,71 @@ fn send(stream: &SeqStream, msg: &ToKeeper) -> anyhow::Result<()> {
     send_with_fds(stream, &bytes, &[]).context("send to the keeper")
 }
 
-/// The keeper's next message, waiting until `deadline` (a deadline passed checks once, without waiting).
+/// The keeper's next message, waiting until `deadline` (a deadline passed checks once, without waiting). A packet
+/// that is not one message without descriptors (a newer keeper's message, say) is skipped, logged at `warn`.
 ///
 /// # Errors
-/// The wait or the receive failed, or the packet is not one message without descriptors.
+/// The wait or the receive failed.
 fn recv_by(stream: &SeqStream, buf: &mut [u8], deadline: Instant) -> anyhow::Result<Waited> {
-    let left = deadline.saturating_duration_since(Instant::now());
-    if !wait_readable(stream, Some(left)).context("wait for the keeper")? {
-        return Ok(Waited::Out);
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if !wait_readable(stream, Some(left)).context("wait for the keeper")? {
+            return Ok(Waited::Out);
+        }
+        let (n, fds) = match recv_with_fds(stream, buf, KEEPER_MAX_FDS) {
+            Ok(got) => got,
+            // Too long or too many descriptors: the packet is consumed and its descriptors closed.
+            Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
+                tracing::warn!(error = %e, "skipped a packet from the keeper that cannot be read");
+                continue;
+            }
+            Err(e) => return Err(e).context("receive from the keeper"),
+        };
+        if n == 0 && fds.is_empty() {
+            return Ok(Waited::Closed);
+        }
+        match decode::<FromKeeper>(&buf[..n]) {
+            Ok(msg) if fds.len() == msg.fd_count() => return Ok(Waited::Msg(msg)),
+            Ok(msg) => tracing::warn!(
+                msg = msg.name(),
+                fds = fds.len(),
+                "skipped a message from the keeper with the wrong descriptors"
+            ),
+            Err(e) => {
+                tracing::warn!(error = %e, "skipped a packet from the keeper that cannot be read");
+            }
+        }
     }
-    let (n, _fds) = recv_with_fds(stream, buf, 0).context("receive from the keeper")?;
-    if n == 0 {
-        return Ok(Waited::Closed);
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used)]
+
+    use std::time::Duration;
+
+    use jetty_platform::seq_listen_at;
+
+    use super::*;
+
+    /// A packet the starter cannot read (a newer keeper's message, say) is skipped: the answer after it is read.
+    #[test]
+    fn a_packet_the_starter_cannot_read_is_skipped() {
+        let dir = tempfile::tempdir().expect("dir");
+        let path = dir.path().join("keeper.sock");
+        let listener = seq_listen_at(&path).expect("listen");
+        let starter = seq_connect_at(&path).expect("connect");
+        let keeper = listener.accept().expect("accept");
+        send_with_fds(&keeper, &[0x7f, 0x01], &[]).expect("send");
+        let answer = encode(&FromKeeper::Started { pid: 7 }).expect("encode");
+        send_with_fds(&keeper, &answer, &[]).expect("send");
+        let mut buf = vec![0u8; KEEPER_MAX_PACKET];
+        let deadline = Instant::now() + Duration::from_secs(10);
+        match recv_by(&starter, &mut buf, deadline) {
+            Ok(Waited::Msg(FromKeeper::Started { pid: 7 })) => {}
+            Ok(Waited::Msg(other)) => panic!("read {}", other.name()),
+            Ok(_) => panic!("no message"),
+            Err(e) => panic!("{e:#}"),
+        }
     }
-    Ok(Waited::Msg(decode(&buf[..n])?))
 }

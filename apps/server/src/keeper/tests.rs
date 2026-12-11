@@ -240,6 +240,54 @@ fn finish_returns_once_the_keeper_has_handled_what_was_sent_and_its_end_is_no_lo
     assert!(lost.recv_timeout(Duration::from_millis(300)).is_err());
 }
 
+/// A packet the link cannot read (a newer keeper's message, say) is skipped: the link goes on, and the keeper is
+/// not reported gone.
+#[test]
+fn a_packet_the_link_cannot_read_is_skipped() {
+    let (link, mut fake, lost, _dir) = linked();
+    let link = Arc::new(link);
+    let finishing = {
+        let link = Arc::clone(&link);
+        thread::spawn(move || link.finish(LIVENESS))
+    };
+    assert_eq!(fake.recv_plain(), ToKeeper::List);
+    send_with_fds(&fake.stream, &[0x7f, 0x01], &[]).expect("send");
+    // `OrphansDone` carrying a descriptor it should not.
+    let (r, _w, _) = pipe();
+    fake.send(&FromKeeper::OrphansDone, &[r.as_fd()]);
+    fake.send(&FromKeeper::Held { terminals: vec![] }, &[]);
+    assert!(
+        finishing.join().expect("finish"),
+        "the answer after the packet skipped was not seen"
+    );
+    assert!(
+        lost.recv_timeout(Duration::from_millis(300)).is_err(),
+        "reported lost"
+    );
+}
+
+/// A send that fails ends the link: it is reported lost once and shut down (the keeper reads its end), and every
+/// call then does nothing. It never lives on half-dead, dropping each close unsent.
+#[test]
+fn a_failed_send_reports_the_link_lost_once_and_ends_it() {
+    let (link, mut fake, lost, _dir) = linked();
+    // The keeper's end takes nothing more: the link's next send fails, while it could still read.
+    fake.stream
+        .shutdown(std::net::Shutdown::Read)
+        .expect("shutdown");
+    link.close(t(1));
+    assert_eq!(lost.recv_timeout(LIVENESS), Ok(()), "the loss reported");
+    assert!(fake.recv().is_none(), "the link was not shut down");
+    link.close(t(2));
+    let started = Instant::now();
+    assert!(link.take_orphans().is_empty());
+    assert!(started.elapsed() < ORPHANS_WAIT, "it waited for nobody");
+    assert!(
+        lost.recv_timeout(Duration::from_millis(200)).is_err(),
+        "reported twice"
+    );
+}
+
 #[test]
 fn a_keeper_that_refuses_is_not_connected() {
     let (listener, path, _dir) = listener();
