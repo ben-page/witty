@@ -196,6 +196,52 @@ mod tests {
     }
 
     #[test]
+    fn raw_body_never_holds_a_marker_seeded() {
+        const TOKENS: [&[u8]; 8] = [
+            b"\x1b[200~",
+            b"\x1b[201~",
+            b"\x1b[20",
+            b"0~",
+            b"1~",
+            b"\x1b",
+            b"[",
+            b"a",
+        ];
+        const ALPHABET: [u8; 7] = [0x1b, b'[', b'2', b'0', b'1', b'~', b'a'];
+        // xorshift64 with a fixed seed: the same strings on every run.
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let (on, off) = (on(), off());
+        let mut text = Vec::new();
+        for _ in 0..200_000 {
+            text.clear();
+            let len = 12 + usize::try_from(next() % 29).expect("fits");
+            while text.len() < len {
+                let draw = usize::try_from(next() >> 33).expect("fits");
+                if draw % 2 == 0 {
+                    text.extend_from_slice(TOKENS[draw / 2 % TOKENS.len()]);
+                } else {
+                    text.push(ALPHABET[draw / 2 % ALPHABET.len()]);
+                }
+            }
+            for (modes, bracketed) in [(&on, true), (&off, false)] {
+                let out = raw(modes, &text);
+                let body = if bracketed {
+                    &out[6..out.len() - 6]
+                } else {
+                    &out[..]
+                };
+                assert!(!has_marker(body), "{text:?} -> {out:?}");
+            }
+        }
+    }
+
+    #[test]
     fn bracketed_paste_wraps_the_text() {
         assert_eq!(p(&on(), "ls -l"), b"\x1b[200~ls -l\x1b[201~");
         assert_eq!(p(&on(), ""), b"\x1b[200~\x1b[201~");
