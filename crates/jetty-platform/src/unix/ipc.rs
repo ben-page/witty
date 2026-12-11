@@ -210,7 +210,37 @@ mod tests {
     use std::io::{Read, Write};
 
     /// How long a test waits for a thread it started before failing.
+    #[cfg(target_os = "linux")]
     const WAIT: Duration = Duration::from_secs(10);
+
+    /// The calling thread's kernel thread id.
+    #[cfg(target_os = "linux")]
+    fn own_tid() -> String {
+        let link = std::fs::read_link("/proc/thread-self").unwrap();
+        link.file_name().unwrap().to_string_lossy().into_owned()
+    }
+
+    /// Waits until thread `tid` of this process sleeps (state `S`), which is
+    /// where a thread blocked in `read` or `accept` sits; fails after `WAIT`.
+    #[cfg(target_os = "linux")]
+    fn wait_until_blocked(tid: &str) {
+        let deadline = std::time::Instant::now() + WAIT;
+        loop {
+            let stat = std::fs::read_to_string(format!("/proc/self/task/{tid}/stat")).unwrap();
+            // "pid (comm) S ...": the comm may hold spaces and parentheses.
+            let state = stat
+                .rsplit_once(')')
+                .and_then(|(_, rest)| rest.trim_start().chars().next());
+            if state == Some('S') {
+                return;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "thread {tid} never blocked: {stat}"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
 
     #[test]
     fn listen_connect_roundtrip_and_peer_is_us() {
@@ -241,8 +271,9 @@ mod tests {
         let path = dir.path().join("s.sock");
         let listener = listen_at(&path).unwrap();
         let c = connect_trusted_at(&path).unwrap();
-        let _s = accept(&listener).unwrap();
-        assert!(peer_is_us(&c));
+        let s = accept(&listener).unwrap();
+        assert!(peer_is_us(&s));
+        drop(c);
     }
 
     #[test]
@@ -305,6 +336,7 @@ mod tests {
         );
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn shutdown_stream_ends_a_blocked_read() {
         let dir = tempfile::tempdir().unwrap();
@@ -317,13 +349,11 @@ mod tests {
             let s = std::sync::Arc::clone(&s);
             move || {
                 let mut buf = [0u8; 1];
-                started.send(()).unwrap();
+                started.send(own_tid()).unwrap();
                 (&*s).read(&mut buf)
             }
         });
-        // The reader is running; it may not have blocked yet, and the
-        // assertion holds either way (a shutdown before the read reads EOF).
-        running.recv_timeout(WAIT).unwrap();
+        wait_until_blocked(&running.recv_timeout(WAIT).unwrap());
         shutdown_stream(&s).unwrap();
         assert_eq!(reader.join().unwrap().unwrap(), 0);
     }
@@ -350,6 +380,7 @@ mod tests {
         assert!((&s).write_all(b"z").is_err());
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn shutdown_listener_wakes_a_blocked_accept() {
         let dir = tempfile::tempdir().unwrap();
@@ -359,13 +390,11 @@ mod tests {
         let acceptor = std::thread::spawn({
             let l = std::sync::Arc::clone(&listener);
             move || {
-                started.send(()).unwrap();
+                started.send(own_tid()).unwrap();
                 accept(&l).map(|_| ())
             }
         });
-        // The acceptor is running; it may not have blocked yet, and the
-        // assertion holds either way (a later accept fails too).
-        running.recv_timeout(WAIT).unwrap();
+        wait_until_blocked(&running.recv_timeout(WAIT).unwrap());
         shutdown_listener(&listener).unwrap();
         assert!(acceptor.join().unwrap().is_err());
     }
