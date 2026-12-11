@@ -306,7 +306,7 @@ commands! {
         |f| in_workspace(f, Command::RenameWorkspace);
     /// End this window's workspace.
     EndWorkspace: "End Workspace…", Some(Action::EndWorkspace),
-        |f| f.workspace.map(Command::EndWorkspace);
+        |f| f.workspace.filter(|_| f.has_workspace).map(Command::EndWorkspace);
     /// Show or hide the focused pane's activity panel.
     ToggleActivityPanel: "Activity panel", Some(Action::ToggleActivityPanel),
         |f| focus(f).map(Command::ToggleActivityPanel) =>

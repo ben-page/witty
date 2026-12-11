@@ -98,10 +98,9 @@ pub struct Entry {
 pub enum EntryKind {
     /// Runs a command.
     Command {
-        /// The command.
-        command: Command,
-        /// Whether it can run now (shown greyed out when not).
-        enabled: bool,
+        /// The command; `None` when it cannot run now (the entry is shown
+        /// greyed out, and there is nothing for a pick to run).
+        command: Option<Command>,
     },
     /// One choice of several, with a mark on the current one.
     Radio {
@@ -112,12 +111,11 @@ pub enum EntryKind {
     },
     /// Turns something on or off, with a check mark while it is on.
     Check {
-        /// The command that flips it.
-        command: Command,
+        /// The command that flips it; `None` when it cannot run now (shown
+        /// greyed out).
+        command: Option<Command>,
         /// Whether it is on.
         checked: bool,
-        /// Whether it can run now (shown greyed out when not).
-        enabled: bool,
     },
     /// Opens a submenu.
     Submenu(Vec<Entry>),
@@ -138,14 +136,13 @@ impl Entry {
         }
     }
 
-    /// An enabled entry that runs `command`.
+    /// An entry that runs `command`; disabled when there is none.
     #[must_use]
-    pub fn command(label: impl Into<String>, command: Command) -> Self {
+    pub fn command(label: impl Into<String>, command: impl Into<Option<Command>>) -> Self {
         Self::new(
             label,
             EntryKind::Command {
-                command,
-                enabled: true,
+                command: command.into(),
             },
         )
     }
@@ -156,15 +153,18 @@ impl Entry {
         Self::new(label, EntryKind::Radio { command, selected })
     }
 
-    /// An enabled on/off entry that runs `command`.
+    /// An on/off entry that runs `command`; disabled when there is none.
     #[must_use]
-    pub fn check(label: impl Into<String>, command: Command, checked: bool) -> Self {
+    pub fn check(
+        label: impl Into<String>,
+        command: impl Into<Option<Command>>,
+        checked: bool,
+    ) -> Self {
         Self::new(
             label,
             EntryKind::Check {
-                command,
+                command: command.into(),
                 checked,
-                enabled: true,
             },
         )
     }
@@ -198,18 +198,6 @@ impl Entry {
     #[must_use]
     pub fn shortcut(mut self, shortcut: Option<String>) -> Self {
         self.shortcut = shortcut;
-        self
-    }
-
-    /// Enables or disables a command or check entry (other kinds are
-    /// unchanged).
-    #[must_use]
-    pub fn enabled(mut self, on: bool) -> Self {
-        if let EntryKind::Command { enabled, .. } | EntryKind::Check { enabled, .. } =
-            &mut self.kind
-        {
-            *enabled = on;
-        }
         self
     }
 

@@ -1,7 +1,8 @@
 //! Tests for the menu bar's entries and the chord labels.
 
 use super::*;
-use crate::command::{PanelItem, SwitcherEntry, WindowFacts};
+use crate::command::{CommandId, PanelItem, SwitcherEntry, WindowFacts};
+use crate::menu_tree::MenuId;
 use crate::shortcuts::{chord_keys, chord_label};
 use crate::test_frame::{Drawn, HeadlessUi, click_at};
 use jetty_config::{
@@ -133,9 +134,8 @@ fn flat(entries: &[Entry]) -> Vec<&Entry> {
 
 fn command_of(e: &Entry) -> Option<Command> {
     match e.kind {
-        EntryKind::Command { command, .. }
-        | EntryKind::Check { command, .. }
-        | EntryKind::Radio { command, .. } => Some(command),
+        EntryKind::Command { command } | EntryKind::Check { command, .. } => command,
+        EntryKind::Radio { command, .. } => Some(command),
         _ => None,
     }
 }
@@ -162,11 +162,31 @@ fn find_label(cx: &WindowFacts<'_>, label: &str) -> Option<(&'static str, Entry)
     })
 }
 
+/// Whether `e` can run: a command or check entry carries a command.
 fn enabled(e: &Entry) -> bool {
     match e.kind {
-        EntryKind::Command { enabled, .. } | EntryKind::Check { enabled, .. } => enabled,
+        EntryKind::Command { command } | EntryKind::Check { command, .. } => command.is_some(),
         _ => true,
     }
+}
+
+/// The entry at `path`: a top menu's title, then the labels down to it.
+fn entry_at(cx: &WindowFacts<'_>, path: &[&str]) -> Entry {
+    let (menu, labels) = path.split_first().expect("a path");
+    let mut level = menu_entries(top(menu), cx);
+    let mut found = None;
+    for label in labels {
+        let e = level
+            .iter()
+            .find(|e| e.label == *label)
+            .cloned()
+            .unwrap_or_else(|| panic!("{path:?}: no {label}"));
+        if let EntryKind::Submenu(sub) = &e.kind {
+            level = sub.clone();
+        }
+        found = Some(e);
+    }
+    found.unwrap_or_else(|| panic!("{path:?} names no entry"))
 }
 
 fn check_levels(entries: &[Entry], path: &str) {
@@ -447,7 +467,7 @@ fn tab_entries_act_on_the_active_tab() {
         tabs: &f.tabs[..1],
         ..full(&f)
     };
-    assert!(!enabled(&find(&cx, Command::CloseOtherTabs(0)).unwrap().1));
+    assert!(!enabled(&find_label(&cx, "Close Other Tabs").unwrap().1));
     assert!(enabled(&find(&cx, Command::RenameTab(0)).unwrap().1));
     // No active tab: no tab to act on, so shown but disabled.
     let cx = WindowFacts {
@@ -470,7 +490,32 @@ fn promote_pane_is_disabled_for_a_lone_pane() {
         focused_alone_in_tab: true,
         ..full(&f)
     };
-    assert!(!enabled(&find(&lone, Command::PromotePane(t)).unwrap().1));
+    assert!(!enabled(
+        &find_label(&lone, "Promote Pane to Tab").unwrap().1
+    ));
+}
+
+#[test]
+fn promote_pane_is_disabled_while_the_scratch_terminal_has_the_keyboard() {
+    let f = fixture();
+    let scratch = TerminalId::from(99);
+    let cx = WindowFacts {
+        key_target: Some(scratch),
+        scratch_has_keys: true,
+        ..full(&f)
+    };
+    let e = entry_at(&cx, &["Pane", "Promote Pane to Tab"]);
+    assert_eq!(
+        command_of(&e),
+        None,
+        "it would promote {:?}",
+        command_of(&e)
+    );
+    // The entry stays, so the letters after it do not move.
+    assert_eq!(e.letter, Some('p'));
+    // Nothing in the bar promotes the pane under the scratch terminal.
+    assert!(find(&cx, Command::PromotePane(term())).is_none());
+    assert!(find(&cx, Command::PromotePane(scratch)).is_none());
 }
 
 #[test]
@@ -544,12 +589,12 @@ fn render(out: &mut String, entries: &[Entry], depth: usize) {
                 writeln!(out, "{pad}{letter} {} ›", e.label).unwrap();
                 render(out, sub, depth + 1);
             }
-            EntryKind::Command { enabled, .. } => {
+            EntryKind::Command { command } => {
                 write!(out, "{pad}{letter} {}", e.label).unwrap();
                 if let Some(s) = &e.shortcut {
                     write!(out, " [{s}]").unwrap();
                 }
-                if !enabled {
+                if command.is_none() {
                     out.push_str(" (disabled)");
                 }
                 out.push('\n');
@@ -558,9 +603,7 @@ fn render(out: &mut String, entries: &[Entry], depth: usize) {
                 let mark = if *selected { " (selected)" } else { "" };
                 writeln!(out, "{pad}{letter} {}{mark}", e.label).unwrap();
             }
-            EntryKind::Check {
-                checked, enabled, ..
-            } => {
+            EntryKind::Check { command, checked } => {
                 write!(out, "{pad}{letter} {}", e.label).unwrap();
                 if let Some(s) = &e.shortcut {
                     write!(out, " [{s}]").unwrap();
@@ -568,7 +611,7 @@ fn render(out: &mut String, entries: &[Entry], depth: usize) {
                 if *checked {
                     out.push_str(" (checked)");
                 }
-                if !enabled {
+                if command.is_none() {
                     out.push_str(" (disabled)");
                 }
                 out.push('\n');
@@ -625,19 +668,13 @@ fn close_window_and_quit_show_their_configured_shortcuts() {
     assert_eq!(quit.shortcut.as_deref(), Some("Ctrl+Shift+Q"));
 }
 
-/// Built-in entries with no `Action` yet, so no shortcut to show.
-const NO_ACTION: [&str; 10] = [
-    "Settings…",
-    "Close Other Tabs",
-    "Wrap",
-    "Scroll",
-    "Top",
-    "Bottom",
-    "Keyboard Shortcuts",
-    "User Guides",
-    "About Jetty",
-    "Save Font Size as Default",
-];
+/// The table command an entry of the bar shows, found by its label.
+fn spec_of(e: &Entry) -> Option<&'static crate::command::CommandSpec> {
+    crate::command::CommandId::ALL
+        .iter()
+        .map(|id| id.spec())
+        .find(|spec| spec.label == e.label)
+}
 
 #[test]
 fn every_entry_with_an_action_shows_its_shortcut() {
@@ -654,34 +691,129 @@ fn every_entry_with_an_action_shows_its_shortcut() {
         })
         .collect();
     let cx = full(&f);
+    let mut asked = 0;
     for m in TOP_MENUS {
         let entries = menu_entries(m, &cx);
+        // Dynamic lists' rows are no table command: profiles show their own
+        // shortcuts (tested above); closed sessions and workspaces have none.
         for e in flat(&entries) {
-            // Dynamic lists: profiles show their own shortcuts (tested
-            // above); closed sessions and workspaces have none.
-            let built_in = match command_of(e) {
-                Some(
-                    Command::NewTabWith(_)
-                    | Command::SplitWith(..)
-                    | Command::SelectTab(_)
-                    | Command::OpenWorkspace(_)
-                    | Command::MoveTabToWorkspace(..)
-                    | Command::MovePaneToWorkspace(..),
-                )
-                | None => false,
-                Some(Command::ReopenClosed(_)) => e.label == "Reopen Last Closed",
-                Some(_) => !NO_ACTION.contains(&e.label.as_str()),
-            };
-            if built_in {
-                assert!(
-                    e.shortcut.is_some(),
-                    "{} › {} shows no shortcut",
-                    m.title,
-                    e.label
-                );
-            }
+            let Some(spec) = spec_of(e) else { continue };
+            asked += 1;
+            let want = spec.action.and_then(|a| chord_label(cx.bindings, a));
+            assert_eq!(
+                e.shortcut, want,
+                "{} › {} shows the wrong shortcut",
+                m.title, e.label
+            );
         }
     }
+    // Every table command the bar places (41) was asked about.
+    assert_eq!(asked, 41);
+}
+
+/// The table commands no bar menu offers: the palette and shortcuts run
+/// them (focus, tab cycling, scrolling, resize steps, going to a tab by
+/// number, and menu mode itself).
+const PALETTE_ONLY: &[CommandId] = &[
+    CommandId::FocusLeft,
+    CommandId::FocusRight,
+    CommandId::FocusUp,
+    CommandId::FocusDown,
+    CommandId::NextTab,
+    CommandId::PrevTab,
+    CommandId::ScrollPageUp,
+    CommandId::ScrollPageDown,
+    CommandId::ResizeLeft,
+    CommandId::ResizeRight,
+    CommandId::ResizeUp,
+    CommandId::ResizeDown,
+    CommandId::GoToTab1,
+    CommandId::GoToTab2,
+    CommandId::GoToTab3,
+    CommandId::GoToTab4,
+    CommandId::GoToTab5,
+    CommandId::GoToTab6,
+    CommandId::GoToTab7,
+    CommandId::GoToTab8,
+    CommandId::GoToLastTab,
+    CommandId::MenuMode,
+];
+
+/// The title of the menu each table command in `items` sits in (fixed
+/// submenus included), into `out`.
+fn placed(title: &'static str, items: &[entries::Item], out: &mut Vec<(CommandId, &'static str)>) {
+    for &item in items {
+        if let Some(id) = item.id() {
+            out.push((id, title));
+        }
+        if let entries::Item::Submenu(_, _, sub) = item {
+            placed(title, sub, out);
+        }
+    }
+}
+
+/// Each table command not in exactly one place, a bar menu (by title) or
+/// `palette_only`, with the places it is in.
+fn misplaced(
+    menus: &[(&'static str, &[entries::Item])],
+    palette_only: &[CommandId],
+) -> Vec<String> {
+    let mut at = Vec::new();
+    for (title, items) in menus {
+        placed(title, items, &mut at);
+    }
+    CommandId::ALL
+        .iter()
+        .filter_map(|&id| {
+            let mut places: Vec<&str> = at
+                .iter()
+                .filter(|(placed, _)| *placed == id)
+                .map(|(_, title)| *title)
+                .collect();
+            if palette_only.contains(&id) {
+                places.push("palette only");
+            }
+            (places.len() != 1).then(|| format!("{id:?}: {places:?}"))
+        })
+        .collect()
+}
+
+/// The bar's menus as (title, layout).
+fn bar_layouts() -> Vec<(&'static str, &'static [entries::Item])> {
+    TOP_MENUS
+        .iter()
+        .map(|m| (m.title, entries::layout(m.id)))
+        .collect()
+}
+
+#[test]
+fn every_command_is_placed_or_palette_only() {
+    // No command is offered only by a context menu or the New button, so
+    // there is no context-only list.
+    assert_eq!(
+        misplaced(&bar_layouts(), PALETTE_ONLY),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn a_command_in_two_places_or_none_is_misplaced() {
+    const TWICE: &[entries::Item] = &[entries::Item::Command(CommandId::Copy)];
+    let mut menus = bar_layouts();
+    menus.push(("Twice", TWICE));
+    assert_eq!(
+        misplaced(&menus, PALETTE_ONLY),
+        [r#"Copy: ["Edit", "Twice"]"#]
+    );
+    // Placed in a menu and listed as palette-only.
+    let both = [PALETTE_ONLY, &[CommandId::NewTab]].concat();
+    assert_eq!(
+        misplaced(&bar_layouts(), &both),
+        [r#"NewTab: ["Tab", "palette only"]"#]
+    );
+    // Nowhere.
+    let short = &PALETTE_ONLY[..PALETTE_ONLY.len() - 1];
+    assert_eq!(misplaced(&bar_layouts(), short), ["MenuMode: []"]);
 }
 
 #[test]
@@ -731,9 +863,8 @@ fn pane_menu_checks_the_focused_terminals_activity_panel() {
     assert!(matches!(
         e.kind,
         EntryKind::Check {
+            command: Some(_),
             checked: true,
-            enabled: true,
-            ..
         }
     ));
     // Closed, or no focused terminal to act on.
@@ -1059,30 +1190,32 @@ fn a_window_with_no_workspace_disables_what_needs_one() {
         ..full(&f)
     };
     let t = term();
-    for command in [
-        Command::Copy,
-        Command::Paste(t),
-        Command::SelectAll(t),
-        Command::Split(t, SplitDir::Right),
-        Command::Split(t, SplitDir::Down),
-        Command::SplitWith(t, SplitDir::Right, 0),
-        Command::ResizeMode,
-        Command::PromotePane(t),
-        Command::CloseTerminal(t),
-        Command::RenameTab(0),
-        Command::CloseTab(0),
-        Command::CloseOtherTabs(0),
-        Command::MoveTab { from: 0, to: 1 },
-        Command::MoveTabToNewWindow(0),
-        Command::SelectTab(1),
-        Command::RenameWorkspace,
-        Command::EndWorkspace(WorkspaceId::from(1)),
-        Command::ToggleScratch,
-        Command::PromoteScratch,
-        Command::ToggleActivityPanel(t),
-    ] {
-        let (_, e) = find(&cx, command).unwrap_or_else(|| panic!("{command:?} is missing"));
-        assert!(!enabled(&e), "{command:?} is enabled");
+    // Disabled entries carry no command: found by where they sit.
+    let disabled: [&[&str]; 20] = [
+        &["Edit", "Copy"],
+        &["Edit", "Paste"],
+        &["Edit", "Select All"],
+        &["Pane", "Split Right"],
+        &["Pane", "Split Down"],
+        &["Pane", "Split with Profile", ">_  Shell"],
+        &["Pane", "Resize Panes"],
+        &["Pane", "Promote Pane to Tab"],
+        &["Pane", "Close Pane"],
+        &["Tab", "Rename Tab…"],
+        &["Tab", "Close Tab"],
+        &["Tab", "Close Other Tabs"],
+        &["Tab", "Move Tab Right"],
+        &["Tab", "Move Tab to New Window"],
+        &["Tab", "Go to Tab", "vim"],
+        &["Workspace", "Rename Workspace…"],
+        &["Workspace", "End Workspace…"],
+        &["Workspace", "Scratch Terminal"],
+        &["Workspace", "Promote Scratch to Tab"],
+        &["Pane", "Activity panel"],
+    ];
+    for path in disabled {
+        let e = entry_at(&cx, path);
+        assert!(!enabled(&e), "{path:?} is enabled");
     }
     // The moves offer no destination (a note stands in their submenus).
     for command in [

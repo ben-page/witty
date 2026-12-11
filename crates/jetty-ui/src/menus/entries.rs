@@ -1,44 +1,299 @@
-//! The bar's menus as entries, one builder per noun.
+//! The bar's menus: each is a list of table commands, separators, fixed
+//! submenus and the lists the window has ([`layout`]), built into entries
+//! from the command table and the window's facts ([`build`]).
 //!
-//! Every built-in entry is always present, so its letter never depends on
-//! the window's state; one that cannot act now is disabled, and so is all
-//! that acts on a workspace in a window that has none (New Tab, New Window
-//! and New Workspace attach one in place there). Single window mode, a
-//! setting, leaves out New Window and Move Tab to New Window.
+//! A table command's label, letter, shortcut and command come from its
+//! spec. One the window does not offer (`available`: single window mode
+//! leaves out New Window and Move Tab to New Window) is left out; one that
+//! cannot act now (`resolve` gives nothing) is disabled and carries no
+//! command. So every built-in entry a window offers is always present, and
+//! its letter never depends on the window's state.
 
 use jetty_config::{Action, TabPosition, TabStyle};
 use jetty_protocol::{SplitDir, TabView};
 
 use super::{panel_item_label, session_label};
-use crate::command::{Command, SwitcherEntry, WindowFacts, WorkspaceChoice, opens_windows};
-use crate::menu_tree::{Entry, list_key};
+use crate::command::{Command, CommandId, SwitcherEntry, WindowFacts, WorkspaceChoice};
+use crate::menu_tree::{Entry, EntryKind, MenuId, list_key};
 use crate::shortcuts::{chord_label, profile_chord_label};
 use crate::workspaces::entry_label;
 
-/// An entry for `command` showing `action`'s shortcut, if it has one.
-fn bound(cx: &WindowFacts<'_>, label: &str, command: Command, action: Action) -> Entry {
-    Entry::command(label, command).shortcut(chord_label(cx.bindings, action))
+// Short names for the layouts below.
+use CommandId as C;
+use Item::{Command as Id, Separator as Sep};
+
+/// One line of a bar menu's layout.
+#[derive(Clone, Copy)]
+pub(super) enum Item {
+    /// A table command.
+    Command(CommandId),
+    /// A table command that is one choice of several, marked when the
+    /// window's facts say it is the current one.
+    Radio(CommandId, fn(&WindowFacts<'_>) -> bool),
+    /// The focused pane's activity panel: a table command shown checked
+    /// while the panel is open.
+    ActivityPanel,
+    /// A line between groups (none at either end of a menu, none twice).
+    Separator,
+    /// A submenu of table commands: its title, its letter, its items.
+    Submenu(&'static str, Option<char>, &'static [Item]),
+    /// A submenu listing what the window has.
+    List(List),
 }
 
-/// The command for `target`, and whether there is one (in a window with a
-/// workspace). Without a target the
-/// command carries a default placeholder (terminal 0, tab 0); the caller
-/// disables the entry, and a disabled entry never runs (it is drawn with
-/// `add_enabled(false, ..)`), so the placeholder never reaches the app.
-fn targeted<T: Default>(
+/// A submenu whose rows the window's facts list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum List {
+    /// A row per profile: a new tab with it.
+    NewTabWithProfile,
+    /// A row per profile: split the focused pane with it.
+    SplitWithProfile,
+    /// Where the focused pane can move.
+    MovePaneToWorkspace,
+    /// A row per tab.
+    GoToTab,
+    /// A row per recently closed session.
+    RecentlyClosed,
+    /// A row per workspace, this window's marked.
+    SwitchToWorkspace,
+    /// Where the active tab can move.
+    MoveTabToWorkspace,
+}
+
+#[cfg(test)]
+impl Item {
+    /// The table command this item places, if it places one (the placement
+    /// test reads it).
+    pub(super) fn id(self) -> Option<CommandId> {
+        match self {
+            Item::Command(id) | Item::Radio(id, _) => Some(id),
+            Item::ActivityPanel => Some(CommandId::ToggleActivityPanel),
+            Item::Separator | Item::Submenu(..) | Item::List(_) => None,
+        }
+    }
+}
+
+/// New Window; the palette and settings; closing the window and quitting.
+const FILE: &[Item] = &[
+    Id(C::NewWindow),
+    Sep,
+    Id(C::CommandPalette),
+    Id(C::OpenSettings),
+    Sep,
+    Id(C::CloseWindow),
+    Id(C::QuitAll),
+];
+
+/// Copy, Paste, Select All, Find, Select Mode; the font size.
+const EDIT: &[Item] = &[
+    Id(C::Copy),
+    Id(C::Paste),
+    Id(C::SelectAll),
+    Sep,
+    Id(C::Find),
+    Id(C::SelectMode),
+    Sep,
+    Id(C::FontBigger),
+    Id(C::FontSmaller),
+    Id(C::FontReset),
+    Id(C::SaveFontSize),
+];
+
+/// The focused pane: split, resize, promote to a tab, move to a workspace,
+/// its activity panel, close.
+const PANE: &[Item] = &[
+    Id(C::SplitRight),
+    Id(C::SplitDown),
+    Item::List(List::SplitWithProfile),
+    Id(C::ResizeMode),
+    Sep,
+    Id(C::PromotePane),
+    Item::List(List::MovePaneToWorkspace),
+    Item::ActivityPanel,
+    Sep,
+    Id(C::ClosePane),
+];
+
+/// New tabs; the active tab; moving and choosing tabs; reopening; the tab
+/// bar's style and position.
+const TAB: &[Item] = &[
+    Id(C::NewTab),
+    Item::List(List::NewTabWithProfile),
+    Sep,
+    Id(C::RenameTab),
+    Id(C::CloseTab),
+    Id(C::CloseOtherTabs),
+    Sep,
+    Id(C::MoveTabLeft),
+    Id(C::MoveTabRight),
+    Id(C::MoveTabToNewWindow),
+    Sep,
+    Item::List(List::GoToTab),
+    Id(C::ReopenClosed),
+    Item::List(List::RecentlyClosed),
+    Sep,
+    Item::Submenu(
+        "Tab Style",
+        None,
+        &[
+            Item::Radio(C::TabStyleWrap, |f| f.tab_style == TabStyle::Wrap),
+            Item::Radio(C::TabStyleScroll, |f| f.tab_style == TabStyle::Scroll),
+        ],
+    ),
+    Item::Submenu(
+        "Tab Position",
+        Some('o'),
+        &[
+            Item::Radio(C::TabPositionTop, |f| f.tab_position == TabPosition::Top),
+            Item::Radio(C::TabPositionBottom, |f| {
+                f.tab_position == TabPosition::Bottom
+            }),
+        ],
+    ),
+];
+
+/// New, rename and switch workspaces; the Overview; move the active tab to
+/// another; the scratch terminal, which belongs to the workspace (ADR-0014).
+const WORKSPACE: &[Item] = &[
+    Id(C::NewWorkspace),
+    Id(C::RenameWorkspace),
+    Id(C::EndWorkspace),
+    Item::List(List::SwitchToWorkspace),
+    Id(C::OpenOverview),
+    Sep,
+    Item::List(List::MoveTabToWorkspace),
+    Sep,
+    Id(C::ToggleScratch),
+    Id(C::PromoteScratch),
+];
+
+/// The shortcut list, the user guides, About.
+const HELP: &[Item] = &[
+    Id(C::ShowShortcuts),
+    Id(C::OpenUserGuides),
+    Id(C::ShowAbout),
+];
+
+/// The layout of one bar menu.
+pub(super) fn layout(menu: MenuId) -> &'static [Item] {
+    match menu {
+        MenuId::File => FILE,
+        MenuId::Edit => EDIT,
+        MenuId::Pane => PANE,
+        MenuId::Tab => TAB,
+        MenuId::Workspace => WORKSPACE,
+        MenuId::Help => HELP,
+    }
+}
+
+/// Whether `e` is a separator.
+fn is_separator(e: &Entry) -> bool {
+    matches!(e.kind, EntryKind::Separator)
+}
+
+/// The entries of `items` for the window `cx` (letters not yet assigned).
+pub(super) fn build(items: &[Item], cx: &WindowFacts<'_>) -> Vec<Entry> {
+    let mut v: Vec<Entry> = Vec::with_capacity(items.len());
+    for item in items {
+        match *item {
+            Item::Command(id) => v.extend(from_spec(id, cx, Entry::command)),
+            Item::Radio(id, selected) => {
+                v.extend(from_spec(id, cx, |label, command| match command {
+                    Some(command) => Entry::radio(label, command, selected(cx)),
+                    // A choice that cannot be made now is disabled, like any
+                    // entry.
+                    None => Entry::command(label, None),
+                }));
+            }
+            Item::ActivityPanel => {
+                let panel = cx.activity_panel;
+                v.extend(from_spec(C::ToggleActivityPanel, cx, |_, command| {
+                    Entry::check(panel_item_label(panel), command, panel.open)
+                }));
+            }
+            Item::Separator => {
+                if v.last().is_some_and(|e| !is_separator(e)) {
+                    v.push(Entry::separator());
+                }
+            }
+            Item::Submenu(title, key, items) => {
+                v.push(Entry::submenu(title, build(items, cx)).key(key));
+            }
+            Item::List(list) => v.push(list_entry(list, cx)),
+        }
+    }
+    if v.last().is_some_and(is_separator) {
+        v.pop();
+    }
+    v
+}
+
+/// The entry `make` builds for `id` from its label and what it resolves to,
+/// with its letter and shortcut; `None` when the window does not offer it.
+fn from_spec(
+    id: CommandId,
     cx: &WindowFacts<'_>,
-    target: Option<T>,
-    make: impl FnOnce(T) -> Command,
-) -> (Command, bool) {
-    let exists = cx.has_workspace && target.is_some();
-    (make(target.unwrap_or_default()), exists)
+    make: impl FnOnce(&'static str, Option<Command>) -> Entry,
+) -> Option<Entry> {
+    let spec = id.spec();
+    if !(spec.available)(cx) {
+        return None;
+    }
+    let shortcut = spec.action.and_then(|a| chord_label(cx.bindings, a));
+    Some(
+        make(spec.label, (spec.resolve)(cx))
+            .key(spec.key)
+            .shortcut(shortcut),
+    )
 }
 
-/// End Workspace… for this window's workspace (disabled without one).
-fn end_workspace_entry(cx: &WindowFacts<'_>) -> Entry {
-    let here = cx.workspaces.iter().find(|e| e.here).map(|e| e.id);
-    let (command, exists) = targeted(cx, here, Command::EndWorkspace);
-    bound(cx, "End Workspace…", command, Action::EndWorkspace).enabled(exists)
+/// The submenu of a list, its rows from the window's facts.
+fn list_entry(list: List, cx: &WindowFacts<'_>) -> Entry {
+    let (title, key, rows) = match list {
+        List::NewTabWithProfile => ("New Tab with Profile", None, new_tab_rows(cx)),
+        List::SplitWithProfile => ("Split with Profile", None, split_rows(cx)),
+        List::MovePaneToWorkspace => ("Move Pane to Workspace", None, move_pane_rows(cx)),
+        List::GoToTab => ("Go to Tab", None, go_to_rows(cx)),
+        List::RecentlyClosed => ("Recently Closed", None, closed_rows(cx)),
+        List::SwitchToWorkspace => ("Switch to Workspace", Some('w'), switch_rows(cx)),
+        List::MoveTabToWorkspace => ("Move Tab to Workspace", None, move_tab_rows(cx)),
+    };
+    Entry::submenu(title, rows).key(key)
+}
+
+/// A new tab with each profile, with the profile's shortcut.
+fn new_tab_rows(cx: &WindowFacts<'_>) -> Vec<Entry> {
+    cx.profiles
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            Entry::command(crate::profiles::item_text(p), Command::NewTabWith(i))
+                .key(list_key(i))
+                .shortcut(profile_chord_label(cx.profile_bindings, i))
+        })
+        .collect()
+}
+
+/// Split the focused pane with each profile (disabled with no focused pane
+/// or no workspace).
+fn split_rows(cx: &WindowFacts<'_>) -> Vec<Entry> {
+    let target = cx.focused.filter(|_| cx.has_workspace);
+    cx.profiles
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let split = target.map(|t| Command::SplitWith(t, SplitDir::Right, i));
+            Entry::command(crate::profiles::item_text(p), split).key(list_key(i))
+        })
+        .collect()
+}
+
+/// Where the focused pane can move; a note when it cannot.
+fn move_pane_rows(cx: &WindowFacts<'_>) -> Vec<Entry> {
+    match cx.focused.filter(|_| cx.has_workspace && !cx.focused_alone) {
+        Some(t) => move_choices(cx.workspaces, |c| Command::MovePaneToWorkspace(t, c)),
+        None => vec![Entry::note("The only terminal cannot move")],
+    }
 }
 
 /// A tab's title for Go to Tab; an untitled tab reads "(untitled)".
@@ -65,303 +320,62 @@ fn go_to_action(index: usize) -> Option<Action> {
     })
 }
 
-/// New Window (not in single window mode); the palette and settings;
-/// closing the window and quitting.
-pub(super) fn file_entries(cx: &WindowFacts<'_>) -> Vec<Entry> {
-    let mut v = Vec::with_capacity(7);
-    if opens_windows(cx.window_mode) {
-        v.push(bound(
-            cx,
-            "New Window",
-            Command::NewWindow,
-            Action::NewWindow,
-        ));
-        v.push(Entry::separator());
+/// Each tab, with the shortcut of the first eight (disabled with no
+/// workspace); a note when there are none.
+fn go_to_rows(cx: &WindowFacts<'_>) -> Vec<Entry> {
+    if cx.tabs.is_empty() {
+        return vec![Entry::note("No tabs")];
     }
-    v.extend([
-        bound(
-            cx,
-            "Command Palette…",
-            Command::OpenPalette,
-            Action::CommandPalette,
-        ),
-        Entry::command("Settings…", Command::OpenSettings),
-        Entry::separator(),
-        bound(
-            cx,
-            "Close Window",
-            Command::CloseWindow,
-            Action::CloseWindow,
-        ),
-        bound(
-            cx,
-            "Quit and End Everything",
-            Command::QuitAll,
-            Action::QuitAll,
-        ),
-    ]);
-    v
-}
-
-/// Copy, Paste, Select All, Find, Select Mode; the font size.
-pub(super) fn edit_entries(cx: &WindowFacts<'_>) -> Vec<Entry> {
-    let (paste, has_key_target) = targeted(cx, cx.key_target, Command::Paste);
-    let (select_all, _) = targeted(cx, cx.key_target, Command::SelectAll);
-    let (find, _) = targeted(cx, cx.key_target, Command::Find);
-    let (select_mode, _) = targeted(cx, cx.key_target, Command::SelectMode);
-    vec![
-        bound(cx, "Copy", Command::Copy, Action::Copy)
-            .enabled(cx.has_workspace && cx.has_selection),
-        bound(cx, "Paste", paste, Action::Paste).enabled(has_key_target),
-        bound(cx, "Select All", select_all, Action::SelectAll).enabled(has_key_target),
-        Entry::separator(),
-        bound(cx, "Find…", find, Action::Find).enabled(has_key_target),
-        bound(cx, "Select Mode", select_mode, Action::SelectMode).enabled(has_key_target),
-        Entry::separator(),
-        bound(cx, "Font Bigger", Command::FontBigger, Action::FontBigger),
-        bound(
-            cx,
-            "Font Smaller",
-            Command::FontSmaller,
-            Action::FontSmaller,
-        ),
-        bound(cx, "Font Reset", Command::FontReset, Action::FontReset),
-        Entry::command("Save Font Size as Default", Command::SaveFontSize).key('d'),
-    ]
-}
-
-/// The focused pane: split, resize, promote to a tab, move to a workspace, its activity
-/// panel, close.
-pub(super) fn pane_entries(cx: &WindowFacts<'_>) -> Vec<Entry> {
-    let (close, has_key_target) = targeted(cx, cx.key_target, Command::CloseTerminal);
-    let (right, has_focus) = targeted(cx, cx.focused, |t| Command::Split(t, SplitDir::Right));
-    let (down, _) = targeted(cx, cx.focused, |t| Command::Split(t, SplitDir::Down));
-    let split_with = cx
-        .profiles
+    cx.tabs
         .iter()
         .enumerate()
-        .map(|(i, p)| {
-            let (split, _) = targeted(cx, cx.focused, |t| {
-                Command::SplitWith(t, SplitDir::Right, i)
-            });
-            Entry::command(crate::profiles::item_text(p), split)
+        .map(|(i, t)| {
+            let select = cx.has_workspace.then_some(Command::SelectTab(i));
+            Entry::command(tab_label(t), select)
                 .key(list_key(i))
-                .enabled(has_focus)
+                .shortcut(go_to_action(i).and_then(|a| chord_label(cx.bindings, a)))
         })
-        .collect();
-    let (promote, _) = targeted(cx, cx.focused, Command::PromotePane);
-    let (toggle_panel, _) = targeted(cx, cx.focused, Command::ToggleActivityPanel);
-    let movable_pane = cx.focused.filter(|_| cx.has_workspace && !cx.focused_alone);
-    let move_pane = match movable_pane {
-        Some(t) => move_choices(cx.workspaces, |c| Command::MovePaneToWorkspace(t, c)),
-        None => vec![Entry::note("The only terminal cannot move")],
-    };
-    vec![
-        bound(cx, "Split Right", right, Action::SplitRight).enabled(has_focus),
-        bound(cx, "Split Down", down, Action::SplitDown).enabled(has_focus),
-        Entry::submenu("Split with Profile", split_with),
-        bound(cx, "Resize Panes", Command::ResizeMode, Action::ResizeMode).enabled(has_focus),
-        Entry::separator(),
-        bound(cx, "Promote Pane to Tab", promote, Action::PromotePane)
-            .enabled(has_focus && !cx.focused_alone_in_tab),
-        Entry::submenu("Move Pane to Workspace", move_pane),
-        Entry::check(
-            panel_item_label(cx.activity_panel),
-            toggle_panel,
-            cx.activity_panel.open,
-        )
-        .shortcut(chord_label(cx.bindings, Action::ToggleActivityPanel))
-        .key('a')
-        .enabled(has_focus),
-        Entry::separator(),
-        bound(cx, "Close Pane", close, Action::ClosePane).enabled(has_key_target),
-    ]
+        .collect()
 }
 
-/// New tabs; the active tab; moving and choosing tabs; reopening; the tab
-/// bar's style and position.
-pub(super) fn tab_entries(cx: &WindowFacts<'_>) -> Vec<Entry> {
-    let profiles = cx
-        .profiles
+/// Each recently closed session (reopening needs no workspace: the server
+/// opens it for this window either way); a note when there are none.
+fn closed_rows(cx: &WindowFacts<'_>) -> Vec<Entry> {
+    if cx.closed.is_empty() {
+        return vec![Entry::note("Nothing closed yet")];
+    }
+    cx.closed
         .iter()
         .enumerate()
-        .map(|(i, p)| {
-            Entry::command(crate::profiles::item_text(p), Command::NewTabWith(i))
-                .key(list_key(i))
-                .shortcut(profile_chord_label(cx.profile_bindings, i))
+        .map(|(i, s)| {
+            Entry::command(session_label(s), Command::ReopenClosed(s.id)).key(list_key(i))
         })
-        .collect();
-    let (rename, has_tab) = targeted(cx, cx.active_tab, Command::RenameTab);
-    let (close, _) = targeted(cx, cx.active_tab, Command::CloseTab);
-    let (close_others, _) = targeted(cx, cx.active_tab, Command::CloseOtherTabs);
-    let (move_away, _) = targeted(cx, cx.active_tab, Command::MoveTabToNewWindow);
-    let count = cx.tabs.len();
-    let others = has_tab && count > 1;
-    let active = cx.active_tab.unwrap_or_default();
-    let can_left = has_tab && active > 0;
-    let can_right = has_tab && active + 1 < count;
-    let left = Command::MoveTab {
-        from: active,
-        to: active.saturating_sub(1),
-    };
-    let right = Command::MoveTab {
-        from: active,
-        to: active + 1,
-    };
-    let go_to = if cx.tabs.is_empty() {
-        vec![Entry::note("No tabs")]
-    } else {
-        cx.tabs
-            .iter()
-            .enumerate()
-            .map(|(i, t)| {
-                Entry::command(tab_label(t), Command::SelectTab(i))
-                    .key(list_key(i))
-                    .shortcut(go_to_action(i).and_then(|a| chord_label(cx.bindings, a)))
-                    .enabled(cx.has_workspace)
-            })
-            .collect()
-    };
-    // Reopening needs no workspace: the server opens the session for this
-    // window either way.
-    let reopen = Command::ReopenClosed(cx.closed.first().map_or_default(|s| s.id));
-    let has_closed = !cx.closed.is_empty();
-    let mut v = vec![
-        bound(cx, "New Tab", Command::NewTab, Action::NewTab),
-        Entry::submenu("New Tab with Profile", profiles),
-        Entry::separator(),
-        bound(cx, "Rename Tab…", rename, Action::RenameTab).enabled(has_tab),
-        bound(cx, "Close Tab", close, Action::CloseTab).enabled(has_tab),
-        Entry::command("Close Other Tabs", close_others).enabled(others),
-        Entry::separator(),
-        bound(cx, "Move Tab Left", left, Action::MoveTabLeft)
-            .key(Some('h'))
-            .enabled(can_left),
-        bound(cx, "Move Tab Right", right, Action::MoveTabRight)
-            .key(Some('l'))
-            .enabled(can_right),
-    ];
-    if opens_windows(cx.window_mode) {
-        v.push(
-            bound(
-                cx,
-                "Move Tab to New Window",
-                move_away,
-                Action::MoveTabToNewWindow,
-            )
-            .enabled(others),
-        );
+        .collect()
+}
+
+/// Every workspace, this window's selected; a note when there are none.
+fn switch_rows(cx: &WindowFacts<'_>) -> Vec<Entry> {
+    if cx.workspaces.is_empty() {
+        return vec![Entry::note("No workspaces")];
     }
-    v.extend([
-        Entry::separator(),
-        Entry::submenu("Go to Tab", go_to),
-        bound(cx, "Reopen Last Closed", reopen, Action::ReopenClosed).enabled(has_closed),
-    ]);
-    let closed = if cx.closed.is_empty() {
-        vec![Entry::note("Nothing closed yet")]
-    } else {
-        cx.closed
-            .iter()
-            .enumerate()
-            .map(|(i, s)| {
-                Entry::command(session_label(s), Command::ReopenClosed(s.id)).key(list_key(i))
-            })
-            .collect()
-    };
-    v.push(Entry::submenu("Recently Closed", closed));
-    v.push(Entry::separator());
-    v.extend(tab_bar_look(cx));
-    v
+    cx.workspaces
+        .iter()
+        .enumerate()
+        .map(|(i, e)| {
+            Entry::radio(entry_label(e), Command::OpenWorkspace(e.id), e.here).key(list_key(i))
+        })
+        .collect()
 }
 
-/// The tab bar's Tab Style and Tab Position submenus, the current ones
-/// selected.
-fn tab_bar_look(cx: &WindowFacts<'_>) -> [Entry; 2] {
-    let styles = [(TabStyle::Wrap, "Wrap"), (TabStyle::Scroll, "Scroll")]
-        .into_iter()
-        .map(|(style, label)| {
-            Entry::radio(label, Command::SetTabStyle(style), cx.tab_style == style)
-        })
-        .collect();
-    let positions = [(TabPosition::Top, "Top"), (TabPosition::Bottom, "Bottom")]
-        .into_iter()
-        .map(|(position, label)| {
-            Entry::radio(
-                label,
-                Command::SetTabPosition(position),
-                cx.tab_position == position,
-            )
-        })
-        .collect();
-    [
-        Entry::submenu("Tab Style", styles),
-        Entry::submenu("Tab Position", positions).key('o'),
-    ]
-}
-
-/// New, rename and switch workspaces; the Overview; move the active tab to
-/// another; the scratch terminal, which belongs to the workspace (ADR-0014).
-pub(super) fn workspace_entries(cx: &WindowFacts<'_>) -> Vec<Entry> {
-    let switch = if cx.workspaces.is_empty() {
-        vec![Entry::note("No workspaces")]
-    } else {
-        cx.workspaces
-            .iter()
-            .enumerate()
-            .map(|(i, e)| {
-                Entry::radio(entry_label(e), Command::OpenWorkspace(e.id), e.here).key(list_key(i))
-            })
-            .collect()
-    };
+/// Where the active tab can move; a note when it is the window's only one.
+fn move_tab_rows(cx: &WindowFacts<'_>) -> Vec<Entry> {
     let movable_tab = cx
         .active_tab
         .filter(|_| cx.has_workspace && cx.tabs.len() > 1);
-    let move_tab = match movable_tab {
+    match movable_tab {
         Some(i) => move_choices(cx.workspaces, |c| Command::MoveTabToWorkspace(i, c)),
         None => vec![Entry::note("The only tab cannot move")],
-    };
-    vec![
-        bound(
-            cx,
-            "New Workspace…",
-            Command::NewWorkspace,
-            Action::NewWorkspace,
-        ),
-        bound(
-            cx,
-            "Rename Workspace…",
-            Command::RenameWorkspace,
-            Action::RenameWorkspace,
-        )
-        .enabled(cx.has_workspace),
-        end_workspace_entry(cx),
-        Entry::submenu("Switch to Workspace", switch).key('w'),
-        bound(
-            cx,
-            "Open Overview",
-            Command::OpenOverview,
-            Action::OpenOverview,
-        ),
-        Entry::separator(),
-        Entry::submenu("Move Tab to Workspace", move_tab),
-        Entry::separator(),
-        bound(
-            cx,
-            "Scratch Terminal",
-            Command::ToggleScratch,
-            Action::ToggleScratch,
-        )
-        .key('s')
-        .enabled(cx.has_workspace),
-        bound(
-            cx,
-            "Promote Scratch to Tab",
-            Command::PromoteScratch,
-            Action::PromoteScratch,
-        )
-        .key('p')
-        .enabled(cx.has_workspace && cx.has_scratch),
-    ]
+    }
 }
 
 /// The destinations of a move: every workspace but this window's, then New
@@ -387,13 +401,4 @@ fn move_choices(
     }
     v.push(Entry::command("New Workspace", make(WorkspaceChoice::New)).key('n'));
     v
-}
-
-/// The shortcut list, the user guides, About.
-pub(super) fn help_entries() -> Vec<Entry> {
-    vec![
-        Entry::command("Keyboard Shortcuts", Command::ShowShortcuts),
-        Entry::command("User Guides", Command::OpenUserGuides),
-        Entry::command("About Jetty", Command::ShowAbout),
-    ]
 }

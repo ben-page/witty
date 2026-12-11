@@ -13,9 +13,9 @@ use jetty_config::WindowMode;
 use jetty_protocol::{SessionView, SplitDir, StatusView, TerminalId, WireName};
 
 use crate::chrome::{ChromeColors, MenuStyles};
-use crate::command::{Command, PanelItem, SwitcherEntry, WindowFacts, WorkspaceChoice};
+use crate::command::{Command, CommandId, PanelItem, SwitcherEntry, WindowFacts, WorkspaceChoice};
 use crate::menu_keys::MenuBarMode;
-use crate::menu_tree::{Entry, EntryKind, MenuId, TOP_MENUS, TopMenu, assign_letters, letter_span};
+use crate::menu_tree::{Entry, EntryKind, TOP_MENUS, TopMenu, assign_letters, letter_span};
 use crate::workspaces::entry_label;
 
 mod entries;
@@ -275,21 +275,17 @@ pub fn menu_popup_id(depth: usize) -> egui::Id {
 
 /// The entries of one top menu, with letters assigned.
 ///
-/// Every built-in entry is always present, so its letter never depends on
-/// the window's state: one that cannot act now (no selection, no focused
-/// terminal, no active tab) is disabled. Only the dynamic lists (profiles,
-/// Recently Closed) vary in length, and single window mode leaves out New
-/// Window and Move Tab to New Window (the setting, not the window's state).
+/// A table command's spec decides its entry: one that is not `available`
+/// is left out (single window mode leaves out New Window and Move Tab to
+/// New Window: the setting, not the window's state); one whose `resolve`
+/// gives nothing (no selection, no focused terminal, no active tab) is
+/// disabled and carries no command; else it runs what `resolve` gives. So
+/// every built-in entry is always present and its letter never depends on
+/// the window's state. Only the dynamic lists (profiles, tabs, Recently
+/// Closed, workspaces) vary in length.
 #[must_use]
 pub fn menu_entries(menu: &TopMenu, cx: &WindowFacts<'_>) -> Vec<Entry> {
-    let mut entries = match menu.id {
-        MenuId::File => entries::file_entries(cx),
-        MenuId::Edit => entries::edit_entries(cx),
-        MenuId::Pane => entries::pane_entries(cx),
-        MenuId::Tab => entries::tab_entries(cx),
-        MenuId::Workspace => entries::workspace_entries(cx),
-        MenuId::Help => entries::help_entries(),
-    };
+    let mut entries = entries::build(entries::layout(menu.id), cx);
     assign_letters(&mut entries);
     entries
 }
@@ -304,12 +300,14 @@ fn draw_entries(ui: &mut Ui, entries: &[Entry], picked: &mut Option<Command>) {
             EntryKind::Note => {
                 ui.add_enabled(false, Button::new(e.label.as_str()));
             }
-            EntryKind::Command { command, enabled } => {
+            EntryKind::Command { command } => {
                 let mut button = Button::new(entry_text(ui, e));
                 if let Some(shortcut) = &e.shortcut {
                     button = button.shortcut_text(shortcut.as_str());
                 }
-                if ui.add_enabled(*enabled, button).clicked() {
+                if ui.add_enabled(command.is_some(), button).clicked()
+                    && let Some(command) = command
+                {
                     *picked = Some(*command);
                     ui.close();
                 }
@@ -320,11 +318,7 @@ fn draw_entries(ui: &mut Ui, entries: &[Entry], picked: &mut Option<Command>) {
                     ui.close();
                 }
             }
-            EntryKind::Check {
-                command,
-                checked,
-                enabled,
-            } => {
+            EntryKind::Check { command, checked } => {
                 let mut checked = *checked;
                 let shortcut = e.shortcut.as_deref().unwrap_or_default();
                 let atoms = (
@@ -333,8 +327,9 @@ fn draw_entries(ui: &mut Ui, entries: &[Entry], picked: &mut Option<Command>) {
                     RichText::new(shortcut).weak(),
                 );
                 if ui
-                    .add_enabled(*enabled, Checkbox::new(&mut checked, atoms))
+                    .add_enabled(command.is_some(), Checkbox::new(&mut checked, atoms))
                     .clicked()
+                    && let Some(command) = command
                 {
                     *picked = Some(*command);
                     ui.close();
@@ -428,13 +423,14 @@ fn activity_panel_item(ui: &mut Ui, term: TerminalId, panel: PanelItem) -> Optio
     None
 }
 
-/// The label of an activity panel's menu item: it says so when the panel
-/// is open but its terminal is too narrow to show it.
-fn panel_item_label(panel: PanelItem) -> &'static str {
+/// The label of an activity panel's menu item: its spec's, saying so when
+/// the panel is open but its terminal is too narrow to show it.
+fn panel_item_label(panel: PanelItem) -> String {
+    let label = CommandId::ToggleActivityPanel.spec().label;
     if panel.open && panel.too_narrow {
-        "Activity panel (terminal too narrow)"
+        format!("{label} (terminal too narrow)")
     } else {
-        "Activity panel"
+        label.to_owned()
     }
 }
 

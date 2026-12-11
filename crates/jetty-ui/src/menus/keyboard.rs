@@ -140,13 +140,15 @@ fn draw_level(
             EntryKind::Note => {
                 ui.add_enabled(false, Button::new(e.label.as_str()));
             }
-            EntryKind::Command { command, enabled } => {
+            EntryKind::Command { command } => {
                 let mut button =
                     Button::new(badged(ui, e.letter, &e.label, false)).selected(selected);
                 if let Some(shortcut) = &e.shortcut {
                     button = button.shortcut_text(shortcut.as_str());
                 }
-                if ui.add_enabled(*enabled, button).clicked() {
+                if ui.add_enabled(command.is_some(), button).clicked()
+                    && let Some(command) = command
+                {
                     *picked = Some(*command);
                 }
             }
@@ -161,11 +163,7 @@ fn draw_level(
                     *picked = Some(*command);
                 }
             }
-            EntryKind::Check {
-                command,
-                checked,
-                enabled,
-            } => {
+            EntryKind::Check { command, checked } => {
                 let shortcut = e.shortcut.as_deref().unwrap_or_default();
                 let text = if *checked {
                     format!("✔ {shortcut}")
@@ -175,7 +173,9 @@ fn draw_level(
                 let button = Button::new(badged(ui, e.letter, &e.label, false))
                     .selected(selected)
                     .shortcut_text(text);
-                if ui.add_enabled(*enabled, button).clicked() {
+                if ui.add_enabled(command.is_some(), button).clicked()
+                    && let Some(command) = command
+                {
                     *picked = Some(*command);
                 }
             }

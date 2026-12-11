@@ -17,7 +17,7 @@ fn term() -> TerminalId {
 fn menu(top: usize) -> Vec<Entry> {
     let mut v = match top {
         0 => vec![
-            Entry::command("Copy", Command::Copy).enabled(false),
+            Entry::command("Copy", None),
             Entry::submenu(
                 "More",
                 vec![Entry::command("Select All", Command::SelectAll(term()))],
