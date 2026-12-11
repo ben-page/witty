@@ -124,7 +124,7 @@ pub enum ReplaceError {
 ///
 /// # Errors
 /// [`ReplaceError::Changed`] when the stamp no longer matches; [`ReplaceError::Io`] for any I/O
-/// error: `AlreadyExists` when something is at the temp name, `NotFound` for a missing folder or
+/// error: `AlreadyExists` when something is at each of the temp names tried (8; a planted entry is skipped, never followed or removed), `NotFound` for a missing folder or
 /// a dangling link written through, and the rename's error when `path` is a folder. Nothing is
 /// replaced in either case.
 pub fn replace_file(
@@ -151,14 +151,26 @@ fn replace_with(
         OnSymlink::WriteThrough => link_target(path)?,
     };
     let target = through_link.clone().unwrap_or_else(|| path.to_path_buf());
-    let tmp = temp_path(&target, n)?;
     let mode = match options.mode {
         FileMode::Private => 0o600,
         FileMode::KeepExisting => existing_mode(&target)?,
     };
     // `O_CREAT | O_EXCL`: anything at the temp name, a link included, fails with `EEXIST` and is
-    // left alone. From here on the temp file is ours, and removed on every failure.
-    let file = create_new_private_file(&tmp)?;
+    // left alone; the next name is tried, up to `TEMP_ATTEMPTS`. From here on the temp file is
+    // ours, and removed on every failure.
+    let mut taken = None;
+    let (tmp, file) = 'names: {
+        for i in 0..TEMP_ATTEMPTS {
+            let tmp = temp_path(&target, n.wrapping_add(i))?;
+            match create_new_private_file(&tmp) {
+                Ok(file) => break 'names (tmp, file),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => taken = Some(e),
+                Err(e) => return Err(e.into()),
+            }
+        }
+        let exhausted = taken.unwrap_or_else(|| io::ErrorKind::AlreadyExists.into());
+        return Err(exhausted.into());
+    };
     let replaced = write_temp(file, bytes, mode)
         .map_err(ReplaceError::Io)
         .and_then(|()| {
@@ -205,6 +217,9 @@ fn temp_path(target: &Path, n: u64) -> io::Result<PathBuf> {
     tmp.push(format!(".{}.{n}{TEMP_SUFFIX}", std::process::id()));
     Ok(target.with_file_name(tmp))
 }
+
+/// How many temp names one save tries (an entry planted at one is skipped) before it gives up.
+const TEMP_ATTEMPTS: u64 = 8;
 
 /// The end of every temp file's name.
 const TEMP_SUFFIX: &str = ".jetty-tmp";
@@ -460,6 +475,43 @@ mod tests {
     }
 
     #[test]
+    fn a_planted_entry_at_the_temp_name_is_skipped() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("hints.json");
+        let victim = dir.path().join("victim");
+        fs::write(&victim, b"victim").expect("write");
+        set_mode(&victim, 0o644);
+        // A link at the first name: the write lands under the next one.
+        let n = next_temp_number();
+        let first = temp_path(&path, n).expect("a file name");
+        symlink(&victim, &first).expect("plant");
+        replace_with(&path, b"new", &state(), n, || {}).expect("the planted name is skipped");
+        assert_eq!(fs::read(&path).expect("read"), b"new");
+        assert_eq!(fs::read(&victim).expect("read"), b"victim");
+        assert_eq!(mode_of(&victim), 0o644);
+        assert!(is_link(&first), "the planted link is not ours to remove");
+        fs::remove_file(&first).expect("unplant");
+        // Every name tried is taken: the error, and nothing written or left of ours.
+        let n = next_temp_number();
+        for i in 0..TEMP_ATTEMPTS {
+            symlink(&victim, temp_path(&path, n + i).expect("a file name")).expect("plant");
+        }
+        let err = replace_with(&path, b"newer", &state(), n, || {}).expect_err("all taken");
+        assert!(
+            matches!(&err, ReplaceError::Io(e) if e.kind() == io::ErrorKind::AlreadyExists),
+            "{err:?}"
+        );
+        assert_eq!(fs::read(&path).expect("read"), b"new");
+        assert_eq!(fs::read(&victim).expect("read"), b"victim");
+        let left = names(dir.path());
+        assert_eq!(
+            left.iter().filter(|n| n.ends_with(".jetty-tmp")).count(),
+            usize::try_from(TEMP_ATTEMPTS).expect("small"),
+            "only the planted links: {left:?}"
+        );
+    }
+
+    #[test]
     fn a_link_at_the_temp_name_is_never_written_through() {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("hints.json");
@@ -472,12 +524,8 @@ mod tests {
             let n = next_temp_number();
             let tmp = temp_path(&path, n).expect("a file name");
             symlink(&ours, &tmp).expect("plant");
-            let err = replace_with(&path, b"new", &options, n, || {})
-                .expect_err("an exclusive create refuses the link");
-            assert!(
-                matches!(&err, ReplaceError::Io(e) if e.kind() == io::ErrorKind::AlreadyExists),
-                "{err:?}"
-            );
+            replace_with(&path, b"new", &options, n, || {})
+                .expect("the planted name is skipped, not followed");
             assert_eq!(
                 fs::read(&ours).expect("read"),
                 b"ours",
@@ -485,7 +533,8 @@ mod tests {
             );
             assert_eq!(mode_of(&ours), 0o644, "not re-moded through");
             assert!(is_link(&tmp), "the planted link is not ours to remove");
-            assert_eq!(fs::read(&path).expect("read"), b"before");
+            assert_eq!(fs::read(&path).expect("read"), b"new");
+            fs::write(&path, b"before").expect("reset");
             fs::remove_file(&tmp).expect("unplant");
         }
         // The next save takes a fresh name and lands.
