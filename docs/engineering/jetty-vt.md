@@ -551,8 +551,7 @@ criterion bench of all five payloads (ids `feed/{payload}/jetty-vt`), for before
 
 **Measuring a fix.** A fix to `jetty-vt` lands with a criterion baseline comparison, unchanged fingerprints (the fix
 changed speed, not behavior) and a gate re-run on a quiet machine. Bound: neither `vt-diff gate` nor the end-to-end
-`scripts/bench-ab.sh` check through the real server has a recorded run since the switch; the v1 performance plan runs
-both.
+`scripts/bench-ab.sh` check through the real server has a recorded run since the switch (#418).
 
 ## Embedding: jetty-term
 
