@@ -125,21 +125,21 @@ Roadmap: `docs/superpowers/plans/2026-12-09-review-00-roadmap.md`. **Binding:** 
 
 ### Task 0: Pre-flight
 
-- [ ] Predecessors. Plans 04, 05, 07: `git grep -n 'fn still_the_one_read' crates/jetty-agents/src`,
+- [x] Predecessors. Plans 04, 05, 07: `git grep -n 'fn still_the_one_read' crates/jetty-agents/src`,
   `git grep -n 'fn write_settings_with' crates/jetty-config/src/io`, `git grep -n 'pub fn home_dir_from'
   crates/jetty-platform/src` each print a line. Plan 13: `git grep -n 'pub fn client_handshake'
   crates/jetty-protocol/src` and `git grep -n 'Synced' crates/jetty-protocol/src` each print a line. If plan 13's
   names are missing, stop: this plan lands after it.
-- [ ] Read `docs/superpowers/plans/2026-12-10-review-13-wire-boundary.md` and its execution record. Record what it
+- [x] Read `docs/superpowers/plans/2026-12-10-review-13-wire-boundary.md` and its execution record. Record what it
   changed in `crates/jetty-ui/src/conn.rs`, `crates/jetty-ui/src/handoff.rs` and `crates/jetty-tray/src/conn.rs`
   (Task 9 edits the same functions), and where `valid_activation_token` now lives
   (`git grep -n 'pub fn valid_activation_token' crates/jetty-protocol/src`).
-- [ ] The keypad plan: `git grep -n 'WaylandSession' crates/jetty-platform/src | head -1`. A hit means it landed:
+- [x] The keypad plan: `git grep -n 'WaylandSession' crates/jetty-platform/src | head -1`. A hit means it landed:
   read its record, and in Task 7 read "the Wayland session type" for `Activator`. Record a ruling.
-- [ ] The roadmap brief's last bullet (the server's composition shared with the drain bench) is already done by
+- [x] The roadmap brief's last bullet (the server's composition shared with the drain bench) is already done by
   plan 02. Confirm with `git grep -n 'pub fn compose' apps/server/src/lib.rs` and
   `git grep -n 'compose' tools/jetty-drainbench/src`; record it and plan nothing for it.
-- [ ] Re-locate what the tasks name:
+- [x] Re-locate what the tasks name:
 
   | Role | Command |
   |---|---|
@@ -153,18 +153,18 @@ Roadmap: `docs/superpowers/plans/2026-12-09-review-00-roadmap.md`. **Binding:** 
   | The client trust checks | `git grep -n 'peer_is_us' -- crates apps` |
   | Callers of `state_dir` and `config_path` | `git grep -n -E '(state_dir\|config_path)\(\)' -- apps crates tools` (eight at `0d7ac49b`) |
 
-- [ ] Check each issue's claim. #239: `git grep -c 'pub trait' crates/jetty-platform/src` prints nothing (or only
+- [x] Check each issue's claim. #239: `git grep -c 'pub trait' crates/jetty-platform/src` prints nothing (or only
   the keypad plan's `KeyTap`); `cargo tree -p jetty-client-app -e normal | grep -c portable-pty` is above 0. #189:
   the rename list above. #225: both builders exist. #349: `git grep -n 'try_lock' crates/jetty-config/src/io`
   prints a line. #126 bullet 4: `git grep -n 'request_repaint_after(TOKEN_POLL)' crates/jetty-ui/src/app` prints
   two lines (launches, reveals); if so it is done, and Task 12 says so on the issue. #211: read its comments; if
   Task 1's rename is its last open bullet, that commit says `Fixes #211`. A claim that no longer holds is a ruling,
   and its task is dropped.
-- [ ] `rustup target list --installed | grep x86_64-pc-windows-gnu`. If absent, ask the owner (decision 2) before
+- [x] `rustup target list --installed | grep x86_64-pc-windows-gnu`. If absent, ask the owner (decision 2) before
   installing. Record `cargo check -p jetty-platform --target x86_64-pc-windows-gnu 2>&1 | grep -c '^error'`.
-- [ ] Ask the owner whether New Window takes focus today on KWin (focus stealing prevention High) and on GNOME.
+- [x] Ask the owner whether New Window takes focus today on KWin (focus stealing prevention High) and on GNOME.
   If it does on both, drop Task 8 and record it on #219. With no answer, go on: ADR-0021 is the evidence.
-- [ ] Run `scripts/check.sh`; record the counts, and separately the count of
+- [x] Run `scripts/check.sh`; record the counts, and separately the count of
   `cargo test -p jetty-platform --features desktop-settings,wayland-activation`.
 
 ### Task 1: `jetty-platform` regrouped by capability
@@ -198,12 +198,12 @@ Roadmap: `docs/superpowers/plans/2026-12-09-review-00-roadmap.md`. **Binding:** 
     `EINTR`; no test builds one, so the task adds a private seam (the retry takes the poll call as an argument) and
     a scripted call. Adversarial: two interrupts then ready; a `None` timeout stays `None` on every retry;
     interrupts until the deadline end as a timeout after a bounded number of calls, never a spin.
-- [ ] Write the EINTR test; run `cargo test -p jetty-platform an_interrupted_wait`; it fails to compile (no seam).
-- [ ] Move the files, add the seam, rename, fix the call sites. No behaviour edits in moved bodies.
-- [ ] Run the structural grep above and `git grep -n -E 'poll_pty_and_child|PidFd|ready\.pty' -- crates apps tools`
+- [x] Write the EINTR test; run `cargo test -p jetty-platform an_interrupted_wait`; it fails to compile (no seam).
+- [x] Move the files, add the seam, rename, fix the call sites. No behaviour edits in moved bodies.
+- [x] Run the structural grep above and `git grep -n -E 'poll_pty_and_child|PidFd|ready\.pty' -- crates apps tools`
   (expected: no line). Run `cargo test -p jetty-platform --features desktop-settings,wayland-activation`, then
   `-p jetty-pty`, `-p jetty-context`, `-p jetty-server-app`; record counts.
-- [ ] Commit: `refactor(jetty-platform): OS code sits under unix/, one file per capability` (`Refs #239, #306`;
+- [x] Commit: `refactor(jetty-platform): OS code sits under unix/, one file per capability` (`Refs #239, #306`;
   `Refs` or `Fixes #211` as Task 0 found).
 
 ### Task 2: PTY plumbing behind feature `pty`
@@ -221,12 +221,12 @@ Roadmap: `docs/superpowers/plans/2026-12-09-review-00-roadmap.md`. **Binding:** 
     still gives its own error.
   - In `check.test.sh`, `t_an_app_that_links_a_pty_library_fails`: the stand-in `cargo` (`sandbox`, `run`) prints
     `portable-pty` for a `tree` call. Adversarial: the gate passes when `tree` prints other crates.
-- [ ] Write both tests; run `cargo test -p jetty-platform --features pty a_negative_master_fd` (fails: the fd is
+- [x] Write both tests; run `cargo test -p jetty-platform --features pty a_negative_master_fd` (fails: the fd is
   borrowed) and `bash scripts/tests/check.test.sh` (fails: no such gate line).
-- [ ] Make the dependency optional, gate the module, add the gate lines. Run both tests again, the two `cargo tree`
+- [x] Make the dependency optional, gate the module, add the gate lines. Run both tests again, the two `cargo tree`
   commands (expected `0`), and `cargo clippy --locked -p <pkg> -- -D warnings` for each of the two apps. Record
   `cargo tree -p jetty-client-app -e normal | grep -c ' nix v'` before and after (decision 7).
-- [ ] Commit: `refactor(jetty-platform): the PTY plumbing sits behind feature pty` (`Refs #239`).
+- [x] Commit: `refactor(jetty-platform): the PTY plumbing sits behind feature pty` (`Refs #239`).
 
 ### Task 3: `replace_file`, `FileStamp`, the stale sweep and the FIFO refusal
 
@@ -264,11 +264,11 @@ Roadmap: `docs/superpowers/plans/2026-12-09-review-00-roadmap.md`. **Binding:** 
     `crates/jetty-persist/src/atomic.rs` move here with the sweep, adapted to the new name only.
   - `a_fifo_at_a_private_path_is_refused_without_waiting`: run on a thread with a deadline, so a regression fails
     and does not hang. Adversarial: with a reader on the FIFO and without one.
-- [ ] Write the tests; run `cargo test -p jetty-platform replace` and `… a_fifo_at`; they fail (no such function;
+- [x] Write the tests; run `cargo test -p jetty-platform replace` and `… a_fifo_at`; they fail (no such function;
   the FIFO open times out).
-- [ ] Implement. Decisions: the stamp compare uses the link's own metadata; a directory sync that fails after a
+- [x] Implement. Decisions: the stamp compare uses the link's own metadata; a directory sync that fails after a
   good rename returns `Ok` (the file is correct), as `jetty-agents` does today. Run the crate's tests; record counts.
-- [ ] Commit: `feat(jetty-platform): one replace_file, with its guarantees named by the caller` (`Refs #189, #306`).
+- [x] Commit: `feat(jetty-platform): one replace_file, with its guarantees named by the caller` (`Refs #189, #306`).
 
 ### Task 4: The callers outside `jetty-config`
 
@@ -290,9 +290,9 @@ Roadmap: `docs/superpowers/plans/2026-12-09-review-00-roadmap.md`. **Binding:** 
   - New, `the_hints_file_is_private` (`hints.rs`; `round_trip` builds the state). Adversarial: an existing 0644 file.
   - Structural: `git grep -n 'fs::rename' -- crates tools` lists `unix/replace.rs`, the quarantine in
     `jetty-persist/src/atomic.rs`, `jetty-config/src/io/write.rs` (until Task 5) and test code only.
-- [ ] Write the hints test; run `cargo test -p jetty-tray the_hints_file_is_private`; it fails (mode 0644).
-- [ ] Convert the callers one crate at a time, running that crate's tests after each. Run the structural grep.
-- [ ] Commit per crate, for example `refactor(jetty-persist): stores write through replace_file` (`Refs #189`).
+- [x] Write the hints test; run `cargo test -p jetty-tray the_hints_file_is_private`; it fails (mode 0644).
+- [x] Convert the callers one crate at a time, running that crate's tests after each. Run the structural grep.
+- [x] Commit per crate, for example `refactor(jetty-persist): stores write through replace_file` (`Refs #189`).
 
 ### Task 5: The settings writer on `replace_file` and the platform's lock
 
@@ -322,12 +322,12 @@ Roadmap: `docs/superpowers/plans/2026-12-09-review-00-roadmap.md`. **Binding:** 
   - New, `a_save_landing_during_the_temp_write_is_kept`. `write_between` runs its step before the re-read; this
     needs a step after it, so the task extends the seam. Adversarial: the other save has the old text's length.
   - `the_matcher_finds_io_in_every_form` (`layering.rs`) gains `jetty_platform::…` and `use jetty_platform`.
-- [ ] Write the new tests and assertions; run `cargo test -p jetty-config`; they fail (no `Saved`; the lock file
+- [x] Write the new tests and assertions; run `cargo test -p jetty-config`; they fail (no `Saved`; the lock file
   exists; the late save is lost).
-- [ ] Add the dependency (decision 1) and `lock_file`; convert the writer; edit the doc of `write_settings`.
-- [ ] `git grep -n -E 'cfg\(|fs::rename|try_lock' crates/jetty-config/src/io` (expected: test lines only). Run
+- [x] Add the dependency (decision 1) and `lock_file`; convert the writer; edit the doc of `write_settings`.
+- [x] `git grep -n -E 'cfg\(|fs::rename|try_lock' crates/jetty-config/src/io` (expected: test lines only). Run
   `cargo test -p jetty-config`, `-p jetty-ui persist`, `-p jetty-tray-app`; record counts.
-- [ ] Commit: `fix(jetty-config): the settings writer uses the platform's writer and lock` (`Fixes #189`,
+- [x] Commit: `fix(jetty-config): the settings writer uses the platform's writer and lock` (`Fixes #189`,
   `Fixes #349`).
 
 ### Task 6: The `launch` module
@@ -367,11 +367,11 @@ Roadmap: `docs/superpowers/plans/2026-12-09-review-00-roadmap.md`. **Binding:** 
   - The mappings (`WindowTarget` and `Launch` to `LaunchTarget`) each keep one test in their app (the
     `window_command_*` tests and `overview_launch_args`, adapted). The `jetty-ui` test that pins the token cap to
     the protocol's stays.
-- [ ] Write the tests; run `cargo test -p jetty-platform launch` and `-p jetty-client-app every_launch_target`;
+- [x] Write the tests; run `cargo test -p jetty-platform launch` and `-p jetty-client-app every_launch_target`;
   they fail to compile.
-- [ ] Implement; convert both apps (`open_window`, `server_binary`, `client_binary`, `ProcessLauncher`). Run the
+- [x] Implement; convert both apps (`open_window`, `server_binary`, `client_binary`, `ProcessLauncher`). Run the
   structural grep and the tests of `jetty-platform`, `jetty-client-app` and `jetty-tray-app`; record counts.
-- [ ] Commit: `refactor(jetty-platform): one launch module for the client and the tray` (`Fixes #225`).
+- [x] Commit: `refactor(jetty-platform): one launch module for the client and the tray` (`Fixes #225`).
 
 ### Task 7: The `Activator` trait, and Wayland only where it exists
 
@@ -396,10 +396,10 @@ Roadmap: `docs/superpowers/plans/2026-12-09-review-00-roadmap.md`. **Binding:** 
   unchanged. New, in `raise.rs`: `a_scripted_activator_serves_a_reveal`, with a fake `Activator` the task adds
   (tokens on request, a failing `activate`). Adversarial: `activate` fails (the window asks for attention); the
   token arrives after `TOKEN_WAIT` (it is taken and dropped, never used by a later reveal).
-- [ ] Write the test; `cargo test -p jetty-ui a_scripted_activator` fails to compile (no trait).
-- [ ] Add the trait, the factory and the target table; convert `raise.rs`. `git grep -n -E 'Wayland|cfg\('
+- [x] Write the test; `cargo test -p jetty-ui a_scripted_activator` fails to compile (no trait).
+- [x] Add the trait, the factory and the target table; convert `raise.rs`. `git grep -n -E 'Wayland|cfg\('
   crates/jetty-ui/src/app/raise.rs` shows comments only. Run the tests of both crates; record counts.
-- [ ] Commit: `refactor(jetty-platform): raising a window sits behind the Activator trait` (`Refs #126`).
+- [x] Commit: `refactor(jetty-platform): raising a window sits behind the Activator trait` (`Refs #126`).
 
 ### Task 8: New Window's token comes from the window's activator
 
@@ -416,9 +416,9 @@ Roadmap: `docs/superpowers/plans/2026-12-09-review-00-roadmap.md`. **Binding:** 
   `a_launch_and_a_reveal_never_share_a_token`: a reveal starts, a launch is queued, one token arrives.
   Adversarial: the token arrives after the reveal's wait ended (the launch takes it only if it asked after that);
   both time out; the window closes mid-wait (`pending_launches_flush_on_exit` still holds).
-- [ ] Write the test; run `cargo test -p jetty-ui a_launch_and_a_reveal`; it fails (no claim).
-- [ ] Implement; run `cargo test -p jetty-ui windows` and `cargo test -p jetty-ui raise`; record counts.
-- [ ] Commit: `fix(jetty-ui): a new window's activation token comes from the window's activator` (`Refs #219`).
+- [x] Write the test; run `cargo test -p jetty-ui a_launch_and_a_reveal`; it fails (no claim).
+- [x] Implement; run `cargo test -p jetty-ui windows` and `cargo test -p jetty-ui raise`; record counts.
+- [x] Commit: `fix(jetty-ui): a new window's activation token comes from the window's activator` (`Refs #219`).
 
 ### Task 9: A client connects and checks the server in one call
 
@@ -437,9 +437,9 @@ Roadmap: `docs/superpowers/plans/2026-12-09-review-00-roadmap.md`. **Binding:** 
   `conn.rs`'s and `handoff.rs`'s existing connection tests pass unchanged. The two socket tests that sleep 50 ms
   wait on the state the sleep stood for instead; afterwards `git grep -n 'thread::sleep' crates/jetty-platform/src`
   lists no line in the IPC module.
-- [ ] Write the tests (they fail to compile), implement, convert the two sites; run `cargo test -p jetty-platform
+- [x] Write the tests (they fail to compile), implement, convert the two sites; run `cargo test -p jetty-platform
   ipc`, `cargo test -p jetty-ui conn` and `cargo test -p jetty-ui handoff`; record counts.
-- [ ] Commit: `refactor(jetty-ui): the launch handoff and the connection share one trusted connect` (`Fixes #186`).
+- [x] Commit: `refactor(jetty-ui): the launch handoff and the connection share one trusted connect` (`Fixes #186`).
 
 ### Task 10: No home folder is an error
 
@@ -453,9 +453,9 @@ Roadmap: `docs/superpowers/plans/2026-12-09-review-00-roadmap.md`. **Binding:** 
 - **Tests:** `no_home_anywhere_gives_absolute_paths` (`paths.rs`) builds the no-home state through the pure forms;
   it becomes `no_home_anywhere_is_an_error`. Adversarial: a relative `HOME` with an empty passwd home;
   `XDG_STATE_HOME` absolute with no home (still `Ok`); only one of the two XDG variables set.
-- [ ] Change the test; run `cargo test -p jetty-platform no_home_anywhere`; it fails.
-- [ ] Implement; convert the call sites Task 0 listed; run the tests of the platform and the three apps.
-- [ ] Commit: `fix(jetty-platform): no home folder is an error at startup, not a path under /` (`Fixes #295`).
+- [x] Change the test; run `cargo test -p jetty-platform no_home_anywhere`; it fails.
+- [x] Implement; convert the call sites Task 0 listed; run the tests of the platform and the three apps.
+- [x] Commit: `fix(jetty-platform): no home folder is an error at startup, not a path under /` (`Fixes #295`).
 
 ### Task 11: The Windows check, the standards sentence and the ADR
 
@@ -471,30 +471,30 @@ Roadmap: `docs/superpowers/plans/2026-12-09-review-00-roadmap.md`. **Binding:** 
 - **Tests:** In `check.test.sh`, `t_a_windows_build_break_fails_the_gate` (`sandbox` with `CARGO_FAILS=--target`).
   Show the real check failing once: add `use std::os::unix::fs::MetadataExt;` to `launch.rs`, run the check, see
   the error, remove the line; record that in the ledger.
-- [ ] Write the script test; `bash scripts/tests/check.test.sh` fails. Add the gate line and the target; it passes.
-- [ ] Fix what the Windows check still reports in `jetty-platform`. Edit the two standards lines; write the ADR.
-- [ ] Commit: `build(scripts): the gate checks jetty-platform for Windows` (`Refs #239`).
+- [x] Write the script test; `bash scripts/tests/check.test.sh` fails. Add the gate line and the target; it passes.
+- [x] Fix what the Windows check still reports in `jetty-platform`. Edit the two standards lines; write the ADR.
+- [x] Commit: `build(scripts): the gate checks jetty-platform for Windows` (`Refs #239`).
 
 ### Task 12: Closing
 
-- [ ] Rebase onto `main` first: `git config rerere.enabled` prints `false` or nothing; `git tag
+- [x] Rebase onto `main` first: `git config rerere.enabled` prints `false` or nothing; `git tag
   backup/platform-seam-pre-rebase`; `git rebase main`. Re-read every file both sides changed, above all
   `crates/jetty-pty/src/io.rs` (plan 15), `crates/jetty-ui/src/app/raise.rs` and the activation file (the keypad
   plan), `apps/*/src/main.rs` and `scripts/check.sh`.
-- [ ] Run `scripts/check.sh`; record the counts. Then the roadmap's "Done when", recording both outputs:
+- [x] Run `scripts/check.sh`; record the counts. Then the roadmap's "Done when", recording both outputs:
   `cargo tree -p jetty-client-app -e normal | grep -c portable-pty` prints 0 (and for `jetty-tray-app`);
   `git grep -n 'fs::rename' crates` lists only `unix/replace.rs`, the quarantine in `jetty-persist/src/atomic.rs`,
   and test code (the roadmap's wording did not except tests: a ruling).
-- [ ] Hand the owner the check for decision 9, to run on KWin (focus stealing prevention High) and on GNOME before
+- [x] Hand the owner the check for decision 9, to run on KWin (focus stealing prevention High) and on GNOME before
   landing: with another application's window on top, use New Window, Move Tab to New Window and a tab dragged
   outside from a Jetty window; each new window must open focused and on top. Record the result on #219, or
   NOT MEASURED.
-- [ ] This branch closes #189, #225, #349, #295, #186 (and #211 if Task 0 found its last bullet here).
-- [ ] File follow-ups: the `main.rs` files are not thin (#225's note, with the three line counts); a macOS
+- [x] This branch closes #189, #225, #349, #295, #186 (and #211 if Task 0 found its last bullet here).
+- [x] File follow-ups: the `main.rs` files are not thin (#225's note, with the three line counts); a macOS
   `cargo check` line for #22; anything the ledger deferred.
-- [ ] Comment on the shared issues: #239 (the `jetty-pty` half is plan 15's), #126 (bullets 2 and 3 left; bullet 4
+- [x] Comment on the shared issues: #239 (the `jetty-pty` half is plan 15's), #126 (bullets 2 and 3 left; bullet 4
   as Task 0 found it), #219 (plans 17 and 19), #306 (the bullets listed under Out of scope), #21 (what a Windows
   port must supply, and any crate left out of the check). Tell plan 12 that `jetty-config` now depends on
   `jetty-platform` (§1.1's caption calls it a leaf).
-- [ ] Report the ledger. Do not land. After the owner lands, close each issue by hand:
+- [x] Report the ledger. Do not land. After the owner lands, close each issue by hand:
   `gh issue close <n> --comment "landed in <sha>"`.

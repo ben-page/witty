@@ -109,12 +109,12 @@ wins where this plan is silent. Roadmap: `docs/superpowers/plans/2026-12-09-revi
 
 ### Task 0: Pre-flight
 
-- [ ] Create the worktree. Confirm the predecessors landed: `git merge-base --is-ancestor <sha> main` for plan 03
+- [x] Create the worktree. Confirm the predecessors landed: `git merge-base --is-ancestor <sha> main` for plan 03
   (`b89a8abe`), plan 08 (`7dbcdec`) and plan 11 (`64ba698`); stop if one fails. Confirm no plan of 14 to 18 has
   landed: `git grep -n 'fn replace_file\|fn for_tests\|struct WindowFacts\|fn client_handshake' -- crates apps` is empty.
-- [ ] Read the plan files of 03, 07, 08, 09, 10 and 11 (`git grep -n -i 'plan 13' -- docs/superpowers/plans`) and
+- [x] Read the plan files of 03, 07, 08, 09, 10 and 11 (`git grep -n -i 'plan 13' -- docs/superpowers/plans`) and
   their hand-over comments on #203, #196, #216, #229, #240 and #250. Record anything already done.
-- [ ] Re-locate what the tasks name, and record each result:
+- [x] Re-locate what the tasks name, and record each result:
   - `grep -n 'PROTO_VERSION: u32' crates/jetty-protocol/src/lib.rs` (expect 18); `wc -l crates/jetty-protocol/src/*.rs`;
     `git grep -c non_exhaustive -- crates/jetty-protocol/src` (expect 67 in six files).
   - `git grep -n '_ =>' -- crates/jetty-protocol/src crates/jetty-term/src/wire.rs` (expect 4 and 10).
@@ -122,7 +122,7 @@ wins where this plan is silent. Roadmap: `docs/superpowers/plans/2026-12-09-revi
   - Conversions outside protocol: `git grep -n 'fn [a-z_]*_view\b\|fn session_views\|fn launch_of\|ConsentChoiceCore' -- crates`.
   - Cuts and checks: `git grep -n 'fn wire_name\|fn wire_path\|validate_client_msg\|validate_server_msg' -- crates apps tools`.
   - Handshakes: `git grep -n 'ClientMsg::Hello {' -- crates apps tools`. Typing: `git grep -n 'fn type_str' -- crates`.
-- [ ] Findings the tasks depend on (write the answer in the ledger):
+- [x] Findings the tasks depend on (write the answer in the ledger):
   - What `clippy::wildcard_enum_match_arm` flags: run it as a finder over the workspace, not in the gate. Keep the
     list of arms whose scrutinee is a `jetty_protocol` type, per crate. Does it flag a binding catch-all (`other =>`)?
   - What postcard keeps of a serde custom error, and whether an unknown variant index arrives as the same error
@@ -133,11 +133,11 @@ wins where this plan is silent. Roadmap: `docs/superpowers/plans/2026-12-09-revi
     closing task files an issue; this plan does not add the bound.
   - Which pushes the router sends from a timer rather than from the turn that handled a message (`router.rs`,
     `fn turn`). Task 12's doc names them.
-- [ ] Check each issue's claim still holds; where it does not, record a ruling and drop that part.
+- [x] Check each issue's claim still holds; where it does not, record a ruling and drop that part.
   #198: the wildcard list above. #199: `check_terminal_view` in `caps.rs` checks only `agent.adapter`; `ClosedSessions`
   has no count check. #200: the conversion grep. #125: `check_token` accepts `Some("")`. #123: no cut in
   `overview_view.rs`. #285: `intro` in `crates/jetty-ui/src/consent.rs`.
-- [ ] `scripts/check.sh`: record "Passed: N, Failed: 0".
+- [x] `scripts/check.sh`: record "Passed: N, Failed: 0".
 
 ### Task 1: One sample set per wire enum
 
@@ -155,10 +155,10 @@ rule (new variants only; nothing is appended to a message).
 nested wire enum). State: the lists in `messages.rs`'s tests. Adversarial: a variant without a payload; an enum
 nested two levels down (`AttachTo::Handoff`); two variants swapped in a scratch edit fail the pin (show it once).
 
-- [ ] Write both tests against an incomplete sample set; run `cargo test -p jetty-protocol --test roundtrip` and
+- [x] Write both tests against an incomplete sample set; run `cargo test -p jetty-protocol --test roundtrip` and
   see the missing variant named.
-- [ ] Complete the samples; delete the hand-kept lists. Run `cargo test -p jetty-protocol` (golden tests unchanged).
-- [ ] Commit: `test(jetty-protocol): one sample per wire variant; round trip and index pins (Refs #203, #125)`.
+- [x] Complete the samples; delete the hand-kept lists. Run `cargo test -p jetty-protocol` (golden tests unchanged).
+- [x] Commit: `test(jetty-protocol): one sample per wire variant; round trip and index pins (Refs #203, #125)`.
 
 ### Task 2: Cut `messages.rs` and `caps.rs`; private modules
 
@@ -175,8 +175,8 @@ history. No file under `src/` is over about 500 lines except `messages/client.rs
 prints nothing; `git grep -n -i 'appended in' crates/jetty-protocol/src` prints nothing;
 `git grep -n -E 'jetty_protocol::(messages|caps|framing|keys|positions|row|search|version)::'` prints nothing.
 
-- [ ] Move, build, run `cargo test -p jetty-protocol` and `cargo build --workspace --all-targets`.
-- [ ] Commit: `refactor(jetty-protocol): messages and caps split by kind; modules private (Refs #203)`.
+- [x] Move, build, run `cargo test -p jetty-protocol` and `cargo build --workspace --all-targets`.
+- [x] Commit: `refactor(jetty-protocol): messages and caps split by kind; modules private (Refs #203)`.
 
 ### Task 3: Exhaustive wire enums (D1)
 
@@ -206,11 +206,11 @@ classifiers Task 0 listed (at `0d7ac49b`: `jetty-server/src/router/{commands,pan
 record the E0004 lines (the router, the classifiers) and the ones from `cargo check -p jetty-protocol` (the
 validator, the samples), then `git restore` the file.
 
-- [ ] Remove the attributes and the module doc's advice; fix what breaks; rewrite `external_construction.rs` as a
+- [x] Remove the attributes and the module doc's advice; fix what breaks; rewrite `external_construction.rs` as a
   test that another crate builds each wire struct with a literal.
-- [ ] Remove catch-alls dispatcher by dispatcher, building after each. Add the lint attributes. Edit the standards
+- [x] Remove catch-alls dispatcher by dispatcher, building after each. Add the lint attributes. Edit the standards
   line in the same commit. Run `cargo test --workspace`; record counts. Do the scratch-variant check; record it.
-- [ ] Commit: `refactor(jetty-protocol)!: wire types are exhaustive; no catch-all over a wire enum (Refs #198, #250)`.
+- [x] Commit: `refactor(jetty-protocol)!: wire types are exhaustive; no catch-all over a wire enum (Refs #198, #250)`.
 
 ### Task 4: View structs are built with every field named
 
@@ -226,7 +226,7 @@ validator, the samples), then `git restore` the file.
 **Tests:** existing tests pass unchanged (a pure rewrite). Show the property once: a scratch field on `TabView`
 fails `cargo check -p jetty-server` at `tab_view`; restore.
 
-- [ ] Rewrite crate by crate; build and test each. Commit:
+- [x] Rewrite crate by crate; build and test each. Commit:
   `refactor(jetty-server,jetty-term,jetty-ui,jetty-tray): wire structs built with every field named (Fixes #198)`.
 
 ### Task 5: `jetty_protocol::convert`
@@ -255,9 +255,9 @@ enum pair. Adversarial: a core enum with a payload (`Branch::Detached`); `Worksp
 `impl TryFrom<Wire> for Core` when the wire value can be refused (`LayoutView` keeps `LayoutError`). A conversion
 that can drop its value is a named function returning `Option` (`convert::context_view`). Its doc lists every pair.
 
-- [ ] Write `every_core_enum_round_trips`; see it fail to compile for a pair not yet moved. Move pair by pair,
+- [x] Write `every_core_enum_round_trips`; see it fail to compile for a pair not yet moved. Move pair by pair,
   building after each. Run `cargo test -p jetty-protocol -p jetty-server`.
-- [ ] Commit: `refactor(jetty-protocol,jetty-server): core and wire convert in one module (Fixes #200)`.
+- [x] Commit: `refactor(jetty-protocol,jetty-server): core and wire convert in one module (Fixes #200)`.
 
 ### Task 6: Each shared cap is defined once
 
@@ -278,7 +278,7 @@ that can drop its value is a named function returning `Option` (`convert::contex
 
 **Tests:** existing cap tests pass; `the_token_cap_is_the_protocols` (`jetty-ui/src/app/raise.rs`) also covers config's agent cap.
 
-- [ ] Grow the pin test; see it fail with one copy changed. Move the constants; run `cargo test --workspace`.
+- [x] Grow the pin test; see it fail with one copy changed. Move the constants; run `cargo test --workspace`.
   Commit: `refactor(jetty-core,jetty-protocol): each shared cap has one definition (Refs #199, #229, #125)`.
 
 ### Task 7: Capped types for what the server builds
@@ -311,9 +311,9 @@ over-long folder; a model one terminal over `MAX_OVERVIEW_TERMINALS`.
 `WireText<const MAX: usize>` and `WireVec<T, const MAX: usize>` (`cut(..) -> Self`,
 `try_new(..) -> Result<Self, CapError>`). All deref to `str` or `[T]`, re-exported at the crate root.
 
-- [ ] Write the `capped` tests; see them fail. Implement the types. Write `every_built_view_decodes`; see it fail
+- [x] Write the `capped` tests; see them fail. Implement the types. Write `every_built_view_decodes`; see it fail
   for a text the server does not cut today (if every one is cut, remove one cut to see it fail). Change the fields.
-- [ ] Run `cargo test --workspace`; golden bytes unchanged. Commit:
+- [x] Run `cargo test --workspace`; golden bytes unchanged. Commit:
   `feat(jetty-protocol,jetty-server)!: server-built text and lists cannot exceed their caps (Refs #199, #123)`.
 
 ### Task 8: Capped types for what a client sends; frame caps
@@ -346,9 +346,9 @@ over-cap `Hello` (dropped, no `Notice`).
 **Interfaces:** `FrameReader::with_limit(inner: R, limit: usize) -> Self`, `FrameReader::set_limit(&mut self, usize)`;
 `MAX_HANDSHAKE_FRAME`, `MAX_CLIENT_FRAME`; `cap_refusal(&io::Error) -> Option<&CapError>`. `read_msg` is unchanged.
 
-- [ ] Write the tests; see each fail. Implement. If Task 0 found the `CapError` cannot leave the decode, record a
+- [x] Write the tests; see each fail. Implement. If Task 0 found the `CapError` cannot leave the decode, record a
   ruling: the `Notice` then names no field.
-- [ ] Run `cargo test --workspace`; golden bytes unchanged. Commit:
+- [x] Run `cargo test --workspace`; golden bytes unchanged. Commit:
   `feat(jetty-protocol,jetty-server)!: client payloads are capped by type; frame caps per direction (Fixes #199, #125)`.
 
 ### Task 9: One client handshake
@@ -378,8 +378,8 @@ pub fn client_handshake<S, R>(send: S, recv: R, hello: ClientHello, supported: &
 where S: FnMut(&ClientMsg) -> io::Result<()>, R: FnMut() -> io::Result<Option<ServerMsg>>; // Ok(None): the peer closed
 ```
 
-- [ ] Write the tests; see them fail. Implement; move both callers. Run `cargo test -p jetty-protocol -p jetty-ui -p jetty-tray`.
-- [ ] Commit: `refactor(jetty-protocol,jetty-ui,jetty-tray): one client handshake (Refs #196)`.
+- [x] Write the tests; see them fail. Implement; move both callers. Run `cargo test -p jetty-protocol -p jetty-ui -p jetty-tray`.
+- [x] Commit: `refactor(jetty-protocol,jetty-ui,jetty-tray): one client handshake (Refs #196)`.
 
 ### Task 10: Protocol 19: members with no production sender go
 
@@ -398,9 +398,9 @@ send) and select through `SelectRange`. `TermUpdate.display_offset` is `viewport
 `tests/queries.rs` to `tests/common/mod.rs`. `select_text_abs_answers_empty` is deleted with its message. The index
 pin of Task 1 and the golden bytes change here.
 
-- [ ] Delete the members; fix what breaks; move the pinned bytes; rename `proto_version_is_18`. Commit:
+- [x] Delete the members; fix what breaks; move the pinned bytes; rename `proto_version_is_18`. Commit:
   `feat(jetty-protocol)!: protocol 19 drops Input, SelectText, SelectTextAbs, epoch and scrolled (Refs #203)`.
-- [ ] Rename `display_offset` (no byte moves). Commit: `refactor: display_offset is viewport_offset (Refs #240)`.
+- [x] Rename `display_offset` (no byte moves). Commit: `refactor: display_offset is viewport_offset (Refs #240)`.
 
 ### Task 11: Protocol 19: `SelectTab` and `MoveTab` carry a `TabId`
 
@@ -417,7 +417,7 @@ Adversarial: an id that never existed; `to` past the end.
 
 **Interfaces:** `ClientMsg::SelectTab { tab: TabId }`, `ClientMsg::MoveTab { tab: TabId, to: u32 }`.
 
-- [ ] Write the tests; see them fail to compile. Implement. Commit:
+- [x] Write the tests; see them fail to compile. Implement. Commit:
   `feat(jetty-protocol,jetty-server,jetty-ui)!: SelectTab and MoveTab name the tab by id (Refs #216)`.
 
 ### Task 12: Protocol 19: `Sync` and `Synced`
@@ -446,9 +446,9 @@ another window is queued there, not yet read. `Sync` counts against the queue bu
 **Interfaces:** `ClientMsg::Sync { id: u64 }`, `ServerMsg::Synced { id: u64 }`, each the last variant of its enum.
 The tests here send and read them directly; `tests/common/mod.rs` is left to plan 15.
 
-- [ ] Add the two variants and see `cargo check -p jetty-server` fail on the router's match (the roadmap's check, a
+- [x] Add the two variants and see `cargo check -p jetty-server` fail on the router's match (the roadmap's check, a
   second time). Write the tests; see them fail.
-- [ ] Implement. Run `cargo test -p jetty-protocol -p jetty-server`; record counts. Commit:
+- [x] Implement. Run `cargo test -p jetty-protocol -p jetty-server`; record counts. Commit:
   `feat(jetty-protocol,jetty-server): Sync and Synced, a barrier for tests and tools`.
 
 ### Task 13: Protocol 19: the Overview says it was cut
@@ -461,7 +461,7 @@ The tests here send and read them directly; `tests/common/mod.rs` is left to pla
 **Requirement:** `OverviewView.truncated: bool`, last field, true when Task 7's cut dropped anything.
 **Tests:** extend `an_overview_over_the_cap_is_cut` (false at the cap, true one over); `overview_messages_are_pinned` moves.
 
-- [ ] Extend the test; see it fail. Implement. Commit:
+- [x] Extend the test; see it fail. Implement. Commit:
   `feat(jetty-protocol,jetty-server): an Overview cut at its cap says so (Fixes #123)`.
 
 ### Task 14: Protocol 19: the adapter supplies the consent sentence
@@ -479,21 +479,21 @@ byte for byte what it is today. The conformance suite requires a non-empty summa
 **Tests:** `consent.rs`'s existing `intro` test keeps its expected string; new `the_intro_is_the_adapters_sentence`
 with a second adapter's wording. Adversarial: a summary over its cap; an empty one.
 
-- [ ] Write the tests; see them fail (`cargo test -p jetty-ui the_intro_is`). Implement. Commit:
+- [x] Write the tests; see them fail (`cargo test -p jetty-ui the_intro_is`). Implement. Commit:
   `feat(jetty-core,jetty-agents,jetty-protocol,jetty-ui): the adapter words its consent question (Fixes #285)`.
 
 ### Task 15: Closing
 
-- [ ] Tag a backup (`git tag -f pre-rebase-wire-boundary HEAD`), then `git -c rerere.enabled=false rebase main`.
+- [x] Tag a backup (`git tag -f pre-rebase-wire-boundary HEAD`), then `git -c rerere.enabled=false rebase main`.
   Re-read every file both sides changed. Rebuild. **From this rebase until the owner lands, no other roadmap branch
   is rebased or landed; say so in the report.** Then `scripts/check.sh`: record "Passed: N, Failed: 0".
-- [ ] Record the output of the roadmap's checks: `git grep -n '_ =>' crates/jetty-protocol/src crates/jetty-term/src/wire.rs`
+- [x] Record the output of the roadmap's checks: `git grep -n '_ =>' crates/jetty-protocol/src crates/jetty-term/src/wire.rs`
   (each remaining line annotated with the type it matches on; none a wire enum); the E0004 lines from Task 3; the
   structural greps of Tasks 2, 3, 6 and 9; `grep -n 'PROTO_VERSION: u32'` (19).
-- [ ] File follow-up issues: the UI's line for a cut Overview; a bound on one workspace's terminals if Task 0
+- [x] File follow-up issues: the UI's line for a cut Overview; a bound on one workspace's terminals if Task 0
   found none; anything the ledger deferred.
-- [ ] Comment on the shared issues: #203 (left: the perf bullet for plan 19, the standards notes for plan 12);
+- [x] Comment on the shared issues: #203 (left: the perf bullet for plan 19, the standards notes for plan 12);
   #196 (left: the sleep census for plans 15 and 17, docs for plan 12); #229 (the split-ratio bullet is done); #240
   and #250, both closed (their wire bullets are done); #294 (no wire change is left); #215 (tab indexes in `Command`).
-- [ ] Report the ledger. Do not land. After the owner lands, close #198, #199, #200, #125, #123 and #285 by hand:
+- [x] Report the ledger. Do not land. After the owner lands, close #198, #199, #200, #125, #123 and #285 by hand:
   `gh issue close <n> --comment "landed in <sha>"`.
