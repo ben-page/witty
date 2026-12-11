@@ -123,6 +123,10 @@ fn cancel_and_escape_send_nothing() {
     app.paste_to(term(1), "a\nb", PasteKind::Plain);
     click_button(&mut app, "Cancel");
     assert!(!app.dialog.is_open(), "Cancel");
+    assert_eq!(
+        app.recorded.unanswered_closes, 1,
+        "Cancel: closed unanswered"
+    );
     assert_eq!(app.take_sent(), [], "Cancel");
 
     let mut app = self::app();
@@ -130,6 +134,10 @@ fn cancel_and_escape_send_nothing() {
     app.show_dialog(AREA, 3, Vec::new());
     app.show_dialog(AREA, 1, press(Key::Escape));
     assert!(!app.dialog.is_open(), "Escape");
+    assert_eq!(
+        app.recorded.unanswered_closes, 1,
+        "Escape: closed unanswered"
+    );
     assert_eq!(app.take_sent(), [], "Escape");
 }
 
@@ -232,7 +240,6 @@ fn paste_raw_command_requests_the_clipboard_and_pastes_raw() {
     let mut app = app();
     app.run(Command::PasteRaw(term(1)));
     assert_eq!(app.pending_paste, Some((term(1), PasteKind::Raw)));
-    app.feed(vec![Event::Paste("\x1b".into())]);
     app.key_frame(vec![Event::Paste("\x1b".into())]);
     assert_eq!(app.pending_paste, None);
     assert_eq!(app.take_sent(), []);
