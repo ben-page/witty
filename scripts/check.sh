@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Pre-commit gate: fmt, script tests, clippy (the workspace, then each shipped app alone), tests, cargo-deny. Runs from
-# the repo root. Every cargo command that resolves dependencies runs `--locked`, so a stale Cargo.lock fails here.
+# Pre-commit gate: fmt, script tests, clippy (the workspace, then each shipped app alone), a Windows check, tests,
+# cargo-deny. Runs from the repo root. Every cargo command that resolves dependencies runs `--locked`, so a stale
+# Cargo.lock fails here.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # shellcheck source=scripts/install.sh
@@ -24,5 +25,9 @@ while read -r name pkg; do
   fi
 done < <(apps)
 [ "$linked" -eq 0 ] || exit 1
+# A Windows build of `jetty-platform` and the pure crates (ADR-0038): Unix code stays in `jetty-platform`'s `src/unix/`
+# and its desktop modules, so a Unix-only call in a shared file fails here, not at the start of a port.
+cargo check --locked --target x86_64-pc-windows-gnu -p jetty-platform -p jetty-core -p jetty-protocol -p jetty-vt \
+  -p jetty-term -p jetty-dbus
 cargo test --locked --workspace
 cargo deny --locked check

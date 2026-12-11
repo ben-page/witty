@@ -38,7 +38,7 @@ t_every_cargo_call_is_locked() {
 t_each_app_is_checked_alone() {
   sandbox b; out="$(run)"; rc=$?
   per_app="$(grep -c -e '^clippy .*-p jetty-' "$D/cargo.log")"
-  multi="$(grep -c -e '-p .* -p ' "$D/cargo.log")"
+  multi="$(grep -c -e '^clippy .*-p .* -p ' "$D/cargo.log")"
   one_each=1
   for pkg in jetty-client-app jetty-server-app jetty-tray-app; do
     [ "$(grep -c -e "^clippy --locked -p $pkg -- -D warnings$" "$D/cargo.log")" -eq 1 ] || one_each=0
@@ -79,6 +79,13 @@ t_the_tray_app_may_not_link_a_pty_library_either() {
 t_apps_whose_tree_names_other_crates_pass() {
   sandbox h; out="$(CARGO_TREE_OUT=$'jetty-client-app v0.1.0\n└── rustix v1.0.0' run)"; rc=$?
   [ $rc -eq 0 ] && grep -q -e '^tree --locked -p jetty-client-app' "$D/cargo.log" \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
+}
+
+t_a_windows_build_break_fails_the_gate() {
+  sandbox i; out="$(CARGO_FAILS=--target run)"; rc=$?
+  [ $rc -ne 0 ] && grep -q -e '^check --locked --target x86_64-pc-windows-gnu -p jetty-platform' "$D/cargo.log" \
+    && ! grep -q -e '^test' "$D/cargo.log" && ! grep -q -e 'deny' "$D/cargo.log" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
 }
 
