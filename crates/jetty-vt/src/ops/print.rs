@@ -121,7 +121,7 @@ fn write_ascii(screen: &mut Screen, run: &[u8], opts: PrintOpts) {
 }
 
 /// Attaches the zero-width `c` to the cell before the cursor: the cursor's own cell while a wrap is pending, the
-/// head of a wide character when that cell is its spacer. At column 0 it is dropped.
+/// head of a wide character when that cell is its spacer. At column 0 and on a leading spacer it is dropped.
 fn attach_zero_width(screen: &mut Screen, c: char) {
     let Some((row, col)) = mark_target(screen) else {
         return;
@@ -129,6 +129,8 @@ fn attach_zero_width(screen: &mut Screen, c: char) {
     screen.grid.row_mut(row).push_zero_width(col, c);
 }
 
+/// The cell a zero-width character attaches to; `None` where no character precedes it: column 0, or a leading
+/// spacer under a pending wrap (a scroll can put one there), which holds no character.
 fn mark_target(screen: &Screen) -> Option<(u16, usize)> {
     let cursor = screen.cursor;
     let row = cursor.row();
@@ -140,6 +142,7 @@ fn mark_target(screen: &Screen) -> Option<(u16, usize)> {
     let cells = screen.grid.rows()[usize::from(row)].cells();
     match cells[col].kind() {
         CellKind::Spacer => col.checked_sub(1).map(|head| (row, head)),
+        CellKind::LeadingSpacer => None,
         _ => Some((row, col)),
     }
 }

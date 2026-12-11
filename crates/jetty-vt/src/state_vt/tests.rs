@@ -94,6 +94,16 @@ fn a_leading_spacer_made_by_a_resize_round_trips() {
 }
 
 #[test]
+fn a_mark_after_a_scroll_under_a_pending_wrap_round_trips() {
+    // `SU` keeps the pending wrap of `xyz` while its cell becomes the leading spacer of `ab中`; the mark that follows
+    // has no character to attach to (#376).
+    assert_round_trips(
+        &Config::new(Size::new(3, 3)),
+        "\x1b[2;1Hab中\x1b[1;1Hxyz\x1b[S\u{fe0f}".as_bytes(),
+    );
+}
+
+#[test]
 fn combining_marks_round_trip() {
     let config = small();
     assert_round_trips(&config, "e\u{301}".as_bytes());

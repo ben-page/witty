@@ -162,6 +162,21 @@ fn zero_width_at_column_zero_is_dropped() {
 }
 
 #[test]
+fn zero_width_on_a_leading_spacer_is_dropped() {
+    // `xyz` leaves a wrap pending on row 0's last column; `SU` keeps it while that cell becomes the leading spacer
+    // of `ab中`, so the mark's target is a cell that holds no character.
+    let mut terminal = crate::Terminal::new(crate::Config::new(Size::new(3, 3)));
+    terminal.feed(
+        "\x1b[2;1Hab中\x1b[1;1Hxyz\x1b[S\u{fe0f}".as_bytes(),
+        std::time::Instant::now(),
+        &mut crate::event::Discard,
+    );
+    let row = &terminal.grid().rows()[0];
+    assert_eq!(row.cells()[2].kind(), CellKind::LeadingSpacer);
+    assert_eq!(row.zero_width(2), "");
+}
+
+#[test]
 fn zero_width_marks_are_capped_per_cell() {
     let mut screen = screen(5, 1);
     print_str(&mut screen, "a", AW);
