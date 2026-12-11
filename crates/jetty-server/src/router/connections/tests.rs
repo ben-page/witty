@@ -1,8 +1,8 @@
-//! Review focus 1 to 3 of the `Connections` cut: an overflow in the middle of
-//! a turn, an empty window that takes a workspace, and the derived sets.
+//! Review focus 2 and 3 of the `Connections` cut: an empty window that takes
+//! a workspace, and the derived sets. Focus 1 is in `overflow_tests`.
 
-use jetty_core::{TabId, TerminalId, WindowId, WorkspaceId};
-use jetty_protocol::{AttachTo, ClientMsg, ClientPrefs, ServerMsg, WindowModeView};
+use jetty_core::{TerminalId, WindowId, WorkspaceId};
+use jetty_protocol::{AttachTo, ClientMsg, ClientPrefs, WindowModeView};
 
 use super::connection::{shown_set, streamed_set};
 use crate::ServerConfig;
@@ -14,27 +14,27 @@ type Sets = (Vec<TerminalId>, Vec<TerminalId>, Option<TerminalId>);
 /// What a window shows, its preview, and whether its Overview is open.
 type Inputs = (Vec<TerminalId>, Option<TerminalId>, bool);
 
-fn w(n: u64) -> WindowId {
+pub(super) fn w(n: u64) -> WindowId {
     WindowId::from(n)
 }
 
-fn ms(d: std::time::Duration) -> u64 {
+pub(super) fn ms(d: std::time::Duration) -> u64 {
     u64::try_from(d.as_millis()).expect("an interval in range")
 }
 
 /// Whether the router has a connection `n`, of any kind, marked overflowed
 /// or not.
-fn connected(h: &RouterHarness, n: u64) -> bool {
+pub(super) fn connected(h: &RouterHarness, n: u64) -> bool {
     h.r.connections.any(w(n)).is_some()
 }
 
 /// The workspace window `n` shows.
-fn workspace_of(h: &RouterHarness, n: u64) -> WorkspaceId {
+pub(super) fn workspace_of(h: &RouterHarness, n: u64) -> WorkspaceId {
     h.r.connections.workspace_of(w(n)).expect("a window")
 }
 
 /// The terminals of window `n`'s workspace.
-fn terms_of(h: &RouterHarness, n: u64) -> Vec<TerminalId> {
+pub(super) fn terms_of(h: &RouterHarness, n: u64) -> Vec<TerminalId> {
     h.r.connections.terms_of(w(n))
 }
 
@@ -73,115 +73,6 @@ fn kept(
         c.focus.at,
         c.subscribed(),
     )
-}
-
-/// Review focus 1. Window 1 (focused last, the source of a pending tab drop)
-/// and the tray overflow in the middle of a turn. Every later lookup in that
-/// turn skips them at once; the model still shows window 1's workspace until
-/// the turn's one detach point, which comes after the message and before the
-/// timers: the drop is cancelled there, before its deadline would move the tab
-/// out to a window that is gone. Each connection is cut once, and window 1's
-/// workspace survives, detached, with both its tabs.
-#[test]
-fn an_overflow_mid_turn_hides_the_window_at_once_and_detaches_it_once() {
-    let mut cfg = ServerConfig::for_tests();
-    cfg.queue_budget.msgs = 32;
-    let claim = ms(cfg.intervals.drop_claim);
-    let mut h = RouterHarness::new(cfg);
-    h.attach(1, AttachTo::Default);
-    h.attach(2, AttachTo::Default);
-    h.attach(3, AttachTo::Tray);
-    let ws1 = workspace_of(&h, 1);
-    h.from(
-        1,
-        ClientMsg::NewTab { cwd_from: None },
-        RouterHarness::at(0),
-    );
-    let tab: TabId = h.r.model.workspace(ws1).expect("workspace 1").tabs[1].id;
-    h.from(
-        2,
-        ClientMsg::WindowFocused { focused: true },
-        RouterHarness::at(0),
-    );
-    h.from(
-        1,
-        ClientMsg::WindowFocused { focused: true },
-        RouterHarness::at(0),
-    );
-    h.from(
-        1,
-        ClientMsg::DropTabOutside { tab: tab.into() },
-        RouterHarness::at(0),
-    );
-    assert_eq!(
-        h.r.connections.last_focused_window(),
-        Some(w(1)),
-        "window 1 focused last"
-    );
-    for n in 1..=3 {
-        let _ = h.sent(n);
-    }
-
-    // In the middle of a turn: twice the budget, to window 1 and the tray (a
-    // queue refuses once it is over its budget).
-    for _ in 0..64 {
-        h.r.connections.send(w(1), ServerMsg::notice("filler"));
-        h.r.connections.send(w(3), ServerMsg::notice("filler"));
-    }
-
-    assert_eq!(
-        h.r.connections.last_focused_window(),
-        Some(w(2)),
-        "window 1 still focused last"
-    );
-    assert!(!h.r.connections.is_tray(w(3)), "the tray is still the tray");
-    assert_eq!(
-        h.r.connections.delivery_mode(w(1)),
-        None,
-        "window 1 still takes deliveries"
-    );
-    assert_eq!(
-        h.r.connections.delivery_mode(w(3)),
-        None,
-        "the tray still takes deliveries"
-    );
-    h.r.claim_dropped_tab(w(2), tab, None);
-    assert_eq!(
-        h.r.model.workspace_of_tab(tab),
-        Some(ws1),
-        "the tab was claimed"
-    );
-    assert_eq!(
-        h.r.model.workspace(ws1).and_then(|wk| wk.shown_in),
-        Some(w(1)),
-        "the model's detach ran before the turn's detach point"
-    );
-    assert_eq!(
-        (h.cuts(1), h.cuts(3)),
-        (0, 0),
-        "cut before the detach point"
-    );
-
-    // The turn's detach point, in a turn at the drop's deadline.
-    h.tick(RouterHarness::at(claim));
-
-    assert!(!connected(&h, 1), "window 1 is still connected");
-    assert!(!connected(&h, 3), "the tray is still connected");
-    let wk =
-        h.r.model
-            .workspace(ws1)
-            .expect("window 1's workspace survives");
-    assert_eq!(wk.shown_in, None, "window 1's workspace is still shown");
-    assert_eq!(wk.tabs.len(), 2, "the dropped tab left its workspace");
-    assert!(h.r.pending_drop.is_none(), "the drop is still pending");
-    assert_eq!(h.r.connections.last_focused_window(), Some(w(2)));
-
-    h.tick(RouterHarness::at(claim * 2));
-    assert_eq!(
-        (h.cuts(1), h.cuts(2), h.cuts(3)),
-        (1, 0, 1),
-        "cuts of windows 1, 2 and the tray"
-    );
 }
 
 /// Review focus 2. An empty window that chooses a workspace keeps its prefs,

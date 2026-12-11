@@ -11,7 +11,11 @@
 //! budget, or its session ended) marks it overflowed. Every lookup skips a
 //! marked connection from then on, as if it had left; the router lets it go
 //! (`Router::detach`) at one point per loop turn, after the message and before
-//! the timers ([`take_overflowed`](Connections::take_overflowed)). So no send
+//! the timers ([`take_overflowed`](Connections::take_overflowed)). One marked
+//! after that point (by a timer, a poll or what a turn publishes last) is let
+//! go by the next turn, which `Router::next` makes a timer turn at once: no
+//! message is handled while a marked connection waits, so the model shows a
+//! marked window only until the end of the turn that marked it. So no send
 //! re-enters the router.
 
 use std::collections::BTreeMap;
@@ -25,6 +29,8 @@ use super::exit::{SpawnThread, spawn_thread};
 use crate::client::{ClientLink, Outbox};
 
 mod connection;
+#[cfg(test)]
+mod overflow_tests;
 mod published;
 #[cfg(test)]
 mod tests;

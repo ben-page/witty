@@ -310,17 +310,20 @@ impl RouterHarness {
         self.turn(Wake::Timeout, now);
     }
 
-    /// One turn of `wake` at `now`, then one turn at the same `now` for each
-    /// message in the router's inbox (what terminals sent: events, exits),
-    /// and one more while a connection marked overflowed waits to be let go,
-    /// as the loop's next wakes would deliver them, until neither is left.
+    /// One turn of `wake` at `now`, then, as `Router::next` would wake the
+    /// loop, more turns at the same `now` until nothing waits: a timer turn
+    /// first whenever a connection marked overflowed waits to be let go, else
+    /// one turn for the next message in the router's inbox (what terminals
+    /// sent: events, exits).
     fn turn(&mut self, wake: Wake, now: Moment) {
         let _ = self.r.turn(wake, now, &mut None, &mut self.next_poll);
         loop {
-            let wake = match self.r.rx.try_recv() {
-                Ok(m) => Wake::Msg(m),
-                Err(_) if self.r.connections.has_overflowed() => Wake::Timeout,
-                Err(_) => return,
+            let wake = if self.r.connections.has_overflowed() {
+                Wake::Timeout
+            } else if let Ok(m) = self.r.rx.try_recv() {
+                Wake::Msg(m)
+            } else {
+                return;
             };
             let _ = self.r.turn(wake, now, &mut None, &mut self.next_poll);
         }

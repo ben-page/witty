@@ -456,19 +456,23 @@ impl Router {
     /// Waits for the next message, the shutdown signal, or (with clients
     /// attached, tabs waiting for placement or terminals alive) the next
     /// timer; with none of those, the end of the wait for a first client. A
-    /// connection marked overflowed after this turn's detach point ends the
-    /// wait at once, so the next turn lets it go.
+    /// connection marked overflowed after this turn's detach point makes the
+    /// next turn a timer turn at once, without waiting or taking a message,
+    /// so its point lets that connection go before any message is handled.
     ///
     /// A closed inbox cannot happen (the router holds senders of its own
     /// inbox); it takes the shutdown path.
     fn next(&self, next_poll: Instant) -> Wake {
+        // Not a `select!`: it takes a ready message as readily as a ready
+        // timer, and that message would be handled before the point.
+        if self.connections.has_overflowed() {
+            return Wake::Timeout;
+        }
         let idle = !self.connections.has_windows()
             && self.pending_tabs.is_empty()
             && self.terms.is_empty()
             && self.layouts.deadline().is_none();
-        let until = if self.connections.has_overflowed() {
-            Some(self.now.at)
-        } else if idle {
+        let until = if idle {
             self.no_client_wait()
         } else {
             Some(self.next_wake(next_poll))
