@@ -508,12 +508,13 @@ the width), not by their representation.
 **Events.** Parsing the bytes makes the receiver's engine emit events, and no replies (the writer writes no query).
 The shell marks (a command end with its exit status, a prompt as `OSC 133;P`) replay history. The title, the icon
 name and the working directory describe the restored state; neither `Terminal` nor `TermState` has getters for them,
-so a receiver reads them from these events. What to do with the events is the handoff's policy.
+so a receiver reads them from these events. What to do with the events is the handoff's policy (#384).
 
 **New state needs its sequence.** The round trip's projection (`state_vt/observe.rs` and each type's `observe`)
 destructures every field with no `..`, so a new field fails to compile until the projection says whether it round
 trips; a skipped field is bound to `_` with its reason from the list above. Enforced by: the round-trip tests in
-`state_vt/tests.rs` and the seeded random test, which checks the round trip as it runs.
+`state_vt/tests.rs` and the seeded random test, which checks the round trip as it runs. They round trip within one
+build only: a newer build restoring an older build's bytes is not yet pinned (#385).
 
 ## Measuring speed and memory
 
