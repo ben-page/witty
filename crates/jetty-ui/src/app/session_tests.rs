@@ -324,14 +324,16 @@ fn a_workspace_view_ends_what_pointed_at_a_gone_terminal() {
     drain_frame(&mut app);
     assert!(app.selection.is_some(), "terminal 1 is still shown");
 
-    // Select mode in terminal 2; then 2 closes: the next frame's keys end it,
-    // with its selection.
+    // Select mode in terminal 2; then 2 closes: the view leaves it on (today's
+    // timing, ruling T4-b), and the next frame's keys end it, with its
+    // selection.
     open_both(&mut app);
     app.mirror.focus(term(2));
     app.enter_select_mode(term(2));
     assert!(app.select.is_some(), "select mode is on");
     peer.deliver(ServerMsg::Workspace(alone));
     drain_frame(&mut app);
+    assert!(app.select.is_some(), "the view alone does not end it");
     app.key_frame(Vec::new());
     assert!(app.select.is_none(), "select mode ends");
     assert!(app.selection.is_none());

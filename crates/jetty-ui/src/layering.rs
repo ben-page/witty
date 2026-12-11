@@ -922,14 +922,25 @@ fn struct_fields(t: &[&str], name: &str) -> Vec<String> {
     fields
 }
 
-/// The fields of `fields` that the tokens `t` assign: `self.f = …`,
-/// `self.f.x[i] = …`, an operator assignment (`+=`, `-=`, `|=` and the
-/// like), or `mem::take`, `mem::replace` or `mem::swap` of `&mut self.f…`. A
-/// take-and-put-back buffer counts. Not counted: a method call on the field
-/// (`self.f.push(x)`, `Option::take`), and a write through a binding
-/// (`let x = &mut self.f; x.y = …`), which no token scan can attribute.
+/// The fields of `fields` that the tokens `t` assign (the forms plan 17's
+/// Task 0 census counted): `self.f = …`, `self.f.x[i] = …`, an operator
+/// assignment (`+=`, `-=`, `|=`, `<<=`, `>>=` and the like), an in-place
+/// write on the place (`self.f.x.take()`, `.replace(`, `.insert(`,
+/// `.get_or_insert(`, `.get_or_insert_with(`), or `mem::take`,
+/// `mem::replace` or `mem::swap` of `&mut self.f…`. A take-and-put-back
+/// buffer counts. NOT MEASURED: other method calls (`self.f.push(x)`), a
+/// write through a method's result (`self.f.get_mut(k).unwrap().x = …`),
+/// and a write through a binding (`let x = &mut self.f; x.y = …`): no
+/// token scan can tell those from reads.
 fn assigned_fields(t: &[&str], fields: &[String]) -> BTreeSet<String> {
     const OPS: [&str; 8] = ["+", "-", "*", "/", "%", "^", "&", "|"];
+    const IN_PLACE: [&str; 5] = [
+        "take",
+        "replace",
+        "insert",
+        "get_or_insert",
+        "get_or_insert_with",
+    ];
     let field_at = |i: usize| -> Option<&str> {
         (t.get(i) == Some(&"self") && t.get(i + 1) == Some(&"."))
             .then(|| t.get(i + 2).copied())
@@ -971,9 +982,12 @@ fn assigned_fields(t: &[&str], fields: &[String]) -> BTreeSet<String> {
                 break;
             }
         }
-        let assigns = match (t.get(j), t.get(j + 1)) {
-            (Some(&"="), next) => !matches!(next, Some(&"=" | &">")),
-            (Some(op), Some(&"=")) => OPS.contains(op) && t.get(j + 2) != Some(&"="),
+        let assigns = match (t.get(j), t.get(j + 1), t.get(j + 2)) {
+            (Some(&"="), next, _) => !matches!(next, Some(&"=" | &">")),
+            // `<<=`, `>>=`.
+            (Some(shift @ (&"<" | &">")), Some(again), Some(&"=")) if shift == again => true,
+            (Some(op), Some(&"="), next) => OPS.contains(op) && next != Some(&"="),
+            (Some(&"."), Some(m), Some(&"(")) => IN_PLACE.contains(m),
             _ => false,
         };
         if assigns {
@@ -999,6 +1013,7 @@ const SHARED_FIELDS: &[&str] = &[
     "last_report_cell",
     "next_request",
     "notice",
+    "overview",
     "overview_list",
     "pending_paste",
     "pending_span",
@@ -1113,14 +1128,37 @@ fn the_write_finder_tells_a_field_from_its_prefix() {
             "fn f(&mut self) { let o = mem::replace(&mut self.focused, None); }",
             &["focused"],
         ),
-        // Reads, comparisons and method calls are not assignments.
+        // The census's in-place writes: take, replace, insert, get-or-insert.
+        (
+            "fn f(&mut self) { self.terms.insert(t, v); self.focus.take(); }",
+            &["focus", "terms"],
+        ),
+        ("fn f(&mut self) { let o = self.a.x.replace(1); }", &["a"]),
+        ("fn f(&mut self) { self.n.get_or_insert(1); }", &["n"]),
+        ("fn f(&mut self) { self.b.get_or_insert_with(g); }", &["b"]),
+        (
+            "fn f(&mut self) { if let Some(d) = self.focused.take() {} }",
+            &["focused"],
+        ),
+        // Shifts.
+        (
+            "fn f(&mut self) { self.a <<= 1; self.b >>= 2; }",
+            &["a", "b"],
+        ),
+        // Reads, comparisons and other method calls are not assignments.
         ("fn f(&self) -> bool { self.focused == Some(t) }", &[]),
         (
             "fn f(&self) -> bool { self.a != 1 && self.b <= 2 && self.n >= 3 }",
             &[],
         ),
+        ("fn f(&self) -> bool { self.a < b && self.b > c }", &[]),
         (
-            "fn f(&mut self) { self.terms.insert(t, v); self.focus.take(); }",
+            "fn f(&mut self) { self.terms.push(t); self.a.taken(); }",
+            &[],
+        ),
+        // NOT MEASURED: a write through a method's result or a binding.
+        (
+            "fn f(&mut self) { self.terms.get_mut(&t).unwrap().x = 1; }",
             &[],
         ),
         ("fn f(&mut self) { let x = &mut self.a; x.y = 1; }", &[]),

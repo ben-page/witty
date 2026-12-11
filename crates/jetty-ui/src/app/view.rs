@@ -678,7 +678,9 @@ mod tests {
         assert_eq!(title_commands(&out), ["api | Jetty"]);
         let out = app.frame_in(area, 2.0, Vec::new(), |app, _| app.sync_title());
         assert_eq!(title_commands(&out), Vec::<String>::new());
-        app.mirror.workspace_mut().unwrap().name = jetty_protocol::WireName::cut("web");
+        let mut renamed = app.mirror.workspace().cloned().expect("a workspace");
+        renamed.name = jetty_protocol::WireName::cut("web");
+        app.show(renamed);
         let out = app.frame_in(area, 3.0, Vec::new(), |app, _| app.sync_title());
         assert_eq!(title_commands(&out), ["web | Jetty"]);
     }

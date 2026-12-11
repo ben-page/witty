@@ -513,7 +513,9 @@ mod tests {
         // The view's active index points past its tabs: no active tab, so
         // the tab commands have nothing to act on.
         let mut past = two_tabs();
-        past.mirror.workspace_mut().expect("a workspace").active_tab = 2;
+        let mut view = past.mirror.workspace().cloned().expect("a workspace");
+        view.active_tab = 2;
+        past.show(view);
         let facts = past.window_facts();
         assert_eq!(facts.active_tab, None);
         assert_eq!(runs(CommandId::CloseTab, &facts), None);

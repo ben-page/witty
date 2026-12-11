@@ -457,11 +457,6 @@ impl Mirror {
 /// What tests set up directly, where no server message says it.
 #[cfg(test)]
 impl Mirror {
-    /// The workspace view, to change in place (nothing derived follows).
-    pub(crate) fn workspace_mut(&mut self) -> Option<&mut WorkspaceView> {
-        self.ws.as_mut()
-    }
-
     /// Takes `v` as its terminal's status.
     pub(crate) fn insert_status(&mut self, v: TerminalView) {
         self.statuses.terminals.insert(v.id, v);
@@ -568,8 +563,13 @@ mod tests {
         m.term_or_new(t);
         m.set_busy(t, true);
         m.activity_panel_entry(t);
-        // The scratch terminal has no panel to open.
-        assert_eq!(m.toggle_activity_panel(t, false), None, "no agent");
+        // `None`: no agent (the panel opens for `t` alone), or the scratch
+        // terminal (it has no panel to open).
+        assert_eq!(
+            m.toggle_activity_panel(t, false),
+            None,
+            "no agent, or the scratch terminal"
+        );
         assert!(m.resize_changed(t, (80, 24)));
         m.scroll_fade(t, 0);
     }

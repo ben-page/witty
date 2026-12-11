@@ -172,11 +172,7 @@ impl Mirror {
 
     /// The `i`th pane of [`Self::panes`].
     pub(crate) fn nth_pane(&self, i: usize) -> Option<&PaneRect> {
-        self.geom.panes.get(i).or_else(|| {
-            (i == self.geom.panes.len())
-                .then_some(self.geom.scratch.as_ref())
-                .flatten()
-        })
+        self.panes().nth(i)
     }
 
     /// The active tab's panes, without the scratch terminal.

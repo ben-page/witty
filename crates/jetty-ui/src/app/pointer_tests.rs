@@ -158,6 +158,9 @@ fn panel_edge_press_inside_the_scratch_terminal_goes_to_the_scratch_terminal() {
         term(9),
     ));
     app.add_term(term(9), term_view(80, 10, 0, 0));
+    // The keyboard back on the panes: only the press can give it to the
+    // scratch terminal.
+    app.scratch.focus = false;
     let scratch = app
         .mirror
         .scratch_rect()
