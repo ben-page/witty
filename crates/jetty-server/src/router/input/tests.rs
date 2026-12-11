@@ -118,9 +118,8 @@ impl Fixture {
     /// Feeds `modes` to the terminal, as its program would print them.
     fn feed(&self, modes: &[u8]) {
         self.r.terms[&self.term]
-            .state()
-            .lock()
-            .feed(modes, Instant::now(), &mut EventBatch::new());
+            .shared()
+            .with(|s| s.feed(modes, Instant::now(), &mut EventBatch::new()));
     }
 
     /// Window 1 switches to a new workspace.

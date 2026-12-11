@@ -12,7 +12,8 @@ use crossbeam_channel::{Sender, unbounded};
 use jetty_core::TerminalId;
 use jetty_platform::{PidFd, Signal};
 use jetty_pty::{
-    KILL_GRACE, PtySpawner, SpawnSpec, TerminalHandle, TerminalIo, TerminalSink, TerminalSpawner,
+    EmulatorSettings, KILL_GRACE, PtySpawner, SpawnSpec, TerminalHandle, TerminalIo, TerminalSink,
+    TerminalSpawner,
 };
 use jetty_term::TermEvent;
 
@@ -309,7 +310,10 @@ fn reply_flood_is_bounded() {
         ],
         cols: 80,
         rows: 24,
-        scrollback: 100,
+        emulator: EmulatorSettings {
+            scrollback: 100,
+            ..EmulatorSettings::default()
+        },
         ..SpawnSpec::default()
     };
     let h = TerminalHandle::spawn(TerminalId::from(ID), spec, sink).expect("spawn");
@@ -415,7 +419,10 @@ fn blocked_writer(
         ],
         cols: 80,
         rows: 24,
-        scrollback: 100,
+        emulator: EmulatorSettings {
+            scrollback: 100,
+            ..EmulatorSettings::default()
+        },
         ..SpawnSpec::default()
     };
     let h = TerminalHandle::spawn(TerminalId::from(ID), spec, sink).expect("spawn");
@@ -507,7 +514,10 @@ fn reader_panic_kills_child_and_reports_exit_once() {
         shell: vec!["sh".into(), "-c".into(), "printf hi; sleep 30".into()],
         cols: 80,
         rows: 24,
-        scrollback: 100,
+        emulator: EmulatorSettings {
+            scrollback: 100,
+            ..EmulatorSettings::default()
+        },
         ..SpawnSpec::default()
     };
     let _h = PtySpawner
@@ -547,7 +557,10 @@ fn spec_in(shell: &[&str], cwd: Option<String>) -> SpawnSpec {
         cwd,
         cols: 80,
         rows: 24,
-        scrollback: 100,
+        emulator: EmulatorSettings {
+            scrollback: 100,
+            ..EmulatorSettings::default()
+        },
         ..SpawnSpec::default()
     }
 }

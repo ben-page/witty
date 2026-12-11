@@ -36,7 +36,7 @@ use jetty_protocol::{
     NotificationView, OverviewView, ServerMsg, SessionView, WireVec, WorkspaceSummary,
     WorkspaceView, cap_refusal, validate_client_msg,
 };
-use jetty_term::TermState;
+use jetty_pty::SharedTerm;
 use parking_lot::Mutex;
 
 use crate::damage::ClientDamage;
@@ -191,7 +191,7 @@ impl Write for SharedStream {
 /// A terminal the client now shows, with the state its session reads.
 pub(crate) struct Shown {
     pub(crate) id: TerminalId,
-    pub(crate) state: Arc<Mutex<TermState>>,
+    pub(crate) state: SharedTerm,
 }
 
 /// What a query weighs against the budgets until it is answered: the text it

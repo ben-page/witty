@@ -13,7 +13,7 @@ use crossbeam_channel::{bounded, never, unbounded};
 use jetty_core::{SessionRecord, SessionStore, StatusThresholds, StoreError, TerminalId, WindowId};
 use jetty_platform::{Listener, Stream, accept, connect_at, listen_at};
 use jetty_protocol::AttachTo;
-use jetty_pty::{PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
+use jetty_pty::{PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
 use jetty_term::TermState;
 use parking_lot::Mutex;
 use tempfile::TempDir;
@@ -60,7 +60,7 @@ pub(super) type Written = Arc<Mutex<HashMap<TerminalId, Vec<u8>>>>;
 /// (once counted) with `kill_panics`, and what it is written goes to
 /// `written` under its id, if set.
 struct KillCounting {
-    state: Arc<Mutex<TermState>>,
+    state: SharedTerm,
     kills: Arc<AtomicUsize>,
     cwd_panics: Option<Arc<AtomicBool>>,
     kill_panics: bool,
@@ -81,7 +81,7 @@ pub(super) fn kill_panicking() -> (Box<dyn TerminalIo>, Arc<AtomicUsize>) {
 fn kill_counting_with(kill_panics: bool) -> (Box<dyn TerminalIo>, Arc<AtomicUsize>) {
     let kills = Arc::new(AtomicUsize::new(0));
     let io = KillCounting {
-        state: Arc::new(Mutex::new(TermState::new(10, 3, 0))),
+        state: SharedTerm::new(TermState::new(10, 3, 0)),
         kills: Arc::clone(&kills),
         cwd_panics: None,
         kill_panics,
@@ -91,7 +91,7 @@ fn kill_counting_with(kill_panics: bool) -> (Box<dyn TerminalIo>, Arc<AtomicUsiz
 }
 
 impl TerminalIo for KillCounting {
-    fn state(&self) -> &Arc<Mutex<TermState>> {
+    fn shared(&self) -> &SharedTerm {
         &self.state
     }
     fn write(&self, bytes: Vec<u8>) {
@@ -188,7 +188,7 @@ impl TerminalSpawner for CwdPanicSpawner {
         _sink: Arc<dyn TerminalSink>,
     ) -> Result<Box<dyn TerminalIo>, PtyError> {
         Ok(Box::new(KillCounting {
-            state: Arc::new(Mutex::new(TermState::new(10, 3, 0))),
+            state: SharedTerm::new(TermState::new(10, 3, 0)),
             kills: Arc::new(AtomicUsize::new(0)),
             cwd_panics: Some(Arc::clone(&self.cwd)),
             kill_panics: false,
@@ -212,7 +212,7 @@ impl TerminalSpawner for RecordingSpawner {
         _sink: Arc<dyn TerminalSink>,
     ) -> Result<Box<dyn TerminalIo>, PtyError> {
         Ok(Box::new(KillCounting {
-            state: Arc::new(Mutex::new(TermState::new(10, 3, 0))),
+            state: SharedTerm::new(TermState::new(10, 3, 0)),
             kills: Arc::new(AtomicUsize::new(0)),
             cwd_panics: None,
             kill_panics: false,

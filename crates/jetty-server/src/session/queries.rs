@@ -27,7 +27,6 @@ use std::any::Any;
 use std::collections::VecDeque;
 use std::io;
 use std::panic::{self, AssertUnwindSafe};
-use std::sync::Arc;
 
 use jetty_core::TerminalId;
 use jetty_protocol::ServerMsg;
@@ -186,7 +185,7 @@ impl Session {
         let Some(state) = q
             .state()
             .filter(|_| !self.panicked.contains(&term))
-            .map(Arc::clone)
+            .cloned()
         else {
             // Refused by the router, or a terminal this session no longer reads.
             return self.answer_next(None);

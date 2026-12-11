@@ -89,7 +89,7 @@ impl Router {
         // without integration reports no prompt to wait for.
         if run {
             self.guarded(w, t, "run held command", |h| {
-                let bracketed = h.state().lock().modes().bracketed_paste;
+                let bracketed = h.shared().with(|s| s.modes().bracketed_paste);
                 h.write(jetty_core::rerun_input(&text, bracketed));
             });
         }

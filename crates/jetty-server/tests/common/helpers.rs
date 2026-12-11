@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use crossbeam_channel::Sender;
 use jetty_protocol::{ClientMsg, KeyCode, KeyEvent, KeyKind, KeyName, TerminalId};
-use jetty_pty::{PtyError, PtySpawner, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
-use jetty_term::TermState;
-use parking_lot::Mutex;
+use jetty_pty::{
+    PtyError, PtySpawner, SharedTerm, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
+};
 
 use super::TestClient;
 
@@ -28,7 +28,7 @@ impl TerminalSpawner for RecordingSpawner {
 
 /// Starts terminals on real PTYs and sends each one's id and state handle, so a test can hold a
 /// terminal's lock as a PTY reader feeding a long batch does.
-pub struct StateSpawner(pub Sender<(u64, Arc<Mutex<TermState>>)>);
+pub struct StateSpawner(pub Sender<(u64, SharedTerm)>);
 
 impl TerminalSpawner for StateSpawner {
     fn spawn(
@@ -38,7 +38,7 @@ impl TerminalSpawner for StateSpawner {
         sink: Arc<dyn TerminalSink>,
     ) -> Result<Box<dyn TerminalIo>, PtyError> {
         let io = PtySpawner.spawn(id, spec, sink)?;
-        let _ = self.0.send((id.get(), Arc::clone(io.state())));
+        let _ = self.0.send((id.get(), io.shared().clone()));
         Ok(io)
     }
 }

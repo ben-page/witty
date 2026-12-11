@@ -11,11 +11,9 @@
 //! A `Sync` takes the same road: handed to the session, which writes its `Synced` once every query
 //! handed over before it is answered.
 
-use std::collections::HashSet;
-use std::sync::Arc;
-
 use jetty_core::WindowId;
 use jetty_protocol::{Pos, TerminalId};
+use std::collections::HashSet;
 
 use super::Router;
 use crate::query::{Ask, LinkContext, Query, host_is_remote};
@@ -25,7 +23,7 @@ impl Router {
     /// the terminal's state when `w`'s workspace holds it.
     pub(super) fn query(&mut self, w: WindowId, term: TerminalId, what: &'static str, ask: Ask) {
         let t = term.into();
-        let state = self.guarded(w, t, what, |h| Arc::clone(h.state()));
+        let state = self.guarded(w, t, what, |h| h.shared().clone());
         let q = Query::new(t, state, ask, self.selection_limit);
         self.hand_over(w, q);
     }

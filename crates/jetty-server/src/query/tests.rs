@@ -1,12 +1,11 @@
 use std::cell::Cell;
 use std::ops::Deref;
-use std::sync::Arc;
 use std::time::Instant;
 
 use jetty_core::TerminalId;
 use jetty_protocol::{PatternKind, Pos, PosRange, SearchOutcome, SearchQuery, ServerMsg, SpanKind};
+use jetty_pty::SharedTerm;
 use jetty_term::{EventBatch, TermState};
-use parking_lot::Mutex;
 
 use super::{Answer, Ask, QUERY_BUDGET_ROWS, Query, Work};
 
@@ -74,7 +73,7 @@ fn query(ask: Ask) -> Query {
 }
 
 fn query_limited(ask: Ask, limit: usize) -> Query {
-    let state = Arc::new(Mutex::new(TermState::new(1, 1, 0)));
+    let state = SharedTerm::new(TermState::new(1, 1, 0));
     Query::new(TerminalId::from(1), Some(state), ask, limit)
 }
 

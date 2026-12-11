@@ -97,7 +97,7 @@ fn scrollback_and_shell_apply_to_new_terminals() {
     c.wait_screen(second, "marker-42");
     let specs: Vec<_> = specs.try_iter().collect();
     assert_eq!(specs.len(), 2);
-    assert_eq!(specs[0].scrollback, 1000);
-    assert_eq!(specs[1].scrollback, 77);
+    assert_eq!(specs[0].emulator.scrollback, 1000);
+    assert_eq!(specs[1].emulator.scrollback, 77);
     assert_eq!(specs[0].shell, vec!["/bin/sh".to_owned()]);
 }

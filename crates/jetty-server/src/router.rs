@@ -1124,7 +1124,7 @@ fn stream(
         .filter_map(|t| {
             terms.get(t).map(|h| Shown {
                 id: *t,
-                state: Arc::clone(h.state()),
+                state: h.shared().clone(),
             })
         })
         .collect();

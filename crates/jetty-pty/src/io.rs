@@ -49,7 +49,7 @@ use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system}
 
 use crate::env::child_env;
 use crate::feed::{End, Feeder, Source, Wait, WriterMsg};
-use crate::{PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
+use crate::{PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
 
 /// How long to wait for late output once the child has exited and the PTY
 /// reads empty: the kernel moves PTY data to the master asynchronously.
@@ -80,7 +80,7 @@ impl TerminalSpawner for PtySpawner {
 /// (or the reader, once it has reported `exited`) wakes it.
 pub struct TerminalHandle {
     id: TerminalId,
-    state: Arc<Mutex<TermState>>,
+    state: SharedTerm,
     writer_tx: Sender<WriterMsg>,
     master: Mutex<Box<dyn MasterPty + Send>>,
     pidfd: Arc<PidFd>,
@@ -175,12 +175,12 @@ impl TerminalHandle {
         set_nonblocking(&write_fd).map_err(|e| io_err(id, "set the master non-blocking", e))?;
         let waker = Arc::new(Waker::new().map_err(|e| io_err(id, "create the writer's waker", e))?);
 
-        let state = Arc::new(Mutex::new(TermState::with_kitty_keyboard(
+        let state = SharedTerm::new(TermState::with_kitty_keyboard(
             spec.cols,
             spec.rows,
-            spec.scrollback,
-            spec.kitty_keyboard,
-        )));
+            spec.emulator.scrollback,
+            spec.emulator.kitty_keyboard,
+        ));
         let (writer_tx, writer_rx) = unbounded::<WriterMsg>();
         let pending_reply = Arc::new(AtomicUsize::new(0));
         let child_pid = child
@@ -202,7 +202,7 @@ impl TerminalHandle {
             pidfd: Arc::clone(&pidfd),
             feeder: Feeder {
                 id,
-                state: Arc::clone(&state),
+                state: state.clone(),
                 sink,
                 writer_tx: writer_tx.clone(),
                 pending_reply: Arc::clone(&pending_reply),
@@ -262,7 +262,7 @@ impl TerminalHandle {
 }
 
 impl TerminalIo for TerminalHandle {
-    fn state(&self) -> &Arc<Mutex<TermState>> {
+    fn shared(&self) -> &SharedTerm {
         &self.state
     }
 
@@ -279,19 +279,18 @@ impl TerminalIo for TerminalHandle {
         // would let the redraw be parsed at the old size and garble the
         // screen.) Lock order: state, then master; nothing takes them the
         // other way round.
-        let mut state = self.state.lock();
-        state.resize(cols, rows);
-        self.master
-            .lock()
-            .resize(PtySize {
-                rows,
-                cols,
-                pixel_width: 0,
-                pixel_height: 0,
-            })
-            .map_err(|e| pty_err(self.id, "resize pty", &e))?;
-        drop(state);
-        Ok(())
+        self.state.with(|state| {
+            state.resize(cols, rows);
+            self.master
+                .lock()
+                .resize(PtySize {
+                    rows,
+                    cols,
+                    pixel_width: 0,
+                    pixel_height: 0,
+                })
+                .map_err(|e| pty_err(self.id, "resize pty", &e))
+        })
     }
 
     fn foreground_is_shell(&self) -> bool {

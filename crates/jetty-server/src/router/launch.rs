@@ -10,7 +10,7 @@ use jetty_core::{
     WorkspaceId,
 };
 use jetty_protocol::{LaunchCwd, LaunchPlace, LaunchSpec, ServerMsg};
-use jetty_pty::{PtyError, SpawnSpec, TerminalIo, prepare_shell, wrap_in_shell};
+use jetty_pty::{EmulatorSettings, PtyError, SpawnSpec, TerminalIo, prepare_shell, wrap_in_shell};
 
 use super::rerun::RerunStep;
 use super::workspaces::PendingWhat;
@@ -98,8 +98,10 @@ impl Router {
             cwd: cwd.map(str::to_owned),
             cols: INITIAL_SIZE.0,
             rows: INITIAL_SIZE.1,
-            scrollback: self.scrollback,
-            kitty_keyboard: self.kitty_keyboard,
+            emulator: EmulatorSettings {
+                scrollback: self.scrollback,
+                kitty_keyboard: self.kitty_keyboard,
+            },
             ..SpawnSpec::default()
         }
     }

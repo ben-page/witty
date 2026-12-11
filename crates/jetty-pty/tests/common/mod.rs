@@ -7,7 +7,9 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use jetty_core::TerminalId;
-use jetty_pty::{PtySpawner, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
+use jetty_pty::{
+    EmulatorSettings, PtySpawner, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
+};
 use jetty_term::TermEvent;
 
 pub const ID: u64 = 7;
@@ -66,7 +68,10 @@ pub fn start_sized(shell: &[&str], cols: u16, rows: u16) -> Harness {
         shell: shell.iter().map(|s| (*s).to_string()).collect(),
         cols,
         rows,
-        scrollback: 1000,
+        emulator: EmulatorSettings {
+            scrollback: 1000,
+            ..EmulatorSettings::default()
+        },
         ..SpawnSpec::default()
     })
 }
@@ -85,7 +90,7 @@ pub fn start_spec(spec: SpawnSpec) -> Harness {
 }
 
 pub fn screen(io: &dyn TerminalIo) -> String {
-    io.state().lock().viewport_text()
+    io.shared().with(|s| s.viewport_text())
 }
 
 pub fn wait_until(what: &str, timeout: Duration, mut cond: impl FnMut() -> bool) {

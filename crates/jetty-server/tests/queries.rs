@@ -5,6 +5,7 @@ mod common;
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use common::{
     ClientOptions, HomeSpawner, LIVENESS, StateSpawner, TestClient, TestServer, attach,
@@ -15,9 +16,8 @@ use jetty_protocol::{
     AttachTo, ClientMsg, LinkTargetView, LinkView, MAX_SEARCH_ERROR, Pos, PosRange, SearchOutcome,
     SearchQuery, ServerMsg, SpanKind, TerminalId, WireText,
 };
+use jetty_pty::SharedTerm;
 use jetty_server::{QueueBudget, ServerConfig};
-use jetty_term::TermState;
-use parking_lot::Mutex;
 use tempfile::TempDir;
 
 /// Waits for a row that reads exactly `text` and returns its index.
@@ -337,8 +337,8 @@ fn scroll_to_pushes_a_revealed_viewport() {
 /// lock as a PTY reader feeding a long batch does.
 struct Locking {
     server: TestServer,
-    spawned: Receiver<(u64, Arc<Mutex<TermState>>)>,
-    states: HashMap<u64, Arc<Mutex<TermState>>>,
+    spawned: Receiver<(u64, SharedTerm)>,
+    states: HashMap<u64, SharedTerm>,
 }
 
 impl Locking {
@@ -360,16 +360,16 @@ impl Locking {
     }
 
     /// Terminal `t`'s state.
-    fn state(&mut self, t: u64) -> Arc<Mutex<TermState>> {
+    fn state(&mut self, t: u64) -> SharedTerm {
         while !self.states.contains_key(&t) {
             let (id, state) = self.next_spawned();
             self.states.insert(id, state);
         }
-        Arc::clone(&self.states[&t])
+        self.states[&t].clone()
     }
 
     /// The next terminal started, and its state.
-    fn next_spawned(&self) -> (u64, Arc<Mutex<TermState>>) {
+    fn next_spawned(&self) -> (u64, SharedTerm) {
         self.spawned
             .recv_timeout(LIVENESS)
             .expect("a terminal started")
@@ -466,7 +466,9 @@ fn a_query_waiting_for_a_terminal_does_not_stall_the_router() {
     let term = TerminalId::from(t);
     let state = f.state(t);
 
-    let guard = state.lock();
+    let guard = state
+        .try_lock_for(Duration::from_secs(5))
+        .expect("the terminal is free");
     a.send(&select_msg(t, needle));
     // Not a small number: `flush` counts its span requests up from 0.
     a.send(&ClientMsg::Span {
@@ -521,7 +523,9 @@ fn a_newer_search_supersedes_the_one_before() {
     });
     let state = f.state(t);
 
-    let guard = state.lock();
+    let guard = state
+        .try_lock_for(Duration::from_secs(5))
+        .expect("the terminal is free");
     a.send(&search_needle(&a, t, 1));
     // Another terminal of the window: not superseded.
     a.send(&search_needle(&a, other, 10));
@@ -555,7 +559,9 @@ fn a_newer_search_supersedes_the_one_before() {
     assert!(!matches_of(&a, 20)[0].is_empty(), "the needle is on screen");
 
     // And a search supersedes no visible-match search.
-    let guard = state.lock();
+    let guard = state
+        .try_lock_for(Duration::from_secs(5))
+        .expect("the terminal is free");
     a.send(&visible_needle(&a, t, 30));
     a.send(&search_needle(&a, t, 40));
     drop(guard);
@@ -587,7 +593,9 @@ fn selection_answers_keep_request_order() {
     let needle = print_needle(&mut a, t);
     let state = f.state(t);
 
-    let guard = state.lock();
+    let guard = state
+        .try_lock_for(Duration::from_secs(5))
+        .expect("the terminal is free");
     a.send(&select_msg(t, needle));
     // Not the window's terminal: refused, and answered in its turn.
     a.send(&select_msg(b_term, needle));
@@ -644,7 +652,9 @@ fn a_window_flooding_queries_without_reading_is_dropped() {
         });
         let ws = x.workspace.as_ref().expect("a workspace").id;
         let (xt, state) = f.next_spawned();
-        let guard = state.lock();
+        let guard = state
+            .try_lock_for(Duration::from_secs(5))
+            .expect("the terminal is free");
         for i in 0..20_000 {
             if x.try_send(&flood(xt, i)).is_err() {
                 break; // already dropped
@@ -880,7 +890,9 @@ fn synced_follows_every_earlier_reply() {
     let needle = print_needle(&mut a, t);
     let state = f.state(t);
 
-    let guard = state.lock();
+    let guard = state
+        .try_lock_for(Duration::from_secs(5))
+        .expect("the terminal is free");
     a.send(&search_needle(&a, t, 2));
     a.send(&select_msg(t, needle));
     // A link query runs in the same line as the others: `Synced` follows its answer too.
@@ -919,7 +931,9 @@ fn two_syncs_with_one_id_are_each_answered() {
     let needle = print_needle(&mut a, t);
     let state = f.state(t);
 
-    let guard = state.lock();
+    let guard = state
+        .try_lock_for(Duration::from_secs(5))
+        .expect("the terminal is free");
     a.send(&ClientMsg::Sync { id: 5 });
     a.send(&select_msg(t, needle));
     a.send(&ClientMsg::Sync { id: 5 });
@@ -969,7 +983,9 @@ fn a_window_flooding_syncs_without_reading_is_dropped() {
         });
         let ws = x.workspace.as_ref().expect("a workspace").id;
         let (xt, state) = f.next_spawned();
-        let guard = state.lock();
+        let guard = state
+            .try_lock_for(Duration::from_secs(5))
+            .expect("the terminal is free");
         if behind_a_query {
             x.send(&select_msg(xt, PosRange::default()));
         }

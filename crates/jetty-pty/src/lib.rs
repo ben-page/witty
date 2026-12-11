@@ -23,6 +23,7 @@ mod env;
 mod feed;
 mod integration;
 mod io;
+mod shared;
 mod spawn;
 
 pub use integration::{
@@ -32,4 +33,5 @@ pub use integration::{
 #[doc(hidden)]
 pub use io::KILL_GRACE;
 pub use io::{PtySpawner, TerminalHandle};
-pub use spawn::{PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
+pub use shared::{SharedTerm, TermGuard};
+pub use spawn::{EmulatorSettings, PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};

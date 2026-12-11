@@ -125,7 +125,7 @@ impl Router {
 /// bytes after its lock is dropped. `true` when bytes were written.
 fn write_encoded(h: &dyn TerminalIo, encode: impl FnOnce(&TermState, &mut Vec<u8>)) -> bool {
     let mut bytes = Vec::new();
-    encode(&h.state().lock(), &mut bytes);
+    h.shared().with(|s| encode(s, &mut bytes));
     if bytes.is_empty() {
         return false;
     }

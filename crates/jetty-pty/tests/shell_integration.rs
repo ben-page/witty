@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use common::{Harness, screen, start_spec};
 use jetty_core::{MarkKind, ShellMark};
-use jetty_pty::{SpawnSpec, install_shell_integration, prepare_shell};
+use jetty_pty::{EmulatorSettings, SpawnSpec, install_shell_integration, prepare_shell};
 use jetty_term::TermEvent;
 use tempfile::TempDir;
 
@@ -79,8 +79,10 @@ fn launch_args(
         cwd: Some(at("")),
         cols: 80,
         rows: 24,
-        scrollback: 1000,
-        kitty_keyboard: false,
+        emulator: EmulatorSettings {
+            scrollback: 1000,
+            kitty_keyboard: false,
+        },
         env: vec![
             ("HOME".into(), at("")),
             ("XDG_CONFIG_HOME".into(), at(".config")),

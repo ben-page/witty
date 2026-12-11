@@ -123,7 +123,7 @@ impl Router {
                 continue;
             };
             // Read only while the re-run waits for the line editor.
-            let bracketed = p.prompt_at.is_some() && h.state().lock().modes().bracketed_paste;
+            let bracketed = p.prompt_at.is_some() && h.shared().with(|s| s.modes().bracketed_paste);
             match p.step(now, bracketed) {
                 RerunStep::Wait => {}
                 RerunStep::Type => {

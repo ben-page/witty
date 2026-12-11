@@ -3,8 +3,29 @@
 use std::sync::Arc;
 
 use jetty_core::TerminalId;
-use jetty_term::{TermEvent, TermState};
-use parking_lot::Mutex;
+use jetty_term::TermEvent;
+
+use crate::SharedTerm;
+
+/// How a terminal's emulator behaves, as opposed to how its process starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EmulatorSettings {
+    /// Scrollback lines kept by the emulator.
+    pub scrollback: usize,
+    /// Whether the terminal speaks the kitty keyboard protocol (the `[keyboard]`
+    /// setting). `Default` is on, like the setting; the server's specs set it
+    /// from its config.
+    pub kitty_keyboard: bool,
+}
+
+impl Default for EmulatorSettings {
+    fn default() -> Self {
+        Self {
+            scrollback: 0,
+            kitty_keyboard: true,
+        }
+    }
+}
 
 /// What to start in a new terminal.
 ///
@@ -12,7 +33,7 @@ use parking_lot::Mutex;
 /// outer terminal and the one-shot ones, plus `env`, plus `TERM`, `COLORTERM`,
 /// `TERM_PROGRAM=jetty` and `TERM_PROGRAM_VERSION`, which `env` cannot override
 /// (ADR-0030).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct SpawnSpec {
     /// Program and arguments. Must not be empty.
     pub shell: Vec<String>,
@@ -24,29 +45,11 @@ pub struct SpawnSpec {
     pub cols: u16,
     /// Initial height in cells.
     pub rows: u16,
-    /// Scrollback lines kept by the emulator.
-    pub scrollback: usize,
-    /// Whether the terminal speaks the kitty keyboard protocol (the `[keyboard]`
-    /// setting). `Default` is on, like the setting; the server's specs set it
-    /// from its config.
-    pub kitty_keyboard: bool,
+    /// The emulator's settings.
+    pub emulator: EmulatorSettings,
     /// Environment variables for the child, applied over the server's (a name
     /// listed here survives the removals).
     pub env: Vec<(String, String)>,
-}
-
-impl Default for SpawnSpec {
-    fn default() -> Self {
-        Self {
-            shell: Vec::new(),
-            cwd: None,
-            cols: 0,
-            rows: 0,
-            scrollback: 0,
-            kitty_keyboard: true,
-            env: Vec::new(),
-        }
-    }
 }
 
 /// Errors from starting or controlling a terminal's PTY.
@@ -132,8 +135,8 @@ pub trait TerminalSink: Send + Sync {
 /// All methods may be called from any thread.
 pub trait TerminalIo: Send + Sync {
     /// The emulator state, locked by the reader thread while it feeds output.
-    /// Hold the lock briefly.
-    fn state(&self) -> &Arc<Mutex<TermState>>;
+    /// Read the rules on [`SharedTerm`] before locking it.
+    fn shared(&self) -> &SharedTerm;
     /// Queues `bytes` for the PTY. Never blocks the caller; the terminal's
     /// writer thread performs the (possibly blocking) write. Dropped silently
     /// if the terminal has ended.

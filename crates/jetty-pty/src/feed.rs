@@ -12,10 +12,9 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::Sender;
 use jetty_core::TerminalId;
-use jetty_term::{EventBatch, TermEvent, TermState};
-use parking_lot::Mutex;
+use jetty_term::{EventBatch, TermEvent};
 
-use crate::TerminalSink;
+use crate::{SharedTerm, TerminalSink};
 
 /// Most bytes read (and parsed) per batch, that is per damage signal.
 pub(crate) const BATCH: usize = 1024 * 1024;
@@ -97,7 +96,7 @@ pub(crate) struct Batch {
 /// The emulator side of a reader: parses output and tells the sink.
 pub(crate) struct Feeder {
     pub(crate) id: TerminalId,
-    pub(crate) state: Arc<Mutex<TermState>>,
+    pub(crate) state: SharedTerm,
     pub(crate) sink: Arc<dyn TerminalSink>,
     pub(crate) writer_tx: Sender<WriterMsg>,
     pub(crate) pending_reply: Arc<AtomicUsize>,
@@ -138,7 +137,7 @@ impl Feeder {
         let mut buf = vec![0u8; BATCH];
         let mut events = EventBatch::new();
         // Pending synchronized-update deadline, read under the same lock that fed.
-        let mut deadline: Option<Instant> = self.state.lock().sync_deadline();
+        let mut deadline: Option<Instant> = self.state.with(|s| s.sync_deadline());
         // Output still drained after the child has been seen to exit.
         let mut drained = 0usize;
         loop {
@@ -146,11 +145,10 @@ impl Feeder {
             let (pty, child) = match src.wait(timeout) {
                 Wait::Ready { pty, child } => (pty, child),
                 Wait::TimedOut => {
-                    {
-                        let mut s = self.state.lock();
+                    deadline = self.state.with(|s| {
                         s.flush_sync();
-                        deadline = s.sync_deadline();
-                    }
+                        s.sync_deadline()
+                    });
                     self.sink.damaged(self.id);
                     continue;
                 }
@@ -216,9 +214,11 @@ impl Feeder {
                 }
             };
             out.bytes += n;
-            let mut s = self.state.lock();
-            s.feed(&buf[..n], src.now(), events);
-            out.deadline = s.sync_deadline();
+            let now = src.now();
+            out.deadline = self.state.with(|s| {
+                s.feed(&buf[..n], now, events);
+                s.sync_deadline()
+            });
         }
         if out.bytes > 0 {
             self.route(events);
@@ -276,7 +276,8 @@ mod tests {
 
     use crossbeam_channel::{Receiver, unbounded};
 
-    use jetty_term::DamageKind;
+    use jetty_term::{DamageKind, TermState};
+    use parking_lot::Mutex;
 
     use super::*;
 
@@ -344,7 +345,7 @@ mod tests {
         would_block: usize,
         eof: bool,
         reads: usize,
-        state: Arc<Mutex<TermState>>,
+        state: SharedTerm,
         check: bool,
         fed: String,
         steps: VecDeque<Step>,
@@ -356,7 +357,10 @@ mod tests {
 
     impl Source for Script {
         fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-            let s = self.state.try_lock().expect("state unlocked between reads");
+            let s = self
+                .state
+                .try_lock_for(Duration::ZERO)
+                .expect("state unlocked between reads");
             let screen = s.viewport_text();
             assert!(
                 !self.check || screen.contains(self.fed.trim_end()),
@@ -393,7 +397,7 @@ mod tests {
 
         fn wait(&mut self, timeout: Option<Duration>) -> Wait {
             assert!(
-                self.state.try_lock().is_some(),
+                self.state.try_lock_for(Duration::ZERO).is_some(),
                 "state unlocked while waiting"
             );
             self.timeouts.push(timeout);
@@ -403,7 +407,8 @@ mod tests {
                 .unwrap_or_else(|| panic!("wait {} was not scripted", self.timeouts.len()));
             self.now = self.start + step.at;
             if step.session_takes {
-                let _ = self.state.lock().take_damage(self.now, &mut Vec::new());
+                let now = self.now;
+                let _ = self.state.with(|s| s.take_damage(now, &mut Vec::new()));
             }
             match step.answer {
                 Answer::Output(b) => {
@@ -465,7 +470,7 @@ mod tests {
         Fixture {
             feeder: Feeder {
                 id: TerminalId::from(1),
-                state: Arc::new(Mutex::new(TermState::new(80, 24, 100))),
+                state: SharedTerm::new(TermState::new(80, 24, 100)),
                 sink: Arc::clone(&sink) as Arc<dyn TerminalSink>,
                 writer_tx,
                 pending_reply: Arc::new(AtomicUsize::new(0)),
@@ -490,7 +495,7 @@ mod tests {
                 would_block: 0,
                 eof,
                 reads: 0,
-                state: Arc::clone(&self.feeder.state),
+                state: self.feeder.state.clone(),
                 check: plain && short,
                 fed: String::new(),
                 steps: VecDeque::new(),
@@ -524,11 +529,13 @@ mod tests {
 
         /// What a session's damage take at `at` reports.
         fn take(&self, at: Instant) -> DamageKind {
-            self.feeder.state.lock().take_damage(at, &mut Vec::new())
+            self.feeder
+                .state
+                .with(|s| s.take_damage(at, &mut Vec::new()))
         }
 
         fn screen(&self) -> String {
-            self.feeder.state.lock().viewport_text()
+            self.feeder.state.with(|s| s.viewport_text())
         }
     }
 
@@ -651,7 +658,7 @@ mod tests {
         assert!(matches!(f.run(&mut src), End::Eof));
         assert_eq!(f.damaged(), 2, "one for the batch, one for the timeout");
         assert_eq!(src.timeouts, vec![None, Some(SECOND), None]);
-        assert_eq!(f.feeder.state.lock().sync_deadline(), None);
+        assert_eq!(f.feeder.state.with(|s| s.sync_deadline()), None);
         // A take before the old deadline shows the frame: the hold was released.
         assert_ne!(f.take(src.start), DamageKind::None);
     }
@@ -672,7 +679,7 @@ mod tests {
             vec![None, Some(SECOND), Some(Duration::from_millis(400)), None],
             "the batch at 1.2 s released the hold"
         );
-        assert_eq!(f.feeder.state.lock().sync_deadline(), None);
+        assert_eq!(f.feeder.state.with(|s| s.sync_deadline()), None);
         assert_ne!(f.take(src.start), DamageKind::None);
     }
 
@@ -717,12 +724,11 @@ mod tests {
         src.now = src.start + Duration::from_secs(2);
         f.feeder
             .state
-            .lock()
-            .feed(BEGIN, src.start, &mut EventBatch::new());
+            .with(|s| s.feed(BEGIN, src.start, &mut EventBatch::new()));
         assert!(matches!(f.run(&mut src), End::Eof));
         assert_eq!(src.timeouts, vec![Some(Duration::ZERO), None]);
         assert_eq!(f.damaged(), 1);
-        assert_eq!(f.feeder.state.lock().sync_deadline(), None);
+        assert_eq!(f.feeder.state.with(|s| s.sync_deadline()), None);
     }
 
     #[test]
@@ -944,7 +950,7 @@ mod tests {
         assert_eq!(src.timeouts.len(), 2);
         // The reader does not release the update on its way out: the held content stays held
         // (a session's take shows nothing new) until its deadline passes or the terminal ends.
-        assert!(f.feeder.state.lock().sync_deadline().is_some());
+        assert!(f.feeder.state.with(|s| s.sync_deadline()).is_some());
         assert_eq!(
             f.take(src.start + Duration::from_millis(10)),
             DamageKind::None

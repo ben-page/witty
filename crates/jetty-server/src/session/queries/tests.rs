@@ -1,11 +1,12 @@
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 use jetty_core::WindowId;
 use jetty_platform::{Stream, accept, connect_at, listen_at, set_read_timeout};
 use jetty_protocol::{FrameReader, Pos, SearchOutcome, SearchQuery, ServerMsg};
+use jetty_pty::SharedTerm;
 use jetty_term::EventBatch;
-use parking_lot::Mutex;
 
 use super::*;
 use crate::client::{Control, Outbox, Outgoing, QueueBudget, outbox};
@@ -82,17 +83,15 @@ impl Fixture {
     }
 }
 
-fn terminal(text: &[u8]) -> Arc<Mutex<TermState>> {
-    let state = Arc::new(Mutex::new(TermState::new(10, 3, 0)));
-    state
-        .lock()
-        .feed(text, Instant::now(), &mut EventBatch::new());
+fn terminal(text: &[u8]) -> SharedTerm {
+    let state = SharedTerm::new(TermState::new(10, 3, 0));
+    state.with(|s| s.feed(text, Instant::now(), &mut EventBatch::new()));
     state
 }
 
-fn whole(state: &Mutex<TermState>) -> Ask {
+fn whole(state: &SharedTerm) -> Ask {
     Ask::Text {
-        range: crate::query::tests::whole_range(&state.lock()),
+        range: state.with(|s| crate::query::tests::whole_range(s)),
         block: false,
     }
 }
@@ -117,19 +116,19 @@ fn a_panicking_query_step_answers_empty_and_reports_it() {
     let (bad_state, good_state) = (terminal(b"oops"), terminal(b"fine"));
     f.hand_over(Query::new(
         bad,
-        Some(Arc::clone(&bad_state)),
+        Some(bad_state.clone()),
         whole(&bad_state),
         100,
     ));
     f.hand_over(Query::new(
         bad,
-        Some(Arc::clone(&bad_state)),
+        Some(bad_state.clone()),
         whole(&bad_state),
         100,
     ));
     f.hand_over(Query::new(
         good,
-        Some(Arc::clone(&good_state)),
+        Some(good_state.clone()),
         whole(&good_state),
         100,
     ));
@@ -177,9 +176,9 @@ fn a_superseded_search_is_answered_at_once() {
     let mut f = fixture();
     let (t, other) = (TerminalId::from(1), TerminalId::from(2));
     let state = terminal(b"x");
-    f.hand_over(Query::new(t, Some(Arc::clone(&state)), search(1), 100));
-    f.hand_over(Query::new(other, Some(Arc::clone(&state)), search(2), 100));
-    f.hand_over(Query::new(t, Some(Arc::clone(&state)), search(3), 100));
+    f.hand_over(Query::new(t, Some(state.clone()), search(1), 100));
+    f.hand_over(Query::new(other, Some(state.clone()), search(2), 100));
+    f.hand_over(Query::new(t, Some(state.clone()), search(3), 100));
     // Written while taking the newer one in, before any step.
     assert_eq!(
         f.read(),
@@ -209,7 +208,7 @@ fn a_selection_over_the_limit_is_answered_empty_with_a_notice() {
     let state = terminal(b"0123456789abcdef");
     f.hand_over(Query::new(
         TerminalId::from(1),
-        Some(Arc::clone(&state)),
+        Some(state.clone()),
         whole(&state),
         4,
     ));
@@ -231,14 +230,16 @@ fn a_query_superseded_while_waiting_for_its_lock_gives_up_the_wait() {
     let mut f = fixture();
     let t = TerminalId::from(1);
     let state = terminal(b"x");
-    f.hand_over(Query::new(t, Some(Arc::clone(&state)), search(1), 100));
+    f.hand_over(Query::new(t, Some(state.clone()), search(1), 100));
     // Stands in for a PTY reader holding the lock through a long batch.
-    let guard = state.lock();
+    let guard = state
+        .try_lock_for(Duration::from_secs(5))
+        .expect("the terminal is free");
     // Queued while the session waits: a notice, then a newer search.
     assert!(f.out.msg(ServerMsg::notice("hi")));
     assert!(
         f.out
-            .query(Query::new(t, Some(Arc::clone(&state)), search(2), 100))
+            .query(Query::new(t, Some(state.clone()), search(2), 100))
     );
     let gave_up = std::thread::scope(|s| {
         let (done_tx, done) = bounded(1);
@@ -284,17 +285,19 @@ fn every_ready_message_is_written_before_the_next_chunk() {
     const MESSAGES: usize = 3;
     let mut f = fixture();
     let t = TerminalId::from(1);
-    let state = Arc::new(Mutex::new(TermState::new(20, 5, 1000)));
+    let state = SharedTerm::new(TermState::new(20, 5, 1000));
     for n in 0..2000 {
-        state.lock().feed(
-            format!("line {n}\r\n").as_bytes(),
-            Instant::now(),
-            &mut EventBatch::new(),
-        );
+        state.with(|s| {
+            s.feed(
+                format!("line {n}\r\n").as_bytes(),
+                Instant::now(),
+                &mut EventBatch::new(),
+            );
+        });
     }
     assert!(f.out.query(Query::new(
         t,
-        Some(Arc::clone(&state)),
+        Some(state.clone()),
         whole(&state),
         usize::MAX
     )));
@@ -337,17 +340,19 @@ fn every_ready_message_is_written_before_the_next_chunk() {
 fn a_window_that_lets_go_while_a_query_runs_ends_the_session() {
     let mut f = fixture();
     let t = TerminalId::from(1);
-    let state = Arc::new(Mutex::new(TermState::new(20, 5, 1000)));
+    let state = SharedTerm::new(TermState::new(20, 5, 1000));
     for n in 0..2000 {
-        state.lock().feed(
-            format!("line {n}\r\n").as_bytes(),
-            Instant::now(),
-            &mut EventBatch::new(),
-        );
+        state.with(|s| {
+            s.feed(
+                format!("line {n}\r\n").as_bytes(),
+                Instant::now(),
+                &mut EventBatch::new(),
+            );
+        });
     }
     f.hand_over(Query::new(
         t,
-        Some(Arc::clone(&state)),
+        Some(state.clone()),
         whole(&state),
         usize::MAX,
     ));
@@ -365,25 +370,24 @@ fn a_window_that_lets_go_while_a_query_runs_ends_the_session() {
 fn synced_waits_for_a_running_query() {
     let mut f = fixture();
     let t = TerminalId::from(1);
-    let state = Arc::new(Mutex::new(TermState::new(20, 5, 5000)));
+    let state = SharedTerm::new(TermState::new(20, 5, 5000));
     for n in 0..5000 {
-        state.lock().feed(
-            format!("line {n}\r\n").as_bytes(),
-            Instant::now(),
-            &mut EventBatch::new(),
-        );
+        state.with(|s| {
+            s.feed(
+                format!("line {n}\r\n").as_bytes(),
+                Instant::now(),
+                &mut EventBatch::new(),
+            );
+        });
     }
     // `search`'s pattern, from the last line back: no line holds an `x`, so
     // the search reads every line, a chunk a turn, and finds nothing.
     let Ask::Search { request, mut query } = search(1) else {
         unreachable!("`search` asks a search");
     };
-    query.from = crate::query::tests::whole_range(&state.lock()).end;
+    query.from = state.with(|s| crate::query::tests::whole_range(s)).end;
     let ask = Ask::Search { request, query };
-    assert!(
-        f.out
-            .query(Query::new(t, Some(Arc::clone(&state)), ask, 100))
-    );
+    assert!(f.out.query(Query::new(t, Some(state.clone()), ask, 100)));
     assert!(f.out.sync(7));
     assert_eq!(f.queued(), 2, "the query and the sync, from the hand-over");
     let steps = std::cell::Cell::new(0);

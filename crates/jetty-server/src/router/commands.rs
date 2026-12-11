@@ -282,7 +282,7 @@ impl Router {
             ClientMsg::ReleasePreviewSize { term } => self.end_preview_hold(w, term.into()),
             ClientMsg::Scroll { term, delta } => {
                 let t = term.into();
-                let done = self.guarded(w, t, "scroll", |h| h.state().lock().scroll(delta));
+                let done = self.guarded(w, t, "scroll", |h| h.shared().with(|s| s.scroll(delta)));
                 if done.is_some() {
                     self.damage.mark(t);
                 }
@@ -290,7 +290,7 @@ impl Router {
             ClientMsg::ScrollToBottom { term } => {
                 let t = term.into();
                 let done = self.guarded(w, t, "scroll to bottom", |h| {
-                    h.state().lock().scroll_to_bottom();
+                    h.shared().with(TermState::scroll_to_bottom);
                 });
                 if done.is_some() {
                     self.damage.mark(t);
@@ -494,9 +494,10 @@ impl Router {
         op: impl FnOnce(&mut TermState) -> bool,
     ) {
         let moved = self.guarded(w, t, what, |h| {
-            let mut state = h.state().lock();
-            let before = state.viewport_offset();
-            op(&mut state) && state.viewport_offset() != before
+            h.shared().with(|state| {
+                let before = state.viewport_offset();
+                op(state) && state.viewport_offset() != before
+            })
         });
         if moved == Some(true) {
             self.damage.mark(t);

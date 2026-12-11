@@ -7,15 +7,13 @@
 //! lock. Between steps the session looks at its other inputs, and the PTY reader is never kept
 //! waiting for a whole range.
 
-use std::sync::Arc;
-
 use jetty_core::TerminalId;
 use jetty_protocol::{
     MAX_VISIBLE_MATCHES, Pos, PosRange, SearchOutcome, SearchQuery, ServerMsg, SpanKind, WireText,
     WireVec,
 };
+use jetty_pty::SharedTerm;
 use jetty_term::{Chunk, LineText, Search, SearchError, TermState};
-use parking_lot::Mutex;
 
 use crate::copy::selected_text_reply;
 
@@ -119,7 +117,7 @@ pub(crate) struct Query {
     request: u32,
     /// The terminal's state; `None` when the router refused the query (not the window's
     /// terminal, or taking the handle panicked): it is answered empty.
-    state: Option<Arc<Mutex<TermState>>>,
+    state: Option<SharedTerm>,
     /// Longest selection answered in full.
     limit: usize,
     /// Bytes of text the query held when handed over, for the window's queue budget.
@@ -130,12 +128,7 @@ pub(crate) struct Query {
 impl Query {
     /// `ask` of terminal `term`, read from `state` (`None`: refused, answered empty); a selection
     /// longer than `limit` bytes is answered empty with a notice.
-    pub(crate) fn new(
-        term: TerminalId,
-        state: Option<Arc<Mutex<TermState>>>,
-        ask: Ask,
-        limit: usize,
-    ) -> Self {
+    pub(crate) fn new(term: TerminalId, state: Option<SharedTerm>, ask: Ask, limit: usize) -> Self {
         let (request, held, work) = match ask {
             Ask::Text { range, block } => (0, 0, text(range, block)),
             Ask::Span {
@@ -193,7 +186,7 @@ impl Query {
     }
 
     /// The terminal's state, `None` for a query the router refused.
-    pub(crate) fn state(&self) -> Option<&Arc<Mutex<TermState>>> {
+    pub(crate) fn state(&self) -> Option<&SharedTerm> {
         self.state.as_ref()
     }
 

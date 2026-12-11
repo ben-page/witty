@@ -34,9 +34,8 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, RecvError, Sender, select};
 use jetty_core::{PushPacer, TerminalId, WindowId};
 use jetty_protocol::{EncodedRow, Pos, RowBuilder, ServerMsg, TermUpdate, WireText, write_msg};
+use jetty_pty::{SharedTerm, TermGuard};
 use jetty_term::{DamageKind, RawRows, TermState, encode_rows};
-use parking_lot::Mutex;
-use parking_lot::MutexGuard;
 
 use crate::client::{Control, Inbox, Latest, Outgoing, SharedStream, Shown};
 use crate::damage::ClientDamage;
@@ -54,7 +53,7 @@ const LOCK_SLICE: Duration = Duration::from_millis(1);
 /// A terminal this client currently shows.
 struct Visible {
     id: TerminalId,
-    state: Arc<Mutex<TermState>>,
+    state: SharedTerm,
     /// The next update must carry every row (newly shown, or an update was
     /// dropped).
     needs_full: bool,
@@ -369,7 +368,7 @@ impl Session {
             let id = v.id;
             // Contained so one terminal's bug does not end this window's
             // session. What a panic leaves is safe to touch: the terminal's
-            // lock is a `parking_lot` mutex, which unlocks on unwind and does
+            // lock (`SharedTerm`) unlocks on unwind and does
             // not poison, and this session never reads the terminal again;
             // `needs_full` belongs to its entry, which is dropped; and the
             // reused buffers are replaced (`skip_panicked`).
@@ -583,13 +582,13 @@ fn closing(stream: &mut SharedStream, msg: &ServerMsg) -> io::Error {
 /// With `for_query`, the wait is for that query's step: `None` once a newer
 /// search superseded it.
 fn lock_responsive<'a>(
-    state: &'a Mutex<TermState>,
+    state: &'a SharedTerm,
     stream: &mut SharedStream,
     out: &Inbox,
     deferred: &mut Vec<Vec<Shown>>,
     queries: &mut Queries,
     for_query: Option<u64>,
-) -> io::Result<Option<MutexGuard<'a, TermState>>> {
+) -> io::Result<Option<TermGuard<'a>>> {
     loop {
         if let Some(guard) = state.try_lock_for(LOCK_SLICE) {
             return Ok(Some(guard));
@@ -616,7 +615,7 @@ fn lock_responsive<'a>(
 /// One terminal's snapshot, as [`snapshot`] takes it.
 trait Snapshot:
     FnMut(
-    MutexGuard<'_, TermState>,
+    TermGuard<'_>,
     TerminalId,
     (&mut bool, &mut u64, bool),
     u64,
@@ -628,7 +627,7 @@ trait Snapshot:
 
 impl<F> Snapshot for F where
     F: FnMut(
-        MutexGuard<'_, TermState>,
+        TermGuard<'_>,
         TerminalId,
         (&mut bool, &mut u64, bool),
         u64,
@@ -645,7 +644,7 @@ impl<F> Snapshot for F where
 /// `seen_releases` is the session's last value of `sync_releases`; `now` is
 /// the time a synchronized update's deadline is measured against.
 fn snapshot(
-    mut st: MutexGuard<'_, TermState>,
+    mut st: TermGuard<'_>,
     id: TerminalId,
     (needs_full, seen_releases, primary): (&mut bool, &mut u64, bool),
     seq: u64,
@@ -715,31 +714,37 @@ mod tests {
     use jetty_protocol::FrameReader;
     use jetty_term::EventBatch;
 
+    fn lock(state: &SharedTerm) -> TermGuard<'_> {
+        state
+            .try_lock_for(Duration::from_secs(5))
+            .expect("the terminal is free")
+    }
+
     fn scratch() -> Scratch {
         Scratch::new()
     }
 
     #[test]
     fn only_the_primary_takes_the_damage() {
-        let state = Mutex::new(TermState::new(10, 3, 0));
+        let state = SharedTerm::new(TermState::new(10, 3, 0));
         let t = TerminalId::from(1);
         let mut s = scratch();
         let (mut full, mut seen) = (false, 0);
         let now = Instant::now();
         // Whatever a new terminal starts with is taken.
         let _ = snapshot(
-            state.lock(),
+            lock(&state),
             t,
             (&mut full, &mut seen, true),
             1,
             now,
             &mut s,
         );
-        state.lock().feed(b"hi", now, &mut EventBatch::new());
+        state.with(|s| s.feed(b"hi", now, &mut EventBatch::new()));
 
         // A session that is not the consumer: every row, damage left alone.
         let u = snapshot(
-            state.lock(),
+            lock(&state),
             t,
             (&mut full, &mut seen, false),
             2,
@@ -751,7 +756,7 @@ mod tests {
         assert_eq!(u.changed.len(), 3);
         // The consumer still finds it, and takes it.
         let u = snapshot(
-            state.lock(),
+            lock(&state),
             t,
             (&mut full, &mut seen, true),
             3,
@@ -762,7 +767,7 @@ mod tests {
         assert!(!u.full && !u.changed.is_empty(), "{u:?}");
         assert!(
             snapshot(
-                state.lock(),
+                lock(&state),
                 t,
                 (&mut full, &mut seen, true),
                 4,
@@ -775,7 +780,7 @@ mod tests {
 
     #[test]
     fn a_second_session_sees_an_expired_update_that_began_another() {
-        let state = Mutex::new(TermState::new(10, 3, 0));
+        let state = SharedTerm::new(TermState::new(10, 3, 0));
         let t = TerminalId::from(1);
         let mut s = scratch();
         // Every time is fixed: the program's feeds and the snapshots read the same clock values.
@@ -784,19 +789,17 @@ mod tests {
         let (mut consumer_full, mut consumer_seen) = (false, 0);
         let (mut full, mut seen) = (false, 0);
         let _ = snapshot(
-            state.lock(),
+            lock(&state),
             t,
             (&mut consumer_full, &mut consumer_seen, true),
             1,
             at(0),
             &mut s,
         );
-        state
-            .lock()
-            .feed(b"ab\x1b[?2026hX", at(3000), &mut EventBatch::new());
+        state.with(|s| s.feed(b"ab\x1b[?2026hX", at(3000), &mut EventBatch::new()));
         assert!(
             snapshot(
-                state.lock(),
+                lock(&state),
                 t,
                 (&mut full, &mut seen, false),
                 2,
@@ -807,14 +810,16 @@ mod tests {
             "held: the second session keeps its frame"
         );
         // The hold expires at a feed whose bytes end it and begin another.
-        state
-            .lock()
-            .feed(b"\x1b[?2026lY\x1b[?2026h", at(4500), &mut EventBatch::new());
-        assert!(state.lock().sync_deadline().is_some_and(|d| d > at(4500)));
+        state.with(|s| s.feed(b"\x1b[?2026lY\x1b[?2026h", at(4500), &mut EventBatch::new()));
+        assert!(
+            state
+                .with(|s| s.sync_deadline())
+                .is_some_and(|d| d > at(4500))
+        );
         // The consumer takes the frame the expired hold owed.
         assert!(
             snapshot(
-                state.lock(),
+                lock(&state),
                 t,
                 (&mut consumer_full, &mut consumer_seen, true),
                 3,
@@ -824,7 +829,7 @@ mod tests {
             .is_some()
         );
         let u = snapshot(
-            state.lock(),
+            lock(&state),
             t,
             (&mut full, &mut seen, false),
             4,
@@ -835,7 +840,7 @@ mod tests {
         assert!(u.full);
         assert!(
             snapshot(
-                state.lock(),
+                lock(&state),
                 t,
                 (&mut full, &mut seen, false),
                 5,
@@ -949,7 +954,7 @@ mod tests {
         set_read_timeout(&peer, Some(Duration::from_secs(5))).expect("timeout");
         let mut stream = SharedStream::new(accept(&listener).expect("accept"));
 
-        let state = Mutex::new(TermState::new(80, 24, 0));
+        let state = SharedTerm::new(TermState::new(80, 24, 0));
         let (out_tx, inbox) = outbox(QueueBudget::default());
         out_tx.show(Vec::new());
         assert!(out_tx.msg(ServerMsg::notice("hi")));
@@ -961,7 +966,7 @@ mod tests {
         std::thread::scope(|s| {
             // Stands in for a PTY reader holding the lock through a long batch.
             s.spawn(|| {
-                let _guard = state.lock();
+                let _guard = lock(&state);
                 locked_tx.send(()).expect("signal locked");
                 release_rx.recv().expect("wait for release");
             });
@@ -1016,7 +1021,7 @@ mod tests {
             unbounded().0,
         );
         let t = TerminalId::from(4);
-        let state = Arc::new(Mutex::new(TermState::new(10, 3, 0)));
+        let state = SharedTerm::new(TermState::new(10, 3, 0));
         session.show(vec![Shown { id: t, state }]);
         latency.key(t, jetty_platform::monotonic_ns());
         session.push(Duration::ZERO).expect("push");
@@ -1057,22 +1062,22 @@ mod tests {
             router_tx,
         );
         let (bad, good) = (TerminalId::from(1), TerminalId::from(2));
-        let bad_state = Arc::new(Mutex::new(TermState::new(10, 3, 0)));
-        let good_state = Arc::new(Mutex::new(TermState::new(10, 3, 0)));
+        let bad_state = SharedTerm::new(TermState::new(10, 3, 0));
+        let good_state = SharedTerm::new(TermState::new(10, 3, 0));
         let shown = || {
             vec![
                 Shown {
                     id: bad,
-                    state: Arc::clone(&bad_state),
+                    state: bad_state.clone(),
                 },
                 Shown {
                     id: good,
-                    state: Arc::clone(&good_state),
+                    state: good_state.clone(),
                 },
             ]
         };
         let reads = std::cell::Cell::new(0_u32);
-        let mut snap = |g: MutexGuard<'_, TermState>,
+        let mut snap = |g: TermGuard<'_>,
                         id: TerminalId,
                         full: (&mut bool, &mut u64, bool),
                         seq: u64,
@@ -1120,9 +1125,7 @@ mod tests {
         // Before the router reacts, its view still shows the terminal, and
         // both terminals are damaged again.
         session.show(shown());
-        good_state
-            .lock()
-            .feed(b"hi", Instant::now(), &mut EventBatch::new());
+        good_state.with(|s| s.feed(b"hi", Instant::now(), &mut EventBatch::new()));
         damage.mark(bad);
         damage.mark(good);
         session.collect_damage();

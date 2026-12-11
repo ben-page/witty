@@ -17,10 +17,10 @@ use jetty_protocol::{
     ClientMsg, KeyCode, KeyEvent, KeyKind, MouseEvent, Pos, PosRange, SearchOutcome, SearchQuery,
     SpanKind,
 };
-use jetty_pty::{PtyError, PtySpawner, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
+use jetty_pty::{
+    PtyError, PtySpawner, SharedTerm, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
+};
 use jetty_server::{ExitWaits, ServerError};
-use jetty_term::TermState;
-use parking_lot::Mutex;
 
 /// Starts real PTYs whose `resize` panics, and whose `state` panics once for
 /// the terminal whose id `panic_on_state` holds (0: none).
@@ -36,14 +36,14 @@ struct PanickingIo {
 }
 
 impl TerminalIo for PanickingIo {
-    fn state(&self) -> &Arc<Mutex<TermState>> {
+    fn shared(&self) -> &SharedTerm {
         assert!(
             self.armed
                 .compare_exchange(self.id, 0, Ordering::SeqCst, Ordering::SeqCst)
                 .is_err(),
             "deliberate panic in state"
         );
-        self.inner.state()
+        self.inner.shared()
     }
     fn write(&self, bytes: Vec<u8>) {
         self.inner.write(bytes);
