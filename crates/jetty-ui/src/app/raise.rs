@@ -5,20 +5,22 @@
 //!
 //! On Wayland a window cannot raise itself without a token, and winit's own
 //! tokens carry no input serial, so compositors with focus stealing
-//! prevention ignore them. The window keeps a
-//! [`jetty_platform::WaylandSession`] (created at its first frame; `None` on
-//! X11; [`can_activate`](jetty_platform::WaylandSession::can_activate) is
-//! false without `xdg_activation_v1`): its tokens carry the latest input serial
-//! on this window, and it activates this window with a token another one
-//! obtained. It runs on eframe's thread only, is pumped once per frame, and
-//! is closed when the window closes. It is also the window's key tap
-//! ([`RaiseUi::key_tap`], ADR-0033).
+//! prevention ignore them. The window keeps the platform's
+//! [`WindowSession`] ([`jetty_platform::window_session`], created at its
+//! first frame; on Wayland the Wayland session, `None` on X11), whose
+//! [`Activator`] (`None` without `xdg_activation_v1`) makes tokens that carry
+//! the latest input on this window and activates this window with a token
+//! another one obtained. Without an activator a `Raise` asks for attention
+//! through egui. The session runs on eframe's thread only, is pumped once per
+//! frame, and is closed when the window closes. It is also the window's key
+//! tap ([`RaiseUi::key_tap`], ADR-0033).
 // A match on a wire enum names every variant, so a new variant is a compile error here (#198).
 #![deny(clippy::wildcard_enum_match_arm)]
 
 use std::time::Instant;
 
-use jetty_platform::{KeyTap, WaylandSession};
+use jetty_platform::raw_window_handle::HasDisplayHandle;
+use jetty_platform::{ActivationToken, Activator, KeyTap, WindowSession};
 use jetty_protocol::{
     ClientMsg, OverviewRequest, ServerMsg, TerminalId, WireToken, WorkspaceId,
     valid_activation_token,
@@ -31,9 +33,9 @@ use crate::ConnState;
 /// The window's side of raising.
 #[derive(Default)]
 pub(super) struct RaiseUi {
-    /// The Wayland session; `None` until the first frame, on X11, or once
-    /// closed.
-    wayland: Option<WaylandSession>,
+    /// The window's platform session; `None` until the first frame, where
+    /// the platform has none (X11), or once closed.
+    session: Option<Box<dyn WindowSession>>,
     /// Whether creating the session was tried (once per window).
     tried: bool,
     /// A `Raise` to carry out, the latest one winning.
@@ -53,13 +55,72 @@ impl RaiseUi {
         self.focus = FocusReport::default();
     }
 
-    /// The key tap: the Wayland session's when there is a session, else
+    /// The key tap: the window session's when there is a session, else
     /// `other` (the app's `NoKeyTap`, or a test's tap).
     pub(super) fn key_tap<'a>(&'a mut self, other: &'a mut dyn KeyTap) -> &'a mut dyn KeyTap {
-        match &mut self.wayland {
+        match &mut self.session {
             Some(session) => session.keys(),
             None => other,
         }
+    }
+
+    /// The window session's activator, when it has one.
+    fn activator(&mut self) -> Option<&mut dyn Activator> {
+        self.session.as_deref_mut()?.activator()
+    }
+
+    /// Whether this window can ask for and use activation tokens.
+    fn can_activate(&mut self) -> bool {
+        self.activator().is_some()
+    }
+
+    /// Carries out a `Raise` that arrived ([`raise_plan`]): the command for
+    /// the window, `Focus` once activated, else a request for attention;
+    /// `None` when no `Raise` is pending.
+    fn raise_now(&mut self, window: &dyn HasDisplayHandle) -> Option<egui::ViewportCommand> {
+        let PendingRaise { token } = self.raise.take()?;
+        let plan = raise_plan(token, self.can_activate());
+        let activated = match (&plan, self.activator()) {
+            // The protocol's token rule and the platform's are the same rule (their caps are tied by a test
+            // below), so a planned token converts; one that did not would ask for attention.
+            (RaisePlan::Activate(t), Some(a)) => ActivationToken::new(t).is_some_and(|token| {
+                a.activate(window, &token)
+                    .inspect_err(|e| tracing::warn!(error = %e, "could not activate the window"))
+                    .is_ok()
+            }),
+            _ => false,
+        };
+        tracing::debug!(?plan, activated, "raising the window");
+        Some(if activated {
+            egui::ViewportCommand::Focus
+        } else {
+            egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational)
+        })
+    }
+
+    /// Brings `target` in another window: waits for a token when this window
+    /// can ask for one, else goes at once (see [`RevealWait::start`]).
+    fn start_reveal(&mut self, target: Bring) -> Vec<ClientMsg> {
+        let can_wait = self.can_activate();
+        self.reveal.start(target, can_wait)
+    }
+
+    /// One frame of the reveal wait at `now`: asks for a pending reveal's
+    /// token, takes a token that arrived (every frame, so a late answer
+    /// never serves a later reveal), and returns the `Reveal` or
+    /// `RaiseWorkspace` to send, with its token or without after
+    /// [`TOKEN_WAIT`].
+    fn reveal_step(&mut self, window: &dyn HasDisplayHandle, now: Instant) -> Option<ClientMsg> {
+        if self.reveal.token_request(now)
+            && let Some(a) = self.activator()
+        {
+            a.request_token(window);
+        }
+        let token = self
+            .activator()
+            .and_then(|a| a.poll_token(window))
+            .map(|t| t.as_str().to_owned());
+        self.reveal.poll(token, now)
     }
 }
 
@@ -264,34 +325,25 @@ impl ClientApp {
         }
     }
 
-    /// Whether this window can ask for and use activation tokens: a Wayland
-    /// session whose compositor offers `xdg_activation_v1`.
-    fn can_activate(&self) -> bool {
-        self.raise
-            .wayland
-            .as_ref()
-            .is_some_and(WaylandSession::can_activate)
-    }
-
-    /// From `logic`, first thing each frame: creates the Wayland session at the
-    /// first frame, then dispatches its events (once per frame; eframe's
-    /// loop has read them from the socket).
-    pub(super) fn pump_wayland(&mut self, frame: &eframe::Frame) {
+    /// From `logic`, first thing each frame: creates the window session at
+    /// the first frame, then pumps it (once per frame; on Wayland eframe's
+    /// loop has read its events from the socket).
+    pub(super) fn pump_window_session(&mut self, frame: &eframe::Frame) {
         if !std::mem::replace(&mut self.raise.tried, true) {
-            self.raise.wayland = WaylandSession::new(frame)
+            self.raise.session = jetty_platform::window_session(frame)
                 .inspect_err(|e| {
-                    tracing::warn!(error = %e, "no Wayland session: no activation or key tap");
+                    tracing::warn!(error = %e, "no window session: no activation or key tap");
                 })
                 .ok()
                 .flatten();
             tracing::debug!(
-                session = self.raise.wayland.is_some(),
-                activation = self.can_activate(),
+                session = self.raise.session.is_some(),
+                activation = self.raise.can_activate(),
                 "window activation"
             );
         }
-        if let Some(a) = &mut self.raise.wayland {
-            a.pump(frame);
+        if let Some(s) = &mut self.raise.session {
+            s.pump(frame);
         }
     }
 
@@ -299,34 +351,18 @@ impl ClientApp {
     /// follows is applied): raises this window for a `Raise` that arrived
     /// ([`raise_plan`]); a later `Raise` replaces an earlier one.
     pub(super) fn carry_out_raise(&mut self, frame: &eframe::Frame) {
-        let Some(PendingRaise { token }) = self.raise.raise.take() else {
-            return;
-        };
-        let plan = raise_plan(token, self.can_activate());
-        let activated = match (&plan, &mut self.raise.wayland) {
-            (RaisePlan::Activate(t), Some(a)) => a
-                .activate(frame, t)
-                .inspect_err(|e| tracing::warn!(error = %e, "could not activate the window"))
-                .is_ok(),
-            _ => false,
-        };
-        tracing::debug!(?plan, activated, "raising the window");
-        let cmd = if activated {
-            egui::ViewportCommand::Focus
-        } else {
-            egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational)
-        };
-        self.ctx.send_viewport_cmd(cmd);
+        if let Some(cmd) = self.raise.raise_now(frame) {
+            self.ctx.send_viewport_cmd(cmd);
+        }
     }
 
     /// Raises the window showing `target` (the Overview's Open): asks for an
     /// activation token now, at the click or key, and sends the `Reveal` or
     /// `RaiseWorkspace` when it arrives (see
-    /// [`reveal_tokens`](Self::reveal_tokens)). With no session (X11) it
+    /// [`reveal_tokens`](Self::reveal_tokens)). With no activator (X11) it
     /// goes at once without one.
     pub(super) fn reveal_with_token(&mut self, target: Bring) {
-        let can_wait = self.can_activate();
-        for m in self.raise.reveal.start(target, can_wait) {
+        for m in self.raise.start_reveal(target) {
             self.send(m);
         }
     }
@@ -346,19 +382,7 @@ impl ClientApp {
     /// frames coming while a token is awaited: the session sees its answer
     /// only when a frame pumps it.
     pub(super) fn reveal_tokens(&mut self, frame: &eframe::Frame) {
-        let now = Instant::now();
-        if self.raise.reveal.token_request(now)
-            && let Some(a) = &mut self.raise.wayland
-        {
-            a.request_token(frame);
-        }
-        // Taken every frame, so a late answer never serves a later reveal.
-        let token = self
-            .raise
-            .wayland
-            .as_mut()
-            .and_then(|a| a.poll_token(frame));
-        if let Some(m) = self.raise.reveal.poll(token, now) {
+        if let Some(m) = self.raise.reveal_step(frame, Instant::now()) {
             self.send(m);
         }
         if self.raise.reveal.take_close() {
@@ -381,25 +405,34 @@ impl ClientApp {
 
     /// From `logic`: the window is closing (a close request is in this
     /// frame's input, from the user or from a `Close` sent earlier): the
-    /// Wayland session releases its Wayland objects while the display is still
-    /// live (a plain drop would leak them).
-    pub(super) fn close_wayland_if_closing(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+    /// window session releases its platform objects while the window is still
+    /// open (the Wayland session leaks them on a plain drop).
+    pub(super) fn close_session_if_closing(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
         if ctx.input(|i| i.viewport().close_requested())
-            && let Some(a) = self.raise.wayland.take()
+            && let Some(s) = self.raise.session.take()
         {
-            a.close(frame);
+            s.close(frame);
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+    use std::collections::VecDeque;
+    use std::rc::Rc;
     use std::time::Duration;
+
+    use jetty_platform::raw_window_handle::DisplayHandle;
 
     use super::*;
 
     /// Nothing to send now.
     const NONE: Vec<ClientMsg> = Vec::new();
+
+    /// A raise that could not activate the window.
+    const ATTENTION: egui::ViewportCommand =
+        egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational);
 
     fn t(n: u64) -> Bring {
         Bring::Terminal(TerminalId::from(n))
@@ -787,6 +820,163 @@ mod tests {
             launched.map(|l| (l.target, l.activation_token)),
             Some((target, Some("tok".into())))
         );
+    }
+
+    /// What the scripted window session was asked, and what it hands out.
+    #[derive(Default)]
+    struct Script {
+        /// Tokens requested and not yet answered.
+        in_flight: Vec<String>,
+        /// Answered tokens, until `poll_token` takes them.
+        answered: VecDeque<String>,
+        /// How many tokens were requested.
+        requests: u32,
+        /// The tokens `activate` was called with (it always fails).
+        activations: Vec<String>,
+    }
+
+    impl Script {
+        /// The compositor answers every request in flight.
+        fn answer(&mut self) {
+            self.answered.extend(self.in_flight.drain(..));
+        }
+    }
+
+    /// A window session whose activator makes a token per request (answered when the test says) and fails every
+    /// activation; with `activation` false it has no activator.
+    struct ScriptedSession {
+        script: Rc<RefCell<Script>>,
+        activation: bool,
+        keys: jetty_platform::NoKeyTap,
+    }
+
+    impl ScriptedSession {
+        fn boxed(script: &Rc<RefCell<Script>>, activation: bool) -> Box<dyn WindowSession> {
+            Box::new(Self {
+                script: Rc::clone(script),
+                activation,
+                keys: jetty_platform::NoKeyTap,
+            })
+        }
+    }
+
+    impl WindowSession for ScriptedSession {
+        fn pump(&mut self, _window: &dyn HasDisplayHandle) {}
+
+        fn keys(&mut self) -> &mut dyn KeyTap {
+            &mut self.keys
+        }
+
+        fn activator(&mut self) -> Option<&mut dyn Activator> {
+            if self.activation { Some(self) } else { None }
+        }
+
+        fn close(self: Box<Self>, _window: &dyn HasDisplayHandle) {}
+    }
+
+    impl Activator for ScriptedSession {
+        fn request_token(&mut self, _window: &dyn HasDisplayHandle) {
+            let mut s = self.script.borrow_mut();
+            s.requests += 1;
+            let token = format!("tok-{}", s.requests);
+            s.in_flight.push(token);
+        }
+
+        fn poll_token(&mut self, _window: &dyn HasDisplayHandle) -> Option<ActivationToken> {
+            let token = self.script.borrow_mut().answered.pop_front()?;
+            ActivationToken::new(&token)
+        }
+
+        fn activate(
+            &mut self,
+            _window: &dyn HasDisplayHandle,
+            token: &ActivationToken,
+        ) -> Result<(), jetty_platform::PlatformError> {
+            self.script
+                .borrow_mut()
+                .activations
+                .push(token.as_str().to_owned());
+            Err(jetty_platform::PlatformError::Io {
+                context: "activate",
+                path: std::path::PathBuf::new(),
+                source: std::io::Error::other("scripted failure"),
+            })
+        }
+    }
+
+    #[test]
+    fn a_scripted_activator_serves_a_reveal() {
+        let window = DisplayHandle::web();
+        let t0 = Instant::now();
+        let ms = Duration::from_millis;
+        let script = Rc::new(RefCell::new(Script::default()));
+        let mut raise = RaiseUi {
+            session: Some(ScriptedSession::boxed(&script, true)),
+            ..RaiseUi::default()
+        };
+
+        // A reveal waits for the token asked for at the click, and carries it.
+        assert_eq!(raise.start_reveal(t(3)), NONE);
+        assert_eq!(raise.reveal_step(&window, t0), None, "asked, not answered");
+        assert_eq!(script.borrow().requests, 1);
+        assert_eq!(raise.reveal_step(&window, t0 + ms(10)), None, "asks once");
+        assert_eq!(script.borrow().requests, 1);
+        script.borrow_mut().answer();
+        assert_eq!(
+            raise.reveal_step(&window, t0 + ms(20)),
+            Some(reveal(t(3), Some("tok-1")))
+        );
+
+        // Adversarial: activation fails, so the window asks for attention.
+        raise.raise = Some(PendingRaise {
+            token: Some("from-server".into()),
+        });
+        assert_eq!(raise.raise_now(&window), Some(ATTENTION));
+        assert_eq!(script.borrow().activations, ["from-server"]);
+        assert_eq!(raise.raise_now(&window), None, "carried out once");
+
+        // Adversarial: the token arrives after TOKEN_WAIT. The reveal has gone without one; the late token is
+        // taken and dropped, and the next reveal waits for its own.
+        assert_eq!(raise.start_reveal(t(4)), NONE);
+        assert_eq!(raise.reveal_step(&window, t0), None);
+        assert_eq!(
+            raise.reveal_step(&window, t0 + TOKEN_WAIT),
+            Some(reveal(t(4), None))
+        );
+        script.borrow_mut().answer();
+        assert_eq!(raise.reveal_step(&window, t0 + TOKEN_WAIT + ms(5)), None);
+        assert!(
+            script.borrow().answered.is_empty(),
+            "the late token is taken"
+        );
+        assert_eq!(raise.start_reveal(t(5)), NONE);
+        assert_eq!(
+            raise.reveal_step(&window, t0 + TOKEN_WAIT + ms(10)),
+            None,
+            "the late token does not serve it"
+        );
+        script.borrow_mut().answer();
+        assert_eq!(
+            raise.reveal_step(&window, t0 + TOKEN_WAIT + ms(20)),
+            Some(reveal(t(5), Some("tok-3")))
+        );
+
+        // A session without an activator: the reveal goes at once, and a raise asks for attention.
+        let mut raise = RaiseUi {
+            session: Some(ScriptedSession::boxed(&script, false)),
+            ..RaiseUi::default()
+        };
+        assert_eq!(raise.start_reveal(t(6)), vec![reveal(t(6), None)]);
+        raise.raise = Some(PendingRaise {
+            token: Some("tok".into()),
+        });
+        assert_eq!(raise.raise_now(&window), Some(ATTENTION));
+        assert_eq!(
+            script.borrow().requests,
+            3,
+            "no request without an activator"
+        );
+        assert_eq!(script.borrow().activations.len(), 1, "no activation either");
     }
 
     #[test]

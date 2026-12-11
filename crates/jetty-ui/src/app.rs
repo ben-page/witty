@@ -1248,7 +1248,7 @@ impl eframe::App for ClientApp {
     }
 
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
-        self.pump_wayland(frame);
+        self.pump_window_session(frame);
         self.poll_link();
         // Here rather than in `ui`: eframe calls only `logic` while the
         // window is hidden, and the reader thread keeps delivering.
@@ -1280,7 +1280,7 @@ impl eframe::App for ClientApp {
             // (eframe skips the ui of hidden windows).
             ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
         }
-        self.close_wayland_if_closing(ctx, frame);
+        self.close_session_if_closing(ctx, frame);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {

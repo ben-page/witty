@@ -5,17 +5,18 @@
 //! [`WaylandSession`] holds objects on a private event queue on eframe's `wl_display`. [`seat`] binds every
 //! `wl_seat` with its keyboard and pointer and learns the latest input serial on our surface; `xdg_activation_v1`
 //! (when the compositor offers it) turns that into a token, or uses a token to activate our surface. Each keyboard's
-//! keymap, modifiers and keys also feed the key tap, which [`WaylandSession::keys`] hands out.
+//! keymap, modifiers and keys also feed the key tap, which [`WindowSession::keys`] hands out. The session is the
+//! window's [`WindowSession`], and its [`Activator`] when the compositor offers `xdg_activation_v1`.
 //!
 //! eframe's event loop reads the shared socket; libwayland routes our objects' events to our queue, and
-//! [`WaylandSession::pump`] only dispatches what is already there. It never reads the socket, so it never blocks and
+//! [`WindowSession::pump`] only dispatches what is already there. It never reads the socket, so it never blocks and
 //! never takes eframe's events. Only [`WaylandSession::new`] blocks, for one registry roundtrip at window start.
 //!
 //! The connection is adopted from borrowed handles (valid for the call). Every later call that touches Wayland takes
 //! the display handle again and proceeds only if it is the adopted display, so a handle to another live display is
 //! refused. The check compares addresses, so it assumes one Wayland connection per process: a display freed and
 //! another allocated at the same address, and a display and surface taken from different connections, are not
-//! detected. The `WaylandSession` stays on the window's thread (`!Send`, `!Sync`). [`WaylandSession::close`]
+//! detected. The `WaylandSession` stays on the window's thread (`!Send`, `!Sync`). [`WindowSession::close`]
 //! releases our objects given the display; a plain drop has no display to use, so it leaks them instead.
 
 mod activation;
@@ -40,21 +41,22 @@ use wayland_protocols::xdg::activation::v1::client::xdg_activation_v1::XdgActiva
 
 use self::keys::KeyTaps;
 use self::seat::{Seat, SerialTracker};
-use crate::PlatformError;
 use crate::keys::{KeyTap, NoKeyTap};
+use crate::{ActivationToken, Activator, PlatformError, WindowSession};
 
 /// Our own view of eframe's Wayland connection: a private event queue on the foreign display, our own `wl_seat`
 /// keyboard and pointer listeners (to learn the latest input serial on our surface, and to tap the keyboard), and,
-/// when the compositor offers it, `xdg_activation_v1`. The session has two capabilities: activation
-/// ([`can_activate`](Self::can_activate)) and the key tap ([`keys`](Self::keys)).
+/// when the compositor offers it, `xdg_activation_v1`. The session is a [`WindowSession`] with two capabilities:
+/// activation (its [`Activator`], from [`activator`](WindowSession::activator) when the compositor offers it) and
+/// the key tap ([`keys`](WindowSession::keys)).
 ///
 /// Every method takes the window's display handle (eframe's `Frame` implements `HasDisplayHandle`) and touches
 /// Wayland only when it is the display this `WaylandSession` was created on; with another display it does nothing (or
-/// returns an error, for [`activate`](Self::activate)). It never closes or takes over eframe's connection and never
-/// destroys the window's surface. It is `!Send` and `!Sync`: it stays on the window's thread.
+/// returns an error, for [`activate`](Activator::activate)). It never closes or takes over eframe's connection and
+/// never destroys the window's surface. It is `!Send` and `!Sync`: it stays on the window's thread.
 ///
-/// Close it with [`close`](Self::close) while the window is open. Dropping it without `close` cannot prove the
-/// display is still live, so it leaks our Wayland objects and queue instead of touching a possibly freed display:
+/// Close it with [`close`](WindowSession::close) while the window is open. Dropping it without `close` cannot prove
+/// the display is still live, so it leaks our Wayland objects and queue instead of touching a possibly freed display:
 /// harmless at exit (there is one `WaylandSession` per window process), but our seat listeners keep queueing events
 /// that nobody dispatches, so a window that drops a `WaylandSession` and keeps running should `close` it instead.
 ///
@@ -67,11 +69,11 @@ use crate::keys::{KeyTap, NoKeyTap};
 /// shared_across_threads::<jetty_platform::WaylandSession>();
 /// ```
 pub struct WaylandSession {
-    /// `None` once [`close`](Self::close) has released it (only `close` and `Drop` take it).
+    /// `None` once [`close`](WindowSession::close) has released it (only `close` and `Drop` take it).
     session: Option<Session>,
     /// The adopted `wl_display`, only compared, never dereferenced.
     display: NonNull<c_void>,
-    /// What [`keys`](Self::keys) hands out once the session is gone (only inside `close` and `Drop`).
+    /// What [`keys`](WindowSession::keys) hands out once the session is gone (only inside `close` and `Drop`).
     no_keys: NoKeyTap,
     /// Keeps the `WaylandSession` on the window's thread (`!Send`, `!Sync`), where the display is used.
     _thread_bound: PhantomData<*const ()>,
@@ -98,15 +100,15 @@ struct State {
     /// The token request in flight, if any.
     pending: Option<XdgActivationTokenV1>,
     /// The token the compositor sent (already checked by the activation token rule, `ActivationToken`'s), until
-    /// [`WaylandSession::poll_token`] takes it.
-    token: Option<String>,
+    /// [`Activator::poll_token`] takes it.
+    token: Option<ActivationToken>,
     /// The key tap, fed by every seat's keyboard.
     keys: KeyTaps,
 }
 
 impl WaylandSession {
     /// None when the handles are not Wayland. A session whenever both are, whether or not the compositor offers
-    /// `xdg_activation_v1` (see [`can_activate`](Self::can_activate)).
+    /// `xdg_activation_v1` (without it [`activator`](WindowSession::activator) is `None`).
     ///
     /// `handles` is the window (eframe's `Frame`); call it on the window's thread. Blocks for one registry
     /// roundtrip.
@@ -173,10 +175,26 @@ impl WaylandSession {
         }))
     }
 
-    /// Once per frame: dispatches our queue without blocking (events eframe's loop already read from the socket).
-    /// Does nothing when `display` is not the adopted display.
-    pub fn pump(&mut self, display: &impl HasDisplayHandle) {
-        let Some(_live) = self.proof(display) else {
+    /// `display`'s handle if it is the adopted display: holding it keeps that display live (the handle's borrow
+    /// guarantees validity) while we use our connection.
+    fn proof<'d>(&self, display: &'d dyn HasDisplayHandle) -> Option<DisplayHandle<'d>> {
+        let handle = display.display_handle().ok()?;
+        is_display(handle.as_raw(), self.display).then_some(handle)
+    }
+
+    /// Whether the compositor offers `xdg_activation_v1`, so tokens and activation work.
+    fn can_activate(&self) -> bool {
+        self.session
+            .as_ref()
+            .is_some_and(|s| s.state.activation.is_some())
+    }
+}
+
+impl WindowSession for WaylandSession {
+    /// Dispatches our queue without blocking (events eframe's loop already read from the socket). Does nothing
+    /// when `window` is not on the adopted display.
+    fn pump(&mut self, window: &dyn HasDisplayHandle) {
+        let Some(_live) = self.proof(window) else {
             return;
         };
         let Some(session) = self.session.as_mut() else {
@@ -187,33 +205,35 @@ impl WaylandSession {
         let _ = session.queue.dispatch_pending(&mut session.state);
     }
 
-    /// The key tap: the keypad records and modifiers that [`pump`](Self::pump) dispatched from our keyboards. Its
-    /// `drain` and `mods_now` touch no Wayland object, so this takes no display handle.
-    pub fn keys(&mut self) -> &mut dyn KeyTap {
+    /// The keypad records and modifiers that [`pump`](WindowSession::pump) dispatched from our keyboards. Its
+    /// `drain` and `mods_now` touch no Wayland object.
+    fn keys(&mut self) -> &mut dyn KeyTap {
         match self.session.as_mut() {
             Some(session) => &mut session.state.keys,
             None => &mut self.no_keys,
         }
     }
 
-    /// Destroys our Wayland objects and queue, after checking that `display` is the adopted display (so it is
-    /// live). With another display it leaks them, as a plain drop does (see the type docs).
-    pub fn close(mut self, display: &impl HasDisplayHandle) {
-        if let Some(_live) = self.proof(display) {
-            drop(self.session.take());
+    /// This session, when the compositor offers `xdg_activation_v1`.
+    fn activator(&mut self) -> Option<&mut dyn Activator> {
+        if self.can_activate() {
+            Some(self)
+        } else {
+            None
         }
     }
 
-    /// `display`'s handle if it is the adopted display: holding it keeps that display live (the handle's borrow
-    /// guarantees validity) while we use our connection.
-    fn proof<'d>(&self, display: &'d impl HasDisplayHandle) -> Option<DisplayHandle<'d>> {
-        let handle = display.display_handle().ok()?;
-        is_display(handle.as_raw(), self.display).then_some(handle)
+    /// Destroys our Wayland objects and queue, after checking that `window` is on the adopted display (so it is
+    /// live). With another display it leaks them, as a plain drop does (see the type docs).
+    fn close(mut self: Box<Self>, window: &dyn HasDisplayHandle) {
+        if let Some(_live) = self.proof(window) {
+            drop(self.session.take());
+        }
     }
 }
 
 impl Drop for WaylandSession {
-    /// Without [`close`](WaylandSession::close)'s proof that the display is live, touching our connection could use a
+    /// Without [`close`](WindowSession::close)'s proof that the display is live, touching our connection could use a
     /// freed `wl_display`, so the session is leaked (see the type docs).
     fn drop(&mut self) {
         if let Some(session) = self.session.take() {
@@ -235,7 +255,7 @@ impl Session {
 impl Drop for Session {
     /// Destroys every object we created (never the surface), so the compositor sends nothing more to a queue that
     /// is about to go; the guest backend then forgets its proxies and leaves the connection open. Runs only from
-    /// [`WaylandSession::close`], with the display proven live.
+    /// [`WindowSession::close`], with the display proven live.
     fn drop(&mut self) {
         let state = &mut self.state;
         if let Some(token) = state.pending.take() {

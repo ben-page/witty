@@ -2,10 +2,10 @@
 //!
 //! winit 0.30 on Wayland cannot raise an existing window: `focus_window` does nothing, and
 //! `request_activation_token` sends no input serial, so compositors with focus stealing prevention ignore the
-//! token. This capability of the [`WaylandSession`] turns the latest input serial on our surface (learned by the
-//! seats, [`super::seat`]) into an `xdg_activation_v1` token for another window to use, or uses a token to
-//! activate our surface. A compositor without `xdg_activation_v1` leaves the session without this capability
-//! ([`WaylandSession::can_activate`]).
+//! token. This capability of the [`WaylandSession`], its [`Activator`], turns the latest input serial on our
+//! surface (learned by the seats, [`super::seat`]) into an `xdg_activation_v1` token for another window to use, or
+//! uses a token to activate our surface. A compositor without `xdg_activation_v1` leaves the session without this
+//! capability ([`WindowSession::activator`](crate::WindowSession::activator) is `None`).
 
 use raw_window_handle::HasDisplayHandle;
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle};
@@ -15,27 +15,18 @@ use wayland_protocols::xdg::activation::v1::client::xdg_activation_token_v1::{
 use wayland_protocols::xdg::activation::v1::client::xdg_activation_v1::XdgActivationV1;
 
 use super::{State, WaylandSession};
-use crate::{PlatformError, token};
+use crate::{ActivationToken, Activator, PlatformError};
 
-impl WaylandSession {
-    /// Whether the compositor offers `xdg_activation_v1`, so tokens and activation work. Without it
-    /// [`request_token`](Self::request_token) does nothing, [`poll_token`](Self::poll_token) is `None` and
-    /// [`activate`](Self::activate) fails.
-    #[must_use]
-    pub fn can_activate(&self) -> bool {
-        self.session
-            .as_ref()
-            .is_some_and(|s| s.state.activation.is_some())
-    }
-
+/// Without `xdg_activation_v1` (the session hands out no activator then) [`request_token`](Self::request_token)
+/// does nothing, [`poll_token`](Self::poll_token) is `None` and [`activate`](Self::activate) fails.
+impl Activator for WaylandSession {
     /// Starts a token request for our surface with the latest input serial and its seat.
     ///
     /// Without an input serial on our surface the request goes out without one; the compositor then decides
     /// whether the token may raise anything. A request still in flight is replaced. If the request cannot be sent
     /// (the connection is dead), [`poll_token`](Self::poll_token) stays `None`. Does nothing when `display` is not
-    /// the adopted display, or when the compositor offers no `xdg_activation_v1`
-    /// ([`can_activate`](Self::can_activate)).
-    pub fn request_token(&mut self, display: &impl HasDisplayHandle) {
+    /// the adopted display, or when the compositor offers no `xdg_activation_v1`.
+    fn request_token(&mut self, display: &dyn HasDisplayHandle) {
         let Some(_live) = self.proof(display) else {
             return;
         };
@@ -63,8 +54,8 @@ impl WaylandSession {
 
     /// The token once the compositor answers; None while pending, and when `display` is not the adopted display
     /// (the token is kept for a call with the right one). A token the compositor sent that breaks the activation
-    /// token rule is dropped, so this never returns one.
-    pub fn poll_token(&mut self, display: &impl HasDisplayHandle) -> Option<String> {
+    /// token rule is dropped when it arrives.
+    fn poll_token(&mut self, display: &dyn HasDisplayHandle) -> Option<ActivationToken> {
         let _live = self.proof(display)?;
         self.session.as_mut()?.state.token.take()
     }
@@ -72,18 +63,14 @@ impl WaylandSession {
     /// Activates our surface with a token another client obtained.
     ///
     /// # Errors
-    /// [`PlatformError::InvalidActivationToken`] (before any Wayland request) when the token is empty, longer than
-    /// 256 bytes or not printable, non-space ASCII; [`PlatformError::Wayland`] when `display` is not the adopted
-    /// display, the compositor offers no `xdg_activation_v1`, the surface is gone or the connection failed.
-    pub fn activate(
+    /// [`PlatformError::Wayland`] when `display` is not the adopted display, the compositor offers no
+    /// `xdg_activation_v1`, the surface is gone or the connection failed. The token meets the activation token rule
+    /// by its type.
+    fn activate(
         &mut self,
-        display: &impl HasDisplayHandle,
-        token: &str,
+        display: &dyn HasDisplayHandle,
+        token: &ActivationToken,
     ) -> Result<(), PlatformError> {
-        // The activation token rule, defined once: `ActivationToken`'s.
-        if !token::valid(token) {
-            return Err(PlatformError::InvalidActivationToken);
-        }
         let not_live = || PlatformError::Wayland {
             context: "activate",
             message: "the display handle is not this window's Wayland display".to_owned(),
@@ -103,7 +90,7 @@ impl WaylandSession {
                 message: "the window's surface is gone".to_owned(),
             });
         }
-        activation.activate(token.to_owned(), &state.surface);
+        activation.activate(token.as_str().to_owned(), &state.surface);
         session.flush("activate")
     }
 }
@@ -122,7 +109,7 @@ impl Dispatch<XdgActivationV1, ()> for State {
 }
 
 impl Dispatch<XdgActivationTokenV1, ()> for State {
-    /// The compositor's answer to [`WaylandSession::request_token`]; answers to a replaced request are dropped.
+    /// The compositor's answer to [`Activator::request_token`]; answers to a replaced request are dropped.
     fn event(
         state: &mut Self,
         token: &XdgActivationTokenV1,
@@ -138,7 +125,7 @@ impl Dispatch<XdgActivationTokenV1, ()> for State {
             state.pending = None;
             token.destroy();
             // Tokens are checked before any use: one that breaks the rule is dropped, never handed on.
-            state.token = token::valid(&value).then_some(value);
+            state.token = ActivationToken::new(&value);
         }
     }
 }

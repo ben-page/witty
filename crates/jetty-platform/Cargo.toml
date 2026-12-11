@@ -16,6 +16,7 @@ thiserror.workspace = true
 wayland-client = { workspace = true, optional = true }
 wayland-backend = { workspace = true, optional = true, features = ["client_system", "dlopen"] }
 wayland-protocols = { workspace = true, optional = true, features = ["client", "staging"] }
+# Feature `window-session` (the window handles the window session traits take).
 raw-window-handle = { workspace = true, optional = true }
 # Feature `desktop-settings` (the desktop's settings, read through the XDG settings portal on the session bus).
 jetty-dbus = { workspace = true, optional = true }
@@ -38,13 +39,18 @@ conformance = []
 ## `Writable` and `poll_writable_or_woken`. Only jetty-pty enables it; the gate fails if the client or tray app links
 ## `portable-pty`.
 pty = ["dep:portable-pty"]
-## eframe's Wayland connection as a session (`WaylandSession`): xdg-activation (tokens with input serials, and
-## activation) and the key tap (keypad keys and the full modifier set, through xkb).
+## A client window's session (`window.rs`): the `WindowSession` and `Activator` traits and the `window_session`
+## factory, which finds no session unless an implementation's feature (`wayland`) is on. Names only
+## `raw-window-handle`, so it builds on every target.
+window-session = ["dep:raw-window-handle"]
+## eframe's Wayland connection as a session (`WaylandSession`, a `WindowSession`): xdg-activation (its `Activator`:
+## tokens with input serials, and activation) and the key tap (keypad keys and the full modifier set, through xkb).
+## jetty-ui turns it on only for Unix targets other than macOS.
 wayland = [
+    "window-session",
     "dep:wayland-client",
     "dep:wayland-backend",
     "dep:wayland-protocols",
-    "dep:raw-window-handle",
     "dep:xkbcommon-dl",
 ]
 ## The desktop's settings through the XDG settings portal (`jetty-dbus`): the desktop's monospace font for

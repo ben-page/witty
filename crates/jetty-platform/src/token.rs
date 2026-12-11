@@ -28,8 +28,8 @@ impl ActivationToken {
     }
 }
 
-/// Whether `token` meets the activation token rule ([`ActivationToken`]); for checks that keep their own `String`.
-pub(crate) fn valid(token: &str) -> bool {
+/// Whether `token` meets the activation token rule ([`ActivationToken`]).
+fn valid(token: &str) -> bool {
     !token.is_empty()
         && token.len() <= MAX_ACTIVATION_TOKEN
         && token.bytes().all(|b| b.is_ascii_graphic())

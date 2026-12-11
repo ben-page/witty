@@ -42,9 +42,6 @@ pub enum PlatformError {
         /// The underlying error.
         source: io::Error,
     },
-    /// An activation token is empty, longer than 256 bytes, or has a byte outside printable, non-space ASCII.
-    #[error("invalid activation token")]
-    InvalidActivationToken,
     /// A Wayland request or the Wayland connection failed.
     #[error("wayland {context}: {message}")]
     Wayland {

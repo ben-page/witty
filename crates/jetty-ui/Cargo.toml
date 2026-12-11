@@ -9,9 +9,10 @@ publish.workspace = true
 [dependencies]
 jetty-protocol.workspace = true
 jetty-config.workspace = true
-# `wayland`: the window's Wayland session (`app/raise.rs`): raise this window, hand tokens to others, and the key
-# tap that names keypad keys and adds Super, Hyper, Meta and the locks (ADR-0033).
-jetty-platform = { workspace = true, features = ["wayland", "desktop-settings"] }
+# `window-session`: the window's platform session (`app/raise.rs`): raise this window, hand tokens to others, and
+# the key tap that names keypad keys and adds Super, Hyper, Meta and the locks (ADR-0033). The implementation's
+# feature is per target, below.
+jetty-platform = { workspace = true, features = ["window-session", "desktop-settings"] }
 jetty-core.workspace = true
 jetty-render.workspace = true
 # Checking and sniffing a link's file (on the window's link worker).
@@ -24,6 +25,10 @@ thiserror.workspace = true
 tracing.workspace = true
 # Preedit cell widths: the server engine's width table (jetty-vt pins the same version).
 unicode-width.workspace = true
+
+# The Wayland session (`wayland`) only where Wayland exists; elsewhere `window_session` finds none.
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+jetty-platform = { workspace = true, features = ["wayland"] }
 
 [dev-dependencies]
 tracing-subscriber.workspace = true
