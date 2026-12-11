@@ -35,7 +35,7 @@ Sources of truth, in order:
 
 - **Dependencies point inward.** `core` depends on no other workspace crate. Adapters depend on `core`. Binaries depend on everything and contain only wiring.
 - **`core` is pure.** It holds the workspace/tab/terminal/session model, the status state machine, lifecycle rules and context types. It does no I/O and spawns no threads. Behavior is tested with plain unit tests, with no PTYs or windows.
-- **Ports are traits defined in `core`** (e.g. `AgentAdapter`, `ContextProvider`, `SessionStore`, `ClientStateStore`). Concrete implementations live in adapter crates. Time is not a port: core reads no clock and takes the moment as an argument (`now`); the server reads the clock once per loop iteration. This is how new agents, context providers and (v3) plugins get added without touching existing code.
+- **Ports are traits defined in `core`** (e.g. `AgentAdapter`, `ContextProvider`, `SessionStore`, `ClientStateStore`). Concrete implementations live in adapter crates. One exception: the terminal ports (traits: `TerminalSpawner`, `TerminalIo`, `TerminalSink`) and the types they name (`SharedTerm`, `SpawnSpec`, …) depend on `jetty-term`'s `TermState` and `TermEvent`, so they live in `jetty_term::ports` and `jetty-pty` implements them (ADR-0039). Time is not a port: core reads no clock and takes the moment as an argument (`now`); the server reads the clock once per loop iteration. This is how new agents, context providers and (v3) plugins get added without touching existing code.
 - **The UI never touches PTYs, git or the filesystem.** It talks to the server through `protocol` only.
 - **OS-specific code lives only in `platform` crates** (or behind `#[cfg]` inside `pty`). A capability with one implementation per target is a `cfg`-selected module; one chosen at run time or needing a fake is a trait (`Activator`, `WindowSession`); PTY plumbing is a feature module (ADR-0038). No `#[cfg(target_os)]` in `core`, `protocol`, `agents` or `ui` logic.
 
@@ -50,8 +50,8 @@ crates/
   protocol/    # client↔server wire types, versioning, framing
   config/      # schema half, shared by both sides: settings (TOML), validation, keys, profiles, schemes, catalogue, the pure edit; io half: the file's load, watch and write
   vt/          # jetty-vt: the VT engine (parser, grid, modes, replies, input encoding, search). Pure; no Jetty crate.
-  term/        # adapts jetty-vt to Jetty: engine policy (identity, replies), event policy (OSC 7, 133/633, 7501, 9/99/777), wire rows
-  pty/         # PTY spawning/IO behind a trait (portable-pty)
+  term/        # adapts jetty-vt to Jetty: engine policy (identity, replies), event policy (OSC 7, 133/633, 7501, 9/99/777), wire rows; the terminal ports (ADR-0039)
+  pty/         # implements the terminal ports on a PTY (portable-pty); shell integration; scripted terminals (feature testing)
   agents/      # AgentAdapter impls: osc7501 generic, claude_code, and the agent host thread
   context/     # ContextProvider impls: git
   dbus/        # our own D-Bus client (SASL, wire format, connection) with Notifications, StatusNotifierItem, dbusmenu and the settings portal; no OS code, no unsafe

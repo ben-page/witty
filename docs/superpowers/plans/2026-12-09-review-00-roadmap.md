@@ -103,7 +103,7 @@ Wave 1 runs in parallel. These are the known overlaps; each plan keeps to its si
 | `jetty_protocol::handshake::client_handshake` (message level) | 13 | 17, `jetty-tray` |
 | `jetty_protocol::convert` (core and wire values; engine values stay in `jetty-term/src/wire.rs`) | 13 | 15, 17, 18 |
 | `jetty_platform::replace_file(path, bytes, &ReplaceOptions)`, `jetty_platform::launch` | 14 | 17 (optional) |
-| `jetty_pty::SharedTerm`, `jetty_pty::testing::{ScriptedSpawner, ScriptedTerminal}`, `ServerConfig::for_tests()` (feature `testing`), crate `jetty-e2e` | 15 | 17 |
+| `jetty_term::ports::SharedTerm` (and the other terminal ports, moved from `jetty-pty` by #386, ADR-0039), `jetty_pty::testing::{ScriptedSpawner, ScriptedTerminal}`, `ServerConfig::for_tests()` (feature `testing`), crate `jetty-e2e` | 15 | 17 |
 | `crates/jetty-ui/src/command.rs`: `Command`, `CommandId`, `CommandSpec`, `WindowFacts`, `command_for_action` | 16 | 17, 18 |
 | `Mirror` (`crate::mirror`), `PointerState`, `KeyMode`, `InputOwner`, `ClientApp::input_owner()`, `SettingsPort` | 17 | 18 |
 | `ListState`, `PreviewState`, `RowMenu` under `crates/jetty-ui/src/overview/` | 18 | — |
