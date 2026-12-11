@@ -345,7 +345,10 @@ fn a_dropped_tab_is_claimable_until_its_deadline_at_the_turns_now() {
     let windows_before = f.h.r.model.workspaces().count();
     let due = f.later(f.h.r.intervals.drop_claim);
     f.turn_of(Wake::Timeout, due);
-    assert!(f.h.r.pending_drop.is_none(), "the drop is still pending");
+    assert!(
+        f.h.r.tab_drop.deadline().is_none(),
+        "the drop is still pending"
+    );
     assert!(
         !f.h.r.connections.terms_of(w(1)).contains(&f.term),
         "no move"
@@ -417,7 +420,7 @@ fn a_turn_uses_its_own_now_for_every_timer() {
         None,
     );
     f.h.r.type_at_first_prompt(f.term, "ls".into());
-    assert!(f.h.r.pending_drop.is_some(), "the drop");
+    assert!(f.h.r.tab_drop.deadline().is_some(), "the drop");
     assert_eq!(f.h.r.placement.len(), 1, "the placement");
     assert!(f.h.r.terminals.reruns().contains_key(&f.term), "the re-run");
     let rerun_wait = f.h.r.intervals.rerun_prompt;
@@ -429,7 +432,7 @@ fn a_turn_uses_its_own_now_for_every_timer() {
     // Just short of every deadline: nothing is due.
     let early = f.later(f.h.r.intervals.placement_wait.saturating_sub(ms(1)));
     f.turn_of(Wake::Timeout, early);
-    assert!(f.h.r.pending_drop.is_some(), "the drop fired early");
+    assert!(f.h.r.tab_drop.deadline().is_some(), "the drop fired early");
     assert_eq!(f.h.r.placement.len(), 1, "the placement fired early");
     assert!(
         f.h.r.terminals.reruns().contains_key(&f.term),
@@ -439,7 +442,10 @@ fn a_turn_uses_its_own_now_for_every_timer() {
     // One turn, one `now`: all three are due.
     let due = f.later(rerun_wait);
     f.turn_of(Wake::Timeout, due);
-    assert!(f.h.r.pending_drop.is_none(), "the drop is still pending");
+    assert!(
+        f.h.r.tab_drop.deadline().is_none(),
+        "the drop is still pending"
+    );
     assert!(f.h.r.placement.is_empty(), "the placement is still pending");
     assert!(
         f.h.r.terminals.reruns().is_empty(),

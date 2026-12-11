@@ -133,7 +133,7 @@ fn an_overflow_mid_turn_hides_the_window_at_once_and_detaches_it_once() {
             .expect("window 1's workspace survives");
     assert_eq!(wk.shown_in, None, "window 1's workspace is still shown");
     assert_eq!(wk.tabs.len(), 2, "the dropped tab left its workspace");
-    assert!(h.r.pending_drop.is_none(), "the drop is still pending");
+    assert_eq!(h.r.tab_drop.deadline(), None, "the drop is still pending");
     assert_eq!(h.r.connections.last_focused_window(), Some(w(2)));
 
     // The tray helper's process notices its dropped connection and exits:

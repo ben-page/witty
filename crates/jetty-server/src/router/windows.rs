@@ -21,14 +21,6 @@ use super::commands::index_of;
 const SCRATCH_BUSY_REFUSAL: &str =
     "The scratch terminal is running a program; close it or promote it to a tab first.";
 
-/// A tab dropped outside window `from`, offered to the other windows until
-/// `deadline`.
-pub(super) struct PendingDrop {
-    tab: TabId,
-    from: WindowId,
-    deadline: Instant,
-}
-
 impl Router {
     /// Quit All from window `w`: ends every terminal (sessions go to Recently
     /// closed) and closes every window.
@@ -91,7 +83,6 @@ impl Router {
         if !owned {
             return;
         }
-        self.pending_drop = None;
         let others: Vec<WindowId> = self
             .connections
             .window_ids()
@@ -99,14 +90,11 @@ impl Router {
             .filter(|o| *o != w)
             .collect();
         if others.is_empty() {
+            self.tab_drop.cancel_from(w);
             self.move_tab_to_new_window(w, tab);
             return;
         }
-        self.pending_drop = Some(PendingDrop {
-            tab,
-            from: w,
-            deadline: self.now.at + self.intervals.drop_claim,
-        });
+        self.tab_drop.offer(tab, w, self.now.at);
         for o in others {
             self.connections
                 .send(o, ServerMsg::TabDropOffered { tab: tab.into() });
@@ -121,20 +109,15 @@ impl Router {
     /// its only tab) while its scratch terminal runs a program: the source
     /// keeps the tab and is told [`SCRATCH_BUSY_REFUSAL`].
     pub(super) fn claim_dropped_tab(&mut self, w: WindowId, tab: TabId, index: Option<u32>) {
-        let Some(pending) = &self.pending_drop else {
+        let Some(dst) = self.connections.workspace_of(w) else {
             return;
         };
-        if pending.tab != tab || pending.from == w || self.now.at >= pending.deadline {
-            return;
-        }
-        let (Some(src), Some(dst)) = (
-            self.connections.workspace_of(pending.from),
-            self.connections.workspace_of(w),
-        ) else {
+        let Some(from) = self.tab_drop.claim(w, tab, self.now.at) else {
             return;
         };
-        let from = pending.from;
-        self.pending_drop = None;
+        let Some(src) = self.connections.workspace_of(from) else {
+            return;
+        };
         if self.retires_busy_scratch(src, tab) {
             self.connections
                 .send(from, ServerMsg::notice(SCRATCH_BUSY_REFUSAL));
@@ -165,9 +148,9 @@ impl Router {
     /// expires.
     pub(super) fn next_wake(&self, next_poll: Instant) -> Instant {
         let wake = self
-            .pending_drop
-            .as_ref()
-            .map_or(next_poll, |d| d.deadline.min(next_poll));
+            .tab_drop
+            .deadline()
+            .map_or(next_poll, |d| d.min(next_poll));
         let wake = self.next_rerun_wake().map_or(wake, |d| d.min(wake));
         let wake = self.next_placement().map_or(wake, |d| d.min(wake));
         let wake = self.layouts.deadline().map_or(wake, |d| d.min(wake));
@@ -177,23 +160,14 @@ impl Router {
     /// Resolves a pending drop whose deadline passed unclaimed: the tab
     /// opens in a new window if its source keeps a tab; otherwise nothing.
     pub(super) fn expire_drop(&mut self) {
-        let due = self
-            .pending_drop
-            .as_ref()
-            .is_some_and(|d| self.now.at >= d.deadline);
-        if !due {
-            return;
-        }
-        if let Some(pending) = self.pending_drop.take() {
-            self.move_tab_to_new_window(pending.from, pending.tab);
+        if let Some((from, tab)) = self.tab_drop.expired(self.now.at) {
+            self.move_tab_to_new_window(from, tab);
         }
     }
 
     /// Window `w` left: a drop from it is cancelled.
     pub(super) fn cancel_drop_from(&mut self, w: WindowId) {
-        if self.pending_drop.as_ref().is_some_and(|d| d.from == w) {
-            self.pending_drop = None;
-        }
+        self.tab_drop.cancel_from(w);
     }
 }
 

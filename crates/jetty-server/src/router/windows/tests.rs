@@ -168,10 +168,13 @@ fn unclaimed_drop_of_the_only_tab_does_nothing() {
     );
     let last_chance = RouterHarness::at(deadline(&h) - 1);
     h.tick(last_chance);
-    assert!(h.r.pending_drop.is_some(), "the drop ended early");
+    assert!(h.r.tab_drop.deadline().is_some(), "the drop ended early");
 
     past_the_window(&mut h);
-    assert!(h.r.pending_drop.is_none(), "the drop is still pending");
+    assert!(
+        h.r.tab_drop.deadline().is_none(),
+        "the drop is still pending"
+    );
     let sent = h.sent(1);
     assert!(
         !sent

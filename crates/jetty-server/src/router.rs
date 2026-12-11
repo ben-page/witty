@@ -42,6 +42,7 @@ mod queries;
 mod rerun;
 mod restore;
 mod status;
+mod tab_drop;
 mod terminals;
 #[cfg(test)]
 pub(crate) mod test_support;
@@ -71,8 +72,8 @@ use launch::{model_launch, path_of};
 use placement::Placement;
 use preview_hold::PreviewHolds;
 use queries::LinkLookup;
+use tab_drop::TabDrop;
 use terminals::{Shells, Terminals};
-use windows::PendingDrop;
 
 /// Size of a new terminal until its client sends `Resize`.
 const INITIAL_SIZE: (u16, u16) = (80, 24);
@@ -169,7 +170,7 @@ pub(crate) struct Router {
     /// `exit`); `None` for ever.
     no_client_until: Option<Instant>,
     /// A tab dropped outside its window, offered to the others.
-    pending_drop: Option<PendingDrop>,
+    tab_drop: TabDrop,
     /// This machine's host name: an OSC 7 folder from any other host is
     /// not a local folder.
     host_name: Option<String>,
@@ -271,7 +272,7 @@ impl Router {
             shutdown,
             live: cfg.live,
             no_client_until: now.at.checked_add(waits.no_client),
-            pending_drop: None,
+            tab_drop: TabDrop::new(cfg.intervals.drop_claim),
             host_name: cfg.host_name,
             intervals: cfg.intervals,
             selection_limit: cfg.selection_limit,
