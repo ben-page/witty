@@ -324,7 +324,7 @@ pub struct FileLock {
 /// Why [`lock_file`] did not take the lock.
 #[derive(Debug, thiserror::Error)]
 pub enum LockError {
-    /// Another holder kept the lock for the whole wait.
+    /// Another holder kept the lock for the whole wait (or every try in it was interrupted).
     #[error("another process held the lock for the whole wait")]
     Busy,
     /// The lock cannot be taken for another reason: the lock file cannot be opened or created
@@ -341,18 +341,31 @@ const LOCK_POLL: Duration = Duration::from_millis(10);
 /// holder to let go; held until the returned [`FileLock`] is dropped. The lock file is opened as a
 /// private file (created with mode 0600 and never truncated; a symlink, another user's file or
 /// anything but a regular file at the path is refused, without waiting on a FIFO). The folder is
-/// not created. A held lock is tried again every 10 ms, sleeping in between; it blocks the calling
-/// thread for up to `wait`.
+/// not created. A held lock, or a try a signal interrupted (`EINTR`), is tried again every 10 ms,
+/// sleeping in between; it blocks the calling thread for up to `wait`.
 ///
 /// # Errors
 /// [`LockError::Busy`] when another holder keeps the lock past `wait`; [`LockError::Unavailable`]
 /// for any other failure to open the lock file or to lock it.
 pub fn lock_file(path: &Path, wait: Duration) -> Result<FileLock, LockError> {
     let file = open_private_no_truncate(path).map_err(LockError::Unavailable)?;
+    lock_open_file(file, wait, try_lock_exclusive)
+}
+
+/// [`lock_file`]'s wait on the opened `file`, with the one try (`try_lock`) as the tests' seam.
+fn lock_open_file(
+    file: File,
+    wait: Duration,
+    mut try_lock: impl FnMut(&File) -> io::Result<bool>,
+) -> Result<FileLock, LockError> {
     let deadline = Instant::now() + wait;
     loop {
-        if try_lock_exclusive(&file).map_err(LockError::Unavailable)? {
-            return Ok(FileLock { _file: file });
+        match try_lock(&file) {
+            Ok(true) => return Ok(FileLock { _file: file }),
+            // Held elsewhere, or a signal interrupted the call (`EINTR`): try again within the wait.
+            Ok(false) => {}
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(LockError::Unavailable(e)),
         }
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
@@ -724,6 +737,31 @@ mod tests {
         drop(taken);
         // The lock file stays.
         assert!(path.is_file());
+    }
+
+    #[test]
+    fn an_interrupted_lock_is_tried_again() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = open_private_no_truncate(&dir.path().join("lock")).expect("open");
+        // EINTR twice, then the lock: taken, not `Unavailable`.
+        let mut tries = 0;
+        let taken = lock_open_file(file, Duration::from_secs(5), |_| {
+            tries += 1;
+            if tries <= 2 {
+                Err(io::Error::from(Errno::INTR))
+            } else {
+                Ok(true)
+            }
+        });
+        assert!(taken.is_ok(), "{taken:?}");
+        assert_eq!(tries, 3);
+        // Interrupted for the whole wait: busy after the wait, never `Unavailable`.
+        let file = open_private_no_truncate(&dir.path().join("lock")).expect("open");
+        let wait = Duration::from_millis(50);
+        let start = std::time::Instant::now();
+        let r = lock_open_file(file, wait, |_| Err(io::Error::from(Errno::INTR)));
+        assert!(matches!(r, Err(LockError::Busy)), "{r:?}");
+        assert!(start.elapsed() >= wait);
     }
 
     #[test]
