@@ -13,7 +13,7 @@ mod rules;
 mod specs;
 
 pub use rules::ONLY_ONE_TAB;
-pub use specs::{CommandId, CommandSpec, command_for_action};
+pub use specs::{CommandId, CommandSpec, Offer, command_for_action};
 
 /// Something the user asked for through a menu, the tab bar or a shortcut.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -150,13 +150,19 @@ pub enum WorkspaceChoice {
 }
 
 /// What the menus and the palette need to know about the window.
+///
+/// The window's own facts aim at its focused pane and active tab. A context
+/// menu's are the same struct aimed at what was clicked: a pane's make it
+/// `focused` and `key_target`, a tab's make it `active_tab` (and its focused
+/// terminal `focused`), the scratch terminal's give it the keyboard.
 #[derive(Clone, Copy)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "independent facts the menus read about the window, not one state"
 )]
 pub struct WindowFacts<'a> {
-    /// The focused pane, if any (what splits act on).
+    /// The focused pane, if any (what splits act on; a pane's or a tab's
+    /// context menu: the pane clicked, or the tab's focused terminal).
     pub focused: Option<TerminalId>,
     /// The terminal the keyboard drives: the scratch terminal when it has
     /// focus, else the focused pane (what Close Pane, Paste and Select All
@@ -170,7 +176,8 @@ pub struct WindowFacts<'a> {
     pub tab_position: TabPosition,
     /// Whether there is a selection to copy.
     pub has_selection: bool,
-    /// The active tab's index, if any.
+    /// The active tab's index, if any: what the tab commands act on (a
+    /// tab's context menu: the tab clicked).
     pub active_tab: Option<usize>,
     /// The workspace's tabs, in order (Go to Tab lists them).
     pub tabs: &'a [TabView],
@@ -236,6 +243,14 @@ impl WindowFacts<'static> {
 }
 
 impl WindowFacts<'_> {
+    /// The active tab, unless it is the window's only one (which cannot
+    /// move): Move Tab to Workspace's subject.
+    #[must_use]
+    pub fn movable_tab(&self) -> Option<usize> {
+        self.active_tab
+            .filter(|_| self.has_workspace && !only_tab(self.tabs))
+    }
+
     /// The focused pane, unless it is its workspace's only terminal (which
     /// cannot move): Move Pane to Workspace's subject.
     #[must_use]

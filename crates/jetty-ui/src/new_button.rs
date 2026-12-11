@@ -12,11 +12,10 @@
 //! is scrolled out of view (see `tabs::wrap_rows`).
 
 use egui::{Align2, CornerRadius, Id, Rect, Sense, Stroke, TextStyle, Ui, pos2, vec2};
-use jetty_config::{Action, Chord, WindowMode};
-use jetty_protocol::{SplitDir, TerminalId};
+use jetty_config::{Action, Chord};
 
 use crate::chrome::ChromeColors;
-use crate::command::Command;
+use crate::command::{Command, CommandId, WindowFacts};
 use crate::profiles::ProfileLabel;
 use crate::shortcuts::chord_label;
 use crate::tabs::{RADIUS, TAB_H};
@@ -47,6 +46,13 @@ pub const PINNED_W: f32 = TAB_H + PINNED_LIST_W;
 const PLUS_ARM: f32 = 10.0;
 const PLUS_STROKE: f32 = 1.6;
 
+/// The table commands of the "▾" list, after the profiles, in order.
+const COMMANDS: [CommandId; 3] = [
+    CommandId::NewWindow,
+    CommandId::SplitRight,
+    CommandId::SplitDown,
+];
+
 /// A row of the "▾" list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NewItem {
@@ -54,72 +60,61 @@ pub enum NewItem {
     Profile(usize),
     /// A line between the profiles and the rest.
     Separator,
-    /// A new window.
-    NewWindow,
-    /// Split the focused terminal.
-    Split(SplitDir),
+    /// A table command (New Window, the splits): its spec's label.
+    Command(CommandId),
 }
 
-/// The list's rows for `profiles` profiles: each profile in order, a
-/// separator, New Window (left out in single window mode, `window_mode`),
-/// Split Right and Split Down.
+/// The list's rows for `profiles` profiles in the window `facts`
+/// describes: each profile in order, a separator, then New Window and the
+/// splits, each that the window offers (single window mode leaves out New
+/// Window).
 #[must_use]
-pub fn new_menu_items(profiles: usize, window_mode: WindowMode) -> Vec<NewItem> {
+pub fn new_menu_items(profiles: usize, facts: &WindowFacts<'_>) -> Vec<NewItem> {
     let mut v: Vec<NewItem> = (0..profiles).map(NewItem::Profile).collect();
     v.push(NewItem::Separator);
-    if crate::command::opens_windows(window_mode) {
-        v.push(NewItem::NewWindow);
-    }
-    v.extend([
-        NewItem::Split(SplitDir::Right),
-        NewItem::Split(SplitDir::Down),
-    ]);
+    v.extend(
+        COMMANDS
+            .into_iter()
+            .filter(|id| id.offer(facts).is_some())
+            .map(NewItem::Command),
+    );
     v
 }
 
-/// What choosing `item` does. `None` for the separator and for a split with
-/// no focused terminal: that row is drawn disabled, so a split is never sent
-/// for a terminal that is not there.
+/// What choosing `item` does in the window `facts` describes. `None` for
+/// the separator and for a command that cannot act (a split with no focused
+/// pane): that row is drawn disabled, so a split is never sent for a
+/// terminal that is not there.
 #[must_use]
-pub fn item_command(item: &NewItem, focused: Option<TerminalId>) -> Option<Command> {
+pub fn item_command(item: &NewItem, facts: &WindowFacts<'_>) -> Option<Command> {
     match *item {
         NewItem::Profile(i) => Some(Command::NewTabWith(i)),
         NewItem::Separator => None,
-        NewItem::NewWindow => Some(Command::NewWindow),
-        NewItem::Split(dir) => focused.map(|t| Command::Split(t, dir)),
+        NewItem::Command(id) => id.offer(facts).and_then(|o| o.command),
     }
 }
 
-/// The shortcut text of the list's built-in rows, as the menu bar shows it.
+/// The shortcut text of the list's table commands, as the menu bar shows
+/// it. Built when the settings load, not every frame.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct NewShortcuts {
-    /// New Window.
-    pub new_window: Option<String>,
-    /// Split Right.
-    pub split_right: Option<String>,
-    /// Split Down.
-    pub split_down: Option<String>,
+    /// One per [`COMMANDS`] entry, in its order.
+    texts: [Option<String>; COMMANDS.len()],
 }
 
 impl NewShortcuts {
-    /// The shortcuts `bindings` give the three actions. Built when the
-    /// settings load, not every frame.
+    /// The shortcuts `bindings` give the list's table commands.
     #[must_use]
     pub fn new(bindings: &[(Chord, Action)]) -> Self {
         Self {
-            new_window: chord_label(bindings, Action::NewWindow),
-            split_right: chord_label(bindings, Action::SplitRight),
-            split_down: chord_label(bindings, Action::SplitDown),
+            texts: COMMANDS.map(|id| id.spec().action.and_then(|a| chord_label(bindings, a))),
         }
     }
 
-    fn of(&self, item: &NewItem) -> Option<&str> {
-        match item {
-            NewItem::NewWindow => self.new_window.as_deref(),
-            NewItem::Split(SplitDir::Right) => self.split_right.as_deref(),
-            NewItem::Split(_) => self.split_down.as_deref(),
-            NewItem::Profile(_) | NewItem::Separator => None,
-        }
+    /// The shortcut text of `id`, if it has one (and is in the list).
+    fn of(&self, id: CommandId) -> Option<&str> {
+        let i = COMMANDS.iter().position(|c| *c == id)?;
+        self.texts.get(i)?.as_deref()
     }
 }
 
@@ -163,14 +158,13 @@ pub fn button_width(ui: &Ui) -> f32 {
     h.main + h.list
 }
 
-/// Draws the button; returns the command the user chose, if any.
-/// `focused` is the active tab's focused terminal (the splits' target).
+/// Draws the button; returns the command the user chose, if any. `facts`
+/// are the window's (the splits act on its focused pane).
 pub fn new_button(
     ui: &mut Ui,
     profiles: &[ProfileLabel],
     shortcuts: &NewShortcuts,
-    focused: Option<TerminalId>,
-    window_mode: WindowMode,
+    facts: &WindowFacts<'_>,
     colors: &ChromeColors,
 ) -> Option<Command> {
     let h = halves(ui);
@@ -232,7 +226,7 @@ pub fn new_button(
     );
 
     let picked = main.clicked().then_some(Command::NewTab);
-    list_menu(&list, profiles, shortcuts, focused, window_mode, colors).or(picked)
+    list_menu(&list, profiles, shortcuts, facts, colors).or(picked)
 }
 
 /// Wrap style's pinned buttons, side by side: a square "+" that opens a tab
@@ -242,8 +236,7 @@ pub fn pinned_new_buttons(
     ui: &mut Ui,
     profiles: &[ProfileLabel],
     shortcuts: &NewShortcuts,
-    focused: Option<TerminalId>,
-    window_mode: WindowMode,
+    facts: &WindowFacts<'_>,
     colors: &ChromeColors,
 ) -> Option<Command> {
     let (rect, _) = ui.allocate_exact_size(vec2(PINNED_W, TAB_H), Sense::hover());
@@ -289,7 +282,7 @@ pub fn pinned_new_buttons(
     painter.text(list_rect.center(), Align2::CENTER_CENTER, ARROW, font, ink);
 
     let picked = plus.clicked().then_some(Command::NewTab);
-    list_menu(&list, profiles, shortcuts, focused, window_mode, colors).or(picked)
+    list_menu(&list, profiles, shortcuts, facts, colors).or(picked)
 }
 
 /// The "▾" list, opened by a click on `list`: the profiles, New Window and
@@ -298,14 +291,13 @@ fn list_menu(
     list: &egui::Response,
     profiles: &[ProfileLabel],
     shortcuts: &NewShortcuts,
-    focused: Option<TerminalId>,
-    window_mode: WindowMode,
+    facts: &WindowFacts<'_>,
     colors: &ChromeColors,
 ) -> Option<Command> {
     let mut picked = None;
     let popup = crate::chrome::menu_styles(&list.ctx, colors).popup;
     egui::Popup::menu(list).style(popup).show(|ui| {
-        for item in new_menu_items(profiles.len(), window_mode) {
+        for item in new_menu_items(profiles.len(), facts) {
             let row = match item {
                 NewItem::Separator => {
                     ui.separator();
@@ -314,14 +306,12 @@ fn list_menu(
                 NewItem::Profile(i) => profiles
                     .get(i)
                     .map(|p| (p.text.as_str(), p.shortcut.as_deref())),
-                NewItem::NewWindow => Some(("New Window", shortcuts.of(&item))),
-                NewItem::Split(SplitDir::Right) => Some(("Split Right", shortcuts.of(&item))),
-                NewItem::Split(_) => Some(("Split Down", shortcuts.of(&item))),
+                NewItem::Command(id) => Some((id.spec().label, shortcuts.of(id))),
             };
             let Some((text, shortcut)) = row else {
                 continue;
             };
-            let command = item_command(&item, focused);
+            let command = item_command(&item, facts);
             let button = egui::Button::new(text).shortcut_text(shortcut.unwrap_or_default());
             if ui.add_enabled(command.is_some(), button).clicked() {
                 picked = command;
@@ -335,6 +325,8 @@ fn list_menu(
 mod tests {
     use super::*;
     use crate::test_frame::HeadlessUi;
+    use jetty_config::WindowMode;
+    use jetty_protocol::{SplitDir, TerminalId};
 
     /// Runs `new_button` in headless frames, clicks at the point `click`
     /// picks in the button's rect, and returns the labels of the widgets
@@ -351,8 +343,7 @@ mod tests {
                         ui,
                         &[],
                         &NewShortcuts::default(),
-                        None,
-                        WindowMode::Window,
+                        &WindowFacts::empty(),
                         &colors,
                     );
                     area.set(Rect::from_min_size(start, vec2(button_width(ui), TAB_H)));
@@ -386,47 +377,71 @@ mod tests {
 
     #[test]
     fn single_mode_lists_no_new_window() {
+        let mode = |window_mode| WindowFacts {
+            window_mode,
+            ..WindowFacts::empty()
+        };
         assert_eq!(
-            new_menu_items(1, WindowMode::Single),
+            new_menu_items(1, &mode(WindowMode::Single)),
             vec![
                 NewItem::Profile(0),
                 NewItem::Separator,
-                NewItem::Split(SplitDir::Right),
-                NewItem::Split(SplitDir::Down)
+                NewItem::Command(CommandId::SplitRight),
+                NewItem::Command(CommandId::SplitDown)
             ]
         );
-        assert!(new_menu_items(1, WindowMode::Switcher).contains(&NewItem::NewWindow));
+        assert!(
+            new_menu_items(1, &mode(WindowMode::Switcher))
+                .contains(&NewItem::Command(CommandId::NewWindow))
+        );
     }
 
     #[test]
     fn the_list_is_profiles_then_window_and_splits() {
+        let facts = WindowFacts {
+            window_mode: WindowMode::Window,
+            ..WindowFacts::empty()
+        };
         assert_eq!(
-            new_menu_items(2, WindowMode::Window),
+            new_menu_items(2, &facts),
             vec![
                 NewItem::Profile(0),
                 NewItem::Profile(1),
                 NewItem::Separator,
-                NewItem::NewWindow,
-                NewItem::Split(SplitDir::Right),
-                NewItem::Split(SplitDir::Down)
+                NewItem::Command(CommandId::NewWindow),
+                NewItem::Command(CommandId::SplitRight),
+                NewItem::Command(CommandId::SplitDown)
             ]
         );
+    }
+
+    /// A window showing a workspace, its focused pane `focused`.
+    fn showing(focused: Option<TerminalId>) -> WindowFacts<'static> {
+        WindowFacts {
+            focused,
+            key_target: focused,
+            has_workspace: true,
+            ..WindowFacts::empty()
+        }
     }
 
     #[test]
     fn splits_need_a_focused_terminal() {
         let t = TerminalId::from(7);
-        assert_eq!(item_command(&NewItem::Split(SplitDir::Right), None), None);
         assert_eq!(
-            item_command(&NewItem::Split(SplitDir::Down), Some(t)),
+            item_command(&NewItem::Command(CommandId::SplitRight), &showing(None)),
+            None
+        );
+        assert_eq!(
+            item_command(&NewItem::Command(CommandId::SplitDown), &showing(Some(t))),
             Some(Command::Split(t, SplitDir::Down))
         );
         assert_eq!(
-            item_command(&NewItem::Profile(1), None),
+            item_command(&NewItem::Profile(1), &showing(None)),
             Some(Command::NewTabWith(1))
         );
         assert_eq!(
-            item_command(&NewItem::NewWindow, None),
+            item_command(&NewItem::Command(CommandId::NewWindow), &showing(None)),
             Some(Command::NewWindow)
         );
     }
@@ -435,13 +450,13 @@ mod tests {
     fn the_shortcuts_match_the_menu_bars() {
         let mut bindings = jetty_config::default_bindings();
         let shortcuts = NewShortcuts::new(&bindings);
-        for (got, action) in [
-            (&shortcuts.new_window, Action::NewWindow),
-            (&shortcuts.split_right, Action::SplitRight),
-            (&shortcuts.split_down, Action::SplitDown),
-        ] {
-            assert!(got.is_some(), "{action:?} has a default chord");
-            assert_eq!(*got, chord_label(&bindings, action), "{action:?}");
+        let label = |bindings: &[(Chord, Action)], id: CommandId| {
+            id.spec().action.and_then(|a| chord_label(bindings, a))
+        };
+        for id in COMMANDS {
+            let got = shortcuts.of(id).map(str::to_owned);
+            assert!(got.is_some(), "{id:?} has a default chord");
+            assert_eq!(got, label(&bindings, id), "{id:?}");
         }
         // A settings reload rebuilds them from the new bindings.
         let moved = jetty_config::parse_chord("Ctrl+Alt+J").unwrap();
@@ -451,12 +466,59 @@ mod tests {
             }
         }
         let reloaded = NewShortcuts::new(&bindings);
+        let down = CommandId::SplitDown;
+        assert_eq!(reloaded.of(down).map(str::to_owned), label(&bindings, down));
+        assert_ne!(reloaded.of(down), shortcuts.of(down));
+        let right = CommandId::SplitRight;
+        assert_eq!(reloaded.of(right), shortcuts.of(right));
+    }
+
+    /// Opens the "▾" list of a button in the window `facts` describes and
+    /// clicks its row `label`: the command the click picked.
+    fn pick_from_list(facts: &WindowFacts<'_>, label: &str) -> Option<Command> {
+        let mut h = HeadlessUi::new(vec2(1440.0, 900.0));
+        let colors = crate::chrome::chrome_colors(&jetty_config::ColorScheme::default());
+        let area = std::cell::Cell::new(Rect::NOTHING);
+        let mut frame = |events: Vec<egui::Event>| {
+            let mut picked = None;
+            let drawn = h.frame(events, |ui| {
+                ui.horizontal(|ui| {
+                    let start = ui.cursor().min;
+                    picked = new_button(ui, &[], &NewShortcuts::default(), facts, &colors);
+                    area.set(Rect::from_min_size(start, vec2(button_width(ui), TAB_H)));
+                });
+            });
+            (picked, drawn)
+        };
+        let _ = frame(vec![]);
+        let _ = frame(vec![]);
+        let list = pos2(area.get().right() - 4.0, area.get().center().y);
+        let _ = frame(vec![egui::Event::PointerMoved(list)]);
+        let _ = frame(crate::test_frame::click_at(list));
+        let at = frame(vec![]).1.text_rect(label).center();
+        let _ = frame(vec![egui::Event::PointerMoved(at)]);
+        frame(crate::test_frame::click_at(at)).0
+    }
+
+    #[test]
+    fn the_new_button_s_splits_are_disabled_without_a_focused_pane() {
+        let t = TerminalId::from(7);
+        for label in ["Split Right", "Split Down"] {
+            assert_eq!(pick_from_list(&showing(None), label), None, "{label}");
+        }
         assert_eq!(
-            reloaded.split_down,
-            chord_label(&bindings, Action::SplitDown)
+            pick_from_list(&showing(Some(t)), "Split Right"),
+            Some(Command::Split(t, SplitDir::Right))
         );
-        assert_ne!(reloaded.split_down, shortcuts.split_down);
-        assert_eq!(reloaded.split_right, shortcuts.split_right);
+        assert_eq!(
+            pick_from_list(&showing(Some(t)), "Split Down"),
+            Some(Command::Split(t, SplitDir::Down))
+        );
+        // New Window needs no pane.
+        assert_eq!(
+            pick_from_list(&showing(None), "New Window"),
+            Some(Command::NewWindow)
+        );
     }
 
     /// What one frame of the button drew.
@@ -499,8 +561,7 @@ mod tests {
                         ui,
                         &[],
                         &NewShortcuts::default(),
-                        None,
-                        WindowMode::Window,
+                        &WindowFacts::empty(),
                         &self.colors,
                     );
                     reserved = button_width(ui);

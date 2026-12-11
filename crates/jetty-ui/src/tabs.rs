@@ -21,11 +21,11 @@ use std::hash::BuildHasher;
 use egui::{
     Align2, Color32, CornerRadius, FontId, Painter, Pos2, Rect, Sense, TextStyle, Ui, pos2, vec2,
 };
-use jetty_config::{TabStyle, WindowMode};
+use jetty_config::TabStyle;
 use jetty_protocol::{LayoutNode, TabId, TabView, TerminalId, TerminalView};
 
 use crate::chrome::{self, ChromeColors};
-use crate::command::{Command, PanelItem, SwitcherEntry};
+use crate::command::{Command, WindowFacts};
 use crate::context::TabDeco;
 use crate::menus::tab_menu;
 use crate::new_button::{NewShortcuts, PINNED_W, button_width, new_button, pinned_new_buttons};
@@ -214,20 +214,17 @@ pub struct TabBarModel<'a> {
     pub profiles: &'a [ProfileLabel],
     /// The shortcuts of the list's New Window and split rows.
     pub shortcuts: &'a NewShortcuts,
-    /// The active tab's focused terminal, which the list's splits act on.
-    pub focused: Option<TerminalId>,
-    /// The destinations the tab menu's Move to Workspace offers.
-    pub workspaces: &'a [SwitcherEntry],
+    /// The window's facts: the list's rows read them (single window mode
+    /// leaves out New Window; the splits act on the focused pane).
+    pub facts: WindowFacts<'a>,
+    /// The facts aimed at the tab at an index, for its menu (asked only
+    /// while the menu is open).
+    pub tab_facts: &'a dyn Fn(usize) -> WindowFacts<'a>,
     /// Each terminal's status, for each tab's status message (see
     /// [`tab_message`]).
     pub terminals: &'a HashMap<TerminalId, TerminalView>,
-    /// A terminal's activity panel item (for the tab menu).
-    pub panel: &'a dyn Fn(TerminalId) -> PanelItem,
     /// The chrome's colours.
     pub colors: &'a ChromeColors,
-    /// The window mode: single window mode leaves New Window out of the
-    /// "▾" list and Move to New Window out of the tab menu.
-    pub window_mode: WindowMode,
 }
 
 /// The font every title is measured in: Inter Medium at the `Button` size.
@@ -264,11 +261,9 @@ pub fn tab_bar(
         tabs,
         decos,
         active,
-        workspaces,
         terminals,
-        panel,
+        tab_facts,
         colors,
-        window_mode,
         ..
     } = model;
     forget_lost_drag(ui.ctx());
@@ -312,13 +307,9 @@ pub fn tab_bar(
                 full_title: &tabs[i].title,
                 width: widths[i] - GAP,
                 reveal: reveal && i == active,
-                tabs,
                 message: tab_message(&tabs[i], terminals),
-                focused: tabs[i].focused,
-                panel: panel(tabs[i].focused),
-                window_mode,
             };
-            let (p, c) = place_tab(ui, &tab, hover, &font, colors, workspaces);
+            let (p, c) = place_tab(ui, &tab, hover, &font, colors, tab_facts);
             (tab_rects[i], placed[i]) = (p.visible, p);
             rows_painter.get_or_insert_with(|| ui.painter().clone());
             if Some(i) == last
@@ -375,16 +366,8 @@ fn draw_rows(
 ) -> Drawn {
     let m = model;
     if bounds.wrap {
-        let pinned = |ui: &mut Ui| {
-            pinned_new_buttons(
-                ui,
-                m.profiles,
-                m.shortcuts,
-                m.focused,
-                m.window_mode,
-                m.colors,
-            )
-        };
+        let pinned =
+            |ui: &mut Ui| pinned_new_buttons(ui, m.profiles, m.shortcuts, &m.facts, m.colors);
         let rows = WrapRows {
             rows,
             max_height: m.max_height,
@@ -395,16 +378,7 @@ fn draw_rows(
         };
         wrap_rows(ui, &rows, place, &pinned)
     } else {
-        let new = |ui: &mut Ui| {
-            new_button(
-                ui,
-                m.profiles,
-                m.shortcuts,
-                m.focused,
-                m.window_mode,
-                m.colors,
-            )
-        };
+        let new = |ui: &mut Ui| new_button(ui, m.profiles, m.shortcuts, &m.facts, m.colors);
         scroll_row(ui, rows, bounds.width, scroll_to, place, &new)
     }
 }
@@ -627,15 +601,7 @@ struct TabInput<'a> {
     width: f32,
     /// Scroll the tab into view: it became active this frame.
     reveal: bool,
-    /// This frame's tab list (the tab is `tabs[index]`).
-    tabs: &'a [TabView],
     message: Option<&'a str>,
-    /// The tab's focused terminal.
-    focused: TerminalId,
-    /// That terminal's activity panel item.
-    panel: PanelItem,
-    /// The window mode, for the tab menu.
-    window_mode: WindowMode,
 }
 
 /// A tab's accessibility label and tooltip: its full title, then its
@@ -808,15 +774,16 @@ fn next_shape(ui: &Ui) -> usize {
 
 /// Places one tab and paints it where it rests (see [`drag`] for moving
 /// it): takes its space, clicks, drag, menu and accessibility label.
-/// `hover` is the pointer, for the hover close button. Returns where it
-/// went and the command given to it, if any.
-fn place_tab(
+/// `hover` is the pointer, for the hover close button; `tab_facts` aims
+/// the window's facts at a tab, for its menu. Returns where it went and the
+/// command given to it, if any.
+fn place_tab<'a>(
     ui: &mut Ui,
     tab: &TabInput<'_>,
     hover: Option<Pos2>,
     font: &FontId,
     colors: &ChromeColors,
-    workspaces: &[SwitcherEntry],
+    tab_facts: &dyn Fn(usize) -> WindowFacts<'a>,
 ) -> (Placed, Option<Command>) {
     let (_, rect) = ui.allocate_space(vec2(tab.width, TAB_H));
     // A drop sees only the part of the tab in view: none of a tab scrolled
@@ -851,17 +818,7 @@ fn place_tab(
     egui::Popup::context_menu(&resp)
         .style(styles.popup.clone())
         .show(|ui| {
-            let (index, count) = (tab.index, tab.tabs.len());
-            if let Some(c) = tab_menu(
-                ui,
-                index,
-                count,
-                workspaces,
-                tab.focused,
-                tab.panel,
-                tab.window_mode,
-                &styles,
-            ) {
+            if let Some(c) = tab_menu(ui, &tab_facts(tab.index), &styles) {
                 picked = Some(c);
             }
         });

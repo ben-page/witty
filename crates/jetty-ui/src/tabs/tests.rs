@@ -111,7 +111,20 @@ impl Bar {
     fn frame(&mut self, f: BarFrame<'_>) -> Option<Command> {
         let colors = self.colors;
         let terminals = HashMap::new();
-        let panel = |_| PanelItem::default();
+        let shortcuts = NewShortcuts::default();
+        // A window showing these tabs, no pane focused; a tab's menu aims
+        // it at that tab and its focused terminal.
+        let facts = WindowFacts {
+            tabs: f.tabs,
+            active_tab: Some(f.active),
+            has_workspace: true,
+            ..WindowFacts::empty()
+        };
+        let tab_facts = |i: usize| WindowFacts {
+            active_tab: Some(i),
+            focused: f.tabs.get(i).map(|t| t.focused),
+            ..facts
+        };
         let mut picked = None;
         let mut out = self.ctx.run_ui(
             egui::RawInput {
@@ -128,13 +141,11 @@ impl Bar {
                     style: self.style,
                     max_height: self.window.y / 3.0,
                     profiles: &[],
-                    shortcuts: &NewShortcuts::default(),
-                    focused: None,
-                    workspaces: &[],
+                    shortcuts: &shortcuts,
+                    facts,
+                    tab_facts: &tab_facts,
                     terminals: &terminals,
-                    panel: &panel,
                     colors: &colors,
-                    window_mode: WindowMode::Window,
                 };
                 picked = tab_bar(ui, &model, &mut self.cache, &mut self.rects).picked;
             },

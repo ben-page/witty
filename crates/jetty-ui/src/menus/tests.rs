@@ -9,7 +9,7 @@ use jetty_config::{
     Action, Chord, Profile, TabPosition, TabStyle, WindowMode, default_bindings, default_profiles,
     parse_chord,
 };
-use jetty_protocol::{SessionId, TabId, TabView, WorkspaceId};
+use jetty_protocol::{SessionId, TabId, TabView, TerminalId, WorkspaceId};
 use std::fmt::Write as _;
 
 /// The window state the menu tests share: default bindings, two
@@ -1658,26 +1658,22 @@ const PANEL: PanelItem = PanelItem {
     too_narrow: false,
 };
 
-/// The tab menu of tab 1 of `tab_count`, in `mode`, with the fixture's
-/// workspaces.
+/// The tab menu of the last of `tab_count` tabs, in `mode`, with the
+/// fixture's workspaces: the facts aimed at that tab, its focused terminal
+/// `term()`.
 fn tab_menu_of(
     f: &Fixture,
     tab_count: usize,
     mode: WindowMode,
 ) -> impl FnMut(&mut Ui, &crate::chrome::MenuStyles) -> Option<Command> + '_ {
-    move |ui, styles| {
-        let index = tab_count - 1;
-        tab_menu(
-            ui,
-            index,
-            tab_count,
-            &f.workspaces,
-            term(),
-            PANEL,
-            mode,
-            styles,
-        )
-    }
+    let facts = WindowFacts {
+        tabs: &f.tabs[..tab_count],
+        active_tab: Some(tab_count - 1),
+        activity_panel: PANEL,
+        window_mode: mode,
+        ..full(f)
+    };
+    move |ui, styles| tab_menu(ui, &facts, styles)
 }
 
 #[test]
@@ -1774,40 +1770,29 @@ const PANE: PaneFacts = PaneFacts {
     alone_in_tab: false,
 };
 
-fn pane_menu_of<'a>(
-    f: &'a Fixture,
-    facts: PaneFacts,
-    labels: &'a [crate::profiles::ProfileLabel],
-) -> impl FnMut(&mut Ui, &crate::chrome::MenuStyles) -> Option<Command> + 'a {
-    move |ui, styles| {
-        pane_menu(
-            ui,
-            term(),
-            facts.has_selection,
-            labels,
-            &f.workspaces,
-            facts.alone,
-            facts.alone_in_tab,
-            PANEL,
-            styles,
-        )
+/// The facts aimed at terminal 1, a pane, as the app builds them for its
+/// menu.
+fn pane_facts(f: &Fixture, facts: PaneFacts) -> WindowFacts<'_> {
+    WindowFacts {
+        has_selection: facts.has_selection,
+        focused_alone: facts.alone,
+        focused_alone_in_tab: facts.alone_in_tab,
+        activity_panel: PANEL,
+        ..full(f)
     }
 }
 
-fn profile_labels(f: &Fixture) -> Vec<crate::profiles::ProfileLabel> {
-    f.profiles
-        .iter()
-        .map(|p| crate::profiles::ProfileLabel {
-            text: p.name.clone(),
-            shortcut: None,
-        })
-        .collect()
+fn pane_menu_of(
+    f: &Fixture,
+    facts: PaneFacts,
+) -> impl FnMut(&mut Ui, &crate::chrome::MenuStyles) -> Option<Command> + '_ {
+    let facts = pane_facts(f, facts);
+    move |ui, styles| pane_menu(ui, &facts, styles)
 }
 
 #[test]
 fn the_pane_menu_runs_each_entry_on_its_pane() {
     let f = fixture();
-    let labels = profile_labels(&f);
     let t = term();
     for (label, want) in [
         ("Copy", Command::Copy),
@@ -1818,7 +1803,7 @@ fn the_pane_menu_runs_each_entry_on_its_pane() {
         ("Activity panel", Command::ToggleActivityPanel(t)),
         ("Close", Command::CloseTerminal(t)),
     ] {
-        let mut menu = pane_menu_of(&f, PANE, &labels);
+        let mut menu = pane_menu_of(&f, PANE);
         assert_eq!(
             MenuRig::new().click(label, &mut menu),
             Some(want),
@@ -1830,12 +1815,11 @@ fn the_pane_menu_runs_each_entry_on_its_pane() {
 #[test]
 fn the_pane_menu_without_a_selection_cannot_copy() {
     let f = fixture();
-    let labels = profile_labels(&f);
     let facts = PaneFacts {
         has_selection: false,
         ..PANE
     };
-    let mut menu = pane_menu_of(&f, facts, &labels);
+    let mut menu = pane_menu_of(&f, facts);
     assert_eq!(MenuRig::new().click("Copy", &mut menu), None);
     assert_eq!(
         MenuRig::new().click("Paste", &mut menu),
@@ -1846,11 +1830,10 @@ fn the_pane_menu_without_a_selection_cannot_copy() {
 #[test]
 fn the_pane_menu_splits_with_a_profile() {
     let f = fixture();
-    let labels = profile_labels(&f);
-    let mut menu = pane_menu_of(&f, PANE, &labels);
+    let mut menu = pane_menu_of(&f, PANE);
     let mut rig = MenuRig::new();
     assert_eq!(rig.click("Split with Profile", &mut menu), None);
-    let second = labels[1].text.clone();
+    let second = crate::profiles::item_text(&f.profiles[1]);
     assert_eq!(
         rig.click(&second, &mut menu),
         Some(Command::SplitWith(term(), SplitDir::Right, 1))
@@ -1860,12 +1843,11 @@ fn the_pane_menu_splits_with_a_profile() {
 #[test]
 fn a_pane_alone_in_its_tab_cannot_be_promoted_but_can_move() {
     let f = fixture();
-    let labels = profile_labels(&f);
     let facts = PaneFacts {
         alone_in_tab: true,
         ..PANE
     };
-    let mut menu = pane_menu_of(&f, facts, &labels);
+    let mut menu = pane_menu_of(&f, facts);
     assert_eq!(MenuRig::new().click("Promote Pane to Tab", &mut menu), None);
     let mut rig = MenuRig::new();
     assert_eq!(rig.click("Move Pane to Workspace", &mut menu), None);
@@ -1878,12 +1860,11 @@ fn a_pane_alone_in_its_tab_cannot_be_promoted_but_can_move() {
 #[test]
 fn a_pane_alone_in_its_workspace_can_be_promoted_but_not_moved() {
     let f = fixture();
-    let labels = profile_labels(&f);
     let facts = PaneFacts {
         alone: true,
         ..PANE
     };
-    let mut menu = pane_menu_of(&f, facts, &labels);
+    let mut menu = pane_menu_of(&f, facts);
     assert_eq!(
         MenuRig::new().click("Promote Pane to Tab", &mut menu),
         Some(Command::PromotePane(term()))
@@ -1897,24 +1878,15 @@ fn a_pane_alone_in_its_workspace_can_be_promoted_but_not_moved() {
 #[test]
 fn the_activity_panel_row_says_when_the_terminal_is_too_narrow() {
     let f = fixture();
-    let labels = profile_labels(&f);
     let narrow = PanelItem {
         open: true,
         too_narrow: true,
     };
-    let mut menu = |ui: &mut Ui, styles: &crate::chrome::MenuStyles| {
-        pane_menu(
-            ui,
-            term(),
-            true,
-            &labels,
-            &f.workspaces,
-            false,
-            false,
-            narrow,
-            styles,
-        )
+    let facts = WindowFacts {
+        activity_panel: narrow,
+        ..pane_facts(&f, PANE)
     };
+    let mut menu = |ui: &mut Ui, styles: &crate::chrome::MenuStyles| pane_menu(ui, &facts, styles);
     assert_eq!(
         MenuRig::new().click("Activity panel (terminal too narrow)", &mut menu),
         Some(Command::ToggleActivityPanel(term()))
@@ -1923,14 +1895,24 @@ fn the_activity_panel_row_says_when_the_terminal_is_too_narrow() {
 
 #[test]
 fn the_scratch_menu_runs_each_entry() {
+    let f = fixture();
     let t = term();
+    // The facts aimed at the scratch terminal `t`: it has the keyboard.
+    let scratch = |has_selection| WindowFacts {
+        key_target: Some(t),
+        scratch_has_keys: true,
+        has_selection,
+        ..full(&f)
+    };
     for (label, want) in [
         ("Copy", Command::Copy),
         ("Paste", Command::Paste(t)),
         ("Promote to Tab", Command::PromoteScratch),
         ("Hide", Command::ToggleScratch),
     ] {
-        let mut menu = |ui: &mut Ui, _: &crate::chrome::MenuStyles| scratch_menu(ui, t, true);
+        let facts = scratch(true);
+        let mut menu =
+            |ui: &mut Ui, styles: &crate::chrome::MenuStyles| scratch_menu(ui, &facts, styles);
         assert_eq!(
             MenuRig::new().click(label, &mut menu),
             Some(want),
@@ -1938,7 +1920,9 @@ fn the_scratch_menu_runs_each_entry() {
         );
     }
     // Nothing selected: Copy is drawn but gives no command.
-    let mut menu = |ui: &mut Ui, _: &crate::chrome::MenuStyles| scratch_menu(ui, t, false);
+    let facts = scratch(false);
+    let mut menu =
+        |ui: &mut Ui, styles: &crate::chrome::MenuStyles| scratch_menu(ui, &facts, styles);
     assert_eq!(MenuRig::new().click("Copy", &mut menu), None);
     assert_eq!(
         MenuRig::new().click("Hide", &mut menu),

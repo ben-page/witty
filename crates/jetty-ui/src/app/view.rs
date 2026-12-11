@@ -15,11 +15,10 @@ use jetty_core::grid_dims;
 use jetty_protocol::{ClientMsg, MouseMode};
 use jetty_render::{PaneFocus, RenderResources, TermCallback, ViewKey};
 
-use super::activity_view::{min_grid_width, panel_item};
+use super::activity_view::min_grid_width;
 use super::banner::BannerAction;
 use super::{ClientApp, Confirmed, Dialog};
 use crate::command::Command;
-use crate::command::{alone_in_tab, only_terminal};
 use crate::menus::{OverviewButton, menu_bar, pane_menu, scratch_menu};
 use crate::panes::{GRAB, PANE_PAD, SCROLL_LANE, panel_split, separators};
 use crate::scrollbar::THUMB_W;
@@ -173,15 +172,27 @@ impl ClientApp {
     /// left of it in switcher and single window mode (wrapped rows stay to
     /// its right). Returns the command picked, if any.
     fn tab_panel(&mut self, ui: &mut Ui) -> Option<Command> {
+        // Taken out while the bar draws, so the facts can borrow the whole
+        // window (moving the buffers allocates nothing).
+        let mut tab_rects = std::mem::take(&mut self.windows.tab_rects);
+        let mut cache = std::mem::take(&mut self.windows.tab_bar_cache);
+        let picked = self.draw_tab_panel(ui, &mut cache, &mut tab_rects);
+        self.windows.tab_rects = tab_rects;
+        self.windows.tab_bar_cache = cache;
+        picked
+    }
+
+    /// [`Self::tab_panel`]'s drawing, with the bar's buffers.
+    fn draw_tab_panel(
+        &self,
+        ui: &mut Ui,
+        cache: &mut crate::tabs::TabBarCache,
+        tab_rects: &mut Vec<egui::Rect>,
+    ) -> Option<Command> {
         let ws = self.ws.as_ref()?;
-        let tab_rects = &mut self.windows.tab_rects;
-        let cache = &mut self.windows.tab_bar_cache;
         let entries = self.workspaces.switcher.as_slice();
         let switcher = self.settings.workspaces.window_mode.switches();
-        let (a, terminals, geom) = (&self.activity, &self.statuses.terminals, &self.geom);
-        let for_agents = self.settings.activity_panel.open_for_agents;
-        let open = |t| a.open.is_open(t, terminals, &a.panels, for_agents);
-        let panel_of = |t| panel_item(t, open(t), geom);
+        let tab_facts = |i| self.window_facts_for_tab(i);
         let frame = crate::chrome::bar_frame(&self.chrome);
         // The whole bar, its frame included, takes at most a third of the
         // window's height: the panes always keep some.
@@ -194,12 +205,10 @@ impl ClientApp {
             max_height,
             profiles: &self.profiles.labels,
             shortcuts: &self.new_shortcuts,
-            focused: self.focused,
-            workspaces: entries,
+            facts: self.window_facts(),
+            tab_facts: &tab_facts,
             terminals: &self.statuses.terminals,
-            panel: &panel_of,
             colors: &self.chrome,
-            window_mode: self.settings.workspaces.window_mode,
         };
         let panel = match self.tab_position {
             TabPosition::Bottom => egui::Panel::bottom("jetty-tabs"),
@@ -537,34 +546,14 @@ impl ClientApp {
                 .get(&term)
                 .is_some_and(|v| v.modes.mouse != MouseMode::Off);
             if !reporting || shift || resp.context_menu_opened() {
-                let has_selection = self.selection.is_some();
-                let panel = self.activity_panel_item(term);
                 let styles = crate::chrome::menu_styles(ui.ctx(), &self.chrome);
                 let menu = egui::Popup::context_menu(&resp).style(styles.popup.clone());
                 menu.show(|ui| {
+                    let facts = self.window_facts_for_pane(term);
                     let c = if scratch == Some(term) {
-                        scratch_menu(ui, term, has_selection)
+                        scratch_menu(ui, &facts, &styles)
                     } else {
-                        let alone = self
-                            .ws
-                            .as_ref()
-                            .is_some_and(|w| only_terminal(&w.tabs, term));
-                        let switcher = &self.workspaces.switcher;
-                        let alone_in_tab = self
-                            .ws
-                            .as_ref()
-                            .is_some_and(|w| alone_in_tab(&w.tabs, term));
-                        pane_menu(
-                            ui,
-                            term,
-                            has_selection,
-                            &self.profiles.labels,
-                            switcher,
-                            alone,
-                            alone_in_tab,
-                            panel,
-                            &styles,
-                        )
+                        pane_menu(ui, &facts, &styles)
                     };
                     if c.is_some() {
                         picked = c;

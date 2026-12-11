@@ -3,6 +3,7 @@
 //! ends when the window loses focus or a dialog opens.
 
 use egui::Event;
+use jetty_protocol::TerminalId;
 
 use super::ClientApp;
 use crate::command::{Command, PanelItem, WindowFacts, alone_in_tab, only_terminal};
@@ -104,6 +105,55 @@ impl ClientApp {
             window_mode: self.settings.workspaces.window_mode,
             workspace: ws.map(|w| w.id),
             scratch_has_keys: self.scratch_has_keys(),
+        }
+    }
+
+    /// The window's facts aimed at the terminal `term`, for its context
+    /// menu. The scratch terminal: it has the keyboard. A pane: it is the
+    /// focused pane and has the keyboard, with its own place in the tabs
+    /// (its workspace's only terminal, its tab's only terminal) and its
+    /// activity panel.
+    pub(super) fn window_facts_for_pane(&self, term: TerminalId) -> WindowFacts<'_> {
+        let ws = self.ws.as_ref();
+        let window = self.window_facts();
+        if ws
+            .and_then(|w| w.scratch.as_ref())
+            .is_some_and(|s| s.term == term)
+        {
+            return WindowFacts {
+                key_target: Some(term),
+                scratch_has_keys: true,
+                ..window
+            };
+        }
+        WindowFacts {
+            focused: Some(term),
+            key_target: Some(term),
+            scratch_has_keys: false,
+            focused_alone: ws.is_some_and(|w| only_terminal(&w.tabs, term)),
+            focused_alone_in_tab: ws.is_some_and(|w| alone_in_tab(&w.tabs, term)),
+            activity_panel: self.activity_panel_item(term),
+            ..window
+        }
+    }
+
+    /// The window's facts aimed at the tab at `index`, for its context
+    /// menu: it is the active tab, and its focused terminal the focused
+    /// pane (see [`Self::window_facts_for_pane`]). A tab that is gone has
+    /// no target: its menu's rows are disabled.
+    pub(super) fn window_facts_for_tab(&self, index: usize) -> WindowFacts<'_> {
+        let tab = self.ws.as_ref().and_then(|w| w.tabs.get(index));
+        match tab {
+            Some(tab) => WindowFacts {
+                active_tab: Some(index),
+                ..self.window_facts_for_pane(tab.focused)
+            },
+            None => WindowFacts {
+                focused: None,
+                key_target: None,
+                active_tab: None,
+                ..self.window_facts()
+            },
         }
     }
 }
@@ -258,5 +308,79 @@ mod tests {
             // Keys go to the terminal again.
             assert_eq!(route(&mut nav, &[key(Key::X), text("x")]), (Vec::new(), 0));
         }
+    }
+
+    /// A window with two tabs: tab 0 splits terminals 1 and 2 (1 focused),
+    /// tab 1 holds terminal 3 alone; terminal 99 is the shown scratch
+    /// terminal.
+    fn two_tabs() -> ClientApp {
+        use super::super::test_support::{split, term, with_scratch};
+        use jetty_protocol::{LayoutNode, SplitDir, TabView};
+        let mut ws = with_scratch(split(SplitDir::Right, term(1), term(2)), term(99));
+        let mut tab = TabView::default();
+        tab.layout.nodes = [LayoutNode::Leaf(term(3))].into();
+        tab.focused = term(3);
+        ws.tabs.try_push(tab).expect("within the cap");
+        let mut app = ClientApp::for_test();
+        app.show(ws);
+        app.focused = Some(term(1));
+        app
+    }
+
+    #[test]
+    fn a_context_menu_s_facts_aim_at_what_was_clicked() {
+        use super::super::test_support::term;
+        use crate::command::CommandId;
+        let app = two_tabs();
+        let runs = |id: CommandId, facts: &WindowFacts<'_>| id.offer(facts).and_then(|o| o.command);
+
+        // A pane that is not the focused one: it is the target.
+        let pane = app.window_facts_for_pane(term(2));
+        assert_eq!(
+            (pane.focused, pane.key_target),
+            (Some(term(2)), Some(term(2)))
+        );
+        assert!(!pane.scratch_has_keys && !pane.focused_alone && !pane.focused_alone_in_tab);
+        assert_eq!(
+            runs(CommandId::PromotePane, &pane),
+            Some(Command::PromotePane(term(2)))
+        );
+        assert_eq!(
+            runs(CommandId::SplitRight, &pane),
+            Some(Command::Split(term(2), jetty_protocol::SplitDir::Right))
+        );
+        let alone = app.window_facts_for_pane(term(3));
+        assert!(alone.focused_alone_in_tab && !alone.focused_alone);
+        assert_eq!(runs(CommandId::PromotePane, &alone), None);
+
+        // The scratch terminal: it has the keyboard; the focused pane stays.
+        let scratch = app.window_facts_for_pane(term(99));
+        assert_eq!(scratch.key_target, Some(term(99)));
+        assert!(scratch.scratch_has_keys);
+        assert_eq!(scratch.focused, Some(term(1)));
+        assert_eq!(
+            runs(CommandId::Paste, &scratch),
+            Some(Command::Paste(term(99)))
+        );
+
+        // A tab that is not the active one: it and its focused terminal.
+        let tab = app.window_facts_for_tab(1);
+        assert_eq!((tab.active_tab, tab.focused), (Some(1), Some(term(3))));
+        assert_eq!(runs(CommandId::CloseTab, &tab), Some(Command::CloseTab(1)));
+        assert_eq!(
+            runs(CommandId::ToggleActivityPanel, &tab),
+            Some(Command::ToggleActivityPanel(term(3)))
+        );
+        // A tab that is gone: nothing to act on.
+        let gone = app.window_facts_for_tab(5);
+        assert_eq!((gone.active_tab, gone.focused), (None, None));
+        assert_eq!(runs(CommandId::CloseTab, &gone), None);
+
+        // The window's own facts are not moved.
+        let window = app.window_facts();
+        assert_eq!(
+            (window.active_tab, window.focused),
+            (Some(0), Some(term(1)))
+        );
     }
 }

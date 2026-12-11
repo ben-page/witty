@@ -10,10 +10,10 @@
 //! its letter never depends on the window's state.
 
 use jetty_config::{Action, TabPosition, TabStyle};
-use jetty_protocol::{SplitDir, TabView};
+use jetty_protocol::TabView;
 
-use super::{panel_item_label, session_label};
-use crate::command::{Command, CommandId, SwitcherEntry, WindowFacts, WorkspaceChoice};
+use super::{panel_item_label, session_label, split_with_profile};
+use crate::command::{Command, CommandId, Offer, SwitcherEntry, WindowFacts, WorkspaceChoice};
 use crate::menu_tree::{Entry, EntryKind, MenuId, list_key};
 use crate::shortcuts::{chord_label, profile_chord_label};
 use crate::workspaces::entry_label;
@@ -235,16 +235,9 @@ fn from_spec(
     cx: &WindowFacts<'_>,
     make: impl FnOnce(&'static str, Option<Command>) -> Entry,
 ) -> Option<Entry> {
-    let spec = id.spec();
-    if !(spec.available)(cx) {
-        return None;
-    }
+    let Offer { spec, command } = id.offer(cx)?;
     let shortcut = spec.action.and_then(|a| chord_label(cx.bindings, a));
-    Some(
-        make(spec.label, (spec.resolve)(cx))
-            .key(spec.key)
-            .shortcut(shortcut),
-    )
+    Some(make(spec.label, command).key(spec.key).shortcut(shortcut))
 }
 
 /// The submenu of a list, its rows from the window's facts.
@@ -277,13 +270,12 @@ fn new_tab_rows(cx: &WindowFacts<'_>) -> Vec<Entry> {
 /// Split the focused pane with each profile (disabled with no focused pane
 /// or no workspace).
 fn split_rows(cx: &WindowFacts<'_>) -> Vec<Entry> {
-    let target = cx.focused.filter(|_| cx.has_workspace);
     cx.profiles
         .iter()
         .enumerate()
         .map(|(i, p)| {
-            let split = target.map(|t| Command::SplitWith(t, SplitDir::Right, i));
-            Entry::command(crate::profiles::item_text(p), split).key(list_key(i))
+            Entry::command(crate::profiles::item_text(p), split_with_profile(cx, i))
+                .key(list_key(i))
         })
         .collect()
 }
@@ -369,10 +361,7 @@ fn switch_rows(cx: &WindowFacts<'_>) -> Vec<Entry> {
 
 /// Where the active tab can move; a note when it is the window's only one.
 fn move_tab_rows(cx: &WindowFacts<'_>) -> Vec<Entry> {
-    let movable_tab = cx
-        .active_tab
-        .filter(|_| cx.has_workspace && cx.tabs.len() > 1);
-    match movable_tab {
+    match cx.movable_tab() {
         Some(i) => move_choices(cx.workspaces, |c| Command::MoveTabToWorkspace(i, c)),
         None => vec![Entry::note("The only tab cannot move")],
     }

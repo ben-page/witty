@@ -127,7 +127,30 @@ pub fn command_for_action(action: Action, facts: &WindowFacts<'_>) -> Option<Com
     CommandId::for_action(action).and_then(|id| (id.spec().resolve)(facts))
 }
 
+/// A command as a surface offers it in a window: its row of the table, and
+/// what it runs now (`None`: the surface draws it disabled).
+#[derive(Clone, Copy, Debug)]
+pub struct Offer {
+    /// The command's row of the table (its texts, its action, its letter).
+    pub spec: &'static CommandSpec,
+    /// What it runs now, with its target; `None` when it cannot act.
+    pub command: Option<Command>,
+}
+
 impl CommandId {
+    /// How every surface that lists commands (the bar, the context menus,
+    /// the New button) offers this one in the window `facts` describes:
+    /// `None` when it does not offer it at all (`available`), else its spec
+    /// and what `resolve` gives (nothing: drawn disabled).
+    #[must_use]
+    pub fn offer(self, facts: &WindowFacts<'_>) -> Option<Offer> {
+        let spec = self.spec();
+        (spec.available)(facts).then(|| Offer {
+            spec,
+            command: (spec.resolve)(facts),
+        })
+    }
+
     /// The command `action`'s chord runs (the table's one spec naming it).
     #[must_use]
     pub fn for_action(action: Action) -> Option<CommandId> {

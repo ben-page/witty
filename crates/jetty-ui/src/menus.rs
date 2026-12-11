@@ -9,11 +9,12 @@
 
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Atom, Button, Checkbox, Color32, RichText, Stroke, Ui};
-use jetty_config::WindowMode;
-use jetty_protocol::{SessionView, SplitDir, StatusView, TerminalId, WireName};
+use jetty_protocol::{SessionView, SplitDir, StatusView, WireName};
 
 use crate::chrome::{ChromeColors, MenuStyles};
-use crate::command::{Command, CommandId, PanelItem, SwitcherEntry, WindowFacts, WorkspaceChoice};
+use crate::command::{
+    Command, CommandId, Offer, PanelItem, SwitcherEntry, WindowFacts, WorkspaceChoice,
+};
 use crate::menu_keys::MenuBarMode;
 use crate::menu_tree::{Entry, EntryKind, TOP_MENUS, TopMenu, assign_letters, letter_span};
 use crate::workspaces::entry_label;
@@ -413,16 +414,6 @@ fn append(job: &mut LayoutJob, text: &str, format: &TextFormat) {
     }
 }
 
-/// The "Activity panel" checkbox of the tab and pane menus.
-fn activity_panel_item(ui: &mut Ui, term: TerminalId, panel: PanelItem) -> Option<Command> {
-    let mut checked = panel.open;
-    if ui.checkbox(&mut checked, panel_item_label(panel)).clicked() {
-        ui.close();
-        return Some(Command::ToggleActivityPanel(term));
-    }
-    None
-}
-
 /// The label of an activity panel's menu item: its spec's, saying so when
 /// the panel is open but its terminal is too narrow to show it.
 fn panel_item_label(panel: PanelItem) -> String {
@@ -434,140 +425,170 @@ fn panel_item_label(panel: PanelItem) -> String {
     }
 }
 
-/// The right-click menu of a tab; `workspaces` are the destinations of Move
-/// to Workspace; `focused` is the tab's focused terminal, whose activity
-/// panel is `panel`. `styles` style its submenu. Move to New Window is left
-/// out in single window mode (`window_mode`).
-#[expect(
-    clippy::too_many_arguments,
-    reason = "each is a fact about the tab the menu reads; none belongs with another"
-)]
-pub fn tab_menu(
-    ui: &mut Ui,
-    index: usize,
-    tab_count: usize,
-    workspaces: &[SwitcherEntry],
-    focused: TerminalId,
-    panel: PanelItem,
-    window_mode: WindowMode,
-    styles: &MenuStyles,
-) -> Option<Command> {
-    let mut picked = None;
-    if ui.button("Close").clicked() {
-        picked = Some(Command::CloseTab(index));
-    }
-    if ui
-        .add_enabled(tab_count > 1, Button::new("Close Others"))
-        .clicked()
-    {
-        picked = Some(Command::CloseOtherTabs(index));
-    }
-    if ui.button("Rename").clicked() {
-        picked = Some(Command::RenameTab(index));
-    }
-    if crate::command::opens_windows(window_mode)
-        && ui
-            .add_enabled(tab_count > 1, Button::new("Move to New Window"))
-            .clicked()
-    {
-        picked = Some(Command::MoveTabToNewWindow(index));
-    }
-    ui.add_enabled_ui(tab_count > 1, |ui| {
-        submenu(ui, "Move to Workspace", styles, |ui| {
-            if let Some(c) = workspace_choices(ui, workspaces) {
-                picked = Some(Command::MoveTabToWorkspace(index, c));
-            }
-        });
-    });
-    ui.separator();
-    if let Some(c) = activity_panel_item(ui, focused, panel) {
-        picked = Some(c);
-    }
-    picked
+/// Split the focused pane with the profile at `index` (the rows of Split
+/// with Profile, in the bar and the pane menu); `None` with no focused pane
+/// or no workspace. Always to the right.
+fn split_with_profile(cx: &WindowFacts<'_>, index: usize) -> Option<Command> {
+    cx.focused
+        .filter(|_| cx.has_workspace)
+        .map(|t| Command::SplitWith(t, SplitDir::Right, index))
 }
 
-/// The right-click menu of a pane; `profiles` are the rows of Split with
-/// Profile; `workspaces` are the destinations of
-/// Move Pane to Workspace, offered unless the pane is `alone` (its
-/// workspace's only terminal); Promote Pane to Tab is offered unless it is
-/// `alone_in_tab` (its tab's only terminal); its activity panel is `panel`.
-/// `styles` style its submenus.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "each is a fact about the pane the menu reads; none belongs with another"
-)]
-pub fn pane_menu(
+/// A row of a context menu.
+#[derive(Clone, Copy)]
+enum Row {
+    /// A table command, by its context-menu text (its spec's `short`, else
+    /// its label): left out when not offered, disabled when it cannot act.
+    Command(CommandId),
+    /// The target terminal's activity panel, checked while it is open.
+    ActivityPanel,
+    /// A line between groups.
+    Separator,
+    /// A submenu: split the target pane with each profile.
+    SplitWithProfile,
+    /// A submenu: where the target tab can move (disabled for a window's
+    /// only tab).
+    MoveTabToWorkspace,
+    /// A submenu: where the target pane can move (disabled for a
+    /// workspace's only terminal).
+    MovePaneToWorkspace,
+}
+
+use CommandId as C;
+use Row::{Command as Id, Separator as Sep};
+
+/// The tab menu: close, close the others, rename, move; its focused
+/// terminal's activity panel.
+const TAB_MENU: &[Row] = &[
+    Id(C::CloseTab),
+    Id(C::CloseOtherTabs),
+    Id(C::RenameTab),
+    Id(C::MoveTabToNewWindow),
+    Row::MoveTabToWorkspace,
+    Sep,
+    Row::ActivityPanel,
+];
+
+/// The pane menu: copy and paste; split; promote and move; its activity
+/// panel; close.
+const PANE_MENU: &[Row] = &[
+    Id(C::Copy),
+    Id(C::Paste),
+    Sep,
+    Id(C::SplitRight),
+    Id(C::SplitDown),
+    Row::SplitWithProfile,
+    Id(C::PromotePane),
+    Row::MovePaneToWorkspace,
+    Row::ActivityPanel,
+    Sep,
+    Id(C::ClosePane),
+];
+
+/// The scratch terminal's menu: copy and paste; promote it, hide it.
+const SCRATCH_MENU: &[Row] = &[
+    Id(C::Copy),
+    Id(C::Paste),
+    Sep,
+    Id(C::PromoteScratch),
+    Id(C::ToggleScratch),
+];
+
+/// Draws a context menu's `rows` for the facts `cx` aims at what was
+/// clicked; `styles` style its submenus. Returns the command picked.
+fn context_menu(
     ui: &mut Ui,
-    term: TerminalId,
-    has_selection: bool,
-    profiles: &[crate::profiles::ProfileLabel],
-    workspaces: &[SwitcherEntry],
-    alone: bool,
-    alone_in_tab: bool,
-    panel: PanelItem,
+    rows: &[Row],
+    cx: &WindowFacts<'_>,
     styles: &MenuStyles,
 ) -> Option<Command> {
     let mut picked = None;
-    if ui.add_enabled(has_selection, Button::new("Copy")).clicked() {
-        picked = Some(Command::Copy);
-    }
-    if ui.button("Paste").clicked() {
-        picked = Some(Command::Paste(term));
-    }
-    ui.separator();
-    if ui.button("Split Right").clicked() {
-        picked = Some(Command::Split(term, SplitDir::Right));
-    }
-    if ui.button("Split Down").clicked() {
-        picked = Some(Command::Split(term, SplitDir::Down));
-    }
-    submenu(ui, "Split with Profile", styles, |ui| {
-        for (i, p) in profiles.iter().enumerate() {
-            if ui.button(&p.text).clicked() {
-                picked = Some(Command::SplitWith(term, SplitDir::Right, i));
+    for row in rows {
+        match *row {
+            Row::Command(id) => {
+                let Some(Offer { spec, command }) = id.offer(cx) else {
+                    continue;
+                };
+                let text = spec.short.unwrap_or(spec.label);
+                if ui
+                    .add_enabled(command.is_some(), Button::new(text))
+                    .clicked()
+                {
+                    picked = command;
+                }
+            }
+            Row::ActivityPanel => {
+                let Some(Offer { command, .. }) = C::ToggleActivityPanel.offer(cx) else {
+                    continue;
+                };
+                let panel = cx.activity_panel;
+                let mut checked = panel.open;
+                let check = Checkbox::new(&mut checked, panel_item_label(panel));
+                if ui.add_enabled(command.is_some(), check).clicked() {
+                    ui.close();
+                    picked = command;
+                }
+            }
+            Row::Separator => {
+                ui.separator();
+            }
+            Row::SplitWithProfile => submenu(ui, "Split with Profile", styles, |ui| {
+                for (i, p) in cx.profiles.iter().enumerate() {
+                    let command = split_with_profile(cx, i);
+                    let text = crate::profiles::item_text(p);
+                    if ui
+                        .add_enabled(command.is_some(), Button::new(text))
+                        .clicked()
+                    {
+                        picked = command;
+                    }
+                }
+            }),
+            Row::MoveTabToWorkspace => {
+                let tab = cx.movable_tab();
+                ui.add_enabled_ui(tab.is_some(), |ui| {
+                    submenu(ui, "Move to Workspace", styles, |ui| {
+                        let choice = workspace_choices(ui, cx.workspaces);
+                        if let (Some(i), Some(c)) = (tab, choice) {
+                            picked = Some(Command::MoveTabToWorkspace(i, c));
+                        }
+                    });
+                });
+            }
+            Row::MovePaneToWorkspace => {
+                let pane = cx.movable_pane();
+                ui.add_enabled_ui(pane.is_some(), |ui| {
+                    submenu(ui, "Move Pane to Workspace", styles, |ui| {
+                        let choice = workspace_choices(ui, cx.workspaces);
+                        if let (Some(t), Some(c)) = (pane, choice) {
+                            picked = Some(Command::MovePaneToWorkspace(t, c));
+                        }
+                    });
+                });
             }
         }
-    });
-    if ui
-        .add_enabled(!alone_in_tab, Button::new("Promote Pane to Tab"))
-        .clicked()
-    {
-        picked = Some(Command::PromotePane(term));
-    }
-    ui.add_enabled_ui(!alone, |ui| {
-        submenu(ui, "Move Pane to Workspace", styles, |ui| {
-            if let Some(c) = workspace_choices(ui, workspaces) {
-                picked = Some(Command::MovePaneToWorkspace(term, c));
-            }
-        });
-    });
-    if let Some(c) = activity_panel_item(ui, term, panel) {
-        picked = Some(c);
-    }
-    ui.separator();
-    if ui.button("Close").clicked() {
-        picked = Some(Command::CloseTerminal(term));
     }
     picked
 }
 
-/// The right-click menu of the scratch terminal (no activity panel).
-pub fn scratch_menu(ui: &mut Ui, term: TerminalId, has_selection: bool) -> Option<Command> {
-    let mut picked = None;
-    if ui.add_enabled(has_selection, Button::new("Copy")).clicked() {
-        picked = Some(Command::Copy);
-    }
-    if ui.button("Paste").clicked() {
-        picked = Some(Command::Paste(term));
-    }
-    ui.separator();
-    if ui.button("Promote to Tab").clicked() {
-        picked = Some(Command::PromoteScratch);
-    }
-    if ui.button("Hide").clicked() {
-        picked = Some(Command::ToggleScratch);
-    }
-    picked
+/// The right-click menu of a tab, for the facts aimed at it (`active_tab`
+/// the tab, `focused` its focused terminal). Move to New Window is left out
+/// in single window mode; what needs a second tab is disabled.
+pub fn tab_menu(ui: &mut Ui, facts: &WindowFacts<'_>, styles: &MenuStyles) -> Option<Command> {
+    context_menu(ui, TAB_MENU, facts, styles)
+}
+
+/// The right-click menu of a pane, for the facts aimed at it (`focused` and
+/// `key_target` the pane). Promote Pane to Tab is disabled for its tab's
+/// only terminal, Move Pane to Workspace for its workspace's.
+pub fn pane_menu(ui: &mut Ui, facts: &WindowFacts<'_>, styles: &MenuStyles) -> Option<Command> {
+    context_menu(ui, PANE_MENU, facts, styles)
+}
+
+/// The right-click menu of the scratch terminal (no activity panel), for
+/// the facts aimed at it (`key_target` the scratch terminal).
+pub fn scratch_menu(ui: &mut Ui, facts: &WindowFacts<'_>, styles: &MenuStyles) -> Option<Command> {
+    context_menu(ui, SCRATCH_MENU, facts, styles)
 }
 
 /// A name typed for a tab or a workspace: trimmed and cut to what the server
