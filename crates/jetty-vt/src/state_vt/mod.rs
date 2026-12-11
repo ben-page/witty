@@ -78,8 +78,8 @@ fn write_alternate(
 /// Writes the state the active screen shares, after all text, in an order where no sequence undoes an earlier one:
 /// the tab stops and margins (each moves the cursor), the cursor style, the titles and the working directory, the
 /// modes that change nothing printed, origin mode (it homes the cursor), the cursor's place and pending wrap (a
-/// print, so under ASCII, autowrap and no IRM, or `ESC 8` when the save holds it, which also restores the pen and
-/// character sets), then what keeps a pending wrap: the character sets, autowrap, IRM and LNM, and the pen.
+/// print, so under ASCII, autowrap and no IRM, or `ESC 8` when the save holds the cursor, which also restores the
+/// pen and character sets), then what keeps a pending wrap: the character sets, autowrap, IRM and LNM, and the pen.
 fn write_shared(state: &State, out: &mut Vec<u8>, writer: &mut rows::Writer<'_>) {
     let active = state.screens.active();
     let size = active.grid.size();

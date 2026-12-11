@@ -241,6 +241,57 @@ fn a_tab_start_in_the_last_column_round_trips() {
 }
 
 #[test]
+fn a_tab_start_moved_from_column_0_into_a_row_entered_over_a_leading_spacer_round_trips() {
+    // Three columns: the tab start of row 2 is made in column 0, the first character the wrap from row 1 prints, so
+    // that row's leading spacer needs the placeholder.
+    let config = Config::new(Size::new(3, 3));
+    let input = "\x1b[2;1H\t\x1b[2;1H\x1b[2@\x1b[1;1Hxy\u{4e2d}".as_bytes();
+    let source = terminal(&config, input);
+    assert!(
+        source.grid().rows()[0].wraps() && source.grid().rows()[1].cells()[2].is_tab_start(),
+        "the fixture wraps into a row with a tab start in its last column"
+    );
+    assert_round_trips(&config, input);
+}
+
+#[test]
+fn a_tab_start_under_a_pending_wrap_round_trips_when_the_save_holds_the_cursor() {
+    let config = small();
+    // `ESC 8` puts the wrap back on a cell that ICH made a tab start since the save.
+    let input = b"0123456789\x1b7\x1b[2K\x1b[1;1Ha\tx\x1b[1;1H\x1b[8@\x1b8";
+    let source = terminal(&config, input);
+    assert!(
+        source.cursor().pending_wrap && source.grid().rows()[0].cells()[9].is_tab_start(),
+        "the fixture's wrap is pending on a tab start"
+    );
+    assert_round_trips(&config, input);
+}
+
+#[test]
+fn a_tab_start_under_a_pending_wrap_no_save_holds_is_not_compared() {
+    // A new pen keeps the wrap pending and makes the save differ: the wrap is made by printing the cell again, which
+    // clears the tab start (`docs/engineering/jetty-vt.md` § The state writer); the wrap is kept.
+    let config = small();
+    let input = b"0123456789\x1b7\x1b[2K\x1b[1;1Ha\tx\x1b[1;1H\x1b[8@\x1b8\x1b[1m";
+    let source = terminal(&config, input);
+    assert!(
+        source.cursor().pending_wrap && source.grid().rows()[0].cells()[9].is_tab_start(),
+        "the fixture's wrap is pending on a tab start"
+    );
+    assert_round_trips(&config, input);
+    // The mask is the cursor's cell only: a tab start lost in another row's last column still differs.
+    let (plain, tabbed) = (
+        fed(
+            &config,
+            b"\x1b[2;1Ha\txy\x1b[2;1H\x1b[8@\x1b[2;10H \x1b[1;10Hz",
+        ),
+        fed(&config, b"\x1b[2;1Ha\txy\x1b[2;1H\x1b[8@\x1b[1;10Hz"),
+    );
+    assert!(plain.cursor.pending_wrap);
+    assert_ne!(plain.primary, tabbed.primary);
+}
+
+#[test]
 fn a_tab_start_on_a_one_column_screen_is_not_compared() {
     use super::observe::assert_terminal_round_trips;
     // A shrink crops the alternate screen and leaves the tab start of `\t` in the only column, with no column to its

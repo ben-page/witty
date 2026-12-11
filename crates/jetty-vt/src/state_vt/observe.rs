@@ -111,22 +111,23 @@ pub(crate) fn observe(t: &Terminal) -> Observed {
         ScreenKind::Primary => primary,
         ScreenKind::Alternate => alternate,
     };
-    let primary = observe_screen(primary, &resolve);
-    let alternate = observe_screen(alternate, &resolve);
+    let mut primary = observe_screen(primary, &resolve);
+    let mut alternate = observe_screen(alternate, &resolve);
     let rows = match active {
-        ScreenKind::Primary => &primary.rows,
-        ScreenKind::Alternate => &alternate.rows,
+        ScreenKind::Primary => &mut primary.rows,
+        ScreenKind::Alternate => &mut alternate.rows,
     };
-    // A pending wrap on a leading spacer is carried by restoring the save that holds it (`ESC 8`).
+    // A cursor the save holds is restored from it (`ESC 8`), its pending wrap with it.
     let held = SavedCursor {
         cursor: *cursor,
         charsets: *charsets,
         origin: modes.dec(DecMode::Origin),
     };
+    let cursor = cursor.observe(&resolve);
     let cursor = if saved.as_ref() == Some(&held) {
-        cursor.observe(&resolve)
+        cursor
     } else {
-        mask_pending_wrap_on_leading_spacer(cursor.observe(&resolve), rows)
+        mask_unheld_pending_wrap(cursor, rows)
     };
     Observed {
         config: config.clone(),
@@ -187,22 +188,29 @@ fn mask_last_column_tab_starts(rows: &mut [ObservedRow<ObservedStyle>], every_ro
     }
 }
 
-/// A live pending wrap on a leading spacer that the screen's save does not hold is not carried
-/// (`docs/engineering/jetty-vt.md` § The state writer), so it is not compared. Only a print makes a wrap pending, and
-/// no print leaves one on a leading spacer (a wide character printed in the last column wraps; a narrow one replaces
-/// the spacer), so only `ESC 8` restores one there; a scroll under a pending wrap (`SU`) makes one no save holds. A
-/// saved one, and any pending wrap on another cell, is compared.
-fn mask_pending_wrap_on_leading_spacer(
+/// What a live pending wrap the screen's save does not hold cannot carry is not compared
+/// (`docs/engineering/jetty-vt.md` § The state writer). The wrap is made by printing its cell again. No print leaves
+/// a wrap pending on a leading spacer (a wide character printed in the last column wraps; a narrow one replaces the
+/// spacer), so there the wrap is not compared; a scroll under a pending wrap (`SU`) makes one. A print clears a tab
+/// start, so under the wrap the tab start is not compared; ICH, a shrink or `ESC 8` leaves one there. A saved
+/// cursor, a held one, and any other cell are compared.
+fn mask_unheld_pending_wrap(
     mut cursor: ObservedCursor<ObservedStyle>,
-    rows: &[ObservedRow<ObservedStyle>],
+    rows: &mut [ObservedRow<ObservedStyle>],
 ) -> ObservedCursor<ObservedStyle> {
-    let on_spacer = rows
-        .get(usize::from(cursor.row))
-        .and_then(|row| row.cells.get(usize::from(cursor.col)))
-        .is_some_and(|cell| cell.kind == CellKind::LeadingSpacer);
-    if on_spacer {
+    if !cursor.pending_wrap {
+        return cursor;
+    }
+    let Some(cell) = rows
+        .get_mut(usize::from(cursor.row))
+        .and_then(|row| row.cells.get_mut(usize::from(cursor.col)))
+    else {
+        return cursor;
+    };
+    if cell.kind == CellKind::LeadingSpacer {
         cursor.pending_wrap = false;
     }
+    cell.tab_start = false;
     cursor
 }
 

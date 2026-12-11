@@ -472,9 +472,9 @@ and the parser only when called and writes only sequences the engine already par
    `?47` only switches: `?1049h` would save over the primary's saved cursor, and `?1047l` and `?1049h` clear the
    alternate screen.
 4. The active screen's shared state, after all text: tab stops, margins, cursor style, the title stack and titles, the
-   working directory, the modes that change nothing printed, origin mode, the cursor's place and pending wrap (the
-   cell under it printed again, or `ESC 8` when the wrap is pending on a leading spacer and the save holds the
-   cursor), then what that print needs set after it: the character sets, autowrap, IRM and LNM, and the pen.
+   working directory, the modes that change nothing printed, origin mode, the cursor's place and pending wrap (`ESC 8`
+   when the screen's save holds the cursor, else the cell under it printed again), then what that print needs set
+   after it: the character sets, autowrap, IRM and LNM, and the pen.
 5. The unfinished sequence, rebuilt from the parser's state: CSI parameters and intermediates, an OSC buffer, a DCS
    header, a partial UTF-8 character. The engine discards DCS data, so a header is all a DCS carries.
 
@@ -496,9 +496,10 @@ the width), not by their representation.
 - A tab start in the last column on a one-column screen (no column to its left to make it in), or in a wrapped row
   on a one-row screen (the wrap into the next row, which makes the move, has scrolled the row away): copied text holds
   a space in its place.
-- A live pending wrap on a leading spacer that the screen's save does not hold: no print leaves a wrap pending there,
-  so only `ESC 8` restores one; a scroll under a pending wrap (`SU`) makes one no save holds. The cursor is placed
-  without it.
+- What a live pending wrap the screen's save does not hold cannot keep, as printing its cell again makes the wrap:
+  on a leading spacer, which no print leaves a wrap pending on (a scroll under a pending wrap, `SU`, makes one), the
+  wrap, so the cursor is placed without it; on a tab start (ICH, a shrink or `ESC 8` leaves one under a wrap), the
+  tab start, which the print clears, so the wrap is kept.
 - History rows a reflow kept over the cap (decision D10 of plan 19): the receiver reads the rows into a history held
   to its cap, so a round trip keeps the newest `cap` rows, and the projection compares those.
 - A held row's start in its line (`Row::history_start`): `History`'s bookkeeping, not the row's content; `History`

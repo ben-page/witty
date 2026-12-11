@@ -165,7 +165,12 @@ impl Writer<'_> {
             end = end.max(1).min(cols);
         }
         let shift = Shift::of(row, self.screen_rows);
-        let dirty = self.enter(out, cells, entry);
+        // The first character printed: the last column's tab start when it is made in column 0.
+        let first = match shift {
+            Some(Shift { col: 0, .. }) => cells[cols - 1],
+            _ => cells[0],
+        };
+        let dirty = self.enter(out, first, entry);
         for (col, &cell) in cells[..shift.map_or(end, |shift| shift.col)]
             .iter()
             .enumerate()
@@ -245,11 +250,10 @@ impl Writer<'_> {
         self.write_cell(out, row, shift.col, row.cells()[shift.col]);
     }
 
-    /// Prepares the row the stream wraps into and returns whether the target may hold blanks in a colored
-    /// background past the row's text: a wrap on the target's last row scrolls, and the row it opens takes the pen's
-    /// background.
-    fn enter(&mut self, out: &mut Vec<u8>, cells: &[Cell], entry: Entry) -> bool {
-        let first = cells.first().copied().unwrap_or(Cell::BLANK);
+    /// Prepares the row the stream wraps into, whose first character printed is `first`, and returns whether the
+    /// target may hold blanks in a colored background past the row's text: a wrap on the target's last row scrolls,
+    /// and the row it opens takes the pen's background.
+    fn enter(&mut self, out: &mut Vec<u8>, first: Cell, entry: Entry) -> bool {
         let first_bg = self.style(first.style()).bg;
         match entry {
             Entry::Fresh => false,
