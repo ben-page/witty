@@ -1,6 +1,9 @@
 //! `RenderResources::prepare` benches on a headless GPU device: every row dirty, and one row
-//! dirty, at 200x50 with a fixed viewport. Fails, naming what is missing, when the machine has no
-//! adapter (`tests/support/gpu.rs`). Setup and the per-iteration queue flush stay untimed.
+//! dirty, at 200x50 with a fixed viewport; a viewport change alone (a sub-cell drag of the paint
+//! rect, no row dirty) at 200x50; and the first prepare of a new renderer (a tab shown again) at
+//! 200x50 and 426x113, on a warm atlas. Fails, naming what is missing, when the machine has no
+//! adapter (`tests/support/gpu.rs`). Setup, dropping the cold renderer and the per-iteration queue
+//! flush stay untimed.
 
 #![allow(missing_docs, clippy::unwrap_used, clippy::expect_used)]
 
@@ -19,11 +22,15 @@ use jetty_render::{GridView, RenderResources, RenderShared, ViewKey};
 const COLS: u16 = 200;
 const ROWS: u16 = 50;
 
-fn mixed_grid() -> GridView {
-    let mut grid = GridView::new(COLS, ROWS);
-    for r in 0..ROWS {
+/// The size of a maximised terminal on a large screen (#224).
+const BIG_COLS: u16 = 426;
+const BIG_ROWS: u16 = 113;
+
+fn mixed_grid(cols: u16, rows: u16) -> GridView {
+    let mut grid = GridView::new(cols, rows);
+    for r in 0..rows {
         for (c, cell) in grid.row_mut(r).iter_mut().enumerate() {
-            let i = usize::from(r) * usize::from(COLS) + c;
+            let i = usize::from(r) * usize::from(cols) + c;
             let mut style = Style::default();
             match (i / 8) % 4 {
                 0 => {}
@@ -64,7 +71,7 @@ fn prepare(c: &mut Criterion) {
     let vp = [cw * f32::from(COLS), ch * f32::from(ROWS)];
     let mut res = RenderResources::new(shared);
     let term = ViewKey::Terminal(TerminalId::from(1));
-    let mut grid = mixed_grid();
+    let mut grid = mixed_grid(COLS, ROWS);
     // Warm the atlas and buffers before timing.
     res.prepare(term, &device, &queue, &mut grid, vp);
 
@@ -87,6 +94,59 @@ fn prepare(c: &mut Criterion) {
                     total += start.elapsed();
                     black_box(stats);
                     // Untimed: flush queued uploads so they do not pile up across iterations.
+                    queue.submit([]);
+                    let _ = device.poll(wgpu::PollType::Poll);
+                }
+                total
+            });
+        });
+    }
+    group.finish();
+
+    // The ids added by plan 19 (Task 8), timed as its other benches are.
+    let mut group = c.benchmark_group("prepare");
+    group.warm_up_time(Duration::from_secs(1));
+    group.measurement_time(Duration::from_secs(3));
+    // A sub-cell drag of the window edge: the paint rect changes size, no row is dirty.
+    let wider = [vp[0] + 1.0, vp[1]];
+    group.bench_function("viewport_only_200x50", |b| {
+        b.iter_custom(|iters| {
+            let mut total = Duration::ZERO;
+            for i in 0..iters {
+                grid.mark_clean();
+                let at = if i % 2 == 0 { wider } else { vp };
+                let start = Instant::now();
+                let stats = res.prepare(term, &device, &queue, &mut grid, black_box(at));
+                total += start.elapsed();
+                black_box(stats);
+                queue.submit([]);
+                let _ = device.poll(wgpu::PollType::Poll);
+            }
+            total
+        });
+    });
+    // A renderer's first prepare: its buffers are made and every row is built, on the warm atlas.
+    let cold = ViewKey::Terminal(TerminalId::from(2));
+    let mut big = mixed_grid(BIG_COLS, BIG_ROWS);
+    let big_vp = [cw * f32::from(BIG_COLS), ch * f32::from(BIG_ROWS)];
+    res.prepare(cold, &device, &queue, &mut big, big_vp);
+    res.remove(cold);
+    for (name, g, at) in [
+        ("cold_renderer_200x50", &mut grid, vp),
+        ("cold_renderer_426x113", &mut big, big_vp),
+    ] {
+        group.bench_function(name, |b| {
+            b.iter_custom(|iters| {
+                let mut total = Duration::ZERO;
+                for _ in 0..iters {
+                    // Untimed: drop the renderer the last iteration made.
+                    res.remove(cold);
+                    queue.submit([]);
+                    let _ = device.poll(wgpu::PollType::Poll);
+                    let start = Instant::now();
+                    let stats = res.prepare(cold, &device, &queue, g, black_box(at));
+                    total += start.elapsed();
+                    black_box(stats);
                     queue.submit([]);
                     let _ = device.poll(wgpu::PollType::Poll);
                 }

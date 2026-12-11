@@ -26,5 +26,9 @@ harness = false
 name = "build_row"
 harness = false
 
+[[bench]]
+name = "atlas"
+harness = false
+
 [lints]
 workspace = true
