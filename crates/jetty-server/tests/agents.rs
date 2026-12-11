@@ -64,16 +64,17 @@ impl Harness {
     fn start(plan: Option<LaunchPlan>, hook_socket: Option<&str>) -> Self {
         let (cmd_tx, cmds) = unbounded();
         let (plan_tx, plans) = unbounded();
-        let events = AgentEvents::default();
+        let mut events = None;
         let (server, spawner) = TestServer::scripted_with(|c| {
             c.agents = Arc::new(FakeAgents {
                 cmds: cmd_tx,
                 plans: plan_tx,
                 plan,
             });
-            c.agent_events = events.clone();
+            events = Some(c.inbox.agent_events());
             c.hook_socket = hook_socket.map(str::to_owned);
         });
+        let events = events.expect("the server's config was made");
         Self {
             server,
             events,

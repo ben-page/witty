@@ -10,7 +10,7 @@ use std::sync::{Arc, LazyLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crossbeam_channel::{Sender, bounded, never, unbounded};
+use crossbeam_channel::{Sender, bounded, never};
 use jetty_core::{TerminalId, UnixSeconds, WindowId};
 use jetty_protocol::{AttachTo, ClientMsg, ServerMsg};
 use jetty_pty::testing::{ScriptedSpawner, TerminalScript};
@@ -224,12 +224,10 @@ pub(super) fn router_and_inbox(cfg: ServerConfig) -> (Router, Sender<RouterMsg>)
 
 /// A router of `cfg` started at `now`, and a sender into its inbox.
 fn router_at(cfg: ServerConfig, now: Moment) -> (Router, Sender<RouterMsg>) {
-    let (tx, rx) = unbounded();
+    let tx = cfg.inbox.sender();
     let r = Router::new(
         cfg,
         now,
-        rx,
-        tx.clone(),
         never(),
         Arc::new(crate::latency::KeyStamps::new(false)),
     )

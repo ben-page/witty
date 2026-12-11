@@ -15,7 +15,7 @@ use jetty_core::{
 use jetty_pty::IntegrationDir;
 use jetty_term::ports::{EmulatorSettings, TerminalSpawner};
 
-use crate::router::{AgentEvents, NoAgents};
+use crate::router::{NoAgents, RouterInbox};
 use crate::{
     HANDSHAKE_TIMEOUT, HelperLauncher, Intervals, MAX_SELECTION_BYTES, QueueBudget, STORE_WAIT,
 };
@@ -55,9 +55,9 @@ pub struct ServerConfig {
     pub context: Box<dyn ContextSpawner>,
     /// The agent host ([`NoAgents`] for none).
     pub agents: Arc<dyn AgentService>,
-    /// The sink the agent host was given; bound to the router when the
-    /// server starts.
-    pub agent_events: AgentEvents,
+    /// The router's inbox. The composition root makes it before the agent
+    /// host and gives the host its [`agent_events`](RouterInbox::agent_events).
+    pub inbox: RouterInbox,
     /// The agent hook socket's path, given to every terminal as
     /// `JETTY_HOOK_SOCKET`; `None` when there is none (the variable is then
     /// set empty, so one inherited from the server's environment never
@@ -104,7 +104,7 @@ impl ServerConfig {
             selection_limit: MAX_SELECTION_BYTES,
             context: Box::new(NoContext),
             agents: Arc::new(NoAgents),
-            agent_events: AgentEvents::default(),
+            inbox: RouterInbox::new(),
             hook_socket: None,
             helper: None,
             latency_trace: false,

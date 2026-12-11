@@ -22,7 +22,7 @@ use jetty_context::{GitProvider, HostConfig, HostSpawner};
 use jetty_core::{AgentAdapter, ContextSpawner};
 use jetty_persist::JsonConsentStore;
 use jetty_pty::{IntegrationDir, install_shell_integration};
-use jetty_server::{AgentEvents, NoAgents};
+use jetty_server::{AgentEvents, NoAgents, RouterInbox};
 
 /// The hook socket's file name in the runtime folder.
 pub const HOOK_SOCKET: &str = "hooks.sock";
@@ -88,8 +88,8 @@ pub struct Services {
     pub context: Box<dyn ContextSpawner>,
     /// The agent host, or [`NoAgents`] when it did not start.
     pub agents: Arc<dyn AgentService>,
-    /// The agent host's sink, bound to the router when the server starts.
-    pub agent_events: AgentEvents,
+    /// The router's inbox, which the agent host sends into.
+    pub inbox: RouterInbox,
     /// The hook socket's path for the terminals' environment.
     pub hook_socket: Option<String>,
     /// The installed shell integration scripts.
@@ -116,15 +116,15 @@ pub fn compose(c: &Composition) -> anyhow::Result<Services> {
             None
         }
     };
-    let agent_events = AgentEvents::default();
-    let (agents, hook_socket) = start_agents(c, &agent_events)?;
+    let inbox = RouterInbox::new();
+    let (agents, hook_socket) = start_agents(c, &inbox.agent_events())?;
     Ok(Services {
         context: Box::new(HostSpawner::new(
             vec![Box::new(GitProvider::new())],
             HostConfig::default(),
         )),
         agents,
-        agent_events,
+        inbox,
         hook_socket,
         integration_dir,
     })
@@ -410,7 +410,7 @@ mod tests {
                 vec![Arc::new(GenericAdapter::new())],
                 Box::new(JsonConsentStore::new(dir.path())),
                 socket,
-                Arc::new(AgentEvents::default()),
+                Arc::new(RouterInbox::new().agent_events()),
             )
         };
         let unbindable = dir.path().join("missing-dir").join(HOOK_SOCKET);

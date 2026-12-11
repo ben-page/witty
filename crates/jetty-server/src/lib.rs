@@ -56,6 +56,6 @@ pub use helper::{HelperEnd, HelperExit, HelperLauncher};
 pub use intervals::Intervals;
 pub use listener::HANDSHAKE_TIMEOUT;
 pub use persist::STORE_WAIT;
-pub use router::{AgentEvents, NoAgents};
+pub use router::{AgentEvents, NoAgents, RouterInbox};
 pub use run::{run, run_with_shutdown};
 pub use shell::shell_choice;

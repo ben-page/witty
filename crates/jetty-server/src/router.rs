@@ -12,7 +12,7 @@ use std::panic::{self, AssertUnwindSafe};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crossbeam_channel::{Receiver, Sender, at, never, select};
+use crossbeam_channel::{Receiver, at, never, select};
 use jetty_core::{
     ContextKey, ContextService, Effect, Model, TerminalContext, TerminalId, UnixSeconds, WindowId,
     WorkspaceId,
@@ -27,6 +27,7 @@ mod end_workspace;
 mod exit;
 mod handoff;
 mod held_presses;
+mod inbox;
 mod input;
 mod launch;
 mod layout;
@@ -52,6 +53,7 @@ mod workspaces;
 use agents::Agents;
 pub use agents::{AgentEvents, NoAgents};
 use held_presses::HeldPresses;
+pub use inbox::RouterInbox;
 pub(crate) use moment::Moment;
 pub(crate) use panics::panic_text;
 pub(crate) use status::StatusBoard;
@@ -207,11 +209,10 @@ impl Router {
     pub(crate) fn new(
         cfg: ServerConfig,
         now: Moment,
-        rx: Receiver<RouterMsg>,
-        tx: Sender<RouterMsg>,
         shutdown: Receiver<()>,
         latency: Arc<KeyStamps>,
     ) -> Result<Self, ServerError> {
+        let (tx, rx) = cfg.inbox.into_parts();
         let waits = cfg.exit_waits;
         let recent = cfg.store.load().unwrap_or_else(|e| {
             tracing::warn!(error = %e, "could not load Recently closed; starting empty");

@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::thread;
 
-use crossbeam_channel::{Receiver, unbounded};
+use crossbeam_channel::Receiver;
 use jetty_platform::{Listener, shutdown_listener};
 
 use crate::latency::KeyStamps;
@@ -65,10 +65,9 @@ fn run_inner(
     let epoch = now.at;
     let queue_budget = cfg.queue_budget;
     let latency = Arc::new(KeyStamps::new(cfg.latency_trace));
-    let (tx, rx) = unbounded();
-    cfg.agent_events.bind(tx.clone());
+    let tx = cfg.inbox.sender();
     // Built before the accept thread so a failed writer spawn leaks nothing.
-    let state = Router::new(cfg, now, rx, tx.clone(), shutdown, Arc::clone(&latency))?;
+    let state = Router::new(cfg, now, shutdown, Arc::clone(&latency))?;
     // The router stops it once it decides to exit; dropped with the router
     // if that thread never starts.
     let listening = listener::Listening::start(

@@ -4,7 +4,7 @@
 //! to the host on change. No router access here; the glue is in the parent.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use crossbeam_channel::Sender;
 use jetty_agents::{AgentCmd, AgentEvent, AgentService, AgentSink};
@@ -14,31 +14,23 @@ use jetty_protocol::{ActivityEntryView, ConsentView, MAX_ACTIVITY_OUTPUT, WireTe
 
 use crate::router::RouterMsg;
 
-/// The agent host's [`AgentSink`] into the server: a handle bound to the
-/// router's inbox when the server starts. Create it before the agent host,
-/// give the host a clone and put one in
-/// [`ServerConfig::agent_events`](crate::ServerConfig::agent_events).
-/// Sending never blocks (the inbox is unbounded). Events before the server
-/// starts, or after it has stopped, are dropped: the host only speaks of
-/// terminals the router told it about.
-#[derive(Clone, Default)]
-pub struct AgentEvents(Arc<OnceLock<Sender<RouterMsg>>>);
+/// The agent host's [`AgentSink`] into the server: a sender into the
+/// router's inbox, from [`RouterInbox::agent_events`](crate::RouterInbox::agent_events).
+/// Sending never blocks (the inbox is unbounded). Events sent before the
+/// server starts wait in the inbox; events after it has stopped are dropped.
+#[derive(Clone)]
+pub struct AgentEvents(Sender<RouterMsg>);
 
 impl AgentEvents {
-    /// Binds the handle to the router's inbox. A handle binds once; a second
-    /// server given the same handle is not bound (logged).
-    pub(crate) fn bind(&self, tx: Sender<RouterMsg>) {
-        if self.0.set(tx).is_err() {
-            tracing::warn!("agent events already bound to another server; not rebound");
-        }
+    /// A sink sending into the inbox `tx` belongs to.
+    pub(crate) fn new(tx: Sender<RouterMsg>) -> Self {
+        Self(tx)
     }
 }
 
 impl AgentSink for AgentEvents {
     fn event(&self, ev: AgentEvent) {
-        if let Some(tx) = self.0.get() {
-            let _ = tx.send(RouterMsg::Agent(ev));
-        }
+        let _ = self.0.send(RouterMsg::Agent(ev));
     }
 }
 
@@ -322,5 +314,31 @@ mod tests {
         // Never started: never told it ended.
         a.forget(other);
         assert_eq!(host.take(), []);
+    }
+
+    /// #386: an event the agent host sends once its sink exists, before the
+    /// router's first turn, waits in the inbox and the router handles it.
+    /// The harness handles the attach before it drains the inbox, so the
+    /// notice's broadcast has a window to show it; in production a notice
+    /// queued before any window attaches reaches no window. What this proves
+    /// is the delivery to the router, not the notice's audience.
+    #[test]
+    fn an_event_sent_before_the_routers_first_turn_is_delivered() {
+        use jetty_protocol::{AttachTo, ServerMsg};
+
+        use crate::ServerConfig;
+        use crate::router::test_support::RouterHarness;
+
+        let cfg = ServerConfig::for_tests();
+        cfg.inbox
+            .agent_events()
+            .event(AgentEvent::Notice("early".to_owned()));
+        let mut h = RouterHarness::new(cfg);
+        h.attach(1, AttachTo::Default);
+        let sent = h.sent(1);
+        assert!(
+            sent.contains(&ServerMsg::notice("early")),
+            "the early notice reached the window: {sent:?}"
+        );
     }
 }

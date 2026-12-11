@@ -80,13 +80,13 @@ fn services(cfg: &mut ServerConfig, runtime: &Path, state: &Path) -> anyhow::Res
     let Services {
         context,
         agents,
-        agent_events,
+        inbox,
         hook_socket,
         integration_dir,
     } = compose(&Composition::bench(runtime, state)).context("compose the server's services")?;
     cfg.context = context;
     cfg.agents = agents;
-    cfg.agent_events = agent_events;
+    cfg.inbox = inbox;
     cfg.hook_socket = hook_socket;
     cfg.integration_dir = integration_dir;
     cfg.settings.shell_integration = true;

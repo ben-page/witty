@@ -899,7 +899,7 @@ fn serve(log: &ForegroundLog<'_>) -> anyhow::Result<()> {
     let Services {
         context,
         agents,
-        agent_events,
+        inbox,
         hook_socket,
         integration_dir,
     } = compose(&Composition {
@@ -926,7 +926,7 @@ fn serve(log: &ForegroundLog<'_>) -> anyhow::Result<()> {
     cfg.host_name = jetty_platform::host_name();
     cfg.context = context;
     cfg.agents = agents;
-    cfg.agent_events = agent_events;
+    cfg.inbox = inbox;
     cfg.hook_socket = hook_socket;
     cfg.helper = tray_launcher(std::env::var("JETTY_TRAY").ok().as_deref());
     cfg.latency_trace = latency_trace;
