@@ -62,8 +62,8 @@ use jetty_platform::{
 };
 use jetty_pty::PtySpawner;
 use jetty_server::{
-    HelperExit, HelperLauncher, LiveSettings, QueueBudget, STORE_WAIT, ServerConfig,
-    run_with_shutdown, shell_choice,
+    ExitWaits, HelperExit, HelperLauncher, Intervals, LiveSettings, QueueBudget, STORE_WAIT,
+    ServerConfig, run_with_shutdown, shell_choice,
 };
 use jetty_server_app::{
     Composition, OnFailure, Services, compose, hook_command, registered_adapters,
@@ -74,8 +74,6 @@ use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
 
 const USAGE: &str = "usage: jetty-server [--foreground | hook [<adapter-id>]]";
-/// How long a re-run waits for the reopened shell's first prompt.
-const RERUN_PROMPT_TIMEOUT: Duration = Duration::from_secs(5);
 /// Most bytes of a hook payload read from stdin.
 const HOOK_STDIN_MAX: u64 = MAX_HOOK_PAYLOAD as u64;
 /// The hook client gives up after this long in total.
@@ -931,7 +929,8 @@ fn serve(log: &ForegroundLog<'_>) -> anyhow::Result<()> {
             integration_dir,
             shell_integration: settings.shell_integration.enabled,
             host_name: jetty_platform::host_name(),
-            rerun_prompt_timeout: RERUN_PROMPT_TIMEOUT,
+            intervals: Intervals::default(),
+            exit_waits: ExitWaits::default(),
             selection_limit: jetty_server::MAX_SELECTION_BYTES,
             context,
             status: status_thresholds(&settings.status),

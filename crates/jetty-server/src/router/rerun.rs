@@ -6,13 +6,7 @@ use std::time::{Duration, Instant};
 use jetty_core::TerminalId;
 
 use super::Router;
-
-/// After the first prompt, how long a re-run waits for the line editor to
-/// turn on bracketed paste before it is typed anyway.
-const EDITOR_FALLBACK: Duration = Duration::from_millis(150);
-/// How often the terminal's modes are read while a re-run waits for the
-/// line editor (at most `EDITOR_FALLBACK` long).
-const EDITOR_POLL: Duration = Duration::from_millis(10);
+use crate::Intervals;
 
 /// A command to type at a reopened shell's first prompt.
 ///
@@ -21,13 +15,17 @@ const EDITOR_POLL: Duration = Duration::from_millis(10);
 /// cooked mode, where the kernel's line buffer (4095 bytes) cuts a long
 /// line and newlines end lines. Line editors turn on bracketed paste (DECSET
 /// 2004) once they read raw input, so the text is typed when that mode
-/// turns on, or [`EDITOR_FALLBACK`] after the prompt if it never does.
+/// turns on, or `Intervals::editor_fallback` after the prompt if it never does.
 pub(super) struct PendingInput {
     text: String,
     /// When the re-run is dropped if no prompt has appeared.
     deadline: Instant,
     /// When the first prompt appeared.
     prompt_at: Option<Instant>,
+    /// `Intervals::editor_fallback`.
+    editor_fallback: Duration,
+    /// `Intervals::editor_poll`.
+    editor_poll: Duration,
 }
 
 /// What a pending re-run should do now.
@@ -42,11 +40,13 @@ pub(super) enum RerunStep {
 }
 
 impl PendingInput {
-    fn new(text: String, deadline: Instant) -> Self {
+    fn new(text: String, deadline: Instant, intervals: &Intervals) -> Self {
         Self {
             text,
             deadline,
             prompt_at: None,
+            editor_fallback: intervals.editor_fallback,
+            editor_poll: intervals.editor_poll,
         }
     }
 
@@ -67,7 +67,7 @@ impl PendingInput {
     fn step(&self, now: Instant, bracketed: bool) -> RerunStep {
         match self.prompt_at {
             None if now >= self.deadline => RerunStep::Drop,
-            Some(at) if bracketed || now >= at + EDITOR_FALLBACK => RerunStep::Type,
+            Some(at) if bracketed || now >= at + self.editor_fallback => RerunStep::Type,
             _ => RerunStep::Wait,
         }
     }
@@ -76,7 +76,7 @@ impl PendingInput {
     fn wake(&self, now: Instant) -> Instant {
         match self.prompt_at {
             None => self.deadline,
-            Some(at) => (now + EDITOR_POLL).min(at + EDITOR_FALLBACK),
+            Some(at) => (now + self.editor_poll).min(at + self.editor_fallback),
         }
     }
 }
@@ -97,9 +97,9 @@ impl Router {
         if !self.terms.contains_key(&id) {
             return;
         }
-        let deadline = self.now.at + self.rerun_prompt_timeout;
+        let deadline = self.now.at + self.intervals.rerun_prompt;
         self.pending_input
-            .insert(id, PendingInput::new(text, deadline));
+            .insert(id, PendingInput::new(text, deadline, &self.intervals));
     }
 
     /// When the pending re-runs next need a look: a deadline, or, for one
@@ -110,7 +110,7 @@ impl Router {
     }
 
     /// Types each re-run whose shell showed its prompt and whose line editor
-    /// is reading (bracketed paste on, or [`EDITOR_FALLBACK`] passed), in
+    /// is reading (bracketed paste on, or `Intervals::editor_fallback` passed), in
     /// the terminal's current paste mode; drops, with a notice, each whose
     /// shell showed no prompt in time.
     pub(super) fn service_reruns(&mut self) {
@@ -151,7 +151,7 @@ impl Router {
             "Did not re-run `{}`: the shell showed no prompt within {} \
              (is shell integration off?)",
             p.text,
-            human(self.rerun_prompt_timeout),
+            human(self.intervals.rerun_prompt),
         );
         self.notify_holder(t, text);
     }
@@ -164,27 +164,43 @@ mod tests {
     #[test]
     fn a_rerun_waits_for_the_line_editor_after_the_prompt() {
         let t0 = Instant::now();
-        let mut p = PendingInput::new("ls".into(), t0 + Duration::from_secs(5));
+        let mut p = PendingInput::new(
+            "ls".into(),
+            t0 + Duration::from_secs(5),
+            &Intervals::default(),
+        );
         assert_eq!(p.step(t0, true), RerunStep::Wait, "no prompt yet");
         assert_eq!(p.wake(t0), t0 + Duration::from_secs(5));
         assert_eq!(p.prompt(t0), RerunStep::Wait);
         // Cooked mode at the prompt mark: not yet.
         assert_eq!(p.step(t0, false), RerunStep::Wait);
-        assert_eq!(p.wake(t0), t0 + EDITOR_POLL);
+        assert_eq!(p.wake(t0), t0 + Intervals::default().editor_poll);
         // The line editor turned bracketed paste on.
-        assert_eq!(p.step(t0 + EDITOR_POLL, true), RerunStep::Type);
+        assert_eq!(
+            p.step(t0 + Intervals::default().editor_poll, true),
+            RerunStep::Type
+        );
         // It never does: typed after the fallback.
-        let just_before = t0 + EDITOR_FALLBACK.saturating_sub(Duration::from_millis(1));
+        let just_before = t0
+            + Intervals::default()
+                .editor_fallback
+                .saturating_sub(Duration::from_millis(1));
         assert_eq!(p.step(just_before, false), RerunStep::Wait);
-        assert_eq!(p.step(t0 + EDITOR_FALLBACK, false), RerunStep::Type);
-        assert_eq!(p.wake(just_before), t0 + EDITOR_FALLBACK);
+        assert_eq!(
+            p.step(t0 + Intervals::default().editor_fallback, false),
+            RerunStep::Type
+        );
+        assert_eq!(
+            p.wake(just_before),
+            t0 + Intervals::default().editor_fallback
+        );
     }
 
     #[test]
     fn a_prompt_after_the_deadline_drops_the_rerun() {
         let t0 = Instant::now();
         let deadline = t0 + Duration::from_secs(5);
-        let mut p = PendingInput::new("ls".into(), deadline);
+        let mut p = PendingInput::new("ls".into(), deadline, &Intervals::default());
         assert_eq!(p.step(deadline, false), RerunStep::Drop);
         // Arriving before the deadline was acted on: still a miss.
         assert_eq!(p.prompt(deadline), RerunStep::Drop);

@@ -32,8 +32,8 @@ use jetty_protocol::{
 };
 use jetty_pty::{PtyError, PtySpawner, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
 use jetty_server::{
-    AgentEvents, ExitWaits, HelperExit, HelperLauncher, LiveSettings, NoAgents, NoContext,
-    QueueBudget, ServerConfig, ServerError, run_with,
+    AgentEvents, ExitWaits, HelperExit, HelperLauncher, Intervals, LiveSettings, NoAgents,
+    NoContext, QueueBudget, ServerConfig, ServerError, run_with_shutdown,
 };
 use tempfile::TempDir;
 
@@ -212,7 +212,8 @@ impl TestServer {
             integration_dir: None,
             shell_integration: true,
             host_name: None,
-            rerun_prompt_timeout: Duration::from_secs(5),
+            intervals: Intervals::default(),
+            exit_waits: waits,
             selection_limit: jetty_server::MAX_SELECTION_BYTES,
             context: Box::new(NoContext),
             status: StatusThresholds::default(),
@@ -229,7 +230,7 @@ impl TestServer {
         thread::Builder::new()
             .name("test-server".into())
             .spawn(move || {
-                let _ = tx.send(run_with(listener, cfg, shutdown, waits));
+                let _ = tx.send(run_with_shutdown(listener, cfg, shutdown));
             })
             .expect("spawn server thread");
         Self {

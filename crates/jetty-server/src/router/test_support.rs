@@ -141,7 +141,11 @@ pub(crate) fn config() -> ServerConfig {
         integration_dir: None,
         shell_integration: false,
         host_name: None,
-        rerun_prompt_timeout: Duration::from_secs(1),
+        intervals: crate::Intervals {
+            rerun_prompt: Duration::from_secs(1),
+            ..crate::Intervals::default()
+        },
+        exit_waits: crate::ExitWaits::default(),
         selection_limit: 1024,
         context: Box::new(NoContext),
         status: StatusThresholds::default(),
@@ -289,9 +293,10 @@ pub(super) fn router_of(cfg: ServerConfig, waits: crate::ExitWaits) -> Router {
 /// A router of `cfg`, with the exit path's `waits`, and a sender into its
 /// inbox.
 pub(super) fn router_and_inbox(
-    cfg: ServerConfig,
+    mut cfg: ServerConfig,
     waits: crate::ExitWaits,
 ) -> (Router, crossbeam_channel::Sender<super::RouterMsg>) {
+    cfg.exit_waits = waits;
     let (tx, rx) = unbounded();
     let r = Router::new(
         cfg,
@@ -300,7 +305,6 @@ pub(super) fn router_and_inbox(
         tx.clone(),
         never(),
         Arc::new(crate::latency::KeyStamps::new(false)),
-        waits,
     )
     .expect("router");
     (r, tx)

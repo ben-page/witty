@@ -66,7 +66,7 @@ use crate::listener::Listening;
 use crate::output_activity::OutputActivity;
 use crate::persist::PersistWriter;
 use crate::view::{CutWarning, StatusParts, ViewInputs, tab_title, terminal_cwd, workspace_view};
-use crate::{ExitWaits, LiveSettings, ServerConfig, ServerError};
+use crate::{Intervals, LiveSettings, ServerConfig, ServerError};
 use context::ContextToRouter;
 use jetty_protocol::convert::session_views;
 use launch::{model_launch, path_of};
@@ -76,10 +76,6 @@ use rerun::PendingInput;
 use windows::PendingDrop;
 use workspaces::PendingTab;
 
-/// How often every live terminal's output and foreground process are sampled
-/// for its status, and each attached client's terminals (every tab) for busy
-/// flags (and folder-derived tab titles for changes).
-const BUSY_POLL: Duration = Duration::from_millis(500);
 /// Size of a new terminal until its client sends `Resize`.
 const INITIAL_SIZE: (u16, u16) = (80, 24);
 
@@ -286,8 +282,8 @@ pub(crate) struct Router {
     /// This machine's host name: an OSC 7 folder from any other host is
     /// not a local folder.
     host_name: Option<String>,
-    /// How long a re-run waits for the first prompt.
-    rerun_prompt_timeout: Duration,
+    /// The time limits every decision here uses.
+    intervals: Intervals,
     /// Longest selection answered in full.
     selection_limit: usize,
     /// Commands to type at a reopened shell's first prompt.
@@ -351,8 +347,8 @@ impl Router {
         tx: Sender<RouterMsg>,
         shutdown: Receiver<()>,
         latency: Arc<KeyStamps>,
-        waits: ExitWaits,
     ) -> Result<Self, ServerError> {
+        let waits = cfg.exit_waits;
         let damage = Arc::new(DamageMap::default());
         let recent = cfg.store.load().unwrap_or_else(|e| {
             tracing::warn!(error = %e, "could not load Recently closed; starting empty");
@@ -374,7 +370,12 @@ impl Router {
             })?;
         let activity = Arc::new(OutputActivity::default());
         let pending = Arc::new(PendingEvents::default());
-        let helper = Helper::new(cfg.helper, tx.clone(), cfg.helper_wanted);
+        let helper = Helper::new(
+            cfg.helper,
+            tx.clone(),
+            cfg.helper_wanted,
+            cfg.intervals.helper_window,
+        );
         Ok(Self {
             listening: None,
             model: Model::new(recent).with_name_seed(name_seed()),
@@ -415,7 +416,7 @@ impl Router {
             integration_dir: cfg.integration_dir,
             shell_integration: cfg.shell_integration,
             host_name: cfg.host_name,
-            rerun_prompt_timeout: cfg.rerun_prompt_timeout,
+            intervals: cfg.intervals,
             selection_limit: cfg.selection_limit,
             pending_input: HashMap::new(),
             started: HashMap::new(),
@@ -458,7 +459,7 @@ impl Router {
         let _span = tracing::info_span!("router").entered();
         self.listening = Some(listening);
         self.restore_layouts();
-        let mut next_poll = self.now.at + BUSY_POLL;
+        let mut next_poll = self.now.at + self.intervals.busy_poll;
         let mut end = loop {
             let wake = self.next(next_poll);
             // The turn's one clock reading, taken as the wait ends.
@@ -537,7 +538,7 @@ impl Router {
             self.poll_status();
             self.poll_busy_all();
             self.observe_unshown_cwds();
-            *next_poll = now.at + BUSY_POLL;
+            *next_poll = now.at + self.intervals.busy_poll;
         }
         // `publish_overview` takes the flag, so read it first: attention and
         // status changes set it, and they are what the count follows.
@@ -975,7 +976,7 @@ impl Router {
         }
     }
 
-    /// Every [`BUSY_POLL`]: busy flags, and tab titles that follow a folder
+    /// Every `busy_poll`: busy flags, and tab titles that follow a folder
     /// only the OS knows (a shell without OSC 7 changing directory).
     fn poll_busy_all(&mut self) {
         let windows: Vec<WindowId> = self.clients.keys().copied().collect();

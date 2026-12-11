@@ -29,6 +29,7 @@ mod copy;
 mod damage;
 mod error;
 mod helper;
+mod intervals;
 mod join;
 mod latency;
 mod layout_saver;
@@ -58,6 +59,7 @@ pub use client::QueueBudget;
 pub use copy::MAX_SELECTION_BYTES;
 pub use error::ServerError;
 pub use helper::{HelperEnd, HelperExit, HelperLauncher};
+pub use intervals::Intervals;
 pub use listener::HANDSHAKE_TIMEOUT;
 pub use persist::STORE_WAIT;
 pub use router::{AgentEvents, NoAgents};
@@ -101,9 +103,11 @@ pub struct ServerConfig {
     /// such as a shell over ssh, is not taken as the terminal's folder.
     /// `None` takes only an empty host and `localhost`.
     pub host_name: Option<String>,
-    /// How long a re-run waits for the reopened shell's first prompt before
-    /// it is dropped with a notice.
-    pub rerun_prompt_timeout: Duration,
+    /// The router's time limits ([`Intervals::default`] in production).
+    pub intervals: Intervals,
+    /// The exit path's waits ([`ExitWaits::default`] in production; a test
+    /// holds a server in its exit with a long store wait).
+    pub exit_waits: ExitWaits,
     /// Longest selection (bytes) answered in full; a longer one is answered
     /// empty with a notice. Production: [`MAX_SELECTION_BYTES`]. Tests set a
     /// small one, since filling a real 63 MiB takes gigabytes of cells.
@@ -168,7 +172,7 @@ pub struct ExitWaits {
     /// stale.
     pub store: Duration,
     /// How long a server that no client has reached waits for one
-    /// ([`NO_CLIENT_EXIT`]). Then, holding no terminals, it exits as when
+    /// (`NO_CLIENT_EXIT`). Then, holding no terminals, it exits as when
     /// its last client and terminal are gone.
     pub no_client: Duration,
     /// How long a connection has for its whole handshake
@@ -180,7 +184,7 @@ pub struct ExitWaits {
 /// How long a server that no client has reached (a window, the tray helper,
 /// an empty window, or a refused attach) waits for one before it exits: its
 /// launch gave up or died.
-pub const NO_CLIENT_EXIT: Duration = Duration::from_secs(30);
+const NO_CLIENT_EXIT: Duration = Duration::from_secs(30);
 
 impl Default for ExitWaits {
     fn default() -> Self {
@@ -258,7 +262,7 @@ pub fn shell_choice(
 
 /// Serves clients on `listener` until the model says the server may exit (no
 /// live terminals and no clients, after at least one client attached), or
-/// until no client has reached it within [`NO_CLIENT_EXIT`] (its launch gave
+/// until no client has reached it within `NO_CLIENT_EXIT` (its launch gave
 /// up or died) while it holds no terminals.
 ///
 /// Once the router decides to exit, and before it closes any window, no
@@ -293,32 +297,18 @@ pub fn run_with_shutdown(
     cfg: ServerConfig,
     shutdown: Receiver<()>,
 ) -> Result<(), ServerError> {
-    run_with(listener, cfg, shutdown, ExitWaits::default())
+    run_inner(listener, cfg, shutdown, shutdown_listener)
 }
 
-/// Like [`run_with_shutdown`], with the exit path's waits given (a test
-/// holds a server in its exit with a long store wait).
-///
-/// # Errors
-/// As [`run`].
-pub fn run_with(
-    listener: Listener,
-    cfg: ServerConfig,
-    shutdown: Receiver<()>,
-    waits: ExitWaits,
-) -> Result<(), ServerError> {
-    run_inner(listener, cfg, shutdown, waits, shutdown_listener)
-}
-
-/// [`run_with`], with the call that stops the accept loop given: a test
+/// [`run_with_shutdown`], with the call that stops the accept loop given: a test
 /// injects its failure.
 fn run_inner(
     listener: Listener,
     cfg: ServerConfig,
     shutdown: Receiver<()>,
-    waits: ExitWaits,
     stop_accepting: listener::ShutdownListener,
 ) -> Result<(), ServerError> {
+    let waits = cfg.exit_waits;
     let now = router::Moment::read();
     let epoch = now.at;
     let queue_budget = cfg.queue_budget;
@@ -326,15 +316,7 @@ fn run_inner(
     let (tx, rx) = unbounded();
     cfg.agent_events.bind(tx.clone());
     // Built before the accept thread so a failed writer spawn leaks nothing.
-    let state = Router::new(
-        cfg,
-        now,
-        rx,
-        tx.clone(),
-        shutdown,
-        Arc::clone(&latency),
-        waits,
-    )?;
+    let state = Router::new(cfg, now, rx, tx.clone(), shutdown, Arc::clone(&latency))?;
     // The router stops it once it decides to exit; dropped with the router
     // if that thread never starts.
     let listening = listener::Listening::start(
@@ -388,13 +370,7 @@ mod tests {
         let (done_tx, done) = crossbeam_channel::bounded(1);
         thread::spawn(move || {
             let cfg = router::test_support::config();
-            let r = run_inner(
-                listener,
-                cfg,
-                shutdown,
-                ExitWaits::default(),
-                refuse_shutdown,
-            );
+            let r = run_inner(listener, cfg, shutdown, refuse_shutdown);
             let _ = done_tx.send(r);
         });
         shutdown_tx.send(()).expect("signal shutdown");

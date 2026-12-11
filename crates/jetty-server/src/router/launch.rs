@@ -4,7 +4,6 @@
 //! `rerun.rs`), and the notice for a launched command that fails at once.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use jetty_core::{
     CommandEvent, Effect, Launch, ShellMark, StatusInput, TerminalContext, TerminalId, WindowId,
@@ -16,9 +15,6 @@ use jetty_pty::{PtyError, SpawnSpec, TerminalIo, prepare_shell, wrap_in_shell};
 use super::rerun::RerunStep;
 use super::workspaces::PendingWhat;
 use super::{INITIAL_SIZE, Router};
-
-/// A launched command that exits non-zero sooner than this gets a notice.
-const QUICK_EXIT: Duration = Duration::from_secs(2);
 
 /// The model's launch for a client's resolved profile ([`Launch::from`]). The folder is chosen separately
 /// ([`Router::launch_cwd`]). An agent id core rejects leaves the launch with no agent; that is logged here.
@@ -318,7 +314,8 @@ impl Router {
         let Some((at, label)) = self.started.remove(&t) else {
             return;
         };
-        if code == Some(0) || self.now.at.saturating_duration_since(at) >= QUICK_EXIT {
+        if code == Some(0) || self.now.at.saturating_duration_since(at) >= self.intervals.quick_exit
+        {
             return;
         }
         let status = code.map_or_else(

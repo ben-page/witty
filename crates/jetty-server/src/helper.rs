@@ -79,25 +79,32 @@ impl HelperExit {
     }
 }
 
-/// Most launches allowed within [`HELPER_WINDOW`].
+/// Most launches allowed within `Intervals::helper_window`.
 pub(crate) const HELPER_RESPAWNS: usize = 3;
-/// The span [`HELPER_RESPAWNS`] launches are counted over.
-pub(crate) const HELPER_WINDOW: Duration = Duration::from_secs(600);
 
 /// Bounds how often the helper is launched: at most [`HELPER_RESPAWNS`]
-/// within [`HELPER_WINDOW`], so a helper that dies at once is not started
+/// within `Intervals::helper_window`, so a helper that dies at once is not started
 /// forever.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct RespawnBudget {
+    /// The span [`HELPER_RESPAWNS`] launches are counted over.
+    window: Duration,
     taken: VecDeque<Instant>,
 }
 
 impl RespawnBudget {
+    pub(crate) fn new(window: Duration) -> Self {
+        Self {
+            window,
+            taken: VecDeque::new(),
+        }
+    }
+
     /// Takes one launch at `now` if the window has room; `false` when it is
     /// full.
     pub(crate) fn try_take(&mut self, now: Instant) -> bool {
         while let Some(&first) = self.taken.front() {
-            if now.saturating_duration_since(first) >= HELPER_WINDOW {
+            if now.saturating_duration_since(first) >= self.window {
                 self.taken.pop_front();
             } else {
                 break;
@@ -141,6 +148,7 @@ impl Helper {
         launcher: Option<Arc<dyn HelperLauncher>>,
         tx: Sender<RouterMsg>,
         file_wants: bool,
+        window: Duration,
     ) -> Self {
         Self {
             launcher,
@@ -153,7 +161,7 @@ impl Helper {
             restart: false,
             running: None,
             launches: 0,
-            budget: RespawnBudget::default(),
+            budget: RespawnBudget::new(window),
         }
     }
 
@@ -272,6 +280,9 @@ mod tests {
     use crossbeam_channel::{Receiver, unbounded};
     use std::sync::Mutex;
 
+    /// The window the tests give the launch budget.
+    const WINDOW: Duration = Duration::from_secs(600);
+
     /// Counts launches, records each one's address and keeps its exit reporter; refuses to launch
     /// while `fail` is set.
     #[derive(Default)]
@@ -318,7 +329,11 @@ mod tests {
     fn helper_seeded(wanted: bool) -> (Helper, Arc<Fake>, Receiver<RouterMsg>) {
         let fake = Arc::new(Fake::default());
         let (tx, rx) = unbounded();
-        (Helper::new(Some(fake.clone()), tx, wanted), fake, rx)
+        (
+            Helper::new(Some(fake.clone()), tx, wanted, WINDOW),
+            fake,
+            rx,
+        )
     }
 
     /// Ends the latest launch as `end`, delivered the way the router hears it.
@@ -723,7 +738,7 @@ mod tests {
     #[test]
     fn file_wants_without_a_launcher_launches_nothing() {
         let (tx, _rx) = unbounded();
-        let mut h = Helper::new(None, tx, false);
+        let mut h = Helper::new(None, tx, false, WINDOW);
         h.window_attached(Instant::now());
         h.said_goodbye();
         h.file_wants_changed(true, true, Instant::now());
@@ -732,7 +747,7 @@ mod tests {
     #[test]
     fn no_launcher_launches_nothing() {
         let (tx, _rx) = unbounded();
-        let mut h = Helper::new(None, tx, false);
+        let mut h = Helper::new(None, tx, false, WINDOW);
         h.window_attached(Instant::now());
         h.ended(1, failed(), Instant::now());
     }
@@ -762,7 +777,7 @@ mod tests {
 
     #[test]
     fn respawn_budget_allows_three_per_window() {
-        let mut b = RespawnBudget::default();
+        let mut b = RespawnBudget::new(WINDOW);
         let t0 = Instant::now();
         assert!(b.try_take(t0));
         assert!(b.try_take(t0 + Duration::from_secs(10)));

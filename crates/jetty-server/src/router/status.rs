@@ -22,13 +22,11 @@ use crate::output_activity::OutputActivity;
 use crate::view::status_parts;
 use jetty_protocol::convert::notification_view;
 
-/// At most this many notifications per terminal per [`NOTIFY_WINDOW`] leave
+/// At most this many notifications per terminal per `Intervals::notify_window` leave
 /// the server (to its window and the tray helper); the rest are dropped
 /// so a program printing them in a loop cannot overflow a queue and
 /// get its window or the helper dropped.
 const NOTIFY_LIMIT: usize = 10;
-/// The span [`NOTIFY_LIMIT`] applies to.
-const NOTIFY_WINDOW: Duration = Duration::from_secs(10);
 
 /// One terminal's status and what the poll last saw of it.
 struct Slot {
@@ -38,7 +36,7 @@ struct Slot {
     /// Whether the shell owned the foreground at the last sample; `None`
     /// before the first.
     fg_shell: Option<bool>,
-    /// When the notifications forwarded in the last [`NOTIFY_WINDOW`] went out.
+    /// When the notifications forwarded in the last `Intervals::notify_window` went out.
     notified: VecDeque<Duration>,
     /// Notifications the guard dropped, for the log.
     dropped: u64,
@@ -211,16 +209,21 @@ impl StatusBoard {
     }
 
     /// Whether a notification from `t` at `now` may go to its window: at
-    /// most [`NOTIFY_LIMIT`] per [`NOTIFY_WINDOW`]. A refused one is
+    /// most [`NOTIFY_LIMIT`] per `Intervals::notify_window`. A refused one is
     /// counted and logged at `debug`.
-    pub(crate) fn allow_notification(&mut self, t: TerminalId, now: Duration) -> bool {
+    pub(crate) fn allow_notification(
+        &mut self,
+        t: TerminalId,
+        now: Duration,
+        window: Duration,
+    ) -> bool {
         let Some(s) = self.slots.get_mut(&t) else {
             return false;
         };
         while s
             .notified
             .front()
-            .is_some_and(|at| now.saturating_sub(*at) >= NOTIFY_WINDOW)
+            .is_some_and(|at| now.saturating_sub(*at) >= window)
         {
             s.notified.pop_front();
         }
@@ -397,7 +400,10 @@ impl Router {
         let changed = self
             .status
             .apply(t, StatusInput::Notification(n.status_text()), now);
-        if self.status.allow_notification(t, now) {
+        if self
+            .status
+            .allow_notification(t, now, self.intervals.notify_window)
+        {
             let msg = ServerMsg::TerminalNotification(notification_view(t, n));
             if let Some(w) = self.holder_of(t) {
                 self.send(w, msg.clone());

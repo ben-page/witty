@@ -317,7 +317,7 @@ fn reopen_without_rerun_runs_nothing() {
 fn rerun_is_dropped_with_a_notice_when_no_prompt_arrives() {
     // /bin/sh has no script: nothing marks its prompt.
     let (_home, server) = server_with_home(|cfg| {
-        cfg.rerun_prompt_timeout = Duration::from_millis(200);
+        cfg.intervals.rerun_prompt = Duration::from_millis(200);
     });
     let (mut c, _) = attach(&server);
     let t = new_tab(&mut c);

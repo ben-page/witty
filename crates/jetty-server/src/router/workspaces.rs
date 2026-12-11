@@ -12,9 +12,9 @@
 //!
 //! Auto placement waits for the new tab's repo (ADR-0028): the tab is
 //! created when the context service answers a probe for its folder, or after
-//! [`PLACEMENT_WAIT`] in the window's workspace.
+//! `Intervals::placement_wait` in the window's workspace.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use jetty_core::{
     ContextKey, Effect, Launch, Model, SessionId, TabId, TerminalContext, TerminalId, WindowId,
@@ -27,10 +27,6 @@ use jetty_protocol::{
 
 use super::Router;
 use super::launch::model_launch;
-
-/// How long a new tab waits for its folder's repo before it is placed in its
-/// window's workspace (ADR-0028).
-pub(super) const PLACEMENT_WAIT: Duration = Duration::from_millis(250);
 
 /// A tab that waits for its folder's repo to choose its workspace.
 pub(super) struct PendingTab {
@@ -204,7 +200,7 @@ impl Router {
     /// repo. With `known` (the context of the terminal `cwd` was taken
     /// from) or no folder it is placed at once; otherwise the context
     /// service is asked, and the tab waits for the answer
-    /// ([`place_tab`](Self::place_tab)) or [`PLACEMENT_WAIT`]
+    /// ([`place_tab`](Self::place_tab)) or `Intervals::placement_wait`
     /// ([`expire_placements`](Self::expire_placements)).
     pub(super) fn request_tab(
         &mut self,
@@ -219,7 +215,7 @@ impl Router {
             workspace: ws,
             cwd,
             what,
-            deadline: self.now.at + PLACEMENT_WAIT,
+            deadline: self.now.at + self.intervals.placement_wait,
         };
         let Some(cwd) = p.cwd.clone().filter(|_| known.is_none()) else {
             self.place_tab(p, known);

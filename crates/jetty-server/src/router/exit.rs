@@ -30,7 +30,7 @@
 
 use std::io;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use crossbeam_channel::select;
 use jetty_core::WindowId;
@@ -40,10 +40,6 @@ use super::panics::contained;
 use super::{Router, RouterMsg};
 use crate::client::ClientLink;
 use crate::listener::Listening;
-
-/// How long a closing client gets to read its last message before the
-/// connection is cut.
-const CLOSE_GRACE: Duration = Duration::from_secs(2);
 
 /// Starts a named thread running `f`: [`spawn_thread`] in production; a
 /// test injects its failure.
@@ -233,10 +229,11 @@ impl Router {
         // write: cut the connection after a grace period, or at once with no
         // watchdog, so the router's wait for the session stays bounded.
         let watched = stream.clone();
+        let grace = self.intervals.close_grace;
         let spawned = (self.spawn_watchdog)(
             format!("jetty-close-{}", w.get()),
             Box::new(move || {
-                thread::sleep(CLOSE_GRACE);
+                thread::sleep(grace);
                 watched.shutdown();
             }),
         );
@@ -255,6 +252,7 @@ mod tests {
     #![allow(clippy::expect_used)]
 
     use std::sync::Arc;
+    use std::time::Duration;
 
     use crossbeam_channel::bounded;
     use jetty_protocol::AttachTo;

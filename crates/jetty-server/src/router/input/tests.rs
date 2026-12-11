@@ -6,9 +6,9 @@ use jetty_protocol::{AttachTo, ClientMsg, MouseKind};
 use jetty_term::EventBatch;
 
 use super::*;
+use crate::Intervals;
 use crate::router::test_support::{self, LinkGuard, RecordingSpawner, Written};
-use crate::router::windows::DROP_CLAIM_WINDOW;
-use crate::router::workspaces::{PLACEMENT_WAIT, PendingWhat};
+use crate::router::workspaces::PendingWhat;
 use crate::router::{Moment, RouterMsg, Wake};
 
 /// Window 1 shows a terminal with mouse reporting on (SGR encoding);
@@ -34,9 +34,21 @@ impl Fixture {
 
     /// The fixture with `modes` fed to the terminal of window 1.
     fn with_modes(modes: &[u8]) -> Self {
+        Self::with(modes, Intervals::default())
+    }
+
+    /// The fixture with `intervals` for the router's time limits.
+    fn with_intervals(intervals: Intervals) -> Self {
+        Self::with(b"\x1b[?1000h\x1b[?1006h", intervals)
+    }
+
+    fn with(modes: &[u8], intervals: Intervals) -> Self {
         let spawner = Arc::new(RecordingSpawner::default());
         let written = Arc::clone(&spawner.written);
-        let mut r = test_support::router_with(spawner, crate::ExitWaits::default());
+        let mut cfg = test_support::config();
+        cfg.spawner = spawner;
+        cfg.intervals = intervals;
+        let mut r = test_support::router_of(cfg, crate::ExitWaits::default());
         let (l1, g1) = test_support::link(w(1), AttachTo::Default);
         let (l2, g2) = test_support::link(
             w(2),
@@ -191,7 +203,7 @@ fn a_held_press_is_released_when_its_tab_is_dragged_into_a_new_window() {
     f.from(1, ClientMsg::DropTabOutside { tab });
     assert_eq!(f.take_written(), "", "released before the tab moved");
 
-    let due = f.later(DROP_CLAIM_WINDOW);
+    let due = f.later(f.r.intervals.drop_claim);
     f.turn_of(Wake::Timeout, due);
 
     assert!(!f.r.clients[&w(1)].terms.contains(&f.term), "no move");
@@ -314,7 +326,11 @@ fn a_dropped_tab_is_claimable_until_its_deadline_at_the_turns_now() {
     f.from(1, ClientMsg::NewTab { cwd_from: None });
     let tab = f.tab();
     f.from(1, ClientMsg::DropTabOutside { tab });
-    claim(&mut f, tab, DROP_CLAIM_WINDOW.saturating_sub(ms(1)));
+    claim(
+        &mut f,
+        tab,
+        Intervals::default().drop_claim.saturating_sub(ms(1)),
+    );
     assert!(
         f.r.clients[&w(2)].terms.contains(&f.term),
         "a claim one millisecond before the deadline did not take the tab"
@@ -324,7 +340,7 @@ fn a_dropped_tab_is_claimable_until_its_deadline_at_the_turns_now() {
     f.from(1, ClientMsg::NewTab { cwd_from: None });
     let tab = f.tab();
     f.from(1, ClientMsg::DropTabOutside { tab });
-    claim(&mut f, tab, DROP_CLAIM_WINDOW);
+    claim(&mut f, tab, Intervals::default().drop_claim);
     assert!(
         !f.r.clients[&w(2)].terms.contains(&f.term),
         "a claim at the deadline took the tab"
@@ -335,7 +351,7 @@ fn a_dropped_tab_is_claimable_until_its_deadline_at_the_turns_now() {
     let tab = f.tab();
     f.from(1, ClientMsg::DropTabOutside { tab });
     let windows_before = f.r.model.workspaces().count();
-    let due = f.later(DROP_CLAIM_WINDOW);
+    let due = f.later(f.r.intervals.drop_claim);
     f.turn_of(Wake::Timeout, due);
     assert!(f.r.pending_drop.is_none(), "the drop is still pending");
     assert!(!f.r.clients[&w(1)].terms.contains(&f.term), "no move");
@@ -344,6 +360,45 @@ fn a_dropped_tab_is_claimable_until_its_deadline_at_the_turns_now() {
         windows_before + 1,
         "the tab did not open a new workspace"
     );
+}
+
+/// A claim of a dropped tab at `after` the drop, in a router whose `drop_claim` is `drop_claim`: whether window 2
+/// took the tab.
+fn claimed_after(drop_claim: Duration, after: Duration) -> bool {
+    let mut f = Fixture::with_intervals(Intervals {
+        drop_claim,
+        ..Intervals::default()
+    });
+    f.from(1, ClientMsg::NewTab { cwd_from: None });
+    let tab = f.tab();
+    f.from(1, ClientMsg::DropTabOutside { tab });
+    let now = f.later(after);
+    f.turn_of(
+        Wake::Msg(RouterMsg::FromClient(
+            w(2),
+            ClientMsg::ClaimDroppedTab { tab, index: None },
+        )),
+        now,
+    );
+    f.r.clients[&w(2)].terms.contains(&f.term)
+}
+
+/// With no time to claim in, the deadline is the drop's own `now`: a claim in that same turn is at the deadline,
+/// and refused.
+#[test]
+fn a_drop_claim_of_zero_refuses_even_the_drops_own_turn() {
+    assert!(!claimed_after(Duration::ZERO, Duration::ZERO));
+}
+
+/// With an hour to claim in, a claim just short of it takes the tab and one at the hour does not.
+#[test]
+fn a_drop_claim_of_an_hour_holds_the_tab_for_the_hour() {
+    let hour = Duration::from_hours(1);
+    assert!(claimed_after(
+        hour,
+        hour.saturating_sub(Duration::from_millis(1))
+    ));
+    assert!(!claimed_after(hour, hour));
 }
 
 /// Every timer a turn settles is judged at that turn's `now`: a tab drop, a
@@ -370,14 +425,14 @@ fn a_turn_uses_its_own_now_for_every_timer() {
     assert!(f.r.pending_drop.is_some(), "the drop");
     assert_eq!(f.r.pending_tabs.len(), 1, "the placement");
     assert!(f.r.pending_input.contains_key(&f.term), "the re-run");
-    let rerun_wait = f.r.rerun_prompt_timeout;
+    let rerun_wait = f.r.intervals.rerun_prompt;
     assert!(
-        rerun_wait > DROP_CLAIM_WINDOW && rerun_wait > PLACEMENT_WAIT,
+        rerun_wait > f.r.intervals.drop_claim && rerun_wait > f.r.intervals.placement_wait,
         "the re-run is the last to come due"
     );
 
     // Just short of every deadline: nothing is due.
-    let early = f.later(PLACEMENT_WAIT.saturating_sub(ms(1)));
+    let early = f.later(f.r.intervals.placement_wait.saturating_sub(ms(1)));
     f.turn_of(Wake::Timeout, early);
     assert!(f.r.pending_drop.is_some(), "the drop fired early");
     assert_eq!(f.r.pending_tabs.len(), 1, "the placement fired early");
@@ -414,7 +469,7 @@ fn a_turn_uses_its_own_now_for_every_timer() {
         (f.r.model.workspaces().count(), f.r.terms.len()),
         (tabs, terms)
     );
-    let due_again = f.later(rerun_wait + PLACEMENT_WAIT);
+    let due_again = f.later(rerun_wait + f.r.intervals.placement_wait);
     f.turn_of(Wake::Timeout, due_again);
     assert!(f.r.pending_tabs.is_empty(), "the placement never fired");
 }

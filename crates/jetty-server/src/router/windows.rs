@@ -5,19 +5,16 @@
 //! Wayland gives no global pointer position, so the source window cannot
 //! tell where a tab was dropped. It reports the drop; the router offers the
 //! tab to every other window, and the first valid claim within
-//! [`DROP_CLAIM_WINDOW`] takes it. With no claim the tab opens in a new
+//! `Intervals::drop_claim` takes it. With no claim the tab opens in a new
 //! window, as "Move Tab to New Window" does.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use jetty_core::{Effect, TabId, TerminalId, WindowId, WorkspaceDest, WorkspaceId};
 use jetty_protocol::ServerMsg;
 
 use super::Router;
 use super::commands::index_of;
-
-/// How long the other windows have to claim a tab dropped outside its window.
-pub(super) const DROP_CLAIM_WINDOW: Duration = Duration::from_millis(300);
 
 /// Told to the source window when a claim of its only tab is refused because
 /// the move would end its busy scratch terminal.
@@ -103,7 +100,7 @@ impl Router {
         self.pending_drop = Some(PendingDrop {
             tab,
             from: w,
-            deadline: self.now.at + DROP_CLAIM_WINDOW,
+            deadline: self.now.at + self.intervals.drop_claim,
         });
         for o in others {
             self.send(o, ServerMsg::TabDropOffered { tab: tab.into() });
