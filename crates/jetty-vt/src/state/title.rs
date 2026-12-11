@@ -47,6 +47,21 @@ impl TitleState {
         });
     }
 
+    /// The title; `None` is the host's default.
+    pub(crate) fn title(&self) -> Option<&str> {
+        self.title.as_deref()
+    }
+
+    /// The icon name; `None` is the host's default.
+    pub(crate) fn icon_name(&self) -> Option<&str> {
+        self.icon_name.as_deref()
+    }
+
+    /// The saved entries, oldest first.
+    pub(crate) fn stack(&self) -> impl Iterator<Item = &SavedTitles> {
+        self.stack.iter()
+    }
+
     /// Takes the newest saved entry, or `None` when the stack is empty.
     #[must_use]
     pub(crate) fn pop(&mut self) -> Option<SavedTitles> {

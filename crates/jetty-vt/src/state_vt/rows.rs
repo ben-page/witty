@@ -4,9 +4,17 @@
 //! screen (`ED 2` would push it into history). A row that does not wrap ends with CRLF; a row that wraps ends with
 //! nothing, and the next row's first character makes the target wrap, as autowrap made the source wrap. A wide
 //! character that did not fit in a row's last column is printed there, so the target leaves the same leading spacer.
+//!
+//! A row's shell marks are written after its text, while the target's cursor is still on the row (on a row the
+//! stream wraps into, it is not there until the row's first character prints), each stamped with the row's folder
+//! (`OSC 7` first when that differs from the target's). A prompt is marked with `OSC 133 P`, not `A`: `A` starts a
+//! fresh line, which would split the row or break the wrap into it.
+
+use std::sync::Arc;
 
 use super::cells::{write_char, write_pen};
-use crate::grid::{Cell, CellKind, Color, Links, Row, Style, StyleId, Styles};
+use super::{write_cwd, write_osc};
+use crate::grid::{Cell, CellKind, Color, Links, MarkKinds, Row, Style, StyleId, Styles};
 use crate::input::seq::{push_csi, push_decimal};
 
 /// A wide character the target prints where a wrapping row's leading spacer must be made but the next row does not
@@ -31,6 +39,8 @@ pub(super) struct Writer<'a> {
     pub(super) links: &'a Links,
     /// The target's pen.
     pub(super) pen: Style,
+    /// The target's working directory: the last `OSC 7` written.
+    pub(super) cwd: Option<Arc<[u8]>>,
 }
 
 /// Writes `rows`, top first, as one stream from the top-left cell of a fresh screen.
@@ -108,6 +118,7 @@ impl Writer<'_> {
             push_csi(out);
             out.push(b'K');
         }
+        self.write_marks(out, row);
         match (row.wraps(), cells.last()) {
             (true, Some(last)) if leading => Entry::Spacer(last.style()),
             (true, _) => Entry::Pending,
@@ -139,6 +150,31 @@ impl Writer<'_> {
         }
     }
 
+    /// Writes `row`'s shell marks, the target's cursor on the row, after making the target's folder the row's stamp:
+    /// every mark stamps its row with the folder the terminal holds.
+    fn write_marks(&mut self, out: &mut Vec<u8>, row: &Row) {
+        let marks = row.marks();
+        if marks.is_empty() {
+            return;
+        }
+        if self.cwd.as_deref() != row.cwd().map(|cwd| &**cwd) {
+            self.cwd = row.cwd().cloned();
+            write_cwd(out, self.cwd.as_deref());
+        }
+        for (kind, payload) in [
+            (MarkKinds::PROMPT, b'P'),
+            (MarkKinds::INPUT, b'B'),
+            (MarkKinds::OUTPUT, b'C'),
+        ] {
+            if marks.contains(kind) {
+                write_osc(out, b"133;", &[payload]);
+            }
+        }
+        if marks.contains(MarkKinds::COMMAND_END) {
+            write_command_end(out, row.exit_status());
+        }
+    }
+
     /// Writes the cell at `col`, then the tab that began there, then its zero-width characters.
     fn write_cell(&mut self, out: &mut Vec<u8>, row: &Row, col: usize, cell: Cell) {
         let style = *self.style(cell.style());
@@ -165,4 +201,17 @@ fn write_tab_start(out: &mut Vec<u8>, col: usize) {
     push_csi(out);
     push_decimal(out, u32::try_from(col + 2).unwrap_or(u32::MAX));
     out.push(b'G');
+}
+
+/// Writes a command-end mark (`OSC 133 ; D`) with its exit status, if it has one.
+fn write_command_end(out: &mut Vec<u8>, status: Option<i32>) {
+    out.extend_from_slice(b"\x1b]133;D");
+    if let Some(status) = status {
+        out.push(b';');
+        if status < 0 {
+            out.push(b'-');
+        }
+        push_decimal(out, status.unsigned_abs());
+    }
+    out.extend_from_slice(b"\x1b\\");
 }

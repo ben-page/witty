@@ -234,3 +234,148 @@ fn history_rows_round_trip() {
         b"1\r\n2\r\n3\r\nabcdefghijklmnopqrstuvwxyz\r\n\r\n\r\n\x1b[1;1H",
     );
 }
+
+/// What `input`, fed to a terminal built from `config`, observes: for checking that a fixture holds what its round
+/// trip is about.
+fn fed(config: &Config, input: &[u8]) -> super::observe::Observed {
+    let mut source = crate::Terminal::new(config.clone());
+    source.feed(input, std::time::Instant::now(), &mut crate::event::Discard);
+    super::observe::observe(&source)
+}
+
+#[test]
+fn links_with_and_without_ids_round_trip() {
+    let config = small();
+    // Two links to one URI with different ids, the second across a wrap, then the URI with no id.
+    let input = b"\x1b]8;id=1;http://x\x1b\\abc\x1b]8;id=2;http://x\x1b\\defghijk\
+                  \x1b]8;;http://x\x1b\\lm\x1b]8;;\x1b\\n\r\n";
+    let rows = fed(&config, input).primary.rows;
+    let id = |row: usize, col: usize| {
+        let link = rows[row].cells[col]
+            .style
+            .link
+            .as_ref()
+            .expect("a linked cell");
+        (link.id.clone(), link.uri.as_str())
+    };
+    assert_eq!(id(0, 2), (Some(b"1".to_vec()), "http://x"));
+    assert_eq!(id(0, 9), (Some(b"2".to_vec()), "http://x"));
+    assert_eq!(id(1, 0), (Some(b"2".to_vec()), "http://x"));
+    assert_eq!(id(1, 2), (None, "http://x"));
+    assert!(rows[0].wraps, "the fixture's second link spans a wrap");
+    assert_round_trips(&config, input);
+}
+
+#[test]
+fn marks_exit_status_and_cwd_stamps_round_trip() {
+    use crate::grid::MarkKinds;
+    let config = small();
+    let input =
+        b"\x1b]7;file://host/a\x1b\\\x1b]133;A\x1b\\$ \x1b]133;B\x1b\\ls\x1b]133;C\x1b\\\r\n\
+                  out\r\n\x1b]133;D;3\x1b\\\x1b]7;file://host/b\x1b\\\x1b]133;A\x1b\\$ ";
+    let source = fed(&config, input);
+    let rows = &source.primary.rows;
+    assert_eq!(
+        rows[0].marks,
+        MarkKinds::PROMPT | MarkKinds::INPUT | MarkKinds::OUTPUT
+    );
+    assert_eq!(rows[0].cwd.as_deref(), Some(&b"file://host/a"[..]));
+    assert_eq!(rows[2].marks, MarkKinds::COMMAND_END | MarkKinds::PROMPT);
+    assert_eq!(rows[2].exit_status, Some(3));
+    assert_eq!(source.cwd.as_deref(), Some(&b"file://host/b"[..]));
+    assert_round_trips(&config, input);
+    // A row stamped with no folder after a stamped row (an empty OSC 7 forgets it); a command end with no status, a
+    // negative status and one from `err=`; the final folder unknown.
+    assert_round_trips(
+        &config,
+        b"\x1b]7;file://host/a\x07\x1b]133;A\x07$\r\n\x1b]7;\x07\x1b]133;D\x07\x1b]133;A\x07$\r\n\
+          \x1b]133;D;-2\x07\r\n\x1b]7;file://host/c\x07\x1b]133;D;1;err=\x07\x1b]7;\x07",
+    );
+    // A stamp at the folder's byte limit, and one over it, which leaves the folder unknown.
+    for len in [crate::state::MAX_CWD_BYTES, crate::state::MAX_CWD_BYTES + 1] {
+        let stamped = [
+            &b"\x1b]7;"[..],
+            &vec![b'f'; len],
+            b"\x07\x1b]133;A\x07$\r\n",
+        ]
+        .concat();
+        assert_round_trips(&config, &stamped);
+    }
+    // A folder with no mark: only the terminal's cwd holds it.
+    assert_round_trips(&config, b"x\x1b]7;file://host/d\x07");
+    // Marks in history, stamped with different folders.
+    assert_round_trips(
+        &config,
+        b"\x1b]7;file://h/1\x07\x1b]133;A\x07a\r\n\x1b]7;file://h/2\x07\x1b]133;A\x07b\r\n\
+          \x1b]133;C\x07c\r\nd\r\ne\r\nf\r\n\x1b]133;D;0\x07",
+    );
+}
+
+#[test]
+fn a_mark_on_a_row_whose_prompt_starts_mid_row_round_trips() {
+    use crate::grid::MarkKinds;
+    let config = small();
+    // `OSC 133 A` after "xx" starts a fresh line: the prompt's mark is on the second row.
+    let input = b"xx\x1b]133;A\x1b\\$ ";
+    let rows = fed(&config, input).primary.rows;
+    assert_eq!(
+        (rows[0].marks, rows[1].marks),
+        (MarkKinds::empty(), MarkKinds::PROMPT)
+    );
+    assert_round_trips(&config, input);
+    // Ruling R5: marks on continuation rows. A mark written while the cursor is on a row the previous row wraps
+    // into.
+    let input = b"\x1b]133;A\x07$ 0123456789ab\x1b]133;B\x07c";
+    let rows = fed(&config, input).primary.rows;
+    assert!(rows[0].wraps && rows[1].marks == MarkKinds::INPUT);
+    assert_round_trips(&config, input);
+    // A marked row that becomes a continuation row when the cursor goes up and prints past the edge of the row
+    // above.
+    let input = b"\x1b]133;A\x07$\r\n\x1b]133;D;0\x07done\x1b[1;10Hzq\r\n";
+    let rows = fed(&config, input).primary.rows;
+    assert!(rows[0].wraps && rows[1].marks == MarkKinds::COMMAND_END);
+    assert_round_trips(&config, input);
+    // The same into a row that a wide character wraps into, leaving a leading spacer.
+    assert_round_trips(
+        &config,
+        "\x1b]133;A\x07$\r\n\x1b]133;C\x07done\x1b[1;10H中\r\n".as_bytes(),
+    );
+    // A mark while a wrap is pending in the last column stays on that row; an `OSC 133 A` there opens a new row.
+    assert_round_trips(&config, b"0123456789\x1b]133;B\x07\r\n");
+    assert_round_trips(&config, b"0123456789\x1b]133;A\x07$");
+}
+
+#[test]
+fn titles_and_the_title_stack_round_trip() {
+    let config = small();
+    let input = b"\x1b]2;one\x07\x1b]1;icon\x07\x1b[22t\x1b]2;two\x07";
+    let titles = fed(&config, input).titles;
+    assert_eq!(
+        (titles.title.as_deref(), titles.stack.len()),
+        (Some("two"), 1)
+    );
+    assert_round_trips(&config, input);
+    // A stack entry with no title, an icon name reset, a title in UTF-8 and one that was invalid.
+    assert_round_trips(
+        &config,
+        b"\x1b]1;i\x07\x1b[22t\x1b]0;caf\xc3\xa9\x07\x1b[22t\x1b]1;\x07\x1b]2;a\xffb\x07",
+    );
+    // The stack at its depth: eleven pushes keep the newest ten.
+    let mut deep = Vec::new();
+    for n in 0..=crate::state::TITLE_STACK_DEPTH {
+        deep.extend_from_slice(format!("\x1b]2;t{n}\x07\x1b[22t").as_bytes());
+    }
+    assert_eq!(
+        fed(&config, &deep).titles.stack.len(),
+        crate::state::TITLE_STACK_DEPTH
+    );
+    assert_round_trips(&config, &deep);
+    // A title cut at its byte limit.
+    let long = [
+        &b"\x1b]2;"[..],
+        &[b'a'; 2 * crate::state::MAX_TITLE_BYTES],
+        b"\x07",
+    ]
+    .concat();
+    assert_round_trips(&config, &long);
+}

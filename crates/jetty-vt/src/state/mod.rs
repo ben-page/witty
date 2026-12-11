@@ -29,7 +29,7 @@ pub(crate) use screen::ObservedCursor;
 #[cfg(test)]
 pub(crate) use tabs::ObservedTabs;
 #[cfg(test)]
-pub(crate) use title::ObservedTitles;
+pub(crate) use title::{ObservedTitles, TITLE_STACK_DEPTH};
 
 use std::sync::Arc;
 
