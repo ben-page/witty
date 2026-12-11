@@ -1,4 +1,4 @@
-//! Helpers shared by the real-PTY integration tests.
+//! Helpers shared by the real-PTY integration tests and the scripted ones.
 #![allow(clippy::expect_used, dead_code)]
 
 use std::sync::atomic::{AtomicUsize, Ordering};

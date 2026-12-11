@@ -106,11 +106,14 @@ pub enum PtyError {
 
 /// Receives notifications from a terminal's reader thread.
 ///
-/// Called from that terminal's reader thread only, so calls for one terminal
-/// are serialised and ordered. Implementations must not block for long (they
-/// stall PTY draining) and must not call back into the terminal's
+/// Calls for one terminal are serialised (one at a time, `exited` once and
+/// last). The PTY implementation calls from the terminal's reader thread,
+/// holding no terminal lock; an implementation may hold its own lock during a
+/// call (the scripted terminals do), so a sink must not call back into that
+/// terminal (`kill`, `exit`, `output`). Implementations must not block for
+/// long (they stall PTY draining) and must not call back into the terminal's
 /// [`TerminalIo::write`] synchronously on a path that could wait on the
-/// reader. No terminal lock is held during a call.
+/// reader.
 ///
 /// Ordering: `exited` is called exactly once per terminal, after the last
 /// `damaged` / `events` call for it.

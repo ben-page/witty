@@ -22,6 +22,11 @@
 //! after it); the sink is called under that lock but never under the state
 //! lock. So a sink must not call back into the same terminal's `kill`, or the
 //! script's `exit`, from inside a call.
+//!
+//! A held synchronized update is never flushed by a deadline (there is no
+//! reader loop). [`cwd`](TerminalIo::cwd) is `None` unless
+//! [`set_cwd`](TerminalScript::set_cwd) set it (a PTY reports the inherited
+//! folder).
 
 use std::collections::HashMap;
 use std::sync::Arc;
