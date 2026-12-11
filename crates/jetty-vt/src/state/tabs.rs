@@ -34,7 +34,7 @@ impl TabStops {
         }
         self.stops.resize(usize::from(cols).div_ceil(WORD), 0);
         if self.defaults_beyond {
-            for col in (self.tracked..cols).filter(|col| *col % INTERVAL == 0) {
+            for col in (self.tracked..cols).filter(|col| Self::is_default_stop(*col)) {
                 self.set(col);
             }
         }
@@ -145,8 +145,8 @@ pub(crate) struct ObservedTabs {
 impl TabStops {
     /// The stops of a screen `cols` wide as a state round trip compares them.
     pub(crate) fn observe(&self, cols: u16) -> ObservedTabs {
-        // `stops` is read through `is_stop`; `tracked` is bookkeeping that equivalent stops may differ in (decision
-        // 6).
+        // `stops` is read through `is_stop`, up to `cols`: a stop past the width cannot be written (no sequence
+        // addresses it), so it is not compared. `tracked` follows from the stops and the width.
         let Self {
             stops: _,
             tracked: _,

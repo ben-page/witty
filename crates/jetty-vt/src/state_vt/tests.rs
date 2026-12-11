@@ -16,7 +16,7 @@ fn plain_text_and_the_cursor_round_trip() {
 }
 
 /// The configuration of the cell and row round trips: 10 columns, 4 rows, 6 rows of scrollback. Their inputs never
-/// end with a wrap pending: the final cursor's pending wrap is Task 4's.
+/// end with a wrap pending: the final cursor's pending wrap has its own test.
 fn small() -> Config {
     let mut config = Config::new(Size::new(10, 4));
     config.scrollback = 6;
@@ -390,7 +390,7 @@ fn titles_and_the_title_stack_round_trip() {
     assert_round_trips(&config, &long);
 }
 
-/// The DEC modes Task 5 carries with the alternate screen.
+/// The DEC modes carried with the alternate screen, not with the shared modes.
 fn is_alternate_screen_mode(mode: crate::DecMode) -> bool {
     use crate::DecMode;
     matches!(
@@ -542,6 +542,23 @@ fn tab_stops_round_trip() {
     assert_text_round_trips(&wide, b"a\tb\x1b[3g\x1b[3G\x1bH\x1b[1;5H");
 }
 
+/// No VT sequence addresses a column past the width, so a stop there is not carried: it survives a shrink in the
+/// source and is lost in the target, and the two differ once both grow back.
+#[test]
+fn a_tab_stop_cleared_past_the_width_is_not_carried() {
+    use super::observe::{assert_terminal_round_trips, observe};
+    let config = Config::new(Size::new(20, 3));
+    // Clears the default stop at column 16, then shrinks past it.
+    let input = b"\x1b[17G\x1b[g";
+    let mut source = terminal(&config, input);
+    source.resize(Size::new(10, 3));
+    let mut target = assert_terminal_round_trips(&source, input);
+    source.resize(Size::new(20, 3));
+    target.resize(Size::new(20, 3));
+    assert_eq!(observe(&source).tabs.stops, [8]);
+    assert_eq!(observe(&target).tabs.stops, [8, 16]);
+}
+
 #[test]
 fn charsets_round_trip() {
     let config = small();
@@ -688,7 +705,7 @@ fn alternate_bits(observed: &super::observe::Observed) -> [bool; 3] {
 fn the_alternate_screen_over_a_full_primary_round_trips() {
     use crate::grid::ScreenKind;
     let config = small();
-    // Review Focus 3: the switch must not push the primary's rows into history, nor clear them.
+    // The switch must not push the primary's rows into history, nor clear them.
     let mut input = twelve_lines();
     input.extend_from_slice(b"\x1b[31m\x1b[?1049h\x1b[2;3Halt\x1b7\x1b[4;1H\x1b[44mx");
     let source = fed(&config, &input);
@@ -880,7 +897,7 @@ fn every_alternate_screen_combination_round_trips() {
         &config,
         b"\x1b[?1048h\x1b[?1048l\x1b[?47h\x1b[?1048h\x1b[?1048l",
     );
-    // Set on the alternate screen alone, the primary's slot empty (Task 4's note).
+    // Set on the alternate screen alone, the primary's slot empty.
     assert_round_trips(&config, b"\x1b[?47h\x1b[?1048h\x1b[?47l");
     // A soft reset on the alternate screen saves its default cursor there.
     assert_round_trips(&config, b"\x1b[?1049h\x1b[!p\x1b[?1049l");

@@ -120,3 +120,17 @@ fn write_link(out: &mut Vec<u8>, link: Option<&Link>) {
     }
     out.extend_from_slice(b"\x1b\\");
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A new attribute flag must get an SGR code here, or the writer would drop it without a sound.
+    #[test]
+    fn the_sgr_codes_cover_every_attribute() {
+        let covered = ATTRS
+            .iter()
+            .fold(Attrs::empty(), |all, (attr, _)| all | *attr);
+        assert_eq!(covered, Attrs::from_bits_truncate(u8::MAX));
+    }
+}

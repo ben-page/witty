@@ -107,10 +107,10 @@ impl TermState {
     /// OSC 99 notification chunks still being assembled are not carried: a notification in
     /// progress is transient, and the receiver starts with none.
     ///
-    /// Parsing the bytes makes the receiver's engine emit events and replies again: the titles
-    /// are set, each shell mark is reported (a command end with its exit status, a prompt as
-    /// `OSC 133;P`) and the working directory is reported. A receiver restoring a terminal
-    /// discards the events and replies of that feed.
+    /// Parsing the bytes makes the receiver's engine emit events, and no replies. The shell marks
+    /// (a command end with its exit status, a prompt as `OSC 133;P`) replay history. The title,
+    /// the icon name and the working directory describe the restored state, and `TermState` has
+    /// no getters for them, so a receiver reads them from these events.
     #[must_use]
     pub fn state_as_vt(&self) -> Vec<u8> {
         self.term.state_as_vt()

@@ -47,7 +47,7 @@ fn write_saved(
         write_dec(out, DecMode::Origin, true);
     }
     write_place(out, writer, grid, cursor, 0);
-    write_pen(out, writer, cursor);
+    write_cursor_pen(out, writer, cursor);
     write_charsets(out, Charsets::default(), charsets);
     if with_1048 {
         write_dec(out, DecMode::SaveCursor1048, true);
@@ -61,7 +61,7 @@ fn write_saved(
 }
 
 /// Makes the target's pen the pen of `cursor`; its erase style follows from the pen.
-pub(super) fn write_pen(out: &mut Vec<u8>, writer: &mut Writer<'_>, cursor: Cursor) {
+pub(super) fn write_cursor_pen(out: &mut Vec<u8>, writer: &mut Writer<'_>, cursor: Cursor) {
     let pen = *writer.styles.get(cursor.pen());
     super::cells::write_pen(out, &mut writer.pen, &pen, writer.links);
 }
@@ -129,9 +129,12 @@ pub(super) fn write_margins(out: &mut Vec<u8>, margins: Margins, size: Size) {
 /// Changes the target's character sets from `from` to `to`: a designation for each slot that differs, then SO or SI.
 /// None of them clears a pending wrap.
 pub(super) fn write_charsets(out: &mut Vec<u8>, from: Charsets, to: Charsets) {
-    for (slot, designator) in b"()".iter().copied().enumerate() {
-        if from.g[slot] != to.g[slot] {
-            let set = match to.g[slot] {
+    // Array patterns: a third slot makes these lines fail to compile until it has a designator.
+    let [from_g0, from_g1] = from.g;
+    let [to_g0, to_g1] = to.g;
+    for (designator, was, now) in [(b'(', from_g0, to_g0), (b')', from_g1, to_g1)] {
+        if was != now {
+            let set = match now {
                 Charset::Ascii => b'B',
                 Charset::DecSpecialGraphics => b'0',
             };

@@ -47,7 +47,7 @@ pub(crate) fn write(state: &State, parser: &Parser, out: &mut Vec<u8>) {
 /// It is written whether or not it is active, because `?47` and `?1049` leave its text, its saved cursor and its
 /// kitty stack behind when the primary becomes active again. `?47` is the switch because it does nothing but switch:
 /// `?1049h` would save the cursor over the primary's saved cursor, already written, and `?1047l` and `?1049h` clear
-/// the alternate screen. `?47h` and `?47l` touch neither the primary's rows nor its history (Review Focus 3). The
+/// the alternate screen. `?47h` and `?47l` touch neither the primary's rows nor its history: a switch that scrolled or cleared them would lose the primary's text. The
 /// switch gives the alternate screen the primary's cursor, margins, tab stops and charsets, which are still those
 /// [`screen::write_screen`] requires; the active screen's own are written after, by [`write_shared`]: a switch
 /// overwrites the inactive screen's, so they are not carried.
@@ -101,7 +101,7 @@ fn write_shared(state: &State, out: &mut Vec<u8>, writer: &mut rows::Writer<'_>)
     screen::write_place(out, writer, &active.grid, active.cursor, top);
     screen::write_charsets(out, Charsets::default(), active.charsets);
     modes::write_printing_modes(out, &state.modes);
-    screen::write_pen(out, writer, active.cursor);
+    screen::write_cursor_pen(out, writer, active.cursor);
 }
 
 /// Writes the title stack, oldest entry first, each set and then pushed (`CSI 22 t`), then the current title and

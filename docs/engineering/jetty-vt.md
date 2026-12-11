@@ -454,8 +454,8 @@ and the parser only when called and writes only sequences the engine already par
 5. The unfinished sequence, rebuilt from the parser's state: CSI parameters and intermediates, an OSC buffer, a DCS
    header, a partial UTF-8 character. The engine discards DCS data, so a header is all a DCS carries.
 
-Tab stops round trip by behaviour (the stop at each column, and whether the defaults continue past the width), not by
-their representation.
+Tab stops round trip by behaviour within the width (the stop at each column, and whether the defaults continue past
+the width), not by their representation.
 
 **Not carried, deliberately.**
 
@@ -463,17 +463,21 @@ their representation.
 - The inactive screen's cursor, margins, tab stops and character sets: a switch overwrites them with the active
   screen's, so nothing observes them.
 - Host state a new server starts fresh: the viewport (at the bottom), damage (full), what the host last saw (`Seen`),
-  a synchronized update's deadline (mode `?2026` itself is carried), the interning tables' bookkeeping (styles and
+  a synchronized update's deadline (mode `?2026` itself is carried, so the receiver starts a fresh hold: a frozen
+  frame for up to the hold limit after an upgrade), the interning tables' bookkeeping (styles and
   links are carried resolved), and history's absolute line numbers (they name positions for the current host only;
   the wraps that make the lines are carried).
+- Tab stops past the current width: `TabStops` keeps them across a shrink, but no sequence addresses a column past
+  the width, so a stop cleared or set there is lost, and the source and the receiver differ once both grow back.
 - A tab start in the last column: no HT starts there (only ICH or a shrink moves one there), so copied text holds a
   space in its place.
 - A pending wrap on a leading spacer, live or saved: only a print makes a wrap pending and no print leaves one there
   (it arises when a scroll changes the cell under a pending wrap); the cursor is placed without it.
 
-**Events.** Parsing the bytes makes the receiver's engine emit events and replies again: the titles, every shell mark
-(a command end with its exit status, a prompt as `OSC 133;P`) and the working directory. A receiver restoring a
-terminal discards the events and replies of that feed.
+**Events.** Parsing the bytes makes the receiver's engine emit events, and no replies (the writer writes no query).
+The shell marks (a command end with its exit status, a prompt as `OSC 133;P`) replay history. The title, the icon
+name and the working directory describe the restored state; neither `Terminal` nor `TermState` has getters for them,
+so a receiver reads them from these events. What to do with the events is the handoff's policy.
 
 **New state needs its sequence.** The round trip's projection (`state_vt/observe.rs` and each type's `observe`)
 destructures every field with no `..`, so a new field fails to compile until the projection says whether it round
