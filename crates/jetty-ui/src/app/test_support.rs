@@ -76,7 +76,7 @@ use super::{
     empty_window, load_bindings, raise, windows, workspaces,
 };
 use crate::conn::{Connection, Peer};
-pub(super) use crate::mirror::test_views::{split, term, term_view, with_scratch};
+pub(super) use crate::mirror::test_views::{split, tabs, term, term_view, with_scratch};
 use crate::new_button::NewShortcuts;
 use crate::settings_port::fake::TestPort;
 use crate::term_view::TermView;
@@ -491,6 +491,21 @@ impl ClientApp {
             title: crate::window_title::WindowTitle::default(),
             ctx,
         }
+    }
+
+    /// Terminals 1 and 2 side by side with 80 × 24 screens (terminals 3 and
+    /// 99, which a later view may bring in, have screens too), the keyboard
+    /// on terminal 1. One key frame has run, so the terminal area holds
+    /// egui's focus and the input method may run.
+    pub(super) fn keyboard_on_1() -> Self {
+        let mut app = Self::for_test();
+        app.show(split(jetty_protocol::SplitDir::Right, term(1), term(2)));
+        for n in [1, 2, 3, 99] {
+            app.add_term(term(n), term_view(80, 24, 0, 0));
+        }
+        app.mirror.focus(term(1));
+        app.key_frame(Vec::new());
+        app
     }
 
     /// Shows `ws` (its active tab and shown scratch terminal) as a view from

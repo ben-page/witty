@@ -469,6 +469,49 @@ mod tests {
     }
 
     #[test]
+    fn a_menu_click_that_begins_a_mode_over_a_preedit_takes_the_keys() {
+        use super::super::test_support::{term, term_view};
+        use crate::key_mode::InputOwner;
+        // The keyboard is on the shown scratch terminal (99).
+        let mut app = two_tabs();
+        crate::chrome::install_fonts(&app.ctx);
+        app.add_term(term(99), term_view(80, 24, 0, 0));
+        app.key_frame(Vec::new());
+        app.key_frame(vec![Event::Ime(egui::ImeEvent::Preedit {
+            text: "ni".to_owned(),
+            active_range_chars: None,
+        })]);
+        assert_eq!(app.input_owner(), InputOwner::Ime(term(99)));
+        // Edit ▸ Find…, clicked.
+        let mut out = menu_frame(&mut app, Vec::new());
+        for _ in 0..3 {
+            out = menu_frame(&mut app, Vec::new());
+        }
+        click(&mut app, entry_at(&out, "Edit"));
+        for _ in 0..3 {
+            out = menu_frame(&mut app, Vec::new());
+        }
+        click(&mut app, entry_at(&out, "Find…"));
+        assert!(
+            app.mode.search().is_some(),
+            "the click opened the search bar"
+        );
+        assert!(
+            app.ime.showing(),
+            "the preedit still shows until the IME pass"
+        );
+        assert_eq!(
+            app.input_owner(),
+            InputOwner::Mode,
+            "the mode owns the keys"
+        );
+        // The frame's input-method pass ends the preedit; the mode stays.
+        assert_eq!(app.key_frame(Vec::new()), None, "the input method is off");
+        assert!(!app.ime.showing());
+        assert_eq!(app.input_owner(), InputOwner::Mode);
+    }
+
+    #[test]
     fn a_context_menu_s_facts_aim_at_what_was_clicked() {
         use super::super::test_support::term;
         use crate::command::CommandId;

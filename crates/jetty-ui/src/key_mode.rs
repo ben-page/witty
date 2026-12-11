@@ -12,7 +12,10 @@ use crate::menus::mode::MenuOn;
 use crate::search::SearchBar;
 use crate::select_mode::MarkMode;
 
-/// The window's keyboard mode.
+/// The window's keyboard mode. Which mode is on changes only through
+/// `ClientApp::enter_mode` and `ClientApp::end_mode`, whose private
+/// mutators live in `app/modes.rs`; the `_mut` getters change a mode's own
+/// state, never which mode is on.
 #[derive(Debug, Default)]
 pub(crate) enum KeyMode {
     /// No mode: keys go to the terminal the keyboard drives.
@@ -30,16 +33,6 @@ pub(crate) enum KeyMode {
 }
 
 impl KeyMode {
-    /// Turns `next` on, returning the mode it ends.
-    pub(crate) fn enter(&mut self, next: Self) -> Self {
-        std::mem::replace(self, next)
-    }
-
-    /// Ends the mode, returning it.
-    pub(crate) fn end(&mut self) -> Self {
-        std::mem::take(self)
-    }
-
     /// Whether a mode is on.
     pub(crate) fn is_on(&self) -> bool {
         !matches!(self, Self::Normal)
@@ -113,11 +106,14 @@ impl KeyMode {
 pub(crate) enum InputOwner {
     /// A dialog (the palette included).
     Dialog,
-    /// The Overview overlay.
+    /// The Overview overlay. Its routing gives menu mode, if on, the first
+    /// look at each event (see `ClientApp::input_owner`).
     Overview,
     /// A keyboard mode ([`KeyMode`]).
     Mode,
-    /// The input method: a preedit shows in this terminal, the keyboard's.
+    /// The input method: a preedit shows, and this is the terminal the
+    /// keyboard drives (`key_target`). A preedit that belonged to another
+    /// terminal ends at the next input-method event or frame boundary.
     Ime(TerminalId),
     /// The terminal the keyboard drives: the focused pane, or the scratch
     /// terminal when it has the keyboard.

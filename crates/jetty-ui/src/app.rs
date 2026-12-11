@@ -620,7 +620,8 @@ pub struct ClientApp {
     /// The id the next `Span` or `Search` request carries.
     next_request: u32,
     /// The keyboard mode, one at a time: menu mode, resize mode, the search
-    /// bar or select mode. Written only in `app/modes.rs`.
+    /// bar or select mode. Which mode is on changes only through
+    /// `enter_mode` and `end_mode` (`app/modes.rs`).
     mode: KeyMode,
     /// What menu mode keeps while off: an Alt press in progress, and the
     /// swallow after the key that ended it.

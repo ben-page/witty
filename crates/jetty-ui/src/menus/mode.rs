@@ -44,13 +44,16 @@ pub struct MenuNav {
     swallow: bool,
 }
 
-/// Menu mode while it is on: where it is (never `Off`) and the highlighted
-/// entry. The window keeps it in its keyboard mode
+/// Menu mode while it is on: where it is (`Bar` or `Open`) and the
+/// highlighted entry. The window keeps it in its keyboard mode
 /// ([`crate::key_mode::KeyMode::Menu`]) and joins it with [`MenuKeys`] into a
-/// [`MenuNav`] for each event.
+/// [`MenuNav`] for each event; while that event is routed, the value left
+/// behind in the keyboard mode is the default (`Off`), and the routed state
+/// is put back (or the mode ends) before anything else reads it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MenuOn {
-    /// Where menu mode is: `Bar` or `Open`.
+    /// Where menu mode is: `Bar` or `Open` (`Off` only while an event is
+    /// routed; see above).
     pub mode: MenuBarMode,
     /// The highlighted entry (see [`MenuNav::highlight`]).
     pub highlight: Option<usize>,

@@ -486,30 +486,14 @@ pub(super) enum Shortcut {
 mod tests {
     use super::*;
     use jetty_config::WindowMode;
-    use jetty_protocol::{
-        AttachTo, LayoutNode, SessionId, SessionView, SplitDir, TabId, TabView, WorkspaceView,
-    };
+    use jetty_protocol::{AttachTo, SessionId, SessionView, SplitDir, WorkspaceView};
 
     use super::super::empty_window::EmptyWindow;
-    use super::super::test_support::{split, term, term_view, with_scratch};
+    use super::super::test_support::{split, tabs, term, term_view, with_scratch};
     use crate::command::ONLY_ONE_TAB;
     use crate::key_mode::{InputOwner, KeyMode};
     use crate::selection::Selection;
     use jetty_protocol::OverviewRequest;
-
-    /// A workspace whose tabs each hold one terminal, the first active;
-    /// tab `n` holds terminal `n`.
-    fn tabs(terms: &[u64]) -> WorkspaceView {
-        let mut ws = WorkspaceView::default();
-        for &n in terms {
-            let mut tab = TabView::default();
-            tab.id = TabId::from(n);
-            tab.layout.nodes = [LayoutNode::Leaf(term(n))].into();
-            tab.focused = term(n);
-            ws.tabs.try_push(tab).expect("within the cap");
-        }
-        ws
-    }
 
     /// A recently closed session.
     fn closed(id: u64) -> SessionView {
@@ -538,11 +522,11 @@ mod tests {
             term(99),
         ));
         scratch.scratch.focus = true;
-        let mut single = showing(tabs(&[1, 2]));
+        let mut single = showing(tabs(&[(1, 1), (2, 2)], 0));
         single.settings.get_mut().workspaces.window_mode = WindowMode::Single;
-        let mut with_closed = showing(tabs(&[1]));
+        let mut with_closed = showing(tabs(&[(1, 1)], 0));
         with_closed.mirror.set_closed(vec![closed(5)]);
-        let mut selection = showing(tabs(&[1]));
+        let mut selection = showing(tabs(&[(1, 1)], 0));
         selection.selection.set(Some(Selection::new(
             term(1),
             jetty_protocol::Pos::default(),
@@ -550,8 +534,8 @@ mod tests {
         vec![
             ("none", no_workspace()),
             ("none+closed", none_closed),
-            ("one", showing(tabs(&[1]))),
-            ("two", showing(tabs(&[1, 2]))),
+            ("one", showing(tabs(&[(1, 1)], 0))),
+            ("two", showing(tabs(&[(1, 1), (2, 2)], 0))),
             ("split", showing(split(SplitDir::Right, term(1), term(2)))),
             ("scratch", scratch),
             ("single", single),
@@ -775,20 +759,6 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
         assert_eq!(sent, started.take_sent());
     }
 
-    /// Terminals 1 and 2 side by side with screens, the keyboard on
-    /// terminal 1. One key frame has run, so the terminal area holds egui's
-    /// focus and the input method may run.
-    fn owned() -> ClientApp {
-        let mut app = ClientApp::for_test();
-        app.show(split(SplitDir::Right, term(1), term(2)));
-        for n in [1, 2] {
-            app.add_term(term(n), term_view(80, 24, 0, 0));
-        }
-        app.mirror.focus(term(1));
-        app.key_frame(Vec::new());
-        app
-    }
-
     fn preedit(t: &str) -> egui::Event {
         egui::Event::Ime(egui::ImeEvent::Preedit {
             text: t.to_owned(),
@@ -803,7 +773,7 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
 
     #[test]
     fn entering_a_mode_ends_the_others() {
-        let mut app = owned();
+        let mut app = ClientApp::keyboard_on_1();
         app.toggle_menu_mode();
         app.toggle_resize_mode();
         assert!(
@@ -842,7 +812,7 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
     fn find_on_the_bar_s_own_terminal_keeps_the_bar() {
         // What the search slot did before the bar became the keyboard mode
         // (Find from a menu while the bar is open on that terminal).
-        let mut app = owned();
+        let mut app = ClientApp::keyboard_on_1();
         app.open_search(term(1));
         app.key_frame(Vec::new());
         app.key_frame(vec![egui::Event::Text("ab".to_owned())]);
@@ -854,6 +824,75 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
             app.mode.search().map(|b| (b.term, b.query.as_str())),
             Some((term(2), ""))
         );
+    }
+
+    /// A press and release of `key`.
+    fn tap(key: Key) -> Vec<egui::Event> {
+        [true, false]
+            .map(|pressed| egui::Event::Key {
+                key,
+                physical_key: Some(key),
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            })
+            .to_vec()
+    }
+
+    #[test]
+    fn under_the_overview_menu_mode_takes_the_keys_first() {
+        use crate::menus::mode::MenuBarMode;
+        let mut app = ClientApp::keyboard_on_1();
+        app.open_overview(OverviewRequest::Show);
+        app.toggle_menu_mode();
+        // The Overview owns the input; its routing gives menu mode the first
+        // look at each event.
+        assert_eq!(app.input_owner(), InputOwner::Overview);
+        let mut e = tap(Key::E);
+        e.insert(1, egui::Event::Text("e".to_owned()));
+        app.key_frame(e);
+        assert_eq!(
+            app.mode.menu().map(|m| &m.mode),
+            Some(&MenuBarMode::Open(vec![1])),
+            "the letter opened Edit"
+        );
+        // Escape backs out of the menu, then leaves menu mode: the overlay
+        // sees neither.
+        app.key_frame(tap(Key::Escape));
+        app.key_frame(tap(Key::Escape));
+        assert!(app.mode.menu().is_none(), "menu mode left");
+        assert!(app.overview.is_some(), "the overlay saw no Escape");
+        // With menu mode off, Escape is the overlay's.
+        app.key_frame(tap(Key::Escape));
+        assert!(app.overview.is_none(), "Escape closes the overlay");
+    }
+
+    /// The request id of the first search in `sent`.
+    fn first_search(sent: &[ClientMsg]) -> u32 {
+        sent.iter()
+            .find_map(|m| match m {
+                ClientMsg::Search { request, .. } => Some(*request),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("a search in {sent:?}"))
+    }
+
+    #[test]
+    fn a_bar_opened_on_another_terminal_carries_on_the_request_ids() {
+        // Find on terminal 1, then on terminal 2 while the first bar is still
+        // open (Find from a menu), then on terminal 1 again: each bar's first
+        // search id is above the last bar's.
+        let mut app = ClientApp::keyboard_on_1();
+        let mut ids = Vec::new();
+        for (n, typed) in [(1, "a"), (2, "b"), (1, "c")] {
+            app.mirror.focus(term(n));
+            app.open_search(term(n));
+            app.key_frame(Vec::new());
+            app.take_sent();
+            app.key_frame(vec![egui::Event::Text(typed.to_owned())]);
+            ids.push(first_search(&app.take_sent()));
+        }
+        assert!(ids[0] < ids[1] && ids[1] < ids[2], "{ids:?}");
     }
 
     /// Turns one input owner on.
@@ -891,7 +930,7 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
             ),
         ];
         for (why, turn_on, reaches) in owners {
-            let mut app = owned();
+            let mut app = ClientApp::keyboard_on_1();
             app.key_frame(vec![key_a(true), egui::Event::Text("a".to_owned())]);
             let pressed = app.take_sent();
             assert!(
@@ -949,13 +988,16 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
                 InputOwner::Ime(term(1)),
             ),
         ];
-        assert_eq!(owned().input_owner(), InputOwner::Terminal(term(1)));
+        assert_eq!(
+            ClientApp::keyboard_on_1().input_owner(),
+            InputOwner::Terminal(term(1))
+        );
         for (i, (high, on_high, want)) in owners.iter().enumerate() {
-            let mut app = owned();
+            let mut app = ClientApp::keyboard_on_1();
             on_high(&mut app);
             assert_eq!(app.input_owner(), *want, "{high} alone");
             for (low, on_low, _) in &owners[i + 1..] {
-                let mut app = owned();
+                let mut app = ClientApp::keyboard_on_1();
                 on_low(&mut app);
                 on_high(&mut app);
                 assert_eq!(app.input_owner(), *want, "{high} over {low}");
@@ -964,7 +1006,7 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
 
         // A dialog the server opens during select mode: the dialog owns the
         // keys, and the next frame ends the mode and its selection.
-        let mut app = owned();
+        let mut app = ClientApp::keyboard_on_1();
         app.enter_select_mode(term(1));
         app.selection.set(Some(a_selection()));
         let mut consent = jetty_protocol::ConsentView::default();
@@ -977,7 +1019,7 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
 
         // The Overview opened by mouse (the button runs the command) in
         // resize mode: the Overview owns the keys, and the mode ends.
-        let mut app = owned();
+        let mut app = ClientApp::keyboard_on_1();
         app.toggle_resize_mode();
         app.run(Command::OpenOverview);
         assert_eq!(app.input_owner(), InputOwner::Overview);
@@ -987,7 +1029,7 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
         // A preedit showing when a menu click begins a mode (Edit ▸ Find runs
         // the command): the mode owns the keys at once, and the frame's
         // input-method pass ends the preedit.
-        let mut app = owned();
+        let mut app = ClientApp::keyboard_on_1();
         app.key_frame(vec![preedit("ni")]);
         app.run(Command::Find(term(1)));
         assert_eq!(app.input_owner(), InputOwner::Mode);
@@ -997,7 +1039,7 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
 
         // The scratch terminal with the keyboard: it is the terminal, with
         // and without a preedit.
-        let mut app = owned();
+        let mut app = ClientApp::keyboard_on_1();
         app.show(with_scratch(
             split(SplitDir::Right, term(1), term(2)),
             term(99),

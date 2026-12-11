@@ -29,6 +29,21 @@ pub(crate) fn split(dir: SplitDir, a: TerminalId, b: TerminalId) -> WorkspaceVie
     ws
 }
 
+/// A workspace of one-terminal tabs, in order: each `(tab, n)` is tab id
+/// `tab` holding terminal `n`, focused; the tab at index `active` is shown.
+pub(crate) fn tabs(tabs: &[(u64, u64)], active: u32) -> WorkspaceView {
+    let mut ws = WorkspaceView::default();
+    for &(id, n) in tabs {
+        let mut tab = TabView::default();
+        tab.id = jetty_protocol::TabId::from(id);
+        tab.layout.nodes = [LayoutNode::Leaf(term(n))].into();
+        tab.focused = term(n);
+        ws.tabs.try_push(tab).expect("within the cap");
+    }
+    ws.active_tab = active;
+    ws
+}
+
 /// `ws` with `term` as its shown scratch terminal.
 pub(crate) fn with_scratch(mut ws: WorkspaceView, term: TerminalId) -> WorkspaceView {
     let mut s = ScratchView::default();

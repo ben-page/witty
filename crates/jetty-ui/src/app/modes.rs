@@ -2,8 +2,8 @@
 //! one before; ending it, and when it ends by itself ([`end_stale_mode`]);
 //! who owns the input ([`input_owner`]); entering and leaving Resize mode;
 //! and the overlay the search bar and select mode draw at their pane's
-//! top-right corner (it never resizes the panes). `ClientApp::mode` is
-//! written here only.
+//! top-right corner (it never resizes the panes). Which mode is on changes
+//! only through `enter_mode` and `end_mode`, here.
 //!
 //! [`end_stale_mode`]: ClientApp::end_stale_mode
 //! [`input_owner`]: ClientApp::input_owner
@@ -13,6 +13,20 @@ use jetty_protocol::TerminalId;
 
 use super::ClientApp;
 use crate::key_mode::{InputOwner, KeyMode};
+
+/// The only ways to change which mode is on, private to this file: the
+/// window calls [`ClientApp::enter_mode`] and [`ClientApp::end_mode`].
+impl KeyMode {
+    /// Turns `next` on, returning the mode it ends.
+    fn enter(&mut self, next: Self) -> Self {
+        std::mem::replace(self, next)
+    }
+
+    /// Ends the mode, returning it.
+    fn end(&mut self) -> Self {
+        std::mem::take(self)
+    }
+}
 
 /// Space between an overlay and its pane's top-right corner, in points.
 const OVERLAY_MARGIN: f32 = 8.0;
@@ -24,6 +38,14 @@ impl ClientApp {
     /// scratch terminal when it has the keyboard); nobody with none. The one
     /// place that orders them: the keys, the pointer, the input method's
     /// gate and [`Self::end_stale_mode`] read it. Allocates nothing.
+    ///
+    /// Menu mode is the one mode that can be on under the Overview (the
+    /// others end when it opens; menu mode belongs to the window's menu
+    /// bar, drawn above the overlay). The owner is then the Overview: the
+    /// panes take no pointer input, the input method is off, and no
+    /// terminal gets a key. Within the Overview's routing
+    /// (`overview_keys`), menu mode sees each event first, so its keys
+    /// drive the menu bar, not the overlay.
     pub(super) fn input_owner(&self) -> InputOwner {
         if self.dialog.is_open() {
             return InputOwner::Dialog;
@@ -149,40 +171,12 @@ impl ClientApp {
 
 #[cfg(test)]
 mod tests {
-    use jetty_protocol::{LayoutNode, OverviewRequest, SplitDir, TabId, TabView, WorkspaceView};
+    use jetty_protocol::{OverviewRequest, SplitDir};
 
     use super::super::Dialog;
-    use super::super::test_support::{split, term, term_view, with_scratch};
+    use super::super::test_support::{split, tabs, term, with_scratch};
     use super::*;
     use crate::key_mode::KeyMode;
-
-    /// A workspace of one-terminal tabs, `tabs[i]` holding terminal
-    /// `tabs[i]` in tab `i`, tab `active` shown.
-    fn tabs(tabs: &[u64], active: u32) -> WorkspaceView {
-        let mut ws = WorkspaceView::default();
-        for (i, &n) in (0u64..).zip(tabs) {
-            let mut tab = TabView::default();
-            tab.id = TabId::from(i);
-            tab.layout.nodes = [LayoutNode::Leaf(term(n))].into();
-            tab.focused = term(n);
-            ws.tabs.try_push(tab).expect("within the cap");
-        }
-        ws.active_tab = active;
-        ws
-    }
-
-    /// Terminals 1 and 2 side by side in tab 0, with screens (and terminal
-    /// 3's), the keyboard on terminal 1, a key frame run.
-    fn app() -> ClientApp {
-        let mut app = ClientApp::for_test();
-        app.show(split(SplitDir::Right, term(1), term(2)));
-        for n in [1, 2, 3, 99] {
-            app.add_term(term(n), term_view(80, 24, 0, 0));
-        }
-        app.mirror.focus(term(1));
-        app.key_frame(Vec::new());
-        app
-    }
 
     /// Something that may take a mode's owner away.
     type Change = fn(&mut ClientApp);
@@ -195,39 +189,46 @@ mod tests {
             ("search bar", |a| a.open_search(term(1))),
             ("select mode", |a| a.enter_select_mode(term(1))),
         ];
-        // Whether each mode (in `modes`' order) ends. Menu mode belongs to
-        // the window; resize mode to its tab; the search bar and select mode
-        // to their terminal.
-        let changes: [(&str, Change, [bool; 4]); 10] = [
-            ("nothing", |_| {}, [false, false, false, false]),
+        // The change, whether the window is focused in the key frame after
+        // it, and whether each mode (in `modes`' order) ends. Menu mode
+        // belongs to the window; resize mode to its tab; the search bar and
+        // select mode to their terminal.
+        let changes: [(&str, Change, bool, [bool; 4]); 10] = [
+            ("nothing", |_| {}, true, [false, false, false, false]),
             (
                 "terminal 1 closed",
-                |a| a.show(tabs(&[2], 0)),
+                |a| a.show(tabs(&[(0, 2)], 0)),
+                true,
                 [false, false, true, true],
             ),
             (
                 "another pane has the keyboard",
                 |a| a.focus(term(2)),
+                true,
                 [false, false, true, true],
             ),
             (
                 "another tab shown",
-                |a| a.show(tabs(&[1, 3], 1)),
+                |a| a.show(tabs(&[(0, 1), (1, 3)], 1)),
+                true,
                 [false, true, true, true],
             ),
             (
                 "terminal 1 moved to a tab not shown",
-                |a| a.show(tabs(&[2, 1], 0)),
+                |a| a.show(tabs(&[(0, 2), (1, 1)], 0)),
+                true,
                 [false, false, true, true],
             ),
             (
                 "terminal 1 moved to a tab shown",
-                |a| a.show(tabs(&[2, 1], 1)),
+                |a| a.show(tabs(&[(0, 2), (1, 1)], 1)),
+                true,
                 [false, true, false, false],
             ),
             (
                 "a dialog",
                 |a| assert!(a.open_dialog(Dialog::About)),
+                true,
                 [true, true, true, true],
             ),
             // Today menu mode outlives the Overview opened from outside it
@@ -235,15 +236,10 @@ mod tests {
             (
                 "the Overview",
                 |a| a.open_overview(OverviewRequest::Show),
+                true,
                 [false, true, true, true],
             ),
-            (
-                "window focus lost",
-                |a| {
-                    a.key_frame_in(false, Vec::new());
-                },
-                [true, true, true, true],
-            ),
+            ("window focus lost", |_| {}, false, [true, true, true, true]),
             (
                 "the scratch terminal takes the keyboard",
                 |a| {
@@ -252,16 +248,17 @@ mod tests {
                         term(99),
                     ));
                 },
+                true,
                 [false, true, true, true],
             ),
         ];
-        for (change, make, ends) in changes {
+        for (change, make, focused, ends) in changes {
             for ((mode, enter), ends) in modes.iter().zip(ends) {
-                let mut app = app();
+                let mut app = ClientApp::keyboard_on_1();
                 enter(&mut app);
                 assert!(!matches!(app.mode, KeyMode::Normal), "{mode} is on");
                 make(&mut app);
-                app.key_frame_in(change != "window focus lost", Vec::new());
+                app.key_frame_in(focused, Vec::new());
                 assert_eq!(
                     matches!(app.mode, KeyMode::Normal),
                     ends,
