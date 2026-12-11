@@ -136,6 +136,11 @@ pub struct Styles {
 }
 
 impl Styles {
+    /// The cells a collection may walk for each style interned since the previous one: the next collection waits
+    /// until the table has grown by the walk divided by this. A freed style held until then costs about 45 bytes
+    /// (its slot and its index entry), so the garbage stays under the 8 bytes of each cell walked.
+    pub(crate) const WALK_PER_STYLE: usize = 8;
+
     /// A table holding only the default style.
     pub(crate) fn new() -> Self {
         Self {
@@ -188,7 +193,7 @@ impl Styles {
         false
     }
 
-    /// Whether the table has grown past twice its size at the last collection (and past the floor).
+    /// Whether the table has grown enough since the last collection: see [`Styles::collect`].
     #[must_use]
     pub(crate) fn wants_collect(&self) -> bool {
         self.len() > self.collect_at
@@ -196,14 +201,17 @@ impl Styles {
 
     /// Frees every style except the default and those `live` yields; ids past the table are ignored.
     ///
-    /// Freed ids are reused by later interning. The next collection is due at twice the live size, never below
-    /// [`COLLECT_FLOOR`].
+    /// Freed ids are reused by later interning. The next collection is due once the table has grown by the larger
+    /// of the live size and the ids `live` yielded (the cells walked) divided by [`Styles::WALK_PER_STYLE`], and
+    /// never below [`COLLECT_FLOOR`] styles, so a walk of a full history is paid for by the styles interned since.
     pub(crate) fn collect(&mut self, live: impl IntoIterator<Item = StyleId>) {
         let slots = self.slots.len();
         self.marks.clear();
         self.marks.resize(slots.div_ceil(64), 0);
         self.mark(0);
+        let mut walked = 0_usize;
         for id in live {
+            walked += 1;
             match usize::try_from(id.0) {
                 Ok(id) if id < slots => self.mark(id),
                 _ => {}
@@ -235,7 +243,10 @@ impl Styles {
         if self.slots.capacity() > 4 * self.slots.len() {
             self.slots.shrink_to_fit();
         }
-        self.collect_at = COLLECT_FLOOR.max(2 * self.len());
+        let live = self.len();
+        self.collect_at = COLLECT_FLOOR
+            .max(2 * live)
+            .max(live + walked / Self::WALK_PER_STYLE);
     }
 
     /// The links the held styles refer to; a link shared by several styles is yielded once per style.
@@ -375,6 +386,22 @@ mod tests {
         assert!(styles.wants_collect());
         styles.collect(ids);
         assert!(!styles.wants_collect());
+    }
+
+    #[test]
+    fn the_next_collection_waits_for_the_cells_this_one_walked() {
+        let mut styles = Styles::new();
+        let cells = 16 * COLLECT_FLOOR;
+        styles.collect(std::iter::repeat_n(StyleId::DEFAULT, cells));
+        // Live: the default alone. Due once the table holds it and more than a walk's worth of new styles.
+        let due = cells / Styles::WALK_PER_STYLE;
+        for n in 1..=u32::try_from(due).unwrap_or(0) {
+            styles.intern(&colored(n));
+        }
+        assert_eq!(styles.len(), 1 + due);
+        assert!(!styles.wants_collect());
+        styles.intern(&colored(1 << 23));
+        assert!(styles.wants_collect());
     }
 
     #[test]
