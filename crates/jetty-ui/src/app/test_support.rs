@@ -58,12 +58,11 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crossbeam_channel::{Sender, unbounded};
 use egui::output::IMEOutput;
 use egui::{
     Event, FullOutput, Galley, LayerId, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape, pos2,
 };
-use jetty_config::{FileRead, Loaded, SettingChange, Settings};
+use jetty_config::{FileRead, Loaded, SettingEdit, Settings};
 use jetty_core::{ClientState, ClientStateStore, StoreError};
 use jetty_platform::{Desktop, DesktopApp, ShellEditor};
 use jetty_preview::{FileFacts, FileHead, FileReader, PreviewError};
@@ -78,6 +77,7 @@ use super::{
     ShotState, StatusState, chrome, empty_window, load_bindings, raise, windows, workspaces,
 };
 use crate::new_button::NewShortcuts;
+use crate::settings_port::fake::TestPort;
 use crate::term_view::TermView;
 
 /// The pane area every test app lays out: 1200 × 800 points at the origin.
@@ -91,15 +91,13 @@ pub(super) const CELL_PX: (f32, f32) = (8.0, 16.0);
 pub(super) struct Recorded {
     /// Every message given to `send`, connected or not.
     pub(super) sent: RefCell<Vec<ClientMsg>>,
-    /// Every setting given to `save_setting`, writer or not.
-    pub(super) saved: RefCell<Vec<SettingChange>>,
     /// The connection state `conn_state` reports instead of the link's
     /// `None`, when set ([`ClientApp::set_conn_state`]): the test app has no
     /// connection.
     pub(super) conn_state: Option<crate::ConnState>,
-    /// The writer's end of `settings_rx`, as its reloads use it
-    /// ([`ClientApp::reload_file`]).
-    pub(super) settings_tx: Option<Sender<FileRead>>,
+    /// The test's handle on the app's settings port: the reads it is fed
+    /// ([`ClientApp::reload_file`]) and the saves it was given.
+    pub(super) port: TestPort,
     /// How many dialogs closed unanswered (`close_dialog`), whether or not
     /// their kind has a duty to run.
     pub(super) unanswered_closes: usize,
@@ -442,13 +440,11 @@ fn settled_ctx() -> egui::Context {
 }
 
 impl ClientApp {
-    /// Swaps in a fresh channel of file reads and returns its sender: what
-    /// is sent arrives as the writer's reads do, at the next
-    /// `reload_settings`. Dropping the sender is the writer going away.
-    pub(super) fn feed_settings(&mut self) -> crossbeam_channel::Sender<FileRead> {
-        let (tx, rx) = unbounded();
-        self.settings_rx = rx;
-        tx
+    /// The app's settings port, as the test feeds it: what is sent arrives
+    /// as the writer's reads do, at the next `reload_settings`. `stop` is
+    /// the writer going away.
+    pub(super) fn feed_settings(&mut self) -> TestPort {
+        self.recorded.port.clone()
     }
 
     /// An app with no workspace yet; see the module docs for what it lacks.
@@ -459,7 +455,7 @@ impl ClientApp {
         let ctx = settled_ctx();
         let settings = Settings::default();
         let bindings = load_bindings(&settings);
-        let (settings_tx, settings_rx) = unbounded();
+        let port = TestPort::default();
         Self {
             chrome: chrome::chrome_colors(&settings.colors),
             start_server: Arc::new(|| Ok(())),
@@ -481,10 +477,9 @@ impl ClientApp {
             link: Link::Failed(String::new()),
             new_shortcuts: NewShortcuts::new(&bindings),
             bindings,
-            profiles: ProfileState::load(&settings),
-            settings_writer: None,
+            profiles: ProfileState::load(&settings, None),
+            settings_port: Some(Box::new(port.clone())),
             pending_save: None,
-            settings_rx,
             config_errors: Vec::new(),
             settings_path: std::path::PathBuf::new(),
             tab_style: settings.tabs.style,
@@ -566,7 +561,7 @@ impl ClientApp {
             raise: raise::RaiseUi::default(),
             title: crate::window_title::WindowTitle::default(),
             recorded: Recorded {
-                settings_tx: Some(settings_tx),
+                port,
                 ..Recorded::default()
             },
             ctx,
@@ -925,13 +920,9 @@ impl ClientApp {
     /// Queues `settings` as the writer does after a good reload of the
     /// config file.
     pub(super) fn reload_file(&self, settings: Settings) {
-        let tx = self
-            .recorded
-            .settings_tx
-            .as_ref()
-            .expect("the test app keeps the sender");
-        tx.send(FileRead::Reload(Loaded::new(settings, Vec::new())))
-            .expect("the app holds the receiver");
+        self.recorded
+            .port
+            .send(FileRead::Reload(Loaded::new(settings, Vec::new())));
     }
 
     /// Makes `conn_state` report `state` from now on, whatever the link
@@ -986,8 +977,8 @@ impl ClientApp {
     }
 
     /// The settings queued for the config file since the last call.
-    pub(super) fn take_saved(&self) -> Vec<SettingChange> {
-        self.recorded.saved.take()
+    pub(super) fn take_saved(&self) -> Vec<SettingEdit> {
+        self.recorded.port.take_saved()
     }
 }
 

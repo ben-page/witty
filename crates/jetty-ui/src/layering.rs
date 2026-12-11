@@ -1,0 +1,569 @@
+//! The crate's layering rule (standards §1.1, plan 17 D3): the UI does no
+//! file or process I/O and starts no settings thread. Config and client
+//! state reach it through injected ports (`SettingsPort`, `FileReader`,
+//! `ClientStateStore`); `apps/client` builds the adapters.
+//!
+//! The scan reads the crate's non-test code: from `lib.rs` it follows each
+//! `mod name;` that is not under `#[cfg(test)]`, and drops every item,
+//! field, statement or block that is. It matches paths and imports (`use`
+//! trees expanded, so a group or a rename cannot hide one), not bare
+//! identifiers: `ProfileState::load` is the UI's own.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// Paths no UI code may name, as segments; a path that starts with one is
+/// found. `std::env` alone is found only as an import of the module (which
+/// would let `env::var` through); `std::env::temp_dir` is not.
+const BANNED: &[&[&str]] = &[
+    &["std", "fs"],
+    &["std", "process"],
+    &["std", "env", "var"],
+    &["std", "env", "var_os"],
+    &["std", "env", "vars"],
+    &["jetty_config", "io"],
+    &["jetty_config", "load"],
+    &["jetty_config", "watch"],
+    &["jetty_config", "watch_changes"],
+    &["jetty_config", "write_setting"],
+    &["jetty_config", "write_settings"],
+    &["jetty_config", "SettingsFile"],
+];
+
+/// Modules whose glob import (`use m::*`) would bring a banned name in.
+const BANNED_GLOBS: &[&[&str]] = &[&["jetty_config"], &["std", "env"]];
+
+/// How many files the UI has without its tests: a scan that reads fewer has
+/// lost the module tree, not proved the rule.
+const MIN_FILES: usize = 100;
+
+/// The banned name `path` is, as written (`std::fs`), if it is one.
+fn banned(path: &[&str]) -> Option<String> {
+    let path: Vec<&str> = path.iter().copied().filter(|s| !s.is_empty()).collect();
+    let hit = BANNED.iter().any(|b| path.starts_with(b))
+        || path == ["std", "env"]
+        || (path.last() == Some(&"*")
+            && BANNED_GLOBS.iter().any(|g| path[..path.len() - 1] == **g));
+    hit.then(|| path.join("::"))
+}
+
+/// What a file's non-test code holds.
+struct Scan {
+    /// The banned names it uses, in order.
+    found: Vec<String>,
+    /// The modules it declares with `mod name;`, not under `#[cfg(test)]`.
+    modules: Vec<String>,
+    /// The modules it declares with `mod name;` under `#[cfg(test)]`.
+    test_modules: Vec<String>,
+    /// A `#[path]` attribute: the scan does not follow it.
+    path_attr: bool,
+}
+
+/// The non-test tokens of `tokens`: every `#[cfg(test)]` item, field,
+/// statement and block removed. The test-only `mod name;` declarations are
+/// returned beside.
+fn without_test_code<'a>(tokens: &[&'a str]) -> (Vec<&'a str>, Vec<String>) {
+    const CFG_TEST: [&str; 7] = ["#", "[", "cfg", "(", "test", ")", "]"];
+    let mut kept = Vec::new();
+    let mut test_modules = Vec::new();
+    let mut i = 0;
+    while i < tokens.len() {
+        if tokens[i..].starts_with(&CFG_TEST) {
+            i += CFG_TEST.len();
+            i = skip_attributes(tokens, i);
+            let end = item_end(tokens, i);
+            if let Some(m) = module_declared(&tokens[i..end]) {
+                test_modules.push(m.to_owned());
+            }
+            i = end;
+        } else {
+            kept.push(tokens[i]);
+            i += 1;
+        }
+    }
+    (kept, test_modules)
+}
+
+/// The index after the attributes (`#[…]`) that start at `i`.
+fn skip_attributes(t: &[&str], mut i: usize) -> usize {
+    while t.get(i) == Some(&"#") && t.get(i + 1) == Some(&"[") {
+        i = block_end(t, i + 1);
+    }
+    i
+}
+
+/// The index after the bracketed group that opens at `i` (`(`, `[` or `{`).
+fn block_end(t: &[&str], i: usize) -> usize {
+    let mut depth = 0usize;
+    for (k, &tok) in t.iter().enumerate().skip(i) {
+        match tok {
+            "(" | "[" | "{" => depth += 1,
+            ")" | "]" | "}" => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return k + 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    t.len()
+}
+
+/// The index after the item, field, statement or block that starts at `i`:
+/// at the first `;` (or `,`, for a field, a match arm or an argument) outside
+/// brackets, or after the first `{…}` block of an item.
+fn item_end(t: &[&str], mut i: usize) -> usize {
+    const ITEMS: [&str; 14] = [
+        "fn", "impl", "mod", "use", "struct", "enum", "trait", "const", "static", "type", "pub",
+        "unsafe", "async", "extern",
+    ];
+    let is_item = t.get(i).is_some_and(|k| ITEMS.contains(k));
+    while i < t.len() {
+        match t[i] {
+            ";" => return i + 1,
+            "," if !is_item => return i + 1,
+            "}" | ")" | "]" => return i,
+            "{" => {
+                let end = block_end(t, i);
+                // `let x = { … };` and `match x { … },` go on to their end.
+                return if is_item || t.get(end).is_none_or(|n| !matches!(*n, ";" | ",")) {
+                    end
+                } else {
+                    end + 1
+                };
+            }
+            "(" | "[" => i = block_end(t, i),
+            _ => i += 1,
+        }
+    }
+    t.len()
+}
+
+/// `name` of an item that is `[pub …] mod name ;`.
+fn module_declared<'a>(item: &[&'a str]) -> Option<&'a str> {
+    let at = item.iter().position(|t| *t == "mod")?;
+    match item.get(at + 1..at + 3)? {
+        [name, ";"] => Some(name),
+        _ => None,
+    }
+}
+
+/// Every full path of the `use` tree at `t[i..]` (after the `use` keyword),
+/// as segments, and the index after the tree. A rename names the original
+/// path; a `self` is the group's own path; a glob ends in `*`.
+fn use_paths<'a>(t: &[&'a str], mut i: usize, prefix: &[&'a str]) -> (Vec<Vec<&'a str>>, usize) {
+    let mut path: Vec<&'a str> = prefix.to_vec();
+    let mut out = Vec::new();
+    loop {
+        match t.get(i).copied() {
+            Some("::") => i += 1,
+            Some("{") => {
+                i += 1;
+                loop {
+                    let (inner, next) = use_paths(t, i, &path);
+                    out.extend(inner);
+                    i = next;
+                    match t.get(i).copied() {
+                        Some(",") => i += 1,
+                        Some("}") => {
+                            i += 1;
+                            break;
+                        }
+                        _ => return (out, i),
+                    }
+                    if t.get(i) == Some(&"}") {
+                        i += 1;
+                        break;
+                    }
+                }
+                return (out, i);
+            }
+            Some("*") => {
+                path.push("*");
+                i += 1;
+            }
+            Some("as") => {
+                // The rename's name: the original path stands.
+                i += 2;
+            }
+            Some(seg)
+                if seg == "_" || seg.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') =>
+            {
+                if seg != "self" || path.len() == prefix.len() && prefix.is_empty() {
+                    path.push(seg);
+                }
+                i += 1;
+            }
+            _ => break,
+        }
+    }
+    if path.len() > prefix.len() || !prefix.is_empty() {
+        out.push(path);
+    }
+    (out, i)
+}
+
+/// The banned names the tokens use: in each `use` tree expanded, and in each
+/// path written out.
+fn banned_names(t: &[&str]) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut i = 0;
+    while i < t.len() {
+        if t[i] == "use" {
+            let (paths, next) = use_paths(t, i + 1, &[]);
+            found.extend(paths.iter().filter_map(|p| banned(p)));
+            i = next;
+            continue;
+        }
+        let ident = |s: &str| s.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_');
+        // A path starts at an identifier that does not continue another
+        // (`a::b`'s `b`); a leading `::` does not continue one.
+        let continues = i >= 1 && t[i - 1] == "::" && i >= 2 && ident(t[i - 2]);
+        if ident(t[i]) && !continues {
+            let mut path = vec![t[i]];
+            let mut k = i + 1;
+            while t.get(k) == Some(&"::") && t.get(k + 1).is_some_and(|s| ident(s)) {
+                path.push(t[k + 1]);
+                k += 2;
+            }
+            found.extend(banned(&path));
+            i = k;
+            continue;
+        }
+        i += 1;
+    }
+    found
+}
+
+/// `src` as identifiers, `::`, string and char literals (each one opaque
+/// token) and single other characters; whitespace and comments dropped.
+fn tokens(src: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut rest = src;
+    while let Some(c) = rest.chars().next() {
+        let comment = rest.starts_with("//") || rest.starts_with("/*");
+        let len = if rest.starts_with("//") {
+            rest.find('\n').unwrap_or(rest.len())
+        } else if rest.starts_with("/*") {
+            rest.find("*/").map_or(rest.len(), |end| end + 2)
+        } else if let Some(len) = raw_string_len(rest) {
+            len
+        } else if c == '"' {
+            string_len(rest)
+        } else if c == '\'' {
+            char_len(rest)
+        } else if c.is_ascii_alphabetic() || c == '_' {
+            rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .unwrap_or(rest.len())
+        } else if rest.starts_with("::") {
+            2
+        } else {
+            c.len_utf8()
+        };
+        if !(c.is_whitespace() || comment) {
+            out.push(&rest[..len]);
+        }
+        rest = &rest[len..];
+    }
+    out
+}
+
+/// The length of the raw string literal `src` starts with, if any.
+fn raw_string_len(src: &str) -> Option<usize> {
+    let body = src.strip_prefix('b').unwrap_or(src).strip_prefix('r')?;
+    let hashes = body.len() - body.trim_start_matches('#').len();
+    let open = src.len() - body.len() + hashes;
+    if !src[open..].starts_with('"') {
+        return None;
+    }
+    let close = format!("\"{}", "#".repeat(hashes));
+    Some(
+        src[open + 1..]
+            .find(&close)
+            .map_or(src.len(), |end| open + 1 + end + close.len()),
+    )
+}
+
+/// The length of the string literal `src` starts with (at its `"`).
+fn string_len(src: &str) -> usize {
+    let bytes = src.as_bytes();
+    let mut i = 1;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' => i += 2,
+            b'"' => return i + 1,
+            _ => i += 1,
+        }
+    }
+    src.len()
+}
+
+/// The length of the char literal `src` starts with (at its `'`), or 1 for
+/// a lifetime's quote.
+fn char_len(src: &str) -> usize {
+    let after = &src[1..];
+    if after.starts_with('\\') {
+        return after
+            .get(2..)
+            .and_then(|s| s.find('\''))
+            .map_or(1, |end| end + 4);
+    }
+    match after.chars().next() {
+        Some(c) if after[c.len_utf8()..].starts_with('\'') => c.len_utf8() + 2,
+        _ => 1,
+    }
+}
+
+/// What `src`'s non-test code holds.
+fn scan(src: &str) -> Scan {
+    let all = tokens(src);
+    let path_attr = all.windows(3).any(|w| w == ["#", "[", "path"]);
+    let (code, test_modules) = without_test_code(&all);
+    let modules = code
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| **t == "mod")
+        .filter_map(|(i, _)| module_declared(&code[i..(i + 3).min(code.len())]))
+        .map(str::to_owned)
+        .collect();
+    Scan {
+        found: banned_names(&code),
+        modules,
+        test_modules,
+        path_attr,
+    }
+}
+
+/// Where module `name`, declared in `file`, lives.
+fn module_file(file: &Path, name: &str) -> Option<PathBuf> {
+    let dir = file.parent()?;
+    let stem = file.file_stem()?.to_str()?;
+    let base = if matches!(stem, "lib" | "main" | "mod") {
+        dir.to_owned()
+    } else {
+        dir.join(stem)
+    };
+    [
+        base.join(format!("{name}.rs")),
+        base.join(name).join("mod.rs"),
+    ]
+    .into_iter()
+    .find(|p| p.is_file())
+}
+
+/// Every `.rs` file below `dir`.
+fn rust_files(dir: &Path, out: &mut BTreeSet<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            rust_files(&path, out);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            out.insert(path);
+        }
+    }
+}
+
+/// The scan of the crate: each non-test file read, the names it uses
+/// (`file: name`), and the files found under `src/` that are neither read
+/// nor declared test-only.
+fn scan_crate(src: &Path) -> (Vec<String>, usize, Vec<PathBuf>) {
+    let mut found = Vec::new();
+    let mut read = BTreeSet::new();
+    let mut test_only = BTreeSet::new();
+    let mut todo = vec![src.join("lib.rs")];
+    while let Some(file) = todo.pop() {
+        let text = fs::read_to_string(&file).unwrap();
+        let shown = file
+            .strip_prefix(src)
+            .unwrap_or(&file)
+            .display()
+            .to_string();
+        let s = scan(&text);
+        if s.path_attr {
+            found.push(format!(
+                "{shown}: a #[path] attribute (the scan does not follow it)"
+            ));
+        }
+        found.extend(s.found.iter().map(|n| format!("{shown}: {n}")));
+        for m in s.modules {
+            match module_file(&file, &m) {
+                Some(p) => todo.push(p),
+                None => found.push(format!("{shown}: module {m} has no file")),
+            }
+        }
+        for m in s.test_modules {
+            test_only.extend(module_file(&file, &m));
+        }
+        read.insert(file);
+    }
+    let mut all = BTreeSet::new();
+    rust_files(src, &mut all);
+    // A test-only module's own children are test-only too.
+    let under_test = |p: &PathBuf| {
+        test_only.iter().any(|t| {
+            let dir = t.with_extension("");
+            p == t || p.starts_with(&dir)
+        })
+    };
+    let unread = all
+        .into_iter()
+        .filter(|p| !read.contains(p) && !under_test(p))
+        .collect();
+    (found, read.len(), unread)
+}
+
+#[test]
+fn the_ui_names_no_file_or_process_io() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let (found, read, unread) = scan_crate(&src);
+    assert!(
+        read >= MIN_FILES,
+        "read {read} files, want at least {MIN_FILES}: the module tree was lost"
+    );
+    assert!(
+        unread.is_empty(),
+        "files that are neither reached from lib.rs nor test-only: {unread:?}"
+    );
+    assert!(
+        found.is_empty(),
+        "the UI names file or process I/O (go through a port):\n{}",
+        found.join("\n")
+    );
+}
+
+#[test]
+fn the_matcher_finds_io_in_every_form() {
+    let names = |src: &str| scan(src).found;
+    for (src, want) in [
+        ("use std::fs;", &["std::fs"][..]),
+        ("use std::{fs, io};", &["std::fs"]),
+        (
+            "use std::{collections::{HashMap, HashSet}, fs::File};",
+            &["std::fs::File"],
+        ),
+        ("use std::fs as files;", &["std::fs"]),
+        ("let t = std::fs::read(p);", &["std::fs::read"]),
+        ("let t = ::std::fs::read(p);", &["std::fs::read"]),
+        ("use std::process::Command;", &["std::process::Command"]),
+        (
+            "let c = std::process::Command::new(x);",
+            &["std::process::Command::new"],
+        ),
+        ("let h = std::env::var(\"HOME\");", &["std::env::var"]),
+        ("use std::env::var;", &["std::env::var"]),
+        (
+            "use std::env::{self, var_os};",
+            &["std::env", "std::env::var_os"],
+        ),
+        ("use std::env;", &["std::env"]),
+        ("use std::env::*;", &["std::env::*"]),
+        ("use jetty_config::*;", &["jetty_config::*"]),
+        (
+            "use jetty_config::{Settings, SettingsFile};",
+            &["jetty_config::SettingsFile"],
+        ),
+        // A rename names the original.
+        (
+            "use jetty_config::{Settings, SettingsFile as F};",
+            &["jetty_config::SettingsFile"],
+        ),
+        (
+            "use jetty_config::io::write_settings as w;",
+            &["jetty_config::io::write_settings"],
+        ),
+        (
+            "use jetty_config::{load, watch_changes};",
+            &["jetty_config::load", "jetty_config::watch_changes"],
+        ),
+        (
+            "let l = jetty_config::load(p, &b);",
+            &["jetty_config::load"],
+        ),
+        (
+            "jetty_config::write_setting(p, &c)?;",
+            &["jetty_config::write_setting"],
+        ),
+        (
+            "jetty_config::write_settings(p, &e)?;",
+            &["jetty_config::write_settings"],
+        ),
+        (
+            "let w = jetty_config::watch(p, b, f);",
+            &["jetty_config::watch"],
+        ),
+        (
+            "fn f(w: jetty_config::SettingsFile) {}",
+            &["jetty_config::SettingsFile"],
+        ),
+        (
+            "pub use jetty_config::io::Watcher;",
+            &["jetty_config::io::Watcher"],
+        ),
+        // Code after a string that holds `//` is still read.
+        (
+            "let u = \"https://x\"; std::fs::read(u);",
+            &["std::fs::read"],
+        ),
+    ] {
+        assert_eq!(names(src), want, "{src:?}");
+    }
+}
+
+#[test]
+fn the_matcher_passes_the_uis_own_names() {
+    let names = |src: &str| scan(src).found;
+    for src in [
+        // Its own `load`, `watch` and `fs`-like names.
+        "let s = ProfileState::load(&settings);",
+        "fn load(s: &Settings) -> Self { watch(s); Self::load(s) }",
+        "use jetty_config::{Settings, SettingChange, FileRead, entry};",
+        "use std::collections::HashMap; use std::time::Instant;",
+        "let t = std::env::temp_dir();",
+        "let s = jetty_config::Settings::default();",
+        // Comments and strings name no code.
+        "// use std::fs;\n/// [`jetty_config::load`]\nfn f() {}",
+        "let s = \"std::fs::read and jetty_config::SettingsFile\";",
+        "let r = r#\"std::process::Command\"#;",
+        // A path is not a `use` of `std::fs` because a name ends in `fs`.
+        "use std::sync::fsync::x; let refs = std::sync::Arc::new(1);",
+    ] {
+        assert_eq!(names(src), Vec::<String>::new(), "{src:?}");
+    }
+}
+
+#[test]
+fn test_code_is_not_read() {
+    let names = |src: &str| scan(src).found;
+    for src in [
+        // The test module at the foot of a production file.
+        "fn f() {}\n#[cfg(test)]\nmod tests {\n    use std::fs;\n    fn g() { std::fs::read(p); }\n}\n",
+        // A test-only item, field, statement and block.
+        "#[cfg(test)]\nuse std::fs;\nfn f() {}",
+        "#[cfg(test)]\nfn g() { std::process::exit(1); }\nfn f() {}",
+        "#[cfg(test)]\nimpl A { fn g() { std::fs::read(p); } }\nfn f() {}",
+        "struct S {\n    a: u8,\n    #[cfg(test)]\n    rx: std::fs::File,\n    b: u8,\n}",
+        "fn f() {\n    #[cfg(test)]\n    let x = std::fs::read(p);\n    g();\n}",
+        "fn f() {\n    #[cfg(test)]\n    {\n        std::fs::read(p);\n    }\n}",
+        "#[cfg(test)]\n#[allow(dead_code)]\nfn g<A, B>(a: A) { std::fs::read(p); }",
+    ] {
+        assert_eq!(names(src), Vec::<String>::new(), "{src:?}");
+    }
+    // The code after a test-only item is still read.
+    assert_eq!(
+        names("#[cfg(test)]\nfn g() {}\nfn f() { std::fs::read(p); }\n"),
+        ["std::fs::read"]
+    );
+    assert_eq!(
+        names("struct S {\n    #[cfg(test)]\n    a: u8,\n    b: std::fs::File,\n}"),
+        ["std::fs::File"]
+    );
+    // A test-only `mod name;` is not followed; a plain one is.
+    let s = scan("#[cfg(test)]\nmod tests;\nmod real;\n#[cfg(test)]\npub(crate) mod more;");
+    assert_eq!(s.modules, ["real"]);
+    assert_eq!(s.test_modules, ["tests", "more"]);
+}

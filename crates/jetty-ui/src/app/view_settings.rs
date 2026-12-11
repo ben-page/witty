@@ -2,9 +2,10 @@
 //! style and the tab position, applied at once; the tab settings and Save Font Size as Default
 //! are queued for the config file (see `persist`).
 
-use jetty_config::{SettingChange, SettingsFile, TabPosition, TabStyle};
+use jetty_config::{SettingChange, TabPosition, TabStyle};
 
 use super::ClientApp;
+use crate::settings_port::SettingsPort;
 
 /// Font size limits (as validated in the settings).
 const FONT_MIN: f32 = 4.0;
@@ -41,10 +42,10 @@ fn zoom(font_px: &mut f32, font_dirty: &mut bool, px: f32) {
     }
 }
 
-/// Queues `font_px` as the saved default; nothing happens without a writer.
-fn queue_font_save(writer: Option<&SettingsFile>, font_px: f32) {
-    if let Some(w) = writer {
-        w.save(vec![SettingChange::FontSize(font_px).edit()]);
+/// Queues `font_px` as the saved default; nothing happens without a port.
+fn queue_font_save(port: Option<&dyn SettingsPort>, font_px: f32) {
+    if let Some(p) = port {
+        p.save(vec![SettingChange::FontSize(font_px).edit()]);
     }
 }
 
@@ -67,7 +68,7 @@ impl ClientApp {
     /// file value. Until the reload, `hold_pending` keeps the older file value out; after
     /// it, the window's size equals the file's.
     pub(super) fn save_font_size(&self) {
-        queue_font_save(self.settings_writer.as_ref(), self.font_px);
+        queue_font_save(self.settings_port.as_deref(), self.font_px);
     }
 
     pub(super) fn set_tab_style(&mut self, style: TabStyle) {
@@ -86,10 +87,8 @@ impl ClientApp {
 
     /// Queues a menu choice for the config file.
     pub(super) fn save_setting(&self, change: &SettingChange) {
-        #[cfg(test)]
-        self.recorded.saved.borrow_mut().push(change.clone());
-        if let Some(w) = &self.settings_writer {
-            w.save(vec![change.edit()]);
+        if let Some(p) = &self.settings_port {
+            p.save(vec![change.edit()]);
         }
     }
 }
@@ -98,6 +97,7 @@ impl ClientApp {
 mod tests {
     use super::super::persist::PendingSetting;
     use super::*;
+    use crate::settings_port::fake::FilePort;
 
     #[test]
     fn zoom_is_per_window() {
@@ -118,14 +118,8 @@ mod tests {
     }
 
     /// A writer on `path` whose reads nobody takes.
-    fn writer(path: &std::path::Path) -> SettingsFile {
-        SettingsFile::start_unwatched(
-            path,
-            jetty_config::Settings::default(),
-            super::super::persist::SAVE_DELAY,
-            Box::new(|| {}),
-        )
-        .expect("start")
+    fn writer(path: &std::path::Path) -> FilePort {
+        FilePort::start(path, jetty_config::Settings::default(), Box::new(|| {}))
     }
 
     #[test]

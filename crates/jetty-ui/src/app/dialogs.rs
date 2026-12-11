@@ -2452,7 +2452,7 @@ mod tests {
             ),
         ] {
             assert_eq!(pick(&mut app, name), None);
-            assert_eq!(app.take_saved(), [change], "{name}");
+            assert_eq!(app.take_saved(), [change.edit()], "{name}");
         }
         let _ = app.take_sent();
         assert_eq!(pick(&mut app, "Close Other Tabs"), None);
@@ -2474,18 +2474,12 @@ mod tests {
         // Save Font Size as Default writes this window's size.
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("config.toml");
-        app.settings_writer = Some(
-            jetty_config::SettingsFile::start_unwatched(
-                &path,
-                jetty_config::Settings::default(),
-                super::super::persist::SAVE_DELAY,
-                Box::new(|| {}),
-            )
-            .expect("start"),
-        );
+        app.recorded
+            .port
+            .attach_file(&path, jetty_config::Settings::default(), Box::new(|| {}));
         app.font_px = 21.0;
         assert_eq!(pick(&mut app, "Save Font Size as Default"), None);
-        drop(app.settings_writer.take()); // flushes the queued write
+        app.recorded.port.close_file(); // flushes the queued write
         let written = std::fs::read_to_string(&path).expect("written");
         assert!(written.contains("21"), "{written}");
     }

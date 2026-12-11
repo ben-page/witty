@@ -109,7 +109,7 @@ fn a_save_reply_after_the_dialog_closed_still_applies() {
         }
         app.take_sent();
         let reloads = app.recorded.reloads;
-        release(&mut app, held);
+        release(&mut app, &held);
         settings_frame(&mut app);
         settings_frame(&mut app);
         let file = read_back(&path);
@@ -173,7 +173,7 @@ fn a_failed_save_after_the_dialog_closed_is_not_silent() {
     cancel_saving(&mut app);
     assert_eq!(notice_text(&app), None);
     assert_eq!(app.settings.colors.name(), SAVED_SCHEME, "still previewed");
-    release(&mut app, held);
+    release(&mut app, &held);
     settings_frame(&mut app);
     let text = notice_text(&app).expect("a notice");
     assert!(
@@ -224,8 +224,7 @@ fn a_failed_save_after_the_dialog_closed_is_not_silent() {
     saved.tabs.style = TabStyle::Scroll;
     let error = load_error(3, "font", "font.size_px 999 is out of range");
     let text = error.to_string();
-    tx.send(written(Loaded::new(saved, vec![error])))
-        .expect("send");
+    tx.send(written(Loaded::new(saved, vec![error])));
     settings_frame(&mut app);
     assert_eq!(app.tab_style, TabStyle::Scroll, "the rest applies");
     assert_eq!(app.config_errors, std::slice::from_ref(&text));
@@ -246,7 +245,7 @@ fn a_failed_save_after_the_dialog_closed_is_not_silent() {
     let tx = pending_save(&mut app);
     cancel_saving(&mut app);
     open(&mut app);
-    tx.send(failed(write_error(), edited_file())).expect("send");
+    tx.send(failed(write_error(), edited_file()));
     settings_frame(&mut app);
     assert_eq!(
         notice_text(&app),
@@ -278,7 +277,7 @@ fn a_failed_save_with_its_dialog_open_applies_nothing() {
     let before = app.settings.clone();
     let base = the_dialog(&mut app).draft.base().clone();
     assert_ne!(base, edited_file());
-    tx.send(failed(write_error(), edited_file())).expect("send");
+    tx.send(failed(write_error(), edited_file()));
     settings_frame(&mut app);
     assert!(app.pending_save.is_none());
     assert!(app.dialog.is_open(), "the dialog stays");
@@ -316,7 +315,7 @@ fn a_failed_save_after_the_dialog_closed_keeps_a_reload_applied_meanwhile() {
     app.reload_file(edited_file());
     settings_frame(&mut app);
     assert_eq!(app.tab_style, TabStyle::Scroll, "the reload applied");
-    tx.send(failed(write_error(), edited_file())).expect("send");
+    tx.send(failed(write_error(), edited_file()));
     settings_frame(&mut app);
     assert!(app.pending_save.is_none());
     assert_eq!(
@@ -345,8 +344,7 @@ fn a_failed_save_after_the_dialog_closed_keeps_a_zoom_made_since() {
     let mut app = ClientApp::for_test();
     let tx = start(&mut app);
     app.set_font_px(18.0);
-    tx.send(failed(write_error(), Settings::default()))
-        .expect("send");
+    tx.send(failed(write_error(), Settings::default()));
     settings_frame(&mut app);
     assert!(app.pending_save.is_none());
     assert_eq!(app.font_px.to_bits(), 18.0f32.to_bits(), "the later zoom");
@@ -354,9 +352,32 @@ fn a_failed_save_after_the_dialog_closed_keeps_a_zoom_made_since() {
     // Not zoomed since: the size the dialog opened over comes back.
     let mut app = ClientApp::for_test();
     let tx = start(&mut app);
-    tx.send(failed(write_error(), Settings::default()))
-        .expect("send");
+    tx.send(failed(write_error(), Settings::default()));
     settings_frame(&mut app);
     assert_eq!(app.font_px.to_bits(), 20.0f32.to_bits(), "the zoom at open");
     assert_eq!(app.settings, Settings::default());
+}
+
+#[test]
+fn a_port_that_cannot_write_says_so() {
+    // A port that is up but refuses the Save (`save_now` is false): the
+    // dialog keeps its draft and shows the error, nothing is pending, and
+    // the port is not let go (it did not stop).
+    let mut app = ClientApp::for_test();
+    app.recorded.port.refuse_saves();
+    open(&mut app);
+    set(&mut app, "tabs.style", SettingValue::Str("scroll".into()));
+    for attempt in ["first", "second"] {
+        // The second Save is as refused as the first, and the error is
+        // shown again, not stacked or swallowed.
+        the_dialog(&mut app).error = None;
+        click_button(&mut app, "Save");
+        let d = the_dialog(&mut app);
+        assert_eq!(d.error.as_deref(), Some(super::WRITER_STOPPED), "{attempt}");
+        assert!(!d.saving, "{attempt}: Save is enabled again");
+        assert!(d.draft.is_dirty(), "{attempt}: the draft is kept");
+        assert!(app.pending_save.is_none(), "{attempt}");
+        assert!(app.settings_port.is_some(), "{attempt}: still held");
+    }
+    assert_eq!(app.recorded.port.take_batches(), Vec::<Vec<_>>::new());
 }

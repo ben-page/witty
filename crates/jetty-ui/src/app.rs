@@ -121,9 +121,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::Receiver;
 use egui::Event;
-#[cfg(test)]
-use jetty_config::FileRead;
-use jetty_config::{Action, Chord, Loaded, Settings, SettingsFile, TabPosition, TabStyle};
+use jetty_config::{Action, Chord, Loaded, Settings, TabPosition, TabStyle};
 use jetty_core::{ClientState, ClientStateStore};
 use jetty_platform::{Desktop, KeyTap, NoKeyTap};
 use jetty_preview::FileReader;
@@ -149,6 +147,7 @@ use crate::panes::{RatioOverrides, Separator};
 use crate::paste_check::{PasteKind, PasteReason};
 use crate::profiles::{ProfileLabel, launch_spec, profile_labels};
 use crate::selection::Selection;
+use crate::settings_port::SettingsPort;
 use crate::term_view::{ResizeTracker, TermView};
 
 /// Starts the server (in the background) so the client can connect.
@@ -214,10 +213,18 @@ pub struct Screenshot {
 
 /// What the composition root hands the app.
 pub struct AppOptions {
-    /// The config file, watched for changes.
+    /// The config file's path, for the Open config.toml launch; the window never opens it
+    /// itself (`settings_port` does the file work).
     pub settings_path: PathBuf,
     /// The settings loaded at start.
     pub settings: Settings,
+    /// The settings file's thread, as the window reaches it: saves, reads and
+    /// the watch's reloads. The composition root builds the adapter; the
+    /// window starts no thread and no watch of its own.
+    pub settings_port: Box<dyn SettingsPort>,
+    /// The user's home folder, read once by the composition root: where a
+    /// profile's `~` goes and what the Overview shows as `~`.
+    pub home: Option<String>,
     /// Every error in the settings file at start (each `ConfigError`'s
     /// text, in file order): each cost its key, which runs on its default.
     /// Empty: the file loaded whole.
@@ -288,13 +295,16 @@ pub struct AppOptions {
 /// opened with these settings starts; a launch's handoff sends it before the
 /// window exists).
 ///
+/// `home` is the user's home folder, for a profile that starts in `~`.
+///
 /// # Errors
 /// The profile's launch is over a wire cap (refused, never cut; see [`launch_spec`]).
 pub fn first_launch(
     settings: &Settings,
     first_profile: Option<&str>,
+    home: Option<&str>,
 ) -> Result<Option<LaunchSpec>, CapError> {
-    ProfileState::load(settings).first_launch(settings, first_profile)
+    ProfileState::load(settings, home.map(str::to_owned)).first_launch(settings, first_profile)
 }
 
 /// The notice for a launch refused at a wire cap: the wording every UI refusal of a launch uses.
@@ -684,17 +694,13 @@ pub struct ClientApp {
     profiles: ProfileState,
     /// Saves tab bar and font size choices to the config file, and is the
     /// window's one reader of it, with the watch that reloads it live; `None`
-    /// if its thread did not start.
-    settings_writer: Option<SettingsFile>,
+    /// once the port's thread ended and the window let it go
+    /// (`settings_view::writer_gone`).
+    settings_port: Option<Box<dyn SettingsPort>>,
     /// The settings dialog's Save, until the writer answers it. The window
     /// holds it, not the dialog, so a Save applies whatever became of the
     /// dialog meanwhile (`settings_view::apply_file_reads`).
     pending_save: Option<settings_view::PendingSave>,
-    /// Reads of the config file a test feeds the window, taken before the
-    /// file's own (`SettingsFile::try_read`); its disconnecting is the file's
-    /// thread ending.
-    #[cfg(test)]
-    settings_rx: Receiver<FileRead>,
     /// The last load's errors (at start or on a reload), until a reload has
     /// none; the settings dialog lists them above its pages.
     config_errors: Vec<String>,
@@ -911,20 +917,14 @@ impl ClientApp {
         resources.set_paint_stamp(Arc::clone(&paint_stamp));
         rs.renderer.write().callback_resources.insert(resources);
 
-        let profiles = ProfileState::load(s);
+        let profiles = ProfileState::load(s, opts.home.clone());
         let bindings = load_bindings(s);
         let new_shortcuts = NewShortcuts::new(&bindings);
-        let settings_writer = {
+        let settings_port = opts.settings_port;
+        {
             let wake = ctx.clone();
-            SettingsFile::start(
-                &opts.settings_path,
-                s.clone(),
-                persist::SAVE_DELAY,
-                Box::new(move || wake.request_repaint()),
-            )
-            .inspect_err(|e| tracing::warn!(error = %e, "settings changes will not be saved"))
-            .ok()
-        };
+            settings_port.set_wake(Box::new(move || wake.request_repaint()));
+        }
 
         let empty = empty_window::EmptyWindow::new(&opts.attach);
         // Also for a connection made before the window (a launch's handoff), which sent the same launch: a refusal
@@ -979,10 +979,8 @@ impl ClientApp {
             new_shortcuts,
             settings: opts.settings,
             profiles,
-            settings_writer,
+            settings_port: Some(settings_port),
             pending_save: None,
-            #[cfg(test)]
-            settings_rx: crossbeam_channel::unbounded().1,
             config_errors: Vec::new(),
             settings_path: opts.settings_path,
             ppp,
@@ -1058,7 +1056,7 @@ impl ClientApp {
             toasts: crate::toast::Toasts::default(),
             overview: None,
             overview_list: crate::overview::ListOptions::default(),
-            home: jetty_platform::home_dir().and_then(|p| p.into_os_string().into_string().ok()),
+            home: opts.home,
             stopped_previews: Vec::new(),
             preview_hold: None,
             pending_overview: opts.overview,
@@ -1193,9 +1191,9 @@ impl ClientApp {
     /// applied is the newest file.
     fn reload_settings(&mut self) {
         let failed = self
-            .settings_writer
+            .settings_port
             .as_ref()
-            .map_or_else(Vec::new, SettingsFile::take_errors);
+            .map_or_else(Vec::new, |p| p.take_errors());
         for e in failed {
             self.show_notice(format!("Settings not saved: {e}"));
         }
@@ -1391,18 +1389,18 @@ struct ProfileState {
     bindings: Vec<(Chord, usize)>,
     /// The tab bar's profile list.
     labels: Vec<ProfileLabel>,
-    /// `HOME` at start, for profiles that start in `~` or `~/…`.
+    /// The home folder given at start, for profiles that start in `~` or `~/…`.
     home: Option<String>,
 }
 
 impl ProfileState {
-    /// The state for `s`, with `HOME` read now.
-    fn load(s: &Settings) -> Self {
+    /// The state for `s`, with the user's `home` folder (read by the composition root).
+    fn load(s: &Settings, home: Option<String>) -> Self {
         let bindings = load_profile_bindings(s);
         Self {
             labels: profile_labels(&s.profiles, &bindings),
             bindings,
-            home: std::env::var("HOME").ok().filter(|h| !h.is_empty()),
+            home,
         }
     }
 
@@ -1496,7 +1494,7 @@ mod tests {
     #[test]
     fn first_profile_selects_the_launch() {
         let s = Settings::default();
-        let state = ProfileState::load(&s);
+        let state = ProfileState::load(&s, None);
         let default = state
             .default_launch(&s)
             .expect("within the caps")

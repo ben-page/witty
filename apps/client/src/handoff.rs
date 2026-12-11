@@ -26,6 +26,7 @@ pub(crate) fn may_hand_off(args: &Args) -> bool {
 pub(crate) fn hand_off(
     args: &Args,
     settings: &jetty_config::Settings,
+    home: Option<&str>,
     env: &ClientEnv,
     latency_trace: bool,
 ) -> Start {
@@ -39,11 +40,12 @@ pub(crate) fn hand_off(
     let token = activation_token(std::env::var("XDG_ACTIVATION_TOKEN").ok());
     // A launch refused at a wire cap is left out (the open window starts the shell). Said on stderr, as the window
     // that carries the handoff out is another process; a window this launch opens says it too.
-    let launch = jetty_ui::first_launch(settings, args.profile.as_deref()).unwrap_or_else(|e| {
-        tracing::warn!(error = %e, "the profile's launch is refused");
-        eprintln!("jetty: not launched: {e}");
-        None
-    });
+    let launch =
+        jetty_ui::first_launch(settings, args.profile.as_deref(), home).unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "the profile's launch is refused");
+            eprintln!("jetty: not launched: {e}");
+            None
+        });
     match jetty_ui::hand_off(request, token, launch, env.clone(), latency_trace) {
         Ok(Handoff::HandedOff) => {
             tracing::info!(?request, "handed off to the open window");

@@ -1,14 +1,11 @@
-//! What the window keeps of the settings file's thread
-//! ([`jetty_config::SettingsFile`]): how long a menu choice waits before it is
-//! written, which settings a reload must not overwrite while a save of them
-//! is queued, and how a reload is held back for them.
+//! What the window keeps of the settings file's thread (behind its
+//! [`SettingsPort`](crate::SettingsPort)): which settings a reload must not
+//! overwrite while a save of them is queued, and how a reload is held back
+//! for them.
 
 use jetty_config::Settings;
 
-/// How long after the last menu choice the file is written.
-pub(super) const SAVE_DELAY: std::time::Duration = std::time::Duration::from_millis(500);
-
-/// The settings whose saves [`jetty_config::SettingsFile::is_pending`] is asked about.
+/// The settings whose saves [`SettingsPort::is_pending`](crate::SettingsPort::is_pending) is asked about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PendingSetting {
     FontSize,

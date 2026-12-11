@@ -66,6 +66,7 @@ mod handoff;
 mod logging;
 mod screenshot;
 mod server_start;
+mod settings_port;
 mod window_launch;
 
 use std::process::ExitCode;
@@ -104,12 +105,16 @@ fn main() -> anyhow::Result<ExitCode> {
     }
     let settings_errors = loaded.errors.iter().map(ToString::to_string).collect();
     let settings = loaded.settings;
+    // The one read of the home folder: where a profile's `~` goes and what the Overview shows as `~`.
+    let home = jetty_platform::home_dir().and_then(|p| p.into_os_string().into_string().ok());
     let env = client_env(|name| std::env::var(name).ok());
     if nothing_to_quit(args.overview, server_running) {
         tracing::info!("no server is running: nothing to quit");
         return Ok(ExitCode::SUCCESS);
     }
-    let Start::Window(connection) = hand_off(&args, &settings, &env, latency_trace) else {
+    let Start::Window(connection) =
+        hand_off(&args, &settings, home.as_deref(), &env, latency_trace)
+    else {
         return Ok(ExitCode::SUCCESS);
     };
     // The window is created transparent only when opacity is below 1.0 at start.
@@ -130,9 +135,15 @@ fn main() -> anyhow::Result<ExitCode> {
     });
     let failure = WindowFailure::default();
     let gpu_power = gpu_power(&settings);
+    let settings_port = Box::new(settings_port::SettingsFilePort::start(
+        &settings_path,
+        settings.clone(),
+    ));
     let options = AppOptions {
         settings_path,
         settings,
+        settings_port,
+        home,
         settings_errors,
         start_server,
         screenshot,

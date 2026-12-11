@@ -1,0 +1,171 @@
+//! The window's settings port, over [`jetty_config::SettingsFile`]: the
+//! file's thread and its watch, started here so `jetty-ui` starts neither
+//! (standards §1.1).
+
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use jetty_config::{ConfigError, FileRead, SettingEdit, Settings, SettingsFile};
+use jetty_ui::SettingsPort;
+
+/// How long after the last menu choice the file is written.
+const SAVE_DELAY: Duration = Duration::from_millis(500);
+
+/// What the file's thread calls when there is something to read.
+type Wake = Box<dyn Fn() + Send + Sync>;
+
+/// The window's wake, filled by [`SettingsPort::set_wake`] after the file's
+/// thread started: the thread calls whatever is in the slot.
+type WakeSlot = Arc<Mutex<Option<Wake>>>;
+
+/// A [`SettingsPort`] over the settings file's thread. With no thread (it
+/// could not start, which is logged) it saves nothing and is not running, so
+/// the window says so at its first Save and lets the port go.
+pub struct SettingsFilePort {
+    file: Option<SettingsFile>,
+    wake: WakeSlot,
+}
+
+impl SettingsFilePort {
+    /// Starts the file's thread and its watch on `path`. `base` is the
+    /// settings the window starts on.
+    pub fn start(path: &Path, base: Settings) -> Self {
+        Self::start_with(path, base, SettingsFile::start)
+    }
+
+    /// [`Self::start`] over `start`, which tests make unwatched.
+    fn start_with(
+        path: &Path,
+        base: Settings,
+        start: impl FnOnce(&Path, Settings, Duration, Wake) -> Result<SettingsFile, ConfigError>,
+    ) -> Self {
+        let wake = WakeSlot::default();
+        let slot = Arc::clone(&wake);
+        let call: Wake = Box::new(move || {
+            if let Ok(wake) = slot.lock()
+                && let Some(wake) = wake.as_ref()
+            {
+                wake();
+            }
+        });
+        let file = start(path, base, SAVE_DELAY, call)
+            .inspect_err(|e| tracing::warn!(error = %e, "settings changes will not be saved"))
+            .ok();
+        Self { file, wake }
+    }
+}
+
+impl SettingsPort for SettingsFilePort {
+    fn save(&self, edits: Vec<SettingEdit>) {
+        if let Some(f) = &self.file {
+            f.save(edits);
+        }
+    }
+
+    fn save_now(&self, edits: Vec<SettingEdit>) -> bool {
+        self.file.as_ref().is_some_and(|f| f.save_now(edits))
+    }
+
+    fn try_read(&self) -> Option<FileRead> {
+        self.file.as_ref().and_then(SettingsFile::try_read)
+    }
+
+    fn is_pending(&self, key: &str) -> bool {
+        self.file.as_ref().is_some_and(|f| f.is_pending(key))
+    }
+
+    fn take_errors(&self) -> Vec<ConfigError> {
+        self.file
+            .as_ref()
+            .map_or_else(Vec::new, SettingsFile::take_errors)
+    }
+
+    fn set_wake(&self, wake: Wake) {
+        if let Ok(mut slot) = self.wake.lock() {
+            *slot = Some(wake);
+        }
+    }
+
+    fn is_running(&self) -> bool {
+        self.file.as_ref().is_some_and(SettingsFile::is_running)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+    use jetty_config::{SettingChange, TabStyle};
+
+    use super::*;
+
+    /// The port over an unwatched file (the watcher's reads of the test's
+    /// own writes would arrive at times the test does not control).
+    fn port(path: &Path) -> SettingsFilePort {
+        SettingsFilePort::start_with(path, Settings::default(), SettingsFile::start_unwatched)
+    }
+
+    #[test]
+    fn a_save_is_answered_and_wakes_what_set_wake_gave() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("config.toml");
+        let port = port(&path);
+        let (woken, wakes) = mpsc::channel();
+        port.set_wake(Box::new(move || {
+            let _ = woken.send(());
+        }));
+        assert!(port.is_running());
+        let edit = SettingChange::TabStyle(TabStyle::Scroll).edit();
+        assert!(port.save_now(vec![edit]));
+        wakes
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the thread wakes the window it was given after it started");
+        let read = port.try_read().expect("the Save's read-back");
+        assert!(matches!(read, FileRead::Saved(_)), "{read:?}");
+        assert!(
+            std::fs::read_to_string(&path)
+                .expect("written")
+                .contains("scroll")
+        );
+        assert!(port.try_read().is_none(), "one answer");
+    }
+
+    #[test]
+    fn a_wake_before_set_wake_is_dropped_not_a_panic() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let port = port(&dir.path().join("config.toml"));
+        assert!(port.save_now(Vec::new()));
+        let edit = SettingChange::TabStyle(TabStyle::Wrap).edit();
+        assert!(port.save_now(vec![edit]));
+        // The answers wait to be read; no wake was set to call.
+        let end = std::time::Instant::now() + Duration::from_secs(10);
+        let mut answers = 0;
+        while answers < 2 && std::time::Instant::now() < end {
+            answers += usize::from(port.try_read().is_some());
+            std::thread::yield_now();
+        }
+        assert_eq!(answers, 2);
+    }
+
+    #[test]
+    fn a_save_is_pending_until_written_and_a_stopped_thread_is_not_running() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("config.toml");
+        let port = port(&path);
+        let edit = SettingChange::TabStyle(TabStyle::Scroll).edit();
+        let key = edit.key;
+        port.save(vec![edit]);
+        assert!(port.is_pending(key), "queued behind the delay");
+        // No file: no thread, so no save is accepted and it is not running.
+        let none = SettingsFilePort {
+            file: None,
+            wake: WakeSlot::default(),
+        };
+        assert!(!none.is_running());
+        assert!(!none.save_now(Vec::new()));
+        assert!(none.try_read().is_none());
+        assert!(none.take_errors().is_empty());
+        assert!(!none.is_pending(key));
+    }
+}

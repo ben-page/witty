@@ -9,9 +9,7 @@
 
 use std::time::Duration;
 
-#[cfg(test)]
-use crossbeam_channel::TryRecvError;
-use jetty_config::{Category, Entry, FileRead, Loaded, SaveOutcome, Settings, SettingsFile, entry};
+use jetty_config::{Category, Entry, FileRead, Loaded, SaveOutcome, Settings, entry};
 use jetty_protocol::{ClientMsg, LaunchPlace};
 use jetty_render::FontFamilies;
 
@@ -202,9 +200,9 @@ impl ClientApp {
         }
         d.error = None;
         if self
-            .settings_writer
+            .settings_port
             .as_ref()
-            .is_some_and(|w| w.save_now(edits))
+            .is_some_and(|p| p.save_now(edits))
         {
             self.pending_save = Some(PendingSave {
                 base: d.draft.base().clone(),
@@ -213,7 +211,7 @@ impl ClientApp {
             });
             d.saving = true;
         } else {
-            if self.settings_writer.is_some() {
+            if self.settings_port.is_some() {
                 // Nobody else logs a writer that went away.
                 tracing::warn!("settings not saved: the settings writer stopped");
             }
@@ -224,8 +222,8 @@ impl ClientApp {
     /// Applies the reads of the config file that came since the last call,
     /// in the order they were made, so the last applied is the newest file:
     /// a reload as [`Self::apply_reload`], a Save's answer as
-    /// [`Self::on_saved`]. With the channel gone (the writer thread ended)
-    /// a pending Save fails, as nothing will answer it, and the writer is
+    /// [`Self::on_saved`]. With the port stopped (the writer thread ended)
+    /// a pending Save fails, as nothing will answer it, and the port is
     /// let go ([`Self::writer_gone`]). Called by `logic`
     /// every frame, so reads apply with no dialog open or the window hidden,
     /// and by the dialog before it draws. While a Save is pending, asks for
@@ -235,12 +233,9 @@ impl ClientApp {
         let mut closed = false;
         // Asked before the reads are taken: a thread that had ended by now
         // sent every read it will, so none is left behind when it is let go.
-        let mut gone = self
-            .settings_writer
-            .as_ref()
-            .is_some_and(|w| !w.is_running());
+        let gone = self.settings_port.as_ref().is_some_and(|p| !p.is_running());
         loop {
-            match self.next_file_read(&mut gone) {
+            match self.next_file_read() {
                 Some(FileRead::Reload(loaded)) => self.apply_reload(loaded),
                 Some(FileRead::Saved(outcome)) => closed |= self.on_saved(outcome),
                 None => break,
@@ -257,24 +252,9 @@ impl ClientApp {
         closed
     }
 
-    /// The next read of the config file: a test's fed read first, then the
-    /// file's own. A fed channel that hung up sets `gone`: the file's thread
-    /// ended (only a test can end it so).
-    fn next_file_read(&self, gone: &mut bool) -> Option<FileRead> {
-        #[cfg(test)]
-        match self.settings_rx.try_recv() {
-            Ok(read) => return Some(read),
-            Err(TryRecvError::Disconnected) => {
-                *gone = true;
-                return None;
-            }
-            Err(TryRecvError::Empty) => {}
-        }
-        #[cfg(not(test))]
-        let _ = gone;
-        self.settings_writer
-            .as_ref()
-            .and_then(SettingsFile::try_read)
+    /// The next read of the config file, if the port has one.
+    fn next_file_read(&self) -> Option<FileRead> {
+        self.settings_port.as_ref().and_then(|p| p.try_read())
     }
 
     /// The pending Save's answer, whatever became of the dialog that saved.
@@ -318,12 +298,10 @@ impl ClientApp {
         }
     }
 
-    /// The writer's channel is gone: its thread ended (the writer is its
-    /// only sender). A pending Save fails with nothing read after it, and
-    /// the window lets go of the writer, logging it once: the file is no
-    /// longer saved or reloaded live, and a later Save is refused at once.
-    /// With no writer (the watcher reads directly, or nothing does) there is
-    /// nothing to let go.
+    /// The port stopped: its thread ended. A pending Save fails with nothing
+    /// read after it, and the window lets go of the port, logging it once:
+    /// the file is no longer saved or reloaded live, and a later Save is
+    /// refused at once. With no port there is nothing to let go.
     fn writer_gone(&mut self) {
         if let Some(pending) = self.pending_save.take() {
             // Nobody else logs a writer that went away.
@@ -335,7 +313,7 @@ impl ClientApp {
                 None,
             );
         }
-        if self.settings_writer.take().is_some() {
+        if self.settings_port.take().is_some() {
             tracing::warn!(
                 "the settings writer stopped: settings will not be saved or reload live"
             );
@@ -465,9 +443,9 @@ impl ClientApp {
         let dragging = self.panel_drag.is_some();
         let is_pending = |s: PendingSetting| {
             let queued = self
-                .settings_writer
+                .settings_port
                 .as_ref()
-                .is_some_and(|w| w.is_pending(s.key()));
+                .is_some_and(|p| p.is_pending(s.key()));
             persist::held_during_drag(s, queued, dragging)
         };
         let tabs = is_pending(PendingSetting::TabStyle);

@@ -3,7 +3,7 @@
 //! its "N commands" pill opens it, and the choice is saved for every window.
 
 use egui::{Event, Modifiers, PointerButton, Pos2};
-use jetty_config::SettingChange;
+use jetty_config::{SettingChange, SettingEdit};
 use jetty_protocol::{
     ActivityEntryView, AgentView, EntryStateView, ServerMsg, SplitDir, TerminalView,
 };
@@ -113,7 +113,10 @@ fn the_pill_opens_the_panel_and_saves_the_choice_for_every_window() {
     );
     pill_frame(&mut app, 2.1, vec![press(at, false)]);
     assert!(app.settings.activity_panel.open_for_agents);
-    assert_eq!(app.take_saved(), [SettingChange::ActivityPanelOpen(true)]);
+    assert_eq!(
+        app.take_saved(),
+        [SettingChange::ActivityPanelOpen(true).edit()]
+    );
     app.relayout();
     assert!(app.activity_panel_open(term(1)));
     assert_eq!(app.geom.panels.len(), 1);
@@ -130,9 +133,12 @@ fn closing_an_agents_panel_is_saved_too_but_a_shells_stays_in_this_window() {
     assert!(app.activity_panel_open(term(1)));
     app.toggle_activity_panel(term(1));
     assert!(!app.settings.activity_panel.open_for_agents);
-    assert_eq!(app.take_saved(), [SettingChange::ActivityPanelOpen(false)]);
+    assert_eq!(
+        app.take_saved(),
+        [SettingChange::ActivityPanelOpen(false).edit()]
+    );
     // A shell's panel is its own, in this window: nothing is saved.
     app.toggle_activity_panel(term(2));
     assert!(app.activity_panel_open(term(2)));
-    assert_eq!(app.take_saved(), Vec::<SettingChange>::new());
+    assert_eq!(app.take_saved(), Vec::<SettingEdit>::new());
 }

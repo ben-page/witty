@@ -1700,6 +1700,7 @@ dependencies = [
  "jetty-protocol",
  "jetty-ui",
  "png",
+ "tempfile",
  "tracing",
  "tracing-subscriber",
 ]

@@ -225,7 +225,7 @@ fn panel_drag_saves_its_width_once_on_release() {
     assert!(app.panel_drag.is_none());
     assert_eq!(
         app.take_saved(),
-        vec![SettingChange::ActivityPanelWidth(550.0)]
+        vec![SettingChange::ActivityPanelWidth(550.0).edit()]
     );
     // Over: moving changes nothing more.
     app.move_to(pos2(500.0, e.center().y));
@@ -279,7 +279,7 @@ fn drags_end_when(open: fn(&mut ClientApp), close: fn(&mut ClientApp)) {
     assert!(app.panel_drag.is_none(), "the panel drag goes on");
     assert_eq!(
         app.take_saved(),
-        vec![SettingChange::ActivityPanelWidth(550.0)]
+        vec![SettingChange::ActivityPanelWidth(550.0).edit()]
     );
     close(&mut app);
     let t = thumb_of(&app, term(1));
@@ -428,7 +428,7 @@ fn panel_drag_loses_its_terminal(leave: fn(&mut ClientApp) -> TerminalId) {
     assert!(sent.iter().any(|m| is_mouse_move(m, shown)), "{sent:?}");
     assert_eq!(
         app.take_saved(),
-        vec![SettingChange::ActivityPanelWidth(550.0)]
+        vec![SettingChange::ActivityPanelWidth(550.0).edit()]
     );
     app.release_at(over_2);
     assert_eq!(app.take_saved(), [], "saved twice");
@@ -549,7 +549,7 @@ fn a_lost_release_ends_the_panel_drag_and_saves_once() {
     assert!(app.panel_drag.is_none(), "the panel drag goes on");
     assert_eq!(
         app.take_saved(),
-        vec![SettingChange::ActivityPanelWidth(550.0)]
+        vec![SettingChange::ActivityPanelWidth(550.0).edit()]
     );
     app.release_at(pos2(650.0, e.center().y));
     app.move_to(pos2(500.0, e.center().y));
@@ -580,7 +580,7 @@ fn a_release_in_the_frame_egui_sees_it_saves_once() {
     app.release_at(pos2(650.0, e.center().y));
     assert_eq!(
         app.take_saved(),
-        vec![SettingChange::ActivityPanelWidth(550.0)]
+        vec![SettingChange::ActivityPanelWidth(550.0).edit()]
     );
 }
 
@@ -596,7 +596,7 @@ fn losing_focus_ends_a_panel_drag_and_saves_once() {
     assert!(app.panel_drag.is_none(), "the panel drag goes on");
     assert_eq!(
         app.take_saved(),
-        vec![SettingChange::ActivityPanelWidth(550.0)]
+        vec![SettingChange::ActivityPanelWidth(550.0).edit()]
     );
     app.take_sent();
     let over_2 = app.pane_rects(term(2)).0.center();
@@ -642,7 +642,7 @@ fn a_move_in_the_frame_of_the_release_still_drags_the_panel() {
     app.feed(vec![egui::Event::PointerMoved(end), release_event(end)]);
     assert_eq!(
         app.take_saved(),
-        vec![SettingChange::ActivityPanelWidth(600.0)]
+        vec![SettingChange::ActivityPanelWidth(600.0).edit()]
     );
 }
 
