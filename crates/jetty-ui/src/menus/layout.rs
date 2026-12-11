@@ -9,12 +9,14 @@
 //! command. So every built-in entry a window offers is always present, and
 //! its letter never depends on the window's state.
 
+use std::borrow::Cow;
+
 use jetty_config::{Action, TabPosition, TabStyle};
 use jetty_protocol::TabView;
 
 use super::{
+    closed_label,
     context::{panel_item_label, split_with_profile},
-    session_label,
 };
 use crate::command::{Command, CommandId, Offer, SwitcherEntry, WindowFacts, WorkspaceChoice};
 use crate::menus::tree::{Entry, EntryKind, MenuId, list_key};
@@ -291,12 +293,14 @@ fn move_pane_rows(cx: &WindowFacts<'_>) -> Vec<Entry> {
     }
 }
 
-/// A tab's title for Go to Tab; an untitled tab reads "(untitled)".
-fn tab_label(t: &TabView) -> &str {
+/// A tab's title for Go to Tab, cut to
+/// [`NAME_COLUMNS`](crate::elide::NAME_COLUMNS); an untitled tab reads
+/// "(untitled)".
+fn tab_label(t: &TabView) -> Cow<'_, str> {
     if t.title.is_empty() {
-        "(untitled)"
+        Cow::Borrowed("(untitled)")
     } else {
-        &t.title
+        crate::elide::short_name(&t.title)
     }
 }
 
@@ -351,9 +355,7 @@ fn closed_rows(cx: &WindowFacts<'_>) -> Vec<Entry> {
     cx.closed
         .iter()
         .enumerate()
-        .map(|(i, s)| {
-            Entry::command(session_label(s), Command::ReopenClosed(s.id)).key(list_key(i))
-        })
+        .map(|(i, s)| Entry::command(closed_label(s), Command::ReopenClosed(s.id)).key(list_key(i)))
         .collect()
 }
 

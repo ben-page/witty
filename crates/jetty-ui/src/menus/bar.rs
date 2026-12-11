@@ -245,13 +245,28 @@ fn append(job: &mut LayoutJob, text: &str, format: &TextFormat) {
     }
 }
 
-/// "title — folder" for a Recently Closed entry.
+/// "title — folder" for a closed session; the re-run dialog names it so.
 pub(crate) fn session_label(s: &SessionView) -> String {
-    let title = if s.title.is_empty() {
+    titled_label(s, session_title(s))
+}
+
+/// [`session_label`] with the title cut to
+/// [`NAME_COLUMNS`](crate::elide::NAME_COLUMNS): a Recently Closed entry.
+pub(crate) fn closed_label(s: &SessionView) -> String {
+    titled_label(s, &crate::elide::short_name(session_title(s)))
+}
+
+/// A closed session's title; an untitled one reads "(untitled)".
+fn session_title(s: &SessionView) -> &str {
+    if s.title.is_empty() {
         "(untitled)"
     } else {
         s.title.as_str()
-    };
+    }
+}
+
+/// "`title` — folder", or `title` alone when `s` has no folder.
+fn titled_label(s: &SessionView, title: &str) -> String {
     match &s.cwd {
         Some(cwd) if !cwd.is_empty() => format!("{title} — {cwd}"),
         _ => title.to_owned(),

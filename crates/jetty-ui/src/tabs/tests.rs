@@ -1141,9 +1141,10 @@ fn tab_rows(widths: &[f32], available: f32, style: TabStyle) -> Vec<Vec<usize>> 
     rows.iter().map(|r| order[r.clone()].to_vec()).collect()
 }
 
+/// `title` cut as the tab bar cuts it, every character one point wide.
 fn short_title(title: &str) -> String {
     let mut s = String::new();
-    short_title_into(title, &mut s);
+    short_title_into(title, |_| 1.0, &mut s);
     s
 }
 
@@ -1458,19 +1459,25 @@ fn tab_rows_into_reuses_capacity() {
 fn cache_refreshes_only_on_change() {
     let mut cache = TabBarCache::default();
     let mut t = tabs(&["zsh", "vim"]);
-    assert!(cache.refresh(&t, &[], 1, |s| s.chars().count() as f32));
+    assert!(cache.refresh(&t, &[], 1, |s| s.chars().count() as f32, |_| 1.0));
     let p = cache.titles[0].as_ptr();
-    assert!(!cache.refresh(&t, &[], 1, |_| panic!("measured when unchanged")));
+    assert!(!cache.refresh(
+        &t,
+        &[],
+        1,
+        |_| panic!("measured when unchanged"),
+        |_| panic!("cut when unchanged")
+    ));
     assert_eq!(cache.titles[0].as_ptr(), p);
     t[1].title = jetty_protocol::WireName::cut("nvim");
-    assert!(cache.refresh(&t, &[], 1, |s| s.chars().count() as f32));
+    assert!(cache.refresh(&t, &[], 1, |s| s.chars().count() as f32, |_| 1.0));
     assert_eq!(cache.titles[1], "nvim");
     assert!(
-        cache.refresh(&t, &[], 2, |s| s.chars().count() as f32),
+        cache.refresh(&t, &[], 2, |s| s.chars().count() as f32, |_| 1.0),
         "font change"
     );
     t.pop();
-    assert!(cache.refresh(&t, &[], 2, |s| s.chars().count() as f32));
+    assert!(cache.refresh(&t, &[], 2, |s| s.chars().count() as f32, |_| 1.0));
     assert_eq!(cache.titles.len(), 1);
 }
 
@@ -1484,14 +1491,23 @@ fn cache_remeasures_when_a_branch_label_changes() {
         branch: b.map(str::to_owned),
         tint: None,
     };
-    assert!(cache.refresh(&t, &[deco(None)], 1, measure));
+    assert!(cache.refresh(&t, &[deco(None)], 1, measure, |_| 1.0));
     let bare = cache.widths[0];
-    assert!(cache.refresh(&t, &[deco(Some("main"))], 1, measure));
+    assert!(cache.refresh(&t, &[deco(Some("main"))], 1, measure, |_| 1.0));
     assert_eq!(cache.widths[0], bare + PAD / 2.0 + 4.0, "label measured");
-    assert!(!cache.refresh(&t, &[deco(Some("main"))], 1, |_| panic!("unchanged")));
-    assert!(cache.refresh(&t, &[deco(Some("feature"))], 1, measure));
+    assert!(!cache.refresh(
+        &t,
+        &[deco(Some("main"))],
+        1,
+        |_| panic!("unchanged"),
+        |_| panic!("unchanged")
+    ));
+    assert!(cache.refresh(&t, &[deco(Some("feature"))], 1, measure, |_| 1.0));
     assert_eq!(cache.widths[0], bare + PAD / 2.0 + 7.0);
-    assert!(cache.refresh(&t, &[], 1, measure), "decoration gone");
+    assert!(
+        cache.refresh(&t, &[], 1, measure, |_| 1.0),
+        "decoration gone"
+    );
     assert_eq!(cache.widths[0], bare);
 }
 
@@ -1525,10 +1541,71 @@ fn scroll_style_is_single_row() {
 fn long_titles_are_cut_and_empty_ones_named() {
     assert_eq!(short_title(""), "Terminal");
     assert_eq!(short_title("zsh"), "zsh");
-    let long = "é".repeat(40);
+    let long = "é".repeat(500);
     let cut = short_title(&long);
-    assert_eq!(cut.chars().count(), MAX_TITLE + 1);
-    assert!(cut.ends_with('…'));
+    // One point a character: the cut keeps TITLE_MAX_W - 1, then "…".
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // test: a small whole number
+    let kept = TITLE_MAX_W as usize - 1;
+    assert_eq!(cut, format!("{}…", "é".repeat(kept)));
+}
+
+/// A bar in the chrome's style (its `Button` size is the one
+/// [`TITLE_MAX_W`] is set for), wide enough for any one tab, in Scroll style.
+fn chrome_bar() -> Bar {
+    let mut bar = Bar::new(TabStyle::Scroll, &[]);
+    chrome::apply_style(&bar.ctx, &bar.colors);
+    bar.window = vec2(1600.0, 400.0);
+    bar
+}
+
+/// A [`chrome_bar`] after `tabs` drew for two frames.
+fn wide_bar(tabs: &[TabView]) -> Bar {
+    let mut bar = chrome_bar();
+    bar.step(tabs, Vec::new());
+    bar.step(tabs, Vec::new());
+    bar
+}
+
+#[test]
+fn a_32_letter_latin_title_is_not_cut() {
+    let typical = "cargo test --workspace --all-tgt";
+    assert_eq!(typical.chars().count(), 32);
+    for title in [
+        "W".repeat(32),
+        "M".repeat(32),
+        "m".repeat(32),
+        typical.to_owned(),
+    ] {
+        let bar = wide_bar(&tabs(&[&title]));
+        assert_eq!(bar.cache.titles[0], title);
+        assert!(bar.text_rect(&title).is_some(), "{title} drawn whole");
+    }
+    // A longer one still shows the 32 letters a count-based cut showed.
+    let bar = wide_bar(&tabs(&[&"W".repeat(40)]));
+    assert_eq!(bar.cache.titles[0], format!("{}…", "W".repeat(32)));
+}
+
+#[test]
+fn the_cut_is_the_same_on_two_frames() {
+    let long = format!("{}{}", "build ".repeat(20), "中文".repeat(20));
+    let t = tabs(&[&long]);
+    let mut bar = chrome_bar();
+    bar.step(&t, Vec::new());
+    let first = bar.cache.titles[0].clone();
+    assert!(first.ends_with('…') && first.len() < long.len(), "{first}");
+    assert!(bar.text_rect(&first).is_some());
+    bar.step(&t, Vec::new());
+    assert_eq!(bar.cache.titles[0], first);
+    assert!(bar.text_rect(&first).is_some());
+    // The second frame cut nothing: the cache is current for the bar's font.
+    let font_key = bar.cache.font_key;
+    assert!(!bar.cache.refresh(
+        &t,
+        &[],
+        font_key,
+        |_| panic!("measured again"),
+        |_| panic!("cut again")
+    ));
 }
 
 #[test]

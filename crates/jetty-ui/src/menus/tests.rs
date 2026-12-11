@@ -1038,6 +1038,24 @@ fn tab_keyboard_entries_follow_the_active_tab_and_show_shortcuts() {
 }
 
 #[test]
+fn go_to_tab_and_recently_closed_cut_long_titles() {
+    let long = "t".repeat(60);
+    let cut = format!("{}…", "t".repeat(47));
+    let mut f = fixture();
+    f.tabs[1] = tab(2, &long);
+    f.closed[0] = closed_session(7, &long, Some("/tmp"));
+    let sub = tab_sub(&full(&f), "Go to Tab");
+    assert_eq!(sub[1].label, cut);
+    // The folder is not a name: only the title is cut.
+    assert_eq!(closed_label(&f.closed[0]), format!("{cut} — /tmp"));
+    assert_eq!(
+        session_label(&f.closed[0]),
+        format!("{long} — /tmp"),
+        "the dialog's"
+    );
+}
+
+#[test]
 fn go_to_tab_lists_the_tabs_with_list_keys_and_stays_when_empty() {
     let f = fixture();
     let sub = tab_sub(&full(&f), "Go to Tab");

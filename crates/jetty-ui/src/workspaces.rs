@@ -17,6 +17,7 @@ use jetty_protocol::{
 
 use crate::chrome::ChromeColors;
 use crate::command::{Command, SwitcherEntry, WindowFacts, WorkspaceChoice};
+use crate::elide::short_name;
 use crate::palette::{PaletteEntry, PaletteSource, PaletteTarget};
 
 /// Shown when window mode is "one workspace per window" and the chosen
@@ -43,13 +44,16 @@ pub fn switcher_entries(
         .collect()
 }
 
-/// An entry's text: its name, marked when another window shows it.
+/// An entry's text: its name cut to
+/// [`NAME_COLUMNS`](crate::elide::NAME_COLUMNS), marked when another window
+/// shows it.
 #[must_use]
 pub fn entry_label(e: &SwitcherEntry) -> Cow<'_, str> {
+    let name = short_name(&e.name);
     if e.elsewhere {
-        Cow::Owned(format!("{} (in another window)", e.name))
+        Cow::Owned(format!("{name} (in another window)"))
     } else {
-        Cow::Borrowed(&e.name)
+        name
     }
 }
 
@@ -176,6 +180,10 @@ pub fn workspace_switcher(
         .iter()
         .find(|e| e.here)
         .map_or(name, |e| e.name.as_str());
+    // The button's text is a fresh String every frame either way (egui
+    // copies a `&str`); a name that fits is copied once, a cut one built
+    // once, and the cut scans no further than its 49th column.
+    let current = short_name(current).into_owned();
     let popup = crate::chrome::menu_styles(ui.ctx(), colors).popup;
     ui.scope(|ui| {
         crate::chrome::switcher_style_to(ui.style_mut(), colors);
@@ -210,22 +218,23 @@ pub fn workspace_switcher(
 /// this window's, then "Move Tab to Workspace: *name*" for each of them when
 /// there is an active tab, and "Move Pane to Workspace: *name*" when the
 /// focused pane can move. (New Workspace and Rename Workspace are built-in
-/// rows.)
+/// rows.) A name is cut to [`NAME_COLUMNS`](crate::elide::NAME_COLUMNS);
+/// a cut one is in the row's keywords whole, so a search still finds it.
 pub struct WorkspaceSource;
 
 impl PaletteSource for WorkspaceSource {
     fn entries(&self, facts: &WindowFacts<'_>, out: &mut Vec<PaletteEntry>) {
         let others = || facts.workspaces.iter().filter(|e| !e.here);
         out.extend(others().map(|e| PaletteEntry {
-            label: format!("Switch to Workspace: {}", e.name),
-            keywords: "workspace".to_owned(),
+            label: format!("Switch to Workspace: {}", short_name(&e.name)),
+            keywords: keywords("workspace", &e.name),
             shortcut: None,
             target: PaletteTarget::Command(Command::OpenWorkspace(e.id)),
         }));
         if let Some(active) = facts.active_tab {
             out.extend(others().map(|e| PaletteEntry {
-                label: format!("Move Tab to Workspace: {}", e.name),
-                keywords: "workspace".to_owned(),
+                label: format!("Move Tab to Workspace: {}", short_name(&e.name)),
+                keywords: keywords("workspace", &e.name),
                 shortcut: None,
                 target: PaletteTarget::Command(Command::MoveTabToWorkspace(
                     active,
@@ -235,8 +244,8 @@ impl PaletteSource for WorkspaceSource {
         }
         if let Some(pane) = facts.movable_pane() {
             out.extend(others().map(|e| PaletteEntry {
-                label: format!("Move Pane to Workspace: {}", e.name),
-                keywords: "workspace terminal".to_owned(),
+                label: format!("Move Pane to Workspace: {}", short_name(&e.name)),
+                keywords: keywords("workspace terminal", &e.name),
                 shortcut: None,
                 target: PaletteTarget::Command(Command::MovePaneToWorkspace(
                     pane,
@@ -244,6 +253,14 @@ impl PaletteSource for WorkspaceSource {
                 )),
             }));
         }
+    }
+}
+
+/// A palette row's `words`, then `name` when its label shows it cut.
+fn keywords(words: &str, name: &str) -> String {
+    match short_name(name) {
+        Cow::Borrowed(_) => words.to_owned(),
+        Cow::Owned(_) => format!("{words} {name}"),
     }
 }
 
@@ -305,6 +322,31 @@ mod tests {
         assert_eq!(none.iter().filter(|e| e.elsewhere).count(), 2);
         assert_eq!(entry_label(&three()[1]), "notes (in another window)");
         assert_eq!(entry_label(&three()[2]), "scratch");
+    }
+
+    #[test]
+    fn a_long_name_is_cut_in_lists_and_palette_rows_but_still_found() {
+        let long = format!("{}tail", "w".repeat(60));
+        let cut = format!("{}…", "w".repeat(47));
+        let entries = vec![entry(1, "jetty", true, false), entry(2, &long, false, true)];
+        assert_eq!(
+            entry_label(&entries[1]),
+            format!("{cut} (in another window)")
+        );
+        let b = default_bindings();
+        let cx = WindowFacts {
+            bindings: &b,
+            workspaces: &entries,
+            workspace: Some(id(1)),
+            has_workspace: true,
+            ..WindowFacts::empty()
+        };
+        let mut out = Vec::new();
+        WorkspaceSource.entries(&cx, &mut out);
+        assert_eq!(out[0].label, format!("Switch to Workspace: {cut}"));
+        let mut p = crate::palette::Palette::new(out);
+        p.set_query("tail");
+        assert!(p.chosen().is_some(), "the whole name is searched");
     }
 
     #[test]

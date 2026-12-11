@@ -9,6 +9,7 @@ use jetty_protocol::{
 
 use super::model::{Place, Row, SCRATCH_TITLE, ordered_workspaces, terminal_title};
 use crate::app::WindowTarget;
+use crate::elide::short_name;
 
 /// One thing a row can do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -365,6 +366,7 @@ fn attention(term: TerminalId, attention: AttentionView) -> Vec<Outcome> {
 
 /// The list the "Quit and End Everything" confirmation shows: every
 /// terminal of every workspace, shown and detached, grouped by workspace.
+/// Names and titles are cut to [`NAME_COLUMNS`](crate::elide::NAME_COLUMNS).
 #[must_use]
 pub fn quit_all_text(view: &OverviewView) -> String {
     let mut out =
@@ -377,7 +379,7 @@ pub fn quit_all_text(view: &OverviewView) -> String {
             .flat_map(|tab| {
                 tab.terminals
                     .iter()
-                    .map(|t| line(t, &terminal_title(t, &tab.title)))
+                    .map(|t| line(t, &short_name(&terminal_title(t, &tab.title))))
             })
             .chain(ws.scratch_terminal.iter().map(|t| line(t, SCRATCH_TITLE)))
             .collect();
@@ -386,7 +388,7 @@ pub fn quit_all_text(view: &OverviewView) -> String {
         }
         any = true;
         out.push('\n');
-        out.push_str(&ws.name);
+        out.push_str(&short_name(&ws.name));
         if ws.window.is_none() {
             out.push_str(" (detached)");
         }

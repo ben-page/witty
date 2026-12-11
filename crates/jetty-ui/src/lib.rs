@@ -37,6 +37,7 @@ pub mod conn;
 pub mod consent;
 pub mod context;
 mod device_loss;
+mod elide;
 pub mod end_workspace;
 pub mod focus_report;
 mod gpu;

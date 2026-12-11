@@ -49,8 +49,12 @@ const TINT_W: f32 = TINT_D + 6.0;
 const MARK_W: f32 = 14.0;
 /// Radius of a status marker's circle (a small one is smaller).
 const MARK_R: f32 = 4.0;
-/// Titles longer than this many characters are cut with an ellipsis.
-const MAX_TITLE: usize = 32;
+/// The widest a tab's title is drawn, in points, "…" included: wider
+/// titles are cut ([`short_title_into`]). Set so no Latin title shows fewer
+/// than the 32 letters a count-based cut showed: 32 of Inter Medium's widest
+/// Latin letter at the `Button` size (13.5 pt), "W" at 13.54 pt, is 433.3,
+/// and "…" (12.29) after them makes 445.6, rounded up.
+const TITLE_MAX_W: f32 = 448.0;
 
 /// The drag-and-drop payload of a dragged tab. It names the tab, not its
 /// index: the tab list can change before the release (see [`drop_command`]).
@@ -95,14 +99,16 @@ impl TabBarCache {
     /// Brings the titles and widths up to date with `tabs` and their branch
     /// labels in `decos` (one per tab; a missing one has no label).
     /// `font_key` is a hash of what a measurement depends on besides the
-    /// text; `measure` gives a text's width and runs only when something
-    /// changed. Returns whether anything was recomputed.
+    /// text; `measure` gives a text's width and `glyph` a character's (the
+    /// title is cut by it), and both run only when something changed.
+    /// Returns whether anything was recomputed.
     pub fn refresh(
         &mut self,
         tabs: &[TabView],
         decos: &[TabDeco],
         font_key: u64,
         mut measure: impl FnMut(&str) -> f32,
+        glyph: impl Fn(char) -> f32,
     ) -> bool {
         let same = self.font_key == font_key
             && self.key.len() == tabs.len()
@@ -125,7 +131,7 @@ impl TabBarCache {
         self.titles.resize_with(tabs.len(), String::new);
         self.widths.clear();
         for (i, (slot, t)) in self.titles.iter_mut().zip(tabs).enumerate() {
-            short_title_into(&t.title, slot);
+            short_title_into(&t.title, &glyph, slot);
             let label = branch_of(decos, i).map_or(0.0, |b| PAD / 2.0 + measure(b));
             self.widths.push(tab_width(measure(slot) + label));
         }
@@ -143,9 +149,13 @@ impl TabBarCache {
     fn prepare(&mut self, ui: &Ui, model: &TabBarModel<'_>) -> (Bounds, bool) {
         let measure = measure_font(ui.style());
         let font_key = font_hash(&measure, ui.ctx().pixels_per_point());
-        self.refresh(model.tabs, model.decos, font_key, |t| {
-            text_width(ui, t, &measure)
-        });
+        self.refresh(
+            model.tabs,
+            model.decos,
+            font_key,
+            |t| text_width(ui, t, &measure),
+            |c| char_width(ui, c, &measure),
+        );
         let full = ui.available_width().max(1.0);
         let wrap = model.style != TabStyle::Scroll;
         let (width, last_width) = if wrap {
@@ -899,21 +909,28 @@ fn text_width(ui: &Ui, text: &str, font: &FontId) -> f32 {
         .x
 }
 
-/// The title cut to [`MAX_TITLE`] characters; an empty title shows as "Terminal".
+/// The width of `c` in `font`. A character no font has is measured as
+/// drawn (egui draws a box for it; its glyph width reads 0): only then is a
+/// text laid out, and only when the titles change.
+fn char_width(ui: &Ui, c: char, font: &FontId) -> f32 {
+    let w = ui.ctx().fonts_mut(|f| f.glyph_width(font, c));
+    if w > 0.0 || crate::elide::zero_width(c) {
+        w
+    } else {
+        text_width(ui, c.encode_utf8(&mut [0; 4]), font)
+    }
+}
+
+/// The title cut to [`TITLE_MAX_W`] points, each character `glyph` wide
+/// ([`crate::elide::elide_into`]); an empty title shows as "Terminal".
 /// Written into `out`, which keeps its capacity.
-fn short_title_into(title: &str, out: &mut String) {
+fn short_title_into(title: &str, glyph: impl Fn(char) -> f32, out: &mut String) {
     out.clear();
     if title.is_empty() {
         out.push_str("Terminal");
         return;
     }
-    match title.char_indices().nth(MAX_TITLE) {
-        Some((cut, _)) => {
-            out.push_str(&title[..cut]);
-            out.push('…');
-        }
-        None => out.push_str(title),
-    }
+    crate::elide::elide_into(title, TITLE_MAX_W, glyph, out);
 }
 
 /// Splits tabs of the given widths into rows for a bar `available` wide

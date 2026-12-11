@@ -9,6 +9,7 @@ use jetty_protocol::{
 };
 
 use crate::command::{Command, WindowFacts};
+use crate::elide::short_name;
 use crate::palette::{PaletteEntry, PaletteSource, PaletteTarget};
 use crate::shortcuts::profile_chord_label;
 
@@ -212,8 +213,9 @@ pub fn profile_labels(profiles: &[Profile], bindings: &[(Chord, usize)]) -> Vec<
 
 /// Command palette entries "New Tab: <name>", one per configured profile,
 /// with the profile's shortcut, then (while a pane has focus) "Split with
-/// Profile: <name>", splitting it right. Registered by the composition root
-/// after the built-in actions.
+/// Profile: <name>", splitting it right; a name is cut to
+/// [`NAME_COLUMNS`](crate::elide::NAME_COLUMNS) (the keywords keep it
+/// whole). Registered by the composition root after the built-in actions.
 pub struct ProfileSource;
 
 impl PaletteSource for ProfileSource {
@@ -226,7 +228,7 @@ impl PaletteSource for ProfileSource {
                 .iter()
                 .enumerate()
                 .map(|(i, p)| PaletteEntry {
-                    label: format!("New Tab: {}", p.name),
+                    label: format!("New Tab: {}", short_name(&p.name)),
                     keywords: format!("profile {}", p.name),
                     shortcut: profile_chord_label(&bindings, i),
                     target: PaletteTarget::Command(Command::NewTabWith(i)),
@@ -239,7 +241,7 @@ impl PaletteSource for ProfileSource {
                     .iter()
                     .enumerate()
                     .map(|(i, p)| PaletteEntry {
-                        label: format!("Split with Profile: {}", p.name),
+                        label: format!("Split with Profile: {}", short_name(&p.name)),
                         keywords: format!("split pane profile {}", p.name),
                         shortcut: None,
                         target: PaletteTarget::Command(Command::SplitWith(t, SplitDir::Right, i)),

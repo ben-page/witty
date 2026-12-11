@@ -1288,6 +1288,26 @@ fn quit_all_text_lists_every_terminal_by_workspace() {
     assert!(quit_all_text(&OverviewView::default()).contains("There are no terminals."));
 }
 
+#[test]
+fn quit_all_text_cuts_long_names() {
+    let long = "n".repeat(60);
+    let cut = format!("{}…", "n".repeat(47));
+    let mut busy = term(1, &long, StatusView::Working);
+    busy.busy = true;
+    let v = view(vec![ws(
+        1,
+        &long,
+        Some(1),
+        None,
+        vec![tab(10, "t", vec![busy])],
+    )]);
+    let text = quit_all_text(&v);
+    assert!(
+        text.contains(&format!("\n{cut}\n  {cut} (running)\n")),
+        "{text}"
+    );
+}
+
 /// The ids of the terminal rows, in order.
 fn ids(rows: &[Row]) -> Vec<u64> {
     rows.iter()
