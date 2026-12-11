@@ -1,5 +1,6 @@
 //! Properties of an engine that need no second engine, checked on random and adversarial streams: no panic, the
-//! snapshot's size follows every resize, the cursor is inside the grid, history never exceeds the scrollback, and a
+//! snapshot's size follows every resize, the cursor is inside the grid, history never exceeds the engine's limit for
+//! the scrollback ([`EngineUnderTest::history_limit`]), and a
 //! stream split at any point leaves the same screen and output as the stream fed whole. A property takes the engine as
 //! an argument, so a faulty test engine can show each one failing. A finding is shrunk to a small stream.
 //!
@@ -29,7 +30,7 @@ pub enum Property {
     Size,
     /// The cursor was outside the grid.
     Cursor,
-    /// The history was longer than the scrollback.
+    /// The history was longer than the engine's limit for the scrollback.
     History,
     /// Splitting the stream changed the screen or the output.
     Chunking,
@@ -128,8 +129,13 @@ fn violation(property: Property, detail: String) -> Violation {
     Violation { property, detail }
 }
 
-/// The size, cursor and history properties of one snapshot of a `cols` by `rows` grid.
-fn check_snapshot(snap: &Snap, (cols, rows): (usize, usize)) -> Result<(), Violation> {
+/// The size, cursor and history properties of one snapshot of a `cols` by `rows` grid whose history may hold up to
+/// `history_limit` lines.
+fn check_snapshot(
+    snap: &Snap,
+    (cols, rows): (usize, usize),
+    history_limit: usize,
+) -> Result<(), Violation> {
     if snap.lines.len() != snap.history + rows {
         return Err(violation(
             Property::Size,
@@ -153,25 +159,29 @@ fn check_snapshot(snap: &Snap, (cols, rows): (usize, usize)) -> Result<(), Viola
             format!("cursor ({row}, {col}) outside {cols}x{rows}"),
         ));
     }
-    if snap.history > SCROLLBACK {
+    if snap.history > history_limit {
         return Err(violation(
             Property::History,
-            format!("history {} over the scrollback {SCROLLBACK}", snap.history),
+            format!(
+                "history {} over the limit {history_limit} for the scrollback {SCROLLBACK}",
+                snap.history
+            ),
         ));
     }
     Ok(())
 }
 
 /// Feeds the stream and checks the snapshot after every step: no panic, the size follows each resize, the cursor is
-/// inside the grid, and the history stays within the scrollback.
+/// inside the grid, and the history stays within the engine's limit for the scrollback.
 ///
 /// # Errors
 /// The first [`Violation`].
 pub fn check_stream(engine: &dyn EngineUnderTest, case: &Case) -> Result<(), Violation> {
+    let limit = engine.history_limit(SCROLLBACK);
     guarded(|| {
         let mut term = engine.build(&spec_case(case));
         let mut size = (case.cols, case.rows);
-        check_snapshot(&term.snap(), size)?;
+        check_snapshot(&term.snap(), size, limit)?;
         for step in &case.steps {
             match step {
                 Step::Bytes(bytes) => term.feed(bytes),
@@ -180,7 +190,7 @@ pub fn check_stream(engine: &dyn EngineUnderTest, case: &Case) -> Result<(), Vio
                     term.resize(*cols, *rows);
                 }
             }
-            check_snapshot(&term.snap(), size)?;
+            check_snapshot(&term.snap(), size, limit)?;
             term.take_output();
         }
         Ok(())

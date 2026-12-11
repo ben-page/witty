@@ -10,7 +10,7 @@ use super::Terminal;
 use crate::config::{Config, Size};
 use crate::event::Discard;
 use crate::grid::{ScreenKind, testing};
-use crate::state_vt::observe::assert_terminal_round_trips;
+use crate::state_vt::observe::assert_terminal_round_trips_to_cap;
 
 const SEEDS: u64 = 32;
 /// Seed `n` of the run: the base plus its number.
@@ -35,7 +35,8 @@ fn random_feeds_round_trip_through_the_state_writer() {
     for n in 1..=SEEDS {
         run(SEED_BASE + n, |terminal, index| {
             if (index + 1) % ROUND_TRIP_EVERY == 0 {
-                assert_terminal_round_trips(terminal, b"(the seed's steps)");
+                // A history a reflow left over its cap round trips as its newest cap rows (D10).
+                assert_terminal_round_trips_to_cap(terminal, b"(the seed's steps)");
             }
         });
     }

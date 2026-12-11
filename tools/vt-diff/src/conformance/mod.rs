@@ -26,6 +26,12 @@ pub trait EngineUnderTest {
 
     /// An engine of the case's size, with the settings the case asks for.
     fn build(&self, case: &SpecCase) -> Box<dyn Engine>;
+
+    /// The most history lines the engine may hold under a scrollback of `scrollback`: the scrollback itself, unless
+    /// the engine documents more.
+    fn history_limit(&self, scrollback: usize) -> usize {
+        scrollback
+    }
 }
 
 /// What running one case on one engine came to.

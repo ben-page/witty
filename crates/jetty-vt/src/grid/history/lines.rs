@@ -38,6 +38,16 @@ pub(super) struct LineIndex {
 }
 
 impl LineIndex {
+    /// The bytes one held line costs: its first row's sequence number.
+    #[cfg(test)]
+    pub(super) const BYTES_PER_LINE: usize = size_of::<u64>();
+
+    /// The lines the index has room for.
+    #[cfg(test)]
+    pub(super) fn slots(&self) -> usize {
+        self.firsts.capacity()
+    }
+
     pub(super) fn live(&self) -> LineOffset {
         self.live
     }
@@ -130,6 +140,11 @@ impl LineIndex {
         }
         self.live = live;
         self.changed();
+    }
+
+    /// Gives back room past `lines` held lines, or past the lines held if more.
+    pub(super) fn shrink_to(&mut self, lines: usize) {
+        self.firsts.shrink_to(lines);
     }
 
     /// The line holding row `index` of `held` rows, by a binary search of the held lines.

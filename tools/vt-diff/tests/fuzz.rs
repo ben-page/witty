@@ -58,6 +58,11 @@ impl EngineUnderTest for Faulty {
         Ok(())
     }
 
+    /// jetty-vt's, which the faulty engine wraps: only `KeepsTooMuchHistory` keeps more.
+    fn history_limit(&self, scrollback: usize) -> usize {
+        JettyVtUnderTest.history_limit(scrollback)
+    }
+
     fn build(&self, case: &SpecCase) -> Box<dyn Engine> {
         let inner = match self.0 {
             Fault::KeepsTooMuchHistory => JettyVt::new(case.cols, case.rows, 10_000),

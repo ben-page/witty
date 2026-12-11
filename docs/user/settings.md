@@ -69,7 +69,9 @@ Settings are in tables. Top-level keys come first in the file, before any `[tabl
 | `new_terminal` | `"tab"` | `tab` or `window`; where New Tab opens a terminal ([workspaces](workspaces.md#settings)) |
 
 Scrollback keeps what scrolls off the top of the screen. Text scrolled inside a region smaller than the screen
-(a program that pins a status row, such as a status line under a pager) is not kept in scrollback.
+(a program that pins a status row, such as a status line under a pager) is not kept in scrollback. Narrowing a
+terminal rewraps its scrollback into more rows; it keeps them, up to four times `scrollback_lines`, so widening back
+restores the text, except what new output pushed out while the terminal was narrow.
 
 ## `[workspaces]`
 

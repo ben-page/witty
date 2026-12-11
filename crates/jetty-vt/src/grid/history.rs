@@ -21,7 +21,8 @@ pub(in crate::grid) enum HistoryHit {
     Later,
 }
 
-/// Scrollback: a bounded queue of rows, the oldest evicted first.
+/// Scrollback: a bounded queue of rows, the oldest evicted first. A push into a history at or over its cap evicts one
+/// row; only a reflow leaves it over the cap ([`History::REFLOW_CAP_MULTIPLE`]).
 ///
 /// History also numbers the logical lines of its grid: every held row has a start (a line number and the offset in
 /// that line), its offset kept on the row so that finding it does not walk the line, and the start of live row 0 is kept so
@@ -37,6 +38,11 @@ pub struct History {
 }
 
 impl History {
+    /// A reflow keeps the rows it produced up to this many times the cap; pushes then evict one row for each they add,
+    /// so the excess neither grows nor is trimmed (decision D10 of `docs/superpowers/plans/2026-12-10-review-19-perf.md`,
+    /// where the bytes per held row that bound it are measured).
+    pub const REFLOW_CAP_MULTIPLE: usize = 4;
+
     pub(crate) fn new(cap: usize) -> Self {
         Self {
             rows: VecDeque::new(),
@@ -57,7 +63,8 @@ impl History {
         self.rows.is_empty()
     }
 
-    /// The most rows kept.
+    /// The most rows pushes keep. A reflow may leave more, up to
+    /// [`REFLOW_CAP_MULTIPLE`](Self::REFLOW_CAP_MULTIPLE) times as many, which pushes then hold at that count.
     #[must_use]
     pub fn cap(&self) -> usize {
         self.cap
@@ -91,6 +98,8 @@ impl History {
         evicted
     }
 
+    /// Evicts the oldest row when the history is at or over its cap, so that a push into a history a reflow left
+    /// over the cap keeps it at its count.
     fn evict_if_full(&mut self) -> Option<Row> {
         if self.rows.len() < self.cap {
             return None;
@@ -216,8 +225,11 @@ impl History {
         (first, self.rows.drain(..).collect())
     }
 
-    /// Replaces the held rows with `rows`, which start at `starts`, keeping the newest `cap`; live row 0 starts at
-    /// `live`. Used after a reflow.
+    /// Replaces the held rows with `rows`, which start at `starts`, keeping the newest
+    /// [`REFLOW_CAP_MULTIPLE`](Self::REFLOW_CAP_MULTIPLE) caps; live row 0 starts at `live`. Used after a reflow. The
+    /// rows over the cap stay until pushes evict them, one for each row pushed. The ring and the line index give back
+    /// the room a reflow over the cap took once fewer rows need it: they keep room for the larger of the cap and the
+    /// rows held.
     pub(in crate::grid) fn rebuild(
         &mut self,
         rows: Vec<Row>,
@@ -225,7 +237,8 @@ impl History {
         live: LineOffset,
     ) {
         debug_assert_eq!(rows.len(), starts.len(), "every row needs a start");
-        let dropped = rows.len().saturating_sub(self.cap);
+        let kept = self.cap.saturating_mul(Self::REFLOW_CAP_MULTIPLE);
+        let dropped = rows.len().saturating_sub(kept);
         self.rows.clear();
         let starts = starts.get(dropped..).unwrap_or_default();
         self.rows.reserve_exact(rows.len() - dropped);
@@ -238,7 +251,10 @@ impl History {
                     row
                 }),
         );
+        let room = self.cap.max(self.rows.len());
+        self.rows.shrink_to(room);
         self.lines.rebuild(starts, live);
+        self.lines.shrink_to(room);
     }
 }
 
@@ -296,6 +312,21 @@ impl Grid {
 
 #[cfg(test)]
 impl History {
+    /// The bytes a held row costs beyond its cells: its slot in the ring, and one line-index entry when it is a line
+    /// alone.
+    pub(in crate::grid) const HEADER_BYTES_PER_ROW: usize =
+        size_of::<Row>() + LineIndex::BYTES_PER_LINE;
+
+    /// The slots the ring has room for.
+    pub(in crate::grid) fn slots(&self) -> usize {
+        self.rows.capacity()
+    }
+
+    /// The bytes the ring and the line index hold, beyond the rows' cells.
+    pub(in crate::grid) fn header_bytes(&self) -> usize {
+        self.rows.capacity() * size_of::<Row>() + self.lines.slots() * LineIndex::BYTES_PER_LINE
+    }
+
     /// Where the row `index` places after the oldest starts, summed over the rows before it in its line, as
     /// [`row_start`](Self::row_start) found it before starts were kept: the oracle the kept starts are checked against
     /// ([`check_invariants`](super::testing::check_invariants)). Only the oldest line can have lost its first rows, so

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use crate::config::Size;
 use crate::grid::{
-    Cell, CellKind, ColumnResize, Grid, GridCursor, MarkKinds, Point, Row, StyleId, Styles,
+    Cell, CellKind, ColumnResize, Grid, GridCursor, History, MarkKinds, Point, Row, StyleId, Styles,
 };
 
 /// Builds one row of `cols` cells from `text`: `中` is a wide cell and its spacer, a final `>` writes a leading
@@ -93,8 +93,8 @@ pub(crate) fn check_invariants(grid: &Grid) {
 pub(crate) fn check_invariants_of(grid: &Grid, name: &str) {
     let history = grid.history();
     assert!(
-        history.len() <= history.cap(),
-        "{name}: history holds more than its cap"
+        history.len() <= history.cap().saturating_mul(History::REFLOW_CAP_MULTIPLE),
+        "{name}: history holds more than a reflow may keep"
     );
     assert_eq!(
         history.row_start(history.len()),

@@ -145,13 +145,20 @@ fn find_names_the_row_holding_an_offset() {
 }
 
 #[test]
-fn rebuild_keeps_the_newest_cap_rows() {
-    let mut history = History::new(2);
-    let rows = vec![row(2, "ab+"), row(2, "cd+"), row(2, "e")];
-    history.rebuild(rows, &[at(4, 0), at(4, 2), at(4, 4)], at(5, 0));
-    assert_eq!(texts(&history), ["cd", "e"]);
+fn rebuild_keeps_the_newest_four_caps_of_rows() {
+    let mut history = History::new(1);
+    let rows = vec![
+        row(2, "ab+"),
+        row(2, "cd+"),
+        row(2, "ef+"),
+        row(2, "gh+"),
+        row(2, "i"),
+    ];
+    let starts = [at(4, 0), at(4, 2), at(4, 4), at(4, 6), at(4, 8)];
+    history.rebuild(rows, &starts, at(5, 0));
+    assert_eq!(texts(&history), ["cd", "ef", "gh", "i"]);
     assert_eq!(history.row_start(0), Some(at(4, 2)));
-    assert_eq!(history.row_start(1), Some(at(4, 4)));
+    assert_eq!(history.row_start(3), Some(at(4, 8)));
     assert_eq!(history.live_start(), at(5, 0));
 }
 

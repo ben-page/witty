@@ -251,6 +251,22 @@ pub(crate) fn assert_terminal_round_trips(source: &Terminal, input: &[u8]) -> Te
     target
 }
 
+/// [`assert_terminal_round_trips`], except that a primary history over its cap (only a reflow leaves one: D10) is
+/// compared as its newest cap rows, which is what the target, reading the rows into a history held to its cap, keeps.
+#[track_caller]
+pub(crate) fn assert_terminal_round_trips_to_cap(source: &Terminal, input: &[u8]) {
+    let written = source.state_as_vt();
+    let (_, _, state) = source.observe_parts();
+    let mut target = Terminal::new(state.config.clone());
+    target.feed(&written, Instant::now(), &mut Discard);
+    let history = state.screens.get(ScreenKind::Primary).grid.history();
+    let mut want = observe(source);
+    want.primary
+        .history
+        .drain(..history.len().saturating_sub(history.cap()));
+    assert_observed_the_same(&want, &observe(&target), input, &written);
+}
+
 /// Asserts that `source`, which `input` describes, and `target`, fed `written`, observe the same. A failure names the
 /// first field that differs and shows both byte strings escaped.
 #[track_caller]
@@ -260,10 +276,16 @@ pub(crate) fn assert_observe_the_same(
     input: &[u8],
     written: &[u8],
 ) {
-    let (want, got) = (observe(source), observe(target));
+    assert_observed_the_same(&observe(source), &observe(target), input, written);
+}
+
+/// Asserts that `want`, observed of a source `input` describes, and `got`, observed of a target fed `written`, are
+/// the same, as [`assert_observe_the_same`] does.
+#[track_caller]
+fn assert_observed_the_same(want: &Observed, got: &Observed, input: &[u8], written: &[u8]) {
     let input = input.escape_ascii();
     let written = written.escape_ascii();
-    if let Some(difference) = first_difference(&want, &got) {
+    if let Some(difference) = first_difference(want, got) {
         panic!("the round trip differs at {difference}\n input:   {input}\n written: {written}");
     }
     assert_eq!(want, got, "input: {input}\nwritten: {written}");

@@ -197,6 +197,11 @@ impl EngineUnderTest for JettyVtUnderTest {
     fn build(&self, case: &SpecCase) -> Box<dyn Engine> {
         Box::new(JettyVt::for_case(case))
     }
+
+    /// A reflow keeps the rows it produced, up to `History::REFLOW_CAP_MULTIPLE` times the scrollback.
+    fn history_limit(&self, scrollback: usize) -> usize {
+        scrollback.saturating_mul(jetty_vt::History::REFLOW_CAP_MULTIPLE)
+    }
 }
 
 #[cfg(test)]
