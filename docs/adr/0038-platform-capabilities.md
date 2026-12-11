@@ -33,15 +33,16 @@ functions. The capabilities now live in `src/unix/`, one file each, and the root
 
 ### The gate checks a Windows build, narrowly
 - `scripts/check.sh` runs `cargo check --locked --target x86_64-pc-windows-gnu` for `jetty-platform` and the pure
-  crates that build there: `jetty-core`, `jetty-protocol`, `jetty-vt`, `jetty-term` and `jetty-dbus`.
-  `rust-toolchain.toml` lists the target.
+  crates that build there: `jetty-core`, `jetty-protocol`, `jetty-vt`, `jetty-term` and `jetty-dbus`, with
+  `jetty-platform`'s feature `window-session`. `rust-toolchain.toml` lists the target.
 - It proves one thing: no Unix code outside `src/unix/` and the desktop modules, in those crates' libraries with
-  default features. It does not check their tests, features `window-session`, `conformance`, `pty`, `wayland` or
-  `desktop-settings`, or any other crate, and it proves nothing about running on Windows.
+  default features and `window-session`. It does not check their tests, features `conformance`, `pty`, `wayland` or
+  `desktop-settings`, or any other crate; it does not deny warnings, so a Windows-only warning passes; and it proves
+  nothing about running on Windows.
 - On Windows the root holds the portable names only: `PlatformError`, `ActivationToken`, `MAX_ACTIVATION_TOKEN`,
   `launch`, `MonospaceFamilies`, the editor plan (`EditorEnv`, `EditorSetting`, `OpenPlan`, `plan_open`), the key
   tap's types (`KeyTap`, `NoKeyTap`, `KeyAction`, `KeyMods`, `KeyRecord`, `KeypadKey`, `MAX_KEY_RECORDS`) and, with
-  feature `window-session`, `WindowSession`, `Activator`, `window_session` and `raw_window_handle`.
+  feature `window-session` (checked), `WindowSession`, `Activator`, `window_session` and `raw_window_handle`.
 
 ### What a port must supply
 A port (`src/windows/`, `src/macos/`) is a sibling of `src/unix/` that the root re-exports under its own `cfg`. It

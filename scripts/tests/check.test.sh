@@ -84,7 +84,9 @@ t_apps_whose_tree_names_other_crates_pass() {
 
 t_a_windows_build_break_fails_the_gate() {
   sandbox i; out="$(CARGO_FAILS=--target run)"; rc=$?
-  [ $rc -ne 0 ] && grep -q -e '^check --locked --target x86_64-pc-windows-gnu -p jetty-platform' "$D/cargo.log" \
+  line="$(grep -e '^check --locked --target x86_64-pc-windows-gnu ' "$D/cargo.log")"
+  [ $rc -ne 0 ] && grep -q -e '-p jetty-platform ' <<<"$line" && grep -q -e '-p jetty-dbus' <<<"$line" \
+    && grep -q -e '--features jetty-platform/window-session' <<<"$line" \
     && ! grep -q -e '^test' "$D/cargo.log" && ! grep -q -e 'deny' "$D/cargo.log" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
 }

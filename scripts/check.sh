@@ -28,6 +28,6 @@ done < <(apps)
 # A Windows build of `jetty-platform` and the pure crates (ADR-0038): Unix code stays in `jetty-platform`'s `src/unix/`
 # and its desktop modules, so a Unix-only call in a shared file fails here, not at the start of a port.
 cargo check --locked --target x86_64-pc-windows-gnu -p jetty-platform -p jetty-core -p jetty-protocol -p jetty-vt \
-  -p jetty-term -p jetty-dbus
+  -p jetty-term -p jetty-dbus --features jetty-platform/window-session
 cargo test --locked --workspace
 cargo deny --locked check
