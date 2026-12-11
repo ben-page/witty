@@ -328,3 +328,20 @@ fn blank_lines_take_only_the_background() {
         blank(&cells[1..], Color::Default, "scroll underline");
     }
 }
+
+#[test]
+fn state_as_vt_matches_the_engine() {
+    let mut t = term();
+    feed(
+        &mut t,
+        "\x1b]2;build\x07\x1b[1;31mred\x1b[0m plain\r\n\x1b[4mline two\x1b[2;5H",
+    );
+    let written = t.state_as_vt();
+    assert_eq!(written, t.term.state_as_vt());
+    let mut restored = term();
+    feed(
+        &mut restored,
+        std::str::from_utf8(&written).expect("the bytes are UTF-8"),
+    );
+    assert_eq!(screen_text(&restored, 20, 5), screen_text(&t, 20, 5));
+}

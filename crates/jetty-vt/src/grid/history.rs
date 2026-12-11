@@ -282,7 +282,8 @@ impl History {
     /// The held rows, oldest first, as a state round trip compares them.
     pub(crate) fn observe<S>(&self, resolve: &impl Fn(StyleId) -> S) -> Vec<ObservedRow<S>> {
         // `cap` is the config's scrollback, which the round trip compares once. `lines` numbers positions, which
-        // do not outlive the host that held them (decision 5: transient host state).
+        // do not outlive the host that held them, so it is not carried
+        // (`docs/engineering/jetty-vt.md` § The state writer).
         let Self {
             rows,
             cap: _,

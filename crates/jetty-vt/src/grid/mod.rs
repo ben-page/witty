@@ -239,8 +239,8 @@ impl Grid {
 
     /// The grid as a state round trip compares it, its cells' styles resolved by `resolve`.
     pub(crate) fn observe<S>(&self, resolve: &impl Fn(StyleId) -> S) -> ObservedGrid<S> {
-        // `size` is the config's, which the round trip compares once. `damage` is what the host has yet to draw
-        // (decision 5: transient host state).
+        // `size` is the config's, which the round trip compares once. `damage` is what the host has yet to draw:
+        // a new server starts fully damaged, so it is not carried (`docs/engineering/jetty-vt.md` § The state writer).
         let Self {
             rows,
             size: _,

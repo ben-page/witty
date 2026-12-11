@@ -423,6 +423,60 @@ wraps, drops every row's trailing blanks (a soft wrap keeps none, as its row is 
 character cut by either edge. `133;A` and `133;N` start a fresh line before marking; `633;A` does not; `133;L` and
 `133;I` change no row.
 
+## The state writer
+
+`Terminal::state_as_vt` (`state_vt/`) returns bytes that recreate the terminal's state in a fresh terminal built from
+the same `Config`, so a server upgrade hands each terminal over as plain VT (ADR-0037). The bytes do not carry the
+`Config` (size, scrollback, identity, replies, features): the receiver builds the same one. The writer reads the state
+and the parser only when called and writes only sequences the engine already parses; `feed` does no extra work for it.
+`jetty-term` exposes it as `TermState::state_as_vt`, which does not carry OSC 99 chunks still being assembled.
+
+**Output order.**
+
+1. The primary screen's history rows, then its grid rows, as one stream from the top-left cell: text with SGR and
+   OSC 8; CRLF after a row that does not wrap and nothing after one that does, so autowrap recreates the wrap, and a
+   wide character printed in the last column recreates a leading spacer; a tab start as an HT under the default stops;
+   a row's shell marks after its text, a prompt as `OSC 133;P` (`A` starts a fresh line, which would split the row),
+   with an `OSC 7` first when the mark's stamp differs from the last one written.
+2. The primary's saved cursor (`ESC 7`, or `?1048h` when `?1048` is set, which saves the same) and its kitty keyboard
+   stack.
+3. The alternate screen, active or not, because `?47` and `?1049` leave its text, saved cursor and kitty stack behind:
+   entered with `?47h`, its rows, its saved cursor and kitty stack, then left with `?47l` when the primary is active.
+   `?47` only switches: `?1049h` would save over the primary's saved cursor, and `?1047l` and `?1049h` clear the
+   alternate screen.
+4. The active screen's shared state, after all text: tab stops, margins, cursor style, the title stack and titles, the
+   working directory, the modes that change nothing printed, origin mode, the cursor's place and pending wrap (the
+   cell under it printed again), then what that print needs set after it: the character sets, autowrap, IRM and LNM,
+   and the pen.
+5. The unfinished sequence, rebuilt from the parser's state: CSI parameters and intermediates, an OSC buffer, a DCS
+   header, a partial UTF-8 character. The engine discards DCS data, so a header is all a DCS carries.
+
+Tab stops round trip by behaviour (the stop at each column, and whether the defaults continue past the width), not by
+their representation.
+
+**Not carried, deliberately.**
+
+- `last_printed`, what `REP` repeats: recreating it means printing a character, which changes a cell.
+- The inactive screen's cursor, margins, tab stops and character sets: a switch overwrites them with the active
+  screen's, so nothing observes them.
+- Host state a new server starts fresh: the viewport (at the bottom), damage (full), what the host last saw (`Seen`),
+  a synchronized update's deadline (mode `?2026` itself is carried), the interning tables' bookkeeping (styles and
+  links are carried resolved), and history's absolute line numbers (they name positions for the current host only;
+  the wraps that make the lines are carried).
+- A tab start in the last column: no HT starts there (only ICH or a shrink moves one there), so copied text holds a
+  space in its place.
+- A pending wrap on a leading spacer, live or saved: only a print makes a wrap pending and no print leaves one there
+  (it arises when a scroll changes the cell under a pending wrap); the cursor is placed without it.
+
+**Events.** Parsing the bytes makes the receiver's engine emit events and replies again: the titles, every shell mark
+(a command end with its exit status, a prompt as `OSC 133;P`) and the working directory. A receiver restoring a
+terminal discards the events and replies of that feed.
+
+**New state needs its sequence.** The round trip's projection (`state_vt/observe.rs` and each type's `observe`)
+destructures every field with no `..`, so a new field fails to compile until the projection says whether it round
+trips; a skipped field is bound to `_` with its reason from the list above. Enforced by: the round-trip tests in
+`state_vt/tests.rs` and the seeded random test, which checks the round trip as it runs.
+
 ## Measuring speed and memory
 
 The gate compares speed and memory with rio-vt as Jetty builds it: the owner's fork, grapheme clustering

@@ -3,8 +3,8 @@
 //!
 //! Every struct is read by an exhaustive destructuring (types with private fields do it in their own module's
 //! `observe`), so a field added later does not compile until the projection says whether it round trips. A field
-//! skipped is bound to `_` beside the decision that skips it: the numbered owner decisions of
-//! `docs/superpowers/plans/2026-12-10-vt-state-writer.md`.
+//! skipped is bound to `_` beside the reason it is not carried, from the list in `docs/engineering/jetty-vt.md`
+//! § The state writer.
 
 use std::fmt::Debug;
 use std::sync::Arc;
@@ -60,8 +60,8 @@ pub(crate) struct Observed {
     pub(crate) primary: ObservedScreen,
     pub(crate) alternate: ObservedScreen,
     pub(crate) active: ScreenKind,
-    /// The active screen's cursor, margins, tab stops and charsets: a switch gives them to the other screen
-    /// (decision 4).
+    /// The active screen's cursor, margins, tab stops and charsets: a switch gives them to the other screen, so the
+    /// inactive screen's are not carried.
     pub(crate) cursor: ObservedCursor<ObservedStyle>,
     pub(crate) margins: Margins,
     pub(crate) tabs: ObservedTabs,
@@ -70,7 +70,7 @@ pub(crate) struct Observed {
     pub(crate) cursor_style: CursorStyle,
     pub(crate) titles: ObservedTitles,
     pub(crate) cwd: Option<Arc<[u8]>>,
-    /// The bytes of the sequence, string or character the parser has begun and not finished (decision 1).
+    /// The bytes of the sequence, string or character the parser has begun and not finished, rebuilt from its state.
     pub(crate) parser_pending: Vec<u8>,
     /// The DCS in progress that a table row matched.
     pub(crate) hooked: Hooked,
@@ -79,10 +79,10 @@ pub(crate) struct Observed {
 /// The observable state of `t`.
 pub(crate) fn observe(t: &Terminal) -> Observed {
     let (parser, hooked, state) = t.observe_parts();
-    // `styles` and `links` are interning tables: every cell and pen is compared through them, resolved, and their
-    // bookkeeping is not carried (decision 5). `last_printed` is not carried (decision 3). `sync` holds a
-    // synchronized update's deadline and counts, and `viewport` the host's scroll position (decision 5); mode
-    // `?2026` itself is in `modes`.
+    // Not carried (`docs/engineering/jetty-vt.md` § The state writer): `styles` and `links` are interning tables,
+    // through which every cell and pen is compared resolved, and their bookkeeping is not carried; `last_printed`,
+    // because recreating it prints a character; `sync`, a synchronized update's deadline and counts, and `viewport`,
+    // the host's scroll position, which a new server starts fresh. Mode `?2026` itself is in `modes`.
     let State {
         config,
         screens,
@@ -137,8 +137,8 @@ pub(crate) fn observe(t: &Terminal) -> Observed {
 }
 
 fn observe_screen(screen: &Screen, resolve: &impl Fn(StyleId) -> ObservedStyle) -> ObservedScreen {
-    // A switch overwrites the inactive screen's cursor, margins, tab stops and charsets with the active screen's
-    // (decision 4); the active screen's are observed once, in `Observed`.
+    // A switch overwrites the inactive screen's cursor, margins, tab stops and charsets with the active screen's, so
+    // they are not carried; the active screen's are observed once, in `Observed`.
     let Screen {
         grid,
         cursor: _,
@@ -162,10 +162,11 @@ fn observe_screen(screen: &Screen, resolve: &impl Fn(StyleId) -> ObservedStyle) 
     }
 }
 
-/// Ruling R13: a pending wrap on a leading spacer is not compared. Only a print makes a wrap pending, and no print
-/// leaves one on a leading spacer (a wide character printed in the last column wraps; a narrow one replaces the
-/// spacer), so no VT recreates it. It is reached when the cell under a pending wrap becomes a leading spacer after
-/// the wrap was saved (`ESC 7`) or before it is restored (`ESC 8`). A pending wrap on any other cell is compared.
+/// A pending wrap on a leading spacer is not carried (`docs/engineering/jetty-vt.md` § The state writer), so it is
+/// not compared. Only a print makes a wrap pending, and no print leaves one on a leading spacer (a wide character
+/// printed in the last column wraps; a narrow one replaces the spacer), so no VT recreates it. It is reached when the
+/// cell under a pending wrap becomes a leading spacer after the wrap was saved (`ESC 7`) or before it is restored
+/// (`ESC 8`). A pending wrap on any other cell is compared.
 fn mask_pending_wrap_on_leading_spacer(
     mut cursor: ObservedCursor<ObservedStyle>,
     rows: &[ObservedRow<ObservedStyle>],

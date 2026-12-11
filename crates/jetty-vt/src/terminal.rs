@@ -393,7 +393,8 @@ impl Terminal {
 impl Terminal {
     /// The parser, the DCS in progress and the state, for a state round trip's projection.
     pub(crate) fn observe_parts(&self) -> (&Parser, Hooked, &State) {
-        // `seen` is what the host last saw (decision 5: transient host state).
+        // `seen` is what the host last saw: host state a new server starts fresh, not carried
+        // (`docs/engineering/jetty-vt.md` § The state writer).
         let Self {
             parser,
             hooked,

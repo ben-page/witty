@@ -99,6 +99,23 @@ impl TermState {
         self.term.feed(bytes, now, &mut sink);
     }
 
+    /// The bytes that recreate this terminal's state (screens, history, modes, cursor, titles,
+    /// working directory and an unfinished sequence) when fed to a fresh `TermState` built with
+    /// the same size, scrollback and kitty keyboard setting, which the bytes do not carry. See
+    /// "The state writer" in `docs/engineering/jetty-vt.md` for what is not carried.
+    ///
+    /// OSC 99 notification chunks still being assembled are not carried: a notification in
+    /// progress is transient, and the receiver starts with none.
+    ///
+    /// Parsing the bytes makes the receiver's engine emit events and replies again: the titles
+    /// are set, each shell mark is reported (a command end with its exit status, a prompt as
+    /// `OSC 133;P`) and the working directory is reported. A receiver restoring a terminal
+    /// discards the events and replies of that feed.
+    #[must_use]
+    pub fn state_as_vt(&self) -> Vec<u8> {
+        self.term.state_as_vt()
+    }
+
     /// When a synchronized update (mode 2026) started by the program is given up, if one is
     /// pending: 1 s after its latest begin, and at most 2 s after the first begin since a frame
     /// was last presentable. While it is pending, [`feed`](Self::feed) still applies output to

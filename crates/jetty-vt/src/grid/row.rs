@@ -416,7 +416,7 @@ pub(crate) struct ObservedRow<S> {
 #[cfg(test)]
 impl Row {
     /// The row as a state round trip compares it, its cells' styles resolved by `resolve`. A row without extras and
-    /// a row with empty extras observe the same; a tab start in the last column is not compared (ruling R11).
+    /// a row with empty extras observe the same; a tab start in the last column is not compared.
     pub(crate) fn observe<S>(&self, resolve: &impl Fn(StyleId) -> S) -> ObservedRow<S> {
         let Self {
             cells,
@@ -438,8 +438,9 @@ impl Row {
                 .enumerate()
                 .map(|(col, cell)| {
                     let mut observed = cell.observe(resolve);
-                    // Ruling R11: a tab start in the last column is not compared. No VT recreates it: a tab never
-                    // starts there (it would move nowhere), and only ICH or a column shrink moves a tab cell there.
+                    // A tab start in the last column is not carried
+                    // (`docs/engineering/jetty-vt.md` § The state writer): a tab never starts there (it would move
+                    // nowhere), and only ICH or a column shrink moves a tab cell there.
                     if col + 1 == cells.len() {
                         observed.tab_start = false;
                     }

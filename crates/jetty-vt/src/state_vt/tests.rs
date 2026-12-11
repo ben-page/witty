@@ -194,7 +194,8 @@ fn a_tab_start_in_the_last_column_is_not_compared() {
     use crate::Terminal;
     use crate::event::Discard;
     let config = small();
-    // ICH moves the tab cell of `a\tx` to the last column, where no tab can mark it again (ruling R11).
+    // ICH moves the tab cell of `a\tx` to the last column, where no tab can mark it again: not carried
+    // (`docs/engineering/jetty-vt.md` § The state writer).
     let input = b"a\tx\x1b[1;1H\x1b[8@";
     let now = std::time::Instant::now();
     let mut source = Terminal::new(config.clone());
@@ -323,8 +324,7 @@ fn a_mark_on_a_row_whose_prompt_starts_mid_row_round_trips() {
         (MarkKinds::empty(), MarkKinds::PROMPT)
     );
     assert_round_trips(&config, input);
-    // Ruling R5: marks on continuation rows. A mark written while the cursor is on a row the previous row wraps
-    // into.
+    // Marks on continuation rows: a mark written while the cursor is on a row the previous row wraps into.
     let input = b"\x1b]133;A\x07$ 0123456789ab\x1b]133;B\x07c";
     let rows = fed(&config, input).primary.rows;
     assert!(rows[0].wraps && rows[1].marks == MarkKinds::INPUT);
@@ -527,7 +527,8 @@ fn tab_stops_round_trip() {
     let wide = Config::new(Size::new(30, 3));
     assert_round_trips(&wide, b"\x1b[9G\x1b[g\x1b[4G\x1bH\x1b[1G");
     assert_round_trips(&wide, b"\x1b[3g");
-    // A tab in the text, written under the default stops, then stops that would move it (decision 7).
+    // A tab in the text, written under the default stops, then stops that would move it: the stops are written after
+    // the rows.
     assert_text_round_trips(&wide, b"a\tb\x1b[3g\x1b[3G\x1bH\x1b[1;5H");
 }
 
@@ -558,7 +559,7 @@ fn the_saved_cursor_round_trips() {
     assert_round_trips(&config, b"ab\x1b[2;3H\x1b7\x1b[1;1H");
     assert_round_trips(&config, b"ab\x1b[!p");
     assert_round_trips(&config, "01234567中\x1b7\r\n".as_bytes());
-    // Mode ?1048 saves the cursor when set (ruling R6); reset, it restores it and the save stays.
+    // Mode ?1048 saves the cursor when set, so the writer saves with it; reset, it restores it and the save stays.
     assert_round_trips(&config, b"ab\x1b[?1048h\r\ncd");
     assert_round_trips(
         &config,
@@ -610,8 +611,8 @@ fn the_kitty_stack_round_trips() {
 fn a_pending_wrap_on_a_leading_spacer_is_not_compared() {
     use crate::grid::CellKind;
     let config = small();
-    // Ruling R13: a save at a pending wrap, then a wide character wraps off that row and leaves a leading spacer
-    // under it.
+    // A save at a pending wrap, then a wide character wraps off that row and leaves a leading spacer under it: the
+    // saved pending wrap is not carried (`docs/engineering/jetty-vt.md` § The state writer).
     let input = "\x1b)00123456789\x1b7\x0e\x1bM中\x1b[5B".as_bytes();
     let source = fed(&config, input);
     let saved = source
@@ -804,10 +805,11 @@ fn the_alternate_screen_after_a_resize_round_trips() {
     }
 }
 
-/// Ruling R8. Only a switch writes the bits of `?47`, `?1047` and `?1049` (`report_active_screen`, which `?1048`
-/// also calls), always all three to whether the alternate screen is active; RIS clears them with the primary
-/// active. So a state is the active screen, `?1048`, and whether each screen has a saved cursor. `?1048` set with
-/// neither saved is unreachable: setting it saves on the active screen, and only RIS empties a slot, clearing it.
+/// Every reachable combination of the alternate-screen modes and saved cursors. Only a switch writes the bits of
+/// `?47`, `?1047` and `?1049` (`report_active_screen`, which `?1048` also calls), always all three to whether the
+/// alternate screen is active; RIS clears them with the primary active. So a state is the active screen, `?1048`,
+/// and whether each screen has a saved cursor. `?1048` set with neither saved is unreachable: setting it saves on the
+/// active screen, and only RIS empties a slot, clearing it.
 #[test]
 fn every_alternate_screen_combination_round_trips() {
     use crate::DecMode;
@@ -907,7 +909,7 @@ fn an_unfinished_sequence_finishes_the_same() {
     }
 }
 
-/// Ruling R9: every state the parser can rest in, the ignore and string states included.
+/// Every state the parser can rest in, the ignore and string states included.
 #[test]
 fn every_parser_state_finishes_the_same() {
     let config = small();

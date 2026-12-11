@@ -42,7 +42,8 @@ fn is_plain(mode: DecMode) -> bool {
 
 /// Writes every plain DEC mode that differs from a fresh terminal's, then the keypad and `modifyOtherKeys`. The
 /// mouse modes read as their tracking level and encoding, so at most one of each is written. `?2026` starts a
-/// synchronized update in the target, as it did in the source (decision 5: its deadline is not carried).
+/// synchronized update in the target, as it did in the source; its deadline is not carried
+/// (`docs/engineering/jetty-vt.md` § The state writer).
 pub(super) fn write_modes(out: &mut Vec<u8>, modes: &Modes) {
     let fresh = Modes::default();
     for mode in DecMode::ALL.into_iter().filter(|mode| is_plain(*mode)) {

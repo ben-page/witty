@@ -19,5 +19,9 @@ criterion.workspace = true
 name = "search"
 harness = false
 
+[[bench]]
+name = "state_vt"
+harness = false
+
 [lints]
 workspace = true

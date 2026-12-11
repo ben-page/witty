@@ -14,9 +14,9 @@ use crate::state::{
 };
 
 /// Writes what belongs to `screen` alone: its saved cursor, then its kitty keyboard stack. `with_1048` (mode `?1048`
-/// is set) saves the cursor by setting that mode instead of `ESC 7`, which saves the same and sets the mode (ruling
-/// R6). `screen` must be active in the target, its rows written, with origin mode reset, the whole screen as the
-/// margins, the default character sets, autowrap set and IRM reset.
+/// is set) saves the cursor by setting that mode instead of `ESC 7`, which saves the same and sets the mode.
+/// `screen` must be active in the target, its rows written, with origin mode reset, the whole screen as the margins,
+/// the default character sets, autowrap set and IRM reset.
 pub(super) fn write_screen(
     out: &mut Vec<u8>,
     writer: &mut Writer<'_>,
@@ -88,10 +88,9 @@ fn write_kitty(out: &mut Vec<u8>, current: KittyFlags, saved: &[KittyFlags]) {
     }
 }
 
-/// Makes the target's tab stops those of `tabs` on a screen `cols` wide, compared by behaviour (decision 6): from the
+/// Makes the target's tab stops those of `tabs` on a screen `cols` wide, compared by behaviour: from the
 /// default stops when `tabs` keeps the defaults beyond its width, else from none (`TBC 3`), a stop set (`HTS`) or
-/// cleared (`TBC 0`) at each column that differs. Written after every row, which are written under the default stops
-/// (decision 7).
+/// cleared (`TBC 0`) at each column that differs. Written after every row, which are written under the default stops.
 pub(super) fn write_tabs(out: &mut Vec<u8>, tabs: &TabStops, cols: u16) {
     let defaults = tabs.defaults_beyond();
     if !defaults {

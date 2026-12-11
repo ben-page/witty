@@ -130,7 +130,8 @@ fn bit(col: u16) -> u64 {
     1 << (usize::from(col) % WORD)
 }
 
-/// What a state round trip compares of the tab stops: their behaviour, not their representation (decision 6).
+/// What a state round trip compares of the tab stops: their behaviour, not their representation, which the writer's
+/// stops reach by another path.
 #[cfg(test)]
 #[derive(Debug, PartialEq)]
 pub(crate) struct ObservedTabs {
