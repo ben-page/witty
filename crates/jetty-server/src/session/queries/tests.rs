@@ -5,8 +5,8 @@ use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 use jetty_core::WindowId;
 use jetty_platform::{Stream, accept, connect_at, listen_at, set_read_timeout};
 use jetty_protocol::{FrameReader, Pos, SearchOutcome, SearchQuery, ServerMsg};
-use jetty_pty::SharedTerm;
 use jetty_term::EventBatch;
+use jetty_term::ports::SharedTerm;
 
 use super::*;
 use crate::client::{Control, Outbox, Outgoing, QueueBudget, outbox};

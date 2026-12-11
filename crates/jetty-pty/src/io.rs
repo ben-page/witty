@@ -44,12 +44,14 @@ use jetty_platform::{
     set_nonblocking, wait_readable, wait_readable_or_exit,
 };
 use jetty_term::TermState;
+use jetty_term::ports::{
+    PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
+};
 use parking_lot::Mutex;
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 
 use crate::env::child_env;
 use crate::feed::{End, Feeder, Source, Wait, WriterMsg};
-use crate::{PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
 
 /// How long to wait for late output once the child has exited and the PTY
 /// reads empty: the kernel moves PTY data to the master asynchronously.

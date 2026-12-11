@@ -12,7 +12,8 @@ use jetty_core::{
     ContextKey, ContextService, ContextSink, ContextSpawner, LayoutStore, SavedLayout,
     SessionStore, StatusThresholds, StoreError, TerminalId,
 };
-use jetty_pty::{EmulatorSettings, IntegrationDir, TerminalSpawner};
+use jetty_pty::IntegrationDir;
+use jetty_term::ports::{EmulatorSettings, TerminalSpawner};
 
 use crate::router::{AgentEvents, NoAgents};
 use crate::{

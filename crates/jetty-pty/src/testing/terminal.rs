@@ -8,11 +8,11 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, unbounded};
 use jetty_core::TerminalId;
+use jetty_term::ports::{PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink};
 use jetty_term::{EventBatch, TermState};
 use parking_lot::Mutex;
 
 use crate::feed::{BATCH, Feeder, Source, Wait, WriterMsg};
-use crate::{PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink};
 
 /// The first scripted shell pid. Above Linux's largest pid (2^22), so no
 /// `/proc` entry names it.

@@ -3,7 +3,7 @@
 //!
 //! [`ScriptedSpawner`] is a [`TerminalSpawner`] whose terminals run no
 //! program. Each holds a real [`TermState`](jetty_term::TermState) in a
-//! [`SharedTerm`](crate::SharedTerm), and the test
+//! [`SharedTerm`](jetty_term::ports::SharedTerm), and the test
 //! drives it through its [`TerminalScript`]:
 //! - [`output`](TerminalScript::output) feeds bytes through the production
 //!   feed code (the reader's batch: parsed under the state lock, events bounded
@@ -32,9 +32,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use jetty_core::TerminalId;
+use jetty_term::ports::{PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
 use parking_lot::Mutex;
-
-use crate::{PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
 
 mod terminal;
 

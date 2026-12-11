@@ -3,8 +3,8 @@
 
 use jetty_core::{StatusInput, TerminalId as CoreTerminalId, WindowId};
 use jetty_protocol::{KeyEvent, KeyKind, MouseEvent, TerminalId};
-use jetty_pty::TerminalIo;
 use jetty_term::TermState;
+use jetty_term::ports::TerminalIo;
 
 use super::Router;
 use super::commands::Reach;

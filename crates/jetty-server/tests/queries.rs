@@ -343,7 +343,7 @@ impl Locking {
     }
 
     /// Terminal `t`'s state.
-    fn state(&self, t: u64) -> jetty_pty::SharedTerm {
+    fn state(&self, t: u64) -> jetty_term::ports::SharedTerm {
         script(&self.spawner, t).shared()
     }
 }

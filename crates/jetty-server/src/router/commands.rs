@@ -4,7 +4,7 @@
 
 use jetty_core::{DEFAULT_TITLE, StatusInput, TerminalId, WindowId, WorkspaceId};
 use jetty_protocol::ClientMsg;
-use jetty_pty::TerminalIo;
+use jetty_term::ports::TerminalIo;
 use jetty_term::{TermEvent, TermState};
 
 use super::Router;

@@ -18,6 +18,7 @@ jetty-server.workspace = true
 jetty-platform.workspace = true
 jetty-persist.workspace = true
 jetty-pty.workspace = true
+jetty-term.workspace = true
 jetty-config.workspace = true
 jetty-context.workspace = true
 jetty-core.workspace = true

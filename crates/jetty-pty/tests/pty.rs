@@ -11,11 +11,9 @@ use common::{ID, TestSink, screen, start, start_sized, wait_until};
 use crossbeam_channel::{Sender, unbounded};
 use jetty_core::TerminalId;
 use jetty_platform::{ProcessHandle, Signal};
-use jetty_pty::{
-    EmulatorSettings, KILL_GRACE, PtySpawner, SpawnSpec, TerminalHandle, TerminalIo, TerminalSink,
-    TerminalSpawner,
-};
+use jetty_pty::{KILL_GRACE, PtySpawner, TerminalHandle};
 use jetty_term::TermEvent;
+use jetty_term::ports::{EmulatorSettings, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
 
 #[test]
 fn echo_output_reaches_state() {
@@ -565,7 +563,9 @@ fn spec_in(shell: &[&str], cwd: Option<String>) -> SpawnSpec {
     }
 }
 
-fn spawn_result(spec: SpawnSpec) -> Result<Box<dyn jetty_pty::TerminalIo>, jetty_pty::PtyError> {
+fn spawn_result(
+    spec: SpawnSpec,
+) -> Result<Box<dyn jetty_term::ports::TerminalIo>, jetty_term::ports::PtyError> {
     let (sink, _, _) = TestSink::new();
     PtySpawner.spawn(TerminalId::from(ID), spec, sink)
 }
@@ -592,7 +592,7 @@ fn a_missing_folder_is_an_error() {
         Some(gone.to_str().expect("utf-8").into()),
     );
     match spawn_result(spec) {
-        Err(jetty_pty::PtyError::NotAFolder { path, .. }) => assert_eq!(path, gone),
+        Err(jetty_term::ports::PtyError::NotAFolder { path, .. }) => assert_eq!(path, gone),
         Err(other) => panic!("wrong error: {other}"),
         Ok(_) => panic!("a missing folder spawned"),
     }
@@ -609,7 +609,7 @@ fn a_path_that_names_a_file_is_an_error() {
     );
     assert!(matches!(
         spawn_result(spec),
-        Err(jetty_pty::PtyError::NotAFolder { .. })
+        Err(jetty_term::ports::PtyError::NotAFolder { .. })
     ));
 }
 

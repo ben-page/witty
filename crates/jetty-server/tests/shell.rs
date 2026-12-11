@@ -7,7 +7,8 @@ use std::sync::Arc;
 use common::{TestServer, attach};
 use jetty_core::TerminalId as CoreTerminalId;
 use jetty_protocol::ClientMsg;
-use jetty_pty::{PtyError, PtySpawner, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
+use jetty_pty::PtySpawner;
+use jetty_term::ports::{PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
 
 /// Fails to start `bad`; starts anything else on a real PTY.
 struct RejectingSpawner {

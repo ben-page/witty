@@ -60,7 +60,7 @@ use jetty_platform::{
     PlatformError, StateLock, config_path, connect_at, create_private_dir_all, listen_at,
     lock_server, lock_state, peer_is_us, runtime_dir, socket_path_in, state_dir,
 };
-use jetty_pty::{EmulatorSettings, PtySpawner};
+use jetty_pty::PtySpawner;
 use jetty_server::{
     HelperExit, HelperLauncher, LiveSettings, STORE_WAIT, ServerConfig, run_with_shutdown,
     shell_choice,
@@ -68,6 +68,7 @@ use jetty_server::{
 use jetty_server_app::{
     Composition, OnFailure, Services, compose, hook_command, registered_adapters,
 };
+use jetty_term::ports::EmulatorSettings;
 use tracing_subscriber::filter::{LevelFilter, Targets};
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::layer::SubscriberExt as _;

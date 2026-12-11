@@ -13,7 +13,7 @@ use jetty_protocol::{
     MAX_VISIBLE_MATCHES, Pos, PosRange, SearchOutcome, SearchQuery, ServerMsg, SpanKind, WireText,
     WireVec,
 };
-use jetty_pty::SharedTerm;
+use jetty_term::ports::SharedTerm;
 use jetty_term::{Chunk, LineText, Search, SearchError, TermState};
 
 use crate::copy::selected_text_reply;

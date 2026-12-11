@@ -21,8 +21,10 @@ use jetty_protocol::{
     SpanKind,
 };
 use jetty_pty::testing::ScriptedSpawner;
-use jetty_pty::{PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
 use jetty_server::{ExitWaits, ServerConfig, ServerError};
+use jetty_term::ports::{
+    PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
+};
 use tempfile::TempDir;
 
 /// Starts scripted terminals whose `resize` panics, and whose `state` panics

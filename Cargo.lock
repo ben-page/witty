@@ -1919,6 +1919,7 @@ dependencies = [
  "jetty-platform",
  "jetty-pty",
  "jetty-server",
+ "jetty-term",
  "signal-hook",
  "tempfile",
  "tracing",
@@ -1935,6 +1936,7 @@ dependencies = [
  "jetty-core",
  "jetty-protocol",
  "jetty-vt",
+ "parking_lot",
  "thiserror 2.0.21",
 ]
 

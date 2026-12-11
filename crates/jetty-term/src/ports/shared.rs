@@ -19,8 +19,9 @@ use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 use std::time::Duration;
 
-use jetty_term::TermState;
 use parking_lot::{Mutex, MutexGuard};
+
+use crate::TermState;
 
 /// A terminal's emulator state, shared between its reader thread and the
 /// server. Cloning shares the same state. See the module docs for the rules.

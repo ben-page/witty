@@ -26,9 +26,9 @@ use jetty_core::{
 use jetty_protocol::{
     AttachTo, ClientMsg, ConsentChoice, EntryStateView, LaunchPlace, LaunchSpec, TerminalId,
 };
-use jetty_pty::SpawnSpec;
 use jetty_pty::testing::ScriptedSpawner;
 use jetty_server::AgentEvents;
+use jetty_term::ports::SpawnSpec;
 
 /// An agent host that records what the router tells it and answers launch
 /// plans with a fixed plan.

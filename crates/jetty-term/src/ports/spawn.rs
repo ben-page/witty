@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use jetty_core::TerminalId;
-use jetty_term::TermEvent;
 
-use crate::SharedTerm;
+use super::SharedTerm;
+use crate::TermEvent;
 
 /// How a terminal's emulator behaves, as opposed to how its process starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,7 +70,7 @@ pub enum PtyError {
         /// The path asked for.
         path: std::path::PathBuf,
     },
-    /// A `portable-pty` operation failed.
+    /// A PTY operation failed.
     #[error("terminal {}: {op} failed: {message}", id.get())]
     Pty {
         /// The terminal concerned.
@@ -87,17 +87,6 @@ pub enum PtyError {
         id: TerminalId,
         /// What was being attempted.
         op: &'static str,
-        /// The underlying error.
-        #[source]
-        source: std::io::Error,
-    },
-    /// The shell integration scripts could not be installed.
-    #[error("installing shell integration: {op} {path} failed")]
-    Install {
-        /// What was being attempted.
-        op: &'static str,
-        /// The file or directory concerned.
-        path: std::path::PathBuf,
         /// The underlying error.
         #[source]
         source: std::io::Error,
@@ -124,7 +113,7 @@ pub trait TerminalSink: Send + Sync {
     fn damaged(&self, t: TerminalId);
     /// The events of one batch of PTY output: title or title reset, working
     /// directory, bell, shell marks, program status reports and notifications,
-    /// within the bounds of a [`jetty_term::EventBatch`] and in the byte order
+    /// within the bounds of a [`crate::EventBatch`] and in the byte order
     /// of what caused them. Never empty. Query replies are not events: the
     /// reader writes them to the PTY.
     fn events(&self, t: TerminalId, ev: Vec<TermEvent>);

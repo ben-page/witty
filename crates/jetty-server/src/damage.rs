@@ -27,8 +27,8 @@ use std::sync::Arc;
 
 use crossbeam_channel::Sender;
 use jetty_core::TerminalId;
-use jetty_pty::TerminalSink;
 use jetty_term::TermEvent;
+use jetty_term::ports::TerminalSink;
 use parking_lot::{Mutex, RwLock};
 
 use crate::output_activity::OutputActivity;

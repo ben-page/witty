@@ -14,9 +14,8 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::Sender;
 use jetty_core::TerminalId;
+use jetty_term::ports::{SharedTerm, TerminalSink};
 use jetty_term::{EventBatch, TermEvent};
-
-use crate::{SharedTerm, TerminalSink};
 
 /// Most bytes read (and parsed) per batch, that is per damage signal.
 pub(crate) const BATCH: usize = 1024 * 1024;

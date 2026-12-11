@@ -584,8 +584,8 @@ mod tests {
     #[test]
     fn events_merged_before_an_exit_are_applied_before_it() {
         use crate::damage::ServerSink;
-        use jetty_pty::TerminalSink;
         use jetty_term::TermEvent;
+        use jetty_term::ports::TerminalSink;
 
         let (mut r, tx) =
             crate::router::test_support::router_and_inbox(crate::router::test_support::config());

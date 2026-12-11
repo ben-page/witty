@@ -14,8 +14,10 @@ use crossbeam_channel::{Sender, bounded, never, unbounded};
 use jetty_core::{TerminalId, UnixSeconds, WindowId};
 use jetty_protocol::{AttachTo, ClientMsg, ServerMsg};
 use jetty_pty::testing::{ScriptedSpawner, TerminalScript};
-use jetty_pty::{PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
 use jetty_term::TermState;
+use jetty_term::ports::{
+    PtyError, SharedTerm, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
+};
 
 use super::{Moment, Router, RouterMsg, Wake};
 use crate::client::{ClientLink, Hangup, Inbox, Outgoing, outbox};

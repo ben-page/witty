@@ -3,7 +3,9 @@
 
 use std::collections::VecDeque;
 
-use jetty_pty::{EmulatorSettings, IntegrationDir, SpawnSpec, prepare_shell, wrap_in_shell};
+use jetty_pty::{IntegrationDir, prepare_shell, wrap_in_shell};
+
+use jetty_term::ports::{EmulatorSettings, SpawnSpec};
 
 use crate::router::INITIAL_SIZE;
 

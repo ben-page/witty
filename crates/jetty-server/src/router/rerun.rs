@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use jetty_core::TerminalId;
-use jetty_pty::TerminalIo;
+use jetty_term::ports::TerminalIo;
 
 use super::Router;
 use crate::Intervals;

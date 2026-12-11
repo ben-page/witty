@@ -1,8 +1,9 @@
 //! Adapts the `jetty-vt` engine to Jetty: engine policy, event policies, wire rows and positions.
 //!
-//! [`TermState`] owns one emulated terminal. The server keeps it behind a mutex: the PTY reader
-//! [`TermState::feed`]s bytes under the lock, and a session thread takes damage and
+//! [`TermState`] owns one emulated terminal. The server keeps it in a [`ports::SharedTerm`]: the
+//! PTY reader [`TermState::feed`]s bytes under the lock, and a session thread takes damage and
 //! [`TermState::snapshot_rows`] under the lock, then runs [`encode_rows`] outside it.
+//! [`ports`] holds the traits the server drives terminals through; `jetty-pty` implements them.
 //! No threads, PTYs or sockets live here.
 #![forbid(unsafe_code)]
 // Tests fill wire structs from `Default` and set the fields a case needs.
@@ -17,6 +18,7 @@ mod marks;
 mod modes;
 mod notify;
 mod policy;
+pub mod ports;
 mod program_status;
 mod query;
 mod term;

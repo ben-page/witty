@@ -16,8 +16,10 @@ use std::time::Instant;
 
 use crossbeam_channel::Sender;
 use jetty_core::TerminalId;
-use jetty_pty::{EmulatorSettings, PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
 use jetty_term::TermEvent;
+use jetty_term::ports::{
+    EmulatorSettings, PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
+};
 
 use super::panics::{contained, panic_text};
 use super::rerun::PendingInput;

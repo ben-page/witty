@@ -8,7 +8,7 @@ use jetty_core::{
     WorkspaceId,
 };
 use jetty_protocol::{LaunchCwd, LaunchPlace, LaunchSpec, ServerMsg};
-use jetty_pty::PtyError;
+use jetty_term::ports::PtyError;
 
 use super::Router;
 use super::rerun::RerunStep;

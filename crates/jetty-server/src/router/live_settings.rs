@@ -50,7 +50,8 @@ mod tests {
 
     use jetty_core::StatusThresholds;
     use jetty_protocol::AttachTo;
-    use jetty_pty::{EmulatorSettings, IntegrationDir, SpawnSpec};
+    use jetty_pty::IntegrationDir;
+    use jetty_term::ports::{EmulatorSettings, SpawnSpec};
 
     use crate::router::test_support::{self, RouterHarness};
     use crate::{LiveSettings, ServerConfig};

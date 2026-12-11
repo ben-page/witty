@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use jetty_core::TerminalId;
 use jetty_protocol::{PatternKind, Pos, PosRange, SearchOutcome, SearchQuery, ServerMsg, SpanKind};
-use jetty_pty::SharedTerm;
+use jetty_term::ports::SharedTerm;
 use jetty_term::{EventBatch, TermState};
 
 use super::{Answer, Ask, QUERY_BUDGET_ROWS, Query, Work};

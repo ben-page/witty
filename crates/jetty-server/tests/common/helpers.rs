@@ -5,8 +5,9 @@ use std::sync::Arc;
 
 use crossbeam_channel::Sender;
 use jetty_protocol::{ClientMsg, KeyCode, KeyEvent, KeyKind, KeyName, TerminalId};
+use jetty_pty::PtySpawner;
 use jetty_pty::testing::{ScriptedSpawner, TerminalScript};
-use jetty_pty::{PtyError, PtySpawner, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
+use jetty_term::ports::{PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
 
 use jetty_server::ServerConfig;
 use tempfile::TempDir;

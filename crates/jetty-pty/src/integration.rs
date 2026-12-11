@@ -10,7 +10,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::{PtyError, SpawnSpec};
+use jetty_term::ports::SpawnSpec;
 
 /// Carries the terminal's nonce to the scripts (which unexport it).
 const NONCE_VAR: &str = "JETTY_SHELL_INTEGRATION_NONCE";
@@ -99,16 +99,29 @@ impl IntegrationDir {
     }
 }
 
+/// The shell integration scripts could not be installed.
+#[derive(Debug, thiserror::Error)]
+#[error("installing shell integration: {op} {path} failed")]
+pub struct InstallError {
+    /// What was being attempted.
+    pub op: &'static str,
+    /// The file or directory concerned.
+    pub path: PathBuf,
+    /// The underlying error.
+    #[source]
+    pub source: io::Error,
+}
+
 /// Writes the embedded scripts under `dir` (directories mode 0700, files mode
 /// 0600), each through a temporary file renamed into place. Existing files
 /// are replaced, so an upgraded server never serves old scripts.
 ///
 /// # Errors
-/// [`PtyError::Install`] naming the path that could not be written.
-pub fn install_shell_integration(dir: &Path) -> Result<IntegrationDir, PtyError> {
+/// An [`InstallError`] naming the path that could not be written.
+pub fn install_shell_integration(dir: &Path) -> Result<IntegrationDir, InstallError> {
     let err = |op, path: &Path| {
         let path = path.to_path_buf();
-        move |source| PtyError::Install { op, path, source }
+        move |source| InstallError { op, path, source }
     };
     jetty_platform::create_private_dir_all(dir).map_err(err("create directory", dir))?;
     for (rel, text) in SCRIPTS {

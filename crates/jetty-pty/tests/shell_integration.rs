@@ -9,8 +9,9 @@ use std::time::{Duration, Instant};
 
 use common::{Harness, screen, start_spec};
 use jetty_core::{MarkKind, ShellMark};
-use jetty_pty::{EmulatorSettings, SpawnSpec, install_shell_integration, prepare_shell};
+use jetty_pty::{install_shell_integration, prepare_shell};
 use jetty_term::TermEvent;
+use jetty_term::ports::{EmulatorSettings, SpawnSpec};
 use tempfile::TempDir;
 
 /// Shell start-up can be slow on a loaded machine; this only bounds a hang.

@@ -1,10 +1,15 @@
 //! PTY adapter: spawns a shell in a pseudo-terminal and runs one reader/parser
 //! thread and one writer thread per terminal.
 //!
-//! The server depends on the [`TerminalSpawner`] / [`TerminalIo`] /
-//! [`TerminalSink`] traits and wires [`PtySpawner`] at its composition root, so
-//! tests can substitute fakes. With the `testing` feature,
-//! `testing::ScriptedSpawner` starts terminals whose output a test scripts.
+//! It implements `jetty-term`'s terminal ports ([`TerminalSpawner`],
+//! [`TerminalIo`], [`TerminalSink`]; ADR-0039). The server depends on those
+//! traits and wires [`PtySpawner`] at its composition root, so tests can
+//! substitute fakes. With the `testing` feature, `testing::ScriptedSpawner`
+//! starts terminals whose output a test scripts.
+//!
+//! [`TerminalSpawner`]: jetty_term::ports::TerminalSpawner
+//! [`TerminalIo`]: jetty_term::ports::TerminalIo
+//! [`TerminalSink`]: jetty_term::ports::TerminalSink
 //!
 //! It also ships the shell integration scripts ([`install_shell_integration`],
 //! [`prepare_shell`]). Every script (bash, zsh, fish) keeps one contract, and a
@@ -24,17 +29,14 @@ mod env;
 mod feed;
 mod integration;
 mod io;
-mod shared;
-mod spawn;
 #[cfg(feature = "testing")]
 pub mod testing;
 
 pub use integration::{
-    Injected, IntegrationDir, ShellKind, install_shell_integration, prepare_shell, wrap_in_shell,
+    Injected, InstallError, IntegrationDir, ShellKind, install_shell_integration, prepare_shell,
+    wrap_in_shell,
 };
 // Public only so the integration tests (`tests/pty.rs`) can wait out the grace period.
 #[doc(hidden)]
 pub use io::KILL_GRACE;
 pub use io::{PtySpawner, TerminalHandle};
-pub use shared::{SharedTerm, TermGuard};
-pub use spawn::{EmulatorSettings, PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};

@@ -11,9 +11,10 @@ use std::time::{Duration, Instant};
 use common::{Call, Harness, ID, TestSink, screen, spec_sized, start_with};
 use crossbeam_channel::{Sender, unbounded};
 use jetty_core::TerminalId;
+use jetty_pty::PtySpawner;
 use jetty_pty::testing::{ScriptedSpawner, TerminalScript};
-use jetty_pty::{PtySpawner, TerminalSink, TerminalSpawner};
 use jetty_term::TermEvent;
+use jetty_term::ports::{TerminalSink, TerminalSpawner};
 
 /// How long a test waits for something another thread does before failing.
 const PATIENCE: Duration = Duration::from_secs(10);

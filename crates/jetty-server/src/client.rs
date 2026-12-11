@@ -36,7 +36,7 @@ use jetty_protocol::{
     NotificationView, OverviewView, ServerMsg, SessionView, WireVec, WorkspaceSummary,
     WorkspaceView, cap_refusal, validate_client_msg,
 };
-use jetty_pty::SharedTerm;
+use jetty_term::ports::SharedTerm;
 use parking_lot::Mutex;
 
 use crate::damage::ClientDamage;

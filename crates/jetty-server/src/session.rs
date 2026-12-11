@@ -34,7 +34,7 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, RecvError, Sender, select};
 use jetty_core::{PushPacer, TerminalId, WindowId};
 use jetty_protocol::{EncodedRow, Pos, RowBuilder, ServerMsg, TermUpdate, WireText, write_msg};
-use jetty_pty::{SharedTerm, TermGuard};
+use jetty_term::ports::{SharedTerm, TermGuard};
 use jetty_term::{DamageKind, RawRows, TermState, encode_rows};
 
 use crate::client::{Control, Inbox, Latest, Outgoing, SharedStream, Shown};

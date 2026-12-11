@@ -7,10 +7,9 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use jetty_core::TerminalId;
-use jetty_pty::{
-    EmulatorSettings, PtySpawner, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
-};
+use jetty_pty::PtySpawner;
 use jetty_term::TermEvent;
+use jetty_term::ports::{EmulatorSettings, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
 
 pub const ID: u64 = 7;
 

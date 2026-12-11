@@ -9,8 +9,8 @@ use std::time::Duration;
 use common::{PROGRAM, TestServer, active_terms, attach, script, spec_of};
 use jetty_core::StatusThresholds;
 use jetty_protocol::{ClientMsg, KeyCode, KeyEvent, KeyKind, KeyName, StatusView, TerminalId};
-use jetty_pty::EmulatorSettings;
 use jetty_server::LiveSettings;
+use jetty_term::ports::EmulatorSettings;
 
 /// What each test's server starts with: the starting point of each change.
 fn base() -> LiveSettings {

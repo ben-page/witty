@@ -28,12 +28,13 @@ use jetty_protocol::{
     SessionView, TabView, TermUpdate, TerminalId, WindowModeView, WireText, WireVec,
     WorkspaceSummary, WorkspaceView, write_client_msg, write_msg,
 };
+use jetty_pty::PtySpawner;
 use jetty_pty::testing::ScriptedSpawner;
-use jetty_pty::{PtyError, PtySpawner, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
 use jetty_server::{
     ExitWaits, HelperExit, HelperLauncher, LiveSettings, ServerConfig, ServerError,
     run_with_shutdown,
 };
+use jetty_term::ports::{PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
 use tempfile::TempDir;
 
 #[allow(unused_imports)] // only some test binaries use the fake
