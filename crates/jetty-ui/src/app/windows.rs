@@ -155,11 +155,11 @@ pub(super) fn launch_step(
     now: Instant,
 ) -> Option<WindowLaunch> {
     let token = raise
-        .take_token(TokenClaim::Launch, window, now)
+        .take_token(TokenClaim::Launch, window)
         .map(|t| t.as_str().to_owned());
     let next = launches.next(token, now);
     if next.as_ref().is_some_and(|l| l.activation_token.is_none()) {
-        raise.give_up(TokenClaim::Launch, now);
+        raise.give_up(TokenClaim::Launch);
     }
     if raise.may_ask(TokenClaim::Launch) && launches.token_request(now) {
         raise.ask(TokenClaim::Launch, window);

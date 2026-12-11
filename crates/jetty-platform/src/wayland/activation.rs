@@ -23,9 +23,11 @@ impl Activator for WaylandSession {
     /// Starts a token request for our surface with the latest input serial and its seat.
     ///
     /// Without an input serial on our surface the request goes out without one; the compositor then decides
-    /// whether the token may raise anything. A request still in flight is replaced. If the request cannot be sent
-    /// (the connection is dead), [`poll_token`](Self::poll_token) stays `None`. Does nothing when `display` is not
-    /// the adopted display, or when the compositor offers no `xdg_activation_v1`.
+    /// whether the token may raise anything. A request still in flight is replaced: its token object is destroyed
+    /// (an answer to it still on the way is dropped, as it is no longer the pending request), and a token that came
+    /// for it and was not yet polled is dropped. If the request cannot be sent (the connection is dead),
+    /// [`poll_token`](Self::poll_token) stays `None`. Does nothing when `display` is not the adopted display, or
+    /// when the compositor offers no `xdg_activation_v1`.
     fn request_token(&mut self, display: &dyn HasDisplayHandle) {
         let Some(_live) = self.proof(display) else {
             return;
@@ -40,6 +42,8 @@ impl Activator for WaylandSession {
         if let Some(old) = state.pending.take() {
             old.destroy();
         }
+        // The replaced request's answer, if it came and was not polled, is no answer to this one.
+        state.token = None;
         let token = activation.get_activation_token(&session.qh, ());
         if let Some((serial, seat)) = state.tracker.latest()
             && let Some(seat) = state.seats.iter().find(|s| s.name == seat)

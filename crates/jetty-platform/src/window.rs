@@ -16,8 +16,9 @@ use crate::{ActivationToken, KeyTap, PlatformError};
 
 /// Raising a window: tokens carrying the latest input on this window, and activation with a token.
 pub trait Activator {
-    /// Starts a token request for this window. One request is in flight: a new one replaces it. A request that
-    /// cannot be sent leaves [`poll_token`](Self::poll_token) `None`.
+    /// Starts a token request for this window. One request is in flight. A new request replaces the one in
+    /// flight: the replaced request's answer is never returned, and a token that arrived for it and was not yet
+    /// taken is dropped. A request that cannot be sent leaves [`poll_token`](Self::poll_token) `None`.
     fn request_token(&mut self, window: &dyn HasDisplayHandle);
 
     /// The token once it has arrived; `None` while pending. Taking it clears it, so a caller that polls every

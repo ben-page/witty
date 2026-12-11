@@ -61,13 +61,15 @@ pub(super) enum TokenClaim {
 }
 
 /// The activator's one token request, from the ask until its token is taken
-/// or dropped. The activator answers with no id, so the claim says whose an
-/// answer is. A claim ends in bounded time: its asker takes the token or goes
-/// without after [`TOKEN_WAIT`], and a given-up request ends when its answer
-/// comes or [`TOKEN_WAIT`] later. No one asks while a claim is held, with
-/// one exception: a reveal that replaced a pending reveal asks again while
-/// `Asked(Reveal)` is held (the activator replaces the request; the token
-/// still goes to a reveal).
+/// or its asker goes without. The activator answers with no id, so the claim
+/// says whose an answer is. A claim ends in bounded time: its asker takes the
+/// token, or goes without after [`TOKEN_WAIT`] and the claim ends then. An
+/// answer to that abandoned request reaches no one: one polled while no claim
+/// is held is dropped, and the next ask replaces the request, so the activator
+/// never returns its answer ([`Activator::request_token`]). No one asks while
+/// a claim is held, with one exception: a reveal that replaced a pending
+/// reveal asks again while `Asked(Reveal)` is held (the activator replaces the
+/// request; the token still goes to a reveal).
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Claim {
     /// The token is asked for and has not arrived.
@@ -75,23 +77,17 @@ enum Claim {
     /// The token arrived, polled at another's step; its asker takes it at its
     /// next step.
     Arrived(TokenClaim, ActivationToken),
-    /// The asker went without the token at this instant. An answer that
-    /// comes now is dropped: it is no one's.
-    GivenUp(Instant),
 }
 
 impl RaiseUi {
     /// Forgets what belongs to a server that is gone (its terminal ids and
-    /// raises); the next connection gets this window's focus again. A token
-    /// asked for is no one's now: its answer is dropped (given up at `now`).
-    pub(super) fn reset(&mut self, now: Instant) {
+    /// raises); the next connection gets this window's focus again. The claim
+    /// ends: a token asked for or arrived is no one's now, and an answer to it
+    /// reaches no one (see [`Claim`]).
+    pub(super) fn reset(&mut self) {
         self.raise = None;
         self.reveal = RevealWait::default();
-        self.claim = match self.claim.take() {
-            Some(Claim::Asked(_)) => Some(Claim::GivenUp(now)),
-            given_up @ Some(Claim::GivenUp(_)) => given_up,
-            Some(Claim::Arrived(..)) | None => None,
-        };
+        self.claim = None;
         self.focus = FocusReport::default();
     }
 
@@ -117,14 +113,12 @@ impl RaiseUi {
     /// The token that arrived for `who`, if any. Polls the activator first
     /// (every step, so no answer lingers for a later request): an answer
     /// goes to the claim's asker, kept for it if `who` is the other; an
-    /// answer to a given-up request, or with no claim, is dropped. A
-    /// given-up claim ends [`TOKEN_WAIT`] after it was given up, and every
-    /// claim ends with the activator (the window is closing).
+    /// answer with no claim (to a request its asker gave up) is dropped.
+    /// Every claim ends with the activator (the window is closing).
     pub(super) fn take_token(
         &mut self,
         who: TokenClaim,
         window: &dyn HasDisplayHandle,
-        now: Instant,
     ) -> Option<ActivationToken> {
         let Some(polled) = self.activator().map(|a| a.poll_token(window)) else {
             self.claim = None;
@@ -135,7 +129,7 @@ impl RaiseUi {
                 Some(Claim::Asked(by)) => Some(Claim::Arrived(by, token)),
                 // The activator keeps one request in flight; a second answer is not this claim's.
                 arrived @ Some(Claim::Arrived(..)) => arrived,
-                Some(Claim::GivenUp(_)) | None => {
+                None => {
                     tracing::debug!("an activation token no one waits for is dropped");
                     None
                 }
@@ -143,7 +137,6 @@ impl RaiseUi {
         }
         match self.claim.take() {
             Some(Claim::Arrived(by, token)) if by == who => Some(token),
-            Some(Claim::GivenUp(at)) if now.saturating_duration_since(at) >= TOKEN_WAIT => None,
             other => {
                 self.claim = other;
                 None
@@ -172,11 +165,12 @@ impl RaiseUi {
         }
     }
 
-    /// `who` went without its token at `now` ([`TOKEN_WAIT`] passed): an
-    /// answer that comes later is dropped.
-    pub(super) fn give_up(&mut self, who: TokenClaim, now: Instant) {
+    /// `who` went without its token ([`TOKEN_WAIT`] passed): its claim
+    /// ends, and the next asker may ask at once. A later answer to the
+    /// abandoned request reaches no one (see [`Claim`]).
+    pub(super) fn give_up(&mut self, who: TokenClaim) {
         if self.claim == Some(Claim::Asked(who)) {
-            self.claim = Some(Claim::GivenUp(now));
+            self.claim = None;
         }
     }
 
@@ -218,11 +212,11 @@ impl RaiseUi {
     /// or `RaiseWorkspace` to send, with its token or without after
     /// [`TOKEN_WAIT`].
     fn reveal_step(&mut self, window: &dyn HasDisplayHandle, now: Instant) -> Option<ClientMsg> {
-        let token = self.take_token(TokenClaim::Reveal, window, now);
+        let token = self.take_token(TokenClaim::Reveal, window);
         let had_token = token.is_some();
         let msg = self.reveal.poll(token.map(|t| t.as_str().to_owned()), now);
         if msg.is_some() && !had_token {
-            self.give_up(TokenClaim::Reveal, now);
+            self.give_up(TokenClaim::Reveal);
         }
         if self.may_ask(TokenClaim::Reveal) && self.reveal.token_request(now) {
             self.ask(TokenClaim::Reveal, window);
@@ -706,7 +700,7 @@ mod tests {
             focus: f,
             ..RaiseUi::default()
         };
-        raise.reset(Instant::now());
+        raise.reset();
         assert_eq!(
             raise.focus.update(false, true),
             Some(ClientMsg::WindowFocused { focused: false })
@@ -939,12 +933,13 @@ mod tests {
         );
     }
 
-    /// What the scripted window session was asked, and what it hands out.
+    /// What the scripted window session was asked, and what it hands out. It keeps the `Activator` contract: a
+    /// new request replaces the one in flight, whose answer never comes and whose untaken token is dropped.
     #[derive(Default)]
     struct Script {
-        /// Tokens requested and not yet answered.
+        /// The token requested and not yet answered (one at most).
         in_flight: Vec<String>,
-        /// Answered tokens, until `poll_token` takes them.
+        /// The answered token, until `poll_token` takes it or a new request drops it.
         answered: VecDeque<String>,
         /// How many tokens were requested.
         requests: u32,
@@ -994,6 +989,9 @@ mod tests {
     impl Activator for ScriptedSession {
         fn request_token(&mut self, _window: &dyn HasDisplayHandle) {
             let mut s = self.script.borrow_mut();
+            // The replaced request: its answer never comes, and its token not yet taken is dropped.
+            s.in_flight.clear();
+            s.answered.clear();
             s.requests += 1;
             let token = format!("tok-{}", s.requests);
             s.in_flight.push(token);
@@ -1077,6 +1075,25 @@ mod tests {
             Some(reveal(t(5), Some("tok-3")))
         );
 
+        // Adversarial: the reveal goes without its token and the next reveal asks in the same frame. Its request
+        // replaces the abandoned one, whose answer then never comes: the new reveal takes only its own.
+        let ta = t0 + TOKEN_WAIT + ms(30);
+        assert_eq!(raise.start_reveal(t(6)), NONE);
+        assert_eq!(raise.reveal_step(&window, ta), None);
+        assert_eq!(script.borrow().requests, 4);
+        assert_eq!(
+            raise.reveal_step(&window, ta + TOKEN_WAIT),
+            Some(reveal(t(6), None))
+        );
+        assert_eq!(raise.start_reveal(t(7)), NONE);
+        assert_eq!(raise.reveal_step(&window, ta + TOKEN_WAIT), None);
+        assert_eq!(script.borrow().requests, 5, "the next reveal asks at once");
+        script.borrow_mut().answer();
+        assert_eq!(
+            raise.reveal_step(&window, ta + TOKEN_WAIT + ms(10)),
+            Some(reveal(t(7), Some("tok-5")))
+        );
+
         // A session without an activator: the reveal goes at once, and a raise asks for attention.
         let mut raise = RaiseUi {
             session: Some(ScriptedSession::boxed(&script, false)),
@@ -1089,7 +1106,7 @@ mod tests {
         assert_eq!(raise.raise_now(&window), Some(ATTENTION));
         assert_eq!(
             script.borrow().requests,
-            3,
+            5,
             "no request without an activator"
         );
         assert_eq!(script.borrow().activations.len(), 1, "no activation either");
@@ -1201,9 +1218,9 @@ mod tests {
 
     #[test]
     fn a_launch_and_a_reveal_never_share_a_late_token() {
-        // The reveal's token comes after its wait ended. The reveal has gone without it; no launch asks while
-        // that request may still be answered; the late token is dropped, and the launch then asks and takes only
-        // its own.
+        // The reveal's wait ends without its token. The launch asks in the same frame, which replaces the
+        // reveal's request: that request's answer never comes, and the launch takes only its own. An answer that
+        // comes before the next ask is taken and dropped (`a_server_gone_mid_wait_leaves_its_token_to_no_one`).
         let t0 = Instant::now();
         let ms = Duration::from_millis;
         let mut w = OneRequest::new();
@@ -1213,33 +1230,23 @@ mod tests {
         assert_eq!(w.requests(), 1);
         assert_eq!(w.reveal(t0 + TOKEN_WAIT), Some(reveal(t(5), None)));
         assert_eq!(w.launch(t0 + TOKEN_WAIT), None);
-        assert_eq!(
-            w.requests(),
-            1,
-            "no launch asks while the given-up request is open"
-        );
+        assert_eq!(w.requests(), 2, "the launch asks at once");
         w.answer();
         assert_eq!(
             w.launch(t0 + TOKEN_WAIT + ms(10)),
-            None,
-            "the late token is not the launch's"
+            Some((ws(3), Some(tok(2)))),
+            "the launch takes its own token"
         );
         assert!(
             w.script.borrow().answered.is_empty(),
-            "it is taken and dropped"
-        );
-        assert_eq!(w.requests(), 2, "then the launch asks");
-        w.answer();
-        assert_eq!(
-            w.launch(t0 + TOKEN_WAIT + ms(20)),
-            Some((ws(3), Some(tok(2))))
+            "the reveal's late token never came"
         );
     }
 
     #[test]
     fn a_launch_and_a_reveal_both_time_out() {
-        // A given-up request that is never answered holds the next asker back for one more TOKEN_WAIT, a
-        // launch's as a reveal's; each goes without its token TOKEN_WAIT after it asked.
+        // Each asks as soon as the request before it is given up, and goes without its token TOKEN_WAIT after it
+        // asked.
         let t0 = Instant::now();
         let just_before = TOKEN_WAIT.saturating_sub(Duration::from_millis(1));
         let mut w = OneRequest::new();
@@ -1248,12 +1255,10 @@ mod tests {
         assert_eq!(w.reveal(t0), None);
         assert_eq!(w.requests(), 1);
         assert_eq!(w.reveal(t0 + TOKEN_WAIT), Some(reveal(t(6), None)));
-        assert_eq!(w.launch(t0 + TOKEN_WAIT + just_before), None);
-        assert_eq!(w.requests(), 1, "the launch waits out the given-up request");
-        w.ignore();
-        let t1 = t0 + 2 * TOKEN_WAIT;
+        let t1 = t0 + TOKEN_WAIT;
         assert_eq!(w.launch(t1), None);
-        assert_eq!(w.requests(), 2, "then asks");
+        assert_eq!(w.requests(), 2, "the launch asks at once");
+        w.ignore();
         assert_eq!(w.launch(t1 + just_before), None);
         assert_eq!(
             w.launch(t1 + TOKEN_WAIT),
@@ -1263,15 +1268,37 @@ mod tests {
         let t2 = t1 + TOKEN_WAIT;
         assert_eq!(w.raise.start_reveal(t(7)), NONE);
         assert_eq!(w.reveal(t2), None);
+        assert_eq!(w.requests(), 3, "the reveal asks at once");
+        w.ignore();
+        assert_eq!(w.reveal(t2 + just_before), None);
+        assert_eq!(w.reveal(t2 + TOKEN_WAIT), Some(reveal(t(7), None)));
+    }
+
+    #[test]
+    fn a_reveal_behind_a_timed_out_launch_asks_at_once() {
+        // A reveal started while a launch waits for its token asks in the frame the launch goes without, not
+        // TOKEN_WAIT later: its request replaces the launch's, whose answer then never comes.
+        let t0 = Instant::now();
+        let ms = Duration::from_millis;
+        let mut w = OneRequest::new();
+        w.launches.push(ws(7));
+        assert_eq!(w.launch(t0), None);
+        assert_eq!(w.requests(), 1);
+        assert_eq!(w.raise.start_reveal(t(9)), NONE);
+        assert_eq!(w.reveal(t0 + ms(10)), None);
+        assert_eq!(w.requests(), 1, "the reveal waits for the launch's request");
+        assert_eq!(w.launch(t0 + TOKEN_WAIT), Some((ws(7), None)));
+        assert_eq!(w.reveal(t0 + TOKEN_WAIT), None);
         assert_eq!(
             w.requests(),
             2,
-            "the reveal waits out the launch's given-up request"
+            "the reveal asks as soon as the launch gives up"
         );
-        w.ignore();
-        assert_eq!(w.reveal(t2 + TOKEN_WAIT), None);
-        assert_eq!(w.requests(), 3);
-        assert_eq!(w.reveal(t2 + 2 * TOKEN_WAIT), Some(reveal(t(7), None)));
+        w.answer();
+        assert_eq!(
+            w.reveal(t0 + TOKEN_WAIT + ms(10)),
+            Some(reveal(t(9), Some("tok-2")))
+        );
     }
 
     #[test]
@@ -1310,39 +1337,41 @@ mod tests {
     #[test]
     fn a_server_gone_mid_wait_leaves_its_token_to_no_one() {
         // The server goes while the launch waits: the queue and the reveal are reset, and the answer to the old
-        // request serves no later one. The old request is held TOKEN_WAIT from the reset, not from its ask.
+        // request serves no later one. An answer that comes before the next ask is taken and dropped; the next
+        // launch asks at once.
         let t0 = Instant::now();
         let ms = Duration::from_millis;
-        let just_before = TOKEN_WAIT.saturating_sub(ms(1));
         let mut w = OneRequest::new();
         w.launches.push(ws(9));
         assert_eq!(w.launch(t0), None);
         assert_eq!(w.requests(), 1);
         let t1 = t0 + ms(10);
         w.launches = LaunchQueue::default();
-        w.raise.reset(t1);
+        w.raise.reset();
         w.launches.push(ws(10));
-        assert_eq!(w.launch(t1 + just_before), None);
-        assert_eq!(w.requests(), 1, "the old request is still open");
         w.answer();
-        assert_eq!(w.launch(t1 + just_before), None, "its answer is dropped");
-        assert_eq!(w.requests(), 2);
+        assert_eq!(w.launch(t1), None, "the old answer is not the launch's");
+        assert!(
+            w.script.borrow().answered.is_empty(),
+            "it is taken and dropped"
+        );
+        assert_eq!(w.requests(), 2, "and the launch asks at once");
         w.answer();
-        assert_eq!(w.launch(t1 + TOKEN_WAIT), Some((ws(10), Some(tok(2)))));
+        assert_eq!(w.launch(t1 + ms(10)), Some((ws(10), Some(tok(2)))));
 
-        // No answer: the hold ends TOKEN_WAIT after the reset.
+        // No answer before the next ask: the launch asks at once, which replaces the old request; its answer
+        // never comes.
         let t2 = t1 + ms(1000);
         w.launches.push(ws(11));
         assert_eq!(w.launch(t2), None);
         assert_eq!(w.requests(), 3);
-        w.ignore();
         w.launches = LaunchQueue::default();
-        w.raise.reset(t2 + ms(10));
+        w.raise.reset();
         w.launches.push(ws(12));
-        assert_eq!(w.launch(t2 + ms(10) + just_before), None);
-        assert_eq!(w.requests(), 3, "held from the reset");
-        assert_eq!(w.launch(t2 + ms(10) + TOKEN_WAIT), None);
-        assert_eq!(w.requests(), 4, "then the launch asks");
+        assert_eq!(w.launch(t2 + ms(10)), None);
+        assert_eq!(w.requests(), 4, "the launch asks at once");
+        w.answer();
+        assert_eq!(w.launch(t2 + ms(20)), Some((ws(12), Some(tok(4)))));
     }
 
     #[test]
@@ -1361,11 +1390,11 @@ mod tests {
         assert_eq!(w.requests(), 2, "the replacing reveal asks again");
         assert_eq!(w.launch(t0 + ms(10)), None);
         assert_eq!(w.requests(), 2, "the launch still does not ask");
-        // The scripted activator answers both requests (a Wayland one would have dropped the first): the reveal
-        // takes the first, the second is no one's, and the launch then asks for its own.
+        // The second request replaced the first, whose answer never comes: the reveal takes the second's token,
+        // and the launch then asks for its own.
         w.answer();
-        assert_eq!(w.reveal(t0 + ms(20)), Some(reveal(t(4), Some("tok-1"))));
-        assert_eq!(w.launch(t0 + ms(20)), None, "the second answer is dropped");
+        assert_eq!(w.reveal(t0 + ms(20)), Some(reveal(t(4), Some("tok-2"))));
+        assert_eq!(w.launch(t0 + ms(20)), None);
         assert_eq!(w.requests(), 3);
         w.answer();
         assert_eq!(w.launch(t0 + ms(30)), Some((ws(1), Some(tok(3)))));
