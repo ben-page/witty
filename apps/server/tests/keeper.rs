@@ -164,8 +164,19 @@ impl Started {
     /// Kills the server with `SIGKILL` through its pidfd, as a crash would, and waits for the server the keeper
     /// starts in its place to answer on `runtime`'s socket within [`REPLACED`]. Returns a connection to it.
     fn crash_server(&mut self, tmp: &Path, runtime: &Path) -> Stream {
-        let crashed = self.server_pid;
+        self.kill_server();
+        self.replacement(tmp, runtime)
+    }
+
+    /// Kills the server with `SIGKILL` through its pidfd and waits for it to exit.
+    fn kill_server(&self) {
         assert!(self.server.kill(LIVENESS), "the server outlived SIGKILL");
+    }
+
+    /// Waits for the server the keeper starts in place of the killed one to answer on `runtime`'s socket within
+    /// [`REPLACED`]. Returns a connection to it.
+    fn replacement(&mut self, tmp: &Path, runtime: &Path) -> Stream {
+        let crashed = self.server_pid;
         let sock = runtime.join("jetty").join("server.sock");
         let (stream, pid) = poll_within("a new server answers", REPLACED, || {
             let stream = connect_at(&sock).ok()?;
@@ -661,33 +672,73 @@ fn ticks(rows: &[String]) -> impl Iterator<Item = u64> + '_ {
         .filter_map(|r| r.trim_end().strip_prefix("tick ")?.parse().ok())
 }
 
+/// The counter the fast writer last wrote to `file`, once the line is whole.
+fn counter_in(file: &Path) -> Option<u64> {
+    std::fs::read_to_string(file)
+        .ok()?
+        .strip_suffix('\n')?
+        .parse()
+        .ok()
+}
+
+/// How far the fast writer's own counter must move after the kill to prove that it resumed. Once its server is dead
+/// and nothing reads the PTY, the writer can only fill what the kernel buffers: the PTY's flip buffers (64 KiB,
+/// `TTYB_DEFAULT_MEM_LIMIT`) and the master's line discipline buffer (4 KiB). At these counts a line `tick N\r\n` is
+/// at least 11 bytes, so the buffers hold at most about 6,300 ticks, and the file lags the writer by under 1,000 more.
+/// 20,000 is three times what the buffers could absorb: reaching it needs a reader, the server that took over.
+const RESUMED: u64 = 20_000;
+
 /// Review focus 2 of the keeper plan: a program writing as fast as it can when its server is killed blocks on the
 /// full PTY (the keeper holds a copy of the master but never reads it), and resumes once the new server reads it.
+/// Its progress is read from its own counter, not the screen: the screen only shows what a server has read, and the
+/// buffers alone hold thousands of ticks past the last one shown before the kill.
 #[test]
 fn a_fast_writer_resumes_after_a_crash() {
     require_keeper();
     let tmp = tempfile::tempdir().expect("tempdir");
     let runtime = runtime_dir(tmp.path(), "run");
     let (mut started, stream) = start(tmp.path(), &runtime, None);
-    let (mut window, term) = first_terminal(stream);
+    let (window, term) = first_terminal(stream);
     let (_, shell) = shell_of(&window, term, tmp.path(), "pid");
 
-    window.type_text(term, "i=0; while :; do i=$((i+1)); echo tick $i; done\r");
-    let rows = window.screen(term, "the writer prints", |rows| {
-        ticks(rows).any(|n| n > 1000)
+    // Every 1,000th tick also goes to a file, in one write, so a read sees the whole number or none.
+    let count = tmp.path().join("count");
+    window.type_text(
+        term,
+        &format!(
+            "i=0; while :; do i=$((i+1)); echo tick $i; \
+             [ $((i % 1000)) -eq 0 ] && echo $i > '{}'; done\r",
+            count.display()
+        ),
+    );
+    poll("the writer counts past 1000", || {
+        counter_in(&count).filter(|&n| n >= 1000)
     });
-    let last_seen = ticks(&rows).max().expect("a tick");
 
-    let stream = started.crash_server(tmp.path(), &runtime);
+    started.kill_server();
+    // Read once the server is dead: from here on only the buffers take the writer's output until a server reads.
+    let at_kill = poll("the writer's counter", || counter_in(&count));
+    let stream = started.replacement(tmp.path(), &runtime);
     assert!(!shell.has_exited(), "the writer died with its server");
+    let target = at_kill + RESUMED;
+    let deadline = Instant::now() + LIVENESS;
+    let mut last = at_kill;
+    while last <= target {
+        assert!(
+            Instant::now() < deadline,
+            "the writer's counter stopped at {last}, short of {target} (at the kill: {at_kill}): it never resumed"
+        );
+        thread::sleep(Duration::from_millis(20));
+        last = counter_in(&count).unwrap_or(last);
+    }
+
+    // The new window shows its live output: ticks the buffers could not have held at the kill.
     let mut window = reattach(stream, term);
-    let rows = window.screen(term, "new ticks after the takeover", |rows| {
-        ticks(rows).any(|n| n > last_seen)
-    });
-    let first = ticks(&rows).max().expect("a tick");
-    window.screen(term, "ticks keep arriving after the takeover", |rows| {
-        ticks(rows).any(|n| n > first)
-    });
+    window.screen(
+        term,
+        "the window shows ticks written after the takeover",
+        |rows| ticks(rows).any(|n| n > target),
+    );
 
     started.stop(tmp.path());
     assert!(
