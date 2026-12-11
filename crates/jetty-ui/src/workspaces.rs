@@ -203,7 +203,8 @@ pub fn workspace_switcher(
 /// Palette entries: "Switch to Workspace: *name*" for every workspace but
 /// this window's, then "Move Tab to Workspace: *name*" for each of them when
 /// there is an active tab, and "Move Pane to Workspace: *name*" when the
-/// focused pane can move. (New Workspace and Rename Workspace are actions.)
+/// focused pane can move. (New Workspace and Rename Workspace are built-in
+/// rows.)
 pub struct WorkspaceSource;
 
 impl PaletteSource for WorkspaceSource {
@@ -556,10 +557,19 @@ mod tests {
 
     #[test]
     fn palette_has_end_workspace_action() {
-        assert_eq!(
-            crate::palette::action_label(jetty_config::Action::EndWorkspace),
-            "End Workspace"
-        );
+        let b = default_bindings();
+        let cx = WindowFacts {
+            bindings: &b,
+            has_workspace: true,
+            ..WindowFacts::empty()
+        };
+        let mut out = Vec::new();
+        crate::palette::BuiltinSource.entries(&cx, &mut out);
+        let row = out
+            .iter()
+            .find(|e| e.target == PaletteTarget::Builtin(crate::command::CommandId::EndWorkspace))
+            .expect("listed");
+        assert_eq!(row.label, "End Workspace");
     }
 
     /// The colours of every rect the switcher fills in a headless frame,

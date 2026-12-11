@@ -4,7 +4,7 @@
 use jetty_config::{Action, Chord, Profile};
 use jetty_protocol::PROTO_VERSION;
 
-use crate::palette::action_label;
+use crate::command::CommandId;
 use crate::shortcuts::{chord_keys, chord_text};
 
 /// The user guides' address (opened in the browser).
@@ -37,10 +37,9 @@ pub fn shortcut_rows(
         .iter()
         .filter_map(|&a| {
             let (chord, _) = bindings.iter().find(|(_, b)| *b == a)?;
-            Some((
-                action_label(a).to_owned(),
-                ShortcutKeys::Chord(chord_keys(chord)),
-            ))
+            // Every action has a spec (`every_action_has_one_spec`).
+            let name = CommandId::for_action(a).map_or(a.name(), |id| id.spec().name);
+            Some((name.to_owned(), ShortcutKeys::Chord(chord_keys(chord))))
         })
         .collect();
     for (i, p) in profiles.iter().enumerate() {
@@ -134,7 +133,7 @@ mod tests {
             find("New Tab"),
             Some(&Chord(vec!["Ctrl".into(), "Shift".into(), "K".into()]))
         );
-        assert_eq!(find(action_label(Action::ClosePane)), None);
+        assert_eq!(find("Close Pane"), None);
         assert_eq!(
             find("New Tab: Htop"),
             Some(&Chord(vec!["Ctrl".into(), "Alt".into(), "H".into()]))

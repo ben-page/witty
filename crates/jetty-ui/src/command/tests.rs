@@ -68,6 +68,94 @@ fn specs_with_an_action_keep_action_all_order() {
     assert_eq!(in_table, Action::ALL);
 }
 
+/// The palette's and Help's name for each action, as they were before the
+/// table (the palette's `action_label`): pinned here so a spec's `name`
+/// cannot drift.
+const ACTION_NAMES: &[(Action, &str)] = &[
+    (Action::NewTab, "New Tab"),
+    (Action::NewWindow, "New Window"),
+    (Action::ClosePane, "Close Pane"),
+    (Action::SplitRight, "Split Right"),
+    (Action::SplitDown, "Split Down"),
+    (Action::FocusLeft, "Focus Left"),
+    (Action::FocusRight, "Focus Right"),
+    (Action::FocusUp, "Focus Up"),
+    (Action::FocusDown, "Focus Down"),
+    (Action::NextTab, "Next Tab"),
+    (Action::PrevTab, "Previous Tab"),
+    (Action::Copy, "Copy"),
+    (Action::Paste, "Paste"),
+    (Action::ScrollPageUp, "Scroll Page Up"),
+    (Action::ScrollPageDown, "Scroll Page Down"),
+    (Action::FontBigger, "Font Bigger"),
+    (Action::FontSmaller, "Font Smaller"),
+    (Action::FontReset, "Font Reset"),
+    (Action::SelectAll, "Select All"),
+    (Action::CommandPalette, "Command Palette"),
+    (Action::OpenSettings, "Open Settings"),
+    (Action::ToggleScratch, "Toggle Scratch Terminal"),
+    (Action::PromoteScratch, "Promote Scratch to Tab"),
+    (Action::PromotePane, "Promote Pane to Tab"),
+    (Action::MoveTabToNewWindow, "Move Tab to New Window"),
+    (Action::CloseWindow, "Close Window"),
+    (Action::QuitAll, "Quit and End Everything"),
+    (Action::ResizeMode, "Resize Panes"),
+    (Action::ResizeLeft, "Resize Pane Left"),
+    (Action::ResizeRight, "Resize Pane Right"),
+    (Action::ResizeUp, "Resize Pane Up"),
+    (Action::ResizeDown, "Resize Pane Down"),
+    (Action::MenuMode, "Menu Mode"),
+    (Action::CloseTab, "Close Tab"),
+    (Action::RenameTab, "Rename Tab"),
+    (Action::ReopenClosed, "Reopen Last Closed"),
+    (Action::GoToTab1, "Go to Tab 1"),
+    (Action::GoToTab2, "Go to Tab 2"),
+    (Action::GoToTab3, "Go to Tab 3"),
+    (Action::GoToTab4, "Go to Tab 4"),
+    (Action::GoToTab5, "Go to Tab 5"),
+    (Action::GoToTab6, "Go to Tab 6"),
+    (Action::GoToTab7, "Go to Tab 7"),
+    (Action::GoToTab8, "Go to Tab 8"),
+    (Action::GoToLastTab, "Go to Last Tab"),
+    (Action::MoveTabLeft, "Move Tab Left"),
+    (Action::MoveTabRight, "Move Tab Right"),
+    (Action::NewWorkspace, "New Workspace…"),
+    (Action::RenameWorkspace, "Rename Workspace"),
+    (Action::EndWorkspace, "End Workspace"),
+    (Action::ToggleActivityPanel, "Toggle Activity Panel"),
+    (Action::OpenOverview, "Open Overview"),
+    (Action::Find, "Find"),
+    (Action::SelectMode, "Select Mode"),
+];
+
+/// The palette's names for the commands with no action (decisions row 4).
+const NO_ACTION_NAMES: &[(CommandId, &str)] = &[
+    (CommandId::ShowShortcuts, "Keyboard Shortcuts"),
+    (CommandId::OpenUserGuides, "User Guides"),
+    (CommandId::ShowAbout, "About Jetty"),
+    (CommandId::SaveFontSize, "Save Font Size as Default"),
+    (CommandId::CloseOtherTabs, "Close Other Tabs"),
+    (CommandId::TabStyleWrap, "Tab Style: Wrap"),
+    (CommandId::TabStyleScroll, "Tab Style: Scroll"),
+    (CommandId::TabPositionTop, "Tab Position: Top"),
+    (CommandId::TabPositionBottom, "Tab Position: Bottom"),
+];
+
+#[test]
+fn the_palette_and_help_names_are_pinned() {
+    let named: Vec<(Action, &str)> = Action::ALL
+        .iter()
+        .filter_map(|&a| Some((a, CommandId::for_action(a)?.spec().name)))
+        .collect();
+    assert_eq!(named, ACTION_NAMES);
+    let rest: Vec<(CommandId, &str)> = CommandId::ALL
+        .iter()
+        .filter(|id| id.spec().action.is_none())
+        .map(|&id| (id, id.spec().name))
+        .collect();
+    assert_eq!(rest, NO_ACTION_NAMES);
+}
+
 /// One tab holding `terms` (split when there are two).
 fn tab(terms: &[u64]) -> TabView {
     let mut tab = TabView::default();

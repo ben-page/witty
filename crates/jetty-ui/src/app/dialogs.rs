@@ -37,10 +37,11 @@ impl ClientApp {
         }
     }
 
-    /// Carries out the palette entry the user chose.
+    /// Carries out the palette entry the user chose: a built-in row
+    /// resolves now, against the window as it is (as its chord would).
     fn run_palette_target(&mut self, target: &PaletteTarget) {
         match *target {
-            PaletteTarget::Action(a) => self.run_action(a),
+            PaletteTarget::Builtin(id) => self.run_builtin(id),
             PaletteTarget::Command(c) => self.run(c),
         }
     }
@@ -2204,6 +2205,160 @@ mod tests {
         app.close_dialog();
         app.show_dialog(super::super::test_support::AREA, 1, Vec::new());
         assert_eq!(asking(&app), Some("claude-code"));
+    }
+
+    /// Opens the palette, picks the row `name` (the query's first match)
+    /// with Enter, and returns the shortcut it showed.
+    fn pick(app: &mut ClientApp, name: &str) -> Option<String> {
+        app.run(crate::command::Command::OpenPalette);
+        choose(app, name)
+    }
+
+    /// Picks the row `name` in the open palette, as [`pick`] does.
+    fn choose(app: &mut ClientApp, name: &str) -> Option<String> {
+        let Some(Dialog::Palette(p)) = app.dialog.as_mut() else {
+            panic!("the palette is open");
+        };
+        p.set_query(name);
+        let row = p
+            .chosen()
+            .unwrap_or_else(|| panic!("{name:?} matched nothing"));
+        assert_eq!(row.label, name, "the first match");
+        let shortcut = row.shortcut.clone();
+        app.show_dialog(AREA, 1, enter());
+        assert!(
+            !matches!(app.dialog.as_ref(), Some(Dialog::Palette(_))),
+            "{name}: the palette closed"
+        );
+        shortcut
+    }
+
+    #[test]
+    fn a_row_resolves_when_it_is_picked() {
+        // The palette opens over a split tab, the keyboard on terminal 1.
+        let mut app = with_workspace();
+        app.focused = Some(term(1));
+        app.busy.clear();
+        app.run(crate::command::Command::OpenPalette);
+        // Terminal 1 exits while it is open: the tab holds terminal 2 only.
+        let mut tab = jetty_protocol::TabView::default();
+        tab.layout.nodes = [jetty_protocol::LayoutNode::Leaf(term(2))].into();
+        tab.focused = term(2);
+        let mut ws = WorkspaceView::default();
+        ws.id = jetty_protocol::WorkspaceId::from(5);
+        ws.tabs.try_push(tab).expect("within the cap");
+        app.deliver(jetty_protocol::ServerMsg::Workspace(ws));
+        let _ = app.take_sent();
+        // Close Pane acts on the keyboard's terminal when it is picked.
+        let _ = choose(&mut app, "Close Pane");
+        let sent = app.take_sent();
+        assert!(
+            !sent.contains(&ClientMsg::CloseTerminal { term: term(1) }),
+            "nothing for the dead terminal: {sent:?}"
+        );
+        assert_eq!(sent, [ClientMsg::CloseTerminal { term: term(2) }]);
+    }
+
+    #[test]
+    fn commands_without_a_shortcut_are_listed() {
+        use crate::app::link_worker::LinkWorker;
+        use crate::app::test_support::{DesktopCall, FakeDesktop, FakeFiles};
+        use crate::command::SwitcherEntry;
+        use jetty_config::{SettingChange, TabPosition, TabStyle};
+        use jetty_protocol::{LayoutNode, TabId, TabView, WorkspaceId};
+
+        // Two tabs (terminals 1 and 2 split, then terminal 3), the keyboard
+        // on terminal 1, and a second workspace to move it to.
+        let mut app = ClientApp::for_test();
+        let mut ws = split(SplitDir::Right, term(1), term(2));
+        ws.id = WorkspaceId::from(5);
+        ws.tabs[0].id = TabId::from(10);
+        let mut other = TabView::default();
+        other.id = TabId::from(11);
+        other.layout.nodes = [LayoutNode::Leaf(term(3))].into();
+        other.focused = term(3);
+        ws.tabs.try_push(other).expect("within the cap");
+        app.show(ws);
+        app.focused = Some(term(1));
+        let entry = |n: u64, name: &str, here: bool| SwitcherEntry {
+            id: WorkspaceId::from(n),
+            name: name.to_owned(),
+            here,
+            elsewhere: false,
+        };
+        app.workspaces.switcher = vec![entry(5, "main", true), entry(7, "notes", false)];
+        app.palette_sources
+            .push(Box::new(crate::workspaces::WorkspaceSource));
+        let desktop = FakeDesktop::default();
+        app.link_worker = LinkWorker::inline(FakeFiles::with(&[]), Arc::new(desktop.clone()));
+        app.tab_style = TabStyle::Wrap;
+        app.tab_position = TabPosition::Top;
+
+        assert_eq!(pick(&mut app, "Keyboard Shortcuts"), None);
+        assert!(matches!(app.dialog.as_ref(), Some(Dialog::Shortcuts(_))));
+        app.close_dialog();
+        assert_eq!(pick(&mut app, "About Jetty"), None);
+        assert!(matches!(app.dialog.as_ref(), Some(Dialog::About)));
+        app.close_dialog();
+        assert_eq!(pick(&mut app, "User Guides"), None);
+        app.flush_worker();
+        assert_eq!(
+            desktop.calls(),
+            [DesktopCall::Url(crate::help::USER_GUIDES_URL.to_owned())]
+        );
+        for (name, change) in [
+            (
+                "Tab Style: Scroll",
+                SettingChange::TabStyle(TabStyle::Scroll),
+            ),
+            ("Tab Style: Wrap", SettingChange::TabStyle(TabStyle::Wrap)),
+            (
+                "Tab Position: Bottom",
+                SettingChange::TabPosition(TabPosition::Bottom),
+            ),
+            (
+                "Tab Position: Top",
+                SettingChange::TabPosition(TabPosition::Top),
+            ),
+        ] {
+            assert_eq!(pick(&mut app, name), None);
+            assert_eq!(app.take_saved(), [change], "{name}");
+        }
+        let _ = app.take_sent();
+        assert_eq!(pick(&mut app, "Close Other Tabs"), None);
+        assert_eq!(
+            app.take_sent(),
+            [ClientMsg::CloseTab {
+                tab: TabId::from(11)
+            }]
+        );
+        assert_eq!(pick(&mut app, "Move Pane to Workspace: notes"), None);
+        let sent = app.take_sent();
+        assert!(
+            matches!(
+                sent.as_slice(),
+                [ClientMsg::MoveTerminalToWorkspace { term: t, .. }] if *t == term(1)
+            ),
+            "{sent:?}"
+        );
+        // Save Font Size as Default writes this window's size.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("config.toml");
+        let (reads, _) = crossbeam_channel::unbounded();
+        app.settings_writer = Some(
+            super::super::persist::SettingsWriter::start(
+                path.clone(),
+                jetty_config::Settings::default(),
+                reads,
+                egui::Context::default(),
+            )
+            .expect("start"),
+        );
+        app.font_px = 21.0;
+        assert_eq!(pick(&mut app, "Save Font Size as Default"), None);
+        drop(app.settings_writer.take()); // flushes the queued write
+        let written = std::fs::read_to_string(&path).expect("written");
+        assert!(written.contains("21"), "{written}");
     }
 
     #[test]

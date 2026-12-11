@@ -7,7 +7,7 @@ use jetty_core::FocusDir;
 use jetty_protocol::{ClientMsg, KeyEvent, KeyKind, TabId, TerminalId, WireText};
 
 use super::ClientApp;
-use crate::command::{Command, CommandId, command_for_action};
+use crate::command::{Command, CommandId};
 use crate::input::{PasteError, check_paste, is_modifier};
 use crate::input_router::{ResizeKey, Routed, resize_key};
 use crate::menu_keys::MenuNav;
@@ -324,23 +324,39 @@ impl ClientApp {
 
     /// Carries out a shortcut (see [`Self::shortcut_outcome`]).
     pub(super) fn run_action(&mut self, action: Action) {
-        match self.shortcut_outcome(action) {
+        self.carry_out_shortcut(self.shortcut_outcome(action));
+    }
+
+    /// Carries out a built-in command picked now (a palette row), as its
+    /// chord would (see [`Self::builtin_outcome`]).
+    pub(super) fn run_builtin(&mut self, id: CommandId) {
+        self.carry_out_shortcut(self.builtin_outcome(id));
+    }
+
+    /// Runs the command, shows the notice, or does nothing.
+    fn carry_out_shortcut(&mut self, outcome: Shortcut) {
+        match outcome {
             Shortcut::Run(c) => self.run(c),
             Shortcut::Notice(text) => self.show_notice(text),
             Shortcut::Nothing => {}
         }
     }
 
-    /// What a shortcut does: the command its spec resolves to in this
-    /// window, else the spec's refusal notice, if any.
+    /// What a shortcut does: what its command does (see
+    /// [`Self::builtin_outcome`]).
     pub(super) fn shortcut_outcome(&self, action: Action) -> Shortcut {
+        CommandId::for_action(action).map_or(Shortcut::Nothing, |id| self.builtin_outcome(id))
+    }
+
+    /// What a built-in command does now: the command its spec resolves to
+    /// in this window, else the spec's refusal notice, if any.
+    pub(super) fn builtin_outcome(&self, id: CommandId) -> Shortcut {
         let facts = self.window_facts();
-        if let Some(c) = command_for_action(action, &facts) {
+        let spec = id.spec();
+        if let Some(c) = (spec.resolve)(&facts) {
             return Shortcut::Run(c);
         }
-        CommandId::for_action(action)
-            .and_then(|id| (id.spec().refusal)(&facts))
-            .map_or(Shortcut::Nothing, Shortcut::Notice)
+        (spec.refusal)(&facts).map_or(Shortcut::Nothing, Shortcut::Notice)
     }
 
     /// Moves pane focus; does nothing while the scratch terminal has the

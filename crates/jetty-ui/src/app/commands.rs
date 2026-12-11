@@ -12,7 +12,7 @@ use super::dialogs::{
 use super::empty_window::attach_new_profile;
 use super::{ClientApp, Confirmed, CopyTarget, Dialog};
 use crate::command::{Command, tab_terms};
-use crate::palette::{ActionSource, Palette, PaletteSource};
+use crate::palette::{BuiltinSource, Palette, PaletteSource};
 use crate::profiles::{ReopenError, launch_spec, reopen_launch, split_launch};
 use crate::selection::{SelKind, Selection};
 
@@ -359,16 +359,16 @@ impl ClientApp {
         }
     }
 
-    /// Opens the command palette, listing the built-in actions then each
+    /// Opens the command palette, listing the built-in commands then each
     /// registered source's entries. Built once per opening, and not while
-    /// a dialog is open.
+    /// a dialog is open. A built-in row resolves when it is picked.
     fn open_palette(&mut self) {
         if self.dialog.is_open() {
             return;
         }
         let facts = self.window_facts();
         let mut entries = Vec::new();
-        ActionSource.entries(&facts, &mut entries);
+        BuiltinSource.entries(&facts, &mut entries);
         for source in &self.palette_sources {
             source.entries(&facts, &mut entries);
         }

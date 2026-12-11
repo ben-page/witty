@@ -257,7 +257,7 @@ mod tests {
     };
     use jetty_protocol::{LaunchCwd, SplitDir};
 
-    use crate::palette::{ActionSource, Palette};
+    use crate::palette::{BuiltinSource, Palette};
 
     /// A launch's arguments as plain text.
     fn strs(args: &WireVec<WireText<MAX_ARG>, MAX_ARGS>) -> Vec<&str> {
@@ -510,7 +510,7 @@ mod tests {
         assert_eq!(out[1].keywords, "profile Claude Code here");
 
         let mut all = Vec::new();
-        ActionSource.entries(&cx, &mut all);
+        BuiltinSource.entries(&cx, &mut all);
         ProfileSource.entries(&cx, &mut all);
         let mut p = Palette::new(all);
         p.set_query("claude");

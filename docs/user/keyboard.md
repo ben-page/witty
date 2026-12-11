@@ -1,7 +1,8 @@
 # Keyboard
 
 Everything in Jetty can be done from the keyboard. There are three ways in: shortcuts, menu mode, and the command
-palette (Ctrl+Shift+P). Every command in the menus is also in the palette.
+palette (Ctrl+Shift+P). Every command in the menus is also in the palette. In a window that shows only the Overview,
+the palette lists only the commands that can run there.
 
 ## Menu mode
 

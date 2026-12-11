@@ -2,9 +2,9 @@
 //! [`PaletteSource`]s, and the modal that shows it.
 
 use egui::{Align2, FontId, Id, Key, Modal, Modifiers, Sense, TextEdit, Vec2};
-use jetty_config::{Action, Chord};
+use jetty_config::Chord;
 
-use crate::command::{Command, WindowFacts};
+use crate::command::{Command, CommandId, Offer, WindowFacts};
 use crate::shortcuts::{chord_label, chord_matches};
 
 /// Rows shown at once.
@@ -14,8 +14,9 @@ pub const MAX_ROWS: usize = 12;
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum PaletteTarget {
-    /// Run a shortcut action.
-    Action(Action),
+    /// Run a built-in command: its spec resolves it when the row is picked,
+    /// against the window as it is then.
+    Builtin(CommandId),
     /// Run a menu command.
     Command(Command),
 }
@@ -39,84 +40,26 @@ pub trait PaletteSource {
     fn entries(&self, facts: &WindowFacts<'_>, out: &mut Vec<PaletteEntry>);
 }
 
-/// One entry per [`Action`], in declaration order, with its bound shortcut.
-/// Single window mode leaves out New Window and Move Tab to New Window.
-pub struct ActionSource;
+/// One row per built-in command the window offers ([`CommandId::offer`]),
+/// in table order, with its name and its bound shortcut. A window with a
+/// workspace lists every one, whether or not it can act now; a window with
+/// none lists only what can run there (#130).
+pub struct BuiltinSource;
 
-impl PaletteSource for ActionSource {
+impl PaletteSource for BuiltinSource {
     fn entries(&self, facts: &WindowFacts<'_>, out: &mut Vec<PaletteEntry>) {
-        let opens_windows = crate::command::opens_windows(facts.window_mode);
-        let offered = |a: &&Action| {
-            opens_windows || !matches!(a, Action::NewWindow | Action::MoveTabToNewWindow)
-        };
-        out.extend(Action::ALL.iter().filter(offered).map(|&a| PaletteEntry {
-            label: action_label(a).to_owned(),
-            keywords: a.name().replace('_', " "),
-            shortcut: chord_label(facts.bindings, a),
-            target: PaletteTarget::Action(a),
-        }));
-    }
-}
-
-/// The words the palette shows for an action.
-#[must_use]
-pub fn action_label(a: Action) -> &'static str {
-    match a {
-        Action::NewTab => "New Tab",
-        Action::NewWindow => "New Window",
-        Action::ClosePane => "Close Pane",
-        Action::SplitRight => "Split Right",
-        Action::SplitDown => "Split Down",
-        Action::FocusLeft => "Focus Left",
-        Action::FocusRight => "Focus Right",
-        Action::FocusUp => "Focus Up",
-        Action::FocusDown => "Focus Down",
-        Action::NextTab => "Next Tab",
-        Action::PrevTab => "Previous Tab",
-        Action::Copy => "Copy",
-        Action::Paste => "Paste",
-        Action::ScrollPageUp => "Scroll Page Up",
-        Action::ScrollPageDown => "Scroll Page Down",
-        Action::FontBigger => "Font Bigger",
-        Action::FontSmaller => "Font Smaller",
-        Action::FontReset => "Font Reset",
-        Action::SelectAll => "Select All",
-        Action::CommandPalette => "Command Palette",
-        Action::OpenSettings => "Open Settings",
-        Action::ToggleScratch => "Toggle Scratch Terminal",
-        Action::PromoteScratch => "Promote Scratch to Tab",
-        Action::PromotePane => "Promote Pane to Tab",
-        Action::MoveTabToNewWindow => "Move Tab to New Window",
-        Action::CloseWindow => "Close Window",
-        Action::QuitAll => "Quit and End Everything",
-        Action::ResizeMode => "Resize Panes",
-        Action::ResizeLeft => "Resize Pane Left",
-        Action::ResizeRight => "Resize Pane Right",
-        Action::ResizeUp => "Resize Pane Up",
-        Action::ResizeDown => "Resize Pane Down",
-        Action::MenuMode => "Menu Mode",
-        Action::CloseTab => "Close Tab",
-        Action::RenameTab => "Rename Tab",
-        Action::ReopenClosed => "Reopen Last Closed",
-        Action::GoToTab1 => "Go to Tab 1",
-        Action::GoToTab2 => "Go to Tab 2",
-        Action::GoToTab3 => "Go to Tab 3",
-        Action::GoToTab4 => "Go to Tab 4",
-        Action::GoToTab5 => "Go to Tab 5",
-        Action::GoToTab6 => "Go to Tab 6",
-        Action::GoToTab7 => "Go to Tab 7",
-        Action::GoToTab8 => "Go to Tab 8",
-        Action::GoToLastTab => "Go to Last Tab",
-        Action::MoveTabLeft => "Move Tab Left",
-        Action::MoveTabRight => "Move Tab Right",
-        Action::NewWorkspace => "New Workspace…",
-        Action::RenameWorkspace => "Rename Workspace",
-        Action::EndWorkspace => "End Workspace",
-        Action::ToggleActivityPanel => "Toggle Activity Panel",
-        Action::OpenOverview => "Open Overview",
-        Action::Find => "Find",
-        Action::SelectMode => "Select Mode",
-        _ => a.name(),
+        out.extend(
+            CommandId::ALL
+                .iter()
+                .filter_map(|id| id.offer(facts))
+                .filter(|offer| facts.has_workspace || offer.command.is_some())
+                .map(|Offer { spec, .. }| PaletteEntry {
+                    label: spec.name.to_owned(),
+                    keywords: spec.action.map_or_default(|a| a.name().replace('_', " ")),
+                    shortcut: spec.action.and_then(|a| chord_label(facts.bindings, a)),
+                    target: PaletteTarget::Builtin(spec.id),
+                }),
+        );
     }
 }
 
@@ -420,25 +363,83 @@ pub fn show(ctx: &egui::Context, p: &mut Palette, toggle_chord: Option<&Chord>) 
 mod tests {
     use super::*;
     use crate::test_frame::HeadlessUi;
-    use jetty_config::default_bindings;
+    use jetty_config::{Action, default_bindings};
 
     fn actions() -> Palette {
         actions_in(jetty_config::WindowMode::Window)
     }
 
-    /// The action entries for a window in `mode`.
+    /// The built-in rows for a window in `mode` showing a workspace.
     fn actions_in(mode: jetty_config::WindowMode) -> Palette {
         let b = default_bindings();
         let mut out = Vec::new();
-        ActionSource.entries(
+        BuiltinSource.entries(
             &WindowFacts {
                 bindings: &b,
                 window_mode: mode,
+                has_workspace: true,
                 ..WindowFacts::empty()
             },
             &mut out,
         );
         Palette::new(out)
+    }
+
+    #[test]
+    fn a_window_with_no_workspace_lists_only_what_can_run() {
+        use jetty_protocol::{TabView, TerminalId, WorkspaceId};
+        let b = default_bindings();
+        let tabs = [TabView::default(), TabView::default()];
+        // Even with stale targets: nothing here may act on a workspace.
+        let facts = WindowFacts {
+            bindings: &b,
+            window_mode: jetty_config::WindowMode::Window,
+            has_workspace: false,
+            focused: Some(TerminalId::from(1)),
+            key_target: Some(TerminalId::from(1)),
+            active_tab: Some(0),
+            tabs: &tabs,
+            has_selection: true,
+            has_scratch: true,
+            workspace: Some(WorkspaceId::from(1)),
+            ..WindowFacts::empty()
+        };
+        let mut out = Vec::new();
+        BuiltinSource.entries(&facts, &mut out);
+        let labels: Vec<&str> = out.iter().map(|e| e.label.as_str()).collect();
+        for gone in [
+            "Split Right",
+            "Close Pane",
+            "Go to Tab 1",
+            "Toggle Scratch Terminal",
+        ] {
+            assert!(!labels.contains(&gone), "{gone} is listed: {labels:?}");
+        }
+        assert_eq!(
+            labels,
+            [
+                "New Tab",
+                "New Window",
+                "Font Bigger",
+                "Font Smaller",
+                "Font Reset",
+                "Command Palette",
+                "Open Settings",
+                "Close Window",
+                "Quit and End Everything",
+                "Menu Mode",
+                "New Workspace…",
+                "Open Overview",
+                "Keyboard Shortcuts",
+                "User Guides",
+                "About Jetty",
+                "Save Font Size as Default",
+                "Tab Style: Wrap",
+                "Tab Style: Scroll",
+                "Tab Position: Top",
+                "Tab Position: Bottom",
+            ]
+        );
     }
 
     fn first(p: &mut Palette, q: &str) -> PaletteTarget {
@@ -450,42 +451,64 @@ mod tests {
     }
 
     #[test]
-    fn action_entries_list_every_action_with_its_shortcut() {
+    fn builtin_rows_list_every_command_with_its_shortcut() {
+        // With a workspace: every command, in table order, named as the
+        // table names it, whether or not it can act now.
         let p = actions();
-        assert_eq!(p.entries.len(), Action::ALL.len());
+        let rows: Vec<(&str, &PaletteTarget)> = p
+            .entries
+            .iter()
+            .map(|e| (e.label.as_str(), &e.target))
+            .collect();
+        let table: Vec<(&str, PaletteTarget)> = CommandId::ALL
+            .iter()
+            .map(|&id| (id.spec().name, PaletteTarget::Builtin(id)))
+            .collect();
+        assert_eq!(rows, table.iter().map(|(n, t)| (*n, t)).collect::<Vec<_>>());
+        // A command with no action has no shortcut.
+        for e in &p.entries {
+            if let PaletteTarget::Builtin(id) = e.target
+                && id.spec().action.is_none()
+            {
+                assert_eq!(e.shortcut, None, "{id:?}");
+            }
+        }
         let find = |a| {
             p.entries
                 .iter()
-                .find(|e| e.target == PaletteTarget::Action(a))
+                .find(|e| e.target == PaletteTarget::Builtin(a))
                 .unwrap()
         };
         assert_eq!(
-            find(Action::NewTab).shortcut.as_deref(),
+            find(CommandId::NewTab).shortcut.as_deref(),
             Some("Ctrl+Shift+T")
         );
-        assert_eq!(find(Action::ToggleScratch).shortcut.as_deref(), Some("F12"));
         assert_eq!(
-            find(Action::NewWindow).shortcut.as_deref(),
+            find(CommandId::ToggleScratch).shortcut.as_deref(),
+            Some("F12")
+        );
+        assert_eq!(
+            find(CommandId::NewWindow).shortcut.as_deref(),
             Some("Ctrl+Shift+N")
         );
-        assert_eq!(find(Action::MoveTabToNewWindow).shortcut, None);
+        assert_eq!(find(CommandId::MoveTabToNewWindow).shortcut, None);
     }
 
     #[test]
     fn single_mode_palette_hides_new_window_entries() {
         use jetty_config::WindowMode;
-        let hidden = [Action::NewWindow, Action::MoveTabToNewWindow];
-        let has = |p: &Palette, a: Action| {
+        let hidden = [CommandId::NewWindow, CommandId::MoveTabToNewWindow];
+        let has = |p: &Palette, a: CommandId| {
             p.entries
                 .iter()
-                .any(|e| e.target == PaletteTarget::Action(a))
+                .any(|e| e.target == PaletteTarget::Builtin(a))
         };
         let single = actions_in(WindowMode::Single);
         for a in hidden {
             assert!(!has(&single, a), "{a:?} is listed");
         }
-        assert_eq!(single.entries.len(), Action::ALL.len() - hidden.len());
-        assert!(has(&single, Action::NewWorkspace));
+        assert_eq!(single.entries.len(), CommandId::ALL.len() - hidden.len());
+        assert!(has(&single, CommandId::NewWorkspace));
         for mode in [WindowMode::Window, WindowMode::Switcher] {
             let p = actions_in(mode);
             for a in hidden {
@@ -500,30 +523,14 @@ mod tests {
         let e = p
             .entries
             .iter()
-            .find(|e| e.target == PaletteTarget::Action(Action::ToggleActivityPanel))
+            .find(|e| e.target == PaletteTarget::Builtin(CommandId::ToggleActivityPanel))
             .expect("listed");
         assert_eq!(e.label, "Toggle Activity Panel");
         assert_eq!(e.shortcut.as_deref(), Some("Ctrl+Shift+Y"));
         assert_eq!(
             first(&mut p, "activity"),
-            PaletteTarget::Action(Action::ToggleActivityPanel)
+            PaletteTarget::Builtin(CommandId::ToggleActivityPanel)
         );
-    }
-
-    #[test]
-    fn action_labels_cover_every_action() {
-        for &a in Action::ALL {
-            assert!(!action_label(a).is_empty(), "{a:?}");
-            assert_ne!(action_label(a), a.name(), "{a:?} has no label");
-        }
-    }
-
-    #[test]
-    fn the_command_table_names_each_action_as_the_palette_does() {
-        for &a in Action::ALL {
-            let id = crate::command::CommandId::for_action(a);
-            assert_eq!(id.map(|id| id.spec().name), Some(action_label(a)), "{a:?}");
-        }
     }
 
     #[test]
@@ -531,10 +538,10 @@ mod tests {
         let mut p = actions();
         p.set_query("sr");
         p.set_query("");
-        assert_eq!(p.matches, (0..Action::ALL.len()).collect::<Vec<_>>());
+        assert_eq!(p.matches, (0..CommandId::ALL.len()).collect::<Vec<_>>());
         assert_eq!(
             p.chosen().map(|e| e.target.clone()),
-            Some(PaletteTarget::Action(Action::ALL[0]))
+            Some(PaletteTarget::Builtin(CommandId::ALL[0]))
         );
     }
 
@@ -543,8 +550,8 @@ mod tests {
         let mut p = actions();
         p.set_query("sr");
         let order: Vec<_> = p.visible().map(|(_, e)| e.target.clone()).collect();
-        let at = |a| order.iter().position(|t| *t == PaletteTarget::Action(a));
-        assert!(at(Action::SplitRight).unwrap() < at(Action::ScrollPageUp).unwrap());
+        let at = |a| order.iter().position(|t| *t == PaletteTarget::Builtin(a));
+        assert!(at(CommandId::SplitRight).unwrap() < at(CommandId::ScrollPageUp).unwrap());
     }
 
     #[test]
@@ -556,8 +563,8 @@ mod tests {
             .iter()
             .map(|&i| p.entries[i].target.clone())
             .collect();
-        let at = |a| order.iter().position(|t| *t == PaletteTarget::Action(a));
-        assert!(at(Action::Paste).unwrap() < at(Action::CommandPalette).unwrap());
+        let at = |a| order.iter().position(|t| *t == PaletteTarget::Builtin(a));
+        assert!(at(CommandId::Paste).unwrap() < at(CommandId::CommandPalette).unwrap());
     }
 
     #[test]
@@ -565,11 +572,11 @@ mod tests {
         let mut p = actions();
         assert_eq!(
             first(&mut p, "split_right"),
-            PaletteTarget::Action(Action::SplitRight)
+            PaletteTarget::Builtin(CommandId::SplitRight)
         );
         assert_eq!(
             first(&mut p, "toggle_scratch"),
-            PaletteTarget::Action(Action::ToggleScratch)
+            PaletteTarget::Builtin(CommandId::ToggleScratch)
         );
     }
 
@@ -586,14 +593,14 @@ mod tests {
             .iter()
             .map(|&i| p.entries[i].target.clone())
             .collect();
-        let at = |a| order.iter().position(|t| *t == PaletteTarget::Action(a));
+        let at = |a| order.iter().position(|t| *t == PaletteTarget::Builtin(a));
         assert!(
-            at(Action::ToggleScratch).unwrap() < at(Action::PromoteScratch).unwrap(),
+            at(CommandId::ToggleScratch).unwrap() < at(CommandId::PromoteScratch).unwrap(),
             "declaration order, not the shorter label: {order:?}"
         );
         assert_eq!(
             first(&mut p, "scratch"),
-            PaletteTarget::Action(Action::ToggleScratch)
+            PaletteTarget::Builtin(CommandId::ToggleScratch)
         );
     }
 
@@ -624,11 +631,11 @@ mod tests {
         let mut p = actions();
         assert_eq!(
             first(&mut p, "NEW TAB"),
-            PaletteTarget::Action(Action::NewTab)
+            PaletteTarget::Builtin(CommandId::NewTab)
         );
         assert_eq!(
             first(&mut p, "new tab"),
-            PaletteTarget::Action(Action::NewTab)
+            PaletteTarget::Builtin(CommandId::NewTab)
         );
         assert_eq!(score("SR", "Split Right"), score("sr", "split right"));
     }
@@ -650,7 +657,7 @@ mod tests {
         p.move_selection(2);
         assert_eq!(p.selected, 2);
         p.move_selection(1000);
-        assert_eq!(p.selected, Action::ALL.len() - 1);
+        assert_eq!(p.selected, CommandId::ALL.len() - 1);
         p.set_query("tab");
         assert_eq!(p.selected, 0);
         p.move_selection(-1000);
@@ -676,7 +683,7 @@ mod tests {
             let _ = p.visible().count();
         }
         p.set_query("   ");
-        assert_eq!(p.matches.len(), Action::ALL.len());
+        assert_eq!(p.matches.len(), CommandId::ALL.len());
         assert_eq!(score(&"a".repeat(10_000), "new tab"), None);
     }
 
@@ -761,15 +768,18 @@ mod tests {
         let b = default_bindings();
         let cx = WindowFacts {
             bindings: &b,
+            window_mode: jetty_config::WindowMode::Window,
+            has_workspace: true,
             ..WindowFacts::empty()
         };
-        let sources: Vec<Box<dyn PaletteSource>> = vec![Box::new(ActionSource), Box::new(Profiles)];
+        let sources: Vec<Box<dyn PaletteSource>> =
+            vec![Box::new(BuiltinSource), Box::new(Profiles)];
         let mut out = Vec::new();
         for src in &sources {
             src.entries(&cx, &mut out);
         }
         let mut p = Palette::new(out);
-        assert_eq!(p.entries.len(), Action::ALL.len() + 1);
+        assert_eq!(p.entries.len(), CommandId::ALL.len() + 1);
         assert_eq!(
             p.entries.last().map(|e| e.label.as_str()),
             Some("Profile: fish")
