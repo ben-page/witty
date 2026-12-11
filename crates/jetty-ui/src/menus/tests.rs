@@ -1324,7 +1324,10 @@ fn bar_frame_at(
             });
     });
     LAST.with(|c| *c.borrow_mut() = drawn);
-    picked
+    picked.map(|p| match p {
+        MenuPick::Run(c) => c,
+        MenuPick::OpenSubmenu { .. } => panic!("menu mode is off, yet a pick opened a submenu"),
+    })
 }
 
 thread_local! {
@@ -2015,4 +2018,188 @@ fn single_window_mode_offers_no_second_window_anywhere() {
             assert_eq!(listed, expect, "{surface} in {mode:?}");
         }
     }
+}
+
+/// One headless frame of the menu bar in menu mode `mode` with `highlight`,
+/// for the window `cx`: what a click picked, and what was drawn.
+fn mode_frame(
+    h: &mut HeadlessUi,
+    cx: &WindowFacts<'_>,
+    mode: &MenuBarMode,
+    highlight: Option<usize>,
+    events: Vec<egui::Event>,
+) -> (Option<MenuPick>, Drawn) {
+    let colors = crisp_dark();
+    let mut picked = None;
+    let drawn = h.frame(events, |ui| {
+        egui::Panel::top("jetty-menu")
+            .frame(crate::chrome::menu_frame(&colors))
+            .show_separator_line(false)
+            .show(ui, |ui| {
+                picked = menu_bar(ui, cx, mode, highlight, &colors, NO_OVERVIEW);
+            });
+    });
+    (picked, drawn)
+}
+
+/// Menu mode with `path` open, drawn until its drop-downs have faded in.
+fn mode_settled(
+    h: &mut HeadlessUi,
+    cx: &WindowFacts<'_>,
+    path: &[usize],
+    highlight: Option<usize>,
+) -> Drawn {
+    let mode = MenuBarMode::Open(path.to_vec());
+    let mut drawn = Drawn::default();
+    for _ in 0..12 {
+        drawn = mode_frame(h, cx, &mode, highlight, vec![]).1;
+    }
+    drawn
+}
+
+/// The text menu mode draws for `e`: its key, then its label.
+fn badged_text(e: &Entry) -> String {
+    match e.letter {
+        Some(l) => format!("{}{}", l.to_ascii_uppercase(), e.label),
+        None => e.label.clone(),
+    }
+}
+
+/// The text shape drawn with exactly `text`.
+fn text_shape<'a>(drawn: &'a Drawn, text: &str) -> &'a egui::epaint::TextShape {
+    drawn
+        .shapes
+        .iter()
+        .find_map(|cs| match &cs.shape {
+            egui::Shape::Text(t) if t.galley.text() == text => Some(t),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{text:?} is drawn"))
+}
+
+/// In menu mode with `path` open, clicks the text `text`: what the click
+/// picked.
+fn mode_click(cx: &WindowFacts<'_>, path: &[usize], text: &str) -> Option<MenuPick> {
+    let mut h = HeadlessUi::new(egui::vec2(1440.0, 900.0));
+    let mode = MenuBarMode::Open(path.to_vec());
+    let at = text_shape(&mode_settled(&mut h, cx, path, None), text)
+        .visual_bounding_rect()
+        .center();
+    let _ = mode_frame(&mut h, cx, &mode, None, vec![egui::Event::PointerMoved(at)]);
+    mode_frame(&mut h, cx, &mode, None, click_at(at)).0
+}
+
+/// The Tab menu's index in the bar and the index of its entry `label`.
+fn tab_entry(cx: &WindowFacts<'_>, label: &str) -> (usize, Entry) {
+    let tab = menu_entries(top("Tab"), cx);
+    let i = tab.iter().position(|e| e.label == label).unwrap();
+    (i, tab[i].clone())
+}
+
+const TAB_MENU: usize = 3;
+
+#[test]
+fn in_menu_mode_a_click_opens_a_submenu_and_runs_an_entry_inside_one() {
+    let f = fixture();
+    let cx = full(&f);
+    assert_eq!(TOP_MENUS[TAB_MENU].title, "Tab");
+    let (go, go_entry) = tab_entry(&cx, "Go to Tab");
+    let (style, style_entry) = tab_entry(&cx, "Tab Style");
+    // A submenu's entry opens it, as its letter does.
+    assert_eq!(
+        mode_click(&cx, &[TAB_MENU], &badged_text(&style_entry)),
+        Some(MenuPick::OpenSubmenu {
+            depth: 0,
+            index: style
+        })
+    );
+    // An entry inside the open submenu runs.
+    let vim = &tab_sub(&cx, "Go to Tab")[1];
+    assert_eq!(
+        mode_click(&cx, &[TAB_MENU, go], &badged_text(vim)),
+        Some(MenuPick::Run(Command::SelectTab(1)))
+    );
+    // The parent of the open submenu: it opens it again (stays open).
+    assert_eq!(
+        mode_click(&cx, &[TAB_MENU, go], &badged_text(&go_entry)),
+        Some(MenuPick::OpenSubmenu {
+            depth: 0,
+            index: go
+        })
+    );
+    // Another submenu's entry of the level above opens that one instead.
+    assert_eq!(
+        mode_click(&cx, &[TAB_MENU, go], &badged_text(&style_entry)),
+        Some(MenuPick::OpenSubmenu {
+            depth: 0,
+            index: style
+        })
+    );
+}
+
+#[test]
+fn in_menu_mode_a_click_on_a_disabled_entry_or_a_note_picks_nothing() {
+    let f = fixture();
+    let cx = full(&f);
+    // The first tab of two cannot move left.
+    let (_, left) = tab_entry(&cx, "Move Tab Left");
+    assert!(!enabled(&left));
+    assert_eq!(mode_click(&cx, &[TAB_MENU], &badged_text(&left)), None);
+    // No tabs: Go to Tab holds a note.
+    let bare = bare(&f);
+    let (go, _) = tab_entry(&bare, "Go to Tab");
+    assert_eq!(mode_click(&bare, &[TAB_MENU, go], "No tabs"), None);
+}
+
+#[test]
+fn menu_mode_draws_each_open_level_with_its_badges_and_highlight() {
+    let f = fixture();
+    let cx = full(&f);
+    let mut h = HeadlessUi::new(egui::vec2(1440.0, 900.0));
+    let (go, _) = tab_entry(&cx, "Go to Tab");
+    // Go to Tab open, its second row highlighted.
+    let drawn = mode_settled(&mut h, &cx, &[TAB_MENU, go], Some(1));
+    let style = h.ctx.global_style();
+    let selected = style.visuals.selection.bg_fill;
+    let badged = |e: &Entry| {
+        // The text is the key, then the label; the key's section is boxed.
+        let t = text_shape(&drawn, &badged_text(e));
+        let sections = &t.galley.job.sections;
+        assert_eq!(
+            (sections.len(), sections[0].format.background),
+            (2, style.visuals.extreme_bg_color),
+            "{:?} has its key in a box",
+            e.label
+        );
+        t.visual_bounding_rect().center()
+    };
+    let highlighted = |at| drawn.filled_rect_at(selected, at).is_some();
+    // The open top menu's title: its key's box is filled.
+    let title = text_shape(&drawn, "TTab");
+    assert_eq!(title.galley.job.sections[0].format.background, selected);
+    assert_ne!(
+        text_shape(&drawn, "FFile").galley.job.sections[0]
+            .format
+            .background,
+        selected
+    );
+    // The top menu: every entry with a key shows it; the entry whose
+    // submenu is open is highlighted, and only it.
+    let tab = menu_entries(top("Tab"), &cx);
+    for (i, e) in tab.iter().enumerate() {
+        if e.letter.is_some() {
+            let at = badged(e);
+            assert_eq!(highlighted(at), i == go, "{:?}", e.label);
+        }
+    }
+    // The submenu: its rows' keys, the highlight on the second.
+    let rows = tab_sub(&cx, "Go to Tab");
+    assert_eq!(rows.len(), 2);
+    for (i, e) in rows.iter().enumerate() {
+        let at = badged(e);
+        assert_eq!(highlighted(at), i == 1, "{:?}", e.label);
+    }
+    // The active tab is marked beside its chord; the other keeps its chord.
+    assert!(drew(&drawn, "✔ Ctrl+Alt+1"));
+    assert!(drew(&drawn, "Ctrl+Alt+2"));
 }

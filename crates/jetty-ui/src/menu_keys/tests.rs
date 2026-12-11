@@ -541,3 +541,34 @@ fn a_click_outside_the_menus_leaves() {
     assert_eq!(menu_event(&mut n, &input(&b, true, false), &click), None);
     assert_eq!(n.mode, MenuBarMode::Off);
 }
+
+#[test]
+fn open_child_opens_a_submenu_as_its_letter_does() {
+    // From the top menu: the same mode as the entry's letter gives.
+    let mut by_letter = nav(opened(&[1]));
+    press(&mut by_letter, key_of(letter(&[1], "New Tab with Profile")));
+    let mut n = nav(opened(&[1]));
+    n.highlight = Some(0);
+    n.open_child(0, 1);
+    assert_eq!(n.mode, by_letter.mode);
+    assert_eq!(n.mode, opened(&[1, 1]));
+    assert_eq!(n.highlight, None);
+    // The parent of the open submenu: it stays open, the highlight starts over.
+    n.highlight = Some(1);
+    n.open_child(0, 1);
+    assert_eq!((n.mode.clone(), n.highlight), (opened(&[1, 1]), None));
+    // An entry of a level above the deepest closes the levels below it.
+    let mut n = nav(opened(&[0, 1, 0]));
+    n.open_child(0, 3);
+    assert_eq!(n.mode, opened(&[0, 3]));
+}
+
+#[test]
+fn open_child_ignores_a_level_that_is_not_open() {
+    for mode in [MenuBarMode::Off, MenuBarMode::Bar, opened(&[1])] {
+        let mut n = nav(mode.clone());
+        n.highlight = Some(0);
+        n.open_child(1, 0);
+        assert_eq!((n.mode, n.highlight), (mode, Some(0)));
+    }
+}

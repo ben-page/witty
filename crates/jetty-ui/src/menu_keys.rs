@@ -485,6 +485,20 @@ impl MenuNav {
         self.highlight = None;
     }
 
+    /// Opens the submenu at entry `index` of the open level at `depth` (0:
+    /// the top menu), closing any deeper level, as a click on that entry
+    /// does. The highlight starts over. Nothing happens unless that level
+    /// is open.
+    pub fn open_child(&mut self, depth: usize, index: usize) {
+        if let MenuBarMode::Open(path) = &mut self.mode
+            && depth < path.len()
+        {
+            path.truncate(depth + 1);
+            path.push(index);
+            self.highlight = None;
+        }
+    }
+
     /// Leaves menu mode.
     pub fn leave(&mut self) {
         self.mode = MenuBarMode::Off;

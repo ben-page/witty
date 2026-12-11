@@ -9,9 +9,9 @@ use egui::{
     Align, Button, Color32, CornerRadius, Layout, Margin, Popup, PopupAnchor, RectAlign, Stroke, Ui,
 };
 
-use super::{draw_entries, menu_entries, menu_popup_id};
+use super::{MenuPick, draw_menu, menu_entries, menu_popup_id};
 use crate::chrome::MenuStyles;
-use crate::command::{Command, WindowFacts};
+use crate::command::WindowFacts;
 use crate::menu_keys::MenuBarMode;
 use crate::menu_tree::{Entry, EntryKind, TOP_MENUS};
 
@@ -26,7 +26,7 @@ pub(super) fn keyboard_bar(
     mode: &MenuBarMode,
     highlight: Option<usize>,
     styles: &MenuStyles,
-    picked: &mut Option<Command>,
+    picked: &mut Option<MenuPick>,
 ) {
     let path: &[usize] = match mode {
         MenuBarMode::Open(path) => path,
@@ -45,7 +45,7 @@ pub(super) fn keyboard_bar(
         let title = badged(ui, Some(top.letter), top.title, marked == Some(i));
         let r = ui.menu_button(title, |ui| {
             let entries = menu_entries(top, cx);
-            draw_entries(ui, &entries, picked);
+            draw_menu(ui, &entries, picked);
         });
         if path.first() == Some(&i) {
             anchor = Some(PopupAnchor::from(&r.response));
@@ -88,7 +88,7 @@ fn draw_open_path(
     highlight: Option<usize>,
     anchor: PopupAnchor,
     style: &StyleModifier,
-    picked: &mut Option<Command>,
+    picked: &mut Option<MenuPick>,
 ) {
     let mut level = root;
     let mut anchor = anchor;
@@ -107,7 +107,7 @@ fn draw_open_path(
         .layout(Layout::top_down_justified(Align::Min))
         .show(|ui| {
             ui.set_min_width(MIN_MENU_WIDTH);
-            draw_level(ui, level, marked, child, picked)
+            draw_level(ui, level, depth, marked, child, picked)
         });
         let (Some(child), Some(Some(child_anchor))) = (child, shown.map(|r| r.inner)) else {
             break;
@@ -121,14 +121,17 @@ fn draw_open_path(
     }
 }
 
-/// The entries of one open level, `marked` highlighted. Returns where the
-/// entry at `child` is, to anchor its submenu.
+/// The entries of the open level at `depth`, `marked` highlighted. A click
+/// runs an entry or opens a submenu, as its letter does; a disabled entry
+/// or a note takes no click. Returns where the entry at `child` is, to
+/// anchor its submenu.
 fn draw_level(
     ui: &mut Ui,
     entries: &[Entry],
+    depth: usize,
     marked: Option<usize>,
     child: Option<usize>,
-    picked: &mut Option<Command>,
+    picked: &mut Option<MenuPick>,
 ) -> Option<PopupAnchor> {
     let mut child_anchor = None;
     for (i, e) in entries.iter().enumerate() {
@@ -149,7 +152,7 @@ fn draw_level(
                 if ui.add_enabled(command.is_some(), button).clicked()
                     && let Some(command) = command
                 {
-                    *picked = Some(*command);
+                    *picked = Some(MenuPick::Run(*command));
                 }
             }
             EntryKind::Radio {
@@ -166,7 +169,7 @@ fn draw_level(
                     .selected(selected)
                     .shortcut_text(text);
                 if ui.add(button).clicked() {
-                    *picked = Some(*command);
+                    *picked = Some(MenuPick::Run(*command));
                 }
             }
             EntryKind::Check { command, checked } => {
@@ -182,7 +185,7 @@ fn draw_level(
                 if ui.add_enabled(command.is_some(), button).clicked()
                     && let Some(command) = command
                 {
-                    *picked = Some(*command);
+                    *picked = Some(MenuPick::Run(*command));
                 }
             }
             EntryKind::Submenu(_) => {
@@ -190,6 +193,9 @@ fn draw_level(
                     .selected(selected)
                     .shortcut_text("›");
                 let r = ui.add(button);
+                if r.clicked() {
+                    *picked = Some(MenuPick::OpenSubmenu { depth, index: i });
+                }
                 if child == Some(i) {
                     child_anchor = Some(PopupAnchor::from(&r));
                 }
@@ -248,6 +254,7 @@ fn badged(ui: &Ui, letter: Option<char>, label: &str, strong: bool) -> LayoutJob
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::command::Command;
 
     #[test]
     fn breadcrumb_follows_the_open_path() {

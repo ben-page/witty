@@ -46,7 +46,23 @@ pub fn badge_text(count: u32) -> Option<String> {
     }
 }
 
-/// The window's menu bar. Returns the command picked this frame, if any.
+/// What a click in the menu bar picked.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MenuPick {
+    /// Run this command (an entry, or the Overview button).
+    Run(Command),
+    /// In menu mode: open the submenu at entry `index` of the open level at
+    /// `depth` (0: the top menu), as its letter does.
+    OpenSubmenu {
+        /// The open level the clicked entry is in.
+        depth: usize,
+        /// The clicked entry's index in that level.
+        index: usize,
+    },
+}
+
+/// The window's menu bar. Returns what a click picked this frame, if
+/// anything.
 ///
 /// With menu mode off and every menu closed it builds no entries: a menu's
 /// entries are built only inside its open closure. Its text (the titles,
@@ -63,7 +79,7 @@ pub fn menu_bar(
     highlight: Option<usize>,
     colors: &ChromeColors,
     overview: OverviewButton,
-) -> Option<Command> {
+) -> Option<MenuPick> {
     let mut picked = None;
     let styles = crate::chrome::menu_styles(ui.ctx(), colors);
     let bar = egui::MenuBar::new()
@@ -74,7 +90,7 @@ pub fn menu_bar(
             for top in TOP_MENUS {
                 ui.menu_button(top.title, |ui| {
                     let entries = menu_entries(top, cx);
-                    draw_entries(ui, &entries, &mut picked);
+                    draw_menu(ui, &entries, &mut picked);
                 });
             }
         } else {
@@ -91,7 +107,7 @@ pub fn menu_bar(
                 let layout = egui::Layout::right_to_left(egui::Align::Center);
                 ui.allocate_ui_with_layout(size, layout, |ui| {
                     if overview_button(ui, colors, overview, sizes) {
-                        picked = Some(Command::OpenOverview);
+                        picked = Some(MenuPick::Run(Command::OpenOverview));
                     }
                 });
             }
@@ -289,6 +305,16 @@ pub fn menu_entries(menu: &TopMenu, cx: &WindowFacts<'_>) -> Vec<Entry> {
     let mut entries = entries::build(entries::layout(menu.id), cx);
     assign_letters(&mut entries);
     entries
+}
+
+/// Draws `entries` into a menu opened with the mouse, recording the
+/// command picked as a [`MenuPick::Run`].
+fn draw_menu(ui: &mut Ui, entries: &[Entry], picked: &mut Option<MenuPick>) {
+    let mut run = None;
+    draw_entries(ui, entries, &mut run);
+    if let Some(command) = run {
+        *picked = Some(MenuPick::Run(command));
+    }
 }
 
 /// Draws `entries` into an open menu, recording a pick in `picked`.

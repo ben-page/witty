@@ -19,7 +19,7 @@ use super::activity_view::min_grid_width;
 use super::banner::BannerAction;
 use super::{ClientApp, Confirmed, Dialog};
 use crate::command::Command;
-use crate::menus::{OverviewButton, menu_bar, pane_menu, scratch_menu};
+use crate::menus::{MenuPick, OverviewButton, menu_bar, pane_menu, scratch_menu};
 use crate::panes::{GRAB, PANE_PAD, SCROLL_LANE, panel_split, separators};
 use crate::scrollbar::THUMB_W;
 use crate::tabs::{TabBarModel, tab_bar};
@@ -79,6 +79,7 @@ impl ClientApp {
     /// The menu bar, the banner and the tab bar.
     pub(super) fn chrome(&mut self, ui: &mut Ui) {
         let mut picked: Option<Command> = None;
+        let mut bar = None;
         let menu_frame = crate::chrome::menu_frame(&self.chrome);
         egui::Panel::top("jetty-menu")
             .frame(menu_frame)
@@ -90,7 +91,7 @@ impl ClientApp {
                     open: self.overview.is_some(),
                     shown: cx.has_workspace,
                 };
-                picked = menu_bar(
+                bar = menu_bar(
                     ui,
                     &cx,
                     &self.menu.mode,
@@ -99,9 +100,14 @@ impl ClientApp {
                     overview,
                 );
             });
-        if picked.is_some() {
-            // Picked with the mouse from menu mode's drop-down.
-            self.menu.leave();
+        match bar {
+            None => {}
+            Some(MenuPick::Run(c)) => {
+                // Picked with the mouse, from menu mode's drop-down too.
+                self.menu.leave();
+                picked = Some(c);
+            }
+            Some(MenuPick::OpenSubmenu { depth, index }) => self.menu.open_child(depth, index),
         }
 
         if let Some((text, action)) = self.current_banner() {

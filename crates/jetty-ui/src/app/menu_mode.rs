@@ -327,6 +327,124 @@ mod tests {
         app
     }
 
+    /// One frame of the window's keys and chrome, in the window's order
+    /// (`handle_keys`, then `chrome`), a second after the last, with
+    /// `events`.
+    fn menu_frame(app: &mut ClientApp, events: Vec<Event>) -> egui::FullOutput {
+        let time = app.ctx.input(|i| i.time) + 1.0;
+        let screen = super::super::test_support::window(1200.0, 800.0);
+        app.frame_in(screen, time, events, |app, ui| {
+            app.handle_keys();
+            app.chrome(ui);
+        })
+    }
+
+    /// The two-tab window with fonts installed and `path` open in menu
+    /// mode, drawn until settled. Returns the last frame.
+    fn opened_at(path: &[usize]) -> (ClientApp, egui::FullOutput) {
+        let mut app = two_tabs();
+        crate::chrome::install_fonts(&app.ctx);
+        app.menu.mode = MenuBarMode::Open(path.to_vec());
+        let mut out = menu_frame(&mut app, Vec::new());
+        for _ in 0..3 {
+            out = menu_frame(&mut app, Vec::new());
+        }
+        (app, out)
+    }
+
+    /// Where menu mode drew the entry `label` (after its key badge).
+    fn entry_at(out: &egui::FullOutput, label: &str) -> Pos2 {
+        super::super::test_support::shapes(out)
+            .into_iter()
+            .find_map(|s| match s {
+                egui::Shape::Text(t) if t.galley.text().ends_with(label) => {
+                    Some(t.galley.rect.translate(t.pos.to_vec2()).center())
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{label:?} is drawn"))
+    }
+
+    /// The index of `label` in the level `path` opens, in `app`'s window.
+    fn index_of(app: &ClientApp, path: &[usize], label: &str) -> usize {
+        path_entries(path, &app.window_facts())
+            .iter()
+            .position(|e| e.label == label)
+            .unwrap_or_else(|| panic!("{label:?} in {path:?}"))
+    }
+
+    /// The pointer moves to `at` in one frame and clicks there in the next.
+    fn click(app: &mut ClientApp, at: Pos2) {
+        menu_frame(app, vec![Event::PointerMoved(at)]);
+        menu_frame(app, crate::test_frame::click_at(at));
+    }
+
+    const TAB: usize = 3;
+
+    #[test]
+    fn a_click_opens_a_submenu_in_menu_mode() {
+        let (mut app, out) = opened_at(&[TAB]);
+        let style = index_of(&app, &[TAB], "Tab Style");
+        click(&mut app, entry_at(&out, "Tab Style"));
+        assert_eq!(app.menu.mode, MenuBarMode::Open(vec![TAB, style]));
+        assert_eq!(app.menu.highlight, None);
+        // The submenu is drawn (a new drop-down's first frame only sizes
+        // it), and nothing ran.
+        menu_frame(&mut app, Vec::new());
+        let out = menu_frame(&mut app, Vec::new());
+        let _ = entry_at(&out, "Scroll");
+        assert_eq!(app.take_saved(), vec![]);
+    }
+
+    #[test]
+    fn a_click_runs_an_entry_inside_a_submenu() {
+        let app = two_tabs();
+        let style = index_of(&app, &[TAB], "Tab Style");
+        let (other, label) = if app.tab_style == jetty_config::TabStyle::Wrap {
+            (jetty_config::TabStyle::Scroll, "Scroll")
+        } else {
+            (jetty_config::TabStyle::Wrap, "Wrap")
+        };
+        // The click lands on the second level: inside the menus, though
+        // the top menu's drop-down does not hold it.
+        let (mut app, out) = opened_at(&[TAB, style]);
+        click(&mut app, entry_at(&out, label));
+        assert_eq!(app.tab_style, other);
+        assert_eq!(app.menu.mode, MenuBarMode::Off);
+    }
+
+    #[test]
+    fn a_click_on_a_disabled_entry_or_a_note_keeps_menu_mode() {
+        // The first tab of two cannot move left.
+        let (mut app, out) = opened_at(&[TAB]);
+        let _ = (app.take_sent(), app.take_saved());
+        click(&mut app, entry_at(&out, "Move Tab Left"));
+        assert_eq!(app.menu.mode, MenuBarMode::Open(vec![TAB]));
+        assert_eq!((app.take_sent(), app.take_saved()), (vec![], vec![]));
+        // Nothing closed: Recently Closed holds a note.
+        let app = two_tabs();
+        let closed = index_of(&app, &[TAB], "Recently Closed");
+        let (mut app, out) = opened_at(&[TAB, closed]);
+        let _ = (app.take_sent(), app.take_saved());
+        click(&mut app, entry_at(&out, "Nothing closed yet"));
+        assert_eq!(app.menu.mode, MenuBarMode::Open(vec![TAB, closed]));
+        assert_eq!((app.take_sent(), app.take_saved()), (vec![], vec![]));
+    }
+
+    #[test]
+    fn a_click_on_the_open_submenu_s_parent_keeps_it_open() {
+        let app = two_tabs();
+        let style = index_of(&app, &[TAB], "Tab Style");
+        let (mut app, out) = opened_at(&[TAB, style]);
+        app.menu.highlight = Some(1);
+        click(&mut app, entry_at(&out, "Tab Style"));
+        assert_eq!(app.menu.mode, MenuBarMode::Open(vec![TAB, style]));
+        assert_eq!(app.menu.highlight, None);
+        let out = menu_frame(&mut app, Vec::new());
+        let _ = entry_at(&out, "Scroll");
+        assert_eq!(app.take_saved(), vec![]);
+    }
+
     #[test]
     fn a_context_menu_s_facts_aim_at_what_was_clicked() {
         use super::super::test_support::term;
