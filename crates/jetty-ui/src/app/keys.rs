@@ -324,10 +324,23 @@ impl ClientApp {
         }
     }
 
-    /// Carries out a shortcut. Splits act on the focused pane; closing,
+    /// Carries out a shortcut (see [`Self::shortcut_outcome`]).
+    pub(super) fn run_action(&mut self, action: Action) {
+        match self.shortcut_outcome(action) {
+            Shortcut::Run(c) => self.run(c),
+            Shortcut::NewWorkspaceHere => self.start_new_workspace(None),
+            Shortcut::Focus(dir) => self.move_focus(dir),
+            Shortcut::CycleTab(forward) => self.cycle_tab(forward),
+            Shortcut::ScrollPage(up) => self.scroll_page(up),
+            Shortcut::MenuMode => self.toggle_menu_mode(),
+            Shortcut::Nothing => {}
+        }
+    }
+
+    /// What a shortcut does. Splits act on the focused pane; closing,
     /// promoting a pane, pasting, selecting and scrolling act on the keyboard's terminal (the
     /// scratch terminal when it has focus).
-    pub(super) fn run_action(&mut self, action: Action) {
+    pub(super) fn shortcut_outcome(&self, action: Action) -> Shortcut {
         let focused = self.focused;
         let keys = self.key_target();
         let cmd = match action {
@@ -337,23 +350,23 @@ impl ClientApp {
             // generated name: only New Workspace asks for one), Move Tab to
             // New Window's does nothing.
             Action::NewWindow if self.single_window() => {
-                return self.start_new_workspace(None);
+                return Shortcut::NewWorkspaceHere;
             }
             Action::NewWindow => Some(Command::NewWindow),
             Action::ClosePane => keys.map(Command::CloseTerminal),
             Action::SplitRight => focused.map(|t| Command::Split(t, SplitDir::Right)),
             Action::SplitDown => focused.map(|t| Command::Split(t, SplitDir::Down)),
-            Action::FocusLeft => return self.move_focus(FocusDir::Left),
-            Action::FocusRight => return self.move_focus(FocusDir::Right),
-            Action::FocusUp => return self.move_focus(FocusDir::Up),
-            Action::FocusDown => return self.move_focus(FocusDir::Down),
-            Action::NextTab => return self.cycle_tab(true),
-            Action::PrevTab => return self.cycle_tab(false),
+            Action::FocusLeft => return Shortcut::Focus(FocusDir::Left),
+            Action::FocusRight => return Shortcut::Focus(FocusDir::Right),
+            Action::FocusUp => return Shortcut::Focus(FocusDir::Up),
+            Action::FocusDown => return Shortcut::Focus(FocusDir::Down),
+            Action::NextTab => return Shortcut::CycleTab(true),
+            Action::PrevTab => return Shortcut::CycleTab(false),
             Action::Copy => Some(Command::Copy),
             Action::Paste => keys.map(Command::Paste),
             Action::SelectAll => keys.map(Command::SelectAll),
-            Action::ScrollPageUp => return self.scroll_page(true),
-            Action::ScrollPageDown => return self.scroll_page(false),
+            Action::ScrollPageUp => return Shortcut::ScrollPage(true),
+            Action::ScrollPageDown => return Shortcut::ScrollPage(false),
             Action::FontBigger => Some(Command::FontBigger),
             Action::FontSmaller => Some(Command::FontSmaller),
             Action::FontReset => Some(Command::FontReset),
@@ -376,7 +389,7 @@ impl ClientApp {
             Action::ResizeUp => Some(Command::Resize(FocusDir::Up)),
             Action::ResizeDown => Some(Command::Resize(FocusDir::Down)),
             Action::ToggleActivityPanel => focused.map(Command::ToggleActivityPanel),
-            Action::MenuMode => return self.toggle_menu_mode(),
+            Action::MenuMode => return Shortcut::MenuMode,
             Action::NewWorkspace => Some(Command::NewWorkspace),
             Action::RenameWorkspace => Some(Command::RenameWorkspace),
             Action::EndWorkspace => self.ws.as_ref().map(|w| Command::EndWorkspace(w.id)),
@@ -393,9 +406,7 @@ impl ClientApp {
                 )
             }
         };
-        if let Some(c) = cmd {
-            self.run(c);
-        }
+        cmd.map_or(Shortcut::Nothing, Shortcut::Run)
     }
 
     /// Moves pane focus; does nothing while the scratch terminal has the
@@ -463,6 +474,26 @@ impl ClientApp {
     }
 }
 
+/// What a shortcut does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Shortcut {
+    /// Run this command.
+    Run(Command),
+    /// Start a new workspace here, with a generated name (New Window's
+    /// shortcut in single window mode).
+    NewWorkspaceHere,
+    /// Move pane focus this way.
+    Focus(FocusDir),
+    /// Go to the next (`true`) or previous tab.
+    CycleTab(bool),
+    /// Scroll the keyboard's terminal a page up (`true`) or down.
+    ScrollPage(bool),
+    /// Enter or leave menu mode.
+    MenuMode,
+    /// Nothing.
+    Nothing,
+}
+
 /// Ends every keyboard mode: menu mode, resize mode, the search bar and
 /// select mode. Modes are mutually exclusive: each mode's entry point
 /// calls this before turning itself on. Leaving select mode drops its
@@ -527,6 +558,231 @@ pub(super) fn tab_action_command(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jetty_config::WindowMode;
+    use jetty_protocol::{AttachTo, LayoutNode, SessionView, TabView, WorkspaceView};
+
+    use super::super::empty_window::EmptyWindow;
+    use super::super::test_support::{split, term, with_scratch};
+
+    /// A workspace whose tabs each hold one terminal, the first active.
+    fn tabs(terms: &[u64]) -> WorkspaceView {
+        let mut ws = WorkspaceView::default();
+        for &n in terms {
+            let mut tab = TabView::default();
+            tab.layout.nodes = [LayoutNode::Leaf(term(n))].into();
+            tab.focused = term(n);
+            ws.tabs.try_push(tab).expect("within the cap");
+        }
+        ws
+    }
+
+    /// A recently closed session.
+    fn closed(id: u64) -> SessionView {
+        let mut s = SessionView::default();
+        s.id = SessionId::from(id);
+        s
+    }
+
+    /// The windows the outcome table has a column for, by name.
+    fn windows() -> Vec<(&'static str, ClientApp)> {
+        let no_workspace = || {
+            let mut app = ClientApp::for_test();
+            app.empty = EmptyWindow::new(&AttachTo::Overview);
+            app
+        };
+        let showing = |ws: WorkspaceView| {
+            let mut app = ClientApp::for_test();
+            app.show(ws);
+            app.focused = Some(term(1));
+            app
+        };
+        let mut none_closed = no_workspace();
+        none_closed.closed = vec![closed(5)];
+        let mut scratch = showing(with_scratch(
+            split(SplitDir::Right, term(1), term(2)),
+            term(99),
+        ));
+        scratch.scratch.focus = true;
+        let mut single = showing(tabs(&[1, 2]));
+        single.settings.workspaces.window_mode = WindowMode::Single;
+        let mut with_closed = showing(tabs(&[1]));
+        with_closed.closed = vec![closed(5)];
+        let mut selection = showing(tabs(&[1]));
+        selection.selection = Some(Selection::new(term(1), jetty_protocol::Pos::default()));
+        vec![
+            ("none", no_workspace()),
+            ("none+closed", none_closed),
+            ("one", showing(tabs(&[1]))),
+            ("two", showing(tabs(&[1, 2]))),
+            ("split", showing(split(SplitDir::Right, term(1), term(2)))),
+            ("scratch", scratch),
+            ("single", single),
+            ("closed", with_closed),
+            ("selection", selection),
+        ]
+    }
+
+    /// An outcome as one word of the table: the command run, `-` for
+    /// nothing.
+    fn cell(outcome: Shortcut) -> String {
+        let text = match outcome {
+            Shortcut::Run(c) => format!("{c:?}"),
+            Shortcut::Nothing => "-".to_owned(),
+            other => format!("{other:?}"),
+        };
+        text.replace(' ', "")
+            .replace("TerminalId(", "t(")
+            .replace("SessionId(", "s(")
+            .replace("WorkspaceId(", "w(")
+    }
+
+    /// Every action's outcome in every window: the header row, then a row
+    /// per action, the action's name first.
+    fn outcome_rows() -> Vec<Vec<String>> {
+        let windows = windows();
+        let mut rows = vec![
+            std::iter::once("action".to_owned())
+                .chain(windows.iter().map(|(name, _)| (*name).to_owned()))
+                .collect::<Vec<_>>(),
+        ];
+        for &action in Action::ALL {
+            rows.push(
+                std::iter::once(action.name().to_owned())
+                    .chain(
+                        windows
+                            .iter()
+                            .map(|(_, app)| cell(app.shortcut_outcome(action))),
+                    )
+                    .collect(),
+            );
+        }
+        rows
+    }
+
+    /// `rows` as a table, its columns aligned.
+    fn aligned(rows: &[Vec<String>]) -> String {
+        let width = |c: usize| rows.iter().map(|r| r[c].len()).max().unwrap_or(0);
+        let widths: Vec<usize> = (0..rows[0].len()).map(width).collect();
+        let mut out = String::new();
+        for row in rows {
+            let line: Vec<String> = row
+                .iter()
+                .zip(&widths)
+                .map(|(cell, w)| format!("{cell:<w$}"))
+                .collect();
+            out.push_str(line.join(" ").trim_end());
+            out.push('\n');
+        }
+        out
+    }
+
+    /// The table's words, a row per line, with `#` comments and alignment
+    /// dropped.
+    fn words(table: &str) -> Vec<Vec<&str>> {
+        table
+            .lines()
+            .map(|l| l.split('#').next().unwrap_or_default())
+            .map(|l| l.split_whitespace().collect::<Vec<_>>())
+            .filter(|w| !w.is_empty())
+            .collect()
+    }
+
+    /// Every shortcut's outcome, in a window with no workspace (with and
+    /// without recently closed sessions), one tab, two tabs (the first
+    /// active), a split tab, the scratch terminal holding the keyboard over
+    /// a split tab, single window mode (two tabs), a closed list, and a
+    /// selection. `-` is nothing.
+    const OUTCOMES: &str = r"
+action                 none              none+closed        one                       two                       split                     scratch                   single                    closed                    selection
+new_tab                NewTab            NewTab             NewTab                    NewTab                    NewTab                    NewTab                    NewTab                    NewTab                    NewTab
+new_window             NewWindow         NewWindow          NewWindow                 NewWindow                 NewWindow                 NewWindow                 NewWorkspaceHere          NewWindow                 NewWindow
+close_pane             -                 -                  CloseTerminal(t(1))       CloseTerminal(t(1))       CloseTerminal(t(1))       CloseTerminal(t(99))      CloseTerminal(t(1))       CloseTerminal(t(1))       CloseTerminal(t(1))
+split_right            -                 -                  Split(t(1),Right)         Split(t(1),Right)         Split(t(1),Right)         Split(t(1),Right)         Split(t(1),Right)         Split(t(1),Right)         Split(t(1),Right)
+split_down             -                 -                  Split(t(1),Down)          Split(t(1),Down)          Split(t(1),Down)          Split(t(1),Down)          Split(t(1),Down)          Split(t(1),Down)          Split(t(1),Down)
+focus_left             Focus(Left)       Focus(Left)        Focus(Left)               Focus(Left)               Focus(Left)               Focus(Left)               Focus(Left)               Focus(Left)               Focus(Left)
+focus_right            Focus(Right)      Focus(Right)       Focus(Right)              Focus(Right)              Focus(Right)              Focus(Right)              Focus(Right)              Focus(Right)              Focus(Right)
+focus_up               Focus(Up)         Focus(Up)          Focus(Up)                 Focus(Up)                 Focus(Up)                 Focus(Up)                 Focus(Up)                 Focus(Up)                 Focus(Up)
+focus_down             Focus(Down)       Focus(Down)        Focus(Down)               Focus(Down)               Focus(Down)               Focus(Down)               Focus(Down)               Focus(Down)               Focus(Down)
+next_tab               CycleTab(true)    CycleTab(true)     CycleTab(true)            CycleTab(true)            CycleTab(true)            CycleTab(true)            CycleTab(true)            CycleTab(true)            CycleTab(true)
+prev_tab               CycleTab(false)   CycleTab(false)    CycleTab(false)           CycleTab(false)           CycleTab(false)           CycleTab(false)           CycleTab(false)           CycleTab(false)           CycleTab(false)
+copy                   Copy              Copy               Copy                      Copy                      Copy                      Copy                      Copy                      Copy                      Copy
+paste                  -                 -                  Paste(t(1))               Paste(t(1))               Paste(t(1))               Paste(t(99))              Paste(t(1))               Paste(t(1))               Paste(t(1))
+scroll_page_up         ScrollPage(true)  ScrollPage(true)   ScrollPage(true)          ScrollPage(true)          ScrollPage(true)          ScrollPage(true)          ScrollPage(true)          ScrollPage(true)          ScrollPage(true)
+scroll_page_down       ScrollPage(false) ScrollPage(false)  ScrollPage(false)         ScrollPage(false)         ScrollPage(false)         ScrollPage(false)         ScrollPage(false)         ScrollPage(false)         ScrollPage(false)
+font_bigger            FontBigger        FontBigger         FontBigger                FontBigger                FontBigger                FontBigger                FontBigger                FontBigger                FontBigger
+font_smaller           FontSmaller       FontSmaller        FontSmaller               FontSmaller               FontSmaller               FontSmaller               FontSmaller               FontSmaller               FontSmaller
+font_reset             FontReset         FontReset          FontReset                 FontReset                 FontReset                 FontReset                 FontReset                 FontReset                 FontReset
+select_all             -                 -                  SelectAll(t(1))           SelectAll(t(1))           SelectAll(t(1))           SelectAll(t(99))          SelectAll(t(1))           SelectAll(t(1))           SelectAll(t(1))
+command_palette        OpenPalette       OpenPalette        OpenPalette               OpenPalette               OpenPalette               OpenPalette               OpenPalette               OpenPalette               OpenPalette
+open_settings          OpenSettings      OpenSettings       OpenSettings              OpenSettings              OpenSettings              OpenSettings              OpenSettings              OpenSettings              OpenSettings
+toggle_scratch         ToggleScratch     ToggleScratch      ToggleScratch             ToggleScratch             ToggleScratch             ToggleScratch             ToggleScratch             ToggleScratch             ToggleScratch
+promote_scratch        PromoteScratch    PromoteScratch     PromoteScratch            PromoteScratch            PromoteScratch            PromoteScratch            PromoteScratch            PromoteScratch            PromoteScratch
+promote_pane           -                 -                  PromotePane(t(1))         PromotePane(t(1))         PromotePane(t(1))         PromotePane(t(99))        PromotePane(t(1))         PromotePane(t(1))         PromotePane(t(1))
+move_tab_to_new_window -                 -                  MoveTabToNewWindow(0)     MoveTabToNewWindow(0)     MoveTabToNewWindow(0)     MoveTabToNewWindow(0)     -                         MoveTabToNewWindow(0)     MoveTabToNewWindow(0)
+close_window           CloseWindow       CloseWindow        CloseWindow               CloseWindow               CloseWindow               CloseWindow               CloseWindow               CloseWindow               CloseWindow
+quit_all               QuitAll           QuitAll            QuitAll                   QuitAll                   QuitAll                   QuitAll                   QuitAll                   QuitAll                   QuitAll
+resize_mode            ResizeMode        ResizeMode         ResizeMode                ResizeMode                ResizeMode                ResizeMode                ResizeMode                ResizeMode                ResizeMode
+resize_left            Resize(Left)      Resize(Left)       Resize(Left)              Resize(Left)              Resize(Left)              Resize(Left)              Resize(Left)              Resize(Left)              Resize(Left)
+resize_right           Resize(Right)     Resize(Right)      Resize(Right)             Resize(Right)             Resize(Right)             Resize(Right)             Resize(Right)             Resize(Right)             Resize(Right)
+resize_up              Resize(Up)        Resize(Up)         Resize(Up)                Resize(Up)                Resize(Up)                Resize(Up)                Resize(Up)                Resize(Up)                Resize(Up)
+resize_down            Resize(Down)      Resize(Down)       Resize(Down)              Resize(Down)              Resize(Down)              Resize(Down)              Resize(Down)              Resize(Down)              Resize(Down)
+menu_mode              MenuMode          MenuMode           MenuMode                  MenuMode                  MenuMode                  MenuMode                  MenuMode                  MenuMode                  MenuMode
+close_tab              -                 -                  CloseTab(0)               CloseTab(0)               CloseTab(0)               CloseTab(0)               CloseTab(0)               CloseTab(0)               CloseTab(0)
+rename_tab             -                 -                  RenameTab(0)              RenameTab(0)              RenameTab(0)              RenameTab(0)              RenameTab(0)              RenameTab(0)              RenameTab(0)
+reopen_closed          -                 ReopenClosed(s(5)) -                         -                         -                         -                         -                         ReopenClosed(s(5))        -
+go_to_tab_1            -                 -                  SelectTab(0)              SelectTab(0)              SelectTab(0)              SelectTab(0)              SelectTab(0)              SelectTab(0)              SelectTab(0)
+go_to_tab_2            -                 -                  -                         SelectTab(1)              -                         -                         SelectTab(1)              -                         -
+go_to_tab_3            -                 -                  -                         -                         -                         -                         -                         -                         -
+go_to_tab_4            -                 -                  -                         -                         -                         -                         -                         -                         -
+go_to_tab_5            -                 -                  -                         -                         -                         -                         -                         -                         -
+go_to_tab_6            -                 -                  -                         -                         -                         -                         -                         -                         -
+go_to_tab_7            -                 -                  -                         -                         -                         -                         -                         -                         -
+go_to_tab_8            -                 -                  -                         -                         -                         -                         -                         -                         -
+go_to_last_tab         -                 -                  SelectTab(0)              SelectTab(1)              SelectTab(0)              SelectTab(0)              SelectTab(1)              SelectTab(0)              SelectTab(0)
+move_tab_left          -                 -                  -                         -                         -                         -                         -                         -                         -
+move_tab_right         -                 -                  -                         MoveTab{from:0,to:1}      -                         -                         MoveTab{from:0,to:1}      -                         -
+new_workspace          NewWorkspace      NewWorkspace       NewWorkspace              NewWorkspace              NewWorkspace              NewWorkspace              NewWorkspace              NewWorkspace              NewWorkspace
+rename_workspace       RenameWorkspace   RenameWorkspace    RenameWorkspace           RenameWorkspace           RenameWorkspace           RenameWorkspace           RenameWorkspace           RenameWorkspace           RenameWorkspace
+end_workspace          -                 -                  EndWorkspace(w(0))        EndWorkspace(w(0))        EndWorkspace(w(0))        EndWorkspace(w(0))        EndWorkspace(w(0))        EndWorkspace(w(0))        EndWorkspace(w(0))
+toggle_activity_panel  -                 -                  ToggleActivityPanel(t(1)) ToggleActivityPanel(t(1)) ToggleActivityPanel(t(1)) ToggleActivityPanel(t(1)) ToggleActivityPanel(t(1)) ToggleActivityPanel(t(1)) ToggleActivityPanel(t(1))
+open_overview          OpenOverview      OpenOverview       OpenOverview              OpenOverview              OpenOverview              OpenOverview              OpenOverview              OpenOverview              OpenOverview
+find                   -                 -                  Find(t(1))                Find(t(1))                Find(t(1))                Find(t(99))               Find(t(1))                Find(t(1))                Find(t(1))
+select_mode            -                 -                  SelectMode(t(1))          SelectMode(t(1))          SelectMode(t(1))          SelectMode(t(99))         SelectMode(t(1))          SelectMode(t(1))          SelectMode(t(1))
+";
+
+    #[test]
+    fn today_s_shortcut_outcomes() {
+        let rows = outcome_rows();
+        let expected = words(OUTCOMES);
+        let header = &rows[0];
+        let mut changed = Vec::new();
+        for row in &rows[1..] {
+            let Some(want) = expected.iter().find(|w| w[0] == row[0]) else {
+                changed.push(format!("{}: no expected row", row[0]));
+                continue;
+            };
+            for (i, now) in row.iter().enumerate().skip(1) {
+                let before = want.get(i).copied().unwrap_or("(none)");
+                if before != now {
+                    changed.push(format!(
+                        "cell: {} in {}: before {before}, after {now}",
+                        row[0], header[i]
+                    ));
+                }
+            }
+        }
+        assert!(
+            changed.is_empty(),
+            "{}\n\nthe outcome table, now:\n{}",
+            changed.join("\n"),
+            aligned(&rows)
+        );
+        assert_eq!(
+            expected.len(),
+            rows.len(),
+            "a row per action, and the header"
+        );
+    }
 
     #[test]
     fn entering_a_mode_ends_the_others() {
