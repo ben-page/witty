@@ -437,7 +437,7 @@ fn activity_output_and_consent_request_are_pinned() {
         "07 00 00 00 0e 07 03 02 6f 6b 01",
     );
     // ConsentRequest is ServerMsg variant 15 (0x0f): five strings, each its
-    // length then its bytes ("a", "A", "/p", "{}").
+    // length then its bytes ("a", "A", "/p", "{}", "s").
     let mut consent = ConsentView::default();
     consent.adapter = WireText::cut("a");
     consent.agent_name = WireName::cut("A");

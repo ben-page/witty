@@ -26,7 +26,7 @@ fn capped(s: String) -> String {
 
 /// A consent request on the wire; `None` when its path or addition is over
 /// the wire's caps (logged): the user is shown exactly what would be written,
-/// never a cut of it. The agent's name is cut, as a title is.
+/// never a cut of it. The agent's name and the summary are cut, as a title is.
 fn consent_view(
     adapter: &AdapterId,
     agent_name: String,

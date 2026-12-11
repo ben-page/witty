@@ -658,3 +658,32 @@ fn oversize_consent_request_is_dropped() {
     let paths: Vec<&str> = c.consents.iter().map(|r| r.path.as_str()).collect();
     assert_eq!(paths, ["/home/me/.claude/settings.json"]);
 }
+
+#[test]
+fn an_over_long_consent_summary_is_cut_not_dropped() {
+    let h = Harness::start(None, None);
+    let (mut c, t) = attach(&h.server);
+    let cap = jetty_protocol::MAX_CONSENT_SUMMARY;
+    // A two-byte character straddles the cap: byte `cap - 1` starts it.
+    let long = format!("{}é{}", "a".repeat(cap - 1), "b".repeat(100));
+    let AgentEvent::ConsentNeeded {
+        terminal,
+        adapter,
+        agent_name,
+        mut integration,
+    } = consent_needed(t, "/home/me/.claude/settings.json")
+    else {
+        unreachable!()
+    };
+    integration.summary = long.clone();
+    h.inject(AgentEvent::ConsentNeeded {
+        terminal,
+        adapter,
+        agent_name,
+        integration,
+    });
+    c.wait_until("a request", |c| !c.consents.is_empty());
+    let got = c.consents[0].summary.as_str();
+    assert!(got.len() <= cap, "{} bytes", got.len());
+    assert!(!got.is_empty() && long.starts_with(got));
+}

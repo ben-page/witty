@@ -589,6 +589,15 @@ mod tests {
     }
 
     #[test]
+    fn the_consent_summary_is_claudes_sentence() {
+        assert_eq!(
+            adapter().global_integration().unwrap().summary,
+            "Jetty can add hooks to your Claude Code settings so the activity panel updates as \
+             soon as a command starts or ends."
+        );
+    }
+
+    #[test]
     fn global_integration_adds_the_hooks() {
         let a = adapter();
         let g = a.global_integration().unwrap();
