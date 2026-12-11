@@ -7,7 +7,7 @@
 //! client's `Outbox` (views and busy flags coalesced, the rest budgeted), so a
 //! stuck client cannot stall it and one that stops reading is dropped.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -36,6 +36,7 @@ mod moment;
 mod observers;
 mod overview_actions;
 mod panics;
+mod placement;
 mod preview_hold;
 mod queries;
 mod rerun;
@@ -67,11 +68,11 @@ use connections::{Connection, Connections, Role, Shows, VisibilityChange};
 use context::ContextToRouter;
 use jetty_protocol::convert::session_views;
 use launch::{model_launch, path_of};
+use placement::Placement;
 use preview_hold::PreviewHolds;
 use queries::LinkLookup;
 use terminals::{Shells, Terminals};
 use windows::PendingDrop;
-use workspaces::PendingTab;
 
 /// Size of a new terminal until its client sends `Resize`.
 const INITIAL_SIZE: (u16, u16) = (80, 24);
@@ -181,10 +182,8 @@ pub(crate) struct Router {
     context: Box<dyn ContextService>,
     /// Logs once when the workspace list is cut at its cap (#123).
     workspaces_cut: CutWarning,
-    /// The id of the next context probe.
-    next_probe: u64,
-    /// New tabs waiting for their folder's repo, by probe id.
-    pending_tabs: HashMap<u64, PendingTab>,
+    /// New tabs waiting for their folder's repo.
+    placement: Placement,
     /// When the server started: the status clock counts from here.
     epoch: Instant,
     /// The clock as the current loop turn read it. Only [`turn`](Self::turn)
@@ -278,8 +277,7 @@ impl Router {
             selection_limit: cfg.selection_limit,
             context,
             workspaces_cut: CutWarning::default(),
-            next_probe: 0,
-            pending_tabs: HashMap::new(),
+            placement: Placement::new(cfg.intervals.placement_wait),
             epoch: now.at,
             now,
             status: StatusBoard::new(cfg.status),
@@ -430,7 +428,7 @@ impl Router {
             return Wake::Timeout;
         }
         let idle = !self.connections.has_windows()
-            && self.pending_tabs.is_empty()
+            && self.placement.is_empty()
             && self.terminals.is_empty()
             && self.layouts.deadline().is_none();
         let until = if idle {

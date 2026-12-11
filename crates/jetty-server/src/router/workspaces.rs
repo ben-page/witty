@@ -27,35 +27,7 @@ use jetty_protocol::{
 
 use super::Router;
 use super::launch::model_launch;
-
-/// A tab that waits for its folder's repo to choose its workspace.
-pub(super) struct PendingTab {
-    /// The window that asked for it.
-    window: WindowId,
-    /// The workspace that window showed: the fallback destination.
-    workspace: WorkspaceId,
-    /// The folder it starts in.
-    cwd: Option<String>,
-    /// What it runs.
-    what: PendingWhat,
-    /// When it is placed without a repo.
-    deadline: Instant,
-}
-
-/// What a pending tab runs once placed.
-pub(super) enum PendingWhat {
-    /// A launch (`ClientMsg::Launch` with `NewTab`).
-    Launch(Launch),
-    /// A reopened session from Recently closed.
-    Reopen {
-        /// The session.
-        session: SessionId,
-        /// Whether its last command runs again.
-        rerun: bool,
-        /// The profile to start instead of a shell, if any.
-        launch: Option<Launch>,
-    },
-}
+pub(super) use super::placement::{PendingTab, PendingWhat};
 
 /// The first terminal `fx` starts.
 fn spawned(fx: &[Effect]) -> Option<TerminalId> {
@@ -217,15 +189,12 @@ impl Router {
             workspace: ws,
             cwd,
             what,
-            deadline: self.now.at + self.intervals.placement_wait,
         };
         let Some(cwd) = p.cwd.clone().filter(|_| known.is_none()) else {
             self.place_tab(p, known);
             return;
         };
-        let id = self.next_probe;
-        self.next_probe += 1;
-        self.pending_tabs.insert(id, p);
+        let id = self.placement.wait(p, self.now.at);
         self.context.locate(ContextKey::Probe(id), cwd);
     }
 
@@ -303,24 +272,14 @@ impl Router {
 
     /// Places every pending tab whose wait is over, without a repo.
     pub(super) fn expire_placements(&mut self) {
-        let now = self.now.at;
-        let mut due: Vec<u64> = self
-            .pending_tabs
-            .iter()
-            .filter(|(_, p)| p.deadline <= now)
-            .map(|(id, _)| *id)
-            .collect();
-        due.sort_unstable();
-        for id in due {
-            if let Some(p) = self.pending_tabs.remove(&id) {
-                self.place_tab(p, None);
-            }
+        for p in self.placement.due(self.now.at) {
+            self.place_tab(p, None);
         }
     }
 
     /// The earliest deadline of a pending tab.
     pub(super) fn next_placement(&self) -> Option<Instant> {
-        self.pending_tabs.values().map(|p| p.deadline).min()
+        self.placement.next_deadline()
     }
 
     /// Gives every client the workspace list when it differs from the one

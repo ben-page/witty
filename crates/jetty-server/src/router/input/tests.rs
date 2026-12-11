@@ -418,7 +418,7 @@ fn a_turn_uses_its_own_now_for_every_timer() {
     );
     f.h.r.type_at_first_prompt(f.term, "ls".into());
     assert!(f.h.r.pending_drop.is_some(), "the drop");
-    assert_eq!(f.h.r.pending_tabs.len(), 1, "the placement");
+    assert_eq!(f.h.r.placement.len(), 1, "the placement");
     assert!(f.h.r.terminals.reruns().contains_key(&f.term), "the re-run");
     let rerun_wait = f.h.r.intervals.rerun_prompt;
     assert!(
@@ -430,7 +430,7 @@ fn a_turn_uses_its_own_now_for_every_timer() {
     let early = f.later(f.h.r.intervals.placement_wait.saturating_sub(ms(1)));
     f.turn_of(Wake::Timeout, early);
     assert!(f.h.r.pending_drop.is_some(), "the drop fired early");
-    assert_eq!(f.h.r.pending_tabs.len(), 1, "the placement fired early");
+    assert_eq!(f.h.r.placement.len(), 1, "the placement fired early");
     assert!(
         f.h.r.terminals.reruns().contains_key(&f.term),
         "the re-run fired early"
@@ -440,10 +440,7 @@ fn a_turn_uses_its_own_now_for_every_timer() {
     let due = f.later(rerun_wait);
     f.turn_of(Wake::Timeout, due);
     assert!(f.h.r.pending_drop.is_none(), "the drop is still pending");
-    assert!(
-        f.h.r.pending_tabs.is_empty(),
-        "the placement is still pending"
-    );
+    assert!(f.h.r.placement.is_empty(), "the placement is still pending");
     assert!(
         f.h.r.terminals.reruns().is_empty(),
         "the re-run is still pending"
@@ -462,12 +459,12 @@ fn a_turn_uses_its_own_now_for_every_timer() {
     );
     let before = f.later(ms(10));
     f.turn_of(Wake::Timeout, before);
-    assert_eq!(f.h.r.pending_tabs.len(), 1, "a backward turn fired a timer");
+    assert_eq!(f.h.r.placement.len(), 1, "a backward turn fired a timer");
     assert_eq!(
         (f.h.r.model.workspaces().count(), f.h.r.terminals.len()),
         (tabs, terms)
     );
     let due_again = f.later(rerun_wait + f.h.r.intervals.placement_wait);
     f.turn_of(Wake::Timeout, due_again);
-    assert!(f.h.r.pending_tabs.is_empty(), "the placement never fired");
+    assert!(f.h.r.placement.is_empty(), "the placement never fired");
 }

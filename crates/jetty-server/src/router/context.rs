@@ -108,7 +108,7 @@ impl Router {
                 }
             }
             ContextKey::Probe(id) => {
-                if let Some(p) = self.pending_tabs.remove(&id) {
+                if let Some(p) = self.placement.answered(id) {
                     self.place_tab(p, Some(ctx));
                 }
             }
