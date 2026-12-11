@@ -1,7 +1,7 @@
 //! Attach, input, detach/reattach and workspace views over a real socket.
 //! Most run on scripted terminals; a real shell stays where the test is about
-//! one: the tty's echo, a signal to a foreground program, and the folder only
-//! the OS (`/proc`) sees.
+//! one: the tty's echo, a signal to a foreground program, and the one end to
+//! end check of the folder only the OS (`/proc`) sees.
 
 mod common;
 
@@ -360,6 +360,9 @@ fn title_spam_from_an_unfocused_terminal_sends_no_views() {
     c.wait_workspace(|w| w.tabs[0].title == "focused42");
 }
 
+/// The one end-to-end check of the folder the OS reports (`/proc`): a real
+/// shell's `cd`, and real shells started there. The router's handling of that
+/// folder is checked on scripted terminals below (`set_cwd`).
 #[test]
 fn folder_from_the_os_names_tabs_and_is_inherited_and_recorded() {
     let server = TestServer::start();
@@ -405,36 +408,40 @@ fn folder_from_the_os_names_tabs_and_is_inherited_and_recorded() {
 
 #[test]
 fn cd_without_osc7_retitles_a_tab_started_in_a_folder() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut c, t) = attach(&server);
     let (_d, dir) = canonical_tempdir();
     let name = dir.rsplit('/').next().expect("folder name").to_owned();
-    c.type_str(t, &format!("cd {dir}\n"));
+    // The shell reports no folder (no OSC 7): the OS's is the script's.
+    script(&spawner, t).set_cwd(Some(dir.clone()));
     c.wait_workspace(|w| w.tabs[0].title == name);
 
-    // The new tab starts in `dir`; `sh` then reports no folder of its own.
+    // The new tab starts in `dir`; its shell then reports no folder of its own.
     c.send(&ClientMsg::NewTab {
         cwd_from: Some(TerminalId::from(t)),
     });
     let ws = c.wait_workspace(|w| w.tabs.len() == 2);
     let tab2 = active_terms(&ws)[0];
     c.wait_workspace(|w| w.tabs[1].title == name);
-    c.type_str(tab2, "cd /tmp\n");
+    script(&spawner, tab2).set_cwd(Some("/tmp".to_owned()));
     c.wait_workspace(|w| w.tabs[1].title == "tmp");
 }
 
 #[test]
 fn shell_exiting_on_its_own_records_its_last_folder() {
-    let server = TestServer::start();
+    let (server, spawner) = TestServer::scripted();
     let (mut c, t) = attach(&server);
     let (_d, dir) = canonical_tempdir();
     let name = dir.rsplit('/').next().expect("folder name").to_owned();
-    c.type_str(t, &format!("cd {dir}\n"));
+    // The shell reports no folder (no OSC 7): the OS's is the script's.
+    script(&spawner, t).set_cwd(Some(dir.clone()));
     c.wait_workspace(|w| w.tabs[0].title == name);
     // A second tab keeps the window open when the first shell ends.
     c.send(&ClientMsg::NewTab { cwd_from: None });
     c.wait_workspace(|w| w.tabs.len() == 2);
-    c.type_str(t, "exit\n");
+    // An ended terminal reports no folder, as `/proc` has none for an exited
+    // shell: the server records the last one it saw.
+    script(&spawner, t).exit(Some(0));
     c.wait_until("the exited shell's last folder", |c| {
         c.closed
             .as_ref()

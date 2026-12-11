@@ -11,14 +11,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::{
-    ClientOptions, HomeSpawner, RecordingSpawner, TestClient, TestServer, active_terms, attach,
-    canonical_tempdir, leaves, run_and_sync, shell_server, wait_marks_routed,
+    ClientOptions, RecordingSpawner, TestClient, TestServer, active_terms, attach,
+    canonical_tempdir, leaves, run_and_sync, server_with_home, shell_server, wait_marks_routed,
 };
 use jetty_core::{SessionId, SessionRecord, SessionStore, StoreError, UnixSeconds};
 use jetty_protocol::{
     AttachTo, ClientMsg, LaunchCwd, LaunchPlace, LaunchSpec, SessionView, SplitDir, TerminalId,
 };
-use jetty_server::ServerConfig;
 use tempfile::TempDir;
 
 /// Shell text that prints an authentic `OSC 133;A` (prompt) mark.
@@ -29,19 +28,6 @@ const MARK_C: &str = r#"printf '\033]133;C;jetty=%s\033\\' "$JETTY_SHELL_INTEGRA
 /// Shell text printing an `OSC 633;E` mark for `command` with `nonce_expr`.
 fn mark_e(command: &str, nonce_expr: &str) -> String {
     format!(r#"printf '\033]633;E;{command};%s\033\\' "{nonce_expr}""#)
-}
-
-/// A temp `HOME` and a server configured by `tweak` whose terminals get it.
-/// Bind them in this order so the server ends first: a terminal started
-/// without `HOME` (the harness's teardown attach) would fail.
-fn server_with_home(tweak: impl FnOnce(&mut ServerConfig)) -> (TempDir, TestServer) {
-    let home = tempfile::tempdir().expect("home");
-    let path = home.path().to_path_buf();
-    let server = TestServer::start_with_config(move |cfg| {
-        cfg.spawner = Arc::new(HomeSpawner { home: path });
-        tweak(cfg);
-    });
-    (home, server)
 }
 
 /// Fails the test, naming `shell`, unless it is on `PATH`.

@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use common::{
     Call, ClientOptions, FakeContext, FakeGate, FakeLog, FakeMap, LIVENESS, TestClient, TestServer,
-    active_terms, canonical_tempdir, leaves, script,
+    active_terms, canonical_tempdir, leaves, osc7_report, script,
 };
 use jetty_core::{Branch, ContextKey, GitContext, RepoId, TerminalContext};
 use jetty_protocol::{
@@ -31,11 +31,6 @@ use jetty_protocol::{
 };
 use jetty_pty::testing::ScriptedSpawner;
 use tempfile::TempDir;
-
-/// A program's OSC 7 report of folder `path`.
-fn osc7(path: &str) -> Vec<u8> {
-    format!("\x1b]7;file://localhost{path}\x07").into_bytes()
-}
 
 /// Waits until the router has handled everything `c` sent and the context
 /// answers that caused: the fake answers into the router's inbox while the
@@ -270,7 +265,7 @@ fn cd_from_outside_any_repo_adopts_the_repo() {
     let before = c.workspace.clone().expect("view");
     assert_eq!(before.repo, None);
 
-    script(&rig.spawner, t).output(&osc7(&rig.a));
+    script(&rig.spawner, t).output(&osc7_report(&rig.a));
     let a_repo = repo_id(&rig.a);
     let view = c.wait_workspace(|w| w.repo.as_deref() == Some(a_repo.as_str()));
     assert_eq!(view.id, before.id);
@@ -298,7 +293,7 @@ fn lone_terminal_entering_a_repo_with_a_workspace_gets_nothing() {
     set_prefs(&c, WindowModeView::Window, true);
     settle(&mut c);
     let before = c.workspace.clone().expect("view");
-    script(&rig.spawner, t).output(&osc7(&rig.b));
+    script(&rig.spawner, t).output(&osc7_report(&rig.b));
     c.wait_workspace(|w| repo_of(w, t).as_deref() == Some(b_repo.as_str()));
     settle(&mut c);
     assert!(c.repo_offers.is_empty(), "{:?}", c.repo_offers);
@@ -316,7 +311,7 @@ fn lone_terminal_entering_another_repo_takes_its_workspace_along() {
     let (mut c, t, before) = adopted_window(&rig, WindowModeView::Window);
     assert_eq!(before.name, "a");
 
-    script(&rig.spawner, t).output(&osc7(&rig.b));
+    script(&rig.spawner, t).output(&osc7_report(&rig.b));
     let b_repo = repo_id(&rig.b);
     let view = c.wait_workspace(|w| w.repo.as_deref() == Some(b_repo.as_str()));
     assert_eq!(view.id, before.id);
@@ -325,7 +320,7 @@ fn lone_terminal_entering_another_repo_takes_its_workspace_along() {
         s.name == "b" && s.repo.as_deref() == Some(b_repo.as_str())
     });
 
-    script(&rig.spawner, t).output(&osc7(&rig.c));
+    script(&rig.spawner, t).output(&osc7_report(&rig.c));
     c.wait_workspace(|w| repo_of(w, t).is_none());
     settle(&mut c);
     let view = c.workspace.clone().expect("view");
@@ -359,7 +354,7 @@ fn long_git_names_reach_the_window_within_the_caps() {
     // An offer for that repo carries the name cut too.
     let (mut d, u, _) = adopted_window(&rig, WindowModeView::Window);
     let pane = split_in(&mut d, u, &rig.a);
-    script(&rig.spawner, pane).output(&osc7(&rig.c));
+    script(&rig.spawner, pane).output(&osc7_report(&rig.c));
     d.wait_until("an offer", |d| !d.repo_offers.is_empty());
     let (term, repo, repo_name) = d.repo_offers[0].clone();
     assert_eq!((term, repo.as_str()), (pane, c_repo.as_str()));
@@ -410,7 +405,7 @@ fn new_tab_in_a_terminals_folder_with_known_context_is_placed_at_once() {
     let (mut c, t, view) = adopted_window(&rig, WindowModeView::Switcher);
     split_in(&mut c, t, &rig.a);
     let b_repo = repo_id(&rig.b);
-    script(&rig.spawner, t).output(&osc7(&rig.b));
+    script(&rig.spawner, t).output(&osc7_report(&rig.b));
     c.wait_workspace(|w| repo_of(w, t).as_deref() == Some(b_repo.as_str()));
 
     let mut spec = LaunchSpec::default();
@@ -561,7 +556,7 @@ fn cd_into_another_repo_sends_one_offer() {
     // A second terminal, so `t` is not alone in its workspace and can move.
     split_in(&mut c, t, &rig.a);
 
-    script(&rig.spawner, t).output(&osc7(&rig.b));
+    script(&rig.spawner, t).output(&osc7_report(&rig.b));
     c.wait_until("an offer", |c| !c.repo_offers.is_empty());
     assert_eq!(c.repo_offers, vec![(t, b_repo.clone(), "b".to_owned())]);
 
@@ -573,11 +568,11 @@ fn cd_into_another_repo_sends_one_offer() {
     });
 
     // Back into the workspace's own repo: nothing to offer.
-    script(&rig.spawner, t).output(&osc7(&rig.a));
+    script(&rig.spawner, t).output(&osc7_report(&rig.a));
     c.wait_workspace(|w| repo_of(w, t).as_deref() == Some(a_repo.as_str()));
 
     // Into `b` again: the repo changed again.
-    script(&rig.spawner, t).output(&osc7(&rig.b));
+    script(&rig.spawner, t).output(&osc7_report(&rig.b));
     c.wait_until("a second offer", |c| c.repo_offers.len() >= 2);
     settle(&mut c);
     assert_eq!(
@@ -634,7 +629,7 @@ fn auto_off_never_places_or_offers() {
     let after = c.wait_workspace(|w| w.tabs.len() == 2);
     assert_eq!(after.id, first.id);
 
-    script(&rig.spawner, t).output(&osc7(&rig.b));
+    script(&rig.spawner, t).output(&osc7_report(&rig.b));
     c.wait_workspace(|w| repo_of(w, t).as_deref() == Some(b_repo.as_str()));
     settle(&mut c);
     assert!(c.repo_offers.is_empty(), "{:?}", c.repo_offers);

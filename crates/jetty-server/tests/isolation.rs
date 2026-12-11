@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use common::{
-    GatedStore, TestServer, active_terms, attach, canonical_tempdir, leaves, script, type_reaches,
-    welcomed, written,
+    GatedStore, TestServer, active_terms, attach, canonical_tempdir, leaves, osc7_report, script,
+    type_reaches, welcomed, written,
 };
 use jetty_core::{
     ContextKey, ContextService, ContextSink, ContextSpawner, TerminalId as CoreTerminalId,
@@ -166,11 +166,6 @@ impl ContextService for PanickingContext {
     }
 }
 
-/// An OSC 7 report of folder `path`, as a shell prints it.
-fn osc7(path: &str) -> String {
-    format!("\x1b]7;file://localhost{path}\x07")
-}
-
 /// The pid a shell printed with `printf 'pid:%s:\n' $$`, once on `screen`.
 fn printed_pid(screen: &str) -> Option<u32> {
     screen.lines().find_map(|l| {
@@ -193,18 +188,17 @@ fn a_panic_handling_a_terminals_events_ends_that_terminal_only() {
     let ws = c.wait_workspace(|w| w.tabs.len() == 2);
     let last = leaves(&ws.tabs[1])[0];
 
-    // The program outlives the kill, so events whose lookup panics keep
-    // arriving after the first one panicked, until it exits. Each moves the
-    // folder to the marker anew (a batch's folder reports reach the router
-    // as its last).
+    // The program outlives the kill, so an event whose lookup panics arrives
+    // after the first one panicked, until it exits. One report per stage: a
+    // batch keeps only its newest folder report, and so does the router's
+    // pending slot until the router takes it.
     let s = script(&spawner, last);
     s.hold_kill();
-    s.output(osc7(&marker).as_bytes());
+    s.output(&osc7_report(&marker));
     c.wait_until("a notice", |c| !c.notices.is_empty());
-    for _ in 0..3 {
-        s.output(osc7(&other).as_bytes());
-        s.output(osc7(&marker).as_bytes());
-    }
+    s.output(&osc7_report(&other));
+    c.sync();
+    s.output(&osc7_report(&marker));
     s.exit(None);
     let ws = c.wait_workspace(|w| w.tabs.len() == 1);
     assert_eq!(leaves(&ws.tabs[0]), [first]);

@@ -205,6 +205,8 @@ fn profile_command_bell_in_hidden_tab_needs_you() {
     let (server, spawner) = TestServer::scripted();
     let (mut c, _) = attach(&server);
     let mut spec = LaunchSpec::default();
+    // Never run (the terminal is scripted): a command only makes the launch a
+    // command's terminal (`mark_command`), whose shell pid is not the shell's.
     spec.command = common::args(&["sh", "-c", r#"printf "\a"; sleep 5"#]);
     c.send(&ClientMsg::Launch {
         spec,

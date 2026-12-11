@@ -69,11 +69,23 @@ pub fn run_kitty_child(c: &mut TestClient, term: u64, replies: usize) -> String 
     c.screen_text(term)
 }
 
-/// The scripts dir, a temp `HOME` (so the shell reads and writes none of the user's files) and a server running
-/// `shell` with shell integration installed into that dir (a plain `bash`, `zsh` or `fish` gets it injected),
-/// configured by `tweak`. Each `(name, text)` of `rc` is written to the temp `HOME` before the server starts a
-/// terminal. Bind the result in this order so the server ends first: a terminal started without `HOME` (the
-/// harness's teardown attach) would fail.
+/// A temp `HOME` (so a shell reads and writes none of the user's files) and a server on real shells configured
+/// by `tweak` whose terminals get it. Bind them in this order so the server ends first: a terminal started
+/// without `HOME` (the harness's teardown attach) would fail.
+pub fn server_with_home(tweak: impl FnOnce(&mut ServerConfig)) -> (TempDir, TestServer) {
+    let home = tempfile::tempdir().expect("home");
+    let path = home.path().to_path_buf();
+    let server = TestServer::start_with_config(move |cfg| {
+        cfg.spawner = Arc::new(HomeSpawner { home: path });
+        tweak(cfg);
+    });
+    (home, server)
+}
+
+/// The scripts dir, a temp `HOME` and a server running `shell` with shell integration installed into that dir
+/// (a plain `bash`, `zsh` or `fish` gets it injected), configured by `tweak` ([`server_with_home`]). Each
+/// `(name, text)` of `rc` is written to the temp `HOME` before the server starts a terminal. Bind the result in
+/// this order, as for [`server_with_home`].
 pub fn shell_server(
     shell: &str,
     rc: &[(&str, &str)],
@@ -81,11 +93,8 @@ pub fn shell_server(
 ) -> (TempDir, TempDir, TestServer) {
     let scripts = tempfile::tempdir().expect("scripts");
     let dir = jetty_pty::install_shell_integration(&scripts.path().join("si")).expect("install");
-    let home = tempfile::tempdir().expect("home");
-    let path = home.path().to_path_buf();
     let shell = shell.to_owned();
-    let server = TestServer::start_with_config(move |cfg| {
-        cfg.spawner = Arc::new(HomeSpawner { home: path });
+    let (home, server) = server_with_home(move |cfg| {
         cfg.settings.shell = vec![shell];
         cfg.integration_dir = Some(dir);
         tweak(cfg);

@@ -41,7 +41,7 @@ pub use context::{Call, FakeContext, FakeGate, FakeLog, FakeMap};
 #[allow(unused_imports)] // only some test binaries use the helpers
 pub use helpers::{
     PROGRAM, RecordingSpawner, cwd_of, print_and_wait, run_and_sync, run_kitty_child, script,
-    shell_server, spec_of, type_reaches, wait_marks_routed, written,
+    server_with_home, shell_server, spec_of, type_reaches, wait_marks_routed, written,
 };
 
 /// A launcher that hands each launch's exit reporter to the test, or
@@ -994,6 +994,11 @@ pub fn welcomed(sock: &Path) -> bool {
 /// Shell text printing an OSC 7 report of folder `path`.
 pub fn osc7(path: &str) -> String {
     format!("printf '\\033]7;file://localhost%s\\007' '{path}'\n")
+}
+
+/// A program's OSC 7 report of folder `path`, as bytes for a scripted terminal's output.
+pub fn osc7_report(path: &str) -> Vec<u8> {
+    format!("\x1b]7;file://localhost{path}\x07").into_bytes()
 }
 
 /// A canonical temp dir (so `pwd` prints exactly this path).
