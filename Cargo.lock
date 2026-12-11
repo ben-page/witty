@@ -1709,6 +1709,7 @@ name = "jetty-config"
 version = "0.1.0"
 dependencies = [
  "jetty-core",
+ "jetty-platform",
  "notify",
  "serde",
  "tempfile",

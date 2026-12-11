@@ -8,6 +8,8 @@ publish.workspace = true
 
 [dependencies]
 jetty-core.workspace = true
+# The I/O half only: the settings writer's `replace_file` and `lock_file` (the schema half names none of it).
+jetty-platform.workspace = true
 notify.workspace = true
 serde.workspace = true
 thiserror.workspace = true

@@ -27,8 +27,8 @@
 //! `rustix` and peer credentials through `interprocess`; local time goes
 //! through the C library (`nix::libc`). Other crates use std's Unix extensions
 //! (`std::os::unix`) for what std already wraps, for example `jetty-pty` for
-//! the bytes of OS strings (and spawns through `portable-pty`), `jetty-config`
-//! for file modes and `jetty-dbus` for its Unix socket. The `unsafe` items
+//! the bytes of OS strings (and spawns through `portable-pty`) and
+//! `jetty-dbus` for its Unix socket. The `unsafe` items
 //! are [`dup_master_fd`], the `localtime_r`/`mktime` calls behind
 //! [`next_local_midnight`] and, with feature `wayland`, the two
 //! foreign-pointer adoptions behind `WaylandSession::new` (eframe's

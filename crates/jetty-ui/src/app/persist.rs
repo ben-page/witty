@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::Sender;
 use jetty_config::{
-    ConfigError, Loaded, SettingChange, SettingEdit, Settings, Watcher, load, write_setting,
+    ConfigError, Loaded, Saved, SettingChange, SettingEdit, Settings, Watcher, load, write_setting,
     write_settings,
 };
 
@@ -273,12 +273,21 @@ impl Worker {
     fn write_changes(&self, changes: Vec<SettingChange>) {
         let queued = changes.clone();
         for change in coalesce(changes) {
-            if let Err(e) = write_setting(&self.path, &change) {
-                tracing::warn!(error = %e, "settings not saved");
-                if let Ok(mut errs) = self.errors.lock() {
-                    errs.push(e);
+            match write_setting(&self.path, &change) {
+                Ok(Saved::Unlocked) => {
+                    tracing::warn!(
+                        path = %self.path.display(),
+                        "settings saved without the lock; a concurrent Jetty save may be lost"
+                    );
                 }
-                self.wake.request_repaint();
+                Ok(Saved::Locked | Saved::Unchanged) => {}
+                Err(e) => {
+                    tracing::warn!(error = %e, "settings not saved");
+                    if let Ok(mut errs) = self.errors.lock() {
+                        errs.push(e);
+                    }
+                    self.wake.request_repaint();
+                }
             }
         }
         // Only now is the file current: a reload before this would show an
@@ -292,7 +301,13 @@ impl Worker {
     /// whether or not the write succeeded.
     fn write_batch(&mut self, edits: &[SettingEdit]) {
         let outcome = match write_settings(&self.path, edits) {
-            Ok(()) => {
+            Ok(saved) => {
+                if saved == Saved::Unlocked {
+                    tracing::warn!(
+                        path = %self.path.display(),
+                        "settings saved without the lock; a concurrent Jetty save may be lost"
+                    );
+                }
                 let file = self.load();
                 for e in &file.errors {
                     tracing::warn!(error = %e, "settings saved; the file read back has an error");

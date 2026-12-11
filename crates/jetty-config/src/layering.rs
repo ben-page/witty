@@ -1,7 +1,7 @@
 //! The crate's layering rule: the schema half (`src/schema.rs` and
-//! `src/schema/`) names no file system, thread, clock, environment or
-//! `notify` item, and does not call the I/O half. Only the I/O half touches
-//! the disk.
+//! `src/schema/`) names no file system, thread, clock, environment,
+//! `notify` or `jetty_platform` item, and does not call the I/O half. Only
+//! the I/O half touches the disk.
 //!
 //! The rule binds the code the schema half compiles into the library, which
 //! both sides link. Its tests may use the whole crate (some load fixtures
@@ -19,11 +19,13 @@ const STD_IO: &[&str] = &["env", "fs", "io", "net", "os", "process", "thread", "
 /// Clock types, however they were imported.
 const CLOCKS: &[&str] = &["Instant", "SystemTime"];
 
-/// Crates that watch or touch the disk.
-const IO_CRATES: &[&str] = &["notify", "tempfile"];
+/// Crates that watch or touch the disk (`jetty_platform`: the writer and the
+/// lock the I/O half saves through).
+const IO_CRATES: &[&str] = &["jetty_platform", "notify", "tempfile"];
 
 /// What the I/O half exports at the crate root.
 const ROOT_IO: &[&str] = &[
+    "Saved",
     "Watcher",
     "load",
     "watch",
@@ -278,6 +280,15 @@ fn the_matcher_finds_io_in_every_form() {
             "use {notify::Event, tempfile::tempdir};",
             &["notify", "tempfile"],
         ),
+        (
+            "jetty_platform::replace_file(p, b, &o)?;",
+            &["jetty_platform"],
+        ),
+        (
+            "use jetty_platform::{FileStamp, lock_file};",
+            &["jetty_platform"],
+        ),
+        ("use jetty_platform;", &["jetty_platform"]),
         // The schema half calling the I/O half.
         ("use crate::io::write_settings;", &["crate::io"]),
         ("let l = super::super::io::load(p, &b);", &["super::io"]),

@@ -8,8 +8,9 @@
 //! It has two halves. [`schema`] is pure: the settings, their validation, key
 //! bindings, profiles, schemes, the settings dialog's catalogue and the pure
 //! edit of the file's text. [`io`] is the only half that touches the disk: it
-//! loads, watches and writes the file. [`ConfigError`] is shared by both.
-//! Every item is also at the crate root.
+//! loads, watches and writes the file, the write through `jetty-platform`'s
+//! file writer and lock (the schema half names no `jetty_platform` item).
+//! [`ConfigError`] is shared by both. Every item is also at the crate root.
 #![forbid(unsafe_code)]
 
 #[cfg(test)]
@@ -20,7 +21,7 @@ pub mod io;
 pub mod schema;
 
 pub use error::{ConfigError, WatchError};
-pub use io::{Watcher, load, watch, watch_changes, write_setting, write_settings};
+pub use io::{Saved, Watcher, load, watch, watch_changes, write_setting, write_settings};
 pub use schema::{
     ACTIVITY_PANEL_WIDTH_MAX, ACTIVITY_PANEL_WIDTH_MIN, Action, ActivityPanelSettings, Applies,
     Category, Chord, ColorScheme, CursorSettings, CursorStyle, DEFAULT_UNFOCUSED_DIM,
