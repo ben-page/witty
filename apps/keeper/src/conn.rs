@@ -172,7 +172,7 @@ fn write_loop(stream: &SeqStream, out: &Receiver<Out>, _flushed: Sender<()>) {
         if let Err(e) = send_with_fds(stream, &bytes, &borrowed) {
             tracing::debug!(error = %e, "a send failed; closing the connection");
             // A peer that is gone has nothing left to shut down.
-            let _ = stream.shutdown();
+            let _ = stream.shutdown(std::net::Shutdown::Both);
             return;
         }
     }

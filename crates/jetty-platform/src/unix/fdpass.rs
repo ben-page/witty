@@ -87,13 +87,19 @@ impl SeqStream {
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "negative peer pid"))
     }
 
-    /// Shuts the connection down both ways: a read blocked on it here returns end-of-file, and the peer reads
-    /// end-of-file once it has read what was sent before. Every copy of the socket sees it.
+    /// Shuts the connection down `how`, for every copy of the socket. Reading shut: a read here returns
+    /// end-of-file, and the peer's sends fail (`EPIPE`). Writing shut: sends here fail, and the peer reads
+    /// end-of-file once it has read what was sent before.
     ///
     /// # Errors
     /// The `shutdown` failed (not connected, say).
-    pub fn shutdown(&self) -> io::Result<()> {
-        Ok(rustix::net::shutdown(&self.0, rustix::net::Shutdown::Both)?)
+    pub fn shutdown(&self, how: std::net::Shutdown) -> io::Result<()> {
+        let how = match how {
+            std::net::Shutdown::Read => rustix::net::Shutdown::Read,
+            std::net::Shutdown::Write => rustix::net::Shutdown::Write,
+            std::net::Shutdown::Both => rustix::net::Shutdown::Both,
+        };
+        Ok(rustix::net::shutdown(&self.0, how)?)
     }
 }
 
@@ -323,10 +329,27 @@ mod tests {
     }
 
     #[test]
+    fn a_shutdown_of_reading_fails_the_peers_sends_only() {
+        let (a, b) = pair();
+        a.shutdown(std::net::Shutdown::Read).unwrap();
+        assert!(
+            send_with_fds(&b, b"x", &[]).is_err(),
+            "the peer still sends"
+        );
+        send_with_fds(&a, b"still", &[]).unwrap();
+        let mut buf = [0u8; 16];
+        assert_eq!(
+            recv_with_fds(&b, &mut buf, 0).unwrap().0,
+            5,
+            "the peer still reads"
+        );
+    }
+
+    #[test]
     fn a_shutdown_ends_both_ways() {
         let (a, b) = pair();
         send_with_fds(&a, b"last", &[]).unwrap();
-        a.shutdown().unwrap();
+        a.shutdown(std::net::Shutdown::Both).unwrap();
         let mut buf = [0u8; 16];
         assert_eq!(
             recv_with_fds(&b, &mut buf, 0).unwrap().0,
