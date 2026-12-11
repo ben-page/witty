@@ -51,7 +51,7 @@ pub(super) struct RaiseUi {
 /// Who asked the window's activator for a token: a queued window launch
 /// (`windows.rs`) or a `Reveal`/`RaiseWorkspace`. The window has one token
 /// request in flight, and its token goes to whoever asked, never to the
-/// other (decision 9 of plan 14).
+/// other (ADR-0021).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum TokenClaim {
     /// The oldest queued window launch.

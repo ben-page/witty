@@ -37,7 +37,7 @@ tasks name (`docs/rules/process/specs-and-plans.md`: a claim about the code is a
 | 11 | `2026-12-09-review-11-ui-bugs.md` | `fix-ui-bugs` | #216, #220, #221, #230, #213 (two bugs), bug bullets of #218, #219, #229, #231 | 01 |
 | 12 | `2026-12-09-review-12-docs.md` | `review-docs` | #192, #193, #195, #196 (docs, process) | every other plan |
 | 13 | `2026-12-10-review-13-wire-boundary.md` | `wire-boundary` | #198, #199, #200, #203 (protocol), #196 (protocol clients), #216 (wire half), #125, #123, #285, the wire items of #229, #240 and #250 | 03, 08, 11 |
-| 14 | `2026-12-10-review-14-platform-seam.md` | `platform-seam` | #239 (platform half), #189, #225, #349, #186, #295, #126 (bullets 1 and 4), #219 (activation token), #211 (one context bullet), #306 (two bullets), #196 (two socket test sleeps) | 04, 05, 07, 13 |
+| 14 | retired (`git show 2ad7fe55:docs/superpowers/plans/2026-12-10-review-14-platform-seam.md`) | `platform-seam` | #239 (platform half), #189, #225, #349, #186, #295, #126 (bullets 1 and 4), #219 (activation token), #211 (one context bullet), #306 (two bullets), #196 (two socket test sleeps) | 04, 05, 07, 13 |
 | 15 | `2026-12-10-review-15-server-structure.md` | `server-structure` | #249, #246, #239 (`jetty-pty` ports), #196 (server sleeps), #269, #341 (two items), #187 (server half), #306 (scripted source); shows #169, #151 and #342 fixed | 08, 13 |
 | 16 | `2026-12-10-review-16-ui-commands.md` | `ui-commands` | #215, #218 (menus), #130, #88, #87, #168, #175 | 11, 13 |
 | 17 | `2026-12-10-review-17-ui-app-split.md` | `ui-app-split` | #212, #213 (restructuring), #214, structural bullets of #219, #229, #231, #140 (`conn.rs`), #187 (ui half), #158, #196 (ui sleeps), #348 (item 1) | 13, 15, 16, the keypad plan (#331) |

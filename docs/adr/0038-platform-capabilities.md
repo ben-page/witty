@@ -92,6 +92,9 @@ library crates that depend on `jetty-config` stop compiling for Windows through 
   and a stubbed security check reads as a passed one.
 - **No Windows check.** The split holds only until the next `use std::os::unix` in a shared file, and #21 would
   start by untangling it again.
+- **Dropping `nix`** (it serves the user database lookup and the C time functions, Unix only). It would need `libc`
+  as a direct dependency and a new `unsafe` `getpwuid_r` with its buffer loop: more `unsafe` to audit for one crate
+  fewer.
 - **`cargo check` with `RUSTFLAGS=-D warnings`.** Changed flags rebuild every dependency for the target; clippy's
   `-D warnings` reaches only the checked crates.
 
