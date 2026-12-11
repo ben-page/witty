@@ -258,6 +258,11 @@ impl AgentIntegration for ClaudeCodeAdapter {
         Some(GlobalIntegration {
             path: path.to_str()?.to_owned(),
             addition: hooks::global_hook_settings_json(&self.hook_argv),
+            summary: format!(
+                "Jetty can add hooks to your {} settings so the activity panel updates as soon as a \
+                 command starts or ends.",
+                self.display_name()
+            ),
         })
     }
 

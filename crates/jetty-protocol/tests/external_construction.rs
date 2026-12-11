@@ -208,6 +208,7 @@ fn server_builds_activity_consent_notifications_and_sessions() {
             agent_name: jetty_protocol::WireName::cut("Claude Code"),
             path: jetty_protocol::WireText::cut("/home/u/.claude/settings.json"),
             addition: jetty_protocol::WireText::cut("{}"),
+            summary: jetty_protocol::WireText::cut("Jetty can add hooks."),
         }),
         ServerMsg::TerminalNotification(NotificationView {
             term: TerminalId(1),

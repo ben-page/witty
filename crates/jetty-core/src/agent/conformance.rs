@@ -152,6 +152,12 @@ fn integration_conformance(i: &dyn AgentIntegration) {
         i.apply_integration(Some(b"not json")).is_err(),
         "apply_integration must refuse unparsable input"
     );
+    if let Some(g) = &first {
+        assert!(
+            !g.summary.trim().is_empty(),
+            "global_integration must supply a summary: the sentence saying what is added and why"
+        );
+    }
     let mut current: Option<Vec<u8>> = None;
     // An adapter with no global integration to offer may refuse to apply it.
     if first.is_some() {
@@ -412,6 +418,8 @@ mod tests {
         ReducesToNonObject,
         /// `file_roots` names a relative folder.
         RelativeRoot,
+        /// `global_integration` has an empty summary.
+        EmptySummary,
         /// The monitor starts by reading with a cap of zero.
         ZeroCapRead,
     }
@@ -492,6 +500,11 @@ mod tests {
             Some(GlobalIntegration {
                 path: format!("/no/such/settings-{n}"),
                 addition: "jetty".into(),
+                summary: if self.flaw == Flaw::EmptySummary {
+                    String::new()
+                } else {
+                    "Jetty can add a marker.".into()
+                },
             })
         }
         fn integration_present(&self, current: Option<&[u8]>) -> bool {
@@ -549,6 +562,12 @@ mod tests {
     #[should_panic(expected = "same on every call")]
     fn an_unsteady_global_integration_fails_conformance() {
         adapter_conformance(&flawed(Flaw::UnsteadyIntegration), &[]);
+    }
+
+    #[test]
+    #[should_panic(expected = "must supply a summary")]
+    fn an_empty_summary_fails_conformance() {
+        adapter_conformance(&flawed(Flaw::EmptySummary), &[]);
     }
 
     #[test]

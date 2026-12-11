@@ -1055,6 +1055,7 @@ mod tests {
         view.agent_name = jetty_protocol::WireName::cut("Claude Code");
         view.path = jetty_protocol::WireText::cut("/home/u/.claude/settings.json");
         view.addition = jetty_protocol::WireText::cut("{ \"hooks\": {} }");
+        view.summary = jetty_protocol::WireText::cut("Jetty can add hooks.");
         let cases = [
             (
                 "Confirm",
@@ -1875,6 +1876,7 @@ mod tests {
         view.agent_name = jetty_protocol::WireName::cut("Claude Code");
         view.path = jetty_protocol::WireText::cut("/home/u/.claude/settings.json");
         view.addition = jetty_protocol::WireText::cut("{ \"hooks\": {} }");
+        view.summary = jetty_protocol::WireText::cut("Jetty can add hooks.");
         view
     }
 

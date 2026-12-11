@@ -311,6 +311,9 @@ pub struct GlobalIntegration {
     pub path: String,
     /// The text that would be added.
     pub addition: String,
+    /// The sentence that says what is added and why, in the adapter's words; the dialog shows it
+    /// before the path. Not empty (the conformance suite checks).
+    pub summary: String,
 }
 
 /// The user's answer to the consent dialog, mirrored from the wire type at the server boundary.

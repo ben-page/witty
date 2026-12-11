@@ -1,10 +1,11 @@
 //! Read-only view types the server sends: workspaces, tabs, terminals, status, consent, Overview, links.
 
 use crate::{
-    LayoutView, MAX_AGENT_ID, MAX_AGENT_SESSION_ID, MAX_COMMAND, MAX_CONSENT_TEXT, MAX_LINK_BYTES,
-    MAX_LINK_RANGES, MAX_NOTIFY_BODY, MAX_NOTIFY_TITLE, MAX_OVERVIEW_TERMINALS, MAX_STATUS_MSG,
-    MAX_WORKSPACE_TERMINALS, MAX_WORKSPACES, PosRange, SessionId, TabId, TerminalId, WindowId,
-    WireChars, WireName, WirePath, WireText, WireVec, WorkspaceId,
+    LayoutView, MAX_AGENT_ID, MAX_AGENT_SESSION_ID, MAX_COMMAND, MAX_CONSENT_SUMMARY,
+    MAX_CONSENT_TEXT, MAX_LINK_BYTES, MAX_LINK_RANGES, MAX_NOTIFY_BODY, MAX_NOTIFY_TITLE,
+    MAX_OVERVIEW_TERMINALS, MAX_STATUS_MSG, MAX_WORKSPACE_TERMINALS, MAX_WORKSPACES, PosRange,
+    SessionId, TabId, TerminalId, WindowId, WireChars, WireName, WirePath, WireText, WireVec,
+    WorkspaceId,
 };
 use serde::{Deserialize, Serialize};
 
@@ -238,6 +239,8 @@ pub struct ConsentView {
     pub path: WireText<MAX_CONSENT_TEXT>,
     /// The exact text that would be added (at most 16 KiB).
     pub addition: WireText<MAX_CONSENT_TEXT>,
+    /// The adapter's sentence saying what is added and why (at most 1 KiB, cut by the server).
+    pub summary: WireText<MAX_CONSENT_SUMMARY>,
 }
 
 /// The user's answer to a [`ConsentView`].

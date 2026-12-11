@@ -23,11 +23,11 @@ pub use capped::{WireChars, WireName, WirePath, WireText, WireToken, WireVec, Wi
 pub use caps::{
     CapError, MAX_ACTIVATION_TOKEN, MAX_ACTIVITY_ENTRIES, MAX_ACTIVITY_OUTPUT, MAX_AGENT_ID,
     MAX_AGENT_SESSION_ID, MAX_ARG, MAX_ARGS, MAX_CLIENT_FRAME, MAX_CLOSED_SESSIONS, MAX_COMMAND,
-    MAX_CONSENT_TEXT, MAX_DESKTOP_HINT, MAX_DIM, MAX_ENV, MAX_HANDSHAKE_FRAME, MAX_INPUT,
-    MAX_KEY_TEXT, MAX_LAYOUT_NODES, MAX_LINK_BYTES, MAX_LINK_RANGES, MAX_NOTICE, MAX_NOTIFY_BODY,
-    MAX_NOTIFY_TITLE, MAX_OVERVIEW_TERMINALS, MAX_PASTE, MAX_SEARCH_ERROR, MAX_SEARCH_PATTERN,
-    MAX_SELECTED_TEXT, MAX_SERVER_FRAME, MAX_STATUS_MSG, MAX_TITLE, MAX_VERSION,
-    MAX_VISIBLE_MATCHES, MAX_WORD_CHARS, MAX_WORKSPACE_TERMINALS, MAX_WORKSPACES,
+    MAX_CONSENT_SUMMARY, MAX_CONSENT_TEXT, MAX_DESKTOP_HINT, MAX_DIM, MAX_ENV, MAX_HANDSHAKE_FRAME,
+    MAX_INPUT, MAX_KEY_TEXT, MAX_LAYOUT_NODES, MAX_LINK_BYTES, MAX_LINK_RANGES, MAX_NOTICE,
+    MAX_NOTIFY_BODY, MAX_NOTIFY_TITLE, MAX_OVERVIEW_TERMINALS, MAX_PASTE, MAX_SEARCH_ERROR,
+    MAX_SEARCH_PATTERN, MAX_SELECTED_TEXT, MAX_SERVER_FRAME, MAX_STATUS_MSG, MAX_TITLE,
+    MAX_VERSION, MAX_VISIBLE_MATCHES, MAX_WORD_CHARS, MAX_WORKSPACE_TERMINALS, MAX_WORKSPACES,
     MAX_ZEROWIDTH_PER_CELL, valid_activation_token, valid_client_env_value, validate_client_msg,
     validate_server_msg,
 };
@@ -92,5 +92,6 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 /// - 24: `ClientMsg::Input`, `SelectText` and `SelectTextAbs`, and `TermUpdate::epoch` and `scrolled`, are removed
 ///   (nothing sent them; `Text`, `Key` and `SelectRange` replace them); `SelectTab` and `MoveTab` name the tab by
 ///   `TabId` (`MoveTab { tab, to }`) instead of by index; `ClientMsg::Sync` and `ServerMsg::Synced`, a barrier;
-///   `OverviewView::truncated`, true when the server's Overview stopped at a cap and left something out.
+///   `OverviewView::truncated`, true when the server's Overview stopped at a cap and left something out;
+///   `ConsentView::summary`, the adapter's sentence saying what is added and why (#285).
 pub const PROTO_VERSION: u32 = 24;

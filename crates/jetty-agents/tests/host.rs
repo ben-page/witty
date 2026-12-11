@@ -1277,6 +1277,7 @@ impl Scripted {
         self.integration = Some(GlobalIntegration {
             path: path.to_string_lossy().into_owned(),
             addition: "scripted".into(),
+            summary: "scripted summary".into(),
         });
         self
     }

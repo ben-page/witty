@@ -44,6 +44,7 @@ fn consent_view(
         agent_name: WireName::cut(agent_name),
         path,
         addition,
+        summary: WireText::cut(integration.summary),
     })
 }
 

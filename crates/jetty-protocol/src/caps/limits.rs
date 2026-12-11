@@ -42,6 +42,9 @@ pub const MAX_ACTIVITY_ENTRIES: usize = 1000;
 pub const MAX_ACTIVITY_OUTPUT: usize = 1_048_576;
 /// Longest consent path or addition, in bytes.
 pub const MAX_CONSENT_TEXT: usize = 16_384;
+/// Longest consent summary (the sentence saying what is added and why), in bytes. A sentence, not a document: far
+/// under [`MAX_CONSENT_TEXT`], which has to hold a whole settings file path or addition. The server cuts a longer one.
+pub const MAX_CONSENT_SUMMARY: usize = 1024;
 /// Longest notification title, in characters.
 pub const MAX_NOTIFY_TITLE: usize = jetty_core::MAX_NOTIFY_TITLE;
 /// Longest notification body, in characters.

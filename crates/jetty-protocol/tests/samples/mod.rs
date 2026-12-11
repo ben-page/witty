@@ -850,6 +850,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
     consent.agent_name = jetty_protocol::WireName::cut("Claude Code");
     consent.path = jetty_protocol::WireText::cut("/home/u/.claude/settings.json");
     consent.addition = jetty_protocol::WireText::cut("{}");
+    consent.summary = jetty_protocol::WireText::cut("Jetty can add hooks.");
     let mut unset = term_update();
     unset.cursor.shape = CursorShape::Unset;
     let samples = vec![

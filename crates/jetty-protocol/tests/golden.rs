@@ -436,16 +436,17 @@ fn activity_output_and_consent_request_are_pinned() {
         },
         "07 00 00 00 0e 07 03 02 6f 6b 01",
     );
-    // ConsentRequest is ServerMsg variant 15 (0x0f): four strings, each its
+    // ConsentRequest is ServerMsg variant 15 (0x0f): five strings, each its
     // length then its bytes ("a", "A", "/p", "{}").
     let mut consent = ConsentView::default();
     consent.adapter = WireText::cut("a");
     consent.agent_name = WireName::cut("A");
     consent.path = WireText::cut("/p");
     consent.addition = WireText::cut("{}");
+    consent.summary = WireText::cut("s");
     assert_bytes(
         &ServerMsg::ConsentRequest(consent),
-        "0b 00 00 00 0f 01 61 01 41 02 2f 70 02 7b 7d",
+        "0d 00 00 00 0f 01 61 01 41 02 2f 70 02 7b 7d 01 73",
     );
 }
 

@@ -23,14 +23,17 @@ pub fn heading(v: &ConsentView) -> String {
     format!("Turn on instant activity updates for {}?", v.agent_name)
 }
 
-/// The body above the addition: names the agent and the exact path.
+/// The body above the addition: the adapter's sentence saying what is added and
+/// why, then the exact path. An empty summary (the conformance suite refuses
+/// one) leaves just the path sentence.
 #[must_use]
 pub fn intro(v: &ConsentView) -> String {
-    format!(
-        "Jetty can add hooks to your {} settings so the activity panel updates as soon as a \
-         command starts or ends. This adds the following to {}:",
-        v.agent_name, v.path
-    )
+    let summary = v.summary.as_str().trim();
+    if summary.is_empty() {
+        format!("This adds the following to {}:", v.path)
+    } else {
+        format!("{summary} This adds the following to {}:", v.path)
+    }
 }
 
 /// The body below the addition.
@@ -162,7 +165,43 @@ mod tests {
         v.agent_name = jetty_protocol::WireName::cut("Claude Code");
         v.path = jetty_protocol::WireText::cut("/home/u/.claude/settings.json");
         v.addition = jetty_protocol::WireText::cut(addition);
+        v.summary = jetty_protocol::WireText::cut(
+            "Jetty can add hooks to your Claude Code settings so the activity panel updates as \
+             soon as a command starts or ends.",
+        );
         v
+    }
+
+    #[test]
+    fn the_intro_is_the_adapters_sentence() {
+        let mut v = view("other", "x");
+        v.agent_name = jetty_protocol::WireName::cut("Other Agent");
+        v.summary = jetty_protocol::WireText::cut("Jetty can add a plugin entry to your config.");
+        assert_eq!(
+            intro(&v),
+            "Jetty can add a plugin entry to your config. This adds the following to \
+             /home/u/.claude/settings.json:"
+        );
+    }
+
+    #[test]
+    fn an_empty_summary_leaves_the_intro_naming_only_the_path() {
+        let mut v = view("other", "x");
+        v.summary = jetty_protocol::WireText::default();
+        assert_eq!(
+            intro(&v),
+            "This adds the following to /home/u/.claude/settings.json:"
+        );
+    }
+
+    #[test]
+    fn a_summary_over_its_cap_arrives_cut_and_the_intro_shows_the_cut() {
+        let long = "word ".repeat(jetty_protocol::MAX_CONSENT_SUMMARY);
+        let cut = jetty_protocol::WireText::<{ jetty_protocol::MAX_CONSENT_SUMMARY }>::cut(&long);
+        assert!(cut.as_str().len() <= jetty_protocol::MAX_CONSENT_SUMMARY);
+        let mut v = view("other", "x");
+        v.summary = cut.clone();
+        assert!(intro(&v).starts_with(cut.as_str()));
     }
 
     #[test]

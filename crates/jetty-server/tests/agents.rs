@@ -143,6 +143,7 @@ fn consent_needed(t: u64, path: &str) -> AgentEvent {
         integration: GlobalIntegration {
             path: path.into(),
             addition: "{\"hooks\":{}}".into(),
+            summary: "summary".into(),
         },
     }
 }
