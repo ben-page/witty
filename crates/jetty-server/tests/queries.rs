@@ -1,23 +1,44 @@
-//! Text, span and search requests over the engine's positions.
+//! Text, span and search requests over the engine's positions. On scripted terminals, but for a remote
+//! program in the foreground, which the server names from the OS.
 #![allow(clippy::expect_used)]
 
 mod common;
 
-use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
 
 use common::{
-    ClientOptions, LIVENESS, StateSpawner, TestClient, TestServer, attach, bash_server,
-    canonical_tempdir, flush, pos, select_range,
+    ClientOptions, TestClient, TestServer, active_terms, attach, canonical_tempdir, flush, pos,
+    script, select_range, type_reaches,
 };
-use crossbeam_channel::{Receiver, unbounded};
 use jetty_protocol::{
     AttachTo, ClientMsg, LinkTargetView, LinkView, MAX_SEARCH_ERROR, Pos, PosRange, SearchOutcome,
     SearchQuery, ServerMsg, SpanKind, TerminalId, WireText,
 };
-use jetty_pty::SharedTerm;
+use jetty_pty::testing::ScriptedSpawner;
 use jetty_server::{QueueBudget, ServerConfig};
+
+/// A server on scripted terminals keeping 1000 lines of scrollback, configured by `tweak`.
+fn server_with(tweak: impl FnOnce(&mut ServerConfig)) -> (TestServer, Arc<ScriptedSpawner>) {
+    TestServer::scripted_with(|cfg| {
+        cfg.settings.emulator.scrollback = 1000;
+        tweak(cfg);
+    })
+}
+
+/// A server on scripted terminals keeping 1000 lines of scrollback.
+fn server() -> (TestServer, Arc<ScriptedSpawner>) {
+    server_with(|_| {})
+}
+
+/// `prefix` and each of `numbers`, one per line, as a program prints them.
+fn numbered(prefix: &str, numbers: impl IntoIterator<Item = u32>) -> String {
+    numbers.into_iter().fold(String::new(), |mut out, i| {
+        let _ = write!(out, "{prefix}{i}\r\n");
+        out
+    })
+}
 
 /// Waits for a row that reads exactly `text` and returns its index.
 fn wait_row(c: &mut TestClient, t: u64, text: &str) -> usize {
@@ -29,49 +50,38 @@ fn row_of(c: &TestClient, t: u64, text: &str) -> Option<usize> {
     c.screen_rows(t).iter().position(|r| r.trim_end() == text)
 }
 
-/// Runs `script` in the shell and waits until it printed `done`.
-fn run(c: &mut TestClient, t: u64, script: &str, done: &str) {
-    c.type_str(t, &format!("{script}\n"));
+/// Prints `text` in scripted terminal `t` and waits for a row that reads exactly `done`.
+fn print(c: &mut TestClient, spawner: &ScriptedSpawner, t: u64, text: &str, done: &str) {
+    script(spawner, t).output(text.as_bytes());
     wait_row(c, t, done);
 }
 
 #[test]
 fn select_range_reads_the_text_between_positions() {
-    let server = TestServer::start();
+    let (server, spawner) = server();
     let (mut c, t) = attach(&server);
-    c.type_str(t, "printf 'ab\\ncd\\n'\n");
+    print(&mut c, &spawner, t, "ab\r\ncd\r\n", "cd");
     let r = wait_row(&mut c, t, "ab");
-    wait_row(&mut c, t, "cd");
     let range = PosRange::new(pos(&c, t, r, 0), pos(&c, t, r + 1, 1));
     assert_eq!(select_range(&mut c, t, range), "ab\ncd");
 }
 
 #[test]
 fn a_selection_survives_more_output() {
-    let server = TestServer::start();
+    let (server, spawner) = server();
     let (mut c, t) = attach(&server);
-    run(
-        &mut c,
-        t,
-        "i=0; while [ $i -lt 15 ]; do echo L$i; i=$((i+1)); done",
-        "L14",
-    );
+    print(&mut c, &spawner, t, &numbered("L", 0..15), "L14");
     let r = wait_row(&mut c, t, "L5");
     let range = PosRange::new(pos(&c, t, r, 0), pos(&c, t, r, 1));
-    run(
-        &mut c,
-        t,
-        "i=0; while [ $i -lt 50 ]; do echo M$i; i=$((i+1)); done",
-        "M49",
-    );
+    print(&mut c, &spawner, t, &numbered("M", 0..50), "M49");
     assert_eq!(select_range(&mut c, t, range), "L5");
 }
 
 #[test]
 fn a_selection_survives_a_resize() {
-    let server = TestServer::start();
+    let (server, spawner) = server();
     let (mut c, t) = attach(&server);
-    c.type_str(t, "echo hello world\n");
+    print(&mut c, &spawner, t, "hello world\r\n", "hello world");
     let r = wait_row(&mut c, t, "hello world");
     let range = PosRange::new(pos(&c, t, r, 0), pos(&c, t, r, 10));
     c.send(&ClientMsg::Resize {
@@ -85,17 +95,12 @@ fn a_selection_survives_a_resize() {
 
 #[test]
 fn a_gone_position_answers_empty() {
-    let server = TestServer::start_with_config(|cfg| cfg.settings.emulator.scrollback = 10);
+    let (server, spawner) = server_with(|cfg| cfg.settings.emulator.scrollback = 10);
     let (mut c, t) = attach(&server);
-    c.type_str(t, "echo gone0\n");
+    print(&mut c, &spawner, t, "gone0\r\n", "gone0");
     let r = wait_row(&mut c, t, "gone0");
     let range = PosRange::new(pos(&c, t, r, 0), pos(&c, t, r, 4));
-    run(
-        &mut c,
-        t,
-        "i=0; while [ $i -lt 100 ]; do echo x$i; i=$((i+1)); done",
-        "x99",
-    );
+    print(&mut c, &spawner, t, &numbered("x", 0..100), "x99");
     assert_eq!(select_range(&mut c, t, range), "");
 
     let term = TerminalId::from(t);
@@ -123,9 +128,15 @@ fn a_gone_position_answers_empty() {
 
 #[test]
 fn span_returns_the_word_under_a_position() {
-    let server = TestServer::start();
+    let (server, spawner) = server();
     let (mut c, t) = attach(&server);
-    c.type_str(t, "printf 'foo bar-baz qux\\n'\n");
+    print(
+        &mut c,
+        &spawner,
+        t,
+        "foo bar-baz qux\r\n",
+        "foo bar-baz qux",
+    );
     let r = wait_row(&mut c, t, "foo bar-baz qux");
     c.send(&ClientMsg::Span {
         term: TerminalId::from(t),
@@ -167,17 +178,12 @@ fn search(c: &mut TestClient, t: u64, request: u32, pattern: &str, regex: bool) 
 
 #[test]
 fn search_finds_a_match_in_scrollback() {
-    let server = TestServer::start();
+    let (server, spawner) = server();
     let (mut c, t) = attach(&server);
-    c.type_str(t, "printf 'needle\\n'\n");
+    print(&mut c, &spawner, t, "needle\r\n", "needle");
     let r = wait_row(&mut c, t, "needle");
     let expected = PosRange::new(pos(&c, t, r, 0), pos(&c, t, r, 5));
-    run(
-        &mut c,
-        t,
-        "i=0; while [ $i -lt 300 ]; do echo y$i; i=$((i+1)); done",
-        "y299",
-    );
+    print(&mut c, &spawner, t, &numbered("y", 0..300), "y299");
     let outcome = search(&mut c, t, 3, "needle", false);
     assert_eq!(outcome, SearchOutcome::Found(expected));
     assert_eq!(select_range(&mut c, t, expected), "needle");
@@ -185,10 +191,9 @@ fn search_finds_a_match_in_scrollback() {
 
 #[test]
 fn search_without_a_match_is_not_found() {
-    let server = TestServer::start();
+    let (server, spawner) = server();
     let (mut c, t) = attach(&server);
-    c.type_str(t, "echo ready\n");
-    wait_row(&mut c, t, "ready");
+    print(&mut c, &spawner, t, "ready\r\n", "ready");
     assert_eq!(
         search(&mut c, t, 4, "zzqqzz", false),
         SearchOutcome::NotFound
@@ -197,10 +202,9 @@ fn search_without_a_match_is_not_found() {
 
 #[test]
 fn search_reports_a_bad_pattern() {
-    let server = TestServer::start();
+    let (server, spawner) = server();
     let (mut c, t) = attach(&server);
-    c.type_str(t, "echo ready\n");
-    wait_row(&mut c, t, "ready");
+    print(&mut c, &spawner, t, "ready\r\n", "ready");
     let SearchOutcome::BadPattern(message) = search(&mut c, t, 5, "(", true) else {
         panic!("expected a bad pattern");
     };
@@ -210,14 +214,9 @@ fn search_reports_a_bad_pattern() {
 
 #[test]
 fn a_reversed_range_longer_than_one_chunk_reads_in_order() {
-    let server = TestServer::start();
+    let (server, spawner) = server();
     let (mut c, t) = attach(&server);
-    run(
-        &mut c,
-        t,
-        "i=0; while [ $i -lt 700 ]; do echo N$i; i=$((i+1)); done",
-        "N699",
-    );
+    print(&mut c, &spawner, t, &numbered("N", 0..700), "N699");
     let r = wait_row(&mut c, t, "N699");
     let oldest = c.oldest[&t];
     let range = PosRange::new(pos(&c, t, r, 3), oldest);
@@ -264,9 +263,9 @@ fn search_visible(
 
 #[test]
 fn search_visible_answers_once() {
-    let server = TestServer::start();
+    let (server, spawner) = server();
     let (mut c, t) = attach(&server);
-    run(&mut c, t, "seq 1 300", "300");
+    print(&mut c, &spawner, t, &numbered("", 1..=300), "300");
     let rows = c.screen_rows(t);
     let last = rows.len() - 1;
     let within = PosRange::new(pos(&c, t, 0, 0), pos(&c, t, last, 0));
@@ -293,10 +292,9 @@ fn search_visible_answers_once() {
 
 #[test]
 fn search_visible_in_a_terminal_not_the_clients_answers_empty() {
-    let server = TestServer::start();
+    let (server, spawner) = server();
     let (mut c, t) = attach(&server);
-    c.type_str(t, "echo ready\n");
-    wait_row(&mut c, t, "ready");
+    print(&mut c, &spawner, t, "ready\r\n", "ready");
     let within = PosRange::new(pos(&c, t, 0, 0), pos(&c, t, 1, 0));
     let stranger = t + 1000;
     assert_eq!(search_visible(&mut c, stranger, 8, "ready", within), []);
@@ -306,17 +304,12 @@ fn search_visible_in_a_terminal_not_the_clients_answers_empty() {
 
 #[test]
 fn scroll_to_pushes_a_revealed_viewport() {
-    let server = TestServer::start();
+    let (server, spawner) = server();
     let (mut c, t) = attach(&server);
-    c.type_str(t, "printf 'needle\\n'\n");
+    print(&mut c, &spawner, t, "needle\r\n", "needle");
     let r = wait_row(&mut c, t, "needle");
     let expected = PosRange::new(pos(&c, t, r, 0), pos(&c, t, r, 5));
-    run(
-        &mut c,
-        t,
-        "i=0; while [ $i -lt 300 ]; do echo y$i; i=$((i+1)); done",
-        "y299",
-    );
+    print(&mut c, &spawner, t, &numbered("y", 0..300), "y299");
     let SearchOutcome::Found(found) = search(&mut c, t, 11, "needle", false) else {
         panic!("the old line is found");
     };
@@ -332,12 +325,11 @@ fn scroll_to_pushes_a_revealed_viewport() {
     c.wait_screen(t, "needle");
 }
 
-/// A server whose spawner hands the test every terminal's state, so a test can hold a terminal's
-/// lock as a PTY reader feeding a long batch does.
+/// A server on scripted terminals, whose states a test can lock as a PTY reader feeding a long
+/// batch does.
 struct Locking {
     server: TestServer,
-    spawned: Receiver<(u64, SharedTerm)>,
-    states: HashMap<u64, SharedTerm>,
+    spawner: Arc<ScriptedSpawner>,
 }
 
 impl Locking {
@@ -346,45 +338,20 @@ impl Locking {
     }
 
     fn start_with(tweak: impl FnOnce(&mut ServerConfig)) -> Self {
-        let (tx, spawned) = unbounded();
-        let server = TestServer::start_with_config(|cfg| {
-            cfg.spawner = Arc::new(StateSpawner(tx));
-            tweak(cfg);
-        });
-        Self {
-            server,
-            spawned,
-            states: HashMap::new(),
-        }
+        let (server, spawner) = server_with(tweak);
+        Self { server, spawner }
     }
 
     /// Terminal `t`'s state.
-    fn state(&mut self, t: u64) -> SharedTerm {
-        while !self.states.contains_key(&t) {
-            let (id, state) = self.next_spawned();
-            self.states.insert(id, state);
-        }
-        self.states[&t].clone()
-    }
-
-    /// The next terminal started, and its state.
-    fn next_spawned(&self) -> (u64, SharedTerm) {
-        self.spawned
-            .recv_timeout(LIVENESS)
-            .expect("a terminal started")
+    fn state(&self, t: u64) -> jetty_pty::SharedTerm {
+        script(&self.spawner, t).shared()
     }
 }
 
 /// Prints `needle` in terminal `t` and returns the range of the printed word.
-fn print_needle(c: &mut TestClient, t: u64) -> PosRange {
-    c.type_str(t, "printf 'nee%s\\n' dle\n");
+fn print_needle(c: &mut TestClient, spawner: &ScriptedSpawner, t: u64) -> PosRange {
+    print(c, spawner, t, "needle\r\n", "needle");
     let r = wait_row(c, t, "needle");
-    // The prompt after it, so no more output is on its way.
-    c.wait_until("the prompt", |c| {
-        c.screen_rows(t)
-            .get(r + 1)
-            .is_some_and(|row| row.contains('$'))
-    });
     PosRange::new(pos(c, t, r, 0), pos(c, t, r, 5))
 }
 
@@ -458,10 +425,10 @@ fn matches_of(c: &TestClient, request: u32) -> Vec<Vec<PosRange>> {
 
 #[test]
 fn a_query_waiting_for_a_terminal_does_not_stall_the_router() {
-    let mut f = Locking::start();
+    let f = Locking::start();
     let (mut a, t) = attach(&f.server);
     let (mut b, b_term) = attach(&f.server);
-    let needle = print_needle(&mut a, t);
+    let needle = print_needle(&mut a, &f.spawner, t);
     let term = TerminalId::from(t);
     let state = f.state(t);
 
@@ -479,8 +446,7 @@ fn a_query_waiting_for_a_terminal_does_not_stall_the_router() {
     a.send(&search_needle(&a, t, 2));
     a.send(&visible_needle(&a, t, 3));
     // The router goes on: another window types, and this one opens a tab.
-    b.type_str(b_term, "echo b$((1+1))\n");
-    b.wait_screen(b_term, "b2");
+    type_reaches(&mut b, &f.spawner, b_term, "echo b\n");
     a.send(&ClientMsg::NewTab { cwd_from: None });
     a.wait_workspace(|w| w.tabs.len() == 2);
     assert!(
@@ -510,9 +476,9 @@ fn a_query_waiting_for_a_terminal_does_not_stall_the_router() {
 
 #[test]
 fn a_newer_search_supersedes_the_one_before() {
-    let mut f = Locking::start();
+    let f = Locking::start();
     let (mut a, t) = attach(&f.server);
-    let needle = print_needle(&mut a, t);
+    let needle = print_needle(&mut a, &f.spawner, t);
     a.send(&ClientMsg::NewTab { cwd_from: None });
     let ws = a.wait_workspace(|w| w.tabs.len() == 2);
     let other = common::active_terms(&ws)[0];
@@ -585,10 +551,10 @@ fn a_newer_search_supersedes_the_one_before() {
 
 #[test]
 fn selection_answers_keep_request_order() {
-    let mut f = Locking::start();
+    let f = Locking::start();
     let (mut a, t) = attach(&f.server);
     let (_b, b_term) = attach(&f.server);
-    let needle = print_needle(&mut a, t);
+    let needle = print_needle(&mut a, &f.spawner, t);
     let state = f.state(t);
 
     let guard = state
@@ -618,14 +584,13 @@ type Flood = fn(u64, u32) -> ClientMsg;
 /// own drop of a stuck writer is what is asserted.
 #[test]
 fn a_window_flooding_queries_without_reading_is_dropped() {
-    let mut f = Locking::start_with(|cfg| {
+    let f = Locking::start_with(|cfg| {
         cfg.queue_budget = QueueBudget {
             bytes: 1024 * 1024,
             msgs: 64,
         };
     });
     let (mut b, b_term) = attach(&f.server);
-    f.state(b_term);
     let floods: [(&str, Flood); 2] = [
         // Never superseded: every one waits for the locked terminal.
         ("selections", |t, _| select_msg(t, PosRange::default())),
@@ -648,8 +613,9 @@ fn a_window_flooding_queries_without_reading_is_dropped() {
             },
             ..ClientOptions::default()
         });
-        let ws = x.workspace.as_ref().expect("a workspace").id;
-        let (xt, state) = f.next_spawned();
+        let view = x.workspace.as_ref().expect("a workspace");
+        let (ws, xt) = (view.id, active_terms(view)[0]);
+        let state = f.state(xt);
         let guard = state
             .try_lock_for(Duration::from_secs(5))
             .expect("the terminal is free");
@@ -665,8 +631,7 @@ fn a_window_flooding_queries_without_reading_is_dropped() {
         });
         drop(guard);
         // Another window still works.
-        b.type_str(b_term, &format!("echo alive$(({n}+40))\n"));
-        b.wait_screen(b_term, &format!("alive{}", n + 40));
+        type_reaches(&mut b, &f.spawner, b_term, &format!("echo alive{n}\n"));
     }
 }
 
@@ -692,11 +657,14 @@ fn target_at(c: &mut TestClient, t: u64, request: u32, at: Pos) -> Option<LinkTa
 
 #[test]
 fn link_at_answers_an_osc8_link() {
-    let server = TestServer::start();
+    let (server, spawner) = server();
     let (mut c, t) = attach(&server);
-    c.type_str(
+    print(
+        &mut c,
+        &spawner,
         t,
-        "printf '\\033]8;;https://a.example\\033\\\\here\\033]8;;\\033\\\\\\n'\n",
+        "\x1b]8;;https://a.example\x1b\\here\x1b]8;;\x1b\\\r\n",
+        "here",
     );
     let r = wait_row(&mut c, t, "here");
     let at = pos(&c, t, r, 1);
@@ -722,16 +690,17 @@ fn rows_reading(c: &TestClient, t: u64, text: &str) -> Vec<usize> {
 
 #[test]
 fn link_at_resolves_a_relative_path_against_the_marks_folder() {
-    let (_scripts, _home, server) = bash_server(|_| {});
+    let (server, spawner) = server();
     let (_da, a) = canonical_tempdir();
     let (_db, b) = canonical_tempdir();
     let (mut c, t) = attach(&server);
-    // Each `cd` is its own command, so the next prompt's mark carries the new folder.
-    run(&mut c, t, &format!("cd {a}; echo in-a"), "in-a");
-    run(&mut c, t, "echo src/x.rs:3", "src/x.rs:3");
+    // As a shell with integration prints them: each prompt's mark follows a report of the folder
+    // the command before it left.
+    let prompt = |dir: &str| format!("\x1b]7;file://localhost{dir}\x1b\\\x1b]133;A\x1b\\");
+    let echo = |dir: &str| format!("{}src/x.rs:3\r\n", prompt(dir));
+    print(&mut c, &spawner, t, &echo(&a), "src/x.rs:3");
     let in_a = pos(&c, t, rows_reading(&c, t, "src/x.rs:3")[0], 2);
-    run(&mut c, t, &format!("cd {b}; echo in-b"), "in-b");
-    c.type_str(t, "echo src/x.rs:3\n");
+    script(&spawner, t).output(echo(&b).as_bytes());
     c.wait_until("the second echo", |c| {
         rows_reading(c, t, "src/x.rs:3").len() == 2
     });
@@ -747,18 +716,25 @@ fn link_at_resolves_a_relative_path_against_the_marks_folder() {
 
 #[test]
 fn a_remote_osc7_host_turns_paths_off() {
-    let server = TestServer::start();
+    let (server, spawner) = server();
     let (mut c, t) = attach(&server);
-    run(
+    print(
         &mut c,
+        &spawner,
         t,
-        "printf '\\033]7;file://elsewhere/tmp\\033\\\\'; echo /etc/hosts",
+        "\x1b]7;file://elsewhere/tmp\x1b\\/etc/hosts\r\n",
         "/etc/hosts",
     );
     let r = wait_row(&mut c, t, "/etc/hosts");
     let at = pos(&c, t, r, 2);
     assert_eq!(target_at(&mut c, t, 1, at), None);
-    run(&mut c, t, "echo https://a.example", "https://a.example");
+    print(
+        &mut c,
+        &spawner,
+        t,
+        "https://a.example\r\n",
+        "https://a.example",
+    );
     let r = wait_row(&mut c, t, "https://a.example");
     let at = pos(&c, t, r, 2);
     assert_eq!(
@@ -779,9 +755,10 @@ fn a_remote_program_in_the_foreground_turns_paths_off() {
     std::fs::write(&script, "#!/bin/sh\nsleep 30\n:\n").expect("write the script");
     std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755))
         .expect("make the script executable");
+    // A real shell: the server names the foreground program from the OS.
     let server = TestServer::start();
     let (mut c, t) = attach(&server);
-    run(&mut c, t, "echo /etc/hosts", "/etc/hosts");
+    c.type_str(t, "echo /etc/hosts\n");
     let r = wait_row(&mut c, t, "/etc/hosts");
     let at = pos(&c, t, r, 2);
     let hosts = LinkTargetView::File {
@@ -800,14 +777,15 @@ fn a_remote_program_in_the_foreground_turns_paths_off() {
 
 #[test]
 fn the_run_under_the_pointer_survives_the_range_cap() {
-    let server = TestServer::start();
+    let (server, spawner) = server();
     let (mut c, t) = attach(&server);
     // 70 runs of one link id, "a " each: 140 columns, two rows of 80.
-    run(
+    let runs = "\x1b]8;id=x;https://a.example\x1b\\a\x1b]8;;\x1b\\ ".repeat(70);
+    print(
         &mut c,
+        &spawner,
         t,
-        "i=0; while [ $i -lt 70 ]; do printf '\\033]8;id=x;https://a.example\\033\\\\a\\033]8;;\\033\\\\ '; \
-         i=$((i+1)); done; echo; echo done70",
+        &format!("{runs}\r\ndone70\r\n"),
         "done70",
     );
     let first = row_of(&c, t, "done70").expect("done70") - 2;
@@ -829,17 +807,18 @@ fn the_run_under_the_pointer_survives_the_range_cap() {
 
 #[test]
 fn link_at_answers_once_for_a_gone_position() {
-    let server = TestServer::start_with_config(|cfg| cfg.settings.emulator.scrollback = 10);
+    let (server, spawner) = server_with(|cfg| cfg.settings.emulator.scrollback = 10);
     let (mut c, t) = attach(&server);
-    c.type_str(t, "echo https://gone.example\n");
+    print(
+        &mut c,
+        &spawner,
+        t,
+        "https://gone.example\r\n",
+        "https://gone.example",
+    );
     let r = wait_row(&mut c, t, "https://gone.example");
     let at = pos(&c, t, r, 2);
-    run(
-        &mut c,
-        t,
-        "i=0; while [ $i -lt 100 ]; do echo x$i; i=$((i+1)); done",
-        "x99",
-    );
+    print(&mut c, &spawner, t, &numbered("x", 0..100), "x99");
     assert_eq!(link_at(&mut c, t, 1, at), None);
     // A later answer proves no second one was queued before it.
     c.send(&ClientMsg::Span {
@@ -869,9 +848,9 @@ fn barrier_label(m: &ServerMsg) -> Option<String> {
 /// queries still waiting for a locked terminal included, while a later message is answered first.
 #[test]
 fn the_synced_follows_every_earlier_reply() {
-    let mut f = Locking::start();
+    let f = Locking::start();
     let (mut a, t) = attach(&f.server);
-    let needle = print_needle(&mut a, t);
+    let needle = print_needle(&mut a, &f.spawner, t);
     let state = f.state(t);
 
     let guard = state
@@ -910,9 +889,9 @@ fn the_synced_follows_every_earlier_reply() {
 /// query waiting, at once; the second after the query sent between them.
 #[test]
 fn two_syncs_with_one_id_are_each_answered() {
-    let mut f = Locking::start();
+    let f = Locking::start();
     let (mut a, t) = attach(&f.server);
-    let needle = print_needle(&mut a, t);
+    let needle = print_needle(&mut a, &f.spawner, t);
     let state = f.state(t);
 
     let guard = state
@@ -948,14 +927,13 @@ fn two_syncs_with_one_id_are_each_answered() {
 /// socket's send buffer is full and the writer blocks.
 #[test]
 fn a_window_flooding_syncs_without_reading_is_dropped() {
-    let mut f = Locking::start_with(|cfg| {
+    let f = Locking::start_with(|cfg| {
         cfg.queue_budget = QueueBudget {
             bytes: 1024 * 1024,
             msgs: 64,
         };
     });
     let (mut b, b_term) = attach(&f.server);
-    f.state(b_term);
     for (n, behind_a_query) in [true, false].into_iter().enumerate() {
         let x = f.server.connect_with(ClientOptions {
             read: false,
@@ -965,8 +943,9 @@ fn a_window_flooding_syncs_without_reading_is_dropped() {
             },
             ..ClientOptions::default()
         });
-        let ws = x.workspace.as_ref().expect("a workspace").id;
-        let (xt, state) = f.next_spawned();
+        let view = x.workspace.as_ref().expect("a workspace");
+        let (ws, xt) = (view.id, active_terms(view)[0]);
+        let state = f.state(xt);
         let guard = state
             .try_lock_for(Duration::from_secs(5))
             .expect("the terminal is free");
@@ -988,7 +967,6 @@ fn a_window_flooding_syncs_without_reading_is_dropped() {
         );
         drop(guard);
         // Another window still works.
-        b.type_str(b_term, &format!("echo alive$(({n}+50))\n"));
-        b.wait_screen(b_term, &format!("alive{}", n + 50));
+        type_reaches(&mut b, &f.spawner, b_term, &format!("echo alive{n}\n"));
     }
 }
