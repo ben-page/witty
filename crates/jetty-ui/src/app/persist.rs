@@ -272,24 +272,24 @@ impl Worker {
     /// longer pending.
     fn write_changes(&self, changes: Vec<SettingChange>) {
         let queued = changes.clone();
-        for change in coalesce(changes) {
-            match write_setting(&self.path, &change) {
-                Ok(Saved::Unlocked(reason)) => {
-                    tracing::warn!(
-                        path = %self.path.display(),
-                        reason = %reason,
-                        "settings saved without the lock; a concurrent Jetty save may be lost"
-                    );
-                }
-                Ok(Saved::Locked | Saved::Unchanged) => {}
-                Err(e) => {
-                    tracing::warn!(error = %e, "settings not saved");
-                    if let Ok(mut errs) = self.errors.lock() {
-                        errs.push(e);
-                    }
-                    self.wake.request_repaint();
-                }
+        let (unlocked, errors) = write_each(&coalesce(changes), |change| {
+            write_setting(&self.path, change)
+        });
+        if let Some(reason) = unlocked {
+            tracing::warn!(
+                path = %self.path.display(),
+                reason = %reason,
+                "settings saved without the lock; a concurrent Jetty save may be lost"
+            );
+        }
+        if !errors.is_empty() {
+            for e in &errors {
+                tracing::warn!(error = %e, "settings not saved");
             }
+            if let Ok(mut errs) = self.errors.lock() {
+                errs.extend(errors);
+            }
+            self.wake.request_repaint();
         }
         // Only now is the file current: a reload before this would show an
         // older value than the UI's.
@@ -397,6 +397,28 @@ pub(super) fn hold_pending(
         new.activity_panel.open_for_agents = old.activity_panel.open_for_agents;
     }
     new
+}
+
+/// Writes each of `changes` with `write`, in order, whatever the one before
+/// gave. Gives the reason the first write without the lock gave (a batch logs
+/// one warning, however many of its writes went unlocked) and every write's
+/// error, in order.
+fn write_each(
+    changes: &[SettingChange],
+    mut write: impl FnMut(&SettingChange) -> Result<Saved, ConfigError>,
+) -> (Option<io::Error>, Vec<ConfigError>) {
+    let mut unlocked = None;
+    let mut errors = Vec::new();
+    for change in changes {
+        match write(change) {
+            Ok(Saved::Unlocked(reason)) => {
+                unlocked.get_or_insert(reason);
+            }
+            Ok(Saved::Locked | Saved::Unchanged) => {}
+            Err(e) => errors.push(e),
+        }
+    }
+    (unlocked, errors)
 }
 
 /// Keeps the last change of each kind, in the order the kinds first appeared.

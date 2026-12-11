@@ -381,3 +381,39 @@ fn coalesce_keeps_the_last_of_each_kind() {
         ]
     );
 }
+
+#[test]
+fn a_batch_of_changes_keeps_one_unlocked_reason_and_every_error() {
+    let changes = vec![
+        SettingChange::FontSize(15.0),
+        SettingChange::TabStyle(TabStyle::Scroll),
+        SettingChange::TabPosition(TabPosition::Bottom),
+        SettingChange::ActivityPanelOpen(true),
+    ];
+    let failed = |c: &SettingChange| ConfigError::Io {
+        path: PathBuf::from(format!("{c:?}")),
+        source: io::Error::other("full disk"),
+    };
+    let mut written = Vec::new();
+    let (unlocked, errors) = write_each(&changes, |c| {
+        written.push(c.clone());
+        match c {
+            SettingChange::FontSize(_) => Ok(Saved::Unlocked(io::Error::other("first"))),
+            SettingChange::TabStyle(_) => Ok(Saved::Unlocked(io::Error::other("second"))),
+            SettingChange::TabPosition(_) => Err(failed(c)),
+            _ => Ok(Saved::Locked),
+        }
+    });
+    // Every change is written, in order, whatever the one before gave.
+    assert_eq!(written, changes);
+    // The batch logs the first reason, once.
+    assert_eq!(unlocked.map(|e| e.to_string()).as_deref(), Some("first"));
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        matches!(&errors[0], ConfigError::Io { path, .. } if path.to_string_lossy().contains("TabPosition")),
+        "{errors:?}"
+    );
+    // Nothing unlocked, nothing failed.
+    let (unlocked, errors) = write_each(&changes, |_| Ok(Saved::Locked));
+    assert!(unlocked.is_none() && errors.is_empty());
+}
