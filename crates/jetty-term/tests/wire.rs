@@ -187,7 +187,7 @@ fn position_at_line_clamps_like_the_old_selection() {
 fn span_finds_the_word() {
     let t = term(20, 1, 0, "foo bar-baz qux");
     let s = row_starts(&t)[0];
-    let range = t.span(at(s, 6), SpanKind::Word, "-").expect("a span");
+    let range = t.span(at(s, 6), SpanKind::Word, "-", 1).expect("a span");
     assert_eq!(range, PosRange::new(at(s, 4), at(s, 10)));
 }
 
@@ -195,7 +195,7 @@ fn span_finds_the_word() {
 fn span_of_a_line_covers_the_logical_line() {
     let t = term(5, 3, 0, "abcdefgh\r\nxy");
     let s = row_starts(&t);
-    let range = t.span(at(s[1], 1), SpanKind::Line, "").expect("a span");
+    let range = t.span(at(s[1], 1), SpanKind::Line, "", 1).expect("a span");
     assert_eq!(range.start, s[0]);
     assert_eq!(range.start.line, range.end.line);
 }

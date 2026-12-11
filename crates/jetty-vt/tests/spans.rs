@@ -14,15 +14,20 @@ const CHARS: &str = "_-./~:@";
 
 type Span = ((i64, u16), (i64, u16));
 
+/// A row budget no span here reaches.
+const ALL: usize = usize::MAX;
+
 /// The word span at (`row`, `col`) with `chars` as the word characters.
 fn word(t: &Terminal, at: (i64, u16), chars: &str) -> Result<Span, QueryError> {
-    let r = t.span(p(t, at.0, at.1), SpanKind::Word, chars)?;
-    Ok(range(t, r))
+    let r = t.span(p(t, at.0, at.1), SpanKind::Word, chars, ALL)?;
+    assert!(!r.stopped);
+    Ok(range(t, r.range))
 }
 
 fn line(t: &Terminal, at: (i64, u16)) -> Result<Span, QueryError> {
-    let r = t.span(p(t, at.0, at.1), SpanKind::Line, "")?;
-    Ok(range(t, r))
+    let r = t.span(p(t, at.0, at.1), SpanKind::Line, "", ALL)?;
+    assert!(!r.stopped);
+    Ok(range(t, r.range))
 }
 
 #[test]
@@ -102,8 +107,22 @@ fn span_errors() {
     let mut t = fed(5, 2, 1, "a");
     let q = p(&t, 0, 0);
     feed(&mut t, b"\r\nb\r\nc\r\nd");
-    assert_eq!(t.span(q, SpanKind::Word, ""), Err(QueryError::Stale));
+    assert_eq!(t.span(q, SpanKind::Word, "", ALL), Err(QueryError::Stale));
     let r = p(&t, 1, 0);
     feed(&mut t, b"\x1b[?1049h");
-    assert_eq!(t.span(r, SpanKind::Line, ""), Err(QueryError::OtherScreen));
+    assert_eq!(
+        t.span(r, SpanKind::Line, "", ALL),
+        Err(QueryError::OtherScreen)
+    );
+}
+
+#[test]
+fn a_word_span_says_it_stopped_at_its_budget() {
+    let t = fed(5, 3, 10, "abcdefghijklmn");
+    let r = t.span(p(&t, 1, 2), SpanKind::Word, "", 1).unwrap();
+    assert_eq!(range(&t, r.range), ((1, 0), (1, 4)));
+    assert!(r.stopped);
+    let r = t.span(p(&t, 1, 2), SpanKind::Line, "", 1).unwrap();
+    assert_eq!(range(&t, r.range), ((0, 0), (2, 4)));
+    assert!(!r.stopped, "a line is read whole");
 }
