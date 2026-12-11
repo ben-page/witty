@@ -2231,10 +2231,11 @@ mod tests {
     type Answered = (&'static str, fn() -> Dialog, Vec<Vec<egui::Event>>);
 
     #[test]
-    fn a_carried_out_choice_closes_the_dialog_answered() {
-        // A duty added later to `close_dialog` for one of these kinds must
-        // not run when the dialog's own choice was carried out; Escape is
-        // the control, closing each one unanswered.
+    fn a_carried_out_choice_closes_the_dialog_and_reaches_the_server() {
+        // Each dialog's choice closes it and its effect reaches the server
+        // (`Peer::sent`); Escape is the control, closing each one with
+        // nothing sent. Whether `close_dialog`'s duties ran is not seen here:
+        // these kinds have none, and the window keeps no count of them.
         use super::super::test_support::AREA;
         // The first Tab lands on the safe button: Cancel for a confirmation
         // (a second Tab reaches its OK), Just Reopen for Re-run (an answer).
@@ -2291,7 +2292,7 @@ mod tests {
                 assert_eq!(app.take_sent().is_empty(), escape, "{name} {escape}");
             }
         }
-        // The palette's Run too.
+        // The palette's Run: it closes, and its target opens.
         let mut app = with_workspace();
         app.run(crate::command::Command::OpenPalette);
         let Some(Dialog::Palette(p)) = app.dialog.as_mut() else {

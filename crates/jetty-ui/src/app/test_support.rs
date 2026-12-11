@@ -435,8 +435,7 @@ impl ClientApp {
     pub(super) fn test_port(&self) -> TestPort {
         self.settings_port
             .as_deref()
-            .and_then(crate::SettingsPort::test_fake)
-            .and_then(|f| f.downcast_ref::<TestPort>())
+            .and_then(|p| (p as &dyn std::any::Any).downcast_ref::<TestPort>())
             .cloned()
             .expect("the test app's settings port")
     }

@@ -33,6 +33,7 @@
 // A match on a wire enum names every variant, so a new variant is a compile error here (#198).
 #![deny(clippy::wildcard_enum_match_arm)]
 
+use std::any::Any;
 use std::io::{self, Read};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -219,21 +220,11 @@ impl Shared {
 
 /// What a connection's handle keeps of its transport once the threads hold
 /// it: closing it, and stopping the server behind it.
-trait TransportEnd: Send + Sync {
+trait TransportEnd: Any + Send + Sync {
     /// See [`Transport::close`].
     fn close(&self);
     /// See [`Transport::stop_server`].
     fn stop_server(&self, grace: Duration) -> Result<(), StopError>;
-    /// The test end of an in-memory pair (`Connection::pair`); `None` for a
-    /// real transport.
-    #[cfg(test)]
-    fn peer(&self) -> Option<Peer> {
-        None
-    }
-    /// How many hold the transport: the handle, and each thread still
-    /// running.
-    #[cfg(test)]
-    fn holders(&self) -> usize;
 }
 
 impl<T: Transport> TransportEnd for Arc<T> {
@@ -243,11 +234,6 @@ impl<T: Transport> TransportEnd for Arc<T> {
 
     fn stop_server(&self, grace: Duration) -> Result<(), StopError> {
         Transport::stop_server(&**self, grace)
-    }
-
-    #[cfg(test)]
-    fn holders(&self) -> usize {
-        Arc::strong_count(self)
     }
 }
 
@@ -897,16 +883,28 @@ pub(crate) struct Peer {
 impl Peer {
     /// The server sends `msg`: handled as the reader handles a message after
     /// the handshake (checked; `WindowClosed` and `HandedOff` end the
-    /// connection; the rest wait for the window's `drain`).
+    /// connection; the rest wait for the window's `drain`). Once the
+    /// connection ended it is dropped, as the reader has stopped.
     pub(crate) fn deliver(&self, msg: ServerMsg) {
+        // The reader stops at the end: nothing after it reaches the window.
+        if !self.shared.live() {
+            return;
+        }
         let _ = handle(msg, &self.shared, &self.to_window);
         self.repaint.call();
     }
 
-    /// The server welcomed the window at protocol `proto`.
+    /// The server welcomed the window at protocol `proto`; a connection
+    /// that already ended stays ended.
     pub(crate) fn ready(&self, proto: u32) {
-        self.shared.proto.store(proto, Ordering::SeqCst);
-        *lock(&self.shared.state) = ConnState::Ready;
+        {
+            let mut state = lock(&self.shared.state);
+            if *state != ConnState::Connecting {
+                return;
+            }
+            self.shared.proto.store(proto, Ordering::SeqCst);
+            *state = ConnState::Ready;
+        }
         self.repaint.call();
     }
 
@@ -929,14 +927,6 @@ impl TransportEnd for Peer {
 
     fn stop_server(&self, _grace: Duration) -> Result<(), StopError> {
         Err(StopError::Unsupported)
-    }
-
-    fn peer(&self) -> Option<Peer> {
-        Some(self.clone())
-    }
-
-    fn holders(&self) -> usize {
-        1
     }
 }
 
@@ -970,7 +960,9 @@ impl Connection {
     /// The test end of a connection made by [`Self::pair`]; `None` for one
     /// over a real transport.
     pub(crate) fn peer(&self) -> Option<Peer> {
-        self.transport.peer()
+        (&*self.transport as &dyn Any)
+            .downcast_ref::<Peer>()
+            .cloned()
     }
 }
 
@@ -1761,7 +1753,12 @@ mod tests {
             }
             // The reader and the writer each hold an `Arc` of the transport;
             // only the connection's own is left once both returned.
-            while c.transport.holders() > 1 {
+            let holders = || {
+                (&*c.transport as &dyn std::any::Any)
+                    .downcast_ref::<Arc<Shared2>>()
+                    .map_or(0, Arc::strong_count)
+            };
+            while holders() > 1 {
                 assert!(Instant::now() < deadline, "{what}: threads still run");
                 thread::sleep(Duration::from_millis(2));
             }
@@ -1778,6 +1775,31 @@ mod tests {
                 "{what}: nothing after the end is written; sent {sent:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_pair_that_ended_takes_no_message_and_no_welcome() {
+        // As the reader does: it stops at the end, so nothing after it
+        // reaches the window, and a known end is never undone.
+        let notice = |t: &str| ServerMsg::Notice {
+            text: jetty_protocol::WireText::try_new(t).unwrap(),
+        };
+        let (c, peer) = Connection::pair();
+        peer.ready(PROTO_VERSION);
+        peer.deliver(notice("before"));
+        peer.end(ConnState::ServerGone);
+        peer.deliver(notice("after"));
+        peer.ready(PROTO_VERSION);
+        assert_eq!(c.state(), ConnState::ServerGone);
+        let got: Vec<_> = c.try_iter().collect();
+        assert_eq!(got, [notice("before")]);
+        // `WindowClosed` ends it in-band: what follows is dropped too.
+        let (c, peer) = Connection::pair();
+        peer.ready(PROTO_VERSION);
+        peer.deliver(ServerMsg::WindowClosed);
+        peer.deliver(notice("after"));
+        assert_eq!(c.state(), ConnState::Closed);
+        assert_eq!(c.try_iter().count(), 0);
     }
 
     #[test]

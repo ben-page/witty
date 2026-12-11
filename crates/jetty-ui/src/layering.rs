@@ -6,7 +6,8 @@
 //! Beside it, the window's production functions carry no test hooks
 //! ([`production_functions_carry_no_test_hooks`]): tests drive the window
 //! through the same `send`, `drain` and `handle` it runs, over an in-memory
-//! connection, so no function body holds a `#[cfg(test)]` statement.
+//! connection, so no function body holds a `#[cfg(test)]` statement or a
+//! `cfg!(test)`, and no production item is `#[cfg(not(test))]`.
 //!
 //! The scan reads the crate's non-test code: from `lib.rs` it follows each
 //! `mod name;` that is not under `#[cfg(test)]`, and drops every item,
@@ -434,16 +435,93 @@ fn scan_crate(src: &Path) -> (Vec<String>, BTreeSet<PathBuf>, Vec<PathBuf>) {
     (found, read, unread)
 }
 
-/// Whether the attribute tokens `attr` (inside `#[…]`) name the test
-/// build: a `cfg` or `cfg_attr` whose predicate holds `test`.
-fn is_test_cfg(attr: &[&str]) -> bool {
-    matches!(attr.first(), Some(&("cfg" | "cfg_attr"))) && attr.contains(&"test")
+/// What an attribute says about the test build.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TestCfg {
+    /// Names no test build.
+    None,
+    /// `cfg` with a predicate that holds only in a test build (`test`,
+    /// `all(test, …)`): what it stands on is test code.
+    TestOnly,
+    /// Any other `cfg` that names `test` (`not(test)`, `any(test, …)`):
+    /// production code that differs under test.
+    Differs,
+    /// `cfg_attr(test, …)`: what it stands on is production code.
+    Attr,
 }
 
-/// The functions of `src` whose bodies hold a test-only attribute, one
-/// entry per attribute, in order. A test-only item outside every function
-/// body (a module, an `impl`, a function, a field, a variant) is skipped
-/// whole: only what a production function runs is looked at.
+/// What the attribute tokens `attr` (inside `#[…]`) say about the test build.
+fn test_cfg(attr: &[&str]) -> TestCfg {
+    match attr {
+        ["cfg", "(", pred @ .., ")"] if implies_test(pred) => TestCfg::TestOnly,
+        ["cfg", ..] if attr.contains(&"test") => TestCfg::Differs,
+        ["cfg_attr", ..] if attr.contains(&"test") => TestCfg::Attr,
+        _ => TestCfg::None,
+    }
+}
+
+/// Whether the `cfg` predicate `pred` holds only in a test build.
+fn implies_test(pred: &[&str]) -> bool {
+    match pred {
+        ["test"] => true,
+        ["all", "(", inner @ .., ")"] => cfg_args(inner).into_iter().any(implies_test),
+        ["any", "(", inner @ .., ")"] => {
+            let args = cfg_args(inner);
+            !args.is_empty() && args.into_iter().all(implies_test)
+        }
+        _ => false,
+    }
+}
+
+/// The comma-separated predicates of a `cfg` list.
+fn cfg_args<'a, 'b>(t: &'b [&'a str]) -> Vec<&'b [&'a str]> {
+    let mut args = Vec::new();
+    let mut start = 0;
+    let mut i = 0;
+    while i < t.len() {
+        match t[i] {
+            "(" | "[" | "{" => i = block_end(t, i),
+            "," => {
+                args.push(&t[start..i]);
+                i += 1;
+                start = i;
+            }
+            _ => i += 1,
+        }
+    }
+    if start < t.len() {
+        args.push(&t[start..]);
+    }
+    args
+}
+
+/// The name of the item, field or variant that starts at `i`: the word
+/// after its keyword, else its first word.
+fn item_name<'a>(t: &[&'a str], i: usize) -> &'a str {
+    const KEYWORDS: [&str; 9] = [
+        "fn", "struct", "enum", "mod", "trait", "type", "const", "static", "union",
+    ];
+    let end = item_end(t, i);
+    t[i..end]
+        .iter()
+        .position(|w| KEYWORDS.contains(w))
+        .and_then(|k| t.get(i + k + 1))
+        .or_else(|| {
+            t[i..end]
+                .iter()
+                .find(|w| !matches!(**w, "pub" | "(" | ")" | "crate" | "super"))
+        })
+        .copied()
+        .unwrap_or("?")
+}
+
+/// The test hooks in `src`'s production code, one entry per hook, in order:
+/// in a function's body, a test-only attribute, `cfg_attr(test, …)` or a
+/// `cfg!` that names `test` (the function's name); outside every body, a
+/// `cfg` that names `test` without making the item test-only, such as
+/// `not(test)` (`item <name>`). A test-only item outside every body (a
+/// module, an `impl`, a function, a field, a variant) is skipped whole; an
+/// item under `cfg_attr(test, …)` is production and is read.
 fn test_hooks_in_functions(src: &str) -> Vec<String> {
     let t = tokens(src);
     let ident = |s: &str| s.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_');
@@ -460,12 +538,24 @@ fn test_hooks_in_functions(src: &str) -> Vec<String> {
                 let end = block_end(&t, i + 1);
                 let attr = &t[(i + 2).min(end)..end.saturating_sub(1).max(i + 2)];
                 i = end;
-                if is_test_cfg(attr) {
-                    match in_fn {
-                        Some(f) => found.push(f.to_owned()),
-                        None => i = item_end(&t, skip_attributes(&t, i)),
+                match (test_cfg(attr), in_fn) {
+                    (TestCfg::None, _) | (TestCfg::Attr, None) => {}
+                    (_, Some(f)) => found.push(f.to_owned()),
+                    (TestCfg::TestOnly, None) => i = item_end(&t, skip_attributes(&t, i)),
+                    (TestCfg::Differs, None) => {
+                        let name = item_name(&t, skip_attributes(&t, i));
+                        found.push(format!("item {name}"));
                     }
                 }
+            }
+            "cfg" if t.get(i + 1) == Some(&"!") && t.get(i + 2) == Some(&"(") => {
+                let end = block_end(&t, i + 2);
+                if let Some(f) = in_fn
+                    && t[i + 2..end].contains(&"test")
+                {
+                    found.push(f.to_owned());
+                }
+                i = end;
             }
             "fn" if t.get(i + 1).is_some_and(|n| ident(n)) => {
                 // The body is the first `{` after the signature; a `;` there
@@ -501,8 +591,7 @@ fn test_hooks_in_functions(src: &str) -> Vec<String> {
 /// how many: each is a follow-up, not a pattern.
 const HOOK_EXCEPTIONS: &[(&str, &str, usize)] = &[
     // The link worker's `Mode::Inline` arm: tests run its jobs on the
-    // caller's thread. An injected executor removes it (plan 17's ruling R4:
-    // a follow-up issue).
+    // caller's thread. An injected executor removes it (#424).
     ("app/link_worker.rs", "send", 1),
 ];
 
@@ -538,13 +627,14 @@ fn production_functions_carry_no_test_hooks() {
     );
     assert!(
         found.is_empty(),
-        "production functions with #[cfg(test)] inside (test through the real path instead):\n{}",
+        "test hooks in production code (test through the real path instead):\n{}",
         found.join("\n")
     );
 }
 
 #[test]
 fn the_hook_finder_sees_every_test_attribute_in_a_body() {
+    let mut wrong = Vec::new();
     for (src, want) in [
         ("fn f() {\n    #[cfg(test)]\n    g();\n}", &["f"][..]),
         (
@@ -579,13 +669,44 @@ fn the_hook_finder_sees_every_test_attribute_in_a_body() {
             "#[cfg(test)]\nfn t() { #[cfg(test)] g(); }\nfn f() { #[cfg(test)] g(); }",
             &["f"],
         ),
+        // A runtime check of the test build.
+        (
+            "fn f() {\n    if cfg!(test) {\n        g();\n    }\n}",
+            &["f"],
+        ),
+        (
+            "fn f() -> bool {\n    cfg!(any(test, debug_assertions))\n}",
+            &["f"],
+        ),
+        // An item only a build without tests has, or one a test build may
+        // lack: production code that differs under test.
+        ("#[cfg(not(test))]\nfn f() {}", &["item f"]),
+        (
+            "struct S {\n    #[cfg(not(test))]\n    a: u8,\n}",
+            &["item a"],
+        ),
+        ("#[cfg(any(test, feature = \"x\"))]\nfn f() {}", &["item f"]),
+        // An item under `cfg_attr(test, …)` is production: read inside it.
+        (
+            "#[cfg_attr(test, allow(dead_code))]\nfn f() {\n    #[cfg(test)]\n    g();\n}",
+            &["f"],
+        ),
+        (
+            "#[cfg_attr(test, derive(Debug))]\nimpl A {\n    fn f() {\n        if cfg!(test) {}\n    }\n}",
+            &["f"],
+        ),
     ] {
-        assert_eq!(test_hooks_in_functions(src), want, "{src:?}");
+        let got = test_hooks_in_functions(src);
+        if got != want {
+            wrong.push(format!("{src:?}: got {got:?}, want {want:?}"));
+        }
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]
 fn the_hook_finder_passes_whole_test_items() {
+    let mut wrong = Vec::new();
     for src in [
         "#[cfg(test)]\nmod tests;\nfn f() {}",
         "fn f() {}\n#[cfg(test)]\nmod tests {\n    fn g() {\n        #[cfg(test)]\n        h();\n    }\n}",
@@ -597,13 +718,18 @@ fn the_hook_finder_passes_whole_test_items() {
         // A string or comment that names the attribute is no attribute.
         "fn f() {\n    let s = \"#[cfg(test)]\";\n    // #[cfg(test)]\n}",
         "fn f() {\n    #[allow(clippy::x)]\n    g();\n}",
+        // A positive test predicate makes the whole item test-only.
+        "#[cfg(all(test, unix))]\nfn t() {\n    #[cfg(test)]\n    g();\n}",
+        "#[cfg(any(test, test))]\nmod t {\n    fn g() {\n        if cfg!(test) {}\n    }\n}",
+        // Other `cfg!` checks are not about tests.
+        "fn f() -> bool {\n    cfg!(debug_assertions)\n}",
     ] {
-        assert_eq!(
-            test_hooks_in_functions(src),
-            Vec::<String>::new(),
-            "{src:?}"
-        );
+        let got = test_hooks_in_functions(src);
+        if !got.is_empty() {
+            wrong.push(format!("{src:?}: got {got:?}"));
+        }
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]

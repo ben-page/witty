@@ -167,10 +167,6 @@ impl TestPort {
 }
 
 impl SettingsPort for TestPort {
-    fn test_fake(&self) -> Option<&dyn std::any::Any> {
-        Some(self)
-    }
-
     fn save(&self, edits: Vec<SettingEdit>) {
         lock(&self.0.saved).extend(edits.iter().cloned());
         if let Some(f) = lock(&self.0.file).as_ref() {

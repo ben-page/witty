@@ -3,11 +3,13 @@
 //! The UI names no file call (`layering.rs` holds that); a call here queues
 //! and returns, so the render loop never waits on the disk.
 
+use std::any::Any;
+
 use jetty_config::{ConfigError, FileRead, SettingEdit};
 
 /// Saves the window's settings choices and hands back every read of the
 /// config file.
-pub trait SettingsPort {
+pub trait SettingsPort: Any {
     /// Queues `edits`; they are written together after the adapter's delay,
     /// the last edit of each key winning.
     fn save(&self, edits: Vec<SettingEdit>);
@@ -37,13 +39,6 @@ pub trait SettingsPort {
     /// Save no one will answer is failed and the window lets the port go.
     #[must_use]
     fn is_running(&self) -> bool;
-
-    /// The test fake behind this port, if it is one: a test reaches the
-    /// port it gave the window through the window's own handle.
-    #[cfg(test)]
-    fn test_fake(&self) -> Option<&dyn std::any::Any> {
-        None
-    }
 }
 
 #[cfg(test)]

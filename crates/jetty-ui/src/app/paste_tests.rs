@@ -102,6 +102,8 @@ fn multi_line_paste_into_unbracketed_terminal_opens_the_dialog() {
 
 #[test]
 fn confirming_sends_the_held_text() {
+    // Checked: the dialog closes and the held text reaches the server
+    // (`Peer::sent`). `cancel_and_escape_send_nothing` is the control.
     let mut app = app();
     // Scrolled back: Paste returns it to the live screen first.
     app.add_term(term(1), term_view(80, 24, 100, 5));

@@ -14,6 +14,7 @@ use jetty_protocol::{
     AttachTo, ClientMsg, PROTO_VERSION, Pos, ScreenView, ServerMsg, SplitDir, TermUpdate,
     TerminalId, WireText,
 };
+use jetty_render::ViewKey;
 
 use super::banner::BannerAction;
 use super::overview_tests::with_two_cards;
@@ -161,16 +162,29 @@ fn an_update_for_a_terminal_not_in_view_is_acknowledged_and_dropped() {
         app.frame_done(Instant::now());
         assert_eq!(acknowledged(&peer.sent()), [2], "{name}");
     }
+}
 
-    // Today's behaviour, pinned: a terminal outside the workspace that no
-    // preview stopped is kept in the window (its workspace view may not have
-    // arrived yet) until the next view prunes it.
-    let (mut app, peer) = previewing_three();
+#[test]
+fn an_update_for_a_terminal_outside_the_workspace_is_kept_until_the_next_view_prunes_it() {
+    // Today's behaviour, pinned: with no preview stopped, an update for a
+    // terminal the workspace does not show is applied to the window's own
+    // copy (its workspace view may not have arrived yet), and acknowledged.
+    let mut app = ClientApp::for_test();
+    let peer = app.peer();
+    let ws = split(SplitDir::Right, term(1), term(2));
+    peer.deliver(ServerMsg::Workspace(ws.clone()));
+    drain_frame(&mut app);
     peer.deliver(update(term(4), 4));
     drain_frame(&mut app);
-    assert!(app.terms.contains_key(&term(4)), "kept until the next view");
+    assert!(app.terms.contains_key(&term(4)), "kept");
     app.frame_done(Instant::now());
     assert_eq!(acknowledged(&peer.sent()), [4]);
+    // The next workspace view without it prunes it, and its renderer state
+    // is queued for removal.
+    peer.deliver(ServerMsg::Workspace(ws));
+    drain_frame(&mut app);
+    assert!(!app.terms.contains_key(&term(4)), "pruned by the next view");
+    assert!(app.removed.contains(&ViewKey::Terminal(term(4))));
 }
 
 #[test]

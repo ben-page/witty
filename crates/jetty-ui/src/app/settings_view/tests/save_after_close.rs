@@ -125,8 +125,13 @@ fn a_save_reply_after_the_dialog_closed_still_applies() {
             "{name}"
         );
         assert!(app.pending_save.is_none(), "{name}: the reply is taken");
-        // The reply is read exactly once: it goes through the reload path once.
-        assert_eq!(app.test_port().taken() - reads, 1, "{name}: read once");
+        // The reply is read from the port exactly once (how often it is
+        // applied is not counted: the effects above are what is checked).
+        assert_eq!(
+            app.test_port().taken() - reads,
+            1,
+            "{name}: the reply is read once"
+        );
         // The saved prefs reach the server.
         let prefs: Vec<_> = app
             .take_sent()
