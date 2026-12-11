@@ -7,8 +7,7 @@
 //! restores the variables injected here, so the shell's own children see the
 //! environment exactly as it was.
 
-use std::fs;
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::{PtyError, SpawnSpec};
@@ -116,28 +115,21 @@ pub fn install_shell_integration(dir: &Path) -> Result<IntegrationDir, PtyError>
         let path = dir.join(rel);
         let parent = path.parent().unwrap_or(dir);
         jetty_platform::create_private_dir_all(parent).map_err(err("create directory", parent))?;
-        let name = rel.rsplit('/').next().unwrap_or(rel);
-        let tmp = parent.join(format!(".{name}.{}.tmp", std::process::id()));
-        write_private(&tmp, text).map_err(err("write", &tmp))?;
-        if let Err(e) = fs::rename(&tmp, &path) {
-            let _ = fs::remove_file(&tmp);
-            return Err(err("rename into place", &path)(e));
-        }
+        // Private: only the shell Jetty starts reads it. ReplaceLink: a link at the script's path is
+        // replaced, never written through. No folder sync and no stamp: the next start installs
+        // again, and the scripts are not edited by hand.
+        let options = jetty_platform::ReplaceOptions {
+            mode: jetty_platform::FileMode::Private,
+            symlink: jetty_platform::OnSymlink::ReplaceLink,
+            sync_dir: false,
+            unless_changed: None,
+        };
+        jetty_platform::replace_file(&path, text.as_bytes(), &options).map_err(|e| match e {
+            jetty_platform::ReplaceError::Io(e) => err("write", &path)(e),
+            jetty_platform::ReplaceError::Changed => err("write", &path)(io::Error::other(e)),
+        })?;
     }
     Ok(IntegrationDir(dir.to_path_buf()))
-}
-
-/// Writes `text` to a new mode-0600 file at `path`. Whatever a stale run left
-/// there is removed first and the file is created exclusively (`O_EXCL`), so a
-/// symlink or hard link at `path` is replaced, never written through.
-fn write_private(path: &Path, text: &str) -> io::Result<()> {
-    match fs::remove_file(path) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-        _ => {}
-    }
-    let mut file = jetty_platform::create_new_private_file(path)?;
-    file.write_all(text.as_bytes())?;
-    file.sync_all()
 }
 
 /// Prepares `spec` for shell integration.
@@ -256,6 +248,7 @@ pub fn wrap_in_shell(shell: &[String], command: &[String]) -> Vec<String> {
 mod tests {
     use super::*;
     use std::collections::HashMap;
+    use std::fs;
     use std::os::unix::fs::PermissionsExt;
 
     const NONCE: &str = "0123456789abcdef0123456789abcdef";
@@ -438,13 +431,10 @@ mod tests {
     fn install_writes_every_script_privately() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("si");
-        // A wide folder and a wide stale temporary file left by an older build are made private.
+        // A wide folder is made private.
         fs::create_dir_all(root.join("bash")).unwrap();
         fs::set_permissions(&root, fs::Permissions::from_mode(0o755)).unwrap();
         fs::set_permissions(root.join("bash"), fs::Permissions::from_mode(0o755)).unwrap();
-        let stale = root.join(format!("bash/.jetty.bash.{}.tmp", std::process::id()));
-        fs::write(&stale, "stale stale stale stale").unwrap();
-        fs::set_permissions(&stale, fs::Permissions::from_mode(0o644)).unwrap();
         let installed = install_shell_integration(&root).unwrap();
         assert_eq!(installed.path(), root);
         let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
@@ -470,26 +460,39 @@ mod tests {
 
     #[test]
     fn a_linked_stale_temp_file_is_replaced_not_followed() {
+        const PLANTED: u32 = 48;
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("si");
         fs::create_dir_all(root.join("bash")).unwrap();
         fs::create_dir_all(root.join("zsh")).unwrap();
-        let temp_of = |rel: &str| {
+        // The writer's temp names are `.<name>.<pid>.<n>.jetty-tmp`, `n` counting up per process.
+        let temp_of = |rel: &str, n: u32| {
             let (dir, name) = rel.rsplit_once('/').unwrap();
-            root.join(format!("{dir}/.{name}.{}.tmp", std::process::id()))
+            root.join(format!(
+                "{dir}/.{name}.{}.{n}.jetty-tmp",
+                std::process::id()
+            ))
         };
-        // A symlink at one script's temp path and a hard link at another's, both to files the
-        // install must not touch.
+        // A symlink at the next temp paths of one script and a hard link at another's, both to
+        // files the install must not touch.
         let target = tmp.path().join("target");
         fs::write(&target, "keep").unwrap();
         fs::set_permissions(&target, fs::Permissions::from_mode(0o644)).unwrap();
-        std::os::unix::fs::symlink(&target, temp_of(BASH_RC)).unwrap();
         let linked = tmp.path().join("linked");
         fs::write(&linked, "keep too").unwrap();
         fs::set_permissions(&linked, fs::Permissions::from_mode(0o644)).unwrap();
-        fs::hard_link(&linked, temp_of("zsh/.zshenv")).unwrap();
+        for n in 0..PLANTED {
+            std::os::unix::fs::symlink(&target, temp_of(BASH_RC, n)).unwrap();
+            fs::hard_link(&linked, temp_of("zsh/.zshenv", n)).unwrap();
+        }
 
-        install_shell_integration(&root).unwrap();
+        // A save that meets a planted name fails (it is never followed or reused) and the next
+        // save has the next name, so the install gets through within the planted names.
+        let mut attempts = 0;
+        while install_shell_integration(&root).is_err() {
+            attempts += 1;
+            assert!(attempts <= PLANTED * 2, "the install never got through");
+        }
         for (rel, text) in SCRIPTS {
             assert_eq!(&fs::read_to_string(root.join(rel)).unwrap(), text, "{rel}");
         }
