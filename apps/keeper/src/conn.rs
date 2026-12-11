@@ -172,7 +172,7 @@ fn write_loop(stream: &SeqStream, out: &Receiver<Out>, _flushed: Sender<()>) {
         let bytes = match encode(&msg) {
             Ok(bytes) => bytes,
             Err(e) => {
-                tracing::error!(error = %e, ?msg, "a message to send cannot be encoded");
+                tracing::error!(error = %e, msg = msg.name(), "a message to send cannot be encoded");
                 continue;
             }
         };
@@ -221,7 +221,7 @@ fn read_conn(conn: u64, stream: &SeqStream, pid: u32, link: Link, events: &Sende
                         conn,
                         pid,
                         ?role,
-                        ?msg,
+                        msg = msg.name(),
                         "a message this role may not send; closing"
                     );
                     break;
@@ -287,7 +287,7 @@ fn read_hello(
                 tracing::warn!(
                     conn,
                     pid,
-                    ?msg,
+                    msg = msg.name(),
                     "the first message was not a hello; closing"
                 );
                 return None;

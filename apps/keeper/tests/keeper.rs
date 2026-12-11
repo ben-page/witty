@@ -313,6 +313,33 @@ fn a_message_the_role_may_not_send_closes_the_connection() {
     assert!(sandbox.log().contains("may not send"), "{}", sandbox.log());
 }
 
+/// A message the keeper refuses is logged by its name alone: a `StartServer` carries the starter's whole
+/// environment (API keys among it), which never reaches `keeper.log`.
+#[test]
+fn a_refused_message_is_logged_without_its_fields() {
+    let sandbox = Sandbox::new();
+    let _keeper = sandbox.running_keeper();
+    let s = seq_connect_at(&sandbox.socket()).expect("connect");
+    // Not a hello first: the keeper closes the connection.
+    send(
+        &s,
+        &ToKeeper::StartServer {
+            exe: b"/bin/true".to_vec(),
+            args: vec![],
+            env: vec![(b"API_KEY".to_vec(), b"sk-secret-1234".to_vec())],
+            log: b"/dev/null".to_vec(),
+        },
+    );
+    assert_eq!(recv(&s), None);
+    let log = sandbox.log();
+    assert!(log.contains("StartServer"), "{log}");
+    // Neither as text nor as the bytes a `Debug` of the message would print.
+    let bytes = format!("{:?}", b"sk-secret-1234".to_vec());
+    let inner = bytes.trim_start_matches('[').trim_end_matches(']');
+    assert!(!log.contains("sk-secret-1234"), "{log}");
+    assert!(!log.contains(inner), "{log}");
+}
+
 /// How long an idle keeper (nothing held, no server, no connection) waits before it exits: its grace of 6 s.
 const IDLE_GRACE: Duration = Duration::from_secs(6);
 

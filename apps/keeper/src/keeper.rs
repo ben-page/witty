@@ -298,7 +298,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             tracing::warn!(
                 conn,
                 pid = peer,
-                ?msg,
+                msg = msg.name(),
                 "from a server whose exit was decided; ignored"
             );
             return Flow::Go;
