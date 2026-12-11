@@ -8,8 +8,9 @@
 //! 1. applies server updates to its own [`GridView`]s *in place* (no clone of the cells);
 //! 2. locks `render_state.renderer.write()`, takes `RenderResources`, and calls
 //!    [`RenderResources::prepare`] for each visible terminal, which rebuilds and uploads only
-//!    the `dirty_rows` (everything on resize, viewport change, atlas eviction, color or font
-//!    change) plus new atlas sub-rects, then drains `dirty_rows`. The pass runs inside
+//!    the `dirty_rows` (everything on resize, atlas eviction, color or font change; a viewport
+//!    change alone rewrites the uniforms and the clear instance) plus new atlas sub-rects, then
+//!    drains `dirty_rows`. The pass runs inside
 //!    [`RenderResources::prepare_until_current`], which runs it again when an atlas eviction
 //!    during it left a terminal prepared earlier pointing at dead rects;
 //! 3. adds `egui_wgpu::Callback::new_paint_callback(rect, TermCallback { key })`.
@@ -110,9 +111,9 @@ impl RenderResources {
     }
 
     /// Prepares `key`'s renderer (created on first use): rebuilds and uploads `grid`'s dirty
-    /// rows (every row after a resize, viewport change, atlas eviction, or colour or font
-    /// change), uploads new atlas rects, and drains the dirty rows. `viewport_px` is the paint
-    /// rect's size in physical px.
+    /// rows (every row after a resize, atlas eviction, or colour or font change), uploads new
+    /// atlas rects, and drains the dirty rows. `viewport_px` is the paint rect's size in
+    /// physical px; a new size alone rebuilds no row.
     pub fn prepare(
         &mut self,
         key: ViewKey,

@@ -26,6 +26,7 @@ pub(crate) struct CursorCell {
 /// reused frame to frame.
 pub(crate) struct FrameMemory {
     dims: (u16, u16),
+    /// The paint rect's size the clear instance was last planned for.
     viewport_px: [f32; 2],
     /// The epoch the last frame settled at; `None` forces a full rebuild.
     seen_epoch: Option<u64>,
@@ -47,8 +48,14 @@ pub(crate) struct FrameMemory {
 /// One frame's work, as [`FrameMemory::plan`] decides it.
 #[derive(Debug)]
 pub(crate) struct FramePlan<'a> {
-    /// Every row rebuilds, and the uniforms and the clear instance are rewritten.
+    /// Every row rebuilds (a new epoch, grid size or buffer, or a frame never settled); `rows`
+    /// says so to the renderer, so only the tests read it.
+    #[cfg(test)]
     pub(crate) full: bool,
+    /// The clear instance is rewritten: on a full rebuild, and when the paint rect's size
+    /// changed. Row instances are placed in pixels from the rect's corner, so a new size alone
+    /// rebuilds no row; the uniforms follow it on their own.
+    pub(crate) clear: bool,
     /// The rows to rebuild: sorted, unique, inside the grid; every row when `full`.
     pub(crate) rows: &'a [u16],
     /// The cursor instance is rewritten, from this; `None` keeps the one written.
@@ -108,18 +115,17 @@ impl FrameMemory {
         }
         let slots =
             1 + u64::from(cols) * u64::from(rows) * SLOTS_PER_CELL as u64 + CURSOR_SLOTS as u64;
-        let mut full = self.seen_epoch != Some(epoch)
-            || self.dims != (cols, rows)
-            || self.viewport_px.map(f32::to_bits) != viewport_px.map(f32::to_bits);
+        let resized = self.viewport_px.map(f32::to_bits) != viewport_px.map(f32::to_bits);
+        let mut full = self.seen_epoch != Some(epoch) || self.dims != (cols, rows);
         let grow_to = (slots > self.capacity).then(|| slots.next_power_of_two());
         if let Some(capacity) = grow_to {
             self.capacity = capacity;
             full = true;
         }
         self.rows.clear();
+        self.viewport_px = viewport_px;
         if full {
             self.dims = (cols, rows);
-            self.viewport_px = viewport_px;
             self.last_cursor = None;
             grid.mark_clean();
             self.rows.extend(0..rows);
@@ -135,7 +141,9 @@ impl FrameMemory {
         self.seen_epoch = None;
         self.planned = true;
         Some(FramePlan {
+            #[cfg(test)]
             full,
+            clear: full || resized,
             rows: &self.rows,
             cursor,
             slots,

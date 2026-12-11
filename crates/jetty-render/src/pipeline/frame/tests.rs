@@ -18,6 +18,7 @@ fn palette() -> Palette {
 #[derive(Debug, PartialEq)]
 struct Seen {
     full: bool,
+    clear: bool,
     rows: Vec<u16>,
     cursor: bool,
     slots: u64,
@@ -31,6 +32,7 @@ fn frame_at(fm: &mut FrameMemory, grid: &mut GridView, epoch: u64, viewport_px: 
         .expect("a drawable grid");
     let seen = Seen {
         full: plan.full,
+        clear: plan.clear,
         rows: plan.rows.to_vec(),
         cursor: plan.cursor.is_some(),
         slots: plan.slots,
@@ -80,6 +82,7 @@ fn first_frame_rebuilds_every_row() {
         seen,
         Seen {
             full: true,
+            clear: true,
             rows: vec![0, 1, 2],
             cursor: true,
             slots,
@@ -98,6 +101,7 @@ fn a_clean_frame_rebuilds_nothing() {
         seen,
         Seen {
             full: false,
+            clear: false,
             rows: vec![],
             cursor: false,
             slots: slots_for(4, 3),
@@ -107,19 +111,18 @@ fn a_clean_frame_rebuilds_nothing() {
 }
 
 #[test]
-fn a_new_epoch_dimension_or_viewport_rebuilds_all() {
+fn a_new_epoch_or_dimension_rebuilds_all() {
     let mut g = GridView::new(4, 3);
     let mut fm = drawn(&mut g);
 
     let seen = frame_at(&mut fm, &mut g, 1, VP);
-    assert!(seen.full, "new epoch");
+    assert!(seen.full && seen.clear, "new epoch");
     assert_eq!(seen.rows, [0, 1, 2]);
     assert!(seen.cursor, "a full rebuild rewrites the cursor");
     assert!(!frame_at(&mut fm, &mut g, 1, VP).full, "the epoch was seen");
 
     let seen = frame_at(&mut fm, &mut g, 1, [81.0, 48.0]);
-    assert!(seen.full, "new viewport");
-    assert_eq!(seen.rows, [0, 1, 2]);
+    assert!(!seen.full, "a new viewport alone");
 
     g.resize(4, 5);
     g.mark_clean();
@@ -135,6 +138,106 @@ fn a_new_epoch_dimension_or_viewport_rebuilds_all() {
     fm.settle(None);
     let seen = frame_at(&mut fm, &mut g, 1, [81.0, 48.0]);
     assert!(seen.full, "an unsettled frame forces a full rebuild");
+}
+
+#[test]
+fn a_viewport_only_change_plans_no_rows() {
+    let mut g = GridView::new(4, 3);
+    let mut fm = drawn(&mut g);
+
+    // A sub-cell drag of the window edge, then a step in height: the clear follows, no row.
+    for vp in [[81.0, 48.0], [81.0, 50.5]] {
+        let seen = frame_at(&mut fm, &mut g, 0, vp);
+        assert_eq!(
+            seen,
+            Seen {
+                full: false,
+                clear: true,
+                rows: vec![],
+                cursor: false,
+                slots: slots_for(4, 3),
+                grow_to: None,
+            },
+            "{vp:?}"
+        );
+    }
+    let seen = frame_at(&mut fm, &mut g, 0, [81.0, 50.5]);
+    assert!(
+        !seen.clear && seen.rows.is_empty(),
+        "the size was seen: {seen:?}"
+    );
+
+    // A row written in the same frame is rebuilt alone.
+    cell_mut(&mut g, 4 + 1).text = "x".into();
+    let seen = frame_at(&mut fm, &mut g, 0, VP);
+    assert!(!seen.full && seen.clear, "{seen:?}");
+    assert_eq!(seen.rows, [1]);
+}
+
+#[test]
+fn a_viewport_change_keeps_what_else_the_frame_changed() {
+    let mut g = GridView::new(4, 3);
+    let mut fm = drawn(&mut g);
+
+    // A selection made while the edge is dragged: its rows, and only those.
+    g.selection = Some(sel((1, 0), (2, 3)));
+    let seen = frame_at(&mut fm, &mut g, 0, [81.0, 48.0]);
+    assert!(!seen.full && seen.clear, "{seen:?}");
+    assert_eq!(seen.rows, [1, 2]);
+
+    // The cursor moved in the same frame: it is rewritten.
+    g.cursor.col = 2;
+    g.cursor.row = 1;
+    let seen = frame_at(&mut fm, &mut g, 0, VP);
+    assert!(!seen.full && seen.clear && seen.cursor, "{seen:?}");
+    assert!(seen.rows.is_empty(), "{seen:?}");
+
+    // The grid resized in the same frame: every row.
+    g.resize(5, 3);
+    g.mark_clean();
+    let seen = frame_at(&mut fm, &mut g, 0, [101.0, 48.0]);
+    assert!(seen.full && seen.clear, "{seen:?}");
+    assert_eq!(seen.rows, [0, 1, 2]);
+
+    // The epoch moved in the same frame (an eviction, a colour change): every row.
+    let seen = frame_at(&mut fm, &mut g, 1, [100.0, 48.0]);
+    assert!(seen.full && seen.clear, "{seen:?}");
+    assert_eq!(seen.rows, [0, 1, 2]);
+
+    // A frame whose rows never settled: the next one, at a new size, rebuilds in full.
+    let plan = fm
+        .plan(&mut g, 1, [100.0, 49.0], &palette())
+        .expect("drawable");
+    assert!(!plan.full && plan.clear);
+    fm.settle(None);
+    let seen = frame_at(&mut fm, &mut g, 1, [100.0, 50.0]);
+    assert!(seen.full && seen.clear, "{seen:?}");
+}
+
+#[test]
+fn a_new_cell_size_plans_every_row() {
+    use crate::atlas::{TEST_FAMILY, test_atlas};
+    use crate::pipeline::cpu::CpuState;
+    use jetty_config::{ColorScheme, FontSettings};
+
+    let mut cpu = CpuState::new(test_atlas(TEST_FAMILY), false, &ColorScheme::default());
+    let mut g = GridView::new(4, 3);
+    let mut fm = FrameMemory::new();
+    let cell = |cpu: &CpuState| (cpu.metrics().w, cpu.metrics().h);
+    let vp_of = |(w, h): (f32, f32)| [w * 4.0, h * 3.0];
+    let before = cell(&cpu);
+    frame_at(&mut fm, &mut g, cpu.epoch(), vp_of(before));
+
+    // A scale change (the window moved to a denser screen): the cells and the paint rect grow
+    // together, in one frame.
+    let mut font = FontSettings::default();
+    font.family = Some(TEST_FAMILY.to_owned());
+    cpu.set_font(&font, 2.0);
+    let after = cell(&cpu);
+    assert_ne!(before, after, "the scale changed the cell size");
+    let seen = frame_at(&mut fm, &mut g, cpu.epoch(), vp_of(after));
+    assert!(seen.full && seen.clear, "{seen:?}");
+    assert_eq!(seen.rows, [0, 1, 2]);
 }
 
 #[test]

@@ -149,7 +149,7 @@ impl GridBuffers {
         }
     }
 
-    /// Writes the clear instance of a full rebuild.
+    /// Writes the clear instance, sized to the paint rect.
     fn write_frame_start(&self, queue: &wgpu::Queue, cpu: &CpuState, viewport_px: [f32; 2]) {
         let clear = Instance {
             size: viewport_px,
@@ -278,9 +278,10 @@ impl GridRenderer {
         }
     }
 
-    /// Rebuilds and uploads `grid.dirty_rows` (all rows after a resize, viewport change, atlas
-    /// eviction, or color/font change; selection changes mark their own rows), uploads new atlas
-    /// rects, and drains `dirty_rows`. `viewport_px` is the paint rect's size in physical px.
+    /// Rebuilds and uploads `grid.dirty_rows` (all rows after a resize, atlas eviction, or
+    /// color/font change; selection changes mark their own rows), uploads new atlas rects, and
+    /// drains `dirty_rows`. `viewport_px` is the paint rect's size in physical px: a new size
+    /// alone rewrites the uniforms and the clear instance and rebuilds no row.
     pub(super) fn prepare(
         &mut self,
         shared: &mut RenderShared,
@@ -310,7 +311,7 @@ impl GridRenderer {
                 shared.cpu.palette().background,
             ),
         );
-        if plan.full {
+        if plan.clear {
             self.buffers
                 .write_frame_start(queue, &shared.cpu, viewport_px);
         }
