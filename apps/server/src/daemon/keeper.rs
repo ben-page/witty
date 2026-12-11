@@ -35,8 +35,8 @@ pub(crate) enum KeeperStartError {
 }
 
 /// Asks the keeper (started first if none runs, [`ensure_keeper`]) to start this executable as
-/// `jetty-server --foreground` with [`child_args`], this process's whole environment and `log`, then waits for
-/// that server as [`wait_for_start`] does: until it answers on the server socket in `runtime`, or the keeper says
+/// `jetty-server --foreground --keeper` with [`child_args`], this process's whole environment and `log`, then waits
+/// for that server as [`wait_for_start`] does: until it answers on the server socket in `runtime`, or the keeper says
 /// it exited (`ServerExited`). The whole start, the keeper's included, ends at `deadline`; a start the keeper has
 /// not answered by then is a server still starting.
 ///
@@ -55,7 +55,7 @@ pub(crate) fn start_server(
     let keeper = ensure_keeper(runtime, state, deadline).map_err(no_keeper)?;
     let start = ToKeeper::StartServer {
         exe: exe.into_os_string().into_vec(),
-        args: child_args(log)
+        args: child_args(log, true)
             .into_iter()
             .map(OsString::into_vec)
             .collect(),

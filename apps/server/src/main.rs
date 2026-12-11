@@ -16,6 +16,13 @@
 //! no terminals and no clients remain; refusing to start because another
 //! server uses the state folder, it exits 3.
 //!
+//! The server the keeper starts gets a hidden `--keeper` after `--foreground`
+//! (a plain start does not): it connects to the keeper as a server, registers
+//! each terminal it starts there, and closes the keeper's copy whenever a
+//! terminal ends, so a program gets its hangup. When that connection fails
+//! the server runs without a keeper, logging it at `warn`; when the keeper
+//! goes while the server runs, every window open then is told once.
+//!
 //! The daemonized server's log is size-capped: over 1 MiB at a start, and
 //! over 8 MiB within a run (unless its path is not UTF-8), it becomes
 //! `server.log.1`. A rotation within a run moves the process's stdout and
@@ -48,6 +55,8 @@
 
 mod daemon;
 mod hook;
+#[cfg(target_os = "linux")]
+mod keeper;
 mod log;
 mod settings;
 mod signals;
@@ -70,7 +79,7 @@ use jetty_server_app::{Composition, OnFailure, Services, compose};
 
 use crate::daemon::{daemonize, serve_exit};
 use crate::hook::{agent_adapters, claude_config, hook_client};
-use crate::log::{ForegroundLog, init_tracing, latency_trace, parse_foreground};
+use crate::log::{Foreground, init_tracing, latency_trace, parse_foreground};
 use crate::settings::{forward_reloads, live_settings, warn_settings_errors};
 use crate::signals::spawn_signal_thread;
 use crate::state_lock::{LOCK_WAIT, pause_until, take_lock, take_state_lock};
@@ -82,7 +91,7 @@ fn main() -> anyhow::Result<ExitCode> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.as_slice() {
         [] => daemonize(),
-        _ if let Some(log) = parse_foreground(&args) => serve_exit(serve(&log)),
+        _ if let Some(run) = parse_foreground(&args) => serve_exit(serve(&run)),
         [cmd, adapter @ ..] if cmd == "hook" && adapter.len() <= 1 => {
             // The client prints nothing, not even an adapter's panic.
             std::panic::set_hook(Box::new(|_| {}));
@@ -101,12 +110,12 @@ fn main() -> anyhow::Result<ExitCode> {
     }
 }
 
-fn serve(log: &ForegroundLog<'_>) -> anyhow::Result<()> {
+fn serve(run: &Foreground<'_>) -> anyhow::Result<()> {
     // Before the log or anything else opens: with no home folder the server exits here.
     let config = config_path()?;
     let state = state_dir()?;
     let latency_trace = latency_trace(std::env::var("JETTY_LATENCY_TRACE").ok().as_deref());
-    init_tracing(latency_trace, log);
+    init_tracing(latency_trace, &run.log);
     // Installed before the socket exists, so any client that can reach this
     // server can rely on SIGTERM being a graceful quit. The signals thread
     // only sends: the router ends everything on its own thread. A second
@@ -162,6 +171,10 @@ fn serve(log: &ForegroundLog<'_>) -> anyhow::Result<()> {
         on_failure: OnFailure::RunWithout,
     })
     .context("compose the server's services")?;
+    // A server the keeper started registers its terminals with it (ADR-0037). After the lock: a second server
+    // that steps aside never connects.
+    #[cfg(target_os = "linux")]
+    let keeper = keeper::link(run.keeper, &dir, inbox.keeper_events());
     // After the lock and the listener: a second server has exited before it watches. Kept until the
     // server returns; without it the server runs on the settings it started with.
     let (live_tx, live) = crossbeam_channel::unbounded();
@@ -182,9 +195,20 @@ fn serve(log: &ForegroundLog<'_>) -> anyhow::Result<()> {
     cfg.inbox = inbox;
     cfg.hook_socket = hook_socket;
     cfg.helper = tray_launcher(std::env::var("JETTY_TRAY").ok().as_deref());
+    #[cfg(target_os = "linux")]
+    if let Some(link) = &keeper {
+        cfg.keeper = Arc::clone(link) as Arc<dyn jetty_server::TerminalKeeper>;
+    }
     cfg.latency_trace = latency_trace;
     cfg.live = live;
-    run_with_shutdown(listener, cfg, shutdown).context("server")?;
+    let served = run_with_shutdown(listener, cfg, shutdown);
+    // Every terminal is closed in the keeper by now: once it has handled that, it holds nothing for this server,
+    // so it does not restart it when it exits.
+    #[cfg(target_os = "linux")]
+    if let Some(link) = &keeper {
+        link.finish(keeper::FINISH_WAIT);
+    }
+    served.context("server")?;
     tracing::info!("server stopped");
     Ok(())
 }

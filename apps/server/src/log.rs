@@ -56,6 +56,12 @@ const LOG_RUN_MAX: u64 = 8 * 1024 * 1024;
 /// it never reaches the terminals the server spawns. It is not in [`USAGE`](crate::USAGE).
 pub(crate) const LOG_ARG: &str = "--log";
 
+/// The hidden argument the keeper's starter passes the server it asks the keeper to start, right
+/// after `--foreground`: `--foreground --keeper [--log <path>]`. That server registers its
+/// terminals with the keeper (ADR-0037); a restart by the keeper reruns the same command line, so
+/// it does too. It is not in [`USAGE`](crate::USAGE).
+pub(crate) const KEEPER_ARG: &str = "--keeper";
+
 /// Where a foreground run logs.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum ForegroundLog<'a> {
@@ -65,15 +71,29 @@ pub(crate) enum ForegroundLog<'a> {
     File(&'a Path),
 }
 
-/// The log of a foreground run, or none when `args` are not a valid `--foreground` command line.
-pub(crate) fn parse_foreground(args: &[String]) -> Option<ForegroundLog<'_>> {
-    match args {
-        [f] if f == "--foreground" => Some(ForegroundLog::Stderr),
-        [f, l, path] if f == "--foreground" && l == LOG_ARG => {
-            Some(ForegroundLog::File(Path::new(path)))
-        }
-        _ => None,
-    }
+/// A foreground run's command line: where it logs, and whether the keeper started it.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Foreground<'a> {
+    /// Where it logs.
+    pub(crate) log: ForegroundLog<'a>,
+    /// [`KEEPER_ARG`]: it registers its terminals with the keeper.
+    pub(crate) keeper: bool,
+}
+
+/// The foreground run `args` ask for (`--foreground [--keeper] [--log <path>]`), or none when
+/// they are not a valid `--foreground` command line.
+pub(crate) fn parse_foreground(args: &[String]) -> Option<Foreground<'_>> {
+    let (keeper, rest) = match args {
+        [f, k, rest @ ..] if f == "--foreground" && k == KEEPER_ARG => (true, rest),
+        [f, rest @ ..] if f == "--foreground" => (false, rest),
+        _ => return None,
+    };
+    let log = match rest {
+        [] => ForegroundLog::Stderr,
+        [l, path] if l == LOG_ARG => ForegroundLog::File(Path::new(path)),
+        _ => return None,
+    };
+    Some(Foreground { log, keeper })
 }
 
 /// The size-capped log writer for a daemonized run (`log` is its path), or none (log to stderr)

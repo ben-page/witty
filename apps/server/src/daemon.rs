@@ -17,7 +17,7 @@ use jetty_platform::{
     PlatformError, connect_at, create_private_dir_all, runtime_dir, socket_path_in, state_dir,
 };
 
-use crate::log::{LOG_ARG, open_log};
+use crate::log::{KEEPER_ARG, LOG_ARG, open_log};
 use crate::state_lock::pause_until;
 
 /// How long the daemonizing `jetty-server` waits for the server it started to answer on the
@@ -65,8 +65,13 @@ fn server_stdio_with(
 /// The command line `daemonize` starts the server with: `--foreground --log <log>`, or plain
 /// `--foreground` when `log` is not UTF-8 (`main` reads its arguments as UTF-8). That server
 /// then logs to its stderr, which is the log all the same, only not size-capped within the run.
-fn child_args(log: &Path) -> Vec<OsString> {
+/// With `keeper` (a start through the keeper), [`KEEPER_ARG`] follows `--foreground`: the server
+/// registers its terminals with the keeper.
+fn child_args(log: &Path, keeper: bool) -> Vec<OsString> {
     let mut args = vec![OsString::from("--foreground")];
+    if keeper {
+        args.push(OsString::from(KEEPER_ARG));
+    }
     if let Some(log) = log.to_str() {
         args.extend([OsString::from(LOG_ARG), OsString::from(log)]);
     }
@@ -137,7 +142,7 @@ fn start_in_background(_state: &Path, log: &Path) -> anyhow::Result<Started> {
 fn start_plain(log: &Path, (out, err): (Stdio, Stdio)) -> anyhow::Result<Started> {
     let exe = std::env::current_exe().context("locate own executable")?;
     let mut child = Command::new(exe)
-        .args(child_args(log))
+        .args(child_args(log, false))
         .process_group(0)
         .stdin(Stdio::null())
         .stdout(out)
@@ -265,7 +270,7 @@ fn state_in_use(e: &anyhow::Error) -> bool {
 mod tests {
     use super::*;
     use crate::USAGE;
-    use crate::log::{ForegroundLog, parse_foreground};
+    use crate::log::{Foreground, ForegroundLog, parse_foreground};
     use std::cell::Cell;
     use std::path::PathBuf;
 
@@ -279,12 +284,26 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let log = Path::new("/state/jetty/server.log");
-        let args = strings(child_args(log));
-        assert_eq!(parse_foreground(&args), Some(ForegroundLog::File(log)));
-        // A log path that is not UTF-8 is not passed: the child logs to its stderr, the log.
-        let odd = Path::new(std::ffi::OsStr::from_bytes(b"/state/\xff/server.log"));
-        let args = strings(child_args(odd));
-        assert_eq!(parse_foreground(&args), Some(ForegroundLog::Stderr));
+        for keeper in [false, true] {
+            let args = strings(child_args(log, keeper));
+            assert_eq!(
+                parse_foreground(&args),
+                Some(Foreground {
+                    log: ForegroundLog::File(log),
+                    keeper
+                })
+            );
+            // A log path that is not UTF-8 is not passed: the child logs to its stderr, the log.
+            let odd = Path::new(std::ffi::OsStr::from_bytes(b"/state/\xff/server.log"));
+            let args = strings(child_args(odd, keeper));
+            assert_eq!(
+                parse_foreground(&args),
+                Some(Foreground {
+                    log: ForegroundLog::Stderr,
+                    keeper
+                })
+            );
+        }
         // The argument is hidden.
         assert!(!USAGE.contains(LOG_ARG));
     }

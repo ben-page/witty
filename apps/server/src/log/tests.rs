@@ -206,13 +206,14 @@ fn the_log_argument_selects_the_rotating_writer_and_its_absence_stderr() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("server.log");
     let a = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+    let stderr = a(&["--foreground"]);
     assert_eq!(
-        parse_foreground(&a(&["--foreground"])),
+        parse_foreground(&stderr).map(|f| f.log),
         Some(ForegroundLog::Stderr)
     );
     let with = a(&["--foreground", "--log", path.to_str().unwrap()]);
     assert_eq!(
-        parse_foreground(&with),
+        parse_foreground(&with).map(|f| f.log),
         Some(ForegroundLog::File(path.as_path()))
     );
     assert!(run_log(&ForegroundLog::File(&path)).is_some());
@@ -236,6 +237,40 @@ fn a_log_argument_without_a_path_or_with_extras_is_refused() {
         None
     );
     assert_eq!(parse_foreground(&a(&["--foreground", "x"])), None);
+}
+
+#[test]
+fn the_keeper_argument_follows_foreground() {
+    let a = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+    assert_eq!(
+        parse_foreground(&a(&["--foreground", "--keeper"])),
+        Some(Foreground {
+            log: ForegroundLog::Stderr,
+            keeper: true
+        })
+    );
+    assert_eq!(
+        parse_foreground(&a(&["--foreground", "--keeper", "--log", "/s/server.log"])),
+        Some(Foreground {
+            log: ForegroundLog::File(Path::new("/s/server.log")),
+            keeper: true
+        })
+    );
+    assert_eq!(
+        parse_foreground(&a(&["--foreground", "--log", "/s/server.log"])).map(|f| f.keeper),
+        Some(false)
+    );
+    // Only right after `--foreground`, and only once.
+    assert_eq!(parse_foreground(&a(&["--keeper"])), None);
+    assert_eq!(
+        parse_foreground(&a(&["--foreground", "--log", "x", "--keeper"])),
+        None
+    );
+    assert_eq!(
+        parse_foreground(&a(&["--foreground", "--keeper", "--keeper"])),
+        None
+    );
+    assert!(!crate::USAGE.contains(KEEPER_ARG), "the argument is hidden");
 }
 
 #[test]

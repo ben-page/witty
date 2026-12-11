@@ -1,0 +1,261 @@
+//! The link against a fake keeper: a real packet socket whose other end the test plays.
+
+use std::io::{Read, Write};
+use std::os::fd::{AsFd, BorrowedFd};
+use std::path::PathBuf;
+use std::thread;
+
+use crossbeam_channel::unbounded;
+use jetty_platform::{SeqListener, recv_with_fds, send_with_fds, seq_listen_at, wait_readable};
+use jetty_protocol::keeper::{FromKeeper, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, decode, encode};
+
+use super::*;
+
+/// Bounds every wait, so a hang fails instead of stalling.
+const LIVENESS: Duration = Duration::from_secs(10);
+
+fn t(n: u64) -> TerminalId {
+    TerminalId::from(n)
+}
+
+fn wire(n: u64) -> jetty_protocol::TerminalId {
+    jetty_protocol::TerminalId(n)
+}
+
+/// The keeper's end of the connection.
+struct Fake {
+    stream: SeqStream,
+    buf: Vec<u8>,
+}
+
+impl Fake {
+    /// The next message from the server and its descriptors; `None` once the server has closed.
+    fn recv(&mut self) -> Option<(ToKeeper, Vec<OwnedFd>)> {
+        assert!(
+            wait_readable(&self.stream, Some(LIVENESS)).expect("wait"),
+            "the server sent nothing"
+        );
+        let (n, fds) = recv_with_fds(&self.stream, &mut self.buf, 2).expect("receive");
+        if n == 0 && fds.is_empty() {
+            return None;
+        }
+        Some((decode(&self.buf[..n]).expect("decode"), fds))
+    }
+
+    /// The next message, which must carry no descriptors.
+    fn recv_plain(&mut self) -> ToKeeper {
+        let (msg, fds) = self.recv().expect("a message");
+        assert!(fds.is_empty(), "{msg:?} carried descriptors");
+        msg
+    }
+
+    fn send(&self, msg: &FromKeeper, fds: &[BorrowedFd<'_>]) {
+        send_with_fds(&self.stream, &encode(msg).expect("encode"), fds).expect("send");
+    }
+}
+
+/// A listener for a fake keeper in a fresh folder, and its path.
+fn listener() -> (SeqListener, PathBuf, tempfile::TempDir) {
+    let dir = tempfile::tempdir().expect("dir");
+    let path = dir.path().join("keeper.sock");
+    (seq_listen_at(&path).expect("listen"), path, dir)
+}
+
+/// A link to a fake keeper that welcomed it, the fake, and what `lost` reports.
+fn linked() -> (KeeperLink, Fake, Receiver<()>, tempfile::TempDir) {
+    let (listener, path, dir) = listener();
+    let keeper = thread::spawn(move || {
+        let mut fake = Fake {
+            stream: listener.accept().expect("accept"),
+            buf: vec![0; KEEPER_MAX_PACKET],
+        };
+        assert_eq!(
+            fake.recv_plain(),
+            ToKeeper::Hello {
+                proto: KEEPER_PROTO,
+                role: Role::Server
+            }
+        );
+        fake.send(
+            &FromKeeper::Welcome {
+                proto: KEEPER_PROTO,
+            },
+            &[],
+        );
+        fake
+    });
+    let (lost_tx, lost) = unbounded();
+    let link = connect(&path, move || {
+        let _ = lost_tx.send(());
+    })
+    .expect("connect");
+    (link, keeper.join().expect("the fake keeper"), lost, dir)
+}
+
+/// A pipe as two owned descriptors, and a second copy of its read end to read what reaches it.
+fn pipe() -> (OwnedFd, OwnedFd, std::io::PipeReader) {
+    let (r, w) = std::io::pipe().expect("pipe");
+    let copy = r.try_clone().expect("copy");
+    (OwnedFd::from(r), OwnedFd::from(w), copy)
+}
+
+#[test]
+fn registers_and_closes_reach_the_keeper_in_order_with_their_descriptors() {
+    let (link, mut fake, _lost, _dir) = linked();
+    let (r, w, mut reads) = pipe();
+    link.register(t(3), 42, (r, w));
+    link.close(t(3));
+
+    let (msg, fds) = fake.recv().expect("the register");
+    assert_eq!(
+        msg,
+        ToKeeper::Register {
+            terminal: wire(3),
+            pid: 42
+        }
+    );
+    // The very descriptors: what is written to the second reaches the pipe.
+    let [_, writer]: [OwnedFd; 2] = fds.try_into().expect("two descriptors");
+    std::fs::File::from(writer).write_all(b"x").expect("write");
+    let mut got = [0u8; 1];
+    reads.read_exact(&mut got).expect("read");
+    assert_eq!(&got, b"x");
+    assert_eq!(fake.recv_plain(), ToKeeper::Close { terminal: wire(3) });
+}
+
+#[test]
+fn take_orphans_returns_each_orphan_and_its_exit_code_follows() {
+    let (link, mut fake, _lost, _dir) = linked();
+    let link = Arc::new(link);
+    let taking = {
+        let link = Arc::clone(&link);
+        thread::spawn(move || link.take_orphans())
+    };
+    assert_eq!(fake.recv_plain(), ToKeeper::TakeOrphans);
+    let (master, pidfd, _) = pipe();
+    fake.send(
+        &FromKeeper::Orphan {
+            terminal: wire(5),
+            pid: 77,
+        },
+        &[master.as_fd(), pidfd.as_fd()],
+    );
+    fake.send(&FromKeeper::OrphansDone, &[]);
+    let orphans = taking.join().expect("take_orphans");
+    assert_eq!(orphans.len(), 1);
+    let orphan = &orphans[0];
+    assert_eq!((orphan.id, orphan.pid), (t(5), 77));
+
+    fake.send(
+        &FromKeeper::Exited {
+            terminal: wire(5),
+            code: Some(3),
+        },
+        &[],
+    );
+    assert_eq!(orphan.exit.recv_timeout(LIVENESS), Ok(Some(3)));
+}
+
+#[test]
+fn take_orphans_returns_what_came_by_its_wait() {
+    let (link, mut fake, _lost, _dir) = linked();
+    let link = Arc::new(link);
+    let taking = {
+        let link = Arc::clone(&link);
+        thread::spawn(move || link.take_orphans_by(Instant::now() + Duration::from_millis(300)))
+    };
+    assert_eq!(fake.recv_plain(), ToKeeper::TakeOrphans);
+    let (master, pidfd, _) = pipe();
+    fake.send(
+        &FromKeeper::Orphan {
+            terminal: wire(9),
+            pid: 90,
+        },
+        &[master.as_fd(), pidfd.as_fd()],
+    );
+    // No `OrphansDone`.
+    let orphans = taking.join().expect("take_orphans");
+    assert_eq!(orphans.iter().map(|o| o.id).collect::<Vec<_>>(), [t(9)]);
+}
+
+#[test]
+fn a_keeper_that_goes_is_reported_once_and_the_link_then_does_nothing() {
+    let (link, fake, lost, _dir) = linked();
+    let link = Arc::new(link);
+    // An orphan taken before the keeper goes.
+    let taking = {
+        let link = Arc::clone(&link);
+        thread::spawn(move || link.take_orphans())
+    };
+    let mut fake = fake;
+    assert_eq!(fake.recv_plain(), ToKeeper::TakeOrphans);
+    let (master, pidfd, _) = pipe();
+    fake.send(
+        &FromKeeper::Orphan {
+            terminal: wire(2),
+            pid: 20,
+        },
+        &[master.as_fd(), pidfd.as_fd()],
+    );
+    fake.send(&FromKeeper::OrphansDone, &[]);
+    let orphans = taking.join().expect("take_orphans");
+
+    drop(fake);
+    assert_eq!(lost.recv_timeout(LIVENESS), Ok(()), "the loss reported");
+    // Its exit code can no longer come.
+    assert!(orphans[0].exit.recv_timeout(LIVENESS).is_err());
+    let (r, w, _) = pipe();
+    link.register(t(4), 40, (r, w));
+    link.close(t(4));
+    let started = Instant::now();
+    assert!(link.take_orphans().is_empty());
+    assert!(started.elapsed() < ORPHANS_WAIT, "it waited for nobody");
+    assert!(!link.finish(FINISH_WAIT), "nobody handled anything");
+    assert!(
+        lost.recv_timeout(Duration::from_millis(200)).is_err(),
+        "reported twice"
+    );
+}
+
+#[test]
+fn finish_returns_once_the_keeper_has_handled_what_was_sent_and_its_end_is_no_loss() {
+    let (link, mut fake, lost, _dir) = linked();
+    let link = Arc::new(link);
+    link.close(t(1));
+    let finishing = {
+        let link = Arc::clone(&link);
+        thread::spawn(move || link.finish(LIVENESS))
+    };
+    assert_eq!(fake.recv_plain(), ToKeeper::Close { terminal: wire(1) });
+    // The keeper answers in order, so its answer to the `List` sent last means the close was handled.
+    assert_eq!(fake.recv_plain(), ToKeeper::List);
+    fake.send(&FromKeeper::Held { terminals: vec![] }, &[]);
+    assert!(
+        finishing.join().expect("finish"),
+        "it did not see the answer"
+    );
+
+    // A keeper that goes while the server stops (logout) is not news for windows that are closing.
+    drop(fake);
+    assert!(lost.recv_timeout(Duration::from_millis(300)).is_err());
+}
+
+#[test]
+fn a_keeper_that_refuses_is_not_connected() {
+    let (listener, path, _dir) = listener();
+    let keeper = thread::spawn(move || {
+        let mut fake = Fake {
+            stream: listener.accept().expect("accept"),
+            buf: vec![0; KEEPER_MAX_PACKET],
+        };
+        let _ = fake.recv_plain();
+        fake.send(&FromKeeper::Refused { keeper_proto: 99 }, &[]);
+        fake
+    });
+    let err = connect(&path, || {}).err().expect("refused");
+    assert!(format!("{err:#}").contains("99"), "{err:#}");
+    drop(keeper.join());
+
+    let missing = path.with_file_name("none.sock");
+    assert!(connect(&missing, || {}).is_err());
+}
