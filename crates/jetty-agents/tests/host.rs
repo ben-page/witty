@@ -671,7 +671,7 @@ fn settings_write_backs_up_and_is_idempotent() {
             .unwrap()
             .file_name()
             .to_string_lossy()
-            .ends_with(".tmp")),
+            .ends_with(".jetty-tmp")),
         "no temp file left"
     );
 }
@@ -2192,7 +2192,7 @@ fn assert_refused_then_asked_again(
     assert!(
         names
             .iter()
-            .all(|n| !n.contains("jetty-backup") && !n.contains(".tmp")),
+            .all(|n| !n.contains("jetty-backup") && !n.contains("tmp")),
         "no backup or temp file: {names:?}"
     );
 
