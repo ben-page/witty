@@ -21,6 +21,9 @@ use crate::PlatformError;
 /// How many connections may wait to be accepted.
 const BACKLOG: i32 = 16;
 
+/// The most descriptors one packet can carry (the kernel's `SCM_MAX_FD`).
+pub const SCM_MAX_FD: usize = 253;
+
 /// A listening packet socket bound to a path. Dropping it removes the file, as [`Listener`](crate::Listener)
 /// does; after a crash the file stays, and [`seq_listen_at`] replaces it once a connect is refused.
 #[derive(Debug)]
@@ -82,6 +85,18 @@ impl SeqStream {
         let pid = socket_peercred(&self.0)?.pid.as_raw_pid();
         u32::try_from(pid)
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "negative peer pid"))
+    }
+
+    /// Shuts the connection down both ways: a read blocked on it here returns end-of-file, and the peer reads
+    /// end-of-file once it has read what was sent before. Every copy of the socket sees it.
+    ///
+    /// # Errors
+    /// The `shutdown` failed (not connected, say).
+    pub fn shutdown(&self) -> io::Result<()> {
+        Ok(rustix::net::shutdown(
+            &self.0,
+            rustix::net::Shutdown::Both,
+        )?)
     }
 }
 
@@ -207,9 +222,9 @@ fn control_space(n: usize) -> usize {
     }
 }
 
-/// Receives one packet into `buf` with at most `max_fds` descriptors, each close-on-exec
-/// (`MSG_CMSG_CLOEXEC`). Zero bytes and no descriptors means the peer closed. Interrupted waits (EINTR) are
-/// retried.
+/// Receives one packet into `buf` with at most `max_fds` descriptors (a limit over [`SCM_MAX_FD`] is read as
+/// that), each close-on-exec (`MSG_CMSG_CLOEXEC`). Zero bytes and no descriptors means the peer closed.
+/// Interrupted waits (EINTR) are retried.
 ///
 /// # Errors
 /// `InvalidData` when the packet was longer than `buf` or carried more than `max_fds` descriptors: the
@@ -219,6 +234,7 @@ pub fn recv_with_fds(
     buf: &mut [u8],
     max_fds: usize,
 ) -> io::Result<(usize, Vec<OwnedFd>)> {
+    let max_fds = max_fds.min(SCM_MAX_FD);
     let mut space = vec![MaybeUninit::uninit(); control_space(max_fds)];
     let mut control = RecvAncillaryBuffer::new(&mut space);
     let mut iov = [IoSliceMut::new(buf)];
@@ -307,6 +323,44 @@ mod tests {
             let flags = rustix::io::fcntl_getfd(fd).unwrap();
             assert!(flags.contains(rustix::io::FdFlags::CLOEXEC));
         }
+    }
+
+    #[test]
+    fn a_shutdown_ends_both_ways() {
+        let (a, b) = pair();
+        send_with_fds(&a, b"last", &[]).unwrap();
+        a.shutdown().unwrap();
+        let mut buf = [0u8; 16];
+        assert_eq!(
+            recv_with_fds(&b, &mut buf, 0).unwrap().0,
+            4,
+            "what was sent before"
+        );
+        assert_eq!(
+            recv_with_fds(&b, &mut buf, 0).unwrap().0,
+            0,
+            "then end-of-file"
+        );
+        assert_eq!(
+            recv_with_fds(&a, &mut buf, 0).unwrap().0,
+            0,
+            "a read here ends"
+        );
+        assert!(
+            send_with_fds(&b, b"x", &[]).is_err(),
+            "the peer can no longer send"
+        );
+    }
+
+    /// A caller's limit past what one packet can carry (`SCM_MAX_FD`) is read as that: its control buffer is
+    /// sized for 253 descriptors, never for the limit asked.
+    #[test]
+    fn a_limit_past_what_a_packet_carries_is_clamped() {
+        let (tx, rx) = pair();
+        let (_r, w) = pipe();
+        send_with_fds(&tx, b"one", &[w.as_fd()]).unwrap();
+        let (n, fds) = recv_with_fds(&rx, &mut [0u8; 16], usize::MAX).unwrap();
+        assert_eq!((n, fds.len()), (3, 1));
     }
 
     #[test]

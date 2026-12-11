@@ -93,7 +93,7 @@ pub use unix::child::{Pollable, Signal, signal_group, wait_readable};
 pub use unix::child::{ProcessHandle, Ready, wait_readable_or_exit};
 #[cfg(all(unix, target_os = "linux"))]
 pub use unix::fdpass::{
-    SeqListener, SeqStream, recv_with_fds, send_with_fds, seq_connect_at, seq_listen_at,
+    SCM_MAX_FD, SeqListener, SeqStream, recv_with_fds, send_with_fds, seq_connect_at, seq_listen_at,
 };
 #[cfg(unix)]
 pub use unix::files::{
