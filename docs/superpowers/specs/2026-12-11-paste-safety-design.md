@@ -143,12 +143,13 @@ buttons.
   - middle-click PRIMARY paste;
   - Paste Raw.
 - **The Overview's preview** has its own paste path (`overview/keys.rs`, `preview_routed`), which pins the
-  terminal and sends `ClientMsg::Paste` itself. It applies the same pure check. Its paste mode is the previewed
-  terminal's view, `preview_view` in `overview/overlay.rs`; with no view, the mode counts as off. When it asks, it uses
-  an Overview dialog (a new `OverviewDialog::Paste`) with the same text, buttons and rules as the window's. The builder
-  picks whether that dialog reuses the window's drawing code. Paste Raw is not offered in the preview, whose routing
-  passes only Paste and the Overview's chord (my call: the preview is for quick replies, and Paste Raw stays one click
-  away in the terminal's own window).
+  terminal and today sends `ClientMsg::Paste` itself. It hands the text to the window instead (a new
+  `Effect::Paste { term, text }`), and the window runs the same function. The paste mode comes from the previewed
+  terminal's screen (`OverviewState::screen`: the window's own view for a terminal in its workspace, else the streamed
+  `preview_view`); with neither, it counts as off. The dialog is the window's paste dialog, as the Overview's other
+  dialogs become window dialogs (`app/overview.rs`). Paste Raw is not offered in the preview, whose routing passes only
+  Paste and the Overview's chord (my call: the preview is for quick replies, and Paste Raw stays one click away in the
+  terminal's own window).
 - **Search and select mode** keep taking a paste into their own field as today; the checks apply only to a paste bound
   for a terminal.
 - **Paste Raw is routed like Paste.** It asks the clipboard the same way, and the window remembers which kind is
