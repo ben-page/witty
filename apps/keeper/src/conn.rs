@@ -57,8 +57,14 @@ pub struct Link {
 /// What a connection's reader (or the accept thread) tells the main thread.
 #[derive(Debug)]
 pub enum Event {
-    /// The accept thread took a connection.
-    Accepted,
+    /// The accept thread took connection `conn`, from process `pid`. Sent before any other event of the connection;
+    /// `Gone` follows once it ends, whatever happens before.
+    Accepted {
+        /// The connection.
+        conn: u64,
+        /// Its process.
+        pid: u32,
+    },
     /// The connection said `Hello` in a version the keeper speaks. The main thread answers `verdict` (`false`:
     /// the reader closes the connection) and, when it accepts, keeps `link` and sends `Welcome { proto }`.
     Hello {
@@ -84,7 +90,7 @@ pub enum Event {
         /// Its descriptors.
         fds: Vec<OwnedFd>,
     },
-    /// The connection is closed.
+    /// The connection is closed (welcomed or not), after every message it sent.
     Gone {
         /// The connection.
         conn: u64,
@@ -123,11 +129,13 @@ pub fn accept_loop(listener: &SeqListener, events: &Sender<Event>) {
             }
         };
         next += 1;
+        // Before any event of the connection's reader. It also restarts the idle grace, so a keeper never exits
+        // under a connection still saying `Hello`.
+        let _ = events.send(Event::Accepted { conn: next, pid });
         if let Err(e) = start_connection(next, stream, pid, events.clone()) {
             tracing::warn!(conn = next, error = %e, "no threads for a connection");
+            let _ = events.send(Event::Gone { conn: next });
         }
-        // Restarts the idle grace, so a keeper never exits under a connection still saying `Hello`.
-        let _ = events.send(Event::Accepted);
     }
 }
 
@@ -181,8 +189,14 @@ fn write_loop(stream: &SeqStream, out: &Receiver<Out>, _flushed: Sender<()>) {
 /// Reads connection `conn` (from process `pid`): the `Hello` within [`HELLO_WAIT`], then each message its role
 /// allows, until it closes, a receive fails, or it breaks a rule (a first message that is not a `Hello`, or a
 /// message its role may not send). A packet that cannot be read is skipped. The main thread hears `Gone` once the
-/// connection it accepted ends.
+/// connection ends, however it ends.
 fn read_loop(conn: u64, stream: &SeqStream, pid: u32, link: Link, events: &Sender<Event>) {
+    read_conn(conn, stream, pid, link, events);
+    let _ = events.send(Event::Gone { conn });
+}
+
+/// [`read_loop`] until the connection ends, but for its `Gone`.
+fn read_conn(conn: u64, stream: &SeqStream, pid: u32, link: Link, events: &Sender<Event>) {
     let mut buf = vec![0u8; KEEPER_MAX_PACKET];
     let Some((proto, role)) = read_hello(conn, stream, pid, &link, &mut buf) else {
         return;
@@ -226,7 +240,6 @@ fn read_loop(conn: u64, stream: &SeqStream, pid: u32, link: Link, events: &Sende
             }
         }
     }
-    let _ = events.send(Event::Gone { conn });
 }
 
 /// Reads connection `conn`'s `Hello` within [`HELLO_WAIT`], skipping packets that cannot be read: the version

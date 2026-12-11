@@ -19,7 +19,9 @@
 //! A server runs with exactly its starter's environment (sent in `StartServer`), never the keeper's own, and in `/`,
 //! as the keeper itself does once its starter has started it there.
 //!
-//! When a server exits, its starter (if still connected) is told (`ServerExited`), and every terminal held whose
+//! When a server exits, its starter (if still connected) is told (`ServerExited`). What then happens to its
+//! terminals is decided once every message it sent before dying has been handled: once each of its connections has
+//! ended (at most 2 s), or, if it never had one accepted, 500 ms later. Then every terminal held whose
 //! program has exited (one the dead server reaped but never closed) is dropped. A server that left terminals held
 //! is restarted at once, with the command line and environment it was started with, up to 3 times in 600 s; past
 //! that the terminals stay held for the next server started. An orphan's exit is sent to the server that took it

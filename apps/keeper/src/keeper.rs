@@ -2,7 +2,7 @@
 //! it free of OS calls, so it is unit-tested: each connection's [`Link`] (an outbox), [`Processes`] (starting and
 //! reaping servers), [`Hold`] (what is held for a terminal), and the clock, given to each handler as `now`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::io;
 use std::os::fd::OwnedFd;
@@ -14,8 +14,12 @@ use crossbeam_channel::{Receiver, Sender, never, select};
 use jetty_platform::ChildExit;
 use jetty_protocol::keeper::{FromKeeper, Role, ToKeeper};
 
+use crate::Table;
 use crate::conn::{Event, HELLO_WAIT, Link, Out};
-use crate::{Decision, Table};
+
+mod exits;
+
+pub use exits::{DECIDE_WAIT, UNCONNECTED_WAIT};
 
 /// How long a keeper with nothing held and no server waits, after the last connection it saw, before it exits: a
 /// keeper started for a start that never came, or whose only callers listed and left. Three hello waits, so a
@@ -111,6 +115,13 @@ pub struct Keeper<H, P> {
     server_conns: HashMap<u32, u64>,
     /// The starter connection that asked for each running server, by the server's pid.
     starters: HashMap<u32, u64>,
+    /// Every connection accepted that has not ended, welcomed or not, and its process.
+    open: HashMap<u64, u32>,
+    /// The servers that have had a connection accepted (while they run, or until their exit is decided).
+    connected: HashSet<u32>,
+    /// The servers reaped whose exit is not decided yet, waiting for their connections' last messages
+    /// (see `exits`).
+    reaped: HashMap<u32, exits::Reaped>,
 }
 
 impl<H: Hold, P: Processes> Keeper<H, P> {
@@ -125,6 +136,9 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             conns: HashMap::new(),
             server_conns: HashMap::new(),
             starters: HashMap::new(),
+            open: HashMap::new(),
+            connected: HashSet::new(),
+            reaped: HashMap::new(),
         }
     }
 
@@ -139,6 +153,10 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             } else {
                 never()
             };
+            // A reaped server's exit is decided once its connections have ended, or at its wait.
+            let decide = self
+                .next_decision()
+                .map_or_else(never, crossbeam_channel::at);
             let flow = select! {
                 recv(events) -> event => if let Ok(event) = event {
                     self.on_event(event, Instant::now())
@@ -149,6 +167,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                     Flow::Go
                 },
                 recv(child) -> _ => self.reap(Instant::now()),
+                recv(decide) -> _ => self.decide_due(Instant::now()),
                 recv(term) -> _ => self.on_term(),
                 recv(idle) -> _ => {
                     tracing::info!("idle: nothing held, no server and no connection");
@@ -196,7 +215,13 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
     pub fn on_event(&mut self, event: Event, now: Instant) -> Flow {
         self.last_seen = now;
         match event {
-            Event::Accepted => Flow::Go,
+            Event::Accepted { conn, pid } => {
+                self.open.insert(conn, pid);
+                if self.table.is_server(pid) {
+                    self.connected.insert(pid);
+                }
+                Flow::Go
+            }
             Event::Hello {
                 conn,
                 proto,
@@ -233,12 +258,18 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             }
             Event::Msg { conn, msg, fds } => self.on_msg(conn, msg, fds),
             Event::Gone { conn } => {
-                if let Some(c) = self.conns.remove(&conn) {
-                    tracing::info!(conn, pid = c.pid, role = ?c.role, "disconnected");
-                    if self.server_conns.get(&c.pid) == Some(&conn) {
-                        self.server_conns.remove(&c.pid);
-                    }
-                    self.starters.retain(|_, &mut starter| starter != conn);
+                self.open.remove(&conn);
+                let Some(c) = self.conns.remove(&conn) else {
+                    // Never welcomed: only a reaped server's last connection may have been waited for.
+                    return self.decide_due(now);
+                };
+                tracing::info!(conn, pid = c.pid, role = ?c.role, "disconnected");
+                if self.server_conns.get(&c.pid) == Some(&conn) {
+                    self.server_conns.remove(&c.pid);
+                }
+                self.starters.retain(|_, &mut starter| starter != conn);
+                if self.decide_due(now) == Flow::Exit {
+                    return Flow::Exit;
                 }
                 // The last caller of a keeper with nothing to do has gone.
                 if self.conns.is_empty() {
@@ -261,12 +292,14 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             ToKeeper::Register { .. } | ToKeeper::Close { .. } | ToKeeper::TakeOrphans
         );
         if from_server && !self.table.is_server(peer) {
-            // The server exited after sending it: what it held is already the next server's.
+            // A reaped server's exit is decided only once its connections have ended, so every message it sent
+            // before dying is applied first. This one came after that decision's wait ran out: what it carries
+            // (its descriptors) is dropped.
             tracing::warn!(
                 conn,
                 pid = peer,
                 ?msg,
-                "from a server that has exited; ignored"
+                "from a server whose exit was decided; ignored"
             );
             return Flow::Go;
         }
@@ -371,80 +404,6 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
         }
     }
 
-    /// Reaps every child that has exited (never waiting) and acts on each, at `now`.
-    pub fn reap(&mut self, now: Instant) -> Flow {
-        loop {
-            match self.procs.reap() {
-                Ok(Some((pid, exit))) => {
-                    if self.on_exit(pid, exit, now) == Flow::Exit {
-                        return Flow::Exit;
-                    }
-                }
-                Ok(None) => return Flow::Go,
-                Err(e) => {
-                    tracing::error!(error = %e, "reaping failed");
-                    return Flow::Go;
-                }
-            }
-        }
-    }
-
-    fn on_exit(&mut self, pid: u32, exit: ChildExit, now: Instant) -> Flow {
-        let code = match exit {
-            ChildExit::Code(code) => Some(code),
-            ChildExit::Signal(_) => None,
-        };
-        if !self.table.is_server(pid) {
-            if let Some((server, terminal)) = self.table.orphan_exited(pid) {
-                if let Some(&conn) = self.server_conns.get(&server) {
-                    self.send(conn, FromKeeper::Exited { terminal, code });
-                } else {
-                    tracing::info!(
-                        terminal = terminal.0,
-                        ?exit,
-                        "an orphan exited; its server is not connected"
-                    );
-                }
-            } else {
-                tracing::info!(pid, ?exit, "reaped an orphan no server is told about");
-            }
-            return self.exit_if_empty();
-        }
-        tracing::info!(pid, ?exit, "a server exited");
-        self.server_conns.remove(&pid);
-        if let Some(conn) = self.starters.remove(&pid) {
-            self.send(conn, FromKeeper::ServerExited { code });
-        }
-        match decide_server_exit(&mut self.table, &self.term, pid, now) {
-            Decision::Restart {
-                exe,
-                args,
-                env,
-                log,
-            } => {
-                match self.procs.spawn(&exe, &args, &env, &log) {
-                    Ok(new) => {
-                        tracing::warn!(
-                            crashed = pid,
-                            pid = new,
-                            "restarted the server: it left terminals"
-                        );
-                        self.table.server_started(new, exe, args, env, log);
-                    }
-                    Err(e) => {
-                        tracing::error!(error = %e, "the server did not restart; its terminals stay held");
-                    }
-                }
-                Flow::Go
-            }
-            Decision::Wait => {
-                tracing::info!("no restart; what is held stays held");
-                Flow::Go
-            }
-            Decision::Exit => Flow::Exit,
-        }
-    }
-
     fn exit_if_empty(&self) -> Flow {
         if self.table.is_empty() {
             Flow::Exit
@@ -452,22 +411,6 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             Flow::Go
         }
     }
-}
-
-/// Server `pid` has exited at `now`: what to do. A `SIGTERM` waiting on `term` is applied first: `select!` picks
-/// among ready arms at random, so at logout the server's exit may be handled before the keeper's own `SIGTERM`, and
-/// that server must not be restarted. Orphans whose program has exited are dropped first ([`Table::server_exited`]).
-fn decide_server_exit<H: Hold>(
-    table: &mut Table<H>,
-    term: &Receiver<()>,
-    pid: u32,
-    now: Instant,
-) -> Decision {
-    if term.try_recv().is_ok() {
-        tracing::info!("SIGTERM: a server that exits from now on is not restarted");
-        table.stop_restarts();
-    }
-    table.server_exited(pid, now, H::has_exited)
 }
 
 #[cfg(test)]

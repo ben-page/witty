@@ -18,7 +18,7 @@ mod os;
 mod table;
 
 pub use conn::{Event, HELLO_WAIT, Link, Out, accept_loop};
-pub use keeper::{Flow, Hold, IDLE_GRACE, Keeper, Processes};
+pub use keeper::{DECIDE_WAIT, Flow, Hold, IDLE_GRACE, Keeper, Processes, UNCONNECTED_WAIT};
 pub use os::{Held, OsProcesses, open_append};
 pub use table::{Decision, MAX_RESTARTS, RESTART_WINDOW, Table};
 

@@ -8,8 +8,11 @@ use crossbeam_channel::{Sender, bounded, unbounded};
 use jetty_protocol::TerminalId;
 use jetty_protocol::keeper::KEEPER_PROTO;
 
+use super::exits::decide_server_exit;
 use super::*;
-use crate::MAX_RESTARTS;
+use std::time::Duration;
+
+use crate::{DECIDE_WAIT, Decision, MAX_RESTARTS, UNCONNECTED_WAIT};
 
 /// Held as the keeper holds it, over any two descriptors: its program has exited once the second (standing in for
 /// the pidfd) is a pipe's read end with something written to it.
@@ -124,8 +127,11 @@ impl Rig {
         }
     }
 
-    /// Connection `conn` from process `pid` says `Hello` as `role`; whether it was accepted, and the peer.
+    /// Connection `conn` from process `pid` is accepted and says `Hello` as `role`; whether it was welcomed, and the
+    /// peer.
     fn hello(&mut self, conn: u64, role: Role, pid: u32) -> (bool, Peer) {
+        let accepted = Event::Accepted { conn, pid };
+        assert_eq!(self.keeper.on_event(accepted, self.now), Flow::Go);
         let (out_tx, out) = unbounded();
         let (flushed_tx, flushed) = bounded(0);
         let (verdict, answer) = bounded(1);
@@ -179,9 +185,30 @@ impl Rig {
     }
 
     /// `pid` exits with `exit`, and the keeper reaps it.
-    fn exit(&mut self, pid: u32, exit: ChildExit) -> Flow {
+    fn reap(&mut self, pid: u32, exit: ChildExit) -> Flow {
         self.procs.exits(pid, exit);
         self.keeper.reap(self.now)
+    }
+
+    /// `wait` later: the exits due by then are decided.
+    fn later(&mut self, wait: Duration) -> Flow {
+        self.now += wait;
+        self.keeper.decide_due(self.now)
+    }
+
+    /// Connection `conn` ends.
+    fn gone(&mut self, conn: u64) -> Flow {
+        self.keeper.on_event(Event::Gone { conn }, self.now)
+    }
+
+    /// Server `pid`, whose connection is `conn`, exits with `exit`: the keeper reaps it, then reads its
+    /// connection's end, as a crash brings both.
+    fn exit(&mut self, pid: u32, conn: Option<u64>, exit: ChildExit) -> Flow {
+        let reaped = self.reap(pid, exit);
+        match conn {
+            Some(conn) if reaped == Flow::Go => self.gone(conn),
+            _ => reaped,
+        }
     }
 }
 
@@ -234,7 +261,7 @@ fn a_crashed_server_is_restarted_and_the_next_takes_its_terminal_over() {
     let (_program, fds) = Program::new();
     assert_eq!(rig.msg(&s, register, fds), Flow::Go);
 
-    assert_eq!(rig.exit(server, ChildExit::Signal(9)), Flow::Go);
+    assert_eq!(rig.exit(server, Some(2), ChildExit::Signal(9)), Flow::Go);
     assert_eq!(
         starter.msgs().last(),
         Some(&FromKeeper::ServerExited { code: None })
@@ -275,62 +302,6 @@ fn sigterm_with_nothing_held_exits() {
     drop(rig.term);
 }
 
-/// A server that registered a terminal and crashed past its restarts leaves it held with no server.
-fn held_with_no_server(rig: &mut Rig) -> Program {
-    let (server, _starter) = rig.start_server(1);
-    let (accepted, s) = rig.hello(2, Role::Server, server);
-    assert!(accepted);
-    let (program, fds) = Program::new();
-    let register = ToKeeper::Register {
-        terminal: TerminalId(1),
-        pid: 500,
-    };
-    assert_eq!(rig.msg(&s, register, fds), Flow::Go);
-    let mut pid = server;
-    for _ in 0..MAX_RESTARTS {
-        assert_eq!(rig.exit(pid, ChildExit::Signal(9)), Flow::Go);
-        pid = rig.procs.spawned().last().expect("restarted").0;
-    }
-    assert_eq!(rig.exit(pid, ChildExit::Signal(9)), Flow::Go);
-    assert_eq!(
-        rig.procs.spawned().len(),
-        1 + MAX_RESTARTS,
-        "the budget is spent"
-    );
-    assert!(!program.hung_up(), "held");
-    program
-}
-
-/// F3: a keeper holding terminals with no server, told `SIGTERM`, lets every terminal go (its program gets its
-/// hangup) and exits, rather than holding them for a server that will never come.
-#[test]
-fn sigterm_with_terminals_held_and_no_server_lets_them_go_and_exits() {
-    let mut rig = Rig::new();
-    let program = held_with_no_server(&mut rig);
-    assert_eq!(rig.keeper.on_term(), Flow::Exit);
-    assert!(program.hung_up(), "the keeper's copy is still open");
-}
-
-/// F3: an orphan whose program has exited (its dead server reaped it but never closed it) is dropped at a server's
-/// exit, and is no reason to restart one.
-#[test]
-fn an_orphan_whose_program_exited_is_dropped_at_a_server_exit() {
-    let mut rig = Rig::new();
-    let (server, _starter) = rig.start_server(1);
-    let (accepted, s) = rig.hello(2, Role::Server, server);
-    assert!(accepted);
-    let (mut program, fds) = Program::new();
-    let register = ToKeeper::Register {
-        terminal: TerminalId(1),
-        pid: 500,
-    };
-    assert_eq!(rig.msg(&s, register, fds), Flow::Go);
-    program.exit();
-    assert_eq!(rig.exit(server, ChildExit::Signal(9)), Flow::Exit);
-    assert_eq!(rig.procs.spawned().len(), 1, "restarted for a dead program");
-    assert!(program.hung_up(), "still held");
-}
-
 /// A table whose server 10 holds one terminal, and that terminal's program.
 fn crashed_with_a_terminal() -> (Table<FakeHeld>, Program) {
     let mut table = Table::new();
@@ -366,3 +337,5 @@ fn a_pending_sigterm_is_applied_before_a_server_exit_is_decided() {
         Decision::Restart { .. }
     ));
 }
+
+mod exits;
