@@ -200,6 +200,14 @@ fn prefix_beats_inner_match() {
 }
 
 #[test]
+fn the_palette_lists_paste_raw() {
+    let mut p = actions();
+    p.set_query("paste raw");
+    let first = p.matches.first().map(|&i| p.entries[i].target.clone());
+    assert_eq!(first, Some(PaletteTarget::Builtin(CommandId::PasteRaw)));
+}
+
+#[test]
 fn keywords_match_config_names() {
     let mut p = actions();
     assert_eq!(

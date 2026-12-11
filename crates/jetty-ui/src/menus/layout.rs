@@ -86,10 +86,11 @@ const FILE: &[Item] = &[
     Id(C::QuitAll),
 ];
 
-/// Copy, Paste, Select All, Find, Select Mode; the font size.
+/// Copy, Paste, Paste Raw, Select All, Find, Select Mode; the font size.
 const EDIT: &[Item] = &[
     Id(C::Copy),
     Id(C::Paste),
+    Id(C::PasteRaw),
     Id(C::SelectAll),
     Sep,
     Id(C::Find),

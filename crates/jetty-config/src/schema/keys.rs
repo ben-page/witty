@@ -51,6 +51,7 @@ actions! {
     PrevTab => "prev_tab", "Switch to the previous tab.";
     Copy => "copy", "Copy the selection.";
     Paste => "paste", "Paste the clipboard.";
+    PasteRaw => "paste_raw", "Paste the clipboard with its control characters kept.";
     ScrollPageUp => "scroll_page_up", "Scroll one page up.";
     ScrollPageDown => "scroll_page_down", "Scroll one page down.";
     FontBigger => "font_bigger", "Increase the font size.";
@@ -482,7 +483,7 @@ mod tests {
             .collect();
         assert_eq!(default_bindings(), expected);
         assert_eq!(bindings(&KeyOverrides::default()).unwrap(), expected);
-        assert_eq!(Action::ALL.len(), 63);
+        assert_eq!(Action::ALL.len(), 64);
         for a in Action::ALL {
             assert_eq!(a.name().parse::<Action>().unwrap(), *a);
         }
@@ -496,6 +497,20 @@ mod tests {
             assert!(check_reserved(c, "default").is_ok(), "{c:?}");
             assert!(!defaults[..i].iter().any(|(o, _)| o == c), "{c:?} repeats");
         }
+    }
+
+    #[test]
+    fn paste_raw_parses_and_is_unbound_by_default() {
+        assert!(
+            "paste_raw"
+                .parse::<Action>()
+                .is_ok_and(|a| a == Action::PasteRaw)
+        );
+        assert!(
+            !default_bindings()
+                .iter()
+                .any(|(_, a)| *a == Action::PasteRaw)
+        );
     }
 
     #[test]

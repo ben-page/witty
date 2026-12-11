@@ -307,10 +307,17 @@ impl ClientApp {
     /// Clipboard text arrived; it is pasted only if the paste action asked
     /// for it.
     fn paste_text(&mut self, text: &str) {
-        let Some(term) = self.pending_paste.take() else {
+        let Some((term, kind)) = self.pending_paste.take() else {
             return;
         };
-        self.paste_to(term, text, PasteKind::Plain);
+        self.paste_to(term, text, kind);
+    }
+
+    /// Asks the clipboard for its text, to be pasted into `term` as `kind` when it arrives.
+    pub(super) fn request_paste(&mut self, term: TerminalId, kind: PasteKind) {
+        self.pending_paste = Some((term, kind));
+        self.ctx
+            .send_viewport_cmd(egui::ViewportCommand::RequestPaste);
     }
 
     /// Pastes `text` into `term` as [`Self::paste_with_mode`] does, with `term`'s paste mode as the window's view
@@ -659,6 +666,7 @@ prev_tab               -                      -                      -          
 # Last row: with no selection, nothing (copy did nothing).
 copy                   -                      -                      -                              -                              -                              -                               -                              -                              Copy
 paste                  -                      -                      Paste(t(1))                    Paste(t(1))                    Paste(t(1))                    Paste(t(99))                    Paste(t(1))                    Paste(t(1))                    Paste(t(1))
+paste_raw              -                      -                      PasteRaw(t(1))                 PasteRaw(t(1))                 PasteRaw(t(1))                 PasteRaw(t(99))                 PasteRaw(t(1))                 PasteRaw(t(1))                 PasteRaw(t(1))
 # Other decisions (ScrollPage): it names the keyboard's terminal; with none, nothing (scroll_page did nothing).
 scroll_page_up         -                      -                      ScrollPage{term:t(1),up:true}  ScrollPage{term:t(1),up:true}  ScrollPage{term:t(1),up:true}  ScrollPage{term:t(99),up:true}  ScrollPage{term:t(1),up:true}  ScrollPage{term:t(1),up:true}  ScrollPage{term:t(1),up:true}
 scroll_page_down       -                      -                      ScrollPage{term:t(1),up:false} ScrollPage{term:t(1),up:false} ScrollPage{term:t(1),up:false} ScrollPage{term:t(99),up:false} ScrollPage{term:t(1),up:false} ScrollPage{term:t(1),up:false} ScrollPage{term:t(1),up:false}

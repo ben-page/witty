@@ -376,6 +376,7 @@ fn every_old_item_is_still_in_the_menus() {
         ("Quit and End Everything", Command::QuitAll, true),
         ("Copy", Command::Copy, true),
         ("Paste", Command::Paste(t), true),
+        ("Paste Raw", Command::PasteRaw(t), true),
         ("Select All", Command::SelectAll(t), true),
         ("Command Palette…", Command::OpenPalette, true),
         ("Scratch Terminal", Command::ToggleScratch, true),
@@ -416,6 +417,7 @@ fn every_old_item_is_still_in_the_menus() {
     for (label, on) in [
         ("Copy", false),
         ("Paste", false),
+        ("Paste Raw", false),
         ("Select All", false),
         ("Split Right", false),
         ("Split Down", false),
@@ -539,6 +541,7 @@ fn items_sit_in_their_noun_menus() {
     for (menu, command) in [
         ("Edit", Command::Copy),
         ("Edit", Command::Paste(t)),
+        ("Edit", Command::PasteRaw(t)),
         ("Edit", Command::SelectAll(t)),
         ("Edit", Command::Find(t)),
         ("Edit", Command::SelectMode(t)),
@@ -732,8 +735,8 @@ fn every_entry_with_an_action_shows_its_shortcut() {
             );
         }
     }
-    // Every table command the bar places (41) was asked about.
-    assert_eq!(asked, 41);
+    // Every table command the bar places (42) was asked about.
+    assert_eq!(asked, 42);
 }
 
 /// The table commands no bar menu offers: the palette and shortcuts run
@@ -1916,6 +1919,7 @@ fn the_pane_menu_runs_each_entry_on_its_pane() {
     for (label, want) in [
         ("Copy", Command::Copy),
         ("Paste", Command::Paste(t)),
+        ("Paste Raw", Command::PasteRaw(t)),
         ("Split Right", Command::Split(t, SplitDir::Right)),
         ("Split Down", Command::Split(t, SplitDir::Down)),
         ("Promote Pane to Tab", Command::PromotePane(t)),
@@ -2026,6 +2030,7 @@ fn the_scratch_menu_runs_each_entry() {
     for (label, want) in [
         ("Copy", Command::Copy),
         ("Paste", Command::Paste(t)),
+        ("Paste Raw", Command::PasteRaw(t)),
         ("Promote to Tab", Command::PromoteScratch),
         ("Hide", Command::ToggleScratch),
     ] {

@@ -51,6 +51,8 @@ pub enum Command {
     Copy,
     /// Paste the clipboard into a terminal.
     Paste(TerminalId),
+    /// Paste the clipboard into a terminal with its control characters kept.
+    PasteRaw(TerminalId),
     /// Select everything in a terminal, scrollback included.
     SelectAll(TerminalId),
     /// Open the search bar on a terminal.

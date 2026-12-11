@@ -774,7 +774,8 @@ pub struct ClientApp {
     client_state_store: Arc<dyn ClientStateStore>,
     /// Whether a refusal to save over a newer client-state file has been warned about.
     client_state_newer: Arc<jetty_core::NewerOnce>,
-    pending_paste: Option<TerminalId>,
+    /// The terminal (and kind of paste) the clipboard text asked for will go to.
+    pending_paste: Option<(TerminalId, PasteKind)>,
     /// Who asked for each outstanding `SelectRange`, in request order: the
     /// server answers every request exactly once, in order.
     copy_targets: VecDeque<CopyTarget>,

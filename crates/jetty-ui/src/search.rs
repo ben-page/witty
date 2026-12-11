@@ -533,7 +533,7 @@ impl SearchBar {
     }
 }
 
-/// Whether a key press is the paste chord (or Shift+Insert, which pastes
+/// Whether a key press is a paste chord, Paste Raw's too (or Shift+Insert, which pastes
 /// too).
 fn is_paste(
     key: Key,
@@ -541,8 +541,10 @@ fn is_paste(
     mods: Modifiers,
     bindings: &[(Chord, Action)],
 ) -> bool {
-    crate::shortcuts::match_action(bindings, key, physical, mods) == Some(Action::Paste)
-        || (key == Key::Insert && mods.shift && !mods.ctrl && !mods.alt)
+    matches!(
+        crate::shortcuts::match_action(bindings, key, physical, mods),
+        Some(Action::Paste | Action::PasteRaw)
+    ) || (key == Key::Insert && mods.shift && !mods.ctrl && !mods.alt)
 }
 
 #[cfg(test)]

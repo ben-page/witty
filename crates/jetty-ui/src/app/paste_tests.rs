@@ -7,6 +7,7 @@ use jetty_protocol::{ClientMsg, MAX_PASTE, SplitDir, TerminalId, WireText};
 
 use super::test_support::{AREA, button, split, term, term_view};
 use super::{ClientApp, Confirmed, Dialog};
+use crate::command::Command;
 use crate::paste_check::PasteKind;
 
 /// Terminals 1 and 2 side by side; neither scrolls back, reports the mouse or has bracketed paste on.
@@ -223,6 +224,41 @@ fn middle_click_multi_line_asks() {
     assert_eq!(
         paste_dialog(&app).map(|d| (d.0, d.1)),
         Some((term(1), PasteKind::Plain))
+    );
+}
+
+#[test]
+fn paste_raw_command_requests_the_clipboard_and_pastes_raw() {
+    let mut app = app();
+    app.run(Command::PasteRaw(term(1)));
+    assert_eq!(app.pending_paste, Some((term(1), PasteKind::Raw)));
+    app.feed(vec![Event::Paste("\x1b".into())]);
+    app.key_frame(vec![Event::Paste("\x1b".into())]);
+    assert_eq!(app.pending_paste, None);
+    assert_eq!(app.take_sent(), []);
+    assert_eq!(
+        paste_dialog(&app).map(|(t, kind, text, ..)| (t, kind, text)),
+        Some((term(1), PasteKind::Raw, "\x1b"))
+    );
+}
+
+#[test]
+fn paste_raw_command_with_the_search_bar_open_fills_the_query() {
+    let mut app = app();
+    app.focused = Some(term(1));
+    app.key_frame(Vec::new());
+    app.open_search(term(1));
+    assert!(app.search.bar().is_some());
+    app.run(Command::PasteRaw(term(1)));
+    app.key_frame(vec![Event::Paste("abc".into())]);
+    assert_eq!(app.search.bar().map(|b| b.query.as_str()), Some("abc"));
+    assert_eq!(app.pending_paste, None);
+    assert!(!app.dialog.is_open());
+    // The bar searched; nothing was pasted to the terminal.
+    assert!(
+        app.take_sent()
+            .iter()
+            .all(|m| matches!(m, ClientMsg::Search { .. }))
     );
 }
 

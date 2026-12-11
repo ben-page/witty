@@ -14,6 +14,7 @@ use super::empty_window::attach_new_profile;
 use super::{ClientApp, Confirmed, CopyTarget, Dialog};
 use crate::command::{Command, CommandKind, LaunchCommand, tab_terms};
 use crate::palette::{BuiltinSource, Palette, PaletteSource};
+use crate::paste_check::PasteKind;
 use crate::profiles::{ReopenError, launch_spec, reopen_launch, split_launch};
 use crate::selection::{SelKind, Selection};
 
@@ -74,11 +75,8 @@ impl ClientApp {
                 self.open_dialog(Dialog::About);
             }
             Command::Copy => self.copy(),
-            Command::Paste(term) => {
-                self.pending_paste = Some(term);
-                self.ctx
-                    .send_viewport_cmd(egui::ViewportCommand::RequestPaste);
-            }
+            Command::Paste(term) => self.request_paste(term, PasteKind::Plain),
+            Command::PasteRaw(term) => self.request_paste(term, PasteKind::Raw),
             Command::SelectAll(term) => self.select_all(term),
             Command::Find(term) => self.open_search(term),
             Command::SelectMode(term) => self.enter_select_mode(term),

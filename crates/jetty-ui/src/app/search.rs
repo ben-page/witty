@@ -10,6 +10,7 @@ use jetty_render::SelRange;
 
 use super::ClientApp;
 use super::modes::mode_ends;
+use crate::paste_check::PasteKind;
 use crate::search::{BarInput, BarKey, SearchBar, SearchEdges};
 use crate::term_view::{TermView, range_cells};
 
@@ -170,7 +171,10 @@ pub(super) fn bar_updated(bar: &mut SearchBar, view: &mut TermView, u: &TermUpda
 /// took `ev`: none once the mode took a paste (the clipboard text was asked
 /// for, from the menu or the paste chord, while the mode was on; the bar put
 /// it into the query, select mode dropped it).
-pub(super) fn pending_paste_after(ev: &Event, pending: Option<TerminalId>) -> Option<TerminalId> {
+pub(super) fn pending_paste_after(
+    ev: &Event,
+    pending: Option<(TerminalId, PasteKind)>,
+) -> Option<(TerminalId, PasteKind)> {
     if matches!(ev, Event::Paste(_)) {
         None
     } else {
@@ -413,7 +417,7 @@ mod tests {
 
     #[test]
     fn a_paste_the_bar_took_is_owed_to_no_terminal() {
-        let pending = Some(t(1));
+        let pending = Some((t(1), PasteKind::Plain));
         assert_eq!(
             pending_paste_after(&Event::Paste("text".into()), pending),
             None

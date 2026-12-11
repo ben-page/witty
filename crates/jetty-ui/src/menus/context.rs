@@ -92,6 +92,7 @@ const TAB_MENU: &[Row] = &[
 const PANE_MENU: &[Row] = &[
     Id(C::Copy),
     Id(C::Paste),
+    Id(C::PasteRaw),
     Sep,
     Id(C::SplitRight),
     Id(C::SplitDown),
@@ -107,6 +108,7 @@ const PANE_MENU: &[Row] = &[
 const SCRATCH_MENU: &[Row] = &[
     Id(C::Copy),
     Id(C::Paste),
+    Id(C::PasteRaw),
     Sep,
     Id(C::PromoteScratch),
     Id(C::ToggleScratch),

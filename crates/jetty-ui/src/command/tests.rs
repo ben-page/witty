@@ -120,6 +120,7 @@ const ACTION_NAMES: &[(Action, &str)] = &[
     (Action::PrevTab, "Previous Tab"),
     (Action::Copy, "Copy"),
     (Action::Paste, "Paste"),
+    (Action::PasteRaw, "Paste Raw"),
     (Action::ScrollPageUp, "Scroll Page Up"),
     (Action::ScrollPageDown, "Scroll Page Down"),
     (Action::FontBigger, "Font Bigger"),

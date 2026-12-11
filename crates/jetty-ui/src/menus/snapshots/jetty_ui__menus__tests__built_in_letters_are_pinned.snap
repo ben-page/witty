@@ -13,6 +13,7 @@ File (f)
 Edit (e)
   c Copy [Ctrl+Shift+C]
   p Paste [Ctrl+Shift+V]
+  r Paste Raw
   s Select All [Ctrl+Shift+A]
   ---
   f Find… [Ctrl+Shift+F]
@@ -20,7 +21,7 @@ Edit (e)
   ---
   b Font Bigger [Ctrl+Plus]
   o Font Smaller [Ctrl+Minus]
-  r Font Reset [Ctrl+0]
+  n Font Reset [Ctrl+0]
   d Save Font Size as Default
 Pane (p)
   s Split Right [Alt+Shift+Right]

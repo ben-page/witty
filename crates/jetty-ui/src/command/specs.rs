@@ -223,6 +223,8 @@ commands! {
         |f| (f.has_workspace && f.has_selection).then_some(Command::Copy);
     /// Paste into the keyboard's terminal.
     Paste: "Paste", Action::Paste, |f| keys(f).map(Command::Paste);
+    /// Paste the clipboard into the keyboard's terminal with its control characters kept.
+    PasteRaw: "Paste Raw", Action::PasteRaw, |f| keys(f).map(Command::PasteRaw);
     /// Scroll the keyboard's terminal a page up.
     ScrollPageUp: "Scroll Page Up", Action::ScrollPageUp,
         |f| keys(f).map(|term| Command::ScrollPage { term, up: true });

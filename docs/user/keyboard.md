@@ -161,6 +161,7 @@ Every shortcut can be remapped with `[keys]` in `config.toml`; see below.
 | `prev_tab` | Ctrl+Shift+Tab |
 | `copy` | Ctrl+Shift+C |
 | `paste` | Ctrl+Shift+V |
+| `paste_raw` | none (it has no default) |
 | `scroll_page_up` | Shift+PageUp |
 | `scroll_page_down` | Shift+PageDown |
 | `font_bigger` | Ctrl+Plus |
@@ -192,8 +193,8 @@ Ctrl+Shift+2 and Ctrl+Shift+6 are how a US keyboard types Ctrl+@ (NUL; Emacs's s
 alternate file) in some terminals. While the second or sixth profile exists, Jetty takes the chord; Ctrl+2 and Ctrl+6
 still send those keys. To give a chord back to programs, give the profile in that place its own `shortcut`.
 
-These actions have no shortcut until you bind one: `promote_scratch`, `promote_pane`,
-`move_tab_to_new_window`, `close_window`, `quit_all`, `resize_left`, `resize_right`, `resize_up`, `resize_down`,
+These actions have no shortcut until you bind one: `paste_raw` (paste with control characters kept),
+`promote_scratch`, `promote_pane`, `move_tab_to_new_window`, `close_window`, `quit_all`, `resize_left`, `resize_right`, `resize_up`, `resize_down`,
 `close_tab`, `rename_tab`, `reopen_closed`, `new_workspace`, `rename_workspace`, `end_workspace` (ends this window's
 workspace, after asking; see [ending a workspace](workspaces.md#ending-a-workspace)), `show_shortcuts`,
 `open_user_guides`, `show_about`, `save_font_size`, `close_other_tabs`, `tab_style_wrap`, `tab_style_scroll`,
