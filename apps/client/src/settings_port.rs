@@ -3,21 +3,21 @@
 //! (standards §1.1).
 
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use jetty_config::{ConfigError, FileRead, SettingEdit, Settings, SettingsFile};
 use jetty_ui::SettingsPort;
 
-/// How long after the last menu choice the file is written.
-const SAVE_DELAY: Duration = Duration::from_millis(500);
-
 /// What the file's thread calls when there is something to read.
 type Wake = Box<dyn Fn() + Send + Sync>;
 
+/// A wake the slot hands out: cloned under the lock, called after it.
+type SharedWake = Arc<dyn Fn() + Send + Sync>;
+
 /// The window's wake, filled by [`SettingsPort::set_wake`] after the file's
 /// thread started: the thread calls whatever is in the slot.
-type WakeSlot = Arc<Mutex<Option<Wake>>>;
+type WakeSlot = Arc<Mutex<Option<SharedWake>>>;
 
 /// A [`SettingsPort`] over the settings file's thread. With no thread (it
 /// could not start, which is logged) it saves nothing and is not running, so
@@ -43,13 +43,14 @@ impl SettingsFilePort {
         let wake = WakeSlot::default();
         let slot = Arc::clone(&wake);
         let call: Wake = Box::new(move || {
-            if let Ok(wake) = slot.lock()
-                && let Some(wake) = wake.as_ref()
-            {
+            // Called with the lock released: a panicking wake cannot poison
+            // the slot, and a poisoned one is read through.
+            let wake = slot.lock().unwrap_or_else(PoisonError::into_inner).clone();
+            if let Some(wake) = wake {
                 wake();
             }
         });
-        let file = start(path, base, SAVE_DELAY, call)
+        let file = start(path, base, jetty_config::SAVE_DELAY, call)
             .inspect_err(|e| tracing::warn!(error = %e, "settings changes will not be saved"))
             .ok();
         Self { file, wake }
@@ -82,9 +83,7 @@ impl SettingsPort for SettingsFilePort {
     }
 
     fn set_wake(&self, wake: Wake) {
-        if let Ok(mut slot) = self.wake.lock() {
-            *slot = Some(wake);
-        }
+        *self.wake.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::from(wake));
     }
 
     fn is_running(&self) -> bool {
@@ -132,20 +131,21 @@ mod tests {
     }
 
     #[test]
-    fn a_wake_before_set_wake_is_dropped_not_a_panic() {
+    fn a_wake_before_set_wake_is_dropped_and_a_later_save_wakes_the_window() {
         let dir = tempfile::tempdir().expect("tempdir");
         let port = port(&dir.path().join("config.toml"));
-        assert!(port.save_now(Vec::new()));
-        let edit = SettingChange::TabStyle(TabStyle::Wrap).edit();
-        assert!(port.save_now(vec![edit]));
-        // The answers wait to be read; no wake was set to call.
-        let end = std::time::Instant::now() + Duration::from_secs(10);
-        let mut answers = 0;
-        while answers < 2 && std::time::Instant::now() < end {
-            answers += usize::from(port.try_read().is_some());
-            std::thread::yield_now();
-        }
-        assert_eq!(answers, 2);
+        // The answer comes with no wake set to call: the Save is still read.
+        assert!(port.save_now(vec![SettingChange::TabStyle(TabStyle::Wrap).edit()]));
+        port.file.as_ref().expect("a file").settle();
+        assert!(matches!(port.try_read(), Some(FileRead::Saved(_))));
+        let (woken, wakes) = mpsc::channel();
+        port.set_wake(Box::new(move || {
+            let _ = woken.send(());
+        }));
+        assert!(port.save_now(vec![SettingChange::TabStyle(TabStyle::Scroll).edit()]));
+        wakes
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the next save wakes the window");
     }
 
     #[test]

@@ -6,15 +6,10 @@ use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
 
 use jetty_config::{ConfigError, FileRead, SettingEdit, Settings, SettingsFile};
 
 use super::SettingsPort;
-
-/// The delay the adapter in `apps/client` uses between the last choice and
-/// its write.
-pub(crate) const SAVE_DELAY: Duration = Duration::from_millis(500);
 
 /// A [`SettingsPort`] over a real file's thread, without the watch (a
 /// watcher's reads of the test's own writes would arrive at times the test
@@ -25,7 +20,8 @@ impl FilePort {
     /// A port writing `path`, with `base` as the settings its reads load over.
     pub(crate) fn start(path: &Path, base: Settings, wake: Box<dyn Fn() + Send + Sync>) -> Self {
         Self(
-            SettingsFile::start_unwatched(path, base, SAVE_DELAY, wake).expect("the writer starts"),
+            SettingsFile::start_unwatched(path, base, jetty_config::SAVE_DELAY, wake)
+                .expect("the writer starts"),
         )
     }
 

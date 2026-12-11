@@ -22,7 +22,8 @@ pub mod schema;
 
 pub use error::{ConfigError, WatchError};
 pub use io::{
-    Saved, SettingsFile, Watcher, load, watch, watch_changes, write_setting, write_settings,
+    SAVE_DELAY, Saved, SettingsFile, Watcher, load, watch, watch_changes, write_setting,
+    write_settings,
 };
 pub use schema::{
     ACTIVITY_PANEL_WIDTH_MAX, ACTIVITY_PANEL_WIDTH_MIN, Action, ActivityPanelSettings, Applies,

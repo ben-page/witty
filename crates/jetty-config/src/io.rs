@@ -16,7 +16,7 @@ pub use crate::error::WatchError;
 pub use load::load;
 #[cfg(test)]
 pub(crate) use load::load_strict;
-pub use settings_file::SettingsFile;
+pub use settings_file::{SAVE_DELAY, SettingsFile};
 pub use watch::{Watcher, watch, watch_changes};
 #[cfg(test)]
 pub(crate) use write::lock_path;

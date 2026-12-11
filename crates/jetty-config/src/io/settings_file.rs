@@ -25,6 +25,10 @@ use super::write::{Saved, write_settings};
 use crate::ConfigError;
 use crate::schema::{FileRead, Loaded, SaveOutcome, SettingEdit, Settings};
 
+/// How long after the last change the window's adapter has the file written
+/// (the `save_delay` it gives [`SettingsFile::start`]).
+pub const SAVE_DELAY: Duration = Duration::from_millis(500);
+
 /// Called when a read is ready or a write failed, so the outcome reaches the
 /// screen. It runs on the file's thread: it must not block.
 type Wake = Arc<dyn Fn() + Send + Sync>;

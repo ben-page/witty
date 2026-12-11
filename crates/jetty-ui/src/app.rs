@@ -1383,7 +1383,7 @@ fn load_profile_bindings(s: &Settings) -> Vec<(Chord, usize)> {
 }
 
 /// What a window derives from the profiles: their shortcuts and tab bar
-/// rows (rebuilt when the settings reload), and `HOME` for their folders.
+/// rows (rebuilt when the settings reload), and the home folder the composition root gave, for their folders.
 struct ProfileState {
     /// The profiles' shortcuts (chord, profile index).
     bindings: Vec<(Chord, usize)>,

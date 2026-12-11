@@ -29,7 +29,15 @@ const BANNED: &[&[&str]] = &[
     &["jetty_config", "write_setting"],
     &["jetty_config", "write_settings"],
     &["jetty_config", "SettingsFile"],
+    &["jetty_config", "Saved"],
+    &["jetty_config", "Watcher"],
+    // A renamed crate root (`use std as s;`) hides every path below it.
+    &["std", RENAMED],
+    &["jetty_config", RENAMED],
 ];
+
+/// The marker `use_paths` puts after a crate root that a `use` renames.
+const RENAMED: &str = "<renamed>";
 
 /// Modules whose glob import (`use m::*`) would bring a banned name in.
 const BANNED_GLOBS: &[&[&str]] = &[&["jetty_config"], &["std", "env"]];
@@ -185,7 +193,11 @@ fn use_paths<'a>(t: &[&'a str], mut i: usize, prefix: &[&'a str]) -> (Vec<Vec<&'
                 i += 1;
             }
             Some("as") => {
-                // The rename's name: the original path stands.
+                // The rename's name: the original path stands, but a renamed
+                // crate root is found, as the new name hides what is below it.
+                if path.len() == 1 && prefix.is_empty() {
+                    path.push(RENAMED);
+                }
                 i += 2;
             }
             Some(seg)
@@ -447,6 +459,15 @@ fn the_matcher_finds_io_in_every_form() {
             &["std::fs::File"],
         ),
         ("use std::fs as files;", &["std::fs"]),
+        ("use std as s; s::fs::read(p);", &["std::<renamed>"]),
+        (
+            "use jetty_config as jc; jc::SettingsFile::start();",
+            &["jetty_config::<renamed>"],
+        ),
+        (
+            "use jetty_config::{Saved, Watcher};",
+            &["jetty_config::Saved", "jetty_config::Watcher"],
+        ),
         ("let t = std::fs::read(p);", &["std::fs::read"]),
         ("let t = ::std::fs::read(p);", &["std::fs::read"]),
         ("use std::process::Command;", &["std::process::Command"]),
