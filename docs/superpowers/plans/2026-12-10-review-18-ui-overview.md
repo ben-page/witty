@@ -28,13 +28,16 @@ a renderer prepared in the same frame (#318).
 - **One single-line field.** A pure `LineField` (text, a byte cap, chord-text suppression, one insert path for
   typed and pasted text) backs the scrollback search bar and the Overview's search box.
 - **Not changed:** the pure model (`model.rs`, `actions.rs`) apart from two imports and the shared status set; the
-  wire; `KeyMode`, `input_owner()` and `Mirror`'s shape (plan 17); the command table and Help's key rows (plan 16);
-  the IME gate (ADR-0025); what each key does, except the rows of the decisions table.
+  wire; `Mirror`'s shape (plan 17); `KeyMode` and `input_owner()` (plan 17) except as Task 15 says (menu mode ranks
+  above the Overview, and records the surface it began over: #456, #452); the command table and Help's key rows
+  (plan 16); the IME gate's truth table (ADR-0025) and the pointer's; what each key does, except the rows of the
+  decisions table.
 
 **Tech Stack:** Rust (edition 2024), egui, eframe and egui-wgpu at the versions `Cargo.lock` pins. No new dependency.
 
 **Spec:** issues #217, #218 (the Overview bullets its hand-over comment leaves to plan 18), #318, #161 (the field
-half), #184, #180, #122 (three bullets), #231 (one naming bullet, handed over by plan 17). Read each with
+half), #184, #180, #122 (three bullets), #231 (one naming bullet, handed over by plan 17), #456 and #452 (handed
+over by plan 17's ledger: ruling T7-e and the pinned list). Read each with
 `gh issue view <n> --comments`; the issue wins where this plan is silent. Roadmap:
 `docs/superpowers/plans/2026-12-09-review-00-roadmap.md`. **Binding:** `docs/engineering/standards.md` (§1.3 size,
 §1.4 the hot path, §3 testing), ADR-0006 (vocabulary), ADR-0021 (the Overview), ADR-0025 (input methods).
@@ -53,11 +56,13 @@ half), #184, #180, #122 (three bullets), #231 (one naming bullet, handed over by
 | The overlay's box is a "panel" in code (#231) | `OverlayRects::panel` and about 40 comments and test names; ADR-0006 keeps "panel" for the activity panel. | It becomes the Overview's "sheet" in identifiers, comments and test names. Nothing on screen changes. | Leave it: two things share one word. For another word, edit this row before the plan runs. |
 | #184 (the row menu keeps the window mode it had at opening) | The mode is copied into the overlay when it opens. | In. The overlay keeps no copy: each call that needs it gets `OverviewFacts` from the shell. | Leave it: cosmetic, but one more field with a second writer. |
 | #180 (PageDown moves too far in Group by Workspace) | A page is the list height divided by one row height, counted in selectable rows. | In. A page key moves the selection by at most one list height, measured top to top from the entries' tops; at least one row. Lists of equal rows page as today. | Leave it: `page` stays a row count the view must report. |
+| Who owns the keys while menu mode is on over the Overview (#456) | `input_owner()` says `Overview`; `overview_keys` gives menu mode the first look at each key anyway, outside `input_owner()` (documented there, pinned by `under_the_overview_menu_mode_takes_the_keys_first`). | `input_owner()` ranks menu mode above the Overview: a new `InputOwner::Menu(Over)` between `Dialog` and `Overview`, where `Over` says whether the Overview is under it. The Overview's key loop asks `input_owner()` for each key. The pointer covers the panes for `Dialog`, `Menu(Over::Overview)` and `Overview`; the IME gate is off for every `Menu`. Both truth tables and what each key does stay as today, pinned by tests. The order is then stated once, and "the Overview covers the panes" stays a fact about what is drawn. | Reorder alone (menu mode as `Mode` above `Overview`, ruling T7-e): the pointer reaches the panes under the Overview while menu mode is on, and the other modes' end-on-Overview check misses them in the frame the Overview opens. Leave it: #456 stays open and two places order the owners. |
+| Menu mode when the Overview opens from outside the window (#452) | Menu mode stays on under the Overview opened by the tray's Open Overview or Close All… (both reach the window as `ServerMsg::OverviewRequest`); resize mode, the search bar and select mode end (#278). | Menu mode records the surface it began over (`KeyMode::Menu(MenuOn, Over)`); `end_stale_mode` ends it when that surface changes: the Overview opened under it, or closed under it. Menu mode entered inside the Overview (Alt tap, Alt+letter) stays, as today. One end-stale check covers every route without listing them, and a menu bar never stays over a surface it was not opened on. | End it in `open_overview`: one line and no stored surface, but a second place that ends a mode by a condition, which plan 17 removed. End it whenever the Overview is open: no stored surface, but menu mode no longer works over the Overview (Alt+letter would open a menu and the next frame close it). End it only on opening: a reconnect with menu mode over the Overview keeps menu mode (as T7-b does without one), at the cost of rewriting the stored surface on close. |
 
 ## Global Constraints
 
-- Execute in its own worktree: `scripts/new-worktree.sh ui-overview`. Never commit on `main`. This session does not
-  land: the owner lands with `scripts/land.sh`.
+- Execute in its own worktree: `scripts/new-worktree.sh ui-overview`. Never commit on `main`. The executing session
+  lands itself with `scripts/land.sh` after its closing task, then removes its worktree and branch.
 - TDD: every new check is shown failing once before it is trusted. The gate is `scripts/check.sh`. Report counts
   ("Passed: N, Failed: 0"), never "tests pass".
 - Conventional Commits scoped by crate (`refactor(jetty-ui): …`, `fix(jetty-ui): …`). Stage by path. `Fixes #<n>`
@@ -104,8 +109,9 @@ half), #184, #180, #122 (three bullets), #231 (one naming bullet, handed over by
   model tidy-ups. Done here: the search box (Task 13), the stale `selected_rect` (Task 11), the key edges (Task 8).
 - **#218, the rest:** the menu bullets and the title cut (plan 16), the shared headless-frame harness (plan 17),
   the per-frame leftovers (plan 19). This plan moves the per-row string copies and does not remove them.
-- **Plan 16 (`ui-commands`):** the command table and Help's rows. **Plan 17 (`ui-app-split`):** `KeyMode`,
-  `input_owner()`, `Mirror`, the frame harness. Consumed, not changed. **Plan 19 (`perf-review`):** the preview's
+- **Plan 16 (`ui-commands`):** the command table and Help's rows. **Plan 17 (`ui-app-split`):** `Mirror` and the
+  frame harness: consumed, not changed. `KeyMode` and `input_owner()`: changed only as Task 15 says (#456, #452);
+  the other modes, the dialog's rank and `InputOwner`'s other variants stay. **Plan 19 (`perf-review`):** the preview's
   per-push cost; whether a preview may resize the real terminal. **Plan 12 (`review-docs`):** the standards text.
 - A caret that moves, a selection or word delete in `LineField`: neither box has them today.
 
@@ -118,7 +124,7 @@ half), #184, #180, #122 (three bullets), #231 (one naming bullet, handed over by
   `git grep -n 'enum KeyMode\|fn input_owner\|struct Mirror\b' -- crates/jetty-ui/src` (three hits).
 - [ ] **Read** `docs/superpowers/plans/2026-12-10-review-1[3567]-*.md` and each one's execution record or ledger
   (in the file or the landing commit: `git log --grep 'review-1[3567]' --format='%h %s' main`). Record which of
-  Tasks 1 to 14 they did, changed or made unnecessary. Look for: plan 14 or 17 moving `WindowTarget` (Task 2);
+  Tasks 1 to 15 they did, changed or made unnecessary. Look for: plan 14 or 17 moving `WindowTarget` (Task 2);
   plan 17's `Mirror` interface (`in_workspace`, `stopped_previews`, `stop_preview`, `term`: Tasks 1 and 3), its
   cut of `panes()` into input, prepare and paint (Task 1), `SearchBar`'s fields (Task 12), the one frame helper
   that replaces `overview_frame` and `window_frame`; plan 16's `WindowFacts` and its Overview row (Tasks 9, 10, 13).
@@ -135,6 +141,7 @@ half), #184, #180, #122 (three bullets), #231 (one naming bullet, handed over by
 | `Mirror`'s module and the methods plan 17 promised | `git grep -n 'struct Mirror\b\|fn in_workspace\|fn stopped_previews\|fn stop_preview' -- crates/jetty-ui/src` |
 | `WindowTarget`'s definition and users | `git grep -n 'enum WindowTarget' -- crates apps`; `git grep -l 'WindowTarget' -- crates apps tests` |
 | Where the Overview's keys enter (the `KeyMode` or `InputOwner` arm) | `git grep -n 'overview_keys\|KeyMode::\|InputOwner::Overview' -- crates/jetty-ui/src` |
+| Menu mode under the Overview (Task 15): the key loop (`app/overview.rs`), the owner order and the end-stale check (`app/modes.rs`), the pin test (`app/keys.rs`), the end-stale table test, and every reader of the owner | `git grep -n 'fn overview_keys\|fn input_owner\|fn end_stale_mode\|fn under_the_overview_menu_mode_takes_the_keys_first\|fn a_mode_ends_when_its_owner_goes\|fn the_higher_owner_wins' -- crates/jetty-ui/src`; `git grep -n 'input_owner()\|InputOwner::Mode\|KeyMode::Menu' -- crates/jetty-ui/src` |
 | `WindowFacts`' fields for "has a workspace" and the window mode | `git grep -n 'struct WindowFacts' -A45 -- crates/jetty-ui/src/command.rs` |
 | The Overview's row in the command table and its tests | `git grep -n -i 'overview' -- crates/jetty-ui/src/command.rs crates/jetty-ui/src/help.rs`; `git grep -n 'every_listed_overview_key' -- crates/jetty-ui/src` |
 | The search bar's query, chord-text flag and append | `git grep -n 'suppress_text\|fn append\|query' -- crates/jetty-ui/src/search.rs` |
@@ -154,6 +161,9 @@ half), #184, #180, #122 (three bullets), #231 (one naming bullet, handed over by
   - #161, #122: `git grep -n 'Event::Text\|Event::Paste' -- $O/keys.rs` shows a hand-written append and a dropped
     paste. #184: `git grep -n 'set_window_mode' -- crates/jetty-ui/src` shows one caller, at opening.
     #180: `git grep -n '\bpage\b' -- $O` shows the height divided by one row height.
+  - #456: `git grep -n 'menu_mode_event' -- $A/overview.rs` shows the call before the overlay's `key`, and
+    `input_owner` returns `Overview` before it looks at the mode. #452: in `a_mode_ends_when_its_owner_goes`, the row
+    "the Overview" still says menu mode does not end.
 - [ ] Run `scripts/check.sh`; record the counts. Record the counts of `cargo test -p jetty-ui overview` and
   `cargo test -p jetty-ui search` as the baseline for the pure moves.
 
@@ -479,7 +489,84 @@ half), #184, #180, #122 (three bullets), #231 (one naming bullet, handed over by
 - [ ] Sheet: rename, run `cargo test -p jetty-ui` (same counts), run the grep. Commit:
   `refactor(jetty-ui): the Overview's box is its sheet, not a panel` with `Refs #231`.
 
-### Task 15: Closing
+### Task 15: Menu mode over the Overview: one input order, and the Overview's opening ends it
+- **Issue:** #456 (`input_owner()` states the order the keys follow); #452 (menu mode ends when the Overview opens
+  by any route).
+- **Files:** Modify: `crates/jetty-ui/src/key_mode.rs`, `app/modes.rs`, `app/overview.rs` (`overview_keys`),
+  `app/keys.rs` (`handle_keys`), `app/pointer.rs`, `app/ime.rs`, `app/menu_mode.rs` (entering records the surface;
+  the module doc's "it ends when…"). Test: `app/keys.rs`'s tests, `app/modes.rs`'s tests, `app/pointer_tests.rs`,
+  `app/ime.rs`'s tests, `app/ime_tests.rs`.
+- **Requirement:**
+  - The decisions table's two last rows. `input_owner()` orders dialog, menu mode, the Overview, the other modes,
+    the input method and the terminal; its doc and `InputOwner`'s lose the "within `overview_keys`" exception.
+  - "Is the Overview open" is read for ordering in one place, `ClientApp::surface()`; `input_owner` and entering
+    menu mode use it. With `A` set, `git grep -nE 'self\.overview\.is_(some|none)\(\)|self\.dialog\.is_open\(\)' --
+    $A/keys.rs $A/pointer.rs $A/ime.rs $A/modes.rs $A/overview.rs` lists only `input_owner`'s dialog line,
+    `surface()` and `toggle_overview`'s toggle (at `e2722e68` it also lists `overview_keys`' loop guard).
+  - `handle_keys` sends the frame to `overview_keys` for `Overview` and `Menu(Over::Overview)`. `overview_keys`
+    asks `input_owner()` before each key: `Menu(Over::Overview)` gives it to menu mode; `Overview` gives it to menu
+    mode's entry chords only (an Alt tap, Alt+letter: what the window's own key pass watches for too), then to the
+    overlay; anything else ends the loop. The popup's Escape check stays where it is.
+  - The pointer's "covered" is one pure `covers_panes(owner)`; the IME gate (`ime::allowed`) is off for `Menu(_)`.
+    Neither truth table changes.
+  - `end_stale_mode`: menu mode ends when `input_owner()` is not `Menu` of the surface it began over (it also still
+    ends on focus loss and a dialog). Its doc and menu mode's module doc say so.
+- **Interfaces:** in `crate::key_mode`: `#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub(crate) enum Over {
+  Panes, Overview }` (what the window shows under the menu bar); `InputOwner::Menu(Over)` between `Dialog` and
+  `Overview` (`Mode` is then every other mode); `KeyMode::Menu(MenuOn, Over)`, with `menu()` and `menu_mut()` keeping
+  their signatures. `ClientApp::surface(&self) -> Over` in `app/modes.rs`. `fn covers_panes(owner: InputOwner) ->
+  bool` in `app/pointer.rs`, beside `ime::allowed`.
+- **Tests (#456):**
+  - Changed in one assertion each, ledger lines: `under_the_overview_menu_mode_takes_the_keys_first` (the owner is
+    `Menu(Over::Overview)`; every key assertion unchanged); `the_higher_owner_wins` (menu mode's row moves above the
+    Overview's: `Menu(Over::Panes)` alone and over the lower owners, `Menu(Over::Overview)` over the Overview; "no
+    workspace" says `Menu(Over::Panes)`). Any other `InputOwner::Mode` that Task 0 found for menu mode, the same way.
+  - New: `the_panes_are_covered_by_a_dialog_or_the_overview` (pure, every `InputOwner` value: `Dialog`,
+    `Menu(Over::Overview)` and `Overview` cover; `Menu(Over::Panes)`, `Mode`, `Ime`, `Terminal`, `Nobody` do not);
+    `allowed`'s table in `app/ime.rs` gains `Menu(Over::Panes)` and `Menu(Over::Overview)` (both off).
+  - New, in `app/pointer_tests.rs` beside `a_press_over_a_pane_reaches_no_terminal_while_the_overview_owns_input`
+    and on its fixture (`stacked_with_panel`, `all_report`): `a_press_over_a_pane_reaches_no_terminal_under_menu_mode_over_the_overview`
+    (menu mode entered after the Overview opened: no report, no focus change, no selection). Adversarial: motion
+    alone over a pane, with every terminal reporting all motion, so menu mode stays on through the pointer pass: no
+    report; the press, which also leaves menu mode (`menu_event`): the pointer pass after it still finds the panes
+    covered.
+  - `the_input_method_runs_only_when_a_terminal_owns_the_keys` gains the case "menu mode over the Overview" (IME
+    off, a commit types nothing).
+  - New: `menu_mode_over_the_overview_is_asked_per_key` (state: `keyboard_on_1()`, `open_overview`). One frame
+    holding an Alt tap, Escape, Escape: menu mode is entered, left, then the overlay closes. Adversarial: Alt+E with
+    menu mode off opens Edit and the overlay sees neither; a menu letter that opens a dialog mid-frame (Help ▸
+    About): the frame's later keys reach neither the overlay nor menu mode; with an egui popup open, Escape is
+    skipped as today.
+- **Tests (#452):** in `a_mode_ends_when_its_owner_goes`, the row "the Overview" says menu mode ends, and its
+  "pinned, not changed" comment goes. New, beside it: `opening_the_overview_by_any_route_ends_menu_mode`. State:
+  `keyboard_on_1()` with `toggle_menu_mode`; then each route, then `frame(Vec::new())`; expected: `app.mode` is
+  `Normal`, the Overview is open, and the owner is `Overview` (`Dialog` where the route raises a list). Routes and
+  adversarial cases:
+  - the tray's Open Overview: `deliver(ServerMsg::OverviewRequest(OverviewRequest::Show))`; then an Escape in the
+    next frame closes the Overview (menu mode did not take it);
+  - a server request for Close All…: `OverviewRequest::ConfirmQuitAll` the same way: menu mode is off and the list
+    owns the keys (record whether today's "a dialog" row already ended it);
+  - the Overview's command (`run(Command::OpenOverview)`, as the toolbar button and the palette run it);
+  - the Overview's own chord pressed with menu mode on: today menu mode takes every key while on; whatever it does
+    with the chord is kept and recorded, and if the Overview opens, menu mode is off after the frame;
+  - menu mode entered inside the open Overview (an Alt tap) stays across two empty frames;
+  - the Overview closed under menu mode that began over it (`forget_overview_on_reconnect`): menu mode ends at the
+    next frame; a reconnect with no Overview still keeps menu mode (T7-b's test unchanged);
+  - the pointer's covered-ness and the IME gate across each route: `covers_panes` and `ime::allowed` give what they
+    gave before the route.
+- [ ] #456: change the two assertions and write the new tests. Run `cargo test -p jetty-ui owner`; expect a compile
+  error (no `InputOwner::Menu`). Add `Over`, `surface()`, the new order, `covers_panes` and the per-key loop. Then
+  show the tests catching the naive reorder once: make `covers_panes` true for `Dialog` and `Overview` only (what
+  reordering alone gives the pointer), run `cargo test -p jetty-ui covered` and `cargo test -p jetty-ui
+  under_menu_mode_over_the_overview`, and see the table and the motion case fail; undo. Run
+  `cargo test -p jetty-ui`, run the grep. Commit: `refactor(jetty-ui): input_owner ranks menu mode above the
+  Overview` with `Fixes #456`.
+- [ ] #452: edit the row and write `opening_the_overview_by_any_route_ends_menu_mode`. Run it; expect menu mode
+  still on after the tray's request. Record the surface on entering and end on its change in `end_stale_mode`. Run
+  it, then `cargo test -p jetty-ui`. Commit: `fix(jetty-ui): opening the Overview by any route ends menu mode` with
+  `Fixes #452`.
+
+### Task 16: Closing
 - [ ] `git tag backup/ui-overview-pre-rebase`, then `git -c rerere.enabled=false rebase main`. Re-read every file
   both sides changed, above all the shell's Overview file, the session module, `search.rs` and
   `app/test_support.rs`. Rebuild. Run `scripts/check.sh` and record the counts.
@@ -491,9 +578,15 @@ half), #184, #180, #122 (three bullets), #231 (one naming bullet, handed over by
   - `OverviewState`'s field count (Task 0's awk) and `wc -l $O/*.rs`.
   - No allocation added on the paint path: read `git diff main... -- $D` for `clone()`, `to_owned()`, `format!`,
     `collect` and `Vec::new` that are not moved lines. Record the result, or a line for plan 19.
-- [ ] This branch closes #217, #318, #184 and #180. Comment, without closing, on #218 (left: the per-frame
+- [ ] This branch closes #217, #318, #184, #180, #456 and #452. Comment, without closing, on #218 (left: the per-frame
   leftovers, for plan 19, and whatever plans 16 and 17 recorded as open), #161 (left: the gate, the commit's route,
   the preedit and the caret rect; `LineField::event` is where a commit enters), #122 (the bullets done here; the
   rest open) and #231 (the Overview's "panel" is done).
-- [ ] File a follow-up issue for anything deferred during execution. Report the ledger. Do not land. After the
-  owner lands: `gh issue close <n> --comment "landed in <sha>"` for each closed issue.
+- [ ] If `2026-12-12-ui-loose-ends.md` landed first, its module-docs scan (`the_module_docs_name_every_module` in
+  `layering.rs`) skips `overview/` by a named constant while this plan runs: name every module under `overview/` in
+  its parent's module doc, delete the skip, run the scan, and close the issue that plan filed for the skip, if any.
+  If it has not landed, it removes the skip itself.
+- [ ] File a follow-up issue for anything deferred during execution. Write the ledger into this file as
+  "## Ledger of rulings" (as plan 17 did), commit it, and report it.
+- [ ] Land: `scripts/land.sh` from the worktree; record the sha it prints (`land: LANDED <sha> on main`). Then
+  `gh issue close <n> --comment "landed in <sha>"` for each closed issue, and remove the worktree and the branch.

@@ -288,6 +288,22 @@ table lists the departure.
 - **Done when.** Each item has a recorded verdict (faster, no measurable change, rejected) with the noise-floor
   run beside it.
 
+## Follow-ups after plan 17
+
+Plan 17 filed its larger follow-ups as issues; these plans take them. Each runs in its own new session and worktree,
+keeps a ledger of rulings, and lands itself with `scripts/land.sh`.
+
+| Plan file | Worktree | Issues | Runs |
+|---|---|---|---|
+| `2026-12-10-review-18-ui-overview.md` (amended) | `ui-overview` | adds #452, #456 | next; in parallel with the three below |
+| `2026-12-12-ui-loose-ends.md` | `ui-loose-ends` | #450, #451, #453, #424, #459, #460, the rest of #461 | in parallel with 18; keeps out of `overview/`, `app/overview.rs`, `search.rs` |
+| `2026-12-12-server-sync-on-close.md` | `server-sync-close` | #454, #455 | any time; `jetty-server` and `tests/e2e` |
+| `2026-12-12-latency-probe-split.md` | `probe-split` | #140 (the `target.rs` half) | any time; `tools/jetty-latency-probe` |
+| `2026-12-12-ui-structure-pass.md` | `ui-structure-pass` | #437, #457, #458 | after 18 and ui-loose-ends have landed |
+
+Where 18 and ui-loose-ends meet (`app/modes.rs`, `crate::test_events`, `layering.rs`), the second to land rebases and
+re-reads.
+
 ## Kickoff
 
 Each plan runs in its own new session, with `superpowers:subagent-driven-development`, in the worktree its row
