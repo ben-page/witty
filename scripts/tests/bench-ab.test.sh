@@ -248,6 +248,25 @@ t_headless_passes_services() {
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "on=$on_rc/$on_runs/$on_with off=$off_rc/$off_runs/$off_with unset=$unset_rc/$unset_runs/$unset_with bad=$bad_rc/$bad_runs out=$on_out"
 }
 
+# PREVIEW=1 passes --preview to every drainbench run, cat and vtebench cases alike; PREVIEW=0 or unset pass
+# nothing; any other value is refused before a run.
+t_headless_passes_preview() {
+  setup hp; inside "$R"; headless_stubs hp
+  headless hp CASES="cat scrolling" ROUNDS=2 PREVIEW=1
+  on_rc=$rc; on_runs="$(wc -l < "$ORDER")"; on_with="$(grep -c -e ' --preview ' "$ORDER")"; on_out=$OUT_TXT
+  : > "$ORDER"; headless hp CASES="cat scrolling" ROUNDS=2 PREVIEW=0
+  off_rc=$rc; off_runs="$(wc -l < "$ORDER")"; off_with="$(grep -c -e '--preview' "$ORDER")"
+  : > "$ORDER"; headless hp CASES="cat scrolling" ROUNDS=2
+  unset_rc=$rc; unset_runs="$(wc -l < "$ORDER")"; unset_with="$(grep -c -e '--preview' "$ORDER")"
+  : > "$ORDER"; headless hp CASES=cat ROUNDS=1 PREVIEW=yes
+  bad_rc=$rc; bad_runs="$(wc -l < "$ORDER")"
+  [ $on_rc -eq 0 ] && [ "$on_runs" -eq 8 ] && [ "$on_with" -eq 8 ] && grep -q 'preview=1' <<<"$on_out" \
+    && [ $off_rc -eq 0 ] && [ "$off_runs" -eq 8 ] && [ "$off_with" -eq 0 ] \
+    && [ $unset_rc -eq 0 ] && [ "$unset_runs" -eq 8 ] && [ "$unset_with" -eq 0 ] \
+    && [ $bad_rc -ne 0 ] && [ "$bad_runs" -eq 0 ] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "on=$on_rc/$on_runs/$on_with off=$off_rc/$off_runs/$off_with unset=$unset_rc/$unset_runs/$unset_with bad=$bad_rc/$bad_runs out=$on_out"
+}
+
 # Bench mode (BENCH=<package>/<target>). The stub build prints cargo's `--message-format=json` stream naming a stub
 # bench executable for target `t` (beside a library artifact and another bench, which must be ignored); with
 # NO_BENCH_BASE=1 the base build (the commit $STUB_BASE) succeeds but leaves none, and with NO_BENCH_HEAD=1 any other

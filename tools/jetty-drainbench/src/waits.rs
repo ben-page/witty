@@ -135,6 +135,13 @@ impl Waiter {
         self.until("the resize", |w| w.sizes.get(&term) == Some(&(cols, rows)))
     }
 
+    /// Waits for the first update of `term`: with `--preview`, the proof that the preview streams.
+    pub fn wait_update(&mut self, term: u64) -> Result<(), WaitError> {
+        self.until("the preview's first update", |w| {
+            w.screens.contains_key(&term)
+        })
+    }
+
     /// Waits until the screen `term` shows holds `sentinel`. The screen is whichever the updates carry: with a
     /// workload that ends in the alternate screen, the line must have been printed there.
     pub fn wait_sentinel(&mut self, term: u64, sentinel: &str) -> Result<(), WaitError> {
@@ -240,6 +247,30 @@ mod tests {
         // Nothing arrives: the timeout, typed.
         let (mut w, _tx) = waiter(vec![]);
         assert_eq!(w.wait_size(1, 2, 3), Err(WaitError::TimedOut("the resize")));
+    }
+
+    /// `--preview`: the wait ends on the first update of the previewed terminal; another terminal's update, a
+    /// workspace message or nothing at all does not end it.
+    #[test]
+    fn the_first_update_of_a_terminal_ends_the_preview_wait() {
+        let (mut w, _tx) = waiter(vec![update(3, 10, 2, &[], false)]);
+        assert_eq!(w.wait_update(3), Ok(()));
+
+        let (mut w, _tx) = waiter(vec![
+            Seen::Workspace(vec![1], 1),
+            update(2, 10, 2, &[(0, "other")], false),
+        ]);
+        assert_eq!(
+            w.wait_update(1),
+            Err(WaitError::TimedOut("the preview's first update"))
+        );
+
+        let (mut w, tx) = waiter(vec![]);
+        drop(tx);
+        assert_eq!(
+            w.wait_update(1),
+            Err(WaitError::Closed("the preview's first update"))
+        );
     }
 
     const SENTINEL: &str = "JETTY-DRAINBENCH-DONE";

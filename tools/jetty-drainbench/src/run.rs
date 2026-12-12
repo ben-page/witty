@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, bail};
 use jetty_persist::JsonSessionStore;
 use jetty_platform::{listen_at, runtime_dir_in, socket_path_in};
-use jetty_protocol::{ClientMsg, TerminalId, WireText};
+use jetty_protocol::{AttachTo, ClientMsg, TerminalId, WireText};
 use jetty_pty::PtySpawner;
 use jetty_server::{LiveSettings, ServerConfig, run};
 use jetty_server_app::{Composition, Services, compose};
@@ -106,11 +106,30 @@ pub struct Session {
     pub state: PathBuf,
     pub client: crate::client::Client,
     pub term: u64,
+    /// With `--preview`, the second client, previewing `term`; held so it streams until the run ends.
+    _previewer: Option<crate::client::Client>,
+}
+
+/// `--preview`'s client: an empty window (as an open Overview with no workspace is) that previews `term`. It
+/// returns once that client has received its first update of `term`, so the run's clock never starts before
+/// the preview streams; a preview that never streams fails the run, naming it.
+fn previewer(sock: &Path, hz: f32, term: u64) -> anyhow::Result<crate::client::Client> {
+    let mut p = crate::client::Client::connect(sock, AttachTo::Overview, hz, STEP_TIMEOUT)
+        .context("--preview: connect the previewing client")?;
+    p.send(&ClientMsg::Preview {
+        term: Some(TerminalId::from(term)),
+    })
+    .context("--preview: send Preview")?;
+    p.waits
+        .wait_update(term)
+        .with_context(|| format!("--preview: the preview of terminal {term} never streamed"))?;
+    Ok(p)
 }
 
 /// The skeleton of every run: private runtime and state folders, a listening socket, the server on its own
 /// thread running `sh -c` the command `command` builds from the state folder, a client attached to it, the
-/// terminal resized to the benchmark grid; then `body`; then `QuitAll` and the wait for the server to exit.
+/// terminal resized to the benchmark grid, with `--preview` a second client previewing it ([`previewer`]); then
+/// `body`; then `QuitAll` and the wait for the server to exit.
 ///
 /// When `body` fails its error is returned without waiting for the server.
 fn serve<T>(
@@ -134,7 +153,8 @@ fn serve<T>(
             let _ = done_tx.send(run(listener, cfg));
         })?;
 
-    let mut client = crate::client::Client::connect(&sock, args.hz, STEP_TIMEOUT)?;
+    let mut client =
+        crate::client::Client::connect(&sock, AttachTo::Default, args.hz, STEP_TIMEOUT)?;
     let term = client.waits.wait_terminal()?;
     client.send(&ClientMsg::Resize {
         term: TerminalId::from(term),
@@ -142,10 +162,16 @@ fn serve<T>(
         rows: args.rows,
     })?;
     client.waits.wait_size(term, args.cols, args.rows)?;
+    let previewer = if args.preview {
+        Some(previewer(&sock, args.hz, term)?)
+    } else {
+        None
+    };
     let mut session = Session {
         state: state.path().to_owned(),
         client,
         term,
+        _previewer: previewer,
     };
     let result = body(&mut session)?;
 

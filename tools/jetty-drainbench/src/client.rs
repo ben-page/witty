@@ -44,16 +44,22 @@ fn send_on(stream: &Stream, lock: &Mutex<()>, msg: &ClientMsg) -> io::Result<()>
 }
 
 impl Client {
-    /// Connects to `sock`, attaches to the default workspace and sets the refresh rate. Each of the returned
-    /// client's waits gives up after `timeout`.
-    pub fn connect(sock: &Path, hz: f32, timeout: Duration) -> anyhow::Result<Self> {
+    /// Connects to `sock`, attaches as `attach` says (the drained terminal's client the default workspace,
+    /// `--preview`'s client an empty window) and sets the refresh rate. Each of the returned client's waits gives
+    /// up after `timeout`.
+    pub fn connect(
+        sock: &Path,
+        attach: AttachTo,
+        hz: f32,
+        timeout: Duration,
+    ) -> anyhow::Result<Self> {
         let stream = Arc::new(connect_at(sock)?);
         let write_lock = Arc::new(Mutex::new(()));
         let mut reader =
             FrameReader::with_limit(SharedStream(Arc::clone(&stream)), MAX_HANDSHAKE_FRAME);
         let hello = ClientHello {
             client_version: "drainbench".into(),
-            attach: AttachTo::Default,
+            attach,
             launch: None,
             env: ClientEnv::default(),
         };

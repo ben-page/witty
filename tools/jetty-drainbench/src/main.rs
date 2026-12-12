@@ -21,7 +21,7 @@
 //! between the two, and only then sends the second newline.
 //!
 //! ```text
-//! jetty-drainbench [--runs N] [--grid COLSxROWS] [--hz HZ] [--scrollback N] [--thread-stats] [--services] (FILE | --cmd CMD)
+//! jetty-drainbench [--runs N] [--grid COLSxROWS] [--hz HZ] [--scrollback N] [--thread-stats] [--services] [--preview] (FILE | --cmd CMD)
 //! jetty-drainbench --idle SECS [--terminals N] [--services] [--cwd DIR] [--cmd CMD]
 //! ```
 //!
@@ -41,6 +41,12 @@
 //! The agent host never offers or writes a change to Claude Code's
 //! `settings.json`.
 //!
+//! `--preview` (drain mode only) adds a second connection that previews the drained terminal for the whole run,
+//! as an open Overview does: it attaches as an empty window and sends `Preview` for the terminal once the terminal
+//! has the benchmark grid. The clock starts only after that connection has received its first update of the
+//! terminal, and a preview that never streams fails the run. The run's first line says `preview on` or `off`;
+//! [`PREVIEW_HELP`] says what it measures.
+//!
 //! After the clock stops, a drain run waits for a sentinel line (`run::SENTINEL`), which the shell prints after the
 //! timestamps are written, to show on the terminal's screen, and fails without it. The timed window is the two
 //! timestamps and does not include the wait.
@@ -58,7 +64,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, bail};
 
-const USAGE: &str = "usage: jetty-drainbench [--runs N] [--grid COLSxROWS] [--hz HZ] [--scrollback N] [--thread-stats] [--services] (FILE | --cmd CMD)\n       jetty-drainbench --idle SECS [--terminals N] [--services] [--cwd DIR] [--cmd CMD]";
+const USAGE: &str = "usage: jetty-drainbench [--runs N] [--grid COLSxROWS] [--hz HZ] [--scrollback N] [--thread-stats] [--services] [--preview] (FILE | --cmd CMD)\n       jetty-drainbench --idle SECS [--terminals N] [--services] [--cwd DIR] [--cmd CMD]";
 /// What `--services` measures and what it cannot; printed by `--help`.
 const SERVICES_HELP: &str = "\
 --services runs the server with the services jetty-server composes, built by the same code: the git
@@ -70,6 +76,13 @@ integration scripts: the workload runs under `sh -c`, and only bash, zsh and fis
 arguments but -l, --login or -i get a script, so no prompt or command marks (OSC 133) are emitted and
 command tracking stays idle. Claude Code's config folder (CLAUDE_CONFIG_DIR, else ~/.claude) is read, never
 written: the bench gives the agent host no hook command, so no settings.json change is offered or made.";
+/// What `--preview` measures; printed by `--help`.
+const PREVIEW_HELP: &str = "\
+--preview (drain mode) adds a second client that previews the drained terminal for the whole run, as an
+open Overview does: an empty window that sends Preview for that terminal. It measures what a preview adds
+to the output path: the server pushes the terminal to both clients, and the previewing one is not the
+damage consumer. The clock starts once the preview has streamed its first update; a preview that never
+streams fails the run.";
 
 /// What the terminal's shell runs between the two timestamps.
 #[derive(Debug, PartialEq, Eq)]
@@ -122,6 +135,8 @@ struct Args {
     thread_stats: bool,
     /// Compose the server's services as `jetty-server` does.
     services: bool,
+    /// Drain mode: a second connection previews the drained terminal for the whole run.
+    preview: bool,
     mode: Mode,
 }
 
@@ -142,6 +157,7 @@ fn parse_args_from(mut it: impl Iterator<Item = String>) -> anyhow::Result<Args>
         scrollback: 10_000,
         thread_stats: false,
         services: false,
+        preview: false,
         mode: Mode::Drain(Workload::Cmd(String::new())),
     };
     let mut file = None;
@@ -163,6 +179,7 @@ fn parse_args_from(mut it: impl Iterator<Item = String>) -> anyhow::Result<Args>
             "--idle" => idle_secs = Some(value()?.parse().context("--idle")?),
             "--terminals" => terminals = Some(value()?.parse().context("--terminals")?),
             "--services" => args.services = true,
+            "--preview" => args.preview = true,
             "--cwd" => cwd = Some(PathBuf::from(value()?)),
             "--grid" => {
                 let v = value()?;
@@ -171,7 +188,7 @@ fn parse_args_from(mut it: impl Iterator<Item = String>) -> anyhow::Result<Args>
                 args.rows = r.parse().context("--grid ROWS")?;
             }
             "-h" | "--help" => {
-                println!("{USAGE}\n\n{SERVICES_HELP}");
+                println!("{USAGE}\n\n{SERVICES_HELP}\n\n{PREVIEW_HELP}");
                 std::process::exit(0);
             }
             _ if file.is_none() && !a.starts_with('-') => file = Some(PathBuf::from(a)),
@@ -181,6 +198,9 @@ fn parse_args_from(mut it: impl Iterator<Item = String>) -> anyhow::Result<Args>
     args.mode = if let Some(secs) = idle_secs {
         if file.is_some() {
             bail!("--idle and FILE are exclusive\n{USAGE}");
+        }
+        if args.preview {
+            bail!("--preview goes with a drain, not --idle\n{USAGE}");
         }
         let terminals = terminals.unwrap_or(1);
         if secs == 0 || terminals == 0 {
@@ -300,12 +320,13 @@ fn main() -> anyhow::Result<()> {
         Mode::Drain(workload) => workload,
     };
     println!(
-        "jetty-drainbench: {} at {}x{}, {} runs, services {}, pid {}",
+        "jetty-drainbench: {} at {}x{}, {} runs, services {}, preview {}, pid {}",
         workload.describe(),
         args.cols,
         args.rows,
         args.runs,
         run::on_off(args.services),
+        run::on_off(args.preview),
         std::process::id()
     );
     let mut drains = Vec::with_capacity(args.runs);
@@ -423,6 +444,23 @@ mod tests {
             let err = args(argv).unwrap_err().to_string();
             assert!(err.contains("go with --idle"), "{argv:?}: {err}");
         }
+    }
+
+    /// #250, #131: drain mode can run with a second connection previewing the drained terminal; without
+    /// `--preview` there is none. A preview is a drain's: `--idle` refuses it.
+    #[test]
+    fn drain_accepts_preview() {
+        let a = args(&["--preview", "f"]).unwrap();
+        assert!(a.preview);
+        assert_eq!(a.mode, Mode::Drain(Workload::Cat(PathBuf::from("f"))));
+        let a = args(&["--cmd", "true", "--preview", "--services"]).unwrap();
+        assert!(a.preview);
+        assert!(a.services);
+        assert_eq!(a.mode, Mode::Drain(Workload::Cmd("true".into())));
+        assert!(!args(&["f"]).unwrap().preview);
+        assert!(!args(&["--services", "--cmd", "true"]).unwrap().preview);
+        let err = args(&["--idle", "5", "--preview"]).unwrap_err().to_string();
+        assert!(err.contains("--preview goes with a drain"), "{err}");
     }
 
     #[test]
