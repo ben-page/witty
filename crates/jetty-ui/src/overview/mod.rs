@@ -31,10 +31,12 @@ mod tests;
 pub use actions::{Outcome, RowAction, outcome, quit_all_text, row_actions};
 #[cfg(test)]
 pub(crate) use card::CARD_GAP;
-pub use model::ListOptions;
+#[cfg(test)]
+pub(crate) use model::GroupBy;
+pub(crate) use model::ListOptions;
 pub(crate) use model::terminal_title;
 #[cfg(test)]
-pub use model::{Collapsed, GroupBy, Keep, Place, Row, StateFilter, rows, select_next};
+pub use model::{Collapsed, Keep, Place, Row, StateFilter, rows, select_next};
 #[cfg(test)]
 pub use overlay::Focus;
 #[cfg(test)]

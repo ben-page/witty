@@ -39,7 +39,7 @@ impl StateFilter {
 
 /// How the list groups its terminals.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum GroupBy {
+pub(crate) enum GroupBy {
     /// Under a heading per status, quiet terminals folded under Quiet.
     #[default]
     Status,
@@ -67,7 +67,7 @@ impl From<GroupBy> for OverviewGrouping {
 
 /// How the list is cut: its grouping, status filter and search query.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ListOptions {
+pub(crate) struct ListOptions {
     /// How the terminals are grouped.
     pub group: GroupBy,
     /// Which statuses the workspace grouping shows (the status grouping

@@ -117,16 +117,24 @@ mod window_title;
 mod workspaces;
 
 pub use app::{
-    AppOptions, ClientApp, EditorVars, OpenWindow, Screenshot, WindowLaunch, WindowTarget,
-    first_launch, native_options,
+    AppError, AppOptions, ClientApp, EditorVars, OpenWindow, Screenshot, WindowLaunch,
+    WindowTarget, first_launch, native_options,
+};
+pub use cell::Cell;
+pub use command::{
+    Command, CommandId, CommandKind, CommandSpec, LaunchCommand, Offer, PanelItem, SwitcherEntry,
+    WindowFacts, WorkspaceChoice, WorkspaceCommand,
 };
 pub use conn::{
-    ConnState, Connect, ConnectRequest, Connection, Incoming, connect_or_start_server, over_socket,
+    ConnState, Connect, ConnectRequest, Connection, Incoming, StopError, UiError,
+    connect_or_start_server, over_socket,
 };
 pub use device_loss::WindowFailure;
-pub use gpu::GpuPower;
+pub use gpu::{GpuPower, PowerSource};
 pub use handoff::{Handoff, PreConnected, hand_off, handoff_request};
+pub use ime::PreeditCell;
+pub use palette::{PaletteEntry, PaletteRow, PaletteSource, PaletteTarget};
 pub use profiles::ProfileSource;
-pub use selection::Selection;
+pub use selection::{SelKind, Selection};
 pub use settings_port::SettingsPort;
 pub use workspaces::WorkspaceSource;
