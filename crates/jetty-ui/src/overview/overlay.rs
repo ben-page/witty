@@ -3,15 +3,16 @@
 //! the window must do ([`Effect`]s and an [`OverviewDialog`]).
 //!
 //! Logic only, tested without a window: the window feeds it views, events
-//! and screen updates, draws it (`draw`) and carries out its effects. Rows
-//! are rebuilt when the view, the list options, the folds or the window's
-//! inputs (Recently closed, its workspace) change, never per frame.
+//! and screen updates, draws it (`draw`), applies what the pointer did
+//! (`apply`, after the draw) and carries out its effects. Rows are rebuilt
+//! when the view, the list options, the folds or the window's inputs
+//! (Recently closed, its workspace) change, never per frame.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use egui::Pos2;
-use jetty_config::{Action, Chord, WindowMode};
+use jetty_config::{Action, Chord, RowLayout, WindowMode};
 use jetty_core::OverviewLayout;
 use jetty_protocol::{
     AttachTo, ClientMsg, OverviewRequest, OverviewView, SessionId, SessionView, StatusView,
@@ -226,7 +227,7 @@ pub(crate) struct OverviewState {
     /// The user's home folder (rows show `~` for it).
     home: Option<String>,
     /// Which rows take two lines (status-view terminals, workspace
-    /// headers), set when drawn.
+    /// headers), set before each draw.
     pub(super) lines: list::Lines,
     /// Each row's top in the list, then the list's height: rebuilt with
     /// the rows and when the line mode changes.
@@ -269,9 +270,9 @@ pub(crate) struct OverviewState {
     /// The previewed terminal was typed or pasted into: it is seen at once.
     pub(super) typed: Option<TerminalId>,
     pub(super) effects: Vec<Effect>,
-    /// Rows a page key moves (the list's visible rows, set when drawn).
+    /// Rows a page key moves (the list's visible rows, set after each draw).
     pub(super) page: usize,
-    /// The selection moved: the list scrolls it into view when drawn.
+    /// The selection moved: the list scrolls it into view when next drawn.
     pub(super) scroll_to_selected: bool,
     /// Where the selected row was drawn (the row menu opens beside it).
     pub(super) selected_rect: Option<egui::Rect>,
@@ -779,10 +780,11 @@ impl OverviewState {
         }
     }
 
-    /// Which rows take two lines, as the list's width and the
-    /// `[overview] rows` setting say (see `list::lines`): the row tops
-    /// follow when it changes.
-    pub(super) fn set_lines(&mut self, lines: list::Lines) {
+    /// Which rows take two lines, as the `[overview] rows` setting `layout`
+    /// and the list's width `list_w` say (see `list::lines`): the row tops
+    /// follow when it changes. Set before each draw.
+    pub(crate) fn set_lines(&mut self, layout: RowLayout, list_w: f32) {
+        let lines = list::lines(layout, list_w);
         if lines != self.lines {
             self.lines = lines;
             list::row_tops(&self.texts, lines, &mut self.tops);

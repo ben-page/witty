@@ -13,6 +13,7 @@ use jetty_protocol::{
 use jetty_render::GridView;
 
 use super::dialogs::OverviewDialog;
+use super::feedback::{Backdrop, Feedback, MenuFeedback};
 use super::overlay::{Effect, Focus, OverviewState, SEEN_DWELL, ToolbarItem};
 use super::preview::PreviewGrid;
 use super::tests::{tab, term, view, ws};
@@ -1595,4 +1596,53 @@ fn every_listed_overview_key_does_something() {
             assert_ne!(overlay_state(&mut s), before, "{text} does nothing");
         }
     }
+}
+
+/// What the pointer did, as the drawing reports it: a click outside the
+/// sheet, which the backdrop and (if open) the row menu both see.
+fn click_outside() -> Feedback {
+    Feedback {
+        backdrop: Some(Backdrop::Outside),
+        menu: MenuFeedback {
+            picked: None,
+            clicked_elsewhere: true,
+        },
+        ..Feedback::default()
+    }
+}
+
+#[test]
+fn feedback_is_applied_in_draw_order() {
+    // The backdrop is drawn before the row menu: it sees the menu open and
+    // leaves the Overview open; the menu then closes on the click elsewhere.
+    let mut s = open();
+    press(&mut s, &key(Key::Enter, Modifiers::CTRL));
+    assert!(s.menu_actions().is_some(), "the row menu opens");
+    assert!(s.apply(click_outside(), true));
+    assert!(s.menu_actions().is_none(), "the row menu stays open");
+    assert_eq!(s.take_effects(), vec![], "the click closed the Overview");
+
+    // With a popup open (the Show menu, drawn later) it does nothing.
+    let mut s = open();
+    let popup = Feedback {
+        popup_open: true,
+        ..click_outside()
+    };
+    assert!(!s.apply(popup, true));
+    assert_eq!(s.take_effects(), vec![]);
+
+    // With neither, it closes the Overview.
+    assert!(s.apply(click_outside(), true));
+    assert_eq!(s.take_effects(), vec![Effect::Close]);
+}
+
+#[test]
+fn an_empty_feedback_changes_nothing() {
+    let mut s = open();
+    let rebuilds = s.rebuilds();
+    assert!(!s.apply(Feedback::default(), true), "a change");
+    assert!(!s.refresh(&[], mine()), "a rebuild");
+    assert_eq!(s.rebuilds(), rebuilds);
+    assert_eq!(s.take_effects(), vec![]);
+    assert!(s.menu_actions().is_none());
 }

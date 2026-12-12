@@ -1023,3 +1023,68 @@ fn nothing_previewed_paints_and_prepares_nothing() {
     app.overview.as_mut().expect("open").preview = None;
     assert_eq!(painted_and_prepared(&mut app), (false, None));
 }
+
+/// What the window itself asked egui to repaint for a primary click at
+/// `pos` (the press in one frame, the release in the next), by call site;
+/// egui's own requests, for the input, are left out. The window is
+/// unfocused, so the preview's dwell asks for none.
+fn repaints_for_click(app: &mut ClientApp, pos: Pos2) -> Vec<egui::RepaintCause> {
+    let crate_dir = file!().split("/src/").next().expect("a path");
+    let button = |pressed| crate::test_events::primary(pos, pressed);
+    let mut asked = Vec::new();
+    for (n, events) in [
+        vec![Event::PointerMoved(pos), button(true)],
+        vec![button(false)],
+        vec![],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        app.frame(FrameIn::new(events).after(0.1).focused(false));
+        // egui hands out a pass's causes once the next has begun.
+        if n > 0 {
+            asked.extend(app.ctx.repaint_causes());
+        }
+    }
+    asked.retain(|c| c.file.starts_with(crate_dir));
+    asked
+}
+
+#[test]
+fn a_click_in_the_toolbar_asks_for_a_repaint() {
+    // A click in the search box moves the keyboard there, and nothing else:
+    // without a repaint it would show only on the next input.
+    let mut app = with_overview();
+    let bar = layout().toolbar;
+    let asked = repaints_for_click(&mut app, pos2(bar.left() + 40.0, bar.center().y));
+    assert!(!asked.is_empty(), "no repaint asked for");
+    app.frame(FrameIn::new(vec![Event::Text("q".into())]).after(0.1));
+    let ov = app.overview.as_ref().expect("open");
+    assert_eq!(ov.list_options().query, "q", "the click missed the box");
+
+    // A click on blank sheet space changes nothing and asks for nothing.
+    let mut app = with_overview();
+    let panel = layout().panel;
+    let blank = pos2(panel.left() + 6.0, panel.center().y);
+    let asked = repaints_for_click(&mut app, blank);
+    assert!(asked.is_empty(), "{asked:?}");
+
+    // A click on Quiet's heading folds it, and asks for one.
+    let mut app = with_overview();
+    let ov = app.overview.as_ref().expect("open");
+    let folded = ov.layout().quiet_folded;
+    let quiet = ov
+        .rows()
+        .iter()
+        .position(|r| matches!(r, Row::QuietHeader { .. }))
+        .unwrap_or_else(|| panic!("{:?}", ov.rows()));
+    let p = row_center(&app, quiet);
+    let asked = repaints_for_click(&mut app, p);
+    assert!(!asked.is_empty(), "no repaint asked for");
+    let ov = app.overview.as_ref().expect("open");
+    assert_ne!(
+        ov.layout().quiet_folded,
+        folded,
+        "the click missed the fold"
+    );
+}

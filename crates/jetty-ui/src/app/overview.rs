@@ -316,7 +316,8 @@ impl ClientApp {
         self.overview.as_mut()?.sync_shown(own, fit)
     }
 
-    /// Draws the overlay and carries out what the pointer asked for.
+    /// Draws the overlay, then applies what the pointer did, repainting so
+    /// a change shows without further input, and carries out its effects.
     pub(super) fn draw_overview(&mut self, rects: &OverlayRects, grid: Rect) {
         let has_workspace = self.has_workspace();
         let bg =
@@ -328,17 +329,14 @@ impl ClientApp {
         let look = Look {
             chrome: self.chrome,
             bg,
-            rows: self.settings.get().overview.rows,
         };
+        let rows = self.settings.get().overview.rows;
         let Some(ov) = &mut self.overview else { return };
-        frame::draw(
-            &self.ctx,
-            ov,
-            rects,
-            has_screen.then_some(grid),
-            &look,
-            has_workspace,
-        );
+        ov.set_lines(rows, rects.list.width());
+        let f = frame::draw(&self.ctx, ov, rects, has_screen.then_some(grid), &look);
+        if ov.apply(f, has_workspace) {
+            self.ctx.request_repaint();
+        }
         self.overview_effects();
         // Rebuild now what a click changed, repainting so it shows.
         self.refresh_overview();

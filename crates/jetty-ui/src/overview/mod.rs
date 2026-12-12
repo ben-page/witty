@@ -10,12 +10,14 @@
 //! a row offers and [`outcome`] what choosing an action does. The overlay's
 //! state (`overlay`, `keys`) is logic tested without a window; `frame`,
 //! `list` (with `card`, the workspace grouping's cards) and `preview` draw
-//! it, and the window carries out its effects and shows its dialogs
+//! it and return what the pointer did (`feedback`), which the state applies
+//! after the draw; the window carries out its effects and shows its dialogs
 //! (`dialogs`).
 
 mod actions;
 mod card;
 pub(crate) mod dialogs;
+mod feedback;
 pub(crate) mod frame;
 mod keys;
 mod list;

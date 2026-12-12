@@ -16,10 +16,10 @@ use jetty_protocol::{AttentionView, OverviewView, StatusView};
 use super::actions::RowAction;
 use super::card::{self, RowLook};
 pub(super) use super::card::{CARD_GAP, CARD_PAD, CardPart};
+use super::feedback::{ListFeedback, MenuFeedback, ToolbarFeedback};
 use super::model::{GroupBy, Place, Row, StateFilter};
-use super::overlay::{Effect, Focus, OverviewState, SHOW_FILTERS, ToolbarItem, key_of};
+use super::overlay::{Focus, OverviewState, SHOW_FILTERS, ToolbarItem};
 use crate::chrome::ChromeColors;
-use crate::input_router::ClickCounter;
 use crate::status::{Marker, marker};
 
 /// A row's height, in points: every row but a status-view terminal's or a
@@ -391,22 +391,16 @@ fn focus_outline(ui: &Ui, r: Rect, radius: u8) {
     );
 }
 
-/// What the pointer did in the toolbar this frame.
-#[derive(Clone, Copy, Default)]
-struct ToolbarClicks {
-    search: bool,
-    group: Option<GroupBy>,
-    filter: Option<StateFilter>,
-    show: bool,
-    close: bool,
-}
-
 /// The toolbar in `rect`: the search box, Group by, Show (the workspace
 /// view only) and a Close button at the right (the mouse's way out of a
-/// window that shows only the Overview). A click on an item moves the
-/// keyboard there.
-pub(super) fn toolbar(ui: &mut Ui, rect: Rect, s: &mut OverviewState, c: &ChromeColors) {
-    let mut clicks = ToolbarClicks::default();
+/// window that shows only the Overview). Returns what the pointer did.
+pub(super) fn toolbar(
+    ui: &mut Ui,
+    rect: Rect,
+    s: &OverviewState,
+    c: &ChromeColors,
+) -> ToolbarFeedback {
+    let mut clicks = ToolbarFeedback::default();
     let focus = (s.focus == Focus::Toolbar).then_some(s.toolbar);
     let builder = UiBuilder::new()
         .max_rect(rect)
@@ -444,25 +438,7 @@ pub(super) fn toolbar(ui: &mut Ui, rect: Rect, s: &mut OverviewState, c: &Chrome
             }
         });
     });
-    if clicks.search {
-        s.focus = Focus::Toolbar;
-        s.toolbar = ToolbarItem::Search;
-    }
-    if let Some(g) = clicks.group {
-        s.set_group(g);
-        s.focus = Focus::Toolbar;
-        s.toolbar = ToolbarItem::GroupBy;
-    }
-    if clicks.show {
-        s.focus = Focus::Toolbar;
-        s.toolbar = ToolbarItem::Show;
-    }
-    if let Some(f) = clicks.filter {
-        s.set_filter(f);
-    }
-    if clicks.close {
-        s.effects.push(Effect::Close);
-    }
+    clicks
 }
 
 /// The painted search box, `width` wide: a magnifier, the query (or the
@@ -519,7 +495,7 @@ fn show_menu(
     s: &OverviewState,
     focused: bool,
     c: &ChromeColors,
-    clicks: &mut ToolbarClicks,
+    clicks: &mut ToolbarFeedback,
 ) {
     let styles = crate::chrome::menu_styles(ui.ctx(), c);
     let (resp, _) = egui::containers::menu::MenuButton::new(s.show_label.as_str())
@@ -569,10 +545,10 @@ fn show_menu(
 
 /// The footer in `rect`: Clear all at the left when some terminal is
 /// Done, Failed or New output. The row is there either way, so the list
-/// never moves when it comes or goes.
-pub(super) fn footer(ui: &mut Ui, rect: Rect, s: &mut OverviewState) {
+/// never moves when it comes or goes. Returns whether it was clicked.
+pub(super) fn footer(ui: &mut Ui, rect: Rect, s: &OverviewState) -> bool {
     if !s.clearable() {
-        return;
+        return false;
     }
     let mut clear = false;
     let builder = UiBuilder::new()
@@ -584,55 +560,25 @@ pub(super) fn footer(ui: &mut Ui, rect: Rect, s: &mut OverviewState) {
             .on_hover_text("Mark every Done, Failed and New output terminal seen")
             .clicked();
     });
-    if clear {
-        s.clear_all();
-    }
+    clear
 }
 
-/// What the pointer did to the rows this frame.
-#[derive(Clone, Copy, Default)]
-struct RowClicks {
-    /// The row a primary press landed on, and when (seconds).
-    press: Option<(usize, f64)>,
-    select: Option<usize>,
-    /// The row a primary click (press and release) ended on.
-    clicked: Option<usize>,
-    menu_at: Option<Pos2>,
-    fold: Option<usize>,
-}
-
-/// The rows in `rect`, scrolled to keep the selection in view. A click
-/// selects, a double click opens, a right click opens the row menu, and a
-/// click on a section's triangle (or Recently closed, or Quiet) folds it.
-/// A double click is counted as in a terminal pane (`ClickCounter`): two
-/// presses on one row within `MULTI_CLICK_SECS`, whatever came before. The
-/// rows keep their order till a press could no longer count (see
-/// `OverviewState::hold_rows`), so a click that drops a pin above a row
-/// does not move the row from under the second press.
-pub(super) fn rows(
-    ui: &mut Ui,
-    rect: Rect,
-    s: &mut OverviewState,
-    has_workspace: bool,
-    c: &ChromeColors,
-) {
-    let mut clicks = RowClicks::default();
+/// The rows in `rect`, scrolled to keep the selection in view when asked
+/// to. Returns what the pointer did to them (a click selects, a double
+/// click opens, a right click opens the row menu, and a click on a
+/// section's triangle, or Recently closed, or Quiet, folds it: see
+/// `OverviewState::apply`) and the list's metrics.
+pub(super) fn rows(ui: &mut Ui, rect: Rect, s: &OverviewState, c: &ChromeColors) -> ListFeedback {
+    let mut clicks = ListFeedback {
+        viewport_height: rect.height(),
+        ..ListFeedback::default()
+    };
     let total = s.rows().len().min(s.tops.len().saturating_sub(1));
     let height = s.tops.get(total).copied().unwrap_or(0.0);
-    let unit = if s.lines.status && s.list.group == GroupBy::Status {
-        ROW2_H
-    } else {
-        ROW_H
-    };
-    // Truncation is intended: a count of whole rows.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    {
-        s.page = (rect.height() / unit).floor().max(1.0) as usize;
-    }
     let mut area = egui::ScrollArea::vertical()
         .id_salt("jetty-overview-rows")
         .auto_shrink([false, false]);
-    if std::mem::take(&mut s.scroll_to_selected)
+    if s.scroll_to_selected
         && let Some(i) = s.selected
         && let (Some(&top), Some(&bottom)) = (s.tops.get(i), s.tops.get(i + 1))
     {
@@ -669,24 +615,24 @@ pub(super) fn rows(
                     paint_row(ui, r, s, i, list_focus, resp.hovered(), c);
                     row_clicks(s, i, r, &resp, &mut clicks);
                     if s.selected == Some(i) {
-                        s.selected_rect = Some(r);
+                        clicks.selected_rect = Some(r);
                     }
                 }
             });
         })
     });
-    s.list_offset = out.inner.state.clamped_offset().y;
-    // A press anywhere but on a row ends a row's count, as a press
-    // elsewhere in a pane does.
-    if clicks.press.is_none() && ui.input(|i| i.pointer.primary_pressed()) {
-        s.row_press = None;
-        s.row_presses = ClickCounter::default();
-        s.release_rows();
-    }
-    apply_clicks(s, clicks, has_workspace);
+    clicks.offset = out.inner.state.clamped_offset().y;
+    clicks.pressed_elsewhere = clicks.press.is_none() && ui.input(|i| i.pointer.primary_pressed());
+    clicks
 }
 
-fn row_clicks(s: &OverviewState, i: usize, r: Rect, resp: &egui::Response, clicks: &mut RowClicks) {
+fn row_clicks(
+    s: &OverviewState,
+    i: usize,
+    r: Rect,
+    resp: &egui::Response,
+    clicks: &mut ListFeedback,
+) {
     // A press on this row this frame (with its release, for a click within
     // one frame).
     let (pressed, now) = resp
@@ -714,48 +660,6 @@ fn row_clicks(s: &OverviewState, i: usize, r: Rect, resp: &egui::Response, click
     if resp.secondary_clicked() {
         clicks.select = Some(i);
         clicks.menu_at = resp.interact_pointer_pos().or(Some(r.left_bottom()));
-    }
-}
-
-fn apply_clicks(s: &mut OverviewState, clicks: RowClicks, has_workspace: bool) {
-    if let Some((i, now)) = clicks.press {
-        s.row_press = key_of(&s.rows()[i]).map(|k| (k, s.row_presses.press(now, k)));
-        // A row that does nothing (a heading, a notice) ends a row's count,
-        // as a press off the rows does.
-        if s.row_press.is_none() {
-            s.row_presses = ClickCounter::default();
-            s.release_rows();
-        } else {
-            s.hold_rows(now);
-        }
-    }
-    // The click ends the second press of a double click on its row.
-    let open = clicks
-        .clicked
-        .is_some_and(|i| key_of(&s.rows()[i]).is_some_and(|k| s.row_press == Some((k, 2))));
-    if let Some(i) = clicks.fold {
-        match &s.rows()[i] {
-            Row::Workspace { id, .. } => {
-                let id = *id;
-                s.toggle_workspace(id);
-            }
-            Row::ClosedHeader { .. } => s.toggle_closed(),
-            Row::QuietHeader { .. } => s.toggle_quiet(),
-            _ => {}
-        }
-        // A fold shows at once.
-        s.release_rows();
-        s.focus = Focus::List;
-        return;
-    }
-    if let Some(i) = clicks.select {
-        s.focus = Focus::List;
-        s.select(i);
-    }
-    if clicks.menu_at.is_some() {
-        s.open_menu(clicks.menu_at);
-    } else if open && let Some(a) = s.primary_action() {
-        s.choose(a, has_workspace);
     }
 }
 
@@ -1079,14 +983,15 @@ fn fold_triangle(painter: &Painter, c: Pos2, collapsed: bool, color: Color32) {
     painter.add(Shape::convex_polygon(points, color, Stroke::NONE));
 }
 
-/// The row menu, if open: beside the selected row (or where it was
-/// right-clicked); a click on an entry runs it, a click elsewhere closes it.
-pub(super) fn menu(ctx: &egui::Context, s: &mut OverviewState, has_workspace: bool) {
-    let Some(m) = &mut s.menu else { return };
-    let fresh = std::mem::take(&mut m.fresh);
-    let m = &*m;
+/// The row menu, if open: beside the selected row, drawn at `selected`
+/// (or where it was right-clicked). Returns what the pointer did: a click
+/// on an entry, or one elsewhere after its first frame.
+pub(super) fn menu(ctx: &egui::Context, s: &OverviewState, selected: Option<Rect>) -> MenuFeedback {
+    let Some(m) = &s.menu else {
+        return MenuFeedback::default();
+    };
     let at =
-        m.at.or_else(|| s.selected_rect.map(|r| r.left_bottom() + vec2(INDENT, 0.0)))
+        m.at.or_else(|| selected.map(|r| r.left_bottom() + vec2(INDENT, 0.0)))
             .unwrap_or_else(|| ctx.content_rect().center());
     let mut picked = None;
     let resp = egui::Area::new(Id::unique("jetty-overview-row-menu"))
@@ -1105,10 +1010,9 @@ pub(super) fn menu(ctx: &egui::Context, s: &mut OverviewState, has_workspace: bo
                 }
             });
         });
-    if let Some(i) = picked {
-        s.run_menu_entry(i, has_workspace);
-    } else if !fresh && resp.response.clicked_elsewhere() {
-        s.menu = None;
+    MenuFeedback {
+        picked,
+        clicked_elsewhere: !m.fresh && resp.response.clicked_elsewhere(),
     }
 }
 

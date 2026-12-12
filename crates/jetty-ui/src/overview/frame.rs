@@ -7,10 +7,10 @@
 //! right. Space and fill separate the parts, never lines.
 
 use egui::{Color32, CornerRadius, Id, Order, Rect, Sense, Shadow, pos2};
-use jetty_config::RowLayout;
 
+use super::feedback::{Backdrop, Feedback};
 use super::list;
-use super::overlay::{Effect, Focus, OverviewState};
+use super::overlay::{Focus, OverviewState};
 use super::preview;
 use crate::chrome::ChromeColors;
 
@@ -51,7 +51,8 @@ pub(crate) struct OverlayRects {
     pub(crate) scrim: Option<Rect>,
     /// The panel.
     pub(crate) panel: Rect,
-    toolbar: Rect,
+    /// The toolbar across the top of the panel.
+    pub(crate) toolbar: Rect,
     /// The rows.
     pub(crate) list: Rect,
     /// The row under the list where Clear all goes.
@@ -119,29 +120,27 @@ pub(crate) fn layout(window: Rect, pane_area: Rect, has_workspace: bool) -> Over
     }
 }
 
-/// How the overlay looks: the window's colours and the rows setting.
+/// How the overlay looks: the window's colours.
 pub(crate) struct Look {
     /// The chrome's colours (the panel's fill, text).
     pub(crate) chrome: ChromeColors,
     /// The terminal background the preview's grid sits on.
     pub(crate) bg: Color32,
-    /// `[overview] rows`.
-    pub(crate) rows: RowLayout,
 }
 
-/// Draws the overlay: the scrim (taking every click: one outside the panel
-/// closes the Overview, unless it dismisses an open menu), the panel, the toolbar, the rows, the footer, the
-/// preview (its grid in `grid`, prepared by the window) and the row menu.
-/// Clicking a part moves the keyboard there.
+/// Draws the overlay: the scrim (taking every click the parts do not), the
+/// panel, the toolbar, the rows, the footer, the preview (its grid in
+/// `grid`, prepared by the window) and the row menu, which opens beside the
+/// selected row where this frame drew it. Writes nothing: returns what the
+/// pointer did, for `OverviewState::apply` after the frame.
 pub(crate) fn draw(
     ctx: &egui::Context,
-    s: &mut OverviewState,
+    s: &OverviewState,
     r: &OverlayRects,
     grid: Option<Rect>,
     look: &Look,
-    has_workspace: bool,
-) {
-    s.set_lines(list::lines(look.rows, r.list.width()));
+) -> Feedback {
+    let mut f = Feedback::default();
     let whole = r.scrim.unwrap_or(r.panel);
     egui::Area::new(Id::unique("jetty-overview"))
         .order(Order::Middle)
@@ -161,23 +160,20 @@ pub(crate) fn draw(
             // clicks and this takes every other one (nothing reaches the
             // window below). A click that dismisses the row menu or a popup
             // (the Show menu, drawn later this frame) does only that.
-            let menu_open = s.menu.is_some() || egui::Popup::is_any_open(ctx);
+            f.popup_open = egui::Popup::is_any_open(ctx);
             let back = ui.allocate_rect(whole, Sense::click());
             if back.clicked()
                 && let Some(p) = back.interact_pointer_pos()
             {
                 if !r.panel.contains(p) {
-                    if !menu_open {
-                        s.effects.push(Effect::Close);
-                    }
+                    f.backdrop = Some(Backdrop::Outside);
                 } else if r.title.union(r.preview).contains(p) {
-                    s.focus = Focus::Preview;
-                    s.menu = None;
+                    f.backdrop = Some(Backdrop::Preview);
                 }
             }
-            list::toolbar(ui, r.toolbar, s, &look.chrome);
-            list::rows(ui, r.list, s, has_workspace, &look.chrome);
-            list::footer(ui, r.footer, s);
+            f.toolbar = list::toolbar(ui, r.toolbar, s, &look.chrome);
+            f.list = list::rows(ui, r.list, s, &look.chrome);
+            f.clear_all = list::footer(ui, r.footer, s);
             let grid = grid.filter(|_| s.preview.is_some());
             let empty = s
                 .preview
@@ -192,7 +188,11 @@ pub(crate) fn draw(
                 look.bg,
             );
         });
-    list::menu(ctx, s, has_workspace);
+    // Where this frame drew the selected row; scrolled away, where it was
+    // last drawn.
+    let selected = f.list.selected_rect.or(s.selected_rect);
+    f.menu = list::menu(ctx, s, selected);
+    f
 }
 
 #[cfg(test)]
