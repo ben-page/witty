@@ -912,6 +912,96 @@ mod tests {
     }
 
     #[test]
+    fn every_target_error_reads_as_before() {
+        use std::os::unix::process::ExitStatusExt as _;
+
+        let disk_full = || io::Error::other("disk full");
+        let copy_logs = || TargetError::CopyLogs {
+            to: PathBuf::from("/t/jetty-1.log"),
+            source: disk_full(),
+        };
+        let launch = |copy| TargetError::JettyLaunch {
+            log: PathBuf::from("/t/jetty-1.log"),
+            copy,
+            source: Box::new(TargetError::NotListening {
+                server: "jetty-server".into(),
+                within: Duration::from_secs(5),
+            }),
+        };
+        let launch_text =
+            "launching Jetty failed; the server and client logs are copied to /t/jetty-1.log";
+        let cases = [
+            (
+                TargetError::AlacrittyNotFound {
+                    bin: PathBuf::from("/x/alacritty"),
+                },
+                "alacritty not found (looked for `/x/alacritty`); install it or build the spike benchmark tools (spike/bench/README.md)".to_string(),
+            ),
+            (
+                TargetError::SpikeNotFound {
+                    server: PathBuf::from("/s"),
+                    client: PathBuf::from("/c"),
+                },
+                "spike binaries not found (/s, /c); run `cd spike && cargo build --release`".to_string(),
+            ),
+            (
+                TargetError::JettyNotFound {
+                    server: PathBuf::from("/s"),
+                    client: PathBuf::from("/c"),
+                },
+                "jetty binaries not found (/s, /c); build them with scripts/perf-latency.sh, which builds each app alone (build_release_apps in scripts/bench-common.sh)".to_string(),
+            ),
+            (
+                TargetError::Spawn {
+                    name: "jetty-server".into(),
+                    program: "/x".into(),
+                    source: disk_full(),
+                },
+                "starting jetty-server (/x)".to_string(),
+            ),
+            (
+                TargetError::Exited {
+                    name: "jetty".into(),
+                    status: ExitStatus::from_raw(256),
+                },
+                "jetty exited early (exit status: 1)".to_string(),
+            ),
+            (
+                TargetError::NotListening {
+                    server: "spike-server".into(),
+                    within: Duration::from_secs(5),
+                },
+                "spike-server did not start listening within 5s".to_string(),
+            ),
+            (
+                TargetError::Io {
+                    context: "reading /proc/net/unix",
+                    source: disk_full(),
+                },
+                "reading /proc/net/unix".to_string(),
+            ),
+            (
+                TargetError::SampleLog {
+                    path: PathBuf::from("/t/probe-1.log"),
+                    source: disk_full(),
+                },
+                "writing the samples to /t/probe-1.log".to_string(),
+            ),
+            (copy_logs(), "copying the Jetty logs to /t/jetty-1.log".to_string()),
+            (launch(None), launch_text.to_string()),
+            (
+                launch(Some(Box::new(copy_logs()))),
+                format!(
+                    "{launch_text} (but copying the Jetty logs to /t/jetty-1.log: disk full)"
+                ),
+            ),
+        ];
+        for (err, text) in cases {
+            assert_eq!(err.to_string(), text, "{err:?}");
+        }
+    }
+
+    #[test]
     fn preset_names() {
         let root = tempfile::tempdir().unwrap();
         assert!(Target::preset("alacritty", root.path()).is_some());
