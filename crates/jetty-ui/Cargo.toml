@@ -6,6 +6,10 @@ license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# Exposes `jetty_ui::conformance`, the settings port's contract suite, to the adapter crate's tests.
+conformance = []
+
 [dependencies]
 jetty-protocol.workspace = true
 jetty-config.workspace = true

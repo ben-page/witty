@@ -5,52 +5,95 @@
 use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use jetty_config::{ConfigError, FileRead, SettingEdit, Settings, SettingsFile};
 
 use super::SettingsPort;
 
+/// What a port's thread calls when there is something to read.
+type Wake = Box<dyn Fn() + Send + Sync>;
+
+/// A wake the slot hands out: cloned under the lock, called after it.
+type SharedWake = Arc<dyn Fn() + Send + Sync>;
+
+/// The wake a port holds, as the adapter's: [`SettingsPort::set_wake`]
+/// replaces it, and the thread calls whatever it holds, with the lock
+/// released (a wake that panics poisons nothing).
+#[derive(Clone, Default)]
+struct WakeSlot(Arc<Mutex<Option<SharedWake>>>);
+
+impl WakeSlot {
+    fn set(&self, wake: Wake) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::from(wake));
+    }
+
+    fn call(&self) {
+        let wake = self
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        if let Some(wake) = wake {
+            wake();
+        }
+    }
+
+    /// A wake that calls what the slot holds when called.
+    fn caller(&self) -> Wake {
+        let slot = self.clone();
+        Box::new(move || slot.call())
+    }
+}
+
 /// A [`SettingsPort`] over a real file's thread, without the watch (a
 /// watcher's reads of the test's own writes would arrive at times the test
 /// does not control).
-pub(crate) struct FilePort(SettingsFile);
+pub(crate) struct FilePort {
+    file: SettingsFile,
+    wake: WakeSlot,
+}
 
 impl FilePort {
-    /// A port writing `path`, with `base` as the settings its reads load over.
-    pub(crate) fn start(path: &Path, base: Settings, wake: Box<dyn Fn() + Send + Sync>) -> Self {
-        Self(
-            SettingsFile::start_unwatched(path, base, jetty_config::SAVE_DELAY, wake)
-                .expect("the writer starts"),
-        )
+    /// A port writing `path`, with `base` as the settings its reads load
+    /// over; the thread calls `wake` until `set_wake` replaces it.
+    pub(crate) fn start(path: &Path, base: Settings, wake: Wake) -> Self {
+        let slot = WakeSlot::default();
+        slot.set(wake);
+        let file =
+            SettingsFile::start_unwatched(path, base, jetty_config::SAVE_DELAY, slot.caller())
+                .expect("the writer starts");
+        Self { file, wake: slot }
     }
 
     /// Blocks until everything queued before now is done (see
     /// [`SettingsFile::settle`]).
     pub(crate) fn settle(&self) {
-        self.0.settle();
+        self.file.settle();
     }
 }
 
 impl SettingsPort for FilePort {
     fn save(&self, edits: Vec<SettingEdit>) {
-        self.0.save(edits);
+        self.file.save(edits);
     }
     fn save_now(&self, edits: Vec<SettingEdit>) -> bool {
-        self.0.save_now(edits)
+        self.file.save_now(edits)
     }
     fn try_read(&self) -> Option<FileRead> {
-        self.0.try_read()
+        self.file.try_read()
     }
     fn is_pending(&self, key: &str) -> bool {
-        self.0.is_pending(key)
+        self.file.is_pending(key)
     }
     fn take_errors(&self) -> Vec<ConfigError> {
-        self.0.take_errors()
+        self.file.take_errors()
     }
-    fn set_wake(&self, _: Box<dyn Fn() + Send + Sync>) {}
+    fn set_wake(&self, wake: Wake) {
+        self.wake.set(wake);
+    }
     fn is_running(&self) -> bool {
-        self.0.is_running()
+        self.file.is_running()
     }
 }
 
@@ -78,6 +121,8 @@ struct Shared {
     holds_saves: AtomicBool,
     /// The keys of the saves held pending.
     pending: Mutex<Vec<&'static str>>,
+    /// What a fed read and the file's thread call.
+    wake: WakeSlot,
 }
 
 /// The port a test app holds. Clones share their state, so the test keeps a
@@ -90,10 +135,11 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl TestPort {
-    /// Queues `read` as the file's thread's next read: after the reads
-    /// already queued.
+    /// Queues `read` as the file's thread's next read, after the reads
+    /// already queued, and calls the port's wake.
     pub(crate) fn send(&self, read: FileRead) {
         lock(&self.0.fed).push_back(read);
+        self.0.wake.call();
     }
 
     /// How many reads (fed or the file's) the app has taken so far.
@@ -116,9 +162,18 @@ impl TestPort {
         std::mem::take(&mut lock(&self.0.batches))
     }
 
-    /// The port's thread ending: nothing is written or read from now on
-    /// (reads already fed can still be taken), and it is not running.
+    /// The port's thread ending: from now on no save reaches the file and
+    /// no read comes, and it is not running. Reads made before (fed, or the
+    /// file's own unless held back) can still be taken.
     pub(crate) fn stop(&self) {
+        let made: Vec<FileRead> = if self.0.held.load(Ordering::SeqCst) {
+            Vec::new()
+        } else {
+            lock(&self.0.file)
+                .as_ref()
+                .map_or_else(Vec::new, |f| std::iter::from_fn(|| f.try_read()).collect())
+        };
+        lock(&self.0.fed).extend(made);
         self.0.stopped.store(true, Ordering::SeqCst);
     }
 
@@ -141,14 +196,11 @@ impl TestPort {
     }
 
     /// Puts a real file behind the port: saves reach `path`, and its reads
-    /// follow the fed ones.
-    pub(crate) fn attach_file(
-        &self,
-        path: &Path,
-        base: Settings,
-        wake: Box<dyn Fn() + Send + Sync>,
-    ) {
-        *lock(&self.0.file) = Some(FilePort::start(path, base, wake));
+    /// follow the fed ones. `wake` becomes the port's wake, as if given to
+    /// `set_wake`; the file's thread calls the port's.
+    pub(crate) fn attach_file(&self, path: &Path, base: Settings, wake: Wake) {
+        self.0.wake.set(wake);
+        *lock(&self.0.file) = Some(FilePort::start(path, base, self.0.wake.caller()));
     }
 
     /// Waits until the file has done everything queued before now.
@@ -187,6 +239,10 @@ impl TestPort {
 impl SettingsPort for TestPort {
     fn save(&self, edits: Vec<SettingEdit>) {
         lock(&self.0.saved).extend(edits.iter().cloned());
+        if self.0.stopped.load(Ordering::SeqCst) {
+            // No thread takes it: nothing is pending.
+            return;
+        }
         if self.0.holds_saves.load(Ordering::SeqCst) {
             lock(&self.0.pending).extend(edits.iter().map(|e| e.key));
         }
@@ -207,7 +263,7 @@ impl SettingsPort for TestPort {
 
     fn try_read(&self) -> Option<FileRead> {
         let read = lock(&self.0.fed).pop_front().or_else(|| {
-            if self.0.held.load(Ordering::SeqCst) {
+            if self.0.held.load(Ordering::SeqCst) || self.0.stopped.load(Ordering::SeqCst) {
                 return None;
             }
             lock(&self.0.file).as_ref().and_then(FilePort::try_read)
@@ -231,7 +287,9 @@ impl SettingsPort for TestPort {
             .map_or_else(Vec::new, FilePort::take_errors)
     }
 
-    fn set_wake(&self, _: Box<dyn Fn() + Send + Sync>) {}
+    fn set_wake(&self, wake: Wake) {
+        self.0.wake.set(wake);
+    }
 
     fn is_running(&self) -> bool {
         !self.0.stopped.load(Ordering::SeqCst)

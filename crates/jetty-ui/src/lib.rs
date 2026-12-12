@@ -138,3 +138,12 @@ pub use profiles::ProfileSource;
 pub use selection::{SelKind, Selection};
 pub use settings_port::SettingsPort;
 pub use workspaces::WorkspaceSource;
+
+/// The contract suite for the settings port's implementations' tests: the
+/// one public path to it.
+#[cfg(any(test, feature = "conformance"))]
+pub mod conformance {
+    pub use crate::settings_port::conformance::{
+        PortHarness, settings_port_conformance, stop_with_a_panicking_wake,
+    };
+}

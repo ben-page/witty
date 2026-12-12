@@ -27,6 +27,8 @@ png.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+# `jetty_ui::conformance`: the settings port's contract suite, which the adapter's tests run.
+jetty-ui = { workspace = true, features = ["conformance"] }
 
 [lints]
 workspace = true

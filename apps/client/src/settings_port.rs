@@ -96,6 +96,10 @@ mod tests {
     use std::sync::mpsc;
 
     use jetty_config::{SettingEdit, SettingValue, entry};
+    use jetty_ui::conformance::{
+        PortHarness, settings_port_conformance, stop_with_a_panicking_wake,
+    };
+    use tempfile::TempDir;
 
     use super::*;
 
@@ -110,6 +114,34 @@ mod tests {
     /// own writes would arrive at times the test does not control).
     fn port(path: &Path) -> SettingsFilePort {
         SettingsFilePort::start_with(path, Settings::default(), SettingsFile::start_unwatched)
+    }
+
+    /// Adapters over new, unwatched files, each in its own directory, kept
+    /// until the harness goes.
+    #[derive(Default)]
+    struct AdapterHarness(Vec<TempDir>);
+
+    impl PortHarness for AdapterHarness {
+        type Port = SettingsFilePort;
+        fn start(&mut self) -> SettingsFilePort {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let port = port(&dir.path().join("config.toml"));
+            self.0.push(dir);
+            port
+        }
+        fn settle(&self, port: &SettingsFilePort) {
+            port.file.as_ref().expect("a file").settle();
+        }
+        fn stop(&self, port: &SettingsFilePort) {
+            // The writer does not catch a panic: a wake that panics ends it,
+            // as a failure on its thread would.
+            stop_with_a_panicking_wake(port);
+        }
+    }
+
+    #[test]
+    fn the_adapter_meets_the_port_contract() {
+        settings_port_conformance(&mut AdapterHarness::default());
     }
 
     #[test]
