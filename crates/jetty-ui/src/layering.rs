@@ -1010,6 +1010,49 @@ fn impl_bodies<'a>(t: &[&'a str], name: &str) -> Vec<&'a str> {
     out
 }
 
+/// The index after the place that starts at `self` at `i` (`self.f`, then
+/// `.name` steps that are not method calls and `[index]` steps).
+fn place_end(t: &[&str], i: usize) -> usize {
+    let mut j = i + 3;
+    loop {
+        if t.get(j) == Some(&".")
+            && t.get(j + 1)
+                .is_some_and(|n| n.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))
+            && t.get(j + 2) != Some(&"(")
+            && t.get(j + 2) != Some(&"::")
+        {
+            j += 2;
+        } else if t.get(j) == Some(&"[") {
+            j = block_end(t, j);
+        } else {
+            return j;
+        }
+    }
+}
+
+/// Whether the tokens at `j`, right after a place, write it: `=` (not `==`
+/// or `=>`), an operator assignment (`+=`, `<<=` and the like), or an
+/// in-place write (`.take()`, `.replace(`, `.insert(`, `.get_or_insert(`,
+/// `.get_or_insert_with(`).
+fn assigns_at(t: &[&str], j: usize) -> bool {
+    const OPS: [&str; 8] = ["+", "-", "*", "/", "%", "^", "&", "|"];
+    const IN_PLACE: [&str; 5] = [
+        "take",
+        "replace",
+        "insert",
+        "get_or_insert",
+        "get_or_insert_with",
+    ];
+    match (t.get(j), t.get(j + 1), t.get(j + 2)) {
+        (Some(&"="), next, _) => !matches!(next, Some(&"=" | &">")),
+        // `<<=`, `>>=`.
+        (Some(shift @ (&"<" | &">")), Some(again), Some(&"=")) if shift == again => true,
+        (Some(op), Some(&"="), next) => OPS.contains(op) && next != Some(&"="),
+        (Some(&"."), Some(m), Some(&"(")) => IN_PLACE.contains(m),
+        _ => false,
+    }
+}
+
 /// The fields of `fields` that the tokens `t` assign (the forms plan 17's
 /// Task 0 census counted): `self.f = …`, `self.f.x[i] = …`, an operator
 /// assignment (`+=`, `-=`, `|=`, `<<=`, `>>=` and the like), an in-place
@@ -1021,14 +1064,6 @@ fn impl_bodies<'a>(t: &[&'a str], name: &str) -> Vec<&'a str> {
 /// and a write through a binding (`let x = &mut self.f; x.y = …`): no
 /// token scan can tell those from reads.
 fn assigned_fields(t: &[&str], fields: &[String]) -> BTreeSet<String> {
-    const OPS: [&str; 8] = ["+", "-", "*", "/", "%", "^", "&", "|"];
-    const IN_PLACE: [&str; 5] = [
-        "take",
-        "replace",
-        "insert",
-        "get_or_insert",
-        "get_or_insert_with",
-    ];
     let field_at = |i: usize| -> Option<&str> {
         (t.get(i) == Some(&"self") && t.get(i + 1) == Some(&"."))
             .then(|| t.get(i + 2).copied())
@@ -1054,43 +1089,17 @@ fn assigned_fields(t: &[&str], fields: &[String]) -> BTreeSet<String> {
             continue;
         }
         let Some(f) = field_at(i) else { continue };
-        // The place: `.name` (not a method call) and `[index]` steps.
-        let mut j = i + 3;
-        loop {
-            if t.get(j) == Some(&".")
-                && t.get(j + 1)
-                    .is_some_and(|n| n.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))
-                && t.get(j + 2) != Some(&"(")
-                && t.get(j + 2) != Some(&"::")
-            {
-                j += 2;
-            } else if t.get(j) == Some(&"[") {
-                j = block_end(t, j);
-            } else {
-                break;
-            }
-        }
-        let assigns = match (t.get(j), t.get(j + 1), t.get(j + 2)) {
-            (Some(&"="), next, _) => !matches!(next, Some(&"=" | &">")),
-            // `<<=`, `>>=`.
-            (Some(shift @ (&"<" | &">")), Some(again), Some(&"=")) if shift == again => true,
-            (Some(op), Some(&"="), next) => OPS.contains(op) && next != Some(&"="),
-            (Some(&"."), Some(m), Some(&"(")) => IN_PLACE.contains(m),
-            _ => false,
-        };
-        if assigns {
+        if assigns_at(t, place_end(t, i)) {
             found.insert(f.to_owned());
         }
     }
     found
 }
 
-/// `ClientApp` fields still assigned from more than one file, as the ratchet
-/// found them at Task 4 of plan 17. Each later cut moves its fields behind
-/// one owner and takes them off this list; plan 17's Task 12 empties it. A
-/// field that leaves the list must be taken off it, and none may join.
-const SHARED_FIELDS: &[&str] = &["overview", "overview_list", "preview_hold", "scratch"];
-
+/// Every `ClientApp` field is written from one file (#212): each has one
+/// owner, a method in that file or a small type of its own, and every
+/// other file calls it. The allow-list plan 17 shortened task by task is
+/// gone with its last field.
 #[test]
 fn no_app_field_is_assigned_from_two_files() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -1129,22 +1138,118 @@ fn no_app_field_is_assigned_from_two_files() {
         files >= 30,
         "read {files} window files, want at least 30: the module tree was lost"
     );
-    let shared: BTreeSet<&str> = writers
+    let shared: Vec<String> = writers
         .iter()
         .filter(|(_, files)| files.len() > 1)
-        .map(|(f, _)| f.as_str())
+        .map(|(f, files)| format!("{f}: {files:?}"))
         .collect();
-    let allowed: BTreeSet<&str> = SHARED_FIELDS.iter().copied().collect();
-    let joined: Vec<String> = shared
-        .difference(&allowed)
-        .map(|f| format!("{f}: {:?}", writers[*f]))
-        .collect();
-    let left: Vec<&&str> = allowed.difference(&shared).collect();
     assert!(
-        joined.is_empty() && left.is_empty(),
-        "ClientApp fields assigned from more than one file (give each one owner):\n{}\n\
-         no longer shared, take off SHARED_FIELDS: {left:?}",
-        joined.join("\n")
+        shared.is_empty(),
+        "ClientApp fields assigned from more than one file (give each one owner):\n{}",
+        shared.join("\n")
+    );
+}
+
+/// The body of the first `fn <name>` in the tokens `t`, inside its braces.
+fn fn_body<'a, 'b>(t: &'b [&'a str], name: &str) -> Option<&'b [&'a str]> {
+    let at = t.windows(2).position(|w| w == ["fn", name])?;
+    let open = at + t[at..].iter().position(|s| *s == "{")?;
+    Some(&t[open + 1..block_end(t, open) - 1])
+}
+
+/// The writes in `body` (a method's tokens) to a part of a field rather
+/// than the whole field: an assignment, operator assignment or in-place
+/// write to `self.a.b…` or `self.a[i]`, and a `&mut self.a…` taken anywhere
+/// but as a whole field handed first to `mem::take`, `mem::replace` or
+/// `mem::swap` (`let x = &mut self.a; x.b = …` writes `a`'s field through a
+/// local). NOT MEASURED: a write through a method's result
+/// (`self.a.get_mut(k)`) and a `ref mut` pattern.
+fn component_writes(body: &[&str]) -> Vec<String> {
+    let ident = |s: &&str| s.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_');
+    let mut found = Vec::new();
+    for i in 0..body.len() {
+        let place = |k: usize| {
+            body.get(k) == Some(&"self")
+                && body.get(k + 1) == Some(&".")
+                && body.get(k + 2).is_some_and(ident)
+        };
+        if body[i..].starts_with(&["&", "mut"]) && place(i + 2) {
+            let end = place_end(body, i + 2);
+            let handed = i >= 4
+                && body[i - 1] == "("
+                && matches!(body[i - 2], "take" | "replace" | "swap")
+                && body[i - 4..i - 2] == ["mem", "::"];
+            if end > i + 5 || !handed {
+                found.push(format!("&mut {}", body[i + 2..end].concat()));
+            }
+        } else if place(i) && (i == 0 || body[i - 1] != "mut") {
+            let end = place_end(body, i);
+            if end > i + 3 && assigns_at(body, end) {
+                found.push(body[i..end].concat());
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn reset_names_no_component_field() {
+    let mut wrong = Vec::new();
+    for (src, want) in [
+        // A component's field, written in place.
+        (
+            "fn reset(&mut self) { self.scratch.focus = false; }",
+            &["self.scratch.focus"][..],
+        ),
+        (
+            "fn reset(&mut self) { self.a.b[i] += 1; self.c[k] = v; self.d.e.take(); }",
+            &["self.a.b[i]", "self.c[k]", "self.d.e"],
+        ),
+        // Through a local `&mut`: the field is the component's all the same.
+        (
+            "fn reset(&mut self) { let x = &mut self.a; x.b = 1; }",
+            &["&mut self.a"],
+        ),
+        (
+            "fn reset(&mut self) { if let Some(x) = &mut self.a.b { x.c = 1; } }",
+            &["&mut self.a.b"],
+        ),
+        (
+            "fn reset(&mut self) { let p = std::mem::take(&mut self.a.b); }",
+            &["&mut self.a.b"],
+        ),
+        // Whole fields, method calls and a whole field taken: none.
+        (
+            "fn reset(&mut self) { self.a = A::default(); self.b.clear(); self.n += 1; \
+             let e = std::mem::take(&mut self.p).end(); self.q.reset(); \
+             self.r.extend(self.m.reset()); self.f(E { sep: None, ..e }); \
+             if !self.mode.is_on() { self.end(); } self.o = None; }",
+            &[],
+        ),
+    ] {
+        let t = tokens(src);
+        let body = fn_body(&t, "reset").unwrap_or_default();
+        let got = component_writes(body);
+        if got != want {
+            wrong.push(format!("{src:?}: got {got:?}, want {want:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    // The window's own `reset`.
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/app/session.rs");
+    let text = fs::read_to_string(&file).unwrap();
+    let all = tokens(&text);
+    let (code, _) = without_test_code(&all);
+    let body = fn_body(&code, "reset").expect("app/session.rs has `fn reset`");
+    assert!(
+        body.len() > 50,
+        "reset's body is {} tokens: the function was not read",
+        body.len()
+    );
+    let writes = component_writes(body);
+    assert!(
+        writes.is_empty(),
+        "reset writes part of a field (replace the whole field or call its owner's method): {writes:?}"
     );
 }
 

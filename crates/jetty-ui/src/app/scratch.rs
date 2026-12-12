@@ -93,6 +93,19 @@ impl ClientApp {
         }
     }
 
+    /// After a workspace view: the scratch terminal keeps the keyboard while
+    /// it is still shown, and takes it when the view just showed it
+    /// (`shown_now`).
+    pub(super) fn scratch_keys_after_view(&mut self, shown_now: bool) {
+        self.scratch.focus = self.shown_scratch().is_some() && (self.scratch.focus || shown_now);
+    }
+
+    /// A reconnect: the scratch terminal was the old server's, so the panes
+    /// get the keyboard back.
+    pub(super) fn drop_scratch_keys(&mut self) {
+        self.scratch.focus = false;
+    }
+
     /// Whether `pos` is on the scratch terminal's bottom edge.
     pub(super) fn on_scratch_edge(&self, pos: Pos2) -> bool {
         self.mirror

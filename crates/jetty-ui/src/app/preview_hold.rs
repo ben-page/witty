@@ -55,6 +55,12 @@ impl ClientApp {
         }
     }
 
+    /// A reconnect: the server ended the hold with the old connection, so
+    /// nothing is sent.
+    pub(super) fn forget_preview_hold(&mut self) {
+        self.preview_hold = None;
+    }
+
     /// Ends the hold, if any: the pane pass sends the terminal's pane size
     /// again, and a terminal outside this window's workspace is released to
     /// the server.

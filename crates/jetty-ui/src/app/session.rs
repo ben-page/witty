@@ -120,8 +120,7 @@ impl ClientApp {
         // needs-you count is 0 until the new server says.
         self.removed.extend(self.mirror.reset());
         self.activity_galleys = super::galley_cache::LayoutCache::default();
-        // The server ended the hold with the old connection.
-        self.preview_hold = None;
+        self.forget_preview_hold();
         self.seqs.clear();
         self.sent_hz = None;
         // The selection and every request about it, in one: the new server
@@ -134,7 +133,7 @@ impl ClientApp {
         // server's tab, so it is not sent.
         let ended = std::mem::take(&mut self.pointer).end_drags();
         self.finish_drags(crate::pointer::Ended { sep: None, ..ended });
-        self.scratch.focus = false;
+        self.drop_scratch_keys();
         // A settings dialog puts the window back; no consent answer.
         self.drop_dialog_on_reconnect();
         // The modes tied to the old server's terminals or tabs end (resize
@@ -152,13 +151,7 @@ impl ClientApp {
         self.raise.reset();
         // Every restart attaches by default: the window gets a workspace.
         self.empty = super::empty_window::EmptyWindow::new(&AttachTo::Default);
-        // The new connection never subscribed (the mirror's stopped previews
-        // went with it).
-        if let Some(ov) = self.overview.take() {
-            // The window keeps the options for its life.
-            self.overview_list = ov.list_options();
-            self.removed.push(crate::overview::preview::preview_key());
-        }
+        self.forget_overview_on_reconnect();
     }
 
     /// Takes what arrived and applies it (from `logic`, so also while the
@@ -390,8 +383,7 @@ impl ClientApp {
             self.selection.clear();
             self.pointer.end_selection_drag();
         }
-        self.scratch.focus =
-            mirror.shown_scratch().is_some() && (self.scratch.focus || change.scratch_shown);
+        self.scratch_keys_after_view(change.scratch_shown);
         if change.workspace_changed {
             self.refresh_switcher();
         }

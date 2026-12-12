@@ -86,6 +86,17 @@ impl ClientApp {
         self.ctx.request_repaint();
     }
 
+    /// A reconnect: the new connection never subscribed (the mirror's
+    /// stopped previews went with the old one), so the overlay goes without
+    /// a message; the window keeps its grouping, filter and search, and the
+    /// preview's GPU state goes.
+    pub(super) fn forget_overview_on_reconnect(&mut self) {
+        if let Some(ov) = self.overview.take() {
+            self.overview_list = ov.list_options();
+            self.removed.push(preview_key());
+        }
+    }
+
     /// The Overview's command (`Command::OpenOverview`: Workspace menu,
     /// palette, shortcut): opens or closes the overlay here, with no round
     /// trip to the server. Closing it in a window with no workspace closes
