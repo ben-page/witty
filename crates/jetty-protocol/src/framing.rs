@@ -42,28 +42,6 @@ pub fn write_msg<W: Write, T: Serialize>(w: &mut W, msg: &T) -> io::Result<()> {
     write_frame(w, msg, MAX_SERVER_FRAME)
 }
 
-/// Writes one frame as [`write_msg`] does, framing it in `frame`, a buffer the caller keeps across messages: a frame
-/// allocates only when it outgrows every frame before it. A buffer grown past 1 MiB is not kept, so one large frame
-/// does not hold its memory for good.
-///
-/// # Errors
-/// As [`write_msg`]'s.
-pub fn write_msg_reusing<W: Write, T: Serialize>(
-    w: &mut W,
-    msg: &T,
-    frame: &mut Vec<u8>,
-) -> io::Result<()> {
-    let mut buf = std::mem::take(frame);
-    buf.clear();
-    buf.extend_from_slice(&[0u8; HEADER]);
-    let mut buf = postcard::to_extend(msg, buf).map_err(invalid)?;
-    let sent = send_frame(w, &mut buf, MAX_SERVER_FRAME);
-    if buf.capacity() <= SHRINK_ABOVE {
-        *frame = buf;
-    }
-    sent
-}
-
 /// Writes one client message as [`write_msg`] does, within [`MAX_CLIENT_FRAME`]: what a client writes, so a message
 /// the server would drop the connection for is refused here instead.
 ///
@@ -77,12 +55,6 @@ pub fn write_client_msg<W: Write>(w: &mut W, msg: &ClientMsg) -> io::Result<()> 
 /// [`write_msg`] within `limit` bytes of body.
 fn write_frame<W: Write, T: Serialize>(w: &mut W, msg: &T, limit: usize) -> io::Result<()> {
     let mut frame = postcard::to_extend(msg, vec![0u8; HEADER]).map_err(invalid)?;
-    send_frame(w, &mut frame, limit)
-}
-
-/// Writes `frame` (a header's room, then a body of at most `limit` bytes) with its length prefix filled in, then
-/// flushes.
-fn send_frame<W: Write>(w: &mut W, frame: &mut [u8], limit: usize) -> io::Result<()> {
     let body = frame.len() - HEADER;
     if body > limit {
         return Err(invalid(format!(
@@ -92,7 +64,7 @@ fn send_frame<W: Write>(w: &mut W, frame: &mut [u8], limit: usize) -> io::Result
     // Every cap is within `u32::MAX` (asserted above); a larger `limit` is refused here, not wrapped.
     let len = u32::try_from(body).map_err(|_| invalid("frame too large"))?;
     frame[..HEADER].copy_from_slice(&len.to_le_bytes());
-    w.write_all(frame)?;
+    w.write_all(&frame)?;
     w.flush()
 }
 

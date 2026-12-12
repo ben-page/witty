@@ -16,9 +16,7 @@ use std::io;
 use std::time::{Duration, Instant};
 
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
-use jetty_protocol::{
-    Pos, PosRange, RowBuilder, SearchQuery, ServerMsg, TermUpdate, write_msg, write_msg_reusing,
-};
+use jetty_protocol::{Pos, PosRange, RowBuilder, SearchQuery, ServerMsg, TermUpdate, write_msg};
 use jetty_term::{Chunk, DamageKind, EventBatch, RawRows, Search, TermState, encode_rows};
 use jetty_vt::{Config, Discard, Size, Terminal};
 
@@ -244,10 +242,8 @@ fn frame(c: &mut Criterion) {
         with.len(),
         with.len() - without.len()
     );
-    // The frame buffer kept across writes, as a session keeps it.
-    let mut kept = Vec::new();
     c.bench_function("frame/one_row_200x50", |b| {
-        b.iter(|| write_msg_reusing(&mut sink, black_box(&one_row), &mut kept).unwrap());
+        b.iter(|| write_msg(&mut sink, black_box(&one_row)).unwrap());
     });
     c.bench_function("frame/one_row_200x50_without_row_starts", |b| {
         b.iter(|| write_msg(&mut sink, black_box(&one_row_bare)).unwrap());
