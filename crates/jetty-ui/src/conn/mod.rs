@@ -14,15 +14,16 @@
 //! queue grow; input is small and the server is the user's own process, so
 //! this is accepted over dropping keystrokes.
 //!
-//! Both halves share one [`Transport`] (`&self` methods), which is what lets
-//! a send go out while the reader is blocked waiting: with a single `&mut`
-//! transport, a send would have to wait for the reader's timeout slice.
+//! Each thread owns one half of the [`Transport`]: the reader the receiving
+//! half (and the sending half for the handshake), the writer the sending half
+//! once the handshake succeeded. So a send goes out while the reader is
+//! blocked waiting, with no lock between them.
 //!
 //! # One type, any transport
 //!
 //! [`Connection`] names no transport: its threads are generic over the one
-//! they are started with, and the handle keeps only what it calls itself
-//! (closing the transport, stopping its server) behind one box. So the
+//! they are started with, and the handle keeps only what it calls itself:
+//! what closes the transport, and the server's pinned process. So the
 //! window holds a connection of one type, and a test holds the same type
 //! over an in-memory pair (`Connection::pair`, no thread): the window's
 //! `send`, `drain` and `handle` run as they do over the socket.
@@ -44,7 +45,6 @@ mod connect;
 mod server_process;
 mod transport;
 
-use std::any::Any;
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -61,9 +61,11 @@ use jetty_protocol::{
 use crate::latency::FrameStamps;
 
 pub use connect::connect_or_start_server;
+pub(crate) use connect::over_socket;
 pub(crate) use server_process::STOP_GRACE;
+use server_process::ServerProcess;
 pub use server_process::StopError;
-pub use transport::{SocketTransport, Transport};
+pub use transport::{Close, RecvHalf, SendHalf, SocketTransport, Transport};
 
 /// Where the connection stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -161,25 +163,6 @@ impl Shared {
     }
 }
 
-/// What a connection's handle keeps of its transport once the threads hold
-/// it: closing it, and stopping the server behind it.
-trait TransportEnd: Any + Send + Sync {
-    /// See [`Transport::close`].
-    fn close(&self);
-    /// See [`Transport::stop_server`].
-    fn stop_server(&self, grace: Duration) -> Result<(), StopError>;
-}
-
-impl<T: Transport> TransportEnd for Arc<T> {
-    fn close(&self) {
-        Transport::close(&**self);
-    }
-
-    fn stop_server(&self, grace: Duration) -> Result<(), StopError> {
-        Transport::stop_server(&**self, grace)
-    }
-}
-
 /// Connects the window, starting the server if needed: built by the
 /// composition root (`apps/client`: [`connect_or_start_server`] with the
 /// server's start), called on the window's background connect thread, never
@@ -203,8 +186,11 @@ pub struct ConnectRequest {
 
 /// A live connection. Dropping it ends the connection.
 pub struct Connection {
-    /// Closes the transport and stops its server; the threads hold the rest.
-    transport: Box<dyn TransportEnd>,
+    /// Ends the transport; the threads hold its halves.
+    close: Arc<dyn Close>,
+    /// The server's process, pinned at connect; `None` when it could not be
+    /// identified, or over another transport.
+    server: Option<ServerProcess>,
     shared: Arc<Shared>,
     out: Sender<ClientMsg>,
     incoming: Receiver<ServerMsg>,
@@ -273,12 +259,12 @@ impl Connection {
         repaint: Box<dyn Fn() + Send>,
         trace: Arc<FrameStamps>,
     ) -> Result<Self, UiError> {
-        let transport = Arc::new(transport);
+        let (rx, tx, close) = transport.split();
         let shared = Arc::new(Shared::new());
         let (out, out_rx) = unbounded::<ClientMsg>();
         let (in_tx, incoming) = unbounded::<ServerMsg>();
-        // The reader sends once when the handshake succeeded; it drops the sender unsent when it did not.
-        let (welcomed_tx, welcomed_rx) = bounded::<()>(1);
+        // The reader hands the sending half over once the handshake succeeded; it drops it unsent when it did not.
+        let (welcomed_tx, welcomed_rx) = bounded::<T::Tx>(1);
         let hello = ClientHello {
             client_version: env!("CARGO_PKG_VERSION").into(),
             attach: attach.clone(),
@@ -287,23 +273,30 @@ impl Connection {
         };
         let repaint = Arc::new(Repaint(Mutex::new(repaint)));
         {
-            let (t, s, r) = (
-                Arc::clone(&transport),
+            let s = Arc::clone(&shared);
+            thread::Builder::new()
+                .name("jetty-conn-write".into())
+                .spawn(move || write_loop(&s, &welcomed_rx, &out_rx))?;
+        }
+        {
+            let (c, s, r) = (
+                Arc::clone(&close),
                 Arc::clone(&shared),
                 Arc::clone(&repaint),
             );
+            let ends = Ends {
+                rx,
+                tx,
+                close: c,
+                welcomed: welcomed_tx,
+            };
             thread::Builder::new()
                 .name("jetty-conn-read".into())
-                .spawn(move || read_loop(&*t, &s, hello, welcomed_tx, &in_tx, &r, &trace))?;
-        }
-        {
-            let (t, s) = (Arc::clone(&transport), Arc::clone(&shared));
-            thread::Builder::new()
-                .name("jetty-conn-write".into())
-                .spawn(move || write_loop(&*t, &s, &welcomed_rx, &out_rx))?;
+                .spawn(move || read_loop(ends, &s, hello, &in_tx, &r, &trace))?;
         }
         Ok(Self {
-            transport: Box::new(transport),
+            close,
+            server: None,
             shared,
             out,
             incoming,
@@ -346,7 +339,17 @@ impl Connection {
     /// # Errors
     /// See [`StopError`].
     pub fn stop_server(&self, grace: Duration) -> Result<(), StopError> {
-        self.transport.stop_server(grace)
+        self.server
+            .as_ref()
+            .ok_or(StopError::Unsupported)?
+            .stop(grace)
+    }
+
+    /// This connection with `server` as its server's process: what
+    /// [`Self::stop_server`] stops.
+    pub(crate) fn with_server(mut self, server: Option<ServerProcess>) -> Self {
+        self.server = server;
+        self
     }
 
     /// The messages that arrived since the last call, without waiting.
@@ -360,7 +363,7 @@ impl Connection {
 impl Drop for Connection {
     fn drop(&mut self) {
         self.shared.stop.store(true, Ordering::SeqCst);
-        self.transport.close();
+        self.close.close();
         // The writer ends when `out` is dropped with this struct.
     }
 }
@@ -380,47 +383,65 @@ enum Next {
     Stop,
 }
 
-/// Runs the handshake, then (once welcomed, after telling the writer through
-/// `welcomed`) reads until the connection ends, however it ends; then closes
-/// the transport: the writer stops, and nothing is sent to a dead connection.
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "the reader owns `welcomed`: dropping it when it returns ends a writer still waiting on it"
-)]
-fn read_loop<T: Transport>(
-    t: &T,
+/// What the reader thread starts with: the transport's two halves, what
+/// ends it, and where the sending half goes once the handshake succeeded.
+struct Ends<R, S> {
+    rx: R,
+    tx: S,
+    close: Arc<dyn Close>,
+    welcomed: Sender<S>,
+}
+
+/// Runs the handshake, then (once welcomed, after handing the sending half
+/// to the writer) reads until the connection ends, however it ends; then
+/// closes the transport: the writer stops, and nothing is sent to a dead
+/// connection. A handshake that failed drops the sending half unsent, which
+/// ends a writer still waiting for it.
+fn read_loop<R: RecvHalf, S: SendHalf>(
+    ends: Ends<R, S>,
     shared: &Shared,
     hello: ClientHello,
-    welcomed: Sender<()>,
     incoming: &Sender<ServerMsg>,
     repaint: &Repaint,
     trace: &FrameStamps,
 ) {
-    let ok = handshake(t, shared, hello, SUPPORTED_PROTOS);
+    let Ends {
+        mut rx,
+        mut tx,
+        close,
+        welcomed,
+    } = ends;
+    let ok = handshake(&mut rx, &mut tx, shared, hello, SUPPORTED_PROTOS);
     if !shared.stop.load(Ordering::SeqCst) {
         repaint.call();
     }
     if ok {
         // Cannot fail while the writer waits; a writer already gone needs nothing.
-        let _ = welcomed.send(());
-        read_until_end(t, shared, incoming, repaint, trace);
+        let _ = welcomed.send(tx);
+        read_until_end(&mut rx, shared, incoming, repaint, trace);
     }
-    t.close();
+    close.close();
 }
 
-/// Runs [`client_handshake`] over `t` and records its outcome in `shared`:
-/// `Ready` at the negotiated version, `Incompatible`, or `ServerGone` (a
-/// hang-up, an invalid answer, anything but `Welcome`). Returns whether the
-/// server welcomed this client.
+/// Runs [`client_handshake`] over the two halves and records its outcome in
+/// `shared`: `Ready` at the negotiated version, `Incompatible`, or
+/// `ServerGone` (a hang-up, an invalid answer, anything but `Welcome`).
+/// Returns whether the server welcomed this client.
 ///
 /// The wait for the answer checks `shared.stop` every [`POLL`], as the read
 /// loop does, so a connection dropped while it waits ends it (the drop also
 /// closes the transport, which wakes a blocked read or write); a dropped
 /// connection's outcome is not kept.
-fn handshake<T: Transport>(t: &T, shared: &Shared, hello: ClientHello, supported: &[u32]) -> bool {
+fn handshake<R: RecvHalf, S: SendHalf>(
+    rx: &mut R,
+    tx: &mut S,
+    shared: &Shared,
+    hello: ClientHello,
+    supported: &[u32],
+) -> bool {
     let recv = || {
         while !shared.stop.load(Ordering::SeqCst) {
-            match t.recv_timeout(POLL) {
+            match rx.recv_timeout(POLL) {
                 Ok(None) => {}
                 Ok(Some(msg)) => {
                     if let Err(e) = validate_server_msg(&msg) {
@@ -438,13 +459,13 @@ fn handshake<T: Transport>(t: &T, shared: &Shared, hello: ClientHello, supported
             "the connection was dropped",
         ))
     };
-    let outcome = client_handshake(|m| t.send(m), recv, hello, supported);
+    let outcome = client_handshake(|m| tx.send(m), recv, hello, supported);
     if shared.stop.load(Ordering::SeqCst) {
         return false;
     }
     match outcome {
         Ok(welcomed) => {
-            t.welcomed();
+            rx.welcomed();
             shared.proto.store(welcomed.proto, Ordering::SeqCst);
             *lock(&shared.state) = ConnState::Ready;
             true
@@ -467,15 +488,15 @@ fn handshake<T: Transport>(t: &T, shared: &Shared, hello: ClientHello, supported
     }
 }
 
-fn read_until_end<T: Transport>(
-    t: &T,
+fn read_until_end<R: RecvHalf>(
+    rx: &mut R,
     shared: &Shared,
     incoming: &Sender<ServerMsg>,
     repaint: &Repaint,
     trace: &FrameStamps,
 ) {
     while !shared.stop.load(Ordering::SeqCst) {
-        match t.recv_timeout(POLL) {
+        match rx.recv_timeout(POLL) {
             Ok(None) => {}
             Ok(Some(msg)) => {
                 if trace.on()
@@ -566,23 +587,23 @@ fn handle(msg: ServerMsg, shared: &Shared, incoming: &Sender<ServerMsg>) -> Next
 /// ended): queued messages are not written. Returning drops the queue's
 /// receiver: later sends are discarded.
 ///
-/// It writes nothing until the reader's handshake succeeded (`welcomed`); a
-/// handshake that failed, or a connection dropped first, drops `welcomed`
-/// unsent and the writer returns.
-fn write_loop<T: Transport>(
-    t: &T,
+/// It holds no sending half until the reader's handshake succeeded and
+/// handed it over (`welcomed`), so it writes nothing before; a handshake that
+/// failed, or a connection dropped first, drops the half unsent and the
+/// writer returns.
+fn write_loop<S: SendHalf>(
     shared: &Shared,
-    welcomed: &Receiver<()>,
+    welcomed: &Receiver<S>,
     outgoing: &Receiver<ClientMsg>,
 ) {
-    if welcomed.recv().is_err() {
+    let Ok(mut tx) = welcomed.recv() else {
         return;
-    }
+    };
     for msg in outgoing {
         if !shared.live() {
             return;
         }
-        if let Err(e) = t.send(&msg) {
+        if let Err(e) = tx.send(&msg) {
             tracing::debug!(error = %e, "connection write failed");
             return;
         }
@@ -643,12 +664,8 @@ impl Peer {
 }
 
 #[cfg(test)]
-impl TransportEnd for Peer {
+impl Close for Peer {
     fn close(&self) {}
-
-    fn stop_server(&self, _grace: Duration) -> Result<(), StopError> {
-        Err(StopError::Unsupported)
-    }
 }
 
 #[cfg(test)]
@@ -668,7 +685,8 @@ impl Connection {
             repaint: Arc::clone(&repaint),
         };
         let conn = Self {
-            transport: Box::new(peer.clone()),
+            close: Arc::new(peer.clone()),
+            server: None,
             shared,
             out,
             incoming,
@@ -681,7 +699,7 @@ impl Connection {
     /// The test end of a connection made by [`Self::pair`]; `None` for one
     /// over a real transport.
     pub(crate) fn peer(&self) -> Option<Peer> {
-        (&*self.transport as &dyn Any)
+        (&*self.close as &dyn std::any::Any)
             .downcast_ref::<Peer>()
             .cloned()
     }

@@ -1,118 +1,107 @@
 //! The transport a [`Connection`](super::Connection) runs over, and its
 //! implementation over the server's local socket.
+//!
+//! A transport is split once, when the connection starts, into two owned
+//! halves and what ends it: the reader thread owns the receiving half, and
+//! the sending half for the handshake, which it then hands to the writer
+//! thread. Neither half is shared, so neither needs a lock; ending the
+//! transport ([`Close`]) is the one shared part.
 
+use std::any::Any;
 use std::io::{self, Read};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
-use jetty_platform::{Stream, peer_pid, set_read_timeout, shutdown_stream};
+use jetty_platform::{Stream, set_read_timeout, shutdown_stream};
 use jetty_protocol::{
     ClientMsg, FrameReader, MAX_HANDSHAKE_FRAME, MAX_SERVER_FRAME, ServerMsg, write_client_msg,
 };
 
-use super::lock;
-use super::server_process::{SERVER_NAME, ServerProcess, StopError, stop_process};
+/// A message channel to the server, split once into its two halves.
+pub trait Transport: Send + 'static {
+    /// The receiving half.
+    type Rx: RecvHalf;
+    /// The sending half.
+    type Tx: SendHalf;
 
-/// A bidirectional message channel to the server. Both methods take `&self`
-/// so one thread can send while another waits to receive.
-pub trait Transport: Send + Sync + 'static {
-    /// Sends one message.
-    ///
-    /// # Errors
-    /// The connection is broken.
-    fn send(&self, m: &ClientMsg) -> io::Result<()>;
+    /// Splits the transport: the receiving half, the sending half, and what
+    /// ends both.
+    fn split(self) -> (Self::Rx, Self::Tx, Arc<dyn Close>);
+}
 
+/// A transport's receiving half, owned by the connection's reader thread.
+pub trait RecvHalf: Send + 'static {
     /// Waits up to `d` for the next message. `Ok(None)` means the time ran
     /// out with nothing received. End of stream is
     /// `Err(ErrorKind::UnexpectedEof)`.
     ///
     /// # Errors
     /// End of stream, a broken connection, or an undecodable message.
-    fn recv_timeout(&self, d: Duration) -> io::Result<Option<ServerMsg>>;
-
-    /// Ends the connection, waking a blocked `recv_timeout`. Default: nothing.
-    fn close(&self) {}
+    fn recv_timeout(&mut self, d: Duration) -> io::Result<Option<ServerMsg>>;
 
     /// The handshake succeeded: later messages are read under the server's
     /// frame cap (the answer was read under the handshake's). Default: nothing.
-    fn welcomed(&self) {}
+    fn welcomed(&mut self) {}
+}
 
-    /// Stops the server process: `SIGTERM`, then `SIGKILL` after `grace`.
-    /// Default: [`StopError::Unsupported`].
+/// A transport's sending half: the reader thread writes the handshake with
+/// it, then hands it to the writer thread.
+pub trait SendHalf: Send + 'static {
+    /// Sends one message.
     ///
     /// # Errors
-    /// See [`StopError`].
-    fn stop_server(&self, grace: Duration) -> Result<(), StopError> {
-        let _ = grace;
-        Err(StopError::Unsupported)
-    }
+    /// The connection is broken.
+    fn send(&mut self, m: &ClientMsg) -> io::Result<()>;
+}
+
+/// Ends a transport from any thread: a receive blocked on the other half
+/// wakes, and the server sees the connection close.
+pub trait Close: Any + Send + Sync {
+    /// Ends the transport. Calling it again does nothing more.
+    fn close(&self);
 }
 
 /// A [`Transport`] over the server's local socket.
 pub struct SocketTransport {
-    stream: Arc<Stream>,
-    reader: Mutex<FrameReader<SharedStream>>,
-    /// One writer at a time, so frames never interleave.
-    write_lock: Mutex<()>,
-    /// The process serving the socket, pinned at connect; `None` if it could
-    /// not be identified. Outlives the socket's end, so an incompatible
-    /// server can be stopped after it hung up.
-    server: Option<ServerProcess>,
-}
-
-/// `&Stream` is `Read`; this makes the shared stream `Read` by value.
-pub(super) struct SharedStream(pub(super) Arc<Stream>);
-
-impl Read for SharedStream {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        (&*self.0).read(buf)
-    }
+    stream: Stream,
 }
 
 impl SocketTransport {
-    /// Wraps a connected stream, and pins the process serving it (from the
-    /// socket's peer credentials) so [`Transport::stop_server`] can stop it
-    /// later without risk of hitting a recycled pid. Call it right after
-    /// the connect.
+    /// Wraps a connected stream.
+    #[must_use]
     pub fn new(stream: Stream) -> Self {
-        let server = match peer_pid(&stream).map(ServerProcess::open) {
-            Some(Ok(p)) => Some(p),
-            Some(Err(e)) => {
-                tracing::warn!(error = %e, "cannot pin the server's process; it cannot be restarted from here");
-                None
-            }
-            None => {
-                tracing::warn!(
-                    "the socket names no server process; it cannot be restarted from here"
-                );
-                None
-            }
-        };
-        let stream = Arc::new(stream);
-        Self {
-            // The first frame is the handshake's answer; `welcomed` raises the limit once the handshake succeeded.
-            reader: Mutex::new(FrameReader::with_limit(
-                SharedStream(Arc::clone(&stream)),
-                MAX_HANDSHAKE_FRAME,
-            )),
-            stream,
-            write_lock: Mutex::new(()),
-            server,
-        }
+        Self { stream }
     }
 }
 
 impl Transport for SocketTransport {
-    fn send(&self, m: &ClientMsg) -> io::Result<()> {
-        let _one_writer = lock(&self.write_lock);
-        write_client_msg(&mut &*self.stream, m)
-    }
+    type Rx = SocketRx;
+    type Tx = SocketTx;
 
-    fn recv_timeout(&self, d: Duration) -> io::Result<Option<ServerMsg>> {
+    fn split(self) -> (SocketRx, SocketTx, Arc<dyn Close>) {
+        let stream = Arc::new(self.stream);
+        let rx = SocketRx {
+            // The first frame is the handshake's answer; `welcomed` raises the limit once the handshake succeeded.
+            reader: FrameReader::with_limit(SharedStream(Arc::clone(&stream)), MAX_HANDSHAKE_FRAME),
+        };
+        let tx = SocketTx(Arc::clone(&stream));
+        (rx, tx, Arc::new(SocketClose(stream)))
+    }
+}
+
+/// The socket's receiving half: the frame reader and its buffer.
+pub struct SocketRx {
+    reader: FrameReader<SharedStream>,
+}
+
+impl RecvHalf for SocketRx {
+    fn recv_timeout(&mut self, d: Duration) -> io::Result<Option<ServerMsg>> {
         // A zero timeout would mean "block forever" to the OS.
-        set_read_timeout(&self.stream, Some(d.max(Duration::from_millis(1))))?;
-        let mut reader = lock(&self.reader);
-        match reader.read_msg::<ServerMsg>() {
+        set_read_timeout(
+            &self.reader.get_ref().0,
+            Some(d.max(Duration::from_millis(1))),
+        )?;
+        match self.reader.read_msg::<ServerMsg>() {
             Ok(m @ Some(_)) => Ok(m),
             Ok(None) => Err(io::ErrorKind::UnexpectedEof.into()),
             Err(e)
@@ -127,16 +116,35 @@ impl Transport for SocketTransport {
         }
     }
 
+    fn welcomed(&mut self) {
+        self.reader.set_limit(MAX_SERVER_FRAME);
+    }
+}
+
+/// The socket's sending half. Only its owner writes, so frames never
+/// interleave.
+pub struct SocketTx(Arc<Stream>);
+
+impl SendHalf for SocketTx {
+    fn send(&mut self, m: &ClientMsg) -> io::Result<()> {
+        write_client_msg(&mut &*self.0, m)
+    }
+}
+
+/// Shuts the socket down both ways.
+struct SocketClose(Arc<Stream>);
+
+impl Close for SocketClose {
     fn close(&self) {
-        let _ = shutdown_stream(&self.stream);
+        let _ = shutdown_stream(&self.0);
     }
+}
 
-    fn welcomed(&self) {
-        lock(&self.reader).set_limit(MAX_SERVER_FRAME);
-    }
+/// `&Stream` is `Read`; this makes the shared stream `Read` by value.
+pub(super) struct SharedStream(pub(super) Arc<Stream>);
 
-    fn stop_server(&self, grace: Duration) -> Result<(), StopError> {
-        let p = self.server.as_ref().ok_or(StopError::Unsupported)?;
-        stop_process(p, SERVER_NAME, grace)
+impl Read for SharedStream {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        (&*self.0).read(buf)
     }
 }

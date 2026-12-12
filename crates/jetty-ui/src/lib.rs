@@ -93,8 +93,8 @@ pub use app::{
     WindowTarget, first_launch, native_options,
 };
 pub use conn::{
-    ConnState, Connect, ConnectRequest, Connection, SocketTransport, StopError, Transport, UiError,
-    connect_or_start_server,
+    Close, ConnState, Connect, ConnectRequest, Connection, RecvHalf, SendHalf, SocketTransport,
+    StopError, Transport, UiError, connect_or_start_server,
 };
 pub use device_loss::WindowFailure;
 pub use gpu::{GpuPower, PowerSource};

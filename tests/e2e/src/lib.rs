@@ -21,10 +21,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded, unbounded};
-use jetty_protocol::{AttachTo, ClientEnv, ClientMsg, ServerMsg};
+use jetty_protocol::{AttachTo, ClientEnv, ServerMsg};
 use jetty_pty::testing::ScriptedSpawner;
 use jetty_server::{ServerConfig, ServerError, run_with_shutdown};
-use jetty_ui::{Connection, SocketTransport, StopError, Transport};
+use jetty_ui::{Close, Connection, RecvHalf, SocketTransport, Transport};
 use tempfile::TempDir;
 
 /// The upper bound of every wait. Generous, so a loaded machine does not fail
@@ -214,11 +214,27 @@ pub struct Tap<T> {
 }
 
 impl<T: Transport> Transport for Tap<T> {
-    fn send(&self, m: &ClientMsg) -> io::Result<()> {
-        self.inner.send(m)
-    }
+    type Rx = TapRx<T::Rx>;
+    type Tx = T::Tx;
 
-    fn recv_timeout(&self, d: Duration) -> io::Result<Option<ServerMsg>> {
+    fn split(self) -> (Self::Rx, Self::Tx, Arc<dyn Close>) {
+        let (rx, tx, close) = self.inner.split();
+        let rx = TapRx {
+            inner: rx,
+            seen: self.seen,
+        };
+        (rx, tx, close)
+    }
+}
+
+/// A [`Tap`]'s receiving half: records each message its inner half hands up.
+pub struct TapRx<R> {
+    inner: R,
+    seen: Sender<ServerMsg>,
+}
+
+impl<R: RecvHalf> RecvHalf for TapRx<R> {
+    fn recv_timeout(&mut self, d: Duration) -> io::Result<Option<ServerMsg>> {
         let got = self.inner.recv_timeout(d)?;
         if let Some(m) = &got {
             // A test that stopped looking drops the receiver; the connection goes on.
@@ -227,16 +243,8 @@ impl<T: Transport> Transport for Tap<T> {
         Ok(got)
     }
 
-    fn close(&self) {
-        self.inner.close();
-    }
-
-    fn welcomed(&self) {
+    fn welcomed(&mut self) {
         self.inner.welcomed();
-    }
-
-    fn stop_server(&self, grace: Duration) -> Result<(), StopError> {
-        self.inner.stop_server(grace)
     }
 }
 

@@ -4,9 +4,10 @@
 use std::io;
 use std::time::Duration;
 
-use jetty_platform::{ProcessHandle, Signal, process_name};
+use jetty_platform::{ProcessHandle, Signal, Stream, peer_pid, process_name};
 
-/// Why [`Connection::stop_server`] did not stop the server.
+/// Why [`Connection::stop_server`](super::Connection::stop_server) did not
+/// stop the server.
 #[derive(Debug, thiserror::Error)]
 pub enum StopError {
     /// The process serving the socket is not named `jetty-server`; it is
@@ -31,7 +32,7 @@ impl From<io::Error> for StopError {
     }
 }
 
-/// How long [`Connection::stop_server`] gives the server to end after
+/// How long [`Connection::stop_server`](super::Connection::stop_server) gives the server to end after
 /// `SIGTERM` before it sends `SIGKILL` (ADR-0015).
 pub(crate) const STOP_GRACE: Duration = Duration::from_secs(5);
 /// How long to wait for the process to go after `SIGKILL`.
@@ -40,8 +41,9 @@ const KILL_WAIT: Duration = Duration::from_secs(1);
 pub(super) const SERVER_NAME: &str = "jetty-server";
 
 /// The server's process: its pid (to read its name) and a pidfd (to signal
-/// it), opened together right after the connect.
-pub(super) struct ServerProcess {
+/// it), opened together right after the connect. It outlives the socket's
+/// end, so an incompatible server can be stopped after it hung up.
+pub(crate) struct ServerProcess {
     pub(super) pid: u32,
     pub(super) pidfd: ProcessHandle,
 }
@@ -52,6 +54,35 @@ impl ServerProcess {
             pid,
             pidfd: ProcessHandle::open(pid)?,
         })
+    }
+
+    /// Pins the process serving `stream`, from the socket's peer
+    /// credentials, so it can be stopped later without risk of hitting a
+    /// recycled pid. Call it right after the connect. `None`, said in the
+    /// log, when it cannot be identified: that server cannot be restarted
+    /// from here.
+    pub(crate) fn serving(stream: &Stream) -> Option<Self> {
+        match peer_pid(stream).map(Self::open) {
+            Some(Ok(p)) => Some(p),
+            Some(Err(e)) => {
+                tracing::warn!(error = %e, "cannot pin the server's process; it cannot be restarted from here");
+                None
+            }
+            None => {
+                tracing::warn!(
+                    "the socket names no server process; it cannot be restarted from here"
+                );
+                None
+            }
+        }
+    }
+
+    /// Stops the server: see [`stop_process`].
+    ///
+    /// # Errors
+    /// See [`StopError`].
+    pub(super) fn stop(&self, grace: Duration) -> Result<(), StopError> {
+        stop_process(self, SERVER_NAME, grace)
     }
 }
 

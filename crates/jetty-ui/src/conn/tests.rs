@@ -1,37 +1,251 @@
 //! The connection's tests: the scripted [`Fake`] transport, the handshake,
 //! the threads, the server's process, and connecting over a real socket.
+//!
+//! No test sleeps: a wait is a receive with a deadline ([`LIVENESS`], which
+//! only guards against a hang), on what the fake saw ([`Server`]), on the
+//! connection's repaints ([`Woken`]), or on a test server's thread.
 
 use super::connect::connect_or_start_at;
 use super::server_process::{SERVER_NAME, ServerProcess, stop_process};
 use super::transport::SharedStream;
 use super::*;
+use crossbeam_channel::RecvTimeoutError;
+use jetty_platform::Stream;
 use jetty_protocol::{FrameReader, MAX_HANDSHAKE_FRAME, PROTO_VERSION, write_msg};
-use std::collections::VecDeque;
+use std::cell::{Cell, RefCell};
 use std::io;
+use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::sync::atomic::AtomicUsize;
 use std::time::Instant;
 
-type Script = VecDeque<io::Result<Option<ServerMsg>>>;
+/// The upper bound of every wait: generous, so a loaded machine does not
+/// fail a test; no test relies on it for timing.
+const LIVENESS: Duration = Duration::from_secs(10);
 
-/// A transport that plays back a script and records what is sent.
-struct Fake {
-    script: Mutex<Script>,
-    sent: Arc<Mutex<Vec<ClientMsg>>>,
-    send_delay: Duration,
-    /// How many sends succeed; every later one fails with `BrokenPipe`.
-    sends_ok: AtomicUsize,
-    /// How many sends failed.
-    failed_sends: AtomicUsize,
-    /// Wait this long before each receive.
-    recv_delay: Duration,
-    /// How many times `close` was called.
-    closes: AtomicUsize,
-    /// Each receive waits until the test opens this.
-    recv_gate: Option<Gate>,
+/// What the scripted server does at the reader's next receive.
+type Step = io::Result<Option<ServerMsg>>;
+
+/// What the fake saw, in order across its halves.
+#[derive(Debug)]
+enum Seen {
+    /// A send that went through.
+    Sent(ClientMsg),
+    /// A send that failed with `BrokenPipe`.
+    SendFailed,
+    /// A send waiting for the send gate.
+    SendWaiting,
+    /// The reader took this message.
+    Gave(ServerMsg),
+    /// The transport was closed.
+    Closed,
+    /// The receiving half was let go: the reader returned.
+    RxDropped,
+    /// The sending half was let go.
+    TxDropped,
 }
 
-/// A gate receives wait on until the test opens it.
+/// A transport whose reader takes the steps the test's [`Server`] end
+/// pushes, and which tells that end what it saw.
+struct Fake {
+    steps: Receiver<Step>,
+    /// Pushes end of stream when the transport is closed, as a socket's
+    /// reads end at a shutdown.
+    hangup: Sender<Step>,
+    log: Sender<Seen>,
+    /// How many sends succeed; every later one fails with `BrokenPipe`.
+    sends_ok: usize,
+    /// Sends after the first `n` wait until the gate opens.
+    send_gate: Option<(usize, Arc<Gate>)>,
+}
+
+/// The test's end of a [`Fake`]: the steps its reader takes next, and what
+/// it saw.
+struct Server {
+    steps: Sender<Step>,
+    log: Receiver<Seen>,
+}
+
+/// A fake whose reader takes `script` first, and the test's end of it.
+fn scripted(script: Vec<Step>) -> (Fake, Server) {
+    let (steps_tx, steps) = unbounded();
+    for step in script {
+        steps_tx.send(step).expect("the fake's steps");
+    }
+    let (log_tx, log) = unbounded();
+    let fake = Fake {
+        steps,
+        hangup: steps_tx.clone(),
+        log: log_tx,
+        sends_ok: usize::MAX,
+        send_gate: None,
+    };
+    (
+        fake,
+        Server {
+            steps: steps_tx,
+            log,
+        },
+    )
+}
+
+impl Server {
+    /// The reader takes `step` after what it was given before.
+    fn push(&self, step: Step) {
+        // A reader already gone takes nothing more.
+        let _ = self.steps.send(step);
+    }
+
+    /// The next thing the fake saw.
+    fn next(&self) -> Seen {
+        self.log
+            .recv_timeout(LIVENESS)
+            .expect("the fake saw nothing more")
+    }
+
+    /// Waits until the fake sees something `pick` takes, and returns it;
+    /// what it saw before is dropped.
+    fn wait<T>(&self, what: &str, mut pick: impl FnMut(Seen) -> Option<T>) -> T {
+        let deadline = Instant::now() + LIVENESS;
+        loop {
+            match self.log.recv_deadline(deadline) {
+                Ok(seen) => {
+                    if let Some(v) = pick(seen) {
+                        return v;
+                    }
+                }
+                Err(e) => panic!("{what}: not seen ({e})"),
+            }
+        }
+    }
+
+    /// The next `n` messages sent, skipping the rest of what the fake saw.
+    fn sent(&self, n: usize) -> Vec<ClientMsg> {
+        (0..n)
+            .map(|_| {
+                self.wait(
+                    "a send",
+                    |s| if let Seen::Sent(m) = s { Some(m) } else { None },
+                )
+            })
+            .collect()
+    }
+
+    /// Waits until the reader returned (it let go of its half).
+    fn reader_done(&self) {
+        self.wait("the reader returns", |s| {
+            matches!(s, Seen::RxDropped).then_some(())
+        });
+    }
+
+    /// Everything the fake saw until both halves were let go: the threads
+    /// are done with the transport.
+    fn until_released(&self) -> Vec<Seen> {
+        let mut seen = Vec::new();
+        let released = |seen: &[Seen]| {
+            seen.iter().any(|s| matches!(s, Seen::RxDropped))
+                && seen.iter().any(|s| matches!(s, Seen::TxDropped))
+        };
+        while !released(&seen) {
+            seen.push(self.next());
+        }
+        seen
+    }
+}
+
+impl Transport for Fake {
+    type Rx = FakeRx;
+    type Tx = FakeTx;
+
+    fn split(self) -> (FakeRx, FakeTx, Arc<dyn Close>) {
+        let rx = FakeRx {
+            steps: self.steps,
+            log: self.log.clone(),
+        };
+        let tx = FakeTx {
+            log: self.log.clone(),
+            sends_ok: self.sends_ok,
+            gate: self.send_gate,
+            sends: 0,
+        };
+        let close = FakeClose {
+            hangup: self.hangup,
+            log: self.log,
+        };
+        (rx, tx, Arc::new(close))
+    }
+}
+
+struct FakeRx {
+    steps: Receiver<Step>,
+    log: Sender<Seen>,
+}
+
+impl RecvHalf for FakeRx {
+    fn recv_timeout(&mut self, d: Duration) -> io::Result<Option<ServerMsg>> {
+        match self.steps.recv_timeout(d) {
+            Ok(step) => {
+                if let Ok(Some(m)) = &step {
+                    let _ = self.log.send(Seen::Gave(m.clone()));
+                }
+                step
+            }
+            Err(RecvTimeoutError::Timeout) => Ok(None),
+            Err(RecvTimeoutError::Disconnected) => eof(),
+        }
+    }
+}
+
+impl Drop for FakeRx {
+    fn drop(&mut self) {
+        let _ = self.log.send(Seen::RxDropped);
+    }
+}
+
+struct FakeTx {
+    log: Sender<Seen>,
+    sends_ok: usize,
+    gate: Option<(usize, Arc<Gate>)>,
+    sends: usize,
+}
+
+impl SendHalf for FakeTx {
+    fn send(&mut self, m: &ClientMsg) -> io::Result<()> {
+        self.sends += 1;
+        if let Some((free, gate)) = &self.gate
+            && self.sends > *free
+        {
+            let _ = self.log.send(Seen::SendWaiting);
+            gate.wait();
+        }
+        if self.sends > self.sends_ok {
+            let _ = self.log.send(Seen::SendFailed);
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
+        let _ = self.log.send(Seen::Sent(m.clone()));
+        Ok(())
+    }
+}
+
+impl Drop for FakeTx {
+    fn drop(&mut self) {
+        let _ = self.log.send(Seen::TxDropped);
+    }
+}
+
+struct FakeClose {
+    hangup: Sender<Step>,
+    log: Sender<Seen>,
+}
+
+impl Close for FakeClose {
+    fn close(&self) {
+        let _ = self.log.send(Seen::Closed);
+        let _ = self.hangup.send(eof());
+    }
+}
+
+/// A gate sends wait on until the test opens it.
 #[derive(Default)]
 struct Gate {
     open: Mutex<bool>,
@@ -52,68 +266,55 @@ impl Gate {
     }
 }
 
-impl Fake {
-    fn new(script: Vec<io::Result<Option<ServerMsg>>>) -> (Self, Arc<Mutex<Vec<ClientMsg>>>) {
-        let sent = Arc::new(Mutex::new(Vec::new()));
-        let fake = Self {
-            script: Mutex::new(script.into()),
-            sent: Arc::clone(&sent),
-            send_delay: Duration::ZERO,
-            sends_ok: AtomicUsize::new(usize::MAX),
-            failed_sends: AtomicUsize::new(0),
-            recv_delay: Duration::ZERO,
-            closes: AtomicUsize::new(0),
-            recv_gate: None,
-        };
-        (fake, sent)
+/// The connection's repaints, which follow every state change and message.
+struct Woken(Receiver<()>);
+
+/// A repaint callback, and the test's end of it.
+fn woken() -> (Box<dyn Fn() + Send>, Woken) {
+    let (tx, rx) = unbounded();
+    (
+        Box::new(move || {
+            let _ = tx.send(());
+        }),
+        Woken(rx),
+    )
+}
+
+impl Woken {
+    /// Waits until the connection's state satisfies `ok`.
+    fn wait_for(&self, c: &Connection, what: &str, ok: impl Fn(&ConnState) -> bool) {
+        let deadline = Instant::now() + LIVENESS;
+        while !ok(&c.state()) {
+            assert!(
+                self.0.recv_deadline(deadline).is_ok(),
+                "timed out waiting for {what}; state {:?}",
+                c.state()
+            );
+        }
+    }
+
+    /// Waits for the next message the connection hands up.
+    fn next_msg(&self, c: &Connection) -> ServerMsg {
+        let deadline = Instant::now() + LIVENESS;
+        loop {
+            if let Some(m) = c.try_iter().next() {
+                return m;
+            }
+            assert!(
+                self.0.recv_deadline(deadline).is_ok(),
+                "no message arrived; state {:?}",
+                c.state()
+            );
+        }
     }
 }
 
-impl Transport for Fake {
-    fn send(&self, m: &ClientMsg) -> io::Result<()> {
-        thread::sleep(self.send_delay);
-        if self
-            .sends_ok
-            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
-            .is_err()
-        {
-            self.failed_sends.fetch_add(1, Ordering::SeqCst);
-            return Err(io::ErrorKind::BrokenPipe.into());
-        }
-        lock(&self.sent).push(m.clone());
-        Ok(())
-    }
-
-    fn recv_timeout(&self, d: Duration) -> io::Result<Option<ServerMsg>> {
-        thread::sleep(self.recv_delay);
-        if let Some(gate) = &self.recv_gate {
-            gate.wait();
-        }
-        let next = lock(&self.script).pop_front();
-        next.unwrap_or_else(|| {
-            thread::sleep(d.min(Duration::from_millis(5)));
-            Ok(None)
-        })
-    }
-
-    fn close(&self) {
-        self.closes.fetch_add(1, Ordering::SeqCst);
-    }
-}
-
-/// A fake the test keeps a handle on, to see when the threads let go.
-struct Shared2(Arc<Fake>);
-
-impl Transport for Shared2 {
-    fn send(&self, m: &ClientMsg) -> io::Result<()> {
-        self.0.send(m)
-    }
-    fn recv_timeout(&self, d: Duration) -> io::Result<Option<ServerMsg>> {
-        self.0.recv_timeout(d)
-    }
-    fn close(&self) {
-        self.0.close();
-    }
+/// A connection over `fake`, attached by default, and its repaints.
+fn open(fake: Fake) -> (Connection, Woken) {
+    let (repaint, woken) = woken();
+    let c = Connection::new(fake, AttachTo::Default, None, ClientEnv::default(), repaint)
+        .expect("the connection's threads");
+    (c, woken)
 }
 
 fn welcome() -> ServerMsg {
@@ -131,45 +332,33 @@ fn notice(text: &str) -> ServerMsg {
     ServerMsg::notice(text)
 }
 
-fn no_repaint() -> Box<dyn Fn() + Send> {
-    Box::new(|| {})
-}
-
 fn no_trace() -> Arc<FrameStamps> {
     Arc::new(FrameStamps::new(false))
 }
 
-fn wait_for(c: &Connection, what: &str, ok: impl Fn(&ConnState) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while !ok(&c.state()) {
-        assert!(
-            Instant::now() < deadline,
-            "timed out waiting for {what}; state {:?}",
-            c.state()
-        );
-        thread::sleep(Duration::from_millis(2));
+/// What a window asks a connect for: `attach`, waking `repaint`.
+fn request(attach: AttachTo, repaint: Box<dyn Fn() + Send>) -> ConnectRequest {
+    ConnectRequest {
+        attach,
+        launch: None,
+        env: ClientEnv::default(),
+        repaint,
+        trace: no_trace(),
     }
+}
+
+/// A wait between connect tries that must not come: the server listens.
+fn no_wait(_: Duration) {
+    panic!("no wait: the server already listens");
 }
 
 #[test]
 fn hello_goes_first_and_welcome_makes_the_connection_ready() {
-    let (fake, sent) = Fake::new(vec![Ok(Some(welcome()))]);
-    let c = Connection::new(
-        fake,
-        AttachTo::Default,
-        None,
-        ClientEnv::default(),
-        no_repaint(),
-    )
-    .unwrap();
-    wait_for(&c, "Ready", |s| *s == ConnState::Ready);
+    let (fake, server) = scripted(vec![Ok(Some(welcome()))]);
+    let (c, woken) = open(fake);
+    woken.wait_for(&c, "Ready", |s| *s == ConnState::Ready);
     c.send(ClientMsg::Pace { refresh_hz: 60.0 });
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while lock(&sent).len() < 3 {
-        assert!(Instant::now() < deadline, "messages were not sent");
-        thread::sleep(Duration::from_millis(2));
-    }
-    let sent = lock(&sent);
+    let sent = server.sent(3);
     assert!(matches!(sent[0], ClientMsg::Hello { proto, .. } if proto == PROTO_VERSION));
     assert!(matches!(sent[1], ClientMsg::Attach { .. }));
     assert!(matches!(sent[2], ClientMsg::Pace { .. }));
@@ -179,58 +368,37 @@ fn hello_goes_first_and_welcome_makes_the_connection_ready() {
 /// in order.
 #[test]
 fn messages_queued_before_welcome_follow_attach_in_order() {
-    let (mut fake, _) = Fake::new(vec![Ok(Some(welcome()))]);
-    fake.recv_gate = Some(Gate::default());
-    let fake = Arc::new(fake);
-    let c = Connection::new(
-        Shared2(Arc::clone(&fake)),
-        AttachTo::Default,
-        None,
-        ClientEnv::default(),
-        no_repaint(),
-    )
-    .unwrap();
+    let (fake, server) = scripted(vec![]);
+    let (c, woken) = open(fake);
     let (first, second) = (
         ClientMsg::Pace { refresh_hz: 30.0 },
         ClientMsg::Pace { refresh_hz: 60.0 },
     );
     c.send(first.clone());
     c.send(second.clone());
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while lock(&fake.sent).len() < 2 {
-        assert!(Instant::now() < deadline, "Hello and Attach were not sent");
-        thread::sleep(Duration::from_millis(2));
-    }
-    // Time for a writer that did not wait to write what was queued.
-    thread::sleep(Duration::from_millis(30));
-    {
-        let sent = lock(&fake.sent);
-        assert!(
-            matches!(
-                sent.as_slice(),
-                [ClientMsg::Hello { .. }, ClientMsg::Attach { .. }]
-            ),
-            "nothing is written before Welcome: {sent:?}"
-        );
-    }
-    assert_eq!(c.state(), ConnState::Connecting);
-    fake.recv_gate.as_ref().expect("the gate is set").open();
-    wait_for(&c, "Ready", |s| *s == ConnState::Ready);
-    while lock(&fake.sent).len() < 4 {
-        assert!(
-            Instant::now() < deadline,
-            "the queued messages were not sent"
-        );
-        thread::sleep(Duration::from_millis(2));
-    }
-    let sent = lock(&fake.sent);
+    let handshake: Vec<Seen> = (0..2).map(|_| server.next()).collect();
     assert!(
         matches!(
-            sent.as_slice(),
-            [ClientMsg::Hello { .. }, ClientMsg::Attach { .. }, a, b]
+            handshake.as_slice(),
+            [
+                Seen::Sent(ClientMsg::Hello { .. }),
+                Seen::Sent(ClientMsg::Attach { .. })
+            ]
+        ),
+        "{handshake:?}"
+    );
+    assert_eq!(c.state(), ConnState::Connecting);
+    server.push(Ok(Some(welcome())));
+    woken.wait_for(&c, "Ready", |s| *s == ConnState::Ready);
+    // Nothing is written before Welcome: the next thing the fake sees is the reader taking it.
+    let after: Vec<Seen> = (0..3).map(|_| server.next()).collect();
+    assert!(
+        matches!(
+            after.as_slice(),
+            [Seen::Gave(ServerMsg::Welcome { .. }), Seen::Sent(a), Seen::Sent(b)]
                 if *a == first && *b == second
         ),
-        "{sent:?}"
+        "{after:?}"
     );
 }
 
@@ -251,9 +419,11 @@ fn welcome_at_a_supported_older_version_is_accepted() {
         proto: older,
         server_version: "0.9.0".into(),
     };
-    let (fake, _) = Fake::new(vec![Ok(Some(msg))]);
+    let (fake, _server) = scripted(vec![Ok(Some(msg))]);
+    let (mut rx, mut tx, _close) = fake.split();
     assert!(handshake(
-        &fake,
+        &mut rx,
+        &mut tx,
         &shared,
         test_hello(),
         &[PROTO_VERSION, older]
@@ -269,8 +439,15 @@ fn welcome_at_an_unsupported_version_is_incompatible() {
         proto: PROTO_VERSION - 1,
         server_version: "0.9.0".into(),
     };
-    let (fake, _) = Fake::new(vec![Ok(Some(msg))]);
-    assert!(!handshake(&fake, &shared, test_hello(), &[PROTO_VERSION]));
+    let (fake, _server) = scripted(vec![Ok(Some(msg))]);
+    let (mut rx, mut tx, _close) = fake.split();
+    assert!(!handshake(
+        &mut rx,
+        &mut tx,
+        &shared,
+        test_hello(),
+        &[PROTO_VERSION]
+    ));
     assert!(matches!(
         *lock(&shared.state),
         ConnState::Incompatible { .. }
@@ -286,17 +463,10 @@ fn a_refusal_behind_a_failed_write_is_incompatible() {
         server_proto: PROTO_VERSION + 1,
         server_version: "9.9.9".into(),
     };
-    let (fake, _) = Fake::new(vec![Ok(Some(msg)), eof()]);
-    fake.sends_ok.store(1, Ordering::SeqCst);
-    let c = Connection::new(
-        fake,
-        AttachTo::Default,
-        None,
-        ClientEnv::default(),
-        no_repaint(),
-    )
-    .unwrap();
-    wait_for(&c, "Incompatible", |s| {
+    let (mut fake, _server) = scripted(vec![Ok(Some(msg)), eof()]);
+    fake.sends_ok = 1;
+    let (c, woken) = open(fake);
+    woken.wait_for(&c, "Incompatible", |s| {
         matches!(s, ConnState::Incompatible { .. })
     });
     assert_eq!(
@@ -312,56 +482,31 @@ fn a_refusal_behind_a_failed_write_is_incompatible() {
 /// end the connection as the server gone.
 #[test]
 fn a_handshake_out_of_order_is_server_gone() {
-    let (fake, _) = Fake::new(vec![Ok(Some(notice("early"))), Ok(Some(welcome()))]);
-    let c = Connection::new(
-        fake,
-        AttachTo::Default,
-        None,
-        ClientEnv::default(),
-        no_repaint(),
-    )
-    .unwrap();
-    wait_for(&c, "ServerGone", |s| *s == ConnState::ServerGone);
+    let (fake, _server) = scripted(vec![Ok(Some(notice("early"))), Ok(Some(welcome()))]);
+    let (c, woken) = open(fake);
+    woken.wait_for(&c, "ServerGone", |s| *s == ConnState::ServerGone);
     assert_eq!(c.try_iter().count(), 0, "nothing reaches the UI");
 
-    let (fake, _) = Fake::new(vec![Ok(Some(welcome())), Ok(Some(welcome()))]);
-    let c = Connection::new(
-        fake,
-        AttachTo::Default,
-        None,
-        ClientEnv::default(),
-        no_repaint(),
-    )
-    .unwrap();
-    wait_for(&c, "ServerGone", |s| *s == ConnState::ServerGone);
+    let (fake, _server) = scripted(vec![Ok(Some(welcome())), Ok(Some(welcome()))]);
+    let (c, woken) = open(fake);
+    woken.wait_for(&c, "ServerGone", |s| *s == ConnState::ServerGone);
 }
 
 #[test]
 fn proto_is_none_before_welcome() {
-    let (fake, _sent) = Fake::new(vec![]);
-    let c = Connection::new(
-        fake,
-        AttachTo::Default,
-        None,
-        ClientEnv::default(),
-        no_repaint(),
-    )
-    .unwrap();
+    let (fake, _server) = scripted(vec![]);
+    let (c, _woken) = open(fake);
     assert_eq!(c.proto(), None);
 }
 
 #[test]
 fn attach_follows_hello() {
     let to = AttachTo::Workspace(5.into());
-    let (fake, sent) = Fake::new(vec![Ok(Some(welcome()))]);
-    let c = Connection::new(fake, to.clone(), None, ClientEnv::default(), no_repaint()).unwrap();
-    wait_for(&c, "Ready", |s| *s == ConnState::Ready);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while lock(&sent).len() < 2 {
-        assert!(Instant::now() < deadline, "messages were not sent");
-        thread::sleep(Duration::from_millis(2));
-    }
-    let sent = lock(&sent);
+    let (fake, server) = scripted(vec![Ok(Some(welcome()))]);
+    let (repaint, woken) = woken();
+    let c = Connection::new(fake, to.clone(), None, ClientEnv::default(), repaint).unwrap();
+    woken.wait_for(&c, "Ready", |s| *s == ConnState::Ready);
+    let sent = server.sent(2);
     assert!(matches!(sent[0], ClientMsg::Hello { .. }));
     assert_eq!(
         sent[1],
@@ -383,22 +528,18 @@ fn attach_carries_the_launch() {
     launch.profile = jetty_protocol::WireName::cut("Claude Code here");
     launch.command = [jetty_protocol::WireText::cut("claude")].into();
     launch.agent = Some(jetty_protocol::WireText::cut("claude-code"));
-    let (fake, sent) = Fake::new(vec![Ok(Some(welcome()))]);
+    let (fake, server) = scripted(vec![Ok(Some(welcome()))]);
+    let (repaint, woken) = woken();
     let c = Connection::new(
         fake,
         to.clone(),
         Some(launch.clone()),
         ClientEnv::default(),
-        no_repaint(),
+        repaint,
     )
     .unwrap();
-    wait_for(&c, "Ready", |s| *s == ConnState::Ready);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while lock(&sent).len() < 2 {
-        assert!(Instant::now() < deadline, "messages were not sent");
-        thread::sleep(Duration::from_millis(2));
-    }
-    let sent = lock(&sent);
+    woken.wait_for(&c, "Ready", |s| *s == ConnState::Ready);
+    let sent = server.sent(2);
     assert_eq!(
         sent[1],
         ClientMsg::Attach {
@@ -420,15 +561,11 @@ fn attach_carries_the_clients_session_variables() {
     env.session_bus = Some(jetty_protocol::WireText::cut(
         "unix:path=/run/user/1000/bus",
     ));
-    let (fake, sent) = Fake::new(vec![Ok(Some(welcome()))]);
-    let c = Connection::new(fake, AttachTo::Default, None, env.clone(), no_repaint()).unwrap();
-    wait_for(&c, "Ready", |s| *s == ConnState::Ready);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while lock(&sent).len() < 2 {
-        assert!(Instant::now() < deadline, "messages were not sent");
-        thread::sleep(Duration::from_millis(2));
-    }
-    let sent = lock(&sent);
+    let (fake, server) = scripted(vec![Ok(Some(welcome()))]);
+    let (repaint, woken) = woken();
+    let c = Connection::new(fake, AttachTo::Default, None, env.clone(), repaint).unwrap();
+    woken.wait_for(&c, "Ready", |s| *s == ConnState::Ready);
+    let sent = server.sent(2);
     assert_eq!(
         sent[1],
         ClientMsg::Attach {
@@ -446,42 +583,32 @@ fn the_reader_stamps_each_update_on_arrival() {
     let mut update = jetty_protocol::TermUpdate::default();
     (update.seq, update.cols, update.rows) = (3, 10, 1);
     update.row_starts = vec![jetty_protocol::Pos::default()];
-    let (fake, _) = Fake::new(vec![
+    let (fake, _server) = scripted(vec![
         Ok(Some(welcome())),
         Ok(Some(ServerMsg::TermUpdate(update))),
     ]);
     let trace = Arc::new(FrameStamps::new(true));
     let before = jetty_platform::monotonic_ns();
+    let (repaint, woken) = woken();
     let c = Connection::traced(
         fake,
         AttachTo::Default,
         None,
         ClientEnv::default(),
-        no_repaint(),
+        repaint,
         Arc::clone(&trace),
     )
     .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while c.try_iter().next().is_none() {
-        assert!(Instant::now() < deadline, "the update never arrived");
-        thread::sleep(Duration::from_millis(2));
-    }
+    woken.next_msg(&c);
     let received = trace.drawn(3).expect("the update was stamped");
     assert!((before..=jetty_platform::monotonic_ns()).contains(&received));
 }
 
 #[test]
 fn client_reports_server_gone() {
-    let (fake, _) = Fake::new(vec![Ok(Some(welcome())), eof()]);
-    let c = Connection::new(
-        fake,
-        AttachTo::Default,
-        None,
-        ClientEnv::default(),
-        no_repaint(),
-    )
-    .unwrap();
-    wait_for(&c, "ServerGone", |s| *s == ConnState::ServerGone);
+    let (fake, _server) = scripted(vec![Ok(Some(welcome())), eof()]);
+    let (c, woken) = open(fake);
+    woken.wait_for(&c, "ServerGone", |s| *s == ConnState::ServerGone);
 }
 
 #[test]
@@ -491,19 +618,13 @@ fn incompatible_server_state() {
         server_version: "9.9.9".into(),
     };
     // The server hangs up after refusing; that must not read as "gone".
-    let (fake, _) = Fake::new(vec![Ok(Some(msg)), eof()]);
-    let c = Connection::new(
-        fake,
-        AttachTo::Default,
-        None,
-        ClientEnv::default(),
-        no_repaint(),
-    )
-    .unwrap();
-    wait_for(&c, "Incompatible", |s| {
+    let (fake, server) = scripted(vec![Ok(Some(msg)), eof()]);
+    let (c, woken) = open(fake);
+    woken.wait_for(&c, "Incompatible", |s| {
         matches!(s, ConnState::Incompatible { .. })
     });
-    thread::sleep(Duration::from_millis(30));
+    // The reader is done: nothing later can change the state.
+    server.reader_done();
     assert_eq!(
         c.state(),
         ConnState::Incompatible {
@@ -519,16 +640,9 @@ fn incompatible_reports_the_server_proto() {
         server_proto: 2,
         server_version: "0.0.9".into(),
     };
-    let (fake, _) = Fake::new(vec![Ok(Some(msg)), eof()]);
-    let c = Connection::new(
-        fake,
-        AttachTo::Default,
-        None,
-        ClientEnv::default(),
-        no_repaint(),
-    )
-    .unwrap();
-    wait_for(&c, "Incompatible", |s| {
+    let (fake, _server) = scripted(vec![Ok(Some(msg)), eof()]);
+    let (c, woken) = open(fake);
+    woken.wait_for(&c, "Incompatible", |s| {
         matches!(s, ConnState::Incompatible { .. })
     });
     assert!(matches!(
@@ -542,15 +656,8 @@ fn incompatible_reports_the_server_proto() {
 
 #[test]
 fn stop_server_is_unsupported_on_other_transports() {
-    let (fake, _) = Fake::new(vec![]);
-    let c = Connection::new(
-        fake,
-        AttachTo::Default,
-        None,
-        ClientEnv::default(),
-        no_repaint(),
-    )
-    .unwrap();
+    let (fake, _server) = scripted(vec![]);
+    let (c, _woken) = open(fake);
     assert!(matches!(
         c.stop_server(Duration::from_millis(10)),
         Err(StopError::Unsupported)
@@ -558,12 +665,18 @@ fn stop_server_is_unsupported_on_other_transports() {
 }
 
 /// A child process killed and reaped on drop, so a failing test leaves
-/// nothing running.
+/// nothing running. Its standard input stays open, so a `read` in its
+/// script waits until it is signalled.
 struct ChildGuard(std::process::Child);
 
 impl ChildGuard {
     fn id(&self) -> u32 {
         self.0.id()
+    }
+
+    /// Waits for the process to end and returns the signal that ended it.
+    fn ended_by(&mut self) -> Option<i32> {
+        self.0.wait().expect("wait for the child").signal()
     }
 }
 
@@ -574,15 +687,6 @@ impl Drop for ChildGuard {
     }
 }
 
-/// Waits until process `pid` is named `name` (after its `exec`).
-fn wait_named(pid: u32, name: &str) {
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while jetty_platform::process_name(pid).as_deref() != Some(name) {
-        assert!(Instant::now() < deadline, "{name} never started");
-        thread::sleep(Duration::from_millis(2));
-    }
-}
-
 /// Starts `sh -c script` and waits for its first output line, so the
 /// script's traps are set before the test signals it.
 fn ready_child(script: &str) -> (ChildGuard, ServerProcess) {
@@ -590,6 +694,7 @@ fn ready_child(script: &str) -> (ChildGuard, ServerProcess) {
     let mut child = std::process::Command::new("sh")
         .arg("-c")
         .arg(script)
+        .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .spawn()
         .expect("spawn sh");
@@ -604,11 +709,13 @@ fn ready_child(script: &str) -> (ChildGuard, ServerProcess) {
     (child, proc)
 }
 
+/// `SIGTERM` and `SIGKILL` on Linux.
+const SIGTERM: i32 = 15;
+const SIGKILL: i32 = 9;
+
 #[test]
 fn stop_refuses_a_process_that_is_not_the_server() {
-    let (child, proc) = ready_child("echo ready; exec sleep 30");
-    // Wait for the exec so the name is `sleep`, not `sh`.
-    wait_named(child.id(), "sleep");
+    let (_child, proc) = ready_child("echo ready; read x");
     assert!(matches!(
         stop_process(&proc, SERVER_NAME, Duration::from_millis(10)),
         Err(StopError::NotOurServer)
@@ -619,24 +726,19 @@ fn stop_refuses_a_process_that_is_not_the_server() {
 #[test]
 fn stop_sends_term_then_kill() {
     // Exits on SIGTERM.
-    let (child, proc) = ready_child("echo ready; exec sleep 30");
-    wait_named(child.id(), "sleep");
-    let t0 = Instant::now();
-    stop_process(&proc, "sleep", Duration::from_secs(5)).expect("stopped by TERM");
-    assert!(
-        t0.elapsed() < Duration::from_secs(5),
-        "TERM alone stopped it"
-    );
-    drop(child);
+    let (mut child, proc) = ready_child("echo ready; read x");
+    let name = jetty_platform::process_name(child.id()).expect("name");
+    stop_process(&proc, &name, Duration::from_secs(5)).expect("stopped by TERM");
+    assert_eq!(child.ended_by(), Some(SIGTERM), "TERM alone stopped it");
 
     // Ignores SIGTERM: SIGKILL after the grace period.
-    let (child, proc) = ready_child("trap '' TERM; echo ready; while :; do sleep 0.05; done");
+    let (mut child, proc) = ready_child("trap '' TERM; echo ready; read x");
     let name = jetty_platform::process_name(child.id()).expect("name");
-    let t0 = Instant::now();
     stop_process(&proc, &name, Duration::from_millis(200)).expect("stopped by KILL");
-    assert!(
-        t0.elapsed() >= Duration::from_millis(200),
-        "waited the grace period"
+    assert_eq!(
+        child.ended_by(),
+        Some(SIGKILL),
+        "it outlived TERM and the grace period"
     );
     assert!(proc.pidfd.has_exited());
 }
@@ -647,38 +749,25 @@ fn welcome_with_another_protocol_version_is_incompatible() {
         proto: PROTO_VERSION + 1,
         server_version: "9.9.9".into(),
     };
-    let (fake, _) = Fake::new(vec![Ok(Some(msg))]);
-    let c = Connection::new(
-        fake,
-        AttachTo::Default,
-        None,
-        ClientEnv::default(),
-        no_repaint(),
-    )
-    .unwrap();
-    wait_for(&c, "Incompatible", |s| {
+    let (fake, _server) = scripted(vec![Ok(Some(msg))]);
+    let (c, woken) = open(fake);
+    woken.wait_for(&c, "Incompatible", |s| {
         matches!(s, ConnState::Incompatible { .. })
     });
 }
 
 #[test]
 fn window_closed_is_not_server_gone() {
-    let (fake, _) = Fake::new(vec![
+    let (fake, server) = scripted(vec![
         Ok(Some(welcome())),
         Ok(Some(notice("bye"))),
         Ok(Some(ServerMsg::WindowClosed)),
         eof(),
     ]);
-    let c = Connection::new(
-        fake,
-        AttachTo::Default,
-        None,
-        ClientEnv::default(),
-        no_repaint(),
-    )
-    .unwrap();
-    wait_for(&c, "Closed", |s| *s == ConnState::Closed);
-    thread::sleep(Duration::from_millis(30));
+    let (c, woken) = open(fake);
+    woken.wait_for(&c, "Closed", |s| *s == ConnState::Closed);
+    // The reader is done: the end of stream after `WindowClosed` changed nothing.
+    server.reader_done();
     assert_eq!(c.state(), ConnState::Closed);
     // Messages before WindowClosed were delivered.
     assert_eq!(c.try_iter().collect::<Vec<_>>(), vec![notice("bye")]);
@@ -689,43 +778,25 @@ fn write_error_does_not_preempt_window_closed() {
     // The server wrote WindowClosed and hung up; our send (after the
     // handshake's two) hits a broken pipe before the reader gets to the
     // buffered message.
-    let (mut fake, _) = Fake::new(vec![Ok(Some(welcome())), Ok(Some(ServerMsg::WindowClosed))]);
-    fake.sends_ok = AtomicUsize::new(2);
-    fake.recv_delay = Duration::from_millis(100);
-    let fake = Arc::new(fake);
-    let c = Connection::new(
-        Shared2(Arc::clone(&fake)),
-        AttachTo::Default,
-        None,
-        ClientEnv::default(),
-        no_repaint(),
-    )
-    .unwrap();
+    let (mut fake, server) = scripted(vec![Ok(Some(welcome()))]);
+    fake.sends_ok = 2;
+    let (c, woken) = open(fake);
     c.send(ClientMsg::Pace { refresh_hz: 60.0 });
-    wait_for(&c, "Ready", |s| *s == ConnState::Ready);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while fake.failed_sends.load(Ordering::SeqCst) == 0 {
-        assert!(Instant::now() < deadline, "the writer's send did not fail");
-        thread::sleep(Duration::from_millis(2));
-    }
+    woken.wait_for(&c, "Ready", |s| *s == ConnState::Ready);
+    server.wait("the writer's send fails", |s| {
+        matches!(s, Seen::SendFailed).then_some(())
+    });
     assert_ne!(c.state(), ConnState::ServerGone, "writer must not classify");
-    wait_for(&c, "Closed", |s| *s == ConnState::Closed);
+    server.push(Ok(Some(ServerMsg::WindowClosed)));
+    woken.wait_for(&c, "Closed", |s| *s == ConnState::Closed);
 }
 
 #[test]
 fn write_error_then_eof_is_server_gone() {
-    let (mut fake, _) = Fake::new(vec![Ok(Some(welcome())), eof()]);
-    fake.sends_ok = AtomicUsize::new(0);
-    fake.recv_delay = Duration::from_millis(50);
-    let c = Connection::new(
-        fake,
-        AttachTo::Default,
-        None,
-        ClientEnv::default(),
-        no_repaint(),
-    )
-    .unwrap();
-    wait_for(&c, "ServerGone", |s| *s == ConnState::ServerGone);
+    let (mut fake, _server) = scripted(vec![Ok(Some(welcome())), eof()]);
+    fake.sends_ok = 0;
+    let (c, woken) = open(fake);
+    woken.wait_for(&c, "ServerGone", |s| *s == ConnState::ServerGone);
 }
 
 #[test]
@@ -733,20 +804,13 @@ fn invalid_server_message_is_server_gone() {
     let mut bad = jetty_protocol::TermUpdate::default();
     bad.cols = 0;
     bad.rows = 24;
-    let (fake, _) = Fake::new(vec![
+    let (fake, _server) = scripted(vec![
         Ok(Some(welcome())),
         Ok(Some(ServerMsg::TermUpdate(bad))),
         Ok(Some(notice("after"))),
     ]);
-    let c = Connection::new(
-        fake,
-        AttachTo::Default,
-        None,
-        ClientEnv::default(),
-        no_repaint(),
-    )
-    .unwrap();
-    wait_for(&c, "ServerGone", |s| *s == ConnState::ServerGone);
+    let (c, woken) = open(fake);
+    woken.wait_for(&c, "ServerGone", |s| *s == ConnState::ServerGone);
     // Nothing from or after the invalid message reaches the UI.
     assert_eq!(c.try_iter().count(), 0);
 }
@@ -767,44 +831,25 @@ fn a_bad_message_closes_the_transport_and_ends_sends() {
         ("decode error", decode_error()),
     ];
     for (what, ending) in cases {
-        let (fake, _) = Fake::new(vec![ending]);
-        let fake = Arc::new(fake);
-        let c = Connection::new(
-            Shared2(Arc::clone(&fake)),
-            AttachTo::Default,
-            None,
-            ClientEnv::default(),
-            no_repaint(),
-        )
-        .unwrap();
+        let (fake, server) = scripted(vec![ending]);
+        let (c, woken) = open(fake);
         // Queued while connecting, or dropped once the reader ended: never
         // written either way.
         c.send(ClientMsg::Pace { refresh_hz: 30.0 });
-        wait_for(&c, what, |s| {
+        woken.wait_for(&c, what, |s| {
             !matches!(s, ConnState::Connecting | ConnState::Ready)
         });
-        let deadline = Instant::now() + Duration::from_secs(3);
-        // The reader closes after it set the state: wait for the close.
-        while fake.closes.load(Ordering::SeqCst) == 0 {
-            assert!(Instant::now() < deadline, "{what}: transport not closed");
-            thread::sleep(Duration::from_millis(2));
-        }
-        // The reader and the writer each hold an `Arc` of the transport;
-        // only the connection's own is left once both returned.
-        let holders = || {
-            (&*c.transport as &dyn std::any::Any)
-                .downcast_ref::<Arc<Shared2>>()
-                .map_or(0, Arc::strong_count)
-        };
-        while holders() > 1 {
-            assert!(Instant::now() < deadline, "{what}: threads still run");
-            thread::sleep(Duration::from_millis(2));
-        }
-        assert_eq!(fake.closes.load(Ordering::SeqCst), 1, "{what}");
+        // The reader closed the transport, and both threads let go of it.
+        let seen = server.until_released();
+        let closes = seen.iter().filter(|s| matches!(s, Seen::Closed)).count();
+        assert_eq!(closes, 1, "{what}: {seen:?}");
         c.send(ClientMsg::Pace { refresh_hz: 60.0 });
         // The handshake wrote `Hello` and `Attach` before it read the
         // answer; nothing queued, before or after the end, is written.
-        let sent = lock(&fake.sent);
+        let sent: Vec<&ClientMsg> = seen
+            .iter()
+            .filter_map(|s| if let Seen::Sent(m) = s { Some(m) } else { None })
+            .collect();
         assert!(
             matches!(
                 sent.as_slice(),
@@ -842,36 +887,25 @@ fn a_pair_that_ended_takes_no_message_and_no_welcome() {
 
 #[test]
 fn a_send_while_ready_is_written() {
-    let (fake, sent) = Fake::new(vec![Ok(Some(welcome()))]);
-    let c = Connection::new(
-        fake,
-        AttachTo::Default,
-        None,
-        ClientEnv::default(),
-        no_repaint(),
-    )
-    .unwrap();
-    wait_for(&c, "Ready", |s| *s == ConnState::Ready);
+    let (fake, server) = scripted(vec![Ok(Some(welcome()))]);
+    let (c, woken) = open(fake);
+    woken.wait_for(&c, "Ready", |s| *s == ConnState::Ready);
     c.send(ClientMsg::Pace { refresh_hz: 60.0 });
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while !lock(&sent).contains(&ClientMsg::Pace { refresh_hz: 60.0 }) {
-        assert!(
-            Instant::now() < deadline,
-            "the send never reached the transport"
-        );
-        thread::sleep(Duration::from_millis(2));
-    }
+    server.wait("the send reaches the transport", |s| {
+        matches!(s, Seen::Sent(m) if m == ClientMsg::Pace { refresh_hz: 60.0 }).then_some(())
+    });
 }
 
 #[test]
 fn messages_arrive_in_order_and_each_requests_a_repaint() {
-    let (fake, _) = Fake::new(vec![
+    let (fake, _server) = scripted(vec![
         Ok(Some(welcome())),
         Ok(Some(notice("one"))),
         Ok(Some(notice("two"))),
     ]);
     let count = Arc::new(AtomicUsize::new(0));
     let counter = Arc::clone(&count);
+    let (wake, woken) = woken();
     let c = Connection::new(
         fake,
         AttachTo::Default,
@@ -879,16 +913,11 @@ fn messages_arrive_in_order_and_each_requests_a_repaint() {
         ClientEnv::default(),
         Box::new(move || {
             counter.fetch_add(1, Ordering::SeqCst);
+            wake();
         }),
     )
     .unwrap();
-    let mut got = Vec::new();
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while got.len() < 2 {
-        assert!(Instant::now() < deadline, "messages did not arrive");
-        got.extend(c.try_iter());
-        thread::sleep(Duration::from_millis(2));
-    }
+    let got = vec![woken.next_msg(&c), woken.next_msg(&c)];
     assert_eq!(got, vec![notice("one"), notice("two")]);
     assert!(
         count.load(Ordering::SeqCst) >= 3,
@@ -898,62 +927,64 @@ fn messages_arrive_in_order_and_each_requests_a_repaint() {
 
 #[test]
 fn send_does_not_block_on_a_slow_transport() {
-    let (mut fake, sent) = Fake::new(vec![Ok(Some(welcome()))]);
-    fake.send_delay = Duration::from_millis(100);
-    let c = Connection::new(
-        fake,
-        AttachTo::Default,
-        None,
-        ClientEnv::default(),
-        no_repaint(),
-    )
-    .unwrap();
-    let t0 = Instant::now();
-    for _ in 0..20 {
-        c.send(ClientMsg::Pace { refresh_hz: 60.0 });
-    }
-    assert!(t0.elapsed() < Duration::from_millis(50), "send blocked");
+    let (mut fake, server) = scripted(vec![Ok(Some(welcome()))]);
+    let gate = Arc::new(Gate::default());
+    // `Hello` and `Attach` go through; every later send waits for the gate.
+    fake.send_gate = Some((2, Arc::clone(&gate)));
+    let (c, woken) = open(fake);
+    woken.wait_for(&c, "Ready", |s| *s == ConnState::Ready);
+    c.send(ClientMsg::Pace { refresh_hz: 60.0 });
+    server.wait("the writer waits in the transport", |s| {
+        matches!(s, Seen::SendWaiting).then_some(())
+    });
+    // The sends run on a thread of their own, so one that blocks fails the
+    // test instead of hanging it.
+    let (done_tx, done) = bounded(1);
+    thread::spawn(move || {
+        for _ in 0..20 {
+            c.send(ClientMsg::Pace { refresh_hz: 60.0 });
+        }
+        let _ = done_tx.send(c);
+    });
+    let c = done
+        .recv_timeout(LIVENESS)
+        .expect("send blocked while the transport's send waits");
+    gate.open();
     drop(c);
-    drop(sent);
 }
 
 #[test]
 fn dropping_the_connection_stops_the_threads() {
-    let (fake, _) = Fake::new(vec![]);
-    let fake = Arc::new(fake);
-    let c = Connection::new(
-        Shared2(Arc::clone(&fake)),
-        AttachTo::Default,
-        None,
-        ClientEnv::default(),
-        no_repaint(),
-    )
-    .unwrap();
+    let (fake, server) = scripted(vec![]);
+    let (c, _woken) = open(fake);
     drop(c);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Arc::strong_count(&fake) > 1 {
-        assert!(
-            Instant::now() < deadline,
-            "threads still hold the transport"
-        );
-        thread::sleep(Duration::from_millis(5));
-    }
+    server.until_released();
 }
 
-/// A one-shot server: accepts one client, answers `Hello` with `Welcome`.
-fn serve_once(path: &Path) -> thread::JoinHandle<()> {
+/// Accepts one client on `listener` and reads its handshake, `Hello` then
+/// `Attach`, as the server does before it closes a connection: closing with
+/// the client's `Attach` unread would fail the client's write of it (#423).
+fn accept_handshake(listener: &jetty_platform::Listener) -> (FrameReader<SharedStream>, AttachTo) {
+    let stream: Stream = jetty_platform::accept(listener).expect("accept");
+    let mut reader = FrameReader::new(SharedStream(Arc::new(stream)));
+    let mut read = || reader.read_msg::<ClientMsg>().expect("read").expect("msg");
+    assert!(matches!(read(), ClientMsg::Hello { .. }));
+    let ClientMsg::Attach { to, .. } = read() else {
+        panic!("no Attach");
+    };
+    (reader, to)
+}
+
+/// A one-shot server: accepts one client, reads its handshake, answers
+/// `Welcome`, closes the window, and reports the client's `Attach`.
+fn serve_once(path: &Path) -> thread::JoinHandle<AttachTo> {
     let listener = jetty_platform::listen_at(path).expect("listen");
     thread::spawn(move || {
-        let stream = jetty_platform::accept(&listener).expect("accept");
-        let mut reader = FrameReader::new(SharedStream(Arc::new(stream)));
-        let hello = reader
-            .read_msg::<ClientMsg>()
-            .expect("read")
-            .expect("hello");
-        assert!(matches!(hello, ClientMsg::Hello { .. }));
+        let (reader, to) = accept_handshake(&listener);
         let stream = Arc::clone(&reader.get_ref().0);
         write_msg(&mut &*stream, &welcome()).expect("welcome");
         write_msg(&mut &*stream, &ServerMsg::WindowClosed).expect("closed");
+        to
     })
 }
 
@@ -962,18 +993,16 @@ fn connects_to_a_running_server_without_starting_one() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("s.sock");
     let server = serve_once(&path);
+    let (repaint, woken) = woken();
     let c = connect_or_start_at(
         &path,
         || panic!("must not start a server"),
         Duration::from_secs(1),
-        AttachTo::Default,
-        None,
-        ClientEnv::default(),
-        no_repaint(),
-        no_trace(),
+        &mut no_wait,
+        request(AttachTo::Default, repaint),
     )
     .unwrap();
-    wait_for(&c, "Closed", |s| *s == ConnState::Closed);
+    woken.wait_for(&c, "Closed", |s| *s == ConnState::Closed);
     server.join().unwrap();
 }
 
@@ -986,96 +1015,66 @@ fn a_frame_over_the_handshake_cap_arrives_once_welcomed() {
     let text = "a".repeat(MAX_HANDSHAKE_FRAME + 1024);
     let sent = text.clone();
     let server = thread::spawn(move || {
-        let stream = jetty_platform::accept(&listener).expect("accept");
-        let mut reader = FrameReader::new(SharedStream(Arc::new(stream)));
-        let hello = reader.read_msg::<ClientMsg>().expect("read");
-        assert!(matches!(hello, Some(ClientMsg::Hello { .. })));
+        let (mut reader, _) = accept_handshake(&listener);
         let stream = Arc::clone(&reader.get_ref().0);
         write_msg(&mut &*stream, &welcome()).expect("welcome");
         let big = ServerMsg::SelectedText {
             text: jetty_protocol::WireText::cut(sent),
         };
         write_msg(&mut &*stream, &big).expect("big frame");
-        // Keep the connection open: the client must not have hung up on the frame.
-        thread::sleep(Duration::from_millis(300));
-        stream
+        // Keep the connection open until the client hangs up: it must not
+        // have hung up on the frame.
+        let _ = reader.read_msg::<ClientMsg>();
     });
+    let (repaint, woken) = woken();
     let c = connect_or_start_at(
         &path,
         || panic!("must not start a server"),
         Duration::from_secs(1),
-        AttachTo::Default,
-        None,
-        ClientEnv::default(),
-        no_repaint(),
-        no_trace(),
+        &mut no_wait,
+        request(AttachTo::Default, repaint),
     )
     .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let mut got = None;
-    while got.is_none() {
-        assert!(Instant::now() < deadline, "the big frame never arrived");
-        got = c
-            .try_iter()
-            .find(|m| matches!(m, ServerMsg::SelectedText { .. }));
-        thread::sleep(Duration::from_millis(5));
-    }
-    assert!(matches!(got, Some(ServerMsg::SelectedText { text: t }) if t.as_str() == text));
+    let got = woken.next_msg(&c);
+    assert!(matches!(got, ServerMsg::SelectedText { text: t } if t.as_str() == text));
     assert_eq!(c.state(), ConnState::Ready);
-    let _stream = server.join().unwrap();
+    drop(c);
+    server.join().unwrap();
 }
 
 #[test]
 fn starts_the_server_once_and_retries_until_it_listens() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("s.sock");
-    let started = Arc::new(AtomicUsize::new(0));
-    let (flag, p) = (Arc::clone(&started), path.clone());
-    let server = Arc::new(Mutex::new(None));
-    let slot = Arc::clone(&server);
+    let started = Cell::new(0);
+    let waits = Cell::new(0);
+    let server = RefCell::new(None);
+    // The "server" comes up during the second wait between tries.
+    let mut wait = |_| {
+        waits.set(waits.get() + 1);
+        if waits.get() == 2 {
+            *server.borrow_mut() = Some(serve_once(&path));
+        }
+    };
+    let (repaint, woken) = woken();
     let c = connect_or_start_at(
         &path,
-        move || {
-            flag.fetch_add(1, Ordering::SeqCst);
-            // The "server" takes a moment to come up.
-            *lock(&slot) = Some(thread::spawn(move || {
-                thread::sleep(Duration::from_millis(150));
-                serve_once(&p).join().unwrap();
-            }));
+        || {
+            started.set(started.get() + 1);
             Ok(())
         },
         Duration::from_secs(3),
-        AttachTo::Default,
-        None,
-        ClientEnv::default(),
-        no_repaint(),
-        no_trace(),
+        &mut wait,
+        request(AttachTo::Default, repaint),
     )
     .unwrap();
-    wait_for(&c, "Ready or Closed", |s| {
+    woken.wait_for(&c, "Ready or Closed", |s| {
         matches!(s, ConnState::Ready | ConnState::Closed)
     });
-    assert_eq!(started.load(Ordering::SeqCst), 1);
-    let handle = lock(&server).take().unwrap();
+    assert_eq!(started.get(), 1);
+    assert_eq!(waits.get(), 2, "it tried again until the server listened");
+    let handle = server.take().unwrap();
     handle.join().unwrap();
-}
-
-/// A one-shot server that reports the `Attach` its client sent.
-fn serve_once_reporting_attach(path: &Path) -> thread::JoinHandle<AttachTo> {
-    let listener = jetty_platform::listen_at(path).expect("listen");
-    thread::spawn(move || {
-        let stream = jetty_platform::accept(&listener).expect("accept");
-        let mut reader = FrameReader::new(SharedStream(Arc::new(stream)));
-        let mut read = || reader.read_msg::<ClientMsg>().expect("read").expect("msg");
-        assert!(matches!(read(), ClientMsg::Hello { .. }));
-        let ClientMsg::Attach { to, .. } = read() else {
-            panic!("no Attach");
-        };
-        let stream = Arc::clone(&reader.get_ref().0);
-        write_msg(&mut &*stream, &welcome()).expect("welcome");
-        write_msg(&mut &*stream, &ServerMsg::WindowClosed).expect("closed");
-        to
-    })
 }
 
 #[test]
@@ -1083,16 +1082,13 @@ fn an_overview_attach_that_starts_the_server_stays_an_overview() {
     // A running server: the window has no workspace.
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("s.sock");
-    let server = serve_once_reporting_attach(&path);
+    let server = serve_once(&path);
     let c = connect_or_start_at(
         &path,
         || panic!("must not start a server"),
         Duration::from_secs(1),
-        AttachTo::Overview,
-        None,
-        ClientEnv::default(),
-        no_repaint(),
-        no_trace(),
+        &mut no_wait,
+        request(AttachTo::Overview, Box::new(|| {})),
     )
     .unwrap();
     assert_eq!(server.join().unwrap(), AttachTo::Overview);
@@ -1103,23 +1099,19 @@ fn an_overview_attach_that_starts_the_server_stays_an_overview() {
     // workspace (the empty window keeps the server, ADR-0035): no stray
     // shell.
     let path = dir.path().join("t.sock");
-    let server = Arc::new(Mutex::new(None));
-    let (slot, p) = (Arc::clone(&server), path.clone());
+    let server = RefCell::new(None);
     let c = connect_or_start_at(
         &path,
-        move || {
-            *lock(&slot) = Some(serve_once_reporting_attach(&p));
+        || {
+            *server.borrow_mut() = Some(serve_once(&path));
             Ok(())
         },
         Duration::from_secs(3),
-        AttachTo::Overview,
-        None,
-        ClientEnv::default(),
-        no_repaint(),
-        no_trace(),
+        &mut no_wait,
+        request(AttachTo::Overview, Box::new(|| {})),
     )
     .unwrap();
-    let handle = lock(&server).take().unwrap();
+    let handle = server.take().unwrap();
     assert_eq!(handle.join().unwrap(), AttachTo::Overview);
     assert_eq!(c.attach(), &AttachTo::Overview, "what the app reads");
     drop(c);
@@ -1129,20 +1121,19 @@ fn an_overview_attach_that_starts_the_server_stays_an_overview() {
 fn gives_up_when_the_server_never_appears() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("none.sock");
-    let t0 = Instant::now();
+    let mut waits = Vec::new();
     let r = connect_or_start_at(
         &path,
         || Ok(()),
         Duration::from_millis(300),
-        AttachTo::Default,
-        None,
-        ClientEnv::default(),
-        no_repaint(),
-        no_trace(),
+        &mut |d| waits.push(d),
+        request(AttachTo::Default, Box::new(|| {})),
     );
     assert!(matches!(r, Err(UiError::Connect(_))));
-    assert!(t0.elapsed() >= Duration::from_millis(300));
-    assert!(t0.elapsed() < Duration::from_secs(2));
+    // It waited out the whole 300 ms between tries, doubling each wait, and no longer.
+    let ms = Duration::from_millis;
+    assert_eq!(waits, [ms(20), ms(40), ms(80), ms(160)]);
+    assert_eq!(waits.iter().sum::<Duration>(), ms(300));
 }
 
 #[test]
@@ -1153,11 +1144,8 @@ fn a_failing_start_is_reported() {
         &path,
         || Err(io::Error::other("no binary")),
         Duration::from_millis(300),
-        AttachTo::Default,
-        None,
-        ClientEnv::default(),
-        no_repaint(),
-        no_trace(),
+        &mut no_wait,
+        request(AttachTo::Default, Box::new(|| {})),
     );
     assert!(matches!(r, Err(UiError::StartServer(_))));
 }

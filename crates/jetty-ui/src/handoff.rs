@@ -17,7 +17,7 @@ use jetty_config::WindowMode;
 use jetty_platform::ConnectError;
 use jetty_protocol::{AttachTo, ClientEnv, HandoffRequest, LaunchSpec, WireToken};
 
-use crate::conn::{ConnState, Connection, SocketTransport, UiError};
+use crate::conn::{ConnState, ConnectRequest, Connection, UiError, over_socket};
 use crate::latency::FrameStamps;
 
 /// How long a launch waits for the server's first answer before it goes on
@@ -107,15 +107,17 @@ fn hand_off_at(
     // a check and the wait stays in the channel.
     let (wake, woken) = crossbeam_channel::bounded::<()>(1);
     let trace = Arc::new(FrameStamps::new(latency_trace));
-    let conn = Connection::traced(
-        SocketTransport::new(stream),
-        attach,
-        launch,
-        env,
-        Box::new(move || {
-            let _ = wake.try_send(());
-        }),
-        Arc::clone(&trace),
+    let conn = over_socket(
+        stream,
+        ConnectRequest {
+            attach,
+            launch,
+            env,
+            repaint: Box::new(move || {
+                let _ = wake.try_send(());
+            }),
+            trace: Arc::clone(&trace),
+        },
     )?;
     let deadline = Instant::now() + wait;
     loop {
