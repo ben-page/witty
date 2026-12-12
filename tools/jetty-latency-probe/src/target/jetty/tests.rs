@@ -290,6 +290,10 @@ fn jetty_server_line_runs_in_the_foreground() {
 fn prepare_jetty_root_makes_a_private_runtime_dir_and_the_settings_file() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
+    // Open to others before the call, whatever the umask: the call must
+    // close it.
+    std::fs::create_dir(root.join("run")).unwrap();
+    std::fs::set_permissions(root.join("run"), std::fs::Permissions::from_mode(0o755)).unwrap();
     prepare_jetty_root(root).unwrap();
     let mode = std::fs::metadata(root.join("run"))
         .unwrap()
@@ -352,5 +356,19 @@ fn finishing_a_trace_copies_the_logs_before_the_private_root_goes() {
         std::fs::read_to_string(&copy_to).unwrap(),
         "server line\nclient line\n"
     );
+    assert!(!root.exists(), "{}", root.display());
+    // A failed copy still removes the root.
+    let blocker = dir.path().join("a-file");
+    std::fs::write(&blocker, "").unwrap();
+    let private_root = tempfile::TempDir::new().unwrap();
+    let root = private_root.path().to_path_buf();
+    let trace = Trace {
+        logs: Vec::new(),
+        copy_to: blocker.join("jetty-2.log"),
+        sample_log: dir.path().join("trace/probe-2.log"),
+        private_root,
+    };
+    let err = trace.finish().unwrap_err();
+    assert!(matches!(&err, TargetError::CopyLogs { .. }), "{err:?}");
     assert!(!root.exists(), "{}", root.display());
 }

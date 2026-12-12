@@ -168,8 +168,10 @@ pub(super) struct Trace {
     /// Where the probe's samples for this launch go (`probe-<n>.log`, beside
     /// the launch's `jetty-<n>.log`).
     sample_log: PathBuf,
-    /// Jetty's private directory. Last, so it is removed after
-    /// [`Drop::drop`] has killed the children that use it.
+    /// Jetty's private directory. [`Trace::finish`] removes it after the
+    /// copy, and `Running::shutdown` finishes the trace only after killing
+    /// the children that use it. Last, so a trace dropped whole also removes
+    /// it after its other fields.
     private_root: tempfile::TempDir,
 }
 
@@ -282,7 +284,7 @@ pub(super) fn spawn(
     };
     let socket = root.join(JETTY_SOCKET);
     let [server_log, client_log] = &logs;
-    // The private root goes when `running` drops, after the logs
+    // The private root goes when `running` shuts down, after the logs
     // are copied to `copy_to`: a failure names that file.
     running
         .children
