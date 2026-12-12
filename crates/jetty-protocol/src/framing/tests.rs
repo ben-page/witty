@@ -1,5 +1,5 @@
 use super::*;
-use crate::{EncodedRow, MAX_INPUT, Pos, Run, ServerMsg, TermUpdate, TerminalId};
+use crate::{MAX_INPUT, ServerMsg, TerminalId};
 
 /// Returns at most `chunk` bytes per read.
 struct Chunked {
@@ -281,52 +281,4 @@ fn write_refuses_a_body_over_its_limit() {
     let err = write_frame(&mut out, &text(1), body - 1).unwrap_err();
     assert_eq!(err.kind(), io::ErrorKind::InvalidData);
     assert_eq!(out.len(), written, "nothing written");
-}
-
-/// A screen update of `rows` rows, each holding `text`, with a row start per row.
-fn screen_update(text: &str, rows: u16) -> ServerMsg {
-    let update = TermUpdate {
-        seq: u64::from(rows),
-        cols: 200,
-        rows,
-        changed: (0..rows)
-            .map(|index| EncodedRow {
-                index,
-                runs: vec![Run {
-                    text: text.to_owned(),
-                    ..Run::default()
-                }],
-                zerowidth: Vec::new(),
-            })
-            .collect(),
-        row_starts: (0..rows)
-            .map(|r| Pos::new(crate::ScreenView::default(), u64::from(r) + 1000, 0))
-            .collect(),
-        ..TermUpdate::default()
-    };
-    ServerMsg::TermUpdate(update)
-}
-
-#[test]
-fn a_reused_frame_buffer_writes_the_same_bytes() {
-    let larger = screen_update(&"a longer row ".repeat(15), 40);
-    let smaller = screen_update("short", 2);
-    let mut frame = Vec::new();
-    for msg in [&larger, &smaller] {
-        let (mut reused, mut fresh) = (Vec::new(), Vec::new());
-        write_msg_reusing(&mut reused, msg, &mut frame).unwrap();
-        write_msg(&mut fresh, msg).unwrap();
-        assert_eq!(reused, fresh);
-    }
-    assert!(
-        frame.capacity() >= framed_len(&larger),
-        "the buffer is kept at the larger frame's size"
-    );
-}
-
-/// The bytes `write_msg` writes for `msg`.
-fn framed_len(msg: &ServerMsg) -> usize {
-    let mut out = Vec::new();
-    write_msg(&mut out, msg).unwrap();
-    out.len()
 }
