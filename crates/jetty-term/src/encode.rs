@@ -108,16 +108,21 @@ impl RawRow {
     }
 }
 
-/// Encodes the rows of `raw` into `out` (one [`EncodedRow`] each), reusing `builder`'s scratch space.
-/// Runs outside the terminal lock.
+/// Encodes the rows of `raw` into `out` (one [`EncodedRow`] each), replacing what `out` held and reusing its rows'
+/// storage and `builder`'s scratch space. Runs outside the terminal lock.
 pub fn encode_rows(raw: &RawRows, builder: &mut RowBuilder, out: &mut Vec<EncodedRow>) {
-    for row in raw.current() {
+    let rows = raw.current();
+    out.truncate(rows.len());
+    for (i, row) in rows.iter().enumerate() {
         for cell in &row.cells {
             let start = cell.zw_start as usize;
             let zw = &row.zerowidth[start..start + usize::from(cell.zw_len)];
             builder.push_cell(cell.ch, zw, cell.style);
         }
-        out.push(builder.finish(row.index));
+        match out.get_mut(i) {
+            Some(reused) => builder.finish_into(row.index, reused),
+            None => out.push(builder.finish(row.index)),
+        }
     }
 }
 

@@ -765,7 +765,7 @@ fn snapshot(
     let oldest = st.oldest();
     drop(st);
     *needs_full = false;
-    s.encoded.clear();
+    // The rows of the update last written are encoded over, their storage reused.
     encode_rows(&s.raw, &mut s.builder, &mut s.encoded);
     Some(TermUpdate {
         term: id.into(),

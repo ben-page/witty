@@ -345,3 +345,28 @@ fn state_as_vt_matches_the_engine() {
     );
     assert_eq!(screen_text(&restored, 20, 5), screen_text(&t, 20, 5));
 }
+
+#[test]
+fn a_reused_row_builder_encodes_the_same_rows() {
+    // The larger update: four rows of many styled runs, a wide char, a zero-width mark and
+    // styled blanks.
+    let mut larger = TermState::new(20, 4, 0);
+    feed(
+        &mut larger,
+        "\x1b[1ma\x1b[3mb\x1b[4mc\x1b[0md\x1b[31me\x1b[42mf\x1b[0m  x\r\n\
+         日e\u{301}\x1b[7m g\x1b[0m\r\n\x1b[44m   \x1b[0m\r\nthe last row of text",
+    );
+    // The smaller one: two rows, in the other order, with fewer and shorter runs.
+    let mut smaller = TermState::new(20, 4, 0);
+    feed(&mut smaller, "\x1b[2mz\x1b[0m\r\nq");
+    let mut builder = RowBuilder::new();
+    let mut raw = RawRows::new();
+    let mut out = Vec::new();
+    for (t, rows) in [(&larger, &[0u16, 1, 2, 3][..]), (&smaller, &[1u16, 0][..])] {
+        t.snapshot_rows(rows, &mut raw);
+        encode_rows(&raw, &mut builder, &mut out);
+        let mut fresh = Vec::new();
+        encode_rows(&raw, &mut RowBuilder::new(), &mut fresh);
+        assert_eq!(out, fresh);
+    }
+}

@@ -77,7 +77,10 @@ pub struct EncodedRow {
 /// Builds [`EncodedRow`]s cell by cell, keeping its scratch buffer across rows.
 #[derive(Debug, Default)]
 pub struct RowBuilder {
+    /// The current row's runs (the first `used`), then spare runs whose text keeps its capacity.
     runs: Vec<Run>,
+    /// How many of `runs` the current row holds.
+    used: usize,
     cur: String,
     cur_style: Style,
     zerowidth: Vec<(u16, String)>,
@@ -110,22 +113,9 @@ impl RowBuilder {
 
     /// Finishes the current row, trimming trailing default blanks, and resets the builder.
     pub fn finish(&mut self, index: u16) -> EncodedRow {
-        self.flush();
-        while let Some(last) = self.runs.last_mut() {
-            let keep_cell = self.zerowidth.last().is_some_and(|z| z.0 + 1 == self.col);
-            if last.style == Style::default() && last.text.ends_with(' ') && !keep_cell {
-                last.text.pop();
-                self.col -= 1;
-                if last.text.is_empty() {
-                    self.runs.pop();
-                }
-            } else {
-                break;
-            }
-        }
-        self.last_runs = self.runs.len();
-        self.cur_style = Style::default();
-        self.col = 0;
+        self.end_row();
+        self.runs.truncate(self.used);
+        self.used = 0;
         let runs = std::mem::replace(&mut self.runs, Vec::with_capacity(self.last_runs));
         EncodedRow {
             index,
@@ -134,15 +124,56 @@ impl RowBuilder {
         }
     }
 
-    /// Moves the pending text into a run. `cur` keeps its capacity.
+    /// Finishes the current row into `row`, as [`finish`](Self::finish) does, reusing `row`'s storage: its runs, and
+    /// their text, are kept by the builder for the rows it builds next.
+    pub fn finish_into(&mut self, index: u16, row: &mut EncodedRow) {
+        self.end_row();
+        row.index = index;
+        // The row takes this row's runs; the builder keeps the row's old ones, and its own spares, as spares.
+        std::mem::swap(&mut self.runs, &mut row.runs);
+        self.runs.extend(row.runs.drain(self.used..));
+        self.used = 0;
+        std::mem::swap(&mut self.zerowidth, &mut row.zerowidth);
+        self.zerowidth.clear();
+    }
+
+    /// Ends the current row: flushes it, trims its trailing default blanks and resets the cell state.
+    fn end_row(&mut self) {
+        self.flush();
+        while let Some(last) = self.runs[..self.used].last_mut() {
+            let keep_cell = self.zerowidth.last().is_some_and(|z| z.0 + 1 == self.col);
+            if last.style == Style::default() && last.text.ends_with(' ') && !keep_cell {
+                last.text.pop();
+                self.col -= 1;
+                if last.text.is_empty() {
+                    self.used -= 1;
+                }
+            } else {
+                break;
+            }
+        }
+        self.last_runs = self.used;
+        self.cur_style = Style::default();
+        self.col = 0;
+    }
+
+    /// Moves the pending text into a run, a spare one when there is one. `cur` keeps its capacity.
     fn flush(&mut self) {
-        if !self.cur.is_empty() {
+        if self.cur.is_empty() {
+            return;
+        }
+        if let Some(run) = self.runs.get_mut(self.used) {
+            run.style = self.cur_style;
+            run.text.clear();
+            run.text.push_str(&self.cur);
+        } else {
             self.runs.push(Run {
                 style: self.cur_style,
                 text: self.cur.clone(),
             });
-            self.cur.clear();
         }
+        self.used += 1;
+        self.cur.clear();
     }
 }
 

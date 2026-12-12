@@ -171,7 +171,6 @@ fn one_row_update(group: &mut criterion::BenchmarkGroup<'_, criterion::measureme
                 let start = Instant::now();
                 let kind = state.take_damage(start, &mut damage);
                 state.snapshot_rows(&damage, &mut raw);
-                encoded.clear();
                 encode_rows(&raw, &mut builder, &mut encoded);
                 total += start.elapsed();
                 assert_eq!(
