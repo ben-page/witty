@@ -6,7 +6,7 @@
 //! lists are built by pure functions (unit-tested); [`Target::spawn`] only
 //! runs them.
 //!
-//! Each child gets its own process group (see [`process`]).
+//! Each child gets its own process group (see `process`).
 
 use std::cell::Cell;
 use std::ffi::{OsStr, OsString};

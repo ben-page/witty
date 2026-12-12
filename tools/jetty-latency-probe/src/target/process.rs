@@ -186,9 +186,6 @@ impl Drop for Children {
 
 #[cfg(test)]
 mod tests {
-    use std::ffi::OsString;
-    use std::process::Child;
-
     use super::super::test_support::sleeper;
     use super::super::{Running, TargetError};
     use super::*;
@@ -271,14 +268,14 @@ Num       RefCount Protocol Flags    Type St Inode Path
             "sh",
             &[
                 "-c",
-                r#"printf "%s %s" "$PROBE_TEST_VAR" "${PATH:+path}" >&2"#,
+                r#"printf "%s %s" "$PROBE_TEST_VAR" "${CARGO_MANIFEST_DIR:+inherited}" >&2"#,
             ],
         );
         let env = [(OsString::from("PROBE_TEST_VAR"), OsString::from("set"))];
         let mut children = Children::default();
         children.start("srv", &line, &env, Some(&log)).unwrap();
         children.list[0].1.wait().unwrap();
-        assert_eq!(std::fs::read_to_string(&log).unwrap(), "set path");
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "set inherited");
     }
 
     #[test]
