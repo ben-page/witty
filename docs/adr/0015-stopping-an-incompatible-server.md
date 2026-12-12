@@ -14,7 +14,7 @@ Spec §5.3 (parent spec, `docs/superpowers/specs/2026-12-04-agent-terminal-desig
 ## Decision
 The owner approved D5 (plan `docs/superpowers/plans/2026-12-06-v1-fixes-and-hardening.md`) on 2026-12-06:
 
-- **Pin the process at connect.** `SocketTransport::new` takes the peer's pid (`jetty_platform::peer_pid`, from `SO_PEERCRED`) and opens a pidfd on it right after the connect. The pidfd lives as long as the transport, past the socket's end.
+- **Pin the process at connect.** `ServerProcess::serving` (called from `jetty_ui`'s `conn::over_socket`) takes the peer's pid (`jetty_platform::peer_pid`, from `SO_PEERCRED`) and opens a pidfd on it right after the connect. The pidfd lives as long as the `ServerProcess`, past the socket's end.
 - **Check the name.** Before any signal, `/proc/<pid>/comm` must read `jetty-server`; otherwise the stop fails with `StopError::NotOurServer` and nothing is signalled.
 - **Signal through the pidfd only** (`pidfd_send_signal`, never `kill(pid)`): `SIGTERM`, wait up to `STOP_GRACE` (5 s) for the pidfd to report the exit, then `SIGKILL` and wait 1 s more; still running is `StopError::StillRunning`.
 - **Then start the new server** as on any connect (`connect_or_start_server`): the old lock is gone with the process, and `listen_at` replaces a stale socket file.
