@@ -71,7 +71,7 @@ fn font(px: f32) -> Vec<SettingEdit> {
 fn the_writer_reports_a_save_pending_until_the_file_is_written() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("config.toml");
-    let (w, _wakes) = start(&path, DELAY);
+    let (w, _wakes) = start(&path, NEVER);
     assert!(!w.is_pending("font.size_px"));
     w.save(font(15.0));
     assert!(w.is_pending("font.size_px"));
@@ -90,7 +90,7 @@ fn the_writer_reports_a_save_pending_until_the_file_is_written() {
 #[test]
 fn a_saved_panel_width_is_pending_under_its_own_setting_only() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let (w, _wakes) = start(&dir.path().join("config.toml"), DELAY);
+    let (w, _wakes) = start(&dir.path().join("config.toml"), NEVER);
     w.save(vec![panel_width(400.0)]);
     assert!(w.is_pending("activity_panel.width_px"));
     assert!(!w.is_pending("font.size_px"));

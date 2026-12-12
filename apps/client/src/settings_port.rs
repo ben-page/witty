@@ -114,9 +114,13 @@ mod tests {
     }
 
     /// The port over an unwatched file (the watcher's reads of the test's
-    /// own writes would arrive at times the test does not control).
+    /// own writes would arrive at times the test does not control), whose
+    /// queued saves wait for `settle`, a Save or the port's end: a stalled
+    /// test thread never sees one written early.
     fn port(path: &Path) -> SettingsFilePort {
-        SettingsFilePort::start_with(path, Settings::default(), SettingsFile::start_unwatched)
+        SettingsFilePort::start_with(path, Settings::default(), |path, base, _, wake| {
+            SettingsFile::start_unwatched(path, base, NEVER, wake)
+        })
     }
 
     /// Adapters over new, unwatched files, each in its own directory, kept
@@ -128,12 +132,8 @@ mod tests {
         type Port = SettingsFilePort;
         fn start(&mut self) -> SettingsFilePort {
             let dir = tempfile::tempdir().expect("tempdir");
-            let port = SettingsFilePort::start_with(
-                &dir.path().join("config.toml"),
-                Settings::default(),
-                // The harness contract: the delay does not run out before `settle`.
-                |path, base, _, wake| SettingsFile::start_unwatched(path, base, NEVER, wake),
-            );
+            // The harness contract: the delay does not run out before `settle`.
+            let port = port(&dir.path().join("config.toml"));
             self.0.push(dir);
             port
         }
@@ -203,7 +203,7 @@ mod tests {
         let edit = tab_style("scroll");
         let key = edit.key;
         port.save(vec![edit]);
-        assert!(port.is_pending(key), "queued behind the delay");
+        assert!(port.is_pending(key), "queued until settle");
         port.file.as_ref().expect("a file").settle();
         assert!(!port.is_pending(key), "written, so no longer pending");
         // A port with no file never had a thread: it accepts no save and is

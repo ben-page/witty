@@ -57,20 +57,10 @@ pub(crate) struct FilePort {
 
 impl FilePort {
     /// A port writing `path`, with `base` as the settings its reads load
-    /// over; the thread calls `wake` until `set_wake` replaces it.
-    pub(crate) fn start(path: &Path, base: Settings, wake: Wake) -> Self {
-        Self::start_with_delay(path, base, jetty_config::SAVE_DELAY, wake)
-    }
-
-    /// [`Self::start`] with the writer waiting `delay` before it writes a
-    /// queued save. A delay no test outlasts leaves the write to `settle`, a
-    /// Save, or the port's end.
-    pub(crate) fn start_with_delay(
-        path: &Path,
-        base: Settings,
-        delay: Duration,
-        wake: Wake,
-    ) -> Self {
+    /// over; the thread calls `wake` until `set_wake` replaces it. The
+    /// writer waits `delay` before it writes a queued save. A delay no test
+    /// outlasts leaves the write to `settle`, a Save, or the port's end.
+    pub(crate) fn start(path: &Path, base: Settings, delay: Duration, wake: Wake) -> Self {
         let slot = WakeSlot::default();
         slot.set(wake);
         let file = SettingsFile::start_unwatched(path, base, delay, slot.caller())
@@ -215,7 +205,7 @@ impl TestPort {
     }
 
     /// [`Self::attach_file`] with the writer's save delay `delay` (see
-    /// [`FilePort::start_with_delay`]).
+    /// [`FilePort::start`]).
     pub(crate) fn attach_file_with_delay(
         &self,
         path: &Path,
@@ -224,12 +214,7 @@ impl TestPort {
         wake: Wake,
     ) {
         self.0.wake.set(wake);
-        *lock(&self.0.file) = Some(FilePort::start_with_delay(
-            path,
-            base,
-            delay,
-            self.0.wake.caller(),
-        ));
+        *lock(&self.0.file) = Some(FilePort::start(path, base, delay, self.0.wake.caller()));
     }
 
     /// Waits until the file has done everything queued before now.

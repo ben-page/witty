@@ -28,7 +28,7 @@ impl Files {
 
     /// A [`FilePort`] over a new file, waking nothing until `set_wake`.
     fn file_port(&mut self) -> FilePort {
-        FilePort::start_with_delay(&self.path(), Settings::default(), NEVER, Box::new(|| {}))
+        FilePort::start(&self.path(), Settings::default(), NEVER, Box::new(|| {}))
     }
 }
 
