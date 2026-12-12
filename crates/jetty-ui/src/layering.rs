@@ -1121,6 +1121,7 @@ fn no_app_field_is_assigned_from_two_files() {
     let mut writers: std::collections::BTreeMap<String, BTreeSet<String>> =
         std::collections::BTreeMap::new();
     let mut files = 0;
+    let mut with_impls = 0;
     for file in &read {
         let shown = file.strip_prefix(&src).unwrap_or(file);
         let shown = shown.to_string_lossy().replace('\\', "/");
@@ -1130,13 +1131,22 @@ fn no_app_field_is_assigned_from_two_files() {
         files += 1;
         let toks = code(file);
         let toks: Vec<&str> = toks.iter().map(String::as_str).collect();
-        for f in assigned_fields(&impl_bodies(&toks, "ClientApp"), &fields) {
+        let impls = impl_bodies(&toks, "ClientApp");
+        if !impls.is_empty() {
+            with_impls += 1;
+        }
+        for f in assigned_fields(&impls, &fields) {
             writers.entry(f).or_default().insert(shown.clone());
         }
     }
     assert!(
         files >= 30,
         "read {files} window files, want at least 30: the module tree was lost"
+    );
+    assert!(
+        with_impls >= 30,
+        "found ClientApp impls in {with_impls} window files, want at least 30: the impl finder \
+         no longer matches the tree"
     );
     let shared: Vec<String> = writers
         .iter()
@@ -1157,14 +1167,15 @@ fn fn_body<'a, 'b>(t: &'b [&'a str], name: &str) -> Option<&'b [&'a str]> {
     Some(&t[open + 1..block_end(t, open) - 1])
 }
 
-/// The writes in `body` (a method's tokens) to a part of a field rather
-/// than the whole field: an assignment, operator assignment or in-place
-/// write to `self.a.b…` or `self.a[i]`, and a `&mut self.a…` taken anywhere
-/// but as a whole field handed first to `mem::take`, `mem::replace` or
+/// The places in `body` (a method's tokens) that name a part of a field
+/// rather than the whole field: any `self.a.b…` (a field step after the
+/// field), whether written, read or called on (`self.a.b.clear()`); a
+/// write in place to `self.a[i]`; and a `&mut self.a…` taken anywhere but
+/// as a whole field handed first to `mem::take`, `mem::replace` or
 /// `mem::swap` (`let x = &mut self.a; x.b = …` writes `a`'s field through a
 /// local). NOT MEASURED: a write through a method's result
 /// (`self.a.get_mut(k)`) and a `ref mut` pattern.
-fn component_writes(body: &[&str]) -> Vec<String> {
+fn component_fields(body: &[&str]) -> Vec<String> {
     let ident = |s: &&str| s.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_');
     let mut found = Vec::new();
     for i in 0..body.len() {
@@ -1184,7 +1195,18 @@ fn component_writes(body: &[&str]) -> Vec<String> {
             }
         } else if place(i) && (i == 0 || body[i - 1] != "mut") {
             let end = place_end(body, i);
-            if end > i + 3 && assigns_at(body, end) {
+            // A `.name` step among the place's steps (the others are `[…]`).
+            let mut field_step = false;
+            let mut j = i + 3;
+            while j < end {
+                if body[j] == "." {
+                    field_step = true;
+                    j += 2;
+                } else {
+                    j = block_end(body, j);
+                }
+            }
+            if field_step || (end > i + 3 && assigns_at(body, end)) {
                 found.push(body[i..end].concat());
             }
         }
@@ -1218,18 +1240,27 @@ fn reset_names_no_component_field() {
             "fn reset(&mut self) { let p = std::mem::take(&mut self.a.b); }",
             &["&mut self.a.b"],
         ),
+        // A component's field named at all: read, called on or borrowed.
+        (
+            "fn reset(&mut self) { self.a.b.clear(); let n = self.c.d; f(&self.e.g.h); }",
+            &["self.a.b", "self.c.d", "self.e.g.h"],
+        ),
+        (
+            "fn reset(&mut self) { if self.a.b.is_some() { self.c[k].d.e(); } }",
+            &["self.a.b", "self.c[k].d"],
+        ),
         // Whole fields, method calls and a whole field taken: none.
         (
             "fn reset(&mut self) { self.a = A::default(); self.b.clear(); self.n += 1; \
              let e = std::mem::take(&mut self.p).end(); self.q.reset(); \
              self.r.extend(self.m.reset()); self.f(E { sep: None, ..e }); \
-             if !self.mode.is_on() { self.end(); } self.o = None; }",
+             if !self.mode.is_on() { self.end(); } self.o = None; let v = self.c[k]; }",
             &[],
         ),
     ] {
         let t = tokens(src);
         let body = fn_body(&t, "reset").unwrap_or_default();
-        let got = component_writes(body);
+        let got = component_fields(body);
         if got != want {
             wrong.push(format!("{src:?}: got {got:?}, want {want:?}"));
         }
@@ -1246,10 +1277,10 @@ fn reset_names_no_component_field() {
         "reset's body is {} tokens: the function was not read",
         body.len()
     );
-    let writes = component_writes(body);
+    let writes = component_fields(body);
     assert!(
         writes.is_empty(),
-        "reset writes part of a field (replace the whole field or call its owner's method): {writes:?}"
+        "reset names part of a field (replace the whole field or call its owner's method): {writes:?}"
     );
 }
 
