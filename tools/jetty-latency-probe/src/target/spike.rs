@@ -73,9 +73,7 @@ pub(super) fn spawn(
 ) -> Result<Running, TargetError> {
     let mut running = Running {
         children: Children::default(),
-        trace_copy: None,
-        sample_log: None,
-        private_root: None,
+        trace: None,
     };
     let socket = launches.socket_name();
     let server_line = spike_server_line(server, &socket);

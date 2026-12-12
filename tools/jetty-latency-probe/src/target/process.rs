@@ -308,9 +308,7 @@ Num       RefCount Protocol Flags    Type St Inode Path
             children: Children {
                 list: vec![("a".into(), a), ("b".into(), b)],
             },
-            trace_copy: None,
-            sample_log: None,
-            private_root: None,
+            trace: None,
         };
         running.check_alive().unwrap();
         drop(running);

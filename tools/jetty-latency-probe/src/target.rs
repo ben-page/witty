@@ -9,10 +9,6 @@
 //! Each child gets its own process group (see `process`).
 
 use std::cell::Cell;
-use std::ffi::{OsStr, OsString};
-use std::fs::File;
-use std::io::{self, Write as _};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use crate::measure::{Alive, Launch, SampleTimes};
@@ -20,38 +16,19 @@ use crate::measure::{Alive, Launch, SampleTimes};
 /// The preset names [`Target::preset`] knows.
 pub const PRESETS: [&str; 3] = ["alacritty", "spike", "jetty"];
 
-/// The Jetty server's release binary, relative to the repository root.
-const JETTY_SERVER: &str = "target/release/jetty-server";
-/// The Jetty client's release binary, relative to the repository root.
-const JETTY_CLIENT: &str = "target/release/jetty";
-/// How the Jetty binaries are built for a measurement: each app alone, as shipped.
-const JETTY_BUILD: &str = "scripts/perf-latency.sh, which builds each app alone (build_release_apps in scripts/bench-common.sh)";
-
-/// The server's socket, relative to the private root (under its `run`).
-const JETTY_SOCKET: &str = "run/jetty/server.sock";
-/// The server's and the client's logs (their stderr), relative to the
-/// private root.
-const JETTY_LOGS: [&str; 2] = ["server.log", "client.log"];
-/// Where each Jetty launch's logs are copied, as `jetty-<n>.log` (server
-/// first, then client), relative to the repository root: they hold the
-/// latency trace. The probe writes that launch's samples beside it, as
-/// `probe-<n>.log`; `scripts/latency-split.sh --probe probe-<n>.log
-/// jetty-<n>.log` joins the two into a per-key waterfall.
-const JETTY_TRACE_DIR: &str = "target/gate/latency-trace";
-
 /// What every preset runs inside the terminal: clear the screen, then swallow
 /// input. The terminal echoes typed keys; nothing executes them.
 const SHELL: [&str; 3] = ["sh", "-c", "clear; exec cat > /dev/null"];
 mod alacritty;
 mod command;
 mod error;
+mod jetty;
 mod process;
 mod spike;
 
 pub use alacritty::BUNDLED_ALACRITTY;
 pub use error::TargetError;
 pub use process::CommandLine;
-use process::{Children, path_socket_listening};
 
 /// What one run's launches share: the count that numbers the Jetty trace
 /// files and the count that names spike sockets. The composition root makes
@@ -73,28 +50,6 @@ impl Launches {
             target,
             launches: self,
         }
-    }
-
-    /// The next Jetty launch's files ([`trace_logs`]): the file its logs are
-    /// copied to, and its probe log; `<n>` counts Jetty launches of this
-    /// run. The first launch empties `trace_dir`, so it holds one run's
-    /// launches only.
-    ///
-    /// # Errors
-    /// [`TargetError::Io`] if the folder cannot be emptied or created.
-    fn next_trace_logs(&self, trace_dir: &Path) -> Result<(PathBuf, PathBuf), TargetError> {
-        let n = self.jetty.get() + 1;
-        self.jetty.set(n);
-        if n == 1 {
-            match std::fs::remove_dir_all(trace_dir) {
-                Err(e) if e.kind() != io::ErrorKind::NotFound => {
-                    return Err(TargetError::io("emptying the trace folder")(e));
-                }
-                _ => {}
-            }
-        }
-        std::fs::create_dir_all(trace_dir).map_err(TargetError::io("creating the trace folder"))?;
-        Ok(trace_logs(trace_dir, n))
     }
 }
 
@@ -121,9 +76,9 @@ pub enum Target {
         client: PathBuf,
     },
     /// Jetty: a server owning the PTY plus a client window, run in a private
-    /// XDG environment (see [`jetty_env`]) so a running Jetty is never touched,
-    /// with the latency trace on. Their logs (stderr) go to the private root
-    /// and are copied to `trace_dir` when the launch ends.
+    /// XDG environment (see `jetty::jetty_env`) so a running Jetty is never
+    /// touched, with the latency trace on. Their logs (stderr) go to the
+    /// private root and are copied to `trace_dir` when the launch ends.
     Jetty {
         /// The `jetty-server` binary.
         server: PathBuf,
@@ -151,11 +106,7 @@ impl Target {
         match name {
             "alacritty" => Some(alacritty::preset(repo_root)),
             "spike" => Some(spike::preset(repo_root)),
-            "jetty" => Some(Self::Jetty {
-                server: repo_root.join(JETTY_SERVER),
-                client: repo_root.join(JETTY_CLIENT),
-                trace_dir: repo_root.join(JETTY_TRACE_DIR),
-            }),
+            "jetty" => Some(jetty::preset(repo_root)),
             _ => None,
         }
     }
@@ -212,13 +163,8 @@ impl Target {
         match self {
             Self::Alacritty { bin } => alacritty::check(bin),
             Self::Spike { server, client } => spike::check(server, client),
-            Self::Jetty { server, client, .. } if !server.is_file() || !client.is_file() => {
-                Err(TargetError::JettyNotFound {
-                    server: server.clone(),
-                    client: client.clone(),
-                })
-            }
-            _ => Ok(()),
+            Self::Jetty { server, client, .. } => jetty::check(server, client),
+            Self::Command(_) => Ok(()),
         }
     }
 
@@ -237,71 +183,16 @@ impl Target {
     /// listens or exits, or a failed file operation. A failed Jetty launch
     /// comes back as [`TargetError::JettyLaunch`], naming its logs.
     pub fn spawn(&self, launches: &Launches, maximized: bool) -> Result<Running, TargetError> {
-        let mut running = Running {
-            children: Children::default(),
-            trace_copy: None,
-            sample_log: None,
-            private_root: None,
-        };
         match self {
-            Self::Alacritty { bin } => return alacritty::spawn(bin, maximized),
-            Self::Command(cmd) => return command::spawn(cmd),
-            Self::Spike { server, client } => {
-                return spike::spawn(launches, server, client, maximized);
-            }
+            Self::Alacritty { bin } => alacritty::spawn(bin, maximized),
+            Self::Spike { server, client } => spike::spawn(launches, server, client, maximized),
             Self::Jetty {
                 server,
                 client,
                 trace_dir,
-            } => {
-                let dir = tempfile::TempDir::new()
-                    .map_err(TargetError::io("creating Jetty's private directory"))?;
-                let root = dir.path().to_path_buf();
-                // Removed after `Running::drop` has killed the children.
-                running.private_root = Some(dir);
-                let env = jetty_env(
-                    &root,
-                    std::env::var_os("WAYLAND_DISPLAY").as_deref(),
-                    std::env::var_os("XDG_RUNTIME_DIR").as_deref(),
-                );
-                prepare_jetty_root(&root)?;
-                let logs = JETTY_LOGS.map(|name| root.join(name));
-                let (copy_to, sample_log) = launches.next_trace_logs(trace_dir)?;
-                running.trace_copy = Some((logs.to_vec(), copy_to.clone()));
-                running.sample_log = Some(sample_log);
-                let socket = root.join(JETTY_SOCKET);
-                let [server_log, client_log] = &logs;
-                // The private root goes when `running` drops, after the logs
-                // are copied to `copy_to`: a failure names that file.
-                running
-                    .children
-                    .start(
-                        "jetty-server",
-                        &jetty_server_line(server),
-                        &env,
-                        Some(server_log),
-                    )
-                    .and_then(|()| {
-                        running.children.wait_for_socket("jetty-server", |table| {
-                            path_socket_listening(table, &socket)
-                        })
-                    })
-                    .and_then(|()| {
-                        let client_line = jetty_client_line(client, maximized);
-                        running
-                            .children
-                            .start("jetty", &client_line, &env, Some(client_log))
-                    })
-                    .map_err(|source| TargetError::JettyLaunch {
-                        log: copy_to.clone(),
-                        // The logs are copied now, so a failed copy is told
-                        // here: the drop that would do it cannot report.
-                        copy: running.shutdown().err().map(Box::new),
-                        source: Box::new(source),
-                    })?;
-            }
+            } => jetty::spawn(launches, server, client, trace_dir, maximized),
+            Self::Command(cmd) => command::spawn(cmd),
         }
-        Ok(running)
     }
 }
 
@@ -323,22 +214,12 @@ impl Alive for Running {
     }
 
     /// Writes `samples` to this launch's probe log, one
-    /// `injected=<ns> seen=<ns>` line each.
+    /// `injected=<ns> seen=<ns>` line each; a launch without a trace keeps
+    /// nothing.
     fn record_samples(&mut self, samples: &[SampleTimes]) -> Result<(), TargetError> {
-        let Some(log) = &self.sample_log else {
-            return Ok(());
-        };
-        let write = || -> io::Result<()> {
-            let mut out = io::BufWriter::new(File::create(log)?);
-            for sample in samples {
-                writeln!(out, "{sample}")?;
-            }
-            out.flush()
-        };
-        write().map_err(|source| TargetError::SampleLog {
-            path: log.clone(),
-            source,
-        })
+        self.trace
+            .as_ref()
+            .map_or(Ok(()), |trace| trace.record(samples))
     }
 
     fn stop(mut self) -> Result<(), TargetError> {
@@ -346,122 +227,15 @@ impl Alive for Running {
     }
 }
 
-/// `jetty-server` in the foreground.
-fn jetty_server_line(server: &Path) -> CommandLine {
-    CommandLine::new(server, &["--foreground"])
-}
-
-/// The Jetty client, optionally maximized. Never `--foreground-server`: the
-/// probe starts (and later kills) the server itself.
-fn jetty_client_line(client: &Path, maximized: bool) -> CommandLine {
-    let mut args = Vec::new();
-    if maximized {
-        args.push("--maximized");
-    }
-    CommandLine::new(client, &args)
-}
-
-/// The environment (names and values) a Jetty process runs with under the
-/// private `root`: its own runtime, state and config directories, so the
-/// owner's Jetty server and settings are never reached; no tray helper; and
-/// the latency trace on.
-///
-/// The one value outside `root` is `WAYLAND_DISPLAY`, the compositor's
-/// socket. The private `XDG_RUNTIME_DIR` hides the real one, so a relative
-/// `wayland_display` is made absolute against `runtime_dir` (the real
-/// runtime directory); an absolute one is kept. With no display, or a
-/// relative one and no `runtime_dir`, it is left out.
-fn jetty_env(
-    root: &Path,
-    wayland_display: Option<&OsStr>,
-    runtime_dir: Option<&OsStr>,
-) -> Vec<(OsString, OsString)> {
-    let mut env = vec![
-        ("XDG_RUNTIME_DIR".into(), root.join("run").into_os_string()),
-        ("XDG_STATE_HOME".into(), root.join("state").into_os_string()),
-        ("XDG_CONFIG_HOME".into(), root.join("cfg").into_os_string()),
-        // The tray helper reaches the session bus through `DBUS_SESSION_BUS_ADDRESS`, which the private
-        // runtime directory does not hide: it would add a second icon to the owner's tray.
-        ("JETTY_TRAY".into(), "0".into()),
-        // The latency split trace: the server and client log their stamps (see `JETTY_TRACE_DIR`).
-        ("JETTY_LATENCY_TRACE".into(), "1".into()),
-    ];
-    let display = wayland_display.map(Path::new).and_then(|d| {
-        if d.is_absolute() {
-            Some(d.to_path_buf())
-        } else {
-            runtime_dir.map(|dir| Path::new(dir).join(d))
-        }
-    });
-    if let Some(display) = display {
-        env.push(("WAYLAND_DISPLAY".into(), display.into_os_string()));
-    }
-    env
-}
-
-/// Launch `n`'s two files in `trace_dir`: `jetty-<n>.log` (its server and
-/// client logs) and `probe-<n>.log` (the probe's samples, which
-/// `scripts/latency-split.sh --probe` joins with it).
-fn trace_logs(trace_dir: &Path, n: usize) -> (PathBuf, PathBuf) {
-    (
-        trace_dir.join(format!("jetty-{n}.log")),
-        trace_dir.join(format!("probe-{n}.log")),
-    )
-}
-
-/// Writes the `logs` that exist, in order, into `to` (replacing it), creating
-/// its directory.
-fn copy_launch_logs(logs: &[PathBuf], to: &Path) -> io::Result<()> {
-    if let Some(dir) = to.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let mut out = File::create(to)?;
-    for log in logs {
-        match File::open(log) {
-            Ok(mut f) => {
-                io::copy(&mut f, &mut out)?;
-            }
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e),
-        }
-    }
-    Ok(())
-}
-
-/// The settings file that makes Jetty's terminals run [`SHELL`].
-fn jetty_config_toml() -> String {
-    format!("shell = {SHELL:?}\n")
-}
-
-/// Creates the private directories under `root` and the settings file.
-fn prepare_jetty_root(root: &Path) -> Result<(), TargetError> {
-    let prepare = || -> io::Result<()> {
-        let run = root.join("run");
-        std::fs::create_dir_all(&run)?;
-        // The server refuses a runtime directory others can use.
-        std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o700))?;
-        std::fs::create_dir_all(root.join("state"))?;
-        let cfg = root.join("cfg/jetty");
-        std::fs::create_dir_all(&cfg)?;
-        std::fs::write(cfg.join("config.toml"), jetty_config_toml())
-    };
-    prepare().map_err(TargetError::io("preparing Jetty's private directory"))
-}
-
 /// A started target. Dropping it kills and reaps every child, last started
 /// first (a client before its server), with each child's whole process group.
 pub struct Running {
     /// The started children, which each lead their process group.
     children: process::Children,
-    /// Jetty's logs in the private root and the file they are copied to once
-    /// the children are gone.
-    trace_copy: Option<(Vec<PathBuf>, PathBuf)>,
-    /// Where the probe's samples for this launch go (`probe-<n>.log`, beside
-    /// the launch's `jetty-<n>.log`); `None` for targets without a trace.
-    sample_log: Option<PathBuf>,
-    /// Jetty's private directory. Last, so it is removed after
-    /// [`Drop::drop`] has killed the children that use it.
-    private_root: Option<tempfile::TempDir>,
+    /// A Jetty launch's trace: its logs, the file they are copied to, its
+    /// probe log and its private root; `None` for targets without a trace.
+    /// Finished by [`Running::shutdown`] after the children are killed.
+    trace: Option<jetty::Trace>,
 }
 
 impl Running {
@@ -475,22 +249,17 @@ impl Running {
         self.children.check_alive()
     }
 
-    /// Kills and reaps every child, last started first, then copies the
-    /// Jetty logs out of the private root. Does each once: a second call, and
-    /// the drop after it, do nothing.
+    /// Kills and reaps every child, last started first, then finishes the
+    /// Jetty trace: copies the logs out of the private root and removes it.
+    /// Does each once: a second call, and the drop after it, do nothing.
     ///
     /// # Errors
     /// [`TargetError::CopyLogs`] if the copy failed; the children are gone
     /// either way, and a failed copy loses only the trace.
     fn shutdown(&mut self) -> Result<(), TargetError> {
         self.children.kill_all();
-        // Before the private root goes.
-        match self.trace_copy.take() {
-            Some((logs, to)) => {
-                copy_launch_logs(&logs, &to).map_err(|source| TargetError::CopyLogs { to, source })
-            }
-            None => Ok(()),
-        }
+        // The trace copies the logs, then removes the private root.
+        self.trace.take().map_or(Ok(()), jetty::Trace::finish)
     }
 }
 
@@ -510,8 +279,6 @@ mod test_support;
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    use super::test_support::{chain, strings};
 
     #[test]
     fn preset_names() {
@@ -583,227 +350,6 @@ mod tests {
         assert!(PRESETS.contains(&"jetty"));
     }
 
-    fn env_value(env: &[(OsString, OsString)], name: &str) -> Option<PathBuf> {
-        env.iter()
-            .find(|(k, _)| k == name)
-            .map(|(_, v)| PathBuf::from(v))
-    }
-
-    #[test]
-    fn jetty_env_turns_on_the_latency_trace() {
-        let env = jetty_env(Path::new("/tmp/probe-root"), None, None);
-        let trace = env.iter().find(|(name, _)| name == "JETTY_LATENCY_TRACE");
-        assert_eq!(trace.map(|(_, v)| v.as_os_str()), Some(OsStr::new("1")));
-    }
-
-    #[test]
-    fn launch_logs_are_copied_server_first_into_one_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("root");
-        std::fs::create_dir_all(&root).unwrap();
-        let [server, client] = JETTY_LOGS.map(|name| root.join(name));
-        std::fs::write(&server, "server line\n").unwrap();
-        std::fs::write(&client, "client line\n").unwrap();
-        let to = dir.path().join("trace/jetty-1.log");
-        copy_launch_logs(&[server.clone(), client.clone()], &to).unwrap();
-        assert_eq!(
-            std::fs::read_to_string(&to).unwrap(),
-            "server line\nclient line\n"
-        );
-        // A log a child never wrote (it failed to start) is skipped.
-        std::fs::remove_file(&client).unwrap();
-        copy_launch_logs(&[server, client], &to).unwrap();
-        assert_eq!(std::fs::read_to_string(&to).unwrap(), "server line\n");
-    }
-
-    #[test]
-    fn a_launch_numbers_its_probe_log_like_its_jetty_log() {
-        let dir = Path::new("/tmp/trace");
-        assert_eq!(
-            trace_logs(dir, 3),
-            (dir.join("jetty-3.log"), dir.join("probe-3.log"))
-        );
-    }
-
-    #[test]
-    fn two_targets_in_one_run_share_the_launch_count() {
-        let dir = tempfile::tempdir().unwrap();
-        let trace_dir = dir.path().join("trace");
-        std::fs::create_dir_all(&trace_dir).unwrap();
-        std::fs::write(trace_dir.join("jetty-1.log"), "an earlier run's").unwrap();
-        let jetty = |name: &str| Target::Jetty {
-            server: dir.path().join(format!("{name}-server")),
-            client: dir.path().join(format!("{name}-client")),
-            trace_dir: trace_dir.clone(),
-        };
-        let (a, b) = (jetty("a"), jetty("b"));
-        let launches = Launches::default();
-        let (
-            Target::Jetty {
-                trace_dir: a_dir, ..
-            },
-            Target::Jetty {
-                trace_dir: b_dir, ..
-            },
-        ) = (&a, &b)
-        else {
-            unreachable!("both are Jetty targets");
-        };
-        let first = launches.next_trace_logs(a_dir).unwrap();
-        // The folder was emptied for this run's first launch.
-        assert!(!trace_dir.join("jetty-1.log").exists());
-        std::fs::write(&first.0, "launch one's logs").unwrap();
-        let second = launches.next_trace_logs(b_dir).unwrap();
-        // The second target's launch is the run's second, and it left the
-        // first's files alone: the folder is emptied once per run.
-        assert_eq!(first, trace_logs(&trace_dir, 1));
-        assert_eq!(second, trace_logs(&trace_dir, 2));
-        assert_eq!(
-            std::fs::read_to_string(&first.0).unwrap(),
-            "launch one's logs"
-        );
-        // A run of its own starts again at 1 and empties the folder again.
-        let next_run = Launches::default();
-        assert_eq!(
-            next_run.next_trace_logs(&trace_dir).unwrap(),
-            trace_logs(&trace_dir, 1)
-        );
-        assert!(!first.0.exists());
-    }
-
-    #[test]
-    fn stop_reports_logs_it_could_not_copy() {
-        let dir = tempfile::tempdir().unwrap();
-        let blocker = dir.path().join("a-file");
-        std::fs::write(&blocker, "").unwrap();
-        // The copy's directory would sit under a plain file.
-        let to = blocker.join("jetty-1.log");
-        let running = Running {
-            children: Children::default(),
-            trace_copy: Some((Vec::new(), to.clone())),
-            sample_log: None,
-            private_root: None,
-        };
-        let err = running.stop().unwrap_err();
-        assert!(
-            matches!(&err, TargetError::CopyLogs { to: t, .. } if *t == to),
-            "{err:?}"
-        );
-    }
-
-    #[test]
-    fn samples_are_written_to_the_launch_probe_log() {
-        let dir = tempfile::tempdir().unwrap();
-        let log = dir.path().join("probe-1.log");
-        let mut running = Running {
-            children: Children::default(),
-            trace_copy: None,
-            sample_log: Some(log.clone()),
-            private_root: None,
-        };
-        let samples = [
-            SampleTimes {
-                injected: 100,
-                seen: Some(250),
-            },
-            SampleTimes {
-                injected: 400,
-                seen: None,
-            },
-        ];
-        running.record_samples(&samples).unwrap();
-        assert_eq!(
-            std::fs::read_to_string(&log).unwrap(),
-            "injected=100 seen=250\ninjected=400 seen=none\n"
-        );
-        // A launch without a trace keeps nothing.
-        let mut untraced = Running {
-            children: Children::default(),
-            trace_copy: None,
-            sample_log: None,
-            private_root: None,
-        };
-        untraced.record_samples(&samples).unwrap();
-    }
-
-    #[test]
-    fn jetty_env_disables_the_tray_helper() {
-        let env = jetty_env(Path::new("/tmp/probe-root"), None, None);
-        let tray = env.iter().find(|(name, _)| name == "JETTY_TRAY");
-        assert_eq!(tray.map(|(_, v)| v.as_os_str()), Some(OsStr::new("0")));
-    }
-
-    #[test]
-    fn jetty_env_is_private_and_wayland_absolute() {
-        let root = Path::new("/tmp/probe-root");
-        let env = jetty_env(
-            root,
-            Some(OsStr::new("wayland-0")),
-            Some(OsStr::new("/run/user/1000")),
-        );
-        assert_eq!(env_value(&env, "XDG_RUNTIME_DIR"), Some(root.join("run")));
-        assert_eq!(env_value(&env, "XDG_STATE_HOME"), Some(root.join("state")));
-        assert_eq!(env_value(&env, "XDG_CONFIG_HOME"), Some(root.join("cfg")));
-        assert_eq!(
-            env_value(&env, "WAYLAND_DISPLAY"),
-            Some(PathBuf::from("/run/user/1000/wayland-0"))
-        );
-        // Nothing but the compositor socket points outside the private root
-        // (the tray and latency trace flags are not paths).
-        for (name, value) in &env {
-            if !["WAYLAND_DISPLAY", "JETTY_TRAY", "JETTY_LATENCY_TRACE"]
-                .contains(&name.to_str().unwrap())
-            {
-                assert!(Path::new(value).starts_with(root), "{name:?}");
-            }
-        }
-        // An absolute display is kept as is.
-        let env = jetty_env(
-            root,
-            Some(OsStr::new("/run/user/1000/wl-7")),
-            Some(OsStr::new("/elsewhere")),
-        );
-        assert_eq!(
-            env_value(&env, "WAYLAND_DISPLAY"),
-            Some(PathBuf::from("/run/user/1000/wl-7"))
-        );
-        // A relative display with no runtime directory cannot be resolved:
-        // leave it out rather than guess.
-        let env = jetty_env(root, Some(OsStr::new("wayland-0")), None);
-        assert_eq!(env_value(&env, "WAYLAND_DISPLAY"), None);
-        let env = jetty_env(root, None, Some(OsStr::new("/run/user/1000")));
-        assert_eq!(env_value(&env, "WAYLAND_DISPLAY"), None);
-    }
-
-    #[test]
-    fn jetty_client_line_is_maximized() {
-        let client = Path::new("/r/jetty");
-        assert_eq!(
-            strings(&jetty_client_line(client, true)),
-            ["/r/jetty", "--maximized"]
-        );
-        assert_eq!(strings(&jetty_client_line(client, false)), ["/r/jetty"]);
-        for max in [true, false] {
-            assert!(
-                !strings(&jetty_client_line(client, max)).contains(&"--foreground-server".into())
-            );
-        }
-    }
-
-    #[test]
-    fn jetty_preset_config_loads_as_the_probe_shell() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("config.toml");
-        std::fs::write(&path, jetty_config_toml()).unwrap();
-        let loaded = jetty_config::load(&path, &jetty_config::Settings::default());
-        // An unknown or invalid key loads as an error beside the other keys.
-        assert!(loaded.errors.is_empty(), "{:?}", loaded.errors);
-        // The argument list, not its text: a renamed key makes Jetty fall back
-        // to the login shell.
-        let shell: Vec<String> = SHELL.iter().map(|arg| (*arg).to_owned()).collect();
-        assert_eq!(loaded.settings.shell, Some(shell));
-    }
-
     #[test]
     fn jetty_check_names_the_build_command() {
         let target = Target::Jetty {
@@ -837,56 +383,6 @@ mod tests {
         assert_eq!(
             missing.identify().as_deref(),
             Some("alacritty binary: /nonexistent/alacritty (not found)")
-        );
-    }
-
-    #[test]
-    fn a_failed_jetty_launch_names_its_log() {
-        let dir = tempfile::tempdir().unwrap();
-        let trace_dir = dir.path().join("trace");
-        // The server binary does not exist: the spawn fails.
-        let missing = Target::Jetty {
-            server: dir.path().join("no-such-server"),
-            client: dir.path().join("no-such-client"),
-            trace_dir: trace_dir.clone(),
-        };
-        let launches = Launches::default();
-        let err = missing.spawn(&launches, false).err().unwrap();
-        let text = chain(&err);
-        assert!(text.contains("starting jetty-server"), "{text}");
-        assert!(text.contains(trace_dir.to_str().unwrap()), "{text}");
-        assert!(text.contains("jetty-"), "{text}");
-        assert!(text.contains(".log"), "{text}");
-        // The server exits at once and never listens.
-        let exits = Target::Jetty {
-            server: PathBuf::from("/bin/true"),
-            client: dir.path().join("no-such-client"),
-            trace_dir: trace_dir.clone(),
-        };
-        let text = chain(&exits.spawn(&launches, false).err().unwrap());
-        assert!(text.contains(trace_dir.to_str().unwrap()), "{text}");
-    }
-
-    #[test]
-    fn a_failed_jetty_launch_reports_a_failed_log_copy() {
-        let dir = tempfile::tempdir().unwrap();
-        let trace_dir = dir.path().join("trace");
-        // Launch 2's log path is a directory, so copying the logs there fails.
-        std::fs::create_dir_all(trace_dir.join("jetty-2.log")).unwrap();
-        let target = Target::Jetty {
-            server: dir.path().join("no-such-server"),
-            client: dir.path().join("no-such-client"),
-            trace_dir: trace_dir.clone(),
-        };
-        let launches = Launches::default();
-        launches.jetty.set(1);
-        let err = target.spawn(&launches, false).err().unwrap();
-        let text = chain(&err);
-        assert!(text.contains("starting jetty-server"), "{text}");
-        assert!(text.contains("copying the Jetty logs"), "{text}");
-        assert!(
-            matches!(&err, TargetError::JettyLaunch { copy: Some(_), .. }),
-            "{err:?}"
         );
     }
 }

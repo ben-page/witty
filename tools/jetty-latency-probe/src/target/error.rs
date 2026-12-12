@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::process::ExitStatus;
 use std::time::Duration;
 
-use super::JETTY_BUILD;
+use super::jetty::JETTY_BUILD;
 
 /// Why a target could not be checked, started or kept running.
 #[derive(Debug, thiserror::Error)]

@@ -15,9 +15,7 @@ fn command_line(cmd: &str) -> CommandLine {
 pub(super) fn spawn(cmd: &str) -> Result<Running, TargetError> {
     let mut running = Running {
         children: Children::default(),
-        trace_copy: None,
-        sample_log: None,
-        private_root: None,
+        trace: None,
     };
     running.children.start(cmd, &command_line(cmd), &[], None)?;
     Ok(running)

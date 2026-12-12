@@ -110,9 +110,7 @@ pub(super) fn identify(bin: &Path) -> String {
 pub(super) fn spawn(bin: &Path, maximized: bool) -> Result<Running, TargetError> {
     let mut running = Running {
         children: Children::default(),
-        trace_copy: None,
-        sample_log: None,
-        private_root: None,
+        trace: None,
     };
     running
         .children
