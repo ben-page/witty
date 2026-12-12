@@ -47,18 +47,23 @@ pub fn server_command_at(exe: &Path, tmp: &Path, runtime: &Path) -> Command {
 /// The command that builds the keeper, for failure messages.
 const BUILD_KEEPER: &str = "cargo build -p jetty-keeper-app";
 
-/// Fails unless `jetty-keeper` sits beside the server under test, where the server looks first, and is newer than
-/// every source file its build read (cargo's dep-info, `jetty-keeper.d`, lists them). `cargo test --workspace`
-/// builds it; `cargo test -p jetty-server-app` alone does not, so it can be missing or stale, and the server would
-/// then run an old keeper or one from `PATH`.
+/// Fails unless `jetty-keeper` sits beside the server under test, where the server looks first, and, when cargo's
+/// dep-info for it (`jetty-keeper.d`) sits beside it too, is newer than every source file that build read.
+/// `cargo test --workspace` (the gate) builds the keeper fresh but writes no `jetty-keeper.d` there, only
+/// `cargo build` does, so without the file only the binary's presence is checked; `cargo test -p jetty-server-app`
+/// alone does not build the keeper, so after a `cargo build` it can be stale, and the server would then run an old
+/// keeper or one from `PATH`.
 pub fn require_keeper() {
     let keeper = Path::new(env!("CARGO_BIN_EXE_jetty-server")).with_file_name("jetty-keeper");
     let built = std::fs::metadata(&keeper)
         .and_then(|m| m.modified())
         .unwrap_or_else(|_| panic!("no {}: run `{BUILD_KEEPER}`", keeper.display()));
     let dep_info = keeper.with_file_name("jetty-keeper.d");
-    let deps = std::fs::read_to_string(&dep_info)
-        .unwrap_or_else(|e| panic!("read {}: {e}; run `{BUILD_KEEPER}`", dep_info.display()));
+    let deps = match std::fs::read_to_string(&dep_info) {
+        Ok(deps) => deps,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+        Err(e) => panic!("read {}: {e}; run `{BUILD_KEEPER}`", dep_info.display()),
+    };
     if let Some(newer) = newer_sources(&deps, built).first() {
         panic!(
             "{} is older than {}: run `{BUILD_KEEPER}`",
