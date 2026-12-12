@@ -30,6 +30,7 @@ pub const PRESETS: [&str; 3] = ["alacritty", "spike", "jetty"];
 /// What every preset runs inside the terminal: clear the screen, then swallow
 /// input. The terminal echoes typed keys; nothing executes them.
 const SHELL: [&str; 3] = ["sh", "-c", "clear; exec cat > /dev/null"];
+
 /// What one run's launches share: the count that numbers the Jetty trace
 /// files and the count that names spike sockets. The composition root makes
 /// one, so every [`Launcher`] of the run (both sides of a comparison) counts
