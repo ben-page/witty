@@ -2,8 +2,10 @@
 //! [`menu_event`] before the shortcuts and the terminal see it (except while
 //! the search bar or select mode is on: they take every event). Its on-state
 //! is the window's keyboard mode; what it keeps while off (the Alt tap) is
-//! `ClientApp::menu`. It ends when the window loses focus or a dialog opens
-//! (`ClientApp::end_stale_mode`).
+//! `ClientApp::menu`. It records the surface it began over (the panes or the
+//! Overview, `ClientApp::surface`), and ends when the window loses focus, a
+//! dialog opens, or that surface changes: the Overview opened under it, by
+//! any route, or closed under it (`ClientApp::end_stale_mode`).
 
 use jetty_protocol::{TabId, TerminalId};
 
@@ -54,7 +56,7 @@ impl ClientApp {
                 egui::Popup::close_all(&self.ctx);
                 // One mode at a time: this ends resize mode (the search bar
                 // and select mode take every event before menu mode).
-                self.enter_mode(KeyMode::Menu(on));
+                self.enter_mode(KeyMode::Menu(on, self.surface()));
             }
             (None, _) if was_on => self.end_mode(),
             (None, _) => {}
@@ -74,7 +76,7 @@ impl ClientApp {
             self.end_mode();
         } else {
             egui::Popup::close_all(&self.ctx);
-            self.enter_mode(KeyMode::Menu(MenuOn::bar()));
+            self.enter_mode(KeyMode::Menu(MenuOn::bar(), self.surface()));
         }
     }
 
@@ -369,10 +371,13 @@ mod tests {
     fn opened_at(path: &[usize]) -> (ClientApp, egui::FullOutput) {
         let mut app = two_tabs();
         crate::chrome::install_fonts(&app.ctx);
-        app.enter_mode(KeyMode::Menu(MenuOn {
-            mode: MenuBarMode::Open(path.to_vec()),
-            highlight: None,
-        }));
+        app.enter_mode(KeyMode::Menu(
+            MenuOn {
+                mode: MenuBarMode::Open(path.to_vec()),
+                highlight: None,
+            },
+            app.surface(),
+        ));
         let mut out = menu_frame(&mut app, Vec::new());
         for _ in 0..3 {
             out = menu_frame(&mut app, Vec::new());

@@ -21,9 +21,10 @@ pub(crate) enum KeyMode {
     /// No mode: keys go to the terminal the keyboard drives.
     #[default]
     Normal,
-    /// Menu mode: the menu bar driven from the keyboard. It belongs to the
-    /// window.
-    Menu(MenuOn),
+    /// Menu mode: the menu bar driven from the keyboard, over the surface
+    /// the window showed when it began. It belongs to the window, and ends
+    /// when that surface changes (`ClientApp::end_stale_mode`).
+    Menu(MenuOn, Over),
     /// Resize mode: the arrows move pane edges, in the tab it began in.
     Resize(TabId),
     /// The search bar, open on its terminal (it takes every event).
@@ -41,13 +42,13 @@ impl KeyMode {
     /// Whether the mode belongs to the window, not to a terminal or a tab of
     /// the server's: no mode, or menu mode.
     pub(crate) fn is_the_windows(&self) -> bool {
-        matches!(self, Self::Normal | Self::Menu(_))
+        matches!(self, Self::Normal | Self::Menu(..))
     }
 
     /// Menu mode, while on.
     pub(crate) fn menu(&self) -> Option<&MenuOn> {
         match self {
-            Self::Menu(on) => Some(on),
+            Self::Menu(on, _) => Some(on),
             _ => None,
         }
     }
@@ -55,7 +56,7 @@ impl KeyMode {
     /// Menu mode, while on, to change.
     pub(crate) fn menu_mut(&mut self) -> Option<&mut MenuOn> {
         match self {
-            Self::Menu(on) => Some(on),
+            Self::Menu(on, _) => Some(on),
             _ => None,
         }
     }

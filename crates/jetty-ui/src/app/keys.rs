@@ -195,7 +195,7 @@ impl ClientApp {
         match self.mode {
             KeyMode::Search(_) => self.search_event(unit),
             KeyMode::Select(_) => self.select_event(unit),
-            KeyMode::Normal | KeyMode::Menu(_) | KeyMode::Resize(_) => self.menu_mode_event(unit),
+            KeyMode::Normal | KeyMode::Menu(..) | KeyMode::Resize(_) => self.menu_mode_event(unit),
         }
     }
 

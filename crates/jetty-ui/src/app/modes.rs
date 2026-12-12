@@ -96,16 +96,17 @@ impl ClientApp {
         match old {
             KeyMode::Search(bar) => self.search.close(&bar),
             KeyMode::Select(_) => self.selection.clear(),
-            KeyMode::Normal | KeyMode::Menu(_) | KeyMode::Resize(_) => {}
+            KeyMode::Normal | KeyMode::Menu(..) | KeyMode::Resize(_) => {}
         }
     }
 
     /// Ends the keyboard mode once what it belongs to has gone. Every mode
     /// ends when a dialog owns the input or the window loses focus (which
     /// also forgets an Alt press, menu mode on or off). Menu mode belongs to
-    /// the window: nothing else ends it (it stays under the Overview opened
-    /// from outside it, as before). The others end when the Overview owns
-    /// the input, and: resize mode when the scratch terminal takes the
+    /// the window, over the surface it began over: it ends when the owner is
+    /// no longer menu mode over that surface (the Overview opened under it,
+    /// by any route, or closed under it). The others end when the Overview
+    /// owns the input, and: resize mode when the scratch terminal takes the
     /// keyboard or another tab is shown; the search bar and select mode when
     /// their terminal loses the keyboard (it closed, or another pane or tab
     /// took over); select mode also when its cursor's text left the screen.
@@ -122,7 +123,7 @@ impl ClientApp {
         let gone = !focused || dialog;
         let ends = match &self.mode {
             KeyMode::Normal => false,
-            KeyMode::Menu(_) => gone,
+            KeyMode::Menu(_, over) => gone || owner != InputOwner::Menu(*over),
             KeyMode::Resize(tab) => {
                 gone || owner == InputOwner::Overview
                     || self.scratch_has_keys()
@@ -243,13 +244,11 @@ mod tests {
                 true,
                 [true, true, true, true],
             ),
-            // Today menu mode outlives the Overview opened from outside it
-            // (the tray, a server request): pinned, not changed.
             (
                 "the Overview",
                 |a| a.open_overview(OverviewRequest::Show),
                 true,
-                [false, true, true, true],
+                [true, true, true, true],
             ),
             ("window focus lost", |_| {}, false, [true, true, true, true]),
             (
@@ -278,5 +277,113 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn opening_the_overview_by_any_route_ends_menu_mode() {
+        use super::super::ime::allowed;
+        use super::super::pointer::covers_panes;
+        use crate::command::Command;
+        use crate::key_mode::Over;
+        use crate::test_events::{key_event, press_with, release, tap};
+        use egui::{Key, Modifiers};
+        use jetty_protocol::{OverviewView, ServerMsg};
+
+        // The pointer's covered-ness and the input method's gate, by owner.
+        let gates = |a: &ClientApp| {
+            let owner = a.input_owner();
+            (covers_panes(owner), allowed(true, true, owner))
+        };
+        // The route, and who owns the keys once it has run and a frame has.
+        let routes: [(&str, Change, InputOwner); 4] = [
+            (
+                "the tray's Open Overview",
+                |a| a.deliver(ServerMsg::OverviewRequest(OverviewRequest::Show)),
+                InputOwner::Overview,
+            ),
+            (
+                "Close All… before its view",
+                |a| a.deliver(ServerMsg::OverviewRequest(OverviewRequest::ConfirmQuitAll)),
+                InputOwner::Overview,
+            ),
+            (
+                "Close All… with its view (the list)",
+                |a| {
+                    a.deliver(ServerMsg::OverviewRequest(OverviewRequest::ConfirmQuitAll));
+                    a.deliver(ServerMsg::Overview(OverviewView::default()));
+                },
+                InputOwner::Dialog,
+            ),
+            (
+                "the Overview's command (toolbar button, palette)",
+                |a| a.run(Command::OpenOverview),
+                InputOwner::Overview,
+            ),
+        ];
+        let mut wrong = Vec::new();
+        for (route, open, owner) in routes {
+            let mut app = ClientApp::keyboard_on_1();
+            app.toggle_menu_mode();
+            assert_eq!(app.input_owner(), InputOwner::Menu(Over::Panes), "{route}");
+            assert_eq!(gates(&app), (false, false), "{route}: before");
+            open(&mut app);
+            // Before the next key pass: the panes covered, no input method.
+            if gates(&app) != (true, false) {
+                wrong.push(format!("{route}: opening, gates {:?}", gates(&app)));
+            }
+            app.frame(Vec::new());
+            if !matches!(app.mode, KeyMode::Normal) {
+                wrong.push(format!("{route}: menu mode still on"));
+            }
+            if app.overview.is_none() {
+                wrong.push(format!("{route}: no Overview"));
+            }
+            if app.input_owner() != owner {
+                wrong.push(format!("{route}: owner {:?}", app.input_owner()));
+            }
+            if gates(&app) != (true, false) {
+                wrong.push(format!("{route}: gates {:?}", gates(&app)));
+            }
+            if route == "the tray's Open Overview" {
+                // Menu mode did not take the Escape: the Overview's.
+                app.frame(tap(Key::Escape));
+                if app.overview.is_some() {
+                    wrong.push(format!("{route}: Escape kept the Overview"));
+                }
+            }
+        }
+
+        // The Overview's own chord with menu mode on: menu mode takes every
+        // key while on, the chord too, and the Overview does not open
+        // (today's, kept).
+        let mut app = ClientApp::keyboard_on_1();
+        app.toggle_menu_mode();
+        app.frame(vec![press_with(Key::O, Modifiers::CTRL | Modifiers::SHIFT)]);
+        assert!(app.overview.is_none(), "menu mode took the chord");
+        assert!(app.mode.menu().is_some(), "menu mode stays on");
+
+        // Menu mode entered inside the open Overview (an Alt tap) stays.
+        let mut app = ClientApp::keyboard_on_1();
+        app.open_overview(OverviewRequest::Show);
+        app.frame(vec![
+            key_event(Key::AltLeft, true, false, Modifiers::NONE),
+            release(Key::AltLeft, Modifiers::ALT),
+        ]);
+        assert!(app.mode.menu().is_some(), "the Alt tap entered menu mode");
+        app.frame(Vec::new());
+        app.frame(Vec::new());
+        if app.mode.menu().is_none() {
+            wrong.push("menu mode entered in the Overview: ended".to_owned());
+        }
+        assert_eq!(app.input_owner(), InputOwner::Menu(Over::Overview));
+
+        // The Overview closed under menu mode that began over it (a
+        // reconnect): menu mode ends at the next frame.
+        app.forget_overview_on_reconnect();
+        app.frame(Vec::new());
+        if app.mode.menu().is_some() {
+            wrong.push("the Overview closed under menu mode: still on".to_owned());
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 }
