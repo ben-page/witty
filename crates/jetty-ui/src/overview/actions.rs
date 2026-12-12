@@ -3,12 +3,13 @@
 use jetty_config::WindowMode;
 use jetty_protocol::{
     AttachTo, AttentionView, ClientMsg, ContextView, OverviewTerminal, OverviewView,
-    OverviewWorkspace, SessionId, StatusView, TabId, TerminalId, WorkspaceId, WorkspaceSummary,
+    OverviewWorkspace, SessionId, TabId, TerminalId, WorkspaceId, WorkspaceSummary,
     WorkspaceTarget,
 };
 
 use super::model::{Place, Row, SCRATCH_TITLE, ordered_workspaces, terminal_title};
 use crate::elide::short_name;
+use crate::status::clears_on_sight;
 use crate::window_target::WindowTarget;
 
 /// One thing a row can do.
@@ -168,10 +169,7 @@ pub fn row_actions(
                 }
                 out.push(RowAction::Rename);
             }
-            if matches!(
-                status,
-                StatusView::NewOutput | StatusView::Done | StatusView::Failed
-            ) {
+            if clears_on_sight(*status) {
                 out.push(RowAction::MarkSeen);
             }
             out.push(if *attention == AttentionView::Muted {

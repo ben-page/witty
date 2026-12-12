@@ -64,15 +64,7 @@ pub(super) struct RowText {
 
 /// The heading of a status in the status grouping.
 pub(super) fn status_heading(status: StatusView) -> &'static str {
-    match status {
-        StatusView::NeedsYou => "Needs you",
-        StatusView::Failed => "Failed",
-        StatusView::Done => "Done",
-        StatusView::Working => "Working",
-        StatusView::GoneQuiet => "Gone quiet",
-        StatusView::NewOutput => "New output",
-        StatusView::Idle => "Quiet",
-    }
+    marker(status).map_or("Quiet", |m| m.label)
 }
 
 /// Whether rows take one line: always or never when the user says so,
@@ -175,7 +167,7 @@ pub(super) fn texts(rows: &[Row], group: GroupBy, home: Option<&str>) -> Vec<Row
                     t.detail = count.to_string();
                 }
                 Row::QuietHeader { count, .. } => {
-                    "Quiet".clone_into(&mut t.main);
+                    status_heading(StatusView::Idle).clone_into(&mut t.main);
                     t.detail = count.to_string();
                 }
                 Row::Terminal {

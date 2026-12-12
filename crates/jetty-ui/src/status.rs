@@ -63,7 +63,7 @@ pub fn marker(s: StatusView) -> Option<Marker> {
 }
 
 /// Whether looking at a terminal in this status clears it.
-fn clears_on_sight(s: StatusView) -> bool {
+pub(crate) fn clears_on_sight(s: StatusView) -> bool {
     matches!(
         s,
         StatusView::Done | StatusView::Failed | StatusView::NewOutput
