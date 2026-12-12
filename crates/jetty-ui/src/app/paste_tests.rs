@@ -2,10 +2,10 @@
 //! preview, Paste or Paste Raw, Cancel, Escape, no Enter default, the first Tab on Cancel), through the real
 //! `ClientApp` (see `test_support`).
 
-use egui::{Event, Key, PointerButton, Pos2};
+use egui::{Event, Key, PointerButton};
 use jetty_protocol::{ClientMsg, MAX_PASTE, SplitDir, TerminalId, WireText};
 
-use super::test_support::{AREA, FrameIn, button, split, term, term_view};
+use super::test_support::{AREA, button, split, term, term_view};
 use super::{ClientApp, Confirmed, Dialog};
 use crate::command::Command;
 use crate::paste_check::PasteKind;
@@ -35,18 +35,10 @@ fn paste(term: TerminalId, text: &str) -> ClientMsg {
     }
 }
 
-/// A primary click at `pos` on the open dialog.
-fn click(app: &mut ClientApp, pos: Pos2) {
-    app.show_dialog(AREA, 1, vec![Event::PointerMoved(pos)]);
-    for pressed in [true, false] {
-        app.frame(FrameIn::new(vec![crate::test_events::primary(pos, pressed)]).after(0.1));
-    }
-}
-
 /// Shows the open dialog until it is laid out and clicks its button `label`.
 pub(super) fn click_button(app: &mut ClientApp, label: &str) {
     let out = app.show_dialog(AREA, 8, Vec::new());
-    click(app, button(&out, label).center());
+    app.click_dialog(button(&out, label).center());
 }
 
 fn paste_dialog(app: &ClientApp) -> Option<(TerminalId, PasteKind, &str, &str, &str)> {

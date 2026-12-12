@@ -97,12 +97,7 @@ pub(super) fn with_two_cards() -> ClientApp {
 /// A primary click at `pos`: the press in one frame, the release in the
 /// next, with `after` drawn over the Overview in both.
 fn click(app: &mut ClientApp, pos: Pos2, mut after: impl FnMut(&egui::Context)) {
-    let button = |pressed| Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    };
+    let button = |pressed| crate::test_events::primary(pos, pressed);
     app.frame_then(
         FrameIn::new(vec![Event::PointerMoved(pos), button(true)]).after(0.1),
         &mut after,
@@ -303,12 +298,7 @@ fn clicks_apart_with(
     gap: f64,
     between: impl FnOnce(&mut ClientApp, f64),
 ) {
-    let button = |pressed| Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    };
+    let button = |pressed| crate::test_events::primary(pos, pressed);
     let t0 = app.ctx.input(|i| i.time) + 1.0;
     app.frame(FrameIn::new(vec![Event::PointerMoved(pos), button(true)]).at(t0));
     app.frame(FrameIn::new(vec![button(false)]).at(t0 + 0.05));

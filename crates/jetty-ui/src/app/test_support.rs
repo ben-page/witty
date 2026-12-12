@@ -828,6 +828,17 @@ impl ClientApp {
         self.take_sent();
     }
 
+    /// A primary click at `pos` on the open dialog: the pointer moves there
+    /// (after the dialog is laid out), then a press and a release a tenth of
+    /// a second apart (`show_dialog`'s second between frames is too long for
+    /// a click).
+    pub(super) fn click_dialog(&mut self, pos: egui::Pos2) {
+        self.show_dialog(AREA, 1, vec![Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            self.frame(FrameIn::new(vec![crate::test_events::primary(pos, pressed)]).after(0.1));
+        }
+    }
+
     /// Shows the open dialog for `frames` window frames ([`Self::frame`]) in
     /// a window of `screen`, each a second after the last, giving `events` to
     /// the last; returns that frame's output. egui needs a few passes to

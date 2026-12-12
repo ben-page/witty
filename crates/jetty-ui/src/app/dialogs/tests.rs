@@ -5,7 +5,7 @@ use crate::app::test_support::{AREA, button, split, term, text};
 use crate::reopen::{Reopen, reopen_request, rerun_choice};
 use crate::test_events::{key_event, press, press_with, tap};
 use crate::workspaces::rename_message;
-use egui::{Event, Key, Pos2};
+use egui::Key;
 use jetty_protocol::{ClientMsg, LaunchSpec, SessionId, SessionView, TerminalId, WorkspaceView};
 use jetty_protocol::{LayoutNode, SplitDir, TerminalView, WireName};
 use std::collections::HashSet;
@@ -108,14 +108,6 @@ fn only_the_active_tab_and_a_held_command_are_asked_about() {
     );
 }
 
-fn click(app: &mut ClientApp, pos: Pos2) {
-    app.show_dialog(AREA, 1, vec![Event::PointerMoved(pos)]);
-    for pressed in [true, false] {
-        let events = vec![crate::test_events::primary(pos, pressed)];
-        app.frame(FrameIn::new(events).after(0.1));
-    }
-}
-
 #[test]
 fn a_window_showing_a_held_command_asks_and_sends_the_answer() {
     for (label, run) in [("Run", true), ("Don't Run", false)] {
@@ -130,7 +122,7 @@ fn a_window_showing_a_held_command_asks_and_sends_the_answer() {
             matches!(app.dialog.as_ref(), Some(Dialog::Held { .. })),
             "{label}"
         );
-        click(&mut app, button(&out, label).center());
+        app.click_dialog(button(&out, label).center());
         assert!(!app.dialog.is_open(), "{label}");
         assert!(
             app.take_sent()
@@ -199,7 +191,7 @@ fn cancel_leaves_the_command_held_unanswered() {
         &[(term(1), "npm run dev")],
     ));
     let out = app.show_dialog(AREA, 8, Vec::new());
-    click(&mut app, button(&out, "Cancel").center());
+    app.click_dialog(button(&out, "Cancel").center());
     assert!(!app.dialog.is_open());
     assert!(
         !app.take_sent()
