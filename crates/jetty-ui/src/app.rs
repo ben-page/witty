@@ -729,9 +729,6 @@ pub struct ClientApp {
     /// The Overview's grouping, filter and search while it is closed: they
     /// last for the window's life (never saved), Status by default.
     overview_list: crate::overview::ListOptions,
-    /// The user's home folder, read once at start (the Overview shows `~`
-    /// for it); `None` when unset or not UTF-8.
-    home: Option<String>,
     /// The terminal the Overview's preview holds at its own size while it
     /// has the keyboard, with the size last sent for it (see
     /// `preview_hold`).
@@ -917,7 +914,6 @@ impl ClientApp {
             toasts: crate::toast::Toasts::default(),
             overview: None,
             overview_list: crate::overview::ListOptions::default(),
-            home: opts.home,
             preview_hold: None,
             pending_overview: opts.overview,
             empty,
@@ -1176,7 +1172,9 @@ struct ProfileState {
     bindings: Vec<(Chord, usize)>,
     /// The tab bar's profile list.
     labels: Vec<ProfileLabel>,
-    /// The home folder given at start, for profiles that start in `~` or `~/…`.
+    /// The home folder given at start (`None` when unset or not UTF-8): for
+    /// profiles that start in `~` or `~/…`, and the paths the notices and the
+    /// Overview show with `~`.
     home: Option<String>,
 }
 

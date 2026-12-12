@@ -628,7 +628,7 @@ fn a_long_path_keeps_its_file_name() {
 fn a_text_file_pill_names_the_editor_plan_open_chose() {
     let mut app = app();
     app.editor_env.visual = Some("nvim".into());
-    app.home = Some("/home/u".into());
+    app.profiles.home = Some("/home/u".into());
     let text = facts(FileKind::Text, "text/plain");
     let files = FakeFiles::with(&[("/home/u/a.rs", Some(text))]);
     let desktop = FakeDesktop::default();
@@ -1141,7 +1141,7 @@ fn a_failed_open_shows_a_notice() {
 fn a_file_deleted_after_the_hover_shows_a_notice() {
     let png = facts(FileKind::Image, "image/png");
     let (mut app, files, desktop) = app_with(&[("/home/u/a.png", Some(png))]);
-    app.home = Some("/home/u".into());
+    app.profiles.home = Some("/home/u".into());
     hovering(&mut app, file_target("/home/u/a.png", None));
     files.set("/home/u/a.png", None);
     ctrl_click(&mut app, 5, 2);
@@ -1228,7 +1228,7 @@ fn desktop_click(
 ) -> (Vec<DesktopCall>, Option<String>) {
     let text = facts(FileKind::Text, "text/plain");
     let (mut app, files, desktop) = app_with(&[(path, Some(text))]);
-    app.home = Some("/home/u".into());
+    app.profiles.home = Some("/home/u".into());
     // Plain text to xdg-mime, opening in a text app the editor table doesn't know, unless the case says
     // otherwise.
     file_type(&desktop, path, "text/plain");

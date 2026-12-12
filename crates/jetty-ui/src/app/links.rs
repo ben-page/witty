@@ -231,7 +231,8 @@ impl ClientApp {
                     origin: Origin::Link,
                     result: Err(OpenFailure::NotForDesktop { text }),
                 } => {
-                    let notice = not_for_desktop_notice(open.target(), text, self.home.as_deref());
+                    let notice =
+                        not_for_desktop_notice(open.target(), text, self.profiles.home.as_deref());
                     self.show_notice(notice);
                 }
                 Reply::Opened {
@@ -240,7 +241,8 @@ impl ClientApp {
                     result: Err(OpenFailure::Failed(e)),
                 } => {
                     let path = !matches!(open, Open::Url(_));
-                    let notice = open_failure_notice(open.target(), path, &e, self.home.as_deref());
+                    let notice =
+                        open_failure_notice(open.target(), path, &e, self.profiles.home.as_deref());
                     self.show_notice(notice);
                 }
                 Reply::Opened {
@@ -389,7 +391,7 @@ impl ClientApp {
             &hover.link.target,
             hover.facts.as_ref(),
             opener,
-            self.home.as_deref(),
+            self.profiles.home.as_deref(),
         )
     }
 

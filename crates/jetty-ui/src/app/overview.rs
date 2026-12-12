@@ -51,7 +51,7 @@ impl ClientApp {
                 &self.bindings,
                 self.overview_list.clone(),
             );
-            ov.set_home(self.home.clone());
+            ov.set_home(self.profiles.home.clone());
             ov.set_homes(self.workspace_list());
             ov.set_window_mode(self.settings.get().workspaces.window_mode);
             ov.set_layout(self.client_state.overview);
