@@ -3,6 +3,7 @@
 
 use std::os::unix::net::UnixListener;
 use std::thread;
+use std::time::Duration;
 
 use jetty_e2e::{Server, connect, connect_to, wait_end, wait_for, wait_until};
 use jetty_protocol::{
@@ -145,8 +146,8 @@ fn sync_is_answered_in_order() {
 /// window's `Sync` goes just before the request that closes it (its only
 /// terminal is closed, so its workspace and the window go): the server
 /// queues the `Synced` before it handles that request, so it is on the wire
-/// ahead of `WindowClosed`. (No query rides along: a window closed while a
-/// query's answer is pending loses the answer, and the `Synced` behind it.)
+/// ahead of `WindowClosed`. (A query riding along is answered before its
+/// `Synced`: `a_window_closed_behind_a_query_gets_its_answer_and_synced_first`.)
 #[test]
 fn a_window_the_server_closes_handles_what_came_first() {
     let server = Server::start();
@@ -163,6 +164,43 @@ fn a_window_the_server_closes_handles_what_came_first() {
         .iter()
         .position(|i| matches!(i, Incoming::Msg(ServerMsg::Synced { id: 1 })));
     assert!(synced.is_some(), "the reply came first: {got:?}");
+    assert_eq!(
+        got.last(),
+        Some(&Incoming::End(ConnState::Closed)),
+        "the end is last"
+    );
+    let ends = got.iter().filter(|i| matches!(i, Incoming::End(_))).count();
+    assert_eq!(ends, 1, "one end: {got:?}");
+}
+
+/// The server closes the window while a query waits for its terminal's
+/// lock: the query's answer (empty, as it never ran) and the `Synced` behind
+/// it come before the end, which comes once, last. The lock stands in for a
+/// PTY reader feeding a long batch; closing the terminal takes no lock.
+#[test]
+fn a_window_closed_behind_a_query_gets_its_answer_and_synced_first() {
+    let server = Server::start();
+    let (conn, term) = attached(&server);
+    let state = script(&server, term).shared();
+    let guard = state
+        .try_lock_for(Duration::from_secs(5))
+        .expect("the terminal is free");
+    conn.send(span(term, 1));
+    conn.send(ClientMsg::Sync { id: 1 });
+    conn.send(ClientMsg::CloseTerminal { term });
+    wait_until("the server closes the window", || {
+        conn.state() != ConnState::Ready
+    });
+    drop(guard);
+    let got: Vec<Incoming> = conn.try_iter().collect();
+    let order: Vec<String> = got
+        .iter()
+        .filter_map(|i| match i {
+            Incoming::Msg(m) => barrier_order(m),
+            Incoming::End(_) => None,
+        })
+        .collect();
+    assert_eq!(order, ["span 1", "synced 1"], "{got:?}");
     assert_eq!(
         got.last(),
         Some(&Incoming::End(ConnState::Closed)),
