@@ -93,16 +93,18 @@ impl Router {
         let Some(ws) = self.model.workspace_of(t) else {
             return;
         };
-        // The busy flag's question (`poll_busy`): a terminal the router no longer holds is not running a program.
-        let busy = self
-            .terminals
-            .get(t)
-            .is_some_and(|h| !self.status.board().shell_in_foreground(t, h))
-            || self
-                .model
-                .terminal(t)
-                .is_some_and(|i| i.command.phase() == CommandPhase::Running);
-        if run && busy {
+        // The busy flag's question (`poll_busy`), asked only for a run: a terminal the router no longer holds is not
+        // running a program.
+        let busy = run
+            && (self
+                .terminals
+                .get(t)
+                .is_some_and(|h| !self.status.board().shell_in_foreground(t, h))
+                || self
+                    .model
+                    .terminal(t)
+                    .is_some_and(|i| i.command.phase() == CommandPhase::Running));
+        if busy {
             self.connections.send(
                 w,
                 ServerMsg::notice("A program is running in that terminal; its held command waits."),
