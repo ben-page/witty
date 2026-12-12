@@ -1,5 +1,7 @@
 //! The command palette: a filter-and-rank model over entries from
 //! [`PaletteSource`]s, and the modal that shows it.
+//!
+//! The module `view` draws the modal and takes its keys and mouse.
 
 use crate::chords::chord_label;
 use crate::command::{Command, CommandId, Offer, WindowFacts, WorkspaceChoice};

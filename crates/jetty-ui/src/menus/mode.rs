@@ -6,6 +6,9 @@
 //! opens its submenu), and Esc backs out one level. While menu mode is on,
 //! every key (with its text) and every `Text` event belongs to it, so
 //! nothing reaches a terminal.
+//!
+//! The module `events` holds the raw events that enter or leave the mode: the
+//! lone Alt tap, Alt plus a letter, and the pointer and focus events.
 
 use egui::{Key, Modifiers};
 

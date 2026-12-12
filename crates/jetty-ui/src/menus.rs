@@ -6,6 +6,12 @@
 //! Workspace, Help. Each is built as [`Entry`](tree::Entry) data by [`menu_entries`], with
 //! chord letters from [`tree`], and drawn from that data. Menu
 //! mode ([`mode`]) draws the same entries with key badges.
+//!
+//! The modules: `bar` draws the menu bar and its drop-downs, `context` the
+//! right-click menus, `layout` lists each bar menu's entries, `mode_view` draws
+//! menu mode, `overview_button` is the button at the bar's right end, and
+//! `list_scroll` is the scroll a tall list submenu gets. `scroll_tests`
+//! tests that scroll.
 
 mod bar;
 mod context;

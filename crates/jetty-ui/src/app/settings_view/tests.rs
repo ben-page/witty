@@ -1,4 +1,7 @@
 //! The settings dialog: applying settings, and drawing the dialog.
+//!
+//! The module `save_after_close` tests a Save whose reply comes after the
+//! dialog that saved has gone.
 
 use jetty_config::{Loaded, SettingValue, TabStyle, entry};
 use jetty_protocol::ClientMsg;

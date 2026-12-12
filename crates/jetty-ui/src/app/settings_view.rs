@@ -8,6 +8,9 @@
 //! write, which applies as a reload does, whether or not the dialog that saved is still
 //! open; reloads and answers come on one channel in the order the file was
 //! read ([`ClientApp::apply_file_reads`]). The dialog is drawn by [`draw`].
+//!
+//! The module `prompt` holds what the dialog says besides its settings: the
+//! error banner and the "Discard changes?" question.
 
 use std::time::Duration;
 

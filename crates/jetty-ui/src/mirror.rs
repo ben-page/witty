@@ -11,6 +11,10 @@
 //! derives the rest: nothing derived is refreshed from outside. A reconnect
 //! replaces the whole mirror ([`Mirror::reset`]). The window (`app`) acts on
 //! what a view changed ([`ViewChange`]) and asks the rest through methods.
+//!
+//! The module `layout` lays out the pane geometry from the workspace view, and
+//! `test_views` builds workspace views and screens for the tests of this
+//! module and the window's.
 
 use std::collections::HashMap;
 

@@ -2,6 +2,11 @@
 //! ([`CommandId`], [`CommandSpec`]), what the window tells the table, the
 //! menus and the palette ([`WindowFacts`]), and the rules about moving tabs
 //! and panes that the table and the app share. Pure data: no egui, no I/O.
+//!
+//! The table's parts are modules: `specs` holds the table of built-in
+//! commands, `kind` the one exhaustive match over [`Command`] that sorts them
+//! into groups, `rules` the rules its rows share, and `fixed_keys` the keys
+//! no action binds.
 
 use jetty_config::{Action, Chord, Profile, TabPosition, TabStyle, WindowMode};
 use jetty_core::FocusDir;
