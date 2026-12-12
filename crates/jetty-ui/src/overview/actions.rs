@@ -8,8 +8,8 @@ use jetty_protocol::{
 };
 
 use super::model::{Place, Row, SCRATCH_TITLE, ordered_workspaces, terminal_title};
-use crate::app::WindowTarget;
 use crate::elide::short_name;
+use crate::window_target::WindowTarget;
 
 /// One thing a row can do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

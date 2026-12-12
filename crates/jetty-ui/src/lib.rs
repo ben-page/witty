@@ -29,7 +29,7 @@
 //! and open state (`activity`), the Overview's rows, actions and outcomes
 //! (`overview`), the search bar's query, matches and requests (`search`),
 //! select mode's keyboard cursor and selection (`select_mode`), the latency
-//! trace's update stamps (`latency`), the window title (`window_title`), the
+//! trace's update stamps (`latency`), the window title (`window_title`), what a new window shows (`window_target`), the
 //! settings in effect with this window's overrides of them
 //! (`window_settings`), a launch's handoff to the window used most recently
 //! in single window mode (`handoff`, which connects before the window
@@ -113,6 +113,7 @@ mod test_events;
 mod test_frame;
 mod toast;
 mod window_settings;
+mod window_target;
 mod window_title;
 mod workspaces;
 

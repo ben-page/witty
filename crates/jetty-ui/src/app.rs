@@ -152,7 +152,7 @@ use jetty_platform::{Desktop, KeyTap, NoKeyTap};
 use jetty_preview::FileReader;
 use jetty_protocol::{
     AttachTo, CapError, ClientEnv, ClientMsg, LaunchSpec, MAX_PASTE, OverviewRequest, ServerMsg,
-    SessionId, TabId, TerminalId, WireName, WireText, WorkspaceId,
+    SessionId, TabId, TerminalId, WireText, WorkspaceId,
 };
 use jetty_render::{PaintStamp, RenderResources, RenderShared, ViewKey};
 
@@ -175,34 +175,8 @@ use crate::profiles::{ProfileLabel, launch_spec, profile_labels};
 use crate::selection::SelectionState;
 use crate::settings_port::SettingsPort;
 use crate::window_settings::WindowSettings;
+pub use crate::window_target::WindowTarget;
 use render_changes::RenderChanges;
-
-/// What a new window shows.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum WindowTarget {
-    /// This detached workspace (Move Tab to New Window, a tab dropped
-    /// outside every window).
-    Workspace(WorkspaceId),
-    /// A new workspace with one tab started in `cwd_from`'s folder (New
-    /// Window, New Workspace in window mode); `None` or unknown: the default
-    /// folder.
-    NewWorkspace {
-        /// The terminal whose folder the tab starts in.
-        cwd_from: Option<TerminalId>,
-        /// The profile the first tab runs (New Tab with
-        /// `new_terminal = "window"`); `None`: the default profile.
-        profile: Option<String>,
-        /// The name the user gave the workspace (New Workspace); `None`: a
-        /// generated name.
-        name: Option<WireName>,
-    },
-    /// A window with no workspace showing only the Overview, opened for
-    /// `request` (the server's `OpenOverview`: no window to show it in).
-    Overview {
-        /// What the Overview opens for.
-        request: OverviewRequest,
-    },
-}
 
 /// Opens a window as a new client process.
 pub struct WindowLaunch {

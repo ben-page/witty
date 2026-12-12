@@ -8,7 +8,7 @@ use jetty_protocol::{
 };
 
 use super::*;
-use crate::app::WindowTarget;
+use crate::window_target::WindowTarget;
 use jetty_config::{RowLayout, WindowMode};
 
 pub(super) fn term(id: u64, title: &str, status: StatusView) -> OverviewTerminal {

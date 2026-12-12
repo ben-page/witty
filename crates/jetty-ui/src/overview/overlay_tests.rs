@@ -19,10 +19,10 @@ use super::overlay::{
 use super::preview::PreviewGrid;
 use super::tests::{tab, term, view, ws};
 use super::{GroupBy, ListOptions, Row, StateFilter, quit_all_text, visible_rows};
-use crate::app::WindowTarget;
 use crate::input::key_event;
 use crate::key_tags::KeyTagger;
 use crate::mirror::test_views::update;
+use crate::window_target::WindowTarget;
 
 const CTRL_SHIFT: Modifiers = Modifiers {
     alt: false,

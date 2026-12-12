@@ -26,10 +26,10 @@ use super::model::{
     Collapsed, GroupBy, Keep, ListOptions, Row, STATUS_ORDER, StateFilter, rows, select_next,
 };
 use super::preview::PreviewGrid;
-use crate::app::WindowTarget;
 use crate::input_router::{ClickCounter, KeyRouter, MULTI_CLICK_SECS};
 use crate::status::seen_to_send;
 use crate::term_view::TermView;
+use crate::window_target::WindowTarget;
 
 /// Where the overlay's keys go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
