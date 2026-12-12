@@ -426,7 +426,14 @@ impl OverviewState {
     /// terminal is in its workspace, else the streamed one. A window copy of
     /// a terminal outside the workspace is never passed (it would be stale).
     pub(crate) fn screen<'a>(&'a self, own: Option<&'a TermView>) -> Option<&'a TermView> {
-        own.or(self.preview_view.as_ref())
+        Self::pick(own, self.preview_view.as_ref())
+    }
+
+    /// The one choice of the preview's screen, for paint ([`screen`](Self::screen))
+    /// and prepare ([`sync_shown`](Self::sync_shown)): `own` if there is
+    /// one, else the `streamed` screen.
+    fn pick<'a>(own: Option<&'a TermView>, streamed: Option<&'a TermView>) -> Option<&'a TermView> {
+        own.or(streamed)
     }
 
     /// Copies the part of [`screen`](Self::screen)`(own)` that fits `fit`
@@ -438,7 +445,7 @@ impl OverviewState {
         fit: (u16, u16),
     ) -> Option<&mut GridView> {
         let term = self.preview?;
-        let src = own.or(self.preview_view.as_ref())?;
+        let src = Self::pick(own, self.preview_view.as_ref())?;
         self.shown.sync(term, &src.grid, fit);
         Some(&mut self.shown.grid)
     }

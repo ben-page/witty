@@ -6,7 +6,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use egui::{Event, Id, Key, LayerId, Modifiers, Order, PointerButton, Popup, Pos2, Rect, pos2};
+use egui::{Event, Id, Key, LayerId, Modifiers, Order, PointerButton, Popup, Pos2, pos2};
 use jetty_protocol::{
     ClientMsg, OverviewRequest, OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace,
     SplitDir, StatusView, TabId, TerminalId, WindowId, WorkspaceId,
@@ -937,9 +937,6 @@ fn overview_preview_paste_sends_when_bracketed() {
     );
 }
 
-/// The rect the tests prepare the preview's grid for.
-const PREVIEW_GRID: Rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(600.0, 300.0));
-
 /// A window whose Overview previews terminal 9, which is listed in another
 /// workspace. `in_workspace`: a pane of this window shows 9 too. `own`: the
 /// window holds a screen for 9. `streamed`: the preview was streamed a
@@ -969,15 +966,21 @@ fn previewing_nine(in_workspace: bool, own: bool, streamed: bool) -> ClientApp {
     app
 }
 
-/// Whether a frame paints the preview's grid, and the columns of the grid
-/// the window prepares for it (`None`: it prepares nothing).
+/// Whether a frame paints the preview's grid (a callback inside the grid
+/// rect the frame lays out), and the columns of the grid the window
+/// prepares for that rect (`None`: it prepares nothing).
 fn painted_and_prepared(app: &mut ClientApp) -> (bool, Option<u16>) {
     // The first pass lays the overlay out and knows its widgets.
     app.frame(FrameIn::new(vec![]).after(0.1));
     let out = app.frame(FrameIn::new(vec![]).after(0.1));
-    let painted = !callback_rects(&out).is_empty();
-    let prepared = app.preview_grid(PREVIEW_GRID).map(|g| g.cols());
-    (painted, prepared)
+    let (_, grid) = app.overview_layout(AREA, AREA).expect("open");
+    let callbacks = callback_rects(&out);
+    assert!(
+        callbacks.iter().all(|r| grid.expand(1.0).contains_rect(*r)),
+        "{callbacks:?} outside the preview's grid {grid:?}"
+    );
+    let prepared = app.preview_grid(grid).map(|g| g.cols());
+    (!callbacks.is_empty(), prepared)
 }
 
 #[test]
@@ -992,7 +995,11 @@ fn a_painted_preview_was_prepared_from_the_same_screen() {
                 let case = format!("in workspace {in_workspace}, own {own}, streamed {streamed}");
                 let cols = if in_workspace && own {
                     // The window's 80 columns, cut to what fits.
-                    Some(app.preview_fit(PREVIEW_GRID).0.min(80))
+                    Some(
+                        app.preview_fit(app.overview_layout(AREA, AREA).expect("open").1)
+                            .0
+                            .min(80),
+                    )
                 } else if streamed {
                     Some(4)
                 } else {
@@ -1001,8 +1008,10 @@ fn a_painted_preview_was_prepared_from_the_same_screen() {
                 assert_eq!(painted, cols.is_some(), "painted: {case}");
                 assert_eq!(prepared, cols, "prepared: {case}");
                 // Twice in one frame (an atlas eviction prepares again).
-                let again = app.preview_grid(PREVIEW_GRID).map(|g| g.cols());
-                assert_eq!(again, cols, "prepared twice: {case}");
+                let (_, grid) = app.overview_layout(AREA, AREA).expect("open");
+                let once = app.preview_grid(grid).map(|g| format!("{g:?}"));
+                let again = app.preview_grid(grid).map(|g| format!("{g:?}"));
+                assert_eq!(again, once, "prepared twice: {case}");
             }
         }
     }
