@@ -1,10 +1,9 @@
 use std::io;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use jetty_config::{Action, WindowMode};
 use jetty_protocol::{AttachTo, LaunchPlace, OverviewRequest, SplitDir};
-
-use std::time::Duration;
 
 use super::super::test_support::split;
 use super::super::token_wait::TOKEN_WAIT;

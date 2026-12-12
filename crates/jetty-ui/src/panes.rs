@@ -267,11 +267,13 @@ impl RatioOverrides {
     }
 
     /// Forgets every override (after reconnecting).
+    #[cfg(test)]
     pub fn clear(&mut self) {
         self.0.clear();
     }
 
     /// True when no override is held.
+    #[cfg(test)]
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()

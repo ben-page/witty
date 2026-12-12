@@ -16,9 +16,13 @@ mod mode_view;
 mod overview_button;
 pub mod tree;
 
-pub use bar::{MenuPick, menu_bar, menu_entries, menu_popup_id, path_entries};
+#[cfg(test)]
+pub use bar::menu_entries;
+pub use bar::{MenuPick, menu_bar, menu_popup_id, path_entries};
 pub use context::{pane_menu, scratch_menu, tab_menu};
-pub use overview_button::{OverviewButton, badge_text};
+pub use overview_button::OverviewButton;
+#[cfg(test)]
+pub use overview_button::badge_text;
 
 pub(crate) use bar::{closed_label, session_label};
 pub(crate) use mode_view::keycap_format;

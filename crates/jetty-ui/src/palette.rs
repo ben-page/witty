@@ -175,6 +175,7 @@ fn score_chars(q: &[char], hay: &[char]) -> Option<i32> {
 
 /// How well `query` matches `haystack` (higher is better), or `None` when
 /// some query char does not appear in order.
+#[cfg(test)]
 #[must_use]
 pub fn score(query: &str, haystack: &str) -> Option<i32> {
     let hay: Vec<char> = haystack.chars().flat_map(char::to_lowercase).collect();

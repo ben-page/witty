@@ -1,57 +1,83 @@
 //! The Jetty client window.
 //!
-//! Pure client logic, tested without a window: the connection state machine
-//! (`conn`), key events and paste checks (`input`), shortcut matching
-//! (`shortcuts`), tab branch labels and repo tints (`context`), input routing (`input_router`), keypad records
-//! matched to egui's key presses (`key_tags`), the selection model and the
-//! window's selection state (`selection`), the pointer's drags, reported
-//! presses, click count and wheel remainder (`pointer`), focus reports (`focus_report`), the client's copy of each
-//! terminal's screen (`term_view`), the window's mirror of the server's model
-//! and its pane layout (`mirror`), input methods (`ime`),
-//! tab rows (`tabs::tab_rows_into`), split separators (`panes`), the window icon
-//! (`icon`), the scratch terminal's geometry and keyboard target (`scratch`),
-//! dragging tabs between windows (`tab_drag`), profiles resolved into launches (`profiles`),
-//! the menu bar as data with its chord letters (`menus::tree`), menu mode's
-//! keys (`menus::mode`), the workspace switcher's rules (`workspaces`), and the
-//! activity panel's entries, row text and open state (`activity`), the
-//! Overview's rows, actions and outcomes (`overview`), the search bar's
-//! query, matches and requests (`search`), select mode's keyboard
-//! cursor and selection (`select_mode`), the latency trace's update
-//! stamps (`latency`), the window title (`window_title`), the settings in
-//! effect with this window's overrides of them (`window_settings`), a launch's
-//! handoff to the window used most recently in single window mode
-//! (`handoff`, which connects before the window opens), a lost GPU
-//! device closing the window with a failure (`device_loss`), the GPU
-//! power preference a window asks for (`gpu`), and the link under the
-//! pointer with its pill's text (`links`).
+//! # Models and glue
+//! `src/x.rs` is a model: pure, owning its state in private fields, and
+//! tested alone, without a window. `src/app/x.rs` is its glue: `impl
+//! ClientApp` blocks that call the model's methods and do the egui and
+//! connection work. A sibling module cannot write a model's fields, so the
+//! compiler holds the split. A module is `pub` only where `apps/client`, the
+//! benches or `tests/e2e` name something in it; the rest is exported by
+//! `pub use` below, or is private.
 //!
-//! On top of that, the egui chrome (`tabs`, `menus`) and the eframe app
-//! (`app::ClientApp`), which draws grids with `jetty-render`. Nothing here
-//! blocks the UI thread on the socket.
+//! # Modules
+//! The connection state machine (`conn`), key events and paste checks
+//! (`input`, `paste_check`), shortcut matching (`shortcuts`), tab branch
+//! labels and repo tints (`context`), input routing (`input_router`) over a
+//! frame's paired key units (`key_units`), the keyboard mode and who owns the
+//! input (`key_mode`), keypad records matched to egui's key presses
+//! (`key_tags`), the selection model and the window's selection state
+//! (`selection`), the pointer's drags, reported presses, click count and
+//! wheel remainder (`pointer`), focus reports (`focus_report`), the client's
+//! copy of each terminal's screen (`term_view`), the window's mirror of the
+//! server's model and its pane layout (`mirror`), input methods (`ime`), tab
+//! rows (`tabs::tab_rows_into`), split separators (`panes`), the window icon
+//! (`icon`), the scratch terminal's geometry and keyboard target
+//! (`scratch`), dragging tabs between windows (`tab_drag`), profiles
+//! resolved into launches (`profiles`), the menu bar as data with its chord
+//! letters (`menus::tree`), menu mode's keys (`menus::mode`), the workspace
+//! switcher's rules (`workspaces`), the activity panel's entries, row text
+//! and open state (`activity`), the Overview's rows, actions and outcomes
+//! (`overview`), the search bar's query, matches and requests (`search`),
+//! select mode's keyboard cursor and selection (`select_mode`), the latency
+//! trace's update stamps (`latency`), the window title (`window_title`), the
+//! settings in effect with this window's overrides of them
+//! (`window_settings`), a launch's handoff to the window used most recently
+//! in single window mode (`handoff`, which connects before the window
+//! opens), a lost GPU device closing the window with a failure
+//! (`device_loss`), the GPU power preference a window asks for (`gpu`), and
+//! the link under the pointer with its pill's text (`links`).
+//!
+//! Smaller models: a viewport cell (`cell`), chord display text (`chords`),
+//! the command table with what the window tells it (`command`), the consent
+//! dialog's copy and queue (`consent`), text cut to a width (`elide`), End
+//! Workspace's question (`end_workspace`), the Help menu's content (`help`),
+//! the tab bar's New button (`new_button`), the command palette (`palette`),
+//! what Reopen does (`reopen`), the scrollbar's geometry (`scrollbar`), the
+//! Settings dialog's draft (`settings_dialog`), tab status markers
+//! (`status`) and the move-to-workspace toast (`toast`).
+//!
+//! Ports and the chrome: the window's way to the settings file
+//! (`settings_port`), the chrome's fonts, style and colours (`chrome`), the
+//! menus and the tab bar's drawing (`menus`, `tabs`), and the eframe app
+//! (`app::ClientApp`), which draws grids with `jetty-render`; its modules are
+//! listed in `app`. Nothing here blocks the UI thread on the socket.
+//!
+//! In tests only: `layering` (source scans that hold the crate's rules),
+//! `test_events` (input events) and `test_frame` (one headless egui frame).
 #![forbid(unsafe_code)]
 // Tests fill wire structs from `Default` and set the fields a case needs.
 #![cfg_attr(test, allow(clippy::field_reassign_with_default))]
 
-pub mod activity;
-pub mod app;
-pub mod cell;
-pub mod chords;
-pub mod chrome;
-pub mod command;
-pub mod conn;
-pub mod consent;
-pub mod context;
+mod activity;
+mod app;
+mod cell;
+mod chords;
+mod chrome;
+mod command;
+mod conn;
+mod consent;
+mod context;
 mod device_loss;
 mod elide;
-pub mod end_workspace;
-pub mod focus_report;
+mod end_workspace;
+mod focus_report;
 mod gpu;
-pub mod handoff;
-pub mod help;
+mod handoff;
+mod help;
 mod icon;
-pub mod ime;
-pub mod input;
-pub mod input_router;
+mod ime;
+mod input;
+mod input_router;
 mod key_mode;
 mod key_tags;
 mod key_units;
@@ -59,51 +85,48 @@ pub mod latency;
 #[cfg(test)]
 mod layering;
 mod links;
-pub mod menus;
+mod menus;
 mod mirror;
-pub mod new_button;
-pub mod overview;
-pub mod palette;
-pub mod panes;
-pub mod paste_check;
+mod new_button;
+mod overview;
+mod palette;
+mod panes;
+mod paste_check;
 mod pointer;
-pub mod profiles;
+mod profiles;
 mod reopen;
-pub mod scratch;
-pub mod scrollbar;
-pub mod search;
-pub mod select_mode;
-pub mod selection;
+mod scratch;
+mod scrollbar;
+mod search;
+mod select_mode;
+mod selection;
 mod settings_dialog;
-pub mod settings_port;
-pub mod shortcuts;
-pub mod status;
-pub mod tab_drag;
-pub mod tabs;
+mod settings_port;
+mod shortcuts;
+mod status;
+mod tab_drag;
+mod tabs;
 pub mod term_view;
 #[cfg(test)]
 mod test_events;
 #[cfg(test)]
 mod test_frame;
-pub mod toast;
+mod toast;
 mod window_settings;
-pub mod window_title;
-pub mod workspaces;
+mod window_title;
+mod workspaces;
 
 pub use app::{
-    AppError, AppOptions, ClientApp, EditorVars, OpenWindow, Screenshot, WindowLaunch,
-    WindowTarget, first_launch, native_options,
+    AppOptions, ClientApp, EditorVars, OpenWindow, Screenshot, WindowLaunch, WindowTarget,
+    first_launch, native_options,
 };
 pub use conn::{
-    ConnState, Connect, ConnectRequest, Connection, Incoming, StopError, UiError,
-    connect_or_start_server, over_socket,
+    ConnState, Connect, ConnectRequest, Connection, Incoming, connect_or_start_server, over_socket,
 };
 pub use device_loss::WindowFailure;
-pub use gpu::{GpuPower, PowerSource};
+pub use gpu::GpuPower;
 pub use handoff::{Handoff, PreConnected, hand_off, handoff_request};
-pub use input::{PasteError, check_paste, key_event};
-pub use profiles::{ProfileSource, ReopenError, launch_spec, reopen_launch};
-pub use selection::{SelKind, Selection};
+pub use profiles::ProfileSource;
+pub use selection::Selection;
 pub use settings_port::SettingsPort;
-pub use shortcuts::match_action;
 pub use workspaces::WorkspaceSource;

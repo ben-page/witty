@@ -20,21 +20,34 @@
 //! restarting the server) runs the injected [`Connect`] on a short-lived
 //! background thread; the window never connects itself.
 //!
-//! Submodules: `session` (connection lifecycle and server messages),
-//! `keys` (keyboard routing, shortcut actions), `ime` (input-method
+//! Submodules: `frame` (the two frame functions eframe calls, `logic_frame`
+//! and `ui_frame`), `session` (connection lifecycle and server messages),
+//! `keys` (keyboard routing, shortcut actions), `modes` (entering and ending
+//! the keyboard mode), `ime` (input-method
 //! composition), `menu_mode` (the menu bar
 //! from the keyboard), `commands` (menu and palette
 //! commands), `dialogs` (the modal dialogs), `dialog_slot` (the one owner
 //! of opening and closing them), `dialog_frame` (the frame they share), `help` (the Help menu's dialogs),
+//! `consent_view`, `held_view`, `name_view`, `paste_view` and `reopen_view`
+//! (those dialogs' views and builders), `galley_cache` (long text laid out
+//! once for the activity panel and the consent dialog),
 //! `client_state` (saving the scratch height and the Overview layout), `view_settings` (zoom, tab style, tab position, saving the font
-//! size, through `crate::window_settings`), `pointer` (mouse and wheel), `drags`
-//! (separator and activity panel edge drags), `view` (chrome and
-//! panes), `scratch` (the drop-down scratch terminal), `windows` (opening
-//! windows, dragging tabs between them), `workspaces` (the workspace list,
+//! size, through `crate::window_settings`), `settings_view` (the settings
+//! dialog's state and the one way settings reach the window), `pointer`
+//! (mouse and wheel), `drags`
+//! (separator and activity panel edge drags), `scrollbar_view` (the
+//! scrollbar in the window), `view` (chrome and
+//! panes), `banner` (what the banner says and offers), `notice` (the notice
+//! line and the resize-mode hint), `render_changes` (what the renderer
+//! picks up when it is next locked), `scratch` (the drop-down scratch
+//! terminal), `windows` (opening
+//! windows, dragging tabs between them), `token_wait` (waiting for an
+//! activation token, shared by launches and reveals), `workspaces` (the workspace list,
 //! workspace commands, renaming, and the preferences the server needs),
 //! `activity_view` (the activity panel beside agent terminals), `overview`
 //! (the Overview: a centred panel over the whole dimmed window, or all of
-//! the window under the menu bar when it has no workspace), `empty_window`
+//! the window under the menu bar when it has no workspace), `preview_hold`
+//! (the Overview preview's hold on its terminal's size), `empty_window`
 //! (a window with no workspace, showing only the Overview), `raise`
 //! (raising this window and others with activation tokens, reporting
 //! focus), `life` (quitting, detached, the banner's Later), `search` (the
@@ -46,8 +59,10 @@
 //! opens links and the user guides),
 //! and in tests only `test_support` (a `ClientApp` without a window, over an
 //! in-memory connection), `session_tests` (the connection's production path),
-//! `pointer_tests`, `ime_tests`, `activity_tests`, `links_tests`, `tab_id_tests` and
-//! `paste_tests`.
+//! `pointer_tests`, `ime_tests`, `activity_tests`, `links_tests`,
+//! `tab_id_tests`, `paste_tests`, `end_workspace_tests`, `key_tag_tests`,
+//! `key_text_tests`, `keypad_tests`, `overview_tests`, `preview_hold_tests`
+//! and `tab_bar_tests`.
 
 #[cfg(test)]
 mod activity_tests;
@@ -1238,7 +1253,7 @@ mod tests {
         for preference in [Wgpu::LowPower, Wgpu::HighPerformance, Wgpu::None] {
             let gpu = GpuPower {
                 preference,
-                source: crate::PowerSource::Env,
+                source: crate::gpu::PowerSource::Env,
             };
             let native = native_options(false, gpu);
             let egui_wgpu::WgpuSetup::CreateNew(setup) = native.wgpu_options.wgpu_setup else {

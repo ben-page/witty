@@ -9,6 +9,7 @@ use jetty_protocol::{ClientMsg, ConsentChoice, ConsentView, MAX_AGENT_ID, WireTe
 /// naming the path, then the exact addition, then the closing notes. (The
 /// window draws the addition in its own monospace box between the parts
 /// [`intro`] and [`outro`].)
+#[cfg(test)]
 #[must_use]
 pub fn dialog_text(v: &ConsentView) -> (String, String) {
     (

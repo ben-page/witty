@@ -14,8 +14,10 @@ use crate::menus::tree::{Entry, EntryKind, TopMenu};
 
 mod events;
 
+#[cfg(test)]
+pub use events::alt_letter_opens;
 pub(crate) use events::menu_event;
-pub use events::{AltTap, MenuInput, alt_letter_opens};
+pub use events::{AltTap, MenuInput};
 
 /// Where menu mode is.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -338,6 +340,7 @@ impl MenuNav {
     /// the top menu), closing any deeper level, as a click on that entry
     /// does. The highlight starts over. Nothing happens unless that level
     /// is open.
+    #[cfg(test)]
     pub fn open_child(&mut self, depth: usize, index: usize) {
         open_child(&mut self.mode, &mut self.highlight, depth, index);
     }

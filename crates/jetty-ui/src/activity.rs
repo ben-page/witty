@@ -225,6 +225,7 @@ impl ActivityPanel {
     }
 
     /// Whether entry `id`'s output is shown.
+    #[cfg(test)]
     #[must_use]
     pub fn is_expanded(&self, id: u64) -> bool {
         self.rows.iter().any(|r| r.entry.id == id && r.expanded)
@@ -248,6 +249,7 @@ impl ActivityPanel {
     }
 
     /// Entry `id`'s fetched output, once it has arrived.
+    #[cfg(test)]
     #[must_use]
     pub fn output(&self, id: u64) -> Option<&str> {
         self.rows
@@ -260,6 +262,7 @@ impl ActivityPanel {
     }
 
     /// Whether any entry is still running.
+    #[cfg(test)]
     #[must_use]
     pub fn has_running(&self) -> bool {
         self.rows

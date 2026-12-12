@@ -397,7 +397,7 @@ pub enum WheelAction {
 /// shifted wheel reports. Otherwise scroll the scrollback. `notches` > 0 is
 /// wheel up; zero notches do nothing.
 #[must_use]
-pub fn wheel_action(modes: &Modes, shift: bool, notches: i32) -> Option<WheelAction> {
+pub fn wheel_action(modes: Modes, shift: bool, notches: i32) -> Option<WheelAction> {
     if notches == 0 {
         return None;
     }
@@ -1453,26 +1453,26 @@ mod tests {
     fn wheel_reports_when_the_app_asks_and_shift_is_up() {
         let m = modes(MouseMode::Click, true);
         assert_eq!(
-            wheel_action(&m, false, 2),
+            wheel_action(m, false, 2),
             Some(WheelAction::Report { up: true, count: 2 })
         );
         // Shift on the alternate screen with reporting on: the engine's
         // alternate scroll would not run, so nothing is sent.
-        assert_eq!(wheel_action(&m, true, -1), None);
+        assert_eq!(wheel_action(m, true, -1), None);
         // Shift on the main screen still scrolls the scrollback.
         let main = modes(MouseMode::Click, false);
-        assert_eq!(wheel_action(&main, true, 1), Some(WheelAction::Scroll(3)));
+        assert_eq!(wheel_action(main, true, 1), Some(WheelAction::Scroll(3)));
     }
 
     #[test]
     fn wheel_scrolls_the_scrollback_on_the_main_screen() {
         let m = modes(MouseMode::Off, false);
-        assert_eq!(wheel_action(&m, false, 1), Some(WheelAction::Scroll(3)));
-        assert_eq!(wheel_action(&m, false, -2), Some(WheelAction::Scroll(-6)));
-        assert_eq!(wheel_action(&m, false, 0), None);
+        assert_eq!(wheel_action(m, false, 1), Some(WheelAction::Scroll(3)));
+        assert_eq!(wheel_action(m, false, -2), Some(WheelAction::Scroll(-6)));
+        assert_eq!(wheel_action(m, false, 0), None);
         let m = modes(MouseMode::Off, true);
         assert_eq!(
-            wheel_action(&m, false, 1),
+            wheel_action(m, false, 1),
             Some(WheelAction::AlternateScroll { up: true, count: 3 })
         );
     }

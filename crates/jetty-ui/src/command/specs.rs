@@ -118,6 +118,7 @@ impl CommandSpec {
 /// The command `action`'s chord runs now, with its target; `None` when it
 /// cannot act. An [`Action`] becomes a [`Command`] only through its spec
 /// ([`CommandId::for_action`]).
+#[cfg(test)]
 #[must_use]
 pub fn command_for_action(action: Action, facts: &WindowFacts<'_>) -> Option<Command> {
     CommandId::for_action(action).and_then(|id| (id.spec().resolve)(facts))

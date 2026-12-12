@@ -27,12 +27,15 @@ pub(crate) mod preview;
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
 pub use actions::{Outcome, RowAction, outcome, quit_all_text, row_actions};
 #[cfg(test)]
 pub(crate) use card::CARD_GAP;
+pub use model::ListOptions;
 pub(crate) use model::terminal_title;
-pub use model::{
-    Collapsed, GroupBy, Keep, ListOptions, Place, Row, STATUS_ORDER, StateFilter, rows, select_next,
-};
+#[cfg(test)]
+pub use model::{Collapsed, GroupBy, Keep, Place, Row, StateFilter, rows, select_next};
+#[cfg(test)]
 pub use overlay::Focus;
+#[cfg(test)]
 pub use preview::visible_rows;

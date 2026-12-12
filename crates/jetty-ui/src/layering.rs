@@ -1429,3 +1429,42 @@ fn the_write_finder_tells_a_field_from_its_prefix() {
     );
     assert_eq!(struct_fields(&t, "ClientApp"), ["a", "focus", "focused"]);
 }
+
+/// The modules `src` declares with `mod name;` (test-only ones too) whose
+/// name does not appear in backticks in its `//!` docs.
+fn undocumented_modules(src: &str) -> Vec<String> {
+    let docs: String = src
+        .lines()
+        .filter_map(|l| l.trim_start().strip_prefix("//!"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let s = scan(src);
+    s.modules
+        .into_iter()
+        .chain(s.test_modules)
+        .filter(|m| !docs.contains(&format!("`{m}`")))
+        .collect()
+}
+
+#[test]
+fn the_module_docs_name_every_module() {
+    // The finder: a plain, a `pub`, a `#[cfg(test)]` module, and a name that
+    // only a longer word contains do not pass for a documented one.
+    let src = "//! Holds `a` and `bb` and `tests_b`.\nmod a;\npub mod b;\nmod bb;\n#[cfg(test)]\nmod tests;\n";
+    assert_eq!(undocumented_modules(src), ["b", "tests"]);
+    assert_eq!(
+        undocumented_modules("//! `a`\n#[cfg(test)]\npub(crate) mod a;"),
+        Vec::<String>::new()
+    );
+    // The real lists: `lib.rs` for the crate's modules, `app.rs` for the
+    // window's (`app/` and its subfolders' parents, each its own file).
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    for file in ["lib.rs", "app.rs"] {
+        let src = fs::read_to_string(root.join(file)).expect("a source file reads");
+        assert_eq!(
+            undocumented_modules(&src),
+            Vec::<String>::new(),
+            "{file}'s `//!` docs miss these modules"
+        );
+    }
+}

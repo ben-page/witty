@@ -14,10 +14,14 @@ mod kind;
 mod rules;
 mod specs;
 
-pub use fixed_keys::{FIXED_KEYS, FixedKeyRow, FixedKeys, OVERVIEW_KEYS, OverviewKey};
+#[cfg(test)]
+pub use fixed_keys::OVERVIEW_KEYS;
+pub use fixed_keys::{FIXED_KEYS, FixedKeys};
 pub use kind::{CommandKind, LaunchCommand, WorkspaceCommand};
 pub use rules::ONLY_ONE_TAB;
-pub use specs::{CommandId, CommandSpec, Offer, command_for_action};
+pub use specs::{CommandId, Offer};
+#[cfg(test)]
+pub use specs::{CommandSpec, command_for_action};
 
 /// Something the user asked for through a menu, the tab bar or a shortcut.
 ///
