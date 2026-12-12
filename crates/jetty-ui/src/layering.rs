@@ -127,15 +127,41 @@ fn block_end(t: &[&str], i: usize) -> usize {
 
 /// The index after the item, field, statement or block that starts at `i`:
 /// at the first `;` (or `,`, for a field, a match arm or an argument) outside
-/// brackets, or after the first `{…}` block of an item.
+/// brackets, or after the first `{…}` block of an item. A field (`[pub…]
+/// name: Type,`) ends at a comma outside its type's `<…>` too (a `<` in a
+/// test-only struct literal's field, `a: x < y,`, would carry it on: none is
+/// written).
 fn item_end(t: &[&str], mut i: usize) -> usize {
     const ITEMS: [&str; 14] = [
         "fn", "impl", "mod", "use", "struct", "enum", "trait", "const", "static", "type", "pub",
         "unsafe", "async", "extern",
     ];
-    let is_item = t.get(i).is_some_and(|k| ITEMS.contains(k));
+    let mut name = i;
+    if t.get(name) == Some(&"pub") {
+        name += 1;
+        if t.get(name) == Some(&"(") {
+            name = block_end(t, name);
+        }
+    }
+    let field = t.get(name + 1) == Some(&":")
+        && t.get(name)
+            .is_some_and(|n| n.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_'));
+    let is_item = !field && t.get(i).is_some_and(|k| ITEMS.contains(k));
+    // The depth inside a field's generics; `->` closes none.
+    let mut angle = 0usize;
     while i < t.len() {
         match t[i] {
+            "<" if field => {
+                angle += 1;
+                i += 1;
+            }
+            ">" if field => {
+                if t[i - 1] != "-" {
+                    angle = angle.saturating_sub(1);
+                }
+                i += 1;
+            }
+            "," if angle > 0 => i += 1,
             ";" => return i + 1,
             "," if !is_item => return i + 1,
             "}" | ")" | "]" => return i,
@@ -200,8 +226,9 @@ fn use_paths<'a>(t: &[&'a str], mut i: usize, prefix: &[&'a str]) -> (Vec<Vec<&'
             }
             Some("as") => {
                 // The rename's name: the original path stands, but a renamed
-                // crate root is found, as the new name hides what is below it.
-                if path.len() == 1 && prefix.is_empty() {
+                // crate root is found, as the new name hides what is below it
+                // (`use std as s`, and `use std::{self as s}`).
+                if path.len() == 1 {
                     path.push(RENAMED);
                 }
                 i += 2;
@@ -229,6 +256,19 @@ fn banned_names(t: &[&str]) -> Vec<String> {
     let mut found = Vec::new();
     let mut i = 0;
     while i < t.len() {
+        // `extern crate std as s;` renames a crate root as a `use` would.
+        if t[i] == "extern" && t.get(i + 1) == Some(&"crate") {
+            if let Some(&name) = t.get(i + 2) {
+                let path = if t.get(i + 3) == Some(&"as") {
+                    vec![name, RENAMED]
+                } else {
+                    vec![name]
+                };
+                found.extend(banned(&path));
+            }
+            i += 3;
+            continue;
+        }
         if t[i] == "use" {
             let (paths, next) = use_paths(t, i + 1, &[]);
             found.extend(paths.iter().filter_map(|p| banned(p)));
@@ -764,6 +804,13 @@ fn the_matcher_finds_io_in_every_form() {
         ),
         ("use std::fs as files;", &["std::fs"]),
         ("use std as s; s::fs::read(p);", &["std::<renamed>"]),
+        // A crate root renamed in a group, or as an extern crate.
+        ("use std::{self as s}; s::fs::read(p);", &["std::<renamed>"]),
+        (
+            "use jetty_config::{self as c, Settings};",
+            &["jetty_config::<renamed>"],
+        ),
+        ("extern crate std as s;", &["std::<renamed>"]),
         (
             "use jetty_config as jc; jc::SettingsFile::start();",
             &["jetty_config::<renamed>"],
@@ -850,6 +897,7 @@ fn the_matcher_passes_the_uis_own_names() {
         "use std::collections::HashMap; use std::time::Instant;",
         "let t = std::env::temp_dir();",
         "let s = jetty_config::Settings::default();",
+        "extern crate std; use std::{self, collections::HashMap};",
         // Comments and strings name no code.
         "// use std::fs;\n/// [`jetty_config::load`]\nfn f() {}",
         "let s = \"std::fs::read and jetty_config::SettingsFile\";",
@@ -875,6 +923,8 @@ fn test_code_is_not_read() {
         "fn f() {\n    #[cfg(test)]\n    let x = std::fs::read(p);\n    g();\n}",
         "fn f() {\n    #[cfg(test)]\n    {\n        std::fs::read(p);\n    }\n}",
         "#[cfg(test)]\n#[allow(dead_code)]\nfn g<A, B>(a: A) { std::fs::read(p); }",
+        // A test-only field whose type has a comma inside its generics.
+        "struct S {\n    #[cfg(test)]\n    rx: HashMap<u8, std::fs::File>,\n    b: u8,\n}",
     ] {
         assert_eq!(names(src), Vec::<String>::new(), "{src:?}");
     }
@@ -885,6 +935,14 @@ fn test_code_is_not_read() {
     );
     assert_eq!(
         names("struct S {\n    #[cfg(test)]\n    a: u8,\n    b: std::fs::File,\n}"),
+        ["std::fs::File"]
+    );
+    // A test-only field ends at its own comma: generics, a function type's
+    // arrow and a visibility do not carry it past the next field.
+    assert_eq!(
+        names(
+            "struct S {\n    #[cfg(test)]\n    pub(crate) a: Box<dyn Fn(u8, u8) -> HashMap<u8, u8>>,\n    b: std::fs::File,\n}"
+        ),
         ["std::fs::File"]
     );
     // A test-only `mod name;` is not followed; a plain one is.
