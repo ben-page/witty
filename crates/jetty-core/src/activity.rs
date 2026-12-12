@@ -66,6 +66,10 @@ pub struct ActivityEntry {
     pub output_truncated: bool,
 }
 
+/// Most entries an [`ActivityLog`] keeps by default ([`ActivityLimits::max_entries`]); a window's
+/// activity panel keeps as many.
+pub const MAX_ENTRIES: usize = 500;
+
 /// Size caps for an [`ActivityLog`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ActivityLimits {
@@ -80,7 +84,7 @@ pub struct ActivityLimits {
 impl Default for ActivityLimits {
     fn default() -> Self {
         Self {
-            max_entries: 500,
+            max_entries: MAX_ENTRIES,
             max_entry_output: 262_144,
             max_total_output: 8_388_608,
         }

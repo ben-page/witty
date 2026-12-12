@@ -23,6 +23,7 @@ mod time;
 
 pub use activity::{
     ActivityEntry, ActivityEntryId, ActivityLimits, ActivityLog, EntryState, MAX_COMMAND_CHARS,
+    MAX_ENTRIES,
 };
 pub use agent::{
     ActivityEvent, ActivityKey, AdapterId, AgentAdapter, AgentError, AgentInput, AgentIntegration,

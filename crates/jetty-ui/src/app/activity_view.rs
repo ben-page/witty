@@ -12,8 +12,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use egui::text::{LayoutJob, TextWrapping};
 use egui::{
-    Align, Align2, Color32, CornerRadius, FontId, Frame, Galley, Label, Layout, Margin, Rect,
-    RichText, Role, ScrollArea, Sense, Stroke, TextStyle, Ui, UiBuilder, WidgetInfo, pos2, vec2,
+    Align, Align2, CornerRadius, FontId, Frame, Galley, Label, Layout, Margin, Rect, RichText,
+    Role, ScrollArea, Sense, Stroke, TextStyle, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 use jetty_config::PanelSide;
 use jetty_protocol::{EntryStateView, ServerMsg, TerminalId};
@@ -26,6 +26,7 @@ use crate::activity::{
 use crate::chrome::ChromeColors;
 use crate::command::{Command, PanelItem};
 use crate::mirror::{Mirror, PaneRect};
+use crate::status::colours;
 
 /// The panel's header.
 const HEADER: &str = "Agent activity";
@@ -467,22 +468,22 @@ fn paint_mark(painter: &egui::Painter, c: egui::Pos2, size: f32, state: EntrySta
     let at = |x: f32, y: f32| pos2(c.x + x * h, c.y + y * h);
     match state {
         EntryStateView::Passed => {
-            let stroke = Stroke::new(1.6, Color32::from_rgb(0xb5, 0xbd, 0x68));
+            let stroke = Stroke::new(1.6, colours::DONE);
             painter.line_segment([at(-0.9, 0.0), at(-0.3, 0.7)], stroke);
             painter.line_segment([at(-0.3, 0.7), at(0.9, -0.7)], stroke);
         }
         EntryStateView::Failed { .. } => {
-            let stroke = Stroke::new(1.6, Color32::from_rgb(0xcc, 0x66, 0x66));
+            let stroke = Stroke::new(1.6, colours::FAILED);
             painter.line_segment([at(-0.7, -0.7), at(0.7, 0.7)], stroke);
             painter.line_segment([at(-0.7, 0.7), at(0.7, -0.7)], stroke);
         }
         EntryStateView::Interrupted => {
             let square = Rect::from_center_size(c, vec2(1.2 * h, 1.2 * h));
-            let fill = Color32::from_rgb(0xc5, 0xa4, 0x6a);
+            let fill = colours::GONE_QUIET;
             painter.rect_filled(square, CornerRadius::ZERO, fill);
         }
         EntryStateView::Running => {
-            let fill = Color32::from_rgb(0x81, 0xa2, 0xbe);
+            let fill = colours::WORKING;
             for x in [-0.75, 0.0, 0.75] {
                 painter.circle_filled(at(x, 0.0), 0.18 * size, fill);
             }

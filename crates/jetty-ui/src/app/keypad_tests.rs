@@ -12,7 +12,7 @@ use super::{ClientApp, Dialog};
 use crate::key_mode::KeyMode;
 use crate::key_tags::FakeTap;
 use crate::overview::{Focus, GroupBy, Row};
-use crate::select_mode::MarkMode;
+use crate::select_mode::SelectMode;
 use crate::test_events::{key_event, text};
 
 /// A press of `k` typing `t`, then its release, in one frame (so egui calls the next press a first press).
@@ -184,7 +184,7 @@ fn keys_a_mode_takes_still_consume_their_records() {
         ),
         (
             "select mode",
-            |a| a.enter_mode(KeyMode::Select(MarkMode::new(term(1), Pos::default()))),
+            |a| a.enter_mode(KeyMode::Select(SelectMode::new(term(1), Pos::default()))),
             ClientApp::end_mode,
         ),
         (

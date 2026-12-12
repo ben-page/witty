@@ -10,7 +10,7 @@ use jetty_protocol::{TabId, TerminalId};
 
 use crate::menus::mode::MenuOn;
 use crate::search::SearchBar;
-use crate::select_mode::MarkMode;
+use crate::select_mode::SelectMode;
 
 /// The window's keyboard mode. Which mode is on changes only through
 /// `ClientApp::enter_mode` and `ClientApp::end_mode`, whose private
@@ -29,7 +29,7 @@ pub(crate) enum KeyMode {
     /// The search bar, open on its terminal (it takes every event).
     Search(SearchBar),
     /// Select mode on its terminal (it takes every event).
-    Select(MarkMode),
+    Select(SelectMode),
 }
 
 impl KeyMode {
@@ -85,7 +85,7 @@ impl KeyMode {
     }
 
     /// Select mode, while on.
-    pub(crate) fn select(&self) -> Option<&MarkMode> {
+    pub(crate) fn select(&self) -> Option<&SelectMode> {
         match self {
             Self::Select(mode) => Some(mode),
             _ => None,
@@ -93,7 +93,7 @@ impl KeyMode {
     }
 
     /// Select mode, while on, to change.
-    pub(crate) fn select_mut(&mut self) -> Option<&mut MarkMode> {
+    pub(crate) fn select_mut(&mut self) -> Option<&mut SelectMode> {
         match self {
             Self::Select(mode) => Some(mode),
             _ => None,

@@ -9,6 +9,25 @@ use std::hash::BuildHasher;
 use egui::Color32;
 use jetty_protocol::{ClientMsg, StatusView, TerminalId, TerminalView};
 
+/// Each status's colour, defined once: the tab markers, the activity panel's
+/// row marks and the settings dialog's scope pill use these.
+pub mod colours {
+    use egui::Color32;
+
+    /// Needs you (amber).
+    pub const NEEDS_YOU: Color32 = Color32::from_rgb(0xe5, 0xa5, 0x0a);
+    /// Failed (red).
+    pub const FAILED: Color32 = Color32::from_rgb(0xcc, 0x66, 0x66);
+    /// Done (green).
+    pub const DONE: Color32 = Color32::from_rgb(0xb5, 0xbd, 0x68);
+    /// Gone quiet (tan).
+    pub const GONE_QUIET: Color32 = Color32::from_rgb(0xc5, 0xa4, 0x6a);
+    /// Working (blue).
+    pub const WORKING: Color32 = Color32::from_rgb(0x81, 0xa2, 0xbe);
+    /// New output (grey).
+    pub const NEW_OUTPUT: Color32 = Color32::from_rgb(0x8a, 0x8a, 0x8a);
+}
+
 /// How a status is drawn on a tab: a dot, a ring or a small dot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Marker {
@@ -27,27 +46,12 @@ pub struct Marker {
 #[must_use]
 pub fn marker(s: StatusView) -> Option<Marker> {
     let (color, filled, small, label) = match s {
-        StatusView::NeedsYou => (
-            Color32::from_rgb(0xe5, 0xa5, 0x0a),
-            true,
-            false,
-            "Needs you",
-        ),
-        StatusView::Failed => (Color32::from_rgb(0xcc, 0x66, 0x66), true, false, "Failed"),
-        StatusView::Done => (Color32::from_rgb(0xb5, 0xbd, 0x68), true, false, "Done"),
-        StatusView::GoneQuiet => (
-            Color32::from_rgb(0xc5, 0xa4, 0x6a),
-            false,
-            false,
-            "Gone quiet",
-        ),
-        StatusView::Working => (Color32::from_rgb(0x81, 0xa2, 0xbe), false, false, "Working"),
-        StatusView::NewOutput => (
-            Color32::from_rgb(0x8a, 0x8a, 0x8a),
-            true,
-            true,
-            "New output",
-        ),
+        StatusView::NeedsYou => (colours::NEEDS_YOU, true, false, "Needs you"),
+        StatusView::Failed => (colours::FAILED, true, false, "Failed"),
+        StatusView::Done => (colours::DONE, true, false, "Done"),
+        StatusView::GoneQuiet => (colours::GONE_QUIET, false, false, "Gone quiet"),
+        StatusView::Working => (colours::WORKING, false, false, "Working"),
+        StatusView::NewOutput => (colours::NEW_OUTPUT, true, true, "New output"),
         StatusView::Idle => return None,
     };
     Some(Marker {
@@ -161,6 +165,26 @@ mod tests {
         );
         assert!(!needs.small && !working.small);
         assert!(!failed.small && !done.small && !quiet.small);
+    }
+
+    #[test]
+    fn every_status_has_one_colour() {
+        let table = [
+            (StatusView::NeedsYou, colours::NEEDS_YOU),
+            (StatusView::Failed, colours::FAILED),
+            (StatusView::Done, colours::DONE),
+            (StatusView::GoneQuiet, colours::GONE_QUIET),
+            (StatusView::Working, colours::WORKING),
+            (StatusView::NewOutput, colours::NEW_OUTPUT),
+        ];
+        for (status, colour) in table {
+            assert_eq!(marker(status).map(|m| m.color), Some(colour), "{status:?}");
+        }
+        for (i, (a, x)) in table.iter().enumerate() {
+            for (b, y) in &table[i + 1..] {
+                assert_ne!(x, y, "{a:?} and {b:?} share a colour");
+            }
+        }
     }
 
     #[test]

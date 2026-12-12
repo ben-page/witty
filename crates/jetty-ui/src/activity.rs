@@ -8,13 +8,12 @@
 use std::collections::{HashMap, VecDeque};
 use std::hash::BuildHasher;
 
+// Most entries a panel keeps: as many as the server keeps; past it the
+// oldest go first.
+use jetty_core::MAX_ENTRIES;
 use jetty_protocol::{
     ActivityEntryView, ClientMsg, EntryStateView, ServerMsg, TerminalId, TerminalView,
 };
-
-/// Most entries a panel keeps, as many as the server keeps; past it the
-/// oldest go first.
-pub const MAX_ENTRIES: usize = 500;
 
 /// Longest command a row shows, in characters (an ellipsis marks the cut).
 const MAX_COMMAND_CHARS: usize = 200;

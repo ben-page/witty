@@ -18,6 +18,7 @@ use crate::app::dialog_frame;
 use crate::chords::chord_text;
 use crate::chrome::{ChromeColors, menu_styles};
 use crate::settings_dialog::draft::Draft;
+use crate::status::colours;
 
 /// What the user did in the settings dialog this frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,9 +67,9 @@ const SMALL_PT: f32 = 12.0;
 const PILL_PT: f32 = 11.0;
 /// A page title's size, in points.
 pub(super) const TITLE_PT: f32 = 17.0;
-/// The scope pill's amber on a dark chrome (the status colours' amber); the
-/// chrome palette has none.
-const AMBER_ON_DARK: Color32 = Color32::from_rgb(0xe5, 0xa5, 0x0a);
+/// The scope pill's amber on a dark chrome (Needs you's colour); the chrome
+/// palette has none.
+const AMBER_ON_DARK: Color32 = colours::NEEDS_YOU;
 /// The scope pill's amber on a light chrome: darker, so small text reads.
 const AMBER_ON_LIGHT: Color32 = Color32::from_rgb(0x9a, 0x67, 0x00);
 /// The empty font name's entry in a font drop-down.

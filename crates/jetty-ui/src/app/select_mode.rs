@@ -12,7 +12,7 @@ use super::search::pending_paste_after;
 use crate::cell::Cell;
 use crate::key_mode::KeyMode;
 use crate::key_units::KeyUnit;
-use crate::select_mode::{MarkInput, MarkMode, MarkOutcome, MarkView, start_pos};
+use crate::select_mode::{SelectInput, SelectMode, SelectOutcome, SelectView, start_pos};
 use crate::selection::CopyTarget;
 use crate::term_view::TermView;
 use crate::term_view::cell_of;
@@ -40,7 +40,7 @@ impl ClientApp {
         let Some(start) = start_pos(&v.row_starts, v.grid.cols(), at) else {
             return;
         };
-        self.enter_mode(KeyMode::Select(MarkMode::new(term, start)));
+        self.enter_mode(KeyMode::Select(SelectMode::new(term, start)));
         self.selection.forget_span();
         // A drag still under way would fight the mode over the selection.
         self.pointer.end_selection_drag();
@@ -50,9 +50,9 @@ impl ClientApp {
     /// Whether select mode `mode`'s cursor text is gone: its terminal has no
     /// view, or the text left the screen (a screen switch or eviction). See
     /// [`Self::end_stale_mode`].
-    pub(super) fn select_text_gone(&self, mode: &MarkMode) -> bool {
+    pub(super) fn select_text_gone(&self, mode: &SelectMode) -> bool {
         self.mirror.term(mode.term).is_none_or(|v| {
-            mode.text_gone(&mark_view(v, &self.settings.get().selection.word_chars))
+            mode.text_gone(&select_view(v, &self.settings.get().selection.word_chars))
         })
     }
 
@@ -71,9 +71,9 @@ impl ClientApp {
             self.leave_select_mode();
             return true;
         };
-        let input = MarkInput {
+        let input = SelectInput {
             bindings: &self.bindings,
-            view: mark_view(v, &self.settings.get().selection.word_chars),
+            view: select_view(v, &self.settings.get().selection.word_chars),
             now: self.ctx.input(|i| i.time),
         };
         let outcome = mode.key(ev, &input);
@@ -100,7 +100,7 @@ impl ClientApp {
             mode.selection_dropped();
         }
         let outcome = mode.on_view(
-            &mark_view(v, &self.settings.get().selection.word_chars),
+            &select_view(v, &self.settings.get().selection.word_chars),
             self.ctx.input(|i| i.time),
         );
         self.carry_out_select(term, outcome);
@@ -119,7 +119,7 @@ impl ClientApp {
         };
         let now = self.ctx.input(|i| i.time);
         let outcome = mode.tick(
-            &mark_view(v, &self.settings.get().selection.word_chars),
+            &select_view(v, &self.settings.get().selection.word_chars),
             now,
         );
         let deadline = mode.deadline();
@@ -141,30 +141,31 @@ impl ClientApp {
         let Some(v) = self.mirror.term(term) else {
             return;
         };
-        let outcome = mode.viewport_moved(&mark_view(v, &self.settings.get().selection.word_chars));
+        let outcome =
+            mode.viewport_moved(&select_view(v, &self.settings.get().selection.word_chars));
         self.carry_out_select(term, outcome);
     }
 
     /// Does what select mode asked for: shows its selection, scrolls or
     /// reveals its cursor, copies, or leaves.
-    fn carry_out_select(&mut self, term: TerminalId, outcome: MarkOutcome) {
-        let selection = self.mode.select().and_then(MarkMode::selection);
+    fn carry_out_select(&mut self, term: TerminalId, outcome: SelectOutcome) {
+        let selection = self.mode.select().and_then(SelectMode::selection);
         match outcome {
-            MarkOutcome::Consumed => {}
-            MarkOutcome::Moved => self.selection.set(selection),
-            MarkOutcome::Scroll(rows) => {
+            SelectOutcome::Consumed => {}
+            SelectOutcome::Moved => self.selection.set(selection),
+            SelectOutcome::Scroll(rows) => {
                 self.selection.set(selection);
                 self.scroll(term, Some(rows));
             }
-            MarkOutcome::Reveal(at) => {
+            SelectOutcome::Reveal(at) => {
                 self.selection.set(selection);
                 self.send(ClientMsg::ScrollTo { term, at });
             }
-            MarkOutcome::Copy(sel) => {
+            SelectOutcome::Copy(sel) => {
                 self.request_text(&sel, CopyTarget::Clipboard);
                 self.leave_select_mode();
             }
-            MarkOutcome::Exit => self.leave_select_mode(),
+            SelectOutcome::Exit => self.leave_select_mode(),
         }
     }
 
@@ -209,8 +210,8 @@ impl ClientApp {
 }
 
 /// What select mode reads of `v`, with the configured word characters.
-fn mark_view<'a>(v: &'a TermView, word_chars: &'a str) -> MarkView<'a> {
-    MarkView {
+fn select_view<'a>(v: &'a TermView, word_chars: &'a str) -> SelectView<'a> {
+    SelectView {
         row_starts: &v.row_starts,
         cols: v.grid.cols(),
         cells: v.grid.cells(),
