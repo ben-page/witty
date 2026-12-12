@@ -378,6 +378,38 @@ mod tests {
     }
 
     #[test]
+    fn finish_into_reuses_a_row_and_encodes_as_finish_does() {
+        // Two many-run rows (one with a mark and trailing blanks), then a one-run row: the second
+        // hands the builder the first's runs, which the third reuses.
+        let cells: [&[(char, &[char], Style)]; 3] = [
+            &[
+                ('a', &[], bold()),
+                ('b', &[], Style::default()),
+                ('c', &['\u{301}'], bold()),
+                ('d', &[], Style::default()),
+                (' ', &[], Style::default()),
+            ],
+            &[
+                ('e', &[], Style::default()),
+                ('f', &[], bold()),
+                ('g', &[], Style::default()),
+            ],
+            &[('z', &[], Style::default())],
+        ];
+        let mut b = RowBuilder::new();
+        let mut row = EncodedRow::default();
+        for (index, cells) in (0u16..).zip(cells) {
+            let mut fresh = RowBuilder::new();
+            for &(ch, zw, style) in cells {
+                b.push_cell(ch, zw, style);
+                fresh.push_cell(ch, zw, style);
+            }
+            b.finish_into(index, &mut row);
+            assert_eq!(row, fresh.finish(index));
+        }
+    }
+
+    #[test]
     fn decode_reuses_buffers_and_truncates_to_cols() {
         let mut b = RowBuilder::new();
         for c in "abcdef".chars() {

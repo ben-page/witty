@@ -69,9 +69,9 @@ struct Visible {
 
 /// Buffers reused by every push; the encoded rows are encoded over (a one-row
 /// 200x50 update took 2.60 µs instead of 5.87). Not allocation-free: each
-/// frame is built in a fresh buffer by `write_msg` (keeping one measured 1.90
-/// against 1.72 µs on a one-row 200x50 frame, B/A 0.90 without a separated
-/// gain, too little for a new public function), and encoding allocates past
+/// frame is built in a fresh buffer by `write_msg` (a kept buffer measured
+/// 1.72 µs against `write_msg`'s 1.90 on a one-row 200x50 frame, B/A 0.90, not
+/// separated: too little for a new public function), and encoding allocates past
 /// what the last update's rows held: a run or a row more than they had, and a
 /// string per cell with zero-width characters.
 struct Scratch {
