@@ -128,6 +128,7 @@ fn an_open_window_before_window_closed_is_carried_out() {
         workspace: WorkspaceId::from(7),
     });
     peer.deliver(ServerMsg::WindowClosed);
+    // This assertion pins the decision row (plan 17): before, the window read the end here, with the OpenWindow undrained.
     assert_eq!(
         app.conn_state(),
         Some(ConnState::Ready),

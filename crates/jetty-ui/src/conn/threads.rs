@@ -52,12 +52,8 @@ pub(super) fn read_loop<R: RecvHalf, S: SendHalf>(
         close,
         welcomed,
     } = ends;
-    let ok = handshake(&mut rx, &mut tx, shared, hello, SUPPORTED_PROTOS);
+    let ok = handshake(&mut rx, &mut tx, shared, incoming, hello, SUPPORTED_PROTOS);
     if !shared.stop.load(Ordering::SeqCst) {
-        if !ok {
-            // The handshake recorded how it ended; the window learns it in-band too.
-            let _ = incoming.send(Incoming::End(lock(&shared.state).clone()));
-        }
         repaint.call();
     }
     if ok {
@@ -69,9 +65,10 @@ pub(super) fn read_loop<R: RecvHalf, S: SendHalf>(
 }
 
 /// Runs [`client_handshake`] over the two halves and records its outcome in
-/// `shared`: `Ready` at the negotiated version, `Incompatible`, or
-/// `ServerGone` (a hang-up, an invalid answer, anything but `Welcome`).
-/// Returns whether the server welcomed this client.
+/// `shared`: `Ready` at the negotiated version, or an end queued on
+/// `incoming` too ([`end`]): `Incompatible`, or `ServerGone` (a hang-up, an
+/// invalid answer, anything but `Welcome`). Returns whether the server
+/// welcomed this client.
 ///
 /// The wait for the answer checks `shared.stop` every [`POLL`], as the read
 /// loop does, so a connection dropped while it waits ends it (the drop also
@@ -81,6 +78,7 @@ pub(super) fn handshake<R: RecvHalf, S: SendHalf>(
     rx: &mut R,
     tx: &mut S,
     shared: &Shared,
+    incoming: &Sender<Incoming>,
     hello: ClientHello,
     supported: &[u32],
 ) -> bool {
@@ -119,15 +117,19 @@ pub(super) fn handshake<R: RecvHalf, S: SendHalf>(
             server_proto,
             server_version,
         }) => {
-            shared.end_with(ConnState::Incompatible {
-                server_version,
-                server_proto,
-            });
+            end(
+                shared,
+                incoming,
+                ConnState::Incompatible {
+                    server_version,
+                    server_proto,
+                },
+            );
             false
         }
         Err(e @ (HandshakeError::NotWelcome | HandshakeError::HungUp | HandshakeError::Io(_))) => {
             tracing::debug!(error = %e, "handshake failed");
-            shared.end_with(ConnState::ServerGone);
+            end(shared, incoming, ConnState::ServerGone);
             false
         }
     }
@@ -165,14 +167,11 @@ fn read_until_end<R: RecvHalf>(
     }
 }
 
-/// Ends the connection as `state` (a known end is kept): the state first,
-/// for callers that only ask, then the end as the window's last item. The
-/// reader stops after it, so it is sent once.
+/// Ends the connection as `state` (a known end is kept): the state and the
+/// window's last item, [`Incoming::End`], change together
+/// ([`Shared::end_with`]). The reader stops after it, so it is sent once.
 pub(super) fn end(shared: &Shared, incoming: &Sender<Incoming>, state: ConnState) {
-    shared.end_with(state);
-    let state = lock(&shared.state).clone();
-    // A window gone takes nothing more.
-    let _ = incoming.send(Incoming::End(state));
+    shared.end_with(state, incoming);
 }
 
 /// Applies one server message after the handshake: validation,

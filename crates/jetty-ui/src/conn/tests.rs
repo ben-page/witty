@@ -294,6 +294,17 @@ impl Woken {
         }
     }
 
+    /// Waits until `cond` holds, looking again after each repaint.
+    fn until(&self, what: &str, cond: impl Fn() -> bool) {
+        let deadline = Instant::now() + LIVENESS;
+        while !cond() {
+            assert!(
+                self.0.recv_deadline(deadline).is_ok(),
+                "timed out waiting for {what}"
+            );
+        }
+    }
+
     /// Waits for the next message the connection hands up.
     fn next_msg(&self, c: &Connection) -> ServerMsg {
         let deadline = Instant::now() + LIVENESS;
@@ -424,15 +435,18 @@ fn welcome_at_a_supported_older_version_is_accepted() {
     };
     let (fake, _server) = scripted(vec![Ok(Some(msg))]);
     let (mut rx, mut tx, _close) = fake.split();
+    let (incoming, taken) = unbounded();
     assert!(handshake(
         &mut rx,
         &mut tx,
         &shared,
+        &incoming,
         test_hello(),
         &[PROTO_VERSION, older]
     ));
     assert_eq!(*lock(&shared.state), ConnState::Ready);
     assert_eq!(shared.proto(), Some(older));
+    assert!(taken.is_empty(), "no end");
 }
 
 #[test]
@@ -444,10 +458,12 @@ fn welcome_at_an_unsupported_version_is_incompatible() {
     };
     let (fake, _server) = scripted(vec![Ok(Some(msg))]);
     let (mut rx, mut tx, _close) = fake.split();
+    let (incoming, taken) = unbounded();
     assert!(!handshake(
         &mut rx,
         &mut tx,
         &shared,
+        &incoming,
         test_hello(),
         &[PROTO_VERSION]
     ));
@@ -456,6 +472,11 @@ fn welcome_at_an_unsupported_version_is_incompatible() {
         ConnState::Incompatible { .. }
     ));
     assert_eq!(shared.proto(), None);
+    // The end is queued with the state.
+    assert!(matches!(
+        taken.try_iter().collect::<Vec<_>>().as_slice(),
+        [Incoming::End(ConnState::Incompatible { .. })]
+    ));
 }
 
 /// The server refused and closed before `Attach` was written: the window
@@ -1056,10 +1077,10 @@ fn messages_arrive_in_order_and_each_requests_a_repaint() {
     .unwrap();
     let got = vec![woken.next_msg(&c), woken.next_msg(&c)];
     assert_eq!(got, vec![notice("one"), notice("two")]);
-    assert!(
-        count.load(Ordering::SeqCst) >= 3,
-        "welcome and two messages"
-    );
+    // The repaint for a message follows its delivery: wait for the third.
+    woken.until("welcome and two messages", || {
+        count.load(Ordering::SeqCst) >= 3
+    });
 }
 
 #[test]

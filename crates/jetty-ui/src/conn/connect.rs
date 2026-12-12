@@ -20,11 +20,11 @@ const BACKOFF_MAX: Duration = Duration::from_millis(200);
 /// Connects to the server at the default socket path, starting it with
 /// `start` first if nobody is listening: the [`Connect`](super::Connect) the
 /// composition root gives the window. `req` is passed to
-/// [`Connection::traced`] over the socket.
+/// `Connection::traced` over the socket.
 ///
 /// # Errors
-/// [`UiError`]: no server after [`START_WAIT`], `start` failed, or the
-/// socket belongs to another user.
+/// [`UiError`]: no server after `START_WAIT` (2 s of waits), `start`
+/// failed, or the socket belongs to another user.
 pub fn connect_or_start_server(
     start: impl FnOnce() -> io::Result<()>,
     req: ConnectRequest,
@@ -56,7 +56,7 @@ pub(super) fn connect_or_start_at(
 }
 
 /// A connection over `stream`, just connected, for what `req` asks: the
-/// process serving it is pinned first (see [`ServerProcess::serving`]), so
+/// process serving it is pinned first (see `ServerProcess::serving`), so
 /// the connection can stop it.
 ///
 /// # Errors

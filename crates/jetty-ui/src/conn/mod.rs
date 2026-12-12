@@ -1,5 +1,5 @@
 //! The client's connection to the server: a state machine over a
-//! [`Transport`], so it can be tested without a socket.
+//! `Transport`, so it can be tested without a socket.
 //!
 //! # Threads and the send path
 //!
@@ -14,7 +14,7 @@
 //! queue grow; input is small and the server is the user's own process, so
 //! this is accepted over dropping keystrokes.
 //!
-//! Each thread owns one half of the [`Transport`]: the reader the receiving
+//! Each thread owns one half of the `Transport`: the reader the receiving
 //! half (and the sending half for the handshake), the writer the sending half
 //! once the handshake succeeded. So a send goes out while the reader is
 //! blocked waiting, with no lock between them.
@@ -77,9 +77,9 @@ pub use connect::over_socket;
 pub(crate) use server_process::STOP_GRACE;
 use server_process::ServerProcess;
 pub use server_process::StopError;
-use threads::{Ends, read_loop, write_loop};
 #[cfg(test)]
-use threads::{end, handle};
+use threads::handle;
+use threads::{Ends, read_loop, write_loop};
 pub(crate) use transport::{Close, SocketTransport, Transport};
 
 /// Where the connection stands.
@@ -176,12 +176,17 @@ impl Shared {
         Some(self.proto.load(Ordering::SeqCst)).filter(|&p| p != 0)
     }
 
-    /// Sets the state unless the connection already ended for a known
-    /// reason (a later EOF must not turn `Closed` into `ServerGone`).
-    fn end_with(&self, state: ConnState) {
+    /// Ends the connection as `state` unless it already ended for a known
+    /// reason (a later EOF must not turn `Closed` into `ServerGone`), and
+    /// queues [`Incoming::End`] for the window while it holds the state's
+    /// lock: whoever sees the end in the state finds the end queued, behind
+    /// every message before it. Only the call that ends it queues one.
+    fn end_with(&self, state: ConnState, incoming: &Sender<Incoming>) {
         let mut cur = lock(&self.state);
         if matches!(*cur, ConnState::Connecting | ConnState::Ready) {
             *cur = state;
+            // Unbounded, so the send never blocks under the lock; a window gone takes nothing more.
+            let _ = incoming.send(Incoming::End(cur.clone()));
         }
     }
 }
@@ -192,7 +197,7 @@ impl Shared {
 /// on the UI thread.
 pub type Connect = Arc<dyn Fn(ConnectRequest) -> Result<Connection, UiError> + Send + Sync>;
 
-/// What the window asks a [`Connect`] for: what [`Connection::traced`] takes
+/// What the window asks a [`Connect`] for: what `Connection::traced` takes
 /// besides the transport.
 pub struct ConnectRequest {
     /// What `Attach` asks for.
@@ -345,10 +350,11 @@ impl Connection {
         !self.incoming.is_empty()
     }
 
-    /// The current state, for a caller that only asks: an end shows here as
-    /// soon as the reader met it, maybe before the messages that came first
-    /// were taken. The window learns the end from [`Self::try_iter`] instead,
-    /// after every message before it.
+    /// The current state, for a caller that only asks. An end shows here
+    /// only once its [`Incoming::End`] is queued (both change under one
+    /// lock), so a caller that sees an end finds it in [`Self::try_iter`],
+    /// after every message before it. The window learns the end from
+    /// [`Self::try_iter`] itself.
     pub fn state(&self) -> ConnState {
         lock(&self.shared.state).clone()
     }
@@ -454,7 +460,7 @@ impl Peer {
         if !self.shared.live() {
             return;
         }
-        end(&self.shared, &self.to_window, state);
+        self.shared.end_with(state, &self.to_window);
         self.repaint.call();
     }
 
