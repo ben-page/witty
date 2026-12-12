@@ -146,12 +146,11 @@ uses them; `decode_layout` migrates and refuses a newer version with `StoreError
   `Hello`, `Welcome`, `Refused`, `Ready`, `Abort`, `Released` (variant indices and fields pinned by hand-written
   bytes). `Listeners` carries 4 fds; `fd_count()` as in `keeper.rs`. Chunks at most `TAKEOVER_CHUNK` (60 KiB).
 - Keeper, appended: `ToKeeper::{ ServerInfo { takeover_proto: u32, build: String }, TakeOver { client: Vec<u8> },
-  TakeTerminals { from: u32 }, ListHeld, ListServers, End { server: u32, terminal: TerminalId }, TakeOverResult { ok:
-  bool, text: String } }`; `FromKeeper::{ HandoffRequested { client: Vec<u8> }, HandoffChannel, Held { server: u32,
-  terminal: TerminalId, pid: u32 }, HeldDone, Server { pid: u32, takeover_proto: u32, build: String }, ServersDone,
+  TakeTerminals { from: u32 }, ListServers, End { server: u32, terminal: TerminalId }, TakeOverResult { ok:
+  bool, text: String } }`; `FromKeeper::{ HandoffRequested { client: Vec<u8> }, HandoffChannel, Server { pid: u32, takeover_proto: u32, build: String }, ServersDone,
   TakeOverDone { ok: bool, text: String }, Busy }`. `HandoffRequested` and `HandoffChannel` carry 1 fd each;
-  `TakeTerminals` is answered with the keeper's `Orphan` items (2 fds each) then `OrphansDone`; `ListHeld` with
-  `Held` items (no fds) then `HeldDone`; `ListServers` with `Server` items then `ServersDone`. `client` is the new
+  `TakeTerminals` is answered with the keeper's `Orphan` items (2 fds each) then `OrphansDone`; the held terminals come from the keeper's shipped
+  `List`, answered by one `Held { terminals: Vec<HeldTerminal { terminal, server, pid }> }` (no fds); `ListServers` with `Server` items then `ServersDone`. `client` is the new
   client binary's path, which the old server puts in each `Relaunch`.
 
 - [ ] **Step 1:** Failing tests: `the_frozen_takeover_messages_keep_their_bytes`, `every_takeover_message_round_trips`,
