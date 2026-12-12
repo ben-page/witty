@@ -106,6 +106,65 @@ this plan is silent. Roadmap: `docs/superpowers/plans/2026-12-09-review-00-roadm
   `*_view` file names and the five meanings of "focus". Task 14 writes the rule once; the renames are a follow-up
   issue filed by Task 15.
 
+## Ledger of rulings
+
+Executed 2026-12-11 to 12-12 (base main 09c53e8f; rebased onto dce15d4a after Task 9 and again before landing). Each
+ruling: what, why, cost if wrong. Follow-ups filed: #424, #437, #450 to #461.
+
+- Task 0 counts had moved: 104 `ClientApp` fields (95), 32 `impl` blocks (30), `conn.rs` 1946 lines with 24 test
+  sleeps, 32 fields with more than one writer (26). Two drags can be on at once (the selection drag survives a focus
+  loss), so `PointerState` holds a struct.
+- P1: the apps/client adapter keeps a wake slot; `SettingsFile::start` calls whatever `set_wake` put there.
+- R1: `SettingChange` and `write_setting` stay in `jetty-config` (the tray uses them, #459); `jetty-ui` speaks
+  `SettingEdit` only.
+- R2: a reconnect ends every drag; a focus loss keeps today's subset (the selection drag survives, already #150).
+- R3 / T3-a / T3-b: the recorder's `unanswered_closes` and `reloads` have no production replacement; their tests are
+  restated on effects — cost: a future close duty that wrongly runs on an answered close is caught only by its own test;
+  a read applied twice goes unnoticed.
+- R4: the hook scan forbids `cfg(test)` inside production function bodies; `link_worker`'s inline mode is its one
+  exception (#424).
+- R5 / T8-b: Task 8's file list was stale (menu mode is `menus/mode.rs`); `overview/keys.rs` changed beyond its call
+  site (the router's flush went with the router's API), behaviour-neutral.
+- R6: the handshake copy was already gone; `Synced` is passed up and jetty-e2e's `Tap` transport is deleted.
+- R7: the frame functions take `&mut eframe::Frame`; tests build one with eframe's hidden `_new_kittest()`.
+- R8 / R12 / R13: scan definitions (lent-out buffers count as writers; the I/O scan matches paths, not bare names; the
+  mode grep also matches `_mode_ends`).
+- R10 / M1: plan 16's harness hand-over done in Task 9; main's 1eb3ef57 already fixed the ~900 ms reveal delay; main
+  moved under the branch (client `main.rs` split, the menu-save lock warning), so the branch was rebased after Task 9
+  and main's `write_each` change was ported into `SettingsFile`.
+- R11: `jetty_core::MAX_ENTRIES` added beside `ActivityLimits`.
+- T1-a: a writer thread that cannot spawn now leaves the window with no live reload (the old fallback spawned two more
+  threads) — cost: no live reload under thread exhaustion.
+- T1-c: `FileRead` and `SaveOutcome` carry no `#[non_exhaustive]`: in-workspace messages matched exhaustively.
+- T2-a / T2-d: `SettingsPort::is_running` beyond the plan's six methods (a dead writer fails a pending Save);
+  `SettingsFile::start_unwatched` stays public for other crates' tests.
+- T2-c: `~` in a profile's folder expands with the one home read in apps/client (`$HOME` if absolute, else passwd) —
+  differs only for an unset or relative `$HOME`.
+- Decision rows as built: the needs-you count is 0 after a reconnect (T4); a reconnect mid-drag saves what the drag
+  changed in the window and sends no ratio (T5-a); a reconnect ends resize mode, menu mode stays (T7-b); the end
+  state is in-band, so for at most one frame the banner shows the state before the end (T10-b).
+- T6-b: a click in the settings modal's first frame could toggle the activity panel; the toggle now survives a Cancel.
+- T7-a: select mode on a terminal a view drops ends in the view's frame (was: the next key pass).
+- T7-e: with the Overview open, `overview_keys` still gives menu mode the first look; documented on `input_owner()`
+  and left to plan 18 (#456).
+- T8-a: a press pairs with the Text after it only when its key types text; after a named key a same-frame Text is typed.
+  A search bar opened by a menu click no longer drops the next frame's first bare Text — cost: a stray character in a
+  rare same-frame order.
+- T9-a..T9-d: with a render state but no renderer resources (never in production) the overlays still run; pointer
+  tests keep a pointer step outside the frame (#437); one key builder; `HeadlessUi::unstyled`.
+- T10-a / T10-c: `retry_connect` gives up when its waits add up to 2 s; `Link::Ended` keeps Restart Now working.
+  #392 and #423 had one cause in the test servers (they closed before reading Attach); fixed in the tests.
+- T11-a / T11-b: `src/reopen.rs` returns its own type; `app/dialogs.rs` is the dispatcher (323 lines). The consent
+  dialog now lays out again after a font atlas change (#231's suspicion held).
+- T13-b: eframe's activation token is checked where it arrives; the child process is the same.
+- P2: no `perf` issue: the connection's threads are generic over the transport (no new dyn call per message); the
+  key-unit buffer is reused.
+- F-a: after narrowing the exports, every type a public signature names is exported (the palette seam stays).
+- Files past about 400 non-test lines are kept with a reason and listed in #458 (`app.rs`, `select_mode.rs`,
+  `app/view.rs`, `app/session.rs`, `input_router.rs`, `app/raise.rs`, `app/commands.rs`, `app/keys.rs`,
+  `app/pointer.rs`, `app/links.rs`, `app/overview.rs`); `mirror.rs` (457) and `conn/mod.rs` (~516) as one type each.
+- Pinned, not changed, and filed: #450, #451, #452, #453; found in the server: #454; a flake: #455.
+
 ---
 
 ## Task 0: Pre-flight
