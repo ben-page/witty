@@ -11,13 +11,14 @@ use crate::overview::terminal_title;
 pub const OK: &str = "End Workspace";
 
 /// The label of the button that confirms `then`: [`OK`] for End Workspace,
-/// "End" for the Overview's other confirmations.
+/// "Close" for closing a terminal, "End" for the Overview's other
+/// confirmations.
 #[must_use]
 pub fn ok_label(then: &ClientMsg) -> &'static str {
-    if matches!(then, ClientMsg::EndWorkspace { .. }) {
-        OK
-    } else {
-        "End"
+    match then {
+        ClientMsg::EndWorkspace { .. } => OK,
+        ClientMsg::CloseTerminal { .. } => "Close",
+        _ => "End",
     }
 }
 

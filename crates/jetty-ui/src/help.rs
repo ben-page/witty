@@ -213,7 +213,7 @@ mod tests {
             "Up/Down",
             "Enter opens",
             "Shift+Enter opens it in a new window",
-            "Delete ends",
+            "Delete closes",
             "Ctrl+Enter/Menu",
             "Ctrl+F",
             "Esc",

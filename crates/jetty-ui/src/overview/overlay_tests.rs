@@ -563,7 +563,7 @@ fn list_keys_open_end_and_rename() {
     assert_eq!(
         s.take_dialog(),
         Some(OverviewDialog::ConfirmEnd {
-            text: "\"cargo watch\" is still running. End it?".into(),
+            text: "\"cargo watch\" is still running. Close it?".into(),
             then: ClientMsg::CloseTerminal { term: t(2) },
         })
     );

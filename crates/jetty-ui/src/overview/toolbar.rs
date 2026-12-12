@@ -97,7 +97,7 @@ fn search_box(ui: &mut Ui, s: &OverviewState, width: f32, focused: bool, c: &Chr
         text.text(
             pos2(text_left, r.center().y),
             Align2::LEFT_CENTER,
-            "Search sessions",
+            "Search terminals",
             font.clone(),
             c.dim,
         );

@@ -258,7 +258,12 @@ fn workspace_header_texts() {
                 "this window",
                 "jetty \u{b7} main \u{b7} this window"
             ),
-            ("notes", "\u{b7} main", "window 2", "main \u{b7} window 2"),
+            (
+                "notes",
+                "\u{b7} main",
+                "another window",
+                "main \u{b7} another window"
+            ),
             ("notes", "", "detached", "detached"),
         ]
     );

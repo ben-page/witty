@@ -343,7 +343,7 @@ fn end_terminal(id: TerminalId, title: &str, busy: bool) -> Vec<Outcome> {
     let close = ClientMsg::CloseTerminal { term: id };
     if busy {
         vec![Outcome::Confirm {
-            text: format!("\"{title}\" is still running. End it?"),
+            text: format!("\"{title}\" is still running. Close it?"),
             then: close,
         }]
     } else {

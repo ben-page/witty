@@ -121,13 +121,13 @@ pub(super) fn short_folder(cwd: &str, home: Option<&str>, max_chars: usize) -> S
 }
 
 /// A workspace header's text: its name, its place (`this window`,
-/// `window N`, `detached`), its repo line, and the two-line header's second
+/// `another window`, `detached`), its repo line, and the two-line header's second
 /// line, `repo line · place` (`branch · place` for a `· branch` line).
 fn header_text(t: &mut RowText, name: &str, repo_line: &str, place: Place, here: bool) {
     name.clone_into(&mut t.main);
     t.detail = match place {
         Place::Window(_) if here => "this window".to_owned(),
-        Place::Window(w) => format!("window {}", w.0),
+        Place::Window(_) => "another window".to_owned(),
         Place::Detached => "detached".to_owned(),
     };
     repo_line.clone_into(&mut t.repo);
@@ -342,7 +342,7 @@ pub(super) fn action_label(a: RowAction, view: &OverviewView) -> String {
         RowAction::Unmute => "Unmute".to_owned(),
         RowAction::Watch => "Watch".to_owned(),
         RowAction::Unwatch => "Unwatch".to_owned(),
-        RowAction::End => "End".to_owned(),
+        RowAction::End => "Close Terminal".to_owned(),
         RowAction::Restore => "Restore".to_owned(),
     }
 }

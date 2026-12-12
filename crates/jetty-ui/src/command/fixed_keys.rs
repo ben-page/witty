@@ -154,7 +154,7 @@ pub const OVERVIEW_KEYS: [OverviewKey; 11] = [
     },
     OverviewKey {
         keys: &["Delete"],
-        does: "ends the row's terminal",
+        does: "closes the row's terminal",
         shown: any_window,
     },
     OverviewKey {

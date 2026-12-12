@@ -1242,7 +1242,7 @@ fn end_busy_asks_first() {
     assert_eq!(
         outcome(RowAction::End, &row_of(&r, 2), &v, true, WindowMode::Window),
         vec![Outcome::Confirm {
-            text: "\"cargo watch\" is still running. End it?".to_owned(),
+            text: "\"cargo watch\" is still running. Close it?".to_owned(),
             then: close(2)
         }]
     );
@@ -1676,6 +1676,29 @@ fn keep_never_overrides_the_query() {
         );
         assert_eq!(ids(&r), vec![4], "{group:?}");
     }
+}
+
+#[test]
+fn the_row_menu_names_the_terminal_it_closes() {
+    let v = sample();
+    let r = all_rows(&v, &[], Some(1));
+    let menu = |row: &Row| {
+        super::menu_state::RowMenu::new(row, &v, &[], WindowMode::Window, None).expect("a menu")
+    };
+    let labels = menu(&row_of(&r, 1)).labels().to_vec();
+    assert!(labels.contains(&"Close Terminal".to_owned()), "{labels:?}");
+    assert!(!labels.contains(&"End".to_owned()), "{labels:?}");
+    // A workspace row still ends the workspace.
+    let labels = menu(&ws_row(&r, 1)).labels().to_vec();
+    assert!(labels.contains(&"End Workspace".to_owned()), "{labels:?}");
+    assert!(!labels.contains(&"Close Terminal".to_owned()), "{labels:?}");
+    // A busy terminal asks "Close it?" and confirms with "Close".
+    let out = outcome(RowAction::End, &row_of(&r, 2), &v, true, WindowMode::Window);
+    let [Outcome::Confirm { text, then }] = out.as_slice() else {
+        panic!("{out:?}");
+    };
+    assert_eq!(text, "\"cargo watch\" is still running. Close it?");
+    assert_eq!(crate::end_workspace::ok_label(then), "Close");
 }
 
 #[test]

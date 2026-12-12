@@ -1,7 +1,7 @@
 //! The overlay's keys: Ctrl+Tab cycles the focus (list, toolbar, preview)
 //! and Ctrl+F goes to the search box from the list or toolbar. In the list
 //! the arrows, page keys, Home and End select, Left and Right fold, Enter
-//! opens (Shift: in a new window), Delete ends and Ctrl+Enter or the Menu
+//! opens (Shift: in a new window), Delete closes the row's terminal and Ctrl+Enter or the Menu
 //! key opens the row menu. In the toolbar typing edits the search, Tab and
 //! Shift+Tab move between its items, Left, Right or Space toggle the
 //! grouping, Left and Right pick the workspace view's filter, and Down or
