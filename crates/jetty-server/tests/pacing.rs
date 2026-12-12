@@ -9,6 +9,12 @@ use std::time::{Duration, Instant};
 use common::{ClientOptions, TestServer, attach, leaves};
 use jetty_protocol::{ClientMsg, MAX_PASTE, ServerMsg, TerminalId};
 
+/// Steady output that wakes the session often but never fills a reader batch: a line every 10 ms. Each read finds
+/// one short line and ends its batch at once, so updates follow the pacer. `yes` would fill every batch to its
+/// 1 MiB cap first, and then updates follow how fast the build parses a megabyte (about 350 ms in a debug build,
+/// many seconds under a loaded gate) instead of the pacer under test.
+const TICKER: &str = "while :; do echo y; sleep 0.01; done\n";
+
 #[test]
 fn idle_echo_is_pushed_without_waiting() {
     let server = TestServer::start();
@@ -42,9 +48,9 @@ fn unacked_client_gets_at_most_two_updates() {
     });
     let ws = c.wait_workspace(|w| !w.tabs.is_empty());
     let t = leaves(&ws.tabs[0])[0];
-    c.type_str(t, "yes\n");
+    c.type_str(t, TICKER);
 
-    // Observe a flood without acknowledging anything.
+    // Observe steady output without acknowledging anything.
     let mut seqs = BTreeSet::new();
     let window = Instant::now() + Duration::from_secs(1);
     while let Some(r) = c.next(window.saturating_duration_since(Instant::now())) {
@@ -80,7 +86,7 @@ fn slow_client_stretches_interval() {
     });
     let ws = c.wait_workspace(|w| !w.tabs.is_empty());
     let t = leaves(&ws.tabs[0])[0];
-    c.type_str(t, "yes\n");
+    c.type_str(t, TICKER);
 
     // Ten frames acknowledged with draw_ms = 50 put the EMA (alpha 0.2) at
     // 50 * (1 - 0.8^10) = 44.6 ms, above the 16.7 ms of 60 Hz.
@@ -96,7 +102,7 @@ fn slow_client_stretches_interval() {
     let mean = span / 10;
     assert!(
         mean >= Duration::from_millis(40),
-        "mean gap {mean:?} under flood"
+        "mean gap {mean:?} under steady output"
     );
 }
 
