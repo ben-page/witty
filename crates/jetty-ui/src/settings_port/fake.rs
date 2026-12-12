@@ -6,6 +6,7 @@ use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use jetty_config::{ConfigError, FileRead, SettingEdit, Settings, SettingsFile};
 
@@ -58,11 +59,22 @@ impl FilePort {
     /// A port writing `path`, with `base` as the settings its reads load
     /// over; the thread calls `wake` until `set_wake` replaces it.
     pub(crate) fn start(path: &Path, base: Settings, wake: Wake) -> Self {
+        Self::start_with_delay(path, base, jetty_config::SAVE_DELAY, wake)
+    }
+
+    /// [`Self::start`] with the writer waiting `delay` before it writes a
+    /// queued save. A delay no test outlasts leaves the write to `settle`, a
+    /// Save, or the port's end.
+    pub(crate) fn start_with_delay(
+        path: &Path,
+        base: Settings,
+        delay: Duration,
+        wake: Wake,
+    ) -> Self {
         let slot = WakeSlot::default();
         slot.set(wake);
-        let file =
-            SettingsFile::start_unwatched(path, base, jetty_config::SAVE_DELAY, slot.caller())
-                .expect("the writer starts");
+        let file = SettingsFile::start_unwatched(path, base, delay, slot.caller())
+            .expect("the writer starts");
         Self { file, wake: slot }
     }
 
@@ -199,8 +211,25 @@ impl TestPort {
     /// follow the fed ones. `wake` becomes the port's wake, as if given to
     /// `set_wake`; the file's thread calls the port's.
     pub(crate) fn attach_file(&self, path: &Path, base: Settings, wake: Wake) {
+        self.attach_file_with_delay(path, base, jetty_config::SAVE_DELAY, wake);
+    }
+
+    /// [`Self::attach_file`] with the writer's save delay `delay` (see
+    /// [`FilePort::start_with_delay`]).
+    pub(crate) fn attach_file_with_delay(
+        &self,
+        path: &Path,
+        base: Settings,
+        delay: Duration,
+        wake: Wake,
+    ) {
         self.0.wake.set(wake);
-        *lock(&self.0.file) = Some(FilePort::start(path, base, self.0.wake.caller()));
+        *lock(&self.0.file) = Some(FilePort::start_with_delay(
+            path,
+            base,
+            delay,
+            self.0.wake.caller(),
+        ));
     }
 
     /// Waits until the file has done everything queued before now.

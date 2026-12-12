@@ -8,6 +8,10 @@ use tempfile::TempDir;
 use super::super::fake::{FilePort, TestPort};
 use super::*;
 
+/// A save delay no test outlasts: a queued save is written only by `settle`,
+/// a Save, or the port's end, as the harness contract says.
+const NEVER: Duration = Duration::from_secs(3600);
+
 /// The new, empty config files a harness's ports write, each in its own
 /// directory, kept until the harness goes.
 #[derive(Default)]
@@ -24,7 +28,7 @@ impl Files {
 
     /// A [`FilePort`] over a new file, waking nothing until `set_wake`.
     fn file_port(&mut self) -> FilePort {
-        FilePort::start(&self.path(), Settings::default(), Box::new(|| {}))
+        FilePort::start_with_delay(&self.path(), Settings::default(), NEVER, Box::new(|| {}))
     }
 }
 
@@ -53,7 +57,7 @@ impl PortHarness for TestPortHarness {
     type Port = TestPort;
     fn start(&mut self) -> TestPort {
         let port = TestPort::default();
-        port.attach_file(&self.0.path(), Settings::default(), Box::new(|| {}));
+        port.attach_file_with_delay(&self.0.path(), Settings::default(), NEVER, Box::new(|| {}));
         port
     }
     fn settle(&self, port: &TestPort) {

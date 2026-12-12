@@ -55,6 +55,8 @@ pub trait PortHarness {
     /// The implementation under test.
     type Port: SettingsPort;
     /// A new port over its own new, empty config file, its thread running.
+    /// Its save delay does not run out before `settle`: a queued save is
+    /// written only by `settle`, a Save, or the port's end.
     fn start(&mut self) -> Self::Port;
     /// Returns once everything queued on `port` before the call is done and its reads are ready.
     fn settle(&self, port: &Self::Port);

@@ -103,6 +103,9 @@ mod tests {
 
     use super::*;
 
+    /// A save delay no test outlasts (the harness contract).
+    const NEVER: Duration = Duration::from_secs(3600);
+
     /// The catalogue's edit that sets `tabs.style` to `spelling`.
     fn tab_style(spelling: &str) -> SettingEdit {
         entry("tabs.style")
@@ -125,7 +128,12 @@ mod tests {
         type Port = SettingsFilePort;
         fn start(&mut self) -> SettingsFilePort {
             let dir = tempfile::tempdir().expect("tempdir");
-            let port = port(&dir.path().join("config.toml"));
+            let port = SettingsFilePort::start_with(
+                &dir.path().join("config.toml"),
+                Settings::default(),
+                // The harness contract: the delay does not run out before `settle`.
+                |path, base, _, wake| SettingsFile::start_unwatched(path, base, NEVER, wake),
+            );
             self.0.push(dir);
             port
         }
