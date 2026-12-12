@@ -1,6 +1,6 @@
 //! The Overview: one list of rows over every workspace, its grouping,
 //! filter and search, selection, row actions and what each action does (the
-//! model), and the overlay a window draws (a centred panel over the dimmed
+//! model), and the overlay a window draws (a centred sheet over the dimmed
 //! window, or the whole pane area of a window with no workspace: the
 //! toolbar, rows, Clear all, a live preview you can type into, the row
 //! menu).

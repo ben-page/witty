@@ -47,7 +47,7 @@
 //! activation token, shared by launches and reveals), `workspaces` (the workspace list,
 //! workspace commands, renaming, and the preferences the server needs),
 //! `activity_view` (the activity panel beside agent terminals), `overview`
-//! (the Overview: a centred panel over the whole dimmed window, or all of
+//! (the Overview: a centred sheet over the whole dimmed window, or all of
 //! the window under the menu bar when it has no workspace), `preview_hold`
 //! (the Overview preview's hold on its terminal's size), `empty_window`
 //! (a window with no workspace, showing only the Overview), `raise`

@@ -1,7 +1,7 @@
-//! The Overview panel's pointer and dismissal through the real `ClientApp`
+//! The Overview sheet's pointer and dismissal through the real `ClientApp`
 //! and real egui passes (see `test_support`): a click on the scrim closes
-//! the panel, a click inside it does not, Clear all sends `MarkAllSeen`, and
-//! a click or Escape that dismisses a menu leaves the panel open.
+//! the sheet, a click inside it does not, Clear all sends `MarkAllSeen`, and
+//! a click or Escape that dismisses a menu leaves the sheet open.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -19,7 +19,7 @@ use crate::mirror::test_views::update;
 use crate::overview::{CARD_GAP, GroupBy, Row, frame};
 use crate::test_events::press_with;
 
-/// A spot on the scrim, outside the panel.
+/// A spot on the scrim, outside the sheet.
 const ON_SCRIM: Pos2 = pos2(20.0, 20.0);
 
 pub(super) fn overview_term(id: TerminalId, status: StatusView) -> OverviewTerminal {
@@ -32,7 +32,7 @@ pub(super) fn overview_term(id: TerminalId, status: StatusView) -> OverviewTermi
 
 /// A window showing terminals 1 and 2 side by side, with the Overview open
 /// over it and a view listing both (terminal 2 Done, so Clear all shows),
-/// drawn twice so egui knows the panel's widgets.
+/// drawn twice so egui knows the sheet's widgets.
 pub(super) fn with_overview() -> ClientApp {
     let mut app = ClientApp::for_test();
     app.show(split(SplitDir::Right, term(1), term(2)));
@@ -133,7 +133,7 @@ fn open_popup(app: &mut ClientApp) {
 #[test]
 fn a_click_on_the_scrim_closes_the_overview() {
     let mut app = with_overview();
-    assert!(!layout().panel.contains(ON_SCRIM));
+    assert!(!layout().sheet.contains(ON_SCRIM));
     click(&mut app, ON_SCRIM, |_| {});
     assert!(app.overview.is_none(), "still open");
     assert!(
@@ -143,11 +143,11 @@ fn a_click_on_the_scrim_closes_the_overview() {
 }
 
 #[test]
-fn a_click_on_blank_panel_space_keeps_it_open() {
+fn a_click_on_blank_sheet_space_keeps_it_open() {
     let mut app = with_overview();
-    // In the panel's padding, beside the list.
-    let panel = layout().panel;
-    click(&mut app, pos2(panel.left() + 6.0, panel.center().y), |_| {});
+    // In the sheet's padding, beside the list.
+    let sheet = layout().sheet;
+    click(&mut app, pos2(sheet.left() + 6.0, sheet.center().y), |_| {});
     assert!(app.overview.is_some(), "closed");
 }
 
@@ -165,7 +165,7 @@ fn clear_all_sends_mark_all_seen() {
 }
 
 #[test]
-fn a_click_outside_the_panel_closes_an_open_row_menu_first() {
+fn a_click_outside_the_sheet_closes_an_open_row_menu_first() {
     let mut app = with_overview();
     let ctrl = Modifiers {
         ctrl: true,
@@ -185,7 +185,7 @@ fn a_click_outside_the_panel_closes_an_open_row_menu_first() {
 }
 
 #[test]
-fn a_click_outside_the_panel_closes_an_open_popup_first() {
+fn a_click_outside_the_sheet_closes_an_open_popup_first() {
     let mut app = with_overview();
     open_popup(&mut app);
     click(&mut app, ON_SCRIM, popup);
@@ -651,7 +651,7 @@ fn a_key_between_two_clicks_below_a_pinned_row_rebuilds_at_once() {
     assert_eq!(selected_terminal(&app), Some(term(5)));
 }
 
-/// A click on a row, one on blank panel space, then one on the row again,
+/// A click on a row, one on blank sheet space, then one on the row again,
 /// all within `MULTI_CLICK_SECS`: no double click (a press elsewhere ends
 /// the row's count, as it does in a pane).
 #[test]
@@ -666,8 +666,8 @@ fn a_click_elsewhere_between_two_clicks_on_a_row_is_no_double_click() {
             list.top() + f32::midpoint(tops[4], tops[5]),
         )
     };
-    let panel = layout().panel;
-    let blank = pos2(panel.left() + 6.0, panel.center().y);
+    let sheet = layout().sheet;
+    let blank = pos2(sheet.left() + 6.0, sheet.center().y);
     let button = |pos, pressed| Event::PointerButton {
         pos,
         button: PointerButton::Primary,
@@ -1060,8 +1060,8 @@ fn a_click_in_the_toolbar_asks_for_a_repaint() {
 
     // A click on blank sheet space changes nothing and asks for nothing.
     let mut app = with_overview();
-    let panel = layout().panel;
-    let blank = pos2(panel.left() + 6.0, panel.center().y);
+    let sheet = layout().sheet;
+    let blank = pos2(sheet.left() + 6.0, sheet.center().y);
     let asked = repaints_for_click(&mut app, blank);
     assert!(asked.is_empty(), "{asked:?}");
 

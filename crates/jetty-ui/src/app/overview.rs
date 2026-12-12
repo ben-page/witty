@@ -1,5 +1,5 @@
 //! The Overview overlay in the window: opening, closing and toggling it,
-//! feeding it server messages and keys, preparing and drawing it (a panel
+//! feeding it server messages and keys, preparing and drawing it (a sheet
 //! over the whole window, or all of an empty window under its menu bar),
 //! and carrying out what it asks for. The overlay never changes
 //! pane geometry, so nothing here sends `Scroll` or `Mouse`; the preview's

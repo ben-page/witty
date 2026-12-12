@@ -8,8 +8,8 @@ tray icon and the notifications, so both keep working when no Jetty window is op
 
 Open it with the **Overview** button at the right end of the menu bar, from **Workspace → Open Overview**, with
 **Ctrl+Shift+O** (rebindable as `open_overview`, see [Keyboard](keyboard.md)), from the command palette, or from the
-tray menu. It opens as a panel in the middle of the window you opened it from, over a dimmed window. Clicking outside
-the panel, Escape, the Overview button or Ctrl+Shift+O closes it; with a menu open, that click or Escape closes only
+tray menu. It opens as a sheet in the middle of the window you opened it from, over a dimmed window. Clicking outside
+the sheet, Escape, the Overview button or Ctrl+Shift+O closes it; with a menu open, that click or Escape closes only
 the menu. While it is open, the terminals behind it don't count as looked at: only the preview does. It needs no
 tray, so everything below is reachable without one.
 
