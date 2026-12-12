@@ -7,7 +7,7 @@
 //! shows the target here instead.
 
 use std::collections::VecDeque;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use egui::{DragAndDrop, Rect};
 use jetty_config::WindowMode;
@@ -16,17 +16,12 @@ use jetty_protocol::{AttachTo, ClientMsg, TabId, TerminalId, WorkspaceId};
 
 use super::commands::wire_index;
 use super::raise::{RaiseUi, TokenClaim};
+use super::token_wait::{Answer, TOKEN_POLL, TokenWait, TokenWaiter};
 use super::{ClientApp, OpenWindow, WindowLaunch, WindowTarget};
 use crate::ConnState;
 use crate::tab_drag::{DropOffers, Release, classify_release, insert_index};
 use crate::tabs::TabDrag;
 use crate::workspaces::{WorkspaceOutcome, new_workspace};
-
-/// How long a launch waits for its activation token before going without
-/// one (some platforms never deliver one).
-pub(super) const TOKEN_WAIT: Duration = Duration::from_millis(300);
-/// How often `logic` runs while a launch (or a `Reveal`) waits for its token.
-pub(super) const TOKEN_POLL: Duration = Duration::from_millis(50);
 
 /// The window's side of opening windows and moving tabs between them.
 #[derive(Default)]
@@ -69,63 +64,33 @@ impl WindowsUi {
         self.launches.push(target);
     }
 
-    /// The oldest launch as it runs with `token` (it asks for one first).
+    /// The oldest launch as it runs with `token`'s answer (it asks for one
+    /// first).
     #[cfg(test)]
     pub(super) fn next_launch_for_test(&mut self, token: Option<String>) -> Option<WindowLaunch> {
         let now = Instant::now();
         self.launches.token_request(now);
-        self.launches.next(token, now)
+        let answer = token.map_or(Answer::NotYet, |t| Answer::from_text(Some(&t)));
+        self.launches.poll(answer, now)
     }
 }
 
 /// Window launches, oldest first, run one at a time with an activation token
-/// each. The token comes from the window's activator when it has one (see
-/// [`launch_step`]), else from eframe. Each holds one request at a time:
-/// eframe keeps one token, a second reply overwriting the first; the
-/// activator replaces a request in flight, and the replaced request's answer
-/// is never delivered. So only the oldest launch asks for one: the next asks
-/// once it has run.
+/// each ([`TokenWait`]). The token comes from the window's activator when it
+/// has one (see [`launch_step`]), else from eframe. Each holds one request
+/// at a time: eframe keeps one token, a second reply overwriting the first;
+/// the activator replaces a request in flight, and the replaced request's
+/// answer is never delivered. So only the oldest launch asks for one: the
+/// next asks once it has run.
 #[derive(Default)]
 pub(super) struct LaunchQueue {
-    /// `(target, when its token was asked for)`; only the oldest has asked.
-    waiting: VecDeque<(WindowTarget, Option<Instant>)>,
+    /// Oldest first; only the oldest has asked.
+    waiting: VecDeque<TokenWait<WindowTarget>>,
 }
 
 impl LaunchQueue {
     pub(super) fn push(&mut self, target: WindowTarget) {
-        self.waiting.push_back((target, None));
-    }
-
-    /// Whether to ask for an activation token now: the oldest launch has
-    /// not asked yet (marked asked at `now`). Keeps one request in flight.
-    fn token_request(&mut self, now: Instant) -> bool {
-        match self.waiting.front_mut() {
-            Some((_, at @ None)) => {
-                *at = Some(now);
-                true
-            }
-            _ => false,
-        }
-    }
-
-    /// The next launch to run: the oldest, with `token` if one arrived, or
-    /// without one once [`TOKEN_WAIT`] has passed since it asked. A token
-    /// with no launch waiting is dropped (tokens are single-use and expire).
-    /// eframe's token that arrives after its launch went without goes to the
-    /// next; the activator's is dropped (`RaiseUi::take_token`).
-    fn next(&mut self, token: Option<String>, now: Instant) -> Option<WindowLaunch> {
-        let asked = self.waiting.front()?.1;
-        if token.is_none() {
-            let at = asked?;
-            if now.saturating_duration_since(at) < TOKEN_WAIT {
-                return None;
-            }
-        }
-        let (target, _) = self.waiting.pop_front()?;
-        Some(WindowLaunch {
-            target,
-            activation_token: token,
-        })
+        self.waiting.push_back(TokenWait::new(target));
     }
 
     /// Every queued launch, oldest first, token or not: the window is
@@ -133,8 +98,8 @@ impl LaunchQueue {
     fn drain_all(&mut self) -> Vec<WindowLaunch> {
         self.waiting
             .drain(..)
-            .map(|(target, _)| WindowLaunch {
-                target,
+            .map(|w| WindowLaunch {
+                target: w.into_item(),
                 activation_token: None,
             })
             .collect()
@@ -142,6 +107,32 @@ impl LaunchQueue {
 
     fn is_empty(&self) -> bool {
         self.waiting.is_empty()
+    }
+}
+
+impl TokenWaiter for LaunchQueue {
+    type Out = WindowLaunch;
+
+    /// The next launch to run: the oldest, with the token if one arrived, or without one once
+    /// [`TOKEN_WAIT`](super::token_wait::TOKEN_WAIT) has passed since it asked. A token with no
+    /// launch waiting is dropped (tokens are single-use and expire). eframe's token that arrives
+    /// after its launch went without goes to the next; the activator's is dropped
+    /// (`RaiseUi::take_token`).
+    fn poll(&mut self, answer: Answer, now: Instant) -> Option<WindowLaunch> {
+        if !self.waiting.front()?.due(&answer, now) {
+            return None;
+        }
+        let (target, activation_token) = self.waiting.pop_front()?.go(answer);
+        Some(WindowLaunch {
+            target,
+            activation_token,
+        })
+    }
+
+    /// Whether to ask for an activation token now: the oldest launch has
+    /// not asked yet (marked asked at `now`). Keeps one request in flight.
+    fn token_request(&mut self, now: Instant) -> bool {
+        self.waiting.front_mut().is_some_and(|w| w.ask(now))
     }
 }
 
@@ -164,29 +155,18 @@ pub(super) fn flush_launches(open: &OpenWindow, queue: &mut LaunchQueue) {
     }
 }
 
-/// One frame of launches on a window with an activator, at `now`: the
-/// oldest launch takes a token that arrived for it, or goes without once
-/// [`TOKEN_WAIT`] has passed since it asked (its claim is then given up);
-/// then, if no reveal holds or waits for the window's one request, the
-/// oldest launch not yet asking asks the activator. Returns the launch to
-/// run.
+/// One frame of launches on a window with an activator, at `now` ([`RaiseUi::token_step`], the step
+/// a reveal runs too): the oldest launch takes a token that arrived for it, or goes without once
+/// [`TOKEN_WAIT`](super::token_wait::TOKEN_WAIT) has passed since it asked (its claim is then given
+/// up); then, if no reveal holds or waits for the window's one request, the oldest launch not yet
+/// asking asks the activator. Returns the launch to run.
 pub(super) fn launch_step(
     launches: &mut LaunchQueue,
     raise: &mut RaiseUi,
     window: &dyn HasDisplayHandle,
     now: Instant,
 ) -> Option<WindowLaunch> {
-    let token = raise
-        .take_token(TokenClaim::Launch, window)
-        .map(|t| t.as_str().to_owned());
-    let next = launches.next(token, now);
-    if next.as_ref().is_some_and(|l| l.activation_token.is_none()) {
-        raise.give_up(TokenClaim::Launch);
-    }
-    if raise.may_ask(TokenClaim::Launch) && launches.token_request(now) {
-        raise.ask(TokenClaim::Launch, window);
-    }
-    next
+    raise.token_step(TokenClaim::Launch, launches, window, now)
 }
 
 /// Runs `open`; on failure returns the notice to show.
@@ -282,11 +262,10 @@ impl ClientApp {
     }
 
     /// From `logic`: runs the oldest launch when its token arrives or after
-    /// [`TOKEN_WAIT`] without one, then asks for the next launch's token
-    /// (one request at a time), repainting every [`TOKEN_POLL`] while one
-    /// waits. The token comes from the window's activator when it has one,
-    /// sharing its one request with reveals ([`launch_step`]); else from
-    /// eframe.
+    /// [`TOKEN_WAIT`](super::token_wait::TOKEN_WAIT) without one, then asks for the next launch's
+    /// token (one request at a time), repainting every [`TOKEN_POLL`] while one waits. The token
+    /// comes from the window's activator when it has one, sharing its one request with reveals
+    /// ([`launch_step`]); else from eframe.
     pub(super) fn launch_windows(&mut self, frame: &mut eframe::Frame) {
         let now = Instant::now();
         if self.raise.can_activate() {
@@ -294,8 +273,12 @@ impl ClientApp {
                 self.open_launch(l);
             }
         } else {
-            let mut token = frame.take_activation_token();
-            while let Some(l) = self.windows.launches.next(token.take(), now) {
+            let mut answer = Answer::from_text(frame.take_activation_token().as_deref());
+            while let Some(l) = self
+                .windows
+                .launches
+                .poll(std::mem::replace(&mut answer, Answer::NotYet), now)
+            {
                 self.open_launch(l);
             }
             if self.windows.launches.token_request(now) {

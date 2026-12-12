@@ -4,7 +4,10 @@ use std::sync::{Arc, Mutex};
 use jetty_config::{Action, WindowMode};
 use jetty_protocol::{AttachTo, LaunchPlace, OverviewRequest, SplitDir};
 
+use std::time::Duration;
+
 use super::super::test_support::split;
+use super::super::token_wait::TOKEN_WAIT;
 use super::*;
 use crate::command::Command;
 
@@ -47,7 +50,12 @@ fn ws(n: u64) -> WindowTarget {
 }
 
 fn as_pair(l: WindowLaunch) -> (WindowTarget, Option<String>) {
-    (l.target, l.activation_token)
+    (l.target, l.activation_token.map(|t| t.as_str().to_owned()))
+}
+
+/// An answer of `text` to a token request, as eframe's arrives.
+fn answer(text: &str) -> Answer {
+    Answer::from_text(Some(text))
 }
 
 #[test]
@@ -60,7 +68,10 @@ fn new_window_queues_a_launch_on_a_new_workspace() {
         name: None,
     });
     assert!(w.launches.token_request(t), "asks for an activation token");
-    let l = w.launches.next(None, t + TOKEN_WAIT).expect("a launch");
+    let l = w
+        .launches
+        .poll(Answer::NotYet, t + TOKEN_WAIT)
+        .expect("a launch");
     assert_eq!(
         l.target,
         WindowTarget::NewWorkspace {
@@ -82,7 +93,10 @@ fn new_window_carries_the_profile() {
         name: None,
     });
     assert!(w.launches.token_request(t));
-    let l = w.launches.next(None, t + TOKEN_WAIT).expect("a launch");
+    let l = w
+        .launches
+        .poll(Answer::NotYet, t + TOKEN_WAIT)
+        .expect("a launch");
     assert_eq!(
         l.target,
         WindowTarget::NewWorkspace {
@@ -99,26 +113,48 @@ fn a_launch_waits_for_its_token_then_goes_without() {
     let ms = Duration::from_millis;
     let mut q = LaunchQueue::default();
     q.push(ws(1));
-    assert!(q.next(None, t + TOKEN_WAIT).is_none(), "has not asked yet");
+    assert!(
+        q.poll(Answer::NotYet, t + TOKEN_WAIT).is_none(),
+        "has not asked yet"
+    );
     assert!(q.token_request(t));
-    assert!(q.next(None, t + ms(100)).is_none(), "still waiting");
+    assert!(
+        q.poll(Answer::NotYet, t + ms(100)).is_none(),
+        "still waiting"
+    );
     assert_eq!(
-        q.next(Some("tok".into()), t + ms(120)).map(as_pair),
+        q.poll(answer("tok"), t + ms(120)).map(as_pair),
         Some((ws(1), Some("tok".to_owned())))
     );
     q.push(ws(2));
     assert!(q.token_request(t + ms(120)));
     assert!(
-        q.next(None, t + ms(400)).is_none(),
+        q.poll(Answer::NotYet, t + ms(400)).is_none(),
         "waits from its own request"
     );
     assert_eq!(
-        q.next(None, t + ms(120) + TOKEN_WAIT).map(as_pair),
+        q.poll(Answer::NotYet, t + ms(120) + TOKEN_WAIT)
+            .map(as_pair),
         Some((ws(2), None))
     );
     assert!(q.is_empty());
-    assert!(q.next(Some("late".into()), t + TOKEN_WAIT).is_none());
+    assert!(q.poll(answer("late"), t + TOKEN_WAIT).is_none());
     assert!(!q.token_request(t + TOKEN_WAIT), "nothing to ask for");
+}
+
+#[test]
+fn an_answer_breaking_the_token_rule_runs_the_launch_at_once_without_one() {
+    // eframe's answer is unchecked text: one that breaks the rule is no token, and the launch does not wait
+    // TOKEN_WAIT for another (as a reveal does; `open_window` never hands such a token on).
+    let t = Instant::now();
+    let mut q = LaunchQueue::default();
+    q.push(ws(1));
+    assert!(q.token_request(t));
+    assert_eq!(
+        q.poll(answer("bad token"), t + Duration::from_millis(5))
+            .map(as_pair),
+        Some((ws(1), None))
+    );
 }
 
 #[test]
@@ -143,9 +179,7 @@ fn second_launch_waits_for_the_first_token() {
         "one request in flight: the second waits"
     );
     assert_eq!(
-        w.launches
-            .next(Some("tok-1".into()), t + ms(60))
-            .map(as_pair),
+        w.launches.poll(answer("tok-1"), t + ms(60)).map(as_pair),
         Some((
             WindowTarget::NewWorkspace {
                 cwd_from: Some(TerminalId::from(4)),
@@ -155,12 +189,10 @@ fn second_launch_waits_for_the_first_token() {
             Some("tok-1".to_owned())
         ))
     );
-    assert!(w.launches.next(None, t + ms(60)).is_none());
+    assert!(w.launches.poll(Answer::NotYet, t + ms(60)).is_none());
     assert!(w.launches.token_request(t + ms(60)), "then the second asks");
     assert_eq!(
-        w.launches
-            .next(Some("tok-2".into()), t + ms(90))
-            .map(as_pair),
+        w.launches.poll(answer("tok-2"), t + ms(90)).map(as_pair),
         Some((
             WindowTarget::NewWorkspace {
                 cwd_from: None,

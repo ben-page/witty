@@ -115,6 +115,7 @@ mod tab_bar_tests;
 mod tab_id_tests;
 #[cfg(test)]
 mod test_support;
+mod token_wait;
 mod view;
 mod view_settings;
 mod windows;
@@ -191,8 +192,9 @@ pub struct WindowLaunch {
     /// What the new window shows.
     pub target: WindowTarget,
     /// The windowing system's activation token, handed to the new process so
-    /// the compositor gives its window focus; `None` if none arrived in time.
-    pub activation_token: Option<String>,
+    /// the compositor gives its window focus; `None` if none arrived in time
+    /// (or the answer broke the token rule).
+    pub activation_token: Option<jetty_platform::ActivationToken>,
 }
 
 /// Starts a new client process for a [`WindowLaunch`]; the UI spawns no

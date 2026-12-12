@@ -2,7 +2,6 @@
 
 use std::io;
 
-use jetty_platform::ActivationToken;
 use jetty_platform::launch::{self, LaunchTarget};
 use jetty_protocol::OverviewRequest;
 use jetty_ui::{WindowLaunch, WindowTarget};
@@ -33,17 +32,13 @@ fn launch_target(target: &WindowTarget) -> Option<LaunchTarget> {
 
 /// Opens a window on `launch`'s target as a new client process: this executable (or, once an upgrade replaced its
 /// file, the `jetty` beside it; [`launch::own_binary`]) with the target's arguments and the activation token, if
-/// it is a valid one. A detached thread waits for the child, so it never lingers as a zombie.
+/// one arrived. A detached thread waits for the child, so it never lingers as a zombie.
 pub(crate) fn open_window(launch: &WindowLaunch) -> io::Result<()> {
     let target = launch_target(&launch.target)
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no window opens on id 0"))?;
-    let token = launch
-        .activation_token
-        .as_deref()
-        .and_then(ActivationToken::new);
     let exe = launch::own_binary(launch::CLIENT_PROGRAM);
     launch::spawn_reaped(
-        launch::command(&exe, &target, token.as_ref()),
+        launch::command(&exe, &target, launch.activation_token.as_ref()),
         "jetty-window-wait",
     )
 }

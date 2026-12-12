@@ -26,7 +26,7 @@ use jetty_protocol::{
     valid_activation_token,
 };
 
-use super::windows::{TOKEN_POLL, TOKEN_WAIT};
+use super::token_wait::{Answer, TOKEN_POLL, TokenWait, TokenWaiter};
 use super::{ClientApp, WindowTarget};
 use crate::ConnState;
 
@@ -60,16 +60,15 @@ pub(super) enum TokenClaim {
     Reveal,
 }
 
-/// The activator's one token request, from the ask until its token is taken
-/// or its asker goes without. The activator answers with no id, so the claim
-/// says whose an answer is. A claim ends in bounded time: its asker takes the
-/// token, or goes without after [`TOKEN_WAIT`] and the claim ends then. An
-/// answer to that abandoned request reaches no one: one polled while no claim
-/// is held is dropped, and the next ask replaces the request, so the activator
-/// never returns its answer ([`Activator::request_token`]). No one asks while
-/// a claim is held, with one exception: a reveal that replaced a pending
-/// reveal asks again while `Asked(Reveal)` is held (the activator replaces the
-/// request; the token still goes to a reveal).
+/// The activator's one token request, from the ask until its token is taken or its asker goes
+/// without. The activator answers with no id, so the claim says whose an answer is. A claim ends in
+/// bounded time: its asker takes the token, or goes without after
+/// [`TOKEN_WAIT`](super::token_wait::TOKEN_WAIT) and the claim ends then. An answer to that
+/// abandoned request reaches no one: one polled while no claim is held is dropped, and the next ask
+/// replaces the request, so the activator never returns its answer ([`Activator::request_token`]).
+/// No one asks while a claim is held, with one exception: a reveal that replaced a pending reveal
+/// asks again while `Asked(Reveal)` is held (the activator replaces the request; the token still
+/// goes to a reveal).
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Claim {
     /// The token is asked for and has not arrived.
@@ -165,9 +164,9 @@ impl RaiseUi {
         }
     }
 
-    /// `who` went without its token ([`TOKEN_WAIT`] passed): its claim
-    /// ends, and the next asker may ask at once. A later answer to the
-    /// abandoned request reaches no one (see [`Claim`]).
+    /// `who` went without its token ([`TOKEN_WAIT`](super::token_wait::TOKEN_WAIT) passed): its
+    /// claim ends, and the next asker may ask at once. A later answer to the abandoned request
+    /// reaches no one (see [`Claim`]).
     pub(super) fn give_up(&mut self, who: TokenClaim) {
         if self.claim == Some(Claim::Asked(who)) {
             self.claim = None;
@@ -205,22 +204,41 @@ impl RaiseUi {
         self.reveal.start(target, can_wait)
     }
 
-    /// One frame of the reveal wait at `now`: takes a token that arrived for
-    /// the reveal ([`take_token`](Self::take_token), polled every frame, so a
-    /// late answer never serves a later request), then asks for a pending
-    /// reveal's token when no launch holds the request. Returns the `Reveal`
-    /// or `RaiseWorkspace` to send, with its token or without after
-    /// [`TOKEN_WAIT`].
-    fn reveal_step(&mut self, window: &dyn HasDisplayHandle, now: Instant) -> Option<ClientMsg> {
-        let token = self.take_token(TokenClaim::Reveal, window);
+    /// One frame of `waiter`'s wait on the activator for `who`, at `now`: takes a token that
+    /// arrived for `who` ([`take_token`](Self::take_token), polled every frame, so a late answer
+    /// never serves a later request); the item it serves goes, or goes without once
+    /// [`TOKEN_WAIT`](super::token_wait::TOKEN_WAIT) has passed since it asked (its claim is then
+    /// given up); then, if `who` [`may_ask`](Self::may_ask), the item whose turn it is asks.
+    /// Returns what goes. The launch queue and the reveal run this same step.
+    pub(super) fn token_step<W: TokenWaiter>(
+        &mut self,
+        who: TokenClaim,
+        waiter: &mut W,
+        window: &dyn HasDisplayHandle,
+        now: Instant,
+    ) -> Option<W::Out> {
+        let token = self.take_token(who, window);
         let had_token = token.is_some();
-        let msg = self.reveal.poll(token.map(|t| t.as_str().to_owned()), now);
-        if msg.is_some() && !had_token {
-            self.give_up(TokenClaim::Reveal);
+        let out = waiter.poll(Answer::from(token), now);
+        if out.is_some() && !had_token {
+            self.give_up(who);
         }
-        if self.may_ask(TokenClaim::Reveal) && self.reveal.token_request(now) {
-            self.ask(TokenClaim::Reveal, window);
+        if self.may_ask(who) && waiter.token_request(now) {
+            self.ask(who, window);
         }
+        out
+    }
+
+    /// One frame of the reveal wait at `now` ([`token_step`](Self::token_step)):
+    /// asks for a pending reveal's token when no launch holds the request.
+    /// Returns the `Reveal` or `RaiseWorkspace` to send, with its token or
+    /// without after [`TOKEN_WAIT`](super::token_wait::TOKEN_WAIT).
+    fn reveal_step(&mut self, window: &dyn HasDisplayHandle, now: Instant) -> Option<ClientMsg> {
+        // Lent out while the step runs (moving it allocates nothing): the step reads the claim, and only a
+        // launch's step reads the reveal ([`Self::may_ask`]).
+        let mut reveal = std::mem::take(&mut self.reveal);
+        let msg = self.token_step(TokenClaim::Reveal, &mut reveal, window, now);
+        self.reveal = reveal;
         msg
     }
 }
@@ -308,14 +326,14 @@ impl Bring {
     }
 }
 
-/// A `Reveal` or `RaiseWorkspace` waiting for its activation token: asked
-/// for at the click or key, sent with the token when it arrives or without
-/// one after [`TOKEN_WAIT`]. A window with no workspace closes only after
-/// its message is sent (`CloseWindow` follows the reveal).
+/// A `Reveal` or `RaiseWorkspace` waiting for its activation token ([`TokenWait`]): asked for at
+/// the click or key, sent with the token when it arrives or without one after
+/// [`TOKEN_WAIT`](super::token_wait::TOKEN_WAIT). One at a time: a new one replaces it. A window
+/// with no workspace closes only after its message is sent (`CloseWindow` follows the reveal).
 #[derive(Default)]
 pub(super) struct RevealWait {
-    /// What to bring, and when its token was asked for (`None`: not yet).
-    pending: Option<(Bring, Option<Instant>)>,
+    /// What to bring, waiting for its token.
+    pending: Option<TokenWait<Bring>>,
     /// The window closes once nothing is pending.
     close: bool,
 }
@@ -329,51 +347,21 @@ impl RevealWait {
         let mut now: Vec<ClientMsg> = self
             .pending
             .take()
-            .map(|(b, _)| b.msg(None))
+            .map(|w| w.into_item().msg(None))
             .into_iter()
             .collect();
         if can_wait {
-            self.pending = Some((target, None));
+            self.pending = Some(TokenWait::new(target));
         } else {
             now.push(target.msg(None));
         }
         now
     }
 
-    /// Whether to ask for a token now: a `Reveal` or `RaiseWorkspace` is
-    /// pending and has not asked yet (marked asked at `now`).
-    pub(super) fn token_request(&mut self, now: Instant) -> bool {
-        match &mut self.pending {
-            Some((_, at @ None)) => {
-                *at = Some(now);
-                true
-            }
-            _ => false,
-        }
-    }
-
-    /// The message to send: with `token` once it arrives (one breaking the
-    /// protocol's rule counts as none, sent at once), without one once
-    /// [`TOKEN_WAIT`] has passed since asking. A token with nothing pending
-    /// is dropped.
-    pub(super) fn poll(&mut self, token: Option<String>, now: Instant) -> Option<ClientMsg> {
-        let (target, asked) = self.pending?;
-        if let Some(t) = token {
-            self.pending = None;
-            return Some(target.msg(WireToken::try_new(t).ok()));
-        }
-        let at = asked?;
-        if now.saturating_duration_since(at) < TOKEN_WAIT {
-            return None;
-        }
-        self.pending = None;
-        Some(target.msg(None))
-    }
-
     /// Whether a `Reveal` or `RaiseWorkspace` is pending and has not asked
     /// for its token yet.
     pub(super) fn to_ask(&self) -> bool {
-        matches!(self.pending, Some((_, None)))
+        self.pending.as_ref().is_some_and(TokenWait::to_ask)
     }
 
     /// Whether a `Reveal` or `RaiseWorkspace` waits for its token.
@@ -397,6 +385,28 @@ impl RevealWait {
     /// `RaiseWorkspace` has gone.
     pub(super) fn take_close(&mut self) -> bool {
         self.pending.is_none() && std::mem::take(&mut self.close)
+    }
+}
+
+impl TokenWaiter for RevealWait {
+    type Out = ClientMsg;
+
+    /// The message to send: with the token once it arrives (an answer breaking the rule counts as
+    /// none, sent at once), without one once [`TOKEN_WAIT`](super::token_wait::TOKEN_WAIT) has
+    /// passed since asking. A token with nothing pending is dropped.
+    fn poll(&mut self, answer: Answer, now: Instant) -> Option<ClientMsg> {
+        if !self.pending.as_ref()?.due(&answer, now) {
+            return None;
+        }
+        let (target, token) = self.pending.take()?.go(answer);
+        // The platform's token rule and the protocol's are one rule (their caps are tied by a test below).
+        Some(target.msg(token.and_then(|t| WireToken::try_new(t.as_str()).ok())))
+    }
+
+    /// Whether to ask for a token now: a `Reveal` or `RaiseWorkspace` is
+    /// pending and has not asked yet (marked asked at `now`).
+    fn token_request(&mut self, now: Instant) -> bool {
+        self.pending.as_mut().is_some_and(|w| w.ask(now))
     }
 }
 
@@ -483,12 +493,11 @@ impl ClientApp {
         }
     }
 
-    /// From the end of `logic` and of `ui` (the frame of the click or key):
-    /// takes a token that arrived, asks for a pending reveal's token, sends
-    /// the `Reveal` or `RaiseWorkspace` (with its token, or without after
-    /// [`TOKEN_WAIT`]), and closes the window if it waited for that. Keeps
-    /// frames coming while a token is awaited: the session sees its answer
-    /// only when a frame pumps it.
+    /// From the end of `logic` and of `ui` (the frame of the click or key): takes a token that
+    /// arrived, asks for a pending reveal's token, sends the `Reveal` or `RaiseWorkspace` (with its
+    /// token, or without after [`TOKEN_WAIT`](super::token_wait::TOKEN_WAIT)), and closes the
+    /// window if it waited for that. Keeps frames coming while a token is awaited: the session sees
+    /// its answer only when a frame pumps it.
     pub(super) fn reveal_tokens(&mut self, frame: &eframe::Frame) {
         if let Some(m) = self.raise.reveal_step(frame, Instant::now()) {
             self.send(m);
@@ -535,6 +544,7 @@ mod tests {
 
     use jetty_platform::raw_window_handle::DisplayHandle;
 
+    use super::super::token_wait::TOKEN_WAIT;
     use super::super::windows::{LaunchQueue, flush_launches, launch_step};
     use super::super::{OpenWindow, WindowLaunch};
     use super::*;
@@ -548,6 +558,11 @@ mod tests {
 
     fn t(n: u64) -> Bring {
         Bring::Terminal(TerminalId::from(n))
+    }
+
+    /// An answer of `text` to a token request, as eframe's arrives.
+    fn answer(text: &str) -> Answer {
+        Answer::from_text(Some(text))
     }
 
     fn reveal(target: Bring, activation_token: Option<&str>) -> ClientMsg {
@@ -582,28 +597,38 @@ mod tests {
         // With activation: nothing goes until the token arrives.
         assert_eq!(w.start(t(3), true), NONE);
         assert!(w.waiting());
-        assert_eq!(w.poll(None, t0 + TOKEN_WAIT), None, "has not asked yet");
+        assert_eq!(
+            w.poll(Answer::NotYet, t0 + TOKEN_WAIT),
+            None,
+            "has not asked yet"
+        );
         assert!(w.token_request(t0), "asks once");
         assert!(!w.token_request(t0 + ms(10)), "one request per reveal");
-        assert_eq!(w.poll(None, t0 + ms(100)), None, "still waiting");
+        assert_eq!(w.poll(Answer::NotYet, t0 + ms(100)), None, "still waiting");
         assert_eq!(
-            w.poll(Some("tok".into()), t0 + ms(120)),
+            w.poll(answer("tok"), t0 + ms(120)),
             Some(reveal(t(3), Some("tok")))
         );
         assert!(!w.waiting());
-        assert_eq!(w.poll(Some("late".into()), t0 + ms(130)), None, "dropped");
+        assert_eq!(w.poll(answer("late"), t0 + ms(130)), None, "dropped");
 
         // No token in time: sent without one after TOKEN_WAIT.
         assert_eq!(w.start(t(4), true), NONE);
         assert!(w.token_request(t0));
-        assert_eq!(w.poll(None, t0 + TOKEN_WAIT.saturating_sub(ms(1))), None);
-        assert_eq!(w.poll(None, t0 + TOKEN_WAIT), Some(reveal(t(4), None)));
+        assert_eq!(
+            w.poll(Answer::NotYet, t0 + TOKEN_WAIT.saturating_sub(ms(1))),
+            None
+        );
+        assert_eq!(
+            w.poll(Answer::NotYet, t0 + TOKEN_WAIT),
+            Some(reveal(t(4), None))
+        );
 
         // A token breaking the rule is no token, sent at once.
         assert_eq!(w.start(t(5), true), NONE);
         assert!(w.token_request(t0));
         assert_eq!(
-            w.poll(Some("bad token".into()), t0 + ms(5)),
+            w.poll(answer("bad token"), t0 + ms(5)),
             Some(reveal(t(5), None))
         );
 
@@ -613,7 +638,7 @@ mod tests {
         assert_eq!(w.start(t(7), true), vec![reveal(t(6), None)]);
         assert!(w.token_request(t0), "the new reveal asks again");
         assert_eq!(
-            w.poll(Some("tok-7".into()), t0 + ms(5)),
+            w.poll(answer("tok-7"), t0 + ms(5)),
             Some(reveal(t(7), Some("tok-7")))
         );
 
@@ -631,7 +656,7 @@ mod tests {
         assert_eq!(w.start(ws, true), NONE);
         assert!(w.token_request(t0));
         assert_eq!(
-            w.poll(Some("tok".into()), t0),
+            w.poll(answer("tok"), t0),
             Some(ClientMsg::RaiseWorkspace {
                 workspace: WorkspaceId::from(4),
                 activation_token: Some(
@@ -660,10 +685,7 @@ mod tests {
         assert!(!w.take_close());
         assert!(w.token_request(t0));
         assert!(!w.take_close(), "the token has not arrived");
-        assert_eq!(
-            w.poll(Some("tok".into()), t0),
-            Some(reveal(t(3), Some("tok")))
-        );
+        assert_eq!(w.poll(answer("tok"), t0), Some(reveal(t(3), Some("tok"))));
         assert!(w.take_close(), "closes once the Reveal is sent");
         assert!(!w.take_close(), "once");
 
@@ -671,7 +693,10 @@ mod tests {
         assert_eq!(w.start(t(4), true), NONE);
         assert!(!w.close_window());
         assert!(w.token_request(t0));
-        assert_eq!(w.poll(None, t0 + TOKEN_WAIT), Some(reveal(t(4), None)));
+        assert_eq!(
+            w.poll(Answer::NotYet, t0 + TOKEN_WAIT),
+            Some(reveal(t(4), None))
+        );
         assert!(w.take_close());
 
         // No session: the Reveal has gone, so it closes at once.
@@ -935,7 +960,7 @@ mod tests {
         app.queue_launch(target.clone());
         let launched = app.windows.next_launch_for_test(Some("tok".into()));
         assert_eq!(
-            launched.map(|l| (l.target, l.activation_token)),
+            launched.map(|l| (l.target, l.activation_token.map(|t| t.as_str().to_owned()))),
             Some((target, Some("tok".into())))
         );
     }
@@ -1151,7 +1176,7 @@ mod tests {
         /// One frame of launches: the launch that runs, as `(target, token)`.
         fn launch(&mut self, now: Instant) -> Option<(WindowTarget, Option<String>)> {
             launch_step(&mut self.launches, &mut self.raise, &self.window, now)
-                .map(|l| (l.target, l.activation_token))
+                .map(|l| (l.target, l.activation_token.map(|t| t.as_str().to_owned())))
         }
 
         /// One frame of the reveal wait: the message it sends.
@@ -1329,7 +1354,7 @@ mod tests {
         let open: OpenWindow = Arc::new(move |l: WindowLaunch| {
             seen.lock()
                 .expect("lock")
-                .push((l.target, l.activation_token));
+                .push((l.target, l.activation_token.map(|t| t.as_str().to_owned())));
             Ok(())
         });
         flush_launches(&open, &mut w.launches);
