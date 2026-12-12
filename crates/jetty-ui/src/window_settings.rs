@@ -1,13 +1,15 @@
 //! The window's settings: the config file's values as last read, this
-//! window's overrides of them (its zoom, a tab style or position not yet
-//! written, a panel's width during a drag, the settings dialog's preview),
+//! window's overrides of them (its zoom, a panel's width during a drag, the
+//! settings dialog's preview),
 //! the port to the file, the dialog's pending Save and the file's errors.
 //!
 //! Readers ask it for the value in effect ([`WindowSettings::get`],
 //! [`WindowSettings::font_px`], [`WindowSettings::tab_style`],
-//! [`WindowSettings::tab_position`]); nothing else keeps a copy. A read of
-//! the file goes in through [`WindowSettings::reload`], which keeps a value
-//! whose write is pending. A change of the values in effect returns a
+//! [`WindowSettings::tab_position`]); nothing else keeps a copy. A menu's
+//! tab choice is set in the file's values, as the panel's open state is,
+//! until the file has it: the dialog, a preview and Cancel all see it. A
+//! read of the file goes in through [`WindowSettings::reload`], which keeps
+//! a value whose write is pending. A change of the values in effect returns a
 //! [`Shown`]; what it sets off in the window (the renderer, the bindings,
 //! the chrome) is `app/settings_view.rs`'s. Menu and drag choices are saved
 //! by catalogue key.
@@ -132,8 +134,8 @@ impl PendingSave {
 pub(crate) struct WindowSettings {
     /// The config file's values as last read, as the window keeps them: a
     /// value whose write is pending keeps the window's, and the window's
-    /// own choices it saves (whether panels open for agents, a panel's
-    /// width) are set here before the file has them. After a settings
+    /// own choices it saves (a menu's tab style and position, whether panels
+    /// open for agents, a panel's width) are set here before the file has them. After a settings
     /// dialog closed with its preview kept (its Save pending or answered),
     /// that preview.
     file: Settings,
@@ -142,11 +144,6 @@ pub(crate) struct WindowSettings {
     preview: Option<Settings>,
     /// This window's font size: the file's, or its own zoom.
     font_px: f32,
-    /// This window's tab style: the shown settings', or a menu choice the
-    /// file has not had back yet.
-    tab_style: TabStyle,
-    /// This window's tab position, as `tab_style`.
-    tab_position: TabPosition,
     /// The settings file's thread, as the window reaches it: saves, reads
     /// and the watch that reloads it live; `None` once the port's thread
     /// ended and the window let it go ([`Self::drop_port`]).
@@ -163,8 +160,6 @@ impl WindowSettings {
     pub(crate) fn new(file: Settings, port: Box<dyn SettingsPort>) -> Self {
         Self {
             font_px: file.font.size_px,
-            tab_style: file.tabs.style,
-            tab_position: file.tabs.position,
             file,
             preview: None,
             port: Some(port),
@@ -201,12 +196,12 @@ impl WindowSettings {
 
     /// The window's tab style.
     pub(crate) fn tab_style(&self) -> TabStyle {
-        self.tab_style
+        self.get().tabs.style
     }
 
     /// The window's tab position.
     pub(crate) fn tab_position(&self) -> TabPosition {
-        self.tab_position
+        self.get().tabs.position
     }
 
     /// The last load's errors.
@@ -307,23 +302,20 @@ impl WindowSettings {
         self.save_key(FONT_SIZE, &s);
     }
 
-    /// A menu's tab style: shown at once and queued for the file.
+    /// A menu's tab style: set in the file's values at once, as the panel's
+    /// open state is, and queued for the file.
     pub(crate) fn choose_tab_style(&mut self, style: TabStyle) {
-        if style != self.tab_style {
-            self.tab_style = style;
-            let mut s = self.get().clone();
-            s.tabs.style = style;
-            self.save_key(TAB_STYLE, &s);
+        if style != self.tab_style() {
+            self.shown_mut().tabs.style = style;
+            self.save_key(TAB_STYLE, self.get());
         }
     }
 
     /// A menu's tab position: shown at once and queued for the file.
     pub(crate) fn choose_tab_position(&mut self, position: TabPosition) {
-        if position != self.tab_position {
-            self.tab_position = position;
-            let mut s = self.get().clone();
-            s.tabs.position = position;
-            self.save_key(TAB_POSITION, &s);
+        if position != self.tab_position() {
+            self.shown_mut().tabs.position = position;
+            self.save_key(TAB_POSITION, self.get());
         }
     }
 
@@ -354,21 +346,17 @@ impl WindowSettings {
         }
     }
 
-    /// Follows the values in effect after they changed from `before`: the
-    /// tab style and position are theirs, and a window that is not zoomed
-    /// takes their font size. Returns whether the font size changed.
+    /// Follows the values in effect after they changed from `before`: a
+    /// window that is not zoomed takes their font size. Returns whether the
+    /// font size changed.
     fn follow(&mut self, before: &Settings) -> bool {
-        let now = self.get();
-        let (style, position) = (now.tabs.style, now.tabs.position);
-        let next = next_font_px(self.font_px, before.font.size_px, now.font.size_px);
-        self.tab_style = style;
-        self.tab_position = position;
+        let next = next_font_px(self.font_px, before.font.size_px, self.get().font.size_px);
         self.set_font_px(next)
     }
 
     /// One good read of the file. A value whose write is pending keeps the
-    /// window's, as does the panel's width while its edge is `dragging`;
-    /// the tab style and position the window shows stay too. The result is
+    /// window's (a menu's tab choice included), as does the panel's width
+    /// while its edge is `dragging`. The result is
     /// the file's values from now on. With the settings dialog open,
     /// `preview` gets them (the draft's new base) and gives the preview to
     /// show over them; with none (it returns `None`), they are shown. The
@@ -382,10 +370,6 @@ impl WindowSettings {
         let port = self.port.as_deref();
         let pending =
             |key: &str| (dragging && key == PANEL_WIDTH) || port.is_some_and(|p| p.is_pending(key));
-        // A held tab setting keeps the window's own value, which a menu
-        // choice set before the file had it.
-        let style = pending(TAB_STYLE).then_some(self.tab_style);
-        let position = pending(TAB_POSITION).then_some(self.tab_position);
         let held = hold_pending(new, &self.file, pending);
         let file_before = std::mem::replace(&mut self.file, held);
         let shown = if let Some(p) = preview(&self.file) {
@@ -395,12 +379,6 @@ impl WindowSettings {
             let before = self.preview.take().unwrap_or(file_before);
             self.shown(before, None)
         };
-        if let Some(style) = style {
-            self.tab_style = style;
-        }
-        if let Some(position) = position {
-            self.tab_position = position;
-        }
         self.errors.clear();
         shown
     }

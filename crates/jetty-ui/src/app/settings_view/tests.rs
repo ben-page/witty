@@ -212,6 +212,69 @@ fn a_reload_while_open_keeps_previewing_the_draft() {
     assert_eq!(app.settings.tab_style(), TabStyle::Scroll);
 }
 
+#[test]
+fn a_dialog_opened_while_a_tab_choice_is_pending_shows_that_choice() {
+    let mut app = ClientApp::for_test();
+    app.test_port().hold_saves();
+    app.set_tab_style(TabStyle::Scroll);
+    open(&mut app);
+    let tabs = entry("tabs.style").expect("entry");
+    assert_eq!(
+        the_dialog(&mut app).draft.value(tabs),
+        SettingValue::Str("scroll".into())
+    );
+    // An edit of another entry previews, and the tab bar stays.
+    set(
+        &mut app,
+        "colors.scheme",
+        SettingValue::Str("gruvbox-dark".into()),
+    );
+    app.preview_settings();
+    assert_eq!(app.settings.tab_style(), TabStyle::Scroll);
+    // A reload of the older file keeps the draft's base.
+    app.on_settings_loaded(Settings::default());
+    assert_eq!(
+        the_dialog(&mut app).draft.base().tabs.style,
+        TabStyle::Scroll
+    );
+    assert_eq!(app.settings.tab_style(), TabStyle::Scroll);
+    // Cancel leaves the choice.
+    app.restore_settings();
+    assert_eq!(app.settings.tab_style(), TabStyle::Scroll);
+}
+
+#[test]
+fn a_save_with_no_tab_edit_sends_no_tab_style_edit() {
+    let mut app = ClientApp::for_test();
+    app.test_port().hold_saves();
+    app.set_tab_style(TabStyle::Scroll);
+    let _ = app.test_port().take_saved();
+    open(&mut app);
+    set(
+        &mut app,
+        "colors.scheme",
+        SettingValue::Str("gruvbox-dark".into()),
+    );
+    app.preview_settings();
+    app.save_settings();
+    let sent: Vec<_> = app.test_port().take_batches().concat();
+    assert!(!sent.is_empty(), "the colour edit is sent");
+    assert!(
+        sent.iter().all(|e| e.key != "tabs.style"),
+        "no tab style edit: {sent:?}"
+    );
+}
+
+#[test]
+fn a_written_tab_choice_is_not_kept_over_an_older_file() {
+    let mut app = ClientApp::for_test();
+    app.test_port().hold_saves();
+    app.set_tab_style(TabStyle::Scroll);
+    app.test_port().write_saves();
+    app.on_settings_loaded(Settings::default());
+    assert_eq!(app.settings.tab_style(), TabStyle::Wrap);
+}
+
 // Drawing the dialog.
 
 use egui::{Event, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, Rect, Shape};
