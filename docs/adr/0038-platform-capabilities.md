@@ -1,6 +1,6 @@
 # 0038. Platform capabilities are cfg-selected modules, and the gate checks Windows and macOS builds
 
-- Status: Proposed
+- Status: Accepted (2026-12-11)
 - Date: 2026-12-11
 - Deciders: owner, Claude session
 - Related: ADR-0021
@@ -21,7 +21,9 @@ functions. The capabilities now live in `src/unix/`, one file each, and the root
   ports), so a trait here would have no second implementation to check it against. For IPC and private files a trait
   would also let a caller supply an implementation that skips the peer check or the file mode.
 - **A capability chosen at run time, or that a caller fakes, is a trait**: `WindowSession` and `Activator`
-  (`window.rs`, feature `window-session`). Which session a window gets depends on its display.
+  (`window.rs`, feature `window-session`). Which session a window gets depends on its display. Only Wayland has one
+  today; an X11 window gets none and its raises only ask for attention. An X11 `WindowSession` with an `Activator`
+  is required before the first public release (owner decision, 2026-12-11; #448).
 - **PTY plumbing is a feature module** (`src/unix/pty.rs`, feature `pty`, which only `jetty-pty` enables). It is Unix
   by nature; the gate's `cargo tree` check keeps `portable-pty` out of the client and the tray.
 - **Desktop modules** name the desktop's interfaces and may use `std::os::unix` for what they speak: `open.rs`
