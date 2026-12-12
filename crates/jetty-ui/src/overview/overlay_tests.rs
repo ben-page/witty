@@ -13,9 +13,7 @@ use jetty_protocol::{
 use jetty_render::GridView;
 
 use super::dialogs::OverviewDialog;
-use super::overlay::{
-    Effect, Focus, OverviewState, SEEN_DWELL, ToolbarItem, UpdateRoute, route_update,
-};
+use super::overlay::{Effect, Focus, OverviewState, SEEN_DWELL, ToolbarItem};
 use super::preview::PreviewGrid;
 use super::tests::{tab, term, view, ws};
 use super::{GroupBy, ListOptions, Row, StateFilter, quit_all_text, visible_rows};
@@ -398,10 +396,8 @@ fn an_own_background_tab_preview_reads_the_window_copy_its_stream_feeds() {
     let mut s = open();
     s.select(row_of(&s, 2));
     assert_eq!(sent(&mut s), vec![ClientMsg::Preview { term: Some(t(2)) }]);
-    assert_eq!(
-        route_update(t(2), true, true, s.streamed(), &[]),
-        UpdateRoute::Window
-    );
+    // An own terminal is no stream the window routes to the preview.
+    assert_eq!(s.streamed(), None);
     let mut copy = crate::term_view::TermView::default();
     copy.apply(&update(2, 1));
     let screen = s.screen(Some(&copy)).expect("the window's copy");
@@ -975,13 +971,10 @@ fn outcomes_task_15_carries_out_reach_named_effects() {
 #[test]
 fn late_updates_of_a_stopped_preview_are_dropped_and_the_live_screen_wins() {
     let mut s = open();
-    let route = |s: &OverviewState, term: u64, stopped: &[TerminalId]| {
-        route_update(t(term), false, true, s.streamed(), stopped)
-    };
     // A (terminal 3) is previewed: its updates go to the preview.
     s.select(row_of(&s, 3));
     s.take_effects();
-    assert_eq!(route(&s, 3, &[]), UpdateRoute::Preview);
+    assert_eq!(s.streamed(), Some(t(3)));
     let mut first = update(3, 1);
     first.modes.app_cursor = true;
     s.apply_preview(&first);
@@ -991,29 +984,13 @@ fn late_updates_of_a_stopped_preview_are_dropped_and_the_live_screen_wins() {
     s.select(row_of(&s, 4));
     let effects = s.take_effects();
     assert_eq!(effects[0], Effect::StreamStopped(t(3)));
-    let stopped = [t(3)];
-    assert_eq!(route(&s, 3, &stopped), UpdateRoute::Drop);
-    assert_eq!(route(&s, 4, &stopped), UpdateRoute::Preview);
-    // A terminal whose workspace view has not arrived yet is the window's.
-    assert_eq!(route(&s, 9, &stopped), UpdateRoute::Window);
-    // In the workspace: always the window's.
-    assert_eq!(
-        route_update(t(3), true, true, Some(t(3)), &stopped),
-        UpdateRoute::Window
-    );
-    // A window with no workspace has no copy to protect: it keeps the
-    // update (maybe the first full one of a terminal joining the workspace
-    // it chose).
-    assert_eq!(
-        route_update(t(3), false, false, s.streamed(), &stopped),
-        UpdateRoute::Window
-    );
+    assert_eq!(s.streamed(), Some(t(4)));
 
     // Back to A: streamed again, so its updates are the preview's even if
     // still listed as stopped, and its screen (with its modes) is the live
     // one, not a stale copy the window may hold.
     s.select(row_of(&s, 3));
-    assert_eq!(route(&s, 3, &stopped), UpdateRoute::Preview);
+    assert_eq!(s.streamed(), Some(t(3)));
     s.apply_preview(&first);
     // The window passes its copy only for its own terminals, so A's screen
     // and modes are the preview's.

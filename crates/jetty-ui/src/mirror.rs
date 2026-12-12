@@ -98,7 +98,7 @@ pub(crate) struct Mirror {
     /// change counts as scrolling).
     scroll_fades: HashMap<TerminalId, (Fade, u32)>,
     /// Terminals the Overview stopped previewing since the last workspace
-    /// view: their late updates are dropped (see `overlay::route_update`).
+    /// view: their late updates are dropped (see [`Mirror::update_route`]).
     stopped_previews: Vec<TerminalId>,
 }
 
@@ -445,6 +445,7 @@ impl Mirror {
 
     /// Terminals the Overview stopped previewing since the last workspace
     /// view.
+    #[cfg(test)]
     pub(crate) fn stopped_previews(&self) -> &[TerminalId] {
         &self.stopped_previews
     }
@@ -455,6 +456,66 @@ impl Mirror {
         if !self.stopped_previews.contains(&term) {
             self.stopped_previews.push(term);
         }
+    }
+
+    /// Where a screen update for `term` goes: the preview's screen for the
+    /// `streamed` terminal outside this workspace (not `terms`: a workspace
+    /// change prunes it there, and the server then sends only damage),
+    /// nowhere for a stopped preview's late updates.
+    pub(crate) fn update_route(
+        &self,
+        term: TerminalId,
+        streamed: Option<TerminalId>,
+    ) -> UpdateRoute {
+        route(
+            term,
+            self.in_workspace(term),
+            self.has_workspace(),
+            streamed,
+            &self.stopped_previews,
+        )
+    }
+}
+
+/// Where a screen update goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum UpdateRoute {
+    /// The window's own copy (`ClientApp::terms`).
+    Window,
+    /// The Overview's preview screen.
+    Preview,
+    /// Nowhere (still acknowledged): a preview the window stopped, whose
+    /// updates were in flight.
+    Drop,
+}
+
+/// Where an update for `term` goes: the window's copy when the terminal is
+/// in its workspace, the preview when it is the streamed one, nowhere when
+/// its stream was stopped (`stopped`, until the next workspace view) and
+/// the window `has_workspace` (whose copies a stale update must not
+/// replace), else the window's copy (a terminal whose workspace view has
+/// not arrived yet).
+///
+/// A window with no workspace keeps such an update: it has no copy to
+/// protect, and the update may be the first full one of a terminal joining
+/// the workspace it just chose. Where an update is dropped and later needed
+/// after all, the full update the server sends for the new pane's `Resize`
+/// heals the screen.
+fn route(
+    term: TerminalId,
+    in_workspace: bool,
+    has_workspace: bool,
+    streamed: Option<TerminalId>,
+    stopped: &[TerminalId],
+) -> UpdateRoute {
+    if in_workspace {
+        UpdateRoute::Window
+    } else if streamed == Some(term) {
+        UpdateRoute::Preview
+    } else if has_workspace && stopped.contains(&term) {
+        UpdateRoute::Drop
+    } else {
+        UpdateRoute::Window
     }
 }
 
@@ -769,5 +830,68 @@ mod tests {
         // The old ratio does not come back with the same split.
         m.set_workspace(split(SplitDir::Right, term(1), term(2)), &palette());
         assert!((ratio(&m) - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_route_table_of_a_screen_update() {
+        /// Term, in workspace, has workspace, streamed, stopped, the route.
+        type Row<'a> = (
+            TerminalId,
+            bool,
+            bool,
+            Option<TerminalId>,
+            &'a [TerminalId],
+            UpdateRoute,
+        );
+        use UpdateRoute::{Drop, Preview, Window};
+        let (a, b, other) = (term(3), term(4), term(9));
+        let stopped = [a];
+        // (term, in_workspace, has_workspace, streamed, stopped, route)
+        let table: [Row; 9] = [
+            // The streamed terminal's updates are the preview's.
+            (a, false, true, Some(a), &[], Preview),
+            // Another terminal's in-flight update after the stream moved on
+            // is dropped (no copy is made); the new stream is the preview's.
+            (a, false, true, Some(b), &stopped, Drop),
+            (b, false, true, Some(b), &stopped, Preview),
+            // A terminal whose workspace view has not arrived yet is the
+            // window's.
+            (other, false, true, Some(b), &stopped, Window),
+            // In the workspace: always the window's.
+            (a, true, true, Some(a), &stopped, Window),
+            // A window with no workspace has no copy to protect: it keeps
+            // the update (maybe the first full one of a terminal joining the
+            // workspace it chose).
+            (a, false, false, Some(b), &stopped, Window),
+            // Back to the stopped one: streamed again, so the preview's even
+            // if still listed as stopped.
+            (a, false, true, Some(a), &stopped, Preview),
+            // Nothing streamed, nothing stopped: the window's.
+            (a, false, true, None, &[], Window),
+            // An own terminal's stream feeds the window's copy (the overlay
+            // reports no stream for it).
+            (a, true, true, None, &[], Window),
+        ];
+        for (i, (t, inw, has, streamed, stopped, want)) in table.into_iter().enumerate() {
+            assert_eq!(route(t, inw, has, streamed, stopped), want, "row {i}");
+        }
+    }
+
+    #[test]
+    fn the_route_reads_the_mirror_s_workspace_and_stopped_previews() {
+        let mut m = Mirror::default();
+        // No workspace view yet: nothing is dropped.
+        m.stop_preview(term(3));
+        assert_eq!(m.update_route(term(3), None), UpdateRoute::Window);
+        m.set_workspace(split(SplitDir::Right, term(1), term(2)), &palette());
+        // The view clears the stopped list: a terminal outside is the
+        // streamed one's, else the window's.
+        assert_eq!(m.update_route(term(3), Some(term(3))), UpdateRoute::Preview);
+        assert_eq!(m.update_route(term(3), None), UpdateRoute::Window);
+        m.stop_preview(term(3));
+        assert_eq!(m.update_route(term(3), None), UpdateRoute::Drop);
+        assert_eq!(m.update_route(term(3), Some(term(3))), UpdateRoute::Preview);
+        // In the workspace: always the window's.
+        assert_eq!(m.update_route(term(1), Some(term(1))), UpdateRoute::Window);
     }
 }

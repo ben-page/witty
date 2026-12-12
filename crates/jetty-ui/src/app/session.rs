@@ -22,7 +22,8 @@ use super::{ClientApp, DEFAULT_HZ, Link};
 use crate::conn::{ConnState, Connect, ConnectRequest, Connection, Incoming, STOP_GRACE, UiError};
 use crate::consent::OpenDialog;
 use crate::latency::FrameStamps;
-use crate::overview::overlay::{OverviewState, UpdateRoute};
+use crate::mirror::UpdateRoute;
+use crate::overview::overlay::OverviewState;
 use crate::selection::{CopyTarget, SelectionState};
 
 impl ClientApp {
@@ -191,7 +192,8 @@ impl ClientApp {
         match msg {
             ServerMsg::Workspace(ws) => self.set_workspace(ws),
             ServerMsg::TermUpdate(u) => {
-                match self.update_route(u.term) {
+                let streamed = self.overview.as_ref().and_then(OverviewState::streamed);
+                match self.mirror.update_route(u.term, streamed) {
                     UpdateRoute::Window => {}
                     UpdateRoute::Preview => {
                         self.apply_preview(&u);

@@ -20,7 +20,7 @@ use crate::command::Command;
 use crate::mirror::Mirror;
 use crate::overview::dialogs::OverviewDialog;
 use crate::overview::frame::{self, Look, OverlayRects};
-use crate::overview::overlay::{Effect, OverviewState, UpdateRoute, route_update};
+use crate::overview::overlay::{Effect, OverviewState};
 use crate::overview::preview::{PREVIEW_PAD, preview_key};
 use crate::panes::grid_rect;
 use crate::paste_check::PasteKind;
@@ -73,10 +73,11 @@ impl ClientApp {
         self.end_preview_hold();
         self.overview_list = ov.list_options();
         // Its updates still in flight are dropped, not kept as a stray copy
-        // (only while the window has a workspace: see `route_update`). A
-        // dropped update the window later needs, such as the first full one
-        // of a terminal that joins its workspace, is healed by the full
-        // update the server sends for the `Resize` of the new pane.
+        // (only while the window has a workspace: see
+        // `Mirror::update_route`). A dropped update the window later needs,
+        // such as the first full one of a terminal that joins its workspace,
+        // is healed by the full update the server sends for the `Resize` of
+        // the new pane.
         if let Some(t) = ov.streamed() {
             self.mirror.stop_preview(t);
         }
@@ -136,21 +137,6 @@ impl ClientApp {
     /// terminal).
     pub(super) fn in_workspace(&self, term: TerminalId) -> bool {
         self.mirror.in_workspace(term)
-    }
-
-    /// Where a screen update for `term` goes (see [`route_update`]): the
-    /// preview's screen for the streamed terminal outside this workspace
-    /// (not `terms`: a workspace change prunes it there, and the server then
-    /// sends only damage), nowhere for a stopped preview's late updates.
-    pub(super) fn update_route(&self, term: TerminalId) -> UpdateRoute {
-        let streamed = self.overview.as_ref().and_then(OverviewState::streamed);
-        route_update(
-            term,
-            self.mirror.in_workspace(term),
-            self.mirror.has_workspace(),
-            streamed,
-            self.mirror.stopped_previews(),
-        )
     }
 
     /// Applies an update routed to the preview.

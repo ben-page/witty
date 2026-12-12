@@ -146,50 +146,8 @@ pub(crate) enum Effect {
     /// Close this window, which has no workspace.
     CloseWindow,
     /// The server stops streaming this terminal: updates for it still in
-    /// flight are dropped (see [`route_update`]).
+    /// flight are dropped (see `Mirror::update_route`).
     StreamStopped(TerminalId),
-}
-
-/// Where a screen update goes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum UpdateRoute {
-    /// The window's own copy (`ClientApp::terms`).
-    Window,
-    /// The Overview's preview screen.
-    Preview,
-    /// Nowhere (still acknowledged): a preview the window stopped, whose
-    /// updates were in flight.
-    Drop,
-}
-
-/// Where an update for `term` goes: the window's copy when the terminal is
-/// in its workspace, the preview when it is the streamed one, nowhere when
-/// its stream was stopped (`stopped`, until the next workspace view) and
-/// the window `has_workspace` (whose copies a stale update must not
-/// replace), else the window's copy (a terminal whose workspace view has
-/// not arrived yet).
-///
-/// A window with no workspace keeps such an update: it has no copy to
-/// protect, and the update may be the first full one of a terminal joining
-/// the workspace it just chose. Where an update is dropped and later needed
-/// after all, the full update the server sends for the new pane's `Resize`
-/// heals the screen.
-pub(crate) fn route_update(
-    term: TerminalId,
-    in_workspace: bool,
-    has_workspace: bool,
-    streamed: Option<TerminalId>,
-    stopped: &[TerminalId],
-) -> UpdateRoute {
-    if in_workspace {
-        UpdateRoute::Window
-    } else if streamed == Some(term) {
-        UpdateRoute::Preview
-    } else if has_workspace && stopped.contains(&term) {
-        UpdateRoute::Drop
-    } else {
-        UpdateRoute::Window
-    }
 }
 
 /// The status view's heading for `status`: its own, or `None` for Quiet.
