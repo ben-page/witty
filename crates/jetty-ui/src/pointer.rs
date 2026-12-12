@@ -14,6 +14,7 @@
 
 use jetty_protocol::{Pos, TabId, TerminalId};
 
+use crate::cell::Cell;
 use crate::input_router::{ClickCounter, WheelAccum};
 use crate::mirror::Mirror;
 use crate::panes::Separator;
@@ -58,7 +59,7 @@ pub(crate) struct ReportedPress {
     pub(crate) button: u8,
     /// The cell last reported for this press: its release goes here when
     /// the pointer's own cell is not known (the pane left the view).
-    pub(crate) cell: (u16, u16),
+    pub(crate) cell: Cell,
 }
 
 /// Drags that ended, for the window to finish: a separator that moved sends
@@ -95,7 +96,7 @@ pub(crate) struct PointerState {
     /// 2 right): one per button, each released once.
     reported: [Option<ReportedPress>; 3],
     /// The cell last reported for motion, whichever terminal it went to.
-    last_report_cell: Option<(u16, u16)>,
+    last_report_cell: Option<Cell>,
     clicks: ClickCounter,
     wheel: WheelAccum,
 }
@@ -275,13 +276,13 @@ impl PointerState {
     }
 
     /// The cell last reported for motion.
-    pub(crate) fn last_report_cell(&self) -> Option<(u16, u16)> {
+    pub(crate) fn last_report_cell(&self) -> Option<Cell> {
         self.last_report_cell
     }
 
     /// Motion at `cell` was reported to `term`: each press held there ends
     /// there.
-    pub(crate) fn motion_reported(&mut self, term: TerminalId, cell: (u16, u16)) {
+    pub(crate) fn motion_reported(&mut self, term: TerminalId, cell: Cell) {
         self.last_report_cell = Some(cell);
         for r in self.reported.iter_mut().flatten() {
             if r.term == term {
@@ -356,7 +357,7 @@ mod tests {
         p.hold(ReportedPress {
             term: t(2),
             button: 0,
-            cell: (1, 2),
+            cell: Cell { row: 2, col: 1 },
         });
         p
     }
@@ -388,7 +389,7 @@ mod tests {
     #[test]
     fn a_new_state_holds_nothing() {
         let mut p = all_on();
-        p.motion_reported(t(2), (5, 6));
+        p.motion_reported(t(2), Cell { row: 6, col: 5 });
         p = PointerState::default();
         assert!(!p.dragging() && !p.holds_press());
         assert_eq!(p.last_report_cell(), None);
@@ -400,17 +401,18 @@ mod tests {
         p.hold(ReportedPress {
             term: t(1),
             button: 0,
-            cell: (0, 0),
+            cell: Cell { row: 0, col: 0 },
         });
         p.hold(ReportedPress {
             term: t(2),
             button: 2,
-            cell: (1, 1),
+            cell: Cell { row: 1, col: 1 },
         });
-        p.motion_reported(t(2), (4, 4));
-        assert_eq!(p.reported(0).map(|r| r.cell), Some((0, 0)));
-        assert_eq!(p.reported(2).map(|r| r.cell), Some((4, 4)));
-        assert_eq!(p.last_report_cell(), Some((4, 4)));
+        let moved = Cell { row: 4, col: 4 };
+        p.motion_reported(t(2), moved);
+        assert_eq!(p.reported(0).map(|r| r.cell), Some(Cell { row: 0, col: 0 }));
+        assert_eq!(p.reported(2).map(|r| r.cell), Some(moved));
+        assert_eq!(p.last_report_cell(), Some(moved));
         assert_eq!(p.lowest_held().map(|r| r.term), Some(t(1)));
         assert_eq!(p.let_go(0).map(|r| r.term), Some(t(1)));
         assert_eq!(p.let_go(0), None, "released once");

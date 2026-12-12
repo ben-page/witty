@@ -19,6 +19,8 @@ use jetty_preview::{FileFacts, FileKind};
 use jetty_protocol::{LinkTargetView, LinkView, Pos, TermUpdate, TerminalId};
 use jetty_render::{LinkLook, SelRange};
 
+use crate::cell::Cell;
+
 /// The link under the pointer.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Hover {
@@ -40,12 +42,12 @@ pub(crate) struct Hover {
 }
 
 impl Hover {
-    /// Whether viewport cell `cell` (`(col, row)`) of a grid `cols` wide is one of its cells.
+    /// Whether viewport cell `cell` of a grid `cols` wide is one of its cells.
     #[must_use]
-    pub fn covers(&self, cell: (u16, u16), cols: u16) -> bool {
+    pub fn covers(&self, cell: Cell, cols: u16) -> bool {
         self.cells.iter().any(|r| {
-            r.cols_on_row(cell.1, cols)
-                .is_some_and(|(a, b)| cell.0 >= a && cell.0 < b)
+            r.cols_on_row(cell.row, cols)
+                .is_some_and(|(a, b)| cell.col >= a && cell.col < b)
         })
     }
 
@@ -65,11 +67,11 @@ fn covers_pos(link: &LinkView, at: Pos) -> bool {
     link.ranges.iter().any(|r| r.start <= at && at <= r.end)
 }
 
-/// Where the pointer is over a terminal: its cell (`(col, row)`) and that cell's position.
+/// Where the pointer is over a terminal: its cell and that cell's position.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Pointer {
     term: TerminalId,
-    cell: (u16, u16),
+    cell: Cell,
     at: Pos,
 }
 
@@ -121,10 +123,10 @@ impl LinkState {
         self.generation
     }
 
-    /// The pointer moved over cell `cell` (`(col, row)`) of `term`, at position `at`. Returns `true`
+    /// The pointer moved over cell `cell` of `term`, at position `at`. Returns `true`
     /// when a request should go out for it (then call [`requested`](Self::requested)). Leaving the
     /// hover's ranges drops it.
-    pub fn moved(&mut self, term: TerminalId, cell: (u16, u16), at: Pos) -> bool {
+    pub fn moved(&mut self, term: TerminalId, cell: Cell, at: Pos) -> bool {
         let here = Pointer { term, cell, at };
         let same = self.pointer == Some(here);
         self.pointer = Some(here);
@@ -263,7 +265,7 @@ impl LinkState {
         let waiting = self.waiting.as_ref().is_some_and(|w| hits(w.term, w.rows));
         let pointer = self
             .pointer
-            .is_some_and(|p| hits(p.term, (p.cell.1, p.cell.1)));
+            .is_some_and(|p| hits(p.term, (p.cell.row, p.cell.row)));
         if hover || waiting || pointer {
             self.drop_hover();
         }

@@ -8,9 +8,10 @@ use jetty_protocol::{
     TerminalId, WorkspaceView,
 };
 
-use super::test_support::{split, term, term_view, with_scratch};
+use super::test_support::{split, tabs, term, term_view, with_scratch};
 use super::view::pane_lane;
 use super::{ClientApp, Dialog};
+use crate::cell::Cell;
 use crate::overview::overlay::OverviewState;
 use crate::panes::panel_edge;
 use crate::scrollbar::{Scrollback, target_offset, thumb};
@@ -1063,15 +1064,19 @@ fn two_presses_on_one_spot_are_two_single_clicks() {
     }
 }
 
-/// A mouse report: its terminal, kind, button and cell (column, row).
-type Report = (TerminalId, MouseKind, u8, (u16, u16));
+/// A mouse report: its terminal, kind, button and cell.
+type Report = (TerminalId, MouseKind, u8, Cell);
 
 /// The mouse reports in `sent`, in order.
 fn reports(sent: &[ClientMsg]) -> Vec<Report> {
     sent.iter()
         .filter_map(|m| match m {
             ClientMsg::Mouse { term, event } => {
-                Some((*term, event.kind, event.button, (event.col, event.row)))
+                let cell = Cell {
+                    row: event.row,
+                    col: event.col,
+                };
+                Some((*term, event.kind, event.button, cell))
             }
             _ => None,
         })
@@ -1088,7 +1093,7 @@ fn all_report(app: &mut ClientApp) {
 
 /// Presses the primary button over terminal 2 and drags it to another
 /// cell: the cell last reported for the press.
-fn hold_over_2(app: &mut ClientApp) -> (u16, u16) {
+fn hold_over_2(app: &mut ClientApp) -> Cell {
     let p = app.pane_rects(term(2)).0.center();
     app.press_at(p);
     app.move_to(p + egui::vec2(30.0, 20.0));
@@ -1149,6 +1154,55 @@ fn a_held_press_is_released_when_its_tab_is_left() {
     // The real release comes later: nothing more is reported.
     app.release_at(over_3);
     assert_eq!(reports(&app.take_sent()), []);
+}
+
+/// On a grid much wider than it is tall, where a swapped row and column
+/// would land on another cell, the cell under the pointer is the one
+/// reported to the program and the one select mode's cursor moves onto.
+#[test]
+fn a_cell_is_row_then_column_everywhere() {
+    use crate::key_mode::KeyMode;
+    use crate::test_events::press;
+    let cell = Cell { row: 4, col: 50 };
+    let mut app = ClientApp::for_test();
+    app.show(tabs(&[(1, 1)], 0));
+    let mut v = term_view(100, 6, 0, 0);
+    v.modes.mouse = MouseMode::Click;
+    // One cell left of `cell`: select mode starts here and moves right.
+    v.program_cursor.row = 4;
+    v.program_cursor.col = 49;
+    v.program_cursor.visible = true;
+    app.add_term(term(1), v);
+    app.mirror.focus(term(1));
+    let inner = app.pane_rects(term(1)).0;
+    let at = pos2(
+        inner.left() + f32::from(cell.col) * 8.0 + 4.0,
+        inner.top() + f32::from(cell.row) * 16.0 + 8.0,
+    );
+    assert_eq!(app.cell(term(1), at), Some(cell));
+    app.press_at(at);
+    app.release_at(at);
+    assert_eq!(
+        reports(&app.take_sent()),
+        [
+            (term(1), MouseKind::Press, 0, cell),
+            (term(1), MouseKind::Release, 0, cell),
+        ]
+    );
+    app.enter_select_mode(term(1));
+    app.frame(vec![press(egui::Key::ArrowRight)]);
+    let KeyMode::Select(mode) = &app.mode else {
+        panic!("select mode is on");
+    };
+    assert_eq!(Some(mode.cursor), app.pos_of(term(1), cell));
+    let drawn = app.mirror.term(term(1)).expect("a screen").grid.cursor;
+    assert_eq!(
+        Cell {
+            row: drawn.row,
+            col: drawn.col
+        },
+        cell
+    );
 }
 
 /// A press held over terminal 2 when `open` (a dialog or the Overview)
@@ -1316,7 +1370,7 @@ fn a_held_press_released_over_another_pane_goes_to_its_terminal() {
     app.release_at(app.pane_rects(term(1)).0.center());
     let sent = reports(&app.take_sent());
     assert!(
-        matches!(sent.as_slice(), [(t, MouseKind::Release, 0, (_, 0))] if *t == term(2)),
+        matches!(sent.as_slice(), [(t, MouseKind::Release, 0, Cell { row: 0, .. })] if *t == term(2)),
         "{sent:?}"
     );
 }

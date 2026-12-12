@@ -14,6 +14,7 @@ use egui::{Event, LayerId, Modifiers, MouseWheelUnit, PointerButton, Pos2, Vec2}
 use jetty_protocol::{ClientMsg, MouseEvent, MouseKind, MouseMode, Pos, TabId, TerminalId};
 
 use super::ClientApp;
+use crate::cell::Cell;
 use crate::input::egui_mod_bits;
 use crate::input_router::{WheelAction, cell_at, middle_paste_target, press_kind, wheel_action};
 use crate::key_mode::InputOwner;
@@ -139,7 +140,7 @@ impl ClientApp {
     }
 
     /// The cell of `term` under `pos` (clamped to its grid).
-    pub(super) fn cell(&self, term: TerminalId, pos: Pos2) -> Option<(u16, u16)> {
+    pub(super) fn cell(&self, term: TerminalId, pos: Pos2) -> Option<Cell> {
         let inner = self.inner_of(term)?;
         let v = self.mirror.term(term)?;
         let rel = (
@@ -149,9 +150,9 @@ impl ClientApp {
         Some(cell_at(rel, self.cell_px, v.grid.cols(), v.grid.rows()))
     }
 
-    /// The position of the cell (`col`, `row`) of `term`.
-    pub(super) fn pos_of(&self, term: TerminalId, cell: (u16, u16)) -> Option<Pos> {
-        self.mirror.term(term)?.pos_at(cell.1, cell.0)
+    /// The position of cell `cell` of `term`.
+    pub(super) fn pos_of(&self, term: TerminalId, cell: Cell) -> Option<Pos> {
+        self.mirror.term(term)?.pos_at(cell)
     }
 
     fn reporting(&self, term: TerminalId, mods: Modifiers) -> bool {
@@ -162,19 +163,12 @@ impl ClientApp {
                 .is_some_and(|v| v.modes.mouse != MouseMode::Off)
     }
 
-    fn report(
-        &self,
-        term: TerminalId,
-        kind: MouseKind,
-        button: u8,
-        cell: (u16, u16),
-        mods: Modifiers,
-    ) {
+    fn report(&self, term: TerminalId, kind: MouseKind, button: u8, cell: Cell, mods: Modifiers) {
         let event = MouseEvent {
             kind,
             button,
-            col: cell.0,
-            row: cell.1,
+            col: cell.col,
+            row: cell.row,
             mods: egui_mod_bits(mods),
         };
         self.send(ClientMsg::Mouse { term, event });

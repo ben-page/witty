@@ -173,15 +173,15 @@ fn next(changed: &[(u16, &str)]) -> TermUpdate {
 #[test]
 fn pos_at_adds_the_column_to_the_row_start() {
     let v = view_with(&["abcde", "fghij", "klmno"]);
-    assert_eq!(v.pos_at(1, 2), Some(p(7, 7)));
-    assert_eq!(v.pos_at(2, 0), Some(p(8, 0)));
+    assert_eq!(v.pos_at(Cell { row: 1, col: 2 }), Some(p(7, 7)));
+    assert_eq!(v.pos_at(Cell { row: 2, col: 0 }), Some(p(8, 0)));
 }
 
 #[test]
 fn pos_at_outside_the_grid_is_none() {
     let v = view_with(&["abcde", "fghij", "klmno"]);
-    assert_eq!(v.pos_at(3, 0), None);
-    assert_eq!(v.pos_at(0, 5), None);
+    assert_eq!(v.pos_at(Cell { row: 3, col: 0 }), None);
+    assert_eq!(v.pos_at(Cell { row: 0, col: 5 }), None);
 }
 
 #[test]
@@ -434,10 +434,10 @@ fn range_cells_maps_one_cell_ranges_too() {
 fn cell_of_maps_wrapped_rows() {
     // Line 7 wraps onto a second row.
     let rows = vec![p(7, 0), p(7, 10), p(8, 0)];
-    assert_eq!(cell_of(p(7, 12), &rows, 10), Some((1, 2)));
-    assert_eq!(cell_of(p(8, 9), &rows, 10), Some((2, 9)));
+    assert_eq!(cell_of(p(7, 12), &rows, 10), Some(Cell { row: 1, col: 2 }));
+    assert_eq!(cell_of(p(8, 9), &rows, 10), Some(Cell { row: 2, col: 9 }));
     // Past its line's last row (a narrower width): that row's last cell.
-    assert_eq!(cell_of(p(7, 25), &rows, 10), Some((1, 9)));
+    assert_eq!(cell_of(p(7, 25), &rows, 10), Some(Cell { row: 1, col: 9 }));
     // On the last row it may be a row below the viewport.
     assert_eq!(cell_of(p(8, 15), &rows, 10), None);
     // Above the viewport (the first row is mid-line) and below it.
@@ -449,7 +449,7 @@ fn cell_of_maps_wrapped_rows() {
 fn a_range_past_its_lines_last_row_shows_where_the_cursor_does() {
     // Line 7 ends on row 1 (a resize narrowed it): offset 12 is past it.
     let past = p(7, 12);
-    assert_eq!(cell_of(past, &starts(), 5), Some((1, 4)));
+    assert_eq!(cell_of(past, &starts(), 5), Some(Cell { row: 1, col: 4 }));
     let cells = |r: PosRange| range_cells(r, &starts(), 5).map(|c| (c.start, c.end));
     assert_eq!(cells(PosRange::new(past, past)), Some(((1, 4), (1, 4))));
     assert_eq!(
@@ -650,7 +650,7 @@ fn selection_check_ignores_the_preedit() {
     v.set_preedit(Some((&cells, caret)));
     assert_eq!(text(&v, 0), "zzcde");
     assert_eq!(v.row_starts, starts_before);
-    assert_eq!(v.pos_at(0, 1), Some(p(7, 1)));
+    assert_eq!(v.pos_at(Cell { row: 0, col: 1 }), Some(p(7, 1)));
     // Row 0 is under the preedit: its real text is still "abcde".
     let s = sel(p(7, 0), p(7, 3), SelKind::Cell);
     assert!(v.selection_survives(&s, &next(&[(0, "abcde")])));

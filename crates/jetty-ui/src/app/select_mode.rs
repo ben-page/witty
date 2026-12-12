@@ -9,6 +9,7 @@ use jetty_protocol::{ClientMsg, CursorShape, CursorView, Pos, TerminalId};
 
 use super::ClientApp;
 use super::search::pending_paste_after;
+use crate::cell::Cell;
 use crate::key_mode::KeyMode;
 use crate::key_units::KeyUnit;
 use crate::select_mode::{MarkInput, MarkMode, MarkOutcome, MarkView, start_pos};
@@ -32,7 +33,10 @@ impl ClientApp {
             return;
         };
         let c = v.program_cursor;
-        let at = c.visible.then_some((c.row, c.col));
+        let at = c.visible.then_some(Cell {
+            row: c.row,
+            col: c.col,
+        });
         let Some(start) = start_pos(&v.row_starts, v.grid.cols(), at) else {
             return;
         };
@@ -221,9 +225,9 @@ fn mark_view<'a>(v: &'a TermView, word_chars: &'a str) -> MarkView<'a> {
 /// hidden when the cell is not on screen.
 fn mode_cursor(pos: Pos, row_starts: &[Pos], cols: u16) -> CursorView {
     match cell_of(pos, row_starts, cols) {
-        Some((row, col)) => CursorView {
-            row,
-            col,
+        Some(cell) => CursorView {
+            row: cell.row,
+            col: cell.col,
             visible: true,
             shape: CursorShape::Block,
         },

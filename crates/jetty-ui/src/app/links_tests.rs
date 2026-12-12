@@ -15,6 +15,7 @@ use jetty_render::{LinkLook, SelRange};
 use super::ClientApp;
 use super::link_worker::LinkWorker;
 use super::test_support::{AREA, CELL_PX, DesktopCall, FakeDesktop, FakeFiles, term, term_view};
+use crate::cell::Cell;
 use crate::links::{Opener, PillText, pill_text};
 
 /// A workspace whose one tab shows terminal 1 alone.
@@ -239,16 +240,24 @@ fn ctrl_arms_without_moving() {
     assert!(app.links.hover().is_some_and(|h| h.armed));
     assert_eq!(icon, CursorIcon::PointingHand);
     assert_eq!(grid_link(&mut app), Some((cells.clone(), LinkLook::Armed)));
-    assert!(app.armed_link_at(term(1), (5, 2)).is_some());
     assert!(
-        app.armed_link_at(term(1), (11, 2)).is_none(),
+        app.armed_link_at(term(1), Cell { row: 2, col: 5 })
+            .is_some()
+    );
+    assert!(
+        app.armed_link_at(term(1), Cell { row: 2, col: 11 })
+            .is_none(),
         "off the link"
     );
     let icon = app.hover_with(next(&app), here, Modifiers::NONE);
     assert!(app.links.hover().is_some_and(|h| !h.armed));
     assert_eq!(icon, CursorIcon::Default);
     assert_eq!(grid_link(&mut app), Some((cells, LinkLook::Hover)));
-    assert!(app.armed_link_at(term(1), (5, 2)).is_none(), "not armed");
+    assert!(
+        app.armed_link_at(term(1), Cell { row: 2, col: 5 })
+            .is_none(),
+        "not armed"
+    );
 }
 
 #[test]
@@ -1041,7 +1050,7 @@ fn ctrl_click_on_a_link_is_not_reported() {
     app.pointer.hold(crate::pointer::ReportedPress {
         term: term(1),
         button: 0,
-        cell: (3, 1),
+        cell: Cell { row: 1, col: 3 },
     });
     ctrl_click(&mut app, 5, 2);
     assert_eq!(

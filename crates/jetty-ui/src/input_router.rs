@@ -10,6 +10,7 @@ use jetty_core::FocusDir;
 use jetty_platform::{KeyMods, KeypadKey};
 use jetty_protocol::{KeyCode, KeyEvent, KeyKind, MAX_KEY_TEXT, Modes, MouseMode, Pos, WireText};
 
+use crate::cell::Cell;
 use crate::input::{egui_mod_bits, key_event, keypad_name, may_type_text, platform_mod_bits};
 use crate::key_tags::{KeyTagger, TextKeypad, keypad_types_text};
 use crate::key_units::KeyUnit;
@@ -476,10 +477,11 @@ impl<K: Copy + PartialEq> ClickCounter<K> {
     }
 }
 
-/// The cell under a point `rel` (relative to the grid's top-left, in the
-/// same unit as `cell`), clamped to the grid.
+/// The cell under a point `rel` (`(x, y)` relative to the grid's top-left,
+/// in the same unit as `cell_size`, a cell's `(width, height)`), clamped to
+/// the grid.
 #[must_use]
-pub fn cell_at(rel: (f32, f32), cell: (f32, f32), cols: u16, rows: u16) -> (u16, u16) {
+pub fn cell_at(rel: (f32, f32), cell_size: (f32, f32), cols: u16, rows: u16) -> Cell {
     let axis = |pos: f32, size: f32, n: u16| -> u16 {
         if n == 0 || size.is_nan() || size <= 0.0 || !pos.is_finite() {
             return 0;
@@ -490,7 +492,10 @@ pub fn cell_at(rel: (f32, f32), cell: (f32, f32), cols: u16, rows: u16) -> (u16,
         let i = i as u16;
         i
     };
-    (axis(rel.0, cell.0, cols), axis(rel.1, cell.1, rows))
+    Cell {
+        row: axis(rel.1, cell_size.1, rows),
+        col: axis(rel.0, cell_size.0, cols),
+    }
 }
 
 /// How a selection started by a primary press grows: Ctrl+Alt held makes it
@@ -1501,9 +1506,13 @@ mod tests {
 
     #[test]
     fn cell_at_maps_and_clamps() {
-        assert_eq!(cell_at((25.0, 41.0), (10.0, 20.0), 80, 24), (2, 2));
-        assert_eq!(cell_at((-5.0, -5.0), (10.0, 20.0), 80, 24), (0, 0));
-        assert_eq!(cell_at((9999.0, 9999.0), (10.0, 20.0), 80, 24), (79, 23));
+        let cell = |row, col| Cell { row, col };
+        assert_eq!(cell_at((25.0, 41.0), (10.0, 20.0), 80, 24), cell(2, 2));
+        assert_eq!(cell_at((-5.0, -5.0), (10.0, 20.0), 80, 24), cell(0, 0));
+        assert_eq!(
+            cell_at((9999.0, 9999.0), (10.0, 20.0), 80, 24),
+            cell(23, 79)
+        );
     }
 
     #[test]

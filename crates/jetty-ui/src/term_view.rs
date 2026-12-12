@@ -12,6 +12,7 @@ use jetty_protocol::{
 };
 use jetty_render::{GridView, SelRange};
 
+use crate::cell::Cell;
 use crate::ime::PreeditCell;
 use crate::selection::Selection;
 use overlay::Overlay;
@@ -160,11 +161,11 @@ impl TermView {
         self.overlay.is_drawn()
     }
 
-    /// The position of the cell at viewport (`row`, `col`): its row's start
-    /// plus the column. `None` outside the grid.
+    /// The position of viewport cell `cell`: its row's start plus the
+    /// column. `None` outside the grid.
     #[must_use]
-    pub fn pos_at(&self, row: u16, col: u16) -> Option<Pos> {
-        pos_at(&self.row_starts, self.grid.cols(), row, col)
+    pub fn pos_at(&self, cell: Cell) -> Option<Pos> {
+        pos_at(&self.row_starts, self.grid.cols(), cell)
     }
 
     /// `span`, a word around `click`, less one trailing `.`, `:` or `,`: the
@@ -178,7 +179,7 @@ impl TermView {
             return span;
         }
         let trailing = cell_of(end, &self.row_starts, self.grid.cols())
-            .and_then(|(row, col)| self.grid.row(row).get(usize::from(col)))
+            .and_then(|c| self.grid.row(c.row).get(usize::from(c.col)))
             .is_some_and(|c| matches!(c.text.as_str(), "." | ":" | ","));
         if trailing {
             PosRange::new(span.start, Pos::new(end.screen, end.line, end.offset - 1))
@@ -281,18 +282,18 @@ pub fn cell_pos(start: Pos, col: u16) -> Pos {
     )
 }
 
-/// The position of viewport cell (`row`, `col`) in a viewport `cols` wide
-/// whose rows start at `row_starts`: its row's start plus the column.
-/// `None` outside the viewport.
+/// The position of viewport cell `cell` in a viewport `cols` wide whose
+/// rows start at `row_starts`: its row's start plus the column. `None`
+/// outside the viewport.
 #[must_use]
-pub fn pos_at(row_starts: &[Pos], cols: u16, row: u16, col: u16) -> Option<Pos> {
-    if col >= cols {
+pub fn pos_at(row_starts: &[Pos], cols: u16, cell: Cell) -> Option<Pos> {
+    if cell.col >= cols {
         return None;
     }
-    Some(cell_pos(*row_starts.get(usize::from(row))?, col))
+    Some(cell_pos(*row_starts.get(usize::from(cell.row))?, cell.col))
 }
 
-/// The viewport cell (row, column) showing `pos`, in a viewport `cols` wide
+/// The viewport cell showing `pos`, in a viewport `cols` wide
 /// whose rows start at `row_starts`; `None` when it is not on screen.
 ///
 /// **Past the end.** A position past its line's last row (a resize
@@ -301,7 +302,7 @@ pub fn pos_at(row_starts: &[Pos], cols: u16, row: u16, col: u16) -> Option<Pos> 
 /// shown. On the viewport's last row it is not shown: the line may go on
 /// below.
 #[must_use]
-pub fn cell_of(pos: Pos, row_starts: &[Pos], cols: u16) -> Option<(u16, u16)> {
+pub fn cell_of(pos: Pos, row_starts: &[Pos], cols: u16) -> Option<Cell> {
     if cols == 0 {
         return None;
     }
@@ -314,7 +315,10 @@ pub fn cell_of(pos: Pos, row_starts: &[Pos], cols: u16) -> Option<(u16, u16)> {
         _ if row + 1 < row_starts.len() => cols - 1,
         _ => return None,
     };
-    Some((u16::try_from(row).ok()?, col))
+    Some(Cell {
+        row: u16::try_from(row).ok()?,
+        col,
+    })
 }
 
 /// The part of `range` visible in a viewport of `cols` columns whose rows
@@ -333,15 +337,22 @@ pub fn range_cells(range: PosRange, row_starts: &[Pos], cols: u16) -> Option<Sel
     let index = |row: usize| u16::try_from(row).ok();
     let start = match cell_of(range.start, row_starts, cols) {
         Some(cell) => cell,
-        None => (index(row_starts.iter().position(overlaps)?)?, 0),
+        None => Cell {
+            row: index(row_starts.iter().position(overlaps)?)?,
+            col: 0,
+        },
     };
     let end = match cell_of(range.end, row_starts, cols) {
         Some(cell) => cell,
-        None => (index(row_starts.iter().rposition(overlaps)?)?, last_col),
+        None => Cell {
+            row: index(row_starts.iter().rposition(overlaps)?)?,
+            col: last_col,
+        },
     };
+    // The renderer's range is `(row, col)` pairs.
     Some(SelRange {
-        start,
-        end,
+        start: (start.row, start.col),
+        end: (end.row, end.col),
         block: false,
     })
 }
@@ -363,7 +374,7 @@ pub fn sel_range(sel: &Selection, row_starts: &[Pos], cols: u16) -> Option<SelRa
         let column = |pos: Pos| {
             cell_of(pos, row_starts, cols).map_or_else(
                 || u16::try_from(pos.offset % u32::from(cols)).unwrap_or(0),
-                |(_, col)| col,
+                |c| c.col,
             )
         };
         cells.start.1 = column(range.start);

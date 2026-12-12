@@ -21,6 +21,7 @@ use jetty_protocol::{
 
 use super::link_worker::{Job, Open, OpenFailure, Origin, Reply};
 use super::{ClientApp, EditorVars};
+use crate::cell::Cell;
 use crate::chrome::{ChromeColors, medium};
 use crate::links::{
     Answer, Hover, Opener, PillText, not_for_desktop_notice, open_failure_notice, pill_text,
@@ -98,9 +99,9 @@ impl ClientApp {
         }
     }
 
-    /// The pointer is over cell `cell` (`(col, row)`) of `term`: sends a `LinkAt` when the cell is
+    /// The pointer is over cell `cell` of `term`: sends a `LinkAt` when the cell is
     /// new and outside the hover's ranges.
-    pub(super) fn link_hover_moved(&mut self, term: TerminalId, cell: (u16, u16)) {
+    pub(super) fn link_hover_moved(&mut self, term: TerminalId, cell: Cell) {
         let Some(at) = self.pos_of(term, cell) else {
             self.drop_link_hover();
             return;
@@ -279,9 +280,9 @@ impl ClientApp {
         }
     }
 
-    /// The armed link at cell `cell` (`(col, row)`) of `term`, if the pointer is on one with Ctrl
+    /// The armed link at cell `cell` of `term`, if the pointer is on one with Ctrl
     /// held.
-    pub(super) fn armed_link_at(&self, term: TerminalId, cell: (u16, u16)) -> Option<&Hover> {
+    pub(super) fn armed_link_at(&self, term: TerminalId, cell: Cell) -> Option<&Hover> {
         let cols = self.mirror.term(term)?.grid.cols();
         self.links
             .hover()

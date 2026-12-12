@@ -8,6 +8,7 @@ use jetty_protocol::{Color, CursorView, DecodedCell, Style, flags};
 use jetty_render::GridView;
 
 use super::{blank_cell, copy_cell};
+use crate::cell::Cell;
 use crate::ime::PreeditCell;
 
 /// The preedit cells, where they are drawn, and what they cover.
@@ -21,8 +22,8 @@ pub(super) struct Overlay {
     first: u16,
     span: u16,
     caret: u16,
-    /// Where it is drawn: the row and the first saved column; `None` while not drawn.
-    drawn: Option<(u16, u16)>,
+    /// Where it is drawn: its first saved cell; `None` while not drawn.
+    drawn: Option<Cell>,
     /// The grid cells under it; only `..saved_len` are live.
     saved: Vec<DecodedCell>,
     saved_len: usize,
@@ -71,11 +72,11 @@ impl Overlay {
     /// Puts the saved cells back into `g` and the cursor back at `real`, if drawn. `g` marks the
     /// row dirty.
     pub(super) fn lift(&mut self, g: &mut GridView, real: CursorView) {
-        let Some((row, lo)) = self.drawn.take() else {
+        let Some(first) = self.drawn.take() else {
             return;
         };
-        let lo = usize::from(lo);
-        if let Some(dst) = g.row_mut(row).get_mut(lo..lo + self.saved_len) {
+        let lo = usize::from(first.col);
+        if let Some(dst) = g.row_mut(first.row).get_mut(lo..lo + self.saved_len) {
             for (d, s) in dst.iter_mut().zip(&self.saved) {
                 copy_cell(d, s);
             }
@@ -143,14 +144,17 @@ impl Overlay {
         }
         g.cursor = real;
         g.cursor.col = start.saturating_add(self.caret).min(cols - 1);
-        self.drawn = Some((real.row, u16::try_from(lo).unwrap_or(u16::MAX)));
+        self.drawn = Some(Cell {
+            row: real.row,
+            col: u16::try_from(lo).unwrap_or(u16::MAX),
+        });
     }
 
     /// The real cell under the overlay at viewport `row`, `col`; `None` where it is not drawn.
     pub(super) fn under(&self, row: usize, col: usize) -> Option<&DecodedCell> {
-        let (r, lo) = self.drawn?;
-        let i = col.checked_sub(usize::from(lo))?;
-        (usize::from(r) == row && i < self.saved_len)
+        let first = self.drawn?;
+        let i = col.checked_sub(usize::from(first.col))?;
+        (usize::from(first.row) == row && i < self.saved_len)
             .then(|| self.saved.get(i))
             .flatten()
     }

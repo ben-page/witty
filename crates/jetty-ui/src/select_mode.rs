@@ -39,6 +39,7 @@ use egui::{Event, Key, Modifiers};
 use jetty_config::{Action, Chord};
 use jetty_protocol::{DecodedCell, Pos, TerminalId};
 
+use crate::cell::Cell;
 use crate::selection::{SelKind, Selection};
 use crate::shortcuts::match_action;
 use crate::term_view::{cell_of, cell_pos, pos_at};
@@ -286,9 +287,9 @@ pub struct MarkMode {
 /// shown in the viewport, else the last viewport row's start. `None` for a
 /// view with no rows.
 #[must_use]
-pub fn start_pos(row_starts: &[Pos], cols: u16, cursor: Option<(u16, u16)>) -> Option<Pos> {
+pub fn start_pos(row_starts: &[Pos], cols: u16, cursor: Option<Cell>) -> Option<Pos> {
     cursor
-        .and_then(|(row, col)| pos_at(row_starts, cols, row, col))
+        .and_then(|cell| pos_at(row_starts, cols, cell))
         .or_else(|| row_starts.last().copied())
 }
 
@@ -475,18 +476,21 @@ impl MarkMode {
     fn give_up(&mut self, v: &MarkView<'_>) -> MarkOutcome {
         let rows = v.rows();
         while rows > 0
-            && let Some((row, col)) = cell_of(self.cursor, v.row_starts, v.cols)
+            && let Some(at) = cell_of(self.cursor, v.row_starts, v.cols)
             && let Some(m) = self.queued.pop_front()
         {
             self.extend(m.extend);
-            let (r, c) = match m.motion {
+            let to = match m.motion {
                 Motion::Rows(n) => {
-                    let target = (i64::from(row) + i64::from(n)).clamp(0, i64::from(rows - 1));
-                    (u16::try_from(target).unwrap_or(row), col)
+                    let target = (i64::from(at.row) + i64::from(n)).clamp(0, i64::from(rows - 1));
+                    Cell {
+                        row: u16::try_from(target).unwrap_or(at.row),
+                        col: at.col,
+                    }
                 }
-                other => along_row(other, row, col, v),
+                other => along_row(other, at, v),
             };
-            self.set_cell(r, c, v);
+            self.set_cell(to, v);
         }
         self.queued.clear();
         if std::mem::take(&mut self.copy_queued) {
@@ -508,7 +512,7 @@ impl MarkMode {
         if v.rows() == 0 || v.cols == 0 {
             return MarkOutcome::Consumed;
         }
-        let Some((row, col)) = cell_of(self.cursor, v.row_starts, v.cols) else {
+        let Some(mut at) = cell_of(self.cursor, v.row_starts, v.cols) else {
             if self.flight.is_some() || self.revealing.is_some() {
                 return MarkOutcome::Consumed;
             }
@@ -516,18 +520,17 @@ impl MarkMode {
             return MarkOutcome::Reveal(self.cursor);
         };
         self.revealing = None;
-        let (mut row, mut col) = (row, col);
         while let Some(m) = self.queued.front() {
             // The anchor is taken where the cursor is when its move starts.
             self.extend(m.extend);
-            let (r, c) = match m.motion {
+            let to = match m.motion {
                 Motion::Rows(n) => {
-                    let (lo, hi) = row_bounds(row, v);
+                    let (lo, hi) = row_bounds(at.row, v);
                     let n = n.clamp(lo, hi);
                     self.queued.set_front_rows(n);
-                    let target = i64::from(row) + i64::from(n);
+                    let target = i64::from(at.row) + i64::from(n);
                     match u16::try_from(target) {
-                        Ok(r) if r < v.rows() => (r, col),
+                        Ok(row) if row < v.rows() => Cell { row, col: at.col },
                         _ => {
                             if self.flight.is_some() {
                                 return MarkOutcome::Consumed;
@@ -543,11 +546,11 @@ impl MarkMode {
                         }
                     }
                 }
-                other => along_row(other, row, col, v),
+                other => along_row(other, at, v),
             };
             self.queued.pop_front();
-            self.set_cell(r, c, v);
-            (row, col) = cell_of(self.cursor, v.row_starts, v.cols).unwrap_or((r, c));
+            self.set_cell(to, v);
+            at = cell_of(self.cursor, v.row_starts, v.cols).unwrap_or(to);
         }
         if std::mem::take(&mut self.copy_queued) {
             return MarkOutcome::Copy(self.copy_selection());
@@ -565,33 +568,34 @@ impl MarkMode {
         }
     }
 
-    /// Puts the cursor on viewport cell (`row`, `col`), off a wide
-    /// character's spacer, never before the oldest text.
-    fn set_cell(&mut self, row: u16, col: u16, v: &MarkView<'_>) {
-        let col = step_off_spacer(v, row, col.min(v.cols.saturating_sub(1)), false);
-        if let Some(start) = v.row_starts.get(usize::from(row)) {
+    /// Puts the cursor on viewport cell `cell`, off a wide character's
+    /// spacer, never before the oldest text.
+    fn set_cell(&mut self, cell: Cell, v: &MarkView<'_>) {
+        let col = step_off_spacer(v, cell.row, cell.col.min(v.cols.saturating_sub(1)), false);
+        if let Some(start) = v.row_starts.get(usize::from(cell.row)) {
             self.cursor = cell_pos(*start, col).max(v.oldest);
         }
     }
 }
 
-/// Where a move along the row (`Rows` excepted) from (`row`, `col`) lands.
-fn along_row(m: Motion, row: u16, col: u16, v: &MarkView<'_>) -> (u16, u16) {
+/// Where a move along the row (`Rows` excepted) from `at` lands.
+fn along_row(m: Motion, at: Cell, v: &MarkView<'_>) -> Cell {
+    let Cell { row, col } = at;
     let cols = v.cols;
+    let on_row = |col| Cell { row, col };
     match m {
-        Motion::Left => (row, step_off_spacer(v, row, col.saturating_sub(1), false)),
-        Motion::Right => (row, step_off_spacer(v, row, (col + 1).min(cols - 1), true)),
-        Motion::Home => (row, 0),
-        Motion::End => (
-            row,
+        Motion::Left => on_row(step_off_spacer(v, row, col.saturating_sub(1), false)),
+        Motion::Right => on_row(step_off_spacer(v, row, (col + 1).min(cols - 1), true)),
+        Motion::Home => on_row(0),
+        Motion::End => on_row(
             (0..cols)
                 .rev()
                 .find(|&c| v.cell(row, c).is_some_and(|x| !x.text.trim().is_empty()))
                 .unwrap_or(0),
         ),
-        Motion::WordLeft => word_left(v, row, col),
-        Motion::WordRight => word_right(v, row, col),
-        Motion::Rows(_) => (row, col),
+        Motion::WordLeft => word_left(v, at),
+        Motion::WordRight => word_right(v, at),
+        Motion::Rows(_) => at,
     }
 }
 
@@ -687,19 +691,24 @@ fn joined(v: &MarkView<'_>, i: usize) -> bool {
 }
 
 /// The viewport cell at flat index `i`.
-fn cell_at(v: &MarkView<'_>, i: usize) -> (u16, u16) {
+fn cell_at(v: &MarkView<'_>, i: usize) -> Cell {
     let cols = usize::from(v.cols.max(1));
-    (
-        u16::try_from(i / cols).unwrap_or(u16::MAX),
-        u16::try_from(i % cols).unwrap_or(0),
-    )
+    Cell {
+        row: u16::try_from(i / cols).unwrap_or(u16::MAX),
+        col: u16::try_from(i % cols).unwrap_or(0),
+    }
 }
 
-/// The start of the next word after (`row`, `col`), going on across the
-/// visible rows; the last cell when no word follows.
-fn word_right(v: &MarkView<'_>, row: u16, col: u16) -> (u16, u16) {
+/// The flat index (row-major) of viewport cell `at`.
+fn index_of(v: &MarkView<'_>, at: Cell) -> usize {
+    usize::from(at.row) * usize::from(v.cols) + usize::from(at.col)
+}
+
+/// The start of the next word after `at`, going on across the visible rows;
+/// the last cell when no word follows.
+fn word_right(v: &MarkView<'_>, at: Cell) -> Cell {
     let n = usize::from(v.rows()) * usize::from(v.cols);
-    let mut i = usize::from(row) * usize::from(v.cols) + usize::from(col);
+    let mut i = index_of(v, at);
     // The rest of the word under the cursor, up to its line's end.
     while i < n && word_at(v, i) {
         let goes_on = joined(v, i);
@@ -714,12 +723,12 @@ fn word_right(v: &MarkView<'_>, row: u16, col: u16) -> (u16, u16) {
     cell_at(v, i.min(n.saturating_sub(1)))
 }
 
-/// The start of the word before (`row`, `col`) (or of the word it is in),
-/// going back across the visible rows; the first cell when none precedes.
-fn word_left(v: &MarkView<'_>, row: u16, col: u16) -> (u16, u16) {
-    let mut i = usize::from(row) * usize::from(v.cols) + usize::from(col);
+/// The start of the word before `at` (or of the word it is in), going back
+/// across the visible rows; the first cell when none precedes.
+fn word_left(v: &MarkView<'_>, at: Cell) -> Cell {
+    let mut i = index_of(v, at);
     if i == 0 {
-        return (0, 0);
+        return Cell::default();
     }
     i -= 1;
     while i > 0 && !word_at(v, i) {
@@ -836,12 +845,21 @@ mod tests {
     #[test]
     fn starts_at_the_terminal_cursor_or_the_last_row() {
         let rows = vec![p(7, 0), p(7, 10), p(8, 0)];
-        assert_eq!(start_pos(&rows, COLS, Some((1, 3))), Some(p(7, 13)));
+        assert_eq!(
+            start_pos(&rows, COLS, Some(Cell { row: 1, col: 3 })),
+            Some(p(7, 13))
+        );
         // Hidden (None) or off screen: the last row's start.
         assert_eq!(start_pos(&rows, COLS, None), Some(p(8, 0)));
-        assert_eq!(start_pos(&rows, COLS, Some((5, 0))), Some(p(8, 0)));
-        assert_eq!(start_pos(&rows, COLS, Some((0, COLS))), Some(p(8, 0)));
-        assert_eq!(start_pos(&[], COLS, Some((0, 0))), None);
+        assert_eq!(
+            start_pos(&rows, COLS, Some(Cell { row: 5, col: 0 })),
+            Some(p(8, 0))
+        );
+        assert_eq!(
+            start_pos(&rows, COLS, Some(Cell { row: 0, col: COLS })),
+            Some(p(8, 0))
+        );
+        assert_eq!(start_pos(&[], COLS, Some(Cell { row: 0, col: 0 })), None);
     }
 
     #[test]
@@ -1314,12 +1332,18 @@ mod tests {
         let mut f = Fixture::new(10, 5);
         f.history = 10;
         let mut m = MarkMode::new(t(), p(13, 2));
-        assert_eq!(cell_of(m.cursor, &f.starts, COLS), Some((3, 2)));
+        assert_eq!(
+            cell_of(m.cursor, &f.starts, COLS),
+            Some(Cell { row: 3, col: 2 })
+        );
         // Three lines of output: the rows start three lines later.
         f.starts = starts(13, 5);
         assert_eq!(seen(&mut m, &f), MarkOutcome::Consumed);
         assert_eq!(m.cursor, p(13, 2), "the cursor's position is unchanged");
-        assert_eq!(cell_of(m.cursor, &f.starts, COLS), Some((0, 2)));
+        assert_eq!(
+            cell_of(m.cursor, &f.starts, COLS),
+            Some(Cell { row: 0, col: 2 })
+        );
         // Up from there is the row above its text, which needs a scroll.
         assert_eq!(send(&mut m, &f, Key::ArrowUp, NONE), MarkOutcome::Scroll(1));
         // Off screen entirely: nothing to draw.

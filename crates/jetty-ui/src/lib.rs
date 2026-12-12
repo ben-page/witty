@@ -34,6 +34,7 @@
 
 pub mod activity;
 pub mod app;
+pub mod cell;
 pub mod chords;
 pub mod chrome;
 pub mod command;
