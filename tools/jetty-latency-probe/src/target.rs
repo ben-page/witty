@@ -20,11 +20,6 @@ use crate::measure::{Alive, Launch, SampleTimes};
 /// The preset names [`Target::preset`] knows.
 pub const PRESETS: [&str; 3] = ["alacritty", "spike", "jetty"];
 
-/// The spike server's release binary, relative to the repository root.
-const SPIKE_SERVER: &str = "spike/target/release/spike-server";
-/// The spike client's release binary, relative to the repository root.
-const SPIKE_CLIENT: &str = "spike/target/release/spike_client";
-
 /// The Jetty server's release binary, relative to the repository root.
 const JETTY_SERVER: &str = "target/release/jetty-server";
 /// The Jetty client's release binary, relative to the repository root.
@@ -48,13 +43,15 @@ const JETTY_TRACE_DIR: &str = "target/gate/latency-trace";
 /// input. The terminal echoes typed keys; nothing executes them.
 const SHELL: [&str; 3] = ["sh", "-c", "clear; exec cat > /dev/null"];
 mod alacritty;
+mod command;
 mod error;
 mod process;
+mod spike;
 
 pub use alacritty::BUNDLED_ALACRITTY;
 pub use error::TargetError;
 pub use process::CommandLine;
-use process::{Children, path_socket_listening, socket_listed};
+use process::{Children, path_socket_listening};
 
 /// What one run's launches share: the count that numbers the Jetty trace
 /// files and the count that names spike sockets. The composition root makes
@@ -98,13 +95,6 @@ impl Launches {
         }
         std::fs::create_dir_all(trace_dir).map_err(TargetError::io("creating the trace folder"))?;
         Ok(trace_logs(trace_dir, n))
-    }
-
-    /// A socket name no other spawn (in this or another probe process) uses.
-    fn socket_name(&self) -> String {
-        let n = self.sockets.get();
-        self.sockets.set(n + 1);
-        format!("latency-probe-{}-{n}", std::process::id())
     }
 }
 
@@ -160,10 +150,7 @@ impl Target {
     pub fn preset(name: &str, repo_root: &Path) -> Option<Self> {
         match name {
             "alacritty" => Some(alacritty::preset(repo_root)),
-            "spike" => Some(Self::Spike {
-                server: repo_root.join(SPIKE_SERVER),
-                client: repo_root.join(SPIKE_CLIENT),
-            }),
+            "spike" => Some(spike::preset(repo_root)),
             "jetty" => Some(Self::Jetty {
                 server: repo_root.join(JETTY_SERVER),
                 client: repo_root.join(JETTY_CLIENT),
@@ -224,12 +211,7 @@ impl Target {
     pub fn check(&self) -> Result<(), TargetError> {
         match self {
             Self::Alacritty { bin } => alacritty::check(bin),
-            Self::Spike { server, client } if !server.is_file() || !client.is_file() => {
-                Err(TargetError::SpikeNotFound {
-                    server: server.clone(),
-                    client: client.clone(),
-                })
-            }
+            Self::Spike { server, client } => spike::check(server, client),
             Self::Jetty { server, client, .. } if !server.is_file() || !client.is_file() => {
                 Err(TargetError::JettyNotFound {
                     server: server.clone(),
@@ -263,23 +245,9 @@ impl Target {
         };
         match self {
             Self::Alacritty { bin } => return alacritty::spawn(bin, maximized),
-            Self::Command(cmd) => running.children.start(cmd, &command_line(cmd), &[], None)?,
+            Self::Command(cmd) => return command::spawn(cmd),
             Self::Spike { server, client } => {
-                let socket = launches.socket_name();
-                let server_line = spike_server_line(server, &socket);
-                running
-                    .children
-                    .start("spike-server", &server_line, &[], None)?;
-                // Dropping `running` on an early return kills the server.
-                running
-                    .children
-                    .wait_for_socket("spike-server", |table| socket_listed(table, &socket))?;
-                running.children.start(
-                    "spike_client",
-                    &spike_client_line(client, &socket, maximized),
-                    &[],
-                    None,
-                )?;
+                return spike::spawn(launches, server, client, maximized);
             }
             Self::Jetty {
                 server,
@@ -376,22 +344,6 @@ impl Alive for Running {
     fn stop(mut self) -> Result<(), TargetError> {
         self.shutdown()
     }
-}
-
-/// The spike server on `socket`, running [`SHELL`].
-fn spike_server_line(server: &Path, socket: &str) -> CommandLine {
-    let mut args = vec!["--socket", socket, "--"];
-    args.extend(SHELL);
-    CommandLine::new(server, &args)
-}
-
-/// The spike client connecting to `socket`, optionally maximized.
-fn spike_client_line(client: &Path, socket: &str, maximized: bool) -> CommandLine {
-    let mut args = vec!["--connect", socket];
-    if maximized {
-        args.push("--maximized");
-    }
-    CommandLine::new(client, &args)
 }
 
 /// `jetty-server` in the foreground.
@@ -494,11 +446,6 @@ fn prepare_jetty_root(root: &Path) -> Result<(), TargetError> {
         std::fs::write(cfg.join("config.toml"), jetty_config_toml())
     };
     prepare().map_err(TargetError::io("preparing Jetty's private directory"))
-}
-
-/// `cmd` run by `sh -c`.
-fn command_line(cmd: &str) -> CommandLine {
-    CommandLine::new("sh", &["-c", cmd])
 }
 
 /// A started target. Dropping it kills and reaps every child, last started
@@ -877,50 +824,6 @@ mod tests {
             Target::parse("foot -o x=y", root),
             Target::Command("foot -o x=y".into())
         );
-    }
-
-    #[test]
-    fn spike_server_runs_cat_on_the_socket() {
-        let line = spike_server_line(Path::new("/s/spike-server"), "sock-1");
-        assert_eq!(
-            strings(&line),
-            [
-                "/s/spike-server",
-                "--socket",
-                "sock-1",
-                "--",
-                "sh",
-                "-c",
-                "clear; exec cat > /dev/null",
-            ]
-        );
-    }
-
-    #[test]
-    fn spike_client_connects_and_maximizes_on_request() {
-        let client = Path::new("/s/spike_client");
-        assert_eq!(
-            strings(&spike_client_line(client, "sock-1", true)),
-            ["/s/spike_client", "--connect", "sock-1", "--maximized"]
-        );
-        assert_eq!(
-            strings(&spike_client_line(client, "sock-1", false)),
-            ["/s/spike_client", "--connect", "sock-1"]
-        );
-    }
-
-    #[test]
-    fn command_runs_through_sh() {
-        assert_eq!(
-            strings(&command_line("foot -e cat")),
-            ["sh", "-c", "foot -e cat"]
-        );
-    }
-
-    #[test]
-    fn socket_names_are_unique() {
-        let launches = Launches::default();
-        assert_ne!(launches.socket_name(), launches.socket_name());
     }
 
     #[test]
