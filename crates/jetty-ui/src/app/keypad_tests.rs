@@ -154,6 +154,67 @@ fn keypad_multiply_tapped_while_keypad_begin_repeats_types_its_star() {
 }
 
 #[test]
+fn keypad_multiply_tapped_with_alt_while_keypad_begin_repeats_goes_with_alt() {
+    // The same frames with Alt held on the repeat and in the tap's record: the `*` still follows a repeat of a key
+    // that types nothing, so it is the `*` key's own text, and it carries Alt's bit.
+    let tap = FakeTap::default();
+    let mut app = ClientApp::with_key_tap(&tap);
+    let begin = KeyCode::Named(KeyName::KpBegin);
+    tap.push(KeyRecord {
+        mods: KeyMods::ALT,
+        ..record(KeypadKey::Begin, KP5)
+    });
+    app.frame(vec![key_event(Key::Num5, true, false, Modifiers::ALT)]);
+    tap.push(KeyRecord {
+        mods: KeyMods::ALT.union(KeyMods::NUM_LOCK),
+        ..multiply(KeyAction::Press)
+    });
+    tap.push(KeyRecord {
+        mods: KeyMods::ALT.union(KeyMods::NUM_LOCK),
+        ..multiply(KeyAction::Release)
+    });
+    app.frame(vec![
+        key_event(Key::Num5, true, true, Modifiers::ALT),
+        text("*"),
+    ]);
+    let sent = app.take_sent();
+    assert_eq!(
+        keys_to(&sent, term(1)),
+        [
+            press(begin, ""),
+            (KeyKind::Repeat, begin, String::new()),
+            press(KP_MUL, "*"),
+            (KeyKind::Release, KP_MUL, String::new()),
+        ]
+    );
+    let alt_num = KeyMods::ALT.union(KeyMods::NUM_LOCK).bits();
+    assert_eq!(
+        mods_to(&sent, term(1))
+            .into_iter()
+            .filter(|(kind, key, _)| *kind == KeyKind::Press && *key == KP_MUL)
+            .collect::<Vec<_>>(),
+        [(KeyKind::Press, KP_MUL, alt_num)]
+    );
+}
+
+#[test]
+fn a_text_no_record_matches_after_a_keypad_begin_repeat_is_typed() {
+    // The same repeat, then a `Text("x")` that no record matches (T8-a): typed as bare text.
+    let tap = FakeTap::default();
+    let mut app = ClientApp::with_key_tap(&tap);
+    tap.push(KeyRecord {
+        mods: KeyMods::ALT,
+        ..record(KeypadKey::Begin, KP5)
+    });
+    app.frame(vec![key_event(Key::Num5, true, false, Modifiers::ALT)]);
+    app.frame(vec![
+        key_event(Key::Num5, true, true, Modifiers::ALT),
+        text("x"),
+    ]);
+    assert_eq!(texts_to(&app.take_sent(), term(1)), ["x".to_owned()]);
+}
+
+#[test]
 fn keypad_enter_still_fires_a_binding_on_enter() {
     let tap = FakeTap::default();
     let mut app = ClientApp::with_key_tap(&tap);
