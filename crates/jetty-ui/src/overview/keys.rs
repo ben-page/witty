@@ -42,6 +42,16 @@ impl OverviewState {
         // The key router's order: a release owed to the preview, whatever
         // the focus is now.
         self.owed_release(ev, tagger);
+        if let Event::Paste(text) = ev
+            && self.paste_is_for_search()
+        {
+            // Asked for in the box: it goes there, wherever the keyboard is
+            // now, and never to a terminal.
+            self.drop_paste();
+            self.field_mut().insert(text);
+            self.sync_query();
+            return;
+        }
         if let Event::Key {
             key: Key::Tab,
             pressed: true,
@@ -69,8 +79,8 @@ impl OverviewState {
             self.drop_paste();
             return;
         }
-        if let Event::Text(text) = ev {
-            self.type_text(text);
+        if let Event::Text(_) = ev {
+            self.type_in_box(unit);
             return;
         }
         let Event::Key {
@@ -83,10 +93,14 @@ impl OverviewState {
         else {
             return;
         };
-        let closes = match_action(self.exempt(), *key, *physical_key, *modifiers)
-            == Some(Action::OpenOverview);
+        let action = match_action(self.exempt(), *key, *physical_key, *modifiers);
+        let closes = action == Some(Action::OpenOverview);
+        let pastes = action == Some(Action::Paste) && self.searching();
         if closes {
             self.push_effect(Effect::RunAction(Action::OpenOverview));
+        } else if pastes {
+            self.pin_paste_to_search();
+            self.push_effect(Effect::RequestPaste);
         } else if self.menu().is_some() {
             self.menu_key(*key, facts);
         } else if *key == Key::F && modifiers.ctrl && !modifiers.alt && !modifiers.shift {
@@ -98,20 +112,19 @@ impl OverviewState {
         } else {
             self.list_key(*key, *modifiers, facts);
         }
-        // The press's text, after the press (the Overview's chord closes the
-        // overlay: its text goes with it).
-        if !closes && let Some(text) = unit.text {
-            self.type_text(text);
+        // The press's text and Backspace, after the press (the Overview's
+        // chord closes the overlay, and Paste's asks for the clipboard: no
+        // text from either).
+        if !closes && !pastes {
+            self.type_in_box(unit);
         }
     }
 
-    /// Text typed outside the preview: it edits the search while the keys
-    /// are in the search box.
-    fn type_text(&mut self, text: &str) {
-        if self.searching() {
-            let mut query = self.list().options().query.clone();
-            query.extend(text.chars().filter(|c| !c.is_control()));
-            self.set_query(query);
+    /// A unit of input outside the preview: the search box takes it while
+    /// the keys are there (typed text and Backspace; a chord types nothing).
+    fn type_in_box(&mut self, unit: &KeyUnit<'_>) {
+        if self.searching() && self.field_mut().key(unit) {
+            self.sync_query();
         }
     }
 
@@ -124,10 +137,10 @@ impl OverviewState {
 
     /// Escape outside the preview: clears a search, else closes.
     fn escape(&mut self) {
-        if self.list().options().query.is_empty() {
-            self.push_effect(Effect::Close);
+        if self.field_mut().clear() {
+            self.sync_query();
         } else {
-            self.set_query(String::new());
+            self.push_effect(Effect::Close);
         }
     }
 
@@ -150,11 +163,6 @@ impl OverviewState {
                 });
             }
             (_, Key::ArrowDown | Key::Enter) => self.set_focus(Focus::List),
-            (ToolbarItem::Search, Key::Backspace) => {
-                let mut query = self.list().options().query.clone();
-                query.pop();
-                self.set_query(query);
-            }
             (ToolbarItem::GroupBy, Key::ArrowLeft | Key::ArrowRight | Key::Space) => {
                 self.set_group(match group {
                     GroupBy::Status => GroupBy::Workspace,

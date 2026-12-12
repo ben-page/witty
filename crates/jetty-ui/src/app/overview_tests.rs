@@ -1016,7 +1016,7 @@ fn a_painted_preview_was_prepared_from_the_same_screen() {
 fn nothing_previewed_paints_and_prepares_nothing() {
     let mut app = with_overview();
     // A search nothing matches: no row selected, nothing previewed.
-    app.overview.as_mut().expect("open").set_query("zzz".into());
+    app.overview.as_mut().expect("open").set_query("zzz");
     assert_eq!(painted_and_prepared(&mut app), (false, None));
 }
 

@@ -22,13 +22,6 @@ impl LineField {
         }
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the Overview's search box takes it (plan 18, Task 13)"
-        )
-    )]
     /// A field holding `text` (cut as [`LineField::insert`] cuts it), at most `cap` bytes.
     pub(crate) fn with_text(cap: usize, text: &str) -> Self {
         let mut field = Self::new(cap);
@@ -77,13 +70,6 @@ impl LineField {
         self.text.len() != before
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the Overview's search box takes it (plan 18, Task 13)"
-        )
-    )]
     /// Empties the field. True when it held text.
     pub(crate) fn clear(&mut self) -> bool {
         let had = !self.text.is_empty();

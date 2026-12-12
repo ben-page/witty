@@ -417,11 +417,15 @@ impl PreviewState {
                 Routed::Paste(text) => {
                     // Only into the terminal it was asked for, still
                     // previewed; otherwise dropped.
-                    if let Some(PasteFor::Preview(t)) = pin.take()
-                        && term == Some(t)
-                    {
-                        self.typed = Some(t);
-                        effects.push(Effect::Paste { term: t, text });
+                    // A pin for the search box is not ours: the overlay sends
+                    // such a paste to the box before it reaches here, and
+                    // this leaves the pin alone.
+                    if let Some(PasteFor::Preview(t)) = *pin {
+                        *pin = None;
+                        if term == Some(t) {
+                            self.typed = Some(t);
+                            effects.push(Effect::Paste { term: t, text });
+                        }
                     }
                 }
                 _ => {}

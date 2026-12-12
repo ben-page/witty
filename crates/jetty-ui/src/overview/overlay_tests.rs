@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 use egui::{Event, Key, Modifiers};
 use jetty_config::{Action, Chord, default_bindings, parse_chord};
 use jetty_protocol::{
-    AttachTo, ClientMsg, KeyEvent, KeyKind, OverviewRequest, OverviewView, StatusView, TerminalId,
-    WorkspaceId,
+    AttachTo, ClientMsg, KeyEvent, KeyKind, MAX_SEARCH_PATTERN, OverviewRequest, OverviewView,
+    StatusView, TerminalId, WorkspaceId,
 };
 
 use super::dialogs::OverviewDialog;
@@ -1097,6 +1097,127 @@ fn typing_in_search_edits_the_query_and_sends_nothing() {
 }
 
 #[test]
+fn the_search_box_takes_a_paste_and_no_chord_text() {
+    let paste = press_with(Key::V, CTRL_SHIFT);
+    let mut s = open();
+    press(&mut s, &ctrl_f());
+    s.take_effects();
+    // The Paste chord asks for the clipboard and types nothing.
+    frame(&mut s, &[paste.clone(), Event::Text("V".into())]);
+    assert_eq!(s.take_effects(), vec![Effect::RequestPaste]);
+    assert_eq!(s.list_options().query, "");
+    // A paste with a newline goes into the box, control characters dropped.
+    press(&mut s, &Event::Paste("cl\nau\0de".into()));
+    assert_eq!(s.list_options().query, "claude");
+    assert_eq!(s.take_effects(), vec![]);
+    // A bare paste nobody asked for is dropped.
+    press(&mut s, &Event::Paste("zz".into()));
+    assert_eq!(s.list_options().query, "claude");
+    // Alt+letter types nothing; the cap holds.
+    frame(
+        &mut s,
+        &[press_with(Key::X, Modifiers::ALT), Event::Text("x".into())],
+    );
+    assert_eq!(s.list_options().query, "claude");
+    press(&mut s, &paste);
+    press(&mut s, &Event::Paste("a".repeat(MAX_SEARCH_PATTERN + 10)));
+    assert_eq!(s.list_options().query.len(), MAX_SEARCH_PATTERN);
+
+    // Asked in the box, answered after the keyboard moved to the list.
+    let mut s = open();
+    press(&mut s, &ctrl_f());
+    press(&mut s, &paste);
+    press(&mut s, &press_with(Key::ArrowDown, Modifiers::NONE));
+    assert_eq!(s.focus(), Focus::List);
+    s.take_effects();
+    press(&mut s, &Event::Paste("lo".into()));
+    assert_eq!(s.list_options().query, "lo");
+    assert_eq!(s.take_effects(), vec![]);
+
+    // Asked in the box, answered with the keyboard in the preview: into the
+    // box, never to the terminal, and the pin is spent.
+    let mut s = previewing_3();
+    focus_on(&mut s, Focus::Toolbar);
+    press(&mut s, &paste);
+    focus_on(&mut s, Focus::Preview);
+    s.take_effects();
+    press(&mut s, &Event::Paste("cl".into()));
+    assert_eq!(s.list_options().query, "cl");
+    assert_eq!(s.take_effects(), vec![]);
+    press(&mut s, &Event::Paste("again".into()));
+    assert_eq!(s.list_options().query, "cl");
+    assert_eq!(s.take_effects(), vec![]);
+    // A later preview paste still reaches only its terminal.
+    press(&mut s, &paste);
+    s.take_effects();
+    press(&mut s, &Event::Paste("ls".into()));
+    assert_eq!(
+        s.take_effects(),
+        vec![Effect::Paste {
+            term: t(3),
+            text: "ls".into()
+        }]
+    );
+    assert_eq!(s.list_options().query, "cl");
+    // A preview chord's Search pin is not eaten by the preview's own routing:
+    // asked in the box, a Backspace press in the preview leaves the pin.
+    let mut s = previewing_3();
+    focus_on(&mut s, Focus::Toolbar);
+    press(&mut s, &paste);
+    focus_on(&mut s, Focus::Preview);
+    press(&mut s, &press_with(Key::A, Modifiers::NONE));
+    press(&mut s, &Event::Paste("q".into()));
+    assert_eq!(s.list_options().query, "q");
+}
+
+#[test]
+fn a_reopened_overview_edits_its_remembered_query() {
+    let reopen = |query: &str| {
+        let mut s = OverviewState::new(
+            OverviewRequest::Show,
+            Some(t(1)),
+            &default_bindings(),
+            ListOptions {
+                query: query.into(),
+                ..by_workspace()
+            },
+        );
+        s.set_view(overlay_sample());
+        s.refresh(&[], mine());
+        s.take_effects();
+        s
+    };
+    let bs = press_with(Key::Backspace, Modifiers::NONE);
+    // Backspace first edits the remembered query.
+    let mut s = reopen("lo");
+    press(&mut s, &ctrl_f());
+    press(&mut s, &bs);
+    assert_eq!(s.list_options().query, "l");
+    press(&mut s, &Event::Text("o".into()));
+    assert_eq!(s.list_options().query, "lo");
+    // With the row menu open, typing types nothing.
+    let mut s = reopen("lo");
+    press(&mut s, &press_with(Key::Menu, Modifiers::NONE));
+    assert!(s.menu().is_some());
+    press(&mut s, &Event::Text("x".into()));
+    press(&mut s, &bs);
+    assert_eq!(s.list_options().query, "lo");
+    // Escape clears, then closes.
+    let mut s = reopen("lo");
+    press(&mut s, &ctrl_f());
+    s.take_effects();
+    let esc = press_with(Key::Escape, Modifiers::NONE);
+    press(&mut s, &esc);
+    assert_eq!(s.list_options().query, "");
+    assert_eq!(s.take_effects(), vec![]);
+    press(&mut s, &esc);
+    assert_eq!(s.take_effects(), vec![Effect::Close]);
+    // A remembered query over the cap is cut in both.
+    let s = reopen(&"b".repeat(MAX_SEARCH_PATTERN + 5));
+    assert_eq!(s.list_options().query.len(), MAX_SEARCH_PATTERN);
+}
+
+#[test]
 fn the_overview_chord_still_closes_from_search() {
     let mut s = open();
     press(&mut s, &ctrl_f());
@@ -1125,7 +1246,7 @@ fn escape_clears_the_query_then_closes() {
 
     // From the list.
     let mut s = open();
-    s.set_query("cl".into());
+    s.set_query("cl");
     press(&mut s, &esc);
     assert_eq!(s.list_options().query, "");
     assert_eq!(s.take_effects(), vec![]);
@@ -1192,7 +1313,7 @@ fn the_filter_is_remembered_across_groupings() {
 fn list_options_survive_close_and_reopen() {
     let mut s = open();
     s.set_filter(StateFilter::Only(StatusView::Done));
-    s.set_query("lo".into());
+    s.set_query("lo");
     let kept = s.list_options();
     let again = OverviewState::new(
         OverviewRequest::Show,
@@ -1249,7 +1370,7 @@ fn a_changed_grouping_filter_or_query_drops_the_pin() {
     s.select(row_of(&s, 4));
     s.set_view(four_is(StatusView::Idle));
     s.refresh(&[], mine());
-    s.set_query("o".into());
+    s.set_query("o");
     s.refresh(&[], mine());
     assert_eq!(heading_of(&s, 4), Some(StatusView::Idle));
 
@@ -1261,7 +1382,7 @@ fn a_changed_grouping_filter_or_query_drops_the_pin() {
     s.set_view(four_is(StatusView::Idle));
     s.refresh(&[], mine());
     assert_eq!(listed_terminals(&s), [t(4)], "pinned against the filter");
-    s.set_query("logs".into());
+    s.set_query("logs");
     s.refresh(&[], mine());
     assert_eq!(listed_terminals(&s), none(), "a query change never pins");
 
@@ -1285,12 +1406,12 @@ fn a_changed_grouping_filter_or_query_drops_the_pin() {
 fn no_match_clears_selection_and_preview() {
     let mut s = open();
     assert_eq!(s.preview().term(), Some(t(1)));
-    s.set_query("zzz".into());
+    s.set_query("zzz");
     s.refresh(&[], mine());
     assert_eq!(s.selected_row(), None);
     assert_eq!(s.preview().term(), None);
     assert_eq!(sent(&mut s), vec![ClientMsg::Preview { term: None }]);
-    s.set_query(String::new());
+    s.set_query("");
     s.refresh(&[], mine());
     assert_eq!(s.selected_row(), s.rows().get(row_of(&s, 1)));
     assert_eq!(s.preview().term(), Some(t(1)));

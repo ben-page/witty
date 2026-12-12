@@ -17,8 +17,8 @@ use egui::{Event, Key, Pos2};
 use jetty_config::{Action, Chord, RowLayout};
 use jetty_core::OverviewLayout;
 use jetty_protocol::{
-    AttachTo, ClientMsg, OverviewRequest, OverviewView, SessionId, SessionView, StatusView,
-    TermUpdate, TerminalId, WorkspaceId, WorkspaceSummary,
+    AttachTo, ClientMsg, MAX_SEARCH_PATTERN, OverviewRequest, OverviewView, SessionId, SessionView,
+    StatusView, TermUpdate, TerminalId, WorkspaceId, WorkspaceSummary,
 };
 use jetty_render::GridView;
 
@@ -33,6 +33,7 @@ use super::model::{GroupBy, ListOptions, Row, StateFilter, select_next};
 use super::preview_state::PreviewState;
 use crate::key_tags::KeyTagger;
 use crate::key_units::KeyUnit;
+use crate::line_field::LineField;
 use crate::term_view::TermView;
 use crate::window_target::WindowTarget;
 
@@ -154,6 +155,9 @@ pub(crate) enum Effect {
 pub(super) enum PasteFor {
     /// The previewed terminal it was asked for in.
     Preview(TerminalId),
+    /// The search box: the text goes into it wherever the keyboard is by
+    /// then, never to a terminal.
+    Search,
 }
 
 /// What identifies a selectable row across rebuilds.
@@ -191,6 +195,9 @@ pub(crate) struct OverviewState {
     dialog: Option<OverviewDialog>,
     /// A Quit and End Everything list waits for the view.
     quit_all: bool,
+    /// The search box's text. The only writer of the list's query: the two
+    /// are equal after every key.
+    field: LineField,
     /// What a requested paste is for (the preview when asked there).
     paste_for: Option<PasteFor>,
     /// The configured chords the preview does not type: the Overview's and
@@ -218,8 +225,11 @@ impl OverviewState {
         bindings: &[(Chord, Action)],
         list: ListOptions,
     ) -> Self {
+        // A remembered query shows in the box and Backspace edits it.
+        let field = LineField::with_text(MAX_SEARCH_PATTERN, &list.query);
         let mut s = Self {
             list: ListState::new(list, focus),
+            field,
             focus: Focus::List,
             toolbar: ToolbarItem::Search,
             preview: PreviewState::new(focus),
@@ -236,6 +246,7 @@ impl OverviewState {
                 .push(Effect::Send(ClientMsg::Preview { term: focus }));
         }
         s.set_bindings(bindings);
+        s.sync_query();
         s
     }
 
@@ -557,9 +568,31 @@ impl OverviewState {
         }
     }
 
-    /// Searches for `q` (blank: everything).
-    pub(crate) fn set_query(&mut self, q: String) {
-        self.list.set_query(q);
+    /// Searches for `q` (blank: everything), as typed into the box.
+    #[cfg(test)]
+    pub(crate) fn set_query(&mut self, q: &str) {
+        self.field = LineField::with_text(MAX_SEARCH_PATTERN, q);
+        self.sync_query();
+    }
+
+    /// Mutable, for the keys; call [`sync_query`](Self::sync_query) after.
+    pub(super) fn field_mut(&mut self) -> &mut LineField {
+        &mut self.field
+    }
+
+    /// Pins the next paste to the search box.
+    pub(super) fn pin_paste_to_search(&mut self) {
+        self.paste_for = Some(PasteFor::Search);
+    }
+
+    /// Whether the next paste was asked for in the search box.
+    pub(super) fn paste_is_for_search(&self) -> bool {
+        self.paste_for == Some(PasteFor::Search)
+    }
+
+    /// Makes the list's query the box's text.
+    pub(super) fn sync_query(&mut self) {
+        self.list.set_query(self.field.text().to_owned());
     }
 
     /// Whether Clear all has something to clear: some terminal in any
