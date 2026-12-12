@@ -1412,10 +1412,6 @@ fn the_write_finder_tells_a_field_from_its_prefix() {
     assert_eq!(struct_fields(&t, "ClientApp"), ["a", "focus", "focused"]);
 }
 
-/// The directory whose parent modules the docs scan skips: plan 18 rewrites
-/// the overview's docs (#217), so a doc line written now would be rewritten.
-const DOCS_SKIPPED_DIR: &str = "overview";
-
 /// The modules `src` declares with `mod name;` (test-only ones too) whose
 /// name does not appear in backticks in its `//!` docs. A child named exactly
 /// `tests` is exempt: every parent has one and its docs need not say so.
@@ -1461,9 +1457,6 @@ fn the_module_docs_name_every_module() {
     let mut wrong = Vec::new();
     for file in &files {
         let shown = file.strip_prefix(&root).unwrap_or(file);
-        if shown.starts_with(DOCS_SKIPPED_DIR) {
-            continue;
-        }
         let src = fs::read_to_string(file).expect("a source file reads");
         let missing = undocumented_modules(&src);
         if !missing.is_empty() {
