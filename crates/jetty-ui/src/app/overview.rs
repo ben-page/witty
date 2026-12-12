@@ -234,7 +234,7 @@ impl ClientApp {
     /// Escape with a popup open (the Show menu) only closes the popup: egui
     /// does that when it draws it.
     pub(super) fn overview_keys(&mut self) {
-        let events = std::mem::take(&mut self.events);
+        let events = self.take_events();
         let has_workspace = self.has_workspace();
         let popup_open = egui::Popup::is_any_open(&self.ctx);
         debug_assert!(
@@ -265,7 +265,7 @@ impl ClientApp {
             ov.finish_keys(&mut self.key_tags);
         }
         self.overview_effects();
-        self.events = events;
+        self.put_back_events(events);
         // A filter or fold changed by a key shows in this frame's drawing.
         self.refresh_overview();
     }

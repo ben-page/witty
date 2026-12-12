@@ -1091,13 +1091,11 @@ fn assigned_fields(t: &[&str], fields: &[String]) -> BTreeSet<String> {
 /// field that leaves the list must be taken off it, and none may join.
 const SHARED_FIELDS: &[&str] = &[
     "client_state",
-    "events",
     "next_request",
     "overview",
     "overview_list",
     "preview_hold",
     "scratch",
-    "windows",
 ];
 
 #[test]

@@ -75,7 +75,7 @@ impl ClientApp {
         }
         // Pressing or releasing Ctrl with the pointer still arms or disarms the link under it.
         self.link_ctrl(mods.ctrl);
-        let events = std::mem::take(&mut self.events);
+        let events = self.take_events();
         for ev in &events {
             match ev {
                 Event::PointerButton {
@@ -108,7 +108,7 @@ impl ClientApp {
                 _ => {}
             }
         }
-        self.events = events;
+        self.put_back_events(events);
         self.resize_cursor(hover, layer);
         self.link_cursor();
     }

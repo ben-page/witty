@@ -53,7 +53,7 @@ impl ClientApp {
             | InputOwner::Terminal(_)
             | InputOwner::Nobody => {}
         }
-        let events = std::mem::take(&mut self.events);
+        let events = self.take_events();
         let mut routed = Vec::new();
         debug_assert!(
             covers(&self.units, &events),
@@ -132,6 +132,19 @@ impl ClientApp {
         }
         self.keys.finish_frame(&mut self.key_tags, &mut routed);
         self.dispatch(&mut routed);
+        self.put_back_events(events);
+    }
+
+    /// Lends out the frame's events (filled by [`Self::handle_keys`]) to a
+    /// pass that also needs `&mut self`; moving the buffer allocates nothing.
+    /// [`Self::put_back_events`] returns them.
+    pub(super) fn take_events(&mut self) -> Vec<egui::Event> {
+        std::mem::take(&mut self.events)
+    }
+
+    /// Returns the events [`Self::take_events`] lent out, for the frame's
+    /// later readers and the buffer's reuse next frame.
+    pub(super) fn put_back_events(&mut self, events: Vec<egui::Event>) {
         self.events = events;
     }
 

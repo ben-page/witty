@@ -200,11 +200,9 @@ impl ClientApp {
     fn tab_panel(&mut self, ui: &mut Ui) -> Option<Command> {
         // Taken out while the bar draws, so the facts can borrow the whole
         // window (moving the buffers allocates nothing).
-        let mut tab_rects = std::mem::take(&mut self.windows.tab_rects);
-        let mut cache = std::mem::take(&mut self.windows.tab_bar_cache);
+        let (mut tab_rects, mut cache) = self.windows.lend_tab_bar();
         let picked = self.draw_tab_panel(ui, &mut cache, &mut tab_rects);
-        self.windows.tab_rects = tab_rects;
-        self.windows.tab_bar_cache = cache;
+        self.windows.put_back_tab_bar(tab_rects, cache);
         picked
     }
 
@@ -945,7 +943,7 @@ mod tests {
                 "{h}: the panes keep their height: {pane:?}"
             );
             // The active tab, on the last row, past the cap, is scrolled into view.
-            let active = app.windows.tab_rects[usize::try_from(n - 1).unwrap()];
+            let active = app.windows.tab_rects()[usize::try_from(n - 1).unwrap()];
             assert!(
                 active.height() >= crate::tabs::TAB_H - 0.5
                     && active.top() >= above

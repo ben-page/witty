@@ -35,12 +35,34 @@ pub(super) struct WindowsUi {
     drops: DropOffers,
     /// Where each tab was drawn in the last frame, in index order; filled
     /// by the tab bar, which keeps its capacity (no allocation per frame).
-    pub(super) tab_rects: Vec<Rect>,
+    tab_rects: Vec<Rect>,
     /// The tab bar's titles, widths and rows, reused across frames.
-    pub(super) tab_bar_cache: crate::tabs::TabBarCache,
+    tab_bar_cache: crate::tabs::TabBarCache,
 }
 
 impl WindowsUi {
+    /// Lends the tab bar its buffers (where each tab was drawn, and its
+    /// cache) while it draws, so the bar can borrow the whole window; moving
+    /// them allocates nothing. [`Self::put_back_tab_bar`] returns them.
+    pub(super) fn lend_tab_bar(&mut self) -> (Vec<Rect>, crate::tabs::TabBarCache) {
+        (
+            std::mem::take(&mut self.tab_rects),
+            std::mem::take(&mut self.tab_bar_cache),
+        )
+    }
+
+    /// Returns what [`Self::lend_tab_bar`] lent, as the bar left it.
+    pub(super) fn put_back_tab_bar(&mut self, rects: Vec<Rect>, cache: crate::tabs::TabBarCache) {
+        self.tab_rects = rects;
+        self.tab_bar_cache = cache;
+    }
+
+    /// Where each tab was drawn in the last frame, in index order.
+    #[cfg(test)]
+    pub(super) fn tab_rects(&self) -> &[Rect] {
+        &self.tab_rects
+    }
+
     /// Queues a launch; it asks for its activation token once it is the
     /// oldest queued. Only [`ClientApp::queue_launch`] calls it.
     fn queue(&mut self, target: WindowTarget) {

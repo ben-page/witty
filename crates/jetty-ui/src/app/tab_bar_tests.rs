@@ -37,7 +37,7 @@ fn with_tabs(list: &[(u64, u64)]) -> ClientApp {
 
 /// Where tab `i` was drawn in the last frame.
 fn tab_rect(app: &ClientApp, i: usize) -> Rect {
-    app.windows.tab_rects[i]
+    app.windows.tab_rects()[i]
 }
 
 /// One drag frame, [`STEP`] after the last.
