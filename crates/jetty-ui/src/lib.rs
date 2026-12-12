@@ -27,7 +27,7 @@
 //! letters (`menus::tree`), menu mode's keys (`menus::mode`), the workspace
 //! switcher's rules (`workspaces`), the activity panel's entries, row text
 //! and open state (`activity`), the Overview's rows, actions and outcomes
-//! (`overview`), the search bar's query, matches and requests (`search`),
+//! (`overview`), the single-line text field (`line_field`), the search bar's query, matches and requests (`search`),
 //! select mode's keyboard cursor and selection (`select_mode`), the latency
 //! trace's update stamps (`latency`), the window title (`window_title`), what a new window shows (`window_target`), the
 //! settings in effect with this window's overrides of them
@@ -84,6 +84,7 @@ mod key_units;
 pub mod latency;
 #[cfg(test)]
 mod layering;
+mod line_field;
 mod links;
 mod menus;
 mod mirror;

@@ -124,7 +124,7 @@ impl ClientApp {
         self.pane_overlay(ui, bar.term, "jetty-search-bar", |ui| {
             ui.horizontal(|ui| {
                 ui.label("Find");
-                let (cut, tail) = query_tail(&bar.query, SHOWN_QUERY_CHARS);
+                let (cut, tail) = query_tail(bar.query(), SHOWN_QUERY_CHARS);
                 let ellipsis = if cut { "…" } else { "" };
                 ui.label(RichText::new(format!("{ellipsis}{tail}\u{258f}")).monospace());
                 if bar.regex {

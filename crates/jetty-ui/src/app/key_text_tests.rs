@@ -56,7 +56,10 @@ fn closing_the_search_bar_by_its_chord_types_nothing() {
     // egui-winit sends Alt chords' text (only Ctrl and Cmd withhold it).
     app.frame(vec![press_with(Key::F, Modifiers::ALT), text("f")]);
     assert!(app.mode.search().is_some(), "the chord opens the bar");
-    assert_eq!(app.mode.search().map(|b| b.query.as_str()), Some(""));
+    assert_eq!(
+        app.mode.search().map(crate::search::SearchBar::query),
+        Some("")
+    );
     app.take_sent();
 
     app.frame(vec![press_with(Key::F, Modifiers::ALT), text("f")]);

@@ -726,7 +726,10 @@ fn a_keypad_multiply_a_mode_takes_uses_up_its_record() {
     tap.push(multiply(KeyAction::Press));
     tap.push(multiply(KeyAction::Release));
     app.frame(vec![text("*")]);
-    assert_eq!(app.mode.search().map(|b| b.query.as_str()), Some("*"));
+    assert_eq!(
+        app.mode.search().map(crate::search::SearchBar::query),
+        Some("*")
+    );
     app.end_mode();
     app.take_sent();
     app.frame(vec![text("*")]);

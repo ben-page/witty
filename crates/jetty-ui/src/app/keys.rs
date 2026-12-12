@@ -827,11 +827,14 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
         app.frame(Vec::new());
         app.frame(vec![egui::Event::Text("ab".to_owned())]);
         app.open_search(term(1));
-        assert_eq!(app.mode.search().map(|b| b.query.as_str()), Some("ab"));
+        assert_eq!(
+            app.mode.search().map(crate::search::SearchBar::query),
+            Some("ab")
+        );
         // On another terminal: a new bar.
         app.open_search(term(2));
         assert_eq!(
-            app.mode.search().map(|b| (b.term, b.query.as_str())),
+            app.mode.search().map(|b| (b.term, b.query())),
             Some((term(2), ""))
         );
     }

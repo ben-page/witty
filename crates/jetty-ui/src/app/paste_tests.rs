@@ -273,7 +273,10 @@ fn paste_raw_command_with_the_search_bar_open_fills_the_query() {
     assert!(app.mode.search().is_some());
     app.run(Command::PasteRaw(term(1)));
     app.frame(vec![Event::Paste("abc".into())]);
-    assert_eq!(app.mode.search().map(|b| b.query.as_str()), Some("abc"));
+    assert_eq!(
+        app.mode.search().map(crate::search::SearchBar::query),
+        Some("abc")
+    );
     assert_eq!(app.selection.queued_paste(), None);
     assert!(!app.dialog.is_open());
     // The bar searched (and asked for this frame's visible matches);

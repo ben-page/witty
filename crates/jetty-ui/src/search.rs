@@ -18,6 +18,7 @@ use jetty_protocol::{
 };
 
 use crate::key_units::KeyUnit;
+use crate::line_field::LineField;
 
 /// Where searches start and wrap, from the terminal's view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -142,7 +143,7 @@ pub struct SearchBar {
     /// The terminal searched.
     pub term: TerminalId,
     /// The pattern typed so far (at most `MAX_SEARCH_PATTERN` bytes).
-    pub query: String,
+    field: LineField,
     /// The pattern is a regular expression (Alt+R).
     pub regex: bool,
     /// What the last search found.
@@ -193,7 +194,7 @@ impl SearchBar {
     pub fn new(term: TerminalId) -> Self {
         Self {
             term,
-            query: String::new(),
+            field: LineField::new(MAX_SEARCH_PATTERN),
             regex: false,
             status: SearchStatus::Idle,
             current: None,
@@ -204,6 +205,12 @@ impl SearchBar {
             visible_in_flight: None,
             generation: 0,
         }
+    }
+
+    /// The pattern typed so far.
+    #[must_use]
+    pub fn query(&self) -> &str {
+        self.field.text()
     }
 
     /// Reads one unit of input (a key press with its text). Text, a key's
@@ -217,14 +224,14 @@ impl SearchBar {
     /// `MAX_SEARCH_PATTERN` bytes is not added.
     pub(crate) fn key(&mut self, unit: &KeyUnit<'_>, input: &BarInput<'_>) -> BarKey {
         match unit.event {
-            Event::Text(text) | Event::Paste(text) => self.append(text, &input.edges),
+            Event::Text(_) | Event::Paste(_) => self.edit(unit, &input.edges),
             Event::Key {
                 key,
                 physical_key,
                 pressed: true,
                 modifiers,
                 ..
-            } => self.press(*key, *physical_key, *modifiers, unit.text, input),
+            } => self.press(unit, *key, *physical_key, *modifiers, input),
             _ => BarKey::Consumed,
         }
     }
@@ -233,10 +240,10 @@ impl SearchBar {
     /// chord, or typing.
     fn press(
         &mut self,
+        unit: &KeyUnit<'_>,
         key: Key,
         physical: Option<Key>,
         mods: Modifiers,
-        text: Option<&str>,
         input: &BarInput<'_>,
     ) -> BarKey {
         if is_paste(key, physical, mods, input.bindings) {
@@ -258,39 +265,21 @@ impl SearchBar {
                 };
                 self.step(direction, &input.edges)
             }
-            Key::Backspace if !chord => {
-                if self.query.pop().is_some() {
-                    self.query_changed(&input.edges)
-                } else {
-                    BarKey::Consumed
-                }
-            }
             Key::R if mods.alt && !mods.ctrl && !mods.shift => {
                 self.regex = !self.regex;
                 self.query_changed(&input.edges)
             }
-            // A chord types nothing, even where the platform sends text.
-            _ => match text {
-                Some(text) if !chord => self.append(text, &input.edges),
-                _ => BarKey::Consumed,
-            },
+            // Backspace and typing: the field's. A chord types nothing, even where the platform sends text.
+            _ => self.edit(unit, &input.edges),
         }
     }
 
-    /// Appends `text` without its control characters, stopping before the
-    /// first character that would not fit whole.
-    fn append(&mut self, text: &str, edges: &SearchEdges) -> BarKey {
-        let before = self.query.len();
-        for c in text.chars().filter(|c| !c.is_control()) {
-            if self.query.len() + c.len_utf8() > MAX_SEARCH_PATTERN {
-                break;
-            }
-            self.query.push(c);
-        }
-        if self.query.len() == before {
-            BarKey::Consumed
-        } else {
+    /// The field reads `unit`; a changed query searches again.
+    fn edit(&mut self, unit: &KeyUnit<'_>, edges: &SearchEdges) -> BarKey {
+        if self.field.key(unit) {
             self.query_changed(edges)
+        } else {
+            BarKey::Consumed
         }
     }
 
@@ -300,7 +289,7 @@ impl SearchBar {
         self.generation = self.generation.wrapping_add(1);
         self.current = None;
         self.visible.clear();
-        if self.query.is_empty() {
+        if self.query().is_empty() {
             self.search = None;
             self.status = SearchStatus::Idle;
             return BarKey::Consumed;
@@ -317,13 +306,13 @@ impl SearchBar {
 
     /// The query as the wire carries it; `None` over `MAX_SEARCH_PATTERN` bytes (refused, never cut).
     fn pattern(&self) -> Option<WireText<MAX_SEARCH_PATTERN>> {
-        WireText::try_new(self.query.as_str()).ok()
+        WireText::try_new(self.query()).ok()
     }
 
     /// Enter or Shift+Enter: the next match from the current one (from the
     /// viewport's last cell when there is none).
     fn step(&mut self, direction: Direction, edges: &SearchEdges) -> BarKey {
-        if self.query.is_empty() || self.status == SearchStatus::BadQuery {
+        if self.query().is_empty() || self.status == SearchStatus::BadQuery {
             return BarKey::Consumed;
         }
         let Some(pattern) = self.pattern() else {
@@ -447,7 +436,7 @@ impl SearchBar {
     /// `row_starts`, `cols` wide: one when the viewport, the query or the
     /// regex flag changed since the last, and none is waiting for its answer.
     pub fn visible_request(&mut self, row_starts: &[Pos], cols: u16) -> Option<ClientMsg> {
-        if self.query.is_empty() || self.status == SearchStatus::BadQuery || cols == 0 {
+        if self.query().is_empty() || self.status == SearchStatus::BadQuery || cols == 0 {
             self.visible.clear();
             return None;
         }
@@ -661,7 +650,7 @@ mod tests {
             send(&mut b, &press_with(Key::Backspace, Modifiers::NONE)),
             BarKey::Consumed
         );
-        assert_eq!((b.query.as_str(), b.status), ("", SearchStatus::Idle));
+        assert_eq!((b.query(), b.status), ("", SearchStatus::Idle));
         // Nothing left to delete.
         assert_eq!(
             send(&mut b, &press_with(Key::Backspace, Modifiers::NONE)),
@@ -831,7 +820,7 @@ mod tests {
         for ev in &keys {
             assert_eq!(send(&mut b, ev), BarKey::Consumed, "{ev:?}");
         }
-        assert_eq!(b.query, "");
+        assert_eq!(b.query(), "");
 
         // Typed text and pasted text go into the query.
         let (_, q) = searched(send(&mut b, &text("ls")));
@@ -848,14 +837,14 @@ mod tests {
             ),
             BarKey::Paste
         );
-        assert_eq!(b.query, "ls -la");
+        assert_eq!(b.query(), "ls -la");
 
         // A Ctrl chord's text never lands in the query either.
         assert_eq!(
             send_typed(&mut b, &press_with(Key::C, Modifiers::CTRL), "c"),
             BarKey::Consumed
         );
-        assert_eq!(b.query, "ls -la");
+        assert_eq!(b.query(), "ls -la");
 
         // A plain key's text is typed.
         let (_, q) = searched(send_typed(
@@ -886,7 +875,7 @@ mod tests {
             send_typed(&mut b, &press_with(Key::C, ctrl_shift), "C"),
             BarKey::Copy
         );
-        assert_eq!(b.query, "x", "the copy chord types nothing");
+        assert_eq!(b.query(), "x", "the copy chord types nothing");
         assert_eq!(send(&mut b, &press_with(Key::F, ctrl_shift)), BarKey::Close);
     }
 
@@ -897,13 +886,13 @@ mod tests {
         let (_, q) = searched(send(&mut b, &Event::Paste(full)));
         assert_eq!(q.pattern.len(), MAX_SEARCH_PATTERN);
         assert_eq!(send(&mut b, &text("b")), BarKey::Consumed);
-        assert_eq!(b.query.len(), MAX_SEARCH_PATTERN);
+        assert_eq!(b.query().len(), MAX_SEARCH_PATTERN);
 
         // A character that does not fit whole is not split.
         let mut b = bar();
         send(&mut b, &Event::Paste("a".repeat(MAX_SEARCH_PATTERN - 1)));
         assert_eq!(send(&mut b, &text("é")), BarKey::Consumed);
-        assert_eq!(b.query.len(), MAX_SEARCH_PATTERN - 1);
+        assert_eq!(b.query().len(), MAX_SEARCH_PATTERN - 1);
     }
 
     #[test]
@@ -924,7 +913,7 @@ mod tests {
         let (_, q) = searched(send_typed(&mut b, &press_with(Key::R, Modifiers::ALT), "r"));
         assert_eq!((q.kind, q.from), (PatternKind::Regex, edges().start));
         assert!(b.regex);
-        assert_eq!(b.query, "a.b");
+        assert_eq!(b.query(), "a.b");
         let (_, q) = searched(send(&mut b, &press_with(Key::R, Modifiers::ALT)));
         assert_eq!(q.kind, PatternKind::Literal);
     }
