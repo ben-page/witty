@@ -2,19 +2,23 @@
 //! Everything, restored as detached workspaces with fresh shells, and held commands run only when asked. On
 //! scripted terminals whose servers keep their stores in a state dir, as a real server does.
 
+#![allow(clippy::expect_used)]
+
 mod common;
 
 use std::path::Path;
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use common::{
-    LIVENESS, PROGRAM, TestServer, attach, attach_with, canonical_tempdir, cwd_of, leaves, script,
-    type_reaches, written,
+    LIVENESS, PROGRAM, TestClient, TestServer, attach, attach_with, canonical_tempdir, cwd_of,
+    leaves, script, type_reaches, written,
 };
 use jetty_core::{LayoutStore, SavedLayout};
 use jetty_persist::JsonLayoutStore;
 use jetty_protocol::{AttachTo, ClientMsg, SplitDir, TerminalId};
+use jetty_pty::testing::ScriptedSpawner;
 
 /// Polls the layouts file in `state` until `pred` holds (the save is debounced on the persist thread).
 fn wait_layouts(state: &Path, what: &str, pred: impl Fn(&SavedLayout) -> bool) -> SavedLayout {
@@ -229,9 +233,12 @@ fn a_held_command_waits_while_a_program_runs() {
         term: TerminalId::from(t),
         run: true,
     });
-    c.wait_until("the notice", |c| {
-        c.notices.iter().any(|n| n.contains("held command waits"))
-    });
+    c.sync();
+    assert!(
+        c.notices.iter().any(|n| n.contains("held command waits")),
+        "{:?}",
+        c.notices
+    );
     let ws = c.wait_workspace(|_| true);
     assert!(
         ws.terminals
@@ -239,4 +246,102 @@ fn a_held_command_waits_while_a_program_runs() {
             .any(|v| v.id.0 == t && v.held_command.is_some()),
         "still held"
     );
+}
+
+/// What [`unsampled_window`] sets up: the server and the Overview client are kept alive for the test.
+struct Unsampled {
+    _dirs: (tempfile::TempDir, tempfile::TempDir),
+    _server: TestServer,
+    _overview: TestClient,
+    window: TestClient,
+    spawner: Arc<ScriptedSpawner>,
+    held: u64,
+}
+
+/// A server whose busy poll never samples, with a client in the Overview that started no terminal and saw the
+/// restored workspace `crashed`; then a window attached to that workspace. Returns the window, the spawner and the
+/// terminal holding the command, before `AnswerHeld`.
+fn unsampled_window(foreground: Option<u32>) -> Unsampled {
+    let state = tempfile::tempdir().expect("state dir");
+    let (d, dir) = canonical_tempdir();
+    std::fs::write(state.path().join("layouts.json"), crashed_layout(&dir)).expect("write");
+    let (server, spawner) = TestServer::scripted_in(state.path(), |cfg| {
+        cfg.intervals.busy_poll = Duration::from_secs(3600);
+    });
+    let mut o = attach_with(&server, AttachTo::Overview);
+    o.send(&ClientMsg::SubscribeOverview { on: true });
+    o.wait_overview(|v| v.workspaces.iter().any(|w| w.name == "crashed"));
+    let specs = spawner.specs();
+    assert_eq!(specs.len(), 2, "the Overview started no terminal");
+    if foreground.is_some() {
+        for (id, _) in &specs {
+            spawner
+                .terminal(*id)
+                .expect("a scripted terminal")
+                .set_foreground(foreground);
+        }
+    }
+    let mut c = server.connect();
+    let ws = c.wait_workspace(|w| !w.tabs.is_empty());
+    let t = leaves(&ws.tabs[0])[0];
+    Unsampled {
+        _dirs: (state, d),
+        _server: server,
+        _overview: o,
+        window: c,
+        spawner,
+        held: t,
+    }
+}
+
+#[test]
+fn a_held_command_waits_for_a_program_the_first_poll_has_not_seen() {
+    let mut u = unsampled_window(Some(PROGRAM));
+    let (c, spawner, t) = (&mut u.window, &u.spawner, u.held);
+    // The attach's poll asks the terminal now, as the answer must.
+    c.wait_until("the terminal busy", |c| c.busy.get(&t) == Some(&true));
+    c.send(&ClientMsg::AnswerHeld {
+        term: TerminalId::from(t),
+        run: true,
+    });
+    c.sync();
+    assert!(
+        c.notices.iter().any(|n| n.contains("held command waits")),
+        "{:?}",
+        c.notices
+    );
+    let ws = c.wait_workspace(|_| true);
+    assert!(
+        ws.terminals
+            .iter()
+            .any(|v| v.id.0 == t && v.held_command.is_some()),
+        "still held"
+    );
+    let typed = written(spawner, t);
+    assert!(!typed.contains("echo held-"), "{typed:?}");
+}
+
+#[test]
+fn a_held_command_runs_at_once_when_the_shell_owns_the_foreground_before_the_first_poll() {
+    let mut u = unsampled_window(None);
+    let (c, spawner, t) = (&mut u.window, &u.spawner, u.held);
+    c.send(&ClientMsg::AnswerHeld {
+        term: TerminalId::from(t),
+        run: true,
+    });
+    c.sync();
+    assert!(
+        !c.notices.iter().any(|n| n.contains("held command waits")),
+        "{:?}",
+        c.notices
+    );
+    let ws = c.wait_workspace(|_| true);
+    assert!(
+        ws.terminals
+            .iter()
+            .all(|v| v.id.0 != t || v.held_command.is_none()),
+        "the held command is gone"
+    );
+    let typed = written(spawner, t);
+    assert!(typed.contains("echo held-$((40+2))"), "{typed:?}");
 }

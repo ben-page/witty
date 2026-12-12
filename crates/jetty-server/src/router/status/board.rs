@@ -6,6 +6,7 @@ use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
 use jetty_core::{Status, StatusEngine, StatusInput, StatusThresholds, Tab, TerminalId, loudest};
+use jetty_term::ports::TerminalIo;
 
 use crate::output_activity::OutputActivity;
 
@@ -206,6 +207,14 @@ impl StatusBoard {
     /// before the first sample.
     pub(crate) fn foreground_is_shell(&self, t: TerminalId) -> Option<bool> {
         self.slots.get(&t).and_then(|s| s.fg_shell)
+    }
+
+    /// Whether the shell owns `t`'s foreground: the last poll's sample when there is one (one ioctl per terminal
+    /// per poll), else asked of `h` now. What a busy flag and a held command's answer both mean by "no program
+    /// runs".
+    pub(crate) fn shell_in_foreground(&self, t: TerminalId, h: &dyn TerminalIo) -> bool {
+        self.foreground_is_shell(t)
+            .unwrap_or_else(|| self.shell_owns(t, h.foreground_pid(), h.shell_pid()))
     }
 
     /// Whether a notification from `t` at `now` may go to its window: at

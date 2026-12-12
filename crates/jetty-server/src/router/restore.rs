@@ -93,7 +93,11 @@ impl Router {
         let Some(ws) = self.model.workspace_of(t) else {
             return;
         };
-        let busy = self.status.board().foreground_is_shell(t) == Some(false)
+        // The busy flag's question (`poll_busy`): a terminal the router no longer holds is not running a program.
+        let busy = self
+            .terminals
+            .get(t)
+            .is_some_and(|h| !self.status.board().shell_in_foreground(t, h))
             || self
                 .model
                 .terminal(t)

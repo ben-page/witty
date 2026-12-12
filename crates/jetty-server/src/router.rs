@@ -850,12 +850,7 @@ impl Router {
             let Some(h) = self.terminals.get(*t) else {
                 continue;
             };
-            // The status poll's sample when there is one (one ioctl per
-            // terminal per poll), else asked now.
-            let board = self.status.board();
-            let shell = board
-                .foreground_is_shell(*t)
-                .unwrap_or_else(|| board.shell_owns(*t, h.foreground_pid(), h.shell_pid()));
+            let shell = self.status.board().shell_in_foreground(*t, h);
             let busy = !shell;
             if s.busy.insert(*t, busy) != Some(busy) {
                 let msg = ServerMsg::ForegroundBusy {
