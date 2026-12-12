@@ -1,0 +1,691 @@
+//! The client's connection to the server: a state machine over a
+//! [`Transport`], so it can be tested without a socket.
+//!
+//! # Threads and the send path
+//!
+//! A [`Connection`] runs two threads. The reader first runs the handshake
+//! ([`client_handshake`]: `Hello`, `Attach`, then the server's answer), then
+//! pulls messages with `recv_timeout`, validates them, queues them for the UI
+//! and calls the repaint callback. The writer drains an unbounded queue of
+//! outgoing messages once the handshake succeeded, so what a window queued
+//! before `Welcome` follows `Attach`, in order. [`Connection::send`] only
+//! pushes onto that queue, so the UI thread never waits for the socket, even
+//! when the server is slow to read. The cost is that a stalled server lets the
+//! queue grow; input is small and the server is the user's own process, so
+//! this is accepted over dropping keystrokes.
+//!
+//! Both halves share one [`Transport`] (`&self` methods), which is what lets
+//! a send go out while the reader is blocked waiting: with a single `&mut`
+//! transport, a send would have to wait for the reader's timeout slice.
+//!
+//! # One type, any transport
+//!
+//! [`Connection`] names no transport: its threads are generic over the one
+//! they are started with, and the handle keeps only what it calls itself
+//! (closing the transport, stopping its server) behind one box. So the
+//! window holds a connection of one type, and a test holds the same type
+//! over an in-memory pair (`Connection::pair`, no thread): the window's
+//! `send`, `drain` and `handle` run as they do over the socket.
+//!
+//! The window never connects itself: the composition root gives it a
+//! [`Connect`] (in `apps/client`, [`connect_or_start_server`] with the
+//! server's start).
+//!
+//! # Modules
+//!
+//! This module holds the state, [`Connection`] and its two threads;
+//! `transport` the transport and its socket implementation;
+//! `server_process` the server's pinned process and how it is stopped;
+//! `connect` the connect (and start) at the socket path.
+// A match on a wire enum names every variant, so a new variant is a compile error here (#198).
+#![deny(clippy::wildcard_enum_match_arm)]
+
+mod connect;
+mod server_process;
+mod transport;
+
+use std::any::Any;
+use std::io;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::Duration;
+
+use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
+use jetty_platform::PlatformError;
+use jetty_protocol::handshake::{ClientHello, HandshakeError, client_handshake};
+use jetty_protocol::{
+    AttachTo, ClientEnv, ClientMsg, LaunchSpec, SUPPORTED_PROTOS, ServerMsg, validate_server_msg,
+};
+
+use crate::latency::FrameStamps;
+
+pub use connect::connect_or_start_server;
+pub(crate) use server_process::STOP_GRACE;
+pub use server_process::StopError;
+pub use transport::{SocketTransport, Transport};
+
+/// Where the connection stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ConnState {
+    /// `Hello` sent, no answer yet.
+    Connecting,
+    /// The server accepted the handshake.
+    Ready,
+    /// The server speaks another protocol version.
+    Incompatible {
+        /// The server's version string.
+        server_version: String,
+        /// The server's protocol version: lower than
+        /// [`jetty_protocol::PROTO_VERSION`] means an older server, which the
+        /// client may stop and replace.
+        server_proto: u32,
+    },
+    /// The connection ended without the server saying why: it stopped, it
+    /// crashed, or it sent something invalid.
+    ServerGone,
+    /// The server closed this window on purpose (`WindowClosed`); the app
+    /// should exit.
+    Closed,
+    /// The server carried out this launch's request in another window
+    /// (`HandedOff`, single window mode); the process exits without a window
+    /// of its own.
+    HandedOff,
+}
+
+/// Errors from setting up a connection.
+#[derive(Debug, thiserror::Error)]
+pub enum UiError {
+    /// No server is listening, even after starting one.
+    #[error("could not connect to the Jetty server: {0}")]
+    Connect(PlatformError),
+    /// Starting the server failed.
+    #[error("could not start the Jetty server: {0}")]
+    StartServer(io::Error),
+    /// The socket's owner is another user.
+    #[error("the server socket belongs to another user")]
+    UntrustedPeer,
+    /// Setting up the connection threads or socket failed.
+    #[error("connection setup failed: {0}")]
+    Io(io::Error),
+    /// Stopping an incompatible server failed.
+    #[error("could not stop the old Jetty server: {0}")]
+    StopServer(StopError),
+}
+
+impl From<io::Error> for UiError {
+    fn from(e: io::Error) -> Self {
+        Self::Io(e)
+    }
+}
+
+/// How often the reader wakes to check whether the connection was dropped.
+const POLL: Duration = Duration::from_millis(100);
+
+struct Shared {
+    state: Mutex<ConnState>,
+    stop: AtomicBool,
+    /// The version `Welcome` was accepted at; 0 before.
+    proto: AtomicU32,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Shared {
+    fn new() -> Self {
+        Self {
+            state: Mutex::new(ConnState::Connecting),
+            stop: AtomicBool::new(false),
+            proto: AtomicU32::new(0),
+        }
+    }
+
+    /// Whether the connection can still carry messages.
+    fn live(&self) -> bool {
+        matches!(*lock(&self.state), ConnState::Connecting | ConnState::Ready)
+    }
+
+    fn proto(&self) -> Option<u32> {
+        Some(self.proto.load(Ordering::SeqCst)).filter(|&p| p != 0)
+    }
+
+    /// Sets the state unless the connection already ended for a known
+    /// reason (a later EOF must not turn `Closed` into `ServerGone`).
+    fn end_with(&self, state: ConnState) {
+        let mut cur = lock(&self.state);
+        if matches!(*cur, ConnState::Connecting | ConnState::Ready) {
+            *cur = state;
+        }
+    }
+}
+
+/// What a connection's handle keeps of its transport once the threads hold
+/// it: closing it, and stopping the server behind it.
+trait TransportEnd: Any + Send + Sync {
+    /// See [`Transport::close`].
+    fn close(&self);
+    /// See [`Transport::stop_server`].
+    fn stop_server(&self, grace: Duration) -> Result<(), StopError>;
+}
+
+impl<T: Transport> TransportEnd for Arc<T> {
+    fn close(&self) {
+        Transport::close(&**self);
+    }
+
+    fn stop_server(&self, grace: Duration) -> Result<(), StopError> {
+        Transport::stop_server(&**self, grace)
+    }
+}
+
+/// Connects the window, starting the server if needed: built by the
+/// composition root (`apps/client`: [`connect_or_start_server`] with the
+/// server's start), called on the window's background connect thread, never
+/// on the UI thread.
+pub type Connect = Arc<dyn Fn(ConnectRequest) -> Result<Connection, UiError> + Send + Sync>;
+
+/// What the window asks a [`Connect`] for: what [`Connection::traced`] takes
+/// besides the transport.
+pub struct ConnectRequest {
+    /// What `Attach` asks for.
+    pub attach: AttachTo,
+    /// The workspace's first launch, if the attach creates one.
+    pub launch: Option<LaunchSpec>,
+    /// This client's session variables.
+    pub env: ClientEnv,
+    /// Wakes the window after each message or state change.
+    pub repaint: Box<dyn Fn() + Send>,
+    /// The latency trace's arrival stamps.
+    pub trace: Arc<FrameStamps>,
+}
+
+/// A live connection. Dropping it ends the connection.
+pub struct Connection {
+    /// Closes the transport and stops its server; the threads hold the rest.
+    transport: Box<dyn TransportEnd>,
+    shared: Arc<Shared>,
+    out: Sender<ClientMsg>,
+    incoming: Receiver<ServerMsg>,
+    repaint: Arc<Repaint>,
+    /// What `Attach` asked for.
+    attach: AttachTo,
+}
+
+impl Connection {
+    /// The negotiated protocol version once `Welcome` was accepted; `None`
+    /// before.
+    #[must_use]
+    pub fn proto(&self) -> Option<u32> {
+        self.shared.proto()
+    }
+
+    /// What this connection's `Attach` asked for (after
+    /// [`connect_or_start_server`] chose it).
+    pub(crate) fn attach(&self) -> &AttachTo {
+        &self.attach
+    }
+
+    /// Starts the reader and writer threads. The reader runs the handshake:
+    /// `Hello`, then `Attach { to: attach, launch, env }` (`launch` starts a
+    /// workspace the attach creates; the app passes the default profile; `env`
+    /// is this client's session variables), then it waits for `Welcome`.
+    /// `repaint` runs after each message or state change (the app passes
+    /// `ctx.request_repaint`). Messages sent before `Welcome` are queued and
+    /// written after it.
+    ///
+    /// `Attach` goes right behind `Hello`, which only a client that speaks one
+    /// version may do (the server reads `Attach` after it sent `Welcome`).
+    /// ADR-0029's rule: a client that speaks more than one version sends
+    /// nothing after `Hello` until `Welcome` arrives, since the negotiated
+    /// version decides how later messages are encoded.
+    ///
+    /// # Errors
+    /// A thread could not be started.
+    pub fn new<T: Transport>(
+        transport: T,
+        attach: AttachTo,
+        launch: Option<LaunchSpec>,
+        env: ClientEnv,
+        repaint: Box<dyn Fn() + Send>,
+    ) -> Result<Self, UiError> {
+        Self::traced(
+            transport,
+            attach,
+            launch,
+            env,
+            repaint,
+            Arc::new(FrameStamps::new(false)),
+        )
+    }
+
+    /// [`Self::new`], with the reader stamping each update's arrival in
+    /// `trace` (the latency trace, see [`crate::latency`]).
+    ///
+    /// # Errors
+    /// A thread could not be started.
+    pub fn traced<T: Transport>(
+        transport: T,
+        attach: AttachTo,
+        launch: Option<LaunchSpec>,
+        env: ClientEnv,
+        repaint: Box<dyn Fn() + Send>,
+        trace: Arc<FrameStamps>,
+    ) -> Result<Self, UiError> {
+        let transport = Arc::new(transport);
+        let shared = Arc::new(Shared::new());
+        let (out, out_rx) = unbounded::<ClientMsg>();
+        let (in_tx, incoming) = unbounded::<ServerMsg>();
+        // The reader sends once when the handshake succeeded; it drops the sender unsent when it did not.
+        let (welcomed_tx, welcomed_rx) = bounded::<()>(1);
+        let hello = ClientHello {
+            client_version: env!("CARGO_PKG_VERSION").into(),
+            attach: attach.clone(),
+            launch,
+            env,
+        };
+        let repaint = Arc::new(Repaint(Mutex::new(repaint)));
+        {
+            let (t, s, r) = (
+                Arc::clone(&transport),
+                Arc::clone(&shared),
+                Arc::clone(&repaint),
+            );
+            thread::Builder::new()
+                .name("jetty-conn-read".into())
+                .spawn(move || read_loop(&*t, &s, hello, welcomed_tx, &in_tx, &r, &trace))?;
+        }
+        {
+            let (t, s) = (Arc::clone(&transport), Arc::clone(&shared));
+            thread::Builder::new()
+                .name("jetty-conn-write".into())
+                .spawn(move || write_loop(&*t, &s, &welcomed_rx, &out_rx))?;
+        }
+        Ok(Self {
+            transport: Box::new(transport),
+            shared,
+            out,
+            incoming,
+            repaint,
+            attach,
+        })
+    }
+
+    /// Replaces the callback run after each message or state change (a
+    /// connection made before the window wakes the window once it exists),
+    /// and runs it once for what already arrived.
+    pub fn set_repaint(&self, repaint: Box<dyn Fn() + Send>) {
+        *lock(&self.repaint.0) = repaint;
+        self.repaint.call();
+    }
+
+    /// Whether messages wait to be taken with [`Self::try_iter`].
+    #[must_use]
+    pub fn has_pending(&self) -> bool {
+        !self.incoming.is_empty()
+    }
+
+    /// The current state.
+    pub fn state(&self) -> ConnState {
+        lock(&self.shared.state).clone()
+    }
+
+    /// Queues `msg` for the server. Never blocks; unless the connection is
+    /// connecting or ready the message is dropped.
+    pub fn send(&self, msg: ClientMsg) {
+        if self.shared.live() {
+            let _ = self.out.send(msg);
+        }
+    }
+
+    /// Stops the server this connection reached (used when it is an older,
+    /// incompatible one): `SIGTERM`, then `SIGKILL` after `grace`. Returns
+    /// once the process is gone. Blocks: call it off the UI thread.
+    ///
+    /// # Errors
+    /// See [`StopError`].
+    pub fn stop_server(&self, grace: Duration) -> Result<(), StopError> {
+        self.transport.stop_server(grace)
+    }
+
+    /// The messages that arrived since the last call, without waiting.
+    /// Handshake, `WindowClosed` and `HandedOff` are reported through
+    /// [`Self::state`], not here.
+    pub fn try_iter(&self) -> impl Iterator<Item = ServerMsg> + '_ {
+        self.incoming.try_iter()
+    }
+}
+
+impl Drop for Connection {
+    fn drop(&mut self) {
+        self.shared.stop.store(true, Ordering::SeqCst);
+        self.transport.close();
+        // The writer ends when `out` is dropped with this struct.
+    }
+}
+
+/// The repaint callback, shared by the reader and writer threads.
+struct Repaint(Mutex<Box<dyn Fn() + Send>>);
+
+impl Repaint {
+    fn call(&self) {
+        (lock(&self.0))();
+    }
+}
+
+/// What the reader does after handling one message.
+enum Next {
+    Continue,
+    Stop,
+}
+
+/// Runs the handshake, then (once welcomed, after telling the writer through
+/// `welcomed`) reads until the connection ends, however it ends; then closes
+/// the transport: the writer stops, and nothing is sent to a dead connection.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the reader owns `welcomed`: dropping it when it returns ends a writer still waiting on it"
+)]
+fn read_loop<T: Transport>(
+    t: &T,
+    shared: &Shared,
+    hello: ClientHello,
+    welcomed: Sender<()>,
+    incoming: &Sender<ServerMsg>,
+    repaint: &Repaint,
+    trace: &FrameStamps,
+) {
+    let ok = handshake(t, shared, hello, SUPPORTED_PROTOS);
+    if !shared.stop.load(Ordering::SeqCst) {
+        repaint.call();
+    }
+    if ok {
+        // Cannot fail while the writer waits; a writer already gone needs nothing.
+        let _ = welcomed.send(());
+        read_until_end(t, shared, incoming, repaint, trace);
+    }
+    t.close();
+}
+
+/// Runs [`client_handshake`] over `t` and records its outcome in `shared`:
+/// `Ready` at the negotiated version, `Incompatible`, or `ServerGone` (a
+/// hang-up, an invalid answer, anything but `Welcome`). Returns whether the
+/// server welcomed this client.
+///
+/// The wait for the answer checks `shared.stop` every [`POLL`], as the read
+/// loop does, so a connection dropped while it waits ends it (the drop also
+/// closes the transport, which wakes a blocked read or write); a dropped
+/// connection's outcome is not kept.
+fn handshake<T: Transport>(t: &T, shared: &Shared, hello: ClientHello, supported: &[u32]) -> bool {
+    let recv = || {
+        while !shared.stop.load(Ordering::SeqCst) {
+            match t.recv_timeout(POLL) {
+                Ok(None) => {}
+                Ok(Some(msg)) => {
+                    if let Err(e) = validate_server_msg(&msg) {
+                        tracing::warn!(error = %e, "invalid message from server; treating it as gone");
+                        return Err(io::Error::new(io::ErrorKind::InvalidData, e));
+                    }
+                    return Ok(Some(msg));
+                }
+                Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
+                Err(e) => return Err(e),
+            }
+        }
+        Err(io::Error::new(
+            io::ErrorKind::Interrupted,
+            "the connection was dropped",
+        ))
+    };
+    let outcome = client_handshake(|m| t.send(m), recv, hello, supported);
+    if shared.stop.load(Ordering::SeqCst) {
+        return false;
+    }
+    match outcome {
+        Ok(welcomed) => {
+            t.welcomed();
+            shared.proto.store(welcomed.proto, Ordering::SeqCst);
+            *lock(&shared.state) = ConnState::Ready;
+            true
+        }
+        Err(HandshakeError::Incompatible {
+            server_proto,
+            server_version,
+        }) => {
+            shared.end_with(ConnState::Incompatible {
+                server_version,
+                server_proto,
+            });
+            false
+        }
+        Err(e @ (HandshakeError::NotWelcome | HandshakeError::HungUp | HandshakeError::Io(_))) => {
+            tracing::debug!(error = %e, "handshake failed");
+            shared.end_with(ConnState::ServerGone);
+            false
+        }
+    }
+}
+
+fn read_until_end<T: Transport>(
+    t: &T,
+    shared: &Shared,
+    incoming: &Sender<ServerMsg>,
+    repaint: &Repaint,
+    trace: &FrameStamps,
+) {
+    while !shared.stop.load(Ordering::SeqCst) {
+        match t.recv_timeout(POLL) {
+            Ok(None) => {}
+            Ok(Some(msg)) => {
+                if trace.on()
+                    && let ServerMsg::TermUpdate(u) = &msg
+                {
+                    trace.received(u.seq, jetty_platform::monotonic_ns());
+                }
+                let next = handle(msg, shared, incoming);
+                repaint.call();
+                if matches!(next, Next::Stop) {
+                    return;
+                }
+            }
+            Err(e) => {
+                tracing::debug!(error = %e, "connection read ended");
+                shared.end_with(ConnState::ServerGone);
+                repaint.call();
+                return;
+            }
+        }
+    }
+}
+
+/// Applies one server message after the handshake: validation,
+/// `WindowClosed`, `HandedOff`, `Synced`, or delivery to the UI.
+fn handle(msg: ServerMsg, shared: &Shared, incoming: &Sender<ServerMsg>) -> Next {
+    if let Err(e) = validate_server_msg(&msg) {
+        tracing::warn!(error = %e, "invalid message from server; treating it as gone");
+        shared.end_with(ConnState::ServerGone);
+        return Next::Stop;
+    }
+    match msg {
+        // The handshake's answers come once, before this loop: another is out of order.
+        ServerMsg::Welcome { .. } | ServerMsg::Incompatible { .. } => {
+            tracing::warn!("a handshake answer after the handshake; treating the server as gone");
+            shared.end_with(ConnState::ServerGone);
+            Next::Stop
+        }
+        ServerMsg::WindowClosed => {
+            shared.end_with(ConnState::Closed);
+            Next::Stop
+        }
+        ServerMsg::HandedOff => {
+            shared.end_with(ConnState::HandedOff);
+            Next::Stop
+        }
+        // Nothing in this client sends `Sync`: a `Synced` answers nothing it asked, and is dropped here.
+        ServerMsg::Synced { .. } => Next::Continue,
+        // The rest go to the UI (`app/session.rs` dispatches them).
+        other @ (ServerMsg::Workspace(_)
+        | ServerMsg::TermUpdate(_)
+        | ServerMsg::SelectedText { .. }
+        | ServerMsg::ClosedSessions(_)
+        | ServerMsg::ForegroundBusy { .. }
+        | ServerMsg::Notice { .. }
+        | ServerMsg::OpenWindow { .. }
+        | ServerMsg::TabDropOffered { .. }
+        | ServerMsg::Workspaces(_)
+        | ServerMsg::RepoOffer { .. }
+        | ServerMsg::Activity { .. }
+        | ServerMsg::ActivityOutput { .. }
+        | ServerMsg::ConsentRequest(_)
+        | ServerMsg::TerminalNotification(_)
+        | ServerMsg::Overview(_)
+        | ServerMsg::Raise { .. }
+        | ServerMsg::OpenOverview { .. }
+        | ServerMsg::OverviewRequest(_)
+        | ServerMsg::Span { .. }
+        | ServerMsg::SearchResult { .. }
+        | ServerMsg::NeedsYou { .. }
+        | ServerMsg::SearchMatches { .. }
+        | ServerMsg::SizeReleased { .. }
+        | ServerMsg::Link { .. }) => {
+            if incoming.send(other).is_err() {
+                return Next::Stop;
+            }
+            Next::Continue
+        }
+    }
+}
+
+/// Writes queued messages until one fails. The writer never classifies the
+/// end of the connection: the server may have sent `WindowClosed` or
+/// `HandedOff` just before hanging up, and only the reader, which drains
+/// those buffered messages and then sees end of stream, can tell. It does
+/// not close the transport either, so the reader keeps what is buffered.
+/// It stops once the connection is no longer connecting or ready (the reader
+/// ended): queued messages are not written. Returning drops the queue's
+/// receiver: later sends are discarded.
+///
+/// It writes nothing until the reader's handshake succeeded (`welcomed`); a
+/// handshake that failed, or a connection dropped first, drops `welcomed`
+/// unsent and the writer returns.
+fn write_loop<T: Transport>(
+    t: &T,
+    shared: &Shared,
+    welcomed: &Receiver<()>,
+    outgoing: &Receiver<ClientMsg>,
+) {
+    if welcomed.recv().is_err() {
+        return;
+    }
+    for msg in outgoing {
+        if !shared.live() {
+            return;
+        }
+        if let Err(e) = t.send(&msg) {
+            tracing::debug!(error = %e, "connection write failed");
+            return;
+        }
+    }
+}
+
+/// The test end of [`Connection::pair`]: plays the server's reader and
+/// writer threads. Clones share the same ends.
+#[cfg(test)]
+#[derive(Clone)]
+pub(crate) struct Peer {
+    shared: Arc<Shared>,
+    to_window: Sender<ServerMsg>,
+    from_window: Receiver<ClientMsg>,
+    repaint: Arc<Repaint>,
+}
+
+#[cfg(test)]
+impl Peer {
+    /// The server sends `msg`: handled as the reader handles a message after
+    /// the handshake (checked; `WindowClosed` and `HandedOff` end the
+    /// connection; the rest wait for the window's `drain`). Once the
+    /// connection ended it is dropped, as the reader has stopped.
+    pub(crate) fn deliver(&self, msg: ServerMsg) {
+        // The reader stops at the end: nothing after it reaches the window.
+        if !self.shared.live() {
+            return;
+        }
+        let _ = handle(msg, &self.shared, &self.to_window);
+        self.repaint.call();
+    }
+
+    /// The server welcomed the window at protocol `proto`; a connection
+    /// that already ended stays ended.
+    pub(crate) fn ready(&self, proto: u32) {
+        {
+            let mut state = lock(&self.shared.state);
+            if *state != ConnState::Connecting {
+                return;
+            }
+            self.shared.proto.store(proto, Ordering::SeqCst);
+            *state = ConnState::Ready;
+        }
+        self.repaint.call();
+    }
+
+    /// The connection ends as `state` (as the reader ends it: a known end
+    /// is kept).
+    pub(crate) fn end(&self, state: ConnState) {
+        self.shared.end_with(state);
+        self.repaint.call();
+    }
+
+    /// What the window sent since the last call, in order.
+    pub(crate) fn sent(&self) -> Vec<ClientMsg> {
+        self.from_window.try_iter().collect()
+    }
+}
+
+#[cfg(test)]
+impl TransportEnd for Peer {
+    fn close(&self) {}
+
+    fn stop_server(&self, _grace: Duration) -> Result<(), StopError> {
+        Err(StopError::Unsupported)
+    }
+}
+
+#[cfg(test)]
+impl Connection {
+    /// A connection over an in-memory pair, connecting (call
+    /// [`Peer::ready`]), with no thread and no wait: the window's side is
+    /// this `Connection`, the server's is the [`Peer`].
+    pub(crate) fn pair() -> (Self, Peer) {
+        let (out, from_window) = unbounded();
+        let (to_window, incoming) = unbounded();
+        let shared = Arc::new(Shared::new());
+        let repaint: Arc<Repaint> = Arc::new(Repaint(Mutex::new(Box::new(|| {}))));
+        let peer = Peer {
+            shared: Arc::clone(&shared),
+            to_window,
+            from_window,
+            repaint: Arc::clone(&repaint),
+        };
+        let conn = Self {
+            transport: Box::new(peer.clone()),
+            shared,
+            out,
+            incoming,
+            repaint,
+            attach: AttachTo::Default,
+        };
+        (conn, peer)
+    }
+
+    /// The test end of a connection made by [`Self::pair`]; `None` for one
+    /// over a real transport.
+    pub(crate) fn peer(&self) -> Option<Peer> {
+        (&*self.transport as &dyn Any)
+            .downcast_ref::<Peer>()
+            .cloned()
+    }
+}
+
+#[cfg(test)]
+mod tests;

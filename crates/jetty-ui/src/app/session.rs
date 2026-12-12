@@ -269,7 +269,7 @@ impl ClientApp {
             | ServerMsg::OverviewRequest(_)
             | ServerMsg::OpenOverview { .. }) => self.summoned(msg),
             ServerMsg::SizeReleased { term } => self.size_released(term),
-            // The connection's reader takes these itself and never passes them on (`conn.rs`; nothing in this
+            // The connection's reader takes these itself and never passes them on (`conn`; nothing in this
             // client sends `Sync`, so it drops a `Synced`); a program's notification is the tray's to show.
             ServerMsg::Welcome { .. }
             | ServerMsg::Incompatible { .. }
