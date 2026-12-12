@@ -10,8 +10,8 @@ use egui::epaint::text::TextOptions;
 use egui::{Color32, FontId, Ui};
 use jetty_protocol::TerminalId;
 
-/// What an expanded entry's output was laid out with: a change in any of
-/// it lays the output out again.
+/// What a cached text was laid out with: a change in any of it lays the
+/// text out again.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct LayoutKey {
     /// The answer laid out (an activity output's `fetch`; 0 for a text that never changes).
@@ -22,7 +22,7 @@ pub(super) struct LayoutKey {
     pub(super) color: Color32,
 }
 
-/// What a laid-out output is cached as.
+/// What a laid-out text is cached as.
 struct Cached<T> {
     key: LayoutKey,
     value: T,
@@ -67,9 +67,10 @@ pub(super) fn atlas_was_reset(before: Option<AtlasState>, now: AtlasState) -> bo
     before.is_some_and(|b| now.fill_ratio < b.fill_ratio || now.text_options != b.text_options)
 }
 
-/// Laid-out texts (the activity panel's expanded outputs, the consent dialog's addition), laid out once (an `Arc<Galley>` in the app)
-/// and kept while a frame draws them: a big output is not copied, hashed or
-/// laid out again every frame.
+/// Laid-out texts (the activity panel's expanded outputs, the consent
+/// dialog's addition), laid out once (an `Arc<Galley>`) and kept while a
+/// frame draws them: a big text is not copied, hashed or laid out again
+/// every frame.
 pub(super) struct LayoutCache<T, K = (TerminalId, u64)> {
     map: HashMap<K, Cached<T>>,
     frame: u64,

@@ -1,12 +1,25 @@
+use super::super::held_view::held_dialog;
 use super::super::test_support::FrameIn;
 use super::*;
 use crate::app::test_support::{AREA, button, split, term, text};
-use crate::reopen::{Reopen, reopen_request, rerun_choice, rerun_dialog};
+use crate::reopen::{Reopen, reopen_request, rerun_choice};
 use crate::test_events::{key_event, press, press_with, tap};
-use egui::{Event, Pos2};
-use jetty_protocol::{LaunchSpec, SessionId, SessionView};
-use jetty_protocol::{SplitDir, TerminalView};
+use crate::workspaces::rename_message;
+use egui::{Event, Key, Pos2};
+use jetty_protocol::{ClientMsg, LaunchSpec, SessionId, SessionView, TerminalId, WorkspaceView};
+use jetty_protocol::{LayoutNode, SplitDir, TerminalView, WireName};
+use std::collections::HashSet;
 use std::sync::Arc;
+
+/// The Reopen dialog for `s`, as the app opens it.
+fn rerun_dialog(
+    s: &SessionView,
+    command: &str,
+    launch: Option<LaunchSpec>,
+    missing: Option<String>,
+) -> Dialog {
+    crate::reopen::rerun_dialog(s, command, launch, missing).into()
+}
 
 /// `ws` with `held` as the commands its terminals hold.
 fn holding(mut ws: WorkspaceView, held: &[(TerminalId, &str)]) -> WorkspaceView {
@@ -1773,8 +1786,8 @@ mod in_frames {
         app.frame(vec![press(Key::Escape)]);
         app.frame(FrameIn::idle());
         assert_eq!(asking(&app), Some("claude-code"), "opens when About closes");
-        // A request for the adapter already asked about is dropped, answered
-        // or not: the dialog is still showing, so the second waits for nothing.
+        // A request for the adapter being asked about, while its dialog is
+        // showing, is dropped: it is not asked again after the answer.
         app.deliver(consent_request("claude-code"));
         armed(&mut app);
         app.frame(vec![press(Key::Escape)]);
@@ -1791,7 +1804,7 @@ mod in_frames {
         app.deliver(consent_request("claude-code"));
         app.frame(FrameIn::idle());
         assert_eq!(asking(&app), Some("claude-code"));
-        // A waiting request is answered too: it never showed.
+        // A waiting request is not answered: it never showed.
         app.deliver(consent_request("other-agent"));
         app.on_exit();
         assert_eq!(

@@ -5,7 +5,7 @@
 use std::fmt::Display;
 
 use egui::text::{LayoutJob, TextFormat};
-use egui::{Color32, Context, Grid, Key, RichText, Stroke, TextureHandle, Ui, vec2};
+use egui::{Color32, Context, Grid, RichText, Stroke, TextureHandle, Ui, vec2};
 
 use super::dialog_frame::{NARROW, WIDE, dialog};
 use super::link_worker::{Job, Open, Origin};
@@ -164,7 +164,7 @@ pub(super) fn show_about(ctx: &Context, icon: &mut AboutIcon) -> bool {
 
 /// A Close button; Escape is Close too.
 fn close_row(ui: &mut Ui) -> bool {
-    ui.button("Close").clicked() || ui.input(|i| i.key_pressed(Key::Escape))
+    ui.button("Close").clicked() || super::dialog_frame::escape_pressed(ui.ctx())
 }
 
 #[cfg(test)]

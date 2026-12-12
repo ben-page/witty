@@ -229,7 +229,7 @@ impl ClientApp {
                 launch,
                 missing,
             } => {
-                self.open_dialog(rerun_dialog(&s, &command, launch, missing));
+                self.open_dialog(rerun_dialog(&s, &command, launch, missing).into());
             }
             Reopen::Send { msg, missing } => {
                 self.send(msg);

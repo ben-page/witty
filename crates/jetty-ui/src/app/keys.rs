@@ -6,7 +6,7 @@ use jetty_config::Action;
 use jetty_core::FocusDir;
 use jetty_protocol::{ClientMsg, KeyEvent, KeyKind, MAX_PASTE, TerminalId, WireText};
 
-use super::dialogs::paste_dialog;
+use super::paste_view::paste_dialog;
 use super::{ClientApp, PasteFrom};
 use crate::command::{Command, CommandId};
 use crate::input::{PasteError, is_modifier};

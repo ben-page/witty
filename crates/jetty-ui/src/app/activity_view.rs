@@ -560,6 +560,7 @@ mod tests {
 
     #[test]
     fn a_click_on_a_row_scrolled_out_of_view_toggles_nothing() {
+        const BELOW_HEADER: f32 = 80.0;
         // Far more rows than the panel shows: the oldest are scrolled off.
         let mut app = open_agent(100);
         let out = app.frame(FrameIn::idle());
@@ -572,17 +573,17 @@ mod tests {
         };
         assert!(drawn(100), "the newest row is in view");
         assert!(!drawn(1), "the oldest row is scrolled out");
-        // Where the oldest row's text would be: the panel's top. A click
-        // there lands on whatever is in view, never on row 1.
+        // Near the panel's top, where the oldest row would be if it were not
+        // scrolled off: the click lands on a row that is in view, never on row 1.
         let panel = app.panel_rect(TerminalId::from(1));
-        click(&mut app, panel.center_top() + egui::vec2(0.0, 80.0));
+        click(&mut app, panel.center_top() + egui::vec2(0.0, BELOW_HEADER));
         let asked: Vec<_> = app.take_sent();
         assert!(
             matches!(
                 asked.as_slice(),
-                [ClientMsg::ActivityOutput { entry, .. }] if *entry != 1
+                [ClientMsg::ActivityOutput { entry, .. }] if drawn(*entry)
             ),
-            "one visible row opened, not row 1: {asked:?}"
+            "one row in view opened, not row 1: {asked:?}"
         );
         assert!(!app.mirror.activity_panels()[&TerminalId::from(1)].is_expanded(1));
     }

@@ -64,6 +64,7 @@ mod empty_window;
 mod end_workspace_tests;
 mod frame;
 mod galley_cache;
+mod held_view;
 mod help;
 mod ime;
 #[cfg(test)]
@@ -81,12 +82,14 @@ mod links;
 mod links_tests;
 mod menu_mode;
 mod modes;
+mod name_view;
 mod notice;
 mod overview;
 #[cfg(test)]
 mod overview_tests;
 #[cfg(test)]
 mod paste_tests;
+mod paste_view;
 mod pointer;
 #[cfg(test)]
 mod pointer_tests;
@@ -94,6 +97,7 @@ mod preview_hold;
 #[cfg(test)]
 mod preview_hold_tests;
 mod raise;
+mod reopen_view;
 mod scratch;
 mod scrollbar_view;
 mod search;
@@ -407,7 +411,7 @@ impl Link {
 }
 
 /// What a confirmation dialog does when the user confirms.
-pub(crate) enum Confirmed {
+enum Confirmed {
     /// Send these messages.
     Send(Vec<ClientMsg>),
     /// Quit and End Everything.
@@ -417,7 +421,7 @@ pub(crate) enum Confirmed {
 }
 
 /// A modal dialog.
-pub(crate) enum Dialog {
+enum Dialog {
     /// Asks before doing something that ends programs.
     Confirm {
         /// The question.
@@ -501,9 +505,21 @@ pub(crate) enum Dialog {
     },
 }
 
+impl From<crate::reopen::ReopenQuestion> for Dialog {
+    fn from(q: crate::reopen::ReopenQuestion) -> Self {
+        Self::Reopen {
+            session: q.session,
+            command: q.command,
+            label: q.label,
+            launch: q.launch,
+            missing: q.missing,
+        }
+    }
+}
+
 /// Where a paste came from, which says where its terminal's paste mode is looked up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PasteFrom {
+enum PasteFrom {
     /// The window: its own view of the terminal (off when it holds none).
     Window,
     /// The Overview's preview: the previewed screen (off when there is none).

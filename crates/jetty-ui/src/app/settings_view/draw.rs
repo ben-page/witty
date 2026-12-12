@@ -7,7 +7,7 @@
 //! draft only when the user changed it.
 
 use egui::{
-    Align, Button, Color32, ComboBox, Context, DragValue, Frame, Key, Label, Layout, Margin, Popup,
+    Align, Button, Color32, ComboBox, Context, DragValue, Frame, Label, Layout, Margin, Popup,
     Response, RichText, Role, ScrollArea, Sense, TextEdit, Ui, WidgetInfo, pos2, vec2,
 };
 use jetty_config::{Applies, Category, Entry, Kind, Profile, SettingValue, entries, parse_chord};
@@ -117,7 +117,7 @@ pub(in crate::app) fn show_settings(
             (cancel, save)
         }
     });
-    let escape = !popup_open && ctx.input(|i| i.key_pressed(Key::Escape));
+    let escape = !popup_open && super::super::dialog_frame::escape_pressed(ctx);
     if asking {
         if second {
             return SettingsOutcome::Discard;

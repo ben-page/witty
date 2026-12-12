@@ -5,7 +5,6 @@
 
 use jetty_protocol::{ClientMsg, LaunchSpec, SessionId, SessionView};
 
-use crate::app::Dialog;
 use crate::menus::session_label;
 use crate::paste_check::visible_controls;
 
@@ -66,16 +65,31 @@ pub(crate) fn rerun_choice(session: SessionId, run: bool, launch: Option<LaunchS
     }
 }
 
-/// The re-run dialog for `s`, showing `command` in full: never cut, with
-/// control characters other than newline and tab in caret notation (ESC as
-/// `^[`, CR as `^M`), so nothing in it hides what follows.
+/// What the Reopen dialog shows and answers with, for one session.
+#[derive(Debug, PartialEq)]
+pub(crate) struct ReopenQuestion {
+    /// The session to reopen.
+    pub(crate) session: SessionId,
+    /// The command as shown: in full, control characters made visible.
+    pub(crate) command: String,
+    /// The question, naming the session.
+    pub(crate) label: String,
+    /// The session's profile resolved, for starting it again.
+    pub(crate) launch: Option<LaunchSpec>,
+    /// A profile that no longer exists: its notice shows on reopening.
+    pub(crate) missing: Option<String>,
+}
+
+/// The Reopen dialog's question for `s`, showing `command` in full: never
+/// cut, with control characters other than newline and tab in caret notation
+/// (ESC as `^[`, CR as `^M`), so nothing in it hides what follows.
 pub(crate) fn rerun_dialog(
     s: &SessionView,
     command: &str,
     launch: Option<LaunchSpec>,
     missing: Option<String>,
-) -> Dialog {
-    Dialog::Reopen {
+) -> ReopenQuestion {
+    ReopenQuestion {
         launch,
         missing,
         session: s.id,

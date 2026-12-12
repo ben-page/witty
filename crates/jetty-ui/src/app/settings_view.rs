@@ -44,7 +44,7 @@ pub(super) const NOT_CONNECTED_FOR_CONFIG: &str =
     "Not connected to the server: config.toml was not opened.";
 
 /// The open settings dialog.
-pub(crate) struct SettingsDialog {
+pub(super) struct SettingsDialog {
     /// The edits, over the settings last loaded from the file.
     pub(super) draft: Draft,
     /// The window's font size when the dialog opened (it may be zoomed), which

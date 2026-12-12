@@ -11,7 +11,7 @@ use crate::consent::{self, ConsentPick};
 
 /// The consent dialog: a request, its fixed text, and its addition laid out
 /// once (so the up to 16 KiB text is not copied or laid out every frame).
-pub(crate) struct ConsentDialog {
+pub(super) struct ConsentDialog {
     /// The request.
     pub(super) view: jetty_protocol::ConsentView,
     heading: String,

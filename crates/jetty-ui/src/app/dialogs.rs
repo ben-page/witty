@@ -3,23 +3,21 @@
 //! a new workspace, the paste dialog) and carrying out its choice. The
 //! consent dialog is `consent_view`, the Reopen model is `crate::reopen`.
 
-use std::collections::HashSet;
-
-use egui::{Context, Id, Key, Ui};
+use egui::Ui;
 use jetty_config::Action;
-use jetty_protocol::{
-    ClientMsg, LayoutNode, MAX_PASTE, TerminalId, WireName, WireText, WorkspaceView,
-};
+use jetty_protocol::ClientMsg;
 
 use super::consent_view::{ConsentDialog, show_consent};
-use super::dialog_frame::{self, NARROW, TEXT_HEIGHT, WIDE};
-use super::{ClientApp, Confirmed, Dialog, PasteFrom, help};
+use super::dialog_frame::{self, NARROW};
+use super::held_view::held_dialog;
+use super::name_view::{Named, name_dialog};
+use super::paste_view::{PastePick, paste_question, show_paste};
+use super::reopen_view::{HELD_BUTTONS, REOPEN_BUTTONS, RerunPick, show_rerun};
+use super::{ClientApp, Confirmed, Dialog, help};
 use crate::consent::{self, ConsentPick};
 use crate::palette::{self, PaletteOutcome, PaletteTarget};
-use crate::paste_check::{self, PasteKind, PasteReason, visible_controls};
+use crate::paste_check::{self, PasteKind};
 use crate::reopen::{missing_profile_notice, rerun_choice};
-use crate::workspaces::cut_name;
-use crate::workspaces::{new_workspace_name, rename_message};
 
 impl ClientApp {
     /// Quit and End Everything, once confirmed.
@@ -312,257 +310,6 @@ impl ClientApp {
     }
 }
 
-/// What a confirmed name dialog does.
-enum Named {
-    /// Send this, if anything (an unchanged workspace name sends nothing).
-    Send(Option<ClientMsg>),
-    /// Start a new workspace with this name (`None`: a generated one).
-    CreateWorkspace(Option<WireName>),
-}
-
-/// The open rename or New Workspace dialog for one frame: its answer once
-/// confirmed; `None` while it is open or when it closed unanswered (`close`
-/// set). Any other dialog: `None`.
-fn name_dialog(ctx: &Context, dialog: &mut Dialog, close: &mut bool) -> Option<Named> {
-    match dialog {
-        Dialog::Rename { tab, text } => {
-            let prompt = "Rename tab (leave empty to use the program's title)";
-            let title = rename_dialog(ctx, prompt, "Rename", text, close)?;
-            Some(Named::Send(Some(ClientMsg::RenameTab {
-                tab: *tab,
-                title: (!title.is_empty()).then_some(title),
-            })))
-        }
-        Dialog::RenameWorkspace {
-            workspace,
-            current,
-            text,
-        } => {
-            let name = rename_dialog(ctx, "Rename workspace", "Rename", text, close)?;
-            Some(Named::Send(rename_message(*workspace, current, &name)))
-        }
-        Dialog::NewWorkspace { text } => {
-            let prompt = "Name the new workspace (leave empty for a generated name)";
-            let name = rename_dialog(ctx, prompt, "Create", text, close)?;
-            Some(Named::CreateWorkspace(new_workspace_name(&name)))
-        }
-        _ => None,
-    }
-}
-
-/// A name dialog for one frame: `prompt`, the text field (focused), then
-/// the `ok` button (Rename, Create; or Enter in the field) and Cancel (or
-/// Escape). Sets `close` when the user is done; returns the confirmed name,
-/// cut by [`cut_name`] (empty when the field was left empty).
-fn rename_dialog(
-    ctx: &Context,
-    prompt: &str,
-    ok: &str,
-    text: &mut String,
-    close: &mut bool,
-) -> Option<WireName> {
-    let mut enter = false;
-    let body = |ui: &mut Ui| {
-        ui.label(prompt);
-        let edit = ui.text_edit_singleline(text);
-        // Once, when the dialog opens: Tab must be able to leave the field.
-        let opening = super::dialog_slot::opening(ui.ctx());
-        let focused = Id::unique("jetty-rename-focused");
-        if ui.data(|d| d.get_temp::<u64>(focused)) != Some(opening) {
-            edit.request_focus();
-            ui.data_mut(|d| d.insert_temp(focused, opening));
-        }
-        enter = edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-    };
-    let (rename, cancel) = dialog_frame::dialog(ctx, NARROW, body, |ui| {
-        let rename = ui.button(ok).clicked();
-        (rename, ui.button("Cancel").clicked())
-    });
-    if rename || enter {
-        *close = true;
-        Some(cut_name(text))
-    } else {
-        *close |= cancel || dialog_frame::escape_pressed(ctx);
-        None
-    }
-}
-
-/// What the user did in the re-run dialog this frame.
-enum RerunPick {
-    /// Nothing yet.
-    Open,
-    /// Cancel or Escape.
-    Cancel,
-    /// The run button (`run`) or the other one ("Just Reopen", "Don't Run").
-    Reopen {
-        /// Run the last command again.
-        run: bool,
-    },
-}
-
-/// The re-run dialog's buttons besides Cancel: the one that runs, the other
-/// one, and which of them all is safe (takes the first Tab).
-#[derive(Clone, Copy)]
-struct RerunButtons {
-    run: &'static str,
-    other: &'static str,
-    safe: SafeButton,
-}
-
-/// The re-run dialog's safe button.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum SafeButton {
-    /// The other one: it runs nothing.
-    Other,
-    /// Cancel: the other one changes something too.
-    Cancel,
-}
-
-/// The re-run dialog's buttons for Reopen: run, then reopen without running
-/// (safe: it runs nothing).
-const REOPEN_BUTTONS: RerunButtons = RerunButtons {
-    run: "Reopen and Run",
-    other: "Just Reopen",
-    safe: SafeButton::Other,
-};
-/// The re-run dialog's buttons for a restored terminal's held command: run it, or drop it (Cancel, which leaves it
-/// held, is safe).
-const HELD_BUTTONS: RerunButtons = RerunButtons {
-    run: "Run",
-    other: "Don't Run",
-    safe: SafeButton::Cancel,
-};
-
-/// Shows the re-run dialog: the question, the whole command in a
-/// monospace, wrapped, scrollable box, and its buttons, `run` and `other`
-/// then Cancel (Escape is Cancel). Until it is `armed` (a dialog the user did
-/// not open, see `dialog_slot`) its buttons are disabled and Escape counts for
-/// nothing. The safe button takes the focus when `focus_safe`.
-fn show_rerun(
-    ctx: &Context,
-    command: &str,
-    label: &str,
-    buttons: RerunButtons,
-    armed: bool,
-    focus_safe: bool,
-) -> RerunPick {
-    let body = |ui: &mut Ui| question_and_text(ui, label, command);
-    let (run, reopen, cancel) = dialog_frame::dialog(ctx, WIDE, body, |ui| {
-        if !armed {
-            ui.disable();
-        }
-        let run = ui.button(buttons.run).clicked();
-        let other_safe = focus_safe && buttons.safe == SafeButton::Other;
-        let reopen = dialog_frame::safe_button(ui, buttons.other, other_safe).clicked();
-        let cancel_safe = focus_safe && buttons.safe == SafeButton::Cancel;
-        (
-            run,
-            reopen,
-            dialog_frame::safe_button(ui, "Cancel", cancel_safe).clicked(),
-        )
-    });
-    if !armed {
-        RerunPick::Open
-    } else if run || reopen {
-        RerunPick::Reopen { run }
-    } else if cancel || dialog_frame::escape_pressed(ctx) {
-        RerunPick::Cancel
-    } else {
-        RerunPick::Open
-    }
-}
-
-/// The re-run dialog's body, which the paste dialog shares: the question
-/// `label`, then `text` in a monospace, wrapped box that scrolls past
-/// [`TEXT_HEIGHT`].
-fn question_and_text(ui: &mut Ui, label: &str, text: &str) {
-    ui.label(label);
-    ui.add_space(6.0);
-    egui::Frame::group(ui.style()).show(ui, |ui| {
-        egui::ScrollArea::vertical()
-            .max_height(TEXT_HEIGHT)
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
-                ui.add(egui::Label::new(egui::RichText::new(text).monospace()).wrap());
-            });
-    });
-}
-
-/// What the user did in the paste dialog this frame.
-enum PastePick {
-    /// Nothing yet.
-    Open,
-    /// Paste (or Paste Raw).
-    Paste,
-    /// Cancel or Escape.
-    Cancel,
-}
-
-/// Shows the paste dialog in the re-run dialog's frame: the `question`, the
-/// `preview` in its scroll box, then `ok` (Paste or Paste Raw) and Cancel.
-/// Enter presses only a focused button; the first Tab focuses Cancel
-/// (`focus_safe`); Escape is Cancel.
-fn show_paste(
-    ctx: &Context,
-    question: &str,
-    preview: &str,
-    ok: &str,
-    focus_safe: bool,
-) -> PastePick {
-    let body = |ui: &mut Ui| question_and_text(ui, question, preview);
-    let (paste, cancel) = dialog_frame::dialog(ctx, WIDE, body, |ui| {
-        let paste = ui.button(ok).clicked();
-        (
-            paste,
-            dialog_frame::safe_button(ui, "Cancel", focus_safe).clicked(),
-        )
-    });
-    if paste {
-        PastePick::Paste
-    } else if cancel || dialog_frame::escape_pressed(ctx) {
-        PastePick::Cancel
-    } else {
-        PastePick::Open
-    }
-}
-
-/// The paste dialog for `text` bound for `term`: the question (`Paste this
-/// text?`, or for Paste Raw `Paste this text with its control characters?`,
-/// then one line per reason) and the preview, built once here.
-pub(super) fn paste_dialog(
-    term: TerminalId,
-    kind: PasteKind,
-    from: PasteFrom,
-    text: WireText<MAX_PASTE>,
-    reasons: Vec<PasteReason>,
-) -> Dialog {
-    let question = paste_question(kind, &reasons);
-    let preview = paste_check::preview(text.as_str());
-    Dialog::Paste {
-        term,
-        kind,
-        from,
-        text,
-        reasons,
-        question,
-        preview,
-    }
-}
-
-/// The paste dialog's question for a `kind` paste asked about for `reasons`.
-fn paste_question(kind: PasteKind, reasons: &[PasteReason]) -> String {
-    let mut question = match kind {
-        PasteKind::Plain => "Paste this text?",
-        PasteKind::Raw => "Paste this text with its control characters?",
-    }
-    .to_owned();
-    for r in reasons {
-        question.push('\n');
-        question.push_str(&paste_check::reason_line(r));
-    }
-    question
-}
-
 /// The confirmation Quit and End Everything always shows.
 pub(super) fn quit_all_dialog() -> Dialog {
     Dialog::Confirm {
@@ -570,51 +317,6 @@ pub(super) fn quit_all_dialog() -> Dialog {
         ok: "Quit and End Everything",
         then: Confirmed::QuitAll,
     }
-}
-
-/// The re-run dialog for the next restored terminal of the active tab of `ws` that holds a command, is not `busy`
-/// (running a program) and that this window has not asked about (`asked`): the `focused` terminal first, then the
-/// tab's reading order. `None` when there is none.
-pub(super) fn held_dialog(
-    ws: &WorkspaceView,
-    focused: Option<TerminalId>,
-    asked: &HashSet<TerminalId>,
-    busy: &dyn Fn(TerminalId) -> bool,
-) -> Option<Dialog> {
-    let tab = ws.tabs.get(usize::try_from(ws.active_tab).ok()?)?;
-    let mut order: Vec<TerminalId> = tab
-        .layout
-        .nodes
-        .iter()
-        .filter_map(|n| match n {
-            LayoutNode::Leaf(t) => Some(*t),
-            LayoutNode::Split { .. } => None,
-        })
-        .collect();
-    if let Some(f) = focused.filter(|f| order.contains(f)) {
-        order.retain(|t| *t != f);
-        order.insert(0, f);
-    }
-    order
-        .into_iter()
-        .filter(|t| !asked.contains(t) && !busy(*t))
-        .find_map(|t| {
-            let command = ws
-                .terminals
-                .iter()
-                .find(|v| v.id == t)?
-                .held_command
-                .as_deref()
-                .filter(|c| !c.is_empty())?;
-            Some(Dialog::Held {
-                term: t,
-                command: visible_controls(command),
-                label: format!(
-                    "Run this again in “{}”? It was running when Jetty last stopped:",
-                    tab.title
-                ),
-            })
-        })
 }
 
 #[cfg(test)]
