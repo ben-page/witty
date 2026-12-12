@@ -55,13 +55,13 @@ pub(super) fn connect_or_start_at(
     over_socket(stream, req)
 }
 
-/// A connection over `stream`, just connected: the process serving it is
-/// pinned first (see [`ServerProcess::serving`]), so the connection can stop
-/// it.
+/// A connection over `stream`, just connected, for what `req` asks: the
+/// process serving it is pinned first (see [`ServerProcess::serving`]), so
+/// the connection can stop it.
 ///
 /// # Errors
 /// A connection thread could not be started.
-pub(crate) fn over_socket(stream: Stream, req: ConnectRequest) -> Result<Connection, UiError> {
+pub fn over_socket(stream: Stream, req: ConnectRequest) -> Result<Connection, UiError> {
     let server = ServerProcess::serving(&stream);
     let ConnectRequest {
         attach,

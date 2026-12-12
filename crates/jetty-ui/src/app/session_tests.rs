@@ -14,7 +14,7 @@ use jetty_config::SettingValue;
 use jetty_core::{ClientState, ClientStateStore, StoreError};
 use jetty_protocol::{
     AttachTo, ClientMsg, LayoutNode, MouseKind, MouseMode, PROTO_VERSION, Pos, PosRange,
-    ScreenView, ServerMsg, SplitDir, TermUpdate, TerminalId, WireText,
+    ScreenView, ServerMsg, SplitDir, TermUpdate, TerminalId, WireText, WorkspaceId,
 };
 use jetty_render::ViewKey;
 
@@ -22,7 +22,7 @@ use super::banner::BannerAction;
 use super::overview_tests::with_two_cards;
 use super::test_support::{AREA, FrameIn, split, term, term_view, with_scratch};
 use super::view::pane_lane;
-use super::{ClientApp, Link, session};
+use super::{ClientApp, Link, WindowLaunch, WindowTarget, session};
 use crate::command::Command;
 use crate::conn::{ConnState, Connection, Peer, UiError};
 use crate::key_mode::KeyMode;
@@ -71,7 +71,7 @@ fn answer(peer: &Peer, text: &str) {
 
 #[test]
 fn a_message_sent_while_ready_reaches_the_peer_and_one_sent_offline_does_not() {
-    let app = ClientApp::for_test();
+    let mut app = ClientApp::for_test();
     let peer = app.peer();
     assert_eq!(app.conn_state(), Some(ConnState::Ready));
     app.send(ClientMsg::Detach);
@@ -80,6 +80,8 @@ fn a_message_sent_while_ready_reaches_the_peer_and_one_sent_offline_does_not() {
     // The server goes: the link stays, and what is sent goes nowhere.
     peer.end(ConnState::ServerGone);
     app.send(ClientMsg::Detach);
+    // The window takes the end in-band, as its frame's drain does.
+    app.drain();
     assert_eq!(app.conn_state(), Some(ConnState::ServerGone));
     assert_eq!(peer.sent(), []);
 
@@ -99,6 +101,71 @@ fn a_message_sent_while_ready_reaches_the_peer_and_one_sent_offline_does_not() {
     );
     app.send(ClientMsg::Detach);
     assert_eq!(peer.sent(), [ClientMsg::Detach]);
+}
+
+/// The window's root viewport commands in `out`.
+fn viewport_commands(out: &egui::FullOutput) -> Vec<egui::ViewportCommand> {
+    out.viewport_output
+        .get(&egui::ViewportId::ROOT)
+        .map_or_else(Vec::new, |v| v.commands.clone())
+}
+
+/// A `WindowClosed` straight after an `OpenWindow`, both arrived since the
+/// last drain: the end is the window's only once the drain handled what came
+/// before it, so the window closes and the `OpenWindow` is still carried out
+/// (its launch opens on the way out, as `on_exit` flushes it).
+#[test]
+fn an_open_window_before_window_closed_is_carried_out() {
+    let opened = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&opened);
+    let mut app = ClientApp::for_test();
+    app.open_window = Arc::new(move |l: WindowLaunch| {
+        seen.lock().expect("lock").push(l.target);
+        Ok(())
+    });
+    let peer = app.peer();
+    peer.deliver(ServerMsg::OpenWindow {
+        workspace: WorkspaceId::from(7),
+    });
+    peer.deliver(ServerMsg::WindowClosed);
+    assert_eq!(
+        app.conn_state(),
+        Some(ConnState::Ready),
+        "the end is not the window's before the drain took what came first"
+    );
+    let out = app.frame(FrameIn::idle());
+    assert_eq!(app.conn_state(), Some(ConnState::Closed));
+    assert!(
+        viewport_commands(&out).contains(&egui::ViewportCommand::Close),
+        "the window closes"
+    );
+    app.flush_launches();
+    assert_eq!(
+        *opened.lock().expect("lock"),
+        [WindowTarget::Workspace(WorkspaceId::from(7))],
+        "the OpenWindow was carried out"
+    );
+}
+
+/// An incompatible server's refusal, taken in-band, leaves the window its
+/// connection, so Restart Now can still stop that server and connect again.
+#[test]
+fn an_incompatible_end_taken_in_band_can_restart_the_server() {
+    let mut app = ClientApp::for_test();
+    app.peer().end(ConnState::Incompatible {
+        server_version: "0.9.0".into(),
+        server_proto: PROTO_VERSION - 1,
+    });
+    app.drain();
+    assert!(matches!(
+        app.link,
+        Link::Ended(_, ConnState::Incompatible { .. })
+    ));
+    app.restart_server();
+    assert!(
+        matches!(app.link, Link::Connecting(_)),
+        "the ended connection went to the restart"
+    );
 }
 
 /// `t`'s row in the open Overview.

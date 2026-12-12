@@ -19,7 +19,7 @@ use jetty_render::ViewKey;
 
 use super::scratch::selection_survives_scratch;
 use super::{ClientApp, DEFAULT_HZ, Link};
-use crate::conn::{Connect, ConnectRequest, Connection, STOP_GRACE, UiError};
+use crate::conn::{ConnState, Connect, ConnectRequest, Connection, Incoming, STOP_GRACE, UiError};
 use crate::consent::OpenDialog;
 use crate::focus_report::FocusState;
 use crate::latency::FrameStamps;
@@ -97,8 +97,8 @@ impl ClientApp {
     /// so the server's pinned process handle outlives the closed socket.
     pub(super) fn restart_server(&mut self) {
         let link = std::mem::replace(&mut self.link, Link::Failed(String::new()));
-        let Link::Live(conn) = link else {
-            // Nothing to stop (the banner offers this only while live).
+        let (Link::Live(conn) | Link::Ended(conn, _)) = link else {
+            // Nothing to stop (the banner offers this only with a connection).
             self.link = link;
             return;
         };
@@ -163,17 +163,37 @@ impl ClientApp {
         }
     }
 
-    /// Takes the messages that arrived and applies them (from `logic`, so
-    /// also while the window is hidden).
+    /// Takes what arrived and applies it (from `logic`, so also while the
+    /// window is hidden): the messages, then the connection's end, which
+    /// arrives after every message before it.
     pub(super) fn drain(&mut self) {
+        let mut end = None;
         if let Link::Live(c) = &self.link {
-            self.inbox.extend(c.try_iter());
+            for item in c.try_iter() {
+                match item {
+                    Incoming::Msg(msg) => self.inbox.push(msg),
+                    Incoming::End(state) => end = Some(state),
+                }
+            }
         }
         let mut inbox = std::mem::take(&mut self.inbox);
         for msg in inbox.drain(..) {
             self.handle(msg);
         }
         self.inbox = inbox;
+        if let Some(state) = end {
+            self.take_end(state);
+        }
+    }
+
+    /// The live connection ended as `state`: the window now shows the end.
+    /// A link replaced meanwhile (a reconnect) is left alone.
+    fn take_end(&mut self, state: ConnState) {
+        let link = std::mem::replace(&mut self.link, Link::Failed(String::new()));
+        self.link = match link {
+            Link::Live(conn) => Link::Ended(conn, state),
+            other @ (Link::Connecting(_) | Link::Ended(..) | Link::Failed(_)) => other,
+        };
     }
 
     pub(super) fn handle(&mut self, msg: ServerMsg) {
@@ -269,8 +289,9 @@ impl ClientApp {
             | ServerMsg::OverviewRequest(_)
             | ServerMsg::OpenOverview { .. }) => self.summoned(msg),
             ServerMsg::SizeReleased { term } => self.size_released(term),
-            // The connection's reader takes these itself and never passes them on (`conn`; nothing in this
-            // client sends `Sync`, so it drops a `Synced`); a program's notification is the tray's to show.
+            // The connection's reader takes these itself and never passes them on (`conn`: the handshake's answer,
+            // and the ends, which arrive as `Incoming::End`); nothing in this window sends `Sync`, so a `Synced`
+            // answers nothing it asked; a program's notification is the tray's to show.
             ServerMsg::Welcome { .. }
             | ServerMsg::Incompatible { .. }
             | ServerMsg::WindowClosed

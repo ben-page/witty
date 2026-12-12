@@ -1,6 +1,6 @@
 //! End-to-end tests, headless: `jetty-ui`'s production connection
-//! ([`Connection`] over [`SocketTransport`], with its own reader and writer
-//! threads) against the real server ([`run_with_shutdown`]) on a socket in a
+//! ([`Connection`] over the socket, [`over_socket`], with its own reader and
+//! writer threads) against the real server ([`run_with_shutdown`]) on a socket in a
 //! temporary runtime folder. The server runs [`ServerConfig::for_tests`]:
 //! scripted terminals ([`ScriptedSpawner`]) and a store that discards. No
 //! window, no `egui` context and no GPU device: the tests read what the
@@ -14,17 +14,17 @@
     reason = "a test harness: a setup step that fails fails the test that called it"
 )]
 
-use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded, unbounded};
+use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded};
 use jetty_protocol::{AttachTo, ClientEnv, ServerMsg};
 use jetty_pty::testing::ScriptedSpawner;
 use jetty_server::{ServerConfig, ServerError, run_with_shutdown};
-use jetty_ui::{Close, Connection, RecvHalf, SocketTransport, Transport};
+use jetty_ui::latency::FrameStamps;
+use jetty_ui::{ConnState, ConnectRequest, Connection, Incoming, over_socket};
 use tempfile::TempDir;
 
 /// The upper bound of every wait. Generous, so a loaded machine does not fail
@@ -146,12 +146,15 @@ pub fn connect(server: &Server, attach: AttachTo) -> Connection {
 #[must_use]
 pub fn connect_to(socket: &Path, attach: AttachTo) -> Connection {
     let stream = jetty_platform::connect_at(socket).expect("connect to the socket");
-    Connection::new(
-        SocketTransport::new(stream),
-        attach,
-        None,
-        ClientEnv::default(),
-        Box::new(|| {}),
+    over_socket(
+        stream,
+        ConnectRequest {
+            attach,
+            launch: None,
+            env: ClientEnv::default(),
+            repaint: Box::new(|| {}),
+            trace: Arc::new(FrameStamps::new(false)),
+        },
     )
     .expect("start the connection's threads")
 }
@@ -170,7 +173,7 @@ pub fn wait_until(what: &str, mut cond: impl FnMut() -> bool) {
 
 /// Takes what `conn` handed up until `pick` returns a value, and returns it.
 /// The messages before it are passed to `pick` and dropped. Fails with
-/// `what` after [`LIVENESS`], or as soon as the connection ended.
+/// `what` after [`LIVENESS`], or as soon as the connection's end arrives.
 ///
 /// # Panics
 /// Nothing picked within [`LIVENESS`], or the connection ended first.
@@ -181,113 +184,45 @@ pub fn wait_for<T>(
 ) -> T {
     let mut found = None;
     wait_until(what, || {
-        found = conn.try_iter().find_map(|m| pick(&m));
-        assert!(
-            found.is_some() || conn_live(conn),
-            "{what}: the connection ended ({:?})",
-            conn.state()
-        );
-        found.is_some()
+        for item in conn.try_iter() {
+            match item {
+                Incoming::Msg(m) => {
+                    found = pick(&m);
+                    if found.is_some() {
+                        return true;
+                    }
+                }
+                Incoming::End(state) => panic!("{what}: the connection ended ({state:?})"),
+            }
+        }
+        false
     });
     found.expect("`wait_until` returned, so a value was picked")
 }
 
-/// Whether the connection can still carry messages.
-fn conn_live(conn: &Connection) -> bool {
-    matches!(
-        conn.state(),
-        jetty_ui::ConnState::Connecting | jetty_ui::ConnState::Ready
-    )
-}
-
-/// A [`Transport`] that hands up everything its inner transport does,
-/// unchanged, and records each server message it hands up.
-///
-/// It exists for one test, the `Sync` barrier: `jetty-ui`'s [`Connection`]
-/// drops `Synced` in its reader (nothing in the app sends `Sync`), so
-/// [`Connection::try_iter`] never yields one. Below the connection the
-/// `Synced` is still seen, after the reader thread read it from the
-/// production socket transport. Plan 17 may pass `Synced` up; then this goes.
-pub struct Tap<T> {
-    inner: T,
-    seen: Sender<ServerMsg>,
-}
-
-impl<T: Transport> Transport for Tap<T> {
-    type Rx = TapRx<T::Rx>;
-    type Tx = T::Tx;
-
-    fn split(self) -> (Self::Rx, Self::Tx, Arc<dyn Close>) {
-        let (rx, tx, close) = self.inner.split();
-        let rx = TapRx {
-            inner: rx,
-            seen: self.seen,
-        };
-        (rx, tx, close)
-    }
-}
-
-/// A [`Tap`]'s receiving half: records each message its inner half hands up.
-pub struct TapRx<R> {
-    inner: R,
-    seen: Sender<ServerMsg>,
-}
-
-impl<R: RecvHalf> RecvHalf for TapRx<R> {
-    fn recv_timeout(&mut self, d: Duration) -> io::Result<Option<ServerMsg>> {
-        let got = self.inner.recv_timeout(d)?;
-        if let Some(m) = &got {
-            // A test that stopped looking drops the receiver; the connection goes on.
-            let _ = self.seen.send(m.clone());
-        }
-        Ok(got)
-    }
-
-    fn welcomed(&mut self) {
-        self.inner.welcomed();
-    }
-}
-
-/// [`connect`] over a [`Tap`] on the production socket transport: the
-/// connection, and every server message its reader read, in order (the
-/// handshake's answer included).
+/// Takes everything `conn` hands up until its end, which comes last: the
+/// messages before it, in order, and the state it ended in.
 ///
 /// # Panics
-/// As [`connect_to`].
+/// No end within [`LIVENESS`].
 #[must_use]
-pub fn connect_tapped(server: &Server, attach: AttachTo) -> (Connection, Receiver<ServerMsg>) {
-    let stream = jetty_platform::connect_at(server.socket()).expect("connect to the socket");
-    let (seen, tapped) = unbounded();
-    let tap = Tap {
-        inner: SocketTransport::new(stream),
-        seen,
-    };
-    let conn = Connection::new(tap, attach, None, ClientEnv::default(), Box::new(|| {}))
-        .expect("start the connection's threads");
-    (conn, tapped)
-}
-
-/// Reads what a [`Tap`] recorded until `pick` returns a value, and returns
-/// it.
-///
-/// # Panics
-/// Nothing picked within [`LIVENESS`], or the connection is gone (its
-/// threads ended and dropped the tap) before.
-pub fn wait_tapped<T>(
-    tapped: &Receiver<ServerMsg>,
-    what: &str,
-    mut pick: impl FnMut(&ServerMsg) -> Option<T>,
-) -> T {
-    let deadline = Instant::now() + LIVENESS;
-    loop {
-        let left = deadline.saturating_duration_since(Instant::now());
-        match tapped.recv_timeout(left) {
-            Ok(m) => {
-                if let Some(v) = pick(&m) {
-                    return v;
+pub fn wait_end(conn: &Connection) -> (Vec<ServerMsg>, ConnState) {
+    let mut msgs = Vec::new();
+    let mut end = None;
+    wait_until("the connection's end", || {
+        for item in conn.try_iter() {
+            match item {
+                Incoming::Msg(m) => msgs.push(m),
+                Incoming::End(state) => {
+                    end = Some(state);
+                    return true;
                 }
             }
-            Err(e) => panic!("{what}: {e} (within {LIVENESS:?})"),
         }
-    }
+        false
+    });
+    (
+        msgs,
+        end.expect("`wait_until` returned, so the end arrived"),
+    )
 }

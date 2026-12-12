@@ -19,6 +19,16 @@
 //! once the handshake succeeded. So a send goes out while the reader is
 //! blocked waiting, with no lock between them.
 //!
+//! # The end arrives in-band
+//!
+//! How the connection ended (`WindowClosed`, `HandedOff`, a refusal, the
+//! server gone) is the incoming channel's last item, [`Incoming::End`], sent
+//! once by the reader as it stops. So the window learns it while draining,
+//! after every message that arrived before it: an `OpenWindow` right before
+//! `WindowClosed` is still carried out. [`Connection::state`] is for callers
+//! that only ask (the launch's handoff); it changes as soon as the reader
+//! meets the end.
+//!
 //! # One type, any transport
 //!
 //! [`Connection`] names no transport: its threads are generic over the one
@@ -61,11 +71,11 @@ use jetty_protocol::{
 use crate::latency::FrameStamps;
 
 pub use connect::connect_or_start_server;
-pub(crate) use connect::over_socket;
+pub use connect::over_socket;
 pub(crate) use server_process::STOP_GRACE;
 use server_process::ServerProcess;
 pub use server_process::StopError;
-pub use transport::{Close, RecvHalf, SendHalf, SocketTransport, Transport};
+pub(crate) use transport::{Close, RecvHalf, SendHalf, SocketTransport, Transport};
 
 /// Where the connection stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -93,6 +103,17 @@ pub enum ConnState {
     /// (`HandedOff`, single window mode); the process exits without a window
     /// of its own.
     HandedOff,
+}
+
+/// What the connection hands the window, in arrival order: the server's
+/// messages, then once, last, how the connection ended.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Incoming {
+    /// A message from the server, after the handshake.
+    Msg(ServerMsg),
+    /// The connection ended (never `Connecting` or `Ready`): every message
+    /// that arrived before the end comes before it, and nothing after it.
+    End(ConnState),
 }
 
 /// Errors from setting up a connection.
@@ -193,7 +214,7 @@ pub struct Connection {
     server: Option<ServerProcess>,
     shared: Arc<Shared>,
     out: Sender<ClientMsg>,
-    incoming: Receiver<ServerMsg>,
+    incoming: Receiver<Incoming>,
     repaint: Arc<Repaint>,
     /// What `Attach` asked for.
     attach: AttachTo,
@@ -213,23 +234,12 @@ impl Connection {
         &self.attach
     }
 
-    /// Starts the reader and writer threads. The reader runs the handshake:
-    /// `Hello`, then `Attach { to: attach, launch, env }` (`launch` starts a
-    /// workspace the attach creates; the app passes the default profile; `env`
-    /// is this client's session variables), then it waits for `Welcome`.
-    /// `repaint` runs after each message or state change (the app passes
-    /// `ctx.request_repaint`). Messages sent before `Welcome` are queued and
-    /// written after it.
-    ///
-    /// `Attach` goes right behind `Hello`, which only a client that speaks one
-    /// version may do (the server reads `Attach` after it sent `Welcome`).
-    /// ADR-0029's rule: a client that speaks more than one version sends
-    /// nothing after `Hello` until `Welcome` arrives, since the negotiated
-    /// version decides how later messages are encoded.
+    /// [`Self::traced`] with no latency trace.
     ///
     /// # Errors
     /// A thread could not be started.
-    pub fn new<T: Transport>(
+    #[cfg(test)]
+    pub(crate) fn new<T: Transport>(
         transport: T,
         attach: AttachTo,
         launch: Option<LaunchSpec>,
@@ -246,12 +256,26 @@ impl Connection {
         )
     }
 
-    /// [`Self::new`], with the reader stamping each update's arrival in
-    /// `trace` (the latency trace, see [`crate::latency`]).
+    /// Starts the reader and writer threads. The reader runs the handshake:
+    /// `Hello`, then `Attach { to: attach, launch, env }` (`launch` starts a
+    /// workspace the attach creates; the app passes the default profile; `env`
+    /// is this client's session variables), then it waits for `Welcome`.
+    /// `repaint` runs after each message or state change (the app passes
+    /// `ctx.request_repaint`). Messages sent before `Welcome` are queued and
+    /// written after it.
+    ///
+    /// `Attach` goes right behind `Hello`, which only a client that speaks one
+    /// version may do (the server reads `Attach` after it sent `Welcome`).
+    /// ADR-0029's rule: a client that speaks more than one version sends
+    /// nothing after `Hello` until `Welcome` arrives, since the negotiated
+    /// version decides how later messages are encoded.
+    ///
+    /// The reader stamps each update's arrival in `trace` (the latency
+    /// trace, see [`crate::latency`]).
     ///
     /// # Errors
     /// A thread could not be started.
-    pub fn traced<T: Transport>(
+    pub(crate) fn traced<T: Transport>(
         transport: T,
         attach: AttachTo,
         launch: Option<LaunchSpec>,
@@ -262,7 +286,7 @@ impl Connection {
         let (rx, tx, close) = transport.split();
         let shared = Arc::new(Shared::new());
         let (out, out_rx) = unbounded::<ClientMsg>();
-        let (in_tx, incoming) = unbounded::<ServerMsg>();
+        let (in_tx, incoming) = unbounded::<Incoming>();
         // The reader hands the sending half over once the handshake succeeded; it drops it unsent when it did not.
         let (welcomed_tx, welcomed_rx) = bounded::<T::Tx>(1);
         let hello = ClientHello {
@@ -313,13 +337,16 @@ impl Connection {
         self.repaint.call();
     }
 
-    /// Whether messages wait to be taken with [`Self::try_iter`].
+    /// Whether messages, or the end, wait to be taken with [`Self::try_iter`].
     #[must_use]
     pub fn has_pending(&self) -> bool {
         !self.incoming.is_empty()
     }
 
-    /// The current state.
+    /// The current state, for a caller that only asks: an end shows here as
+    /// soon as the reader met it, maybe before the messages that came first
+    /// were taken. The window learns the end from [`Self::try_iter`] instead,
+    /// after every message before it.
     pub fn state(&self) -> ConnState {
         lock(&self.shared.state).clone()
     }
@@ -352,10 +379,11 @@ impl Connection {
         self
     }
 
-    /// The messages that arrived since the last call, without waiting.
-    /// Handshake, `WindowClosed` and `HandedOff` are reported through
-    /// [`Self::state`], not here.
-    pub fn try_iter(&self) -> impl Iterator<Item = ServerMsg> + '_ {
+    /// What arrived since the last call, without waiting: the server's
+    /// messages in order, then, once and last, [`Incoming::End`]. The
+    /// handshake's answer, `WindowClosed` and `HandedOff` are not passed on
+    /// as messages: they are the end's state, or `Ready` ([`Self::state`]).
+    pub fn try_iter(&self) -> impl Iterator<Item = Incoming> + '_ {
         self.incoming.try_iter()
     }
 }
@@ -401,7 +429,7 @@ fn read_loop<R: RecvHalf, S: SendHalf>(
     ends: Ends<R, S>,
     shared: &Shared,
     hello: ClientHello,
-    incoming: &Sender<ServerMsg>,
+    incoming: &Sender<Incoming>,
     repaint: &Repaint,
     trace: &FrameStamps,
 ) {
@@ -413,6 +441,10 @@ fn read_loop<R: RecvHalf, S: SendHalf>(
     } = ends;
     let ok = handshake(&mut rx, &mut tx, shared, hello, SUPPORTED_PROTOS);
     if !shared.stop.load(Ordering::SeqCst) {
+        if !ok {
+            // The handshake recorded how it ended; the window learns it in-band too.
+            let _ = incoming.send(Incoming::End(lock(&shared.state).clone()));
+        }
         repaint.call();
     }
     if ok {
@@ -491,7 +523,7 @@ fn handshake<R: RecvHalf, S: SendHalf>(
 fn read_until_end<R: RecvHalf>(
     rx: &mut R,
     shared: &Shared,
-    incoming: &Sender<ServerMsg>,
+    incoming: &Sender<Incoming>,
     repaint: &Repaint,
     trace: &FrameStamps,
 ) {
@@ -512,7 +544,7 @@ fn read_until_end<R: RecvHalf>(
             }
             Err(e) => {
                 tracing::debug!(error = %e, "connection read ended");
-                shared.end_with(ConnState::ServerGone);
+                end(shared, incoming, ConnState::ServerGone);
                 repaint.call();
                 return;
             }
@@ -520,33 +552,43 @@ fn read_until_end<R: RecvHalf>(
     }
 }
 
+/// Ends the connection as `state` (a known end is kept): the state first,
+/// for callers that only ask, then the end as the window's last item. The
+/// reader stops after it, so it is sent once.
+fn end(shared: &Shared, incoming: &Sender<Incoming>, state: ConnState) {
+    shared.end_with(state);
+    let state = lock(&shared.state).clone();
+    // A window gone takes nothing more.
+    let _ = incoming.send(Incoming::End(state));
+}
+
 /// Applies one server message after the handshake: validation,
-/// `WindowClosed`, `HandedOff`, `Synced`, or delivery to the UI.
-fn handle(msg: ServerMsg, shared: &Shared, incoming: &Sender<ServerMsg>) -> Next {
+/// `WindowClosed` and `HandedOff` (the end), or delivery to the UI.
+fn handle(msg: ServerMsg, shared: &Shared, incoming: &Sender<Incoming>) -> Next {
     if let Err(e) = validate_server_msg(&msg) {
         tracing::warn!(error = %e, "invalid message from server; treating it as gone");
-        shared.end_with(ConnState::ServerGone);
+        end(shared, incoming, ConnState::ServerGone);
         return Next::Stop;
     }
     match msg {
         // The handshake's answers come once, before this loop: another is out of order.
         ServerMsg::Welcome { .. } | ServerMsg::Incompatible { .. } => {
             tracing::warn!("a handshake answer after the handshake; treating the server as gone");
-            shared.end_with(ConnState::ServerGone);
+            end(shared, incoming, ConnState::ServerGone);
             Next::Stop
         }
         ServerMsg::WindowClosed => {
-            shared.end_with(ConnState::Closed);
+            end(shared, incoming, ConnState::Closed);
             Next::Stop
         }
         ServerMsg::HandedOff => {
-            shared.end_with(ConnState::HandedOff);
+            end(shared, incoming, ConnState::HandedOff);
             Next::Stop
         }
-        // Nothing in this client sends `Sync`: a `Synced` answers nothing it asked, and is dropped here.
-        ServerMsg::Synced { .. } => Next::Continue,
-        // The rest go to the UI (`app/session.rs` dispatches them).
+        // The rest go to the UI (`app/session.rs` dispatches them; it ignores a `Synced`, as the window sends no
+        // `Sync`).
         other @ (ServerMsg::Workspace(_)
+        | ServerMsg::Synced { .. }
         | ServerMsg::TermUpdate(_)
         | ServerMsg::SelectedText { .. }
         | ServerMsg::ClosedSessions(_)
@@ -570,7 +612,7 @@ fn handle(msg: ServerMsg, shared: &Shared, incoming: &Sender<ServerMsg>) -> Next
         | ServerMsg::SearchMatches { .. }
         | ServerMsg::SizeReleased { .. }
         | ServerMsg::Link { .. }) => {
-            if incoming.send(other).is_err() {
+            if incoming.send(Incoming::Msg(other)).is_err() {
                 return Next::Stop;
             }
             Next::Continue
@@ -616,7 +658,7 @@ fn write_loop<S: SendHalf>(
 #[derive(Clone)]
 pub(crate) struct Peer {
     shared: Arc<Shared>,
-    to_window: Sender<ServerMsg>,
+    to_window: Sender<Incoming>,
     from_window: Receiver<ClientMsg>,
     repaint: Arc<Repaint>,
 }
@@ -650,10 +692,14 @@ impl Peer {
         self.repaint.call();
     }
 
-    /// The connection ends as `state` (as the reader ends it: a known end
-    /// is kept).
+    /// The connection ends as `state`, as the reader ends it: the state,
+    /// then [`Incoming::End`] behind what was delivered before. A connection
+    /// that already ended stays as it ended, with its one end.
     pub(crate) fn end(&self, state: ConnState) {
-        self.shared.end_with(state);
+        if !self.shared.live() {
+            return;
+        }
+        end(&self.shared, &self.to_window, state);
         self.repaint.call();
     }
 

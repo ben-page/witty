@@ -6,7 +6,7 @@ use jetty_protocol::PROTO_VERSION;
 use std::cmp::Ordering;
 
 use super::{ClientApp, Link};
-use crate::conn::ConnState;
+use crate::conn::{ConnState, Connection};
 
 /// The link as the banner sees it, so [`banner`] needs no socket.
 pub(super) enum LinkStatus<'a> {
@@ -20,7 +20,7 @@ impl<'a> LinkStatus<'a> {
         match link {
             Link::Connecting(_) => Self::Connecting,
             Link::Failed(e) => Self::Failed(e),
-            Link::Live(c) => Self::Conn(c.state()),
+            Link::Live(_) | Link::Ended(..) => link.state().map_or(Self::Connecting, Self::Conn),
         }
     }
 }
@@ -139,10 +139,7 @@ fn builds(server_version: &str, server_proto: u32) -> (String, String) {
 impl ClientApp {
     /// The banner for this window's link.
     pub(super) fn current_banner(&self) -> Option<(String, BannerAction)> {
-        let negotiated = match &self.link {
-            Link::Live(c) => c.proto(),
-            _ => None,
-        };
+        let negotiated = self.link.conn().and_then(Connection::proto);
         banner(&LinkStatus::of(&self.link), negotiated, self.restart_later)
     }
 

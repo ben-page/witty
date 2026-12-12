@@ -149,6 +149,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::conn::Incoming;
 
     /// A one-shot server: reads `Hello` and `Attach`, answers `Welcome` then
     /// `replies`, and returns the attach and the connection (open until
@@ -279,10 +280,12 @@ mod tests {
             let _ = tx.try_send(());
         }));
         assert!(rx.try_recv().is_ok(), "set_repaint wakes the app once");
-        let got: Vec<ServerMsg> = pre.conn.try_iter().collect();
+        let got: Vec<Incoming> = pre.conn.try_iter().collect();
         assert_eq!(
             got,
-            vec![ServerMsg::Workspaces(jetty_protocol::WireVec::cut(list))]
+            vec![Incoming::Msg(ServerMsg::Workspaces(
+                jetty_protocol::WireVec::cut(list)
+            ))]
         );
     }
 }

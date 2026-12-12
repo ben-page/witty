@@ -4,13 +4,13 @@
 use std::os::unix::net::UnixListener;
 use std::thread;
 
-use jetty_e2e::{Server, connect, connect_tapped, connect_to, wait_for, wait_tapped, wait_until};
+use jetty_e2e::{Server, connect, connect_to, wait_end, wait_for, wait_until};
 use jetty_protocol::{
     AttachTo, ClientMsg, FrameReader, PROTO_VERSION, Pos, ScreenView, ServerMsg, SpanKind,
     TerminalId, WireText, WorkspaceView, write_msg,
 };
 use jetty_pty::testing::TerminalScript;
-use jetty_ui::{ConnState, Connection};
+use jetty_ui::{ConnState, Connection, Incoming};
 
 /// The focused terminal of `w`'s active tab, once it has one.
 fn focused(w: &WorkspaceView) -> Option<TerminalId> {
@@ -93,34 +93,38 @@ fn scripted_output_reaches_the_window() {
     assert_eq!(row, (0, "printed by the program".to_owned()));
 }
 
-#[test]
-fn sync_is_answered_in_order() {
-    let server = Server::start();
-    let (conn, tapped) = connect_tapped(&server, AttachTo::Default);
-    let term = wait_tapped(
-        &tapped,
-        "a workspace view with a terminal",
-        workspace_terminal,
-    );
-    let span = |request| ClientMsg::Span {
+/// A word query about `term`'s top-left cell, numbered `request`.
+fn span(term: TerminalId, request: u32) -> ClientMsg {
+    ClientMsg::Span {
         term,
         request,
         at: Pos::new(ScreenView::Primary, 0, 0),
         kind: SpanKind::Word,
         word_chars: WireText::cut(""),
-    };
+    }
+}
+
+/// Where a `Span` answer or a `Synced` stands in what the window took.
+fn barrier_order(m: &ServerMsg) -> Option<String> {
+    match m {
+        ServerMsg::Span { request, .. } => Some(format!("span {request}")),
+        ServerMsg::Synced { id } => Some(format!("synced {id}")),
+        _ => None,
+    }
+}
+
+#[test]
+fn sync_is_answered_in_order() {
+    let server = Server::start();
+    let (conn, term) = attached(&server);
     // Each query is answered with exactly one `Span`; each `Synced` follows the answers of the queries before it.
-    conn.send(span(1));
+    conn.send(span(term, 1));
     conn.send(ClientMsg::Sync { id: 1 });
-    conn.send(span(2));
+    conn.send(span(term, 2));
     conn.send(ClientMsg::Sync { id: 2 });
     let mut order = Vec::new();
-    wait_tapped(&tapped, "Synced 2", |m| {
-        match m {
-            ServerMsg::Span { request, .. } => order.push(format!("span {request}")),
-            ServerMsg::Synced { id } => order.push(format!("synced {id}")),
-            _ => {}
-        }
+    wait_for(&conn, "Synced 2", |m| {
+        order.extend(barrier_order(m));
         matches!(m, ServerMsg::Synced { id: 2 }).then_some(())
     });
     let at = |what: &str| {
@@ -136,13 +140,46 @@ fn sync_is_answered_in_order() {
     assert_eq!(conn.state(), ConnState::Ready);
 }
 
+/// The server closes the window right behind a reply it owed it: the
+/// window takes the reply before the end, which comes once, last. The
+/// window's `Sync` goes just before the request that closes it (its only
+/// terminal is closed, so its workspace and the window go): the server
+/// queues the `Synced` before it handles that request, so it is on the wire
+/// ahead of `WindowClosed`. (No query rides along: a window closed while a
+/// query's answer is pending loses the answer, and the `Synced` behind it.)
+#[test]
+fn a_window_the_server_closes_handles_what_came_first() {
+    let server = Server::start();
+    let (conn, term) = attached(&server);
+    conn.send(ClientMsg::Sync { id: 1 });
+    conn.send(ClientMsg::CloseTerminal { term });
+    // Ask only for the state: once the reader met the end, everything before it is already queued for the window.
+    wait_until("the server closes the window", || {
+        conn.state() != ConnState::Ready
+    });
+    assert_eq!(conn.state(), ConnState::Closed);
+    let got: Vec<Incoming> = conn.try_iter().collect();
+    let synced = got
+        .iter()
+        .position(|i| matches!(i, Incoming::Msg(ServerMsg::Synced { id: 1 })));
+    assert!(synced.is_some(), "the reply came first: {got:?}");
+    assert_eq!(
+        got.last(),
+        Some(&Incoming::End(ConnState::Closed)),
+        "the end is last"
+    );
+    let ends = got.iter().filter(|i| matches!(i, Incoming::End(_))).count();
+    assert_eq!(ends, 1, "one end: {got:?}");
+}
+
 #[test]
 fn the_connection_ends_when_the_server_exits() {
     let server = Server::start();
     let (conn, _term) = attached(&server);
     // Ending the server tells every window `WindowClosed` on its way out (`run_with_shutdown`).
     drop(server);
-    wait_until("the connection ends", || conn.state() != ConnState::Ready);
+    let (_, end) = wait_end(&conn);
+    assert_eq!(end, ConnState::Closed);
     assert_eq!(conn.state(), ConnState::Closed);
 }
 

@@ -297,8 +297,10 @@ impl Woken {
     fn next_msg(&self, c: &Connection) -> ServerMsg {
         let deadline = Instant::now() + LIVENESS;
         loop {
-            if let Some(m) = c.try_iter().next() {
-                return m;
+            match c.try_iter().next() {
+                Some(Incoming::Msg(m)) => return m,
+                Some(Incoming::End(state)) => panic!("the connection ended first: {state:?}"),
+                None => {}
             }
             assert!(
                 self.0.recv_deadline(deadline).is_ok(),
@@ -485,7 +487,11 @@ fn a_handshake_out_of_order_is_server_gone() {
     let (fake, _server) = scripted(vec![Ok(Some(notice("early"))), Ok(Some(welcome()))]);
     let (c, woken) = open(fake);
     woken.wait_for(&c, "ServerGone", |s| *s == ConnState::ServerGone);
-    assert_eq!(c.try_iter().count(), 0, "nothing reaches the UI");
+    assert_eq!(
+        c.try_iter().collect::<Vec<_>>(),
+        [Incoming::End(ConnState::ServerGone)],
+        "nothing reaches the UI but the end"
+    );
 
     let (fake, _server) = scripted(vec![Ok(Some(welcome())), Ok(Some(welcome()))]);
     let (c, woken) = open(fake);
@@ -769,8 +775,126 @@ fn window_closed_is_not_server_gone() {
     // The reader is done: the end of stream after `WindowClosed` changed nothing.
     server.reader_done();
     assert_eq!(c.state(), ConnState::Closed);
-    // Messages before WindowClosed were delivered.
-    assert_eq!(c.try_iter().collect::<Vec<_>>(), vec![notice("bye")]);
+    // Messages before WindowClosed were delivered, then the end.
+    assert_eq!(
+        c.try_iter().collect::<Vec<_>>(),
+        vec![
+            Incoming::Msg(notice("bye")),
+            Incoming::End(ConnState::Closed)
+        ]
+    );
+}
+
+/// Everything the connection hands up until its end, which is last: once
+/// the reader returned, nothing follows it.
+fn until_end(c: &Connection, server: &Server) -> Vec<Incoming> {
+    let deadline = Instant::now() + LIVENESS;
+    let mut got = Vec::new();
+    while !matches!(got.last(), Some(Incoming::End(_))) {
+        match c.incoming.recv_deadline(deadline) {
+            Ok(item) => got.push(item),
+            Err(e) => panic!("no end after {got:?} ({e}); state {:?}", c.state()),
+        }
+    }
+    server.reader_done();
+    let after: Vec<Incoming> = c.try_iter().collect();
+    assert!(after.is_empty(), "after the end: {after:?}");
+    got
+}
+
+/// The end is the last item handed up, after every message the reader took
+/// before it, however the connection ends.
+#[test]
+fn the_end_state_follows_every_message_before_it() {
+    let open_window = ServerMsg::OpenWindow {
+        workspace: 7.into(),
+    };
+    let mut bad = jetty_protocol::TermUpdate::default();
+    bad.cols = 0;
+    bad.rows = 24;
+    let refusal = ServerMsg::Incompatible {
+        server_proto: PROTO_VERSION + 1,
+        server_version: "9.9.9".into(),
+    };
+    let cases: Vec<(&str, Vec<Step>, Vec<Incoming>)> = vec![
+        (
+            "WindowClosed straight after OpenWindow",
+            vec![
+                Ok(Some(welcome())),
+                Ok(Some(open_window.clone())),
+                Ok(Some(ServerMsg::WindowClosed)),
+                Ok(Some(notice("after"))),
+            ],
+            vec![
+                Incoming::Msg(open_window.clone()),
+                Incoming::End(ConnState::Closed),
+            ],
+        ),
+        (
+            "a bad message after a good one",
+            vec![
+                Ok(Some(welcome())),
+                Ok(Some(notice("good"))),
+                Ok(Some(ServerMsg::TermUpdate(bad))),
+                Ok(Some(notice("after"))),
+            ],
+            vec![
+                Incoming::Msg(notice("good")),
+                Incoming::End(ConnState::ServerGone),
+            ],
+        ),
+        (
+            "end of stream",
+            vec![Ok(Some(welcome())), Ok(Some(notice("last"))), eof()],
+            vec![
+                Incoming::Msg(notice("last")),
+                Incoming::End(ConnState::ServerGone),
+            ],
+        ),
+        (
+            "HandedOff",
+            vec![
+                Ok(Some(welcome())),
+                Ok(Some(notice("first"))),
+                Ok(Some(ServerMsg::HandedOff)),
+            ],
+            vec![
+                Incoming::Msg(notice("first")),
+                Incoming::End(ConnState::HandedOff),
+            ],
+        ),
+        (
+            "a refused handshake",
+            vec![Ok(Some(refusal)), eof()],
+            vec![Incoming::End(ConnState::Incompatible {
+                server_version: "9.9.9".into(),
+                server_proto: PROTO_VERSION + 1,
+            })],
+        ),
+    ];
+    for (what, script, want) in cases {
+        let (fake, server) = scripted(script);
+        let (c, _woken) = open(fake);
+        assert_eq!(until_end(&c, &server), want, "{what}");
+    }
+
+    // A write error before WindowClosed: the end is still the server's, after what came first.
+    let (mut fake, server) = scripted(vec![Ok(Some(welcome())), Ok(Some(notice("first")))]);
+    fake.sends_ok = 2;
+    let (c, _woken) = open(fake);
+    c.send(ClientMsg::Pace { refresh_hz: 60.0 });
+    server.wait("the writer's send fails", |s| {
+        matches!(s, Seen::SendFailed).then_some(())
+    });
+    server.push(Ok(Some(ServerMsg::WindowClosed)));
+    assert_eq!(
+        until_end(&c, &server),
+        [
+            Incoming::Msg(notice("first")),
+            Incoming::End(ConnState::Closed)
+        ],
+        "a write error before WindowClosed"
+    );
 }
 
 #[test]
@@ -811,8 +935,11 @@ fn invalid_server_message_is_server_gone() {
     ]);
     let (c, woken) = open(fake);
     woken.wait_for(&c, "ServerGone", |s| *s == ConnState::ServerGone);
-    // Nothing from or after the invalid message reaches the UI.
-    assert_eq!(c.try_iter().count(), 0);
+    // Nothing from or after the invalid message reaches the UI: only the end.
+    assert_eq!(
+        c.try_iter().collect::<Vec<_>>(),
+        [Incoming::End(ConnState::ServerGone)]
+    );
 }
 
 #[test]
@@ -875,14 +1002,23 @@ fn a_pair_that_ended_takes_no_message_and_no_welcome() {
     peer.ready(PROTO_VERSION);
     assert_eq!(c.state(), ConnState::ServerGone);
     let got: Vec<_> = c.try_iter().collect();
-    assert_eq!(got, [notice("before")]);
+    assert_eq!(
+        got,
+        [
+            Incoming::Msg(notice("before")),
+            Incoming::End(ConnState::ServerGone)
+        ]
+    );
     // `WindowClosed` ends it in-band: what follows is dropped too.
     let (c, peer) = Connection::pair();
     peer.ready(PROTO_VERSION);
     peer.deliver(ServerMsg::WindowClosed);
     peer.deliver(notice("after"));
     assert_eq!(c.state(), ConnState::Closed);
-    assert_eq!(c.try_iter().count(), 0);
+    assert_eq!(
+        c.try_iter().collect::<Vec<_>>(),
+        [Incoming::End(ConnState::Closed)]
+    );
 }
 
 #[test]

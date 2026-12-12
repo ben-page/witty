@@ -1,7 +1,7 @@
 //! The transport a [`Connection`](super::Connection) runs over, and its
 //! implementation over the server's local socket.
 //!
-//! A transport is split once, when the connection starts, into two owned
+//! The socket transport is the one outside the tests. A transport is split once, when the connection starts, into two owned
 //! halves and what ends it: the reader thread owns the receiving half, and
 //! the sending half for the handshake, which it then hands to the writer
 //! thread. Neither half is shared, so neither needs a lock; ending the
@@ -18,7 +18,7 @@ use jetty_protocol::{
 };
 
 /// A message channel to the server, split once into its two halves.
-pub trait Transport: Send + 'static {
+pub(crate) trait Transport: Send + 'static {
     /// The receiving half.
     type Rx: RecvHalf;
     /// The sending half.
@@ -30,7 +30,7 @@ pub trait Transport: Send + 'static {
 }
 
 /// A transport's receiving half, owned by the connection's reader thread.
-pub trait RecvHalf: Send + 'static {
+pub(crate) trait RecvHalf: Send + 'static {
     /// Waits up to `d` for the next message. `Ok(None)` means the time ran
     /// out with nothing received. End of stream is
     /// `Err(ErrorKind::UnexpectedEof)`.
@@ -46,7 +46,7 @@ pub trait RecvHalf: Send + 'static {
 
 /// A transport's sending half: the reader thread writes the handshake with
 /// it, then hands it to the writer thread.
-pub trait SendHalf: Send + 'static {
+pub(crate) trait SendHalf: Send + 'static {
     /// Sends one message.
     ///
     /// # Errors
@@ -56,20 +56,20 @@ pub trait SendHalf: Send + 'static {
 
 /// Ends a transport from any thread: a receive blocked on the other half
 /// wakes, and the server sees the connection close.
-pub trait Close: Any + Send + Sync {
+pub(crate) trait Close: Any + Send + Sync {
     /// Ends the transport. Calling it again does nothing more.
     fn close(&self);
 }
 
 /// A [`Transport`] over the server's local socket.
-pub struct SocketTransport {
+pub(crate) struct SocketTransport {
     stream: Stream,
 }
 
 impl SocketTransport {
     /// Wraps a connected stream.
     #[must_use]
-    pub fn new(stream: Stream) -> Self {
+    pub(crate) fn new(stream: Stream) -> Self {
         Self { stream }
     }
 }
@@ -90,7 +90,7 @@ impl Transport for SocketTransport {
 }
 
 /// The socket's receiving half: the frame reader and its buffer.
-pub struct SocketRx {
+pub(crate) struct SocketRx {
     reader: FrameReader<SharedStream>,
 }
 
@@ -123,7 +123,7 @@ impl RecvHalf for SocketRx {
 
 /// The socket's sending half. Only its owner writes, so frames never
 /// interleave.
-pub struct SocketTx(Arc<Stream>);
+pub(crate) struct SocketTx(Arc<Stream>);
 
 impl SendHalf for SocketTx {
     fn send(&mut self, m: &ClientMsg) -> io::Result<()> {

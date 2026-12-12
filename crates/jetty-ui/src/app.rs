@@ -362,8 +362,46 @@ enum Link {
     Connecting(Receiver<Result<Connection, UiError>>),
     /// Connected (the handshake may still be in progress).
     Live(Connection),
+    /// The connection ended, and the window has taken its end
+    /// ([`crate::conn::Incoming::End`]) after every message before it. The
+    /// connection is kept: an incompatible server is stopped through it.
+    Ended(Connection, ConnState),
     /// Connecting failed.
     Failed(String),
+}
+
+impl Link {
+    /// The connection, live or ended.
+    fn conn(&self) -> Option<&Connection> {
+        match self {
+            Self::Live(c) | Self::Ended(c, _) => Some(c),
+            Self::Connecting(_) | Self::Failed(_) => None,
+        }
+    }
+
+    /// The connection's state as the window has taken it; `None` while
+    /// connecting or after a failure. An end counts once the window drained
+    /// it, after the messages that came first; until then the state stays
+    /// where it was before the end.
+    fn state(&self) -> Option<ConnState> {
+        match self {
+            Self::Live(c) => Some(match c.state() {
+                s @ (ConnState::Connecting | ConnState::Ready) => s,
+                ConnState::Incompatible { .. }
+                | ConnState::ServerGone
+                | ConnState::Closed
+                | ConnState::HandedOff => {
+                    if c.proto().is_some() {
+                        ConnState::Ready
+                    } else {
+                        ConnState::Connecting
+                    }
+                }
+            }),
+            Self::Ended(_, end) => Some(end.clone()),
+            Self::Connecting(_) | Self::Failed(_) => None,
+        }
+    }
 }
 
 /// What a confirmation dialog does when the user confirms.
@@ -892,12 +930,10 @@ impl ClientApp {
         self.show_notice(text);
     }
 
-    /// The connection state; `None` while connecting or after a failure.
+    /// The connection state as this window has taken it ([`Link::state`]);
+    /// `None` while connecting or after a failure.
     fn conn_state(&self) -> Option<ConnState> {
-        match &self.link {
-            Link::Live(c) => Some(c.state()),
-            _ => None,
-        }
+        self.link.state()
     }
 
     /// Whether the link is live (the handshake may still be in progress).
