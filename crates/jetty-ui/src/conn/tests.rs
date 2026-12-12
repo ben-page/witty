@@ -7,7 +7,8 @@
 
 use super::connect::connect_or_start_at;
 use super::server_process::{SERVER_NAME, ServerProcess, stop_process};
-use super::transport::SharedStream;
+use super::threads::handshake;
+use super::transport::{RecvHalf, SendHalf, SharedStream};
 use super::*;
 use crossbeam_channel::RecvTimeoutError;
 use jetty_platform::Stream;
