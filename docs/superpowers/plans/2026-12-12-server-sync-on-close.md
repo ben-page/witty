@@ -238,3 +238,32 @@ the module docs of `crates/jetty-server/src/router/queries.rs`, `session.rs` and
 - [ ] Land with `scripts/land.sh` from the worktree; record the `land: LANDED <sha> on main` line. Comment on and
       close #454 and #455 with that sha (`gh issue close <n> --comment "Landed in <sha>: …"`). File a new issue for
       each bug found on the way. Remove the worktree and the `plan/server-sync-close` branch. Report the ledger.
+
+## Ledger of rulings
+
+Executed 2026-12-12 (base main 273ed58d; main did not move, so the closing rebase was a no-op). Each ruling: what,
+why, cost if wrong. No follow-up issue filed: no bug or user-visible difference was found beyond the two fixes.
+
+- Task 0: nothing in `crates/jetty-server`, `tests/e2e` or the protocol messages moved since e2722e68; every line
+  reference held. The router takes no terminal lock on the `CloseTerminal` → exit → close path, and the lock-held
+  fallback for the integration and e2e tests was not needed. Gate before any change: Passed: 4989, Failed: 0.
+- #455 before the fix: `a_held_command_waits_while_a_program_runs`, 200 runs at `-P 2*nproc`: 187 passed, 13 failed.
+- T1-a: the 5000-line search setup is one test helper, `long_search`, shared by test (a) and
+  `synced_waits_for_a_running_query`; (a) and (b) also assert the `ConnectionAborted` kind — cost: a test-only
+  refactor to undo.
+- T1-b: test (c) passed before the fix, as planned; it failed with BrokenPipe under a temporary `expect` on the first
+  answer's write, then passed once reverted. The e2e close test: 50 of 50 in a row.
+- T2-a: `StatusBoard::shell_in_foreground` takes `&dyn TerminalIo` (the board may name the port), not an `ask`
+  closure — cost: a signature change if the board must later stay port-free.
+- T2-b: the implementer's first 200-run pass gave 199 of 200 for each test, with the failure's output not kept. 2000
+  runs with every failure's output kept (five rounds of both tests, two of them with both loops at once, 4×nproc
+  processes) gave 2000 of 2000; the issue's "200 in a row under load" is met — cost if wrong: a rarer flake survives,
+  and its next sighting goes to a new issue with its output.
+- F-1: after the final review, `answer_held` asks the busy question only for a run (a drop never needed it; before the
+  first poll it cost a foreground ioctl). No behaviour change — cost: none.
+- Parked, by the final review's triage (left as is): no session test closes during a push's lock wait (the same
+  `lock_responsive` arm and call as test (b)); `HandedOff` as the last message is not exercised (`closing` does not
+  branch on it); entries left in the line after a failed close write stay counted (the link's budget is consumed with
+  the connection); `foreground_is_shell` (the sample, `Option`) and `shell_in_foreground` (the answer, `bool`) keep
+  their near names, documented apart.
+- Gate after the last commit: Passed: 4996, Failed: 0, Ignored: 30.
