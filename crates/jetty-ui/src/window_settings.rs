@@ -168,8 +168,8 @@ impl WindowSettings {
 
     /// The settings in effect: the dialog's preview while it shows one,
     /// else the file's values as the window keeps them. The window's own
-    /// font size and tab bar are [`Self::font_px`], [`Self::tab_style`] and
-    /// [`Self::tab_position`].
+    /// font size is [`Self::font_px`]; its tab bar is `get().tabs` (see
+    /// [`Self::tab_style`] and [`Self::tab_position`]).
     pub(crate) fn get(&self) -> &Settings {
         self.preview.as_ref().unwrap_or(&self.file)
     }
@@ -309,7 +309,8 @@ impl WindowSettings {
         }
     }
 
-    /// A menu's tab position: shown at once and queued for the file.
+    /// A menu's tab position: set in the file's values at once, as the
+    /// panel's open state is, and queued for the file.
     pub(crate) fn choose_tab_position(&mut self, position: TabPosition) {
         if position != self.tab_position() {
             self.shown_mut().tabs.position = position;
@@ -473,8 +474,9 @@ impl WindowSettings {
     /// it (the writer stopped): the file's values as the window keeps them,
     /// with each key the Save named set back to its base's value. When a
     /// read of the file applied while the Save was pending, the window
-    /// already shows the file, and nothing is set back. A menu choice made
-    /// meanwhile is not one of the Save's keys, so it stays.
+    /// already shows the file, and nothing is set back. A menu choice of a key
+    /// the Save did not name stays; a choice of one of its keys goes back to
+    /// the base's value with it.
     pub(crate) fn without_save(&self, save: &PendingSave) -> Settings {
         let mut s = self.file.clone();
         if !save.read_applied {

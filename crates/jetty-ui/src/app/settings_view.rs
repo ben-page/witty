@@ -319,10 +319,10 @@ impl ClientApp {
     /// way ([`WindowSettings::without_save`](crate::window_settings::WindowSettings::without_save)):
     /// each of the Save's keys goes back to its value from before the Save,
     /// unless a read of the file applied while the Save was pending (the
-    /// window then shows the file already); a menu choice made meanwhile
-    /// stays, and a newer settings dialog rebases onto the result. That
-    /// keeps the file's error banner: a failed write does not make the file
-    /// good. Either way the window goes back to the font size it had when
+    /// window then shows the file already). A menu choice of a key the Save
+    /// did not name stays; one of the Save's own keys goes back with it. A
+    /// newer settings dialog rebases onto the result. That keeps the file's
+    /// error banner: a failed write does not make the file good. Either way the window goes back to the font size it had when
     /// the saving dialog opened, following the settings applied, unless it
     /// was zoomed since Save was pressed.
     fn save_failed(
