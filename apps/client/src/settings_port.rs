@@ -149,7 +149,7 @@ mod tests {
     }
 
     #[test]
-    fn a_save_is_pending_until_written_and_a_stopped_thread_is_not_running() {
+    fn a_save_is_pending_until_written_and_a_port_with_no_file_is_not_running() {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("config.toml");
         let port = port(&path);
@@ -157,7 +157,10 @@ mod tests {
         let key = edit.key;
         port.save(vec![edit]);
         assert!(port.is_pending(key), "queued behind the delay");
-        // No file: no thread, so no save is accepted and it is not running.
+        port.file.as_ref().expect("a file").settle();
+        assert!(!port.is_pending(key), "written, so no longer pending");
+        // A port with no file never had a thread: it accepts no save and is
+        // not running.
         let none = SettingsFilePort {
             file: None,
             wake: WakeSlot::default(),
