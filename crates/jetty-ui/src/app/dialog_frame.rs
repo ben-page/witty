@@ -23,6 +23,25 @@ pub(super) const NARROW: f32 = 440.0;
 /// The width cap of dialogs that need more room, in points.
 pub(super) const WIDE: f32 = 560.0;
 
+/// The tallest a dialog's long text (the Reopen and paste dialogs' command and
+/// text, the consent dialog's addition) gets, in points; a longer text scrolls.
+pub(super) const TEXT_HEIGHT: f32 = 240.0;
+
+/// Whether Escape was pressed this frame: a dialog's cancel.
+pub(super) fn escape_pressed(ctx: &egui::Context) -> bool {
+    ctx.input(|i| i.key_pressed(egui::Key::Escape))
+}
+
+/// A dialog's safe button, labelled `label`, taking the keyboard focus when
+/// `focus` (the dialog's first Tab, see `dialog_slot`).
+pub(super) fn safe_button(ui: &mut Ui, label: &str, focus: bool) -> egui::Response {
+    let button = ui.button(label);
+    if focus {
+        button.request_focus();
+    }
+    button
+}
+
 /// The widest a dialog with width cap `cap` may be in a window
 /// `window_width` wide: `cap`, or nine tenths of the window if less.
 pub(super) fn max_width(cap: f32, window_width: f32) -> f32 {
@@ -324,7 +343,7 @@ mod tests {
     fn buttons_wider_than_a_very_narrow_window_wrap_and_stay_on_screen() {
         for w in [320.0, 280.0, 240.0] {
             let screen = window(w, 600.0);
-            let rerun = Dialog::Rerun {
+            let rerun = Dialog::Reopen {
                 session: jetty_protocol::SessionId::from(1),
                 command: "make".to_owned(),
                 label: "Reopen “logs”?".to_owned(),
@@ -360,7 +379,7 @@ mod tests {
     fn dialogs_never_exceed_nine_tenths_of_a_narrow_window() {
         let screen = window(400.0, 600.0);
         let words = "every terminal in every workspace ".repeat(20);
-        let rerun = Dialog::Rerun {
+        let rerun = Dialog::Reopen {
             session: jetty_protocol::SessionId::from(1),
             command: "cargo test --workspace ".repeat(30),
             label: "Reopen “logs”? Its last command was:".to_owned(),

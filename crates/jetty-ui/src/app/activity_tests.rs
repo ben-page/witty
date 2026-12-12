@@ -15,7 +15,7 @@ use crate::test_events::primary;
 
 /// Terminal 1 (an agent that ran `commands` commands) above terminal 2 (a
 /// shell), with the settings' defaults.
-fn agent_beside_a_shell(commands: u64) -> ClientApp {
+pub(super) fn agent_beside_a_shell(commands: u64) -> ClientApp {
     let mut app = ClientApp::for_test();
     app.show(split(SplitDir::Down, term(1), term(2)));
     app.add_term(term(1), term_view(80, 24, 0, 0));

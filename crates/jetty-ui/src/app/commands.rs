@@ -7,15 +7,14 @@ use jetty_protocol::{
     WorkspaceView,
 };
 
-use super::dialogs::{
-    Reopen, missing_profile_notice, quit_all_dialog, reopen_request, rerun_choice, rerun_dialog,
-};
+use super::dialogs::quit_all_dialog;
 use super::empty_window::attach_new_profile;
 use super::{ClientApp, Confirmed, Dialog};
 use crate::command::{Command, CommandKind, LaunchCommand, tab_terms};
 use crate::palette::{BuiltinSource, Palette, PaletteSource};
 use crate::paste_check::PasteKind;
 use crate::profiles::{ReopenError, launch_spec, reopen_launch, split_launch};
+use crate::reopen::{Reopen, missing_profile_notice, reopen_request, rerun_choice, rerun_dialog};
 use crate::selection::{CopyTarget, SelKind, Selection};
 
 // A loaded `[selection] word_chars` always fits a `Span` request.

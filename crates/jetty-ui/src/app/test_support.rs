@@ -532,7 +532,7 @@ impl ClientApp {
             transparent: false,
             settings: WindowSettings::new(settings, Box::new(TestPort::default())),
             mirror: crate::mirror::Mirror::default(),
-            activity_galleys: super::activity_view::LayoutCache::default(),
+            activity_galleys: super::galley_cache::LayoutCache::default(),
             seqs: Vec::new(),
             removed: Vec::new(),
             sent_hz: None,

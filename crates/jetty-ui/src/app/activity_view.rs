@@ -7,12 +7,9 @@
 //! Nothing here repaints on a timer except a visible running row, whose
 //! time so far is redrawn once a second.
 
-use std::collections::HashMap;
-use std::collections::hash_map::Entry;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use egui::epaint::text::TextOptions;
 use egui::text::{LayoutJob, TextWrapping};
 use egui::{
     Align, Align2, Color32, CornerRadius, FontId, Frame, Galley, Label, Layout, Margin, Rect,
@@ -21,6 +18,7 @@ use egui::{
 use jetty_config::PanelSide;
 use jetty_protocol::{EntryStateView, ServerMsg, TerminalId};
 
+use super::galley_cache::{AtlasState, LayoutCache, LayoutKey};
 use super::{ClientApp, Link};
 use crate::activity::{
     ActivityPanel, OutputView, RowView, commands, commands_pill, row_text, running_duration,
@@ -45,137 +43,6 @@ const GAP: f32 = 8.0;
 const PILL_MARGIN: f32 = 8.0;
 /// Space inside the "N commands" pill, in points.
 const PILL_PAD: egui::Vec2 = vec2(9.0, 3.0);
-
-/// What an expanded entry's output was laid out with: a change in any of
-/// it lays the output out again.
-#[derive(Clone, Debug, PartialEq)]
-struct LayoutKey {
-    /// The answer laid out ([`OutputView::fetch`]).
-    fetch: u64,
-    wrap_width: f32,
-    ppp: f32,
-    font: FontId,
-    color: Color32,
-}
-
-/// What a laid-out output is cached as.
-struct Cached<T> {
-    key: LayoutKey,
-    value: T,
-    /// The frame that last drew it.
-    frame: u64,
-}
-
-/// egui's font atlas as a cached galley depends on it: a galley's glyphs
-/// point into the atlas, which egui clears (with its own galley cache) when
-/// it is over 80% full or when its [`TextOptions`] change (epaint
-/// `Fonts::begin_pass`).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct AtlasState {
-    /// `font_atlas_fill_ratio`: it only grows until the atlas is cleared.
-    fill_ratio: f32,
-    /// The options egui builds the atlas with (the style's, with the
-    /// window's `max_texture_side`).
-    text_options: TextOptions,
-}
-
-impl AtlasState {
-    /// The atlas `ui`'s context draws with now.
-    pub(super) fn of(ui: &Ui) -> Self {
-        let mut text_options = ui.visuals().text_options;
-        text_options.max_texture_side = ui.input(|i| i.max_texture_side);
-        Self {
-            fill_ratio: ui
-                .ctx()
-                .fonts(|f: &egui::epaint::FontsView<'_>| f.font_atlas_fill_ratio()),
-            text_options,
-        }
-    }
-}
-
-/// Whether egui rebuilt its font atlas since `before` (`None`: nothing
-/// seen yet): the fill ratio fell, or the text options changed. (Fonts are
-/// also rebuilt by `set_fonts`, `add_font` or a new rasterizer: Jetty calls
-/// `set_fonts` once, in `ClientApp::new` before the first frame, when
-/// nothing is cached yet, and never the others; a rebuilt atlas starts
-/// empty, so its ratio falls too.)
-pub(super) fn atlas_was_reset(before: Option<AtlasState>, now: AtlasState) -> bool {
-    before.is_some_and(|b| now.fill_ratio < b.fill_ratio || now.text_options != b.text_options)
-}
-
-/// Expanded entries' outputs, laid out once (an `Arc<Galley>` in the app)
-/// and kept while a frame draws them: a big output is not copied, hashed or
-/// laid out again every frame.
-pub(super) struct LayoutCache<T> {
-    map: HashMap<(TerminalId, u64), Cached<T>>,
-    frame: u64,
-    /// The atlas at the end of the last frame that kept something.
-    atlas: Option<AtlasState>,
-}
-
-impl<T> Default for LayoutCache<T> {
-    fn default() -> Self {
-        Self {
-            map: HashMap::new(),
-            frame: 0,
-            atlas: None,
-        }
-    }
-}
-
-impl<T> LayoutCache<T> {
-    /// Starts a frame; `atlas` is read (only while something is cached) to
-    /// drop everything if egui rebuilt its font atlas since the last frame.
-    fn begin_frame(&mut self, atlas: impl FnOnce() -> AtlasState) {
-        self.frame += 1;
-        if !self.map.is_empty() && atlas_was_reset(self.atlas, atlas()) {
-            self.map.clear();
-        }
-    }
-
-    /// Ends a frame: drops what it did not draw (collapsed, gone, or in a
-    /// panel no longer shown), and notes the atlas (after this frame's
-    /// layouts, so a later fall means a rebuild) while something is cached.
-    fn end_frame(&mut self, atlas: impl FnOnce() -> AtlasState) {
-        let frame = self.frame;
-        self.map.retain(|_, c| c.frame == frame);
-        self.atlas = (!self.map.is_empty()).then(atlas);
-    }
-
-    /// Entry `id`'s laid-out output: the cached one if `key` is unchanged,
-    /// else `layout()`'s.
-    fn get_or_layout(
-        &mut self,
-        id: (TerminalId, u64),
-        key: LayoutKey,
-        layout: impl FnOnce() -> T,
-    ) -> &T {
-        let frame = self.frame;
-        let c = match self.map.entry(id) {
-            Entry::Occupied(o) => {
-                let c = o.into_mut();
-                if c.key != key {
-                    c.value = layout();
-                    c.key = key;
-                }
-                c
-            }
-            Entry::Vacant(v) => v.insert(Cached {
-                key,
-                value: layout(),
-                frame,
-            }),
-        };
-        c.frame = frame;
-        &c.value
-    }
-
-    /// How many outputs are cached.
-    #[cfg(test)]
-    fn len(&self) -> usize {
-        self.map.len()
-    }
-}
 
 /// One frame's drawing of one panel: what its parts read, and what they
 /// report.
@@ -625,110 +492,156 @@ fn paint_mark(painter: &egui::Painter, c: egui::Pos2, size: f32, state: EntrySta
 
 #[cfg(test)]
 mod tests {
+    use super::super::activity_tests::agent_beside_a_shell;
+    use super::super::test_support::{FrameIn, button, text};
     use super::*;
     use crate::panes::{MIN_GRID_COLS, min_grid_width, pane_grid_rect, panel_split};
+    use crate::test_events::primary;
+    use jetty_protocol::{ActivityEntryView, ClientMsg, WireText, WireVec};
 
-    fn key(fetch: u64, width: f32) -> LayoutKey {
-        LayoutKey {
-            fetch,
-            wrap_width: width,
-            ppp: 1.0,
-            font: FontId::monospace(13.0),
-            color: Color32::WHITE,
+    /// An agent (terminal 1) with `commands` passed commands and its panel open and drawn.
+    fn open_agent(commands: u64) -> ClientApp {
+        let mut app = agent_beside_a_shell(commands);
+        app.open_panel(TerminalId::from(1));
+        app.frame(FrameIn::idle());
+        app.frame(FrameIn::idle());
+        app.take_sent();
+        app
+    }
+
+    /// A press at `at` in one frame, its release in the next: an egui click.
+    fn click(app: &mut ClientApp, at: egui::Pos2) -> egui::FullOutput {
+        app.frame(vec![egui::Event::PointerMoved(at), primary(at, true)]);
+        app.frame(FrameIn::new(vec![primary(at, false)]).after(0.1))
+    }
+
+    /// Where the row of `command` is on screen.
+    fn row_at(app: &mut ClientApp, command: &str) -> egui::Pos2 {
+        text(&app.frame(FrameIn::idle()), command).1.center()
+    }
+
+    fn output_msg(entry: u64, output: &str, truncated: bool) -> ServerMsg {
+        ServerMsg::ActivityOutput {
+            term: TerminalId::from(1),
+            entry,
+            text: WireText::cut(output),
+            truncated,
         }
     }
 
     #[test]
-    fn output_layout_is_cached_until_its_inputs_change() {
-        let mut cache: LayoutCache<u32> = LayoutCache::default();
-        let mut layouts = 0;
-        let mut get = |cache: &mut LayoutCache<u32>, id: u64, k: LayoutKey| {
-            *cache.get_or_layout((TerminalId::from(1), id), k, || {
-                layouts += 1;
-                layouts
-            })
-        };
-        cache.begin_frame(|| atlas(0.1));
-        assert_eq!(get(&mut cache, 7, key(1, 300.0)), 1);
-        assert_eq!(get(&mut cache, 7, key(1, 300.0)), 1, "same inputs: reused");
-        assert_eq!(get(&mut cache, 7, key(2, 300.0)), 2, "a new fetch");
-        assert_eq!(get(&mut cache, 7, key(2, 280.0)), 3, "a new wrap width");
-        let mut k = key(2, 280.0);
-        k.ppp = 2.0;
-        assert_eq!(get(&mut cache, 7, k.clone()), 4, "a new scale");
-        k.font = FontId::monospace(15.0);
-        assert_eq!(get(&mut cache, 7, k.clone()), 5, "a new font");
-        k.color = Color32::BLACK;
-        assert_eq!(get(&mut cache, 7, k.clone()), 6, "a new text color");
-        assert_eq!(get(&mut cache, 8, key(1, 300.0)), 7, "another entry");
-        cache.end_frame(|| atlas(0.1));
-        assert_eq!(cache.len(), 2);
-
-        // Only what a frame drew survives it.
-        cache.begin_frame(|| atlas(0.1));
-        assert_eq!(get(&mut cache, 7, k), 6);
-        cache.end_frame(|| atlas(0.1));
-        assert_eq!(cache.len(), 1);
-        cache.begin_frame(|| atlas(0.1));
-        cache.end_frame(|| atlas(0.1));
-        assert_eq!(cache.len(), 0);
-    }
-
-    fn atlas(fill_ratio: f32) -> AtlasState {
-        AtlasState {
-            fill_ratio,
-            text_options: TextOptions::default(),
-        }
+    fn a_row_click_expands_its_output() {
+        let mut app = open_agent(2);
+        let at = row_at(&mut app, "cargo test 1");
+        click(&mut app, at);
+        assert_eq!(
+            app.take_sent(),
+            [ClientMsg::ActivityOutput {
+                term: TerminalId::from(1),
+                entry: 1
+            }]
+        );
+        let loading = app.frame(FrameIn::idle());
+        text(&loading, "Loading…");
+        app.deliver(output_msg(1, "ok: 3 passed", false));
+        let shown = app.frame(FrameIn::idle());
+        text(&shown, "ok: 3 passed");
+        // A second click collapses it, asking for nothing.
+        let at = row_at(&mut app, "cargo test 1");
+        click(&mut app, at);
+        assert_eq!(app.take_sent(), Vec::<ClientMsg>::new());
+        let out = app.frame(FrameIn::idle());
+        assert!(
+            !super::super::test_support::shapes(&out)
+                .iter()
+                .any(|s| matches!(s, egui::Shape::Text(t) if t.galley.text() == "ok: 3 passed"))
+        );
     }
 
     #[test]
-    fn a_reset_font_atlas_is_noticed() {
-        let at = |r| Some(atlas(r));
-        assert!(!atlas_was_reset(None, atlas(0.0)), "nothing seen yet");
-        assert!(!atlas_was_reset(at(0.4), atlas(0.4)), "unchanged");
-        assert!(!atlas_was_reset(at(0.4), atlas(0.5)), "glyphs added");
-        assert!(atlas_was_reset(at(0.85), atlas(0.1)), "cleared when full");
-        assert!(atlas_was_reset(at(0.4), atlas(0.39)), "any fall");
-        // New text options rebuild the atlas whatever its fill.
-        let mut other = atlas(0.4);
-        other.text_options.font_hinting = !other.text_options.font_hinting;
-        assert!(atlas_was_reset(at(0.4), other));
-        let mut bigger = atlas(0.4);
-        bigger.text_options.max_texture_side += 1;
-        assert!(atlas_was_reset(at(0.4), bigger));
+    fn a_click_on_a_row_scrolled_out_of_view_toggles_nothing() {
+        // Far more rows than the panel shows: the oldest are scrolled off.
+        let mut app = open_agent(100);
+        let out = app.frame(FrameIn::idle());
+        let shapes = super::super::test_support::shapes(&out);
+        let drawn = |n: u64| {
+            let want = format!("cargo test {n}");
+            shapes
+                .iter()
+                .any(|s| matches!(s, egui::Shape::Text(t) if t.galley.text() == want))
+        };
+        assert!(drawn(100), "the newest row is in view");
+        assert!(!drawn(1), "the oldest row is scrolled out");
+        // Where the oldest row's text would be: the panel's top. A click
+        // there lands on whatever is in view, never on row 1.
+        let panel = app.panel_rect(TerminalId::from(1));
+        click(&mut app, panel.center_top() + egui::vec2(0.0, 80.0));
+        let asked: Vec<_> = app.take_sent();
+        assert!(
+            matches!(
+                asked.as_slice(),
+                [ClientMsg::ActivityOutput { entry, .. }] if *entry != 1
+            ),
+            "one visible row opened, not row 1: {asked:?}"
+        );
+        assert!(!app.mirror.activity_panels()[&TerminalId::from(1)].is_expanded(1));
     }
 
     #[test]
-    fn a_reset_font_atlas_empties_the_layout_cache() {
-        let mut cache: LayoutCache<u32> = LayoutCache::default();
-        let mut layouts = 0;
-        let mut get = |cache: &mut LayoutCache<u32>| {
-            *cache.get_or_layout((TerminalId::from(1), 1), key(1, 300.0), || {
-                layouts += 1;
-                layouts
-            })
+    fn the_close_button_closes_the_panel() {
+        let mut app = open_agent(1);
+        assert!(app.activity_panel_open(TerminalId::from(1)));
+        let at = button(&app.frame(FrameIn::idle()), "×").center();
+        click(&mut app, at);
+        assert!(!app.activity_panel_open(TerminalId::from(1)));
+        app.relayout();
+        assert_eq!(app.mirror.panels().len(), 0);
+    }
+
+    #[test]
+    fn a_running_entry_ticks_once_a_second() {
+        let mut app = open_agent(1);
+        let delay = |app: &mut ClientApp| {
+            app.frame(FrameIn::idle()).viewport_output[&egui::ViewportId::ROOT].repaint_delay
         };
-        cache.begin_frame(|| atlas(0.1));
-        assert_eq!(get(&mut cache), 1);
-        cache.end_frame(|| atlas(0.5));
-        // Equal or rising: kept.
-        cache.begin_frame(|| atlas(0.5));
-        assert_eq!(cache.len(), 1);
-        assert_eq!(get(&mut cache), 1);
-        cache.end_frame(|| atlas(0.7));
-        cache.begin_frame(|| atlas(0.75));
-        assert_eq!(get(&mut cache), 1);
-        cache.end_frame(|| atlas(0.82));
-        // egui cleared its atlas: the old galley points into it.
-        cache.begin_frame(|| atlas(0.05));
-        assert_eq!(cache.len(), 0);
-        assert_eq!(get(&mut cache), 2, "laid out again");
-        cache.end_frame(|| atlas(0.06));
-        // With nothing cached, the atlas is not even read.
-        cache.begin_frame(|| atlas(0.06));
-        cache.end_frame(|| atlas(0.06));
-        cache.begin_frame(|| panic!("read with nothing cached"));
-        cache.end_frame(|| panic!("read with nothing cached"));
+        assert_eq!(delay(&mut app), Duration::MAX, "nothing running: no tick");
+        let mut running = ActivityEntryView::default();
+        running.id = 2;
+        running.command = WireText::cut("sleep 9");
+        running.state = EntryStateView::Running;
+        app.activity_message(
+            TerminalId::from(1),
+            &ServerMsg::Activity {
+                term: TerminalId::from(1),
+                reset: false,
+                entries: WireVec::cut(vec![running]),
+            },
+        );
+        assert_eq!(delay(&mut app), RUNNING_TICK, "a running row ticks");
+        assert_eq!(delay(&mut app), RUNNING_TICK, "and keeps ticking");
+    }
+
+    #[test]
+    fn loading_and_cut_short_are_shown() {
+        let mut app = open_agent(2);
+        let at = row_at(&mut app, "cargo test 1");
+        click(&mut app, at);
+        text(&app.frame(FrameIn::idle()), "Loading…");
+        app.deliver(output_msg(1, "partial", true));
+        let out = app.frame(FrameIn::idle());
+        text(&out, "partial");
+        text(&out, "Output cut short.");
+        // An answer that is whole shows no such line.
+        let at = row_at(&mut app, "cargo test 2");
+        click(&mut app, at);
+        app.deliver(output_msg(2, "whole", false));
+        let out = app.frame(FrameIn::idle());
+        text(&out, "whole");
+        let cut_short = super::super::test_support::shapes(&out)
+            .iter()
+            .filter(|s| matches!(s, egui::Shape::Text(t) if t.galley.text() == "Output cut short."))
+            .count();
+        assert_eq!(cut_short, 1, "only the cut one says so");
     }
 
     #[test]

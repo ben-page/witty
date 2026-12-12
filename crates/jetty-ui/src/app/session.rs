@@ -121,7 +121,7 @@ impl ClientApp {
         // The model, the layout and every per-terminal map, in one: the
         // needs-you count is 0 until the new server says.
         self.removed.extend(self.mirror.reset());
-        self.activity_galleys = super::activity_view::LayoutCache::default();
+        self.activity_galleys = super::galley_cache::LayoutCache::default();
         // The server ended the hold with the old connection.
         self.preview_hold = None;
         self.seqs.clear();
@@ -351,9 +351,9 @@ impl ClientApp {
             Some(_) => OpenDialog::Other,
         };
         if let Some(v) = self.consent_queue.arrive(open, v) {
-            self.open_dialog(super::Dialog::Consent(super::dialogs::ConsentDialog::new(
-                v,
-            )));
+            self.open_dialog(super::Dialog::Consent(
+                super::consent_view::ConsentDialog::new(v),
+            ));
         }
     }
 

@@ -54,6 +54,7 @@ mod activity_view;
 mod banner;
 mod client_state;
 mod commands;
+mod consent_view;
 mod dialog_frame;
 mod dialog_slot;
 mod dialogs;
@@ -62,6 +63,7 @@ mod empty_window;
 #[cfg(test)]
 mod end_workspace_tests;
 mod frame;
+mod galley_cache;
 mod help;
 mod ime;
 #[cfg(test)]
@@ -405,7 +407,7 @@ impl Link {
 }
 
 /// What a confirmation dialog does when the user confirms.
-enum Confirmed {
+pub(crate) enum Confirmed {
     /// Send these messages.
     Send(Vec<ClientMsg>),
     /// Quit and End Everything.
@@ -415,7 +417,7 @@ enum Confirmed {
 }
 
 /// A modal dialog.
-enum Dialog {
+pub(crate) enum Dialog {
     /// Asks before doing something that ends programs.
     Confirm {
         /// The question.
@@ -441,7 +443,7 @@ enum Dialog {
     /// Version and license.
     About,
     /// Asks before reopening a session and running its last command again.
-    Rerun {
+    Reopen {
         /// The session to reopen.
         session: SessionId,
         /// The command as shown: in full, control characters made visible.
@@ -478,7 +480,7 @@ enum Dialog {
         text: String,
     },
     /// Asks before Jetty adds hooks to an agent's global settings.
-    Consent(dialogs::ConsentDialog),
+    Consent(consent_view::ConsentDialog),
     /// Asks before a paste that could run lines, is large, or (Paste Raw) holds control characters: the re-run
     /// dialog's frame with Paste (or Paste Raw) and Cancel.
     Paste {
@@ -501,7 +503,7 @@ enum Dialog {
 
 /// Where a paste came from, which says where its terminal's paste mode is looked up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PasteFrom {
+pub(crate) enum PasteFrom {
     /// The window: its own view of the terminal (off when it holds none).
     Window,
     /// The Overview's preview: the previewed screen (off when there is none).
@@ -629,7 +631,7 @@ pub struct ClientApp {
     /// The window title, kept to the shown workspace's name.
     title: crate::window_title::WindowTitle,
     /// The activity panels' expanded outputs laid out, kept while drawn.
-    activity_galleys: activity_view::LayoutCache<Arc<egui::Galley>>,
+    activity_galleys: galley_cache::LayoutCache<Arc<egui::Galley>>,
     /// Update sequence numbers applied this frame, acknowledged after drawing.
     seqs: Vec<u64>,
     /// Views (terminals, the Overview's preview) whose GPU state should be dropped.
@@ -851,7 +853,7 @@ impl ClientApp {
             render_changes: RenderChanges::default(),
             transparent,
             mirror: Mirror::default(),
-            activity_galleys: activity_view::LayoutCache::default(),
+            activity_galleys: galley_cache::LayoutCache::default(),
             seqs: Vec::new(),
             removed: Vec::new(),
             sent_hz: None,

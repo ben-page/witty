@@ -1,33 +1,25 @@
-//! The modal dialogs: showing the open one (the command palette, a
-//! confirmation, the re-run dialog, renaming a tab or a workspace, naming a
-//! new workspace, the paste dialog) and
-//! carrying out its choice; building the Quit and End Everything
-//! confirmation, the re-run dialog for Reopen and for a restored
-//! terminal's held command, and the paste dialog.
+//! The modal dialogs' dispatcher: showing the open one (the command palette,
+//! a confirmation, the Reopen dialog, renaming a tab or a workspace, naming
+//! a new workspace, the paste dialog) and carrying out its choice. The
+//! consent dialog is `consent_view`, the Reopen model is `crate::reopen`.
 
 use std::collections::HashSet;
-use std::sync::Arc;
 
-use egui::{Color32, Context, FontId, Galley, Id, Key, Ui};
+use egui::{Context, Id, Key, Ui};
 use jetty_config::Action;
 use jetty_protocol::{
-    ClientMsg, LaunchSpec, LayoutNode, MAX_PASTE, SessionId, SessionView, TerminalId, WireName,
-    WireText, WorkspaceView,
+    ClientMsg, LayoutNode, MAX_PASTE, TerminalId, WireName, WireText, WorkspaceView,
 };
 
-use super::activity_view::{AtlasState, atlas_was_reset};
-use super::dialog_frame::{self, NARROW, WIDE};
+use super::consent_view::{ConsentDialog, show_consent};
+use super::dialog_frame::{self, NARROW, TEXT_HEIGHT, WIDE};
 use super::{ClientApp, Confirmed, Dialog, PasteFrom, help};
 use crate::consent::{self, ConsentPick};
-use crate::menus::session_label;
 use crate::palette::{self, PaletteOutcome, PaletteTarget};
 use crate::paste_check::{self, PasteKind, PasteReason, visible_controls};
+use crate::reopen::{missing_profile_notice, rerun_choice};
 use crate::workspaces::cut_name;
 use crate::workspaces::{new_workspace_name, rename_message};
-
-/// The tallest the re-run dialog's command box (and the paste dialog's text)
-/// and the consent dialog's addition get, in points (a longer text scrolls).
-const RERUN_HEIGHT: f32 = 240.0;
 
 impl ClientApp {
     /// Quit and End Everything, once confirmed.
@@ -240,7 +232,10 @@ impl ClientApp {
                 };
                 let (confirmed, cancel) = dialog_frame::dialog(&ctx, NARROW, body, |ui| {
                     let confirmed = ui.button(*ok).clicked();
-                    (confirmed, safe_button(ui, "Cancel", focus_safe).clicked())
+                    (
+                        confirmed,
+                        dialog_frame::safe_button(ui, "Cancel", focus_safe).clicked(),
+                    )
                 });
                 if confirmed {
                     match then {
@@ -249,7 +244,7 @@ impl ClientApp {
                         Confirmed::RestartServer => restart_server = true,
                     }
                     answered = true;
-                } else if cancel || ctx.input(|i| i.key_pressed(Key::Escape)) {
+                } else if cancel || dialog_frame::escape_pressed(&ctx) {
                     close = true;
                 }
             }
@@ -267,7 +262,7 @@ impl ClientApp {
                 send.extend(consent::reply(&c.view.adapter, p));
                 answered = p != ConsentPick::Open;
             }
-            Dialog::Rerun {
+            Dialog::Reopen {
                 session,
                 command,
                 label,
@@ -315,16 +310,6 @@ impl ClientApp {
             self.start_new_workspace(name);
         }
     }
-}
-
-/// A dialog's safe button, labelled `label`, taking the keyboard focus when
-/// `focus` (the dialog's first Tab, see `dialog_slot`).
-fn safe_button(ui: &mut Ui, label: &str, focus: bool) -> egui::Response {
-    let button = ui.button(label);
-    if focus {
-        button.request_focus();
-    }
-    button
 }
 
 /// What a confirmed name dialog does.
@@ -397,124 +382,9 @@ fn rename_dialog(
         *close = true;
         Some(cut_name(text))
     } else {
-        *close |= cancel || ctx.input(|i| i.key_pressed(Key::Escape));
+        *close |= cancel || dialog_frame::escape_pressed(ctx);
         None
     }
-}
-
-/// The consent dialog: a request, its fixed text, and its addition laid out
-/// once (so the up to 16 KiB text is not copied or laid out every frame).
-pub(super) struct ConsentDialog {
-    /// The request.
-    pub(super) view: jetty_protocol::ConsentView,
-    heading: String,
-    intro: String,
-    laid_out: Option<LaidOut>,
-}
-
-/// What a galley depends on besides the atlas.
-#[derive(PartialEq)]
-struct LayoutKey {
-    wrap_width: f32,
-    ppp: f32,
-    font: FontId,
-    color: Color32,
-}
-
-/// The addition's galley and what it was laid out for.
-struct LaidOut {
-    key: LayoutKey,
-    atlas: AtlasState,
-    galley: Arc<Galley>,
-}
-
-impl ConsentDialog {
-    pub(super) fn new(view: jetty_protocol::ConsentView) -> Self {
-        Self {
-            heading: consent::heading(&view),
-            intro: consent::intro(&view),
-            view,
-            laid_out: None,
-        }
-    }
-
-    /// The addition's galley for `ui`'s width, scale, font and color: the
-    /// cached one unless one of those changed or egui rebuilt its atlas.
-    fn galley(&mut self, ui: &Ui) -> Arc<Galley> {
-        let key = LayoutKey {
-            font: egui::TextStyle::Monospace.resolve(ui.style()),
-            wrap_width: ui.available_width(),
-            ppp: ui.pixels_per_point(),
-            color: ui.visuals().text_color(),
-        };
-        if let Some(l) = &self.laid_out
-            && l.key == key
-            && !atlas_was_reset(Some(l.atlas), AtlasState::of(ui))
-        {
-            return Arc::clone(&l.galley);
-        }
-        let galley = ui.painter().layout(
-            self.view.addition.as_str().to_owned(),
-            key.font.clone(),
-            key.color,
-            key.wrap_width,
-        );
-        // Read after the layout: a later fall of the fill ratio means a rebuild.
-        self.laid_out = Some(LaidOut {
-            key,
-            atlas: AtlasState::of(ui),
-            galley: Arc::clone(&galley),
-        });
-        galley
-    }
-}
-
-/// Shows the consent dialog: the exact path and addition (monospace,
-/// selectable, scrolling), then Add, Not now and Never (Escape is Not now).
-/// Until `armed` the buttons are drawn disabled and Escape answers nothing.
-/// Not now is the safe button, focused when `focus_safe`.
-fn show_consent(
-    ctx: &Context,
-    c: &mut ConsentDialog,
-    armed: bool,
-    focus_safe: bool,
-) -> ConsentPick {
-    let body = |ui: &mut Ui| {
-        ui.heading(c.heading.as_str());
-        ui.add_space(6.0);
-        ui.add(egui::Label::new(c.intro.as_str()).wrap());
-        ui.add_space(6.0);
-        egui::Frame::group(ui.style()).show(ui, |ui| {
-            egui::ScrollArea::vertical()
-                .max_height(RERUN_HEIGHT)
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    let galley = c.galley(ui);
-                    ui.add(egui::Label::new(galley).selectable(true));
-                });
-        });
-        ui.add_space(6.0);
-        ui.add(egui::Label::new(consent::outro()).wrap());
-    };
-    let button = dialog_frame::dialog(ctx, WIDE, body, |ui| {
-        if !armed {
-            ui.disable();
-        }
-        let mut button = None;
-        for (label, p) in [
-            ("Add", ConsentPick::Add),
-            ("Not now", ConsentPick::NotNow),
-            ("Never", ConsentPick::Never),
-        ] {
-            let safe = focus_safe && p == ConsentPick::NotNow;
-            if safe_button(ui, label, safe).clicked() {
-                button = Some(p);
-            }
-        }
-        button
-    });
-    let escape = armed && ctx.input(|i| i.key_pressed(Key::Escape));
-    consent::pick(button, escape)
 }
 
 /// What the user did in the re-run dialog this frame.
@@ -583,19 +453,19 @@ fn show_rerun(
         }
         let run = ui.button(buttons.run).clicked();
         let other_safe = focus_safe && buttons.safe == SafeButton::Other;
-        let reopen = safe_button(ui, buttons.other, other_safe).clicked();
+        let reopen = dialog_frame::safe_button(ui, buttons.other, other_safe).clicked();
         let cancel_safe = focus_safe && buttons.safe == SafeButton::Cancel;
         (
             run,
             reopen,
-            safe_button(ui, "Cancel", cancel_safe).clicked(),
+            dialog_frame::safe_button(ui, "Cancel", cancel_safe).clicked(),
         )
     });
     if !armed {
         RerunPick::Open
     } else if run || reopen {
         RerunPick::Reopen { run }
-    } else if cancel || ctx.input(|i| i.key_pressed(Key::Escape)) {
+    } else if cancel || dialog_frame::escape_pressed(ctx) {
         RerunPick::Cancel
     } else {
         RerunPick::Open
@@ -604,13 +474,13 @@ fn show_rerun(
 
 /// The re-run dialog's body, which the paste dialog shares: the question
 /// `label`, then `text` in a monospace, wrapped box that scrolls past
-/// [`RERUN_HEIGHT`].
+/// [`TEXT_HEIGHT`].
 fn question_and_text(ui: &mut Ui, label: &str, text: &str) {
     ui.label(label);
     ui.add_space(6.0);
     egui::Frame::group(ui.style()).show(ui, |ui| {
         egui::ScrollArea::vertical()
-            .max_height(RERUN_HEIGHT)
+            .max_height(TEXT_HEIGHT)
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 ui.add(egui::Label::new(egui::RichText::new(text).monospace()).wrap());
@@ -642,11 +512,14 @@ fn show_paste(
     let body = |ui: &mut Ui| question_and_text(ui, question, preview);
     let (paste, cancel) = dialog_frame::dialog(ctx, WIDE, body, |ui| {
         let paste = ui.button(ok).clicked();
-        (paste, safe_button(ui, "Cancel", focus_safe).clicked())
+        (
+            paste,
+            dialog_frame::safe_button(ui, "Cancel", focus_safe).clicked(),
+        )
     });
     if paste {
         PastePick::Paste
-    } else if cancel || ctx.input(|i| i.key_pressed(Key::Escape)) {
+    } else if cancel || dialog_frame::escape_pressed(ctx) {
         PastePick::Cancel
     } else {
         PastePick::Open
@@ -696,81 +569,6 @@ pub(super) fn quit_all_dialog() -> Dialog {
         text: "This ends every terminal in every workspace, including detached ones.".to_owned(),
         ok: "Quit and End Everything",
         then: Confirmed::QuitAll,
-    }
-}
-
-/// What Reopen does with a recently closed session.
-#[derive(Debug, PartialEq)]
-pub(super) enum Reopen {
-    /// The session has a last command: ask whether to run it again.
-    Ask {
-        /// The command, as the server reported it.
-        command: String,
-        /// The session's profile resolved, for starting it again.
-        launch: Option<LaunchSpec>,
-        /// The profile that no longer exists, if so: the notice waits until
-        /// the reopen is sent.
-        missing: Option<String>,
-    },
-    /// Reopen at once with this message.
-    Send {
-        /// The reopen message.
-        msg: ClientMsg,
-        /// The profile that no longer exists, if so.
-        missing: Option<String>,
-    },
-}
-
-/// The notice for a reopen whose profile `name` no longer exists.
-pub(super) fn missing_profile_notice(name: &str) -> String {
-    format!("Profile \"{name}\" no longer exists; reopened a shell instead.")
-}
-
-/// What reopening `s` does with its resolved profile `launch`: ask first
-/// when it has a last command, else reopen it without running anything.
-pub(super) fn reopen_request(
-    s: &SessionView,
-    launch: Option<LaunchSpec>,
-    missing: Option<String>,
-) -> Reopen {
-    match s.last_command.as_deref() {
-        Some(command) if !command.is_empty() => Reopen::Ask {
-            command: command.to_owned(),
-            launch,
-            missing,
-        },
-        _ => Reopen::Send {
-            msg: rerun_choice(s.id, false, launch),
-            missing,
-        },
-    }
-}
-
-/// The message for the re-run dialog's choice: "Reopen and Run" (`run`) or
-/// "Just Reopen", starting `launch` (the session's profile) when given.
-pub(super) fn rerun_choice(session: SessionId, run: bool, launch: Option<LaunchSpec>) -> ClientMsg {
-    ClientMsg::ReopenClosed {
-        session,
-        rerun: run,
-        launch,
-    }
-}
-
-/// The re-run dialog for `s`, showing `command` in full: never cut, with
-/// control characters other than newline and tab in caret notation (ESC as
-/// `^[`, CR as `^M`), so nothing in it hides what follows.
-pub(super) fn rerun_dialog(
-    s: &SessionView,
-    command: &str,
-    launch: Option<LaunchSpec>,
-    missing: Option<String>,
-) -> Dialog {
-    Dialog::Rerun {
-        launch,
-        missing,
-        session: s.id,
-        command: visible_controls(command),
-        label: format!("Reopen “{}”? Its last command was:", session_label(s)),
     }
 }
 

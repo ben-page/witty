@@ -67,6 +67,7 @@ pub mod panes;
 pub mod paste_check;
 mod pointer;
 pub mod profiles;
+mod reopen;
 pub mod scratch;
 pub mod scrollbar;
 pub mod search;

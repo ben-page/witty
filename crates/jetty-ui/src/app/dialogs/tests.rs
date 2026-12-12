@@ -1,9 +1,12 @@
 use super::super::test_support::FrameIn;
 use super::*;
-use crate::app::test_support::{AREA, button, split, term};
+use crate::app::test_support::{AREA, button, split, term, text};
+use crate::reopen::{Reopen, reopen_request, rerun_choice, rerun_dialog};
 use crate::test_events::{key_event, press, press_with, tap};
 use egui::{Event, Pos2};
+use jetty_protocol::{LaunchSpec, SessionId, SessionView};
 use jetty_protocol::{SplitDir, TerminalView};
+use std::sync::Arc;
 
 /// `ws` with `held` as the commands its terminals hold.
 fn holding(mut ws: WorkspaceView, held: &[(TerminalId, &str)]) -> WorkspaceView {
@@ -303,7 +306,7 @@ fn rerun_dialog_shows_the_whole_command() {
     let Reopen::Ask { command: asked, .. } = reopen_request(&s, None, None) else {
         panic!("a session with a last command must ask");
     };
-    let Dialog::Rerun {
+    let Dialog::Reopen {
         session,
         command: shown,
         label,
@@ -324,7 +327,7 @@ fn rerun_dialog_makes_control_characters_visible() {
     // every font draws it), nothing dropped.
     let command = "echo hi\u{1b}[201~\rrm -rf ~\u{7}\u{7f}\tend";
     let s = closed(5, Some(command));
-    let Dialog::Rerun { command: shown, .. } = rerun_dialog(&s, command, None, None) else {
+    let Dialog::Reopen { command: shown, .. } = rerun_dialog(&s, command, None, None) else {
         panic!("the re-run dialog");
     };
     assert_eq!(shown, "echo hi^[[201~^Mrm -rf ~^G^?\tend");
@@ -1292,7 +1295,7 @@ fn openers() -> impl Iterator<Item = (&'static str, Opener, Opened)> {
         (
             "Reopen",
             |a| a.run(Command::ReopenClosed(SessionId::from(4))),
-            |d| matches!(d, Dialog::Rerun { .. }),
+            |d| matches!(d, Dialog::Reopen { .. }),
         ),
         ("the Overview's dialog", open_overview_quit_all, |d| {
             matches!(
@@ -1740,4 +1743,98 @@ fn closing_the_window_answers_not_now_once() {
     app.close_dialog();
     app.on_exit();
     assert_eq!(app.take_sent(), vec![ClientMsg::Detach]);
+}
+
+/// The consent wiring through whole window frames (the frame entry of
+/// `test_support`, with the keys, chrome and drain in front of the dialogs),
+/// where the tests above run `dialogs()` alone.
+mod in_frames {
+    use super::*;
+
+    /// Frames until the open consent dialog is armed: a dialog the user did
+    /// not open takes no answer for its first moments.
+    fn armed(app: &mut ClientApp) {
+        for _ in 0..4 {
+            app.frame(FrameIn::idle().after(0.5));
+        }
+    }
+
+    #[test]
+    fn a_consent_request_behind_another_dialog_opens_when_it_closes() {
+        let mut app = ClientApp::for_test();
+        app.settle();
+        assert!(app.open_dialog(Dialog::About));
+        // Two requests for one adapter: the latest waits, once.
+        app.deliver(consent_request("claude-code"));
+        app.deliver(consent_request("claude-code"));
+        app.frame(FrameIn::idle());
+        assert!(matches!(app.dialog.as_ref(), Some(Dialog::About)));
+        // Escape closes About; the next frame opens the request.
+        app.frame(vec![press(Key::Escape)]);
+        app.frame(FrameIn::idle());
+        assert_eq!(asking(&app), Some("claude-code"), "opens when About closes");
+        // A request for the adapter already asked about is dropped, answered
+        // or not: the dialog is still showing, so the second waits for nothing.
+        app.deliver(consent_request("claude-code"));
+        armed(&mut app);
+        app.frame(vec![press(Key::Escape)]);
+        assert_eq!(app.take_sent(), vec![not_now("claude-code")]);
+        app.frame(FrameIn::idle());
+        assert_eq!(asking(&app), None, "asked once");
+    }
+
+    #[test]
+    fn closing_the_window_answers_not_now() {
+        use eframe::App as _;
+        let mut app = ClientApp::for_test();
+        app.settle();
+        app.deliver(consent_request("claude-code"));
+        app.frame(FrameIn::idle());
+        assert_eq!(asking(&app), Some("claude-code"));
+        // A waiting request is answered too: it never showed.
+        app.deliver(consent_request("other-agent"));
+        app.on_exit();
+        assert_eq!(
+            app.take_sent(),
+            vec![not_now("claude-code"), ClientMsg::Detach]
+        );
+    }
+
+    #[test]
+    fn a_consent_dialog_lays_out_again_after_the_font_atlas_changes() {
+        let mut app = ClientApp::for_test();
+        app.settle();
+        app.deliver(consent_request("claude-code"));
+        let addition = "{ \"hooks\": {} }";
+        armed(&mut app);
+        let drawn = app.frame(FrameIn::idle());
+        let (first, _) = text(&drawn, addition);
+        let drawn = app.frame(FrameIn::idle());
+        let (again, _) = text(&drawn, addition);
+        assert!(
+            std::sync::Arc::ptr_eq(&first, &again),
+            "an unchanged atlas keeps the laid-out galley"
+        );
+        // The atlas fills while the dialog is open (other text elsewhere in
+        // the window), then egui rebuilds it: it refills only with the
+        // dialog's own glyphs, as many as when the dialog laid out (new font
+        // data does it: the same definitions again rebuild nothing).
+        let many: String = ('!'..='~').chain('\u{a1}'..='\u{17f}').collect();
+        app.ctx.fonts_mut(|f| {
+            f.layout_no_wrap(many, egui::FontId::proportional(15.0), egui::Color32::WHITE)
+        });
+        app.frame(FrameIn::idle());
+        let mut fonts = egui::FontDefinitions::default();
+        for data in fonts.font_data.values_mut() {
+            std::sync::Arc::make_mut(data).tweak.scale = 1.1;
+        }
+        app.ctx.set_fonts(fonts);
+        app.frame(FrameIn::idle());
+        let drawn = app.frame(FrameIn::idle());
+        let (after, _) = text(&drawn, addition);
+        assert!(
+            !std::sync::Arc::ptr_eq(&first, &after),
+            "the galley points into the old atlas"
+        );
+    }
 }
