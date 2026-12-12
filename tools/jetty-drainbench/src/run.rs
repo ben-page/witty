@@ -107,13 +107,14 @@ pub struct Session {
     pub client: crate::client::Client,
     pub term: u64,
     /// With `--preview`, the second client, previewing `term`; held so it streams until the run ends.
-    _previewer: Option<crate::client::Client>,
+    _previewer: Option<crate::client::Acker>,
 }
 
 /// `--preview`'s client: an empty window (as an open Overview with no workspace is) that previews `term`. It
 /// returns once that client has received its first update of `term`, so the run's clock never starts before
-/// the preview streams; a preview that never streams fails the run, naming it.
-fn previewer(sock: &Path, hz: f32, term: u64) -> anyhow::Result<crate::client::Client> {
+/// the preview streams; a preview that never streams fails the run, naming it. From then on the client only
+/// acknowledges: nothing it receives is kept.
+fn previewer(sock: &Path, hz: f32, term: u64) -> anyhow::Result<crate::client::Acker> {
     let mut p = crate::client::Client::connect(sock, AttachTo::Overview, hz, STEP_TIMEOUT)
         .context("--preview: connect the previewing client")?;
     p.send(&ClientMsg::Preview {
@@ -123,7 +124,7 @@ fn previewer(sock: &Path, hz: f32, term: u64) -> anyhow::Result<crate::client::C
     p.waits
         .wait_update(term)
         .with_context(|| format!("--preview: the preview of terminal {term} never streamed"))?;
-    Ok(p)
+    Ok(p.into_acker())
 }
 
 /// The skeleton of every run: private runtime and state folders, a listening socket, the server on its own

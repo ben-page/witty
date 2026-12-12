@@ -90,6 +90,21 @@ impl Client {
     pub fn send(&self, msg: &ClientMsg) -> io::Result<()> {
         send_on(&self.stream, &self.write_lock, msg)
     }
+
+    /// This client once the run waits on it no more: its [`Waiter`], and with it the receiver, is dropped, so the
+    /// reader thread discards what it would have reported instead of queueing it for the rest of the run, and
+    /// keeps acknowledging every update.
+    pub fn into_acker(self) -> Acker {
+        Acker {
+            _stream: self.stream,
+        }
+    }
+}
+
+/// A connection that only acknowledges updates ([`Client::into_acker`]): `--preview`'s client after its first
+/// update.
+pub struct Acker {
+    _stream: Arc<Stream>,
 }
 
 fn active_terms(ws: &WorkspaceView) -> Vec<u64> {
@@ -156,5 +171,53 @@ fn read_loop(
         };
         // The run may have finished and stopped listening; keep acking anyway.
         let _ = tx.send(seen);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use jetty_platform::{accept, listen_at, set_read_timeout};
+    use jetty_protocol::{TermUpdate, write_msg};
+
+    use super::*;
+
+    /// `--preview`'s client drops its receiver once the preview has streamed (`Client::into_acker`), so its updates
+    /// are not queued for the rest of the run; its reader must keep acknowledging every update, or the server's
+    /// pacer would stop pushing to it.
+    #[test]
+    fn the_reader_keeps_acking_after_its_receiver_is_dropped() {
+        let dir = tempfile::Builder::new()
+            .permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700))
+            .tempdir()
+            .unwrap();
+        let sock = dir.path().join("s");
+        let listener = listen_at(&sock).unwrap();
+        let stream = Arc::new(connect_at(&sock).unwrap());
+        let server = accept(&listener).unwrap();
+        set_read_timeout(&server, Some(Duration::from_secs(5))).unwrap();
+        let lock = Arc::new(Mutex::new(()));
+        let (tx, rx) = mpsc::channel();
+        drop(rx);
+        let reader = FrameReader::new(SharedStream(Arc::clone(&stream)));
+        let thread = thread::spawn({
+            let stream = Arc::clone(&stream);
+            move || read_loop(reader, &stream, &lock, &tx)
+        });
+        let mut acks = FrameReader::new(&server);
+        for seq in 1..=3 {
+            let mut u = TermUpdate::default();
+            u.seq = seq;
+            write_msg(&mut &server, &ServerMsg::TermUpdate(u)).unwrap();
+            let Some(ClientMsg::FrameDone { seq: acked, .. }) = acks.read_msg().unwrap() else {
+                panic!("update {seq} was not acknowledged");
+            };
+            assert_eq!(acked, seq);
+        }
+        drop(acks);
+        drop(server);
+        thread.join().unwrap();
     }
 }
