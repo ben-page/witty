@@ -6,7 +6,7 @@ use egui::{Context, Ui};
 use super::dialog_frame::{self, TEXT_HEIGHT, WIDE};
 
 /// What the user did in the re-run dialog this frame.
-pub(super) enum RerunPick {
+pub(super) enum ReopenPick {
     /// Nothing yet.
     Open,
     /// Cancel or Escape.
@@ -21,7 +21,7 @@ pub(super) enum RerunPick {
 /// The re-run dialog's buttons besides Cancel: the one that runs, the other
 /// one, and which of them all is safe (takes the first Tab).
 #[derive(Clone, Copy)]
-pub(super) struct RerunButtons {
+pub(super) struct ReopenButtons {
     run: &'static str,
     other: &'static str,
     safe: SafeButton,
@@ -38,14 +38,14 @@ pub(super) enum SafeButton {
 
 /// The re-run dialog's buttons for Reopen: run, then reopen without running
 /// (safe: it runs nothing).
-pub(super) const REOPEN_BUTTONS: RerunButtons = RerunButtons {
+pub(super) const REOPEN_BUTTONS: ReopenButtons = ReopenButtons {
     run: "Reopen and Run",
     other: "Just Reopen",
     safe: SafeButton::Other,
 };
 /// The re-run dialog's buttons for a restored terminal's held command: run it, or drop it (Cancel, which leaves it
 /// held, is safe).
-pub(super) const HELD_BUTTONS: RerunButtons = RerunButtons {
+pub(super) const HELD_BUTTONS: ReopenButtons = ReopenButtons {
     run: "Run",
     other: "Don't Run",
     safe: SafeButton::Cancel,
@@ -56,14 +56,14 @@ pub(super) const HELD_BUTTONS: RerunButtons = RerunButtons {
 /// then Cancel (Escape is Cancel). Until it is `armed` (a dialog the user did
 /// not open, see `dialog_slot`) its buttons are disabled and Escape counts for
 /// nothing. The safe button takes the focus when `focus_safe`.
-pub(super) fn show_rerun(
+pub(super) fn show_reopen(
     ctx: &Context,
     command: &str,
     label: &str,
-    buttons: RerunButtons,
+    buttons: ReopenButtons,
     armed: bool,
     focus_safe: bool,
-) -> RerunPick {
+) -> ReopenPick {
     let body = |ui: &mut Ui| question_and_text(ui, label, command);
     let (run, reopen, cancel) = dialog_frame::dialog(ctx, WIDE, body, |ui| {
         if !armed {
@@ -80,13 +80,13 @@ pub(super) fn show_rerun(
         )
     });
     if !armed {
-        RerunPick::Open
+        ReopenPick::Open
     } else if run || reopen {
-        RerunPick::Reopen { run }
+        ReopenPick::Reopen { run }
     } else if cancel || dialog_frame::escape_pressed(ctx) {
-        RerunPick::Cancel
+        ReopenPick::Cancel
     } else {
-        RerunPick::Open
+        ReopenPick::Open
     }
 }
 

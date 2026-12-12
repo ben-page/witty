@@ -12,7 +12,7 @@ use super::dialog_frame::{self, NARROW};
 use super::held_view::held_dialog;
 use super::name_view::{Named, name_dialog};
 use super::paste_view::{PastePick, paste_question, show_paste};
-use super::reopen_view::{HELD_BUTTONS, REOPEN_BUTTONS, RerunPick, show_rerun};
+use super::reopen_view::{HELD_BUTTONS, REOPEN_BUTTONS, ReopenPick, show_reopen};
 use super::{ClientApp, Confirmed, Dialog, help};
 use crate::consent::{self, ConsentPick};
 use crate::palette::{self, PaletteOutcome, PaletteTarget};
@@ -110,10 +110,10 @@ impl ClientApp {
             return;
         };
         let term = *term;
-        match show_rerun(&self.ctx, command, label, HELD_BUTTONS, armed, focus_safe) {
-            RerunPick::Open => {}
-            RerunPick::Cancel => self.close_dialog(),
-            RerunPick::Reopen { run } => {
+        match show_reopen(&self.ctx, command, label, HELD_BUTTONS, armed, focus_safe) {
+            ReopenPick::Open => {}
+            ReopenPick::Cancel => self.close_dialog(),
+            ReopenPick::Reopen { run } => {
                 if run {
                     self.held_asked.remove(&term);
                 }
@@ -266,10 +266,10 @@ impl ClientApp {
                 label,
                 launch,
                 missing,
-            } => match show_rerun(&ctx, command, label, REOPEN_BUTTONS, true, focus_safe) {
-                RerunPick::Open => {}
-                RerunPick::Cancel => close = true,
-                RerunPick::Reopen { run } => {
+            } => match show_reopen(&ctx, command, label, REOPEN_BUTTONS, true, focus_safe) {
+                ReopenPick::Open => {}
+                ReopenPick::Cancel => close = true,
+                ReopenPick::Reopen { run } => {
                     send.push(rerun_choice(*session, run, launch.clone()));
                     notice = missing.as_deref().map(missing_profile_notice);
                     answered = true;
