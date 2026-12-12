@@ -1,6 +1,6 @@
 //! The text of the list: what each row shows (built with the rows, so
 //! drawing formats nothing), the one-line or two-line mode, row heights and
-//! tops, the Show labels and the row menu's labels. Row tops are built with
+//! tops, the Show labels and the row menu's labels. Row tops are set with
 //! the texts and again when the line mode changes, never per frame.
 
 use std::ops::Range;
@@ -11,7 +11,8 @@ use jetty_protocol::{AttentionView, OverviewView, StatusView};
 use super::actions::RowAction;
 use super::card;
 pub(super) use super::card::{CARD_GAP, CARD_PAD, CardPart};
-use super::model::{Place, Row, StateFilter};
+use super::list_state::Entry;
+use super::model::{GroupBy, Place, Row, StateFilter};
 use super::overlay::SHOW_FILTERS;
 use crate::status::marker;
 
@@ -147,11 +148,11 @@ fn header_text(t: &mut RowText, name: &str, repo_line: &str, place: Place, here:
     };
 }
 
-/// Each row's text and card part, in row order; `home` is the user's home
-/// folder.
-pub(super) fn texts(rows: &[Row], home: Option<&str>) -> Vec<RowText> {
-    // Terminals after a status heading are the status view's.
-    let mut by_status = false;
+/// Each row's text and card part, in row order, for rows built under
+/// grouping `group` (every terminal of the status grouping is the status
+/// view's, wherever it sits); `home` is the user's home folder.
+pub(super) fn texts(rows: &[Row], group: GroupBy, home: Option<&str>) -> Vec<RowText> {
+    let by_status = group == GroupBy::Status;
     rows.iter()
         .zip(card::card_parts(rows))
         .map(|(r, (card, gap))| {
@@ -164,21 +165,16 @@ pub(super) fn texts(rows: &[Row], home: Option<&str>) -> Vec<RowText> {
                     place,
                     here,
                     ..
-                } => {
-                    by_status = false;
-                    header_text(&mut t, name, repo_line, *place, *here);
-                }
+                } => header_text(&mut t, name, repo_line, *place, *here),
                 Row::Group { label } => {
                     t.depth = 1;
                     t.main.clone_from(label);
                 }
                 Row::StatusHeader { status, count } => {
-                    by_status = true;
                     status_heading(*status).clone_into(&mut t.main);
                     t.detail = count.to_string();
                 }
                 Row::QuietHeader { count, .. } => {
-                    by_status = true;
                     "Quiet".clone_into(&mut t.main);
                     t.detail = count.to_string();
                 }
@@ -226,7 +222,6 @@ pub(super) fn texts(rows: &[Row], home: Option<&str>) -> Vec<RowText> {
                     }
                 }
                 Row::ClosedHeader { count, .. } => {
-                    by_status = false;
                     t.main = format!("Recently Closed ({count})");
                 }
                 Row::Closed { title, cwd, .. } => {
@@ -266,25 +261,28 @@ fn row_height(t: &RowText, lines: Lines) -> f32 {
     gap + line + pad
 }
 
-/// Each row's top in the list, in row order, then the list's height (one
-/// more entry than rows), into `tops`.
-pub(super) fn row_tops(texts: &[RowText], lines: Lines, tops: &mut Vec<f32>) {
-    tops.clear();
+/// Sets each entry's top in the list, in row order, under `lines`, and
+/// returns the list's height.
+pub(super) fn set_tops(entries: &mut [Entry], lines: Lines) -> f32 {
     let mut y = 0.0;
-    tops.push(y);
-    for t in texts {
-        y += row_height(t, lines);
-        tops.push(y);
+    for e in entries {
+        e.top = y;
+        y += row_height(&e.text, lines);
     }
+    y
 }
 
-/// The rows any part of which is between `top` and `bottom`, given their
-/// `tops` (see [`row_tops`]).
-pub(super) fn rows_in_view(tops: &[f32], top: f32, bottom: f32) -> Range<usize> {
-    let n = tops.len().saturating_sub(1);
-    let bottoms = tops.get(1..).unwrap_or_default();
-    let start = bottoms.partition_point(|&b| b <= top);
-    let end = tops[..n].partition_point(|&t| t < bottom).max(start);
+/// The entries any part of which is between `top` and `bottom`, given
+/// their tops and the list's `height` (see [`set_tops`]).
+pub(super) fn rows_in_view(entries: &[Entry], height: f32, top: f32, bottom: f32) -> Range<usize> {
+    // Each entry's bottom is the next one's top; the last one's, the height.
+    let n = entries.len();
+    let rest = entries.get(1..).unwrap_or_default();
+    let mut start = rest.partition_point(|e| e.top <= top);
+    if start + 1 == n && height <= top {
+        start = n;
+    }
+    let end = entries.partition_point(|e| e.top < bottom).max(start);
     start..end
 }
 

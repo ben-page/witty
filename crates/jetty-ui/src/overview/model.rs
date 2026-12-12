@@ -745,10 +745,15 @@ fn selectable(r: &Row) -> bool {
 /// headers are selectable so the keyboard can fold and open them). From no selection (or a row that is not
 /// selectable) a positive `delta` starts at the next selectable row, a
 /// negative one at the previous; `None` only when nothing is selectable.
+/// `rows` are borrowed in order: a slice of them, or the list's entries'.
 #[must_use]
-pub fn select_next(rows: &[Row], current: Option<usize>, delta: isize) -> Option<usize> {
+pub fn select_next<'a>(
+    rows: impl IntoIterator<Item = &'a Row>,
+    current: Option<usize>,
+    delta: isize,
+) -> Option<usize> {
     let sel: Vec<usize> = rows
-        .iter()
+        .into_iter()
         .enumerate()
         .filter(|(_, r)| selectable(r))
         .map(|(i, _)| i)

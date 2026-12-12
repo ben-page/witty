@@ -10,6 +10,7 @@ use jetty_protocol::StatusView;
 
 use super::card::{self, CARD_GAP, CardPart, RowLook};
 use super::feedback::ListFeedback;
+use super::list_state::Entry;
 use super::model::Row;
 use super::overlay::{Focus, OverviewState};
 use super::row_text::{ROW_H, RowText, rows_in_view, two_lines};
@@ -40,16 +41,16 @@ pub(super) fn rows(ui: &mut Ui, rect: Rect, s: &OverviewState, c: &ChromeColors)
         viewport_height: rect.height(),
         ..ListFeedback::default()
     };
-    let total = s.rows().len().min(s.tops.len().saturating_sub(1));
-    let height = s.tops.get(total).copied().unwrap_or(0.0);
+    let list = &s.list;
+    let entries = list.entries();
+    let height = list.height();
     let mut area = egui::ScrollArea::vertical()
         .id_salt("jetty-overview-rows")
         .auto_shrink([false, false]);
-    if s.scroll_to_selected
-        && let Some(i) = s.selected
-        && let (Some(&top), Some(&bottom)) = (s.tops.get(i), s.tops.get(i + 1))
+    if list.scroll_to_selected()
+        && let Some((top, bottom)) = list.selected().and_then(|i| list.span(i))
     {
-        let offset = s.list_offset;
+        let offset = list.offset();
         if top < offset {
             area = area.vertical_scroll_offset(top);
         } else if bottom > offset + rect.height() {
@@ -61,9 +62,9 @@ pub(super) fn rows(ui: &mut Ui, rect: Rect, s: &OverviewState, c: &ChromeColors)
         ui.spacing_mut().item_spacing.y = 0.0;
         area.show_viewport(ui, |ui, viewport| {
             ui.set_height(height);
-            let range = rows_in_view(&s.tops[..=total], viewport.min.y, viewport.max.y);
+            let range = rows_in_view(entries, height, viewport.min.y, viewport.max.y);
             let origin = ui.max_rect().top();
-            let first = s.tops.get(range.start).copied().unwrap_or(0.0);
+            let first = entries.get(range.start).map_or(0.0, |e| e.top);
             let shown =
                 Rect::from_x_y_ranges(ui.max_rect().x_range(), origin + first..=origin + height);
             ui.scope_builder(UiBuilder::new().max_rect(shown), |ui| {
@@ -76,12 +77,13 @@ pub(super) fn rows(ui: &mut Ui, rect: Rect, s: &OverviewState, c: &ChromeColors)
                     if gap > 0.0 {
                         ui.add_space(gap);
                     }
-                    let h = s.tops[i + 1] - s.tops[i] - gap;
+                    let (top, bottom) = list.span(i).unwrap_or_default();
+                    let h = bottom - top - gap;
                     let (r, resp) =
                         ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
                     paint_row(ui, r, s, i, list_focus, resp.hovered(), c);
                     row_clicks(s, i, r, &resp, &mut clicks);
-                    if s.selected == Some(i) {
+                    if list.selected() == Some(i) {
                         clicks.selected_rect = Some(r);
                     }
                 }
@@ -118,7 +120,7 @@ fn row_clicks(
         let on_icon = resp
             .interact_pointer_pos()
             .is_some_and(|p| icon.contains(p));
-        match s.rows()[i] {
+        match s.list.entries()[i].row {
             Row::ClosedHeader { .. } | Row::QuietHeader { .. } => clicks.fold = Some(i),
             Row::Workspace { .. } if on_icon => clicks.fold = Some(i),
             _ => {}
@@ -132,7 +134,7 @@ fn row_clicks(
 
 /// The gap above row `i`, in points: [`CARD_GAP`] or nothing.
 fn row_gap(s: &OverviewState, i: usize) -> f32 {
-    if s.texts.get(i).is_some_and(|t| t.gap) {
+    if s.list.entries().get(i).is_some_and(|e| e.text.gap) {
         CARD_GAP
     } else {
         0.0
@@ -140,7 +142,7 @@ fn row_gap(s: &OverviewState, i: usize) -> f32 {
 }
 
 fn indent(s: &OverviewState, i: usize) -> f32 {
-    6.0 + f32::from(s.texts.get(i).map_or(0, |t| t.depth)) * INDENT
+    6.0 + f32::from(s.list.entries().get(i).map_or(0, |e| e.text.depth)) * INDENT
 }
 
 /// A status marker centred on `c`: a dot, a ring or a small dot.
@@ -349,12 +351,12 @@ fn paint_row(
     hovered: bool,
     colors: &ChromeColors,
 ) {
-    let (Some(row), Some(text)) = (s.rows().get(i), s.texts.get(i)) else {
+    let Some(Entry { row, text, .. }) = s.list.entries().get(i) else {
         return;
     };
     let painter = ui.painter_at(rect);
     let visuals = ui.visuals();
-    let look = match (s.selected == Some(i), hovered) {
+    let look = match (s.list.selected() == Some(i), hovered) {
         (true, _) => RowLook::Selected { focused },
         (false, true) => RowLook::Hovered,
         (false, false) => RowLook::Rest,
@@ -377,7 +379,7 @@ fn paint_row(
     };
     // The icon keeps the row's own indent, where a click folds.
     let start = rect.left() + indent(s, i);
-    let two = two_lines(text, s.lines);
+    let two = two_lines(text, s.list.lines());
     let y = if two {
         content.top() + ROW_H / 2.0
     } else {

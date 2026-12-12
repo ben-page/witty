@@ -230,7 +230,7 @@ fn the_gap_above_a_card_takes_no_pointer() {
     let gap_y = top + CARD_GAP / 2.0;
     let header_y = top + CARD_GAP + 6.0;
     let (x, fold_x) = (list.center().x, list.left() + 13.0);
-    let before = ov.selected;
+    let before = ov.selected_row().cloned();
     let docs = WorkspaceId::from(99);
 
     // A click, a click on the fold triangle's column and a double click
@@ -240,14 +240,14 @@ fn the_gap_above_a_card_takes_no_pointer() {
     click(&mut app, pos2(x, gap_y), |_| {});
     click(&mut app, pos2(x, gap_y), |_| {});
     let ov = app.overview.as_ref().expect("still open");
-    assert_eq!(ov.selected, before);
-    assert!(!ov.collapsed.workspace(docs));
+    assert_eq!(ov.selected_row(), before.as_ref());
+    assert!(!ov.folds().workspace(docs));
     assert_eq!(app.take_sent(), Vec::<ClientMsg>::new());
 
     // Just under the gap is the header.
     click(&mut app, pos2(x, header_y), |_| {});
     let ov = app.overview.as_ref().expect("still open");
-    assert_eq!(ov.selected, Some(3));
+    assert_eq!(ov.selected_row(), ov.rows().get(3));
 }
 
 #[test]
@@ -403,8 +403,8 @@ fn a_double_click_right_after_a_click_on_another_row_opens() {
         if n == 1 {
             let ov = app.overview.as_ref().expect("open");
             assert_eq!(
-                ov.selected,
-                Some(2),
+                ov.selected_row(),
+                ov.rows().get(2),
                 "the first click selects the other row"
             );
         }
@@ -485,7 +485,7 @@ fn listed(app: &ClientApp) -> Vec<TerminalId> {
 /// The selected row's terminal.
 fn selected_terminal(app: &ClientApp) -> Option<TerminalId> {
     let ov = app.overview.as_ref().expect("open");
-    match ov.selected.and_then(|i| ov.rows().get(i)) {
+    match ov.selected_row() {
         Some(Row::Terminal { id, .. }) => Some(*id),
         _ => None,
     }

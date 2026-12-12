@@ -1,9 +1,12 @@
 //! The row text's tests: texts, row tops and the Show labels.
 
 use jetty_config::RowLayout;
-use jetty_protocol::{AttentionView, StatusView, TabId, TerminalId, WindowId, WorkspaceId};
+use jetty_protocol::{
+    AttentionView, SessionId, StatusView, TabId, TerminalId, WindowId, WorkspaceId,
+};
 
-use super::model::{Place, Row};
+use super::list_state::Entry;
+use super::model::{GroupBy, Place, Row};
 use super::row_text::*;
 
 #[test]
@@ -70,7 +73,7 @@ fn texts_status_view_parts() {
         terminal(1, "jetty", Some("/home/u/src/jetty"), Some("main")),
         terminal(2, "notes", None, None),
     ];
-    let t = texts(&rows, Some("/home/u"));
+    let t = texts(&rows, GroupBy::Status, Some("/home/u"));
     assert_eq!(t[0].main, "Done");
     assert_eq!(t[0].detail, "2");
     assert!(!t[0].by_status);
@@ -104,12 +107,116 @@ fn texts_status_view_parts() {
         },
         terminal(1, "jetty", Some("/home/u/src/jetty"), Some("main")),
     ];
-    let t = texts(&rows, Some("/home/u"));
+    let t = texts(&rows, GroupBy::Workspace, Some("/home/u"));
     assert!(!t[1].by_status);
     assert_eq!(t[1].prefix, "");
     assert_eq!(t[1].sub, "");
     assert_eq!(t[1].detail, "main");
     assert_eq!(t[1].status_word, Some("Done"));
+}
+
+#[test]
+fn texts_follow_the_grouping_not_the_row_order() {
+    let home = Some("/home/u");
+    let by_status = |rows: &[Row], group| -> Vec<bool> {
+        texts(rows, group, home)
+            .iter()
+            .map(|t| t.by_status)
+            .collect()
+    };
+    let closed = || {
+        [
+            Row::ClosedHeader {
+                count: 1,
+                collapsed: false,
+            },
+            Row::Closed {
+                session: SessionId::from(9),
+                title: "htop".to_owned(),
+                cwd: Some("/home/u/src".to_owned()),
+                has_command: true,
+            },
+        ]
+    };
+
+    // The status view: a terminal row with no heading before it is still
+    // the status view's.
+    let lone = [terminal(
+        1,
+        "jetty",
+        Some("/home/u/src/jetty"),
+        Some("main"),
+    )];
+    let t = texts(&lone, GroupBy::Status, home);
+    assert!(t[0].by_status);
+    assert_eq!(t[0].prefix, "jetty \u{203a}");
+    assert_eq!(t[0].sub, "jetty \u{b7} ~/src/jetty \u{b7} main");
+    assert_eq!(t[0].status_word, None);
+
+    // A pinned row (idle, kept under Done), then Quiet folded.
+    let mut pinned = terminal(2, "notes", None, None);
+    if let Row::Terminal { status, .. } = &mut pinned {
+        *status = StatusView::Idle;
+    }
+    let rows = [
+        Row::StatusHeader {
+            status: StatusView::Done,
+            count: 1,
+        },
+        pinned,
+        Row::QuietHeader {
+            count: 1,
+            collapsed: true,
+        },
+    ];
+    assert_eq!(by_status(&rows, GroupBy::Status), [false, true, false]);
+    let t = texts(&rows, GroupBy::Status, home);
+    assert_eq!((t[1].sub.as_str(), t[1].status_word), ("notes", None));
+    assert_eq!((t[2].main.as_str(), t[2].detail.as_str()), ("Quiet", "1"));
+
+    // Recently closed after the status rows does not end the status view.
+    let [header, session] = closed();
+    let rows = [
+        Row::StatusHeader {
+            status: StatusView::Done,
+            count: 1,
+        },
+        terminal(1, "jetty", None, None),
+        header,
+        session,
+        terminal(3, "ops", None, None),
+    ];
+    assert_eq!(
+        by_status(&rows, GroupBy::Status),
+        [false, true, false, false, true]
+    );
+
+    // The workspace view: no terminal is the status view's, not even one
+    // after a status heading; its closed rows read as before.
+    let [header, session] = closed();
+    let rows = [
+        Row::StatusHeader {
+            status: StatusView::Done,
+            count: 1,
+        },
+        terminal(1, "jetty", Some("/home/u/src/jetty"), Some("main")),
+        header,
+        session,
+    ];
+    assert_eq!(
+        by_status(&rows, GroupBy::Workspace),
+        [false, false, false, false]
+    );
+    let t = texts(&rows, GroupBy::Workspace, home);
+    assert_eq!(t[1].prefix, "");
+    assert_eq!(t[1].detail, "main");
+    assert_eq!(t[1].status_word, Some("Done"));
+    assert_eq!(t[2].main, "Recently Closed (1)");
+    assert_eq!(
+        (t[3].main.as_str(), t[3].detail.as_str()),
+        ("htop", "~/src")
+    );
+    assert_eq!(t[3].depth, 1);
 }
 
 fn header(repo_line: &str, place: Place, here: bool) -> Row {
@@ -130,7 +237,7 @@ fn workspace_header_texts() {
         header("\u{b7} main", Place::Window(WindowId::from(2)), false),
         header("", Place::Detached, false),
     ];
-    let t = texts(&rows, None);
+    let t = texts(&rows, GroupBy::Workspace, None);
     let parts: Vec<(&str, &str, &str, &str)> = t
         .iter()
         .map(|t| {
@@ -172,9 +279,7 @@ fn row_tops_follow_line_mode() {
         },
         terminal(3, "b", None, None),
     ];
-    let t = texts(&rows, None);
-    let mut tops = Vec::new();
-    row_tops(&t, lines(RowLayout::TwoLine, 900.0), &mut tops);
+    let tops = tops_of(&rows, GroupBy::Status, lines(RowLayout::TwoLine, 900.0));
     let (h, h2) = (ROW_H, ROW2_H);
     let want = [
         0.0,
@@ -185,17 +290,48 @@ fn row_tops_follow_line_mode() {
         2.0 * h + 3.0 * h2,
     ];
     assert_eq!(tops, want);
-    row_tops(&t, lines(RowLayout::OneLine, 300.0), &mut tops);
+    let tops = tops_of(&rows, GroupBy::Status, lines(RowLayout::OneLine, 300.0));
     let want: Vec<f32> = (0..=5u8).map(|n| f32::from(n) * h).collect();
     assert_eq!(tops, want);
 }
 
 #[test]
 fn rows_in_view_cover_the_viewport() {
-    let tops = [0.0, 10.0, 30.0, 40.0, 60.0];
-    assert_eq!(rows_in_view(&tops, 0.0, 100.0), 0..4);
-    assert_eq!(rows_in_view(&tops, 10.0, 30.0), 1..2);
-    assert_eq!(rows_in_view(&tops, 15.0, 35.0), 1..3);
-    assert_eq!(rows_in_view(&tops, 70.0, 90.0), 4..4);
-    assert_eq!(rows_in_view(&[0.0], 0.0, 10.0), 0..0);
+    let tops = at(&[0.0, 10.0, 30.0, 40.0]);
+    assert_eq!(rows_in_view(&tops, 60.0, 0.0, 100.0), 0..4);
+    assert_eq!(rows_in_view(&tops, 60.0, 10.0, 30.0), 1..2);
+    assert_eq!(rows_in_view(&tops, 60.0, 15.0, 35.0), 1..3);
+    assert_eq!(rows_in_view(&tops, 60.0, 70.0, 90.0), 4..4);
+    assert_eq!(rows_in_view(&[], 0.0, 0.0, 10.0), 0..0);
+}
+
+/// Each row's top under `lines`, then the list's height, for `rows` built
+/// under `group`.
+pub(super) fn tops_of(rows: &[Row], group: GroupBy, lines: Lines) -> Vec<f32> {
+    let texts = texts(rows, group, None);
+    let mut entries: Vec<Entry> = rows
+        .iter()
+        .cloned()
+        .zip(texts)
+        .map(|(row, text)| Entry {
+            row,
+            text,
+            top: 0.0,
+        })
+        .collect();
+    let height = set_tops(&mut entries, lines);
+    entries.iter().map(|e| e.top).chain([height]).collect()
+}
+
+/// Notice rows at `tops`.
+fn at(tops: &[f32]) -> Vec<Entry> {
+    tops.iter()
+        .map(|&top| Entry {
+            row: Row::Notice {
+                text: String::new(),
+            },
+            text: RowText::default(),
+            top,
+        })
+        .collect()
 }

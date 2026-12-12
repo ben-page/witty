@@ -31,7 +31,7 @@ const CTRL_SHIFT: Modifiers = Modifiers {
     command: true,
 };
 
-fn t(n: u64) -> TerminalId {
+pub(super) fn t(n: u64) -> TerminalId {
     TerminalId::from(n)
 }
 
@@ -48,7 +48,7 @@ fn key(key: Key, modifiers: Modifiers) -> Event {
 /// This window shows workspace 1 (terminals 1 and 2, in two tabs, 2 busy);
 /// window 2 shows workspace 2 (terminal 3 needs you); workspace 3 is
 /// detached (terminal 4 done).
-fn sample() -> OverviewView {
+pub(super) fn sample() -> OverviewView {
     let mut busy = term(2, "cargo watch", StatusView::Working);
     busy.busy = true;
     view(vec![
@@ -84,12 +84,12 @@ fn sample() -> OverviewView {
 }
 
 #[allow(clippy::unnecessary_wraps)] // reads as the argument it stands for
-fn mine() -> Option<WorkspaceId> {
+pub(super) fn mine() -> Option<WorkspaceId> {
     Some(WorkspaceId::from(1))
 }
 
 /// The workspace view, which most tests use.
-fn by_workspace() -> ListOptions {
+pub(super) fn by_workspace() -> ListOptions {
     ListOptions {
         group: GroupBy::Workspace,
         ..ListOptions::default()
@@ -434,7 +434,7 @@ fn selection_follows_its_row_when_the_view_changes() {
     v.workspaces = jetty_protocol::WireVec::cut(workspaces);
     s.set_view(v);
     s.refresh(&[], mine());
-    assert_eq!(s.selected, Some(row_of(&s, 4)));
+    assert_eq!(s.selected_row(), s.rows().get(row_of(&s, 4)));
     assert_eq!(s.preview, Some(t(4)));
     assert_eq!(sent(&mut s), vec![]);
 }
@@ -488,7 +488,7 @@ fn opening_previews_the_focused_terminal_before_the_view_arrives() {
     // The first selection is that terminal: nothing to send again.
     s.set_view(sample());
     s.refresh(&[], mine());
-    assert_eq!(s.selected, Some(row_of(&s, 1)));
+    assert_eq!(s.selected_row(), s.rows().get(row_of(&s, 1)));
     assert_eq!(s.take_effects(), vec![]);
     assert!(!s.streams(t(1)));
 
@@ -769,7 +769,10 @@ fn filter_keys_change_the_filter() {
     s.focus = Focus::Toolbar;
     s.toolbar = ToolbarItem::Show;
     press(&mut s, &key(Key::ArrowRight, Modifiers::NONE));
-    assert_eq!(s.list.filter, StateFilter::Only(StatusView::NeedsYou));
+    assert_eq!(
+        s.list_options().filter,
+        StateFilter::Only(StatusView::NeedsYou)
+    );
     s.refresh(&[], mine());
     let terminals: Vec<TerminalId> = s
         .rows()
@@ -781,30 +784,12 @@ fn filter_keys_change_the_filter() {
         .collect();
     assert_eq!(terminals, [t(3)]);
     press(&mut s, &key(Key::ArrowLeft, Modifiers::NONE));
-    assert_eq!(s.list.filter, StateFilter::All);
+    assert_eq!(s.list_options().filter, StateFilter::All);
     press(&mut s, &key(Key::ArrowLeft, Modifiers::NONE));
-    assert_eq!(s.list.filter, StateFilter::Only(StatusView::NewOutput));
-}
-
-#[test]
-fn rows_are_rebuilt_only_when_their_inputs_change() {
-    let mut s = open();
-    let built = s.rebuilds();
-    s.refresh(&[], mine());
-    s.refresh(&[], mine());
-    assert_eq!(s.rebuilds(), built);
-    s.set_filter(StateFilter::Only(StatusView::Done));
-    s.refresh(&[], mine());
-    assert_eq!(s.rebuilds(), built + 1);
-    s.toggle_workspace(WorkspaceId::from(3));
-    s.refresh(&[], mine());
-    assert_eq!(s.rebuilds(), built + 2);
-    s.set_view(sample());
-    s.refresh(&[], mine());
-    assert_eq!(s.rebuilds(), built + 3);
-    s.invalidate();
-    s.refresh(&[], mine());
-    assert_eq!(s.rebuilds(), built + 4);
+    assert_eq!(
+        s.list_options().filter,
+        StateFilter::Only(StatusView::NewOutput)
+    );
 }
 
 #[test]
@@ -881,7 +866,7 @@ fn under_the_done_filter_only_the_dwelled_on_row_is_marked_seen_and_stays() {
     // on to terminal 5, and 5 is never marked seen while not dwelled on.
     s.set_view(two_done(StatusView::Idle));
     s.refresh(&[], mine());
-    assert_eq!(s.selected, Some(row_of(&s, 4)));
+    assert_eq!(s.selected_row(), s.rows().get(row_of(&s, 4)));
     assert_eq!(s.preview, Some(t(4)));
     assert_eq!(sent(&mut s), vec![], "no new preview");
     assert_eq!(s.seen(true, due + SEEN_DWELL * 5), vec![]);
@@ -1101,7 +1086,7 @@ fn recently_closed_folds_from_the_keyboard() {
             .expect("the header")
     };
     assert!(matches!(
-        s.rows()[s.selected.expect("selected")],
+        s.selected_row().expect("selected"),
         Row::ClosedHeader { .. }
     ));
     assert_eq!(s.preview, None);
@@ -1119,40 +1104,6 @@ fn recently_closed_folds_from_the_keyboard() {
     s.refresh(&closed, mine());
     assert!(header(&s));
     assert_eq!(s.take_effects(), vec![]);
-}
-
-#[test]
-fn the_status_view_holds_a_selected_row_under_its_heading_across_rebuilds() {
-    let mut s = open();
-    s.list.group = GroupBy::Status;
-    s.set_view(sample());
-    s.refresh(&[], mine());
-    s.select(row_of(&s, 4));
-    let under_done = |s: &OverviewState| {
-        let Some(i) = s
-            .rows()
-            .iter()
-            .position(|r| matches!(r, Row::Terminal { id, .. } if *id == t(4)))
-        else {
-            return false;
-        };
-        s.rows()[..i].iter().rev().find_map(|r| match r {
-            Row::StatusHeader { status, .. } => Some(*status),
-            Row::QuietHeader { .. } => Some(StatusView::Idle),
-            _ => None,
-        }) == Some(StatusView::Done)
-    };
-    assert!(under_done(&s));
-    // Terminal 4 goes idle, then another update arrives.
-    for n in 0..2 {
-        let mut v = sample();
-        v.workspaces[2].tabs[0].terminals[0].view.status = StatusView::Idle;
-        v.workspaces[0].tabs[1].terminals[0].title =
-            jetty_protocol::WireChars::cut(format!("cargo {n}"));
-        s.set_view(v);
-        s.refresh(&[], mine());
-        assert!(under_done(&s), "after update {n}");
-    }
 }
 
 /// The overlay opened in window 1 in the status view (the default), with
@@ -1196,7 +1147,7 @@ fn listed_terminals(s: &OverviewState) -> Vec<TerminalId> {
 }
 
 /// The sample with terminal 4 in `four`.
-fn four_is(four: StatusView) -> OverviewView {
+pub(super) fn four_is(four: StatusView) -> OverviewView {
     let mut v = sample();
     v.workspaces[2].tabs[0].terminals[0].view.status = four;
     v
@@ -1223,7 +1174,7 @@ fn typing_in_search_edits_the_query_and_sends_nothing() {
     // Control characters are dropped.
     press(&mut s, &Event::Text("\u{7f}\t".into()));
     press(&mut s, &key(Key::Backspace, Modifiers::NONE));
-    assert_eq!(s.list.query, "cl");
+    assert_eq!(s.list_options().query, "cl");
     let effects = s.take_effects();
     assert!(
         !effects.iter().any(|e| matches!(
@@ -1244,7 +1195,7 @@ fn typing_in_search_edits_the_query_and_sends_nothing() {
     assert_eq!(s.focus, Focus::List);
     // Text typed in the list is not a search.
     press(&mut s, &Event::Text("x".into()));
-    assert_eq!(s.list.query, "cl");
+    assert_eq!(s.list_options().query, "cl");
     // In the preview Ctrl+F is the terminal's.
     let mut s = previewing_3();
     press(&mut s, &ctrl_f());
@@ -1266,7 +1217,7 @@ fn the_overview_chord_still_closes_from_search() {
         s.take_effects(),
         vec![Effect::RunAction(Action::OpenOverview)]
     );
-    assert_eq!(s.list.query, "cl");
+    assert_eq!(s.list_options().query, "cl");
 }
 
 #[test]
@@ -1277,7 +1228,7 @@ fn escape_clears_the_query_then_closes() {
     press(&mut s, &ctrl_f());
     press(&mut s, &Event::Text("cl".into()));
     press(&mut s, &esc);
-    assert_eq!(s.list.query, "");
+    assert_eq!(s.list_options().query, "");
     assert_eq!(s.take_effects(), vec![]);
     press(&mut s, &esc);
     assert_eq!(s.take_effects(), vec![Effect::Close]);
@@ -1286,7 +1237,7 @@ fn escape_clears_the_query_then_closes() {
     let mut s = open();
     s.set_query("cl".into());
     press(&mut s, &esc);
-    assert_eq!(s.list.query, "");
+    assert_eq!(s.list_options().query, "");
     assert_eq!(s.take_effects(), vec![]);
     press(&mut s, &esc);
     assert_eq!(s.take_effects(), vec![Effect::Close]);
@@ -1301,7 +1252,7 @@ fn group_by_toggles_and_show_appears_only_in_the_workspace_view() {
     press(&mut s, &tab_key);
     assert_eq!(s.toolbar, ToolbarItem::GroupBy);
     press(&mut s, &key(Key::ArrowRight, Modifiers::NONE));
-    assert_eq!(s.list.group, GroupBy::Workspace);
+    assert_eq!(s.list_options().group, GroupBy::Workspace);
     press(&mut s, &tab_key);
     assert_eq!(s.toolbar, ToolbarItem::Show);
     press(&mut s, &tab_key);
@@ -1313,17 +1264,17 @@ fn group_by_toggles_and_show_appears_only_in_the_workspace_view() {
 
     // Space and Left toggle too; back in Status, Show is not there.
     press(&mut s, &key(Key::Space, Modifiers::NONE));
-    assert_eq!(s.list.group, GroupBy::Status);
+    assert_eq!(s.list_options().group, GroupBy::Status);
     press(&mut s, &key(Key::ArrowLeft, Modifiers::NONE));
-    assert_eq!(s.list.group, GroupBy::Workspace);
+    assert_eq!(s.list_options().group, GroupBy::Workspace);
     press(&mut s, &key(Key::ArrowLeft, Modifiers::NONE));
-    assert_eq!(s.list.group, GroupBy::Status);
+    assert_eq!(s.list_options().group, GroupBy::Status);
     press(&mut s, &tab_key);
     assert_eq!(s.toolbar, ToolbarItem::Search);
     press(&mut s, &shift_tab);
     assert_eq!(s.toolbar, ToolbarItem::GroupBy);
     // A space typed on Group by is not a search.
-    assert_eq!(s.list.query, "");
+    assert_eq!(s.list_options().query, "");
     press(&mut s, &key(Key::ArrowDown, Modifiers::NONE));
     assert_eq!(s.focus, Focus::List);
     assert_eq!(s.take_effects(), vec![]);
@@ -1337,14 +1288,14 @@ fn the_filter_is_remembered_across_groupings() {
     for _ in 0..3 {
         press(&mut s, &key(Key::ArrowRight, Modifiers::NONE));
     }
-    assert_eq!(s.list.filter, StateFilter::Only(StatusView::Done));
+    assert_eq!(s.list_options().filter, StateFilter::Only(StatusView::Done));
     s.set_group(GroupBy::Status);
     s.refresh(&[], mine());
     // The status view does not apply it.
     assert!(listed_terminals(&s).contains(&t(3)));
     s.set_group(GroupBy::Workspace);
     s.refresh(&[], mine());
-    assert_eq!(s.list.filter, StateFilter::Only(StatusView::Done));
+    assert_eq!(s.list_options().filter, StateFilter::Only(StatusView::Done));
     assert_eq!(listed_terminals(&s), [t(4)]);
 }
 
@@ -1442,33 +1393,17 @@ fn a_changed_grouping_filter_or_query_drops_the_pin() {
 }
 
 #[test]
-fn a_pin_is_not_reused_after_the_selection_left_and_came_back() {
-    let mut s = open_by_status();
-    s.select(row_of(&s, 4));
-    s.set_view(four_is(StatusView::Idle));
-    s.refresh(&[], mine());
-    assert_eq!(heading_of(&s, 4), Some(StatusView::Done));
-    // Off and back before the rows are rebuilt: the pin went with the
-    // selection, so 4 is listed under its status as it is now.
-    s.select(row_of(&s, 3));
-    s.select(row_of(&s, 4));
-    s.set_view(four_is(StatusView::Idle));
-    s.refresh(&[], mine());
-    assert_eq!(heading_of(&s, 4), Some(StatusView::Idle));
-}
-
-#[test]
 fn no_match_clears_selection_and_preview() {
     let mut s = open();
     assert_eq!(s.preview, Some(t(1)));
     s.set_query("zzz".into());
     s.refresh(&[], mine());
-    assert_eq!(s.selected, None);
+    assert_eq!(s.selected_row(), None);
     assert_eq!(s.preview, None);
     assert_eq!(sent(&mut s), vec![ClientMsg::Preview { term: None }]);
     s.set_query(String::new());
     s.refresh(&[], mine());
-    assert_eq!(s.selected, Some(row_of(&s, 1)));
+    assert_eq!(s.selected_row(), s.rows().get(row_of(&s, 1)));
     assert_eq!(s.preview, Some(t(1)));
     assert_eq!(sent(&mut s), vec![ClientMsg::Preview { term: Some(t(1)) }]);
 }
@@ -1554,12 +1489,12 @@ fn overlay_state(s: &mut OverviewState) -> String {
     let effects = s.take_effects();
     let state = format!(
         "{:?} {:?} {:?} {:?} {:?} {:?} {effects:?}",
-        s.selected,
+        s.selected_row(),
         s.focus,
         s.toolbar,
         s.menu.is_some(),
         s.dialog,
-        s.collapsed,
+        s.folds(),
     );
     s.effects = effects;
     state
@@ -1581,10 +1516,7 @@ fn every_listed_overview_key_does_something() {
             s.select(if fold { 0 } else { row_of(&s, 2) });
             assert_eq!(
                 fold,
-                matches!(
-                    s.rows()[s.selected.expect("selected")],
-                    Row::Workspace { .. }
-                )
+                matches!(s.selected_row().expect("selected"), Row::Workspace { .. })
             );
             if *text == "Right" {
                 press(&mut s, &listed_key("Left"));

@@ -8,7 +8,8 @@
 //! The model is pure data in, data out: `OverviewView` is the server's
 //! snapshot; [`rows`] flattens it for one window, [`row_actions`] says what
 //! a row offers and [`outcome`] what choosing an action does. The overlay's
-//! state (`overlay`, `keys`) is logic tested without a window; `frame`,
+//! state (`overlay`, `keys`, with its list's rows and selection in
+//! `list_state`) is logic tested without a window; `frame`,
 //! `toolbar`, `rows` (with `card`, the workspace grouping's cards),
 //! `row_menu` and `preview` draw it, from the text `row_text` builds, and
 //! return what the pointer did (`feedback`), which the state applies after
@@ -21,6 +22,9 @@ pub(crate) mod dialogs;
 mod feedback;
 pub(crate) mod frame;
 mod keys;
+mod list_state;
+#[cfg(test)]
+mod list_state_tests;
 mod model;
 pub(crate) mod overlay;
 #[cfg(test)]

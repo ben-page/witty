@@ -5,9 +5,7 @@
 use egui::{Pos2, Rect};
 
 use super::model::{GroupBy, Row, StateFilter};
-use super::overlay::{Effect, Focus, OverviewState, ToolbarItem, key_of};
-use super::row_text::{ROW_H, ROW2_H};
-use crate::input_router::ClickCounter;
+use super::overlay::{Effect, Focus, OverviewState, ToolbarItem};
 
 /// Where a click on the backdrop landed: the backdrop takes every click
 /// the sheet's parts do not.
@@ -147,57 +145,27 @@ impl OverviewState {
         t != ToolbarFeedback::default()
     }
 
-    /// Keeps the list's metrics, and ends the scroll request the list was
-    /// drawn with. The selected row's rect stays where it was last drawn
-    /// while it is scrolled away.
-    fn keep_metrics(&mut self, l: &ListFeedback) {
-        let unit = if self.lines.status && self.list.group == GroupBy::Status {
-            ROW2_H
-        } else {
-            ROW_H
-        };
-        // Truncation is intended: a count of whole rows.
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        {
-            self.page = (l.viewport_height / unit).floor().max(1.0) as usize;
-        }
-        self.list_offset = l.offset;
-        if l.selected_rect.is_some() {
-            self.selected_rect = l.selected_rect;
-        }
-        self.scroll_to_selected = false;
-    }
-
     /// Carries out the rows' clicks: a click selects, a double click opens,
     /// a right click opens the row menu, a click on a fold folds. A double
     /// click is counted as in a terminal pane ([`ClickCounter`]): two
     /// presses on one row within `MULTI_CLICK_SECS`, whatever came before.
     /// The rows keep their order till a press could no longer count (see
-    /// `hold_rows`), so a click that drops a pin above a row does not move
-    /// the row from under the second press.
+    /// `ListState::press`), so a click that drops a pin above a row does not
+    /// move the row from under the second press.
     fn apply_rows(&mut self, l: ListFeedback, has_workspace: bool) -> bool {
-        self.keep_metrics(&l);
+        self.list.keep_metrics(&l);
         // A press anywhere but on a row ends a row's count, as a press
         // elsewhere in a pane does.
         if l.pressed_elsewhere {
-            self.end_row_count();
+            self.list.end_row_count();
         }
         if let Some((i, now)) = l.press {
-            self.row_press = key_of(&self.rows()[i]).map(|k| (k, self.row_presses.press(now, k)));
-            // A row that does nothing (a heading, a notice) ends a row's
-            // count, as a press off the rows does.
-            if self.row_press.is_none() {
-                self.end_row_count();
-            } else {
-                self.hold_rows(now);
-            }
+            self.list.press(i, now);
         }
         // The click ends the second press of a double click on its row.
-        let open = l.clicked.is_some_and(|i| {
-            key_of(&self.rows()[i]).is_some_and(|k| self.row_press == Some((k, 2)))
-        });
+        let open = l.clicked.is_some_and(|i| self.list.double_clicked(i));
         if let Some(i) = l.fold {
-            match &self.rows()[i] {
+            match &self.list.entries()[i].row {
                 Row::Workspace { id, .. } => {
                     let id = *id;
                     self.toggle_workspace(id);
@@ -221,12 +189,6 @@ impl OverviewState {
             self.choose(a, has_workspace);
         }
         l.select.is_some() || l.menu_at.is_some()
-    }
-
-    fn end_row_count(&mut self) {
-        self.row_press = None;
-        self.row_presses = ClickCounter::default();
-        self.release_rows();
     }
 
     /// A click on an entry runs it; one elsewhere closes the menu. Either

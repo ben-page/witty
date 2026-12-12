@@ -113,7 +113,7 @@ impl OverviewState {
     /// are in the search box.
     fn type_text(&mut self, text: &str) {
         if self.searching() {
-            let mut query = self.list.query.clone();
+            let mut query = self.list.options().query.clone();
             query.extend(text.chars().filter(|c| !c.is_control()));
             self.set_query(query);
         }
@@ -126,7 +126,7 @@ impl OverviewState {
 
     /// Escape outside the preview: clears a search, else closes.
     fn escape(&mut self) {
-        if self.list.query.is_empty() {
+        if self.list.options().query.is_empty() {
             self.effects.push(Effect::Close);
         } else {
             self.set_query(String::new());
@@ -136,7 +136,7 @@ impl OverviewState {
     /// A key on the toolbar's item. Printable keys do nothing here: their
     /// text (an `Event::Text`) is what the search box takes.
     fn toolbar_key(&mut self, key: Key, mods: Modifiers) {
-        let group = self.list.group;
+        let group = self.list.options().group;
         // Show is not there in the status view (picked with the mouse
         // before the grouping changed): the keys act on Group by.
         let item = match self.toolbar {
@@ -153,7 +153,7 @@ impl OverviewState {
             }
             (_, Key::ArrowDown | Key::Enter) => self.focus = Focus::List,
             (ToolbarItem::Search, Key::Backspace) => {
-                let mut query = self.list.query.clone();
+                let mut query = self.list.options().query.clone();
                 query.pop();
                 self.set_query(query);
             }
@@ -223,19 +223,19 @@ impl OverviewState {
     }
 
     fn list_key(&mut self, key: Key, mods: Modifiers, has_workspace: bool) {
-        let page = isize::try_from(self.page.max(1)).unwrap_or(isize::MAX);
+        let page = isize::try_from(self.list.page().max(1)).unwrap_or(isize::MAX);
         match key {
             Key::ArrowUp => self.move_selection(-1),
             Key::ArrowDown => self.move_selection(1),
             Key::PageUp => self.move_selection(-page),
             Key::PageDown => self.move_selection(page),
             Key::Home => {
-                if let Some(i) = select_next(self.rows(), None, 1) {
+                if let Some(i) = select_next(self.list.rows(), None, 1) {
                     self.select(i);
                 }
             }
             Key::End => {
-                if let Some(i) = select_next(self.rows(), None, -1) {
+                if let Some(i) = select_next(self.list.rows(), None, -1) {
                     self.select(i);
                 }
             }
@@ -263,7 +263,7 @@ impl OverviewState {
     /// Left folds the selected workspace section (or Recently closed, or
     /// Quiet), Right opens it.
     fn fold_selected(&mut self, fold: bool) {
-        match self.selected.and_then(|i| self.rows().get(i)) {
+        match self.selected_row() {
             Some(&Row::Workspace { id, collapsed, .. }) if collapsed != fold => {
                 self.toggle_workspace(id);
             }
@@ -278,22 +278,16 @@ impl OverviewState {
     }
 
     fn closed_header_selected(&self) -> bool {
-        matches!(
-            self.selected.and_then(|i| self.rows().get(i)),
-            Some(Row::ClosedHeader { .. })
-        )
+        matches!(self.selected_row(), Some(Row::ClosedHeader { .. }))
     }
 
     fn quiet_header_selected(&self) -> bool {
-        matches!(
-            self.selected.and_then(|i| self.rows().get(i)),
-            Some(Row::QuietHeader { .. })
-        )
+        matches!(self.selected_row(), Some(Row::QuietHeader { .. }))
     }
 
     /// What Enter (or a double click) does on the selected row.
     pub(super) fn primary_action(&self) -> Option<RowAction> {
-        match self.selected.and_then(|i| self.rows().get(i))? {
+        match self.selected_row()? {
             Row::Terminal { .. }
             | Row::Workspace {
                 place: Place::Window(_),
@@ -313,7 +307,7 @@ impl OverviewState {
     fn filter_key(&mut self, key: Key) {
         let at = SHOW_FILTERS
             .iter()
-            .position(|f| *f == self.list.filter)
+            .position(|f| *f == self.list.options().filter)
             .unwrap_or(0);
         let n = SHOW_FILTERS.len();
         let to = match key {

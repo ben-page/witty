@@ -60,7 +60,7 @@ pub(super) fn toolbar(
                 (GroupBy::Status, "Status"),
                 (GroupBy::Workspace, "Workspace"),
             ] {
-                let on = s.list.group == g;
+                let on = s.list.options().group == g;
                 let resp = ui.selectable_label(on, name);
                 if on && focus == Some(ToolbarItem::GroupBy) {
                     focus_outline(ui, resp.rect, 3);
@@ -69,7 +69,7 @@ pub(super) fn toolbar(
                     clicks.group = Some(g);
                 }
             }
-            if s.list.group == GroupBy::Workspace {
+            if s.list.options().group == GroupBy::Workspace {
                 ui.add_space(20.0);
                 show_menu(ui, s, focus == Some(ToolbarItem::Show), c, &mut clicks);
             }
@@ -93,7 +93,7 @@ fn search_box(ui: &mut Ui, s: &OverviewState, width: f32, focused: bool, c: &Chr
     let text_right = r.right() - 8.0;
     let font = egui::TextStyle::Body.resolve(ui.style());
     let text = painter.with_clip_rect(Rect::from_x_y_ranges(text_left..=text_right, r.y_range()));
-    let caret_x = if s.list.query.is_empty() {
+    let caret_x = if s.list.options().query.is_empty() {
         text.text(
             pos2(text_left, r.center().y),
             Align2::LEFT_CENTER,
@@ -103,7 +103,7 @@ fn search_box(ui: &mut Ui, s: &OverviewState, width: f32, focused: bool, c: &Chr
         );
         text_left
     } else {
-        let galley = painter.layout_no_wrap(s.list.query.clone(), font.clone(), c.strong);
+        let galley = painter.layout_no_wrap(s.list.options().query.clone(), font.clone(), c.strong);
         // A query longer than the box shows its end, where the caret is.
         let start = text_left.min(text_right - galley.size().x - 2.0);
         let top = r.center().y - galley.size().y / 2.0;
@@ -135,15 +135,15 @@ fn show_menu(
     clicks: &mut ToolbarFeedback,
 ) {
     let styles = crate::chrome::menu_styles(ui.ctx(), c);
-    let (resp, _) = egui::containers::menu::MenuButton::new(s.show_label.as_str())
+    let (resp, _) = egui::containers::menu::MenuButton::new(s.list.show_label())
         .config(styles.config())
         .ui(ui, |ui| {
             ui.set_min_width(180.0);
-            for (f, label) in SHOW_FILTERS.iter().zip(&s.show_labels) {
+            for (f, label) in SHOW_FILTERS.iter().zip(s.list.show_labels()) {
                 let (r, resp) =
                     ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
                 let visuals = ui.visuals();
-                if s.list.filter == *f {
+                if s.list.options().filter == *f {
                     ui.painter()
                         .rect_filled(r, CornerRadius::same(4), visuals.selection.bg_fill);
                 } else if resp.hovered() {
