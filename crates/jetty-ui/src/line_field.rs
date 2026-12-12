@@ -7,7 +7,7 @@ use crate::key_units::KeyUnit;
 
 /// One line of text with a byte cap. Typed and pasted text enter through [`LineField::insert`]; Backspace removes
 /// one `char`. No `Ui`: the owner draws it.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub(crate) struct LineField {
     text: String,
     cap: usize,

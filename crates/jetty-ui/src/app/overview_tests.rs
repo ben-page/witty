@@ -1384,6 +1384,7 @@ fn menu_in_short_window(height: f32) -> (egui::Rect, Vec<(String, egui::Rect)>, 
             _ => None,
         })
         .fold(f32::MIN, f32::max);
+    assert!(bottom > f32::MIN, "the menu's frame rectangle was found");
     (short, entries, row, bottom)
 }
 

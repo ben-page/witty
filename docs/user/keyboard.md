@@ -22,7 +22,7 @@ While menu mode is on, every key belongs to it and nothing reaches the terminal.
 does not repeat; held arrows keep moving the highlight.
 
 Menu mode also ends when you tap Alt again, press the menu-mode chord again, the window loses focus, a dialog opens,
-or you click outside the menus.
+the Overview opens or closes (from the tray, for example), or you click outside the menus.
 
 The mouse works in menu mode too: a click on a submenu entry opens it, and a click inside an open submenu runs the
 entry.

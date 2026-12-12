@@ -702,9 +702,9 @@ impl OverviewState {
     /// What the pointer did to the row menu the frame drew (see
     /// [`RowMenu::apply`]). Returns whether it changed anything shown.
     pub(super) fn apply_menu(&mut self, f: MenuFeedback, facts: OverviewFacts) -> bool {
-        // Closed earlier in the frame (a click selected another row or
-        // folded one, or moved the keys to the preview): that change is
-        // already reported.
+        // Closed earlier in the frame (the backdrop click on the preview, or
+        // a click that selected another row): that change is already
+        // reported.
         let Some(m) = &mut self.menu else {
             return false;
         };

@@ -480,7 +480,7 @@ impl Mirror {
 /// Where a screen update goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum UpdateRoute {
-    /// The window's own copy (`ClientApp::terms`).
+    /// The window's own copy (`Mirror`'s terms map).
     Window,
     /// The Overview's preview screen.
     Preview,

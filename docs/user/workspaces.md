@@ -264,7 +264,7 @@ hooks, takes locks or touches the network. Most refreshes read the branch from `
 
 ## Known limits
 
-- **What counts as running.** Closing a tab or a pane, and the Overview's End, ask first only for a running
+- **What counts as running.** Closing a tab or a pane, and the Overview's Close Terminal, ask first only for a running
   terminal, and End Workspace marks only a running terminal "(running)". A terminal counts as running when a program
   other than its shell is in its foreground. That misses:
   - a program that replaced the shell with `exec` (for example `exec claude`), since the terminal still looks like
