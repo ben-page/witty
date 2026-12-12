@@ -2,7 +2,9 @@
 # Headless server-path workloads: `jetty-drainbench` (an in-process server and a non-GUI client, no
 # window) runs `cat` of the 100 MB file and each vtebench case, A and B interleaved per round: odd rounds run A then B,
 # even rounds B then A (when B is set), so a warm-cache or clock effect does not always favour the same side.
-# Prints per case the median, min, max and sample count for A (and B, and B/A; < 1.00 means B is faster).
+# Prints per case the median, min, max and sample count for A (and B, B/A, < 1.00 meaning B is faster, and the verdict:
+# `faster` when B's max is below A's min, `slower` when B's min is above A's max, `no measurable change` otherwise, and
+# `no verdict (ROUNDS < 5)` with fewer rounds; scripts/bench-ab.sh's header states the rule and bench mode applies it too).
 # `cat` is drainbench's own `drain` time; vtebench cases are the median of the `.dat` samples.
 # Usage: A=<drainbench> [B=<drainbench>] scripts/bench-headless.sh
 #   env: ROUNDS=5 MAX_SECS=3 CASES="cat scrolling ..." (default: cat and every vtebench case) OUT=dir
@@ -62,9 +64,9 @@ for round in $(seq 1 "$ROUNDS"); do
   done
 done
 
-python3 -I - "$OUT" "${CASE_LIST[@]}" <<'PY'
+python3 -I - "$OUT" "$ROUNDS" "${CASE_LIST[@]}" <<'PY'
 import re, statistics as st, sys, glob
-out, cases = sys.argv[1], sys.argv[2:]
+out, rounds, cases = sys.argv[1], int(sys.argv[2]), sys.argv[3:]
 def samples(tag, case):
     if case == "cat":
         return [float(m.group(1)) for f in glob.glob(f"{out}/hl-{tag}-cat-*.log")
@@ -75,6 +77,15 @@ def samples(tag, case):
             vals += [float(v) for v in line.split() if v not in ("_", "")]
     return vals
 tags = [t for t in ("a", "b") if samples(t, cases[0])]
+def verdict(a, b):
+    # The A/B rule (scripts/bench-ab.sh's header; bench mode there applies the same): separated ranges, any size.
+    if rounds < 5:
+        return "no verdict (ROUNDS < 5)"
+    if max(b) < min(a):
+        return "faster"
+    if min(b) > max(a):
+        return "slower"
+    return "no measurable change"
 print("\n== results (median ms; B/A < 1.00 means B is faster)")
 for c in cases:
     s = {t: samples(t, c) for t in tags}
@@ -83,6 +94,6 @@ for c in cases:
         return f"{t.upper()}={m[t]:9.1f} ms (min {min(s[t]):.1f}, max {max(s[t]):.1f}, n={len(s[t])})"
     line = f"{c:30} {col('a')}"
     if "b" in m:
-        line += f"  {col('b')}  B/A={m['b'] / m['a']:5.2f}"
+        line += f"  {col('b')}  B/A={m['b'] / m['a']:5.2f}  {verdict(s['a'], s['b'])}"
     print(line)
 PY

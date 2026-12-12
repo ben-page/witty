@@ -5,11 +5,12 @@
 #   Prints `bench-ab: A=<base sha> B=<head sha>` first, then `bench-ab: A and B executables are identical` (or
 #   `... differ`), then bench-headless.sh's table (B/A < 1.00 means B is faster). The guarantee is that both sides
 #   build at one source path; in an A/A, B's build reuses A's, so "identical" confirms the two had the same inputs.
-#   Rounds alternate the order (A then B, then B then A). "Slower" means the B/A median is above 1.10 and B's min is
-#   above A's max; "faster" means it is below 0.90 and B's max is below A's min; anything else is "no measurable
-#   change". A verdict needs a noise floor first: run `scripts/bench-ab.sh HEAD` (A and B identical) with the same
+#   Rounds alternate the order (A then B, then B then A). Each result line ends with its verdict: "faster" when B's
+#   max is below A's min, "slower" when B's min is above A's max, of any size; anything else is "no measurable change".
+#   Fewer than 5 rounds print "no verdict (ROUNDS < 5)": with 5 samples a side, identical sides separate by chance
+#   about once in 126 cases. A verdict needs a noise floor first: run `scripts/bench-ab.sh HEAD` (A and B identical) with the same
 #   BENCH, CASES and ROUNDS and record the load average; if that A/A run itself reads "slower" or "faster", the machine
-#   is too noisy for a verdict. The script prints the table; the verdict is the plan author's to record.
+#   is too noisy for a verdict. Whether a real gain is worth its change is standards §6's rule, not this script's.
 # Bench mode: BENCH="<package>/<bench target>" [CASES="<id> ..."] [ROUNDS=5] scripts/bench-ab.sh [BASE]
 #   judges one criterion bench target by the same interleaved A/B and the same rule. It builds the target at BASE and
 #   at HEAD (`cargo bench --no-run`; the executable is read from cargo's JSON messages), lists its ids
@@ -18,7 +19,8 @@
 #   own CRITERION_HOME, from its package directory). A sample is one run's median time per iteration of one id, read
 #   from criterion's estimates.json (median.point_estimate). After the first two lines it prints the environment report,
 #   `bench: <BENCH>; rounds=<n> ids: <ids>`, a progress line per run, then per id bench-headless.sh's result line in
-#   microseconds: `<id> A=<median> µs (min .., max .., n=..)  B=.. (..)  B/A=<x.xx>` (3 decimals: ids run in ns-µs).
+#   microseconds: `<id> A=<median> µs (min .., max .., n=..)  B=.. (..)  B/A=<x.xx>  <verdict>` (3 decimals: ids run
+#   in ns-µs).
 # Env:   ROUNDS=5 (default) CASES MAX_SECS OUT   passed through to bench-headless.sh (bench mode: ROUNDS and CASES)
 #        BENCH              <package>/<bench target>: bench mode (unset or empty: the drain workloads)
 #        BENCH_AB_BUILD     replace the build command (default: cargo build --release -p jetty-drainbench); runs
@@ -212,9 +214,18 @@ bench_mode() {
       fi
     done
   done
-  python3 -I - "$SAMPLES" "${IDS[@]}" <<'PY'
+  python3 -I - "$SAMPLES" "$ROUNDS" "${IDS[@]}" <<'PY'
 import json, statistics as st, sys
-path, ids = sys.argv[1], sys.argv[2:]
+path, rounds, ids = sys.argv[1], int(sys.argv[2]), sys.argv[3:]
+def verdict(a, b):
+    # The A/B rule (this script's header; bench-headless.sh applies the same): separated ranges, any size.
+    if rounds < 5:
+        return "no verdict (ROUNDS < 5)"
+    if max(b) < min(a):
+        return "faster"
+    if min(b) > max(a):
+        return "slower"
+    return "no measurable change"
 s = {}
 for line in open(path):
     tag, id_, ns = json.loads(line)
@@ -225,7 +236,7 @@ for c in ids:
     def col(t):
         v = s[(t, c)]
         return f"{t.upper()}={m[t]:9.3f} µs (min {min(v):.3f}, max {max(v):.3f}, n={len(v)})"
-    print(f"{c:30} {col('a')}  {col('b')}  B/A={m['b'] / m['a']:5.2f}")
+    print(f"{c:30} {col('a')}  {col('b')}  B/A={m['b'] / m['a']:5.2f}  {verdict(s[('a', c)], s[('b', c)])}")
 PY
 }
 if [ -n "$BENCH" ]; then bench_mode; exit; fi

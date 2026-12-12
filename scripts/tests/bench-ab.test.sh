@@ -184,7 +184,7 @@ t_ab_reports_identical_executables() {
 
 # A fake BENCH_TOOLS ($SB: a data file, a vtebench placeholder) and two stub drainbench binaries ($TMP/$1/drain-a,
 # drain-b) that log "<a|b> <their arguments>" to $ORDER (passed as ORDER_LOG), write the `.dat` a vtebench `--cmd` names,
-# and print a drain time.
+# and print a drain time: DRAIN_MS_A or DRAIN_MS_B, default 10.0.
 headless_stubs() {
   SB="$TMP/$1/bench-tools"; inside "$SB"; mkdir -p "$SB/vtebench/target/release" "$SB/vtebench/benchmarks"
   echo data > "$SB/spike-100mb.txt"; : > "$SB/vtebench/target/release/vtebench"
@@ -194,7 +194,7 @@ headless_stubs() {
 #!/usr/bin/env bash
 echo "$x \$*" >> "\$ORDER_LOG"
 all="\$*"; d="\${all##*--dat }"; [ "\$d" != "\$all" ] && printf 'h\n10 11\n' > "\$d"
-echo "drain median 10.0 ms"
+echo "drain median \${DRAIN_MS_${x^^}:-10.0} ms"
 STUB
     chmod +x "$TMP/$1/drain-$x"
   done
@@ -211,8 +211,22 @@ t_headless_alternates_order_per_round() {
   setup g; inside "$R"; headless_stubs g
   headless g CASES=cat ROUNDS=4
   order="$(awk '{print $1}' "$ORDER" | tr '\n' ' ')"
-  [ $rc -eq 0 ] && [ "$order" = "a b b a a b b a " ] && grep -Eq '^cat +A= +10.0 ms .*B= +10.0 ms .*B/A= 1.00$' <<<"$OUT_TXT" \
+  [ $rc -eq 0 ] && [ "$order" = "a b b a a b b a " ] && grep -Eq '^cat +A= +10.0 ms .*B= +10.0 ms .*B/A= 1.00  no verdict \(ROUNDS < 5\)$' <<<"$OUT_TXT" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc order=$order out=$OUT_TXT"
+}
+
+# The verdict is separated ranges of any size: a 2% gain whose ranges separate reads "faster", a loss "slower", equal
+# samples "no measurable change", and fewer than 5 rounds give no verdict.
+t_headless_verdict_is_separation_of_any_size() {
+  setup hv; inside "$R"; headless_stubs hv
+  headless hv CASES=cat ROUNDS=5 DRAIN_MS_A=10.0 DRAIN_MS_B=9.8; f_rc=$rc; f=$(grep '^cat ' <<<"$OUT_TXT")
+  headless hv CASES=cat ROUNDS=5 DRAIN_MS_A=10.0 DRAIN_MS_B=10.2; s_rc=$rc; sl=$(grep '^cat ' <<<"$OUT_TXT")
+  headless hv CASES=cat ROUNDS=5; n_rc=$rc; n=$(grep '^cat ' <<<"$OUT_TXT")
+  headless hv CASES=cat ROUNDS=4 DRAIN_MS_A=10.0 DRAIN_MS_B=9.0; v_rc=$rc; v=$(grep '^cat ' <<<"$OUT_TXT")
+  [ $f_rc -eq 0 ] && [[ "$f" == *"B/A= 0.98  faster" ]] && [ $s_rc -eq 0 ] && [[ "$sl" == *"B/A= 1.02  slower" ]] \
+    && [ $n_rc -eq 0 ] && [[ "$n" == *"B/A= 1.00  no measurable change" ]] \
+    && [ $v_rc -eq 0 ] && [[ "$v" == *"B/A= 0.90  no verdict (ROUNDS < 5)" ]] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "faster=$f slower=$sl none=$n rounds4=$v"
 }
 
 # SERVICES=1 passes --services to every drainbench run, cat and vtebench cases alike; SERVICES=0 or unset pass
@@ -239,13 +253,13 @@ t_headless_passes_services() {
 # NO_BENCH_BASE=1 the base build (the commit $STUB_BASE) succeeds but leaves none, and with NO_BENCH_HEAD=1 any other
 # build does. Builds log to $BUILD_LOG as the drain stub's do. The stub executable
 # lists `grp/one` and `grp/two`; a run logs "<built-from sha> <id> <CRITERION_HOME> <args>" to $BENCH_LOG and writes
-# criterion's benchmark.json and estimates.json, whose median is 1000 ns on the base side and 2000 ns on the head
-# side, plus 10 ns for each earlier run of that side and id.
+# criterion's benchmark.json and estimates.json, whose median is 1000 ns on the base side and 2000 ns (HEAD_NS) on the
+# head side, plus 10 ns for each earlier run of that side and id.
 cat > "$STUBS/bench-build.sh" <<'STUB'
 #!/usr/bin/env bash
 source "$(dirname "$0")/visible-path.sh"
 source "$(dirname "$0")/linger.sh"
-if [ "$(git rev-parse HEAD)" = "$STUB_BASE" ]; then base=1000; side=BASE; else base=2000; side=HEAD; fi
+if [ "$(git rev-parse HEAD)" = "$STUB_BASE" ]; then base=1000; side=BASE; else base="${HEAD_NS:-2000}"; side=HEAD; fi
 echo '{"reason":"compiler-artifact","target":{"kind":["lib"],"name":"pkg"},"executable":null}'
 nobench="NO_BENCH_$side"
 [ "${!nobench:-0}" = 1 ] && { echo '{"reason":"build-finished","success":true}'; exit 0; }
@@ -316,7 +330,7 @@ t_ab_bench_mode_builds_both_sides_from_one_path() {
 t_ab_bench_mode_prints_the_drain_line_format() {
   setup bm3; abench ROUNDS=2
   one="$(printf '%-30s A=%9s µs (min %s, max %s, n=2)  B=%9s µs (min %s, max %s, n=2)  B/A=%5s' \
-    grp/one 1.005 1.000 1.010 2.005 2.000 2.010 2.00)"
+    grp/one 1.005 1.000 1.010 2.005 2.000 2.010 2.00)  no verdict (ROUNDS < 5)"
   two="${one/grp\/one/grp/two}"
   [ $rc -eq 0 ] && [ "$(head -1 <<<"$OUT_TXT")" = "bench-ab: A=$M2 B=$HEAD_SHA" ] \
     && grep -q '^governor: ' <<<"$OUT_TXT" && grep -q '^load average: ' <<<"$OUT_TXT" \
@@ -324,6 +338,16 @@ t_ab_bench_mode_prints_the_drain_line_format() {
     && grep -qx '== results (median µs; B/A < 1.00 means B is faster)' <<<"$OUT_TXT" \
     && [ "$(tail -2 <<<"$OUT_TXT")" = "$one"$'\n'"$two" ] \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$OUT_TXT err=$ERR_TXT"
+}
+# Bench mode applies the same verdict: with 5 rounds, a 5% gain whose ranges separate (950-990 ns against 1000-1040)
+# reads "faster", overlapping ranges (980-1020) "no measurable change", and a loss "slower".
+t_ab_bench_mode_prints_the_verdict() {
+  setup bm8; abench CASES=grp/one ROUNDS=5 HEAD_NS=950; f_rc=$rc; f=$(tail -1 <<<"$OUT_TXT")
+  abench CASES=grp/one ROUNDS=5 HEAD_NS=980; n_rc=$rc; n=$(tail -1 <<<"$OUT_TXT")
+  abench CASES=grp/one ROUNDS=5; s_rc=$rc; sl=$(tail -1 <<<"$OUT_TXT")
+  [ $f_rc -eq 0 ] && [[ "$f" == *"B/A= 0.95  faster" ]] && [ $n_rc -eq 0 ] && [[ "$n" == *"B/A= 0.98  no measurable change" ]] \
+    && [ $s_rc -eq 0 ] && [[ "$sl" == *"B/A= 1.98  slower" ]] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "faster=$f none=$n slower=$sl err=$ERR_TXT"
 }
 # In bench mode too, children the builds, the listings and the runs leave running do not keep the lock.
 t_ab_bench_mode_releases_the_lock_past_lingering_children() {
