@@ -170,8 +170,7 @@ pub(super) struct Trace {
     sample_log: PathBuf,
     /// Jetty's private directory. [`Trace::finish`] removes it after the
     /// copy, and `Running::shutdown` finishes the trace only after killing
-    /// the children that use it. Last, so a trace dropped whole also removes
-    /// it after its other fields.
+    /// the children that use it.
     private_root: tempfile::TempDir,
 }
 

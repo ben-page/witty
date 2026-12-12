@@ -48,14 +48,13 @@ pub(super) fn preset(repo_root: &Path) -> Target {
 /// # Errors
 /// [`TargetError::SpikeNotFound`] if either is not a file.
 pub(super) fn check(server: &Path, client: &Path) -> Result<(), TargetError> {
-    if server.is_file() && client.is_file() {
-        Ok(())
-    } else {
-        Err(TargetError::SpikeNotFound {
+    if !server.is_file() || !client.is_file() {
+        return Err(TargetError::SpikeNotFound {
             server: server.to_path_buf(),
             client: client.to_path_buf(),
-        })
+        });
     }
+    Ok(())
 }
 
 /// Starts the server, waits until it listens (up to 5 s), then starts the
