@@ -1456,8 +1456,9 @@ fn the_module_docs_name_every_module() {
         undocumented_modules("//! `a`\n#[cfg(test)]\npub(crate) mod a;"),
         Vec::<String>::new()
     );
-    // The real lists: `lib.rs` for the crate's modules, `app.rs` for the
-    // window's (`app/` and its subfolders' parents, each its own file).
+    // The real lists: `lib.rs` for the crate's modules and `app.rs` for the
+    // window's. Other parent modules (`conn/mod.rs`, `overview/mod.rs`, ...)
+    // are not scanned.
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     for file in ["lib.rs", "app.rs"] {
         let src = fs::read_to_string(root.join(file)).expect("a source file reads");

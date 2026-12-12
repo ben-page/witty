@@ -27,12 +27,14 @@
 //! composition), `menu_mode` (the menu bar
 //! from the keyboard), `commands` (menu and palette
 //! commands), `dialogs` (the modal dialogs), `dialog_slot` (the one owner
-//! of opening and closing them), `dialog_frame` (the frame they share), `help` (the Help menu's dialogs),
+//! of opening and closing them), `dialog_frame` (the frame they share),
+//! `help` (the Help menu's dialogs),
 //! `consent_view`, `held_view`, `name_view`, `paste_view` and `reopen_view`
 //! (those dialogs' views and builders), `galley_cache` (long text laid out
 //! once for the activity panel and the consent dialog),
-//! `client_state` (saving the scratch height and the Overview layout), `view_settings` (zoom, tab style, tab position, saving the font
-//! size, through `crate::window_settings`), `settings_view` (the settings
+//! `client_state` (saving the scratch height and the Overview layout),
+//! `view_settings` (zoom, tab style, tab position, saving the font size,
+//! through `crate::window_settings`), `settings_view` (the settings
 //! dialog's state and the one way settings reach the window), `pointer`
 //! (mouse and wheel), `drags`
 //! (separator and activity panel edge drags), `scrollbar_view` (the
@@ -743,7 +745,8 @@ pub struct ClientApp {
 }
 
 impl ClientApp {
-    /// Sets up the renderer, the settings watch and the connection.
+    /// Sets up the renderer and the window's state from `opts`. It does not
+    /// connect: the composition root's connector does.
     ///
     /// # Errors
     /// [`AppError::NoWgpu`] if eframe runs without wgpu.
@@ -994,7 +997,7 @@ impl ClientApp {
     /// focus ([`Self::sync_settings_and_focus`]). In `logic` because eframe
     /// calls only `logic` for a hidden window; the steps `logic` runs after it
     /// (tokens, launches, a dropped tab, the title) read neither. The tests'
-    /// hidden and shown window passes run this same method.
+    /// harness's hidden and shown window passes run it through `logic_frame`.
     fn frame_free_logic(&mut self, ctx: &egui::Context) {
         self.refresh_overview();
         self.send_seen(ctx);
