@@ -221,12 +221,7 @@ fn a_file_is_checked_again_before_it_opens() {
 
 #[test]
 fn an_open_with_no_worker_fails_at_once() {
-    let (not_run, replies) = unbounded();
-    let mut worker = LinkWorker {
-        mode: Mode::Off,
-        replies,
-        not_run,
-    };
+    let mut worker = LinkWorker::new(|_| None);
     worker.send(facts_job("/a.txt"));
     let open = Open::Url("https://a.example/".into());
     worker.send(Job::Open {
@@ -244,6 +239,49 @@ fn an_open_with_no_worker_fails_at_once() {
         })
     );
     assert_eq!(worker.try_recv(), None, "a file check needs no answer");
+}
+
+/// An executor that gives every job back and counts the calls.
+struct GivesBack(Arc<std::sync::atomic::AtomicUsize>);
+
+impl Executor for GivesBack {
+    fn run(&mut self, job: Job) -> Result<(), Job> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Err(job)
+    }
+}
+
+#[test]
+fn a_job_the_executor_gives_back_fails_and_the_worker_stays_off() {
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = calls.clone();
+    let mut worker =
+        LinkWorker::new(move |_| Some(Box::new(GivesBack(counted)) as Box<dyn Executor>));
+    // The first job given back is a file check: no answer, and the worker is off.
+    worker.send(facts_job("/a.txt"));
+    assert_eq!(worker.try_recv(), None, "a file check needs no answer");
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    let open = Open::Url("https://a.example/".into());
+    worker.send(Job::Open {
+        open: open.clone(),
+        origin: Origin::Link,
+    });
+    assert_eq!(
+        worker.try_recv(),
+        Some(Reply::Opened {
+            open,
+            origin: Origin::Link,
+            result: Err(OpenFailure::Failed(
+                "Jetty's link worker is not running".into()
+            ))
+        })
+    );
+    assert_eq!(worker.try_recv(), None);
+    assert_eq!(
+        calls.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "the executor is never called again"
+    );
 }
 
 #[test]

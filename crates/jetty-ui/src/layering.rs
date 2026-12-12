@@ -627,14 +627,6 @@ fn test_hooks_in_functions(src: &str) -> Vec<String> {
     found
 }
 
-/// Test hooks allowed in a production function, by file and function, with
-/// how many: each is a follow-up, not a pattern.
-const HOOK_EXCEPTIONS: &[(&str, &str, usize)] = &[
-    // The link worker's `Mode::Inline` arm: tests run its jobs on the
-    // caller's thread. An injected executor removes it (#424).
-    ("app/link_worker.rs", "send", 1),
-];
-
 #[test]
 fn production_functions_carry_no_test_hooks() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -653,12 +645,7 @@ fn production_functions_carry_no_test_hooks() {
         fns.dedup();
         for f in fns {
             let n = hooks.iter().filter(|h| *h == f).count();
-            let allowed = HOOK_EXCEPTIONS
-                .iter()
-                .any(|&(x, g, count)| x == shown && g == f && count == n);
-            if !allowed {
-                found.push(format!("{shown}: {f} ({n})"));
-            }
+            found.push(format!("{shown}: {f} ({n})"));
         }
     }
     assert!(

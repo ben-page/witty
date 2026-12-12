@@ -11,8 +11,10 @@
 //! file or executable, and its type's default app is the text app ([`desktop_refusal`]). A terminal editor's tab is checked here too, and the
 //! window sends its `Launch` on the reply.
 //!
-//! Tests build the worker [`inline`](LinkWorker::inline): a job runs when it is sent and its reply
-//! waits in the channel, so a test drains it deterministically.
+//! A worker hands each job to an [`Executor`]: in production a thread, and in tests one that runs
+//! the job when it is sent (see [`inline`](LinkWorker::inline)), so its reply waits in the channel
+//! and a test drains it deterministically. An executor that gives a job back, or none at all,
+//! turns the worker off.
 
 use std::collections::HashMap;
 use std::io;
@@ -447,26 +449,60 @@ impl WorkerCore {
     }
 }
 
-/// How jobs reach the work.
-enum Mode {
-    /// A thread runs them.
-    Thread(Sender<Job>),
-    /// Tests: run when sent.
-    #[cfg(test)]
-    Inline(Box<WorkerCore>, Sender<Reply>),
-    /// The thread could not start: jobs are dropped (file links never hover).
-    Off,
+/// Runs the worker's jobs: a thread in production, the caller's thread in tests.
+pub(super) trait Executor {
+    /// Takes `job`; its reply goes to the window's channel. `Err` gives the job back: the executor
+    /// can run no more.
+    fn run(&mut self, job: Job) -> Result<(), Job>;
+}
+
+/// Sends jobs to the worker thread.
+struct ThreadExecutor(Sender<Job>);
+
+impl Executor for ThreadExecutor {
+    fn run(&mut self, job: Job) -> Result<(), Job> {
+        self.0
+            .send(job)
+            .map_err(crossbeam_channel::SendError::into_inner)
+    }
+}
+
+/// Runs each job when it is sent, on the caller's thread (tests only).
+#[cfg(test)]
+struct InlineExecutor {
+    core: WorkerCore,
+    replies: Sender<Reply>,
+}
+
+#[cfg(test)]
+impl Executor for InlineExecutor {
+    fn run(&mut self, job: Job) -> Result<(), Job> {
+        let _ = self.replies.send(self.core.run(job, Instant::now()));
+        Ok(())
+    }
 }
 
 /// The window's handle on the worker; see the module docs.
 pub(super) struct LinkWorker {
-    mode: Mode,
+    /// `None`: no worker runs (it did not start, or stopped): jobs are dropped (file links never hover).
+    executor: Option<Box<dyn Executor>>,
     replies: Receiver<Reply>,
     /// Answers a job no worker runs (an open's failure), so the window still hears of it.
     not_run: Sender<Reply>,
 }
 
 impl LinkWorker {
+    /// A worker whose jobs run on what `start` builds, given the sender its replies go to. `start`
+    /// returns `None` when nothing could start: the worker is off.
+    pub(super) fn new(start: impl FnOnce(Sender<Reply>) -> Option<Box<dyn Executor>>) -> Self {
+        let (not_run, replies) = unbounded();
+        Self {
+            executor: start(not_run.clone()),
+            replies,
+            not_run,
+        }
+    }
+
     /// Starts the worker thread; `wake` runs after each reply (a repaint request). If the thread
     /// cannot start, the worker is off (logged) and file links never hover.
     ///
@@ -479,52 +515,42 @@ impl LinkWorker {
         ask_login_shell: bool,
         wake: impl Fn() + Send + 'static,
     ) -> Self {
-        let (jobs_tx, jobs_rx) = unbounded::<Job>();
-        let (replies_tx, replies) = unbounded();
-        let not_run = replies_tx.clone();
-        let mut core = WorkerCore::new(files, desktop, ask_login_shell);
-        let spawned = std::thread::Builder::new()
-            .name("jetty-links".into())
-            .spawn(move || {
-                // Before any job: the shell is slow to start, and no one points at a link this early.
-                core.login_editor();
-                let mut batch = Vec::new();
-                // Ends when the window drops its sender.
-                while let Ok(first) = jobs_rx.recv() {
-                    batch.push(first);
-                    batch.extend(jobs_rx.try_iter());
-                    prune_superseded(&mut batch);
-                    for job in batch.drain(..) {
-                        if replies_tx.send(core.run(job, Instant::now())).is_err() {
-                            return;
+        Self::new(move |replies_tx| {
+            let (jobs_tx, jobs_rx) = unbounded::<Job>();
+            let mut core = WorkerCore::new(files, desktop, ask_login_shell);
+            let spawned = std::thread::Builder::new()
+                .name("jetty-links".into())
+                .spawn(move || {
+                    // Before any job: the shell is slow to start, and no one points at a link this early.
+                    core.login_editor();
+                    let mut batch = Vec::new();
+                    // Ends when the window drops its sender.
+                    while let Ok(first) = jobs_rx.recv() {
+                        batch.push(first);
+                        batch.extend(jobs_rx.try_iter());
+                        prune_superseded(&mut batch);
+                        for job in batch.drain(..) {
+                            if replies_tx.send(core.run(job, Instant::now())).is_err() {
+                                return;
+                            }
+                            wake();
                         }
-                        wake();
                     }
+                });
+            match spawned {
+                Ok(_) => Some(Box::new(ThreadExecutor(jobs_tx)) as Box<dyn Executor>),
+                Err(e) => {
+                    tracing::warn!(error = %e, "the link worker did not start; file links will not show");
+                    None
                 }
-            });
-        let mode = match spawned {
-            Ok(_) => Mode::Thread(jobs_tx),
-            Err(e) => {
-                tracing::warn!(error = %e, "the link worker did not start; file links will not show");
-                Mode::Off
             }
-        };
-        Self {
-            mode,
-            replies,
-            not_run,
-        }
+        })
     }
 
     /// A worker that runs each job when it is sent, on the caller's thread (tests only).
     #[cfg(test)]
     pub(super) fn inline(files: Arc<dyn FileReader>, desktop: Arc<dyn Desktop>) -> Self {
-        let (tx, replies) = unbounded();
-        Self {
-            mode: Mode::Inline(Box::new(WorkerCore::new(files, desktop, false)), tx.clone()),
-            replies,
-            not_run: tx,
-        }
+        Self::inline_with(files, desktop, false)
     }
 
     /// An [`inline`](Self::inline) worker that asks the login shell for an editor (tests only).
@@ -533,32 +559,32 @@ impl LinkWorker {
         files: Arc<dyn FileReader>,
         desktop: Arc<dyn Desktop>,
     ) -> Self {
-        let (tx, replies) = unbounded();
-        Self {
-            mode: Mode::Inline(Box::new(WorkerCore::new(files, desktop, true)), tx.clone()),
-            replies,
-            not_run: tx,
-        }
+        Self::inline_with(files, desktop, true)
+    }
+
+    #[cfg(test)]
+    fn inline_with(
+        files: Arc<dyn FileReader>,
+        desktop: Arc<dyn Desktop>,
+        ask_login_shell: bool,
+    ) -> Self {
+        Self::new(|replies| {
+            Some(Box::new(InlineExecutor {
+                core: WorkerCore::new(files, desktop, ask_login_shell),
+                replies,
+            }))
+        })
     }
 
     /// Hands `job` to the worker; its reply comes from [`try_recv`](Self::try_recv). With no worker
     /// running, an open fails at once (its reply says so) and a file check is dropped.
     pub(super) fn send(&mut self, job: Job) {
-        let unsent = match &mut self.mode {
-            Mode::Thread(tx) => match tx.send(job) {
-                Ok(()) => None,
-                Err(e) => {
-                    tracing::warn!("the link worker stopped; file links will not show");
-                    self.mode = Mode::Off;
-                    Some(e.into_inner())
-                }
-            },
-            #[cfg(test)]
-            Mode::Inline(core, tx) => {
-                let _ = tx.send(core.run(job, Instant::now()));
-                None
-            }
-            Mode::Off => Some(job),
+        let unsent = match self.executor.as_mut() {
+            Some(executor) => executor.run(job).err().inspect(|_| {
+                tracing::warn!("the link worker stopped; file links will not show");
+                self.executor = None;
+            }),
+            None => Some(job),
         };
         if let Some(reply) = unsent.and_then(Reply::not_run) {
             let _ = self.not_run.send(reply);
