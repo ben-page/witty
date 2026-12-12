@@ -4,14 +4,14 @@
 use jetty_protocol::{StatusView, WorkspaceId};
 
 use super::list_state::ListState;
-use super::overlay_tests::{by_workspace, four_is, mine, sample, t};
+use super::tests::{by_workspace, four_is, mine, overlay_sample, t};
 use super::{GroupBy, ListOptions, Row, StateFilter};
 
 /// The list as the overlay opened in window 1 has it in the workspace view
 /// (which most tests use), with terminal 1 focused and the view in.
 fn open() -> ListState {
     let mut s = ListState::new(by_workspace(), Some(t(1)));
-    s.set_view(sample());
+    s.set_view(overlay_sample());
     s.refresh(&[], mine());
     s
 }
@@ -19,7 +19,7 @@ fn open() -> ListState {
 /// The status view (the default), with Quiet opened.
 fn open_by_status() -> ListState {
     let mut s = ListState::new(ListOptions::default(), Some(t(1)));
-    s.set_view(sample());
+    s.set_view(overlay_sample());
     s.toggle_quiet();
     s.refresh(&[], mine());
     s
@@ -63,7 +63,7 @@ fn rows_are_rebuilt_only_when_their_inputs_change() {
     s.toggle_workspace(WorkspaceId::from(3));
     s.refresh(&[], mine());
     assert_eq!(s.rebuilds(), built + 2);
-    s.set_view(sample());
+    s.set_view(overlay_sample());
     s.refresh(&[], mine());
     assert_eq!(s.rebuilds(), built + 3);
     s.invalidate();
@@ -75,7 +75,7 @@ fn rows_are_rebuilt_only_when_their_inputs_change() {
 fn the_status_view_holds_a_selected_row_under_its_heading_across_rebuilds() {
     let mut s = open();
     s.set_group(GroupBy::Status);
-    s.set_view(sample());
+    s.set_view(overlay_sample());
     s.refresh(&[], mine());
     s.select(row_of(&s, 4));
     let under_done = |s: &ListState| {
@@ -95,7 +95,7 @@ fn the_status_view_holds_a_selected_row_under_its_heading_across_rebuilds() {
     assert!(under_done(&s));
     // Terminal 4 goes idle, then another update arrives.
     for n in 0..2 {
-        let mut v = sample();
+        let mut v = overlay_sample();
         v.workspaces[2].tabs[0].terminals[0].view.status = StatusView::Idle;
         v.workspaces[0].tabs[1].terminals[0].title =
             jetty_protocol::WireChars::cut(format!("cargo {n}"));

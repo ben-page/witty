@@ -185,13 +185,13 @@ pub(crate) fn draw(
                 r.title,
                 grid,
                 empty.unwrap_or(s.preview().title()),
-                s.focus == Focus::Preview,
+                s.focus() == Focus::Preview,
                 look.bg,
             );
         });
     // Where this frame drew the selected row; scrolled away, where it was
     // last drawn.
-    let selected = f.list.selected_rect.or(s.list.selected_rect());
+    let selected = f.list.selected_rect.or(s.list().selected_rect());
     f.menu = row_menu::menu(ctx, s, selected);
     f
 }

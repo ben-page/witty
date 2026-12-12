@@ -75,7 +75,7 @@ type Copied = (TerminalId, (u16, u16), (u16, u16));
 #[derive(Debug, Default)]
 pub(crate) struct PreviewGrid {
     /// What the renderer draws (under `preview::preview_key`).
-    pub(crate) grid: GridView,
+    grid: GridView,
     /// The terminal and fit last copied, with the source's size.
     copied: Option<Copied>,
     /// The source changed since the last copy.
@@ -200,12 +200,6 @@ impl PreviewState {
     /// The preview's heading (empty with nothing previewed).
     pub(super) fn title(&self) -> &str {
         &self.title
-    }
-
-    /// The previewed terminal was typed or pasted into.
-    #[cfg(test)]
-    pub(crate) fn typed(&self) -> Option<TerminalId> {
-        self.typed
     }
 
     /// The one rule for the preview's screen, for paint and prepare
@@ -433,5 +427,28 @@ impl PreviewState {
                 _ => {}
             }
         }
+    }
+}
+
+/// Test-only access to what the renderer draws.
+#[cfg(test)]
+impl PreviewGrid {
+    /// What the renderer draws.
+    pub(super) fn grid(&self) -> &GridView {
+        &self.grid
+    }
+
+    /// What the renderer draws, to mark it drawn as the renderer does.
+    pub(super) fn grid_mut(&mut self) -> &mut GridView {
+        &mut self.grid
+    }
+}
+
+/// Test-only readers.
+#[cfg(test)]
+impl PreviewState {
+    /// The previewed terminal was typed or pasted into.
+    pub(crate) fn typed(&self) -> Option<TerminalId> {
+        self.typed
     }
 }

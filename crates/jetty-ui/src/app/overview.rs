@@ -409,7 +409,7 @@ impl ClientApp {
     /// the overlay either way: refused while a dialog is open, it is
     /// dropped, never shown later out of context.
     pub(super) fn show_overview_dialog(&mut self) {
-        let Some(d) = self.overview.as_mut().and_then(|ov| ov.dialog.take()) else {
+        let Some(d) = self.overview.as_mut().and_then(OverviewState::take_dialog) else {
             return;
         };
         let d = match d {

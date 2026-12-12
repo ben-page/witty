@@ -1,6 +1,9 @@
 //! What the pointer did to the Overview in one frame ([`Feedback`]), which
 //! the drawing returns, and [`OverviewState::apply`], which turns it into
 //! changes and effects once the frame is drawn: drawing writes nothing.
+//!
+//! Logic only, tested without a window: `apply` and its parts are
+//! `OverviewState`'s methods, which reach its parts through `overlay`'s.
 
 use egui::{Pos2, Rect};
 
@@ -61,7 +64,8 @@ pub(crate) struct ListFeedback {
 pub(crate) struct MenuFeedback {
     /// The entry clicked.
     pub(super) picked: Option<usize>,
-    /// A click landed outside the menu after its first frame.
+    /// A click landed outside the menu after its first frame (see
+    /// `RowMenu::fresh`).
     pub(super) clicked_elsewhere: bool,
 }
 
@@ -88,17 +92,22 @@ impl OverviewState {
     /// that shows only the Overview. Returns whether it changed anything
     /// shown: the window then repaints, so it shows without further input.
     pub(crate) fn apply(&mut self, f: Feedback, has_workspace: bool) -> bool {
-        // The menu the frame drew, if any (a right click opens a new one).
-        let drawn_menu = self.menu.is_some();
+        // The menu the frame drew, if any.
+        let drawn_menu = self.menu().is_some();
         let mut changed = self.apply_backdrop(f.backdrop, f.popup_open);
         changed |= self.apply_toolbar(f.toolbar);
-        let opened = f.list.menu_at.is_some();
+        // A right click on a row asks for that row's menu, which replaces
+        // the drawn one (a row that offers nothing leaves it): `f.menu` is
+        // about the drawn menu, which may have seen the right click as a
+        // click elsewhere, so it is not applied. A new menu is not drawn yet
+        // (`RowMenu::fresh`): the next frame's feedback is its first.
+        let asked_for_menu = f.list.menu_at.is_some();
         changed |= self.apply_rows(f.list, has_workspace);
         if f.clear_all {
             self.clear_all();
             changed = true;
         }
-        if drawn_menu && !opened {
+        if drawn_menu && !asked_for_menu {
             changed |= self.apply_menu(f.menu, has_workspace);
         }
         changed
@@ -108,13 +117,13 @@ impl OverviewState {
     /// open menu or popup; one on the preview moves the keyboard there.
     fn apply_backdrop(&mut self, b: Option<Backdrop>, popup_open: bool) -> bool {
         match b {
-            Some(Backdrop::Outside) if self.menu.is_none() && !popup_open => {
-                self.effects.push(Effect::Close);
+            Some(Backdrop::Outside) if self.menu().is_none() && !popup_open => {
+                self.push_effect(Effect::Close);
                 true
             }
             Some(Backdrop::Preview) => {
-                self.focus = Focus::Preview;
-                self.menu = None;
+                self.set_focus(Focus::Preview);
+                self.close_menu();
                 true
             }
             _ => false,
@@ -124,23 +133,20 @@ impl OverviewState {
     /// A click on a toolbar item moves the keyboard there.
     fn apply_toolbar(&mut self, t: ToolbarFeedback) -> bool {
         if t.search {
-            self.focus = Focus::Toolbar;
-            self.toolbar = ToolbarItem::Search;
+            self.focus_toolbar(ToolbarItem::Search);
         }
         if let Some(g) = t.group {
             self.set_group(g);
-            self.focus = Focus::Toolbar;
-            self.toolbar = ToolbarItem::GroupBy;
+            self.focus_toolbar(ToolbarItem::GroupBy);
         }
         if t.show {
-            self.focus = Focus::Toolbar;
-            self.toolbar = ToolbarItem::Show;
+            self.focus_toolbar(ToolbarItem::Show);
         }
         if let Some(f) = t.filter {
             self.set_filter(f);
         }
         if t.close {
-            self.effects.push(Effect::Close);
+            self.push_effect(Effect::Close);
         }
         t != ToolbarFeedback::default()
     }
@@ -153,19 +159,9 @@ impl OverviewState {
     /// `ListState::press`), so a click that drops a pin above a row does not
     /// move the row from under the second press.
     fn apply_rows(&mut self, l: ListFeedback, has_workspace: bool) -> bool {
-        self.list.keep_metrics(&l);
-        // A press anywhere but on a row ends a row's count, as a press
-        // elsewhere in a pane does.
-        if l.pressed_elsewhere {
-            self.list.end_row_count();
-        }
-        if let Some((i, now)) = l.press {
-            self.list.press(i, now);
-        }
-        // The click ends the second press of a double click on its row.
-        let open = l.clicked.is_some_and(|i| self.list.double_clicked(i));
+        let open = self.count_clicks(&l);
         if let Some(i) = l.fold {
-            match &self.list.entries()[i].row {
+            match &self.list().entries()[i].row {
                 Row::Workspace { id, .. } => {
                     let id = *id;
                     self.toggle_workspace(id);
@@ -176,11 +172,11 @@ impl OverviewState {
             }
             // A fold shows at once.
             self.release_rows();
-            self.focus = Focus::List;
+            self.set_focus(Focus::List);
             return true;
         }
         if let Some(i) = l.select {
-            self.focus = Focus::List;
+            self.set_focus(Focus::List);
             self.select(i);
         }
         if l.menu_at.is_some() {
@@ -189,22 +185,5 @@ impl OverviewState {
             self.choose(a, has_workspace);
         }
         l.select.is_some() || l.menu_at.is_some()
-    }
-
-    /// A click on an entry runs it; one elsewhere closes the menu. Either
-    /// way the menu has been drawn: the next click elsewhere counts.
-    fn apply_menu(&mut self, m: MenuFeedback, has_workspace: bool) -> bool {
-        if let Some(i) = m.picked {
-            self.run_menu_entry(i, has_workspace);
-            true
-        } else if m.clicked_elsewhere {
-            self.menu = None;
-            true
-        } else {
-            if let Some(menu) = &mut self.menu {
-                menu.fresh = false;
-            }
-            false
-        }
     }
 }

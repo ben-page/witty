@@ -1,5 +1,8 @@
 //! The Overview model's tests: row snapshots (one line per row, indented by
-//! depth), selection, actions and outcomes.
+//! depth), selection, actions and outcomes. Also the fixtures the other
+//! tests share: a view's parts (`term`, `tab`, `ws`, `view`), the overlay's
+//! sample view and the overlay opened on it (`open`), and its keys
+//! (`press`, `frame`) and messages (`sent`).
 
 use jetty_protocol::{
     AttachTo, AttentionView, BranchView, ClientMsg, ContextView, DesktopServicesView, OverviewTab,
@@ -7,10 +10,13 @@ use jetty_protocol::{
     TerminalId, WindowId, WorkspaceId, WorkspaceSummary, WorkspaceTarget,
 };
 
+use super::overlay::{Effect, OverviewState};
 use super::row_text_tests::tops_of;
 use super::*;
+use crate::key_tags::KeyTagger;
 use crate::window_target::WindowTarget;
-use jetty_config::{RowLayout, WindowMode};
+use jetty_config::{RowLayout, WindowMode, default_bindings};
+use jetty_protocol::OverviewRequest;
 
 pub(super) fn term(id: u64, title: &str, status: StatusView) -> OverviewTerminal {
     let mut t = OverviewTerminal::default();
@@ -70,6 +76,109 @@ pub(super) fn view(workspaces: Vec<OverviewWorkspace>) -> OverviewView {
     v.workspaces = jetty_protocol::WireVec::cut(workspaces);
     v.desktop = services(true, true, true);
     v
+}
+
+pub(super) fn t(n: u64) -> TerminalId {
+    TerminalId::from(n)
+}
+
+/// This window shows workspace 1 (terminals 1 and 2, in two tabs, 2 busy);
+/// window 2 shows workspace 2 (terminal 3 needs you); workspace 3 is
+/// detached (terminal 4 done).
+pub(super) fn overlay_sample() -> OverviewView {
+    let mut busy = term(2, "cargo watch", StatusView::Working);
+    busy.busy = true;
+    view(vec![
+        ws(
+            1,
+            "jetty",
+            Some(1),
+            None,
+            vec![
+                tab(10, "zsh", vec![term(1, "zsh", StatusView::Idle)]),
+                tab(11, "build", vec![busy]),
+            ],
+        ),
+        ws(
+            2,
+            "docs",
+            Some(2),
+            None,
+            vec![tab(
+                20,
+                "claude",
+                vec![term(3, "claude", StatusView::NeedsYou)],
+            )],
+        ),
+        ws(
+            3,
+            "ops",
+            None,
+            Some(100),
+            vec![tab(30, "logs", vec![term(4, "logs", StatusView::Done)])],
+        ),
+    ])
+}
+
+/// [`overlay_sample`] with terminal 4 in `four`.
+pub(super) fn four_is(four: StatusView) -> OverviewView {
+    let mut v = overlay_sample();
+    v.workspaces[2].tabs[0].terminals[0].view.status = four;
+    v
+}
+
+#[allow(clippy::unnecessary_wraps)] // reads as the argument it stands for
+pub(super) fn mine() -> Option<WorkspaceId> {
+    Some(WorkspaceId::from(1))
+}
+
+/// The workspace view, which most tests use.
+pub(super) fn by_workspace() -> ListOptions {
+    ListOptions {
+        group: GroupBy::Workspace,
+        ..ListOptions::default()
+    }
+}
+
+/// The overlay opened in window 1 with terminal 1 focused, the view in,
+/// and its opening messages taken.
+pub(super) fn open() -> OverviewState {
+    let mut s = OverviewState::new(
+        OverviewRequest::Show,
+        Some(t(1)),
+        &default_bindings(),
+        by_workspace(),
+    );
+    s.set_view(overlay_sample());
+    s.refresh(&[], mine());
+    s.take_effects();
+    s
+}
+
+/// The messages among the overlay's effects, taken.
+pub(super) fn sent(s: &mut OverviewState) -> Vec<ClientMsg> {
+    s.take_effects()
+        .into_iter()
+        .filter_map(|e| match e {
+            Effect::Send(m) => Some(m),
+            _ => None,
+        })
+        .collect()
+}
+
+/// One event in a frame of its own.
+pub(super) fn press(s: &mut OverviewState, ev: &egui::Event) {
+    frame(s, std::slice::from_ref(ev));
+}
+
+/// One frame of `events`, paired into units as the window pairs them.
+pub(super) fn frame(s: &mut OverviewState, events: &[egui::Event]) {
+    let mut units = Vec::new();
+    crate::key_units::pair_keys(events, &[], &mut units);
+    for unit in units.iter().filter_map(|u| u.unit(events)) {
+        s.key(&unit, &mut KeyTagger::default(), true);
+    }
+    s.finish_keys(&mut KeyTagger::default());
 }
 
 fn services(checked: bool, tray_host: bool, notification_service: bool) -> DesktopServicesView {
@@ -398,7 +507,8 @@ fn snapshot_grouped_by_worktree() {
                 14,
                 "e",
                 vec![{
-                    // Context whose branch is not known yet: still in its group.
+                    // A terminal in a repository, its branch not known yet:
+                    // still in its group.
                     let mut t = in_repo(
                         term(6, "just cloned", StatusView::Idle),
                         Some("/src/jetty-feat-tabs"),

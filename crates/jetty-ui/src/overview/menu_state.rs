@@ -1,0 +1,143 @@
+//! The row menu's state ([`RowMenu`]): the row it is for, its entries and
+//! their labels (from `row_text`), the entry the keyboard is on, where it
+//! was asked for, and whether it has been drawn; its keys and what a
+//! [`MenuFeedback`] does to it. It reports the entry chosen ([`MenuStep`]);
+//! `OverviewState` (`overlay`) runs it on the selected row.
+//!
+//! Logic only, tested without a window: `row_menu` draws it.
+
+use egui::{Key, Pos2};
+use jetty_config::WindowMode;
+use jetty_protocol::{OverviewView, WorkspaceSummary};
+
+use super::actions::{RowAction, row_actions};
+use super::feedback::MenuFeedback;
+use super::model::Row;
+use super::overlay::{RowKey, key_of};
+use super::row_text;
+
+/// The open row menu.
+pub(crate) struct RowMenu {
+    /// The row it is for.
+    key: RowKey,
+    /// Its entries, in order, never none, with their labels.
+    actions: Vec<RowAction>,
+    labels: Vec<String>,
+    /// The entry the keyboard is on.
+    highlight: usize,
+    /// Where it was asked for with the mouse; `None`: beside the row.
+    at: Option<Pos2>,
+    /// Not drawn yet: the click that opened it is not a click elsewhere.
+    fresh: bool,
+}
+
+/// What a key or the pointer did to the open row menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum MenuStep {
+    /// It stays open.
+    Stays,
+    /// It closes.
+    Closes,
+    /// It closes, and this entry runs on the selected row.
+    Runs(RowAction),
+}
+
+impl RowMenu {
+    /// `row`'s menu (at `at` when asked for with the mouse), with what the
+    /// row offers in `view`; `homes` is the window's workspace list and
+    /// `mode` the window mode. `None` when the row offers nothing.
+    pub(super) fn new(
+        row: &Row,
+        view: &OverviewView,
+        homes: &[WorkspaceSummary],
+        mode: WindowMode,
+        at: Option<Pos2>,
+    ) -> Option<Self> {
+        let key = key_of(row)?;
+        let actions = row_actions(row, view, homes, mode);
+        if actions.is_empty() {
+            return None;
+        }
+        let labels = actions
+            .iter()
+            .map(|a| row_text::action_label(*a, view))
+            .collect();
+        Some(Self {
+            key,
+            actions,
+            labels,
+            highlight: 0,
+            at,
+            fresh: true,
+        })
+    }
+
+    /// The row it is for.
+    pub(super) fn row(&self) -> RowKey {
+        self.key
+    }
+
+    /// Its entries' labels, in order.
+    pub(crate) fn labels(&self) -> &[String] {
+        &self.labels
+    }
+
+    /// The entry the keyboard is on.
+    pub(crate) fn highlight(&self) -> usize {
+        self.highlight
+    }
+
+    /// Where it was asked for with the mouse; `None`: beside the row.
+    pub(super) fn at(&self) -> Option<Pos2> {
+        self.at
+    }
+
+    /// Not drawn yet: a click elsewhere is the one that opened it.
+    pub(super) fn fresh(&self) -> bool {
+        self.fresh
+    }
+
+    /// A key while it is open: Up and Down move the highlight, Enter runs
+    /// the highlighted entry, Escape or the Menu key closes it.
+    pub(super) fn key(&mut self, key: Key) -> MenuStep {
+        match key {
+            Key::ArrowUp => self.highlight = self.highlight.saturating_sub(1),
+            Key::ArrowDown => {
+                self.highlight = (self.highlight + 1).min(self.actions.len().saturating_sub(1));
+            }
+            Key::Enter => return self.run(self.highlight),
+            Key::Escape | Key::Menu => return MenuStep::Closes,
+            _ => {}
+        }
+        MenuStep::Stays
+    }
+
+    /// What the pointer did to it in the frame just drawn: a click on an
+    /// entry runs it; one elsewhere closes it. Either way it has been
+    /// drawn: the next click elsewhere counts.
+    pub(super) fn apply(&mut self, m: MenuFeedback) -> MenuStep {
+        if let Some(i) = m.picked {
+            self.run(i)
+        } else if m.clicked_elsewhere {
+            MenuStep::Closes
+        } else {
+            self.fresh = false;
+            MenuStep::Stays
+        }
+    }
+
+    /// Entry `i` runs; an entry it does not have closes it.
+    fn run(&self, i: usize) -> MenuStep {
+        self.actions
+            .get(i)
+            .map_or(MenuStep::Closes, |a| MenuStep::Runs(*a))
+    }
+}
+
+#[cfg(test)]
+impl RowMenu {
+    /// Its entries, in order.
+    pub(crate) fn actions(&self) -> &[RowAction] {
+        &self.actions
+    }
+}

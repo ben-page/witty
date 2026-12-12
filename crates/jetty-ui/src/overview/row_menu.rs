@@ -11,12 +11,13 @@ use super::rows::INDENT;
 /// (or where it was right-clicked). Returns what the pointer did: a click
 /// on an entry, or one elsewhere after its first frame.
 pub(super) fn menu(ctx: &egui::Context, s: &OverviewState, selected: Option<Rect>) -> MenuFeedback {
-    let Some(m) = &s.menu else {
+    let Some(m) = s.menu() else {
         return MenuFeedback::default();
     };
-    let at =
-        m.at.or_else(|| selected.map(|r| r.left_bottom() + vec2(INDENT, 0.0)))
-            .unwrap_or_else(|| ctx.content_rect().center());
+    let at = m
+        .at()
+        .or_else(|| selected.map(|r| r.left_bottom() + vec2(INDENT, 0.0)))
+        .unwrap_or_else(|| ctx.content_rect().center());
     let mut picked = None;
     let resp = egui::Area::new(Id::unique("jetty-overview-row-menu"))
         .order(Order::Foreground)
@@ -24,9 +25,9 @@ pub(super) fn menu(ctx: &egui::Context, s: &OverviewState, selected: Option<Rect
         .show(ctx, |ui| {
             egui::Frame::menu(ui.style()).show(ui, |ui| {
                 ui.set_min_width(160.0);
-                for (i, label) in m.labels.iter().enumerate() {
+                for (i, label) in m.labels().iter().enumerate() {
                     if ui
-                        .selectable_label(i == m.highlight, label.as_str())
+                        .selectable_label(i == m.highlight(), label.as_str())
                         .clicked()
                     {
                         picked = Some(i);
@@ -36,6 +37,6 @@ pub(super) fn menu(ctx: &egui::Context, s: &OverviewState, selected: Option<Rect
         });
     MenuFeedback {
         picked,
-        clicked_elsewhere: !m.fresh && resp.response.clicked_elsewhere(),
+        clicked_elsewhere: !m.fresh() && resp.response.clicked_elsewhere(),
     }
 }

@@ -6,16 +6,21 @@
 //! menu).
 //!
 //! The model is pure data in, data out: `OverviewView` is the server's
-//! snapshot; [`rows`] flattens it for one window, [`row_actions`] says what
-//! a row offers and [`outcome`] what choosing an action does. The overlay's
-//! state (`overlay`, `keys`, with its list's rows and selection in
-//! `list_state` and its preview, the screen it shows and the keys typed
-//! into it, in `preview_state`) is logic tested without a window; `frame`,
-//! `toolbar`, `rows` (with `card`, the workspace grouping's cards),
-//! `row_menu` and `preview` draw it, from the text `row_text` builds, and
-//! return what the pointer did (`feedback`), which the state applies after
-//! the draw; the window carries out its effects and shows its dialogs
-//! (`dialogs`).
+//! snapshot; [`rows`] (in `model`) flattens it for one window,
+//! [`row_actions`] (in `actions`) says what a row offers and [`outcome`]
+//! what choosing an action does. The overlay's state is logic tested
+//! without a window: `overlay` (`OverviewState`: the parts below, the
+//! keyboard focus, the effects and the dialog for the window), `keys` (its
+//! keys), `list_state` (the list's rows and selection), `preview_state` (the
+//! preview, the screen it shows and the keys typed into it) and
+//! `menu_state` (the row menu). `frame`, `toolbar`, `rows` (with `card`, the
+//! workspace grouping's cards), `row_menu` and `preview` draw it, from the
+//! text `row_text` builds, and return what the pointer did (`feedback`),
+//! which the state applies after the draw; the window carries out its
+//! effects and shows its dialogs (`dialogs`). The tests: `tests` (the
+//! model, and the fixtures the others share), `overlay_tests` (the whole
+//! overlay), `list_state_tests`, `preview_state_tests` and
+//! `row_text_tests`.
 
 mod actions;
 mod card;
@@ -26,6 +31,7 @@ mod keys;
 mod list_state;
 #[cfg(test)]
 mod list_state_tests;
+mod menu_state;
 mod model;
 pub(crate) mod overlay;
 #[cfg(test)]

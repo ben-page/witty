@@ -1315,21 +1315,17 @@ fn openers() -> impl Iterator<Item = (&'static str, Opener, Opened)> {
     all.into_iter().chain(name_openers())
 }
 
-/// The Overview's Quit and End Everything, as a click on it leaves it:
-/// the overlay's pending dialog, then the window shows it.
+/// The Overview's Quit and End Everything, as its request leaves it once
+/// the view is in: the overlay's pending dialog, then the window shows it.
 fn open_overview_quit_all(a: &mut ClientApp) {
-    let ov = crate::overview::overlay::OverviewState::new(
-        jetty_protocol::OverviewRequest::Show,
+    let mut ov = crate::overview::overlay::OverviewState::new(
+        jetty_protocol::OverviewRequest::ConfirmQuitAll,
         None,
         &a.bindings,
         a.overview_list.clone(),
     );
+    ov.set_view(jetty_protocol::OverviewView::default());
     a.overview = Some(ov);
-    if let Some(ov) = &mut a.overview {
-        ov.dialog = Some(crate::overview::dialogs::OverviewDialog::QuitAll {
-            text: "End everything?".into(),
-        });
-    }
     a.show_overview_dialog();
 }
 

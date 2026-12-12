@@ -174,11 +174,7 @@ fn a_click_outside_the_panel_closes_an_open_row_menu_first() {
     };
     app.frame(FrameIn::new(vec![press_with(Key::Enter, ctrl)]).after(0.1));
     app.frame(FrameIn::new(vec![]).after(0.1));
-    let menu_open = |app: &ClientApp| {
-        app.overview
-            .as_ref()
-            .is_some_and(|ov| ov.menu_actions().is_some())
-    };
+    let menu_open = |app: &ClientApp| app.overview.as_ref().is_some_and(|ov| ov.menu().is_some());
     assert!(menu_open(&app), "the row menu opens");
 
     click(&mut app, ON_SCRIM, |_| {});
@@ -861,7 +857,8 @@ fn paste_into_the_preview(bracketed: bool, text: &str) -> ClientApp {
         .position(|r| matches!(r, Row::Terminal { id, .. } if *id == term(3)))
         .expect("terminal 3's row");
     ov.select(row);
-    ov.focus = crate::overview::overlay::Focus::Preview;
+    super::preview_hold_tests::set_focus(&mut app, crate::overview::overlay::Focus::Preview);
+    let ov = app.overview.as_mut().expect("open");
     let mut u = update(3, 1);
     u.modes.bracketed_paste = bracketed;
     ov.apply_preview(&u);

@@ -1,15 +1,19 @@
-//! The overlay's state: the list (its rows and selection, see
-//! [`ListState`]), keyboard focus, the preview, which follows the selection
-//! (see [`PreviewState`]), the row menu, the paste pin, and what the window
-//! must do ([`Effect`]s and an [`OverviewDialog`]).
+//! The overlay's state, [`OverviewState`]: the list (its rows and
+//! selection, [`ListState`] in `list_state`), the preview, which follows the
+//! selection ([`PreviewState`] in `preview_state`), the row menu
+//! ([`RowMenu`] in `menu_state`), the keyboard focus and toolbar item, the
+//! paste pin, and what the window must do ([`Effect`]s and an
+//! [`OverviewDialog`]). Its keys are in `keys` and what the pointer did, and
+//! how it is applied, in `feedback`. Every field is private: those files and
+//! the drawing (`frame`, `toolbar`, `rows`, `row_menu`) go through methods.
 //!
-//! Logic only, tested without a window: the window feeds it views, events
-//! and screen updates, draws it (`draw`), applies what the pointer did
-//! (`apply`, after the draw) and carries out its effects.
+//! Logic only, tested without a window: the window feeds it views, keys
+//! and screen updates, draws it (`frame::draw`), applies what the pointer
+//! did (`apply`, after the draw) and carries out its effects.
 
 use std::time::{Duration, Instant};
 
-use egui::Pos2;
+use egui::{Event, Key, Pos2};
 use jetty_config::{Action, Chord, RowLayout, WindowMode};
 use jetty_core::OverviewLayout;
 use jetty_protocol::{
@@ -18,14 +22,17 @@ use jetty_protocol::{
 };
 use jetty_render::GridView;
 
-use super::actions::{Outcome, RowAction, outcome, quit_all_text, row_actions};
+use super::actions::{Outcome, RowAction, outcome, quit_all_text};
 use super::dialogs::OverviewDialog;
+use super::feedback::{ListFeedback, MenuFeedback};
 use super::list_state::ListState;
+use super::menu_state::{MenuStep, RowMenu};
 #[cfg(test)]
 use super::model::Collapsed;
 use super::model::{GroupBy, ListOptions, Row, StateFilter, select_next};
 use super::preview_state::PreviewState;
-use super::row_text;
+use crate::key_tags::KeyTagger;
+use crate::key_units::KeyUnit;
 use crate::term_view::TermView;
 use crate::window_target::WindowTarget;
 
@@ -170,43 +177,30 @@ pub(super) fn key_of(r: &Row) -> Option<RowKey> {
     }
 }
 
-/// The open row menu.
-pub(super) struct RowMenu {
-    /// The row it is for.
-    key: RowKey,
-    /// Its entries, in order, with their labels.
-    pub(super) actions: Vec<RowAction>,
-    pub(super) labels: Vec<String>,
-    /// The entry the keyboard is on.
-    pub(super) highlight: usize,
-    /// Where it was asked for with the mouse; `None`: beside the row.
-    pub(super) at: Option<Pos2>,
-    /// Not drawn yet: the click that opened it is not a click elsewhere.
-    pub(super) fresh: bool,
-}
-
 /// The Overview overlay of one window.
 pub(crate) struct OverviewState {
     /// The rows, their selection, and what they are built from.
-    pub(super) list: ListState,
+    list: ListState,
     /// Where the keys go.
-    pub(crate) focus: Focus,
+    focus: Focus,
     /// The toolbar's item the keys go to while the toolbar has them.
-    pub(crate) toolbar: ToolbarItem,
+    toolbar: ToolbarItem,
     /// The previewed terminal, its screen, and the keys typed into it.
-    pub(super) preview: PreviewState,
+    preview: PreviewState,
     /// A dialog for the window to show.
-    pub(crate) dialog: Option<OverviewDialog>,
+    dialog: Option<OverviewDialog>,
     /// A Quit and End Everything list waits for the view.
     quit_all: bool,
     /// What a requested paste is for (the preview when asked there).
-    pub(super) paste_for: Option<PasteFor>,
+    paste_for: Option<PasteFor>,
     /// The configured chords the preview does not type: the Overview's and
     /// Paste's, kept from the bindings. The Overview's closes it from any
     /// focus.
-    pub(super) exempt: Vec<(Chord, Action)>,
-    pub(super) menu: Option<RowMenu>,
-    pub(super) effects: Vec<Effect>,
+    exempt: Vec<(Chord, Action)>,
+    /// The open row menu.
+    menu: Option<RowMenu>,
+    /// What the window must do, in order.
+    effects: Vec<Effect>,
     /// The window's workspace list (which repository each workspace is for).
     homes: Vec<WorkspaceSummary>,
     /// The window mode: single window mode offers no Move to New Window.
@@ -265,6 +259,90 @@ impl OverviewState {
     #[must_use]
     pub(crate) fn typing_target(&self) -> Option<TerminalId> {
         self.preview.term().filter(|_| self.focus == Focus::Preview)
+    }
+
+    /// Where the keys go.
+    pub(crate) fn focus(&self) -> Focus {
+        self.focus
+    }
+
+    /// Moves the keys to `focus` (the toolbar keeps its item).
+    pub(super) fn set_focus(&mut self, focus: Focus) {
+        self.focus = focus;
+    }
+
+    /// The toolbar's item the keys go to while the toolbar has them.
+    pub(super) fn toolbar_item(&self) -> ToolbarItem {
+        self.toolbar
+    }
+
+    /// Moves the keys to the toolbar's `item`.
+    pub(super) fn focus_toolbar(&mut self, item: ToolbarItem) {
+        self.focus = Focus::Toolbar;
+        self.toolbar = item;
+    }
+
+    /// The list: its rows, selection, options and last drawn metrics.
+    pub(super) fn list(&self) -> &ListState {
+        &self.list
+    }
+
+    /// The open row menu.
+    pub(crate) fn menu(&self) -> Option<&RowMenu> {
+        self.menu.as_ref()
+    }
+
+    /// Closes the row menu, if open.
+    pub(super) fn close_menu(&mut self) {
+        self.menu = None;
+    }
+
+    /// Takes the dialog waiting for the window to show it.
+    pub(crate) fn take_dialog(&mut self) -> Option<OverviewDialog> {
+        self.dialog.take()
+    }
+
+    /// Asks the window for `effect`.
+    pub(super) fn push_effect(&mut self, effect: Effect) {
+        self.effects.push(effect);
+    }
+
+    /// The configured chords the preview does not type (the Overview's and
+    /// Paste's).
+    pub(super) fn exempt(&self) -> &[(Chord, Action)] {
+        &self.exempt
+    }
+
+    /// Sends the release owed to the preview for `ev`, whatever the focus
+    /// is now (see [`PreviewState::owed_release`]).
+    pub(super) fn owed_release(&mut self, ev: &Event, tagger: &mut KeyTagger) {
+        self.preview
+            .owed_release(ev, tagger, &mut self.paste_for, &mut self.effects);
+    }
+
+    /// Types `unit` into the previewed terminal (see
+    /// [`PreviewState::route`]).
+    pub(super) fn type_into_preview(&mut self, unit: &KeyUnit<'_>, tagger: &mut KeyTagger) {
+        self.preview.route(
+            unit,
+            tagger,
+            &self.exempt,
+            &mut self.paste_for,
+            &mut self.effects,
+        );
+    }
+
+    /// A paste asked for in the preview arrived after the keyboard left it:
+    /// dropped, and the pin with it.
+    pub(super) fn drop_paste(&mut self) {
+        self.paste_for = None;
+    }
+
+    /// Ends the frame for the preview: the releases of its Keypad `*`
+    /// presses.
+    pub(crate) fn finish_keys(&mut self, tagger: &mut KeyTagger) {
+        self.preview
+            .finish_frame(tagger, &mut self.paste_for, &mut self.effects);
     }
 
     /// The preview: the previewed terminal, its stream and its heading.
@@ -387,31 +465,6 @@ impl OverviewState {
         self.list.rows_held(now)
     }
 
-    /// The rows as drawn (a copy).
-    #[cfg(test)]
-    pub(crate) fn rows(&self) -> Vec<Row> {
-        self.list.rows().cloned().collect()
-    }
-
-    /// Each row's top in the list, then the list's height.
-    #[cfg(test)]
-    pub(crate) fn row_tops(&self) -> Vec<f32> {
-        let tops = self.list.entries().iter().map(|e| e.top);
-        tops.chain([self.list.height()]).collect()
-    }
-
-    /// How many times the rows were rebuilt.
-    #[cfg(test)]
-    pub(crate) fn rebuilds(&self) -> u64 {
-        self.list.rebuilds()
-    }
-
-    /// What the user folded.
-    #[cfg(test)]
-    pub(crate) fn folds(&self) -> &Collapsed {
-        self.list.folds()
-    }
-
     /// The selected row.
     pub(crate) fn selected_row(&self) -> Option<&Row> {
         self.list.selected_row()
@@ -425,6 +478,22 @@ impl OverviewState {
         }
     }
 
+    /// Takes the list's part of what the pointer did (see
+    /// [`ListState::press`]): its metrics, a press anywhere but on a row
+    /// ending a row's count, as a press elsewhere in a pane does, and a
+    /// press on a row. Returns whether the click ended the second press of
+    /// a double click on its row.
+    pub(super) fn count_clicks(&mut self, l: &ListFeedback) -> bool {
+        self.list.keep_metrics(l);
+        if l.pressed_elsewhere {
+            self.list.end_row_count();
+        }
+        if let Some((i, now)) = l.press {
+            self.list.press(i, now);
+        }
+        l.clicked.is_some_and(|i| self.list.double_clicked(i))
+    }
+
     pub(super) fn move_selection(&mut self, delta: isize) {
         if let Some(i) = select_next(self.list.rows(), self.list.selected(), delta) {
             self.select(i);
@@ -435,7 +504,7 @@ impl OverviewState {
     /// selected closes, and the preview points at the selected terminal.
     fn follow_list(&mut self) {
         let key = self.list.selected_row().and_then(key_of);
-        if self.menu.as_ref().is_some_and(|m| Some(m.key) != key) {
+        if self.menu.as_ref().is_some_and(|m| Some(m.row()) != key) {
             self.menu = None;
         }
         self.follow_selection();
@@ -540,12 +609,6 @@ impl OverviewState {
         std::mem::take(&mut self.effects)
     }
 
-    /// Whether the server streams `term` to this overlay as its preview.
-    #[cfg(test)]
-    pub(crate) fn streams(&self, term: TerminalId) -> bool {
-        self.preview.streamed() == Some(term)
-    }
-
     /// The terminal the server streams as the preview.
     pub(crate) fn streamed(&self) -> Option<TerminalId> {
         self.preview.streamed()
@@ -581,40 +644,52 @@ impl OverviewState {
         self.preview.dwell_left(now)
     }
 
-    /// The open row menu's entries.
-    #[cfg(test)]
-    pub(crate) fn menu_actions(&self) -> Option<&[RowAction]> {
-        self.menu.as_ref().map(|m| m.actions.as_slice())
-    }
-
-    /// Opens the selected row's menu (at `at` when asked with the mouse).
+    /// Opens the selected row's menu (at `at` when asked with the mouse),
+    /// in place of any open one; nothing when the row offers nothing.
     pub(super) fn open_menu(&mut self, at: Option<Pos2>) {
         let (Some(row), Some(view)) = (self.list.selected_row(), self.list.view()) else {
             return;
         };
-        let Some(key) = key_of(row) else { return };
-        let actions = row_actions(row, view, &self.homes, self.window_mode);
-        if actions.is_empty() {
-            return;
+        if let Some(menu) = RowMenu::new(row, view, &self.homes, self.window_mode, at) {
+            self.menu = Some(menu);
         }
-        let labels = actions
-            .iter()
-            .map(|a| row_text::action_label(*a, view))
-            .collect();
-        self.menu = Some(RowMenu {
-            key,
-            actions,
-            labels,
-            highlight: 0,
-            at,
-            fresh: true,
-        });
     }
 
-    /// Runs entry `i` of the open row menu, closing it.
-    pub(super) fn run_menu_entry(&mut self, i: usize, has_workspace: bool) {
-        if let Some(a) = self.menu.take().and_then(|m| m.actions.get(i).copied()) {
-            self.choose(a, has_workspace);
+    /// A key while the row menu is open (see [`RowMenu::key`]).
+    pub(super) fn menu_key(&mut self, key: Key, has_workspace: bool) {
+        if let Some(m) = &mut self.menu {
+            let step = m.key(key);
+            self.take_menu_step(step, has_workspace);
+        }
+    }
+
+    /// What the pointer did to the row menu the frame drew (see
+    /// [`RowMenu::apply`]). Returns whether it changed anything shown.
+    pub(super) fn apply_menu(&mut self, f: MenuFeedback, has_workspace: bool) -> bool {
+        // Closed earlier in the frame (a click selected another row or
+        // folded one, or moved the keys to the preview): that change is
+        // already reported.
+        let Some(m) = &mut self.menu else {
+            return false;
+        };
+        let step = m.apply(f);
+        self.take_menu_step(step, has_workspace)
+    }
+
+    /// Carries out what the row menu reported: it closes, and an entry it
+    /// ran is chosen on the selected row. Returns whether it closed.
+    fn take_menu_step(&mut self, step: MenuStep, has_workspace: bool) -> bool {
+        match step {
+            MenuStep::Stays => false,
+            MenuStep::Closes => {
+                self.menu = None;
+                true
+            }
+            MenuStep::Runs(action) => {
+                self.menu = None;
+                self.choose(action, has_workspace);
+                true
+            }
         }
     }
 
@@ -660,5 +735,35 @@ impl OverviewState {
             };
             self.effects.push(effect);
         }
+    }
+}
+
+/// Test-only readers: what the user sees, without a window.
+#[cfg(test)]
+impl OverviewState {
+    /// The rows as drawn (a copy).
+    pub(crate) fn rows(&self) -> Vec<Row> {
+        self.list.rows().cloned().collect()
+    }
+
+    /// Each row's top in the list, then the list's height.
+    pub(crate) fn row_tops(&self) -> Vec<f32> {
+        let tops = self.list.entries().iter().map(|e| e.top);
+        tops.chain([self.list.height()]).collect()
+    }
+
+    /// How many times the rows were rebuilt.
+    pub(crate) fn rebuilds(&self) -> u64 {
+        self.list.rebuilds()
+    }
+
+    /// What the user folded.
+    pub(crate) fn folds(&self) -> &Collapsed {
+        self.list.folds()
+    }
+
+    /// Whether the server streams `term` to this overlay as its preview.
+    pub(crate) fn streams(&self, term: TerminalId) -> bool {
+        self.preview.streamed() == Some(term)
     }
 }

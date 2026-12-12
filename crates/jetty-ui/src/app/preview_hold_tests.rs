@@ -5,7 +5,7 @@
 //! the terminal its pane's size back (or tells the server, for a terminal
 //! outside this window's workspace).
 
-use egui::{Rect, pos2};
+use egui::{Key, Modifiers, Rect, pos2};
 use jetty_core::grid_dims;
 use jetty_protocol::{
     AttachTo, ClientMsg, LayoutNode, OverviewRequest, OverviewTab, OverviewView, OverviewWorkspace,
@@ -17,6 +17,7 @@ use super::empty_window::EmptyWindow;
 use super::overview_tests::{jetty_view, overview_term, with_overview};
 use super::test_support::{AREA, CELL_PX, FrameIn, split, term};
 use crate::overview::{Focus, GroupBy, Row};
+use crate::test_events::press_with;
 
 /// The grid size a rect of points holds (one pixel per point in tests).
 fn dims(r: Rect) -> (u16, u16) {
@@ -94,8 +95,20 @@ pub(super) fn select_term(app: &mut ClientApp, t: TerminalId) {
     assert_eq!(app.previewed(), Some(t));
 }
 
+/// Moves the Overview's keys to `focus` as the user does: a frame with
+/// Ctrl+Tab, or Ctrl+Shift+Tab when `focus` is the previous one.
 pub(super) fn set_focus(app: &mut ClientApp, focus: Focus) {
-    app.overview.as_mut().expect("open").focus = focus;
+    let now = app.overview.as_ref().expect("open").focus();
+    if now == focus {
+        return;
+    }
+    let mods = if now.next() == focus {
+        Modifiers::CTRL
+    } else {
+        Modifiers::CTRL | Modifiers::SHIFT
+    };
+    app.frame(FrameIn::new(vec![press_with(Key::Tab, mods)]).after(0.1));
+    assert_eq!(app.overview.as_ref().expect("open").focus(), focus);
 }
 
 /// [`with_overview`] (terminals 1 and 2, the Overview open previewing 1)

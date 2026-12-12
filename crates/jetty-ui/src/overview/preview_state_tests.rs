@@ -3,8 +3,8 @@
 
 use jetty_render::GridView;
 
-use super::overlay_tests::t;
 use super::preview_state::PreviewGrid;
+use super::tests::t;
 use super::visible_rows;
 
 #[test]
@@ -48,22 +48,22 @@ fn preview_grid_copies_the_rows_that_fit() {
     let src = numbered(80, 10, 9);
     let mut p = PreviewGrid::default();
     p.sync(t(3), &src, (40, 4));
-    assert_eq!((p.grid.cols(), p.grid.rows()), (40, 4));
-    assert_eq!(first_cells(&p.grid), ["6", "7", "8", "9"]);
-    assert_eq!((p.grid.cursor.row, p.grid.cursor.col), (3, 1));
-    assert!(p.grid.cursor.visible);
+    assert_eq!((p.grid().cols(), p.grid().rows()), (40, 4));
+    assert_eq!(first_cells(p.grid()), ["6", "7", "8", "9"]);
+    assert_eq!((p.grid().cursor.row, p.grid().cursor.col), (3, 1));
+    assert!(p.grid().cursor.visible);
 
     // Nothing changed: nothing copied, nothing dirty.
-    p.grid.mark_clean();
+    p.grid_mut().mark_clean();
     p.sync(t(3), &src, (40, 4));
-    assert_eq!(p.grid.dirty_rows(), [] as [u16; 0]);
+    assert_eq!(p.grid().dirty_rows(), [] as [u16; 0]);
 
     // Marked stale with every row unchanged: the rows are compared and none is taken for
     // writing, so none turns dirty (the preview copies on every frame it is stale).
     p.mark_stale();
     p.sync(t(3), &src, (40, 4));
     assert_eq!(
-        p.grid.dirty_rows(),
+        p.grid().dirty_rows(),
         [] as [u16; 0],
         "unchanged rows stay clean"
     );
@@ -73,13 +73,13 @@ fn preview_grid_copies_the_rows_that_fit() {
     src.row_mut(8)[0].text = "x".into();
     p.mark_stale();
     p.sync(t(3), &src, (40, 4));
-    assert_eq!(p.grid.dirty_rows(), [2]);
-    assert_eq!(first_cells(&p.grid), ["6", "7", "x", "9"]);
+    assert_eq!(p.grid().dirty_rows(), [2]);
+    assert_eq!(first_cells(p.grid()), ["6", "7", "x", "9"]);
 
     // A cursor past the shown columns is hidden; a grid that fits is whole.
     let mut narrow = numbered(80, 3, 0);
     narrow.cursor.col = 60;
     p.sync(t(4), &narrow, (40, 4));
-    assert_eq!((p.grid.cols(), p.grid.rows()), (40, 3));
-    assert!(!p.grid.cursor.visible);
+    assert_eq!((p.grid().cols(), p.grid().rows()), (40, 3));
+    assert!(!p.grid().cursor.visible);
 }

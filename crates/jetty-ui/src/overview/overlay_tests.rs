@@ -13,13 +13,16 @@ use jetty_protocol::{
 
 use super::dialogs::OverviewDialog;
 use super::feedback::{Backdrop, Feedback, MenuFeedback};
+use super::menu_state::RowMenu;
 use super::overlay::{Effect, Focus, OverviewState, ToolbarItem};
 use super::preview_state::SEEN_DWELL;
-use super::tests::{tab, term, view, ws};
+use super::tests::{
+    by_workspace, four_is, frame, mine, open, overlay_sample, press, sent, t, tab, term, ws,
+};
 use super::{GroupBy, ListOptions, Row, StateFilter, quit_all_text};
 use crate::input::key_event;
-use crate::key_tags::KeyTagger;
 use crate::mirror::test_views::update;
+use crate::test_events::{press_with, release};
 use crate::window_target::WindowTarget;
 
 const CTRL_SHIFT: Modifiers = Modifiers {
@@ -30,96 +33,6 @@ const CTRL_SHIFT: Modifiers = Modifiers {
     command: true,
 };
 
-pub(super) fn t(n: u64) -> TerminalId {
-    TerminalId::from(n)
-}
-
-fn key(key: Key, modifiers: Modifiers) -> Event {
-    Event::Key {
-        key,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers,
-    }
-}
-
-/// This window shows workspace 1 (terminals 1 and 2, in two tabs, 2 busy);
-/// window 2 shows workspace 2 (terminal 3 needs you); workspace 3 is
-/// detached (terminal 4 done).
-pub(super) fn sample() -> OverviewView {
-    let mut busy = term(2, "cargo watch", StatusView::Working);
-    busy.busy = true;
-    view(vec![
-        ws(
-            1,
-            "jetty",
-            Some(1),
-            None,
-            vec![
-                tab(10, "zsh", vec![term(1, "zsh", StatusView::Idle)]),
-                tab(11, "build", vec![busy]),
-            ],
-        ),
-        ws(
-            2,
-            "docs",
-            Some(2),
-            None,
-            vec![tab(
-                20,
-                "claude",
-                vec![term(3, "claude", StatusView::NeedsYou)],
-            )],
-        ),
-        ws(
-            3,
-            "ops",
-            None,
-            Some(100),
-            vec![tab(30, "logs", vec![term(4, "logs", StatusView::Done)])],
-        ),
-    ])
-}
-
-#[allow(clippy::unnecessary_wraps)] // reads as the argument it stands for
-pub(super) fn mine() -> Option<WorkspaceId> {
-    Some(WorkspaceId::from(1))
-}
-
-/// The workspace view, which most tests use.
-pub(super) fn by_workspace() -> ListOptions {
-    ListOptions {
-        group: GroupBy::Workspace,
-        ..ListOptions::default()
-    }
-}
-
-/// The overlay opened in window 1 with terminal 1 focused, the view in,
-/// and its opening messages taken.
-fn open() -> OverviewState {
-    let mut s = OverviewState::new(
-        OverviewRequest::Show,
-        Some(t(1)),
-        &default_bindings(),
-        by_workspace(),
-    );
-    s.set_view(sample());
-    s.refresh(&[], mine());
-    s.take_effects();
-    s
-}
-
-fn sent(s: &mut OverviewState) -> Vec<ClientMsg> {
-    s.take_effects()
-        .into_iter()
-        .filter_map(|e| match e {
-            Effect::Send(m) => Some(m),
-            _ => None,
-        })
-        .collect()
-}
-
 fn row_of(s: &OverviewState, id: u64) -> usize {
     s.rows()
         .iter()
@@ -127,19 +40,31 @@ fn row_of(s: &OverviewState, id: u64) -> usize {
         .expect("the terminal's row")
 }
 
-/// One event in a frame of its own.
-fn press(s: &mut OverviewState, ev: &Event) {
-    frame(s, std::slice::from_ref(ev));
+/// Moves the keys to `to` as the user does: Ctrl+Tab, or Ctrl+Shift+Tab
+/// when `to` is the previous one.
+fn focus_on(s: &mut OverviewState, to: Focus) {
+    if s.focus() == to {
+        return;
+    }
+    let mods = if s.focus().next() == to {
+        Modifiers::CTRL
+    } else {
+        CTRL_SHIFT
+    };
+    press(s, &press_with(Key::Tab, mods));
+    assert_eq!(s.focus(), to);
 }
 
-/// One frame of `events`, paired into units as the window pairs them.
-fn frame(s: &mut OverviewState, events: &[Event]) {
-    let mut units = Vec::new();
-    crate::key_units::pair_keys(events, &[], &mut units);
-    for unit in units.iter().filter_map(|u| u.unit(events)) {
-        s.key(&unit, &mut KeyTagger::default(), true);
-    }
-    s.finish_keys(&mut KeyTagger::default());
+/// The keys on the toolbar's Show (the workspace view's filter), as the
+/// user gets there: Ctrl+F, then Tab past Group by.
+fn focus_show(s: &mut OverviewState) {
+    press(s, &ctrl_f());
+    press(s, &press_with(Key::Tab, Modifiers::NONE));
+    press(s, &press_with(Key::Tab, Modifiers::NONE));
+    assert_eq!(
+        (s.focus(), s.toolbar_item()),
+        (Focus::Toolbar, ToolbarItem::Show)
+    );
 }
 
 /// The overlay with terminal 3 (another window's) selected and the
@@ -147,14 +72,14 @@ fn frame(s: &mut OverviewState, events: &[Event]) {
 fn previewing_3() -> OverviewState {
     let mut s = open();
     s.select(row_of(&s, 3));
-    s.focus = Focus::Preview;
+    focus_on(&mut s, Focus::Preview);
     s.take_effects();
     s
 }
 
 /// The key event the client sends for a press of `key` that types nothing.
 fn key_press(key: Key, modifiers: Modifiers) -> KeyEvent {
-    key_event(key, None, modifiers, KeyKind::Press, "").expect("a key event")
+    key_event(key, Some(key), modifiers, KeyKind::Press, "").expect("a key event")
 }
 
 fn send_key(term: u64, event: KeyEvent) -> Effect {
@@ -181,17 +106,17 @@ fn focus_cycles_list_toolbar_preview() {
     assert_eq!(Focus::Toolbar.prev(), Focus::List);
 
     let mut s = open();
-    assert_eq!(s.focus, Focus::List);
-    let ctrl_tab = key(Key::Tab, Modifiers::CTRL);
+    assert_eq!(s.focus(), Focus::List);
+    let ctrl_tab = press_with(Key::Tab, Modifiers::CTRL);
     press(&mut s, &ctrl_tab);
-    assert_eq!(s.focus, Focus::Toolbar);
+    assert_eq!(s.focus(), Focus::Toolbar);
     press(&mut s, &ctrl_tab);
-    assert_eq!(s.focus, Focus::Preview);
+    assert_eq!(s.focus(), Focus::Preview);
     // In the preview Ctrl+Tab still cycles: it never reaches the terminal.
     press(&mut s, &ctrl_tab);
-    assert_eq!(s.focus, Focus::List);
-    press(&mut s, &key(Key::Tab, CTRL_SHIFT));
-    assert_eq!(s.focus, Focus::Preview);
+    assert_eq!(s.focus(), Focus::List);
+    press(&mut s, &press_with(Key::Tab, CTRL_SHIFT));
+    assert_eq!(s.focus(), Focus::Preview);
     assert_eq!(s.take_effects(), vec![]);
 }
 
@@ -199,20 +124,20 @@ fn focus_cycles_list_toolbar_preview() {
 fn only_the_preview_with_the_keys_is_typed_into() {
     let mut s = previewing_3();
     assert_eq!(s.typing_target(), Some(t(3)));
-    s.focus = Focus::List;
+    focus_on(&mut s, Focus::List);
     assert_eq!(s.typing_target(), None);
-    s.focus = Focus::Toolbar;
+    focus_on(&mut s, Focus::Toolbar);
     assert_eq!(s.typing_target(), None);
 }
 
 #[test]
 fn escape_closes_only_from_list_or_toolbar() {
-    let esc = key(Key::Escape, Modifiers::NONE);
+    let esc = press_with(Key::Escape, Modifiers::NONE);
     let mut s = open();
     press(&mut s, &esc);
     assert_eq!(s.take_effects(), vec![Effect::Close]);
 
-    s.focus = Focus::Toolbar;
+    focus_on(&mut s, Focus::Toolbar);
     press(&mut s, &esc);
     assert_eq!(s.take_effects(), vec![Effect::Close]);
 
@@ -228,9 +153,9 @@ fn escape_closes_only_from_list_or_toolbar() {
 fn preview_keys_go_to_the_terminal_except_overlay_chords() {
     let mut s = previewing_3();
     press(&mut s, &Event::Text("a".into()));
-    press(&mut s, &key(Key::C, Modifiers::CTRL));
+    press(&mut s, &press_with(Key::C, Modifiers::CTRL));
     // Another action's chord (Scroll Page Up) is the terminal's here.
-    press(&mut s, &key(Key::PageUp, Modifiers::SHIFT));
+    press(&mut s, &press_with(Key::PageUp, Modifiers::SHIFT));
     assert_eq!(
         s.take_effects(),
         vec![
@@ -241,14 +166,14 @@ fn preview_keys_go_to_the_terminal_except_overlay_chords() {
     );
 
     // The Overview's binding toggles it through the one owner.
-    press(&mut s, &key(Key::O, CTRL_SHIFT));
+    press(&mut s, &press_with(Key::O, CTRL_SHIFT));
     assert_eq!(
         s.take_effects(),
         vec![Effect::RunAction(Action::OpenOverview)]
     );
 
     // Paste asks for the clipboard; the text goes to the previewed terminal.
-    press(&mut s, &key(Key::V, CTRL_SHIFT));
+    press(&mut s, &press_with(Key::V, CTRL_SHIFT));
     assert_eq!(s.take_effects(), vec![Effect::RequestPaste]);
     press(&mut s, &Event::Paste("hi".into()));
     assert_eq!(
@@ -274,8 +199,8 @@ fn preview_keys_go_to_the_terminal_except_overlay_chords() {
         Action::OpenOverview,
     ));
     s.set_bindings(&rebound);
-    press(&mut s, &key(Key::O, CTRL_SHIFT));
-    press(&mut s, &key(Key::PageUp, Modifiers::SHIFT));
+    press(&mut s, &press_with(Key::O, CTRL_SHIFT));
+    press(&mut s, &press_with(Key::PageUp, Modifiers::SHIFT));
     assert_eq!(
         s.take_effects(),
         vec![
@@ -288,36 +213,30 @@ fn preview_keys_go_to_the_terminal_except_overlay_chords() {
 #[test]
 fn a_preview_key_goes_with_its_text_and_owes_its_release() {
     let mut s = previewing_3();
-    let release = |k| Event::Key {
-        key: k,
-        physical_key: None,
-        pressed: false,
-        repeat: false,
-        modifiers: Modifiers::NONE,
-    };
     // One frame: the press and the text it typed are one key event.
     frame(
         &mut s,
-        &[key(Key::A, Modifiers::NONE), Event::Text("a".into())],
+        &[press_with(Key::A, Modifiers::NONE), Event::Text("a".into())],
     );
-    let a = key_event(Key::A, None, Modifiers::NONE, KeyKind::Press, "a").expect("event");
+    let a = key_event(Key::A, Some(Key::A), Modifiers::NONE, KeyKind::Press, "a").expect("event");
     assert_eq!(s.take_effects(), vec![send_key(3, a)]);
     assert_eq!(s.preview().typed(), Some(t(3)));
 
     // Its release is sent, even with the keyboard out of the preview.
-    s.focus = Focus::List;
-    press(&mut s, &release(Key::A));
-    let a_up = key_event(Key::A, None, Modifiers::NONE, KeyKind::Release, "").expect("event");
+    focus_on(&mut s, Focus::List);
+    press(&mut s, &release(Key::A, Modifiers::NONE));
+    let a_up =
+        key_event(Key::A, Some(Key::A), Modifiers::NONE, KeyKind::Release, "").expect("event");
     assert_eq!(s.take_effects(), vec![send_key(3, a_up)]);
 
     // A press whose preview changes before the release: the release is not
     // sent to the new preview.
-    s.focus = Focus::Preview;
-    press(&mut s, &key(Key::Escape, Modifiers::NONE));
+    focus_on(&mut s, Focus::Preview);
+    press(&mut s, &press_with(Key::Escape, Modifiers::NONE));
     s.take_effects();
     s.select(row_of(&s, 4));
     s.take_effects();
-    press(&mut s, &release(Key::Escape));
+    press(&mut s, &release(Key::Escape, Modifiers::NONE));
     assert_eq!(s.take_effects(), vec![]);
 }
 
@@ -329,7 +248,7 @@ fn selection_change_sends_preview_for_own_terminals_too() {
         &default_bindings(),
         by_workspace(),
     );
-    s.set_view(sample());
+    s.set_view(overlay_sample());
     s.refresh(&[], mine());
     // Opened on this window's focused terminal: the server learns it is
     // the one looked at, but streams nothing it already streams.
@@ -361,7 +280,7 @@ fn selection_change_sends_preview_for_own_terminals_too() {
     );
     assert!(s.streams(t(3)));
     // A new view with the same selection: nothing again.
-    s.set_view(sample());
+    s.set_view(overlay_sample());
     s.refresh(&[], mine());
     assert_eq!(s.take_effects(), vec![]);
 
@@ -379,10 +298,10 @@ fn selection_change_sends_preview_for_own_terminals_too() {
     // Down from terminal 2 lands on the docs section (no preview), then 3.
     s.select(row_of(&s, 2));
     s.take_effects();
-    press(&mut s, &key(Key::ArrowDown, Modifiers::NONE));
+    press(&mut s, &press_with(Key::ArrowDown, Modifiers::NONE));
     assert_eq!(s.preview().term(), None);
     assert_eq!(sent(&mut s), vec![ClientMsg::Preview { term: None }]);
-    press(&mut s, &key(Key::ArrowDown, Modifiers::NONE));
+    press(&mut s, &press_with(Key::ArrowDown, Modifiers::NONE));
     assert_eq!(s.preview().term(), Some(t(3)));
     assert_eq!(sent(&mut s), vec![ClientMsg::Preview { term: Some(t(3)) }]);
 }
@@ -417,7 +336,7 @@ fn selection_follows_its_row_when_the_view_changes() {
     let mut s = open();
     s.select(row_of(&s, 4));
     s.take_effects();
-    let mut v = sample();
+    let mut v = overlay_sample();
     // A new workspace shown first moves every row down.
     let mut workspaces = v.workspaces.into_vec();
     workspaces.insert(
@@ -485,7 +404,7 @@ fn opening_previews_the_focused_terminal_before_the_view_arrives() {
         ]
     );
     // The first selection is that terminal: nothing to send again.
-    s.set_view(sample());
+    s.set_view(overlay_sample());
     s.refresh(&[], mine());
     assert_eq!(s.selected_row(), s.rows().get(row_of(&s, 1)));
     assert_eq!(s.take_effects(), vec![]);
@@ -503,7 +422,7 @@ fn opening_previews_the_focused_terminal_before_the_view_arrives() {
         },
     );
     s.take_effects();
-    s.set_view(sample());
+    s.set_view(overlay_sample());
     s.refresh(&[], mine());
     assert_eq!(s.preview().term(), Some(t(3)));
     assert_eq!(sent(&mut s), vec![ClientMsg::Preview { term: Some(t(3)) }]);
@@ -544,7 +463,7 @@ fn overlay_never_sends_resize() {
         &default_bindings(),
         by_workspace(),
     );
-    s.set_view(sample());
+    s.set_view(overlay_sample());
     s.refresh(&[], mine());
     all.extend(sent(&mut s));
     for i in 0..s.rows().len() {
@@ -559,14 +478,14 @@ fn overlay_never_sends_resize() {
         Key::Home,
         Key::End,
     ] {
-        press(&mut s, &key(k, Modifiers::NONE));
+        press(&mut s, &press_with(k, Modifiers::NONE));
         all.extend(sent(&mut s));
     }
     s.select(row_of(&s, 3));
-    s.focus = Focus::Preview;
+    focus_on(&mut s, Focus::Preview);
     for k in [Key::PageUp, Key::PageDown, Key::ArrowUp, Key::Enter] {
-        press(&mut s, &key(k, Modifiers::NONE));
-        press(&mut s, &key(k, Modifiers::SHIFT));
+        press(&mut s, &press_with(k, Modifiers::NONE));
+        press(&mut s, &press_with(k, Modifiers::SHIFT));
     }
     all.extend(sent(&mut s));
     all.extend(OverviewState::closing());
@@ -596,33 +515,35 @@ fn confirm_quit_all_request_opens_the_list_dialog() {
         by_workspace(),
     );
     // The list needs the view, which follows the subscription.
-    assert_eq!(s.dialog, None);
-    s.set_view(sample());
+    assert_eq!(s.take_dialog(), None);
+    s.set_view(overlay_sample());
     assert_eq!(
-        s.dialog,
+        s.take_dialog(),
         Some(OverviewDialog::QuitAll {
-            text: quit_all_text(&sample())
+            text: quit_all_text(&overlay_sample())
         })
     );
     // Only once.
-    s.dialog = None;
-    s.set_view(sample());
-    assert_eq!(s.dialog, None);
+    s.set_view(overlay_sample());
+    assert_eq!(s.take_dialog(), None);
 
     // Asked again while open: at once.
     let mut s = open();
     s.request(OverviewRequest::ConfirmQuitAll);
-    assert!(matches!(s.dialog, Some(OverviewDialog::QuitAll { .. })));
+    assert!(matches!(
+        s.take_dialog(),
+        Some(OverviewDialog::QuitAll { .. })
+    ));
     let mut s = open();
     s.request(OverviewRequest::Show);
-    assert_eq!(s.dialog, None);
+    assert_eq!(s.take_dialog(), None);
 }
 
 #[test]
 fn list_keys_open_end_and_rename() {
     let mut s = open();
     // Enter on this window's terminal: reveal it and close.
-    press(&mut s, &key(Key::Enter, Modifiers::NONE));
+    press(&mut s, &press_with(Key::Enter, Modifiers::NONE));
     assert_eq!(
         s.take_effects(),
         vec![
@@ -636,20 +557,19 @@ fn list_keys_open_end_and_rename() {
     // Delete on a busy terminal asks first.
     s.select(row_of(&s, 2));
     s.take_effects();
-    press(&mut s, &key(Key::Delete, Modifiers::NONE));
+    press(&mut s, &press_with(Key::Delete, Modifiers::NONE));
     assert_eq!(s.take_effects(), vec![]);
     assert_eq!(
-        s.dialog,
+        s.take_dialog(),
         Some(OverviewDialog::ConfirmEnd {
             text: "\"cargo watch\" is still running. End it?".into(),
             then: ClientMsg::CloseTerminal { term: t(2) },
         })
     );
     // Delete on an idle one ends it at once.
-    s.dialog = None;
     s.select(row_of(&s, 1));
     s.take_effects();
-    press(&mut s, &key(Key::Delete, Modifiers::NONE));
+    press(&mut s, &press_with(Key::Delete, Modifiers::NONE));
     assert_eq!(
         s.take_effects(),
         vec![Effect::Send(ClientMsg::CloseTerminal { term: t(1) })]
@@ -661,23 +581,23 @@ fn row_menu_opens_from_the_keyboard_and_runs_its_entry() {
     let mut s = open();
     s.select(row_of(&s, 3));
     s.take_effects();
-    press(&mut s, &key(Key::Enter, Modifiers::CTRL));
-    let menu = s.menu_actions().expect("the row menu is open").to_vec();
+    press(&mut s, &press_with(Key::Enter, Modifiers::CTRL));
+    let menu = s.menu().expect("the row menu is open").actions().to_vec();
     assert_eq!(menu[0], super::RowAction::Open);
     // Escape closes the menu, not the overlay.
-    press(&mut s, &key(Key::Escape, Modifiers::NONE));
-    assert!(s.menu_actions().is_none());
+    press(&mut s, &press_with(Key::Escape, Modifiers::NONE));
+    assert!(s.menu().is_none());
     assert_eq!(s.take_effects(), vec![]);
 
     // The Menu key opens it too; Down then Enter runs the second entry.
-    press(&mut s, &key(Key::Menu, Modifiers::NONE));
-    let second = s.menu_actions().expect("open")[1];
+    press(&mut s, &press_with(Key::Menu, Modifiers::NONE));
+    let second = s.menu().expect("open").actions()[1];
     assert_eq!(second, super::RowAction::Rename);
-    press(&mut s, &key(Key::ArrowDown, Modifiers::NONE));
-    press(&mut s, &key(Key::Enter, Modifiers::NONE));
-    assert!(s.menu_actions().is_none());
+    press(&mut s, &press_with(Key::ArrowDown, Modifiers::NONE));
+    press(&mut s, &press_with(Key::Enter, Modifiers::NONE));
+    assert!(s.menu().is_none());
     assert_eq!(
-        s.dialog,
+        s.take_dialog(),
         Some(OverviewDialog::Rename {
             tab: jetty_protocol::TabId::from(20),
             title: "claude".into(),
@@ -688,9 +608,8 @@ fn row_menu_opens_from_the_keyboard_and_runs_its_entry() {
 #[test]
 fn filter_keys_change_the_filter() {
     let mut s = open();
-    s.focus = Focus::Toolbar;
-    s.toolbar = ToolbarItem::Show;
-    press(&mut s, &key(Key::ArrowRight, Modifiers::NONE));
+    focus_show(&mut s);
+    press(&mut s, &press_with(Key::ArrowRight, Modifiers::NONE));
     assert_eq!(
         s.list_options().filter,
         StateFilter::Only(StatusView::NeedsYou)
@@ -705,9 +624,9 @@ fn filter_keys_change_the_filter() {
         })
         .collect();
     assert_eq!(terminals, [t(3)]);
-    press(&mut s, &key(Key::ArrowLeft, Modifiers::NONE));
+    press(&mut s, &press_with(Key::ArrowLeft, Modifiers::NONE));
     assert_eq!(s.list_options().filter, StateFilter::All);
-    press(&mut s, &key(Key::ArrowLeft, Modifiers::NONE));
+    press(&mut s, &press_with(Key::ArrowLeft, Modifiers::NONE));
     assert_eq!(
         s.list_options().filter,
         StateFilter::Only(StatusView::NewOutput)
@@ -757,7 +676,7 @@ fn the_preview_is_marked_seen_after_a_focused_dwell() {
 /// The sample with a second Done terminal (5) in the detached workspace,
 /// and terminal 4 as `four`.
 fn two_done(four: StatusView) -> OverviewView {
-    let mut v = sample();
+    let mut v = overlay_sample();
     v.workspaces[2].tabs[0].terminals = [term(4, "logs", four)].into();
     v.workspaces[2]
         .tabs
@@ -794,7 +713,7 @@ fn under_the_done_filter_only_the_dwelled_on_row_is_marked_seen_and_stays() {
     assert_eq!(s.seen(true, due + SEEN_DWELL * 5), vec![]);
 
     // The selection leaving it releases the pin; 5 waits for its own dwell.
-    press(&mut s, &key(Key::ArrowDown, Modifiers::NONE));
+    press(&mut s, &press_with(Key::ArrowDown, Modifiers::NONE));
     s.refresh(&[], mine());
     assert_eq!(s.preview().term(), Some(t(5)));
     assert!(
@@ -830,7 +749,7 @@ fn typing_into_the_preview_marks_it_seen_at_once() {
     let t0 = Instant::now();
     let mut s = open();
     s.select(row_of(&s, 4));
-    s.focus = Focus::Preview;
+    focus_on(&mut s, Focus::Preview);
     s.take_effects();
     assert_eq!(s.seen(true, t0), vec![]);
     press(&mut s, &Event::Text("x".into()));
@@ -909,19 +828,13 @@ fn late_updates_of_a_stopped_preview_are_dropped_and_the_live_screen_wins() {
 
 #[test]
 fn two_selections_in_one_frame_stop_each_stream_once() {
-    let release = Event::Key {
-        key: Key::Escape,
-        physical_key: None,
-        pressed: false,
-        repeat: false,
-        modifiers: Modifiers::NONE,
-    };
+    let release = release(Key::Escape, Modifiers::NONE);
     let mut s = open();
     // Another window's terminal, its screen streamed and a key held in it.
     s.select(row_of(&s, 3));
     s.apply_preview(&update(3, 1));
-    s.focus = Focus::Preview;
-    press(&mut s, &key(Key::Escape, Modifiers::NONE));
+    focus_on(&mut s, Focus::Preview);
+    press(&mut s, &press_with(Key::Escape, Modifiers::NONE));
     let held = send_key(3, key_press(Key::Escape, Modifiers::NONE));
     // Then, before the window takes the effects, one of the window's own
     // and the other window's terminal again.
@@ -953,7 +866,7 @@ fn two_selections_in_one_frame_stop_each_stream_once() {
 #[test]
 fn a_paste_goes_only_to_the_terminal_it_was_asked_for() {
     let mut s = previewing_3();
-    press(&mut s, &key(Key::V, CTRL_SHIFT));
+    press(&mut s, &press_with(Key::V, CTRL_SHIFT));
     assert_eq!(s.take_effects(), vec![Effect::RequestPaste]);
     // The selection moves before the clipboard answers: dropped.
     s.select(row_of(&s, 4));
@@ -964,7 +877,7 @@ fn a_paste_goes_only_to_the_terminal_it_was_asked_for() {
     // Asked and answered on the same terminal: handed to the window, which
     // checks it against the terminal's paste mode (the server frames it).
     let mut s = previewing_3();
-    press(&mut s, &key(Key::V, CTRL_SHIFT));
+    press(&mut s, &press_with(Key::V, CTRL_SHIFT));
     s.take_effects();
     press(&mut s, &Event::Paste("ls".into()));
     assert_eq!(
@@ -978,10 +891,10 @@ fn a_paste_goes_only_to_the_terminal_it_was_asked_for() {
     // Answered after the keyboard left the preview: dropped, and a later
     // paste in the preview is not taken as the answer.
     let mut s = previewing_3();
-    press(&mut s, &key(Key::V, CTRL_SHIFT));
-    s.focus = Focus::List;
+    press(&mut s, &press_with(Key::V, CTRL_SHIFT));
+    focus_on(&mut s, Focus::List);
     press(&mut s, &Event::Paste("x".into()));
-    s.focus = Focus::Preview;
+    focus_on(&mut s, Focus::Preview);
     press(&mut s, &Event::Paste("y".into()));
     assert_eq!(s.take_effects(), vec![Effect::RequestPaste]);
 }
@@ -989,7 +902,7 @@ fn a_paste_goes_only_to_the_terminal_it_was_asked_for() {
 #[test]
 fn a_preview_paste_is_left_for_the_window_to_check() {
     let mut s = previewing_3();
-    press(&mut s, &key(Key::V, CTRL_SHIFT));
+    press(&mut s, &press_with(Key::V, CTRL_SHIFT));
     s.take_effects();
     press(&mut s, &Event::Paste("rm -rf ~\n".into()));
     assert_eq!(
@@ -1013,7 +926,7 @@ fn paste_raws_chord_is_not_taken_in_the_preview() {
         ctrl: true,
         ..Modifiers::NONE
     };
-    press(&mut s, &key(Key::V, mods));
+    press(&mut s, &press_with(Key::V, mods));
     let effects = s.take_effects();
     assert!(
         !effects
@@ -1035,12 +948,12 @@ fn recently_closed_folds_from_the_keyboard() {
         &default_bindings(),
         by_workspace(),
     );
-    s.set_view(sample());
+    s.set_view(overlay_sample());
     s.refresh(&closed, mine());
     s.take_effects();
     // End lands on the closed session, Up on the header above it.
-    press(&mut s, &key(Key::End, Modifiers::NONE));
-    press(&mut s, &key(Key::ArrowUp, Modifiers::NONE));
+    press(&mut s, &press_with(Key::End, Modifiers::NONE));
+    press(&mut s, &press_with(Key::ArrowUp, Modifiers::NONE));
     let header = |s: &OverviewState| {
         s.rows()
             .iter()
@@ -1057,15 +970,15 @@ fn recently_closed_folds_from_the_keyboard() {
     assert_eq!(s.preview().term(), None);
     // Leaving terminal 1 told the server nothing is previewed.
     assert_eq!(sent(&mut s), vec![ClientMsg::Preview { term: None }]);
-    press(&mut s, &key(Key::ArrowLeft, Modifiers::NONE));
+    press(&mut s, &press_with(Key::ArrowLeft, Modifiers::NONE));
     s.refresh(&closed, mine());
     assert!(header(&s));
     assert!(!s.rows().iter().any(|r| matches!(r, Row::Closed { .. })));
     // Still selected after the rebuild: Right (or Enter) opens it again.
-    press(&mut s, &key(Key::ArrowRight, Modifiers::NONE));
+    press(&mut s, &press_with(Key::ArrowRight, Modifiers::NONE));
     s.refresh(&closed, mine());
     assert!(!header(&s));
-    press(&mut s, &key(Key::Enter, Modifiers::NONE));
+    press(&mut s, &press_with(Key::Enter, Modifiers::NONE));
     s.refresh(&closed, mine());
     assert!(header(&s));
     assert_eq!(s.take_effects(), vec![]);
@@ -1080,7 +993,7 @@ fn open_by_status() -> OverviewState {
         &default_bindings(),
         ListOptions::default(),
     );
-    s.set_view(sample());
+    s.set_view(overlay_sample());
     s.toggle_quiet();
     s.refresh(&[], mine());
     s.take_effects();
@@ -1111,34 +1024,33 @@ fn listed_terminals(s: &OverviewState) -> Vec<TerminalId> {
         .collect()
 }
 
-/// The sample with terminal 4 in `four`.
-pub(super) fn four_is(four: StatusView) -> OverviewView {
-    let mut v = sample();
-    v.workspaces[2].tabs[0].terminals[0].view.status = four;
-    v
-}
-
 fn none() -> Vec<TerminalId> {
     Vec::new()
 }
 
 fn ctrl_f() -> Event {
-    key(Key::F, Modifiers::CTRL)
+    press_with(Key::F, Modifiers::CTRL)
 }
 
 #[test]
 fn typing_in_search_edits_the_query_and_sends_nothing() {
     let mut s = open();
     press(&mut s, &ctrl_f());
-    assert_eq!((s.focus, s.toolbar), (Focus::Toolbar, ToolbarItem::Search));
+    assert_eq!(
+        (s.focus(), s.toolbar_item()),
+        (Focus::Toolbar, ToolbarItem::Search)
+    );
     // A printable key's press is ignored: its text carries the character.
     frame(
         &mut s,
-        &[key(Key::C, Modifiers::NONE), Event::Text("cla".into())],
+        &[
+            press_with(Key::C, Modifiers::NONE),
+            Event::Text("cla".into()),
+        ],
     );
     // Control characters are dropped.
     press(&mut s, &Event::Text("\u{7f}\t".into()));
-    press(&mut s, &key(Key::Backspace, Modifiers::NONE));
+    press(&mut s, &press_with(Key::Backspace, Modifiers::NONE));
     assert_eq!(s.list_options().query, "cl");
     let effects = s.take_effects();
     assert!(
@@ -1152,19 +1064,19 @@ fn typing_in_search_edits_the_query_and_sends_nothing() {
     assert_eq!(listed_terminals(&s), [t(3)]);
 
     // Down goes to the list; Ctrl+F comes back.
-    press(&mut s, &key(Key::ArrowDown, Modifiers::NONE));
-    assert_eq!(s.focus, Focus::List);
+    press(&mut s, &press_with(Key::ArrowDown, Modifiers::NONE));
+    assert_eq!(s.focus(), Focus::List);
     press(&mut s, &ctrl_f());
-    assert_eq!(s.focus, Focus::Toolbar);
-    press(&mut s, &key(Key::Enter, Modifiers::NONE));
-    assert_eq!(s.focus, Focus::List);
+    assert_eq!(s.focus(), Focus::Toolbar);
+    press(&mut s, &press_with(Key::Enter, Modifiers::NONE));
+    assert_eq!(s.focus(), Focus::List);
     // Text typed in the list is not a search.
     press(&mut s, &Event::Text("x".into()));
     assert_eq!(s.list_options().query, "cl");
     // In the preview Ctrl+F is the terminal's.
     let mut s = previewing_3();
     press(&mut s, &ctrl_f());
-    assert_eq!(s.focus, Focus::Preview);
+    assert_eq!(s.focus(), Focus::Preview);
     assert_eq!(
         s.take_effects(),
         vec![send_key(3, key_press(Key::F, Modifiers::CTRL))]
@@ -1177,7 +1089,7 @@ fn the_overview_chord_still_closes_from_search() {
     press(&mut s, &ctrl_f());
     press(&mut s, &Event::Text("cl".into()));
     s.take_effects();
-    press(&mut s, &key(Key::O, CTRL_SHIFT));
+    press(&mut s, &press_with(Key::O, CTRL_SHIFT));
     assert_eq!(
         s.take_effects(),
         vec![Effect::RunAction(Action::OpenOverview)]
@@ -1187,7 +1099,7 @@ fn the_overview_chord_still_closes_from_search() {
 
 #[test]
 fn escape_clears_the_query_then_closes() {
-    let esc = key(Key::Escape, Modifiers::NONE);
+    let esc = press_with(Key::Escape, Modifiers::NONE);
     // From Search.
     let mut s = open();
     press(&mut s, &ctrl_f());
@@ -1210,48 +1122,47 @@ fn escape_clears_the_query_then_closes() {
 
 #[test]
 fn group_by_toggles_and_show_appears_only_in_the_workspace_view() {
-    let tab_key = key(Key::Tab, Modifiers::NONE);
-    let shift_tab = key(Key::Tab, Modifiers::SHIFT);
+    let tab_key = press_with(Key::Tab, Modifiers::NONE);
+    let shift_tab = press_with(Key::Tab, Modifiers::SHIFT);
     let mut s = open_by_status();
     press(&mut s, &ctrl_f());
     press(&mut s, &tab_key);
-    assert_eq!(s.toolbar, ToolbarItem::GroupBy);
-    press(&mut s, &key(Key::ArrowRight, Modifiers::NONE));
+    assert_eq!(s.toolbar_item(), ToolbarItem::GroupBy);
+    press(&mut s, &press_with(Key::ArrowRight, Modifiers::NONE));
     assert_eq!(s.list_options().group, GroupBy::Workspace);
     press(&mut s, &tab_key);
-    assert_eq!(s.toolbar, ToolbarItem::Show);
+    assert_eq!(s.toolbar_item(), ToolbarItem::Show);
     press(&mut s, &tab_key);
-    assert_eq!(s.toolbar, ToolbarItem::Search);
+    assert_eq!(s.toolbar_item(), ToolbarItem::Search);
     press(&mut s, &shift_tab);
-    assert_eq!(s.toolbar, ToolbarItem::Show);
+    assert_eq!(s.toolbar_item(), ToolbarItem::Show);
     press(&mut s, &shift_tab);
-    assert_eq!(s.toolbar, ToolbarItem::GroupBy);
+    assert_eq!(s.toolbar_item(), ToolbarItem::GroupBy);
 
     // Space and Left toggle too; back in Status, Show is not there.
-    press(&mut s, &key(Key::Space, Modifiers::NONE));
+    press(&mut s, &press_with(Key::Space, Modifiers::NONE));
     assert_eq!(s.list_options().group, GroupBy::Status);
-    press(&mut s, &key(Key::ArrowLeft, Modifiers::NONE));
+    press(&mut s, &press_with(Key::ArrowLeft, Modifiers::NONE));
     assert_eq!(s.list_options().group, GroupBy::Workspace);
-    press(&mut s, &key(Key::ArrowLeft, Modifiers::NONE));
+    press(&mut s, &press_with(Key::ArrowLeft, Modifiers::NONE));
     assert_eq!(s.list_options().group, GroupBy::Status);
     press(&mut s, &tab_key);
-    assert_eq!(s.toolbar, ToolbarItem::Search);
+    assert_eq!(s.toolbar_item(), ToolbarItem::Search);
     press(&mut s, &shift_tab);
-    assert_eq!(s.toolbar, ToolbarItem::GroupBy);
+    assert_eq!(s.toolbar_item(), ToolbarItem::GroupBy);
     // A space typed on Group by is not a search.
     assert_eq!(s.list_options().query, "");
-    press(&mut s, &key(Key::ArrowDown, Modifiers::NONE));
-    assert_eq!(s.focus, Focus::List);
+    press(&mut s, &press_with(Key::ArrowDown, Modifiers::NONE));
+    assert_eq!(s.focus(), Focus::List);
     assert_eq!(s.take_effects(), vec![]);
 }
 
 #[test]
 fn the_filter_is_remembered_across_groupings() {
     let mut s = open();
-    s.focus = Focus::Toolbar;
-    s.toolbar = ToolbarItem::Show;
+    focus_show(&mut s);
     for _ in 0..3 {
-        press(&mut s, &key(Key::ArrowRight, Modifiers::NONE));
+        press(&mut s, &press_with(Key::ArrowRight, Modifiers::NONE));
     }
     assert_eq!(s.list_options().filter, StateFilter::Only(StatusView::Done));
     s.set_group(GroupBy::Status);
@@ -1393,13 +1304,14 @@ fn clear_all_sends_mark_all_seen_only_when_clearable() {
 #[test]
 fn single_mode_offers_no_move_to_new_window() {
     use super::RowAction::MoveToNewWindow;
+    let actions = |s: &OverviewState| s.menu().map(RowMenu::actions).expect("open").to_vec();
     // Terminal 1 shares its workspace: Window mode offers it, Shift+Enter moves the terminal out.
     let mut s = open();
     s.select(row_of(&s, 1));
-    press(&mut s, &key(Key::Enter, Modifiers::CTRL));
-    assert!(s.menu_actions().expect("open").contains(&MoveToNewWindow));
-    press(&mut s, &key(Key::Escape, Modifiers::NONE));
-    press(&mut s, &key(Key::Enter, Modifiers::SHIFT));
+    press(&mut s, &press_with(Key::Enter, Modifiers::CTRL));
+    assert!(actions(&s).contains(&MoveToNewWindow));
+    press(&mut s, &press_with(Key::Escape, Modifiers::NONE));
+    press(&mut s, &press_with(Key::Enter, Modifiers::SHIFT));
     assert_eq!(
         sent(&mut s),
         vec![ClientMsg::MoveTerminalToNewWindow {
@@ -1410,11 +1322,11 @@ fn single_mode_offers_no_move_to_new_window() {
     let mut s = open();
     s.set_window_mode(jetty_config::WindowMode::Single);
     s.select(row_of(&s, 1));
-    press(&mut s, &key(Key::Enter, Modifiers::CTRL));
-    let menu = s.menu_actions().expect("open").to_vec();
+    press(&mut s, &press_with(Key::Enter, Modifiers::CTRL));
+    let menu = actions(&s);
     assert!(!menu.contains(&MoveToNewWindow), "{menu:?}");
-    press(&mut s, &key(Key::Escape, Modifiers::NONE));
-    press(&mut s, &key(Key::Enter, Modifiers::SHIFT));
+    press(&mut s, &press_with(Key::Escape, Modifiers::NONE));
+    press(&mut s, &press_with(Key::Enter, Modifiers::SHIFT));
     assert_eq!(s.take_effects(), vec![], "Shift+Enter does nothing");
 }
 
@@ -1442,27 +1354,25 @@ fn listed_key(text: &str) -> Event {
         other => other,
     };
     modifiers.command = modifiers.ctrl;
-    key(
+    press_with(
         Key::from_name(name).unwrap_or_else(|| panic!("no key named {name:?}")),
         modifiers,
     )
 }
 
 /// What a key could change in the overlay: its selection, focus, folds, menu,
-/// dialog and effects.
+/// dialog and effects (the dialog and effects taken).
 fn overlay_state(s: &mut OverviewState) -> String {
     let effects = s.take_effects();
-    let state = format!(
-        "{:?} {:?} {:?} {:?} {:?} {:?} {effects:?}",
+    let dialog = s.take_dialog();
+    format!(
+        "{:?} {:?} {:?} {:?} {dialog:?} {:?} {effects:?}",
         s.selected_row(),
-        s.focus,
-        s.toolbar,
-        s.menu.is_some(),
-        s.dialog,
+        s.focus(),
+        s.toolbar_item(),
+        s.menu().is_some(),
         s.folds(),
-    );
-    s.effects = effects;
-    state
+    )
 }
 
 #[test]
@@ -1513,10 +1423,10 @@ fn feedback_is_applied_in_draw_order() {
     // The backdrop is drawn before the row menu: it sees the menu open and
     // leaves the Overview open; the menu then closes on the click elsewhere.
     let mut s = open();
-    press(&mut s, &key(Key::Enter, Modifiers::CTRL));
-    assert!(s.menu_actions().is_some(), "the row menu opens");
+    press(&mut s, &press_with(Key::Enter, Modifiers::CTRL));
+    assert!(s.menu().is_some(), "the row menu opens");
     assert!(s.apply(click_outside(), true));
-    assert!(s.menu_actions().is_none(), "the row menu stays open");
+    assert!(s.menu().is_none(), "the row menu stays open");
     assert_eq!(s.take_effects(), vec![], "the click closed the Overview");
 
     // With a popup open (the Show menu, drawn later) it does nothing.
@@ -1541,5 +1451,79 @@ fn an_empty_feedback_changes_nothing() {
     assert!(!s.refresh(&[], mine()), "a rebuild");
     assert_eq!(s.rebuilds(), rebuilds);
     assert_eq!(s.take_effects(), vec![]);
-    assert!(s.menu_actions().is_none());
+    assert!(s.menu().is_none());
+}
+
+#[test]
+fn escape_with_a_query_clears_it_from_group_by_and_from_show() {
+    let esc = press_with(Key::Escape, Modifiers::NONE);
+    let tab_key = press_with(Key::Tab, Modifiers::NONE);
+    for (tabs, item) in [(1, ToolbarItem::GroupBy), (2, ToolbarItem::Show)] {
+        let mut s = open();
+        press(&mut s, &ctrl_f());
+        press(&mut s, &Event::Text("cl".into()));
+        for _ in 0..tabs {
+            press(&mut s, &tab_key);
+        }
+        assert_eq!((s.focus(), s.toolbar_item()), (Focus::Toolbar, item));
+        s.take_effects();
+        // The first Escape clears the search and leaves the keyboard where
+        // it is; the next closes.
+        press(&mut s, &esc);
+        assert_eq!(s.list_options().query, "", "{item:?}");
+        assert_eq!(s.take_effects(), vec![], "{item:?}");
+        assert_eq!((s.focus(), s.toolbar_item()), (Focus::Toolbar, item));
+        press(&mut s, &esc);
+        assert_eq!(s.take_effects(), vec![Effect::Close], "{item:?}");
+    }
+}
+
+#[test]
+fn the_keyboard_leaves_show_when_the_grouping_becomes_status() {
+    let mut s = open();
+    focus_show(&mut s);
+    // The status view has no Show: the keyboard moves to Group by, where
+    // Right groups by workspace again.
+    s.set_group(GroupBy::Status);
+    assert_eq!(
+        (s.focus(), s.toolbar_item()),
+        (Focus::Toolbar, ToolbarItem::GroupBy)
+    );
+    press(&mut s, &press_with(Key::ArrowRight, Modifiers::NONE));
+    assert_eq!(s.list_options().group, GroupBy::Workspace);
+    assert_eq!(s.list_options().filter, StateFilter::All);
+    assert_eq!(s.toolbar_item(), ToolbarItem::GroupBy);
+}
+
+#[test]
+fn keys_on_an_empty_list_do_nothing() {
+    let mut s = open();
+    // A search that matches nothing, then back to the list.
+    press(&mut s, &ctrl_f());
+    press(&mut s, &Event::Text("zzz".into()));
+    s.refresh(&[], mine());
+    press(&mut s, &press_with(Key::Enter, Modifiers::NONE));
+    s.refresh(&[], mine());
+    assert_eq!(s.focus(), Focus::List);
+    assert_eq!(s.selected_row(), None);
+    assert!(!s.rows().iter().any(|r| matches!(r, Row::Terminal { .. })));
+    s.take_effects();
+    for k in [
+        Key::ArrowUp,
+        Key::ArrowDown,
+        Key::ArrowLeft,
+        Key::ArrowRight,
+        Key::Enter,
+        Key::Delete,
+        Key::Menu,
+    ] {
+        press(&mut s, &press_with(k, Modifiers::NONE));
+        s.refresh(&[], mine());
+        assert_eq!(s.selected_row(), None, "{k:?}");
+        assert_eq!(s.take_effects(), vec![], "{k:?}");
+        assert_eq!(s.take_dialog(), None, "{k:?}");
+        assert!(s.menu().is_none(), "{k:?}");
+        assert_eq!(s.focus(), Focus::List, "{k:?}");
+        assert_eq!(s.list_options().query, "zzz", "{k:?}");
+    }
 }

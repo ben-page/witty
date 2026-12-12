@@ -388,7 +388,7 @@ fn in_the_overview_preview(app: &mut ClientApp) {
         .position(|r| matches!(r, Row::Terminal { id, .. } if *id == term(1)))
         .expect("terminal 1's row");
     ov.select(row);
-    ov.focus = Focus::Preview;
+    super::preview_hold_tests::set_focus(app, Focus::Preview);
     app.take_sent();
 }
 

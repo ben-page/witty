@@ -8,7 +8,10 @@
 //! Enter return to the list. Outside the preview Escape clears a search,
 //! else closes. In the preview every key is typed into the previewed
 //! terminal except the configured chords of the Overview and Paste.
-//! No F-keys.
+//! No F-keys. The open row menu takes the keys first (`menu_state`).
+//!
+//! Logic only, tested without a window: these are `OverviewState`'s
+//! methods, which reach its parts through `overlay`'s.
 
 use egui::{Event, Key, Modifiers};
 use jetty_config::Action;
@@ -37,8 +40,7 @@ impl OverviewState {
         }
         // The key router's order: a release owed to the preview, whatever
         // the focus is now.
-        self.preview
-            .owed_release(ev, tagger, &mut self.paste_for, &mut self.effects);
+        self.owed_release(ev, tagger);
         if let Event::Key {
             key: Key::Tab,
             pressed: true,
@@ -48,27 +50,22 @@ impl OverviewState {
             && modifiers.ctrl
             && !modifiers.alt
         {
-            self.focus = if modifiers.shift {
-                self.focus.prev()
+            let focus = self.focus();
+            self.set_focus(if modifiers.shift {
+                focus.prev()
             } else {
-                self.focus.next()
-            };
-            self.menu = None;
+                focus.next()
+            });
+            self.close_menu();
             return;
         }
-        if self.focus == Focus::Preview {
-            self.preview.route(
-                unit,
-                tagger,
-                &self.exempt,
-                &mut self.paste_for,
-                &mut self.effects,
-            );
+        if self.focus() == Focus::Preview {
+            self.type_into_preview(unit, tagger);
             return;
         }
         if matches!(ev, Event::Paste(_)) {
             // Asked for in the preview, arrived after the keyboard left it.
-            self.paste_for = None;
+            self.drop_paste();
             return;
         }
         if let Event::Text(text) = ev {
@@ -85,18 +82,17 @@ impl OverviewState {
         else {
             return;
         };
-        let closes = match_action(&self.exempt, *key, *physical_key, *modifiers)
+        let closes = match_action(self.exempt(), *key, *physical_key, *modifiers)
             == Some(Action::OpenOverview);
         if closes {
-            self.effects.push(Effect::RunAction(Action::OpenOverview));
-        } else if self.menu.is_some() {
+            self.push_effect(Effect::RunAction(Action::OpenOverview));
+        } else if self.menu().is_some() {
             self.menu_key(*key, has_workspace);
         } else if *key == Key::F && modifiers.ctrl && !modifiers.alt && !modifiers.shift {
-            self.focus = Focus::Toolbar;
-            self.toolbar = ToolbarItem::Search;
+            self.focus_toolbar(ToolbarItem::Search);
         } else if *key == Key::Escape {
             self.escape();
-        } else if self.focus == Focus::Toolbar {
+        } else if self.focus() == Focus::Toolbar {
             self.toolbar_key(*key, *modifiers);
         } else {
             self.list_key(*key, *modifiers, has_workspace);
@@ -112,7 +108,7 @@ impl OverviewState {
     /// are in the search box.
     fn type_text(&mut self, text: &str) {
         if self.searching() {
-            let mut query = self.list.options().query.clone();
+            let mut query = self.list().options().query.clone();
             query.extend(text.chars().filter(|c| !c.is_control()));
             self.set_query(query);
         }
@@ -120,13 +116,15 @@ impl OverviewState {
 
     /// Whether typing edits the search: the keys are in the search box.
     fn searching(&self) -> bool {
-        self.focus == Focus::Toolbar && self.toolbar == ToolbarItem::Search && self.menu.is_none()
+        self.focus() == Focus::Toolbar
+            && self.toolbar_item() == ToolbarItem::Search
+            && self.menu().is_none()
     }
 
     /// Escape outside the preview: clears a search, else closes.
     fn escape(&mut self) {
-        if self.list.options().query.is_empty() {
-            self.effects.push(Effect::Close);
+        if self.list().options().query.is_empty() {
+            self.push_effect(Effect::Close);
         } else {
             self.set_query(String::new());
         }
@@ -135,24 +133,24 @@ impl OverviewState {
     /// A key on the toolbar's item. Printable keys do nothing here: their
     /// text (an `Event::Text`) is what the search box takes.
     fn toolbar_key(&mut self, key: Key, mods: Modifiers) {
-        let group = self.list.options().group;
+        let group = self.list().options().group;
         // Show is not there in the status view (picked with the mouse
         // before the grouping changed): the keys act on Group by.
-        let item = match self.toolbar {
+        let item = match self.toolbar_item() {
             ToolbarItem::Show if group == GroupBy::Status => ToolbarItem::GroupBy,
             item => item,
         };
         match (item, key) {
             (_, Key::Tab) => {
-                self.toolbar = if mods.shift {
+                self.focus_toolbar(if mods.shift {
                     item.prev(group)
                 } else {
                     item.next(group)
-                };
+                });
             }
-            (_, Key::ArrowDown | Key::Enter) => self.focus = Focus::List,
+            (_, Key::ArrowDown | Key::Enter) => self.set_focus(Focus::List),
             (ToolbarItem::Search, Key::Backspace) => {
-                let mut query = self.list.options().query.clone();
+                let mut query = self.list().options().query.clone();
                 query.pop();
                 self.set_query(query);
             }
@@ -167,27 +165,20 @@ impl OverviewState {
         }
     }
 
-    /// Ends the frame for the preview: the releases of its Keypad `*`
-    /// presses.
-    pub(crate) fn finish_keys(&mut self, tagger: &mut KeyTagger) {
-        self.preview
-            .finish_frame(tagger, &mut self.paste_for, &mut self.effects);
-    }
-
     fn list_key(&mut self, key: Key, mods: Modifiers, has_workspace: bool) {
-        let page = isize::try_from(self.list.page().max(1)).unwrap_or(isize::MAX);
+        let page = isize::try_from(self.list().page().max(1)).unwrap_or(isize::MAX);
         match key {
             Key::ArrowUp => self.move_selection(-1),
             Key::ArrowDown => self.move_selection(1),
             Key::PageUp => self.move_selection(-page),
             Key::PageDown => self.move_selection(page),
             Key::Home => {
-                if let Some(i) = select_next(self.list.rows(), None, 1) {
+                if let Some(i) = select_next(self.list().rows(), None, 1) {
                     self.select(i);
                 }
             }
             Key::End => {
-                if let Some(i) = select_next(self.list.rows(), None, -1) {
+                if let Some(i) = select_next(self.list().rows(), None, -1) {
                     self.select(i);
                 }
             }
@@ -259,7 +250,7 @@ impl OverviewState {
     fn filter_key(&mut self, key: Key) {
         let at = SHOW_FILTERS
             .iter()
-            .position(|f| *f == self.list.options().filter)
+            .position(|f| *f == self.list().options().filter)
             .unwrap_or(0);
         let n = SHOW_FILTERS.len();
         let to = match key {
@@ -270,19 +261,5 @@ impl OverviewState {
             _ => return,
         };
         self.set_filter(SHOW_FILTERS[to]);
-    }
-
-    fn menu_key(&mut self, key: Key, has_workspace: bool) {
-        let Some(m) = &mut self.menu else { return };
-        match key {
-            Key::ArrowUp => m.highlight = m.highlight.saturating_sub(1),
-            Key::ArrowDown => m.highlight = (m.highlight + 1).min(m.actions.len() - 1),
-            Key::Enter => {
-                let i = m.highlight;
-                self.run_menu_entry(i, has_workspace);
-            }
-            Key::Escape | Key::Menu => self.menu = None,
-            _ => {}
-        }
     }
 }

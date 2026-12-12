@@ -767,17 +767,18 @@ fn split_at(ratio: f32) -> jetty_protocol::WorkspaceView {
 
 #[test]
 fn a_frame_runs_the_windows_order() {
-    use super::preview_hold_tests::{held, pane_size, resize, set_focus, size_msgs};
+    use super::preview_hold_tests::{held, pane_size, resize, size_msgs};
     use crate::overview::Focus;
-    use crate::test_events::{preedit, primary};
+    use crate::test_events::{preedit, press_with, primary};
 
     // The preview's hold before the pane pass: the hold ends in the frame
-    // the panes change size, and the released terminal gets its new pane
-    // size in that frame, with its neighbour's.
+    // the panes change size (Ctrl+Tab moves the keys from the preview to
+    // the list), and the released terminal gets its new pane size in that
+    // frame, with its neighbour's.
     let mut app = held();
-    set_focus(&mut app, Focus::List);
     app.show(split_at(0.7));
-    app.frame(FrameIn::idle().after(0.1));
+    app.frame(FrameIn::new(vec![press_with(egui::Key::Tab, egui::Modifiers::CTRL)]).after(0.1));
+    assert_eq!(app.overview.as_ref().expect("open").focus(), Focus::List);
     assert_eq!(app.preview_hold, None);
     assert_eq!(
         size_msgs(app.take_sent()),
