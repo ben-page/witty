@@ -215,12 +215,23 @@ mod tests {
         let bin = dir.path().join("alacritty");
         std::fs::write(&bin, b"").unwrap();
         assert!(check(&bin).is_ok());
-        // A path with a folder part is never searched on PATH: a relative
-        // `dir/name` that exists only under a PATH entry is not found.
-        let nested = Path::new("no-such-dir/latency-probe-no-such-terminal");
-        assert!(matches!(
-            check(nested),
-            Err(TargetError::AlacrittyNotFound { .. })
-        ));
+        // A path with a folder part is never joined onto a PATH entry.
+        // `check` reads the real PATH, so this goes through `resolve_program`
+        // with an injected one: `sub/name` exists under `D`, which is on the
+        // path, but is not a file relative to the working directory.
+        let sub = dir.path().join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::write(sub.join("name"), b"").unwrap();
+        let path_var = std::env::join_paths([dir.path()]).unwrap();
+        assert_eq!(
+            resolve_program(Path::new("sub/name"), Some(&path_var)),
+            None
+        );
+        // Positive control: the bare name is found on a PATH holding `sub`.
+        let sub_var = std::env::join_paths([&sub]).unwrap();
+        assert_eq!(
+            resolve_program(Path::new("name"), Some(&sub_var)),
+            Some(sub.join("name"))
+        );
     }
 }
