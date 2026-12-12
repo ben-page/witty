@@ -381,7 +381,7 @@ fn enter_does_nothing_in_confirm_consent_or_rerun() {
         // Quit not started: `quit_all` sets `quitting` when connected and
         // otherwise (the test app's link has failed) closes the window
         // with `ViewportCommand::Close`.
-        assert!(!app.quitting, "{name}");
+        assert!(!app.life.quitting(), "{name}");
         let commands = &out.viewport_output[&egui::ViewportId::ROOT].commands;
         assert!(
             !commands.contains(&egui::ViewportCommand::Close),
@@ -429,7 +429,7 @@ fn the_first_tab_lands_on_the_safe_button_not_the_leftmost() {
                 app.show_dialog(super::super::test_support::AREA, 1, vec![press(then)]);
                 assert_eq!(app.take_sent(), picked, "{name} {then:?}");
                 assert!(!app.dialog.is_open(), "{name} {then:?}: closed");
-                assert!(!app.quitting, "{name}");
+                assert!(!app.life.quitting(), "{name}");
             }
         }
     }
@@ -475,7 +475,7 @@ fn a_dialog_takes_the_keyboard_from_the_terminal_area() {
     let out = frame(&mut app, 6.0, vec![press(Key::Enter)]);
     assert!(!app.dialog.is_open(), "Cancel closed it");
     // Quit not started (the test app's failed link would close the window).
-    assert!(!app.quitting);
+    assert!(!app.life.quitting());
     let commands = &out.viewport_output[&egui::ViewportId::ROOT].commands;
     assert!(
         !commands.contains(&egui::ViewportCommand::Close),

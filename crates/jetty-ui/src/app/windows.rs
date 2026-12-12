@@ -347,7 +347,7 @@ impl ClientApp {
     /// a tab moved to a new window is not left in a detached workspace
     /// (unless [`flush_on_exit`] says otherwise).
     pub(super) fn flush_launches(&mut self) {
-        if flush_on_exit(self.quitting, self.conn_state().as_ref()) {
+        if flush_on_exit(self.life.quitting(), self.conn_state().as_ref()) {
             flush_launches(&self.open_window, &mut self.windows.launches);
         }
     }

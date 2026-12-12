@@ -37,8 +37,9 @@
 //! the window under the menu bar when it has no workspace), `empty_window`
 //! (a window with no workspace, showing only the Overview), `raise`
 //! (raising this window and others with activation tokens, reporting
-//! focus), `search` (the search bar: its keys, the server's answers, the
-//! highlights and the overlay),
+//! focus), `life` (quitting, detached, the banner's Later), `search` (the
+//! search bar: its keys, the server's answers, the highlights and the
+//! overlay),
 //! `select_mode` (keyboard select-and-copy: its keys, cursor and hint), `links`
 //! (the link under the pointer: its requests, underline, hand pointer and pill),
 //! `link_worker` (the thread that checks a link's file, asks the desktop and
@@ -76,6 +77,7 @@ mod key_text_tests;
 #[cfg(test)]
 mod keypad_tests;
 mod keys;
+mod life;
 mod link_worker;
 mod links;
 #[cfg(test)]
@@ -592,7 +594,6 @@ impl ShotState {
 }
 
 /// The Jetty client window.
-#[allow(clippy::struct_excessive_bools)] // independent window flags: quitting, detached, restart_later
 pub struct ClientApp {
     ctx: egui::Context,
     /// The menu and tab bars' colours, derived from the colour scheme.
@@ -707,10 +708,8 @@ pub struct ClientApp {
     /// without asking again here.
     held_asked: std::collections::HashSet<TerminalId>,
     notice: Option<(String, Instant)>,
-    quitting: bool,
-    detached: bool,
-    /// "Later" was chosen on the connected-on-an older-protocol banner.
-    restart_later: bool,
+    /// Quit sent, nothing to detach from, "Later" chosen on the banner.
+    life: life::WindowLife,
 
     shot: ShotState,
     /// A lost GPU device, handed over by wgpu's callback; it closes the window.
@@ -899,9 +898,7 @@ impl ClientApp {
             consent_queue: crate::consent::ConsentQueue::default(),
             held_asked: std::collections::HashSet::new(),
             notice: None,
-            quitting: false,
-            detached: false,
-            restart_later: false,
+            life: life::WindowLife::default(),
             shot: ShotState::new(opts.screenshot),
             device_loss,
             debug_actions: opts.debug_actions,
@@ -1145,7 +1142,7 @@ impl eframe::App for ClientApp {
         // Before leaving: a terminal of another window gets its size back
         // now (the server would also end the hold when the connection goes).
         self.end_preview_hold();
-        if !std::mem::replace(&mut self.detached, true) {
+        if self.life.detach() {
             self.send(ClientMsg::Detach);
         }
     }

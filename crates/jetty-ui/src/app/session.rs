@@ -147,7 +147,7 @@ impl ClientApp {
         }
         // Requests from the old connection: the new server never made them.
         self.consent_queue.clear();
-        self.quitting = false;
+        self.life.reconnect();
         self.links = crate::links::LinkState::default();
         self.reset_windows();
         self.workspaces.reset();

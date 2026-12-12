@@ -33,10 +33,10 @@ impl ClientApp {
             // The server closed this window on purpose (last terminal ended,
             // or Quit and End Everything), or carried out this launch's
             // request in another window: nothing to detach from.
-            self.detached = true;
+            self.life.mark_detached();
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
-        if self.quitting && self.conn_state() != Some(ConnState::Ready) {
+        if self.life.quitting() && self.conn_state() != Some(ConnState::Ready) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         // Here rather than in `ui`: a hidden window closes too.

@@ -140,17 +140,21 @@ impl ClientApp {
     /// The banner for this window's link.
     pub(super) fn current_banner(&self) -> Option<(String, BannerAction)> {
         let negotiated = self.link.conn().and_then(Connection::proto);
-        banner(&LinkStatus::of(&self.link), negotiated, self.restart_later)
+        banner(
+            &LinkStatus::of(&self.link),
+            negotiated,
+            self.life.later_chosen(),
+        )
     }
 
     /// "Later": closes a window the server refused, with no `Detach` (the
     /// server never attached it); on a connected window, hides the banner.
     pub(super) fn later(&mut self, closes_window: bool) {
         if closes_window {
-            self.detached = true;
+            self.life.mark_detached();
             self.ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         } else {
-            self.restart_later = true;
+            self.life.choose_later();
         }
     }
 }
@@ -298,14 +302,14 @@ mod tests {
             "{commands:?}"
         );
         assert_eq!(app.take_sent(), Vec::new(), "no Detach");
-        assert!(app.detached, "on_exit sends no Detach either");
+        assert!(app.life.detached(), "on_exit sends no Detach either");
     }
 
     #[test]
     fn later_on_a_connected_window_hides_the_banner() {
         let mut app = ClientApp::for_test();
         app.later(false);
-        assert!(app.restart_later);
+        assert!(app.life.later_chosen());
         assert_eq!(app.take_sent(), Vec::new());
     }
 }

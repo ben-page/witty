@@ -165,7 +165,7 @@ impl ClientApp {
     /// Closes a window with no workspace: there is nothing to detach (the
     /// server forgets it when the connection ends).
     pub(super) fn close_empty_window(&mut self) {
-        self.detached = true;
+        self.life.mark_detached();
         self.ctx.send_viewport_cmd(egui::ViewportCommand::Close);
     }
 

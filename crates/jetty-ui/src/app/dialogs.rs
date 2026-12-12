@@ -23,7 +23,7 @@ impl ClientApp {
     /// Quit and End Everything, once confirmed.
     fn quit_all(&mut self) {
         if matches!(self.conn_state(), Some(crate::ConnState::Ready)) {
-            self.quitting = true;
+            self.life.quit();
             self.send(ClientMsg::QuitAll);
         } else {
             self.ctx.send_viewport_cmd(egui::ViewportCommand::Close);
