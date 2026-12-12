@@ -351,10 +351,7 @@ impl ClientApp {
         let Some(layout) = self.overview.as_ref().map(OverviewState::layout) else {
             return;
         };
-        if layout != self.client_state.overview {
-            self.client_state.overview = layout;
-            self.save_client_state(move |s| s.overview = layout);
-        }
+        self.keep_overview_layout(layout);
     }
 
     /// Carries out the overlay's effects, then shows its dialog when no

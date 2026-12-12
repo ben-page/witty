@@ -106,8 +106,7 @@ impl ClientApp {
             return;
         };
         if self.links.moved(term, cell, at) {
-            let request = self.next_request;
-            self.next_request = request.wrapping_add(1);
+            let request = self.next_request_id();
             self.links.requested(term, request);
             self.send(ClientMsg::LinkAt { term, request, at });
         }

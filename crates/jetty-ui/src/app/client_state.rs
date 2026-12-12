@@ -6,7 +6,7 @@
 use std::sync::Arc;
 use std::thread;
 
-use jetty_core::{ClientState, StoreError};
+use jetty_core::{ClientState, OverviewLayout, StoreError};
 
 use super::ClientApp;
 use super::scratch::save_logged;
@@ -24,6 +24,21 @@ pub(super) fn merged(
 }
 
 impl ClientApp {
+    /// The scratch terminal's height, as `fraction` of the area, for this
+    /// window now; an edge drag saves it when it ends (`edge_drag_ended`).
+    pub(super) fn set_scratch_height(&mut self, fraction: f32) {
+        self.client_state = self.client_state.with_scratch_height(fraction);
+    }
+
+    /// Keeps `layout` as the Overview's and saves it, when it differs from
+    /// the layout kept.
+    pub(super) fn keep_overview_layout(&mut self, layout: OverviewLayout) {
+        if layout != self.client_state.overview {
+            self.client_state.overview = layout;
+            self.save_client_state(move |s| s.overview = layout);
+        }
+    }
+
     /// Saves the client state on a short-lived thread (the UI never touches
     /// the filesystem or waits on it): `change` applied to what the file
     /// holds now, so another window's remembered values survive (see

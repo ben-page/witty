@@ -1089,14 +1089,7 @@ fn assigned_fields(t: &[&str], fields: &[String]) -> BTreeSet<String> {
 /// found them at Task 4 of plan 17. Each later cut moves its fields behind
 /// one owner and takes them off this list; plan 17's Task 12 empties it. A
 /// field that leaves the list must be taken off it, and none may join.
-const SHARED_FIELDS: &[&str] = &[
-    "client_state",
-    "next_request",
-    "overview",
-    "overview_list",
-    "preview_hold",
-    "scratch",
-];
+const SHARED_FIELDS: &[&str] = &["overview", "overview_list", "preview_hold", "scratch"];
 
 #[test]
 fn no_app_field_is_assigned_from_two_files() {

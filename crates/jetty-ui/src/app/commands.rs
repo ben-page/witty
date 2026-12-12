@@ -333,6 +333,14 @@ impl ClientApp {
         });
     }
 
+    /// The id for the next `Span` or `LinkAt` request: each request this
+    /// window makes carries its own.
+    pub(super) fn next_request_id(&mut self) -> u32 {
+        let request = self.next_request;
+        self.next_request = request.wrapping_add(1);
+        request
+    }
+
     /// Asks the server for the word around `at` with the configured word
     /// characters (the loader caps them to fit the request);
     /// the selection state remembers which answer is wanted
@@ -347,8 +355,7 @@ impl ClientApp {
                 return;
             }
         };
-        let request = self.next_request;
-        self.next_request = request.wrapping_add(1);
+        let request = self.next_request_id();
         self.selection.span_requested(term, request);
         self.send(ClientMsg::Span {
             term,

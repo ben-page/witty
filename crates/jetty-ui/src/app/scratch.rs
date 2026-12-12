@@ -120,7 +120,7 @@ impl ClientApp {
         if self.shown_scratch().is_some()
             && (fraction - self.client_state.scratch_height).abs() > f32::EPSILON
         {
-            self.client_state = self.client_state.with_scratch_height(fraction);
+            self.set_scratch_height(fraction);
             self.mirror.invalidate_layout();
         }
         true

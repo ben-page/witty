@@ -665,7 +665,7 @@ pub struct ClientApp {
     /// The drags, the presses reported to programs, the click count and the
     /// wheel's remainder.
     pointer: PointerState,
-    /// The id the next `Span` or `Search` request carries.
+    /// The id the next `Span` or `LinkAt` request carries ([`Self::next_request_id`]).
     next_request: u32,
     /// The keyboard mode, one at a time: menu mode, resize mode, the search
     /// bar or select mode. Which mode is on changes only through
