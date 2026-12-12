@@ -16,6 +16,7 @@ pub(super) fn chain(err: &dyn std::error::Error) -> String {
     text
 }
 
+/// `line`'s program and arguments as lossy strings.
 pub(super) fn strings(line: &CommandLine) -> Vec<String> {
     std::iter::once(&line.program)
         .chain(&line.args)
@@ -23,6 +24,7 @@ pub(super) fn strings(line: &CommandLine) -> Vec<String> {
         .collect()
 }
 
+/// A `sleep 30` child in its own process group, for tests to adopt or kill.
 pub(super) fn sleeper() -> Child {
     command(
         &CommandLine {

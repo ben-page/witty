@@ -72,7 +72,7 @@ fn script(dir: &Path, name: &str) -> PathBuf {
     let status = Command::new("sh")
         .args([
             "-c",
-            r#"printf '#!/bin/sh\nsleep 30\n' > "$1" && chmod +x "$1""#,
+            r#"printf '#!/bin/sh\nsleep 30\n:\n' > "$1" && chmod +x "$1""#,
             "sh",
         ])
         .arg(&path)
@@ -85,19 +85,20 @@ fn script(dir: &Path, name: &str) -> PathBuf {
 /// Binds the abstract socket the launch numbered `n` will wait for, so
 /// `/proc/net/unix` lists it as listening.
 fn listen_as_launch(n: usize) -> UnixListener {
-    let name = format!("latency-probe-{}-{n}", std::process::id());
-    let addr = SocketAddr::from_abstract_name(name).unwrap();
+    // The name production code hands the launch whose counter starts at `n`.
+    let scratch = Launches::default();
+    scratch.sockets.set(n);
+    let addr = SocketAddr::from_abstract_name(scratch.socket_name()).unwrap();
     UnixListener::bind_addr(&addr).unwrap()
 }
 
 /// Pids of the processes whose command line holds `dir`. A process that
-/// exits during the scan, or whose command line cannot be read, is skipped.
+/// exits during the scan, or whose command line cannot be read, is skipped;
+/// an unreadable `/proc` panics, so a scan that saw nothing cannot pass.
 fn processes_running_from(dir: &Path) -> Vec<u32> {
     let needle = dir.as_os_str().as_encoded_bytes();
-    let Ok(entries) = std::fs::read_dir("/proc") else {
-        return Vec::new();
-    };
-    entries
+    std::fs::read_dir("/proc")
+        .unwrap()
         .flatten()
         .filter_map(|entry| entry.file_name().to_str()?.parse::<u32>().ok())
         .filter(|pid| {
@@ -118,7 +119,8 @@ fn a_spike_launch_starts_the_client_once_the_server_listens() {
     let mut running = spawn(&launches, &server, &client, false).unwrap();
     running.check_alive().unwrap();
     // Both children run: the server, and the client started after it.
-    assert_eq!(processes_running_from(dir.path()).len(), 2);
+    let pids = processes_running_from(dir.path());
+    assert_eq!(pids.len(), 2, "{pids:?}");
     drop(running);
     assert_eq!(processes_running_from(dir.path()), Vec::<u32>::new());
 }
