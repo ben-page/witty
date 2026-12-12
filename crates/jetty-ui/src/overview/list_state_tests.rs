@@ -3,8 +3,12 @@
 
 use jetty_protocol::{StatusView, WorkspaceId};
 
+use jetty_config::RowLayout;
+
+use super::feedback::ListFeedback;
 use super::list_state::ListState;
-use super::tests::{by_workspace, four_is, mine, overlay_sample, t};
+use super::model::selectable;
+use super::tests::{by_workspace, four_is, mine, overlay_sample, t, tab, term, view, ws};
 use super::{GroupBy, ListOptions, Row, StateFilter};
 
 /// The list as the overlay opened in window 1 has it in the workspace view
@@ -119,4 +123,193 @@ fn a_pin_is_not_reused_after_the_selection_left_and_came_back() {
     s.set_view(four_is(StatusView::Idle));
     s.refresh(&[], mine());
     assert_eq!(heading_of(&s, 4), Some(StatusView::Idle));
+}
+
+/// Four workspaces (the first folded when `fold_first`), each with two tabs
+/// of two terminals: cards with headers, tab headings and gaps.
+fn cards() -> ListState {
+    let n = |w: u64, k: u64| w * 100 + k;
+    let workspaces = (1..=4)
+        .map(|w| {
+            let tabs = (1..=2)
+                .map(|k| {
+                    let terms = (1..=2)
+                        .map(|i| term(n(w, k * 10 + i), "zsh", StatusView::Idle))
+                        .collect();
+                    tab(n(w, k), "tab", terms)
+                })
+                .collect();
+            ws(w, &format!("ws{w}"), Some(w), None, tabs)
+        })
+        .collect();
+    let mut s = ListState::new(by_workspace(), Some(t(111)));
+    s.set_view(view(workspaces));
+    s.refresh(&[], mine());
+    s
+}
+
+/// A list's last drawn height, as the view reports it.
+fn drawn(s: &mut ListState, viewport_height: f32) {
+    s.keep_metrics(&ListFeedback {
+        viewport_height,
+        ..ListFeedback::default()
+    });
+}
+
+/// The selectable rows' indices.
+fn selectable_rows(s: &ListState) -> Vec<usize> {
+    (0..s.entries().len())
+        .filter(|&i| selectable(&s.entries()[i].row))
+        .collect()
+}
+
+/// Where a page key from row `from` goes, by the rule: at most `height`
+/// from its top, at least the next selectable row, stopping at the end.
+fn paged(s: &mut ListState, from: usize, forward: bool) -> usize {
+    assert!(s.select(from));
+    let to = s.page_target(forward).unwrap_or(from);
+    s.select(to);
+    to
+}
+
+#[test]
+fn a_page_key_moves_at_most_one_list_height() {
+    // Every start, both ways, heights from a sliver to several cards:
+    // with two-line headers (a narrow list), with one-line ones, folded.
+    for (layout, width) in [
+        (RowLayout::TwoLine, 100.0),
+        (RowLayout::OneLine, 2000.0),
+        (RowLayout::Auto, 400.0),
+    ] {
+        for fold in [false, true] {
+            let mut s = cards();
+            if fold {
+                s.toggle_workspace(WorkspaceId::from(2));
+                s.refresh(&[], mine());
+            }
+            s.set_lines(layout, width);
+            let sel = selectable_rows(&s);
+            let tops: Vec<f32> = s.entries().iter().map(|e| e.top).collect();
+            for height in [1.0, 20.0, 24.0, 60.0, 130.0, 200.0, 333.0, 5000.0] {
+                drawn(&mut s, height);
+                for (p, &from) in sel.iter().enumerate() {
+                    let top = |i: usize| tops[i];
+                    // Forward.
+                    let to = paged(&mut s, from, true);
+                    let next = sel.get(p + 1).copied().unwrap_or(from);
+                    let beyond = sel.get(sel.iter().position(|&i| i == to).unwrap() + 1);
+                    assert!(
+                        to == next || top(to) - top(from) <= height,
+                        "{layout:?} fold {fold} h {height}: {from} -> {to} moved too far"
+                    );
+                    assert!(
+                        beyond.is_none_or(|&b| top(b) - top(from) > height),
+                        "{layout:?} fold {fold} h {height}: {from} -> {to} stopped short"
+                    );
+                    // Back.
+                    let to = paged(&mut s, from, false);
+                    let prev = p.checked_sub(1).map_or(from, |q| sel[q]);
+                    assert!(
+                        to == prev || top(from) - top(to) <= height,
+                        "{layout:?} fold {fold} h {height}: {from} <- {to} moved too far"
+                    );
+                    let at = sel.iter().position(|&i| i == to).unwrap();
+                    assert!(
+                        at == 0 || top(from) - top(sel[at - 1]) > height,
+                        "{layout:?} fold {fold} h {height}: {from} <- {to} stopped short"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_page_key_takes_the_next_row_when_the_viewport_is_shorter_than_one() {
+    let mut s = cards();
+    drawn(&mut s, 3.0);
+    let sel = selectable_rows(&s);
+    assert_eq!(paged(&mut s, sel[1], true), sel[2]);
+    assert_eq!(paged(&mut s, sel[1], false), sel[0]);
+}
+
+#[test]
+fn the_last_page_stops_at_the_last_row_and_the_first_at_the_first() {
+    let mut s = cards();
+    drawn(&mut s, 100_000.0);
+    let sel = selectable_rows(&s);
+    assert_eq!(paged(&mut s, sel[3], true), *sel.last().unwrap());
+    assert_eq!(
+        paged(&mut s, *sel.last().unwrap(), true),
+        *sel.last().unwrap()
+    );
+    assert_eq!(paged(&mut s, sel[3], false), sel[0]);
+    assert_eq!(paged(&mut s, sel[0], false), sel[0]);
+}
+
+#[test]
+fn a_page_key_skips_the_status_views_headings() {
+    let mut s = open_by_status();
+    s.set_lines(RowLayout::TwoLine, 100.0);
+    drawn(&mut s, 5000.0);
+    let last = *selectable_rows(&s).last().unwrap();
+    let first = selectable_rows(&s)[0];
+    assert!(selectable(&s.entries()[last].row));
+    assert_eq!(paged(&mut s, first, true), last);
+    // One short page from the first row lands on a terminal, not a heading.
+    drawn(&mut s, 40.0);
+    let to = paged(&mut s, first, true);
+    assert!(selectable(&s.entries()[to].row));
+    assert!(to > first);
+}
+
+#[test]
+fn rows_of_equal_height_page_as_many_rows_as_the_viewport_holds() {
+    // Twelve idle terminals under Quiet, one line each: every row is as
+    // tall as the next.
+    let terms = (1..=12).map(|i| term(i, "zsh", StatusView::Idle)).collect();
+    let mut s = ListState::new(ListOptions::default(), None);
+    s.set_view(view(vec![ws(
+        1,
+        "a",
+        Some(1),
+        None,
+        vec![tab(10, "t", terms)],
+    )]));
+    s.toggle_quiet();
+    s.refresh(&[], mine());
+    s.set_lines(RowLayout::OneLine, 2000.0);
+    let sel = selectable_rows(&s);
+    let step = s.entries()[sel[1]].top - s.entries()[sel[0]].top;
+    assert!(
+        sel.windows(2)
+            .all(|w| (s.entries()[w[1]].top - s.entries()[w[0]].top - step).abs() < 0.01),
+        "the rows differ in height"
+    );
+    for rows in 1..=5 {
+        #[allow(clippy::cast_precision_loss)]
+        drawn(&mut s, rows as f32 * step + 1.0);
+        let to = paged(&mut s, sel[0], true);
+        assert_eq!(sel.iter().position(|&i| i == to), Some(rows));
+    }
+}
+
+#[test]
+fn before_the_list_is_drawn_a_page_is_ten_selectable_rows() {
+    let mut s = cards();
+    let sel = selectable_rows(&s);
+    assert!(sel.len() > 11);
+    assert_eq!(paged(&mut s, sel[0], true), sel[10]);
+    assert_eq!(paged(&mut s, sel[11], false), sel[1]);
+    // A zero height (no room for the list) is not a drawn list.
+    drawn(&mut s, 0.0);
+    assert_eq!(paged(&mut s, sel[0], true), sel[10]);
+    drawn(&mut s, 60.0);
+    let to = paged(&mut s, sel[0], true);
+    drawn(&mut s, 0.0);
+    assert_eq!(
+        paged(&mut s, sel[0], true),
+        to,
+        "the last real height holds"
+    );
 }

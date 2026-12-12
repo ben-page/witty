@@ -486,6 +486,14 @@ impl OverviewState {
         }
     }
 
+    /// Moves the selection a page, `forward` or back (see
+    /// [`ListState::page_target`]).
+    pub(super) fn page_selection(&mut self, forward: bool) {
+        if let Some(i) = self.list.page_target(forward) {
+            self.select(i);
+        }
+    }
+
     /// Follows the list's selection: a row menu whose row is no longer
     /// selected closes, and the preview points at the selected terminal.
     fn follow_list(&mut self) {

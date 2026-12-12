@@ -728,7 +728,7 @@ fn terminal_row(
     }
 }
 
-fn selectable(r: &Row) -> bool {
+pub(super) fn selectable(r: &Row) -> bool {
     matches!(
         r,
         Row::Terminal { .. }

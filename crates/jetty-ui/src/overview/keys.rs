@@ -167,12 +167,11 @@ impl OverviewState {
     }
 
     fn list_key(&mut self, key: Key, mods: Modifiers, facts: OverviewFacts) {
-        let page = isize::try_from(self.list().page().max(1)).unwrap_or(isize::MAX);
         match key {
             Key::ArrowUp => self.move_selection(-1),
             Key::ArrowDown => self.move_selection(1),
-            Key::PageUp => self.move_selection(-page),
-            Key::PageDown => self.move_selection(page),
+            Key::PageUp => self.page_selection(false),
+            Key::PageDown => self.page_selection(true),
             Key::Home => {
                 if let Some(i) = select_next(self.list().rows(), None, 1) {
                     self.select(i);

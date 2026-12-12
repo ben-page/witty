@@ -24,13 +24,17 @@ use jetty_protocol::{
 use super::feedback::ListFeedback;
 use super::model::{
     Collapsed, GroupBy, Keep, ListOptions, Row, STATUS_ORDER, StateFilter, rows, select_next,
+    selectable,
 };
 use super::overlay::{RowKey, key_of};
-use super::row_text::{self, ROW_H, ROW2_H, RowText};
+use super::row_text::{self, RowText};
 use crate::input_router::{ClickCounter, MULTI_CLICK_SECS};
 
-/// Rows a page key moves before the list has been drawn.
+/// Selectable rows a page key moves before the list has been drawn.
 const DEFAULT_PAGE: usize = 10;
+
+/// Float slack, in points, when comparing row tops with the list's height.
+const TOP_SLACK: f32 = 0.01;
 
 /// One row of the list, with what it shows and where it sits.
 pub(super) struct Entry {
@@ -99,10 +103,10 @@ pub(crate) struct ListState {
     /// till then, so the next press lands on the row the last one did even
     /// when a click dropped a pin above it or the view changed (#218).
     click_hold: Option<f64>,
-    /// The list's height on screen when last drawn, in points.
-    viewport_height: f32,
-    /// Rows a page key moves (the list's visible rows, from the last draw).
-    page: usize,
+    /// The list's height on screen when last drawn, in points; `None`
+    /// before the first draw (a zero height is a window too small to show
+    /// the list, and does not replace it).
+    viewport_height: Option<f32>,
     /// The list's scroll offset when last drawn.
     offset: f32,
     /// Where the selected row was last drawn (the row menu opens beside it).
@@ -137,8 +141,7 @@ impl ListState {
             row_presses: ClickCounter::default(),
             row_press: None,
             click_hold: None,
-            viewport_height: 0.0,
-            page: DEFAULT_PAGE,
+            viewport_height: None,
             offset: 0.0,
             selected_rect: None,
             scroll_to_selected: false,
@@ -214,9 +217,48 @@ impl ListState {
         self.lines
     }
 
-    /// Rows a page key moves.
-    pub(super) fn page(&self) -> usize {
-        self.page
+    /// The row a page key moves the selection to, `forward` (Page Down) or
+    /// back: the farthest selectable row whose top is at most one list
+    /// height from the selected row's top, and at least the next selectable
+    /// row (a viewport shorter than a row moves one row). Stops at the
+    /// first or last selectable row. Before the list was drawn, a page is
+    /// [`DEFAULT_PAGE`] selectable rows. With nothing selected, the first
+    /// (or last) selectable row.
+    pub(super) fn page_target(&self, forward: bool) -> Option<usize> {
+        let Some(from) = self.selected.and_then(|i| self.entries.get(i)) else {
+            return select_next(self.rows(), None, if forward { 1 } else { -1 });
+        };
+        let at = self.selected.unwrap_or_default();
+        let (before, after) = self.entries.split_at(at);
+        if forward {
+            self.farthest(
+                from.top,
+                after.iter().enumerate().skip(1).map(|(k, e)| (at + k, e)),
+            )
+        } else {
+            self.farthest(from.top, before.iter().enumerate().rev())
+        }
+    }
+
+    /// The last selectable row of `rows` (indexed, in the direction of
+    /// travel) within a page of `top`, but at least the first.
+    fn farthest<'a>(
+        &self,
+        top: f32,
+        rows: impl Iterator<Item = (usize, &'a Entry)>,
+    ) -> Option<usize> {
+        let mut target = None;
+        for (moved, (i, e)) in rows.filter(|(_, e)| selectable(&e.row)).enumerate() {
+            let fits = match self.viewport_height {
+                Some(h) => (e.top - top).abs() <= h + TOP_SLACK,
+                None => moved < DEFAULT_PAGE,
+            };
+            if target.is_some() && !fits {
+                break;
+            }
+            target = Some(i);
+        }
+        target
     }
 
     /// The list's scroll offset when last drawn.
@@ -519,16 +561,8 @@ impl ListState {
     /// the list was drawn with. The selected row's rect stays where it was
     /// last drawn while it is scrolled away.
     pub(super) fn keep_metrics(&mut self, l: &ListFeedback) {
-        self.viewport_height = l.viewport_height;
-        let unit = if self.lines.status && self.options.group == GroupBy::Status {
-            ROW2_H
-        } else {
-            ROW_H
-        };
-        // Truncation is intended: a count of whole rows.
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        {
-            self.page = (self.viewport_height / unit).floor().max(1.0) as usize;
+        if l.viewport_height > 0.0 {
+            self.viewport_height = Some(l.viewport_height);
         }
         self.offset = l.offset;
         if l.selected_rect.is_some() {
