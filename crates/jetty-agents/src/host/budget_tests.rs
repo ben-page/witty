@@ -1,0 +1,367 @@
+//! The host's step budget (#282), on the host thread's own state with a clock the test moves: a
+//! monitor step "takes" the milliseconds its input names, and no test sleeps.
+//!
+//! These live in the crate, not in `tests/host.rs`, because the clock is not a public port
+//! (standards §1.1): only the host thread's private `clock` field takes the fake.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use crossbeam_channel::{Receiver, unbounded};
+use jetty_core::{
+    AdapterId, AgentAdapter, AgentInput, AgentMonitor, AgentOutput, ConsentState, ConsentStore,
+    DetectContext, Detection, ForegroundProcess, MonitorContext, StoreError, TerminalId,
+};
+
+use super::{AgentHostConfig, HostMsg, HostThread, ProcessLookup, Registered};
+use crate::service::{AgentCmd, AgentEvent, AgentSink};
+
+const MS: Duration = Duration::from_millis(1);
+const SLICE: Duration = Duration::from_millis(250);
+const HARD_LIMIT: Duration = Duration::from_secs(1);
+
+/// A clock that moves only when a step says it took time, and counts its reads.
+#[derive(Clone)]
+struct FakeClock {
+    base: Instant,
+    nanos: Arc<AtomicU64>,
+    reads: Arc<AtomicUsize>,
+}
+
+impl FakeClock {
+    fn new() -> Self {
+        Self {
+            base: Instant::now(),
+            nanos: Arc::default(),
+            reads: Arc::default(),
+        }
+    }
+
+    fn now(&self) -> Instant {
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        self.base + Duration::from_nanos(self.nanos.load(Ordering::SeqCst))
+    }
+
+    fn advance(&self, d: Duration) {
+        let n = u64::try_from(d.as_nanos()).unwrap();
+        self.nanos.fetch_add(n, Ordering::SeqCst);
+    }
+
+    fn reads(&self) -> usize {
+        self.reads.load(Ordering::SeqCst)
+    }
+}
+
+/// An input's script, `"<label> <ms>"`: the step takes `ms` and reports `label` as a title.
+fn script(text: &str) -> Option<(String, u64)> {
+    let (label, ms) = text.rsplit_once(' ')?;
+    Some((label.to_owned(), ms.parse().ok()?))
+}
+
+/// Takes the time each scripted input (a hook's JSON or a missing read's path) names, and
+/// reports its label as a title.
+struct TimedMonitor {
+    clock: FakeClock,
+}
+
+impl AgentMonitor for TimedMonitor {
+    fn handle(&mut self, input: AgentInput) -> Vec<AgentOutput> {
+        let text = match input {
+            AgentInput::Hook { json } => String::from_utf8(json).unwrap(),
+            AgentInput::FileMissing { path } => path,
+            _ => return Vec::new(),
+        };
+        let Some((label, ms)) = script(&text) else {
+            return Vec::new();
+        };
+        self.clock.advance(Duration::from_millis(ms));
+        vec![AgentOutput::Title(label)]
+    }
+}
+
+/// Claims a terminal whose foreground is `scripted`; its monitor starts by asking to read the
+/// scripts the test gave that terminal (no file roots: each read answers `FileMissing` at once,
+/// with no I/O, and the monitor takes it as its next step).
+struct Timed {
+    clock: FakeClock,
+    first: HashMap<TerminalId, Vec<&'static str>>,
+}
+
+impl AgentAdapter for Timed {
+    fn id(&self) -> AdapterId {
+        AdapterId::new("timed").unwrap()
+    }
+    fn display_name(&self) -> String {
+        "Timed".into()
+    }
+    fn detect(&self, cx: &DetectContext) -> Detection {
+        match &cx.foreground {
+            Some(p) if p.name == "scripted" => Detection::ByProcess,
+            _ => Detection::No,
+        }
+    }
+    fn monitor(&self, cx: MonitorContext) -> (Box<dyn AgentMonitor>, Vec<AgentOutput>) {
+        let first = self
+            .first
+            .get(&cx.terminal)
+            .into_iter()
+            .flatten()
+            .map(|s| AgentOutput::Read {
+                path: (*s).to_owned(),
+                max_bytes: 0,
+            })
+            .collect();
+        let m = TimedMonitor {
+            clock: self.clock.clone(),
+        };
+        (Box::new(m), first)
+    }
+}
+
+struct Scripted;
+
+impl ProcessLookup for Scripted {
+    fn foreground(&self, pid: u32) -> Option<ForegroundProcess> {
+        Some(ForegroundProcess {
+            pid,
+            name: "scripted".into(),
+            argv: vec!["scripted".into()],
+            start_ticks: 1,
+            ..ForegroundProcess::default()
+        })
+    }
+}
+
+struct NoStore;
+
+impl ConsentStore for NoStore {
+    fn load(&self) -> Result<Vec<(AdapterId, ConsentState)>, StoreError> {
+        Ok(Vec::new())
+    }
+    fn save(&self, _: &[(AdapterId, ConsentState)]) -> Result<(), StoreError> {
+        Ok(())
+    }
+}
+
+struct ChanSink(crossbeam_channel::Sender<AgentEvent>);
+
+impl AgentSink for ChanSink {
+    fn event(&self, ev: AgentEvent) {
+        let _ = self.0.send(ev);
+    }
+}
+
+fn t(n: u64) -> TerminalId {
+    TerminalId::from(n)
+}
+
+/// A host thread (not started) whose terminals' monitors start with `first`'s scripts, on a fake
+/// clock, with a 250 ms slice and a 1 s hard limit.
+fn host(first: &[(u64, &[&'static str])]) -> (HostThread, Receiver<AgentEvent>, FakeClock) {
+    let clock = FakeClock::new();
+    let timed = Timed {
+        clock: clock.clone(),
+        first: first.iter().map(|(n, s)| (t(*n), s.to_vec())).collect(),
+    };
+    let adapters = vec![Registered::read(Arc::new(timed)).unwrap()];
+    let (tx, rx) = unbounded();
+    let cfg = AgentHostConfig::new(SLICE, Duration::from_secs(2), Duration::from_secs(2));
+    let mut h = HostThread::new(
+        adapters,
+        Box::new(NoStore),
+        Arc::new(ChanSink(tx)),
+        Box::new(Scripted),
+        cfg,
+    );
+    let c = clock.clone();
+    h.clock = Box::new(move || c.now());
+    h.budget.hard_limit = HARD_LIMIT;
+    assert_eq!(h.budget.slice, SLICE, "the slice is the poll interval");
+    (h, rx, clock)
+}
+
+/// Starts terminal `n` with `scripted` in its foreground: its monitor starts.
+fn start(h: &mut HostThread, n: u64) {
+    h.on_cmd(AgentCmd::TerminalStarted {
+        terminal: t(n),
+        cwd: None,
+        profile_adapter: None,
+    });
+    h.on_cmd(AgentCmd::Foreground {
+        terminal: t(n),
+        pid: Some(4242),
+        shell: false,
+    });
+}
+
+fn hook(h: &mut HostThread, n: u64, script: &str) {
+    h.on_hook(t(n), None, script.as_bytes().to_vec());
+}
+
+/// The titles and ends sent so far, as `"<terminal>:<title>"` and `"<terminal>:ended"`.
+fn seen(rx: &Receiver<AgentEvent>) -> Vec<String> {
+    rx.try_iter()
+        .filter_map(|ev| match ev {
+            AgentEvent::Title { terminal, title } => Some(format!("{}:{title}", terminal.get())),
+            AgentEvent::Ended { terminal } => Some(format!("{}:ended", terminal.get())),
+            _ => None,
+        })
+        .collect()
+}
+
+fn has_monitor(h: &HostThread, n: u64) -> bool {
+    h.terminals.get(&t(n)).is_some_and(|t| t.agent.is_some())
+}
+
+/// Runs waiting terminals' slices until none is left (at most `n` slices).
+fn drain(h: &mut HostThread, n: usize) {
+    for _ in 0..n {
+        if h.deferred.is_empty() {
+            return;
+        }
+        h.resume_next();
+    }
+    assert!(h.deferred.is_empty(), "work still waiting after {n} slices");
+}
+
+#[test]
+fn a_step_over_the_hard_limit_ends_only_its_terminal() {
+    let (mut h, rx, _clock) = host(&[]);
+    start(&mut h, 1);
+    start(&mut h, 2);
+    hook(&mut h, 1, "slow 1001");
+    hook(&mut h, 2, "fine 999");
+    assert_eq!(seen(&rx), ["1:slow", "1:ended", "2:fine"]);
+    assert!(!has_monitor(&h, 1), "the slow step's monitor ended");
+    assert!(has_monitor(&h, 2), "the other terminal's monitor runs on");
+    // The ended terminal's next hook reaches no monitor; the other's still does.
+    hook(&mut h, 1, "late 1");
+    hook(&mut h, 2, "again 1");
+    assert_eq!(seen(&rx), ["2:again"]);
+}
+
+#[test]
+fn the_slow_first_step_of_a_new_monitor_ends_it() {
+    let (mut h, rx, _clock) = host(&[(1, &["replay 1500", "next 1"])]);
+    start(&mut h, 1);
+    start(&mut h, 2);
+    assert_eq!(seen(&rx), ["1:replay", "1:ended"]);
+    assert!(!has_monitor(&h, 1));
+    assert!(
+        h.deferred.is_empty(),
+        "an ended monitor leaves nothing waiting"
+    );
+    hook(&mut h, 2, "fine 1");
+    assert_eq!(seen(&rx), ["2:fine"]);
+}
+
+#[test]
+fn a_drive_over_its_slice_yields_to_other_terminals() {
+    let (mut h, rx, _clock) = host(&[(1, &["a 100", "b 100", "c 100", "d 100", "e 100"])]);
+    start(&mut h, 1);
+    // a, b and c use the slice: d and e wait.
+    assert_eq!(seen(&rx), ["1:a", "1:b", "1:c"]);
+    assert_eq!(h.deferred, [t(1)]);
+    // The other terminal's work runs first.
+    start(&mut h, 2);
+    hook(&mut h, 2, "x 1");
+    assert_eq!(seen(&rx), ["2:x"]);
+    drain(&mut h, 4);
+    assert_eq!(seen(&rx), ["1:d", "1:e"]);
+    assert!(has_monitor(&h, 1), "a used slice ends nothing");
+}
+
+#[test]
+fn a_deferred_terminal_keeps_its_inputs_in_order() {
+    let (mut h, rx, _clock) = host(&[(1, &["a 300", "b 1", "c 1"])]);
+    start(&mut h, 1);
+    assert_eq!(seen(&rx), ["1:a"]);
+    // A hook and a tick for the waiting terminal queue behind its inputs: nothing runs yet.
+    hook(&mut h, 1, "h1 1");
+    h.tick();
+    hook(&mut h, 1, "h2 1");
+    assert_eq!(seen(&rx), Vec::<String>::new());
+    assert_eq!(h.deferred, [t(1)], "the terminal waits once");
+    drain(&mut h, 4);
+    assert_eq!(seen(&rx), ["1:b", "1:c", "1:h1", "1:h2"]);
+}
+
+#[test]
+fn a_waiting_terminal_takes_one_slice_at_a_time_in_turn() {
+    let five = &["a 200", "b 200", "c 200", "d 200", "e 200"][..];
+    let (mut h, rx, _clock) = host(&[(1, five), (2, five)]);
+    start(&mut h, 1);
+    start(&mut h, 2);
+    assert_eq!(seen(&rx), ["1:a", "1:b", "2:a", "2:b"]);
+    assert_eq!(h.deferred, [t(1), t(2)]);
+    h.resume_next();
+    h.resume_next();
+    assert_eq!(seen(&rx), ["1:c", "1:d", "2:c", "2:d"]);
+    drain(&mut h, 2);
+    assert_eq!(seen(&rx), ["1:e", "2:e"]);
+}
+
+#[test]
+fn a_clock_that_does_not_advance_defers_and_ends_nothing() {
+    let (mut h, rx, clock) = host(&[(1, &["a 0", "b 0", "c 0", "d 0"])]);
+    start(&mut h, 1);
+    hook(&mut h, 1, "e 0");
+    assert_eq!(seen(&rx), ["1:a", "1:b", "1:c", "1:d", "1:e"]);
+    assert!(h.deferred.is_empty(), "nothing waits");
+    assert!(has_monitor(&h, 1), "nothing ends");
+    // Nothing spins: the monitor's start read the clock once, then once after its first outputs
+    // and once per step (four reads answered); the first hook gives two drives (the foreground
+    // looked at again, then the hook), each one read and one per step.
+    assert_eq!(clock.reads(), (2 + 4) + 2 * (1 + 1));
+}
+
+/// The host loop runs waiting inputs as soon as it is free, not at the next poll or tick.
+#[test]
+fn the_host_loop_runs_waiting_inputs_without_waiting_for_a_tick() {
+    let (mut h, rx, _clock) = host(&[(1, &["a 200", "b 200", "c 200", "d 200", "e 200"])]);
+    let hour = Duration::from_secs(3600);
+    h.cfg = AgentHostConfig::new(hour, hour, hour);
+    let (tx, msgs) = unbounded();
+    let thread = std::thread::spawn(move || h.run(&msgs));
+    tx.send(HostMsg::Cmd(AgentCmd::TerminalStarted {
+        terminal: t(1),
+        cwd: None,
+        profile_adapter: None,
+    }))
+    .unwrap();
+    tx.send(HostMsg::Cmd(AgentCmd::Foreground {
+        terminal: t(1),
+        pid: Some(4242),
+        shell: false,
+    }))
+    .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let mut titles = Vec::new();
+    while titles.len() < 5 {
+        match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok(AgentEvent::Title { title, .. }) => titles.push(title),
+            Ok(_) => {}
+            Err(_) => break,
+        }
+    }
+    assert_eq!(titles, ["a", "b", "c", "d", "e"]);
+    tx.send(HostMsg::Stop).unwrap();
+    thread.join().unwrap();
+}
+
+/// The budget's slice follows the poll interval, raised to the host's shortest interval.
+#[test]
+fn the_slice_is_the_poll_interval() {
+    let cfg = AgentHostConfig::new(Duration::ZERO, MS, MS);
+    let (tx, _rx) = unbounded();
+    let h = HostThread::new(
+        Vec::new(),
+        Box::new(NoStore),
+        Arc::new(ChanSink(tx)),
+        Box::new(Scripted),
+        cfg,
+    );
+    assert_eq!(h.budget.slice, MS);
+}

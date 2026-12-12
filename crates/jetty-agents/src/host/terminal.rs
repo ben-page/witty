@@ -3,6 +3,7 @@
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Instant;
 
 use jetty_core::TerminalId;
 use jetty_core::{
@@ -10,6 +11,7 @@ use jetty_core::{
 };
 use jetty_core::{truncate_bytes, truncate_chars};
 
+use super::budget::{Budget, Spent};
 use crate::files::{self, Watch};
 use crate::guard::guarded;
 use crate::service::{AgentEvent, AgentSink};
@@ -70,6 +72,40 @@ pub(super) struct Terminal {
     pub(super) hook_seen: bool,
     pub(super) status_app: Option<String>,
     pub(super) agent: Option<Agent>,
+    /// What a drive left when it used its slice: its monitor's next inputs wait here, in order,
+    /// behind the other terminals' work.
+    pub(super) deferred: Option<Deferred>,
+}
+
+impl Terminal {
+    /// Ends the terminal's monitor and drops the inputs it had waiting.
+    pub(super) fn end_monitor(&mut self) {
+        self.agent = None;
+        self.deferred = None;
+    }
+}
+
+/// A drive's remaining inputs, and the steps it had taken (they count toward [`MAX_STEPS`]).
+pub(super) struct Deferred {
+    queue: VecDeque<AgentInput>,
+    steps: usize,
+}
+
+/// The budget a drive keeps to and the clock it reads, before and after each step.
+#[derive(Clone, Copy)]
+pub(super) struct Pace<'a> {
+    pub(super) budget: Budget,
+    pub(super) clock: &'a dyn Fn() -> Instant,
+}
+
+/// Whether a drive left work behind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[must_use]
+pub(super) enum Driven {
+    /// Nothing is left: the inputs ran out, or the monitor ended.
+    Done,
+    /// The drive used its slice: its remaining inputs wait in [`Terminal::deferred`].
+    Deferred,
 }
 
 /// Where one [`drive`] sends its events: activity is collected and sent as one
@@ -97,55 +133,135 @@ impl Out<'_> {
     }
 }
 
-/// Acts on `outputs`, then hands each queued input to `t`'s monitor and acts on what it returns,
-/// until nothing is left: answered reads and first watch polls go back on the queue. The activity
-/// found meanwhile reaches the sink as one event (or one per run between other events).
-pub(super) fn drive(
+/// Starts `t`'s new monitor: acts on its first `outputs`, then drives what they bring, as
+/// [`drive`] does. Inputs an earlier monitor left waiting are dropped.
+pub(super) fn start(
     sink: &dyn AgentSink,
     terminal: TerminalId,
     t: &mut Terminal,
-    queue: VecDeque<AgentInput>,
+    pace: Pace<'_>,
     outputs: Vec<AgentOutput>,
-) {
+) -> Driven {
+    t.deferred = None;
     let mut out = Out {
         sink,
         terminal,
         activity: Vec::new(),
     };
-    run(&mut out, t, queue, outputs);
+    let driven = run(&mut out, t, pace, VecDeque::new(), outputs, 0);
     out.flush();
+    driven
 }
 
+/// Hands each of `queue` to `t`'s monitor and acts on what it returns, until nothing is left:
+/// answered reads and first watch polls go back on the queue. The activity found meanwhile
+/// reaches the sink as one event (or one per run between other events). If the drive uses its
+/// slice the rest waits in [`Terminal::deferred`]; inputs for a terminal already waiting join
+/// the end of its queue, so they keep their order.
+pub(super) fn drive(
+    sink: &dyn AgentSink,
+    terminal: TerminalId,
+    t: &mut Terminal,
+    pace: Pace<'_>,
+    queue: VecDeque<AgentInput>,
+) -> Driven {
+    if let Some(d) = t.deferred.as_mut() {
+        d.queue.extend(queue);
+        return Driven::Deferred;
+    }
+    let mut out = Out {
+        sink,
+        terminal,
+        activity: Vec::new(),
+    };
+    let driven = run(&mut out, t, pace, queue, Vec::new(), 0);
+    out.flush();
+    driven
+}
+
+/// Drives the inputs `t` has waiting, for one slice, as [`drive`] does.
+pub(super) fn resume(
+    sink: &dyn AgentSink,
+    terminal: TerminalId,
+    t: &mut Terminal,
+    pace: Pace<'_>,
+) -> Driven {
+    let Some(d) = t.deferred.take() else {
+        return Driven::Done;
+    };
+    let mut out = Out {
+        sink,
+        terminal,
+        activity: Vec::new(),
+    };
+    let driven = run(&mut out, t, pace, d.queue, Vec::new(), d.steps);
+    out.flush();
+    driven
+}
+
+/// Acts on a new monitor's first `outputs` (a step of its own), then runs the queue, a step per
+/// input, `steps` already taken. After each step the budget is read: over the hard limit the
+/// monitor ends as a panic ends it; with the slice used and inputs left, they wait in
+/// [`Terminal::deferred`].
 fn run(
     out: &mut Out<'_>,
     t: &mut Terminal,
+    pace: Pace<'_>,
     mut queue: VecDeque<AgentInput>,
-    outputs: Vec<AgentOutput>,
-) {
+    first: Vec<AgentOutput>,
+    mut steps: usize,
+) -> Driven {
     let terminal = out.terminal;
-    let Some(agent) = t.agent.as_mut() else {
-        return;
-    };
-    for o in outputs {
-        act(out, agent, o, &mut queue);
-    }
-    let mut steps = 0;
-    while let Some(input) = queue.pop_front() {
-        steps += 1;
-        if steps > MAX_STEPS {
-            tracing::warn!(
-                terminal = terminal.get(),
-                "agent monitor kept asking; inputs dropped"
-            );
-            return;
-        }
-        let Some(outputs) = guarded("monitor input", || agent.monitor.handle(input)) else {
-            t.agent = None;
-            out.event(AgentEvent::Ended { terminal });
-            return;
+    let drive_start = (pace.clock)();
+    let mut step_start = drive_start;
+    let mut first = Some(first).filter(|o| !o.is_empty());
+    loop {
+        let Some(agent) = t.agent.as_mut() else {
+            return Driven::Done;
+        };
+        let outputs = if let Some(first) = first.take() {
+            first
+        } else {
+            let Some(input) = queue.pop_front() else {
+                return Driven::Done;
+            };
+            steps += 1;
+            if steps > MAX_STEPS {
+                tracing::warn!(
+                    terminal = terminal.get(),
+                    "agent monitor kept asking; inputs dropped"
+                );
+                return Driven::Done;
+            }
+            let Some(outputs) = guarded("monitor input", || agent.monitor.handle(input)) else {
+                t.end_monitor();
+                out.event(AgentEvent::Ended { terminal });
+                return Driven::Done;
+            };
+            outputs
         };
         for o in outputs {
             act(out, agent, o, &mut queue);
+        }
+        let now = (pace.clock)();
+        match pace.budget.after_step(drive_start, step_start, now) {
+            Spent::Within => step_start = now,
+            Spent::SliceUsed if queue.is_empty() => return Driven::Done,
+            Spent::SliceUsed => {
+                t.deferred = Some(Deferred { queue, steps });
+                return Driven::Deferred;
+            }
+            Spent::OverLimit(took) => {
+                tracing::warn!(
+                    terminal = terminal.get(),
+                    took_ms = took.as_millis(),
+                    limit_ms = pace.budget.hard_limit.as_millis(),
+                    "agent monitor step over its time limit; the monitor ends"
+                );
+                t.end_monitor();
+                out.event(AgentEvent::Ended { terminal });
+                return Driven::Done;
+            }
         }
     }
 }

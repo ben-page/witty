@@ -407,6 +407,59 @@ fn detects_claude_by_process_and_streams_transcript() {
     }
 }
 
+/// The largest transcript fixture, replayed whole as two monitors start, stays within the
+/// host's step budget as shipped (the default intervals, the real clock): a long but valid replay
+/// is not cut short (#282), and each terminal gets every command in order. The budget's own
+/// limits are tested on a fake clock in the crate (`host::budget_tests`).
+#[test]
+fn the_largest_fixture_replays_under_the_limits() {
+    let fx = fixture();
+    fs::write(&fx.transcript, BASH).unwrap();
+    let mut h = fx.start_with(
+        &MemStore::default(),
+        None,
+        procs("claude"),
+        AgentHostConfig::default(),
+    );
+    h.claude_in(1);
+    h.claude_in(2);
+    let mut seen = Vec::new();
+    let mut finished = 0;
+    while finished < 2 {
+        let ev = h.collect_until("both replays", |e| {
+            matches!(e, AgentEvent::Activity { events, .. } if events.iter().any(|e| matches!(e,
+                ActivityEvent::CommandFinished { key, .. } if key.as_str() == "toolu_int")))
+        });
+        finished += 1;
+        seen.extend(ev);
+    }
+    seen.extend(h.barrier());
+    assert!(
+        !seen.iter().any(|e| matches!(e, AgentEvent::Ended { .. })),
+        "a monitor ended during a valid replay: {seen:?}"
+    );
+    for n in [1, 2] {
+        let commands: Vec<String> = seen
+            .iter()
+            .filter_map(|e| match e {
+                AgentEvent::Activity { terminal, events } if *terminal == t(n) => Some(events),
+                _ => None,
+            })
+            .flatten()
+            .map(|e| match e {
+                ActivityEvent::CommandStarted { key, .. } => format!("start {}", key.as_str()),
+                ActivityEvent::CommandFinished { key, .. } => format!("end {}", key.as_str()),
+            })
+            .collect();
+        let keys = ["toolu_pass", "toolu_fail", "toolu_deny", "toolu_int"];
+        let want: Vec<String> = keys
+            .iter()
+            .flat_map(|k| [format!("start {k}"), format!("end {k}")])
+            .collect();
+        assert_eq!(commands, want, "terminal {n}");
+    }
+}
+
 #[test]
 fn transcript_truncation_resets_and_rereads() {
     let fx = fixture();

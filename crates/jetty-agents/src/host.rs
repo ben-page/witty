@@ -5,6 +5,9 @@
 //! The server talks to it through [`AgentService`] and hears back through an [`AgentSink`];
 //! nothing here runs on the router, a PTY reader or the render loop.
 
+mod budget;
+#[cfg(test)]
+mod budget_tests;
 mod consent;
 mod foreground;
 mod terminal;
@@ -15,7 +18,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, never, select, tick, unbounded};
 use jetty_core::TerminalId;
@@ -26,8 +29,9 @@ use jetty_core::{
 use jetty_core::{ConsentState, ConsentStore};
 use jetty_platform::PlatformError;
 
+use self::budget::Budget;
 use self::consent::Consent;
-use self::terminal::{Agent, Terminal, drive};
+use self::terminal::{Agent, Driven, Pace, Terminal, drive, resume, start};
 use crate::files::Watch;
 use crate::guard::guarded;
 use crate::hook_listener::HOOK_LINE_TIMEOUT;
@@ -36,8 +40,13 @@ use crate::paths::lexical;
 use crate::service::{AgentCmd, AgentEvent, AgentService, AgentSink};
 use crate::{TICK_INTERVAL, settings_write};
 
-/// How often watched files are checked.
+/// How often watched files are checked. Also a drive's slice: one terminal's monitor holds the
+/// host thread about that long before its remaining inputs wait behind the other terminals' work.
 pub(crate) const POLL_INTERVAL: Duration = Duration::from_millis(250);
+/// The most one monitor step may take before its terminal's monitor ends (#282): 20 times the
+/// slowest valid step measured (`replay/long_transcript_step`, a 16 MiB transcript replay, 44.7 ms
+/// in a release build), rounded up, and not under 250 ms.
+const STEP_LIMIT: Duration = Duration::from_millis(895);
 /// The shortest interval the host runs at: a zero one would make its timers fire without pause.
 const MIN_INTERVAL: Duration = Duration::from_millis(1);
 /// The host thread's name.
@@ -330,6 +339,9 @@ impl AgentService for AgentHost {
     }
 }
 
+/// The host thread's clock: read before and after each monitor step.
+type Clock = Box<dyn Fn() -> Instant + Send>;
+
 /// The state the host thread owns.
 struct HostThread {
     /// In registration order: detection asks them in turn and the first to claim wins.
@@ -338,7 +350,29 @@ struct HostThread {
     processes: Box<dyn ProcessLookup>,
     consent: Consent,
     terminals: HashMap<TerminalId, Terminal>,
+    /// The terminals with inputs waiting ([`Terminal::deferred`]), each once, in the order they
+    /// run next.
+    deferred: VecDeque<TerminalId>,
     cfg: AgentHostConfig,
+    budget: Budget,
+    clock: Clock,
+}
+
+/// Puts `terminal` at the back of `waiting` if a drive left it work; a terminal already there
+/// keeps its place.
+fn wait_behind(waiting: &mut VecDeque<TerminalId>, terminal: TerminalId, driven: Driven) {
+    if driven == Driven::Deferred && !waiting.contains(&terminal) {
+        waiting.push_back(terminal);
+    }
+}
+
+/// What woke the host loop.
+enum Wake {
+    Msg(Result<HostMsg, crossbeam_channel::RecvError>),
+    Poll,
+    Tick,
+    /// Nothing: a terminal has inputs waiting.
+    Deferred,
 }
 
 impl HostThread {
@@ -355,7 +389,29 @@ impl HostThread {
             processes,
             consent: Consent::new(consent),
             terminals: HashMap::new(),
+            deferred: VecDeque::new(),
             cfg,
+            budget: Budget {
+                slice: cfg.poll_interval.max(MIN_INTERVAL),
+                hard_limit: STEP_LIMIT,
+            },
+            clock: Box::new(Instant::now),
+        }
+    }
+
+    /// Runs one slice of the first waiting terminal's inputs; it goes to the back if some are
+    /// still left.
+    fn resume_next(&mut self) {
+        let Some(terminal) = self.deferred.pop_front() else {
+            return;
+        };
+        let pace = Pace {
+            budget: self.budget,
+            clock: &*self.clock,
+        };
+        if let Some(t) = self.terminals.get_mut(&terminal) {
+            let driven = resume(&*self.sink, terminal, t, pace);
+            wait_behind(&mut self.deferred, terminal, driven);
         }
     }
 
@@ -377,20 +433,38 @@ impl HostThread {
             let watching = self.terminals.values().any(Terminal::unrecognised_program);
             let poll = if monitors || rechecking { &poll } else { &idle };
             let wake = if monitors || watching { &wake } else { &idle };
-            select! {
-                recv(rx) -> msg => match msg {
-                    Ok(HostMsg::Cmd(cmd)) => self.on_cmd(cmd),
-                    Ok(HostMsg::Hook { terminal, adapter, json }) => {
-                        self.on_hook(terminal, adapter.as_ref(), json);
-                    }
-                    Ok(HostMsg::Stop) | Err(_) => break,
-                },
-                recv(poll) -> _ => {
+            // With inputs waiting the loop does not sleep: it takes what has arrived, then runs
+            // one waiting terminal's next slice.
+            let event = if self.deferred.is_empty() {
+                select! {
+                    recv(rx) -> msg => Wake::Msg(msg),
+                    recv(poll) -> _ => Wake::Poll,
+                    recv(wake) -> _ => Wake::Tick,
+                }
+            } else {
+                select! {
+                    recv(rx) -> msg => Wake::Msg(msg),
+                    recv(poll) -> _ => Wake::Poll,
+                    recv(wake) -> _ => Wake::Tick,
+                    default => Wake::Deferred,
+                }
+            };
+            match event {
+                Wake::Msg(Ok(HostMsg::Cmd(cmd))) => self.on_cmd(cmd),
+                Wake::Msg(Ok(HostMsg::Hook {
+                    terminal,
+                    adapter,
+                    json,
+                })) => self.on_hook(terminal, adapter.as_ref(), json),
+                Wake::Msg(Ok(HostMsg::Stop) | Err(_)) => break,
+                Wake::Poll => {
                     self.recheck_foregrounds();
                     self.poll_watches();
                 }
-                recv(wake) -> _ => self.tick(),
+                Wake::Tick => self.tick(),
+                Wake::Deferred => {}
             }
+            self.resume_next();
         }
     }
 
@@ -481,7 +555,7 @@ impl HostThread {
             }
             (Some(_), None) => {
                 if let Some(t) = self.terminals.get_mut(&terminal) {
-                    t.agent = None;
+                    t.end_monitor();
                 }
                 self.sink.event(AgentEvent::Ended { terminal });
             }
@@ -500,7 +574,7 @@ impl HostThread {
             return;
         };
         let a = self.adapters[adapter].clone();
-        t.agent = None;
+        t.end_monitor();
         if replacing {
             // The new monitor reads its sources again from the start.
             self.sink.event(AgentEvent::ActivityReset { terminal });
@@ -526,7 +600,12 @@ impl HostThread {
             adapter: a.id.clone(),
             name: a.name.clone(),
         });
-        drive(&*self.sink, terminal, t, VecDeque::new(), first);
+        let pace = Pace {
+            budget: self.budget,
+            clock: &*self.clock,
+        };
+        let driven = start(&*self.sink, terminal, t, pace, first);
+        wait_behind(&mut self.deferred, terminal, driven);
         if detection == Detection::ByProcess
             && let Some(ask) = self.consent.offer(terminal, &a)
         {
@@ -603,43 +682,58 @@ impl HostThread {
         self.feed(terminal, AgentInput::Hook { json });
     }
 
-    /// Hands `input` to `terminal`'s monitor, if it has one.
+    /// Hands `input` to `terminal`'s monitor, if it has one (behind its waiting inputs, if any).
     fn feed(&mut self, terminal: TerminalId, input: AgentInput) {
+        let pace = Pace {
+            budget: self.budget,
+            clock: &*self.clock,
+        };
         if let Some(t) = self.terminals.get_mut(&terminal) {
-            drive(
-                &*self.sink,
-                terminal,
-                t,
-                VecDeque::from([input]),
-                Vec::new(),
-            );
+            let driven = drive(&*self.sink, terminal, t, pace, VecDeque::from([input]));
+            wait_behind(&mut self.deferred, terminal, driven);
         }
     }
 
+    /// Polls the watches of every monitor with no inputs waiting; a waiting one's files are
+    /// polled once its queue has run, and lose nothing meanwhile (a watch reads from where it
+    /// stopped).
     fn poll_watches(&mut self) {
+        let pace = Pace {
+            budget: self.budget,
+            clock: &*self.clock,
+        };
         for (&terminal, t) in &mut self.terminals {
+            if t.deferred.is_some() {
+                continue;
+            }
             let Some(agent) = t.agent.as_mut() else {
                 continue;
             };
             let inputs: VecDeque<AgentInput> =
                 agent.watches.iter_mut().flat_map(Watch::poll).collect();
             if !inputs.is_empty() {
-                drive(&*self.sink, terminal, t, inputs, Vec::new());
+                let driven = drive(&*self.sink, terminal, t, pace, inputs);
+                wait_behind(&mut self.deferred, terminal, driven);
             }
         }
     }
 
     fn tick(&mut self) {
         self.watch_execs();
+        let pace = Pace {
+            budget: self.budget,
+            clock: &*self.clock,
+        };
         for (&terminal, t) in &mut self.terminals {
             if t.agent.is_some() {
-                drive(
+                let driven = drive(
                     &*self.sink,
                     terminal,
                     t,
+                    pace,
                     VecDeque::from([AgentInput::Tick]),
-                    Vec::new(),
                 );
+                wait_behind(&mut self.deferred, terminal, driven);
             }
         }
     }
