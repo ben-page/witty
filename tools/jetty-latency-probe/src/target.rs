@@ -14,16 +14,12 @@ use std::fs::File;
 use std::io::{self, Write as _};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
 use crate::measure::{Alive, Launch, SampleTimes};
 
 /// The preset names [`Target::preset`] knows.
 pub const PRESETS: [&str; 3] = ["alacritty", "spike", "jetty"];
 
-/// Where the spike benchmarks keep their own Alacritty build, relative to the
-/// repository root.
-pub const BUNDLED_ALACRITTY: &str = "spike/target/bench/tools/bin/alacritty";
 /// The spike server's release binary, relative to the repository root.
 const SPIKE_SERVER: &str = "spike/target/release/spike-server";
 /// The spike client's release binary, relative to the repository root.
@@ -51,15 +47,11 @@ const JETTY_TRACE_DIR: &str = "target/gate/latency-trace";
 /// What every preset runs inside the terminal: clear the screen, then swallow
 /// input. The terminal echoes typed keys; nothing executes them.
 const SHELL: [&str; 3] = ["sh", "-c", "clear; exec cat > /dev/null"];
-/// Alacritty option: a blinking cursor would change the typed region without
-/// typing and fail calibration's quiet check.
-const ALACRITTY_NO_BLINK: &str = "cursor.style.blinking=\"Never\"";
-/// Alacritty option: start maximized.
-const ALACRITTY_MAXIMIZED: &str = "window.startup_mode=\"Maximized\"";
-
+mod alacritty;
 mod error;
 mod process;
 
+pub use alacritty::BUNDLED_ALACRITTY;
 pub use error::TargetError;
 pub use process::CommandLine;
 use process::{Children, path_socket_listening, socket_listed};
@@ -167,15 +159,7 @@ impl Target {
     #[must_use]
     pub fn preset(name: &str, repo_root: &Path) -> Option<Self> {
         match name {
-            "alacritty" => {
-                let bundled = repo_root.join(BUNDLED_ALACRITTY);
-                let bin = if bundled.is_file() {
-                    bundled
-                } else {
-                    PathBuf::from("alacritty")
-                };
-                Some(Self::Alacritty { bin })
-            }
+            "alacritty" => Some(alacritty::preset(repo_root)),
             "spike" => Some(Self::Spike {
                 server: repo_root.join(SPIKE_SERVER),
                 client: repo_root.join(SPIKE_CLIENT),
@@ -227,20 +211,7 @@ impl Target {
         let Self::Alacritty { bin } = self else {
             return None;
         };
-        let Some(path) = resolve_program(bin, std::env::var_os("PATH").as_deref()) else {
-            return Some(format!("alacritty binary: {} (not found)", bin.display()));
-        };
-        let line = version_line(&path);
-        let version = Command::new(&line.program)
-            .args(&line.args)
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()
-            .map_or_else(
-                |e| format!("version unknown: {e}"),
-                |out| first_line(&out.stdout),
-            );
-        Some(format!("alacritty binary: {} ({version})", path.display()))
+        Some(alacritty::identify(bin))
     }
 
     /// Checks that the target's binaries exist, so a missing build is
@@ -252,9 +223,7 @@ impl Target {
     /// binary. A [`Target::Command`] is not checked (`sh` reports it).
     pub fn check(&self) -> Result<(), TargetError> {
         match self {
-            Self::Alacritty { bin } if !program_exists(bin) => {
-                Err(TargetError::AlacrittyNotFound { bin: bin.clone() })
-            }
+            Self::Alacritty { bin } => alacritty::check(bin),
             Self::Spike { server, client } if !server.is_file() || !client.is_file() => {
                 Err(TargetError::SpikeNotFound {
                     server: server.clone(),
@@ -293,11 +262,7 @@ impl Target {
             private_root: None,
         };
         match self {
-            Self::Alacritty { bin } => {
-                running
-                    .children
-                    .start("alacritty", &alacritty_line(bin, maximized), &[], None)?;
-            }
+            Self::Alacritty { bin } => return alacritty::spawn(bin, maximized),
             Self::Command(cmd) => running.children.start(cmd, &command_line(cmd), &[], None)?,
             Self::Spike { server, client } => {
                 let socket = launches.socket_name();
@@ -411,48 +376,6 @@ impl Alive for Running {
     fn stop(mut self) -> Result<(), TargetError> {
         self.shutdown()
     }
-}
-
-/// True if `bin` is an existing file, or a bare name found on `PATH`.
-fn program_exists(bin: &Path) -> bool {
-    resolve_program(bin, std::env::var_os("PATH").as_deref()).is_some()
-}
-
-/// The file `bin` names: `bin` itself if it is a path to an existing file,
-/// else the first directory in `path_var` (a `PATH` value) holding it.
-fn resolve_program(bin: &Path, path_var: Option<&OsStr>) -> Option<PathBuf> {
-    if bin.components().count() > 1 {
-        return bin.is_file().then(|| bin.to_path_buf());
-    }
-    std::env::split_paths(path_var?)
-        .map(|dir| dir.join(bin))
-        .find(|candidate| candidate.is_file())
-}
-
-/// `bin --version`.
-fn version_line(bin: &Path) -> CommandLine {
-    CommandLine::new(bin, &["--version"])
-}
-
-/// The first line of a program's output, trimmed.
-fn first_line(output: &[u8]) -> String {
-    String::from_utf8_lossy(output)
-        .lines()
-        .next()
-        .unwrap_or_default()
-        .trim()
-        .to_owned()
-}
-
-/// Alacritty running [`SHELL`], cursor blink off, optionally maximized.
-fn alacritty_line(bin: &Path, maximized: bool) -> CommandLine {
-    let mut args = vec!["-o", ALACRITTY_NO_BLINK];
-    if maximized {
-        args.extend(["-o", ALACRITTY_MAXIMIZED]);
-    }
-    args.push("-e");
-    args.extend(SHELL);
-    CommandLine::new(bin, &args)
 }
 
 /// The spike server on `socket`, running [`SHELL`].
@@ -957,42 +880,6 @@ mod tests {
     }
 
     #[test]
-    fn alacritty_args_disable_blink_and_maximize() {
-        let line = alacritty_line(Path::new("/bin/alacritty"), true);
-        assert_eq!(
-            strings(&line),
-            [
-                "/bin/alacritty",
-                "-o",
-                "cursor.style.blinking=\"Never\"",
-                "-o",
-                "window.startup_mode=\"Maximized\"",
-                "-e",
-                "sh",
-                "-c",
-                "clear; exec cat > /dev/null",
-            ]
-        );
-    }
-
-    #[test]
-    fn alacritty_no_maximize_keeps_blink_off() {
-        let line = alacritty_line(Path::new("alacritty"), false);
-        assert_eq!(
-            strings(&line),
-            [
-                "alacritty",
-                "-o",
-                "cursor.style.blinking=\"Never\"",
-                "-e",
-                "sh",
-                "-c",
-                "clear; exec cat > /dev/null",
-            ]
-        );
-    }
-
-    #[test]
     fn spike_server_runs_cat_on_the_socket() {
         let line = spike_server_line(Path::new("/s/spike-server"), "sock-1");
         assert_eq!(
@@ -1034,42 +921,6 @@ mod tests {
     fn socket_names_are_unique() {
         let launches = Launches::default();
         assert_ne!(launches.socket_name(), launches.socket_name());
-    }
-
-    #[test]
-    fn program_resolves_by_path_or_on_path_var() {
-        let dir = tempfile::tempdir().unwrap();
-        let bin = dir.path().join("alacritty");
-        std::fs::write(&bin, b"").unwrap();
-        let path_var = std::env::join_paths([Path::new("/nonexistent"), dir.path()]).unwrap();
-        // A bare name is looked up on PATH, first match wins.
-        assert_eq!(
-            resolve_program(Path::new("alacritty"), Some(&path_var)),
-            Some(bin.clone())
-        );
-        assert_eq!(resolve_program(Path::new("alacritty"), None), None);
-        assert_eq!(resolve_program(Path::new("nope"), Some(&path_var)), None);
-        // A path is taken as is, if the file exists.
-        assert_eq!(resolve_program(&bin, None), Some(bin.clone()));
-        assert_eq!(resolve_program(&dir.path().join("nope"), None), None);
-    }
-
-    #[test]
-    fn version_is_asked_with_dash_dash_version() {
-        assert_eq!(
-            strings(&version_line(Path::new("/b/alacritty"))),
-            ["/b/alacritty", "--version"]
-        );
-    }
-
-    #[test]
-    fn version_output_is_its_first_line() {
-        assert_eq!(
-            first_line(b"alacritty 0.15.1 (abc)\nmore\n"),
-            "alacritty 0.15.1 (abc)"
-        );
-        assert_eq!(first_line(b"  x 1  "), "x 1");
-        assert_eq!(first_line(b""), "");
     }
 
     #[test]
