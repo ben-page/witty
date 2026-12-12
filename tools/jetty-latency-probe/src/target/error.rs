@@ -1,3 +1,5 @@
+//! [`TargetError`]: why a target could not be checked, started or kept running.
+
 use std::io;
 use std::path::PathBuf;
 use std::process::ExitStatus;

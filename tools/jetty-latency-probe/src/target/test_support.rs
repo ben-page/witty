@@ -1,6 +1,8 @@
 //! Helpers the target modules' tests share.
 
-use super::CommandLine;
+use std::process::Child;
+
+use super::process::{CommandLine, command};
 
 /// `err` and its sources, outermost first, as one line.
 pub(super) fn chain(err: &dyn std::error::Error) -> String {
@@ -19,4 +21,16 @@ pub(super) fn strings(line: &CommandLine) -> Vec<String> {
         .chain(&line.args)
         .map(|s| s.to_string_lossy().into_owned())
         .collect()
+}
+
+pub(super) fn sleeper() -> Child {
+    command(
+        &CommandLine {
+            program: "sleep".into(),
+            args: vec!["30".into()],
+        },
+        &[],
+    )
+    .spawn()
+    .unwrap()
 }

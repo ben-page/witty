@@ -6,23 +6,15 @@
 //! lists are built by pure functions (unit-tested); [`Target::spawn`] only
 //! runs them.
 //!
-//! Each child gets its own process group, so a Ctrl-C in the probe's terminal
-//! reaches only the probe, which then stops typing before the targets go
-//! away. [`Running`] kills each child's whole process group on drop, which
-//! also catches processes a `--cmd` shell forked.
+//! Each child gets its own process group (see [`process`]).
 
 use std::cell::Cell;
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, Write as _};
 use std::os::unix::fs::PermissionsExt;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::thread;
-use std::time::{Duration, Instant};
-
-use rustix::process::{Pid, Signal, kill_process_group};
+use std::process::{Command, Stdio};
 
 use crate::measure::{Alive, Launch, SampleTimes};
 
@@ -66,13 +58,11 @@ const ALACRITTY_NO_BLINK: &str = "cursor.style.blinking=\"Never\"";
 const ALACRITTY_MAXIMIZED: &str = "window.startup_mode=\"Maximized\"";
 
 mod error;
+mod process;
 
 pub use error::TargetError;
-
-/// How long to wait for a server to start listening.
-const READY_TIMEOUT: Duration = Duration::from_secs(5);
-/// How often to look for the server's socket while waiting.
-const READY_POLL: Duration = Duration::from_millis(10);
+pub use process::CommandLine;
+use process::{Children, path_socket_listening, socket_listed};
 
 /// What one run's launches share: the count that numbers the Jetty trace
 /// files and the count that names spike sockets. The composition root makes
@@ -165,24 +155,6 @@ pub enum Target {
     /// Any shell command that opens a terminal window and stays in the
     /// foreground until killed.
     Command(String),
-}
-
-/// A program and its arguments, ready to run.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CommandLine {
-    /// The program to run.
-    pub program: OsString,
-    /// Its arguments.
-    pub args: Vec<OsString>,
-}
-
-impl CommandLine {
-    fn new(program: impl Into<OsString>, args: &[&str]) -> Self {
-        Self {
-            program: program.into(),
-            args: args.iter().map(OsString::from).collect(),
-        }
-    }
 }
 
 impl Target {
@@ -315,23 +287,29 @@ impl Target {
     /// comes back as [`TargetError::JettyLaunch`], naming its logs.
     pub fn spawn(&self, launches: &Launches, maximized: bool) -> Result<Running, TargetError> {
         let mut running = Running {
-            children: Vec::new(),
+            children: Children::default(),
             trace_copy: None,
             sample_log: None,
             private_root: None,
         };
         match self {
             Self::Alacritty { bin } => {
-                running.start("alacritty", &alacritty_line(bin, maximized), &[], None)?;
+                running
+                    .children
+                    .start("alacritty", &alacritty_line(bin, maximized), &[], None)?;
             }
-            Self::Command(cmd) => running.start(cmd, &command_line(cmd), &[], None)?,
+            Self::Command(cmd) => running.children.start(cmd, &command_line(cmd), &[], None)?,
             Self::Spike { server, client } => {
                 let socket = launches.socket_name();
                 let server_line = spike_server_line(server, &socket);
-                running.start("spike-server", &server_line, &[], None)?;
+                running
+                    .children
+                    .start("spike-server", &server_line, &[], None)?;
                 // Dropping `running` on an early return kills the server.
-                running.wait_for_socket("spike-server", |table| socket_listed(table, &socket))?;
-                running.start(
+                running
+                    .children
+                    .wait_for_socket("spike-server", |table| socket_listed(table, &socket))?;
+                running.children.start(
                     "spike_client",
                     &spike_client_line(client, &socket, maximized),
                     &[],
@@ -363,6 +341,7 @@ impl Target {
                 // The private root goes when `running` drops, after the logs
                 // are copied to `copy_to`: a failure names that file.
                 running
+                    .children
                     .start(
                         "jetty-server",
                         &jetty_server_line(server),
@@ -370,13 +349,15 @@ impl Target {
                         Some(server_log),
                     )
                     .and_then(|()| {
-                        running.wait_for_socket("jetty-server", |table| {
+                        running.children.wait_for_socket("jetty-server", |table| {
                             path_socket_listening(table, &socket)
                         })
                     })
                     .and_then(|()| {
                         let client_line = jetty_client_line(client, maximized);
-                        running.start("jetty", &client_line, &env, Some(client_log))
+                        running
+                            .children
+                            .start("jetty", &client_line, &env, Some(client_log))
                     })
                     .map_err(|source| TargetError::JettyLaunch {
                         log: copy_to.clone(),
@@ -597,50 +578,11 @@ fn command_line(cmd: &str) -> CommandLine {
     CommandLine::new("sh", &["-c", cmd])
 }
 
-/// True if the `/proc/net/unix` table lists abstract socket `name`.
-///
-/// `interprocess` maps a namespaced name to the Linux abstract namespace
-/// unchanged; the table shows it as `@name` in the last (path) column.
-fn socket_listed(table: &str, name: &str) -> bool {
-    table.lines().skip(1).any(|line| {
-        line.split_whitespace()
-            .nth(7)
-            .and_then(|path| path.strip_prefix('@'))
-            == Some(name)
-    })
-}
-
-/// True if the `/proc/net/unix` table lists a socket bound at `path` that is
-/// listening: its flags (4th column) carry `__SO_ACCEPTCON` (`00010000`, set
-/// by `listen()`) and its state (6th) is unconnected (`01`). A socket that is
-/// only bound has flags `00000000`.
-fn path_socket_listening(table: &str, path: &Path) -> bool {
-    table.lines().skip(1).any(|line| {
-        let cols: Vec<&str> = line.split_whitespace().collect();
-        cols.get(3) == Some(&"00010000")
-            && cols.get(5) == Some(&"01")
-            && cols.get(7).map(Path::new) == Some(path)
-    })
-}
-
-/// The [`Command`] for `line` with `env` set on top of the inherited
-/// environment: no stdin, stdout discarded (stderr kept for diagnostics), in
-/// a new process group.
-fn command(line: &CommandLine, env: &[(OsString, OsString)]) -> Command {
-    let mut cmd = Command::new(&line.program);
-    cmd.envs(env.iter().map(|(k, v)| (k, v)))
-        .args(&line.args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .process_group(0);
-    cmd
-}
-
 /// A started target. Dropping it kills and reaps every child, last started
 /// first (a client before its server), with each child's whole process group.
 pub struct Running {
-    /// `(name, child)` in start order; each child leads its process group.
-    children: Vec<(String, Child)>,
+    /// The started children, which each lead their process group.
+    children: process::Children,
     /// Jetty's logs in the private root and the file they are copied to once
     /// the children are gone.
     trace_copy: Option<(Vec<PathBuf>, PathBuf)>,
@@ -653,54 +595,6 @@ pub struct Running {
 }
 
 impl Running {
-    /// Starts `line` as one more child named `name`, with `env` added and
-    /// its stderr written to `log` if given (else inherited).
-    fn start(
-        &mut self,
-        name: &str,
-        line: &CommandLine,
-        env: &[(OsString, OsString)],
-        log: Option<&Path>,
-    ) -> Result<(), TargetError> {
-        let mut cmd = command(line, env);
-        if let Some(log) = log {
-            cmd.stderr(File::create(log).map_err(TargetError::io("creating a child's log"))?);
-        }
-        let child = cmd.spawn().map_err(|source| TargetError::Spawn {
-            name: name.to_owned(),
-            program: line.program.to_string_lossy().into_owned(),
-            source,
-        })?;
-        self.children.push((name.to_owned(), child));
-        Ok(())
-    }
-
-    /// Waits until `listening` accepts the `/proc/net/unix` table, failing if
-    /// a child exits or [`READY_TIMEOUT`] passes; `server` names the server
-    /// in the error.
-    fn wait_for_socket(
-        &mut self,
-        server: &str,
-        listening: impl Fn(&str) -> bool,
-    ) -> Result<(), TargetError> {
-        let deadline = Instant::now() + READY_TIMEOUT;
-        loop {
-            self.check_alive()?;
-            let table = std::fs::read_to_string("/proc/net/unix")
-                .map_err(TargetError::io("reading /proc/net/unix"))?;
-            if listening(&table) {
-                return Ok(());
-            }
-            if Instant::now() >= deadline {
-                return Err(TargetError::NotListening {
-                    server: server.to_owned(),
-                    within: READY_TIMEOUT,
-                });
-            }
-            thread::sleep(READY_POLL);
-        }
-    }
-
     /// Checks that no child has exited (a dead target means typed keys would
     /// go to some other window).
     ///
@@ -708,18 +602,7 @@ impl Running {
     /// [`TargetError::Exited`] naming the child and its exit status, or
     /// [`TargetError::Io`] if querying a child failed.
     pub fn check_alive(&mut self) -> Result<(), TargetError> {
-        for (name, child) in &mut self.children {
-            let status = child
-                .try_wait()
-                .map_err(TargetError::io("querying a child process"))?;
-            if let Some(status) = status {
-                return Err(TargetError::Exited {
-                    name: name.clone(),
-                    status,
-                });
-            }
-        }
-        Ok(())
+        self.children.check_alive()
     }
 
     /// Kills and reaps every child, last started first, then copies the
@@ -730,19 +613,7 @@ impl Running {
     /// [`TargetError::CopyLogs`] if the copy failed; the children are gone
     /// either way, and a failed copy loses only the trace.
     fn shutdown(&mut self) -> Result<(), TargetError> {
-        for (_, mut child) in self.children.drain(..).rev() {
-            // The child leads its own group (`process_group(0)`), so its pid
-            // is the group id. The kernel doesn't reuse a pid while it is
-            // still some group's id, so this can't hit an unrelated group
-            // unless the whole group is gone. An error means the group is
-            // gone; then fall back to the child alone. Nothing to report
-            // from either.
-            let group = Pid::from_child(&child);
-            if kill_process_group(group, Signal::KILL).is_err() {
-                let _ = child.kill();
-            }
-            let _ = child.wait();
-        }
+        self.children.kill_all();
         // Before the private root goes.
         match self.trace_copy.take() {
             Some((logs, to)) => {
@@ -938,7 +809,7 @@ mod tests {
         // The copy's directory would sit under a plain file.
         let to = blocker.join("jetty-1.log");
         let running = Running {
-            children: Vec::new(),
+            children: Children::default(),
             trace_copy: Some((Vec::new(), to.clone())),
             sample_log: None,
             private_root: None,
@@ -955,7 +826,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("probe-1.log");
         let mut running = Running {
-            children: Vec::new(),
+            children: Children::default(),
             trace_copy: None,
             sample_log: Some(log.clone()),
             private_root: None,
@@ -977,7 +848,7 @@ mod tests {
         );
         // A launch without a trace keeps nothing.
         let mut untraced = Running {
-            children: Vec::new(),
+            children: Children::default(),
             trace_copy: None,
             sample_log: None,
             private_root: None,
@@ -1047,25 +918,6 @@ mod tests {
                 !strings(&jetty_client_line(client, max)).contains(&"--foreground-server".into())
             );
         }
-    }
-
-    #[test]
-    fn path_socket_listening_requires_listen_flag() {
-        let table = "\
-Num       RefCount Protocol Flags    Type St Inode Path
-0000000000000000: 00000002 00000000 00010000 0001 01 4242 /t/run/jetty/server.sock
-0000000000000000: 00000002 00000000 00000000 0001 01 4243 /t/bound/only.sock
-0000000000000000: 00000002 00000000 00010000 0001 01 4244 /run/user/1000/bus
-";
-        assert!(path_socket_listening(
-            table,
-            Path::new("/t/run/jetty/server.sock")
-        ));
-        assert!(!path_socket_listening(
-            table,
-            Path::new("/t/bound/only.sock")
-        ));
-        assert!(!path_socket_listening(table, Path::new("/t/run/jetty")));
     }
 
     #[test]
@@ -1185,19 +1037,6 @@ Num       RefCount Protocol Flags    Type St Inode Path
     }
 
     #[test]
-    fn listening_abstract_socket_is_found() {
-        let table = "\
-Num       RefCount Protocol Flags    Type St Inode Path
-0000000000000000: 00000002 00000000 00010000 0001 01 4242 @latency-probe-7-0
-0000000000000000: 00000003 00000000 00000000 0001 03 4243
-0000000000000000: 00000002 00000000 00010000 0001 01 4244 /run/user/1000/bus
-";
-        assert!(socket_listed(table, "latency-probe-7-0"));
-        assert!(!socket_listed(table, "latency-probe-7"));
-        assert!(!socket_listed(table, "run/user/1000/bus"));
-    }
-
-    #[test]
     fn program_resolves_by_path_or_on_path_var() {
         let dir = tempfile::tempdir().unwrap();
         let bin = dir.path().join("alacritty");
@@ -1245,18 +1084,6 @@ Num       RefCount Protocol Flags    Type St Inode Path
             missing.identify().as_deref(),
             Some("alacritty binary: /nonexistent/alacritty (not found)")
         );
-    }
-
-    fn sleeper() -> Child {
-        command(
-            &CommandLine {
-                program: "sleep".into(),
-                args: vec!["30".into()],
-            },
-            &[],
-        )
-        .spawn()
-        .unwrap()
     }
 
     #[test]
@@ -1307,22 +1134,5 @@ Num       RefCount Protocol Flags    Type St Inode Path
             matches!(&err, TargetError::JettyLaunch { copy: Some(_), .. }),
             "{err:?}"
         );
-    }
-
-    #[test]
-    fn running_drop_kills_and_reaps_children() {
-        let (a, b) = (sleeper(), sleeper());
-        let pids = [a.id(), b.id()];
-        let mut running = Running {
-            children: vec![("a".into(), a), ("b".into(), b)],
-            trace_copy: None,
-            sample_log: None,
-            private_root: None,
-        };
-        running.check_alive().unwrap();
-        drop(running);
-        for pid in pids {
-            assert!(!Path::new(&format!("/proc/{pid}")).exists(), "{pid}");
-        }
     }
 }
