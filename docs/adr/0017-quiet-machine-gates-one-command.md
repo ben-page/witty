@@ -1,6 +1,6 @@
 # 0017. Quiet-machine gates run through one owner-run command
 
-- Status: Accepted (2026-12-07)
+- Status: Accepted (2026-12-07); the `bench-ab.sh` verdict rule amended by 0040
 - Date: 2026-12-07
 - Deciders: owner, Claude session
 
