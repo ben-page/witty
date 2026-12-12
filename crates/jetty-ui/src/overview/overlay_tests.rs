@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 use egui::{Event, Key, Modifiers};
 use jetty_config::{Action, Chord, default_bindings, parse_chord};
 use jetty_protocol::{
-    AttachTo, ClientMsg, CursorView, KeyEvent, KeyKind, OverviewRequest, OverviewView, RowBuilder,
-    StatusView, Style, TermUpdate, TerminalId, WorkspaceId,
+    AttachTo, ClientMsg, KeyEvent, KeyKind, OverviewRequest, OverviewView, StatusView, TerminalId,
+    WorkspaceId,
 };
 use jetty_render::GridView;
 
@@ -22,6 +22,7 @@ use super::{GroupBy, ListOptions, Row, StateFilter, quit_all_text, visible_rows}
 use crate::app::WindowTarget;
 use crate::input::key_event;
 use crate::key_tags::KeyTagger;
+use crate::mirror::test_views::update;
 
 const CTRL_SHIFT: Modifiers = Modifiers {
     alt: false,
@@ -807,22 +808,6 @@ fn rows_are_rebuilt_only_when_their_inputs_change() {
     s.invalidate();
     s.refresh(&[], mine());
     assert_eq!(s.rebuilds(), built + 4);
-}
-
-fn update(term: u64, seq: u64) -> TermUpdate {
-    let mut b = RowBuilder::new();
-    b.push_cell('$', &[], Style::default());
-    let first = b.finish(0);
-    let second = b.finish(1);
-    let mut u = TermUpdate::default();
-    u.term = t(term);
-    u.seq = seq;
-    u.cols = 4;
-    u.rows = 2;
-    u.full = true;
-    u.changed = vec![first, second];
-    u.cursor = CursorView::default();
-    u
 }
 
 #[test]

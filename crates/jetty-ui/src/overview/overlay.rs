@@ -17,6 +17,7 @@ use jetty_protocol::{
     AttachTo, ClientMsg, OverviewRequest, OverviewView, SessionId, SessionView, StatusView,
     TermUpdate, TerminalId, TerminalView, WorkspaceId, WorkspaceSummary,
 };
+use jetty_render::GridView;
 
 use super::actions::{Outcome, RowAction, outcome, quit_all_text, row_actions};
 use super::dialogs::OverviewDialog;
@@ -426,6 +427,20 @@ impl OverviewState {
     /// a terminal outside the workspace is never passed (it would be stale).
     pub(crate) fn screen<'a>(&'a self, own: Option<&'a TermView>) -> Option<&'a TermView> {
         own.or(self.preview_view.as_ref())
+    }
+
+    /// Copies the part of [`screen`](Self::screen)`(own)` that fits `fit`
+    /// `(cols, rows)` into the preview's grid, and returns it to prepare;
+    /// `None` with nothing previewed or no screen for it.
+    pub(crate) fn sync_shown(
+        &mut self,
+        own: Option<&TermView>,
+        fit: (u16, u16),
+    ) -> Option<&mut GridView> {
+        let term = self.preview?;
+        let src = own.or(self.preview_view.as_ref())?;
+        self.shown.sync(term, &src.grid, fit);
+        Some(&mut self.shown.grid)
     }
 
     /// Opened again while open: a Quit and End Everything request raises

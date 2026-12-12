@@ -65,7 +65,7 @@ pub(super) fn size_msgs(sent: Vec<ClientMsg>) -> Vec<ClientMsg> {
 }
 
 /// A workspace `other` with terminal 9, shown in window 2 (not this one).
-fn other_workspace() -> OverviewWorkspace {
+pub(super) fn other_workspace() -> OverviewWorkspace {
     let mut tab = OverviewTab::default();
     tab.id = TabId::from(12);
     tab.terminals = [overview_term(term(9), StatusView::Idle)].into();
@@ -78,7 +78,7 @@ fn other_workspace() -> OverviewWorkspace {
 }
 
 /// Selects `t`'s row in the Overview, so the preview shows `t`.
-fn select_term(app: &mut ClientApp, t: TerminalId) {
+pub(super) fn select_term(app: &mut ClientApp, t: TerminalId) {
     let ov = app.overview.as_mut().expect("open");
     // Grouped by workspace every terminal has a row (by status the idle
     // ones fold away).

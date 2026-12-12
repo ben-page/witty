@@ -6,14 +6,16 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use egui::{Event, Id, Key, LayerId, Modifiers, Order, PointerButton, Popup, Pos2, pos2};
+use egui::{Event, Id, Key, LayerId, Modifiers, Order, PointerButton, Popup, Pos2, Rect, pos2};
 use jetty_protocol::{
     ClientMsg, OverviewRequest, OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace,
     SplitDir, StatusView, TabId, TerminalId, WindowId, WorkspaceId,
 };
 
 use super::ClientApp;
-use super::test_support::{AREA, FrameIn, split, term, term_view};
+use super::preview_hold_tests::{other_workspace, select_term};
+use super::test_support::{AREA, FrameIn, callback_rects, split, term, term_view};
+use crate::mirror::test_views::update;
 use crate::overview::{CARD_GAP, GroupBy, Row, frame};
 use crate::test_events::press_with;
 
@@ -933,4 +935,82 @@ fn overview_preview_paste_sends_when_bracketed() {
             if *t == term(3) && text.as_str() == "a\nb")),
         "{sent:?}"
     );
+}
+
+/// The rect the tests prepare the preview's grid for.
+const PREVIEW_GRID: Rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(600.0, 300.0));
+
+/// A window whose Overview previews terminal 9, which is listed in another
+/// workspace. `in_workspace`: a pane of this window shows 9 too. `own`: the
+/// window holds a screen for 9. `streamed`: the preview was streamed a
+/// screen (4 columns wide, unlike the window's 80).
+fn previewing_nine(in_workspace: bool, own: bool, streamed: bool) -> ClientApp {
+    let mut app = ClientApp::for_test();
+    let other = if in_workspace { term(9) } else { term(2) };
+    app.show(split(SplitDir::Right, term(1), other));
+    app.add_term(term(1), term_view(80, 24, 0, 0));
+    if own {
+        app.add_term(term(9), term_view(80, 24, 0, 0));
+    }
+    app.open_overview(OverviewRequest::Show);
+    let mut view = jetty_view(&app);
+    view.workspaces
+        .try_push(other_workspace())
+        .expect("within the cap");
+    app.overview_view(view);
+    app.refresh_overview();
+    select_term(&mut app, term(9));
+    if streamed {
+        app.overview
+            .as_mut()
+            .expect("open")
+            .apply_preview(&update(9, 1));
+    }
+    app
+}
+
+/// Whether a frame paints the preview's grid, and the columns of the grid
+/// the window prepares for it (`None`: it prepares nothing).
+fn painted_and_prepared(app: &mut ClientApp) -> (bool, Option<u16>) {
+    // The first pass lays the overlay out and knows its widgets.
+    app.frame(FrameIn::new(vec![]).after(0.1));
+    let out = app.frame(FrameIn::new(vec![]).after(0.1));
+    let painted = !callback_rects(&out).is_empty();
+    let prepared = app.preview_grid(PREVIEW_GRID).map(|g| g.cols());
+    (painted, prepared)
+}
+
+#[test]
+fn a_painted_preview_was_prepared_from_the_same_screen() {
+    // Eight combinations: the window's screen only shows for a terminal in
+    // its workspace, else the streamed one.
+    for in_workspace in [false, true] {
+        for own in [false, true] {
+            for streamed in [false, true] {
+                let mut app = previewing_nine(in_workspace, own, streamed);
+                let (painted, prepared) = painted_and_prepared(&mut app);
+                let case = format!("in workspace {in_workspace}, own {own}, streamed {streamed}");
+                let cols = if in_workspace && own {
+                    // The window's 80 columns, cut to what fits.
+                    Some(app.preview_fit(PREVIEW_GRID).0.min(80))
+                } else if streamed {
+                    Some(4)
+                } else {
+                    None
+                };
+                assert_eq!(painted, cols.is_some(), "painted: {case}");
+                assert_eq!(prepared, cols, "prepared: {case}");
+                // Twice in one frame (an atlas eviction prepares again).
+                let again = app.preview_grid(PREVIEW_GRID).map(|g| g.cols());
+                assert_eq!(again, cols, "prepared twice: {case}");
+            }
+        }
+    }
+}
+
+#[test]
+fn nothing_previewed_paints_and_prepares_nothing() {
+    let mut app = with_overview();
+    app.overview.as_mut().expect("open").preview = None;
+    assert_eq!(painted_and_prepared(&mut app), (false, None));
 }

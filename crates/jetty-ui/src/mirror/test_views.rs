@@ -3,7 +3,8 @@
 //! re-exports them) use the same ones.
 
 use jetty_protocol::{
-    LayoutNode, Pos, ScratchView, ScreenView, SplitDir, TabView, TerminalId, WorkspaceView,
+    CursorView, LayoutNode, Pos, RowBuilder, ScratchView, ScreenView, SplitDir, Style, TabView,
+    TermUpdate, TerminalId, WorkspaceView,
 };
 
 use crate::term_view::TermView;
@@ -65,4 +66,22 @@ pub(crate) fn term_view(cols: u16, rows: u16, history: u32, offset: u32) -> Term
         .map(|line| Pos::new(ScreenView::Primary, line, 0))
         .collect();
     v
+}
+
+/// A full streamed update for terminal `term` at `seq`: a 4 by 2 screen
+/// whose cells are all `$`.
+pub(crate) fn update(term: u64, seq: u64) -> TermUpdate {
+    let mut b = RowBuilder::new();
+    b.push_cell('$', &[], Style::default());
+    let first = b.finish(0);
+    let second = b.finish(1);
+    let mut u = TermUpdate::default();
+    u.term = self::term(term);
+    u.seq = seq;
+    u.cols = 4;
+    u.rows = 2;
+    u.full = true;
+    u.changed = vec![first, second];
+    u.cursor = CursorView::default();
+    u
 }

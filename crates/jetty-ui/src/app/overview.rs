@@ -10,13 +10,14 @@ use std::time::Instant;
 use egui::Rect;
 use jetty_core::grid_dims;
 use jetty_protocol::{OverviewRequest, OverviewView, TermUpdate, TerminalId};
-use jetty_render::RenderResources;
+use jetty_render::{GridView, RenderResources};
 
 use super::empty_window::{CloseStep, Toggle};
 use super::raise::Bring;
 use super::{ClientApp, Confirmed, Dialog, PasteFrom, WindowTarget};
 use crate::chrome::color32;
 use crate::command::Command;
+use crate::mirror::Mirror;
 use crate::overview::dialogs::OverviewDialog;
 use crate::overview::frame::{self, Look, OverlayRects};
 use crate::overview::overlay::{Effect, OverviewState, UpdateRoute, route_update};
@@ -181,7 +182,7 @@ impl ClientApp {
     /// Whether the previewed `term` has bracketed paste on: its screen as
     /// the overlay shows it (see [`OverviewState::screen`]); off with none.
     pub(super) fn previewed_bracketed(&self, term: TerminalId) -> bool {
-        let own = self.own_screen(term);
+        let own = Self::own_screen(&self.mirror, term);
         self.overview
             .as_ref()
             .and_then(|ov| ov.screen(own))
@@ -189,10 +190,11 @@ impl ClientApp {
     }
 
     /// The window's own copy of `term`, only while it is in this workspace
-    /// (a copy of any other terminal would be stale).
-    fn own_screen(&self, term: TerminalId) -> Option<&TermView> {
-        if self.in_workspace(term) {
-            self.mirror.term(term)
+    /// (a copy of any other terminal would be stale). An associated function of
+    /// the mirror, so the overlay can be borrowed mutably beside it.
+    fn own_screen(mirror: &Mirror, term: TerminalId) -> Option<&TermView> {
+        if mirror.in_workspace(term) {
+            mirror.term(term)
         } else {
             None
         }
@@ -311,20 +313,21 @@ impl ClientApp {
         rs: &egui_wgpu::RenderState,
         grid: Rect,
     ) {
-        let Some(term) = self.overview.as_ref().and_then(|ov| ov.preview) else {
+        let px = [grid.width() * self.ppp, grid.height() * self.ppp];
+        let Some(shown) = self.preview_grid(grid) else {
             return;
         };
-        let own = self.in_workspace(term);
+        res.prepare(preview_key(), &rs.device, &rs.queue, shown, px);
+    }
+
+    /// The GPU-free half of [`Self::prepare_overview`]: the previewed
+    /// terminal's grid, copied to fit `grid` from the screen the overlay
+    /// paints (see [`OverviewState::screen`]); `None` with nothing to show.
+    pub(super) fn preview_grid(&mut self, grid: Rect) -> Option<&mut GridView> {
+        let term = self.overview.as_ref()?.preview?;
         let fit = self.preview_fit(grid);
-        let Some(ov) = &mut self.overview else { return };
-        // By ownership: the window's copy only for its own terminals.
-        let src = match (own, self.mirror.term(term), &ov.preview_view) {
-            (true, Some(v), _) | (false, _, Some(v)) => &v.grid,
-            _ => return,
-        };
-        let px = [grid.width() * self.ppp, grid.height() * self.ppp];
-        ov.shown.sync(term, src, fit);
-        res.prepare(preview_key(), &rs.device, &rs.queue, &mut ov.shown.grid, px);
+        let own = Self::own_screen(&self.mirror, term);
+        self.overview.as_mut()?.sync_shown(own, fit)
     }
 
     /// Draws the overlay and carries out what the pointer asked for.
@@ -333,7 +336,7 @@ impl ClientApp {
         let bg =
             color32(self.settings.get().colors.background).gamma_multiply(self.window_opacity());
         let has_screen = self.overview.as_ref().is_some_and(|ov| {
-            let own = ov.preview.and_then(|t| self.own_screen(t));
+            let own = ov.preview.and_then(|t| Self::own_screen(&self.mirror, t));
             ov.preview.is_some() && ov.screen(own).is_some()
         });
         let look = Look {

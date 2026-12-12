@@ -329,6 +329,17 @@ pub(super) fn shapes(out: &FullOutput) -> Vec<&Shape> {
     all
 }
 
+/// The rects of the paint callbacks (the grids the renderer draws) in `out`.
+pub(super) fn callback_rects(out: &FullOutput) -> Vec<Rect> {
+    shapes(out)
+        .into_iter()
+        .filter_map(|s| match s {
+            Shape::Callback(cb) => Some(cb.rect),
+            _ => None,
+        })
+        .collect()
+}
+
 /// The drawn galley of `text` and its rect on screen.
 pub(super) fn text(out: &FullOutput, text: &str) -> (std::sync::Arc<Galley>, Rect) {
     shapes(out)
