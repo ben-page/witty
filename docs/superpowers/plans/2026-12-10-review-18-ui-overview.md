@@ -590,3 +590,53 @@ over by plan 17's ledger: ruling T7-e and the pinned list). Read each with
   "## Ledger of rulings" (as plan 17 did), commit it, and report it.
 - [ ] Land: `scripts/land.sh` from the worktree; record the sha it prints (`land: LANDED <sha> on main`). Then
   `gh issue close <n> --comment "landed in <sha>"` for each closed issue, and remove the worktree and the branch.
+
+## Ledger of rulings
+
+Executed 2026-12-12 (base main 41187a11, which already held this plan's amended text; rebased onto main before
+landing). Each ruling: what, why, cost if wrong. Follow-ups: #466 (filed), #458 (sizes and structure, commented),
+#122, #161, #218 (comments). Gate at the start: 4989 passed, 0 failed.
+
+- Pre-flight: every issue claim held; no task dropped. `OverviewState` had 45 fields. Plan 15's `jetty-e2e` grep
+  prints nothing because the workspace lists `tests/e2e` by path; the crate exists.
+- R0-1: Task 1's fixtures `update` (to `mirror::test_views`) and `other_workspace`, `select_term` widened for the test.
+- R0-2: `window_target` and `line_field` are named in `lib.rs`'s `//!` (plan 17's module-docs scan).
+- R0-3: `Mirror::update_route(&self, term, streamed)` calls a private pure route function that a table of ids and
+  flags tests; one test drives the method from real `Mirror` state.
+- R0-4 / Task 4: `ToolbarFeedback` carries the Close button; `page` stayed a row count until Task 10. A right-clicked
+  row menu now first draws in the frame after the click (`apply` asks for the repaint, so it shows at once).
+- R0-5: `row_text_tests.rs` beside `row_text.rs`, declared from `overview/mod.rs` (the scan does not follow
+  `#[path]`); `rows.rs` at 451 lines accepted for a pure move.
+- R0-6, R0-8: field writes outside the listed files were rewritten (`collapsed`, `focus`, the dialog in
+  `app/dialogs/tests.rs`); a focus is set as a user sets it; the moved overlay `sample` is `overlay_sample`.
+- R0-7: the exempt chords and the paste pin stay on `OverviewState` (the close chord is read in every focus; the
+  search box needs its own pin): `enum PasteFor { Preview(TerminalId), Search }`, `Search` added in Task 13 — a
+  deviation from "PreviewState owns the key router's exempt chords and the paste pin"; cost: a later move.
+- R0-9: `OverviewFacts { has_workspace, window_mode }` with `opens_windows()` — a bool loses `mode != Window` and
+  `switches()`; built from the same two sources as `WindowFacts`, once per frame.
+- R0-10: `LineField::key(&KeyUnit)` and `insert(&str)`, no chord flag (plan 17 pairs a press with its text);
+  `SearchBar::query()` replaces the public field. A commit from an input method would enter through `insert`.
+- R0-11: the status-set grep covers `Done|Failed|NewOutput` (3 sites to 1); Help's "Delete ends the row's terminal"
+  became "closes" with the vocabulary row; the sheet rename reached `app.rs`, `app/view.rs`, the Overview's shell and
+  tests, and the user docs.
+- R0-12: #122's Find-chord-focuses-the-box and the Close button / Quiet heading pointer tests stay open on #122.
+- R0-14: `the_higher_owner_wins` takes menu mode over the Overview as its own case (and an allow for its length).
+- T6: `select_next` takes `impl IntoIterator<Item = &Row>` (copies no rows; the model's tests compile unchanged).
+- T7: `PreviewState::apply_update` drops an update for any terminal but the streamed one (the plan's "a screen of
+  another terminal cannot be shown"); nothing visible changes because the window's route already filters.
+- T8: `keys.rs` and `feedback.rs` reach the private fields through about 14 narrow `pub(super)` methods (sibling files,
+  no `#[path]`); `OverviewState` ends at 12 fields, not about ten (R0-7's two fields and the search field);
+  `RowMenu::actions` is test-only.
+- T10: a zero list height pages one row, as before (an earlier draft kept the last height; ruled back).
+- T11: an open row menu keeps its last drawn place while its row is scrolled away (as before), and a keyboard-opened
+  menu whose row is not drawn opens at the window's centre (as before): a menu that takes keys is always drawn. Only
+  the keyboard open waits for its row to be scrolled into view, per the decisions row.
+- T15 observations: Close All… before its list arrived used to leave menu mode on (the dialog row ended it once the
+  list was raised); Ctrl+Shift+O with menu mode on is taken by menu mode and the Overview stays shut — kept, pinned.
+- Closing: the rebase's one conflict (`app/ime.rs`) keeps both sides: menu mode off (this plan) and nobody-owns-the-
+  keys off (ui-loose-ends). The module-docs scan's `overview/` skip is deleted (#464).
+- Left for the structure pass (#458): `overlay.rs` 805 lines (its plain types are the first cut), `list_state.rs` 574,
+  `preview_state.rs` 458, `rows.rs` 453, `app/overview.rs` 455; `RowKey` belongs with the list; the query field and
+  the list's copy are kept equal by convention (`field_mut` then `sync_query`).
+- Done when: no drawing function takes state mutably; "tested without a window" holds (Task 8's greps); nothing under
+  `overview/` imports `crate::app`; no allocation added on the paint path.
