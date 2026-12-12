@@ -105,7 +105,7 @@ pub(crate) struct ListState {
     click_hold: Option<f64>,
     /// The list's height on screen when last drawn, in points; `None`
     /// before the first draw (a zero height is a window too small to show
-    /// the list, and does not replace it).
+    /// the list: a page is then one row).
     viewport_height: Option<f32>,
     /// The list's scroll offset when last drawn.
     offset: f32,
@@ -225,10 +225,12 @@ impl ListState {
     /// [`DEFAULT_PAGE`] selectable rows. With nothing selected, the first
     /// (or last) selectable row.
     pub(super) fn page_target(&self, forward: bool) -> Option<usize> {
-        let Some(from) = self.selected.and_then(|i| self.entries.get(i)) else {
+        let Some((at, from)) = self
+            .selected
+            .and_then(|i| self.entries.get(i).map(|e| (i, e)))
+        else {
             return select_next(self.rows(), None, if forward { 1 } else { -1 });
         };
-        let at = self.selected.unwrap_or_default();
         let (before, after) = self.entries.split_at(at);
         if forward {
             self.farthest(
@@ -561,9 +563,7 @@ impl ListState {
     /// the list was drawn with. The selected row's rect stays where it was
     /// last drawn while it is scrolled away.
     pub(super) fn keep_metrics(&mut self, l: &ListFeedback) {
-        if l.viewport_height > 0.0 {
-            self.viewport_height = Some(l.viewport_height);
-        }
+        self.viewport_height = Some(l.viewport_height);
         self.offset = l.offset;
         if l.selected_rect.is_some() {
             self.selected_rect = l.selected_rect;

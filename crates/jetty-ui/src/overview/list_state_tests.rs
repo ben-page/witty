@@ -8,6 +8,7 @@ use jetty_config::RowLayout;
 use super::feedback::ListFeedback;
 use super::list_state::ListState;
 use super::model::selectable;
+use super::row_text::{ROW_H, ROW2_H};
 use super::tests::{by_workspace, four_is, mine, overlay_sample, t, tab, term, view, ws};
 use super::{GroupBy, ListOptions, Row, StateFilter};
 
@@ -263,8 +264,9 @@ fn a_page_key_skips_the_status_views_headings() {
     assert!(to > first);
 }
 
-#[test]
-fn rows_of_equal_height_page_as_many_rows_as_the_viewport_holds() {
+/// Twelve idle terminals under Quiet, `unit` high each, paged by heights
+/// at and just over whole rows.
+fn equal_rows(layout: RowLayout, width: f32, unit: f32) {
     // Twelve idle terminals under Quiet, one line each: every row is as
     // tall as the next.
     let terms = (1..=12).map(|i| term(i, "zsh", StatusView::Idle)).collect();
@@ -278,20 +280,43 @@ fn rows_of_equal_height_page_as_many_rows_as_the_viewport_holds() {
     )]));
     s.toggle_quiet();
     s.refresh(&[], mine());
-    s.set_lines(RowLayout::OneLine, 2000.0);
+    s.set_lines(layout, width);
     let sel = selectable_rows(&s);
+    // The first selectable row is the Quiet header: page from the terminals.
+    let sel = &sel[1..];
     let step = s.entries()[sel[1]].top - s.entries()[sel[0]].top;
+    assert!(
+        (step - unit).abs() < 0.01,
+        "a row is {step} high, not {unit}"
+    );
     assert!(
         sel.windows(2)
             .all(|w| (s.entries()[w[1]].top - s.entries()[w[0]].top - step).abs() < 0.01),
         "the rows differ in height"
     );
-    for rows in 1..=5 {
-        #[allow(clippy::cast_precision_loss)]
-        drawn(&mut s, rows as f32 * step + 1.0);
-        let to = paged(&mut s, sel[0], true);
-        assert_eq!(sel.iter().position(|&i| i == to), Some(rows));
+    for rows in 1..=5_u8 {
+        // Exactly the rows' height, and a point more: both hold `rows` rows
+        // (as the old `floor(height / unit)` did).
+        for extra in [0.0, 1.0] {
+            drawn(&mut s, f32::from(rows) * step + extra);
+            let to = paged(&mut s, sel[0], true);
+            assert_eq!(
+                sel.iter().position(|&i| i == to),
+                Some(usize::from(rows)),
+                "{rows} rows and {extra}"
+            );
+        }
     }
+}
+
+#[test]
+fn rows_of_equal_height_page_as_many_rows_as_the_viewport_holds() {
+    equal_rows(RowLayout::OneLine, 2000.0, ROW_H);
+}
+
+#[test]
+fn two_line_rows_of_equal_height_page_as_many_rows_as_the_viewport_holds() {
+    equal_rows(RowLayout::TwoLine, 100.0, ROW2_H);
 }
 
 #[test]
@@ -301,15 +326,8 @@ fn before_the_list_is_drawn_a_page_is_ten_selectable_rows() {
     assert!(sel.len() > 11);
     assert_eq!(paged(&mut s, sel[0], true), sel[10]);
     assert_eq!(paged(&mut s, sel[11], false), sel[1]);
-    // A zero height (no room for the list) is not a drawn list.
+    // A zero height (no room for the list) is a drawn list: one row.
     drawn(&mut s, 0.0);
-    assert_eq!(paged(&mut s, sel[0], true), sel[10]);
-    drawn(&mut s, 60.0);
-    let to = paged(&mut s, sel[0], true);
-    drawn(&mut s, 0.0);
-    assert_eq!(
-        paged(&mut s, sel[0], true),
-        to,
-        "the last real height holds"
-    );
+    assert_eq!(paged(&mut s, sel[0], true), sel[1]);
+    assert_eq!(paged(&mut s, sel[5], false), sel[4]);
 }
