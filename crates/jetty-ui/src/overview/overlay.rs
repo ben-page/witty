@@ -646,6 +646,10 @@ impl OverviewState {
         };
         if let Some(menu) = RowMenu::new(row, view, &self.homes, facts.window_mode, at) {
             self.menu = Some(menu);
+            if at.is_none() {
+                // Beside the row: the list scrolls it into view first.
+                self.list.show_selected();
+            }
         }
     }
 

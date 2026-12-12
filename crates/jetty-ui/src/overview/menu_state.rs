@@ -29,6 +29,9 @@ pub(crate) struct RowMenu {
     at: Option<Pos2>,
     /// Not drawn yet: the click that opened it is not a click elsewhere.
     fresh: bool,
+    /// The highlight moved since the menu was last drawn: it scrolls the
+    /// highlighted entry into view.
+    follow: bool,
 }
 
 /// What a key or the pointer did to the open row menu.
@@ -69,6 +72,7 @@ impl RowMenu {
             highlight: 0,
             at,
             fresh: true,
+            follow: true,
         })
     }
 
@@ -97,6 +101,11 @@ impl RowMenu {
         self.fresh
     }
 
+    /// Whether the next drawing scrolls the highlighted entry into view.
+    pub(super) fn follow(&self) -> bool {
+        self.follow
+    }
+
     /// A key while it is open: Up and Down move the highlight, Enter runs
     /// the highlighted entry, Escape or the Menu key closes it.
     pub(super) fn key(&mut self, key: Key) -> MenuStep {
@@ -109,6 +118,7 @@ impl RowMenu {
             Key::Escape | Key::Menu => return MenuStep::Closes,
             _ => {}
         }
+        self.follow = true;
         MenuStep::Stays
     }
 
@@ -122,6 +132,7 @@ impl RowMenu {
             MenuStep::Closes
         } else {
             self.fresh = false;
+            self.follow = false;
             MenuStep::Stays
         }
     }

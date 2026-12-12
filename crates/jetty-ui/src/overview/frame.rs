@@ -189,10 +189,7 @@ pub(crate) fn draw(
                 look.bg,
             );
         });
-    // Where this frame drew the selected row; scrolled away, where it was
-    // last drawn.
-    let selected = f.list.selected_rect.or(s.list().selected_rect());
-    f.menu = row_menu::menu(ctx, s, selected);
+    f.menu = row_menu::menu(ctx, s, f.list.selected_rect);
     f
 }
 

@@ -14,7 +14,6 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use egui::Rect;
 use jetty_config::RowLayout;
 use jetty_core::OverviewLayout;
 use jetty_protocol::{
@@ -109,8 +108,6 @@ pub(crate) struct ListState {
     viewport_height: Option<f32>,
     /// The list's scroll offset when last drawn.
     offset: f32,
-    /// Where the selected row was last drawn (the row menu opens beside it).
-    selected_rect: Option<Rect>,
     /// The selection moved: the list scrolls it into view when next drawn.
     scroll_to_selected: bool,
 }
@@ -143,7 +140,6 @@ impl ListState {
             click_hold: None,
             viewport_height: None,
             offset: 0.0,
-            selected_rect: None,
             scroll_to_selected: false,
         }
     }
@@ -266,11 +262,6 @@ impl ListState {
     /// The list's scroll offset when last drawn.
     pub(super) fn offset(&self) -> f32 {
         self.offset
-    }
-
-    /// Where the selected row was last drawn.
-    pub(super) fn selected_rect(&self) -> Option<Rect> {
-        self.selected_rect
     }
 
     /// Whether the list scrolls the selection into view when next drawn.
@@ -559,15 +550,17 @@ impl ListState {
             .flatten()
     }
 
+    /// Asks for the selected row to be scrolled into view when the list is
+    /// next drawn.
+    pub(super) fn show_selected(&mut self) {
+        self.scroll_to_selected = true;
+    }
+
     /// Keeps the list's metrics as drawn, `l`, and ends the scroll request
-    /// the list was drawn with. The selected row's rect stays where it was
-    /// last drawn while it is scrolled away.
+    /// the list was drawn with.
     pub(super) fn keep_metrics(&mut self, l: &ListFeedback) {
         self.viewport_height = Some(l.viewport_height);
         self.offset = l.offset;
-        if l.selected_rect.is_some() {
-            self.selected_rect = l.selected_rect;
-        }
         self.scroll_to_selected = false;
     }
 

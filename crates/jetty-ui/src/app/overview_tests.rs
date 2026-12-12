@@ -1206,3 +1206,203 @@ fn a_window_mode_change_reaches_an_open_overview() {
         "the entry the menu offered runs"
     );
 }
+
+/// [`with_overview`] grouped by workspace with forty workspaces (`jetty`
+/// and 39 detached, one terminal each), so the first terminal's row menu
+/// has an entry for each of the others and the list is far longer than
+/// the window.
+fn with_forty_workspaces() -> ClientApp {
+    let mut app = with_overview();
+    let mut view = jetty_view(&app);
+    for ws in &mut view.workspaces {
+        for tab in &mut ws.tabs {
+            for t in &mut tab.terminals {
+                if t.view.id == term(1) {
+                    t.title = jetty_protocol::WireName::cut("target");
+                }
+            }
+        }
+    }
+    for n in 1..40_u64 {
+        let mut tab = OverviewTab::default();
+        tab.id = TabId::from(100 + n);
+        tab.terminals = [overview_term(term(100 + n), StatusView::Idle)].into();
+        let mut ws = OverviewWorkspace::default();
+        ws.id = WorkspaceId::from(100 + n);
+        ws.name = jetty_protocol::WireName::cut(format!("workspace {n}"));
+        ws.tabs = [tab].into();
+        view.workspaces.try_push(ws).expect("within the cap");
+    }
+    app.overview_view(view);
+    if let Some(ov) = app.overview.as_mut() {
+        ov.set_group(GroupBy::Workspace);
+    }
+    app.refresh_overview();
+    if let Some(ov) = app.overview.as_mut() {
+        let row = ov
+            .rows()
+            .iter()
+            .position(|r| matches!(r, Row::Terminal { id, .. } if *id == term(1)))
+            .expect("terminal 1's row");
+        ov.select(row);
+    }
+    for _ in 0..2 {
+        app.frame(FrameIn::new(vec![]).after(0.1));
+    }
+    app.take_sent();
+    app
+}
+
+fn key_frame(key: Key) -> FrameIn {
+    FrameIn::new(vec![press_with(key, Modifiers::NONE)]).after(0.1)
+}
+
+/// The labels of the open row menu.
+fn menu_labels(app: &ClientApp) -> Vec<String> {
+    app.overview
+        .as_ref()
+        .and_then(|ov| ov.menu())
+        .map_or_else(Vec::new, |m| m.labels().to_vec())
+}
+
+/// The entries of the open row menu that are drawn, with their rects.
+fn drawn_entries(app: &ClientApp, out: &egui::FullOutput) -> Vec<(String, egui::Rect)> {
+    use super::test_support::shapes;
+    let labels = menu_labels(app);
+    shapes(out)
+        .into_iter()
+        .filter_map(|s| match s {
+            egui::Shape::Text(t) if labels.iter().any(|l| l == t.galley.text()) => Some((
+                t.galley.text().to_owned(),
+                t.galley.rect.translate(t.pos.to_vec2()),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_long_row_menu_stays_inside_the_window() {
+    let mut app = with_forty_workspaces();
+    app.frame(key_frame(Key::Menu));
+    let out = app.frame(FrameIn::new(vec![]).after(0.1));
+    let labels = menu_labels(&app);
+    assert!(labels.len() >= 40, "{} entries", labels.len());
+    let inside = |app: &ClientApp, out: &egui::FullOutput, label: &str| {
+        let entries = drawn_entries(app, out);
+        let (_, r) = entries
+            .iter()
+            .find(|(l, _)| l == label)
+            .unwrap_or_else(|| panic!("{label:?} is drawn"));
+        AREA.contains_rect(*r)
+    };
+    assert!(inside(&app, &out, &labels[0]), "the first entry shows");
+
+    // Walk the highlight to the last entry: it scrolls into view.
+    for _ in 1..labels.len() {
+        app.frame(key_frame(Key::ArrowDown));
+    }
+    let out = app.frame(FrameIn::new(vec![]).after(0.1));
+    let last = labels.last().expect("entries");
+    assert!(inside(&app, &out, last), "the last entry is in the window");
+    let drawn = drawn_entries(&app, &out);
+    assert!(
+        drawn.iter().all(|(_, r)| AREA.contains_rect(*r)),
+        "no drawn entry is outside the window: {drawn:?}"
+    );
+
+    // Enter on the last entry runs it.
+    app.take_sent();
+    app.frame(key_frame(Key::Enter));
+    assert!(!app.take_sent().is_empty(), "the last entry ran");
+    assert!(app.overview.as_ref().is_some_and(|ov| ov.menu().is_none()));
+
+    // A right click near the window's bottom edge (a short window): the
+    // menu stays inside it.
+    let mut app = with_forty_workspaces();
+    let short = egui::Rect::from_min_max(AREA.min, pos2(AREA.right(), 250.0));
+    let idle = || FrameIn::new(vec![]).after(0.1).screen(short);
+    let target = target_row(&app.frame(idle())).expect("the selected row is drawn");
+    let near_bottom = target.center();
+    assert!(near_bottom.y > short.bottom() - 150.0, "{near_bottom:?}");
+    let button = |pressed| {
+        crate::test_events::button(
+            near_bottom,
+            PointerButton::Secondary,
+            pressed,
+            Modifiers::NONE,
+        )
+    };
+    app.frame(
+        FrameIn::new(vec![Event::PointerMoved(near_bottom)])
+            .after(0.1)
+            .screen(short),
+    );
+    app.frame(FrameIn::new(vec![button(true)]).after(0.1).screen(short));
+    app.frame(FrameIn::new(vec![button(false)]).after(0.1).screen(short));
+    app.frame(idle());
+    let out = app.frame(idle());
+    assert!(
+        app.overview.as_ref().is_some_and(|ov| ov.menu().is_some()),
+        "the right click opened the menu"
+    );
+    let drawn = drawn_entries(&app, &out);
+    assert!(!drawn.is_empty(), "the menu is drawn");
+    assert!(
+        drawn.iter().all(|(_, r)| short.contains_rect(*r)),
+        "a menu asked for near the bottom edge stays inside: {drawn:?}"
+    );
+}
+
+/// Where the selected terminal's row (titled `target`) is drawn in the list, if it is.
+fn target_row(out: &egui::FullOutput) -> Option<egui::Rect> {
+    super::test_support::shapes(out)
+        .into_iter()
+        .find_map(|s| match s {
+            egui::Shape::Text(t) if t.galley.text().contains("target") => {
+                let r = t.galley.rect.translate(t.pos.to_vec2());
+                // Not the preview's title.
+                (r.right() < layout().list.right()).then_some(r)
+            }
+            _ => None,
+        })
+}
+
+#[test]
+fn the_row_menu_opens_beside_a_row_that_was_scrolled_away() {
+    let mut app = with_forty_workspaces();
+    let wheel = |dy: f32| {
+        vec![
+            Event::PointerMoved(pos2(300.0, 300.0)),
+            Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, dy),
+                phase: egui::TouchPhase::Move,
+                modifiers: Modifiers::NONE,
+                source: egui::MouseWheelSource::Wheel,
+            },
+        ]
+    };
+    let before = app.frame(FrameIn::new(vec![]).after(0.1));
+    assert!(target_row(&before).is_some(), "the selected row is drawn");
+    for _ in 0..6 {
+        app.frame(FrameIn::new(wheel(-400.0)).after(0.1));
+    }
+    let away = app.frame(FrameIn::new(vec![]).after(0.1));
+    assert!(
+        target_row(&away).is_none(),
+        "the selected row is scrolled away"
+    );
+
+    app.frame(key_frame(Key::Menu));
+    let out = app.frame(FrameIn::new(vec![]).after(0.1));
+    let row = target_row(&out).expect("the list scrolled the row into view");
+    let entries = drawn_entries(&app, &out);
+    let first = entries.first().expect("the menu is drawn").1;
+    assert!(AREA.contains_rect(first), "{first:?}");
+    // The menu opens beside the row where it is drawn now.
+    assert!(
+        first.top() > row.top() && first.top() - row.top() < 60.0,
+        "menu at {first:?}, selected row at {row:?}"
+    );
+}
