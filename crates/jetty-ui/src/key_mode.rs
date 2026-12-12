@@ -101,15 +101,27 @@ impl KeyMode {
     }
 }
 
+/// What the window shows under the menu bar: its panes, or the Overview
+/// over them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Over {
+    /// The panes (or, with no workspace, nothing).
+    Panes,
+    /// The Overview overlay.
+    Overview,
+}
+
 /// Who takes the window's input now, highest first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum InputOwner {
     /// A dialog (the palette included).
     Dialog,
-    /// The Overview overlay. Its routing gives menu mode, if on, the first
-    /// look at each event (see `ClientApp::input_owner`).
+    /// Menu mode, over what the window shows: the menu bar is drawn above
+    /// the Overview too, so menu mode sees each event before it.
+    Menu(Over),
+    /// The Overview overlay.
     Overview,
-    /// A keyboard mode ([`KeyMode`]).
+    /// A keyboard mode ([`KeyMode`]) other than menu mode.
     Mode,
     /// The input method: a preedit shows, and this is the terminal the
     /// keyboard drives (`key_target`). A preedit that belonged to another

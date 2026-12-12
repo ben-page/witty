@@ -129,18 +129,20 @@ impl ImeUi {
 
 /// Whether IME may run: the setting (`[keyboard] ime`) on, the terminal area
 /// focused (the window focused and its focus widget holding egui's focus),
-/// and a terminal owning the input: no dialog, Overview, keyboard mode or
-/// empty window ([`InputOwner`]; the search bar is drawn with labels, not a
-/// `TextEdit`, so the terminal area keeps egui's focus while it takes the
-/// keys: `focused` does not cover it).
+/// and a terminal owning the input: no dialog, menu mode, Overview, keyboard
+/// mode or empty window ([`InputOwner`]; the search bar is drawn with labels,
+/// not a `TextEdit`, so the terminal area keeps egui's focus while it takes
+/// the keys: `focused` does not cover it).
 #[must_use]
 pub(super) fn allowed(setting: bool, focused: bool, owner: InputOwner) -> bool {
     setting
         && focused
         && match owner {
-            InputOwner::Dialog | InputOwner::Overview | InputOwner::Mode | InputOwner::Nobody => {
-                false
-            }
+            InputOwner::Dialog
+            | InputOwner::Menu(_)
+            | InputOwner::Overview
+            | InputOwner::Mode
+            | InputOwner::Nobody => false,
             InputOwner::Ime(_) | InputOwner::Terminal(_) => true,
         }
 }
@@ -302,6 +304,7 @@ mod tests {
     use egui::{Key, Modifiers, pos2, vec2};
     use jetty_protocol::TermUpdate;
 
+    use crate::key_mode::Over;
     use crate::test_events::{commit, key_event, preedit, text};
 
     /// A blank view of `cols` × `rows` with the cursor at (`col`, `row`).
@@ -377,10 +380,17 @@ mod tests {
             allowed(true, true, InputOwner::Ime(t1())),
             "while composing"
         );
-        let off: [(&str, bool, bool, InputOwner); 5] = [
+        let off: [(&str, bool, bool, InputOwner); 7] = [
             ("setting off", false, true, InputOwner::Terminal(t1())),
             ("not focused", true, false, InputOwner::Terminal(t1())),
             ("dialog", true, true, InputOwner::Dialog),
+            ("menu mode", true, true, InputOwner::Menu(Over::Panes)),
+            (
+                "menu mode over the Overview",
+                true,
+                true,
+                InputOwner::Menu(Over::Overview),
+            ),
             ("a keyboard mode", true, true, InputOwner::Mode),
             ("Overview", true, true, InputOwner::Overview),
         ];
@@ -396,12 +406,12 @@ mod tests {
 
     #[test]
     fn menu_mode_disallows_ime() {
-        assert!(!allowed(true, true, InputOwner::Mode));
+        assert!(!allowed(true, true, InputOwner::Menu(Over::Panes)));
         // Menu mode starting while composing ends the preedit and asks for an interrupt.
         let term = TerminalId::from(1);
         let mut v = view(20, 4, 3, 1);
         let mut ime = composing("ni", term, &mut v);
-        let allowed_now = allowed(true, true, InputOwner::Mode);
+        let allowed_now = allowed(true, true, InputOwner::Menu(Over::Panes));
         assert_eq!(ime.boundary(Some(term), allowed_now), Some(term));
         assert!(!ime.showing());
         assert!(ime.take_interrupt());

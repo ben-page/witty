@@ -17,12 +17,28 @@ use super::ClientApp;
 use crate::cell::Cell;
 use crate::input::egui_mod_bits;
 use crate::input_router::{WheelAction, cell_at, middle_paste_target, press_kind, wheel_action};
-use crate::key_mode::InputOwner;
+use crate::key_mode::{InputOwner, Over};
 use crate::mirror::PaneRect;
 use crate::panes::{Separator, drag_ratio};
 use crate::paste_check::PasteKind;
 use crate::pointer::ReportedPress;
 use crate::selection::{CopyTarget, SelKind, Selection};
+
+/// Whether the panes take no pointer input under `owner`: a dialog, or the
+/// Overview (with menu mode over it or not), which covers them; its preview
+/// takes no mouse input either. Menu mode over the panes leaves them
+/// uncovered (a press there leaves the mode and reaches the pane).
+#[must_use]
+pub(super) fn covers_panes(owner: InputOwner) -> bool {
+    match owner {
+        InputOwner::Dialog | InputOwner::Menu(Over::Overview) | InputOwner::Overview => true,
+        InputOwner::Menu(Over::Panes)
+        | InputOwner::Mode
+        | InputOwner::Ime(_)
+        | InputOwner::Terminal(_)
+        | InputOwner::Nobody => false,
+    }
+}
 
 /// Mouse report button for "no button held" on motion events.
 const NO_BUTTON: u8 = 3;
@@ -52,12 +68,7 @@ impl ClientApp {
             .events
             .iter()
             .any(|e| matches!(e, Event::WindowFocused(false)));
-        // A dialog or the Overview owns the input: the Overview covers the
-        // panes, and its preview takes no mouse input.
-        let covered = matches!(
-            self.input_owner(),
-            InputOwner::Dialog | InputOwner::Overview
-        );
+        let covered = covers_panes(self.input_owner());
         self.release_lost_presses(down, covered || focus_lost, mods);
         if covered {
             self.end_drags();

@@ -11,14 +11,15 @@ use super::{ClientApp, PasteFrom};
 use crate::command::{Command, CommandId};
 use crate::input::{PasteError, is_modifier};
 use crate::input_router::{ResizeKey, Routed, resize_key};
-use crate::key_mode::{InputOwner, KeyMode};
+use crate::key_mode::{InputOwner, KeyMode, Over};
 use crate::key_units::{KeyUnit, covers, pair_keys, tag_bare_texts};
 use crate::paste_check::{self, PasteCheck, PasteKind};
 
 impl ClientApp {
     /// Routes this frame's keyboard events by who owns the input
     /// ([`Self::input_owner`]): nothing reaches a terminal while a dialog
-    /// owns it, the Overview overlay routes its own, and a keyboard mode
+    /// owns it, the Overview's routing takes them under the Overview (menu
+    /// mode over it included, see [`Self::overview_keys`]), and a keyboard mode
     /// sees each unit (a key press with its text, see [`pair_keys`]) before
     /// the input method, shortcuts and the terminal the keyboard drives (the
     /// scratch terminal when it has focus). Whoever takes a press takes its
@@ -41,14 +42,15 @@ impl ClientApp {
                 self.forward_clipboard_keys_to_dialog();
                 return;
             }
-            InputOwner::Overview => {
+            InputOwner::Menu(Over::Overview) | InputOwner::Overview => {
                 // The overlay routes its own keys: a release owed to a terminal
                 // before it opened must not reach another after it closes.
                 self.keys.forget();
                 self.overview_keys();
                 return;
             }
-            InputOwner::Mode
+            InputOwner::Menu(Over::Panes)
+            | InputOwner::Mode
             | InputOwner::Ime(_)
             | InputOwner::Terminal(_)
             | InputOwner::Nobody => {}
@@ -70,7 +72,7 @@ impl ClientApp {
             // So does the Overview opened by an earlier unit.
             if matches!(
                 self.input_owner(),
-                InputOwner::Dialog | InputOwner::Overview
+                InputOwner::Dialog | InputOwner::Menu(Over::Overview) | InputOwner::Overview
             ) {
                 break;
             }
@@ -508,7 +510,7 @@ mod tests {
     use super::super::empty_window::EmptyWindow;
     use super::super::test_support::{split, tabs, term, term_view, with_scratch};
     use crate::command::ONLY_ONE_TAB;
-    use crate::key_mode::{InputOwner, KeyMode};
+    use crate::key_mode::{InputOwner, KeyMode, Over};
     use crate::selection::Selection;
     use jetty_protocol::OverviewRequest;
 
@@ -845,9 +847,9 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
         let mut app = ClientApp::keyboard_on_1();
         app.open_overview(OverviewRequest::Show);
         app.toggle_menu_mode();
-        // The Overview owns the input; its routing gives menu mode the first
-        // look at each event.
-        assert_eq!(app.input_owner(), InputOwner::Overview);
+        // Menu mode owns the input over the Overview: it sees each event
+        // before the overlay.
+        assert_eq!(app.input_owner(), InputOwner::Menu(Over::Overview));
         let mut e = crate::test_events::tap(Key::E);
         e.insert(1, egui::Event::Text("e".to_owned()));
         app.frame(e);
@@ -865,6 +867,92 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
         // With menu mode off, Escape is the overlay's.
         app.frame(crate::test_events::tap(Key::Escape));
         assert!(app.overview.is_none(), "Escape closes the overlay");
+    }
+
+    #[test]
+    fn menu_mode_over_the_overview_is_asked_per_key() {
+        use crate::test_events::{press, press_with, release, tap, text};
+        use egui::Modifiers;
+        let alt_tap = || {
+            vec![
+                crate::test_events::key_event(Key::AltLeft, true, false, Modifiers::NONE),
+                release(Key::AltLeft, Modifiers::ALT),
+            ]
+        };
+        let overview = || {
+            let mut app = ClientApp::keyboard_on_1();
+            app.open_overview(OverviewRequest::Show);
+            app
+        };
+        // The overlay's search text: what it typed.
+        let query = |app: &ClientApp| app.overview.as_ref().map(|ov| ov.list_options().query);
+
+        // An Alt tap then Escape: menu mode is entered and left; the overlay
+        // saw no Escape.
+        let mut app = overview();
+        app.frame([alt_tap(), tap(Key::Escape)].concat());
+        assert!(app.mode.menu().is_none(), "menu mode left");
+        assert!(app.overview.is_some(), "the overlay saw no Escape");
+        // One frame holding an Alt tap, Escape, Escape: menu mode is
+        // entered, left, then the overlay closes.
+        let mut app = overview();
+        app.frame([alt_tap(), tap(Key::Escape), tap(Key::Escape)].concat());
+        assert!(app.mode.menu().is_none(), "menu mode left");
+        assert!(
+            app.overview.is_none(),
+            "the second Escape closes the overlay"
+        );
+
+        // Alt+E with menu mode off opens Edit; the overlay's search box sees
+        // neither the press nor its text.
+        let mut app = overview();
+        app.settings.get_mut().menus.alt_letters = true;
+        app.frame(vec![press_with(Key::F, Modifiers::CTRL)]);
+        app.frame(vec![press(Key::B), text("b")]);
+        assert_eq!(query(&app).as_deref(), Some("b"), "the search box types");
+        app.frame(vec![press_with(Key::E, Modifiers::ALT), text("e")]);
+        assert_eq!(
+            app.mode.menu().map(|m| &m.mode),
+            Some(&crate::menus::mode::MenuBarMode::Open(vec![1])),
+            "Alt+E opened Edit"
+        );
+        assert_eq!(query(&app).as_deref(), Some("b"), "the overlay saw neither");
+
+        // A menu letter that opens a dialog mid-frame (Help ▸ About): the
+        // frame's later keys reach neither the overlay nor menu mode.
+        let mut app = overview();
+        app.frame(vec![press_with(Key::F, Modifiers::CTRL)]);
+        app.frame(
+            [
+                alt_tap(),
+                vec![press(Key::H), text("h"), press(Key::A), text("a")],
+                vec![press(Key::X), text("x")],
+                alt_tap(),
+            ]
+            .concat(),
+        );
+        assert!(
+            matches!(app.dialog.as_ref(), Some(super::super::Dialog::About)),
+            "Help ▸ About opened"
+        );
+        assert!(
+            app.mode.menu().is_none(),
+            "the later Alt tap entered nothing"
+        );
+        assert_eq!(
+            query(&app).as_deref(),
+            Some(""),
+            "the overlay typed nothing"
+        );
+
+        // With an egui popup open, Escape is skipped, as today: the Alt tap
+        // before it enters menu mode, which the Escape does not leave.
+        let mut app = overview();
+        egui::Popup::open_id(&app.ctx, egui::Id::unique("test-popup"));
+        assert!(egui::Popup::is_any_open(&app.ctx));
+        app.frame([alt_tap(), vec![press(Key::Escape)]].concat());
+        assert!(app.mode.menu().is_some(), "the Escape was skipped");
+        assert!(app.overview.is_some());
     }
 
     /// The request id of the first search in `sent`.
@@ -950,6 +1038,10 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
         }
     }
 
+    // The order's table and the cases it cannot hold (menu mode over the
+    // Overview, owners that change in a frame); split, the order would be
+    // pinned in pieces.
+    #[allow(clippy::too_many_lines)]
     #[test]
     fn the_higher_owner_wins() {
         // Highest first. The preedit is the lowest: it is turned on first,
@@ -961,11 +1053,15 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
                 InputOwner::Dialog,
             ),
             (
+                "menu mode",
+                ClientApp::toggle_menu_mode,
+                InputOwner::Menu(Over::Panes),
+            ),
+            (
                 "Overview",
                 |a| a.open_overview(OverviewRequest::Show),
                 InputOwner::Overview,
             ),
-            ("menu mode", ClientApp::toggle_menu_mode, InputOwner::Mode),
             (
                 "resize mode",
                 ClientApp::toggle_resize_mode,
@@ -995,12 +1091,23 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
             on_high(&mut app);
             assert_eq!(app.input_owner(), *want, "{high} alone");
             for (low, on_low, _) in &owners[i + 1..] {
+                if (*high, *low) == ("menu mode", "Overview") {
+                    // Its own case, below.
+                    continue;
+                }
                 let mut app = ClientApp::keyboard_on_1();
                 on_low(&mut app);
                 on_high(&mut app);
                 assert_eq!(app.input_owner(), *want, "{high} over {low}");
             }
         }
+
+        // Menu mode over the Overview: menu mode owns the keys, over what
+        // the window shows.
+        let mut app = ClientApp::keyboard_on_1();
+        app.open_overview(OverviewRequest::Show);
+        app.toggle_menu_mode();
+        assert_eq!(app.input_owner(), InputOwner::Menu(Over::Overview));
 
         // A dialog the server opens during select mode: the dialog owns the
         // keys, and the next frame ends the mode and its selection.
@@ -1059,7 +1166,7 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
         let mut app = ClientApp::for_test();
         assert_eq!(app.input_owner(), InputOwner::Nobody);
         app.toggle_menu_mode();
-        assert_eq!(app.input_owner(), InputOwner::Mode);
+        assert_eq!(app.input_owner(), InputOwner::Menu(Over::Panes));
         assert!(app.open_dialog(super::super::Dialog::About));
         assert_eq!(app.input_owner(), InputOwner::Dialog);
     }

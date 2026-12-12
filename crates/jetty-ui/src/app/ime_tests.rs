@@ -453,9 +453,13 @@ type TurnOn = fn(&mut ClientApp);
 
 #[test]
 fn the_input_method_runs_only_when_a_terminal_owns_the_keys() {
-    let cases: [(&str, TurnOn); 7] = [
+    let cases: [(&str, TurnOn); 8] = [
         ("setting off", |a| a.settings.get_mut().keyboard.ime = false),
         ("menu mode", ClientApp::toggle_menu_mode),
+        ("menu mode over the Overview", |a| {
+            a.open_overview(OverviewRequest::Show);
+            a.toggle_menu_mode();
+        }),
         ("search bar", |a| a.open_search(term(1))),
         ("select mode", |a| a.enter_select_mode(term(1))),
         ("resize mode", ClientApp::toggle_resize_mode),

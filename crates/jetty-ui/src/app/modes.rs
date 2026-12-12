@@ -12,7 +12,7 @@ use egui::{Align2, Frame, Id, Ui, vec2};
 use jetty_protocol::TerminalId;
 
 use super::ClientApp;
-use crate::key_mode::{InputOwner, KeyMode};
+use crate::key_mode::{InputOwner, KeyMode, Over};
 
 /// The only ways to change which mode is on, private to this file: the
 /// window calls [`ClientApp::enter_mode`] and [`ClientApp::end_mode`].
@@ -33,24 +33,25 @@ const OVERLAY_MARGIN: f32 = 8.0;
 
 impl ClientApp {
     /// Who takes the window's input now, highest first: a dialog (the
-    /// palette included), the Overview, a keyboard mode, the input method
+    /// palette included), menu mode (over the [`Self::surface`] the window
+    /// shows), the Overview, the other keyboard modes, the input method
     /// while a preedit shows, then the terminal the keyboard drives (the
     /// scratch terminal when it has the keyboard); nobody with none. The one
-    /// place that orders them: the keys, the pointer, the input method's
-    /// gate and [`Self::end_stale_mode`] read it. Allocates nothing.
+    /// place that orders them: the keys (the Overview's per key), the
+    /// pointer, the input method's gate and [`Self::end_stale_mode`] read
+    /// it. Allocates nothing.
     ///
-    /// Menu mode is the one mode that can be on under the Overview (the
-    /// others end when it opens; menu mode belongs to the window's menu
-    /// bar, drawn above the overlay). The owner is then the Overview: the
-    /// panes take no pointer input, the input method is off, and no
-    /// terminal gets a key. Within the Overview's routing
-    /// (`overview_keys`), menu mode sees each event first, so its keys
-    /// drive the menu bar, not the overlay.
+    /// Menu mode ranks above the Overview because its menu bar is drawn
+    /// above the overlay; the other modes end when the Overview opens.
     pub(super) fn input_owner(&self) -> InputOwner {
         if self.dialog.is_open() {
             return InputOwner::Dialog;
         }
-        if self.overview.is_some() {
+        let surface = self.surface();
+        if self.mode.menu().is_some() {
+            return InputOwner::Menu(surface);
+        }
+        if surface == Over::Overview {
             return InputOwner::Overview;
         }
         if self.mode.is_on() {
@@ -60,6 +61,17 @@ impl ClientApp {
             Some(t) if self.ime.showing() => InputOwner::Ime(t),
             Some(t) => InputOwner::Terminal(t),
             None => InputOwner::Nobody,
+        }
+    }
+
+    /// What the window shows under its menu bar: the Overview while it is
+    /// open, else the panes. The one place [`Self::input_owner`] and menu
+    /// mode read whether the Overview is open.
+    pub(super) fn surface(&self) -> Over {
+        if self.overview.is_some() {
+            Over::Overview
+        } else {
+            Over::Panes
         }
     }
 

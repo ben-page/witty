@@ -17,6 +17,7 @@ use super::raise::Bring;
 use super::{ClientApp, Confirmed, Dialog, PasteFrom, WindowTarget};
 use crate::chrome::color32;
 use crate::command::Command;
+use crate::key_mode::{InputOwner, Over};
 use crate::mirror::Mirror;
 use crate::overview::OverviewFacts;
 use crate::overview::dialogs::OverviewDialog;
@@ -243,10 +244,14 @@ impl ClientApp {
         }
     }
 
-    /// Gives this frame's units (a key press with its text) to the overlay
-    /// (menu mode first). Stops when the overlay closes or a dialog opens.
-    /// Escape with a popup open (the Show menu) only closes the popup: egui
-    /// does that when it draws it.
+    /// Gives this frame's units (a key press with its text) to whoever
+    /// owns the input under the Overview, asking [`Self::input_owner`] per
+    /// unit: menu mode over the Overview takes its keys; with the Overview
+    /// the owner, menu mode sees only the chords that enter it (an Alt tap,
+    /// Alt+letter, as in the window's own key pass), then the overlay takes
+    /// the unit. Any other owner (the overlay closed, a dialog opened) ends
+    /// the frame's routing. Escape with a popup open (the Show menu) only
+    /// closes the popup: egui does that when it draws it.
     pub(super) fn overview_keys(&mut self) {
         let events = self.take_events();
         let facts = self.overview_facts();
@@ -261,12 +266,18 @@ impl ClientApp {
             let Some(unit) = self.units[i].unit(&events) else {
                 continue;
             };
-            if self.overview.is_none() || self.dialog.is_open() {
+            let owner = self.input_owner();
+            if !matches!(
+                owner,
+                InputOwner::Menu(Over::Overview) | InputOwner::Overview
+            ) {
                 break;
             }
             if popup_open && is_escape(unit.event) {
                 continue;
             }
+            // Menu mode's keys while it owns the input; under the Overview,
+            // only the chords that enter it (off, it takes nothing else).
             if self.menu_mode_event(&unit) {
                 continue;
             }
