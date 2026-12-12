@@ -7,7 +7,9 @@ use std::time::Instant;
 
 use egui::{Align2, Frame, Id, Rect, Ui, vec2};
 
-use super::{ClientApp, NOTICE_TIME};
+use jetty_protocol::CapError;
+
+use super::{ClientApp, NOTICE_TIME, not_launched};
 
 /// The notice line while resize mode is on.
 const RESIZE_HINT: &str = "Resize panes: arrows (Shift: 5 cells); Enter or Esc to finish.";
@@ -33,6 +35,28 @@ pub(super) fn startup_notice(errors: &[String]) -> Option<(String, Instant)> {
 }
 
 impl ClientApp {
+    /// Shows `text` on the notice line, replacing the notice shown.
+    pub(super) fn show_notice(&mut self, text: impl Into<String>) {
+        self.notice = Some((text.into(), Instant::now()));
+    }
+
+    /// The notice the window opens with: the settings file's errors at
+    /// start ([`startup_notice`]), or none.
+    pub(super) fn show_startup_notice(&mut self, errors: &[String]) {
+        self.notice = startup_notice(errors);
+    }
+
+    /// Shows that the window's first launch was refused at a wire cap (it
+    /// started the shell instead), after any notice the window opened with.
+    pub(super) fn note_refused_launch(&mut self, refused: Option<&CapError>) {
+        let Some(e) = refused else { return };
+        let text = match self.notice.take() {
+            Some((before, _)) => format!("{before}\n{}", not_launched(e)),
+            None => not_launched(e),
+        };
+        self.show_notice(text);
+    }
+
     /// Draws the resize hint (while resize mode is on) or the current notice
     /// (until `NOTICE_TIME` passes, then drops it). Returns the overlay's rect
     /// when one was drawn.

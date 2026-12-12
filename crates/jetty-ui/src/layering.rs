@@ -1095,7 +1095,6 @@ const SHARED_FIELDS: &[&str] = &[
     "focus",
     "key_focus_lost",
     "next_request",
-    "notice",
     "overview",
     "overview_list",
     "preview_hold",

@@ -930,19 +930,8 @@ impl ClientApp {
     /// the settings dialog lists them until a reload has none, as after a
     /// reload with errors.
     fn take_startup_errors(&mut self, errors: Vec<String>) {
-        self.notice = notice::startup_notice(&errors);
+        self.show_startup_notice(&errors);
         self.settings.set_errors(errors);
-    }
-
-    /// Shows that the window's first launch was refused at a wire cap (it started the shell instead), after any
-    /// notice the window opened with.
-    fn note_refused_launch(&mut self, refused: Option<&CapError>) {
-        let Some(e) = refused else { return };
-        let text = match self.notice.take() {
-            Some((before, _)) => format!("{before}\n{}", not_launched(e)),
-            None => not_launched(e),
-        };
-        self.show_notice(text);
     }
 
     /// The connection state as this window has taken it ([`Link::state`]);
@@ -1024,10 +1013,6 @@ impl ClientApp {
         self.reload_settings();
         self.sync_prefs();
         self.report_terminal_focus();
-    }
-
-    fn show_notice(&mut self, text: impl Into<String>) {
-        self.notice = Some((text.into(), Instant::now()));
     }
 
     /// Shows the menu choices' write errors, then applies the config file's
