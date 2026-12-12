@@ -9,9 +9,9 @@
 use egui::{Color32, CornerRadius, Id, Order, Rect, Sense, Shadow, pos2};
 
 use super::feedback::{Backdrop, Feedback};
-use super::list;
 use super::overlay::{Focus, OverviewState};
 use super::preview;
+use super::{row_menu, rows, toolbar};
 use crate::chrome::ChromeColors;
 
 /// Height of the toolbar's row, in points.
@@ -171,9 +171,9 @@ pub(crate) fn draw(
                     f.backdrop = Some(Backdrop::Preview);
                 }
             }
-            f.toolbar = list::toolbar(ui, r.toolbar, s, &look.chrome);
-            f.list = list::rows(ui, r.list, s, &look.chrome);
-            f.clear_all = list::footer(ui, r.footer, s);
+            f.toolbar = toolbar::toolbar(ui, r.toolbar, s, &look.chrome);
+            f.list = rows::rows(ui, r.list, s, &look.chrome);
+            f.clear_all = toolbar::footer(ui, r.footer, s);
             let grid = grid.filter(|_| s.preview.is_some());
             let empty = s
                 .preview
@@ -191,7 +191,7 @@ pub(crate) fn draw(
     // Where this frame drew the selected row; scrolled away, where it was
     // last drawn.
     let selected = f.list.selected_rect.or(s.selected_rect);
-    f.menu = list::menu(ctx, s, selected);
+    f.menu = row_menu::menu(ctx, s, selected);
     f
 }
 

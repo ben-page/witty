@@ -205,7 +205,7 @@ fn render_as(rows: &[Row], by_status: bool) -> String {
             }
             Row::StatusHeader { status, count } => (
                 0,
-                format!("## {} ({count})", super::list::status_heading(*status)),
+                format!("## {} ({count})", super::row_text::status_heading(*status)),
             ),
             Row::QuietHeader { count, collapsed } => {
                 (0, format!("{} Quiet ({count})", fold(*collapsed)))
@@ -545,7 +545,7 @@ fn single_worktree_workspace_has_no_group_row() {
             .all(|row| matches!(row, Row::Terminal { grouped: false, .. })),
         "{r:?}"
     );
-    let t = list::texts(&r, None);
+    let t = row_text::texts(&r, None);
     assert!(t[1..].iter().all(|t| t.depth == 1));
 }
 
@@ -577,8 +577,8 @@ fn card_rows() -> Vec<Row> {
 
 #[test]
 fn card_parts_cover_each_workspace() {
-    use list::CardPart;
-    let t = list::texts(&card_rows(), None);
+    use row_text::CardPart;
+    let t = row_text::texts(&card_rows(), None);
     let parts: Vec<CardPart> = t.iter().map(|t| t.card).collect();
     assert_eq!(
         parts,
@@ -602,7 +602,7 @@ fn card_parts_cover_each_workspace() {
         None,
     );
     assert!(
-        list::texts(&r, None)
+        row_text::texts(&r, None)
             .iter()
             .all(|t| t.card == CardPart::None)
     );
@@ -610,10 +610,10 @@ fn card_parts_cover_each_workspace() {
 
 #[test]
 fn cards_are_spaced_apart_and_padded_at_the_bottom() {
-    use list::{CARD_GAP, CARD_PAD, ROW_H};
-    let t = list::texts(&card_rows(), None);
+    use row_text::{CARD_GAP, CARD_PAD, ROW_H};
+    let t = row_text::texts(&card_rows(), None);
     let mut tops = Vec::new();
-    list::row_tops(&t, wide(RowLayout::Auto), &mut tops);
+    row_text::row_tops(&t, wide(RowLayout::Auto), &mut tops);
     let h = ROW_H;
     let one = 3.0 * h + CARD_PAD;
     let want = [
@@ -632,37 +632,37 @@ fn cards_are_spaced_apart_and_padded_at_the_bottom() {
 }
 
 /// The line modes of a list 900 points wide under `rows = layout`.
-fn wide(layout: RowLayout) -> list::Lines {
-    list::lines(layout, 900.0)
+fn wide(layout: RowLayout) -> row_text::Lines {
+    row_text::lines(layout, 900.0)
 }
 
 /// The line modes of a list 300 points wide under `rows = layout`.
-fn narrow(layout: RowLayout) -> list::Lines {
-    list::lines(layout, 300.0)
+fn narrow(layout: RowLayout) -> row_text::Lines {
+    row_text::lines(layout, 300.0)
 }
 
 #[test]
 fn workspace_header_is_two_lines_when_narrow() {
-    use list::{ROW_H, ROW2_H};
-    let t = list::texts(&card_rows(), None);
+    use row_text::{ROW_H, ROW2_H};
+    let t = row_text::texts(&card_rows(), None);
     let mut tops = Vec::new();
-    list::row_tops(&t, narrow(RowLayout::Auto), &mut tops);
+    row_text::row_tops(&t, narrow(RowLayout::Auto), &mut tops);
     assert_eq!(tops[1] - tops[0], ROW2_H);
     // Body rows keep one line.
     assert_eq!(tops[2] - tops[1], ROW_H);
-    list::row_tops(&t, wide(RowLayout::Auto), &mut tops);
+    row_text::row_tops(&t, wide(RowLayout::Auto), &mut tops);
     assert_eq!(tops[1] - tops[0], ROW_H);
 }
 
 #[test]
 fn header_lines_follow_the_width_and_status_rows_the_setting() {
-    use list::{ROW_H, ROW2_H};
-    let t = list::texts(&card_rows(), None);
+    use row_text::{ROW_H, ROW2_H};
+    let t = row_text::texts(&card_rows(), None);
     let mut tops = Vec::new();
     // The header wraps only when the list is narrow, whatever `rows` says.
-    list::row_tops(&t, wide(RowLayout::TwoLine), &mut tops);
+    row_text::row_tops(&t, wide(RowLayout::TwoLine), &mut tops);
     assert_eq!(tops[1] - tops[0], ROW_H);
-    list::row_tops(&t, narrow(RowLayout::OneLine), &mut tops);
+    row_text::row_tops(&t, narrow(RowLayout::OneLine), &mut tops);
     assert_eq!(tops[1] - tops[0], ROW2_H);
     // A status-view terminal follows `rows` (row 0 is its heading).
     let r = rows(
@@ -673,20 +673,20 @@ fn header_lines_follow_the_width_and_status_rows_the_setting() {
         Some(WindowId::from(1)),
         None,
     );
-    let t = list::texts(&r, None);
-    list::row_tops(&t, wide(RowLayout::TwoLine), &mut tops);
+    let t = row_text::texts(&r, None);
+    row_text::row_tops(&t, wide(RowLayout::TwoLine), &mut tops);
     assert_eq!(tops[2] - tops[1], ROW2_H);
-    list::row_tops(&t, narrow(RowLayout::OneLine), &mut tops);
+    row_text::row_tops(&t, narrow(RowLayout::OneLine), &mut tops);
     assert_eq!(tops[2] - tops[1], ROW_H);
 }
 
 #[test]
 fn a_scratch_only_workspace_is_a_header_and_a_last_row() {
-    use list::CardPart;
+    use row_text::CardPart;
     let mut w = ws(1, "solo", Some(1), None, vec![]);
     w.scratch_terminal = Some(idle(1));
     let r = all_rows(&view(vec![w]), &[], Some(1));
-    let parts: Vec<(CardPart, bool)> = list::texts(&r, None)
+    let parts: Vec<(CardPart, bool)> = row_text::texts(&r, None)
         .iter()
         .map(|t| (t.card, t.gap))
         .collect();
@@ -695,11 +695,11 @@ fn a_scratch_only_workspace_is_a_header_and_a_last_row() {
 
 #[test]
 fn notices_are_in_no_card_and_put_no_gap_before_the_first() {
-    use list::CardPart;
+    use row_text::CardPart;
     let mut v = sample();
     v.desktop = services(true, false, false);
     let r = all_rows(&v, &[], Some(1));
-    let t = list::texts(&r, None);
+    let t = row_text::texts(&r, None);
     assert!(matches!(r[2], Row::Workspace { .. }), "{r:?}");
     let parts: Vec<(CardPart, bool)> = t[..3].iter().map(|t| (t.card, t.gap)).collect();
     assert_eq!(
@@ -1579,7 +1579,7 @@ fn workspace_rows_offer_end_workspace() {
         assert!(text.contains('"') && text.contains("End"), "{text}");
     }
     assert_eq!(
-        super::list::action_label(RowAction::EndWorkspace, &v),
+        super::row_text::action_label(RowAction::EndWorkspace, &v),
         "End Workspace"
     );
     // A terminal row does not offer it.
@@ -1722,11 +1722,11 @@ fn new_and_repo_workspace_send_their_moves() {
 fn new_and_repo_workspace_labels() {
     let v = repo_view();
     assert_eq!(
-        super::list::action_label(RowAction::MoveToNewWorkspace, &v),
+        super::row_text::action_label(RowAction::MoveToNewWorkspace, &v),
         "Move to New Workspace"
     );
     assert_eq!(
-        super::list::action_label(RowAction::MoveToRepoWorkspace(TerminalId::from(1)), &v),
+        super::row_text::action_label(RowAction::MoveToRepoWorkspace(TerminalId::from(1)), &v),
         "Move to jetty workspace"
     );
 }

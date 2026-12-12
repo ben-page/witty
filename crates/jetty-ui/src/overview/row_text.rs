@@ -1,0 +1,358 @@
+//! The text of the list: what each row shows (built with the rows, so
+//! drawing formats nothing), the one-line or two-line mode, row heights and
+//! tops, the Show labels and the row menu's labels. Row tops are built with
+//! the texts and again when the line mode changes, never per frame.
+
+use std::ops::Range;
+
+use jetty_config::RowLayout;
+use jetty_protocol::{AttentionView, OverviewView, StatusView};
+
+use super::actions::RowAction;
+use super::card;
+pub(super) use super::card::{CARD_GAP, CARD_PAD, CardPart};
+use super::model::{Place, Row, StateFilter};
+use super::overlay::SHOW_FILTERS;
+use crate::status::marker;
+
+/// A row's height, in points: every row but a status-view terminal's or a
+/// workspace header's in two-line mode.
+pub(super) const ROW_H: f32 = 24.0;
+/// A status-view terminal row's or a workspace header's height in two-line
+/// mode, in points.
+pub(super) const ROW2_H: f32 = 38.0;
+/// The list width from which `auto` rows take one line, in points.
+const ONE_LINE_MIN: f32 = 520.0;
+/// The longest folder a row shows, in characters (cut from the left).
+const FOLDER_CHARS: usize = 32;
+
+/// What a row shows, built with the rows.
+#[derive(Debug, Default)]
+pub(super) struct RowText {
+    /// Indentation level: sections 0, terminals 1, terminals in a group 2;
+    /// the status view's headings and terminals 0.
+    pub(super) depth: u8,
+    /// The text on the left.
+    pub(super) main: String,
+    /// The muted text: on the right (place, branch and marks, a closed
+    /// session's folder), or after a heading (its count).
+    pub(super) detail: String,
+    /// The preview's heading when this row is previewed.
+    pub(super) heading: String,
+    /// A terminal of the status view: one line with columns or two lines.
+    pub(super) by_status: bool,
+    /// The status view's dim `workspace ›` before the title.
+    pub(super) prefix: String,
+    /// The status view's folder (`~` for home, cut from the left).
+    pub(super) folder: String,
+    /// The status view's branch (empty without git context).
+    pub(super) branch: String,
+    /// The second line in two-line mode: a status-view terminal's
+    /// workspace · folder · branch, a workspace header's repo line · place;
+    /// the missing parts left out.
+    pub(super) sub: String,
+    /// A workspace header's repo line (see `model::repo_line`).
+    pub(super) repo: String,
+    /// Where the row sits in its workspace's card.
+    pub(super) card: CardPart,
+    /// A [`CARD_GAP`] goes above the row.
+    pub(super) gap: bool,
+    /// The workspace view's status word at the right (none when idle).
+    pub(super) status_word: Option<&'static str>,
+}
+
+/// The heading of a status in the status grouping.
+pub(super) fn status_heading(status: StatusView) -> &'static str {
+    match status {
+        StatusView::NeedsYou => "Needs you",
+        StatusView::Failed => "Failed",
+        StatusView::Done => "Done",
+        StatusView::Working => "Working",
+        StatusView::GoneQuiet => "Gone quiet",
+        StatusView::NewOutput => "New output",
+        StatusView::Idle => "Quiet",
+    }
+}
+
+/// Whether rows take one line: always or never when the user says so,
+/// else (`auto`) when the list is at least 520 points wide.
+pub(super) fn one_line(layout: RowLayout, list_w: f32) -> bool {
+    match layout {
+        RowLayout::OneLine => true,
+        RowLayout::TwoLine => false,
+        _ => list_w >= ONE_LINE_MIN,
+    }
+}
+
+/// Which rows take two lines.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Lines {
+    /// Status-view terminals: as the `[overview] rows` setting says.
+    pub(super) status: bool,
+    /// Workspace headers: whenever the list is narrow, whatever the setting
+    /// (the header line would not fit).
+    pub(super) header: bool,
+}
+
+/// Which rows take two lines in a list `list_w` points wide under the
+/// `[overview] rows` setting `layout`: status-view terminals unless
+/// [`one_line`]; workspace headers under 520 points, whatever `layout` says.
+pub(super) fn lines(layout: RowLayout, list_w: f32) -> Lines {
+    Lines {
+        status: !one_line(layout, list_w),
+        header: list_w < ONE_LINE_MIN,
+    }
+}
+
+/// `cwd` for a row: under `home` it starts with `~`; longer than
+/// `max_chars` characters it is `…` and its last `max_chars - 1`.
+pub(super) fn short_folder(cwd: &str, home: Option<&str>, max_chars: usize) -> String {
+    // `/home/u` matches `/home/u` and `/home/u/…`, never `/home/user2`; a
+    // home of `/` would match everything, so it never shortens.
+    let rest = home
+        .map(|h| h.trim_end_matches('/'))
+        .filter(|h| !h.is_empty())
+        .and_then(|h| cwd.strip_prefix(h))
+        .filter(|r| r.is_empty() || r.starts_with('/'));
+    let path = rest.map_or_else(|| cwd.to_owned(), |r| format!("~{r}"));
+    let n = path.chars().count();
+    if n <= max_chars {
+        return path;
+    }
+    let Some(keep) = max_chars.checked_sub(1) else {
+        return String::new();
+    };
+    let mut out = String::from('\u{2026}');
+    out.extend(path.chars().skip(n - keep));
+    out
+}
+
+/// A workspace header's text: its name, its place (`this window`,
+/// `window N`, `detached`), its repo line, and the two-line header's second
+/// line, `repo line · place` (`branch · place` for a `· branch` line).
+fn header_text(t: &mut RowText, name: &str, repo_line: &str, place: Place, here: bool) {
+    name.clone_into(&mut t.main);
+    t.detail = match place {
+        Place::Window(_) if here => "this window".to_owned(),
+        Place::Window(w) => format!("window {}", w.0),
+        Place::Detached => "detached".to_owned(),
+    };
+    repo_line.clone_into(&mut t.repo);
+    // On its own line, `· branch` loses its leading dot.
+    let repo = repo_line.trim_start_matches('\u{b7}').trim_start();
+    t.sub = if repo.is_empty() {
+        t.detail.clone()
+    } else {
+        format!("{repo} \u{b7} {}", t.detail)
+    };
+}
+
+/// Each row's text and card part, in row order; `home` is the user's home
+/// folder.
+pub(super) fn texts(rows: &[Row], home: Option<&str>) -> Vec<RowText> {
+    // Terminals after a status heading are the status view's.
+    let mut by_status = false;
+    rows.iter()
+        .zip(card::card_parts(rows))
+        .map(|(r, (card, gap))| {
+            let mut t = RowText::default();
+            match r {
+                Row::Notice { text } => t.main.clone_from(text),
+                Row::Workspace {
+                    name,
+                    repo_line,
+                    place,
+                    here,
+                    ..
+                } => {
+                    by_status = false;
+                    header_text(&mut t, name, repo_line, *place, *here);
+                }
+                Row::Group { label } => {
+                    t.depth = 1;
+                    t.main.clone_from(label);
+                }
+                Row::StatusHeader { status, count } => {
+                    by_status = true;
+                    status_heading(*status).clone_into(&mut t.main);
+                    t.detail = count.to_string();
+                }
+                Row::QuietHeader { count, .. } => {
+                    by_status = true;
+                    "Quiet".clone_into(&mut t.main);
+                    t.detail = count.to_string();
+                }
+                Row::Terminal {
+                    title,
+                    ws_name,
+                    folder,
+                    status,
+                    branch,
+                    attention,
+                    grouped,
+                    ..
+                } => {
+                    t.main.clone_from(title);
+                    if !ws_name.is_empty() {
+                        t.heading = format!("{title} \u{2014} {ws_name}");
+                    }
+                    if by_status {
+                        t.by_status = true;
+                        t.prefix = format!("{ws_name} \u{203a}");
+                        t.folder = folder
+                            .as_deref()
+                            .map_or_else(String::new, |f| short_folder(f, home, FOLDER_CHARS));
+                        t.branch = branch.clone().unwrap_or_default();
+                        let parts = [ws_name.as_str(), &t.folder, &t.branch];
+                        t.sub = parts
+                            .iter()
+                            .filter(|p| !p.is_empty())
+                            .copied()
+                            .collect::<Vec<_>>()
+                            .join(" \u{b7} ");
+                    } else {
+                        t.depth = if *grouped { 2 } else { 1 };
+                        let mut parts: Vec<&str> = Vec::new();
+                        if let Some(b) = branch {
+                            parts.push(b);
+                        }
+                        match attention {
+                            AttentionView::Muted => parts.push("muted"),
+                            AttentionView::Watched => parts.push("watched"),
+                            AttentionView::Normal => {}
+                        }
+                        t.detail = parts.join("  ");
+                        t.status_word = marker(*status).map(|m| m.label);
+                    }
+                }
+                Row::ClosedHeader { count, .. } => {
+                    by_status = false;
+                    t.main = format!("Recently Closed ({count})");
+                }
+                Row::Closed { title, cwd, .. } => {
+                    t.depth = 1;
+                    t.main.clone_from(title);
+                    t.detail = cwd
+                        .as_deref()
+                        .map_or_else(String::new, |f| short_folder(f, home, FOLDER_CHARS));
+                }
+            }
+            if t.heading.is_empty() {
+                t.heading.clone_from(&t.main);
+            }
+            t.card = card;
+            t.gap = gap;
+            t
+        })
+        .collect()
+}
+
+/// Whether a row takes two lines under `lines`.
+pub(super) fn two_lines(t: &RowText, lines: Lines) -> bool {
+    (t.by_status && lines.status) || (t.card.is_header() && lines.header)
+}
+
+/// A row's height: [`ROW2_H`] when it takes two lines (see [`Lines`]),
+/// else [`ROW_H`]; plus a [`CARD_GAP`] above the row when it has one, and
+/// [`CARD_PAD`] under a card's last row.
+fn row_height(t: &RowText, lines: Lines) -> f32 {
+    let line = if two_lines(t, lines) { ROW2_H } else { ROW_H };
+    let gap = if t.gap { CARD_GAP } else { 0.0 };
+    let pad = if t.card == CardPart::Last {
+        CARD_PAD
+    } else {
+        0.0
+    };
+    gap + line + pad
+}
+
+/// Each row's top in the list, in row order, then the list's height (one
+/// more entry than rows), into `tops`.
+pub(super) fn row_tops(texts: &[RowText], lines: Lines, tops: &mut Vec<f32>) {
+    tops.clear();
+    let mut y = 0.0;
+    tops.push(y);
+    for t in texts {
+        y += row_height(t, lines);
+        tops.push(y);
+    }
+}
+
+/// The rows any part of which is between `top` and `bottom`, given their
+/// `tops` (see [`row_tops`]).
+pub(super) fn rows_in_view(tops: &[f32], top: f32, bottom: f32) -> Range<usize> {
+    let n = tops.len().saturating_sub(1);
+    let bottoms = tops.get(1..).unwrap_or_default();
+    let start = bottoms.partition_point(|&b| b <= top);
+    let end = tops[..n].partition_point(|&t| t < bottom).max(start);
+    start..end
+}
+
+/// A Show choice's name.
+fn filter_name(f: StateFilter) -> &'static str {
+    match f {
+        StateFilter::All => "All",
+        StateFilter::Only(s) => marker(s).map_or("Other", |m| m.label),
+    }
+}
+
+/// The Show menu button's label for `filter`.
+pub(super) fn show_label(filter: StateFilter) -> String {
+    format!("Show: {} \u{25be}", filter_name(filter))
+}
+
+/// The Show menu's entries: each choice's name with how many terminals it
+/// matches.
+pub(super) fn show_labels(view: Option<&OverviewView>) -> Vec<String> {
+    let statuses: Vec<_> = view
+        .into_iter()
+        .flat_map(|v| &v.workspaces)
+        .flat_map(|w| {
+            w.tabs
+                .iter()
+                .flat_map(|t| &t.terminals)
+                .chain(&w.scratch_terminal)
+        })
+        .map(|t| t.view.status)
+        .collect();
+    SHOW_FILTERS
+        .iter()
+        .map(|f| {
+            let n = match f {
+                StateFilter::All => statuses.len(),
+                StateFilter::Only(s) => statuses.iter().filter(|x| *x == s).count(),
+            };
+            format!("{}  {n}", filter_name(*f))
+        })
+        .collect()
+}
+
+/// A row menu entry's label.
+pub(super) fn action_label(a: RowAction, view: &OverviewView) -> String {
+    match a {
+        RowAction::Open | RowAction::OpenWorkspace => "Open".to_owned(),
+        RowAction::MoveToNewWindow => "Move to New Window".to_owned(),
+        RowAction::MoveToWorkspace(id) => {
+            let name = view
+                .workspaces
+                .iter()
+                .find(|w| w.id == id)
+                .map_or("workspace", |w| w.name.as_str());
+            format!("Move to \u{201c}{name}\u{201d}")
+        }
+        RowAction::MoveToNewWorkspace => "Move to New Workspace".to_owned(),
+        RowAction::MoveToRepoWorkspace(term) => {
+            let name = super::actions::repo_of(view, term).map_or("repo", |c| c.repo_name.as_str());
+            crate::toast::toast_text(name).1
+        }
+        RowAction::EndWorkspace => "End Workspace".to_owned(),
+        RowAction::Rename => "Rename\u{2026}".to_owned(),
+        RowAction::MarkSeen => "Mark Seen".to_owned(),
+        RowAction::Mute => "Mute".to_owned(),
+        RowAction::Unmute => "Unmute".to_owned(),
+        RowAction::Watch => "Watch".to_owned(),
+        RowAction::Unwatch => "Unwatch".to_owned(),
+        RowAction::End => "End".to_owned(),
+        RowAction::Restore => "Restore".to_owned(),
+    }
+}

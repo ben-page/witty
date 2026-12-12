@@ -4,9 +4,9 @@
 
 use egui::{Pos2, Rect};
 
-use super::list::{ROW_H, ROW2_H};
 use super::model::{GroupBy, Row, StateFilter};
 use super::overlay::{Effect, Focus, OverviewState, ToolbarItem, key_of};
+use super::row_text::{ROW_H, ROW2_H};
 use crate::input_router::ClickCounter;
 
 /// Where a click on the backdrop landed: the backdrop takes every click

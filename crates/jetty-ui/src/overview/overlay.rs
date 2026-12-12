@@ -22,11 +22,11 @@ use jetty_render::GridView;
 
 use super::actions::{Outcome, RowAction, outcome, quit_all_text, row_actions};
 use super::dialogs::OverviewDialog;
-use super::list::{self, RowText};
 use super::model::{
     Collapsed, GroupBy, Keep, ListOptions, Row, STATUS_ORDER, StateFilter, rows, select_next,
 };
 use super::preview::PreviewGrid;
+use super::row_text::{self, RowText};
 use crate::input_router::{ClickCounter, KeyRouter, MULTI_CLICK_SECS};
 use crate::status::seen_to_send;
 use crate::term_view::TermView;
@@ -228,7 +228,7 @@ pub(crate) struct OverviewState {
     home: Option<String>,
     /// Which rows take two lines (status-view terminals, workspace
     /// headers), set before each draw.
-    pub(super) lines: list::Lines,
+    pub(super) lines: row_text::Lines,
     /// Each row's top in the list, then the list's height: rebuilt with
     /// the rows and when the line mode changes.
     pub(super) tops: Vec<f32>,
@@ -309,7 +309,7 @@ impl OverviewState {
     ) -> Self {
         let mut s = Self {
             built: list.clone(),
-            show_label: list::show_label(list.filter),
+            show_label: row_text::show_label(list.filter),
             list,
             collapsed: Collapsed::default(),
             selected: None,
@@ -322,9 +322,9 @@ impl OverviewState {
             view: None,
             rows: Vec::new(),
             texts: Vec::new(),
-            show_labels: list::show_labels(None),
+            show_labels: row_text::show_labels(None),
             home: None,
-            lines: list::Lines::default(),
+            lines: row_text::Lines::default(),
             tops: vec![0.0],
             title: String::new(),
             stale: true,
@@ -469,7 +469,7 @@ impl OverviewState {
                 StatusView::Done | StatusView::Failed | StatusView::NewOutput
             )
         });
-        self.show_labels = list::show_labels(Some(&view));
+        self.show_labels = row_text::show_labels(Some(&view));
         self.view = Some(view);
         self.stale = true;
         self.offer_quit_all();
@@ -536,8 +536,8 @@ impl OverviewState {
         }
         self.built_keep = keep;
         self.rows = rows(view, closed, &self.list, &self.collapsed, here, keep);
-        self.texts = list::texts(&self.rows, self.home.as_deref());
-        list::row_tops(&self.texts, self.lines, &mut self.tops);
+        self.texts = row_text::texts(&self.rows, self.home.as_deref());
+        row_text::row_tops(&self.texts, self.lines, &mut self.tops);
 
         let old = self.selected;
         let found = self
@@ -607,7 +607,7 @@ impl OverviewState {
     }
 
     /// Each row's top in the list, then the list's height (see
-    /// `list::row_tops`).
+    /// `row_text::row_tops`).
     #[cfg(test)]
     pub(crate) fn row_tops(&self) -> &[f32] {
         &self.tops
@@ -709,7 +709,7 @@ impl OverviewState {
     pub(crate) fn set_filter(&mut self, filter: StateFilter) {
         if filter != self.list.filter {
             self.list.filter = filter;
-            self.show_label = list::show_label(filter);
+            self.show_label = row_text::show_label(filter);
             self.stale = true;
         }
     }
@@ -781,13 +781,13 @@ impl OverviewState {
     }
 
     /// Which rows take two lines, as the `[overview] rows` setting `layout`
-    /// and the list's width `list_w` say (see `list::lines`): the row tops
+    /// and the list's width `list_w` say (see `row_text::lines`): the row tops
     /// follow when it changes. Set before each draw.
     pub(crate) fn set_lines(&mut self, layout: RowLayout, list_w: f32) {
-        let lines = list::lines(layout, list_w);
+        let lines = row_text::lines(layout, list_w);
         if lines != self.lines {
             self.lines = lines;
-            list::row_tops(&self.texts, lines, &mut self.tops);
+            row_text::row_tops(&self.texts, lines, &mut self.tops);
         }
     }
 
@@ -894,7 +894,7 @@ impl OverviewState {
         }
         let labels = actions
             .iter()
-            .map(|a| list::action_label(*a, view))
+            .map(|a| row_text::action_label(*a, view))
             .collect();
         self.menu = Some(RowMenu {
             key,

@@ -9,9 +9,10 @@
 //! snapshot; [`rows`] flattens it for one window, [`row_actions`] says what
 //! a row offers and [`outcome`] what choosing an action does. The overlay's
 //! state (`overlay`, `keys`) is logic tested without a window; `frame`,
-//! `list` (with `card`, the workspace grouping's cards) and `preview` draw
-//! it and return what the pointer did (`feedback`), which the state applies
-//! after the draw; the window carries out its effects and shows its dialogs
+//! `toolbar`, `rows` (with `card`, the workspace grouping's cards),
+//! `row_menu` and `preview` draw it, from the text `row_text` builds, and
+//! return what the pointer did (`feedback`), which the state applies after
+//! the draw; the window carries out its effects and shows its dialogs
 //! (`dialogs`).
 
 mod actions;
@@ -20,14 +21,19 @@ pub(crate) mod dialogs;
 mod feedback;
 pub(crate) mod frame;
 mod keys;
-mod list;
 mod model;
 pub(crate) mod overlay;
 #[cfg(test)]
 mod overlay_tests;
 pub(crate) mod preview;
+mod row_menu;
+mod row_text;
+#[cfg(test)]
+mod row_text_tests;
+mod rows;
 #[cfg(test)]
 mod tests;
+mod toolbar;
 
 #[cfg(test)]
 pub use actions::{Outcome, RowAction, outcome, quit_all_text, row_actions};
