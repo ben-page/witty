@@ -183,6 +183,11 @@ pub enum ServerMsg {
     /// busy poll (status, busy flags, tab titles, folder lookups), and what those change in the Overview and the
     /// Needs-you count. A push to another window is queued there, not yet read. `Sync` counts against the queue
     /// budget like a query.
+    ///
+    /// When the server closes the window, a `Sync` it handled before the close is still answered, before the last
+    /// message (`WindowClosed` or `HandedOff`). Every query before it is answered first, empty if it had not finished.
+    /// A `Sync` read after the close gets no answer: the last message ends the connection. A connection cut without a
+    /// last message answers nothing.
     Synced {
         /// The `Sync`'s id.
         id: u64,

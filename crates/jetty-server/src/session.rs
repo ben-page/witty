@@ -13,7 +13,8 @@
 //! It also answers the window's queries of its terminals' text, in the order
 //! the router handed them over, a step at a time between looks at its other
 //! inputs, and writes each `Synced` after the answers of the queries handed
-//! over before its `Sync` (see `queries`).
+//! over before its `Sync` (see `queries`). A close answers every query and
+//! `Sync` still waiting, in order (a query empty), before the last message.
 //!
 //! A panic in one terminal's snapshot or encode is contained (standards §2):
 //! the push skips that terminal and sends the others, the session never
@@ -240,7 +241,14 @@ impl Session {
                 self.out.latest.uncount(&m);
                 write_or_drop(&mut self.stream, &m)?;
             }
-            Event::Out(Ok(Outgoing::Close(m))) => return Err(closing(&mut self.stream, &m)),
+            Event::Out(Ok(Outgoing::Close(m))) => {
+                return Err(closing(
+                    &mut self.stream,
+                    &mut self.queries,
+                    &self.out.latest,
+                    &m,
+                ));
+            }
             Event::Out(Ok(Outgoing::Latest)) => write_latest(&mut self.stream, &self.out.latest)?,
             Event::Out(Ok(Outgoing::Show(list))) => self.show(list),
             Event::Out(Ok(Outgoing::Forget(t))) => self.forget(t),
@@ -609,10 +617,21 @@ fn write_latest(stream: &mut SharedStream, latest: &Latest) -> io::Result<()> {
     Ok(())
 }
 
-/// Writes the last message of a closing client and returns the error that
-/// ends the session (and with it the connection).
-fn closing(stream: &mut SharedStream, msg: &ServerMsg) -> io::Error {
-    match write_or_drop(stream, msg) {
+/// Writes the last message of a closing client, `last`, after answering
+/// every query and `Sync` still waiting in `queries` (a query empty, without
+/// a step or a terminal lock), and returns the error that ends the session
+/// (and with it the connection): `ConnectionAborted` when every write
+/// succeeded, else the first failed write's.
+fn closing(
+    stream: &mut SharedStream,
+    queries: &mut Queries,
+    latest: &Latest,
+    last: &ServerMsg,
+) -> io::Error {
+    let written = queries
+        .answer_all_empty(stream, latest)
+        .and_then(|()| write_or_drop(stream, last));
+    match written {
         Err(e) => e,
         Ok(()) => io::Error::new(io::ErrorKind::ConnectionAborted, "window closed"),
     }
@@ -660,7 +679,7 @@ fn lock_responsive<'a>(
                 Outgoing::Latest => write_latest(stream, &out.latest)?,
                 Outgoing::Show(list) => deferred.push(Deferred::Show(list)),
                 Outgoing::Forget(t) => deferred.push(Deferred::Forget(t)),
-                Outgoing::Close(m) => return Err(closing(stream, &m)),
+                Outgoing::Close(m) => return Err(closing(stream, queries, &out.latest, &m)),
                 Outgoing::Query(q) => queries.arrive(q, stream, &out.latest)?,
                 Outgoing::Sync(id) => queries.sync(id, stream, &out.latest)?,
             }

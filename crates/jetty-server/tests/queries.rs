@@ -832,8 +832,9 @@ fn link_at_answers_once_for_a_gone_position() {
     assert_eq!(c.links, [(1, None)]);
 }
 
-/// A label for each message `synced_follows_every_earlier_reply` and
-/// `two_syncs_with_one_id_are_each_answered` follow; `None` for the rest.
+/// A label for each message `synced_follows_every_earlier_reply`,
+/// `two_syncs_with_one_id_are_each_answered` and
+/// `a_window_closed_while_a_query_waits_answers_it_and_its_sync_first` follow; `None` for the rest.
 fn barrier_label(m: &ServerMsg) -> Option<String> {
     match m {
         ServerMsg::SearchResult { request, .. } => Some(format!("search {request}")),
@@ -883,6 +884,34 @@ fn the_synced_follows_every_earlier_reply() {
         matches!(m, ServerMsg::Synced { .. })
     });
     assert_eq!(order, ["search 2", "selected needle", "link 4", "synced 7"]);
+}
+
+/// A window closed while its queries wait for a locked terminal: each is answered (empty, as it
+/// never ran) and the `Sync` behind them gets its `Synced`, all before `WindowClosed`. Closing the
+/// window's only terminal takes no terminal lock, so the close goes through with the lock held.
+#[test]
+fn a_window_closed_while_a_query_waits_answers_it_and_its_sync_first() {
+    let f = Locking::start();
+    let (mut a, t) = attach(&f.server);
+    let needle = print_needle(&mut a, &f.spawner, t);
+    let state = f.state(t);
+
+    let guard = state
+        .try_lock_for(Duration::from_secs(5))
+        .expect("the terminal is free");
+    a.send(&search_needle(&a, t, 2));
+    a.send(&select_msg(t, needle));
+    a.send(&ClientMsg::Sync { id: 7 });
+    a.send(&ClientMsg::CloseTerminal {
+        term: TerminalId::from(t),
+    });
+    let mut order = Vec::new();
+    a.wait_for("the WindowClosed", |c, m| {
+        order.extend(barrier_label(m));
+        c.window_closed
+    });
+    drop(guard);
+    assert_eq!(order, ["search 2", "selected ", "synced 7"]);
 }
 
 /// Adversarial: two `Sync`s with one id each get their own `Synced`, in order: the first, with no

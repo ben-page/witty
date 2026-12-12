@@ -6,8 +6,12 @@
 //! visible-match search one of its own kind: the older is answered at once,
 //! empty (`Gone` for a search), and dropped.
 //!
-//! Queries still pending when the window is closed get no answer: the
-//! connection is ending.
+//! When the window is closed (`Outgoing::Close`), every query still waiting
+//! is answered at once, empty if it had not finished (no step, no terminal
+//! lock), and each `Sync` in the line gets its `Synced`, in their order in the
+//! line, before the last message (`WindowClosed` or `HandedOff`). What the
+//! router hands over after the close gets no answer: the last message ends the
+//! connection. A connection cut without a last message answers nothing.
 //!
 //! A query counts against the window's queue budget from its hand-over
 //! (`Outbox::query`) until its answer is written here.
@@ -121,6 +125,20 @@ impl Queries {
     fn push(&mut self, w: Waiting) {
         self.last_id += 1;
         self.waiting.push_back((self.last_id, w));
+    }
+
+    /// Empties the line, oldest first, for a window that is closing: each
+    /// query is answered empty, without a step, and each `Sync` gets its
+    /// `Synced`. Stops at the first write that fails.
+    pub(super) fn answer_all_empty(
+        &mut self,
+        stream: &mut SharedStream,
+        latest: &Latest,
+    ) -> io::Result<()> {
+        while !self.waiting.is_empty() {
+            self.answer_next(None, stream, latest)?;
+        }
+        Ok(())
     }
 
     /// Answers the next query with `answer` (`None`: empty) and drops it, then

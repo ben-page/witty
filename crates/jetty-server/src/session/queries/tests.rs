@@ -363,13 +363,10 @@ fn a_window_that_lets_go_while_a_query_runs_ends_the_session() {
     assert!(!f.session.turn_with(&mut Query::step).expect("turn"));
 }
 
-/// A `Sync` handed over behind a query still running: its `Synced` is written
-/// after that query's answer, not as soon as the session takes it in (other
-/// messages overtake a running query; the barrier must not).
-#[test]
-fn synced_waits_for_a_running_query() {
-    let mut f = fixture();
-    let t = TerminalId::from(1);
+/// A 5000-line terminal and `search(1)` on it from its last line back: no
+/// line holds an `x`, so the search reads every line, a chunk a turn, and
+/// finds nothing.
+fn long_search(t: TerminalId) -> (SharedTerm, Query) {
     let state = SharedTerm::new(TermState::new(20, 5, 5000));
     for n in 0..5000 {
         state.with(|s| {
@@ -380,14 +377,24 @@ fn synced_waits_for_a_running_query() {
             );
         });
     }
-    // `search`'s pattern, from the last line back: no line holds an `x`, so
-    // the search reads every line, a chunk a turn, and finds nothing.
     let Ask::Search { request, mut query } = search(1) else {
         unreachable!("`search` asks a search");
     };
     query.from = state.with(|s| crate::query::tests::whole_range(s)).end;
     let ask = Ask::Search { request, query };
-    assert!(f.out.query(Query::new(t, Some(state.clone()), ask, 100)));
+    let q = Query::new(t, Some(state.clone()), ask, 100);
+    (state, q)
+}
+
+/// A `Sync` handed over behind a query still running: its `Synced` is written
+/// after that query's answer, not as soon as the session takes it in (other
+/// messages overtake a running query; the barrier must not).
+#[test]
+fn synced_waits_for_a_running_query() {
+    let mut f = fixture();
+    let t = TerminalId::from(1);
+    let (_, long) = long_search(t);
+    assert!(f.out.query(long));
     assert!(f.out.sync(7));
     assert_eq!(f.queued(), 2, "the query and the sync, from the hand-over");
     let steps = std::cell::Cell::new(0);
@@ -443,4 +450,123 @@ fn a_query_waiting_on_a_panicked_terminal_is_not_read_after_its_exit() {
     );
     assert!(f.router.try_recv().is_err(), "no second report");
     assert!(f.session.panicked.is_empty(), "pruned and not re-added");
+}
+
+/// A close answers every query and `Sync` waiting in the line, in their
+/// order and without a step (a running query empty, as a refused one), then
+/// writes the last message.
+#[test]
+fn a_close_answers_every_waiting_query_and_sync_before_the_last_message() {
+    let mut f = fixture();
+    let (t, t2) = (TerminalId::from(1), TerminalId::from(2));
+    let (state, long) = long_search(t);
+    assert!(f.out.query(long));
+    assert!(f.out.sync(7));
+    let steps = std::cell::Cell::new(0);
+    let mut step = |q: &mut Query, s: &TermState| {
+        steps.set(steps.get() + 1);
+        q.step(s)
+    };
+    assert!(f.session.turn_with(&mut step).expect("turn"));
+    assert!(
+        !f.session.queries.is_empty(),
+        "the search needs more chunks"
+    );
+    // Refused by the router: no state.
+    assert!(f.out.query(Query::new(t2, None, whole(&state), 100)));
+    assert!(f.out.sync(8));
+    f.out.close(ServerMsg::WindowClosed);
+
+    let stepped = steps.get();
+    let ended = f.session.turn_with(&mut step);
+    assert!(
+        matches!(&ended, Err(e) if e.kind() == io::ErrorKind::ConnectionAborted),
+        "{ended:?}"
+    );
+    assert_eq!(steps.get(), stepped, "no step at the close");
+    assert_eq!(
+        f.read(),
+        ServerMsg::SearchResult {
+            term: t.into(),
+            request: 1,
+            outcome: SearchOutcome::Gone,
+        }
+    );
+    assert_eq!(f.read(), ServerMsg::Synced { id: 7 });
+    assert_eq!(
+        f.read(),
+        ServerMsg::SelectedText {
+            text: jetty_protocol::WireText::default()
+        }
+    );
+    assert_eq!(f.read(), ServerMsg::Synced { id: 8 });
+    assert_eq!(f.read(), ServerMsg::WindowClosed);
+    assert_eq!(f.queued(), 0, "every answer and Synced uncounted");
+}
+
+/// A close that arrives while a query waits for its terminal's lock answers
+/// the query (empty) and the `Sync` behind it, then writes the last message,
+/// without the lock.
+#[test]
+fn a_close_while_a_query_waits_for_its_lock_answers_it_first() {
+    let mut f = fixture();
+    let t = TerminalId::from(1);
+    let state = terminal(b"x");
+    f.hand_over(Query::new(t, Some(state.clone()), search(1), 100));
+    // Stands in for a PTY reader holding the lock through a long batch.
+    let guard = state
+        .try_lock_for(Duration::from_secs(5))
+        .expect("the terminal is free");
+    assert!(f.out.sync(3));
+    f.out.close(ServerMsg::WindowClosed);
+    let (returned, stepped) = std::thread::scope(|s| {
+        let (done_tx, done) = bounded(1);
+        let session = &mut f.session;
+        let stepper = s.spawn(move || {
+            let stepped = session.query_step_with(&mut Query::step);
+            let _ = done_tx.send(());
+            stepped
+        });
+        // Released before asserting, so a regression fails, not hangs.
+        let returned = done.recv_timeout(Duration::from_secs(10)).is_ok();
+        drop(guard);
+        (returned, stepper.join().expect("stepper"))
+    });
+    assert!(returned, "the close waited for the lock");
+    assert!(
+        matches!(&stepped, Err(e) if e.kind() == io::ErrorKind::ConnectionAborted),
+        "{stepped:?}"
+    );
+    let first = f.read();
+    assert!(
+        matches!(
+            first,
+            ServerMsg::SearchResult {
+                request: 1,
+                outcome: SearchOutcome::Gone,
+                ..
+            }
+        ),
+        "{first:?}"
+    );
+    assert_eq!(f.read(), ServerMsg::Synced { id: 3 });
+    assert_eq!(f.read(), ServerMsg::WindowClosed);
+}
+
+/// Adversarial: a close to a window that no longer reads ends the session
+/// with the failed write's error, and does not panic.
+#[test]
+fn a_close_to_a_window_that_stopped_reading_ends_the_session() {
+    let mut f = fixture();
+    let state = terminal(b"x");
+    f.hand_over(Query::new(
+        TerminalId::from(1),
+        Some(state.clone()),
+        search(1),
+        100,
+    ));
+    drop(f.peer);
+    f.out.close(ServerMsg::WindowClosed);
+    let ended = f.session.turn_with(&mut Query::step);
+    assert!(ended.is_err(), "{ended:?}");
 }
