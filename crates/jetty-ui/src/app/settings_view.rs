@@ -278,7 +278,7 @@ impl ClientApp {
                 // The writer thread has logged it.
                 let error = error.to_string();
                 let notice = format!("Settings not saved: {error}");
-                self.save_failed(pending, error, notice, Some(file));
+                self.save_failed(&pending, error, notice, Some(file));
                 false
             }
         }
@@ -293,7 +293,7 @@ impl ClientApp {
             // Nobody else logs a writer that went away.
             tracing::warn!("settings not saved: the settings writer stopped");
             self.save_failed(
-                pending,
+                &pending,
                 WRITER_STOPPED.to_owned(),
                 WRITER_STOPPED.to_owned(),
                 None,
@@ -312,14 +312,19 @@ impl ClientApp {
     /// `notice` and applies `file`, the file as read after the failure, as a
     /// reload (so a reload or a zoom applied meanwhile is not undone, and a
     /// newer settings dialog rebases onto it). With no such read (the
-    /// writer stopped) it puts back the settings from before the Save the
-    /// reload way instead, keeping the file's error banner: a failed write
-    /// does not make the file good. Either way the window goes back to the
-    /// font size it had when the saving dialog opened, unless it was zoomed
-    /// since Save was pressed.
+    /// writer stopped) it puts back only what the Save changed, the reload
+    /// way ([`WindowSettings::without_save`](crate::window_settings::WindowSettings::without_save)):
+    /// each of the Save's keys goes back to its value from before the Save,
+    /// unless a read of the file applied while the Save was pending (the
+    /// window then shows the file already); a menu choice made meanwhile
+    /// stays, and a newer settings dialog rebases onto the result. That
+    /// keeps the file's error banner: a failed write does not make the file
+    /// good. Either way the window goes back to the font size it had when
+    /// the saving dialog opened, following the settings applied, unless it
+    /// was zoomed since Save was pressed.
     fn save_failed(
         &mut self,
-        pending: PendingSave,
+        pending: &PendingSave,
         error: String,
         notice: String,
         file: Option<Loaded>,
@@ -331,7 +336,7 @@ impl ClientApp {
             d.error = Some(error);
             return;
         }
-        let zoomed_since = self.settings.zoomed_since(&pending);
+        let zoomed_since = self.settings.zoomed_since(pending);
         let opened = if let Some(file) = file {
             // The size at opening follows the file like any window's would:
             // a zoomed one keeps its zoom.
@@ -339,9 +344,10 @@ impl ClientApp {
             self.apply_reload(file);
             opened
         } else {
-            let opened = pending.opened_font_px();
+            let restored = self.settings.without_save(pending);
+            let opened = pending.opened_font_px_after(restored.font.size_px);
             let banner = self.settings.take_errors();
-            self.on_settings_loaded(pending.into_base());
+            self.on_settings_loaded(restored);
             self.settings.set_errors(banner);
             opened
         };

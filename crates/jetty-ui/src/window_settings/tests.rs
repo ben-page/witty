@@ -231,14 +231,21 @@ fn a_failed_save_after_a_reload_applied() {
     let (mut ws, port) = window();
     let base = ws.get().clone();
     let opened = ws.font_px();
-    assert!(ws.save_now(vec![], base.clone(), opened));
-    assert_eq!(port.take_batches(), [Vec::<SettingEdit>::new()]);
+    let scheme = edit(
+        "colors.scheme",
+        &SettingValue::Str("solarized-light".into()),
+    );
+    assert!(ws.save_now(vec![scheme.clone()], base.clone(), opened));
+    assert_eq!(port.take_batches(), [vec![scheme]]);
     assert!(ws.is_saving());
     // A reload applies meanwhile and resizes the window, which follows the
     // file; the Save still waits for its answer.
+    // The file read also has the Save's key at a value of an outside
+    // edit's, neither the base's nor the Save's.
     let mut file = base.clone();
     file.font.size_px = opened + 3.0;
-    let _ = reload(&mut ws, file);
+    file.colors = jetty_config::scheme("gruvbox-dark").expect("scheme");
+    let _ = reload(&mut ws, file.clone());
     assert!(ws.is_saving());
     assert_eq!(ws.font_px().to_bits(), (opened + 3.0).to_bits());
     // It fails: the window's size moved since Save (the reload), so the size
@@ -251,11 +258,31 @@ fn a_failed_save_after_a_reload_applied() {
         save.opened_font_px_after(opened + 3.0).to_bits(),
         (opened + 3.0).to_bits()
     );
-    assert_eq!(save.into_base(), base);
+    // The window shows the file as read: a writer that stops now puts
+    // nothing back over it, the Save's key included.
+    assert_eq!(ws.without_save(&save), file);
     // With the port refusing, nothing is held.
     port.refuse_saves();
     assert!(!ws.save_now(vec![], base, opened));
     assert!(!ws.is_saving());
+}
+
+#[test]
+fn a_failed_save_with_no_read_after_it_puts_back_only_its_keys() {
+    // The saving dialog's preview stayed as the file's values; a menu choice
+    // followed. With no read of the file since, the Save's key goes back to
+    // the base's value and the menu's choice stays.
+    let (mut ws, _port) = window();
+    let base = ws.get().clone();
+    let scheme = SettingValue::Str("solarized-light".into());
+    let saved = edit("colors.scheme", &scheme);
+    ws.get_mut().colors = jetty_config::scheme("solarized-light").expect("scheme");
+    assert!(ws.save_now(vec![saved], base.clone(), ws.font_px()));
+    ws.choose_tab_style(TabStyle::Scroll);
+    let save = ws.take_save().expect("the pending Save");
+    let mut expected = base;
+    expected.tabs.style = TabStyle::Scroll;
+    assert_eq!(ws.without_save(&save), expected);
 }
 
 #[test]

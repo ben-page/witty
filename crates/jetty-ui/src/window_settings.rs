@@ -98,10 +98,18 @@ pub(crate) struct Preview {
 /// dialog, so it applies whatever becomes of the dialog that saved; the
 /// answer comes with the file's reads ([`FileRead::Saved`]).
 pub(crate) struct PendingSave {
-    /// The saving dialog's base, the settings from before the Save, which a
-    /// failure puts back once that dialog is gone if there is no file read
-    /// after it to apply instead (the writer stopped).
+    /// The edits the Save handed to the file: the keys a failure with no
+    /// file read after it (the writer stopped) puts back
+    /// ([`WindowSettings::without_save`]).
+    edits: Vec<SettingEdit>,
+    /// The saving dialog's base, the settings from before the Save: the
+    /// values its keys go back to.
     base: Settings,
+    /// Whether a read of the file applied while the Save was pending
+    /// ([`WindowSettings::reload`]): the window then shows the file, which
+    /// a failure leaves as it is. Reads come from the writer thread, in
+    /// order, so one that applied was made before the Save's write.
+    read_applied: bool,
     /// The window's font size when the saving dialog opened (it may have
     /// been zoomed), put back after a failure with that dialog gone.
     opened_font_px: f32,
@@ -112,21 +120,11 @@ pub(crate) struct PendingSave {
 }
 
 impl PendingSave {
-    /// The settings from before the Save.
-    pub(crate) fn into_base(self) -> Settings {
-        self.base
-    }
-
     /// The font size the saving dialog opened with, following the file's
     /// size from the base's to `loaded_now` as any window's would (a zoomed
     /// one keeps its zoom).
     pub(crate) fn opened_font_px_after(&self, loaded_now: f32) -> f32 {
         next_font_px(self.opened_font_px, self.base.font.size_px, loaded_now)
-    }
-
-    /// The font size the saving dialog opened with.
-    pub(crate) fn opened_font_px(&self) -> f32 {
-        self.opened_font_px
     }
 }
 
@@ -356,7 +354,8 @@ impl WindowSettings {
 
     /// One good read of the file. A value whose write is pending keeps the
     /// window's (a menu's tab choice included), as does the panel's width
-    /// while its edge is `dragging`. The result is
+    /// while its edge is `dragging`. A pending Save notes that a read
+    /// applied ([`Self::without_save`]). The result is
     /// the file's values from now on. With the settings dialog open,
     /// `preview` gets them (the draft's new base) and gives the preview to
     /// show over them; with none (it returns `None`), they are shown. The
@@ -371,6 +370,9 @@ impl WindowSettings {
         let pending =
             |key: &str| (dragging && key == PANEL_WIDTH) || port.is_some_and(|p| p.is_pending(key));
         let held = hold_pending(new, &self.file, pending);
+        if let Some(save) = &mut self.pending_save {
+            save.read_applied = true;
+        }
         let file_before = std::mem::replace(&mut self.file, held);
         let shown = if let Some(p) = preview(&self.file) {
             let before = self.preview.replace(p.settings).unwrap_or(file_before);
@@ -426,36 +428,61 @@ impl WindowSettings {
     }
 
     /// Hands `edits` to the file as one write at once (the settings
-    /// dialog's Save) and holds it until the answer. `base` is the saving
-    /// dialog's base and `opened_font_px` the font size it opened with.
-    /// False, holding nothing, when nothing will answer (no port, or it
-    /// refused).
+    /// dialog's Save) and holds it, with a copy of `edits`, until the
+    /// answer. `base` is the saving dialog's base and `opened_font_px` the
+    /// font size it opened with. False, holding nothing, when nothing will
+    /// answer (no port, or it refused).
     pub(crate) fn save_now(
         &mut self,
         edits: Vec<SettingEdit>,
         base: Settings,
         opened_font_px: f32,
     ) -> bool {
+        let held = edits.clone();
         let sent = self.port.as_ref().is_some_and(|p| p.save_now(edits));
         if sent {
-            self.pending_save = Some(PendingSave {
-                base,
-                opened_font_px,
-                saved_font_px: self.font_px,
-            });
+            self.hold(held, base, opened_font_px);
         }
         sent
+    }
+
+    /// Holds a Save of `edits` as pending.
+    fn hold(&mut self, edits: Vec<SettingEdit>, base: Settings, opened_font_px: f32) {
+        self.pending_save = Some(PendingSave {
+            edits,
+            base,
+            read_applied: false,
+            opened_font_px,
+            saved_font_px: self.font_px,
+        });
     }
 
     /// Holds a Save as pending without sending anything: what
     /// [`Self::save_now`] leaves, for a test that answers it itself.
     #[cfg(test)]
-    pub(crate) fn hold_save(&mut self, base: Settings, opened_font_px: f32) {
-        self.pending_save = Some(PendingSave {
-            base,
-            opened_font_px,
-            saved_font_px: self.font_px,
-        });
+    pub(crate) fn hold_save(
+        &mut self,
+        edits: Vec<SettingEdit>,
+        base: Settings,
+        opened_font_px: f32,
+    ) {
+        self.hold(edits, base, opened_font_px);
+    }
+
+    /// The settings to put back after `save` failed with no file read after
+    /// it (the writer stopped): the file's values as the window keeps them,
+    /// with each key the Save named set back to its base's value. When a
+    /// read of the file applied while the Save was pending, the window
+    /// already shows the file, and nothing is set back. A menu choice made
+    /// meanwhile is not one of the Save's keys, so it stays.
+    pub(crate) fn without_save(&self, save: &PendingSave) -> Settings {
+        let mut s = self.file.clone();
+        if !save.read_applied {
+            for e in save.edits.iter().filter_map(|edit| entry(edit.key)) {
+                e.write(&mut s, &e.read(&save.base));
+            }
+        }
+        s
     }
 
     /// Whether a Save is waiting for its answer.

@@ -755,13 +755,14 @@ fn release(_app: &mut ClientApp, held: &HeldReply) {
     held.release_file();
 }
 
-/// A Save pending, as `save_settings` leaves one with a writer; returns
-/// the port the test sends the answer on (the app's file reads).
+/// A Save of the dialog's draft pending, as `save_settings` leaves one with
+/// a writer; returns the port the test sends the answer on (the app's file
+/// reads).
 fn pending_save(app: &mut ClientApp) -> TestPort {
     let d = the_dialog(app);
     d.saving = true;
-    let (base, opened) = (d.draft.base().clone(), d.opened_font_px);
-    app.settings.hold_save(base, opened);
+    let (edits, base, opened) = (d.draft.edits(), d.draft.base().clone(), d.opened_font_px);
+    app.settings.hold_save(edits, base, opened);
     app.test_port()
 }
 

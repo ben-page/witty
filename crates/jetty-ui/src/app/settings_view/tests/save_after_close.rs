@@ -377,11 +377,10 @@ fn a_failed_save_after_the_dialog_closed_keeps_a_reload_applied_meanwhile() {
 }
 
 #[test]
-fn today_a_stopped_writer_undoes_a_reload_applied_while_its_save_was_pending() {
-    // Pins today's behaviour for a follow-up: unlike a failure the writer
-    // answers (above), a writer that stops before answering leaves no file
-    // read to apply, so the settings from before the Save are put back, and
-    // with them the reload applied meanwhile is undone.
+fn a_stopped_writer_keeps_a_reload_applied_while_its_save_was_pending() {
+    // #451: a writer that stops before answering leaves no file read to
+    // apply, but a reload applied while the Save was pending already shows
+    // the file: nothing is put back over it.
     let mut app = ClientApp::for_test();
     open(&mut app);
     set(
@@ -390,7 +389,6 @@ fn today_a_stopped_writer_undoes_a_reload_applied_while_its_save_was_pending() {
         SettingValue::Str(SAVED_SCHEME.into()),
     );
     app.preview_settings();
-    let base = the_dialog(&mut app).draft.base().clone();
     let _tx = pending_save(&mut app);
     cancel_saving(&mut app);
     app.reload_file(edited_file());
@@ -404,12 +402,71 @@ fn today_a_stopped_writer_undoes_a_reload_applied_while_its_save_was_pending() {
     settings_frame(&mut app);
     assert!(!app.settings.is_saving());
     assert_eq!(notice_text(&app).as_deref(), Some(super::WRITER_STOPPED));
-    assert_eq!(*app.settings.get(), base, "today: the base is put back");
+    assert_eq!(*app.settings.get(), edited_file(), "the file as it is now");
+    assert_eq!(app.settings.tab_style(), TabStyle::Scroll, "the reload's");
+}
+
+/// A Save of [`SAVED_SCHEME`] pending with its dialog gone, then a menu's
+/// tab choice: returns the settings from before the Save.
+fn save_then_choose_a_tab_style(app: &mut ClientApp) -> Settings {
+    open(app);
+    set(app, "colors.scheme", SettingValue::Str(SAVED_SCHEME.into()));
+    app.preview_settings();
+    let base = the_dialog(app).draft.base().clone();
+    assert_eq!(base.tabs.style, TabStyle::Wrap);
+    pending_save(app);
+    cancel_saving(app);
+    app.set_tab_style(TabStyle::Scroll);
+    assert_eq!(app.settings.tab_style(), TabStyle::Scroll);
+    base
+}
+
+#[test]
+fn a_stopped_writer_keeps_a_menu_choice_made_while_its_save_was_pending() {
+    // #451: only the Save's own keys go back to the base's values; a menu
+    // choice made since is the window's and stays.
+    let mut app = ClientApp::for_test();
+    let base = save_then_choose_a_tab_style(&mut app);
+    hang_up(&mut app);
+    settings_frame(&mut app);
+    assert!(!app.settings.is_saving());
+    assert_eq!(notice_text(&app).as_deref(), Some(super::WRITER_STOPPED));
     assert_eq!(
-        app.settings.tab_style(),
-        TabStyle::Wrap,
-        "today: the reload's tab style is undone"
+        app.settings.get().colors,
+        base.colors,
+        "the Save's scheme goes back"
     );
+    assert_eq!(app.settings.tab_style(), TabStyle::Scroll, "the menu's");
+    let mut expected = base;
+    expected.tabs.style = TabStyle::Scroll;
+    assert_eq!(*app.settings.get(), expected, "nothing else changes");
+}
+
+#[test]
+fn a_stopped_writer_rebases_a_newer_dialog_onto_what_it_puts_back() {
+    // A newer dialog is open, with an edit of its own previewing, when the
+    // writer stops: its base becomes the settings put back (the Save's key
+    // at the base's value, the menu's choice kept), and its preview shows
+    // over them.
+    let mut app = ClientApp::for_test();
+    let base = save_then_choose_a_tab_style(&mut app);
+    open(&mut app);
+    set(&mut app, "cursor.style", SettingValue::Str("beam".into()));
+    app.preview_settings();
+    hang_up(&mut app);
+    settings_frame(&mut app);
+    assert!(!app.settings.is_saving());
+    assert_eq!(notice_text(&app).as_deref(), Some(super::WRITER_STOPPED));
+    assert!(app.dialog.is_open(), "the newer dialog stays");
+    let mut restored = base;
+    restored.tabs.style = TabStyle::Scroll;
+    let d = the_dialog(&mut app);
+    assert_eq!(d.error, None, "it did not save");
+    assert_eq!(d.draft.base(), &restored, "rebased onto what is put back");
+    assert!(d.draft.is_dirty(), "keeps its edit");
+    let mut previewed = restored;
+    previewed.cursor.style = jetty_config::CursorStyle::Beam;
+    assert_eq!(*app.settings.get(), previewed, "its preview over them");
 }
 
 #[test]
