@@ -129,18 +129,19 @@ impl ImeUi {
 
 /// Whether IME may run: the setting (`[keyboard] ime`) on, the terminal area
 /// focused (the window focused and its focus widget holding egui's focus),
-/// and the input owned by no dialog, Overview or keyboard mode
-/// ([`InputOwner`]; the search bar is drawn with labels, not a `TextEdit`,
-/// so the terminal area keeps egui's focus while it takes the keys:
-/// `focused` does not cover it). With no terminal (nobody owns the keys) IME
-/// still runs, as before: its commits reach no terminal.
+/// and a terminal owning the input: no dialog, Overview, keyboard mode or
+/// empty window ([`InputOwner`]; the search bar is drawn with labels, not a
+/// `TextEdit`, so the terminal area keeps egui's focus while it takes the
+/// keys: `focused` does not cover it).
 #[must_use]
 pub(super) fn allowed(setting: bool, focused: bool, owner: InputOwner) -> bool {
     setting
         && focused
         && match owner {
-            InputOwner::Dialog | InputOwner::Overview | InputOwner::Mode => false,
-            InputOwner::Ime(_) | InputOwner::Terminal(_) | InputOwner::Nobody => true,
+            InputOwner::Dialog | InputOwner::Overview | InputOwner::Mode | InputOwner::Nobody => {
+                false
+            }
+            InputOwner::Ime(_) | InputOwner::Terminal(_) => true,
         }
 }
 
@@ -386,6 +387,11 @@ mod tests {
         for (why, setting, focused, owner) in off {
             assert!(!allowed(setting, focused, owner), "{why}");
         }
+    }
+
+    #[test]
+    fn ime_is_off_when_nobody_owns_the_keys() {
+        assert!(!allowed(true, true, InputOwner::Nobody));
     }
 
     #[test]

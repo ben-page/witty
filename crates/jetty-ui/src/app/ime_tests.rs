@@ -506,16 +506,36 @@ fn the_input_method_runs_only_when_a_terminal_owns_the_keys() {
 }
 
 #[test]
-fn today_the_input_method_stays_on_with_no_terminal() {
-    // Pinned, not changed: with no workspace nobody owns the keys, yet the
-    // input method runs (at the panes' corner), as it did before the input
-    // owner. Its commits reach no terminal.
-    let mut app = ClientApp::for_test();
-    app.frame(Vec::new());
-    assert_eq!(app.input_owner(), crate::key_mode::InputOwner::Nobody);
-    assert!(app.frame(Vec::new()).platform_output.ime.is_some());
+fn the_input_method_is_off_with_no_terminal() {
+    // With no workspace nobody owns the keys: the input method is off, so a
+    // composition cannot start and its commit has nowhere to go.
+    let mut bare = ClientApp::for_test();
+    bare.frame(Vec::new());
+    assert_eq!(bare.input_owner(), crate::key_mode::InputOwner::Nobody);
+    assert_eq!(bare.frame(Vec::new()).platform_output.ime, None);
     // What the first frames sent (the window's focus, prefs and pace).
-    app.take_sent();
-    app.frame(vec![preedit("ni"), commit("你")]);
-    assert_eq!(app.take_sent(), []);
+    bare.take_sent();
+    bare.frame(vec![preedit("ni"), commit("你")]);
+    assert_eq!(bare.take_sent(), []);
+
+    // A preedit showing when the window loses its workspace (a reconnect's
+    // `reset`) ends on the next frame; a commit after it types nothing. The
+    // interrupt is taken that frame and not sent: IME is off, so there is no
+    // output to carry it, and the platform's own input method is off.
+    let mut live = app();
+    live.frame(vec![preedit("ni")]);
+    assert!(live.ime.showing());
+    live.reconnect();
+    assert_eq!(live.frame(Vec::new()).platform_output.ime, None);
+    assert!(!live.ime.showing(), "the preedit ended");
+    assert!(!live.ime.take_interrupt(), "taken by that frame, once");
+    live.take_sent();
+    live.frame(vec![commit("你")]);
+    assert!(
+        !live
+            .take_sent()
+            .iter()
+            .any(|m| matches!(m, ClientMsg::Text { .. })),
+        "a commit after the reset"
+    );
 }

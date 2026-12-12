@@ -213,7 +213,7 @@ Jetty works with input methods such as fcitx5 and IBus, for Chinese, Japanese, K
 - While a preedit shows, key presses (Jetty's shortcuts included, except menu mode's) go to the input method, not to Jetty or the program.
 - Clicking in a terminal, or anything else that moves the keyboard to another terminal, cancels the composition.
 - Input methods are off in terminals while a dialog, menu mode, resize mode, select mode, the search bar or the Overview
-  is open, and while the window does not have focus. Text fields in dialogs and the palette take input methods as usual.
+  is open, when no terminal is open, and while the window does not have focus. Text fields in dialogs and the palette take input methods as usual.
 
 Set `ime = false` in the `[keyboard]` table of `config.toml` to turn input methods off in terminals (see
 [settings](settings.md)). The setting applies at once.
