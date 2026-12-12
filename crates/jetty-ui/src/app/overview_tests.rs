@@ -1354,6 +1354,55 @@ fn a_long_row_menu_stays_inside_the_window() {
     );
 }
 
+/// The entries drawn of the row menu opened with the Menu key in a window of
+/// `height`, and whether the selected row is drawn there.
+fn menu_in_short_window(height: f32) -> (egui::Rect, Vec<(String, egui::Rect)>, bool, f32) {
+    let mut app = with_forty_workspaces();
+    let short = egui::Rect::from_min_max(AREA.min, pos2(AREA.right(), height));
+    let idle = || FrameIn::new(vec![]).after(0.1).screen(short);
+    app.frame(idle());
+    app.frame(
+        FrameIn::new(vec![press_with(Key::Menu, Modifiers::NONE)])
+            .after(0.1)
+            .screen(short),
+    );
+    app.frame(idle());
+    let out = app.frame(idle());
+    let row = target_row(&out).is_some();
+    let entries = drawn_entries(&app, &out);
+    // The menu's frame: the lowest opaque rectangle around its first entry
+    // narrower than the window (not the scrim or the toolbar).
+    let first = entries.first().map_or(egui::Rect::NOTHING, |e| e.1);
+    let bottom = super::test_support::shapes(&out)
+        .into_iter()
+        .filter_map(|s| match s {
+            egui::Shape::Rect(r)
+                if r.rect.contains_rect(first) && r.fill.a() == 255 && r.rect.width() < 1000.0 =>
+            {
+                Some(r.rect.bottom())
+            }
+            _ => None,
+        })
+        .fold(f32::MIN, f32::max);
+    (short, entries, row, bottom)
+}
+
+#[test]
+fn a_row_menu_in_a_very_short_window_stays_inside_it() {
+    let (short, drawn, _, bottom) = menu_in_short_window(40.0);
+    assert!(!drawn.is_empty(), "the menu is drawn");
+    // The menu's frame fits the window (its last visible entry is clipped).
+    assert!(bottom <= short.bottom(), "{short:?}: frame to {bottom}");
+}
+
+#[test]
+fn a_row_menu_opened_while_its_row_is_not_drawn_is_still_drawn() {
+    let (short, drawn, row_drawn, _) = menu_in_short_window(40.0);
+    assert!(!row_drawn, "the list is too short to draw the row");
+    assert!(!drawn.is_empty(), "the menu takes keys, so it is drawn");
+    assert!(short.contains_rect(drawn[0].1), "{drawn:?}");
+}
+
 /// Where the selected terminal's row (titled `target`) is drawn in the list, if it is.
 fn target_row(out: &egui::FullOutput) -> Option<egui::Rect> {
     super::test_support::shapes(out)
