@@ -11,7 +11,7 @@ impl ClientApp {
     /// Zooms this window only (clamped); nothing is saved (see [`Self::save_font_size`]).
     pub(super) fn set_font_px(&mut self, px: f32) {
         if self.settings.zoom(px) {
-            self.render_changes.font = true;
+            self.mark_font_changed();
         }
     }
 

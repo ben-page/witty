@@ -1096,7 +1096,6 @@ const SHARED_FIELDS: &[&str] = &[
     "overview",
     "overview_list",
     "preview_hold",
-    "render_changes",
     "scratch",
     "windows",
 ];

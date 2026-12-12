@@ -99,6 +99,7 @@ mod preview_hold;
 #[cfg(test)]
 mod preview_hold_tests;
 mod raise;
+mod render_changes;
 mod reopen_view;
 mod scratch;
 mod scrollbar_view;
@@ -156,6 +157,7 @@ use crate::profiles::{ProfileLabel, launch_spec, profile_labels};
 use crate::selection::SelectionState;
 use crate::settings_port::SettingsPort;
 use crate::window_settings::WindowSettings;
+use render_changes::RenderChanges;
 
 /// What a new window shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -526,23 +528,6 @@ enum PasteFrom {
     Window,
     /// The Overview's preview: the previewed screen (off when there is none).
     OverviewPreview,
-}
-
-/// What the renderer must pick up the next time it is locked.
-// Independent dirty flags, one per renderer setter; a state machine would not model them.
-#[allow(clippy::struct_excessive_bools)]
-#[derive(Default)]
-struct RenderChanges {
-    colors: bool,
-    font: bool,
-    emoji: bool,
-    cursor: bool,
-    opacity: bool,
-    /// `[panes] unfocused_dim`.
-    dim: bool,
-    ligatures: bool,
-    /// The open settings dialog wants the installed font families.
-    font_list: bool,
 }
 
 /// The notice for a changed `[window] opacity`: a window opened opaque cannot turn

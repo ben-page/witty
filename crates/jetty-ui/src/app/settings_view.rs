@@ -15,6 +15,7 @@ use jetty_config::{Category, Entry, FileRead, Loaded, SaveOutcome, Settings, ent
 use jetty_protocol::{ClientMsg, LaunchPlace};
 use jetty_render::FontFamilies;
 
+use super::render_changes::RenderChanges;
 use super::{ClientApp, Dialog, NewShortcuts, chrome, load_bindings, opacity_notice};
 use crate::settings_dialog::draft::Draft;
 use crate::settings_dialog::open_config::open_config_launch;
@@ -126,7 +127,7 @@ impl ClientApp {
             self.settings.font_px(),
         )));
         if self.open_dialog(d) {
-            self.render_changes.font_list = true;
+            self.want_font_list();
         }
     }
 
@@ -346,9 +347,11 @@ impl ClientApp {
         };
         // After the reload, whose own notice (errors, opacity) it replaces.
         self.show_notice(notice);
-        if !zoomed_since && !matches!(self.dialog.as_ref(), Some(Dialog::Settings(_))) {
-            let changed = self.settings.set_font_px(opened);
-            self.render_changes.font |= changed;
+        if !zoomed_since
+            && !matches!(self.dialog.as_ref(), Some(Dialog::Settings(_)))
+            && self.settings.set_font_px(opened)
+        {
+            self.mark_font_changed();
         }
     }
 
@@ -371,16 +374,18 @@ impl ClientApp {
         let mut same_size = new.font.clone();
         same_size.size_px = old.font.size_px;
         same_size.ligatures = old.font.ligatures;
-        let changes = &mut self.render_changes;
-        changes.colors |= colors;
-        changes.font |= same_size != old.font || font_px;
-        changes.ligatures |= new.font.ligatures != old.font.ligatures;
-        changes.emoji |= new.emoji_font != old.emoji_font;
-        changes.cursor |= new.cursor != old.cursor;
-        changes.dim |= new.panes != old.panes;
         let opacity = new.window.opacity;
         let opacity_changed = opacity.to_bits() != old.window.opacity.to_bits();
-        changes.opacity |= opacity_changed;
+        let changes = RenderChanges {
+            colors,
+            font: same_size != old.font || font_px,
+            ligatures: new.font.ligatures != old.font.ligatures,
+            emoji: new.emoji_font != old.emoji_font,
+            cursor: new.cursor != old.cursor,
+            dim: new.panes != old.panes,
+            opacity: opacity_changed,
+            font_list: false,
+        };
         self.bindings = load_bindings(new);
         self.new_shortcuts = NewShortcuts::new(&self.bindings);
         if let Some(ov) = &mut self.overview {
@@ -390,6 +395,7 @@ impl ClientApp {
         if new.activity_panel != old.activity_panel {
             self.mirror.invalidate_layout();
         }
+        self.mark_render_changes(&changes);
         if opacity_changed && let Some(text) = opacity_notice(self.transparent, opacity) {
             self.show_notice(text);
         }

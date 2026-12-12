@@ -292,7 +292,7 @@ impl ClientApp {
         let ppp = self.ctx.pixels_per_point();
         if (ppp - self.ppp).abs() > f32::EPSILON {
             self.ppp = ppp;
-            self.render_changes.font = true;
+            self.mark_font_changed();
         }
         if let Some(rs) = rs {
             self.apply_render_changes(rs);
@@ -438,7 +438,7 @@ impl ClientApp {
     /// Applies color, font, emoji font, cursor style, opacity, unfocused dim, ligature and scale changes to the
     /// renderer, and gives a newly opened settings dialog the installed font families.
     fn apply_render_changes(&mut self, rs: &egui_wgpu::RenderState) {
-        let changes = std::mem::take(&mut self.render_changes);
+        let changes = self.take_render_changes();
         // Before the early return: opening the dialog changes nothing else.
         let font_list =
             changes.font_list && matches!(self.dialog.as_ref(), Some(Dialog::Settings(_)));
