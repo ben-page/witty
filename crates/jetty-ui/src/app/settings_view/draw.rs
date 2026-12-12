@@ -118,7 +118,7 @@ pub(in crate::app) fn show_settings(
             (cancel, save)
         }
     });
-    let escape = !popup_open && super::super::dialog_frame::escape_pressed(ctx);
+    let escape = !popup_open && dialog_frame::escape_pressed(ctx);
     if asking {
         if second {
             return SettingsOutcome::Discard;
