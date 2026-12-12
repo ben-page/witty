@@ -14,7 +14,7 @@
 use std::time::{Duration, Instant};
 
 use egui::{Event, Key, Pos2};
-use jetty_config::{Action, Chord, RowLayout, WindowMode};
+use jetty_config::{Action, Chord, RowLayout};
 use jetty_core::OverviewLayout;
 use jetty_protocol::{
     AttachTo, ClientMsg, OverviewRequest, OverviewView, SessionId, SessionView, StatusView,
@@ -24,7 +24,7 @@ use jetty_render::GridView;
 
 use super::actions::{Outcome, RowAction, outcome, quit_all_text};
 use super::dialogs::OverviewDialog;
-use super::feedback::{ListFeedback, MenuFeedback};
+use super::feedback::{ListFeedback, MenuFeedback, OverviewFacts};
 use super::list_state::ListState;
 use super::menu_state::{MenuStep, RowMenu};
 #[cfg(test)]
@@ -203,8 +203,6 @@ pub(crate) struct OverviewState {
     effects: Vec<Effect>,
     /// The window's workspace list (which repository each workspace is for).
     homes: Vec<WorkspaceSummary>,
-    /// The window mode: single window mode offers no Move to New Window.
-    window_mode: WindowMode,
 }
 
 impl OverviewState {
@@ -232,7 +230,6 @@ impl OverviewState {
             menu: None,
             effects: vec![Effect::Send(ClientMsg::SubscribeOverview { on: true })],
             homes: Vec::new(),
-            window_mode: WindowMode::default(),
         };
         if focus.is_some() {
             s.effects
@@ -399,17 +396,6 @@ impl OverviewState {
     /// Takes the window's workspace list, for the repository's workspace.
     pub(crate) fn set_homes(&mut self, homes: &[WorkspaceSummary]) {
         self.homes = homes.to_vec();
-    }
-
-    /// Takes the window mode (single window mode offers no Move to New
-    /// Window, and Shift+Enter does nothing).
-    pub(crate) fn set_window_mode(&mut self, mode: WindowMode) {
-        self.window_mode = mode;
-    }
-
-    /// Whether this window offers Move to New Window.
-    pub(super) fn opens_windows(&self) -> bool {
-        crate::command::opens_windows(self.window_mode)
     }
 
     /// Takes a new view from the server.
@@ -646,26 +632,26 @@ impl OverviewState {
 
     /// Opens the selected row's menu (at `at` when asked with the mouse),
     /// in place of any open one; nothing when the row offers nothing.
-    pub(super) fn open_menu(&mut self, at: Option<Pos2>) {
+    pub(super) fn open_menu(&mut self, at: Option<Pos2>, facts: OverviewFacts) {
         let (Some(row), Some(view)) = (self.list.selected_row(), self.list.view()) else {
             return;
         };
-        if let Some(menu) = RowMenu::new(row, view, &self.homes, self.window_mode, at) {
+        if let Some(menu) = RowMenu::new(row, view, &self.homes, facts.window_mode, at) {
             self.menu = Some(menu);
         }
     }
 
     /// A key while the row menu is open (see [`RowMenu::key`]).
-    pub(super) fn menu_key(&mut self, key: Key, has_workspace: bool) {
+    pub(super) fn menu_key(&mut self, key: Key, facts: OverviewFacts) {
         if let Some(m) = &mut self.menu {
             let step = m.key(key);
-            self.take_menu_step(step, has_workspace);
+            self.take_menu_step(step, facts);
         }
     }
 
     /// What the pointer did to the row menu the frame drew (see
     /// [`RowMenu::apply`]). Returns whether it changed anything shown.
-    pub(super) fn apply_menu(&mut self, f: MenuFeedback, has_workspace: bool) -> bool {
+    pub(super) fn apply_menu(&mut self, f: MenuFeedback, facts: OverviewFacts) -> bool {
         // Closed earlier in the frame (a click selected another row or
         // folded one, or moved the keys to the preview): that change is
         // already reported.
@@ -673,12 +659,12 @@ impl OverviewState {
             return false;
         };
         let step = m.apply(f);
-        self.take_menu_step(step, has_workspace)
+        self.take_menu_step(step, facts)
     }
 
     /// Carries out what the row menu reported: it closes, and an entry it
     /// ran is chosen on the selected row. Returns whether it closed.
-    fn take_menu_step(&mut self, step: MenuStep, has_workspace: bool) -> bool {
+    fn take_menu_step(&mut self, step: MenuStep, facts: OverviewFacts) -> bool {
         match step {
             MenuStep::Stays => false,
             MenuStep::Closes => {
@@ -687,15 +673,15 @@ impl OverviewState {
             }
             MenuStep::Runs(action) => {
                 self.menu = None;
-                self.choose(action, has_workspace);
+                self.choose(action, facts);
                 true
             }
         }
     }
 
-    /// Carries out `action` on the selected row. `has_workspace` is false in
-    /// a window that shows only the Overview.
-    pub(crate) fn choose(&mut self, action: RowAction, has_workspace: bool) {
+    /// Carries out `action` on the selected row. `facts.has_workspace` is false
+    /// in a window that shows only the Overview.
+    pub(crate) fn choose(&mut self, action: RowAction, facts: OverviewFacts) {
         let (Some(row), Some(view)) = (self.list.selected_row(), self.list.view()) else {
             return;
         };
@@ -705,7 +691,7 @@ impl OverviewState {
             self.dialog = Some(OverviewDialog::Reopen(*session));
             return;
         }
-        for o in outcome(action, row, view, has_workspace, self.window_mode) {
+        for o in outcome(action, row, view, facts.has_workspace, facts.window_mode) {
             let effect = match o {
                 Outcome::Send(m) => Effect::Send(m),
                 Outcome::RevealWithToken(t) => Effect::Reveal(t),

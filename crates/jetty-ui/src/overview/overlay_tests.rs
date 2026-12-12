@@ -12,12 +12,13 @@ use jetty_protocol::{
 };
 
 use super::dialogs::OverviewDialog;
-use super::feedback::{Backdrop, Feedback, MenuFeedback};
+use super::feedback::{Backdrop, Feedback, MenuFeedback, OverviewFacts};
 use super::menu_state::RowMenu;
 use super::overlay::{Effect, Focus, OverviewState, ToolbarItem};
 use super::preview_state::SEEN_DWELL;
 use super::tests::{
-    by_workspace, four_is, frame, mine, open, overlay_sample, press, sent, t, tab, term, ws,
+    by_workspace, facts, four_is, frame, frame_with, mine, open, overlay_sample, press, sent, t,
+    tab, term, ws,
 };
 use super::{GroupBy, ListOptions, Row, StateFilter, quit_all_text};
 use crate::input::key_event;
@@ -763,9 +764,15 @@ fn outcomes_task_15_carries_out_reach_named_effects() {
     let mut s = open();
     s.select(row_of(&s, 3));
     s.take_effects();
-    s.choose(super::RowAction::Open, true);
+    s.choose(super::RowAction::Open, facts());
     assert_eq!(s.take_effects(), vec![Effect::Reveal(t(3))]);
-    s.choose(super::RowAction::Open, false);
+    s.choose(
+        super::RowAction::Open,
+        OverviewFacts {
+            has_workspace: false,
+            ..facts()
+        },
+    );
     assert_eq!(
         s.take_effects(),
         vec![Effect::Reveal(t(3)), Effect::CloseWindow]
@@ -778,14 +785,20 @@ fn outcomes_task_15_carries_out_reach_named_effects() {
         .expect("the detached workspace");
     s.select(ops);
     s.take_effects();
-    s.choose(super::RowAction::OpenWorkspace, true);
+    s.choose(super::RowAction::OpenWorkspace, facts());
     assert_eq!(
         s.take_effects(),
         vec![Effect::Launch(WindowTarget::Workspace(WorkspaceId::from(
             3
         )))]
     );
-    s.choose(super::RowAction::OpenWorkspace, false);
+    s.choose(
+        super::RowAction::OpenWorkspace,
+        OverviewFacts {
+            has_workspace: false,
+            ..facts()
+        },
+    );
     assert_eq!(
         s.take_effects(),
         vec![
@@ -1319,14 +1332,17 @@ fn single_mode_offers_no_move_to_new_window() {
         }]
     );
 
+    let single = OverviewFacts {
+        window_mode: jetty_config::WindowMode::Single,
+        ..facts()
+    };
     let mut s = open();
-    s.set_window_mode(jetty_config::WindowMode::Single);
     s.select(row_of(&s, 1));
-    press(&mut s, &press_with(Key::Enter, Modifiers::CTRL));
+    frame_with(&mut s, &[press_with(Key::Enter, Modifiers::CTRL)], single);
     let menu = actions(&s);
     assert!(!menu.contains(&MoveToNewWindow), "{menu:?}");
-    press(&mut s, &press_with(Key::Escape, Modifiers::NONE));
-    press(&mut s, &press_with(Key::Enter, Modifiers::SHIFT));
+    frame_with(&mut s, &[press_with(Key::Escape, Modifiers::NONE)], single);
+    frame_with(&mut s, &[press_with(Key::Enter, Modifiers::SHIFT)], single);
     assert_eq!(s.take_effects(), vec![], "Shift+Enter does nothing");
 }
 
@@ -1425,7 +1441,7 @@ fn feedback_is_applied_in_draw_order() {
     let mut s = open();
     press(&mut s, &press_with(Key::Enter, Modifiers::CTRL));
     assert!(s.menu().is_some(), "the row menu opens");
-    assert!(s.apply(click_outside(), true));
+    assert!(s.apply(click_outside(), facts()));
     assert!(s.menu().is_none(), "the row menu stays open");
     assert_eq!(s.take_effects(), vec![], "the click closed the Overview");
 
@@ -1435,11 +1451,11 @@ fn feedback_is_applied_in_draw_order() {
         popup_open: true,
         ..click_outside()
     };
-    assert!(!s.apply(popup, true));
+    assert!(!s.apply(popup, facts()));
     assert_eq!(s.take_effects(), vec![]);
 
     // With neither, it closes the Overview.
-    assert!(s.apply(click_outside(), true));
+    assert!(s.apply(click_outside(), facts()));
     assert_eq!(s.take_effects(), vec![Effect::Close]);
 }
 
@@ -1447,7 +1463,7 @@ fn feedback_is_applied_in_draw_order() {
 fn an_empty_feedback_changes_nothing() {
     let mut s = open();
     let rebuilds = s.rebuilds();
-    assert!(!s.apply(Feedback::default(), true), "a change");
+    assert!(!s.apply(Feedback::default(), facts()), "a change");
     assert!(!s.refresh(&[], mine()), "a rebuild");
     assert_eq!(s.rebuilds(), rebuilds);
     assert_eq!(s.take_effects(), vec![]);

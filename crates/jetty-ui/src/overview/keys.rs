@@ -17,6 +17,7 @@ use egui::{Event, Key, Modifiers};
 use jetty_config::Action;
 
 use super::actions::RowAction;
+use super::feedback::OverviewFacts;
 use super::model::{GroupBy, Place, Row, select_next};
 use super::overlay::{Effect, Focus, OverviewState, SHOW_FILTERS, ToolbarItem};
 use crate::key_tags::KeyTagger;
@@ -28,7 +29,7 @@ impl OverviewState {
     /// tags: a keypad press typed into the preview goes as its keypad key);
     /// `tagger` gives the platform's modifiers and Keypad `*`. Call
     /// [`finish_keys`](Self::finish_keys) after the frame's last unit.
-    pub(crate) fn key(&mut self, unit: &KeyUnit<'_>, tagger: &mut KeyTagger, has_workspace: bool) {
+    pub(crate) fn key(&mut self, unit: &KeyUnit<'_>, tagger: &mut KeyTagger, facts: OverviewFacts) {
         let ev = unit.event;
         if matches!(
             ev,
@@ -87,7 +88,7 @@ impl OverviewState {
         if closes {
             self.push_effect(Effect::RunAction(Action::OpenOverview));
         } else if self.menu().is_some() {
-            self.menu_key(*key, has_workspace);
+            self.menu_key(*key, facts);
         } else if *key == Key::F && modifiers.ctrl && !modifiers.alt && !modifiers.shift {
             self.focus_toolbar(ToolbarItem::Search);
         } else if *key == Key::Escape {
@@ -95,7 +96,7 @@ impl OverviewState {
         } else if self.focus() == Focus::Toolbar {
             self.toolbar_key(*key, *modifiers);
         } else {
-            self.list_key(*key, *modifiers, has_workspace);
+            self.list_key(*key, *modifiers, facts);
         }
         // The press's text, after the press (the Overview's chord closes the
         // overlay: its text goes with it).
@@ -165,7 +166,7 @@ impl OverviewState {
         }
     }
 
-    fn list_key(&mut self, key: Key, mods: Modifiers, has_workspace: bool) {
+    fn list_key(&mut self, key: Key, mods: Modifiers, facts: OverviewFacts) {
         let page = isize::try_from(self.list().page().max(1)).unwrap_or(isize::MAX);
         match key {
             Key::ArrowUp => self.move_selection(-1),
@@ -183,22 +184,22 @@ impl OverviewState {
                 }
             }
             Key::ArrowLeft | Key::ArrowRight => self.fold_selected(key == Key::ArrowLeft),
-            Key::Enter if mods.ctrl => self.open_menu(None),
-            Key::Menu => self.open_menu(None),
+            Key::Enter if mods.ctrl => self.open_menu(None, facts),
+            Key::Menu => self.open_menu(None, facts),
             // Single window mode offers no Move to New Window: nothing.
             Key::Enter if mods.shift => {
-                if self.opens_windows() {
-                    self.choose(RowAction::MoveToNewWindow, has_workspace);
+                if facts.opens_windows() {
+                    self.choose(RowAction::MoveToNewWindow, facts);
                 }
             }
             Key::Enter if self.closed_header_selected() => self.toggle_closed(),
             Key::Enter if self.quiet_header_selected() => self.toggle_quiet(),
             Key::Enter => {
                 if let Some(a) = self.primary_action() {
-                    self.choose(a, has_workspace);
+                    self.choose(a, facts);
                 }
             }
-            Key::Delete => self.choose(RowAction::End, has_workspace),
+            Key::Delete => self.choose(RowAction::End, facts),
             _ => {}
         }
     }

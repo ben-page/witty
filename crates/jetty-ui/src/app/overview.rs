@@ -18,6 +18,7 @@ use super::{ClientApp, Confirmed, Dialog, PasteFrom, WindowTarget};
 use crate::chrome::color32;
 use crate::command::Command;
 use crate::mirror::Mirror;
+use crate::overview::OverviewFacts;
 use crate::overview::dialogs::OverviewDialog;
 use crate::overview::frame::{self, Look, OverlayRects};
 use crate::overview::overlay::{Effect, OverviewState};
@@ -54,7 +55,6 @@ impl ClientApp {
             );
             ov.set_home(self.profiles.home.clone());
             ov.set_homes(self.workspace_list());
-            ov.set_window_mode(self.settings.get().workspaces.window_mode);
             ov.set_layout(self.client_state.overview);
             self.overview = Some(ov);
         }
@@ -233,13 +233,23 @@ impl ClientApp {
         }
     }
 
+    /// What the Overview needs from the window at this call, from the sources
+    /// [`WindowFacts`](crate::command::WindowFacts) reads (without building it,
+    /// which walks the tabs).
+    pub(super) fn overview_facts(&self) -> OverviewFacts {
+        OverviewFacts {
+            has_workspace: self.has_workspace(),
+            window_mode: self.settings.get().workspaces.window_mode,
+        }
+    }
+
     /// Gives this frame's units (a key press with its text) to the overlay
     /// (menu mode first). Stops when the overlay closes or a dialog opens.
     /// Escape with a popup open (the Show menu) only closes the popup: egui
     /// does that when it draws it.
     pub(super) fn overview_keys(&mut self) {
         let events = self.take_events();
-        let has_workspace = self.has_workspace();
+        let facts = self.overview_facts();
         let popup_open = egui::Popup::is_any_open(&self.ctx);
         debug_assert!(
             crate::key_units::covers(&self.units, &events),
@@ -261,7 +271,7 @@ impl ClientApp {
                 continue;
             }
             if let Some(ov) = &mut self.overview {
-                ov.key(&unit, &mut self.key_tags, has_workspace);
+                ov.key(&unit, &mut self.key_tags, facts);
             }
             self.overview_effects();
         }
@@ -324,7 +334,7 @@ impl ClientApp {
     /// Draws the overlay, then applies what the pointer did, repainting so
     /// a change shows without further input, and carries out its effects.
     pub(super) fn draw_overview(&mut self, rects: &OverlayRects, grid: Rect) {
-        let has_workspace = self.has_workspace();
+        let facts = self.overview_facts();
         let bg =
             color32(self.settings.get().colors.background).gamma_multiply(self.window_opacity());
         let term = self.previewed();
@@ -342,7 +352,7 @@ impl ClientApp {
         let Some(ov) = &mut self.overview else { return };
         ov.set_lines(rows, rects.list.width());
         let f = frame::draw(&self.ctx, ov, rects, has_screen.then_some(grid), &look);
-        if ov.apply(f, has_workspace) {
+        if ov.apply(f, facts) {
             self.ctx.request_repaint();
         }
         self.overview_effects();

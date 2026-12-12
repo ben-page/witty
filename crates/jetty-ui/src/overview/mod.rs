@@ -53,6 +53,7 @@ mod toolbar;
 pub use actions::{Outcome, RowAction, outcome, quit_all_text, row_actions};
 #[cfg(test)]
 pub(crate) use card::CARD_GAP;
+pub(crate) use feedback::OverviewFacts;
 #[cfg(test)]
 pub(crate) use model::GroupBy;
 pub(crate) use model::ListOptions;

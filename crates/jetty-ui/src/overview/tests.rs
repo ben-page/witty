@@ -173,10 +173,27 @@ pub(super) fn press(s: &mut OverviewState, ev: &egui::Event) {
 
 /// One frame of `events`, paired into units as the window pairs them.
 pub(super) fn frame(s: &mut OverviewState, events: &[egui::Event]) {
+    frame_with(s, events, facts());
+}
+
+/// The facts of a window with a workspace in the default window mode.
+pub(super) fn facts() -> super::feedback::OverviewFacts {
+    super::feedback::OverviewFacts {
+        has_workspace: true,
+        window_mode: jetty_config::WindowMode::default(),
+    }
+}
+
+/// [`frame`] in a window with `facts`.
+pub(super) fn frame_with(
+    s: &mut OverviewState,
+    events: &[egui::Event],
+    facts: super::feedback::OverviewFacts,
+) {
     let mut units = Vec::new();
     crate::key_units::pair_keys(events, &[], &mut units);
     for unit in units.iter().filter_map(|u| u.unit(events)) {
-        s.key(&unit, &mut KeyTagger::default(), true);
+        s.key(&unit, &mut KeyTagger::default(), facts);
     }
     s.finish_keys(&mut KeyTagger::default());
 }

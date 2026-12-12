@@ -253,8 +253,8 @@ fn single_mode_opening_a_detached_workspace_shows_it_here_and_closes() {
     use jetty_protocol::AttachTo;
     let mut app = with_two_cards();
     app.settings.get_mut().workspaces.window_mode = WindowMode::Single;
+    let facts = app.overview_facts();
     let ov = app.overview.as_mut().expect("open");
-    ov.set_window_mode(WindowMode::Single);
     let docs = WorkspaceId::from(99);
     let i = ov
         .rows()
@@ -262,7 +262,7 @@ fn single_mode_opening_a_detached_workspace_shows_it_here_and_closes() {
         .position(|r| matches!(r, Row::Workspace { id, .. } if *id == docs))
         .expect("docs's row");
     ov.select(i);
-    ov.choose(RowAction::OpenWorkspace, true);
+    ov.choose(RowAction::OpenWorkspace, facts);
     app.frame(FrameIn::new(vec![]).after(0.1));
     assert!(
         app.take_sent().contains(&ClientMsg::SwitchWorkspace {
@@ -1082,5 +1082,127 @@ fn a_click_in_the_toolbar_asks_for_a_repaint() {
         ov.layout().quiet_folded,
         folded,
         "the click missed the fold"
+    );
+}
+
+/// `[workspaces] window_mode` reloaded to `mode` and drawn over an open Overview.
+fn reload_window_mode(app: &mut ClientApp, mode: jetty_config::WindowMode) {
+    let mut new = app.settings.get().clone();
+    new.workspaces.window_mode = mode;
+    app.reload_file(new);
+    app.frame(FrameIn::new(vec![]).after(0.1));
+    assert_eq!(app.settings.get().workspaces.window_mode, mode, "applied");
+}
+
+/// The Overview with terminal 1 selected (it shares its workspace, so Move to New Window is offered in Window mode).
+fn with_terminal_1_selected() -> ClientApp {
+    let mut app = with_two_cards();
+    let ov = app.overview.as_mut().expect("open");
+    let row = ov
+        .rows()
+        .iter()
+        .position(|r| matches!(r, Row::Terminal { id, .. } if *id == term(1)))
+        .expect("terminal 1's row");
+    ov.select(row);
+    app
+}
+
+/// The row menu's entries, or none when it is closed.
+fn menu_entries(app: &ClientApp) -> Vec<crate::overview::RowAction> {
+    app.overview
+        .as_ref()
+        .and_then(|ov| ov.menu())
+        .map_or_else(Vec::new, |m| m.actions().to_vec())
+}
+
+/// Opens the row menu from the keyboard (Ctrl+Enter) and closes it with Escape.
+fn open_row_menu(app: &mut ClientApp) {
+    let ctrl = Modifiers {
+        ctrl: true,
+        command: true,
+        ..Modifiers::NONE
+    };
+    app.frame(FrameIn::new(vec![press_with(Key::Enter, ctrl)]).after(0.1));
+}
+
+#[test]
+fn a_window_mode_change_reaches_an_open_overview() {
+    use crate::overview::RowAction::MoveToNewWindow;
+    use jetty_config::WindowMode::{Single, Window};
+    let moves_out = ClientMsg::MoveTerminalToNewWindow { term: term(1) };
+    let shift_enter = || FrameIn::new(vec![press_with(Key::Enter, Modifiers::SHIFT)]).after(0.1);
+    let escape = || FrameIn::new(vec![press_with(Key::Escape, Modifiers::NONE)]).after(0.1);
+
+    // Window mode to single window mode, Overview open throughout: the next menu offers no Move to New Window and
+    // Shift+Enter, in the frame right after the change, does nothing.
+    let mut app = with_terminal_1_selected();
+    open_row_menu(&mut app);
+    assert!(
+        menu_entries(&app).contains(&MoveToNewWindow),
+        "Window mode offers it"
+    );
+    app.frame(escape());
+    reload_window_mode(&mut app, Single);
+    open_row_menu(&mut app);
+    let entries = menu_entries(&app);
+    assert!(
+        !entries.is_empty() && !entries.contains(&MoveToNewWindow),
+        "{entries:?}"
+    );
+    app.frame(escape());
+    app.take_sent();
+    app.frame(shift_enter());
+    assert!(
+        !app.take_sent().contains(&moves_out),
+        "Shift+Enter does nothing in single window mode"
+    );
+
+    // And back: both reach the open Overview.
+    reload_window_mode(&mut app, Window);
+    open_row_menu(&mut app);
+    assert!(
+        menu_entries(&app).contains(&MoveToNewWindow),
+        "back in Window mode"
+    );
+    app.frame(escape());
+    app.take_sent();
+    app.frame(shift_enter());
+    assert!(
+        app.take_sent().contains(&moves_out),
+        "Shift+Enter moves the terminal out again"
+    );
+
+    // Shift+Enter in the same frame as the change's arrival.
+    let mut app = with_terminal_1_selected();
+    let mut new = app.settings.get().clone();
+    new.workspaces.window_mode = Single;
+    app.reload_file(new);
+    app.frame(shift_enter());
+    assert!(
+        !app.take_sent().contains(&moves_out),
+        "the reload applies before the key"
+    );
+
+    // A row menu open across the change still runs its entry.
+    let mut app = with_terminal_1_selected();
+    open_row_menu(&mut app);
+    let at = menu_entries(&app)
+        .iter()
+        .position(|a| *a == MoveToNewWindow)
+        .expect("offered");
+    reload_window_mode(&mut app, Single);
+    assert!(
+        app.overview.as_ref().is_some_and(|ov| ov.menu().is_some()),
+        "still open"
+    );
+    app.take_sent();
+    let down = || FrameIn::new(vec![press_with(Key::ArrowDown, Modifiers::NONE)]).after(0.1);
+    for _ in 0..at {
+        app.frame(down());
+    }
+    app.frame(FrameIn::new(vec![press_with(Key::Enter, Modifiers::NONE)]).after(0.1));
+    assert!(
+        app.take_sent().contains(&moves_out),
+        "the entry the menu offered runs"
     );
 }

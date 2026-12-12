@@ -6,9 +6,29 @@
 //! `OverviewState`'s methods, which reach its parts through `overlay`'s.
 
 use egui::{Pos2, Rect};
+use jetty_config::WindowMode;
 
 use super::model::{GroupBy, Row, StateFilter};
 use super::overlay::{Effect, Focus, OverviewState, ToolbarItem};
+
+/// What the window tells the Overview at each call, read from the window when
+/// the call is made so a settings change reaches an open Overview. The shell
+/// builds it from the sources [`WindowFacts`](crate::command::WindowFacts)
+/// reads: whether the window has a workspace, and `[workspaces] window_mode`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct OverviewFacts {
+    /// False in a window that shows only the Overview.
+    pub(crate) has_workspace: bool,
+    /// The window mode: single window mode offers no Move to New Window.
+    pub(crate) window_mode: WindowMode,
+}
+
+impl OverviewFacts {
+    /// Whether this window offers Move to New Window.
+    pub(crate) fn opens_windows(self) -> bool {
+        crate::command::opens_windows(self.window_mode)
+    }
+}
 
 /// Where a click on the backdrop landed: the backdrop takes every click
 /// the sheet's parts do not.
@@ -88,10 +108,10 @@ pub(crate) struct Feedback {
 impl OverviewState {
     /// Carries out what the pointer did in the frame just drawn, `f`, part
     /// by part in the order they are drawn: the backdrop, the toolbar, the
-    /// rows, the footer, the row menu. `has_workspace` is false in a window
-    /// that shows only the Overview. Returns whether it changed anything
+    /// rows, the footer, the row menu. `facts.has_workspace` is false in a
+    /// window that shows only the Overview. Returns whether it changed anything
     /// shown: the window then repaints, so it shows without further input.
-    pub(crate) fn apply(&mut self, f: Feedback, has_workspace: bool) -> bool {
+    pub(crate) fn apply(&mut self, f: Feedback, facts: OverviewFacts) -> bool {
         // The menu the frame drew, if any.
         let drawn_menu = self.menu().is_some();
         let mut changed = self.apply_backdrop(f.backdrop, f.popup_open);
@@ -102,13 +122,13 @@ impl OverviewState {
         // click elsewhere, so it is not applied. A new menu is not drawn yet
         // (`RowMenu::fresh`): the next frame's feedback is its first.
         let asked_for_menu = f.list.menu_at.is_some();
-        changed |= self.apply_rows(f.list, has_workspace);
+        changed |= self.apply_rows(f.list, facts);
         if f.clear_all {
             self.clear_all();
             changed = true;
         }
         if drawn_menu && !asked_for_menu {
-            changed |= self.apply_menu(f.menu, has_workspace);
+            changed |= self.apply_menu(f.menu, facts);
         }
         changed
     }
@@ -158,7 +178,7 @@ impl OverviewState {
     /// The rows keep their order till a press could no longer count (see
     /// `ListState::press`), so a click that drops a pin above a row does not
     /// move the row from under the second press.
-    fn apply_rows(&mut self, l: ListFeedback, has_workspace: bool) -> bool {
+    fn apply_rows(&mut self, l: ListFeedback, facts: OverviewFacts) -> bool {
         let open = self.count_clicks(&l);
         if let Some(i) = l.fold {
             match &self.list().entries()[i].row {
@@ -180,9 +200,9 @@ impl OverviewState {
             self.select(i);
         }
         if l.menu_at.is_some() {
-            self.open_menu(l.menu_at);
+            self.open_menu(l.menu_at, facts);
         } else if open && let Some(a) = self.primary_action() {
-            self.choose(a, has_workspace);
+            self.choose(a, facts);
         }
         l.select.is_some() || l.menu_at.is_some()
     }
