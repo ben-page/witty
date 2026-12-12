@@ -1,0 +1,425 @@
+use std::io;
+use std::sync::{Arc, Mutex};
+
+use jetty_config::{Action, WindowMode};
+use jetty_protocol::{AttachTo, LaunchPlace, OverviewRequest, SplitDir};
+
+use super::super::test_support::split;
+use super::*;
+use crate::command::Command;
+
+fn launch_of(workspace: u64) -> WindowLaunch {
+    WindowLaunch {
+        target: WindowTarget::Workspace(WorkspaceId::from(workspace)),
+        activation_token: None,
+    }
+}
+
+#[test]
+fn open_window_failure_shows_a_notice() {
+    let failing: OpenWindow = Arc::new(|_| Err(io::Error::other("no display")));
+    assert_eq!(
+        launch(&failing, launch_of(3)).as_deref(),
+        Some(
+            "Could not open a new window: no display. The tab is in a detached \
+             workspace; launching Jetty opens it."
+        )
+    );
+    let working: OpenWindow = Arc::new(|_| Ok(()));
+    assert_eq!(launch(&working, launch_of(3)), None);
+    // New Window moved no tab: the notice says only that it failed.
+    let fresh = WindowLaunch {
+        target: WindowTarget::NewWorkspace {
+            cwd_from: None,
+            profile: None,
+            name: None,
+        },
+        activation_token: None,
+    };
+    assert_eq!(
+        launch(&failing, fresh).as_deref(),
+        Some("Could not open a new window: no display.")
+    );
+}
+
+fn ws(n: u64) -> WindowTarget {
+    WindowTarget::Workspace(WorkspaceId::from(n))
+}
+
+fn as_pair(l: WindowLaunch) -> (WindowTarget, Option<String>) {
+    (l.target, l.activation_token)
+}
+
+#[test]
+fn new_window_queues_a_launch_on_a_new_workspace() {
+    let t = Instant::now();
+    let mut w = WindowsUi::default();
+    w.queue(WindowTarget::NewWorkspace {
+        cwd_from: Some(TerminalId::from(4)),
+        profile: None,
+        name: None,
+    });
+    assert!(w.launches.token_request(t), "asks for an activation token");
+    let l = w.launches.next(None, t + TOKEN_WAIT).expect("a launch");
+    assert_eq!(
+        l.target,
+        WindowTarget::NewWorkspace {
+            cwd_from: Some(TerminalId::from(4)),
+            profile: None,
+            name: None,
+        }
+    );
+    assert!(w.launches.is_empty());
+}
+
+#[test]
+fn new_window_carries_the_profile() {
+    let t = Instant::now();
+    let mut w = WindowsUi::default();
+    w.queue(WindowTarget::NewWorkspace {
+        cwd_from: None,
+        profile: Some("Claude Code here".into()),
+        name: None,
+    });
+    assert!(w.launches.token_request(t));
+    let l = w.launches.next(None, t + TOKEN_WAIT).expect("a launch");
+    assert_eq!(
+        l.target,
+        WindowTarget::NewWorkspace {
+            cwd_from: None,
+            profile: Some("Claude Code here".into()),
+            name: None,
+        }
+    );
+}
+
+#[test]
+fn a_launch_waits_for_its_token_then_goes_without() {
+    let t = Instant::now();
+    let ms = Duration::from_millis;
+    let mut q = LaunchQueue::default();
+    q.push(ws(1));
+    assert!(q.next(None, t + TOKEN_WAIT).is_none(), "has not asked yet");
+    assert!(q.token_request(t));
+    assert!(q.next(None, t + ms(100)).is_none(), "still waiting");
+    assert_eq!(
+        q.next(Some("tok".into()), t + ms(120)).map(as_pair),
+        Some((ws(1), Some("tok".to_owned())))
+    );
+    q.push(ws(2));
+    assert!(q.token_request(t + ms(120)));
+    assert!(
+        q.next(None, t + ms(400)).is_none(),
+        "waits from its own request"
+    );
+    assert_eq!(
+        q.next(None, t + ms(120) + TOKEN_WAIT).map(as_pair),
+        Some((ws(2), None))
+    );
+    assert!(q.is_empty());
+    assert!(q.next(Some("late".into()), t + TOKEN_WAIT).is_none());
+    assert!(!q.token_request(t + TOKEN_WAIT), "nothing to ask for");
+}
+
+#[test]
+fn second_launch_waits_for_the_first_token() {
+    let t = Instant::now();
+    let ms = Duration::from_millis;
+    let mut w = WindowsUi::default();
+    // Two New Window commands in one frame.
+    w.queue(WindowTarget::NewWorkspace {
+        cwd_from: Some(TerminalId::from(4)),
+        profile: None,
+        name: None,
+    });
+    w.queue(WindowTarget::NewWorkspace {
+        cwd_from: None,
+        profile: None,
+        name: None,
+    });
+    assert!(w.launches.token_request(t), "the first launch asks");
+    assert!(
+        !w.launches.token_request(t + ms(50)),
+        "one request in flight: the second waits"
+    );
+    assert_eq!(
+        w.launches
+            .next(Some("tok-1".into()), t + ms(60))
+            .map(as_pair),
+        Some((
+            WindowTarget::NewWorkspace {
+                cwd_from: Some(TerminalId::from(4)),
+                profile: None,
+                name: None,
+            },
+            Some("tok-1".to_owned())
+        ))
+    );
+    assert!(w.launches.next(None, t + ms(60)).is_none());
+    assert!(w.launches.token_request(t + ms(60)), "then the second asks");
+    assert_eq!(
+        w.launches
+            .next(Some("tok-2".into()), t + ms(90))
+            .map(as_pair),
+        Some((
+            WindowTarget::NewWorkspace {
+                cwd_from: None,
+                profile: None,
+                name: None,
+            },
+            Some("tok-2".to_owned())
+        ))
+    );
+    assert!(w.launches.is_empty());
+}
+
+#[test]
+fn pending_launches_flush_on_exit() {
+    let t = Instant::now();
+    let mut q = LaunchQueue::default();
+    q.push(ws(1));
+    q.push(WindowTarget::NewWorkspace {
+        cwd_from: None,
+        profile: None,
+        name: None,
+    });
+    q.push(ws(2));
+    assert!(q.token_request(t), "the first is waiting for its token");
+    let opened = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&opened);
+    let open: OpenWindow = Arc::new(move |l: WindowLaunch| {
+        seen.lock().expect("lock").push(as_pair(l));
+        Ok(())
+    });
+    flush_launches(&open, &mut q);
+    assert_eq!(
+        *opened.lock().expect("lock"),
+        vec![
+            (ws(1), None),
+            (
+                WindowTarget::NewWorkspace {
+                    cwd_from: None,
+                    profile: None,
+                    name: None,
+                },
+                None
+            ),
+            (ws(2), None),
+        ],
+        "every launch, oldest first, token or not"
+    );
+    assert!(q.is_empty());
+    assert!(q.drain_all().is_empty());
+}
+
+/// A test app in `mode`.
+fn app_in(mode: WindowMode) -> ClientApp {
+    let mut app = ClientApp::for_test();
+    app.settings.get_mut().workspaces.window_mode = mode;
+    app
+}
+
+#[test]
+fn single_mode_launch_queue_switches_instead_of_opening() {
+    let mut app = app_in(WindowMode::Single);
+    app.new_window(None, None);
+    app.queue_window(WorkspaceId::from(7));
+    assert!(
+        app.windows
+            .next_launch_for_test(Some("tok".into()))
+            .is_none(),
+        "no window opens"
+    );
+    let launch = app
+        .profiles
+        .default_launch(app.settings.get())
+        .expect("within the caps");
+    assert!(launch.is_some());
+    assert_eq!(
+        app.take_sent(),
+        vec![
+            ClientMsg::SwitchWorkspace {
+                to: AttachTo::NewWorkspace {
+                    cwd_from: None,
+                    name: None
+                },
+                launch,
+            },
+            ClientMsg::SwitchWorkspace {
+                to: AttachTo::Workspace(WorkspaceId::from(7)),
+                launch: None,
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_refused_default_launch_says_so_and_sends_nothing() {
+    // Single window mode's New Window (a new workspace here) and New Workspace's Create in each mode.
+    let mut app = app_in(WindowMode::Single);
+    super::super::tests::refused_default(&mut app);
+    app.queue_launch(WindowTarget::NewWorkspace {
+        cwd_from: None,
+        profile: None,
+        name: None,
+    });
+    assert_eq!(
+        app.take_sent(),
+        Vec::<ClientMsg>::new(),
+        "no plain shell instead"
+    );
+    assert!(
+        app.notice
+            .as_ref()
+            .is_some_and(|(t, _)| t.starts_with("Not launched: path is ")),
+        "{:?}",
+        app.notice
+    );
+    for mode in [WindowMode::Window, WindowMode::Switcher, WindowMode::Single] {
+        let mut app = app_in(mode);
+        super::super::tests::refused_default(&mut app);
+        app.start_new_workspace(None);
+        assert_eq!(app.take_sent(), Vec::<ClientMsg>::new(), "{mode:?}");
+        assert!(app.windows.next_launch_for_test(None).is_none(), "{mode:?}");
+        assert!(
+            app.notice
+                .as_ref()
+                .is_some_and(|(t, _)| t.starts_with("Not launched: ")),
+            "{mode:?}"
+        );
+    }
+}
+
+#[test]
+fn single_mode_new_window_keeps_its_folder_and_profile() {
+    let mut app = app_in(WindowMode::Single);
+    let name = app.settings.get().profiles[0].name.clone();
+    app.queue_launch(WindowTarget::NewWorkspace {
+        cwd_from: Some(TerminalId::from(4)),
+        profile: Some(name.clone()),
+        name: None,
+    });
+    let launch = app
+        .profiles
+        .first_launch(app.settings.get(), Some(&name))
+        .expect("within the caps");
+    assert_eq!(
+        app.take_sent(),
+        vec![ClientMsg::SwitchWorkspace {
+            to: AttachTo::NewWorkspace {
+                cwd_from: Some(TerminalId::from(4)),
+                name: None,
+            },
+            launch,
+        }]
+    );
+}
+
+#[test]
+fn single_mode_opens_the_overview_here() {
+    let mut app = app_in(WindowMode::Single);
+    app.queue_launch(WindowTarget::Overview {
+        request: OverviewRequest::ConfirmQuitAll,
+    });
+    assert!(
+        app.windows
+            .next_launch_for_test(Some("tok".into()))
+            .is_none()
+    );
+    assert!(app.overview.is_some(), "the overlay opens in this window");
+}
+
+#[test]
+fn other_modes_queue_launches() {
+    for mode in [WindowMode::Window, WindowMode::Switcher] {
+        let mut app = app_in(mode);
+        app.new_window(None, None);
+        app.queue_window(WorkspaceId::from(7));
+        let first = app.windows.next_launch_for_test(Some("a".into()));
+        let second = app.windows.next_launch_for_test(Some("b".into()));
+        assert_eq!(
+            [first, second].map(|l| l.map(|l| l.target)),
+            [
+                Some(WindowTarget::NewWorkspace {
+                    cwd_from: None,
+                    profile: None,
+                    name: None,
+                }),
+                Some(ws(7))
+            ],
+            "{mode:?}"
+        );
+        assert_eq!(app.take_sent(), vec![]);
+    }
+}
+
+#[test]
+fn single_mode_new_terminal_window_opens_a_tab() {
+    let mut app = app_in(WindowMode::Single);
+    app.settings.get_mut().new_terminal = jetty_config::NewTerminal::Window;
+    let t = TerminalId::from(1);
+    app.show(split(SplitDir::Right, t, TerminalId::from(2)));
+    app.run(Command::NewTab);
+    assert!(
+        app.windows
+            .next_launch_for_test(Some("tok".into()))
+            .is_none()
+    );
+    let sent = app.take_sent();
+    assert!(
+        matches!(
+            sent.as_slice(),
+            [ClientMsg::Launch {
+                place: LaunchPlace::NewTab,
+                ..
+            }]
+        ),
+        "a tab, as with new_terminal = \"tab\": {sent:?}"
+    );
+}
+
+#[test]
+fn single_mode_shortcuts_switch_or_do_nothing() {
+    let t = TerminalId::from(1);
+    let mut app = app_in(WindowMode::Single);
+    app.show(split(SplitDir::Right, t, TerminalId::from(2)));
+    app.mirror.focus(t);
+    // New Window's shortcut acts as New Workspace.
+    app.run_action(Action::NewWindow);
+    let launch = app
+        .profiles
+        .default_launch(app.settings.get())
+        .expect("within the caps");
+    assert_eq!(
+        app.take_sent(),
+        vec![ClientMsg::SwitchWorkspace {
+            to: AttachTo::NewWorkspace {
+                cwd_from: Some(t),
+                name: None,
+            },
+            launch,
+        }]
+    );
+    // Move Tab to New Window's does nothing.
+    app.run_action(Action::MoveTabToNewWindow);
+    assert_eq!(app.take_sent(), vec![]);
+    assert!(
+        app.windows
+            .next_launch_for_test(Some("tok".into()))
+            .is_none()
+    );
+}
+
+#[test]
+fn quitting_or_a_gone_server_skips_the_flush() {
+    assert!(flush_on_exit(false, Some(&ConnState::Ready)));
+    assert!(
+        flush_on_exit(false, Some(&ConnState::Closed)),
+        "closed by its server: the moved tab still gets its window"
+    );
+    assert!(!flush_on_exit(true, Some(&ConnState::Ready)), "Quit All");
+    assert!(!flush_on_exit(true, Some(&ConnState::Closed)), "Quit All");
+    assert!(!flush_on_exit(false, Some(&ConnState::ServerGone)));
+    assert!(!flush_on_exit(false, Some(&ConnState::Connecting)));
+    assert!(!flush_on_exit(false, None));
+}
