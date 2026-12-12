@@ -7,6 +7,7 @@
 use std::io;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use egui::{OutputCommand, pos2};
@@ -535,8 +536,19 @@ fn reconnect_mid_scratch_edge_drag() -> Vec<String> {
     app.move_to(lower);
     app.release_at(lower);
     let height = app.client_state.scratch_height;
-    // A save the release would start is spawned before it returns; the
-    // height check above it is the synchronous one.
+    // A save the release would start is spawned before it returns, and its
+    // thread holds a clone of the store until after it has saved. So once
+    // the app holds the only reference again, every such save has reached
+    // the channel and `try_recv` is decisive.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Arc::strong_count(&app.client_state_store) > 1 && Instant::now() < deadline {
+        thread::yield_now();
+    }
+    assert_eq!(
+        Arc::strong_count(&app.client_state_store),
+        1,
+        "a save thread is still running"
+    );
     let again = saved_states.try_recv().map(|s| s.scratch_height);
     if (height - dragged).abs() > f32::EPSILON || again.is_ok() {
         wrong.push(format!(
