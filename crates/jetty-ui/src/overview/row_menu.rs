@@ -9,8 +9,9 @@ use super::rows::INDENT;
 
 /// The row menu, if open: beside the selected row, drawn at `selected` (the
 /// rect the list drew it at this frame; the list scrolls it into view when
-/// the menu opens) or where it was right-clicked. A menu whose row is not
-/// drawn this frame is not drawn. It is never taller than the window: its
+/// the menu opens), else where it was last drawn, or where it was
+/// right-clicked; opened from the keyboard it waits for its row to be drawn.
+/// It is never taller than the window: its
 /// entries scroll, and the one the keyboard is on is kept in view. Returns
 /// what the pointer did: a click on an entry, or one elsewhere after its
 /// first frame.
@@ -18,10 +19,13 @@ pub(super) fn menu(ctx: &egui::Context, s: &OverviewState, selected: Option<Rect
     let Some(m) = s.menu() else {
         return MenuFeedback::default();
     };
-    let Some(at) = m
-        .at()
-        .or_else(|| selected.map(|r| r.left_bottom() + vec2(INDENT, 0.0)))
-    else {
+    // This frame's rect of the row if drawn, else where it was last drawn
+    // (`RowMenu::anchor`); a menu that was never beside its row waits.
+    let Some(at) = m.at().or_else(|| {
+        selected
+            .map(|r| r.left_bottom() + vec2(INDENT, 0.0))
+            .or(m.anchor())
+    }) else {
         return MenuFeedback::default();
     };
     let window = ctx.content_rect();

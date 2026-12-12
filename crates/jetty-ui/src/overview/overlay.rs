@@ -289,6 +289,11 @@ impl OverviewState {
         self.menu.as_ref()
     }
 
+    /// The open row menu, to place it.
+    pub(super) fn menu_mut(&mut self) -> Option<&mut RowMenu> {
+        self.menu.as_mut()
+    }
+
     /// Closes the row menu, if open.
     pub(super) fn close_menu(&mut self) {
         self.menu = None;

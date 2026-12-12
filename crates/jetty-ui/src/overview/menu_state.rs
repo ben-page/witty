@@ -6,7 +6,7 @@
 //!
 //! Logic only, tested without a window: `row_menu` draws it.
 
-use egui::{Key, Pos2};
+use egui::{Key, Pos2, Rect, vec2};
 use jetty_config::WindowMode;
 use jetty_protocol::{OverviewView, WorkspaceSummary};
 
@@ -15,6 +15,7 @@ use super::feedback::MenuFeedback;
 use super::model::Row;
 use super::overlay::{RowKey, key_of};
 use super::row_text;
+use super::rows::INDENT;
 
 /// The open row menu.
 pub(crate) struct RowMenu {
@@ -27,6 +28,9 @@ pub(crate) struct RowMenu {
     highlight: usize,
     /// Where it was asked for with the mouse; `None`: beside the row.
     at: Option<Pos2>,
+    /// Where its row was last drawn, below its left edge, while `at` is
+    /// `None`; `None` until the row is drawn after it opened.
+    anchor: Option<Pos2>,
     /// Not drawn yet: the click that opened it is not a click elsewhere.
     fresh: bool,
     /// The highlight moved since the menu was last drawn: it scrolls the
@@ -71,6 +75,7 @@ impl RowMenu {
             labels,
             highlight: 0,
             at,
+            anchor: None,
             fresh: true,
             follow: true,
         })
@@ -94,6 +99,18 @@ impl RowMenu {
     /// Where it was asked for with the mouse; `None`: beside the row.
     pub(super) fn at(&self) -> Option<Pos2> {
         self.at
+    }
+
+    /// Where it is drawn: where it was asked for with the mouse, else
+    /// beside its row as last drawn; `None` before the row has been drawn.
+    pub(super) fn anchor(&self) -> Option<Pos2> {
+        self.at.or(self.anchor)
+    }
+
+    /// Its row was drawn at `row`: the menu stays there while the row is
+    /// scrolled away.
+    pub(super) fn follow_row(&mut self, row: Rect) {
+        self.anchor = Some(row.left_bottom() + vec2(INDENT, 0.0));
     }
 
     /// Not drawn yet: a click elsewhere is the one that opened it.

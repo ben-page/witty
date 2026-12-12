@@ -123,6 +123,9 @@ impl OverviewState {
         // (`RowMenu::fresh`): the next frame's feedback is its first.
         let asked_for_menu = f.list.menu_at.is_some();
         changed |= self.apply_rows(f.list, facts);
+        if let (Some(m), Some(row)) = (self.menu_mut(), f.list.selected_rect) {
+            m.follow_row(row);
+        }
         if f.clear_all {
             self.clear_all();
             changed = true;

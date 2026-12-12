@@ -1406,3 +1406,34 @@ fn the_row_menu_opens_beside_a_row_that_was_scrolled_away() {
         "menu at {first:?}, selected row at {row:?}"
     );
 }
+
+#[test]
+fn an_open_row_menu_stays_at_its_place_while_its_row_is_scrolled_away() {
+    let mut app = with_forty_workspaces();
+    app.frame(key_frame(Key::Menu));
+    let open = app.frame(FrameIn::new(vec![]).after(0.1));
+    let placed = drawn_entries(&app, &open).first().expect("drawn").1;
+    let wheel = vec![
+        Event::PointerMoved(pos2(500.0, 300.0)),
+        Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -400.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: Modifiers::NONE,
+            source: egui::MouseWheelSource::Wheel,
+        },
+    ];
+    for _ in 0..6 {
+        app.frame(FrameIn::new(wheel.clone()).after(0.1));
+    }
+    let away = app.frame(FrameIn::new(vec![]).after(0.1));
+    assert!(target_row(&away).is_none(), "the row is scrolled away");
+    let now = drawn_entries(&app, &away);
+    let first = now.first().expect("the menu is still drawn").1;
+    assert!(AREA.contains_rect(first), "{first:?}");
+    assert_eq!(first, placed, "it stays where it was");
+
+    app.take_sent();
+    app.frame(key_frame(Key::Enter));
+    assert!(!app.take_sent().is_empty(), "its entry still runs");
+}
