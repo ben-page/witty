@@ -30,7 +30,6 @@ const ROOT_IO: &[&str] = &[
     "Watcher",
     "load",
     "watch",
-    "write_setting",
     "write_settings",
 ];
 
@@ -295,7 +294,6 @@ fn the_matcher_finds_io_in_every_form() {
         ("let l = super::super::io::load(p, &b);", &["super::io"]),
         ("let l = crate::load(p, &b);", &["crate::load"]),
         ("crate::write_settings(p, &e)?;", &["crate::write_settings"]),
-        ("crate::write_setting(p, &c)?;", &["crate::write_setting"]),
         ("let w = crate::watch(p, b, f)?;", &["crate::watch"]),
         ("fn keep(w: crate::Watcher) {}", &["crate::Watcher"]),
         (

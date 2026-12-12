@@ -3,7 +3,8 @@
 use std::sync::mpsc::{self, Receiver};
 
 use super::*;
-use crate::schema::{SettingChange, SettingValue, TabPosition, TabStyle, entry};
+use crate::schema::test_support::{font_size, panel_open, panel_width, tab_position, tab_style};
+use crate::schema::{SettingValue, TabStyle, entry};
 
 /// How long a test waits for the writer thread or the watcher.
 const WAIT: Duration = Duration::from_secs(10);
@@ -63,7 +64,7 @@ fn next_saved(w: &SettingsFile, wakes: &Wakes) -> SaveOutcome {
 }
 
 fn font(px: f32) -> Vec<SettingEdit> {
-    vec![SettingChange::FontSize(px).edit()]
+    vec![font_size(px)]
 }
 
 #[test]
@@ -90,7 +91,7 @@ fn the_writer_reports_a_save_pending_until_the_file_is_written() {
 fn a_saved_panel_width_is_pending_under_its_own_setting_only() {
     let dir = tempfile::tempdir().expect("tempdir");
     let (w, _wakes) = start(&dir.path().join("config.toml"), DELAY);
-    w.save(vec![SettingChange::ActivityPanelWidth(400.0).edit()]);
+    w.save(vec![panel_width(400.0)]);
     assert!(w.is_pending("activity_panel.width_px"));
     assert!(!w.is_pending("font.size_px"));
     w.settle();
@@ -286,21 +287,17 @@ fn the_watch_reads_through_the_writer() {
 #[test]
 fn coalesce_keeps_the_last_of_each_kind() {
     let got = coalesce(vec![
-        SettingChange::FontSize(15.0).edit(),
-        SettingChange::TabStyle(TabStyle::Scroll).edit(),
-        SettingChange::FontSize(16.0).edit(),
-        SettingChange::TabPosition(TabPosition::Bottom).edit(),
-        SettingChange::TabStyle(TabStyle::Wrap).edit(),
-        SettingChange::TabPosition(TabPosition::Top).edit(),
-        SettingChange::FontSize(17.0).edit(),
+        font_size(15.0),
+        tab_style("scroll"),
+        font_size(16.0),
+        tab_position("bottom"),
+        tab_style("wrap"),
+        tab_position("top"),
+        font_size(17.0),
     ]);
     assert_eq!(
         got,
-        vec![
-            SettingChange::FontSize(17.0).edit(),
-            SettingChange::TabStyle(TabStyle::Wrap).edit(),
-            SettingChange::TabPosition(TabPosition::Top).edit(),
-        ]
+        vec![font_size(17.0), tab_style("wrap"), tab_position("top"),]
     );
 }
 
@@ -346,7 +343,7 @@ fn a_barrier_answers_after_every_earlier_job() {
     let path = dir.path().join("config.toml");
     std::fs::write(&path, "[tabs]\nstyle = \"nope\"\nposition = \"nope\"\n").expect("seed");
     let (w, _wakes) = start(&path, NEVER);
-    w.save(vec![SettingChange::TabStyle(TabStyle::Scroll).edit()]);
+    w.save(vec![tab_style("scroll")]);
     let w = settled(w);
     assert!(!w.is_pending("tabs.style"), "the failed write is done");
     assert_eq!(w.take_errors().len(), 1);
@@ -386,10 +383,10 @@ fn nothing_is_written_before_the_delay() {
 #[test]
 fn a_batch_of_changes_keeps_one_unlocked_reason_and_every_error() {
     let edits = vec![
-        SettingChange::FontSize(15.0).edit(),
-        SettingChange::TabStyle(TabStyle::Scroll).edit(),
-        SettingChange::TabPosition(TabPosition::Bottom).edit(),
-        SettingChange::ActivityPanelOpen(true).edit(),
+        font_size(15.0),
+        tab_style("scroll"),
+        tab_position("bottom"),
+        panel_open(true),
     ];
     let failed = |e: &SettingEdit| ConfigError::Io {
         path: PathBuf::from(e.key),

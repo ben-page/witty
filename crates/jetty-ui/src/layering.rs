@@ -32,7 +32,6 @@ const BANNED: &[&[&str]] = &[
     &["jetty_config", "load"],
     &["jetty_config", "watch"],
     &["jetty_config", "watch_changes"],
-    &["jetty_config", "write_setting"],
     &["jetty_config", "write_settings"],
     &["jetty_config", "SettingsFile"],
     &["jetty_config", "Saved"],
@@ -844,10 +843,6 @@ fn the_matcher_finds_io_in_every_form() {
             &["jetty_config::load"],
         ),
         (
-            "jetty_config::write_setting(p, &c)?;",
-            &["jetty_config::write_setting"],
-        ),
-        (
             "jetty_config::write_settings(p, &e)?;",
             &["jetty_config::write_settings"],
         ),
@@ -880,7 +875,7 @@ fn the_matcher_passes_the_uis_own_names() {
         // Its own `load`, `watch` and `fs`-like names.
         "let s = ProfileState::load(&settings);",
         "fn load(s: &Settings) -> Self { watch(s); Self::load(s) }",
-        "use jetty_config::{Settings, SettingChange, FileRead, entry};",
+        "use jetty_config::{Settings, SettingEdit, FileRead, entry};",
         "use std::collections::HashMap; use std::time::Instant;",
         "let t = std::env::temp_dir();",
         "let s = jetty_config::Settings::default();",

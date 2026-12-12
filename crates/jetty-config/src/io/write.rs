@@ -14,7 +14,7 @@ use jetty_platform::{
 };
 
 use crate::ConfigError;
-use crate::schema::{SettingChange, SettingEdit, edit_text};
+use crate::schema::{SettingEdit, edit_text};
 
 /// What a write of settings did.
 #[must_use = "a write without the lock is to be logged"]
@@ -33,14 +33,6 @@ pub enum Saved {
     /// against another Jetty writer. It carries that reason, for the caller to
     /// log.
     Unlocked(io::Error),
-}
-
-/// Sets one value in the config file; see [`write_settings`].
-///
-/// # Errors
-/// As [`write_settings`].
-pub fn write_setting(path: &Path, change: &SettingChange) -> Result<Saved, ConfigError> {
-    write_settings(path, &[change.edit()])
 }
 
 /// Applies every edit in one read, one check and one atomic write, keeping
@@ -241,7 +233,7 @@ mod tests {
     use std::time::Instant;
 
     use super::*;
-    use crate::schema::test_support::{edit, loaded, scroll};
+    use crate::schema::test_support::{edit, font_size, loaded, scroll};
     use crate::schema::{COMMENTED, SettingValue};
 
     fn file(dir: &tempfile::TempDir, text: &str) -> PathBuf {
@@ -302,7 +294,7 @@ mod tests {
     fn write_creates_missing_file_and_table() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("sub").join("config.toml");
-        assert_saved!(write_setting(&p, &scroll()).unwrap(), Saved::Locked);
+        assert_saved!(write_settings(&p, &[scroll()]).unwrap(), Saved::Locked);
         assert_eq!(
             fs::read_to_string(&p).unwrap(),
             "[tabs]\nstyle = \"scroll\"\n"
@@ -325,7 +317,7 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let p = file(&dir, "");
             fs::set_permissions(&p, fs::Permissions::from_mode(0o644)).unwrap();
-            assert_saved!(write_setting(&p, &scroll()).unwrap(), Saved::Locked);
+            assert_saved!(write_settings(&p, &[scroll()]).unwrap(), Saved::Locked);
             assert_eq!(
                 fs::metadata(&p).unwrap().permissions().mode() & 0o777,
                 0o644
@@ -343,7 +335,7 @@ mod tests {
         fs::write(&target, "[tabs]\nstyle = \"wrap\"\n").unwrap();
         let link = dir.path().join("config.toml");
         std::os::unix::fs::symlink(&target, &link).unwrap();
-        assert_saved!(write_setting(&link, &scroll()).unwrap(), Saved::Locked);
+        assert_saved!(write_settings(&link, &[scroll()]).unwrap(), Saved::Locked);
         assert!(
             fs::symlink_metadata(&link)
                 .unwrap()
@@ -363,7 +355,7 @@ mod tests {
     fn write_refuses_a_file_that_does_not_parse() {
         let dir = tempfile::tempdir().unwrap();
         let p = file(&dir, "[font\nsize_px = \n");
-        let err = write_setting(&p, &scroll()).unwrap_err();
+        let err = write_settings(&p, &[scroll()]).unwrap_err();
         assert!(matches!(err, ConfigError::Parse { .. }), "{err:?}");
         assert_eq!(fs::read_to_string(&p).unwrap(), "[font\nsize_px = \n");
     }
@@ -372,7 +364,7 @@ mod tests {
     fn write_refuses_a_result_the_loader_rejects() {
         let dir = tempfile::tempdir().unwrap();
         let p = file(&dir, "");
-        let err = write_setting(&p, &SettingChange::FontSize(500.0)).unwrap_err();
+        let err = write_settings(&p, &[font_size(500.0)]).unwrap_err();
         assert!(matches!(err, ConfigError::Invalid { .. }), "{err:?}");
         assert_eq!(fs::read_to_string(&p).unwrap(), "");
         // Refused before the lock is taken: nothing is left beside the file.
@@ -557,7 +549,7 @@ mod tests {
         // A short bound keeps the test short; the production one is LOCK_WAIT.
         let wait = Duration::from_millis(200);
         let start = Instant::now();
-        let err = write_settings_with(&p, &[scroll().edit()], wait, || {}).unwrap_err();
+        let err = write_settings_with(&p, &[scroll()], wait, || {}).unwrap_err();
         assert!(start.elapsed() >= wait);
         assert!(
             matches!(&err, ConfigError::Io { path, source }
@@ -573,10 +565,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(100));
             drop(held);
         });
-        assert_saved!(
-            write_settings(&p, &[scroll().edit()]).unwrap(),
-            Saved::Locked
-        );
+        assert_saved!(write_settings(&p, &[scroll()]).unwrap(), Saved::Locked);
         assert!(start.elapsed() >= Duration::from_millis(100));
         holder.join().unwrap();
         assert!(
@@ -597,7 +586,7 @@ mod tests {
         let p = file(&dir, COMMENTED);
         fs::create_dir(lock_path(&p).unwrap()).unwrap();
         assert_saved!(
-            write_setting(&p, &scroll()).unwrap(),
+            write_settings(&p, &[scroll()]).unwrap(),
             Saved::Unlocked(ref e) if e.kind() == io::ErrorKind::IsADirectory
         );
         assert_eq!(
@@ -624,7 +613,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let text = "[keys]\nnew_tab = \"ctrl+\" # bad\n";
         let p = file(&dir, text);
-        assert_saved!(write_setting(&p, &scroll()).unwrap(), Saved::Locked);
+        assert_saved!(write_settings(&p, &[scroll()]).unwrap(), Saved::Locked);
         assert_eq!(
             fs::read_to_string(&p).unwrap(),
             format!("{text}\n[tabs]\nstyle = \"scroll\"\n")

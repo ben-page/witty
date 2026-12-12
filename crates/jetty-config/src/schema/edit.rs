@@ -6,48 +6,7 @@ use std::path::Path;
 use toml_edit::{DocumentMut, Item, Table, Value};
 
 use crate::ConfigError;
-use crate::schema::settings::{Settings, TabPosition, TabStyle, line_col, parse, spelling};
-
-/// One setting the client saves.
-#[non_exhaustive]
-#[derive(Clone, Debug, PartialEq)]
-pub enum SettingChange {
-    /// `tabs.style`.
-    TabStyle(TabStyle),
-    /// `tabs.position`.
-    TabPosition(TabPosition),
-    /// `font.size_px`.
-    FontSize(f32),
-    /// `tray.enabled`.
-    TrayEnabled(bool),
-    /// `activity_panel.width_px`.
-    ActivityPanelWidth(f32),
-    /// `activity_panel.open_for_agents`: the user opened or closed an agent's panel.
-    ActivityPanelOpen(bool),
-}
-
-impl SettingChange {
-    /// The general edit this change stands for.
-    #[must_use]
-    pub fn edit(&self) -> SettingEdit {
-        let (key, value) = match self {
-            Self::TabStyle(style) => ("tabs.style", SettingValue::Str(spelling(*style))),
-            Self::TabPosition(pos) => ("tabs.position", SettingValue::Str(spelling(*pos))),
-            Self::FontSize(px) => ("font.size_px", SettingValue::from_f32(*px)),
-            Self::TrayEnabled(on) => ("tray.enabled", SettingValue::Bool(*on)),
-            Self::ActivityPanelWidth(px) => {
-                ("activity_panel.width_px", SettingValue::from_f32(*px))
-            }
-            Self::ActivityPanelOpen(on) => {
-                ("activity_panel.open_for_agents", SettingValue::Bool(*on))
-            }
-        };
-        SettingEdit {
-            key,
-            value: Some(value),
-        }
-    }
-}
+use crate::schema::settings::{Settings, line_col, parse};
 
 /// A value the config file holds.
 #[non_exhaustive]
@@ -229,8 +188,35 @@ pub(crate) mod test_support {
 
     use super::*;
 
-    pub(crate) fn scroll() -> SettingChange {
-        SettingChange::TabStyle(TabStyle::Scroll)
+    pub(crate) fn scroll() -> SettingEdit {
+        tab_style("scroll")
+    }
+
+    pub(crate) fn tab_style(spelling: &str) -> SettingEdit {
+        edit("tabs.style", Some(SettingValue::Str(spelling.into())))
+    }
+
+    pub(crate) fn tab_position(spelling: &str) -> SettingEdit {
+        edit("tabs.position", Some(SettingValue::Str(spelling.into())))
+    }
+
+    pub(crate) fn font_size(px: f32) -> SettingEdit {
+        edit("font.size_px", Some(SettingValue::from_f32(px)))
+    }
+
+    pub(crate) fn tray_enabled(on: bool) -> SettingEdit {
+        edit("tray.enabled", Some(SettingValue::Bool(on)))
+    }
+
+    pub(crate) fn panel_width(px: f32) -> SettingEdit {
+        edit("activity_panel.width_px", Some(SettingValue::from_f32(px)))
+    }
+
+    pub(crate) fn panel_open(on: bool) -> SettingEdit {
+        edit(
+            "activity_panel.open_for_agents",
+            Some(SettingValue::Bool(on)),
+        )
     }
 
     pub(crate) fn edit(key: &'static str, value: Option<SettingValue>) -> SettingEdit {
@@ -249,18 +235,20 @@ pub(crate) mod test_support {
 mod tests {
     use std::path::Path;
 
-    use super::test_support::{edit, loaded, scroll};
+    use super::test_support::{
+        edit, font_size, loaded, panel_open, panel_width, scroll, tab_position, tray_enabled,
+    };
     use super::*;
-    use crate::schema::settings::PanelSide;
+    use crate::schema::settings::{PanelSide, TabPosition, TabStyle};
 
     /// `edits` applied to `text`; the edit must be accepted.
     fn done(text: &str, edits: &[SettingEdit]) -> String {
         edit_text(Path::new("config.toml"), text, edits).unwrap()
     }
 
-    /// `change` applied to `text`; the edit must be accepted.
-    fn changed(text: &str, change: &SettingChange) -> String {
-        done(text, &[change.edit()])
+    /// `edit` applied to `text`; the edit must be accepted.
+    fn changed(text: &str, edit: &SettingEdit) -> String {
+        done(text, std::slice::from_ref(edit))
     }
 
     /// The error of an edit that must be refused.
@@ -447,7 +435,7 @@ mod tests {
     #[test]
     fn an_edit_is_refused_when_the_text_is_not_toml() {
         let text = "[font\nsize_px = \n";
-        let err = refused(text, &[scroll().edit()]);
+        let err = refused(text, &[scroll()]);
         assert!(matches!(err, ConfigError::Parse { .. }), "{err:?}");
         assert_eq!(err.key(), None);
     }
@@ -476,16 +464,13 @@ mod tests {
     fn write_preserves_comments_and_layout() {
         let orig = "# my config\n\n[font]\nfamily = \"Fira Code\"  # the good one\n\n[colors]\nscheme = \"gruvbox-dark\"\n";
         let want = "# my config\n\n[font]\nfamily = \"Fira Code\"  # the good one\nsize_px = 16.0\n\n[colors]\nscheme = \"gruvbox-dark\"\n";
-        assert_eq!(changed(orig, &SettingChange::FontSize(16.0)), want);
+        assert_eq!(changed(orig, &font_size(16.0)), want);
     }
 
     #[test]
     fn write_keeps_the_trailing_comment_of_a_replaced_value() {
         assert_eq!(
-            changed(
-                "[font]\nsize_px = 14.0  # mine\n",
-                &SettingChange::FontSize(16.0)
-            ),
+            changed("[font]\nsize_px = 14.0  # mine\n", &font_size(16.0)),
             "[font]\nsize_px = 16.0  # mine\n"
         );
     }
@@ -493,7 +478,7 @@ mod tests {
     #[test]
     fn write_creates_a_missing_table_as_a_header() {
         assert_eq!(
-            changed("scrollback_lines = 500\n", &SettingChange::FontSize(16.0)),
+            changed("scrollback_lines = 500\n", &font_size(16.0)),
             "scrollback_lines = 500\n\n[font]\nsize_px = 16.0\n"
         );
     }
@@ -512,10 +497,7 @@ mod tests {
 
     #[test]
     fn write_setting_sets_activity_panel_width() {
-        let out = changed(
-            "[activity_panel]\nside = \"left\"\n",
-            &SettingChange::ActivityPanelWidth(420.5),
-        );
+        let out = changed("[activity_panel]\nside = \"left\"\n", &panel_width(420.5));
         let s = loaded(&out);
         assert!((s.activity_panel.width_px - 420.5).abs() < f32::EPSILON);
         assert_eq!(s.activity_panel.side, PanelSide::Left);
@@ -523,14 +505,11 @@ mod tests {
 
     #[test]
     fn write_setting_sets_whether_the_panel_opens_for_agents() {
-        let out = changed(
-            "[activity_panel]\nside = \"left\"\n",
-            &SettingChange::ActivityPanelOpen(true),
-        );
+        let out = changed("[activity_panel]\nside = \"left\"\n", &panel_open(true));
         let s = loaded(&out);
         assert!(s.activity_panel.open_for_agents);
         assert_eq!(s.activity_panel.side, PanelSide::Left);
-        let e = SettingChange::ActivityPanelOpen(false).edit();
+        let e = panel_open(false);
         assert_eq!(
             (e.key, e.value),
             (
@@ -542,10 +521,7 @@ mod tests {
 
     #[test]
     fn activity_panel_width_out_of_range_is_refused() {
-        let err = refused(
-            "[activity_panel]\nside = \"left\"\n",
-            &[SettingChange::ActivityPanelWidth(100.0).edit()],
-        );
+        let err = refused("[activity_panel]\nside = \"left\"\n", &[panel_width(100.0)]);
         assert!(matches!(err, ConfigError::Invalid { .. }), "{err:?}");
     }
 
@@ -553,7 +529,7 @@ mod tests {
     fn write_setting_sets_tab_position() {
         let s = loaded(&changed(
             "[tabs]\nstyle = \"scroll\"\n",
-            &SettingChange::TabPosition(TabPosition::Bottom),
+            &tab_position("bottom"),
         ));
         assert_eq!(s.tabs.position, TabPosition::Bottom);
         assert_eq!(s.tabs.style, TabStyle::Scroll);
@@ -562,7 +538,7 @@ mod tests {
     #[test]
     fn written_file_loads_back() {
         let out = changed("", &scroll());
-        let out = changed(&out, &SettingChange::FontSize(18.5));
+        let out = changed(&out, &font_size(18.5));
         let s = loaded(&out);
         assert_eq!(s.tabs.style, TabStyle::Scroll);
         assert!((s.font.size_px - 18.5).abs() < f32::EPSILON);
@@ -573,14 +549,11 @@ mod tests {
         assert_eq!(
             changed(
                 "# mine\n[tray]\nenabled = true  # on\n\n[font]\nsize_px = 15.0\n",
-                &SettingChange::TrayEnabled(false)
+                &tray_enabled(false)
             ),
             "# mine\n[tray]\nenabled = false  # on\n\n[font]\nsize_px = 15.0\n"
         );
-        let out = changed(
-            "# c\nscrollback_lines = 500\n",
-            &SettingChange::TrayEnabled(false),
-        );
+        let out = changed("# c\nscrollback_lines = 500\n", &tray_enabled(false));
         assert_eq!(
             out,
             "# c\nscrollback_lines = 500\n\n[tray]\nenabled = false\n"
@@ -695,35 +668,6 @@ mod tests {
     }
 
     #[test]
-    fn a_setting_change_is_a_general_edit() {
-        let e = SettingChange::TabStyle(TabStyle::Scroll).edit();
-        assert_eq!(
-            (e.key, e.value),
-            ("tabs.style", Some(SettingValue::Str("scroll".into())))
-        );
-        let e = SettingChange::TabPosition(TabPosition::Bottom).edit();
-        assert_eq!(
-            (e.key, e.value),
-            ("tabs.position", Some(SettingValue::Str("bottom".into())))
-        );
-        let e = SettingChange::FontSize(14.1).edit();
-        assert_eq!(
-            (e.key, e.value),
-            ("font.size_px", Some(SettingValue::Float(14.1)))
-        );
-        let e = SettingChange::TrayEnabled(false).edit();
-        assert_eq!(
-            (e.key, e.value),
-            ("tray.enabled", Some(SettingValue::Bool(false)))
-        );
-        let e = SettingChange::ActivityPanelWidth(420.5).edit();
-        assert_eq!(
-            (e.key, e.value),
-            ("activity_panel.width_px", Some(SettingValue::Float(420.5)))
-        );
-    }
-
-    #[test]
     fn an_empty_emoji_font_is_accepted() {
         // What the dialog writes when the field is cleared: it removes the key.
         let cleared = crate::entry("emoji_font")
@@ -740,45 +684,5 @@ mod tests {
             loaded(&out).emoji_font,
             crate::schema::settings::DEFAULT_EMOJI_FONT
         );
-    }
-
-    #[test]
-    fn a_setting_change_writes_the_catalogue_spelling() {
-        use crate::schema::catalogue::{Kind, entry};
-        // Every choice variant of `SettingChange`, with every value its enum has.
-        let changes = [
-            (
-                "tabs.style",
-                vec![
-                    SettingChange::TabStyle(TabStyle::Wrap),
-                    SettingChange::TabStyle(TabStyle::Scroll),
-                ],
-            ),
-            (
-                "tabs.position",
-                vec![
-                    SettingChange::TabPosition(TabPosition::Top),
-                    SettingChange::TabPosition(TabPosition::Bottom),
-                ],
-            ),
-        ];
-        for (key, changes) in changes {
-            let Kind::Choice(choices) = entry(key).unwrap().kind else {
-                panic!("{key} is a choice");
-            };
-            let written: Vec<SettingValue> = changes
-                .iter()
-                .map(|c| {
-                    let e = c.edit();
-                    assert_eq!(e.key, key, "{c:?}");
-                    e.value.unwrap()
-                })
-                .collect();
-            let listed: Vec<SettingValue> = choices
-                .iter()
-                .map(|(v, _)| SettingValue::Str((*v).to_owned()))
-                .collect();
-            assert_eq!(written, listed, "{key}");
-        }
     }
 }

@@ -1,7 +1,7 @@
 //! The I/O half: the only code that touches the disk. It loads the config
 //! file ([`load`]), watches it for live reload ([`watch`], or
 //! [`watch_changes`] to be told of a change without the read) and writes
-//! edits back ([`write_settings`], [`write_setting`], which say how in
+//! edits back ([`write_settings`], which says how in
 //! [`Saved`]), and runs a window's thread for the file ([`SettingsFile`]:
 //! debounced saves, the reads in order, the watch), on top of the schema half's pure parse and
 //! [`edit_text`](crate::edit_text). The write goes through `jetty-platform`'s
@@ -20,4 +20,4 @@ pub use settings_file::{SAVE_DELAY, SettingsFile};
 pub use watch::{Watcher, watch, watch_changes};
 #[cfg(test)]
 pub(crate) use write::lock_path;
-pub use write::{Saved, write_setting, write_settings};
+pub use write::{Saved, write_settings};

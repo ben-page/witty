@@ -95,9 +95,16 @@ impl SettingsPort for SettingsFilePort {
 mod tests {
     use std::sync::mpsc;
 
-    use jetty_config::{SettingChange, TabStyle};
+    use jetty_config::{SettingEdit, SettingValue, entry};
 
     use super::*;
+
+    /// The catalogue's edit that sets `tabs.style` to `spelling`.
+    fn tab_style(spelling: &str) -> SettingEdit {
+        entry("tabs.style")
+            .expect("the catalogue has tabs.style")
+            .edit(&SettingValue::Str(spelling.into()))
+    }
 
     /// The port over an unwatched file (the watcher's reads of the test's
     /// own writes would arrive at times the test does not control).
@@ -115,7 +122,7 @@ mod tests {
             let _ = woken.send(());
         }));
         assert!(port.is_running());
-        let edit = SettingChange::TabStyle(TabStyle::Scroll).edit();
+        let edit = tab_style("scroll");
         assert!(port.save_now(vec![edit]));
         wakes
             .recv_timeout(Duration::from_secs(10))
@@ -135,14 +142,14 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let port = port(&dir.path().join("config.toml"));
         // The answer comes with no wake set to call: the Save is still read.
-        assert!(port.save_now(vec![SettingChange::TabStyle(TabStyle::Wrap).edit()]));
+        assert!(port.save_now(vec![tab_style("wrap")]));
         port.file.as_ref().expect("a file").settle();
         assert!(matches!(port.try_read(), Some(FileRead::Saved(_))));
         let (woken, wakes) = mpsc::channel();
         port.set_wake(Box::new(move || {
             let _ = woken.send(());
         }));
-        assert!(port.save_now(vec![SettingChange::TabStyle(TabStyle::Scroll).edit()]));
+        assert!(port.save_now(vec![tab_style("scroll")]));
         wakes
             .recv_timeout(Duration::from_secs(10))
             .expect("the next save wakes the window");
@@ -153,7 +160,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("config.toml");
         let port = port(&path);
-        let edit = SettingChange::TabStyle(TabStyle::Scroll).edit();
+        let edit = tab_style("scroll");
         let key = edit.key;
         port.save(vec![edit]);
         assert!(port.is_pending(key), "queued behind the delay");
