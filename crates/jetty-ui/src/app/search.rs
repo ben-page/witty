@@ -388,13 +388,7 @@ mod tests {
             if wrapped {
                 // Enter finds nothing older: the search wraps to the bottom
                 // and finds the same match.
-                let enter = Event::Key {
-                    key: egui::Key::Enter,
-                    physical_key: None,
-                    pressed: true,
-                    repeat: false,
-                    modifiers: egui::Modifiers::NONE,
-                };
+                let enter = crate::test_events::press(egui::Key::Enter);
                 let BarKey::Send(m) = bar.key(&KeyUnit::lone(&enter), &input) else {
                     panic!("Enter searches");
                 };

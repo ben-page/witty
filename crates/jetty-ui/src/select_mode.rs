@@ -1413,13 +1413,7 @@ mod tests {
         let f = Fixture::new(10, 5);
         let mut m = SelectMode::new(t(), p(12, 4));
         let before = m.clone();
-        let release = Event::Key {
-            key: Key::ArrowUp,
-            physical_key: None,
-            pressed: false,
-            repeat: false,
-            modifiers: NONE,
-        };
+        let release = crate::test_events::release(Key::ArrowUp, NONE);
         let events = [
             Event::Text("a".into()),
             Event::Paste("pasted".into()),

@@ -349,13 +349,7 @@ fn palette_chord() -> Chord {
 }
 
 fn key_p(pressed: bool) -> egui::Event {
-    egui::Event::Key {
-        key: Key::P,
-        physical_key: None,
-        pressed,
-        repeat: false,
-        modifiers: Modifiers::CTRL | Modifiers::SHIFT,
-    }
+    crate::test_events::key_event(Key::P, pressed, false, Modifiers::CTRL | Modifiers::SHIFT)
 }
 
 /// Runs one egui frame with `events`, showing the palette in it.
