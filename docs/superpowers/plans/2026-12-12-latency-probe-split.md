@@ -409,3 +409,59 @@ argued in the first decision row below. Related: #9 (target lifecycle test gaps;
       - On #8: `Running::shutdown` (`target.rs:857`) is now `Children::kill_all` in
         `tools/jetty-latency-probe/src/target/process.rs`.
 - [ ] Report: the ledger, the counts, and Review Focus item 5's owner checks, marked NOT MEASURED.
+
+## Ledger of rulings
+
+Executed 2026-12-12 on `plan/probe-split`. The base was 273ed58d; after the rebase it is 7610603b.
+
+**Task 0.**
+- `scripts/check.sh` at 273ed58d was green: cargo Passed 4989, Failed 0 (30 ignored); script tests Passed 186, Failed 0.
+- `cargo test -p jetty-latency-probe --lib`: Passed 131, Failed 0.
+- `git log e2722e68..main` over the probe and its two scripts printed nothing.
+- The anchors, the external users and the two script greps matched the plan.
+
+**Close (after the rebase onto 7610603b).**
+- `scripts/check.sh` is green: cargo Passed 5027, Failed 0 (30 ignored); script tests Passed 186, Failed 0.
+- The probe lib has Passed 144 and `target::` Passed 45, both with Failed 0. The `#[test]` counts sum to 45.
+- `Running` has two fields, and the old-field grep prints nothing.
+- The untouched-files diff is empty.
+- Non-test lines per file: `target.rs` 277, `jetty.rs` 317, `process.rs` 187, `error.rs` 139, `alacritty.rs` 121, `spike.rs` 95, `command.rs` 24.
+- `main` gained no commits under `tools/jetty-latency-probe` or the two scripts since the base.
+
+**Rulings.** Each gives the deviation, the reason, and the cost if wrong.
+
+1. **`running_drop_kills_and_reaps_children` gets `trace: None` in Task 5**, though Task 5 does not list it. The constraints allow the `Running` constructor change Task 5 names. Cost: none; the assertions are unchanged.
+2. **Test helpers the plan does not name move with their tests** (`env_value`, the spike launch helpers), or go to `test_support.rs` when two modules use them. Cost: a helper sits in a different file.
+3. **`start_sends_stderr_…` reads `${CARGO_MANIFEST_DIR:+inherited}`, not `${PATH:+path}`.** `sh` sets a default `PATH`, so the old half passed even under `env_clear()`. The new half fails under `env_clear()`, as shown. Cost: the test fails if run outside cargo.
+4. **The `jetty-server` timeout in Task 4's gate runs (`a_held_command_waits_while_a_program_runs`) was #455.** It is fixed on `main` (1d46eee4) after this branch's base, and this branch does not touch `jetty-server`. The post-rebase gate is green. Cost: none seen.
+5. **`Trace.private_root`'s comment was reworded.** The plan kept today's comment, but its reason ("Last, so … after `Drop::drop` has killed the children") is false in `Trace`. The comment now names what orders the cleanup: `Trace::finish` copies, then drops the root, and `Running::shutdown` kills before it finishes. Cost: one doc line.
+6. **Task 5's review minors were folded into its fix round.**
+   - The `spawn` comment is accurate on the failure path.
+   - The `prepare_jetty_root` mode check no longer depends on the umask: `run` is pre-created as 0755.
+   - `finishing_a_trace_…` gained a copy-fails half: the result is `CopyLogs`, and the root is still removed.
+
+   The count stays at 45. Cost: a longer test.
+7. **One fix wave for the whole-branch review.**
+   - `spike.rs`'s tests outweighed its code, so they load from `spike/tests.rs` (§3).
+   - The `/proc` scan fails loudly.
+   - The fixture scripts end in `:`.
+   - A vacuous sentence was dropped from the doc.
+   - `target.rs`'s `mod` block comes first.
+   - `spike::check` takes `jetty::check`'s early-return form.
+   - The test helpers have docs.
+   - The pid assert prints the pids.
+   - The spike test derives its socket name from `socket_name()`.
+
+   Cost: cosmetic churn.
+8. **No direct test of `kill_all`'s client-before-server order.** The plan does not ask for one, the code moved verbatim, and it belongs with #9's lifecycle tests. Cost: an order regression stays unpinned until #9.
+9. **The controller added the one blank line the fix wave's re-review found missing** (`style` commit), instead of running a second fix wave. Cost: none.
+
+**Implementer choices in Task 5, accepted by review.**
+- `Trace::finish` drops the root explicitly after the copy.
+- `jetty::check` keeps the base condition `!server.is_file() || !client.is_file()`.
+- The new sample-write test calls `Trace::record` directly.
+- The traced half of `samples_are_written_…` now writes an empty `jetty-1.log` into its own temp folder when it drops.
+
+**Owner checks, NOT MEASURED here** (they need a display, the screen-share dialog and uinput):
+- `cargo test -p jetty-latency-probe --test live -- --ignored --nocapture`
+- `LATENCY_TARGET=jetty REFRESH_HZ=<hz> scripts/perf-latency.sh`
