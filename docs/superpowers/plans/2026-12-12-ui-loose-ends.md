@@ -93,6 +93,67 @@ ADR-0006 (vocabulary); ADR-0025 (input methods).
   owns that row).
 - #461's two items already done (`b204d6d9`, `627fb64c`).
 
+## Ledger of rulings
+
+Executed 2026-12-12 (base main 273ed58d; rebased onto 41187a11 before the final review). Plan 18 had not landed, so
+Task 3's off arm has no `Menu` and Task 7 keeps the `overview/` skip. Each ruling: what, why, cost if wrong.
+Follow-ups filed: #464 (remove the `overview/` skip once plan 18's docs land), #465 (three older tests with the same
+500 ms pending race).
+
+- Task 0: all seven issues open; no `catch_unwind` in the writer, so a panicking wake ends it; no way to make a tab
+  choice while the settings dialog is open (dialogs are `egui::Modal`, menu mode ends when a dialog opens, the palette
+  refuses), so Task 1 adds no such case. Baseline gate: Passed: 4989, Failed: 0, Ignored: 30. Closing gate at 9aa60634 (rebased): Passed: 5014,
+  Failed: 0, Ignored: 30; script tests Passed: 186, Failed: 0.
+- R0-1: "search.rs" in the do-not-touch list is `crates/jetty-ui/src/search.rs`; `app/search.rs` gets only Task 7's
+  test literal, as Global Constraints allow — cost: one trivial conflict with plan 18's Task 12.
+- R0-2: Task 5 also removes `write_setting` from `jetty-config`'s `layering.rs` ban list and matcher case (missing from
+  its file list) — cost: none.
+- R0-3: the roadmap's Kickoff says "does not land"; the owner's kickoff for this session said land. The owner's
+  instruction won — cost: a branch landed that the owner wanted to read first.
+- T1 (changed expectation): `a_reload_keeps_a_value_whose_write_is_pending` now expects `get().tabs` to hold the
+  pending choice (Scroll/Bottom), as the decisions table says.
+- T2 (changed expectations): the pinning test is renamed `a_stopped_writer_keeps_a_reload_applied_while_its_save_was_pending`
+  and flipped; `a_failed_save_after_a_reload_applied` calls `without_save` and gains an outside scheme, because the
+  brief's case could not tell the read flag's two outcomes apart.
+- T2-1: a menu choice on one of the Save's own keys, made while the Save is pending, goes back to the base when the
+  writer stops with no read applied since. The decisions table puts back every key the Save named, and that choice's
+  write failed too, so the window then matches the file. After a reload applied, it is kept (nothing is put back).
+  The docs say a choice of a key the Save did not name stays — cost: one re-pick of a menu item after a writer failure.
+- T3 (changed expectation): `today_the_input_method_stays_on_with_no_terminal` became
+  `the_input_method_is_off_with_no_terminal` (it pinned #453).
+- T3-1: the reconnect case asserts that the preedit ended, `platform_output.ime` is `None`, and no interrupt is left,
+  not "one interrupt": with the input method off, `ime_output` drops the interrupt by design, and disabling it is the
+  platform's signal, as on the Mode and Dialog paths — cost: an input method that ignores a disable keeps a stale
+  composition, as today on those paths.
+- T4: `an_open_with_no_worker_fails_at_once` builds through `LinkWorker::new(|_| None)`; a private test-only
+  `inline_with` serves both inline constructors.
+- T5-1: `jetty-config`'s tests build edits with `test_support` helpers, not `entry(key).edit`, as the brief allows
+  inside that crate — cost: those tests do not exercise `Entry::edit` for their keys (the catalogue's tests do).
+- T5-2: `jetty-ui`'s `layering.rs` matcher string naming `SettingChange` became `SettingEdit` (beyond "the ban line
+  and its matcher case"), so the grep prints nothing — cost: none.
+- T5 (deleted tests): `a_setting_change_is_a_general_edit` and `a_setting_change_writes_the_catalogue_spelling`;
+  `choices_match_the_loader` covers the spelling.
+- T6-1: `stop_with_a_panicking_wake` is public in `jetty_ui::conformance`, beyond the brief's interface: the
+  `FilePort` and adapter harnesses share the decisions table's stop — cost: one more public test-helper name.
+- T6-2: the panicking wake uses `resume_unwind`, which skips the panic hook, so the output stays clean and no global
+  hook is set; the writer's `Drop` ignores the joined panic — cost: none found.
+- T6 (first red): both runs failed first on the stopped case, not the wake case the plan predicted, because that case
+  runs first: `FilePort`'s stop relied on its no-op `set_wake`, and `TestPort`'s file still saved after `stop`.
+- F-1 (final review): the suite checked `is_pending` right after `save` on a writer with the 500 ms delay, a race
+  under load. Every harness now starts its writer with a delay that never runs out (`NEVER`), and
+  `PortHarness::start`'s doc says so; shown failing with a 1 ms delay and a stall. The three older tests with the same
+  race predate this plan: #465 — cost: a rare flaky failure until #465 is done.
+- T7-1: the module-docs scan reads every `.rs` under `src/`, not only `scan_crate`'s set, which leaves out test-only
+  parents such as `app/settings_view/tests.rs` — cost: none. Its list matched the plan's, less `settings_port.rs`
+  (Task 6 named `conformance` there).
+- T7-2: the Keypad Begin + Alt test pins Alt's bit on the tapped star's press only; its release takes the frame's
+  modifiers by design, and the test's release frame sets none. Not a bug, no issue — cost: the release's bit is
+  unpinned.
+- Minor findings left as they are (the final review's triage): a few long doc lines; four adversarial cases in one
+  Task 1 test; `without_save` skips an edit with no catalogue entry (every Save edit comes from it); `PendingSave`
+  keeps whole edits; no test drives `ThreadExecutor`'s give-back through a dead thread (same as before); the
+  conformance suite's broken-wake case waits its full 10 s; the scan does not read inline `mod x { … }` blocks.
+
 ---
 
 ## Task 0: Pre-flight
