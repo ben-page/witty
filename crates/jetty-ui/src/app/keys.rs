@@ -162,6 +162,14 @@ impl ClientApp {
         tag_bare_texts(&self.events, &mut self.units, &mut self.key_tags);
     }
 
+    /// The window lacks the keyboard: no press can claim a keypad record
+    /// now, and what the tagger drains next may be from before the change
+    /// ([`Self::tag_keys`] drops it).
+    pub(super) fn lose_key_focus(&mut self) {
+        self.key_tags.forget();
+        self.key_focus_lost = true;
+    }
+
     /// Gives `unit` to the keyboard mode first: `true` when the mode took it
     /// and nothing else sees it. The open search bar and select mode take
     /// every unit; the press that closed the bar or left select mode (its

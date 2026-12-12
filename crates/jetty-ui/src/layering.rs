@@ -1092,8 +1092,6 @@ fn assigned_fields(t: &[&str], fields: &[String]) -> BTreeSet<String> {
 const SHARED_FIELDS: &[&str] = &[
     "client_state",
     "events",
-    "focus",
-    "key_focus_lost",
     "next_request",
     "overview",
     "overview_list",

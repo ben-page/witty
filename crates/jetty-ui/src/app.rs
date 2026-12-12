@@ -980,6 +980,12 @@ impl ClientApp {
         }
     }
 
+    /// A new connection has heard no focus report: the next report tells it
+    /// the window's focus and its terminal's afresh.
+    fn forget_reported_focus(&mut self) {
+        self.focus = FocusState::default();
+    }
+
     /// The part of `logic` that needs no `eframe::Frame` and reads the
     /// window's focus or the settings, in its order: the Overview's rows, the
     /// seen marks, the window's focus report, then the settings and terminal
@@ -995,8 +1001,7 @@ impl ClientApp {
         // press can claim it, and it must not tag one after focus returns
         // (`tag_keys` also drops what it drains next).
         if !window_has_focus(ctx) {
-            self.key_tags.forget();
-            self.key_focus_lost = true;
+            self.lose_key_focus();
         }
         self.sync_settings_and_focus();
     }
