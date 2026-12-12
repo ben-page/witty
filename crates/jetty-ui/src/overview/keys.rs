@@ -12,13 +12,10 @@
 
 use egui::{Event, Key, Modifiers};
 use jetty_config::Action;
-use jetty_protocol::{ClientMsg, KeyKind, WireText};
 
 use super::actions::RowAction;
 use super::model::{GroupBy, Place, Row, select_next};
 use super::overlay::{Effect, Focus, OverviewState, SHOW_FILTERS, ToolbarItem};
-use crate::input::is_modifier;
-use crate::input_router::Routed;
 use crate::key_tags::KeyTagger;
 use crate::key_units::KeyUnit;
 use crate::shortcuts::match_action;
@@ -40,9 +37,8 @@ impl OverviewState {
         }
         // The key router's order: a release owed to the preview, whatever
         // the focus is now.
-        let mut routed = Vec::new();
-        self.keys.owed_release(ev, tagger, &mut routed);
-        self.preview_routed(routed);
+        self.preview
+            .owed_release(ev, tagger, &mut self.paste_for, &mut self.effects);
         if let Event::Key {
             key: Key::Tab,
             pressed: true,
@@ -61,10 +57,13 @@ impl OverviewState {
             return;
         }
         if self.focus == Focus::Preview {
-            let mut routed = Vec::new();
-            self.keys
-                .route(unit, tagger, &self.exempt, &[], &mut routed);
-            self.preview_routed(routed);
+            self.preview.route(
+                unit,
+                tagger,
+                &self.exempt,
+                &mut self.paste_for,
+                &mut self.effects,
+            );
             return;
         }
         if matches!(ev, Event::Paste(_)) {
@@ -171,55 +170,8 @@ impl OverviewState {
     /// Ends the frame for the preview: the releases of its Keypad `*`
     /// presses.
     pub(crate) fn finish_keys(&mut self, tagger: &mut KeyTagger) {
-        let mut routed = Vec::new();
-        self.keys.finish_frame(tagger, &mut routed);
-        self.preview_routed(routed);
-    }
-
-    /// In the preview every key is the terminal's, but the Overview's and
-    /// Paste's configured chords and Ctrl+Tab. The server's engine
-    /// encodes the keys, text and paste for the terminal's modes.
-    fn preview_routed(&mut self, routed: Vec<Routed>) {
-        let term = self.preview;
-        for item in routed {
-            match item {
-                Routed::Action(Action::OpenOverview) => {
-                    self.effects.push(Effect::RunAction(Action::OpenOverview));
-                }
-                Routed::Action(Action::Paste) if term.is_some() => {
-                    // Pinned now: the text may arrive after the selection moved.
-                    self.paste_for = term;
-                    self.effects.push(Effect::RequestPaste);
-                }
-                Routed::Key(event) => {
-                    if let Some(term) = term {
-                        if event.kind != KeyKind::Release && !is_modifier(&event) {
-                            self.typed = Some(term);
-                        }
-                        self.effects
-                            .push(Effect::Send(ClientMsg::Key { term, event }));
-                    }
-                }
-                Routed::Text(text) => {
-                    if let Some(term) = term {
-                        self.typed = Some(term);
-                        self.effects.push(match WireText::try_new(text) {
-                            Ok(text) => Effect::Send(ClientMsg::Text { term, text }),
-                            Err(e) => Effect::Notice(format!("Not typed: {e}")),
-                        });
-                    }
-                }
-                Routed::Paste(text) => {
-                    // Only into the terminal it was asked for, still
-                    // previewed; otherwise dropped.
-                    if let Some(term) = self.paste_for.take().filter(|t| term == Some(*t)) {
-                        self.typed = Some(term);
-                        self.effects.push(Effect::Paste { term, text });
-                    }
-                }
-                _ => {}
-            }
-        }
+        self.preview
+            .finish_frame(tagger, &mut self.paste_for, &mut self.effects);
     }
 
     fn list_key(&mut self, key: Key, mods: Modifiers, has_workspace: bool) {

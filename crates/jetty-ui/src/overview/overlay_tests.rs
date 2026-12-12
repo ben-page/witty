@@ -10,14 +10,13 @@ use jetty_protocol::{
     AttachTo, ClientMsg, KeyEvent, KeyKind, OverviewRequest, OverviewView, StatusView, TerminalId,
     WorkspaceId,
 };
-use jetty_render::GridView;
 
 use super::dialogs::OverviewDialog;
 use super::feedback::{Backdrop, Feedback, MenuFeedback};
-use super::overlay::{Effect, Focus, OverviewState, SEEN_DWELL, ToolbarItem};
-use super::preview::PreviewGrid;
+use super::overlay::{Effect, Focus, OverviewState, ToolbarItem};
+use super::preview_state::SEEN_DWELL;
 use super::tests::{tab, term, view, ws};
-use super::{GroupBy, ListOptions, Row, StateFilter, quit_all_text, visible_rows};
+use super::{GroupBy, ListOptions, Row, StateFilter, quit_all_text};
 use crate::input::key_event;
 use crate::key_tags::KeyTagger;
 use crate::mirror::test_views::update;
@@ -303,7 +302,7 @@ fn a_preview_key_goes_with_its_text_and_owes_its_release() {
     );
     let a = key_event(Key::A, None, Modifiers::NONE, KeyKind::Press, "a").expect("event");
     assert_eq!(s.take_effects(), vec![send_key(3, a)]);
-    assert_eq!(s.typed, Some(t(3)));
+    assert_eq!(s.preview().typed(), Some(t(3)));
 
     // Its release is sent, even with the keyboard out of the preview.
     s.focus = Focus::List;
@@ -334,7 +333,7 @@ fn selection_change_sends_preview_for_own_terminals_too() {
     s.refresh(&[], mine());
     // Opened on this window's focused terminal: the server learns it is
     // the one looked at, but streams nothing it already streams.
-    assert_eq!(s.preview, Some(t(1)));
+    assert_eq!(s.preview().term(), Some(t(1)));
     assert_eq!(
         sent(&mut s),
         vec![
@@ -381,10 +380,10 @@ fn selection_change_sends_preview_for_own_terminals_too() {
     s.select(row_of(&s, 2));
     s.take_effects();
     press(&mut s, &key(Key::ArrowDown, Modifiers::NONE));
-    assert_eq!(s.preview, None);
+    assert_eq!(s.preview().term(), None);
     assert_eq!(sent(&mut s), vec![ClientMsg::Preview { term: None }]);
     press(&mut s, &key(Key::ArrowDown, Modifiers::NONE));
-    assert_eq!(s.preview, Some(t(3)));
+    assert_eq!(s.preview().term(), Some(t(3)));
     assert_eq!(sent(&mut s), vec![ClientMsg::Preview { term: Some(t(3)) }]);
 }
 
@@ -435,7 +434,7 @@ fn selection_follows_its_row_when_the_view_changes() {
     s.set_view(v);
     s.refresh(&[], mine());
     assert_eq!(s.selected_row(), s.rows().get(row_of(&s, 4)));
-    assert_eq!(s.preview, Some(t(4)));
+    assert_eq!(s.preview().term(), Some(t(4)));
     assert_eq!(sent(&mut s), vec![]);
 }
 
@@ -470,7 +469,7 @@ fn opening_previews_the_focused_terminal_before_the_view_arrives() {
         &default_bindings(),
         by_workspace(),
     );
-    assert_eq!(s.preview, Some(t(1)));
+    assert_eq!(s.preview().term(), Some(t(1)));
     assert_eq!(
         sent(&mut s),
         vec![
@@ -506,7 +505,7 @@ fn opening_previews_the_focused_terminal_before_the_view_arrives() {
     s.take_effects();
     s.set_view(sample());
     s.refresh(&[], mine());
-    assert_eq!(s.preview, Some(t(3)));
+    assert_eq!(s.preview().term(), Some(t(3)));
     assert_eq!(sent(&mut s), vec![ClientMsg::Preview { term: Some(t(3)) }]);
 }
 
@@ -586,83 +585,6 @@ fn overlay_never_sends_resize() {
         })
         .collect();
     assert!(bad.is_empty(), "{bad:?}");
-}
-
-#[test]
-fn visible_rows_keeps_the_cursor_row() {
-    // The grid fits: every row.
-    assert_eq!(visible_rows(10, 24, 3), 0..10);
-    assert_eq!(visible_rows(24, 24, 23), 0..24);
-    // Cursor near the bottom: bottom-anchored.
-    assert_eq!(visible_rows(50, 20, 49), 30..50);
-    assert_eq!(visible_rows(50, 20, 35), 30..50);
-    assert_eq!(visible_rows(50, 20, 30), 30..50);
-    // Cursor higher up: the view ends at the cursor row.
-    assert_eq!(visible_rows(50, 20, 29), 10..30);
-    assert_eq!(visible_rows(50, 20, 5), 0..20);
-    assert_eq!(visible_rows(50, 20, 0), 0..20);
-    // A cursor past the grid counts as its last row; nothing fits: nothing.
-    assert_eq!(visible_rows(50, 20, 900), 30..50);
-    assert_eq!(visible_rows(50, 0, 10), 0..0);
-    assert_eq!(visible_rows(0, 20, 0), 0..0);
-}
-
-/// A grid of `rows` rows, row `r` reading `r` in its first cell.
-fn numbered(cols: u16, rows: u16, cursor_row: u16) -> GridView {
-    let mut g = GridView::new(cols, rows);
-    for r in 0..rows {
-        g.row_mut(r)[0].text = r.to_string();
-    }
-    g.cursor.row = cursor_row;
-    g.cursor.col = 1;
-    g.cursor.visible = true;
-    g.mark_clean();
-    g
-}
-
-fn first_cells(g: &GridView) -> Vec<String> {
-    (0..g.rows()).map(|r| g.row(r)[0].text.clone()).collect()
-}
-
-#[test]
-fn preview_grid_copies_the_rows_that_fit() {
-    let src = numbered(80, 10, 9);
-    let mut p = PreviewGrid::default();
-    p.sync(t(3), &src, (40, 4));
-    assert_eq!((p.grid.cols(), p.grid.rows()), (40, 4));
-    assert_eq!(first_cells(&p.grid), ["6", "7", "8", "9"]);
-    assert_eq!((p.grid.cursor.row, p.grid.cursor.col), (3, 1));
-    assert!(p.grid.cursor.visible);
-
-    // Nothing changed: nothing copied, nothing dirty.
-    p.grid.mark_clean();
-    p.sync(t(3), &src, (40, 4));
-    assert_eq!(p.grid.dirty_rows(), [] as [u16; 0]);
-
-    // Marked stale with every row unchanged: the rows are compared and none is taken for
-    // writing, so none turns dirty (the preview copies on every frame it is stale).
-    p.mark_stale();
-    p.sync(t(3), &src, (40, 4));
-    assert_eq!(
-        p.grid.dirty_rows(),
-        [] as [u16; 0],
-        "unchanged rows stay clean"
-    );
-
-    // An update marks it stale: only the changed row is dirty.
-    let mut src = src;
-    src.row_mut(8)[0].text = "x".into();
-    p.mark_stale();
-    p.sync(t(3), &src, (40, 4));
-    assert_eq!(p.grid.dirty_rows(), [2]);
-    assert_eq!(first_cells(&p.grid), ["6", "7", "x", "9"]);
-
-    // A cursor past the shown columns is hidden; a grid that fits is whole.
-    let mut narrow = numbered(80, 3, 0);
-    narrow.cursor.col = 60;
-    p.sync(t(4), &narrow, (40, 4));
-    assert_eq!((p.grid.cols(), p.grid.rows()), (40, 3));
-    assert!(!p.grid.cursor.visible);
 }
 
 #[test]
@@ -801,12 +723,12 @@ fn the_previewed_terminal_streams_into_the_preview_view() {
     assert!(s.streams(t(3)));
     assert!(!s.streams(t(4)));
     s.apply_preview(&update(3, 7));
-    let v = s.preview_view.as_ref().expect("the preview's screen");
+    let v = s.screen(None).expect("the preview's screen");
     assert_eq!((v.grid.cols(), v.grid.rows()), (4, 2));
     assert_eq!(v.grid.row(0)[0].text, "$");
     // Another terminal selected: the old screen is dropped.
     s.select(row_of(&s, 4));
-    assert!(s.preview_view.is_none());
+    assert!(s.screen(None).is_none());
 }
 
 #[test]
@@ -857,7 +779,7 @@ fn under_the_done_filter_only_the_dwelled_on_row_is_marked_seen_and_stays() {
     s.set_filter(StateFilter::Only(StatusView::Done));
     s.refresh(&[], mine());
     s.take_effects();
-    assert_eq!(s.preview, Some(t(4)));
+    assert_eq!(s.preview().term(), Some(t(4)));
     assert_eq!(s.seen(true, t0), vec![], "not on sight");
     let due = t0 + SEEN_DWELL;
     assert_eq!(s.seen(true, due), vec![ClientMsg::MarkSeen { term: t(4) }]);
@@ -867,14 +789,14 @@ fn under_the_done_filter_only_the_dwelled_on_row_is_marked_seen_and_stays() {
     s.set_view(two_done(StatusView::Idle));
     s.refresh(&[], mine());
     assert_eq!(s.selected_row(), s.rows().get(row_of(&s, 4)));
-    assert_eq!(s.preview, Some(t(4)));
+    assert_eq!(s.preview().term(), Some(t(4)));
     assert_eq!(sent(&mut s), vec![], "no new preview");
     assert_eq!(s.seen(true, due + SEEN_DWELL * 5), vec![]);
 
     // The selection leaving it releases the pin; 5 waits for its own dwell.
     press(&mut s, &key(Key::ArrowDown, Modifiers::NONE));
     s.refresh(&[], mine());
-    assert_eq!(s.preview, Some(t(5)));
+    assert_eq!(s.preview().term(), Some(t(5)));
     assert!(
         !s.rows()
             .iter()
@@ -900,7 +822,7 @@ fn a_filter_change_never_pins_the_selected_row() {
             .iter()
             .any(|r| matches!(r, Row::Terminal { id, .. } if *id == t(1)))
     );
-    assert_eq!(s.preview, Some(t(4)));
+    assert_eq!(s.preview().term(), Some(t(4)));
 }
 
 #[test]
@@ -983,6 +905,49 @@ fn late_updates_of_a_stopped_preview_are_dropped_and_the_live_screen_wins() {
     let screen = s.screen(None).expect("the live preview");
     assert!(screen.modes.app_cursor);
     assert_eq!(screen.grid.row(0)[0].text, "$");
+}
+
+#[test]
+fn two_selections_in_one_frame_stop_each_stream_once() {
+    let release = Event::Key {
+        key: Key::Escape,
+        physical_key: None,
+        pressed: false,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+    let mut s = open();
+    // Another window's terminal, its screen streamed and a key held in it.
+    s.select(row_of(&s, 3));
+    s.apply_preview(&update(3, 1));
+    s.focus = Focus::Preview;
+    press(&mut s, &key(Key::Escape, Modifiers::NONE));
+    let held = send_key(3, key_press(Key::Escape, Modifiers::NONE));
+    // Then, before the window takes the effects, one of the window's own
+    // and the other window's terminal again.
+    s.select(row_of(&s, 1));
+    s.select(row_of(&s, 3));
+    let effects = s.take_effects();
+    assert!(effects.contains(&held), "{effects:?}");
+    let stopped: Vec<&Effect> = effects
+        .iter()
+        .filter(|e| matches!(e, Effect::StreamStopped(_)))
+        .collect();
+    assert_eq!(stopped, [&Effect::StreamStopped(t(3))], "{effects:?}");
+    let last_preview = effects.iter().rev().find_map(|e| match e {
+        Effect::Send(ClientMsg::Preview { term }) => Some(*term),
+        _ => None,
+    });
+    assert_eq!(last_preview, Some(Some(t(3))), "{effects:?}");
+    assert_eq!(s.streamed(), Some(t(3)));
+    // The stream starts again: the screen it had is not shown, nor an
+    // update for a terminal it does not stream.
+    assert!(s.screen(None).is_none());
+    s.apply_preview(&update(1, 2));
+    assert!(s.screen(None).is_none(), "terminal 1's update shown");
+    // The key held in the first preview is released to no terminal.
+    press(&mut s, &release);
+    assert_eq!(s.take_effects(), vec![]);
 }
 
 #[test]
@@ -1089,7 +1054,7 @@ fn recently_closed_folds_from_the_keyboard() {
         s.selected_row().expect("selected"),
         Row::ClosedHeader { .. }
     ));
-    assert_eq!(s.preview, None);
+    assert_eq!(s.preview().term(), None);
     // Leaving terminal 1 told the server nothing is previewed.
     assert_eq!(sent(&mut s), vec![ClientMsg::Preview { term: None }]);
     press(&mut s, &key(Key::ArrowLeft, Modifiers::NONE));
@@ -1330,7 +1295,7 @@ fn status_view_holds_the_selected_row_until_the_selection_moves() {
     s.set_view(four_is(StatusView::Idle));
     s.refresh(&[], mine());
     assert_eq!(heading_of(&s, 4), Some(StatusView::Done));
-    assert_eq!(s.preview, Some(t(4)));
+    assert_eq!(s.preview().term(), Some(t(4)));
     s.move_selection(1);
     s.refresh(&[], mine());
     assert_eq!(heading_of(&s, 4), Some(StatusView::Idle));
@@ -1386,7 +1351,7 @@ fn a_changed_grouping_filter_or_query_drops_the_pin() {
     // All lists 4 anyway; back under Done it is not pinned.
     s.set_filter(StateFilter::All);
     s.refresh(&[], mine());
-    assert_eq!(s.preview, Some(t(4)));
+    assert_eq!(s.preview().term(), Some(t(4)));
     s.set_filter(StateFilter::Only(StatusView::Done));
     s.refresh(&[], mine());
     assert_eq!(listed_terminals(&s), none(), "a filter change never pins");
@@ -1395,16 +1360,16 @@ fn a_changed_grouping_filter_or_query_drops_the_pin() {
 #[test]
 fn no_match_clears_selection_and_preview() {
     let mut s = open();
-    assert_eq!(s.preview, Some(t(1)));
+    assert_eq!(s.preview().term(), Some(t(1)));
     s.set_query("zzz".into());
     s.refresh(&[], mine());
     assert_eq!(s.selected_row(), None);
-    assert_eq!(s.preview, None);
+    assert_eq!(s.preview().term(), None);
     assert_eq!(sent(&mut s), vec![ClientMsg::Preview { term: None }]);
     s.set_query(String::new());
     s.refresh(&[], mine());
     assert_eq!(s.selected_row(), s.rows().get(row_of(&s, 1)));
-    assert_eq!(s.preview, Some(t(1)));
+    assert_eq!(s.preview().term(), Some(t(1)));
     assert_eq!(sent(&mut s), vec![ClientMsg::Preview { term: Some(t(1)) }]);
 }
 

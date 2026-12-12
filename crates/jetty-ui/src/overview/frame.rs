@@ -174,16 +174,17 @@ pub(crate) fn draw(
             f.toolbar = toolbar::toolbar(ui, r.toolbar, s, &look.chrome);
             f.list = rows::rows(ui, r.list, s, &look.chrome);
             f.clear_all = toolbar::footer(ui, r.footer, s);
-            let grid = grid.filter(|_| s.preview.is_some());
+            let grid = grid.filter(|_| s.preview().term().is_some());
             let empty = s
-                .preview
+                .preview()
+                .term()
                 .is_none()
                 .then_some("Select a terminal to preview it.");
             preview::draw(
                 ui,
                 r.title,
                 grid,
-                empty.unwrap_or(&s.title),
+                empty.unwrap_or(s.preview().title()),
                 s.focus == Focus::Preview,
                 look.bg,
             );

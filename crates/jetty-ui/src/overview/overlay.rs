@@ -1,13 +1,12 @@
 //! The overlay's state: the list (its rows and selection, see
-//! [`ListState`]), keyboard focus, the previewed terminal, which follows the
-//! selection, the row menu, and what the window must do ([`Effect`]s and an
-//! [`OverviewDialog`]).
+//! [`ListState`]), keyboard focus, the preview, which follows the selection
+//! (see [`PreviewState`]), the row menu, the paste pin, and what the window
+//! must do ([`Effect`]s and an [`OverviewDialog`]).
 //!
 //! Logic only, tested without a window: the window feeds it views, events
 //! and screen updates, draws it (`draw`), applies what the pointer did
 //! (`apply`, after the draw) and carries out its effects.
 
-use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use egui::Pos2;
@@ -25,10 +24,8 @@ use super::list_state::ListState;
 #[cfg(test)]
 use super::model::Collapsed;
 use super::model::{GroupBy, ListOptions, Row, StateFilter, select_next};
-use super::preview::PreviewGrid;
+use super::preview_state::PreviewState;
 use super::row_text;
-use crate::input_router::KeyRouter;
-use crate::status::seen_to_send;
 use crate::term_view::TermView;
 use crate::window_target::WindowTarget;
 
@@ -112,10 +109,6 @@ pub(super) const SHOW_FILTERS: [StateFilter; 7] = [
     StateFilter::Only(StatusView::NewOutput),
 ];
 
-/// How long a preview is on screen in a focused window before it counts as
-/// seen.
-pub(crate) const SEEN_DWELL: Duration = Duration::from_secs(1);
-
 /// Something the window does for the overlay.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Effect {
@@ -146,6 +139,14 @@ pub(crate) enum Effect {
     /// The server stops streaming this terminal: updates for it still in
     /// flight are dropped (see `Mirror::update_route`).
     StreamStopped(TerminalId),
+}
+
+/// What a requested paste is for: its text goes there only if it still is
+/// when the clipboard answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PasteFor {
+    /// The previewed terminal it was asked for in.
+    Preview(TerminalId),
 }
 
 /// What identifies a selectable row across rebuilds.
@@ -192,36 +193,19 @@ pub(crate) struct OverviewState {
     pub(crate) focus: Focus,
     /// The toolbar's item the keys go to while the toolbar has them.
     pub(crate) toolbar: ToolbarItem,
-    /// The terminal the preview shows (the selected terminal row's).
-    pub(crate) preview: Option<TerminalId>,
-    /// The previewed terminal's screen as the server streams it, for a
-    /// terminal outside this window's workspace.
-    pub(crate) preview_view: Option<TermView>,
+    /// The previewed terminal, its screen, and the keys typed into it.
+    pub(super) preview: PreviewState,
     /// A dialog for the window to show.
     pub(crate) dialog: Option<OverviewDialog>,
-    /// The part of the previewed grid the window draws.
-    pub(crate) shown: PreviewGrid,
-
-    /// The preview's heading, rebuilt when the preview or rows change.
-    pub(super) title: String,
-    /// The terminal the server streams as the preview: the previewed one
-    /// unless it is this window's own (whose screen the window has).
-    streamed: Option<TerminalId>,
     /// A Quit and End Everything list waits for the view.
     quit_all: bool,
-    /// The terminal a requested paste is for (the preview when asked).
-    pub(super) paste_for: Option<TerminalId>,
+    /// What a requested paste is for (the preview when asked there).
+    pub(super) paste_for: Option<PasteFor>,
     /// The configured chords the preview does not type: the Overview's and
-    /// Paste's, kept from the bindings.
+    /// Paste's, kept from the bindings. The Overview's closes it from any
+    /// focus.
     pub(super) exempt: Vec<(Chord, Action)>,
     pub(super) menu: Option<RowMenu>,
-    pub(super) keys: KeyRouter,
-    seen_sent: HashMap<TerminalId, StatusView>,
-    /// The previewed terminal and since when it has been on screen in the
-    /// focused window (see [`SEEN_DWELL`]).
-    dwell: Option<(TerminalId, Instant)>,
-    /// The previewed terminal was typed or pasted into: it is seen at once.
-    pub(super) typed: Option<TerminalId>,
     pub(super) effects: Vec<Effect>,
     /// The window's workspace list (which repository each workspace is for).
     homes: Vec<WorkspaceSummary>,
@@ -246,20 +230,12 @@ impl OverviewState {
             list: ListState::new(list, focus),
             focus: Focus::List,
             toolbar: ToolbarItem::Search,
-            preview: focus,
-            preview_view: None,
+            preview: PreviewState::new(focus),
             dialog: None,
-            shown: PreviewGrid::default(),
-            title: String::new(),
-            streamed: None,
             quit_all: request == OverviewRequest::ConfirmQuitAll,
             paste_for: None,
             exempt: Vec::new(),
             menu: None,
-            keys: KeyRouter::default(),
-            seen_sent: HashMap::new(),
-            dwell: None,
-            typed: None,
             effects: vec![Effect::Send(ClientMsg::SubscribeOverview { on: true })],
             homes: Vec::new(),
             window_mode: WindowMode::default(),
@@ -288,35 +264,29 @@ impl OverviewState {
     /// keys are in the preview, else none (the list and filter take them).
     #[must_use]
     pub(crate) fn typing_target(&self) -> Option<TerminalId> {
-        self.preview.filter(|_| self.focus == Focus::Preview)
+        self.preview.term().filter(|_| self.focus == Focus::Preview)
     }
 
-    /// The previewed terminal's screen: `own`, the window's copy when the
-    /// terminal is in its workspace, else the streamed one. A window copy of
-    /// a terminal outside the workspace is never passed (it would be stale).
+    /// The preview: the previewed terminal, its stream and its heading.
+    pub(crate) fn preview(&self) -> &PreviewState {
+        &self.preview
+    }
+
+    /// The previewed terminal's screen (see [`PreviewState::source`]): `own`
+    /// is the window's copy, passed only for a terminal in its workspace.
     pub(crate) fn screen<'a>(&'a self, own: Option<&'a TermView>) -> Option<&'a TermView> {
-        Self::pick(own, self.preview_view.as_ref())
-    }
-
-    /// The one choice of the preview's screen, for paint ([`screen`](Self::screen))
-    /// and prepare ([`sync_shown`](Self::sync_shown)): `own` if there is
-    /// one, else the `streamed` screen.
-    fn pick<'a>(own: Option<&'a TermView>, streamed: Option<&'a TermView>) -> Option<&'a TermView> {
-        own.or(streamed)
+        self.preview.source(own)
     }
 
     /// Copies the part of [`screen`](Self::screen)`(own)` that fits `fit`
-    /// `(cols, rows)` into the preview's grid, and returns it to prepare;
-    /// `None` with nothing previewed or no screen for it.
+    /// `(cols, rows)` into the preview's grid, and returns it to prepare
+    /// (see [`PreviewState::sync_shown`]).
     pub(crate) fn sync_shown(
         &mut self,
         own: Option<&TermView>,
         fit: (u16, u16),
     ) -> Option<&mut GridView> {
-        let term = self.preview?;
-        let src = Self::pick(own, self.preview_view.as_ref())?;
-        self.shown.sync(term, &src.grid, fit);
-        Some(&mut self.shown.grid)
+        self.preview.sync_shown(own, fit)
     }
 
     /// Opened again while open: a Quit and End Everything request raises
@@ -342,7 +312,7 @@ impl OverviewState {
     /// while connecting never reached the server.
     pub(crate) fn resubscribe(&self) -> Vec<ClientMsg> {
         let mut out = vec![ClientMsg::SubscribeOverview { on: true }];
-        if let Some(term) = self.preview {
+        if let Some(term) = self.preview.term() {
             out.push(ClientMsg::Preview { term: Some(term) });
         }
         out
@@ -471,45 +441,19 @@ impl OverviewState {
         self.follow_selection();
     }
 
-    /// Points the preview at the selected terminal row and tells the server
-    /// which terminal it is, own or not: the server counts only the preview
-    /// as looked at while the Overview covers the panes, and streams it
-    /// unless one of this window's visible panes shows it. Updates of an own
-    /// terminal go to the window's copy, which is the screen the preview
-    /// reads for it (so an own terminal in a background tab shows live);
-    /// [`streamed`](Self::streamed) tracks only other workspaces' terminals.
+    /// Points the preview at the selected terminal row, with the row's
+    /// heading (see [`PreviewState::follow`]).
     fn follow_selection(&mut self) {
-        let (preview, own) = match self.list.selected_row() {
+        let (term, own) = match self.list.selected_row() {
             Some(Row::Terminal { id, here, .. }) => (Some(*id), *here),
             _ => (None, false),
         };
-        let changed = preview != self.preview;
-        if changed {
-            self.preview = preview;
-            self.typed = None;
-            // A release owed to the old preview must not reach the new one.
-            self.keys.forget();
-            self.shown.mark_stale();
-        }
-        self.title = self
+        let heading = self
             .list
             .selected()
             .and_then(|i| self.list.entries().get(i))
-            .filter(|_| preview.is_some())
-            .map_or_else(String::new, |e| e.text.heading.clone());
-        let stream = preview.filter(|_| !own);
-        let restream = stream != self.streamed;
-        if restream {
-            if let Some(old) = self.streamed {
-                self.effects.push(Effect::StreamStopped(old));
-            }
-            self.streamed = stream;
-            self.preview_view = None;
-        }
-        if changed || restream {
-            self.effects
-                .push(Effect::Send(ClientMsg::Preview { term: preview }));
-        }
+            .map_or("", |e| e.text.heading.as_str());
+        self.preview.follow(term, own, heading, &mut self.effects);
     }
 
     /// Shows only the terminals `filter` matches.
@@ -599,62 +543,42 @@ impl OverviewState {
     /// Whether the server streams `term` to this overlay as its preview.
     #[cfg(test)]
     pub(crate) fn streams(&self, term: TerminalId) -> bool {
-        self.streamed == Some(term)
+        self.preview.streamed() == Some(term)
     }
 
     /// The terminal the server streams as the preview.
     pub(crate) fn streamed(&self) -> Option<TerminalId> {
-        self.streamed
+        self.preview.streamed()
     }
 
-    /// Applies a streamed update to the preview's screen.
+    /// Applies a streamed update to the preview's screen (see
+    /// [`PreviewState::apply_update`]).
     pub(crate) fn apply_preview(&mut self, u: &TermUpdate) {
-        self.preview_view
-            .get_or_insert_with(TermView::default)
-            .apply(u);
-        self.shown.mark_stale();
+        self.preview.apply_update(u);
+    }
+
+    /// Takes the streamed terminal's screen: it joined the window's
+    /// workspace, whose copy it becomes.
+    pub(crate) fn take_streamed_screen(&mut self) -> Option<TermView> {
+        self.preview.take_screen()
     }
 
     /// `term`'s screen changed in the window: copy it again if previewed.
     pub(crate) fn screen_changed(&mut self, term: TerminalId) {
-        if self.preview == Some(term) {
-            self.shown.mark_stale();
-        }
+        self.preview.screen_changed(term);
     }
 
-    /// `MarkSeen` for the previewed terminal (see [`seen_to_send`]) once it
-    /// has been on screen for [`SEEN_DWELL`] while the window has focus, or
-    /// at once after a key or paste was typed into it. Selecting a row
-    /// alone never clears its status, so walking the list (or a filter
-    /// that the clearing would drain) marks nothing. `now` is injected.
+    /// `MarkSeen` for the previewed terminal once it has been looked at
+    /// (see [`PreviewState::seen`]). `now` is injected.
     pub(crate) fn seen(&mut self, window_focused: bool, now: Instant) -> Vec<ClientMsg> {
-        let looked_at = self.preview.filter(|_| window_focused);
-        match looked_at {
-            None => self.dwell = None,
-            Some(t) if self.dwell.is_none_or(|(d, _)| d != t) => self.dwell = Some((t, now)),
-            Some(_) => {}
-        }
-        let ready = looked_at.filter(|t| {
-            self.typed == Some(*t)
-                || self
-                    .dwell
-                    .is_some_and(|(_, since)| now.saturating_duration_since(since) >= SEEN_DWELL)
-        });
-        seen_to_send(
-            window_focused,
-            ready.as_slice(),
-            self.list.terminals(),
-            &mut self.seen_sent,
-        )
+        self.preview
+            .seen(window_focused, now, self.list.terminals())
     }
 
     /// How long until the preview's dwell is over, while one runs (the
     /// window repaints then, so [`seen`](Self::seen) runs without input).
     pub(crate) fn dwell_left(&self, now: Instant) -> Option<Duration> {
-        let (_, since) = self.dwell?;
-        SEEN_DWELL
-            .checked_sub(now.saturating_duration_since(since))
-            .filter(|d| !d.is_zero())
+        self.preview.dwell_left(now)
     }
 
     /// The open row menu's entries.

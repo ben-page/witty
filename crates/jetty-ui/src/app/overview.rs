@@ -158,7 +158,7 @@ impl ClientApp {
         let Some(ov) = &mut self.overview else { return };
         ov.invalidate();
         if let Some(t) = joined
-            && let Some(v) = ov.preview_view.take()
+            && let Some(v) = ov.take_streamed_screen()
         {
             // The live screen wins over any copy the window made.
             self.mirror.adopt_term(t, v);
@@ -173,6 +173,11 @@ impl ClientApp {
             .as_ref()
             .and_then(|ov| ov.screen(own))
             .is_some_and(|v| v.modes.bracketed_paste)
+    }
+
+    /// The terminal the open Overview previews.
+    pub(super) fn previewed(&self) -> Option<TerminalId> {
+        self.overview.as_ref().map(OverviewState::preview)?.term()
     }
 
     /// The window's own copy of `term`, only while it is in this workspace
@@ -310,7 +315,7 @@ impl ClientApp {
     /// terminal's grid, copied to fit `grid` from the screen the overlay
     /// paints (see [`OverviewState::screen`]); `None` with nothing to show.
     pub(super) fn preview_grid(&mut self, grid: Rect) -> Option<&mut GridView> {
-        let term = self.overview.as_ref()?.preview?;
+        let term = self.previewed()?;
         let fit = self.preview_fit(grid);
         let own = Self::own_screen(&self.mirror, term);
         self.overview.as_mut()?.sync_shown(own, fit)
@@ -322,10 +327,13 @@ impl ClientApp {
         let has_workspace = self.has_workspace();
         let bg =
             color32(self.settings.get().colors.background).gamma_multiply(self.window_opacity());
-        let has_screen = self.overview.as_ref().is_some_and(|ov| {
-            let own = ov.preview.and_then(|t| Self::own_screen(&self.mirror, t));
-            ov.preview.is_some() && ov.screen(own).is_some()
-        });
+        let term = self.previewed();
+        let own = term.and_then(|t| Self::own_screen(&self.mirror, t));
+        let has_screen = term.is_some()
+            && self
+                .overview
+                .as_ref()
+                .is_some_and(|ov| ov.screen(own).is_some());
         let look = Look {
             chrome: self.chrome,
             bg,

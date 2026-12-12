@@ -91,7 +91,7 @@ pub(super) fn select_term(app: &mut ClientApp, t: TerminalId) {
         .position(|r| matches!(r, Row::Terminal { id, .. } if *id == t))
         .expect("the terminal's row");
     ov.select(row);
-    assert_eq!(ov.preview, Some(t));
+    assert_eq!(app.previewed(), Some(t));
 }
 
 pub(super) fn set_focus(app: &mut ClientApp, focus: Focus) {

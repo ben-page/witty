@@ -1,119 +1,15 @@
-//! The live preview: which rows of the previewed terminal fit, the copy of
-//! them the window draws, and drawing it.
-//!
-//! The previewed terminal keeps the size its own window gave it until the
-//! keyboard moves into the preview; then the window resizes it to the
-//! preview's fit until the keyboard leaves (see `app::preview_hold`). Until
-//! then its grid is usually larger than the preview. [`PreviewGrid`] holds
-//! the part that fits, at the window's font size: the columns from the left
-//! and the rows [`visible_rows`] picks.
-//! It is copied only when the terminal's screen, the terminal or the fit
-//! changed, and only changed rows are marked for the renderer.
-
-use std::ops::Range;
+//! Drawing the live preview: its heading, and the part of the previewed
+//! terminal's grid that fits (`preview_state::PreviewGrid`, prepared under
+//! [`preview_key`]) on a rounded fill.
 
 use egui::{Color32, Rect, Ui};
-use jetty_protocol::TerminalId;
-use jetty_render::{GridView, TermCallback, ViewKey};
+use jetty_render::{TermCallback, ViewKey};
 
 /// The renderer key the preview draws under: a key no terminal can have,
 /// so the preview's GPU state stays apart from a pane's when the window
 /// previews one of its own terminals at another size.
 pub(crate) fn preview_key() -> ViewKey {
     ViewKey::OverviewPreview
-}
-
-/// The rows drawn when a grid of `rows` rows is shown in `fit` rows: all of
-/// them when they fit; else the bottom `fit` rows when the cursor is among
-/// them, or the `fit` rows ending at the cursor row when it is higher up (a
-/// shell with a short history shows its prompt and what is above it). A
-/// cursor past the grid counts as on its last row.
-#[must_use]
-pub fn visible_rows(rows: u16, fit: u16, cursor_row: u16) -> Range<u16> {
-    if rows <= fit {
-        return 0..rows;
-    }
-    if fit == 0 {
-        return 0..0;
-    }
-    let bottom = rows - fit;
-    let cursor = cursor_row.min(rows - 1);
-    let start = if cursor >= bottom {
-        bottom
-    } else {
-        (cursor + 1).saturating_sub(fit)
-    };
-    start..start + fit
-}
-
-/// What a copy was made from: the terminal, the fit and the source's size
-/// (`(cols, rows)` each).
-type Copied = (TerminalId, (u16, u16), (u16, u16));
-
-/// The part of the previewed terminal's grid that fits the preview.
-#[derive(Debug, Default)]
-pub(crate) struct PreviewGrid {
-    /// What the renderer draws (under [`preview_key`]).
-    pub(crate) grid: GridView,
-    /// The terminal and fit last copied, with the source's size.
-    copied: Option<Copied>,
-    /// The source changed since the last copy.
-    stale: bool,
-}
-
-impl PreviewGrid {
-    /// The previewed terminal's screen changed: copy it again at the next
-    /// [`sync`](Self::sync).
-    pub(crate) fn mark_stale(&mut self) {
-        self.stale = true;
-    }
-
-    /// Copies the part of `src` (terminal `term`'s grid) that fits `fit`
-    /// `(cols, rows)`, unless nothing changed since the last copy. Rows whose
-    /// cells differ are marked dirty; a new size marks every row.
-    pub(crate) fn sync(&mut self, term: TerminalId, src: &GridView, fit: (u16, u16)) {
-        let key = (term, fit, (src.cols(), src.rows()));
-        if !self.stale && self.copied == Some(key) {
-            return;
-        }
-        self.stale = false;
-        self.copied = Some(key);
-        let cols = if src.is_consistent() {
-            src.cols().min(fit.0)
-        } else {
-            0
-        };
-        let range = visible_rows(src.rows(), fit.1, src.cursor.row);
-        let rows = if cols == 0 {
-            0
-        } else {
-            range.end - range.start
-        };
-        let g = &mut self.grid;
-        if (g.cols(), g.rows()) != (cols, rows) || !g.is_consistent() {
-            g.resize(cols, rows);
-        }
-        for (to, from) in (0..rows).zip(range.clone()) {
-            // Compare through the reading accessor: only a row that differs is taken for
-            // writing, so an unchanged row stays clean and is not rebuilt on every frame.
-            let src_row = src.row(from);
-            if g.row(to).iter().zip(src_row).all(|(d, s)| d == s) {
-                continue;
-            }
-            for (d, s) in g.row_mut(to).iter_mut().zip(src_row) {
-                if d != s {
-                    d.text.clone_from(&s.text);
-                    d.style = s.style;
-                    d.wide_spacer = s.wide_spacer;
-                }
-            }
-        }
-        let mut cursor = src.cursor;
-        cursor.visible = cursor.visible && range.contains(&cursor.row) && cursor.col < cols;
-        cursor.row = cursor.row.saturating_sub(range.start);
-        g.cursor = cursor;
-        g.selection = None;
-    }
 }
 
 /// Space between the preview's grid and the edge of its fill, in points.

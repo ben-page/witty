@@ -210,7 +210,7 @@ fn an_update_for_a_terminal_not_in_view_is_acknowledged_and_dropped() {
     assert!(
         app.overview
             .as_ref()
-            .is_some_and(|ov| ov.preview_view.is_some()),
+            .is_some_and(|ov| ov.screen(None).is_some()),
         "the preview shows it"
     );
     app.frame_done(Instant::now());

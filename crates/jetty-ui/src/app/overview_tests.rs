@@ -862,9 +862,9 @@ fn paste_into_the_preview(bracketed: bool, text: &str) -> ClientApp {
         .expect("terminal 3's row");
     ov.select(row);
     ov.focus = crate::overview::overlay::Focus::Preview;
-    let mut v = term_view(80, 24, 0, 0);
-    v.modes.bracketed_paste = bracketed;
-    ov.preview_view = Some(v);
+    let mut u = update(3, 1);
+    u.modes.bracketed_paste = bracketed;
+    ov.apply_preview(&u);
     app.take_sent();
     app.frame(
         FrameIn::new(vec![press_with(Key::V, Modifiers::CTRL | Modifiers::SHIFT)]).after(0.1),
@@ -899,12 +899,10 @@ fn overview_preview_paste_checks_again_on_confirm() {
     };
     assert_eq!(question(&app).as_deref(), Some("Paste this text?\n80 KiB."));
     // The previewed terminal's program turns bracketed paste off.
-    if let Some(v) = app
-        .overview
-        .as_mut()
-        .and_then(|ov| ov.preview_view.as_mut())
-    {
-        v.modes.bracketed_paste = false;
+    let mut off = update(3, 2);
+    off.modes.bracketed_paste = false;
+    if let Some(ov) = app.overview.as_mut() {
+        ov.apply_preview(&off);
     }
     click_button(&mut app, "Paste");
     assert!(
@@ -1020,7 +1018,8 @@ fn a_painted_preview_was_prepared_from_the_same_screen() {
 #[test]
 fn nothing_previewed_paints_and_prepares_nothing() {
     let mut app = with_overview();
-    app.overview.as_mut().expect("open").preview = None;
+    // A search nothing matches: no row selected, nothing previewed.
+    app.overview.as_mut().expect("open").set_query("zzz".into());
     assert_eq!(painted_and_prepared(&mut app), (false, None));
 }
 

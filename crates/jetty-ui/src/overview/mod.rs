@@ -9,7 +9,8 @@
 //! snapshot; [`rows`] flattens it for one window, [`row_actions`] says what
 //! a row offers and [`outcome`] what choosing an action does. The overlay's
 //! state (`overlay`, `keys`, with its list's rows and selection in
-//! `list_state`) is logic tested without a window; `frame`,
+//! `list_state` and its preview, the screen it shows and the keys typed
+//! into it, in `preview_state`) is logic tested without a window; `frame`,
 //! `toolbar`, `rows` (with `card`, the workspace grouping's cards),
 //! `row_menu` and `preview` draw it, from the text `row_text` builds, and
 //! return what the pointer did (`feedback`), which the state applies after
@@ -30,6 +31,9 @@ pub(crate) mod overlay;
 #[cfg(test)]
 mod overlay_tests;
 pub(crate) mod preview;
+mod preview_state;
+#[cfg(test)]
+mod preview_state_tests;
 mod row_menu;
 mod row_text;
 #[cfg(test)]
@@ -52,4 +56,4 @@ pub use model::{Collapsed, Keep, Place, Row, StateFilter, rows, select_next};
 #[cfg(test)]
 pub use overlay::Focus;
 #[cfg(test)]
-pub use preview::visible_rows;
+pub use preview_state::visible_rows;
