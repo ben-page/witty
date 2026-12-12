@@ -124,10 +124,68 @@ fn update(c: &mut Criterion) {
             });
         });
     }
+    one_row_update(&mut group);
     group.finish();
 }
 
-/// `write_msg` of a full 200x50 update into a sink.
+/// Row 25 of a 200-column screen rewritten in `letter`, every cell in its own colours as
+/// `filled_state`'s screen is.
+fn one_row_write(letter: u8) -> Vec<u8> {
+    let mut out = b"\x1b[25;1H".to_vec();
+    for column in 1..=200usize {
+        let fg = column % 156 + 100;
+        let bg = 255 - column % 156 + 100;
+        out.extend_from_slice(format!("\x1b[38;5;{fg};48;5;{bg};1;3;4m").as_bytes());
+        out.push(letter);
+    }
+    out
+}
+
+/// A filled 200x50 screen whose fill's damage is taken, and the two writes that rewrite its row 25.
+fn one_row_state() -> (TermState, [Vec<u8>; 2]) {
+    let mut state = filled_state(200, 50);
+    state.take_damage(Instant::now(), &mut Vec::new());
+    (state, [one_row_write(b'x'), one_row_write(b'y')])
+}
+
+/// One-row update path: one row of a filled 200x50 screen changes, then `take_damage`,
+/// `snapshot_rows`, `encode_rows`, as the session that takes the damage does.
+fn one_row_update(group: &mut criterion::BenchmarkGroup<'_, criterion::measurement::WallTime>) {
+    let (mut state, writes) = one_row_state();
+    let mut events = EventBatch::new();
+    let mut damage = Vec::new();
+    let mut raw = RawRows::new();
+    let mut builder = RowBuilder::new();
+    let mut encoded = Vec::new();
+    let mut turn = 0usize;
+    let now = Instant::now();
+    group.bench_function("one_row_200x50", |b| {
+        b.iter_custom(|iters| {
+            let mut total = Duration::ZERO;
+            for _ in 0..iters {
+                // Untimed: the write is parsing, which `parse/*` measures. The letter alternates,
+                // so every iteration really changes the row.
+                events.clear();
+                state.feed(&writes[turn % 2], now, &mut events);
+                turn += 1;
+                let start = Instant::now();
+                let kind = state.take_damage(start, &mut damage);
+                state.snapshot_rows(&damage, &mut raw);
+                encoded.clear();
+                encode_rows(&raw, &mut builder, &mut encoded);
+                total += start.elapsed();
+                assert_eq!(
+                    (kind, damage.as_slice()),
+                    (DamageKind::Partial, &[24u16][..])
+                );
+                black_box(&encoded);
+            }
+            total
+        });
+    });
+}
+
+/// `write_msg` of a full 200x50 update, and of a one-row one, into a sink.
 fn frame(c: &mut Criterion) {
     let mut state = filled_state(200, 50);
     let mut damage = Vec::new();
@@ -147,6 +205,48 @@ fn frame(c: &mut Criterion) {
     let mut sink = io::sink();
     c.bench_function("frame/full_200x50", |b| {
         b.iter(|| write_msg(&mut sink, black_box(&msg)).unwrap());
+    });
+
+    // One changed row of a filled 200x50 screen, its header filled from the state as the
+    // session's `snapshot` does, row starts included; and the same update without them, so
+    // their share of the frame can be read (S3).
+    let (mut state, writes) = one_row_state();
+    let now = Instant::now();
+    state.feed(&writes[0], now, &mut EventBatch::new());
+    assert_eq!(state.take_damage(now, &mut damage), DamageKind::Partial);
+    assert_eq!(damage, [24]);
+    state.snapshot_rows(&damage, &mut raw);
+    encoded = Vec::new();
+    encode_rows(&raw, &mut builder, &mut encoded);
+    let mut update = TermUpdate::default();
+    update.seq = 1;
+    update.cols = 200;
+    update.rows = 50;
+    update.changed = encoded;
+    update.cursor = state.cursor();
+    update.modes = state.modes();
+    update.viewport_offset = state.viewport_offset();
+    update.history = state.history();
+    state.row_starts(&mut update.row_starts);
+    update.oldest = state.oldest();
+    assert_eq!(update.row_starts.len(), 50, "a row start per viewport row");
+    let mut bare = update.clone();
+    bare.row_starts.clear();
+    let one_row = ServerMsg::TermUpdate(update);
+    let one_row_bare = ServerMsg::TermUpdate(bare);
+    let (mut with, mut without) = (Vec::new(), Vec::new());
+    write_msg(&mut with, &one_row).unwrap();
+    write_msg(&mut without, &one_row_bare).unwrap();
+    eprintln!(
+        "frame/one_row_200x50: {} bytes, {} of them row starts",
+        with.len(),
+        with.len() - without.len()
+    );
+    c.bench_function("frame/one_row_200x50", |b| {
+        b.iter(|| write_msg(&mut sink, black_box(&one_row)).unwrap());
+    });
+    c.bench_function("frame/one_row_200x50_without_row_starts", |b| {
+        b.iter(|| write_msg(&mut sink, black_box(&one_row_bare)).unwrap());
     });
 }
 
