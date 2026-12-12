@@ -34,7 +34,9 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvError, Sender, select};
 use jetty_core::{PushPacer, TerminalId, WindowId};
-use jetty_protocol::{EncodedRow, Pos, RowBuilder, ServerMsg, TermUpdate, WireText, write_msg};
+use jetty_protocol::{
+    EncodedRow, Pos, RowBuilder, ServerMsg, TermUpdate, WireText, write_msg, write_msg_reusing,
+};
 use jetty_term::ports::{SharedTerm, TermGuard};
 use jetty_term::{DamageKind, RawRows, TermState, encode_rows};
 
@@ -68,8 +70,7 @@ struct Visible {
 }
 
 /// Buffers reused by every push. Not allocation-free yet: each push still
-/// allocates the encoded rows, and `write_msg` allocates a frame buffer per
-/// message.
+/// allocates the encoded rows.
 struct Scratch {
     rows: Vec<u16>,
     raw: RawRows,
@@ -77,6 +78,8 @@ struct Scratch {
     encoded: Vec<EncodedRow>,
     /// Row starts, recycled from the update last written.
     row_starts: Vec<Pos>,
+    /// The frame of the update last written, kept for the next.
+    frame: Vec<u8>,
 }
 
 impl Scratch {
@@ -87,6 +90,7 @@ impl Scratch {
             builder: RowBuilder::new(),
             encoded: Vec::new(),
             row_starts: Vec::new(),
+            frame: Vec::new(),
         }
     }
 }
@@ -448,8 +452,9 @@ impl Session {
         sent: &mut bool,
     ) -> io::Result<()> {
         let mut out = WriteOutcome::default();
+        let frame = &mut self.scratch.frame;
         let rows = write_update(&mut self.stream, update, &mut out, &mut |w, m| {
-            write_msg(w, m)
+            write_msg_reusing(w, m, frame)
         })?;
         // Keep the row buffer for the next push.
         self.scratch.encoded = rows;
