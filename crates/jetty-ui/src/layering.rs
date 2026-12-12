@@ -980,6 +980,36 @@ fn struct_fields(t: &[&str], name: &str) -> Vec<String> {
     fields
 }
 
+/// The tokens of the `impl` blocks of type `name` in `t` (`impl name {…}`,
+/// `impl Trait for name {…}`, with generics or a `where`): only there does
+/// `self` mean a `name`, so another type's field of the same name (a
+/// `RaiseUi`'s `focus`) is not one of `name`'s.
+fn impl_bodies<'a>(t: &[&'a str], name: &str) -> Vec<&'a str> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < t.len() {
+        if t[i] != "impl" {
+            i += 1;
+            continue;
+        }
+        let Some(open) = t[i..].iter().position(|s| *s == "{").map(|k| i + k) else {
+            break;
+        };
+        let end = block_end(t, open);
+        let head = &t[i + 1..open];
+        let ty = head
+            .iter()
+            .position(|s| *s == "where")
+            .unwrap_or(head.len());
+        if head[..ty].last() == Some(&name) {
+            out.extend_from_slice(&t[open..end]);
+        }
+        // An `impl` block, or the item whose `impl Trait` argument this was.
+        i = end;
+    }
+    out
+}
+
 /// The fields of `fields` that the tokens `t` assign (the forms plan 17's
 /// Task 0 census counted): `self.f = …`, `self.f.x[i] = …`, an operator
 /// assignment (`+=`, `-=`, `|=`, `<<=`, `>>=` and the like), an in-place
@@ -1060,10 +1090,8 @@ fn assigned_fields(t: &[&str], fields: &[String]) -> BTreeSet<String> {
 /// one owner and takes them off this list; plan 17's Task 12 empties it. A
 /// field that leaves the list must be taken off it, and none may join.
 const SHARED_FIELDS: &[&str] = &[
-    "bindings",
     "client_state",
     "detached",
-    "empty",
     "events",
     "focus",
     "key_focus_lost",
@@ -1108,7 +1136,7 @@ fn no_app_field_is_assigned_from_two_files() {
         files += 1;
         let toks = code(file);
         let toks: Vec<&str> = toks.iter().map(String::as_str).collect();
-        for f in assigned_fields(&toks, &fields) {
+        for f in assigned_fields(&impl_bodies(&toks, "ClientApp"), &fields) {
             writers.entry(f).or_default().insert(shown.clone());
         }
     }
@@ -1133,6 +1161,58 @@ fn no_app_field_is_assigned_from_two_files() {
          no longer shared, take off SHARED_FIELDS: {left:?}",
         joined.join("\n")
     );
+}
+
+#[test]
+fn the_write_finder_reads_only_the_apps_impls() {
+    let fields: Vec<String> = ["focus", "empty", "a"].map(str::to_owned).to_vec();
+    let found = |src: &str| -> Vec<String> {
+        let t = tokens(src);
+        assigned_fields(&impl_bodies(&t, "ClientApp"), &fields)
+            .into_iter()
+            .collect()
+    };
+    let mut wrong = Vec::new();
+    for (src, want) in [
+        // `self` is a ClientApp in its own impls, inherent or of a trait.
+        (
+            "impl ClientApp { fn f(&mut self) { self.focus = s; } }",
+            &["focus"][..],
+        ),
+        (
+            "impl eframe::App for ClientApp { fn f(&mut self) { self.a = 1; } }",
+            &["a"],
+        ),
+        (
+            "impl<T> Tr<T> for ClientApp where T: Copy { fn f(&mut self) { self.a = 1; } }",
+            &["a"],
+        ),
+        // Another type's field of the same name is that type's.
+        (
+            "impl RaiseUi { fn reset(&mut self) { self.focus = F::default(); } }",
+            &[],
+        ),
+        (
+            "impl EmptyWindow { fn f(&mut self) -> bool { std::mem::take(&mut self.empty) } }",
+            &[],
+        ),
+        (
+            "impl Tr for Vec<ClientApp> { fn f(&mut self) { self.a = 1; } }",
+            &[],
+        ),
+        // A free function's body is no impl's, even one that takes an `impl`.
+        (
+            "fn g(f: impl FnOnce(&mut ClientApp)) { self.a = 1; }\nimpl ClientApp { fn f(&mut self) { self.empty = e; } }",
+            &["empty"],
+        ),
+    ] {
+        let want: Vec<String> = want.iter().map(|s| (*s).to_owned()).collect();
+        let got = found(src);
+        if got != want {
+            wrong.push(format!("{src:?}: got {got:?}, want {want:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]
