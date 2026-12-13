@@ -13,44 +13,50 @@ Jetty mode is the app-wide switch for Jetty's own keys. It is on by default.
 
 - **On**: Jetty's shortcuts, menu chords and menu mode work.
 - **Off**: every key goes to the program, as in a plain terminal. Jetty's shortcuts, menu chords and the Alt tap do
-  nothing. What stays: the Jetty mode toggle itself, the mouse, and the Overview's search box, which keeps Paste. The
-  Overview's preview types the Paste chord into its terminal.
+  nothing. What stays: the Jetty mode toggle itself, the mouse, and everything that owns the keyboard while it is
+  open: dialogs (the palette and Settings), the search bar, select mode, resize mode's arrows, and the Overview's list,
+  search box and close chord. The Overview's search box keeps Paste; its preview types the Paste chord into its
+  terminal.
 
 Turn it on or off with **Ctrl+Shift+L** (`toggle_jetty_mode`), with Edit > Jetty Mode, or by clicking the **Jetty
 mode** pill at the right of the menu bar, left of the Overview button. The pill is filled when Jetty mode is on and
 outlined and dim when it is off; its tooltip names the toggle's chord. It shows in every window when it fits.
 
-The toggle works everywhere, including in the Overview (its list, search box and preview), in both states, once per
-press. The state is remembered between runs and applies to every window at once. A menu that was already open when
-Jetty mode turned off stays usable until it ends as usual.
+The toggle works over the terminals and over the Overview (its list, search box and preview), in both states, once per
+press. Dialogs, the search bar and select mode keep their own keys. The state is remembered between runs and applies to
+every window at once. A menu that was already open when Jetty mode turned off stays usable until it ends as usual.
 
 ## Menu chords and menu mode
 
 A menu chord opens a menu from the keyboard: **Ctrl** or **Alt** plus the menu's letter. Then plain letters pick the
 entry, with no modifier.
 
-1. Press Ctrl or Alt with a menu's letter: **f**ile, **e**dit, **p**ane, **t**ab, **w**orkspace, **h**elp. Shift is
-   ignored, so Ctrl+Shift+E and Ctrl+E both open Edit.
-2. Each entry shows its letter. Press it to run the entry, or to open its submenu.
+1. Press Ctrl or Alt with a menu's letter: **f**ile, **e**dit, **p**ane, **t**ab, **w**orkspace, **h**elp.
+   Ctrl+Shift and Alt+Shift with a letter are never menu chords: that is where the direct shortcuts live
+   (Ctrl+Shift+T is New Tab). **Ctrl+Alt** with a letter is never one either (it is how some layouts type AltGr
+   characters).
+2. Each entry shows its letter. Press it to run the entry, or to open its submenu. Shift is ignored on these letters.
 3. The arrow keys move the highlight and Enter runs it.
 4. **Esc** backs out one level; from the bar it closes the menus.
 
 Rules:
 
-- A key with Ctrl or Alt that is not a menu chord goes to the program. **Ctrl+Alt** is never a chord (it is how some layouts type AltGr characters). **Ctrl+C, Ctrl+D and
-  Ctrl+Z** always reach the program.
+- A key with Ctrl or Alt that is not a menu chord goes on to the direct shortcuts and the program. **Ctrl+C, Ctrl+D
+  and Ctrl+Z** always reach the program.
 - While a menu is open, a Ctrl or Alt key closes it and goes on to the program or to the direct shortcuts; it never
   switches to another menu. Pressing Ctrl, Alt, Shift or Super alone does not close a menu. A held chord does not
   repeat, so a held Ctrl+T keeps its menu open.
-- No chord opens a menu while an input method shows a preedit.
-- Menu chords work over the Overview, except Ctrl+F, which is the Overview's search.
+- No chord opens a menu while an input method shows a preedit, or while a dialog, the search bar or select mode has
+  the keyboard: those keep their own keys.
+- Menu chords work over the Overview, except Ctrl+F in its list and search box, which is the Overview's search. Over
+  its preview, Ctrl+F opens File, as over a pane.
 - The Alt tap: tap and release **Alt** on its own to enter menu mode. (Alt together with another key, or with Ctrl or
   Shift, is not a tap.) Each menu title then shows its letter in a box; press one to open that menu.
 - `menu_mode` is the same mode as an action. It has no default chord; bind it by hand if you want one (below).
 
-While a menu is open from a chord, the Alt tap or `menu_mode`, every key belongs to the menus and nothing reaches the
-terminal. A held letter, digit, Enter or Esc does not repeat; held arrows keep moving the highlight. A breadcrumb
-after the titles shows where you are in menu mode.
+While a menu is open from a chord, the Alt tap or `menu_mode`, plain keys belong to the menus and none reaches the
+terminal; a Ctrl or Alt key closes the menu and goes on to the program, as above. A held letter, digit, Enter or Esc
+does not repeat; held arrows keep moving the highlight. A breadcrumb after the titles shows where you are in menu mode.
 
 The menus also close when you tap Alt again, press the `menu_mode` chord again, the window loses focus, a dialog
 opens, the Overview opens or closes (from the tray, for example), or you click outside the menus.
@@ -60,7 +66,7 @@ entry.
 
 ### Letters
 
-Letters come from the labels and are the same every time you open a menu: an entry that cannot run now is shown
+The letters are fixed (listed below) and stay put whatever the window shows: an entry that cannot run now is shown
 greyed, not removed, so its letter stays. The built-in letters are pinned by a test.
 
 Menu letters: File **f**, Edit **e**, Pane **p**, Tab **t**, Workspace **w**, Help **h**. Entries, in the menu's
@@ -84,10 +90,10 @@ Style, **w** is Wrap and **s** is Scroll; in Tab Position, **t** is Top and **b*
 
 ### Hints
 
-Faint letters show in the menu bar and in menus. They light up after you hold Ctrl or Alt alone for about 150 ms. A
-key press, a click, or leaving the window while Ctrl or Alt is held puts them out until you release Ctrl or Alt and
-press it again. No letters light while a dialog (the palette, Settings) is open. While Jetty mode is off the letters
-are hidden but keep their space, so nothing moves.
+Faint letters show in the menu bar and in menus. They light up after you hold Ctrl or Alt alone for about 150 ms. A key
+press, a click, or leaving the window while Ctrl or Alt is held puts them out until you release Ctrl or Alt and press it
+again. No letters light while a dialog (the palette, Settings), the search bar or select mode is open. While Jetty mode
+is off the letters are hidden but keep their space, so nothing moves.
 
 ### Settings
 
