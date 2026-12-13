@@ -179,7 +179,7 @@ impl ClientApp {
             ServerMsg::ConsentRequest(v) => self.consent_request(v),
             ServerMsg::Overview(view) => self.overview_view(view),
             ServerMsg::NeedsYou { count } => self.needs_you(count),
-            ServerMsg::JettyMode { on } => self.set_jetty_mode(on),
+            ServerMsg::JettyMode { on } => self.server_jetty_mode(on),
             msg @ (ServerMsg::Raise { .. }
             | ServerMsg::OverviewRequest(_)
             | ServerMsg::OpenOverview { .. }) => self.summoned(msg),
@@ -198,7 +198,7 @@ impl ClientApp {
         }
     }
 
-    /// Applies Jetty mode `on` as the server sent it (no save, no send), and
+    /// Applies Jetty mode `on` in this window (no save, no send), and
     /// tells the open Overview, whose preview takes the Paste chord only
     /// while it is on.
     pub(super) fn set_jetty_mode(&mut self, on: bool) {

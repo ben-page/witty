@@ -1,7 +1,8 @@
 //! Saving the client state (`client-state.json`: the scratch terminal's
-//! height, the Overview's layout) off the UI thread. Every window process
-//! shares the file, so a save applies its one change to what the file holds
-//! then, never this window's whole copy: another window's change survives.
+//! height, the Overview's layout, Jetty mode) off the UI thread. Every
+//! window process shares the file, so a save applies its one change to what
+//! the file holds then, never this window's whole copy: another window's
+//! change survives.
 
 use std::sync::Arc;
 use std::thread;
@@ -40,15 +41,25 @@ impl ClientApp {
         }
     }
 
-    /// Flips Jetty mode for the whole app: keeps it for the next window's
-    /// start (saved off the render thread), and tells the server, which
-    /// sends it to every window.
+    /// Flips Jetty mode for the whole app: shows it at once and tells the
+    /// server, which sends it to every window, this one included. The save
+    /// waits for that answer ([`Self::server_jetty_mode`]).
     pub(super) fn toggle_jetty_mode(&mut self) {
         let on = !self.jetty_mode;
         self.set_jetty_mode(on);
-        self.client_state.jetty_mode = on;
-        self.save_client_state(move |s| s.jetty_mode = on);
         self.send(ClientMsg::SetJettyMode { on });
+    }
+
+    /// Applies Jetty mode `on` as the server sent it, and keeps it for the
+    /// next window's start (saved off the render thread) when it differs
+    /// from the value this window last saved, or loaded: every window
+    /// converges the file on the server's last value.
+    pub(super) fn server_jetty_mode(&mut self, on: bool) {
+        self.set_jetty_mode(on);
+        if on != self.client_state.jetty_mode {
+            self.client_state.jetty_mode = on;
+            self.save_client_state(move |s| s.jetty_mode = on);
+        }
     }
 
     /// Saves the client state on a short-lived thread (the UI never touches
@@ -74,8 +85,36 @@ impl ClientApp {
 #[cfg(test)]
 mod tests {
     use jetty_core::{OverviewGrouping, OverviewLayout};
+    use jetty_protocol::ServerMsg;
 
     use super::*;
+
+    #[test]
+    fn a_jetty_mode_from_the_server_that_differs_is_saved_once() {
+        let mut app = ClientApp::for_test();
+        let saved = app.saves_to_channel();
+        app.settle();
+        app.deliver(ServerMsg::JettyMode { on: false });
+        app.deliver(ServerMsg::JettyMode { on: false });
+        let states: Vec<bool> = app
+            .saved_states(&saved)
+            .iter()
+            .map(|s| s.jetty_mode)
+            .collect();
+        assert_eq!(states, [false]);
+        assert!(!app.jetty_mode);
+    }
+
+    #[test]
+    fn a_jetty_mode_from_the_server_equal_to_the_saved_one_is_not_saved() {
+        let mut app = ClientApp::for_test();
+        let saved = app.saves_to_channel();
+        app.settle();
+        assert!(app.client_state.jetty_mode, "the loaded value");
+        app.deliver(ServerMsg::JettyMode { on: true });
+        assert_eq!(app.saved_states(&saved), []);
+        assert!(app.jetty_mode);
+    }
 
     #[test]
     fn a_save_changes_only_its_own_value() {

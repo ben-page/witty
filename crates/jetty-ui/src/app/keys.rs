@@ -1123,17 +1123,19 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
     }
 
     #[test]
-    fn the_toggle_flips_keeps_and_tells_the_server() {
+    fn the_toggle_flips_and_tells_the_server_without_saving() {
         let mut app = ClientApp::keyboard_on_1();
-        assert!(app.jetty_mode && app.client_state.jetty_mode);
+        let saved = app.saves_to_channel();
+        assert!(app.jetty_mode);
         app.take_sent();
         app.frame(vec![toggle_chord(false)]);
         assert!(!app.jetty_mode);
-        assert!(!app.client_state.jetty_mode, "kept for the save");
         assert!(
             app.take_sent()
                 .contains(&jetty_protocol::ClientMsg::SetJettyMode { on: false })
         );
+        // The server's answer saves it (`ClientApp::server_jetty_mode`).
+        assert_eq!(app.saved_states(&saved), [], "the toggle saves nothing");
     }
 
     #[test]

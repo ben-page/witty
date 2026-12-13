@@ -294,6 +294,19 @@ impl ClientStateStore for NoStore {
     }
 }
 
+/// A client-state store that hands each saved state to a channel.
+pub(super) struct SavesTo(pub(super) Mutex<crossbeam_channel::Sender<ClientState>>);
+
+impl ClientStateStore for SavesTo {
+    fn load(&self) -> Result<ClientState, StoreError> {
+        Ok(ClientState::default())
+    }
+    fn save(&self, state: &ClientState) -> Result<(), StoreError> {
+        let _ = self.0.lock().expect("not poisoned").send(*state);
+        Ok(())
+    }
+}
+
 /// A window `w` × `h` points at the origin.
 pub(super) fn window(w: f32, h: f32) -> Rect {
     Rect::from_min_max(pos2(0.0, 0.0), pos2(w, h))
@@ -972,6 +985,35 @@ impl ClientApp {
                 .expect("the connect thread answers");
         }
         self.poll_server();
+    }
+
+    /// Points this window's client-state saves at a channel ([`SavesTo`]):
+    /// read them with [`Self::saved_states`].
+    pub(super) fn saves_to_channel(&mut self) -> crossbeam_channel::Receiver<ClientState> {
+        let (to_store, saved) = crossbeam_channel::unbounded();
+        self.client_state_store = Arc::new(SavesTo(Mutex::new(to_store)));
+        saved
+    }
+
+    /// Every client state this window has saved to `saved` since the last
+    /// call. A save is spawned before the call that starts it returns, and
+    /// its thread holds a clone of the store until after it has saved; so
+    /// once the window holds the only reference again, every save has
+    /// reached the channel.
+    pub(super) fn saved_states(
+        &self,
+        saved: &crossbeam_channel::Receiver<ClientState>,
+    ) -> Vec<ClientState> {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Arc::strong_count(&self.client_state_store) > 1 && Instant::now() < deadline {
+            std::thread::yield_now();
+        }
+        assert_eq!(
+            Arc::strong_count(&self.client_state_store),
+            1,
+            "a save thread is still running"
+        );
+        saved.try_iter().collect()
     }
 
     /// Takes `msg` from the server as `logic` does, before this frame's keys,

@@ -21,7 +21,7 @@ use jetty_render::ViewKey;
 
 use super::overview_tests::with_two_cards;
 use super::panes::pane_lane;
-use super::test_support::{AREA, FrameIn, split, term, term_view, with_scratch};
+use super::test_support::{AREA, FrameIn, SavesTo, split, term, term_view, with_scratch};
 use super::{ClientApp, Server, WindowLaunch, WindowTarget, connection};
 use crate::banner::BannerAction;
 use crate::command::Command;
@@ -414,19 +414,6 @@ fn a_workspace_view_ends_what_pointed_at_a_gone_terminal() {
     drain_frame(&mut app);
     assert!(matches!(app.mode, KeyMode::Normal), "select mode ends");
     assert!(app.selection.current().is_none());
-}
-
-/// A client-state store that hands each saved state to a channel.
-struct SavesTo(Mutex<crossbeam_channel::Sender<ClientState>>);
-
-impl ClientStateStore for SavesTo {
-    fn load(&self) -> Result<ClientState, StoreError> {
-        Ok(ClientState::default())
-    }
-    fn save(&self, state: &ClientState) -> Result<(), StoreError> {
-        let _ = self.0.lock().expect("not poisoned").send(*state);
-        Ok(())
-    }
 }
 
 /// What a drag or a held press left behind after a reconnect, as the window
