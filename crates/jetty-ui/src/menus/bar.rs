@@ -313,6 +313,8 @@ impl BadgeLook {
         let (fill, edge, ink) = if lit {
             (c.hint_lit, c.hint_lit_edge, c.strong)
         } else if widget_text == c.text {
+            // Relies on `strong` differing from `text` on every scheme
+            // (`chrome` tests `strong_and_text_tell_the_widget_states_apart`).
             (Color32::TRANSPARENT, c.hint_edge, c.dim)
         } else {
             (Color32::TRANSPARENT, c.hint_edge, c.text)

@@ -928,9 +928,8 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
 
     #[test]
     fn a_release_owed_to_a_terminal_reaches_it_under_a_mode_but_not_a_dialog_or_the_overview() {
-        // Today's behaviour (Review Focus 4): a mode lets the release of a
-        // press the terminal got through first; a dialog or the Overview
-        // forgets it.
+        // A mode lets the release of a press the terminal got through first;
+        // a dialog or the Overview forgets it.
         let owners: [(&str, TurnOn, bool); 6] = [
             ("menu mode", ClientApp::toggle_menu_mode, true),
             ("resize mode", ClientApp::toggle_resize_mode, true),

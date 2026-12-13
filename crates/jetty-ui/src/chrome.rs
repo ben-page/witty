@@ -598,6 +598,25 @@ mod tests {
     }
 
     #[test]
+    fn strong_and_text_tell_the_widget_states_apart() {
+        for name in SCHEME_NAMES {
+            let c = chrome_colors(&scheme(name).unwrap());
+            assert_ne!(c.strong, c.text, "{name}");
+            let mut style = Style::default();
+            apply_style_to(&mut style, &c);
+            let w = &style.visuals.widgets;
+            assert_eq!(w.inactive.fg_stroke.color, c.text, "{name} inactive");
+            for (state, stroke) in [
+                ("hovered", w.hovered.fg_stroke),
+                ("active", w.active.fg_stroke),
+                ("open", w.open.fg_stroke),
+            ] {
+                assert_eq!(stroke.color, c.strong, "{name} {state}");
+            }
+        }
+    }
+
+    #[test]
     fn tab_and_card_text_is_readable_on_every_scheme() {
         for name in SCHEME_NAMES {
             let c = chrome_colors(&scheme(name).unwrap());
