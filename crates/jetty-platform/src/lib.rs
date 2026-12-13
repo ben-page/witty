@@ -8,6 +8,8 @@
 //! - The keeper's socket (`unix/fdpass.rs`, Linux): [`SeqListener`] and [`SeqStream`], `SOCK_SEQPACKET` sockets
 //!   whose packets carry descriptors ([`send_with_fds`], [`recv_with_fds`]; every one received close-on-exec), and
 //!   [`seq_pair`], two connected ones bound to no path (an upgrade's channel between two servers).
+//! - Carried text (`unix/memfd.rs`, Linux): [`text_memfd`] leaves bytes open across `exec`, and
+//!   [`take_text_memfd`] takes them back in the new program (a window's clipboard across its relaunch).
 //! - Reaping (`unix/reaper.rs`, Linux): [`become_subreaper`] and [`reap_any`], which reports a [`ChildExit`].
 //! - Files (`unix/files.rs`): private files and folders (0600 and 0700, owner checked through the open
 //!   handle; a FIFO or other non-regular file at a private path refused without waiting), no-follow opens and
@@ -112,6 +114,8 @@ pub use unix::ipc::{
     peer_pid, set_read_timeout, shutdown_listener, shutdown_stream, shutdown_stream_write,
     wake_accept,
 };
+#[cfg(all(unix, target_os = "linux"))]
+pub use unix::memfd::{take_text_memfd, text_memfd};
 #[cfg(unix)]
 pub use unix::paths::{
     APP_ID, config_path, config_path_from, home_dir, home_dir_from, keeper_log_in,

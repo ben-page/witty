@@ -13,6 +13,7 @@ use jetty_preview::FileReader;
 use jetty_protocol::{AttachTo, CapError, ClientEnv, LaunchSpec, OverviewRequest};
 
 use super::bindings::ProfileState;
+use super::upgrade::{CarriedText, UpgradePort};
 use crate::conn::Connect;
 use crate::device_loss::WindowFailure;
 use crate::gpu::GpuPower;
@@ -131,6 +132,15 @@ pub struct AppOptions {
     /// The power preference this window's adapter was requested with (the one given to
     /// [`native_options`]), logged with the adapter it got.
     pub gpu_power: GpuPower,
+    /// The keeper, the starter and the `exec`, for upgrades (ADR-0037); [`NoUpgrade`](super::NoUpgrade) where
+    /// there are none.
+    pub upgrade: Arc<dyn UpgradePort>,
+    /// This window replaced an older build's in an upgrade (`--relaunched`): its first connect waits for the new
+    /// server and never starts one ([`crate::ServerStart::Never`]).
+    pub relaunched: bool,
+    /// The clipboard and primary-selection text the replaced window handed over (`--clipboard-fd`), set once the
+    /// window is drawn.
+    pub handed: Option<CarriedText>,
 }
 
 /// The launch for a window's first workspace: the profile named

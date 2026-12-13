@@ -12,6 +12,9 @@ pub(crate) mod fdpass;
 pub(crate) mod files;
 /// The per-user server socket and peer checks.
 pub(crate) mod ipc;
+/// Bytes carried across `exec` in a memory file (Linux).
+#[cfg(target_os = "linux")]
+pub(crate) mod memfd;
 /// Well-known directories and files.
 pub(crate) mod paths;
 /// The process's priority, standard streams, user and host name.

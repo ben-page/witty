@@ -25,6 +25,7 @@ impl ClientApp {
         // Here rather than in `ui`: eframe calls only `logic` while the
         // window is hidden, and the reader thread keeps delivering.
         self.drain();
+        self.poll_upgrade();
         self.drain_link_worker();
         self.carry_out_raise(frame);
         self.frame_free_logic(ctx, now);
@@ -44,6 +45,17 @@ impl ClientApp {
         }
         if self.life.quitting() && self.conn_state() != Some(ConnState::Ready) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+        // After an aborted upgrade, closing the window ends its terminals: it asks first (ADR-0037).
+        if self.upgrade.aborted()
+            && self.conn_state() == Some(ConnState::Ready)
+            && self.mirror.workspace().is_some()
+            && ctx.input(|i| i.viewport().close_requested())
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            if !self.dialog.is_open() {
+                self.ask_close_after_abort();
+            }
         }
         // Here rather than in `ui`: a hidden window closes too.
         self.device_loss.close_if_lost(ctx);
@@ -67,10 +79,17 @@ impl ClientApp {
         self.run_debug_actions();
         // Never waits: the provider arrives when its scan is done.
         self.system_fonts.install_when_ready(&self.ctx);
-        self.handle_keys();
+        self.set_handed_text();
+        // While the server hands its terminals over, the overlay takes every key and click: none is routed.
+        if self.upgrade.holds_input() {
+            self.events.clear();
+        } else {
+            self.handle_keys();
+        }
         self.chrome(ui);
         self.central(ui, frame.wgpu_render_state());
         self.dialogs();
+        self.draw_upgrade_overlay();
         self.send_focus_reports();
         self.draw_toast();
         // A token for a reveal clicked or keyed in this frame is asked for now.

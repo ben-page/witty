@@ -24,7 +24,7 @@ use jetty_protocol::{AttachTo, ClientEnv, ServerMsg};
 use jetty_pty::testing::ScriptedSpawner;
 use jetty_server::{Served, ServerConfig, ServerError, run_with_shutdown};
 use jetty_ui::latency::FrameStamps;
-use jetty_ui::{ConnState, ConnectRequest, Connection, Incoming, over_socket};
+use jetty_ui::{ConnState, ConnectRequest, Connection, Incoming, ServerStart, over_socket};
 use tempfile::TempDir;
 
 /// The upper bound of every wait. Generous, so a loaded machine does not fail
@@ -154,6 +154,7 @@ pub fn connect_to(socket: &Path, attach: AttachTo) -> Connection {
             env: ClientEnv::default(),
             repaint: Box::new(|| {}),
             trace: Arc::new(FrameStamps::new(false)),
+            start: ServerStart::IfNoneAnswers,
         },
     )
     .expect("start the connection's threads")

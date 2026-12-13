@@ -3,7 +3,7 @@
 //!
 //! [`ClientApp::open_dialog`] refuses while a dialog is open: nothing opens,
 //! nothing is replaced (a consent request waits in the `ConsentQueue`
-//! instead). Every way a dialog goes runs its duty once:
+//! instead). It refuses too while an upgrade's overlay covers the window. Every way a dialog goes runs its duty once:
 //! [`ClientApp::close_dialog`], for a dialog left without an answer (Cancel,
 //! Escape, the window closing), puts back the settings a settings dialog
 //! previewed (unless its Save is pending: the reply applies what it sent)
@@ -222,7 +222,8 @@ impl ClientApp {
     /// refused opener changes nothing and sends nothing. A dialog the user
     /// did not open starts unarmed (see the module docs).
     pub(super) fn open_dialog(&mut self, d: Dialog) -> bool {
-        if self.dialog.is_open() {
+        // While the server hands its terminals over, the overlay covers the window: no dialog opens under it.
+        if self.dialog.is_open() || self.upgrade.holds_input() {
             return false;
         }
         self.dialog.arming = Arming::for_dialog(&d);

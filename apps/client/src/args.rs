@@ -34,6 +34,15 @@ pub(crate) struct Args {
     pub(crate) overview: Option<OverviewRequest>,
     /// `-h` / `--help`: `main` prints the usage and exits.
     pub(crate) help: bool,
+    /// `--relaunched [--clipboard-fd N]`: this window replaced an older build's in an upgrade (ADR-0037).
+    pub(crate) relaunched: Option<Relaunched>,
+}
+
+/// What `--relaunched` came with.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Relaunched {
+    /// `--clipboard-fd N`: the descriptor holding the text the replaced window carried.
+    pub(crate) clipboard_fd: Option<i32>,
 }
 
 /// Parses `COLSxROWS` (each 2..=1000 columns, 1..=1000 rows).
@@ -62,6 +71,18 @@ fn parse_id(flag: &str, what: &str, value: Option<String>) -> anyhow::Result<u64
     Ok(id)
 }
 
+/// Parses a descriptor number given after `flag`: never a standard stream (0, 1, 2).
+fn parse_fd(flag: &str, value: Option<String>) -> anyhow::Result<i32> {
+    let fd: i32 = value
+        .with_context(|| format!("{flag} needs N"))?
+        .parse()
+        .with_context(|| format!("{flag} N must be a number"))?;
+    if fd < 3 {
+        bail!("{flag} N must be 3 or more");
+    }
+    Ok(fd)
+}
+
 pub(crate) fn parse_args(mut it: impl Iterator<Item = String>) -> anyhow::Result<Args> {
     // The flags' spellings for the messages; the match below names them by path, so no pattern binds by mistake.
     use launch::{
@@ -77,6 +98,8 @@ pub(crate) fn parse_args(mut it: impl Iterator<Item = String>) -> anyhow::Result
     let mut name = None;
     let mut overview = false;
     let mut confirm_quit_all = false;
+    let mut relaunched = false;
+    let mut clipboard_fd = None;
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--foreground-server" => args.foreground_server = true,
@@ -116,6 +139,8 @@ pub(crate) fn parse_args(mut it: impl Iterator<Item = String>) -> anyhow::Result
             }
             launch::FLAG_OVERVIEW => overview = true,
             launch::FLAG_CONFIRM_QUIT_ALL => confirm_quit_all = true,
+            launch::FLAG_RELAUNCHED => relaunched = true,
+            launch::FLAG_CLIPBOARD_FD => clipboard_fd = Some(parse_fd(&arg, it.next())?),
             "-h" | "--help" => args.help = true,
             other => bail!("unknown argument {other:?}\n{}", usage()),
         }
@@ -147,6 +172,14 @@ pub(crate) fn parse_args(mut it: impl Iterator<Item = String>) -> anyhow::Result
     if name.is_some() {
         bail!("{NAME} needs {NEW}");
     }
+    if clipboard_fd.is_some() && !relaunched {
+        bail!(
+            "{} needs {}",
+            launch::FLAG_CLIPBOARD_FD,
+            launch::FLAG_RELAUNCHED
+        );
+    }
+    args.relaunched = relaunched.then_some(Relaunched { clipboard_fd });
     args.profile = profile;
     args.overview = overview.then_some(if confirm_quit_all {
         OverviewRequest::ConfirmQuitAll

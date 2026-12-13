@@ -9,7 +9,9 @@ use crossbeam_channel::Receiver;
 use jetty_protocol::{AttachTo, ClientEnv, LaunchSpec};
 
 use super::ClientApp;
-use crate::conn::{ConnState, Connect, ConnectRequest, Connection, STOP_GRACE, UiError};
+use crate::conn::{
+    ConnState, Connect, ConnectRequest, Connection, STOP_GRACE, ServerStart, UiError,
+};
 use crate::latency::FrameStamps;
 use crate::overview::overlay::OverviewState;
 
@@ -101,7 +103,7 @@ impl ClientApp {
 
     /// The default profile's launch for a reconnect; a launch refused at a wire cap is said so and left out (the
     /// reconnect goes on: the server starts the shell if it makes a workspace).
-    fn reconnect_launch(&mut self) -> Option<LaunchSpec> {
+    pub(super) fn reconnect_launch(&mut self) -> Option<LaunchSpec> {
         self.profiles
             .default_launch(self.settings.get())
             .unwrap_or_else(|e| {
@@ -113,16 +115,32 @@ impl ClientApp {
     /// Starts the server if needed and connects again, forgetting the old
     /// session's state.
     pub(super) fn restart(&mut self) {
+        self.reconnect_to(&AttachTo::Default, ServerStart::IfNoneAnswers);
+    }
+
+    /// Connects again, attaching `attach` (a window with no workspace showing the Overview, for
+    /// `AttachTo::Overview`), starting the server only as `start` allows, and forgetting the old session's state.
+    pub(super) fn reconnect_to(&mut self, attach: &AttachTo, start: ServerStart) {
         let launch = self.reconnect_launch();
         let rx = spawn_connect(
             &self.connect,
-            AttachTo::Default,
+            attach.clone(),
             launch,
             self.client_env.clone(),
+            start,
             &self.ctx,
             &self.trace,
         );
         self.reset(rx);
+        if *attach == AttachTo::Overview {
+            self.expect_attach(attach);
+            self.pending_overview = Some(jetty_protocol::OverviewRequest::Show);
+        }
+    }
+
+    /// The link failed for the reason `text` says, as the banner shows it.
+    pub(super) fn link_failed(&mut self, text: String) {
+        self.link = Link::Failed(text);
     }
 
     /// Stops the older, incompatible server this window reached, then
@@ -136,6 +154,8 @@ impl ClientApp {
             self.link = link;
             return;
         };
+        // The older server goes, and an upgrade that failed against it with it.
+        self.forget_upgrade_run();
         let launch = self.reconnect_launch();
         let rx = spawn_restart(
             conn,
@@ -173,12 +193,14 @@ pub(super) fn connected(conn: Connection) -> Receiver<Result<Connection, UiError
     rx
 }
 
-/// What the window asks `connect` for: `attach`, `launch` and `env`, waking
-/// the window through `ctx`, stamping arrivals in `trace`.
+/// What the window asks `connect` for: `attach`, `launch` and `env`, starting
+/// the server as `start` allows, waking the window through `ctx`, stamping
+/// arrivals in `trace`.
 fn request(
     attach: AttachTo,
     launch: Option<LaunchSpec>,
     env: ClientEnv,
+    start: ServerStart,
     ctx: &egui::Context,
     trace: Arc<FrameStamps>,
 ) -> ConnectRequest {
@@ -189,16 +211,19 @@ fn request(
         env,
         repaint: Box::new(move || wake.request_repaint()),
         trace,
+        start,
     }
 }
 
-/// Connects with the window's `connect` (which starts the server if needed)
-/// on a background thread; `launch` starts a workspace the attach creates.
+/// Connects with the window's `connect` (which starts the server if needed
+/// and `start` allows it) on a background thread; `launch` starts a workspace
+/// the attach creates.
 pub(super) fn spawn_connect(
     connect: &Connect,
     attach: AttachTo,
     launch: Option<LaunchSpec>,
     env: ClientEnv,
+    start: ServerStart,
     ctx: &egui::Context,
     trace: &Arc<FrameStamps>,
 ) -> Receiver<Result<Connection, UiError>> {
@@ -207,7 +232,7 @@ pub(super) fn spawn_connect(
     let spawned = thread::Builder::new().name("jetty-connect".into()).spawn({
         let tx = tx.clone();
         move || {
-            let r = connect(request(attach, launch, env, &ctx, trace));
+            let r = connect(request(attach, launch, env, start, &ctx, trace));
             let _ = tx.send(r);
             ctx.request_repaint();
         }
@@ -238,7 +263,14 @@ fn spawn_restart(
             // The old server is gone (or was not stopped): let go of it.
             drop(conn);
             let r = match stopped {
-                Ok(()) => connect(request(AttachTo::Default, launch, env, &ctx, trace)),
+                Ok(()) => connect(request(
+                    AttachTo::Default,
+                    launch,
+                    env,
+                    ServerStart::IfNoneAnswers,
+                    &ctx,
+                    trace,
+                )),
                 Err(e) => {
                     tracing::warn!(error = %e, "could not stop the old server");
                     Err(UiError::StopServer(e))

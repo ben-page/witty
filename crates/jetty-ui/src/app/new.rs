@@ -23,7 +23,7 @@ use crate::settings_state::SettingsState;
 use super::{
     AppError, AppOptions, ClientApp, GridFit, ProfileState, ScratchUi, ShotState, dialog_slot,
     empty_window, galley_cache, help, link, link_worker, load_bindings, raise,
-    render_changes::RenderChanges, windows, workspaces,
+    render_changes::RenderChanges, upgrade, windows, workspaces,
 };
 
 impl ClientApp {
@@ -110,11 +110,17 @@ impl ClientApp {
             (link::connected(pre.conn), pre.trace)
         } else {
             let trace = Arc::new(FrameStamps::new(opts.latency_trace));
+            let start = if opts.relaunched {
+                crate::ServerStart::Never
+            } else {
+                crate::ServerStart::IfNoneAnswers
+            };
             let rx = link::spawn_connect(
                 &opts.connect,
                 opts.attach,
                 first.clone().unwrap_or_default(),
                 opts.env.clone(),
+                start,
                 &ctx,
                 &trace,
             );
@@ -204,6 +210,8 @@ impl ClientApp {
             empty,
             raise: raise::RaiseUi::default(),
             title: crate::window_title::WindowTitle::default(),
+            upgrade: upgrade::UpgradeUi::new(opts.handed),
+            upgrader: opts.upgrade,
             ctx,
         };
         app.take_startup_errors(opts.settings_errors);

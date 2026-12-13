@@ -15,9 +15,14 @@ pub(crate) enum Start {
 
 /// Whether this launch may be handed off in single window mode: a
 /// debugging or GUI-check launch (`--screenshot`, `--debug-action`,
-/// `--maximized`) opens its own window, as it means to show or drive one.
+/// `--maximized`) opens its own window, as it means to show or drive one, and
+/// a window an upgrade relaunched (`--relaunched`) comes back as itself (its
+/// server may not listen yet, and it must not start one).
 pub(crate) fn may_hand_off(args: &Args) -> bool {
-    args.screenshot.is_none() && args.debug_actions.is_empty() && !args.maximized
+    args.screenshot.is_none()
+        && args.debug_actions.is_empty()
+        && !args.maximized
+        && args.relaunched.is_none()
 }
 
 /// Single window mode's launch handoff (see the module docs); in other
@@ -91,6 +96,7 @@ mod tests {
             &["--debug-action", "new_window"],
             &["--maximized"],
             &["--new-workspace", "--maximized"],
+            &["--attach-workspace", "3", "--relaunched"],
         ] {
             assert!(!may_hand_off(&parse(debug).unwrap()), "{debug:?}");
         }

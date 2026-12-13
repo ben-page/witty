@@ -22,6 +22,13 @@ pub const SERVER_PROGRAM: &str = "jetty-server";
 /// The keeper program, `jetty-keeper` (ADR-0037): `jetty-server` starts it when none runs.
 pub const KEEPER_PROGRAM: &str = "jetty-keeper";
 
+/// `jetty-server --take-over`: the starter of an upgrade to that server's build (ADR-0037). It prints one line and
+/// exits 0 when the new server took over, [`TAKE_OVER_BUSY`] when another upgrade is in progress, and 1 when it did
+/// not happen.
+pub const SERVER_TAKE_OVER: &str = "--take-over";
+/// The starter's exit code when another upgrade is in progress (`EX_TEMPFAIL`): ask again after it.
+pub const TAKE_OVER_BUSY: u8 = 75;
+
 /// `--attach-workspace ID`: a window on this detached workspace.
 pub const FLAG_ATTACH_WORKSPACE: &str = "--attach-workspace";
 /// `--new-workspace`: a window on a new workspace.
@@ -36,6 +43,13 @@ pub const FLAG_NAME: &str = "--name";
 pub const FLAG_OVERVIEW: &str = "--overview";
 /// `--confirm-quit-all` (with `--overview`): the Overview opens asking to quit Jetty.
 pub const FLAG_CONFIRM_QUIT_ALL: &str = "--confirm-quit-all";
+/// `--relaunched`: this window replaced an older build's window in an upgrade (ADR-0037). Until it first connects it
+/// waits for the newer server, and never starts one. Every later build's client accepts it: an older build's window
+/// writes it.
+pub const FLAG_RELAUNCHED: &str = "--relaunched";
+/// `--clipboard-fd N` (with `--relaunched`): descriptor `N` is the memory file holding the clipboard and primary
+/// selection text the replaced window owned. Every later build's client accepts it, as [`FLAG_RELAUNCHED`].
+pub const FLAG_CLIPBOARD_FD: &str = "--clipboard-fd";
 
 /// The variables that carry the activation token to a new window: Wayland's `XDG_ACTIVATION_TOKEN` and X11's
 /// `DESKTOP_STARTUP_ID`.
@@ -104,13 +118,40 @@ pub fn args(target: &LaunchTarget) -> Vec<String> {
 pub fn command(exe: &Path, target: &LaunchTarget, token: Option<&ActivationToken>) -> Command {
     let mut cmd = Command::new(exe);
     cmd.args(args(target)).stdin(Stdio::null());
+    set_token(&mut cmd, token);
+    cmd
+}
+
+/// The command a window replaces itself with in an upgrade (ADR-0037): the newer client `exe` with the arguments
+/// the older server chose (`server_args`: the window's target, which this build does not read), then
+/// [`FLAG_RELAUNCHED`] and, when the window carries text, [`FLAG_CLIPBOARD_FD`] `clipboard_fd`; stdin closed and the
+/// token as [`command`] sets it.
+#[must_use]
+pub fn relaunch_command(
+    exe: &Path,
+    server_args: &[String],
+    token: Option<&ActivationToken>,
+    clipboard_fd: Option<i32>,
+) -> Command {
+    let mut cmd = Command::new(exe);
+    cmd.args(server_args)
+        .arg(FLAG_RELAUNCHED)
+        .stdin(Stdio::null());
+    if let Some(fd) = clipboard_fd {
+        cmd.args([FLAG_CLIPBOARD_FD.to_owned(), fd.to_string()]);
+    }
+    set_token(&mut cmd, token);
+    cmd
+}
+
+/// `token` in both [`TOKEN_VARS`] of `cmd`, or both removed with none.
+fn set_token(cmd: &mut Command, token: Option<&ActivationToken>) {
     for var in TOKEN_VARS {
         match token {
             Some(token) => cmd.env(var, token.as_str()),
             None => cmd.env_remove(var),
         };
     }
-    cmd
 }
 
 /// The program `name` beside the running executable if it is there, else `name` itself, which [`Command`] looks
@@ -269,6 +310,42 @@ mod tests {
         let mut names: Vec<_> = TOKEN_VARS.to_vec();
         names.sort_unstable();
         assert_eq!(names, ["DESKTOP_STARTUP_ID", "XDG_ACTIVATION_TOKEN"]);
+    }
+
+    #[test]
+    fn a_relaunch_keeps_the_servers_arguments_and_adds_its_own() {
+        let exe = Path::new("/opt/jetty-new/jetty");
+        let server = ["--attach-workspace".to_owned(), "7".to_owned()];
+        let token = ActivationToken::new("tok-2").expect("a valid token");
+        let cmd = relaunch_command(exe, &server, Some(&token), Some(9));
+        assert_eq!(cmd.get_program(), exe);
+        assert_eq!(
+            args_of(&cmd),
+            [
+                "--attach-workspace",
+                "7",
+                "--relaunched",
+                "--clipboard-fd",
+                "9"
+            ]
+        );
+        let set = |v: &str| Some(v.to_owned());
+        assert_eq!(
+            env_changes(&cmd),
+            [
+                ("DESKTOP_STARTUP_ID".to_owned(), set("tok-2")),
+                ("XDG_ACTIVATION_TOKEN".to_owned(), set("tok-2")),
+            ]
+        );
+        let bare = relaunch_command(exe, &["--overview".to_owned()], None, None);
+        assert_eq!(args_of(&bare), ["--overview", "--relaunched"]);
+        assert_eq!(
+            env_changes(&bare),
+            [
+                ("DESKTOP_STARTUP_ID".to_owned(), None),
+                ("XDG_ACTIVATION_TOKEN".to_owned(), None),
+            ]
+        );
     }
 
     #[test]

@@ -33,6 +33,8 @@ pub(super) enum Confirmed {
     QuitAll,
     /// Stop the older server and start this version's.
     RestartServer,
+    /// Hand the older server's terminals to this version's (ADR-0037).
+    Upgrade,
 }
 
 /// A modal dialog.
@@ -338,8 +340,8 @@ impl ClientApp {
         let mut answered = false;
         let mut send = Vec::new();
         let mut notice = None;
-        let mut quit_all = false;
-        let mut restart_server = false;
+        // A confirmation's own step (Quit and End Everything, Restart server, Upgrade), run once it is closed.
+        let mut step = None;
         // New Workspace's Create: the name (`None`: a generated one).
         let mut create_workspace = None;
         let ctx = self.ctx.clone();
@@ -360,8 +362,9 @@ impl ClientApp {
                 if confirmed {
                     match then {
                         Confirmed::Send(msgs) => send.append(msgs),
-                        Confirmed::QuitAll => quit_all = true,
-                        Confirmed::RestartServer => restart_server = true,
+                        Confirmed::QuitAll | Confirmed::RestartServer | Confirmed::Upgrade => {
+                            step = Some(std::mem::replace(then, Confirmed::Send(Vec::new())));
+                        }
                     }
                     answered = true;
                 } else if cancel || dialog_frame::escape_pressed(&ctx) {
@@ -420,11 +423,11 @@ impl ClientApp {
         } else if close {
             self.close_dialog();
         }
-        if quit_all {
-            self.quit_all();
-        }
-        if restart_server {
-            self.restart_server();
+        match step {
+            Some(Confirmed::QuitAll) => self.quit_all(),
+            Some(Confirmed::RestartServer) => self.restart_server(),
+            Some(Confirmed::Upgrade) => self.start_upgrade(),
+            Some(Confirmed::Send(_)) | None => {}
         }
         if let Some(name) = create_workspace {
             self.start_new_workspace(name);

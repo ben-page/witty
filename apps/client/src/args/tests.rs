@@ -240,3 +240,27 @@ fn rejects_bad_arguments() {
     assert!(parse(&["--screenshot", "x.png", "soon"]).is_err());
     assert!(parse(&["--debug-action", "fly"]).is_err());
 }
+
+#[test]
+fn parses_the_relaunch_options() {
+    let a = parse(&["--overview", "--relaunched", "--clipboard-fd", "7"]).unwrap();
+    assert_eq!(
+        a.relaunched,
+        Some(Relaunched {
+            clipboard_fd: Some(7)
+        })
+    );
+    assert_eq!(a.overview, Some(OverviewRequest::Show));
+    let bare = parse(&["--attach-workspace", "3", "--relaunched"]).unwrap();
+    assert_eq!(bare.relaunched, Some(Relaunched::default()));
+    assert_eq!(parse(&[]).unwrap().relaunched, None);
+    // Never a standard stream, always a number, and only in a relaunch.
+    for bad in [
+        &["--relaunched", "--clipboard-fd"][..],
+        &["--relaunched", "--clipboard-fd", "x"],
+        &["--relaunched", "--clipboard-fd", "2"],
+        &["--clipboard-fd", "7"],
+    ] {
+        assert!(parse(bad).is_err(), "{bad:?}");
+    }
+}

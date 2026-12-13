@@ -149,8 +149,9 @@ mod window_title;
 mod workspaces;
 
 pub use app::{
-    AppError, AppOptions, ClientApp, EditorVars, OpenWindow, Screenshot, WindowLaunch,
-    WindowTarget, first_launch, native_options,
+    AppError, AppOptions, CarriedText, ClientApp, EditorVars, NoUpgrade, OpenWindow, Relaunch,
+    Screenshot, ServerSeen, TakeOver, UpgradePort, WindowLaunch, WindowTarget, first_launch,
+    native_options,
 };
 pub use cell::Cell;
 pub use command::{
@@ -158,8 +159,8 @@ pub use command::{
     WindowFacts, WorkspaceChoice, WorkspaceCommand,
 };
 pub use conn::{
-    ConnState, Connect, ConnectRequest, Connection, Incoming, StopError, UiError,
-    connect_or_start_server, over_socket,
+    AWAIT_SERVER, ConnState, Connect, ConnectRequest, Connection, Incoming, ServerStart, StopError,
+    UiError, connect_or_start_server, over_socket,
 };
 pub use device_loss::WindowFailure;
 pub use gpu::{GpuPower, PowerSource};

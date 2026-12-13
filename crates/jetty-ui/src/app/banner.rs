@@ -1,15 +1,19 @@
 //! The banner's glue: [`ClientApp::current_banner`] reads the window's link, asks the model
 //! (`crate::banner`) what to show, [`ClientApp::draw_banner`] draws it, and [`ClientApp::later`]
-//! answers the "Later" button. An older server offers "Restart Now…" and "Later".
+//! answers the "Later" button. An older server offers "Upgrade…" when the
+//! keeper says it can hand its terminals over, else "Restart Now…", and
+//! "Later". An upgrade's own banners come first (`upgrade`), and
+//! [`ClientApp::banner_clicked`] carries out every button.
 
 use egui::{Align, Color32, Frame, Layout, Margin, RichText, Stroke, Ui};
 
+use super::upgrade::UpgradeBanner;
 use super::{ClientApp, Confirmed, Dialog, Link};
 use crate::banner::{BannerAction, LinkStatus, banner};
 use crate::conn::Connection;
 
 /// The window's link as the banner sees it.
-fn link_status(link: &Link) -> LinkStatus<'_> {
+pub(super) fn link_status(link: &Link) -> LinkStatus<'_> {
     match link {
         Link::Connecting(_) => LinkStatus::Connecting,
         Link::Failed(e) => LinkStatus::Failed(e),
@@ -59,53 +63,65 @@ fn banner_button_style(style: &mut egui::Style) {
     }
 }
 
+/// Draws the banner: `text` and `action`'s buttons, laid out first from the
+/// right edge so they stay in the window (the text wraps in the width they
+/// leave). Returns whether its main button and its other button (Later, Keep
+/// Old Build) were clicked.
+fn banner_buttons(ui: &mut Ui, text: String, action: BannerAction) -> (bool, bool) {
+    let (mut main, mut other) = (false, false);
+    banner_panel().show(ui, |ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.scope(|ui| {
+                banner_button_style(ui.style_mut());
+                let (main_label, other_label) = match action {
+                    BannerAction::None => (None, None),
+                    BannerAction::Reconnect => (Some("Restart"), None),
+                    BannerAction::RestartNowOrLater { .. } => (Some("Restart Now…"), Some("Later")),
+                    BannerAction::UpgradeOrLater { .. } => (Some("Upgrade…"), Some("Later")),
+                    BannerAction::Later { .. } => (None, Some("Later")),
+                    BannerAction::TryAgainOrLater { .. } => (Some("Try Again"), Some("Later")),
+                    BannerAction::EndOldOrKeep => {
+                        (Some("End Old Terminals…"), Some("Keep Old Build"))
+                    }
+                };
+                // Right to left: the other button sits at the edge.
+                if let Some(label) = other_label {
+                    other = ui.button(label).clicked();
+                }
+                if let Some(label) = main_label {
+                    main = ui.button(label).clicked();
+                }
+            });
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.add(egui::Label::new(RichText::new(text).color(Color32::WHITE)).wrap());
+            });
+        });
+    });
+    (main, other)
+}
+
 impl ClientApp {
     /// The "server stopped" banner, when the window has one, and what its buttons do.
     pub(super) fn draw_banner(&mut self, ui: &mut Ui) {
         if let Some((text, action)) = self.current_banner() {
-            let mut clicked = false;
-            let mut later = false;
-            // The buttons are laid out first, from the right edge, so they
-            // stay in the window; the text wraps in the width they leave.
-            banner_panel().show(ui, |ui| {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.scope(|ui| {
-                        banner_button_style(ui.style_mut());
-                        match action {
-                            BannerAction::None => {}
-                            BannerAction::Reconnect => clicked = ui.button("Restart").clicked(),
-                            BannerAction::RestartNowOrLater { .. } => {
-                                later = ui.button("Later").clicked();
-                                clicked = ui.button("Restart Now…").clicked();
-                            }
-                        }
-                    });
-                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                        ui.add(egui::Label::new(RichText::new(text).color(Color32::WHITE)).wrap());
-                    });
-                });
-            });
-            match action {
-                BannerAction::Reconnect if clicked => self.restart(),
-                BannerAction::RestartNowOrLater { closes_window } => {
-                    if clicked {
-                        self.ask_restart_server();
-                    } else if later {
-                        self.later(closes_window);
-                    }
-                }
-                _ => {}
-            }
+            let (clicked, other) = banner_buttons(ui, text, action);
+            self.banner_clicked(action, clicked, other);
         }
     }
 
-    /// The banner for this window's link.
+    /// The banner for this window: an upgrade's, else its link's.
     pub(super) fn current_banner(&self) -> Option<(String, BannerAction)> {
+        match self.upgrade_banner() {
+            UpgradeBanner::Link => {}
+            UpgradeBanner::Hidden => return None,
+            UpgradeBanner::Shows(text, action) => return Some((text, action)),
+        }
         let negotiated = self.link.conn().and_then(Connection::proto);
         banner(
             &link_status(&self.link),
             negotiated,
             self.life.later_chosen(),
+            self.upgrade_offer(),
         )
     }
 
@@ -123,6 +139,42 @@ impl ClientApp {
     /// The banner's Restart Now…: asks before stopping the older server.
     pub(super) fn ask_restart_server(&mut self) {
         self.open_dialog(restart_server_dialog());
+    }
+
+    /// Carries out the banner's button: `main` is the first (Restart, Restart Now…, Upgrade…, Try Again, End Old
+    /// Terminals…), `other` the second (Later, Keep Old Build).
+    pub(super) fn banner_clicked(&mut self, action: BannerAction, main: bool, other: bool) {
+        match action {
+            BannerAction::None => {}
+            BannerAction::Reconnect => {
+                if main {
+                    self.restart();
+                }
+            }
+            BannerAction::RestartNowOrLater { closes_window }
+            | BannerAction::UpgradeOrLater { closes_window }
+            | BannerAction::Later { closes_window }
+            | BannerAction::TryAgainOrLater { closes_window } => {
+                if main {
+                    match action {
+                        BannerAction::RestartNowOrLater { .. } => self.ask_restart_server(),
+                        BannerAction::UpgradeOrLater { .. } => self.ask_upgrade(),
+                        BannerAction::TryAgainOrLater { .. } => self.try_upgrade_again(),
+                        _ => {}
+                    }
+                } else if other {
+                    self.later(closes_window);
+                }
+            }
+            BannerAction::EndOldOrKeep => {
+                if main {
+                    self.ask_end_old_terminals();
+                } else if other {
+                    // Keep Old Build: this window closes; the old build's windows serve on.
+                    self.later(true);
+                }
+            }
+        }
     }
 }
 

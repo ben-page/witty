@@ -66,7 +66,7 @@ pub(crate) const KEEPER_ARG: &str = "--keeper";
 /// a newer build's server with, `--foreground --keeper --take-over [--log <path>]`, that server takes over from the
 /// running one. Alone (`jetty-server --take-over`) it is the starter a window runs to ask for that. It is not in
 /// [`USAGE`](crate::USAGE).
-pub(crate) const TAKE_OVER_ARG: &str = "--take-over";
+pub(crate) const TAKE_OVER_ARG: &str = jetty_platform::launch::SERVER_TAKE_OVER;
 
 /// Where a foreground run logs.
 #[derive(Debug, PartialEq, Eq)]

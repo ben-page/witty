@@ -22,6 +22,9 @@ const _: () = assert!(jetty_config::MAX_WORD_CHARS_BYTES <= jetty_protocol::MAX_
 impl ClientApp {
     /// Carries out a command from a menu, the tab bar or a shortcut.
     pub(super) fn run(&mut self, cmd: Command) {
+        if self.after_abort(&cmd) {
+            return;
+        }
         if !self.has_workspace()
             && let Some(index) =
                 attach_new_profile(&cmd, self.settings.get().default_profile_index())

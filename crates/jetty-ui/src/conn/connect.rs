@@ -9,22 +9,28 @@ use std::time::Duration;
 use jetty_platform::{ConnectError, Stream};
 
 use super::server_process::ServerProcess;
-use super::{ConnectRequest, Connection, SocketTransport, UiError};
+use super::{ConnectRequest, Connection, ServerStart, SocketTransport, UiError};
 
 /// How long to keep retrying after starting the server, counted in the
 /// waits between tries.
 const START_WAIT: Duration = Duration::from_secs(2);
+/// How long a connect that never starts the server ([`ServerStart::Never`]) keeps retrying, counted in the waits
+/// between tries: past the upgrade's new server's own waits for the older server to exit (5 s) and for its locks
+/// (10 s), after which that server binds the socket itself (ADR-0037). Meanwhile nobody listens, and a server
+/// started then would take the lock the new one needs.
+pub const AWAIT_SERVER: Duration = Duration::from_secs(20);
 const BACKOFF_START: Duration = Duration::from_millis(20);
 const BACKOFF_MAX: Duration = Duration::from_millis(200);
 
 /// Connects to the server at the default socket path, starting it with
-/// `start` first if nobody is listening: the [`Connect`](super::Connect) the
+/// `start` first if nobody is listening and `req.start` allows it (else waiting
+/// up to [`AWAIT_SERVER`] for one): the [`Connect`](super::Connect) the
 /// composition root gives the window. `req` is passed to
 /// `Connection::traced` over the socket.
 ///
 /// # Errors
-/// [`UiError`]: no server after `START_WAIT` (2 s of waits), `start`
-/// failed, or the socket belongs to another user.
+/// [`UiError`]: no server after `START_WAIT` (2 s of waits; [`AWAIT_SERVER`]
+/// without a start), `start` failed, or the socket belongs to another user.
 pub fn connect_or_start_server(
     start: impl FnOnce() -> io::Result<()>,
     req: ConnectRequest,
@@ -35,7 +41,8 @@ pub fn connect_or_start_server(
 
 /// [`connect_or_start_server`] at `path`: after `start`, it tries again
 /// until `wait` has gone by in the waits between tries, each made with
-/// `sleep`.
+/// `sleep`. When `req.start` is [`ServerStart::Never`] it starts nothing and
+/// tries again until [`AWAIT_SERVER`] has gone by.
 pub(super) fn connect_or_start_at(
     path: &Path,
     start: impl FnOnce() -> io::Result<()>,
@@ -45,11 +52,17 @@ pub(super) fn connect_or_start_at(
 ) -> Result<Connection, UiError> {
     let stream = match jetty_platform::connect_trusted_at(path) {
         Ok(s) => s,
-        Err(ConnectError::Unreachable(first)) => {
-            tracing::info!(error = %first, "no server running; starting one");
-            start().map_err(UiError::StartServer)?;
-            retry_connect(path, wait, sleep)?
-        }
+        Err(ConnectError::Unreachable(first)) => match req.start {
+            ServerStart::IfNoneAnswers => {
+                tracing::info!(error = %first, "no server running; starting one");
+                start().map_err(UiError::StartServer)?;
+                retry_connect(path, wait, sleep)?
+            }
+            ServerStart::Never => {
+                tracing::info!(error = %first, "no server answers yet; waiting for one");
+                retry_connect(path, AWAIT_SERVER, sleep)?
+            }
+        },
         Err(ConnectError::UntrustedPeer) => return Err(UiError::UntrustedPeer),
     };
     over_socket(stream, req)
@@ -69,6 +82,7 @@ pub fn over_socket(stream: Stream, req: ConnectRequest) -> Result<Connection, Ui
         env,
         repaint,
         trace,
+        start: _,
     } = req;
     Ok(Connection::traced(
         SocketTransport::new(stream),

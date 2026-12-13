@@ -106,7 +106,7 @@ pub(crate) fn start_server(
 }
 
 /// The starter's exit code when another upgrade is in progress (`EX_TEMPFAIL`): the window asks again after it.
-pub(crate) const EXIT_BUSY: u8 = 75;
+pub(crate) const EXIT_BUSY: u8 = launch::TAKE_OVER_BUSY;
 /// How long the starter waits for the upgrade it asked for to end, once the keeper started the newer server. The
 /// servers bound every step themselves (the state part and `Released` 10 s each, the terminals from the keeper 2 s,
 /// the older server's exit 5 s and its locks 10 s): this only keeps the starter from waiting forever on a keeper

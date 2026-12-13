@@ -34,13 +34,9 @@ impl ClientApp {
         // The selection and every request about it, in one: the new server
         // answers none of the old one's requests, and the queued paste goes.
         self.selection = SelectionState::default();
-        // Every drag ends and every press is forgotten, in one (the new
-        // server has none of these presses to release). What a drag changed
-        // in the window (a panel's width, the scratch height) is saved as its
-        // release would save it; a separator's ratio was for the old
-        // server's tab, so it is not sent.
-        let ended = std::mem::take(&mut self.pointer).end_drags();
-        self.finish_drags(crate::pointer::Ended { sep: None, ..ended });
+        // The new server has none of these presses to release; a separator's
+        // ratio was for the old server's tab.
+        self.end_every_drag();
         self.drop_scratch_keyboard();
         // A settings dialog puts the window back; no consent answer.
         self.drop_dialog_on_reconnect();
@@ -60,6 +56,21 @@ impl ClientApp {
         // Every restart attaches by default: the window gets a workspace.
         self.empty = super::empty_window::EmptyWindow::new(&AttachTo::Default);
         self.forget_overview_on_reconnect();
+        self.upgrade.reconnected();
+    }
+
+    /// The connect after a reset attaches `attach` after all: a window attaching the Overview has no workspace
+    /// until one is chosen there.
+    pub(super) fn expect_attach(&mut self, attach: &AttachTo) {
+        self.empty = super::empty_window::EmptyWindow::new(attach);
+    }
+
+    /// Every drag ends and every press is forgotten, in one (no server will release these presses). What a drag
+    /// changed in the window (a panel's width, the scratch height) is saved as its release would save it; a
+    /// separator's ratio is not sent.
+    pub(super) fn end_every_drag(&mut self) {
+        let ended = std::mem::take(&mut self.pointer).end_drags();
+        self.finish_drags(crate::pointer::Ended { sep: None, ..ended });
     }
 
     /// Takes what arrived and applies it (from `logic`, so also while the
@@ -122,12 +133,8 @@ impl ClientApp {
                 }
             }
             ServerMsg::SelectedText { text } => {
-                match self.selection.copy_answered(text.into_string()) {
-                    Some((CopyTarget::Clipboard, text)) => self.ctx.copy_text(text),
-                    Some((CopyTarget::Primary, text)) => self
-                        .ctx
-                        .send_cmd(egui::OutputCommand::TextSelectionSettled(text)),
-                    None => {}
+                if let Some((target, text)) = self.selection.copy_answered(text.into_string()) {
+                    self.set_clipboard(target, text);
                 }
             }
             ServerMsg::Span {
@@ -175,19 +182,18 @@ impl ClientApp {
             msg @ (ServerMsg::Raise { .. }
             | ServerMsg::OverviewRequest(_)
             | ServerMsg::OpenOverview { .. }) => self.summoned(msg),
+            ServerMsg::Upgrading => self.upgrading(),
+            ServerMsg::Relaunch { exe, args } => self.relaunch_asked(&exe, args),
+            ServerMsg::UpgradeAborted { text } => self.upgrade_aborted(text.into_string()),
             // The connection's reader takes these itself and never passes them on (`conn`: the handshake's answer,
             // and the ends, which arrive as `Incoming::End`); nothing in this window sends `Sync`, so a `Synced`
-            // answers nothing it asked; a program's notification is the tray's to show; and this window does not
-            // show an upgrade yet: it serves on until its connection ends.
+            // answers nothing it asked; and a program's notification is the tray's to show.
             ServerMsg::Welcome { .. }
             | ServerMsg::Incompatible { .. }
             | ServerMsg::WindowClosed
             | ServerMsg::HandedOff
             | ServerMsg::Synced { .. }
-            | ServerMsg::TerminalNotification(_)
-            | ServerMsg::Upgrading
-            | ServerMsg::Relaunch { .. }
-            | ServerMsg::UpgradeAborted { .. } => {}
+            | ServerMsg::TerminalNotification(_) => {}
         }
     }
 

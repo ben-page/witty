@@ -72,8 +72,8 @@ use jetty_protocol::{AttachTo, ClientEnv, ClientMsg, LaunchSpec, ServerMsg};
 
 use crate::latency::FrameStamps;
 
-pub use connect::connect_or_start_server;
 pub use connect::over_socket;
+pub use connect::{AWAIT_SERVER, connect_or_start_server};
 pub(crate) use server_process::STOP_GRACE;
 use server_process::ServerProcess;
 pub use server_process::StopError;
@@ -197,6 +197,18 @@ impl Shared {
 /// on the UI thread.
 pub type Connect = Arc<dyn Fn(ConnectRequest) -> Result<Connection, UiError> + Send + Sync>;
 
+/// Whether a connect may start the server when nobody listens.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ServerStart {
+    /// Start it, then wait for it to answer: a launch, and the window's Restart.
+    #[default]
+    IfNoneAnswers,
+    /// Never start one; wait up to [`AWAIT_SERVER`] for one to answer: a window an upgrade relaunched, and the
+    /// window that ran the upgrade. The upgrade's new server binds the socket once the older one let go of it; a
+    /// server started meanwhile would take the lock it needs (ADR-0037).
+    Never,
+}
+
 /// What the window asks a [`Connect`] for: what `Connection::traced` takes
 /// besides the transport.
 pub struct ConnectRequest {
@@ -210,6 +222,8 @@ pub struct ConnectRequest {
     pub repaint: Box<dyn Fn() + Send>,
     /// The latency trace's arrival stamps.
     pub trace: Arc<FrameStamps>,
+    /// Whether the connect may start the server.
+    pub start: ServerStart,
 }
 
 /// A live connection. Dropping it ends the connection.
@@ -219,6 +233,8 @@ pub struct Connection {
     /// The server's process, pinned at connect; `None` when it could not be
     /// identified, or over another transport.
     server: Option<ServerProcess>,
+    /// The server's pid, as pinned at connect (a test sets it without a process).
+    server_pid: Option<u32>,
     shared: Arc<Shared>,
     out: Sender<ClientMsg>,
     incoming: Receiver<Incoming>,
@@ -327,6 +343,7 @@ impl Connection {
         Ok(Self {
             close,
             server: None,
+            server_pid: None,
             shared,
             out,
             incoming,
@@ -382,8 +399,22 @@ impl Connection {
     /// This connection with `server` as its server's process: what
     /// [`Self::stop_server`] stops.
     pub(crate) fn with_server(mut self, server: Option<ServerProcess>) -> Self {
+        self.server_pid = server.as_ref().map(|s| s.pid);
         self.server = server;
         self
+    }
+
+    /// The pid of the process that served the socket when it was connected (its peer credentials); `None` when it
+    /// could not be identified. A window relaunched by an upgrade, connected before the new server took the
+    /// socket over, names the older server here, which has exited.
+    pub(crate) fn server_pid(&self) -> Option<u32> {
+        self.server_pid
+    }
+
+    /// Gives a test connection a server pid, with no process behind it.
+    #[cfg(test)]
+    pub(crate) fn set_server_pid(&mut self, pid: u32) {
+        self.server_pid = Some(pid);
     }
 
     /// What arrived since the last call, without waiting: the server's
@@ -493,6 +524,7 @@ impl Connection {
         let conn = Self {
             close: Arc::new(peer.clone()),
             server: None,
+            server_pid: None,
             shared,
             out,
             incoming,

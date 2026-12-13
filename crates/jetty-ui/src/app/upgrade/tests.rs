@@ -1,0 +1,837 @@
+//! Both window sides of an upgrade through the real `ClientApp` (see `test_support`), over a fake
+//! [`UpgradePort`]: what the banner offers for an older server, the run and its outcomes, the older
+//! server's window under `Upgrading`, `Relaunch` and `UpgradeAborted`, and the text carried across a
+//! relaunch.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use crossbeam_channel::{Receiver, Sender, bounded};
+use egui::{Key, OutputCommand};
+use jetty_config::{SettingValue, entry};
+use jetty_platform::ActivationToken;
+use jetty_protocol::{
+    AttachTo, ClientMsg, PROTO_VERSION, ServerMsg, SplitDir, TabId, WireName, WirePath, WireText,
+    WireVec, WorkspaceId,
+};
+
+use super::super::test_support::{AREA, FrameIn, split, tabs, term, term_view};
+use super::super::{ClientApp, Confirmed, Dialog, Link};
+use super::new_window::{BUSY, UPGRADING, failed_text};
+use super::old_window::{ABORTED_CLOSE, ABORTED_TAIL, OVERLAY_TEXT, OVERLAY_TITLE};
+use super::*;
+use crate::banner::BannerAction;
+use crate::command::Command;
+use crate::conn::{ConnState, ConnectRequest, Connection};
+use crate::selection::CopyTarget;
+use crate::test_events::{press, text};
+
+const P: u32 = PROTO_VERSION;
+/// The older server's pid, as the window pinned it.
+const OLD_PID: u32 = 4242;
+
+/// A recording [`UpgradePort`]: answers `servers` and `held_terminals` from its fields, `take_over` with
+/// `outcome` (once `gate` lets it go, when set), and records each relaunch (which fails).
+#[derive(Clone, Default)]
+struct FakeUpgrade {
+    servers: Arc<Mutex<Vec<ServerSeen>>>,
+    outcome: Arc<Mutex<Option<TakeOver>>>,
+    gate: Arc<Mutex<Option<Receiver<()>>>>,
+    held: Arc<Mutex<Vec<String>>>,
+    relaunched: Arc<Mutex<Vec<Relaunch>>>,
+    ran: Arc<Mutex<usize>>,
+}
+
+impl FakeUpgrade {
+    fn with_servers(servers: &[ServerSeen]) -> Self {
+        let fake = Self::default();
+        *fake.servers.lock().unwrap() = servers.to_vec();
+        fake
+    }
+
+    fn will(self, outcome: TakeOver) -> Self {
+        *self.outcome.lock().unwrap() = Some(outcome);
+        self
+    }
+
+    /// `take_over` waits until the returned sender sends (or is dropped).
+    fn gated(&self) -> Sender<()> {
+        let (tx, rx) = bounded(1);
+        *self.gate.lock().unwrap() = Some(rx);
+        tx
+    }
+}
+
+impl UpgradePort for FakeUpgrade {
+    fn servers(&self) -> Vec<ServerSeen> {
+        self.servers.lock().unwrap().clone()
+    }
+
+    fn take_over(&self) -> TakeOver {
+        *self.ran.lock().unwrap() += 1;
+        let gate = self.gate.lock().unwrap().take();
+        if let Some(gate) = gate {
+            let _ = gate.recv();
+        }
+        self.outcome
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_else(|| TakeOver::Failed("no outcome".into()))
+    }
+
+    fn held_terminals(&self, pid: u32) -> Vec<String> {
+        assert_eq!(pid, OLD_PID, "asked about the older server");
+        self.held.lock().unwrap().clone()
+    }
+
+    fn relaunch(&self, relaunch: Relaunch) -> io::Error {
+        self.relaunched.lock().unwrap().push(relaunch);
+        io::Error::other("no exec in a test")
+    }
+}
+
+/// A window refused by an older server (protocol `P - 1`) whose pid is [`OLD_PID`], over `fake`.
+fn refused_by_older(fake: &FakeUpgrade) -> ClientApp {
+    let mut app = ClientApp::for_test_offline();
+    app.upgrader = Arc::new(fake.clone());
+    app.link = Link::Live(refusing_older());
+    app.drain();
+    app
+}
+
+/// A connection to the older server: pinned at [`OLD_PID`], refused as older.
+fn refusing_older() -> Connection {
+    let (mut conn, peer) = Connection::pair();
+    conn.set_server_pid(OLD_PID);
+    peer.end(ConnState::Incompatible {
+        server_version: "0.0.9".into(),
+        server_proto: P - 1,
+    });
+    conn
+}
+
+impl ClientApp {
+    /// Waits for the keeper's answer or the upgrade's end on its background thread, if one is still to come (at
+    /// most ten seconds, no sleep), then takes it up as a frame does.
+    fn await_upgrade(&mut self) {
+        let mut ready = crossbeam_channel::Select::new();
+        let waits = match (&self.upgrade.ask, &self.upgrade.run) {
+            (Ask::Asking(rx), _) => {
+                ready.recv(rx);
+                true
+            }
+            (_, Run::Running(rx)) => {
+                ready.recv(rx);
+                true
+            }
+            _ => false,
+        };
+        if waits {
+            ready
+                .ready_timeout(Duration::from_secs(10))
+                .expect("the background thread answers");
+        }
+        self.poll_upgrade();
+    }
+
+    /// The banner's buttons.
+    fn banner_action(&self) -> Option<BannerAction> {
+        self.current_banner().map(|(_, a)| a)
+    }
+}
+
+/// The keeper's answer arrives (the window asks in its next frame once it learns the server is older).
+fn offered(app: &mut ClientApp) -> Option<BannerAction> {
+    assert_eq!(
+        app.banner_action(),
+        Some(BannerAction::Later {
+            closes_window: true
+        }),
+        "only Later until the keeper answers"
+    );
+    app.poll_upgrade();
+    app.await_upgrade();
+    app.banner_action()
+}
+
+// Decision 5: what the banner offers.
+
+#[test]
+fn an_older_server_with_a_takeover_version_offers_upgrade() {
+    let fake = FakeUpgrade::with_servers(&[
+        ServerSeen {
+            pid: 7,
+            takeover_proto: 0,
+        },
+        ServerSeen {
+            pid: OLD_PID,
+            takeover_proto: 1,
+        },
+    ]);
+    let mut app = refused_by_older(&fake);
+    assert_eq!(
+        offered(&mut app),
+        Some(BannerAction::UpgradeOrLater {
+            closes_window: true
+        })
+    );
+    let (text, _) = app.current_banner().expect("a banner");
+    assert!(
+        text.contains("Upgrade it now (every terminal keeps running)"),
+        "{text}"
+    );
+    // Drawn: the button is there, Restart Now… is not.
+    let out = app.frame(FrameIn::idle());
+    super::super::test_support::button(&out, "Upgrade…");
+    assert!(
+        !super::super::test_support::shapes(&out)
+            .iter()
+            .any(|s| matches!(s, egui::Shape::Text(t) if t.galley.text() == "Restart Now…"))
+    );
+    // Upgrade… asks first.
+    app.banner_clicked(
+        BannerAction::UpgradeOrLater {
+            closes_window: true,
+        },
+        true,
+        false,
+    );
+    assert!(matches!(
+        app.dialog.as_ref(),
+        Some(Dialog::Confirm {
+            then: Confirmed::Upgrade,
+            ok: "Upgrade",
+            ..
+        })
+    ));
+    assert_eq!(
+        *fake.ran.lock().unwrap(),
+        0,
+        "nothing runs before the answer"
+    );
+}
+
+#[test]
+fn without_one_offers_restart_now() {
+    // The keeper parents the server, but it speaks no handoff version.
+    let fake = FakeUpgrade::with_servers(&[ServerSeen {
+        pid: OLD_PID,
+        takeover_proto: 0,
+    }]);
+    let mut app = refused_by_older(&fake);
+    assert_eq!(
+        offered(&mut app),
+        Some(BannerAction::RestartNowOrLater {
+            closes_window: true
+        })
+    );
+    // No keeper (or one that does not parent this server): the same.
+    let fake = FakeUpgrade::with_servers(&[ServerSeen {
+        pid: 7,
+        takeover_proto: 1,
+    }]);
+    let mut app = refused_by_older(&fake);
+    assert_eq!(
+        offered(&mut app),
+        Some(BannerAction::RestartNowOrLater {
+            closes_window: true
+        })
+    );
+    // A server that could not be identified is never matched: no keeper is asked.
+    let mut app = ClientApp::for_test_offline();
+    let (conn, peer) = Connection::pair();
+    peer.end(ConnState::Incompatible {
+        server_version: "0.0.9".into(),
+        server_proto: P - 1,
+    });
+    app.link = Link::Live(conn);
+    app.drain();
+    app.poll_upgrade();
+    assert_eq!(
+        app.banner_action(),
+        Some(BannerAction::RestartNowOrLater {
+            closes_window: true
+        })
+    );
+}
+
+// Review Focus 4 and 2: the older server's window while the upgrade runs.
+
+/// An app showing tab 1 (terminal 1, titled "build") of workspace 5, the keyboard on it.
+fn showing() -> ClientApp {
+    let mut app = ClientApp::for_test();
+    let mut ws = tabs(&[(1, 1), (2, 2)], 0);
+    ws.id = WorkspaceId::from(5);
+    ws.name = WireName::cut("jetty");
+    ws.tabs[0].title = WireName::cut("build");
+    ws.tabs[1].title = WireName::cut("notes");
+    app.show(ws);
+    app.add_term(term(1), term_view(80, 24, 100, 0));
+    app.add_term(term(2), term_view(80, 24, 100, 0));
+    app.mirror.focus(term(1));
+    app.settle();
+    app.take_sent();
+    app
+}
+
+/// A dialog's name, and what opens it (whether it opened).
+type Opener<'a> = (&'a str, &'a dyn Fn(&mut ClientApp) -> bool);
+
+#[test]
+fn upgrading_shows_the_overlay_and_drops_every_dialog_unanswered() {
+    let held = |app: &mut ClientApp| {
+        app.open_dialog(Dialog::Held {
+            term: term(1),
+            command: "make deploy".into(),
+            label: "Run \"make deploy\" again in build?".into(),
+        })
+    };
+    let end_workspace = |app: &mut ClientApp| {
+        app.run(Command::EndWorkspace(WorkspaceId::from(5)));
+        app.dialog.is_open()
+    };
+    let consent = |app: &mut ClientApp| {
+        let mut view = jetty_protocol::ConsentView::default();
+        view.adapter = WireText::cut("claude_code");
+        view.agent_name = WireName::cut("Claude Code");
+        app.deliver(ServerMsg::ConsentRequest(view));
+        // A second request waits behind the dialog.
+        let mut other = jetty_protocol::ConsentView::default();
+        other.adapter = WireText::cut("codex");
+        app.deliver(ServerMsg::ConsentRequest(other));
+        matches!(app.dialog.as_ref(), Some(Dialog::Consent(_)))
+    };
+    let settings = |app: &mut ClientApp| {
+        app.run(Command::OpenSettings);
+        let Some(Dialog::Settings(d)) = app.dialog.as_mut() else {
+            return false;
+        };
+        d.draft.set(
+            entry("colors.scheme").expect("entry"),
+            SettingValue::Str("gruvbox-dark".into()),
+        );
+        app.preview_settings();
+        assert_eq!(app.settings.get().colors.name(), "gruvbox-dark");
+        true
+    };
+    let openers: [Opener<'_>; 4] = [
+        ("held", &held),
+        ("end workspace", &end_workspace),
+        ("consent", &consent),
+        ("settings", &settings),
+    ];
+    for (what, open) in openers {
+        let mut app = showing();
+        let before = app.settings.get().colors.name().to_owned();
+        assert!(open(&mut app), "{what}: the dialog opens");
+        app.take_sent();
+        app.deliver(ServerMsg::Upgrading);
+        assert!(!app.dialog.is_open(), "{what}: the dialog went");
+        assert_eq!(app.take_sent(), Vec::new(), "{what}: unanswered");
+        assert_eq!(app.take_saved(), Vec::new(), "{what}: nothing saved");
+        assert_eq!(
+            app.settings.get().colors.name(),
+            before,
+            "{what}: a previewed setting is put back"
+        );
+        // The overlay is drawn over the window, the banner is not, and nothing waits to open.
+        let out = app.frame(FrameIn::idle());
+        super::super::test_support::text(&out, OVERLAY_TITLE);
+        super::super::test_support::text(&out, OVERLAY_TEXT);
+        assert_eq!(app.current_banner(), None, "{what}");
+        assert!(!app.dialog.is_open(), "{what}: no queued request opens");
+        assert_eq!(app.take_sent(), Vec::new(), "{what}");
+    }
+}
+
+#[test]
+fn input_after_upgrading_is_not_sent() {
+    let mut app = showing();
+    // Mid-drag on a selection when the upgrade starts.
+    let at = egui::pos2(40.0, 40.0);
+    app.press_at(at);
+    app.move_to(egui::pos2(120.0, 60.0));
+    app.take_sent();
+    app.deliver(ServerMsg::Upgrading);
+    assert!(app.pointer.selection_drag().is_none(), "the drag ended");
+    // Typing, a paste, Enter, a shortcut (New Tab), a click and a command: none of it goes out.
+    app.frame(vec![text("rm -rf build"), press(Key::Enter)]);
+    app.frame(vec![egui::Event::Paste("make deploy\n".into())]);
+    app.frame(vec![crate::test_events::press_with(
+        Key::T,
+        egui::Modifiers::CTRL | egui::Modifiers::SHIFT,
+    )]);
+    app.release_at(egui::pos2(120.0, 60.0));
+    app.press_at(at);
+    app.release_at(at);
+    app.run(Command::NewTab);
+    app.run(Command::CloseTab(TabId::from(2)));
+    app.run(Command::OpenSettings);
+    assert_eq!(app.take_sent(), Vec::new());
+    assert!(!app.dialog.is_open(), "no dialog opens under the overlay");
+    // Closing the window still detaches it: the old server lets `Detach` through.
+    app.send(ClientMsg::Detach);
+    assert_eq!(app.take_sent(), [ClientMsg::Detach]);
+
+    // The upgrade aborted: the window serves again.
+    let mut app = showing();
+    app.deliver(ServerMsg::Upgrading);
+    app.deliver(ServerMsg::UpgradeAborted {
+        text: WireText::cut("The upgrade did not finish."),
+    });
+    app.frame(vec![text("ls")]);
+    assert!(
+        app.take_sent()
+            .iter()
+            .any(|m| matches!(m, ClientMsg::Text { term: t, .. } if *t == term(1))),
+        "typing reaches the shell again"
+    );
+}
+
+// The relaunch.
+
+#[test]
+fn a_relaunch_hands_the_new_client_its_target_token_and_clipboard() {
+    let fake = FakeUpgrade::default();
+    let mut app = showing();
+    app.upgrader = Arc::new(fake.clone());
+    // What the window copied and selected last, as the server answered it.
+    app.selection.copy_requested(CopyTarget::Clipboard);
+    app.deliver(ServerMsg::SelectedText {
+        text: WireText::cut("first copy"),
+    });
+    app.selection.copy_requested(CopyTarget::Clipboard);
+    app.deliver(ServerMsg::SelectedText {
+        text: WireText::cut("copied"),
+    });
+    app.selection.copy_requested(CopyTarget::Primary);
+    app.deliver(ServerMsg::SelectedText {
+        text: WireText::cut("selected"),
+    });
+    app.deliver(ServerMsg::Upgrading);
+    app.deliver(ServerMsg::Relaunch {
+        exe: WirePath::new("/opt/jetty-new/jetty").expect("a path"),
+        args: WireVec::cut(vec![
+            WireText::cut("--attach-workspace"),
+            WireText::cut("5"),
+        ]),
+    });
+    // The server hangs up after `Relaunch`: the window says nothing of a stopped server meanwhile.
+    app.peer().end(ConnState::ServerGone);
+    app.drain();
+    assert_eq!(app.current_banner(), None);
+    assert!(app.upgrade.holds_input());
+    let token = ActivationToken::new("tok-relaunch").expect("a token");
+    app.relaunch_for_test(Some(token.clone()));
+    assert_eq!(
+        *fake.relaunched.lock().unwrap(),
+        [Relaunch {
+            exe: "/opt/jetty-new/jetty".into(),
+            args: vec!["--attach-workspace".into(), "5".into()],
+            activation_token: Some(token),
+            carried: CarriedText {
+                clipboard: Some("copied".into()),
+                primary: Some("selected".into()),
+            },
+        }]
+    );
+    // The `exec` failed: the window says why, and takes input again.
+    let (text, _) = app.current_banner().expect("a banner");
+    assert!(
+        text.starts_with("Could not reopen this window as the new version: no exec in a test."),
+        "{text}"
+    );
+    assert!(!app.upgrade.holds_input());
+}
+
+// An aborted upgrade (decision 6, the old windows).
+
+#[test]
+fn upgrade_aborted_shows_the_warning_and_closes_confirm_with_the_list() {
+    let mut app = showing();
+    app.deliver(ServerMsg::Upgrading);
+    let why = "The upgrade to the new build did not finish (an abort injected at state). This window \
+               and its terminals stay with the build they run on.";
+    app.deliver(ServerMsg::UpgradeAborted {
+        text: WireText::cut(why),
+    });
+    let (warning, action) = app.current_banner().expect("the warning");
+    assert_eq!(warning, format!("{why} {ABORTED_TAIL}"));
+    assert_eq!(action, BannerAction::None);
+    let out = app.frame(FrameIn::idle());
+    super::super::test_support::text(&out, &warning);
+    app.take_sent();
+
+    // Close Window asks, listing the tabs, and ends the workspace on OK; nothing goes before.
+    app.run(Command::CloseWindow);
+    let Some(Dialog::Confirm { text, ok, then }) = app.dialog.as_ref() else {
+        panic!("a confirmation");
+    };
+    assert!(text.starts_with(ABORTED_CLOSE), "{text}");
+    assert!(
+        text.contains("  build\n") && text.contains("  notes\n"),
+        "{text}"
+    );
+    assert_eq!(*ok, "End Workspace");
+    assert!(matches!(then, Confirmed::Send(m)
+        if m == &[ClientMsg::EndWorkspace { workspace: WorkspaceId::from(5) }]));
+    assert_eq!(app.take_sent(), Vec::new(), "no Detach");
+    app.close_dialog();
+
+    // Closing an idle tab asks too, naming it.
+    app.run(Command::CloseTab(TabId::from(2)));
+    let Some(Dialog::Confirm { text, then, .. }) = app.dialog.as_ref() else {
+        panic!("a confirmation");
+    };
+    assert_eq!(text, &format!("{ABORTED_CLOSE} This ends:\n  notes\n"));
+    assert!(matches!(then, Confirmed::Send(m)
+        if m == &[ClientMsg::CloseTab { tab: TabId::from(2) }]));
+    app.close_dialog();
+    // So does closing a pane.
+    app.run(Command::CloseTerminal(term(1)));
+    let Some(Dialog::Confirm { text, then, .. }) = app.dialog.as_ref() else {
+        panic!("a confirmation");
+    };
+    assert_eq!(text, &format!("{ABORTED_CLOSE} This ends:\n  build\n"));
+    assert!(matches!(then, Confirmed::Send(m)
+        if m == &[ClientMsg::CloseTerminal { term: term(1) }]));
+    assert_eq!(app.take_sent(), Vec::new());
+}
+
+#[test]
+fn new_window_and_detach_are_off_after_an_abort() {
+    let mut app = showing();
+    app.deliver(ServerMsg::UpgradeAborted {
+        text: WireText::cut("The upgrade did not finish."),
+    });
+    app.run(Command::NewWindow);
+    app.run(Command::MoveTabToNewWindow(TabId::from(2)));
+    // A window the server asks for does not open either.
+    app.deliver(ServerMsg::OpenWindow {
+        workspace: WorkspaceId::from(9),
+    });
+    assert!(
+        app.windows
+            .next_launch_for_test(Some("tok".into()))
+            .is_none(),
+        "no window opens"
+    );
+    assert_eq!(
+        app.notice.as_ref().map(|(t, _)| t.as_str()),
+        Some(NO_NEW_WINDOW)
+    );
+    // Close Window does not detach: it asks to end the workspace instead.
+    app.run(Command::CloseWindow);
+    assert!(app.dialog.is_open());
+    assert_eq!(
+        app.take_sent(),
+        Vec::new(),
+        "no MoveTabToNewWindow, no Detach"
+    );
+    app.close_dialog();
+    // Nor does the window's close button: its close is cancelled, and it asks the same.
+    let out = app.frame(FrameIn::idle().closing());
+    let commands = &out.viewport_output[&egui::ViewportId::ROOT].commands;
+    assert!(
+        commands.contains(&egui::ViewportCommand::CancelClose),
+        "{commands:?}"
+    );
+    assert!(matches!(
+        app.dialog.as_ref(),
+        Some(Dialog::Confirm { text, .. }) if text.starts_with(ABORTED_CLOSE)
+    ));
+    assert!(!app.take_sent().contains(&ClientMsg::Detach));
+}
+
+// The new build's window: the run and its outcomes.
+
+/// `app.connect` answers each connect with what `next` makes, recording each request's attach and start.
+fn connects_to(
+    app: &mut ClientApp,
+    next: impl Fn() -> Connection + Send + Sync + 'static,
+) -> Arc<Mutex<Vec<(AttachTo, crate::conn::ServerStart)>>> {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let record = Arc::clone(&asked);
+    app.connect = Arc::new(move |req: ConnectRequest| {
+        record.lock().unwrap().push((req.attach, req.start));
+        Ok(next())
+    });
+    asked
+}
+
+/// A window refused by the older server that has run Upgrade… (confirmed), with `fake`'s outcome held until
+/// the returned gate opens.
+fn upgrading_from(fake: &FakeUpgrade) -> (ClientApp, Sender<()>) {
+    let mut app = refused_by_older(fake);
+    offered(&mut app);
+    let gate = fake.gated();
+    app.start_upgrade();
+    (app, gate)
+}
+
+#[test]
+fn a_failed_upgrade_offers_end_old_terminals_and_keep_old_build() {
+    let line = "The new build's server did not take over: an abort injected at state.";
+    let fake = FakeUpgrade::with_servers(&[ServerSeen {
+        pid: OLD_PID,
+        takeover_proto: 1,
+    }])
+    .will(TakeOver::Failed(line.into()));
+    *fake.held.lock().unwrap() = vec!["vim notes.md".into(), "cargo build".into()];
+    let (mut app, gate) = upgrading_from(&fake);
+    // The older server still serves after the failure: the window reaches it again.
+    let asked = connects_to(&mut app, refusing_older);
+    assert_eq!(
+        app.current_banner(),
+        Some((UPGRADING.to_owned(), BannerAction::None)),
+        "the banner says the upgrade runs"
+    );
+    gate.send(()).unwrap();
+    app.await_upgrade();
+    app.await_connect();
+    app.drain();
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [(AttachTo::Default, crate::conn::ServerStart::Never)],
+        "it connects as a launch does, never starting a server"
+    );
+    app.poll_upgrade();
+    assert_eq!(
+        app.current_banner(),
+        Some((failed_text(line), BannerAction::EndOldOrKeep))
+    );
+    assert_eq!(
+        failed_text(line),
+        "The new build couldn't take over: an abort injected at state. The old build keeps running \
+         its terminals."
+    );
+    assert_eq!(
+        failed_text("the keeper closed the connection"),
+        "The new build couldn't take over: the keeper closed the connection. The old build keeps \
+         running its terminals."
+    );
+    let out = app.frame(FrameIn::idle());
+    super::super::test_support::button(&out, "End Old Terminals…");
+    super::super::test_support::button(&out, "Keep Old Build");
+
+    // End Old Terminals… asks with the list, then stops the older server and starts this version's.
+    app.banner_clicked(BannerAction::EndOldOrKeep, true, false);
+    let Some(Dialog::Confirm { text, ok, then }) = app.dialog.as_ref() else {
+        panic!("a confirmation");
+    };
+    assert_eq!(
+        text,
+        "End every terminal of the old build and start this version's server? This ends:\n  vim \
+         notes.md\n  cargo build\n"
+    );
+    assert_eq!(*ok, "End Old Terminals");
+    assert!(matches!(then, Confirmed::RestartServer));
+    app.close_dialog();
+
+    // Keep Old Build closes this window, detaching nothing (the server never attached it).
+    let out = app.pass_in(AREA, 1.0, Vec::new(), |app, _| {
+        app.banner_clicked(BannerAction::EndOldOrKeep, false, true);
+    });
+    let commands = &out.viewport_output[&egui::ViewportId::ROOT].commands;
+    assert!(
+        commands.contains(&egui::ViewportCommand::Close),
+        "{commands:?}"
+    );
+    assert_eq!(app.take_sent(), Vec::new());
+}
+
+#[test]
+fn a_failed_upgrade_that_left_this_builds_server_serving_shows_nothing() {
+    // Nothing could hand over, so the new server runs plain: the window is welcomed (R7-1).
+    let fake = FakeUpgrade::with_servers(&[ServerSeen {
+        pid: OLD_PID,
+        takeover_proto: 1,
+    }])
+    .will(TakeOver::Failed(
+        "no running server can hand its terminals over".into(),
+    ));
+    let (mut app, gate) = upgrading_from(&fake);
+    connects_to(&mut app, || {
+        let (conn, peer) = Connection::pair();
+        peer.ready(P);
+        conn
+    });
+    drop(gate);
+    app.await_upgrade();
+    app.await_connect();
+    app.poll_upgrade();
+    assert_eq!(app.current_banner(), None);
+}
+
+#[test]
+fn a_finished_upgrade_connects_on_the_overview_without_starting_a_server() {
+    let fake = FakeUpgrade::with_servers(&[ServerSeen {
+        pid: OLD_PID,
+        takeover_proto: 1,
+    }])
+    .will(TakeOver::Done(
+        "The new build took over 3 terminal(s).".into(),
+    ));
+    let (mut app, gate) = upgrading_from(&fake);
+    let asked = connects_to(&mut app, || {
+        let (conn, peer) = Connection::pair();
+        peer.ready(P);
+        conn
+    });
+    drop(gate);
+    app.await_upgrade();
+    app.await_connect();
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [(AttachTo::Overview, crate::conn::ServerStart::Never)],
+        "the Overview takes no workspace a relaunched window comes back to"
+    );
+    assert!(app.overview.is_some(), "the Overview is open");
+    assert_eq!(app.current_banner(), None);
+}
+
+#[test]
+fn another_upgrade_in_progress_offers_try_again() {
+    let fake = FakeUpgrade::with_servers(&[ServerSeen {
+        pid: OLD_PID,
+        takeover_proto: 1,
+    }])
+    .will(TakeOver::Busy("an upgrade is already in progress".into()));
+    let (mut app, gate) = upgrading_from(&fake);
+    let asked = connects_to(&mut app, refusing_older);
+    drop(gate);
+    app.await_upgrade();
+    assert_eq!(
+        app.current_banner(),
+        Some((
+            BUSY.to_owned(),
+            BannerAction::TryAgainOrLater {
+                closes_window: true
+            }
+        ))
+    );
+    assert!(asked.lock().unwrap().is_empty(), "it waits for the user");
+    // Try Again connects (starting nothing); the server that answers says what to offer.
+    app.banner_clicked(
+        BannerAction::TryAgainOrLater {
+            closes_window: true,
+        },
+        true,
+        false,
+    );
+    app.await_connect();
+    app.drain();
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [(AttachTo::Default, crate::conn::ServerStart::Never)]
+    );
+    assert_eq!(
+        offered(&mut app),
+        Some(BannerAction::UpgradeOrLater {
+            closes_window: true
+        })
+    );
+}
+
+// The text carried across a relaunch.
+
+#[test]
+fn the_clipboard_fd_is_read_and_set_at_start() {
+    // What the relaunched window's command line handed over (`--clipboard-fd`, read by `apps/client`).
+    let handed = CarriedText::from_bytes(
+        &CarriedText {
+            clipboard: Some("copied".into()),
+            primary: Some("selected".into()),
+        }
+        .to_bytes(),
+    )
+    .expect("the bytes read back");
+    let mut app = ClientApp::for_test();
+    app.upgrade = UpgradeUi::new(Some(handed));
+    let out = app.frame(FrameIn::idle());
+    let commands = &out.platform_output.commands;
+    assert!(
+        commands.contains(&OutputCommand::CopyText("copied".into())),
+        "{commands:?}"
+    );
+    assert!(
+        commands.contains(&OutputCommand::TextSelectionSettled("selected".into())),
+        "{commands:?}"
+    );
+    // Once: the next frame sets nothing.
+    let out = app.frame(FrameIn::idle());
+    assert_eq!(out.platform_output.commands, []);
+    // Set by this window now: a later relaunch carries it on.
+    assert_eq!(app.upgrade.copied.clipboard.as_deref(), Some("copied"));
+    assert_eq!(app.upgrade.copied.primary.as_deref(), Some("selected"));
+}
+
+#[test]
+fn carried_text_reads_back_and_refuses_what_it_cannot_read() {
+    let one = CarriedText {
+        clipboard: Some("été 日本 ✓\n".into()),
+        primary: None,
+    };
+    assert_eq!(CarriedText::from_bytes(&one.to_bytes()), Some(one));
+    assert_eq!(
+        CarriedText::default().to_bytes(),
+        [1, 0, 0, 0, 0, 0, 0, 0, 0],
+        "pinned: version 1, two empty texts"
+    );
+    assert_eq!(
+        both_bytes(),
+        [1, 1, 0, 0, 0, b'a', 1, 0, 0, 0, b'b'],
+        "pinned: each text's little-endian length, then its bytes"
+    );
+    // A text over the cap is not carried; the other still is.
+    let big = CarriedText {
+        clipboard: Some("x".repeat(CarriedText::MAX_TEXT + 1)),
+        primary: Some("small".into()),
+    };
+    assert_eq!(
+        CarriedText::from_bytes(&big.to_bytes()),
+        Some(CarriedText {
+            clipboard: None,
+            primary: Some("small".into()),
+        })
+    );
+    let at_cap = CarriedText {
+        clipboard: Some("y".repeat(CarriedText::MAX_TEXT)),
+        primary: Some("z".repeat(CarriedText::MAX_TEXT)),
+    };
+    assert_eq!(at_cap.to_bytes().len(), CarriedText::MAX_BYTES);
+    assert_eq!(CarriedText::from_bytes(&at_cap.to_bytes()), Some(at_cap));
+    // Another version, a cut file, a length past the end: nothing.
+    let mut other = both_bytes();
+    other[0] = 2;
+    assert_eq!(CarriedText::from_bytes(&other), None);
+    let cut = both_bytes();
+    assert_eq!(CarriedText::from_bytes(&cut[..cut.len() - 1]), None);
+    assert_eq!(CarriedText::from_bytes(&[]), None);
+    assert_eq!(CarriedText::from_bytes(&[1, 9, 0, 0, 0, b'a']), None);
+}
+
+fn both_bytes() -> Vec<u8> {
+    CarriedText {
+        clipboard: Some("a".into()),
+        primary: Some("b".into()),
+    }
+    .to_bytes()
+}
+
+#[test]
+fn closing_a_pane_of_a_split_tab_names_its_tab() {
+    let mut app = ClientApp::for_test();
+    let mut ws = split(SplitDir::Right, term(1), term(2));
+    ws.tabs[0].title = WireName::cut("editor");
+    app.show(ws);
+    app.deliver(ServerMsg::UpgradeAborted {
+        text: WireText::cut("x"),
+    });
+    app.run(Command::CloseTerminal(term(2)));
+    let Some(Dialog::Confirm { text, .. }) = app.dialog.as_ref() else {
+        panic!("a confirmation");
+    };
+    assert_eq!(text, &format!("{ABORTED_CLOSE} This ends:\n  editor\n"));
+}

@@ -420,6 +420,7 @@ pub(super) struct FrameIn {
     screen: Rect,
     focused: bool,
     shown: bool,
+    closing: bool,
 }
 
 impl FrameIn {
@@ -432,6 +433,7 @@ impl FrameIn {
             screen: AREA,
             focused: true,
             shown: true,
+            closing: false,
         }
     }
 
@@ -462,6 +464,12 @@ impl FrameIn {
     /// With the window focused (`true`) or not.
     pub(super) fn focused(mut self, focused: bool) -> Self {
         self.focused = focused;
+        self
+    }
+
+    /// The user asked to close the window (its close button): the viewport's `close_requested`.
+    pub(super) fn closing(mut self) -> Self {
+        self.closing = true;
         self
     }
 
@@ -603,6 +611,8 @@ impl ClientApp {
             empty: empty_window::EmptyWindow::new(&AttachTo::Default),
             raise: raise::RaiseUi::default(),
             title: crate::window_title::WindowTitle::default(),
+            upgrade: super::upgrade::UpgradeUi::new(None),
+            upgrader: Arc::new(super::upgrade::NoUpgrade),
             ctx,
         }
     }
@@ -786,10 +796,17 @@ impl ClientApp {
             At::After(dt) => self.ctx.input(|i| i.time) + dt,
             At::Time(t) => t,
         };
-        let raw = RawInput {
+        let mut raw = RawInput {
             focused: input.focused,
             ..input_at(input.screen, time, input.events)
         };
+        if input.closing {
+            raw.viewports
+                .entry(egui::ViewportId::ROOT)
+                .or_default()
+                .events
+                .push(egui::ViewportEvent::Close);
+        }
         let ctx = self.ctx.clone();
         let mut frame = test_eframe();
         let now = frame_instant(time);

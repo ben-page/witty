@@ -17,7 +17,7 @@ use jetty_config::WindowMode;
 use jetty_platform::ConnectError;
 use jetty_protocol::{AttachTo, ClientEnv, HandoffRequest, LaunchSpec, WireToken};
 
-use crate::conn::{ConnState, ConnectRequest, Connection, UiError, over_socket};
+use crate::conn::{ConnState, ConnectRequest, Connection, ServerStart, UiError, over_socket};
 use crate::latency::FrameStamps;
 
 /// How long a launch waits for the server's first answer before it goes on
@@ -117,6 +117,7 @@ fn hand_off_at(
                 let _ = wake.try_send(());
             }),
             trace: Arc::clone(&trace),
+            start: ServerStart::IfNoneAnswers,
         },
     )?;
     let deadline = Instant::now() + wait;

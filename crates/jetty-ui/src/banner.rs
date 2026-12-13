@@ -1,6 +1,8 @@
 //! The banner's rules: what it says and which buttons it offers for each
 //! state of the link, as a pure decision ([`banner`]) the view draws. An
-//! older server offers "Restart Now…" and "Later" (the window's glue is in `app/banner.rs`).
+//! older server offers "Upgrade…" when the keeper says it can hand its
+//! terminals over, else "Restart Now…", and "Later" (the window's glue is in
+//! `app/banner.rs`, where an upgrade's own banners come first).
 
 use jetty_protocol::PROTO_VERSION;
 use std::cmp::Ordering;
@@ -14,6 +16,17 @@ pub(crate) enum LinkStatus<'a> {
     Conn(ConnState),
 }
 
+/// What the window can do about an older server, as the keeper said (ADR-0037).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum UpgradeOffer {
+    /// The keeper has not answered yet: only "Later".
+    Asking,
+    /// The server can hand its terminals over: "Upgrade…".
+    Upgrade,
+    /// It cannot (no keeper, or a server from before the handoff): "Restart Now…".
+    RestartNow,
+}
+
 /// The banner's buttons.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BannerAction {
@@ -25,15 +38,38 @@ pub(crate) enum BannerAction {
     /// confirmed) and "Later". Later closes the window when the server
     /// refused it (`closes_window`), and otherwise hides the banner.
     RestartNowOrLater { closes_window: bool },
+    /// "Upgrade…" (hand the older server's terminals to this version's, once
+    /// confirmed) and "Later", which does as above.
+    UpgradeOrLater { closes_window: bool },
+    /// "Later" alone, while the keeper is asked what to offer.
+    Later { closes_window: bool },
+    /// "Try Again" (connect again after another upgrade) and "Later".
+    TryAgainOrLater { closes_window: bool },
+    /// "End Old Terminals…" (stop the older server and start this version's,
+    /// once confirmed with the list) and "Keep Old Build" (close this window).
+    EndOldOrKeep,
+}
+
+/// Whether `link` (welcomed at `negotiated`) reached an older server: one
+/// that refused this window as older, or welcomed it at an older protocol.
+pub(crate) fn older_server(link: &LinkStatus, negotiated: Option<u32>) -> bool {
+    match link {
+        LinkStatus::Conn(ConnState::Incompatible { server_proto, .. }) => {
+            *server_proto < PROTO_VERSION
+        }
+        LinkStatus::Conn(ConnState::Ready) => negotiated.is_some_and(|n| n < PROTO_VERSION),
+        LinkStatus::Connecting | LinkStatus::Failed(_) | LinkStatus::Conn(_) => false,
+    }
 }
 
 /// What the banner shows for `link`, given the negotiated protocol version
-/// (`None` before `Welcome`) and whether the user chose Later on a connected
-/// window.
+/// (`None` before `Welcome`), whether the user chose Later on a connected
+/// window, and what the keeper said about an older server (`offer`).
 pub(crate) fn banner(
     link: &LinkStatus,
     negotiated: Option<u32>,
     later: bool,
+    offer: UpgradeOffer,
 ) -> Option<(String, BannerAction)> {
     match link {
         LinkStatus::Connecting | LinkStatus::Conn(ConnState::Connecting) => {
@@ -46,43 +82,77 @@ pub(crate) fn banner(
         LinkStatus::Conn(ConnState::Incompatible {
             server_version,
             server_proto,
-        }) => Some(incompatible_banner(server_version, *server_proto)),
+        }) => Some(incompatible_banner(server_version, *server_proto, offer)),
         // Unreachable while one protocol version is supported: the window
         // works, and the server is older than this build.
         LinkStatus::Conn(ConnState::Ready) => match negotiated {
-            Some(n) if n < PROTO_VERSION && !later => Some((
-                format!(
-                    "The Jetty server is from an older version (protocol {n}). Restart it to \
-                     finish the update; every terminal ends."
-                ),
-                BannerAction::RestartNowOrLater {
-                    closes_window: false,
-                },
-            )),
+            Some(n) if n < PROTO_VERSION && !later => Some(older_connected_banner(n, offer)),
             _ => None,
         },
         LinkStatus::Conn(ConnState::Closed | ConnState::HandedOff) => None,
     }
 }
 
+/// The banner for a window welcomed at the older protocol `n`: the server
+/// can be upgraded or restarted from here, as `offer` says, or left for later.
+fn older_connected_banner(n: u32, offer: UpgradeOffer) -> (String, BannerAction) {
+    let closes_window = false;
+    match offer {
+        UpgradeOffer::Asking => (
+            format!("The Jetty server is from an older version (protocol {n})."),
+            BannerAction::Later { closes_window },
+        ),
+        UpgradeOffer::Upgrade => (
+            format!(
+                "The Jetty server is from an older version (protocol {n}). Upgrade it to \
+                 finish the update; every terminal keeps running."
+            ),
+            BannerAction::UpgradeOrLater { closes_window },
+        ),
+        UpgradeOffer::RestartNow => (
+            format!(
+                "The Jetty server is from an older version (protocol {n}). Restart it to \
+                 finish the update; every terminal ends."
+            ),
+            BannerAction::RestartNowOrLater { closes_window },
+        ),
+    }
+}
+
 /// The banner for a server speaking protocol `server_proto`: an older one
-/// can be restarted from here or left for later; for a newer one this window
-/// must go.
-fn incompatible_banner(server_version: &str, server_proto: u32) -> (String, BannerAction) {
+/// can be upgraded or restarted from here (as `offer` says) or left for
+/// later; for a newer one this window must go.
+fn incompatible_banner(
+    server_version: &str,
+    server_proto: u32,
+    offer: UpgradeOffer,
+) -> (String, BannerAction) {
     let ours = env!("CARGO_PKG_VERSION");
     match server_proto.cmp(&PROTO_VERSION) {
         Ordering::Less => {
             let (server, window) = builds(server_version, server_proto);
-            (
-                format!(
-                    "Jetty was updated: the running server ({server}) is older than this window \
-                     ({window}). Restart it now (every terminal ends) or later (this window \
-                     closes; your other windows keep working)."
+            let closes_window = true;
+            let older = format!(
+                "Jetty was updated: the running server ({server}) is older than this window \
+                 ({window})."
+            );
+            match offer {
+                UpgradeOffer::Asking => (older, BannerAction::Later { closes_window }),
+                UpgradeOffer::Upgrade => (
+                    format!(
+                        "{older} Upgrade it now (every terminal keeps running) or later (this \
+                         window closes; your other windows keep working)."
+                    ),
+                    BannerAction::UpgradeOrLater { closes_window },
                 ),
-                BannerAction::RestartNowOrLater {
-                    closes_window: true,
-                },
-            )
+                UpgradeOffer::RestartNow => (
+                    format!(
+                        "{older} Restart it now (every terminal ends) or later (this window \
+                         closes; your other windows keep working)."
+                    ),
+                    BannerAction::RestartNowOrLater { closes_window },
+                ),
+            }
         }
         Ordering::Greater => {
             let (server, window) = builds(server_version, server_proto);
@@ -130,6 +200,8 @@ mod tests {
     use super::*;
 
     const P: u32 = PROTO_VERSION;
+    /// The keeper offers no upgrade: the banner as before the keeper.
+    const R: UpgradeOffer = UpgradeOffer::RestartNow;
 
     fn incompatible(server_proto: u32) -> LinkStatus<'static> {
         LinkStatus::Conn(ConnState::Incompatible {
@@ -140,7 +212,7 @@ mod tests {
 
     #[test]
     fn older_server_offers_restart_now_and_later() {
-        let (text, action) = banner(&incompatible(P - 1), None, false).expect("banner");
+        let (text, action) = banner(&incompatible(P - 1), None, false, R).expect("banner");
         assert_eq!(
             action,
             BannerAction::RestartNowOrLater {
@@ -160,7 +232,7 @@ mod tests {
 
     #[test]
     fn newer_server_offers_no_button() {
-        let (text, action) = banner(&incompatible(P + 1), None, false).expect("banner");
+        let (text, action) = banner(&incompatible(P + 1), None, false, R).expect("banner");
         assert_eq!(action, BannerAction::None);
         assert_eq!(
             text,
@@ -181,7 +253,7 @@ mod tests {
                 server_proto,
             })
         };
-        let (older, _) = banner(&same(P - 1), None, false).expect("banner");
+        let (older, _) = banner(&same(P - 1), None, false, R).expect("banner");
         assert_eq!(
             older,
             format!(
@@ -191,7 +263,7 @@ mod tests {
                 P - 1
             )
         );
-        let (newer, _) = banner(&same(P + 1), None, false).expect("banner");
+        let (newer, _) = banner(&same(P + 1), None, false, R).expect("banner");
         assert_eq!(
             newer,
             format!(
@@ -206,7 +278,7 @@ mod tests {
     #[test]
     fn connected_on_an_older_protocol_offers_later_that_hides() {
         let ready = || LinkStatus::Conn(ConnState::Ready);
-        let (text, action) = banner(&ready(), Some(P - 1), false).expect("banner");
+        let (text, action) = banner(&ready(), Some(P - 1), false, R).expect("banner");
         assert_eq!(
             action,
             BannerAction::RestartNowOrLater {
@@ -221,32 +293,32 @@ mod tests {
                 P - 1
             )
         );
-        assert_eq!(banner(&ready(), Some(P - 1), true), None);
+        assert_eq!(banner(&ready(), Some(P - 1), true, R), None);
     }
 
     #[test]
     fn connected_on_this_protocol_shows_nothing() {
         let ready = LinkStatus::Conn(ConnState::Ready);
-        assert_eq!(banner(&ready, Some(P), false), None);
-        assert_eq!(banner(&ready, None, false), None);
+        assert_eq!(banner(&ready, Some(P), false, R), None);
+        assert_eq!(banner(&ready, None, false, R), None);
     }
 
     #[test]
     fn the_other_states_keep_their_actions() {
         assert_eq!(
-            banner(&LinkStatus::Conn(ConnState::ServerGone), None, false).map(|b| b.1),
+            banner(&LinkStatus::Conn(ConnState::ServerGone), None, false, R).map(|b| b.1),
             Some(BannerAction::Reconnect)
         );
         assert_eq!(
-            banner(&LinkStatus::Failed("x"), None, false),
+            banner(&LinkStatus::Failed("x"), None, false, R),
             Some(("x".to_owned(), BannerAction::Reconnect))
         );
         assert_eq!(
-            banner(&LinkStatus::Connecting, None, false).map(|b| b.1),
+            banner(&LinkStatus::Connecting, None, false, R).map(|b| b.1),
             Some(BannerAction::None)
         );
         assert_eq!(
-            banner(&LinkStatus::Conn(ConnState::Closed), None, false),
+            banner(&LinkStatus::Conn(ConnState::Closed), None, false, R),
             None
         );
     }

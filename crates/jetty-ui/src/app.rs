@@ -68,7 +68,9 @@
 //! cursor and hint), `links` (the link under the pointer: its requests,
 //! underline and hand pointer), `link_pill` (the pill under an armed link),
 //! `link_worker` (the thread that checks a link's file, asks the desktop and
-//! opens links and the user guides), and in tests only `test_support` (a
+//! opens links and the user guides), `upgrade` (Upgrade… and the older
+//! server's offer, the overlay, the relaunch and the warnings, ADR-0037),
+//! and in tests only `test_support` (a
 //! `ClientApp` without a window, over an in-memory connection),
 //! `session_tests` (the connection's production path), `pointer_tests`,
 //! `ime_tests`, `ime_field_tests`, `ime_preview_tests`, `activity_tests`,
@@ -158,6 +160,7 @@ mod tab_bar_tests;
 mod tab_id_tests;
 #[cfg(test)]
 mod test_support;
+mod upgrade;
 mod windows;
 mod workspaces;
 
@@ -197,6 +200,7 @@ pub use options::{
 };
 use render_changes::RenderChanges;
 use screenshot::ShotState;
+pub use upgrade::{CarriedText, NoUpgrade, Relaunch, ServerSeen, TakeOver, UpgradePort};
 
 /// How long a notice stays up.
 const NOTICE_TIME: Duration = Duration::from_secs(6);
@@ -365,6 +369,10 @@ pub struct ClientApp {
     empty: empty_window::EmptyWindow,
     /// Raising this window and others, and reporting its focus.
     raise: raise::RaiseUi,
+    /// Both sides of an upgrade, and the text this window carries across a relaunch.
+    upgrade: upgrade::UpgradeUi,
+    /// The keeper, the starter and the `exec` ([`AppOptions::upgrade`]).
+    upgrader: Arc<dyn UpgradePort>,
 }
 
 impl ClientApp {
@@ -388,8 +396,12 @@ impl ClientApp {
         self.conn_state().is_some()
     }
 
-    /// Queues a message for the server (dropped when not connected).
+    /// Queues a message for the server (dropped when not connected). While the server hands its terminals to a
+    /// newer build, only `Detach` goes (ADR-0037): nothing half-typed or half-dragged reaches a shell.
     fn send(&self, msg: ClientMsg) {
+        if self.upgrade.holds_input() && !matches!(msg, ClientMsg::Detach) {
+            return;
+        }
         if let Link::Live(c) = &self.link {
             c.send(msg);
         }

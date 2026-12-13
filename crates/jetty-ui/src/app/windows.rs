@@ -195,6 +195,9 @@ impl ClientApp {
     /// the server's `OpenWindow` and `OpenOverview`. Queues the launch, which
     /// asks for an activation token once it is the oldest queued.
     ///
+    /// After an aborted upgrade no second window opens (ADR-0037); a notice
+    /// says so.
+    ///
     /// In single window mode nothing opens a second window (ADR-0031): this
     /// window shows the target instead. A workspace is switched to
     /// (`SwitchWorkspace`), a new workspace starts here as switcher mode's
@@ -202,6 +205,12 @@ impl ClientApp {
     /// profile or the default), and the Overview opens here.
     pub(super) fn queue_launch(&mut self, target: WindowTarget) {
         if !self.single_window() {
+            // After an aborted upgrade no window opens: its terminals would stay with the old build unseen.
+            if self.upgrade.aborted() {
+                tracing::debug!(shows = ?target, "no new window after an aborted upgrade");
+                self.show_notice(super::upgrade::NO_NEW_WINDOW);
+                return;
+            }
             self.windows.queue(target);
             self.ctx.request_repaint();
             return;
@@ -267,6 +276,10 @@ impl ClientApp {
     /// comes from the window's activator when it has one, sharing its one request with reveals
     /// ([`launch_step`]); else from eframe.
     pub(super) fn launch_windows(&mut self, frame: &mut eframe::Frame) {
+        // A relaunch (an upgrade's) holds the token request until it runs.
+        if self.relaunch_step(frame) {
+            return;
+        }
         let now = Instant::now();
         if self.raise.can_activate() {
             if let Some(l) = launch_step(&mut self.windows.launches, &mut self.raise, frame, now) {

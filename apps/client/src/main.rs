@@ -31,6 +31,13 @@
 //! `--confirm-quit-all` with no server has nothing to quit: it starts none
 //! and exits 0.
 //!
+//! An upgrade (ADR-0037) replaces each window of the older build with this
+//! executable, run with the window's target and the hidden `--relaunched`
+//! (and `--clipboard-fd N` when it carries text): such a window waits for the
+//! new server instead of starting one, is never handed off, and sets the
+//! carried clipboard and primary selection. Read first, before any thread
+//! could open a descriptor of that number.
+//!
 //! Debugging and GUI-check options:
 //! - `--foreground-server`: if no server is running, start
 //!   `jetty-server --foreground` as a child of this process, so its log goes
@@ -64,9 +71,11 @@ mod args;
 mod gpu;
 mod handoff;
 mod logging;
+mod relaunch;
 mod screenshot;
 mod server_start;
 mod settings_port;
+mod upgrade_port;
 mod window_launch;
 
 use std::process::ExitCode;
@@ -97,8 +106,13 @@ fn main() -> anyhow::Result<ExitCode> {
         println!("{}", usage());
         return Ok(ExitCode::SUCCESS);
     }
+    let handed = relaunch::handed_text(args.relaunched.as_ref().and_then(|r| r.clipboard_fd));
     let settings_path = jetty_platform::config_path()?;
     let state_dir = jetty_platform::state_dir()?;
+    // Where the keeper listens; without it no server can hand over, and the window offers Restart Now.
+    let runtime_dir = jetty_platform::runtime_dir()
+        .inspect_err(|e| tracing::warn!(error = %e, "no runtime folder: upgrades are off"))
+        .ok();
     let loaded = jetty_config::load(&settings_path, &jetty_config::Settings::default());
     for e in &loaded.errors {
         tracing::warn!(key = e.key().unwrap_or("(whole file)"), error = %e, "settings file error");
@@ -170,6 +184,9 @@ fn main() -> anyhow::Result<ExitCode> {
         env,
         failure: failure.clone(),
         gpu_power,
+        upgrade: Arc::new(upgrade_port::KeeperUpgrade::new(runtime_dir)),
+        relaunched: args.relaunched.is_some(),
+        handed,
     };
     let mut native = native_options(transparent, gpu_power);
     if args.maximized {

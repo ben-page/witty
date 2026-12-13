@@ -358,6 +358,7 @@ fn request(attach: AttachTo, repaint: Box<dyn Fn() + Send>) -> ConnectRequest {
         env: ClientEnv::default(),
         repaint,
         trace: no_trace(),
+        start: ServerStart::IfNoneAnswers,
     }
 }
 
@@ -1286,6 +1287,57 @@ fn gives_up_when_the_server_never_appears() {
     let ms = Duration::from_millis;
     assert_eq!(waits, [ms(20), ms(40), ms(80), ms(160)]);
     assert_eq!(waits.iter().sum::<Duration>(), ms(300));
+}
+
+/// A window an upgrade relaunched (or the one that ran it) never starts a server: nobody listens between the older
+/// server's release and the new one's bind, and a server started then would take the lock the new one needs. It
+/// tries again for [`AWAIT_SERVER`], then gives up.
+#[test]
+fn a_connect_that_must_not_start_waits_for_a_server_and_starts_none() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("none.sock");
+    let mut waited = Duration::ZERO;
+    let r = connect_or_start_at(
+        &path,
+        || panic!("must not start a server"),
+        Duration::from_millis(300),
+        &mut |d| waited += d,
+        ConnectRequest {
+            start: ServerStart::Never,
+            ..request(AttachTo::Default, Box::new(|| {}))
+        },
+    );
+    assert!(matches!(r, Err(UiError::Connect(_))));
+    // The whole bound, and no more than one wait past it.
+    assert!(
+        waited >= AWAIT_SERVER && waited < AWAIT_SERVER + Duration::from_millis(200),
+        "{waited:?}"
+    );
+    assert_eq!(AWAIT_SERVER, Duration::from_secs(20));
+
+    // The new server binds during the waits: the window connects to it.
+    let waits = Cell::new(0);
+    let server = RefCell::new(None);
+    let mut wait = |_| {
+        waits.set(waits.get() + 1);
+        if waits.get() == 3 {
+            *server.borrow_mut() = Some(serve_once(&path));
+        }
+    };
+    let c = connect_or_start_at(
+        &path,
+        || panic!("must not start a server"),
+        Duration::from_millis(300),
+        &mut wait,
+        ConnectRequest {
+            start: ServerStart::Never,
+            ..request(AttachTo::Workspace(4.into()), Box::new(|| {}))
+        },
+    )
+    .unwrap();
+    let handle = server.take().unwrap();
+    assert_eq!(handle.join().unwrap(), AttachTo::Workspace(4.into()));
+    drop(c);
 }
 
 #[test]
