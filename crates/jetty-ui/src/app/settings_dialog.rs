@@ -19,7 +19,7 @@ use jetty_protocol::{ClientMsg, LaunchPlace};
 use jetty_render::FontFamilies;
 
 use super::render_changes::RenderChanges;
-use super::{ClientApp, Dialog, NewShortcuts, chrome, load_bindings, opacity_notice};
+use super::{ClientApp, Dialog, NewShortcuts, load_bindings, opacity_notice};
 use crate::settings_dialog::draft::Draft;
 use crate::settings_dialog::open_config::open_config_launch;
 use crate::settings_dialog::search::search;
@@ -409,8 +409,8 @@ impl ClientApp {
             self.show_notice(text);
         }
         if colors {
-            self.chrome = chrome::chrome_colors(&self.settings.get().colors);
-            chrome::apply_style(&self.ctx, &self.chrome);
+            self.chrome = crate::chrome::chrome_colors(&self.settings.get().colors);
+            crate::chrome::apply_style(&self.ctx, &self.chrome);
             self.refresh_tab_decos();
         }
     }

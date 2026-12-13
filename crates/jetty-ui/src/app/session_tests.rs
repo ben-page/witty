@@ -20,8 +20,8 @@ use jetty_protocol::{
 use jetty_render::ViewKey;
 
 use super::overview_tests::with_two_cards;
+use super::panes::pane_lane;
 use super::test_support::{AREA, FrameIn, split, term, term_view, with_scratch};
-use super::view::pane_lane;
 use super::{ClientApp, Link, WindowLaunch, WindowTarget, link};
 use crate::banner::BannerAction;
 use crate::command::Command;

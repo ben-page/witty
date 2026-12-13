@@ -45,8 +45,8 @@
 //! dialog's state and the one way settings reach the window), `pointer`
 //! (mouse and wheel), `drags`
 //! (separator and activity panel edge drags), `scrollbar` (the
-//! scrollbar in the window), `view` (chrome and
-//! panes), `banner` (the banner's glue: its link, its "Later"), `notice` (the notice
+//! scrollbar in the window), `chrome` (the menu bar, banner and tab bar drawn, the window's title and opacity),
+//! `panes` (the panes drawn: geometry, grids, paint, separators), `banner` (the banner's glue: its link, its "Later", its drawing), `notice` (the notice
 //! line and the resize-mode hint), `render_changes` (what the renderer
 //! picks up when it is next locked), `scratch` (the drop-down scratch
 //! terminal), `windows` (opening
@@ -76,6 +76,7 @@ mod activity;
 mod activity_tests;
 mod banner;
 mod bindings;
+mod chrome;
 mod client_state;
 mod command;
 mod consent;
@@ -120,6 +121,7 @@ mod overview;
 #[cfg(test)]
 mod overview_tests;
 mod pace;
+mod panes;
 mod paste_dialog;
 #[cfg(test)]
 mod paste_tests;
@@ -146,7 +148,6 @@ mod tab_bar_tests;
 mod tab_id_tests;
 #[cfg(test)]
 mod test_support;
-mod view;
 mod windows;
 mod workspaces;
 
@@ -161,7 +162,6 @@ use jetty_platform::KeyTap;
 use jetty_protocol::{ClientEnv, ClientMsg, OverviewRequest, ServerMsg, TerminalId};
 use jetty_render::{PaintStamp, ViewKey};
 
-use crate::chrome;
 use crate::conn::{ConnState, Connect};
 use crate::device_loss::DeviceLoss;
 use crate::focus_report::{ReportedFocus, focus_changes, remembered_focus};
@@ -219,7 +219,7 @@ struct GridFit {
 pub struct ClientApp {
     ctx: egui::Context,
     /// The menu and tab bars' colours, derived from the colour scheme.
-    chrome: chrome::ChromeColors,
+    chrome: crate::chrome::ChromeColors,
     /// Connects the window and its restarts ([`AppOptions::connect`]).
     connect: Connect,
     /// The session variables every attach of this window sends ([`AppOptions::env`]).

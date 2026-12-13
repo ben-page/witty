@@ -76,8 +76,8 @@ use jetty_protocol::{AttachTo, ClientEnv, ClientMsg, SplitDir, TerminalId, Works
 
 use super::dialog_frame::modal_id;
 use super::{
-    ClientApp, Dialog, Link, ProfileState, RenderChanges, ScratchUi, ShotState, chrome,
-    empty_window, load_bindings, raise, windows, workspaces,
+    ClientApp, Dialog, Link, ProfileState, RenderChanges, ScratchUi, ShotState, empty_window,
+    load_bindings, raise, windows, workspaces,
 };
 use crate::conn::{Connection, Peer};
 pub(super) use crate::mirror::test_views::{split, tabs, term, term_view, with_scratch};
@@ -532,7 +532,7 @@ impl ClientApp {
         let settings = Settings::default();
         let bindings = load_bindings(&settings);
         Self {
-            chrome: chrome::chrome_colors(&settings.colors),
+            chrome: crate::chrome::chrome_colors(&settings.colors),
             connect: Arc::new(|_| Ok(Connection::pair().0)),
             client_env: ClientEnv::default(),
             trace: Arc::new(crate::latency::FrameStamps::new(false)),

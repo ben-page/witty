@@ -452,7 +452,7 @@ fn the_input_method_runs_only_when_a_terminal_or_a_field_owns_the_keys() {
         ("select mode", |a| a.enter_select_mode(term(1))),
         ("resize mode", ClientApp::toggle_resize_mode),
         ("dialog", |a| {
-            assert!(a.open_dialog(super::view::restart_server_dialog()));
+            assert!(a.open_dialog(super::banner::restart_server_dialog()));
         }),
         ("Overview, the keys in its list", |a| {
             a.open_overview(OverviewRequest::Show);

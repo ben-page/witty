@@ -1,8 +1,10 @@
 //! What the renderer must pick up the next time it is locked
 //! ([`RenderChanges`]): marked through the methods here, taken whole by the
-//! paint step (`apply_render_changes` in `view`).
+//! paint step, which applies them ([`ClientApp::apply_render_changes`]).
 
-use super::ClientApp;
+use jetty_render::RenderResources;
+
+use super::{ClientApp, Dialog};
 
 /// What the renderer must pick up the next time it is locked.
 // Independent dirty flags, one per renderer setter; a state machine would not model them.
@@ -50,5 +52,62 @@ impl ClientApp {
     /// What the renderer picks up now; nothing is left marked.
     pub(super) fn take_render_changes(&mut self) -> RenderChanges {
         std::mem::take(&mut self.render_changes)
+    }
+
+    /// Applies color, font, emoji font, cursor style, opacity, unfocused dim, ligature and scale changes to the
+    /// renderer, and gives a newly opened settings dialog the installed font families.
+    pub(super) fn apply_render_changes(&mut self, rs: &egui_wgpu::RenderState) {
+        let changes = self.take_render_changes();
+        // Before the early return: opening the dialog changes nothing else.
+        let font_list =
+            changes.font_list && matches!(self.dialog.as_ref(), Some(Dialog::Settings(_)));
+        if !changes.colors
+            && !changes.font
+            && !changes.emoji
+            && !changes.cursor
+            && !changes.opacity
+            && !changes.dim
+            && !changes.ligatures
+            && !font_list
+        {
+            return;
+        }
+        let mut renderer = rs.renderer.write();
+        let Some(res) = renderer.callback_resources.get_mut::<RenderResources>() else {
+            return;
+        };
+        if changes.colors {
+            res.shared.set_colors(&self.settings.get().colors);
+            let (hover, armed) = crate::chrome::link_colors(&self.chrome);
+            res.shared.set_link_colors(hover, armed);
+        }
+        if changes.emoji {
+            res.shared.set_emoji_font(&self.settings.get().emoji_font);
+        }
+        if changes.cursor {
+            res.shared
+                .set_cursor_style(self.settings.get().cursor.style);
+        }
+        if changes.opacity {
+            res.shared.set_opacity(self.window_opacity());
+        }
+        if changes.dim {
+            res.shared
+                .set_unfocused_dim(self.settings.get().panes.unfocused_dim);
+        }
+        if changes.ligatures {
+            res.shared.set_ligatures(self.settings.get().font.ligatures);
+        }
+        if changes.font {
+            let mut font = self.settings.get().font.clone();
+            font.size_px = self.settings.font_px();
+            res.shared.set_font(&font, self.ppp);
+            self.cell_px = res.shared.cell_size();
+            self.mirror.invalidate_layout();
+        }
+        if font_list && let Some(Dialog::Settings(d)) = self.dialog.as_mut() {
+            // The font database in memory: no file I/O.
+            d.fonts = res.shared.font_families();
+        }
     }
 }

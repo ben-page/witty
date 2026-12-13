@@ -8,7 +8,7 @@ use egui::{CornerRadius, Pos2, Rect, Ui, pos2};
 use jetty_protocol::{ClientMsg, TerminalId};
 
 use super::ClientApp;
-use super::view::pane_lane;
+use super::panes::pane_lane;
 use crate::mirror::PaneRect;
 use crate::pointer::ScrollDrag;
 use crate::scrollbar::{

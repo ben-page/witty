@@ -86,7 +86,7 @@ impl ClientApp {
 
     /// Whether IME may run now ([`allowed`], for [`Self::ime_target`]).
     pub(super) fn ime_allowed(&self) -> bool {
-        let widget = super::view::terminal_widget_id();
+        let widget = super::panes::terminal_widget_id();
         let focused = self.ctx.input(|i| i.focused) && self.ctx.memory(|m| m.has_focus(widget));
         allowed(self.settings.get().keyboard.ime, focused, self.ime_target())
     }

@@ -8,8 +8,8 @@ use jetty_protocol::{
     TerminalId, WorkspaceView,
 };
 
+use super::panes::pane_lane;
 use super::test_support::{FrameIn, split, tabs, term, term_view, with_scratch};
-use super::view::pane_lane;
 use super::{ClientApp, Dialog};
 use crate::cell::Cell;
 use crate::overview::overlay::OverviewState;

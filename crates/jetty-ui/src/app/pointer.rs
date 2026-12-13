@@ -297,7 +297,7 @@ impl ClientApp {
             return;
         }
         if button != PointerButton::Primary {
-            return; // right-click opens the pane menu (see `view`)
+            return; // right-click opens the pane menu (see `panes`)
         }
         let Some(at) = self.pos_of(term, cell) else {
             return;
