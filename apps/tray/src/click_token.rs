@@ -43,6 +43,11 @@ impl ClickToken for X11ClickToken {
             .ok()
             .map(|t| t.as_str().to_owned())
     }
+
+    /// Only a token with an X server time (`_TIME<t>`, not 0) raises an X11 window.
+    fn serves(&self, host: &str) -> bool {
+        jetty_platform::token_time(host).is_some()
+    }
 }
 
 #[cfg(test)]
@@ -66,5 +71,13 @@ mod tests {
         assert!(!x11_display(None, None));
         assert!(!x11_display(None, Some(os(""))));
         assert!(!x11_display(Some(os("")), None));
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn on_x11_a_host_token_serves_only_with_an_x_server_time() {
+        assert!(X11ClickToken.serves("host123_TIME4567"));
+        assert!(!X11ClickToken.serves("kwin-535"));
+        assert!(!X11ClickToken.serves("host_TIME0"));
     }
 }

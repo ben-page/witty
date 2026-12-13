@@ -32,14 +32,22 @@ pub trait Notifier: Send {
     fn close(&self, id: u32, server: &str) -> Result<(), TrayError>;
 }
 
-/// Makes an activation token for a click the host gave none for (on X11: from the X server's time at the click).
+/// Makes an activation token for a click the host gave none for, or gave one this display cannot use (on X11: from
+/// the X server's time at the click).
 ///
 /// Contract: called on the service loop's thread, only for a click the service received whose own token is `None`
-/// (the `Pairing` grace has passed), at most once per click, and never for a window launch the server asked for;
-/// it may block briefly. `None`: no token could be made.
+/// (the `Pairing` grace has passed) or fails [`ClickToken::serves`], at most once per click, and never for a window
+/// launch the server asked for; it may block briefly. `None`: no token could be made.
 pub trait ClickToken: Send {
     /// A token for the click being handled now.
     fn mint(&self) -> Option<String>;
+
+    /// Whether the token the host gave for a click can raise a window on this display. A Wayland host (Plasma's
+    /// tray, a notification server) hands out Wayland tokens, which carry no X server time, so an X11 window cannot
+    /// use them. The default keeps every host token.
+    fn serves(&self, _host: &str) -> bool {
+        true
+    }
 }
 
 /// The [`ClickToken`] that makes none: the default, and the one wherever the display is not X11.

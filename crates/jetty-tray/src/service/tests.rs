@@ -216,11 +216,12 @@ struct Options {
     click_token: FakeClickToken,
 }
 
-/// Counts its calls and answers `answer`.
+/// Counts its calls and answers `answer`; keeps a host's token unless it is `unusable`.
 #[derive(Clone)]
 struct FakeClickToken {
     calls: Arc<AtomicUsize>,
     answer: Option<String>,
+    unusable: Option<&'static str>,
 }
 
 impl FakeClickToken {
@@ -228,6 +229,7 @@ impl FakeClickToken {
         Self {
             calls: Arc::new(AtomicUsize::new(0)),
             answer: answer.map(str::to_owned),
+            unusable: None,
         }
     }
 
@@ -240,6 +242,10 @@ impl ClickToken for FakeClickToken {
     fn mint(&self) -> Option<String> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         self.answer.clone()
+    }
+
+    fn serves(&self, host: &str) -> bool {
+        self.unusable != Some(host)
     }
 }
 
@@ -2084,6 +2090,44 @@ fn a_click_with_a_host_token_makes_none() {
         }
     );
     assert_eq!(fake.calls(), 0);
+}
+
+/// A Wayland host's token for a click is useless to an X11 window (it carries no X server time): the made one goes.
+#[test]
+fn a_tray_click_whose_host_token_the_display_cannot_use_sends_the_made_one() {
+    let mut fake = FakeClickToken::answering(Some("made"));
+    fake.unusable = Some("kwin-535");
+    let h = start(Options {
+        click_token: fake.clone(),
+        ..Options::default()
+    });
+    h.tray
+        .send(TrayEvent::Activated {
+            token: Some("kwin-535".into()),
+        })
+        .unwrap();
+    assert_eq!(
+        h.next_out(),
+        ClientMsg::ShowOverview {
+            activation_token: Some(wire("made")),
+            request: OverviewRequest::Show,
+        }
+    );
+    assert_eq!(fake.calls(), 1);
+}
+
+#[test]
+fn a_new_window_click_whose_host_token_the_display_cannot_use_launches_with_the_made_one() {
+    let mut fake = FakeClickToken::answering(Some("made"));
+    fake.unusable = Some("kwin-535");
+    let h = start(Options {
+        click_token: fake.clone(),
+        ..Options::default()
+    });
+    let empty = prime_then(&h, StatusView::Idle);
+    h.menu(&empty, false, &TrayAction::NewWindow, Some("kwin-535"));
+    assert_eq!(h.next_launch(), (Launch::NewWorkspace, Some("made".into())));
+    assert_eq!(fake.calls(), 1);
 }
 
 #[test]

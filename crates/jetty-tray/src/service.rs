@@ -801,7 +801,7 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
                 });
             }
             TrayAction::NewWindow => {
-                let token = token.or_else(|| self.click_token.mint());
+                let token = self.click_token_for(token);
                 self.launch(Launch::NewWorkspace, token);
             }
             TrayAction::ClearNotifications => {
@@ -843,9 +843,15 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
         now: Instant,
         msg: impl FnOnce(Option<WireToken>) -> ClientMsg,
     ) {
-        let token = checked(token.or_else(|| self.click_token.mint()));
+        let token = checked(self.click_token_for(token));
         self.token = token.as_ref().map(|t| (t.as_str().to_owned(), now));
         let _ = self.out.send(msg(token));
+    }
+
+    /// The token for a click: the host's, if this display can use it, else one the [`ClickToken`] makes.
+    fn click_token_for(&self, host: Option<String>) -> Option<String> {
+        host.filter(|t| self.click_token.serves(t))
+            .or_else(|| self.click_token.mint())
     }
 
     /// The kept token, if it is at most [`TOKEN_KEEP`] old; it is used once.
