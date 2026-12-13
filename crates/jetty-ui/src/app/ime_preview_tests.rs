@@ -94,13 +94,18 @@ fn own_preview() -> ClientApp {
 /// Terminal 9 of another window, streamed `cols` × 6 with its cursor at
 /// (`col`, 1); the keys in the preview.
 fn streamed_preview(cols: u16, col: u16) -> ClientApp {
+    streamed_preview_with(cols, col, true)
+}
+
+/// [`streamed_preview`], the program's cursor `visible` or hidden.
+fn streamed_preview_with(cols: u16, col: u16, visible: bool) -> ClientApp {
     let mut app = previewing_nine(false, false, false);
     let mut u = update(9, 1);
     u.cols = cols;
     u.rows = 6;
     u.cursor.col = col;
     u.cursor.row = 1;
-    u.cursor.visible = true;
+    u.cursor.visible = visible;
     app.overview.as_mut().expect("open").apply_preview(&u);
     set_focus(&mut app, Focus::Preview);
     app.frame(FrameIn::idle().after(0.1));
@@ -163,26 +168,32 @@ fn a_preedit_shows_in_the_preview_at_the_cursor() {
 fn a_preedit_past_the_box_edge_keeps_the_caret_in_the_preview() {
     let probe = streamed_preview(400, 0);
     let (fit, _) = probe.preview_fit(preview_rect(&probe));
-    // The cursor two columns short of the box's right edge.
-    let mut app = streamed_preview(400, fit - 2);
-    let out = app.frame(vec![preedit("nihao")]);
-    let ime = out.platform_output.ime.expect("the input method is on");
-    let grid = preview_rect(&app);
-    assert_eq!(ime.rect, grid, "the preview's grid");
-    let callbacks = callback_rects(&out);
-    assert!(
-        callbacks.iter().any(|r| r.contains_rect(ime.cursor_rect)),
-        "the caret {:?} in what is painted {callbacks:?}",
-        ime.cursor_rect
-    );
-    // The view followed the caret: the preedit's end is in the box.
-    let shown = painted(&mut app);
-    assert!(shown.cursor.visible);
-    assert!(
-        row_text(&shown, 1).ends_with("nihao"),
-        "{:?}",
-        row_text(&shown, 1)
-    );
+    // The program's cursor shown, or hidden as many full-screen programs
+    // keep it: the preedit is followed either way.
+    for visible in [true, false] {
+        // The cursor two columns short of the box's right edge.
+        let mut app = streamed_preview_with(400, fit - 2, visible);
+        let out = app.frame(vec![preedit("nihao")]);
+        let ime = out.platform_output.ime.expect("the input method is on");
+        let grid = preview_rect(&app);
+        assert_eq!(ime.rect, grid, "visible {visible}: the preview's grid");
+        let callbacks = callback_rects(&out);
+        assert!(
+            callbacks.iter().any(|r| r.contains_rect(ime.cursor_rect)),
+            "visible {visible}: the caret {:?} in what is painted {callbacks:?}",
+            ime.cursor_rect
+        );
+        // The view followed the caret: the preedit's end is in the box,
+        // the caret at its end.
+        let shown = painted(&mut app);
+        assert_eq!(shown.cursor.visible, visible);
+        assert!(
+            row_text(&shown, 1).ends_with("nihao"),
+            "visible {visible}: {:?}",
+            row_text(&shown, 1)
+        );
+        assert_eq!(shown.cursor.col, fit - 1, "visible {visible}");
+    }
 }
 
 #[test]
@@ -267,6 +278,40 @@ fn the_preedit_follows_the_preview_from_the_streamed_screen_to_the_windows() {
     app.frame(vec![commit("你")]);
     assert_eq!(typed(&app.take_sent()), vec![(term(9), "你".to_owned())]);
     assert!(!app.mirror.term(term(9)).is_some_and(TermView::has_preedit));
+}
+
+#[test]
+fn the_preedit_follows_the_preview_from_the_windows_screen_to_the_streamed_one() {
+    // Terminal 9 of another window that a pane of this window shows too:
+    // the window's copy is the screen the preview paints.
+    let mut app = previewing_nine(true, true, false);
+    for _ in 0..2 {
+        app.frame(FrameIn::idle().after(0.1));
+    }
+    set_focus(&mut app, Focus::Preview);
+    app.frame(vec![preedit("ni")]);
+    assert!(app.mirror.term(term(9)).is_some_and(TermView::has_preedit));
+    // 9 leaves this window's layout: the preview streams it now.
+    app.show(split(SplitDir::Right, term(1), term(2)));
+    app.refresh_overview();
+    assert!(
+        !app.mirror.term(term(9)).is_some_and(TermView::has_preedit),
+        "the preedit left the window's copy"
+    );
+    let mut u = update(9, 1);
+    u.cols = 40;
+    u.rows = 6;
+    u.cursor.col = 3;
+    u.cursor.row = 1;
+    app.overview.as_mut().expect("open").apply_preview(&u);
+    app.frame(FrameIn::idle().after(0.1));
+    assert!(app.ime.showing(), "the preview's terminal did not change");
+    let streamed = streamed_screen(&app).expect("streamed");
+    assert_eq!(row_text(&streamed.grid, 1), "   ni");
+    assert_eq!(row_text(&painted(&mut app), 1), "   ni");
+    app.take_sent();
+    app.frame(vec![commit("你")]);
+    assert_eq!(typed(&app.take_sent()), vec![(term(9), "你".to_owned())]);
 }
 
 #[test]

@@ -123,14 +123,19 @@ impl PreviewGrid {
     /// `(cols, rows)`, unless nothing changed since the last copy. Rows whose
     /// cells differ are marked dirty; a new size marks every row. A
     /// `focused` preview follows the cursor's column ([`visible_cols`]); an
-    /// unfocused one shows the columns from the left. A new terminal, source
-    /// size or focus starts from column 0.
+    /// unfocused one shows the columns from the left. With a `preedit`
+    /// drawn in `src` the cursor is the input method's caret, followed
+    /// whether or not the program shows its cursor (many full-screen
+    /// programs hide it). A new terminal, source size or focus starts from
+    /// column 0. A preedit appearing or going changes `src`, which the
+    /// caller marks stale ([`mark_stale`](Self::mark_stale)).
     pub(crate) fn sync(
         &mut self,
         term: TerminalId,
         src: &GridView,
         fit: (u16, u16),
         focused: bool,
+        preedit: bool,
     ) {
         let key = (term, fit, (src.cols(), src.rows()), focused);
         if !self.stale && self.copied == Some(key) {
@@ -149,7 +154,7 @@ impl PreviewGrid {
         } else {
             0
         };
-        let cursor_col = (src.cursor.visible).then_some(src.cursor.col);
+        let cursor_col = (src.cursor.visible || preedit).then_some(src.cursor.col);
         self.from = if focused {
             visible_cols(src.cols(), fit.0, cursor_col, self.from)
         } else {
@@ -287,7 +292,7 @@ impl PreviewState {
         let mut shown = std::mem::take(&mut self.shown);
         let src = self.source(own);
         if let Some(src) = src {
-            shown.sync(term, &src.grid, fit, focused);
+            shown.sync(term, &src.grid, fit, focused, src.preedit_drawn());
         }
         let copied = src.is_some();
         self.shown = shown;

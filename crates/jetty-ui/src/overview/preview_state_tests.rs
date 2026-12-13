@@ -47,7 +47,7 @@ fn first_cells(g: &GridView) -> Vec<String> {
 fn preview_grid_copies_the_rows_that_fit() {
     let src = numbered(80, 10, 9);
     let mut p = PreviewGrid::default();
-    p.sync(t(3), &src, (40, 4), false);
+    p.sync(t(3), &src, (40, 4), false, false);
     assert_eq!((p.grid().cols(), p.grid().rows()), (40, 4));
     assert_eq!(first_cells(p.grid()), ["6", "7", "8", "9"]);
     assert_eq!((p.grid().cursor.row, p.grid().cursor.col), (3, 1));
@@ -55,13 +55,13 @@ fn preview_grid_copies_the_rows_that_fit() {
 
     // Nothing changed: nothing copied, nothing dirty.
     p.grid_mut().mark_clean();
-    p.sync(t(3), &src, (40, 4), false);
+    p.sync(t(3), &src, (40, 4), false, false);
     assert_eq!(p.grid().dirty_rows(), [] as [u16; 0]);
 
     // Marked stale with every row unchanged: the rows are compared and none is taken for
     // writing, so none turns dirty (the preview copies on every frame it is stale).
     p.mark_stale();
-    p.sync(t(3), &src, (40, 4), false);
+    p.sync(t(3), &src, (40, 4), false, false);
     assert_eq!(
         p.grid().dirty_rows(),
         [] as [u16; 0],
@@ -72,14 +72,14 @@ fn preview_grid_copies_the_rows_that_fit() {
     let mut src = src;
     src.row_mut(8)[0].text = "x".into();
     p.mark_stale();
-    p.sync(t(3), &src, (40, 4), false);
+    p.sync(t(3), &src, (40, 4), false, false);
     assert_eq!(p.grid().dirty_rows(), [2]);
     assert_eq!(first_cells(p.grid()), ["6", "7", "x", "9"]);
 
     // A cursor past the shown columns is hidden; a grid that fits is whole.
     let mut narrow = numbered(80, 3, 0);
     narrow.cursor.col = 60;
-    p.sync(t(4), &narrow, (40, 4), false);
+    p.sync(t(4), &narrow, (40, 4), false, false);
     assert_eq!((p.grid().cols(), p.grid().rows()), (40, 3));
     assert!(!p.grid().cursor.visible);
 }
@@ -123,7 +123,7 @@ fn row_texts(g: &GridView, row: u16) -> Vec<String> {
 #[test]
 fn an_unfocused_preview_stays_anchored_left() {
     let mut p = PreviewGrid::default();
-    p.sync(t(3), &wide(150), (80, 3), false);
+    p.sync(t(3), &wide(150), (80, 3), false, false);
     assert_eq!(p.grid().cols(), 80);
     assert_eq!(row_texts(p.grid(), 0)[0], "0");
     assert_eq!(row_texts(p.grid(), 0)[79], "79");
@@ -133,7 +133,7 @@ fn an_unfocused_preview_stays_anchored_left() {
 #[test]
 fn a_focused_preview_shows_the_cursor_column() {
     let mut p = PreviewGrid::default();
-    p.sync(t(3), &wide(150), (80, 3), true);
+    p.sync(t(3), &wide(150), (80, 3), true, false);
     assert_eq!(p.grid().cols(), 80);
     assert_eq!(row_texts(p.grid(), 1)[0], "71");
     assert_eq!(row_texts(p.grid(), 1)[79], "150");
@@ -143,26 +143,26 @@ fn a_focused_preview_shows_the_cursor_column() {
     // The cursor moves back inside the view: nothing moves, the cursor does.
     p.grid_mut().mark_clean();
     p.mark_stale();
-    p.sync(t(3), &wide(100), (80, 3), true);
+    p.sync(t(3), &wide(100), (80, 3), true, false);
     assert_eq!(row_texts(p.grid(), 0)[0], "71");
     assert_eq!(p.grid().cursor.col, 29);
     assert_eq!(p.grid().dirty_rows(), [] as [u16; 0]);
 
     // Past the left edge: the left columns come back.
     p.mark_stale();
-    p.sync(t(3), &wide(10), (80, 3), true);
+    p.sync(t(3), &wide(10), (80, 3), true, false);
     assert_eq!(row_texts(p.grid(), 0)[0], "10");
     assert_eq!(p.grid().cursor.col, 0);
 
     // Losing the keys anchors it left again.
-    p.sync(t(3), &wide(10), (80, 3), false);
+    p.sync(t(3), &wide(10), (80, 3), false, false);
     assert_eq!(row_texts(p.grid(), 0)[0], "0");
 }
 
 #[test]
 fn a_preview_recrops_when_its_terminal_is_resized() {
     let mut p = PreviewGrid::default();
-    p.sync(t(3), &wide(150), (80, 3), true);
+    p.sync(t(3), &wide(150), (80, 3), true, false);
     assert_eq!(row_texts(p.grid(), 0)[0], "71");
     // Its window shrinks it to 100 columns, the cursor at 20.
     let mut small = GridView::new(100, 3);
@@ -173,9 +173,31 @@ fn a_preview_recrops_when_its_terminal_is_resized() {
     }
     small.cursor.col = 20;
     small.cursor.visible = true;
-    p.sync(t(3), &small, (80, 3), true);
+    p.sync(t(3), &small, (80, 3), true, false);
     assert_eq!(p.grid().cols(), 80);
     assert_eq!(row_texts(p.grid(), 0)[0], "s0");
     assert_eq!(row_texts(p.grid(), 2)[79], "s79");
     assert_eq!(p.grid().cursor.col, 20);
+}
+
+#[test]
+fn a_focused_preview_follows_a_preedits_caret_under_a_hidden_cursor() {
+    // The program hid its cursor; an input method's preedit is drawn, so
+    // the cursor is the caret.
+    let mut hidden = wide(150);
+    hidden.cursor.visible = false;
+    let mut p = PreviewGrid::default();
+    p.sync(t(3), &hidden, (80, 3), true, false);
+    assert_eq!(
+        row_texts(p.grid(), 0)[0],
+        "0",
+        "no preedit: nothing to follow"
+    );
+    p.mark_stale();
+    p.sync(t(3), &hidden, (80, 3), true, true);
+    assert_eq!(row_texts(p.grid(), 0)[0], "71", "the caret is in view");
+    assert_eq!(p.grid().cursor.col, 79);
+    // Unfocused, nothing follows.
+    p.sync(t(3), &hidden, (80, 3), false, true);
+    assert_eq!(row_texts(p.grid(), 0)[0], "0");
 }
