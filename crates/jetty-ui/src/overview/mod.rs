@@ -8,7 +8,8 @@
 //! The model is pure data in, data out: `OverviewView` is the server's
 //! snapshot; [`rows`] (in `model`, with its children `status` and
 //! `workspace`) flattens it for one window into the rows `row_types` defines,
-//! [`row_actions`] (in `actions`) says what a row offers and [`outcome`]
+//! [`row_actions`] (in `actions`, with its child `quit_all`, the Quit and End
+//! Everything list's text) says what a row offers and [`outcome`]
 //! what choosing an action does. The overlay's state is logic tested
 //! without a window: `overlay` (`OverviewState`: the parts below, the
 //! keyboard position, the effects and the dialog for the window) with
@@ -17,10 +18,11 @@
 //! `list_state` (the list's rows and selection, with its children `clicks`,
 //! the click sequence on the rows, `metrics`, heights and paging, and
 //! `options`, its filter, grouping and folds), `preview_state` (the preview,
-//! the screen it shows and the keys typed into it),
+//! the screen it shows and the keys typed into it, with its child `grid`, the
+//! part of the screen that fits),
 //! `menu_state` (the row menu) and `paste_pin` (where a requested paste
-//! goes, while it may arrive). `frame`, `toolbar`, `rows` (with `card`, the
-//! workspace grouping's cards), `row_menu` and `preview` draw it, from the
+//! goes, while it may arrive). `frame`, `toolbar`, `rows` (with its child
+//! `paint`, one row's painting, and `card`, the workspace grouping's cards), `row_menu` and `preview` draw it, from the
 //! text `row_text` builds, and return what the pointer did (`feedback`),
 //! which the state applies after the draw; the window carries out its
 //! effects and shows its dialogs (`dialogs`). The tests: `tests` (the

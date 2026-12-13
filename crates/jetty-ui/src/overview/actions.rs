@@ -1,17 +1,19 @@
-//! What a row offers and what choosing it does, as data.
+//! What a row offers and what choosing it does, as data. The Quit and End
+//! Everything list's text is its child `quit_all`.
 
 use jetty_config::WindowMode;
 use jetty_protocol::{
-    AttachTo, AttentionView, ClientMsg, ContextView, OverviewTerminal, OverviewView,
-    OverviewWorkspace, SessionId, TabId, TerminalId, WorkspaceId, WorkspaceSummary,
-    WorkspaceTarget,
+    AttachTo, AttentionView, ClientMsg, ContextView, OverviewView, OverviewWorkspace, SessionId,
+    TabId, TerminalId, WorkspaceId, WorkspaceSummary, WorkspaceTarget,
 };
 
-use super::model::{SCRATCH_TITLE, ordered_workspaces, terminal_title};
 use super::row_types::{Place, Row};
-use crate::elide::short_name;
 use crate::status::clears_on_sight;
 use crate::window_target::WindowTarget;
+
+mod quit_all;
+
+pub use quit_all::quit_all_text;
 
 /// One thing a row can do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -361,53 +363,4 @@ fn move_to(term: TerminalId, to: WorkspaceTarget) -> Vec<Outcome> {
 
 fn attention(term: TerminalId, attention: AttentionView) -> Vec<Outcome> {
     vec![Outcome::Send(ClientMsg::SetAttention { term, attention })]
-}
-
-/// The list the "Quit and End Everything" confirmation shows: every
-/// terminal of every workspace, shown and detached, grouped by workspace.
-/// Names and titles are cut to `NAME_COLUMNS`.
-#[must_use]
-pub fn quit_all_text(view: &OverviewView) -> String {
-    let mut out =
-        String::from("This ends every terminal in every workspace, including detached ones.\n");
-    let mut any = false;
-    for ws in ordered_workspaces(view) {
-        let titles: Vec<String> = ws
-            .tabs
-            .iter()
-            .flat_map(|tab| {
-                tab.terminals
-                    .iter()
-                    .map(|t| line(t, &short_name(&terminal_title(t, &tab.title))))
-            })
-            .chain(ws.scratch_terminal.iter().map(|t| line(t, SCRATCH_TITLE)))
-            .collect();
-        if titles.is_empty() {
-            continue;
-        }
-        any = true;
-        out.push('\n');
-        out.push_str(&short_name(&ws.name));
-        if ws.window.is_none() {
-            out.push_str(" (detached)");
-        }
-        out.push('\n');
-        for t in titles {
-            out.push_str("  ");
-            out.push_str(&t);
-            out.push('\n');
-        }
-    }
-    if !any {
-        out.push_str("\nThere are no terminals.\n");
-    }
-    out
-}
-
-fn line(t: &OverviewTerminal, title: &str) -> String {
-    if t.busy {
-        format!("{title} (running)")
-    } else {
-        title.to_owned()
-    }
 }
