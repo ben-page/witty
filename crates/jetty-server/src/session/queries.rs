@@ -129,7 +129,8 @@ impl Queries {
 
     /// Empties the line, oldest first, for a window that is closing: each
     /// query is answered empty, without a step, and each `Sync` gets its
-    /// `Synced`. Stops at the first write that fails.
+    /// `Synced`. Stops at the first write that fails; the entries left in the line then stay counted against the
+    /// window's queue budget, which goes away with the connection, so the count can affect nothing.
     pub(super) fn answer_all_empty(
         &mut self,
         stream: &mut SharedStream,

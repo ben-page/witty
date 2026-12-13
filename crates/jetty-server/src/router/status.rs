@@ -118,7 +118,7 @@ impl Router {
             let pid = h.foreground_pid();
             let shell = self.status.board().shell_owns(t, pid, h.shell_pid());
             // The Overview shows each terminal's busy flag.
-            if self.status.board().foreground_is_shell(t) != Some(shell) {
+            if self.status.board().sampled_shell_foreground(t) != Some(shell) {
                 self.overview.mark_stale();
             }
             if self.status.sample(t, self.terminals.activity(), shell, now) {

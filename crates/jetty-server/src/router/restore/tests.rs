@@ -65,7 +65,7 @@ fn a_held_command_waits_for_a_program_started_since_the_last_poll() {
     let now = RouterHarness::at(ms(poll));
     h.tick(now);
     assert_eq!(
-        h.r.status.board().foreground_is_shell(t),
+        h.r.status.board().sampled_shell_foreground(t),
         Some(true),
         "the poll sampled the shell"
     );

@@ -203,9 +203,10 @@ impl StatusBoard {
         self.slots.get(&t).and_then(|s| s.engine.title())
     }
 
-    /// Whether the shell owned `t`'s foreground at the last poll; `None`
+    /// Whether the shell owned `t`'s foreground at the last poll (the sample
+    /// [`shell_in_foreground`](Self::shell_in_foreground) answers from); `None`
     /// before the first sample.
-    pub(crate) fn foreground_is_shell(&self, t: TerminalId) -> Option<bool> {
+    pub(crate) fn sampled_shell_foreground(&self, t: TerminalId) -> Option<bool> {
         self.slots.get(&t).and_then(|s| s.fg_shell)
     }
 
@@ -214,7 +215,7 @@ impl StatusBoard {
     /// also needs [`shell_owns_now`](Self::shell_owns_now), so it is never typed into a program started since the
     /// last poll.
     pub(crate) fn shell_in_foreground(&self, t: TerminalId, h: &dyn TerminalIo) -> bool {
-        self.foreground_is_shell(t)
+        self.sampled_shell_foreground(t)
             .unwrap_or_else(|| self.shell_owns_now(t, h))
     }
 

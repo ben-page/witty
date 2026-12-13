@@ -295,7 +295,7 @@ impl Router {
             &self.model,
             &inputs,
             &|t| self.connections.looking(t),
-            &|t| self.status.board().foreground_is_shell(t) == Some(false),
+            &|t| self.status.board().sampled_shell_foreground(t) == Some(false),
             self.connections.desktop(),
         )
     }
