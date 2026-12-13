@@ -120,51 +120,63 @@ fn the_overview_keeps_the_shown_panes_and_its_preview_apart() {
     let gpu = TestGpu::new();
     let mut app = two_tabs();
     same_size(&app, &[term(1), term(2)]);
-    show_tab(&mut app, 1);
     app.gpu_frame(&gpu);
-    // Terminal 2's pane alone; terminal 1's holds the same.
+    // Terminal 1's pane alone; terminal 2's holds the same.
     let pane = gpu.held_bytes();
-    assert!(pane > 0, "tab 2's pane holds a buffer");
+    assert!(pane > 0, "tab 1's pane holds a buffer");
 
-    // Back to tab 1, with the Overview open over it, previewing terminal 2,
-    // whose tab is now hidden.
-    show_tab(&mut app, 0);
+    // The Overview open over tab 1, previewing terminal 1: one terminal, two
+    // views. Tab 2 has had no frame on the GPU, so the window can hold
+    // nothing else: what it holds beyond the pane is the preview's.
     app.open_overview(OverviewRequest::Show);
     let view = jetty_view(&app);
     app.overview_view(view);
-    select_term(&mut app, term(2));
+    select_term(&mut app, term(1));
     // egui lays the sheet out in the first frame.
     for _ in 0..2 {
         app.gpu_frame(&gpu);
     }
-    let with_preview_of_2 = gpu.held_bytes();
-    let size_of_2 = preview_size(&mut app);
-
-    // The preview of terminal 1, which tab 1 shows: one terminal, two views.
-    select_term(&mut app, term(1));
-    app.gpu_frame(&gpu);
-    let with_preview_of_1 = gpu.held_bytes();
+    let with_preview = gpu.held_bytes();
+    assert!(
+        with_preview > pane,
+        "terminal 1's pane and its preview: {with_preview} bytes"
+    );
+    let preview = with_preview - pane;
     let size_of_1 = preview_size(&mut app);
 
-    // Nothing to preview: the preview gives its buffer back, and the pane of
-    // the terminal it showed keeps its own.
+    // Tab 2 shown under the Overview, which still previews terminal 1: the
+    // pane of terminal 1, hidden, gives its buffer back; its preview keeps
+    // its own.
+    show_tab(&mut app, 1);
+    app.gpu_frame(&gpu);
+    assert_eq!(app.previewed(), Some(term(1)));
+    assert_eq!(
+        gpu.held_bytes(),
+        pane + preview,
+        "tab 2's pane and the preview of terminal 1; terminal 1's pane, hidden, gave its buffer back"
+    );
+
+    // Back to tab 1, previewing terminal 2, whose tab is now hidden.
+    show_tab(&mut app, 0);
+    select_term(&mut app, term(2));
+    app.gpu_frame(&gpu);
+    assert_eq!(
+        preview_size(&mut app),
+        size_of_1,
+        "the two previews are the same size"
+    );
+    assert_eq!(
+        gpu.held_bytes(),
+        pane + preview,
+        "tab 1's pane and the preview of terminal 2; terminal 2's pane, hidden, gave its buffer back"
+    );
+
+    // Nothing to preview: the preview gives its buffer back, and the shown
+    // pane keeps its own.
     app.overview.as_mut().expect("open").set_query("zzz");
     app.gpu_frame(&gpu);
     assert_eq!(app.previewed(), None);
     assert_eq!(gpu.held_bytes(), pane, "terminal 1's pane alone");
-
-    // So the preview of terminal 1 held what its pane did not.
-    assert!(
-        with_preview_of_1 > pane,
-        "terminal 1's pane and its preview: {with_preview_of_1} bytes"
-    );
-    let preview = with_preview_of_1 - pane;
-    assert_eq!(size_of_2, size_of_1, "the two previews are the same size");
-    assert_eq!(
-        with_preview_of_2,
-        pane + preview,
-        "tab 1's pane and the preview of terminal 2; terminal 2's pane, hidden, gave its buffer back"
-    );
 }
 
 #[test]
