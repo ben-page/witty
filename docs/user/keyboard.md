@@ -34,8 +34,9 @@ Settings, in the `[menus]` table of `config.toml` (see [settings](settings.md)):
 
 - `alt_tap` (default `true`): an Alt tap enters menu mode. Set `false` to turn the tap off; Ctrl+Shift+Space still
   works.
-- `alt_letters` (default `false`): Alt plus a menu's letter opens that menu, as in desktop apps. Off by default,
-  because the shell uses Alt+letter.
+- `chord_modifiers` (default `["ctrl", "alt"]`): Ctrl or Alt plus a menu's letter opens that menu. Give `["ctrl"]` to
+  leave Alt to the shell, or `[]` for no menu chords.
+- `hints` (default `"always"`): `"never"` shows menu letters only in menus opened from the keyboard.
 
 To enter menu mode with F10 as well, bind it by hand:
 

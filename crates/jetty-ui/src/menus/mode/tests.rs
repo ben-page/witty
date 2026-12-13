@@ -245,7 +245,13 @@ fn arrows_and_enter_navigate() {
 // ---- Events: the leader chord, the Alt tap, Alt+letter ----
 
 fn bindings() -> Vec<(Chord, Action)> {
-    default_bindings()
+    // `menu_mode` ships unbound; these tests bind its old chord.
+    let mut b = default_bindings();
+    b.push((
+        jetty_config::parse_chord("ctrl+shift+space").unwrap(),
+        Action::MenuMode,
+    ));
+    b
 }
 
 fn outside(_: Pos2) -> bool {

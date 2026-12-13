@@ -26,6 +26,8 @@ fn alt_chord(key: Key, t: &str) -> Vec<Event> {
 /// run.
 fn app_with(chord: &str, action: Action) -> ClientApp {
     let mut app = ClientApp::for_test();
+    // The chord under test is an Alt chord; Alt is not a menu chord here.
+    app.settings.get_mut().menus.chord_modifiers = vec![jetty_config::ChordModifier::Ctrl];
     app.bindings.retain(|(_, a)| *a != action);
     app.bindings
         .push((parse_chord(chord).expect("valid chord"), action));

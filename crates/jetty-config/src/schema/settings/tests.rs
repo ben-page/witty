@@ -9,6 +9,7 @@ use crate::ProfileCwd;
 use crate::io::{load, load_strict};
 use crate::schema::profiles::{MAX_PROFILE_ARGS, MAX_PROFILE_ENV, MAX_PROFILE_TEXT, Profile};
 use crate::schema::schemes;
+use crate::schema::{ChordModifier, MenuHints, REFUSED_TOP_LETTERS, TOP_MENU_LETTERS};
 
 fn write(dir: &tempfile::TempDir, text: &str) -> PathBuf {
     let p = dir.path().join("config.toml");
@@ -499,6 +500,48 @@ fn shortcut_clash_follows_overridden_actions() {
     assert!(err.contains("new_tab"), "{err}");
 }
 
+const MENU_CLASH: &str = "alt+t opens the Tab menu (a menu chord); bind another chord, or take alt out of [menus] chord_modifiers";
+
+#[test]
+fn a_key_on_a_menu_chord_is_a_clash() {
+    let d = Settings::default();
+    let l = parse_over("[keys]\nopen_overview = \"alt+t\"\n", &d);
+    assert_eq!(l.errors.len(), 1, "{:?}", l.errors);
+    let m = l.errors[0].to_string();
+    assert!(m.contains(MENU_CLASH), "{m}");
+    assert_eq!(place(&l.errors[0]).0, 2, "{m}");
+    assert_eq!(
+        l.settings.keys, d.keys,
+        "the clashing [keys] is not applied"
+    );
+
+    let ok = |text: &str| {
+        let l = parse_over(text, &d);
+        assert!(l.errors.is_empty(), "{text:?}: {:?}", l.errors);
+    };
+    ok("[menus]\nchord_modifiers = [\"ctrl\"]\n[keys]\nopen_overview = \"alt+t\"\n");
+    ok("[keys]\nopen_overview = \"alt+shift+t\"\n");
+    ok("[keys]\nopen_overview = \"ctrl+alt+t\"\n");
+    ok("[keys]\nopen_overview = \"alt+x\"\n");
+}
+
+#[test]
+fn a_profile_shortcut_on_a_menu_chord_is_a_clash() {
+    let d = Settings::default();
+    let text = "[[profiles]]\nname = \"A\"\nshortcut = \"alt+w\"\n";
+    let l = parse_over(text, &d);
+    assert_eq!(l.errors.len(), 1, "{:?}", l.errors);
+    let m = l.errors[0].to_string();
+    assert!(
+        m.contains("alt+w opens the Workspace menu (a menu chord)"),
+        "{m}"
+    );
+    assert_eq!(place(&l.errors[0]), (3, 12), "{m}");
+    let ok = format!("[menus]\nchord_modifiers = [\"ctrl\"]\n{text}");
+    let l = parse_over(&ok, &d);
+    assert!(l.errors.is_empty(), "{:?}", l.errors);
+}
+
 #[test]
 fn shell_integration_can_be_turned_off() {
     let dir = tempfile::tempdir().unwrap();
@@ -507,19 +550,62 @@ fn shell_integration_can_be_turned_off() {
 }
 
 #[test]
-fn menus_settings_default_and_parse() {
+fn menus_defaults_and_values() {
     let d = Settings::default();
+    assert_eq!(
+        d.menus.chord_modifiers,
+        [ChordModifier::Ctrl, ChordModifier::Alt]
+    );
+    assert_eq!(d.menus.hints, MenuHints::Always);
     assert!(d.menus.alt_tap);
-    assert!(!d.menus.alt_letters);
+    assert!(d.menus.has_chord_modifier(ChordModifier::Ctrl));
     let dir = tempfile::tempdir().unwrap();
-    let p = write(&dir, "[menus]\nalt_letters = true\n");
-    let s = load_strict(&p).unwrap();
-    assert!(s.menus.alt_letters);
-    assert!(s.menus.alt_tap, "an unset key keeps its default");
-    let p = write(&dir, "[menus]\nalt_tap = false\n");
-    assert!(!load_strict(&p).unwrap().menus.alt_tap);
-    let p = write(&dir, "[menus]\nalt_tapp = false\n");
-    assert!(load_strict(&p).is_err(), "an unknown key is rejected");
+    for (text, want) in [
+        ("chord_modifiers = [\"ctrl\"]", vec![ChordModifier::Ctrl]),
+        ("chord_modifiers = [\"alt\"]", vec![ChordModifier::Alt]),
+        ("chord_modifiers = []", vec![]),
+    ] {
+        let s = load_strict(&write(&dir, &format!("[menus]\n{text}\n"))).unwrap();
+        assert_eq!(s.menus.chord_modifiers, want, "{text}");
+        assert!(s.menus.alt_tap, "an unset key keeps its default");
+        assert_eq!(s.menus.hints, MenuHints::Always);
+    }
+    let s = load_strict(&write(&dir, "[menus]\nhints = \"never\"\n")).unwrap();
+    assert_eq!(s.menus.hints, MenuHints::Never);
+    let s = load_strict(&write(&dir, "[menus]\nalt_tap = false\n")).unwrap();
+    assert!(!s.menus.alt_tap);
+
+    // A problem at its own line: the value, an old key, an unknown key.
+    for (text, line) in [
+        ("[menus]\nchord_modifiers = [\"shift\"]\n", 2),
+        ("[menus]\nalt_tap = true\nalt_letters = true\n", 3),
+        ("[menus]\nalt_tapp = false\n", 2),
+        ("[menus]\nhints = \"sometimes\"\n", 2),
+    ] {
+        let l = parse_over(text, &Settings::default());
+        assert_eq!(l.errors.len(), 1, "{text:?}: {:?}", l.errors);
+        assert_eq!(place(&l.errors[0]).0, line, "{text:?}");
+    }
+    let l = parse_over(
+        "[menus]\nchord_modifiers = [\"ctrl\", \"ctrl\"]\n",
+        &Settings::default(),
+    );
+    assert_eq!(l.errors.len(), 1, "{:?}", l.errors);
+    let m = l.errors[0].to_string();
+    assert!(m.contains("lists ctrl twice"), "{m}");
+    assert_eq!(place(&l.errors[0]).0, 2, "{m}");
+    assert_eq!(l.settings.menus, MenuSettings::default());
+}
+
+#[test]
+fn top_menu_letters_are_never_refused_letters() {
+    for t in TOP_MENU_LETTERS {
+        assert!(
+            !REFUSED_TOP_LETTERS.contains(&t.letter),
+            "{} is a refused letter",
+            t.name
+        );
+    }
 }
 
 #[test]
@@ -734,7 +820,8 @@ name = \"B\"
 [shell_integration]
 enabled = false
 [menus]
-alt_letters = true
+chord_modifiers = [\"alt\"]
+hints = \"never\"
 [window]
 opacity = 0.5
 [workspaces]

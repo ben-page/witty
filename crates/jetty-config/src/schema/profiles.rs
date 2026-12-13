@@ -6,7 +6,7 @@ use serde::{Deserialize, Deserializer};
 
 use crate::ConfigError;
 use crate::schema::keys::{self, Action, Chord};
-use crate::schema::settings::Problem;
+use crate::schema::settings::{MenuSettings, Problem};
 
 /// Where a profile's terminal starts.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -322,6 +322,23 @@ pub(crate) fn problems(profiles: &[Profile]) -> Vec<Problem> {
         );
     }
     out
+}
+
+/// Every profile whose shortcut is a menu chord (a whole-file rule: `[menus]`
+/// and `[[profiles]]`), each placed at its own profile's `shortcut`.
+pub(crate) fn menu_clash(profiles: &[Profile], menus: &MenuSettings) -> Vec<Problem> {
+    profiles
+        .iter()
+        .enumerate()
+        .filter_map(|(i, p)| {
+            let message = keys::menu_clash_for(p.shortcut.as_deref()?, menus)?;
+            Some(
+                Problem::new(format!("profile {:?}: {message}", p.name))
+                    .under(i)
+                    .at("shortcut"),
+            )
+        })
+        .collect()
 }
 
 /// Every profile whose shortcut is the chord of an action in

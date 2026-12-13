@@ -39,7 +39,11 @@ impl ClientApp {
                 open_entries: &open,
                 bindings: &self.bindings,
                 alt_tap: self.settings.get().menus.alt_tap,
-                alt_letters: self.settings.get().menus.alt_letters,
+                alt_letters: self
+                    .settings
+                    .get()
+                    .menus
+                    .has_chord_modifier(jetty_config::ChordModifier::Alt),
                 inside_menu: &inside,
             };
             route_in_menu_mode(&mut nav, &input, std::slice::from_ref(unit))

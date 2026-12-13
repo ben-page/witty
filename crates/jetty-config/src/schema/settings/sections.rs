@@ -271,8 +271,43 @@ impl Check for WindowSettings {
     }
 }
 
+/// A modifier that, held with a top menu's letter, opens that menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+#[non_exhaustive]
+pub enum ChordModifier {
+    /// Ctrl plus the letter.
+    Ctrl,
+    /// Alt plus the letter.
+    Alt,
+}
+
+impl ChordModifier {
+    /// The modifier as the file spells it.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Ctrl => "ctrl",
+            Self::Alt => "alt",
+        }
+    }
+}
+
+/// When the menu bar shows each menu's letter.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+#[non_exhaustive]
+pub enum MenuHints {
+    /// The letters show while Jetty mode is on and a chord modifier is held.
+    #[default]
+    Always,
+    /// The letters show only in menus opened from the keyboard.
+    Never,
+}
+
 /// How the menu bar is reached from the keyboard. The `menu_mode`
-/// shortcut always works; these add the Alt key's ways in.
+/// shortcut, when bound, always works; these add the Alt key's ways in and
+/// the menu chords.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
@@ -280,21 +315,44 @@ pub struct MenuSettings {
     /// A lone Alt tap (pressed and released with nothing else between)
     /// enters menu mode. Default `true`.
     pub alt_tap: bool,
-    /// Alt plus a menu's letter opens that menu, as in desktop apps; when
-    /// off, Alt+letter goes to the shell. Default `false`.
-    pub alt_letters: bool,
+    /// The modifiers that, held with a top menu's letter, open that menu
+    /// (menu chords). Default Ctrl and Alt; empty turns the chords off.
+    pub chord_modifiers: Vec<ChordModifier>,
+    /// When the bar shows menu letters. Default [`MenuHints::Always`].
+    pub hints: MenuHints,
+}
+
+impl MenuSettings {
+    /// Whether `m` plus a top menu's letter opens that menu.
+    #[must_use]
+    pub fn has_chord_modifier(&self, m: ChordModifier) -> bool {
+        self.chord_modifiers.contains(&m)
+    }
 }
 
 impl Default for MenuSettings {
     fn default() -> Self {
         Self {
             alt_tap: true,
-            alt_letters: false,
+            chord_modifiers: vec![ChordModifier::Ctrl, ChordModifier::Alt],
+            hints: MenuHints::Always,
         }
     }
 }
 
-impl Check for MenuSettings {}
+impl Check for MenuSettings {
+    /// A modifier listed twice.
+    fn problems(&self) -> Vec<Problem> {
+        [ChordModifier::Ctrl, ChordModifier::Alt]
+            .into_iter()
+            .filter(|m| self.chord_modifiers.iter().filter(|x| *x == m).count() > 1)
+            .map(|m| {
+                Problem::new(format!("chord_modifiers lists {} twice", m.name()))
+                    .at("chord_modifiers")
+            })
+            .collect()
+    }
+}
 
 /// Shell integration (prompt marks injected into launched shells).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -854,16 +912,23 @@ pub(super) enum Tied {
     Keys,
     Profiles,
     DefaultProfile,
+    Menus,
 }
 
 impl Tied {
-    pub(super) const ALL: [Self; 3] = [Self::Keys, Self::Profiles, Self::DefaultProfile];
+    pub(super) const ALL: [Self; 4] = [
+        Self::Keys,
+        Self::Profiles,
+        Self::DefaultProfile,
+        Self::Menus,
+    ];
 
     pub(super) fn name(self) -> &'static str {
         match self {
             Self::Keys => "keys",
             Self::Profiles => "profiles",
             Self::DefaultProfile => "default_profile",
+            Self::Menus => "menus",
         }
     }
 }
@@ -875,16 +940,27 @@ pub(super) enum Pair {
     Shortcuts,
     /// `default_profile` names a profile.
     DefaultProfile,
+    /// No `[keys]` chord is a menu chord.
+    MenusKeys,
+    /// No profile shortcut is a menu chord.
+    MenusProfiles,
 }
 
 impl Pair {
-    pub(super) const ALL: [Self; 2] = [Self::Shortcuts, Self::DefaultProfile];
+    pub(super) const ALL: [Self; 4] = [
+        Self::Shortcuts,
+        Self::DefaultProfile,
+        Self::MenusKeys,
+        Self::MenusProfiles,
+    ];
 
     /// (the key fitted to, the key that must fit it).
     pub(super) fn keys(self) -> (Tied, Tied) {
         match self {
             Self::Shortcuts => (Tied::Keys, Tied::Profiles),
             Self::DefaultProfile => (Tied::Profiles, Tied::DefaultProfile),
+            Self::MenusKeys => (Tied::Menus, Tied::Keys),
+            Self::MenusProfiles => (Tied::Menus, Tied::Profiles),
         }
     }
 
@@ -903,6 +979,11 @@ impl Pair {
                 .map(|name| Problem::new(format!("default_profile {name:?} names no profile")))
                 .into_iter()
                 .collect(),
+            Self::MenusKeys => keys::menu_clashes(&s.keys, &s.menus)
+                .into_iter()
+                .map(|(action, message)| Problem::new(message).at(action.as_str()))
+                .collect(),
+            Self::MenusProfiles => profiles::menu_clash(&s.profiles, &s.menus),
         }
     }
 }

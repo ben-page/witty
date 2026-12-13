@@ -801,7 +801,6 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
         // Alt+E with menu mode off opens Edit; the overlay's search box sees
         // neither the press nor its text.
         let mut app = overview();
-        app.settings.get_mut().menus.alt_letters = true;
         app.frame(vec![press_with(Key::F, Modifiers::CTRL)]);
         app.frame(vec![press(Key::B), text("b")]);
         assert_eq!(query(&app).as_deref(), Some("b"), "the search box types");

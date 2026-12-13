@@ -101,6 +101,8 @@ mod tests {
         let mut keys = KeyOverrides::default();
         keys.0
             .insert("new_tab".to_owned(), "ctrl+shift+k".to_owned());
+        keys.0
+            .insert("menu_mode".to_owned(), "ctrl+shift+space".to_owned());
         let mut bound = bindings(&keys).unwrap();
         bound.retain(|(_, a)| *a != Action::ClosePane);
         let mut htop = Profile::default();
@@ -188,7 +190,10 @@ mod tests {
 
     #[test]
     fn alt_tap_row_is_absent_when_the_tap_is_off() {
-        let bound = bindings(&KeyOverrides::default()).unwrap();
+        let mut keys = KeyOverrides::default();
+        keys.0
+            .insert("menu_mode".to_owned(), "ctrl+shift+space".to_owned());
+        let bound = bindings(&keys).unwrap();
         let rows = shortcut_rows(&facts(&bound, &[], &[]), false);
         assert!(rows.iter().all(|(w, _)| !w.contains("Alt tap")));
         assert!(rows.iter().any(|(w, _)| w == "Menu Mode"));

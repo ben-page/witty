@@ -25,7 +25,10 @@ pub(crate) use edit::COMMENTED;
 pub(crate) use edit::test_support;
 pub use edit::{SettingEdit, SettingValue, edit_text};
 pub use file_read::{FileRead, SaveOutcome};
-pub use keys::{Action, Chord, bindings, default_bindings, parse_chord};
+pub use keys::{
+    Action, Chord, REFUSED_TOP_LETTERS, TOP_MENU_LETTERS, TopMenuLetter, bindings,
+    default_bindings, menu_chord_menu, parse_chord,
+};
 pub use links::LinksSettings;
 pub use notifications::{NotificationSettings, NotifyWhen, TraySettings};
 pub use panes::{DEFAULT_UNFOCUSED_DIM, PaneSettings};
@@ -38,9 +41,10 @@ pub use schemes::{SCHEME_NAMES, scheme};
 pub use selection::{DEFAULT_WORD_CHARS, MAX_WORD_CHARS_BYTES, SelectionSettings};
 pub(crate) use settings::parse;
 pub use settings::{
-    ACTIVITY_PANEL_WIDTH_MAX, ACTIVITY_PANEL_WIDTH_MIN, ActivityPanelSettings, ColorScheme,
-    CursorSettings, CursorStyle, FontSettings, GpuSettings, KeyOverrides, KeyboardSettings, Loaded,
-    MAX_FONT_FALLBACK_BYTES, MAX_FONT_FALLBACKS, MenuSettings, NewTerminal, OverviewSettings,
-    PanelSide, PowerPreference, Rgb, RowLayout, Settings, ShellIntegrationSettings, StatusSettings,
-    TabPosition, TabSettings, TabStyle, WindowMode, WindowSettings, WorkspaceSettings,
+    ACTIVITY_PANEL_WIDTH_MAX, ACTIVITY_PANEL_WIDTH_MIN, ActivityPanelSettings, ChordModifier,
+    ColorScheme, CursorSettings, CursorStyle, FontSettings, GpuSettings, KeyOverrides,
+    KeyboardSettings, Loaded, MAX_FONT_FALLBACK_BYTES, MAX_FONT_FALLBACKS, MenuHints, MenuSettings,
+    NewTerminal, OverviewSettings, PanelSide, PowerPreference, Rgb, RowLayout, Settings,
+    ShellIntegrationSettings, StatusSettings, TabPosition, TabSettings, TabStyle, WindowMode,
+    WindowSettings, WorkspaceSettings,
 };

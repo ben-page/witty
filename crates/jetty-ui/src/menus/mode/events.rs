@@ -88,7 +88,7 @@ fn other_modifier(m: Modifiers) -> bool {
     m.ctrl || m.shift || m.command || m.mac_cmd
 }
 
-/// With `alt_letters` on, Alt plus a top menu's letter opens that menu:
+/// With Alt a chord modifier, Alt plus a top menu's letter opens that menu:
 /// `Some(index)`. Alt only: with Ctrl or Shift as well it is a shortcut.
 #[must_use]
 pub fn alt_letter_opens(tops: &[TopMenu], key: Key, mods: Modifiers) -> Option<usize> {
@@ -109,7 +109,7 @@ pub struct MenuInput<'a> {
     pub bindings: &'a [(Chord, Action)],
     /// A lone Alt tap enters menu mode (`[menus] alt_tap`).
     pub alt_tap: bool,
-    /// Alt plus a top menu's letter opens it (`[menus] alt_letters`).
+    /// Alt plus a top menu's letter opens it (on when Alt is in `[menus] chord_modifiers`).
     pub alt_letters: bool,
     /// Whether a point is inside an open menu (a click elsewhere leaves).
     pub inside_menu: &'a dyn Fn(Pos2) -> bool,
@@ -121,7 +121,7 @@ pub struct MenuInput<'a> {
 /// enter it), a press's text with it.
 ///
 /// Enters on a lone Alt tap (with `alt_tap`) or Alt+letter (with
-/// `alt_letters`); the leader chord enters through the normal shortcut
+/// the Alt chord modifier); the leader chord enters through the normal shortcut
 /// path. Leaves on the leader chord or an Alt tap while on, on focus loss,
 /// and on a pointer press outside the open menus.
 pub(crate) fn menu_event(
@@ -196,7 +196,7 @@ pub(crate) fn menu_event(
 }
 
 /// An event while menu mode is off: drops the repeats of the key that ended
-/// the mode, and opens a menu on Alt+letter (`alt_letters`).
+/// the mode, and opens a menu on Alt+letter (Alt a chord modifier).
 fn off_event(nav: &mut MenuNav, input: &MenuInput<'_>, ev: &Event) -> Option<MenuKey> {
     if nav.drop_repeats {
         match ev {
@@ -220,7 +220,7 @@ fn off_event(nav: &mut MenuNav, input: &MenuInput<'_>, ev: &Event) -> Option<Men
     None
 }
 
-/// [`alt_letter_opens`] when `alt_letters` is on.
+/// [`alt_letter_opens`] when `alt_letters` is set.
 fn alt_letter(input: &MenuInput<'_>, key: Key, mods: Modifiers) -> Option<usize> {
     if input.alt_letters {
         alt_letter_opens(input.tops, key, mods)

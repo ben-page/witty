@@ -100,9 +100,9 @@ struct Loader<'a> {
     /// Each error with its byte offset, for file order.
     errors: Vec<(usize, ConfigError)>,
     /// Where each tied key's value came from, by [`Tied`].
-    sources: [Source; 3],
+    sources: [Source; 4],
     /// The file's entry for each tied key, by [`Tied`].
-    tied: [Option<Entry<'a>>; 3],
+    tied: [Option<Entry<'a>>; 4],
 }
 
 /// The value of a key that failed: `base`, unless that breaks a rule of its
@@ -144,8 +144,8 @@ impl<'a> Loader<'a> {
             defaults,
             out: defaults.clone(),
             errors: Vec::new(),
-            sources: [Source::Default; 3],
-            tied: [None, None, None],
+            sources: [Source::Default; 4],
+            tied: [None, None, None, None],
         }
     }
 
@@ -216,7 +216,7 @@ impl<'a> Loader<'a> {
             }),
             "default_profile" => tie!(default_profile, Tied::DefaultProfile, no_rules),
             "shell_integration" => take!(shell_integration),
-            "menus" => take!(menus),
+            "menus" => tie!(menus, Tied::Menus, Check::problems),
             "window" => take!(window),
             "new_terminal" => take!(new_terminal, no_rules),
             "workspaces" => take!(workspaces),
@@ -312,6 +312,13 @@ impl<'a> Loader<'a> {
                 from_file,
                 no_rules,
             ),
+            Tied::Menus => step(
+                &mut self.out.menus,
+                &b.menus,
+                &d.menus,
+                from_file,
+                Check::problems,
+            ),
         };
     }
 
@@ -379,6 +386,7 @@ impl<'a> Loader<'a> {
             self.out
                 .default_profile
                 .clone_from(&self.defaults.default_profile);
+            self.out.menus.clone_from(&self.defaults.menus);
         }
     }
 

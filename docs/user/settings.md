@@ -44,7 +44,7 @@ If `config.toml` changes while the dialog is open (you edit it by hand, or anoth
 changed show the new values; your changed rows keep your edits. Save writes only the rows you changed, so it never
 undoes another change to the file. Each window's dialog keeps its own edits.
 
-The dialog edits every single-value setting but `links.editor`. `[keys]`, `[[profiles]]`, `font.fallbacks`, `shell`
+The dialog edits every single-value setting but `links.editor`. `[keys]`, `[[profiles]]`, `font.fallbacks`, `menus.chord_modifiers`, `shell`
 and `links.editor` stay in the file.
 When the file has errors, a banner at the top of the dialog lists the first ten, then "and N more", until a reload has
 none. Save still works beside an error elsewhere in the file, and that text is kept as it is. It is refused only when
@@ -186,7 +186,8 @@ to resize.
 | Setting | Default | Range |
 |---|---|---|
 | `alt_tap` | `true` | `true` or `false`; a lone Alt tap enters menu mode |
-| `alt_letters` | `false` | `true` or `false`; Alt plus a menu letter opens that menu |
+| `chord_modifiers` | `["ctrl", "alt"]` | `["ctrl", "alt"]`, `["ctrl"]`, `["alt"]` or `[]`; Ctrl or Alt plus a menu letter opens that menu; edited in the file only |
+| `hints` | `"always"` | `"always"` or `"never"`; `never`: menu letters show only in menus opened from the keyboard |
 
 See [keyboard](keyboard.md).
 

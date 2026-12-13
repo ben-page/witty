@@ -429,6 +429,8 @@ fn every_documented_key_has_an_entry() {
     let excluded = [
         // A list of family names.
         "font.fallbacks",
+        // A list of modifiers.
+        "menus.chord_modifiers",
         // A list: the program, then its arguments.
         "shell",
         // A map from action to chord; the keyboard page points to it.
