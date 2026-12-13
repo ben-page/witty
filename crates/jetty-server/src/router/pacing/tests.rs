@@ -23,7 +23,12 @@ fn at(ms: u64) -> Moment {
 /// Window [`W`] with two tabs, the second active, its view sent at `at(0)`: returns the harness, the second tab's
 /// terminal (shown and focused) and the first tab's. What the window was sent so far is taken.
 fn two_tabs() -> (RouterHarness, TerminalId, TerminalId) {
-    let mut h = RouterHarness::new(ServerConfig::for_tests());
+    two_tabs_of(ServerConfig::for_tests())
+}
+
+/// [`two_tabs`] with server config `cfg`.
+fn two_tabs_of(cfg: ServerConfig) -> (RouterHarness, TerminalId, TerminalId) {
+    let mut h = RouterHarness::new(cfg);
     assert_eq!(h.r.intervals.view_pace, Duration::from_millis(PACE));
     h.attach(W, AttachTo::Default);
     let first = h.r.connections.terms_of(WindowId::from(W))[0];
@@ -179,6 +184,114 @@ fn a_window_that_leaves_while_pending_is_skipped() {
 
     h.tick(at(1 + PACE));
     assert_eq!(view_count(&h.sent(W)), 0, "a view after the window left");
+}
+
+/// A window closed on purpose (its workspace ended) while a title waits: its pending view is dropped with it, so the
+/// router has nothing to wake for and the interval's end sends nothing.
+#[test]
+fn a_window_closed_while_pending_is_forgotten() {
+    let (mut h, t, _) = two_tabs();
+    retitle(&mut h, t, "a", 1);
+    retitle(&mut h, t, "b", 2);
+    let ws =
+        h.r.connections
+            .workspace_of(WindowId::from(W))
+            .expect("a workspace");
+
+    h.from(
+        W,
+        ClientMsg::EndWorkspace {
+            workspace: ws.into(),
+        },
+        at(5),
+    );
+    assert!(
+        h.sent(W)
+            .iter()
+            .any(|m| matches!(m, ServerMsg::WindowClosed)),
+        "the window was not closed"
+    );
+    assert_eq!(
+        h.r.view_pace.deadline(),
+        None,
+        "a pending view outlived its closed window"
+    );
+
+    h.tick(at(1 + PACE));
+    assert_eq!(view_count(&h.sent(W)), 0, "a view after the window closed");
+}
+
+/// A window let go for overflowing its queue while a title waits: its pending view is dropped with it, so the
+/// router has nothing to wake for and the interval's end sends nothing.
+#[test]
+fn a_window_dropped_for_overflow_while_pending_is_forgotten() {
+    let mut cfg = ServerConfig::for_tests();
+    cfg.queue_budget.msgs = 32;
+    let (mut h, t, _) = two_tabs_of(cfg);
+    retitle(&mut h, t, "a", 1);
+    retitle(&mut h, t, "b", 2);
+    let _ = h.sent(W);
+
+    // Twice the budget: the queue refuses once it is over it, and the turn's detach point lets the window go.
+    for _ in 0..64 {
+        h.r.connections
+            .send(WindowId::from(W), ServerMsg::notice("filler"));
+    }
+    h.tick(at(5));
+    assert!(
+        h.r.connections.any(WindowId::from(W)).is_none(),
+        "the window was not let go"
+    );
+    assert_eq!(
+        h.r.view_pace.deadline(),
+        None,
+        "a pending view outlived its dropped window"
+    );
+
+    h.tick(at(1 + PACE));
+    assert_eq!(
+        view_count(&h.sent(W)),
+        0,
+        "a view after the window was dropped"
+    );
+}
+
+/// A split while the other tab's title waits sends one view, with that latest title; nothing is left for the
+/// interval's end.
+#[test]
+fn a_split_during_a_pending_view_sends_one_view_with_the_latest_titles() {
+    let (mut h, t, first) = two_tabs();
+    retitle(&mut h, first, "a", 1);
+    assert_eq!(
+        titles(&h.sent(W), first),
+        [Some("a".to_owned())],
+        "the first title"
+    );
+    retitle(&mut h, first, "b", 2);
+    assert_eq!(view_count(&h.sent(W)), 0, "the second title waits");
+
+    h.from(
+        W,
+        ClientMsg::Split {
+            term: jetty_protocol::TerminalId::from(t.get()),
+            dir: jetty_protocol::SplitDir::Right,
+        },
+        at(5),
+    );
+    let sent = h.sent(W);
+    assert_eq!(view_count(&sent), 1, "views for the split");
+    assert_eq!(
+        titles(&sent, first),
+        [Some("b".to_owned())],
+        "the split's view of the retitled tab"
+    );
+
+    h.tick(at(1 + PACE));
+    assert_eq!(
+        view_count(&h.sent(W)),
+        0,
+        "a stale view at the interval's end"
+    );
 }
 
 /// A window that switches to another workspace while a title of its old one waits gets that switch's view, and no
