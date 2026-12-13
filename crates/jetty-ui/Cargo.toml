@@ -24,6 +24,8 @@ jetty-preview.workspace = true
 egui.workspace = true
 egui-wgpu.workspace = true
 eframe.workspace = true
+# The system's fonts for characters Inter and egui's fonts lack (CJK and other scripts): `system_fonts`.
+egui_system_font_provider.workspace = true
 crossbeam-channel.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

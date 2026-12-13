@@ -59,9 +59,10 @@ impl AtlasState {
 
 /// Whether egui rebuilt its font atlas since `before` (`None`: nothing
 /// seen yet): the fill ratio fell, or the text options changed. (Fonts are
-/// also rebuilt by `set_fonts`, `add_font` or a new rasterizer: Jetty calls
-/// `set_fonts` once, in `ClientApp::new` before the first frame, when
-/// nothing is cached yet, and never the others; a rebuilt atlas starts
+/// also rebuilt by `set_fonts`, `add_font`, `add_font_provider` or a new
+/// rasterizer: Jetty calls `set_fonts` once, in `ClientApp::new` before the
+/// first frame, when nothing is cached yet, and `add_font_provider` once,
+/// when the system fonts are ready (`system_fonts`); a rebuilt atlas starts
 /// empty, so its ratio falls too.)
 pub(super) fn atlas_was_reset(before: Option<AtlasState>, now: AtlasState) -> bool {
     before.is_some_and(|b| now.fill_ratio < b.fill_ratio || now.text_options != b.text_options)

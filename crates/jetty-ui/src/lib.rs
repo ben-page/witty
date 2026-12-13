@@ -27,7 +27,7 @@
 //! letters (`menus::tree`), menu mode's keys (`menus::mode`), the workspace
 //! switcher's rules (`workspaces`), the activity panel's entries, row text
 //! and open state (`activity`), the Overview's rows, actions and outcomes
-//! (`overview`), the single-line text field (`line_field`) and its text drawn with a preedit (`field_text`), the search bar's query, matches and requests (`search`),
+//! (`overview`), the system's fonts for what the chrome's fonts lack (`system_fonts`), the single-line text field (`line_field`) and its text drawn with a preedit (`field_text`), the search bar's query, matches and requests (`search`),
 //! select mode's keyboard cursor and selection (`select_mode`), the latency
 //! trace's update stamps (`latency`), the window title (`window_title`), what a new window shows (`window_target`), the
 //! settings in effect with this window's overrides of them
@@ -106,6 +106,7 @@ mod settings_dialog;
 mod settings_port;
 mod shortcuts;
 mod status;
+mod system_fonts;
 mod tab_drag;
 mod tabs;
 pub mod term_view;

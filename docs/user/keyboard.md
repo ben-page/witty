@@ -214,7 +214,7 @@ Jetty works with input methods such as fcitx5 and IBus, for Chinese, Japanese, K
 - Clicking in a terminal, or anything else that moves the keyboard to another terminal or field, cancels the
   composition.
 - The search bar and the Overview's search box take input methods too: the preedit shows after the query, and committing
-  types into the query. Chinese, Japanese and Korean text in them shows as boxes for now (#471).
+  types into the query.
 - Input methods are off in terminals while a dialog, menu mode, resize mode, select mode, the search bar or the Overview
   is open, when no terminal is open, and while the window does not have focus. In the Overview they work only in its
   search box. Text fields in dialogs and the palette take input methods as usual.

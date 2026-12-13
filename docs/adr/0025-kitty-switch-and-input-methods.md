@@ -28,7 +28,7 @@ Programs ask terminals for precise keys (Shift+Enter, Ctrl+I apart from Tab, a b
 ## Consequences
 - Shift+Enter in Claude Code, and unambiguous Esc and Ctrl+I in Neovim and Helix, depend on the engine; the switch only lets a user turn them off.
 - Any new mode or field that takes keys must update the input method's target (`target_of`).
-- Known limit: egui's fonts have no CJK glyphs, so CJK text in the search bar and the Overview's search box, composing or committed, shows as boxes (#471).
+- CJK text in the search bar and the Overview's search box, composing or committed, is drawn with the fonts the system's font fallback finds ([ADR-0041](0041-the-chrome-finds-missing-glyphs-in-the-systems-fonts.md)).
 - A key release arrives for a press the terminal received, never for one a shortcut, menu mode or a dialog took.
 - Known limit, not measured: an input method that sends its events in a later frame than the interrupt still reaches the new terminal. A late commit would be typed there. A late non-empty preedit would start a new composition in the new terminal, and while it shows Jetty consumes every key press and text (D11) until an empty preedit, a click or focus loss, so the terminal would seem to stop taking keys. egui-winit forwards no enable/disable signal, so Jetty cannot tell these events from new ones. A later guard could drop a non-empty preedit that arrives with nothing showing in the one frame after an interrupt.
 - Nothing here has been run against a real input method or a real kitty-aware program; the owner's checks are in the plan's Results.

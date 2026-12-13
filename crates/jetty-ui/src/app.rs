@@ -63,8 +63,8 @@
 //! in-memory connection), `session_tests` (the connection's production path),
 //! `pointer_tests`, `ime_tests`, `ime_field_tests`, `activity_tests`, `links_tests`,
 //! `tab_id_tests`, `paste_tests`, `end_workspace_tests`, `key_tag_tests`,
-//! `key_text_tests`, `keypad_tests`, `overview_tests`, `preview_hold_tests`
-//! and `tab_bar_tests`.
+//! `key_text_tests`, `keypad_tests`, `overview_tests`, `preview_hold_tests`,
+//! `system_fonts_tests` and `tab_bar_tests`.
 
 #[cfg(test)]
 mod activity_tests;
@@ -128,6 +128,8 @@ mod session;
 #[cfg(test)]
 mod session_tests;
 mod settings_view;
+#[cfg(test)]
+mod system_fonts_tests;
 #[cfg(test)]
 mod tab_bar_tests;
 #[cfg(test)]
@@ -318,7 +320,9 @@ pub(crate) fn not_launched(e: &CapError) -> String {
 /// Window options the app relies on: the wgpu renderer, the app id and icon
 /// that tie the window to `jetty.desktop`, and egui's
 /// clipboard shortcuts turned off so Ctrl+C, Ctrl+V and Ctrl+X reach the
-/// shell as keys (copy and paste are Ctrl+Shift+C/V, see `KeyRouter`).
+/// shell as keys (copy and paste are Ctrl+Shift+C/V, see `KeyRouter`), and
+/// eframe's system font fallback off: the window installs its own, guarded
+/// (`system_fonts`).
 ///
 /// `transparent` creates the window with an alpha surface: pass `true` only when
 /// `[window] opacity` is below 1.0 at start, as an opaque surface is cheaper for the compositor.
@@ -339,6 +343,8 @@ pub fn native_options(transparent: bool, gpu: GpuPower) -> eframe::NativeOptions
         renderer: eframe::Renderer::Wgpu,
         viewport,
         clipboard_shortcuts: false,
+        // The window installs the system font provider itself, guarded (`system_fonts`).
+        system_font_fallback: false,
         wgpu_options: egui_wgpu::WgpuConfiguration {
             wgpu_setup: crate::gpu::wgpu_setup(gpu),
             ..Default::default()
@@ -652,6 +658,8 @@ pub struct ClientApp {
     keys: KeyRouter,
     /// Input-method composition: the preedit and the terminal it belongs to.
     ime: ime::ImeUi,
+    /// The system's fonts for what the chrome's fonts lack, until egui has them.
+    system_fonts: crate::system_fonts::SystemFonts,
     /// The focus last reported to the server.
     focus: FocusState,
     /// The selection, the word span asked for, who asked for each copy, and
@@ -859,6 +867,7 @@ impl ClientApp {
             other_key_tap: Box::new(NoKeyTap),
             keys: KeyRouter::default(),
             ime: ime::ImeUi::default(),
+            system_fonts: crate::system_fonts::SystemFonts::start(),
             focus: FocusState::default(),
             selection: SelectionState::default(),
             pointer: PointerState::default(),

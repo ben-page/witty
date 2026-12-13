@@ -59,6 +59,8 @@ impl ClientApp {
             self.pace();
         }
         self.run_debug_actions();
+        // Never waits: the provider arrives when its scan is done.
+        self.system_fonts.install_when_ready(&self.ctx);
         self.handle_keys();
         self.chrome(ui);
         self.central(ui, frame.wgpu_render_state());
