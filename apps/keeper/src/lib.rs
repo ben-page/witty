@@ -2,10 +2,11 @@
 //! master and a handle on its program, reaps orphans and restarts a crashed server (ADR-0037). `main.rs` is the
 //! composition only: the lock, the log, the session, the subreaper, the socket and the threads.
 //!
-//! - [`Table`] (`table`): the servers and the terminals held, and what to do when a process ends. Pure.
+//! - [`Table`] (`table`): the servers and the terminals held, the upgrade in progress, and what to do when a
+//!   process ends. Pure.
 //! - [`Keeper`] (`keeper`): the main thread's state machine over the table and the connections. Behind its seams
-//!   ([`Hold`], [`Processes`], each connection's [`Link`], and `now` given to each handler), it makes no OS call,
-//!   so it is unit-tested.
+//!   ([`Hold`], [`Processes`], each connection's [`Link`], and `now` given to each handler), it makes no OS call
+//!   but an upgrade's socketpair, so it is unit-tested.
 //! - `conn`: the accept thread and each connection's reader and writer threads.
 //! - `os`: the OS side of the seams ([`Held`], [`OsProcesses`]).
 //!
@@ -18,14 +19,18 @@ mod os;
 mod table;
 
 pub use conn::{Event, HELLO_WAIT, Link, Out, accept_loop};
-pub use keeper::{DECIDE_WAIT, Flow, Hold, IDLE_GRACE, Keeper, Processes, UNCONNECTED_WAIT};
+pub use keeper::{
+    DECIDE_WAIT, Flow, Hold, IDLE_GRACE, KILL_WAIT, Keeper, Processes, UNCONNECTED_WAIT,
+};
 pub use os::{Held, OsProcesses, open_append};
-pub use table::{Decision, MAX_RESTARTS, RESTART_WINDOW, Table};
+pub use table::{Decision, MAX_RESTARTS, RESTART_WINDOW, Table, TakeoverError};
 
 use jetty_protocol::keeper::{Role, ToKeeper};
 
 /// Whether a connection that said `Hello { role }` may send `msg`. A starter may only start a server; a server may
-/// register, close and take terminals; either may list them. A second `Hello` is never allowed.
+/// register, close, take and end terminals, say what it speaks and ask for and report an upgrade; either may list
+/// the terminals and the servers. A second `Hello` is never allowed. A starter waits for its upgrade's end
+/// (`TakeOverDone`) without asking anything.
 #[must_use]
 pub fn allows(role: Role, msg: &ToKeeper) -> bool {
     match msg {
@@ -68,6 +73,20 @@ mod tests {
             proto: KEEPER_PROTO,
             role: Role::Server,
         };
+        let info = ToKeeper::ServerInfo {
+            takeover_proto: 1,
+            build: String::new(),
+        };
+        let take_over = ToKeeper::TakeOver { client: vec![] };
+        let take = ToKeeper::TakeTerminals { from: 1 };
+        let end = ToKeeper::End {
+            server: 1,
+            terminal: TerminalId(1),
+        };
+        let result = ToKeeper::TakeOverResult {
+            ok: true,
+            text: String::new(),
+        };
         for (msg, starter, server) in [
             (&start, true, false),
             (&register, false, true),
@@ -75,6 +94,12 @@ mod tests {
             (&ToKeeper::TakeOrphans, false, true),
             (&ToKeeper::List, true, true),
             (&hello, false, false),
+            (&info, false, true),
+            (&take_over, false, true),
+            (&take, false, true),
+            (&ToKeeper::ListServers, true, true),
+            (&end, false, true),
+            (&result, false, true),
         ] {
             assert_eq!(allows(Role::Starter, msg), starter, "starter: {msg:?}");
             assert_eq!(allows(Role::Server, msg), server, "server: {msg:?}");

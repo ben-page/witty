@@ -51,7 +51,8 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             ChildExit::Signal(_) => None,
         };
         if !self.table.is_server(pid) {
-            if let Some((server, terminal)) = self.table.orphan_exited(pid) {
+            let ended = self.ended_orphans.remove(&pid);
+            if let Some((server, terminal)) = self.table.orphan_exited(pid).or(ended) {
                 if let Some(&conn) = self.server_conns.get(&server) {
                     self.send(conn, FromKeeper::Exited { terminal, code });
                 } else {
@@ -121,11 +122,21 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
         Flow::Go
     }
 
-    /// Decides reaped server `pid`'s exit at `now`, and acts on it.
+    /// Decides reaped server `pid`'s exit at `now`, and acts on it. The new server of an upgrade in progress
+    /// exiting ends the upgrade (the old server keeps everything), and its starter is told.
     fn decide(&mut self, pid: u32, now: Instant) -> Flow {
         self.server_conns.remove(&pid);
         self.connected.remove(&pid);
-        match decide_server_exit(&mut self.table, &self.term, pid, now) {
+        let was_new = self.table.takeover().map(|(_, new)| new) == Some(pid);
+        let decision = decide_server_exit(&mut self.table, &self.term, pid, now);
+        if was_new {
+            tracing::warn!(
+                server = pid,
+                "the new server exited mid-upgrade; the upgrade failed"
+            );
+            self.takeover_done(false, super::upgrade::NEW_EXITED.into());
+        }
+        match decision {
             Decision::Restart {
                 exe,
                 args,
@@ -151,7 +162,8 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                 tracing::info!("no restart; what is held stays held");
                 Flow::Go
             }
-            Decision::Exit => Flow::Exit,
+            // Unless a program ended is still to be killed.
+            Decision::Exit => self.exit_if_empty(),
         }
     }
 }

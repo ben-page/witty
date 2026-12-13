@@ -12,24 +12,55 @@ use super::exits::decide_server_exit;
 use super::*;
 use std::time::Duration;
 
-use crate::{DECIDE_WAIT, Decision, MAX_RESTARTS, UNCONNECTED_WAIT};
+use crate::{DECIDE_WAIT, Decision, KILL_WAIT, MAX_RESTARTS, UNCONNECTED_WAIT};
+use jetty_platform::Signal;
 
 /// Held as the keeper holds it, over any two descriptors: its program has exited once the second (standing in for
-/// the pidfd) is a pipe's read end with something written to it.
+/// the pidfd) is a pipe's read end with something written to it. Each signal sent is recorded on the test's thread
+/// ([`signals`]).
 #[derive(Debug)]
-struct FakeHeld([OwnedFd; 2]);
+struct FakeHeld {
+    master: Option<OwnedFd>,
+    pidfd: OwnedFd,
+}
+
+thread_local! {
+    /// Every signal a [`FakeHeld`] on this thread was asked to send, in order.
+    static SIGNALS: RefCell<Vec<Signal>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Every signal sent to a held program on this test's thread so far.
+fn signals() -> Vec<Signal> {
+    SIGNALS.with(|s| s.borrow().clone())
+}
 
 impl Hold for FakeHeld {
     fn from_fds(master: OwnedFd, pidfd: OwnedFd) -> Self {
-        Self([master, pidfd])
+        Self {
+            master: Some(master),
+            pidfd,
+        }
     }
 
     fn copies(&self) -> io::Result<[OwnedFd; 2]> {
-        Ok([self.0[0].try_clone()?, self.0[1].try_clone()?])
+        let master = self
+            .master
+            .as_ref()
+            .ok_or_else(|| io::Error::other("closed"))?;
+        Ok([master.try_clone()?, self.pidfd.try_clone()?])
     }
 
     fn has_exited(&self) -> bool {
-        jetty_platform::wait_readable(&self.0[1], Some(std::time::Duration::ZERO)).unwrap_or(false)
+        jetty_platform::wait_readable(&self.pidfd, Some(std::time::Duration::ZERO)).unwrap_or(false)
+    }
+
+    fn signal(&self, sig: Signal) -> io::Result<()> {
+        SIGNALS.with(|s| s.borrow_mut().push(sig));
+        Ok(())
+    }
+
+    fn close_master(&mut self) {
+        self.master = None;
     }
 }
 
@@ -190,10 +221,13 @@ impl Rig {
         self.keeper.reap(self.now)
     }
 
-    /// `wait` later: the exits due by then are decided.
+    /// `wait` later: the exits due by then are decided, and the kills due are done.
     fn later(&mut self, wait: Duration) -> Flow {
         self.now += wait;
-        self.keeper.decide_due(self.now)
+        match self.keeper.decide_due(self.now) {
+            Flow::Go => self.keeper.kill_due(self.now),
+            Flow::Exit => Flow::Exit,
+        }
     }
 
     /// Connection `conn` ends.
@@ -361,7 +395,7 @@ fn per_terminal_lines_are_not_logged_at_info() {
     for line in [
         "holding a terminal",
         "closed a terminal",
-        "handed over an orphan",
+        "handed over a terminal",
     ] {
         assert!(!log.contains(line), "{line:?} at info:\n{log}");
     }
@@ -408,3 +442,4 @@ fn a_pending_sigterm_is_applied_before_a_server_exit_is_decided() {
 }
 
 mod exits;
+mod takeover;

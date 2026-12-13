@@ -1,6 +1,7 @@
 //! The keeper's main thread: it owns the [`Table`] and the connections, and makes every decision. Its seams keep
 //! it free of OS calls, so it is unit-tested: each connection's [`Link`] (an outbox), [`Processes`] (starting and
-//! reaping servers), [`Hold`] (what is held for a terminal), and the clock, given to each handler as `now`.
+//! reaping servers), [`Hold`] (what is held for a terminal), and the clock, given to each handler as `now`. The one
+//! OS call left, an upgrade's socketpair, has no effect outside the process.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
@@ -11,15 +12,18 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, never, select};
-use jetty_platform::ChildExit;
+use jetty_platform::{ChildExit, Signal};
+use jetty_protocol::TerminalId;
 use jetty_protocol::keeper::{FromKeeper, Role, ToKeeper};
 
 use crate::Table;
 use crate::conn::{Event, HELLO_WAIT, Link, Out};
 
 mod exits;
+mod upgrade;
 
 pub use exits::{DECIDE_WAIT, UNCONNECTED_WAIT};
+pub use upgrade::KILL_WAIT;
 
 /// How long a keeper with nothing held and no server waits, after the last connection it saw, before it exits: a
 /// keeper started for a start that never came, or whose only callers listed and left. Three hello waits, so a
@@ -37,6 +41,13 @@ pub trait Hold {
     fn copies(&self) -> io::Result<[OwnedFd; 2]>;
     /// Whether the terminal's program has exited (reaped or not), as its pidfd says.
     fn has_exited(&self) -> bool;
+    /// Sends the terminal's program `sig` through its pidfd.
+    ///
+    /// # Errors
+    /// The signal could not be sent (the program has been reaped, say).
+    fn signal(&self, sig: Signal) -> io::Result<()>;
+    /// Closes the copy of the master, keeping the pidfd (to kill the program later).
+    fn close_master(&mut self);
 }
 
 /// How the keeper starts its servers and learns of its children's exits.
@@ -78,10 +89,15 @@ struct Outbox {
 }
 
 impl Outbox {
+    /// Whether the connection's version has `msg`.
+    fn speaks(&self, msg: &FromKeeper) -> bool {
+        msg.since() <= self.proto
+    }
+
     /// Queues `out`, unless the connection's version does not have its message (it is dropped, with its
     /// descriptors), or the writer has stopped.
     fn send(&self, out: Out) {
-        if out.msg.since() > self.proto {
+        if !self.speaks(&out.msg) {
             tracing::debug!(
                 proto = self.proto,
                 since = out.msg.since(),
@@ -122,6 +138,13 @@ pub struct Keeper<H, P> {
     /// The servers reaped whose exit is not decided yet, waiting for their connections' last messages
     /// (see `exits`).
     reaped: HashMap<u32, exits::Reaped>,
+    /// The starter connection waiting for the upgrade in progress to end (`TakeOverDone`).
+    takeover_starter: Option<u64>,
+    /// Programs told to hang up (`End`), each killed at its time unless it has exited (see `upgrade`).
+    ending: Vec<upgrade::Ending<H>>,
+    /// The keeper's children among the ended programs, by pid, with the server and terminal their exit is
+    /// reported to once reaped.
+    ended_orphans: HashMap<u32, (u32, TerminalId)>,
 }
 
 impl<H: Hold, P: Processes> Keeper<H, P> {
@@ -139,6 +162,9 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             open: HashMap::new(),
             connected: HashSet::new(),
             reaped: HashMap::new(),
+            takeover_starter: None,
+            ending: Vec::new(),
+            ended_orphans: HashMap::new(),
         }
     }
 
@@ -147,8 +173,9 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
         let mut events = events;
         let term = self.term.clone();
         loop {
-            // With nothing held and no server, the keeper exits once no connection has come for the grace.
-            let idle = if self.table.is_empty() {
+            // With nothing held, no server and no kill due, the keeper exits once no connection has come for the
+            // grace.
+            let idle = if self.is_empty() {
                 crossbeam_channel::at(self.last_seen + IDLE_GRACE)
             } else {
                 never()
@@ -157,6 +184,8 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             let decide = self
                 .next_decision()
                 .map_or_else(never, crossbeam_channel::at);
+            // An ended program that ignored its hangup is killed at its time.
+            let kill = self.next_kill().map_or_else(never, crossbeam_channel::at);
             let flow = select! {
                 recv(events) -> event => if let Ok(event) = event {
                     self.on_event(event, Instant::now())
@@ -168,6 +197,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                 },
                 recv(child) -> _ => self.reap(Instant::now()),
                 recv(decide) -> _ => self.decide_due(Instant::now()),
+                recv(kill) -> _ => self.kill_due(Instant::now()),
                 recv(term) -> _ => self.on_term(),
                 recv(idle) -> _ => {
                     tracing::info!("idle: nothing held, no server and no connection");
@@ -256,7 +286,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                 let _ = verdict.send(accepted);
                 Flow::Go
             }
-            Event::Msg { conn, msg, fds } => self.on_msg(conn, msg, fds),
+            Event::Msg { conn, msg, fds } => self.on_msg(conn, msg, fds, now),
             Event::Gone { conn } => {
                 self.open.remove(&conn);
                 let Some(c) = self.conns.remove(&conn) else {
@@ -281,16 +311,18 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
         }
     }
 
-    #[allow(clippy::too_many_lines)] // one arm per message: the match names every one
-    fn on_msg(&mut self, conn: u64, msg: ToKeeper, fds: Vec<OwnedFd>) -> Flow {
+    fn on_msg(&mut self, conn: u64, msg: ToKeeper, fds: Vec<OwnedFd>, now: Instant) -> Flow {
         let Some(c) = self.conns.get(&conn) else {
             return Flow::Go;
         };
         let peer = c.pid;
         let out = c.out.clone();
-        let from_server = matches!(
+        let from_server = !matches!(
             msg,
-            ToKeeper::Register { .. } | ToKeeper::Close { .. } | ToKeeper::TakeOrphans
+            ToKeeper::Hello { .. }
+                | ToKeeper::StartServer { .. }
+                | ToKeeper::List
+                | ToKeeper::ListServers
         );
         if from_server && !self.table.is_server(peer) {
             // A reaped server's exit is decided only once its connections have ended, so every message it sent
@@ -310,33 +342,8 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                 args,
                 env,
                 log,
-            } => {
-                return self.start_server(conn, exe, args, env, log);
-            }
-            ToKeeper::Register { terminal, pid } => {
-                let Ok([master, pidfd]) = <[OwnedFd; 2]>::try_from(fds) else {
-                    // The reader checked the count.
-                    tracing::error!(conn, "a register without its two descriptors");
-                    return Flow::Go;
-                };
-                let held = H::from_fds(master, pidfd);
-                if self.table.register(peer, terminal, pid, held).is_ok() {
-                    tracing::debug!(
-                        server = peer,
-                        terminal = terminal.0,
-                        pid,
-                        "holding a terminal"
-                    );
-                } else {
-                    // The copies it sent drop here; the copy held stays, so a live program is never hung up.
-                    tracing::warn!(
-                        server = peer,
-                        terminal = terminal.0,
-                        pid,
-                        "refused a register of a terminal held already"
-                    );
-                }
-            }
+            } => return self.start_server(conn, exe, args, env, log),
+            ToKeeper::Register { terminal, pid } => self.register(conn, peer, terminal, pid, fds),
             ToKeeper::Close { terminal } => {
                 if self.table.close(peer, terminal).is_some() {
                     tracing::debug!(server = peer, terminal = terminal.0, "closed a terminal");
@@ -349,49 +356,60 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                 }
             }
             ToKeeper::TakeOrphans => {
-                for (terminal, pid, held) in self.table.take_orphans(peer) {
-                    match held.copies() {
-                        Ok(fds) => {
-                            tracing::debug!(
-                                server = peer,
-                                terminal = terminal.0,
-                                pid,
-                                "handed over an orphan"
-                            );
-                            out.send(Out {
-                                msg: FromKeeper::Orphan { terminal, pid },
-                                fds: fds.into(),
-                            });
-                        }
-                        Err(e) => {
-                            tracing::error!(terminal = terminal.0, error = %e, "an orphan's descriptors cannot be copied");
-                        }
-                    }
-                }
-                out.send(Out::plain(FromKeeper::OrphansDone));
-            }
-            ToKeeper::ServerInfo { .. }
-            | ToKeeper::TakeOver { .. }
-            | ToKeeper::TakeTerminals { .. }
-            | ToKeeper::ListServers
-            | ToKeeper::End { .. }
-            | ToKeeper::TakeOverResult { .. } => {
-                // An upgrade message this keeper does not serve yet: dropped, with the descriptors it carried.
-                tracing::warn!(
-                    conn,
-                    msg = msg.name(),
-                    "an upgrade message not served; ignored"
-                );
+                let taken = self.table.take_orphans(peer);
+                send_terminals(&out, peer, taken);
             }
             ToKeeper::List => {
                 out.send(Out::plain(FromKeeper::Held {
                     terminals: self.table.held(),
                 }));
             }
+            ToKeeper::ServerInfo {
+                takeover_proto,
+                build,
+            } => self.server_info(peer, takeover_proto, build),
+            ToKeeper::TakeOver { client } => self.take_over(peer, &out, client),
+            ToKeeper::TakeTerminals { from } => self.take_terminals(peer, &out, from),
+            ToKeeper::ListServers => self.list_servers(&out),
+            ToKeeper::End { server, terminal } => self.end(server, terminal, now),
+            ToKeeper::TakeOverResult { ok, text } => self.take_over_result(peer, ok, text),
             // The reader lets no second hello through.
             ToKeeper::Hello { .. } => {}
         }
         Flow::Go
+    }
+
+    /// Holds `terminal` (program `pid`) for server `peer`, with the master and pidfd it sent.
+    fn register(
+        &mut self,
+        conn: u64,
+        peer: u32,
+        terminal: TerminalId,
+        pid: u32,
+        fds: Vec<OwnedFd>,
+    ) {
+        let Ok([master, pidfd]) = <[OwnedFd; 2]>::try_from(fds) else {
+            // The reader checked the count.
+            tracing::error!(conn, "a register without its two descriptors");
+            return;
+        };
+        let held = H::from_fds(master, pidfd);
+        if self.table.register(peer, terminal, pid, held).is_ok() {
+            tracing::debug!(
+                server = peer,
+                terminal = terminal.0,
+                pid,
+                "holding a terminal"
+            );
+        } else {
+            // The copies it sent drop here; the copy held stays, so a live program is never hung up.
+            tracing::warn!(
+                server = peer,
+                terminal = terminal.0,
+                pid,
+                "refused a register of a terminal held already"
+            );
+        }
     }
 
     /// Starts a server for starter `conn`, with the starter's environment `env`, and answers it.
@@ -427,13 +445,37 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
         }
     }
 
+    /// Whether the keeper has nothing left: nothing held, no server, and no program waiting to be killed.
+    fn is_empty(&self) -> bool {
+        self.table.is_empty() && self.ending.is_empty()
+    }
+
     fn exit_if_empty(&self) -> Flow {
-        if self.table.is_empty() {
+        if self.is_empty() {
             Flow::Exit
         } else {
             Flow::Go
         }
     }
+}
+
+/// Sends server `server` (on `out`) copies of each terminal it was given, as `Orphan` items, then `OrphansDone`.
+fn send_terminals<H: Hold>(out: &Outbox, server: u32, taken: Vec<(TerminalId, u32, &H)>) {
+    for (terminal, pid, held) in taken {
+        match held.copies() {
+            Ok(fds) => {
+                tracing::debug!(server, terminal = terminal.0, pid, "handed over a terminal");
+                out.send(Out {
+                    msg: FromKeeper::Orphan { terminal, pid },
+                    fds: fds.into(),
+                });
+            }
+            Err(e) => {
+                tracing::error!(terminal = terminal.0, error = %e, "a terminal's descriptors cannot be copied");
+            }
+        }
+    }
+    out.send(Out::plain(FromKeeper::OrphansDone));
 }
 
 #[cfg(test)]

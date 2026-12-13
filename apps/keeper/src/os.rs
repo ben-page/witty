@@ -10,31 +10,44 @@ use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use jetty_platform::{ChildExit, ProcessHandle, reap_any};
+use jetty_platform::{ChildExit, ProcessHandle, Signal, reap_any};
 
 use crate::{Hold, Processes};
 
-/// What the keeper holds for a terminal: its PTY master copy and a handle on its program.
+/// What the keeper holds for a terminal: its PTY master copy (until the terminal is ended) and a handle on its
+/// program.
 #[derive(Debug)]
 pub struct Held {
-    master: OwnedFd,
+    master: Option<OwnedFd>,
     process: ProcessHandle,
 }
 
 impl Hold for Held {
     fn from_fds(master: OwnedFd, pidfd: OwnedFd) -> Self {
         Self {
-            master,
+            master: Some(master),
             process: ProcessHandle::from_owned(pidfd),
         }
     }
 
     fn copies(&self) -> io::Result<[OwnedFd; 2]> {
-        Ok([self.master.try_clone()?, self.process.try_clone()?])
+        let master = self
+            .master
+            .as_ref()
+            .ok_or_else(|| io::Error::other("the terminal was ended: its master is closed"))?;
+        Ok([master.try_clone()?, self.process.try_clone()?])
     }
 
     fn has_exited(&self) -> bool {
         self.process.has_exited()
+    }
+
+    fn signal(&self, sig: Signal) -> io::Result<()> {
+        self.process.send_signal(sig)
+    }
+
+    fn close_master(&mut self) {
+        self.master = None;
     }
 }
 

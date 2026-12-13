@@ -12,9 +12,27 @@
 //! of its keeper protocol version and the keeper's, which it speaks from then on (only version 0 gets `Refused`):
 //! a server the keeper restarts after an install may be a newer build. A starter may only ask to start a server
 //! (`StartServer`); a connection may speak as a server only if its process is a server the keeper started and
-//! still runs. Either may list the terminals held. A message the role does not allow is logged at `warn` and
-//! closes the connection; a packet that is not one message the keeper knows is skipped (logged at `warn`), and the
-//! connection goes on.
+//! still runs. Either may list the terminals held and the servers running (`ListServers`: each with the takeover
+//! protocol and build it said in `ServerInfo`, 0 and empty if it said none, in start order). A message the role
+//! does not allow is logged at `warn` and closes the connection; a packet that is not one message the keeper knows
+//! is skipped (logged at `warn`), and the connection goes on. A message of keeper protocol 2 is never sent on a
+//! connection that speaks 1.
+//!
+//! An upgrade: a new server sends `TakeOver`. The keeper pairs it with the running server started first that said
+//! `ServerInfo` and is not on its way out, creates a `SOCK_SEQPACKET` socketpair, and sends the old server
+//! `HandoffRequested` (with the new client's path) and one end, the new server `HandoffChannel` and the other. One
+//! upgrade runs at a time: another `TakeOver` meanwhile is answered `Busy`, as is the starter that started its
+//! server, which retries after it. With no server to pair (or one not connected in protocol 2), the new server and
+//! its starter get `TakeOverDone` saying it failed. The new server takes the old one's terminals
+//! (`TakeTerminals`: an `Orphan` item for each, then `OrphansDone`; only the upgrade's new server, from its old
+//! one) and reports the end (`TakeOverResult`), which its starter gets as `TakeOverDone`. If the old server exits
+//! meanwhile, nothing is restarted: its terminals go to the new server. If the new server exits before it
+//! reports, the old server keeps everything and the starter gets `TakeOverDone` saying it failed. The keeper waits
+//! on no peer: an upgrade whose new server never reports ends when that server exits.
+//!
+//! `End` (from a server) ends a terminal its owner names: its program gets `SIGHUP` through its pidfd, the keeper's
+//! copy of its master is closed at once, and the program is killed (`SIGKILL`) 2 s later unless it has exited. The
+//! keeper does not exit before such a kill is done.
 //!
 //! A server runs with exactly its starter's environment (sent in `StartServer`), never the keeper's own, and in `/`,
 //! as the keeper itself does once its starter has started it there.

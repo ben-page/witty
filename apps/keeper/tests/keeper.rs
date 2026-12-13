@@ -3,17 +3,20 @@
 //!
 //! Each keeper runs with `XDG_RUNTIME_DIR`, `XDG_STATE_HOME` and `HOME` in temp dirs, so it can never reach a
 //! keeper or server the user is running; the test signals only the children it spawned.
+//!
+//! A server the keeper starts may be this test binary itself, running [`stand_in_server`]: a relay between the
+//! keeper's socket and one the test listens on, so the test speaks as a server the keeper started.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use jetty_platform::{
-    ProcessHandle, SeqStream, Signal, own_euid, recv_with_fds, send_with_fds, seq_connect_at,
-    wait_readable,
+    ProcessHandle, SCM_MAX_FD, SeqStream, Signal, own_euid, recv_with_fds, send_with_fds,
+    seq_connect_at, seq_listen_at, wait_readable,
 };
 use jetty_protocol::keeper::{
     FromKeeper, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, ToKeeper, decode, encode,
@@ -97,6 +100,55 @@ impl Sandbox {
         )
     }
 
+    /// Starter `starter` has the keeper start a stand-in server (this binary's [`stand_in_server`]) that says
+    /// `Hello` as a server and `ServerInfo` with `build`: its pid and its keeper connection, through the relay.
+    fn stand_in(&self, starter: &SeqStream, build: &str) -> (u32, SeqStream) {
+        let relay = self.path().join(format!("{build}.sock"));
+        let listener = seq_listen_at(&relay).expect("listen for the relay");
+        let exe = std::env::current_exe().expect("the test binary");
+        let bytes = |os: &std::ffi::OsStr| os.as_encoded_bytes().to_vec();
+        send(
+            starter,
+            &ToKeeper::StartServer {
+                exe: bytes(exe.as_os_str()),
+                args: [STAND_IN, "--exact", "--ignored", "--quiet"]
+                    .map(|a| a.as_bytes().to_vec())
+                    .to_vec(),
+                env: vec![
+                    (b"XDG_RUNTIME_DIR".to_vec(), bytes(self.runtime.as_os_str())),
+                    (b"JETTY_TEST_RELAY".to_vec(), bytes(relay.as_os_str())),
+                ],
+                log: bytes(self.path().join(format!("{build}.log")).as_os_str()),
+            },
+        );
+        let answer = recv(starter);
+        let Some(FromKeeper::Started { pid }) = answer else {
+            panic!("{answer:?}; {}", self.log());
+        };
+        assert!(
+            wait_readable(&listener, Some(LIVENESS)).expect("poll"),
+            "the stand-in never connected; {}",
+            self.log()
+        );
+        let server = listener.accept().expect("accept the relay");
+        send(
+            &server,
+            &ToKeeper::Hello {
+                proto: KEEPER_PROTO,
+                role: Role::Server,
+            },
+        );
+        assert_eq!(recv(&server), WELCOME, "{}", self.log());
+        send(
+            &server,
+            &ToKeeper::ServerInfo {
+                takeover_proto: 1,
+                build: build.into(),
+            },
+        );
+        (pid, server)
+    }
+
     /// Connects to the keeper and says `Hello` as `role`; returns the stream and the answer.
     fn hello(&self, role: Role) -> (SeqStream, Option<FromKeeper>) {
         let s = seq_connect_at(&self.socket()).expect("connect");
@@ -149,6 +201,46 @@ fn exit_within(child: &mut ChildGuard, wait: Duration, what: &str) -> ExitStatus
         }
         assert!(Instant::now() < deadline, "{what} kept running");
         std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// The test [`Sandbox::stand_in`] has the keeper run.
+const STAND_IN: &str = "stand_in_server";
+
+/// A stand-in server, run only by a keeper ([`Sandbox::stand_in`]): it relays every packet, with its descriptors,
+/// between the keeper's socket and the test's at `JETTY_TEST_RELAY`, and exits once either side closes. In a test
+/// run without that variable it does nothing.
+#[test]
+#[ignore = "run by the keeper as a stand-in server"]
+fn stand_in_server() {
+    let Some(relay) = std::env::var_os("JETTY_TEST_RELAY") else {
+        return;
+    };
+    let runtime = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").expect("XDG_RUNTIME_DIR"));
+    let keeper = std::sync::Arc::new(
+        seq_connect_at(&runtime.join("jetty").join("keeper.sock")).expect("connect the keeper"),
+    );
+    let test = std::sync::Arc::new(seq_connect_at(Path::new(&relay)).expect("connect the test"));
+    let (from_keeper, to_test) = (std::sync::Arc::clone(&keeper), std::sync::Arc::clone(&test));
+    std::thread::spawn(move || {
+        relay_packets(&from_keeper, &to_test);
+        std::process::exit(0);
+    });
+    relay_packets(&test, &keeper);
+    std::process::exit(0);
+}
+
+/// Sends on `to` every packet read from `from`, with its descriptors, until either fails or `from` closes.
+fn relay_packets(from: &SeqStream, to: &SeqStream) {
+    let mut buf = vec![0u8; KEEPER_MAX_PACKET];
+    while let Ok((n, fds)) = recv_with_fds(from, &mut buf, SCM_MAX_FD) {
+        if n == 0 && fds.is_empty() {
+            return;
+        }
+        let borrowed: Vec<_> = fds.iter().map(AsFd::as_fd).collect();
+        if send_with_fds(to, &buf[..n], &borrowed).is_err() {
+            return;
+        }
     }
 }
 
@@ -374,4 +466,102 @@ fn a_keeper_nobody_asks_exits_after_its_grace() {
     );
     assert!(!sandbox.socket().exists(), "keeper.sock is left");
     assert_eq!(recv(&s), None);
+}
+
+/// The keeper pairs a new server with the running one over real sockets: the old server gets `HandoffRequested`
+/// with the new client's path and one end of a channel, the new server gets the other end, and what one sends
+/// there the other receives. The new server's result reaches the starter that started it.
+#[test]
+fn takeover_pairs_the_new_server_with_the_current_one() {
+    let sandbox = Sandbox::new();
+    let _keeper = sandbox.running_keeper();
+    let (first, answer) = sandbox.hello(Role::Starter);
+    assert_eq!(answer, WELCOME);
+    let (old_pid, old) = sandbox.stand_in(&first, "old");
+    let (second, answer) = sandbox.hello(Role::Starter);
+    assert_eq!(answer, WELCOME);
+    let (new_pid, new) = sandbox.stand_in(&second, "new");
+
+    // Each server's `ServerInfo` came on its own connection, so a listing may come before it: listed again until
+    // both have said it.
+    let deadline = Instant::now() + LIVENESS;
+    let listed = loop {
+        send(&second, &ToKeeper::ListServers);
+        let listed: Vec<_> = std::iter::from_fn(|| recv(&second))
+            .take_while(|m| *m != FromKeeper::ServersDone)
+            .collect();
+        let said = |m: &FromKeeper| {
+            matches!(
+                m,
+                FromKeeper::Server {
+                    takeover_proto: 1,
+                    ..
+                }
+            )
+        };
+        if listed.iter().all(said) || Instant::now() >= deadline {
+            break listed;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(
+        listed,
+        [
+            FromKeeper::Server {
+                pid: old_pid,
+                takeover_proto: 1,
+                build: "old".into()
+            },
+            FromKeeper::Server {
+                pid: new_pid,
+                takeover_proto: 1,
+                build: "new".into()
+            }
+        ],
+        "{}",
+        sandbox.log()
+    );
+
+    send(
+        &new,
+        &ToKeeper::TakeOver {
+            client: b"/opt/new/jetty".to_vec(),
+        },
+    );
+    let (requested, old_end) = recv_with(&old).expect("the old server is asked");
+    assert_eq!(
+        requested,
+        FromKeeper::HandoffRequested {
+            client: b"/opt/new/jetty".to_vec()
+        },
+        "{}",
+        sandbox.log()
+    );
+    let (channel, new_end) = recv_with(&new).expect("the new server is answered");
+    assert_eq!(channel, FromKeeper::HandoffChannel);
+    let [old_end]: [OwnedFd; 1] = old_end.try_into().expect("one descriptor");
+    let [new_end]: [OwnedFd; 1] = new_end.try_into().expect("one descriptor");
+    let (old_end, new_end) = (SeqStream::from(old_end), SeqStream::from(new_end));
+    send_with_fds(&new_end, b"hello", &[]).expect("send");
+    assert!(wait_readable(&old_end, Some(LIVENESS)).expect("poll"));
+    let mut buf = [0u8; 8];
+    let (n, _) = recv_with_fds(&old_end, &mut buf, 0).expect("receive");
+    assert_eq!(&buf[..n], b"hello");
+
+    send(
+        &new,
+        &ToKeeper::TakeOverResult {
+            ok: true,
+            text: "upgraded".into(),
+        },
+    );
+    assert_eq!(
+        recv(&second),
+        Some(FromKeeper::TakeOverDone {
+            ok: true,
+            text: "upgraded".into()
+        }),
+        "{}",
+        sandbox.log()
+    );
 }

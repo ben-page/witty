@@ -13,7 +13,8 @@ use rustix::io::Errno;
 use rustix::net::{
     AddressFamily, RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, ReturnFlags,
     SendAncillaryBuffer, SendAncillaryMessage, SendFlags, SocketAddrUnix, SocketFlags, SocketType,
-    accept_with, bind, connect, listen, recvmsg, sendmsg, socket_with, sockopt::socket_peercred,
+    accept_with, bind, connect, listen, recvmsg, sendmsg, socket_with, socketpair,
+    sockopt::socket_peercred,
 };
 
 use crate::PlatformError;
@@ -45,6 +46,21 @@ impl AsFd for SeqListener {
 impl AsFd for SeqStream {
     fn as_fd(&self) -> BorrowedFd<'_> {
         self.0.as_fd()
+    }
+}
+
+/// The stream's socket, to send as a descriptor (the other end of a [`seq_pair`], say).
+impl From<SeqStream> for OwnedFd {
+    fn from(s: SeqStream) -> Self {
+        s.0
+    }
+}
+
+/// A connected packet socket received as a descriptor (an end of a [`seq_pair`] passed by `SCM_RIGHTS`). Nothing
+/// checks the descriptor: a send or receive on one that is no packet socket fails.
+impl From<OwnedFd> for SeqStream {
+    fn from(fd: OwnedFd) -> Self {
+        Self(fd)
     }
 }
 
@@ -186,6 +202,21 @@ pub fn seq_connect_at(path: &Path) -> Result<SeqStream, PlatformError> {
     raw_connect(path).map_err(|e| PlatformError::io("connect", path, e))
 }
 
+/// Two connected packet sockets, close-on-exec, bound to no path: what one end sends, the other receives, with its
+/// descriptors. The keeper makes one per upgrade and hands an end to each server.
+///
+/// # Errors
+/// The `socketpair` failed (out of descriptors, say).
+pub fn seq_pair() -> io::Result<(SeqStream, SeqStream)> {
+    let (a, b) = socketpair(
+        AddressFamily::UNIX,
+        SocketType::SEQPACKET,
+        SocketFlags::CLOEXEC,
+        None,
+    )?;
+    Ok((SeqStream(a), SeqStream(b)))
+}
+
 /// Sends `bytes` and `fds` as one packet. The descriptors stay open here; the receiver gets its own copies.
 /// A closed peer is an error (`EPIPE`), never a `SIGPIPE`.
 ///
@@ -269,7 +300,7 @@ pub fn recv_with_fds(
 mod tests {
     use super::*;
     use crate::{PlatformError, own_euid, wait_readable};
-    use rustix::net::{AddressFamily, SocketFlags, SocketType, socketpair};
+    use rustix::net::{AddressFamily, SocketType};
     use rustix::pipe::{PipeFlags, pipe_with};
     use std::fs::File;
     use std::io::{Read, Write};
@@ -278,14 +309,34 @@ mod tests {
 
     /// A connected pair, as `accept` and `seq_connect_at` give.
     fn pair() -> (SeqStream, SeqStream) {
-        let (a, b) = socketpair(
-            AddressFamily::UNIX,
-            SocketType::SEQPACKET,
-            SocketFlags::CLOEXEC,
-            None,
-        )
-        .unwrap();
-        (SeqStream(a), SeqStream(b))
+        seq_pair().unwrap()
+    }
+
+    /// A pair is two connected packet sockets, close-on-exec, that keep packet boundaries and carry descriptors;
+    /// either end, passed on as a descriptor and taken back as a stream, still talks to the other.
+    #[test]
+    fn a_seq_pair_is_connected_and_its_ends_travel() {
+        let (one, other) = seq_pair().unwrap();
+        for end in [&one, &other] {
+            let flags = rustix::io::fcntl_getfd(end).unwrap();
+            assert!(flags.contains(rustix::io::FdFlags::CLOEXEC));
+        }
+        let (reader, writer) = pipe();
+        send_with_fds(&one, b"one", &[writer.as_fd()]).unwrap();
+        let mut buf = [0u8; 8];
+        let (n, fds) = recv_with_fds(&other, &mut buf, 1).unwrap();
+        assert_eq!((&buf[..n], fds.len()), (&b"one"[..], 1));
+        drop((writer, fds));
+        assert!(
+            writers_closed(reader),
+            "the descriptor is a copy of the pipe's write end"
+        );
+
+        // An end handed over as a descriptor (as the keeper hands one to each server) is the same socket.
+        let other = SeqStream::from(OwnedFd::from(other));
+        send_with_fds(&other, b"back", &[]).unwrap();
+        let (n, _) = recv_with_fds(&one, &mut buf, 0).unwrap();
+        assert_eq!(&buf[..n], b"back");
     }
 
     /// A close-on-exec pipe, so a test running beside this one that spawns never inherits it.

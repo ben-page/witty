@@ -6,7 +6,8 @@
 //!   [`wait_readable`] and [`wait_readable_or_exit`]. The sealed trait [`Pollable`] takes the reader, so callers
 //!   name no descriptor type and EINTR is retried in one place. [`signal_group`] signals a process group.
 //! - The keeper's socket (`unix/fdpass.rs`, Linux): [`SeqListener`] and [`SeqStream`], `SOCK_SEQPACKET` sockets
-//!   whose packets carry descriptors ([`send_with_fds`], [`recv_with_fds`]; every one received close-on-exec).
+//!   whose packets carry descriptors ([`send_with_fds`], [`recv_with_fds`]; every one received close-on-exec), and
+//!   [`seq_pair`], two connected ones bound to no path (an upgrade's channel between two servers).
 //! - Reaping (`unix/reaper.rs`, Linux): [`become_subreaper`] and [`reap_any`], which reports a [`ChildExit`].
 //! - Files (`unix/files.rs`): private files and folders (0600 and 0700, owner checked through the open
 //!   handle; a FIFO or other non-regular file at a private path refused without waiting), no-follow opens and
@@ -93,7 +94,8 @@ pub use unix::child::{Pollable, Signal, signal_group, wait_readable};
 pub use unix::child::{ProcessHandle, Ready, wait_readable_or_exit};
 #[cfg(all(unix, target_os = "linux"))]
 pub use unix::fdpass::{
-    SCM_MAX_FD, SeqListener, SeqStream, recv_with_fds, send_with_fds, seq_connect_at, seq_listen_at,
+    SCM_MAX_FD, SeqListener, SeqStream, recv_with_fds, send_with_fds, seq_connect_at,
+    seq_listen_at, seq_pair,
 };
 #[cfg(unix)]
 pub use unix::files::{
