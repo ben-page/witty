@@ -177,6 +177,9 @@ Upgrade… falls back a step at a time rather than failing:
     so. Its terminals never run unseen: end them, or open a window of the new build and try Upgrade… again.
   - A program that hasn't read what was typed or pasted into it (it is busy, and more waits than its terminal holds)
     ends here too, saying so, rather than have that input cut off. Try again once the program has read it.
+  - A session reopened with **Reopen and Run** whose command is not typed yet (its shell has not shown its prompt)
+    ends here too, before any window is covered: "terminal *N* has a command still to type; try again in a moment".
+    The command would be lost otherwise. Try again a few seconds later.
 - **Another upgrade is running** (two new windows chose Upgrade…): the second says "Another window is upgrading Jetty
   now. Try again once it has finished." with **Try Again** and **Later**.
 - **An old window hears nothing for 30 seconds:** it leaves the overlay and says "The upgrade did not finish in time.

@@ -14,14 +14,17 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::{
     Call, ClientOptions, FakeContext, FakeLog, LIVENESS, TestClient, TestServer, leaves,
     poll_until, script,
 };
 use jetty_agents::{AgentHost, AgentHostConfig, SystemProcesses};
-use jetty_core::{ContextKey, LayoutStore, SavedLayout, SessionRecord, SessionStore, StoreError};
+use jetty_core::{
+    ContextKey, LayoutStore, SavedLayout, SessionId, SessionRecord, SessionStore, StoreError,
+    UnixSeconds,
+};
 use jetty_persist::{JsonConsentStore, JsonLayoutCodec, JsonLayoutStore, decode_layout};
 use jetty_platform::{
     SeqStream, ServerLock, StateLock, lock_server, lock_state, recv_with_fds, send_with_fds,
@@ -33,6 +36,7 @@ use jetty_protocol::{
     AttachTo, ClientMsg, ClientPrefs, LaunchCwd, LaunchPlace, LaunchSpec, ServerMsg, WirePath,
     WireText, write_msg,
 };
+use jetty_pty::PAUSE_WAIT;
 use jetty_pty::testing::ScriptedSpawner;
 use jetty_server::{
     KeeperEvents, NoAgents, Orphan, Served, ServerConfig, ServerLocks, TerminalKeeper,
@@ -381,7 +385,7 @@ fn file_at(path: &Path) -> (u64, u64) {
     (meta.dev(), meta.ino())
 }
 
-/// Step 1: the readers pause after their batch, every window (one without a workspace too) is told `Upgrading`,
+/// Step 1: every window (one without a workspace too) is told `Upgrading`, the readers pause after their batch,
 /// window input is dropped and nothing starts a terminal: what the program writes meanwhile waits, unread.
 #[test]
 fn a_takeover_request_pauses_terminals_and_tells_windows() {
@@ -393,6 +397,8 @@ fn a_takeover_request_pauses_terminals_and_tells_windows() {
     let _peer = older.request();
     upgrading(&mut c);
     upgrading(&mut overview);
+    // `Upgrading` comes before the pause; this answer, after the turn that paused.
+    c.sync();
     assert!(term.is_paused(), "the reader was not paused");
     term.output(b"written-while-paused");
     c.type_str(t, "typed-while-paused");
@@ -599,8 +605,8 @@ fn released_listeners_keep_their_socket_files() {
     }
 }
 
-/// The pauses run at once under one bound; one that fails resumes the terminals paused and aborts, before any
-/// window was told `Upgrading` and before the new server got anything.
+/// The pauses run at once under one bound; one that fails resumes the terminals paused and aborts, before the new
+/// server got anything.
 #[test]
 fn a_terminal_that_does_not_pause_aborts_and_resumes_the_rest() {
     let older = Older::start(LIVENESS);
@@ -625,7 +631,7 @@ fn a_terminal_that_does_not_pause_aborts_and_resumes_the_rest() {
 
 /// Input a terminal's program has not read yet, waiting in its writer, would be cut off when the old server exits:
 /// the upgrade waits for every writer under one bound (`PAUSE_WAIT`), and one still waiting then aborts it, before
-/// any window was told `Upgrading`. The input is kept and reaches the program once, when it reads; a writer that went
+/// the new server got anything. The input is kept and reaches the program once, when it reads; a writer that went
 /// idle lets the next upgrade run.
 #[test]
 fn input_a_program_has_not_read_aborts_the_upgrade_and_is_kept() {
@@ -667,6 +673,148 @@ fn input_a_program_has_not_read_aborts_the_upgrade_and_is_kept() {
         state.screens.keys().copied().collect::<BTreeSet<_>>(),
         BTreeSet::from([t1, t2])
     );
+}
+
+/// The window's next word on the upgrade, `Upgrading` or `UpgradeAborted`.
+fn first_word(c: &mut TestClient) -> ServerMsg {
+    c.wait_for("Upgrading or UpgradeAborted", |_, m| {
+        matches!(m, ServerMsg::Upgrading | ServerMsg::UpgradeAborted { .. })
+    })
+    .msg
+}
+
+/// Every window is told `Upgrading` before the terminals are paused, so it shows the overlay while the old server
+/// waits for them: a pause that fails then aborts with `UpgradeAborted`, naming the terminal.
+#[test]
+fn a_window_hears_upgrading_before_a_terminal_fails_to_pause() {
+    let older = Older::start(LIVENESS);
+    let mut c = older.server.connect();
+    let _ = first_terminal(&mut c);
+    c.send(&ClientMsg::NewTab { cwd_from: None });
+    let view = c.wait_workspace(|w| w.tabs.len() == 2);
+    let t2 = leaves(&view.tabs[1])[0];
+    script(&older.spawner, t2).refuse_pause();
+    let mut peer = older.request();
+    let first = first_word(&mut c);
+    assert!(matches!(first, ServerMsg::Upgrading), "{first:?}");
+    let text = aborted(&mut c);
+    assert!(
+        text.contains(&format!("terminal {t2} did not pause")),
+        "{text}"
+    );
+    assert!(peer.closed(), "the channel stays open");
+}
+
+/// The writers drain before the readers pause: a program that reads its input only while its terminal's reader runs
+/// (a line editor blocked on writing its echo to a parked reader) has read what it was sent before the pause, so
+/// nothing waits in its writer once paused, and the upgrade goes on.
+#[test]
+fn the_writers_drain_before_the_readers_pause() {
+    let older = Older::start(LIVENESS);
+    let mut c = older.server.connect();
+    let (t1, _) = first_terminal(&mut c);
+    c.send(&ClientMsg::NewTab { cwd_from: None });
+    let view = c.wait_workspace(|w| w.tabs.len() == 2);
+    let t2 = leaves(&view.tabs[1])[0];
+    let editor = script(&older.spawner, t2);
+    editor.read_input_only_while_unpaused();
+    c.type_str(t2, "typed-before");
+    c.sync();
+
+    let mut peer = older.request();
+    let state = peer.take_state();
+    assert_eq!(
+        state.screens.keys().copied().collect::<BTreeSet<_>>(),
+        BTreeSet::from([t1, t2])
+    );
+    let first = first_word(&mut c);
+    assert!(matches!(first, ServerMsg::Upgrading), "{first:?}");
+    assert_eq!(editor.take_written(), b"typed-before", "the input, once");
+}
+
+/// A writer whose program never reads still aborts the upgrade, within one bound for the writers: both waits share
+/// `PAUSE_WAIT`, so the turn that begins the upgrade blocks at most twice that, the readers' pause included.
+#[test]
+fn input_never_read_still_aborts_within_one_writer_bound() {
+    let older = Older::start(LIVENESS);
+    let mut c = older.server.connect();
+    let (t, _) = first_terminal(&mut c);
+    let busy = script(&older.spawner, t);
+    busy.stall_input();
+    c.type_str(t, "never-read");
+    c.sync();
+
+    let began = Instant::now();
+    let mut peer = older.request();
+    let text = aborted(&mut c);
+    let took = began.elapsed();
+    assert!(
+        text.contains(&format!("terminal {t} has input it has not read")),
+        "{text}"
+    );
+    assert!(
+        took < 2 * PAUSE_WAIT + Duration::from_millis(500),
+        "the upgrade's start took {took:?}"
+    );
+    assert!(peer.closed(), "the channel stays open");
+    assert!(!busy.is_paused(), "terminal {t} stays paused");
+}
+
+/// Recently closed holds one session whose last command is `RERUN`.
+struct OneClosed;
+
+/// The command [`OneClosed`]'s session ran last.
+const RERUN: &str = "echo RERUN-42";
+
+impl SessionStore for OneClosed {
+    fn load(&self) -> Result<Vec<SessionRecord>, StoreError> {
+        Ok(vec![SessionRecord {
+            id: SessionId::from(1),
+            cwd: None,
+            title: "bash".into(),
+            closed_at_unix: UnixSeconds(1),
+            last_command: Some(RERUN.to_owned()),
+            agent: None,
+            profile: None,
+        }])
+    }
+    fn save(&self, _items: &[SessionRecord]) -> Result<(), StoreError> {
+        Ok(())
+    }
+}
+
+/// A command still waiting to be typed into a reopened terminal would be lost when the old server exits: an upgrade
+/// asked meanwhile is refused before any window is told `Upgrading`, naming the terminal, and nothing is paused.
+#[test]
+fn a_pending_rerun_refuses_the_upgrade() {
+    let older = Older::start_with(LIVENESS, |cfg| cfg.store = Box::new(OneClosed));
+    let mut c = older.server.connect();
+    let (t1, _) = first_terminal(&mut c);
+    c.send(&ClientMsg::ReopenClosed {
+        session: SessionId::from(1).into(),
+        rerun: true,
+        launch: None,
+    });
+    let view = c.wait_workspace(|w| w.tabs.len() == 2);
+    let t2 = leaves(&view.tabs[1])[0];
+
+    let mut peer = older.request();
+    let first = first_word(&mut c);
+    let ServerMsg::UpgradeAborted { text } = first else {
+        panic!("{first:?} before UpgradeAborted");
+    };
+    let text = text.into_string();
+    assert!(
+        text.contains(&format!("terminal {t2} has a command still to type")),
+        "{text}"
+    );
+    assert!(peer.closed(), "the channel stays open");
+    for t in [t1, t2] {
+        assert!(
+            !script(&older.spawner, t).is_paused(),
+            "terminal {t} paused"
+        );
+    }
 }
 
 /// A change to a server's configuration before it starts.

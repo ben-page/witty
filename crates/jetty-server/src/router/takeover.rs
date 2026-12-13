@@ -6,14 +6,18 @@
 //!
 //! The older server's states ([`TakeoverState`]):
 //! - **`Idle`**: serving as usual.
-//! - **`Paused`**: the keeper asked (`HandoffRequested`). Every terminal's reader was paused after its batch, under one
-//!   shared bound (each pause runs on its own thread: the slowest bounds the wait, `PAUSE_WAIT`); every writer then
-//!   wrote the input it held, under another `PAUSE_WAIT` for them all (input left in a writer would be lost when this
-//!   server exits; a terminal still holding some aborts); the layouts were saved once and their saver is held; every
-//!   window was told `Upgrading`. From here on no window input reaches a terminal and nothing starts one: every
-//!   command but `Sync` and `Detach` is dropped, no re-run is typed, a window that attaches waits until the upgrade
-//!   ends, a tab waiting for its placement waits too (its deadline and its repo lookup's answer are held), and any
-//!   other start is refused (`Router::apply`). The thread answers the new server's `Hello` and sends the state part.
+//! - **`Paused`**: the keeper asked (`HandoffRequested`), and no re-run waited to be typed (one would be lost when this
+//!   server exits: it refuses). Every window was told `Upgrading` first, so each shows the overlay while the turn
+//!   blocks; the mouse releases owed were written; every writer wrote the input it held; every terminal's reader was
+//!   paused after its batch, under one shared bound (each pause runs on its own thread: the slowest bounds the wait,
+//!   `PAUSE_WAIT`); every writer then wrote anything queued meanwhile. Both writer waits share one `PAUSE_WAIT`
+//!   deadline (input left in a writer would be lost when this server exits; a terminal still holding some at the
+//!   deadline aborts). The layouts were saved once and their saver is held. From here on no window input reaches a
+//!   terminal and nothing starts one: every command but `Sync` and `Detach` is dropped, no re-run is typed, no mouse
+//!   release is written for a press lost meanwhile (after an abort it is), a window that attaches waits until the
+//!   upgrade ends, a tab waiting for its placement waits too (its deadline and its repo lookup's answer are held), and
+//!   any other start is refused (`Router::apply`). The thread answers the new server's `Hello` and sends the state
+//!   part.
 //! - **`AwaitingReady`**: the state part is sent; the new server takes the terminals from the keeper and builds them.
 //! - **`Released`**: `Ready` came. The listeners stopped accepting with their socket files kept, then every window
 //!   was sent `Relaunch` and given `RELAUNCH_FLUSH` to read it (one that relaunches at once waits in the socket's
@@ -23,7 +27,8 @@
 //!
 //! Every stage before `Ready` is bounded by `Intervals::takeover_wait` (`TAKEOVER_STATE_WAIT`), from the request to
 //! the state part sent, then to `Ready`. An abort (a bound passing, the new server's `Abort`, the channel closing or
-//! anything it sends out of turn, a pause or a copy failing, a writer still holding input, a stop asked) shuts the
+//! anything it sends out of turn, a pause or a copy failing, a writer still holding input, a re-run waiting, a stop
+//! asked) shuts the
 //! channel down, so the new server exits, then resumes the readers, lets the saver go on, answers the windows that
 //! waited and tells every window `UpgradeAborted`. After `Ready`, a bound passing is a plain exit: the new server
 //! owns everything.
@@ -215,6 +220,15 @@ impl Takeover {
     /// The handoff `id` names, if it is the one under way.
     fn current(&mut self, id: u64) -> Option<&mut Handoff> {
         self.current.as_mut().filter(|h| h.id == id)
+    }
+}
+
+#[cfg(test)]
+impl Takeover {
+    /// A handoff under way as far as [`is_active`](Self::is_active) tells, with no channel and no thread: what a
+    /// test outside this module needs; [`Router::abort_takeover`] ends it.
+    pub(super) fn set_paused(&mut self) {
+        self.state = TakeoverState::Paused;
     }
 }
 

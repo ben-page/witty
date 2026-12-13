@@ -82,7 +82,8 @@ fn write_as_output_of(pid: u32, text: &str) {
 }
 
 /// A shell printing a counter is upgraded while it prints, and once the old server has paused its terminal (its
-/// window is told `Upgrading` after the pause) the test writes to that terminal too. On the new server it is the same
+/// window is told `Upgrading` as the upgrade begins, and its `Sync` is answered after the turn that paused) the test
+/// writes to that terminal too. On the new server it is the same
 /// terminal: the screen's earlier lines are there (the line printed before the loop, and every count printed before
 /// the upgrade, in order), the counter goes on rising, and nothing written around the handover is lost or doubled:
 /// what was written while no server read the terminal waited in the kernel's buffer and shows once.
@@ -112,6 +113,8 @@ fn an_upgrade_keeps_a_busy_shell_and_its_screen() {
         std::thread::spawn(move || upgrade(&tmp, &runtime, 1))
     };
     window.wait("Upgrading", |m| matches!(m, ServerMsg::Upgrading));
+    window.send(&ClientMsg::Sync { id: 1 });
+    window.wait("the pause", |m| matches!(m, ServerMsg::Synced { id: 1 }));
     write_as_output_of(shell, &format!("{PAUSED},"));
     starting.join().expect("the upgrade");
     window.wait("Relaunch", |m| matches!(m, ServerMsg::Relaunch { .. }));

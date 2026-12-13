@@ -25,9 +25,11 @@ const WRITER_POLL: Duration = Duration::from_millis(10);
 
 impl Router {
     /// The keeper asks this server to hand itself over on `channel`, its windows relaunching as `client`: checks it
-    /// can, pauses every terminal, waits for every writer to have written its input, holds the layout saver after
-    /// one save, tells every window `Upgrading` and starts the takeover thread. Anything that fails before the thread
-    /// runs is an abort.
+    /// can and that no re-run waits to be typed, tells every window `Upgrading` (so each shows the overlay while this
+    /// turn blocks), writes the mouse releases owed, waits for every writer to have written its input, pauses every
+    /// terminal, waits for the writers again (a reply queued while a reader parked), holds the layout saver after one
+    /// save and starts the takeover thread. Both writer waits share one `PAUSE_WAIT` deadline, so the turn blocks at
+    /// most twice that with the pause. Anything that fails before the thread runs is an abort.
     pub(super) fn begin_takeover(&mut self, client: Vec<u8>, channel: SeqStream) {
         if self.takeover.state != TakeoverState::Idle || self.ending {
             // The keeper runs one upgrade at a time; dropping the channel tells the new server.
@@ -47,11 +49,26 @@ impl Router {
             Ok(ready) => ready,
             Err(why) => return self.tell_aborted(&why),
         };
+        // A re-run is typed only once the upgrade ended, and this server exits on success without carrying it.
+        if let Some(t) = self.terminals.first_rerun() {
+            let why = format!(
+                "terminal {} has a command still to type; try again in a moment",
+                t.get()
+            );
+            return self.tell_aborted(&why);
+        }
+        self.connections.tell_windows(&ServerMsg::Upgrading);
+        // Written now, before the writers are waited for; from the next turn on, none is (see `router::input`).
+        self.release_lost_presses();
+        let deadline = self.now.at + PAUSE_WAIT;
+        if let Err(why) = self.wait_for_writers(deadline) {
+            return self.tell_aborted(&why);
+        }
         let paused = match self.pause_all() {
             Ok(paused) => paused,
             Err(why) => return self.tell_aborted(&why),
         };
-        if let Err(why) = self.wait_for_writers() {
+        if let Err(why) = self.wait_for_writers(deadline) {
             self.resume(&paused);
             return self.tell_aborted(&why);
         }
@@ -59,7 +76,6 @@ impl Router {
         self.layouts.hold(&layout);
         self.persist.save_layout(layout.clone());
         let saved = self.persist.flushed();
-        self.connections.tell_windows(&ServerMsg::Upgrading);
         let mut screens: Vec<_> = paused
             .iter()
             .filter_map(|&t| Some((t, self.terminals.get(t)?.shared().clone())))
@@ -165,13 +181,12 @@ impl Router {
         Ok(paused)
     }
 
-    /// Waits until no terminal holds input its program has not taken (`TerminalIo::input_waiting`), under one bound
-    /// for them all (`PAUSE_WAIT`): what waits in a writer is lost when this server exits, while what the PTY took
-    /// waits there for the program. No more input comes meanwhile: this turn runs, and from the next on the windows'
-    /// input is dropped and the re-runs wait. `Err` names a terminal still waiting at the bound: its program is not
-    /// reading (busy, or stopped) and more is queued than the PTY holds.
-    fn wait_for_writers(&self) -> Result<(), String> {
-        let deadline = Instant::now() + PAUSE_WAIT;
+    /// Waits until no terminal holds input its program has not taken (`TerminalIo::input_waiting`), until
+    /// `deadline` for them all: what waits in a writer is lost when this server exits, while what the PTY took waits
+    /// there for the program. No more input comes meanwhile: this turn runs, and from the next on the windows' input
+    /// is dropped and the re-runs wait. `Err` names a terminal still waiting at the deadline: its program is not
+    /// reading (busy, stopped, or blocked writing to a paused reader) and more is queued than the PTY holds.
+    fn wait_for_writers(&self, deadline: Instant) -> Result<(), String> {
         loop {
             let Some(t) = self
                 .terminals

@@ -476,7 +476,12 @@ impl Router {
         self.save_layouts_if_due();
         // After the message and the timers above, any of which can move a
         // terminal out of a window's reach (an expired tab drop, for one).
-        self.release_lost_presses();
+        // Not while an upgrade runs: written after the old server waited for
+        // its writers, a release could still wait in one when it exits; those
+        // owed as the upgrade began were written before that wait.
+        if !self.takeover.is_active() {
+            self.release_lost_presses();
+        }
         self.tick_status();
         if let Some(next) = self.status.poll_due(now.at, *next_poll) {
             self.poll_status();

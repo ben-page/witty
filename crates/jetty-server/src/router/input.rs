@@ -103,7 +103,9 @@ impl Router {
     /// switched workspace or closed): the release is encoded and written to
     /// the terminal directly, since its window cannot send it. A press whose
     /// terminal is gone or stopped after a panic is dropped unwritten. Run
-    /// after every loop turn; nothing to do (and no allocation) while no
+    /// after every loop turn except while an upgrade runs, and as one
+    /// begins: a press lost during an upgrade is released after an abort,
+    /// never after a success. Nothing to do (and no allocation) while no
     /// press is held.
     pub(super) fn release_lost_presses(&mut self) {
         if self.held_presses.is_empty() {

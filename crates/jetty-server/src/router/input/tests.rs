@@ -225,6 +225,26 @@ fn a_held_press_is_released_when_its_windows_connection_drops() {
     assert!(f.h.r.held_presses.is_empty(), "the press is still held");
 }
 
+/// A press lost while a handoff runs is not released then: written after the old server waited for its writers, the
+/// release could still wait in one when it exits. After an abort it is released, once.
+#[test]
+fn a_lost_press_waits_out_a_handoff_and_is_released_after_an_abort() {
+    let mut f = Fixture::new();
+    f.hold();
+    f.h.r.takeover.set_paused();
+
+    f.turn(RouterMsg::ClientGone(w(1)));
+    f.turn_of(Wake::Timeout, f.later(Duration::from_millis(1)));
+    assert_eq!(f.take_written(), "", "released while the handoff ran");
+
+    f.h.r.abort_takeover("the test says no");
+    f.turn_of(Wake::Timeout, f.later(Duration::from_millis(2)));
+    assert_eq!(f.take_written(), RELEASE, "not released after the abort");
+    f.turn_of(Wake::Timeout, f.later(Duration::from_millis(3)));
+    assert_eq!(f.take_written(), "", "released twice");
+    assert!(f.h.r.held_presses.is_empty(), "the press is still held");
+}
+
 #[test]
 fn a_released_press_is_not_released_again_when_its_tab_moves() {
     let mut f = Fixture::new();

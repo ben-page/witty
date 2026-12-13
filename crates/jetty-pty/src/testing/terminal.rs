@@ -21,6 +21,9 @@ use crate::feed::{BATCH, Feeder, Source, Wait, WriterMsg};
 const PID_BASE: u32 = 1 << 30;
 /// How often the exit watch of a terminal taken over checks whether it has ended.
 const EXIT_POLL: Duration = Duration::from_millis(50);
+/// How many looks at [`TerminalIo::input_waiting`] a program that [reads only while
+/// unpaused](TerminalScript::read_input_only_while_unpaused) takes to read what waits, once it can.
+const CATCH_UP_POLLS: usize = 3;
 
 /// Drives one scripted terminal. Clones drive the same terminal; all methods
 /// may be called from any thread.
@@ -39,6 +42,11 @@ struct Inner {
     ended: AtomicBool,
     /// The program does not read its input: what the server writes waits ([`TerminalScript::stall_input`]).
     input_stalled: AtomicBool,
+    /// The program reads its input only while the terminal is not paused
+    /// ([`TerminalScript::read_input_only_while_unpaused`]).
+    reads_while_unpaused: AtomicBool,
+    /// Looks at [`TerminalIo::input_waiting`] left before such a program has read what waits.
+    catch_up: AtomicUsize,
     kills: AtomicUsize,
     shell_pid: u32,
     cwd: Mutex<Option<String>>,
@@ -100,6 +108,8 @@ impl TerminalScript {
             }),
             ended: AtomicBool::new(false),
             input_stalled: AtomicBool::new(false),
+            reads_while_unpaused: AtomicBool::new(false),
+            catch_up: AtomicUsize::new(0),
             kills: AtomicUsize::new(0),
             shell_pid,
             cwd: Mutex::new(spec.cwd.clone()),
@@ -230,6 +240,17 @@ impl TerminalScript {
         self.0.input_stalled.store(true, Ordering::Release);
     }
 
+    /// From now on the program reads its input only while the terminal is not paused, as a line editor blocked on
+    /// writing its echo to a reader that is parked: while paused, what the server writes waits in the writer's queue
+    /// and [`TerminalIo::input_waiting`] says so; a few looks after this call or a resume, the program reads what
+    /// waits (into what [`take_written`] returns), and from then on reads at once until the next pause.
+    ///
+    /// [`take_written`]: Self::take_written
+    pub fn read_input_only_while_unpaused(&self) {
+        self.0.catch_up.store(CATCH_UP_POLLS, Ordering::Release);
+        self.0.reads_while_unpaused.store(true, Ordering::Release);
+    }
+
     /// From now on a kill (or dropping the terminal) only counts: the
     /// terminal runs until [`exit`](Self::exit).
     pub fn hold_kill(&self) {
@@ -309,6 +330,7 @@ impl TerminalScript {
         if !std::mem::replace(&mut life.paused, false) {
             return;
         }
+        self.0.catch_up.store(CATCH_UP_POLLS, Ordering::Release);
         let waiting = std::mem::take(&mut life.waiting);
         if !waiting.is_empty() && !self.0.ended.load(Ordering::Acquire) {
             self.feed(&mut life, &waiting);
@@ -364,9 +386,31 @@ impl TerminalIo for ScriptedTerminal {
     }
 
     /// While the script [stalls](TerminalScript::stall_input) the input, whether anything waits in the writer's
-    /// queue; otherwise the program reads at once, and nothing waits.
+    /// queue. For a program that [reads only while unpaused](TerminalScript::read_input_only_while_unpaused), the
+    /// same while paused; once not, `true` for a few looks, then the program reads what waits. Otherwise the program
+    /// reads at once, and nothing waits.
     fn input_waiting(&self) -> bool {
-        self.0.0.input_stalled.load(Ordering::Acquire) && !self.0.0.queue.is_empty()
+        let inner = &self.0.0;
+        if inner.queue.is_empty() {
+            return false;
+        }
+        if inner.input_stalled.load(Ordering::Acquire) {
+            return true;
+        }
+        if !inner.reads_while_unpaused.load(Ordering::Acquire) {
+            return false;
+        }
+        if self.0.is_paused() {
+            return true;
+        }
+        let catching_up = inner
+            .catch_up
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1))
+            .is_ok();
+        if !catching_up {
+            drop(self.0.drain());
+        }
+        catching_up
     }
 
     /// Pauses the terminal once output running on another thread is parsed: from now on output and an exit wait

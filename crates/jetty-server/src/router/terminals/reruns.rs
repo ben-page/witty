@@ -52,6 +52,15 @@ impl Terminals {
         expired
     }
 
+    /// The live terminal with the lowest id whose re-run waits to be typed, if any.
+    pub(in crate::router) fn first_rerun(&self) -> Option<TerminalId> {
+        self.reruns
+            .keys()
+            .copied()
+            .filter(|&t| self.contains(t))
+            .min()
+    }
+
     /// Forgets terminal `t`'s re-run, returning it.
     pub(in crate::router) fn take_rerun(&mut self, t: TerminalId) -> Option<PendingInput> {
         self.reruns.remove(&t)
