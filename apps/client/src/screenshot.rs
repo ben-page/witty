@@ -1,7 +1,7 @@
 //! `--screenshot`: saving the PNG (the window's [`SaveScreenshot`] port, which the window calls on its link worker
 //! thread, not the UI thread), and the exit code once the window has closed.
 
-use std::fs::{self, File};
+use std::fs::{self, OpenOptions};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -32,14 +32,14 @@ fn temporary_path(path: &Path) -> anyhow::Result<PathBuf> {
 }
 
 /// Writes `img` to `path` as a PNG: into a temporary file beside it, then renamed into place, so `path` is either
-/// the whole PNG or as it was. A process that ends mid-write leaves only the temporary file; a failed write removes
-/// it (best-effort).
+/// the whole PNG or as it was. The temporary file must not exist yet (`create_new`): anything already at its name,
+/// a link included, is neither written through nor removed. A process that ends mid-write leaves only the temporary
+/// file; a failed write removes it (best-effort).
 fn save_png(path: &Path, img: &egui::ColorImage) -> anyhow::Result<()> {
     let written = temporary_path(path).and_then(|tmp| {
-        let result = File::create(&tmp)
-            .map_err(anyhow::Error::from)
-            .and_then(|file| encode_png(BufWriter::new(file), img))
-            .and_then(|()| Ok(fs::rename(&tmp, path)?));
+        let file = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        let result =
+            encode_png(BufWriter::new(file), img).and_then(|()| Ok(fs::rename(&tmp, path)?));
         if result.is_err() {
             let _ = fs::remove_file(&tmp);
         }
@@ -157,6 +157,28 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_temporary_path_already_taken_is_refused_and_left_alone() {
+        let dir = fresh_dir("taken");
+        let path = dir.join("shot.png");
+        let target = dir.join("target");
+        std::fs::write(&target, b"keep").expect("target");
+        // Something already at the temporary name, here a link to another file: the save neither writes through
+        // it nor removes it.
+        let tmp = temporary_path(&path).expect("tmp");
+        std::os::unix::fs::symlink(&target, &tmp).expect("link");
+        let taken = Arc::new(AtomicBool::new(false));
+        screenshot_saver(path.clone(), taken.clone())(&image()).expect_err("the name is taken");
+        assert_eq!(std::fs::read(&target).expect("target"), b"keep");
+        assert!(
+            std::fs::symlink_metadata(&tmp).is_ok(),
+            "the link is left alone"
+        );
+        assert!(!path.exists() && !taken.load(Ordering::SeqCst));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     #[test]
     fn a_saved_screenshot_is_the_whole_png_and_nothing_else() {
         let dir = fresh_dir("whole");
@@ -164,9 +186,10 @@ mod tests {
         let taken = Arc::new(AtomicBool::new(false));
         screenshot_saver(path.clone(), taken)(&image()).expect("saved");
         assert_eq!(names(&dir), ["shot.png"], "the temporary file was renamed");
-        let mut reader = png::Decoder::new(io::BufReader::new(File::open(&path).expect("open")))
-            .read_info()
-            .expect("a PNG");
+        let mut reader =
+            png::Decoder::new(io::BufReader::new(fs::File::open(&path).expect("open")))
+                .read_info()
+                .expect("a PNG");
         let mut pixels = vec![0; reader.output_buffer_size().expect("size")];
         reader.next_frame(&mut pixels).expect("its frame");
         reader.finish().expect("its end chunk");
