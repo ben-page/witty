@@ -103,7 +103,8 @@ In the `[menus]` table of `config.toml` (see [settings](settings.md)):
 - `chord_modifiers` (default `["ctrl", "alt"]`): Ctrl or Alt plus a menu's letter opens that menu. Give `["ctrl"]` to
   leave Alt to the shell, or `[]` for no menu chords.
 - `hints` (default `"always"`): `"never"` shows no faint letters in the bar or in a menu opened with the mouse; menus
-  opened from the keyboard still show their letters.
+  opened from the keyboard still show their letters. With `"never"` no room is kept for the letters, so the titles
+  move aside when menu mode shows them.
 
 To enter menu mode with F10, bind it by hand:
 
@@ -347,8 +348,9 @@ close_tab = "ctrl+shift+q"
   profile shortcuts too.
 - `new_tab = "none"` removes that action's default chord (any case); the chord is then free for another action in the
   same file. A profile `shortcut` cannot be `"none"`: leave it out.
-- A chord that is a menu chord (Ctrl or Alt plus a menu's letter, following `chord_modifiers`; for example `alt+t`
-  while Alt is a chord modifier) clashes with the menu and is reported. Change `chord_modifiers` or pick another chord.
+- A chord in `[keys]` or a profile's `shortcut` that is a menu chord (Ctrl or Alt plus a menu's letter, following
+  `chord_modifiers`; for example `alt+t` while Alt is a chord modifier) clashes with the menu and is reported. Change
+  `chord_modifiers` or pick another chord.
 - Two actions, or an action and a profile shortcut, cannot share a chord. An unknown action is an error.
 - Every problem in `[keys]` is reported, each at its own line: an unknown action, a bad or refused chord and every
   clash. `[keys]` with an error keeps its earlier bindings (the defaults at start) and the rest of the file loads; the
