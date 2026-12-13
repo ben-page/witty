@@ -3,7 +3,8 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A preview in the Overview never resizes the terminal it shows, so the program never redraws or rewraps
-because someone looked at it; and a terminal update carries row starts only when they changed.
+because someone looked at it; a terminal update carries row starts only when they changed; and a focused preview
+takes input-method text (#472).
 
 **Architecture:**
 - **Today (#463).** A preview that is not focused already draws the terminal at its own size, cropped to the box
@@ -23,6 +24,10 @@ because someone looked at it; and a terminal update carries row starts only when
 - **Row starts (#468).** `TermUpdate::row_starts` becomes `Option<Vec<Pos>>`: `Some` on every full update and
   whenever the starts differ from the last ones this session sent for the terminal, `None` otherwise. The client keeps
   the last set it received.
+- **Input methods (#472).** With the keys in the preview, the window's input method serves the previewed terminal:
+  the preedit is drawn into the screen the preview paints and shows through the crop at the cursor, and a commit goes
+  to that terminal as text. It comes after Task 2 because the caret's place depends on the crop and the column
+  follow.
 - **One wire change:** `PROTO_VERSION` 25 → 26 for both issues (`crates/jetty-protocol/src/lib.rs`), with the golden
   bytes moved in the task that changes them.
 - **Not changed:** jetty-render. Streaming a preview (`streamed_set`, `preview_only`, the damage map). A window's own
@@ -30,10 +35,10 @@ because someone looked at it; and a terminal update carries row starts only when
 
 **Tech Stack:** Rust 1.100, edition 2024; egui 0.38; postcard. No new dependency.
 
-**Spec:** issues #463 and #468 (`gh issue view <n> --comments`); the issue wins where this plan is silent, except
+**Spec:** issues #463, #468 and #472 (`gh issue view <n> --comments`); the issue wins where this plan is silent, except
 where the decisions below correct #463's description (it says opening a preview resizes; only focusing one does).
 Context: #250, #131, #394, #251 item 3. **Binding:** `docs/engineering/standards.md` §2 (wire types exhaustive, no
-dead arms) and §3; ADR-0012 (wire evolution: one bump, pins move in the same commit); ADR-0021 (amended by Task 1);
+dead arms) and §3; ADR-0012 (wire evolution: one bump, pins move in the same commit); ADR-0021 (amended by Task 1); ADR-0025 (amended by Task 4);
 ADR-0006 (vocabulary).
 
 ## Owner decisions taken by this plan
@@ -61,15 +66,15 @@ ADR-0006 (vocabulary).
   which lists `ServerMsg::SizeReleased`. Rebase onto it if it has; if it lands during this plan, the second to land
   rebases.
 - Conventional Commits scoped by crate; a commit that spans crates names them (`feat(jetty-server,jetty-ui): …`).
-  Stage by path. `Fixes #463` on Task 2's last commit, `Fixes #468` on Task 3's.
+  Stage by path. `Fixes #463` on Task 2's last commit, `Fixes #468` on Task 3's, `Fixes #472` on Task 4's.
 - UI rules: nothing moves on a key press except where the decisions table says (the column follow); no per-frame
   allocation in the preview's sync (it already rewrites only rows that changed).
 - Keep a ledger of rulings (deviation, reason, cost if wrong); at the end write it into this file as
   "## Ledger of rulings" and report it.
 - Standards: no `unwrap`/`expect` outside tests except documented invariants; nothing blocks the router or the
   render loop; ADR-0006 vocabulary.
-- The closing task (Task 4): rebase onto `main`, `scripts/check.sh` green with counts, then the session lands itself
-  with `scripts/land.sh`, closes #463 and #468 with the landed sha, comments on #250, #131 and #394, and removes its
+- The closing task (Task 5): rebase onto `main`, `scripts/check.sh` green with counts, then the session lands itself
+  with `scripts/land.sh`, closes #463, #468 and #472 with the landed sha, comments on #250, #131 and #394, and removes its
   worktree and branch.
 
 ## Review Focus
@@ -86,6 +91,9 @@ ADR-0006 (vocabulary).
    `pos_at` already does. *Task 3.*
 5. **A frame split in two** (`write_update`'s oversize path): both halves agree on `row_starts` (`Some` with the same
    set, or `None`). *Task 3.*
+6. **A composition in the preview when the preview's terminal changes** (another row selected, the keys leaving the
+   preview, the Overview closing, the preview switching between the window's own screen and a streamed one). The
+   preedit leaves the old screen, the composition is interrupted, and a late commit reaches no terminal. *Task 4.*
 
 ---
 
@@ -217,12 +225,62 @@ One compile unit: removing the two wire variants breaks every exhaustive match i
 - [ ] **Step 5:** Commit `perf(jetty-protocol,jetty-server,jetty-ui): row starts only when they changed`
   (Fixes #468).
 
-### Task 4: Closing
+### Task 4: A focused preview takes input-method text
+
+Today the input method is off with the keys in the preview (ADR-0025's availability rule; #161 opened it for the
+search bar and the Overview's search box only), so composed text (CJK) cannot be typed into a terminal through the
+preview. `app/ime.rs` already routes by target (`ImeTarget`, `target_of`), ends a composition when the target
+changes (`ImeUi::moved`, `boundary`), and consumes keys during a preedit; `overview_keys` already gives each unit to
+`ime_event` before the overlay.
+
+**Files:**
+- Modify: `crates/jetty-ui/src/app/ime.rs` (a preview target; `target_of`; commit, redraw and remove for it; the
+  caret rect), `crates/jetty-ui/src/app/overview.rs` (the screen the preview paints, moving the overlay when it
+  changes), `crates/jetty-ui/src/overview/preview_state.rs` (the streamed screen to draw into; the crop's offsets for
+  the caret), `docs/adr/0025-kitty-switch-and-input-methods.md` (the availability rule), `docs/user/keyboard.md` (the
+  Input methods section).
+- Test: `crates/jetty-ui/src/app/ime_preview_tests.rs` (new; register it in `app.rs` beside `ime_field_tests`),
+  `crates/jetty-ui/src/app/ime.rs`'s unit tests.
+
+**Interfaces:**
+- Consumes: `OverviewState::typing_target()` (the previewed terminal while the preview has the keys); Task 2's crop
+  (`visible_rows`, `visible_cols` and the `from` `PreviewGrid` keeps); `ClientApp::own_screen`.
+- Produces: `ImeTarget::Preview(TerminalId)`, purpose `IMEPurpose::Terminal`; `target_of` takes the typing target
+  and maps `InputOwner::Overview` to it when the preview has the keys. Decisions:
+  - The preedit is drawn with `TermView::set_preedit` into the screen the preview paints: the window's own view of
+    the terminal when this window shows it (the pane under the Overview shows it too, at the same cursor), else the
+    preview's streamed screen. `PreviewGrid::sync` copies it with the cells, so the crop and the column follow keep it
+    in view. When that screen changes (streamed to own or back: `overview_workspace_changed`, `screen_changed`), the
+    overlay leaves the old one and is drawn into the new.
+  - A commit is `ClientMsg::Text` to the previewed terminal, the path `type_into_preview`'s text takes; never
+    `send_text`, which aims at the window's keyboard terminal.
+  - The caret rect is the preview's grid rect and the cursor cell less the crop's first row and column.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `ime.rs` unit: `target_of` with the Overview owning the keys and a typing target gives `Preview(t)`; without
+    one, as today.
+  - `a_commit_in_a_focused_preview_goes_to_its_terminal_as_text`: a terminal of another window, streamed; `Text` to
+    it, nothing to the window's keyboard terminal.
+  - `a_preedit_shows_in_the_preview_at_the_cursor`: the painted grid's cursor row holds the preedit at the cursor,
+    for the window's own screen and for a streamed one.
+  - `a_preedit_past_the_box_edge_keeps_the_caret_in_the_preview`: a terminal wider than the box, the cursor near
+    the edge: the IME output's caret is inside the painted callback rect (Task 2's follow).
+  - `selecting_another_row_ends_the_previews_composition`: the next frame's output interrupts, and a late commit
+    reaches neither terminal (Review Focus 6). The same for the keys leaving the preview and the Overview closing.
+  - `keys_during_a_preedit_do_not_reach_the_previewed_terminal`.
+  - Update `ime_tests::the_input_method_runs_only_when_a_terminal_or_a_field_owns_the_keys` and
+    `ime_field_tests::the_overview_runs_the_input_method_only_in_its_search_box` if their cases now differ.
+- [ ] **Step 2:** They fail (the input method is off in the preview).
+- [ ] **Step 3:** Implement; amend ADR-0025 (the preview takes input-method text) and the user docs.
+- [ ] **Step 4:** `cargo test -p jetty-ui`; fmt; clippy.
+- [ ] **Step 5:** Commit `feat(jetty-ui): a focused preview takes input-method text` (Fixes #472).
+
+### Task 5: Closing
 
 - [ ] Rebase onto `main` (look for plans that touched `jetty-protocol`, `router/commands.rs`, `app/overview.rs`);
   rebuild; `scripts/check.sh` with counts.
 - [ ] Write "## Ledger of rulings" into this file; commit `docs(plans): the preview-at-its-own-size plan's ledger of
   rulings`.
-- [ ] `scripts/land.sh`; close #463 and #468 with `landed in <sha>`; comment on #250 and #131 (a preview no longer
+- [ ] `scripts/land.sh`; close #463, #468 and #472 with `landed in <sha>`; comment on #250 and #131 (a preview no longer
   resizes) and on #394 (previews no longer cause reflows; window resizes still do); remove the worktree and branch;
   report the ledger.
