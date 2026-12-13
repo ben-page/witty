@@ -23,8 +23,9 @@
 //! 6. `RaiseWorkspace` with no token: not active, urgency hint set.
 //! 7. Across the run, no Jetty window sent `_NET_ACTIVE_WINDOW` with time 0 (`CurrentTime`), every one it sent
 //!    says source 1 (an application), and at least one was sent. A request counts as a Jetty window's by the
-//!    window's `WM_CLASS` when the request arrived, so a window closed since still counts; the root listener is
-//!    synced first, so no request delivered before the case is missed.
+//!    window's `WM_CLASS` when the request arrived, or, for a window gone by then, by whether it was ever seen as a
+//!    Jetty window; so a window closed since still counts. The root listener is synced first, so no request
+//!    delivered before the case is missed.
 //!
 //! A tab dropped outside its window is not driven here (a pointer drag across windows); the hand check covers it.
 //! The tests are `#[ignore]`d: they need Xvfb, openbox, xfwm4, dbus-run-session and lavapipe, which the gate cannot
@@ -46,7 +47,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result, bail, ensure};
 use jetty_config::{Action, Chord, default_bindings, parse_chord};
 use jetty_protocol::{OverviewView, WorkspaceId};
-use x11::{ACTIVATE, Owner, URGENT, Win, Wm, X11Desk};
+use x11::{ACTIVATE, URGENT, Win, Wm, X11Desk};
 
 /// The two window managers' tests never run at once: each drives a desk of its own with lavapipe rendering, and
 /// libtest runs a file's tests in parallel.
@@ -410,20 +411,8 @@ fn no_token_asks_for_attention(desk: &mut X11Desk, w: &Windows) -> Result<()> {
 }
 
 /// Case 7: every `_NET_ACTIVE_WINDOW` a Jetty window sent this run carries a time and source 1, and some were sent.
-/// A request whose window was gone before the listener could tell whose it was fails the case: it may have been
-/// Jetty's.
 fn no_current_time_request(desk: &mut X11Desk) -> Result<()> {
-    let all = desk.all_active_requests()?;
-    let gone: Vec<_> = all.iter().filter(|r| r.owner == Owner::Gone).collect();
-    ensure!(
-        gone.is_empty(),
-        "{} _NET_ACTIVE_WINDOW requests name a window gone before its owner was read: {gone:?}",
-        gone.len()
-    );
-    let requests: Vec<_> = all
-        .into_iter()
-        .filter(|r| r.owner == Owner::Jetty)
-        .collect();
+    let requests = desk.all_active_requests()?.jettys();
     ensure!(
         !requests.is_empty(),
         "no Jetty window sent _NET_ACTIVE_WINDOW this run"

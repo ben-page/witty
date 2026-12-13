@@ -177,6 +177,37 @@ pub enum Owner {
     Gone,
 }
 
+/// Every `_NET_ACTIVE_WINDOW` request of the run, and every window seen as a `jetty` window during it.
+pub struct Requests {
+    /// The requests, in order.
+    pub all: Vec<ActiveRequest>,
+    /// The `jetty` windows: each top-level window's `WM_CLASS` read when it was created or its `WM_CLASS` changed,
+    /// each request's window read when the request arrived, and every window [`X11Desk::jetty_windows`] returned.
+    pub jetty_seen: HashSet<Window>,
+}
+
+impl Requests {
+    /// The requests a `jetty` window sent ([`from_jetty`]).
+    pub fn jettys(&self) -> Vec<ActiveRequest> {
+        self.all
+            .iter()
+            .filter(|r| from_jetty(r, &self.jetty_seen))
+            .copied()
+            .collect()
+    }
+}
+
+/// Whether `r` came from a `jetty` window: by its `WM_CLASS` when it arrived, or, when its window was gone by then,
+/// by whether the window was ever seen as a `jetty` window. A gone window never seen as one is not Jetty's: the
+/// listener reads every top-level window's `WM_CLASS` as it is created and as it changes.
+pub fn from_jetty(r: &ActiveRequest, jetty_seen: &HashSet<Window>) -> bool {
+    match r.owner {
+        Owner::Jetty => true,
+        Owner::Other => false,
+        Owner::Gone => jetty_seen.contains(&r.window),
+    }
+}
+
 /// Xvfb, a window manager, a sandbox, and the connections that drive and watch them. Dropping it stops
 /// everything it started.
 pub struct X11Desk {
@@ -549,6 +580,10 @@ impl X11Desk {
                 out.push(Win { xid: w, pid });
             }
         }
+        self.watch
+            .lock()
+            .jetty_seen
+            .extend(out.iter().map(|w| w.xid));
         Ok(out)
     }
 
@@ -609,13 +644,13 @@ impl X11Desk {
         self.watch.lock().requests.clone()
     }
 
-    /// Every `_NET_ACTIVE_WINDOW` request the X server delivered before this call: a marker sent on the listener's
-    /// own connection to the root window comes back to it after every event queued before it, and the requests are
-    /// read once the listener has recorded the marker.
+    /// Every `_NET_ACTIVE_WINDOW` request the X server delivered before this call, and every `jetty` window seen:
+    /// a marker sent on the listener's own connection to the root window comes back to it after every event queued
+    /// before it, and both are read once the listener has recorded the marker.
     ///
     /// # Errors
     /// The marker cannot be sent, or the listener does not record it within the setup bound.
-    pub fn all_active_requests(&self) -> Result<Vec<ActiveRequest>> {
+    pub fn all_active_requests(&self) -> Result<Requests> {
         self.watch.sync()
     }
 
@@ -1020,6 +1055,8 @@ struct RootWatch {
 struct Watched {
     /// Every `_NET_ACTIVE_WINDOW` request, in order.
     requests: Vec<ActiveRequest>,
+    /// Every window seen as a `jetty` window ([`Requests::jetty_seen`]).
+    jetty_seen: HashSet<Window>,
     /// The number of the newest marker the thread read.
     marker: u32,
     /// The number of the newest marker sent.
@@ -1033,7 +1070,7 @@ impl RootWatch {
 
     /// Sends a numbered marker to the root window on the listener's connection and waits for the thread to read
     /// it; then every request queued before it has been recorded.
-    fn sync(&self) -> Result<Vec<ActiveRequest>> {
+    fn sync(&self) -> Result<Requests> {
         let n = {
             let mut w = self.lock();
             w.sent += 1;
@@ -1056,13 +1093,17 @@ impl RootWatch {
             !timeout.timed_out(),
             "the root listener did not read its marker {n} within {SETUP:?}"
         );
-        Ok(w.requests.clone())
+        Ok(Requests {
+            all: w.requests.clone(),
+            jetty_seen: w.jetty_seen.clone(),
+        })
     }
 }
 
-/// Listens on `display`'s root window (`SubstructureNotify`) and records every `_NET_ACTIVE_WINDOW` client
-/// message, with whose window it names, until the connection ends (Xvfb stops); and every [`RootWatch::sync`]
-/// marker.
+/// Listens on `display`'s root window (`SubstructureNotify`) until the connection ends (Xvfb stops), and records
+/// every `_NET_ACTIVE_WINDOW` client message with whose window it names, every [`RootWatch::sync`] marker, and every
+/// `jetty` window: each top-level window's `WM_CLASS` is read when the window is created and whenever it changes
+/// (the listener selects `PropertyChange` on it first, so a `WM_CLASS` set before or after the selection is seen).
 fn watch_root(display: &str) -> Result<(RootWatch, thread::JoinHandle<()>)> {
     let (conn, screen) = RustConnection::connect(Some(display)).context("the root listener")?;
     let root = conn.setup().roots[screen].root;
@@ -1092,19 +1133,40 @@ fn watch_root(display: &str) -> Result<(RootWatch, thread::JoinHandle<()>)> {
         .name("x11-root-watch".into())
         .spawn(move || {
             let (lock, cvar) = &*state;
-            while let Ok(event) = conn.wait_for_event() {
-                let Event::ClientMessage(m) = event else {
-                    continue;
-                };
-                if m.format != 32 {
-                    continue;
+            let seen = |w: Window, owner: Owner| {
+                if owner == Owner::Jetty {
+                    lock.lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .jetty_seen
+                        .insert(w);
                 }
+            };
+            while let Ok(event) = conn.wait_for_event() {
+                let m = match event {
+                    Event::CreateNotify(c) => {
+                        // Unchecked: a window already gone reports an error event, which the loop passes over.
+                        let _ = conn.change_window_attributes(
+                            c.window,
+                            &ChangeWindowAttributesAux::new()
+                                .event_mask(EventMask::PROPERTY_CHANGE),
+                        );
+                        seen(c.window, window_owner(&conn, c.window, wm_class));
+                        continue;
+                    }
+                    Event::PropertyNotify(p) if p.atom == wm_class => {
+                        seen(p.window, window_owner(&conn, p.window, wm_class));
+                        continue;
+                    }
+                    Event::ClientMessage(m) if m.format == 32 => m,
+                    _ => continue,
+                };
                 let d = m.data.as_data32();
                 if m.type_ == marker {
                     lock.lock().unwrap_or_else(PoisonError::into_inner).marker = d[0];
                     cvar.notify_all();
                 } else if m.type_ == active {
                     let owner = window_owner(&conn, m.window, wm_class);
+                    seen(m.window, owner);
                     lock.lock()
                         .unwrap_or_else(PoisonError::into_inner)
                         .requests
@@ -1173,5 +1235,45 @@ fn keysym(key: &str) -> Result<u32> {
     match (chars.next(), chars.next()) {
         (Some(c), None) if c.is_ascii_lowercase() || c.is_ascii_digit() => Ok(u32::from(c)),
         _ => bail!("no keysym for key {key:?}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request(window: Window, owner: Owner) -> ActiveRequest {
+        ActiveRequest {
+            window,
+            owner,
+            source: 1,
+            time: 0,
+        }
+    }
+
+    #[test]
+    fn a_request_counts_as_jettys_by_its_owner_or_for_a_gone_window_by_the_windows_seen() {
+        let seen: HashSet<Window> = [0x80_0002].into_iter().collect();
+        // Read when the request arrived: that decides, whatever was seen.
+        assert!(from_jetty(&request(0x99, Owner::Jetty), &seen));
+        assert!(!from_jetty(&request(0x80_0002, Owner::Other), &seen));
+        // Gone before its WM_CLASS was read: Jetty's only if seen as a jetty window.
+        assert!(from_jetty(&request(0x80_0002, Owner::Gone), &seen));
+        assert!(!from_jetty(&request(0x99, Owner::Gone), &seen));
+    }
+
+    #[test]
+    fn requests_keep_only_jettys_in_order() {
+        let r = Requests {
+            all: vec![
+                request(1, Owner::Jetty),
+                request(2, Owner::Gone),
+                request(3, Owner::Other),
+                request(4, Owner::Gone),
+            ],
+            jetty_seen: [2].into_iter().collect(),
+        };
+        let windows: Vec<Window> = r.jettys().iter().map(|r| r.window).collect();
+        assert_eq!(windows, [1, 2]);
     }
 }
