@@ -13,14 +13,19 @@
 //! [`Shown`]; what it sets off in the window (the renderer, the bindings,
 //! the chrome) is `app/settings_dialog.rs`'s. Menu and drag choices are saved
 //! by catalogue key.
+//!
+//! Two children hold `impl SettingsState` blocks, so its fields stay private:
+//! `choices` is the menu's and the drag's choices (and the zoom), `save` the
+//! dialog's pending Save with [`PendingSave`].
 
-use jetty_config::{FileRead, SettingEdit, Settings, TabPosition, TabStyle, entry};
+use jetty_config::{FileRead, Settings, TabPosition, TabStyle};
 
 use crate::settings_port::SettingsPort;
 
-/// Font size limits (as validated in the settings).
-const FONT_MIN: f32 = 4.0;
-const FONT_MAX: f32 = 200.0;
+mod choices;
+mod save;
+
+pub(crate) use save::PendingSave;
 
 /// The catalogue keys the window saves from a menu or a drag. A reload
 /// keeps the window's value of one whose write is pending.
@@ -45,12 +50,6 @@ pub(crate) fn next_font_px(current: f32, loaded_before: f32, loaded_now: f32) ->
     } else {
         current
     }
-}
-
-/// `px` limited to the valid font sizes, or `None` when it is already `current`.
-fn zoom_target(current: f32, px: f32) -> Option<f32> {
-    let px = px.clamp(FONT_MIN, FONT_MAX);
-    ((px - current).abs() > f32::EPSILON).then_some(px)
 }
 
 /// The reloaded settings to keep: a value whose write is `pending` keeps
@@ -92,40 +91,6 @@ pub(crate) struct Preview {
     /// The font size the window shows with it: the draft's, or with none
     /// the size the window had when the dialog opened.
     pub(crate) font_px: f32,
-}
-
-/// A Save the file has not answered yet. The window holds it, not the
-/// dialog, so it applies whatever becomes of the dialog that saved; the
-/// answer comes with the file's reads ([`FileRead::Saved`]).
-pub(crate) struct PendingSave {
-    /// The edits the Save handed to the file: the keys a failure with no
-    /// file read after it (the writer stopped) puts back
-    /// ([`SettingsState::without_save`]).
-    edits: Vec<SettingEdit>,
-    /// The saving dialog's base, the settings from before the Save: the
-    /// values its keys go back to.
-    base: Settings,
-    /// Whether a read of the file applied while the Save was pending
-    /// ([`SettingsState::reload`]): the window then shows the file, which
-    /// a failure leaves as it is. Reads come from the writer thread, in
-    /// order, so one that applied was made before the Save's write.
-    read_applied: bool,
-    /// The window's font size when the saving dialog opened (it may have
-    /// been zoomed), put back after a failure with that dialog gone.
-    opened_font_px: f32,
-    /// The window's font size when Save was pressed: a failure puts
-    /// `opened_font_px` back only if the window still shows this, so a zoom
-    /// since then is kept.
-    saved_font_px: f32,
-}
-
-impl PendingSave {
-    /// The font size the saving dialog opened with, following the file's
-    /// size from the base's to `loaded_now` as any window's would (a zoomed
-    /// one keeps its zoom).
-    pub(crate) fn opened_font_px_after(&self, loaded_now: f32) -> f32 {
-        next_font_px(self.opened_font_px, self.base.font.size_px, loaded_now)
-    }
 }
 
 /// The window's settings and its overrides of them (see the module docs).
@@ -259,92 +224,6 @@ impl SettingsState {
             .map_or_else(Vec::new, |p| p.take_errors())
     }
 
-    /// Queues the value `key` has in `s` for the file, by its catalogue
-    /// entry; nothing happens without a port.
-    fn save_key(&self, key: &'static str, s: &Settings) {
-        if let (Some(p), Some(e)) = (&self.port, entry(key)) {
-            p.save(vec![e.edit(&e.read(s))]);
-        }
-    }
-
-    /// Zooms this window to `px` (clamped); nothing is saved (see
-    /// [`Self::save_font_size`]). Returns whether the size changed.
-    pub(crate) fn zoom(&mut self, px: f32) -> bool {
-        match zoom_target(self.font_px, px) {
-            Some(px) => {
-                self.font_px = px;
-                true
-            }
-            None => false,
-        }
-    }
-
-    /// Sets the window's font size as it is; returns whether it changed.
-    pub(crate) fn set_font_px(&mut self, px: f32) -> bool {
-        let changed = px.to_bits() != self.font_px.to_bits();
-        self.font_px = px;
-        changed
-    }
-
-    /// "Save Font Size as Default": queues this window's size as
-    /// `font.size_px`.
-    ///
-    /// The file's size as last read is deliberately left alone: the file's
-    /// next reload sets it. Were it set here and the write to fail, the next
-    /// unrelated reload would see this window as not zoomed and resize it to
-    /// the old file value. Until the reload, [`Self::reload`] keeps the older
-    /// file value out; after it, the window's size equals the file's.
-    pub(crate) fn save_font_size(&self) {
-        let mut s = self.get().clone();
-        s.font.size_px = self.font_px;
-        self.save_key(FONT_SIZE, &s);
-    }
-
-    /// A menu's tab style: set in the file's values at once, as the panel's
-    /// open state is, and queued for the file.
-    pub(crate) fn choose_tab_style(&mut self, style: TabStyle) {
-        if style != self.tab_style() {
-            self.shown_mut().tabs.style = style;
-            self.save_key(TAB_STYLE, self.get());
-        }
-    }
-
-    /// A menu's tab position: set in the file's values at once, as the
-    /// panel's open state is, and queued for the file.
-    pub(crate) fn choose_tab_position(&mut self, position: TabPosition) {
-        if position != self.tab_position() {
-            self.shown_mut().tabs.position = position;
-            self.save_key(TAB_POSITION, self.get());
-        }
-    }
-
-    /// The user opened or closed an agent's panel: the choice for every
-    /// agent terminal, set at once and queued for the file.
-    pub(crate) fn set_panel_open_for_agents(&mut self, open: bool) {
-        self.shown_mut().activity_panel.open_for_agents = open;
-        self.save_key(PANEL_OPEN, self.get());
-    }
-
-    /// The activity panel's width during a drag of its edge: shown at once,
-    /// saved when the drag ends ([`Self::end_panel_drag`]); a reload during
-    /// the drag keeps it. Returns whether it changed.
-    pub(crate) fn drag_panel_width(&mut self, width: f32) -> bool {
-        let ap = &mut self.shown_mut().activity_panel;
-        let changed = (width - ap.width_px).abs() > f32::EPSILON;
-        if changed {
-            ap.width_px = width;
-        }
-        changed
-    }
-
-    /// A panel drag that started at width `start` ended: a width that moved
-    /// is queued for the file.
-    pub(crate) fn end_panel_drag(&self, start: f32) {
-        if (self.get().activity_panel.width_px - start).abs() > f32::EPSILON {
-            self.save_key(PANEL_WIDTH, self.get());
-        }
-    }
-
     /// Follows the values in effect after they changed from `before`: a
     /// window that is not zoomed takes their font size. Returns whether the
     /// font size changed.
@@ -372,7 +251,7 @@ impl SettingsState {
             |key: &str| (dragging && key == PANEL_WIDTH) || port.is_some_and(|p| p.is_pending(key));
         let held = hold_pending(new, &self.file, pending);
         if let Some(save) = &mut self.pending_save {
-            save.read_applied = true;
+            save.mark_read_applied();
         }
         let file_before = std::mem::replace(&mut self.file, held);
         let shown = if let Some(p) = preview(&self.file) {
@@ -426,81 +305,6 @@ impl SettingsState {
         if let Some(p) = self.preview.take() {
             self.file = p;
         }
-    }
-
-    /// Hands `edits` to the file as one write at once (the settings
-    /// dialog's Save) and holds it, with a copy of `edits`, until the
-    /// answer. `base` is the saving dialog's base and `opened_font_px` the
-    /// font size it opened with. False, holding nothing, when nothing will
-    /// answer (no port, or it refused).
-    pub(crate) fn save_now(
-        &mut self,
-        edits: Vec<SettingEdit>,
-        base: Settings,
-        opened_font_px: f32,
-    ) -> bool {
-        let held = edits.clone();
-        let sent = self.port.as_ref().is_some_and(|p| p.save_now(edits));
-        if sent {
-            self.hold(held, base, opened_font_px);
-        }
-        sent
-    }
-
-    /// Holds a Save of `edits` as pending.
-    fn hold(&mut self, edits: Vec<SettingEdit>, base: Settings, opened_font_px: f32) {
-        self.pending_save = Some(PendingSave {
-            edits,
-            base,
-            read_applied: false,
-            opened_font_px,
-            saved_font_px: self.font_px,
-        });
-    }
-
-    /// Holds a Save as pending without sending anything: what
-    /// [`Self::save_now`] leaves, for a test that answers it itself.
-    #[cfg(test)]
-    pub(crate) fn hold_save(
-        &mut self,
-        edits: Vec<SettingEdit>,
-        base: Settings,
-        opened_font_px: f32,
-    ) {
-        self.hold(edits, base, opened_font_px);
-    }
-
-    /// The settings to put back after `save` failed with no file read after
-    /// it (the writer stopped): the file's values as the window keeps them,
-    /// with each key the Save named set back to its base's value. When a
-    /// read of the file applied while the Save was pending, the window
-    /// already shows the file, and nothing is set back. A menu choice of a key
-    /// the Save did not name stays; a choice of one of its keys goes back to
-    /// the base's value with it.
-    pub(crate) fn without_save(&self, save: &PendingSave) -> Settings {
-        let mut s = self.file.clone();
-        if !save.read_applied {
-            for e in save.edits.iter().filter_map(|edit| entry(edit.key)) {
-                e.write(&mut s, &e.read(&save.base));
-            }
-        }
-        s
-    }
-
-    /// Whether a Save is waiting for its answer.
-    pub(crate) fn is_saving(&self) -> bool {
-        self.pending_save.is_some()
-    }
-
-    /// The pending Save, taken for its answer.
-    pub(crate) fn take_save(&mut self) -> Option<PendingSave> {
-        self.pending_save.take()
-    }
-
-    /// Whether the window's font size moved since `save`'s Save was
-    /// pressed (a zoom, or a reload that resized it).
-    pub(crate) fn zoomed_since(&self, save: &PendingSave) -> bool {
-        save.saved_font_px.to_bits() != self.font_px.to_bits()
     }
 }
 

@@ -1,8 +1,9 @@
 //! The window's settings: a reload's holds, the dialog's preview, a panel
 //! drag, and the pending Save, on the fake port.
 
-use jetty_config::{SettingValue, TabPosition, TabStyle};
+use jetty_config::{SettingEdit, SettingValue, TabPosition, TabStyle, entry};
 
+use super::choices::{FONT_MAX, FONT_MIN, zoom_target};
 use super::*;
 use crate::settings_port::fake::{FilePort, TestPort};
 
