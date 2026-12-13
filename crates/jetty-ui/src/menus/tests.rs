@@ -2722,9 +2722,9 @@ fn a_window_that_fits_the_overview_button_but_not_the_pill_keeps_the_button() {
     };
     let mut h = HeadlessUi::new(egui::vec2(1440.0, 900.0));
     let mut button_only = Vec::new();
-    for width in (300..=1440).step_by(4) {
+    for width in (300_u16..=1440).step_by(4) {
         for _ in 0..2 {
-            let _ = bar_frame_at(&mut h, &f, shown, vec![], width as f32);
+            let _ = bar_frame_at(&mut h, &f, shown, vec![], f32::from(width));
         }
         let (button, pill) = LAST.with(|c| {
             let drawn = c.borrow();
