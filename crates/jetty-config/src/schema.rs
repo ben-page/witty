@@ -46,6 +46,7 @@ pub use settings::{
     ColorScheme, CursorSettings, CursorStyle, FontSettings, GpuSettings, KeyOverrides,
     KeyboardSettings, Loaded, MAX_FONT_FALLBACK_BYTES, MAX_FONT_FALLBACKS, MenuHints, MenuSettings,
     NewTerminal, OverviewSettings, PanelSide, PowerPreference, Rgb, RowLayout, Settings,
-    ShellIntegrationSettings, StatusSettings, TabPosition, TabSettings, TabStyle, WindowMode,
-    WindowSettings, WorkspaceSettings,
+    ShellIntegrationSettings, StatusSettings, TAB_MAX_WIDTH_DEFAULT, TAB_MAX_WIDTH_MAX,
+    TAB_MAX_WIDTH_MIN, TabPosition, TabSettings, TabStyle, WindowMode, WindowSettings,
+    WorkspaceSettings,
 };

@@ -22,7 +22,7 @@ use crate::schema::selection::MAX_WORD_CHARS_BYTES;
 use crate::schema::settings::{
     ACTIVITY_PANEL_WIDTH_MAX, ACTIVITY_PANEL_WIDTH_MIN, MAX_FONT_FALLBACKS, MAX_FONT_SIZE,
     MAX_OPACITY, MAX_SCROLLBACK, MAX_STATUS_SECS, MIN_FONT_SIZE, MIN_OPACITY, Settings,
-    emoji_font_or_default, family_or_default, spelling,
+    TAB_MAX_WIDTH_MAX, TAB_MAX_WIDTH_MIN, emoji_font_or_default, family_or_default, spelling,
 };
 
 /// A page of the settings dialog.
@@ -121,6 +121,9 @@ pub enum Kind {
         step: f64,
         /// Shown as a percentage (1.0 is 100%).
         percent: bool,
+        /// Drawn as a slider over `min..=max` with its value box, not as a
+        /// number field alone.
+        slider: bool,
     },
     /// A font family name: [`SettingValue::Str`]; empty means the default.
     Font {
@@ -348,6 +351,7 @@ static ENTRIES: &[Entry] = &[
             max: MAX_FONT_SIZE,
             step: 0.5,
             percent: false,
+            slider: false,
         },
         applies: Applies::Now,
         previews: true,
@@ -424,6 +428,7 @@ static ENTRIES: &[Entry] = &[
             max: MAX_OPACITY,
             step: 0.05,
             percent: true,
+            slider: false,
         },
         applies: Applies::Now,
         previews: true,
@@ -440,6 +445,7 @@ static ENTRIES: &[Entry] = &[
             max: MAX_UNFOCUSED_DIM,
             step: 0.05,
             percent: true,
+            slider: false,
         },
         applies: Applies::Now,
         previews: true,
@@ -603,6 +609,23 @@ static ENTRIES: &[Entry] = &[
         write: |s, v| set_choice(&mut s.tabs.position, v),
     },
     Entry {
+        key: "tabs.max_width_px",
+        category: Category::TabsAndWindows,
+        label: "Longest tab",
+        hint: Some("In points, the whole tab; a longer title ends in …"),
+        kind: Kind::Float {
+            min: TAB_MAX_WIDTH_MIN as f64,
+            max: TAB_MAX_WIDTH_MAX as f64,
+            step: 1.0,
+            percent: false,
+            slider: true,
+        },
+        applies: Applies::Now,
+        previews: true,
+        read: |s| SettingValue::from_f32(s.tabs.max_width_px),
+        write: |s, v| set_f32(&mut s.tabs.max_width_px, v),
+    },
+    Entry {
         key: "new_terminal",
         category: Category::TabsAndWindows,
         label: "New Tab opens in",
@@ -741,6 +764,7 @@ static ENTRIES: &[Entry] = &[
             max: ACTIVITY_PANEL_WIDTH_MAX as f64,
             step: 10.0,
             percent: false,
+            slider: false,
         },
         applies: Applies::Now,
         previews: true,

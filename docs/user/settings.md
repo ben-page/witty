@@ -142,9 +142,13 @@ Colour overrides were removed: a file that still sets `foreground`, `background`
 |---|---|---|
 | `style` | `"wrap"` | `wrap` (tabs wrap onto more rows) or `scroll` |
 | `position` | `"top"` | `top` or `bottom` (no vertical tabs yet) |
+| `max_width_px` | `502.0` | 96.0 to 1200.0; the widest a tab may be, in points: padding, markers, title and branch label; a longer title ends in "…" |
 
 The Tab menu's Tab Position entries write `position`; `style` is in Settings > Tabs & Windows and in the command
 palette (Tab Style: Wrap, Tab Style: Scroll).
+
+The default `max_width_px` is the 448-point title room that never cuts a 32-letter Latin title, plus the tab's 54
+fixed points. A tab is never wider than the bar.
 
 With many tabs, `wrap` takes at most a third of the window's height and scrolls beyond that, so the panes always keep
 some height. `scroll` brings the active tab into view when it changes (scrolling away without changing tab is left

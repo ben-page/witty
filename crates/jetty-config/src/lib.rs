@@ -35,8 +35,9 @@ pub use schema::{
     NotificationSettings, NotifyWhen, OverviewSettings, PaneSettings, PanelSide, PasteSettings,
     PowerPreference, Profile, ProfileCwd, ProfileSplit, REFUSED_TOP_LETTERS, Rgb, RowLayout,
     SCHEME_NAMES, SaveOutcome, SelectionSettings, SettingEdit, SettingValue, Settings,
-    ShellIntegrationSettings, StatusSettings, TOP_MENU_LETTERS, TabPosition, TabSettings, TabStyle,
-    TopMenuLetter, TraySettings, WindowMode, WindowSettings, WorkspaceSettings, bindings,
-    default_bindings, default_profiles, edit_text, entries, entry, join_command, menu_chord_menu,
-    parse_chord, profile_bindings, scheme, split_command,
+    ShellIntegrationSettings, StatusSettings, TAB_MAX_WIDTH_DEFAULT, TAB_MAX_WIDTH_MAX,
+    TAB_MAX_WIDTH_MIN, TOP_MENU_LETTERS, TabPosition, TabSettings, TabStyle, TopMenuLetter,
+    TraySettings, WindowMode, WindowSettings, WorkspaceSettings, bindings, default_bindings,
+    default_profiles, edit_text, entries, entry, join_command, menu_chord_menu, parse_chord,
+    profile_bindings, scheme, split_command,
 };

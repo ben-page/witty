@@ -1,6 +1,7 @@
 //! What the tab bar caches between frames and what it measures: the short
-//! titles, their widths and the rows they fill, and the row split itself
-//! ([`tab_rows_into`], pure and tested).
+//! titles and branch labels, their widths and the rows they fill, the split
+//! of a tab's text room ([`split_room`]) and the row split itself
+//! ([`tab_rows_into`]), both pure and tested.
 
 use egui::{Color32, FontId, TextStyle, Ui};
 use jetty_config::TabStyle;
@@ -12,29 +13,67 @@ use crate::context::TabDeco;
 use crate::new_button::{PINNED_W, button_width};
 use crate::tab_drag::Bounds;
 
-/// The widest a tab's title is drawn, in points, "…" included: wider
-/// titles are cut ([`short_title_into`]). Set so no Latin title shows fewer
-/// than the 32 letters a count-based cut showed: 32 of Inter Medium's widest
-/// Latin letter at the `Button` size (13.5 pt), "W" at 13.54 pt, is 433.3,
-/// and "…" (12.29) after them makes 445.6, rounded up.
-pub(super) const TITLE_MAX_W: f32 = 448.0;
+/// A tab's fixed parts, in points: the padding each side, the tint dot's
+/// room and the marker's. The rest of the longest tab is its text room.
+pub(super) const FIXED_W: f32 = 2.0 * PAD + MARK_W + TINT_W;
+
+/// How a tab's text room `budget` is shared between a title `title_w` wide
+/// and a branch label `branch_w` wide (its `PAD / 2` lead included; 0
+/// without a label): `(title room, label room)`. Both whole when they fit;
+/// else a part at most half the budget keeps its width and the other gets
+/// the rest; else each gets half. A budget that is negative or not finite
+/// gives no room.
+pub(super) fn split_room(budget: f32, title_w: f32, branch_w: f32) -> (f32, f32) {
+    if !(budget.is_finite() && budget >= 0.0) {
+        return (0.0, 0.0);
+    }
+    let half = budget / 2.0;
+    if title_w + branch_w <= budget {
+        (title_w, branch_w)
+    } else if title_w <= half {
+        (title_w, budget - title_w)
+    } else if branch_w <= half {
+        (budget - branch_w, branch_w)
+    } else {
+        (half, half)
+    }
+}
+
+/// The width of `text`, each character `glyph` wide, as the cut counts it
+/// ([`crate::elide::elide_into`]); it stops counting once past `past`, the
+/// most a caller tells apart.
+fn glyphs_width(text: &str, glyph: impl Fn(char) -> f32, past: f32) -> f32 {
+    let mut w = 0.0;
+    for c in text.chars() {
+        w += glyph(c);
+        if w > past {
+            break;
+        }
+    }
+    w
+}
 
 impl TabBarCache {
-    /// Brings the titles and widths up to date with `tabs` and their branch
-    /// labels in `decos` (one per tab; a missing one has no label).
+    /// Brings the titles, branch labels and widths up to date with `tabs`
+    /// and their branch labels in `decos` (one per tab; a missing one has
+    /// no label), each tab at most `max_width` wide (the longest tab in
+    /// effect): its text room, `max_width` less [`FIXED_W`], is shared by
+    /// [`split_room`], and the title and label are cut to their rooms.
     /// `font_key` is a hash of what a measurement depends on besides the
     /// text; `measure` gives a text's width and `glyph` a character's (the
-    /// title is cut by it), and both run only when something changed.
+    /// text is cut by it), and both run only when something changed.
     /// Returns whether anything was recomputed.
     pub fn refresh(
         &mut self,
         tabs: &[TabView],
         decos: &[TabDeco],
         font_key: u64,
+        max_width: f32,
         mut measure: impl FnMut(&str) -> f32,
         glyph: impl Fn(char) -> f32,
     ) -> bool {
         let same = self.font_key == font_key
+            && self.max_width.to_bits() == max_width.to_bits()
             && self.key.len() == tabs.len()
             && self
                 .key
@@ -46,6 +85,7 @@ impl TabBarCache {
             return false;
         }
         self.font_key = font_key;
+        self.max_width = max_width;
         self.key.clear();
         self.key.extend(
             tabs.iter()
@@ -53,11 +93,32 @@ impl TabBarCache {
                 .map(|(i, t)| tab_key(t, branch_of(decos, i))),
         );
         self.titles.resize_with(tabs.len(), String::new);
+        self.branches.resize_with(tabs.len(), String::new);
         self.widths.clear();
-        for (i, (slot, t)) in self.titles.iter_mut().zip(tabs).enumerate() {
-            short_title_into(&t.title, &glyph, slot);
-            let label = branch_of(decos, i).map_or(0.0, |b| PAD / 2.0 + measure(b));
-            self.widths.push(tab_width(measure(slot) + label));
+        let budget = max_width - FIXED_W;
+        let cuts = self.titles.iter_mut().zip(&mut self.branches);
+        for (i, ((title, label), t)) in cuts.zip(tabs).enumerate() {
+            let shown = if t.title.is_empty() {
+                EMPTY_TITLE
+            } else {
+                &t.title
+            };
+            let branch = branch_of(decos, i);
+            let title_w = glyphs_width(shown, &glyph, budget);
+            let branch_w = branch.map_or(0.0, |b| PAD / 2.0 + glyphs_width(b, &glyph, budget));
+            let (title_room, label_room) = split_room(budget, title_w, branch_w);
+            short_title_into(&t.title, title_room, &glyph, title);
+            label.clear();
+            if let Some(b) = branch {
+                crate::elide::elide_into(b, label_room - PAD / 2.0, &glyph, label);
+            }
+            let label_w = if label.is_empty() {
+                0.0
+            } else {
+                PAD / 2.0 + measure(label)
+            };
+            self.widths
+                .push(tab_width(measure(title) + label_w).min(max_width + GAP));
         }
         true
     }
@@ -71,15 +132,6 @@ impl TabBarCache {
     /// into view: only in the frame it becomes active, so a user who
     /// scrolls away from it is not pulled back.
     pub(super) fn prepare(&mut self, ui: &Ui, model: &TabBarModel<'_>) -> (Bounds, bool) {
-        let measure = measure_font(ui.style());
-        let font_key = font_hash(&measure, ui.ctx().pixels_per_point());
-        self.refresh(
-            model.tabs,
-            model.decos,
-            font_key,
-            |t| text_width(ui, t, &measure),
-            |c| char_width(ui, c, &measure),
-        );
         let full = ui.available_width().max(1.0);
         let wrap = model.style != TabStyle::Scroll;
         let (width, last_width) = if wrap {
@@ -88,6 +140,17 @@ impl TabBarCache {
             let w = (full - button_width(ui)).max(1.0);
             (w, w)
         };
+        let measure = measure_font(ui.style());
+        let font_key = font_hash(&measure, ui.ctx().pixels_per_point());
+        // No tab runs past the row's edge, whatever the setting.
+        self.refresh(
+            model.tabs,
+            model.decos,
+            font_key,
+            model.max_width.min(width),
+            |t| text_width(ui, t, &measure),
+            |c| char_width(ui, c, &measure),
+        );
         tab_rows_into(
             &self.widths,
             width,
@@ -167,16 +230,24 @@ fn char_width(ui: &Ui, c: char, font: &FontId) -> f32 {
     }
 }
 
-/// The title cut to [`TITLE_MAX_W`] points, each character `glyph` wide
+/// What a tab with an empty title shows.
+const EMPTY_TITLE: &str = "Terminal";
+
+/// The title cut to `room` points, each character `glyph` wide
 /// ([`crate::elide::elide_into`]); an empty title shows as "Terminal".
 /// Written into `out`, which keeps its capacity.
-pub(super) fn short_title_into(title: &str, glyph: impl Fn(char) -> f32, out: &mut String) {
+pub(super) fn short_title_into(
+    title: &str,
+    room: f32,
+    glyph: impl Fn(char) -> f32,
+    out: &mut String,
+) {
     out.clear();
     if title.is_empty() {
-        out.push_str("Terminal");
+        out.push_str(EMPTY_TITLE);
         return;
     }
-    crate::elide::elide_into(title, TITLE_MAX_W, glyph, out);
+    crate::elide::elide_into(title, room, glyph, out);
 }
 
 /// Splits tabs of the given widths into rows for a bar `available` wide

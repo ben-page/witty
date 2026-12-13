@@ -632,6 +632,75 @@ fn an_edit_previews_and_discard_restores() {
     assert_eq!(app.settings.get().font.ligatures, on, "restored");
 }
 
+/// The left-most drawn rect on the row labelled `label`, well right of the
+/// label: a slider's rail, left of its value box.
+fn rail(out: &egui::FullOutput, label: &str) -> Rect {
+    let (_, l) = text(out, label);
+    shapes(out)
+        .into_iter()
+        .filter_map(|s| match s {
+            Shape::Rect(r)
+                if r.rect.left() > l.right() + 40.0
+                    && r.rect.height() < 2.0 * l.height()
+                    && r.rect.top() < l.bottom()
+                    && r.rect.bottom() > l.top() =>
+            {
+                Some(r.rect)
+            }
+            _ => None,
+        })
+        .min_by(|a, b| a.left().total_cmp(&b.left()))
+        .unwrap_or_else(|| panic!("{label:?} has a control"))
+}
+
+#[test]
+fn the_longest_tab_slider_previews_and_cancel_restores() {
+    let mut app = ClientApp::for_test();
+    let before = app.settings.get().tabs.max_width_px;
+    assert_eq!(before, 502.0);
+    let open = dialog_with(app.settings.get().clone(), |d| {
+        d.category = Category::TabsAndWindows;
+    });
+    assert!(app.open_dialog(open));
+    let out = app.show_dialog(big(), 8, Vec::new());
+    let rail = rail(&out, "Longest tab");
+    // The rail is left of the value box, both in the control column.
+    assert!(
+        rail.right() < control(&out, "Longest tab").left(),
+        "{rail:?}"
+    );
+    click(
+        &mut app,
+        big(),
+        Pos2::new(rail.left() + 1.0, rail.center().y),
+    );
+    assert!(the_dialog(&mut app).draft.is_dirty());
+    assert_eq!(app.settings.get().tabs.max_width_px, 96.0, "previewed");
+    app.show_dialog(big(), 4, vec![crate::test_events::press(egui::Key::Escape)]);
+    assert!(app.dialog.is_open(), "Escape asks first");
+    click_button(&mut app, "Discard");
+    assert!(!app.dialog.is_open(), "Discard closes");
+    assert_eq!(app.settings.get().tabs.max_width_px, before, "restored");
+}
+
+#[test]
+fn the_longest_tab_slider_ends_where_the_other_controls_end() {
+    for width in [502.0, 96.0, 1200.0] {
+        let mut s = Settings::default();
+        s.tabs.max_width_px = width;
+        let open = dialog_with(s, |d| d.category = Category::TabsAndWindows);
+        let (_, out) = shown(open, big());
+        let (value, other) = (control(&out, "Longest tab"), control(&out, "Tab position"));
+        assert!(
+            (value.right() - other.right()).abs() <= 0.5,
+            "{width}: the value box ends at {}, Tab position at {}",
+            value.right(),
+            other.right()
+        );
+        assert!(rail(&out, "Longest tab").right() < value.left(), "{width}");
+    }
+}
+
 #[test]
 fn numbers_snap_to_the_step_and_range() {
     // Dragging back to the file's value leaves no float noise behind.

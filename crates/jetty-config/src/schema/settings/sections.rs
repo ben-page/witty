@@ -164,8 +164,19 @@ pub enum TabPosition {
     Bottom,
 }
 
+/// The narrowest longest tab ([`TabSettings::max_width_px`]) the loader
+/// accepts, in points.
+pub const TAB_MAX_WIDTH_MIN: f32 = 96.0;
+/// The widest longest tab ([`TabSettings::max_width_px`]) the loader accepts,
+/// in points.
+pub const TAB_MAX_WIDTH_MAX: f32 = 1200.0;
+/// The default longest tab, in points: the 448-point title room that never
+/// cuts a 32-letter Latin title, plus the tab's 54 fixed points (padding and
+/// markers).
+pub const TAB_MAX_WIDTH_DEFAULT: f32 = 502.0;
+
 /// Tab bar settings.
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct TabSettings {
@@ -173,9 +184,38 @@ pub struct TabSettings {
     pub style: TabStyle,
     /// Which edge of the window holds the bar.
     pub position: TabPosition,
+    /// The widest a tab may be, in points: padding, markers, title and
+    /// branch label ([`TAB_MAX_WIDTH_MIN`]..=[`TAB_MAX_WIDTH_MAX`]). A longer
+    /// title ends in "…". Default [`TAB_MAX_WIDTH_DEFAULT`].
+    pub max_width_px: f32,
 }
 
-impl Check for TabSettings {}
+impl Default for TabSettings {
+    fn default() -> Self {
+        Self {
+            style: TabStyle::default(),
+            position: TabPosition::default(),
+            max_width_px: TAB_MAX_WIDTH_DEFAULT,
+        }
+    }
+}
+
+impl Check for TabSettings {
+    /// A longest tab outside [`TAB_MAX_WIDTH_MIN`]..=[`TAB_MAX_WIDTH_MAX`]
+    /// (which also rules out NaN and the infinities).
+    fn problems(&self) -> Vec<Problem> {
+        if (TAB_MAX_WIDTH_MIN..=TAB_MAX_WIDTH_MAX).contains(&self.max_width_px) {
+            return Vec::new();
+        }
+        vec![
+            Problem::new(format!(
+                "tabs.max_width_px {} is out of range {TAB_MAX_WIDTH_MIN:?}..={TAB_MAX_WIDTH_MAX:?}",
+                self.max_width_px
+            ))
+            .at("max_width_px"),
+        ]
+    }
+}
 
 /// Keyboard settings (`[keyboard]`).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]

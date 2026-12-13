@@ -102,7 +102,7 @@ pub(super) fn paint_tab_face(
         title_font.clone(),
         title_color,
     );
-    if let Some(branch) = &tab.deco.branch {
+    if let Some(branch) = tab.branch {
         painter.text(
             pos2(title_rect.right() + PAD / 2.0, rect.center().y),
             Align2::LEFT_CENTER,

@@ -150,6 +150,7 @@ impl ClientApp {
             active: usize::try_from(ws.active_tab).unwrap_or(usize::MAX),
             style: self.settings.tab_style(),
             max_height,
+            max_width: self.settings.get().tabs.max_width_px,
             profiles: &self.profiles.labels,
             shortcuts: &self.new_shortcuts,
             facts: self.window_facts(),

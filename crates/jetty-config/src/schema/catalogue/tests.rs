@@ -536,6 +536,31 @@ fn categories_are_in_order_and_profiles_is_empty() {
 }
 
 #[test]
+fn the_longest_tab_is_the_only_slider() {
+    let e = entry("tabs.max_width_px").expect("tabs.max_width_px has an entry");
+    let Kind::Float {
+        min,
+        max,
+        step,
+        percent,
+        slider,
+    } = e.kind
+    else {
+        panic!("tabs.max_width_px is a Float");
+    };
+    assert_eq!((min, max, step), (96.0, 1200.0, 1.0));
+    assert!(slider && !percent);
+    assert_eq!(e.label, "Longest tab");
+    assert_eq!(e.applies, Applies::Now);
+    assert!(e.previews);
+    for other in entries().iter().filter(|o| o.key != e.key) {
+        if let Kind::Float { slider, .. } = other.kind {
+            assert!(!slider, "{} is a slider", other.key);
+        }
+    }
+}
+
+#[test]
 fn keys_are_unique_and_found() {
     let keys: BTreeSet<_> = entries().iter().map(|e| e.key).collect();
     assert_eq!(keys.len(), entries().len());

@@ -15,6 +15,14 @@
 //! A tab dragged out of the window carries a [`TabDrag`] payload; the app
 //! decides what its release means (see [`crate::tab_drag`]).
 //!
+//! No tab is wider than the longest tab (`tabs.max_width_px`), or than the
+//! row when the row is narrower: that cap holds the whole tab, its padding,
+//! tint dot, marker, title and branch label. Its text room (the cap less
+//! the fixed parts) goes to the title and the label whole when they fit;
+//! else a part that needs at most half keeps its width and the other gets
+//! the rest, or each gets half. Each is cut to its room with "…"; a label
+//! with no room even for "…" is left out (see `cache::split_room`).
+//!
 //! The bar's pieces are children: `cache` (what it keeps between frames and
 //! measures, and the row split), `styles` (Scroll and Wrap style's rows),
 //! `tab` (one tab) and `drag` (a tab being dragged).
@@ -67,15 +75,18 @@ pub struct TabBarResponse {
     pub picked: Option<Command>,
 }
 
-/// Caller-owned buffers reused across frames: short titles and widths are
-/// recomputed only when the tabs' titles, the font or the pixel density
-/// change ([`TabBarCache::refresh`] compares a cheap key: tab ids, title
-/// lengths and hashes, and the font's size, family and pixels per point).
+/// Caller-owned buffers reused across frames: short titles, cut branch
+/// labels and widths are recomputed only when the tabs' titles or branch
+/// labels, the font, the pixel density or the longest tab in effect change
+/// ([`TabBarCache::refresh`] compares a cheap key: tab ids, title lengths
+/// and hashes, the font's size, family and pixels per point, and the cap).
 /// The rows are refilled every frame (they depend on the bar's width) into
 /// the same buffers.
 #[derive(Default)]
 pub struct TabBarCache {
     titles: Vec<String>,
+    /// Per tab: its branch label cut to its room; empty for none.
+    branches: Vec<String>,
     widths: Vec<f32>,
     rows: Vec<std::ops::Range<usize>>,
     order: Vec<usize>,
@@ -83,6 +94,9 @@ pub struct TabBarCache {
     key: Vec<(TabId, usize, u64)>,
     /// Hash of everything besides the titles that a width depends on.
     font_key: u64,
+    /// The longest tab in effect (the setting, or the row's width when
+    /// narrower) the titles and labels were last cut for.
+    max_width: f32,
     /// The active tab as of the last frame: a tab is scrolled into view
     /// only in the frame it becomes active.
     shown_active: Option<TabId>,
@@ -104,6 +118,9 @@ pub struct TabBarModel<'a> {
     pub style: TabStyle,
     /// The most height `Wrap` style's rows take; past it they scroll.
     pub max_height: f32,
+    /// The longest tab, in points (`tabs.max_width_px`): no tab, branch
+    /// label included, is drawn wider (nor wider than the row).
+    pub max_width: f32,
     /// The rows of the "▾" list, one per profile, in order.
     pub profiles: &'a [ProfileLabel],
     /// The shortcuts of the list's New Window and split rows.
@@ -152,6 +169,7 @@ pub fn tab_bar(
     let hover = ui.input(|i| i.pointer.hover_pos());
     let TabBarCache {
         titles,
+        branches,
         widths,
         rows,
         order,
@@ -167,6 +185,7 @@ pub fn tab_bar(
     placed.resize(tabs.len(), Placed::default());
     let face = |i: usize| TabFace {
         title: &titles[i],
+        branch: Some(branches[i].as_str()).filter(|b| !b.is_empty()),
         active: i == active,
         deco: decos.get(i).unwrap_or(&none),
         marker: marker(tabs[i].status),
@@ -269,6 +288,8 @@ fn forget_lost_drag(ctx: &egui::Context) {
 struct TabFace<'a> {
     /// The title, cut short (see [`cache::short_title_into`]).
     title: &'a str,
+    /// The branch label, cut to its room; drawn instead of `deco`'s.
+    branch: Option<&'a str>,
     active: bool,
     deco: &'a TabDeco,
     marker: Option<Marker>,

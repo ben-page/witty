@@ -1,11 +1,12 @@
-use super::cache::{TITLE_MAX_W, measure_font, short_title_into, tab_width};
+use super::cache::{FIXED_W, measure_font, short_title_into, split_room, tab_width};
 use super::tab::{click_command, title_font};
 use super::*;
 use crate::chrome;
 use crate::new_button::PINNED_W;
 use crate::test_frame::HeadlessUi;
 use egui::{Color32, FontId, pos2};
-use jetty_protocol::StatusView;
+use jetty_config::TAB_MAX_WIDTH_DEFAULT;
+use jetty_protocol::{BranchView, StatusView};
 
 #[test]
 fn every_tab_reserves_the_marker_and_tint_width() {
@@ -66,6 +67,8 @@ struct Bar {
     cache: TabBarCache,
     style: TabStyle,
     decos: Vec<TabDeco>,
+    /// The longest tab, in points (the default unless set).
+    max_width: f32,
     /// The active tab of every [`Bar::step`] frame.
     active: usize,
     /// Where each tab was drawn in the last frame, in index order.
@@ -102,6 +105,7 @@ impl Bar {
             cache: TabBarCache::default(),
             style,
             decos: decos.to_vec(),
+            max_width: TAB_MAX_WIDTH_DEFAULT,
             active: 0,
             rects: Vec::new(),
             shapes: Vec::new(),
@@ -131,6 +135,7 @@ impl Bar {
         };
         let mut picked = None;
         let max_height = self.ui.screen.y / 3.0;
+        let max_width = self.max_width;
         let (decos, style, cache, rects) =
             (&self.decos, self.style, &mut self.cache, &mut self.rects);
         let drawn = self.ui.frame_at(f.time, f.events, |ui| {
@@ -140,6 +145,7 @@ impl Bar {
                 active: f.active,
                 style,
                 max_height,
+                max_width,
                 profiles: &[],
                 shortcuts: &shortcuts,
                 facts,
@@ -1178,10 +1184,11 @@ fn tab_rows(widths: &[f32], available: f32, style: TabStyle) -> Vec<Vec<usize>> 
     rows.iter().map(|r| order[r.clone()].to_vec()).collect()
 }
 
-/// `title` cut as the tab bar cuts it, every character one point wide.
+/// `title` cut as the tab bar cuts a tab without a branch label at the
+/// default longest tab, every character one point wide.
 fn short_title(title: &str) -> String {
     let mut s = String::new();
-    short_title_into(title, |_| 1.0, &mut s);
+    short_title_into(title, TAB_MAX_WIDTH_DEFAULT - FIXED_W, |_| 1.0, &mut s);
     s
 }
 
@@ -1511,25 +1518,27 @@ fn tab_rows_into_reuses_capacity() {
 fn cache_refreshes_only_on_change() {
     let mut cache = TabBarCache::default();
     let mut t = tabs(&["zsh", "vim"]);
-    assert!(cache.refresh(&t, &[], 1, |s| s.chars().count() as f32, |_| 1.0));
+    let max = TAB_MAX_WIDTH_DEFAULT;
+    assert!(cache.refresh(&t, &[], 1, max, |s| s.chars().count() as f32, |_| 1.0));
     let p = cache.titles[0].as_ptr();
     assert!(!cache.refresh(
         &t,
         &[],
         1,
+        max,
         |_| panic!("measured when unchanged"),
         |_| panic!("cut when unchanged")
     ));
     assert_eq!(cache.titles[0].as_ptr(), p);
     t[1].title = jetty_protocol::WireName::cut("nvim");
-    assert!(cache.refresh(&t, &[], 1, |s| s.chars().count() as f32, |_| 1.0));
+    assert!(cache.refresh(&t, &[], 1, max, |s| s.chars().count() as f32, |_| 1.0));
     assert_eq!(cache.titles[1], "nvim");
     assert!(
-        cache.refresh(&t, &[], 2, |s| s.chars().count() as f32, |_| 1.0),
+        cache.refresh(&t, &[], 2, max, |s| s.chars().count() as f32, |_| 1.0),
         "font change"
     );
     t.pop();
-    assert!(cache.refresh(&t, &[], 2, |s| s.chars().count() as f32, |_| 1.0));
+    assert!(cache.refresh(&t, &[], 2, max, |s| s.chars().count() as f32, |_| 1.0));
     assert_eq!(cache.titles.len(), 1);
 }
 
@@ -1543,21 +1552,24 @@ fn cache_remeasures_when_a_branch_label_changes() {
         branch: b.map(str::to_owned),
         tint: None,
     };
-    assert!(cache.refresh(&t, &[deco(None)], 1, measure, |_| 1.0));
+    let max = TAB_MAX_WIDTH_DEFAULT;
+    assert!(cache.refresh(&t, &[deco(None)], 1, max, measure, |_| 1.0));
     let bare = cache.widths[0];
-    assert!(cache.refresh(&t, &[deco(Some("main"))], 1, measure, |_| 1.0));
+    assert!(cache.refresh(&t, &[deco(Some("main"))], 1, max, measure, |_| 1.0));
     assert_eq!(cache.widths[0], bare + PAD / 2.0 + 4.0, "label measured");
+    assert_eq!(cache.branches[0], "main");
     assert!(!cache.refresh(
         &t,
         &[deco(Some("main"))],
         1,
+        max,
         |_| panic!("unchanged"),
         |_| panic!("unchanged")
     ));
-    assert!(cache.refresh(&t, &[deco(Some("feature"))], 1, measure, |_| 1.0));
+    assert!(cache.refresh(&t, &[deco(Some("feature"))], 1, max, measure, |_| 1.0));
     assert_eq!(cache.widths[0], bare + PAD / 2.0 + 7.0);
     assert!(
-        cache.refresh(&t, &[], 1, measure, |_| 1.0),
+        cache.refresh(&t, &[], 1, max, measure, |_| 1.0),
         "decoration gone"
     );
     assert_eq!(cache.widths[0], bare);
@@ -1595,14 +1607,15 @@ fn long_titles_are_cut_and_empty_ones_named() {
     assert_eq!(short_title("zsh"), "zsh");
     let long = "é".repeat(500);
     let cut = short_title(&long);
-    // One point a character: the cut keeps TITLE_MAX_W - 1, then "…".
+    // One point a character: the cut keeps the 448-point room less 1, then "…".
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // test: a small whole number
-    let kept = TITLE_MAX_W as usize - 1;
+    let kept = (TAB_MAX_WIDTH_DEFAULT - FIXED_W) as usize - 1;
     assert_eq!(cut, format!("{}…", "é".repeat(kept)));
 }
 
 /// A bar in the chrome's style (its `Button` size is the one
-/// [`TITLE_MAX_W`] is set for), wide enough for any one tab, in Scroll style.
+/// [`TAB_MAX_WIDTH_DEFAULT`] is set for), wide enough for any one tab, in
+/// Scroll style.
 fn chrome_bar() -> Bar {
     let mut bar = Bar::new(TabStyle::Scroll, &[]);
     chrome::apply_style(&bar.ui.ctx, &bar.colors);
@@ -1650,14 +1663,178 @@ fn the_cut_is_the_same_on_two_frames() {
     assert_eq!(bar.cache.titles[0], first);
     assert!(bar.text_rect(&first).is_some());
     // The second frame cut nothing: the cache is current for the bar's font.
-    let font_key = bar.cache.font_key;
+    let (font_key, max) = (bar.cache.font_key, bar.cache.max_width);
     assert!(!bar.cache.refresh(
         &t,
         &[],
         font_key,
+        max,
         |_| panic!("measured again"),
         |_| panic!("cut again")
     ));
+}
+
+#[test]
+#[allow(clippy::cast_precision_loss)] // test: char counts stand in for pixel widths
+fn a_new_longest_tab_cuts_again() {
+    let long = format!("{}{}", "build ".repeat(20), "中文".repeat(20));
+    let t = tabs(&[&long]);
+    let mut bar = wide_bar(&t);
+    let first = bar.cache.titles[0].clone();
+    let (font_key, max) = (bar.cache.font_key, bar.cache.max_width);
+    assert_eq!(max, TAB_MAX_WIDTH_DEFAULT, "the cap in a 1600-wide bar");
+    assert!(!bar.cache.refresh(
+        &t,
+        &[],
+        font_key,
+        max,
+        |_| panic!("measured with the same longest tab"),
+        |_| panic!("cut with the same longest tab")
+    ));
+    assert!(bar.cache.refresh(
+        &t,
+        &[],
+        font_key,
+        200.0,
+        |s| s.chars().count() as f32,
+        |_| 1.0
+    ));
+    assert_ne!(bar.cache.titles[0], first, "cut again");
+    // Through the bar: a new setting re-cuts on the next frame.
+    bar.max_width = 300.0;
+    bar.step(&t, Vec::new());
+    let cut = bar.cache.titles[0].clone();
+    assert!(cut.ends_with('…') && cut.len() < first.len(), "{cut}");
+    assert!(
+        bar.cache.widths[0] - GAP <= 300.0,
+        "{}",
+        bar.cache.widths[0]
+    );
+    assert!(bar.text_rect(&cut).is_some());
+}
+
+#[test]
+fn split_room_shares_the_text_room() {
+    for ((title, branch), want) in [
+        ((40.0, 30.0), (40.0, 30.0)),
+        ((80.0, 30.0), (70.0, 30.0)),
+        ((30.0, 90.0), (30.0, 70.0)),
+        ((80.0, 90.0), (50.0, 50.0)),
+        ((0.0, 0.0), (0.0, 0.0)),
+    ] {
+        assert_eq!(split_room(100.0, title, branch), want, "{title}, {branch}");
+    }
+    for budget in [f32::NAN, f32::INFINITY, -5.0] {
+        assert_eq!(split_room(budget, 40.0, 30.0), (0.0, 0.0), "{budget}");
+    }
+}
+
+/// The default longest tab keeps the title room the bar had before the
+/// setting: set so no Latin title shows fewer than the 32 letters a
+/// count-based cut showed: 32 of Inter Medium's widest Latin letter at the
+/// `Button` size (13.5 pt), "W" at 13.54 pt, is 433.3, and "…" (12.29) after
+/// them makes 445.6, rounded up to 448. The tab's fixed parts (padding, the
+/// tint dot's room and the marker's) add 54.
+#[test]
+fn the_default_keeps_the_448_point_title_room() {
+    assert_eq!(FIXED_W, 54.0);
+    assert_eq!(TAB_MAX_WIDTH_DEFAULT - FIXED_W, 448.0);
+}
+
+/// A title of `n` lowercase letters.
+fn letters(n: usize) -> String {
+    ('a'..='z').cycle().take(n).collect()
+}
+
+/// The branch label of "feature/" and 40 letters, as a tab gets it: cut to
+/// 24 characters and "…" (see [`crate::context::branch_label`]).
+fn long_branch() -> String {
+    let name = format!("feature/{}", letters(40));
+    crate::context::branch_label(&BranchView::Named(jetty_protocol::WireChars::cut(name)))
+        .expect("a named branch has a label")
+}
+
+#[test]
+fn no_tab_is_wider_than_the_longest_tab() {
+    let t = tabs(&[&letters(300)]);
+    let branch = long_branch();
+    assert_eq!(branch.chars().count(), 25, "{branch}");
+    for max in [96.0, 200.0, 502.0, 1200.0] {
+        let mut bar = chrome_bar();
+        bar.decos = vec![TabDeco {
+            branch: Some(branch.clone()),
+            tint: Some(jetty_config::Rgb(200, 80, 80)),
+        }];
+        bar.max_width = max;
+        bar.step(&t, Vec::new());
+        bar.step(&t, Vec::new());
+        let w = bar.cache.widths[0] - GAP;
+        assert!(w <= max, "max {max}: the tab is {w} wide");
+        let tab = bar.rects[0];
+        assert!(tab.width() <= max + 0.01, "max {max}: drawn {tab:?}");
+        let (title, label) = (&bar.cache.titles[0], &bar.cache.branches[0]);
+        assert!(title.ends_with('…'), "max {max}: {title}");
+        let t_rect = bar.text_in(tab, title);
+        assert!(
+            t_rect.left() >= tab.left() + PAD,
+            "max {max}: the title starts at {}",
+            t_rect.left()
+        );
+        let end = if label.is_empty() {
+            t_rect.right()
+        } else {
+            assert_ne!(title, label, "max {max}: tell them apart");
+            let b = bar.text_in(tab, label);
+            assert!(
+                t_rect.right() <= b.left(),
+                "max {max}: title ends at {}, label starts at {}",
+                t_rect.right(),
+                b.left()
+            );
+            b.right()
+        };
+        assert!(
+            end <= marker_slot(tab).left(),
+            "max {max}: the text ends at {end}, the marker slot starts at {}",
+            marker_slot(tab).left()
+        );
+    }
+}
+
+#[test]
+fn a_tab_is_never_wider_than_the_bar() {
+    let t = tabs(&[&letters(300), "zsh"]);
+    for style in [TabStyle::Wrap, TabStyle::Scroll] {
+        let mut bar = Bar::new(style, &[]);
+        bar.max_width = 1200.0;
+        bar.step(&t, Vec::new());
+        bar.step(&t, Vec::new());
+        for (i, w) in bar.cache.widths.iter().enumerate() {
+            assert!(w - GAP <= 600.0, "{style:?}: tab {i} is {} wide", w - GAP);
+        }
+        assert!(
+            bar.rects[0].right() <= 600.0,
+            "{style:?}: {:?}",
+            bar.rects[0]
+        );
+        if style == TabStyle::Wrap {
+            // The bar's width caps it, not the default.
+            assert!(bar.cache.widths[0] - GAP > TAB_MAX_WIDTH_DEFAULT);
+        }
+    }
+}
+
+#[test]
+fn at_96_a_tab_shows_some_of_its_title() {
+    let t = tabs(&[&"W".repeat(300)]);
+    let mut bar = chrome_bar();
+    bar.max_width = 96.0;
+    bar.step(&t, Vec::new());
+    bar.step(&t, Vec::new());
+    let cut = bar.cache.titles[0].clone();
+    assert!(cut.ends_with('…') && cut.chars().count() >= 2, "{cut:?}");
+    assert!(bar.text_rect(&cut).is_some(), "{cut:?} drawn");
+    assert!(bar.cache.widths[0] - GAP <= 96.0);
 }
 
 #[test]

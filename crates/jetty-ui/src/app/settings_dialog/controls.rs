@@ -1,12 +1,15 @@
 //! One settings row's control: a switch, a segmented choice, a drop-down
 //! (drawn by [`super::drop_down`]), a text field or a list of fonts (a
 //! command's, an editor template's and the font list drawn by
-//! [`super::editors`]) or a number, each showing the draft's value and
-//! returning a value only when the user picked one.
+//! [`super::editors`]), a number, or a slider with its number, each showing
+//! the draft's value and returning a value only when the user picked one.
 
 use std::borrow::Cow;
 
-use egui::{DragValue, Frame, Margin, Response, Role, Sense, TextEdit, Ui, WidgetInfo, pos2, vec2};
+use egui::{
+    Align, DragValue, Frame, Layout, Margin, Response, Role, Sense, Slider, SliderClamping,
+    TextEdit, Ui, WidgetInfo, pos2, vec2,
+};
 use jetty_config::{Entry, Kind, Profile, SettingValue};
 use jetty_render::FontFamilies;
 
@@ -19,6 +22,9 @@ use crate::settings_dialog::field_text::{FieldTexts, has_field_text, parse_entry
 
 /// Width of a free-text setting's field, in points.
 const TEXT_FIELD_WIDTH: f32 = 180.0;
+/// Width of a slider's value box, in points: room for "1200" and its
+/// padding, so the rail's length does not change with the value.
+const SLIDER_VALUE_W: f32 = 52.0;
 /// The empty font name's entry in a font drop-down.
 const SYSTEM_DEFAULT: &str = "System default";
 /// The empty profile name's entry in a profile drop-down.
@@ -90,9 +96,16 @@ pub(super) fn control(ui: &mut Ui, e: &'static Entry, cx: &mut RowCtx<'_>) -> bo
                 max,
                 step,
                 percent,
+                slider,
             },
             SettingValue::Float(v),
-        ) => float_value(ui, *v, (min, max, step), percent),
+        ) => {
+            if slider {
+                slider_value(ui, *v, (min, max, step))
+            } else {
+                float_value(ui, *v, (min, max, step), percent)
+            }
+        }
         (Kind::Font { monospace }, SettingValue::Str(now)) => {
             let list = if monospace {
                 &cx.fonts.monospace
@@ -263,6 +276,34 @@ fn float_value(
     let resp = ui.add(drag);
     resp.changed()
         .then(|| SettingValue::Float(snap_float(shown / k, min, max, step)))
+}
+
+/// A number on a slider over `min..=max` with its value box right of the
+/// rail (dragged or typed), filling the control column, snapped to the step
+/// within the range. A value outside the range is shown as it is until the
+/// user changes it.
+fn slider_value(ui: &mut Ui, v: f64, (min, max, step): (f64, f64, f64)) -> Option<SettingValue> {
+    let mut shown = v;
+    let width = ui.available_width();
+    // The column is right to left; the slider reads left to right, rail
+    // first, and fills the column so its right edge is the other controls'.
+    let resp = ui
+        .with_layout(Layout::left_to_right(Align::Center), |ui| {
+            let spacing = ui.spacing_mut();
+            spacing.interact_size.x = SLIDER_VALUE_W;
+            spacing.slider_width = (width - SLIDER_VALUE_W - spacing.item_spacing.x).max(0.0);
+            ui.add(
+                Slider::new(&mut shown, min..=max)
+                    .step_by(step)
+                    .clamping(SliderClamping::Edits)
+                    .update_while_editing(false)
+                    .max_decimals(decimals(step))
+                    .trailing_fill(true),
+            )
+        })
+        .inner;
+    resp.changed()
+        .then(|| SettingValue::Float(snap_float(shown, min, max, step)))
 }
 
 /// The decimal places `step` needs: 0 for 10, 1 for 0.5, 2 for 0.05 (at
