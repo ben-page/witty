@@ -9,7 +9,7 @@ impl Model {
     /// Moves `tab` from `from` to `to` at `index` (clamped; `None` appends) and
     /// makes it `to`'s active tab. Refused (no effects) when either is
     /// unknown, `from == to`, or `tab` is not in `from`. A source left with no
-    /// tabs is retired (its window closes).
+    /// tabs is retired (its end is reported for its window).
     pub fn move_tab_to_workspace(
         &mut self,
         from: WorkspaceId,
@@ -237,7 +237,11 @@ mod tests {
         let (mut m, a, b) = two_windows();
         let only = tab_ids(&m, b)[0];
         let fx = m.move_tab_to_workspace(b, only, a, None, UnixSeconds(5));
-        assert!(fx.contains(&Effect::CloseWindow(w(2))));
+        assert!(fx.contains(&Effect::WorkspaceEnded {
+            workspace: b,
+            window: w(2)
+        }));
+        assert!(!fx.iter().any(|e| matches!(e, Effect::CloseWindow(_))));
         assert!(m.workspace(b).is_none());
         assert!(fx.contains(&Effect::WorkspaceChanged(a)));
         // Not left in the detached list: a later attach creates a fresh workspace.
@@ -256,7 +260,11 @@ mod tests {
         let only = tab_ids(&m, b)[0];
         let fx = m.move_tab_to_workspace(b, only, a, None, UnixSeconds(5));
         assert!(fx.contains(&Effect::KillTerminal(s)));
-        assert!(fx.contains(&Effect::CloseWindow(w(2))));
+        assert!(fx.contains(&Effect::WorkspaceEnded {
+            workspace: b,
+            window: w(2)
+        }));
+        assert!(!fx.iter().any(|e| matches!(e, Effect::CloseWindow(_))));
         assert_eq!(
             fx.iter()
                 .filter(|e| **e == Effect::PersistRecentlyClosed)

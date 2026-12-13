@@ -282,6 +282,10 @@ fn end_for_restart_records_nothing_and_ends_everything() {
         assert!(fx.contains(&Effect::KillTerminal(t)));
     }
     assert!(fx.contains(&Effect::CloseWindow(w(1))));
+    assert!(
+        !fx.iter()
+            .any(|e| matches!(e, Effect::WorkspaceEnded { .. }))
+    );
     assert!(fx.contains(&Effect::ServerMayExit));
     assert!(!fx.contains(&Effect::PersistRecentlyClosed));
     assert_eq!(m.recently_closed(), []);

@@ -79,7 +79,15 @@ pub enum Effect {
     PersistRecentlyClosed,
     /// Re-send the workspace view to the window showing it.
     WorkspaceChanged(WorkspaceId),
-    /// Close a window (its workspace is gone).
+    /// Workspace `workspace` ran out of tabs and was removed while window `window` showed it. The model now shows
+    /// nothing in `window`; the adapter decides whether `window` shows another workspace or closes.
+    WorkspaceEnded {
+        /// The workspace that ended.
+        workspace: WorkspaceId,
+        /// The window that showed it.
+        window: WindowId,
+    },
+    /// Close a window because everything ends (Quit and End Everything, a restart's end).
     CloseWindow(WindowId),
     /// The last live terminal is gone; the server may exit if no clients remain.
     ServerMayExit,
@@ -218,8 +226,8 @@ impl Model {
         id
     }
 
-    /// Removes `ws` when it has no tabs left, closing the window showing it
-    /// and ending its scratch terminal (recorded in Recently closed, which is
+    /// Removes `ws` when it has no tabs left, reporting its end for the window
+    /// showing it (`WorkspaceEnded`) and ending its scratch terminal (recorded in Recently closed, which is
     /// then saved). The one place that decides "this workspace is over".
     fn retire_if_empty(&mut self, ws: WorkspaceId, now_unix: UnixSeconds, fx: &mut Vec<Effect>) {
         let Some(wk) = self.workspaces.get(&ws) else {
@@ -239,7 +247,10 @@ impl Model {
             recorded = true;
         }
         if let Some(w) = shown {
-            fx.push(Effect::CloseWindow(w));
+            fx.push(Effect::WorkspaceEnded {
+                workspace: ws,
+                window: w,
+            });
         }
         if recorded {
             push_unique(fx, Effect::PersistRecentlyClosed);
@@ -1009,12 +1020,16 @@ mod tests {
     }
 
     #[test]
-    fn closing_last_terminal_closes_window_and_removes_workspace() {
+    fn closing_last_terminal_reports_the_workspace_ended_in_its_window() {
         let mut m = Model::new(vec![]);
         let (ws, _) = m.attach_window(w(1)).unwrap();
         let t = first_terminal(&m, ws);
         let fx = m.close_terminal(t, UnixSeconds(2));
-        assert!(fx.contains(&Effect::CloseWindow(w(1))));
+        assert!(fx.contains(&Effect::WorkspaceEnded {
+            workspace: ws,
+            window: w(1)
+        }));
+        assert!(!fx.iter().any(|e| matches!(e, Effect::CloseWindow(_))));
         assert!(fx.contains(&Effect::ServerMayExit));
         assert!(m.workspace(ws).is_none());
     }
@@ -1026,7 +1041,10 @@ mod tests {
         m.detach_window(w(1), UnixSeconds(2));
         let t = first_terminal(&m, ws);
         let fx = m.terminal_exited(t, UnixSeconds(3));
-        assert!(!fx.iter().any(|e| matches!(e, Effect::CloseWindow(_))));
+        assert!(
+            !fx.iter()
+                .any(|e| matches!(e, Effect::CloseWindow(_) | Effect::WorkspaceEnded { .. }))
+        );
         assert!(!fx.iter().any(|e| matches!(e, Effect::KillTerminal(_))));
         assert!(m.workspace(ws).is_none());
         assert_ne!(m.attach_window(w(2)).unwrap().0, ws);
@@ -1234,6 +1252,10 @@ mod tests {
         );
         assert!(fx.contains(&Effect::CloseWindow(w(1))));
         assert!(fx.contains(&Effect::CloseWindow(w(2))));
+        assert!(
+            !fx.iter()
+                .any(|e| matches!(e, Effect::WorkspaceEnded { .. }))
+        );
         assert_eq!(fx.last(), Some(&Effect::ServerMayExit));
         assert!(m.should_exit(0));
     }

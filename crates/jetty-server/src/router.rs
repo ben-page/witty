@@ -864,7 +864,9 @@ impl Router {
                         changed.push(ws);
                     }
                 }
-                Effect::CloseWindow(w) => self.close_window(w),
+                Effect::CloseWindow(w) | Effect::WorkspaceEnded { window: w, .. } => {
+                    self.close_window(w);
+                }
                 // Checked after every message in `run`.
                 Effect::ServerMayExit => {}
             }

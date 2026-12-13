@@ -237,7 +237,10 @@ mod tests {
         assert_eq!(scratch_of(&m, ws), None);
         assert_eq!(m.recently_closed().len(), 1);
         assert!(fx.contains(&Effect::WorkspaceChanged(ws)));
-        assert!(!fx.iter().any(|e| matches!(e, Effect::CloseWindow(_))));
+        assert!(
+            !fx.iter()
+                .any(|e| matches!(e, Effect::CloseWindow(_) | Effect::WorkspaceEnded { .. }))
+        );
         let fx = m.toggle_scratch(ws, None);
         assert_eq!(spawned(&fx).len(), 1);
         assert_ne!(spawned(&fx)[0], s);
@@ -251,7 +254,11 @@ mod tests {
         m.toggle_scratch(ws, None);
         let fx = m.close_terminal(t, UnixSeconds(9));
         assert!(fx.contains(&Effect::KillTerminal(s)));
-        assert!(fx.contains(&Effect::CloseWindow(w(1))));
+        assert!(fx.contains(&Effect::WorkspaceEnded {
+            workspace: ws,
+            window: w(1)
+        }));
+        assert!(!fx.iter().any(|e| matches!(e, Effect::CloseWindow(_))));
         assert_eq!(
             fx.iter()
                 .filter(|e| **e == Effect::PersistRecentlyClosed)

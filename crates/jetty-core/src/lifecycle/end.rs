@@ -7,7 +7,7 @@ use crate::time::UnixSeconds;
 impl Model {
     /// Ends workspace `ws`: every terminal of its tabs, then its scratch terminal, each recorded in Recently closed
     /// (their running command kept, as for a close). The workspace is removed; the window showing it, if any, gets
-    /// `CloseWindow` (the router first switches a switcher-mode window away). Unknown `ws`: no effects.
+    /// `WorkspaceEnded` (the adapter decides whether that window shows another workspace or closes). Unknown `ws`: no effects.
     pub fn end_workspace(&mut self, ws: WorkspaceId, now_unix: UnixSeconds) -> Vec<Effect> {
         checked!(self, {
             let Some(wk) = self.workspaces.get(&ws) else {
@@ -23,6 +23,7 @@ impl Model {
 
 #[cfg(test)]
 mod tests {
+    use crate::ids::WorkspaceId;
     use crate::layout::SplitDir;
     use crate::lifecycle::test_support::{first_terminal, run_command, two_windows, w};
     use crate::lifecycle::{Effect, Model};
@@ -30,6 +31,57 @@ mod tests {
 
     fn count(fx: &[Effect], e: &Effect) -> usize {
         fx.iter().filter(|x| *x == e).count()
+    }
+
+    #[test]
+    fn every_way_a_workspace_ends_reports_its_window_and_closes_none() {
+        type End = fn(&mut Model, WorkspaceId, WorkspaceId) -> Vec<Effect>;
+        let ways: [(&str, End); 5] = [
+            ("terminal_exited", |m, b, _| {
+                let t = first_terminal(m, b);
+                m.terminal_exited(t, UnixSeconds(9))
+            }),
+            ("close_terminal", |m, b, _| {
+                let t = first_terminal(m, b);
+                m.close_terminal(t, UnixSeconds(9))
+            }),
+            ("close_tab", |m, b, _| {
+                let tab = m.workspace(b).unwrap().tabs[0].id;
+                m.close_tab(b, tab, UnixSeconds(9))
+            }),
+            ("end_workspace", |m, b, _| {
+                m.end_workspace(b, UnixSeconds(9))
+            }),
+            ("move_tab_to_workspace", |m, b, a| {
+                let tab = m.workspace(b).unwrap().tabs[0].id;
+                m.move_tab_to_workspace(b, tab, a, None, UnixSeconds(9))
+            }),
+        ];
+        for (name, end) in ways {
+            for scratch in [false, true] {
+                let case = format!("{name}, scratch: {scratch}");
+                let (mut m, a, b) = two_windows();
+                let (d, _) = m.attach_window(w(3)).unwrap();
+                m.detach_window(w(3), UnixSeconds(2));
+                if scratch {
+                    m.toggle_scratch(b, None);
+                }
+                let fx = end(&mut m, b, a);
+                let ended = Effect::WorkspaceEnded {
+                    workspace: b,
+                    window: w(2),
+                };
+                assert_eq!(count(&fx, &ended), 1, "{case}");
+                assert!(
+                    !fx.iter().any(|e| matches!(e, Effect::CloseWindow(_))),
+                    "{case}"
+                );
+                assert!(m.workspace(b).is_none(), "{case}");
+                assert_eq!(m.detached(), [d], "{case}");
+                assert!(m.attach_window_to(w(2), d).is_some(), "{case}");
+                assert_eq!(m.workspace(d).unwrap().shown_in, Some(w(2)), "{case}");
+            }
+        }
     }
 
     #[test]
@@ -48,7 +100,17 @@ mod tests {
         }
         assert_eq!(m.recently_closed().len(), before + 4);
         assert_eq!(count(&fx, &Effect::PersistRecentlyClosed), 1);
-        assert_eq!(count(&fx, &Effect::CloseWindow(w(1))), 1);
+        assert_eq!(
+            count(
+                &fx,
+                &Effect::WorkspaceEnded {
+                    workspace: a,
+                    window: w(1)
+                }
+            ),
+            1
+        );
+        assert!(!fx.iter().any(|e| matches!(e, Effect::CloseWindow(_))));
         assert!(m.workspaces().all(|wk| wk.id != a));
         assert!(m.workspace(a).is_none());
     }
@@ -60,7 +122,11 @@ mod tests {
         let before = m.workspace(b).unwrap().clone();
         let fx = m.end_workspace(a, UnixSeconds(9));
         assert!(!fx.contains(&Effect::WorkspaceChanged(b)));
-        assert!(!fx.contains(&Effect::CloseWindow(w(2))));
+        assert!(!fx.iter().any(|e| matches!(e, Effect::CloseWindow(_))));
+        assert!(!fx.contains(&Effect::WorkspaceEnded {
+            workspace: b,
+            window: w(2)
+        }));
         assert_eq!(m.workspace(b).unwrap(), &before);
         assert!(m.terminal(tb).is_some());
     }
@@ -71,7 +137,10 @@ mod tests {
         m.detach_window(w(1), UnixSeconds(5));
         assert_eq!(m.detached(), &[a]);
         let fx = m.end_workspace(a, UnixSeconds(9));
-        assert!(!fx.iter().any(|e| matches!(e, Effect::CloseWindow(_))));
+        assert!(
+            !fx.iter()
+                .any(|e| matches!(e, Effect::CloseWindow(_) | Effect::WorkspaceEnded { .. }))
+        );
         assert_eq!(m.detached(), []);
         assert!(m.workspace(a).is_none());
         assert!(fx.iter().any(|e| matches!(e, Effect::KillTerminal(_))));
