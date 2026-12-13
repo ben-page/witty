@@ -17,8 +17,10 @@
 //! to run a frame: egui runs a pass of a [`FrameIn`] (its events, when it
 //! runs, the window's size and focus, shown or hidden) and the window's own
 //! frame functions run in it, as eframe runs them (`logic_frame`, then
-//! `ui_frame` when shown), with no render state. [`ClientApp::frame_then`]
-//! also draws over the frame, as a popup drawn later would.
+//! `ui_frame` when shown), with no render state. The frame's time (`now`)
+//! is egui's clock for the pass ([`frame_instant`]), never the wall clock.
+//! [`ClientApp::frame_then`] also draws over the frame, as a popup drawn
+//! later would.
 //! [`ClientApp::settle`] runs a frame and drops what a window's first frames
 //! send.
 //!
@@ -56,8 +58,8 @@
 
 use std::io;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use egui::{
     Event, FullOutput, Galley, LayerId, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape, pos2,
@@ -374,6 +376,17 @@ fn input_at(screen: Rect, time: f64, events: Vec<Event>) -> RawInput {
         events,
         ..RawInput::default()
     }
+}
+
+/// The start of every test's egui clock as an [`Instant`].
+static EPOCH: LazyLock<Instant> = LazyLock::new(Instant::now);
+
+/// The frame's time (`now`) a test frame at `time` on egui's clock gives
+/// the window's logic, as eframe's `logic` reads the clock once per frame:
+/// timed state (the Overview preview's seen dwell) follows the time the
+/// test chose, however long the test takes to run.
+fn frame_instant(time: f64) -> Instant {
+    *EPOCH + Duration::from_secs_f64(time)
 }
 
 /// The `eframe::Frame` the tests' frames run with: no window, no render
@@ -782,12 +795,13 @@ impl ClientApp {
         };
         let ctx = self.ctx.clone();
         let mut frame = test_eframe();
+        let now = frame_instant(time);
         if !input.shown {
-            let _ = ctx.run_logic(&raw, |ctx| self.logic_frame(ctx, &mut frame));
+            let _ = ctx.run_logic(&raw, |ctx| self.logic_frame(ctx, &mut frame, now));
             return FullOutput::default();
         }
         self.run_pass(raw, |app, ui| {
-            app.logic_frame(&ui.ctx().clone(), &mut frame);
+            app.logic_frame(&ui.ctx().clone(), &mut frame, now);
             app.ui_frame(ui, &mut frame);
             after(ui.ctx());
         })

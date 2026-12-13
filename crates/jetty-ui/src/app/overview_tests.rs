@@ -16,7 +16,7 @@ use super::ClientApp;
 use super::preview_hold_tests::{other_workspace, select_term};
 use super::test_support::{AREA, FrameIn, callback_rects, split, term, term_view};
 use crate::mirror::test_views::update;
-use crate::overview::{CARD_GAP, GroupBy, Row, frame};
+use crate::overview::{CARD_GAP, GroupBy, Row, SEEN_DWELL, frame};
 use crate::test_events::press_with;
 
 /// A spot on the scrim, outside the sheet.
@@ -215,6 +215,10 @@ fn escape_closes_an_open_popup_first() {
 #[test]
 fn the_gap_above_a_card_takes_no_pointer() {
     let mut app = with_two_cards();
+    // The preview's seen dwell ends first, on the frames' clock, so its
+    // `MarkSeen` is not among what the clicks send.
+    app.frame(FrameIn::idle().after(SEEN_DWELL.as_secs_f64()));
+    app.take_sent();
     let ov = app.overview.as_ref().expect("open");
     assert!(
         matches!(ov.rows()[3], Row::Workspace { .. }),
@@ -244,6 +248,39 @@ fn the_gap_above_a_card_takes_no_pointer() {
     click(&mut app, pos2(x, header_y), |_| {});
     let ov = app.overview.as_ref().expect("still open");
     assert_eq!(ov.selected_row(), ov.rows().get(3));
+}
+
+/// The `MarkSeen`s among the messages sent since the last look.
+fn marks_seen(app: &ClientApp) -> Vec<ClientMsg> {
+    let mut sent = app.take_sent();
+    sent.retain(|m| matches!(m, ClientMsg::MarkSeen { .. }));
+    sent
+}
+
+/// The preview's seen dwell runs on the frames' clock, not the wall
+/// clock: a frame just under `SEEN_DWELL` after the focused window showed
+/// the preview sends nothing, the frame at it sends `MarkSeen`, however
+/// long the frames took to run.
+#[test]
+fn the_previews_seen_dwell_follows_the_frames_time() {
+    let mut app = with_overview();
+    let previewed = app.overview.as_ref().and_then(|o| o.preview().term());
+    assert_eq!(previewed, Some(term(2)), "the Done terminal is previewed");
+    // Unfocused, no dwell runs; it starts at the next focused frame, at a
+    // whole second so the dwell's end is exact.
+    let t0 = app.ctx.input(|i| i.time).ceil() + 1.0;
+    app.frame(FrameIn::idle().at(t0 - 0.5).focused(false));
+    app.frame(FrameIn::idle().at(t0));
+    assert_eq!(marks_seen(&app), vec![]);
+    let dwell = SEEN_DWELL.as_secs_f64();
+    app.frame(FrameIn::idle().at(t0 + dwell - 0.01));
+    assert_eq!(marks_seen(&app), vec![], "under the dwell");
+    app.frame(FrameIn::idle().at(t0 + dwell));
+    assert_eq!(
+        marks_seen(&app),
+        vec![ClientMsg::MarkSeen { term: term(2) }],
+        "at the dwell on the frames' clock"
+    );
 }
 
 #[test]

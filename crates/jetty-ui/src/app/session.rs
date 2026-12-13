@@ -405,12 +405,12 @@ impl ClientApp {
 
     /// Marks the terminals in view seen (see [`crate::status::seen_to_send`]):
     /// the active tab's and the shown scratch terminal, while the window has
-    /// focus.
-    pub(super) fn send_seen(&mut self, ctx: &egui::Context) {
+    /// focus. `now` is the frame's time.
+    pub(super) fn send_seen(&mut self, ctx: &egui::Context, now: Instant) {
         let focused = super::window_has_focus(ctx);
         if self.overview.is_some() {
             // The overlay covers the panes: only its preview is in view.
-            self.overview_seen(focused);
+            self.overview_seen(focused, now);
             return;
         }
         for msg in self.mirror.seen_to_send(focused) {

@@ -65,4 +65,6 @@ pub use model::{Collapsed, Keep, Place, Row, StateFilter, rows, select_next};
 #[cfg(test)]
 pub use overlay::Focus;
 #[cfg(test)]
+pub(crate) use preview_state::SEEN_DWELL;
+#[cfg(test)]
 pub use preview_state::visible_rows;

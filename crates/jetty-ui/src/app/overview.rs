@@ -225,9 +225,8 @@ impl ClientApp {
     /// `MarkSeen` for the previewed terminal once it has been on screen for
     /// the dwell while the window has focus, or was typed into; the panes
     /// under the overlay are not in view. A running dwell repaints when it
-    /// ends, so the mark goes out without input.
-    pub(super) fn overview_seen(&mut self, window_focused: bool) {
-        let now = Instant::now();
+    /// ends, so the mark goes out without input. `now` is the frame's time.
+    pub(super) fn overview_seen(&mut self, window_focused: bool, now: Instant) {
         let Some(ov) = &mut self.overview else { return };
         let msgs = ov.seen(window_focused, now);
         if let Some(left) = ov.dwell_left(now) {

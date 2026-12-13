@@ -9,11 +9,17 @@ use super::ClientApp;
 use crate::conn::ConnState;
 
 impl ClientApp {
-    /// One pass of the window's logic, in its order: the window session,
-    /// the link, the server's messages, the link worker's replies, a
-    /// `Raise`, the focus and settings work, the tokens and launches, a
-    /// dropped tab, the title, then the closes.
-    pub(super) fn logic_frame(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+    /// One pass of the window's logic at `now` (the frame's time, read once
+    /// by its caller), in its order: the window session, the link, the
+    /// server's messages, the link worker's replies, a `Raise`, the focus
+    /// and settings work, the tokens and launches, a dropped tab, the title,
+    /// then the closes.
+    pub(super) fn logic_frame(
+        &mut self,
+        ctx: &egui::Context,
+        frame: &mut eframe::Frame,
+        now: Instant,
+    ) {
         self.pump_window_session(frame);
         self.poll_link();
         // Here rather than in `ui`: eframe calls only `logic` while the
@@ -21,7 +27,7 @@ impl ClientApp {
         self.drain();
         self.drain_link_worker();
         self.carry_out_raise(frame);
-        self.frame_free_logic(ctx);
+        self.frame_free_logic(ctx, now);
         self.reveal_tokens(frame);
         self.launch_windows(frame);
         self.claim_dropped_tab();

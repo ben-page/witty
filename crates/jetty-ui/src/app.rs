@@ -979,9 +979,9 @@ impl ClientApp {
     /// calls only `logic` for a hidden window; the steps `logic` runs after it
     /// (tokens, launches, a dropped tab, the title) read neither. The tests'
     /// harness's hidden and shown window passes run it through `logic_frame`.
-    fn frame_free_logic(&mut self, ctx: &egui::Context) {
+    fn frame_free_logic(&mut self, ctx: &egui::Context, now: Instant) {
         self.refresh_overview();
-        self.send_seen(ctx);
+        self.send_seen(ctx, now);
         self.report_focus(ctx);
         // A keypad record must not outlive the window's keyboard focus: no
         // press can claim it, and it must not tag one after focus returns
@@ -1103,7 +1103,9 @@ impl eframe::App for ClientApp {
     }
 
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
-        self.logic_frame(ctx, frame);
+        // The frame's time: read here once, so the logic takes it as an
+        // argument and a test's frames choose it.
+        self.logic_frame(ctx, frame, Instant::now());
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
