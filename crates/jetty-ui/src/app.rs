@@ -63,7 +63,8 @@
 //! search bar: its keys, the server's answers, the highlights and the
 //! overlay),
 //! `select_mode` (keyboard select-and-copy: its keys, cursor and hint), `links`
-//! (the link under the pointer: its requests, underline, hand pointer and pill),
+//! (the link under the pointer: its requests, underline and hand pointer), `link_pill`
+//! (the pill under an armed link),
 //! `link_worker` (the thread that checks a link's file, asks the desktop and
 //! opens links and the user guides),
 //! and in tests only `test_support` (a `ClientApp` without a window, over an
@@ -108,6 +109,7 @@ mod key_text_tests;
 mod keypad_tests;
 mod keys;
 mod link;
+mod link_pill;
 mod link_worker;
 mod links;
 #[cfg(test)]
@@ -238,7 +240,7 @@ pub struct ClientApp {
     /// Checks files and asks the desktop for links, off the UI thread.
     link_worker: link_worker::LinkWorker,
     /// The armed link's pill, as last laid out.
-    link_pill: Option<links::PillCache>,
+    link_pill: Option<link_pill::PillCache>,
     /// A Ctrl+click opened a link: its primary release is Jetty's too, never reported or ending a
     /// selection.
     link_press: bool,
