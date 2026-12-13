@@ -1,10 +1,10 @@
 //! How often a view caused by terminal output may be sent.
 //!
-//! Each key (a window, or the Overview) may send one view per interval. The first offer after a quiet interval
-//! sends at once; offers inside the interval only mark the key pending, and the key's one view goes out when its
-//! interval ends, so a burst of output costs one view per interval, never one per chunk. A send reported through
-//! `sent` starts the key's interval and clears its pending mark; the router reports an immediate send only for a
-//! pending key, so a send with nothing waiting does not delay the next output's send. The rule reads no clock: time comes in as `now`.
+//! Each key (a window, or the Overview) may send one view per interval. The first offer after a quiet interval sends at
+//! once; offers inside the interval only mark the key pending, and the key's one view goes out when its interval ends,
+//! so a burst of output costs one view per interval, never one per chunk. A send reported through `sent` starts the
+//! key's interval and clears its pending mark; the router reports an immediate send only for a pending key, so a send
+//! with nothing waiting does not delay the next output's send. The rule reads no clock: time comes in as `now`.
 
 use std::collections::HashMap;
 use std::hash::Hash;
