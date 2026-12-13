@@ -1,5 +1,6 @@
 //! The window's chrome, drawn: [`ClientApp::chrome`] puts the menu bar, the banner and the tab bar
-//! on top of the panes (colours and frames from `crate::chrome`), [`ClientApp::sync_title`]
+//! on top of the panes (colours and frames from `crate::chrome`), with the bar's letters lit while a
+//! chord modifier is held alone ([`ClientApp::light_hints`]), [`ClientApp::sync_title`]
 //! titles the window after its workspace, and [`ClientApp::window_opacity`] says how opaque it is.
 
 use egui::Ui;
@@ -7,6 +8,7 @@ use jetty_config::TabPosition;
 
 use super::ClientApp;
 use crate::command::Command;
+use crate::menus::hints::HintFacts;
 use crate::menus::mode::MenuBarMode;
 use crate::menus::{MenuPick, OverviewButton, menu_bar};
 use crate::tabs::{TabBarModel, tab_bar};
@@ -20,6 +22,7 @@ impl ClientApp {
     pub(super) fn chrome(&mut self, ui: &mut Ui) {
         let mut picked: Option<Command> = None;
         let mut bar = None;
+        let hints = self.light_hints();
         let menu_frame = crate::chrome::menu_frame(&self.chrome);
         egui::Panel::top("jetty-menu")
             .frame(menu_frame)
@@ -35,7 +38,7 @@ impl ClientApp {
                     open: self.overview.is_some(),
                     shown: cx.has_workspace,
                 };
-                bar = menu_bar(ui, &cx, mode, highlight, &self.chrome, overview);
+                bar = menu_bar(ui, &cx, mode, highlight, &self.chrome, overview, hints);
             });
         match bar {
             None => {}
@@ -61,6 +64,31 @@ impl ClientApp {
 
         if let Some(c) = picked {
             self.run(c);
+        }
+    }
+
+    /// Feeds this frame's events to the hint light and returns what the
+    /// badges show by. Armed and not yet lit, it asks for the frame that
+    /// lights it (Jetty mode on only: off, nothing lights).
+    fn light_hints(&mut self) -> HintFacts {
+        let chords = self.live_chords();
+        let light = &mut self.hint_light;
+        let now = self.ctx.input(|i| {
+            for ev in &i.events {
+                light.feed(ev, i.time, chords);
+            }
+            i.time
+        });
+        if self.jetty_mode
+            && let Some(secs) = self.hint_light.wake_in(now)
+        {
+            self.ctx
+                .request_repaint_after(std::time::Duration::from_secs_f64(secs));
+        }
+        HintFacts {
+            jetty_mode: self.jetty_mode,
+            hints: self.settings.get().menus.hints,
+            held: self.hint_light.lit(now),
         }
     }
 

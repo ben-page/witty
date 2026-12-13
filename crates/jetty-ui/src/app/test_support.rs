@@ -588,6 +588,7 @@ impl ClientApp {
             pointer: crate::pointer::PointerState::default(),
             next_request: 0,
             menu: crate::menus::mode::MenuKeys::default(),
+            hint_light: crate::menus::hints::HintLight::default(),
             scratch: ScratchUi::default(),
             windows: windows::WindowsUi::default(),
             jetty_mode: ClientState::default().jetty_mode,

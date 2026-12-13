@@ -78,7 +78,8 @@
 //! `ime_tests`, `ime_field_tests`, `ime_preview_tests`, `activity_tests`,
 //! `links_tests`, `tab_id_tests`, `paste_tests`, `end_workspace_tests`,
 //! `key_tag_tests`, `key_text_tests`, `keypad_tests`, `overview_tests`,
-//! `preview_typing_tests`, `system_fonts_tests` and `tab_bar_tests`.
+//! `preview_typing_tests`, `hints_tests`, `system_fonts_tests` and
+//! `tab_bar_tests`.
 
 mod activity;
 #[cfg(test)]
@@ -101,6 +102,8 @@ mod frame;
 mod galley_cache;
 mod held_dialog;
 mod help;
+#[cfg(test)]
+mod hints_tests;
 mod ime;
 #[cfg(test)]
 mod ime_field_tests;
@@ -186,6 +189,7 @@ use crate::input_router::KeyRouter;
 use crate::key_mode::KeyMode;
 use crate::key_tags::{KeyTagger, KeypadTag};
 use crate::latency::{FrameStamps, FrameTrace};
+use crate::menus::hints::HintLight;
 use crate::menus::mode::MenuKeys;
 use crate::mirror::Mirror;
 use crate::new_button::NewShortcuts;
@@ -338,6 +342,9 @@ pub struct ClientApp {
     /// What menu mode keeps while off: an Alt press in progress, and the
     /// repeats of the key that ended it, which it drops.
     menu: MenuKeys,
+    /// Lights the bar's letters while a chord modifier is held alone; fed every drawn frame's
+    /// events (`app/chrome.rs`).
+    hint_light: HintLight,
     /// The search request ids, which outlive each search bar.
     search: crate::search::SearchSlot,
     scratch: ScratchUi,

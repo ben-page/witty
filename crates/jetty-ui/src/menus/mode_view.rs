@@ -1,61 +1,68 @@
-//! Menu mode's drawing: a boxed key badge on every title and entry, a
-//! breadcrumb after the titles, and the open path as drop-downs anchored
-//! under or beside their parents, with the highlight. Everything here is
-//! built only while menu mode is on.
+//! Menu mode's drawing after the bar's titles: a breadcrumb, and the open
+//! path as drop-downs anchored under or beside their parents, with the
+//! highlight and every entry's letter lit (a disabled one's faint).
+//! Everything here is built only while menu mode is on. The shortcuts
+//! dialog's keycaps ([`keycap_format`]) live here too.
 
 use egui::style::StyleModifier;
-use egui::text::{LayoutJob, TextFormat};
+use egui::text::TextFormat;
 use egui::{
-    Align, Button, Color32, CornerRadius, Layout, Margin, Popup, PopupAnchor, RectAlign, Stroke, Ui,
+    Align, Color32, CornerRadius, Layout, Margin, Popup, PopupAnchor, RectAlign, Stroke, Ui,
 };
 
-use super::bar::{MenuPick, draw_menu, menu_entries, menu_popup_id};
+use super::bar::{BadgeLook, MenuPick, entry_button, menu_entries, menu_popup_id};
 use super::list_scroll::{keep_in_view, list_rows};
-use crate::chrome::MenuStyles;
 use crate::command::WindowFacts;
-use crate::menus::mode::MenuBarMode;
 use crate::menus::tree::{Entry, EntryKind, TOP_MENUS};
 
 /// The least width of a drop-down, so short menus do not look cramped.
 const MIN_MENU_WIDTH: f32 = 180.0;
 
-/// The bar in `Bar` or `Open` mode, drawn inside the menu bar. The titles
-/// still open their menus with the mouse.
-pub(super) fn keyboard_bar(
+/// Menu mode's part of the bar, drawn after its titles: the breadcrumb of
+/// the open path, then its drop-downs, the first under the open title
+/// (`anchor`).
+pub(super) fn keyboard_path(
     ui: &mut Ui,
     cx: &WindowFacts<'_>,
-    mode: &MenuBarMode,
-    highlight: Option<usize>,
-    styles: &MenuStyles,
+    open: &OpenPath<'_>,
+    anchor: Option<PopupAnchor>,
     picked: &mut Option<MenuPick>,
 ) {
-    let path: &[usize] = match mode {
-        MenuBarMode::Open(path) => path,
-        MenuBarMode::Bar | MenuBarMode::Off => &[],
-    };
-    let marked = match mode {
-        MenuBarMode::Bar => highlight,
-        _ => path.first().copied(),
-    };
-    let root = path
+    let root = open
+        .path
         .first()
         .and_then(|&i| TOP_MENUS.get(i))
         .map(|top| menu_entries(top, cx));
-    let mut anchor = None;
-    for (i, top) in TOP_MENUS.iter().enumerate() {
-        let title = badged(ui, Some(top.letter), top.title, marked == Some(i));
-        let r = ui.menu_button(title, |ui| {
-            let entries = menu_entries(top, cx);
-            draw_menu(ui, &entries, picked);
-        });
-        if path.first() == Some(&i) {
-            anchor = Some(PopupAnchor::from(&r.response));
-        }
-    }
-    ui.weak(breadcrumb(path, root.as_deref()));
+    ui.weak(breadcrumb(open.path, root.as_deref()));
     if let (Some(anchor), Some(root)) = (anchor, &root) {
-        draw_open_path(ui, root, path, highlight, anchor, &styles.popup, picked);
+        draw_open_path(ui, root, open, anchor, picked);
     }
+}
+
+/// What menu mode's open path is drawn with.
+pub(super) struct OpenPath<'a> {
+    /// The open path ([`MenuBarMode::Open`](crate::menus::mode::MenuBarMode::Open)); empty at the bar.
+    pub path: &'a [usize],
+    /// The highlighted entry of the deepest level.
+    pub highlight: Option<usize>,
+    /// The drop-downs' style.
+    pub style: &'a StyleModifier,
+    /// The entries' badges.
+    pub look: &'a BadgeLook,
+}
+
+/// One open level's place in the path.
+#[derive(Clone, Copy)]
+struct Level {
+    /// Its depth (0: the top menu).
+    depth: usize,
+    /// The entry highlighted: the one whose submenu is open, else the
+    /// highlight.
+    marked: Option<usize>,
+    /// The entry whose submenu is open, if any.
+    child: Option<usize>,
+    /// It lists what the window has, so it scrolls.
+    list: bool,
 }
 
 /// "Tab ›" or "Tab › New Tab with Profile ›" for an open path; a hint in
@@ -86,19 +93,28 @@ fn breadcrumb(path: &[usize], root: Option<&[Entry]>) -> String {
 fn draw_open_path(
     ui: &Ui,
     root: &[Entry],
-    path: &[usize],
-    highlight: Option<usize>,
+    open: &OpenPath<'_>,
     anchor: PopupAnchor,
-    style: &StyleModifier,
     picked: &mut Option<MenuPick>,
 ) {
+    let OpenPath {
+        path,
+        highlight,
+        style,
+        look,
+    } = *open;
     let mut level = root;
     let mut list = false;
     let mut anchor = anchor;
     let mut align = RectAlign::BOTTOM_START;
     for depth in 0..path.len() {
         let child = path.get(depth + 1).copied();
-        let marked = child.or(highlight);
+        let at = Level {
+            depth,
+            marked: child.or(highlight),
+            child,
+            list,
+        };
         let shown = Popup::new(
             menu_popup_id(depth),
             ui.ctx().clone(),
@@ -110,9 +126,7 @@ fn draw_open_path(
         .layout(Layout::top_down_justified(Align::Min))
         .show(|ui| {
             ui.set_min_width(MIN_MENU_WIDTH);
-            list_rows(ui, list, |ui| {
-                draw_level(ui, level, depth, marked, child, list, picked)
-            })
+            list_rows(ui, list, |ui| draw_level(ui, level, look, at, picked))
         });
         let (Some(child), Some(Some(child_anchor))) = (child, shown.map(|r| r.inner)) else {
             break;
@@ -129,90 +143,44 @@ fn draw_open_path(
     }
 }
 
-/// The entries of the open level at `depth`, `marked` highlighted (kept
-/// in view when the level is a scrolling `list`). A click runs an entry or
+/// The entries of the open level `at`, its marked entry highlighted (kept
+/// in view when the level is a scrolling list). A click runs an entry or
 /// opens a submenu, as its letter does; a disabled entry or a note takes no
-/// click. Returns where the entry at `child` is, to anchor its submenu.
+/// click. Returns where the entry whose submenu is open is, to anchor it.
 fn draw_level(
     ui: &mut Ui,
     entries: &[Entry],
-    depth: usize,
-    marked: Option<usize>,
-    child: Option<usize>,
-    list: bool,
+    look: &BadgeLook,
+    at: Level,
     picked: &mut Option<MenuPick>,
 ) -> Option<PopupAnchor> {
+    let Level {
+        depth,
+        marked,
+        child,
+        list,
+    } = at;
     let mut child_anchor = None;
     for (i, e) in entries.iter().enumerate() {
         let selected = marked == Some(i);
-        let r = match &e.kind {
-            EntryKind::Separator => ui.separator(),
-            EntryKind::Note => ui.add_enabled(false, Button::new(e.label.as_str())),
-            EntryKind::Command { command } => {
-                let mut button =
-                    Button::new(badged(ui, e.letter, &e.label, false)).selected(selected);
-                if let Some(shortcut) = &e.shortcut {
-                    button = button.shortcut_text(shortcut.as_str());
-                }
-                let r = ui.add_enabled(command.is_some(), button);
-                if r.clicked()
-                    && let Some(command) = command
-                {
-                    *picked = Some(MenuPick::Run(*command));
-                }
-                r
-            }
-            EntryKind::Radio {
-                command,
-                selected: on,
-            } => {
-                let shortcut = e.shortcut.as_deref().unwrap_or_default();
-                let text = match (*on, shortcut.is_empty()) {
-                    (true, true) => "✔".to_owned(),
-                    (true, false) => format!("✔ {shortcut}"),
-                    (false, _) => shortcut.to_owned(),
-                };
-                let button = Button::new(badged(ui, e.letter, &e.label, false))
-                    .selected(selected)
-                    .shortcut_text(text);
-                let r = ui.add(button);
-                if r.clicked() {
-                    *picked = Some(MenuPick::Run(*command));
-                }
-                r
-            }
-            EntryKind::Check { command, checked } => {
-                let shortcut = e.shortcut.as_deref().unwrap_or_default();
-                let text = if *checked {
-                    format!("✔ {shortcut}")
-                } else {
-                    shortcut.to_owned()
-                };
-                let button = Button::new(badged(ui, e.letter, &e.label, false))
-                    .selected(selected)
-                    .shortcut_text(text);
-                let r = ui.add_enabled(command.is_some(), button);
-                if r.clicked()
-                    && let Some(command) = command
-                {
-                    *picked = Some(MenuPick::Run(*command));
-                }
-                r
-            }
-            EntryKind::Submenu(_) => {
-                let button = Button::new(badged(ui, e.letter, &e.label, false))
-                    .selected(selected)
-                    .shortcut_text("›");
-                let r = ui.add(button);
-                if r.clicked() {
+        let r = if matches!(e.kind, EntryKind::Separator) {
+            ui.separator()
+        } else {
+            let button = entry_button(e, look, true).selected(selected);
+            ui.add_enabled(e.enabled(), button)
+        };
+        if r.clicked() {
+            match (&e.kind, e.runs()) {
+                (EntryKind::Submenu(_), _) => {
                     *picked = Some(MenuPick::OpenSubmenu { depth, index: i });
                 }
-                if child == Some(i) {
-                    child_anchor = Some(PopupAnchor::from(&r));
-                }
-                r
+                (_, Some(command)) => *picked = Some(MenuPick::Run(command)),
+                (_, None) => {}
             }
-        };
+        }
+        if child == Some(i) {
+            child_anchor = Some(PopupAnchor::from(&r));
+        }
         if list && selected {
             keep_in_view(ui, depth, i, &r);
         }
@@ -222,7 +190,8 @@ fn draw_level(
 
 /// The box around a key: the keycap fill, a rounded 1 pt outline, and the
 /// text color of the widget it sits in. `strong` fills with the selection
-/// color. Shared by menu mode's badges and the shortcuts dialog.
+/// color. The shortcuts dialog's keycaps (the menus draw their badges as
+/// shapes, `bar`'s `BadgeLook`).
 pub(crate) fn keycap_format(ui: &Ui, strong: bool) -> TextFormat {
     let visuals = ui.visuals();
     let (fill, color) = if strong {
@@ -239,31 +208,6 @@ pub(crate) fn keycap_format(ui: &Ui, strong: bool) -> TextFormat {
         background_stroke: Stroke::new(1.0, visuals.weak_text_color()),
         ..TextFormat::default()
     }
-}
-
-/// `label` after its key in a box (uppercase, as on a keycap); `strong`
-/// fills the box with the selection color. No letter: the label alone.
-fn badged(ui: &Ui, letter: Option<char>, label: &str, strong: bool) -> LayoutJob {
-    let plain = TextFormat {
-        font_id: egui::TextStyle::Button.resolve(ui.style()),
-        // Resolved to the widget's own text color, so hover still shows.
-        color: Color32::PLACEHOLDER,
-        ..TextFormat::default()
-    };
-    let mut job = LayoutJob::default();
-    if let Some(letter) = letter {
-        let badge = keycap_format(ui, strong);
-        let mut buf = [0u8; 4];
-        job.append(
-            letter.to_ascii_uppercase().encode_utf8(&mut buf),
-            0.0,
-            badge,
-        );
-        job.append(label, 6.0, plain);
-    } else {
-        job.append(label, 0.0, plain);
-    }
-    job
 }
 
 #[cfg(test)]

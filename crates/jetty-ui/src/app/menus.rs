@@ -35,23 +35,16 @@ impl ClientApp {
                 self.layer_at(pos)
                     .is_some_and(|l| (0..depth).any(|d| l.id == menu_popup_id(d)))
             };
-            // While an input method shows a preedit, Ctrl and Alt keys are
-            // its own, and while Jetty mode is off they are the program's: no
-            // menu chord and no Alt tap. A menu already open owns the keyboard
-            // until it ends as usual, the `menu_mode` chord included: it is
-            // matched against the full bindings.
-            let chords_on = self.jetty_mode && !self.ime.showing();
-            let menus = &self.settings.get().menus;
+            // A menu already open owns the keyboard until it ends as usual,
+            // the `menu_mode` chord included: it is matched against the full
+            // bindings.
+            let chords = self.live_chords();
             let input = MenuInput {
                 tops: TOP_MENUS,
                 open_entries: &open,
                 bindings: &self.bindings,
-                alt_tap: menus.alt_tap && chords_on,
-                chords: if chords_on {
-                    ChordKeys::of(menus)
-                } else {
-                    ChordKeys::NONE
-                },
+                alt_tap: self.settings.get().menus.alt_tap && self.chords_on(),
+                chords,
                 kept: match self.surface() {
                     Over::Overview => OVERVIEW_KEPT,
                     Over::Panes => &[],
@@ -78,6 +71,23 @@ impl ClientApp {
             self.run(c);
         }
         consumed > 0
+    }
+
+    /// Whether the menu chords and the Alt tap work now: while an input
+    /// method shows a preedit, Ctrl and Alt keys are its own, and while Jetty
+    /// mode is off they are the program's.
+    fn chords_on(&self) -> bool {
+        self.jetty_mode && !self.ime.showing()
+    }
+
+    /// The chord modifiers that open menus now (none while
+    /// [`Self::chords_on`] says no); they also light the bar's letters.
+    pub(super) fn live_chords(&self) -> ChordKeys {
+        if self.chords_on() {
+            ChordKeys::of(&self.settings.get().menus)
+        } else {
+            ChordKeys::NONE
+        }
     }
 
     /// Runs the `menu_mode` action: enters menu mode when it is off, leaves

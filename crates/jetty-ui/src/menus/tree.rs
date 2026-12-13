@@ -8,8 +8,6 @@
 //! spec, a submenu's or list's layout row) and never depends on the window;
 //! a snapshot test in `menus` pins every built-in letter.
 
-use std::ops::Range;
-
 use crate::command::Command;
 
 /// Which menu of the bar a [`TopMenu`] is, so building its entries is an
@@ -206,6 +204,23 @@ impl Entry {
         self
     }
 
+    /// The command a pick runs: `None` for a disabled entry, a submenu, a
+    /// separator or a note.
+    #[must_use]
+    pub fn runs(&self) -> Option<Command> {
+        match self.kind {
+            EntryKind::Command { command } | EntryKind::Check { command, .. } => command,
+            EntryKind::Radio { command, .. } => Some(command),
+            EntryKind::Submenu(_) | EntryKind::Separator | EntryKind::Note => None,
+        }
+    }
+
+    /// Whether the entry takes a pick: one that runs a command, or a submenu.
+    #[must_use]
+    pub fn enabled(&self) -> bool {
+        matches!(self.kind, EntryKind::Submenu(_)) || self.runs().is_some()
+    }
+
     /// Sets the direct shortcut text, if there is one.
     #[must_use]
     pub fn shortcut(mut self, shortcut: Option<String>) -> Self {
@@ -229,27 +244,6 @@ pub fn list_key_without(index: usize, skip: Option<char>) -> Option<char> {
         .map(|&b| char::from(b))
         .filter(|&c| Some(c) != skip)
         .nth(index)
-}
-
-/// Where `letter` sits in `label`, to underline it: the first word start
-/// that matches (ignoring case), else the first match anywhere. `None` when
-/// the label lacks it (a list key such as `1`).
-#[must_use]
-pub fn letter_span(label: &str, letter: char) -> Option<Range<usize>> {
-    let matches = |c: char| c.to_ascii_lowercase() == letter;
-    let mut word_start = true;
-    let mut first = None;
-    for (i, c) in label.char_indices() {
-        if matches(c) {
-            let span = i..i + c.len_utf8();
-            if word_start {
-                return Some(span);
-            }
-            first.get_or_insert(span);
-        }
-        word_start = c.is_whitespace();
-    }
-    first
 }
 
 #[cfg(test)]

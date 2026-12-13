@@ -4,17 +4,20 @@
 //!
 //! The bar's menus are arranged by noun: File, Edit, Pane, Tab,
 //! Workspace, Help. Each is built as [`Entry`](tree::Entry) data by [`menu_entries`], with
-//! chord letters from [`tree`], and drawn from that data. Menu
-//! mode ([`mode`]) draws the same entries with key badges.
+//! chord letters from [`tree`], and drawn from that data, each title and
+//! entry after its letter's badge. Menu mode ([`mode`]) draws the same
+//! entries with their letters lit.
 //!
 //! The modules: `bar` draws the menu bar and its drop-downs, `context` the
-//! right-click menus, `layout` lists each bar menu's entries, `mode_view` draws
-//! menu mode, `overview_button` is the button at the bar's right end, and
+//! right-click menus, `hints` decides each letter's badge and when holding a
+//! chord modifier lights them, `layout` lists each bar menu's entries,
+//! `mode_view` draws menu mode, `overview_button` is the button at the bar's right end, and
 //! `list_scroll` is the scroll a tall list submenu gets. `scroll_tests`
 //! tests that scroll.
 
 mod bar;
 mod context;
+pub mod hints;
 mod layout;
 mod list_scroll;
 pub mod mode;

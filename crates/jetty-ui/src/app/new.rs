@@ -183,6 +183,7 @@ impl ClientApp {
             next_request: 0,
             mode: KeyMode::Normal,
             menu: MenuKeys::default(),
+            hint_light: crate::menus::hints::HintLight::default(),
             search: crate::search::SearchSlot::default(),
             scratch: ScratchUi::default(),
             windows: windows::WindowsUi::default(),

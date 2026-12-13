@@ -81,7 +81,12 @@ fn bar_frame(
             .frame(crate::chrome::menu_frame(&colors))
             .show_separator_line(false)
             .show(ui, |ui| {
-                picked = menu_bar(ui, cx, mode, highlight, &colors, overview);
+                let hints = hints::HintFacts {
+                    jetty_mode: true,
+                    hints: jetty_config::MenuHints::Always,
+                    held: false,
+                };
+                picked = menu_bar(ui, cx, mode, highlight, &colors, overview, hints);
             });
     });
     (picked, drawn)
@@ -184,11 +189,11 @@ fn go_to_tab_with_two_hundred_tabs_fits_the_window_and_scrolls() {
         .text_rect("Go to Tab")
         .center();
     let open = settle(&mut h, vec![Event::PointerMoved(go)]);
-    // The first row shows its key before the label, which lacks it.
-    assert!(drew(&open, "1  tab 0"), "Go to Tab did not open");
+    // The first row's key is a badge before it: the label is alone.
+    assert!(drew(&open, "tab 0"), "Go to Tab did not open");
     assert_inside_the_window(&h);
     // The wheel reaches the last tab (past the 36th, no key).
-    let first = open.text_rect("1  tab 0").center();
+    let first = open.text_rect("tab 0").center();
     let mut drawn = open;
     for _ in 0..40 {
         if drew(&drawn, "tab 199") {
@@ -267,7 +272,7 @@ fn in_menu_mode_the_highlighted_row_of_a_long_list_stays_in_view() {
         }
         drawn
     };
-    // Rows past the 36th have no key: the text is the label alone.
+    // Rows past the 36th have no key; every row's label is alone.
     let drawn = settled(&mut h, Some(199));
     assert!(
         drew(&drawn, "tab 199"),
@@ -278,10 +283,10 @@ fn in_menu_mode_the_highlighted_row_of_a_long_list_stays_in_view() {
     // Back to the first row: it scrolls back into view.
     let drawn = settled(&mut h, Some(0));
     assert!(
-        drew(&drawn, "1tab 0"),
+        drew(&drawn, "tab 0"),
         "the highlighted first tab is not drawn"
     );
-    assert!(screen.contains_rect(drawn.text_rect("1tab 0")));
+    assert!(screen.contains_rect(drawn.text_rect("tab 0")));
 }
 
 #[test]
@@ -353,8 +358,9 @@ fn reopening_menu_mode_brings_the_same_highlight_back_into_view() {
 #[test]
 fn in_menu_mode_a_short_list_is_drawn_as_before() {
     // Two tabs: Go to Tab's drop-down keeps the place and the size it had
-    // before lists could scroll (measured then, plus the 1 px popup edge): its first row 218 right of
-    // and 7 below Go to Tab, the drop-down 194 by 70.
+    // before lists could scroll (measured then, plus the 1 px popup edge): the drop-down 194 by 70,
+    // its first row 7 below Go to Tab and, since the letters are badges before the labels, its label
+    // 215 right of Go to Tab's (218 when the letter began the label's text).
     let tabs = tabs(2);
     let cx = facts(&tabs, &[]);
     let entries = menu_entries(&TOP_MENUS[TAB_MENU], &cx);
@@ -365,9 +371,9 @@ fn in_menu_mode_a_short_list_is_drawn_as_before() {
     for _ in 0..12 {
         drawn = bar_frame(&mut h, &cx, &mode, Some(0), vec![]).1;
     }
-    let parent = drawn.text_rect("GGo to Tab");
-    let first = drawn.text_rect("1tab 0");
-    assert_eq!(first.min - parent.min, egui::vec2(218.0, 7.0));
+    let parent = drawn.text_rect("Go to Tab");
+    let first = drawn.text_rect("tab 0");
+    assert_eq!(first.min - parent.min, egui::vec2(215.0, 7.0));
     let popup: Vec<Vec2> = area_rects(&h)
         .into_iter()
         .filter(|r| r.contains_rect(first) && r.width() < h.screen.x)

@@ -1525,7 +1525,15 @@ fn bar_frame_at(
             .frame(crate::chrome::menu_frame(&colors))
             .show_separator_line(false)
             .show(ui, |ui| {
-                picked = menu_bar(ui, &full(f), &MenuBarMode::Off, None, &colors, overview);
+                picked = menu_bar(
+                    ui,
+                    &full(f),
+                    &MenuBarMode::Off,
+                    None,
+                    &colors,
+                    overview,
+                    QUIET,
+                );
             });
     });
     LAST.with(|c| *c.borrow_mut() = drawn);
@@ -1627,6 +1635,21 @@ fn filled_rect_at(fill: Color32, at: egui::Pos2) -> Option<egui::Rect> {
 fn crisp_dark() -> ChromeColors {
     crate::chrome::chrome_colors(&jetty_config::scheme("crisp-dark").unwrap())
 }
+
+/// The badges as they are by default: Jetty mode on, `hints = "always"`,
+/// nothing held.
+const HINTS_ON: hints::HintFacts = hints::HintFacts {
+    jetty_mode: true,
+    hints: jetty_config::MenuHints::Always,
+    held: false,
+};
+
+/// No badges outside menu mode (`hints = "never"`): the bar tests that
+/// measure titles and rows.
+const QUIET: hints::HintFacts = hints::HintFacts {
+    hints: jetty_config::MenuHints::Never,
+    ..HINTS_ON
+};
 
 const NO_OVERVIEW: OverviewButton = OverviewButton {
     count: 0,
@@ -2249,7 +2272,7 @@ fn mode_frame(
             .frame(crate::chrome::menu_frame(&colors))
             .show_separator_line(false)
             .show(ui, |ui| {
-                picked = menu_bar(ui, cx, mode, highlight, &colors, NO_OVERVIEW);
+                picked = menu_bar(ui, cx, mode, highlight, &colors, NO_OVERVIEW, HINTS_ON);
             });
     });
     (picked, drawn)
@@ -2268,14 +2291,6 @@ fn mode_settled(
         drawn = mode_frame(h, cx, &mode, highlight, vec![]).1;
     }
     drawn
-}
-
-/// The text menu mode draws for `e`: its key, then its label.
-fn badged_text(e: &Entry) -> String {
-    match e.letter {
-        Some(l) => format!("{}{}", l.to_ascii_uppercase(), e.label),
-        None => e.label.clone(),
-    }
 }
 
 /// The text shape drawn with exactly `text`.
@@ -2320,7 +2335,7 @@ fn in_menu_mode_a_click_opens_a_submenu_and_runs_an_entry_inside_one() {
     let (style, style_entry) = tab_entry(&cx, "Tab Style");
     // A submenu's entry opens it, as its letter does.
     assert_eq!(
-        mode_click(&cx, &[TAB_MENU], &badged_text(&style_entry)),
+        mode_click(&cx, &[TAB_MENU], &style_entry.label),
         Some(MenuPick::OpenSubmenu {
             depth: 0,
             index: style
@@ -2329,12 +2344,12 @@ fn in_menu_mode_a_click_opens_a_submenu_and_runs_an_entry_inside_one() {
     // An entry inside the open submenu runs.
     let vim = &tab_sub(&cx, "Go to Tab")[1];
     assert_eq!(
-        mode_click(&cx, &[TAB_MENU, go], &badged_text(vim)),
+        mode_click(&cx, &[TAB_MENU, go], &vim.label),
         Some(MenuPick::Run(Command::SelectTab(TabId::from(2))))
     );
     // The parent of the open submenu: it opens it again (stays open).
     assert_eq!(
-        mode_click(&cx, &[TAB_MENU, go], &badged_text(&go_entry)),
+        mode_click(&cx, &[TAB_MENU, go], &go_entry.label),
         Some(MenuPick::OpenSubmenu {
             depth: 0,
             index: go
@@ -2342,7 +2357,7 @@ fn in_menu_mode_a_click_opens_a_submenu_and_runs_an_entry_inside_one() {
     );
     // Another submenu's entry of the level above opens that one instead.
     assert_eq!(
-        mode_click(&cx, &[TAB_MENU, go], &badged_text(&style_entry)),
+        mode_click(&cx, &[TAB_MENU, go], &style_entry.label),
         Some(MenuPick::OpenSubmenu {
             depth: 0,
             index: style
@@ -2357,11 +2372,41 @@ fn in_menu_mode_a_click_on_a_disabled_entry_or_a_note_picks_nothing() {
     // The first tab of two cannot move left.
     let (_, left) = tab_entry(&cx, "Move Tab Left");
     assert!(!enabled(&left));
-    assert_eq!(mode_click(&cx, &[TAB_MENU], &badged_text(&left)), None);
+    assert_eq!(mode_click(&cx, &[TAB_MENU], &left.label), None);
     // No tabs: Go to Tab holds a note.
     let bare = bare(&f);
     let (go, _) = tab_entry(&bare, "Go to Tab");
     assert_eq!(mode_click(&bare, &[TAB_MENU, go], "No tabs"), None);
+}
+
+/// The badge drawn just left of the text `text` on its row: its keycap's
+/// rect shape, filled `hint_lit` when lit, unfilled when faint.
+fn badge_before(drawn: &Drawn, text: &str) -> Option<egui::epaint::RectShape> {
+    let at = drawn.text_rect(text);
+    drawn.shapes.iter().find_map(|cs| match &cs.shape {
+        egui::Shape::Rect(r)
+            if r.rect.right() <= at.left()
+                && at.left() - r.rect.right() < 12.0
+                && (r.rect.center().y - at.center().y).abs() < 2.0 =>
+        {
+            Some(r.clone())
+        }
+        _ => None,
+    })
+}
+
+/// Whether `text` has a lit badge (`Some(true)`), a faint one
+/// (`Some(false)`) or none.
+fn badge_lit(drawn: &Drawn, text: &str) -> Option<bool> {
+    let colors = crisp_dark();
+    badge_before(drawn, text).map(|r| {
+        assert!(
+            r.fill == colors.hint_lit || r.fill == Color32::TRANSPARENT,
+            "{text:?}: a badge filled {:?}",
+            r.fill
+        );
+        r.fill == colors.hint_lit
+    })
 }
 
 #[test]
@@ -2374,43 +2419,37 @@ fn menu_mode_draws_each_open_level_with_its_badges_and_highlight() {
     let drawn = mode_settled(&mut h, &cx, &[TAB_MENU, go], Some(1));
     let style = h.ctx.global_style();
     let selected = style.visuals.selection.bg_fill;
-    let badged = |e: &Entry| {
-        // The text is the key, then the label; the key's section is boxed.
-        let t = text_shape(&drawn, &badged_text(e));
-        let sections = &t.galley.job.sections;
-        assert_eq!(
-            (sections.len(), sections[0].format.background),
-            (2, style.visuals.extreme_bg_color),
-            "{:?} has its key in a box",
-            e.label
-        );
-        t.visual_bounding_rect().center()
+    let highlighted = |label: &str| {
+        let at = drawn.text_rect(label).center();
+        drawn.filled_rect_at(selected, at).is_some()
     };
-    let highlighted = |at| drawn.filled_rect_at(selected, at).is_some();
-    // The open top menu's title: its key's box is filled.
-    let title = text_shape(&drawn, "TTab");
-    assert_eq!(title.galley.job.sections[0].format.background, selected);
-    assert_ne!(
-        text_shape(&drawn, "FFile").galley.job.sections[0]
-            .format
-            .background,
-        selected
-    );
-    // The top menu: every entry with a key shows it; the entry whose
-    // submenu is open is highlighted, and only it.
+    // The open top menu's title is lit; the others' are faint.
+    assert_eq!(badge_lit(&drawn, "Tab"), Some(true));
+    assert_eq!(badge_lit(&drawn, "File"), Some(false));
+    // The top menu: every entry with a key shows it lit, a disabled one's
+    // faint; the entry whose submenu is open is highlighted, and only it.
     let tab = menu_entries(top("Tab"), &cx);
     for (i, e) in tab.iter().enumerate() {
         if e.letter.is_some() {
-            let at = badged(e);
-            assert_eq!(highlighted(at), i == go, "{:?}", e.label);
+            assert_eq!(
+                badge_lit(&drawn, &e.label),
+                Some(enabled(e)),
+                "{:?}",
+                e.label
+            );
+            assert_eq!(highlighted(&e.label), i == go, "{:?}", e.label);
         }
     }
+    assert!(
+        tab.iter().any(|e| e.letter.is_some() && !enabled(e)),
+        "the fixture has a disabled entry with a letter"
+    );
     // The submenu: its rows' keys, the highlight on the second.
     let rows = tab_sub(&cx, "Go to Tab");
     assert_eq!(rows.len(), 2);
     for (i, e) in rows.iter().enumerate() {
-        let at = badged(e);
-        assert_eq!(highlighted(at), i == 1, "{:?}", e.label);
+        assert_eq!(badge_lit(&drawn, &e.label), Some(true), "{:?}", e.label);
+        assert_eq!(highlighted(&e.label), i == 1, "{:?}", e.label);
     }
     // The active tab is marked beside its chord; the other keeps its chord.
     assert!(drew(&drawn, "✔ Ctrl+Alt+1"));

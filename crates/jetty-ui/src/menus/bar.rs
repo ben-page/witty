@@ -1,13 +1,19 @@
 //! The menu bar: titles, drop-downs drawn from the entries as data, and what
-//! a click picks.
+//! a click picks. Every title and every row of a drop-down carries its
+//! letter's badge (see `hints`), drawn here as its own shapes in a slot
+//! before the text, so the text never moves when the badge changes.
 
-use egui::text::{LayoutJob, TextFormat};
-use egui::{Atom, Button, Checkbox, Color32, RadioButton, RichText, Stroke, Ui};
+use egui::containers::menu::MenuButton;
+use egui::{
+    Align2, Atom, AtomExt, Atoms, Button, Color32, CornerRadius, FontId, PopupAnchor, Rect, Stroke,
+    StrokeKind, Ui, Vec2,
+};
 use jetty_protocol::SessionView;
 
+use super::hints::{Badge, HintFacts, entry_badge, title_badge};
 use super::mode::MenuBarMode;
 use super::overview_button::{OverviewButton, OverviewSizes, overview_button, overview_height};
-use super::tree::{Entry, EntryKind, TOP_MENUS, TopMenu, letter_span};
+use super::tree::{Entry, EntryKind, TOP_MENUS, TopMenu};
 use super::{layout, list_scroll, mode_view};
 use crate::chrome::ChromeColors;
 use crate::command::{Command, WindowFacts};
@@ -33,11 +39,12 @@ pub enum MenuPick {
 /// With menu mode off and every menu closed it builds no entries: a menu's
 /// entries are built only inside its open closure. Its text (the titles,
 /// the Overview label and badge) is laid out through egui's galley cache
-/// like any egui widget's, and the Overview button's size is measured once
-/// and kept (see `OverviewSizes`). In menu
-/// mode (`Bar` or `Open`) the titles carry key badges, a breadcrumb follows
-/// them, and the open path (with `highlight` in its deepest level) drops
-/// down without a click.
+/// like any egui widget's, and the Overview button's size and the badge
+/// slot are measured once and kept (see `OverviewSizes` and `BadgeSlot`).
+/// One loop draws the titles in every mode, each after its badge
+/// ([`title_badge`]); in menu mode (`Bar` or `Open`) a breadcrumb follows
+/// them and the open path (with `highlight` in its deepest level) drops down
+/// without a click.
 pub fn menu_bar(
     ui: &mut Ui,
     cx: &WindowFacts<'_>,
@@ -45,27 +52,46 @@ pub fn menu_bar(
     highlight: Option<usize>,
     colors: &ChromeColors,
     overview: OverviewButton,
+    hints: HintFacts,
 ) -> Option<MenuPick> {
     let mut picked = None;
-    let open_levels = match mode {
-        MenuBarMode::Open(path) => path.len(),
-        MenuBarMode::Bar | MenuBarMode::Off => 0,
+    let path: &[usize] = match mode {
+        MenuBarMode::Open(path) => path,
+        MenuBarMode::Bar | MenuBarMode::Off => &[],
     };
-    list_scroll::forget_kept(ui.ctx(), open_levels);
+    list_scroll::forget_kept(ui.ctx(), path.len());
     let styles = crate::chrome::menu_styles(ui.ctx(), colors);
     let bar = egui::MenuBar::new()
         .style(styles.bar.clone())
         .config(styles.config());
     bar.ui(ui, |ui| {
-        if *mode == MenuBarMode::Off {
-            for top in TOP_MENUS {
-                ui.menu_button(top.title, |ui| {
-                    let entries = menu_entries(top, cx);
-                    draw_menu(ui, &entries, &mut picked);
-                });
+        let look = BadgeLook {
+            slot: BadgeSlot::of(ui),
+            colors: *colors,
+            facts: hints,
+        };
+        let mut anchor = None;
+        for (i, top) in TOP_MENUS.iter().enumerate() {
+            let badge = title_badge(hints, mode, i);
+            // In `Bar` mode the arrows move a highlight over the titles.
+            let marked = *mode == MenuBarMode::Bar && highlight == Some(i);
+            let button = Button::new(look.labelled(badge, Some(top.letter), top.title));
+            let (r, _) = MenuButton::from_button(button.selected(marked)).ui(ui, |ui| {
+                let entries = menu_entries(top, cx);
+                draw_menu(ui, &entries, &look, &mut picked);
+            });
+            if path.first() == Some(&i) {
+                anchor = Some(PopupAnchor::from(&r));
             }
-        } else {
-            mode_view::keyboard_bar(ui, cx, mode, highlight, &styles, &mut picked);
+        }
+        if *mode != MenuBarMode::Off {
+            let open = mode_view::OpenPath {
+                path,
+                highlight,
+                style: &styles.popup,
+                look: &look,
+            };
+            mode_view::keyboard_path(ui, cx, &open, anchor, &mut picked);
         }
         if overview.shown {
             let sizes = OverviewSizes::of(ui, overview.count);
@@ -133,120 +159,194 @@ pub fn menu_entries(menu: &TopMenu, cx: &WindowFacts<'_>) -> Vec<Entry> {
 
 /// Draws `entries` into a menu opened with the mouse, recording the
 /// command picked as a [`MenuPick::Run`].
-pub(super) fn draw_menu(ui: &mut Ui, entries: &[Entry], picked: &mut Option<MenuPick>) {
+pub(super) fn draw_menu(
+    ui: &mut Ui,
+    entries: &[Entry],
+    look: &BadgeLook,
+    picked: &mut Option<MenuPick>,
+) {
     let mut run = None;
-    draw_entries(ui, entries, &mut run);
+    draw_entries(ui, entries, look, &mut run);
     if let Some(command) = run {
         *picked = Some(MenuPick::Run(command));
     }
 }
 
-/// Draws `entries` into an open menu, recording a pick in `picked`.
-fn draw_entries(ui: &mut Ui, entries: &[Entry], picked: &mut Option<Command>) {
+/// Draws `entries` into a menu opened with the mouse, recording a pick in
+/// `picked`. Rows look as in a menu opened from the keyboard
+/// ([`entry_button`]), so a menu does not change shape with the way it was
+/// opened; a submenu opens on hover, as egui's do.
+fn draw_entries(ui: &mut Ui, entries: &[Entry], look: &BadgeLook, picked: &mut Option<Command>) {
     for e in entries {
         match &e.kind {
             EntryKind::Separator => {
                 ui.separator();
             }
-            EntryKind::Note => {
-                ui.add_enabled(false, Button::new(e.label.as_str()));
-            }
-            EntryKind::Command { command } => {
-                let mut button = Button::new(entry_text(ui, e));
-                if let Some(shortcut) = &e.shortcut {
-                    button = button.shortcut_text(shortcut.as_str());
-                }
-                if ui.add_enabled(command.is_some(), button).clicked()
-                    && let Some(command) = command
-                {
-                    *picked = Some(*command);
-                    ui.close();
-                }
-            }
-            EntryKind::Radio { command, selected } => {
-                let clicked = match &e.shortcut {
-                    // A marked entry keeps its chord, at the right edge.
-                    Some(shortcut) => {
-                        let atoms = (
-                            entry_text(ui, e),
-                            Atom::grow(),
-                            RichText::new(shortcut.as_str()).weak(),
-                        );
-                        ui.add(RadioButton::new(*selected, atoms)).clicked()
-                    }
-                    None => ui.radio(*selected, entry_text(ui, e)).clicked(),
-                };
-                if clicked {
-                    *picked = Some(*command);
-                    ui.close();
-                }
-            }
-            EntryKind::Check { command, checked } => {
-                let mut checked = *checked;
-                let shortcut = e.shortcut.as_deref().unwrap_or_default();
-                let atoms = (
-                    entry_text(ui, e),
-                    Atom::grow(),
-                    RichText::new(shortcut).weak(),
-                );
-                if ui
-                    .add_enabled(command.is_some(), Checkbox::new(&mut checked, atoms))
-                    .clicked()
-                    && let Some(command) = command
-                {
-                    *picked = Some(*command);
-                    ui.close();
-                }
-            }
             EntryKind::Submenu(children) => {
-                ui.menu_button(entry_text(ui, e), |ui| {
-                    list_scroll::list_rows(ui, e.list, |ui| draw_entries(ui, children, picked));
+                ui.menu_button(look.entry(e, false), |ui| {
+                    list_scroll::list_rows(ui, e.list, |ui| {
+                        draw_entries(ui, children, look, picked);
+                    });
                 });
             }
+            EntryKind::Command { .. }
+            | EntryKind::Radio { .. }
+            | EntryKind::Check { .. }
+            | EntryKind::Note => {
+                let r = ui.add_enabled(e.enabled(), entry_button(e, look, false));
+                if r.clicked()
+                    && let Some(command) = e.runs()
+                {
+                    *picked = Some(command);
+                    ui.close();
+                }
+            }
         }
     }
 }
 
-/// An entry's label with its letter subtly underlined. A letter the label
-/// lacks (a list key such as `1`) is shown before it, weak.
-fn entry_text(ui: &Ui, e: &Entry) -> LayoutJob {
-    let weak = ui.visuals().weak_text_color();
-    let plain = TextFormat {
-        font_id: egui::TextStyle::Button.resolve(ui.style()),
-        // Resolved to the widget's own text color, so hover still shows.
-        color: Color32::PLACEHOLDER,
-        ..TextFormat::default()
+/// The button of an entry that is not a separator: its badge and label, and
+/// at the right its shortcut, after a check mark when it is the chosen
+/// radio or a check that is on, or `›` for a submenu.
+pub(super) fn entry_button<'a>(e: &'a Entry, look: &BadgeLook, by_keyboard: bool) -> Button<'a> {
+    let shortcut = e.shortcut.as_deref().unwrap_or_default();
+    let marked = match e.kind {
+        EntryKind::Radio { selected: on, .. } | EntryKind::Check { checked: on, .. } => on,
+        _ => false,
     };
-    let marked = TextFormat {
-        underline: Stroke::new(1.0, weak),
-        ..plain.clone()
-    };
-    let mut job = LayoutJob::default();
-    let label = e.label.as_str();
-    match e.letter.map(|l| (l, letter_span(label, l))) {
-        Some((_, Some(span))) => {
-            append(&mut job, &label[..span.start], &plain);
-            append(&mut job, &label[span.clone()], &marked);
-            append(&mut job, &label[span.end..], &plain);
-        }
-        Some((letter, None)) => {
-            let mut buf = [0u8; 4];
-            let key = TextFormat {
-                color: weak,
-                ..marked
-            };
-            append(&mut job, letter.encode_utf8(&mut buf), &key);
-            append(&mut job, "  ", &plain);
-            append(&mut job, label, &plain);
-        }
-        None => append(&mut job, label, &plain),
+    let button = Button::new(look.entry(e, by_keyboard));
+    match (&e.kind, marked, shortcut.is_empty()) {
+        (EntryKind::Submenu(_), _, _) => button.shortcut_text("›"),
+        (_, true, true) => button.shortcut_text("✔"),
+        (_, true, false) => button.shortcut_text(format!("✔ {shortcut}")),
+        (_, false, true) => button,
+        (_, false, false) => button.shortcut_text(shortcut),
     }
-    job
 }
 
-fn append(job: &mut LayoutJob, text: &str, format: &TextFormat) {
-    if !text.is_empty() {
-        job.append(text, 0.0, format.clone());
+/// The badge slot: its size, measured once per font size and pixel density
+/// and kept in the context (as `OverviewSizes` keeps its measures), and the
+/// letter's font. The slot is as wide as the widest letter's keycap, so
+/// every badge takes the same room.
+#[derive(Clone)]
+pub(super) struct BadgeSlot {
+    /// The keycap's box.
+    size: Vec2,
+    /// The letter's font.
+    font: FontId,
+}
+
+/// Every letter or digit a badge shows, measured for the widest.
+const KEYCAPS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+/// The letter's size beside the text's (the mockup: 10.5 px beside 13 px).
+const BADGE_SCALE: f32 = 0.8;
+/// Space inside the keycap, beside and above and below the letter.
+const BADGE_PAD: Vec2 = egui::vec2(2.0, 1.0);
+/// Room after the keycap, added to the button's own gap between its parts.
+const BADGE_GAP: f32 = 2.0;
+/// The keycap's corner radius.
+const BADGE_RADIUS: u8 = 3;
+
+impl BadgeSlot {
+    fn of(ui: &Ui) -> Self {
+        let text = egui::TextStyle::Button.resolve(ui.style());
+        let key = (text.size.to_bits(), ui.ctx().pixels_per_point().to_bits());
+        let id = egui::Id::unique("jetty-badge-slot");
+        if let Some((k, slot)) = ui.data(|d| d.get_temp::<((u32, u32), Self)>(id))
+            && k == key
+            && slot.font.family == text.family
+        {
+            return slot;
+        }
+        let font = FontId::new(text.size * BADGE_SCALE, text.family);
+        let painter = ui.painter();
+        let measure = |c: char| {
+            painter
+                .layout_no_wrap(c.to_string(), font.clone(), Color32::WHITE)
+                .size()
+        };
+        let glyph = KEYCAPS.chars().map(measure).fold(Vec2::ZERO, Vec2::max);
+        let height = glyph.y + 2.0 * BADGE_PAD.y;
+        let slot = Self {
+            size: egui::vec2((glyph.x + 2.0 * BADGE_PAD.x).max(height), height),
+            font,
+        };
+        ui.data_mut(|d| d.insert_temp(id, (key, slot.clone())));
+        slot
+    }
+}
+
+/// What a badge is drawn with: the slot, the chrome's colours and the facts
+/// that decide each badge.
+#[derive(Clone)]
+pub(super) struct BadgeLook {
+    slot: BadgeSlot,
+    colors: ChromeColors,
+    facts: HintFacts,
+}
+
+impl BadgeLook {
+    /// `label` after the badge `badge` of `letter`. With no letter, a badge
+    /// that shows keeps its room empty, so the label lines up with its
+    /// neighbours'.
+    fn labelled<'a>(&self, badge: Badge, letter: Option<char>, label: &'a str) -> Atoms<'a> {
+        let room = egui::vec2(self.slot.size.x + BADGE_GAP, self.slot.size.y);
+        let mut atoms = Atoms::new(label);
+        let lit = match (badge, letter) {
+            (Badge::None, _) => return atoms,
+            (Badge::Space, _) | (_, None) => {
+                atoms.push_left(Atom::default().atom_size(room));
+                return atoms;
+            }
+            (Badge::Lit, Some(_)) => true,
+            (Badge::Faint, Some(_)) => false,
+        };
+        let cap = letter.map_or(' ', |l| l.to_ascii_uppercase());
+        let look = self.clone();
+        atoms.push_left(Atom::paint(room, move |ui, args| {
+            look.paint(ui, args.rect, cap, lit, args.fallback_text_color);
+        }));
+        atoms
+    }
+
+    /// An entry's badge and label in a menu opened `by_keyboard` or with the
+    /// mouse ([`entry_badge`]).
+    pub(super) fn entry<'a>(&self, e: &'a Entry, by_keyboard: bool) -> Atoms<'a> {
+        let badge = entry_badge(self.facts, by_keyboard, e.enabled());
+        self.labelled(badge, e.letter, &e.label)
+    }
+
+    /// Paints the keycap of `cap` at the left of `rect`. Lit: the `hint_lit`
+    /// fill, a `hint_lit_edge` border and a `strong` letter. Faint: no fill,
+    /// a `hint_edge` outline and a `dim` letter, `text` while its widget is
+    /// hovered or open (its own text then turns from `text` to `strong`, and
+    /// `dim` is not guarded on those fills).
+    fn paint(&self, ui: &Ui, rect: Rect, cap: char, lit: bool, widget_text: Color32) {
+        let c = &self.colors;
+        let (fill, edge, ink) = if lit {
+            (c.hint_lit, c.hint_lit_edge, c.strong)
+        } else if widget_text == c.text {
+            (Color32::TRANSPARENT, c.hint_edge, c.dim)
+        } else {
+            (Color32::TRANSPARENT, c.hint_edge, c.text)
+        };
+        let size = self.slot.size;
+        let keycap = Rect::from_min_size(rect.left_center() - egui::vec2(0.0, size.y / 2.0), size);
+        let painter = ui.painter();
+        painter.rect(
+            keycap,
+            CornerRadius::same(BADGE_RADIUS),
+            fill,
+            Stroke::new(1.0, edge),
+            StrokeKind::Inside,
+        );
+        painter.text(
+            keycap.center(),
+            Align2::CENTER_CENTER,
+            cap,
+            self.slot.font.clone(),
+            ink,
+        );
     }
 }
 
