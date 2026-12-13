@@ -260,9 +260,14 @@ impl OverviewState {
         self.sync_query();
     }
 
-    /// Mutable, for the keys; call [`sync_query`](Self::sync_query) after.
-    pub(super) fn field_mut(&mut self) -> &mut LineField {
-        &mut self.field
+    /// Edits the search box with `edit`, which returns whether the text changed; when it did, the list's query
+    /// becomes the box's text. The only way to change the box, so the two never differ. Returns what `edit` did.
+    pub(super) fn edit_query(&mut self, edit: impl FnOnce(&mut LineField) -> bool) -> bool {
+        let changed = edit(&mut self.field);
+        if changed {
+            self.sync_query();
+        }
+        changed
     }
 
     /// Pins the next paste to the search box.
@@ -276,7 +281,7 @@ impl OverviewState {
     }
 
     /// Makes the list's query the box's text.
-    pub(super) fn sync_query(&mut self) {
+    fn sync_query(&mut self) {
         self.list.set_query(self.field.text().to_owned());
     }
 

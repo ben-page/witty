@@ -26,6 +26,7 @@ use super::overlay_types::{SHOW_FILTERS, ToolbarItem};
 use super::row_types::{GroupBy, Place, Row};
 use crate::key_tags::KeyTagger;
 use crate::key_units::KeyUnit;
+use crate::line_field::LineField;
 use crate::shortcuts::match_action;
 
 impl OverviewState {
@@ -52,8 +53,7 @@ impl OverviewState {
             // Asked for in the box: it goes there, wherever the keyboard is
             // now, and never to a terminal.
             self.drop_paste();
-            self.field_mut().insert(text);
-            self.sync_query();
+            self.edit_query(|field| field.insert(text));
             return;
         }
         if let Event::Key {
@@ -127,8 +127,8 @@ impl OverviewState {
     /// A unit of input outside the preview: the search box takes it while
     /// the keys are there (typed text and Backspace; a chord types nothing).
     fn type_in_box(&mut self, unit: &KeyUnit<'_>) {
-        if self.searching() && self.field_mut().key(unit) {
-            self.sync_query();
+        if self.searching() {
+            self.edit_query(|field| field.key(unit));
         }
     }
 
@@ -136,8 +136,8 @@ impl OverviewState {
     /// are there, as a paste for it is.
     pub(crate) fn type_commit(&mut self, text: &str) {
         self.release_rows();
-        if self.searching() && self.field_mut().insert(text) {
-            self.sync_query();
+        if self.searching() {
+            self.edit_query(|field| field.insert(text));
         }
     }
 
@@ -151,9 +151,7 @@ impl OverviewState {
 
     /// Escape outside the preview: clears a search, else closes.
     fn escape(&mut self) {
-        if self.field_mut().clear() {
-            self.sync_query();
-        } else {
+        if !self.edit_query(LineField::clear) {
             self.push_effect(Effect::Close);
         }
     }
