@@ -11,7 +11,7 @@ use jetty_platform::{SeqStream, recv_with_fds};
 use jetty_protocol::keeper::{FromKeeper, KEEPER_MAX_FDS, KEEPER_MAX_PACKET, decode};
 use jetty_server::Orphan;
 
-use super::{Handoff, Loss, OrphanNews, Queue, Takeover};
+use super::{Handoff, Loss, OrphanNews, Queue, TakeOverAnswer, Takeover};
 
 /// What one receive from the keeper came to.
 pub(super) enum Received {
@@ -63,6 +63,8 @@ pub(super) struct Reader {
     /// For the closes of orphans that come after the takeover.
     pub(super) queue: Queue,
     pub(super) handled: Sender<()>,
+    /// The keeper's answers to `TakeOver`.
+    pub(super) answers: Sender<TakeOverAnswer>,
     /// The exit code senders of the orphans handed over, by terminal.
     pub(super) exits: HashMap<jetty_protocol::TerminalId, Sender<Option<i32>>>,
     pub(super) loss: Arc<Loss>,
@@ -137,6 +139,23 @@ impl Reader {
                 };
                 tracing::info!("the keeper asks for an upgrade");
                 (self.handoff)(client, channel);
+            }
+            FromKeeper::HandoffChannel { old } => {
+                let Ok([channel]) = <[OwnedFd; 1]>::try_from(fds) else {
+                    // `recv` checked the count.
+                    return;
+                };
+                let _ = self.answers.send(TakeOverAnswer::Channel { old, channel });
+            }
+            FromKeeper::Busy => {
+                let _ = self.answers.send(TakeOverAnswer::Busy);
+            }
+            FromKeeper::TakeOverDone { ok, text } => {
+                if ok {
+                    tracing::debug!("the keeper says an upgrade took over");
+                } else {
+                    let _ = self.answers.send(TakeOverAnswer::Refused(text));
+                }
             }
             other => tracing::debug!(msg = other.name(), "an unexpected message from the keeper"),
         }

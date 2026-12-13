@@ -193,7 +193,11 @@ fn send_chunks(
 }
 
 /// Sends `msg` with `fds` as one packet.
-fn send(channel: &SeqStream, msg: &Takeover, fds: &[BorrowedFd<'_>]) -> Result<(), String> {
+pub(super) fn send(
+    channel: &SeqStream,
+    msg: &Takeover,
+    fds: &[BorrowedFd<'_>],
+) -> Result<(), String> {
     let bytes = encode(msg).map_err(|e| format!("could not encode {}: {e}", msg.name()))?;
     send_with_fds(channel, &bytes, fds).map_err(|e| format!("could not send {}: {e}", msg.name()))
 }

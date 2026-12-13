@@ -20,8 +20,9 @@ pub const KEEPER_LOST_NOTICE: &str =
 /// message (they are called on the router thread); failures are logged, never returned, because a terminal must
 /// work without a keeper. Once the keeper is gone, both do nothing. Every terminal registered is closed exactly
 /// once, whichever way it ends; a close of a terminal never registered is harmless.
-/// [`take_orphans`](Self::take_orphans) is the one call that waits: it is called once, as the server starts, before
-/// the router runs, and waits a bounded time. Any thread may call any method.
+/// [`take_orphans`](Self::take_orphans) and [`take_terminals`](Self::take_terminals) are the calls that wait, each a
+/// bounded time: the first once, as the server starts, before the router runs; the second once in an upgrade, on the
+/// new server's takeover thread. Any thread may call any method.
 pub trait TerminalKeeper: Send + Sync {
     /// Has the keeper hold terminal `id`, whose program is `pid`: `fds` are close-on-exec copies of its PTY master
     /// and of a pidfd on `pid` (`TerminalIo::keeper_fds`), which the keeper now owns.
@@ -36,6 +37,20 @@ pub trait TerminalKeeper: Send + Sync {
     /// process and a server it restarts takes them over. When it does, a panic no terminal is blamed for ends
     /// none of them: the server exits as after a crash, leaving them to the keeper.
     fn keeps(&self) -> bool;
+    /// The terminals of server `from`, the older server of an upgrade this server is the new one of (ADR-0037),
+    /// each with what the keeper held for it: from now on this server's. Called once, on the takeover thread, after
+    /// the older server stopped starting terminals; waits a bounded time and returns what came by then. The
+    /// default (a keeper without upgrades) hands over none.
+    fn take_terminals(&self, from: u32) -> Vec<Orphan> {
+        let _ = from;
+        Vec::new()
+    }
+    /// Tells the keeper how the upgrade this server ran as the new server ended: `ok` when it took over, and a
+    /// line for the user saying so (`TakeOverResult`). Queues only, as [`register`](Self::register) does. The
+    /// default does nothing.
+    fn takeover_result(&self, ok: bool, text: &str) {
+        let _ = (ok, text);
+    }
 }
 
 /// A terminal a crashed server left with the keeper, handed to this server to take over.

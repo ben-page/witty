@@ -11,6 +11,8 @@
 //!
 //! Prints nothing; failures the server survives are logged through `tracing`.
 
+#[cfg(feature = "takeover-faults")]
+pub mod takeover_faults;
 #[cfg(feature = "test-hooks")]
 pub mod test_hooks;
 
@@ -43,6 +45,17 @@ pub enum OnFailure {
     Fail,
 }
 
+/// When the agent host gets its hook socket.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HookSocket {
+    /// [`compose`] binds it in the runtime folder.
+    Bind,
+    /// The caller gives it later (`AgentService::listen_hooks`): an upgrade's new server, which takes over the
+    /// older server's socket or binds its own once that one let go (ADR-0037). [`Services::hook_socket`] names
+    /// its path all the same.
+    Later,
+}
+
 /// What differs between the callers of [`compose`].
 #[derive(Clone, Debug)]
 pub struct Composition {
@@ -57,6 +70,8 @@ pub struct Composition {
     pub claude: Option<ClaudeConfig>,
     /// What happens when a service cannot start.
     pub on_failure: OnFailure,
+    /// When the hook socket is bound.
+    pub hook_socket: HookSocket,
 }
 
 impl Composition {
@@ -81,6 +96,7 @@ impl Composition {
                 ..c
             }),
             on_failure: OnFailure::Fail,
+            hook_socket: HookSocket::Bind,
         }
     }
 }
@@ -101,8 +117,8 @@ pub struct Services {
 
 /// Builds the server's services as `c` says: the shell integration folder in
 /// `c.runtime`, the agent host (Claude Code and generic adapters, the consent
-/// store in `c.state`, the hook socket in `c.runtime`) and the git context
-/// host.
+/// store in `c.state`, the hook socket in `c.runtime`, bound now or given
+/// later as `c.hook_socket` says) and the git context host.
 ///
 /// # Errors
 /// Under [`OnFailure::Fail`], when the shell integration cannot be installed,
@@ -157,6 +173,7 @@ fn start_agents(
     events: &AgentEvents,
 ) -> anyhow::Result<(Arc<dyn AgentService>, Option<String>)> {
     let adapters = registered_adapters(c.claude.clone());
+    let path = c.runtime.join(HOOK_SOCKET);
     let start = |socket| {
         AgentHost::start(
             adapters.clone(),
@@ -165,12 +182,22 @@ fn start_agents(
             Arc::new(events.clone()),
         )
     };
-    Ok(
-        match start_host(&c.runtime.join(HOOK_SOCKET), c.on_failure, start)? {
-            Some((host, socket)) => (host, socket),
-            None => (Arc::new(NoAgents), None),
-        },
-    )
+    if c.hook_socket == HookSocket::Later {
+        return Ok(match start(None) {
+            Ok(host) => (host, path.to_str().map(str::to_owned)),
+            Err(e) if c.on_failure == OnFailure::Fail => {
+                return Err(e).context("start the agent host");
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "agent host not started; no agent features");
+                (Arc::new(NoAgents), None)
+            }
+        });
+    }
+    Ok(match start_host(&path, c.on_failure, start)? {
+        Some((host, socket)) => (host, socket),
+        None => (Arc::new(NoAgents), None),
+    })
 }
 
 /// Starts the agent host through `start` with the hook socket at `socket`.

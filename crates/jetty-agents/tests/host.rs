@@ -1130,6 +1130,38 @@ fn a_hook_for_another_adapter_is_dropped() {
     assert_eq!(sessions_through(&h, "s-claude"), ["s-claude"]);
 }
 
+/// A host started without a hook socket (an upgrade's new server, before the old one let go) serves hooks on one
+/// given later, and refuses a second.
+#[test]
+fn a_hook_socket_given_later_is_served() {
+    let fx = fixture();
+    let socket = fx.dir.path().join("hooks.sock");
+    let h = fx.start_with(&MemStore::default(), None, procs("bash"), SHORT);
+    h.send(AgentCmd::TerminalStarted {
+        terminal: t(1),
+        cwd: None,
+        profile_adapter: None,
+    });
+    h.send(AgentCmd::StatusApp {
+        terminal: t(1),
+        app: "claude-code".into(),
+    });
+    h.expect("Detected", |e| matches!(e, AgentEvent::Detected { .. }));
+    assert!(h.service.copy_hook_listener().is_none());
+    assert!(
+        h.service
+            .listen_hooks(jetty_platform::listen_at(&socket).unwrap())
+    );
+    let other = fx.dir.path().join("other.sock");
+    assert!(
+        !h.service
+            .listen_hooks(jetty_platform::listen_at(&other).unwrap()),
+        "a second hook socket is refused"
+    );
+    send_line(&socket, &hook_line_for("claude-code", 1, "s-later"));
+    assert_eq!(sessions_through(&h, "s-later"), ["s-later"]);
+}
+
 #[test]
 fn a_hook_line_without_an_id_is_still_delivered() {
     let fx = fixture();

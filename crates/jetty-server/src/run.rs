@@ -8,9 +8,9 @@ use crossbeam_channel::Receiver;
 use jetty_platform::{Listener, shutdown_listener};
 
 use crate::latency::KeyStamps;
-use crate::listener;
+use crate::listener::{self, ListenPlan};
 use crate::router::{self, Router, RouterEnd};
-use crate::{ServerConfig, ServerError};
+use crate::{ServerConfig, ServerError, Upgrade};
 
 /// How a server that returned without an error ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,6 +23,12 @@ pub enum Served {
     /// before anything else of the server drops or runs: the terminals, the locks and the socket files are the new
     /// server's now (a dropped terminal would end its program).
     HandedOver,
+    /// It was an upgrade's new server ([`take_over`]) and did not take over: it gave up before the older server
+    /// released everything (the older server was told and serves on), or could not listen after. The keeper was
+    /// told (its `TakeOverResult`), and nothing was ended or saved. The caller exits at once with a failure, before
+    /// anything else of the server drops or runs: the terminals it built are the older server's, or the keeper's
+    /// for the next server it starts (a dropped terminal would end its program).
+    Aborted,
 }
 
 /// Serves clients on `listener` until the model says the server may exit (no
@@ -102,9 +108,45 @@ fn run_inner(
         what: "accept",
         source,
     })?;
+    spawn_router(move || state.run(listening))
+}
+
+/// Takes over from an older build's server (ADR-0037, "The handoff"), as `upgrade` says, then serves as
+/// [`run_with_shutdown`] does. Before the older server says `Released`, this server accepts no connection and reads
+/// no terminal: it receives the state part (each wait bounded by `Intervals::takeover_wait`), takes the terminals
+/// from the keeper, builds them paused with their screens, restores the layout keeping every id and says `Ready`.
+/// What comes with the terminals degrades step by step (see `router::takeover`'s fallback steps). Once `Released`
+/// came, it resumes every terminal, listens on the listeners it was handed (or binds its own, `Upgrade::bind_own`)
+/// and tells the keeper it took over. A stop asked on `shutdown` before then aborts.
+///
+/// # Errors
+/// As [`run`]. A takeover that does not happen is not an error: [`Served::Aborted`].
+pub fn take_over(
+    cfg: ServerConfig,
+    upgrade: Upgrade,
+    shutdown: Receiver<()>,
+) -> Result<Served, ServerError> {
+    let waits = cfg.exit_waits;
+    let now = router::Moment::read();
+    let plan = ListenPlan {
+        router: cfg.inbox.sender(),
+        epoch: now.at,
+        budget: cfg.queue_budget,
+        latency: Arc::new(KeyStamps::new(cfg.latency_trace)),
+        shutdown: shutdown_listener,
+        handshake: waits.handshake,
+    };
+    let state = Router::new(cfg, now, shutdown, Arc::clone(&plan.latency))?;
+    spawn_router(move || state.run_takeover(upgrade, plan))
+}
+
+/// Runs `router` on the router thread and waits for it to end.
+fn spawn_router(
+    router: impl FnOnce() -> RouterEnd + Send + 'static,
+) -> Result<Served, ServerError> {
     thread::Builder::new()
         .name("jetty-router".into())
-        .spawn(move || state.run(listening))
+        .spawn(router)
         .map_err(|source| ServerError::Thread {
             what: "router",
             source,
@@ -112,6 +154,7 @@ fn run_inner(
         .and_then(|h| match h.join() {
             Ok(RouterEnd::Clean) => Ok(Served::Stopped),
             Ok(RouterEnd::HandedOver) => Ok(Served::HandedOver),
+            Ok(RouterEnd::Aborted) => Ok(Served::Aborted),
             // Ended after a panic no terminal could be blamed for, or a
             // panic escaped the router's own containment.
             Ok(RouterEnd::Panicked) | Err(_) => Err(ServerError::RouterPanicked),

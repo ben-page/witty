@@ -9,7 +9,7 @@ use std::thread;
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
-use jetty_core::{LayoutStore, NewerOnce, SavedLayout, SessionRecord, SessionStore};
+use jetty_core::{LayoutStore, NewerOnce, SavedLayout, SessionRecord, SessionStore, StoreError};
 
 use crate::join::{Joined, join_within};
 
@@ -22,6 +22,8 @@ enum Save {
     Layout(SavedLayout),
     /// Answered once every save queued before it is written.
     Flush(Sender<()>),
+    /// Answered with the layouts on disk, once every save queued before it is written.
+    Load(Sender<Result<SavedLayout, StoreError>>),
 }
 
 /// Writes Recently closed lists to a [`SessionStore`] and saved workspace
@@ -63,11 +65,13 @@ impl PersistWriter {
                 while let Ok(first) = rx.recv() {
                     // Only the newest save of each kind matters.
                     let (mut recent, mut layout, mut flushes) = (None, None, Vec::new());
+                    let mut loads = Vec::new();
                     for save in std::iter::once(first).chain(rx.try_iter()) {
                         match save {
                             Save::Recent(items) => recent = Some(items),
                             Save::Layout(l) => layout = Some(l),
                             Save::Flush(done) => flushes.push(done),
+                            Save::Load(answer) => loads.push(answer),
                         }
                     }
                     if let Some(items) = recent {
@@ -78,6 +82,9 @@ impl PersistWriter {
                     }
                     for done in flushes {
                         let _ = done.send(());
+                    }
+                    for answer in loads {
+                        let _ = answer.send(layouts.load());
                     }
                 }
             })?;
@@ -108,6 +115,12 @@ impl PersistWriter {
         flushed
     }
 
+    /// Reads the layouts from disk on the writer thread, after every save queued before: what an upgrade's new
+    /// server restores when the older server sent none (ADR-0037, fallback step 3). Callable from any thread.
+    pub(crate) fn loader(&self) -> LayoutLoader {
+        LayoutLoader(self.tx.clone())
+    }
+
     fn queue(&self, save: Save) {
         if let Some(tx) = &self.tx {
             // The queue is only closed once the thread has ended: after
@@ -133,6 +146,24 @@ impl PersistWriter {
                 wait = ?self.wait,
                 "the last save did not finish in time; Recently closed or the layouts may be stale"
             ),
+        }
+    }
+}
+
+/// Reads the layouts on the persist thread ([`PersistWriter::loader`]).
+pub(crate) struct LayoutLoader(Option<Sender<Save>>);
+
+impl LayoutLoader {
+    /// The layouts on disk, waiting at most `wait` for the writer thread. `Err` says why there are none.
+    pub(crate) fn load(&self, wait: Duration) -> Result<SavedLayout, String> {
+        let (answer, loaded) = bounded(1);
+        let sent = self.0.as_ref().map(|tx| tx.send(Save::Load(answer)));
+        if !matches!(sent, Some(Ok(()))) {
+            return Err("the persist thread is gone".to_owned());
+        }
+        match loaded.recv_timeout(wait) {
+            Ok(layout) => layout.map_err(|e| e.to_string()),
+            Err(_) => Err(format!("the layouts were not read within {wait:?}")),
         }
     }
 }

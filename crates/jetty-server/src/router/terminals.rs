@@ -97,6 +97,10 @@ pub(super) struct Terminals {
     /// The terminals a crashed server left with the keeper, taken at start
     /// and waiting to be taken over ([`adopt`](Self::adopt)).
     orphans: HashMap<TerminalId, Orphan>,
+    /// The terminals an upgrade's new server built from what the older
+    /// server and the keeper handed over, paused with their screens, waiting
+    /// for the layout to place them ([`adopt`](Self::adopt)).
+    built: HashMap<TerminalId, Box<dyn TerminalIo>>,
 }
 
 impl Terminals {
@@ -131,6 +135,7 @@ impl Terminals {
             reruns: HashMap::new(),
             stopped: HashSet::new(),
             orphans: HashMap::new(),
+            built: HashMap::new(),
         }
     }
 
@@ -232,13 +237,18 @@ impl Terminals {
         ids
     }
 
-    /// Takes over terminal `id`, an orphan from
-    /// [`take_orphans`](Self::take_orphans): it runs from now on as a
+    /// Takes over terminal `id`: one an upgrade built
+    /// ([`build_taken`](Self::build_taken)), now placed, or an orphan from
+    /// [`take_orphans`](Self::take_orphans), which runs from now on as a
     /// terminal started here does, its emulator blank at its PTY's size with
-    /// the current emulator settings. If it cannot be taken over, it is
-    /// closed in the keeper, so its program gets its hangup instead of
+    /// the current emulator settings. If an orphan cannot be taken over, it
+    /// is closed in the keeper, so its program gets its hangup instead of
     /// running unseen.
     pub(super) fn adopt(&mut self, id: TerminalId) -> Result<(), PtyError> {
+        if let Some(handle) = self.built.remove(&id) {
+            self.hold(id, handle, Keeping::TakenOver);
+            return Ok(());
+        }
         let Some(Orphan {
             pid,
             master,
@@ -274,6 +284,68 @@ impl Terminals {
                 Err(e)
             }
         }
+    }
+
+    /// An upgrade's new server builds the terminals the keeper handed over
+    /// (`terminals`), each paused with its screen from `screens` (blank
+    /// without one, its program then asked to redraw), with the current
+    /// emulator settings. They wait for the layout to place them
+    /// ([`adopt`](Self::adopt)). Their ids, in order; `Err` names the first
+    /// that could not be built. A handle built is never dropped before the
+    /// older server let go: dropping it hangs its program up.
+    pub(super) fn build_taken(
+        &mut self,
+        terminals: Vec<Orphan>,
+        mut screens: std::collections::BTreeMap<TerminalId, Vec<u8>>,
+    ) -> Result<Vec<TerminalId>, String> {
+        let emulator = self.shells.emulator();
+        for Orphan {
+            id,
+            pid,
+            master,
+            pidfd,
+            exit,
+        } in terminals
+        {
+            let spec = AdoptSpec {
+                master,
+                pidfd,
+                pid,
+                scrollback: emulator.scrollback,
+                kitty_keyboard: emulator.kitty_keyboard,
+                exit,
+                paused: true,
+                screen: screens.remove(&id),
+            };
+            let handle = self
+                .spawner
+                .adopt(id, spec, Arc::clone(&self.sink))
+                .map_err(|e| format!("terminal {} could not be taken over ({e})", id.get()))?;
+            if let Some(twice) = self.built.insert(id, handle) {
+                // Invariant: the process ends without dropping it (see the docs above).
+                std::mem::forget(twice);
+                return Err(format!(
+                    "the keeper handed over terminal {} twice",
+                    id.get()
+                ));
+            }
+        }
+        let mut ids: Vec<TerminalId> = self.built.keys().copied().collect();
+        ids.sort_unstable();
+        Ok(ids)
+    }
+
+    /// The terminals built for an upgrade ([`build_taken`](Self::build_taken))
+    /// that no layout placed, in id order.
+    pub(super) fn unplaced(&self) -> Vec<TerminalId> {
+        let mut ids: Vec<TerminalId> = self.built.keys().copied().collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    /// The keeper.
+    pub(super) fn keeper(&self) -> Arc<dyn TerminalKeeper> {
+        Arc::clone(&self.keeper)
     }
 
     /// Closes in the keeper every orphan not taken over (one the model did

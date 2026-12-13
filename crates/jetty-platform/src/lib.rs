@@ -103,11 +103,14 @@ pub use unix::files::{
     file_change_time, file_identity, lock_file, lock_server, lock_state, mode_bits,
     open_read_no_follow, open_read_nonblocking, open_regular, utf8_entry_names,
 };
+#[cfg(all(unix, target_os = "linux"))]
+pub use unix::ipc::listener_from_fd;
 #[cfg(unix)]
 pub use unix::ipc::{
-    ConnectError, Listener, Stream, accept, connect, connect_at, connect_trusted_at, listen,
-    listen_at, listener_fd, listener_into_fd, own_euid, peer_is_us, peer_pid, set_read_timeout,
-    shutdown_listener, shutdown_stream, shutdown_stream_write, wake_accept,
+    ConnectError, Listener, Stream, accept, claim_listener, connect, connect_at,
+    connect_trusted_at, listen, listen_at, listener_fd, listener_into_fd, own_euid, peer_is_us,
+    peer_pid, set_read_timeout, shutdown_listener, shutdown_stream, shutdown_stream_write,
+    wake_accept,
 };
 #[cfg(unix)]
 pub use unix::paths::{

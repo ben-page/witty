@@ -50,10 +50,21 @@ impl HookListener {
         host: Sender<HostMsg>,
         line_timeout: Duration,
     ) -> Result<Self, AgentHostError> {
-        let listener = Arc::new(listen_at(path).map_err(|source| AgentHostError::Listen {
+        let listener = listen_at(path).map_err(|source| AgentHostError::Listen {
             path: path.to_path_buf(),
             source,
-        })?);
+        })?;
+        Self::on(listener, host, line_timeout)
+    }
+
+    /// Starts the accept thread on `listener`, a hook socket already listening (one an upgrade's old server handed
+    /// over, or one bound after it let go of its own); each valid line reaches `host`.
+    pub(crate) fn on(
+        listener: Listener,
+        host: Sender<HostMsg>,
+        line_timeout: Duration,
+    ) -> Result<Self, AgentHostError> {
+        let listener = Arc::new(listener);
         let stop = Arc::new(AtomicBool::new(false));
         let (l, s) = (Arc::clone(&listener), Arc::clone(&stop));
         let accept = thread::Builder::new()

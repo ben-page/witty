@@ -32,7 +32,7 @@ use jetty_pty::PtySpawner;
 use jetty_pty::testing::ScriptedSpawner;
 use jetty_server::{
     ExitWaits, HelperExit, HelperLauncher, LiveSettings, Served, ServerConfig, ServerError,
-    run_with_shutdown,
+    Upgrade, run_with_shutdown, take_over,
 };
 use jetty_term::ports::{PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
 use tempfile::TempDir;
@@ -113,7 +113,8 @@ fn real_config(state: &Path) -> ServerConfig {
 
 /// A server running `run` on its own thread.
 pub struct TestServer {
-    _runtime: TempDir,
+    /// The runtime dir, when the server owns it (not one taking over, whose test holds it).
+    _runtime: Option<TempDir>,
     state_tmp: Option<TempDir>,
     /// The state dir (Recently closed lives here).
     pub state: PathBuf,
@@ -317,11 +318,34 @@ impl TestServer {
             })
             .expect("spawn server thread");
         Self {
-            _runtime: runtime,
+            _runtime: Some(runtime),
             state_tmp: None,
             state: state.to_path_buf(),
             sock,
             shutdown: shutdown_tx,
+            done,
+            exited: false,
+        }
+    }
+
+    /// A server that takes over from an older one (`take_over`) with `cfg` and `upgrade`: it listens at `sock`, on
+    /// the listener the older server hands it or one it binds there itself, once the older server has released it.
+    /// The test holds the runtime dir. Dropped, it is asked to stop, as on `SIGTERM`.
+    pub fn taking_over(sock: &Path, state: &Path, cfg: ServerConfig, upgrade: Upgrade) -> Self {
+        let (shutdown_tx, shutdown) = bounded(1);
+        let (tx, done) = unbounded();
+        thread::Builder::new()
+            .name("test-new-server".into())
+            .spawn(move || {
+                let _ = tx.send(take_over(cfg, upgrade, shutdown));
+            })
+            .expect("spawn server thread");
+        Self {
+            _runtime: None,
+            state_tmp: None,
+            state: state.to_path_buf(),
+            sock: sock.to_path_buf(),
+            shutdown: Some(shutdown_tx),
             done,
             exited: false,
         }

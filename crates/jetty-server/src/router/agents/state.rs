@@ -114,6 +114,11 @@ impl Agents {
         self.service.release_hooks()
     }
 
+    /// Takes hook connections on `listener` from now on (see `AgentService::listen_hooks`).
+    pub(crate) fn listen_hooks(&self, listener: jetty_platform::Listener) -> bool {
+        self.service.listen_hooks(listener)
+    }
+
     /// `adapter`'s command that resumes `session`, if it has one.
     pub(crate) fn resume_command(
         &self,

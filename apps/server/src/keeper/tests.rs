@@ -385,3 +385,114 @@ fn a_keeper_that_refuses_is_not_connected() {
     let missing = path.with_file_name("none.sock");
     assert!(connect(&missing, || {}, |_, _| {}).is_err());
 }
+
+/// An upgrade's new server asks to take over: the keeper's `HandoffChannel` comes back with the old server's pid and
+/// this server's end of the channel; `Busy` and a refusal (`TakeOverDone`, no server to take over from) come back as
+/// such.
+#[test]
+fn take_over_returns_the_keepers_answer() {
+    let (link, mut fake, _lost, _dir) = linked();
+    let link = Arc::new(link);
+    let asking = {
+        let link = Arc::clone(&link);
+        thread::spawn(move || link.take_over(b"/opt/new/jetty".to_vec(), LIVENESS))
+    };
+    assert_eq!(
+        fake.recv_plain(),
+        ToKeeper::TakeOver {
+            client: b"/opt/new/jetty".to_vec()
+        }
+    );
+    let (ours, theirs) = jetty_platform::seq_pair().expect("pair");
+    let ours = OwnedFd::from(ours);
+    fake.send(&FromKeeper::HandoffChannel { old: 4321 }, &[ours.as_fd()]);
+    let TakeOverAnswer::Channel { old, channel } = asking.join().expect("take_over") else {
+        panic!("no channel");
+    };
+    assert_eq!(old, 4321);
+    let channel = SeqStream::from(channel);
+    send_with_fds(&theirs, b"hi", &[]).expect("send");
+    let mut buf = [0u8; 2];
+    assert_eq!(recv_with_fds(&channel, &mut buf, 1).expect("recv").0, 2);
+
+    for (answer, busy) in [
+        (FromKeeper::Busy, true),
+        (
+            FromKeeper::TakeOverDone {
+                ok: false,
+                text: "no running server can hand its terminals over".into(),
+            },
+            false,
+        ),
+    ] {
+        let asking = {
+            let link = Arc::clone(&link);
+            thread::spawn(move || link.take_over(Vec::new(), LIVENESS))
+        };
+        let _ask = fake.recv_plain();
+        fake.send(&answer, &[]);
+        match (asking.join().expect("take_over"), busy) {
+            (TakeOverAnswer::Busy, true) => {}
+            (TakeOverAnswer::Refused(text), false) => assert!(text.contains("no running server")),
+            (other, _) => panic!("{other:?} for {}", answer.name()),
+        }
+    }
+}
+
+/// A keeper that does not answer `TakeOver` in time, or of a version without upgrades, takes nothing over.
+#[test]
+fn take_over_without_an_answer_is_refused() {
+    let (link, mut fake, _lost, _dir) = linked();
+    match link.take_over(Vec::new(), Duration::ZERO) {
+        TakeOverAnswer::Refused(_) => {}
+        other => panic!("{other:?}"),
+    }
+    let _ask = fake.recv_plain();
+    let (old, _fake, _lost, _dir) = linked_at(1, |_, _| {});
+    match old.take_over(Vec::new(), LIVENESS) {
+        TakeOverAnswer::Refused(text) => assert!(text.contains("upgrade"), "{text}"),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// `take_terminals` asks for the old server's terminals by its pid and returns each, its exit code following as an
+/// orphan's does; the end of the upgrade is reported as `TakeOverResult`.
+#[test]
+fn take_terminals_returns_the_old_servers_terminals_and_the_result_follows() {
+    let (link, mut fake, _lost, _dir) = linked();
+    let link = Arc::new(link);
+    let taking = {
+        let link = Arc::clone(&link);
+        thread::spawn(move || link.take_terminals(4321))
+    };
+    assert_eq!(fake.recv_plain(), ToKeeper::TakeTerminals { from: 4321 });
+    let (master, pidfd, _) = pipe();
+    fake.send(
+        &FromKeeper::Orphan {
+            terminal: wire(5),
+            pid: 77,
+        },
+        &[master.as_fd(), pidfd.as_fd()],
+    );
+    fake.send(&FromKeeper::OrphansDone, &[]);
+    let terminals = taking.join().expect("take_terminals");
+    assert_eq!(terminals.len(), 1);
+    assert_eq!((terminals[0].id, terminals[0].pid), (t(5), 77));
+    fake.send(
+        &FromKeeper::Exited {
+            terminal: wire(5),
+            code: Some(0),
+        },
+        &[],
+    );
+    assert_eq!(terminals[0].exit.recv_timeout(LIVENESS), Ok(Some(0)));
+
+    link.takeover_result(true, "took over");
+    assert_eq!(
+        fake.recv_plain(),
+        ToKeeper::TakeOverResult {
+            ok: true,
+            text: "took over".into()
+        }
+    );
+}

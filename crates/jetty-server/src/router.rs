@@ -57,6 +57,7 @@ pub use agents::{AgentEvents, NoAgents};
 use held_presses::HeldPresses;
 pub use inbox::RouterInbox;
 pub(crate) use moment::Moment;
+use panics::contained;
 pub(crate) use panics::panic_text;
 pub(crate) use status::StatusBoard;
 use status::StatusTracker;
@@ -65,7 +66,7 @@ use crate::client::ClientLink;
 use crate::helper::{Helper, HelperEnd};
 use crate::latency::KeyStamps;
 use crate::layout_saver::{LayoutSaver, SAVE_DELAY};
-use crate::listener::Listening;
+use crate::listener::{ListenPlan, Listening};
 use crate::persist::PersistWriter;
 use crate::view::{StatusParts, ViewInputs, tab_title, terminal_cwd, workspace_view};
 use crate::{Intervals, LiveSettings, ServerConfig, ServerError};
@@ -131,6 +132,10 @@ pub(crate) enum RouterEnd {
     /// The server handed itself to a newer build's (see `takeover`): nothing
     /// of the router was dropped, and the process exits at once.
     HandedOver,
+    /// The server was an upgrade's new server and did not take over (see
+    /// `takeover`): nothing of the router was dropped, and the process exits
+    /// at once.
+    Aborted,
 }
 
 /// What a loop turn of the router came to.
@@ -139,6 +144,8 @@ enum Turn {
     Exit,
     /// The upgrade released everything to the newer build's server.
     HandedOver,
+    /// As an upgrade's new server, it gave up.
+    Aborted,
 }
 
 /// Why the router's wait ended.
@@ -321,8 +328,28 @@ impl Router {
         // Before the restore, which places them, and before any window is served.
         self.take_orphans();
         self.restore_layouts();
+        self.serve()
+    }
+
+    /// Takes over from an older build's server as `upgrade` says, starting to
+    /// listen with `plan` once it has (see `takeover`), then serves as
+    /// [`run`](Self::run) does. Returns [`RouterEnd::Aborted`] at once,
+    /// dropping nothing, when it does not take over.
+    pub(crate) fn run_takeover(mut self, upgrade: crate::Upgrade, plan: ListenPlan) -> RouterEnd {
+        let _span = tracing::info_span!("router").entered();
+        // The layouts come from the older server, or from disk once it refused to send them.
+        self.to_restore = None;
+        self.begin_incoming(upgrade, plan);
+        self.serve()
+    }
+
+    /// The loop of [`run`](Self::run) and [`run_takeover`](Self::run_takeover).
+    fn serve(mut self) -> RouterEnd {
         let mut next_poll = self.status.next_poll_after(self.now.at);
         let mut end = loop {
+            if self.takeover.aborted() {
+                break RouterEnd::Aborted;
+            }
             let wake = self.next(next_poll);
             // The turn's one clock reading, taken as the wait ends.
             let now = Moment::read();
@@ -340,10 +367,18 @@ impl Router {
                 Ok(Turn::Continue) => {}
                 Ok(Turn::Exit) => break RouterEnd::Clean,
                 Ok(Turn::HandedOver) => break RouterEnd::HandedOver,
+                Ok(Turn::Aborted) => break RouterEnd::Aborted,
                 // Past `Ready` everything is the new server's: nothing here may end it, panic or not.
                 Err(_) if self.takeover.handed_over() => {
                     tracing::error!("a panic while handing over; exiting as handed over");
                     break RouterEnd::HandedOver;
+                }
+                // Before it took over, the terminals built are the older server's: none may end.
+                Err(_) if self.takeover.is_incoming() => {
+                    contained("giving up the takeover after a panic", || {
+                        self.abort_incoming("this server panicked");
+                    });
+                    break RouterEnd::Aborted;
                 }
                 Err(p) => {
                     if !self.after_panic(blame, &*p) {
@@ -352,11 +387,12 @@ impl Router {
                 }
             }
         };
-        if end == RouterEnd::HandedOver {
-            // The newer build's server owns the terminals, the listeners and the locks now: nothing here may end,
-            // close or save anything on the way out. Dropping a terminal's handle would hang its program up, a
-            // listener's drop would remove the socket file, and the writer would save. So nothing of the router is
-            // dropped: the process exits next (`Served::HandedOver`), which closes this process's copies only.
+        if matches!(end, RouterEnd::HandedOver | RouterEnd::Aborted) {
+            // The terminals, the listeners and the locks are another server's now (the newer build's, or the older
+            // build's again after an aborted takeover): nothing here may end, close or save anything on the way out.
+            // Dropping a terminal's handle would hang its program up, a listener's drop would remove the socket
+            // file, and the writer would save. So nothing of the router is dropped: the process exits next
+            // (`Served::HandedOver` or `Served::Aborted`), which closes this process's copies only.
             std::mem::forget(self);
             return end;
         }
@@ -406,6 +442,11 @@ impl Router {
                 self.shutdown = never();
             }
             Wake::Shutdown => {
+                // Taking over from an older server, this server only gives up: the terminals are the older one's.
+                if self.takeover.is_incoming() {
+                    self.abort_incoming("this server was asked to stop");
+                    return Turn::Aborted;
+                }
                 // An upgrade under way ends first: its new server exits, and the terminals are this server's again.
                 self.abort_takeover("this server was asked to stop");
                 tracing::info!("shutdown requested; ending everything, keeping the layouts");
@@ -421,6 +462,10 @@ impl Router {
         // message, before the timers (see `connections`).
         self.drop_overflowed();
         self.expire_takeover();
+        self.expire_incoming();
+        if self.takeover.aborted() {
+            return Turn::Aborted;
+        }
         self.expire_drop();
         // A tab waiting for its placement waits out an upgrade too (see `takeover`).
         if !self.takeover.is_active() {

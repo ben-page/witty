@@ -12,7 +12,8 @@
 //! - one **router** thread that owns the [`jetty_core::Model`] and the
 //!   terminal handles.
 //! - during an upgrade (ADR-0037), one **takeover** thread that speaks the
-//!   takeover protocol to the newer build's server; the router bounds it.
+//!   takeover protocol to the other build's server (the newer one, or, in a
+//!   server started by [`take_over`], the older one); the router bounds it.
 //!
 //! This crate holds no OS-specific code (that is `jetty-platform`) and does no
 //! construction of concrete adapters: [`ServerConfig`] receives them from the
@@ -49,6 +50,7 @@ mod session;
 mod shell;
 #[cfg(feature = "testing")]
 mod testing;
+mod upgrade;
 mod view;
 
 pub use client::QueueBudget;
@@ -61,5 +63,6 @@ pub use keeper::{KEEPER_LOST_NOTICE, KeeperEvents, NoKeeper, Orphan, TerminalKee
 pub use listener::HANDSHAKE_TIMEOUT;
 pub use persist::STORE_WAIT;
 pub use router::{AgentEvents, NoAgents, RouterInbox};
-pub use run::{Served, run, run_with_shutdown};
+pub use run::{Served, run, run_with_shutdown, take_over};
 pub use shell::shell_choice;
+pub use upgrade::{BindOwn, Listeners, TakeoverStage, Upgrade};

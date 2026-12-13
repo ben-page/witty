@@ -246,14 +246,16 @@ fn the_keeper_argument_follows_foreground() {
         parse_foreground(&a(&["--foreground", "--keeper"])),
         Some(Foreground {
             log: ForegroundLog::Stderr,
-            keeper: true
+            keeper: true,
+            take_over: false,
         })
     );
     assert_eq!(
         parse_foreground(&a(&["--foreground", "--keeper", "--log", "/s/server.log"])),
         Some(Foreground {
             log: ForegroundLog::File(Path::new("/s/server.log")),
-            keeper: true
+            keeper: true,
+            take_over: false,
         })
     );
     assert_eq!(
@@ -333,4 +335,43 @@ fn a_log_that_is_a_directory_is_not_rotated() {
     std::fs::create_dir(&log).unwrap();
     assert!(rotate_log(&log).is_ok());
     assert!(log.is_dir());
+}
+
+#[test]
+fn the_take_over_argument_follows_the_keeper_argument() {
+    let a = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+    assert_eq!(
+        parse_foreground(&a(&[
+            "--foreground",
+            "--keeper",
+            "--take-over",
+            "--log",
+            "/s/server.log"
+        ])),
+        Some(Foreground {
+            log: ForegroundLog::File(Path::new("/s/server.log")),
+            keeper: true,
+            take_over: true,
+        })
+    );
+    assert_eq!(
+        parse_foreground(&a(&["--foreground", "--keeper", "--take-over"])).map(|f| f.take_over),
+        Some(true)
+    );
+    // Only a server the keeper started takes over, and only there.
+    assert_eq!(parse_foreground(&a(&["--foreground", "--take-over"])), None);
+    assert_eq!(
+        parse_foreground(&a(&[
+            "--foreground",
+            "--keeper",
+            "--log",
+            "x",
+            "--take-over"
+        ])),
+        None
+    );
+    assert!(
+        !crate::USAGE.contains(TAKE_OVER_ARG),
+        "the argument is hidden"
+    );
 }

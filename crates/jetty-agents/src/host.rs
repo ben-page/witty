@@ -28,7 +28,7 @@ use jetty_core::{
     Detection, ForegroundProcess, LaunchPlan, LaunchRequest, MonitorContext,
 };
 use jetty_core::{ConsentState, ConsentStore};
-use jetty_platform::PlatformError;
+use jetty_platform::{Listener, PlatformError};
 
 use self::budget::Budget;
 use self::consent::Consent;
@@ -245,6 +245,8 @@ pub(crate) enum HostMsg {
 pub struct AgentHost {
     tx: Sender<HostMsg>,
     adapters: Vec<Registered>,
+    /// How long a hook peer has to send its line, for a hook socket given later (`listen_hooks`).
+    hook_line_timeout: Duration,
     /// `None` without a hook socket, and once an upgrade released it.
     hooks: Mutex<Option<HookListener>>,
 }
@@ -287,8 +289,9 @@ impl AgentHost {
         cfg: AgentHostConfig,
     ) -> Result<Arc<Self>, AgentHostError> {
         let (tx, rx) = unbounded();
+        let hook_line_timeout = cfg.hook_line_timeout.max(MIN_INTERVAL);
         let hooks = hook_socket
-            .map(|p| HookListener::start(&p, tx.clone(), cfg.hook_line_timeout.max(MIN_INTERVAL)))
+            .map(|p| HookListener::start(&p, tx.clone(), hook_line_timeout))
             .transpose()?;
         let adapters: Vec<Registered> = adapters.into_iter().filter_map(Registered::read).collect();
         let host = HostThread::new(adapters.clone(), consent, Arc::clone(&sink), processes, cfg);
@@ -302,6 +305,7 @@ impl AgentHost {
         Ok(Arc::new(Self {
             tx,
             adapters,
+            hook_line_timeout,
             hooks: Mutex::new(hooks),
         }))
     }
@@ -361,6 +365,24 @@ impl AgentService for AgentHost {
             .unwrap_or_else(PoisonError::into_inner)
             .take();
         hooks?.release()
+    }
+
+    fn listen_hooks(&self, listener: Listener) -> bool {
+        let mut hooks = self.hooks.lock().unwrap_or_else(PoisonError::into_inner);
+        if hooks.is_some() {
+            tracing::warn!("a second hook socket was given; dropped");
+            return false;
+        }
+        match HookListener::on(listener, self.tx.clone(), self.hook_line_timeout) {
+            Ok(l) => {
+                *hooks = Some(l);
+                true
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "no hook socket: agents' hooks stay silent");
+                false
+            }
+        }
     }
 }
 

@@ -21,6 +21,16 @@
 //! (ADR-0037), it does; once handed over it exits 0 at once, before any lock,
 //! listener or terminal of its own drops.
 //!
+//! `jetty-server --take-over` is how a newer build's window upgrades: it has
+//! the keeper start this executable as `--foreground --keeper --take-over`,
+//! which takes over from the running server (its terminals, screens,
+//! workspaces, listeners and locks; see `upgrade`), and waits for the
+//! upgrade to end. It prints one line on stdout and exits 0 when the new
+//! server took over, 75 when another upgrade is in progress (ask again after
+//! it), and 1 when it did not happen: the running server serves on, or, when
+//! none ran, the new server started as a plain one. A server that did not
+//! take over exits 1 at once, dropping nothing.
+//!
 //! The server the keeper starts gets a hidden `--keeper` after `--foreground`
 //! (a plain start does not): it connects to the keeper as a server, registers
 //! each terminal it starts there, and closes the keeper's copy whenever a
@@ -67,25 +77,29 @@ mod settings;
 mod signals;
 mod state_lock;
 mod tray_helper;
+#[cfg(target_os = "linux")]
+mod upgrade;
 
 use std::os::fd::{AsFd, BorrowedFd};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::Context;
+use crossbeam_channel::Receiver;
 use jetty_persist::{JsonLayoutCodec, JsonLayoutStore, JsonSessionStore};
 use jetty_platform::{
-    PlatformError, ServerLock, StateLock, config_path, connect_at, listen_at, lock_server,
-    runtime_dir, socket_path_in, state_dir,
+    Listener, PlatformError, ServerLock, StateLock, config_path, connect_at, listen_at,
+    lock_server, runtime_dir, socket_path_in, state_dir,
 };
 use jetty_pty::PtySpawner;
 use jetty_server::{Served, ServerConfig, ServerError, ServerLocks, run_with_shutdown};
-use jetty_server_app::{Composition, OnFailure, Services, compose};
+use jetty_server_app::{Composition, HookSocket, OnFailure, Services, compose};
 
 use crate::daemon::{daemonize, serve_exit};
 use crate::hook::{agent_adapters, claude_config, hook_client};
-use crate::log::{Foreground, init_tracing, latency_trace, parse_foreground};
+use crate::log::{Foreground, TAKE_OVER_ARG, init_tracing, latency_trace, parse_foreground};
 use crate::settings::{forward_reloads, live_settings, warn_settings_errors};
 use crate::signals::spawn_signal_thread;
 use crate::state_lock::{LOCK_WAIT, pause_until, take_lock, take_state_lock};
@@ -97,6 +111,8 @@ fn main() -> anyhow::Result<ExitCode> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.as_slice() {
         [] => daemonize(),
+        #[cfg(target_os = "linux")]
+        [flag] if flag == TAKE_OVER_ARG => daemon::take_over(),
         _ if let Some(run) = parse_foreground(&args) => serve_exit(serve(&run)),
         [cmd, adapter @ ..] if cmd == "hook" && adapter.len() <= 1 => {
             // The client prints nothing, not even an adapter's panic.
@@ -116,6 +132,23 @@ fn main() -> anyhow::Result<ExitCode> {
     }
 }
 
+/// What every start of the server shares, read before it takes its locks or listens.
+struct Base {
+    /// `config.toml`'s path, watched while the server runs.
+    config: PathBuf,
+    /// The state folder.
+    state: PathBuf,
+    /// The runtime folder: the sockets and the server lock.
+    dir: PathBuf,
+    /// The server socket's path.
+    socket: PathBuf,
+    /// The settings read at start.
+    settings: jetty_config::Settings,
+    latency_trace: bool,
+    /// A message here (`SIGTERM`) ends everything.
+    shutdown: Receiver<()>,
+}
+
 fn serve(run: &Foreground<'_>) -> anyhow::Result<()> {
     // Before the log or anything else opens: with no home folder the server exits here.
     let config = config_path()?;
@@ -133,66 +166,162 @@ fn serve(run: &Foreground<'_>) -> anyhow::Result<()> {
     }
     let loaded = jetty_config::load(&config, &jetty_config::Settings::default());
     warn_settings_errors(&loaded.errors);
-    let settings = loaded.settings;
-    let at_start = live_settings(&settings);
     let dir = runtime_dir().context("runtime directory")?;
-    // The lock comes first: bind and listen are separate steps, so a second
-    // server starting at the same moment could otherwise take the socket.
-    let socket = socket_path_in(&dir);
-    let lock_deadline = Instant::now() + LOCK_WAIT;
-    let lock = take_lock(
-        || lock_server(&dir),
-        || connect_at(&socket).is_ok(),
-        |d| pause_until(lock_deadline, d),
-    )
-    .context("take the server lock")?;
-    let Some(server_lock) = lock else {
-        return Ok(());
+    let base = Base {
+        config,
+        state,
+        socket: socket_path_in(&dir),
+        dir,
+        settings: loaded.settings,
+        latency_trace,
+        shutdown,
     };
-    // Before the listener, so no client reaches a server that will not run. Taken after the server
-    // lock, so dropped before it: a server waiting for a finishing one's server lock finds the
-    // state folder free.
-    let state_lock = take_state_lock(&state)?;
-    let listener = match listen_at(&socket) {
-        Ok(l) => l,
-        Err(PlatformError::AlreadyRunning { .. }) => {
-            tracing::info!("a server is already listening; exiting");
-            return Ok(());
-        }
-        Err(e) => return Err(e).context("listen"),
+    // An upgrade's new server (ADR-0037): it takes over from the running server, or starts as below when there is
+    // none to take over from.
+    #[cfg(target_os = "linux")]
+    if run.take_over {
+        return upgrade::serve(base);
+    }
+    let Some(held) = take_locks(&base)? else {
+        return Ok(());
     };
     // After the lock and the main socket: a second server has exited by now,
     // so it never takes the hook socket. The router holds the agent host; it
     // stops when the last handle goes, after the router.
+    let services =
+        compose(&composition(&base, HookSocket::Bind)).context("compose the server's services")?;
+    // A server the keeper started registers its terminals with it (ADR-0037). After the lock: a second server
+    // that steps aside never connects.
+    #[cfg(target_os = "linux")]
+    let keeper = keeper::link(run.keeper, &base.dir, services.inbox.keeper_events());
+    serve_held(
+        base,
+        held,
+        services,
+        #[cfg(target_os = "linux")]
+        keeper.as_ref(),
+    )
+}
+
+/// The locks and the server socket of a server that starts on its own (not taking over).
+struct Held {
+    server_lock: ServerLock,
+    state_lock: Option<StateLock>,
+    listener: Listener,
+}
+
+/// Takes the server lock, the state folder's lock and the server socket, in that order; `None` when another
+/// server runs (logged), so this one exits.
+///
+/// # Errors
+/// A lock or the socket failed other than for another server.
+fn take_locks(base: &Base) -> anyhow::Result<Option<Held>> {
+    // The lock comes first: bind and listen are separate steps, so a second
+    // server starting at the same moment could otherwise take the socket.
+    let lock_deadline = Instant::now() + LOCK_WAIT;
+    let lock = take_lock(
+        || lock_server(&base.dir),
+        || connect_at(&base.socket).is_ok(),
+        |d| pause_until(lock_deadline, d),
+    )
+    .context("take the server lock")?;
+    let Some(server_lock) = lock else {
+        return Ok(None);
+    };
+    // Before the listener, so no client reaches a server that will not run. Taken after the server
+    // lock, so dropped before it: a server waiting for a finishing one's server lock finds the
+    // state folder free.
+    let state_lock = take_state_lock(&base.state)?;
+    let listener = match listen_at(&base.socket) {
+        Ok(l) => l,
+        Err(PlatformError::AlreadyRunning { .. }) => {
+            tracing::info!("a server is already listening; exiting");
+            return Ok(None);
+        }
+        Err(e) => return Err(e).context("listen"),
+    };
+    Ok(Some(Held {
+        server_lock,
+        state_lock,
+        listener,
+    }))
+}
+
+/// Serves on `held` with `services` until the server ends (see [`run_server`]).
+fn serve_held(
+    base: Base,
+    held: Held,
+    services: Services,
+    #[cfg(target_os = "linux")] keeper: Option<&Arc<keeper::KeeperLink>>,
+) -> anyhow::Result<()> {
+    let Held {
+        server_lock,
+        state_lock,
+        listener,
+    } = held;
+    let locks = handover_locks(&server_lock, state_lock.as_ref());
+    // The locks are held until the server returns: the state lock drops before the server lock.
+    let served = run_server(
+        base,
+        services,
+        locks,
+        #[cfg(target_os = "linux")]
+        keeper,
+        |cfg, shutdown| run_with_shutdown(listener, cfg, shutdown),
+    );
+    drop((state_lock, server_lock));
+    served
+}
+
+/// The services' composition for `base`, the hook socket bound as `hook_socket` says.
+fn composition(base: &Base, hook_socket: HookSocket) -> Composition {
+    Composition {
+        runtime: base.dir.clone(),
+        state: base.state.clone(),
+        claude: claude_config(),
+        on_failure: OnFailure::RunWithout,
+        hook_socket,
+    }
+}
+
+/// Configures the server on `services` and `locks` (copies to hand over in an upgrade), runs it with `serve` until
+/// it ends, and ends as it did: a server handed over exits 0 at once, and one that did not take over (an upgrade's
+/// new server) exits 1 at once, once the keeper has handled its report; neither drops anything more.
+fn run_server(
+    base: Base,
+    services: Services,
+    locks: Option<ServerLocks>,
+    #[cfg(target_os = "linux")] keeper: Option<&Arc<keeper::KeeperLink>>,
+    serve: impl FnOnce(ServerConfig, Receiver<()>) -> Result<Served, ServerError>,
+) -> anyhow::Result<()> {
     let Services {
         context,
         agents,
         inbox,
         hook_socket,
         integration_dir,
-    } = compose(&Composition {
-        runtime: dir.clone(),
-        state: state.clone(),
-        claude: claude_config(),
-        on_failure: OnFailure::RunWithout,
-    })
-    .context("compose the server's services")?;
-    // A server the keeper started registers its terminals with it (ADR-0037). After the lock: a second server
-    // that steps aside never connects.
-    #[cfg(target_os = "linux")]
-    let keeper = keeper::link(run.keeper, &dir, inbox.keeper_events());
-    // After the lock and the listener: a second server has exited before it watches. Kept until the
-    // server returns; without it the server runs on the settings it started with.
+    } = services;
+    let at_start = live_settings(&base.settings);
+    // A second server has exited before it watches. Kept until the server returns; without it the server runs on
+    // the settings it started with.
     let (live_tx, live) = crossbeam_channel::unbounded();
-    let _watcher = jetty_config::watch(&config, settings.clone(), forward_reloads(live_tx))
-        .inspect_err(|e| tracing::warn!(error = %e, "settings will not follow the file"))
-        .ok();
+    let _watcher = jetty_config::watch(
+        &base.config,
+        base.settings.clone(),
+        forward_reloads(live_tx),
+    )
+    .inspect_err(|e| tracing::warn!(error = %e, "settings will not follow the file"))
+    .ok();
     tracing::info!(shell = ?at_start.shell, pid = std::process::id(), "server starting");
     let spawner: Arc<dyn jetty_term::ports::TerminalSpawner> = Arc::new(PtySpawner);
     #[cfg(feature = "test-hooks")]
     let spawner = jetty_server_app::test_hooks::spawner(spawner);
-    let mut cfg = ServerConfig::new(Box::new(JsonSessionStore::new(&state)), spawner, at_start);
-    cfg.layouts = Box::new(JsonLayoutStore::new(&state));
+    let mut cfg = ServerConfig::new(
+        Box::new(JsonSessionStore::new(&base.state)),
+        spawner,
+        at_start,
+    );
+    cfg.layouts = Box::new(JsonLayoutStore::new(&base.state));
     cfg.layout_codec = Some(Arc::new(JsonLayoutCodec));
     cfg.integration_dir = integration_dir;
     cfg.host_name = jetty_platform::host_name();
@@ -202,24 +331,38 @@ fn serve(run: &Foreground<'_>) -> anyhow::Result<()> {
     cfg.hook_socket = hook_socket;
     cfg.helper = tray_launcher(std::env::var("JETTY_TRAY").ok().as_deref());
     #[cfg(target_os = "linux")]
-    if let Some(link) = &keeper {
+    if let Some(link) = keeper {
         cfg.keeper = Arc::clone(link) as Arc<dyn jetty_server::TerminalKeeper>;
     }
-    cfg.latency_trace = latency_trace;
+    cfg.latency_trace = base.latency_trace;
     cfg.live = live;
-    cfg.locks = handover_locks(&server_lock, state_lock.as_ref());
-    let served = run_with_shutdown(listener, cfg, shutdown);
-    if matches!(served, Ok(Served::HandedOver)) {
-        // The newer build's server holds the terminals, the listeners and the locks now (ADR-0037): nothing else
-        // runs or drops here (no keeper finish, no lock or listener drop). The exit closes this process's copies.
-        tracing::info!("handed over to a newer build's server; exiting");
-        std::process::exit(0);
+    cfg.locks = locks;
+    let served = serve(cfg, base.shutdown);
+    match served {
+        Ok(Served::HandedOver) => {
+            // The newer build's server holds the terminals, the listeners and the locks now (ADR-0037): nothing
+            // else runs or drops here (no keeper finish, no lock or listener drop). The exit closes this process's
+            // copies.
+            tracing::info!("handed over to a newer build's server; exiting");
+            std::process::exit(0);
+        }
+        Ok(Served::Aborted) => {
+            // The terminals built are the older server's again, or the keeper's: nothing here may drop them. The
+            // keeper handles the report first (`TakeOverResult`), so it knows this server holds nothing.
+            #[cfg(target_os = "linux")]
+            if let Some(link) = keeper {
+                link.finish(keeper::FINISH_WAIT);
+            }
+            tracing::info!("did not take over; exiting");
+            std::process::exit(1);
+        }
+        Ok(Served::Stopped) | Err(_) => {}
     }
     // Every terminal is closed in the keeper by now: once it has handled that, it holds nothing for this server,
     // so it does not restart it when it exits. Not after a panic that left the terminals to the keeper: the
     // process exits at once, non-zero (the error below), and the keeper restarts the server, which takes them over.
     #[cfg(target_os = "linux")]
-    if let Some(link) = &keeper
+    if let Some(link) = keeper
         && !matches!(served, Err(ServerError::TerminalsLeftToKeeper))
     {
         link.finish(keeper::FINISH_WAIT);

@@ -151,6 +151,36 @@ pub fn listener_into_fd(listener: Listener) -> OwnedFd {
     l.into()
 }
 
+/// The listening socket `fd` another process handed over (an upgrade's old server, ADR-0037) as a [`Listener`]. Its
+/// socket file is not this process's: dropping the listener closes this copy and leaves the file.
+///
+/// # Errors
+/// `InvalidInput` when `fd` is not a listening socket; the check failed.
+#[cfg(target_os = "linux")]
+pub fn listener_from_fd(fd: OwnedFd) -> io::Result<Listener> {
+    if !rustix::net::sockopt::socket_acceptconn(&fd)? {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "not a listening socket",
+        ));
+    }
+    let l = interprocess::os::unix::uds_local_socket::Listener::from(fd);
+    Ok(Listener::UdSocket(l))
+}
+
+/// Makes this process the one a connection to `listener` sees as its peer (`SO_PEERCRED`, [`peer_pid`]): a
+/// listening socket's credentials are those of the process that last called `listen` on it, and a socket another
+/// process handed over (an upgrade's old server, ADR-0037) still names that process, so a client would pin a server
+/// that has exited. Calling `listen` again, as this does, takes them over; the queue of connections is kept.
+///
+/// # Errors
+/// The `listen` call failed.
+pub fn claim_listener(listener: &Listener) -> io::Result<()> {
+    let Listener::UdSocket(l) = listener;
+    // The standard library's and `interprocess`'s backlog: the system's most.
+    rustix::net::listen(l.as_fd(), -1).map_err(io::Error::from)
+}
+
 /// Wakes a thread blocked in [`accept`] on `listener` while the socket goes on listening (unlike
 /// [`shutdown_listener`], after which no process can accept on it): connects to the listener's own address and hangs
 /// up at once. The woken thread accepts that connection, or one queued before it; a connection still queued goes to
@@ -297,6 +327,43 @@ mod tests {
         let copy = std::os::unix::net::UnixListener::from(copy);
         copy.set_nonblocking(true).unwrap();
         assert!(copy.accept().is_ok(), "the socket stopped listening");
+    }
+
+    /// A listening socket handed over as a descriptor accepts in the process that takes it, and dropping it leaves
+    /// the socket file; anything else is refused.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_handed_over_listener_accepts_and_leaves_its_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s.sock");
+        let original = listen_at(&path).unwrap();
+        let taken = listener_from_fd(listener_fd(&original).try_clone_to_owned().unwrap()).unwrap();
+        drop(listener_into_fd(original));
+        let _client = connect_at(&path).unwrap();
+        assert!(accept(&taken).is_ok());
+        drop(taken);
+        assert!(path.exists(), "the socket file was removed");
+        let file: OwnedFd = std::fs::File::open(dir.path()).unwrap().into();
+        assert!(listener_from_fd(file).is_err(), "a folder is no listener");
+        let (stream, _other) = std::os::unix::net::UnixStream::pair().unwrap();
+        assert_eq!(
+            listener_from_fd(stream.into()).err().map(|e| e.kind()),
+            Some(io::ErrorKind::InvalidInput),
+            "a connected socket is no listener"
+        );
+    }
+
+    /// A claimed listener keeps listening, and a connection queued before the claim is still accepted.
+    #[test]
+    fn a_claimed_listener_keeps_its_queue_and_listens_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s.sock");
+        let listener = listen_at(&path).unwrap();
+        let _queued = connect_at(&path).unwrap();
+        claim_listener(&listener).unwrap();
+        let _later = connect_at(&path).unwrap();
+        assert!(accept(&listener).is_ok());
+        assert!(accept(&listener).is_ok());
     }
 
     #[test]

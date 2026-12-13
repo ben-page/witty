@@ -7,6 +7,7 @@ use jetty_core::{
     ActivityEvent, AdapterId, AgentSessionId, ConsentChoiceCore, GlobalIntegration, LaunchPlan,
     LaunchRequest,
 };
+use jetty_platform::Listener;
 
 /// A fact or request the server sends the agent host.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -141,5 +142,13 @@ pub trait AgentService: Send + Sync {
     /// not be woken (logged; the socket is then kept open until the process exits). The default has none.
     fn release_hooks(&self) -> Option<OwnedFd> {
         None
+    }
+    /// Takes hook connections on `listener` from now on: a hook socket an upgrade's new server took over, or bound
+    /// once the old server let go of its own (ADR-0037), for a host started without one. `false` (`listener`
+    /// dropped, logged) when it already has a hook socket or its accept thread cannot start. The default takes
+    /// none. Callable on the router thread: it starts a thread.
+    fn listen_hooks(&self, listener: Listener) -> bool {
+        drop(listener);
+        false
     }
 }

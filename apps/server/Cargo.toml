@@ -17,6 +17,9 @@ path = "src/main.rs"
 # A trigger for the end-to-end tests only (`test_hooks`): never in a shipped build. The tests turn it on through the
 # dev-dependency on this package below, so `cargo test` builds the server binary with it.
 test-hooks = []
+# Fault injection for the upgrade abort tests (`takeover_faults`, `JETTY_TAKEOVER_FAIL`): never in a shipped build,
+# turned on for the tests the same way.
+takeover-faults = []
 
 [dependencies]
 jetty-server.workspace = true
@@ -36,7 +39,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
-jetty-server-app = { path = ".", features = ["test-hooks"] }
+jetty-server-app = { path = ".", features = ["test-hooks", "takeover-faults"] }
 tempfile.workspace = true
 
 [lints]

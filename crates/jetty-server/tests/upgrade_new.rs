@@ -1,0 +1,920 @@
+//! A newer build's server takes over from an older one (ADR-0037, "The handoff" and "Fallback steps"), seen from the
+//! new server (`jetty_server::take_over`): the test plays the older server on the other end of the handoff channel,
+//! and the keeper, which hands over scripted terminals (real ones in `real_pty`). The older server's process is a
+//! stand-in child (`sleep`): the new server waits for its exit before it binds listeners of its own.
+#![allow(clippy::expect_used)]
+
+mod common;
+
+use std::io::ErrorKind;
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use common::{ClientOptions, LIVENESS, TestServer, leaves, poll_until, script, send_hello};
+use crossbeam_channel::{Sender, unbounded};
+use jetty_core::{
+    LayoutCodec, LayoutStore, SavedLayout, SavedPane, SavedTab, SavedTerminal, SavedWorkspace,
+    SplitDir, TabId, TerminalId as CoreTerminalId, WorkspaceId as CoreWorkspaceId,
+};
+use jetty_persist::{JsonLayoutCodec, JsonLayoutStore};
+use jetty_platform::{
+    Listener, SeqStream, ServerLock, StateLock, listen_at, listener_fd, listener_into_fd,
+    lock_server, lock_state, recv_with_fds, send_with_fds, seq_pair, set_read_timeout,
+    socket_path_in, wait_readable,
+};
+use jetty_protocol::handoff::{TAKEOVER_MAX_FDS, TAKEOVER_PROTO, Takeover, decode, encode};
+use jetty_protocol::keeper::KEEPER_MAX_PACKET;
+use jetty_protocol::{AttachTo, FrameReader, ServerMsg, WireVec, WorkspaceId};
+use jetty_pty::testing::ScriptedSpawner;
+use jetty_server::{
+    BindOwn, Listeners, Orphan, Served, ServerConfig, ServerLocks, TakeoverStage, TerminalKeeper,
+    Upgrade,
+};
+
+/// What the keeper was asked, in order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Call {
+    Register(u64),
+    Close(u64),
+    TakeOrphans,
+    TakeTerminals(u32),
+    /// `TakeOverResult`, and whether the takeover succeeded.
+    Result(bool),
+}
+
+/// A keeper holding the older server's terminals for the new one, recording what it is asked.
+#[derive(Default)]
+struct Keeper {
+    terminals: Mutex<Vec<Orphan>>,
+    calls: Mutex<Vec<Call>>,
+    texts: Mutex<Vec<String>>,
+}
+
+impl Keeper {
+    fn calls(&self) -> Vec<Call> {
+        self.calls.lock().expect("calls").clone()
+    }
+
+    fn call(&self, call: Call) {
+        self.calls.lock().expect("calls").push(call);
+    }
+
+    /// Waits until the new server reported how the takeover ended; whether it succeeded, and its text.
+    fn result(&self) -> (bool, String) {
+        poll_until("the takeover's result", || {
+            self.calls().iter().any(|c| matches!(c, Call::Result(_)))
+        });
+        let ok = self.calls().contains(&Call::Result(true));
+        (ok, self.texts.lock().expect("texts").join("\n"))
+    }
+}
+
+impl TerminalKeeper for Keeper {
+    fn register(&self, id: CoreTerminalId, _pid: u32, _fds: (OwnedFd, OwnedFd)) {
+        self.call(Call::Register(id.get()));
+    }
+
+    fn close(&self, id: CoreTerminalId) {
+        self.call(Call::Close(id.get()));
+    }
+
+    fn take_orphans(&self) -> Vec<Orphan> {
+        self.call(Call::TakeOrphans);
+        Vec::new()
+    }
+
+    fn keeps(&self) -> bool {
+        true
+    }
+
+    fn take_terminals(&self, from: u32) -> Vec<Orphan> {
+        self.call(Call::TakeTerminals(from));
+        std::mem::take(&mut *self.terminals.lock().expect("terminals"))
+    }
+
+    fn takeover_result(&self, ok: bool, text: &str) {
+        self.texts.lock().expect("texts").push(text.to_owned());
+        self.call(Call::Result(ok));
+    }
+}
+
+/// A stand-in descriptor: a scripted terminal opens no PTY.
+fn null() -> OwnedFd {
+    std::fs::File::open("/dev/null").expect("/dev/null").into()
+}
+
+/// The keeper's terminals `ids`, on stand-in descriptors, and the senders of their exit codes.
+fn orphans(ids: &[u64]) -> (Vec<Orphan>, Vec<Sender<Option<i32>>>) {
+    ids.iter()
+        .map(|&id| {
+            let (tx, exit) = unbounded();
+            let orphan = Orphan {
+                id: CoreTerminalId::from(id),
+                pid: 4000 + u32::try_from(id).expect("small id"),
+                master: null(),
+                pidfd: null(),
+                exit,
+            };
+            (orphan, tx)
+        })
+        .unzip()
+}
+
+fn copy(fd: BorrowedFd<'_>) -> OwnedFd {
+    fd.try_clone_to_owned().expect("copy")
+}
+
+/// The older server: its runtime and state folders, its listeners and locks, and its process.
+struct Old {
+    runtime: tempfile::TempDir,
+    state: tempfile::TempDir,
+    sock: PathBuf,
+    /// The `server.sock` and `hooks.sock` listeners, `server.lock` and `state.lock`, until it lets go of them.
+    held: Option<(Listener, Listener, ServerLock, StateLock)>,
+    process: Child,
+}
+
+impl Old {
+    fn start() -> Self {
+        let runtime = tempfile::Builder::new()
+            .permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700))
+            .tempdir()
+            .expect("runtime dir");
+        let state = tempfile::tempdir().expect("state dir");
+        let sock = socket_path_in(runtime.path());
+        let held = (
+            listen_at(&sock).expect("the server socket"),
+            listen_at(&runtime.path().join("hooks.sock")).expect("the hook socket"),
+            lock_server(runtime.path()).expect("the server lock"),
+            lock_state(state.path()).expect("the state lock"),
+        );
+        let process = Command::new("sleep")
+            .arg("60")
+            .stdin(Stdio::null())
+            .spawn()
+            .expect("the old server's stand-in process");
+        Self {
+            runtime,
+            state,
+            sock,
+            held: Some(held),
+            process,
+        }
+    }
+
+    fn pid(&self) -> u32 {
+        self.process.id()
+    }
+
+    /// Copies of what the state part hands over: the listeners, then the locks.
+    fn handed_fds(&self) -> Vec<OwnedFd> {
+        let (server, hooks, server_lock, state_lock) = self.held.as_ref().expect("still held");
+        vec![
+            copy(listener_fd(server)),
+            copy(listener_fd(hooks)),
+            copy(server_lock.as_fd()),
+            copy(state_lock.as_fd()),
+        ]
+    }
+
+    /// Lets go of everything and exits, as after `Released`: the listeners close with their socket files kept.
+    fn exit(&mut self) {
+        if let Some((server, hooks, server_lock, state_lock)) = self.held.take() {
+            drop(listener_into_fd(server));
+            drop(listener_into_fd(hooks));
+            drop((server_lock, state_lock));
+        }
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
+
+    /// What the new server binds when it was handed no listeners: its own, in the same folders.
+    fn bind_own(&self) -> BindOwn {
+        let (runtime, state) = (
+            self.runtime.path().to_path_buf(),
+            self.state.path().to_path_buf(),
+        );
+        Box::new(move || bind(&runtime, &state).map_err(|e| e.to_string()))
+    }
+}
+
+fn bind(runtime: &Path, state: &Path) -> Result<Listeners, jetty_platform::PlatformError> {
+    let server = listen_retrying(&socket_path_in(runtime))?;
+    let hooks = listen_retrying(&runtime.join("hooks.sock"))?;
+    let (server_lock, state_lock) = (lock_server(runtime)?, lock_state(state)?);
+    Ok(Listeners {
+        server,
+        hooks: Some(hooks),
+        locks: Some(ServerLocks {
+            server: copy(server_lock.as_fd()),
+            state: copy(state_lock.as_fd()),
+        }),
+    })
+}
+
+/// `listen_at`, tried again while the socket still answers: a child another test forks while the older server's
+/// listener is open holds a copy of it until its `exec` closes it (close-on-exec), a moment the server waits out as
+/// a real server's start waits out a finishing one.
+fn listen_retrying(path: &Path) -> Result<Listener, jetty_platform::PlatformError> {
+    let deadline = std::time::Instant::now() + LIVENESS;
+    loop {
+        match listen_at(path) {
+            Err(jetty_platform::PlatformError::AlreadyRunning { .. })
+                if std::time::Instant::now() < deadline =>
+            {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            other => return other,
+        }
+    }
+}
+
+impl Drop for Old {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
+}
+
+/// The older server's end of the handoff channel.
+struct Peer {
+    stream: SeqStream,
+    buf: Vec<u8>,
+}
+
+impl Peer {
+    fn send(&self, msg: &Takeover, fds: &[OwnedFd]) {
+        let fds: Vec<BorrowedFd<'_>> = fds.iter().map(AsFd::as_fd).collect();
+        send_with_fds(&self.stream, &encode(msg).expect("encode"), &fds).expect("send");
+    }
+
+    /// The new server's next message; `None` once it closed the channel.
+    fn recv(&mut self) -> Option<Takeover> {
+        assert!(
+            wait_readable(&self.stream, Some(LIVENESS)).expect("wait"),
+            "the new server sent nothing"
+        );
+        let (n, fds) = match recv_with_fds(&self.stream, &mut self.buf, TAKEOVER_MAX_FDS) {
+            Ok(got) => got,
+            Err(e) if e.kind() == ErrorKind::ConnectionReset => return None,
+            Err(e) => panic!("receive: {e}"),
+        };
+        if n == 0 && fds.is_empty() {
+            return None;
+        }
+        assert!(fds.is_empty(), "the new server sent descriptors");
+        Some(decode(&self.buf[..n]).expect("decode"))
+    }
+
+    fn expect_hello(&mut self) {
+        assert_eq!(
+            self.recv(),
+            Some(Takeover::Hello {
+                proto: TAKEOVER_PROTO
+            })
+        );
+    }
+
+    /// `Welcome`, the layout `layout`, each terminal's screen, the listeners and locks `fds`, `StateDone`.
+    fn hand_over(&self, layout: &[u8], screens: &[(u64, &[u8])], fds: &[OwnedFd]) {
+        self.send(
+            &Takeover::Welcome {
+                proto: TAKEOVER_PROTO,
+                build: jetty_protocol::WireText::cut("old"),
+            },
+            &[],
+        );
+        let chunk = |bytes: &[u8]| WireVec::try_new(bytes.to_vec()).expect("one chunk");
+        self.send(
+            &Takeover::Layout {
+                chunk: chunk(layout),
+                last: true,
+            },
+            &[],
+        );
+        for (t, screen) in screens {
+            self.send(
+                &Takeover::Screen {
+                    terminal: jetty_protocol::TerminalId(*t),
+                    chunk: chunk(screen),
+                    last: true,
+                },
+                &[],
+            );
+        }
+        self.send(&Takeover::Listeners, fds);
+        self.send(&Takeover::StateDone, &[]);
+    }
+
+    /// The new server's answer once it holds the state: `Ready`'s `kept_layout`; fails on anything else.
+    fn ready(&mut self) -> bool {
+        match self.recv() {
+            Some(Takeover::Ready { kept_layout }) => kept_layout,
+            other => panic!("expected Ready, got {other:?}"),
+        }
+    }
+
+    /// The new server gives up: `Abort`'s reason; fails on anything else.
+    fn abort(&mut self) -> String {
+        match self.recv() {
+            Some(Takeover::Abort { reason }) => reason.into_string(),
+            other => panic!("expected Abort, got {other:?}"),
+        }
+    }
+}
+
+/// The new server, its terminals, its keeper and its end of the channel's peer.
+struct New {
+    server: TestServer,
+    spawner: Arc<ScriptedSpawner>,
+    keeper: Arc<Keeper>,
+    peer: Peer,
+    _exits: Vec<Sender<Option<i32>>>,
+}
+
+/// A new server taking over from `old`, the keeper holding terminals `ids` for it; `tweak` changes its
+/// configuration and the upgrade before it starts.
+fn start(old: &Old, ids: &[u64], tweak: impl FnOnce(&mut ServerConfig, &mut Upgrade)) -> New {
+    let (held, exits) = orphans(ids);
+    let keeper = Arc::new(Keeper {
+        terminals: Mutex::new(held),
+        ..Keeper::default()
+    });
+    let spawner = ScriptedSpawner::new();
+    let mut cfg = ServerConfig::for_tests();
+    cfg.spawner = spawner.clone();
+    cfg.keeper = keeper.clone();
+    cfg.layouts = Box::new(JsonLayoutStore::new(old.state.path()));
+    cfg.layout_codec = Some(Arc::new(JsonLayoutCodec));
+    let (theirs, ours) = seq_pair().expect("pair");
+    let mut upgrade = Upgrade {
+        channel: ours,
+        old: old.pid(),
+        bind_own: old.bind_own(),
+        fail_at: None,
+    };
+    tweak(&mut cfg, &mut upgrade);
+    let server = TestServer::taking_over(&old.sock, old.state.path(), cfg, upgrade);
+    New {
+        server,
+        spawner,
+        keeper,
+        peer: Peer {
+            stream: theirs,
+            buf: vec![0; KEEPER_MAX_PACKET],
+        },
+        _exits: exits,
+    }
+}
+
+fn saved(id: u64) -> SavedTerminal {
+    SavedTerminal {
+        id: Some(CoreTerminalId::from(id)),
+        cwd: Some("/".into()),
+        title: format!("saved {id}"),
+        ..SavedTerminal::default()
+    }
+}
+
+/// Workspace `ws` "work": tab 8, split between terminals 5 and 6.
+fn layout(ws: u64) -> SavedLayout {
+    SavedLayout {
+        workspaces: vec![SavedWorkspace {
+            id: Some(CoreWorkspaceId::from(ws)),
+            name: "work".into(),
+            renamed: true,
+            repo: None,
+            tabs: vec![SavedTab {
+                id: Some(TabId::from(8)),
+                tree: SavedPane::Split {
+                    dir: SplitDir::Right,
+                    ratio: 0.5,
+                    a: Box::new(SavedPane::Leaf(saved(5))),
+                    b: Box::new(SavedPane::Leaf(saved(6))),
+                },
+                focused: 0,
+                custom_title: None,
+            }],
+            active_tab: 0,
+            scratch: None,
+        }],
+    }
+}
+
+const SCREENS: [(u64, &[u8]); 2] = [(5, b"hello five"), (6, b"hello six")];
+
+/// Says `Released` and lets go of everything, as the older server does.
+fn release(old: &mut Old, peer: &Peer) {
+    peer.send(&Takeover::Released, &[]);
+    old.exit();
+}
+
+/// A window attached to workspace `ws`.
+fn window_on(server: &TestServer, ws: u64) -> common::TestClient {
+    server.connect_with(ClientOptions {
+        attach: AttachTo::Workspace(WorkspaceId(ws)),
+        ..ClientOptions::default()
+    })
+}
+
+fn ids(ids: &[u64]) -> Vec<CoreTerminalId> {
+    ids.iter().copied().map(CoreTerminalId::from).collect()
+}
+
+/// What a plain window attaches to once every terminal was recovered: the one workspace, "Recovered"; its tabs'
+/// terminals, after checking that the active tab's terminal shows its screen (`hello` and more) when `screens`.
+fn recovered_tabs(c: &mut common::TestClient, screens: bool) -> Vec<Vec<u64>> {
+    let ws = c.wait_workspace(|w| !w.tabs.is_empty());
+    assert_eq!(ws.name.as_str(), "Recovered");
+    c.wait_until("the workspace list", |c| c.workspaces.is_some());
+    let list = c.workspaces.clone().expect("the workspace list");
+    assert_eq!(list.len(), 1, "nothing else: {list:?}");
+    if screens {
+        let shown = leaves(&ws.tabs[ws.active_tab as usize])[0];
+        c.wait_screen(shown, "hello");
+    }
+    ws.tabs.iter().map(leaves).collect()
+}
+
+/// Fallback step 1: the layout and the screens. Every workspace, tab and terminal keeps its id, each terminal is
+/// built paused with its screen before `Ready`, and nothing is registered with the keeper again.
+#[test]
+fn step_1_restores_the_layout_with_screens_and_keeps_ids() {
+    let mut old = Old::start();
+    let mut new = start(&old, &[5, 6], |_, _| {});
+    new.peer.expect_hello();
+    new.peer.hand_over(
+        &JsonLayoutCodec.encode(&layout(7)),
+        &SCREENS,
+        &old.handed_fds(),
+    );
+    assert!(new.peer.ready(), "the layout was kept");
+    assert_eq!(new.spawner.adopted(), ids(&[5, 6]));
+    for t in [5, 6] {
+        assert!(script(&new.spawner, t).is_paused(), "terminal {t} paused");
+    }
+    assert_eq!(new.keeper.calls(), [Call::TakeTerminals(old.pid())]);
+
+    release(&mut old, &new.peer);
+    let mut c = window_on(&new.server, 7);
+    let ws = c.wait_workspace(|w| !w.tabs.is_empty());
+    assert_eq!(ws.id, WorkspaceId(7));
+    assert_eq!(ws.name.as_str(), "work");
+    assert_eq!(ws.tabs[0].id.0, 8);
+    assert_eq!(leaves(&ws.tabs[0]), [5, 6]);
+    c.wait_screen(5, "hello five");
+    c.wait_screen(6, "hello six");
+    let (ok, text) = new.keeper.result();
+    assert!(ok, "{text}");
+    let calls = new.keeper.calls();
+    assert!(
+        !calls
+            .iter()
+            .any(|c| matches!(c, Call::Register(_) | Call::TakeOrphans)),
+        "{calls:?}"
+    );
+}
+
+/// Fallback step 2: a layout the new build refuses (corrupt, or written by a newer format) puts every terminal in a
+/// workspace named "Recovered", one tab each, with its screen; `Ready` says the layout was not kept.
+#[test]
+fn step_2_a_rejected_layout_puts_every_terminal_in_recovered_with_screens() {
+    let newer = String::from_utf8(JsonLayoutCodec.encode(&layout(7)))
+        .expect("json")
+        .replacen("\"version\": 3", "\"version\": 99", 1);
+    assert!(newer.contains("\"version\": 99"), "{newer}");
+    for (what, bytes) in [
+        ("corrupt", b"not a layout".to_vec()),
+        ("newer", newer.into_bytes()),
+    ] {
+        let mut old = Old::start();
+        let mut new = start(&old, &[5, 6], |_, _| {});
+        new.peer.expect_hello();
+        new.peer.hand_over(&bytes, &SCREENS, &old.handed_fds());
+        assert!(!new.peer.ready(), "{what}: the layout was not kept");
+        release(&mut old, &new.peer);
+        let mut c = new.server.connect();
+        assert_eq!(recovered_tabs(&mut c, true), [vec![5], vec![6]], "{what}");
+        assert!(new.keeper.result().0, "{what}");
+    }
+}
+
+/// Fallback step 3: an older server that speaks another version of the state part sends none, so the layout comes
+/// from disk (saved there as the upgrade began), the screens start blank, and the new server binds its own
+/// listeners once the older one has exited.
+#[test]
+fn step_3_a_version_mismatch_restores_from_disk_with_blank_screens() {
+    let mut old = Old::start();
+    JsonLayoutStore::new(old.state.path())
+        .save(&layout(7))
+        .expect("save");
+    let mut new = start(&old, &[5, 6], |_, _| {});
+    new.peer.expect_hello();
+    new.peer.send(
+        &Takeover::Refused {
+            proto: TAKEOVER_PROTO + 1,
+        },
+        &[],
+    );
+    assert!(new.peer.ready(), "the layout from disk was kept");
+    assert_eq!(new.spawner.adopted(), ids(&[5, 6]));
+    assert!(script(&new.spawner, 5).is_paused());
+
+    release(&mut old, &new.peer);
+    // Its own listener is bound once the older server has exited; the keeper is told after.
+    let (ok, text) = new.keeper.result();
+    assert!(ok, "{text}");
+    let mut c = window_on(&new.server, 7);
+    let ws = c.wait_workspace(|w| !w.tabs.is_empty());
+    assert_eq!(leaves(&ws.tabs[0]), [5, 6]);
+    c.wait_update(5, |_| true);
+    assert!(c.screen_text(5).trim().is_empty(), "{:?}", c.screen_text(5));
+    script(&new.spawner, 5).output(b"redrawn");
+    c.wait_screen(5, "redrawn");
+}
+
+/// Fallback step 3 with no layout on disk to read: every terminal in "Recovered", and `Ready` says so.
+#[test]
+fn step_3_without_a_layout_on_disk_recovers_every_terminal() {
+    let mut old = Old::start();
+    std::fs::write(old.state.path().join("layouts.json"), b"{ broken").expect("write");
+    let mut new = start(&old, &[5, 6], |_, _| {});
+    new.peer.expect_hello();
+    new.peer.send(&Takeover::Refused { proto: 0 }, &[]);
+    assert!(!new.peer.ready(), "nothing was kept");
+    release(&mut old, &new.peer);
+    let (ok, text) = new.keeper.result();
+    assert!(ok, "{text}");
+    let mut c = new.server.connect();
+    assert_eq!(recovered_tabs(&mut c, false), [vec![5], vec![6]]);
+}
+
+/// Fallback step 4: a terminal the older server sent a screen for that the keeper does not hand over aborts the
+/// takeover before `Ready`: the older server is told `Abort`, the keeper is told it failed, and the new server
+/// ends without building anything.
+#[test]
+fn step_4_terminals_unobtainable_aborts_before_ready() {
+    let old = Old::start();
+    let mut new = start(&old, &[5], |_, _| {});
+    new.peer.expect_hello();
+    new.peer.hand_over(
+        &JsonLayoutCodec.encode(&layout(7)),
+        &SCREENS,
+        &old.handed_fds(),
+    );
+    let reason = new.peer.abort();
+    assert!(reason.contains('6'), "{reason}");
+    assert_eq!(new.server.wait_result().expect("served"), Served::Aborted);
+    let (ok, text) = new.keeper.result();
+    assert!(!ok);
+    assert!(text.contains('6'), "{text}");
+    assert_eq!(new.spawner.adopted(), ids(&[]));
+    assert_eq!(new.peer.recv(), None, "the channel is closed");
+}
+
+/// Fallback step 4 too: a terminal that cannot be built aborts. Those already built stay paused, never dropped
+/// (dropping one would hang its program up): the older server keeps them.
+#[test]
+fn a_terminal_that_cannot_be_built_aborts_before_ready() {
+    let old = Old::start();
+    let mut new = start(&old, &[5, 6], |_, _| {});
+    new.spawner.refuse_adoption(CoreTerminalId::from(6));
+    new.peer.expect_hello();
+    new.peer.hand_over(
+        &JsonLayoutCodec.encode(&layout(7)),
+        &SCREENS,
+        &old.handed_fds(),
+    );
+    let reason = new.peer.abort();
+    assert!(reason.contains('6'), "{reason}");
+    assert_eq!(new.server.wait_result().expect("served"), Served::Aborted);
+    assert!(!new.keeper.result().0);
+    let five = script(&new.spawner, 5);
+    assert!(
+        five.is_paused(),
+        "terminal 5 is still paused, its handle kept"
+    );
+}
+
+/// Nothing is read before `Released`: what a program writes while both servers hold its terminal paused waits,
+/// and appears on the new server's screen once, after `Released`.
+#[test]
+fn nothing_is_read_before_released() {
+    let mut old = Old::start();
+    let mut new = start(&old, &[5, 6], |_, _| {});
+    new.peer.expect_hello();
+    new.peer.hand_over(
+        &JsonLayoutCodec.encode(&layout(7)),
+        &SCREENS,
+        &old.handed_fds(),
+    );
+    assert!(new.peer.ready());
+    let five = script(&new.spawner, 5);
+    five.output(b" and more");
+    assert!(five.is_paused(), "still paused");
+
+    release(&mut old, &new.peer);
+    let mut c = window_on(&new.server, 7);
+    c.wait_screen(5, "hello five and more");
+    assert!(!five.is_paused(), "resumed after Released");
+    assert_eq!(c.screen_text(5).matches("and more").count(), 1);
+}
+
+/// The new server accepts nothing before `Released`: a window that connects meanwhile waits in the socket's queue,
+/// unanswered, and is welcomed on the listener the older server handed over once it says `Released`.
+#[test]
+fn released_starts_accepting_on_the_received_listener() {
+    let mut old = Old::start();
+    let mut new = start(&old, &[5, 6], |_, _| {});
+    new.peer.expect_hello();
+    new.peer.hand_over(
+        &JsonLayoutCodec.encode(&layout(7)),
+        &SCREENS,
+        &old.handed_fds(),
+    );
+    assert!(new.peer.ready());
+    let early = jetty_platform::connect_at(&old.sock).expect("queued");
+    send_hello(&early);
+    set_read_timeout(&early, Some(Duration::from_millis(300))).expect("timeout");
+    let mut reader = FrameReader::new(&early);
+    let unanswered = reader.read_msg::<ServerMsg>();
+    assert!(
+        matches!(&unanswered, Err(e) if e.kind() == ErrorKind::WouldBlock),
+        "nobody answers before Released: {unanswered:?}"
+    );
+
+    release(&mut old, &new.peer);
+    set_read_timeout(&early, Some(LIVENESS)).expect("timeout");
+    match reader.read_msg::<ServerMsg>() {
+        Ok(Some(ServerMsg::Welcome { .. })) => {}
+        other => panic!("expected Welcome, got {other:?}"),
+    }
+    assert!(old.sock.exists(), "the socket file is the one handed over");
+    let mut c = window_on(&new.server, 7);
+    c.wait_screen(6, "hello six");
+}
+
+/// The older server gone after `Ready` without a word (it exited before sending `Released`) counts as released:
+/// it let go of everything by exiting.
+#[test]
+fn an_older_server_that_exits_after_ready_without_released_counts_as_released() {
+    let mut old = Old::start();
+    let mut new = start(&old, &[5, 6], |_, _| {});
+    new.peer.expect_hello();
+    new.peer.hand_over(
+        &JsonLayoutCodec.encode(&layout(7)),
+        &SCREENS,
+        &old.handed_fds(),
+    );
+    assert!(new.peer.ready());
+    old.exit();
+    drop(new.peer.stream.shutdown(std::net::Shutdown::Both));
+    let mut c = window_on(&new.server, 7);
+    c.wait_screen(5, "hello five");
+    assert!(new.keeper.result().0);
+}
+
+/// A saved workspace whose id the new model does not keep gets a new one: the older windows' ids are then not all
+/// valid here, so `Ready` says the layout was not kept. Two cases a layout from another build can bring: an id the
+/// format drops (0 is never issued), and an id repeated (the second workspace gets a new one).
+#[test]
+fn a_layout_whose_workspace_ids_are_not_all_kept_is_not_kept() {
+    let mut repeated = layout(7);
+    let mut second = repeated.workspaces[0].clone();
+    second.name = "again".into();
+    second.tabs[0].id = Some(TabId::from(9));
+    second.tabs[0].tree = SavedPane::Leaf(saved(10));
+    repeated.workspaces.push(second);
+    for (what, saved_layout) in [("id 0", layout(0)), ("a repeated id", repeated)] {
+        let old = Old::start();
+        let mut new = start(&old, &[5, 6], |_, _| {});
+        new.peer.expect_hello();
+        new.peer.hand_over(
+            &JsonLayoutCodec.encode(&saved_layout),
+            &SCREENS,
+            &old.handed_fds(),
+        );
+        assert!(!new.peer.ready(), "{what}");
+    }
+}
+
+/// A stop asked while the takeover runs (`SIGTERM`) aborts it: the older server is told `Abort` and keeps serving.
+#[test]
+fn a_stop_during_the_takeover_aborts_it() {
+    let old = Old::start();
+    let New {
+        server,
+        mut peer,
+        keeper,
+        ..
+    } = start(&old, &[5, 6], |_, _| {});
+    peer.expect_hello();
+    drop(server);
+    let reason = peer.abort();
+    assert!(reason.contains("stop"), "{reason}");
+    assert!(!keeper.result().0);
+}
+
+/// With `takeover-faults` the composition root injects an abort at a stage (`JETTY_TAKEOVER_FAIL`): at each, the
+/// older server is told `Abort`, the keeper that it failed, and the terminals built so far stay paused.
+#[test]
+fn an_abort_injected_at_each_stage_tells_the_old_server() {
+    for stage in TakeoverStage::ALL {
+        let old = Old::start();
+        let mut new = start(&old, &[5, 6], |_, upgrade| upgrade.fail_at = Some(stage));
+        if stage != TakeoverStage::Hello {
+            new.peer.expect_hello();
+            new.peer.hand_over(
+                &JsonLayoutCodec.encode(&layout(7)),
+                &SCREENS,
+                &old.handed_fds(),
+            );
+        }
+        let reason = new.peer.abort();
+        assert!(reason.contains(stage.name()), "{stage:?}: {reason}");
+        assert_eq!(
+            new.server.wait_result().expect("served"),
+            Served::Aborted,
+            "{stage:?}"
+        );
+        assert!(!new.keeper.result().0, "{stage:?}");
+        for t in new.spawner.adopted() {
+            assert!(
+                script(&new.spawner, t.get()).is_paused(),
+                "{stage:?}: terminal {t:?} kept paused"
+            );
+        }
+    }
+}
+
+/// Real PTYs: the older server's terminal is a real program on a real PTY, its reader paused as the older server
+/// pauses it; the keeper hands the new server copies of its master and pidfd.
+mod real_pty {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
+    use jetty_core::TerminalId as CoreTerminalId;
+    use jetty_persist::JsonLayoutCodec;
+    use jetty_pty::PtySpawner;
+    use jetty_server::{Orphan, ServerConfig};
+    use jetty_term::TermEvent;
+    use jetty_term::ports::{
+        EmulatorSettings, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner,
+    };
+
+    use super::{Call, Keeper, Old, Peer, layout, release, window_on};
+    use crate::common::{LIVENESS, TestServer, poll_until};
+    use jetty_core::LayoutCodec;
+    use jetty_platform::{seq_pair, wait_readable};
+    use jetty_protocol::keeper::KEEPER_MAX_PACKET;
+    use jetty_server::Upgrade;
+
+    /// The older server's sink: only the exit matters.
+    struct OldSink(Sender<Option<i32>>);
+
+    impl TerminalSink for OldSink {
+        fn damaged(&self, _t: CoreTerminalId) {}
+        fn events(&self, _t: CoreTerminalId, _ev: Vec<TermEvent>) {}
+        fn exited(&self, _t: CoreTerminalId, code: Option<i32>) {
+            let _ = self.0.send(code);
+        }
+    }
+
+    /// Terminal 5 running `script` under `/bin/sh` on a real PTY, as the older server holds it; its exit's receiver.
+    fn spawn_old(script: &str) -> (Box<dyn TerminalIo>, Receiver<Option<i32>>) {
+        let (tx, exited) = unbounded();
+        let spec = SpawnSpec {
+            shell: vec!["/bin/sh".into(), "-c".into(), script.into()],
+            cwd: None,
+            cols: 80,
+            rows: 24,
+            emulator: EmulatorSettings {
+                scrollback: 100,
+                kitty_keyboard: false,
+            },
+            ..SpawnSpec::default()
+        };
+        let handle = PtySpawner
+            .spawn(CoreTerminalId::from(5), spec, Arc::new(OldSink(tx)))
+            .expect("spawn");
+        (handle, exited)
+    }
+
+    /// The screen the older server's terminal shows, as VT, once it shows `text`.
+    fn screen_once(handle: &dyn TerminalIo, text: &str) -> Vec<u8> {
+        let mut vt = Vec::new();
+        poll_until(&format!("{text:?} on the older server's screen"), || {
+            vt = handle.shared().with(|s| s.state_as_vt());
+            String::from_utf8_lossy(&vt).contains(text)
+        });
+        vt
+    }
+
+    /// A new server on real PTYs taking over terminal 5 from `old`, the keeper holding `fds` for it.
+    fn start_real(
+        old: &Old,
+        fds: (std::os::fd::OwnedFd, std::os::fd::OwnedFd),
+        pid: u32,
+    ) -> (TestServer, Arc<Keeper>, Peer, Sender<Option<i32>>) {
+        let (code_tx, exit) = bounded(1);
+        let keeper = Arc::new(Keeper {
+            terminals: std::sync::Mutex::new(vec![Orphan {
+                id: CoreTerminalId::from(5),
+                pid,
+                master: fds.0,
+                pidfd: fds.1,
+                exit,
+            }]),
+            ..Keeper::default()
+        });
+        let mut cfg = ServerConfig::for_tests();
+        cfg.spawner = Arc::new(PtySpawner);
+        cfg.keeper = keeper.clone();
+        cfg.layout_codec = Some(Arc::new(JsonLayoutCodec));
+        let (theirs, ours) = seq_pair().expect("pair");
+        let upgrade = Upgrade {
+            channel: ours,
+            old: old.pid(),
+            bind_own: old.bind_own(),
+            fail_at: None,
+        };
+        let server = TestServer::taking_over(&old.sock, old.state.path(), cfg, upgrade);
+        let peer = Peer {
+            stream: theirs,
+            buf: vec![0; KEEPER_MAX_PACKET],
+        };
+        (server, keeper, peer, code_tx)
+    }
+
+    /// The layout of [`layout`](super::layout) with terminal 5 alone.
+    fn layout_of_five() -> Vec<u8> {
+        let mut l = layout(7);
+        l.workspaces[0].tabs[0].tree = jetty_core::SavedPane::Leaf(super::saved(5));
+        JsonLayoutCodec.encode(&l)
+    }
+
+    /// Nothing is read before `Released`, on a real PTY: what the program writes while both servers hold its
+    /// terminal paused stays in the kernel's buffer, then appears on the new server's screen once.
+    #[test]
+    fn nothing_is_read_before_released_on_a_real_pty() {
+        let mut old = Old::start();
+        let (handle, _exited) =
+            spawn_old("echo first; read line; echo \"second $line\"; exec sleep 60");
+        let screen = screen_once(handle.as_ref(), "first");
+        handle.pause().expect("the older server pauses its reader");
+        let fds = handle.keeper_fds().expect("the keeper's copies");
+        let (probe, _) = handle.keeper_fds().expect("a copy to look at");
+        let (server, _keeper, mut peer, _code) = start_real(&old, fds, handle.shell_pid());
+        peer.expect_hello();
+        peer.hand_over(&layout_of_five(), &[(5, &screen)], &old.handed_fds());
+        assert!(peer.ready());
+        // The program answers a line while no reader runs.
+        handle.write(b"x\n".to_vec());
+        assert!(
+            wait_readable(&probe, Some(LIVENESS)).expect("wait"),
+            "the program wrote"
+        );
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(
+            wait_readable(&probe, Some(Duration::ZERO)).expect("poll"),
+            "what it wrote is still unread"
+        );
+
+        release(&mut old, &peer);
+        let mut c = window_on(&server, 7);
+        c.wait_screen(5, "second x");
+        assert_eq!(c.screen_text(5).matches("second x").count(), 1);
+        assert!(c.screen_text(5).contains("first"));
+        drop(handle);
+    }
+
+    /// A program the older server already reaped (it ended before the upgrade, and its end was not yet handled):
+    /// the keeper never reports its exit, so the new server sees it from the pidfd once it reads, and closes it in
+    /// the keeper.
+    #[test]
+    fn a_program_the_old_server_reaped_is_closed_after_released() {
+        let mut old = Old::start();
+        let (handle, exited) = spawn_old("echo bye");
+        let fds = handle.keeper_fds().expect("the keeper's copies");
+        let pid = handle.shell_pid();
+        assert_eq!(
+            exited
+                .recv_timeout(LIVENESS)
+                .expect("the older server reaped it"),
+            Some(0)
+        );
+        let (server, keeper, mut peer, _code) = start_real(&old, fds, pid);
+        peer.expect_hello();
+        peer.hand_over(&layout_of_five(), &[(5, b"bye")], &old.handed_fds());
+        assert!(peer.ready());
+        release(&mut old, &peer);
+        poll_until("terminal 5 closed in the keeper", || {
+            keeper.calls().contains(&Call::Close(5))
+        });
+        drop((server, handle));
+    }
+}

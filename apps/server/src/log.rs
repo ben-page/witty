@@ -62,6 +62,12 @@ pub(crate) const LOG_ARG: &str = "--log";
 /// it does too. It is not in [`USAGE`](crate::USAGE).
 pub(crate) const KEEPER_ARG: &str = "--keeper";
 
+/// The hidden argument of an upgrade (ADR-0037): right after [`KEEPER_ARG`] in the command line the keeper starts
+/// a newer build's server with, `--foreground --keeper --take-over [--log <path>]`, that server takes over from the
+/// running one. Alone (`jetty-server --take-over`) it is the starter a window runs to ask for that. It is not in
+/// [`USAGE`](crate::USAGE).
+pub(crate) const TAKE_OVER_ARG: &str = "--take-over";
+
 /// Where a foreground run logs.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum ForegroundLog<'a> {
@@ -78,14 +84,19 @@ pub(crate) struct Foreground<'a> {
     pub(crate) log: ForegroundLog<'a>,
     /// [`KEEPER_ARG`]: it registers its terminals with the keeper.
     pub(crate) keeper: bool,
+    /// [`TAKE_OVER_ARG`]: it takes over from the running server, an older build's.
+    pub(crate) take_over: bool,
 }
 
-/// The foreground run `args` ask for (`--foreground [--keeper] [--log <path>]`), or none when
+/// The foreground run `args` ask for (`--foreground [--keeper [--take-over]] [--log <path>]`), or none when
 /// they are not a valid `--foreground` command line.
 pub(crate) fn parse_foreground(args: &[String]) -> Option<Foreground<'_>> {
-    let (keeper, rest) = match args {
-        [f, k, rest @ ..] if f == "--foreground" && k == KEEPER_ARG => (true, rest),
-        [f, rest @ ..] if f == "--foreground" => (false, rest),
+    let (keeper, take_over, rest) = match args {
+        [f, k, t, rest @ ..] if f == "--foreground" && k == KEEPER_ARG && t == TAKE_OVER_ARG => {
+            (true, true, rest)
+        }
+        [f, k, rest @ ..] if f == "--foreground" && k == KEEPER_ARG => (true, false, rest),
+        [f, rest @ ..] if f == "--foreground" => (false, false, rest),
         _ => return None,
     };
     let log = match rest {
@@ -93,7 +104,11 @@ pub(crate) fn parse_foreground(args: &[String]) -> Option<Foreground<'_>> {
         [l, path] if l == LOG_ARG => ForegroundLog::File(Path::new(path)),
         _ => return None,
     };
-    Some(Foreground { log, keeper })
+    Some(Foreground {
+        log,
+        keeper,
+        take_over,
+    })
 }
 
 /// The size-capped log writer for a daemonized run (`log` is its path), or none (log to stderr)

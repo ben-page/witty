@@ -1,0 +1,307 @@
+//! The takeover thread of an upgrade's new server (`jetty-takeover`): the newer server's half of the takeover
+//! protocol (`jetty_protocol::handoff`), on the channel the keeper paired it with the older server. It holds no
+//! router state: it says `Hello`, receives the state part (or the older server's refusal of it, and then reads the
+//! layouts from disk), takes the terminals from the keeper and reports them; on the router's word it says `Ready`,
+//! waits for `Released`, then for the listeners (those handed over, or its own, bound once the older server has
+//! exited), reporting each step ([`TakeoverMsg::Incoming`]). Its reads block: the router bounds each stage and shuts
+//! the channel down when a bound passes or it gives up, which ends a read here at once.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::os::fd::OwnedFd;
+use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
+
+use crossbeam_channel::{Receiver, Sender};
+use jetty_core::{SavedLayout, TerminalId};
+use jetty_platform::{ProcessHandle, SeqStream, listener_from_fd, recv_with_fds};
+use jetty_protocol::handoff::{TAKEOVER_MAX_FDS, TAKEOVER_PROTO, Takeover, decode};
+use jetty_protocol::keeper::KEEPER_MAX_PACKET;
+
+use super::TakeoverMsg;
+use super::peer::send;
+use crate::persist::{LayoutLoader, STORE_WAIT};
+use crate::router::RouterMsg;
+use crate::{BindOwn, Listeners, Orphan, ServerLocks, TerminalKeeper};
+
+/// How long the new server waits for the older server's process to exit once it let go of everything, before it
+/// binds listeners of its own (or takes over after a `Ready` the older server answered by exiting).
+pub(super) const OLD_EXIT_WAIT: Duration = Duration::from_secs(5);
+/// The most bytes of a layout the older server sends.
+const MAX_LAYOUT_BYTES: usize = 64 * 1024 * 1024;
+/// The most bytes of one terminal's screen the older server sends.
+const MAX_SCREEN_BYTES: usize = 128 * 1024 * 1024;
+
+/// What the takeover thread of an upgrade's new server tells the router.
+pub(crate) enum IncomingEvent {
+    /// The state part (or its refusal) and the terminals from the keeper: what the router builds and restores.
+    Received(Box<Received>),
+    /// The older server said `Released`, or exited after `Ready`: it let go of everything. The listeners follow.
+    Released,
+    /// The listeners to serve on, or why there are none.
+    Bound(Result<Listeners, String>),
+    /// The takeover cannot go on: the older server refused, closed the channel or broke the protocol.
+    Failed(String),
+}
+
+impl fmt::Debug for IncomingEvent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Received(r) => write!(f, "Received({} terminals)", r.terminals.len()),
+            Self::Released => f.write_str("Released"),
+            Self::Bound(Ok(_)) => f.write_str("Bound"),
+            Self::Bound(Err(why)) | Self::Failed(why) => write!(f, "Failed({why})"),
+        }
+    }
+}
+
+/// What the older server and the keeper handed over, before anything is built.
+pub(crate) struct Received {
+    /// The layouts to restore.
+    pub(super) layout: LayoutIn,
+    /// Each terminal's screen as VT; empty when the older server sent no state part.
+    pub(super) screens: BTreeMap<TerminalId, Vec<u8>>,
+    /// The terminals the keeper handed over.
+    pub(super) terminals: Vec<Orphan>,
+}
+
+/// Where the layouts to restore come from.
+pub(super) enum LayoutIn {
+    /// The state part, as bytes in jetty-persist's format.
+    Sent(Vec<u8>),
+    /// The older server speaks another state part: the layouts on disk, saved there as the upgrade began, or why
+    /// there are none.
+    Disk(Result<SavedLayout, String>),
+}
+
+/// What the thread needs besides the channel.
+pub(super) struct Context {
+    /// The older server's pid: whose terminals to take, whose exit to wait for.
+    pub(super) old: u32,
+    pub(super) keeper: Arc<dyn TerminalKeeper>,
+    pub(super) loader: LayoutLoader,
+    pub(super) bind_own: BindOwn,
+    /// The router's word to say `Ready`, with its `kept_layout`; disconnected when the router gave up.
+    pub(super) ready: Receiver<bool>,
+}
+
+/// Starts the takeover thread of takeover `id` on `channel`, reporting to `router`.
+///
+/// # Errors
+/// The thread could not start.
+pub(super) fn spawn(
+    id: u64,
+    channel: Arc<SeqStream>,
+    cx: Context,
+    router: Sender<RouterMsg>,
+) -> std::io::Result<()> {
+    thread::Builder::new()
+        .name("jetty-takeover".into())
+        .spawn(move || {
+            let _span = tracing::info_span!("takeover", id).entered();
+            let report = |event| {
+                let _ = router.send(RouterMsg::Takeover(TakeoverMsg::Incoming { id, event }));
+            };
+            if let Err(why) = converse(&channel, cx, &report) {
+                report(IncomingEvent::Failed(why));
+            }
+        })
+        .map(drop)
+}
+
+/// The conversation, from `Hello` to the listeners. `Err` says why it cannot go on.
+fn converse(
+    channel: &SeqStream,
+    cx: Context,
+    report: &impl Fn(IncomingEvent),
+) -> Result<(), String> {
+    // Opened first: by the time its exit matters, the pid might name another process.
+    let old = ProcessHandle::open(cx.old)
+        .inspect_err(
+            |e| tracing::warn!(pid = cx.old, error = %e, "cannot watch the old server's exit"),
+        )
+        .ok();
+    send(
+        channel,
+        &Takeover::Hello {
+            proto: TAKEOVER_PROTO,
+        },
+        &[],
+    )?;
+    let mut buf = vec![0u8; KEEPER_MAX_PACKET];
+    let (layout, screens, handed) = match recv(channel, &mut buf)? {
+        Some((Takeover::Welcome { proto, build }, _)) if proto == TAKEOVER_PROTO => {
+            tracing::info!(old_build = %build, "the old server hands its state over");
+            let state = receive_state(channel, &mut buf)?;
+            (
+                LayoutIn::Sent(state.layout),
+                state.screens,
+                Some(state.listeners),
+            )
+        }
+        Some((Takeover::Refused { proto }, _)) => {
+            tracing::info!(
+                theirs = proto,
+                ours = TAKEOVER_PROTO,
+                "the old server speaks another state part; the layouts come from disk, the screens start blank"
+            );
+            let disk = cx.loader.load(STORE_WAIT);
+            (LayoutIn::Disk(disk), BTreeMap::new(), None)
+        }
+        Some((other, _)) => {
+            return Err(format!(
+                "the old server answered Hello with {}",
+                other.name()
+            ));
+        }
+        None => return Err("the old server closed the channel".to_owned()),
+    };
+    // The older server starts no terminal from its handoff on: one take gets every one.
+    let terminals = cx.keeper.take_terminals(cx.old);
+    report(IncomingEvent::Received(Box::new(Received {
+        layout,
+        screens,
+        terminals,
+    })));
+    let Ok(kept_layout) = cx.ready.recv() else {
+        // The router gave up, and tells the older server.
+        return Ok(());
+    };
+    send(channel, &Takeover::Ready { kept_layout }, &[])?;
+    match recv(channel, &mut buf) {
+        Ok(Some((Takeover::Released, _))) => {}
+        Ok(Some((other, _))) => {
+            return Err(format!(
+                "the old server said {} instead of Released",
+                other.name()
+            ));
+        }
+        Ok(None) | Err(_) if exited_within(old.as_ref(), OLD_EXIT_WAIT) => {
+            tracing::warn!(
+                "the old server exited after Ready without saying Released; taking over all the same"
+            );
+        }
+        Ok(None) => {
+            return Err("the old server closed the channel after Ready and still runs".to_owned());
+        }
+        Err(why) => return Err(why),
+    }
+    report(IncomingEvent::Released);
+    let bound = if let Some(listeners) = handed {
+        Ok(listeners)
+    } else {
+        // Its listeners and locks are free once it has exited.
+        if !exited_within(old.as_ref(), OLD_EXIT_WAIT) {
+            tracing::warn!(wait = ?OLD_EXIT_WAIT, "the old server has not exited; binding all the same");
+        }
+        (cx.bind_own)()
+    };
+    report(IncomingEvent::Bound(bound));
+    Ok(())
+}
+
+/// Whether the older server's process exits within `wait`; `false` without a handle on it.
+fn exited_within(old: Option<&ProcessHandle>, wait: Duration) -> bool {
+    old.is_some_and(|p| p.wait_exit(wait).unwrap_or(false))
+}
+
+/// The state part, after `Welcome`.
+struct StateIn {
+    layout: Vec<u8>,
+    screens: BTreeMap<TerminalId, Vec<u8>>,
+    listeners: Listeners,
+}
+
+/// Reads the state part to its `StateDone`: the layout's chunks, each terminal's screen's chunks, the listeners and
+/// locks. `Err` for anything out of turn, over its cap, or a closed channel.
+fn receive_state(channel: &SeqStream, buf: &mut [u8]) -> Result<StateIn, String> {
+    let (mut layout, mut layout_ended) = (Vec::new(), false);
+    let (mut screens, mut ended) = (BTreeMap::<TerminalId, Vec<u8>>::new(), BTreeSet::new());
+    let mut listeners = None;
+    loop {
+        let Some((msg, fds)) = recv(channel, buf)? else {
+            return Err("the old server closed the channel during the state part".to_owned());
+        };
+        match msg {
+            Takeover::Layout { chunk, last } if !layout_ended => {
+                grow(&mut layout, &chunk, MAX_LAYOUT_BYTES, "the layout")?;
+                layout_ended = last;
+            }
+            Takeover::Screen {
+                terminal,
+                chunk,
+                last,
+            } if !ended.contains(&terminal.0) => {
+                let screen = screens.entry(TerminalId::from(terminal.0)).or_default();
+                grow(screen, &chunk, MAX_SCREEN_BYTES, "a screen")?;
+                if last {
+                    ended.insert(terminal.0);
+                }
+            }
+            Takeover::Listeners if listeners.is_none() => listeners = Some(listeners_from(fds)?),
+            Takeover::StateDone if layout_ended && ended.len() == screens.len() => {
+                let listeners = listeners.ok_or("the old server sent no listeners")?;
+                return Ok(StateIn {
+                    layout,
+                    screens,
+                    listeners,
+                });
+            }
+            other => {
+                return Err(format!("the old server sent {} out of turn", other.name()));
+            }
+        }
+    }
+}
+
+/// Appends `chunk` to `bytes`, unless that takes them past `cap`.
+fn grow(bytes: &mut Vec<u8>, chunk: &[u8], cap: usize, what: &str) -> Result<(), String> {
+    if bytes.len() + chunk.len() > cap {
+        return Err(format!("{what} is over {cap} bytes"));
+    }
+    bytes.extend_from_slice(chunk);
+    Ok(())
+}
+
+/// The `Listeners` message's descriptors: the `server.sock` listener, the `hooks.sock` listener, `server.lock` and
+/// `state.lock`.
+fn listeners_from(fds: Vec<OwnedFd>) -> Result<Listeners, String> {
+    let [server, hooks, server_lock, state_lock] = <[OwnedFd; 4]>::try_from(fds)
+        .map_err(|fds| format!("Listeners carried {} descriptors, not 4", fds.len()))?;
+    let listener =
+        |fd, what| listener_from_fd(fd).map_err(|e| format!("the {what} handed over: {e}"));
+    Ok(Listeners {
+        server: listener(server, "server socket")?,
+        hooks: Some(listener(hooks, "hook socket")?),
+        locks: Some(ServerLocks {
+            server: server_lock,
+            state: state_lock,
+        }),
+    })
+}
+
+/// The older server's next message and its descriptors (as many as the message carries); `None` once it closed the
+/// channel.
+fn recv(channel: &SeqStream, buf: &mut [u8]) -> Result<Option<(Takeover, Vec<OwnedFd>)>, String> {
+    let (n, fds) = match recv_with_fds(channel, buf, TAKEOVER_MAX_FDS) {
+        Ok(got) => got,
+        // Shut down or closed with what this end sent unread.
+        Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => return Ok(None),
+        Err(e) => return Err(format!("could not read from the old server: {e}")),
+    };
+    if n == 0 && fds.is_empty() {
+        return Ok(None);
+    }
+    let msg: Takeover =
+        decode(&buf[..n]).map_err(|e| format!("the old server sent what cannot be read: {e}"))?;
+    if fds.len() != msg.fd_count() {
+        return Err(format!(
+            "the old server sent {} with {} descriptors, not {}",
+            msg.name(),
+            fds.len(),
+            msg.fd_count()
+        ));
+    }
+    Ok(Some((msg, fds)))
+}

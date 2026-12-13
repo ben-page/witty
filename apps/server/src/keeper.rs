@@ -44,6 +44,24 @@ pub(crate) const HELLO_WAIT: Duration = Duration::from_secs(2);
 pub(crate) const ORPHANS_WAIT: Duration = Duration::from_secs(2);
 /// How long a stopping server waits for the keeper to have handled its last closes ([`KeeperLink::finish`]).
 pub(crate) const FINISH_WAIT: Duration = Duration::from_secs(1);
+/// How long an upgrade's new server waits for the keeper's answer to `TakeOver`: the keeper answers at once.
+pub(crate) const TAKE_OVER_WAIT: Duration = Duration::from_secs(2);
+
+/// How the keeper answered an upgrade's new server's `TakeOver` ([`KeeperLink::take_over`]).
+#[derive(Debug)]
+pub(crate) enum TakeOverAnswer {
+    /// Paired with the running server `old`: this server's end of the handoff channel.
+    Channel {
+        /// The old server's pid.
+        old: u32,
+        /// This server's end of the channel.
+        channel: OwnedFd,
+    },
+    /// Another upgrade is in progress (the starter was told so too).
+    Busy,
+    /// No upgrade: nothing to take over from (the keeper's line says why), or no answer.
+    Refused(String),
+}
 
 /// Connects to the keeper listening at `socket`, says `Hello` as a server and waits up to [`HELLO_WAIT`] for its
 /// `Welcome`, then starts the link's threads and says what upgrades this server can take part in (`ServerInfo`,
@@ -251,6 +269,8 @@ pub(crate) struct KeeperLink {
     takeover: Arc<Takeover>,
     /// One message per answer to a `List`: the keeper has handled everything sent before it.
     handled: Receiver<()>,
+    /// The keeper's answers to `TakeOver`.
+    answers: Receiver<TakeOverAnswer>,
 }
 
 impl KeeperLink {
@@ -265,6 +285,7 @@ impl KeeperLink {
         let (out, queued) = unbounded();
         let (orphans_tx, orphans) = unbounded();
         let (handled_tx, handled) = bounded(1);
+        let (answers_tx, answers) = unbounded();
         let loss = Arc::new(Loss {
             lost: AtomicBool::new(false),
             ending: AtomicBool::new(false),
@@ -283,6 +304,7 @@ impl KeeperLink {
             orphans,
             takeover: Arc::clone(&takeover),
             handled,
+            answers,
         };
         let writes = Arc::clone(&stream);
         let writer_loss = Arc::clone(&loss);
@@ -295,6 +317,7 @@ impl KeeperLink {
             takeover,
             queue,
             handled: handled_tx,
+            answers: answers_tx,
             exits: HashMap::new(),
             loss,
             handoff: Box::new(handoff),
@@ -335,10 +358,41 @@ impl KeeperLink {
         }
     }
 
+    /// As an upgrade's new server, asks the keeper to pair this server with the running one (`TakeOver`), each
+    /// window to relaunch as `client`, and waits up to `wait` for the answer.
+    pub(crate) fn take_over(&self, client: Vec<u8>, wait: Duration) -> TakeOverAnswer {
+        let ask = ToKeeper::TakeOver { client };
+        if self.is_lost() {
+            return TakeOverAnswer::Refused("the keeper is gone".to_owned());
+        }
+        if ask.since() > self.queue.proto {
+            return TakeOverAnswer::Refused(format!(
+                "the keeper (protocol {}) brokers no upgrade",
+                self.queue.proto
+            ));
+        }
+        self.queue(ask, Vec::new());
+        match self.answers.recv_timeout(wait) {
+            Ok(answer) => answer,
+            Err(RecvTimeoutError::Timeout) => {
+                TakeOverAnswer::Refused(format!("the keeper did not answer within {wait:?}"))
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                TakeOverAnswer::Refused("the keeper is gone".to_owned())
+            }
+        }
+    }
+
     /// [`TerminalKeeper::take_orphans`], waiting until `deadline`. Once it returns, an orphan that comes later is
     /// closed in the keeper, never taken over ([`Queue::close_late`]).
     fn take_orphans_by(&self, deadline: Instant) -> Vec<Orphan> {
-        let taken = self.wait_for_orphans(deadline);
+        self.take_by(ToKeeper::TakeOrphans, deadline)
+    }
+
+    /// The terminals `ask` (`TakeOrphans` or `TakeTerminals`) is answered with, by `deadline`. Once it returns, an
+    /// orphan that comes later is closed in the keeper, never taken over ([`Queue::close_late`]).
+    fn take_by(&self, ask: ToKeeper, deadline: Instant) -> Vec<Orphan> {
+        let taken = self.wait_for_orphans(ask, deadline);
         self.takeover.with(|over| {
             *over = true;
             // Those that came after the wait ended.
@@ -351,13 +405,13 @@ impl KeeperLink {
         taken
     }
 
-    /// The orphans that came by `deadline`, or by the keeper's `OrphansDone`.
-    fn wait_for_orphans(&self, deadline: Instant) -> Vec<Orphan> {
+    /// The orphans `ask` brings by `deadline`, or by the keeper's `OrphansDone`.
+    fn wait_for_orphans(&self, ask: ToKeeper, deadline: Instant) -> Vec<Orphan> {
         let mut taken = Vec::new();
         if self.is_lost() {
             return taken;
         }
-        self.queue(ToKeeper::TakeOrphans, Vec::new());
+        self.queue(ask, Vec::new());
         loop {
             match self.orphans.recv_deadline(deadline) {
                 Ok(OrphanNews::One(orphan)) => taken.push(orphan),
@@ -393,6 +447,23 @@ impl TerminalKeeper for KeeperLink {
 
     fn keeps(&self) -> bool {
         !self.is_lost()
+    }
+
+    fn take_terminals(&self, from: u32) -> Vec<Orphan> {
+        self.take_by(
+            ToKeeper::TakeTerminals { from },
+            Instant::now() + ORPHANS_WAIT,
+        )
+    }
+
+    fn takeover_result(&self, ok: bool, text: &str) {
+        self.queue(
+            ToKeeper::TakeOverResult {
+                ok,
+                text: text.to_owned(),
+            },
+            Vec::new(),
+        );
     }
 }
 

@@ -17,7 +17,7 @@ use jetty_platform::{
     PlatformError, connect_at, create_private_dir_all, runtime_dir, socket_path_in, state_dir,
 };
 
-use crate::log::{KEEPER_ARG, LOG_ARG, open_log};
+use crate::log::{KEEPER_ARG, LOG_ARG, TAKE_OVER_ARG, open_log};
 use crate::state_lock::pause_until;
 
 /// How long the daemonizing `jetty-server` waits for the server it started to answer on the
@@ -25,7 +25,7 @@ use crate::state_lock::pause_until;
 /// A server still starting after this (waiting for a finishing server's lock, up to
 /// [`LOCK_WAIT`](crate::state_lock::LOCK_WAIT)) is left running and reported as started; the
 /// client's own retry covers it.
-const DAEMON_WAIT: Duration = Duration::from_secs(2);
+pub(crate) const DAEMON_WAIT: Duration = Duration::from_secs(2);
 /// The pause between the daemonizing `jetty-server`'s checks on the server it started.
 const DAEMON_POLL: Duration = Duration::from_millis(20);
 /// The foreground server's exit code when it refuses to start because another server uses its
@@ -78,6 +78,14 @@ fn child_args(log: &Path, keeper: bool) -> Vec<OsString> {
     args
 }
 
+/// The command line an upgrade's starter has the keeper start the newer build's server with: [`child_args`] through
+/// the keeper, [`TAKE_OVER_ARG`] after [`KEEPER_ARG`].
+fn take_over_args(log: &Path) -> Vec<OsString> {
+    let mut args = child_args(log, true);
+    args.insert(2, OsString::from(TAKE_OVER_ARG));
+    args
+}
+
 /// Starts `jetty-server --foreground` in the background ([`start_in_background`]), with its
 /// output going to the log file, then waits for it as [`wait_for_start`] does. A server that
 /// exited first is reported in one line on stderr ([`start_failure`]) and a failed exit; the
@@ -94,6 +102,26 @@ pub(crate) fn daemonize() -> anyhow::Result<ExitCode> {
             ExitCode::FAILURE
         }
     })
+}
+
+/// `jetty-server --take-over`, which a newer build's window runs to upgrade (ADR-0037): has the keeper start this
+/// executable as the server that takes over from the running one, and waits for the upgrade to end
+/// ([`keeper::take_over`]). Prints one line on stdout and exits 0 when the new server took over, [`keeper::EXIT_BUSY`]
+/// (75) when another upgrade is in progress, 1 when it did not happen (the line says why).
+///
+/// # Errors
+/// No state folder.
+#[cfg(target_os = "linux")]
+pub(crate) fn take_over() -> anyhow::Result<ExitCode> {
+    let dir = state_dir()?;
+    create_private_dir_all(&dir).with_context(|| format!("create {}", dir.display()))?;
+    let log = dir.join("server.log");
+    let outcome = match runtime_dir().context("find the runtime folder") {
+        Ok(runtime) => keeper::take_over(&runtime, &dir, &log),
+        Err(e) => keeper::TookOver::Failed(format!("{e:#}")),
+    };
+    println!("{}", outcome.line());
+    Ok(ExitCode::from(outcome.exit_code()))
 }
 
 /// Has the keeper start the server as its child ([`keeper::start_server`]), the whole start
@@ -290,7 +318,8 @@ mod tests {
                 parse_foreground(&args),
                 Some(Foreground {
                     log: ForegroundLog::File(log),
-                    keeper
+                    keeper,
+                    take_over: false,
                 })
             );
             // A log path that is not UTF-8 is not passed: the child logs to its stderr, the log.
@@ -300,10 +329,21 @@ mod tests {
                 parse_foreground(&args),
                 Some(Foreground {
                     log: ForegroundLog::Stderr,
-                    keeper
+                    keeper,
+                    take_over: false,
                 })
             );
         }
+        // The server an upgrade's starter has the keeper start.
+        let args = strings(take_over_args(log));
+        assert_eq!(
+            parse_foreground(&args),
+            Some(Foreground {
+                log: ForegroundLog::File(log),
+                keeper: true,
+                take_over: true,
+            })
+        );
         // The argument is hidden.
         assert!(!USAGE.contains(LOG_ARG));
     }

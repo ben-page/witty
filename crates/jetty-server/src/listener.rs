@@ -144,6 +144,35 @@ pub(crate) struct Listening {
     accept_wait: Duration,
 }
 
+/// What [`Listening::start`] needs besides the listener, kept by a server that starts listening only later: an
+/// upgrade's new server, once the older one released its listeners (ADR-0037).
+pub(crate) struct ListenPlan {
+    pub(crate) router: Sender<RouterMsg>,
+    pub(crate) epoch: Instant,
+    pub(crate) budget: QueueBudget,
+    pub(crate) latency: Arc<KeyStamps>,
+    pub(crate) shutdown: ShutdownListener,
+    pub(crate) handshake: Duration,
+}
+
+impl ListenPlan {
+    /// [`Listening::start`] on `listener`.
+    ///
+    /// # Errors
+    /// As [`Listening::start`].
+    pub(crate) fn start(self, listener: Listener) -> io::Result<Listening> {
+        Listening::start(
+            listener,
+            self.router,
+            self.epoch,
+            self.budget,
+            self.latency,
+            self.shutdown,
+            self.handshake,
+        )
+    }
+}
+
 impl Listening {
     /// Starts the accept thread on `listener`; `shutdown` is what
     /// [`stop`](Self::stop) wakes it with, and each connection has

@@ -1,7 +1,8 @@
-//! An upgrade (ADR-0037, "The handoff"): this server hands its terminals, their screens, the workspaces, its
+//! An upgrade (ADR-0037, "The handoff"): an older server hands its terminals, their screens, the workspaces, its
 //! listeners and its locks to a newer build's server, which the keeper paired it with over a socketpair, relaunches
-//! its windows as the newer build, and exits. The router decides (the older server's side is `old`); the takeover
-//! thread (`peer`) speaks the protocol.
+//! its windows as the newer build, and exits. The router decides on either side: the older server's is `old`, its
+//! takeover thread (`peer`) speaking the protocol; the newer server's is `new` (with its fallback steps), its
+//! takeover thread `incoming`. The rest of this page is the older server's side.
 //!
 //! The older server's states ([`TakeoverState`]):
 //! - **`Idle`**: serving as usual.
@@ -26,6 +27,8 @@
 //!
 //! The router does no I/O on the channel: the thread's reads and writes end when it shuts the channel down.
 
+mod incoming;
+mod new;
 mod old;
 mod peer;
 
@@ -42,6 +45,7 @@ use super::placement::PendingTab;
 use super::{Router, RouterMsg};
 use crate::ServerLocks;
 use crate::client::ClientLink;
+pub(crate) use incoming::IncomingEvent;
 pub(crate) use peer::PeerEvent;
 
 /// How long the router waits for the takeover thread to have sent `Released`.
@@ -62,6 +66,13 @@ pub(crate) enum TakeoverMsg {
         id: u64,
         /// What happened.
         event: PeerEvent,
+    },
+    /// This server is an upgrade's new server: its takeover thread of takeover `id` reports (see `new`).
+    Incoming {
+        /// The takeover.
+        id: u64,
+        /// What happened.
+        event: IncomingEvent,
     },
 }
 
@@ -88,8 +99,13 @@ pub(super) struct Takeover {
     tx: Sender<RouterMsg>,
     /// The locks to hand over; `None`: this server refuses an upgrade.
     locks: Option<ServerLocks>,
-    /// The layouts as bytes; `None`: this server refuses an upgrade.
+    /// The layouts as bytes; `None`: this server refuses an upgrade, and as an upgrade's new server reads no layout
+    /// it is sent.
     codec: Option<Arc<dyn LayoutCodec>>,
+    /// As an upgrade's new server, the takeover under way, until `Released` and the listeners (see `new`).
+    incoming: Option<new::Incoming>,
+    /// As an upgrade's new server, it gave up: the router ends without dropping anything.
+    aborted: bool,
 }
 
 /// A handoff under way.
@@ -121,15 +137,28 @@ impl Takeover {
             tx,
             locks,
             codec,
+            incoming: None,
+            aborted: false,
         }
     }
 
-    /// Whether a handoff runs and has not handed over: this server serves no input and starts no terminal.
+    /// Whether a handoff runs and has not handed over, or this server takes over from an older one and has not
+    /// taken over yet: this server serves no input and starts no terminal.
     pub(super) fn is_active(&self) -> bool {
         matches!(
             self.state,
             TakeoverState::Paused | TakeoverState::AwaitingReady
-        )
+        ) || self.incoming.is_some()
+    }
+
+    /// Whether this server is an upgrade's new server that has not taken over yet.
+    pub(super) fn is_incoming(&self) -> bool {
+        self.incoming.is_some()
+    }
+
+    /// Whether this server, an upgrade's new server, gave up: the router ends.
+    pub(super) fn aborted(&self) -> bool {
+        self.aborted
     }
 
     /// Whether this server handed itself over: the router ends.
@@ -139,10 +168,12 @@ impl Takeover {
 
     /// When the current stage's bound passes, while a handoff runs.
     pub(super) fn deadline(&self) -> Option<Instant> {
-        self.current
+        let old = self
+            .current
             .as_ref()
             .filter(|_| self.is_active())
-            .map(|h| h.deadline)
+            .map(|h| h.deadline);
+        old.or_else(|| self.incoming.as_ref().and_then(new::Incoming::deadline))
     }
 
     /// Whether `msg` is dropped: while a handoff runs, everything but `Sync` (answered, so a window can still tell
@@ -208,6 +239,7 @@ impl Router {
                     PeerEvent::Failed(why) => self.abort_takeover(&why),
                 }
             }
+            TakeoverMsg::Incoming { id, event } => self.incoming_event(id, event),
         }
     }
 }
