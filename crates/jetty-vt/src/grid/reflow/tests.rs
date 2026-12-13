@@ -469,7 +469,7 @@ fn a_held_row_costs_the_bytes_the_multiple_assumes() {
     let worst = History::REFLOW_CAP_MULTIPLE * 1_000_000 * per_row;
     assert!(
         worst <= 256 << 20,
-        "{worst} bytes of headers pass 256 MiB: D10 says the multiple becomes 2"
+        "{worst} bytes of headers pass 256 MiB: the reflow cap multiple must become 2"
     );
 
     // Measured: a history at four caps whose every row is a line alone, made by pushes after the reflow. The cap is
