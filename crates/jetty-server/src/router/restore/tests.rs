@@ -21,10 +21,12 @@ impl LayoutStore for HeldLayout {
     fn load(&self) -> Result<SavedLayout, StoreError> {
         Ok(SavedLayout {
             workspaces: vec![SavedWorkspace {
+                id: None,
                 name: "restored".into(),
                 renamed: false,
                 repo: None,
                 tabs: vec![SavedTab {
+                    id: None,
                     tree: SavedPane::Leaf(SavedTerminal {
                         title: "a".into(),
                         running: Some(HELD.to_owned()),

@@ -200,6 +200,7 @@ fn leaf(cwd: &str) -> SavedPane {
 
 fn workspace(name: &str, tabs: Vec<SavedTab>) -> SavedWorkspace {
     SavedWorkspace {
+        id: None,
         name: name.into(),
         renamed: false,
         repo: None,
@@ -211,6 +212,7 @@ fn workspace(name: &str, tabs: Vec<SavedTab>) -> SavedWorkspace {
 
 fn tab(tree: SavedPane) -> SavedTab {
     SavedTab {
+        id: None,
         tree,
         focused: 99,
         custom_title: None,
@@ -360,9 +362,9 @@ fn an_adopted_leaf_keeps_its_id_and_holds_nothing() {
     assert_eq!(info.profile.as_deref(), Some("Top"));
     assert_eq!(info.launched, ["htop"]);
     assert_eq!(info.cwd.path(), Some("/a"));
-    // The leaf no live program holds is a fresh shell under a new id: its saved id is never reused.
+    // The leaf no live program holds is a fresh shell under its saved id.
     assert_eq!(spawned(&fx), vec![panes[1]]);
-    assert_ne!(panes[1], TerminalId::from(6));
+    assert_eq!(panes[1], TerminalId::from(6));
     assert!(
         !fx.iter()
             .any(|e| matches!(e, Effect::SpawnTerminal { id, .. } if *id == panes[0]))
@@ -417,11 +419,9 @@ fn new_ids_start_after_the_largest_adopted_id() {
     };
     let mut r = Model::new(vec![]);
     let fx = r.restore(saved, &ids(&[40, 2]), &no_resume, UnixSeconds(5));
-    // The saved leaf 3 that no program holds gets a new id past every adopted one.
-    let fresh = spawned(&fx);
-    assert_eq!(fresh.len(), 1);
-    assert!(fresh[0].get() > 40, "{fresh:?}");
-    // So do the workspaces and tabs, and whatever comes later.
+    // The saved leaf 3 that no program holds is a fresh shell under its saved id.
+    assert_eq!(spawned(&fx), ids(&[3]));
+    // The workspaces and tabs saved without ids get ones past every adopted id, and so does whatever comes later.
     for ws in r.detached() {
         assert!(ws.get() > 40);
         for t in &r.workspace(*ws).unwrap().tabs {
@@ -435,8 +435,7 @@ fn new_ids_start_after_the_largest_adopted_id() {
     assert!(spawned(&fx).iter().all(|t| t.get() > 40));
 }
 
-/// A fresh shell's id never equals any saved leaf's id: if this server crashes before it saves its own layout, the
-/// next takes the fresh shell over by its id and would put it in the leaf the saved layout names by that id.
+/// A leaf not taken over is a fresh shell under its saved id; no id issued later is any saved id.
 #[test]
 fn new_ids_start_after_the_largest_saved_id() {
     let saved = SavedLayout {
@@ -459,9 +458,92 @@ fn new_ids_start_after_the_largest_saved_id() {
     let mut r = Model::new(vec![]);
     // Nothing is taken over: every leaf is a fresh shell.
     let fx = r.restore(saved, &[], &no_resume, UnixSeconds(5));
-    let fresh = spawned(&fx);
-    assert_eq!(fresh.len(), 4);
-    assert!(fresh.iter().all(|t| t.get() > 6), "{fresh:?}");
+    let mut fresh: Vec<u64> = spawned(&fx).iter().map(|t| t.get()).collect();
+    fresh.sort_unstable();
+    assert_eq!(fresh, [1, 2, 3, 6]);
+    let (_, fx) = r
+        .attach_window_to_new(w(1), None, Launch::default())
+        .unwrap();
+    assert!(spawned(&fx).iter().all(|t| t.get() > 6));
+}
+
+fn saved_ids_workspace(id: u64, tab_id: u64, terminal: u64) -> SavedWorkspace {
+    SavedWorkspace {
+        id: Some(id.into()),
+        ..workspace(
+            &format!("w{id}"),
+            vec![SavedTab {
+                id: Some(tab_id.into()),
+                ..tab(SavedPane::Leaf(adopted_leaf(terminal, "/a")))
+            }],
+        )
+    }
+}
+
+#[test]
+fn restore_keeps_saved_workspace_tab_and_terminal_ids() {
+    let saved = SavedLayout {
+        workspaces: vec![
+            saved_ids_workspace(40, 41, 42),
+            saved_ids_workspace(7, 8, 9),
+        ],
+    };
+    let mut r = Model::new(vec![]);
+    let fx = r.restore(saved.clone(), &[], &no_resume, UnixSeconds(5));
+    let got: Vec<(u64, u64, u64)> = r
+        .detached()
+        .iter()
+        .map(|id| {
+            let wk = r.workspace(*id).unwrap();
+            let t = &wk.tabs[0];
+            (id.get(), t.id.get(), t.focused.get())
+        })
+        .collect();
+    assert_eq!(got, [(40, 41, 42), (7, 8, 9)]);
+    let mut spawn: Vec<u64> = spawned(&fx).iter().map(|t| t.get()).collect();
+    spawn.sort_unstable();
+    assert_eq!(spawn, [9, 42]);
+    // The layout it saves again names the same ids.
+    assert_eq!(
+        r.saved_layout()
+            .workspaces
+            .iter()
+            .map(|w| w.id.map(WorkspaceId::get))
+            .collect::<Vec<_>>(),
+        [Some(40), Some(7)]
+    );
+}
+
+#[test]
+fn ids_generated_after_restore_never_collide() {
+    let saved = SavedLayout {
+        workspaces: vec![
+            saved_ids_workspace(5, 60, 6),
+            // A repeated id is kept once; the repeat is issued a new one.
+            saved_ids_workspace(5, 60, 6),
+        ],
+    };
+    let mut r = Model::new(vec![]);
+    r.restore(saved, &[], &no_resume, UnixSeconds(5));
+    let (new_ws, _) = r
+        .attach_window_to_new(w(1), None, Launch::default())
+        .unwrap();
+    let workspaces: Vec<u64> = r.detached().iter().map(|d| d.get()).collect();
+    assert_eq!(workspaces[0], 5);
+    assert_ne!(workspaces[1], 5);
+    assert!(new_ws.get() > 60, "{new_ws:?}");
+    // Every workspace, tab and terminal id is its own.
+    let mut seen = std::collections::BTreeSet::new();
+    for wk in r.detached().iter().chain([&new_ws]) {
+        let wk = r.workspace(*wk).unwrap();
+        assert!(seen.insert(("ws", wk.id.get())));
+        for t in &wk.tabs {
+            assert!(seen.insert(("tab", t.id.get())));
+            for term in t.layout.terminals() {
+                assert!(seen.insert(("term", term.get())));
+            }
+        }
+    }
 }
 
 #[test]

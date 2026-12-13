@@ -150,10 +150,12 @@ mod tests {
     fn layout(cwd: &str, title: &str) -> SavedLayout {
         SavedLayout {
             workspaces: vec![SavedWorkspace {
+                id: None,
                 name: "w".into(),
                 renamed: false,
                 repo: None,
                 tabs: vec![SavedTab {
+                    id: None,
                     tree: SavedPane::Leaf(SavedTerminal {
                         cwd: Some(cwd.into()),
                         title: title.into(),

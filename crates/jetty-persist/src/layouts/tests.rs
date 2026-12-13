@@ -1,5 +1,5 @@
 use super::*;
-use jetty_core::TerminalId;
+use jetty_core::{TabId, TerminalId, WorkspaceId};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
@@ -44,10 +44,12 @@ fn sample() -> SavedLayout {
     SavedLayout {
         workspaces: vec![
             SavedWorkspace {
+                id: None,
                 name: "brave-otter".into(),
                 renamed: false,
                 repo: None,
                 tabs: vec![SavedTab {
+                    id: None,
                     tree: SavedPane::Leaf(term("/home")),
                     focused: 0,
                     custom_title: None,
@@ -56,11 +58,13 @@ fn sample() -> SavedLayout {
                 scratch: None,
             },
             SavedWorkspace {
+                id: None,
                 name: "jetty".into(),
                 renamed: true,
                 repo: Some(RepoId::new("/w/.git".into())),
                 tabs: vec![
                     SavedTab {
+                        id: None,
                         tree: SavedPane::Split {
                             dir: SplitDir::Right,
                             ratio: 0.3,
@@ -76,6 +80,7 @@ fn sample() -> SavedLayout {
                         custom_title: Some("servers".into()),
                     },
                     SavedTab {
+                        id: None,
                         tree: SavedPane::Leaf(term("/w/docs")),
                         focused: 0,
                         custom_title: None,
@@ -119,7 +124,7 @@ fn the_file_is_versioned_and_holds_no_screen_contents() {
     let v: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(dir.path().join("layouts.json")).unwrap())
             .unwrap();
-    assert_eq!(v["version"], 2);
+    assert_eq!(v["version"], 3);
     let tab = &v["workspaces"][1]["tabs"][0];
     assert_eq!(tab["tree"]["split"]["dir"], "right");
     let leaf = &tab["tree"]["split"]["a"]["leaf"];
@@ -189,16 +194,16 @@ fn a_corrupt_file_is_moved_aside() {
 fn a_newer_file_restores_nothing_and_is_never_overwritten() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("layouts.json");
-    let newer = r#"{"version": 3, "workspaces": [], "windows": []}"#;
+    let newer = r#"{"version": 4, "workspaces": [], "windows": []}"#;
     fs::write(&file, newer).unwrap();
     let store = JsonLayoutStore::new(dir.path());
     assert!(matches!(
         store.load(),
-        Err(StoreError::Newer { found: 3, .. })
+        Err(StoreError::Newer { found: 4, .. })
     ));
     assert!(matches!(
         store.save(&sample()),
-        Err(StoreError::Newer { found: 3, .. })
+        Err(StoreError::Newer { found: 4, .. })
     ));
     assert_eq!(fs::read_to_string(&file).unwrap(), newer);
 }
@@ -261,8 +266,10 @@ fn with_ids() -> SavedLayout {
     }
     let mut layout = sample();
     let mut next = 11;
-    for wk in &mut layout.workspaces {
-        for t in &mut wk.tabs {
+    for (i, wk) in (7..).zip(&mut layout.workspaces) {
+        wk.id = Some(WorkspaceId::from(i));
+        for (j, t) in (8 * i..).zip(&mut wk.tabs) {
+            t.id = Some(TabId::from(j));
             number(&mut t.tree, &mut next);
         }
     }
@@ -310,10 +317,10 @@ fn a_version_1_layout_migrates_with_no_ids() {
     assert_eq!(leaves[0].command, ["htop"]);
     assert_eq!(leaves[1].held.as_deref(), Some("make"));
     assert_eq!(wk.scratch.as_ref().map(|s| s.id), Some(None));
-    // Saved again, it is version 2.
+    // Saved again, it is the current version.
     store.save(&loaded).unwrap();
     let v: serde_json::Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
-    assert_eq!(v["version"], 2);
+    assert_eq!(v["version"], 3);
     assert_eq!(store.load().unwrap(), loaded);
 }
 
@@ -334,4 +341,50 @@ fn an_id_out_of_range_is_dropped_keeping_the_terminal() {
         };
         assert_eq!((t.id, t.cwd.as_deref()), (None, Some("/ok")), "{id}");
     }
+}
+
+#[test]
+fn a_previous_version_layout_migrates_without_ids() {
+    let v2 = br#"{"version":2,"workspaces":[{"name":"w","tabs":[{"tree":{"leaf":{"id":11,"cwd":"/a"}}}]}]}"#;
+    let loaded = decode_layout(v2).unwrap();
+    let wk = &loaded.workspaces[0];
+    assert_eq!(wk.id, None);
+    assert_eq!(wk.tabs[0].id, None);
+    assert_eq!(
+        wk.tabs[0].tree.terminals()[0].id,
+        Some(TerminalId::from(11))
+    );
+    // A version 1 layout the same, with no terminal id either.
+    let v1 =
+        br#"{"version":1,"workspaces":[{"name":"w","tabs":[{"tree":{"leaf":{"cwd":"/a"}}}]}]}"#;
+    let loaded = decode_layout(v1).unwrap();
+    assert_eq!(loaded.workspaces[0].tabs[0].id, None);
+    assert_eq!(loaded.workspaces[0].tabs[0].tree.terminals()[0].id, None);
+}
+
+#[test]
+fn decode_refuses_a_newer_version() {
+    let newer = br#"{"version":4,"workspaces":[]}"#;
+    assert!(matches!(
+        decode_layout(newer),
+        Err(StoreError::Newer {
+            found: 4,
+            supported: 3,
+            ..
+        })
+    ));
+    assert!(matches!(
+        decode_layout(b"not json"),
+        Err(StoreError::Corrupt(_))
+    ));
+}
+
+#[test]
+fn encode_then_decode_is_identity() {
+    let layout = with_ids();
+    assert_eq!(decode_layout(&encode_layout(&layout)).unwrap(), layout);
+    let v: serde_json::Value = serde_json::from_slice(&encode_layout(&layout)).unwrap();
+    assert_eq!(v["version"], 3);
+    assert_eq!(v["workspaces"][0]["id"], 7);
+    assert_eq!(v["workspaces"][0]["tabs"][0]["id"], 56);
 }

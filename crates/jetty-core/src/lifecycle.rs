@@ -183,6 +183,16 @@ impl Model {
         detached_at: Option<UnixSeconds>,
     ) -> WorkspaceId {
         let id: WorkspaceId = self.ids.next();
+        self.create_workspace_as(id, shown_in, detached_at)
+    }
+
+    /// [`create_workspace`](Self::create_workspace) under `id`, which no workspace holds.
+    fn create_workspace_as(
+        &mut self,
+        id: WorkspaceId,
+        shown_in: Option<WindowId>,
+        detached_at: Option<UnixSeconds>,
+    ) -> WorkspaceId {
         let workspaces = &self.workspaces;
         let name = self.names.next_free(
             |n| workspaces.values().any(|w| w.name == n),

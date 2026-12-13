@@ -2,17 +2,17 @@
 
 use jetty_core::{
     AdapterId, AgentSessionId, ID_LIMIT, LayoutStore, RepoId, SavedAgent, SavedLayout, SavedPane,
-    SavedTab, SavedTerminal, SavedWorkspace, SplitDir, StoreError, TerminalId,
+    SavedTab, SavedTerminal, SavedWorkspace, SplitDir, StoreError, TabId, TerminalId, WorkspaceId,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
 
 use crate::store::{MAX_PROFILE_NAME, is_valid_profile_name, keep, text_if};
-use crate::versioned::{JsonFormat, VersionedJsonFile, no_older_version};
+use crate::versioned::{JsonFormat, VersionedJsonFile, decode, encode, no_older_version};
 
 /// Stores the saved workspace layouts in `<dir>/layouts.json`
-/// (`{"version":2,"workspaces":[…]}`; the shared rules of `versioned` apply: a newer file is left alone, an
+/// (`{"version":3,"workspaces":[…]}`; the shared rules of `versioned` apply: a newer file is left alone, an
 /// unreadable one is moved aside).
 pub struct JsonLayoutStore {
     file: VersionedJsonFile<LayoutFormat>,
@@ -30,11 +30,12 @@ impl JsonLayoutStore {
 
 const FILE_NAME: &str = "layouts.json";
 
-/// `layouts.json`, at version 2. Version 2 added each terminal's `id` (ADR-0037).
+/// `layouts.json`, at version 3. Version 2 added each terminal's `id` (ADR-0037); version 3 added each workspace's
+/// and tab's.
 struct LayoutFormat;
 
 impl JsonFormat for LayoutFormat {
-    const VERSION: u32 = 2;
+    const VERSION: u32 = 3;
     type Body = BodyDto;
 
     fn migrate(from: u32, body: Value) -> Result<Value, serde_json::Error> {
@@ -42,7 +43,8 @@ impl JsonFormat for LayoutFormat {
             // Version 2 only added a terminal's optional `id`, which version 1 never wrote: a version 1 body is a
             // version 2 body whose terminals have no id. It is parsed as one here, so a body that is not one fails
             // as corrupt at this step.
-            1 => serde_json::to_value(BodyDto::deserialize(body)?),
+            // Version 3 added a workspace's and a tab's optional `id`, which version 2 never wrote: the same.
+            1 | 2 => serde_json::to_value(BodyDto::deserialize(body)?),
             // Version 1 is the first: no older version exists.
             _ => Err(no_older_version(from)),
         }
@@ -56,6 +58,9 @@ struct BodyDto {
 
 #[derive(Serialize, Deserialize)]
 struct WorkspaceDto {
+    /// Since version 3.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    id: Option<u64>,
     name: String,
     #[serde(default)]
     renamed: bool,
@@ -70,6 +75,9 @@ struct WorkspaceDto {
 
 #[derive(Serialize, Deserialize)]
 struct TabDto {
+    /// Since version 3.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    id: Option<u64>,
     tree: PaneDto,
     #[serde(default)]
     focused: usize,
@@ -127,6 +135,7 @@ struct AgentDto {
 impl From<&SavedWorkspace> for WorkspaceDto {
     fn from(w: &SavedWorkspace) -> Self {
         Self {
+            id: w.id.map(WorkspaceId::get),
             name: w.name.clone(),
             renamed: w.renamed,
             repo: w.repo.as_ref().map(|r| r.as_str().to_owned()),
@@ -140,6 +149,7 @@ impl From<&SavedWorkspace> for WorkspaceDto {
 impl From<&SavedTab> for TabDto {
     fn from(t: &SavedTab) -> Self {
         Self {
+            id: t.id.map(TabId::get),
             tree: PaneDto::from(&t.tree),
             focused: t.focused,
             custom_title: t.custom_title.clone(),
@@ -183,6 +193,15 @@ impl From<&SavedTerminal> for TerminalDto {
     }
 }
 
+/// A stored id as `make` builds it, unless it is one core never issues (0, or at or past `ID_LIMIT`).
+fn keep_id<T>(id: Option<u64>, make: fn(u64) -> T) -> Option<T> {
+    keep(
+        id,
+        |id| (1..ID_LIMIT).contains(&id).then(|| make(id)),
+        || tracing::warn!(field = "id", "dropped a stored layout value core rejects"),
+    )
+}
+
 /// `s` cut to [`MAX_PROFILE_NAME`] characters (the core display-name cap), without NULs.
 fn display_text(s: &str) -> String {
     let clean: String = s.chars().filter(|c| *c != '\0').collect();
@@ -198,6 +217,7 @@ fn display_text(s: &str) -> String {
 impl From<WorkspaceDto> for SavedWorkspace {
     fn from(w: WorkspaceDto) -> Self {
         Self {
+            id: keep_id(w.id, WorkspaceId::from),
             name: display_text(&w.name),
             renamed: w.renamed,
             repo: w.repo.map(RepoId::new),
@@ -211,6 +231,7 @@ impl From<WorkspaceDto> for SavedWorkspace {
 impl From<TabDto> for SavedTab {
     fn from(t: TabDto) -> Self {
         Self {
+            id: keep_id(t.id, TabId::from),
             tree: SavedPane::from(t.tree),
             focused: t.focused,
             custom_title: t.custom_title.as_deref().map(display_text),
@@ -242,11 +263,7 @@ impl From<TerminalDto> for SavedTerminal {
         };
         let command_ok = || text_if(jetty_core::is_valid_command_text);
         Self {
-            id: keep(
-                t.id,
-                |id| (1..ID_LIMIT).contains(&id).then(|| TerminalId::from(id)),
-                || dropped("id"),
-            ),
+            id: keep_id(t.id, TerminalId::from),
             cwd: keep(t.cwd, text_if(|c| !c.contains('\0')), || dropped("cwd")),
             title: display_text(&t.title),
             profile: keep(t.profile, text_if(is_valid_profile_name), || {
@@ -280,20 +297,50 @@ impl From<TerminalDto> for SavedTerminal {
     }
 }
 
+fn layout_of(body: BodyDto) -> SavedLayout {
+    SavedLayout {
+        workspaces: body
+            .workspaces
+            .into_iter()
+            .map(SavedWorkspace::from)
+            .collect(),
+    }
+}
+
+fn body_of(layout: &SavedLayout) -> BodyDto {
+    BodyDto {
+        workspaces: layout.workspaces.iter().map(WorkspaceDto::from).collect(),
+    }
+}
+
+/// `layout` as the bytes `layouts.json` holds (the file's current version), so a layout can travel without a file.
+#[must_use]
+pub fn encode_layout(layout: &SavedLayout) -> Vec<u8> {
+    // Cannot fail: the body is plain strings, numbers and lists, and a ratio JSON cannot hold is saved as 0.5.
+    encode::<LayoutFormat>(&body_of(layout)).unwrap_or_default()
+}
+
+/// The layout in `bytes`, written by [`encode_layout`] of this or an older version (migrated); what core or the wire
+/// would refuse is dropped, as when the file loads.
+///
+/// # Errors
+///
+/// [`StoreError::Newer`] for a layout of a newer version (nothing is changed), [`StoreError::Corrupt`] for bytes that
+/// are not a layout.
+pub fn decode_layout(bytes: &[u8]) -> Result<SavedLayout, StoreError> {
+    decode::<LayoutFormat>(bytes, "layout bytes").map(layout_of)
+}
+
 impl LayoutStore for JsonLayoutStore {
     fn load(&self) -> Result<SavedLayout, StoreError> {
         Ok(self
             .file
             .load()?
-            .map_or_else(SavedLayout::default, |b| SavedLayout {
-                workspaces: b.workspaces.into_iter().map(SavedWorkspace::from).collect(),
-            }))
+            .map_or_else(SavedLayout::default, layout_of))
     }
 
     fn save(&self, layout: &SavedLayout) -> Result<(), StoreError> {
-        self.file.save(&BodyDto {
-            workspaces: layout.workspaces.iter().map(WorkspaceDto::from).collect(),
-        })
+        self.file.save(&body_of(layout))
     }
 }
 

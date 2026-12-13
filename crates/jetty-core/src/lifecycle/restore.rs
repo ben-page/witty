@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use super::{Effect, Model};
 use crate::agent::{AdapterId, AgentSessionId};
-use crate::ids::{ID_LIMIT, TerminalId, WorkspaceId};
+use crate::ids::{ID_LIMIT, TabId, TerminalId, WorkspaceId};
 use crate::layout::{Layout, MAX_SPLIT_DEPTH, MAX_SPLIT_RATIO, MIN_SPLIT_RATIO};
 use crate::model::{Launch, MAX_WORKSPACE_NAME, Scratch, Tab, TerminalInfo, cut_chars};
 use crate::saved::{SavedAgent, SavedLayout, SavedPane, SavedTab, SavedTerminal, SavedWorkspace};
@@ -23,8 +23,23 @@ struct Restoring<'a> {
     resume: &'a dyn Fn(&AdapterId, &AgentSessionId) -> Option<Vec<String>>,
     /// The terminals taken over that no leaf has taken yet.
     adopting: BTreeSet<TerminalId>,
+    /// The ids this restore has already given a workspace, a tab or a terminal: a saved id repeated is not kept twice.
+    kept: Kept,
     /// The effects so far.
     fx: Vec<Effect>,
+}
+
+/// The saved ids a restore has kept so far.
+#[derive(Default)]
+struct Kept {
+    workspaces: BTreeSet<WorkspaceId>,
+    tabs: BTreeSet<TabId>,
+    terminals: BTreeSet<TerminalId>,
+}
+
+/// Whether `raw` is an id core may keep: one it issues.
+fn issuable(raw: u64) -> bool {
+    (1..ID_LIMIT).contains(&raw)
 }
 
 impl Model {
@@ -60,6 +75,7 @@ impl Model {
                     .position(|t| *t == tab.focused)
                     .unwrap_or(0);
                 Some(SavedTab {
+                    id: Some(tab.id),
                     tree,
                     focused,
                     custom_title: tab.custom_title.clone(),
@@ -70,6 +86,7 @@ impl Model {
             return None;
         }
         Some(SavedWorkspace {
+            id: Some(wk.id),
             name: wk.name.clone(),
             renamed: wk.renamed,
             repo: wk.repo.clone(),
@@ -95,7 +112,9 @@ impl Model {
         })
     }
 
-    /// Restores `saved` as detached workspaces, most recently used last in the detached list. Every terminal starts
+    /// Restores `saved` as detached workspaces, most recently used last in the detached list. Every workspace, tab and
+    /// terminal keeps its saved id, unless that id is 0, at or past the id limit, live, or already kept by this restore
+    /// (it then gets a new one); so a window of the server that saved can attach by the id it knew. Every terminal starts
     /// as the shell in its saved folder, with its profile's name and its saved title; nothing it ran runs again: the
     /// command [`SavedTerminal::held_command`] picks (with `resume` for agents) is held on the terminal until the
     /// user runs or dismisses it. A workspace without a tab, and a tab deeper than [`MAX_SPLIT_DEPTH`], are skipped;
@@ -106,9 +125,9 @@ impl Model {
     /// name it), holding no command ([`Effect::AdoptTerminal`]). Those no restored leaf names come back first in the
     /// detached list, so after the saved ones, in a new workspace named "Recovered" with one tab each (or a generated
     /// name, if that one is taken). An id already live, 0, or at or past the id limit is not taken over. Every id
-    /// issued from now on is past the largest adopted one and the largest saved one. A saved leaf whose id is not
-    /// adopted is a fresh shell under a new id, never one a leaf of `saved` names: until this server saves its own
-    /// layout, a crash makes `saved` the layout the next server places the terminals it takes over by.
+    /// issued from now on is past the largest adopted one and the largest saved one, of any kind, so a new id never
+    /// collides with a kept one, nor, until this server saves its own layout, with one a crash leaves `saved` naming
+    /// for the next server's takeover.
     pub fn restore(
         &mut self,
         saved: SavedLayout,
@@ -122,28 +141,22 @@ impl Model {
                 .copied()
                 .filter(|t| (1..ID_LIMIT).contains(&t.get()) && !self.terminals.contains_key(t))
                 .collect();
-            // Before any id is issued, so none collides with a terminal taken over, nor with any saved leaf's id:
-            // until this server saves its own layout, a crash leaves `saved` the layout the next server places
-            // the terminals by, and a fresh shell under another leaf's saved id would land in that leaf.
-            let last_saved = saved
-                .workspaces
-                .iter()
-                .flat_map(|w| {
-                    w.tabs
-                        .iter()
-                        .flat_map(|t| t.tree.terminals())
-                        .chain(w.scratch.as_ref())
-                })
-                .filter_map(|t| t.id)
+            // Before any id is issued, so none collides with a terminal taken over, nor with any saved id.
+            let last = adopting
+                .last()
+                .map(|t| t.get())
+                .into_iter()
+                .chain(saved_ids(&saved))
                 // A damaged id, as a loaded record's, is not one to skip past.
-                .filter(|t| t.get() < ID_LIMIT)
+                .filter(|id| *id < ID_LIMIT)
                 .max();
-            if let Some(last) = adopting.last().copied().max(last_saved) {
-                self.ids.skip_past(last.get());
+            if let Some(last) = last {
+                self.ids.skip_past(last);
             }
             let mut r = Restoring {
                 resume,
                 adopting,
+                kept: Kept::default(),
                 fx: Vec::new(),
             };
             let first = self.detached.len();
@@ -169,7 +182,13 @@ impl Model {
         if tabs.is_empty() {
             return;
         }
-        let ws = self.create_workspace(None, Some(now_unix));
+        let ws = match sw.id.filter(|id| self.workspace_id_free(*id, r)) {
+            Some(id) => {
+                r.kept.workspaces.insert(id);
+                self.create_workspace_as(id, None, Some(now_unix))
+            }
+            None => self.create_workspace(None, Some(now_unix)),
+        };
         let name = cut_chars(sw.name.trim(), MAX_WORKSPACE_NAME).to_owned();
         let taken = self.name_taken(ws, &name);
         let restored: Vec<Tab> = tabs
@@ -178,7 +197,7 @@ impl Model {
                 let layout = self.restore_pane(st.tree, r);
                 let order = layout.terminals();
                 Tab {
-                    id: self.ids.next(),
+                    id: self.restored_tab_id(st.id, r),
                     focused: order[st.focused.min(order.len() - 1)],
                     layout,
                     custom_title: st.custom_title,
@@ -199,6 +218,25 @@ impl Model {
             wk.tabs = restored;
             wk.scratch = scratch;
         }
+    }
+
+    fn workspace_id_free(&self, id: WorkspaceId, r: &Restoring<'_>) -> bool {
+        issuable(id.get()) && !self.workspaces.contains_key(&id) && !r.kept.workspaces.contains(&id)
+    }
+
+    /// `saved` if no tab holds it and this restore has not kept it, else a new id.
+    fn restored_tab_id(&mut self, saved: Option<TabId>, r: &mut Restoring<'_>) -> TabId {
+        let free = |id: &TabId| {
+            issuable(id.get())
+                && !r.kept.tabs.contains(id)
+                && !self
+                    .workspaces
+                    .values()
+                    .any(|w| w.tabs.iter().any(|t| t.id == *id))
+        };
+        let id = saved.filter(free).unwrap_or_else(|| self.ids.next());
+        r.kept.tabs.insert(id);
+        id
     }
 
     /// Whether a workspace other than `ws` is named `name`.
@@ -228,6 +266,7 @@ impl Model {
     /// fresh shell, its command held.
     fn restore_terminal(&mut self, t: SavedTerminal, r: &mut Restoring<'_>) -> TerminalId {
         if let Some(id) = t.id.filter(|id| r.adopting.remove(id)) {
+            r.kept.terminals.insert(id);
             self.adopt_terminal(id, t, &mut r.fx);
             return id;
         }
@@ -236,7 +275,16 @@ impl Model {
             profile: t.profile,
             ..Launch::default()
         };
-        let id = self.spawn_info(t.cwd.clone(), &launch);
+        let id =
+            t.id.filter(|id| {
+                issuable(id.get())
+                    && !self.terminals.contains_key(id)
+                    && !r.adopting.contains(id)
+                    && !r.kept.terminals.contains(id)
+            })
+            .unwrap_or_else(|| self.ids.next());
+        r.kept.terminals.insert(id);
+        self.insert_info(id, t.cwd.clone(), &launch);
         if let Some(info) = self.terminals.get_mut(&id) {
             if !t.title.is_empty() {
                 info.title = t.title;
@@ -280,7 +328,7 @@ impl Model {
             .map(|id| {
                 self.adopt_terminal(id, SavedTerminal::default(), &mut r.fx);
                 Tab {
-                    id: self.ids.next(),
+                    id: self.restored_tab_id(None, r),
                     layout: Layout::Leaf(id),
                     focused: id,
                     custom_title: None,
@@ -349,6 +397,23 @@ fn saved_terminal(info: &TerminalInfo) -> SavedTerminal {
         running: info.command.rerunnable().map(str::to_owned),
         held: info.held.clone(),
     }
+}
+
+/// Every id `saved` names, of workspaces, tabs and terminals.
+fn saved_ids(saved: &SavedLayout) -> impl Iterator<Item = u64> + '_ {
+    saved.workspaces.iter().flat_map(|w| {
+        let terminals = w
+            .tabs
+            .iter()
+            .flat_map(|t| t.tree.terminals())
+            .chain(w.scratch.as_ref())
+            .filter_map(|t| t.id.map(TerminalId::get));
+        let tabs = w.tabs.iter().filter_map(|t| t.id.map(TabId::get));
+        w.id.map(WorkspaceId::get)
+            .into_iter()
+            .chain(tabs)
+            .chain(terminals)
+    })
 }
 
 #[cfg(test)]

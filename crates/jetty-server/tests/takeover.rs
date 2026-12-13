@@ -92,10 +92,12 @@ fn saved(id: u64, cwd: &str) -> SavedTerminal {
 fn layout() -> SavedLayout {
     SavedLayout {
         workspaces: vec![SavedWorkspace {
+            id: None,
             name: "work".into(),
             renamed: true,
             repo: None,
             tabs: vec![SavedTab {
+                id: None,
                 tree: SavedPane::Split {
                     dir: SplitDir::Right,
                     ratio: 0.5,
@@ -150,10 +152,7 @@ fn orphans_are_taken_over_in_their_saved_places_and_the_rest_recovered() {
     assert_eq!(ws.name.as_str(), "work");
     let panes = leaves(&ws.tabs[0]);
     assert_eq!(panes[0], 5, "taken over in place, under its own id");
-    assert!(
-        panes[1] > 9,
-        "a fresh shell, under an id past every one taken over: {panes:?}"
-    );
+    assert_eq!(panes[1], 6, "a fresh shell, under its saved id");
     let five = ws
         .terminals
         .iter()

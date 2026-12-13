@@ -259,11 +259,13 @@ fn saved_workspace(name: &str, tabs: usize) -> SavedWorkspace {
         b: Box::new(leaf(SavedTerminal::default())),
     };
     let mut all = vec![SavedTab {
+        id: None,
         tree: split,
         focused: 1,
         custom_title: Some("servers".to_owned()),
     }];
     all.extend((1..tabs).map(|i| SavedTab {
+        id: None,
         tree: leaf(SavedTerminal {
             title: format!("terminal {i}"),
             ..SavedTerminal::default()
@@ -272,6 +274,7 @@ fn saved_workspace(name: &str, tabs: usize) -> SavedWorkspace {
         custom_title: None,
     }));
     SavedWorkspace {
+        id: None,
         name: name.to_owned(),
         renamed: tabs.is_multiple_of(2),
         repo: Some(RepoId::new("/w/.git".to_owned())),

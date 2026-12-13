@@ -235,6 +235,7 @@ mod tests {
     fn layout(name: &str) -> SavedLayout {
         SavedLayout {
             workspaces: vec![SavedWorkspace {
+                id: None,
                 name: name.into(),
                 renamed: false,
                 repo: None,

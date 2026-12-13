@@ -5,7 +5,7 @@
 use crate::agent::{AdapterId, AgentSessionId};
 use crate::command::is_valid_command_text;
 use crate::context::RepoId;
-use crate::ids::TerminalId;
+use crate::ids::{TabId, TerminalId, WorkspaceId};
 use crate::layout::SplitDir;
 
 /// Every workspace to restore, most recently used last (a plain launch reattaches the last one first).
@@ -18,6 +18,9 @@ pub struct SavedLayout {
 /// One saved workspace.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SavedWorkspace {
+    /// Its id when it was saved; a restore keeps it, so a window of the saved server can attach by it. `None` in a
+    /// layout saved before ids were kept.
+    pub id: Option<WorkspaceId>,
     /// Its name.
     pub name: String,
     /// Whether the user named it (a renamed name is never replaced).
@@ -35,6 +38,8 @@ pub struct SavedWorkspace {
 /// One saved tab.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SavedTab {
+    /// Its id when it was saved; a restore keeps it. `None` in a layout saved before ids were kept.
+    pub id: Option<TabId>,
     /// The split tree.
     pub tree: SavedPane,
     /// The focused terminal, as an index into the tree's reading order.

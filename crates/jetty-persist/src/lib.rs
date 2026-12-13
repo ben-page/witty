@@ -9,5 +9,5 @@ mod versioned;
 
 pub use client_state::JsonClientStateStore;
 pub use consent::JsonConsentStore;
-pub use layouts::JsonLayoutStore;
+pub use layouts::{JsonLayoutStore, decode_layout, encode_layout};
 pub use store::{JsonSessionStore, MAX_PROFILE_NAME};

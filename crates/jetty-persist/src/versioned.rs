@@ -175,11 +175,7 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
         }
         let dir = self.path.parent().unwrap_or(Path::new("."));
         jetty_platform::create_private_dir_all(dir).map_err(|e| io_err("create", dir, e))?;
-        let file = Envelope {
-            version: F::VERSION,
-            body,
-        };
-        let json = serde_json::to_vec_pretty(&file).map_err(|e| StoreError::Io {
+        let json = encode::<F>(body).map_err(|e| StoreError::Io {
             action: "encode",
             path: self.path.display().to_string(),
             source: Box::new(e),
@@ -213,6 +209,33 @@ impl<F: JsonFormat> VersionedJsonFile<F> {
             supported: F::VERSION,
         }
     }
+}
+
+/// The bytes of `body` at the current version: what [`VersionedJsonFile::save`] writes.
+pub(crate) fn encode<F: JsonFormat>(body: &F::Body) -> Result<Vec<u8>, serde_json::Error> {
+    serde_json::to_vec_pretty(&Envelope {
+        version: F::VERSION,
+        body,
+    })
+}
+
+/// The body in `bytes` (the content of a store file), migrated to the current version, as [`VersionedJsonFile::load`]
+/// reads a file but touching no file.
+///
+/// # Errors
+///
+/// [`StoreError::Newer`] (its `path` is `source`) for a newer version, [`StoreError::Corrupt`] for bytes that are not
+/// a body of their own version.
+pub(crate) fn decode<F: JsonFormat>(bytes: &[u8], source: &str) -> Result<F::Body, StoreError> {
+    let version = version_of(bytes).map_err(StoreError::Corrupt)?;
+    if version > u64::from(F::VERSION) {
+        return Err(StoreError::Newer {
+            path: source.to_owned(),
+            found: version,
+            supported: F::VERSION,
+        });
+    }
+    parse::<F>(bytes, version).map_err(StoreError::Corrupt)
 }
 
 /// Parses a body of `version` (`1..=VERSION`) as the current body; the error says why not.
