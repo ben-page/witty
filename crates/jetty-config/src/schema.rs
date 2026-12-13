@@ -45,8 +45,8 @@ pub use settings::{
     ACTIVITY_PANEL_WIDTH_MAX, ACTIVITY_PANEL_WIDTH_MIN, ActivityPanelSettings, ChordModifier,
     ColorScheme, CursorSettings, CursorStyle, FontSettings, GpuSettings, KeyOverrides,
     KeyboardSettings, Loaded, MAX_FONT_FALLBACK_BYTES, MAX_FONT_FALLBACKS, MenuHints, MenuPosition,
-    MenuSettings, NewTerminal, OverviewSettings, PanelSide, PowerPreference, Rgb, RowLayout,
-    Settings, ShellIntegrationSettings, StatusSettings, TAB_MAX_WIDTH_DEFAULT, TAB_MAX_WIDTH_MAX,
-    TAB_MAX_WIDTH_MIN, TabPosition, TabSettings, TabStyle, WindowMode, WindowSettings,
-    WorkspaceSettings,
+    MenuSettings, NewTerminal, OverviewSettings, PanelSide, PowerPreference, RepoMarker, Rgb,
+    RowLayout, Settings, ShellIntegrationSettings, StatusSettings, TAB_MAX_WIDTH_DEFAULT,
+    TAB_MAX_WIDTH_MAX, TAB_MAX_WIDTH_MIN, TabPosition, TabSettings, TabStyle, WindowMode,
+    WindowSettings, WorkspaceSettings,
 };

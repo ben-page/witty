@@ -637,6 +637,17 @@ static ENTRIES: &[Entry] = &[
         write: |s, v| set_bool(&mut s.tabs.wheel_switches, v),
     },
     Entry {
+        key: "tabs.repo_marker",
+        category: Category::TabsAndWindows,
+        label: "Repo marker",
+        hint: Some("How a tab shows its git repo"),
+        kind: Kind::Choice(&[("dot", "Dot"), ("underline", "Underline")]),
+        applies: Applies::Now,
+        previews: true,
+        read: |s| choice(s.tabs.repo_marker),
+        write: |s, v| set_choice(&mut s.tabs.repo_marker, v),
+    },
+    Entry {
         key: "menus.position",
         category: Category::TabsAndWindows,
         label: "Menu bar position",

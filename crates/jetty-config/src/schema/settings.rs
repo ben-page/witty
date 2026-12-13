@@ -22,7 +22,7 @@ pub use sections::{
     ACTIVITY_PANEL_WIDTH_MAX, ACTIVITY_PANEL_WIDTH_MIN, ActivityPanelSettings, ChordModifier,
     CursorSettings, CursorStyle, FontSettings, GpuSettings, KeyOverrides, KeyboardSettings,
     MAX_FONT_FALLBACK_BYTES, MAX_FONT_FALLBACKS, MenuHints, MenuPosition, MenuSettings,
-    NewTerminal, OverviewSettings, PanelSide, PowerPreference, RowLayout, Settings,
+    NewTerminal, OverviewSettings, PanelSide, PowerPreference, RepoMarker, RowLayout, Settings,
     ShellIntegrationSettings, StatusSettings, TAB_MAX_WIDTH_DEFAULT, TAB_MAX_WIDTH_MAX,
     TAB_MAX_WIDTH_MIN, TabPosition, TabSettings, TabStyle, WindowMode, WindowSettings,
     WorkspaceSettings,

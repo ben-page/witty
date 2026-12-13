@@ -175,6 +175,18 @@ pub const TAB_MAX_WIDTH_MAX: f32 = 1200.0;
 /// markers).
 pub const TAB_MAX_WIDTH_DEFAULT: f32 = 502.0;
 
+/// How a tab shows that its terminal is inside a git repo.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+#[non_exhaustive]
+pub enum RepoMarker {
+    /// A small dot beside the tab's title (default).
+    #[default]
+    Dot,
+    /// A line under the tab's title.
+    Underline,
+}
+
 /// Tab bar settings.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -192,6 +204,8 @@ pub struct TabSettings {
     /// next or previous tab, stopping at the ends (default on). Shift+wheel
     /// or a sideways scroll still scrolls the bar.
     pub wheel_switches: bool,
+    /// How a tab shows its git repo.
+    pub repo_marker: RepoMarker,
 }
 
 impl Default for TabSettings {
@@ -201,6 +215,7 @@ impl Default for TabSettings {
             position: TabPosition::default(),
             max_width_px: TAB_MAX_WIDTH_DEFAULT,
             wheel_switches: true,
+            repo_marker: RepoMarker::default(),
         }
     }
 }

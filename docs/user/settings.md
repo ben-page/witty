@@ -145,6 +145,7 @@ Colour overrides were removed: a file that still sets `foreground`, `background`
 | `position` | `"top"` | `top` or `bottom` (no vertical tabs yet) |
 | `max_width_px` | `502.0` | 96.0 to 1200.0; the widest a tab may be, in points: padding, markers, title and branch label; a longer title ends in "…" |
 | `wheel_switches` | `true` | `true` or `false`; the wheel over the tab bar selects the next or previous tab, stopping at the ends; Shift+wheel or a sideways scroll scrolls the bar |
+| `repo_marker` | `"dot"` | `dot` or `underline` |
 
 The Tab menu's Tab Position entries write `position`; `style` is in Settings > Tabs & Windows and in the command
 palette (Tab Style: Wrap, Tab Style: Scroll).
@@ -152,6 +153,9 @@ palette (Tab Style: Wrap, Tab Style: Scroll).
 The default `max_width_px` is the 448-point title room that never cuts a 32-letter Latin title, plus the tab's 54
 fixed points. A tab is never wider than the bar. A branch label shares the tab's text room with the title, and the
 title always keeps at least 42 points, so near the 96-point low end a long branch label is left out.
+
+`repo_marker` picks how a tab in a git repo shows it: `dot` draws a small dot beside the title, `underline` draws a
+line under the title.
 
 With many tabs, `wrap` takes at most a third of the window's height and scrolls beyond that, so the panes always keep
 some height. `scroll` brings the active tab into view when it changes (scrolling away without changing tab is left

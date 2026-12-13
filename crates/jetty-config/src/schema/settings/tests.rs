@@ -49,6 +49,31 @@ fn missing_file_gives_defaults() {
 }
 
 #[test]
+fn repo_marker_defaults_to_dot() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = load_strict(&dir.path().join("nope.toml")).unwrap();
+    assert_eq!(s.tabs.repo_marker, RepoMarker::Dot);
+}
+
+#[test]
+fn repo_marker_reads_underline() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = write(&dir, "[tabs]\nrepo_marker = \"underline\"\n");
+    let s = load_strict(&p).unwrap();
+    assert_eq!(s.tabs.repo_marker, RepoMarker::Underline);
+}
+
+#[test]
+fn an_unknown_repo_marker_is_a_problem() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = write(&dir, "[tabs]\nrepo_marker = \"bar\"\n");
+    assert!(load_strict(&p).is_err(), "strict load reports it");
+    let l = parse_over("[tabs]\nrepo_marker = \"bar\"\n", &Settings::default());
+    assert_eq!(costs(&l), [Some("tabs")], "{:?}", l.errors);
+    assert_eq!(l.settings.tabs.repo_marker, RepoMarker::Dot);
+}
+
+#[test]
 fn keyboard_settings_default_and_parse() {
     let dir = tempfile::tempdir().unwrap();
     let d = load_strict(&dir.path().join("none.toml")).unwrap().keyboard;
