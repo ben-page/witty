@@ -15,9 +15,11 @@
 //!   takeover protocol to the other build's server (the newer one, or, in a
 //!   server started by [`take_over`], the older one); the router bounds it.
 //!
-//! This crate holds no OS-specific code (that is `jetty-platform`) and does no
-//! construction of concrete adapters: [`ServerConfig`] receives them from the
-//! composition root (`apps/server`).
+//! This crate makes no system call of its own and uses no OS service (that is
+//! `jetty-platform`), and does no construction of concrete adapters:
+//! [`ServerConfig`] receives them from the composition root (`apps/server`).
+//! It is Unix-only: it names std's Unix descriptor type (`OwnedFd`) without a
+//! `#[cfg(unix)]` gate, which the Windows port adds (standards §1.1).
 //!
 //! It does not depend on `jetty-config` and never reads `config.toml`:
 //! `apps/server` loads and watches the file and maps the server's settings into
