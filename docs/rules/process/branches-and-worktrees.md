@@ -32,8 +32,9 @@ Read when: starting work, committing, rebasing, or removing a worktree. Landing:
 - **Rebase onto `main`; never merge `main` into a branch.** Why: a branch's history stays exactly its own commits, and
   `main` never carries merge commits. Enforced by: `scripts/land.sh` refuses a branch containing a merge commit.
 - **Rebase with rerere off (`git -c rerere.enabled=false -c rerere.autoupdate=false rebase main`) and tag a backup
-  first (`git tag -f pre-rebase-backup HEAD`).** Why: a cached conflict resolution can silently discard one side.
-  `scripts/land.sh` does both.
+  first (`git tag -f rebase-backup/<branch> HEAD`, one tag per branch).** Why: a cached conflict resolution can
+  silently discard one side; tags are shared by every worktree, so a tag named without the branch is overwritten by
+  the next session. `scripts/land.sh` turns rerere off and keeps its own `pre-land-backup/<branch>`.
 - **After any rebase, read the files both `main` and your branch changed, and re-run the gate.** Why: a clean rebase
   is not a compiling tree, and a concurrent branch can break yours without any conflict.
 
