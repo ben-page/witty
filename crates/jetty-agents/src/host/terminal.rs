@@ -201,9 +201,9 @@ pub(super) fn resume(
 }
 
 /// Acts on a new monitor's first `outputs` (a step of its own), then runs the queue, a step per
-/// input, `steps` already taken. After each step the budget is read: over the hard limit the
-/// monitor ends as a panic ends it; with the slice used and inputs left, they wait in
-/// [`Terminal::deferred`].
+/// input, `steps` already taken. After each step the budget is read: a step over the slow-step
+/// threshold is reported and the monitor runs on; with the slice used and inputs left, they wait
+/// in [`Terminal::deferred`].
 fn run(
     out: &mut Out<'_>,
     t: &mut Terminal,
@@ -247,23 +247,20 @@ fn run(
             act(out, agent, o, &mut queue);
         }
         let now = (pace.clock)();
-        match pace.budget.after_step(drive_start, step_start, now) {
+        if let Some(took) = pace.budget.slow(step_start, now) {
+            tracing::warn!(
+                terminal = terminal.get(),
+                took_ms = took.as_millis(),
+                threshold_ms = pace.budget.slow_step.as_millis(),
+                "agent monitor step was slow; the host thread waited for it, and the monitor runs on"
+            );
+        }
+        match pace.budget.after_step(drive_start, now) {
             Spent::Within => step_start = now,
             Spent::SliceUsed if queue.is_empty() => return Driven::Done,
             Spent::SliceUsed => {
                 t.deferred = Some(Deferred { queue, steps });
                 return Driven::Deferred;
-            }
-            Spent::OverLimit(took) => {
-                tracing::warn!(
-                    terminal = terminal.get(),
-                    took_ms = took.as_millis(),
-                    limit_ms = pace.budget.hard_limit.as_millis(),
-                    "agent monitor step over its time limit; the monitor ends"
-                );
-                t.end_monitor();
-                out.event(AgentEvent::Ended { terminal });
-                return Driven::Done;
             }
         }
     }

@@ -5,9 +5,10 @@
 //! (standards §1.1): only the host thread's private `clock` field takes the fake.
 
 use std::collections::HashMap;
+use std::io;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, unbounded};
@@ -18,7 +19,7 @@ use jetty_core::{
 
 use super::terminal::MAX_STEPS;
 use super::{
-    AgentHostConfig, HostMsg, HostThread, ProcessLookup, Registered, STEP_LIMIT, normalise_roots,
+    AgentHostConfig, HostMsg, HostThread, ProcessLookup, Registered, SLOW_STEP, normalise_roots,
 };
 use crate::service::{AgentCmd, AgentEvent, AgentSink};
 
@@ -30,24 +31,19 @@ fn config_defaults_are_the_documented_intervals() {
     assert_eq!(cfg.hook_line_timeout, Duration::from_secs(2));
 }
 
-#[test]
-fn the_step_limit_is_not_under_its_floor() {
-    assert!(STEP_LIMIT >= Duration::from_millis(250), "{STEP_LIMIT:?}");
-}
-
 /// The slowest valid step measured: `replay/long_line_step`'s median (49.03 ms, release build), a
 /// transcript line just under the parser's 16 MiB cap completed beside 8 MiB of short lines.
 const SLOWEST_VALID_STEP: Duration = Duration::from_micros(49_031);
 
 #[test]
-fn the_step_limit_is_20_times_the_slowest_valid_step() {
+fn the_slow_step_threshold_is_20_times_the_slowest_valid_step() {
     assert!(
-        STEP_LIMIT >= SLOWEST_VALID_STEP * 20,
-        "{STEP_LIMIT:?} < 20 × {SLOWEST_VALID_STEP:?}"
+        SLOW_STEP >= SLOWEST_VALID_STEP * 20,
+        "{SLOW_STEP:?} < 20 × {SLOWEST_VALID_STEP:?}"
     );
     assert!(
-        STEP_LIMIT < SLOWEST_VALID_STEP * 20 + Duration::from_millis(1),
-        "{STEP_LIMIT:?} is more than 20 × {SLOWEST_VALID_STEP:?}, rounded up to the ms"
+        SLOW_STEP < SLOWEST_VALID_STEP * 20 + Duration::from_millis(1),
+        "{SLOW_STEP:?} is more than 20 × {SLOWEST_VALID_STEP:?}, rounded up to the ms"
     );
 }
 
@@ -60,7 +56,7 @@ fn roots_are_normalised_once_and_a_relative_one_is_dropped() {
 
 const MS: Duration = Duration::from_millis(1);
 const SLICE: Duration = Duration::from_millis(250);
-const HARD_LIMIT: Duration = Duration::from_secs(1);
+const SLOW: Duration = Duration::from_secs(1);
 
 /// A clock that moves only when a step says it took time, and counts its reads.
 #[derive(Clone)]
@@ -226,7 +222,7 @@ fn t(n: u64) -> TerminalId {
 }
 
 /// A host thread (not started) whose terminals' monitors start with `first`'s scripts, on a fake
-/// clock, with a 250 ms slice and a 1 s hard limit.
+/// clock, with a 250 ms slice and a 1 s slow-step threshold.
 fn host(first: &[(u64, &[&'static str])]) -> (HostThread, Receiver<AgentEvent>, FakeClock) {
     host_with(first, &[])
 }
@@ -254,7 +250,7 @@ fn host_with(
     );
     let c = clock.clone();
     h.clock = Box::new(move || c.now());
-    h.budget.hard_limit = HARD_LIMIT;
+    h.budget.slow_step = SLOW;
     assert_eq!(h.budget.slice, SLICE, "the slice is the poll interval");
     (h, rx, clock)
 }
@@ -303,37 +299,76 @@ fn drain(h: &mut HostThread, n: usize) {
     assert!(h.deferred.is_empty(), "work still waiting after {n} slices");
 }
 
+/// What was logged at `warn` or above while `f` ran on this thread.
+fn warnings(f: impl FnOnce()) -> String {
+    #[derive(Clone, Default)]
+    struct Buf(Arc<Mutex<Vec<u8>>>);
+    impl io::Write for Buf {
+        fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let buf = Buf::default();
+    let sink = buf.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::WARN)
+        .with_ansi(false)
+        .with_writer(move || sink.clone())
+        .finish();
+    tracing::subscriber::with_default(subscriber, f);
+    let log = buf.0.lock().unwrap().clone();
+    String::from_utf8(log).unwrap()
+}
+
+/// A step over the slow-step threshold is reported once, and its monitor runs on: nothing ends
+/// a monitor for taking long, and the other terminal is not touched.
 #[test]
-fn a_step_over_the_hard_limit_ends_only_its_terminal() {
+fn a_slow_step_is_reported_and_its_terminal_keeps_running() {
     let (mut h, rx, _clock) = host(&[]);
     start(&mut h, 1);
     start(&mut h, 2);
-    hook(&mut h, 1, "slow 1001");
-    hook(&mut h, 2, "fine 999");
-    assert_eq!(seen(&rx), ["1:slow", "1:ended", "2:fine"]);
-    assert!(!has_monitor(&h, 1), "the slow step's monitor ended");
+    let log = warnings(|| {
+        hook(&mut h, 1, "slow 1001");
+        hook(&mut h, 2, "fine 999");
+    });
+    assert_eq!(seen(&rx), ["1:slow", "2:fine"]);
+    assert_eq!(
+        log.matches("WARN").count(),
+        1,
+        "one report, for the slow step: {log}"
+    );
+    assert!(
+        log.contains("terminal=1") && log.contains("took_ms=1001"),
+        "the report names its terminal and how long the step took: {log}"
+    );
+    assert!(has_monitor(&h, 1), "the slow step's monitor runs on");
     assert!(has_monitor(&h, 2), "the other terminal's monitor runs on");
-    // The ended terminal's next hook reaches no monitor; the other's still does.
     hook(&mut h, 1, "late 1");
     hook(&mut h, 2, "again 1");
-    assert_eq!(seen(&rx), ["2:again"]);
+    assert_eq!(seen(&rx), ["1:late", "2:again"]);
 }
 
 /// The new monitor's first step is the host acting on its first outputs (the reads it asks for
-/// as it starts): over the limit, the monitor ends before any input reaches it.
+/// as it starts): a slow one is reported, uses the slice, and the monitor goes on to its inputs
+/// once the other terminals' work has run.
 #[test]
-fn the_slow_first_step_of_a_new_monitor_ends_it() {
+fn the_slow_first_step_of_a_new_monitor_is_reported_and_runs_on() {
     let (mut h, rx, _clock) = host_with(&[(1, &["next 1"])], &[(1, 1500)]);
-    start(&mut h, 1);
+    let log = warnings(|| start(&mut h, 1));
+    assert_eq!(log.matches("WARN").count(), 1, "{log}");
+    assert!(log.contains("took_ms=1500"), "{log}");
+    assert_eq!(seen(&rx), Vec::<String>::new());
+    assert_eq!(h.deferred, [t(1)], "the slow first step used the slice");
     start(&mut h, 2);
-    assert_eq!(seen(&rx), ["1:ended"]);
-    assert!(!has_monitor(&h, 1));
-    assert!(
-        h.deferred.is_empty(),
-        "an ended monitor leaves nothing waiting"
-    );
     hook(&mut h, 2, "fine 1");
     assert_eq!(seen(&rx), ["2:fine"]);
+    drain(&mut h, 2);
+    assert_eq!(seen(&rx), ["1:next"]);
+    assert!(has_monitor(&h, 1));
 }
 
 #[test]

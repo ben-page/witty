@@ -407,10 +407,10 @@ fn detects_claude_by_process_and_streams_transcript() {
     }
 }
 
-/// The largest transcript fixture, replayed whole as two monitors start, stays within the
+/// The largest transcript fixture, replayed whole as two monitors start, goes through the
 /// host's step budget as shipped (the default intervals, the real clock): a long but valid replay
-/// is not cut short (#282), and each terminal gets every command in order. The budget's own
-/// limits are tested on a fake clock in the crate (`host::budget_tests`).
+/// is not cut short (#282), and each terminal gets every command in order. The budget itself is
+/// tested on a fake clock in the crate (`host::tests`).
 #[test]
 fn the_largest_fixture_replays_under_the_limits() {
     let fx = fixture();

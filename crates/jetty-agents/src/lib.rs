@@ -32,10 +32,13 @@
 //! - A monitor step (an input handled, plus the reads and watches its outputs ask for) is timed
 //!   once it returns. One terminal's monitor runs for about a poll interval at a time: past it,
 //!   its remaining inputs wait, in order, behind the other terminals' work, and inputs arriving
-//!   meanwhile join them. A single step over the host's hard limit (`STEP_LIMIT`: 20 times the
-//!   slowest valid step the `replay` bench measures, the one that completes a transcript line just
-//!   under the parser's 16 MiB cap; never under 250 ms) is logged and ends that
-//!   terminal's monitor (`AgentEvent::Ended`), as a panic does.
+//!   meanwhile join them. That slice alone bounds how long the other terminals wait, except for
+//!   the one step under way: a step cannot be interrupted, and nothing ends a monitor for taking
+//!   long, so a long but valid transcript line is never cut short. A step over the host's
+//!   slow-step threshold (`SLOW_STEP`: 20 times the slowest valid step the `replay` bench
+//!   measures, the one that completes a transcript line just under the parser's 16 MiB cap) is
+//!   reported at `warn`. Isolating a slow step itself needs a thread per monitored terminal (the
+//!   worker-thread follow-up).
 
 mod claude;
 mod files;
