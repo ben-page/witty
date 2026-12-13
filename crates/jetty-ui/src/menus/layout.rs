@@ -17,7 +17,7 @@ use jetty_protocol::TabView;
 use super::{closed_label, context::panel_item_label};
 use crate::chords::{chord_label, profile_chord_label};
 use crate::command::{Command, CommandId, Offer, SwitcherEntry, WindowFacts, WorkspaceChoice};
-use crate::menus::tree::{Entry, EntryKind, MenuId, list_key};
+use crate::menus::tree::{Entry, EntryKind, MenuId, list_key, list_key_without};
 use crate::workspaces::entry_label;
 
 // Short names for the layouts below.
@@ -400,7 +400,8 @@ fn move_choices(
                 entry_label(e).into_owned(),
                 make(WorkspaceChoice::Existing(e.id)),
             )
-            .letter(list_key(i))
+            // New Workspace below holds `n`.
+            .letter(list_key_without(i, Some('n')))
         })
         .collect();
     if !v.is_empty() {

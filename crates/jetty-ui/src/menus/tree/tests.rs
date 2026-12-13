@@ -23,3 +23,12 @@ fn letter_span_prefers_word_starts() {
     // Byte offsets, not char offsets.
     assert_eq!(letter_span("é x", 'x'), Some(3..4));
 }
+
+#[test]
+fn list_key_without_skips_the_fixed_letter() {
+    assert_eq!(list_key_without(22, Some('n')), Some('m'));
+    assert_eq!(list_key_without(23, Some('n')), Some('o'));
+    assert_eq!(list_key_without(34, Some('n')), Some('z'));
+    assert_eq!(list_key_without(35, Some('n')), None);
+    assert_eq!(list_key_without(23, None), Some('n'));
+}

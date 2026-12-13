@@ -1307,6 +1307,35 @@ fn switch_to_workspace_lists_every_workspace_and_marks_this_one() {
     ));
 }
 
+/// New Workspace holds `n`, so the workspace rows never take it, however
+/// many there are.
+#[test]
+fn move_to_workspace_letters_stay_unique_with_many_workspaces() {
+    let mut f = fixture();
+    f.workspaces = (1..=40)
+        .map(|i| workspace(i, &format!("w{i}"), i == 1))
+        .collect();
+    let cx = full(&f);
+    for label in ["Move Tab to Workspace", "Move Pane to Workspace"] {
+        let menu = if label.contains("Tab") {
+            "Workspace"
+        } else {
+            "Pane"
+        };
+        let entries = menu_entries(top(menu), &cx);
+        let EntryKind::Submenu(sub) = &entries.iter().find(|e| e.label == label).unwrap().kind
+        else {
+            panic!("{label} is not a submenu");
+        };
+        let letters: Vec<char> = sub.iter().filter_map(|e| e.letter).collect();
+        for (i, a) in letters.iter().enumerate() {
+            assert!(!letters[i + 1..].contains(a), "{label}: {a:?} repeats");
+        }
+        let new = sub.iter().find(|e| e.label == "New Workspace").unwrap();
+        assert_eq!(new.letter, Some('n'), "{label}");
+    }
+}
+
 #[test]
 fn move_to_workspace_offers_the_others_then_a_new_one() {
     let f = fixture();

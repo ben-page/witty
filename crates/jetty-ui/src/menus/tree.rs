@@ -217,8 +217,18 @@ impl Entry {
 /// Keys for a dynamic list: 1..9, 0, then a..z; `None` past 36.
 #[must_use]
 pub fn list_key(index: usize) -> Option<char> {
+    list_key_without(index, None)
+}
+
+/// [`list_key`] with `skip` left out of the run, for a level that also
+/// holds a row with that fixed letter; `None` past the keys left.
+#[must_use]
+pub fn list_key_without(index: usize, skip: Option<char>) -> Option<char> {
     const KEYS: &[u8; 36] = b"1234567890abcdefghijklmnopqrstuvwxyz";
-    KEYS.get(index).map(|&b| char::from(b))
+    KEYS.iter()
+        .map(|&b| char::from(b))
+        .filter(|&c| Some(c) != skip)
+        .nth(index)
 }
 
 /// Where `letter` sits in `label`, to underline it: the first word start
