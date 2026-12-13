@@ -5,36 +5,50 @@
 //! selection, and the pin that keeps a selected row in place; the click
 //! sequence that holds the rows; and the list's metrics as last drawn.
 //!
+//! The click sequence is in the child `clicks`, the list's metrics (heights,
+//! spans, paging, the last draw) in `metrics` and the options and folds in `options`; each is an
+//! `impl ListState` block that read its private fields.
+//!
 //! Logic only. The overlay (`OverviewState`) owns one and follows what
 //! [`refresh`](ListState::refresh) and [`select`](ListState::select) report
 //! with the preview and the row menu. Rows are rebuilt when the view, the
 //! options, the folds or the window's inputs (Recently closed, its
 //! workspace) change, never per frame.
 
-use std::collections::HashMap;
-use std::time::Duration;
+mod clicks;
+mod metrics;
+mod options;
 
-use jetty_config::RowLayout;
-use jetty_core::OverviewLayout;
 use jetty_protocol::{
-    OverviewView, SessionView, StatusView, TerminalId, TerminalView, WorkspaceId,
+    OverviewView, SessionId, SessionView, StatusView, TerminalId, TerminalView, WorkspaceId,
 };
+use std::collections::HashMap;
 
-use super::feedback::ListFeedback;
-use super::model::{
-    Collapsed, GroupBy, Keep, ListOptions, Row, STATUS_ORDER, StateFilter, rows, select_next,
-    selectable,
-};
-use super::overlay::{RowKey, key_of};
+use super::model::{Collapsed, GroupBy, Keep, ListOptions, Row, STATUS_ORDER, rows, select_next};
 use super::row_text::{self, RowText};
-use crate::pointer::{ClickCounter, MULTI_CLICK_SECS};
+use crate::pointer::ClickCounter;
 use crate::status::clears_on_sight;
 
-/// Selectable rows a page key moves before the list has been drawn.
-const DEFAULT_PAGE: usize = 10;
+/// What identifies a selectable row across rebuilds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RowKey {
+    Terminal(TerminalId),
+    Workspace(WorkspaceId),
+    Closed(SessionId),
+    ClosedHeader,
+    QuietHeader,
+}
 
-/// Float slack, in points, when comparing row tops with the list's height.
-const TOP_SLACK: f32 = 0.01;
+pub(super) fn key_of(r: &Row) -> Option<RowKey> {
+    match r {
+        Row::Terminal { id, .. } => Some(RowKey::Terminal(*id)),
+        Row::Workspace { id, .. } => Some(RowKey::Workspace(*id)),
+        Row::Closed { session, .. } => Some(RowKey::Closed(*session)),
+        Row::ClosedHeader { .. } => Some(RowKey::ClosedHeader),
+        Row::QuietHeader { .. } => Some(RowKey::QuietHeader),
+        Row::Notice { .. } | Row::Group { .. } | Row::StatusHeader { .. } => None,
+    }
+}
 
 /// One row of the list, with what it shows and where it sits.
 pub(super) struct Entry {
@@ -155,18 +169,6 @@ impl ListState {
         self.entries.iter().map(|e| &e.row)
     }
 
-    /// The list's height, in points.
-    pub(super) fn height(&self) -> f32 {
-        self.height
-    }
-
-    /// Row `i`'s top and bottom in the list, in points.
-    pub(super) fn span(&self, i: usize) -> Option<(f32, f32)> {
-        let top = self.entries.get(i)?.top;
-        let bottom = self.entries.get(i + 1).map_or(self.height, |e| e.top);
-        Some((top, bottom))
-    }
-
     /// The selected row's index in the entries.
     pub(super) fn selected(&self) -> Option<usize> {
         self.selected
@@ -212,62 +214,6 @@ impl ListState {
     /// Which rows take two lines.
     pub(super) fn lines(&self) -> row_text::Lines {
         self.lines
-    }
-
-    /// The row a page key moves the selection to, `forward` (Page Down) or
-    /// back: the farthest selectable row whose top is at most one list
-    /// height from the selected row's top, and at least the next selectable
-    /// row (a viewport shorter than a row moves one row). Stops at the
-    /// first or last selectable row. Before the list was drawn, a page is
-    /// [`DEFAULT_PAGE`] selectable rows. With nothing selected, the first
-    /// (or last) selectable row.
-    pub(super) fn page_target(&self, forward: bool) -> Option<usize> {
-        let Some((at, from)) = self
-            .selected
-            .and_then(|i| self.entries.get(i).map(|e| (i, e)))
-        else {
-            return select_next(self.rows(), None, if forward { 1 } else { -1 });
-        };
-        let (before, after) = self.entries.split_at(at);
-        if forward {
-            self.farthest(
-                from.top,
-                after.iter().enumerate().skip(1).map(|(k, e)| (at + k, e)),
-            )
-        } else {
-            self.farthest(from.top, before.iter().enumerate().rev())
-        }
-    }
-
-    /// The last selectable row of `rows` (indexed, in the direction of
-    /// travel) within a page of `top`, but at least the first.
-    fn farthest<'a>(
-        &self,
-        top: f32,
-        rows: impl Iterator<Item = (usize, &'a Entry)>,
-    ) -> Option<usize> {
-        let mut target = None;
-        for (moved, (i, e)) in rows.filter(|(_, e)| selectable(&e.row)).enumerate() {
-            let fits = match self.viewport_height {
-                Some(h) => (e.top - top).abs() <= h + TOP_SLACK,
-                None => moved < DEFAULT_PAGE,
-            };
-            if target.is_some() && !fits {
-                break;
-            }
-            target = Some(i);
-        }
-        target
-    }
-
-    /// The list's scroll offset when last drawn.
-    pub(super) fn offset(&self) -> f32 {
-        self.offset
-    }
-
-    /// Whether the list scrolls the selection into view when next drawn.
-    pub(super) fn scroll_to_selected(&self) -> bool {
-        self.scroll_to_selected
     }
 
     /// Takes a new view from the server.
@@ -415,149 +361,6 @@ impl ListState {
                 .built_keep
                 .is_some_and(|k| k.term == id && heading(k.status) != heading(status)),
         }
-    }
-
-    /// Shows only the terminals `filter` matches.
-    pub(super) fn set_filter(&mut self, filter: StateFilter) {
-        if filter != self.options.filter {
-            self.options.filter = filter;
-            self.show_label = row_text::show_label(filter);
-            self.stale = true;
-        }
-    }
-
-    /// Groups the list by `g`.
-    pub(super) fn set_group(&mut self, g: GroupBy) {
-        if g != self.options.group {
-            self.options.group = g;
-            self.stale = true;
-        }
-    }
-
-    /// Searches for `q` (blank: everything).
-    pub(super) fn set_query(&mut self, q: String) {
-        if q != self.options.query {
-            self.options.query = q;
-            self.stale = true;
-        }
-    }
-
-    /// The grouping and the Quiet and Recently closed folds (see
-    /// [`OverviewLayout`]).
-    pub(super) fn layout(&self) -> OverviewLayout {
-        OverviewLayout {
-            group: self.options.group.into(),
-            quiet_folded: self.collapsed.quiet(),
-            closed_folded: self.collapsed.closed(),
-        }
-    }
-
-    /// Folds Quiet and Recently closed as `layout` says, and opens every
-    /// workspace.
-    pub(super) fn set_folds(&mut self, layout: OverviewLayout) {
-        self.collapsed = Collapsed::with_folds(layout.quiet_folded, layout.closed_folded);
-        self.stale = true;
-    }
-
-    /// Folds or opens a workspace section.
-    pub(super) fn toggle_workspace(&mut self, id: WorkspaceId) {
-        self.collapsed.toggle_workspace(id);
-        self.stale = true;
-    }
-
-    /// Folds or opens Recently closed.
-    pub(super) fn toggle_closed(&mut self) {
-        self.collapsed.toggle_closed();
-        self.stale = true;
-    }
-
-    /// Folds or opens Quiet.
-    pub(super) fn toggle_quiet(&mut self) {
-        self.collapsed.toggle_quiet();
-        self.stale = true;
-    }
-
-    /// Sets the user's home folder, which rows show as `~`.
-    pub(super) fn set_home(&mut self, home: Option<String>) {
-        if home != self.home {
-            self.home = home;
-            self.stale = true;
-        }
-    }
-
-    /// Which rows take two lines, as the `[overview] rows` setting `layout`
-    /// and the list's width `list_w` say (see `row_text::lines`): the row
-    /// tops follow when it changes.
-    pub(super) fn set_lines(&mut self, layout: RowLayout, list_w: f32) {
-        let lines = row_text::lines(layout, list_w);
-        if lines != self.lines {
-            self.lines = lines;
-            self.height = row_text::set_tops(&mut self.entries, lines);
-        }
-    }
-
-    /// A primary press on row `i` at `now` (egui seconds), counted as a
-    /// pane counts presses. A row that does nothing (a heading, a notice)
-    /// ends a row's count, as a press off the rows does; a press on a row
-    /// that does something holds the rows as they are for its click
-    /// sequence, so the list keeps its order between the presses of one
-    /// double click.
-    pub(super) fn press(&mut self, i: usize, now: f64) {
-        self.row_press = key_of(&self.entries[i].row).map(|k| (k, self.row_presses.press(now, k)));
-        if self.row_press.is_none() {
-            self.end_row_count();
-        } else {
-            self.click_hold = Some(now);
-        }
-    }
-
-    /// Whether a click ending on row `i` ends the second press of a double
-    /// click on it.
-    pub(super) fn double_clicked(&self, i: usize) -> bool {
-        key_of(&self.entries[i].row).is_some_and(|k| self.row_press == Some((k, 2)))
-    }
-
-    /// Ends a row's click count (a press elsewhere), and its hold.
-    pub(super) fn end_row_count(&mut self) {
-        self.row_press = None;
-        self.row_presses = ClickCounter::default();
-        self.release_rows();
-    }
-
-    /// Ends a click sequence's hold: the next refresh rebuilds what waited
-    /// (a press elsewhere, a fold, a key, the window hidden).
-    pub(super) fn release_rows(&mut self) {
-        self.click_hold = None;
-    }
-
-    /// Ends the hold once a press at `now` (egui seconds) could no longer
-    /// continue its click sequence, and returns how long a rebuild that
-    /// waits for it still waits.
-    pub(super) fn rows_held(&mut self, now: f64) -> Option<Duration> {
-        let since = now - self.click_hold?;
-        if since > MULTI_CLICK_SECS {
-            self.click_hold = None;
-            return None;
-        }
-        // Just past the window, so the press it ends could not have counted.
-        let left = MULTI_CLICK_SECS - since + 0.001;
-        self.stale
-            .then(|| Duration::try_from_secs_f64(left).ok())
-            .flatten()
-    }
-
-    /// Asks for the selected row to be scrolled into view when the list is
-    /// next drawn.
-    pub(super) fn show_selected(&mut self) {
-        self.scroll_to_selected = true;
-    }
-
-    /// Keeps the list's metrics as drawn, `l`, and ends the scroll request
-    /// the list was drawn with.
-    pub(super) fn keep_metrics(&mut self, l: &ListFeedback) {
-        self.viewport_height = Some(l.viewport_height);
-        self.offset = l.offset;
-        self.scroll_to_selected = false;
     }
 
     /// How many times the rows were rebuilt.

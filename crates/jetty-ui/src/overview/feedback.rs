@@ -9,7 +9,8 @@ use egui::{Pos2, Rect};
 use jetty_config::WindowMode;
 
 use super::model::{GroupBy, Row, StateFilter};
-use super::overlay::{Effect, KeyboardAt, OverviewState, ToolbarItem};
+use super::overlay::{Effect, KeyboardAt, OverviewState};
+use super::overlay_types::ToolbarItem;
 
 /// What the window tells the Overview at each call, read from the window when
 /// the call is made so a settings change reaches an open Overview. The shell

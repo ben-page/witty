@@ -8,7 +8,8 @@ use egui::{
 
 use super::feedback::ToolbarFeedback;
 use super::model::{GroupBy, StateFilter};
-use super::overlay::{KeyboardAt, OverviewState, SHOW_FILTERS, ToolbarItem};
+use super::overlay::{KeyboardAt, OverviewState};
+use super::overlay_types::{SHOW_FILTERS, ToolbarItem};
 use super::row_text::ROW_H;
 use super::rows::{ICON_W, paint_marker};
 use crate::chrome::ChromeColors;

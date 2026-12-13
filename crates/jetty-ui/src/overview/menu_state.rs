@@ -12,8 +12,8 @@ use jetty_protocol::{OverviewView, WorkspaceSummary};
 
 use super::actions::{RowAction, row_actions};
 use super::feedback::MenuFeedback;
+use super::list_state::{RowKey, key_of};
 use super::model::Row;
-use super::overlay::{RowKey, key_of};
 use super::row_text;
 
 /// The open row menu.

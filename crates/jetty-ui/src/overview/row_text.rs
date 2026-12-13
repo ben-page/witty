@@ -13,7 +13,7 @@ use super::card;
 pub(super) use super::card::{CARD_GAP, CARD_PAD, CardPart};
 use super::list_state::Entry;
 use super::model::{GroupBy, Place, Row, StateFilter};
-use super::overlay::SHOW_FILTERS;
+use super::overlay_types::SHOW_FILTERS;
 use crate::status::marker;
 
 /// A row's height, in points: every row but a status-view terminal's or a

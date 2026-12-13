@@ -14,7 +14,8 @@ use jetty_protocol::{
 use super::dialogs::OverviewDialog;
 use super::feedback::{Backdrop, Feedback, MenuFeedback, OverviewFacts};
 use super::menu_state::RowMenu;
-use super::overlay::{Effect, KeyboardAt, OverviewState, ToolbarItem};
+use super::overlay::{Effect, KeyboardAt, OverviewState};
+use super::overlay_types::ToolbarItem;
 use super::preview_state::SEEN_DWELL;
 use super::tests::{
     by_workspace, facts, four_is, frame, frame_with, mine, open, overlay_sample, own, press, sent,

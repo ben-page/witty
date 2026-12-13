@@ -10,9 +10,13 @@
 //! [`row_actions`] (in `actions`) says what a row offers and [`outcome`]
 //! what choosing an action does. The overlay's state is logic tested
 //! without a window: `overlay` (`OverviewState`: the parts below, the
-//! keyboard position, the effects and the dialog for the window), `keys` (its
-//! keys), `list_state` (the list's rows and selection), `preview_state` (the
-//! preview, the screen it shows and the keys typed into it),
+//! keyboard position, the effects and the dialog for the window) with
+//! `overlay_types` (its plain types: `KeyboardAt`, `ToolbarItem`, `Effect`)
+//! and its children `listing`, `menu` and `previewed`, `keys` (its keys),
+//! `list_state` (the list's rows and selection, with its children `clicks`,
+//! the click sequence on the rows, `metrics`, heights and paging, and
+//! `options`, its filter, grouping and folds), `preview_state` (the preview,
+//! the screen it shows and the keys typed into it),
 //! `menu_state` (the row menu) and `paste_pin` (where a requested paste
 //! goes, while it may arrive). `frame`, `toolbar`, `rows` (with `card`, the
 //! workspace grouping's cards), `row_menu` and `preview` draw it, from the
@@ -37,6 +41,7 @@ mod model;
 pub(crate) mod overlay;
 #[cfg(test)]
 mod overlay_tests;
+mod overlay_types;
 mod paste_pin;
 pub(crate) mod preview;
 mod preview_state;
