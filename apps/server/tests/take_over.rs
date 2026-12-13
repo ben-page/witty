@@ -12,8 +12,7 @@ mod support;
 
 use jetty_protocol::ServerMsg;
 use support::upgrade::{
-    Cleanup, LIVENESS, Window, cmdline, keeper, logs, old_server, server_at, server_log, starter,
-    stdout,
+    Cleanup, LIVENESS, Window, cmdline, logs, old_server, server_at, server_log, starter, stdout,
 };
 use support::{Stray, keeper_log, require_keeper, runtime_dir};
 
@@ -25,10 +24,9 @@ fn a_take_over_with_nothing_to_take_over_from_starts_a_plain_server() {
     require_keeper();
     let tmp = tempfile::tempdir().expect("tempdir");
     let runtime = runtime_dir(tmp.path(), "run");
+    let mut sandbox = Cleanup::new(tmp.path());
     let out = starter(tmp.path(), &runtime, &[]);
-    let keeper = keeper(tmp.path());
-    // After the keeper's handle, so it drops first, while the keeper still runs.
-    let _cleanup = Cleanup(tmp.path().to_path_buf());
+    let keeper = sandbox.keeper();
     assert_eq!(
         out.status.code(),
         Some(1),
@@ -60,10 +58,8 @@ fn an_upgrade_takes_the_old_servers_terminal_over() {
     require_keeper();
     let tmp = tempfile::tempdir().expect("tempdir");
     let runtime = runtime_dir(tmp.path(), "run");
-    let (old_pid, old, window) = old_server(tmp.path(), &runtime);
-    let keeper = keeper(tmp.path());
-    // After the keeper's handle, so it drops first, while the keeper still runs.
-    let _cleanup = Cleanup(tmp.path().to_path_buf());
+    let (mut sandbox, old_pid, old, window) = old_server(tmp.path(), &runtime);
+    let keeper = sandbox.keeper();
     let term = window.first;
     let shell_pid = window.shell_pid("before");
     let shell = Stray::open(shell_pid, "sh").expect("the tab's shell runs");

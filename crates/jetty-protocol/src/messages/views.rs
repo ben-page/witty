@@ -397,7 +397,8 @@ pub struct OverviewView {
     pub workspaces: WireVec<OverviewWorkspace, MAX_WORKSPACES>,
     /// What the tray helper found on the desktop.
     pub desktop: DesktopServicesView,
-    /// The server stopped at a cap and left something out of `workspaces` (#123).
+    /// The server stopped at a cap and left something out of `workspaces` (#123) or, since `PROTO_VERSION` 27, of
+    /// `older`.
     pub truncated: bool,
     /// The terminals the keeper holds for an older build's server, which no window of this build can show
     /// (ADR-0037, "Nothing runs unseen"), in the keeper's order; at most [`MAX_OVERVIEW_TERMINALS`]. Added in

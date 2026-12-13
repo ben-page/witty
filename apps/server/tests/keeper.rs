@@ -20,19 +20,14 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, unbounded};
-use jetty_platform::{
-    Stream, connect_at, keeper_socket_in, peer_pid, recv_with_fds, send_with_fds, seq_connect_at,
-    wait_readable,
-};
-use jetty_protocol::keeper::{
-    FromKeeper, HeldTerminal, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, ToKeeper, decode, encode,
-};
+use jetty_platform::{Stream, connect_at, peer_pid};
 use jetty_protocol::{
     AttachTo, ClientMsg, FrameReader, LayoutNode, PROTO_VERSION, ServerMsg, TermUpdate, TerminalId,
     WireText, WorkspaceView, write_client_msg,
 };
 use support::{
-    Stray, keeper_log, keeper_pid, require_keeper, runtime_dir, server_command, server_command_at,
+    Stray, held, keeper_log, keeper_pid, require_keeper, runtime_dir, server_command,
+    server_command_at,
 };
 
 /// How long each step waits.
@@ -229,31 +224,6 @@ impl Drop for Started {
             .collect();
         self.keeper.kill(LIVENESS);
         drop(children);
-    }
-}
-
-/// What the keeper in `runtime` holds, asked as a starter would (any connection may list).
-fn held(runtime: &Path) -> Vec<HeldTerminal> {
-    let stream =
-        seq_connect_at(&keeper_socket_in(&runtime.join("jetty"))).expect("connect to the keeper");
-    let mut buf = vec![0u8; KEEPER_MAX_PACKET];
-    let mut ask = |msg: &ToKeeper| -> FromKeeper {
-        send_with_fds(&stream, &encode(msg).expect("encode"), &[]).expect("send");
-        assert!(
-            wait_readable(&stream, Some(LIVENESS)).expect("wait"),
-            "no answer"
-        );
-        let (n, _) = recv_with_fds(&stream, &mut buf, 0).expect("receive");
-        decode(&buf[..n]).expect("decode")
-    };
-    let hello = ToKeeper::Hello {
-        proto: KEEPER_PROTO,
-        role: Role::Starter,
-    };
-    assert!(matches!(ask(&hello), FromKeeper::Welcome { .. }));
-    match ask(&ToKeeper::List) {
-        FromKeeper::Held { terminals } => terminals,
-        other => panic!("the list answered {other:?}"),
     }
 }
 

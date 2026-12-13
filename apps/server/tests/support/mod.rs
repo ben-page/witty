@@ -182,3 +182,38 @@ impl Drop for Stray {
         }
     }
 }
+
+/// What the keeper in `runtime` holds, asked as a starter would (any connection may list); each answer within 20 s.
+#[allow(
+    dead_code,
+    reason = "not every test crate that shares this module asks the keeper"
+)]
+pub fn held(runtime: &Path) -> Vec<jetty_protocol::keeper::HeldTerminal> {
+    use jetty_platform::{
+        keeper_socket_in, recv_with_fds, send_with_fds, seq_connect_at, wait_readable,
+    };
+    use jetty_protocol::keeper::{
+        FromKeeper, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, ToKeeper, decode, encode,
+    };
+    let stream =
+        seq_connect_at(&keeper_socket_in(&runtime.join("jetty"))).expect("connect to the keeper");
+    let mut buf = vec![0u8; KEEPER_MAX_PACKET];
+    let mut ask = |msg: &ToKeeper| -> FromKeeper {
+        send_with_fds(&stream, &encode(msg).expect("encode"), &[]).expect("send");
+        assert!(
+            wait_readable(&stream, Some(Duration::from_secs(20))).expect("wait"),
+            "no answer"
+        );
+        let (n, _) = recv_with_fds(&stream, &mut buf, 0).expect("receive");
+        decode(&buf[..n]).expect("decode")
+    };
+    let hello = ToKeeper::Hello {
+        proto: KEEPER_PROTO,
+        role: Role::Starter,
+    };
+    assert!(matches!(ask(&hello), FromKeeper::Welcome { .. }));
+    match ask(&ToKeeper::List) {
+        FromKeeper::Held { terminals } => terminals,
+        other => panic!("the list answered {other:?}"),
+    }
+}

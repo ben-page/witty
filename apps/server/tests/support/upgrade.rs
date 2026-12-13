@@ -15,7 +15,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, unbounded};
-use jetty_platform::{Stream, connect_at, peer_pid};
+use jetty_platform::{ProcessHandle, Signal, Stream, connect_at, peer_pid};
 use jetty_protocol::{
     AttachTo, ClientMsg, FrameReader, LayoutNode, Modes, PROTO_VERSION, ServerMsg, TermUpdate,
     TerminalId, WireText, WorkspaceId, write_client_msg,
@@ -98,53 +98,83 @@ pub fn cmdline(pid: u32) -> String {
     )
 }
 
-/// The keeper the sandbox `tmp` started, held as a stray.
-pub fn keeper(tmp: &Path) -> Stray {
-    keeper_pid(tmp)
-        .and_then(|pid| Stray::open(pid, "jetty-keeper"))
-        .expect("the keeper runs")
+/// The guard of a sandbox: created before anything starts in it, it kills, when dropped, everything the sandbox
+/// caused, even after a test failed halfway through its setup. First the keeper, so that it restarts nothing, then
+/// every process left whose environment names the sandbox: the servers, their shells and those shells' programs, even
+/// once their parent is gone. Only the sandbox's own commands set its state folder (`server_command`), and every
+/// process they start inherits it, so no other process matches.
+pub struct Cleanup {
+    tmp: PathBuf,
+    /// The sandbox's keeper, once a test asked for it.
+    keeper: Option<Stray>,
 }
 
-/// Process `pid`'s parent, from `/proc/<pid>/stat` (its fourth field, after the parenthesised name).
-fn parent_of(pid: u32) -> Option<u32> {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    let (_, rest) = stat.rsplit_once(')')?;
-    rest.split_whitespace().nth(1)?.parse().ok()
-}
+impl Cleanup {
+    /// The guard of the sandbox `tmp`.
+    pub fn new(tmp: &Path) -> Self {
+        Self {
+            tmp: tmp.to_path_buf(),
+            keeper: None,
+        }
+    }
 
-/// The children of `parent` and their names, from `/proc`.
-fn children_of(parent: u32) -> Vec<(u32, String)> {
-    let Ok(dir) = std::fs::read_dir("/proc") else {
-        return Vec::new();
-    };
-    dir.flatten()
-        .filter_map(|e| {
-            let pid: u32 = e.file_name().to_str()?.parse().ok()?;
-            let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
-            (parent_of(pid)? == parent).then(|| (pid, comm.trim_end().to_owned()))
-        })
-        .collect()
+    /// The keeper the sandbox started (from its log), held by the guard.
+    pub fn keeper(&mut self) -> &Stray {
+        if self.keeper.is_none() {
+            self.keeper = keeper_pid(&self.tmp).and_then(|pid| Stray::open(pid, "jetty-keeper"));
+        }
+        self.keeper.as_ref().expect("the keeper runs")
+    }
 }
-
-/// Kills, when dropped, every process the sandbox's keeper parents (the servers), then the keeper: a test that fails
-/// before it holds a server leaves nothing running. Made after the keeper's handle, so it drops first.
-pub struct Cleanup(pub PathBuf);
 
 impl Drop for Cleanup {
     fn drop(&mut self) {
-        let Some((pid, keeper)) =
-            keeper_pid(&self.0).and_then(|pid| Some((pid, Stray::open(pid, "jetty-keeper")?)))
-        else {
-            return;
-        };
-        // Opened while the keeper still runs, so none of these pids can name another process yet.
-        let children: Vec<Stray> = children_of(pid)
-            .into_iter()
-            .filter_map(|(pid, name)| Stray::open(pid, &name))
-            .collect();
-        keeper.kill(LIVENESS);
-        drop(children);
+        let keeper = self
+            .keeper
+            .take()
+            .or_else(|| keeper_pid(&self.tmp).and_then(|pid| Stray::open(pid, "jetty-keeper")));
+        if let Some(keeper) = keeper {
+            keeper.kill(LIVENESS);
+        }
+        sweep(&self.tmp);
     }
+}
+
+/// Kills every process left whose environment names the sandbox `tmp`, until none is left or [`LIVENESS`] passes.
+fn sweep(tmp: &Path) {
+    let marker = format!("XDG_STATE_HOME={}", tmp.join("state").display());
+    let deadline = Instant::now() + LIVENESS;
+    loop {
+        let left = sandboxed(&marker);
+        if left.is_empty() || Instant::now() >= deadline {
+            return;
+        }
+        for p in &left {
+            let _ = p.send_signal(Signal::Kill);
+        }
+        for p in &left {
+            let _ = p.wait_exit(Duration::from_secs(1));
+        }
+    }
+}
+
+/// Every running process but this one whose environment holds `marker`, each opened by pidfd before its environment
+/// is read, so the pid cannot name another process by then.
+fn sandboxed(marker: &str) -> Vec<ProcessHandle> {
+    let Ok(dir) = std::fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    let own = std::process::id();
+    dir.flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
+        .filter(|pid| *pid != own)
+        .filter_map(|pid| {
+            let handle = ProcessHandle::open(pid).ok()?;
+            let environ = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
+            let ours = environ.split(|b| *b == 0).any(|v| v == marker.as_bytes());
+            (ours && !handle.has_exited()).then_some(handle)
+        })
+        .collect()
 }
 
 /// Writes the sandbox's config: terminals run `/bin/sh`.
@@ -154,8 +184,10 @@ pub fn config(tmp: &Path) {
     std::fs::write(config.join("config.toml"), "shell = [\"/bin/sh\"]\n").expect("config.toml");
 }
 
-/// Starts a server the usual way (through the keeper) in the sandbox, with a window on it: the old server.
-pub fn old_server(tmp: &Path, runtime: &Path) -> (u32, Stray, Window) {
+/// Starts a server the usual way (through the keeper) in the sandbox, with a window on it: the old server. The
+/// sandbox's guard comes first, made before anything starts, so a failure from then on leaves nothing running.
+pub fn old_server(tmp: &Path, runtime: &Path) -> (Cleanup, u32, Stray, Window) {
+    let sandbox = Cleanup::new(tmp);
     config(tmp);
     let out = server_command(tmp, runtime)
         .stderr(Stdio::piped())
@@ -168,7 +200,7 @@ pub fn old_server(tmp: &Path, runtime: &Path) -> (u32, Stray, Window) {
     );
     let (pid, server) = server_at(runtime, None);
     let window = Window::attach(runtime);
-    (pid, server, window)
+    (sandbox, pid, server, window)
 }
 
 /// Waits until the file at `path` holds `want`, and fails naming `what` if it does not within [`LIVENESS`].
@@ -383,6 +415,18 @@ impl Window {
                 .or_default()
                 .apply(u);
         }
+    }
+
+    /// Every message read for `wait` from now, each taken in as [`wait`](Self::wait) takes it in; fewer if the
+    /// connection closes.
+    pub fn read_for(&self, wait: Duration) -> Vec<ServerMsg> {
+        let deadline = Instant::now() + wait;
+        let mut got = Vec::new();
+        while let Ok(m) = self.msgs.recv_deadline(deadline) {
+            self.take_in(&m);
+            got.push(m);
+        }
+        got
     }
 
     /// Terminal `term`'s screen as read so far.
