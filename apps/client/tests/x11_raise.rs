@@ -48,8 +48,9 @@ use x11::{ACTIVATE, URGENT, Win, Wm, X11Desk};
 /// the gate's `cargo test --workspace` runs a file's tests in parallel.
 static ONE_DESK: Mutex<()> = Mutex::new(());
 
-/// The chord Move Tab to New Window gets in the sandbox's config (it ships unbound).
-const MOVE_TAB_CHORD: &str = "ctrl+shift+l";
+/// The chord Move Tab to New Window gets in the sandbox's config (it ships unbound); no default binding may hold
+/// it, or the config is refused ([`setup`] checks).
+const MOVE_TAB_CHORD: &str = "ctrl+shift+k";
 /// How long case 3 waits for A after one round of the keys that pick its row.
 const ROUND: Duration = Duration::from_secs(1);
 /// Window A's workspace name, typed into the Overview's search box.
@@ -175,6 +176,12 @@ fn default_chord(action: Action) -> Result<Chord> {
 /// Binds Move Tab to New Window, then opens window A on a new workspace named [`ALPHA`], and waits for it to be
 /// active and attached.
 fn setup(desk: &mut X11Desk, w: &mut Windows) -> Result<()> {
+    let chord = parse_chord(MOVE_TAB_CHORD)?;
+    if let Some((_, taken_by)) = default_bindings().into_iter().find(|(c, _)| *c == chord) {
+        bail!(
+            "{MOVE_TAB_CHORD} is {taken_by:?}'s default chord: the sandbox's config would be refused"
+        );
+    }
     desk.write_config(&format!(
         "[keys]\n{} = \"{MOVE_TAB_CHORD}\"\n",
         Action::MoveTabToNewWindow.name()

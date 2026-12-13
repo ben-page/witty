@@ -38,7 +38,7 @@ use jetty_protocol::{
     AttachTo, ClientEnv, ClientMsg, OverviewView, ServerMsg, TerminalId, WireToken, WorkspaceId,
 };
 use jetty_ui::latency::FrameStamps;
-use jetty_ui::{ConnectRequest, Connection, Incoming, over_socket};
+use jetty_ui::{ConnectRequest, Connection, Incoming, ServerStart, over_socket};
 use x11rb::connection::Connection as _;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
@@ -791,6 +791,8 @@ impl X11Desk {
                     env: ClientEnv::default(),
                     repaint: Box::new(|| {}),
                     trace: Arc::new(FrameStamps::new(false)),
+                    // The desk started the server; this connection never starts one.
+                    start: ServerStart::Never,
                 },
             )?;
             self.tray = Some(conn);
