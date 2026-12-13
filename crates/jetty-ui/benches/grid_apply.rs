@@ -10,7 +10,9 @@
 use std::hint::black_box;
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use jetty_protocol::{Color, Pos, RowBuilder, ScreenView, Style, TermUpdate, TerminalId, flags};
+use jetty_protocol::{
+    Color, DecodedCell, Pos, RowBuilder, ScreenView, Style, TermUpdate, TerminalId, flags,
+};
 use jetty_ui::Selection;
 use jetty_ui::term_view::TermView;
 
@@ -56,6 +58,49 @@ fn full_update() -> TermUpdate {
     u
 }
 
+/// A render-owned colour: what a conversion from the wire's `Color` would produce.
+// Written, never read: the bench measures the conversion's cost, nothing consumes its output.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Default)]
+enum RenderColor {
+    #[default]
+    Default,
+    Indexed(u8),
+    Rgb(u8, u8, u8),
+}
+
+/// A render-owned cell with the wire cell's fields: what `apply/full_200x50_converted` converts to.
+#[allow(dead_code)]
+#[derive(Default)]
+struct RenderCell {
+    text: String,
+    fg: RenderColor,
+    bg: RenderColor,
+    attrs: u16,
+    wide_spacer: bool,
+}
+
+fn render_color(c: Color) -> RenderColor {
+    match c {
+        Color::Default => RenderColor::Default,
+        Color::Indexed(i) => RenderColor::Indexed(i),
+        Color::Rgb(r, g, b) => RenderColor::Rgb(r, g, b),
+    }
+}
+
+/// Converts `cells` into `out`, reusing each slot's `String`: no allocation once `out` is sized.
+fn convert(cells: &[DecodedCell], out: &mut Vec<RenderCell>) {
+    out.resize_with(cells.len(), RenderCell::default);
+    for (src, dst) in cells.iter().zip(out.iter_mut()) {
+        dst.text.clear();
+        dst.text.push_str(&src.text);
+        dst.fg = render_color(src.style.fg);
+        dst.bg = render_color(src.style.bg);
+        dst.attrs = src.style.flags;
+        dst.wide_spacer = src.wide_spacer;
+    }
+}
+
 fn apply(c: &mut Criterion) {
     let full = full_update();
     let mut one = full.clone();
@@ -69,6 +114,19 @@ fn apply(c: &mut Criterion) {
         b.iter(|| {
             view.grid.mark_clean();
             view.apply(black_box(&full));
+        });
+    });
+    // The same loop plus converting every applied cell into a reused render-owned buffer.
+    let mut view = TermView::default();
+    view.apply(&full);
+    let mut converted = Vec::new();
+    convert(view.grid.cells(), &mut converted); // sized outside the timed region
+    group.bench_function("full_200x50_converted", |b| {
+        b.iter(|| {
+            view.grid.mark_clean();
+            view.apply(black_box(&full));
+            convert(view.grid.cells(), &mut converted);
+            black_box(converted.as_slice());
         });
     });
     let mut view = TermView::default();
