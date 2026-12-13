@@ -317,7 +317,7 @@ impl std::io::Write for LogBuf {
     }
 }
 
-/// F10: a long-lived keeper's log rotates only at its start, so what happens per terminal (held, closed, handed
+/// A long-lived keeper's log rotates only at its start, so what happens per terminal (held, closed, handed
 /// over) is logged at `debug`, not at the default `info`. Other tests' lines may reach the log too: at `info`,
 /// none of them is a per-terminal line either.
 #[test]

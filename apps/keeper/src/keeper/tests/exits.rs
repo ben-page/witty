@@ -1,4 +1,4 @@
-//! Servers' exits: `SIGTERM` with no server (F3), and a reaped server's exit decided after its last words (F4).
+//! Servers' exits: `SIGTERM` with no server, and a reaped server's exit decided after its last words.
 
 use super::*;
 
@@ -29,7 +29,7 @@ fn held_with_no_server(rig: &mut Rig) -> Program {
     program
 }
 
-/// F3: a keeper holding terminals with no server, told `SIGTERM`, lets every terminal go (its program gets its
+/// A keeper holding terminals with no server, told `SIGTERM`, lets every terminal go (its program gets its
 /// hangup) and exits, rather than holding them for a server that will never come.
 #[test]
 fn sigterm_with_terminals_held_and_no_server_lets_them_go_and_exits() {
@@ -39,7 +39,7 @@ fn sigterm_with_terminals_held_and_no_server_lets_them_go_and_exits() {
     assert!(program.hung_up(), "the keeper's copy is still open");
 }
 
-/// F3: an orphan whose program has exited (its dead server reaped it but never closed it) is dropped at a server's
+/// An orphan whose program has exited (its dead server reaped it but never closed it) is dropped at a server's
 /// exit, and is no reason to restart one.
 #[test]
 fn an_orphan_whose_program_exited_is_dropped_at_a_server_exit() {
@@ -59,7 +59,7 @@ fn an_orphan_whose_program_exited_is_dropped_at_a_server_exit() {
     assert!(program.hung_up(), "still held");
 }
 
-/// F4: a server's exit is decided only once its connection has ended, after every message it sent. A `Register`
+/// A server's exit is decided only once its connection has ended, after every message it sent. A `Register`
 /// read after the server was reaped is held (its descriptors may be the program's last copy of its master) and
 /// handed to the server restarted for it.
 #[test]
@@ -116,7 +116,7 @@ fn restarted_and_reaped_unconnected(rig: &mut Rig) -> (u32, Program) {
     (restarted, program)
 }
 
-/// F4: a server reaped with no connection accepted waits a short, named time for one it made before dying, then is
+/// A server reaped with no connection accepted waits a short, named time for one it made before dying, then is
 /// decided.
 #[test]
 fn a_server_reaped_before_it_connected_is_decided_after_a_short_wait() {
@@ -129,7 +129,7 @@ fn a_server_reaped_before_it_connected_is_decided_after_a_short_wait() {
     assert_eq!(rig.procs.spawned().len(), 3, "not decided at its wait");
 }
 
-/// F4: a connection a reaped server made before dying, accepted within the wait, is read to its end first.
+/// A connection a reaped server made before dying, accepted within the wait, is read to its end first.
 #[test]
 fn a_reaped_servers_late_connection_is_read_to_its_end_first() {
     let mut rig = Rig::new();
@@ -158,7 +158,7 @@ fn a_reaped_servers_late_connection_is_read_to_its_end_first() {
     );
 }
 
-/// F4: a reaped server's connection that never ends (a copy of its socket outlived it) delays its exit only up to
+/// A reaped server's connection that never ends (a copy of its socket outlived it) delays its exit only up to
 /// a bound.
 #[test]
 fn a_reaped_servers_exit_waits_for_its_connection_only_so_long() {
