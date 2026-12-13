@@ -427,6 +427,12 @@ fn the_buttons_are_open_config_left_and_cancel_save_right() {
     assert!(cancel.left() > centre, "{cancel:?}");
 }
 
+/// Whether `label` is the name of a profile the Profiles page lists (the
+/// built-in profile is called "Shell", as the Shell entry is).
+fn is_listed_profile(c: Category, label: &str) -> bool {
+    c == Category::Profiles && Settings::default().profiles.iter().any(|p| p.name == label)
+}
+
 #[test]
 fn each_category_shows_its_entries() {
     for &c in Category::ALL {
@@ -437,7 +443,7 @@ fn each_category_shows_its_entries() {
             let shown = seen.iter().any(|t| t == e.label);
             if e.category == c {
                 assert!(shown, "{c:?}: {:?} is shown in {seen:?}", e.label);
-            } else if e.label != c.label() {
+            } else if e.label != c.label() && !is_listed_profile(c, e.label) {
                 assert!(!shown, "{c:?}: {:?} is not shown", e.label);
             }
         }
@@ -453,7 +459,14 @@ fn a_new_terminals_entry_shows_its_pill() {
     })));
     let out = app.show_dialog(big(), 8, Vec::new());
     let (_, label) = text(&out, "Scrollback");
-    let (_, pill) = text(&out, "new terminals");
+    // Shell's row has a pill too: take the one on Scrollback's row.
+    let pill = texts(&out)
+        .into_iter()
+        .find(|(t, r)| {
+            t == "new terminals" && label.top() < r.center().y && r.center().y < label.bottom()
+        })
+        .expect("a pill on Scrollback's row")
+        .1;
     assert!(pill.left() > label.right(), "{label:?} {pill:?}");
     assert!(pill.left() - label.right() < 40.0, "{label:?} {pill:?}");
     let mid = pill.center().y;

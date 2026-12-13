@@ -2,23 +2,27 @@
 //! order the settings dialog shows them.
 //!
 //! Each entry knows its key, where and how the dialog shows it, when a change
-//! applies, and how to read and write it on a [`Settings`]. Lists and maps
-//! (`font.fallbacks`, `shell`, `[keys]`, `[[profiles]]`) have no entry: the
-//! dialog points to `config.toml` for them. Adding a setting is one entry; the
-//! tests check every entry against the loader and `docs/user/settings.md`.
+//! applies, and how to read and write it on a [`Settings`]. Single values and
+//! string lists (`font.fallbacks`, `shell`) have entries. Tables (`[keys]`,
+//! `[[profiles]]`) have none yet: the dialog points to `config.toml` for them.
+//! Adding a setting is one entry; the tests check every entry against the
+//! loader and `docs/user/settings.md`.
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::schema::edit::{SettingEdit, SettingValue};
+use std::path::Path;
+
+use crate::schema::edit::{SettingEdit, SettingValue, edit_text};
 use crate::schema::panes::{MAX_UNFOCUSED_DIM, MIN_UNFOCUSED_DIM};
 use crate::schema::paste::MAX_CONFIRM_OVER_KIB;
+use crate::schema::profiles::{MAX_PROFILE_ARGS, MAX_PROFILE_TEXT};
 use crate::schema::schemes;
 use crate::schema::selection::MAX_WORD_CHARS_BYTES;
 use crate::schema::settings::{
-    ACTIVITY_PANEL_WIDTH_MAX, ACTIVITY_PANEL_WIDTH_MIN, MAX_FONT_SIZE, MAX_OPACITY, MAX_SCROLLBACK,
-    MAX_STATUS_SECS, MIN_FONT_SIZE, MIN_OPACITY, Settings, emoji_font_or_default,
-    family_or_default, spelling,
+    ACTIVITY_PANEL_WIDTH_MAX, ACTIVITY_PANEL_WIDTH_MIN, MAX_FONT_FALLBACKS, MAX_FONT_SIZE,
+    MAX_OPACITY, MAX_SCROLLBACK, MAX_STATUS_SECS, MIN_FONT_SIZE, MIN_OPACITY, Settings,
+    emoji_font_or_default, family_or_default, spelling,
 };
 
 /// A page of the settings dialog.
@@ -131,6 +135,21 @@ pub enum Kind {
         /// Longest value the loader accepts, in bytes.
         max_bytes: usize,
     },
+    /// A list of font family names: [`SettingValue::List`], at most `max`.
+    FontList {
+        /// Most names the loader accepts.
+        max: usize,
+    },
+    /// A command: [`SettingValue::List`], the program then its arguments.
+    Command {
+        /// Most words (program and arguments) the loader accepts.
+        max_args: usize,
+        /// Longest word the loader accepts, in bytes.
+        max_bytes: usize,
+    },
+    /// A command template for opening files: [`SettingValue::Str`], where
+    /// `"auto"` means automatic.
+    EditorTemplate,
 }
 
 /// One single-value setting.
@@ -169,16 +188,34 @@ impl Entry {
         (self.write)(s, v);
     }
 
-    /// The file edit that saves `v`. For [`Kind::Font`] and [`Kind::Profile`],
-    /// an empty string removes the key, so the default applies.
+    /// The file edit that saves `v`. The key is removed, so the default
+    /// applies, for an empty string of [`Kind::Font`] and [`Kind::Profile`],
+    /// an empty list of [`Kind::FontList`] and [`Kind::Command`], and `""` or
+    /// `"auto"` of [`Kind::EditorTemplate`].
     #[must_use]
     pub fn edit(&self, v: &SettingValue) -> SettingEdit {
-        let empty_is_default = matches!(self.kind, Kind::Font { .. } | Kind::Profile)
-            && matches!(v, SettingValue::Str(s) if s.is_empty());
+        let is_default = match (self.kind, v) {
+            (Kind::Font { .. } | Kind::Profile, SettingValue::Str(s)) => s.is_empty(),
+            (Kind::FontList { .. } | Kind::Command { .. }, SettingValue::List(l)) => l.is_empty(),
+            (Kind::EditorTemplate, SettingValue::Str(s)) => s.is_empty() || s == "auto",
+            _ => false,
+        };
         SettingEdit {
             key: self.key,
-            value: (!empty_is_default).then(|| v.clone()),
+            value: (!is_default).then(|| v.clone()),
         }
+    }
+
+    /// Whether the loader accepts `v` for this setting. Pure: it edits an
+    /// empty text and loads the result.
+    ///
+    /// # Errors
+    /// The loader's own message for `v` (the error's message, else its
+    /// `Display`), without the file's path.
+    pub fn check(&self, v: &SettingValue) -> Result<(), String> {
+        edit_text(Path::new("config.toml"), "", &[self.edit(v)])
+            .map(|_| ())
+            .map_err(|e| e.message().map_or_else(|| e.to_string(), str::to_owned))
     }
 }
 
@@ -344,6 +381,23 @@ static ENTRIES: &[Entry] = &[
         },
     },
     Entry {
+        key: "font.fallbacks",
+        category: Category::Appearance,
+        label: "Fallback fonts",
+        hint: Some("Tried in order for characters the font lacks"),
+        kind: Kind::FontList {
+            max: MAX_FONT_FALLBACKS,
+        },
+        applies: Applies::Now,
+        previews: true,
+        read: |s| SettingValue::List(s.font.fallbacks.clone()),
+        write: |s, v| {
+            if let SettingValue::List(names) = v {
+                s.font.fallbacks.clone_from(names);
+            }
+        },
+    },
+    Entry {
         key: "cursor.style",
         category: Category::Appearance,
         label: "Cursor shape",
@@ -403,6 +457,24 @@ static ENTRIES: &[Entry] = &[
         previews: false,
         read: |s| name_or_none(s.default_profile.as_ref()),
         write: |s, v| set_name_or_none(&mut s.default_profile, v),
+    },
+    Entry {
+        key: "shell",
+        category: Category::Terminal,
+        label: "Shell",
+        hint: Some("Program and arguments; blank uses your login shell"),
+        kind: Kind::Command {
+            max_args: MAX_PROFILE_ARGS,
+            max_bytes: MAX_PROFILE_TEXT,
+        },
+        applies: Applies::NewTerminals,
+        previews: false,
+        read: |s| SettingValue::List(s.shell.clone().unwrap_or_default()),
+        write: |s, v| {
+            if let SettingValue::List(words) = v {
+                s.shell = (!words.is_empty()).then(|| words.clone());
+            }
+        },
     },
     Entry {
         key: "scrollback_lines",
@@ -487,6 +559,25 @@ static ENTRIES: &[Entry] = &[
         previews: false,
         read: |s| SettingValue::Bool(s.shell_integration.enabled),
         write: |s, v| set_bool(&mut s.shell_integration.enabled, v),
+    },
+    Entry {
+        key: "links.editor",
+        category: Category::Terminal,
+        label: "Open files in",
+        hint: Some("Ctrl+click on a file path; use {file}, {line} and {col}"),
+        kind: Kind::EditorTemplate,
+        applies: Applies::Now,
+        previews: false,
+        read: |s| SettingValue::Str(s.links.editor.clone()),
+        write: |s, v| {
+            if let SettingValue::Str(template) = v {
+                s.links.editor = if template.is_empty() {
+                    "auto".to_owned()
+                } else {
+                    template.clone()
+                };
+            }
+        },
     },
     // Tabs & Windows
     Entry {

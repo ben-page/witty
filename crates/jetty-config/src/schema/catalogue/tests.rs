@@ -4,7 +4,7 @@ use std::path::Path;
 use super::*;
 use crate::ConfigError;
 use crate::schema::edit::{COMMENTED, edit_text};
-use crate::schema::settings::parse;
+use crate::schema::settings::{MAX_FONT_FALLBACK_BYTES, parse};
 
 /// What `text` loads to: its first error, else the settings.
 fn load_text(text: &str) -> Result<Settings, ConfigError> {
@@ -23,6 +23,10 @@ fn load_with(entry: &Entry, v: &SettingValue) -> Result<Settings, ConfigError> {
 
 fn str_value(s: &str) -> SettingValue {
     SettingValue::Str(s.to_owned())
+}
+
+fn list(words: &[&str]) -> SettingValue {
+    SettingValue::List(words.iter().map(|w| (*w).to_owned()).collect())
 }
 
 /// A valid value of the entry's kind that differs from its value in `s`.
@@ -44,6 +48,9 @@ fn other_value(entry: &Entry, s: &Settings) -> SettingValue {
         (Kind::Font { .. }, _) => str_value("Jetty Test Font"),
         (Kind::Profile, _) => str_value(&s.profiles.last().unwrap().name),
         (Kind::Text { .. }, _) => str_value("_-"),
+        (Kind::FontList { .. }, _) => list(&["Jetty Test Font"]),
+        (Kind::Command { .. }, _) => list(&["/bin/sh", "-l"]),
+        (Kind::EditorTemplate, _) => str_value("nvim +{line} {file}"),
         (kind, v) => panic!("{}: {v:?} is not a {kind:?} value", entry.key),
     }
 }
@@ -68,6 +75,16 @@ fn doc_value(cell: &str) -> SettingValue {
         return str_value("");
     }
     let v = cell.trim_matches('`');
+    if v.starts_with('[') {
+        let table: toml::Table = toml::from_str(&format!("v = {v}")).expect("a TOML array cell");
+        let words = table["v"].as_array().expect("an array cell");
+        return SettingValue::List(
+            words
+                .iter()
+                .map(|w| w.as_str().expect("a string in the array").to_owned())
+                .collect(),
+        );
+    }
     if let Some(s) = v.strip_prefix('"').and_then(|v| v.strip_suffix('"')) {
         return str_value(s);
     }
@@ -92,6 +109,8 @@ fn doc_values_by_form() {
         ("`\"tab\"`", str_value("tab")),
         ("`\"true\"`", str_value("true")),
         ("none (the first profile)", str_value("")),
+        ("`[]`", SettingValue::List(Vec::new())),
+        ("`[\"ctrl\", \"alt\"]`", list(&["ctrl", "alt"])),
         ("required", str_value("required")),
     ];
     for (cell, want) in cases {
@@ -105,9 +124,14 @@ fn defaults_match_settings_default() {
     let d = Settings::default();
     for e in entries() {
         let row = &doc[e.key];
+        let mut want = doc_value(&row.default);
+        if matches!(e.kind, Kind::FontList { .. } | Kind::Command { .. }) && want == str_value("") {
+            // `none`: the list is empty.
+            want = SettingValue::List(Vec::new());
+        }
         assert_eq!(
             e.read(&d),
-            doc_value(&row.default),
+            want,
             "{}: the doc's Default is {:?}",
             e.key,
             row.default
@@ -136,7 +160,10 @@ fn numeric_ranges_match_the_loader() {
             | Kind::Choice(_)
             | Kind::Font { .. }
             | Kind::Profile
-            | Kind::Text { .. } => continue,
+            | Kind::Text { .. }
+            | Kind::FontList { .. }
+            | Kind::Command { .. }
+            | Kind::EditorTemplate => continue,
         };
         checked += 1;
         for v in [&min, &max] {
@@ -427,12 +454,8 @@ fn every_documented_key_has_an_entry() {
     let documented: BTreeSet<String> = documented(SETTINGS_DOC).into_keys().collect();
     // Documented, but not single values: the dialog points to config.toml.
     let excluded = [
-        // A list of family names.
-        "font.fallbacks",
         // A list of modifiers.
         "menus.chord_modifiers",
-        // A list: the program, then its arguments.
-        "shell",
         // A map from action to chord; the keyboard page points to it.
         "keys",
         // A list of tables; the Profiles page shows it read-only.
@@ -447,9 +470,14 @@ fn every_documented_key_has_an_entry() {
         "profiles.agent",
         "profiles.split",
         "profiles.split",
-        // Free text that must parse as a command template; the dialog does not edit it yet.
-        "links.editor",
     ];
+    for e in entries() {
+        assert!(
+            !excluded.contains(&e.key),
+            "{} is an entry and excluded",
+            e.key
+        );
+    }
     let mut covered: BTreeSet<String> = entries().iter().map(|e| e.key.to_owned()).collect();
     covered.extend(excluded.iter().map(|k| (*k).to_owned()));
     let missing: Vec<_> = documented.difference(&covered).collect();
@@ -559,4 +587,158 @@ fn the_gpu_power_preference_applies_to_new_windows() {
     assert_eq!(e.read(&Settings::default()), str_value("low"));
     let hint = e.hint.unwrap_or_default();
     assert!(hint.contains("WGPU_POWER_PREF"), "{hint}");
+}
+
+fn index_of(key: &str) -> usize {
+    entries().iter().position(|e| e.key == key).unwrap()
+}
+
+#[test]
+fn the_list_and_template_entries() {
+    let fallbacks = entry("font.fallbacks").unwrap();
+    assert_eq!(
+        fallbacks.kind,
+        Kind::FontList {
+            max: MAX_FONT_FALLBACKS
+        }
+    );
+    assert_eq!(fallbacks.category, Category::Appearance);
+    assert_eq!(fallbacks.applies, Applies::Now);
+    assert!(fallbacks.previews);
+    assert_eq!(index_of("font.fallbacks"), index_of("emoji_font") + 1);
+
+    let shell = entry("shell").unwrap();
+    assert_eq!(
+        shell.kind,
+        Kind::Command {
+            max_args: MAX_PROFILE_ARGS,
+            max_bytes: MAX_PROFILE_TEXT
+        }
+    );
+    assert_eq!(shell.category, Category::Terminal);
+    assert_eq!(shell.applies, Applies::NewTerminals);
+    assert!(!shell.previews);
+    assert_eq!(index_of("shell"), index_of("default_profile") + 1);
+
+    let editor = entry("links.editor").unwrap();
+    assert_eq!(editor.kind, Kind::EditorTemplate);
+    assert_eq!(editor.category, Category::Terminal);
+    assert_eq!(editor.applies, Applies::Now);
+    assert!(!editor.previews);
+    let last_terminal = entries()
+        .iter()
+        .rposition(|e| e.category == Category::Terminal)
+        .unwrap();
+    assert_eq!(index_of("links.editor"), last_terminal);
+}
+
+#[test]
+fn list_limits_match_the_loader() {
+    let items = |n: usize, len: usize| SettingValue::List(vec!["a".repeat(len); n]);
+    let (mut fonts, mut commands) = (0, 0);
+    for e in entries() {
+        let (max_items, max_len) = match e.kind {
+            Kind::FontList { max } => {
+                fonts += 1;
+                (max, MAX_FONT_FALLBACK_BYTES)
+            }
+            Kind::Command {
+                max_args,
+                max_bytes,
+            } => {
+                commands += 1;
+                (max_args, max_bytes)
+            }
+            _ => continue,
+        };
+        let full = items(max_items, 1);
+        let s = load_with(e, &full).unwrap_or_else(|err| panic!("{}: {err}", e.key));
+        assert_eq!(e.read(&s), full, "{} reads back", e.key);
+        assert!(
+            load_with(e, &items(max_items + 1, 1)).is_err(),
+            "{} over the item limit loads",
+            e.key
+        );
+        let long = items(1, max_len);
+        let s = load_with(e, &long).unwrap_or_else(|err| panic!("{}: {err}", e.key));
+        assert_eq!(e.read(&s), long, "{} reads back", e.key);
+        assert!(
+            load_with(e, &items(1, max_len + 1)).is_err(),
+            "{} over the byte limit loads",
+            e.key
+        );
+        let err = load_with(e, &list(&[""])).unwrap_err();
+        if matches!(e.kind, Kind::Command { .. }) {
+            assert!(
+                err.to_string().contains("shell must name a program"),
+                "{err}"
+            );
+        }
+    }
+    assert!(fonts > 0, "no font list was checked");
+    assert!(commands > 0, "no command was checked");
+}
+
+#[test]
+fn the_editor_template_matches_the_loader() {
+    let e = entry("links.editor").unwrap();
+    for value in ["nvim +{line} {file}", "code -g {file}:{line}:{col}"] {
+        let s = load_with(e, &str_value(value)).unwrap_or_else(|err| panic!("{value}: {err}"));
+        assert_eq!(e.read(&s), str_value(value));
+    }
+    for value in [
+        "nvim",
+        "nvim +{line}",
+        "nvim \"{file}",
+        "{file}",
+        "{line} {file}",
+        "sh -c \"nvim {file}\"",
+    ] {
+        let err = e.check(&str_value(value)).unwrap_err();
+        assert!(err.contains("links.editor"), "{value}: {err}");
+    }
+}
+
+#[test]
+fn empty_lists_and_automatic_remove_the_key() {
+    let none = |key| SettingEdit { key, value: None };
+    for key in ["font.fallbacks", "shell"] {
+        assert_eq!(entry(key).unwrap().edit(&list(&[])), none(key), "{key}");
+    }
+    let e = entry("links.editor").unwrap();
+    for v in ["", "auto"] {
+        assert_eq!(e.edit(&str_value(v)), none("links.editor"), "{v:?}");
+    }
+    let mut s = Settings::default();
+    e.write(&mut s, &str_value("nvim +{line} {file}"));
+    e.write(&mut s, &str_value(""));
+    assert_eq!(s.links.editor, "auto");
+    let shell = entry("shell").unwrap();
+    shell.write(&mut s, &list(&["sh"]));
+    shell.write(&mut s, &list(&[]));
+    assert_eq!(s.shell, None);
+    assert_eq!(shell.read(&s), list(&[]));
+}
+
+#[test]
+fn check_gives_the_loader_message() {
+    let d = Settings::default();
+    for e in entries() {
+        let v = other_value(e, &d);
+        assert_eq!(e.check(&v), Ok(()), "{}", e.key);
+    }
+    let cases = [
+        ("font.fallbacks", items17(), Some("at most 16")),
+        ("shell", list(&[""]), Some("shell must name a program")),
+        ("links.editor", str_value("nvim"), Some("links.editor")),
+    ];
+    for (key, v, want) in cases {
+        let err = entry(key).unwrap().check(&v).unwrap_err();
+        assert!(err.contains(want.unwrap()), "{key}: {err}");
+        assert!(!err.starts_with("config.toml:"), "{key}: {err}");
+    }
+}
+
+fn items17() -> SettingValue {
+    SettingValue::List(vec!["a".to_owned(); MAX_FONT_FALLBACKS + 1])
 }
