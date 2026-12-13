@@ -1,0 +1,214 @@
+//! The settings dialog's right-hand page: the selected category's rows, or the
+//! search's matches under their category headings, each row a label, hint and
+//! scope pill beside its control ([`super::controls`]), and the read-only
+//! Profiles page.
+
+use egui::{Align, Color32, Frame, Label, Layout, Margin, RichText, ScrollArea, Sense, Ui, vec2};
+use jetty_config::{Applies, Category, Entry, Profile, entries, parse_chord};
+use jetty_render::FontFamilies;
+
+use super::SettingsDialog;
+use super::controls::control;
+use super::draw::TITLE_PT;
+use crate::chords::chord_text;
+use crate::chrome::ChromeColors;
+use crate::settings_dialog::draft::Draft;
+use crate::status::colours;
+
+/// The space above and below each row, in points.
+const ROW_PAD: f32 = 9.0;
+/// The widest a row's control column gets, in points.
+const CONTROL_W: f32 = 230.0;
+/// The space between a row's label column and its control, in points.
+const ROW_GAP: f32 = 16.0;
+/// The width kept before each label for the changed dot, in points.
+const DOT_W: f32 = 8.0;
+/// The changed dot's radius, in points.
+const DOT_R: f32 = 3.0;
+/// Hint, heading and note text size, in points.
+const SMALL_PT: f32 = 12.0;
+/// The scope pill's text size, in points.
+const PILL_PT: f32 = 11.0;
+/// The scope pill's amber on a dark chrome (Needs you's colour); the chrome
+/// palette has none.
+const AMBER_ON_DARK: Color32 = colours::NEEDS_YOU;
+/// The scope pill's amber on a light chrome: darker, so small text reads.
+const AMBER_ON_LIGHT: Color32 = Color32::from_rgb(0x9a, 0x67, 0x00);
+
+/// The right pane, scrolling: the selected category's page, or the search's
+/// matches under their category headings. Returns whether an edit happened.
+pub(super) fn pane(
+    ui: &mut Ui,
+    d: &mut SettingsDialog,
+    profiles: &[Profile],
+    chrome: &ChromeColors,
+) -> bool {
+    let searching = !d.query.trim().is_empty();
+    // Each page keeps its own scroll position.
+    let salt = ("jetty-settings-pane", d.category, searching);
+    let mut changed = false;
+    ScrollArea::vertical()
+        .id_salt(salt)
+        .auto_shrink(false)
+        .show(ui, |ui| {
+            // Clear of the scroll bar.
+            ui.set_max_width((ui.available_width() - 12.0).max(0.0));
+            if searching {
+                d.results();
+                let SettingsDialog {
+                    results,
+                    draft,
+                    fonts,
+                    ..
+                } = d;
+                if results.is_empty() {
+                    ui.label(RichText::new("No settings match.").color(chrome.dim));
+                }
+                for (i, (c, es)) in results.iter().enumerate() {
+                    if i > 0 {
+                        ui.add_space(ROW_PAD);
+                    }
+                    ui.label(RichText::new(c.label()).size(SMALL_PT).color(chrome.dim));
+                    for e in es {
+                        changed |= row(ui, e, draft, fonts, profiles, chrome);
+                    }
+                }
+            } else {
+                let c = d.category;
+                // In line with the row labels, after the dot column.
+                ui.horizontal(|ui| {
+                    ui.add_space(DOT_W + 6.0);
+                    ui.label(RichText::new(c.label()).size(TITLE_PT).color(chrome.strong));
+                });
+                ui.add_space(4.0);
+                if c == Category::Profiles {
+                    profiles_page(ui, profiles, chrome);
+                }
+                for e in entries().iter().filter(|e| e.category == c) {
+                    changed |= row(ui, e, &mut d.draft, &d.fonts, profiles, chrome);
+                }
+                if let Some(note) = page_note(c) {
+                    ui.add_space(ROW_PAD);
+                    ui.label(RichText::new(note).size(SMALL_PT).color(chrome.dim));
+                }
+            }
+        });
+    changed
+}
+
+/// The note at the foot of a page, pointing to config.toml for what the
+/// dialog does not edit.
+fn page_note(c: Category) -> Option<&'static str> {
+    match c {
+        Category::Appearance => Some("Font fallbacks are in config.toml."),
+        Category::Terminal => Some("The shell command is in config.toml."),
+        Category::Keyboard => Some("Shortcuts are in config.toml under [keys]."),
+        Category::Profiles => Some("Profiles are edited in config.toml."),
+        _ => None,
+    }
+}
+
+/// The scope pill's text for an entry that does not apply at once.
+fn scope_text(a: Applies) -> Option<&'static str> {
+    match a {
+        Applies::NewTerminals => Some("new terminals"),
+        Applies::NewWindows => Some("new windows"),
+        Applies::Restart => Some("after restart"),
+        _ => None,
+    }
+}
+
+/// One setting: the changed dot, the label (with its scope pill) and the
+/// hint under it on the left, the control on the right. Returns whether
+/// the user edited it.
+fn row(
+    ui: &mut Ui,
+    e: &'static Entry,
+    draft: &mut Draft,
+    fonts: &FontFamilies,
+    profiles: &[Profile],
+    chrome: &ChromeColors,
+) -> bool {
+    let width = ui.available_width();
+    let control_w = CONTROL_W.min(width * 0.45);
+    let label_w = (width - control_w - ROW_GAP).max(0.0);
+    let line = ui.text_style_height(&egui::TextStyle::Body);
+    ui.add_space(ROW_PAD);
+    let changed = ui
+        .horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let (dot, _) = ui.allocate_exact_size(vec2(DOT_W, line), Sense::hover());
+            if draft.is_changed(e) {
+                ui.painter()
+                    .circle_filled(dot.center(), DOT_R, chrome.strong);
+            }
+            let left = vec2((label_w - DOT_W - 6.0).max(0.0), 0.0);
+            ui.allocate_ui_with_layout(left, Layout::top_down(Align::Min), |ui| {
+                ui.set_width(left.x);
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(e.label).color(chrome.strong));
+                    if let Some(scope) = scope_text(e.applies) {
+                        scope_pill(ui, scope, chrome);
+                    }
+                });
+                if let Some(hint) = e.hint {
+                    ui.add(Label::new(RichText::new(hint).size(SMALL_PT).color(chrome.dim)).wrap());
+                }
+            });
+            let size = vec2(ui.available_width(), ui.spacing().interact_size.y);
+            ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
+                control(ui, e, draft, fonts, profiles, chrome)
+            })
+            .inner
+        })
+        .inner;
+    ui.add_space(ROW_PAD);
+    changed
+}
+
+/// The small amber pill after a label: when a change applies.
+fn scope_pill(ui: &mut Ui, text: &str, chrome: &ChromeColors) {
+    let amber = if chrome.dark {
+        AMBER_ON_DARK
+    } else {
+        AMBER_ON_LIGHT
+    };
+    Frame::new()
+        .fill(amber.gamma_multiply(0.16))
+        .corner_radius(8)
+        .inner_margin(Margin::symmetric(6, 1))
+        .show(ui, |ui| {
+            ui.label(RichText::new(text).size(PILL_PT).color(amber));
+        });
+}
+
+/// The Profiles page: each profile's icon, name, command (or "Your shell")
+/// and shortcut, read-only.
+fn profiles_page(ui: &mut Ui, profiles: &[Profile], chrome: &ChromeColors) {
+    for p in profiles {
+        ui.add_space(ROW_PAD);
+        ui.horizontal_top(|ui| {
+            let icon = p.icon.as_deref().unwrap_or("");
+            ui.add_sized(
+                vec2(28.0, ui.spacing().interact_size.y),
+                Label::new(RichText::new(icon).monospace().color(chrome.text)),
+            );
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.label(RichText::new(p.name.as_str()).color(chrome.strong));
+                let command = p
+                    .command
+                    .as_ref()
+                    .map_or_else(|| "Your shell".to_owned(), |c| c.join(" "));
+                ui.add(Label::new(RichText::new(command).size(SMALL_PT).color(chrome.dim)).wrap());
+            });
+            if let Some(chord) = p.shortcut.as_deref().and_then(|s| parse_chord(s).ok()) {
+                ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                    ui.label(RichText::new(chord_text(&chord)).color(chrome.text));
+                });
+            }
+        });
+        ui.add_space(ROW_PAD);
+    }
+}

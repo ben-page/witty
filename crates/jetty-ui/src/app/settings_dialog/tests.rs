@@ -285,7 +285,8 @@ fn a_written_tab_choice_is_not_kept_over_an_older_file() {
 use egui::{Event, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, Rect, Shape};
 use jetty_config::{Category, Kind, entries};
 
-use super::draw::{SIDEBAR_GAP, SIDEBAR_W, snap_float, snap_int};
+use super::controls::{snap_float, snap_int};
+use super::draw::{SIDEBAR_GAP, SIDEBAR_W};
 use crate::app::dialog_frame::PAD;
 use crate::app::test_support::{FrameIn, button, dialog_rect, shapes, shown, text, window};
 use crate::settings_dialog::search::search;

@@ -29,7 +29,7 @@ fn every_row(
 ) -> Option<SettingValue> {
     let shown = if now.is_empty() { EMPTY } else { now };
     let unknown = !now.is_empty() && !list.iter().any(|n| n == now);
-    draw::drop_down(ui, KEY, shown, chrome, |ui| {
+    controls::drop_down(ui, KEY, shown, chrome, |ui| {
         let mut picked = None;
         if ui.selectable_label(now.is_empty(), EMPTY).clicked() {
             picked = Some(String::new());
@@ -102,7 +102,7 @@ impl Twins {
             let mut picked = None;
             let out = ctx.run_ui(raw, |ui| {
                 picked = if i == 0 {
-                    draw::names(
+                    controls::names(
                         ui,
                         KEY,
                         &self.now,

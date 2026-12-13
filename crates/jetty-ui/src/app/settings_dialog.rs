@@ -10,7 +10,8 @@
 //! read ([`ClientApp::apply_file_reads`]). The dialog is drawn by [`draw`].
 //!
 //! The module `prompt` holds what the dialog says besides its settings: the
-//! error banner and the "Discard changes?" question.
+//! error banner and the "Discard changes?" question. `page` draws the right-hand
+//! page of rows and `controls` one row's control.
 
 use std::time::Duration;
 
@@ -25,7 +26,9 @@ use crate::settings_dialog::open_config::open_config_launch;
 use crate::settings_dialog::search::search;
 use crate::settings_state::{PendingSave, Preview, Shown, next_font_px};
 
+mod controls;
 mod draw;
+mod page;
 mod prompt;
 #[cfg(test)]
 mod tests;
