@@ -420,3 +420,54 @@ fn a_previewed_terminal_that_joins_the_workspace_is_handed_over_before_the_view(
     let view = last_view(&mut h, 1);
     assert!(view.terminals.iter().any(|v| TerminalId::from(v.id) == t));
 }
+
+fn jetty_modes(sent: &[jetty_protocol::ServerMsg]) -> Vec<bool> {
+    sent.iter()
+        .filter_map(|m| match m {
+            jetty_protocol::ServerMsg::JettyMode { on } => Some(*on),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn jetty_mode_reaches_every_window_and_later_ones() {
+    let mut h = RouterHarness::new(crate::router::test_support::config());
+    h.attach(1, AttachTo::Default);
+    h.attach(2, AttachTo::Overview);
+    h.attach(3, AttachTo::Tray);
+    for n in 1..=3 {
+        assert!(jetty_modes(&h.sent(n)).is_empty(), "none before a set: {n}");
+    }
+    h.from(
+        1,
+        ClientMsg::SetJettyMode { on: false },
+        RouterHarness::at(0),
+    );
+    assert_eq!(jetty_modes(&h.sent(1)), [false]);
+    assert_eq!(jetty_modes(&h.sent(2)), [false]);
+    assert_eq!(jetty_modes(&h.sent(3)), Vec::<bool>::new());
+    h.attach(4, AttachTo::Default);
+    assert_eq!(jetty_modes(&h.sent(4)), [false]);
+    h.attach(5, AttachTo::Overview);
+    assert_eq!(jetty_modes(&h.sent(5)), [false]);
+}
+
+#[test]
+fn every_window_ends_on_the_last_value_the_server_saw() {
+    let mut h = RouterHarness::new(crate::router::test_support::config());
+    h.attach(1, AttachTo::Default);
+    h.attach(2, AttachTo::Overview);
+    h.from(
+        1,
+        ClientMsg::SetJettyMode { on: false },
+        RouterHarness::at(0),
+    );
+    h.from(
+        2,
+        ClientMsg::SetJettyMode { on: true },
+        RouterHarness::at(0),
+    );
+    assert_eq!(jetty_modes(&h.sent(1)).last(), Some(&true));
+    assert_eq!(jetty_modes(&h.sent(2)).last(), Some(&true));
+}

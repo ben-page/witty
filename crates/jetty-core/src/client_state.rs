@@ -47,6 +47,9 @@ pub struct ClientState {
     pub scratch_height: f32,
     /// The Overview's layout.
     pub overview: OverviewLayout,
+    /// Jetty mode (the menu chords) is on: the value this window last knew, so it starts with it before the
+    /// server answers.
+    pub jetty_mode: bool,
 }
 
 impl Default for ClientState {
@@ -54,6 +57,7 @@ impl Default for ClientState {
         Self {
             scratch_height: DEFAULT_SCRATCH_HEIGHT,
             overview: OverviewLayout::default(),
+            jetty_mode: true,
         }
     }
 }

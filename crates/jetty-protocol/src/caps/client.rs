@@ -170,6 +170,7 @@ pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
         | ClientMsg::ToggleScratch
         | ClientMsg::PromoteScratch
         | ClientMsg::SetPrefs(_)
+        | ClientMsg::SetJettyMode { .. }
         | ClientMsg::SwitchWorkspace { launch: None, .. }
         | ClientMsg::MoveTabToWorkspace { .. }
         | ClientMsg::MoveTerminalToWorkspace { .. }

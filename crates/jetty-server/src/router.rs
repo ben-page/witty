@@ -695,6 +695,7 @@ impl Router {
         self.connections.send(w, ServerMsg::ClosedSessions(closed));
         self.poll_busy(w);
         self.connections.give_held_hint(w);
+        self.connections.give_jetty_mode(w);
     }
 
     /// The client left (`Detach` or connection end), or the router lets it

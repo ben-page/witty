@@ -712,6 +712,7 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
             "EndOlderTerminal",
             ClientMsg::EndOlderTerminal { pid: 4321 },
         ),
+        m("SetJettyMode", ClientMsg::SetJettyMode { on: false }),
     ];
     WireEnum {
         name: "ClientMsg",
@@ -777,6 +778,7 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
             ("Sync", 58),
             ("PasteRaw", 59),
             ("EndOlderTerminal", 60),
+            ("SetJettyMode", 61),
         ],
         samples,
         labels: labels!(
@@ -843,6 +845,7 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
                 ClientMsg::Sync { .. } => "Sync",
                 ClientMsg::PasteRaw { .. } => "PasteRaw",
                 ClientMsg::EndOlderTerminal { .. } => "EndOlderTerminal",
+                ClientMsg::SetJettyMode { .. } => "SetJettyMode",
             ]
         ),
     }
@@ -1062,6 +1065,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
                 text: jetty_protocol::WireText::cut("no"),
             },
         ),
+        m("JettyMode", ServerMsg::JettyMode { on: true }),
     ];
     WireEnum {
         name: "ServerMsg",
@@ -1097,6 +1101,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
             ("Upgrading", 28),
             ("Relaunch", 29),
             ("UpgradeAborted", 30),
+            ("JettyMode", 31),
         ],
         samples,
         labels: labels!(
@@ -1133,6 +1138,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
                 ServerMsg::Upgrading => "Upgrading",
                 ServerMsg::Relaunch { .. } => "Relaunch",
                 ServerMsg::UpgradeAborted { .. } => "UpgradeAborted",
+                ServerMsg::JettyMode { .. } => "JettyMode",
             ]
         ),
     }

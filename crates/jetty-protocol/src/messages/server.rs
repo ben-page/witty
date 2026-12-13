@@ -205,6 +205,12 @@ pub enum ServerMsg {
         /// Why, for the window's warning (at most [`MAX_NOTICE`] bytes; the server cuts a longer one).
         text: WireText<MAX_NOTICE>,
     },
+    /// Jetty mode, as a window last set it; sent on every change and when a window attaches (once one has been set
+    /// since the server started). Never to the tray helper.
+    JettyMode {
+        /// Jetty mode is on.
+        on: bool,
+    },
 }
 
 impl ServerMsg {

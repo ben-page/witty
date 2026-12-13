@@ -853,3 +853,16 @@ fn a_frame_runs_the_windows_order() {
     assert_eq!(ime.rect, grid2, "terminal 2's grid in this frame's layout");
     assert!(grid2.contains_rect(ime.cursor_rect));
 }
+
+#[test]
+fn a_jetty_mode_message_sets_the_window() {
+    let mut app = ClientApp::for_test();
+    assert!(app.jetty_mode, "on until the server says otherwise");
+    let peer = app.peer();
+    peer.deliver(ServerMsg::JettyMode { on: false });
+    app.drain();
+    assert!(!app.jetty_mode);
+    peer.deliver(ServerMsg::JettyMode { on: true });
+    app.drain();
+    assert!(app.jetty_mode);
+}

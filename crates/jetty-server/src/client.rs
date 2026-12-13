@@ -115,6 +115,7 @@ pub(crate) fn queued_size(msg: &ServerMsg) -> usize {
             | ServerMsg::Span { .. }
             | ServerMsg::SearchResult { .. }
             | ServerMsg::NeedsYou { .. }
+            | ServerMsg::JettyMode { .. }
             | ServerMsg::SearchMatches { .. }
             | ServerMsg::HandedOff
             | ServerMsg::Link { .. }
@@ -429,6 +430,7 @@ impl Outbox {
             | ServerMsg::Span { .. }
             | ServerMsg::SearchResult { .. }
             | ServerMsg::NeedsYou { .. }
+            | ServerMsg::JettyMode { .. }
             | ServerMsg::SearchMatches { .. }
             | ServerMsg::HandedOff
             | ServerMsg::Link { .. }
@@ -710,6 +712,7 @@ fn read_loop(
             | ClientMsg::PromoteScratch
             | ClientMsg::Launch { .. }
             | ClientMsg::SetPrefs(_)
+            | ClientMsg::SetJettyMode { .. }
             | ClientMsg::SwitchWorkspace { .. }
             | ClientMsg::RenameWorkspace { .. }
             | ClientMsg::MoveTabToWorkspace { .. }

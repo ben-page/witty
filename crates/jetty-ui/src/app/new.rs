@@ -184,6 +184,7 @@ impl ClientApp {
             search: crate::search::SearchSlot::default(),
             scratch: ScratchUi::default(),
             windows: windows::WindowsUi::default(),
+            jetty_mode: opts.client_state.jetty_mode,
             client_state: opts.client_state,
             client_state_store: opts.client_state_store,
             client_state_newer: Arc::default(),

@@ -233,6 +233,10 @@ struct GridFit {
 }
 
 /// The Jetty client window.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent window flags, not one state"
+)]
 pub struct ClientApp {
     ctx: egui::Context,
     /// The menu and tab bars' colours, derived from the colour scheme.
@@ -335,6 +339,8 @@ pub struct ClientApp {
     scratch: ScratchUi,
     windows: windows::WindowsUi,
     client_state: ClientState,
+    /// Jetty mode (the menu chords) is on, app-wide: the server's value once it sent one, else the saved one.
+    jetty_mode: bool,
     client_state_store: Arc<dyn ClientStateStore>,
     /// Whether a refusal to save over a newer client-state file has been warned about.
     client_state_newer: Arc<jetty_core::NewerOnce>,

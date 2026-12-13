@@ -26,6 +26,8 @@ pub(super) struct Published {
     desktop: DesktopServicesView,
     /// The tray helper's hint, held until a window attaches.
     held_hint: Option<String>,
+    /// Jetty mode as a window last set it; `None` until one has since the server started.
+    jetty_mode: Option<bool>,
 }
 
 impl Connections {
@@ -119,6 +121,20 @@ impl Connections {
     /// The tray helper reported `desktop`.
     pub(in crate::router) fn set_desktop(&mut self, desktop: DesktopServicesView) {
         self.published.desktop = desktop;
+    }
+
+    /// A window set Jetty mode to `on`: the server keeps it and tells every window (not the tray), the sender
+    /// included, so windows that set it at once end on the last value the server saw.
+    pub(in crate::router) fn publish_jetty_mode(&mut self, on: bool) {
+        self.published.jetty_mode = Some(on);
+        self.tell_windows(&ServerMsg::JettyMode { on });
+    }
+
+    /// Gives window `w` Jetty mode when a window has set it since the server started.
+    pub(in crate::router) fn give_jetty_mode(&mut self, w: WindowId) {
+        if let Some(on) = self.published.jetty_mode {
+            self.send(w, ServerMsg::JettyMode { on });
+        }
     }
 
     /// Holds the tray helper's hint `text` for the next window that attaches.

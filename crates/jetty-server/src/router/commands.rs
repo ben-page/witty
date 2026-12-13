@@ -169,6 +169,10 @@ impl Router {
                 return self.claim_dropped_tab(w, tab.into(), index);
             }
             ClientMsg::SetPrefs(p) => return self.set_prefs(w, p),
+            ClientMsg::SetJettyMode { on } => {
+                self.connections.publish_jetty_mode(on);
+                return;
+            }
             ClientMsg::SwitchWorkspace { to, launch } => {
                 return self.switch_workspace(w, &to, launch.as_ref());
             }
@@ -362,6 +366,7 @@ impl Router {
             | ClientMsg::PromoteScratch
             | ClientMsg::Launch { .. }
             | ClientMsg::SetPrefs(_)
+            | ClientMsg::SetJettyMode { .. }
             | ClientMsg::SwitchWorkspace { .. }
             | ClientMsg::RenameWorkspace { .. }
             | ClientMsg::MoveTabToWorkspace { .. }

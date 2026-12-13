@@ -179,6 +179,7 @@ impl ClientApp {
             ServerMsg::ConsentRequest(v) => self.consent_request(v),
             ServerMsg::Overview(view) => self.overview_view(view),
             ServerMsg::NeedsYou { count } => self.needs_you(count),
+            ServerMsg::JettyMode { on } => self.set_jetty_mode(on),
             msg @ (ServerMsg::Raise { .. }
             | ServerMsg::OverviewRequest(_)
             | ServerMsg::OpenOverview { .. }) => self.summoned(msg),
@@ -198,6 +199,12 @@ impl ClientApp {
     }
 
     /// The count of what needs the user, for the window to show.
+    /// Applies Jetty mode `on` as the server sent it (no save, no send).
+    pub(super) fn set_jetty_mode(&mut self, on: bool) {
+        self.jetty_mode = on;
+        self.ctx.request_repaint();
+    }
+
     fn needs_you(&mut self, count: u32) {
         self.mirror.set_needs_you(count);
         self.ctx.request_repaint();

@@ -55,6 +55,7 @@ pub(super) fn is_row_action(msg: &ClientMsg) -> bool {
         | ClientMsg::PromoteScratch
         | ClientMsg::Launch { .. }
         | ClientMsg::SetPrefs(_)
+        | ClientMsg::SetJettyMode { .. }
         | ClientMsg::SwitchWorkspace { .. }
         | ClientMsg::RenameWorkspace { .. }
         | ClientMsg::MarkSeen { .. }

@@ -121,3 +121,22 @@ fn a_file_from_before_the_overview_layout_loads_its_default() {
     assert!((loaded.scratch_height - 0.5).abs() < f32::EPSILON);
     assert_eq!(loaded.overview, jetty_core::OverviewLayout::default());
 }
+
+#[test]
+fn jetty_mode_round_trips_and_defaults_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = JsonClientStateStore::new(dir.path());
+    let state = ClientState {
+        jetty_mode: false,
+        ..ClientState::default()
+    };
+    store.save(&state).unwrap();
+    assert!(!store.load().unwrap().jetty_mode);
+    fs::write(
+        dir.path().join("client-state.json"),
+        r#"{"version": 1, "scratch_height": 0.5}"#,
+    )
+    .unwrap();
+    assert!(store.load().unwrap().jetty_mode);
+    assert!(ClientState::default().jetty_mode);
+}

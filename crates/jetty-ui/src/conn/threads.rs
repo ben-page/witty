@@ -221,6 +221,7 @@ pub(super) fn handle(msg: ServerMsg, shared: &Shared, incoming: &Sender<Incoming
         | ServerMsg::Span { .. }
         | ServerMsg::SearchResult { .. }
         | ServerMsg::NeedsYou { .. }
+        | ServerMsg::JettyMode { .. }
         | ServerMsg::SearchMatches { .. }
         | ServerMsg::Link { .. }
         | ServerMsg::Upgrading

@@ -559,6 +559,7 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
             | ServerMsg::Span { .. }
             | ServerMsg::SearchResult { .. }
             | ServerMsg::NeedsYou { .. }
+            | ServerMsg::JettyMode { .. }
             | ServerMsg::SearchMatches { .. }
             | ServerMsg::HandedOff
             | ServerMsg::Link { .. }

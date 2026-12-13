@@ -150,6 +150,7 @@ fn command_terminal(msg: &ClientMsg) -> Option<TerminalId> {
         | ClientMsg::PromoteScratch
         | ClientMsg::Launch { .. }
         | ClientMsg::SetPrefs(_)
+        | ClientMsg::SetJettyMode { .. }
         | ClientMsg::SwitchWorkspace { .. }
         | ClientMsg::RenameWorkspace { .. }
         | ClientMsg::MoveTabToWorkspace { .. }
@@ -216,6 +217,7 @@ fn command_window(msg: &ClientMsg, w: WindowId) -> Option<WindowId> {
         | ClientMsg::PromoteScratch
         | ClientMsg::Launch { .. }
         | ClientMsg::SetPrefs(_)
+        | ClientMsg::SetJettyMode { .. }
         | ClientMsg::SwitchWorkspace { .. }
         | ClientMsg::RenameWorkspace { .. }
         | ClientMsg::MoveTabToWorkspace { .. }

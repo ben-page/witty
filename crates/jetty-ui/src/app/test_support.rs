@@ -589,6 +589,7 @@ impl ClientApp {
             menu: crate::menus::mode::MenuKeys::default(),
             scratch: ScratchUi::default(),
             windows: windows::WindowsUi::default(),
+            jetty_mode: ClientState::default().jetty_mode,
             client_state: ClientState::default(),
             client_state_store: Arc::new(NoStore),
             client_state_newer: Arc::default(),

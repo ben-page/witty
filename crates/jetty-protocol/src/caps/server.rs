@@ -105,6 +105,7 @@ pub fn validate_server_msg(msg: &ServerMsg) -> Result<(), CapError> {
             ..
         }
         | ServerMsg::NeedsYou { .. }
+        | ServerMsg::JettyMode { .. }
         | ServerMsg::SearchMatches { .. }
         | ServerMsg::HandedOff
         | ServerMsg::Link { .. }

@@ -24,7 +24,8 @@ impl JsonClientStateStore {
 }
 
 /// `client-state.json`: `{"version":1,"scratch_height":<fraction>,"overview":{"group":"status"|"workspace",
-/// "quiet_folded":<bool>,"closed_folded":<bool>}}`; `overview` is absent in a file written before it.
+/// "quiet_folded":<bool>,"closed_folded":<bool>},"jetty_mode":<bool>}`; `overview` and `jetty_mode` are absent in a
+/// file written before them.
 struct ClientStateFormat;
 
 impl JsonFormat for ClientStateFormat {
@@ -43,6 +44,13 @@ struct BodyDto {
     /// Absent in a file written before it: the default layout.
     #[serde(default)]
     overview: OverviewDto,
+    /// Absent in a file written before it: on.
+    #[serde(default = "jetty_mode_on")]
+    jetty_mode: bool,
+}
+
+fn jetty_mode_on() -> bool {
+    true
 }
 
 /// [`OverviewLayout`] on disk.
@@ -97,6 +105,7 @@ impl ClientStateStore for JsonClientStateStore {
         Ok(self.file.load()?.map_or_else(ClientState::default, |b| {
             let mut state = ClientState::default().with_scratch_height(b.scratch_height);
             state.overview = b.overview.into();
+            state.jetty_mode = b.jetty_mode;
             state
         }))
     }
@@ -105,6 +114,7 @@ impl ClientStateStore for JsonClientStateStore {
         self.file.save(&BodyDto {
             scratch_height: state.scratch_height,
             overview: state.overview.into(),
+            jetty_mode: state.jetty_mode,
         })
     }
 }

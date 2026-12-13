@@ -162,6 +162,7 @@ fn read_loop(
             | ServerMsg::Span { .. }
             | ServerMsg::SearchResult { .. }
             | ServerMsg::NeedsYou { .. }
+            | ServerMsg::JettyMode { .. }
             | ServerMsg::SearchMatches { .. }
             | ServerMsg::HandedOff
             | ServerMsg::Link { .. }

@@ -455,6 +455,12 @@ pub enum ClientMsg {
         /// The program's pid.
         pid: u32,
     },
+    /// Jetty mode for every window. The server keeps it while it runs and sends `JettyMode` to every window, this
+    /// one included.
+    SetJettyMode {
+        /// Jetty mode is on.
+        on: bool,
+    },
 }
 
 #[cfg(test)]

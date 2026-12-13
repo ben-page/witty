@@ -48,6 +48,7 @@ impl Router {
         self.want_fresh_overview(w);
         if !tray {
             self.connections.give_held_hint(w);
+            self.connections.give_jetty_mode(w);
         }
     }
 
@@ -59,6 +60,7 @@ impl Router {
     /// terminals, takes row actions, chooses a workspace and may quit
     /// everything. The rest is ignored: it has no workspace, so a resize from
     /// it is dropped.
+    #[allow(clippy::too_many_lines)] // one arm per message: the match names every variant
     pub(super) fn observer_command(&mut self, w: WindowId, msg: ClientMsg) {
         let Some(tray) = self
             .connections
@@ -135,6 +137,7 @@ impl Router {
             | ClientMsg::PromoteScratch
             | ClientMsg::Launch { .. }
             | ClientMsg::SetPrefs(_)
+            | ClientMsg::SetJettyMode { .. }
             | ClientMsg::SwitchWorkspace { .. }
             | ClientMsg::RenameWorkspace { .. }
             | ClientMsg::MoveTabToWorkspace { .. }
@@ -174,6 +177,7 @@ impl Router {
                 self.attach_empty_window(w, &to, launch.as_ref());
             }
             ClientMsg::EndWorkspace { workspace } => self.end_workspace(w, workspace.into()),
+            ClientMsg::SetJettyMode { on } => self.connections.publish_jetty_mode(on),
             ClientMsg::SetPrefs(p) => {
                 if let Some(c) = self.connections.get_mut(w) {
                     c.prefs = p;
