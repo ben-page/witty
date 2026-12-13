@@ -1,5 +1,6 @@
-//! The upgrade as the new build's window sees it: whether the keeper was asked about the older server and what the
-//! banner offers it, the upgrade this window ran, and the banner an upgrade puts up in place of the connection's.
+//! The takeover the new build's window offers and runs (ADR-0037): whether the keeper was asked about the older
+//! server and what the banner offers it, the upgrade this window ran, and the banner an upgrade puts up in place of
+//! the connection's (both sides').
 
 use crossbeam_channel::{Receiver, TryRecvError};
 

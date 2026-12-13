@@ -29,14 +29,14 @@
 //! A relaunched window sets the text it was handed on the clipboard and the primary selection in its first drawn
 //! frame.
 //!
-//! This module holds the window's upgrade state, both sides ([`UpgradeUi`]); `new_window` holds the new build's
-//! window's part of it (the keeper's offer, the upgrade this window ran, and the banner an upgrade puts up), `port`
-//! the port and the types it names, `relaunch` the relaunch on its way, and `text` what the banners, the overlay and
-//! the questions say.
+//! This module holds the window's upgrade state, both sides ([`UpgradeUi`]); `takeover` holds the takeover the
+//! new build's window offers and runs (the keeper's offer, the upgrade this window ran, and the banner an upgrade
+//! puts up), `port` the port and the types it names, `relaunch` the relaunch on its way, and `text` what the
+//! banners, the overlay and the questions say.
 
-mod new_window;
 mod port;
 mod relaunch;
+mod takeover;
 mod text;
 
 use std::cell::Cell;
@@ -47,9 +47,9 @@ use jetty_protocol::ClientMsg;
 
 use crate::banner::{BannerAction, UpgradeOffer};
 use crate::conn::ServerStart;
-pub(crate) use new_window::offer_for;
 pub use port::{CarriedText, NoUpgrade, Relaunch, ServerSeen, TakeOver, UpgradePort};
 pub(crate) use relaunch::{RelaunchTicket, RelaunchTo, Relaunching, carried};
+pub(crate) use takeover::offer_for;
 pub(crate) use text::{
     ABORTED_CLOSE, NO_DETACH, NO_NEW_WINDOW, OVERLAY_TEXT, OVERLAY_TITLE, UPGRADE_QUESTION,
     UPGRADE_SILENT, close_list, end_old_question,
