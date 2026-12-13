@@ -185,23 +185,23 @@ pub(crate) fn contrast32(a: Color32, b: Color32) -> f32 {
 }
 
 /// The hint badges' and pill's fills on `bar`: `(hint_edge, hint_lit, hint_lit_edge, pill_on)`.
-/// The lit and pill colours step from `bar` toward the accent egui's visuals give selected text,
-/// as [`link_colors`] does.
+/// The lit border steps from `bar` toward the accent egui's visuals give selected text, as
+/// [`link_colors`] does; the lit and pill fills toward the saturated blue egui fills a selection
+/// with, after a step toward the text so the fill reads lit, not dark: the pale accent would mostly lighten.
 fn hint_fills(bar: Rgb, fg: Rgb, dark: bool) -> (Rgb, Rgb, Rgb, Rgb) {
-    let a = if dark {
+    let sel = if dark {
         Visuals::dark()
     } else {
         Visuals::light()
     }
-    .selection
-    .stroke
-    .color;
-    let accent = Rgb(a.r(), a.g(), a.b());
+    .selection;
+    let rgb = |c: Color32| Rgb(c.r(), c.g(), c.b());
+    let (accent, tint) = (rgb(sel.stroke.color), rgb(sel.bg_fill));
     (
         mix(bar, fg, 0.16),
-        mix(bar, accent, 0.10),
+        mix(mix(bar, fg, 0.10), tint, 0.14),
         mix(bar, accent, 0.62),
-        mix(bar, accent, 0.07),
+        mix(mix(bar, fg, 0.08), tint, 0.10),
     )
 }
 
@@ -707,6 +707,17 @@ mod tests {
     }
 
     #[test]
+    fn the_lit_and_on_fills_tint_blue_on_the_default_scheme() {
+        let c = chrome_colors(&scheme("crisp-dark").unwrap());
+        for (what, f) in [("hint_lit", c.hint_lit), ("pill_on", c.pill_on)] {
+            assert!(
+                i16::from(f.b()) - i16::from(f.r()) >= 12,
+                "{what} {f:?} is not tinted"
+            );
+        }
+    }
+
+    #[test]
     fn menus_sit_further_from_the_text_than_the_bar() {
         for name in SCHEME_NAMES {
             let c = chrome_colors(&scheme(name).unwrap());
@@ -741,7 +752,7 @@ mod tests {
     fn a_hovered_menu_row_stands_out_like_a_hovered_title() {
         for name in SCHEME_NAMES {
             let c = chrome_colors(&scheme(name).unwrap());
-            let row = contrast32(c.popup_hover, c.popup);
+            let row = contrast32(c.menu_hover, c.menu);
             let title = contrast32(c.hover, c.bg);
             assert!(row >= title, "{name}: row {row:.3} < title {title:.3}");
         }
@@ -855,14 +866,27 @@ mod tests {
                         c.popup_hover,
                         c.button,
                         c.button_hover,
+                        c.menu,
+                        c.menu_hover,
+                        c.hint_lit,
                     ],
                 ),
                 (
                     "text",
                     c.text,
-                    vec![c.bg, c.hover, c.popup, c.active, c.popup_hover, c.button],
+                    vec![
+                        c.bg,
+                        c.hover,
+                        c.popup,
+                        c.active,
+                        c.popup_hover,
+                        c.button,
+                        c.menu,
+                        c.menu_hover,
+                        c.pill_on,
+                    ],
                 ),
-                ("dim", c.dim, vec![c.bg, c.popup]),
+                ("dim", c.dim, vec![c.bg, c.popup, c.menu]),
             ];
             for (what, text, fills) in matrix {
                 for fill in fills {
