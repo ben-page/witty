@@ -209,7 +209,7 @@ step_release-gate() {
   local out rc folder
   out="$(mktemp)"
   bash "$S/release-gate.sh" 2>&1 | ( trap '' INT; exec tee "$out" ); rc="${PIPESTATUS[0]}"
-  folder="$(sed -n 's/^release-gate: \(\/.*\)$/\1/p' "$out" | head -1)"
+  folder="$(sed -n 's/^release-gate: \(\/.*\)$/\1/p;T;q' "$out")"
   rm -f "$out"
   if [ -n "$folder" ]; then echo "$folder" > "$RUN/release-gate-folder.txt"; SLICE_OUT="$folder/slice.txt"; fi
   return "$rc"

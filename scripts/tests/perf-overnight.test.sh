@@ -203,5 +203,5 @@ t_refuses_other_checkout() {
 }
 
 for t in $(declare -F | awk '{ print $3 }' | grep '^t_'); do "$t"; done
-echo "perf-overnight tests: Passed: $PASS, Failed: $FAIL"
+echo "Passed: $PASS, Failed: $FAIL"
 [ "$FAIL" = 0 ] || { printf '  %s\n' "${FAILED[@]}"; exit 1; }
