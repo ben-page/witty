@@ -207,6 +207,18 @@ impl Mirror {
         self.ws.as_ref().is_some_and(|ws| in_view(ws, term))
     }
 
+    /// Every terminal in this window's workspace (see
+    /// [`in_workspace`](Self::in_workspace)): the scratch terminal, then each
+    /// tab's.
+    pub(crate) fn workspace_terms(&self) -> impl Iterator<Item = TerminalId> + '_ {
+        let ws = self.ws.as_ref();
+        let scratch = ws.and_then(|ws| ws.scratch.as_ref()).map(|s| s.term);
+        let tabs = ws
+            .into_iter()
+            .flat_map(|ws| ws.tabs.iter().flat_map(tab_terms));
+        scratch.into_iter().chain(tabs)
+    }
+
     /// The active tab.
     pub(crate) fn active_tab(&self) -> Option<&TabView> {
         self.ws.as_ref().and_then(active_tab)
@@ -697,6 +709,9 @@ mod tests {
         let moved = held(&m, term(4));
         assert_eq!(moved, [true, true, true, false, true, true, true, true]);
         assert!(m.in_workspace(term(4)));
+        // Its terminals: the hidden scratch terminal, then each tab's.
+        let terms: Vec<_> = m.workspace_terms().collect();
+        assert_eq!(terms, [term(3), term(1), term(4), term(5)]);
 
         // The scratch terminal shown again turns shown; a new workspace is a change.
         let mut back = workspace(

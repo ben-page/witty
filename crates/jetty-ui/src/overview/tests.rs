@@ -132,6 +132,12 @@ pub(super) fn mine() -> Option<WorkspaceId> {
     Some(WorkspaceId::from(1))
 }
 
+/// This window's own terminals in [`overlay_sample`]: workspace 1's, as
+/// the window's layout gives them to the overlay.
+pub(super) fn own() -> [TerminalId; 2] {
+    [t(1), t(2)]
+}
+
 /// The workspace view, which most tests use.
 pub(super) fn by_workspace() -> ListOptions {
     ListOptions {
@@ -140,8 +146,8 @@ pub(super) fn by_workspace() -> ListOptions {
     }
 }
 
-/// The overlay opened in window 1 with terminal 1 focused, the view in,
-/// and its opening messages taken.
+/// The overlay opened in window 1 with terminal 1 focused, its own
+/// terminals and the view in, and its opening messages taken.
 pub(super) fn open() -> OverviewState {
     let mut s = OverviewState::new(
         OverviewRequest::Show,
@@ -149,6 +155,7 @@ pub(super) fn open() -> OverviewState {
         &default_bindings(),
         by_workspace(),
     );
+    s.set_own(own());
     s.set_view(overlay_sample());
     s.refresh(&[], mine());
     s.take_effects();

@@ -17,8 +17,8 @@ use super::menu_state::RowMenu;
 use super::overlay::{Effect, Focus, OverviewState, ToolbarItem};
 use super::preview_state::SEEN_DWELL;
 use super::tests::{
-    by_workspace, facts, four_is, frame, frame_with, mine, open, overlay_sample, press, sent, t,
-    tab, term, ws,
+    by_workspace, facts, four_is, frame, frame_with, mine, open, overlay_sample, own, press, sent,
+    t, tab, term, ws,
 };
 use super::{GroupBy, ListOptions, Row, StateFilter, quit_all_text};
 use crate::input::key_event;
@@ -249,6 +249,7 @@ fn selection_change_sends_preview_for_own_terminals_too() {
         &default_bindings(),
         by_workspace(),
     );
+    s.set_own(own());
     s.set_view(overlay_sample());
     s.refresh(&[], mine());
     // Opened on this window's focused terminal: the server learns it is
@@ -389,6 +390,7 @@ fn opening_previews_the_focused_terminal_before_the_view_arrives() {
         &default_bindings(),
         by_workspace(),
     );
+    s.set_own(own());
     assert_eq!(s.preview().term(), Some(t(1)));
     assert_eq!(
         sent(&mut s),
@@ -422,6 +424,7 @@ fn opening_previews_the_focused_terminal_before_the_view_arrives() {
             ..by_workspace()
         },
     );
+    s.set_own(own());
     s.take_effects();
     s.set_view(overlay_sample());
     s.refresh(&[], mine());

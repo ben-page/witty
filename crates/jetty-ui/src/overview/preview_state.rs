@@ -153,6 +153,10 @@ pub(crate) struct PreviewState {
     /// The stream the server sends as the preview: the previewed terminal
     /// unless it is this window's own (whose screen the window has).
     stream: Option<Stream>,
+    /// This window's own terminals: those of its workspace, as the window's
+    /// layout has them (`Mirror::in_workspace`), whose updates go to the
+    /// window's copy. The one rule for what the preview streams.
+    own: Vec<TerminalId>,
     /// The part of the previewed grid the window draws.
     shown: PreviewGrid,
     /// The preview's heading, set when the preview or rows change.
@@ -176,6 +180,7 @@ impl PreviewState {
         Self {
             term,
             stream: None,
+            own: Vec::new(),
             shown: PreviewGrid::default(),
             title: String::new(),
             keys: KeyRouter::default(),
@@ -255,19 +260,17 @@ impl PreviewState {
         }
     }
 
-    /// Points the preview at `term`, the selected terminal row's (`own`: one
-    /// of this window's) with heading `heading`, and tells the server which
-    /// terminal it is, own or not: the server counts only the preview as
-    /// looked at while the Overview covers the panes, and streams it unless
-    /// one of this window's visible panes shows it. Updates of an own
-    /// terminal go to the window's copy, which is the screen the preview
-    /// reads for it (so an own terminal in a background tab shows live);
-    /// the stream is only other workspaces' terminals. A stream that ends
-    /// is stopped once, and its screen goes.
+    /// Points the preview at `term`, the selected terminal row's, with
+    /// heading `heading`, and tells the server which terminal it is, own or
+    /// not: the server counts only the preview as looked at while the
+    /// Overview covers the panes, and streams it unless one of this window's
+    /// visible panes shows it. Updates of an own terminal (see
+    /// [`set_own`](Self::set_own)) go to the window's copy, which is the
+    /// screen the preview reads for it (so an own terminal in a background
+    /// tab shows live); the stream is only other terminals.
     pub(super) fn follow(
         &mut self,
         term: Option<TerminalId>,
-        own: bool,
         heading: &str,
         effects: &mut Vec<Effect>,
     ) {
@@ -283,17 +286,40 @@ impl PreviewState {
         if term.is_some() {
             self.title.push_str(heading);
         }
-        let stream = term.filter(|_| !own);
-        let restream = stream != self.streamed();
-        if restream {
-            if let Some(old) = self.streamed() {
-                effects.push(Effect::StreamStopped(old));
-            }
-            self.stream = stream.map(|term| Stream { term, screen: None });
-        }
+        let restream = self.restream(effects);
         if changed || restream {
             effects.push(Effect::Send(ClientMsg::Preview { term }));
         }
+    }
+
+    /// Takes this window's own terminals, `terms`, as its layout changed: a
+    /// previewed terminal that joined them stops streaming (the window
+    /// adopts its screen first), and one that left them streams.
+    pub(super) fn set_own(
+        &mut self,
+        terms: impl IntoIterator<Item = TerminalId>,
+        effects: &mut Vec<Effect>,
+    ) {
+        self.own.clear();
+        self.own.extend(terms);
+        if self.restream(effects) {
+            effects.push(Effect::Send(ClientMsg::Preview { term: self.term }));
+        }
+    }
+
+    /// Streams the previewed terminal unless it is own. A stream that ends
+    /// is stopped once, and its screen goes. Returns whether the stream
+    /// changed.
+    fn restream(&mut self, effects: &mut Vec<Effect>) -> bool {
+        let stream = self.term.filter(|t| !self.own.contains(t));
+        if stream == self.streamed() {
+            return false;
+        }
+        if let Some(old) = self.streamed() {
+            effects.push(Effect::StreamStopped(old));
+        }
+        self.stream = stream.map(|term| Stream { term, screen: None });
+        true
     }
 
     /// `MarkSeen` for the previewed terminal (see [`seen_to_send`], with

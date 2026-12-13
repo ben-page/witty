@@ -57,6 +57,7 @@ impl ClientApp {
             ov.set_home(self.profiles.home.clone());
             ov.set_homes(self.workspace_list());
             ov.set_layout(self.client_state.overview);
+            ov.set_own(self.mirror.workspace_terms());
             self.overview = Some(ov);
         }
         self.refresh_overview();
@@ -148,9 +149,10 @@ impl ClientApp {
     }
 
     /// The workspace view changed (the mirror forgot the stopped previews):
-    /// the rows rebuild, and a streamed terminal that just joined this
-    /// workspace keeps its live screen (its updates now go to the window's
-    /// own copy).
+    /// the rows rebuild, a streamed terminal that just joined this workspace
+    /// keeps its live screen (its updates now go to the window's own copy),
+    /// and the preview takes the window's own terminals (see
+    /// [`OverviewState::set_own`]).
     pub(super) fn overview_workspace_changed(&mut self) {
         let Some(t) = self.overview.as_ref().map(OverviewState::streamed) else {
             return;
@@ -164,6 +166,7 @@ impl ClientApp {
             // The live screen wins over any copy the window made.
             self.mirror.adopt_term(t, v);
         }
+        ov.set_own(self.mirror.workspace_terms());
     }
 
     /// Whether the previewed `term` has bracketed paste on: its screen as

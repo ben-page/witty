@@ -934,8 +934,9 @@ fn overview_preview_paste_sends_when_bracketed() {
 
 /// A window whose Overview previews terminal 9, which is listed in another
 /// workspace. `in_workspace`: a pane of this window shows 9 too. `own`: the
-/// window holds a screen for 9. `streamed`: the preview was streamed a
-/// screen (4 columns wide, unlike the window's 80).
+/// window holds a screen for 9. `streamed`: an update streamed for 9 reached
+/// the preview (4 columns wide, unlike the window's 80); the preview keeps it
+/// only while it streams 9.
 fn previewing_nine(in_workspace: bool, own: bool, streamed: bool) -> ClientApp {
     let mut app = ClientApp::for_test();
     let other = if in_workspace { term(9) } else { term(2) };
@@ -981,7 +982,8 @@ fn painted_and_prepared(app: &mut ClientApp) -> (bool, Option<u16>) {
 #[test]
 fn a_painted_preview_was_prepared_from_the_same_screen() {
     // Eight combinations: the window's screen only shows for a terminal in
-    // its workspace, else the streamed one.
+    // its workspace, which is never streamed (an update streamed for it is
+    // dropped); the streamed one shows for any other.
     for in_workspace in [false, true] {
         for own in [false, true] {
             for streamed in [false, true] {
@@ -995,7 +997,7 @@ fn a_painted_preview_was_prepared_from_the_same_screen() {
                             .0
                             .min(80),
                     )
-                } else if streamed {
+                } else if streamed && !in_workspace {
                     Some(4)
                 } else {
                     None
@@ -1018,6 +1020,68 @@ fn nothing_previewed_paints_and_prepares_nothing() {
     // A search nothing matches: no row selected, nothing previewed.
     app.overview.as_mut().expect("open").set_query("zzz");
     assert_eq!(painted_and_prepared(&mut app), (false, None));
+}
+
+/// The terminal the Overview streams as the preview.
+fn streamed(app: &ClientApp) -> Option<TerminalId> {
+    app.overview.as_ref().expect("open").streamed()
+}
+
+#[test]
+fn a_terminal_listed_here_that_no_pane_shows_is_streamed() {
+    // The view lists terminal 9 in this window's workspace, but the
+    // window's layout without it arrived first: the window has no screen
+    // for 9, so the preview streams it.
+    let mut app = ClientApp::for_test();
+    app.show(split(SplitDir::Right, term(1), term(2)));
+    app.add_term(term(1), term_view(80, 24, 0, 0));
+    app.add_term(term(2), term_view(80, 24, 0, 0));
+    app.open_overview(OverviewRequest::Show);
+    let mut tab = OverviewTab::default();
+    tab.id = TabId::from(10);
+    tab.terminals = [
+        overview_term(term(1), StatusView::Idle),
+        overview_term(term(2), StatusView::Idle),
+        overview_term(term(9), StatusView::Idle),
+    ]
+    .into();
+    let mut ws = OverviewWorkspace::default();
+    ws.id = app.mirror.workspace().expect("a workspace").id;
+    ws.name = jetty_protocol::WireName::cut("jetty");
+    ws.window = Some(WindowId::from(1));
+    ws.tabs = [tab].into();
+    let mut view = OverviewView::default();
+    view.workspaces = [ws].into();
+    app.overview_view(view);
+    app.refresh_overview();
+    select_term(&mut app, term(9));
+    assert_eq!(streamed(&app), Some(term(9)));
+    app.overview
+        .as_mut()
+        .expect("open")
+        .apply_preview(&update(9, 1));
+    assert_eq!(painted_and_prepared(&mut app), (true, Some(4)));
+}
+
+#[test]
+fn a_terminal_listed_elsewhere_that_a_pane_shows_is_not_streamed() {
+    // The view lists terminal 9 in another window's workspace, but this
+    // window's layout already shows it: the window's copy is the screen.
+    let app = previewing_nine(true, true, false);
+    assert_eq!(streamed(&app), None);
+}
+
+#[test]
+fn a_streamed_terminal_a_pane_comes_to_show_stops_streaming() {
+    // Terminal 9 joins this window's layout before the view says so: its
+    // streamed screen becomes the window's copy, and the stream stops.
+    let mut app = previewing_nine(false, false, true);
+    assert_eq!(streamed(&app), Some(term(9)));
+    app.show(split(SplitDir::Right, term(1), term(9)));
+    app.refresh_overview();
+    assert_eq!(streamed(&app), None);
+    assert_eq!(app.mirror.term(term(9)).map(|v| v.grid.cols()), Some(4));
+    assert_eq!(painted_and_prepared(&mut app).1, Some(4));
 }
 
 /// What the window itself asked egui to repaint for a primary click at

@@ -523,16 +523,16 @@ impl OverviewState {
     /// Points the preview at the selected terminal row, with the row's
     /// heading (see [`PreviewState::follow`]).
     fn follow_selection(&mut self) {
-        let (term, own) = match self.list.selected_row() {
-            Some(Row::Terminal { id, here, .. }) => (Some(*id), *here),
-            _ => (None, false),
+        let term = match self.list.selected_row() {
+            Some(Row::Terminal { id, .. }) => Some(*id),
+            _ => None,
         };
         let heading = self
             .list
             .selected()
             .and_then(|i| self.list.entries().get(i))
             .map_or("", |e| e.text.heading.as_str());
-        self.preview.follow(term, own, heading, &mut self.effects);
+        self.preview.follow(term, heading, &mut self.effects);
     }
 
     /// Shows only the terminals `filter` matches.
@@ -650,6 +650,11 @@ impl OverviewState {
     /// [`PreviewState::apply_update`]).
     pub(crate) fn apply_preview(&mut self, u: &TermUpdate) {
         self.preview.apply_update(u);
+    }
+
+    /// Takes this window's own terminals (see [`PreviewState::set_own`]).
+    pub(crate) fn set_own(&mut self, terms: impl IntoIterator<Item = TerminalId>) {
+        self.preview.set_own(terms, &mut self.effects);
     }
 
     /// Takes the streamed terminal's screen: it joined the window's
