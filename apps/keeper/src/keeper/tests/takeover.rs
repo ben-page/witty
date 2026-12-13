@@ -368,9 +368,7 @@ fn a_retired_end_changes_nothing() {
         assert_eq!(rig.msg(&old.server, end, vec![]), Flow::Go);
     }
     assert!(!program.hung_up(), "no hangup");
-    assert!(signals().is_empty(), "no signal");
     assert_eq!(rig.later(Duration::from_secs(60)), Flow::Go, "no kill");
-    assert!(signals().is_empty(), "no kill signal");
     assert_eq!(rig.msg(&old.starter, ToKeeper::List, vec![]), Flow::Go);
     assert_eq!(
         old.starter.msgs(),

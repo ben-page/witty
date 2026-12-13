@@ -13,20 +13,16 @@ use super::*;
 use std::time::Duration;
 
 use crate::{DECIDE_WAIT, Decision, MAX_RESTARTS, UNCONNECTED_WAIT};
-use jetty_platform::Signal;
 
 /// Held as the keeper holds it, over any two descriptors: its program has exited once the second (standing in for
-/// the pidfd) is a pipe's read end with something written to it. Each signal sent is recorded on the test's thread
-/// ([`signals`]).
+/// the pidfd) is a pipe's read end with something written to it.
 #[derive(Debug)]
 struct FakeHeld {
-    master: Option<OwnedFd>,
+    master: OwnedFd,
     pidfd: OwnedFd,
 }
 
 thread_local! {
-    /// Every signal a [`FakeHeld`] on this thread was asked to send, in order.
-    static SIGNALS: RefCell<Vec<Signal>> = const { RefCell::new(Vec::new()) };
     /// How many more copies a [`FakeHeld`] on this thread makes before every copy fails; `None`: no limit.
     static COPIES_LEFT: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
 }
@@ -37,17 +33,9 @@ fn copies_fail_after(n: usize) {
     COPIES_LEFT.with(|left| left.set(Some(n)));
 }
 
-/// Every signal sent to a held program on this test's thread so far.
-fn signals() -> Vec<Signal> {
-    SIGNALS.with(|s| s.borrow().clone())
-}
-
 impl Hold for FakeHeld {
     fn from_fds(master: OwnedFd, pidfd: OwnedFd) -> Self {
-        Self {
-            master: Some(master),
-            pidfd,
-        }
+        Self { master, pidfd }
     }
 
     fn copies(&self) -> io::Result<[OwnedFd; 2]> {
@@ -56,24 +44,11 @@ impl Hold for FakeHeld {
             return Err(io::Error::from_raw_os_error(24));
         }
         COPIES_LEFT.with(|l| l.set(left.map(|n| n - 1)));
-        let master = self
-            .master
-            .as_ref()
-            .ok_or_else(|| io::Error::other("closed"))?;
-        Ok([master.try_clone()?, self.pidfd.try_clone()?])
+        Ok([self.master.try_clone()?, self.pidfd.try_clone()?])
     }
 
     fn has_exited(&self) -> bool {
         jetty_platform::wait_readable(&self.pidfd, Some(std::time::Duration::ZERO)).unwrap_or(false)
-    }
-
-    fn signal(&self, sig: Signal) -> io::Result<()> {
-        SIGNALS.with(|s| s.borrow_mut().push(sig));
-        Ok(())
-    }
-
-    fn close_master(&mut self) {
-        self.master = None;
     }
 }
 

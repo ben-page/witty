@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, never, select};
-use jetty_platform::{ChildExit, Signal};
+use jetty_platform::ChildExit;
 use jetty_protocol::TerminalId;
 use jetty_protocol::keeper::{FromKeeper, Role, ToKeeper};
 
@@ -40,13 +40,6 @@ pub trait Hold {
     fn copies(&self) -> io::Result<[OwnedFd; 2]>;
     /// Whether the terminal's program has exited (reaped or not), as its pidfd says.
     fn has_exited(&self) -> bool;
-    /// Sends the terminal's program `sig` through its pidfd.
-    ///
-    /// # Errors
-    /// The signal could not be sent (the program has been reaped, say).
-    fn signal(&self, sig: Signal) -> io::Result<()>;
-    /// Closes the copy of the master, keeping the pidfd (to kill the program later).
-    fn close_master(&mut self);
 }
 
 /// How the keeper starts its servers and learns of its children's exits.
