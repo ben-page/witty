@@ -104,7 +104,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             );
         }
         let taken = self.table.take_terminals(from, peer);
-        if send_copies(out, peer, taken) {
+        if send_copies(out, peer, taken).is_empty() {
             out.send(Out::plain(FromKeeper::OrphansDone));
         } else {
             tracing::warn!(

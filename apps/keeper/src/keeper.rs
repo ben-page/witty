@@ -339,7 +339,15 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             }
             ToKeeper::TakeOrphans => {
                 let taken = self.table.take_orphans(peer);
-                send_copies(&out, peer, taken);
+                // A terminal whose copies fail is let go: nothing would ever show one held for no server.
+                for terminal in send_copies(&out, peer, taken) {
+                    self.table.close(peer, terminal);
+                    tracing::warn!(
+                        server = peer,
+                        terminal = terminal.0,
+                        "a terminal that could not be handed over was let go"
+                    );
+                }
                 out.send(Out::plain(FromKeeper::OrphansDone));
             }
             ToKeeper::List => {
@@ -444,10 +452,14 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
 }
 
 /// Sends server `server` (on `out`) copies of each terminal it was given, as `Orphan` items, and no end of the list
-/// (`OrphansDone`): the caller decides that. `false` when a terminal's copies could not be made (logged), so the list
-/// misses it.
-fn send_copies<H: Hold>(out: &Outbox, server: u32, taken: Vec<(TerminalId, u32, &H)>) -> bool {
-    let mut whole = true;
+/// (`OrphansDone`): the caller decides that. The terminals whose copies could not be made (logged), which the list
+/// misses; empty when it is whole.
+fn send_copies<H: Hold>(
+    out: &Outbox,
+    server: u32,
+    taken: Vec<(TerminalId, u32, &H)>,
+) -> Vec<TerminalId> {
+    let mut failed = Vec::new();
     for (terminal, pid, held) in taken {
         match held.copies() {
             Ok(fds) => {
@@ -459,11 +471,11 @@ fn send_copies<H: Hold>(out: &Outbox, server: u32, taken: Vec<(TerminalId, u32, 
             }
             Err(e) => {
                 tracing::error!(terminal = terminal.0, error = %e, "a terminal's descriptors cannot be copied");
-                whole = false;
+                failed.push(terminal);
             }
         }
     }
-    whole
+    failed
 }
 
 #[cfg(test)]

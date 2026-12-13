@@ -31,6 +31,11 @@
 //! everything and the starter gets `TakeOverDone` saying it failed. The keeper waits on no peer: an upgrade whose new
 //! server never reports ends when that server exits.
 //!
+//! After a crash, the restarted server takes the terminals held (`TakeOrphans`: an `Orphan` item for each, then
+//! `OrphansDone`). A terminal whose descriptors cannot be copied (the keeper is at its descriptor limit) is let go,
+//! not moved: nothing would ever show a terminal held for no server, so it is closed here (its program gets its
+//! hangup), left out of the list, and its place in the layout restores with a fresh shell.
+//!
 //! `End` is retired: no build sends it, and the keeper ignores one an older build's server does.
 //!
 //! A server runs with exactly its starter's environment (sent in `StartServer`), never the keeper's own, and in `/`,
