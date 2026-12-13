@@ -27,7 +27,7 @@ pub use io::{
 };
 pub use schema::{
     ACTIVITY_PANEL_WIDTH_MAX, ACTIVITY_PANEL_WIDTH_MIN, Action, ActivityPanelSettings, Applies,
-    Category, Chord, ChordModifier, ColorScheme, CursorSettings, CursorStyle,
+    Category, Chord, ChordModifier, ColorScheme, CommandSplitError, CursorSettings, CursorStyle,
     DEFAULT_UNFOCUSED_DIM, DEFAULT_WORD_CHARS, Entry, FileRead, FontSettings, GpuSettings,
     KeyOverrides, KeyboardSettings, Kind, LinksSettings, Loaded, MAX_CONFIRM_OVER_KIB,
     MAX_FONT_FALLBACK_BYTES, MAX_FONT_FALLBACKS, MAX_PROFILE_AGENT, MAX_PROFILE_ARGS,

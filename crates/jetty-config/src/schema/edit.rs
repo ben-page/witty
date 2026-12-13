@@ -66,8 +66,8 @@ pub struct SettingEdit {
 /// unless the edits caused it: a key that had no error and has one after the
 /// edits (a profile whose shortcut an edit to `[keys]` takes) refuses them. A
 /// top-level key is the first segment of an edit's key (`font` for
-/// `font.size_px`). A top-level array of strings (`shell`) is one setting; a
-/// table, inline table or array of tables is not.
+/// `font.size_px`). A top-level array (`shell`) is one setting, even with a
+/// wrong item in it; a table, inline table or array of tables is not.
 ///
 /// # Errors
 /// [`ConfigError::Parse`] if `text` is not TOML, [`ConfigError::Edit`] if an
@@ -117,9 +117,10 @@ pub fn edit_text(path: &Path, text: &str, edits: &[SettingEdit]) -> Result<Strin
 /// spacing and trailing comment) and the table's form (header, inline,
 /// dotted). A missing table becomes a `[table]` header; removing from a
 /// missing table or removing a missing key is a no-op. A one-segment key
-/// whose value is a table, an inline table or an array that is not an array of
-/// strings is refused; an array of strings (empty included) is one setting,
-/// replaced whole (comments inside its brackets are lost).
+/// whose value is a table, an inline table or an array holding an inline
+/// table is refused; any other array (empty included) is one setting,
+/// replaced whole (comments inside its brackets are lost). So `shell = ["zsh",
+/// 1]`, a loader error, can still be repaired.
 fn apply(doc: &mut DocumentMut, edit: &SettingEdit) -> Result<(), String> {
     let mut parts = edit.key.split('.');
     let (table, key) = match (parts.next(), parts.next(), parts.next()) {
@@ -129,13 +130,13 @@ fn apply(doc: &mut DocumentMut, edit: &SettingEdit) -> Result<(), String> {
         }
         _ => return Err(format!("{:?} is not a setting key", edit.key)),
     };
-    // A table in any form (header, inline, array of tables) or an array that
-    // is not all strings is not one setting: setting or removing it would
-    // replace them all. An array of strings is one setting.
+    // A table in any form (header, inline, array of tables) is not one
+    // setting: setting or removing it would replace them all. Any other array
+    // is one setting, even one holding a wrong item.
     if table.is_none()
         && doc.get(key).is_some_and(|item| match item.as_value() {
             None => true,
-            Some(Value::Array(a)) => !a.iter().all(Value::is_str),
+            Some(Value::Array(a)) => a.iter().any(Value::is_inline_table),
             Some(v) => v.is_inline_table(),
         })
     {
@@ -738,6 +739,18 @@ mod tests {
             changed("shell = []\n", &edit("shell", Some(list(&["fish"])))),
             "shell = [\"fish\"]\n"
         );
+    }
+
+    #[test]
+    fn a_root_array_with_a_non_string_item_can_be_repaired() {
+        // `shell = ["zsh", 1]` is a loader error; the dialog must be able to
+        // replace or remove it.
+        let text = "shell = [\"zsh\", 1]\n";
+        assert_eq!(
+            changed(text, &edit("shell", Some(list(&["fish"])))),
+            "shell = [\"fish\"]\n"
+        );
+        assert_eq!(changed(text, &edit("shell", None)), "");
     }
 
     #[test]

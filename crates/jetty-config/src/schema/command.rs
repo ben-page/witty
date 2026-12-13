@@ -104,6 +104,15 @@ mod tests {
     }
 
     #[test]
+    fn the_crate_root_names_the_split_and_its_error() {
+        assert_eq!(
+            crate::split_command("vim 'x"),
+            Err(crate::CommandSplitError::Unterminated)
+        );
+        assert_eq!(crate::join_command(&words(&["a b"])), "'a b'");
+    }
+
+    #[test]
     fn join_leaves_plain_words_bare() {
         assert_eq!(join_command(&words(&["zsh", "-l"])), "zsh -l");
         let plain = ["日本語", "naïve", "🙂", "$HOME", "~", "*.rs", "--a=b"];
