@@ -33,7 +33,8 @@
 //!   once it returns. One terminal's monitor runs for about a poll interval at a time: past it,
 //!   its remaining inputs wait, in order, behind the other terminals' work, and inputs arriving
 //!   meanwhile join them. A single step over the host's hard limit (`STEP_LIMIT`: 20 times the
-//!   slowest valid step the `replay` bench measures, never under 250 ms) is logged and ends that
+//!   slowest valid step the `replay` bench measures, the one that completes a transcript line just
+//!   under the parser's 16 MiB cap; never under 250 ms) is logged and ends that
 //!   terminal's monitor (`AgentEvent::Ended`), as a panic does.
 
 mod claude;

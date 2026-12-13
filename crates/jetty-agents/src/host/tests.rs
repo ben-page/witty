@@ -34,6 +34,22 @@ fn the_step_limit_is_not_under_its_floor() {
     assert!(STEP_LIMIT >= Duration::from_millis(250), "{STEP_LIMIT:?}");
 }
 
+/// The slowest valid step measured: `replay/long_line_step`'s median (49.03 ms, release build), a
+/// transcript line just under the parser's 16 MiB cap completed beside 8 MiB of short lines.
+const SLOWEST_VALID_STEP: Duration = Duration::from_micros(49_031);
+
+#[test]
+fn the_step_limit_is_20_times_the_slowest_valid_step() {
+    assert!(
+        STEP_LIMIT >= SLOWEST_VALID_STEP * 20,
+        "{STEP_LIMIT:?} < 20 × {SLOWEST_VALID_STEP:?}"
+    );
+    assert!(
+        STEP_LIMIT < SLOWEST_VALID_STEP * 20 + Duration::from_millis(1),
+        "{STEP_LIMIT:?} is more than 20 × {SLOWEST_VALID_STEP:?}, rounded up to the ms"
+    );
+}
+
 #[test]
 fn roots_are_normalised_once_and_a_relative_one_is_dropped() {
     let id = AdapterId::generic();

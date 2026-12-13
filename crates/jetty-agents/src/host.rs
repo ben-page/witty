@@ -44,9 +44,11 @@ use crate::{TICK_INTERVAL, settings_write};
 /// host thread about that long before its remaining inputs wait behind the other terminals' work.
 pub(crate) const POLL_INTERVAL: Duration = Duration::from_millis(250);
 /// The most one monitor step may take before its terminal's monitor ends (#282): 20 times the
-/// slowest valid step measured (`replay/long_transcript_step`, a 16 MiB transcript replay, 44.7 ms
-/// in a release build), rounded up, and not under 250 ms.
-const STEP_LIMIT: Duration = Duration::from_millis(895);
+/// slowest valid step measured, rounded up to the ms, and not under 250 ms. That step is
+/// `replay/long_line_step`'s median, 49.03 ms in a release build: the step that completes a
+/// transcript line just under the parser's 16 MiB cap (a base64 image) and parses the rest of an
+/// 8 MiB watch chunk of short lines.
+const STEP_LIMIT: Duration = Duration::from_millis(981);
 /// The shortest interval the host runs at: a zero one would make its timers fire without pause.
 const MIN_INTERVAL: Duration = Duration::from_millis(1);
 /// The host thread's name.
