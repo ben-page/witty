@@ -1,9 +1,11 @@
-//! Keyboard routing: resize mode, key events, pane focus, tab cycling and
-//! scrolling. Shortcuts are in `shortcuts`, pastes in `paste_check`.
+//! Keyboard routing: resize mode, key events, tab cycling and scrolling.
+//! `focus` holds pane focus: moving it, focusing a terminal, and resize
+//! mode's nudge. Shortcuts are in `shortcuts`, pastes in `paste_check`.
+
+mod focus;
 
 use egui::Key;
 use jetty_config::Action;
-use jetty_core::FocusDir;
 use jetty_protocol::{ClientMsg, KeyEvent, KeyKind, TerminalId, WireText};
 
 use super::ClientApp;
@@ -217,38 +219,6 @@ impl ClientApp {
         }
     }
 
-    /// Moves the focused pane's edge `cells` cells towards `dir` (the
-    /// innermost split across that axis), sending the new ratio.
-    pub(super) fn nudge_pane(&mut self, dir: FocusDir, cells: u16) {
-        if self.scratch_has_keyboard() {
-            return;
-        }
-        let (Some(from), Some(ws)) = (self.mirror.focused(), self.mirror.workspace()) else {
-            return;
-        };
-        let Some(tab) = usize::try_from(ws.active_tab)
-            .ok()
-            .and_then(|i| ws.tabs.get(i))
-        else {
-            return;
-        };
-        let a = self.mirror.area();
-        let area = jetty_core::Rect {
-            x: a.left(),
-            y: a.top(),
-            w: a.width().max(1.0),
-            h: a.height().max(1.0),
-        };
-        let cell_px = match dir {
-            FocusDir::Left | FocusDir::Right => self.cell_px.0,
-            FocusDir::Up | FocusDir::Down => self.cell_px.1,
-        };
-        let step = f32::from(cells) * cell_px / self.ppp;
-        if let Some((sep, ratio)) = crate::panes::nudge(&tab.layout, area, from, dir, step) {
-            self.commit_ratio(&sep, ratio);
-        }
-    }
-
     /// The app turns egui's clipboard shortcuts off (so Ctrl+C/V/X reach the
     /// shell); a dialog's text field still gets them through these requests.
     fn forward_clipboard_keys_to_dialog(&self) {
@@ -339,35 +309,6 @@ impl ClientApp {
     pub(super) fn scroll_to_live(&mut self, term: TerminalId) {
         if Self::own_screen(&self.mirror, term).is_some_and(|v| v.viewport_offset > 0) {
             self.scroll(term, None);
-        }
-    }
-
-    /// Moves pane focus; does nothing while the scratch terminal has the
-    /// keyboard.
-    pub(super) fn move_focus(&mut self, dir: FocusDir) {
-        if self.scratch_has_keyboard() {
-            return;
-        }
-        let (Some(layout), Some(from)) = (self.mirror.active_layout(), self.mirror.focused())
-        else {
-            return;
-        };
-        let a = self.mirror.area();
-        let area = jetty_core::Rect {
-            x: a.left(),
-            y: a.top(),
-            w: a.width().max(1.0),
-            h: a.height().max(1.0),
-        };
-        if let Some(to) = layout.neighbor(from.into(), dir, area) {
-            self.focus(to.into());
-        }
-    }
-
-    /// Focuses `term` now and tells the server.
-    pub(super) fn focus(&mut self, term: TerminalId) {
-        if self.mirror.focus(term) {
-            self.send(ClientMsg::Focus { term });
         }
     }
 
