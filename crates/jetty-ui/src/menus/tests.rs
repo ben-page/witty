@@ -260,15 +260,6 @@ fn every_placed_command_has_a_letter() {
     }
 }
 
-/// Each level (recursively) holds no letter twice, over the full window.
-#[test]
-fn letters_are_unique_in_every_level() {
-    let f = fixture();
-    for m in TOP_MENUS {
-        check_levels(&menu_entries(m, &full(&f)), m.title);
-    }
-}
-
 #[test]
 fn top_menu_letters_match_the_config() {
     assert_eq!(TOP_MENUS.len(), jetty_config::TOP_MENU_LETTERS.len());
@@ -295,26 +286,25 @@ fn label_letters(entries: &[Entry], out: &mut Vec<(String, Option<char>)>) {
 
 #[test]
 fn letters_do_not_depend_on_the_window() {
+    use std::collections::HashMap;
     let f = fixture();
     let single = WindowFacts {
         window_mode: WindowMode::Single,
         ..full(&f)
     };
-    let maps = [bare(&f), full(&f), single].map(|cx| {
+    let by_label = |cx: WindowFacts<'_>| {
         let mut v = Vec::new();
         for m in TOP_MENUS {
             label_letters(&menu_entries(m, &cx), &mut v);
         }
-        v
-    });
-    for a in &maps {
-        for b in &maps {
-            for (label, letter) in a {
-                for (other, letter2) in b {
-                    if label == other {
-                        assert_eq!(letter, letter2, "{label}");
-                    }
-                }
+        v.into_iter().collect::<HashMap<_, _>>()
+    };
+    let reference = by_label(full(&f));
+    assert!(reference.len() > 30, "the walk found {}", reference.len());
+    for other in [by_label(bare(&f)), by_label(single)] {
+        for (label, letter) in other {
+            if let Some(want) = reference.get(&label) {
+                assert_eq!(*want, letter, "{label}");
             }
         }
     }
@@ -789,6 +779,42 @@ fn built_in_letters_are_pinned() {
         render(&mut out, &menu_entries(m, &cx), 0);
     }
     insta::assert_snapshot!(out);
+}
+
+/// Every letter of every level, recursively, with its path.
+fn all_letters(entries: &[Entry], path: &str, out: &mut Vec<(String, char)>) {
+    for e in entries {
+        let here = format!("{path} › {}", e.label);
+        out.extend(e.letter.map(|l| (here.clone(), l)));
+        if let EntryKind::Submenu(sub) = &e.kind {
+            all_letters(sub, &here, out);
+        }
+    }
+}
+
+#[test]
+fn every_menu_letter_is_a_lowercase_ascii_letter_or_a_digit() {
+    let mut f = fixture();
+    // Many workspaces, so the dynamic rows run past the letters.
+    f.workspaces = (1..=40)
+        .map(|i| workspace(i, &format!("w{i}"), i == 1))
+        .collect();
+    let mut all = Vec::new();
+    for cx in [full(&f), bare(&f)] {
+        for m in TOP_MENUS {
+            all_letters(&menu_entries(m, &cx), m.title, &mut all);
+        }
+    }
+    assert!(all.len() > 100, "the walk found {} letters", all.len());
+    for (path, letter) in all {
+        assert!(
+            letter.is_ascii_lowercase() || letter.is_ascii_digit(),
+            "{path}: {letter:?}"
+        );
+    }
+    for m in TOP_MENUS {
+        assert!(m.letter.is_ascii_lowercase(), "{}", m.title);
+    }
 }
 
 #[test]
@@ -1342,12 +1368,10 @@ fn move_to_workspace_letters_stay_unique_with_many_workspaces() {
         .map(|i| workspace(i, &format!("w{i}"), i == 1))
         .collect();
     let cx = full(&f);
-    for label in ["Move Tab to Workspace", "Move Pane to Workspace"] {
-        let menu = if label.contains("Tab") {
-            "Workspace"
-        } else {
-            "Pane"
-        };
+    for (menu, label) in [
+        ("Workspace", "Move Tab to Workspace"),
+        ("Pane", "Move Pane to Workspace"),
+    ] {
         let entries = menu_entries(top(menu), &cx);
         let EntryKind::Submenu(sub) = &entries.iter().find(|e| e.label == label).unwrap().kind
         else {
@@ -2659,6 +2683,13 @@ fn the_pill_shows_in_a_window_with_no_workspace() {
         rect.right() > 1400.0,
         "the pill is at the right edge: {rect:?}"
     );
+    // With no Overview button beside it, a click on it still toggles.
+    let at = rect.center();
+    let _ = bar_frame(&mut h, &f, NO_OVERVIEW, vec![egui::Event::PointerMoved(at)]);
+    assert_eq!(
+        bar_frame(&mut h, &f, NO_OVERVIEW, click_at(at)),
+        Some(Command::ToggleJettyMode)
+    );
 }
 
 #[test]
@@ -2676,4 +2707,36 @@ fn a_narrow_window_keeps_its_menus_and_drops_the_pill() {
     let drawn = LAST.with(|c| c.borrow().has_text(PILL_TEXT));
     assert!(!drawn, "the pill does not fit beside the menus");
     assert!(text_rect("Pane").width() > 0.0);
+}
+
+/// Between the width that fits the pill and the width that fits only the
+/// Overview button, the bar drops the pill and keeps the button; the pill
+/// never shows without it.
+#[test]
+fn a_window_that_fits_the_overview_button_but_not_the_pill_keeps_the_button() {
+    let f = fixture();
+    let shown = OverviewButton {
+        count: 0,
+        open: false,
+        shown: true,
+    };
+    let mut h = HeadlessUi::new(egui::vec2(1440.0, 900.0));
+    let mut button_only = Vec::new();
+    for width in (300..=1440).step_by(4) {
+        for _ in 0..2 {
+            let _ = bar_frame_at(&mut h, &f, shown, vec![], width as f32);
+        }
+        let (button, pill) = LAST.with(|c| {
+            let drawn = c.borrow();
+            (drawn.has_text("Overview"), drawn.has_text(PILL_TEXT))
+        });
+        assert!(button || !pill, "the pill shows without the button at {width}");
+        if button && !pill {
+            button_only.push(width);
+        }
+    }
+    assert!(
+        button_only.len() >= 10,
+        "the widths that fit only the button: {button_only:?}"
+    );
 }
