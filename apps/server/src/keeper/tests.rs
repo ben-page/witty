@@ -72,15 +72,6 @@ fn linked_at(
     proto: u32,
     handoff: impl Fn(Vec<u8>, OwnedFd) + Send + Sync + 'static,
 ) -> (KeeperLink, Fake, Receiver<()>, tempfile::TempDir) {
-    linked_with(proto, handoff, |_| {})
-}
-
-/// [`linked_at`], handing each answer to a `List` to `older`.
-fn linked_with(
-    proto: u32,
-    handoff: impl Fn(Vec<u8>, OwnedFd) + Send + Sync + 'static,
-    older: impl Fn(Vec<OlderTerminal>) + Send + Sync + 'static,
-) -> (KeeperLink, Fake, Receiver<()>, tempfile::TempDir) {
     let (listener, path, dir) = listener();
     let keeper = thread::spawn(move || {
         let mut fake = Fake {
@@ -104,7 +95,6 @@ fn linked_with(
             let _ = lost_tx.send(());
         },
         handoff,
-        older,
     )
     .expect("connect");
     (link, keeper.join().expect("the fake keeper"), lost, dir)
@@ -405,14 +395,12 @@ fn a_keeper_that_refuses_is_not_connected() {
         fake.send(&FromKeeper::Refused { keeper_proto: 99 }, &[]);
         fake
     });
-    let err = connect(&path, || {}, |_, _| {}, |_| {})
-        .err()
-        .expect("refused");
+    let err = connect(&path, || {}, |_, _| {}).err().expect("refused");
     assert!(format!("{err:#}").contains("99"), "{err:#}");
     drop(keeper.join());
 
     let missing = path.with_file_name("none.sock");
-    assert!(connect(&missing, || {}, |_, _| {}, |_| {}).is_err());
+    assert!(connect(&missing, || {}, |_, _| {}).is_err());
 }
 
 /// An upgrade's new server asks to take over: the keeper's `HandoffChannel` comes back with the old server's pid and
@@ -583,85 +571,17 @@ fn take_terminals_without_the_end_of_the_list_is_incomplete() {
     assert!(matches!(link.take_terminals(4321), Err(TakeIncomplete(_))));
 }
 
-/// Process `pid`'s command line as `/proc` gives it, its arguments joined by spaces.
-fn command_line_of(pid: u32) -> String {
-    let raw = std::fs::read(format!("/proc/{pid}/cmdline")).expect("cmdline");
-    String::from_utf8_lossy(raw.strip_suffix(&[0]).unwrap_or(&raw)).replace('\0', " ")
-}
-
-/// The keeper's answer to a `List` reaches the router as the terminals of every other server, each with its
-/// program's command line (a program already gone is named by its pid); this server's own are left out. Ending one
-/// sends the keeper `End` with the server and terminal it named.
-#[test]
-fn the_keepers_list_reaches_the_router_as_the_older_terminals() {
-    let (got_tx, got) = unbounded();
-    let (link, mut fake, _lost, _dir) = linked_with(
-        KEEPER_PROTO,
-        |_, _| {},
-        move |older| {
-            let _ = got_tx.send(older);
-        },
-    );
-    link.list_older();
-    assert_eq!(fake.recv_plain(), ToKeeper::List);
-    let me = std::process::id();
-    let gone = u32::MAX;
-    let held = |terminal, server, pid| jetty_protocol::keeper::HeldTerminal {
-        terminal: wire(terminal),
-        server,
-        pid,
-    };
-    fake.send(
-        &FromKeeper::Held {
-            terminals: vec![held(1, me, me), held(7, 900, me), held(8, 900, gone)],
-        },
-        &[],
-    );
-    let older = got.recv_timeout(LIVENESS).expect("the answer handed on");
-    assert_eq!(
-        older,
-        [
-            OlderTerminal {
-                server: 900,
-                terminal: t(7),
-                pid: me,
-                command: command_line_of(me),
-            },
-            OlderTerminal {
-                server: 900,
-                terminal: t(8),
-                pid: gone,
-                command: format!("process {gone}"),
-            },
-        ]
-    );
-
-    link.end_older(900, t(7));
-    assert_eq!(
-        fake.recv_plain(),
-        ToKeeper::End {
-            server: 900,
-            terminal: wire(7)
-        }
-    );
-}
-
-/// `finish` waits for the answer to its own `List`, not one the Overview asked for earlier: the keeper answers in
+/// `finish` waits for the answer to its own `List`, not an earlier one: the keeper answers in
 /// order, so only the last answer says the last closes were handled.
 #[test]
 fn finish_waits_for_the_answer_to_its_own_list() {
-    let (got_tx, got) = unbounded();
-    let (link, mut fake, _lost, _dir) = linked_with(
-        KEEPER_PROTO,
-        |_, _| {},
-        move |older| {
-            let _ = got_tx.send(older);
-        },
-    );
-    link.list_older();
+    let (link, mut fake, _lost, _dir) = linked();
+    let _ = link.ask_list();
     assert_eq!(fake.recv_plain(), ToKeeper::List);
     fake.send(&FromKeeper::Held { terminals: vec![] }, &[]);
-    got.recv_timeout(LIVENESS).expect("the earlier answer read");
+    link.handled
+        .recv_timeout(LIVENESS)
+        .expect("the earlier answer read");
 
     let link = Arc::new(link);
     link.close(t(1));

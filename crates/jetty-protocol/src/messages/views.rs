@@ -397,23 +397,8 @@ pub struct OverviewView {
     pub workspaces: WireVec<OverviewWorkspace, MAX_WORKSPACES>,
     /// What the tray helper found on the desktop.
     pub desktop: DesktopServicesView,
-    /// The server stopped at a cap and left something out of `workspaces` (#123) or, since `PROTO_VERSION` 27, of
-    /// `older`.
+    /// The server stopped at a cap and left something out of `workspaces` (#123).
     pub truncated: bool,
-    /// The terminals the keeper holds for an older build's server, which no window of this build can show
-    /// (ADR-0037, "Nothing runs unseen"), in the keeper's order; at most [`MAX_OVERVIEW_TERMINALS`]. Added in
-    /// `PROTO_VERSION` 27.
-    pub older: WireVec<OlderTerminalView, MAX_OVERVIEW_TERMINALS>,
-}
-
-/// A terminal the keeper holds for an older build's server, as the Overview lists it.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
-pub struct OlderTerminalView {
-    /// Its program's pid: what [`ClientMsg::EndOlderTerminal`](crate::ClientMsg::EndOlderTerminal) names.
-    pub pid: u32,
-    /// Its program's command line (`/proc/<pid>/cmdline`, its arguments joined by spaces), cut to
-    /// [`MAX_COMMAND`] bytes.
-    pub command: WireText<MAX_COMMAND>,
 }
 
 /// A recently closed session.

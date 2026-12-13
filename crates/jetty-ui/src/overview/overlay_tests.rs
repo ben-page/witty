@@ -1837,33 +1837,3 @@ fn an_input_method_commit_types_only_into_the_search_box_with_the_keys() {
     s.type_commit("你a\n");
     assert_eq!(query(&s), "你a", "typed as text, its controls dropped");
 }
-
-/// An older build's terminal is selectable; Delete on it asks, then ends it through the server.
-#[test]
-fn delete_on_an_older_terminal_asks_then_ends_it() {
-    let mut s = open();
-    let mut v = overlay_sample();
-    v.older = [super::tests::older(4321, "vim notes.txt")].into();
-    s.set_view(v);
-    s.refresh(&[], mine());
-    s.take_effects();
-    let at = s
-        .list()
-        .rows()
-        .position(|r| matches!(r, Row::Older { pid: 4321, .. }))
-        .expect("listed");
-    s.select(at);
-    s.take_effects();
-    press(&mut s, &press_with(Key::Delete, Modifiers::NONE));
-    assert_eq!(s.take_effects(), vec![]);
-    assert!(
-        matches!(
-            s.take_dialog(),
-            Some(OverviewDialog::ConfirmEnd {
-                then: ClientMsg::EndOlderTerminal { pid: 4321 },
-                ..
-            })
-        ),
-        "Delete asks first"
-    );
-}

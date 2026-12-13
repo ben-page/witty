@@ -189,7 +189,6 @@ fn check_overview(case: &Case) {
         &|_| false,
         &|_| false,
         DesktopServicesView::default(),
-        &[],
     );
     assert!(!view.truncated);
     let msg = read_back(&ServerMsg::Overview(view));

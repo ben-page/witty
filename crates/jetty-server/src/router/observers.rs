@@ -104,7 +104,6 @@ impl Router {
                 notification_service,
                 hint,
             } if tray => self.desktop_services(tray_host, notification_service, hint),
-            ClientMsg::EndOlderTerminal { pid } => self.end_older_terminal(pid),
             ClientMsg::Sync { id } => self.sync(w, id),
             // The rest are an empty window's; from the tray they are ignored. Queries (`Span`, `Search`, `LinkAt`,
             // …) name a workspace's terminal: neither this nor `empty_window_command` answers them.
@@ -250,7 +249,6 @@ impl Router {
             | ClientMsg::AnswerHeld { .. }
             | ClientMsg::MoveTerminalToNewWindow { .. }
             | ClientMsg::LinkAt { .. }
-            | ClientMsg::EndOlderTerminal { .. }
             | ClientMsg::Sync { .. }) => {
                 if is_row_action(&msg) {
                     self.row_action(w, msg);

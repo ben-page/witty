@@ -37,7 +37,7 @@ use jetty_platform::{
 };
 use jetty_protocol::handoff::TAKEOVER_PROTO;
 use jetty_protocol::keeper::{FromKeeper, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, ToKeeper, encode};
-use jetty_server::{KeeperEvents, OlderTerminal, Orphan, TakeIncomplete, TerminalKeeper};
+use jetty_server::{KeeperEvents, Orphan, TakeIncomplete, TerminalKeeper};
 
 /// How long the server waits for the keeper's `Welcome`.
 pub(crate) const HELLO_WAIT: Duration = Duration::from_secs(2);
@@ -68,8 +68,7 @@ pub(crate) enum TakeOverAnswer {
 /// Connects to the keeper listening at `socket`, says `Hello` as a server and waits up to [`HELLO_WAIT`] for its
 /// `Welcome`, then starts the link's threads. `lost` is called, once, if the keeper goes (or a send to it fails) while the
 /// server runs; `handoff` with each `HandoffRequested`: the newer client's path and this server's end of the channel
-/// to the new server (ADR-0037); `older` with each answer to a `List`: the terminals the keeper holds for other
-/// servers than this process, each with its program's command line.
+/// to the new server (ADR-0037).
 ///
 /// # Errors
 /// Nothing listens there, the listener runs as another user, the keeper refused (another protocol), closed the
@@ -79,7 +78,6 @@ pub(crate) fn connect(
     socket: &Path,
     lost: impl Fn() + Send + Sync + 'static,
     handoff: impl Fn(Vec<u8>, OwnedFd) + Send + Sync + 'static,
-    older: impl Fn(Vec<OlderTerminal>) + Send + Sync + 'static,
 ) -> anyhow::Result<KeeperLink> {
     let stream = seq_connect_at(socket)?;
     let uid = stream.peer_uid().context("the keeper's user")?;
@@ -111,8 +109,7 @@ pub(crate) fn connect(
             bail!("the keeper closed the connection: it did not start this server")
         }
     };
-    KeeperLink::start(stream, proto, lost, handoff, older)
-        .context("start the keeper link's threads")
+    KeeperLink::start(stream, proto, lost, handoff).context("start the keeper link's threads")
 }
 
 /// This server's build, as `ServerInfo` says it.
@@ -128,14 +125,7 @@ pub(crate) fn link(wanted: bool, runtime: &Path, events: KeeperEvents) -> Option
     let requests = events.clone();
     let handoff =
         move |client: Vec<u8>, channel: OwnedFd| requests.handoff_requested(client, channel);
-    let lists = events.clone();
-    let older = move |terminals: Vec<OlderTerminal>| lists.older(terminals);
-    match connect(
-        &keeper_socket_in(runtime),
-        move || events.lost(),
-        handoff,
-        older,
-    ) {
+    match connect(&keeper_socket_in(runtime), move || events.lost(), handoff) {
         Ok(link) => {
             tracing::info!("connected to the keeper");
             Some(Arc::new(link))
@@ -183,9 +173,6 @@ struct Loss {
 
 /// Hands the router a `HandoffRequested`: the newer client's path and this server's end of the channel.
 pub(crate) type Handoff = Box<dyn Fn(Vec<u8>, OwnedFd) + Send + Sync>;
-
-/// Hands the router the terminals the keeper holds for other servers, from an answer to a `List`.
-pub(crate) type Older = Box<dyn Fn(Vec<OlderTerminal>) + Send + Sync>;
 
 /// The answers to `List`, counted in order on both sides: the keeper answers each `List` with one `Held`, in the
 /// order asked, so the `n`th answer read means the keeper has handled everything sent before the `n`th `List`.
@@ -322,7 +309,6 @@ impl KeeperLink {
         proto: u32,
         notify: impl Fn() + Send + Sync + 'static,
         handoff: impl Fn(Vec<u8>, OwnedFd) + Send + Sync + 'static,
-        older: impl Fn(Vec<OlderTerminal>) + Send + Sync + 'static,
     ) -> std::io::Result<Self> {
         let stream = Arc::new(stream);
         let (out, queued) = unbounded();
@@ -367,8 +353,6 @@ impl KeeperLink {
             loss,
             handoff: Box::new(handoff),
             lists,
-            older: Box::new(older),
-            own: std::process::id(),
         };
         thread::Builder::new()
             .name("jetty-keeper-link-read".into())
@@ -568,15 +552,6 @@ impl TerminalKeeper for KeeperLink {
             },
             Vec::new(),
         );
-    }
-
-    fn list_older(&self) {
-        let _ = self.ask_list();
-    }
-
-    fn end_older(&self, server: u32, terminal: TerminalId) {
-        let terminal = jetty_protocol::TerminalId(terminal.get());
-        self.queue(ToKeeper::End { server, terminal }, Vec::new());
     }
 }
 

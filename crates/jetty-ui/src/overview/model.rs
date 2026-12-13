@@ -1,5 +1,5 @@
-//! The Overview's rows: notices, the older build's terminals, sections,
-//! sub-groups, terminals and, by status, Recently closed.
+//! The Overview's rows: notices, sections, sub-groups, terminals and, by status, Recently
+//! closed.
 //!
 //! `row_types` holds the row and option types. Here are the list's entry
 //! point and the row builders its children share: `status` (the list by
@@ -42,9 +42,7 @@ pub(crate) fn terminal_title(t: &OverviewTerminal, tab_title: &str) -> String {
     }
 }
 
-/// The rows of the list: the desktop notices, the terminals an older build's
-/// server still runs (under their heading, whatever the grouping, filter or
-/// query: nothing runs unseen), then the terminals grouped as `opts.group`
+/// The rows of the list: the desktop notices, then the terminals grouped as `opts.group`
 /// says. `here` is the window drawing the list (`None` for a window with no
 /// workspace).
 ///
@@ -76,7 +74,6 @@ pub fn rows(
     keep: Option<Keep>,
 ) -> Vec<Row> {
     let mut out = notices(view);
-    older_rows(view, &mut out);
     let mut order = ordered_workspaces(view);
     if here.is_some() {
         // Stable: the rest keep their order.
@@ -90,21 +87,6 @@ pub fn rows(
         GroupBy::Status => status_view(&order, closed, &query, collapsed, here, keep, &mut out),
     }
     out
-}
-
-/// The heading and one row per terminal of an older build's server, in the
-/// server's order; nothing without any.
-fn older_rows(view: &OverviewView, out: &mut Vec<Row>) {
-    if view.older.is_empty() {
-        return;
-    }
-    out.push(Row::OlderHeader {
-        count: view.older.len(),
-    });
-    out.extend(view.older.iter().map(|t| Row::Older {
-        pid: t.pid,
-        command: t.command.to_string(),
-    }));
 }
 
 fn notices(view: &OverviewView) -> Vec<Row> {
@@ -216,14 +198,13 @@ pub(super) fn selectable(r: &Row) -> bool {
             | Row::ClosedHeader { .. }
             | Row::QuietHeader { .. }
             | Row::Closed { .. }
-            | Row::Older { .. }
     )
 }
 
 /// The row `delta` selectable rows (terminals, workspaces, the Recently
-/// closed and Quiet headers, closed sessions, an older build's terminals) from
+/// closed and Quiet headers, closed sessions) from
 /// `current`, stopping at the first and last; notices, groups, status headings
-/// and the older build's heading are skipped (the
+/// are skipped (the
 /// headers are selectable so the keyboard can fold and open them). From no selection (or a row that is not
 /// selectable) a positive `delta` starts at the next selectable row, a
 /// negative one at the previous; `None` only when nothing is selectable.

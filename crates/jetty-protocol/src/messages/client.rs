@@ -448,13 +448,6 @@ pub enum ClientMsg {
         /// Text to paste.
         text: WireText<MAX_PASTE>,
     },
-    /// End a terminal the keeper holds for an older build's server (the Overview's "Held by an older build"),
-    /// named by its program's pid as [`OverviewView::older`](crate::OverviewView::older) lists it: the server asks
-    /// the keeper to end it (ADR-0037). A pid not listed changes nothing. Added in `PROTO_VERSION` 27.
-    EndOlderTerminal {
-        /// The program's pid.
-        pid: u32,
-    },
     /// Jetty mode for every window (added in `PROTO_VERSION` 28). The server keeps it while it runs and sends `JettyMode` to every window, this
     /// one included.
     SetJettyMode {

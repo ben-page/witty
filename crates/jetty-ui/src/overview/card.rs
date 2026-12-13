@@ -32,7 +32,7 @@ const OPEN_END: f32 = 2.0;
 /// Where a row sits in its workspace's card.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum CardPart {
-    /// In no card: notices, an older build's terminals, Recently closed, and the status grouping.
+    /// In no card: notices, Recently closed, and the status grouping.
     #[default]
     None,
     /// The header of a workspace with rows under it.
@@ -53,8 +53,7 @@ impl CardPart {
 }
 
 /// Each row's card part, and whether a gap ([`CARD_GAP`]) goes before it:
-/// before every card but the first (and before the first after an older
-/// build's terminals), and before Recently closed when a card is above it.
+/// before every card but the first, and before Recently closed when a card is above it.
 pub(super) fn card_parts(rows: &[Row]) -> Vec<(CardPart, bool)> {
     let in_card = |r: Option<&Row>| matches!(r, Some(Row::Group { .. } | Row::Terminal { .. }));
     let mut out = Vec::with_capacity(rows.len());
@@ -82,12 +81,6 @@ pub(super) fn card_parts(rows: &[Row]) -> Vec<(CardPart, bool)> {
             Row::ClosedHeader { .. } => {
                 card_open = false;
                 (CardPart::None, had_card)
-            }
-            // The older build's terminals stand apart like a card: the first card after them gets a gap.
-            Row::Older { .. } => {
-                card_open = false;
-                had_card = true;
-                (CardPart::None, false)
             }
             _ => {
                 card_open = false;

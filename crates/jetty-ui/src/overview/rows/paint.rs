@@ -316,9 +316,8 @@ pub(super) fn paint_row(
             p.plain(text, colors.strong);
         }
         Row::Notice { .. } => p.plain(text, visuals.warn_fg_color),
-        Row::OlderHeader { .. } => p.heading(text, colors.strong),
         Row::Group { .. } => p.plain(text, p.dim),
-        Row::Closed { .. } | Row::Older { .. } => p.plain(text, colors.text),
+        Row::Closed { .. } => p.plain(text, colors.text),
     }
 }
 

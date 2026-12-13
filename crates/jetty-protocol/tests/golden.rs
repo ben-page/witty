@@ -14,11 +14,11 @@ use jetty_protocol::{
     ActivityEntryView, AttachTo, AttentionView, BranchView, ClientEnv, ClientMsg, ClientPrefs,
     Color, ConsentChoice, ConsentView, ContextView, CursorShape, EncodedRow, EntryStateView,
     HandoffRequest, KeyCode, KeyEvent, KeyKind, KeyName, LaunchCwd, LaunchPlace, LaunchSpec,
-    LinkTargetView, LinkView, NotificationView, NotifySourceView, OccasionView, OlderTerminalView,
-    OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, PROTO_VERSION, Pos, PosRange,
-    Run, ScratchView, ScreenView, SearchOutcome, SearchQuery, ServerMsg, SpanKind, StatusView,
-    Style, TabId, TabView, TermUpdate, TerminalId, TerminalView, UrgencyView, WindowModeView,
-    WireChars, WireName, WirePath, WireText, WireToken, WireVec, WorkspaceId, WorkspaceSummary,
+    LinkTargetView, LinkView, NotificationView, NotifySourceView, OccasionView, OverviewTab,
+    OverviewTerminal, OverviewView, OverviewWorkspace, PROTO_VERSION, Pos, PosRange, Run,
+    ScratchView, ScreenView, SearchOutcome, SearchQuery, ServerMsg, SpanKind, StatusView, Style,
+    TabId, TabView, TermUpdate, TerminalId, TerminalView, UrgencyView, WindowModeView, WireChars,
+    WireName, WirePath, WireText, WireToken, WireVec, WorkspaceId, WorkspaceSummary,
     WorkspaceTarget, WorkspaceView, flags, write_msg,
 };
 
@@ -41,15 +41,24 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_28() {
-    assert_eq!(PROTO_VERSION, 28);
+fn proto_version_is_29() {
+    assert_eq!(PROTO_VERSION, 29);
+}
+
+#[test]
+fn an_empty_overview_is_pinned() {
+    // Tag 0x11, no workspace (len 0), desktop three false bools, truncated false: a body of 6 bytes.
+    assert_bytes(
+        &ServerMsg::Overview(OverviewView::default()),
+        "06 00 00 00 11 00 00 00 00 00",
+    );
 }
 
 #[test]
 fn jetty_mode_messages_are_pinned() {
-    // PROTO_VERSION 28: SetJettyMode is ClientMsg variant 61 (0x3d) and JettyMode ServerMsg variant 31 (0x1f), each
-    // carrying one bool.
-    assert_bytes(&ClientMsg::SetJettyMode { on: false }, "02 00 00 00 3d 00");
+    // PROTO_VERSION 29 (EndOlderTerminal removed): SetJettyMode is ClientMsg variant 60 (0x3c); PROTO_VERSION 28: it
+    // and ServerMsg variant 31 (0x1f) JettyMode each carry one bool.
+    assert_bytes(&ClientMsg::SetJettyMode { on: false }, "02 00 00 00 3c 00");
     assert_bytes(&ServerMsg::JettyMode { on: true }, "02 00 00 00 1f 01");
 }
 
@@ -137,7 +146,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "jetty".into(),
         },
-        "08 00 00 00 00 1c 05 6a 65 74 74 79",
+        "08 00 00 00 00 1d 05 6a 65 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).
@@ -528,16 +537,15 @@ fn overview_messages_are_pinned() {
     // Some(1000 = e8 07), active_tab 0, tabs len 1; tab: id 3, title "t",
     // status 6, terminals len 1; terminal: view (id 5, context None, status 6,
     // no message, no agent, no profile, no held command), title "sh", cwd None, attention 1 (Muted),
-    // looking false, busy true; scratch None; desktop: three false bools; truncated (since PROTO_VERSION 24); older
-    // (since PROTO_VERSION 27, last): len 0.
+    // looking false, busy true; scratch None; desktop: three false bools; truncated (since PROTO_VERSION 24, last).
     assert_bytes(
         &ServerMsg::Overview(overview.clone()),
-        "24 00 00 00 11 01 07 01 77 00 01 e8 07 00 01 03 01 74 06 01 05 00 06 00 00 00 00 02 73 68 00 01 00 01 00 00 00 00 00 00",
+        "23 00 00 00 11 01 07 01 77 00 01 e8 07 00 01 03 01 74 06 01 05 00 06 00 00 00 00 02 73 68 00 01 00 01 00 00 00 00 00",
     );
     overview.truncated = true;
     assert_bytes(
         &ServerMsg::Overview(overview),
-        "24 00 00 00 11 01 07 01 77 00 01 e8 07 00 01 03 01 74 06 01 05 00 06 00 00 00 00 02 73 68 00 01 00 01 00 00 00 00 01 00",
+        "23 00 00 00 11 01 07 01 77 00 01 e8 07 00 01 03 01 74 06 01 05 00 06 00 00 00 00 02 73 68 00 01 00 01 00 00 00 00 01",
     );
 }
 
@@ -957,28 +965,5 @@ fn upgrade_messages_are_pinned() {
             text: WireText::cut("no"),
         },
         "04 00 00 00 1e 02 6e 6f",
-    );
-}
-
-#[test]
-fn older_terminals_are_pinned() {
-    // PROTO_VERSION 27, after PasteRaw: EndOlderTerminal is ClientMsg variant 60 (0x3c), carrying the program's pid
-    // (a u32 varint: 4321 = e1 21).
-    assert_bytes(
-        &ClientMsg::EndOlderTerminal { pid: 4321 },
-        "03 00 00 00 3c e1 21",
-    );
-    // `OverviewView::older`, appended in PROTO_VERSION 27 after `truncated`: a length, then each terminal's pid (a
-    // u32 varint) and command (a length-prefixed string). No workspace (len 0), desktop three false bools,
-    // truncated false, older len 1: pid 4321, "vim a" (len 5). A body of 15 bytes.
-    let mut overview = OverviewView::default();
-    overview.older = [OlderTerminalView {
-        pid: 4321,
-        command: WireText::cut("vim a"),
-    }]
-    .into();
-    assert_bytes(
-        &ServerMsg::Overview(overview),
-        "0f 00 00 00 11 00 00 00 00 00 01 e1 21 05 76 69 6d 20 61",
     );
 }

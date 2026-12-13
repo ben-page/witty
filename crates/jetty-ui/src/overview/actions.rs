@@ -8,7 +8,6 @@ use jetty_protocol::{
 };
 
 use super::row_types::{Place, Row};
-use crate::elide::short_name;
 use crate::status::clears_on_sight;
 use crate::window_target::WindowTarget;
 
@@ -128,7 +127,7 @@ pub(super) fn repo_of(view: &OverviewView, term: TerminalId) -> Option<&ContextV
 }
 
 /// The actions `row` offers, in menu order. Headers, groups and notices
-/// offer none; an older build's terminal only End. A terminal that shares
+/// offer none. A terminal that shares
 /// its workspace may move: Move to New Window in every window mode (`mode`)
 /// but single, and Move to New Workspace except in window mode, where a new
 /// workspace opens a window anyway and the two would be the same.
@@ -202,10 +201,8 @@ pub fn row_actions(
         } => vec![RowAction::Open, RowAction::EndWorkspace],
         Row::Workspace { .. } => vec![RowAction::EndWorkspace],
         Row::Closed { .. } => vec![RowAction::Restore],
-        Row::Older { .. } => vec![RowAction::End],
         Row::Group { .. }
         | Row::Notice { .. }
-        | Row::OlderHeader { .. }
         | Row::StatusHeader { .. }
         | Row::QuietHeader { .. }
         | Row::ClosedHeader { .. } => Vec::new(),
@@ -304,10 +301,6 @@ pub fn outcome(
                 ..
             },
         ) => end_terminal(*id, title, *busy),
-        (RowAction::End, Row::Older { pid, command }) => vec![Outcome::Confirm {
-            text: end_older_question(command),
-            then: ClientMsg::EndOlderTerminal { pid: *pid },
-        }],
         (
             RowAction::Restore | RowAction::Open,
             Row::Closed {
@@ -359,14 +352,6 @@ fn end_terminal(id: TerminalId, title: &str, busy: bool) -> Vec<Outcome> {
     } else {
         vec![Outcome::Send(close)]
     }
-}
-
-/// What ending an older build's terminal asks: always, since it may be anything, still running.
-fn end_older_question(command: &str) -> String {
-    format!(
-        "\"{}\" runs in an older build of Jetty, which no window of this version can show. End it?",
-        short_name(command)
-    )
 }
 
 fn move_to(term: TerminalId, to: WorkspaceTarget) -> Vec<Outcome> {

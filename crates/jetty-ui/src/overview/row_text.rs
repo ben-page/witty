@@ -151,15 +151,6 @@ pub(super) fn texts(rows: &[Row], group: GroupBy, home: Option<&str>) -> Vec<Row
             let mut t = RowText::default();
             match r {
                 Row::Notice { text } => t.main.clone_from(text),
-                Row::OlderHeader { count } => {
-                    "Held by an older build".clone_into(&mut t.main);
-                    t.detail = count.to_string();
-                }
-                Row::Older { pid, command } => {
-                    t.depth = 1;
-                    t.main.clone_from(command);
-                    t.detail = format!("pid {pid}");
-                }
                 Row::Workspace {
                     name,
                     repo_line,

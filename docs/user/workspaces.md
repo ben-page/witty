@@ -188,20 +188,6 @@ Upgrade… falls back a step at a time rather than failing:
   saved as the upgrade began. The reopened windows, now the new build, meet that older server and offer Upgrade…
   again, so you can try again.
 
-### Terminals held by an older build
-
-When Jetty's keeper still holds terminals for an older build's server while this version's server runs, programs no
-window of this version can show, the [Overview](notifications-and-tray.md#the-overview) lists them first, after any
-notices, under "Held by an older build" with their count. Each row shows the program's command line (or
-`process <pid>` when it can't be read) and its pid. They show whatever the grouping, filter or search.
-
-- They can't be opened, only ended: press Delete on the row, or choose Close Terminal in its row menu. Jetty always
-  asks first: "*command* runs in an older build of Jetty, which no window of this version can show. End it?"
-- Ending one sends its program a hangup (`SIGHUP`) and, if it is still running 2 seconds later, kills it
-  (`SIGKILL`).
-- The list is read when the Overview opens and after each end; a program that exits on its own stays listed until
-  you open the Overview again.
-
 ## Branch label and repo marker
 
 Each tab shows the context of its focused terminal:

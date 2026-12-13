@@ -5,10 +5,9 @@
 //! (`press`, `frame`) and messages (`sent`).
 
 use jetty_protocol::{
-    AttachTo, AttentionView, BranchView, ClientMsg, ContextView, DesktopServicesView,
-    OlderTerminalView, OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, SessionId,
-    SessionView, StatusView, TabId, TerminalId, WindowId, WorkspaceId, WorkspaceSummary,
-    WorkspaceTarget,
+    AttachTo, AttentionView, BranchView, ClientMsg, ContextView, DesktopServicesView, OverviewTab,
+    OverviewTerminal, OverviewView, OverviewWorkspace, SessionId, SessionView, StatusView, TabId,
+    TerminalId, WindowId, WorkspaceId, WorkspaceSummary, WorkspaceTarget,
 };
 
 use super::overlay::{Effect, OverviewState};
@@ -278,8 +277,6 @@ fn render_as(rows: &[Row], by_status: bool) -> String {
     for r in rows {
         let (depth, text) = match r {
             Row::Notice { text } => (0, format!("! {text}")),
-            Row::OlderHeader { count } => (0, format!("## Held by an older build ({count})")),
-            Row::Older { pid, command } => (1, format!("{command}  [pid {pid}]")),
             Row::Workspace {
                 name,
                 repo_line,
@@ -1987,137 +1984,5 @@ fn new_and_repo_workspace_labels() {
     assert_eq!(
         super::row_text::action_label(RowAction::MoveToRepoWorkspace(TerminalId::from(1)), &v),
         "Move to jetty workspace"
-    );
-}
-
-/// A terminal an older build's server runs, as the server lists it.
-pub(super) fn older(pid: u32, command: &str) -> OlderTerminalView {
-    OlderTerminalView {
-        pid,
-        command: jetty_protocol::WireText::cut(command),
-    }
-}
-
-/// The terminals an older build's server still runs come right after the notices, under their own heading and before
-/// every workspace, in both groupings and whatever the filter or query hides: nothing runs unseen. Without any, there
-/// is no heading.
-#[test]
-fn older_terminals_list_after_the_notices() {
-    let mut v = sample();
-    v.desktop = services(true, false, true);
-    v.older = [older(4321, "vim notes.txt"), older(77, "htop")].into();
-    let r = all_rows(&v, &[], Some(1));
-    let text = render(&r);
-    let mut lines = text.lines();
-    assert!(
-        lines
-            .next()
-            .is_some_and(|l| l.starts_with("! No system tray")),
-        "{text}"
-    );
-    assert_eq!(
-        lines.by_ref().take(3).collect::<Vec<_>>(),
-        [
-            "## Held by an older build (2)",
-            "  vim notes.txt  [pid 4321]",
-            "  htop  [pid 77]",
-        ],
-        "{text}"
-    );
-    assert!(
-        lines
-            .next()
-            .is_some_and(|l| l.contains("terminal-emulator")),
-        "{text}"
-    );
-
-    let older_rows = |opts: &ListOptions| {
-        rows(
-            &v,
-            &[],
-            opts,
-            &Collapsed::default(),
-            Some(WindowId::from(1)),
-            None,
-        )
-        .into_iter()
-        .skip(1)
-        .take(3)
-        .collect::<Vec<_>>()
-    };
-    let expected = &r[1..4];
-    let by_status = ListOptions {
-        group: GroupBy::Status,
-        ..ListOptions::default()
-    };
-    let filtered = workspace_list(StateFilter::Only(StatusView::Failed));
-    let searched = ListOptions {
-        query: "no such terminal".to_owned(),
-        ..by_workspace()
-    };
-    for opts in [by_status, filtered, searched] {
-        assert_eq!(older_rows(&opts), expected, "{opts:?}");
-    }
-
-    v.older = jetty_protocol::WireVec::default();
-    assert!(
-        all_rows(&v, &[], Some(1))
-            .iter()
-            .all(|r| !matches!(r, Row::OlderHeader { .. } | Row::Older { .. }))
-    );
-}
-
-/// An older terminal offers only End, which asks first, naming its command line, and then sends `EndOlderTerminal`
-/// with its pid. Its heading offers nothing.
-#[test]
-fn an_older_terminal_offers_end_and_asks_first() {
-    let mut v = sample();
-    v.older = [older(4321, "vim notes.txt")].into();
-    let r = all_rows(&v, &[], Some(1));
-    let row = r
-        .iter()
-        .find(|x| matches!(x, Row::Older { .. }))
-        .cloned()
-        .expect("an older row");
-    assert_eq!(
-        row_actions(&row, &v, &[], WindowMode::Window),
-        vec![RowAction::End]
-    );
-    assert_eq!(
-        outcome(RowAction::End, &row, &v, true, WindowMode::Window),
-        vec![Outcome::Confirm {
-            text: "\"vim notes.txt\" runs in an older build of Jetty, which no window of this version can show. \
-                   End it?"
-                .to_owned(),
-            then: ClientMsg::EndOlderTerminal { pid: 4321 },
-        }]
-    );
-    for action in [RowAction::Open, RowAction::Restore] {
-        assert_eq!(outcome(action, &row, &v, true, WindowMode::Window), vec![]);
-    }
-    let header = r
-        .iter()
-        .find(|x| matches!(x, Row::OlderHeader { .. }))
-        .expect("the heading");
-    assert_eq!(row_actions(header, &v, &[], WindowMode::Window), vec![]);
-}
-
-/// The older build's terminals are in no card, and the first card after them is spaced from them as from a card.
-#[test]
-fn older_terminals_are_in_no_card_and_a_gap_follows_them() {
-    use row_text::CardPart;
-    let mut v = sample();
-    v.older = [older(4321, "vim notes.txt")].into();
-    let r = all_rows(&v, &[], Some(1));
-    let t = row_text::texts(&r, GroupBy::Workspace, None);
-    assert!(matches!(r[2], Row::Workspace { .. }), "{r:?}");
-    let parts: Vec<(CardPart, bool)> = t[..3].iter().map(|t| (t.card, t.gap)).collect();
-    assert_eq!(
-        parts,
-        [
-            (CardPart::None, false),
-            (CardPart::None, false),
-            (CardPart::Header, true),
-        ]
     );
 }

@@ -41,10 +41,10 @@ pub use messages::{
     DesktopServicesView, EntryStateView, HandoffRequest, LaunchCwd, LaunchPlace, LaunchSpec,
     LayoutError, LayoutNode, LayoutView, LinkTargetView, LinkView, MAX_LAYOUT_DEPTH, Modes,
     MouseEvent, MouseKind, MouseMode, NotificationView, NotifySourceView, OccasionView,
-    OlderTerminalView, OverviewRequest, OverviewTab, OverviewTerminal, OverviewView,
-    OverviewWorkspace, ScratchView, ServerMsg, SessionId, SessionView, SplitDir, StatusView, TabId,
-    TabView, TermUpdate, TerminalId, TerminalView, UrgencyView, WindowId, WindowModeView,
-    WorkspaceId, WorkspaceSummary, WorkspaceTarget, WorkspaceView,
+    OverviewRequest, OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, ScratchView,
+    ServerMsg, SessionId, SessionView, SplitDir, StatusView, TabId, TabView, TermUpdate,
+    TerminalId, TerminalView, UrgencyView, WindowId, WindowModeView, WorkspaceId, WorkspaceSummary,
+    WorkspaceTarget, WorkspaceView,
 };
 pub use positions::{Pos, PosRange, ScreenView, SpanKind};
 pub use row::{Color, DecodedCell, EncodedRow, RowBuilder, Run, Style, decode_row, flags};
@@ -107,4 +107,6 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 ///   `UpgradeAborted`; the Overview lists the terminals the keeper holds for an older build (`OverviewView::older`)
 ///   and `ClientMsg::EndOlderTerminal` ends one.
 /// - 28: Jetty mode, app-wide: `ClientMsg::SetJettyMode` and `ServerMsg::JettyMode`.
-pub const PROTO_VERSION: u32 = 28;
+/// - 29: the Overview's older-build terminals (`OverviewView::older`, `ClientMsg::EndOlderTerminal`) are removed
+///   (#515); the variants after it are renumbered one lower.
+pub const PROTO_VERSION: u32 = 29;

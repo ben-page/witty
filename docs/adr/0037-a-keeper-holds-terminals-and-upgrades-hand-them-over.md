@@ -1,6 +1,6 @@
 # 0037. A keeper holds the terminals, and an upgrade hands them to the new server
 
-- Status: Accepted (2026-12-10); superseded in part by 0050 (the keeper as built) and 0055 (the upgrade as built)
+- Status: Accepted (2026-12-10); superseded in part by 0050 (the keeper as built) and 0055 (the upgrade as built); revised 2026-12-13 (#515)
 - Date: 2026-12-10
 - Deciders: owner, Claude session
 
@@ -75,8 +75,7 @@ with them shrinks:
    window says so and offers to end the old build's terminals, listing them.
 
 ### Nothing runs unseen
-- The new build's Overview lists the terminals the keeper holds for an older server, as "Held by an older build" with
-  each program's command line, and can end them.
+- Two servers run side by side only during an upgrade, after which every terminal is the surviving server's.
 - An old window still open after step 4 shows a banner that its terminals could not move to the new build and that
   closing it ends them. Its close actions (window, tab, End Workspace, quit) confirm with the list of what ends, and New
   Window and Detach are off.
@@ -123,3 +122,8 @@ with them shrinks:
   becomes the last fallback), ADR-0029's "Restart now or later" and ADR-0034's "processes cannot survive the server".
 - The work: #371 (jetty-vt writes its state as VT), #372 (the keeper and crash recovery), #373
   (the handoff, its fallback steps and the old windows).
+
+## Revisions
+- 2026-12-13 (#515). Decision, "Nothing runs unseen", first bullet, replaced: "The new build's Overview lists the
+  terminals the keeper holds for an older server, as "Held by an older build" with each program's command line, and can
+  end them." Why: the section could not show in normal use (owner ruling on #515).

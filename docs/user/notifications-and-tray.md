@@ -56,8 +56,6 @@ tray, so everything below is reachable without one.
   New Window, Move to a workspace, Move to New Workspace, Move to *repo* workspace, Rename, Mark Seen, Mute, Watch,
   Close Terminal (see [moving](workspaces.md#workspaces) and [what counts as running](workspaces.md#known-limits)). A workspace row's menu has Open, unless it is this window's,
   and End Workspace ([ending a workspace](workspaces.md#ending-a-workspace)).
-- **Held by an older build**, listed first, are terminals an older build's server still runs, which this window can
-  only end ([details](workspaces.md#terminals-held-by-an-older-build)).
 
 A window opened from the tray while no Jetty window is open shows only the Overview, filling the window (its toolbar
 has a **Close** button). Pick a detached workspace, or New Window, and it attaches in place. Closing the Overview

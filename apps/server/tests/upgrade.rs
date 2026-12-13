@@ -27,11 +27,6 @@ const TALL: u16 = 500;
 /// The line the busy shell prints before its counter: the command line shows `$((6*7))`, so only the output matches.
 const MARKER: &str = "before-42";
 
-/// How long the test reads a new server's Overviews for the older terminals it lists: the keeper answers the
-/// server's question in milliseconds, so a wrong list shows well within it. A bound on a check that only passes
-/// when nothing comes: a slow machine can make it miss, never fail.
-const OLDER_ANSWER: std::time::Duration = std::time::Duration::from_secs(1);
-
 /// What the test writes to the busy shell's terminal while no server reads it.
 const PAUSED: &str = "paused";
 
@@ -514,28 +509,10 @@ fn a_relaunch_names_the_workspace_the_window_showed() {
         );
         assert_eq!(again.first, before.first, "the workspace kept its terminal");
     }
-    // The terminals it took over are its own now: the keeper names the new server as theirs, and its Overview lists
-    // none of them as an older build's. Its answer to the Overview's question comes after the first Overview, so
-    // every Overview for a while is read.
+    // The terminals it took over are its own now: the keeper names the new server as theirs.
     let held = held(&runtime);
     assert_eq!(held.len(), 2, "{held:?}");
     assert!(held.iter().all(|h| h.server == new_pid), "{held:?}");
-    let overview = Window::connect(&runtime, AttachTo::Overview);
-    overview.wait("the new server's Overview", |m| {
-        matches!(m, ServerMsg::Overview(_))
-    });
-    let listed: Vec<_> = overview
-        .read_for(OLDER_ANSWER)
-        .into_iter()
-        .filter_map(|m| match m {
-            ServerMsg::Overview(v) if !v.older.is_empty() => Some(v.older),
-            _ => None,
-        })
-        .collect();
-    assert!(
-        listed.is_empty(),
-        "its own terminals listed as older: {listed:?}"
-    );
     assert!(new.stop(LIVENESS), "the new server kept running");
     assert!(keeper.exits_within(LIVENESS), "{}", keeper_log(tmp.path()));
 }

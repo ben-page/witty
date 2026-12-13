@@ -34,7 +34,6 @@ mod layout;
 mod live_settings;
 mod moment;
 mod observers;
-mod older;
 mod overview;
 mod overview_actions;
 mod paced_refresh;
@@ -70,7 +69,7 @@ use crate::layout_saver::{LayoutSaver, SAVE_DELAY};
 use crate::listener::{ListenPlan, Listening};
 use crate::persist::PersistWriter;
 use crate::view::{StatusParts, ViewInputs, tab_title, terminal_cwd, workspace_view};
-use crate::{Intervals, LiveSettings, OlderTerminal, ServerConfig, ServerError};
+use crate::{Intervals, LiveSettings, ServerConfig, ServerError};
 use connections::{Connection, Connections, Role, Shows, VisibilityChange};
 use context::ContextToRouter;
 use jetty_protocol::convert::session_views;
@@ -113,8 +112,6 @@ pub(crate) enum RouterMsg {
     TermPanicked(TerminalId, &'static str),
     /// The keeper is gone while the server runs (see `crate::keeper`).
     KeeperLost,
-    /// The keeper's list of the terminals it holds for an older build's server (see `older`).
-    OlderTerminals(Vec<OlderTerminal>),
     /// An upgrade: the keeper asks this server to hand itself to a newer build's, or the takeover thread reports
     /// (see `takeover`).
     Takeover(TakeoverMsg),
@@ -238,9 +235,6 @@ pub(crate) struct Router {
     view_pace: ViewPace<WindowId>,
     /// An upgrade to a newer build's server, while one runs (see `takeover`).
     takeover: Takeover,
-    /// The terminals the keeper last said it holds for an older build's server, which the Overview lists (see
-    /// `older`).
-    older: Vec<OlderTerminal>,
 }
 
 impl Router {
@@ -309,7 +303,6 @@ impl Router {
             ),
             view_pace: ViewPace::new(cfg.intervals.view_pace),
             takeover: Takeover::new(tx_takeover, cfg.locks, cfg.layout_codec),
-            older: Vec::new(),
         };
         router.apply_settings(cfg.settings);
         Ok(router)
@@ -597,7 +590,6 @@ impl Router {
             RouterMsg::HelperEnded(launch, end) => self.helper.ended(launch, end, self.now.at),
             RouterMsg::TermPanicked(t, what) => self.term_panicked(t, what),
             RouterMsg::KeeperLost => self.keeper_lost(),
-            RouterMsg::OlderTerminals(older) => self.older_terminals(older),
             RouterMsg::Takeover(m) => self.takeover_msg(m),
         }
     }

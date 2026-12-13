@@ -8,9 +8,9 @@ use jetty_protocol::{
     DesktopServicesView, Direction, EncodedRow, EntryStateView, KeyCode, KeyEvent, KeyKind,
     KeyName, LaunchCwd, LaunchPlace, LaunchSpec, LayoutNode, LayoutView, LinkTargetView, LinkView,
     Modes, MouseEvent, MouseKind, MouseMode, NotificationView, NotifySourceView, OccasionView,
-    OlderTerminalView, OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, PatternKind,
-    Pos, PosRange, Run, ScratchView, ScreenView, SearchQuery, ServerMsg, SessionId, SessionView,
-    StatusView, Style, TabId, TabView, TermUpdate, TerminalId, TerminalView, UrgencyView, WindowId,
+    OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, PatternKind, Pos, PosRange,
+    Run, ScratchView, ScreenView, SearchQuery, ServerMsg, SessionId, SessionView, StatusView,
+    Style, TabId, TabView, TermUpdate, TerminalId, TerminalView, UrgencyView, WindowId,
     WindowModeView, WorkspaceId, WorkspaceSummary, WorkspaceView, flags,
 };
 
@@ -180,11 +180,6 @@ fn server_builds_the_overview() {
             notification_service: false,
         },
         truncated: false,
-        older: [OlderTerminalView {
-            pid: 4321,
-            command: jetty_protocol::WireText::cut("vim notes.txt"),
-        }]
-        .into(),
     };
     let msg = ServerMsg::Overview(view);
     assert!(jetty_protocol::validate_server_msg(&msg).is_ok());

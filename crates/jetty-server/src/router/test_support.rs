@@ -97,8 +97,6 @@ impl TerminalIo for KillCounting {
 pub(crate) enum KeeperCall {
     Register(TerminalId),
     Close(TerminalId),
-    ListOlder,
-    EndOlder(u32, TerminalId),
 }
 
 /// The calls a [`RecordingKeeper`] records.
@@ -144,14 +142,6 @@ impl TerminalKeeper for RecordingKeeper {
 
     fn keeps(&self) -> bool {
         self.1
-    }
-
-    fn list_older(&self) {
-        self.0.0.lock().push(KeeperCall::ListOlder);
-    }
-
-    fn end_older(&self, server: u32, terminal: TerminalId) {
-        self.0.0.lock().push(KeeperCall::EndOlder(server, terminal));
     }
 }
 
