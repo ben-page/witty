@@ -39,7 +39,7 @@
 //! (mouse and wheel), `drags`
 //! (separator and activity panel edge drags), `scrollbar_view` (the
 //! scrollbar in the window), `view` (chrome and
-//! panes), `banner` (what the banner says and offers), `notice` (the notice
+//! panes), `banner` (the banner's glue: its link, its "Later"), `notice` (the notice
 //! line and the resize-mode hint), `render_changes` (what the renderer
 //! picks up when it is next locked), `scratch` (the drop-down scratch
 //! terminal), `windows` (opening

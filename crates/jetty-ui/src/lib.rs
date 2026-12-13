@@ -37,7 +37,7 @@
 //! (`device_loss`), the GPU power preference a window asks for (`gpu`), and
 //! the link under the pointer with its pill's text (`links`).
 //!
-//! Smaller models: a viewport cell (`cell`), chord display text (`chords`),
+//! Smaller models: the banner's rules (`banner`), a viewport cell (`cell`), chord display text (`chords`),
 //! the command table with what the window tells it (`command`), the consent
 //! dialog's copy and queue (`consent`), text cut to a width (`elide`), End
 //! Workspace's question (`end_workspace`), the Help menu's content (`help`),
@@ -60,6 +60,7 @@
 
 mod activity;
 mod app;
+mod banner;
 mod cell;
 mod chords;
 mod chrome;

@@ -19,11 +19,11 @@ use jetty_protocol::{
 };
 use jetty_render::ViewKey;
 
-use super::banner::BannerAction;
 use super::overview_tests::with_two_cards;
 use super::test_support::{AREA, FrameIn, split, term, term_view, with_scratch};
 use super::view::pane_lane;
 use super::{ClientApp, Link, WindowLaunch, WindowTarget, session};
+use crate::banner::BannerAction;
 use crate::command::Command;
 use crate::conn::{ConnState, Connection, Peer, UiError};
 use crate::key_mode::KeyMode;

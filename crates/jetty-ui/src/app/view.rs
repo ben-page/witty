@@ -15,8 +15,8 @@ use jetty_core::grid_dims;
 use jetty_protocol::{ClientMsg, MouseMode};
 use jetty_render::{PaneFocus, RenderResources, TermCallback, ViewKey};
 
-use super::banner::BannerAction;
 use super::{ClientApp, Confirmed, Dialog};
+use crate::banner::BannerAction;
 use crate::command::Command;
 use crate::menus::mode::MenuBarMode;
 use crate::menus::{MenuPick, OverviewButton, menu_bar, pane_menu, scratch_menu};
