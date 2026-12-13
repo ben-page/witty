@@ -1,6 +1,7 @@
 //! The link under the pointer, as pure state: which request is pending, which file link waits on the
-//! window's worker, the hover itself and whether Ctrl arms it; plus the pill's text and the escaping of
-//! everything it shows. The window (`app::links`) sends the requests, feeds the answers in and draws.
+//! window's worker, the hover itself and whether Ctrl arms it. The pill's text and the escaping of
+//! everything it shows are the child `pill_text`. The window (`app::links`) sends the requests, feeds the
+//! answers in and draws.
 //!
 //! # Rules
 //! - A request goes out only when the pointer enters a cell outside the hover's ranges, from pointer
@@ -12,14 +13,18 @@
 //!   is asked again until the pointer moves. An update that redraws the pointer's row, scrolls or
 //!   resizes drops them too, so an answer computed before it can't make a hover.
 
-use std::ops::Range;
-
 use jetty_platform::DesktopApp;
-use jetty_preview::{FileFacts, FileKind};
+use jetty_preview::FileFacts;
 use jetty_protocol::{LinkTargetView, LinkView, Pos, TermUpdate, TerminalId};
 use jetty_render::{LinkLook, SelRange};
 
 use crate::cell::Cell;
+
+mod pill_text;
+
+pub(crate) use pill_text::{
+    Opener, PillText, not_for_desktop_notice, open_failure_notice, pill_text,
+};
 
 /// The link under the pointer.
 #[derive(Clone, Debug, PartialEq)]
@@ -295,189 +300,4 @@ fn update_drops_hover(rows: (u16, u16), offset: u32, dims: (u16, u16), u: &TermU
         || u.changed
             .iter()
             .any(|r| r.index >= rows.0 && r.index <= rows.1)
-}
-
-/// The pill's text, plain, with the byte range shown bold.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct PillText {
-    /// Everything shown, escaped.
-    pub text: String,
-    /// The part shown bold (the app's name, or the URL), if any.
-    pub bold: Option<Range<usize>>,
-}
-
-impl PillText {
-    /// Appends `s` as shown (escaped), bold or not.
-    fn push(&mut self, s: &str, bold: bool) {
-        let start = self.text.len();
-        push_shown(&mut self.text, s);
-        if bold {
-            self.bold = Some(start..self.text.len());
-        }
-    }
-}
-
-/// The most characters of any one piece of text (a URL, a path) the pill shows; a longer one keeps
-/// its start and its end (a path's file name) around a "…".
-const MAX_SHOWN_CHARS: usize = 300;
-
-/// Whether `c` is shown as U+FFFD: a C0 or C1 control, DEL, a bidirectional mark, embedding,
-/// override or isolate (which could make shown text read as something else), or a line or
-/// paragraph separator.
-fn hidden_char(c: char) -> bool {
-    matches!(
-        c,
-        '\u{0}'..='\u{1f}'
-            | '\u{7f}'..='\u{9f}'
-            | '\u{61c}'
-            | '\u{200e}'
-            | '\u{200f}'
-            | '\u{2028}'
-            | '\u{2029}'
-            | '\u{202a}'..='\u{202e}'
-            | '\u{2066}'..='\u{2069}'
-    )
-}
-
-/// Appends `s` to `out` as the pill shows it: hidden characters ([`hidden_char`]) as U+FFFD, and at
-/// most [`MAX_SHOWN_CHARS`] characters, the middle of a longer `s` elided with "…". Counts
-/// characters, so a cut never splits one.
-fn push_shown(out: &mut String, s: &str) {
-    let shown = |c: char| if hidden_char(c) { '\u{fffd}' } else { c };
-    let count = s.chars().count();
-    if count <= MAX_SHOWN_CHARS {
-        out.extend(s.chars().map(shown));
-        return;
-    }
-    let head = (MAX_SHOWN_CHARS - 1) / 2;
-    let tail = MAX_SHOWN_CHARS - 1 - head;
-    out.extend(s.chars().take(head).map(shown));
-    out.push('…');
-    out.extend(s.chars().skip(count - tail).map(shown));
-}
-
-/// `path` with `home` shown as `~` (`home` itself, or a path under it).
-fn shorten_home<'a>(path: &'a str, home: Option<&str>) -> std::borrow::Cow<'a, str> {
-    let home = home
-        .map(|h| h.trim_end_matches('/'))
-        .filter(|h| !h.is_empty());
-    match home.and_then(|h| path.strip_prefix(h)) {
-        Some("") => "~".into(),
-        Some(rest) if rest.starts_with('/') => format!("~{rest}").into(),
-        _ => path.into(),
-    }
-}
-
-/// The notice for a link that failed to open: "Couldn't open {target}: {error}", both escaped and
-/// shortened as the pill shows them, and a file's `home` shown as `~` (`path`: `target` is a file,
-/// not an address).
-#[must_use]
-pub(crate) fn open_failure_notice(
-    target: &str,
-    path: bool,
-    error: &str,
-    home: Option<&str>,
-) -> String {
-    let shown = if path {
-        shorten_home(target, home)
-    } else {
-        target.into()
-    };
-    let mut text = String::from("Couldn't open ");
-    push_shown(&mut text, &shown);
-    text.push_str(": ");
-    push_shown(&mut text, error);
-    text
-}
-
-/// The notice for a file the desktop opener is not given (a script, a `.desktop` file or an
-/// executable): "Jetty won't hand {path} to the desktop", the path escaped and shortened as the pill
-/// shows it. For a text file (`text`) it adds "; set [links] editor to open it": an editor may.
-#[must_use]
-pub(crate) fn not_for_desktop_notice(path: &str, text: bool, home: Option<&str>) -> String {
-    let mut notice = String::from("Jetty won't hand ");
-    push_shown(&mut notice, &shorten_home(path, home));
-    notice.push_str(" to the desktop");
-    if text {
-        notice.push_str("; set [links] editor to open it");
-    }
-    notice
-}
-
-/// What opens a file a link names, as the pill says it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Opener<'a> {
-    /// The editor `plan_open` chose for a text file; it opens at the link's line.
-    Editor(&'a str),
-    /// The desktop's default app for an image, audio or video file.
-    App(&'a str),
-    /// The desktop opener: `plan_open` found no editor, the type's app is unknown, or the target is
-    /// not a file. It cannot open at a line.
-    Desktop,
-}
-
-/// The pill for a link to `target`: what Ctrl+click will do, or why it won't.
-///
-/// `facts` are the worker's for a file; `opener` says what opens it. `home` is shown as `~` in
-/// paths. For the desktop opener the pill reads "Open · {path}" with nothing bold; only an editor
-/// is followed by a text file's line (", line {n}").
-#[must_use]
-pub(crate) fn pill_text(
-    target: &LinkTargetView,
-    facts: Option<&FileFacts>,
-    opener: Opener<'_>,
-    home: Option<&str>,
-) -> PillText {
-    let mut p = PillText::default();
-    let open_with = |p: &mut PillText| match opener {
-        Opener::Editor(name) | Opener::App(name) => {
-            p.push("Open in ", false);
-            p.push(name, true);
-            p.push(" · ", false);
-        }
-        Opener::Desktop => p.push("Open · ", false),
-    };
-    match target {
-        LinkTargetView::Url(url) => {
-            p.push("Open ", false);
-            p.push(url, true);
-        }
-        LinkTargetView::File { path, line, .. } => {
-            let shown = shorten_home(path, home);
-            match facts.map(|f| f.kind) {
-                Some(FileKind::Text) => {
-                    open_with(&mut p);
-                    p.push(&shown, false);
-                    // Only an editor opens at the line; the desktop opener opens the file.
-                    if let (Some(n), Opener::Editor(_)) = (line, opener) {
-                        p.push(&format!(", line {n}"), false);
-                    }
-                }
-                Some(FileKind::Image | FileKind::Audio | FileKind::Video) => {
-                    open_with(&mut p);
-                    p.push(&shown, false);
-                }
-                Some(FileKind::Folder) => {
-                    p.push("Open folder · ", false);
-                    p.push(&shown, false);
-                }
-                // `Other`, and no facts (never hovered).
-                _ => {
-                    p.push(&shown, false);
-                    p.push(" · Jetty opens text and media files only", false);
-                }
-            }
-        }
-        LinkTargetView::RefusedScheme(scheme) => {
-            p.push("Jetty doesn't open ", false);
-            p.push(scheme, false);
-            p.push(": links", false);
-        }
-        LinkTargetView::RefusedHost(host) => {
-            p.push("File on ", false);
-            p.push(host, false);
-            p.push(", not this computer", false);
-        }
-    }
-    p
 }
