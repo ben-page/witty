@@ -1,9 +1,10 @@
 //! Jetty settings: the TOML config file, validation, live reload and key bindings.
 //!
 //! This is a leaf crate shared by the server (`shell`, `scrollback_lines`) and
-//! the client (fonts, colors, tab style, bindings). It has no GUI dependency;
-//! key names in a [`Chord`] are plain strings that the client maps to its own
-//! key type.
+//! the client (fonts, colors, tab style, bindings). It depends on `jetty-core`
+//! and `jetty-platform` only, and must not depend on the GUI, the protocol, the
+//! server or the client: key names in a [`Chord`] are plain strings that the
+//! client maps to its own key type.
 //!
 //! It has two halves. [`schema`] is pure: the settings, their validation, key
 //! bindings, profiles, schemes, the settings dialog's catalogue and the pure

@@ -10,6 +10,9 @@
 //! no `settings.json` change is ever offered or made), and [`OnFailure`].
 //!
 //! Prints nothing; failures the server survives are logged through `tracing`.
+//!
+//! As a composition root it may name any server-side crate, but it must not depend on the client's crates
+//! (`jetty-ui`, `jetty-render`, `jetty-preview`) or the tray's (`jetty-tray`, `jetty-dbus`).
 
 #[cfg(feature = "takeover-faults")]
 pub mod takeover_faults;

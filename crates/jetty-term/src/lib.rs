@@ -5,6 +5,9 @@
 //! [`TermState::snapshot_rows`] under the lock, then runs [`encode_rows`] outside it.
 //! [`ports`] holds the traits the server drives terminals through; `jetty-pty` implements them.
 //! No threads, PTYs or sockets live here.
+//!
+//! This crate depends on `jetty-vt`, `jetty-protocol` and `jetty-core` only. It must not depend on `jetty-pty`,
+//! the platform, the server or the GUI.
 #![forbid(unsafe_code)]
 // Tests fill wire structs from `Default` and set the fields a case needs.
 #![cfg_attr(test, allow(clippy::field_reassign_with_default))]

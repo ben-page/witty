@@ -1,4 +1,7 @@
-//! JSON persistence adapters for Jetty.
+//! JSON persistence adapters for Jetty: the store ports of `jetty-core`, as versioned JSON files.
+//!
+//! This crate depends on `jetty-core` and `jetty-platform` only. It must not depend on the protocol, the GUI, the
+//! server or any other adapter.
 
 mod atomic;
 mod client_state;

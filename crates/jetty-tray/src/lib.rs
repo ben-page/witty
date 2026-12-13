@@ -14,7 +14,9 @@
 //! terminal output and may be hostile: control characters are stripped, each part is capped, and markup is escaped
 //! when the service renders it. Nothing else from the terminal reaches a notification.
 //!
-//! The server never depends on this crate (nor on `jetty-dbus`); only the `apps/tray` binary does.
+//! This crate depends on `jetty-dbus`, `jetty-config`, `jetty-protocol` and `jetty-platform` only. It must not depend
+//! on `jetty-core` directly, the server or the GUI. The server never depends on this crate (nor on `jetty-dbus`); only
+//! the `apps/tray` binary does.
 // Tests fill wire structs from `Default` and set the fields a case needs.
 #![cfg_attr(test, allow(clippy::field_reassign_with_default))]
 

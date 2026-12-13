@@ -1,6 +1,7 @@
 //! OS integration for Jetty, grouped by capability. The root names what callers use; each name is implemented in a
 //! file of `src/unix/` (Linux first; a Windows or macOS port adds a sibling module), so no other crate reaches
-//! for the OS directly. A capability, a trait or a module, and why:
+//! for the OS directly. It depends on `jetty-core` only, and on `jetty-dbus` with feature `desktop-settings`; it must
+//! not depend on any other Jetty crate. A capability, a trait or a module, and why:
 //!
 //! - Child processes (`unix/child.rs`): [`ProcessHandle`] (a pidfd, so a recycled pid is never signalled),
 //!   [`wait_readable`] and [`wait_readable_or_exit`]. The sealed trait [`Pollable`] takes the reader, so callers

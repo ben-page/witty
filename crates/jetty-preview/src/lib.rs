@@ -2,6 +2,9 @@
 //!
 //! Nothing here blocks: a FIFO or a device is never opened for its content and is never a link. The reader
 //! is a trait so a remote client (#137) can answer for files on another machine.
+//!
+//! This crate depends on `jetty-platform` only (its no-follow opens). It must not depend on `jetty-core`, the
+//! protocol, the GUI or the server.
 
 mod desktop;
 mod local;

@@ -1,5 +1,10 @@
 //! The Jetty client window.
 //!
+//! It reaches the server through `jetty-protocol` only, and its file and process effects through ports that
+//! `apps/client` fills (ADR-0053). It must not depend on the server, `jetty-pty`, `jetty-term`, `jetty-agents`,
+//! `jetty-context`, `jetty-persist`, `jetty-tray` or `jetty-dbus` (the desktop's settings come through
+//! `jetty-platform`'s feature `desktop-settings`).
+//!
 //! # Models and glue
 //! `src/x.rs` is a model: pure, owning its state in private fields, and
 //! tested alone, without a window. `src/app/x.rs` is its glue: `impl

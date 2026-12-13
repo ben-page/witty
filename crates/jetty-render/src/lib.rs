@@ -1,4 +1,7 @@
 //! wgpu terminal-grid renderer drawn inside egui via `egui_wgpu` paint callbacks.
+//!
+//! It draws the wire's rows (`jetty-protocol`) in the settings' colors and fonts (`jetty-config`), and depends on
+//! no other Jetty crate: never on `jetty-core`, the platform, the server or the window (`jetty-ui`).
 #![forbid(unsafe_code)]
 #![warn(unreachable_pub)]
 // Pixel and cell arithmetic: every value is bounded (grid <= 1000 cells per axis, atlas <= 4096

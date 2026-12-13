@@ -5,7 +5,9 @@
 //! [`TerminalIo`], [`TerminalSink`]; ADR-0039). The server depends on those
 //! traits and wires [`PtySpawner`] at its composition root, so tests can
 //! substitute fakes. With the `testing` feature, `testing::ScriptedSpawner`
-//! starts terminals whose output a test scripts.
+//! starts terminals whose output a test scripts. This crate depends on
+//! `jetty-term`, `jetty-platform` (feature `pty`) and `jetty-core` only; it
+//! must not depend on the server, `jetty-protocol` or the GUI.
 //!
 //! [`TerminalSpawner`]: jetty_term::ports::TerminalSpawner
 //! [`TerminalIo`]: jetty_term::ports::TerminalIo
