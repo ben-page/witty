@@ -3,6 +3,7 @@
 //! server's window under `Upgrading`, `Relaunch` and `UpgradeAborted`, and the text carried across a
 //! relaunch.
 
+use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -17,14 +18,16 @@ use jetty_protocol::{
 
 use super::super::test_support::{AREA, FrameIn, split, tabs, term, term_view};
 use super::super::{ClientApp, Confirmed, Dialog, Link};
-use super::new_window::{BUSY, UPGRADING, failed_text};
-use super::old_window::{ABORTED_CLOSE, ABORTED_TAIL, OVERLAY_TEXT, OVERLAY_TITLE};
-use super::*;
 use crate::banner::BannerAction;
 use crate::command::Command;
 use crate::conn::{ConnState, ConnectRequest, Connection};
 use crate::selection::CopyTarget;
 use crate::test_events::{press, text};
+use crate::upgrade::{
+    ABORTED_CLOSE, ABORTED_TAIL, BUSY, CarriedText, NO_DETACH, NO_NEW_WINDOW, OVERLAY_TEXT,
+    OVERLAY_TITLE, Relaunch, ServerSeen, TakeOver, UPGRADE_SILENT, UPGRADING, UPGRADING_WAIT,
+    UpgradePort, UpgradeUi, failed_text,
+};
 
 const P: u32 = PROTO_VERSION;
 /// The older server's pid, as the window pinned it.
@@ -115,23 +118,10 @@ impl ClientApp {
     /// Waits for the keeper's answer or the upgrade's end on its background thread, if one is still to come (at
     /// most ten seconds, no sleep), then takes it up as a frame does.
     fn await_upgrade(&mut self) {
-        let mut ready = crossbeam_channel::Select::new();
-        let waits = match (&self.upgrade.ask, &self.upgrade.run) {
-            (Ask::Asking(rx), _) => {
-                ready.recv(rx);
-                true
-            }
-            (_, Run::Running(rx)) => {
-                ready.recv(rx);
-                true
-            }
-            _ => false,
-        };
-        if waits {
-            ready
-                .ready_timeout(Duration::from_secs(10))
-                .expect("the background thread answers");
-        }
+        assert!(
+            self.upgrade.await_thread(Duration::from_secs(10)),
+            "the background thread answers"
+        );
         self.poll_upgrade();
     }
 
@@ -558,7 +548,7 @@ fn new_window_and_detach_are_off_after_an_abort() {
     app.poll_upgrade();
     assert_eq!(
         app.notice.as_ref().map(|(t, _)| t.as_str()),
-        Some(super::old_window::NO_DETACH)
+        Some(NO_DETACH)
     );
     app.run(Command::MovePaneToWorkspace(
         term(1),
@@ -797,60 +787,7 @@ fn the_clipboard_fd_is_read_and_set_at_start() {
     let out = app.frame(FrameIn::idle());
     assert_eq!(out.platform_output.commands, []);
     // Set by this window now: a later relaunch carries it on while the clipboard still holds it.
-    assert_eq!(app.upgrade.copied.as_deref(), Some("copied"));
-}
-
-#[test]
-fn carried_text_reads_back_and_refuses_what_it_cannot_read() {
-    let one = CarriedText {
-        clipboard: Some("été 日本 ✓\n".into()),
-        primary: None,
-    };
-    assert_eq!(CarriedText::from_bytes(&one.to_bytes()), Some(one));
-    assert_eq!(
-        CarriedText::default().to_bytes(),
-        [1, 0, 0, 0, 0, 0, 0, 0, 0],
-        "pinned: version 1, two empty texts"
-    );
-    assert_eq!(
-        both_bytes(),
-        [1, 1, 0, 0, 0, b'a', 1, 0, 0, 0, b'b'],
-        "pinned: each text's little-endian length, then its bytes"
-    );
-    // A text over the cap is not carried; the other still is.
-    let big = CarriedText {
-        clipboard: Some("x".repeat(CarriedText::MAX_TEXT + 1)),
-        primary: Some("small".into()),
-    };
-    assert_eq!(
-        CarriedText::from_bytes(&big.to_bytes()),
-        Some(CarriedText {
-            clipboard: None,
-            primary: Some("small".into()),
-        })
-    );
-    let at_cap = CarriedText {
-        clipboard: Some("y".repeat(CarriedText::MAX_TEXT)),
-        primary: Some("z".repeat(CarriedText::MAX_TEXT)),
-    };
-    assert_eq!(at_cap.to_bytes().len(), CarriedText::MAX_BYTES);
-    assert_eq!(CarriedText::from_bytes(&at_cap.to_bytes()), Some(at_cap));
-    // Another version, a cut file, a length past the end: nothing.
-    let mut other = both_bytes();
-    other[0] = 2;
-    assert_eq!(CarriedText::from_bytes(&other), None);
-    let cut = both_bytes();
-    assert_eq!(CarriedText::from_bytes(&cut[..cut.len() - 1]), None);
-    assert_eq!(CarriedText::from_bytes(&[]), None);
-    assert_eq!(CarriedText::from_bytes(&[1, 9, 0, 0, 0, b'a']), None);
-}
-
-fn both_bytes() -> Vec<u8> {
-    CarriedText {
-        clipboard: Some("a".into()),
-        primary: Some("b".into()),
-    }
-    .to_bytes()
+    assert_eq!(app.upgrade.copied(), Some("copied"));
 }
 
 #[test]
@@ -1030,18 +967,16 @@ fn a_silent_upgrade_leaves_the_overlay_after_its_bound() {
     let mut app = showing();
     app.deliver(ServerMsg::Upgrading);
     let now = std::time::Instant::now();
-    app.leave_silent_upgrade(
-        now + super::old_window::UPGRADING_WAIT.saturating_sub(Duration::from_millis(1)),
-    );
+    app.leave_silent_upgrade(now + UPGRADING_WAIT.saturating_sub(Duration::from_millis(1)));
     assert!(app.upgrade.holds_input(), "not yet");
-    app.leave_silent_upgrade(now + super::old_window::UPGRADING_WAIT);
+    app.leave_silent_upgrade(now + UPGRADING_WAIT);
     assert!(!app.upgrade.holds_input(), "the overlay went");
     assert_eq!(
         app.notice.as_ref().map(|(t, _)| t.as_str()),
-        Some(super::old_window::UPGRADE_SILENT)
+        Some(UPGRADE_SILENT)
     );
     assert_eq!(
-        super::old_window::UPGRADING_WAIT,
+        UPGRADING_WAIT,
         Duration::from_secs(30),
         "past the server's 10 + 10 + 2 + 1 s"
     );

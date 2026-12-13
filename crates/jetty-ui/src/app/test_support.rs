@@ -611,8 +611,8 @@ impl ClientApp {
             empty: empty_window::EmptyWindow::new(&AttachTo::Default),
             raise: raise::RaiseUi::default(),
             title: crate::window_title::WindowTitle::default(),
-            upgrade: super::upgrade::UpgradeUi::new(None),
-            upgrader: Arc::new(super::upgrade::NoUpgrade),
+            upgrade: crate::upgrade::UpgradeUi::new(None),
+            upgrader: Arc::new(crate::upgrade::NoUpgrade),
             ctx,
         }
     }

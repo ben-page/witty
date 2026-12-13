@@ -52,8 +52,10 @@
 //! window does (`raise`: summons, the raise plan, a reveal waiting for its
 //! token), what Reopen does
 //! (`reopen`), the scrollbar's geometry (`scrollbar`), the Settings dialog's
-//! draft (`settings_dialog`), tab status markers (`status`) and the
-//! move-to-workspace toast (`toast`).
+//! draft (`settings_dialog`), tab status markers (`status`), the
+//! move-to-workspace toast (`toast`), and both window sides of an upgrade,
+//! with the port to the keeper, the starter and the `exec` and the text a
+//! relaunch carries (`upgrade`, ADR-0037).
 //!
 //! Ports and the chrome: the window's way to the settings file
 //! (`settings_port`), the chrome's fonts, style and colours (`chrome`), the
@@ -143,15 +145,15 @@ mod test_events;
 mod test_frame;
 mod toast;
 mod token_wait;
+mod upgrade;
 mod window_life;
 mod window_target;
 mod window_title;
 mod workspaces;
 
 pub use app::{
-    AppError, AppOptions, CarriedText, ClientApp, EditorVars, NoUpgrade, OpenWindow, Relaunch,
-    Screenshot, ServerSeen, TakeOver, UpgradePort, WindowLaunch, WindowTarget, first_launch,
-    native_options,
+    AppError, AppOptions, ClientApp, EditorVars, OpenWindow, Screenshot, WindowLaunch,
+    WindowTarget, first_launch, native_options,
 };
 pub use cell::Cell;
 pub use command::{
@@ -170,6 +172,7 @@ pub use palette::{PaletteEntry, PaletteRow, PaletteSource, PaletteTarget};
 pub use profiles::ProfileSource;
 pub use selection::{SelKind, Selection};
 pub use settings_port::SettingsPort;
+pub use upgrade::{CarriedText, NoUpgrade, Relaunch, ServerSeen, TakeOver, UpgradePort};
 pub use workspaces::WorkspaceSource;
 
 /// The contract suite for the settings port's implementations' tests: the

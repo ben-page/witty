@@ -3,7 +3,7 @@
 //! every close confirms with the list of what ends, and no window opens).
 
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use egui::{Align2, Color32, Id, Order, Sense};
 use jetty_platform::ActivationToken;
@@ -13,127 +13,19 @@ use jetty_protocol::{
 
 use super::super::raise::TokenClaim;
 use super::super::{ClientApp, Confirmed, Dialog};
-use super::{CarriedText, Old, Relaunch};
 use crate::command::Command;
-use crate::token_wait::{Answer, TOKEN_POLL, TOKEN_WAIT, TokenWait, TokenWaiter};
+use crate::token_wait::{Answer, TOKEN_POLL, TokenWaiter};
+use crate::upgrade::{
+    ABORTED_CLOSE, NO_DETACH, NO_NEW_WINDOW, OVERLAY_TEXT, OVERLAY_TITLE, RelaunchTo, Relaunching,
+    UPGRADE_SILENT, UPGRADING_WAIT, carried, close_list,
+};
 
-/// The text the overlay shows over an older server's window while the upgrade runs.
-pub(super) const OVERLAY_TITLE: &str = "Upgrading Jetty…";
-/// The overlay's second line.
-pub(super) const OVERLAY_TEXT: &str =
-    "This window reopens as the new version. Its terminals keep running.";
-/// Said when New Window (or a window the server opens) is asked for after an aborted upgrade.
-pub(in crate::app) const NO_NEW_WINDOW: &str =
-    "New windows are off: this window's terminals could not move to the new version.";
-/// What an aborted upgrade's warning adds to the server's text.
-pub(super) const ABORTED_TAIL: &str =
-    "Closing this window ends its terminals, and New Window is off.";
-/// The first line of every close's question after an aborted upgrade.
-pub(super) const ABORTED_CLOSE: &str =
-    "This window's terminals could not move to the new version, so closing ends them.";
-
-/// What a relaunch needs once its token has come: where to go.
-#[derive(Debug)]
-struct RelaunchTo {
-    exe: PathBuf,
-    args: Vec<String>,
-}
-
-/// The relaunch waiting for its activation token: one item at most.
-#[derive(Default)]
-struct RelaunchWait(Option<TokenWait<RelaunchTo>>);
-
-impl TokenWaiter for RelaunchWait {
-    type Out = (RelaunchTo, Option<ActivationToken>);
-
-    fn poll(&mut self, answer: Answer, now: Instant) -> Option<Self::Out> {
-        if !self.0.as_ref()?.due(&answer, now) {
-            return None;
-        }
-        Some(self.0.take()?.go(answer))
-    }
-
-    fn token_request(&mut self, now: Instant) -> bool {
-        self.0.as_mut().is_some_and(|w| w.ask(now))
-    }
-}
-
-/// How long a window stays under the overlay with no word from its server: past the older server's own bounds
-/// from its `Upgrading` to its `Relaunch` (the state part's two waits of 10 s, the windows' relaunch flush of 2 s and
-/// the `Released` send's 1 s), with room to spare. When it passes, the window leaves the overlay and serves on.
-pub(in crate::app) const UPGRADING_WAIT: Duration = Duration::from_secs(30);
-/// How long a relaunch waits for the clipboard's text, read back to tell whether this window still owns it (as
-/// long as a launch waits for its activation token).
-pub(in crate::app) const CLIPBOARD_READ_WAIT: Duration = TOKEN_WAIT;
-/// Said when the window leaves the overlay because the bound passed.
-pub(super) const UPGRADE_SILENT: &str =
-    "The upgrade did not finish in time. This window serves on with the build it runs on.";
-/// Said when a message that would leave this window's terminals unseen is held back after an aborted upgrade.
-pub(super) const NO_DETACH: &str = "Moving terminals out of this window is off: they could not move to the new \
-     version.";
-
-/// The clipboard's text, read back for a relaunch.
-#[derive(Debug, PartialEq, Eq)]
-enum ClipboardRead {
-    /// Asked for at this moment; no answer yet.
-    Asked(Instant),
-    /// The clipboard holds this text.
-    Read(String),
-    /// No answer in time (an empty clipboard, a hidden window, another owner that would not say).
-    Unread,
-}
-
-/// A relaunch on its way: its token wait, where it goes once the token came, and the clipboard's answer.
-pub(super) struct Relaunching {
-    wait: RelaunchWait,
-    /// Where it goes, with its token, once the token came (or its wait passed).
-    ready: Option<(RelaunchTo, Option<ActivationToken>)>,
-    clipboard: ClipboardRead,
-}
-
-impl Relaunching {
-    /// Takes the clipboard's text from this frame's `events` (a paste the window asked for), or gives up on it
-    /// once [`CLIPBOARD_READ_WAIT`] has passed at `now`.
-    fn read_clipboard(&mut self, events: &[egui::Event], now: Instant) {
-        let ClipboardRead::Asked(at) = self.clipboard else {
-            return;
-        };
-        let pasted = events.iter().rev().find_map(|e| match e {
-            egui::Event::Paste(text) => Some(text.clone()),
-            _ => None,
-        });
-        self.clipboard = match pasted {
-            Some(text) => ClipboardRead::Read(text),
-            None if now.saturating_duration_since(at) >= CLIPBOARD_READ_WAIT => {
-                ClipboardRead::Unread
-            }
-            None => return,
-        };
-    }
-
-    /// The relaunch, once both its token and the clipboard have answered (or their waits passed).
-    fn go(&mut self) -> Option<(RelaunchTo, Option<ActivationToken>, Option<String>)> {
-        if matches!(self.clipboard, ClipboardRead::Asked(_)) {
-            return None;
-        }
-        let (to, token) = self.ready.take()?;
-        let read = match std::mem::replace(&mut self.clipboard, ClipboardRead::Unread) {
-            ClipboardRead::Read(text) => Some(text),
-            ClipboardRead::Asked(_) | ClipboardRead::Unread => None,
-        };
-        Some((to, token, read))
-    }
-}
-
-/// What a relaunch carries: the clipboard text this window set, only while the clipboard still holds it (`read`,
-/// as egui hands a paste over: line ends made `\n`). The primary selection is never carried: egui cannot read it
-/// back, so this window cannot tell whether it still owns it.
-fn carried(copied: Option<&str>, read: Option<&str>) -> CarriedText {
-    let owns = |text: &str| read == Some(text.replace("\r\n", "\n").as_str());
-    CarriedText {
-        clipboard: copied.filter(|t| owns(t)).map(str::to_owned),
-        primary: None,
-    }
+/// The text of the last paste in `events` (the clipboard's answer to a relaunch's read).
+fn last_paste(events: &[egui::Event]) -> Option<String> {
+    events.iter().rev().find_map(|e| match e {
+        egui::Event::Paste(text) => Some(text.clone()),
+        _ => None,
+    })
 }
 
 impl ClientApp {
@@ -144,7 +36,7 @@ impl ClientApp {
     pub(in crate::app) fn upgrading(&mut self) {
         tracing::info!("the server is upgrading: this window waits to be relaunched");
         // First, so nothing the steps below would send goes out.
-        self.upgrade.set_old(Old::Upgrading(Instant::now()));
+        self.upgrade.upgrading(Instant::now());
         self.drop_dialog_on_reconnect();
         self.consent_queue.clear();
         self.reset_windows();
@@ -156,7 +48,7 @@ impl ClientApp {
     /// or that has waited [`UPGRADING_WAIT`] leaves it; the link's banner shows again, and for
     /// [`crate::AWAIT_SERVER`] a reconnect starts no server. Asks for a frame when the bound is due.
     pub(in crate::app) fn leave_silent_upgrade(&mut self, now: Instant) {
-        let Old::Upgrading(since) = self.upgrade.old else {
+        let Some(since) = self.upgrade.upgrading_since() else {
             return;
         };
         let ended = !matches!(self.link, super::super::Link::Live(_));
@@ -171,7 +63,7 @@ impl ClientApp {
             ?waited,
             "the upgrade went silent; leaving the overlay"
         );
-        self.upgrade.set_old(Old::Serving);
+        self.upgrade.serve();
         self.upgrade.hold_server_start(now);
         if !ended {
             self.show_notice(UPGRADE_SILENT);
@@ -188,26 +80,22 @@ impl ClientApp {
     ) {
         tracing::info!(exe = exe.as_str(), "relaunching as the new build");
         self.reset_windows();
-        let to = RelaunchTo {
-            exe: PathBuf::from(exe.as_str()),
-            args: args
-                .into_vec()
+        let to = RelaunchTo::new(
+            PathBuf::from(exe.as_str()),
+            args.into_vec()
                 .into_iter()
                 .map(WireText::into_string)
                 .collect(),
-        };
-        let clipboard = if self.upgrade.copied.is_some() {
+        );
+        let clipboard_asked = if self.upgrade.copied().is_some() {
             self.ctx
                 .send_viewport_cmd(egui::ViewportCommand::RequestPaste);
-            ClipboardRead::Asked(Instant::now())
+            Some(Instant::now())
         } else {
-            ClipboardRead::Unread
+            None
         };
-        self.upgrade.set_old(Old::Relaunching(Relaunching {
-            wait: RelaunchWait(Some(TokenWait::new(to))),
-            ready: None,
-            clipboard,
-        }));
+        self.upgrade
+            .relaunching(Relaunching::new(to, clipboard_asked));
         self.ctx.request_repaint();
     }
 
@@ -215,7 +103,7 @@ impl ClientApp {
     /// rate and pane sizes held under the overlay go out in the next frame.
     pub(in crate::app) fn upgrade_aborted(&mut self, text: String) {
         tracing::warn!(%text, "the upgrade aborted");
-        self.upgrade.set_old(Old::Aborted(text));
+        self.upgrade.abort(text);
         self.ctx.request_repaint();
     }
 
@@ -226,25 +114,26 @@ impl ClientApp {
             return false;
         };
         let now = Instant::now();
-        let events = self.ctx.input(|i| i.events.clone());
-        r.read_clipboard(&events, now);
-        if r.ready.is_none() {
-            r.ready = if self.raise.can_activate() {
+        let pasted = self.ctx.input(|i| last_paste(&i.events));
+        r.read_clipboard(pasted, now);
+        if r.needs_token() {
+            let ready = if self.raise.can_activate() {
                 self.raise
-                    .token_step(TokenClaim::Launch, &mut r.wait, frame, now)
+                    .token_step(TokenClaim::Launch, r.wait(), frame, now)
             } else {
                 let answer = Answer::from_text(frame.take_activation_token().as_deref());
-                let out = r.wait.poll(answer, now);
-                if r.wait.token_request(now) {
+                let out = r.wait().poll(answer, now);
+                if r.wait().token_request(now) {
                     frame.request_activation_token();
                 }
                 out
             };
+            r.token_came(ready);
         }
         if let Some((to, token, read)) = r.go() {
             self.relaunch(to, token, read.as_deref());
         } else {
-            self.upgrade.set_old(Old::Relaunching(r));
+            self.upgrade.relaunching(r);
             self.ctx.request_repaint_after(TOKEN_POLL);
         }
         true
@@ -257,16 +146,9 @@ impl ClientApp {
         let Some(mut r) = self.upgrade.take_relaunch() else {
             panic!("no relaunch waits");
         };
-        let events = self.ctx.input(|i| i.events.clone());
-        r.read_clipboard(&events, Instant::now());
-        let Some(wait) = r.wait.0.take() else {
-            panic!("the relaunch went already");
-        };
-        let (to, _) = wait.go(Answer::NotYet);
-        let read = match r.clipboard {
-            ClipboardRead::Read(text) => Some(text),
-            ClipboardRead::Asked(_) | ClipboardRead::Unread => None,
-        };
+        let pasted = self.ctx.input(|i| last_paste(&i.events));
+        r.read_clipboard(pasted, Instant::now());
+        let (to, read) = r.take_now();
         self.relaunch(to, token, read.as_deref());
     }
 
@@ -274,15 +156,10 @@ impl ClientApp {
     /// still holds it; when that fails, says why where the banner shows a failed connect (the old server is gone;
     /// the terminals are the new server's), and for [`crate::AWAIT_SERVER`] a reconnect starts no server.
     fn relaunch(&mut self, to: RelaunchTo, token: Option<ActivationToken>, read: Option<&str>) {
-        let relaunch = Relaunch {
-            exe: to.exe,
-            args: to.args,
-            activation_token: token,
-            carried: carried(self.upgrade.copied.as_deref(), read),
-        };
+        let relaunch = to.relaunch(token, carried(self.upgrade.copied(), read));
         let e = self.upgrader.relaunch(relaunch);
         tracing::warn!(error = %e, "could not relaunch as the new build");
-        self.upgrade.set_old(Old::Serving);
+        self.upgrade.serve();
         self.upgrade.hold_server_start(Instant::now());
         self.link_failed(format!(
             "Could not reopen this window as the new version: {e}. Its terminals run on in the new \
@@ -419,19 +296,4 @@ impl ClientApp {
             Color32::from_gray(220),
         );
     }
-}
-
-/// A close's question after an aborted upgrade, listing the tabs (`titles`) that end.
-fn close_list(titles: &[String]) -> String {
-    let mut q = format!("{ABORTED_CLOSE} This ends:\n");
-    for title in titles {
-        q.push_str("  ");
-        q.push_str(if title.is_empty() {
-            "(untitled)"
-        } else {
-            title
-        });
-        q.push('\n');
-    }
-    q
 }

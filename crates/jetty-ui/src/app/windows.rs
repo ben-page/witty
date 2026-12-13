@@ -214,7 +214,7 @@ impl ClientApp {
             // After an aborted upgrade no window opens: its terminals would stay with the old build unseen.
             if self.upgrade.aborted() {
                 tracing::debug!(shows = ?target, "no new window after an aborted upgrade");
-                self.show_notice(super::upgrade::NO_NEW_WINDOW);
+                self.show_notice(crate::upgrade::NO_NEW_WINDOW);
                 return;
             }
             self.windows.queue(target);

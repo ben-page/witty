@@ -68,8 +68,9 @@
 //! cursor and hint), `links` (the link under the pointer: its requests,
 //! underline and hand pointer), `link_pill` (the pill under an armed link),
 //! `link_worker` (the thread that checks a link's file, asks the desktop and
-//! opens links and the user guides), `upgrade` (Upgrade… and the older
-//! server's offer, the overlay, the relaunch and the warnings, ADR-0037),
+//! opens links and the user guides), `upgrade` (the glue of an upgrade's
+//! two window sides: Upgrade… and the older server's offer, the overlay, the
+//! relaunch and the warnings, ADR-0037),
 //! and in tests only `test_support` (a
 //! `ClientApp` without a window, over an in-memory connection),
 //! `session_tests` (the connection's production path), `pointer_tests`,
@@ -200,7 +201,6 @@ pub use options::{
 };
 use render_changes::RenderChanges;
 use screenshot::ShotState;
-pub use upgrade::{CarriedText, NoUpgrade, Relaunch, ServerSeen, TakeOver, UpgradePort};
 
 /// How long a notice stays up.
 const NOTICE_TIME: Duration = Duration::from_secs(6);
@@ -370,9 +370,9 @@ pub struct ClientApp {
     /// Raising this window and others, and reporting its focus.
     raise: raise::RaiseUi,
     /// Both sides of an upgrade, and the text this window carries across a relaunch.
-    upgrade: upgrade::UpgradeUi,
+    upgrade: crate::upgrade::UpgradeUi,
     /// The keeper, the starter and the `exec` ([`AppOptions::upgrade`]).
-    upgrader: Arc<dyn UpgradePort>,
+    upgrader: Arc<dyn crate::upgrade::UpgradePort>,
 }
 
 impl ClientApp {

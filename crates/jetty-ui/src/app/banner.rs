@@ -7,10 +7,10 @@
 
 use egui::{Align, Color32, Frame, Layout, Margin, RichText, Stroke, Ui};
 
-use super::upgrade::UpgradeBanner;
 use super::{ClientApp, Confirmed, Dialog, Link};
 use crate::banner::{BannerAction, LinkStatus, banner};
 use crate::conn::Connection;
+use crate::upgrade::UpgradeBanner;
 
 /// The window's link as the banner sees it.
 pub(super) fn link_status(link: &Link) -> LinkStatus<'_> {

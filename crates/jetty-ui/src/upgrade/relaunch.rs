@@ -1,0 +1,162 @@
+//! A relaunch on its way ([`Relaunching`]): where the window goes, its wait for an activation token (as a launch
+//! waits), the clipboard's text read back to tell whether this window still owns what it set, and what it carries
+//! ([`carried`]).
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use jetty_platform::ActivationToken;
+
+use super::port::{CarriedText, Relaunch};
+use crate::token_wait::{Answer, TOKEN_WAIT, TokenWait, TokenWaiter};
+
+/// How long a relaunch waits for the clipboard's text, read back to tell whether this window still owns it (as
+/// long as a launch waits for its activation token).
+pub(crate) const CLIPBOARD_READ_WAIT: Duration = TOKEN_WAIT;
+
+/// What a relaunch needs once its token has come: where to go.
+#[derive(Debug)]
+pub(crate) struct RelaunchTo {
+    exe: PathBuf,
+    args: Vec<String>,
+}
+
+impl RelaunchTo {
+    /// The newer client `exe`, run with `args`.
+    pub(crate) fn new(exe: PathBuf, args: Vec<String>) -> Self {
+        Self { exe, args }
+    }
+
+    /// The relaunch to here, with `activation_token` and `carried`.
+    pub(crate) fn relaunch(
+        self,
+        activation_token: Option<ActivationToken>,
+        carried: CarriedText,
+    ) -> Relaunch {
+        Relaunch {
+            exe: self.exe,
+            args: self.args,
+            activation_token,
+            carried,
+        }
+    }
+}
+
+/// The relaunch waiting for its activation token: one item at most.
+#[derive(Default)]
+pub(crate) struct RelaunchWait(Option<TokenWait<RelaunchTo>>);
+
+impl TokenWaiter for RelaunchWait {
+    type Out = (RelaunchTo, Option<ActivationToken>);
+
+    fn poll(&mut self, answer: Answer, now: Instant) -> Option<Self::Out> {
+        if !self.0.as_ref()?.due(&answer, now) {
+            return None;
+        }
+        Some(self.0.take()?.go(answer))
+    }
+
+    fn token_request(&mut self, now: Instant) -> bool {
+        self.0.as_mut().is_some_and(|w| w.ask(now))
+    }
+}
+
+/// The clipboard's text, read back for a relaunch.
+#[derive(Debug, PartialEq, Eq)]
+enum ClipboardRead {
+    /// Asked for at this moment; no answer yet.
+    Asked(Instant),
+    /// The clipboard holds this text.
+    Read(String),
+    /// No answer in time (an empty clipboard, a hidden window, another owner that would not say).
+    Unread,
+}
+
+/// A relaunch on its way: its token wait, where it goes once the token came, and the clipboard's answer.
+pub(crate) struct Relaunching {
+    wait: RelaunchWait,
+    /// Where it goes, with its token, once the token came (or its wait passed).
+    ready: Option<(RelaunchTo, Option<ActivationToken>)>,
+    clipboard: ClipboardRead,
+}
+
+impl Relaunching {
+    /// A relaunch to `to`, waiting for its token, and for the clipboard's text when it was asked for at
+    /// `clipboard_asked`.
+    pub(crate) fn new(to: RelaunchTo, clipboard_asked: Option<Instant>) -> Self {
+        Self {
+            wait: RelaunchWait(Some(TokenWait::new(to))),
+            ready: None,
+            clipboard: clipboard_asked.map_or(ClipboardRead::Unread, ClipboardRead::Asked),
+        }
+    }
+
+    /// Takes the clipboard's text from this frame's paste (`pasted`, the one the window asked for), or gives up on
+    /// it once [`CLIPBOARD_READ_WAIT`] has passed at `now`.
+    pub(crate) fn read_clipboard(&mut self, pasted: Option<String>, now: Instant) {
+        let ClipboardRead::Asked(at) = self.clipboard else {
+            return;
+        };
+        self.clipboard = match pasted {
+            Some(text) => ClipboardRead::Read(text),
+            None if now.saturating_duration_since(at) >= CLIPBOARD_READ_WAIT => {
+                ClipboardRead::Unread
+            }
+            None => return,
+        };
+    }
+
+    /// Whether the token has not come yet (nor its wait passed).
+    pub(crate) fn needs_token(&self) -> bool {
+        self.ready.is_none()
+    }
+
+    /// The token wait, for the window's token step.
+    pub(crate) fn wait(&mut self) -> &mut RelaunchWait {
+        &mut self.wait
+    }
+
+    /// The token step's answer: where to go and with which token, once it came.
+    pub(crate) fn token_came(&mut self, ready: Option<(RelaunchTo, Option<ActivationToken>)>) {
+        self.ready = ready;
+    }
+
+    /// The relaunch, once both its token and the clipboard have answered (or their waits passed).
+    pub(crate) fn go(&mut self) -> Option<(RelaunchTo, Option<ActivationToken>, Option<String>)> {
+        if matches!(self.clipboard, ClipboardRead::Asked(_)) {
+            return None;
+        }
+        let (to, token) = self.ready.take()?;
+        let read = match std::mem::replace(&mut self.clipboard, ClipboardRead::Unread) {
+            ClipboardRead::Read(text) => Some(text),
+            ClipboardRead::Asked(_) | ClipboardRead::Unread => None,
+        };
+        Some((to, token, read))
+    }
+
+    /// Where it goes and whatever the clipboard said by now, without waiting for the token (a test's stand-in for
+    /// the window's waits).
+    #[cfg(test)]
+    pub(crate) fn take_now(&mut self) -> (RelaunchTo, Option<String>) {
+        let Some(wait) = self.wait.0.take() else {
+            panic!("the relaunch went already");
+        };
+        let (to, _) = wait.go(Answer::NotYet);
+        let read = match std::mem::replace(&mut self.clipboard, ClipboardRead::Unread) {
+            ClipboardRead::Read(text) => Some(text),
+            ClipboardRead::Asked(_) | ClipboardRead::Unread => None,
+        };
+        (to, read)
+    }
+}
+
+/// What a relaunch carries: the clipboard text this window set, only while the clipboard still holds it (`read`,
+/// as egui hands a paste over: line ends made `\n`). The primary selection is never carried: egui cannot read it
+/// back, so this window cannot tell whether it still owns it.
+pub(crate) fn carried(copied: Option<&str>, read: Option<&str>) -> CarriedText {
+    let owns = |text: &str| read == Some(text.replace("\r\n", "\n").as_str());
+    CarriedText {
+        clipboard: copied.filter(|t| owns(t)).map(str::to_owned),
+        primary: None,
+    }
+}

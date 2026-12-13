@@ -13,12 +13,12 @@ use jetty_preview::FileReader;
 use jetty_protocol::{AttachTo, CapError, ClientEnv, LaunchSpec, OverviewRequest};
 
 use super::bindings::ProfileState;
-use super::upgrade::{CarriedText, UpgradePort};
 use crate::conn::Connect;
 use crate::device_loss::WindowFailure;
 use crate::gpu::GpuPower;
 use crate::palette::PaletteSource;
 use crate::settings_port::SettingsPort;
+use crate::upgrade::{CarriedText, UpgradePort};
 use crate::window_target::WindowTarget;
 
 /// Opens a window as a new client process.
@@ -132,7 +132,7 @@ pub struct AppOptions {
     /// The power preference this window's adapter was requested with (the one given to
     /// [`native_options`]), logged with the adapter it got.
     pub gpu_power: GpuPower,
-    /// The keeper, the starter and the `exec`, for upgrades (ADR-0037); [`NoUpgrade`](super::NoUpgrade) where
+    /// The keeper, the starter and the `exec`, for upgrades (ADR-0037); [`NoUpgrade`](crate::NoUpgrade) where
     /// there are none.
     pub upgrade: Arc<dyn UpgradePort>,
     /// This window replaced an older build's in an upgrade (`--relaunched`): its first connect waits for the new

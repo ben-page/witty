@@ -23,7 +23,7 @@ use crate::settings_state::SettingsState;
 use super::{
     AppError, AppOptions, ClientApp, GridFit, ProfileState, ScratchUi, ShotState, dialog_slot,
     empty_window, galley_cache, help, link, link_worker, load_bindings, raise,
-    render_changes::RenderChanges, upgrade, windows, workspaces,
+    render_changes::RenderChanges, windows, workspaces,
 };
 
 impl ClientApp {
@@ -210,7 +210,7 @@ impl ClientApp {
             empty,
             raise: raise::RaiseUi::default(),
             title: crate::window_title::WindowTitle::default(),
-            upgrade: upgrade::UpgradeUi::new(opts.handed),
+            upgrade: crate::upgrade::UpgradeUi::new(opts.handed),
             upgrader: opts.upgrade,
             ctx,
         };
