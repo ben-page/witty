@@ -31,6 +31,7 @@ mod service;
 mod services_check;
 mod settings_notice;
 mod shown;
+mod update_bench;
 
 pub use conn::{ReadEnd, connect_tray};
 pub use dbus::SniTray;
@@ -43,6 +44,10 @@ pub use service::{Ended, Inputs, TrayService};
 pub use services_check::{ServiceCheck, check_services};
 pub use settings_notice::SettingsError;
 pub use shown::{FileShown, MaybeRecording, ProcessKey, RecordingNotifier, ShownRecord};
+
+// A hook for the bench; not part of the API.
+#[doc(hidden)]
+pub use update_bench::UpdateBench;
 
 /// Everything that can go wrong in the helper.
 #[derive(Debug, thiserror::Error)]

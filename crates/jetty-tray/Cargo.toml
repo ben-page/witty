@@ -19,6 +19,11 @@ tracing.workspace = true
 # The fake bus for the adapter tests.
 jetty-dbus = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
+criterion.workspace = true
+
+[[bench]]
+name = "update"
+harness = false
 
 [lints]
 workspace = true

@@ -112,7 +112,7 @@ impl TrayIcon for SniTray {
 
 /// The item's model for `m`, with `icons` (RGBA) as its pixmaps: while `m.count` is above 0 each has the count's
 /// badge, drawn at the icon's own side, composited over it; then all are converted to the item's pixel format.
-fn item_model(m: TrayModel, icons: &[(u32, Vec<u8>)]) -> jetty_dbus::TrayModel {
+pub(crate) fn item_model(m: TrayModel, icons: &[(u32, Vec<u8>)]) -> jetty_dbus::TrayModel {
     jetty_dbus::TrayModel {
         tooltip: m.tooltip,
         attention: m.attention,

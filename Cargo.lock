@@ -1965,6 +1965,7 @@ dependencies = [
 name = "jetty-tray"
 version = "0.1.0"
 dependencies = [
+ "criterion",
  "crossbeam-channel",
  "jetty-config",
  "jetty-dbus",
