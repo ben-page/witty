@@ -145,7 +145,7 @@ fn check_workspace(case: &Case) {
     };
     assert_eq!(v.name.as_str(), case.name_seen());
     assert_eq!(v.repo.as_deref(), case.path_seen());
-    // The agent's title names the tab, cut to a display name (R6).
+    // The agent's title names the tab, cut to a display name.
     assert_eq!(v.tabs[0].title.as_str(), "日".repeat(MAX_TITLE));
     let term = v.terminals.iter().find(|x| x.id == t.into()).expect("view");
     let agent = term.agent.as_ref().expect("agent");
