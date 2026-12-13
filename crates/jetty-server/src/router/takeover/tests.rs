@@ -140,3 +140,141 @@ fn a_rerun_is_not_typed_while_a_handoff_runs() {
     let typed = String::from_utf8(shell.take_written()).expect("UTF-8");
     assert_eq!(typed.matches(LAST).count(), 1, "{typed:?}");
 }
+
+/// `d` as the milliseconds `RouterHarness::at` takes.
+fn ms(d: Duration) -> u64 {
+    u64::try_from(d.as_millis()).expect("an interval in range")
+}
+
+/// The bound restarts once the state part is sent: the new server has `takeover_wait` from then to say `Ready`, even
+/// past the first stage's bound; when it passes, the upgrade aborts, the channel is shut down and every window told.
+#[test]
+fn the_bound_restarts_when_the_state_part_is_sent_and_passing_it_aborts() {
+    use jetty_protocol::{AttachTo, ServerMsg};
+
+    use crate::router::test_support::{RouterHarness, config};
+
+    let mut h = RouterHarness::new(config());
+    h.next_poll = RouterHarness::at(3_600_000).at;
+    h.attach(1, AttachTo::Default);
+    let _ = h.sent(1);
+    let wait = ms(h.r.intervals.takeover_wait);
+    // A handoff begun at 0 whose thread waits on the channel: what `begin_takeover` leaves.
+    let (ours, theirs) = jetty_platform::seq_pair().expect("a channel");
+    let (release, _release_rx) = crossbeam_channel::bounded(1);
+    let (_released_tx, released) = crossbeam_channel::bounded(1);
+    h.r.takeover.last_id = 1;
+    h.r.takeover.current = Some(Handoff {
+        id: 1,
+        exe: WirePath::new("/opt/jetty/jetty".to_owned()).expect("within the cap"),
+        channel: Arc::new(ours),
+        deadline: RouterHarness::at(wait).at,
+        paused: Vec::new(),
+        thread: peer::Thread { release, released },
+    });
+    h.r.takeover.state = TakeoverState::Paused;
+
+    let sent = wait - 1;
+    h.msg(
+        RouterMsg::Takeover(TakeoverMsg::Peer {
+            id: 1,
+            event: PeerEvent::StateSent,
+        }),
+        RouterHarness::at(sent),
+    );
+    h.tick(RouterHarness::at(sent + wait - 1));
+    assert_eq!(
+        h.r.takeover.state,
+        TakeoverState::AwaitingReady,
+        "aborted early"
+    );
+    assert!(
+        !h.sent(1)
+            .iter()
+            .any(|m| matches!(m, ServerMsg::UpgradeAborted { .. })),
+        "the window was told before the bound passed"
+    );
+
+    h.tick(RouterHarness::at(sent + wait));
+    assert_eq!(h.r.takeover.state, TakeoverState::Idle, "not aborted");
+    let told = h.sent(1);
+    assert!(
+        told.iter().any(|m| matches!(
+            m,
+            ServerMsg::UpgradeAborted { text } if text.as_str().contains("did not answer")
+        )),
+        "{told:?}"
+    );
+    let mut byte = [0u8; 1];
+    assert_eq!(
+        jetty_platform::recv_with_fds(&theirs, &mut byte, 0)
+            .map(|(n, _)| n)
+            .ok(),
+        Some(0),
+        "the channel was not shut down"
+    );
+}
+
+/// A tab whose placement falls due while a handoff runs waits for its end: placed then, the new server would not
+/// take its terminal over. Once the handoff is over, it is placed in the next turn.
+#[test]
+fn a_placement_due_while_a_handoff_runs_waits_for_its_end() {
+    use jetty_core::{ContextService, ContextSink, ContextSpawner, WindowId};
+    use jetty_protocol::{AttachTo, ClientPrefs, LaunchCwd, LaunchPlace, LaunchSpec};
+
+    use crate::router::test_support::{RouterHarness, config};
+
+    /// A context service that answers no lookup.
+    struct Unanswered;
+    impl ContextSpawner for Unanswered {
+        fn start(self: Box<Self>, _sink: Arc<dyn ContextSink>) -> Box<dyn ContextService> {
+            self
+        }
+    }
+    impl ContextService for Unanswered {
+        fn locate(&self, _key: jetty_core::ContextKey, _cwd: String) {}
+        fn refresh(&self, _terminal: jetty_core::TerminalId) {}
+        fn forget(&self, _terminal: jetty_core::TerminalId) {}
+    }
+
+    let mut cfg = config();
+    cfg.context = Box::new(Unanswered);
+    let mut h = RouterHarness::new(cfg);
+    h.next_poll = RouterHarness::at(3_600_000).at;
+    h.attach(1, AttachTo::Default);
+    let ws =
+        h.r.connections
+            .workspace_of(WindowId::from(1))
+            .expect("a workspace");
+    let tabs = |h: &RouterHarness| h.r.model.workspace(ws).map_or(0, |wk| wk.tabs.len());
+    let mut prefs = ClientPrefs::default();
+    prefs.auto_workspace_per_repo = true;
+    h.from(1, ClientMsg::SetPrefs(prefs), RouterHarness::at(0));
+    let mut spec = LaunchSpec::default();
+    spec.cwd = LaunchCwd::Path(WirePath::new("/repo/b".to_owned()).expect("within the cap"));
+    h.from(
+        1,
+        ClientMsg::Launch {
+            spec,
+            place: LaunchPlace::NewTab,
+        },
+        RouterHarness::at(0),
+    );
+    assert_eq!(tabs(&h), 1, "placed before its lookup or its wait ended");
+    let specs = h.specs().len();
+
+    h.r.takeover.state = TakeoverState::Paused;
+    let wait = ms(h.r.intervals.placement_wait);
+    h.tick(RouterHarness::at(wait));
+    h.tick(RouterHarness::at(2 * wait));
+    assert_eq!(tabs(&h), 1, "placed while the handoff ran");
+    assert_eq!(
+        h.specs().len(),
+        specs,
+        "a terminal started while the handoff ran"
+    );
+
+    h.r.takeover.state = TakeoverState::Idle;
+    h.tick(RouterHarness::at(2 * wait + 1));
+    assert_eq!(tabs(&h), 2, "not placed once the handoff ended");
+}

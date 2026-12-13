@@ -541,12 +541,13 @@ fn abort_resumes_terminals_and_tells_windows() {
     assert_eq!(term.take_written(), b"typed-after");
 }
 
-/// Every stage before `Ready` is bounded: a new server that never says `Hello`, or goes silent after the state
-/// part, is an abort once the bound passes; the channel is closed and the readers resume.
+/// Every stage before `Ready` is bounded: a new server that never says `Hello` is an abort once the bound passes; the
+/// channel is closed and the readers resume. (The bound restarting at the state part is the router's, at a fake
+/// clock: `router::takeover::tests`.)
 #[test]
-fn a_peer_that_goes_silent_is_an_abort_after_the_bound() {
-    // Long enough for a loaded machine to send the state part in, which the second peer reads.
-    let older = Older::start(Duration::from_secs(1));
+fn a_peer_that_never_says_hello_is_an_abort_after_the_bound() {
+    // Any bound: the abort comes once it passed, however loaded the machine.
+    let older = Older::start(Duration::from_millis(300));
     let mut c = older.server.connect();
     let (t, _) = first_terminal(&mut c);
     let term = script(&older.spawner, t);
@@ -556,13 +557,6 @@ fn a_peer_that_goes_silent_is_an_abort_after_the_bound() {
     let text = aborted(&mut c);
     assert!(text.contains("did not answer"), "{text}");
     assert!(silent.closed(), "the channel stays open");
-    assert!(!term.is_paused(), "the reader was not resumed");
-
-    let mut stalled = older.request();
-    let _state = stalled.take_state();
-    let text = aborted(&mut c);
-    assert!(text.contains("did not answer"), "{text}");
-    assert!(stalled.closed(), "the channel stays open");
     assert!(!term.is_paused(), "the reader was not resumed");
     c.type_str(t, "typed-after");
     c.sync();
@@ -713,16 +707,21 @@ fn a_window_that_attaches_during_an_upgrade_waits_for_its_end() {
     let mut peer = older.request();
     upgrading(&mut c);
     let mut late = new_workspace(&older.server);
-    assert!(
-        late.next(Duration::from_millis(200)).is_none(),
-        "a window was served during the upgrade"
-    );
     let _state = peer.take_state();
     peer.send(&Takeover::Abort {
         reason: WireText::cut("no"),
     });
     let _ = aborted(&mut c);
     let (t, _) = first_terminal(&mut late);
+    // Every window served is told of the abort before the ones that waited attach: one served during the upgrade
+    // had `UpgradeAborted` queued before this `Sync`'s answer.
+    let mut told = false;
+    late.send(&ClientMsg::Sync { id: u64::MAX });
+    late.wait_for("Synced", |_, m| {
+        told |= matches!(m, ServerMsg::UpgradeAborted { .. });
+        matches!(m, ServerMsg::Synced { id: u64::MAX })
+    });
+    assert!(!told, "a window was served during the upgrade");
     assert_eq!(older.spawner.specs().len(), 2, "the late window's terminal");
     assert!(!script(&older.spawner, t).is_paused());
 }
@@ -747,9 +746,9 @@ fn a_window_relaunched_at_once_waits_for_the_new_server() {
         older.server.wait_result().expect("served"),
         Served::HandedOver
     );
-    relaunched
-        .set_read_timeout(Some(Duration::from_millis(200)))
-        .expect("timeout");
+    // The old server has ended: anything it answered is here now. (One that answered would have taken the
+    // connection, which the queue below would then lack.)
+    relaunched.set_nonblocking(true).expect("nonblocking");
     let mut byte = [0u8; 1];
     let read = (&relaunched).read(&mut byte);
     assert!(
@@ -825,39 +824,6 @@ fn a_launch_pending_when_an_upgrade_begins_starts_no_terminal_until_it_ends() {
     upgrading(&mut c);
     // The lookup's answer reaches the router before this window's next message.
     gate.release();
-    c.sync();
-    c.sync();
-    assert_eq!(
-        older.spawner.specs().len(),
-        1,
-        "a terminal started during the upgrade"
-    );
-    drop(peer);
-    let _ = aborted(&mut c);
-    c.wait_workspace(|w| w.tabs.len() == 2);
-    assert_eq!(older.spawner.specs().len(), 2);
-}
-
-/// Nothing starts a terminal during an upgrade: a tab whose placement falls due during it waits for its end, and is
-/// placed once it aborted.
-#[test]
-fn a_placement_due_during_an_upgrade_waits_for_its_end() {
-    let dir = tempfile::tempdir().expect("dir");
-    let (mut fake, log) = FakeContext::new(HashMap::new());
-    fake.answer_probes = false;
-    let wait = Duration::from_millis(300);
-    let older = Older::start_with(LIVENESS, |cfg| {
-        cfg.context = Box::new(fake);
-        cfg.intervals.placement_wait = wait;
-    });
-    let mut c = older.server.connect();
-    let _ = first_terminal(&mut c);
-    launch_in(&c, dir.path());
-    assert!(probed(&log), "the launch never waited for its lookup");
-    let peer = older.request();
-    upgrading(&mut c);
-    // Past the placement's deadline: a timer, so time must pass.
-    std::thread::sleep(wait * 2);
     c.sync();
     c.sync();
     assert_eq!(
