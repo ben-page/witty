@@ -321,7 +321,8 @@ impl ClientApp {
         if let Some(t) = self.ime.boundary(target, allowed) {
             self.ime_remove(t);
         }
-        // Taken every frame, so an interrupt asked for while IME was off is not sent later.
+        // Taken every frame, so an interrupt asked for while IME was off is not sent later. Every
+        // frame that can ask for one reaches this call, so it goes out once, in the frame that asked.
         let interrupt = self.ime.take_interrupt();
         self.ime.output_for = None;
         let Some(target) = target.filter(|_| allowed) else {
