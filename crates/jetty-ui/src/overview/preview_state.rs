@@ -67,9 +67,34 @@ pub fn visible_rows(rows: u16, fit: u16, cursor_row: u16) -> Range<u16> {
     start..start + fit
 }
 
-/// What a copy was made from: the terminal, the fit and the source's size
-/// (`(cols, rows)` each).
-type Copied = (TerminalId, (u16, u16), (u16, u16));
+/// The first column drawn when a grid of `cols` columns is shown in `fit`
+/// columns, given the first column drawn last time (`from`): `from` while the
+/// cursor is inside `from..from + fit` or hidden (`None`), else the least
+/// shift that brings it inside; `0` when every column fits. A `from` that
+/// leaves the grid short (the fit grew) is pulled back first; a cursor past
+/// the grid counts as on its last column.
+#[must_use]
+pub fn visible_cols(cols: u16, fit: u16, cursor_col: Option<u16>, from: u16) -> u16 {
+    if cols <= fit {
+        return 0;
+    }
+    let last = cols - fit;
+    let from = from.min(last);
+    let Some(cursor) = cursor_col.map(|c| c.min(cols - 1)) else {
+        return from;
+    };
+    if cursor < from {
+        cursor
+    } else if cursor >= from + fit {
+        cursor + 1 - fit
+    } else {
+        from
+    }
+}
+
+/// What a copy was made from: the terminal, the fit, the source's size
+/// (`(cols, rows)` each) and whether the preview had the keys.
+type Copied = (TerminalId, (u16, u16), (u16, u16), bool);
 
 /// The part of the previewed terminal's grid that fits the preview.
 #[derive(Debug, Default)]
@@ -80,6 +105,8 @@ pub(crate) struct PreviewGrid {
     copied: Option<Copied>,
     /// The source changed since the last copy.
     stale: bool,
+    /// The first source column copied (see [`visible_cols`]).
+    from: u16,
 }
 
 impl PreviewGrid {
@@ -91,11 +118,26 @@ impl PreviewGrid {
 
     /// Copies the part of `src` (terminal `term`'s grid) that fits `fit`
     /// `(cols, rows)`, unless nothing changed since the last copy. Rows whose
-    /// cells differ are marked dirty; a new size marks every row.
-    pub(crate) fn sync(&mut self, term: TerminalId, src: &GridView, fit: (u16, u16)) {
-        let key = (term, fit, (src.cols(), src.rows()));
+    /// cells differ are marked dirty; a new size marks every row. A
+    /// `focused` preview follows the cursor's column ([`visible_cols`]); an
+    /// unfocused one shows the columns from the left. A new terminal, source
+    /// size or focus starts from column 0.
+    pub(crate) fn sync(
+        &mut self,
+        term: TerminalId,
+        src: &GridView,
+        fit: (u16, u16),
+        focused: bool,
+    ) {
+        let key = (term, fit, (src.cols(), src.rows()), focused);
         if !self.stale && self.copied == Some(key) {
             return;
+        }
+        if self
+            .copied
+            .is_none_or(|(t, _, size, f)| (t, size, f) != (term, key.2, focused))
+        {
+            self.from = 0;
         }
         self.stale = false;
         self.copied = Some(key);
@@ -104,6 +146,13 @@ impl PreviewGrid {
         } else {
             0
         };
+        let cursor_col = (src.cursor.visible).then_some(src.cursor.col);
+        self.from = if focused {
+            visible_cols(src.cols(), fit.0, cursor_col, self.from)
+        } else {
+            0
+        };
+        let from_col = usize::from(self.from);
         let range = visible_rows(src.rows(), fit.1, src.cursor.row);
         let rows = if cols == 0 {
             0
@@ -117,7 +166,7 @@ impl PreviewGrid {
         for (to, from) in (0..rows).zip(range.clone()) {
             // Compare through the reading accessor: only a row that differs is taken for
             // writing, so an unchanged row stays clean and is not rebuilt on every frame.
-            let src_row = src.row(from);
+            let src_row = &src.row(from)[from_col..];
             if g.row(to).iter().zip(src_row).all(|(d, s)| d == s) {
                 continue;
             }
@@ -130,7 +179,10 @@ impl PreviewGrid {
             }
         }
         let mut cursor = src.cursor;
-        cursor.visible = cursor.visible && range.contains(&cursor.row) && cursor.col < cols;
+        cursor.visible = cursor.visible
+            && range.contains(&cursor.row)
+            && (self.from..self.from + cols).contains(&cursor.col);
+        cursor.col = cursor.col.saturating_sub(self.from);
         cursor.row = cursor.row.saturating_sub(range.start);
         g.cursor = cursor;
         g.selection = None;
@@ -217,12 +269,14 @@ impl PreviewState {
     }
 
     /// Copies the part of [`source`](Self::source)`(own)` that fits `fit`
-    /// `(cols, rows)` into the preview's grid, and returns it to prepare;
-    /// `None` with nothing previewed or no screen for it.
+    /// `(cols, rows)` into the preview's grid, and returns it to prepare
+    /// (`focused`: the preview has the keys, so it follows the cursor's
+    /// column); `None` with nothing previewed or no screen for it.
     pub(crate) fn sync_shown(
         &mut self,
         own: Option<&TermView>,
         fit: (u16, u16),
+        focused: bool,
     ) -> Option<&mut GridView> {
         let term = self.term?;
         // `source` borrows the whole preview: the grid steps out while it is
@@ -230,7 +284,7 @@ impl PreviewState {
         let mut shown = std::mem::take(&mut self.shown);
         let src = self.source(own);
         if let Some(src) = src {
-            shown.sync(term, &src.grid, fit);
+            shown.sync(term, &src.grid, fit, focused);
         }
         let copied = src.is_some();
         self.shown = shown;

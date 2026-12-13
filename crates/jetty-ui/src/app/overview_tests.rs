@@ -1795,3 +1795,27 @@ fn an_open_row_menu_stays_at_its_place_while_its_row_is_scrolled_away() {
     app.frame(key_frame(Key::Enter));
     assert!(!app.take_sent().is_empty(), "its entry still runs");
 }
+
+#[test]
+fn typing_past_the_edge_of_a_focused_preview_keeps_the_cursor_in_the_box() {
+    let mut app = previewing_nine(false, false, false);
+    // A streamed terminal far wider than the preview box.
+    let mut u = update(9, 1);
+    u.cols = 400;
+    u.rows = 24;
+    app.overview.as_mut().expect("open").apply_preview(&u);
+    set_focus(&mut app, Focus::Preview);
+    app.frame(FrameIn::new(vec![]).after(0.1));
+    let (_, grid) = app.overview_layout(AREA, AREA).expect("open");
+    let (fit, _) = app.preview_fit(grid);
+    // The cursor moves past the right edge.
+    u.seq = 2;
+    u.cursor.col = fit + 30;
+    u.cursor.visible = true;
+    app.overview.as_mut().expect("open").apply_preview(&u);
+    let shown = app.preview_grid(grid).expect("a screen");
+    assert!(shown.cursor.visible, "{:?}", shown.cursor);
+    assert_eq!(shown.cursor.col, fit - 1);
+    // What is painted stays inside the box.
+    assert!(painted_and_prepared(&mut app).0);
+}

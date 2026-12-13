@@ -5,7 +5,7 @@ use jetty_render::GridView;
 
 use super::preview_state::PreviewGrid;
 use super::tests::t;
-use super::visible_rows;
+use super::{visible_cols, visible_rows};
 
 #[test]
 fn visible_rows_keeps_the_cursor_row() {
@@ -47,7 +47,7 @@ fn first_cells(g: &GridView) -> Vec<String> {
 fn preview_grid_copies_the_rows_that_fit() {
     let src = numbered(80, 10, 9);
     let mut p = PreviewGrid::default();
-    p.sync(t(3), &src, (40, 4));
+    p.sync(t(3), &src, (40, 4), false);
     assert_eq!((p.grid().cols(), p.grid().rows()), (40, 4));
     assert_eq!(first_cells(p.grid()), ["6", "7", "8", "9"]);
     assert_eq!((p.grid().cursor.row, p.grid().cursor.col), (3, 1));
@@ -55,13 +55,13 @@ fn preview_grid_copies_the_rows_that_fit() {
 
     // Nothing changed: nothing copied, nothing dirty.
     p.grid_mut().mark_clean();
-    p.sync(t(3), &src, (40, 4));
+    p.sync(t(3), &src, (40, 4), false);
     assert_eq!(p.grid().dirty_rows(), [] as [u16; 0]);
 
     // Marked stale with every row unchanged: the rows are compared and none is taken for
     // writing, so none turns dirty (the preview copies on every frame it is stale).
     p.mark_stale();
-    p.sync(t(3), &src, (40, 4));
+    p.sync(t(3), &src, (40, 4), false);
     assert_eq!(
         p.grid().dirty_rows(),
         [] as [u16; 0],
@@ -72,14 +72,110 @@ fn preview_grid_copies_the_rows_that_fit() {
     let mut src = src;
     src.row_mut(8)[0].text = "x".into();
     p.mark_stale();
-    p.sync(t(3), &src, (40, 4));
+    p.sync(t(3), &src, (40, 4), false);
     assert_eq!(p.grid().dirty_rows(), [2]);
     assert_eq!(first_cells(p.grid()), ["6", "7", "x", "9"]);
 
     // A cursor past the shown columns is hidden; a grid that fits is whole.
     let mut narrow = numbered(80, 3, 0);
     narrow.cursor.col = 60;
-    p.sync(t(4), &narrow, (40, 4));
+    p.sync(t(4), &narrow, (40, 4), false);
     assert_eq!((p.grid().cols(), p.grid().rows()), (40, 3));
     assert!(!p.grid().cursor.visible);
+}
+
+#[test]
+fn visible_cols_keeps_the_cursor_column() {
+    // The cursor is the last column shown, then one past it, then far off.
+    assert_eq!(visible_cols(200, 80, Some(79), 0), 0);
+    assert_eq!(visible_cols(200, 80, Some(80), 0), 1);
+    assert_eq!(visible_cols(200, 80, Some(150), 0), 71);
+    // Back inside the view: it stays; before it: the least shift left.
+    assert_eq!(visible_cols(200, 80, Some(10), 71), 10);
+    assert_eq!(visible_cols(200, 80, Some(100), 71), 71);
+    // Everything fits; a hidden cursor keeps the view; a cursor past the grid is its last column.
+    assert_eq!(visible_cols(60, 80, Some(59), 5), 0);
+    assert_eq!(visible_cols(200, 80, None, 40), 40);
+    assert_eq!(visible_cols(200, 80, Some(900), 0), 120);
+    // A view that would run past the grid (the fit grew) is pulled back.
+    assert_eq!(visible_cols(100, 80, None, 70), 20);
+}
+
+/// A 200-column, 3-row grid whose cells read their column number, cursor on row 0.
+fn wide(cursor_col: u16) -> GridView {
+    let mut g = GridView::new(200, 3);
+    for r in 0..3 {
+        for (c, cell) in g.row_mut(r).iter_mut().enumerate() {
+            cell.text = c.to_string();
+        }
+    }
+    g.cursor.row = 0;
+    g.cursor.col = cursor_col;
+    g.cursor.visible = true;
+    g.mark_clean();
+    g
+}
+
+fn row_texts(g: &GridView, row: u16) -> Vec<String> {
+    g.row(row).iter().map(|c| c.text.clone()).collect()
+}
+
+#[test]
+fn an_unfocused_preview_stays_anchored_left() {
+    let mut p = PreviewGrid::default();
+    p.sync(t(3), &wide(150), (80, 3), false);
+    assert_eq!(p.grid().cols(), 80);
+    assert_eq!(row_texts(p.grid(), 0)[0], "0");
+    assert_eq!(row_texts(p.grid(), 0)[79], "79");
+    assert!(!p.grid().cursor.visible);
+}
+
+#[test]
+fn a_focused_preview_shows_the_cursor_column() {
+    let mut p = PreviewGrid::default();
+    p.sync(t(3), &wide(150), (80, 3), true);
+    assert_eq!(p.grid().cols(), 80);
+    assert_eq!(row_texts(p.grid(), 1)[0], "71");
+    assert_eq!(row_texts(p.grid(), 1)[79], "150");
+    assert!(p.grid().cursor.visible);
+    assert_eq!(p.grid().cursor.col, 79);
+
+    // The cursor moves back inside the view: nothing moves, the cursor does.
+    p.grid_mut().mark_clean();
+    p.mark_stale();
+    p.sync(t(3), &wide(100), (80, 3), true);
+    assert_eq!(row_texts(p.grid(), 0)[0], "71");
+    assert_eq!(p.grid().cursor.col, 29);
+    assert_eq!(p.grid().dirty_rows(), [] as [u16; 0]);
+
+    // Past the left edge: the left columns come back.
+    p.mark_stale();
+    p.sync(t(3), &wide(10), (80, 3), true);
+    assert_eq!(row_texts(p.grid(), 0)[0], "10");
+    assert_eq!(p.grid().cursor.col, 0);
+
+    // Losing the keys anchors it left again.
+    p.sync(t(3), &wide(10), (80, 3), false);
+    assert_eq!(row_texts(p.grid(), 0)[0], "0");
+}
+
+#[test]
+fn a_preview_recrops_when_its_terminal_is_resized() {
+    let mut p = PreviewGrid::default();
+    p.sync(t(3), &wide(150), (80, 3), true);
+    assert_eq!(row_texts(p.grid(), 0)[0], "71");
+    // Its window shrinks it to 100 columns, the cursor at 20.
+    let mut small = GridView::new(100, 3);
+    for r in 0..3 {
+        for (c, cell) in small.row_mut(r).iter_mut().enumerate() {
+            cell.text = format!("s{c}");
+        }
+    }
+    small.cursor.col = 20;
+    small.cursor.visible = true;
+    p.sync(t(3), &small, (80, 3), true);
+    assert_eq!(p.grid().cols(), 80);
+    assert_eq!(row_texts(p.grid(), 0)[0], "s0");
+    assert_eq!(row_texts(p.grid(), 2)[79], "s79");
+    assert_eq!(p.grid().cursor.col, 20);
 }

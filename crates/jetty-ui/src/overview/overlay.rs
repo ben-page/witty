@@ -376,7 +376,8 @@ impl OverviewState {
         own: Option<&TermView>,
         fit: (u16, u16),
     ) -> Option<&mut GridView> {
-        self.preview.sync_shown(own, fit)
+        let focused = self.focus == Focus::Preview;
+        self.preview.sync_shown(own, fit, focused)
     }
 
     /// Opened again while open: a Quit and End Everything request raises

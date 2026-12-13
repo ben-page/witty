@@ -67,4 +67,4 @@ pub use overlay::Focus;
 #[cfg(test)]
 pub(crate) use preview_state::SEEN_DWELL;
 #[cfg(test)]
-pub use preview_state::visible_rows;
+pub use preview_state::{visible_cols, visible_rows};
