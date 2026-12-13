@@ -13,6 +13,7 @@
 //!
 //! Log level: `JETTY_LOG` (`error`, `warn`, `info`, `debug`, `trace`; default `warn`), to stderr.
 
+mod click_token;
 mod config_writer;
 mod exit;
 mod icons;
@@ -119,7 +120,9 @@ fn main() -> anyhow::Result<ExitCode> {
         Hints::load(&hints_path),
         Box::new(FileHints::new(hints_path)),
     );
-    service = service.with_settings_errors(settings_errors(&loaded.errors));
+    service = service
+        .with_settings_errors(settings_errors(&loaded.errors))
+        .with_click_token(click_token::from_env());
     if let Some(record) = record {
         service = service.with_shown_record(record);
     }

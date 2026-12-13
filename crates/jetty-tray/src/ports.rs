@@ -32,6 +32,26 @@ pub trait Notifier: Send {
     fn close(&self, id: u32, server: &str) -> Result<(), TrayError>;
 }
 
+/// Makes an activation token for a click the host gave none for (on X11: from the X server's time at the click).
+///
+/// Contract: called on the service loop's thread, only for a click the service received whose own token is `None`
+/// (the `Pairing` grace has passed), at most once per click, and never for a window launch the server asked for;
+/// it may block briefly. `None`: no token could be made.
+pub trait ClickToken: Send {
+    /// A token for the click being handled now.
+    fn mint(&self) -> Option<String>;
+}
+
+/// The [`ClickToken`] that makes none: the default, and the one wherever the display is not X11.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoClickToken;
+
+impl ClickToken for NoClickToken {
+    fn mint(&self) -> Option<String> {
+        None
+    }
+}
+
 /// A notification client as the service takes it: the [`Notifier`], the receiving end of the events its
 /// subscription to the server's signals reports, and the server that answered for the notification service when
 /// that subscription started.

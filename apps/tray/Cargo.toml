@@ -22,6 +22,10 @@ png.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
+# X11 clicks make their own token (`click_token`) only where X11 exists, as jetty-ui's sessions.
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+jetty-platform = { workspace = true, features = ["x11"] }
+
 [dev-dependencies]
 tempfile.workspace = true
 

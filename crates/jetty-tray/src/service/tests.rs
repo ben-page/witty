@@ -212,6 +212,35 @@ struct Options {
     settings_errors: Vec<SettingsError>,
     /// The record the service keeps ([`TrayService::with_shown_record`]).
     record: Option<ShownRecord>,
+    /// The maker of tokens for clicks with none ([`TrayService::with_click_token`]).
+    click_token: FakeClickToken,
+}
+
+/// Counts its calls and answers `answer`.
+#[derive(Clone)]
+struct FakeClickToken {
+    calls: Arc<AtomicUsize>,
+    answer: Option<String>,
+}
+
+impl FakeClickToken {
+    fn answering(answer: Option<&str>) -> Self {
+        Self {
+            calls: Arc::new(AtomicUsize::new(0)),
+            answer: answer.map(str::to_owned),
+        }
+    }
+
+    fn calls(&self) -> usize {
+        self.calls.load(Ordering::SeqCst)
+    }
+}
+
+impl ClickToken for FakeClickToken {
+    fn mint(&self) -> Option<String> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        self.answer.clone()
+    }
 }
 
 impl Default for Options {
@@ -231,6 +260,7 @@ impl Default for Options {
             close_bus_on_enabled: false,
             settings_errors: Vec::new(),
             record: None,
+            click_token: FakeClickToken::answering(None),
         }
     }
 }
@@ -391,7 +421,8 @@ fn start(mut o: Options) -> Harness {
     )
     .with_starters(note_starter, tray_starter)
     .with_exit_wait(o.exit_wait.unwrap_or(EXIT_WAIT))
-    .with_settings_errors(o.settings_errors);
+    .with_settings_errors(o.settings_errors)
+    .with_click_token(Box::new(o.click_token));
     let service = match o.record {
         Some(record) => service.with_shown_record(record),
         None => service,
@@ -2023,3 +2054,214 @@ fn two_shows_in_flight(h: &Harness) {
 
 mod servers;
 mod settings;
+
+fn wire(token: &str) -> jetty_protocol::WireToken {
+    jetty_protocol::WireToken::try_new(token).expect("a valid token")
+}
+
+fn with_fake(answer: Option<&str>) -> (Harness, FakeClickToken) {
+    let fake = FakeClickToken::answering(answer);
+    let h = start(Options {
+        click_token: fake.clone(),
+        ..Options::default()
+    });
+    (h, fake)
+}
+
+#[test]
+fn a_click_with_a_host_token_makes_none() {
+    let (h, fake) = with_fake(Some("made"));
+    h.tray
+        .send(TrayEvent::Activated {
+            token: Some("host".into()),
+        })
+        .unwrap();
+    assert_eq!(
+        h.next_out(),
+        ClientMsg::ShowOverview {
+            activation_token: Some(wire("host")),
+            request: OverviewRequest::Show,
+        }
+    );
+    assert_eq!(fake.calls(), 0);
+}
+
+#[test]
+fn a_tray_click_with_no_token_sends_the_made_one() {
+    let (h, fake) = with_fake(Some("made"));
+    h.tray.send(TrayEvent::Activated { token: None }).unwrap();
+    assert_eq!(
+        h.next_out(),
+        ClientMsg::ShowOverview {
+            activation_token: Some(wire("made")),
+            request: OverviewRequest::Show,
+        }
+    );
+    assert_eq!(fake.calls(), 1);
+}
+
+#[test]
+fn a_made_token_is_kept_for_the_window_the_server_asks_for() {
+    let (h, _fake) = with_fake(Some("made"));
+    h.tray.send(TrayEvent::Activated { token: None }).unwrap();
+    assert!(matches!(h.next_out(), ClientMsg::ShowOverview { .. }));
+    h.send(ServerMsg::OpenOverview {
+        request: OverviewRequest::Show,
+    });
+    assert_eq!(
+        h.next_launch(),
+        (Launch::Overview(OverviewRequest::Show), Some("made".into()))
+    );
+}
+
+#[test]
+fn a_maker_with_no_token_leaves_the_message_without_one() {
+    let (h, fake) = with_fake(None);
+    h.tray.send(TrayEvent::Activated { token: None }).unwrap();
+    assert_eq!(
+        h.next_out(),
+        ClientMsg::ShowOverview {
+            activation_token: None,
+            request: OverviewRequest::Show,
+        }
+    );
+    assert_eq!(fake.calls(), 1);
+}
+
+#[test]
+fn a_made_token_that_breaks_the_rule_is_dropped() {
+    let (h, _fake) = with_fake(Some("has space"));
+    h.tray.send(TrayEvent::Activated { token: None }).unwrap();
+    assert_eq!(
+        h.next_out(),
+        ClientMsg::ShowOverview {
+            activation_token: None,
+            request: OverviewRequest::Show,
+        }
+    );
+}
+
+#[test]
+fn menu_clicks_that_use_a_token_make_one_each() {
+    let (h, fake) = with_fake(Some("made"));
+    let v = prime_then(&h, StatusView::Idle);
+    h.menu(&v, false, &TrayAction::Reveal(tid(1)), None);
+    assert_eq!(
+        h.next_out(),
+        ClientMsg::Reveal {
+            term: tid(1),
+            activation_token: Some(wire("made")),
+        }
+    );
+    h.menu(&v, false, &TrayAction::OpenOverview, None);
+    assert_eq!(
+        h.next_out(),
+        ClientMsg::ShowOverview {
+            activation_token: Some(wire("made")),
+            request: OverviewRequest::Show,
+        }
+    );
+    h.menu(&v, false, &TrayAction::CloseAll, None);
+    assert_eq!(
+        h.next_out(),
+        ClientMsg::ShowOverview {
+            activation_token: Some(wire("made")),
+            request: OverviewRequest::ConfirmQuitAll,
+        }
+    );
+    h.menu(&v, false, &TrayAction::NewWindow, None);
+    assert_eq!(h.next_launch(), (Launch::NewWorkspace, Some("made".into())));
+    assert_eq!(fake.calls(), 4);
+}
+
+#[test]
+fn menu_actions_without_a_token_make_none() {
+    let (h, fake) = with_fake(Some("made"));
+    let v = prime_then(&h, StatusView::Idle);
+    h.menu(&v, false, &TrayAction::PauseHour, None);
+    h.menu(&v, true, &TrayAction::Resume, None);
+    h.menu(&v, false, &TrayAction::ClearNotifications, None);
+    h.menu(&v, false, &TrayAction::HideUntilRestart, None);
+    // The loop handles events in order: this one, handled, means the others were.
+    h.menu(&v, false, &TrayAction::NewWindow, None);
+    h.next_launch();
+    assert_eq!(fake.calls(), 1, "only the new window's click made one");
+}
+
+#[test]
+fn a_server_asked_launch_makes_none() {
+    let (h, fake) = with_fake(Some("made"));
+    h.send(ServerMsg::OpenWindow {
+        workspace: WorkspaceId::from(3),
+    });
+    assert_eq!(
+        h.next_launch(),
+        (Launch::AttachWorkspace(WorkspaceId::from(3)), None)
+    );
+    h.send(ServerMsg::OpenOverview {
+        request: OverviewRequest::Show,
+    });
+    assert_eq!(
+        h.next_launch(),
+        (Launch::Overview(OverviewRequest::Show), None)
+    );
+    assert_eq!(fake.calls(), 0);
+}
+
+#[test]
+fn a_notification_click_with_no_token_makes_one() {
+    let (h, fake) = with_fake(Some("made"));
+    prime_then(&h, StatusView::NeedsYou);
+    h.next_note();
+    h.broadcast(&NotificationEvent::Clicked { id: 1, token: None });
+    assert_eq!(
+        h.next_out(),
+        ClientMsg::Reveal {
+            term: tid(1),
+            activation_token: Some(wire("made")),
+        }
+    );
+    assert_eq!(fake.calls(), 1);
+}
+
+#[test]
+fn a_replayed_early_click_makes_one_token_once() {
+    let fake = FakeClickToken::answering(Some("made"));
+    let (gate_tx, gate) = unbounded();
+    let h = start(Options {
+        gate: Some(gate),
+        click_token: fake.clone(),
+        ..Options::default()
+    });
+    prime_then(&h, StatusView::NeedsYou);
+    h.next_note();
+    h.broadcast(&NotificationEvent::Clicked { id: 1, token: None });
+    gate_tx.send(()).unwrap();
+    assert_eq!(
+        h.next_out(),
+        ClientMsg::Reveal {
+            term: tid(1),
+            activation_token: Some(wire("made")),
+        }
+    );
+    assert_eq!(fake.calls(), 1);
+}
+
+#[test]
+fn a_notification_click_with_a_host_token_makes_none() {
+    let (h, fake) = with_fake(Some("made"));
+    prime_then(&h, StatusView::NeedsYou);
+    h.next_note();
+    h.broadcast(&NotificationEvent::Clicked {
+        id: 1,
+        token: Some("host".into()),
+    });
+    assert_eq!(
+        h.next_out(),
+        ClientMsg::Reveal {
+            term: tid(1),
+            activation_token: Some(wire("host")),
+        }
+    );
+    assert_eq!(fake.calls(), 0);
+}

@@ -30,7 +30,10 @@ use crate::launch::{Launch, Launcher};
 use crate::menu::{MenuActions, MenuState, TrayAction, refresh_menu, tray_model};
 use crate::model::{Notification, NotificationEvent, TrayEvent, TrayModel};
 use crate::policy::{NotifyAction, NotifyPolicy};
-use crate::ports::{ConfigWriter, HintStore, NotificationClient, Notifier, Starter, TrayIcon};
+use crate::ports::{
+    ClickToken, ConfigWriter, HintStore, NoClickToken, NotificationClient, Notifier, Starter,
+    TrayIcon,
+};
 use crate::services_check::{ServiceCheck, hint_for};
 use crate::settings_notice::{Conditions, NoticeAction, SettingsError, SettingsNotice};
 use crate::shown::ShownRecord;
@@ -108,6 +111,8 @@ pub struct TrayService<N: Notifier, T: TrayIcon, L: Launcher, W: ConfigWriter> {
     settings_errors: Vec<SettingsError>,
     /// The record of the notifications on screen, when the helper keeps one.
     shown_record: Option<ShownRecord>,
+    /// Makes a token for a click the host gave none for.
+    click_token: Box<dyn ClickToken>,
 }
 
 impl<N, T, L, W> TrayService<N, T, L, W>
@@ -143,6 +148,7 @@ where
             after_select: None,
             settings_errors: Vec::new(),
             shown_record: None,
+            click_token: Box::new(NoClickToken),
         }
     }
 
@@ -175,6 +181,14 @@ where
     #[must_use]
     pub fn with_shown_record(mut self, record: ShownRecord) -> Self {
         self.shown_record = Some(record);
+        self
+    }
+
+    /// Makes a token for a tray or notification click the host gave none for (none by default). It is asked only
+    /// for such a click, at most once per click; never for a window launch the server asked for.
+    #[must_use]
+    pub fn with_click_token(mut self, click_token: Box<dyn ClickToken>) -> Self {
+        self.click_token = click_token;
         self
     }
 
@@ -268,6 +282,7 @@ where
             start_notes,
             start_icon,
             shown_record: self.shown_record,
+            click_token: self.click_token,
             #[cfg(test)]
             after_select: self.after_select,
         };
@@ -331,6 +346,8 @@ struct Loop<'a, L, W> {
     start_icon: Option<Box<dyn Fn() -> Option<IconWorker>>>,
     /// [`TrayService::with_shown_record`]'s record.
     shown_record: Option<ShownRecord>,
+    /// [`TrayService::with_click_token`]'s maker.
+    click_token: Box<dyn ClickToken>,
     /// [`TrayService::with_after_select`]'s hook.
     #[cfg(test)]
     after_select: Option<AfterSelect>,
@@ -783,7 +800,10 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
                     request: OverviewRequest::ConfirmQuitAll,
                 });
             }
-            TrayAction::NewWindow => self.launch(Launch::NewWorkspace, token),
+            TrayAction::NewWindow => {
+                let token = token.or_else(|| self.click_token.mint());
+                self.launch(Launch::NewWorkspace, token);
+            }
             TrayAction::ClearNotifications => {
                 let actions = self.policy.clear_all();
                 self.apply(actions);
@@ -814,7 +834,8 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
         });
     }
 
-    /// Sends the server the message `msg` builds around `token`, and keeps the token for the window launch the
+    /// Sends the server the message `msg` builds around `token` (a click's: when the host gave none, the maker
+    /// makes one, so this is only for click paths), and keeps the token for the window launch the
     /// server may ask for in reply (`OpenWindow`, `OpenOverview`).
     fn ask(
         &mut self,
@@ -822,7 +843,7 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
         now: Instant,
         msg: impl FnOnce(Option<WireToken>) -> ClientMsg,
     ) {
-        let token = checked(token);
+        let token = checked(token.or_else(|| self.click_token.mint()));
         self.token = token.as_ref().map(|t| (t.as_str().to_owned(), now));
         let _ = self.out.send(msg(token));
     }
