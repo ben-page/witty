@@ -4,7 +4,7 @@
 //!
 //! One test per window manager runs every case in order on one desk (one Xvfb, one window manager, one server),
 //! and reports each case; the two tests take a process-wide lock, so they never run at once. The cases, run in the
-//! order 1, 3, 4, 2, 5, 6, 7 (case 3 searches the Overview for A's workspace name, which the moved tab's terminal
+//! order 1, 3, 4, 8, 2, 5, 6, 7 (case 3 searches the Overview for A's workspace name, which the moved tab's terminal
 //! would match too):
 //!
 //! 1. New Window (its default key binding) after a click in window A: the new window is active.
@@ -14,6 +14,8 @@
 //!    box, Enter: A is active.
 //! 4. `RaiseWorkspace` from the tray's connection with a token made from the X server's time after a click in B
 //!    (the tray's `click_token`): A is active.
+//! 8. `Reveal` of A's terminal from the tray's connection with a token made from the X server's time after a click
+//!    in B: A is active.
 //! 5. A token taken, then typing in another program's window (which sets its `_NET_WM_USER_TIME`), then
 //!    `RaiseWorkspace` with the older token: the target is not active, and its urgency hint is set within 2 s. Only
 //!    where the window manager refuses older activations: xfwm4 with `prevent_focus_stealing` (the desk turns it
@@ -24,6 +26,10 @@
 //!
 //! A tab dropped outside its window is not driven here (a pointer drag across windows); the hand check covers it.
 //! Needs Xvfb, openbox, xfwm4, dbus-run-session and lavapipe; without one the test prints `skipped: …` and passes.
+//!
+//! Run it with `cargo test -p jetty-client-app --test x11_raise -- --nocapture`; each test prints every case's
+//! result and its window manager's counts. A filter picks a window manager (`raising_under_openbox`,
+//! `raising_under_xfwm4`), never a case: the cases share one desk.
 #![allow(clippy::expect_used)]
 
 mod x11;
@@ -128,6 +134,10 @@ fn cases(desk: &mut X11Desk, wm: Wm) -> Vec<CaseResult> {
         ran(raise_workspace_from_another_window(desk, &w)),
     ));
     out.push(("a_click_token_raises", ran(a_click_token_raises(desk, &w))));
+    out.push((
+        "a_click_token_reveals",
+        ran(a_click_token_reveals(desk, &w)),
+    ));
     out.push((
         "move_tab_to_new_window_opens_active",
         ran(move_tab_to_new_window_opens_active(desk, &mut w)),
@@ -299,6 +309,26 @@ fn a_click_token_raises(desk: &mut X11Desk, w: &Windows) -> Result<()> {
     desk.raise_workspace(alpha, Some(&token))?;
     desk.wait_active(
         "window A to be active after RaiseWorkspace with a click token",
+        a.xid,
+        ACTIVATE,
+    )
+}
+
+/// Case 8: a click in B, a token from the X server's time, `Reveal` of A's terminal: A is active within 5 s.
+fn a_click_token_reveals(desk: &mut X11Desk, w: &Windows) -> Result<()> {
+    let a = need(w.a, "window A")?;
+    let (b, _) = need(w.b, "window B")?;
+    let term = desk.wait_overview("window A's terminal", |ov| {
+        workspace_named(ov, ALPHA)
+            .and_then(|ws| ws.tabs.first())
+            .and_then(|tab| tab.terminals.first())
+            .map(|t| t.view.id)
+    })?;
+    desk.click(b.xid)?;
+    let token = desk.click_token()?;
+    desk.reveal(term, Some(&token))?;
+    desk.wait_active(
+        "window A to be active after Reveal with a click token",
         a.xid,
         ACTIVATE,
     )

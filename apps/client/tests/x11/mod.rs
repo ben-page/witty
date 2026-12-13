@@ -35,7 +35,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use jetty_platform::{ActivationToken, ProcessHandle, Signal};
 use jetty_protocol::{
-    AttachTo, ClientEnv, ClientMsg, OverviewView, ServerMsg, WireToken, WorkspaceId,
+    AttachTo, ClientEnv, ClientMsg, OverviewView, ServerMsg, TerminalId, WireToken, WorkspaceId,
 };
 use jetty_ui::latency::FrameStamps;
 use jetty_ui::{ConnectRequest, Connection, Incoming, over_socket};
@@ -190,6 +190,8 @@ pub struct X11Desk {
     sandbox: tempfile::TempDir,
     display: String,
     bus: String,
+    /// The sandbox's processes, stopped when the desk drops (and by [`Drop`] before Xvfb stops).
+    sweep: SandboxSweep,
     xvfb: Reaped,
     /// `dbus-run-session` running the window manager.
     wm_process: Reaped,
@@ -211,12 +213,31 @@ pub struct X11Desk {
     next_tile: usize,
 }
 
+/// Stops every process in the sandbox when dropped ([`sweep`]): from the window manager's spawn on, so a setup step
+/// that fails before the desk exists leaves no bus daemon (or what it activated) behind.
+struct SandboxSweep(Vec<u8>);
+
+impl Drop for SandboxSweep {
+    fn drop(&mut self) {
+        sweep(&self.0);
+    }
+}
+
 /// A child the desk started, killed and waited for when dropped (also when a later setup step fails).
 struct Reaped(Child);
 
 impl Reaped {
+    /// `SIGTERM`, so Xvfb removes its lock and socket (`/tmp/.X<N>-lock`, `/tmp/.X11-unix/X<N>`), then `SIGKILL`
+    /// after [`STOP_WAIT`] if it still runs; then reaps it.
     fn stop(&mut self) {
-        let _ = self.0.kill();
+        if let Ok(None) = self.0.try_wait()
+            && let Ok(h) = ProcessHandle::open(self.0.id())
+        {
+            let _ = h.send_signal(Signal::Term);
+            if !h.wait_exit(STOP_WAIT).unwrap_or(false) {
+                let _ = self.0.kill();
+            }
+        }
         let _ = self.0.wait();
     }
 }
@@ -254,42 +275,69 @@ fn tools(wm: Wm) -> std::result::Result<[PathBuf; 3], Skip> {
     Ok(found)
 }
 
-/// Starts Xvfb on a free display (`-displayfd 1`: it picks one and writes its number to stdout once it listens),
-/// never `:0`.
+/// The first display number the desk tries: high, so it never takes `:0` or a desktop's usual numbers.
+const FIRST_DISPLAY: u32 = 99;
+/// How many display numbers the desk tries before it gives up.
+const DISPLAY_TRIES: u32 = 50;
+
+/// Starts Xvfb on a free display the desk picks: from [`FIRST_DISPLAY`] up, skipping a number another X server
+/// holds (`/tmp/.X<N>-lock` or `/tmp/.X11-unix/X<N>`), and the next one when Xvfb exits at once (lost a race for
+/// it). `-displayfd 1` with the display given is the readiness signal: Xvfb writes the number once it listens.
 fn start_xvfb(exe: &Path) -> Result<(Reaped, String)> {
-    let mut xvfb = Reaped(
-        Command::new(exe)
-            .args([
-                "-displayfd",
-                "1",
-                "-screen",
-                "0",
-                "1920x1200x24",
-                "-nolisten",
-                "tcp",
-            ])
-            .env_clear()
-            .env("PATH", SYSTEM_PATH)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .context("start Xvfb")?,
-    );
-    let stdout = xvfb.0.stdout.take().context("Xvfb's stdout")?;
-    let (tx, rx) = std::sync::mpsc::channel();
-    thread::spawn(move || {
-        let mut line = String::new();
-        let _ = BufReader::new(stdout).read_line(&mut line);
-        let _ = tx.send(line);
-    });
-    let number = match rx.recv_timeout(SETUP) {
-        Ok(line) if !line.trim().is_empty() => line.trim().to_owned(),
-        _ => bail!("Xvfb named no display within {SETUP:?}"),
-    };
-    let display = format!(":{number}");
-    ensure!(display != ":0", "Xvfb took display :0");
-    Ok((xvfb, display))
+    for n in FIRST_DISPLAY..FIRST_DISPLAY + DISPLAY_TRIES {
+        if Path::new(&format!("/tmp/.X{n}-lock")).exists()
+            || Path::new(&format!("/tmp/.X11-unix/X{n}")).exists()
+        {
+            continue;
+        }
+        let display = format!(":{n}");
+        let mut xvfb = Reaped(
+            Command::new(exe)
+                .args([
+                    display.as_str(),
+                    "-displayfd",
+                    "1",
+                    "-screen",
+                    "0",
+                    "1920x1200x24",
+                    "-nolisten",
+                    "tcp",
+                ])
+                .env_clear()
+                .env("PATH", SYSTEM_PATH)
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .context("start Xvfb")?,
+        );
+        let stdout = xvfb.0.stdout.take().context("Xvfb's stdout")?;
+        let (tx, rx) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            let mut line = String::new();
+            let _ = BufReader::new(stdout).read_line(&mut line);
+            let _ = tx.send(line);
+        });
+        match rx.recv_timeout(SETUP) {
+            Ok(line) if line.trim() == n.to_string() => return Ok((xvfb, display)),
+            // End of output with no number: Xvfb exited (the display was taken meanwhile); try the next.
+            Ok(line) if line.trim().is_empty() => {}
+            Ok(line) => bail!("Xvfb on {display} reported display {:?}", line.trim()),
+            Err(_) => bail!("Xvfb on {display} was not ready within {SETUP:?}"),
+        }
+    }
+    bail!(
+        "no free display in :{FIRST_DISPLAY}..:{}",
+        FIRST_DISPLAY + DISPLAY_TRIES - 1
+    )
+}
+
+/// `token` as the wire carries it.
+fn wire_token(token: Option<&ActivationToken>) -> Result<Option<WireToken>> {
+    token
+        .map(|t| WireToken::try_new(t.as_str()))
+        .transpose()
+        .map_err(|e| anyhow!("{e:?}"))
 }
 
 /// Where `program` is in the test's `PATH`, if anywhere.
@@ -331,6 +379,8 @@ impl X11Desk {
         let (xvfb, display) = start_xvfb(&xvfb_exe)?;
 
         wm.configure(sandbox.path())?;
+        // Declared before the window manager, so dropped after it (before Xvfb) when a later step fails.
+        let sweep_guard = SandboxSweep(sandbox_marker(sandbox.path()));
         let bus_file = sandbox.path().join("bus");
         let mut wm_cmd = Command::new(dbus_run);
         wm_cmd
@@ -363,6 +413,7 @@ impl X11Desk {
             sandbox,
             display,
             bus: String::new(),
+            sweep: sweep_guard,
             xvfb,
             wm_process,
             windows: Vec::new(),
@@ -774,12 +825,19 @@ impl X11Desk {
         workspace: WorkspaceId,
         token: Option<&ActivationToken>,
     ) -> Result<()> {
-        let activation_token = token
-            .map(|t| WireToken::try_new(t.as_str()))
-            .transpose()
-            .map_err(|e| anyhow!("{e:?}"))?;
+        let activation_token = wire_token(token)?;
         self.tray()?.send(ClientMsg::RaiseWorkspace {
             workspace,
+            activation_token,
+        });
+        Ok(())
+    }
+
+    /// Sends `Reveal` for terminal `term` with `token` from the tray-style connection.
+    pub fn reveal(&mut self, term: TerminalId, token: Option<&ActivationToken>) -> Result<()> {
+        let activation_token = wire_token(token)?;
+        self.tray()?.send(ClientMsg::Reveal {
+            term,
             activation_token,
         });
         Ok(())
@@ -835,34 +893,12 @@ impl X11Desk {
             .and_then(|mut v| v.next())
             .filter(|&w| w != 0))
     }
-
-    /// Stops every process in the sandbox (`SIGTERM`, then `SIGKILL` after [`STOP_WAIT`]); `true` when none is left.
-    fn stop_sandbox(&self) -> bool {
-        let marker = sandbox_marker(self.sandbox.path());
-        let opened = sandbox_processes(&marker);
-        for (_, h) in &opened {
-            let _ = h.send_signal(Signal::Term);
-        }
-        for (_, h) in &opened {
-            if !h.wait_exit(STOP_WAIT).unwrap_or(false) {
-                let _ = h.send_signal(Signal::Kill);
-                let _ = h.wait_exit(STOP_WAIT);
-            }
-        }
-        // A process the first sweep raced with (started while it ran).
-        let left = sandbox_processes(&marker);
-        for (_, h) in &left {
-            let _ = h.send_signal(Signal::Kill);
-            let _ = h.wait_exit(STOP_WAIT);
-        }
-        sandbox_processes(&marker).is_empty()
-    }
 }
 
 impl Drop for X11Desk {
     fn drop(&mut self) {
         drop(self.tray.take());
-        let clean = self.stop_sandbox();
+        let clean = sweep(&self.sweep.0);
         for c in &mut self.windows {
             let _ = c.kill();
             let _ = c.wait();
@@ -880,6 +916,27 @@ impl Drop for X11Desk {
             );
         }
     }
+}
+
+/// Stops every process whose environment holds `marker` (`SIGTERM`, then `SIGKILL` after [`STOP_WAIT`]); `true`
+/// when none is left.
+fn sweep(marker: &[u8]) -> bool {
+    let opened = sandbox_processes(marker);
+    for (_, h) in &opened {
+        let _ = h.send_signal(Signal::Term);
+    }
+    for (_, h) in &opened {
+        if !h.wait_exit(STOP_WAIT).unwrap_or(false) {
+            let _ = h.send_signal(Signal::Kill);
+            let _ = h.wait_exit(STOP_WAIT);
+        }
+    }
+    // A process the first sweep raced with (started while it ran).
+    for (_, h) in &sandbox_processes(marker) {
+        let _ = h.send_signal(Signal::Kill);
+        let _ = h.wait_exit(STOP_WAIT);
+    }
+    sandbox_processes(marker).is_empty()
 }
 
 /// The environment variable whose value marks a process as the sandbox's.
