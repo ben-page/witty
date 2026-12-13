@@ -79,6 +79,10 @@ fn a_title_burst_sends_one_view_now_and_the_last_at_the_interval_end() {
     retitle(&mut h, t, "b", 2);
     retitle(&mut h, t, "c", 3);
     assert_eq!(view_count(&h.sent(W)), 0, "views inside the interval");
+    // Publish the Overview at once, so only the window's view still waits: its deadline alone wakes the router.
+    h.r.overview.mark_stale();
+    h.tick(at(4));
+    assert_eq!(h.r.overview.deadline(), None, "the Overview still waits");
     assert_eq!(
         h.r.next_wake(h.next_poll),
         at(1 + PACE).at,
@@ -123,7 +127,7 @@ fn a_single_title_change_still_goes_at_once() {
 /// A tab switch while a title waits sends one view, with the latest title; nothing is left for the interval's end.
 #[test]
 fn a_command_during_a_pending_view_sends_one_view_with_the_latest_titles() {
-    let (mut h, t, first) = two_tabs();
+    let (mut h, t, _) = two_tabs();
     retitle(&mut h, t, "a", 1);
     retitle(&mut h, t, "b", 2);
     let _ = h.sent(W);
@@ -141,11 +145,14 @@ fn a_command_during_a_pending_view_sends_one_view_with_the_latest_titles() {
         [Some("b".to_owned())],
         "the view's title of the retitled tab"
     );
-    assert_eq!(
-        titles(&sent, first).len(),
-        1,
-        "the switch's view shows the first tab"
-    );
+    let active: Vec<u32> = sent
+        .iter()
+        .filter_map(|m| match m {
+            ServerMsg::Workspace(v) => Some(v.active_tab),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(active, [0], "the switch's view shows the first tab");
 
     h.tick(at(1 + PACE));
     assert_eq!(
@@ -326,8 +333,8 @@ fn a_pending_window_reads_no_folder_per_event() {
 }
 
 /// A tab named after its folder, whose program reports Working and whose shell then marks a command and the next
-/// prompt (which drops the report), in a loop: while its window's view waits, the shell marks send no view and read no folder; the view at
-/// the interval's end carries the last state.
+/// prompt (which drops the report), in a loop: while its window's view waits, the shell marks send no view and
+/// read no folder; the view at the interval's end carries the last state.
 #[test]
 fn shell_marks_while_pending_send_no_view_and_read_no_folder() {
     let (mut h, t, _) = two_tabs();

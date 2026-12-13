@@ -151,7 +151,7 @@ fn the_needs_you_count_is_not_paced() {
 /// The tray follows a detached workspace's terminal; its second title waits when the terminal exits. The exit
 /// publishes an Overview without it at once, and nothing is left waiting, so the router has nothing to wake for.
 #[test]
-fn a_pending_overview_survives_the_last_terminal_exiting() {
+fn the_last_terminal_exiting_publishes_the_overview_at_once() {
     let mut h = RouterHarness::new(ServerConfig::for_tests());
     h.attach(W, AttachTo::Default);
     let t = h.r.connections.terms_of(WindowId::from(W))[0];

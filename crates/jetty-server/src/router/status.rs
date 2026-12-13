@@ -8,7 +8,7 @@
 //! foreground process. Clear all (`MarkAllSeen`) samples the output
 //! counters too, before it marks them seen. A change refreshes the
 //! workspace showing the terminal only when a status it shows actually
-//! changed.
+//! changed (a change caused by terminal output is paced: see `pacing`).
 //!
 //! The board, the clock it counts from and the poll's schedule are the
 //! [`StatusTracker`]'s (`tracker`); the board's engines are in `board`. What

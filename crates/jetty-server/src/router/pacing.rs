@@ -1,7 +1,7 @@
 //! Workspace views caused by terminal output, paced per window by [`ViewPace`](super::view_pace::ViewPace), and
 //! the Overview, paced the same way by its own (`overview`).
 //!
-//! A terminal's events (titles, folders, program status, bells, notifications) offer their window a view: the
+//! A terminal's events (titles, folders, program status, shell marks, bells, notifications) offer their window a view: the
 //! first after a quiet interval goes at once, the rest mark the window pending, and the turn's flush sends its one
 //! view with the latest state when the interval ends. While a window is pending, an event only changes the model: it
 //! reads no folder and builds no view. Everything else (a client's message, an agent hook, a status timer, the poll)
