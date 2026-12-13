@@ -1,23 +1,26 @@
 #!/usr/bin/env bash
-# Owner-run: the `#[ignore]`d tests the gate skips, because they need a GPU or a real D-Bus daemon.
-# Usage: scripts/check-ignored.sh [gpu] [dbus]   (no argument runs both)
+# Owner-run: the `#[ignore]`d tests the gate skips, because they need a GPU, a real D-Bus daemon or an X11 desk.
+# Usage: scripts/check-ignored.sh [gpu] [dbus] [x11]   (no argument runs all three)
 #   gpu   jetty-render's tests/gpu_smoke.rs (renders offscreen and sends a real validation error through the window's
 #         uncaptured-error handler) and jetty-ui's app/gpu_tests.rs (the window's frames on a headless render state:
 #         what the end of a frame gives back); both need a GPU adapter
 #   dbus  jetty-dbus's tests/real_daemon.rs (starts a private dbus-daemon, one test thread)
+#   x11   jetty-client-app's tests/x11_raise.rs (raising Jetty's windows on Xvfb under Openbox and xfwm4; needs Xvfb,
+#         openbox, xfwm4, dbus-run-session and lavapipe, and fails naming one that is missing); builds jetty-server
+#         and jetty-keeper first, which it needs beside jetty
 # Prints `<set>: Passed: N, Failed: M` per set, summed over its commands. Exit 0 when every command of every requested
 # set ran tests and none failed; 1 when a set failed, one of its commands ran zero tests (a filter that matches
-# nothing exits 0 in cargo; named) or cargo failed; 2 on a bad argument or a missing dbus-daemon (named, before any
-# cargo run). Runs from the repo root, with `--locked` like scripts/check.sh.
+# nothing exits 0 in cargo; named), a build failed (named) or cargo failed; 2 on a bad argument or a missing
+# dbus-daemon (named, before any cargo run). Runs from the repo root, with `--locked` like scripts/check.sh.
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 sets=("$@")
-[ ${#sets[@]} -gt 0 ] || sets=(gpu dbus)
+[ ${#sets[@]} -gt 0 ] || sets=(gpu dbus x11)
 for set in "${sets[@]}"; do
   case "$set" in
-    gpu|dbus) ;;
-    *) echo "usage: scripts/check-ignored.sh [gpu] [dbus]" >&2; exit 2 ;;
+    gpu|dbus|x11) ;;
+    *) echo "usage: scripts/check-ignored.sh [gpu] [dbus] [x11]" >&2; exit 2 ;;
   esac
 done
 for set in "${sets[@]}"; do
@@ -47,6 +50,14 @@ run_command() {
   fi
 }
 
+# Runs a build step of set `$set`; sets `status` to 1 when it fails (named).
+run_build() {
+  if ! "$@"; then
+    echo "check-ignored: $set: \`$*\` failed" >&2
+    status=1
+  fi
+}
+
 status=0
 for set in "${sets[@]}"; do
   passed=0; failed=0
@@ -56,6 +67,10 @@ for set in "${sets[@]}"; do
       run_command cargo test --locked -p jetty-ui --lib -- --ignored gpu_tests
       ;;
     dbus) run_command cargo test --locked -p jetty-dbus --test real_daemon -- --ignored --test-threads=1 ;;
+    x11)
+      run_build cargo build --locked -p jetty-server-app -p jetty-keeper-app
+      run_command cargo test --locked -p jetty-client-app --test x11_raise -- --ignored
+      ;;
   esac
   echo "$set: Passed: $passed, Failed: $failed"
   [ $failed -eq 0 ] || status=1

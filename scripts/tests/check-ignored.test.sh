@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for scripts/check-ignored.sh, with a stand-in `cargo` that prints canned `test result:` lines. No real cargo,
-# no dbus-daemon and no GPU is needed.
+# no dbus-daemon, no GPU and no X server is needed.
 # Run: bash scripts/tests/check-ignored.test.sh   (prints PASS/FAIL per test and `Passed: N, Failed: M`; exits non-zero on any failure)
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -12,8 +12,9 @@ ok()  { PASS=$((PASS+1)); echo "PASS $1"; }
 bad() { FAIL=$((FAIL+1)); FAILED+=("$1"); echo "FAIL $1: $2"; }
 # Points D at a fresh sandbox: $D/bin holds the stand-ins, $D/cargo.log one line per cargo call. The stand-in cargo
 # prints $D/render.out for a call naming jetty-render, $D/ui.out for one naming jetty-ui (5 passed unless a test
-# writes it) and $D/dbus.out for one naming jetty-dbus, then exits with $CARGO_RC (default 0). $D/bin/dbus-daemon is
-# a stand-in too; $D/nodbus is a PATH with every tool but dbus-daemon.
+# writes it), $D/dbus.out for one naming jetty-dbus and $D/x11.out for one naming jetty-client-app (2 passed unless a
+# test writes it), then exits with $CARGO_RC (default 0), or with $BUILD_RC (default 0) for a `cargo build`.
+# $D/bin/dbus-daemon is a stand-in too; $D/nodbus is a PATH with every tool but dbus-daemon.
 sandbox() {
   D="$TMP/$1"; mkdir -p "$D/bin" "$D/nodbus"
   cat >"$D/bin/cargo" <<STUB
@@ -23,6 +24,8 @@ case "\$*" in
   *jetty-render*) cat "$D/render.out" ;;
   *jetty-ui*) cat "$D/ui.out" ;;
   *jetty-dbus*) cat "$D/dbus.out" ;;
+  *jetty-client-app*) cat "$D/x11.out" ;;
+  build\ *) exit \${BUILD_RC:-0} ;;
 esac
 exit \${CARGO_RC:-0}
 STUB
@@ -31,7 +34,7 @@ STUB
   for tool in bash dirname grep awk sed cat; do ln -s "$(PATH="$SYS_PATH" command -v "$tool")" "$D/nodbus/$tool"; done
   ln -s "$D/bin/cargo" "$D/nodbus/cargo"
   result() { printf 'test result: %s. %s passed; %s failed; %s ignored; 0 measured; 0 filtered out; finished in 0.01s\n' "$@"; }
-  result ok 5 0 0 >"$D/ui.out"
+  result ok 5 0 0 >"$D/ui.out"; result ok 2 0 0 >"$D/x11.out"
 }
 run() { PATH="$D/bin:$SYS_PATH" bash "$HERE/scripts/check-ignored.sh" "$@" 2>&1; }
 
@@ -76,7 +79,9 @@ t_the_sets_run_locked_with_the_headers_flags() {
   out="$(run)"; rc=$?
   want="test --locked -p jetty-render --test gpu_smoke -- --ignored
 test --locked -p jetty-ui --lib -- --ignored gpu_tests
-test --locked -p jetty-dbus --test real_daemon -- --ignored --test-threads=1"
+test --locked -p jetty-dbus --test real_daemon -- --ignored --test-threads=1
+build --locked -p jetty-server-app -p jetty-keeper-app
+test --locked -p jetty-client-app --test x11_raise -- --ignored"
   [ $rc -eq 0 ] && [ "$(cat "$D/cargo.log")" = "$want" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
 }
 t_missing_dbus_daemon_is_refused() {
@@ -89,6 +94,20 @@ t_gpu_alone_does_not_need_dbus_daemon() {
   sandbox h; result ok 5 0 0 >"$D/render.out"
   out="$(PATH="$D/nodbus" bash "$HERE/scripts/check-ignored.sh" gpu 2>&1)"; rc=$?
   [ $rc -eq 0 ] && grep -q '^gpu: Passed: 10, Failed: 0' <<<"$out" && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
+}
+t_x11_alone_builds_the_desks_binaries_then_runs_its_tests() {
+  sandbox k
+  out="$(run x11)"; rc=$?
+  want="build --locked -p jetty-server-app -p jetty-keeper-app
+test --locked -p jetty-client-app --test x11_raise -- --ignored"
+  [ $rc -eq 0 ] && grep -q '^x11: Passed: 2, Failed: 0' <<<"$out" && ! grep -q '^gpu:\|^dbus:' <<<"$out" \
+    && [ "$(cat "$D/cargo.log")" = "$want" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
+}
+t_a_failed_build_fails_the_x11_set() {
+  sandbox l
+  out="$(BUILD_RC=101 run x11)"; rc=$?
+  [ $rc -eq 1 ] && grep -q 'x11: `cargo build .*` failed' <<<"$out" && grep -q '^x11: Passed: 2, Failed: 0' <<<"$out" \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
 }
 t_unknown_set_is_refused() {
   sandbox i; out="$(run gpu bogus)"; rc=$?

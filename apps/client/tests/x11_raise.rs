@@ -22,13 +22,17 @@
 //!    on); Openbox grants every activation, so there the case reports itself not applicable.
 //! 6. `RaiseWorkspace` with no token: not active, urgency hint set.
 //! 7. Across the run, no Jetty window sent `_NET_ACTIVE_WINDOW` with time 0 (`CurrentTime`), every one it sent
-//!    says source 1 (an application), and at least one was sent.
+//!    says source 1 (an application), and at least one was sent. A request counts as a Jetty window's by the
+//!    window's `WM_CLASS` when the request arrived, so a window closed since still counts; the root listener is
+//!    synced first, so no request delivered before the case is missed.
 //!
 //! A tab dropped outside its window is not driven here (a pointer drag across windows); the hand check covers it.
-//! Needs Xvfb, openbox, xfwm4, dbus-run-session and lavapipe; without one the test prints `skipped: …` and passes.
+//! The tests are `#[ignore]`d: they need Xvfb, openbox, xfwm4, dbus-run-session and lavapipe, which the gate cannot
+//! be expected to have; run with `--ignored`, a missing one fails the test, naming it. `scripts/check-ignored.sh x11`
+//! runs them (and first builds `jetty-server` and `jetty-keeper`, which the desk needs beside `jetty`).
 //!
-//! Run it with `cargo test -p jetty-client-app --test x11_raise -- --nocapture`; each test prints every case's
-//! result and its window manager's counts. A filter picks a window manager (`raising_under_openbox`,
+//! Run them with `cargo test -p jetty-client-app --test x11_raise -- --ignored --nocapture`; each test prints every
+//! case's result and its window manager's counts. A filter picks a window manager (`raising_under_openbox`,
 //! `raising_under_xfwm4`), never a case: the cases share one desk.
 #![allow(clippy::expect_used)]
 
@@ -42,10 +46,10 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result, bail, ensure};
 use jetty_config::{Action, Chord, default_bindings, parse_chord};
 use jetty_protocol::{OverviewView, WorkspaceId};
-use x11::{ACTIVATE, URGENT, Win, Wm, X11Desk};
+use x11::{ACTIVATE, Owner, URGENT, Win, Wm, X11Desk};
 
 /// The two window managers' tests never run at once: each drives a desk of its own with lavapipe rendering, and
-/// the gate's `cargo test --workspace` runs a file's tests in parallel.
+/// libtest runs a file's tests in parallel.
 static ONE_DESK: Mutex<()> = Mutex::new(());
 
 /// The chord Move Tab to New Window gets in the sandbox's config (it ships unbound); no default binding may hold
@@ -57,24 +61,24 @@ const ROUND: Duration = Duration::from_secs(1);
 const ALPHA: &str = "alpha";
 
 #[test]
+#[ignore = "needs Xvfb, openbox, xfwm4, dbus-run-session and lavapipe"]
 fn raising_under_openbox() {
-    run(Wm::Openbox, "raising_under_openbox");
+    run(Wm::Openbox);
 }
 
 #[test]
+#[ignore = "needs Xvfb, openbox, xfwm4, dbus-run-session and lavapipe"]
 fn raising_under_xfwm4() {
-    run(Wm::Xfwm4, "raising_under_xfwm4");
+    run(Wm::Xfwm4);
 }
 
-/// Starts the desk (or prints the skip), runs every case, prints each case's result, and fails if any failed.
-fn run(wm: Wm, test: &str) {
+/// Starts the desk, runs every case, prints each case's result, and fails if any failed (or the desk does not
+/// start, naming what it lacks).
+fn run(wm: Wm) {
     let _one = ONE_DESK.lock().unwrap_or_else(PoisonError::into_inner);
-    let mut desk = match X11Desk::start(wm).expect("start the desk") {
+    let mut desk = match X11Desk::start(wm) {
         Ok(desk) => desk,
-        Err(skip) => {
-            skip.print(test);
-            return;
-        }
+        Err(e) => panic!("{wm:?}: the desk did not start: {e:#}"),
     };
     let results = cases(&mut desk, wm);
     let mut report = String::new();
@@ -406,20 +410,28 @@ fn no_token_asks_for_attention(desk: &mut X11Desk, w: &Windows) -> Result<()> {
 }
 
 /// Case 7: every `_NET_ACTIVE_WINDOW` a Jetty window sent this run carries a time and source 1, and some were sent.
+/// A request whose window was gone before the listener could tell whose it was fails the case: it may have been
+/// Jetty's.
 fn no_current_time_request(desk: &mut X11Desk) -> Result<()> {
-    let jetty: Vec<u32> = desk.jetty_windows()?.iter().map(|w| w.xid).collect();
-    let requests: Vec<_> = desk
-        .active_requests()
+    let all = desk.all_active_requests()?;
+    let gone: Vec<_> = all.iter().filter(|r| r.owner == Owner::Gone).collect();
+    ensure!(
+        gone.is_empty(),
+        "{} _NET_ACTIVE_WINDOW requests name a window gone before its owner was read: {gone:?}",
+        gone.len()
+    );
+    let requests: Vec<_> = all
         .into_iter()
-        .filter(|r| jetty.contains(&r.window))
+        .filter(|r| r.owner == Owner::Jetty)
         .collect();
     ensure!(
         !requests.is_empty(),
         "no Jetty window sent _NET_ACTIVE_WINDOW this run"
     );
-    let bad: Vec<_> = requests
+    let bad: Vec<String> = requests
         .iter()
         .filter(|r| r.time == 0 || r.source != 1)
+        .map(|r| format!("window {:#x} time {} source {}", r.window, r.time, r.source))
         .collect();
     if !bad.is_empty() {
         bail!(

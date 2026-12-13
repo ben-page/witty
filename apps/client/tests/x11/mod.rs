@@ -13,8 +13,8 @@
 //! middle lands in it. xfwm4 runs with `prevent_focus_stealing` on (see [`Wm::configure`]).
 //!
 //! The binaries: `jetty` is cargo's (`CARGO_BIN_EXE_jetty`); `jetty-server` and `jetty-keeper` are found where
-//! `jetty` finds them at run time, beside it. `cargo test --workspace` builds both there (their packages have
-//! integration tests); when either is missing the desk skips and says so.
+//! `jetty` finds them at run time, beside it (`scripts/check-ignored.sh x11` builds them first). A missing tool or
+//! binary fails the desk's start, naming it.
 //!
 //! Teardown stops only what the desk started: every process whose environment holds the sandbox's
 //! `XDG_RUNTIME_DIR` (the windows, the server and keeper they started, the window manager, its bus and whatever
@@ -23,12 +23,12 @@
 
 use std::collections::HashSet;
 use std::ffi::OsString;
-use std::fmt::{self, Write as _};
+use std::fmt::Write as _;
 use std::fs;
 use std::io::{BufRead, BufReader, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -42,8 +42,8 @@ use jetty_ui::{ConnectRequest, Connection, Incoming, ServerStart, over_socket};
 use x11rb::connection::Connection as _;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
-    AtomEnum, ChangeWindowAttributesAux, ConfigureWindowAux, ConnectionExt as _, CreateWindowAux,
-    EventMask, PropMode, Window, WindowClass,
+    AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConfigureWindowAux,
+    ConnectionExt as _, CreateWindowAux, EventMask, PropMode, Window, WindowClass,
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
@@ -144,25 +144,6 @@ impl Wm {
     }
 }
 
-/// Why the desk cannot run here: a tool or binary is missing. [`Skip::print`] says so where `cargo test` shows
-/// it.
-#[derive(Debug)]
-pub struct Skip(String);
-
-impl Skip {
-    /// Writes `skipped: <reason>` to the test's stderr directly (libtest captures `eprintln!` of a passing test, so a
-    /// skip would be silent).
-    pub fn print(&self, test: &str) {
-        let _ = writeln!(std::io::stderr(), "{test}: skipped: {}", self.0);
-    }
-}
-
-impl fmt::Display for Skip {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
 /// A window the desk found: its X id and the pid it names (`_NET_WM_PID`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Win {
@@ -177,10 +158,23 @@ pub struct Win {
 pub struct ActiveRequest {
     /// The window to activate.
     pub window: Window,
+    /// Whose window it is, read by the listener when the request arrived.
+    pub owner: Owner,
     /// The source indication (1: an application, 2: a pager).
     pub source: u32,
     /// The request's time; 0 is `CurrentTime`.
     pub time: u32,
+}
+
+/// Whose window an [`ActiveRequest`] names, by its `WM_CLASS` when the request arrived.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Owner {
+    /// A `jetty` window.
+    Jetty,
+    /// Another program's window.
+    Other,
+    /// The window was gone before the listener read its `WM_CLASS`.
+    Gone,
 }
 
 /// Xvfb, a window manager, a sandbox, and the connections that drive and watch them. Dropping it stops
@@ -200,8 +194,8 @@ pub struct X11Desk {
     conn: RustConnection,
     root: Window,
     atoms: Atoms,
-    /// Every `_NET_ACTIVE_WINDOW` request seen on the root window, in order.
-    requests: Arc<Mutex<Vec<ActiveRequest>>>,
+    /// The root listener: every `_NET_ACTIVE_WINDOW` request seen on the root window, in order.
+    watch: RootWatch,
     watcher: Option<thread::JoinHandle<()>>,
     /// The tray-style connection, once the server runs.
     tray: Option<Connection>,
@@ -254,29 +248,30 @@ impl Drop for Reaped {
     }
 }
 
-/// Xvfb, `dbus-run-session` and `wm`'s program from the test's `PATH`; a skip when one is missing, or lavapipe,
-/// `jetty-server` or `jetty-keeper` is.
-fn tools(wm: Wm) -> std::result::Result<[PathBuf; 3], Skip> {
-    let find =
-        |program: &str| find_tool(program).ok_or_else(|| Skip(format!("{program} not installed")));
+/// Xvfb, `dbus-run-session` and `wm`'s program from the test's `PATH`.
+///
+/// # Errors
+/// One of them is not in `PATH`, or lavapipe, `jetty-server` or `jetty-keeper` is missing: named.
+fn tools(wm: Wm) -> Result<[PathBuf; 3]> {
+    let find = |program: &str| {
+        find_tool(program).with_context(|| format!("the desk needs {program}: not in PATH"))
+    };
     let found = [
         find("Xvfb")?,
         find("dbus-run-session")?,
         find(wm.program())?,
     ];
-    if !Path::new(LAVAPIPE_ICD).is_file() {
-        return Err(Skip(format!(
-            "lavapipe (vulkan-swrast) not installed: no {LAVAPIPE_ICD}"
-        )));
-    }
+    ensure!(
+        Path::new(LAVAPIPE_ICD).is_file(),
+        "the desk needs lavapipe (vulkan-swrast): no {LAVAPIPE_ICD}"
+    );
     for name in ["jetty-server", "jetty-keeper"] {
         let p = sibling(name);
-        if !p.is_file() {
-            return Err(Skip(format!(
-                "no {} beside jetty: run `cargo build --workspace`",
-                p.display()
-            )));
-        }
+        ensure!(
+            p.is_file(),
+            "the desk needs {}: run `cargo build --workspace`",
+            p.display()
+        );
     }
     Ok(found)
 }
@@ -360,16 +355,13 @@ fn sibling(name: &str) -> PathBuf {
 }
 
 impl X11Desk {
-    /// Starts Xvfb and `wm` in a fresh sandbox, the root listener, and the driving connection. `Ok(Err(skip))` when a
-    /// tool or binary is missing.
+    /// Starts Xvfb and `wm` in a fresh sandbox, the root listener, and the driving connection.
     ///
     /// # Errors
-    /// A tool is there but does not start, or the window manager does not announce itself within the setup bound.
-    pub fn start(wm: Wm) -> Result<std::result::Result<Self, Skip>> {
-        let [xvfb_exe, dbus_run, wm_exe] = match tools(wm) {
-            Ok(tools) => tools,
-            Err(skip) => return Ok(Err(skip)),
-        };
+    /// A tool or binary is missing (named), a tool does not start, or the window manager does not announce itself
+    /// within the setup bound.
+    pub fn start(wm: Wm) -> Result<Self> {
+        let [xvfb_exe, dbus_run, wm_exe] = tools(wm)?;
         let sandbox = tempfile::Builder::new()
             .prefix("jx")
             .tempdir_in("/tmp")
@@ -412,8 +404,8 @@ impl X11Desk {
         let (conn, screen) = RustConnection::connect(Some(&display)).context("connect to Xvfb")?;
         let root = conn.setup().roots[screen].root;
         let atoms = Atoms::new(&conn)?.reply()?;
-        let requests = Arc::new(Mutex::new(Vec::new()));
-        let watcher = Some(watch_root(&display, Arc::clone(&requests))?);
+        let (watch, watcher) = watch_root(&display)?;
+        let watcher = Some(watcher);
 
         let mut desk = Self {
             sandbox,
@@ -426,7 +418,7 @@ impl X11Desk {
             conn,
             root,
             atoms,
-            requests,
+            watch,
             watcher,
             tray: None,
             overview: None,
@@ -451,7 +443,7 @@ impl X11Desk {
             );
             thread::sleep(POLL);
         }
-        Ok(Ok(desk))
+        Ok(desk)
     }
 
     /// Writes `text` as the sandbox's `config.toml`, before the first window starts.
@@ -611,12 +603,20 @@ impl X11Desk {
         self.wait_for(what, within, |d| Ok(d.urgent(win)?.then_some(())))
     }
 
-    /// Every `_NET_ACTIVE_WINDOW` request seen so far.
+    /// Every `_NET_ACTIVE_WINDOW` request the listener has read so far (one still on its way may be missing; see
+    /// [`Self::all_active_requests`]).
     pub fn active_requests(&self) -> Vec<ActiveRequest> {
-        self.requests
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.watch.lock().requests.clone()
+    }
+
+    /// Every `_NET_ACTIVE_WINDOW` request the X server delivered before this call: a marker sent on the listener's
+    /// own connection to the root window comes back to it after every event queued before it, and the requests are
+    /// read once the listener has recorded the marker.
+    ///
+    /// # Errors
+    /// The marker cannot be sent, or the listener does not record it within the setup bound.
+    pub fn all_active_requests(&self) -> Result<Vec<ActiveRequest>> {
+        self.watch.sync()
     }
 
     /// Clicks the middle of `win` with XTEST and waits for the window manager to make it active (click to focus).
@@ -1006,43 +1006,132 @@ fn sandbox_env(cmd: &mut Command, sandbox: &Path, display: &str, bus: Option<&st
     }
 }
 
+/// The root listener's shared side: its connection (for the marker) and what its thread recorded.
+struct RootWatch {
+    conn: Arc<RustConnection>,
+    root: Window,
+    /// The marker's message type.
+    marker: u32,
+    state: Arc<(Mutex<Watched>, Condvar)>,
+}
+
+/// What the listener thread recorded.
+#[derive(Default)]
+struct Watched {
+    /// Every `_NET_ACTIVE_WINDOW` request, in order.
+    requests: Vec<ActiveRequest>,
+    /// The number of the newest marker the thread read.
+    marker: u32,
+    /// The number of the newest marker sent.
+    sent: u32,
+}
+
+impl RootWatch {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Watched> {
+        self.state.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Sends a numbered marker to the root window on the listener's connection and waits for the thread to read
+    /// it; then every request queued before it has been recorded.
+    fn sync(&self) -> Result<Vec<ActiveRequest>> {
+        let n = {
+            let mut w = self.lock();
+            w.sent += 1;
+            w.sent
+        };
+        let event = ClientMessageEvent::new(32, self.root, self.marker, [n, 0, 0, 0, 0]);
+        self.conn
+            .send_event(false, self.root, EventMask::SUBSTRUCTURE_NOTIFY, event)?
+            .check()
+            .context("send the listener's marker")?;
+        let (lock, cvar) = &*self.state;
+        let (w, timeout) = cvar
+            .wait_timeout_while(
+                lock.lock().unwrap_or_else(PoisonError::into_inner),
+                SETUP,
+                |w| w.marker < n,
+            )
+            .unwrap_or_else(PoisonError::into_inner);
+        ensure!(
+            !timeout.timed_out(),
+            "the root listener did not read its marker {n} within {SETUP:?}"
+        );
+        Ok(w.requests.clone())
+    }
+}
+
 /// Listens on `display`'s root window (`SubstructureNotify`) and records every `_NET_ACTIVE_WINDOW` client
-/// message until the connection ends (Xvfb stops).
-fn watch_root(
-    display: &str,
-    requests: Arc<Mutex<Vec<ActiveRequest>>>,
-) -> Result<thread::JoinHandle<()>> {
+/// message, with whose window it names, until the connection ends (Xvfb stops); and every [`RootWatch::sync`]
+/// marker.
+fn watch_root(display: &str) -> Result<(RootWatch, thread::JoinHandle<()>)> {
     let (conn, screen) = RustConnection::connect(Some(display)).context("the root listener")?;
     let root = conn.setup().roots[screen].root;
-    let atom = conn
+    let active = conn
         .intern_atom(false, b"_NET_ACTIVE_WINDOW")?
         .reply()?
         .atom;
+    let marker = conn
+        .intern_atom(false, b"_JETTY_TEST_LISTENER_MARKER")?
+        .reply()?
+        .atom;
+    let wm_class: u32 = AtomEnum::WM_CLASS.into();
     conn.change_window_attributes(
         root,
         &ChangeWindowAttributesAux::new().event_mask(EventMask::SUBSTRUCTURE_NOTIFY),
     )?
     .check()?;
-    Ok(thread::Builder::new()
+    let conn = Arc::new(conn);
+    let state = Arc::new((Mutex::new(Watched::default()), Condvar::new()));
+    let watch = RootWatch {
+        conn: Arc::clone(&conn),
+        root,
+        marker,
+        state: Arc::clone(&state),
+    };
+    let thread = thread::Builder::new()
         .name("x11-root-watch".into())
         .spawn(move || {
+            let (lock, cvar) = &*state;
             while let Ok(event) = conn.wait_for_event() {
-                if let Event::ClientMessage(m) = event
-                    && m.type_ == atom
-                    && m.format == 32
-                {
-                    let d = m.data.as_data32();
-                    requests
-                        .lock()
+                let Event::ClientMessage(m) = event else {
+                    continue;
+                };
+                if m.format != 32 {
+                    continue;
+                }
+                let d = m.data.as_data32();
+                if m.type_ == marker {
+                    lock.lock().unwrap_or_else(PoisonError::into_inner).marker = d[0];
+                    cvar.notify_all();
+                } else if m.type_ == active {
+                    let owner = window_owner(&conn, m.window, wm_class);
+                    lock.lock()
                         .unwrap_or_else(PoisonError::into_inner)
+                        .requests
                         .push(ActiveRequest {
                             window: m.window,
+                            owner,
                             source: d[0],
                             time: d[1],
                         });
                 }
             }
-        })?)
+        })?;
+    Ok((watch, thread))
+}
+
+/// Whose window `w` is, by its `WM_CLASS`'s class; [`Owner::Gone`] when the window no longer exists.
+fn window_owner(conn: &RustConnection, w: Window, wm_class: u32) -> Owner {
+    match conn
+        .get_property(false, w, wm_class, AtomEnum::STRING, 0, 256)
+        .map(x11rb::cookie::Cookie::reply)
+    {
+        Ok(Ok(reply)) if reply.value.split(|b| *b == 0).any(|part| part == b"jetty") => {
+            Owner::Jetty
+        }
+        Ok(Ok(_)) => Owner::Other,
+        _ => Owner::Gone,
+    }
 }
 
 const KEYSYM_CONTROL_L: u32 = 0xffe3;
