@@ -432,7 +432,7 @@ impl ClientStateStore for SavesTo {
 /// What a drag or a held press left behind after a reconnect, as the window
 /// shows it to the new server: the same split (terminal 1 scrolled back with
 /// its activity panel open, terminal 2 reporting the mouse) and the new
-/// server's end, with nothing sent yet.
+/// server's end, which has only what the frame showing the split sent.
 fn reconnected_while(hold: impl FnOnce(&mut ClientApp)) -> (ClientApp, Peer) {
     let shown = |app: &mut ClientApp| {
         app.show(split(SplitDir::Down, term(1), term(2)));
@@ -441,6 +441,9 @@ fn reconnected_while(hold: impl FnOnce(&mut ClientApp)) -> (ClientApp, Peer) {
         v.modes.mouse = MouseMode::Motion;
         app.add_term(term(2), v);
         app.open_panel(term(1));
+        // Positions are read from the layout a frame draws. Not `settle`: after the
+        // reconnect, what the frame sends is what the cases check.
+        app.frame(FrameIn::idle());
     };
     let mut app = ClientApp::for_test();
     shown(&mut app);
@@ -566,6 +569,10 @@ fn reconnect_mid_thumb_drag() -> Vec<String> {
     let (mut app, peer) = reconnected_while(|app| {
         let t = thumb_of(app, term(1));
         app.press_at(t.center());
+        assert!(
+            app.pointer.scroll_drag().is_some(),
+            "thumb: the press took the thumb"
+        );
     });
     let up = thumb_of(&app, term(1)).center() - egui::vec2(0.0, 100.0);
     app.move_to(up);
@@ -588,6 +595,10 @@ fn reconnect_mid_separator_drag() -> Vec<String> {
         let at = grab_of(app);
         app.press_at(at);
         app.move_to(at + egui::vec2(0.0, 100.0));
+        assert!(
+            app.pointer.sep_drag().is_some(),
+            "separator: the press took the separator"
+        );
     });
     let up = grab_of(&app) - egui::vec2(0.0, 100.0);
     app.move_to(up);
@@ -608,6 +619,11 @@ fn reconnect_mid_selection_drag() -> Vec<String> {
         let p = app.pane_rects(term(1)).0.center();
         app.press_at(p);
         app.move_to(p + egui::vec2(40.0, 0.0));
+        assert_eq!(
+            app.pointer.selection_drag(),
+            Some(term(1)),
+            "selection: a drag started"
+        );
     });
     let p = app.pane_rects(term(1)).0.center() + egui::vec2(80.0, 0.0);
     app.move_to(p);
@@ -627,6 +643,10 @@ fn reconnect_with_a_held_press() -> Vec<String> {
         let p = app.pane_rects(term(2)).0.center();
         app.press_at(p);
         app.move_to(p + egui::vec2(30.0, 20.0));
+        assert!(
+            app.pointer.holds_press(),
+            "press: terminal 2 holds the press"
+        );
     });
     app.frame(FrameIn::idle());
     let p = app.pane_rects(term(2)).0.center();

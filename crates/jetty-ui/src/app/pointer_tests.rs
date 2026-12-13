@@ -278,6 +278,11 @@ fn panel_drag_back_to_its_start_saves_nothing() {
     app.release_at(e.center());
     assert!(app.pointer.panel_drag().is_none());
     app.press_at(e.center());
+    assert_eq!(
+        app.pointer.panel_drag().map(|d| d.term),
+        Some(term(1)),
+        "the press took the panel's edge"
+    );
     app.move_to(pos2(700.0, e.center().y));
     app.move_to(e.center());
     app.release_at(e.center());
@@ -678,6 +683,10 @@ fn a_lost_release_ends_the_thumb_drag() {
     app.add_term(term(1), term_view(80, 24, 100, 0));
     let t = thumb_of(&app, term(1));
     app.press_at(t.center());
+    assert!(
+        app.pointer.scroll_drag().is_some(),
+        "the press took the thumb"
+    );
     app.lose_release(t.center());
     app.frame(FrameIn::idle());
     assert!(
@@ -1318,6 +1327,8 @@ fn a_press_over_a_pane_reaches_no_terminal_while_the_overview_owns_input() {
     assert_eq!(app.input_owner(), crate::key_mode::InputOwner::Overview);
     let _ = app.take_sent();
     let over_2 = app.pane_rects(term(2)).0.center();
+    // The press is over terminal 2 in the frame's layout: no tab bar or panel takes it.
+    assert_eq!(app.pane_at(over_2).map(|(t, _)| t), Some(term(2)));
     app.press_at(over_2);
     app.move_to(over_2 + egui::vec2(30.0, 20.0));
     app.release_at(over_2);
