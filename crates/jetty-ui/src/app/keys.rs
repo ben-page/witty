@@ -1158,6 +1158,9 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
         assert_eq!(flips, 1, "{sent:?}");
     }
 
+    /// The Ctrl bit of a key event's modifiers (the kitty keyboard protocol's).
+    const CTRL_BIT: u8 = 4;
+
     /// Whether `m` is a key press sent to terminal 1 for the character `c`
     /// with Ctrl (`ctrl`) or not.
     fn key_to_1(m: &ClientMsg, c: char, ctrl: bool) -> bool {
@@ -1165,7 +1168,7 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
             if *t == term(1)
                 && event.kind == KeyKind::Press
                 && event.key == jetty_protocol::KeyCode::Char(c)
-                && (event.mods & 4 != 0) == ctrl)
+                && (event.mods & CTRL_BIT != 0) == ctrl)
     }
 
     #[test]
@@ -1205,6 +1208,23 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
     }
 
     #[test]
+    fn ctrl_alt_and_alt_shift_letters_are_not_menu_chords() {
+        use crate::test_events::{press_with, release};
+        use egui::Modifiers;
+        for (mods, ctrl) in [
+            (Modifiers::CTRL | Modifiers::ALT, true),
+            (Modifiers::ALT | Modifiers::SHIFT, false),
+        ] {
+            let mut app = ClientApp::keyboard_on_1();
+            app.take_sent();
+            app.frame(vec![press_with(Key::T, mods), release(Key::T, mods)]);
+            assert!(app.mode.menu().is_none(), "{mods:?} opened a menu");
+            let sent = app.take_sent();
+            assert!(sent.iter().any(|m| key_to_1(m, 't', ctrl)), "{mods:?}: {sent:?}");
+        }
+    }
+
+    #[test]
     fn ctrl_t_then_ctrl_c_sends_ctrl_c() {
         use crate::menus::mode::MenuBarMode;
         use crate::test_events::{press_with, release};
@@ -1228,7 +1248,7 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
         // Ctrl+C, Ctrl+D and Ctrl+Z with no menu open reach the program.
         for (key, c) in [(Key::C, 'c'), (Key::D, 'd'), (Key::Z, 'z')] {
             app.frame(vec![
-                release(Key::C, Modifiers::CTRL),
+                release(key, Modifiers::CTRL),
                 press_with(key, Modifiers::CTRL),
             ]);
             assert!(app.mode.menu().is_none());
