@@ -191,9 +191,9 @@ mod tests {
         Bring::Terminal(TerminalId::from(n))
     }
 
-    /// An answer of `text` to a token request, as eframe's arrives.
+    /// An answer of `text` to a token request, as a token source's arrives.
     fn answer(text: &str) -> Answer {
-        Answer::from_text(Some(text))
+        Answer::Token(jetty_platform::ActivationToken::new(text).expect("a valid token"))
     }
 
     fn reveal(target: Bring, activation_token: Option<&str>) -> ClientMsg {
@@ -253,14 +253,6 @@ mod tests {
         assert_eq!(
             w.poll(Answer::NotYet, t0 + TOKEN_WAIT),
             Some(reveal(t(4), None))
-        );
-
-        // A token breaking the rule is no token, sent at once.
-        assert_eq!(w.start(t(5), true), NONE);
-        assert!(w.token_request(t0));
-        assert_eq!(
-            w.poll(answer("bad token"), t0 + ms(5)),
-            Some(reveal(t(5), None))
         );
 
         // A second reveal replaces the first, which goes without its token.

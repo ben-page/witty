@@ -1,21 +1,17 @@
 //! Waiting for an activation token: the one machine a queued window launch
 //! (`windows.rs`) and a `Reveal` or `RaiseWorkspace` (`raise.rs`) share.
 //! An item asks for a token once; it goes with the token when an answer
-//! arrives, or without one [`TOKEN_WAIT`] after it asked. An answer that
-//! breaks the token rule counts as no token, and the item goes at once.
+//! arrives, or without one [`TOKEN_WAIT`] after it asked. A token source drops an answer that
+//! breaks the token rule, so such an answer is no answer.
 //!
 //! What stays different, on purpose:
 //! - **How many wait.** Launches queue, oldest first, and only the oldest
 //!   asks: each opens a window, so none is dropped. A reveal is one slot:
 //!   the latest Open wins, and the one it replaces goes at once without a
 //!   token (`RevealWait::start` in `raise.rs`).
-//! - **Where the token comes from.** Both use the window's token source, and
-//!   share its one request (`RaiseUi::token_step` in `app/raise.rs`). Without
-//!   one, a launch asks eframe (on X11 its token is the new process's
-//!   startup id) and a reveal goes at once: its token serves only another
-//!   window's token source, which a window without one cannot feed. eframe
-//!   cannot tell its answers apart, so its answer that comes after its
-//!   launch went without serves the next launch; the token source's goes to no
+//! - **Where the token comes from.** Both use the window's token source (the session's, else eframe's
+//!   `ToolkitTokens` in `app/toolkit_tokens.rs`), and share its one request
+//!   (`RaiseUi::token_step` in `app/raise.rs`). An answer that comes after its asker went without goes to no
 //!   one (see `Claim` in `raise.rs`).
 //! - **When it asks.** A reveal asks in the frame of the click or key (the
 //!   end of `logic` and of `ui`), so its token carries that input; a launch
@@ -41,20 +37,9 @@ pub(crate) enum Answer {
     NotYet,
     /// A token.
     Token(ActivationToken),
-    /// An answer that breaks the token rule: no token, and the wait ends.
-    Refused,
 }
 
 impl Answer {
-    /// An answer as text that nothing has checked yet (eframe's): a token if
-    /// it meets the rule.
-    pub(crate) fn from_text(text: Option<&str>) -> Self {
-        match text {
-            None => Self::NotYet,
-            Some(t) => ActivationToken::new(t).map_or(Self::Refused, Self::Token),
-        }
-    }
-
     /// Whether an answer arrived (a token or not).
     fn arrived(&self) -> bool {
         !matches!(self, Self::NotYet)
@@ -64,7 +49,7 @@ impl Answer {
     fn token(self) -> Option<ActivationToken> {
         match self {
             Self::Token(t) => Some(t),
-            Self::NotYet | Self::Refused => None,
+            Self::NotYet => None,
         }
     }
 }
@@ -104,7 +89,7 @@ impl<T> TokenWait<T> {
     }
 
     /// Whether it goes now given `answer`: an answer arrived (even before
-    /// it asked: see the module docs on eframe), or [`TOKEN_WAIT`] has
+    /// it asked), or [`TOKEN_WAIT`] has
     /// passed since it asked. One that has not asked waits for its turn.
     pub(crate) fn due(&self, answer: &Answer, now: Instant) -> bool {
         answer.arrived()
@@ -162,18 +147,13 @@ mod tests {
             w.due(&Answer::NotYet, t0 + TOKEN_WAIT),
             "waited from its ask"
         );
-        assert!(w.due(&Answer::Refused, t0), "a refused answer ends it too");
         assert_eq!(w.go(Answer::Token(token("tok"))), (7, Some(token("tok"))));
     }
 
     #[test]
-    fn eframes_text_is_a_token_only_when_it_meets_the_rule() {
-        assert_eq!(Answer::from_text(None), Answer::NotYet);
-        assert_eq!(Answer::from_text(Some("tok")), Answer::Token(token("tok")));
-        assert_eq!(Answer::from_text(Some("bad token")), Answer::Refused);
-        assert_eq!(Answer::from_text(Some("")), Answer::Refused);
+    fn a_token_sources_answer_is_a_token_or_not_yet() {
         assert_eq!(Answer::from(Some(token("a"))), Answer::Token(token("a")));
         assert_eq!(Answer::from(None), Answer::NotYet);
-        assert_eq!(TokenWait::new(1).go(Answer::Refused), (1, None));
+        assert_eq!(TokenWait::new(1).go(Answer::NotYet), (1, None));
     }
 }

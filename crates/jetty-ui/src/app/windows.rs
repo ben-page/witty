@@ -74,16 +74,14 @@ impl WindowsUi {
     pub(super) fn next_launch_for_test(&mut self, token: Option<String>) -> Option<WindowLaunch> {
         let now = Instant::now();
         self.launches.token_request(now);
-        let answer = token.map_or(Answer::NotYet, |t| Answer::from_text(Some(&t)));
+        let answer = Answer::from(token.and_then(|t| jetty_platform::ActivationToken::new(&t)));
         self.launches.poll(answer, now)
     }
 }
 
 /// Window launches, oldest first, run one at a time with an activation token
-/// each ([`TokenWait`]). The token comes from the window's token source when it
-/// has one (see [`launch_step`]), else from eframe. Each holds one request
-/// at a time: eframe keeps one token, a second reply overwriting the first;
-/// the token source replaces a request in flight, and the replaced request's
+/// each ([`TokenWait`]). The token comes from the window's token source (see
+/// [`launch_step`]), which replaces a request in flight: the replaced request's
 /// answer is never delivered. So only the oldest launch asks for one: the
 /// next asks once it has run.
 #[derive(Default)]
@@ -119,9 +117,8 @@ impl TokenWaiter for LaunchQueue {
 
     /// The next launch to run: the oldest, with the token if one arrived, or without one once
     /// [`TOKEN_WAIT`](crate::token_wait::TOKEN_WAIT) has passed since it asked. A token with no
-    /// launch waiting is dropped (tokens are single-use and expire). eframe's token that arrives
-    /// after its launch went without goes to the next; the token source's is dropped
-    /// (`RaiseUi::take_token`).
+    /// launch waiting is dropped (tokens are single-use and expire); so is one that arrives after
+    /// its launch went without (`RaiseUi::take_token`).
     fn poll(&mut self, answer: Answer, now: Instant) -> Option<WindowLaunch> {
         if !self.waiting.front()?.due(&answer, now) {
             return None;
@@ -172,7 +169,7 @@ pub(super) fn flush_launches(open: &OpenWindow, queue: &mut LaunchQueue) {
     }
 }
 
-/// One frame of launches on a window with a token source, at `now` ([`RaiseUi::token_step`], the step
+/// One frame of launches at `now` ([`RaiseUi::token_step`], the step
 /// a reveal runs too): the oldest launch takes a token that arrived for it, or goes without once
 /// [`TOKEN_WAIT`](crate::token_wait::TOKEN_WAIT) has passed since it asked (its claim is then given
 /// up); then, if no reveal holds or waits for the window's one request, the oldest launch not yet
@@ -294,30 +291,15 @@ impl ClientApp {
     /// From `logic`: runs the oldest launch when its token arrives or after
     /// [`TOKEN_WAIT`](crate::token_wait::TOKEN_WAIT) without one, then asks for the next launch's
     /// token (one request at a time), repainting every [`TOKEN_POLL`] while one waits. The token
-    /// comes from the window's token source when it has one, sharing its one request with reveals
-    /// ([`launch_step`]); else from eframe.
+    /// comes from the window's token source, sharing its one request with reveals ([`launch_step`]).
     pub(super) fn launch_windows(&mut self, frame: &mut eframe::Frame) {
         // A relaunch (an upgrade's) holds the token request until it runs.
         if self.relaunch_step(frame) {
             return;
         }
         let now = Instant::now();
-        if self.raise.can_make_tokens() {
-            if let Some(l) = launch_step(&mut self.windows.launches, &mut self.raise, frame, now) {
-                self.open_launch(l);
-            }
-        } else {
-            let mut answer = Answer::from_text(frame.take_activation_token().as_deref());
-            while let Some(l) = self
-                .windows
-                .launches
-                .poll(std::mem::replace(&mut answer, Answer::NotYet), now)
-            {
-                self.open_launch(l);
-            }
-            if self.windows.launches.token_request(now) {
-                frame.request_activation_token();
-            }
+        if let Some(l) = launch_step(&mut self.windows.launches, &mut self.raise, frame, now) {
+            self.open_launch(l);
         }
         if !self.windows.launches.is_empty() {
             self.ctx.request_repaint_after(TOKEN_POLL);

@@ -16,7 +16,7 @@ use super::super::link_worker::{Job, UpgradeHandle};
 use super::super::raise::TokenClaim;
 use super::super::{ClientApp, Confirmed, Dialog};
 use crate::command::Command;
-use crate::token_wait::{Answer, TOKEN_POLL, TokenWaiter};
+use crate::token_wait::TOKEN_POLL;
 use crate::upgrade::{
     ABORTED_CLOSE, NO_DETACH, NO_NEW_WINDOW, OVERLAY_TEXT, OVERLAY_TITLE, RelaunchTicket,
     RelaunchTo, Relaunching, UPGRADE_SILENT, UPGRADING_WAIT, carried, close_list,
@@ -138,17 +138,10 @@ impl ClientApp {
         let pasted = self.ctx.input(|i| last_paste(&i.events));
         r.read_clipboard(pasted, now);
         if r.needs_token() {
-            let ready = if self.raise.can_activate() {
-                self.raise
-                    .token_step(TokenClaim::Launch, r.wait(), frame, now)
-            } else {
-                let answer = Answer::from_text(frame.take_activation_token().as_deref());
-                let out = r.wait().poll(answer, now);
-                if r.wait().token_request(now) {
-                    frame.request_activation_token();
-                }
-                out
-            };
+            // The window's token source (the session's, else the toolkit's), as a launch takes it.
+            let ready = self
+                .raise
+                .token_step(TokenClaim::Launch, r.wait(), frame, now);
             r.token_came(ready);
         }
         if let Some((to, token, read)) = r.go() {

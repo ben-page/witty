@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use jetty_config::{Action, WindowMode};
+use jetty_platform::ActivationToken;
 use jetty_protocol::{AttachTo, LaunchPlace, OverviewRequest, SplitDir};
 
 use super::super::link_worker::{Executor, HeldJobs, Job, LinkWorker, Open, Origin, Reply};
@@ -19,9 +20,9 @@ fn as_pair(l: WindowLaunch) -> (WindowTarget, Option<String>) {
     (l.target, l.activation_token.map(|t| t.as_str().to_owned()))
 }
 
-/// An answer of `text` to a token request, as eframe's arrives.
+/// An answer of `text` to a token request, as a token source's arrives.
 fn answer(text: &str) -> Answer {
-    Answer::from_text(Some(text))
+    Answer::Token(ActivationToken::new(text).expect("a valid token"))
 }
 
 #[test]
@@ -106,21 +107,6 @@ fn a_launch_waits_for_its_token_then_goes_without() {
     assert!(q.is_empty());
     assert!(q.poll(answer("late"), t + TOKEN_WAIT).is_none());
     assert!(!q.token_request(t + TOKEN_WAIT), "nothing to ask for");
-}
-
-#[test]
-fn an_answer_breaking_the_token_rule_runs_the_launch_at_once_without_one() {
-    // eframe's answer is unchecked text: one that breaks the rule is no token, and the launch does not wait
-    // TOKEN_WAIT for another (as a reveal does; `open_window` never hands such a token on).
-    let t = Instant::now();
-    let mut q = LaunchQueue::default();
-    q.push(ws(1));
-    assert!(q.token_request(t));
-    assert_eq!(
-        q.poll(answer("bad token"), t + Duration::from_millis(5))
-            .map(as_pair),
-        Some((ws(1), None))
-    );
 }
 
 #[test]

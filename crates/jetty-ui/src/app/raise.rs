@@ -5,9 +5,10 @@
 //!
 //! On Wayland a window cannot raise itself without a token, and winit's own tokens carry no input serial, so
 //! compositors with focus stealing prevention ignore them. The window keeps the platform's [`WindowSession`]
-//! ([`jetty_platform::window_session`], created at its first frame; on Wayland the Wayland session, `None` on
-//! X11), whose [`TokenSource`] makes tokens that carry the latest input on this window, and its [`Activator`]
-//! activates this window with a token another one obtained (each `None` without `xdg_activation_v1`). Without an
+//! ([`jetty_platform::window_session`], created at its first frame; the Wayland or the X11 session), whose
+//! [`TokenSource`] makes tokens that carry the latest input on this window (Wayland only; without one the
+//! window makes tokens through eframe, [`ToolkitTokens`]: on X11 winit's startup ids), and its [`Activator`]
+//! activates this window with a token another one obtained (`None` without `xdg_activation_v1`). Without an
 //! activator a `Raise` asks for attention through egui; after an activation the window sends no `Focus`, waits
 //! up to [`FOCUS_WAIT`] for focus, and asks for attention if none comes. The session runs on eframe's thread
 //! only, is pumped once per frame, and is closed when the window closes. It is also the window's key tap
@@ -22,6 +23,7 @@ use jetty_platform::{ActivationToken, Activator, KeyTap, TokenSource, WindowSess
 use jetty_protocol::{ClientMsg, ServerMsg};
 
 use super::ClientApp;
+use super::toolkit_tokens::ToolkitTokens;
 use crate::ConnState;
 use crate::focus_report::WindowFocusReport;
 use crate::raise::{Bring, RaisePlan, RevealWait, Summons, raise_plan, summons};
@@ -39,6 +41,8 @@ pub(super) struct RaiseUi {
     session: Option<Box<dyn WindowSession>>,
     /// Whether creating the session was tried (once per window).
     tried: bool,
+    /// The toolkit's tokens, the token source when the session has none.
+    toolkit: ToolkitTokens,
     /// A `Raise` to carry out, the latest one winning.
     raise: Option<PendingRaise>,
     /// A `Reveal` or `RaiseWorkspace` waiting for its token.
@@ -103,9 +107,12 @@ impl RaiseUi {
         }
     }
 
-    /// The window session's token source, when it has one.
-    fn tokens(&mut self) -> Option<&mut dyn TokenSource> {
-        self.session.as_deref_mut()?.tokens()
+    /// The window's token source: the session's when it has one, else the toolkit's (also with no session).
+    fn tokens(&mut self) -> &mut dyn TokenSource {
+        match self.session.as_deref_mut().and_then(|s| s.tokens()) {
+            Some(tokens) => tokens,
+            None => &mut self.toolkit,
+        }
     }
 
     /// The window session's activator, when it has one.
@@ -118,11 +125,6 @@ impl RaiseUi {
         self.activator().is_some()
     }
 
-    /// Whether this window can ask for activation tokens.
-    pub(super) fn can_make_tokens(&mut self) -> bool {
-        self.tokens().is_some()
-    }
-
     /// The token that arrived for `who`, if any. Polls the token source first
     /// (every step, so no answer lingers for a later request): an answer
     /// goes to the claim's asker, kept for it if `who` is the other; an
@@ -133,11 +135,7 @@ impl RaiseUi {
         who: TokenClaim,
         window: &dyn HasDisplayHandle,
     ) -> Option<ActivationToken> {
-        let Some(polled) = self.tokens().map(|a| a.poll_token(window)) else {
-            self.claim = None;
-            return None;
-        };
-        if let Some(token) = polled {
+        if let Some(token) = self.tokens().poll_token(window) {
             self.claim = match self.claim.take() {
                 Some(Claim::Asked(by)) => Some(Claim::Arrived(by, token)),
                 // The token source keeps one request in flight; a second answer is not this claim's.
@@ -172,10 +170,8 @@ impl RaiseUi {
 
     /// `who` asks the token source for a token (after [`may_ask`](Self::may_ask)).
     pub(super) fn ask(&mut self, who: TokenClaim, window: &dyn HasDisplayHandle) {
-        if let Some(a) = self.tokens() {
-            a.request_token(window);
-            self.claim = Some(Claim::Asked(who));
-        }
+        self.tokens().request_token(window);
+        self.claim = Some(Claim::Asked(who));
     }
 
     /// `who` went without its token ([`TOKEN_WAIT`](crate::token_wait::TOKEN_WAIT) passed): its
@@ -241,11 +237,11 @@ impl RaiseUi {
         Some((since + FOCUS_WAIT).saturating_duration_since(now))
     }
 
-    /// Brings `target` in another window: waits for a token when this window
-    /// can ask for one, else goes at once (see [`RevealWait::start`]).
+    /// Brings `target` in another window: waits for a token (the window can always ask for one: the
+    /// toolkit's is the fallback), going without after [`TOKEN_WAIT`](crate::token_wait::TOKEN_WAIT)
+    /// where none comes (see [`RevealWait::start`]).
     fn start_reveal(&mut self, target: Bring) -> Vec<ClientMsg> {
-        let can_wait = self.can_make_tokens();
-        self.reveal.start(target, can_wait)
+        self.reveal.start(target, true)
     }
 
     /// One frame of `waiter`'s wait on the token source for `who`, at `now`: takes a token that
@@ -312,7 +308,7 @@ impl ClientApp {
     /// From `logic`, first thing each frame: creates the window session at
     /// the first frame, then pumps it (once per frame; on Wayland eframe's
     /// loop has read its events from the socket).
-    pub(super) fn pump_window_session(&mut self, frame: &eframe::Frame) {
+    pub(super) fn pump_window_session(&mut self, frame: &mut eframe::Frame) {
         if !std::mem::replace(&mut self.raise.tried, true) {
             self.raise.session = jetty_platform::window_session(frame)
                 .inspect_err(|e| {
@@ -329,6 +325,7 @@ impl ClientApp {
         if let Some(s) = &mut self.raise.session {
             s.pump(frame);
         }
+        self.raise.toolkit.pump(frame);
     }
 
     /// From `logic`, after the server's messages (so the view a `Raise`
@@ -355,8 +352,8 @@ impl ClientApp {
     /// activation token now, at the click or key (once a window launch's
     /// request ends, if one is in flight), and sends the `Reveal` or
     /// `RaiseWorkspace` when it arrives (see
-    /// [`reveal_tokens`](Self::reveal_tokens)). With no token source (X11) it
-    /// goes at once without one.
+    /// [`reveal_tokens`](Self::reveal_tokens)), or goes without one after
+    /// [`TOKEN_WAIT`](crate::token_wait::TOKEN_WAIT) where the toolkit never answers.
     pub(super) fn reveal_with_token(&mut self, target: Bring) {
         for m in self.raise.start_reveal(target) {
             self.send(m);
@@ -406,6 +403,8 @@ impl ClientApp {
         if ctx.input(|i| i.viewport().close_requested())
             && let Some(s) = self.raise.session.take()
         {
+            // A request in flight on the session's token source goes with it.
+            self.raise.claim = None;
             s.close(frame);
         }
     }
@@ -874,12 +873,18 @@ mod tests {
             Some(reveal(t(7), Some("tok-5")))
         );
 
-        // A session without an activator: the reveal goes at once, and a raise asks for attention.
+        // A session with neither tokens nor an activator: the toolkit's tokens serve (its answer never comes
+        // here, so the reveal goes without after TOKEN_WAIT), and a raise asks for attention.
         let mut raise = RaiseUi {
             session: Some(ScriptedSession::boxed(&script, false)),
             ..RaiseUi::default()
         };
-        assert_eq!(raise.start_reveal(t(6)), vec![reveal(t(6), None)]);
+        assert_eq!(raise.start_reveal(t(6)), NONE);
+        assert_eq!(raise.reveal_step(&window, t0), None);
+        assert_eq!(
+            raise.reveal_step(&window, t0 + TOKEN_WAIT),
+            Some(reveal(t(6), None))
+        );
         raise.raise = Some(PendingRaise {
             token: Some("tok".into()),
         });
@@ -1040,7 +1045,6 @@ mod tests {
             session: Some(ScriptedSession::with(&script, true, false)),
             ..RaiseUi::default()
         };
-        assert!(raise.can_make_tokens());
         assert!(!raise.can_activate());
         raise.raise = Some(PendingRaise {
             token: Some("tok".into()),
@@ -1053,16 +1057,32 @@ mod tests {
     }
 
     #[test]
-    fn a_session_with_an_activator_but_no_tokens_sends_a_reveal_at_once() {
+    fn a_session_with_an_activator_but_no_tokens_makes_the_toolkit_ask() {
         let script = Rc::new(RefCell::new(Script::default()));
         let mut raise = RaiseUi {
             session: Some(ScriptedSession::with(&script, false, true)),
             ..RaiseUi::default()
         };
-        assert!(!raise.can_make_tokens());
         assert!(raise.can_activate());
-        assert_eq!(raise.start_reveal(t(6)), vec![reveal(t(6), None)]);
-        assert_eq!(script.borrow().requests, 0, "no token source, no request");
+        assert_eq!(
+            raise.start_reveal(t(6)),
+            NONE,
+            "waits for the toolkit's token"
+        );
+        let window = DisplayHandle::web();
+        let t0 = Instant::now();
+        assert_eq!(raise.reveal_step(&window, t0), None);
+        assert_eq!(raise.claim, Some(Claim::Asked(TokenClaim::Reveal)));
+        assert_eq!(
+            script.borrow().requests,
+            0,
+            "the session has no token source"
+        );
+        assert_eq!(
+            raise.reveal_step(&window, t0 + TOKEN_WAIT),
+            Some(reveal(t(6), None)),
+            "the toolkit never answers: it goes without"
+        );
     }
 
     fn ws(n: u64) -> WindowTarget {
@@ -1268,6 +1288,8 @@ mod tests {
         assert_eq!(w.reveal(t0), None);
         assert_eq!(w.requests(), 1, "the reveal waits for the launch's request");
         w.raise.session = None;
+        // What the app does as the session closes (`close_session_if_closing`).
+        w.raise.claim = None;
         let opened = Arc::new(Mutex::new(Vec::new()));
         let seen = Arc::clone(&opened);
         let open: OpenWindow = Arc::new(move |l: WindowLaunch| {
@@ -1284,7 +1306,11 @@ mod tests {
         let t1 = t0 + Duration::from_millis(1);
         assert_eq!(w.reveal(t1), None);
         assert_eq!(w.reveal(t1 + TOKEN_WAIT), Some(reveal(t(8), None)));
-        assert_eq!(w.requests(), 1, "no request without a session");
+        assert_eq!(
+            w.requests(),
+            1,
+            "the toolkit's request is not the session's"
+        );
     }
 
     #[test]

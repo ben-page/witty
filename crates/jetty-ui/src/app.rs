@@ -63,6 +63,7 @@
 //! window under the menu bar when it has no workspace), `empty_window` (a
 //! window with no workspace, showing only the Overview), `raise` (raising
 //! this window and others with activation tokens, reporting window focus),
+//! `toolkit_tokens` (eframe's activation tokens as a window's token source),
 //! `search` (the search bar: its keys, the server's answers, the highlights
 //! and the overlay), `select_mode` (keyboard select-and-copy: its keys,
 //! cursor and hint), `links` (the link under the pointer: its requests,
@@ -175,6 +176,7 @@ mod tab_id_tests;
 mod test_gpu;
 #[cfg(test)]
 mod test_support;
+mod toolkit_tokens;
 mod upgrade;
 mod windows;
 mod workspaces;
