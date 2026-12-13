@@ -31,10 +31,15 @@ pub fn allows(role: Role, msg: &ToKeeper) -> bool {
     match msg {
         ToKeeper::Hello { .. } => false,
         ToKeeper::StartServer { .. } => role == Role::Starter,
-        ToKeeper::Register { .. } | ToKeeper::Close { .. } | ToKeeper::TakeOrphans => {
-            role == Role::Server
-        }
-        ToKeeper::List => true,
+        ToKeeper::Register { .. }
+        | ToKeeper::Close { .. }
+        | ToKeeper::TakeOrphans
+        | ToKeeper::ServerInfo { .. }
+        | ToKeeper::TakeOver { .. }
+        | ToKeeper::TakeTerminals { .. }
+        | ToKeeper::End { .. }
+        | ToKeeper::TakeOverResult { .. } => role == Role::Server,
+        ToKeeper::List | ToKeeper::ListServers => true,
     }
 }
 

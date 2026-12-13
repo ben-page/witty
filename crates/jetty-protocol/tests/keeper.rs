@@ -36,6 +36,23 @@ fn all_to() -> Vec<ToKeeper> {
         },
         ToKeeper::TakeOrphans,
         ToKeeper::List,
+        ToKeeper::ServerInfo {
+            takeover_proto: 1,
+            build: "0.3.0 (abc1234)".into(),
+        },
+        ToKeeper::TakeOver {
+            client: vec![b'/', 0xff, b'c'],
+        },
+        ToKeeper::TakeTerminals { from: 4321 },
+        ToKeeper::ListServers,
+        ToKeeper::End {
+            server: 4321,
+            terminal: TerminalId::from(9),
+        },
+        ToKeeper::TakeOverResult {
+            ok: false,
+            text: "the new server could not start".into(),
+        },
     ]
 }
 
@@ -72,6 +89,21 @@ fn all_from() -> Vec<FromKeeper> {
                 },
             ],
         },
+        FromKeeper::HandoffRequested {
+            client: b"/usr/bin/jetty".to_vec(),
+        },
+        FromKeeper::HandoffChannel,
+        FromKeeper::Server {
+            pid: 4321,
+            takeover_proto: 1,
+            build: "0.3.0 (abc1234)".into(),
+        },
+        FromKeeper::ServersDone,
+        FromKeeper::TakeOverDone {
+            ok: true,
+            text: "done".into(),
+        },
+        FromKeeper::Busy,
     ]
 }
 
@@ -105,6 +137,57 @@ fn hello_and_welcome_are_frozen() {
     );
 }
 
+/// Version 2 appended messages and bumped the version, and left the first bytes of the old ones alone: `Hello`
+/// still encodes as version 1 builds read it, and each appended message takes the next variant index.
+#[test]
+fn the_keeper_hello_is_still_frozen() {
+    assert_eq!(
+        encode(&ToKeeper::Hello {
+            proto: 1,
+            role: Role::Server
+        })
+        .expect("encode"),
+        [0x00, 0x01, 0x01]
+    );
+    assert_eq!(
+        encode(&ToKeeper::Hello {
+            proto: 2,
+            role: Role::Starter
+        })
+        .expect("encode"),
+        [0x00, 0x02, 0x00]
+    );
+    assert_eq!(
+        encode(&FromKeeper::Welcome { proto: 2 }).expect("encode"),
+        [0x00, 0x02]
+    );
+    // The version 1 messages keep their indices (List is 5, Held is 8); the appended ones follow in order.
+    assert_eq!(encode(&ToKeeper::List).expect("encode"), [0x05]);
+    assert_eq!(encode(&ToKeeper::ListServers).expect("encode"), [0x09]);
+    assert_eq!(
+        encode(&ToKeeper::TakeTerminals { from: 3 }).expect("encode"),
+        [0x08, 0x03]
+    );
+    assert_eq!(
+        encode(&FromKeeper::Held { terminals: vec![] }).expect("encode"),
+        [0x08, 0x00]
+    );
+    assert_eq!(encode(&FromKeeper::HandoffChannel).expect("encode"), [0x0a]);
+    assert_eq!(encode(&FromKeeper::Busy).expect("encode"), [0x0e]);
+}
+
+#[test]
+fn new_keeper_messages_round_trip() {
+    for msg in &all_to()[7..] {
+        let bytes = encode(msg).expect("encode");
+        assert_eq!(&decode::<ToKeeper>(&bytes).expect("decode"), msg);
+    }
+    for msg in &all_from()[10..] {
+        let bytes = encode(msg).expect("encode");
+        assert_eq!(&decode::<FromKeeper>(&bytes).expect("decode"), msg);
+    }
+}
+
 #[test]
 fn every_message_round_trips() {
     for msg in all_to() {
@@ -128,10 +211,10 @@ fn fd_counts_are_pinned() {
         assert_eq!(msg.fd_count(), want, "{msg:?}");
     }
     for msg in all_from() {
-        let want = if matches!(msg, FromKeeper::Orphan { .. }) {
-            2
-        } else {
-            0
+        let want = match msg {
+            FromKeeper::Orphan { .. } => 2,
+            FromKeeper::HandoffRequested { .. } | FromKeeper::HandoffChannel => 1,
+            _ => 0,
         };
         assert_eq!(msg.fd_count(), want, "{msg:?}");
     }
@@ -150,14 +233,21 @@ fn no_message_carries_more_than_keeper_max_fds() {
 }
 
 /// The version each message first appeared in: a sender sends it only to a peer that speaks that version or a
-/// later one. Every message is in version 1; a message appended later names its own version here.
+/// later one. The upgrade messages are appended in version 2; every other message is in version 1.
 #[test]
-fn every_message_is_in_version_1() {
+fn each_message_names_the_version_it_appeared_in() {
+    assert_eq!(KEEPER_PROTO, 2);
     for msg in all_to() {
-        assert_eq!(msg.since(), 1, "{msg:?}");
+        let want = if all_to()[..7].contains(&msg) { 1 } else { 2 };
+        assert_eq!(msg.since(), want, "{msg:?}");
     }
     for msg in all_from() {
-        assert_eq!(msg.since(), 1, "{msg:?}");
+        let want = if all_from()[..10].contains(&msg) {
+            1
+        } else {
+            2
+        };
+        assert_eq!(msg.since(), want, "{msg:?}");
     }
 }
 
@@ -175,7 +265,13 @@ fn a_message_name_is_its_variant_alone() {
             "Register",
             "Close",
             "TakeOrphans",
-            "List"
+            "List",
+            "ServerInfo",
+            "TakeOver",
+            "TakeTerminals",
+            "ListServers",
+            "End",
+            "TakeOverResult"
         ]
     );
     let from: Vec<&str> = all_from().iter().map(FromKeeper::name).collect();
@@ -191,7 +287,13 @@ fn a_message_name_is_its_variant_alone() {
             "Exited",
             "Orphan",
             "OrphansDone",
-            "Held"
+            "Held",
+            "HandoffRequested",
+            "HandoffChannel",
+            "Server",
+            "ServersDone",
+            "TakeOverDone",
+            "Busy"
         ]
     );
 }

@@ -11,6 +11,7 @@ mod capped;
 mod caps;
 pub mod convert;
 mod framing;
+pub mod handoff;
 pub mod handshake;
 pub mod keeper;
 mod keys;

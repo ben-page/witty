@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use crate::TerminalId;
 
 /// The keeper protocol version, exchanged in `Hello` / `Welcome`.
-pub const KEEPER_PROTO: u32 = 1;
+pub const KEEPER_PROTO: u32 = 2;
 
 /// The largest packet either side sends or accepts.
 pub const KEEPER_MAX_PACKET: usize = 64 * 1024;
@@ -91,6 +91,42 @@ pub enum ToKeeper {
     TakeOrphans,
     /// Ask which terminals the keeper holds, and their servers.
     List,
+    /// A server says what it speaks, once after its `Hello`: its [`TAKEOVER_PROTO`](crate::handoff::TAKEOVER_PROTO)
+    /// and its build, so the keeper can match an upgrade to a server (version 2).
+    ServerInfo {
+        /// The server's `TAKEOVER_PROTO`.
+        takeover_proto: u32,
+        /// The server's build text.
+        build: String,
+    },
+    /// Hand the running server's terminals to the sender (a new server): the keeper answers `HandoffChannel`
+    /// (1 fd) and gives the old server `HandoffRequested`, or `Busy` (version 2).
+    TakeOver {
+        /// The new client binary's path (OS bytes), which the old server puts in each `Relaunch`.
+        client: Vec<u8>,
+    },
+    /// Take the terminals of server `from`, which has gone: answered with `Orphan` items, then `OrphansDone`
+    /// (version 2).
+    TakeTerminals {
+        /// The pid of the server whose terminals to take.
+        from: u32,
+    },
+    /// Ask which servers the keeper parents: answered with `Server` items, then `ServersDone` (version 2).
+    ListServers,
+    /// Stop holding one server's terminal (version 2).
+    End {
+        /// The pid of the server that registered it.
+        server: u32,
+        /// The terminal.
+        terminal: TerminalId,
+    },
+    /// The new server reports the upgrade's end: whether it took over, and a line saying so (version 2).
+    TakeOverResult {
+        /// Whether the takeover succeeded.
+        ok: bool,
+        /// What happened, for the user.
+        text: String,
+    },
 }
 
 /// One terminal the keeper holds.
@@ -153,6 +189,34 @@ pub enum FromKeeper {
         /// Every held terminal.
         terminals: Vec<HeldTerminal>,
     },
+    /// An upgrade was asked for: the old server is to hand its terminals over; carries one end of the handoff
+    /// socketpair (1 fd) (version 2).
+    HandoffRequested {
+        /// The new client binary's path (OS bytes), from `TakeOver`.
+        client: Vec<u8>,
+    },
+    /// The new server's end of the handoff socketpair (1 fd), answering `TakeOver` (version 2).
+    HandoffChannel,
+    /// One server the keeper parents, answering `ListServers` (version 2).
+    Server {
+        /// The server's pid.
+        pid: u32,
+        /// The server's `TAKEOVER_PROTO`.
+        takeover_proto: u32,
+        /// The server's build text.
+        build: String,
+    },
+    /// No more servers follow (version 2).
+    ServersDone,
+    /// The upgrade is over, answering `TakeOverResult` to the one that asked for it (version 2).
+    TakeOverDone {
+        /// Whether the takeover succeeded.
+        ok: bool,
+        /// What happened, for the user.
+        text: String,
+    },
+    /// An upgrade is already running (version 2).
+    Busy,
 }
 
 impl ToKeeper {
@@ -167,6 +231,12 @@ impl ToKeeper {
             Self::Close { .. } => "Close",
             Self::TakeOrphans => "TakeOrphans",
             Self::List => "List",
+            Self::ServerInfo { .. } => "ServerInfo",
+            Self::TakeOver { .. } => "TakeOver",
+            Self::TakeTerminals { .. } => "TakeTerminals",
+            Self::ListServers => "ListServers",
+            Self::End { .. } => "End",
+            Self::TakeOverResult { .. } => "TakeOverResult",
         }
     }
 
@@ -181,6 +251,12 @@ impl ToKeeper {
             | Self::Close { .. }
             | Self::TakeOrphans
             | Self::List => 1,
+            Self::ServerInfo { .. }
+            | Self::TakeOver { .. }
+            | Self::TakeTerminals { .. }
+            | Self::ListServers
+            | Self::End { .. }
+            | Self::TakeOverResult { .. } => 2,
         }
     }
 
@@ -193,7 +269,13 @@ impl ToKeeper {
             | Self::StartServer { .. }
             | Self::Close { .. }
             | Self::TakeOrphans
-            | Self::List => 0,
+            | Self::List
+            | Self::ServerInfo { .. }
+            | Self::TakeOver { .. }
+            | Self::TakeTerminals { .. }
+            | Self::ListServers
+            | Self::End { .. }
+            | Self::TakeOverResult { .. } => 0,
         }
     }
 }
@@ -212,6 +294,12 @@ impl FromKeeper {
             Self::Orphan { .. } => "Orphan",
             Self::OrphansDone => "OrphansDone",
             Self::Held { .. } => "Held",
+            Self::HandoffRequested { .. } => "HandoffRequested",
+            Self::HandoffChannel => "HandoffChannel",
+            Self::Server { .. } => "Server",
+            Self::ServersDone => "ServersDone",
+            Self::TakeOverDone { .. } => "TakeOverDone",
+            Self::Busy => "Busy",
         }
     }
 
@@ -229,6 +317,12 @@ impl FromKeeper {
             | Self::Orphan { .. }
             | Self::OrphansDone
             | Self::Held { .. } => 1,
+            Self::HandoffRequested { .. }
+            | Self::HandoffChannel
+            | Self::Server { .. }
+            | Self::ServersDone
+            | Self::TakeOverDone { .. }
+            | Self::Busy => 2,
         }
     }
 
@@ -237,6 +331,7 @@ impl FromKeeper {
     pub fn fd_count(&self) -> usize {
         match self {
             Self::Orphan { .. } => 2,
+            Self::HandoffRequested { .. } | Self::HandoffChannel => 1,
             Self::Welcome { .. }
             | Self::Refused { .. }
             | Self::Started { .. }
@@ -244,7 +339,11 @@ impl FromKeeper {
             | Self::ServerExited { .. }
             | Self::Exited { .. }
             | Self::OrphansDone
-            | Self::Held { .. } => 0,
+            | Self::Held { .. }
+            | Self::Server { .. }
+            | Self::ServersDone
+            | Self::TakeOverDone { .. }
+            | Self::Busy => 0,
         }
     }
 }

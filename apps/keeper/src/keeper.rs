@@ -281,6 +281,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
         }
     }
 
+    #[allow(clippy::too_many_lines)] // one arm per message: the match names every one
     fn on_msg(&mut self, conn: u64, msg: ToKeeper, fds: Vec<OwnedFd>) -> Flow {
         let Some(c) = self.conns.get(&conn) else {
             return Flow::Go;
@@ -368,6 +369,19 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                     }
                 }
                 out.send(Out::plain(FromKeeper::OrphansDone));
+            }
+            ToKeeper::ServerInfo { .. }
+            | ToKeeper::TakeOver { .. }
+            | ToKeeper::TakeTerminals { .. }
+            | ToKeeper::ListServers
+            | ToKeeper::End { .. }
+            | ToKeeper::TakeOverResult { .. } => {
+                // An upgrade message this keeper does not serve yet: dropped, with the descriptors it carried.
+                tracing::warn!(
+                    conn,
+                    msg = msg.name(),
+                    "an upgrade message not served; ignored"
+                );
             }
             ToKeeper::List => {
                 out.send(Out::plain(FromKeeper::Held {
