@@ -626,7 +626,7 @@ fn reconnect_with_a_held_press() -> Vec<String> {
         app.press_at(p);
         app.move_to(p + egui::vec2(30.0, 20.0));
     });
-    app.feed(Vec::new());
+    app.frame(FrameIn::idle());
     let p = app.pane_rects(term(2)).0.center();
     app.move_to(p);
     app.release_at(p);
