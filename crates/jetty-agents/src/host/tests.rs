@@ -16,6 +16,7 @@ use jetty_core::{
     DetectContext, Detection, ForegroundProcess, MonitorContext, StoreError, TerminalId,
 };
 
+use super::terminal::MAX_STEPS;
 use super::{
     AgentHostConfig, HostMsg, HostThread, ProcessLookup, Registered, STEP_LIMIT, normalise_roots,
 };
@@ -112,7 +113,7 @@ fn script(text: &str) -> Option<(String, u64)> {
 }
 
 /// Takes the time each scripted input (a hook's JSON or a missing read's path) names, and
-/// reports its label as a title.
+/// reports its label as a title; the label `ask` also asks to read its own script again.
 struct TimedMonitor {
     clock: FakeClock,
 }
@@ -128,6 +129,16 @@ impl AgentMonitor for TimedMonitor {
             return Vec::new();
         };
         self.clock.advance(Duration::from_millis(ms));
+        if label == "ask" {
+            // A monitor that keeps asking: the answer to this read is the same script.
+            return vec![
+                AgentOutput::Title(label),
+                AgentOutput::Read {
+                    path: text,
+                    max_bytes: 0,
+                },
+            ];
+        }
         vec![AgentOutput::Title(label)]
     }
 }
@@ -339,6 +350,20 @@ fn a_drive_over_its_slice_yields_to_other_terminals() {
     drain(&mut h, 4);
     assert_eq!(seen(&rx), ["1:d", "1:e"]);
     assert!(has_monitor(&h, 1), "a used slice ends nothing");
+}
+
+/// `MAX_STEPS` counts across a terminal's slices: a monitor that keeps asking, slowly enough to
+/// use a slice every few steps, is still cut off at the cap, and its monitor runs on.
+#[test]
+fn the_step_cap_counts_across_slices() {
+    let (mut h, rx, _clock) = host(&[(1, &["ask 100"])]);
+    start(&mut h, 1);
+    assert_eq!(h.deferred, [t(1)], "the chain used its first slice");
+    // 4096 steps of 100 ms are about 1366 slices of 250 ms: past them, nothing may wait.
+    drain(&mut h, 2000);
+    let steps = seen(&rx).iter().filter(|s| *s == "1:ask").count();
+    assert_eq!(steps, MAX_STEPS, "the chain stops at the cap");
+    assert!(has_monitor(&h, 1), "the cap drops inputs, not the monitor");
 }
 
 #[test]

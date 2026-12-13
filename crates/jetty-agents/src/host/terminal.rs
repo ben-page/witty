@@ -20,7 +20,7 @@ use crate::{MAX_COMMAND_TEXT_CHARS, MAX_OUTPUT_BYTES, MAX_TITLE_CHARS};
 /// Most monitor steps one drive may take (each answered read is a step), counted across its slices
 /// and including the inputs that joined its queue meanwhile; past it the rest of the queue is
 /// dropped, so a monitor that keeps asking cannot keep the host thread busy.
-const MAX_STEPS: usize = 4096;
+pub(super) const MAX_STEPS: usize = 4096;
 
 /// Cuts the agent-supplied text of `event` to the host's caps, on a character boundary, and frees
 /// what was cut (`String::truncate` alone keeps the allocation).
