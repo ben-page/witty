@@ -4,6 +4,9 @@
 //! with the frame's output after the pass: tessellating its shapes (`ctx.tessellate`, which grows with what is drawn,
 //! such as an open drop-down's rows) and painting. The rest of a frame is in: draining the server's messages, the
 //! chrome, the panels, the Overview, the dialogs and the frame's acknowledgements. The window has the chrome's fonts and style and a 1280 × 800 point screen at one pixel per point.
+//! It loads the system's fonts (for characters the chrome's fonts lack) as a window does, on a background thread;
+//! each window's setup waits for them (`headless_wait_for_system_fonts`, failing the bench after 30 s) before its
+//! first frame, so every frame, warm-up and timed, runs with them given to egui, as a window settles.
 //!
 //! - `chrome_1_tab`, `chrome_50_tabs`: an idle frame of a workspace with 1 or 50 one-terminal tabs.
 //! - `overview_empty`, `overview_500_rows`: an idle frame with the Overview open over a view of no terminal, or of 500
@@ -57,6 +60,8 @@ const SCREEN: Rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(1280.0, 800.0));
 const FRAME_S: f64 = 1.0 / 60.0;
 /// The cell size in pixels: a 14 px monospace font's, near enough (no renderer measures it here).
 const CELL_PX: (f32, f32) = (8.0, 17.0);
+/// How long a window's setup waits for the system font scan before failing the bench.
+const FONT_SCAN_LIMIT: Duration = Duration::from_secs(30);
 /// The tabs of `chrome_50_tabs`.
 const MANY_TABS: u64 = 50;
 /// The Overview rows of `overview_500_rows`, as workspaces of tabs.
@@ -155,7 +160,7 @@ impl Window {
     /// terminal with an 80 × 24 screen, after a few idle frames.
     fn new(tabs: u64) -> Self {
         let ctx = egui::Context::default();
-        let (app, peer) = ClientApp::headless(
+        let (mut app, peer) = ClientApp::headless(
             ctx.clone(),
             HeadlessPorts {
                 settings: Settings::default(),
@@ -165,6 +170,13 @@ impl Window {
                 client_state_store: Arc::new(NoStore),
                 cell_px: CELL_PX,
             },
+        );
+        // As a window does, the window loads the system's fonts; setup waits for them, so no timed frame (nor
+        // warm-up) gives them to egui and rebuilds its font atlas.
+        app.headless_wait_for_system_fonts(FONT_SCAN_LIMIT);
+        assert!(
+            !app.headless_system_fonts_pending(),
+            "the system fonts are still pending: the window would load them during the timed frames"
         );
         let mut w = Self {
             app,

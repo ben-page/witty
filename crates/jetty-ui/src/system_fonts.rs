@@ -14,8 +14,9 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
-use crossbeam_channel::{Receiver, TryRecvError};
+use crossbeam_channel::{Receiver, RecvTimeoutError, TryRecvError};
 use egui::{FallbackRequest, FontFamily, FontInsert, FontProvider};
 
 /// A font provider that a panic turns off: what panicked answers no font, and it is asked
@@ -137,17 +138,38 @@ impl SystemFonts {
         }
     }
 
-    /// Whether a provider may still come.
-    #[cfg(test)]
+    /// Whether a provider may still come: its scan is running, or it is done and the provider not
+    /// yet given to egui.
     pub(crate) const fn pending(&self) -> bool {
         self.ready.is_some()
+    }
+
+    /// Waits up to `limit` for the scan, then gives egui the provider if one came: true once none
+    /// is pending (given to egui, or none can come). Blocks: never call it from a frame. For the
+    /// benches' headless window, which waits in its setup.
+    pub(crate) fn settle_within(&mut self, ctx: &egui::Context, limit: Duration) -> bool {
+        let Some(rx) = &self.ready else {
+            return true;
+        };
+        match rx.recv_timeout(limit) {
+            Ok(provider) => {
+                ctx.add_font_provider(provider);
+                self.ready = None;
+                true
+            }
+            Err(RecvTimeoutError::Timeout) => false,
+            Err(RecvTimeoutError::Disconnected) => {
+                self.ready = None;
+                true
+            }
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
 
     use super::*;
 
@@ -329,6 +351,42 @@ mod tests {
         let mut fonts = SystemFonts::start_with(|| -> Fake { panic!("no thread for the scan") });
         assert!(!poll_until_settled(&mut fonts, &ctx).0);
         draw(&ctx, "中");
+    }
+
+    #[test]
+    fn settling_waits_for_the_scan_within_its_limit_and_gives_egui_the_provider() {
+        let ctx = egui::Context::default();
+        let (mut fake, asked) = Fake::new(Does::Answer);
+        let (open, gate) = crossbeam_channel::bounded::<()>(0);
+        fake.gate = Some(gate);
+        let mut fonts = SystemFonts::start_with(move || fake);
+        // The scan is still running: the limit runs out, and the provider may still come.
+        assert!(!fonts.settle_within(&ctx, Duration::from_millis(20)));
+        assert!(fonts.pending());
+        // The scan ends: settling takes the provider and gives it to egui.
+        drop(open);
+        assert!(fonts.settle_within(&ctx, Duration::from_secs(10)));
+        assert!(!fonts.pending());
+        assert!(!fonts.install_when_ready(&ctx), "already given to egui");
+        draw(&ctx, "中");
+        assert!(
+            asked
+                .lock()
+                .expect("not poisoned")
+                .iter()
+                .any(|c| c == "中"),
+            "egui asks the provider it was given"
+        );
+    }
+
+    #[test]
+    fn settling_ends_when_no_provider_can_come() {
+        let ctx = egui::Context::default();
+        let mut fonts = SystemFonts::start_with(|| -> Fake { panic!("no thread for the scan") });
+        assert!(fonts.settle_within(&ctx, Duration::from_secs(10)));
+        assert!(!fonts.pending());
+        let mut none = SystemFonts::none();
+        assert!(none.settle_within(&ctx, Duration::ZERO));
     }
 
     #[test]

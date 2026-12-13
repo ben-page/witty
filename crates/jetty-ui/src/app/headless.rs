@@ -12,10 +12,10 @@
 //! window from fakes of the public ports, talks to it as the server through
 //! a [`Peer`], and sets what no message reaches: a command, as a menu runs
 //! it, and the settings dialog's font list, which a window reads from its
-//! renderer.
+//! renderer; and it waits for the system's fonts in its setup.
 
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use egui::{FullOutput, RawInput};
 use jetty_config::Settings;
@@ -227,6 +227,30 @@ impl ClientApp {
         } else {
             false
         }
+    }
+
+    /// Waits up to `limit` for the system's fonts (started by
+    /// [`Self::headless`], as a window starts them) and gives them to egui,
+    /// as the window's frame does once they are ready: the frames after it
+    /// run in the state a window settles into. For the benches: not API.
+    ///
+    /// # Panics
+    /// If the system font scan has not finished within `limit`.
+    #[doc(hidden)]
+    pub fn headless_wait_for_system_fonts(&mut self, limit: Duration) {
+        assert!(
+            self.system_fonts.settle_within(&self.ctx, limit),
+            "the system font scan did not finish within {limit:?}"
+        );
+    }
+
+    /// Whether the system's fonts may still come: their scan is running, or
+    /// it is done and they are not yet given to egui. For the benches: not
+    /// API.
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn headless_system_fonts_pending(&self) -> bool {
+        self.system_fonts.pending()
     }
 
     /// One shown frame: egui runs a pass of `input` and, as eframe does,
