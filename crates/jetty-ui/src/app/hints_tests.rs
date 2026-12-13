@@ -7,7 +7,7 @@ use egui::{Event, FullOutput, Modifiers, Rect, Shape};
 use jetty_config::MenuHints;
 
 use super::ClientApp;
-use super::dialogs::Dialog;
+use super::dialog::Dialog;
 use super::test_support::{FrameIn, shapes, text};
 use crate::menus::hints::HINT_LIGHT_DELAY;
 

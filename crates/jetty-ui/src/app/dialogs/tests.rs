@@ -1,3 +1,4 @@
+use super::super::dialog::quit_all_dialog;
 use super::super::held_dialog::held_dialog;
 use super::super::test_support::FrameIn;
 use super::*;

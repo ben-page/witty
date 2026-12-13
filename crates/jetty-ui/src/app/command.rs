@@ -4,7 +4,7 @@
 
 use jetty_protocol::{ClientMsg, SessionId, TabId, TerminalId};
 
-use super::dialogs::quit_all_dialog;
+use super::dialog::quit_all_dialog;
 use super::empty_window::attach_new_profile;
 use super::{ClientApp, Confirmed, Dialog};
 use crate::command::{

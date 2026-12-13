@@ -40,7 +40,7 @@
 //! menu bar from the keyboard), `command` (menu and palette commands, and the
 //! window's facts for them), `profiles` (starting a launch), `requests`
 //! (asking the server for the selected text and the word at a click),
-//! `dialogs` (the modal dialogs and their type), `dialog_slot` (the one owner
+//! `dialog` (the modal dialogs' type), `dialogs` (their dispatcher), `dialog_slot` (the one owner
 //! of opening and closing them), `dialog_frame` (the frame they share),
 //! `help` (the Help menu's dialogs), `consent`, `held_dialog`, `name_dialog`,
 //! `paste_dialog` and `reopen` (those dialogs' views and builders),
@@ -95,6 +95,7 @@ mod client_state;
 mod command;
 mod connection;
 mod consent;
+mod dialog;
 mod dialog_frame;
 mod dialog_slot;
 mod dialogs;
@@ -210,7 +211,7 @@ use crate::settings_state::SettingsState;
 pub use crate::window_target::WindowTarget;
 use bindings::{ProfileState, load_bindings, toggle_only};
 use connection::Server;
-use dialogs::{Confirmed, Dialog, PasteFrom};
+use dialog::{Confirmed, Dialog, PasteFrom};
 #[doc(hidden)]
 pub use headless::HeadlessPorts;
 use options::not_launched;
