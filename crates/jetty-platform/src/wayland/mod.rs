@@ -6,7 +6,8 @@
 //! `wl_seat` with its keyboard and pointer and learns the latest input serial on our surface; `xdg_activation_v1`
 //! (when the compositor offers it) turns that into a token, or uses a token to activate our surface. Each keyboard's
 //! keymap, modifiers and keys also feed the key tap, which [`WindowSession::keys`] hands out. The session is the
-//! window's [`WindowSession`], and its [`TokenSource`] and [`Activator`] when the compositor offers `xdg_activation_v1`.
+//! window's [`WindowSession`], and its [`TokenSource`] and [`Activator`] when the compositor offers
+//! `xdg_activation_v1`.
 //!
 //! eframe's event loop reads the shared socket; libwayland routes our objects' events to our queue, and
 //! [`WindowSession::pump`] only dispatches what is already there. It never reads the socket, so it never blocks and

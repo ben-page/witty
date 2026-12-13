@@ -32,8 +32,9 @@
 //!   replaced binary and the reaped spawn, for `apps/client` and `apps/tray`. [`ActivationToken`] (`token.rs`) is a
 //!   token only a valid one can build.
 //! - A client window's session (`window.rs`, feature `window-session`): the traits `WindowSession` (pumped per
-//!   frame, the key tap, closed with the window) and `TokenSource` (tokens) and `Activator` (raising), and `window_session`,
-//!   which makes the one that applies to a window: the Wayland session with feature `wayland`, none elsewhere.
+//!   frame, the key tap, closed with the window) and `TokenSource` (tokens) and `Activator` (raising), and
+//!   `window_session`, which makes the one that applies to a window: the Wayland session with feature `wayland`,
+//!   none elsewhere.
 //! - Desktop modules (the font, opening files and URLs, the XDG settings portal, the Wayland session and its key
 //!   tap) name the desktop's interfaces and may use `std::os::unix` for what they speak.
 //!
@@ -86,7 +87,8 @@ pub use font::MonospaceFamilies;
 pub use keys::{KeyAction, KeyMods, KeyRecord, KeyTap, KeypadKey, MAX_KEY_RECORDS, NoKeyTap};
 #[cfg(unix)]
 pub use open::{Desktop, DesktopApp, LOGIN_SHELL_TIMEOUT, ShellEditor, XdgDesktop};
-/// The window handle traits the `WindowSession`, `TokenSource` and `Activator` methods take, at the version this crate uses.
+/// The window handle traits the `WindowSession`, `TokenSource` and `Activator` methods take, at the version this
+/// crate uses.
 #[cfg(feature = "window-session")]
 pub use raw_window_handle;
 pub use token::{ActivationToken, MAX_ACTIVATION_TOKEN};

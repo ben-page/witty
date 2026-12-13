@@ -50,7 +50,7 @@ pub(crate) fn summons(msg: ServerMsg) -> Option<Summons> {
 /// How this window is raised for a `Raise`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum RaisePlan {
-    /// Activate this window with the token, then ask for focus.
+    /// Activate this window with the token, then wait for focus (asking for attention if it does not come).
     Activate(String),
     /// Ask for the user's attention; the desktop decides (no token, or no
     /// activation to use one).

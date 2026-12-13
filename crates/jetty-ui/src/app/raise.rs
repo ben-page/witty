@@ -3,21 +3,19 @@
 //! `RaiseWorkspace` with an activation token from this window), and
 //! reporting this window's focus (`WindowFocused`).
 //!
-//! On Wayland a window cannot raise itself without a token, and winit's own
-//! tokens carry no input serial, so compositors with focus stealing
-//! prevention ignore them. The window keeps the platform's
-//! [`WindowSession`] ([`jetty_platform::window_session`], created at its
-//! first frame; on Wayland the Wayland session, `None` on X11), whose
-//! [`TokenSource`] makes tokens that carry the latest input on this window, and
-//! its [`Activator`] activates this window with a token another one obtained
-//! (each `None` without `xdg_activation_v1`). Without an activator a `Raise`
-//! asks for attention through egui. The session runs on eframe's thread only, is pumped once per
-//! frame, and is closed when the window closes. It is also the window's key
-//! tap ([`RaiseUi::key_tap`], ADR-0033).
+//! On Wayland a window cannot raise itself without a token, and winit's own tokens carry no input serial, so
+//! compositors with focus stealing prevention ignore them. The window keeps the platform's [`WindowSession`]
+//! ([`jetty_platform::window_session`], created at its first frame; on Wayland the Wayland session, `None` on
+//! X11), whose [`TokenSource`] makes tokens that carry the latest input on this window, and its [`Activator`]
+//! activates this window with a token another one obtained (each `None` without `xdg_activation_v1`). Without an
+//! activator a `Raise` asks for attention through egui; after an activation the window sends no `Focus`, waits
+//! up to [`FOCUS_WAIT`] for focus, and asks for attention if none comes. The session runs on eframe's thread
+//! only, is pumped once per frame, and is closed when the window closes. It is also the window's key tap
+//! ([`RaiseUi::key_tap`], ADR-0033).
 // A match on a wire enum names every variant, so a new variant is a compile error here (#198).
 #![deny(clippy::wildcard_enum_match_arm)]
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use jetty_platform::raw_window_handle::HasDisplayHandle;
 use jetty_platform::{ActivationToken, Activator, KeyTap, TokenSource, WindowSession};
@@ -28,6 +26,10 @@ use crate::ConnState;
 use crate::focus_report::WindowFocusReport;
 use crate::raise::{Bring, RaisePlan, RevealWait, Summons, raise_plan, summons};
 use crate::token_wait::{Answer, TOKEN_POLL, TokenWaiter};
+
+/// How long an activated window waits for the toolkit to report focus before it asks for attention: the window
+/// manager grants or refuses an activation without telling the sender, so this bound stands for a refusal.
+const FOCUS_WAIT: Duration = Duration::from_millis(500);
 
 /// The window's side of raising.
 #[derive(Default)]
@@ -45,6 +47,8 @@ pub(super) struct RaiseUi {
     claim: Option<Claim>,
     /// What was last reported with `WindowFocused`.
     window_focus: WindowFocusReport,
+    /// When the wait for focus after an activation began; `None` when no activation waits for focus.
+    focus_wait: Option<Instant>,
 }
 
 /// Who asked the window's token source for a token: a queued window launch
@@ -87,6 +91,7 @@ impl RaiseUi {
         self.reveal = RevealWait::default();
         self.claim = None;
         self.window_focus = WindowFocusReport::default();
+        self.focus_wait = None;
     }
 
     /// The key tap: the window session's when there is a session, else
@@ -182,11 +187,19 @@ impl RaiseUi {
         }
     }
 
-    /// Carries out a `Raise` that arrived ([`raise_plan`]): the command for
-    /// the window, `Focus` once activated, else a request for attention;
-    /// `None` when no `Raise` is pending.
-    fn raise_now(&mut self, window: &dyn HasDisplayHandle) -> Option<egui::ViewportCommand> {
+    /// Carries out a `Raise` that arrived ([`raise_plan`]) at `now`, when the window `focused` or not: an
+    /// activation sends no command (no `Focus`: the window manager decides) and starts the wait for focus
+    /// ([`focus_step`](Self::focus_step)), unless the window already has focus; anything else asks for
+    /// attention at once. Any new `Raise` ends the wait of an earlier one, so at most one request for
+    /// attention follows the newest. `None` when no `Raise` is pending.
+    fn raise_now(
+        &mut self,
+        window: &dyn HasDisplayHandle,
+        now: Instant,
+        focused: bool,
+    ) -> Option<egui::ViewportCommand> {
         let PendingRaise { token } = self.raise.take()?;
+        self.focus_wait = None;
         let plan = raise_plan(token, self.can_activate());
         let activated = match (&plan, self.activator()) {
             // The protocol's token rule and the platform's are the same rule (their caps are tied by a test
@@ -199,11 +212,33 @@ impl RaiseUi {
             _ => false,
         };
         tracing::debug!(?plan, activated, "raising the window");
-        Some(if activated {
-            egui::ViewportCommand::Focus
+        if activated {
+            self.focus_wait = (!focused).then_some(now);
+            None
         } else {
-            egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational)
-        })
+            Some(ATTENTION_COMMAND)
+        }
+    }
+
+    /// One frame of the wait for focus at `now`, when the window `focused` or not: focus ends the wait (a
+    /// later loss does not restart it); [`FOCUS_WAIT`] without it ends the wait with a request for attention.
+    fn focus_step(&mut self, now: Instant, focused: bool) -> Option<egui::ViewportCommand> {
+        let since = self.focus_wait?;
+        if focused {
+            self.focus_wait = None;
+            None
+        } else if now.saturating_duration_since(since) >= FOCUS_WAIT {
+            self.focus_wait = None;
+            Some(ATTENTION_COMMAND)
+        } else {
+            None
+        }
+    }
+
+    /// How long until the wait for focus is due at `now`; `None` when none waits.
+    fn focus_due_in(&self, now: Instant) -> Option<Duration> {
+        let since = self.focus_wait?;
+        Some((since + FOCUS_WAIT).saturating_duration_since(now))
     }
 
     /// Brings `target` in another window: waits for a token when this window
@@ -252,6 +287,10 @@ impl RaiseUi {
     }
 }
 
+/// A request for the user's attention: what a raise that cannot or did not activate the window sends.
+const ATTENTION_COMMAND: egui::ViewportCommand =
+    egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational);
+
 /// A `Raise` the window has not carried out yet.
 struct PendingRaise {
     /// Its activation token.
@@ -294,10 +333,21 @@ impl ClientApp {
 
     /// From `logic`, after the server's messages (so the view a `Raise`
     /// follows is applied): raises this window for a `Raise` that arrived
-    /// ([`raise_plan`]); a later `Raise` replaces an earlier one.
+    /// ([`raise_plan`]); a later `Raise` replaces an earlier one. After an activation it waits for the
+    /// window to have focus, asks for attention once [`FOCUS_WAIT`] passes without it, and repaints at that
+    /// deadline so it is seen without input.
     pub(super) fn carry_out_raise(&mut self, frame: &eframe::Frame) {
-        if let Some(cmd) = self.raise.raise_now(frame) {
+        let now = Instant::now();
+        let focused = super::window_has_focus(&self.ctx);
+        let cmd = self
+            .raise
+            .raise_now(frame, now, focused)
+            .or_else(|| self.raise.focus_step(now, focused));
+        if let Some(cmd) = cmd {
             self.ctx.send_viewport_cmd(cmd);
+        }
+        if let Some(due) = self.raise.focus_due_in(now) {
+            self.ctx.request_repaint_after(due);
         }
     }
 
@@ -646,8 +696,10 @@ mod tests {
         answered: VecDeque<String>,
         /// How many tokens were requested.
         requests: u32,
-        /// The tokens `activate` was called with (it always fails).
+        /// The tokens `activate` was called with (it fails unless `activation_ok`).
         activations: Vec<String>,
+        /// Whether `activate` succeeds.
+        activation_ok: bool,
     }
 
     impl Script {
@@ -730,10 +782,11 @@ mod tests {
             _window: &dyn HasDisplayHandle,
             token: &ActivationToken,
         ) -> Result<(), jetty_platform::PlatformError> {
-            self.script
-                .borrow_mut()
-                .activations
-                .push(token.as_str().to_owned());
+            let mut script = self.script.borrow_mut();
+            script.activations.push(token.as_str().to_owned());
+            if script.activation_ok {
+                return Ok(());
+            }
             Err(jetty_platform::PlatformError::Wayland {
                 context: "activate",
                 message: "scripted failure".to_owned(),
@@ -768,9 +821,13 @@ mod tests {
         raise.raise = Some(PendingRaise {
             token: Some("from-server".into()),
         });
-        assert_eq!(raise.raise_now(&window), Some(ATTENTION));
+        assert_eq!(raise.raise_now(&window, t0, false), Some(ATTENTION));
         assert_eq!(script.borrow().activations, ["from-server"]);
-        assert_eq!(raise.raise_now(&window), None, "carried out once");
+        assert_eq!(
+            raise.raise_now(&window, t0, false),
+            None,
+            "carried out once"
+        );
 
         // Adversarial: the token arrives after TOKEN_WAIT. The reveal has gone without one; the late token is
         // taken and dropped, and the next reveal waits for its own.
@@ -826,7 +883,7 @@ mod tests {
         raise.raise = Some(PendingRaise {
             token: Some("tok".into()),
         });
-        assert_eq!(raise.raise_now(&window), Some(ATTENTION));
+        assert_eq!(raise.raise_now(&window, t0, false), Some(ATTENTION));
         assert_eq!(
             script.borrow().requests,
             5,
@@ -835,9 +892,149 @@ mod tests {
         assert_eq!(script.borrow().activations.len(), 1, "no activation either");
     }
 
+    /// A window whose activations succeed, with a `Raise` carrying a valid token pending.
+    fn activating_window(script: &Rc<RefCell<Script>>) -> RaiseUi {
+        script.borrow_mut().activation_ok = true;
+        RaiseUi {
+            session: Some(ScriptedSession::boxed(script, true)),
+            ..RaiseUi::default()
+        }
+    }
+
+    fn raise_with_token(raise: &mut RaiseUi) {
+        raise.raise = Some(PendingRaise {
+            token: Some("from-server".into()),
+        });
+    }
+
+    const FOCUS: egui::ViewportCommand = egui::ViewportCommand::Focus;
+
+    #[test]
+    fn an_activated_raise_sends_no_focus_command() {
+        let window = DisplayHandle::web();
+        let t0 = Instant::now();
+        let script = Rc::new(RefCell::new(Script::default()));
+        let mut raise = activating_window(&script);
+        raise_with_token(&mut raise);
+        let sent = raise.raise_now(&window, t0, false);
+        assert_ne!(sent, Some(FOCUS), "no Focus after an activation");
+        assert_eq!(sent, None, "an activation sends nothing at once");
+        assert_eq!(script.borrow().activations, ["from-server"]);
+    }
+
+    #[test]
+    fn an_activated_raise_that_gets_focus_asks_for_nothing() {
+        let window = DisplayHandle::web();
+        let t0 = Instant::now();
+        let ms = Duration::from_millis;
+        let script = Rc::new(RefCell::new(Script::default()));
+        let mut raise = activating_window(&script);
+        raise_with_token(&mut raise);
+        assert_eq!(raise.raise_now(&window, t0, false), None);
+        assert_eq!(raise.focus_step(t0 + ms(50), false), None);
+        assert_eq!(raise.focus_step(t0 + ms(100), true), None);
+        assert_eq!(raise.focus_step(t0 + ms(600), true), None);
+        assert_eq!(
+            raise.focus_step(t0 + ms(700), false),
+            None,
+            "later loss: no wait"
+        );
+    }
+
+    #[test]
+    fn a_window_that_already_has_focus_does_not_wait() {
+        let window = DisplayHandle::web();
+        let t0 = Instant::now();
+        let script = Rc::new(RefCell::new(Script::default()));
+        let mut raise = activating_window(&script);
+        raise_with_token(&mut raise);
+        assert_eq!(raise.raise_now(&window, t0, true), None);
+        assert_eq!(raise.focus_step(t0 + Duration::from_secs(1), false), None);
+    }
+
+    #[test]
+    fn an_activated_raise_without_focus_asks_for_attention_once() {
+        let window = DisplayHandle::web();
+        let t0 = Instant::now();
+        let ms = Duration::from_millis;
+        let script = Rc::new(RefCell::new(Script::default()));
+        let mut raise = activating_window(&script);
+        raise_with_token(&mut raise);
+        assert_eq!(raise.raise_now(&window, t0, false), None);
+        assert_eq!(raise.focus_due_in(t0), Some(FOCUS_WAIT));
+        assert_eq!(raise.focus_step(t0 + ms(499), false), None);
+        assert_eq!(raise.focus_step(t0 + ms(500), false), Some(ATTENTION));
+        assert_eq!(raise.focus_step(t0 + Duration::from_secs(2), false), None);
+        assert_eq!(raise.focus_due_in(t0 + ms(500)), None);
+    }
+
+    #[test]
+    fn a_newer_raise_replaces_the_focus_wait() {
+        let window = DisplayHandle::web();
+        let t0 = Instant::now();
+        let ms = Duration::from_millis;
+        let script = Rc::new(RefCell::new(Script::default()));
+        let mut raise = activating_window(&script);
+        raise_with_token(&mut raise);
+        assert_eq!(raise.raise_now(&window, t0, false), None);
+        raise_with_token(&mut raise);
+        assert_eq!(raise.raise_now(&window, t0 + ms(300), false), None);
+        assert_eq!(raise.focus_step(t0 + ms(500), false), None);
+        assert_eq!(raise.focus_step(t0 + ms(800), false), Some(ATTENTION));
+        assert_eq!(raise.focus_step(t0 + ms(900), false), None);
+    }
+
+    #[test]
+    fn a_newer_raise_that_cannot_activate_ends_the_old_wait() {
+        let window = DisplayHandle::web();
+        let t0 = Instant::now();
+        let ms = Duration::from_millis;
+        let script = Rc::new(RefCell::new(Script::default()));
+        let mut raise = activating_window(&script);
+        raise_with_token(&mut raise);
+        assert_eq!(raise.raise_now(&window, t0, false), None);
+        raise.raise = Some(PendingRaise { token: None });
+        assert_eq!(
+            raise.raise_now(&window, t0 + ms(100), false),
+            Some(ATTENTION)
+        );
+        assert_eq!(
+            raise.focus_step(t0 + ms(600), false),
+            None,
+            "one request only"
+        );
+    }
+
+    #[test]
+    fn focus_from_a_click_during_the_wait_ends_it() {
+        let window = DisplayHandle::web();
+        let t0 = Instant::now();
+        let ms = Duration::from_millis;
+        let script = Rc::new(RefCell::new(Script::default()));
+        let mut raise = activating_window(&script);
+        raise_with_token(&mut raise);
+        assert_eq!(raise.raise_now(&window, t0, false), None);
+        assert_eq!(raise.focus_step(t0 + ms(200), true), None);
+        assert_eq!(raise.focus_step(t0 + ms(300), false), None);
+        assert_eq!(raise.focus_step(t0 + ms(600), false), None);
+    }
+
+    #[test]
+    fn a_reset_ends_the_focus_wait() {
+        let window = DisplayHandle::web();
+        let t0 = Instant::now();
+        let script = Rc::new(RefCell::new(Script::default()));
+        let mut raise = activating_window(&script);
+        raise_with_token(&mut raise);
+        assert_eq!(raise.raise_now(&window, t0, false), None);
+        raise.reset();
+        assert_eq!(raise.focus_step(t0 + Duration::from_secs(1), false), None);
+    }
+
     #[test]
     fn a_session_with_tokens_but_no_activator_asks_for_attention() {
         let window = DisplayHandle::web();
+        let t0 = Instant::now();
         let script = Rc::new(RefCell::new(Script::default()));
         let mut raise = RaiseUi {
             session: Some(ScriptedSession::with(&script, true, false)),
@@ -848,7 +1045,7 @@ mod tests {
         raise.raise = Some(PendingRaise {
             token: Some("tok".into()),
         });
-        assert_eq!(raise.raise_now(&window), Some(ATTENTION));
+        assert_eq!(raise.raise_now(&window, t0, false), Some(ATTENTION));
         assert!(
             script.borrow().activations.is_empty(),
             "no activator, no activation"
