@@ -66,7 +66,7 @@ reason = "CNL passes the bottom margin: the cursor ends on row 4 instead of stop
 [[failure]]
 engine = "alacritty"
 case = "cols_grow_keeps_the_screen_top"
-reason = "pulls scrollback onto the screen when widening: screen [a, bcdefgh], no scrollback, cursor (1, 7), where the plan keeps the screen top (kitty does not pull by default)"
+reason = "pulls scrollback onto the screen when widening: screen [a, bcdefgh], no scrollback, cursor (1, 7), where jetty-vt keeps the screen top (kitty does not pull by default)"
 
 [[failure]]
 engine = "alacritty"
@@ -561,7 +561,7 @@ reason = "CNL passes the bottom margin: the cursor ends on row 4 instead of stop
 [[failure]]
 engine = "rio"
 case = "cols_grow_keeps_the_screen_top"
-reason = "pulls scrollback onto the screen when widening: screen [a, bcdefgh], no scrollback, cursor (1, 7), where the plan keeps the screen top (kitty does not pull by default)"
+reason = "pulls scrollback onto the screen when widening: screen [a, bcdefgh], no scrollback, cursor (1, 7), where jetty-vt keeps the screen top (kitty does not pull by default)"
 
 [[failure]]
 engine = "rio"
