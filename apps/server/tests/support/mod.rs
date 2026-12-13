@@ -51,30 +51,47 @@ pub fn server_command_at(exe: &Path, tmp: &Path, runtime: &Path) -> Command {
     cmd
 }
 
-/// The command that builds the keeper, for failure messages.
+/// The commands that build the keeper and the client, for failure messages.
 const BUILD_KEEPER: &str = "cargo build -p jetty-keeper-app";
+const BUILD_CLIENT: &str = "cargo build -p jetty-client-app";
 
-/// Fails unless `jetty-keeper` sits beside the server under test, where the server looks first, and, when cargo's
-/// dep-info for it (`jetty-keeper.d`) sits beside it too, is newer than every source file that build read.
-/// `cargo test --workspace` (the gate) builds the keeper fresh but writes no `jetty-keeper.d` there, only
-/// `cargo build` does, so without the file only the binary's presence is checked; `cargo test -p jetty-server-app`
-/// alone does not build the keeper, so after a `cargo build` it can be stale, and the server would then run an old
-/// keeper or one from `PATH`.
+/// Fails unless `jetty-keeper` sits beside the server under test, where the server looks first; see [`require_built`].
 pub fn require_keeper() {
-    let keeper = Path::new(env!("CARGO_BIN_EXE_jetty-server")).with_file_name("jetty-keeper");
-    let built = std::fs::metadata(&keeper)
+    require_built("jetty-keeper", BUILD_KEEPER);
+}
+
+/// Fails unless `jetty`, the client, sits beside the server under test: a take-over refuses without it (the windows
+/// relaunch as the client of the new build); see [`require_built`].
+#[allow(
+    dead_code,
+    reason = "not every test crate that shares this module runs a take-over"
+)]
+pub fn require_client() {
+    require_built("jetty", BUILD_CLIENT);
+}
+
+/// Fails unless the executable `name` sits beside the server under test and, when cargo's dep-info for it
+/// (`<name>.d`) sits beside it too, is newer than every source file that build read.
+/// `cargo test --workspace` (the gate) builds the keeper and the client fresh, because each has an integration test
+/// of its own (`apps/keeper/tests`, `apps/client/tests`) and cargo builds a package's binaries for those, but it
+/// writes no `.d` file there, only `cargo build` does, so without the file only the binary's presence is checked.
+/// `cargo test -p jetty-server-app` alone builds neither, so after a `cargo build` one can be stale, and the server
+/// would then run an old keeper or one from `PATH`.
+fn require_built(name: &str, command: &str) {
+    let exe = Path::new(env!("CARGO_BIN_EXE_jetty-server")).with_file_name(name);
+    let built = std::fs::metadata(&exe)
         .and_then(|m| m.modified())
-        .unwrap_or_else(|_| panic!("no {}: run `{BUILD_KEEPER}`", keeper.display()));
-    let dep_info = keeper.with_file_name("jetty-keeper.d");
+        .unwrap_or_else(|_| panic!("no {}: run `{command}`", exe.display()));
+    let dep_info = exe.with_file_name(format!("{name}.d"));
     let deps = match std::fs::read_to_string(&dep_info) {
         Ok(deps) => deps,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
-        Err(e) => panic!("read {}: {e}; run `{BUILD_KEEPER}`", dep_info.display()),
+        Err(e) => panic!("read {}: {e}; run `{command}`", dep_info.display()),
     };
     if let Some(newer) = newer_sources(&deps, built).first() {
         panic!(
-            "{} is older than {}: run `{BUILD_KEEPER}`",
-            keeper.display(),
+            "{} is older than {}: run `{command}`",
+            exe.display(),
             newer.display()
         );
     }

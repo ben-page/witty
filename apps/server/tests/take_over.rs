@@ -14,7 +14,7 @@ use jetty_protocol::ServerMsg;
 use support::upgrade::{
     Cleanup, LIVENESS, Window, cmdline, logs, old_server, server_at, server_log, starter, stdout,
 };
-use support::{Stray, keeper_log, require_keeper, runtime_dir};
+use support::{Stray, keeper_log, require_client, require_keeper, runtime_dir};
 
 /// A `--take-over` server with nothing to take over from (no server runs, as when the keeper restarts a crashed
 /// server that was started with `--take-over`) starts as a plain server: the starter is told the upgrade did not
@@ -22,6 +22,7 @@ use support::{Stray, keeper_log, require_keeper, runtime_dir};
 #[test]
 fn a_take_over_with_nothing_to_take_over_from_starts_a_plain_server() {
     require_keeper();
+    require_client();
     let tmp = tempfile::tempdir().expect("tempdir");
     let runtime = runtime_dir(tmp.path(), "run");
     let mut sandbox = Cleanup::new(tmp.path());
@@ -56,6 +57,7 @@ fn a_take_over_with_nothing_to_take_over_from_starts_a_plain_server() {
 #[test]
 fn an_upgrade_takes_the_old_servers_terminal_over() {
     require_keeper();
+    require_client();
     let tmp = tempfile::tempdir().expect("tempdir");
     let runtime = runtime_dir(tmp.path(), "run");
     let (mut sandbox, old_pid, old, window) = old_server(tmp.path(), &runtime);

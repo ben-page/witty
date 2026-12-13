@@ -17,7 +17,7 @@ use support::upgrade::{
     LIVENESS, Screen, Window, listed_takeover_proto, logs, old_server, server_at, starter, stdout,
     upgrade, wait_file,
 };
-use support::{held, keeper_log, require_keeper, runtime_dir, server_command_at};
+use support::{held, keeper_log, require_client, require_keeper, runtime_dir, server_command_at};
 
 /// The height the busy shell's terminal is given: room for what it prints (some hundreds of counts a second, five
 /// or six characters each, wrapping from row to row) for many seconds past the upgrade, so nothing it printed scrolls
@@ -94,6 +94,7 @@ fn write_as_output_of(pid: u32, text: &str) {
 #[test]
 fn an_upgrade_keeps_a_busy_shell_and_its_screen() {
     require_keeper();
+    require_client();
     let tmp = tempfile::tempdir().expect("tempdir");
     let runtime = runtime_dir(tmp.path(), "run");
     let (mut sandbox, old_pid, old, window) = old_server(tmp.path(), &runtime);
@@ -160,6 +161,7 @@ fn an_upgrade_keeps_a_busy_shell_and_its_screen() {
 #[test]
 fn an_upgrade_keeps_a_full_screen_programs_modes() {
     require_keeper();
+    require_client();
     let tmp = tempfile::tempdir().expect("tempdir");
     let runtime = runtime_dir(tmp.path(), "run");
     let (mut sandbox, old_pid, old, window) = old_server(tmp.path(), &runtime);
@@ -209,6 +211,7 @@ fn an_upgrade_keeps_a_full_screen_programs_modes() {
 #[test]
 fn an_aborted_upgrade_leaves_the_old_server_working() {
     require_keeper();
+    require_client();
     let tmp = tempfile::tempdir().expect("tempdir");
     let runtime = runtime_dir(tmp.path(), "run");
     let (mut sandbox, old_pid, old, window) = old_server(tmp.path(), &runtime);
@@ -283,6 +286,7 @@ fn an_aborted_upgrade_leaves_the_old_server_working() {
 fn input_a_program_has_not_read_holds_an_upgrade_back() {
     const PASTE: usize = 256 * 1024;
     require_keeper();
+    require_client();
     let tmp = tempfile::tempdir().expect("tempdir");
     let runtime = runtime_dir(tmp.path(), "run");
     let (mut sandbox, old_pid, old, window) = old_server(tmp.path(), &runtime);
@@ -358,6 +362,7 @@ fn input_a_program_has_not_read_holds_an_upgrade_back() {
 #[test]
 fn a_server_that_cannot_hand_over_is_listed_as_such() {
     require_keeper();
+    require_client();
     for (blocked, want) in [(true, 0), (false, jetty_protocol::handoff::TAKEOVER_PROTO)] {
         let tmp = tempfile::tempdir().expect("tempdir");
         let runtime = runtime_dir(tmp.path(), "run");
@@ -396,6 +401,7 @@ fn a_server_that_cannot_hand_over_is_listed_as_such() {
 #[test]
 fn a_new_build_without_its_client_does_not_take_over() {
     require_keeper();
+    require_client();
     let tmp = tempfile::tempdir().expect("tempdir");
     let runtime = runtime_dir(tmp.path(), "run");
     let (mut sandbox, old_pid, old, window) = old_server(tmp.path(), &runtime);
@@ -451,6 +457,7 @@ fn a_new_build_without_its_client_does_not_take_over() {
 #[test]
 fn a_relaunch_names_the_workspace_the_window_showed() {
     require_keeper();
+    require_client();
     let tmp = tempfile::tempdir().expect("tempdir");
     let runtime = runtime_dir(tmp.path(), "run");
     let (mut sandbox, old_pid, old, first) = old_server(tmp.path(), &runtime);
