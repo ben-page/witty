@@ -1,6 +1,6 @@
 # 0054. The file-size review threshold
 
-- Status: Proposed
+- Status: Rejected (2026-12-13)
 - Date: 2026-12-12
 - Deciders: owner, Claude session
 
