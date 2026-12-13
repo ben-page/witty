@@ -445,3 +445,61 @@ Sizes below are estimates from `4e08fee0`'s line numbers; the moved items' docs 
       (`gh issue view 505 --json state`). Add the landed sha to this plan's row in
       `docs/superpowers/plans/2026-12-09-review-00-roadmap.md` only if the roadmap records shas (it does not at
       `4e08fee0`; then leave it).
+
+## Ledger of rulings
+
+Executed 2026-12-13 (base main 296140ad; rebased onto main e135af89 before landing). Each ruling: what, why, cost if
+wrong. Gate at the start: scripts 213 passed, cargo 5415 passed, 0 failed; `jetty-ui` 1500 tests; 16 doc warnings. Gate
+before landing: scripts 230 passed, cargo 5516 passed, 0 failed; `jetty-ui` 1573 tests (main 1573); 16 doc warnings
+(main's 16). Follow-up filed: an issue for `app/windows.rs` (431, grew on `main`); `app/raise.rs` (429) is #545's.
+
+- R0: the link rename (782de38f), #503 (dbaf667f) and #506 (7ed4a973) had all landed before the branch. Four files had
+  crossed the line on `main` since 4e08fee0 (`upgrade.rs` 438, `app/keys.rs` 414, `app/pointer.rs` 413,
+  `overview/preview_state.rs` 406); they became Task 9b. The plan's doc grep (`grep -c '^warning'` under `-D warnings`)
+  always prints 0, so each task counted `^error` lines instead (16 = the 16 warnings without `-D`).
+- The struct stays, its `impl` moves (T3-1, T5-1, T6-1, T7-1). A parent cannot see a child's private fields. So when a
+  parent builds a struct by literal, or the parent or a test reads its fields, the struct's definition stays in the
+  parent and its `impl` blocks and free functions move: `TabBarCache`, `TabFace`, `TabInput`, `Placed`, `Drawn`
+  (`tabs.rs`); `StatusState`, `ActivityState` (`mirror.rs`); `Shared` (`conn/mod.rs`); `WorkerCore`, `LoginEditor`
+  (`app/link_worker.rs`; Task 6 first moved it and changed a test line, and its review undid that); `PanelFrame`,
+  `PanelOutcome` (`app/activity.rs`). Cost: parents nearer the line than the plan's estimates.
+- Methods added instead of widening: `PendingSave::mark_read_applied` (T4-1, `reload`'s write of `read_applied`), and
+  Task 10's `Flight::new`/`Flight::deadline`. The five fake-desktop fields went from `pub(super)` in `app::test_support`
+  to `pub(in crate::app)`, the same reach (T2-2).
+- Re-exports only where an importer outside the folder names the item. `tab_rows_into`'s is `#[cfg(test)]`, because its
+  one outside caller is `tab_drag`'s tests (T3-2); a doc link to it became plain text. `RowText` is not re-exported
+  (T7-2). Test paths that changed: `super::super::save::WRITER_STOPPED` (T4-2), `route::route` (T5-2),
+  `drag::shapes::slot_color`, and a full `crate::…::drop_down::` path in `settings_dialog/tests/drop_down.rs`.
+- T1: `reset.rs` imports `place_end` and `assigns_at` (what it calls) from `fields`, not the three the plan named. No
+  scan excludes `layering.rs` by path. Each scan was shown failing once after the cut on a deliberate violation.
+- T2: the harness's grown items: `SavesTo`, `saves_to_channel` and `saved_states` → fakes; the store-contract test →
+  fakes' tests; `close_a_dialog_over` → pointer.
+- T6: the relaunch items added since the plan (`UpgradeHandle`, `Held`, `HeldJobs`, the executors) stay with the parent.
+  What the window sends goes to `jobs`, and running one job goes to `worker_core`.
+- T7: the Jetty-mode colours go to `chrome/colors.rs`.
+- R9: `app.rs` (599 after the cut; 622 after the rebase) and `select_mode.rs` were re-read, and their reasons are still
+  true. `app.rs`'s `impl ClientApp` holds small cross-cutting helpers, not one model's glue. `select_mode.rs` is one
+  state machine.
+- R9b: `upgrade/new_window.rs` (the offer, the run, the banner); `app/keys/focus.rs` (moving focus, cycling tabs, the
+  resize nudge); `app/pointer/hit.rs`; `overview/preview_state/typing.rs`. A review renamed `new_window` to `takeover`.
+  The rename was reverted (R9b-F): the model half shares its glue's name, `app/upgrade/new_window.rs` (paired with
+  `old_window.rs`). The two commits net to nothing. Renaming both halves away from "new window" is separate work.
+- R11: the branch was rebased before the whole-branch review, so that the review read what lands. Main moved 78
+  commits, then 3 more, and each commit was build-checked after the rebase. Main's `app/activity/rows_tests.rs` →
+  `app/activity/panel/rows_tests.rs`. Main made `conn::Peer` production for the benches, so `conn/peer.rs` is not
+  `#[cfg(test)]`; `end` and `Connection::peer` are. Main's drop-down helpers pushed `settings_dialog/controls.rs` (this
+  plan's destination) to 445, so Task 11a cut it again (`settings_dialog/drop_down.rs`). The whole-branch review found
+  two doc lines the moves had dropped (`int_value`, `move_tabs`); both are restored.
+
+Done-when table (`NONTEST` after the rebase). Plan files: `layering` 335, `app/test_support` 286, `tabs` 346,
+`app/settings_dialog/draw` 225, `app/link_worker` 284, `mirror` 394, `conn/mod` 381, `settings_state` 312, `chrome` 239,
+`app/activity` 246, `links` 303, `app/settings_dialog` 280, `term_view` 338, `activity` 359, `app/dialogs` 316,
+`tabs/drag` 331, `panes` 318, `menus/layout` 259, `upgrade` 318, `app/keys` 355, `app/pointer` 337,
+`overview/preview_state` 295. These stay past the line, with the reason in their module doc: `app.rs` 622 and
+`select_mode.rs` 446. Files the cuts created: `layering/{io 332, hooks 294, fields 361, reset 133, module_docs 66}`,
+`app/test_support/{fakes 269, frame 382, pointer 151}`, `tabs/{cache 226, styles 197, tab 257}`, `tabs/drag/shapes` 114,
+`app/settings_dialog/{page 214, controls 268, drop_down 183, save 204}`, `settings_state/{choices 105, save 122}`,
+`mirror/{statuses 66, panels 64, route 68}`, `conn/{shared 48, peer 116}`, `app/link_worker/{jobs 302,
+worker_core 265}`, `links/pill_text` 193, `term_view/positions` 127, `activity/row_text` 102, `app/activity/panel` 244,
+`chrome/colors` 392, `panes/ratios` 96, `menus/layout/lists` 178, `app/dialog` 139, `upgrade/new_window` 131,
+`app/keys/focus` 70, `app/pointer/hit` 90, `overview/preview_state/typing` 122. Task 10's check prints 0.
