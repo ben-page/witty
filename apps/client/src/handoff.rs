@@ -3,7 +3,7 @@
 use jetty_protocol::{ClientEnv, OverviewRequest};
 use jetty_ui::{Handoff, PreConnected};
 
-use crate::args::{Args, activation_token};
+use crate::args::{Args, launch_token};
 
 /// What a launch does after single window mode's handoff.
 pub(crate) enum Start {
@@ -42,7 +42,10 @@ pub(crate) fn hand_off(
     else {
         return Start::Window(None);
     };
-    let token = activation_token(std::env::var("XDG_ACTIVATION_TOKEN").ok());
+    let token = launch_token(
+        std::env::var("XDG_ACTIVATION_TOKEN").ok(),
+        std::env::var("DESKTOP_STARTUP_ID").ok(),
+    );
     // A launch refused at a wire cap is left out (the open window starts the shell). Said on stderr, as the window
     // that carries the handoff out is another process; a window this launch opens says it too.
     let launch =

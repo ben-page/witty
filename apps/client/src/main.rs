@@ -15,7 +15,8 @@
 //! In single window mode (`[workspaces] window_mode = "single"`) a launch
 //! first hands its request to a running server (`jetty_ui::hand_off`): with
 //! a window open, that window carries it out and is raised with this
-//! process's `XDG_ACTIVATION_TOKEN`, and this process exits 0 without showing
+//! process's activation token (`XDG_ACTIVATION_TOKEN`, else X11's
+//! `DESKTOP_STARTUP_ID`), and this process exits 0 without showing
 //! a window. With no window open, the same connection becomes this window's;
 //! with no server, it starts as usual. `--overview`, and the debugging
 //! options `--screenshot`, `--debug-action` and `--maximized`, open their own

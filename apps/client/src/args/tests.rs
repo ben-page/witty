@@ -219,7 +219,7 @@ fn empty_and_invalid_session_variables_are_dropped() {
 #[test]
 fn only_a_valid_activation_token_is_handed_on() {
     assert_eq!(
-        activation_token(Some("jetty-1_2:x".into())).as_deref(),
+        launch_token(Some("jetty-1_2:x".into()), None).as_deref(),
         Some("jetty-1_2:x")
     );
     for bad in [
@@ -228,9 +228,36 @@ fn only_a_valid_activation_token_is_handed_on() {
         Some("a b".into()),
         Some("a\n".into()),
     ] {
-        assert_eq!(activation_token(bad.clone()), None, "{bad:?}");
+        assert_eq!(launch_token(bad.clone(), None), None, "{bad:?}");
     }
-    assert_eq!(activation_token(Some("a".repeat(257))), None, "too long");
+    assert_eq!(launch_token(Some("a".repeat(257)), None), None, "too long");
+}
+
+#[test]
+fn the_launch_token_is_the_first_set_valid_one() {
+    let xdg = |t: &str| launch_token(Some(t.into()), Some("y".into()));
+    assert_eq!(xdg("x").as_deref(), Some("x"), "XDG_ACTIVATION_TOKEN wins");
+    assert_eq!(launch_token(None, Some("y".into())).as_deref(), Some("y"));
+    assert_eq!(
+        xdg("").as_deref(),
+        Some("y"),
+        "an empty XDG token falls through"
+    );
+    assert_eq!(
+        xdg("a b").as_deref(),
+        Some("y"),
+        "an invalid XDG token falls through"
+    );
+    assert_eq!(
+        launch_token(Some("a b".into()), None),
+        None,
+        "no valid token at all"
+    );
+    assert_eq!(
+        launch_token(None, Some(String::new())),
+        None,
+        "an empty startup ID is dropped"
+    );
 }
 
 #[test]

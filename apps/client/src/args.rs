@@ -189,11 +189,15 @@ pub(crate) fn parse_args(mut it: impl Iterator<Item = String>) -> anyhow::Result
     Ok(args)
 }
 
-/// The activation token the desktop started this process with
-/// (`XDG_ACTIVATION_TOKEN`), if it is one the protocol accepts; an empty or
-/// malformed one is dropped.
-pub(crate) fn activation_token(value: Option<String>) -> Option<WireToken> {
-    value.and_then(|t| WireToken::try_new(t).ok())
+/// The activation token the desktop started this process with: Wayland's
+/// `XDG_ACTIVATION_TOKEN`, else X11's `DESKTOP_STARTUP_ID`, whichever is first
+/// set, non-empty and one the protocol accepts. An empty or malformed value
+/// is dropped and the next one is tried.
+pub(crate) fn launch_token(xdg: Option<String>, startup_id: Option<String>) -> Option<WireToken> {
+    [xdg, startup_id]
+        .into_iter()
+        .flatten()
+        .find_map(|t| WireToken::try_new(t).ok())
 }
 
 /// This process's session variables for `Attach.env` (ADR-0030's list), read through `get`; an empty value, or one
