@@ -757,7 +757,9 @@ fn exit_in_the_last_tab_in_single_mode_shows_the_detached_workspace() {
     let own = shown_id(&a);
     let (d, _) = detached_workspace(&server);
     set_mode(&a, WindowModeView::Single);
-    wait_entry(&mut a, d, |s| !s.shown);
+    // The exit reaches the router from the test thread, not through `a`: the mode must be handled first.
+    flush(&mut a);
+    assert!(entry(&a, d).is_some_and(|s| !s.shown), "{:?}", a.workspaces);
     script(&spawner, t).exit(Some(0));
     a.wait_workspace(|w| w.id == d);
     wait_gone(&mut a, own);
