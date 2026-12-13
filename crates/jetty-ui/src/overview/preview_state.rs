@@ -3,7 +3,8 @@
 //! window's own, with its screen; the copy of the rows that fit
 //! ([`PreviewGrid`], which `visible_rows` and `visible_cols` pick; all in the
 //! child `grid`);
-//! its heading; the keys typed into it; and when it counts as seen.
+//! its heading; the keys typed into it (the child `typing`); and when it
+//! counts as seen.
 //!
 //! [`PreviewState::source`] is the one rule for the preview's screen: what
 //! the window paints and what it prepares both read it.
@@ -27,23 +28,16 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use egui::Event;
-use jetty_config::{Action, Chord};
-use jetty_protocol::{
-    ClientMsg, KeyKind, StatusView, TermUpdate, TerminalId, TerminalView, WireText,
-};
+use jetty_protocol::{ClientMsg, StatusView, TermUpdate, TerminalId, TerminalView};
 use jetty_render::GridView;
 
 use super::overlay::Effect;
-use super::paste_pin::{PasteFor, PastePin};
-use crate::input::is_modifier;
-use crate::input_router::{KeyRouter, Routed};
-use crate::key_tags::KeyTagger;
-use crate::key_units::KeyUnit;
+use crate::input_router::KeyRouter;
 use crate::status::seen_to_send;
 use crate::term_view::TermView;
 
 mod grid;
+mod typing;
 
 pub(super) use grid::PreviewGrid;
 #[cfg(test)]
@@ -175,20 +169,6 @@ impl PreviewState {
         stream.screen.as_mut()
     }
 
-    /// Types `text` into the previewed terminal as `ClientMsg::Text`, the
-    /// path a key's text takes (an input method's commit).
-    pub(super) fn type_text(&mut self, text: String, effects: &mut Vec<Effect>) {
-        let Some(term) = self.term else { return };
-        self.typed = Some(term);
-        match WireText::try_new(text) {
-            Ok(text) => {
-                effects.push(Effect::Typing(term));
-                effects.push(Effect::Send(ClientMsg::Text { term, text }));
-            }
-            Err(e) => effects.push(Effect::Notice(format!("Not typed: {e}"))),
-        }
-    }
-
     /// Takes the streamed screen (a streamed terminal that joined the
     /// window's workspace: its updates go to the window's copy now).
     pub(super) fn take_screen(&mut self) -> Option<TermView> {
@@ -302,97 +282,6 @@ impl PreviewState {
         SEEN_DWELL
             .checked_sub(now.saturating_duration_since(since))
             .filter(|d| !d.is_zero())
-    }
-
-    /// A release owed to the preview for `ev`, whatever the keyboard is at now.
-    pub(super) fn owed_release(
-        &mut self,
-        ev: &Event,
-        tagger: &KeyTagger,
-        pin: &mut PastePin,
-        effects: &mut Vec<Effect>,
-    ) {
-        let mut routed = Vec::new();
-        self.keys.owed_release(ev, tagger, &mut routed);
-        self.take_routed(routed, pin, effects);
-    }
-
-    /// One unit typed into the preview: every key is the terminal's but the
-    /// `exempt` chords (the Overview's, and Paste's while Jetty mode is on).
-    pub(super) fn route(
-        &mut self,
-        unit: &KeyUnit<'_>,
-        tagger: &mut KeyTagger,
-        exempt: &[(Chord, Action)],
-        pin: &mut PastePin,
-        effects: &mut Vec<Effect>,
-    ) {
-        let mut routed = Vec::new();
-        self.keys.route(unit, tagger, exempt, &[], &mut routed);
-        self.take_routed(routed, pin, effects);
-    }
-
-    /// Ends the frame: the releases of the preview's Keypad `*` presses.
-    pub(super) fn finish_frame(
-        &mut self,
-        tagger: &mut KeyTagger,
-        pin: &mut PastePin,
-        effects: &mut Vec<Effect>,
-    ) {
-        let mut routed = Vec::new();
-        self.keys.finish_frame(tagger, &mut routed);
-        self.take_routed(routed, pin, effects);
-    }
-
-    /// In the preview every key is the terminal's, but the Overview's and
-    /// (while Jetty mode is on) Paste's configured chords and Ctrl+Tab. The
-    /// server's engine encodes the keys, text and paste for the terminal's
-    /// modes. A press that types and text go after [`Effect::Typing`], as a
-    /// pane's do after its return to the live screen; releases and modifier
-    /// keys are just sent. A Paste pins the previewed terminal in `pin`; the
-    /// clipboard's text goes only to it (the window returns it to the live
-    /// screen as it sends it).
-    fn take_routed(&mut self, routed: Vec<Routed>, pin: &mut PastePin, effects: &mut Vec<Effect>) {
-        let term = self.term;
-        for item in routed {
-            match item {
-                Routed::Action(Action::OpenOverview) => {
-                    effects.push(Effect::RunAction(Action::OpenOverview));
-                }
-                Routed::Action(Action::Paste) if term.is_some() => {
-                    // Pinned now: the text may arrive after the selection moved.
-                    if let Some(t) = term {
-                        pin.ask(PasteFor::Preview(t));
-                    }
-                    effects.push(Effect::RequestPaste);
-                }
-                Routed::Key(event) => {
-                    if let Some(term) = term {
-                        if event.kind != KeyKind::Release && !is_modifier(&event) {
-                            self.typed = Some(term);
-                            effects.push(Effect::Typing(term));
-                        }
-                        effects.push(Effect::Send(ClientMsg::Key { term, event }));
-                    }
-                }
-                Routed::Text(text) => self.type_text(text, effects),
-                Routed::Paste(text) => {
-                    // Only into the terminal it was asked for, still
-                    // previewed; otherwise dropped.
-                    // A pin for the search box is not ours: the overlay sends
-                    // such a paste to the box before it reaches here, and
-                    // this leaves the pin alone.
-                    if let Some(PasteFor::Preview(t)) = pin.to() {
-                        pin.clear();
-                        if term == Some(t) {
-                            self.typed = Some(t);
-                            effects.push(Effect::Paste { term: t, text });
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
     }
 }
 
