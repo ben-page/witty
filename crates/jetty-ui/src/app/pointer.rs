@@ -9,19 +9,24 @@
 //! armed link is Jetty's alone: it opens the link, and neither its press nor
 //! its release reaches the program or starts a selection. The scratch
 //! terminal, when shown, is the topmost pane.
+//!
+//! `report` holds the mouse reports sent to programs and the release of held
+//! presses.
+
+mod report;
 
 use egui::{Event, LayerId, Modifiers, MouseWheelUnit, PointerButton, Pos2, Vec2};
-use jetty_protocol::{ClientMsg, MouseEvent, MouseKind, MouseMode, Pos, TabId, TerminalId};
+use jetty_protocol::{MouseKind, MouseMode, Pos, TabId, TerminalId};
 
+use self::report::{REPORTED_BUTTONS, button_number, released_in};
 use super::ClientApp;
 use crate::cell::Cell;
-use crate::input::egui_mod_bits;
-use crate::input_router::{WheelAction, cell_at, middle_paste_target, press_kind, wheel_action};
 use crate::key_mode::{InputOwner, Over};
 use crate::mirror::PaneRect;
 use crate::panes::{Separator, drag_ratio};
 use crate::paste_check::PasteKind;
 use crate::pointer::ReportedPress;
+use crate::pointer::{WheelAction, cell_at, middle_paste_target, press_kind, wheel_action};
 use crate::selection::{CopyTarget, SelKind, Selection};
 
 /// Whether the panes take no pointer input under `owner`: a dialog, or the
@@ -42,14 +47,6 @@ pub(super) fn covers_panes(owner: InputOwner) -> bool {
 
 /// Mouse report button for "no button held" on motion events.
 const NO_BUTTON: u8 = 3;
-
-/// The buttons whose presses are reported, at their report button numbers
-/// (see [`button_number`]).
-const REPORTED_BUTTONS: [PointerButton; 3] = [
-    PointerButton::Primary,
-    PointerButton::Middle,
-    PointerButton::Secondary,
-];
 
 impl ClientApp {
     /// Handles this frame's pointer events. `layer` is the panes' layer; a
@@ -164,67 +161,6 @@ impl ClientApp {
     /// The position of cell `cell` of `term`.
     pub(super) fn pos_of(&self, term: TerminalId, cell: Cell) -> Option<Pos> {
         self.mirror.term(term)?.pos_at(cell)
-    }
-
-    fn reporting(&self, term: TerminalId, mods: Modifiers) -> bool {
-        !mods.shift
-            && self
-                .mirror
-                .term(term)
-                .is_some_and(|v| v.modes.mouse != MouseMode::Off)
-    }
-
-    fn report(&self, term: TerminalId, kind: MouseKind, button: u8, cell: Cell, mods: Modifiers) {
-        let event = MouseEvent {
-            kind,
-            button,
-            col: cell.col,
-            row: cell.row,
-            mods: egui_mod_bits(mods),
-        };
-        self.send(ClientMsg::Mouse { term, event });
-    }
-
-    /// Releases each held press whose release will not reach
-    /// [`Self::release`], at its last reported cell: every one when `all` (a
-    /// dialog or the Overview covers the panes, or the window lost focus);
-    /// one whose pane left the view (another tab shown, the scratch terminal
-    /// hidden, the terminal closed); one whose button egui counts as up
-    /// (`down`, by report button number) with no release in this pass: a
-    /// lost release, delivered in a pass that did not run `pointer` (the
-    /// window hidden, the panes not drawn).
-    fn release_lost_presses(&mut self, down: [bool; 3], all: bool, mods: Modifiers) {
-        for (i, button) in REPORTED_BUTTONS.into_iter().enumerate() {
-            let Some(press) = self.pointer.reported(i) else {
-                continue;
-            };
-            let lost = all
-                || self.inner_of(press.term).is_none()
-                || (!down[i] && !released_in(&self.events, button));
-            if lost {
-                self.release_reported(i, None, mods);
-            }
-        }
-    }
-
-    /// Reports the release of the press held for report button `i`, to the
-    /// terminal that got the press: at the cell of that terminal under `pos`
-    /// (clamped to its grid, whichever pane `pos` is over), else at the last
-    /// cell reported for the press. A press whose terminal is gone from this
-    /// window (closed, or moved to another window or workspace) is
-    /// forgotten: the server releases a press whose terminal left the
-    /// window's reach.
-    fn release_reported(&mut self, i: usize, pos: Option<Pos2>, mods: Modifiers) {
-        let Some(press) = self.pointer.let_go(i) else {
-            return;
-        };
-        if self.mirror.term(press.term).is_none() {
-            return;
-        }
-        let cell = pos
-            .and_then(|p| self.cell(press.term, p))
-            .unwrap_or(press.cell);
-        self.report(press.term, MouseKind::Release, press.button, cell, mods);
     }
 
     fn press(
@@ -452,43 +388,7 @@ impl ClientApp {
         }
     }
 
-    /// Sends `count` wheel steps at the pointer's cell; the engine decides
-    /// what the program receives.
-    fn report_wheel(&self, term: TerminalId, pos: Pos2, up: bool, count: u32, mods: Modifiers) {
-        let Some(cell) = self.cell(term, pos) else {
-            return;
-        };
-        let kind = if up {
-            MouseKind::WheelUp
-        } else {
-            MouseKind::WheelDown
-        };
-        for _ in 0..count {
-            self.report(term, kind, 0, cell, mods);
-        }
-    }
-
     pub(super) fn active_tab_id(&self) -> Option<TabId> {
         self.mirror.active_tab_id()
-    }
-}
-
-/// Whether `events` hold a release of `button`.
-fn released_in(events: &[Event], button: PointerButton) -> bool {
-    events.iter().any(|e| {
-        matches!(
-            e,
-            Event::PointerButton { button: b, pressed: false, .. } if *b == button
-        )
-    })
-}
-
-/// Mouse report button numbers: 0 left, 1 middle, 2 right.
-fn button_number(b: PointerButton) -> Option<u8> {
-    match b {
-        PointerButton::Primary => Some(0),
-        PointerButton::Middle => Some(1),
-        PointerButton::Secondary => Some(2),
-        _ => None,
     }
 }

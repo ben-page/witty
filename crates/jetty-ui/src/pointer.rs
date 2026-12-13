@@ -11,13 +11,23 @@
 //! reconnect replaces the whole state. `app/pointer.rs`, `app/drags.rs`,
 //! `app/scrollbar.rs` and `app/scratch.rs` route the pointer's events
 //! here.
+//!
+//! Its child modules hold the pure rules: `clicks` (multi-click counting, the
+//! cell under a point, the selection a press starts, the middle-click paste
+//! target) and `wheel` (what a wheel movement does, and the fractional
+//! remainder).
 
 use jetty_protocol::{Pos, TabId, TerminalId};
 
 use crate::cell::Cell;
-use crate::input_router::{ClickCounter, WheelAccum};
 use crate::mirror::Mirror;
 use crate::panes::Separator;
+
+pub(crate) use clicks::{ClickCounter, MULTI_CLICK_SECS, cell_at, middle_paste_target, press_kind};
+pub(crate) use wheel::{WheelAccum, WheelAction, wheel_action};
+
+mod clicks;
+mod wheel;
 
 /// A separator being dragged.
 #[derive(Clone, Copy, Debug, PartialEq)]

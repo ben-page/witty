@@ -27,7 +27,7 @@ use super::model::{
 };
 use super::overlay::{RowKey, key_of};
 use super::row_text::{self, RowText};
-use crate::input_router::{ClickCounter, MULTI_CLICK_SECS};
+use crate::pointer::{ClickCounter, MULTI_CLICK_SECS};
 use crate::status::clears_on_sight;
 
 /// Selectable rows a page key moves before the list has been drawn.

@@ -475,7 +475,7 @@ fn clicks_apart_with(
 /// two clicks further apart than that are two single clicks in both.
 #[test]
 fn a_double_click_opens_a_row_at_the_panes_pace() {
-    use crate::input_router::{ClickCounter, MULTI_CLICK_SECS};
+    use crate::pointer::{ClickCounter, MULTI_CLICK_SECS};
     use jetty_protocol::{Pos, ScreenView};
     let reveal_3 = ClientMsg::Reveal {
         term: term(3),
@@ -674,7 +674,7 @@ fn reveal(n: u64) -> ClientMsg {
 /// before the click sequence ends, so the second press lands on 4 again.
 #[test]
 fn a_double_click_below_a_pinned_row_opens_it() {
-    use crate::input_router::MULTI_CLICK_SECS;
+    use crate::pointer::MULTI_CLICK_SECS;
     let mut app = with_a_pinned_row();
     let p = row_center(&app, 4);
     let repaints = watch_repaints(&app);
@@ -703,7 +703,7 @@ fn a_double_click_below_a_pinned_row_opens_it() {
 /// ends, so 4 opens, and then 3 is gone.
 #[test]
 fn a_double_click_below_a_pinned_row_opens_it_when_the_server_drops_the_pin_between() {
-    use crate::input_router::MULTI_CLICK_SECS;
+    use crate::pointer::MULTI_CLICK_SECS;
     let mut app = with_a_pinned_row();
     let p = row_center(&app, 4);
     clicks_apart_with(&mut app, p, MULTI_CLICK_SECS - 0.05, |app, t0| {
@@ -781,7 +781,7 @@ fn a_hidden_window_ends_the_click_hold_below_a_pinned_row() {
 /// row now there (5), and nothing opens.
 #[test]
 fn a_slow_second_click_below_a_pinned_row_is_a_single_click() {
-    use crate::input_router::MULTI_CLICK_SECS;
+    use crate::pointer::MULTI_CLICK_SECS;
     let mut app = with_a_pinned_row();
     let p = row_center(&app, 4);
     clicks_apart(&mut app, p, MULTI_CLICK_SECS + 0.05);
@@ -797,7 +797,7 @@ fn a_slow_second_click_below_a_pinned_row_is_a_single_click() {
 /// click on the row now under the pointer (5), and nothing opens.
 #[test]
 fn a_key_between_two_clicks_below_a_pinned_row_rebuilds_at_once() {
-    use crate::input_router::MULTI_CLICK_SECS;
+    use crate::pointer::MULTI_CLICK_SECS;
     let mut app = with_a_pinned_row();
     let p = row_center(&app, 4);
     clicks_apart_with(&mut app, p, MULTI_CLICK_SECS - 0.05, |app, t0| {
