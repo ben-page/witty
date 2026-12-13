@@ -8,7 +8,7 @@ use toml_edit::{DocumentMut, Item, Table, Value};
 use crate::ConfigError;
 use crate::schema::settings::{Settings, line_col, parse};
 
-/// A value the config file holds.
+/// A value the config file holds: a scalar, or a list of strings.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub enum SettingValue {
@@ -20,6 +20,8 @@ pub enum SettingValue {
     Float(f64),
     /// A string.
     Str(String),
+    /// A list of strings, written as a one-line array.
+    List(Vec<String>),
 }
 
 impl SettingValue {
@@ -39,6 +41,7 @@ impl SettingValue {
             Self::Int(i) => Value::from(*i),
             Self::Float(f) => Value::from(*f),
             Self::Str(s) => Value::from(s.as_str()),
+            Self::List(items) => Value::Array(items.iter().map(String::as_str).collect()),
         }
     }
 }
@@ -63,7 +66,8 @@ pub struct SettingEdit {
 /// unless the edits caused it: a key that had no error and has one after the
 /// edits (a profile whose shortcut an edit to `[keys]` takes) refuses them. A
 /// top-level key is the first segment of an edit's key (`font` for
-/// `font.size_px`).
+/// `font.size_px`). A top-level array of strings (`shell`) is one setting; a
+/// table, inline table or array of tables is not.
 ///
 /// # Errors
 /// [`ConfigError::Parse`] if `text` is not TOML, [`ConfigError::Edit`] if an
@@ -113,7 +117,9 @@ pub fn edit_text(path: &Path, text: &str, edits: &[SettingEdit]) -> Result<Strin
 /// spacing and trailing comment) and the table's form (header, inline,
 /// dotted). A missing table becomes a `[table]` header; removing from a
 /// missing table or removing a missing key is a no-op. A one-segment key
-/// whose value is a table or a list is refused.
+/// whose value is a table, an inline table or an array that is not an array of
+/// strings is refused; an array of strings (empty included) is one setting,
+/// replaced whole (comments inside its brackets are lost).
 fn apply(doc: &mut DocumentMut, edit: &SettingEdit) -> Result<(), String> {
     let mut parts = edit.key.split('.');
     let (table, key) = match (parts.next(), parts.next(), parts.next()) {
@@ -123,14 +129,19 @@ fn apply(doc: &mut DocumentMut, edit: &SettingEdit) -> Result<(), String> {
         }
         _ => return Err(format!("{:?} is not a setting key", edit.key)),
     };
-    // A table or a list in any form (header, inline, array of tables, array)
-    // is not one setting: setting or removing it would replace them all.
+    // A table in any form (header, inline, array of tables) or an array that
+    // is not all strings is not one setting: setting or removing it would
+    // replace them all. An array of strings is one setting.
     if table.is_none()
-        && doc
-            .get(key)
-            .is_some_and(|item| !item.is_value() || item.is_inline_table() || item.is_array())
+        && doc.get(key).is_some_and(|item| match item.as_value() {
+            None => true,
+            Some(Value::Array(a)) => !a.iter().all(Value::is_str),
+            Some(v) => v.is_inline_table(),
+        })
     {
-        return Err(format!("{key} is a table or a list, not a setting"));
+        return Err(format!(
+            "{key} is a table or a list of tables, not a setting"
+        ));
     }
     let Some(value) = &edit.value else {
         match table {
@@ -652,12 +663,17 @@ mod tests {
     }
 
     #[test]
-    fn a_root_key_that_is_an_inline_table_or_array_is_not_removed_or_replaced() {
+    fn a_root_table_or_array_of_tables_is_not_removed_or_replaced() {
         for (key, text) in [
             ("font", "font = { size_px = 15.0 }\n"),
-            ("shell", "shell = [\"zsh\"]\n"),
+            ("profiles", "profiles = [{ name = \"a\" }]\n"),
+            ("profiles", "[[profiles]]\nname = \"a\"\n"),
         ] {
-            for value in [None, Some(SettingValue::Str("x".into()))] {
+            for value in [
+                None,
+                Some(SettingValue::Str("x".into())),
+                Some(SettingValue::List(vec!["x".into()])),
+            ] {
                 let err = refused(text, &[edit(key, value.clone())]);
                 assert!(
                     matches!(err, ConfigError::Edit { .. }),
@@ -665,6 +681,85 @@ mod tests {
                 );
             }
         }
+    }
+
+    fn list(items: &[&str]) -> SettingValue {
+        SettingValue::List(items.iter().map(|s| (*s).to_owned()).collect())
+    }
+
+    #[test]
+    fn a_list_is_written_as_an_array() {
+        let out = changed(
+            "",
+            &edit(
+                "font.fallbacks",
+                Some(list(&["Noto Sans CJK JP", "Symbols Nerd Font Mono"])),
+            ),
+        );
+        assert_eq!(
+            out,
+            "[font]\nfallbacks = [\"Noto Sans CJK JP\", \"Symbols Nerd Font Mono\"]\n"
+        );
+        assert_eq!(
+            loaded(&out).font.fallbacks,
+            ["Noto Sans CJK JP", "Symbols Nerd Font Mono"]
+        );
+    }
+
+    #[test]
+    fn special_characters_in_a_list_round_trip() {
+        // Written through `to_toml` directly: `edit_text` refuses the empty
+        // name, as the loader does.
+        let items = ["a\"b", r"c\d", "日本", ""];
+        let mut doc = DocumentMut::new();
+        doc["fallbacks"] = Item::Value(list(&items).to_toml());
+        let out = doc.to_string();
+        let doc: DocumentMut = out.parse().unwrap();
+        let back: Vec<&str> = doc["fallbacks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        assert_eq!(back, items);
+    }
+
+    #[test]
+    fn a_root_string_array_is_one_setting() {
+        let text = "shell = [\"zsh\"] # mine\n\n[font]\nsize_px = 15.0\n";
+        assert_eq!(
+            changed(text, &edit("shell", Some(list(&["fish", "-l"])))),
+            "shell = [\"fish\", \"-l\"] # mine\n\n[font]\nsize_px = 15.0\n"
+        );
+        let out = changed(text, &edit("shell", None));
+        assert!(!out.contains("shell"), "{out}");
+        assert!(out.ends_with("[font]\nsize_px = 15.0\n"), "{out}");
+        assert_eq!(
+            changed("shell = []\n", &edit("shell", Some(list(&["fish"])))),
+            "shell = [\"fish\"]\n"
+        );
+    }
+
+    #[test]
+    fn a_list_edits_inline_and_dotted_forms() {
+        let e = edit("font.fallbacks", Some(list(&["B"])));
+        assert_eq!(
+            changed("font = { size_px = 15.0, fallbacks = [\"A\"] }\n", &e),
+            "font = { size_px = 15.0, fallbacks = [\"B\"] }\n"
+        );
+        assert_eq!(
+            changed("font.size_px = 15.0\nfont.fallbacks = [\"A\"]\n", &e),
+            "font.size_px = 15.0\nfont.fallbacks = [\"B\"]\n"
+        );
+    }
+
+    #[test]
+    fn a_multi_line_list_is_replaced_whole() {
+        let text = "[font]\nfallbacks = [\n  \"A\", # first\n  \"B\",\n] # mine\n";
+        assert_eq!(
+            changed(text, &edit("font.fallbacks", Some(list(&["B", "A"])))),
+            "[font]\nfallbacks = [\"B\", \"A\"] # mine\n"
+        );
     }
 
     #[test]
