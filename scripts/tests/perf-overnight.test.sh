@@ -28,6 +28,10 @@ if [ -n "${INHIBIT_PID_FILE:-}" ]; then
   if [ -s "$INHIBIT_PID_FILE" ] && kill -0 "$(cat "$INHIBIT_PID_FILE")" 2>/dev/null; then echo "$name alive" >> "$INHIBIT_LOG"; else echo "$name dead" >> "$INHIBIT_LOG"; fi
 fi
 case "$name" in
+  cargo)
+    # The engine gate runs through cargo (tools/vt-reference); its exit is $ENGINE_GATE_RC.
+    [[ " $* " != *" -- gate "* ]] || exit "${ENGINE_GATE_RC:-0}"
+    ;;
   release-gate)
     folder="$RG_ROOT/target/gate/rg-stub"; mkdir -p "$folder"
     echo "release-gate: $folder"
@@ -47,7 +51,7 @@ STUB
 for s in release-gate bench-idle-mem bench-slice perf-latency profile-windowed bench-headless profile-headless bench-ab; do
   cp "$STUBS/stub.sh" "$STUBS/scripts/$s.sh"
 done
-for b in jetty-drainbench vt-diff cargo; do cp "$STUBS/stub.sh" "$STUBS/bin/$b"; chmod +x "$STUBS/bin/$b"; done
+for b in jetty-drainbench cargo; do cp "$STUBS/stub.sh" "$STUBS/bin/$b"; chmod +x "$STUBS/bin/$b"; done
 printf '#!/usr/bin/env bash\ntouch "$BUILD_MARKER"\nexit "${BUILD_RC:-0}"\n' > "$STUBS/build.sh"
 cat > "$STUBS/inhibit.sh" <<'STUB'
 #!/usr/bin/env bash
@@ -89,7 +93,7 @@ calls() { awk '{ print $1 }' "$ORDER_LOG" | awk '!seen[$0]++' | tr '\n' ' ' | se
 row() { grep -E "^$1 " <<<"$OUT_TXT"; }
 refused() { [ $rc -eq 2 ] && [ ! -s "$ORDER_LOG" ] && [ ! -e "$BUILD_MARKER" ] && [ ! -e "$R/target/gate" ] && [ -n "$ERR_TXT" ]; }
 
-HEADLESS_ROWS="bench-headless thread-stats profile-headless criterion vt-diff-gate ab-noise ab-switch idle-1 idle-10 idle-30"
+HEADLESS_ROWS="bench-headless thread-stats profile-headless criterion engine-gate ab-noise ab-switch idle-1 idle-10 idle-30"
 
 t_dry_run_lists_every_step_and_does_nothing() {
   setup a; run --dry-run
@@ -100,19 +104,21 @@ t_dry_run_lists_every_step_and_does_nothing() {
 }
 t_full_run_in_order_exits_0() {
   setup b; run
-  local want="release-gate profile-windowed bench-headless jetty-drainbench profile-headless cargo vt-diff bench-ab"
+  local want="release-gate profile-windowed bench-headless jetty-drainbench profile-headless cargo bench-ab"
   [ $rc -eq 0 ] && [ "$(calls)" = "$want" ] && [ -e "$BUILD_MARKER" ] \
     && [ "$(head -1 <<<"$OUT_TXT")" = "perf-overnight: $RUN" ] && grep -q "sha: $SHA" "$RUN/env.txt" \
     && row release-gate | grep -q '^release-gate PASS ' && [ "$(grep -cE '^[a-z0-9-]+ (PASS|DONE) ' <<<"$OUT_TXT")" = 12 ] \
     && [ -s "$RUN/summary.txt" ] && grep -q '^release-gate folder: ' "$RUN/summary.txt" && [ -e "$RUN/03-bench-headless.txt" ] \
     && grep -q "^bench-ab HEAD " "$ORDER_LOG" && grep -q "^bench-ab $SHA " "$ORDER_LOG" \
     && [ "$(grep -c -- '--idle 30 --services' "$ORDER_LOG")" = 9 ] && grep -q -- '--terminals 30' "$ORDER_LOG" \
-    && grep -q -- "--runs 5 --thread-stats $T/data" "$ORDER_LOG" && grep -q '^vt-diff gate' "$ORDER_LOG" && grep -q '^vt-diff bench' "$ORDER_LOG" \
+    && grep -q -- "--runs 5 --thread-stats $T/data" "$ORDER_LOG" && grep -q '^cargo run --release --locked --manifest-path tools/vt-reference/Cargo.toml -- gate ' "$ORDER_LOG" \
+    && grep -q '^cargo run --release --locked --manifest-path tools/vt-reference/Cargo.toml -- bench ' "$ORDER_LOG" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc calls='$(calls)' out=$OUT_TXT"
 }
-t_criterion_runs_four_benches_with_the_baseline() {
+t_criterion_runs_the_hot_path_benches_with_the_baseline() {
   setup c; PERF_OVERNIGHT_BASELINE=night1 run
-  [ "$(grep -c -- '--save-baseline night1' "$ORDER_LOG")" = 4 ] \
+  [ "$(grep -c -- '--save-baseline night1' "$ORDER_LOG")" = 9 ] \
+    && grep -q '^cargo bench -p jetty-vt --bench state_vt ' "$ORDER_LOG" && grep -q '^cargo bench -p jetty-render --bench atlas ' "$ORDER_LOG" \
     && grep -q '^cargo bench -p jetty-term --bench pipeline ' "$ORDER_LOG" && grep -q '^cargo bench -p jetty-ui --bench grid_apply ' "$ORDER_LOG" \
     && grep -q '^cargo bench -p jetty-render --bench prepare ' "$ORDER_LOG" && grep -q '^cargo bench -p vt-diff --bench feed ' "$ORDER_LOG" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "log=$(cat "$ORDER_LOG")"
@@ -131,9 +137,9 @@ t_unfit_window_environment_skips_windowed_but_runs_headless() {
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$OUT_TXT"
 }
 t_engine_gate_outcomes() {
-  setup f; VT_DIFF_RC=3 run; local r3="$rc" o3; o3="$(row vt-diff-gate)"
-  setup f2; VT_DIFF_RC=2 run; local o2; o2="$(row vt-diff-gate)"
-  [ "$r3" = 1 ] && grep -q '^vt-diff-gate FAIL ' <<<"$o3" && grep -q '^vt-diff-gate NOT MEASURED ' <<<"$o2" \
+  setup f; ENGINE_GATE_RC=3 run; local r3="$rc" o3; o3="$(row engine-gate)"
+  setup f2; ENGINE_GATE_RC=2 run; local o2; o2="$(row engine-gate)"
+  [ "$r3" = 1 ] && grep -q '^engine-gate FAIL ' <<<"$o3" && grep -q '^engine-gate NOT MEASURED ' <<<"$o2" \
     && row ab-noise | grep -q '^ab-noise DONE ' \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "o3='$o3' o2='$o2'"
 }

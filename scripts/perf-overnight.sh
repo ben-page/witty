@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Overnight performance run: every measurement of the v1 performance wave (W5 and W6 Step 3 of
-# docs/superpowers/plans/2026-12-06-v1-performance.md) in one unattended run, into one folder. #172.
+# Overnight performance run: every measurement the performance wave starts from (#172; the wave is #5), the windowed
+# gates and the headless baselines, in one unattended run, into one folder.
 #
 # Usage: REFRESH_HZ=<your monitor's Hz> scripts/perf-overnight.sh [--dry-run]
 #   --dry-run  prints the steps it would run and exits 0; it builds and measures nothing.
@@ -15,9 +15,11 @@
 #   headless  bench-headless      A=jetty-drainbench ROUNDS=5 scripts/bench-headless.sh (`cat` and every vtebench case)
 #             thread-stats        jetty-drainbench --runs 5 --thread-stats on the 100 MB file
 #             profile-headless    scripts/profile-headless.sh for cat, scrolling, scrolling_fullscreen and dense_cells
-#             criterion           cargo bench for jetty-term pipeline, jetty-ui grid_apply, jetty-render prepare and
-#                                 vt-diff feed, saved as the baseline $PERF_OVERNIGHT_BASELINE (default wave-base)
-#             vt-diff-gate        vt-diff gate (ADR-0020's engine speed and memory gate), then vt-diff bench
+#             criterion           cargo bench for the hot-path benches standards §3 names, each saved as the baseline
+#                                 $PERF_OVERNIGHT_BASELINE (default wave-base)
+#             engine-gate         ADR-0020's engine speed and memory gate, then its throughput table over the three
+#                                 engines: `cargo run --release --locked --manifest-path tools/vt-reference/Cargo.toml
+#                                 -- gate`, then `-- bench` (the reference engines live outside the workspace, ADR-0031)
 #             ab-noise            scripts/bench-ab.sh HEAD (the A/A noise floor)
 #             ab-switch           scripts/bench-ab.sh $SWITCH_BASE (default 8530aaa, the last commit on rio-vt)
 #             idle-1, idle-10, idle-30   jetty-drainbench --idle 30 --services with 1, 10 and 30 terminals, 3 runs each
@@ -26,7 +28,7 @@
 # kernel.perf_event_paranoid <= 1 the profiles get call graphs (CALLGRAPH=1).
 #
 # Outcomes per step: release-gate PASS (exit 0), FAIL (1), UNFIT (2: the environment was refused; the rest of the
-#   windowed part is skipped, the headless part still runs). vt-diff-gate PASS (0), NOT MEASURED (2), FAIL (3),
+#   windowed part is skipped, the headless part still runs). engine-gate PASS (0), NOT MEASURED (2), FAIL (3),
 #   ERROR (other). Every other step DONE (0) or ERROR (non-zero). A failing step never stops the run; exit 130 from
 #   a step, or Ctrl-C, does. Steps after a stop are NOT RUN.
 # Exit:  0 every step PASS or DONE · 1 any other outcome · 2 refused (below) or the build failed · 130 cancelled
@@ -84,7 +86,7 @@ if [ "$WINDOWED" = 1 ]; then
 fi
 if [ "$HEADLESS" = 1 ]; then
   STEPS+=("headless bench-headless" "headless thread-stats" "headless profile-headless" "headless criterion"
-          "headless vt-diff-gate" "headless ab-noise" "headless ab-switch" "headless idle-1" "headless idle-10" "headless idle-30")
+          "headless engine-gate" "headless ab-noise" "headless ab-switch" "headless idle-1" "headless idle-10" "headless idle-30")
 fi
 
 if [ "$DRY" = 1 ]; then
@@ -238,17 +240,20 @@ step_profile-headless() {
 }
 step_criterion() {
   local pb rc=0
-  for pb in "jetty-term pipeline" "jetty-ui grid_apply" "jetty-render prepare" "vt-diff feed"; do
+  for pb in "jetty-vt state_vt" "jetty-vt history" "jetty-vt search" "jetty-term pipeline" "jetty-ui grid_apply" \
+            "jetty-render prepare" "jetty-render build_row" "jetty-render atlas" "vt-diff feed"; do
     echo "== cargo bench -p ${pb% *} --bench ${pb#* } -- --save-baseline $BASELINE"
     $CARGO bench -p "${pb% *}" --bench "${pb#* }" -- --save-baseline "$BASELINE"; one "$?" || return 130
   done
   return "$rc"
 }
-step_vt-diff-gate() {
+VT_REFERENCE=(run --release --locked --manifest-path tools/vt-reference/Cargo.toml --)
+step_engine-gate() {
   local rc
-  "$BIN/vt-diff" gate; rc=$?
-  echo "== vt-diff bench"
-  "$BIN/vt-diff" bench || [ "$rc" != 0 ] || rc=1
+  $CARGO "${VT_REFERENCE[@]}" gate; rc=$?
+  [ "$rc" != 130 ] && [ "$INTERRUPTED" = 0 ] || return 130
+  echo "== vt-reference bench"
+  $CARGO "${VT_REFERENCE[@]}" bench || [ "$rc" != 0 ] || rc=1
   return "$rc"
 }
 step_ab-noise()  { bash "$S/bench-ab.sh" HEAD; }
@@ -268,10 +273,10 @@ step_idle-30() { idle_n 30; }
 # outcome <name> <rc>: the summary word for a finished step.
 outcome() {
   case "$1:$2" in
-    release-gate:0|idle:0|slice:0|latency:0|vt-diff-gate:0) echo PASS ;;
-    release-gate:1|idle:1|slice:1|latency:1|vt-diff-gate:3)  echo FAIL ;;
+    release-gate:0|idle:0|slice:0|latency:0|engine-gate:0) echo PASS ;;
+    release-gate:1|idle:1|slice:1|latency:1|engine-gate:3)  echo FAIL ;;
     release-gate:2|idle:2|slice:2|latency:2) echo UNFIT ;;
-    vt-diff-gate:2) echo "NOT MEASURED" ;;
+    engine-gate:2) echo "NOT MEASURED" ;;
     *:0) echo DONE ;;
     *) echo ERROR ;;
   esac
