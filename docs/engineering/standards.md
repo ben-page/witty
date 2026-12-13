@@ -187,7 +187,7 @@ A new crate needs a reason that its neighbors can't absorb. Prefer a module insi
 
 ## 4. Documentation
 
-- Every public item in library crates has rustdoc (`missing_docs` enforced). Every crate's `lib.rs` opens with a module doc that explains its role and what it must not depend on.
+- Every public item in library crates has rustdoc (`missing_docs` enforced; the gate builds the docs with warnings denied, so a broken or private-item link fails it). Every crate's `lib.rs` opens with a module doc that explains its role and what it must not depend on.
 - **ADRs** live in `docs/adr/NNNN-kebab-title.md`, using the template in `docs/adr/0000-template.md`.
   - Write one for any decision that's expensive to reverse, or that a future session might reasonably second-guess.
   - A changed decision revises its ADR in place, quoting the replaced text in a `## Revisions` section; an obsolete ADR keeps its body and changes only its status (`docs/rules/process/docs-and-rules.md`).

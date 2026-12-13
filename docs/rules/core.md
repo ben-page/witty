@@ -28,7 +28,8 @@ Every session loads this file. For anything else, read the one file [the index](
 - Nothing blocks a PTY read loop or the render loop; no per-cell or per-frame allocation on hot paths; PTY input is
   written on its own thread.
 - TDD. These pass before every commit (`scripts/check.sh`): `cargo fmt`, the script tests (`scripts/tests/run-all.sh`),
-  `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` and `cargo deny check`.
+  `cargo clippy --workspace --all-targets -- -D warnings`, `cargo doc --workspace --no-deps` with
+  `RUSTDOCFLAGS="-D warnings"`, `cargo test --workspace` and `cargo deny check`.
 - Use the domain vocabulary (window, workspace, tab, terminal, session, context) in code, UI and docs (ADR-0006).
 - Conventional Commits, scoped by crate (`feat(jetty-core): …`).
 
