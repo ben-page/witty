@@ -18,8 +18,8 @@ never links `jetty-dbus` or `jetty-tray` stands.
   background thread, within 1 s; no answer (no bus, no portal, a late answer) falls back to fontconfig's.
 - **The call lives in `jetty-platform`, behind feature `desktop-settings`**, which only `jetty-ui` enables. The
   server stays free of D-Bus: `cargo tree -p jetty-server -e all | grep -c jetty-dbus` prints 0.
-- As with feature `wayland` (ADR-0021, R24), a `cargo build --workspace` unifies the feature into every dependent's
-  `jetty-platform`; `cargo tree -p jetty-server` has no path to it.
+- As with feature `wayland` (ADR-0021, "Feature unification"), a `cargo build --workspace` unifies the feature into
+  every dependent's `jetty-platform`; `cargo tree -p jetty-server` has no path to it.
 
 ## Alternatives considered
 - **The server or the tray helper asks the portal and tells the windows.** A wire change, and the server would link
