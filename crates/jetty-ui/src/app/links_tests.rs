@@ -35,6 +35,9 @@ fn app() -> ClientApp {
     let mut app = ClientApp::for_test();
     app.show(one_pane());
     app.add_term(term(1), term_view(80, 24, 10, 0));
+    // A frame lays the window out (its chrome included), as positions are read from it; what
+    // the first frame sends by itself is dropped.
+    app.settle();
     app
 }
 

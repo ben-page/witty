@@ -397,6 +397,9 @@ fn sep_drag_loses_its_tab(leave: fn(&mut ClientApp), other: usize) {
     assert!(dragged > 0.5, "the drag moved the split: {dragged}");
     app.take_sent();
     leave(&mut app);
+    // What the frame sends by itself for the tab change (focus reports, the panes' sizes) is
+    // dropped; a frame with no move leaves the drag alone.
+    app.settle();
     app.move_to(pos2(g.x, g.y - 100.0));
     assert!(
         app.pointer.sep_drag().is_none(),
@@ -448,6 +451,9 @@ fn separator_drag_ends_when_its_tab_closes() {
     ws.tabs.remove(0);
     ws.active_tab = 0;
     app.show(ws);
+    // What the frame sends by itself for the tab change (focus reports, the panes' sizes) is
+    // dropped; a frame with no move leaves the drag alone.
+    app.settle();
     app.move_to(pos2(g.x, g.y - 100.0));
     assert!(
         app.pointer.sep_drag().is_none(),

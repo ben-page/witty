@@ -732,9 +732,9 @@ impl ClientApp {
         self.pass_with(time, vec![release], |_, _| {});
     }
 
-    /// The pointer moves to `pos`.
+    /// The pointer moves to `pos`, in one frame.
     pub(super) fn move_to(&mut self, pos: Pos2) {
-        self.feed(vec![Event::PointerMoved(pos)]);
+        self.frame(FrameIn::new(vec![Event::PointerMoved(pos)]));
     }
 
     /// Runs one egui pass at `time` seconds with no input events, calling
