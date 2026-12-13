@@ -20,9 +20,9 @@ Jetty's keys work; **off** means every key goes to the program.
 
 - **Jetty mode**: on or off, for the whole app (every window). Never "lock" in the UI: "locked" means the opposite in
   Zellij, the web's Keyboard Lock API and VM keyboard capture. **(owner)**
-- **Menu letter**: the letter shown on a top menu or an entry. Today it is derived from the label (`menu_tree.rs`).
-  The top menus today are File, Edit, Pane, Tab, Workspace and Help (f, e, p, t, w, h); there is no Window menu
-  since `6b385262`, though `docs/user/keyboard.md` still lists one (stage 1 fixes the doc).
+- **Menu letter**: the letter shown on a top menu or an entry. Since stage 1 every built-in letter is set explicitly
+  where its entry is built (`menus/tree.rs`). The top menus are File, Edit, Pane, Tab, Workspace and Help (f, e, p, t,
+  w, h); there is no Window menu since `6b385262`.
 - **Menu chord**: a chord modifier plus a top menu's letter, then entry letters: Ctrl+T, N.
 - **Chord modifier**: Ctrl or Alt, the keys that start a menu chord.
 - **Direct shortcut**: a one-press binding in `[keys]` (Ctrl+Shift+T, Ctrl+Comma, F12, ...).
@@ -60,8 +60,9 @@ Jetty's keys work; **off** means every key goes to the program.
 - **The mouse still does everything**: the menus, the right-click menus, the pill, tabs, selection, middle-click
   paste. **(owner)**
 - Surfaces that own the keyboard while open keep their keys: dialogs (the palette and Settings included), the search
-  bar, select mode, resize mode and the Overview. Jetty mode decides only what a key does when it would otherwise reach
-  a terminal. **(call)** Since the shortcuts that open those surfaces are off, they are reached with the mouse.
+  bar, select mode, resize mode and the Overview's list and search box (its preview is a terminal: Ctrl+F there opens
+  File, as over a pane). Jetty mode decides only what a key does when it would otherwise reach a terminal. **(call)**
+  Since the shortcuts that open those surfaces are off, they are reached with the mouse.
 
 ### Toggling
 
@@ -119,7 +120,7 @@ and the popup). The goal is that **nothing moves or pops when Ctrl or Alt is pre
   clashes (for example `alt+t` while Tab's letter is `t` and Alt is a chord modifier). **(call)**
 - **`menu_mode` loses its default chord (Ctrl+Shift+Space)**; the action stays bindable. Ctrl+Shift+Space is also
   taken by fcitx5 and IBus. **(call)**
-- **Letters are a promise.** Today they are derived from labels; once they are chords they are muscle memory. The
+- **Letters are a promise.** They were derived from labels until stage 1; as chords they are muscle memory. The
   built-in letters are chosen on purpose and set explicitly (plan 16's `CommandSpec` letter) and stay pinned by the
   existing snapshot test (`built_in_letters_are_pinned`). A letter never moves because of window state (already the
   rule: an entry that cannot run is greyed, not removed). **(call)**
