@@ -72,18 +72,22 @@ pub struct ChromeColors {
     /// `tab_hover`.
     pub tab_text: Color32,
     /// Emphasised text; readable on `bg`, `hover`, `active`, `popup_hover`,
-    /// `button`, `button_hover`, `tab_active`, `card` and `card_header`.
+    /// `button`, `button_hover`, `tab_active`, `card` and `card_header`, and
+    /// never weaker than `text` on `bg`, `popup` and `menu`.
     pub strong: Color32,
     /// Ordinary chrome text; readable on `bg`, `hover`, `popup`, `active`,
     /// `popup_hover`, `button`, `tab_active`, `card` and `card_header`.
     pub text: Color32,
-    /// De-emphasised text. Guarded only against `bg` and `popup`: draw it on
-    /// unfilled chrome and in pop-ups, never on a `hover` or `active` fill
-    /// (use `text` there, or `card_dim` in an Overview card).
+    /// De-emphasised text: the scheme's bright black, or `text` toward the
+    /// background where bright black reads stronger than `text`; never reads
+    /// stronger than `text`. Guarded only against `bg`, `popup` and `menu`:
+    /// draw it on unfilled chrome, in pop-ups and in menus, never on a `hover`
+    /// or `active` fill (use `text` there, or `card_dim` in an Overview card).
     pub dim: Color32,
-    /// De-emphasised text inside an Overview card; readable on `card`,
-    /// `card_header`, `tab_hover` and `tab_active` (a card's rows at rest,
-    /// selected and hovered).
+    /// De-emphasised text inside an Overview card, from the same source as
+    /// `dim`; readable on `card`, `card_header`, `tab_hover` and `tab_active`
+    /// (a card's rows at rest, selected and hovered). `text` sits at the
+    /// contrast floor on `tab_active`, so this reads level with `text` there.
     pub card_dim: Color32,
     /// The chrome is dark: white contrasts more with `bg` than black does.
     /// Text is guarded toward white on a dark chrome, toward black on a
@@ -128,11 +132,28 @@ pub(crate) fn contrast(a: Rgb, b: Rgb) -> f32 {
 /// steps until its contrast against every fill is at least `min`; unchanged
 /// when it already is.
 ///
-/// A scheme's own colours do not always read on its chrome: solarized's
+/// A scheme's own colours do not always read on its chrome: solarized-dark's
 /// bright black is its background, so the dim text would vanish. The guard
 /// keeps the scheme's hue and moves as little as it can.
 fn ensure_contrast(color: Rgb, fills: &[Rgb], min: f32, dark: bool) -> Rgb {
-    let ok = |c: Rgb| fills.iter().all(|&f| contrast(c, f) >= min);
+    toward_extreme(color, dark, |c| {
+        fills.iter().all(|&f| contrast(c, f) >= min)
+    })
+}
+
+/// `color`, moved toward white (`dark` chrome) or black (light chrome) in 1%
+/// steps until it reads at least as strongly as `than` on every fill;
+/// unchanged when it already does.
+fn outread(color: Rgb, than: Rgb, fills: &[Rgb], dark: bool) -> Rgb {
+    toward_extreme(color, dark, |c| {
+        fills.iter().all(|&f| contrast(c, f) >= contrast(than, f))
+    })
+}
+
+/// `color` if `ok` holds for it, else the first 1% step from it toward white
+/// (`dark` chrome) or black (light chrome) for which `ok` holds; the extreme
+/// itself when none does.
+fn toward_extreme(color: Rgb, dark: bool, ok: impl Fn(Rgb) -> bool) -> Rgb {
     if ok(color) {
         return color;
     }
@@ -145,6 +166,24 @@ fn ensure_contrast(color: Rgb, fills: &[Rgb], min: f32, dark: bool) -> Rgb {
         .map(|k| mix(color, target, f32::from(k) / 100.0))
         .find(|&c| ok(c))
         .unwrap_or(target)
+}
+
+/// De-emphasised text on `fills`: the scheme's bright black, guarded to
+/// [`MIN_CONTRAST`], when it reads weaker than `text` on `bar`. Where it reads
+/// stronger (solarized-light's bright black is its darkest colour), `text`
+/// moved toward `bg` in 1% steps as far as [`MIN_CONTRAST`] on every fill
+/// allows: the faintest readable colour on that line, so the step down from
+/// `text` is as large as the floor permits.
+fn dim_text(bright_black: Rgb, text: Rgb, (bar, bg): (Rgb, Rgb), fills: &[Rgb], dark: bool) -> Rgb {
+    if contrast(bright_black, bar) <= contrast(text, bar) {
+        return ensure_contrast(bright_black, fills, MIN_CONTRAST, dark);
+    }
+    let ok = |c: Rgb| fills.iter().all(|&f| contrast(c, f) >= MIN_CONTRAST);
+    (1u8..=100)
+        .map(|k| mix(text, bg, f32::from(k) / 100.0))
+        .take_while(|&c| ok(c))
+        .last()
+        .unwrap_or(text)
 }
 
 /// The fills moved away from the text extreme (toward black on a dark chrome,
@@ -207,7 +246,9 @@ fn hint_fills(bar: Rgb, fg: Rgb, dark: bool) -> (Rgb, Rgb, Rgb, Rgb) {
 
 /// The chrome's colours for `scheme`: the background a few percent toward the
 /// foreground (hover, active and pop-ups further along), text from the scheme's
-/// foreground and bright black, kept readable by [`ensure_contrast`].
+/// foreground and bright black, kept readable by [`ensure_contrast`] and in
+/// order: `dim` reads no stronger than `text`, and `strong` no weaker, on the
+/// bar, pop-ups and menus (see [`dim_text`] and [`outread`]).
 #[must_use]
 #[allow(clippy::too_many_lines)] // one role per line: the fill and guard lists name every colour
 pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
@@ -270,6 +311,40 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
     );
     let guard = |c: Rgb, fills: &[Rgb]| ensure_contrast(c, fills, MIN_CONTRAST, dark);
     let (hint_edge, hint_lit, hint_lit_edge, pill_on) = hint_fills(bar, fg, dark);
+    let strong = guard(
+        fg,
+        &[
+            bar,
+            hover,
+            active,
+            popup_hover,
+            button,
+            button_hover,
+            tab_active,
+            card,
+            card_header,
+            menu,
+            menu_hover,
+            hint_lit,
+        ],
+    );
+    let text = guard(
+        mix(fg, bg, 0.25),
+        &[
+            bar,
+            hover,
+            popup,
+            active,
+            popup_hover,
+            button,
+            tab_active,
+            card,
+            card_header,
+            menu,
+            menu_hover,
+            pill_on,
+        ],
+    );
     ChromeColors {
         menu: color32(menu),
         menu_hover: color32(menu_hover),
@@ -290,44 +365,21 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
         card: color32(card),
         card_header: color32(card_header),
         tab_text: color32(guard(mix(fg, bg, 0.10), &[tab, tab_hover])),
-        strong: color32(guard(
-            fg,
-            &[
-                bar,
-                hover,
-                active,
-                popup_hover,
-                button,
-                button_hover,
-                tab_active,
-                card,
-                card_header,
-                menu,
-                menu_hover,
-                hint_lit,
-            ],
-        )),
-        text: color32(guard(
-            mix(fg, bg, 0.25),
-            &[
-                bar,
-                hover,
-                popup,
-                active,
-                popup_hover,
-                button,
-                tab_active,
-                card,
-                card_header,
-                menu,
-                menu_hover,
-                pill_on,
-            ],
-        )),
-        dim: color32(guard(scheme.palette[8], &[bar, popup, menu])),
-        card_dim: color32(guard(
+        strong: color32(outread(strong, text, &[bar, popup, menu], dark)),
+        text: color32(text),
+        dim: color32(dim_text(
             scheme.palette[8],
+            text,
+            (bar, bg),
+            &[bar, popup, menu],
+            dark,
+        )),
+        card_dim: color32(dim_text(
+            scheme.palette[8],
+            text,
+            (bar, bg),
             &[card, card_header, tab_hover, tab_active],
+            dark,
         )),
         dark,
     }
@@ -945,6 +997,74 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn the_text_roles_read_in_order_on_every_scheme() {
+        // `card_dim` is guarded on `tab_active`, where `text` already sits at MIN_CONTRAST, so it
+        // reads level with `text` in a card: card_dim/text measures 0.994 to 1.000 on crisp-dark,
+        // crisp-light, jetty-dark and gruvbox-dark. 2% keeps them while failing a card_dim that
+        // reads clearly stronger than the text beside it.
+        const CARD_DIM_SLACK: f32 = 1.02;
+        for name in SCHEME_NAMES {
+            let c = chrome_colors(&scheme(name).unwrap());
+            for fill in [c.bg, c.popup, c.menu] {
+                let (d, t, s) = (
+                    contrast32(c.dim, fill),
+                    contrast32(c.text, fill),
+                    contrast32(c.strong, fill),
+                );
+                assert!(d >= MIN_CONTRAST, "{name}: dim on {fill:?} is {d:.2}");
+                assert!(
+                    d <= t,
+                    "{name}: dim {d:.2} outreads text {t:.2} on {fill:?}"
+                );
+                assert!(
+                    t <= s,
+                    "{name}: text {t:.2} outreads strong {s:.2} on {fill:?}"
+                );
+            }
+            for fill in [c.card, c.card_header, c.tab_hover, c.tab_active] {
+                let (d, t) = (contrast32(c.card_dim, fill), contrast32(c.text, fill));
+                assert!(
+                    d / t <= CARD_DIM_SLACK,
+                    "{name}: card_dim {d:.2} outreads text {t:.2} on {fill:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn strong_moves_until_it_reads_at_least_as_strongly_as_text() {
+        // No bundled scheme needs it (their strong already outreads their text), so the rule is
+        // checked on its own: a dark chrome whose strong is greyer than its text.
+        let (fills, text) = ([Rgb(30, 30, 30), Rgb(20, 20, 20)], Rgb(200, 200, 200));
+        let strong = outread(Rgb(150, 150, 150), text, &fills, true);
+        for f in fills {
+            assert!(
+                contrast(strong, f) >= contrast(text, f),
+                "{strong:?} on {f:?}"
+            );
+        }
+        let already = Rgb(230, 230, 230);
+        assert_eq!(outread(already, text, &fills, true), already);
+    }
+
+    #[test]
+    fn the_ordered_schemes_keep_their_text_roles() {
+        // (dim, text, strong, card_dim): these schemes' bright black already reads weaker than
+        // their text, so the ordering leaves them as they were.
+        let hex = |c: Color32| format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b());
+        for (name, roles) in [
+            ("crisp-dark", ["#8b8d96", "#b3b3b3", "#dadada", "#b1b3b9"]),
+            ("crisp-light", ["#4e5157", "#4e4f51", "#1c1e22", "#4c4f55"]),
+            ("jetty-dark", ["#8b8b8b", "#aeaeae", "#d8d8d8", "#aeaeae"]),
+            ("gruvbox-dark", ["#a6998d", "#c9c0a8", "#ebdbb2", "#c7c0b8"]),
+        ] {
+            let c = chrome_colors(&scheme(name).unwrap());
+            let got = [c.dim, c.text, c.strong, c.card_dim].map(hex);
+            assert_eq!(got, roles, "{name}");
         }
     }
 
