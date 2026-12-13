@@ -5,7 +5,7 @@
 //! it never resizes the panes). The model is [`crate::search`].
 
 use egui::text::{CCursor, TextFormat};
-use egui::{Event, RichText, TextStyle, Ui};
+use egui::{Event, RichText, Sense, TextStyle, Ui, pos2, vec2};
 use jetty_protocol::{Pos, PosRange, SearchOutcome, TermUpdate, TerminalId};
 use jetty_render::SelRange;
 
@@ -21,6 +21,10 @@ use crate::term_view::{TermView, range_cells};
 /// The most characters of the query the bar shows (its end, where typing
 /// happens).
 const SHOWN_QUERY_CHARS: usize = 48;
+
+/// The widest the bar's text gets, in monospace characters: the query it
+/// shows and the caret.
+const SHOWN_WIDTH_CHARS: u16 = 49;
 
 impl ClientApp {
     /// Opens the search bar on `term`, ending the other modes; an
@@ -165,8 +169,19 @@ impl ClientApp {
                 );
                 let galley = ui.painter().layout_job(job);
                 let at = galley.pos_from_cursor(CCursor::new(caret));
-                let resp = ui.label(galley);
-                placed = Some((resp.rect, at.translate(resp.rect.min.to_vec2())));
+                // No wider than the longest query the bar shows: a longer
+                // preedit shows its end, or its caret when that is further
+                // left.
+                let glyph = ui.fonts_mut(|f| f.glyph_width(&format.font_id, '0'));
+                let max_w = glyph * f32::from(SHOWN_WIDTH_CHARS);
+                let size = vec2(galley.size().x.min(max_w), galley.size().y);
+                let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+                let end = rect.left().min(rect.right() - galley.size().x);
+                let start = end.max(rect.left() - at.left());
+                ui.painter()
+                    .with_clip_rect(rect.intersect(ui.clip_rect()))
+                    .galley(pos2(start, rect.top()), galley, format.color);
+                placed = Some((rect, at.translate(vec2(start, rect.top()))));
                 if bar.regex {
                     ui.label(RichText::new(".*").monospace().strong());
                 }

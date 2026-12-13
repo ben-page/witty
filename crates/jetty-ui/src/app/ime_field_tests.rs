@@ -283,3 +283,45 @@ fn the_search_boxs_caret_stays_in_the_box() {
         out.rect
     );
 }
+
+#[test]
+fn a_long_preedit_keeps_the_search_bar_in_its_pane() {
+    let (_, pane) = bar_open().pane_rects(term(1));
+    // A preedit wider than the pane, its caret at its end, then at its start
+    // (the input method converting its first characters).
+    for active in [None, Some(0..2)] {
+        let mut app = bar_open();
+        app.frame(vec![text(&"a".repeat(40))]);
+        let long = egui::Event::Ime(egui::ImeEvent::Preedit {
+            text: "nihao".repeat(30),
+            active_range_chars: active.clone(),
+        });
+        // The bar is placed by its right edge from last frame's size, so
+        // the frame it grows in draws it out of place; egui draws the next
+        // frame at once after any input (`InputState::wants_repaint_after`),
+        // which puts it back.
+        let grew = app.frame(vec![long]);
+        assert!(
+            grew.viewport_output
+                .get(&egui::ViewportId::ROOT)
+                .is_some_and(|v| v.repaint_delay.is_zero()),
+            "the next frame follows at once"
+        );
+        let out = app
+            .frame(Vec::new())
+            .platform_output
+            .ime
+            .expect("the input method is on");
+        assert!(
+            pane.contains_rect(out.rect),
+            "{active:?}: {:?} in {pane:?}",
+            out.rect
+        );
+        assert!(
+            out.rect.contains(out.cursor_rect.center()),
+            "{active:?}: {:?} in {:?}",
+            out.cursor_rect,
+            out.rect
+        );
+    }
+}
