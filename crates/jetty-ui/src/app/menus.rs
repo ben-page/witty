@@ -75,10 +75,13 @@ impl ClientApp {
 
     /// Whether the menu chords and the Alt tap work now: while an input
     /// method shows a preedit, Ctrl and Alt keys are its own, while Jetty
-    /// mode is off they are the program's, and while a dialog is open it owns
-    /// the keyboard.
+    /// mode is off they are the program's, and while a dialog, the search
+    /// bar or select mode is open it owns the keyboard.
     fn chords_on(&self) -> bool {
-        self.jetty_mode && !self.ime.showing() && !self.dialog.is_open()
+        self.jetty_mode
+            && !self.ime.showing()
+            && !self.dialog.is_open()
+            && !matches!(self.mode, KeyMode::Search(_) | KeyMode::Select(_))
     }
 
     /// The chord modifiers that open menus now (none while

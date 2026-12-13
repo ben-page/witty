@@ -70,7 +70,8 @@ impl ClientApp {
     /// Feeds this frame's events to the hint light and returns what the
     /// badges show by. Armed and not yet lit, it asks for the frame that
     /// lights it. Only while the chords can fire ([`Self::live_chords`]: not
-    /// with Jetty mode off, a preedit showing or a dialog open) does it light.
+    /// with Jetty mode off, a preedit showing, or a dialog, the search bar or
+    /// select mode open) does it light.
     fn light_hints(&mut self) -> HintFacts {
         let chords = self.live_chords();
         let light = &mut self.hint_light;

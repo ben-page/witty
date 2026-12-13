@@ -135,3 +135,24 @@ fn no_light_while_a_dialog_owns_the_keyboard() {
     let delay = held.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
     assert!(delay.as_secs_f64() > HINT_LIGHT_DELAY, "woke in {delay:?}");
 }
+
+#[test]
+fn no_light_while_the_search_bar_or_select_mode_owns_the_keyboard() {
+    use crate::mirror::test_views::term;
+    type Enter = fn(&mut ClientApp);
+    let cases: [(&str, Enter); 3] = [
+        ("the panes", |_| {}),
+        ("the search bar", |a| a.open_search(term(1))),
+        ("select mode", |a| a.enter_select_mode(term(1))),
+    ];
+    for (name, enter) in cases {
+        let mut app = ClientApp::keyboard_on_1();
+        app.settle();
+        enter(&mut app);
+        let now = app.ctx.input(|i| i.time);
+        app.frame(FrameIn::idle().at(now + 1.0));
+        let held = hold_ctrl(&mut app, now + 2.0);
+        let want = if name == "the panes" { TITLES.len() } else { 0 };
+        assert_eq!(lit_badges(&app, &held), want, "Ctrl held over {name}");
+    }
+}
