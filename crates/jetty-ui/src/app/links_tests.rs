@@ -14,7 +14,9 @@ use jetty_render::{LinkLook, SelRange};
 
 use super::ClientApp;
 use super::link_worker::LinkWorker;
-use super::test_support::{AREA, CELL_PX, DesktopCall, FakeDesktop, FakeFiles, term, term_view};
+use super::test_support::{
+    AREA, CELL_PX, DesktopCall, FakeDesktop, FakeFiles, FrameIn, term, term_view,
+};
 use crate::cell::Cell;
 use crate::links::{Opener, PillText, pill_text};
 
@@ -368,7 +370,7 @@ fn a_selection_drag_or_leaving_the_pane_drops_the_hover() {
     app.release_at(at(&app, 3, 2));
     app.take_sent();
     hovering_url(&mut app, 4, 2, 2, 10);
-    app.feed(vec![egui::Event::PointerGone]);
+    app.frame(FrameIn::new(vec![egui::Event::PointerGone]));
     assert!(app.links.hover().is_none(), "the pointer left the window");
     assert_eq!(requests(&app), []);
 }
@@ -1394,7 +1396,7 @@ fn focus_lost_after_a_consumed_press_forgets_it() {
     );
     app.press_button_with(at(&app, 5, 2), PointerButton::Primary, Modifiers::CTRL);
     assert!(app.link_press, "the press was Jetty's");
-    app.feed(vec![egui::Event::WindowFocused(false)]);
+    app.frame(FrameIn::new(vec![egui::Event::WindowFocused(false)]));
     assert!(!app.link_press, "a lost focus ends it, as it ends a drag");
     app.take_sent();
     click_with(&mut app, 20, 2, Modifiers::NONE);
