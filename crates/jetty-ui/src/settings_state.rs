@@ -3,12 +3,12 @@
 //! settings dialog's preview),
 //! the port to the file, the dialog's pending Save and the file's errors.
 //!
-//! Readers ask it for the value in effect ([`WindowSettings::get`],
-//! [`WindowSettings::font_px`], [`WindowSettings::tab_style`],
-//! [`WindowSettings::tab_position`]); nothing else keeps a copy. A menu's
+//! Readers ask it for the value in effect ([`SettingsState::get`],
+//! [`SettingsState::font_px`], [`SettingsState::tab_style`],
+//! [`SettingsState::tab_position`]); nothing else keeps a copy. A menu's
 //! tab choice is set in the file's values, as the panel's open state is,
 //! until the file has it: the dialog, a preview and Cancel all see it. A
-//! read of the file goes in through [`WindowSettings::reload`], which keeps
+//! read of the file goes in through [`SettingsState::reload`], which keeps
 //! a value whose write is pending. A change of the values in effect returns a
 //! [`Shown`]; what it sets off in the window (the renderer, the bindings,
 //! the chrome) is `app/settings_dialog.rs`'s. Menu and drag choices are saved
@@ -100,13 +100,13 @@ pub(crate) struct Preview {
 pub(crate) struct PendingSave {
     /// The edits the Save handed to the file: the keys a failure with no
     /// file read after it (the writer stopped) puts back
-    /// ([`WindowSettings::without_save`]).
+    /// ([`SettingsState::without_save`]).
     edits: Vec<SettingEdit>,
     /// The saving dialog's base, the settings from before the Save: the
     /// values its keys go back to.
     base: Settings,
     /// Whether a read of the file applied while the Save was pending
-    /// ([`WindowSettings::reload`]): the window then shows the file, which
+    /// ([`SettingsState::reload`]): the window then shows the file, which
     /// a failure leaves as it is. Reads come from the writer thread, in
     /// order, so one that applied was made before the Save's write.
     read_applied: bool,
@@ -129,7 +129,7 @@ impl PendingSave {
 }
 
 /// The window's settings and its overrides of them (see the module docs).
-pub(crate) struct WindowSettings {
+pub(crate) struct SettingsState {
     /// The config file's values as last read, as the window keeps them: a
     /// value whose write is pending keeps the window's, and the window's
     /// own choices it saves (a menu's tab style and position, whether panels
@@ -153,7 +153,7 @@ pub(crate) struct WindowSettings {
     errors: Vec<String>,
 }
 
-impl WindowSettings {
+impl SettingsState {
     /// The settings `file` loaded at start, saved and read through `port`.
     pub(crate) fn new(file: Settings, port: Box<dyn SettingsPort>) -> Self {
         Self {

@@ -7,16 +7,16 @@ use super::*;
 use crate::settings_port::fake::{FilePort, TestPort};
 
 /// Window settings over the defaults, and the port's handle.
-fn window() -> (WindowSettings, TestPort) {
+fn window() -> (SettingsState, TestPort) {
     let port = TestPort::default();
     (
-        WindowSettings::new(Settings::default(), Box::new(port.clone())),
+        SettingsState::new(Settings::default(), Box::new(port.clone())),
         port,
     )
 }
 
 /// A reload of `new` with no dialog open and no drag.
-fn reload(ws: &mut WindowSettings, new: Settings) -> Shown {
+fn reload(ws: &mut SettingsState, new: Settings) -> Shown {
     ws.reload(new, false, |_| None)
 }
 
@@ -349,9 +349,9 @@ fn font_steps_are_clamped_and_unchanged_sizes_are_ignored() {
 /// Window settings writing a real file at `path`, whose reads nobody takes.
 /// A queued save waits for the port's end, so a stalled test thread never
 /// sees it written early.
-fn writing(path: &std::path::Path) -> WindowSettings {
+fn writing(path: &std::path::Path) -> SettingsState {
     const NEVER: std::time::Duration = std::time::Duration::from_secs(3600);
-    WindowSettings::new(
+    SettingsState::new(
         Settings::default(),
         Box::new(FilePort::start(
             path,

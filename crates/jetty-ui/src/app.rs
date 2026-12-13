@@ -34,7 +34,7 @@
 //! once for the activity panel and the consent dialog),
 //! `client_state` (saving the scratch height and the Overview layout),
 //! `menu_settings` (zoom, tab style, tab position, saving the font size,
-//! through `crate::window_settings`), `settings_dialog` (the settings
+//! through `crate::settings_state`), `settings_dialog` (the settings
 //! dialog's state and the one way settings reach the window), `pointer`
 //! (mouse and wheel), `drags`
 //! (separator and activity panel edge drags), `scrollbar` (the
@@ -173,7 +173,7 @@ use crate::pointer::PointerState;
 use crate::profiles::{ProfileLabel, launch_spec, profile_labels};
 use crate::selection::SelectionState;
 use crate::settings_port::SettingsPort;
-use crate::window_settings::WindowSettings;
+use crate::settings_state::SettingsState;
 pub use crate::window_target::WindowTarget;
 use render_changes::RenderChanges;
 
@@ -608,7 +608,7 @@ pub struct ClientApp {
     /// The settings in effect: the file's values as last read and this
     /// window's overrides, the port to the file, the settings dialog's
     /// pending Save and the file's errors.
-    settings: WindowSettings,
+    settings: SettingsState,
     bindings: Vec<(Chord, Action)>,
     /// The shortcut text of the New button's window and split rows.
     new_shortcuts: NewShortcuts,
@@ -837,7 +837,7 @@ impl ClientApp {
             chrome,
             bindings,
             new_shortcuts,
-            settings: WindowSettings::new(opts.settings, settings_port),
+            settings: SettingsState::new(opts.settings, settings_port),
             profiles,
             settings_path: opts.settings_path,
             ppp,

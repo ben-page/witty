@@ -1,7 +1,7 @@
 //! Menu-chosen settings: the font size (zoom, per window and never saved on its own), the tab
 //! style and the tab position, applied at once; the tab settings and Save Font Size as Default
 //! are queued for the config file. The values are
-//! [`WindowSettings`](crate::window_settings::WindowSettings)'s.
+//! [`SettingsState`](crate::settings_state::SettingsState)'s.
 
 use jetty_config::{TabPosition, TabStyle};
 

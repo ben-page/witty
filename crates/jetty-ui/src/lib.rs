@@ -33,7 +33,7 @@
 //! select mode's keyboard cursor and selection (`select_mode`), the latency
 //! trace's update stamps (`latency`), the window title (`window_title`), what a new window shows (`window_target`), the
 //! settings in effect with this window's overrides of them
-//! (`window_settings`), a launch's handoff to the window used most recently
+//! (`settings_state`), a launch's handoff to the window used most recently
 //! in single window mode (`handoff`, which connects before the window
 //! opens), a lost GPU device closing the window with a failure
 //! (`device_loss`), the GPU power preference a window asks for (`gpu`), and
@@ -107,6 +107,7 @@ mod select_mode;
 mod selection;
 mod settings_dialog;
 mod settings_port;
+mod settings_state;
 mod shortcuts;
 mod status;
 mod system_fonts;
@@ -120,7 +121,6 @@ mod test_frame;
 mod toast;
 mod token_wait;
 mod window_life;
-mod window_settings;
 mod window_target;
 mod window_title;
 mod workspaces;

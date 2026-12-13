@@ -163,7 +163,7 @@ fn a_save_reply_after_the_dialog_closed_still_applies() {
 }
 
 #[test]
-// Two cases of one duty; the accessors of `WindowSettings` reflowed it past
+// Two cases of one duty; the accessors of `SettingsState` reflowed it past
 // the limit.
 #[allow(clippy::too_many_lines)]
 fn a_failed_save_after_the_dialog_closed_is_not_silent() {

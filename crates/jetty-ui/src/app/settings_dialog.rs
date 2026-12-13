@@ -2,7 +2,7 @@
 //!
 //! A file reload, a preview of the dialog's draft and Cancel each change the
 //! settings in effect in
-//! [`WindowSettings`](crate::window_settings::WindowSettings), and the window
+//! [`SettingsState`](crate::settings_state::SettingsState), and the window
 //! carries the change out through [`ClientApp::settings_shown`], so the three
 //! cannot drift apart. A Save's answer carries the file as read after the
 //! write, which applies as a reload does, whether or not the dialog that saved is still
@@ -23,7 +23,7 @@ use super::{ClientApp, Dialog, NewShortcuts, chrome, load_bindings, opacity_noti
 use crate::settings_dialog::draft::Draft;
 use crate::settings_dialog::open_config::open_config_launch;
 use crate::settings_dialog::search::search;
-use crate::window_settings::{PendingSave, Preview, Shown, next_font_px};
+use crate::settings_state::{PendingSave, Preview, Shown, next_font_px};
 
 mod draw;
 mod prompt;
@@ -316,7 +316,7 @@ impl ClientApp {
     /// reload (so a reload or a zoom applied meanwhile is not undone, and a
     /// newer settings dialog rebases onto it). With no such read (the
     /// writer stopped) it puts back only what the Save changed, the reload
-    /// way ([`WindowSettings::without_save`](crate::window_settings::WindowSettings::without_save)):
+    /// way ([`SettingsState::without_save`](crate::settings_state::SettingsState::without_save)):
     /// each of the Save's keys goes back to its value from before the Save,
     /// unless a read of the file applied while the Save was pending (the
     /// window then shows the file already). A menu choice of a key the Save
@@ -365,7 +365,7 @@ impl ClientApp {
     }
 
     /// Carries out a change of the settings in effect, from `shown.before`
-    /// to what [`WindowSettings::get`](crate::window_settings::WindowSettings::get)
+    /// to what [`SettingsState::get`](crate::settings_state::SettingsState::get)
     /// gives now: colours, font (a zoomed window keeps its size; the font
     /// size is `shown.font_px`), ligatures, emoji, cursor, opacity, the
     /// unfocused panes' dim, shortcuts, profiles, the activity panel and
@@ -416,7 +416,7 @@ impl ClientApp {
     }
 
     /// One good reload of the config file, through
-    /// [`WindowSettings::reload`](crate::window_settings::WindowSettings::reload):
+    /// [`SettingsState::reload`](crate::settings_state::SettingsState::reload):
     /// a value with a save pending keeps what the window shows. With the
     /// settings dialog open, the held result becomes the draft's new base
     /// and the draft's preview is shown; otherwise the held result is.

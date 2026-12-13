@@ -83,9 +83,9 @@ use crate::conn::{Connection, Peer};
 pub(super) use crate::mirror::test_views::{split, tabs, term, term_view, with_scratch};
 use crate::new_button::NewShortcuts;
 use crate::settings_port::fake::TestPort;
+use crate::settings_state::SettingsState;
 use crate::term_view::TermView;
 use crate::test_events as events;
-use crate::window_settings::WindowSettings;
 
 /// The pane area every test app lays out: 1200 × 800 points at the origin.
 pub(super) const AREA: Rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(1200.0, 800.0));
@@ -558,7 +558,7 @@ impl ClientApp {
             cell_px: CELL_PX,
             render_changes: RenderChanges::default(),
             transparent: false,
-            settings: WindowSettings::new(settings, Box::new(TestPort::default())),
+            settings: SettingsState::new(settings, Box::new(TestPort::default())),
             mirror: crate::mirror::Mirror::default(),
             activity_galleys: super::galley_cache::LayoutCache::default(),
             seqs: Vec::new(),
