@@ -5,9 +5,10 @@
 
 use std::io;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::thread::{self, ThreadId};
+use std::time::{Duration, Instant};
 
-use crossbeam_channel::{Receiver, Sender, bounded};
+use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 use egui::{Key, OutputCommand};
 use jetty_config::{SettingValue, entry};
 use jetty_platform::ActivationToken;
@@ -16,7 +17,10 @@ use jetty_protocol::{
     WireVec, WorkspaceId,
 };
 
-use super::super::test_support::{AREA, FrameIn, split, tabs, term, term_view};
+use super::super::link_worker::{Executor, Job, LinkWorker, Reply};
+use super::super::test_support::{
+    AREA, FakeDesktop, FakeFiles, FrameIn, split, tabs, term, term_view,
+};
 use super::super::{ClientApp, Confirmed, Dialog, Server};
 use crate::banner::BannerAction;
 use crate::command::Command;
@@ -34,7 +38,8 @@ const P: u32 = PROTO_VERSION;
 const OLD_PID: u32 = 4242;
 
 /// A recording [`UpgradePort`]: answers `servers` and `held_terminals` from its fields, `take_over` with
-/// `outcome` (once `gate` lets it go, when set), and records each relaunch (which fails).
+/// `outcome` (once `gate` lets it go, when set), and records each relaunch (which fails, once `relaunch_gate` lets
+/// it go, when set) and the thread it ran on.
 #[derive(Clone, Default)]
 struct FakeUpgrade {
     servers: Arc<Mutex<Vec<ServerSeen>>>,
@@ -42,6 +47,8 @@ struct FakeUpgrade {
     gate: Arc<Mutex<Option<Receiver<()>>>>,
     held: Arc<Mutex<Vec<String>>>,
     relaunched: Arc<Mutex<Vec<Relaunch>>>,
+    relaunch_threads: Arc<Mutex<Vec<ThreadId>>>,
+    relaunch_gate: Arc<Mutex<Option<Receiver<()>>>>,
     ran: Arc<Mutex<usize>>,
 }
 
@@ -63,7 +70,17 @@ impl FakeUpgrade {
         *self.gate.lock().unwrap() = Some(rx);
         tx
     }
+
+    /// `relaunch` waits until the returned sender sends (or is dropped), at most [`RELAUNCH_GATE_WAIT`].
+    fn relaunch_gated(&self) -> Sender<()> {
+        let (tx, rx) = bounded(1);
+        *self.relaunch_gate.lock().unwrap() = Some(rx);
+        tx
+    }
 }
+
+/// The longest a gated relaunch waits: a window that ran it on its own thread would wait for a gate it cannot open.
+const RELAUNCH_GATE_WAIT: Duration = Duration::from_secs(5);
 
 impl UpgradePort for FakeUpgrade {
     fn servers(&self) -> Vec<ServerSeen> {
@@ -89,6 +106,14 @@ impl UpgradePort for FakeUpgrade {
     }
 
     fn relaunch(&self, relaunch: Relaunch) -> io::Error {
+        let gate = self.relaunch_gate.lock().unwrap().take();
+        if let Some(gate) = gate {
+            let _ = gate.recv_timeout(RELAUNCH_GATE_WAIT);
+        }
+        self.relaunch_threads
+            .lock()
+            .unwrap()
+            .push(thread::current().id());
         self.relaunched.lock().unwrap().push(relaunch);
         io::Error::other("no exec in a test")
     }
@@ -416,6 +441,7 @@ fn a_relaunch_hands_the_new_client_its_target_token_and_clipboard() {
     app.frame(vec![egui::Event::Paste("copied".into())]);
     let token = ActivationToken::new("tok-relaunch").expect("a token");
     app.relaunch_for_test(Some(token.clone()));
+    app.flush_worker();
     assert_eq!(
         *fake.relaunched.lock().unwrap(),
         [Relaunch {
@@ -1021,6 +1047,7 @@ fn restart_after_a_failed_relaunch_starts_no_server() {
     app.peer().end(ConnState::ServerGone);
     app.drain();
     app.relaunch_for_test(None);
+    app.flush_worker();
     let asked = connects_to(&mut app, || Connection::pair().0);
     app.banner_clicked(BannerAction::Reconnect, true, false);
     app.await_connect();
@@ -1029,4 +1056,144 @@ fn restart_after_a_failed_relaunch_starts_no_server() {
         [(AttachTo::Default, crate::conn::ServerStart::Never)],
         "the new server may not listen yet"
     );
+}
+
+// The relaunch runs on the link worker (ADR-0053).
+
+/// The banner a failed relaunch shows, up to its error's end.
+fn relaunch_failure(app: &ClientApp) -> String {
+    let (text, _) = app.current_banner().expect("a banner");
+    assert!(
+        text.starts_with("Could not reopen this window as the new version: "),
+        "{text}"
+    );
+    text
+}
+
+#[test]
+fn a_relaunch_runs_once_on_the_link_worker_while_the_overlay_waits() {
+    let fake = FakeUpgrade::default();
+    let gate = fake.relaunch_gated();
+    let mut app = showing();
+    let (woke_tx, woke) = unbounded();
+    app.link_worker = LinkWorker::spawn(
+        FakeFiles::with(&[]),
+        Arc::new(FakeDesktop::default()),
+        false,
+        move || {
+            let _ = woke_tx.send(());
+        },
+    );
+    relaunching(&mut app, &fake, "x");
+    app.relaunch_for_test(None);
+    // The worker holds the relaunch: the window waits under the overlay, and its frames run no second one.
+    for _ in 0..3 {
+        app.frame(vec![]);
+    }
+    assert!(app.upgrade.holds_input(), "the overlay stays up");
+    assert_eq!(app.current_banner(), None);
+    gate.send(()).expect("the relaunch waits at its gate");
+    woke.recv_timeout(Duration::from_secs(10))
+        .expect("the worker answered");
+    app.flush_worker();
+    assert_eq!(fake.relaunched.lock().unwrap().len(), 1, "it ran once");
+    let threads = fake.relaunch_threads.lock().unwrap().clone();
+    assert_eq!(threads.len(), 1);
+    assert_ne!(
+        threads[0],
+        thread::current().id(),
+        "the relaunch ran on the worker's thread, not the window's"
+    );
+    // The `exec` failed: the window says why, and serves on.
+    let text = relaunch_failure(&app);
+    assert!(text.contains("no exec in a test."), "{text}");
+    assert!(!app.upgrade.holds_input());
+    assert_eq!(
+        app.upgrade.reconnect_start(Instant::now()),
+        crate::conn::ServerStart::Never
+    );
+}
+
+#[test]
+fn a_relaunch_with_its_link_worker_off_fails_at_once_and_serves_on() {
+    let fake = FakeUpgrade::default();
+    let mut app = showing();
+    app.link_worker = LinkWorker::new(|_| None);
+    relaunching(&mut app, &fake, "x");
+    app.relaunch_for_test(None);
+    app.flush_worker();
+    assert!(
+        fake.relaunched.lock().unwrap().is_empty(),
+        "never on the window's thread"
+    );
+    let text = relaunch_failure(&app);
+    assert!(
+        text.contains("Jetty's link worker is not running."),
+        "{text}"
+    );
+    assert!(!app.upgrade.holds_input());
+    assert_eq!(
+        app.upgrade.reconnect_start(Instant::now()),
+        crate::conn::ServerStart::Never
+    );
+}
+
+/// An executor that keeps every job and runs none.
+struct Keeps(Arc<Mutex<Vec<Job>>>);
+
+impl Executor for Keeps {
+    fn run(&mut self, job: Job) -> Result<(), Job> {
+        self.0.lock().unwrap().push(job);
+        Ok(())
+    }
+}
+
+#[test]
+fn a_relaunch_the_worker_never_answers_fails_after_the_overlays_bound() {
+    let fake = FakeUpgrade::default();
+    let mut app = showing();
+    let kept = Arc::new(Mutex::new(Vec::new()));
+    let keeps = Arc::clone(&kept);
+    let (replies_tx, replies) = bounded(1);
+    app.link_worker = LinkWorker::new(move |tx| {
+        let _ = replies_tx.send(tx);
+        Some(Box::new(Keeps(keeps)) as Box<dyn Executor>)
+    });
+    let replies: Sender<Reply> = replies.recv().expect("the worker's reply sender");
+    relaunching(&mut app, &fake, "x");
+    app.relaunch_for_test(None);
+    assert!(
+        matches!(kept.lock().unwrap().as_slice(), [Job::Relaunch { .. }]),
+        "the relaunch went to the worker"
+    );
+    assert!(fake.relaunched.lock().unwrap().is_empty());
+    // The older server hangs up meanwhile: the overlay stays, as the `exec` may yet come.
+    app.peer().end(ConnState::ServerGone);
+    app.drain();
+    app.poll_upgrade();
+    assert!(app.upgrade.holds_input());
+    assert_eq!(app.current_banner(), None);
+    let sent = app
+        .upgrade
+        .relaunch_sent_at()
+        .expect("a relaunch in flight");
+    app.leave_silent_upgrade(sent + UPGRADING_WAIT.saturating_sub(Duration::from_millis(1)));
+    assert!(app.upgrade.holds_input(), "not yet");
+    app.leave_silent_upgrade(sent + UPGRADING_WAIT);
+    assert!(!app.upgrade.holds_input(), "the overlay went");
+    let text = relaunch_failure(&app);
+    assert!(
+        text.contains("the new version did not start within 30 s."),
+        "{text}"
+    );
+    assert_eq!(
+        app.upgrade.reconnect_start(Instant::now()),
+        crate::conn::ServerStart::Never
+    );
+    // The worker's answer, after the window gave up on it: only logged.
+    replies
+        .send(Reply::RelaunchFailed("late".into()))
+        .expect("the window's channel");
+    app.flush_worker();
+    assert_eq!(relaunch_failure(&app), text);
 }

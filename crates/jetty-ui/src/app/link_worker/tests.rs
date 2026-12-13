@@ -106,7 +106,7 @@ fn the_text_app_is_asked_once_and_media_apps_once_per_type() {
     let now = Instant::now();
     let app_of = |r: Reply| match r {
         Reply::Facts { app, .. } => app.map(|a| a.name),
-        Reply::Opened { .. } => panic!("a facts reply"),
+        Reply::Opened { .. } | Reply::RelaunchFailed(_) => panic!("a facts reply"),
     };
     for path in ["/a.txt", "/b.txt", "/a.txt"] {
         assert_eq!(app_of(core.run(facts_job(path), now)), Some("Kate".into()));
@@ -143,7 +143,7 @@ fn open_with(core: &mut WorkerCore, open: Open) -> Result<(), OpenFailure> {
     };
     match core.run(job, Instant::now()) {
         Reply::Opened { result, .. } => result,
-        Reply::Facts { .. } => panic!("an open reply"),
+        Reply::Facts { .. } | Reply::RelaunchFailed(_) => panic!("an open reply"),
     }
 }
 
@@ -298,4 +298,121 @@ fn the_thread_answers_and_wakes_the_window() {
         panic!("a reply is waiting once the window is woken");
     };
     assert_eq!(facts, Some(text()));
+}
+
+/// An upgrade port whose relaunch fails, recording each relaunch and the thread it ran on.
+#[derive(Clone, Default)]
+struct RelaunchRecorder(Arc<std::sync::Mutex<Vec<(std::thread::ThreadId, Relaunch)>>>);
+
+impl RelaunchRecorder {
+    fn calls(&self) -> Vec<(std::thread::ThreadId, Relaunch)> {
+        self.0.lock().expect("relaunch calls lock").clone()
+    }
+}
+
+impl crate::upgrade::UpgradePort for RelaunchRecorder {
+    fn servers(&self) -> Vec<crate::upgrade::ServerSeen> {
+        Vec::new()
+    }
+
+    fn take_over(&self) -> crate::upgrade::TakeOver {
+        crate::upgrade::TakeOver::Failed("not in this test".into())
+    }
+
+    fn held_terminals(&self, _pid: u32) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn relaunch(&self, relaunch: Relaunch) -> io::Error {
+        self.0
+            .lock()
+            .expect("relaunch calls lock")
+            .push((std::thread::current().id(), relaunch));
+        io::Error::other("no exec in a test")
+    }
+}
+
+fn a_relaunch() -> Relaunch {
+    Relaunch {
+        exe: "/opt/jetty-new/jetty".into(),
+        args: vec!["--overview".into()],
+        activation_token: None,
+        carried: crate::upgrade::CarriedText::default(),
+    }
+}
+
+fn relaunch_job(port: &RelaunchRecorder) -> Job {
+    Job::Relaunch {
+        port: UpgradeHandle(Arc::new(port.clone())),
+        relaunch: Box::new(a_relaunch()),
+    }
+}
+
+#[test]
+fn a_relaunch_runs_through_the_port_and_answers_its_failure() {
+    let port = RelaunchRecorder::default();
+    let mut core = WorkerCore::new(
+        FakeFiles::with(&[]),
+        Arc::new(FakeDesktop::default()),
+        false,
+    );
+    assert_eq!(
+        core.run(relaunch_job(&port), Instant::now()),
+        Reply::RelaunchFailed("no exec in a test".into())
+    );
+    let relaunched: Vec<_> = port.calls().into_iter().map(|(_, r)| r).collect();
+    assert_eq!(relaunched, [a_relaunch()]);
+}
+
+#[test]
+fn a_relaunch_with_no_worker_fails_at_once() {
+    let port = RelaunchRecorder::default();
+    let mut off = LinkWorker::new(|_| None);
+    off.send(relaunch_job(&port));
+    assert_eq!(
+        off.try_recv(),
+        Some(Reply::RelaunchFailed(
+            "Jetty's link worker is not running".into()
+        ))
+    );
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = calls.clone();
+    let mut gives_back =
+        LinkWorker::new(move |_| Some(Box::new(GivesBack(counted)) as Box<dyn Executor>));
+    gives_back.send(relaunch_job(&port));
+    assert_eq!(
+        gives_back.try_recv(),
+        Some(Reply::RelaunchFailed(
+            "Jetty's link worker is not running".into()
+        ))
+    );
+    assert!(port.calls().is_empty(), "the port is never called");
+}
+
+#[test]
+fn the_thread_runs_a_relaunch_off_the_callers_thread() {
+    let port = RelaunchRecorder::default();
+    let (woke_tx, woke) = unbounded();
+    let mut worker = LinkWorker::spawn(
+        FakeFiles::with(&[]),
+        Arc::new(FakeDesktop::default()),
+        false,
+        move || {
+            let _ = woke_tx.send(());
+        },
+    );
+    worker.send(relaunch_job(&port));
+    woke.recv_timeout(Duration::from_secs(10))
+        .expect("the worker woke the window");
+    assert_eq!(
+        worker.try_recv(),
+        Some(Reply::RelaunchFailed("no exec in a test".into()))
+    );
+    let calls = port.calls();
+    assert_eq!(calls.len(), 1);
+    assert_ne!(
+        calls[0].0,
+        std::thread::current().id(),
+        "the relaunch ran on the worker's thread"
+    );
 }

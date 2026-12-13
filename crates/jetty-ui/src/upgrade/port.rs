@@ -42,7 +42,8 @@ pub struct Relaunch {
 }
 
 /// The keeper, the starter and the `exec`, as the window reaches them for an upgrade; the composition root builds
-/// it (`apps/client`). Every method but [`Self::relaunch`] blocks: the window calls them on a background thread.
+/// it (`apps/client`). Every method blocks: the window calls them off the UI thread, [`Self::relaunch`] on its link
+/// worker.
 pub trait UpgradePort: Send + Sync {
     /// The servers the keeper parents; empty when no keeper answers (it is not started for this).
     fn servers(&self) -> Vec<ServerSeen>;
@@ -51,8 +52,8 @@ pub trait UpgradePort: Send + Sync {
     /// The command lines of the terminals the keeper holds for server `pid`; empty when it holds none or does not
     /// answer.
     fn held_terminals(&self, pid: u32) -> Vec<String>;
-    /// Replaces this process with `relaunch`'s client; returns only when that failed, with why. On the UI thread:
-    /// the window has nothing left to do.
+    /// Replaces this process with `relaunch`'s client (writing the carried text's memory file, then `exec`, which
+    /// replaces the whole process from any thread); returns only when that failed, with why.
     fn relaunch(&self, relaunch: Relaunch) -> io::Error;
 }
 

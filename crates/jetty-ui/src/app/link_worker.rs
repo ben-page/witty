@@ -9,7 +9,8 @@
 //! worker checks it again ([`Open`]), so a file deleted or changed since its hover fails with an error
 //! instead of opening; a text file reaches the desktop opener only if it is no script, `.desktop`
 //! file or executable, and its type's default app is the text app ([`desktop_refusal`]). A terminal editor's tab is checked here too, and the
-//! window sends its `Launch` on the reply.
+//! window sends its `Launch` on the reply. An upgrade's relaunch runs here as well ([`Job::Relaunch`]): its `exec`
+//! ends the window, and only its failure comes back.
 //!
 //! A worker hands each job to an [`Executor`]: in production a thread, and in tests one that runs
 //! the job when it is sent (see [`inline`](LinkWorker::inline)), so its reply waits in the channel
@@ -27,6 +28,8 @@ use jetty_platform::{Desktop, DesktopApp, ShellEditor};
 use jetty_preview::{FileFacts, FileKind, FileReader, desktop_refusal, media_desktop_refusal};
 use jetty_protocol::TerminalId;
 
+use crate::upgrade::{Relaunch, UpgradePort};
+
 /// How long a file's facts are reused: a file written after a check becomes a link this soon.
 pub(super) const FACTS_TTL: Duration = Duration::from_secs(2);
 
@@ -35,6 +38,9 @@ const FACTS_PRUNE_AT: usize = 64;
 
 /// The most files cached, fresh or not.
 const FACTS_CAP: usize = 256;
+
+/// Why a job that needs an answer failed when no worker runs it.
+const NOT_RUNNING: &str = "Jetty's link worker is not running";
 
 /// What a [`Job::Open`] opens.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -118,6 +124,24 @@ pub(super) enum Origin {
     UserGuides,
 }
 
+/// The window's upgrade port, as a [`Job::Relaunch`] carries it; two are equal when they are the same port.
+#[derive(Clone)]
+pub(super) struct UpgradeHandle(pub(super) Arc<dyn UpgradePort>);
+
+impl std::fmt::Debug for UpgradeHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("UpgradeHandle")
+    }
+}
+
+impl PartialEq for UpgradeHandle {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for UpgradeHandle {}
+
 /// Work for the worker.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Job {
@@ -137,6 +161,14 @@ pub(super) enum Job {
         open: Open,
         /// Who asked.
         origin: Origin,
+    },
+    /// Replace this process with `relaunch`'s client through `port` ([`UpgradePort::relaunch`]: it writes the
+    /// carried text's memory file and `exec`s). Done, it never returns; only a failure is answered.
+    Relaunch {
+        /// The window's upgrade port.
+        port: UpgradeHandle,
+        /// Where the window goes, with its token and text (boxed: the largest job by far).
+        relaunch: Box<Relaunch>,
     },
 }
 
@@ -175,6 +207,8 @@ pub(super) enum Reply {
         /// Why it did not open, when it did not.
         result: Result<(), OpenFailure>,
     },
+    /// A [`Job::Relaunch`] failed: why.
+    RelaunchFailed(String),
 }
 
 impl Reply {
@@ -185,10 +219,9 @@ impl Reply {
             Job::Open { open, origin } => Some(Self::Opened {
                 open,
                 origin,
-                result: Err(OpenFailure::Failed(
-                    "Jetty's link worker is not running".to_owned(),
-                )),
+                result: Err(OpenFailure::Failed(NOT_RUNNING.to_owned())),
             }),
+            Job::Relaunch { .. } => Some(Self::RelaunchFailed(NOT_RUNNING.to_owned())),
         }
     }
 }
@@ -293,6 +326,9 @@ impl WorkerCore {
                     origin,
                     result,
                 }
+            }
+            Job::Relaunch { port, relaunch } => {
+                Reply::RelaunchFailed(port.0.relaunch(*relaunch).to_string())
             }
         }
     }
@@ -487,7 +523,7 @@ pub(super) struct LinkWorker {
     /// `None`: no worker runs (it did not start, or stopped): jobs are dropped (file links never hover).
     executor: Option<Box<dyn Executor>>,
     replies: Receiver<Reply>,
-    /// Answers a job no worker runs (an open's failure), so the window still hears of it.
+    /// Answers a job no worker runs (an open's or a relaunch's failure), so the window still hears of it.
     not_run: Sender<Reply>,
 }
 
@@ -504,7 +540,7 @@ impl LinkWorker {
     }
 
     /// Starts the worker thread; `wake` runs after each reply (a repaint request). If the thread
-    /// cannot start, the worker is off (logged) and file links never hover.
+    /// cannot start, the worker is off (logged): file links never hover, and opens and relaunches fail.
     ///
     /// With `ask_login_shell` (the window's own environment has neither `$VISUAL` nor `$EDITOR`),
     /// the thread first asks the login shell for them ([`Desktop::login_shell_editor`]), and text
@@ -577,7 +613,7 @@ impl LinkWorker {
     }
 
     /// Hands `job` to the worker; its reply comes from [`try_recv`](Self::try_recv). With no worker
-    /// running, an open fails at once (its reply says so) and a file check is dropped.
+    /// running, an open or a relaunch fails at once (its reply says so) and a file check is dropped.
     pub(super) fn send(&mut self, job: Job) {
         let unsent = match self.executor.as_mut() {
             Some(executor) => executor.run(job).err().inspect(|_| {

@@ -16,14 +16,15 @@
 //! needs an answer), its drags end, its queued launches go, an overlay covers it, nothing it would send goes out but
 //! its `Detach`, no command runs and no window opens; frame acks, the refresh rate and pane sizes are held, so nothing
 //! the window sends under the overlay is lost, and sent after an abort. `Relaunch` follows: the window asks for an
-//! activation token as a launch does and reads the clipboard back, then replaces itself with the newer client
-//! ([`UpgradePort::relaunch`]), carrying the clipboard text it set only while the clipboard still holds it
-//! ([`CarriedText`]; the primary selection is not carried: egui cannot read it back). `UpgradeAborted` instead drops
-//! the overlay and leaves a warning: the terminals stay with this build, closing the window ends them (each close
-//! confirms with the list), and nothing leaves them unseen (no new window, workspace switch, move or tab dropped
-//! outside). A connection that ends under the overlay, or [`UPGRADING_WAIT`] without a word, takes the overlay away too;
-//! for [`crate::AWAIT_SERVER`] after that (or after a failed relaunch) a reconnect starts no server: the new one may
-//! be about to bind.
+//! activation token as a launch does and reads the clipboard back, then its link worker replaces the process with the
+//! newer client ([`UpgradePort::relaunch`]), carrying the clipboard text it set only while the clipboard still holds it
+//! ([`CarriedText`]; the primary selection is not carried: egui cannot read it back); the overlay stays until the
+//! `exec`, or the failure the worker sends back. `UpgradeAborted` instead drops the overlay and leaves a warning: the
+//! terminals stay with this build, closing the window ends them (each close confirms with the list), and nothing
+//! leaves them unseen (no new window, workspace switch, move or tab dropped outside). A connection that ends under
+//! the overlay, or [`UPGRADING_WAIT`] without a word, takes the overlay away too (a relaunch with the worker waits
+//! out the bound, whatever the connection does); for [`crate::AWAIT_SERVER`] after that (or after a failed relaunch)
+//! a reconnect starts no server: the new one may be about to bind.
 //!
 //! A relaunched window sets the text it was handed on the clipboard and the primary selection in its first drawn
 //! frame.
@@ -54,7 +55,8 @@ pub(crate) use text::{ABORTED_TAIL, BUSY, UPGRADING, failed_text};
 
 /// How long a window stays under the overlay with no word from its server: past the older server's own bounds
 /// from its `Upgrading` to its `Relaunch` (the state part's two waits of 10 s, the windows' relaunch flush of 2 s and
-/// the `Released` send's 1 s), with room to spare. When it passes, the window leaves the overlay and serves on.
+/// the `Released` send's 1 s), with room to spare. When it passes, the window leaves the overlay and serves on. It
+/// bounds a relaunch handed to the link worker too, which may wait there behind desktop calls.
 pub(crate) const UPGRADING_WAIT: Duration = Duration::from_secs(30);
 
 /// What the starter's run came to, with what the window shows after a failure.
@@ -103,8 +105,10 @@ enum Old {
     Serving,
     /// `Upgrading` since this moment: the overlay is up and nothing is sent.
     Upgrading(Instant),
-    /// `Relaunch`: waiting for the token and the clipboard's answer, then the `exec`.
+    /// `Relaunch`: waiting for the token and the clipboard's answer, then for the link worker.
     Relaunching(Relaunching),
+    /// The relaunch went to the link worker at this moment: its `exec` ends the window, or its failure comes back.
+    RelaunchSent(Instant),
     /// `UpgradeAborted`: the server's text, for the warning.
     Aborted(String),
 }
@@ -145,7 +149,10 @@ impl UpgradeUi {
     /// Whether the window sends nothing but its `Detach`: from `Upgrading` until it is relaunched or the upgrade
     /// aborted.
     pub(crate) fn holds_input(&self) -> bool {
-        matches!(self.old, Old::Upgrading(_) | Old::Relaunching(_))
+        matches!(
+            self.old,
+            Old::Upgrading(_) | Old::Relaunching(_) | Old::RelaunchSent(_)
+        )
     }
 
     /// Whether `msg` is held back after an aborted upgrade, from a window showing a workspace: it would leave this
@@ -286,7 +293,9 @@ impl UpgradeUi {
     /// reached an `older` server.
     pub(crate) fn banner(&self, ready: bool, older: bool) -> UpgradeBanner {
         match &self.old {
-            Old::Upgrading(_) | Old::Relaunching(_) => return UpgradeBanner::Hidden,
+            Old::Upgrading(_) | Old::Relaunching(_) | Old::RelaunchSent(_) => {
+                return UpgradeBanner::Hidden;
+            }
             Old::Aborted(text) if ready => {
                 return UpgradeBanner::Shows(
                     format!("{} {}", text.trim_end(), text::ABORTED_TAIL),
@@ -320,7 +329,20 @@ impl UpgradeUi {
     pub(crate) fn upgrading_since(&self) -> Option<Instant> {
         match self.old {
             Old::Upgrading(since) => Some(since),
-            Old::Serving | Old::Relaunching(_) | Old::Aborted(_) => None,
+            Old::Serving | Old::Relaunching(_) | Old::RelaunchSent(_) | Old::Aborted(_) => None,
+        }
+    }
+
+    /// The relaunch went to the link worker at `now`: the overlay stays until its `exec` or its failure.
+    pub(crate) fn relaunch_sent(&mut self, now: Instant) {
+        self.old = Old::RelaunchSent(now);
+    }
+
+    /// When the relaunch went to the link worker, while it is in flight.
+    pub(crate) fn relaunch_sent_at(&self) -> Option<Instant> {
+        match self.old {
+            Old::RelaunchSent(at) => Some(at),
+            Old::Serving | Old::Upgrading(_) | Old::Relaunching(_) | Old::Aborted(_) => None,
         }
     }
 

@@ -67,8 +67,8 @@
 //! and the overlay), `select_mode` (keyboard select-and-copy: its keys,
 //! cursor and hint), `links` (the link under the pointer: its requests,
 //! underline and hand pointer), `link_pill` (the pill under an armed link),
-//! `link_worker` (the thread that checks a link's file, asks the desktop and
-//! opens links and the user guides), `upgrade` (the glue of an upgrade's
+//! `link_worker` (the thread that checks a link's file, asks the desktop,
+//! opens links and the user guides, and runs an upgrade's relaunch), `upgrade` (the glue of an upgrade's
 //! two window sides: Upgrade… and the older server's offer, the overlay, the
 //! relaunch and the warnings, ADR-0037),
 //! and in tests only `test_support` (a

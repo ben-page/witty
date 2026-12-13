@@ -54,7 +54,8 @@ fn carried_file(carried: &CarriedText) -> Option<OwnedFd> {
         .ok()
 }
 
-/// Replaces this process with `relaunch`'s client. Returns only when the `exec` failed, with why.
+/// Replaces this process with `relaunch`'s client. Returns only when the `exec` failed, with why. Runs on the window's
+/// link worker, never its UI thread (ADR-0053): `exec` replaces the whole process from any thread.
 pub(crate) fn relaunch(relaunch: &Relaunch) -> io::Error {
     let file = carried_file(&relaunch.carried);
     let mut cmd = relaunch_command(relaunch, file.as_ref().map(AsRawFd::as_raw_fd));
