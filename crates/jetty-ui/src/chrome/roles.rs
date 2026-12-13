@@ -58,6 +58,13 @@ const LIGHT_EDGE: f32 = 1.15;
 /// would make it as dark as an edge on a light tab.
 const LIGHT_CLOSE: f32 = 0.55;
 
+/// A pressed widget's step on from a hovered one.
+const ACTIVE_STEP: f32 = 0.025;
+
+/// The margin a pointer state's room keeps for [`settle`]'s nudges, so the
+/// state stepping on from it still has the room once both are placed.
+const SETTLE_ROOM: f32 = 0.01;
+
 /// The room a well leaves under white for the surfaces raised on it (tab,
 /// hovered tab, selected tab), so they stay apart where the background is
 /// near white.
@@ -137,7 +144,8 @@ struct Spec {
     /// (toward the text, or the way its step went) past each.
     apart: &'static [Role],
     gap: f32,
-    /// The ΔL kept under white (a well's room for what is raised on it).
+    /// The ΔL kept free for what steps from this role: under white for a
+    /// well, beyond it toward the text for a pointer state.
     room: f32,
     /// Text is drawn on this fill, so [`lift_fills`] counts it.
     text: bool,
@@ -199,14 +207,21 @@ use Role as R;
 const TABLE: [Spec; COUNT - 1] = [
     // The menu bar and dialogs are raised; menus sit a shade away from the text.
     surface(R::MenuBar, 0.057),
-    toward(R::Hover, R::MenuBar, 0.035),
-    toward(R::Active, R::MenuBar, 0.06),
+    // Pointer states keep a gap from the fill they change, toward the text,
+    // or away from it where the text would not read there.
+    // A press steps on from the hover, the way the hover went; the hover keeps
+    // room for it.
+    Spec {
+        room: ACTIVE_STEP + SETTLE_ROOM,
+        ..toward(R::Hover, R::MenuBar, 0.035).apart(&[R::MenuBar])
+    },
+    toward(R::Active, R::Hover, ACTIVE_STEP).apart(&[R::Hover]),
     surface(R::Popup, 0.046),
-    toward(R::PopupHover, R::Popup, 0.045),
+    toward(R::PopupHover, R::Popup, 0.045).apart(&[R::Popup]),
     // A shade further from the text than the terminal, and past the bar
     // where the bar is further.
     toward(R::Menu, R::Bg, -0.02).apart(&[R::MenuBar]),
-    toward(R::MenuHover, R::Menu, 0.06),
+    toward(R::MenuHover, R::Menu, 0.06).apart(&[R::Menu]),
     // One recessed well: the tab bar, the settings pane, the Overview sheet.
     Spec {
         room: WELL_ROOM,
@@ -224,7 +239,7 @@ const TABLE: [Spec; COUNT - 1] = [
     // Toward the text from the card: lighter on a dark scheme, darker on a light one.
     toward(R::CardHeader, R::Card, 0.018).apart(&[R::Card]),
     stack(R::Button, R::Popup, 0.048).apart(&[R::Popup, R::MenuBar]),
-    toward(R::ButtonHover, R::Button, 0.04),
+    toward(R::ButtonHover, R::Button, 0.04).apart(&[R::Button]),
     // A faint hint badge's outline, on the bar and in menus.
     edge(R::HintEdge, 0.115, &[R::MenuBar, R::Menu, R::MenuHover]),
     edge(R::TabEdge, 0.125, &[R::Tab, R::Well]),
@@ -282,15 +297,31 @@ pub(crate) fn roles(bg: Rgb) -> Roles {
         _ => fitted(l, base, TABLE[role as usize - 1].chroma),
     };
     let mut ls = [base.l; COUNT];
+    // Each role's way from its parent, as placed.
+    let mut ways = [1.0; COUNT];
     for spec in &TABLE {
+        let i = spec.role as usize;
         let start = cut(spec, place(spec, &ls, dark), &ls, dark, &paint);
-        ls[spec.role as usize] = settle(spec, start, &ls, dark, &paint);
+        ways[i] = way(spec, start, ls[spec.parent as usize], dark);
+        ls[i] = settle(spec, start, ways[i], &ls, &paint);
     }
     if lift_fills(&mut ls, &paint, dark) {
-        // The shift keeps the gaps between roles but not to the terminal.
+        // The shift keeps the gaps between roles but not to the terminal, so
+        // the roles settle again. A step toward the text keeps the way it was
+        // placed (its gaps are on that side); a surface is pushed on the side
+        // it is on, or, where the shift left it on its parent, the shift's way
+        // (away from the text), which keeps what the shift won for the text.
+        let away = if dark { -1.0 } else { 1.0 };
         for spec in &TABLE {
-            let start = ls[spec.role as usize];
-            ls[spec.role as usize] = settle(spec, start, &ls, dark, &paint);
+            let i = spec.role as usize;
+            let own = match spec.how {
+                Move::Toward => ways[i],
+                Move::Surface | Move::Stack => {
+                    let d = ls[i] - ls[spec.parent as usize];
+                    if d.abs() > NUDGE { d.signum() } else { away }
+                }
+            };
+            ls[i] = settle(spec, ls[i], own, &ls, &paint);
         }
     }
     let mut colors = [bg; COUNT];
@@ -306,19 +337,19 @@ const NUDGE: f32 = 0.002;
 /// The most nudges [`settle`] takes.
 const NUDGES: u8 = 80;
 
-/// The lightness of the colour `spec` renders as: from `l`, nudged until
-/// that colour keeps its gaps to the roles in `ls`. Colours are whole bytes,
+/// The lightness of the colour `spec` renders as: from `l`, nudged the way
+/// `own` until that colour keeps its gaps to the roles in `ls` (for a step
+/// toward the text, on the `own` side of each). Colours are whole bytes,
 /// which are coarse in `OKLab` near black (#010101 is already L 0.067), so
 /// the gaps are measured on the colour, not the target.
 fn settle(
     spec: &Spec,
     mut l: f32,
+    own: f32,
     ls: &[f32; COUNT],
-    dark: bool,
     paint: &impl Fn(Role, f32) -> Rgb,
 ) -> f32 {
     let parent = ls[spec.parent as usize];
-    let own = way(spec, l, parent, dark);
     let mut way = own;
     for _ in 0..NUDGES {
         let m = lightness(paint(spec.role, l));
@@ -335,14 +366,19 @@ fn settle(
     lightness(paint(spec.role, l))
 }
 
-/// The way `spec`, placed at `l` from `parent`, is pushed to keep a gap:
-/// the way its step went. For a step toward the text that is toward the text
-/// side (away from it for a negative step); for a surface, the way it moved
-/// from its parent (up for a step of zero).
+/// The way `spec`, placed at `l` from `parent`, is pushed to keep a gap: the
+/// way it moved from its parent. Where it sits on its parent, the way its
+/// step goes: toward the text side for a step toward it (away for a negative
+/// step), else up.
 fn way(spec: &Spec, l: f32, parent: f32, dark: bool) -> f32 {
-    let d = match spec.how {
+    let stepped = match spec.how {
         Move::Toward => spec.step * if dark { 1.0 } else { -1.0 },
-        Move::Surface | Move::Stack => l - parent,
+        Move::Surface | Move::Stack => 0.0,
+    };
+    let d = if (l - parent).abs() > f32::EPSILON {
+        l - parent
+    } else {
+        stepped
     };
     if d < 0.0 { -1.0 } else { 1.0 }
 }
@@ -374,7 +410,14 @@ fn place(spec: &Spec, ls: &[f32; COUNT], dark: bool) -> f32 {
     let want = spec.step * if dark { 1.0 } else { spec.light };
     let mut l = match spec.how {
         Move::Surface | Move::Stack => elevate(parent, want, spec.how).min(1.0 - spec.room),
-        Move::Toward => (parent + text_side * want).clamp(0.0, 1.0),
+        Move::Toward => {
+            let on = if folded(spec.parent, ls, dark) {
+                -1.0
+            } else {
+                1.0
+            };
+            (parent + on * text_side * want).clamp(0.0, 1.0)
+        }
     };
     let way = way(spec, l, parent, dark);
     let need = spec.gap + SLACK;
@@ -404,6 +447,11 @@ fn place(spec: &Spec, ls: &[f32; COUNT], dark: bool) -> f32 {
 /// short of its gaps past the roles it keeps apart from. A step toward the
 /// text takes the fill toward the text's lightness, so on a mid tone it would
 /// leave the text guard nothing to reach; elsewhere it changes nothing.
+///
+/// Where even those gaps toward the text (and the role's room beyond them)
+/// leave the extreme under [`MIN_CONTRAST`], the step folds: it goes away
+/// from the text, past every role it keeps apart from, as a surface folds
+/// where it has no room.
 fn cut(
     spec: &Spec,
     l: f32,
@@ -416,8 +464,9 @@ fn cut(
     } else {
         Rgb(0, 0, 0)
     };
-    let reads = |l: f32| contrast(extreme, paint(spec.role, l)) >= FILL_HEADROOM;
-    if spec.how != Move::Toward || spec.step <= 0.0 || !spec.text || reads(l) {
+    let ratio = |l: f32| contrast(extreme, paint(spec.role, l));
+    let toward_text = spec.how == Move::Toward && spec.step > 0.0 && !folded(spec.parent, ls, dark);
+    if !toward_text || !spec.text || ratio(l) >= FILL_HEADROOM {
         return l;
     }
     let parent = ls[spec.parent as usize];
@@ -426,20 +475,43 @@ fn cut(
     let (mut near, mut far) = (parent, l);
     for _ in 0..16 {
         let mid = f32::midpoint(near, far);
-        if reads(mid) {
+        if ratio(mid) >= FILL_HEADROOM {
             near = mid;
         } else {
             far = mid;
         }
     }
+    // Along `way`, the gaps put the role at least past the furthest role it
+    // keeps apart from; folded, at least past the nearest, the other way.
     let need = spec.gap + SLACK;
-    spec.apart
-        .iter()
-        .map(|&other| ls[other as usize] + way * need)
-        .fold(
-            near,
-            |l, least| if way * (least - l) > 0.0 { least } else { l },
-        )
+    let along = spec.apart.iter().map(|&other| way * ls[other as usize]);
+    let (Some(furthest), Some(nearest)) = (along.clone().reduce(f32::max), along.reduce(f32::min))
+    else {
+        return near;
+    };
+    let kept = way * (way * near).max(furthest + need);
+    // A state stepping on from another toward the text never folds on its
+    // own: the other kept room for it, or folded and took it along.
+    let stacked = TABLE
+        .get((spec.parent as usize).wrapping_sub(1))
+        .is_some_and(|p| p.how == Move::Toward && p.step > 0.0 && p.text);
+    if stacked || ratio((kept + way * spec.room).clamp(0.0, 1.0)) >= MIN_CONTRAST {
+        kept
+    } else {
+        (way * (nearest - need)).clamp(0.0, 1.0)
+    }
+}
+
+/// Whether `role` is a step toward the text that [`cut`] folded away from it
+/// (a state stepping on from it then goes the same way).
+fn folded(role: Role, ls: &[f32; COUNT], dark: bool) -> bool {
+    let Some(spec) = (role as usize).checked_sub(1).map(|i| &TABLE[i]) else {
+        return false;
+    };
+    let text_side = if dark { 1.0 } else { -1.0 };
+    spec.how == Move::Toward
+        && spec.step > 0.0
+        && text_side * (ls[role as usize] - ls[spec.parent as usize]) < 0.0
 }
 
 /// `parent` raised (`want` > 0) or recessed by `want`, as `how` says: a

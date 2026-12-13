@@ -227,6 +227,30 @@ fn the_card_header_steps_toward_the_text_from_the_card() {
 }
 
 #[test]
+fn pointer_states_keep_their_gap_from_the_rest_fill() {
+    let greys = (0..=255_u8).map(|g| (format!("#{g:02x}{g:02x}{g:02x}"), on(Rgb(g, g, g))));
+    let (mut checked, mut misses) = (0, Vec::new());
+    for (name, s) in all_schemes().into_iter().chain(greys) {
+        let c = chrome_colors(&s);
+        for (what, state, rest) in [
+            ("hover/menu_bar", c.hover, c.menu_bar),
+            ("active/hover", c.active, c.hover),
+            ("popup_hover/popup", c.popup_hover, c.popup),
+            ("button_hover/button", c.button_hover, c.button),
+            ("menu_hover/menu", c.menu_hover, c.menu),
+        ] {
+            let d = gap(state, rest);
+            if d < MIN_SURFACE_GAP {
+                misses.push(format!("{name}: {what} ΔL {d:.4}"));
+            }
+        }
+        checked += 1;
+    }
+    assert!(checked >= 268, "checked {checked} schemes");
+    assert!(misses.is_empty(), "{} misses: {misses:#?}", misses.len());
+}
+
+#[test]
 fn chrome_text_is_readable_on_every_fill() {
     for (name, s) in all_schemes() {
         assert_text_reads(&name, &chrome_colors(&s));
