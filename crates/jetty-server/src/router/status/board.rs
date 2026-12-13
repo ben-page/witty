@@ -210,11 +210,17 @@ impl StatusBoard {
     }
 
     /// Whether the shell owns `t`'s foreground: the last poll's sample when there is one (one ioctl per terminal
-    /// per poll), else asked of `h` now. What a busy flag and a held command's answer both mean by "no program
-    /// runs".
+    /// per poll), else asked of `h` now. What a busy flag means by "no program runs"; a held command's answer
+    /// also needs [`shell_owns_now`](Self::shell_owns_now), so it is never typed into a program started since the
+    /// last poll.
     pub(crate) fn shell_in_foreground(&self, t: TerminalId, h: &dyn TerminalIo) -> bool {
         self.foreground_is_shell(t)
-            .unwrap_or_else(|| self.shell_owns(t, h.foreground_pid(), h.shell_pid()))
+            .unwrap_or_else(|| self.shell_owns_now(t, h))
+    }
+
+    /// Whether the shell owns `t`'s foreground, asked of `h` now (one ioctl), whatever the last poll sampled.
+    pub(crate) fn shell_owns_now(&self, t: TerminalId, h: &dyn TerminalIo) -> bool {
+        self.shell_owns(t, h.foreground_pid(), h.shell_pid())
     }
 
     /// Whether a notification from `t` at `now` may go to its window: at

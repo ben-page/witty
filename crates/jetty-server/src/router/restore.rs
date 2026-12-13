@@ -93,13 +93,15 @@ impl Router {
         let Some(ws) = self.model.workspace_of(t) else {
             return;
         };
-        // The busy flag's question (`poll_busy`), asked only for a run: a terminal the router no longer holds is not
-        // running a program.
+        // Asked only for a run: busy unless both the busy flag's answer (`poll_busy`) and the terminal asked now say
+        // the shell owns the foreground, so the command is typed neither while the window is shown busy nor into a
+        // program started since the last poll. A terminal the router no longer holds is not running a program.
+        let board = self.status.board();
         let busy = run
             && (self
                 .terminals
                 .get(t)
-                .is_some_and(|h| !self.status.board().shell_in_foreground(t, h))
+                .is_some_and(|h| !(board.shell_in_foreground(t, h) && board.shell_owns_now(t, h)))
                 || self
                     .model
                     .terminal(t)
@@ -125,3 +127,6 @@ impl Router {
         self.apply(vec![Effect::WorkspaceChanged(ws)]);
     }
 }
+
+#[cfg(test)]
+mod tests;
