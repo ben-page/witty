@@ -37,8 +37,9 @@ section, its Anti-goals, and the "Shortcuts page" rule that a page is read-only 
 the shortcut) has an error. The spec is approved, and its "My call" items are settled. **Binding:**
 `docs/engineering/standards.md` §1.1, §1.3, §2, §3, §4 (the settings catalogue); ADR-0006 (vocabulary).
 
-**Runs after** plan 3 (`2026-12-13-settings-small-editors.md`: `split_command`/`join_command`, `SettingValue::List`,
-`FieldText`, `ListOp`, `list_rows`, `text_field`, `field_message`, `RowCtx`) **and** plan 4
+**Runs after** plan 3 (`2026-12-13-settings-small-editors.md`, retired; `git show 0f62dbed:<its path>`:
+`split_command`/`join_command`, `SettingValue::List`, `FieldText`, `ListOp`, `list_rows`, `text_field`,
+`field_message`, `RowCtx`) **and** plan 4
 (`2026-12-13-settings-shortcuts-page.md`: `check_chord`, `ShortcutOwner`, `ChordCheck`, `ChordRecorder`,
 `chord_button`, `question_line`, `ShortcutDraft`, `Draft::candidate`, `SettingEdit::in_profile`,
 `SettingsFileError`/`has_error_in`, `Category::search_terms`). This is the spec's fifth and last plan. Every name

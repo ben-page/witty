@@ -36,7 +36,8 @@ items are settled. **Binding:** `docs/engineering/standards.md` §1.1, §1.3, §
 ADR-0006 (vocabulary).
 
 **Runs after** plan 3, `docs/superpowers/plans/2026-12-13-settings-small-editors.md` (list rows and saving list
-values). Task 1 stops unless it has landed, then reads what it named. Plans 1 and 2 of the spec may have landed too:
+values; landed and retired, its last version is `git show 0f62dbed:<that path>`). Task 1 stops unless it has landed,
+then reads what it named. Plans 1 and 2 of the spec may have landed too:
 plan 2 removes the Tab menu's Tab Style submenu, which moves `tab_style_wrap` and `tab_style_scroll` to "Other" here.
 Every path, name and line below is as of `7a06b293`, and is a claim for Task 1 to check.
 
