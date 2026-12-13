@@ -6,6 +6,9 @@
 //!
 //! Nothing here repaints on a timer except a visible running row, whose
 //! time so far is redrawn once a second.
+//!
+//! The module `rows_tests` tests that the rows, laid out only where the
+//! panel's view shows them, draw as the whole list does.
 
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -305,7 +308,11 @@ fn panel_ui(
 }
 
 /// The rows, newest at the bottom, following new rows unless the user has
-/// scrolled up. Row text is built only for rows on screen.
+/// scrolled up. Only the rows the view shows are laid out, and every
+/// expanded row with its output (its height is known only by drawing it,
+/// and its cached layout is kept only while drawn); a run of collapsed rows
+/// out of view is bare space of its height, so the content height, the
+/// scroll bar and sticking to the bottom are the whole list's.
 fn rows_ui(ui: &mut Ui, panel: &ActivityPanel, f: &mut PanelFrame<'_>) {
     let body = TextStyle::Body.resolve(ui.style());
     let mono = TextStyle::Monospace.resolve(ui.style());
@@ -319,7 +326,25 @@ fn rows_ui(ui: &mut Ui, panel: &ActivityPanel, f: &mut PanelFrame<'_>) {
         .stick_to_bottom(true)
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
+            let clip = ui.clip_rect();
+            let mut top = ui.cursor().top();
+            // The collapsed rows out of view since the last row laid out.
+            let (mut skipped, mut skipped_h) = (0, 0.0);
             for row in panel.rows() {
+                // egui draws a row whose edge only touches the clip rect.
+                let in_view = top <= clip.bottom() && top + row_h >= clip.top();
+                if !row.expanded && !in_view {
+                    skipped += 1;
+                    skipped_h += row_h;
+                    top += row_h;
+                    continue;
+                }
+                if skipped > 0 {
+                    ui.add_space(skipped_h);
+                    // The same ids for a row however far it is scrolled.
+                    ui.skip_ahead_auto_ids(skipped);
+                    (skipped, skipped_h) = (0, 0.0);
+                }
                 let fonts = (&body, &mono);
                 if row_ui(ui, row, row_h, fonts, f) {
                     f.out.toggle = Some(row.entry.id);
@@ -327,6 +352,10 @@ fn rows_ui(ui: &mut Ui, panel: &ActivityPanel, f: &mut PanelFrame<'_>) {
                 if row.expanded {
                     output_ui(ui, row, &mono, f);
                 }
+                top = ui.cursor().top();
+            }
+            if skipped > 0 {
+                ui.add_space(skipped_h);
             }
         });
 }
@@ -490,6 +519,9 @@ fn paint_mark(painter: &egui::Painter, c: egui::Pos2, size: f32, state: EntrySta
         }
     }
 }
+
+#[cfg(test)]
+mod rows_tests;
 
 #[cfg(test)]
 mod tests {
