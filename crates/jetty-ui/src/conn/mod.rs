@@ -49,20 +49,25 @@
 //! writer (the wire-enum lint above covers them too); `transport` the
 //! transport and its socket implementation; `server_process` the server's
 //! pinned process and how it is stopped; `connect` the connect (and start)
-//! at the socket path.
+//! at the socket path, with the request that asks for it (`Connect`,
+//! `ConnectRequest`, `ServerStart`); `shared` the methods of the state the threads
+//! and the handle share; `peer` the test end of a connection (for tests and the
+//! benches' headless window).
 //!
 //! [`client_handshake`]: jetty_protocol::handshake::client_handshake
 // A match on a wire enum names every variant, so a new variant is a compile error here (#198).
 #![deny(clippy::wildcard_enum_match_arm)]
 
 mod connect;
+mod peer;
 mod server_process;
+mod shared;
 mod threads;
 mod transport;
 
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -74,11 +79,13 @@ use jetty_protocol::{AttachTo, ClientEnv, ClientMsg, LaunchSpec, ServerMsg};
 use crate::latency::FrameStamps;
 
 pub use connect::over_socket;
-pub use connect::{AWAIT_SERVER, connect_or_start_server};
+pub use connect::{AWAIT_SERVER, Connect, ConnectRequest, ServerStart, connect_or_start_server};
+pub use peer::Peer;
 pub(crate) use server_process::STOP_GRACE;
 use server_process::ServerProcess;
 pub use server_process::StopError;
-use threads::{Ends, handle, read_loop, write_loop};
+use shared::lock;
+use threads::{Ends, read_loop, write_loop};
 pub(crate) use transport::{Close, SocketTransport, Transport};
 
 /// Where the connection stands.
@@ -151,78 +158,6 @@ struct Shared {
     stop: AtomicBool,
     /// The version `Welcome` was accepted at; 0 before.
     proto: AtomicU32,
-}
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-impl Shared {
-    fn new() -> Self {
-        Self {
-            state: Mutex::new(ConnState::Connecting),
-            stop: AtomicBool::new(false),
-            proto: AtomicU32::new(0),
-        }
-    }
-
-    /// Whether the connection can still carry messages.
-    fn live(&self) -> bool {
-        matches!(*lock(&self.state), ConnState::Connecting | ConnState::Ready)
-    }
-
-    fn proto(&self) -> Option<u32> {
-        Some(self.proto.load(Ordering::SeqCst)).filter(|&p| p != 0)
-    }
-
-    /// Ends the connection as `state` unless it already ended for a known
-    /// reason (a later EOF must not turn `Closed` into `ServerGone`), and
-    /// queues [`Incoming::End`] for the window while it holds the state's
-    /// lock: whoever sees the end in the state finds the end queued, behind
-    /// every message before it. Only the call that ends it queues one.
-    fn end_with(&self, state: ConnState, incoming: &Sender<Incoming>) {
-        let mut cur = lock(&self.state);
-        if matches!(*cur, ConnState::Connecting | ConnState::Ready) {
-            *cur = state;
-            // Unbounded, so the send never blocks under the lock; a window gone takes nothing more.
-            let _ = incoming.send(Incoming::End(cur.clone()));
-        }
-    }
-}
-
-/// Connects the window, starting the server if needed: built by the
-/// composition root (`apps/client`: [`connect_or_start_server`] with the
-/// server's start), called on the window's background connect thread, never
-/// on the UI thread.
-pub type Connect = Arc<dyn Fn(ConnectRequest) -> Result<Connection, UiError> + Send + Sync>;
-
-/// Whether a connect may start the server when nobody listens.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ServerStart {
-    /// Start it, then wait for it to answer: a launch, and the window's Restart.
-    #[default]
-    IfNoneAnswers,
-    /// Never start one; wait up to [`AWAIT_SERVER`] for one to answer: a window an upgrade relaunched, and the
-    /// window that ran the upgrade. The upgrade's new server binds the socket once the older one let go of it; a
-    /// server started meanwhile would take the lock it needs (ADR-0037).
-    Never,
-}
-
-/// What the window asks a [`Connect`] for: what `Connection::traced` takes
-/// besides the transport.
-pub struct ConnectRequest {
-    /// What `Attach` asks for.
-    pub attach: AttachTo,
-    /// The workspace's first launch, if the attach creates one.
-    pub launch: Option<LaunchSpec>,
-    /// This client's session variables.
-    pub env: ClientEnv,
-    /// Wakes the window after each message or state change.
-    pub repaint: Box<dyn Fn() + Send>,
-    /// The latency trace's arrival stamps.
-    pub trace: Arc<FrameStamps>,
-    /// Whether the connect may start the server.
-    pub start: ServerStart,
 }
 
 /// A live connection. Dropping it ends the connection.
@@ -439,109 +374,6 @@ struct Repaint(Mutex<Box<dyn Fn() + Send>>);
 impl Repaint {
     fn call(&self) {
         (lock(&self.0))();
-    }
-}
-
-/// The test end of [`Connection::pair`]: plays the server's reader and
-/// writer threads. Clones share the same ends. Public, unlisted, only for the
-/// benches' headless window (`ClientApp::headless`): it is not API.
-#[doc(hidden)]
-#[derive(Clone)]
-pub struct Peer {
-    shared: Arc<Shared>,
-    to_window: Sender<Incoming>,
-    from_window: Receiver<ClientMsg>,
-    repaint: Arc<Repaint>,
-}
-
-impl Peer {
-    /// The server sends `msg`: handled as the reader handles a message after
-    /// the handshake (checked; `WindowClosed` and `HandedOff` end the
-    /// connection; the rest wait for the window's `drain`). Once the
-    /// connection ended it is dropped, as the reader has stopped.
-    #[doc(hidden)]
-    pub fn deliver(&self, msg: ServerMsg) {
-        // The reader stops at the end: nothing after it reaches the window.
-        if !self.shared.live() {
-            return;
-        }
-        let _ = handle(msg, &self.shared, &self.to_window);
-        self.repaint.call();
-    }
-
-    /// The server welcomed the window at protocol `proto`; a connection
-    /// that already ended stays ended.
-    pub(crate) fn ready(&self, proto: u32) {
-        {
-            let mut state = lock(&self.shared.state);
-            if *state != ConnState::Connecting {
-                return;
-            }
-            self.shared.proto.store(proto, Ordering::SeqCst);
-            *state = ConnState::Ready;
-        }
-        self.repaint.call();
-    }
-
-    /// The connection ends as `state`, as the reader ends it: the state,
-    /// then [`Incoming::End`] behind what was delivered before. A connection
-    /// that already ended stays as it ended, with its one end.
-    #[cfg(test)]
-    pub(crate) fn end(&self, state: ConnState) {
-        if !self.shared.live() {
-            return;
-        }
-        self.shared.end_with(state, &self.to_window);
-        self.repaint.call();
-    }
-
-    /// What the window sent since the last call, in order.
-    #[doc(hidden)]
-    pub fn sent(&self) -> Vec<ClientMsg> {
-        self.from_window.try_iter().collect()
-    }
-}
-
-impl Close for Peer {
-    fn close(&self) {}
-}
-
-impl Connection {
-    /// A connection over an in-memory pair, connecting (call
-    /// [`Peer::ready`]), with no thread and no wait: the window's side is
-    /// this `Connection`, the server's is the [`Peer`]. Tests and the
-    /// benches' headless window (`ClientApp::headless`) run over one.
-    pub(crate) fn pair() -> (Self, Peer) {
-        let (out, from_window) = unbounded();
-        let (to_window, incoming) = unbounded();
-        let shared = Arc::new(Shared::new());
-        let repaint: Arc<Repaint> = Arc::new(Repaint(Mutex::new(Box::new(|| {}))));
-        let peer = Peer {
-            shared: Arc::clone(&shared),
-            to_window,
-            from_window,
-            repaint: Arc::clone(&repaint),
-        };
-        let conn = Self {
-            close: Arc::new(peer.clone()),
-            server: None,
-            server_pid: None,
-            shared,
-            out,
-            incoming,
-            repaint,
-            attach: AttachTo::Default,
-        };
-        (conn, peer)
-    }
-
-    /// The test end of a connection made by [`Self::pair`]; `None` for one
-    /// over a real transport.
-    #[cfg(test)]
-    pub(crate) fn peer(&self) -> Option<Peer> {
-        (&*self.close as &dyn std::any::Any)
-            .downcast_ref::<Peer>()
-            .cloned()
     }
 }
 

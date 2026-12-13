@@ -3,13 +3,16 @@
 
 use std::io;
 use std::path::Path;
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
 use jetty_platform::{ConnectError, Stream};
+use jetty_protocol::{AttachTo, ClientEnv, LaunchSpec};
 
 use super::server_process::ServerProcess;
-use super::{ConnectRequest, Connection, ServerStart, SocketTransport, UiError};
+use super::{Connection, SocketTransport, UiError};
+use crate::latency::FrameStamps;
 
 /// How long to keep retrying after starting the server, counted in the
 /// waits between tries.
@@ -22,9 +25,44 @@ pub const AWAIT_SERVER: Duration = Duration::from_secs(20);
 const BACKOFF_START: Duration = Duration::from_millis(20);
 const BACKOFF_MAX: Duration = Duration::from_millis(200);
 
+/// Connects the window, starting the server if needed: built by the
+/// composition root (`apps/client`: [`connect_or_start_server`] with the
+/// server's start), called on the window's background connect thread, never
+/// on the UI thread.
+pub type Connect = Arc<dyn Fn(ConnectRequest) -> Result<Connection, UiError> + Send + Sync>;
+
+/// Whether a connect may start the server when nobody listens.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ServerStart {
+    /// Start it, then wait for it to answer: a launch, and the window's Restart.
+    #[default]
+    IfNoneAnswers,
+    /// Never start one; wait up to [`AWAIT_SERVER`] for one to answer: a window an upgrade relaunched, and the
+    /// window that ran the upgrade. The upgrade's new server binds the socket once the older one let go of it; a
+    /// server started meanwhile would take the lock it needs (ADR-0037).
+    Never,
+}
+
+/// What the window asks a [`Connect`] for: what `Connection::traced` takes
+/// besides the transport.
+pub struct ConnectRequest {
+    /// What `Attach` asks for.
+    pub attach: AttachTo,
+    /// The workspace's first launch, if the attach creates one.
+    pub launch: Option<LaunchSpec>,
+    /// This client's session variables.
+    pub env: ClientEnv,
+    /// Wakes the window after each message or state change.
+    pub repaint: Box<dyn Fn() + Send>,
+    /// The latency trace's arrival stamps.
+    pub trace: Arc<FrameStamps>,
+    /// Whether the connect may start the server.
+    pub start: ServerStart,
+}
+
 /// Connects to the server at the default socket path, starting it with
 /// `start` first if nobody is listening and `req.start` allows it (else waiting
-/// up to [`AWAIT_SERVER`] for one): the [`Connect`](super::Connect) the
+/// up to [`AWAIT_SERVER`] for one): the [`Connect`] the
 /// composition root gives the window. `req` is passed to
 /// `Connection::traced` over the socket.
 ///
