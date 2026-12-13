@@ -38,6 +38,8 @@ pub(super) enum RowKey {
     Closed(SessionId),
     ClosedHeader,
     QuietHeader,
+    /// An older build's terminal, by its program's pid.
+    Older(u32),
 }
 
 pub(super) fn key_of(r: &Row) -> Option<RowKey> {
@@ -47,7 +49,11 @@ pub(super) fn key_of(r: &Row) -> Option<RowKey> {
         Row::Closed { session, .. } => Some(RowKey::Closed(*session)),
         Row::ClosedHeader { .. } => Some(RowKey::ClosedHeader),
         Row::QuietHeader { .. } => Some(RowKey::QuietHeader),
-        Row::Notice { .. } | Row::Group { .. } | Row::StatusHeader { .. } => None,
+        Row::Older { pid, .. } => Some(RowKey::Older(*pid)),
+        Row::Notice { .. }
+        | Row::OlderHeader { .. }
+        | Row::Group { .. }
+        | Row::StatusHeader { .. } => None,
     }
 }
 

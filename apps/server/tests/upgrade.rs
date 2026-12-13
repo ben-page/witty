@@ -1,0 +1,339 @@
+//! What an upgrade keeps, end to end (ADR-0037): two `jetty-server` processes of this build, the old one started
+//! through the keeper as usual and the new one by the starter a newer window runs (`jetty-server --take-over`), with
+//! protocol clients as the windows. A busy shell keeps running and keeps its screen; a full-screen program keeps its
+//! modes and its input; each window is told to relaunch on the workspace it showed; and an upgrade that aborts at
+//! any stage leaves the old server working.
+//!
+//! Sandboxed (see `support`): the keeper and the servers can never reach the user's own, and the guard kills what
+//! the sandbox's keeper started when a test fails. The harness is `support::upgrade`, shared with `take_over.rs`.
+#![allow(clippy::expect_used)]
+
+mod support;
+
+use jetty_protocol::{AttachTo, ClientMsg, MouseMode, ServerMsg, WorkspaceId};
+use support::upgrade::{
+    Cleanup, LIVENESS, Screen, Window, keeper, logs, old_server, server_at, starter, stdout,
+    upgrade, wait_file,
+};
+use support::{keeper_log, require_keeper, runtime_dir};
+
+/// The height the busy shell's terminal is given: room for what it prints (some hundreds of counts a second, five
+/// or six characters each, wrapping from row to row) for many seconds past the upgrade, so nothing it printed scrolls
+/// out of the screen the test reads.
+const TALL: u16 = 500;
+
+/// The line the busy shell prints before its counter: the command line shows `$((6*7))`, so only the output matches.
+const MARKER: &str = "before-42";
+
+/// What the test writes to the busy shell's terminal while no server reads it.
+const PAUSED: &str = "paused";
+
+/// The tokens printed after [`MARKER`]: the counter's `<n>,` wraps from row to row, so the rows below the marker are
+/// joined and split at the commas. What follows the last comma (nothing, or a count being drawn) is left out.
+fn printed(screen: &Screen) -> Vec<String> {
+    let Some(at) = screen.rows.iter().position(|r| r == MARKER) else {
+        return Vec::new();
+    };
+    let joined = screen.rows[at + 1..].concat();
+    let mut tokens: Vec<String> = joined.split(',').map(str::to_owned).collect();
+    tokens.pop();
+    tokens
+}
+
+/// How many counts `screen` shows.
+fn counts(screen: &Screen) -> usize {
+    printed(screen).iter().filter(|t| *t != PAUSED).count()
+}
+
+/// `screen` shows the marker, then the counts from 1 rising by one (none lost, none twice), with [`PAUSED`] among
+/// them `paused` times.
+fn assert_unbroken(screen: &Screen, when: &str, paused: usize) {
+    let tokens = printed(screen);
+    assert!(
+        screen.rows.iter().any(|r| r == MARKER),
+        "{when}: no {MARKER}\n{}",
+        screen.text()
+    );
+    let numbers: Vec<String> = tokens.iter().filter(|t| *t != PAUSED).cloned().collect();
+    let want: Vec<String> = (1..=numbers.len()).map(|n| n.to_string()).collect();
+    assert_eq!(numbers, want, "{when}: the counts\n{}", screen.text());
+    assert_eq!(
+        tokens.len() - numbers.len(),
+        paused,
+        "{when}: {PAUSED:?} shown\n{}",
+        screen.text()
+    );
+}
+
+/// Writes `text` to the terminal of shell `pid` as its output: to its standard output, the terminal's other side.
+fn write_as_output_of(pid: u32, text: &str) {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    /// `O_NOCTTY` (Linux): the terminal does not become this process's own.
+    const NO_CTTY: i32 = 0o400;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .custom_flags(NO_CTTY)
+        .open(format!("/proc/{pid}/fd/1"))
+        .and_then(|mut tty| tty.write_all(text.as_bytes()))
+        .expect("write to the shell's terminal");
+}
+
+/// A shell printing a counter is upgraded while it prints, and once the old server has paused its terminal (its
+/// window is told `Upgrading` after the pause) the test writes to that terminal too. On the new server it is the same
+/// terminal: the screen's earlier lines are there (the line printed before the loop, and every count printed before
+/// the upgrade, in order), the counter goes on rising, and nothing written around the handover is lost or doubled:
+/// what was written while no server read the terminal waited in the kernel's buffer and shows once (Review Focus 1).
+#[test]
+fn an_upgrade_keeps_a_busy_shell_and_its_screen() {
+    require_keeper();
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let runtime = runtime_dir(tmp.path(), "run");
+    let (old_pid, old, window) = old_server(tmp.path(), &runtime);
+    let keeper = keeper(tmp.path());
+    // After the keeper's handle, so it drops first, while the keeper still runs.
+    let _cleanup = Cleanup(tmp.path().to_path_buf());
+    let term = window.first;
+    let shell = window.shell_pid("shell");
+    window.send(&ClientMsg::Resize {
+        term,
+        cols: 80,
+        rows: TALL,
+    });
+    window.type_line(
+        "echo \"before-$((6*7))\"; i=0; while :; do i=$((i+1)); printf '%d,' \"$i\"; sleep 0.002; done",
+    );
+    let before = window.wait_screen(term, "20 counts on the old server", |s| counts(s) >= 20);
+    assert_unbroken(&before, "before the upgrade", 0);
+
+    let starting = {
+        let (tmp, runtime) = (tmp.path().to_path_buf(), runtime.clone());
+        std::thread::spawn(move || upgrade(&tmp, &runtime, 1))
+    };
+    window.wait("Upgrading", |m| matches!(m, ServerMsg::Upgrading));
+    write_as_output_of(shell, &format!("{PAUSED},"));
+    starting.join().expect("the upgrade");
+    window.wait("Relaunch", |m| matches!(m, ServerMsg::Relaunch { .. }));
+    let last_old = window.screen(term);
+    assert!(
+        !printed(&last_old).iter().any(|t| t == PAUSED),
+        "the old server read what was written after it paused\n{}",
+        last_old.text()
+    );
+    assert!(
+        old.exits_within(LIVENESS),
+        "the old server kept running; {}",
+        logs(tmp.path())
+    );
+    let (_new_pid, new) = server_at(&runtime, Some(old_pid));
+
+    let window = Window::attach(&runtime);
+    assert_eq!(window.first, term, "the terminal kept its id");
+    let (_, first) = window.next_update(term, "the terminal's first update on the new server");
+    assert!(
+        first.rows.iter().any(|r| r == MARKER),
+        "the screen's earlier lines are gone\n{}",
+        first.text()
+    );
+    assert!(
+        counts(&first) >= counts(&before),
+        "counts printed before the upgrade are gone\n{}",
+        first.text()
+    );
+    let goal = counts(&first) + 20;
+    let after = window.wait_screen(term, "the counter rising on the new server", |s| {
+        counts(s) >= goal
+    });
+    assert_unbroken(&after, "after the upgrade", 1);
+    assert!(new.stop(LIVENESS), "the new server kept running");
+    assert!(keeper.exits_within(LIVENESS), "{}", keeper_log(tmp.path()));
+}
+
+/// A full-screen program (alternate screen, mouse reporting 1000, bracketed paste) is upgraded: the new server's
+/// first update of its terminal reports all three modes, and a line typed then reaches the program, `cat`, which
+/// prints it back under the terminal's own echo.
+#[test]
+fn an_upgrade_keeps_a_full_screen_programs_modes() {
+    require_keeper();
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let runtime = runtime_dir(tmp.path(), "run");
+    let (old_pid, old, window) = old_server(tmp.path(), &runtime);
+    let keeper = keeper(tmp.path());
+    // After the keeper's handle, so it drops first, while the keeper still runs.
+    let _cleanup = Cleanup(tmp.path().to_path_buf());
+    let term = window.first;
+    window.type_line("printf '\\033[?1049h\\033[?1000h\\033[?2004h'; cat");
+    let full_screen = |s: &Screen| {
+        s.modes.alt_screen && s.modes.mouse == MouseMode::Click && s.modes.bracketed_paste
+    };
+    window.wait_screen(term, "the three modes on the old server", full_screen);
+
+    upgrade(tmp.path(), &runtime, 1);
+    window.wait("Relaunch", |m| matches!(m, ServerMsg::Relaunch { .. }));
+    assert!(
+        old.exits_within(LIVENESS),
+        "the old server kept running; {}",
+        logs(tmp.path())
+    );
+    let (_new_pid, new) = server_at(&runtime, Some(old_pid));
+
+    let window = Window::attach(&runtime);
+    assert_eq!(window.first, term, "the terminal kept its id");
+    let (update, first) = window.next_update(term, "the terminal's first update on the new server");
+    assert!(
+        update.modes.alt_screen,
+        "not on the alternate screen: {:?}",
+        update.modes
+    );
+    assert_eq!(update.modes.mouse, MouseMode::Click, "{:?}", update.modes);
+    assert!(update.modes.bracketed_paste, "{:?}", update.modes);
+    assert!(full_screen(&first));
+
+    let line = "typed after the upgrade";
+    window.type_line(line);
+    window.wait_screen(
+        term,
+        "the typed line, echoed and printed back by cat",
+        |s| s.rows.iter().filter(|r| *r == line).count() == 2,
+    );
+    assert!(new.stop(LIVENESS), "the new server kept running");
+    assert!(keeper.exits_within(LIVENESS), "{}", keeper_log(tmp.path()));
+}
+
+/// With `JETTY_TAKEOVER_FAIL` the new server gives up at each stage in turn. Each time the starter says so, the old
+/// server's window is told the upgrade did not happen, and the old server goes on working, not only answering: a line
+/// typed reaches its shell, the shell's output reaches the window again, and a new tab opens.
+#[test]
+fn an_aborted_upgrade_leaves_the_old_server_working() {
+    require_keeper();
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let runtime = runtime_dir(tmp.path(), "run");
+    let (old_pid, old, window) = old_server(tmp.path(), &runtime);
+    let keeper = keeper(tmp.path());
+    // After the keeper's handle, so it drops first, while the keeper still runs.
+    let _cleanup = Cleanup(tmp.path().to_path_buf());
+    // Each stage types into the tab the stage before opened: its shell works too.
+    let mut term = window.first;
+    for (opened, stage) in ["hello", "state", "terminals", "restore", "ready"]
+        .into_iter()
+        .enumerate()
+    {
+        let out = starter(tmp.path(), &runtime, &[("JETTY_TAKEOVER_FAIL", stage)]);
+        assert_eq!(
+            out.status.code(),
+            Some(1),
+            "{stage}: {}{}",
+            stdout(&out),
+            logs(tmp.path())
+        );
+        assert!(
+            stdout(&out).contains(&format!("injected at {stage}")),
+            "{stage}: {}",
+            stdout(&out)
+        );
+        window.wait("UpgradeAborted", |m| {
+            matches!(m, ServerMsg::UpgradeAborted { .. })
+        });
+        assert!(!old.has_exited(), "{stage}: the old server exited");
+        let answering = jetty_platform::connect_at(&support::upgrade::socket(&runtime))
+            .ok()
+            .and_then(|s| jetty_platform::peer_pid(&s));
+        assert_eq!(answering, Some(old_pid), "{stage}: another server answers");
+
+        // The shell runs it (the file) and the server reads its output again (the screen).
+        let typed = tmp.path().join(format!("typed-{stage}"));
+        window.type_into(
+            term,
+            &format!("echo \"{stage}-$((6*7))\" | tee '{}'", typed.display()),
+        );
+        wait_file(
+            &typed,
+            &format!("{stage}-42\n"),
+            "the typed line",
+            tmp.path(),
+        );
+        let printed = format!("{stage}-42");
+        window.wait_screen(term, &format!("{stage}: the line's output"), |s| {
+            s.rows.contains(&printed)
+        });
+
+        window.send(&ClientMsg::NewTab { cwd_from: None });
+        // The first tab, one per stage before this one, and this one's.
+        let tabs = opened + 2;
+        let ServerMsg::Workspace(view) = window.wait(
+            &format!("{stage}: the new tab"),
+            |m| matches!(m, ServerMsg::Workspace(w) if w.tabs.len() == tabs),
+        ) else {
+            unreachable!("the predicate picked a workspace view")
+        };
+        let active = usize::try_from(view.active_tab).expect("an index");
+        term = view.tabs[active].focused;
+        assert_ne!(term, window.first, "{stage}: the new tab is active");
+    }
+    assert!(old.stop(LIVENESS), "the old server kept running");
+    assert!(keeper.exits_within(LIVENESS), "{}", keeper_log(tmp.path()));
+}
+
+/// The `Relaunch` each window gets names the workspace it showed (`--attach-workspace <id>`), or the Overview for a
+/// window that showed none, and the new client's program. On the new server that workspace has the same id and the
+/// same terminal.
+#[test]
+fn a_relaunch_names_the_workspace_the_window_showed() {
+    require_keeper();
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let runtime = runtime_dir(tmp.path(), "run");
+    let (old_pid, old, first) = old_server(tmp.path(), &runtime);
+    let keeper = keeper(tmp.path());
+    // After the keeper's handle, so it drops first, while the keeper still runs.
+    let _cleanup = Cleanup(tmp.path().to_path_buf());
+    let second = Window::attach_to(
+        &runtime,
+        AttachTo::NewWorkspace {
+            cwd_from: None,
+            name: None,
+        },
+    );
+    let overview = Window::connect(&runtime, AttachTo::Overview);
+    overview.wait("the Overview", |m| matches!(m, ServerMsg::Overview(_)));
+    let shown = |w: &Window| w.workspace.expect("a workspace shown");
+    assert_ne!(shown(&first), shown(&second));
+
+    upgrade(tmp.path(), &runtime, 2);
+    let relaunch =
+        |w: &Window, what: &str| match w.wait(what, |m| matches!(m, ServerMsg::Relaunch { .. })) {
+            ServerMsg::Relaunch { exe, args } => (
+                exe.to_string(),
+                args.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            ),
+            _ => unreachable!("the predicate picked a Relaunch"),
+        };
+    let attach = |ws: WorkspaceId| vec!["--attach-workspace".to_owned(), ws.0.to_string()];
+    let (exe, args) = relaunch(&first, "the first window's Relaunch");
+    assert!(exe.ends_with("/jetty"), "{exe}");
+    assert_eq!(args, attach(shown(&first)));
+    assert_eq!(
+        relaunch(&second, "the second window's Relaunch").1,
+        attach(shown(&second))
+    );
+    assert_eq!(
+        relaunch(&overview, "the Overview's Relaunch").1,
+        ["--overview"]
+    );
+    assert!(
+        old.exits_within(LIVENESS),
+        "the old server kept running; {}",
+        logs(tmp.path())
+    );
+
+    let (_new_pid, new) = server_at(&runtime, Some(old_pid));
+    for before in [&first, &second] {
+        let again = Window::attach_to(&runtime, AttachTo::Workspace(shown(before)));
+        assert_eq!(
+            again.workspace, before.workspace,
+            "the workspace kept its id"
+        );
+        assert_eq!(again.first, before.first, "the workspace kept its terminal");
+    }
+    assert!(new.stop(LIVENESS), "the new server kept running");
+    assert!(keeper.exits_within(LIVENESS), "{}", keeper_log(tmp.path()));
+}

@@ -14,11 +14,11 @@ use jetty_protocol::{
     ClientPrefs, Color, ConsentChoice, ConsentView, ContextView, CursorShape, Direction,
     EncodedRow, EntryStateView, HandoffRequest, KeyCode, KeyEvent, KeyKind, KeyName, LaunchCwd,
     LaunchPlace, LaunchSpec, LayoutNode, LayoutView, LinkTargetView, LinkView, Modes, MouseEvent,
-    MouseKind, MouseMode, NotificationView, NotifySourceView, OccasionView, OverviewRequest,
-    OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, PatternKind, Pos, PosRange,
-    Run, ScratchView, ScreenView, SearchOutcome, SearchQuery, ServerMsg, SessionId, SessionView,
-    SpanKind, SplitDir, StatusView, Style, TabId, TabView, TermUpdate, TerminalId, TerminalView,
-    UrgencyView, WindowId, WindowModeView, WireText, WorkspaceId, WorkspaceSummary,
+    MouseKind, MouseMode, NotificationView, NotifySourceView, OccasionView, OlderTerminalView,
+    OverviewRequest, OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, PatternKind,
+    Pos, PosRange, Run, ScratchView, ScreenView, SearchOutcome, SearchQuery, ServerMsg, SessionId,
+    SessionView, SpanKind, SplitDir, StatusView, Style, TabId, TabView, TermUpdate, TerminalId,
+    TerminalView, UrgencyView, WindowId, WindowModeView, WireText, WorkspaceId, WorkspaceSummary,
     WorkspaceTarget, WorkspaceView,
 };
 
@@ -231,6 +231,14 @@ fn overview_view() -> OverviewView {
     view.desktop.checked = true;
     view.desktop.tray_host = true;
     view.truncated = true;
+    view.older = [
+        OlderTerminalView {
+            pid: 4321,
+            command: jetty_protocol::WireText::cut("vim notes.txt"),
+        },
+        OlderTerminalView::default(),
+    ]
+    .into();
     view
 }
 
@@ -700,6 +708,10 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
                 text: jetty_protocol::WireText::cut("a\u{1}b"),
             },
         ),
+        m(
+            "EndOlderTerminal",
+            ClientMsg::EndOlderTerminal { pid: 4321 },
+        ),
     ];
     WireEnum {
         name: "ClientMsg",
@@ -764,6 +776,7 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
             ("LinkAt", 57),
             ("Sync", 58),
             ("PasteRaw", 59),
+            ("EndOlderTerminal", 60),
         ],
         samples,
         labels: labels!(
@@ -829,6 +842,7 @@ pub fn client_msg() -> WireEnum<ClientMsg> {
                 ClientMsg::LinkAt { .. } => "LinkAt",
                 ClientMsg::Sync { .. } => "Sync",
                 ClientMsg::PasteRaw { .. } => "PasteRaw",
+                ClientMsg::EndOlderTerminal { .. } => "EndOlderTerminal",
             ]
         ),
     }

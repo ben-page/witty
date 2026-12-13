@@ -23,7 +23,8 @@ pub use term::{CursorShape, CursorView, Modes, MouseEvent, MouseKind, MouseMode,
 pub use views::{
     ActivityEntryView, AgentView, AttentionView, BranchView, ClientPrefs, ConsentChoice,
     ConsentView, ContextView, DesktopServicesView, EntryStateView, LinkTargetView, LinkView,
-    NotificationView, NotifySourceView, OccasionView, OverviewTab, OverviewTerminal, OverviewView,
-    OverviewWorkspace, ScratchView, SessionView, StatusView, TabView, TerminalView, UrgencyView,
-    WindowModeView, WorkspaceSummary, WorkspaceTarget, WorkspaceView,
+    NotificationView, NotifySourceView, OccasionView, OlderTerminalView, OverviewTab,
+    OverviewTerminal, OverviewView, OverviewWorkspace, ScratchView, SessionView, StatusView,
+    TabView, TerminalView, UrgencyView, WindowModeView, WorkspaceSummary, WorkspaceTarget,
+    WorkspaceView,
 };

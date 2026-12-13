@@ -1,11 +1,15 @@
 //! The Overview: every workspace, shown or detached, with its tabs and
-//! terminals, as subscribed windows, empty windows and the tray see it.
+//! terminals, as subscribed windows, empty windows and the tray see it, and the
+//! terminals the keeper holds for an older build's server.
 
 use jetty_core::{Model, Tab, TerminalId, Workspace};
 use jetty_protocol::{
-    AttentionView, DesktopServicesView, MAX_OVERVIEW_TERMINALS, MAX_WORKSPACES, OverviewTab,
-    OverviewTerminal, OverviewView, OverviewWorkspace, WireName, WirePath, WireVec,
+    AttentionView, DesktopServicesView, MAX_OVERVIEW_TERMINALS, MAX_WORKSPACES, OlderTerminalView,
+    OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, WireName, WirePath, WireText,
+    WireVec,
 };
+
+use crate::OlderTerminal;
 
 use crate::view::{ViewInputs, tab_title, terminal_cwd, terminal_title, terminal_view};
 
@@ -60,15 +64,17 @@ impl Room {
 
 /// The Overview of `model` now, workspaces in id order. `looking` says whether someone is
 /// looking at a terminal (`Router::looking`), `busy` whether a program, not the shell, owns its foreground;
-/// `desktop` is what the tray helper last reported. Titles are cut and over-long folders left out by the capped wire
-/// types. The view stops, in build order, at [`MAX_WORKSPACES`] workspaces or [`MAX_OVERVIEW_TERMINALS`] tabs or
-/// terminals (#123): `truncated` is `true` when anything was left out.
+/// `desktop` is what the tray helper last reported, `older` what the keeper holds for an older build's server, in its
+/// order. Titles and command lines are cut and over-long folders left out by the capped wire types. The view stops, in
+/// build order, at [`MAX_WORKSPACES`] workspaces or [`MAX_OVERVIEW_TERMINALS`] tabs or terminals (#123), and lists at
+/// most [`MAX_OVERVIEW_TERMINALS`] older terminals: `truncated` is `true` when anything was left out.
 pub(crate) fn overview_view(
     model: &Model,
     inputs: &ViewInputs<'_>,
     looking: &dyn Fn(TerminalId) -> bool,
     busy: &dyn Fn(TerminalId) -> bool,
     desktop: DesktopServicesView,
+    older: &[OlderTerminal],
 ) -> OverviewView {
     let facts = Facts {
         inputs,
@@ -88,10 +94,21 @@ pub(crate) fn overview_view(
         }
         workspaces.push(workspace(wk, model, &facts, &mut room));
     }
+    let older_cut = older.len() > MAX_OVERVIEW_TERMINALS;
     OverviewView {
         workspaces: WireVec::cut(workspaces),
         desktop,
-        truncated: room.cut,
+        truncated: room.cut || older_cut,
+        older: WireVec::cut(
+            older
+                .iter()
+                .take(MAX_OVERVIEW_TERMINALS)
+                .map(|t| OlderTerminalView {
+                    pid: t.pid,
+                    command: WireText::cut(t.command.as_str()),
+                })
+                .collect(),
+        ),
     }
 }
 
@@ -186,6 +203,7 @@ mod tests {
             looking,
             &|_| false,
             DesktopServicesView::default(),
+            &[],
         );
         assert!(!v.truncated, "under the caps nothing is cut");
         v
@@ -281,6 +299,7 @@ mod tests {
             &|_| false,
             &|_| false,
             DesktopServicesView::default(),
+            &[],
         )
     }
 
@@ -355,7 +374,7 @@ mod tests {
         let mut desktop = DesktopServicesView::default();
         desktop.checked = true;
         desktop.tray_host = true;
-        let v = overview_view(&m, &inputs, &|t| t == b, &|t| t == a, desktop);
+        let v = overview_view(&m, &inputs, &|t| t == b, &|t| t == a, desktop, &[]);
 
         let tab = &v.workspaces[0].tabs[0];
         assert_eq!(tab.status, StatusView::NeedsYou);
@@ -402,5 +421,55 @@ mod tests {
         let s = w.scratch_terminal.as_ref().expect("scratch listed");
         assert_eq!(s.view.id, scratch.into());
         assert_eq!(s.title, "terminal");
+    }
+
+    /// The keeper's older terminals, in its order, each with its command line cut to the wire's cap; past the
+    /// Overview's terminal cap the rest are left out and the view says it was cut.
+    #[test]
+    fn older_terminals_are_listed_in_the_keepers_order_and_cut_at_the_cap() {
+        let m = Model::new(Vec::new());
+        let board = board_for(&m);
+        let inputs = ViewInputs {
+            cwd_of: &|_| None,
+            status: &board,
+        };
+        let older = |pid: u32, command: String| crate::OlderTerminal {
+            server: 900,
+            terminal: TerminalId::from(u64::from(pid)),
+            pid,
+            command,
+        };
+        let long = "x".repeat(jetty_protocol::MAX_COMMAND + 10);
+        let listed = [older(9, "vim a".to_owned()), older(3, long)];
+        let build = |older: &[crate::OlderTerminal]| {
+            overview_view(
+                &m,
+                &inputs,
+                &|_| false,
+                &|_| false,
+                DesktopServicesView::default(),
+                older,
+            )
+        };
+        let v = build(&listed);
+        assert!(!v.truncated);
+        let pids: Vec<u32> = v.older.iter().map(|t| t.pid).collect();
+        assert_eq!(pids, [9, 3], "the keeper's order");
+        assert_eq!(v.older[0].command, "vim a");
+        assert_eq!(v.older[1].command.len(), jetty_protocol::MAX_COMMAND);
+        read_back(&v);
+
+        let many: Vec<crate::OlderTerminal> = (0..=MAX_OVERVIEW_TERMINALS)
+            .map(|n| older(u32::try_from(n).expect("small"), String::new()))
+            .collect();
+        let v = build(&many);
+        assert!(v.truncated, "one over the cap is cut");
+        assert_eq!(v.older.len(), MAX_OVERVIEW_TERMINALS);
+        assert_eq!(
+            v.older.last().map(|t| t.pid),
+            Some(1023),
+            "the last one is left out"
+        );
+        read_back(&v);
     }
 }

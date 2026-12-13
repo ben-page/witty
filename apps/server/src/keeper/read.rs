@@ -3,15 +3,16 @@
 use std::collections::HashMap;
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use anyhow::Context;
 use crossbeam_channel::{Sender, bounded};
 use jetty_core::TerminalId;
-use jetty_platform::{SeqStream, recv_with_fds};
-use jetty_protocol::keeper::{FromKeeper, KEEPER_MAX_FDS, KEEPER_MAX_PACKET, decode};
-use jetty_server::Orphan;
+use jetty_platform::{ProcFs, SeqStream, recv_with_fds};
+use jetty_protocol::keeper::{FromKeeper, HeldTerminal, KEEPER_MAX_FDS, KEEPER_MAX_PACKET, decode};
+use jetty_server::{OlderTerminal, Orphan};
 
-use super::{Handoff, Late, Loss, OrphanNews, Queue, TakeOverAnswer, Takeover};
+use super::{Handoff, Late, Lists, Loss, Older, OrphanNews, Queue, TakeOverAnswer, Takeover};
 
 /// What one receive from the keeper came to.
 pub(super) enum Received {
@@ -70,6 +71,12 @@ pub(super) struct Reader {
     pub(super) loss: Arc<Loss>,
     /// Hands each `HandoffRequested` to the router.
     pub(super) handoff: Handoff,
+    /// The `List`s answered, counted here.
+    pub(super) lists: Arc<Lists>,
+    /// Hands the terminals other servers hold, from each `Held`, to the router.
+    pub(super) older: Older,
+    /// This server's pid, as the keeper names it.
+    pub(super) own: u32,
 }
 
 impl Reader {
@@ -129,7 +136,10 @@ impl Reader {
                     );
                 }
             },
-            FromKeeper::Held { .. } => {
+            FromKeeper::Held { terminals } => {
+                (self.older)(older_of(&terminals, self.own, &ProcFs::system()));
+                // Counted before the wake-up, so a waiter woken (or already awake) sees it.
+                self.lists.answered.fetch_add(1, Ordering::AcqRel);
                 let _ = self.handled.try_send(());
             }
             FromKeeper::HandoffRequested { client } => {
@@ -160,4 +170,20 @@ impl Reader {
             other => tracing::debug!(msg = other.name(), "an unexpected message from the keeper"),
         }
     }
+}
+
+/// The terminals in `held` that another server than `own` registered, each with its program's command line read from
+/// `procs` (`process <pid>` for one already gone), in the keeper's order.
+fn older_of(held: &[HeldTerminal], own: u32, procs: &ProcFs) -> Vec<OlderTerminal> {
+    held.iter()
+        .filter(|t| t.server != own)
+        .map(|t| OlderTerminal {
+            server: t.server,
+            terminal: TerminalId::from(t.terminal.0),
+            pid: t.pid,
+            command: procs
+                .identity(t.pid)
+                .map_or_else(|| format!("process {}", t.pid), |id| id.command_line()),
+        })
+        .collect()
 }

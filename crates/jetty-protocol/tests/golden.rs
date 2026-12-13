@@ -14,11 +14,11 @@ use jetty_protocol::{
     ActivityEntryView, AttachTo, AttentionView, BranchView, ClientEnv, ClientMsg, ClientPrefs,
     Color, ConsentChoice, ConsentView, ContextView, CursorShape, EncodedRow, EntryStateView,
     HandoffRequest, KeyCode, KeyEvent, KeyKind, KeyName, LaunchCwd, LaunchPlace, LaunchSpec,
-    LinkTargetView, LinkView, NotificationView, NotifySourceView, OccasionView, OverviewTab,
-    OverviewTerminal, OverviewView, OverviewWorkspace, PROTO_VERSION, Pos, PosRange, Run,
-    ScratchView, ScreenView, SearchOutcome, SearchQuery, ServerMsg, SpanKind, StatusView, Style,
-    TabId, TabView, TermUpdate, TerminalId, TerminalView, UrgencyView, WindowModeView, WireChars,
-    WireName, WirePath, WireText, WireToken, WireVec, WorkspaceId, WorkspaceSummary,
+    LinkTargetView, LinkView, NotificationView, NotifySourceView, OccasionView, OlderTerminalView,
+    OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, PROTO_VERSION, Pos, PosRange,
+    Run, ScratchView, ScreenView, SearchOutcome, SearchQuery, ServerMsg, SpanKind, StatusView,
+    Style, TabId, TabView, TermUpdate, TerminalId, TerminalView, UrgencyView, WindowModeView,
+    WireChars, WireName, WirePath, WireText, WireToken, WireVec, WorkspaceId, WorkspaceSummary,
     WorkspaceTarget, WorkspaceView, flags, write_msg,
 };
 
@@ -520,15 +520,16 @@ fn overview_messages_are_pinned() {
     // Some(1000 = e8 07), active_tab 0, tabs len 1; tab: id 3, title "t",
     // status 6, terminals len 1; terminal: view (id 5, context None, status 6,
     // no message, no agent, no profile, no held command), title "sh", cwd None, attention 1 (Muted),
-    // looking false, busy true; scratch None; desktop: three false bools; truncated (since PROTO_VERSION 24, last).
+    // looking false, busy true; scratch None; desktop: three false bools; truncated (since PROTO_VERSION 24); older
+    // (since PROTO_VERSION 27, last): len 0.
     assert_bytes(
         &ServerMsg::Overview(overview.clone()),
-        "23 00 00 00 11 01 07 01 77 00 01 e8 07 00 01 03 01 74 06 01 05 00 06 00 00 00 00 02 73 68 00 01 00 01 00 00 00 00 00",
+        "24 00 00 00 11 01 07 01 77 00 01 e8 07 00 01 03 01 74 06 01 05 00 06 00 00 00 00 02 73 68 00 01 00 01 00 00 00 00 00 00",
     );
     overview.truncated = true;
     assert_bytes(
         &ServerMsg::Overview(overview),
-        "23 00 00 00 11 01 07 01 77 00 01 e8 07 00 01 03 01 74 06 01 05 00 06 00 00 00 00 02 73 68 00 01 00 01 00 00 00 00 01",
+        "24 00 00 00 11 01 07 01 77 00 01 e8 07 00 01 03 01 74 06 01 05 00 06 00 00 00 00 02 73 68 00 01 00 01 00 00 00 00 01 00",
     );
 }
 
@@ -948,5 +949,28 @@ fn upgrade_messages_are_pinned() {
             text: WireText::cut("no"),
         },
         "04 00 00 00 1e 02 6e 6f",
+    );
+}
+
+#[test]
+fn older_terminals_are_pinned() {
+    // PROTO_VERSION 27, after PasteRaw: EndOlderTerminal is ClientMsg variant 60 (0x3c), carrying the program's pid
+    // (a u32 varint: 4321 = e1 21).
+    assert_bytes(
+        &ClientMsg::EndOlderTerminal { pid: 4321 },
+        "03 00 00 00 3c e1 21",
+    );
+    // `OverviewView::older`, appended in PROTO_VERSION 27 after `truncated`: a length, then each terminal's pid (a
+    // u32 varint) and command (a length-prefixed string). No workspace (len 0), desktop three false bools,
+    // truncated false, older len 1: pid 4321, "vim a" (len 5). A body of 15 bytes.
+    let mut overview = OverviewView::default();
+    overview.older = [OlderTerminalView {
+        pid: 4321,
+        command: WireText::cut("vim a"),
+    }]
+    .into();
+    assert_bytes(
+        &ServerMsg::Overview(overview),
+        "0f 00 00 00 11 00 00 00 00 00 01 e1 21 05 76 69 6d 20 61",
     );
 }

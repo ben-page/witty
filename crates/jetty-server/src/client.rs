@@ -679,6 +679,7 @@ fn read_loop(
             // The router handles the rest.
             other @ (ClientMsg::Paste { .. }
             | ClientMsg::PasteRaw { .. }
+            | ClientMsg::EndOlderTerminal { .. }
             | ClientMsg::Resize { .. }
             | ClientMsg::Scroll { .. }
             | ClientMsg::ScrollToBottom { .. }

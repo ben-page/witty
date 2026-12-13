@@ -1,8 +1,15 @@
 //! What the tests that start `jetty-server` share: the sandboxed command, and, for a start that goes through the
-//! keeper (no `--foreground`), the keeper binary it finds, the keeper's pid and the processes it starts.
+//! keeper (no `--foreground`), the keeper binary it finds, the keeper's pid and the processes it starts; the upgrade
+//! tests' harness is [`upgrade`].
 //!
 //! Every server and keeper runs with each XDG directory and `HOME` in temp dirs, so it can never reach the user's
 //! own; a test signals only processes it caused, opened by pid and checked by name.
+
+#[allow(
+    dead_code,
+    reason = "only the upgrade tests use it, and each uses a part of it"
+)]
+pub mod upgrade;
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};

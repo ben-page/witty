@@ -491,7 +491,8 @@ fn framed_len(msg: &ServerMsg) -> usize {
 
 #[test]
 fn the_largest_server_views_fit_the_frame() {
-    // The Overview at every cap at once: as many workspaces, tabs and terminals as it may carry, every text widest.
+    // The Overview at every cap at once: as many workspaces, tabs and terminals as it may carry, and as many older
+    // terminals, every text widest.
     let terminal = crate::OverviewTerminal {
         view: widest_terminal_view(),
         title: widest_name(),
@@ -524,6 +525,14 @@ fn the_largest_server_views_fit_the_frame() {
             .expect("within the workspace cap"),
         desktop: crate::DesktopServicesView::default(),
         truncated: true,
+        older: crate::WireVec::try_new(vec![
+            crate::OlderTerminalView {
+                pid: u32::MAX,
+                command: text_at(),
+            };
+            MAX_OVERVIEW_TERMINALS
+        ])
+        .expect("within the cap"),
     });
     let len = framed_len(&overview);
     assert!(len <= MAX_SERVER_FRAME, "the Overview is {len} bytes");

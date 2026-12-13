@@ -41,10 +41,10 @@ pub use messages::{
     DesktopServicesView, EntryStateView, HandoffRequest, LaunchCwd, LaunchPlace, LaunchSpec,
     LayoutError, LayoutNode, LayoutView, LinkTargetView, LinkView, MAX_LAYOUT_DEPTH, Modes,
     MouseEvent, MouseKind, MouseMode, NotificationView, NotifySourceView, OccasionView,
-    OverviewRequest, OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, ScratchView,
-    ServerMsg, SessionId, SessionView, SplitDir, StatusView, TabId, TabView, TermUpdate,
-    TerminalId, TerminalView, UrgencyView, WindowId, WindowModeView, WorkspaceId, WorkspaceSummary,
-    WorkspaceTarget, WorkspaceView,
+    OlderTerminalView, OverviewRequest, OverviewTab, OverviewTerminal, OverviewView,
+    OverviewWorkspace, ScratchView, ServerMsg, SessionId, SessionView, SplitDir, StatusView, TabId,
+    TabView, TermUpdate, TerminalId, TerminalView, UrgencyView, WindowId, WindowModeView,
+    WorkspaceId, WorkspaceSummary, WorkspaceTarget, WorkspaceView,
 };
 pub use positions::{Pos, PosRange, ScreenView, SpanKind};
 pub use row::{Color, DecodedCell, EncodedRow, RowBuilder, Run, Style, decode_row, flags};
@@ -104,5 +104,6 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 ///   (#463). The variants after each are renumbered one lower. `TermUpdate::row_starts` is optional: `None` when they did
 ///   not change since the session's last update of the terminal, and the client keeps the last set (#468).
 /// - 27: an upgrade hands the server to a newer build (ADR-0037): `ServerMsg::Upgrading`, `Relaunch` and
-///   `UpgradeAborted`.
+///   `UpgradeAborted`; the Overview lists the terminals the keeper holds for an older build (`OverviewView::older`)
+///   and `ClientMsg::EndOlderTerminal` ends one.
 pub const PROTO_VERSION: u32 = 27;

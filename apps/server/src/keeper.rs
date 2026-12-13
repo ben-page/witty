@@ -5,7 +5,8 @@
 //! Nothing here blocks the router: [`KeeperLink::register`] and [`KeeperLink::close`] only queue. Two threads own
 //! the socket (ADR-0011): `jetty-keeper-link-write` sends what is queued, and `jetty-keeper-link-read` takes what
 //! the keeper says: orphans and the end of their list for [`KeeperLink::take_orphans`], an orphan's exit code for
-//! that orphan's `exit` receiver, the answer [`KeeperLink::finish`] waits for, and the end of the connection. An
+//! that orphan's `exit` receiver, the answers to `List` (the terminals other servers hold, for the router's Overview,
+//! and the one [`KeeperLink::finish`] waits for), and the end of the connection. An
 //! orphan that comes once `take_orphans` has returned is closed in the keeper (logged at `warn`): no window would
 //! ever show it.
 //!
@@ -22,7 +23,7 @@
 use std::collections::HashMap;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -35,7 +36,7 @@ use jetty_platform::{
 };
 use jetty_protocol::handoff::TAKEOVER_PROTO;
 use jetty_protocol::keeper::{FromKeeper, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, ToKeeper, encode};
-use jetty_server::{KeeperEvents, Orphan, TakeIncomplete, TerminalKeeper};
+use jetty_server::{KeeperEvents, OlderTerminal, Orphan, TakeIncomplete, TerminalKeeper};
 
 /// How long the server waits for the keeper's `Welcome`.
 pub(crate) const HELLO_WAIT: Duration = Duration::from_secs(2);
@@ -67,7 +68,8 @@ pub(crate) enum TakeOverAnswer {
 /// `Welcome`, then starts the link's threads and says what upgrades this server can take part in (`ServerInfo`,
 /// when the keeper's version has it). `lost` is called, once, if the keeper goes (or a send to it fails) while the
 /// server runs; `handoff` with each `HandoffRequested`: the newer client's path and this server's end of the channel
-/// to the new server (ADR-0037).
+/// to the new server (ADR-0037); `older` with each answer to a `List`: the terminals the keeper holds for other
+/// servers than this process, each with its program's command line.
 ///
 /// # Errors
 /// Nothing listens there, the listener runs as another user, the keeper refused (another protocol), closed the
@@ -77,6 +79,7 @@ pub(crate) fn connect(
     socket: &Path,
     lost: impl Fn() + Send + Sync + 'static,
     handoff: impl Fn(Vec<u8>, OwnedFd) + Send + Sync + 'static,
+    older: impl Fn(Vec<OlderTerminal>) + Send + Sync + 'static,
 ) -> anyhow::Result<KeeperLink> {
     let stream = seq_connect_at(socket)?;
     let uid = stream.peer_uid().context("the keeper's user")?;
@@ -108,7 +111,7 @@ pub(crate) fn connect(
             bail!("the keeper closed the connection: it did not start this server")
         }
     };
-    let link = KeeperLink::start(stream, proto, lost, handoff)
+    let link = KeeperLink::start(stream, proto, lost, handoff, older)
         .context("start the keeper link's threads")?;
     // Only a version that has it sends it (`Queue::send`).
     link.queue(
@@ -134,7 +137,14 @@ pub(crate) fn link(wanted: bool, runtime: &Path, events: KeeperEvents) -> Option
     let requests = events.clone();
     let handoff =
         move |client: Vec<u8>, channel: OwnedFd| requests.handoff_requested(client, channel);
-    match connect(&keeper_socket_in(runtime), move || events.lost(), handoff) {
+    let lists = events.clone();
+    let older = move |terminals: Vec<OlderTerminal>| lists.older(terminals);
+    match connect(
+        &keeper_socket_in(runtime),
+        move || events.lost(),
+        handoff,
+        older,
+    ) {
         Ok(link) => {
             tracing::info!("connected to the keeper");
             Some(Arc::new(link))
@@ -182,6 +192,19 @@ struct Loss {
 
 /// Hands the router a `HandoffRequested`: the newer client's path and this server's end of the channel.
 pub(crate) type Handoff = Box<dyn Fn(Vec<u8>, OwnedFd) + Send + Sync>;
+
+/// Hands the router the terminals the keeper holds for other servers, from an answer to a `List`.
+pub(crate) type Older = Box<dyn Fn(Vec<OlderTerminal>) + Send + Sync>;
+
+/// The answers to `List`, counted in order on both sides: the keeper answers each `List` with one `Held`, in the
+/// order asked, so the `n`th answer read means the keeper has handled everything sent before the `n`th `List`.
+#[derive(Default)]
+pub(crate) struct Lists {
+    /// How many `List`s were queued.
+    pub(crate) asked: AtomicU64,
+    /// How many answers the reader has read.
+    pub(crate) answered: AtomicU64,
+}
 
 impl Loss {
     fn is_lost(&self) -> bool {
@@ -293,8 +316,10 @@ pub(crate) struct KeeperLink {
     queue: Queue,
     orphans: Receiver<OrphanNews>,
     takeover: Arc<Takeover>,
-    /// One message per answer to a `List`: the keeper has handled everything sent before it.
+    /// A wake-up after an answer to a `List` was read (at most one waits): [`lists`](Self::lists) says which.
     handled: Receiver<()>,
+    /// The `List`s asked and answered.
+    lists: Arc<Lists>,
     /// The keeper's answers to `TakeOver`.
     answers: Receiver<TakeOverAnswer>,
 }
@@ -306,6 +331,7 @@ impl KeeperLink {
         proto: u32,
         notify: impl Fn() + Send + Sync + 'static,
         handoff: impl Fn(Vec<u8>, OwnedFd) + Send + Sync + 'static,
+        older: impl Fn(Vec<OlderTerminal>) + Send + Sync + 'static,
     ) -> std::io::Result<Self> {
         let stream = Arc::new(stream);
         let (out, queued) = unbounded();
@@ -325,11 +351,13 @@ impl KeeperLink {
         let takeover = Arc::new(Takeover {
             late: Mutex::new(Late::Taking),
         });
+        let lists = Arc::new(Lists::default());
         let link = Self {
             queue: queue.clone(),
             orphans,
             takeover: Arc::clone(&takeover),
             handled,
+            lists: Arc::clone(&lists),
             answers,
         };
         let writes = Arc::clone(&stream);
@@ -347,6 +375,9 @@ impl KeeperLink {
             exits: HashMap::new(),
             loss,
             handoff: Box::new(handoff),
+            lists,
+            older: Box::new(older),
+            own: std::process::id(),
         };
         thread::Builder::new()
             .name("jetty-keeper-link-read".into())
@@ -364,23 +395,41 @@ impl KeeperLink {
         self.queue.send(msg, fds);
     }
 
+    /// Queues a `List`; its number `n` among the `List`s asked. Once `n` answers have been read, the keeper has
+    /// handled everything this thread queued before: at most `n - 1` `List`s were counted before this one, so at
+    /// most `n - 1` can have been queued before it, and the `n`th one queued came after what this thread queued.
+    fn ask_list(&self) -> u64 {
+        let n = self.lists.asked.fetch_add(1, Ordering::AcqRel) + 1;
+        self.queue(ToKeeper::List, Vec::new());
+        n
+    }
+
     /// The server is stopping, every terminal closed: waits up to `wait` until the keeper has handled everything
     /// sent before, so that when this process exits the keeper holds nothing for it and does not restart it. It
-    /// asks for the list of terminals held, which the keeper answers in order. From now on the keeper going is not
-    /// reported. `false` if the keeper did not answer in time, or is gone.
+    /// asks for the list of terminals held, which the keeper answers in order, and waits for the answer to that
+    /// `List`, not to one asked before. From now on the keeper going is not reported. `false` if the keeper did not
+    /// answer in time, or is gone.
     pub(crate) fn finish(&self, wait: Duration) -> bool {
         self.queue.loss.ending.store(true, Ordering::Release);
         if self.is_lost() {
             return false;
         }
-        self.queue(ToKeeper::List, Vec::new());
-        match self.handled.recv_timeout(wait) {
-            Ok(()) => true,
-            Err(RecvTimeoutError::Timeout) => {
-                tracing::warn!(?wait, "the keeper did not confirm the last closes in time");
-                false
+        let mine = self.ask_list();
+        let deadline = Instant::now() + wait;
+        loop {
+            if self.lists.answered.load(Ordering::Acquire) >= mine {
+                return true;
             }
-            Err(RecvTimeoutError::Disconnected) => false,
+            match self.handled.recv_deadline(deadline) {
+                Ok(()) => {}
+                Err(RecvTimeoutError::Timeout) => {
+                    tracing::warn!(?wait, "the keeper did not confirm the last closes in time");
+                    return false;
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    return self.lists.answered.load(Ordering::Acquire) >= mine;
+                }
+            }
         }
     }
 
@@ -517,6 +566,15 @@ impl TerminalKeeper for KeeperLink {
             },
             Vec::new(),
         );
+    }
+
+    fn list_older(&self) {
+        let _ = self.ask_list();
+    }
+
+    fn end_older(&self, server: u32, terminal: TerminalId) {
+        let terminal = jetty_protocol::TerminalId(terminal.get());
+        self.queue(ToKeeper::End { server, terminal }, Vec::new());
     }
 }
 

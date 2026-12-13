@@ -53,7 +53,8 @@ impl Router {
 
     /// A command from observer `w`. Both roles may subscribe, report focus,
     /// leave, reveal a terminal, raise a workspace's window, set attention,
-    /// ask for the Overview and reopen a closed session; the tray reports
+    /// ask for the Overview, reopen a closed session and end an older build's
+    /// terminal; the tray reports
     /// desktop services; an empty window also previews and types into
     /// terminals, takes row actions, chooses a workspace and may quit
     /// everything. The rest is ignored: it has no workspace, so a resize from
@@ -101,6 +102,7 @@ impl Router {
                 notification_service,
                 hint,
             } if tray => self.desktop_services(tray_host, notification_service, hint),
+            ClientMsg::EndOlderTerminal { pid } => self.end_older_terminal(pid),
             ClientMsg::Sync { id } => self.sync(w, id),
             // The rest are an empty window's; from the tray they are ignored. Queries (`Span`, `Search`, `LinkAt`,
             // …) name a workspace's terminal: neither this nor `empty_window_command` answers them.
@@ -244,6 +246,7 @@ impl Router {
             | ClientMsg::AnswerHeld { .. }
             | ClientMsg::MoveTerminalToNewWindow { .. }
             | ClientMsg::LinkAt { .. }
+            | ClientMsg::EndOlderTerminal { .. }
             | ClientMsg::Sync { .. }) => {
                 if is_row_action(&msg) {
                     self.row_action(w, msg);

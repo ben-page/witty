@@ -197,6 +197,7 @@ impl Router {
                 request,
             } => return self.show_overview(w, activation_token, request),
             ClientMsg::AnswerHeld { term, run } => return self.answer_held(w, term.into(), run),
+            ClientMsg::EndOlderTerminal { pid } => return self.end_older_terminal(pid),
             ClientMsg::Sync { id } => return self.sync(w, id),
             // Commands aimed at one terminal, and those no window's workspace
             // acts on (`terminal_command` says who handles them). The row
@@ -376,6 +377,7 @@ impl Router {
             | ClientMsg::EndWorkspace { .. }
             | ClientMsg::RaiseWorkspace { .. }
             | ClientMsg::AnswerHeld { .. }
+            | ClientMsg::EndOlderTerminal { .. }
             | ClientMsg::MoveTerminalToNewWindow { .. } => {}
         }
     }

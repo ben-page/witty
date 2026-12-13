@@ -74,16 +74,9 @@ impl UpgradePort for KeeperUpgrade {
         held.into_iter()
             .filter(|t| t.0 == pid)
             .map(|(_, child)| {
-                procs.identity(child).map_or_else(
-                    || format!("process {child}"),
-                    |id| {
-                        if id.argv.is_empty() {
-                            id.name
-                        } else {
-                            id.argv.join(" ")
-                        }
-                    },
-                )
+                procs
+                    .identity(child)
+                    .map_or_else(|| format!("process {child}"), |id| id.command_line())
             })
             .collect()
     }

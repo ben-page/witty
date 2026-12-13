@@ -63,6 +63,7 @@ pub(super) fn blamed(msg: &RouterMsg) -> Option<Blame> {
         | RouterMsg::ClientGone(_)
         | RouterMsg::HelperEnded(..)
         | RouterMsg::KeeperLost
+        | RouterMsg::OlderTerminals(_)
         | RouterMsg::Takeover(_) => return None,
     };
     Some(Blame {
@@ -160,6 +161,7 @@ fn command_terminal(msg: &ClientMsg) -> Option<TerminalId> {
         | ClientMsg::MarkAllSeen
         | ClientMsg::EndWorkspace { .. }
         | ClientMsg::RaiseWorkspace { .. }
+        | ClientMsg::EndOlderTerminal { .. }
         | ClientMsg::Sync { .. } => return None,
     };
     Some(term.into())
@@ -233,6 +235,7 @@ fn command_window(msg: &ClientMsg, w: WindowId) -> Option<WindowId> {
         | ClientMsg::AnswerHeld { .. }
         | ClientMsg::MoveTerminalToNewWindow { .. }
         | ClientMsg::LinkAt { .. }
+        | ClientMsg::EndOlderTerminal { .. }
         | ClientMsg::Sync { .. } => None,
     }
 }

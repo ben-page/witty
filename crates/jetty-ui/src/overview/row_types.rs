@@ -108,6 +108,19 @@ pub enum Row {
         /// The line to show.
         text: String,
     },
+    /// The heading of the terminals an older build's server still runs, which no window of this build can show
+    /// (ADR-0037, "Nothing runs unseen"; not selectable).
+    OlderHeader {
+        /// How many it lists.
+        count: usize,
+    },
+    /// A terminal an older build's server still runs: it can only be ended.
+    Older {
+        /// Its program's pid, which ending it names.
+        pid: u32,
+        /// Its program's command line.
+        command: String,
+    },
     /// A workspace section.
     Workspace {
         /// Its id.

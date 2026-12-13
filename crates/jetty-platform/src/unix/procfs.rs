@@ -93,6 +93,18 @@ pub struct ProcIdentity {
     pub exe: Option<String>,
 }
 
+impl ProcIdentity {
+    /// The command line for the user: the arguments joined by spaces, or the process name when it hides them.
+    #[must_use]
+    pub fn command_line(&self) -> String {
+        if self.argv.is_empty() {
+            self.name.clone()
+        } else {
+            self.argv.join(" ")
+        }
+    }
+}
+
 /// Most bytes of `/proc/<pid>/cmdline` read.
 pub(super) const CMDLINE_MAX_BYTES: u64 = 64 * 1024;
 /// Most arguments kept from the command line.

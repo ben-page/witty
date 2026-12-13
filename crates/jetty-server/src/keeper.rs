@@ -57,6 +57,29 @@ pub trait TerminalKeeper: Send + Sync {
     fn takeover_result(&self, ok: bool, text: &str) {
         let _ = (ok, text);
     }
+    /// Asks the keeper which terminals it holds for servers other than this one: an older build's, which no
+    /// window of this build can show (ADR-0037, "Nothing runs unseen"). The answer comes later, through
+    /// [`KeeperEvents::older`]. Queues only, as [`register`](Self::register) does. The default (a keeper without
+    /// upgrades) asks nothing.
+    fn list_older(&self) {}
+    /// Ends terminal `terminal` of server `server`, an older build's (`End`): the keeper hangs up its program and
+    /// kills it if it has not exited after a while. Queues only. The default does nothing.
+    fn end_older(&self, server: u32, terminal: TerminalId) {
+        let _ = (server, terminal);
+    }
+}
+
+/// A terminal the keeper holds for another server than this one, as [`KeeperEvents::older`] reports it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OlderTerminal {
+    /// The pid of the server that registered it.
+    pub server: u32,
+    /// Its id in that server.
+    pub terminal: TerminalId,
+    /// Its program's pid.
+    pub pid: u32,
+    /// Its program's command line, for the user.
+    pub command: String,
 }
 
 /// The keeper's list of an upgrade's terminals is not known to be whole ([`TerminalKeeper::take_terminals`]), and
@@ -117,6 +140,12 @@ impl KeeperEvents {
     pub fn lost(&self) {
         // A server that is gone no longer cares.
         let _ = self.0.send(RouterMsg::KeeperLost);
+    }
+
+    /// The keeper's answer to [`TerminalKeeper::list_older`]: every terminal it holds for another server than this
+    /// one, in its order; the Overview lists them.
+    pub fn older(&self, terminals: Vec<OlderTerminal>) {
+        let _ = self.0.send(RouterMsg::OlderTerminals(terminals));
     }
 
     /// The keeper asks this server to hand itself to a newer build's (`HandoffRequested`, ADR-0037): `client` is the

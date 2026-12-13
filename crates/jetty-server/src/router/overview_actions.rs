@@ -81,7 +81,8 @@ pub(super) fn is_row_action(msg: &ClientMsg) -> bool {
         | ClientMsg::EndWorkspace { .. }
         | ClientMsg::RaiseWorkspace { .. }
         | ClientMsg::AnswerHeld { .. }
-        | ClientMsg::LinkAt { .. } => false,
+        | ClientMsg::LinkAt { .. }
+        | ClientMsg::EndOlderTerminal { .. } => false,
     }
 }
 
@@ -277,10 +278,12 @@ impl Router {
     }
 
     /// Subscriber `w` gets the Overview at the next publish, even if it did
-    /// not change.
+    /// not change; the keeper is asked again for the older build's terminals.
     pub(super) fn want_fresh_overview(&mut self, w: WindowId) {
         self.connections.want_fresh_overview(w);
         self.overview.mark_stale();
+        // What the keeper holds for an older build may have changed since it was last asked.
+        self.ask_older_terminals();
     }
 
     /// The Overview as it stands.
@@ -296,6 +299,7 @@ impl Router {
             &|t| self.connections.looking(t),
             &|t| self.status.board().sampled_shell_foreground(t) == Some(false),
             self.connections.desktop(),
+            self.older(),
         )
     }
 
