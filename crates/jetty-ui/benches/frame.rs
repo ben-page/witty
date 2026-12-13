@@ -1,8 +1,9 @@
 //! Whole headless window frames (`frame/*`): one egui pass in which the window's own `logic_frame` then `ui_frame`
 //! run, as eframe runs them, through the frame the tests run (`ClientApp::headless_frame`). There is no render state,
-//! so the panes' renderer steps (`prepare`, timed by `jetty-render`'s benches) are left out; everything else a frame
-//! does is in: draining the server's messages, the chrome, the panels, the Overview, the dialogs and the frame's
-//! acknowledgements. The window has the chrome's fonts and style and a 1280 × 800 point screen at one pixel per point.
+//! so the panes' renderer steps (`prepare`, timed by `jetty-render`'s benches) are left out, and so is what eframe does
+//! with the frame's output after the pass: tessellating its shapes (`ctx.tessellate`, which grows with what is drawn,
+//! such as an open drop-down's rows) and painting. The rest of a frame is in: draining the server's messages, the
+//! chrome, the panels, the Overview, the dialogs and the frame's acknowledgements. The window has the chrome's fonts and style and a 1280 × 800 point screen at one pixel per point.
 //!
 //! - `chrome_1_tab`, `chrome_50_tabs`: an idle frame of a workspace with 1 or 50 one-terminal tabs.
 //! - `overview_empty`, `overview_500_rows`: an idle frame with the Overview open over a view of no terminal, or of 500
@@ -32,7 +33,10 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use criterion::{Bencher, Criterion, SamplingMode, criterion_group, criterion_main};
+use criterion::measurement::WallTime;
+use criterion::{
+    Bencher, BenchmarkGroup, Criterion, SamplingMode, criterion_group, criterion_main,
+};
 use egui::{Event, FullOutput, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape, pos2};
 use jetty_config::{ConfigError, FileRead, SettingEdit, Settings};
 use jetty_core::{ClientState, ClientStateStore, StoreError};
@@ -176,7 +180,8 @@ impl Window {
             let u = w.full_update(n, 80, 24);
             w.peer.deliver(ServerMsg::TermUpdate(u));
         }
-        w.settle();
+        let seq = w.seq;
+        w.settle_acknowledging(seq);
         w
     }
 
@@ -206,14 +211,39 @@ impl Window {
         for _ in 0..8 {
             out = self.frame(Vec::new());
         }
-        for m in self.peer.sent() {
+        let sent = self.peer.sent();
+        self.take_pane(sent);
+        out
+    }
+
+    /// [`Self::settle`], failing the bench unless the window acknowledged update `seq`: an update the connection
+    /// refuses (the server's checks, as `Peer::deliver` runs them) ends it silently, and later frames would time a
+    /// window cut off from its server.
+    fn settle_acknowledging(&mut self, seq: u64) -> FullOutput {
+        let mut out = FullOutput::default();
+        let mut sent = Vec::new();
+        for _ in 0..8 {
+            out = self.frame(Vec::new());
+            sent.extend(self.peer.sent());
+        }
+        assert!(
+            sent.iter()
+                .any(|m| matches!(m, ClientMsg::FrameDone { seq: s, .. } if *s == seq)),
+            "the window did not acknowledge update {seq}: was the connection ended? It sent {sent:?}"
+        );
+        self.take_pane(sent);
+        out
+    }
+
+    /// Keeps the size terminal 1's pane last asked for among `sent`.
+    fn take_pane(&mut self, sent: Vec<ClientMsg>) {
+        for m in sent {
             if let ClientMsg::Resize { term, cols, rows } = m
                 && term == TerminalId::from(1)
             {
                 self.pane = Some((cols, rows));
             }
         }
-        out
     }
 
     /// A primary click at `pos`: the pointer moves there, then a press and, a frame later, a release.
@@ -608,11 +638,6 @@ fn fonts(open: bool) -> Window {
             "the open drop-down lists no family of the Emoji font's list"
         );
     }
-    eprintln!(
-        "frame: {} installed families ({} monospaced)",
-        families.all.len(),
-        families.monospace.len()
-    );
     w
 }
 
@@ -623,14 +648,79 @@ fn update_window() -> (Window, u16, u16) {
     let (cols, rows) = w.pane.expect("the pane asked for its size");
     let u = w.full_update(1, cols, rows);
     w.peer.deliver(ServerMsg::TermUpdate(u));
-    w.settle();
+    let seq = w.seq;
+    w.settle_acknowledging(seq);
     (w, cols, rows)
+}
+
+/// `activity_1mib_new_width`: a frame takes hundreds of milliseconds, so ten flat samples of one frame each.
+fn drag(group: &mut BenchmarkGroup<'_, WallTime>) {
+    let mut win = None;
+    // The drag's step, kept across criterion's calls so no frame repeats the width before it.
+    let mut step = 1u64;
+    // A frame takes hundreds of milliseconds: ten samples of one frame each.
+    group.sample_size(10);
+    group.sampling_mode(SamplingMode::Flat);
+    group.measurement_time(Duration::from_secs(12));
+    group.bench_function("activity_1mib_new_width", |b| {
+        let (w, edge, y, last) = win.get_or_insert_with(activity_output);
+        let (edge, y) = (*edge, *y);
+        time_frames(
+            b,
+            w,
+            |_| {
+                step += 1;
+                vec![Event::PointerMoved(pos2(sweep(edge, step), y))]
+            },
+            |_, out| {
+                let width = output_width(out);
+                assert!(
+                    (width - *last).abs() > f32::EPSILON,
+                    "the output was laid out at the width of the frame before ({width})"
+                );
+                *last = width;
+            },
+        );
+    });
+    group.sample_size(100);
+    group.sampling_mode(SamplingMode::Auto);
+    group.measurement_time(Duration::from_secs(3));
+}
+
+/// `apply_one_update`.
+fn apply_one_update(group: &mut BenchmarkGroup<'_, WallTime>) {
+    let mut win = None;
+    group.measurement_time(Duration::from_secs(3));
+    group.bench_function("apply_one_update", |b| {
+        let (w, cols, rows) = win.get_or_insert_with(update_window);
+        let (cols, rows) = (*cols, *rows);
+        time_frames(
+            b,
+            w,
+            |w| {
+                let u = w.one_row_update(1, cols, rows);
+                w.peer.deliver(ServerMsg::TermUpdate(u));
+                Vec::new()
+            },
+            |w, _| {
+                let seq = w.seq;
+                let sent = w.peer.sent();
+                assert!(
+                    sent.iter()
+                        .any(|m| matches!(m, ClientMsg::FrameDone { seq: s, .. } if *s == seq)),
+                    "the frame did not acknowledge update {seq}: {sent:?}"
+                );
+            },
+        );
+    });
 }
 
 fn frame(c: &mut Criterion) {
     let mut group = c.benchmark_group("frame");
     group.warm_up_time(Duration::from_secs(1));
     group.measurement_time(Duration::from_secs(3));
+    // An id's measurement time fits its samples at the frame times a loaded machine (load 91) gave: 100 linear samples
+    // are 5050 frames, so a 2 ms frame needs about 10 s. Criterion then never cuts its samples short.
     // Each id builds its window the first time criterion runs it, so a filtered run builds only its own.
     for (id, tabs) in [("chrome_1_tab", 1), ("chrome_50_tabs", MANY_TABS)] {
         let mut win = None;
@@ -649,50 +739,24 @@ fn frame(c: &mut Criterion) {
             idle(b, w, |_, _| {});
         });
     }
-    for (id, n) in [("activity_empty", 0), ("activity_500_entries", ENTRIES)] {
+    for (id, n, secs) in [
+        ("activity_empty", 0, 3),
+        ("activity_500_entries", ENTRIES, 12),
+    ] {
         let mut win = None;
+        group.measurement_time(Duration::from_secs(secs));
         group.bench_function(id, |b| {
             let w = win.get_or_insert_with(|| activity(n));
             idle(b, w, |_, _| {});
         });
     }
-    {
-        let mut win = None;
-        // The drag's step, kept across criterion's calls so no frame repeats the width before it.
-        let mut step = 1u64;
-        // A frame takes hundreds of milliseconds: ten samples of one frame each.
-        group.sample_size(10);
-        group.sampling_mode(SamplingMode::Flat);
-        group.measurement_time(Duration::from_secs(5));
-        group.bench_function("activity_1mib_new_width", |b| {
-            let (w, edge, y, last) = win.get_or_insert_with(activity_output);
-            let (edge, y) = (*edge, *y);
-            time_frames(
-                b,
-                w,
-                |_| {
-                    step += 1;
-                    vec![Event::PointerMoved(pos2(sweep(edge, step), y))]
-                },
-                |_, out| {
-                    let width = output_width(out);
-                    assert!(
-                        (width - *last).abs() > f32::EPSILON,
-                        "the output was laid out at the width of the frame before ({width})"
-                    );
-                    *last = width;
-                },
-            );
-        });
-        group.sample_size(100);
-        group.sampling_mode(SamplingMode::Auto);
-        group.measurement_time(Duration::from_secs(3));
-    }
-    for (id, open) in [
-        ("font_dropdown_closed", false),
-        ("font_dropdown_open", true),
+    drag(&mut group);
+    for (id, open, secs) in [
+        ("font_dropdown_closed", false, 5),
+        ("font_dropdown_open", true, 15),
     ] {
         let mut win = None;
+        group.measurement_time(Duration::from_secs(secs));
         group.bench_function(id, |b| {
             let w = win.get_or_insert_with(|| fonts(open));
             idle(b, w, |w, _| {
@@ -704,31 +768,7 @@ fn frame(c: &mut Criterion) {
             });
         });
     }
-    {
-        let mut win = None;
-        group.bench_function("apply_one_update", |b| {
-            let (w, cols, rows) = win.get_or_insert_with(update_window);
-            let (cols, rows) = (*cols, *rows);
-            time_frames(
-                b,
-                w,
-                |w| {
-                    let u = w.one_row_update(1, cols, rows);
-                    w.peer.deliver(ServerMsg::TermUpdate(u));
-                    Vec::new()
-                },
-                |w, _| {
-                    let seq = w.seq;
-                    let sent = w.peer.sent();
-                    assert!(
-                        sent.iter()
-                            .any(|m| matches!(m, ClientMsg::FrameDone { seq: s, .. } if *s == seq)),
-                        "the frame did not acknowledge update {seq}: {sent:?}"
-                    );
-                },
-            );
-        });
-    }
+    apply_one_update(&mut group);
     group.finish();
 }
 
