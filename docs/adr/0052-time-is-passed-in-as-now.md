@@ -18,12 +18,12 @@ Time is passed in as `now`; the server reads the clock once per loop iteration.
   argument: an `Instant`, a `Duration` from an epoch the caller holds, or `UnixSeconds` for wall-clock stamps.
 - **The router reads both clocks once per turn**, as its wait ends: `Moment::read`
   (`crates/jetty-server/src/router/moment.rs`) returns the monotonic `Instant` (deadlines, the status clock) and the
-  wall clock as `UnixSeconds` (Recently closed stamps). Everything the turn calls takes its time from that `Moment`;
-  nothing it calls reads a clock. A test chooses both clocks by building a `Moment`. Outside the turns the router may
-  read the clock itself only where no turn runs: the exit's bounded waits after the loop has ended
+  wall clock as `UnixSeconds` (Recently closed stamps). Everything the turn calls is to take its time from that `Moment`
+  and read no clock itself (breach: #479). A test chooses both clocks by building a `Moment`. Outside the turns the
+  router may read the clock itself only where no turn runs: the exit's bounded waits after the loop has ended
   (`router/exit.rs`) and the workspace-name seed, read once before the first turn (`name_seed`, `router.rs`).
 - **The rule covers every server loop, not only the router's:** a window's session thread reads its clock once per
-  iteration, and its pacer and every terminal it pushes in that iteration take that `now`.
+  iteration, and its pacer and every terminal it pushes in that iteration are to take that `now` (breach: #479).
 - **An adapter thread that times its own work** (a PTY reader, the context host, the git runner, the config writer)
   reads the clock on that thread. Where a test must choose the time, the seam belongs to the adapter, not to core:
   the PTY reader's `Source::now` (`crates/jetty-pty/src/feed.rs`) and `GitConfig::now`

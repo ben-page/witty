@@ -30,8 +30,8 @@ ports.
     only on the window's link worker thread (`crates/jetty-ui/src/app/link_worker.rs`), which also makes every
     `Desktop` call (opening files, addresses and the user guides; adapter `jetty_platform::XdgDesktop`).
   - `OpenWindow` (`crates/jetty-ui/src/app.rs`): starts a new client process for a window. Adapter: `open_window`
-    (`apps/client/src/window_launch.rs`). It blocks (a stat and a fork/exec), so the window calls it off the UI
-    thread.
+    (`apps/client/src/window_launch.rs`). It blocks (a stat and a fork/exec), so the window is to call it off the UI
+    thread; today it does not (#480).
 - **A test holds the crate side.** `layering` (`crates/jetty-ui/src/layering.rs`, test-only) scans the crate's
   non-test code and fails on any path into `std::fs`, `std::process`, `std::env::var*` or `jetty_config`'s file
   calls (`io`, `load`, `watch`, `write_settings`, `SettingsFile`, …), a renamed or glob import included.
@@ -52,3 +52,5 @@ ports.
   contract and its callers, not by the scan.
 - Open breaches, recorded when this was accepted: #480 (`open_launch` calls `OpenWindow` on the UI thread; the
   `--screenshot` saver's PNG write may run on it too, not yet measured).
+- `SettingsPort`, `OpenWindow`, `FileReader` and `Desktop` are defined outside `jetty-core`, where standards §1.1
+  puts ports: an open §1.1 breach (#495).

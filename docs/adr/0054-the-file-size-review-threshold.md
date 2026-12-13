@@ -10,7 +10,7 @@ at which the review happens, so a file that crossed the line long ago is neither
 review of 2026-12-09 counted 81 of 328 production source files over 400 lines, 21 over 800 and 10 over 1,000 (#192);
 its command was not recorded. The restructuring plans since then split many files.
 
-Measured at 8a77f9d0, production source being every tracked `.rs` file under `crates/`, `apps/` and `tools/` except
+Measured at df77ddfb, production source being every tracked `.rs` file under `crates/`, `apps/` and `tools/` except
 files under a `tests/` or `benches/` folder and files named `tests.rs` or `*tests.rs`:
 
 ```sh
@@ -22,7 +22,7 @@ git ls-files -- crates apps tools | grep -E '\.rs$' | grep -vE '(^|/)(tests|benc
 | Commit | Files | Over 400 | Over 800 | Over 1,000 |
 |---|---|---|---|---|
 | 7bce084 (the review's) | 379 | 95 | 26 | 12 |
-| 8a77f9d0 | 632 | 152 | 39 | 17 |
+| df77ddfb | 632 | 152 | 39 | 17 |
 
 The same filter at 7bce084 lists 379 files, not 328, so the review's own filter differed; the rows above compare
 like with like. The count of files grew by two thirds while the share over 400 lines fell from 25% to 24%.
@@ -36,7 +36,7 @@ git ls-files -- crates apps tools | grep -E '\.rs$' | grep -vE '(^|/)(tests|benc
   | awk '{n++} $1>400{a++} $1>800{b++} $1>1000{c++} END{print "files", n, "over 400", a, "over 800", b, "over 1000", c}'
 ```
 
-The 17 files over 1,000 lines at 8a77f9d0: `crates/jetty-render/src/grid.rs` (1778),
+The 17 files over 1,000 lines at df77ddfb: `crates/jetty-render/src/grid.rs` (1778),
 `crates/jetty-core/src/lifecycle.rs` (1647), `crates/jetty-ui/src/input_router.rs` (1543),
 `crates/jetty-context/src/host.rs` (1493), `crates/jetty-ui/src/layering.rs` (1471, a test-only module),
 `crates/jetty-ui/src/app/raise.rs` (1450), `crates/jetty-ui/src/select_mode.rs` (1441),
@@ -61,7 +61,7 @@ Proposed; §1.3 is unchanged until the owner accepts one of these.
 
 **Recommendation: 1 and 3 together.** The trigger keeps the review cheap and at the moment it is useful: the session
 that grows the file knows why it grew. The ceiling catches what the trigger lets through, with a fixed backlog: 17
-files at 8a77f9d0, the two test-only modules included, each with an issue or a split. Raising the number alone
+files at df77ddfb, the two test-only modules included, each with an issue or a split. Raising the number alone
 (option 2) still leaves 39 files over 800 and keeps the rule's problem: no change is ever the one that must act.
 
 ## Alternatives considered
