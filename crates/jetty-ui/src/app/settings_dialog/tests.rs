@@ -1,7 +1,9 @@
 //! The settings dialog: applying settings, and drawing the dialog.
 //!
 //! The module `save_after_close` tests a Save whose reply comes after the
-//! dialog that saved has gone.
+//! dialog that saved has gone; `drop_down` tests that the names drop-down,
+//! which lays out only the rows in its view, draws and picks as the whole
+//! list does.
 
 use jetty_config::{Loaded, SettingValue, TabStyle, entry};
 use jetty_protocol::ClientMsg;
@@ -647,6 +649,7 @@ use jetty_config::{FileRead, SaveOutcome};
 
 use crate::settings_port::fake::TestPort;
 
+mod drop_down;
 mod save_after_close;
 
 /// An app with the dialog open over a real writer on `dir`'s config file,
