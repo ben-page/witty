@@ -1164,13 +1164,45 @@ fn the_search_box_takes_a_paste_and_no_chord_text() {
     assert_eq!(s.list_options().query, "cl");
     // A preview chord's Search pin is not eaten by the preview's own routing:
     // asked in the box, a Backspace press in the preview leaves the pin.
+    // The answer comes two frames after the chord.
     let mut s = previewing_3();
     focus_on(&mut s, Focus::Toolbar);
     press(&mut s, &paste);
-    focus_on(&mut s, Focus::Preview);
-    press(&mut s, &press_with(Key::A, Modifiers::NONE));
+    frame(
+        &mut s,
+        &[
+            press_with(Key::Tab, Modifiers::CTRL),
+            press_with(Key::A, Modifiers::NONE),
+        ],
+    );
+    assert_eq!(s.focus(), Focus::Preview);
     press(&mut s, &Event::Paste("q".into()));
     assert_eq!(s.list_options().query, "q");
+}
+
+#[test]
+fn a_paste_pin_ends_after_the_frame_its_answer_can_arrive_in() {
+    // The window reads the clipboard while painting the frame after the one
+    // that asked, and gives its text to the frame after that, or nothing.
+    // A paste after that is nobody's.
+    let paste = press_with(Key::V, CTRL_SHIFT);
+    let mut s = open();
+    press(&mut s, &ctrl_f());
+    press(&mut s, &paste);
+    // An empty clipboard: no answer.
+    frame(&mut s, &[]);
+    frame(&mut s, &[]);
+    press(&mut s, &Event::Paste("zz".into()));
+    assert_eq!(s.list_options().query, "");
+
+    // The same in the preview: its terminal gets nothing.
+    let mut s = previewing_3();
+    press(&mut s, &paste);
+    frame(&mut s, &[]);
+    frame(&mut s, &[]);
+    s.take_effects();
+    press(&mut s, &Event::Paste("ls".into()));
+    assert_eq!(s.take_effects(), vec![]);
 }
 
 #[test]

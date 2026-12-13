@@ -197,6 +197,9 @@ pub(super) fn frame_with(
     events: &[egui::Event],
     facts: super::feedback::OverviewFacts,
 ) {
+    // A frame number of its own: only a change of number counts.
+    static FRAME: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    s.begin_keys(FRAME.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     let mut units = Vec::new();
     crate::key_units::pair_keys(events, &[], &mut units);
     for unit in units.iter().filter_map(|u| u.unit(events)) {

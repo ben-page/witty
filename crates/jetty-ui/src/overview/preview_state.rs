@@ -32,7 +32,8 @@ use jetty_protocol::{
 };
 use jetty_render::GridView;
 
-use super::overlay::{Effect, PasteFor};
+use super::overlay::Effect;
+use super::paste_pin::{PasteFor, PastePin};
 use crate::input::is_modifier;
 use crate::input_router::{KeyRouter, Routed};
 use crate::key_tags::KeyTagger;
@@ -367,7 +368,7 @@ impl PreviewState {
         &mut self,
         ev: &Event,
         tagger: &KeyTagger,
-        pin: &mut Option<PasteFor>,
+        pin: &mut PastePin,
         effects: &mut Vec<Effect>,
     ) {
         let mut routed = Vec::new();
@@ -382,7 +383,7 @@ impl PreviewState {
         unit: &KeyUnit<'_>,
         tagger: &mut KeyTagger,
         exempt: &[(Chord, Action)],
-        pin: &mut Option<PasteFor>,
+        pin: &mut PastePin,
         effects: &mut Vec<Effect>,
     ) {
         let mut routed = Vec::new();
@@ -394,7 +395,7 @@ impl PreviewState {
     pub(super) fn finish_frame(
         &mut self,
         tagger: &mut KeyTagger,
-        pin: &mut Option<PasteFor>,
+        pin: &mut PastePin,
         effects: &mut Vec<Effect>,
     ) {
         let mut routed = Vec::new();
@@ -406,12 +407,7 @@ impl PreviewState {
     /// Paste's configured chords and Ctrl+Tab. The server's engine encodes
     /// the keys, text and paste for the terminal's modes. A Paste pins the
     /// previewed terminal in `pin`; the clipboard's text goes only to it.
-    fn take_routed(
-        &mut self,
-        routed: Vec<Routed>,
-        pin: &mut Option<PasteFor>,
-        effects: &mut Vec<Effect>,
-    ) {
+    fn take_routed(&mut self, routed: Vec<Routed>, pin: &mut PastePin, effects: &mut Vec<Effect>) {
         let term = self.term;
         for item in routed {
             match item {
@@ -420,7 +416,9 @@ impl PreviewState {
                 }
                 Routed::Action(Action::Paste) if term.is_some() => {
                     // Pinned now: the text may arrive after the selection moved.
-                    *pin = term.map(PasteFor::Preview);
+                    if let Some(t) = term {
+                        pin.ask(PasteFor::Preview(t));
+                    }
                     effects.push(Effect::RequestPaste);
                 }
                 Routed::Key(event) => {
@@ -446,8 +444,8 @@ impl PreviewState {
                     // A pin for the search box is not ours: the overlay sends
                     // such a paste to the box before it reaches here, and
                     // this leaves the pin alone.
-                    if let Some(PasteFor::Preview(t)) = *pin {
-                        *pin = None;
+                    if let Some(PasteFor::Preview(t)) = pin.to() {
+                        pin.clear();
                         if term == Some(t) {
                             self.typed = Some(t);
                             effects.push(Effect::Paste { term: t, text });

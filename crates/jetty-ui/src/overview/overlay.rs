@@ -30,6 +30,7 @@ use super::menu_state::{MenuStep, RowMenu};
 #[cfg(test)]
 use super::model::Collapsed;
 use super::model::{GroupBy, ListOptions, Row, StateFilter, select_next};
+use super::paste_pin::{PasteFor, PastePin};
 use super::preview_state::PreviewState;
 use crate::key_tags::KeyTagger;
 use crate::key_units::KeyUnit;
@@ -149,17 +150,6 @@ pub(crate) enum Effect {
     StreamStopped(TerminalId),
 }
 
-/// What a requested paste is for: its text goes there only if it still is
-/// when the clipboard answers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum PasteFor {
-    /// The previewed terminal it was asked for in.
-    Preview(TerminalId),
-    /// The search box: the text goes into it wherever the keyboard is by
-    /// then, never to a terminal.
-    Search,
-}
-
 /// What identifies a selectable row across rebuilds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum RowKey {
@@ -198,8 +188,9 @@ pub(crate) struct OverviewState {
     /// The search box's text. The only writer of the list's query: the two
     /// are equal after every key.
     field: LineField,
-    /// What a requested paste is for (the preview when asked there).
-    paste_for: Option<PasteFor>,
+    /// What a requested paste is for (the preview when asked there), while
+    /// its answer may arrive.
+    paste_for: PastePin,
     /// The configured chords the preview does not type: the Overview's and
     /// Paste's, kept from the bindings. The Overview's closes it from any
     /// focus.
@@ -235,7 +226,7 @@ impl OverviewState {
             preview: PreviewState::new(focus),
             dialog: None,
             quit_all: request == OverviewRequest::ConfirmQuitAll,
-            paste_for: None,
+            paste_for: PastePin::default(),
             exempt: Vec::new(),
             menu: None,
             effects: vec![Effect::Send(ClientMsg::SubscribeOverview { on: true })],
@@ -348,7 +339,15 @@ impl OverviewState {
     /// A paste asked for in the preview arrived after the keyboard left it:
     /// dropped, and the pin with it.
     pub(super) fn drop_paste(&mut self) {
-        self.paste_for = None;
+        self.paste_for.clear();
+    }
+
+    /// A drawn frame's keys begin, egui's frame `frame`: a paste pin lasts
+    /// only until the frame that can carry its answer (see
+    /// [`PastePin::new_frame`]). The window calls it in every drawn pass,
+    /// whoever has the keys.
+    pub(crate) fn begin_keys(&mut self, frame: u64) {
+        self.paste_for.new_frame(frame);
     }
 
     /// Ends the frame for the preview: the releases of its Keypad `*`
@@ -582,12 +581,12 @@ impl OverviewState {
 
     /// Pins the next paste to the search box.
     pub(super) fn pin_paste_to_search(&mut self) {
-        self.paste_for = Some(PasteFor::Search);
+        self.paste_for.ask(PasteFor::Search);
     }
 
     /// Whether the next paste was asked for in the search box.
     pub(super) fn paste_is_for_search(&self) -> bool {
-        self.paste_for == Some(PasteFor::Search)
+        self.paste_for.to() == Some(PasteFor::Search)
     }
 
     /// Makes the list's query the box's text.

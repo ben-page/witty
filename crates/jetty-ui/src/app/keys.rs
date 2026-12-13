@@ -30,6 +30,12 @@ impl ClientApp {
         // frame. A window's frames always reach `ime_output`; this is for a
         // pointer step run outside a frame (the tests' `feed`, #437).
         self.ime.take_interrupt();
+        // Whoever has the keys, a paste the Overview asked for is answered
+        // two drawn frames later or never (see `overview::paste_pin`).
+        let frame = self.ctx.cumulative_frame_nr();
+        if let Some(ov) = &mut self.overview {
+            ov.begin_keys(frame);
+        }
         self.events.clear();
         let events = &mut self.events;
         self.ctx.input(|i| events.extend(i.events.iter().cloned()));

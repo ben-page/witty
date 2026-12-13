@@ -12,8 +12,9 @@
 //! without a window: `overlay` (`OverviewState`: the parts below, the
 //! keyboard focus, the effects and the dialog for the window), `keys` (its
 //! keys), `list_state` (the list's rows and selection), `preview_state` (the
-//! preview, the screen it shows and the keys typed into it) and
-//! `menu_state` (the row menu). `frame`, `toolbar`, `rows` (with `card`, the
+//! preview, the screen it shows and the keys typed into it),
+//! `menu_state` (the row menu) and `paste_pin` (where a requested paste
+//! goes, while it may arrive). `frame`, `toolbar`, `rows` (with `card`, the
 //! workspace grouping's cards), `row_menu` and `preview` draw it, from the
 //! text `row_text` builds, and return what the pointer did (`feedback`),
 //! which the state applies after the draw; the window carries out its
@@ -36,6 +37,7 @@ mod model;
 pub(crate) mod overlay;
 #[cfg(test)]
 mod overlay_tests;
+mod paste_pin;
 pub(crate) mod preview;
 mod preview_state;
 #[cfg(test)]

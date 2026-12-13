@@ -1022,6 +1022,86 @@ fn nothing_previewed_paints_and_prepares_nothing() {
     assert_eq!(painted_and_prepared(&mut app), (false, None));
 }
 
+/// The Overview with the keyboard in its search box, after a frame with
+/// the Paste chord: eframe answers it two drawn frames later.
+fn box_paste_asked() -> ClientApp {
+    let mut app = with_overview();
+    app.frame(FrameIn::new(vec![press_with(Key::F, Modifiers::CTRL)]).after(0.1));
+    app.frame(
+        FrameIn::new(vec![press_with(Key::V, Modifiers::CTRL | Modifiers::SHIFT)]).after(0.1),
+    );
+    app
+}
+
+#[test]
+fn a_box_paste_arrives_two_frames_after_it_was_asked() {
+    // eframe reads the clipboard while painting the frame after the one
+    // that asked, and gives its text to the frame after that.
+    let mut app = box_paste_asked();
+    app.frame(FrameIn::new(vec![]).after(0.1));
+    app.frame(FrameIn::new(vec![Event::Paste("zz".into())]).after(0.1));
+    let ov = app.overview.as_ref().expect("open");
+    assert_eq!(ov.list_options().query, "zz");
+}
+
+#[test]
+fn a_frame_of_two_passes_ages_a_box_paste_pin_once() {
+    // egui runs a second pass when one asks to discard the first: still one
+    // frame for the clipboard's answer.
+    let mut app = box_paste_asked();
+    let mut passes = 0;
+    app.frame_then(FrameIn::new(vec![]).after(0.1), |ctx| {
+        passes += 1;
+        if ctx.current_pass_index() == 0 {
+            ctx.request_discard("a test's second pass");
+        }
+    });
+    assert_eq!(passes, 2, "egui ran the second pass");
+    app.frame(FrameIn::new(vec![Event::Paste("zz".into())]).after(0.1));
+    let ov = app.overview.as_ref().expect("open");
+    assert_eq!(ov.list_options().query, "zz");
+}
+
+#[test]
+fn a_hidden_frame_does_not_age_a_box_paste_pin() {
+    // A hidden window runs only `logic`: eframe reads no clipboard then,
+    // and the pin waits with it.
+    let mut app = box_paste_asked();
+    app.frame(FrameIn::new(vec![]).hidden().after(0.1));
+    app.frame(FrameIn::new(vec![]).after(0.1));
+    app.frame(FrameIn::new(vec![]).hidden().after(0.1));
+    app.frame(FrameIn::new(vec![Event::Paste("zz".into())]).after(0.1));
+    let ov = app.overview.as_ref().expect("open");
+    assert_eq!(ov.list_options().query, "zz");
+}
+
+#[test]
+fn a_box_paste_pin_ends_after_the_frame_its_answer_can_arrive_in() {
+    // An empty clipboard: no answer. A paste after that is nobody's.
+    let mut app = box_paste_asked();
+    for _ in 0..2 {
+        app.frame(FrameIn::new(vec![]).after(0.1));
+    }
+    app.frame(FrameIn::new(vec![Event::Paste("zz".into())]).after(0.1));
+    let ov = app.overview.as_ref().expect("open");
+    assert_eq!(ov.list_options().query, "");
+}
+
+#[test]
+fn a_box_paste_pin_ends_while_a_dialog_has_the_keys() {
+    // The frames that could carry the answer go to a dialog, whose own
+    // text field takes it. A later paste in the box is nobody's.
+    let mut app = box_paste_asked();
+    assert!(app.open_dialog(super::Dialog::About));
+    for _ in 0..2 {
+        app.frame(FrameIn::new(vec![]).after(0.1));
+    }
+    app.close_dialog();
+    app.frame(FrameIn::new(vec![Event::Paste("zz".into())]).after(0.1));
+    let ov = app.overview.as_ref().expect("open");
+    assert_eq!(ov.list_options().query, "");
+}
+
 /// The terminal the Overview streams as the preview.
 fn streamed(app: &ClientApp) -> Option<TerminalId> {
     app.overview.as_ref().expect("open").streamed()
