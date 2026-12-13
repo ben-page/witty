@@ -23,8 +23,8 @@ pub(crate) fn system_clock() -> Clock {
 }
 
 /// Whether `token` may be passed on: `jetty_core::valid_activation_token`, the rule every hop shares (1 to
-/// [`jetty_core::MAX_ACTIVATION_TOKEN`] bytes of UTF-8, no whitespace, control or format character). D-Bus input is untrusted;
-/// a token that breaks it is dropped.
+/// [`jetty_core::MAX_ACTIVATION_TOKEN`] bytes of UTF-8, no whitespace, control or format character). D-Bus input is
+/// untrusted; a token that breaks it is dropped.
 pub(crate) fn valid_token(token: &str) -> bool {
     jetty_core::valid_activation_token(token)
 }

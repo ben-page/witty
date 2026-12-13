@@ -11,7 +11,7 @@
 //! | [`WireVersion`] | [`MAX_VERSION`](crate::MAX_VERSION) bytes | `cut`, or `.into()` from a literal |
 //! | [`WirePath`] | [`MAX_ARG`] bytes | `new`, `None` over the cap: a cut path names another folder |
 //! | [`WireVec<T, MAX>`] | `MAX` elements | `cut` (the first `MAX`) or `try_new` |
-//! | [`WireToken`] | 1 to [`MAX_ACTIVATION_TOKEN`](crate::MAX_ACTIVATION_TOKEN) bytes of printable, non-space ASCII | `try_new` |
+//! | [`WireToken`] | 1 to [`MAX_ACTIVATION_TOKEN`](crate::MAX_ACTIVATION_TOKEN) bytes of UTF-8, no whitespace, control or format character | `try_new` |
 //!
 //! A version literal in the source converts with `.into()` into a [`WireVersion`] (cut, as `cut`; the frozen
 //! handshake's test builds its messages so), and an array of `N <= MAX` elements converts into a `WireVec` (checked

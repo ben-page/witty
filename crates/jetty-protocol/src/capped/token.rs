@@ -29,8 +29,8 @@ pub(crate) fn token_fault(token: &str) -> Option<CapError> {
 }
 
 /// A desktop activation token as it travels in either direction: 1 to [`MAX_ACTIVATION_TOKEN`] bytes of UTF-8 with no
-/// whitespace, control or format character (`jetty_core::valid_activation_token`). A token is passed on literally, so another value is refused, never cut; a
-/// message with no token carries `None`.
+/// whitespace, control or format character (`jetty_core::valid_activation_token`). A token is passed
+/// on literally, so another value is refused, never cut; a message with no token carries `None`.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct WireToken(String);
 

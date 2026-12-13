@@ -77,6 +77,61 @@ mod tests {
     }
 
     #[test]
+    fn every_format_range_is_refused_at_both_ends() {
+        let ranges: [(u32, u32); 21] = [
+            (0xAD, 0xAD),
+            (0x600, 0x605),
+            (0x61C, 0x61C),
+            (0x6DD, 0x6DD),
+            (0x70F, 0x70F),
+            (0x890, 0x891),
+            (0x8E2, 0x8E2),
+            (0x180E, 0x180E),
+            (0x200B, 0x200F),
+            (0x202A, 0x202E),
+            (0x2060, 0x2064),
+            (0x2066, 0x206F),
+            (0xFEFF, 0xFEFF),
+            (0xFFF9, 0xFFFB),
+            (0x110BD, 0x110BD),
+            (0x110CD, 0x110CD),
+            (0x13430, 0x1343F),
+            (0x1BCA0, 0x1BCA3),
+            (0x1D173, 0x1D17A),
+            (0xE0001, 0xE0001),
+            (0xE0020, 0xE007F),
+        ];
+        for (first, last) in ranges {
+            for code in first..=last {
+                let c = char::from_u32(code).expect("a scalar value");
+                assert!(!valid_activation_token(&format!("a{c}b")), "U+{code:04X}");
+            }
+        }
+        // Just outside the ends of the multi-code-point ranges: allowed.
+        for code in [
+            0x5FF,
+            0x606,
+            0x7FF_u32,
+            0x892,
+            0x2065,
+            0x2070,
+            0xFFF8,
+            0xFFFC,
+            0x1343F + 1,
+            0xE001F,
+            0xE0080,
+        ] {
+            let c = char::from_u32(code).expect("a scalar value");
+            let text = format!("a{c}b");
+            assert_eq!(
+                valid_activation_token(&text),
+                !c.is_control() && !c.is_whitespace(),
+                "U+{code:04X}"
+            );
+        }
+    }
+
+    #[test]
     fn empty_space_control_and_format_characters_are_refused() {
         assert!(!valid_activation_token(""));
         for bad in [
