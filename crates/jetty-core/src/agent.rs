@@ -9,6 +9,9 @@ use crate::ids::TerminalId;
 
 #[cfg(any(test, feature = "conformance"))]
 pub mod conformance;
+mod event;
+
+pub use event::AgentEvent;
 
 /// Longest [`AdapterId`], in bytes (the wire's `MAX_AGENT_ID` is this).
 pub const MAX_ADAPTER_ID: usize = 64;
@@ -325,65 +328,6 @@ pub enum ConsentChoiceCore {
     NotNow,
     /// Never ask.
     Never,
-}
-
-/// What the agent host tells the server, through an [`AgentSink`](crate::AgentSink).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum AgentEvent {
-    /// An adapter claimed the terminal.
-    Detected {
-        /// The terminal.
-        terminal: TerminalId,
-        /// The adapter.
-        adapter: AdapterId,
-        /// The adapter's name for the user.
-        name: String,
-    },
-    /// No adapter claims the terminal any more.
-    Ended {
-        /// The terminal.
-        terminal: TerminalId,
-    },
-    /// The agent's name for the terminal.
-    Title {
-        /// The terminal.
-        terminal: TerminalId,
-        /// The title.
-        title: String,
-    },
-    /// The agent's session id.
-    Session {
-        /// The terminal.
-        terminal: TerminalId,
-        /// The agent session.
-        session: AgentSessionId,
-    },
-    /// Commands the agent ran: what one step of the host learned for the terminal, in order
-    /// (a long transcript replayed at once is one event, not one per command).
-    Activity {
-        /// The terminal.
-        terminal: TerminalId,
-        /// The events, oldest first.
-        events: Vec<ActivityEvent>,
-    },
-    /// The terminal's activity log starts over.
-    ActivityReset {
-        /// The terminal.
-        terminal: TerminalId,
-    },
-    /// Ask the user whether to add an adapter's global integration.
-    ConsentNeeded {
-        /// The terminal the agent was detected in.
-        terminal: TerminalId,
-        /// The adapter.
-        adapter: AdapterId,
-        /// The agent's name for the user.
-        agent_name: String,
-        /// The exact file and text the dialog shows.
-        integration: GlobalIntegration,
-    },
-    /// A message for the user (a failed settings write).
-    Notice(String),
 }
 
 /// Why an integration could not be applied.
