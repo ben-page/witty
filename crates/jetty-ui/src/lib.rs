@@ -11,6 +11,13 @@
 //! `tests/e2e` name something in it; the rest is exported by `pub use`
 //! below, or is private.
 //!
+//! A file cut along its seams becomes a parent and children in the folder of
+//! its name (`x.rs` and `x/`). A child holds `impl` blocks of the parent's
+//! types, so their fields stay private; a struct that the parent builds by
+//! literal, or whose fields the parent or a test reads, keeps its definition
+//! in the parent. The parent re-exports what importers outside the folder
+//! name, and its module doc names each child.
+//!
 //! # Modules
 //! The connection state machine (`conn`), key events and paste checks (`input`,
 //! `paste_check`), shortcut matching (`shortcuts`), tab branch labels and repo
@@ -21,9 +28,10 @@
 //! reported presses, click count and wheel remainder (`pointer`), focus reports
 //! (`focus_report`), the client's copy of each terminal's screen (`term_view`),
 //! the window's mirror of the server's model and its pane layout (`mirror`),
-//! input methods (`ime`), tab rows (`tabs::tab_rows_into`), split separators
-//! (`panes`), the window icon (`icon`), the scratch terminal's geometry and
-//! keyboard target (`scratch`), dragging tabs between windows (`tab_drag`),
+//! input methods (`ime`), tab rows (`tabs::cache::tab_rows_into`), split
+//! separators (`panes`), the window icon (`icon`), the scratch terminal's
+//! geometry and keyboard target (`scratch`), dragging tabs between windows
+//! (`tab_drag`),
 //! profiles resolved into launches (`profiles`), the menu bar as data with its
 //! chord letters (`menus::tree`), menu mode's keys (`menus::mode`), the
 //! workspace switcher's rules (`workspaces`), the activity panel's entries, row
