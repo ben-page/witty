@@ -40,6 +40,7 @@ impl ClientApp {
                 Effect::Paste { term, text } => {
                     self.paste_from(term, &text, PasteKind::Plain, PasteFrom::OverviewPreview);
                 }
+                Effect::Typing(term) => self.start_typing_in_preview(term),
                 Effect::Notice(text) => self.show_notice(text),
                 Effect::Reveal(term) => self.reveal_with_token(Bring::Terminal(term)),
                 Effect::RaiseWorkspace(ws) => self.reveal_with_token(Bring::Workspace(ws)),

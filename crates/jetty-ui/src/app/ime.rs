@@ -52,7 +52,9 @@ impl ClientApp {
             ImeStep::Pass => false,
             ImeStep::Consumed => true,
             ImeStep::Start => {
-                if let Some(ImeTarget::Terminal(t)) = self.ime_target() {
+                // The keyboard's terminal, or the previewed one: the window's
+                // own view of it returns to the live screen.
+                if let Some(ImeTarget::Terminal(t) | ImeTarget::Preview(t)) = self.ime_target() {
                     self.scroll_to_live(t);
                 }
                 self.ime_redraw();

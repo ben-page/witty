@@ -77,7 +77,7 @@
 //! `ime_tests`, `ime_field_tests`, `ime_preview_tests`, `activity_tests`,
 //! `links_tests`, `tab_id_tests`, `paste_tests`, `end_workspace_tests`,
 //! `key_tag_tests`, `key_text_tests`, `keypad_tests`, `overview_tests`,
-//! `system_fonts_tests` and `tab_bar_tests`.
+//! `preview_typing_tests`, `system_fonts_tests` and `tab_bar_tests`.
 
 mod activity;
 #[cfg(test)]
@@ -138,6 +138,8 @@ mod paste_tests;
 mod pointer;
 #[cfg(test)]
 mod pointer_tests;
+#[cfg(test)]
+mod preview_typing_tests;
 mod profiles;
 mod raise;
 mod render_changes;

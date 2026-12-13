@@ -303,13 +303,24 @@ impl ClientApp {
         self.selection.clear();
     }
 
-    /// Returns `term` to the live screen if it is scrolled back.
+    /// Typing into the Overview's preview of `term` does what typing in its
+    /// pane does ([`Self::start_typing`]) to the window's own view of it: a
+    /// scrolled-back view returns to the live screen and a selection in it
+    /// goes. A selection in another terminal stays (the keys are not its
+    /// pane's).
+    pub(super) fn start_typing_in_preview(&mut self, term: TerminalId) {
+        self.scroll_to_live(term);
+        if self.selection.current().is_some_and(|s| s.term == term) {
+            self.selection.clear();
+        }
+    }
+
+    /// Returns `term` to the live screen if the window's view of it is
+    /// scrolled back. Only a terminal of this window's workspace: another
+    /// window's is not this window's to scroll (the server refuses it), and
+    /// a copy left from before it left the workspace is stale.
     pub(super) fn scroll_to_live(&mut self, term: TerminalId) {
-        if self
-            .mirror
-            .term(term)
-            .is_some_and(|v| v.viewport_offset > 0)
-        {
+        if Self::own_screen(&self.mirror, term).is_some_and(|v| v.viewport_offset > 0) {
             self.scroll(term, None);
         }
     }

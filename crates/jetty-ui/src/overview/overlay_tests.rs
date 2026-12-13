@@ -91,6 +91,11 @@ fn send_key(term: u64, event: KeyEvent) -> Effect {
     })
 }
 
+/// Typing into `term` (the window returns it to the live screen first).
+fn typing(term: u64) -> Effect {
+    Effect::Typing(t(term))
+}
+
 fn send_text(term: u64, text: &str) -> Effect {
     Effect::Send(ClientMsg::Text {
         term: t(term),
@@ -147,7 +152,10 @@ fn escape_closes_only_from_list_or_toolbar() {
     press(&mut s, &esc);
     assert_eq!(
         s.take_effects(),
-        vec![send_key(3, key_press(Key::Escape, Modifiers::NONE))]
+        vec![
+            typing(3),
+            send_key(3, key_press(Key::Escape, Modifiers::NONE))
+        ]
     );
 }
 
@@ -161,8 +169,11 @@ fn preview_keys_go_to_the_terminal_except_overlay_chords() {
     assert_eq!(
         s.take_effects(),
         vec![
+            typing(3),
             send_text(3, "a"),
+            typing(3),
             send_key(3, key_press(Key::C, Modifiers::CTRL)),
+            typing(3),
             send_key(3, key_press(Key::PageUp, Modifiers::SHIFT)),
         ]
     );
@@ -206,6 +217,7 @@ fn preview_keys_go_to_the_terminal_except_overlay_chords() {
     assert_eq!(
         s.take_effects(),
         vec![
+            typing(3),
             send_key(3, key_press(Key::O, CTRL_SHIFT)),
             Effect::RunAction(Action::OpenOverview),
         ]
@@ -221,7 +233,7 @@ fn a_preview_key_goes_with_its_text_and_owes_its_release() {
         &[press_with(Key::A, Modifiers::NONE), Event::Text("a".into())],
     );
     let a = key_event(Key::A, Some(Key::A), Modifiers::NONE, KeyKind::Press, "a").expect("event");
-    assert_eq!(s.take_effects(), vec![send_key(3, a)]);
+    assert_eq!(s.take_effects(), vec![typing(3), send_key(3, a)]);
     assert_eq!(s.preview().typed(), Some(t(3)));
 
     // Its release is sent, even with the keyboard out of the preview.
@@ -758,7 +770,7 @@ fn typing_into_the_preview_marks_it_seen_at_once() {
     s.take_effects();
     assert_eq!(s.seen(true, t0), vec![]);
     press(&mut s, &Event::Text("x".into()));
-    assert_eq!(s.take_effects(), vec![send_text(4, "x")]);
+    assert_eq!(s.take_effects(), vec![typing(4), send_text(4, "x")]);
     assert_eq!(s.seen(true, t0), vec![ClientMsg::MarkSeen { term: t(4) }]);
 }
 
@@ -1096,7 +1108,7 @@ fn typing_in_search_edits_the_query_and_sends_nothing() {
     assert_eq!(s.keyboard(), KeyboardAt::Preview);
     assert_eq!(
         s.take_effects(),
-        vec![send_key(3, key_press(Key::F, Modifiers::CTRL))]
+        vec![typing(3), send_key(3, key_press(Key::F, Modifiers::CTRL))]
     );
 }
 

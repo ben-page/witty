@@ -104,6 +104,10 @@ pub(crate) enum Effect {
     /// Paste this text into the terminal: the window checks it against the
     /// terminal's paste mode and may ask first.
     Paste { term: TerminalId, text: String },
+    /// A key or text is typed into this terminal next, as typing in its
+    /// pane: the window returns its own scrolled-back view of the terminal to
+    /// the live screen and drops a selection in it.
+    Typing(TerminalId),
     /// Show this notice.
     Notice(String),
     /// Raise the window showing this terminal (with an activation token).

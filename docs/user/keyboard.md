@@ -111,6 +111,8 @@ A selection larger than 63 MiB, made with the keyboard or the mouse, is not copi
   alternate screen, or with no scrollback yet, has none.
 - **Drag the thumb** to scroll; **click the lane** above or below it to move a page. Only presses in the lane go to
   the scrollbar; everywhere else the pane takes them.
+- **Typing** (a key, pasted text, or text you compose with an input method) returns a scrolled-back terminal to the live
+  screen. So does typing into it from the Overview's preview, when the terminal is in this window.
 
 ## The menus
 

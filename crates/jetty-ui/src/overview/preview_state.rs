@@ -180,10 +180,13 @@ impl PreviewState {
     pub(super) fn type_text(&mut self, text: String, effects: &mut Vec<Effect>) {
         let Some(term) = self.term else { return };
         self.typed = Some(term);
-        effects.push(match WireText::try_new(text) {
-            Ok(text) => Effect::Send(ClientMsg::Text { term, text }),
-            Err(e) => Effect::Notice(format!("Not typed: {e}")),
-        });
+        match WireText::try_new(text) {
+            Ok(text) => {
+                effects.push(Effect::Typing(term));
+                effects.push(Effect::Send(ClientMsg::Text { term, text }));
+            }
+            Err(e) => effects.push(Effect::Notice(format!("Not typed: {e}"))),
+        }
     }
 
     /// Takes the streamed screen (a streamed terminal that joined the
@@ -343,8 +346,11 @@ impl PreviewState {
 
     /// In the preview every key is the terminal's, but the Overview's and
     /// Paste's configured chords and Ctrl+Tab. The server's engine encodes
-    /// the keys, text and paste for the terminal's modes. A Paste pins the
-    /// previewed terminal in `pin`; the clipboard's text goes only to it.
+    /// the keys, text and paste for the terminal's modes. A press that types
+    /// and text go after [`Effect::Typing`], as a pane's do after its return
+    /// to the live screen; releases and modifier keys are just sent. A Paste
+    /// pins the previewed terminal in `pin`; the clipboard's text goes only
+    /// to it (the window returns it to the live screen as it sends it).
     fn take_routed(&mut self, routed: Vec<Routed>, pin: &mut PastePin, effects: &mut Vec<Effect>) {
         let term = self.term;
         for item in routed {
@@ -363,6 +369,7 @@ impl PreviewState {
                     if let Some(term) = term {
                         if event.kind != KeyKind::Release && !is_modifier(&event) {
                             self.typed = Some(term);
+                            effects.push(Effect::Typing(term));
                         }
                         effects.push(Effect::Send(ClientMsg::Key { term, event }));
                     }
