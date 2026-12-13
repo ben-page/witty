@@ -50,7 +50,7 @@ fn history_point(terminal: &Terminal, index: usize, col: u16) -> Point {
     }
 }
 
-// ---- V1: a long soft-wrapped line ------------------------------------------------------------------------------
+// ---- a long soft-wrapped line ----------------------------------------------------------------------------------
 
 const MIB: usize = 1 << 20;
 const BASE64: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -147,7 +147,7 @@ fn history(c: &mut Criterion) {
     group.finish();
 }
 
-// ---- V2, V3: reflow --------------------------------------------------------------------------------------------
+// ---- reflow ----------------------------------------------------------------------------------------------------
 
 /// The width of a short line, which fits both `NARROW` and `COLS`: a reflow need not rewrap it.
 const SHORT: usize = 80;
@@ -225,7 +225,7 @@ fn reflow_state(held: usize, cap: usize, width: usize) -> Terminal {
     terminal
 }
 
-/// The largest history `resize/narrow_widen_<n>k` runs, small enough that the run peaks under 512 MiB of RSS.
+/// The largest history `resize/narrow_widen_<n>k` runs, sized to stay under 512 MiB of RSS.
 const LARGE_HISTORY: usize = 100_000;
 
 fn resize(c: &mut Criterion) {
@@ -275,7 +275,7 @@ fn resize(c: &mut Criterion) {
     group.finish();
 }
 
-// ---- V4: style collection under a truecolor animation ----------------------------------------------------------
+// ---- style collection under a truecolor animation --------------------------------------------------------------
 
 /// Frames precomputed; more than a collection's interval, so a frame's colours were freed before it comes back.
 const FRAMES: usize = 32;
@@ -376,7 +376,7 @@ fn styles(c: &mut Criterion) {
     group.finish();
 }
 
-// ---- V5: a word span over an unbroken token --------------------------------------------------------------------
+// ---- a word span over an unbroken token ------------------------------------------------------------------------
 
 const TOKEN_ROWS: usize = 10_000;
 /// The row budget a word span is given: the server's `QUERY_BUDGET_ROWS`, its rows under one take of the lock.
@@ -446,7 +446,7 @@ fn span(c: &mut Criterion) {
     group.finish();
 }
 
-// ---- V6: a zero-width lookup -----------------------------------------------------------------------------------
+// ---- a zero-width lookup ---------------------------------------------------------------------------------------
 
 /// The most zero-width marks a row's side table is searched through here: one per column of the row's last 32.
 const MARKED: u16 = 32;
