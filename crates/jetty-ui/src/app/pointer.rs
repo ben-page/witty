@@ -267,7 +267,7 @@ impl ClientApp {
         };
         self.end_select_mode_on_press();
         self.ime_pointer_press();
-        self.click_focus(term);
+        self.give_keyboard(term);
         let Some(btn) = button_number(button) else {
             return;
         };

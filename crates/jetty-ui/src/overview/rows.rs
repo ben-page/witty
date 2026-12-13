@@ -12,7 +12,7 @@ use super::card::{self, CARD_GAP, CardPart, RowLook};
 use super::feedback::ListFeedback;
 use super::list_state::Entry;
 use super::model::Row;
-use super::overlay::{Focus, OverviewState};
+use super::overlay::{KeyboardAt, OverviewState};
 use super::row_text::{ROW_H, RowText, rows_in_view, two_lines};
 use crate::chrome::ChromeColors;
 use crate::status::{Marker, marker};
@@ -57,7 +57,7 @@ pub(super) fn rows(ui: &mut Ui, rect: Rect, s: &OverviewState, c: &ChromeColors)
             area = area.vertical_scroll_offset(bottom - rect.height());
         }
     }
-    let list_focus = s.focus() == Focus::List;
+    let list_has_keyboard = s.keyboard() == KeyboardAt::List;
     let out = ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         area.show_viewport(ui, |ui, viewport| {
@@ -81,7 +81,7 @@ pub(super) fn rows(ui: &mut Ui, rect: Rect, s: &OverviewState, c: &ChromeColors)
                     let h = bottom - top - gap;
                     let (r, resp) =
                         ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
-                    paint_row(ui, r, s, i, list_focus, resp.hovered(), c);
+                    paint_row(ui, r, s, i, list_has_keyboard, resp.hovered(), c);
                     row_clicks(s, i, r, &resp, &mut clicks);
                     if list.selected() == Some(i) {
                         clicks.selected_rect = Some(r);
@@ -347,7 +347,7 @@ fn paint_row(
     rect: Rect,
     s: &OverviewState,
     i: usize,
-    focused: bool,
+    has_keyboard: bool,
     hovered: bool,
     colors: &ChromeColors,
 ) {
@@ -357,16 +357,16 @@ fn paint_row(
     let painter = ui.painter_at(rect);
     let visuals = ui.visuals();
     let look = match (s.list().selected() == Some(i), hovered) {
-        (true, _) => RowLook::Selected { focused },
+        (true, _) => RowLook::Selected { has_keyboard },
         (false, true) => RowLook::Hovered,
         (false, false) => RowLook::Rest,
     };
     let content = if text.card == CardPart::None {
         let fill = match look {
-            RowLook::Selected { focused: true } => Some(visuals.selection.bg_fill),
-            RowLook::Selected { focused: false } => {
-                Some(visuals.selection.bg_fill.gamma_multiply(0.5))
-            }
+            RowLook::Selected { has_keyboard: true } => Some(visuals.selection.bg_fill),
+            RowLook::Selected {
+                has_keyboard: false,
+            } => Some(visuals.selection.bg_fill.gamma_multiply(0.5)),
             RowLook::Hovered => Some(colors.hover),
             RowLook::Rest => None,
         };

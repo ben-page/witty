@@ -9,7 +9,7 @@
 use egui::{Color32, CornerRadius, Id, Order, Rect, Sense, Shadow, pos2};
 
 use super::feedback::{Backdrop, Feedback};
-use super::overlay::{Focus, OverviewState};
+use super::overlay::{KeyboardAt, OverviewState};
 use super::preview;
 use super::{row_menu, rows, toolbar};
 use crate::chrome::ChromeColors;
@@ -188,7 +188,7 @@ pub(crate) fn draw(
                 r.title,
                 grid,
                 empty.unwrap_or(s.preview().title()),
-                s.focus() == Focus::Preview,
+                s.keyboard() == KeyboardAt::Preview,
                 look.bg,
             );
         });

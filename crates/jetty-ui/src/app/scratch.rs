@@ -1,5 +1,5 @@
 //! The drop-down scratch terminal in the window: which terminal the keyboard
-//! drives, click focus, drawing (an opaque fill, the grid, the bottom edge),
+//! drives, giving it on a click, drawing (an opaque fill, the grid, the bottom edge),
 //! dragging the bottom edge to resize it, saving the new height
 //! (`client_state`), and promoting the scratch terminal or a split pane to a
 //! tab. Its place in the pane geometry is [`crate::mirror`]'s.
@@ -74,21 +74,21 @@ impl ClientApp {
     /// and has the keyboard, else the focused pane.
     pub(super) fn key_target(&self) -> Option<TerminalId> {
         let scratch = self.mirror.workspace().and_then(|w| w.scratch.as_ref());
-        key_target(self.mirror.focused(), scratch, self.scratch.focus)
+        key_target(self.mirror.focused(), scratch, self.scratch.has_keyboard)
     }
 
     /// Whether the shown scratch terminal has the keyboard.
-    pub(super) fn scratch_has_keys(&self) -> bool {
-        self.scratch.focus && self.shown_scratch().is_some()
+    pub(super) fn scratch_has_keyboard(&self) -> bool {
+        self.scratch.has_keyboard && self.shown_scratch().is_some()
     }
 
     /// A click on `term` gives it the keyboard: the scratch terminal, or a
     /// pane (which leaves the scratch shown).
-    pub(super) fn click_focus(&mut self, term: TerminalId) {
+    pub(super) fn give_keyboard(&mut self, term: TerminalId) {
         if self.shown_scratch().is_some_and(|s| s.term == term) {
-            self.scratch.focus = true;
+            self.scratch.has_keyboard = true;
         } else {
-            self.scratch.focus = false;
+            self.scratch.has_keyboard = false;
             self.focus(term);
         }
     }
@@ -96,14 +96,15 @@ impl ClientApp {
     /// After a workspace view: the scratch terminal keeps the keyboard while
     /// it is still shown, and takes it when the view just showed it
     /// (`shown_now`).
-    pub(super) fn scratch_keys_after_view(&mut self, shown_now: bool) {
-        self.scratch.focus = self.shown_scratch().is_some() && (self.scratch.focus || shown_now);
+    pub(super) fn scratch_keyboard_after_view(&mut self, shown_now: bool) {
+        self.scratch.has_keyboard =
+            self.shown_scratch().is_some() && (self.scratch.has_keyboard || shown_now);
     }
 
     /// A reconnect: the scratch terminal was the old server's, so the panes
     /// get the keyboard back.
-    pub(super) fn drop_scratch_keys(&mut self) {
-        self.scratch.focus = false;
+    pub(super) fn drop_scratch_keyboard(&mut self) {
+        self.scratch.has_keyboard = false;
     }
 
     /// Whether `pos` is on the scratch terminal's bottom edge.
@@ -174,7 +175,7 @@ impl ClientApp {
                 },
             ));
         }
-        let line = if self.scratch.focus {
+        let line = if self.scratch.has_keyboard {
             ui.visuals().selection.bg_fill
         } else {
             ui.visuals().widgets.noninteractive.bg_stroke.color

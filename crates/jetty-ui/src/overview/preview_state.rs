@@ -13,7 +13,7 @@
 //! overlay's paste pin.
 //!
 //! The previewed terminal keeps the size its own window gave it: a preview
-//! never resizes it, focused or not. Its grid is usually larger than the
+//! never resizes it, with the keyboard or not. Its grid is usually larger than the
 //! preview. [`PreviewGrid`] holds
 //! the part that fits, at the window's font size: the columns from the left
 //! and the rows [`visible_rows`] picks. It is copied only when the
@@ -122,11 +122,11 @@ impl PreviewGrid {
     /// Copies the part of `src` (terminal `term`'s grid) that fits `fit`
     /// `(cols, rows)`, unless nothing changed since the last copy. Rows whose
     /// cells differ are marked dirty; a new size marks every row. A
-    /// `focused` preview follows the cursor's column ([`visible_cols`]); an
-    /// unfocused one shows the columns from the left. With a `preedit`
+    /// preview that `has_keyboard` follows the cursor's column
+    /// ([`visible_cols`]); one without shows the columns from the left. With a `preedit`
     /// drawn in `src` the cursor is the input method's caret, followed
     /// whether or not the program shows its cursor (many full-screen
-    /// programs hide it). A new terminal, source size or focus starts from
+    /// programs hide it). A new terminal, source size or keyboard starts from
     /// column 0. A preedit appearing or going changes `src`, which the
     /// caller marks stale ([`mark_stale`](Self::mark_stale)).
     pub(crate) fn sync(
@@ -134,16 +134,16 @@ impl PreviewGrid {
         term: TerminalId,
         src: &GridView,
         fit: (u16, u16),
-        focused: bool,
+        has_keyboard: bool,
         preedit: bool,
     ) {
-        let key = (term, fit, (src.cols(), src.rows()), focused);
+        let key = (term, fit, (src.cols(), src.rows()), has_keyboard);
         if !self.stale && self.copied == Some(key) {
             return;
         }
         if self
             .copied
-            .is_none_or(|(t, _, size, f)| (t, size, f) != (term, key.2, focused))
+            .is_none_or(|(t, _, size, f)| (t, size, f) != (term, key.2, has_keyboard))
         {
             self.from = 0;
         }
@@ -155,7 +155,7 @@ impl PreviewGrid {
             0
         };
         let cursor_col = (src.cursor.visible || preedit).then_some(src.cursor.col);
-        self.from = if focused {
+        self.from = if has_keyboard {
             visible_cols(src.cols(), fit.0, cursor_col, self.from)
         } else {
             0
@@ -278,13 +278,13 @@ impl PreviewState {
 
     /// Copies the part of [`source`](Self::source)`(own)` that fits `fit`
     /// `(cols, rows)` into the preview's grid, and returns it to prepare
-    /// (`focused`: the preview has the keys, so it follows the cursor's
+    /// (`has_keyboard`: the preview has the keys, so it follows the cursor's
     /// column); `None` with nothing previewed or no screen for it.
     pub(crate) fn sync_shown(
         &mut self,
         own: Option<&TermView>,
         fit: (u16, u16),
-        focused: bool,
+        has_keyboard: bool,
     ) -> Option<&mut GridView> {
         let term = self.term?;
         // `source` borrows the whole preview: the grid steps out while it is
@@ -292,7 +292,7 @@ impl PreviewState {
         let mut shown = std::mem::take(&mut self.shown);
         let src = self.source(own);
         if let Some(src) = src {
-            shown.sync(term, &src.grid, fit, focused, src.preedit_drawn());
+            shown.sync(term, &src.grid, fit, has_keyboard, src.preedit_drawn());
         }
         let copied = src.is_some();
         self.shown = shown;
@@ -445,7 +445,7 @@ impl PreviewState {
             .filter(|d| !d.is_zero())
     }
 
-    /// A release owed to the preview for `ev`, whatever the focus is now.
+    /// A release owed to the preview for `ev`, whatever the keyboard is at now.
     pub(super) fn owed_release(
         &mut self,
         ev: &Event,

@@ -183,7 +183,7 @@ fn panel_edge_press_inside_the_scratch_terminal_goes_to_the_scratch_terminal() {
     app.settle();
     // The keyboard back on the panes: only the press can give it to the
     // scratch terminal.
-    app.scratch.focus = false;
+    app.scratch.has_keyboard = false;
     let scratch = app
         .mirror
         .scratch_rect()
@@ -193,7 +193,7 @@ fn panel_edge_press_inside_the_scratch_terminal_goes_to_the_scratch_terminal() {
     app.press_at(p);
     assert!(app.pointer.panel_drag().is_none(), "a panel drag started");
     assert!(
-        app.scratch.focus,
+        app.scratch.has_keyboard,
         "the scratch terminal did not get the keys"
     );
     assert_eq!(app.pointer.selection_drag(), Some(term(9)));

@@ -9,10 +9,10 @@ use jetty_protocol::{ClientMsg, OverviewRequest, SplitDir, TerminalId};
 use jetty_render::GridView;
 
 use super::ClientApp;
-use super::overview_tests::{jetty_view, previewing_nine, row_center, select_term, set_focus};
+use super::overview_tests::{jetty_view, move_keyboard, previewing_nine, row_center, select_term};
 use super::test_support::{AREA, FrameIn, callback_rects, split, term, term_view};
 use crate::mirror::test_views::update;
-use crate::overview::Focus;
+use crate::overview::KeyboardAt;
 use crate::term_view::TermView;
 use crate::test_events::{commit, preedit, press, primary, text};
 
@@ -85,7 +85,7 @@ fn own_preview() -> ClientApp {
         app.frame(FrameIn::idle().after(0.1));
     }
     select_term(&mut app, term(1));
-    set_focus(&mut app, Focus::Preview);
+    move_keyboard(&mut app, KeyboardAt::Preview);
     app.frame(FrameIn::idle().after(0.1));
     app.take_sent();
     app
@@ -107,7 +107,7 @@ fn streamed_preview_with(cols: u16, col: u16, visible: bool) -> ClientApp {
     u.cursor.row = 1;
     u.cursor.visible = visible;
     app.overview.as_mut().expect("open").apply_preview(&u);
-    set_focus(&mut app, Focus::Preview);
+    move_keyboard(&mut app, KeyboardAt::Preview);
     app.frame(FrameIn::idle().after(0.1));
     app.take_sent();
     app
@@ -234,7 +234,10 @@ fn the_keys_leaving_the_preview_end_its_composition() {
             FrameIn::new(vec![egui::Event::PointerMoved(at), primary(at, pressed)]).after(0.1),
         );
     }
-    assert_ne!(app.overview.as_ref().expect("open").focus(), Focus::Preview);
+    assert_ne!(
+        app.overview.as_ref().expect("open").keyboard(),
+        KeyboardAt::Preview
+    );
     // The click is applied after the frame's boundary: the composition ends
     // before the next frame's first unit, so its late commit is dropped.
     app.frame(vec![commit("你")]);
@@ -288,7 +291,7 @@ fn the_preedit_follows_the_preview_from_the_windows_screen_to_the_streamed_one()
     for _ in 0..2 {
         app.frame(FrameIn::idle().after(0.1));
     }
-    set_focus(&mut app, Focus::Preview);
+    move_keyboard(&mut app, KeyboardAt::Preview);
     app.frame(vec![preedit("ni")]);
     assert!(app.mirror.term(term(9)).is_some_and(TermView::has_preedit));
     // 9 leaves this window's layout: the preview streams it now.

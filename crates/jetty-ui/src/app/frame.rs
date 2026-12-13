@@ -11,9 +11,9 @@ use crate::conn::ConnState;
 impl ClientApp {
     /// One pass of the window's logic at `now` (the frame's time, read once
     /// by its caller), in its order: the window session, the link, the
-    /// server's messages, the link worker's replies, a `Raise`, the focus
-    /// and settings work, the tokens and launches, a dropped tab, the title,
-    /// then the closes.
+    /// server's messages, the link worker's replies, a `Raise`, the window
+    /// focus and settings work, the tokens and launches, a dropped tab, the
+    /// title, then the closes.
     pub(super) fn logic_frame(
         &mut self,
         ctx: &egui::Context,
@@ -71,7 +71,7 @@ impl ClientApp {
         self.chrome(ui);
         self.central(ui, frame.wgpu_render_state());
         self.dialogs();
-        self.report_terminal_focus();
+        self.send_focus_reports();
         self.draw_toast();
         // A token for a reveal clicked or keyed in this frame is asked for now.
         self.reveal_tokens(frame);

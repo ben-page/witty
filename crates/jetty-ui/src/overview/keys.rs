@@ -1,4 +1,4 @@
-//! The overlay's keys: Ctrl+Tab cycles the focus (list, toolbar, preview)
+//! The overlay's keys: Ctrl+Tab cycles the keyboard (list, toolbar, preview)
 //! and Ctrl+F goes to the search box from the list or toolbar. In the list
 //! the arrows, page keys, Home and End select, Left and Right fold, Enter
 //! opens (Shift: in a new window), Delete closes the row's terminal and Ctrl+Enter or the Menu
@@ -21,7 +21,7 @@ use jetty_config::Action;
 use super::actions::RowAction;
 use super::feedback::OverviewFacts;
 use super::model::{GroupBy, Place, Row, select_next};
-use super::overlay::{Effect, Focus, OverviewState, SHOW_FILTERS, ToolbarItem};
+use super::overlay::{Effect, KeyboardAt, OverviewState, SHOW_FILTERS, ToolbarItem};
 use crate::key_tags::KeyTagger;
 use crate::key_units::KeyUnit;
 use crate::shortcuts::match_action;
@@ -42,7 +42,7 @@ impl OverviewState {
             self.release_rows();
         }
         // The key router's order: a release owed to the preview, whatever
-        // the focus is now.
+        // the keyboard is at.
         self.owed_release(ev, tagger);
         if let Event::Paste(text) = ev
             && self.paste_is_for_search()
@@ -63,16 +63,16 @@ impl OverviewState {
             && modifiers.ctrl
             && !modifiers.alt
         {
-            let focus = self.focus();
-            self.set_focus(if modifiers.shift {
-                focus.prev()
+            let at = self.keyboard();
+            self.move_keyboard(if modifiers.shift {
+                at.prev()
             } else {
-                focus.next()
+                at.next()
             });
             self.close_menu();
             return;
         }
-        if self.focus() == Focus::Preview {
+        if self.keyboard() == KeyboardAt::Preview {
             self.type_into_preview(unit, tagger);
             return;
         }
@@ -106,10 +106,10 @@ impl OverviewState {
         } else if self.menu().is_some() {
             self.menu_key(*key, facts);
         } else if *key == Key::F && modifiers.ctrl && !modifiers.alt && !modifiers.shift {
-            self.focus_toolbar(ToolbarItem::Search);
+            self.keyboard_to_toolbar(ToolbarItem::Search);
         } else if *key == Key::Escape {
             self.escape();
-        } else if self.focus() == Focus::Toolbar {
+        } else if self.keyboard() == KeyboardAt::Toolbar {
             self.toolbar_key(*key, *modifiers);
         } else {
             self.list_key(*key, *modifiers, facts);
@@ -142,7 +142,7 @@ impl OverviewState {
     /// Whether typing edits the search: the keys are in the search box
     /// (where the window's input method types too).
     pub(crate) fn searching(&self) -> bool {
-        self.focus() == Focus::Toolbar
+        self.keyboard() == KeyboardAt::Toolbar
             && self.toolbar_item() == ToolbarItem::Search
             && self.menu().is_none()
     }
@@ -168,13 +168,13 @@ impl OverviewState {
         };
         match (item, key) {
             (_, Key::Tab) => {
-                self.focus_toolbar(if mods.shift {
+                self.keyboard_to_toolbar(if mods.shift {
                     item.prev(group)
                 } else {
                     item.next(group)
                 });
             }
-            (_, Key::ArrowDown | Key::Enter) => self.set_focus(Focus::List),
+            (_, Key::ArrowDown | Key::Enter) => self.move_keyboard(KeyboardAt::List),
             (ToolbarItem::GroupBy, Key::ArrowLeft | Key::ArrowRight | Key::Space) => {
                 self.set_group(match group {
                     GroupBy::Status => GroupBy::Workspace,

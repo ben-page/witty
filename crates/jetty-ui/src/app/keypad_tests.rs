@@ -11,7 +11,7 @@ use super::test_support::{FrameIn, term};
 use super::{ClientApp, Dialog};
 use crate::key_mode::KeyMode;
 use crate::key_tags::FakeTap;
-use crate::overview::{Focus, GroupBy, Row};
+use crate::overview::{GroupBy, KeyboardAt, Row};
 use crate::select_mode::SelectMode;
 use crate::test_events::{key_event, text};
 
@@ -388,7 +388,7 @@ fn in_the_overview_preview(app: &mut ClientApp) {
         .position(|r| matches!(r, Row::Terminal { id, .. } if *id == term(1)))
         .expect("terminal 1's row");
     ov.select(row);
-    super::overview_tests::set_focus(app, Focus::Preview);
+    super::overview_tests::move_keyboard(app, KeyboardAt::Preview);
     app.take_sent();
 }
 

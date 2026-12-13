@@ -964,8 +964,7 @@ fn struct_fields(t: &[&str], name: &str) -> Vec<String> {
 
 /// The tokens of the `impl` blocks of type `name` in `t` (`impl name {…}`,
 /// `impl Trait for name {…}`, with generics or a `where`): only there does
-/// `self` mean a `name`, so another type's field of the same name (a
-/// `RaiseUi`'s `focus`) is not one of `name`'s.
+/// `self` mean a `name`, so another type's field of the same name is not one of `name`'s.
 fn impl_bodies<'a>(t: &[&'a str], name: &str) -> Vec<&'a str> {
     let mut out = Vec::new();
     let mut i = 0;
@@ -1200,8 +1199,8 @@ fn reset_names_no_component_field() {
     for (src, want) in [
         // A component's field, written in place.
         (
-            "fn reset(&mut self) { self.scratch.focus = false; }",
-            &["self.scratch.focus"][..],
+            "fn reset(&mut self) { self.scratch.has_keyboard = false; }",
+            &["self.scratch.has_keyboard"][..],
         ),
         (
             "fn reset(&mut self) { self.a.b[i] += 1; self.c[k] = v; self.d.e.take(); }",

@@ -64,7 +64,7 @@ impl ClientApp {
         let Some((term, lane)) = self.lane_target(pos) else {
             return false;
         };
-        self.click_focus(term);
+        self.give_keyboard(term);
         let Some(sb) = self.mirror.term(term).map(scrollback) else {
             return true;
         };

@@ -28,7 +28,7 @@ use jetty_protocol::{
 
 use super::{ClientApp, WindowTarget};
 use crate::ConnState;
-use crate::focus_report::FocusReport;
+use crate::focus_report::WindowFocusReport;
 use crate::token_wait::{Answer, TOKEN_POLL, TokenWait, TokenWaiter};
 
 /// The window's side of raising.
@@ -46,7 +46,7 @@ pub(super) struct RaiseUi {
     /// The one token request in flight on the activator (see [`Claim`]).
     claim: Option<Claim>,
     /// What was last reported with `WindowFocused`.
-    focus: FocusReport,
+    window_focus: WindowFocusReport,
 }
 
 /// Who asked the window's activator for a token: a queued window launch
@@ -88,7 +88,7 @@ impl RaiseUi {
         self.raise = None;
         self.reveal = RevealWait::default();
         self.claim = None;
-        self.focus = FocusReport::default();
+        self.window_focus = WindowFocusReport::default();
     }
 
     /// The key tap: the window session's when there is a session, else
@@ -493,10 +493,10 @@ impl ClientApp {
 
     /// From `logic`: tells the server when this window's focus changes, and
     /// once each connection is ready.
-    pub(super) fn report_focus(&mut self, ctx: &egui::Context) {
+    pub(super) fn report_window_focus(&mut self, ctx: &egui::Context) {
         let focused = super::window_has_focus(ctx);
         let ready = self.conn_state() == Some(ConnState::Ready);
-        if let Some(m) = self.raise.focus.update(focused, ready) {
+        if let Some(m) = self.raise.window_focus.update(focused, ready) {
             self.send(m);
         }
     }
@@ -688,7 +688,7 @@ mod tests {
 
     #[test]
     fn focus_changes_send_window_focused_once() {
-        let mut f = FocusReport::default();
+        let mut f = WindowFocusReport::default();
         assert_eq!(f.update(true, false), None, "not connected yet");
         assert_eq!(
             f.update(true, true),
@@ -704,12 +704,12 @@ mod tests {
         assert_eq!(f.update(true, false), None, "connection lost");
         // A new connection is told again.
         let mut raise = RaiseUi {
-            focus: f,
+            window_focus: f,
             ..RaiseUi::default()
         };
         raise.reset();
         assert_eq!(
-            raise.focus.update(false, true),
+            raise.window_focus.update(false, true),
             Some(ClientMsg::WindowFocused { focused: false })
         );
     }

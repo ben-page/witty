@@ -8,7 +8,7 @@ use egui::{
 
 use super::feedback::ToolbarFeedback;
 use super::model::{GroupBy, StateFilter};
-use super::overlay::{Focus, OverviewState, SHOW_FILTERS, ToolbarItem};
+use super::overlay::{KeyboardAt, OverviewState, SHOW_FILTERS, ToolbarItem};
 use super::row_text::ROW_H;
 use super::rows::{ICON_W, paint_marker};
 use crate::chrome::ChromeColors;
@@ -44,7 +44,7 @@ pub(super) fn toolbar(
     preedit: Option<&Preedit>,
 ) -> ToolbarFeedback {
     let mut clicks = ToolbarFeedback::default();
-    let focus = (s.focus() == Focus::Toolbar).then_some(s.toolbar_item());
+    let keyboard_item = (s.keyboard() == KeyboardAt::Toolbar).then_some(s.toolbar_item());
     let builder = UiBuilder::new()
         .max_rect(rect)
         .layout(Layout::right_to_left(Align::Center));
@@ -58,8 +58,8 @@ pub(super) fn toolbar(
         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             let w = (ui.available_width() * 0.4).clamp(SEARCH_W.0, SEARCH_W.1);
-            let focused = focus == Some(ToolbarItem::Search);
-            (clicks.search, clicks.caret) = search_box(ui, s, w, focused, c, preedit);
+            let has_keyboard = keyboard_item == Some(ToolbarItem::Search);
+            (clicks.search, clicks.caret) = search_box(ui, s, w, has_keyboard, c, preedit);
             ui.add_space(20.0);
             ui.colored_label(c.dim, "Group by");
             ui.add_space(4.0);
@@ -69,7 +69,7 @@ pub(super) fn toolbar(
             ] {
                 let on = s.list().options().group == g;
                 let resp = ui.selectable_label(on, name);
-                if on && focus == Some(ToolbarItem::GroupBy) {
+                if on && keyboard_item == Some(ToolbarItem::GroupBy) {
                     focus_outline(ui, resp.rect, 3);
                 }
                 if resp.clicked() {
@@ -78,7 +78,13 @@ pub(super) fn toolbar(
             }
             if s.list().options().group == GroupBy::Workspace {
                 ui.add_space(20.0);
-                show_menu(ui, s, focus == Some(ToolbarItem::Show), c, &mut clicks);
+                show_menu(
+                    ui,
+                    s,
+                    keyboard_item == Some(ToolbarItem::Show),
+                    c,
+                    &mut clicks,
+                );
             }
         });
     });
@@ -94,7 +100,7 @@ fn search_box(
     ui: &mut Ui,
     s: &OverviewState,
     width: f32,
-    focused: bool,
+    has_keyboard: bool,
     c: &ChromeColors,
     preedit: Option<&Preedit>,
 ) -> (bool, Option<(Rect, Rect)>) {
@@ -148,14 +154,14 @@ fn search_box(
         let x = start + at.left() + 1.0;
         Rect::from_x_y_ranges(x..=x, r.center().y - half..=r.center().y + half)
     };
-    if focused {
+    if has_keyboard {
         painter.line_segment(
             [caret.left_top(), caret.left_bottom()],
             Stroke::new(1.0, c.strong),
         );
         focus_outline(ui, r, 6);
     }
-    (resp.clicked(), focused.then_some((r, caret)))
+    (resp.clicked(), has_keyboard.then_some((r, caret)))
 }
 
 /// The Show menu button and its menu: All, then the six statuses with
@@ -163,7 +169,7 @@ fn search_box(
 fn show_menu(
     ui: &mut Ui,
     s: &OverviewState,
-    focused: bool,
+    has_keyboard: bool,
     c: &ChromeColors,
     clicks: &mut ToolbarFeedback,
 ) {
@@ -205,7 +211,7 @@ fn show_menu(
                 }
             }
         });
-    if focused {
+    if has_keyboard {
         focus_outline(ui, resp.rect, 3);
     }
     if resp.clicked() {

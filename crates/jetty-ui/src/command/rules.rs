@@ -56,7 +56,7 @@ pub(super) fn tab_to_new_window(f: &WindowFacts<'_>) -> Option<TabId> {
 /// The keyboard's terminal when it is a pane in a split: not the scratch
 /// terminal, not a pane alone in its tab (what Promote Pane to Tab moves).
 pub(super) fn promotable_pane(f: &WindowFacts<'_>) -> Option<TerminalId> {
-    keys(f).filter(|_| !f.scratch_has_keys && !f.focused_alone_in_tab)
+    keys(f).filter(|_| !f.scratch_has_keyboard && !f.focused_alone_in_tab)
 }
 
 /// Move the active tab one place left, unless it is the first.

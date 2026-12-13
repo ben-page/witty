@@ -39,10 +39,10 @@ pub fn fraction_at(area: Rect, pointer_y: f32) -> f32 {
 pub fn key_target(
     focused: Option<TerminalId>,
     scratch: Option<&ScratchView>,
-    scratch_focus: bool,
+    scratch_has_keyboard: bool,
 ) -> Option<TerminalId> {
     match scratch {
-        Some(s) if s.shown && scratch_focus => Some(s.term),
+        Some(s) if s.shown && scratch_has_keyboard => Some(s.term),
         _ => focused,
     }
 }
@@ -51,7 +51,7 @@ pub fn key_target(
 /// it takes it when it turns shown, loses it when it hides or is gone, and
 /// otherwise keeps `current` (clicks move it in between).
 #[must_use]
-pub fn scratch_focus_after(
+pub fn scratch_keyboard_after(
     prev: Option<&ScratchView>,
     next: Option<&ScratchView>,
     current: bool,
@@ -133,12 +133,12 @@ mod tests {
         assert_eq!(
             key_target(pane, Some(&shown), true),
             Some(TerminalId::from(9)),
-            "shown with focus: the scratch"
+            "shown with the keyboard: the scratch"
         );
         assert_eq!(
             key_target(pane, Some(&shown), false),
             pane,
-            "shown without focus: the pane"
+            "shown without the keyboard: the pane"
         );
         assert_eq!(
             key_target(pane, Some(&hidden), true),
@@ -156,25 +156,25 @@ mod tests {
         let hidden = scratch(9, false);
         let fresh = scratch(12, true);
         assert!(
-            scratch_focus_after(None, Some(&shown), false),
+            scratch_keyboard_after(None, Some(&shown), false),
             "first shown"
         );
         assert!(
-            scratch_focus_after(Some(&hidden), Some(&shown), false),
+            scratch_keyboard_after(Some(&hidden), Some(&shown), false),
             "turns shown"
         );
         assert!(
-            !scratch_focus_after(Some(&shown), Some(&shown), false),
+            !scratch_keyboard_after(Some(&shown), Some(&shown), false),
             "still shown: a click on a pane keeps the keyboard there"
         );
-        assert!(scratch_focus_after(Some(&shown), Some(&shown), true));
+        assert!(scratch_keyboard_after(Some(&shown), Some(&shown), true));
         assert!(
-            !scratch_focus_after(Some(&shown), Some(&hidden), true),
+            !scratch_keyboard_after(Some(&shown), Some(&hidden), true),
             "hides"
         );
-        assert!(!scratch_focus_after(Some(&shown), None, true), "gone");
+        assert!(!scratch_keyboard_after(Some(&shown), None, true), "gone");
         assert!(
-            scratch_focus_after(Some(&hidden), Some(&fresh), false),
+            scratch_keyboard_after(Some(&hidden), Some(&fresh), false),
             "a fresh scratch after a promotion"
         );
     }

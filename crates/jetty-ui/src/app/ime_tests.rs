@@ -108,7 +108,7 @@ fn commit_goes_to_the_scratch_terminal_when_it_has_the_keyboard() {
         term(3),
     ));
     app.add_term(term(3), screen(0));
-    app.scratch.focus = true;
+    app.scratch.has_keyboard = true;
     app.frame(vec![preedit("ni")]);
     assert_eq!(row_text(&app, term(3), 1), "   ni");
     assert_eq!(row_text(&app, term(1), 1), "");
@@ -492,7 +492,7 @@ fn the_input_method_runs_only_when_a_terminal_or_a_field_owns_the_keys() {
         term(3),
     ));
     app.add_term(term(3), screen(0));
-    assert!(app.scratch_has_keys());
+    assert!(app.scratch_has_keyboard());
     assert!(
         app.frame(Vec::new()).platform_output.ime.is_some(),
         "the scratch terminal"

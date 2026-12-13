@@ -10,7 +10,7 @@
 //! [`row_actions`] (in `actions`) says what a row offers and [`outcome`]
 //! what choosing an action does. The overlay's state is logic tested
 //! without a window: `overlay` (`OverviewState`: the parts below, the
-//! keyboard focus, the effects and the dialog for the window), `keys` (its
+//! keyboard position, the effects and the dialog for the window), `keys` (its
 //! keys), `list_state` (the list's rows and selection), `preview_state` (the
 //! preview, the screen it shows and the keys typed into it),
 //! `menu_state` (the row menu) and `paste_pin` (where a requested paste
@@ -63,7 +63,7 @@ pub(crate) use model::terminal_title;
 #[cfg(test)]
 pub use model::{Collapsed, Keep, Place, Row, StateFilter, rows, select_next};
 #[cfg(test)]
-pub use overlay::Focus;
+pub use overlay::KeyboardAt;
 #[cfg(test)]
 pub(crate) use preview_state::SEEN_DWELL;
 #[cfg(test)]

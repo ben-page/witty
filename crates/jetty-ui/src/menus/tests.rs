@@ -100,7 +100,7 @@ fn full(f: &Fixture) -> WindowFacts<'_> {
         has_workspace: true,
         window_mode: WindowMode::Window,
         workspace: Some(WorkspaceId::from(1)),
-        scratch_has_keys: false,
+        scratch_has_keyboard: false,
     }
 }
 
@@ -517,7 +517,7 @@ fn promote_pane_is_disabled_while_the_scratch_terminal_has_the_keyboard() {
     let scratch = TerminalId::from(99);
     let cx = WindowFacts {
         key_target: Some(scratch),
-        scratch_has_keys: true,
+        scratch_has_keyboard: true,
         ..full(&f)
     };
     let e = entry_at(&cx, &["Pane", "Promote Pane to Tab"]);
@@ -2024,7 +2024,7 @@ fn the_scratch_menu_runs_each_entry() {
     // The facts aimed at the scratch terminal `t`: it has the keyboard.
     let scratch = |has_selection| WindowFacts {
         key_target: Some(t),
-        scratch_has_keys: true,
+        scratch_has_keyboard: true,
         has_selection,
         ..full(&f)
     };

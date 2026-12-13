@@ -106,10 +106,10 @@ pub(super) enum RowLook {
     Rest,
     /// Under the pointer.
     Hovered,
-    /// Selected, with the list focused or not.
+    /// Selected, with the keyboard on the list or not.
     Selected {
         /// The list has the keyboard.
-        focused: bool,
+        has_keyboard: bool,
     },
 }
 
@@ -150,8 +150,10 @@ pub(super) fn paint(
     if part.is_header() {
         painter.rect_filled(rect, radius, c.card_header);
         let over = match look {
-            RowLook::Selected { focused: true } => Some(c.tab_active),
-            RowLook::Selected { focused: false } => Some(c.tab_active.gamma_multiply(0.5)),
+            RowLook::Selected { has_keyboard: true } => Some(c.tab_active),
+            RowLook::Selected {
+                has_keyboard: false,
+            } => Some(c.tab_active.gamma_multiply(0.5)),
             RowLook::Hovered => Some(c.tab_active.gamma_multiply(HEADER_HOVER)),
             RowLook::Rest => None,
         };
@@ -167,8 +169,10 @@ pub(super) fn paint(
         inset
     };
     let fill = match look {
-        RowLook::Selected { focused: true } => Some(c.card_header),
-        RowLook::Selected { focused: false } => Some(c.card_header.gamma_multiply(0.5)),
+        RowLook::Selected { has_keyboard: true } => Some(c.card_header),
+        RowLook::Selected {
+            has_keyboard: false,
+        } => Some(c.card_header.gamma_multiply(0.5)),
         RowLook::Hovered => Some(c.tab_hover),
         RowLook::Rest => None,
     };

@@ -227,7 +227,7 @@ pub struct WindowFacts<'a> {
     pub workspace: Option<WorkspaceId>,
     /// Whether the shown scratch terminal has the keyboard (then
     /// `key_target` is the scratch terminal, not a pane).
-    pub scratch_has_keys: bool,
+    pub scratch_has_keyboard: bool,
 }
 
 #[cfg(test)]
@@ -255,7 +255,7 @@ impl WindowFacts<'static> {
             has_workspace: false,
             window_mode: WindowMode::default(),
             workspace: None,
-            scratch_has_keys: false,
+            scratch_has_keyboard: false,
         }
     }
 }

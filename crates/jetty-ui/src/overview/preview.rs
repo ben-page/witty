@@ -17,14 +17,14 @@ pub(crate) const PREVIEW_PAD: f32 = 10.0;
 
 /// Draws the preview pane: the terminal's title on top, then its grid
 /// (prepared under [`preview_key`] into `grid`, the snapped grid rect) on a
-/// rounded fill or, with nothing previewed, a hint. `focused` draws the
-/// keyboard's outline; unfocused the fill alone sets it apart.
+/// rounded fill or, with nothing previewed, a hint. `has_keyboard` draws the
+/// keyboard's outline; without it the fill alone sets it apart.
 pub(super) fn draw(
     ui: &Ui,
     title_rect: Rect,
     grid: Option<Rect>,
     title: &str,
-    focused: bool,
+    has_keyboard: bool,
     bg: Color32,
 ) {
     let painter = ui.painter();
@@ -47,7 +47,7 @@ pub(super) fn draw(
         rect,
         TermCallback { key: preview_key() },
     ));
-    if focused {
+    if has_keyboard {
         painter.rect_stroke(
             pane,
             radius,

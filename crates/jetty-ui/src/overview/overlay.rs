@@ -1,7 +1,7 @@
 //! The overlay's state, [`OverviewState`]: the list (its rows and
 //! selection, [`ListState`] in `list_state`), the preview, which follows the
 //! selection ([`PreviewState`] in `preview_state`), the row menu
-//! ([`RowMenu`] in `menu_state`), the keyboard focus and toolbar item, the
+//! ([`RowMenu`] in `menu_state`), the keyboard's part and toolbar item, the
 //! paste pin, and what the window must do ([`Effect`]s and an
 //! [`OverviewDialog`]). Its keys are in `keys` and what the pointer did, and
 //! how it is applied, in `feedback`. Every field is private: those files and
@@ -40,7 +40,7 @@ use crate::window_target::WindowTarget;
 
 /// Where the overlay's keys go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum Focus {
+pub enum KeyboardAt {
     /// The rows: arrows select, Enter opens.
     #[default]
     List,
@@ -50,7 +50,7 @@ pub enum Focus {
     Preview,
 }
 
-impl Focus {
+impl KeyboardAt {
     /// The next one in Ctrl+Tab order: List, Toolbar, Preview, List.
     #[must_use]
     pub fn next(self) -> Self {
@@ -176,7 +176,7 @@ pub(crate) struct OverviewState {
     /// The rows, their selection, and what they are built from.
     list: ListState,
     /// Where the keys go.
-    focus: Focus,
+    keyboard: KeyboardAt,
     /// The toolbar's item the keys go to while the toolbar has them.
     toolbar: ToolbarItem,
     /// The previewed terminal, its screen, and the keys typed into it.
@@ -193,7 +193,7 @@ pub(crate) struct OverviewState {
     paste_for: PastePin,
     /// The configured chords the preview does not type: the Overview's and
     /// Paste's, kept from the bindings. The Overview's closes it from any
-    /// focus.
+    /// part.
     exempt: Vec<(Chord, Action)>,
     /// The open row menu.
     menu: Option<RowMenu>,
@@ -221,7 +221,7 @@ impl OverviewState {
         let mut s = Self {
             list: ListState::new(list, focus),
             field,
-            focus: Focus::List,
+            keyboard: KeyboardAt::List,
             toolbar: ToolbarItem::Search,
             preview: PreviewState::new(focus),
             dialog: None,
@@ -257,17 +257,19 @@ impl OverviewState {
     /// keys are in the preview, else none (the list and filter take them).
     #[must_use]
     pub(crate) fn typing_target(&self) -> Option<TerminalId> {
-        self.preview.term().filter(|_| self.focus == Focus::Preview)
+        self.preview
+            .term()
+            .filter(|_| self.keyboard == KeyboardAt::Preview)
     }
 
     /// Where the keys go.
-    pub(crate) fn focus(&self) -> Focus {
-        self.focus
+    pub(crate) fn keyboard(&self) -> KeyboardAt {
+        self.keyboard
     }
 
-    /// Moves the keys to `focus` (the toolbar keeps its item).
-    pub(super) fn set_focus(&mut self, focus: Focus) {
-        self.focus = focus;
+    /// Moves the keys to `to` (the toolbar keeps its item).
+    pub(super) fn move_keyboard(&mut self, to: KeyboardAt) {
+        self.keyboard = to;
     }
 
     /// The toolbar's item the keys go to while the toolbar has them.
@@ -276,8 +278,8 @@ impl OverviewState {
     }
 
     /// Moves the keys to the toolbar's `item`.
-    pub(super) fn focus_toolbar(&mut self, item: ToolbarItem) {
-        self.focus = Focus::Toolbar;
+    pub(super) fn keyboard_to_toolbar(&mut self, item: ToolbarItem) {
+        self.keyboard = KeyboardAt::Toolbar;
         self.toolbar = item;
     }
 
@@ -317,8 +319,8 @@ impl OverviewState {
         &self.exempt
     }
 
-    /// Sends the release owed to the preview for `ev`, whatever the focus
-    /// is now (see [`PreviewState::owed_release`]).
+    /// Sends the release owed to the preview for `ev`, whatever the keyboard
+    /// is at (see [`PreviewState::owed_release`]).
     pub(super) fn owed_release(&mut self, ev: &Event, tagger: &mut KeyTagger) {
         self.preview
             .owed_release(ev, tagger, &mut self.paste_for, &mut self.effects);
@@ -388,8 +390,8 @@ impl OverviewState {
         own: Option<&TermView>,
         fit: (u16, u16),
     ) -> Option<&mut GridView> {
-        let focused = self.focus == Focus::Preview;
-        self.preview.sync_shown(own, fit, focused)
+        let has_keyboard = self.keyboard == KeyboardAt::Preview;
+        self.preview.sync_shown(own, fit, has_keyboard)
     }
 
     /// Opened again while open: a Quit and End Everything request raises

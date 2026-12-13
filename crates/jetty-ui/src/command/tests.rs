@@ -222,7 +222,7 @@ fn promote_pane_targets_the_keyboards_pane() {
     // The scratch terminal holds the keyboard: nothing, not the pane under it.
     let scratch = WindowFacts {
         key_target: Some(t(99)),
-        scratch_has_keys: true,
+        scratch_has_keyboard: true,
         has_scratch: true,
         ..split
     };

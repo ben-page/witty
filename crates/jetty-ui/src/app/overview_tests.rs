@@ -16,7 +16,7 @@ use jetty_protocol::{
 use super::ClientApp;
 use super::test_support::{AREA, CELL_PX, FrameIn, callback_rects, split, term, term_view};
 use crate::mirror::test_views::update;
-use crate::overview::{CARD_GAP, Focus, GroupBy, Row, SEEN_DWELL, frame};
+use crate::overview::{CARD_GAP, GroupBy, KeyboardAt, Row, SEEN_DWELL, frame};
 use crate::test_events::press_with;
 
 /// The grid size a rect of points holds (one pixel per point in tests).
@@ -80,20 +80,20 @@ pub(super) fn select_term(app: &mut ClientApp, t: TerminalId) {
     assert_eq!(app.previewed(), Some(t));
 }
 
-/// Moves the Overview's keys to `focus` as the user does: a frame with
-/// Ctrl+Tab, or Ctrl+Shift+Tab when `focus` is the previous one.
-pub(super) fn set_focus(app: &mut ClientApp, focus: Focus) {
-    let now = app.overview.as_ref().expect("open").focus();
-    if now == focus {
+/// Moves the Overview's keys to `to` as the user does: a frame with
+/// Ctrl+Tab, or Ctrl+Shift+Tab when `to` is the previous one.
+pub(super) fn move_keyboard(app: &mut ClientApp, to: KeyboardAt) {
+    let now = app.overview.as_ref().expect("open").keyboard();
+    if now == to {
         return;
     }
-    let mods = if now.next() == focus {
+    let mods = if now.next() == to {
         Modifiers::CTRL
     } else {
         Modifiers::CTRL | Modifiers::SHIFT
     };
     app.frame(FrameIn::new(vec![press_with(Key::Tab, mods)]).after(0.1));
-    assert_eq!(app.overview.as_ref().expect("open").focus(), focus);
+    assert_eq!(app.overview.as_ref().expect("open").keyboard(), to);
 }
 
 /// [`with_overview`] (terminals 1 and 2, the Overview open previewing 1)
@@ -110,7 +110,7 @@ pub(super) fn with_preview() -> ClientApp {
 #[test]
 fn focusing_the_preview_sends_no_resize() {
     let mut app = with_preview();
-    set_focus(&mut app, Focus::Preview);
+    move_keyboard(&mut app, KeyboardAt::Preview);
     app.frame(FrameIn::idle().after(0.1));
     // The frame also reports terminal 1 gaining the keyboard.
     let sent = app.take_sent();
@@ -120,7 +120,7 @@ fn focusing_the_preview_sends_no_resize() {
 #[test]
 fn the_pane_pass_sends_its_own_size_while_its_terminal_is_previewed() {
     let mut app = with_preview();
-    set_focus(&mut app, Focus::Preview);
+    move_keyboard(&mut app, KeyboardAt::Preview);
     app.frame(FrameIn::idle().after(0.1));
     app.take_sent();
     // The panes change size under the Overview (the split moves): both
@@ -1021,7 +1021,7 @@ fn paste_into_the_preview(bracketed: bool, text: &str) -> ClientApp {
         .position(|r| matches!(r, Row::Terminal { id, .. } if *id == term(3)))
         .expect("terminal 3's row");
     ov.select(row);
-    set_focus(&mut app, Focus::Preview);
+    move_keyboard(&mut app, KeyboardAt::Preview);
     let ov = app.overview.as_mut().expect("open");
     let mut u = update(3, 1);
     u.modes.bracketed_paste = bracketed;
@@ -1804,7 +1804,7 @@ fn typing_past_the_edge_of_a_focused_preview_keeps_the_cursor_in_the_box() {
     u.cols = 400;
     u.rows = 24;
     app.overview.as_mut().expect("open").apply_preview(&u);
-    set_focus(&mut app, Focus::Preview);
+    move_keyboard(&mut app, KeyboardAt::Preview);
     app.frame(FrameIn::new(vec![]).after(0.1));
     let (_, grid) = app.overview_layout(AREA, AREA).expect("open");
     let (fit, _) = app.preview_fit(grid);

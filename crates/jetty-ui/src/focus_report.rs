@@ -1,23 +1,24 @@
-//! Which terminal the keyboard's focus is on, and the reports a change owes.
+//! Which terminal the keyboard is on, and the focus reports a change owes.
 //!
-//! A terminal has focus when its window has focus and it is the keyboard's
-//! target. The server relays each change to the program, which asked for focus
-//! reports or did not. [`FocusReport`] is the window's own record of what it told the server.
+//! A terminal is told it has focus when its window has window focus and it is
+//! the keyboard's terminal. The server relays each change to the program, which
+//! asked for focus reports or did not. [`WindowFocusReport`] is the window's own
+//! record of the window focus it told the server.
 
 use jetty_protocol::{ClientMsg, TerminalId};
 
-/// The keyboard's focus: whether the window has it, and the terminal it
-/// drives.
+/// What focus reports are made from: whether the window has window focus, and
+/// the terminal the keyboard drives.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct FocusState {
-    /// Whether the window has the operating system's keyboard focus.
+pub struct ReportedFocus {
+    /// Whether the window has window focus.
     pub window: bool,
     /// The terminal that receives typing.
     pub target: Option<TerminalId>,
 }
 
-impl FocusState {
-    /// The terminal that has focus, if any.
+impl ReportedFocus {
+    /// The terminal a focus report says has focus, if any.
     fn focused(self) -> Option<TerminalId> {
         self.window.then_some(self.target).flatten()
     }
@@ -26,7 +27,11 @@ impl FocusState {
 /// Pushes `(terminal, focused)` for each terminal whose focus differs between
 /// `before` and `after`: the one that lost focus first, then the one that
 /// gained it. Nothing is pushed when the focused terminal is the same.
-pub fn focus_changes(before: FocusState, after: FocusState, out: &mut Vec<(TerminalId, bool)>) {
+pub fn focus_changes(
+    before: ReportedFocus,
+    after: ReportedFocus,
+    out: &mut Vec<(TerminalId, bool)>,
+) {
     let (was, is) = (before.focused(), after.focused());
     if was == is {
         return;
@@ -39,19 +44,19 @@ pub fn focus_changes(before: FocusState, after: FocusState, out: &mut Vec<(Termi
 /// is not `live` a report would be dropped, so the state stays at `before`
 /// and the change is reported once the link is up.
 #[must_use]
-pub fn remembered_focus(before: FocusState, after: FocusState, live: bool) -> FocusState {
+pub fn remembered_focus(before: ReportedFocus, after: ReportedFocus, live: bool) -> ReportedFocus {
     if live { after } else { before }
 }
 
-/// `WindowFocused`, sent once per change of focus and once after each
+/// `WindowFocused`, sent once per change of window focus and once after each
 /// connection is ready.
 #[derive(Default)]
-pub(crate) struct FocusReport {
+pub(crate) struct WindowFocusReport {
     /// What the server was last told; `None` on a new connection.
     sent: Option<bool>,
 }
 
-impl FocusReport {
+impl WindowFocusReport {
     /// The message for `focused`, when the connection is `ready` and the
     /// server has not been told this yet.
     pub(crate) fn update(&mut self, focused: bool, ready: bool) -> Option<ClientMsg> {
@@ -67,14 +72,14 @@ impl FocusReport {
 mod tests {
     use super::*;
 
-    fn state(window: bool, target: Option<u64>) -> FocusState {
-        FocusState {
+    fn state(window: bool, target: Option<u64>) -> ReportedFocus {
+        ReportedFocus {
             window,
             target: target.map(TerminalId::from),
         }
     }
 
-    fn changes(before: FocusState, after: FocusState) -> Vec<(TerminalId, bool)> {
+    fn changes(before: ReportedFocus, after: ReportedFocus) -> Vec<(TerminalId, bool)> {
         let mut out = Vec::new();
         focus_changes(before, after, &mut out);
         out
@@ -135,7 +140,7 @@ mod tests {
 
     #[test]
     fn focus_is_not_remembered_while_the_link_is_down() {
-        let (before, after) = (FocusState::default(), state(true, Some(1)));
+        let (before, after) = (ReportedFocus::default(), state(true, Some(1)));
         assert_eq!(remembered_focus(before, after, false), before);
         assert_eq!(remembered_focus(before, after, true), after);
     }

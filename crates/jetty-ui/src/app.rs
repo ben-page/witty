@@ -49,7 +49,7 @@
 //! (the Overview: a centred sheet over the whole dimmed window, or all of
 //! the window under the menu bar when it has no workspace), `empty_window`
 //! (a window with no workspace, showing only the Overview), `raise`
-//! (raising this window and others with activation tokens, reporting
+//! (raising this window and others with activation tokens, reporting window
 //! focus), `search` (the
 //! search bar: its keys, the server's answers, the highlights and the
 //! overlay),
@@ -158,7 +158,7 @@ use jetty_render::{PaintStamp, RenderResources, RenderShared, ViewKey};
 use crate::chrome;
 use crate::conn::{ConnState, Connect, Connection, UiError};
 use crate::device_loss::{DeviceLoss, WindowFailure};
-use crate::focus_report::{FocusState, focus_changes, remembered_focus};
+use crate::focus_report::{ReportedFocus, focus_changes, remembered_focus};
 use crate::gpu::GpuPower;
 use crate::input_router::KeyRouter;
 use crate::key_mode::KeyMode;
@@ -538,7 +538,7 @@ fn opacity_notice(opened_transparent: bool, new_opacity: f32) -> Option<&'static
 struct ScratchUi {
     /// Whether the shown scratch terminal has the keyboard (see
     /// [`crate::scratch::key_target`]).
-    focus: bool,
+    has_keyboard: bool,
 }
 
 /// Progress of the `--grid` option: the window is resized until the first
@@ -646,8 +646,8 @@ pub struct ClientApp {
     /// across frames.
     units: Vec<crate::key_units::UnitAt>,
     /// The window lacked the keyboard in this pass, or in one since the tagger last drained the tap while the
-    /// window had it: what the tagger drains next may be from before the focus change.
-    key_focus_lost: bool,
+    /// window had it: what the tagger drains next may be from before the window focus change.
+    window_focus_lost: bool,
     /// The key tap while there is no Wayland session: `NoKeyTap`, or a test's.
     other_key_tap: Box<dyn KeyTap>,
     keys: KeyRouter,
@@ -655,8 +655,8 @@ pub struct ClientApp {
     ime: crate::ime::ImeUi,
     /// The system's fonts for what the chrome's fonts lack, until egui has them.
     system_fonts: crate::system_fonts::SystemFonts,
-    /// The focus last reported to the server.
-    focus: FocusState,
+    /// What the focus reports last sent to the server said.
+    reported_focus: ReportedFocus,
     /// The selection, the word span asked for, who asked for each copy, and
     /// the paste waiting for the clipboard.
     selection: SelectionState,
@@ -854,12 +854,12 @@ impl ClientApp {
             key_tags: KeyTagger::default(),
             tags: Vec::new(),
             units: Vec::new(),
-            key_focus_lost: false,
+            window_focus_lost: false,
             other_key_tap: Box::new(NoKeyTap),
             keys: KeyRouter::default(),
             ime: crate::ime::ImeUi::default(),
             system_fonts: crate::system_fonts::SystemFonts::start(),
-            focus: FocusState::default(),
+            reported_focus: ReportedFocus::default(),
             selection: SelectionState::default(),
             pointer: PointerState::default(),
             next_request: 0,
@@ -928,25 +928,25 @@ impl ClientApp {
         }
     }
 
-    /// Tells the server which terminal gained or lost the keyboard's focus
+    /// Tells the server which terminal gained or lost focus
     /// this frame, once the link is live. A release owed to a terminal is dropped on any change: it
     /// must not go to another terminal. Runs in `logic` (a hidden window
     /// too) and again at the end of `ui`, for a change the frame made; a
     /// change is reported once.
-    fn report_terminal_focus(&mut self) {
+    fn send_focus_reports(&mut self) {
         // While the Overview is open its preview has the keys, or nothing.
         let target = self.overview.as_ref().map_or_else(
             || self.key_target(),
             crate::overview::overlay::OverviewState::typing_target,
         );
-        let after = FocusState {
+        let after = ReportedFocus {
             window: window_has_focus(&self.ctx),
             target,
         };
         let live = self.is_live();
         let mut changes = Vec::new();
-        focus_changes(self.focus, after, &mut changes);
-        self.focus = remembered_focus(self.focus, after, live);
+        focus_changes(self.reported_focus, after, &mut changes);
+        self.reported_focus = remembered_focus(self.reported_focus, after, live);
         if changes.is_empty() || !live {
             return;
         }
@@ -957,27 +957,27 @@ impl ClientApp {
     }
 
     /// A new connection has heard no focus report: the next report tells it
-    /// the window's focus and its terminal's afresh.
+    /// the window's focus and its terminal's afresh (focus reports).
     fn forget_reported_focus(&mut self) {
-        self.focus = FocusState::default();
+        self.reported_focus = ReportedFocus::default();
     }
 
     /// The part of `logic` that needs no `eframe::Frame` and reads the
-    /// window's focus or the settings, in its order: the Overview's rows, the
-    /// seen marks, the window's focus report, then the settings and terminal
-    /// focus ([`Self::sync_settings_and_focus`]). In `logic` because eframe
+    /// window focus or the settings, in its order: the Overview's rows, the
+    /// seen marks, the window focus report, then the settings and the focus
+    /// reports ([`Self::sync_settings_and_focus`]). In `logic` because eframe
     /// calls only `logic` for a hidden window; the steps `logic` runs after it
     /// (tokens, launches, a dropped tab, the title) read neither. The tests'
     /// harness's hidden and shown window passes run it through `logic_frame`.
     fn frame_free_logic(&mut self, ctx: &egui::Context, now: Instant) {
         self.refresh_overview();
         self.send_seen(ctx, now);
-        self.report_focus(ctx);
-        // A keypad record must not outlive the window's keyboard focus: no
-        // press can claim it, and it must not tag one after focus returns
+        self.report_window_focus(ctx);
+        // A keypad record must not outlive window focus: no
+        // press can claim it, and it must not tag one after window focus returns
         // (`tag_keys` also drops what it drains next).
         if !window_has_focus(ctx) {
-            self.lose_key_focus();
+            self.lose_window_focus();
         }
         self.sync_settings_and_focus();
     }
@@ -988,12 +988,12 @@ impl ClientApp {
         self.other_key_tap = tap;
     }
 
-    /// Applies the config file's reloads, sends changed prefs and reports
-    /// terminal focus. From [`Self::frame_free_logic`].
+    /// Applies the config file's reloads, sends changed prefs and sends
+    /// focus reports. From [`Self::frame_free_logic`].
     fn sync_settings_and_focus(&mut self) {
         self.reload_settings();
         self.sync_prefs();
-        self.report_terminal_focus();
+        self.send_focus_reports();
     }
 
     /// Shows the menu choices' write errors, then applies the config file's
@@ -1113,7 +1113,7 @@ impl eframe::App for ClientApp {
     }
 }
 
-/// Whether the window has the operating system's keyboard focus, read so
+/// Whether the window has window focus, read so
 /// that it is current in `logic` too: egui's `run_logic`, which eframe runs
 /// for a pass of `logic` alone (a hidden window), updates `raw.focused` and
 /// leaves `focused` as the last drawn pass set it. In a drawn pass the two

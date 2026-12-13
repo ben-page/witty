@@ -197,7 +197,7 @@ impl KeyRouter {
     }
 
     /// Forgets the presses sent and not released, so their releases are not
-    /// sent (for a focus change: a release owed to one terminal must not reach
+    /// sent (for a change of the keyboard's terminal: a release owed to one terminal must not reach
     /// another).
     pub fn forget(&mut self) {
         self.held.clear();

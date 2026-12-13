@@ -22,7 +22,7 @@ impl ClientApp {
     /// mode over it included, see [`Self::overview_keys`]), and a keyboard mode
     /// sees each unit (a key press with its text, see [`pair_keys`]) before
     /// the input method, shortcuts and the terminal the keyboard drives (the
-    /// scratch terminal when it has focus). Whoever takes a press takes its
+    /// scratch terminal when it has the keyboard). Whoever takes a press takes its
     /// text. The search bar takes every unit after the input method (which
     /// types into it), select mode every unit; menu mode its keys; resize
     /// mode its arrows, Enter and Escape.
@@ -169,7 +169,7 @@ impl ClientApp {
         let focused = super::window_has_focus(&self.ctx);
         let tap = self.raise.key_tap(self.other_key_tap.as_mut());
         self.key_tags.begin_frame(tap);
-        if std::mem::replace(&mut self.key_focus_lost, !focused) || !focused {
+        if std::mem::replace(&mut self.window_focus_lost, !focused) || !focused {
             self.key_tags.forget();
         }
         self.tags.clear();
@@ -183,9 +183,9 @@ impl ClientApp {
     /// The window lacks the keyboard: no press can claim a keypad record
     /// now, and what the tagger drains next may be from before the change
     /// ([`Self::tag_keys`] drops it).
-    pub(super) fn lose_key_focus(&mut self) {
+    pub(super) fn lose_window_focus(&mut self) {
         self.key_tags.forget();
-        self.key_focus_lost = true;
+        self.window_focus_lost = true;
     }
 
     /// Gives `unit` to the keyboard mode first: `true` when the mode took it
@@ -205,7 +205,7 @@ impl ClientApp {
     /// Moves the focused pane's edge `cells` cells towards `dir` (the
     /// innermost split across that axis), sending the new ratio.
     pub(super) fn nudge_pane(&mut self, dir: FocusDir, cells: u16) {
-        if self.scratch_has_keys() {
+        if self.scratch_has_keyboard() {
             return;
         }
         let (Some(from), Some(ws)) = (self.mirror.focused(), self.mirror.workspace()) else {
@@ -426,7 +426,7 @@ impl ClientApp {
     /// Moves pane focus; does nothing while the scratch terminal has the
     /// keyboard.
     pub(super) fn move_focus(&mut self, dir: FocusDir) {
-        if self.scratch_has_keys() {
+        if self.scratch_has_keyboard() {
             return;
         }
         let (Some(layout), Some(from)) = (self.mirror.active_layout(), self.mirror.focused())
@@ -543,7 +543,7 @@ mod tests {
             split(SplitDir::Right, term(1), term(2)),
             term(99),
         ));
-        scratch.scratch.focus = true;
+        scratch.scratch.has_keyboard = true;
         let mut single = showing(tabs(&[(1, 1), (2, 2)], 0));
         single.settings.get_mut().workspaces.window_mode = WindowMode::Single;
         let mut with_closed = showing(tabs(&[(1, 1)], 0));
@@ -769,7 +769,7 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
                 term(99),
             ));
             app.mirror.focus(term(1));
-            app.scratch.focus = true;
+            app.scratch.has_keyboard = true;
             app
         };
         let mut chord = app();
@@ -1159,7 +1159,7 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
         ));
         app.add_term(term(99), term_view(80, 24, 0, 0));
         assert!(
-            app.scratch_has_keys(),
+            app.scratch_has_keyboard(),
             "a scratch terminal shown takes the keys"
         );
         assert_eq!(app.input_owner(), InputOwner::Terminal(term(99)));

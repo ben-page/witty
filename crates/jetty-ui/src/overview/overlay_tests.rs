@@ -1,4 +1,4 @@
-//! The overlay's tests: focus, keys, preview subscription, opening and
+//! The overlay's tests: the keyboard, keys, preview subscription, opening and
 //! closing, dialogs and the outcomes the app carries out. Logic level only:
 //! drawing is checked by hand.
 
@@ -14,7 +14,7 @@ use jetty_protocol::{
 use super::dialogs::OverviewDialog;
 use super::feedback::{Backdrop, Feedback, MenuFeedback, OverviewFacts};
 use super::menu_state::RowMenu;
-use super::overlay::{Effect, Focus, OverviewState, ToolbarItem};
+use super::overlay::{Effect, KeyboardAt, OverviewState, ToolbarItem};
 use super::preview_state::SEEN_DWELL;
 use super::tests::{
     by_workspace, facts, four_is, frame, frame_with, mine, open, overlay_sample, own, press, sent,
@@ -43,17 +43,17 @@ fn row_of(s: &OverviewState, id: u64) -> usize {
 
 /// Moves the keys to `to` as the user does: Ctrl+Tab, or Ctrl+Shift+Tab
 /// when `to` is the previous one.
-fn focus_on(s: &mut OverviewState, to: Focus) {
-    if s.focus() == to {
+fn keyboard_on(s: &mut OverviewState, to: KeyboardAt) {
+    if s.keyboard() == to {
         return;
     }
-    let mods = if s.focus().next() == to {
+    let mods = if s.keyboard().next() == to {
         Modifiers::CTRL
     } else {
         CTRL_SHIFT
     };
     press(s, &press_with(Key::Tab, mods));
-    assert_eq!(s.focus(), to);
+    assert_eq!(s.keyboard(), to);
 }
 
 /// The keys on the toolbar's Show (the workspace view's filter), as the
@@ -63,8 +63,8 @@ fn focus_show(s: &mut OverviewState) {
     press(s, &press_with(Key::Tab, Modifiers::NONE));
     press(s, &press_with(Key::Tab, Modifiers::NONE));
     assert_eq!(
-        (s.focus(), s.toolbar_item()),
-        (Focus::Toolbar, ToolbarItem::Show)
+        (s.keyboard(), s.toolbar_item()),
+        (KeyboardAt::Toolbar, ToolbarItem::Show)
     );
 }
 
@@ -73,7 +73,7 @@ fn focus_show(s: &mut OverviewState) {
 fn previewing_3() -> OverviewState {
     let mut s = open();
     s.select(row_of(&s, 3));
-    focus_on(&mut s, Focus::Preview);
+    keyboard_on(&mut s, KeyboardAt::Preview);
     s.take_effects();
     s
 }
@@ -99,25 +99,25 @@ fn send_text(term: u64, text: &str) -> Effect {
 
 #[test]
 fn focus_cycles_list_toolbar_preview() {
-    assert_eq!(Focus::List.next(), Focus::Toolbar);
-    assert_eq!(Focus::Toolbar.next(), Focus::Preview);
-    assert_eq!(Focus::Preview.next(), Focus::List);
-    assert_eq!(Focus::List.prev(), Focus::Preview);
-    assert_eq!(Focus::Preview.prev(), Focus::Toolbar);
-    assert_eq!(Focus::Toolbar.prev(), Focus::List);
+    assert_eq!(KeyboardAt::List.next(), KeyboardAt::Toolbar);
+    assert_eq!(KeyboardAt::Toolbar.next(), KeyboardAt::Preview);
+    assert_eq!(KeyboardAt::Preview.next(), KeyboardAt::List);
+    assert_eq!(KeyboardAt::List.prev(), KeyboardAt::Preview);
+    assert_eq!(KeyboardAt::Preview.prev(), KeyboardAt::Toolbar);
+    assert_eq!(KeyboardAt::Toolbar.prev(), KeyboardAt::List);
 
     let mut s = open();
-    assert_eq!(s.focus(), Focus::List);
+    assert_eq!(s.keyboard(), KeyboardAt::List);
     let ctrl_tab = press_with(Key::Tab, Modifiers::CTRL);
     press(&mut s, &ctrl_tab);
-    assert_eq!(s.focus(), Focus::Toolbar);
+    assert_eq!(s.keyboard(), KeyboardAt::Toolbar);
     press(&mut s, &ctrl_tab);
-    assert_eq!(s.focus(), Focus::Preview);
+    assert_eq!(s.keyboard(), KeyboardAt::Preview);
     // In the preview Ctrl+Tab still cycles: it never reaches the terminal.
     press(&mut s, &ctrl_tab);
-    assert_eq!(s.focus(), Focus::List);
+    assert_eq!(s.keyboard(), KeyboardAt::List);
     press(&mut s, &press_with(Key::Tab, CTRL_SHIFT));
-    assert_eq!(s.focus(), Focus::Preview);
+    assert_eq!(s.keyboard(), KeyboardAt::Preview);
     assert_eq!(s.take_effects(), vec![]);
 }
 
@@ -125,9 +125,9 @@ fn focus_cycles_list_toolbar_preview() {
 fn only_the_preview_with_the_keys_is_typed_into() {
     let mut s = previewing_3();
     assert_eq!(s.typing_target(), Some(t(3)));
-    focus_on(&mut s, Focus::List);
+    keyboard_on(&mut s, KeyboardAt::List);
     assert_eq!(s.typing_target(), None);
-    focus_on(&mut s, Focus::Toolbar);
+    keyboard_on(&mut s, KeyboardAt::Toolbar);
     assert_eq!(s.typing_target(), None);
 }
 
@@ -138,7 +138,7 @@ fn escape_closes_only_from_list_or_toolbar() {
     press(&mut s, &esc);
     assert_eq!(s.take_effects(), vec![Effect::Close]);
 
-    focus_on(&mut s, Focus::Toolbar);
+    keyboard_on(&mut s, KeyboardAt::Toolbar);
     press(&mut s, &esc);
     assert_eq!(s.take_effects(), vec![Effect::Close]);
 
@@ -224,7 +224,7 @@ fn a_preview_key_goes_with_its_text_and_owes_its_release() {
     assert_eq!(s.preview().typed(), Some(t(3)));
 
     // Its release is sent, even with the keyboard out of the preview.
-    focus_on(&mut s, Focus::List);
+    keyboard_on(&mut s, KeyboardAt::List);
     press(&mut s, &release(Key::A, Modifiers::NONE));
     let a_up =
         key_event(Key::A, Some(Key::A), Modifiers::NONE, KeyKind::Release, "").expect("event");
@@ -232,7 +232,7 @@ fn a_preview_key_goes_with_its_text_and_owes_its_release() {
 
     // A press whose preview changes before the release: the release is not
     // sent to the new preview.
-    focus_on(&mut s, Focus::Preview);
+    keyboard_on(&mut s, KeyboardAt::Preview);
     press(&mut s, &press_with(Key::Escape, Modifiers::NONE));
     s.take_effects();
     s.select(row_of(&s, 4));
@@ -486,7 +486,7 @@ fn overlay_never_sends_resize() {
         all.extend(sent(&mut s));
     }
     s.select(row_of(&s, 3));
-    focus_on(&mut s, Focus::Preview);
+    keyboard_on(&mut s, KeyboardAt::Preview);
     for k in [Key::PageUp, Key::PageDown, Key::ArrowUp, Key::Enter] {
         press(&mut s, &press_with(k, Modifiers::NONE));
         press(&mut s, &press_with(k, Modifiers::SHIFT));
@@ -753,7 +753,7 @@ fn typing_into_the_preview_marks_it_seen_at_once() {
     let t0 = Instant::now();
     let mut s = open();
     s.select(row_of(&s, 4));
-    focus_on(&mut s, Focus::Preview);
+    keyboard_on(&mut s, KeyboardAt::Preview);
     s.take_effects();
     assert_eq!(s.seen(true, t0), vec![]);
     press(&mut s, &Event::Text("x".into()));
@@ -849,7 +849,7 @@ fn two_selections_in_one_frame_stop_each_stream_once() {
     // Another window's terminal, its screen streamed and a key held in it.
     s.select(row_of(&s, 3));
     s.apply_preview(&update(3, 1));
-    focus_on(&mut s, Focus::Preview);
+    keyboard_on(&mut s, KeyboardAt::Preview);
     press(&mut s, &press_with(Key::Escape, Modifiers::NONE));
     let held = send_key(3, key_press(Key::Escape, Modifiers::NONE));
     // Then, before the window takes the effects, one of the window's own
@@ -908,9 +908,9 @@ fn a_paste_goes_only_to_the_terminal_it_was_asked_for() {
     // paste in the preview is not taken as the answer.
     let mut s = previewing_3();
     press(&mut s, &press_with(Key::V, CTRL_SHIFT));
-    focus_on(&mut s, Focus::List);
+    keyboard_on(&mut s, KeyboardAt::List);
     press(&mut s, &Event::Paste("x".into()));
-    focus_on(&mut s, Focus::Preview);
+    keyboard_on(&mut s, KeyboardAt::Preview);
     press(&mut s, &Event::Paste("y".into()));
     assert_eq!(s.take_effects(), vec![Effect::RequestPaste]);
 }
@@ -1053,8 +1053,8 @@ fn typing_in_search_edits_the_query_and_sends_nothing() {
     let mut s = open();
     press(&mut s, &ctrl_f());
     assert_eq!(
-        (s.focus(), s.toolbar_item()),
-        (Focus::Toolbar, ToolbarItem::Search)
+        (s.keyboard(), s.toolbar_item()),
+        (KeyboardAt::Toolbar, ToolbarItem::Search)
     );
     // A printable key's press is ignored: its text carries the character.
     frame(
@@ -1081,18 +1081,18 @@ fn typing_in_search_edits_the_query_and_sends_nothing() {
 
     // Down goes to the list; Ctrl+F comes back.
     press(&mut s, &press_with(Key::ArrowDown, Modifiers::NONE));
-    assert_eq!(s.focus(), Focus::List);
+    assert_eq!(s.keyboard(), KeyboardAt::List);
     press(&mut s, &ctrl_f());
-    assert_eq!(s.focus(), Focus::Toolbar);
+    assert_eq!(s.keyboard(), KeyboardAt::Toolbar);
     press(&mut s, &press_with(Key::Enter, Modifiers::NONE));
-    assert_eq!(s.focus(), Focus::List);
+    assert_eq!(s.keyboard(), KeyboardAt::List);
     // Text typed in the list is not a search.
     press(&mut s, &Event::Text("x".into()));
     assert_eq!(s.list_options().query, "cl");
     // In the preview Ctrl+F is the terminal's.
     let mut s = previewing_3();
     press(&mut s, &ctrl_f());
-    assert_eq!(s.focus(), Focus::Preview);
+    assert_eq!(s.keyboard(), KeyboardAt::Preview);
     assert_eq!(
         s.take_effects(),
         vec![send_key(3, key_press(Key::F, Modifiers::CTRL))]
@@ -1131,7 +1131,7 @@ fn the_search_box_takes_a_paste_and_no_chord_text() {
     press(&mut s, &ctrl_f());
     press(&mut s, &paste);
     press(&mut s, &press_with(Key::ArrowDown, Modifiers::NONE));
-    assert_eq!(s.focus(), Focus::List);
+    assert_eq!(s.keyboard(), KeyboardAt::List);
     s.take_effects();
     press(&mut s, &Event::Paste("lo".into()));
     assert_eq!(s.list_options().query, "lo");
@@ -1140,9 +1140,9 @@ fn the_search_box_takes_a_paste_and_no_chord_text() {
     // Asked in the box, answered with the keyboard in the preview: into the
     // box, never to the terminal, and the pin is spent.
     let mut s = previewing_3();
-    focus_on(&mut s, Focus::Toolbar);
+    keyboard_on(&mut s, KeyboardAt::Toolbar);
     press(&mut s, &paste);
-    focus_on(&mut s, Focus::Preview);
+    keyboard_on(&mut s, KeyboardAt::Preview);
     s.take_effects();
     press(&mut s, &Event::Paste("cl".into()));
     assert_eq!(s.list_options().query, "cl");
@@ -1166,7 +1166,7 @@ fn the_search_box_takes_a_paste_and_no_chord_text() {
     // asked in the box, a Backspace press in the preview leaves the pin.
     // The answer comes two frames after the chord.
     let mut s = previewing_3();
-    focus_on(&mut s, Focus::Toolbar);
+    keyboard_on(&mut s, KeyboardAt::Toolbar);
     press(&mut s, &paste);
     frame(
         &mut s,
@@ -1175,7 +1175,7 @@ fn the_search_box_takes_a_paste_and_no_chord_text() {
             press_with(Key::A, Modifiers::NONE),
         ],
     );
-    assert_eq!(s.focus(), Focus::Preview);
+    assert_eq!(s.keyboard(), KeyboardAt::Preview);
     press(&mut s, &Event::Paste("q".into()));
     assert_eq!(s.list_options().query, "q");
 }
@@ -1322,7 +1322,7 @@ fn group_by_toggles_and_show_appears_only_in_the_workspace_view() {
     // A space typed on Group by is not a search.
     assert_eq!(s.list_options().query, "");
     press(&mut s, &press_with(Key::ArrowDown, Modifiers::NONE));
-    assert_eq!(s.focus(), Focus::List);
+    assert_eq!(s.keyboard(), KeyboardAt::List);
     assert_eq!(s.take_effects(), vec![]);
 }
 
@@ -1532,7 +1532,7 @@ fn listed_key(text: &str) -> Event {
     )
 }
 
-/// What a key could change in the overlay: its selection, focus, folds, menu,
+/// What a key could change in the overlay: its selection, keyboard, folds, menu,
 /// dialog and effects (the dialog and effects taken).
 fn overlay_state(s: &mut OverviewState) -> String {
     let effects = s.take_effects();
@@ -1540,7 +1540,7 @@ fn overlay_state(s: &mut OverviewState) -> String {
     format!(
         "{:?} {:?} {:?} {:?} {dialog:?} {:?} {effects:?}",
         s.selected_row(),
-        s.focus(),
+        s.keyboard(),
         s.toolbar_item(),
         s.menu().is_some(),
         s.folds(),
@@ -1637,14 +1637,20 @@ fn escape_with_a_query_clears_it_from_group_by_and_from_show() {
         for _ in 0..tabs {
             press(&mut s, &tab_key);
         }
-        assert_eq!((s.focus(), s.toolbar_item()), (Focus::Toolbar, item));
+        assert_eq!(
+            (s.keyboard(), s.toolbar_item()),
+            (KeyboardAt::Toolbar, item)
+        );
         s.take_effects();
         // The first Escape clears the search and leaves the keyboard where
         // it is; the next closes.
         press(&mut s, &esc);
         assert_eq!(s.list_options().query, "", "{item:?}");
         assert_eq!(s.take_effects(), vec![], "{item:?}");
-        assert_eq!((s.focus(), s.toolbar_item()), (Focus::Toolbar, item));
+        assert_eq!(
+            (s.keyboard(), s.toolbar_item()),
+            (KeyboardAt::Toolbar, item)
+        );
         press(&mut s, &esc);
         assert_eq!(s.take_effects(), vec![Effect::Close], "{item:?}");
     }
@@ -1658,8 +1664,8 @@ fn the_keyboard_leaves_show_when_the_grouping_becomes_status() {
     // Right groups by workspace again.
     s.set_group(GroupBy::Status);
     assert_eq!(
-        (s.focus(), s.toolbar_item()),
-        (Focus::Toolbar, ToolbarItem::GroupBy)
+        (s.keyboard(), s.toolbar_item()),
+        (KeyboardAt::Toolbar, ToolbarItem::GroupBy)
     );
     press(&mut s, &press_with(Key::ArrowRight, Modifiers::NONE));
     assert_eq!(s.list_options().group, GroupBy::Workspace);
@@ -1676,7 +1682,7 @@ fn keys_on_an_empty_list_do_nothing() {
     s.refresh(&[], mine());
     press(&mut s, &press_with(Key::Enter, Modifiers::NONE));
     s.refresh(&[], mine());
-    assert_eq!(s.focus(), Focus::List);
+    assert_eq!(s.keyboard(), KeyboardAt::List);
     assert_eq!(s.selected_row(), None);
     assert!(!s.rows().iter().any(|r| matches!(r, Row::Terminal { .. })));
     s.take_effects();
@@ -1695,7 +1701,7 @@ fn keys_on_an_empty_list_do_nothing() {
         assert_eq!(s.take_effects(), vec![], "{k:?}");
         assert_eq!(s.take_dialog(), None, "{k:?}");
         assert!(s.menu().is_none(), "{k:?}");
-        assert_eq!(s.focus(), Focus::List, "{k:?}");
+        assert_eq!(s.keyboard(), KeyboardAt::List, "{k:?}");
         assert_eq!(s.list_options().query, "zzz", "{k:?}");
     }
 }
@@ -1705,16 +1711,16 @@ fn an_input_method_commit_types_only_into_the_search_box_with_the_keys() {
     let mut s = open();
     let query = |s: &OverviewState| s.list_options().query;
     // The keys in the list, then in the preview: the commit is not the box's.
-    for focus in [Focus::List, Focus::Preview] {
-        s.set_focus(focus);
+    for to in [KeyboardAt::List, KeyboardAt::Preview] {
+        s.move_keyboard(to);
         assert!(!s.searching());
         s.type_commit("你");
-        assert_eq!(query(&s), "", "{focus:?}");
+        assert_eq!(query(&s), "", "{to:?}");
     }
-    s.focus_toolbar(ToolbarItem::GroupBy);
+    s.keyboard_to_toolbar(ToolbarItem::GroupBy);
     s.type_commit("你");
     assert_eq!(query(&s), "", "another toolbar item");
-    s.focus_toolbar(ToolbarItem::Search);
+    s.keyboard_to_toolbar(ToolbarItem::Search);
     assert!(s.searching());
     s.type_commit("你a\n");
     assert_eq!(query(&s), "你a", "typed as text, its controls dropped");

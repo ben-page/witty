@@ -560,7 +560,7 @@ impl ClientApp {
             has_workspace: self.has_workspace(),
             window_mode: self.settings.get().workspaces.window_mode,
             workspace: ws.map(|w| w.id),
-            scratch_has_keys: self.scratch_has_keys(),
+            scratch_has_keyboard: self.scratch_has_keyboard(),
         }
     }
 
@@ -578,14 +578,14 @@ impl ClientApp {
         {
             return WindowFacts {
                 key_target: Some(term),
-                scratch_has_keys: true,
+                scratch_has_keyboard: true,
                 ..window
             };
         }
         WindowFacts {
             focused: Some(term),
             key_target: Some(term),
-            scratch_has_keys: false,
+            scratch_has_keyboard: false,
             focused_alone: ws.is_some_and(|w| only_terminal(&w.tabs, term)),
             focused_alone_in_tab: ws.is_some_and(|w| alone_in_tab(&w.tabs, term)),
             activity_panel: self.activity_panel_item(term),
@@ -793,7 +793,7 @@ mod tests {
         let mut app = ClientApp::for_test();
         app.show(with_scratch(split(SplitDir::Right, t(1), t(2)), t(99)));
         app.mirror.focus(t(1));
-        app.scratch.focus = true;
+        app.scratch.has_keyboard = true;
         app.run_action(Action::PromotePane);
         assert_eq!(app.take_sent(), Vec::new());
     }

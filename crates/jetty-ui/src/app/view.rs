@@ -83,9 +83,9 @@ struct LaidOut {
     picked: Option<Command>,
 }
 
-/// The terminal area's focus widget: it holds keyboard focus (and the input
+/// The terminal area's widget id: it holds widget focus (and the input
 /// method) while no dialog is open.
-pub(super) fn terminal_focus_id() -> Id {
+pub(super) fn terminal_widget_id() -> Id {
     Id::unique("jetty-terminal-focus")
 }
 
@@ -297,13 +297,13 @@ impl ClientApp {
         }
     }
 
-    /// Input and layout, which need no renderer: the keyboard focus hold,
+    /// Input and layout, which need no renderer: the widget focus hold,
     /// the geometry, the panels, the pane widgets, the
     /// pointer, the selection, the highlights and the input method, in that
     /// order. Returns what the later steps draw.
     fn pane_input(&mut self, ui: &mut Ui, area: egui::Rect) -> LaidOut {
         let layer = ui.layer_id();
-        self.hold_keyboard_focus(ui, area);
+        self.hold_widget_focus(ui, area);
         if self.mirror.needs_layout(area) {
             self.layout_geometry(area);
         }
@@ -317,7 +317,7 @@ impl ClientApp {
         let picked = self.pane_widgets(ui).or(from_panel).or(from_pill);
         self.pointer(layer);
         self.update_selection_ranges();
-        self.update_pane_focus();
+        self.mark_keyboard_pane();
         self.sync_link_view();
         self.update_search_highlights();
         self.update_select_cursor();
@@ -406,10 +406,10 @@ impl ClientApp {
         self.open_dialog(restart_server_dialog());
     }
 
-    /// Keeps keyboard focus on the terminal area so egui never moves focus
+    /// Keeps widget focus on the terminal area so egui never moves it
     /// with Tab, arrows or Escape (those keys belong to the terminal).
-    pub(super) fn hold_keyboard_focus(&self, ui: &mut Ui, area: egui::Rect) {
-        let id = terminal_focus_id();
+    pub(super) fn hold_widget_focus(&self, ui: &mut Ui, area: egui::Rect) {
+        let id = terminal_widget_id();
         let resp = ui.interact(area, id, Sense::focusable_noninteractive());
         if self.dialog.is_open() {
             return;
@@ -603,7 +603,7 @@ impl ClientApp {
     /// one pane shown (the scratch terminal counts), every pane but the key
     /// target is unfocused, so it is dimmed and its cursor drawn hollow. A
     /// single pane is always focused.
-    pub(super) fn update_pane_focus(&mut self) {
+    pub(super) fn mark_keyboard_pane(&mut self) {
         let keys = self.key_target();
         let several = self.mirror.pane_count() > 1;
         for i in 0..self.mirror.pane_count() {
@@ -675,7 +675,7 @@ mod tests {
         app.add_term(term(9), term_view(80, 10, 0, 0));
         let focus = |app: &ClientApp, t| app.mirror.term(term(t)).expect("a screen").grid.focus;
         app.mirror.focus(term(1));
-        app.update_pane_focus();
+        app.mark_keyboard_pane();
         assert_eq!(app.key_target(), Some(term(1)));
         assert_eq!(
             (focus(&app, 1), focus(&app, 2)),
@@ -683,7 +683,7 @@ mod tests {
         );
         // The keyboard moves right.
         app.mirror.focus(term(2));
-        app.update_pane_focus();
+        app.mark_keyboard_pane();
         assert_eq!(
             (focus(&app, 1), focus(&app, 2)),
             (PaneFocus::Unfocused, PaneFocus::Focused)
@@ -693,15 +693,15 @@ mod tests {
         one.tabs[0].layout.nodes = [jetty_protocol::LayoutNode::Leaf(term(1))].into();
         app.show(one.clone());
         app.mirror.focus(term(1));
-        app.update_pane_focus();
+        app.mark_keyboard_pane();
         assert_eq!(focus(&app, 1), PaneFocus::Focused);
         // With the scratch terminal shown and holding the keyboard, the
         // tab's pane is unfocused.
         app.show(with_scratch(one, term(9)));
         // Its screen, kept once the scratch terminal is in the workspace.
         app.add_term(term(9), term_view(80, 10, 0, 0));
-        app.scratch.focus = true;
-        app.update_pane_focus();
+        app.scratch.has_keyboard = true;
+        app.mark_keyboard_pane();
         assert_eq!(
             (focus(&app, 1), focus(&app, 9)),
             (PaneFocus::Unfocused, PaneFocus::Focused)

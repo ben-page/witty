@@ -464,7 +464,7 @@ mod tests {
             (pane.focused, pane.key_target),
             (Some(term(2)), Some(term(2)))
         );
-        assert!(!pane.scratch_has_keys && !pane.focused_alone && !pane.focused_alone_in_tab);
+        assert!(!pane.scratch_has_keyboard && !pane.focused_alone && !pane.focused_alone_in_tab);
         assert_eq!(
             runs(CommandId::PromotePane, &pane),
             Some(Command::PromotePane(term(2)))
@@ -480,7 +480,7 @@ mod tests {
         // The scratch terminal: it has the keyboard; the focused pane stays.
         let scratch = app.window_facts_for_pane(term(99));
         assert_eq!(scratch.key_target, Some(term(99)));
-        assert!(scratch.scratch_has_keys);
+        assert!(scratch.scratch_has_keyboard);
         assert_eq!(scratch.focused, Some(term(1)));
         assert_eq!(
             runs(CommandId::Paste, &scratch),

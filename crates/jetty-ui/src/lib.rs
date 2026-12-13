@@ -61,6 +61,19 @@
 //!
 //! In tests only: `layering` (source scans that hold the crate's rules),
 //! `test_events` (input events) and `test_frame` (one headless egui frame).
+//!
+//! # Focus
+//! Five things carry the word, and each has one name here.
+//!
+//! - **Focus**, alone, is the tab's focused terminal: the server's model
+//!   (`TabView.focused`, `Mirror::focused`, `FocusDir`).
+//! - **The keyboard** is the terminal keystrokes go to (`key_target`): the
+//!   focused terminal, or the scratch terminal while it has the keyboard.
+//! - **Window focus** is the operating system's: the window is the active one
+//!   (`WindowFocusReport`, `WindowFocused`).
+//! - **A focus report** is what a program is told about its terminal
+//!   (`ClientMsg::FocusReport`, `ReportedFocus`).
+//! - **Widget focus** is egui's: the widget that holds it (`terminal_widget_id`).
 #![forbid(unsafe_code)]
 // Tests fill wire structs from `Default` and set the fields a case needs.
 #![cfg_attr(test, allow(clippy::field_reassign_with_default))]

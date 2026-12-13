@@ -133,7 +133,7 @@ impl ClientApp {
         // server's tab, so it is not sent.
         let ended = std::mem::take(&mut self.pointer).end_drags();
         self.finish_drags(crate::pointer::Ended { sep: None, ..ended });
-        self.drop_scratch_keys();
+        self.drop_scratch_keyboard();
         // A settings dialog puts the window back; no consent answer.
         self.drop_dialog_on_reconnect();
         // The modes tied to the old server's terminals or tabs end (resize
@@ -383,7 +383,7 @@ impl ClientApp {
             self.selection.clear();
             self.pointer.end_selection_drag();
         }
-        self.scratch_keys_after_view(change.scratch_shown);
+        self.scratch_keyboard_after_view(change.scratch_shown);
         if change.workspace_changed {
             self.refresh_switcher();
         }
@@ -403,7 +403,7 @@ impl ClientApp {
 
     /// Marks the terminals in view seen (see [`crate::status::seen_to_send`]):
     /// the active tab's and the shown scratch terminal, while the window has
-    /// focus. `now` is the frame's time.
+    /// window focus. `now` is the frame's time.
     pub(super) fn send_seen(&mut self, ctx: &egui::Context, now: Instant) {
         let focused = super::window_has_focus(ctx);
         if self.overview.is_some() {

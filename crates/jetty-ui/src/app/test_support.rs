@@ -409,7 +409,7 @@ enum At {
 }
 
 /// What one test frame gives the window: its events, when it runs, the
-/// window's size, whether the window has the keyboard focus and whether it
+/// window's size, whether the window has window focus and whether it
 /// is shown. [`FrameIn::new`] (or a `Vec<Event>`) is a shown, focused
 /// window of [`AREA`] a second after the last pass, so presses in separate
 /// frames are separate clicks.
@@ -569,12 +569,12 @@ impl ClientApp {
             key_tags: crate::key_tags::KeyTagger::default(),
             tags: Vec::new(),
             units: Vec::new(),
-            key_focus_lost: false,
+            window_focus_lost: false,
             other_key_tap: Box::new(jetty_platform::NoKeyTap),
             keys: crate::input_router::KeyRouter::default(),
             ime: crate::ime::ImeUi::default(),
             system_fonts: crate::system_fonts::SystemFonts::none(),
-            focus: crate::focus_report::FocusState::default(),
+            reported_focus: crate::focus_report::ReportedFocus::default(),
             selection: crate::selection::SelectionState::default(),
             pointer: crate::pointer::PointerState::default(),
             next_request: 0,
@@ -843,7 +843,7 @@ impl ClientApp {
     }
 
     /// Runs one window frame and drops what it sent: what a window's first
-    /// frames send (its focus, prefs and pace, the keyboard's terminal, the
+    /// frames send (its window focus, prefs and pace, the keyboard's terminal, the
     /// panes' sizes), so a test sees only what it causes.
     pub(super) fn settle(&mut self) {
         self.frame(FrameIn::idle());

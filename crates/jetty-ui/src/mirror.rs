@@ -29,7 +29,7 @@ use crate::activity::{ActivityPanel, PanelOpen};
 use crate::command::tab_terms;
 use crate::context::TabDeco;
 use crate::panes::{RatioOverrides, Separator};
-use crate::scratch::scratch_focus_after;
+use crate::scratch::scratch_keyboard_after;
 use crate::scrollbar::Fade;
 use crate::term_view::{ResizeTracker, TermView};
 
@@ -159,7 +159,7 @@ impl Mirror {
         let change = ViewChange {
             gone,
             workspace_changed: prev.map(|w| w.id) != Some(ws.id),
-            scratch_shown: scratch_focus_after(
+            scratch_shown: scratch_keyboard_after(
                 prev.and_then(|w| w.scratch.as_ref()),
                 ws.scratch.as_ref(),
                 false,

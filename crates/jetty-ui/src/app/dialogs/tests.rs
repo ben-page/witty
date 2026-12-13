@@ -915,7 +915,7 @@ fn keys_typed_around_an_unarmed_dialog_reach_no_terminal() {
     );
     assert_eq!(
         focus(&app),
-        Some(super::super::view::terminal_focus_id()),
+        Some(super::super::view::terminal_widget_id()),
         "the control: the terminal area holds the focus"
     );
     app.deliver(consent_request("claude-code"));

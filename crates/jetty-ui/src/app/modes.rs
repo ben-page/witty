@@ -126,7 +126,7 @@ impl ClientApp {
             KeyMode::Menu(_, over) => gone || owner != InputOwner::Menu(*over),
             KeyMode::Resize(tab) => {
                 gone || owner == InputOwner::Overview
-                    || self.scratch_has_keys()
+                    || self.scratch_has_keyboard()
                     || self.active_tab_id() != Some(*tab)
             }
             KeyMode::Search(bar) => {
@@ -147,7 +147,7 @@ impl ClientApp {
     /// pane, and not the scratch terminal holding the keyboard.
     pub(super) fn toggle_resize_mode(&mut self) {
         let on = self.mode.resize().is_some();
-        let next = if !on && self.mirror.focused().is_some() && !self.scratch_has_keys() {
+        let next = if !on && self.mirror.focused().is_some() && !self.scratch_has_keyboard() {
             self.active_tab_id()
         } else {
             None

@@ -790,14 +790,14 @@ fn split_at(ratio: f32) -> jetty_protocol::WorkspaceView {
 
 #[test]
 fn a_frame_runs_the_windows_order() {
-    use super::overview_tests::{pane_size, resize, set_focus, size_msgs, with_preview};
-    use crate::overview::Focus;
+    use super::overview_tests::{move_keyboard, pane_size, resize, size_msgs, with_preview};
+    use crate::overview::KeyboardAt;
     use crate::test_events::{preedit, primary};
 
     // The pane pass in the frame the panes change size, while the preview
     // has the keys: every pane's size goes out, the previewed terminal's too.
     let mut app = with_preview();
-    set_focus(&mut app, Focus::Preview);
+    move_keyboard(&mut app, KeyboardAt::Preview);
     app.frame(FrameIn::idle().after(0.1));
     app.take_sent();
     app.show(split_at(0.7));
@@ -818,7 +818,7 @@ fn a_frame_runs_the_windows_order() {
     app.show(with_scratch(split_at(0.7), term(9)));
     app.add_term(term(9), term_view(80, 10, 0, 0));
     app.open_panel(term(1));
-    app.scratch.focus = false;
+    app.scratch.has_keyboard = false;
     let mut out = app.frame(FrameIn::idle());
     for _ in 0..2 {
         out = app.frame(FrameIn::idle().after(0.1));
@@ -830,7 +830,10 @@ fn a_frame_runs_the_windows_order() {
     app.frame(FrameIn::new(vec![egui::Event::PointerMoved(at), primary(at, true)]).after(0.1));
     app.frame(FrameIn::new(vec![primary(at, false)]).after(0.1));
     assert!(app.activity_panel_open(term(1)), "the panel under it stays");
-    assert!(app.scratch.focus, "the scratch terminal took the click");
+    assert!(
+        app.scratch.has_keyboard,
+        "the scratch terminal took the click"
+    );
 
     // The input method after the geometry and the pointer: a preedit in the
     // scratch terminal, then a frame that moves the split and clicks

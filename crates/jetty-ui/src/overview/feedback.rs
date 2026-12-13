@@ -9,7 +9,7 @@ use egui::{Pos2, Rect};
 use jetty_config::WindowMode;
 
 use super::model::{GroupBy, Row, StateFilter};
-use super::overlay::{Effect, Focus, OverviewState, ToolbarItem};
+use super::overlay::{Effect, KeyboardAt, OverviewState, ToolbarItem};
 
 /// What the window tells the Overview at each call, read from the window when
 /// the call is made so a settings change reaches an open Overview. The shell
@@ -156,7 +156,7 @@ impl OverviewState {
                 true
             }
             Some(Backdrop::Preview) => {
-                self.set_focus(Focus::Preview);
+                self.move_keyboard(KeyboardAt::Preview);
                 self.close_menu();
                 true
             }
@@ -167,14 +167,14 @@ impl OverviewState {
     /// A click on a toolbar item moves the keyboard there.
     fn apply_toolbar(&mut self, t: ToolbarFeedback) -> bool {
         if t.search {
-            self.focus_toolbar(ToolbarItem::Search);
+            self.keyboard_to_toolbar(ToolbarItem::Search);
         }
         if let Some(g) = t.group {
             self.set_group(g);
-            self.focus_toolbar(ToolbarItem::GroupBy);
+            self.keyboard_to_toolbar(ToolbarItem::GroupBy);
         }
         if t.show {
-            self.focus_toolbar(ToolbarItem::Show);
+            self.keyboard_to_toolbar(ToolbarItem::Show);
         }
         if let Some(f) = t.filter {
             self.set_filter(f);
@@ -206,11 +206,11 @@ impl OverviewState {
             }
             // A fold shows at once.
             self.release_rows();
-            self.set_focus(Focus::List);
+            self.move_keyboard(KeyboardAt::List);
             return true;
         }
         if let Some(i) = l.select {
-            self.set_focus(Focus::List);
+            self.move_keyboard(KeyboardAt::List);
             self.select(i);
         }
         if l.menu_at.is_some() {
