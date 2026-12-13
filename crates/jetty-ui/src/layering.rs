@@ -1,4 +1,4 @@
-//! The crate's layering rule (standards §1.1, plan 17 D3): the UI does no
+//! The crate's layering rule (standards §1.1, ADR-0053): the UI does no
 //! file or process I/O and starts no settings thread. Config and client
 //! state reach it through injected ports (`SettingsPort`, `FileReader`,
 //! `ClientStateStore`); `apps/client` builds the adapters.
@@ -1035,9 +1035,9 @@ fn assigns_at(t: &[&str], j: usize) -> bool {
     }
 }
 
-/// The fields of `fields` that the tokens `t` assign (the forms plan 17's
-/// Task 0 census counted): `self.f = …`, `self.f.x[i] = …`, an operator
-/// assignment (`+=`, `-=`, `|=`, `<<=`, `>>=` and the like), an in-place
+/// The fields of `fields` that the tokens `t` assign: `self.f = …`,
+/// `self.f.x[i] = …`, an operator assignment (`+=`, `-=`, `|=`, `<<=`,
+/// `>>=` and the like), an in-place
 /// write on the place (`self.f.x.take()`, `.replace(`, `.insert(`,
 /// `.get_or_insert(`, `.get_or_insert_with(`), or `mem::take`,
 /// `mem::replace` or `mem::swap` of `&mut self.f…`. A take-and-put-back
@@ -1080,8 +1080,7 @@ fn assigned_fields(t: &[&str], fields: &[String]) -> BTreeSet<String> {
 
 /// Every `ClientApp` field is written from one file (#212): each has one
 /// owner, a method in that file or a small type of its own, and every
-/// other file calls it. The allow-list plan 17 shortened task by task is
-/// gone with its last field.
+/// other file calls it.
 #[test]
 fn no_app_field_is_assigned_from_two_files() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -1355,7 +1354,7 @@ fn the_write_finder_tells_a_field_from_its_prefix() {
             "fn f(&mut self) { let o = mem::replace(&mut self.focused, None); }",
             &["focused"],
         ),
-        // The census's in-place writes: take, replace, insert, get-or-insert.
+        // In-place writes: take, replace, insert, get-or-insert.
         (
             "fn f(&mut self) { self.terms.insert(t, v); self.focus.take(); }",
             &["focus", "terms"],

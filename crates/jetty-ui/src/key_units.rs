@@ -86,7 +86,7 @@ impl UnitAt {
 /// or repeat of a key that types text takes the `Text` right after it: egui-winit sends a key's text in the same
 /// frame, right after its press. Anything between them (a release, an input method event, another press) means
 /// the text is not the press's, so it is a unit of its own, as is a `Text` in a later frame than its press
-/// (typed: plan 11, R10 and R15). A key that types nothing (an arrow, Keypad Begin) takes no text: a `Text` after
+/// (it is typed). A key that types nothing (an arrow, Keypad Begin) takes no text: a `Text` after
 /// it is bare, as Keypad `*`'s is. `tags[i]` is `events[i]`'s keypad tag (missing: none). Pure.
 pub(crate) fn pair_keys(events: &[Event], tags: &[Option<KeypadTag>], units: &mut Vec<UnitAt>) {
     units.clear();

@@ -165,7 +165,8 @@ mod tests {
                 "arguments after a missing editor",
                 "/nonexistent/vi -n".to_owned(),
             ),
-            // Taken for one that cannot start (the plan's decision).
+            // Taken for one that cannot start: telling them apart needs a `command -v`
+            // probe, which mis-handles an editor with arguments.
             ("an editor that exits 127 itself", exits_127),
         ];
         for (case, editor) in cannot_start {

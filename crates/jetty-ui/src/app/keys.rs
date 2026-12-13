@@ -642,7 +642,7 @@ mod tests {
     /// active), a split tab, the scratch terminal holding the keyboard over
     /// a split tab, single window mode (two tabs), a closed list, and a
     /// selection. `-` is nothing. The `#` lines say why a row differs from
-    /// the table pinned before the command table (the plan's decisions).
+    /// the table pinned before the command table.
     const OUTCOMES: &str = r"
 action                 none                   none+closed            one                            two                            split                          scratch                         single                         closed                         selection
 new_tab                NewTab                 NewTab                 NewTab                         NewTab                         NewTab                         NewTab                          NewTab                         NewTab                         NewTab

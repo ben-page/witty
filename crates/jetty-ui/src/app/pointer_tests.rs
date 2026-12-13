@@ -283,7 +283,7 @@ fn scroll_drag_ends_on_release() {
     assert_eq!(app.take_sent(), []);
 }
 
-/// Today's behaviour, pinned (a likely bug, ruling R2 of plan 17): a focus
+/// Today's behaviour, pinned (a likely bug, #150): a focus
 /// loss ends every drag but the selection's, so after the window comes back
 /// with the button up, a move with no button held still extends the
 /// selection, and a press on a separator starts a second drag beside it.

@@ -131,7 +131,7 @@ fn an_open_window_before_window_closed_is_carried_out() {
         workspace: WorkspaceId::from(7),
     });
     peer.deliver(ServerMsg::WindowClosed);
-    // This assertion pins the decision row (plan 17): before, the window read the end here, with the OpenWindow undrained.
+    // An end state is the channel's last item: the window reads no end before the drain takes the OpenWindow.
     assert_eq!(
         app.conn_state(),
         Some(ConnState::Ready),
@@ -405,8 +405,7 @@ fn a_workspace_view_ends_what_pointed_at_a_gone_terminal() {
     assert!(app.selection.is_some(), "terminal 1 is still shown");
 
     // Select mode in terminal 2; then 2 closes: the view's own frame ends it,
-    // with its selection (Review Focus 1; before, the next frame's keys did,
-    // ruling T4-b).
+    // with its selection.
     open_both(&mut app);
     app.mirror.focus(term(2));
     app.enter_select_mode(term(2));
