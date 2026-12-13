@@ -1,8 +1,8 @@
 //! `--screenshot`: saving the PNG (the window's [`SaveScreenshot`] port, which the window calls on its link worker
 //! thread, not the UI thread), and the exit code once the window has closed.
 
-use std::fs::File;
-use std::io::{self, BufWriter};
+use std::fs::{self, File};
+use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -11,15 +11,41 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use anyhow::Context;
 use jetty_ui::SaveScreenshot;
 
-fn save_png(path: &Path, img: &egui::ColorImage) -> anyhow::Result<()> {
+/// Encodes `img` as an RGBA PNG into `out`, its end chunk written and `out` flushed: a failed last write is an
+/// error, not lost in a drop.
+fn encode_png(out: impl Write, img: &egui::ColorImage) -> anyhow::Result<()> {
     let [w, h] = img.resolution();
-    let file = BufWriter::new(File::create(path).with_context(|| path.display().to_string())?);
-    let mut enc = png::Encoder::new(file, u32::try_from(w)?, u32::try_from(h)?);
+    let mut enc = png::Encoder::new(out, u32::try_from(w)?, u32::try_from(h)?);
     enc.set_color(png::ColorType::Rgba);
     enc.set_depth(png::BitDepth::Eight);
     let mut writer = enc.write_header()?;
     writer.write_image_data(img.as_raw())?;
+    writer.finish()?;
     Ok(())
+}
+
+/// The temporary file beside `path` that [`save_png`] writes first: `FILE.tmp-<pid>`.
+fn temporary_path(path: &Path) -> anyhow::Result<PathBuf> {
+    let mut name = path.file_name().context("not a file name")?.to_os_string();
+    name.push(format!(".tmp-{}", std::process::id()));
+    Ok(path.with_file_name(name))
+}
+
+/// Writes `img` to `path` as a PNG: into a temporary file beside it, then renamed into place, so `path` is either
+/// the whole PNG or as it was. A process that ends mid-write leaves only the temporary file; a failed write removes
+/// it (best-effort).
+fn save_png(path: &Path, img: &egui::ColorImage) -> anyhow::Result<()> {
+    let written = temporary_path(path).and_then(|tmp| {
+        let result = File::create(&tmp)
+            .map_err(anyhow::Error::from)
+            .and_then(|file| encode_png(BufWriter::new(file), img))
+            .and_then(|()| Ok(fs::rename(&tmp, path)?));
+        if result.is_err() {
+            let _ = fs::remove_file(&tmp);
+        }
+        result
+    });
+    written.with_context(|| path.display().to_string())
 }
 
 /// The port `--screenshot` saves with: writes the PNG to `path` and records success in `taken`. A failure is
@@ -94,6 +120,103 @@ mod tests {
         assert_eq!(screenshot_exit(true, &never), ExitCode::FAILURE);
         // No --screenshot at all.
         assert_eq!(screenshot_exit(false, &never), ExitCode::SUCCESS);
+    }
+
+    /// A fresh, empty folder for one test.
+    fn fresh_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("jetty-shot-{name}-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).expect("dir");
+        dir
+    }
+
+    /// The names in `dir`, sorted.
+    fn names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .expect("read dir")
+            .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_failed_write_leaves_no_file_and_no_temporary_file() {
+        let dir = fresh_dir("half");
+        let path = dir.join("shot.png");
+        let taken = Arc::new(AtomicBool::new(false));
+        // The PNG encoder refuses a zero-width image after the file is created: a write that fails part way.
+        let empty = egui::ColorImage::new([0, 2], Vec::new());
+        screenshot_saver(path.clone(), taken.clone())(&empty).expect_err("a zero-width PNG");
+        assert_eq!(
+            names(&dir),
+            Vec::<String>::new(),
+            "no FILE, no temporary file"
+        );
+        assert!(!taken.load(Ordering::SeqCst));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_saved_screenshot_is_the_whole_png_and_nothing_else() {
+        let dir = fresh_dir("whole");
+        let path = dir.join("shot.png");
+        let taken = Arc::new(AtomicBool::new(false));
+        screenshot_saver(path.clone(), taken)(&image()).expect("saved");
+        assert_eq!(names(&dir), ["shot.png"], "the temporary file was renamed");
+        let mut reader = png::Decoder::new(io::BufReader::new(File::open(&path).expect("open")))
+            .read_info()
+            .expect("a PNG");
+        let mut pixels = vec![0; reader.output_buffer_size().expect("size")];
+        reader.next_frame(&mut pixels).expect("its frame");
+        reader.finish().expect("its end chunk");
+        assert_eq!(pixels, image().as_raw());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Takes every write, and fails when flushed.
+    struct FailsOnFlush;
+
+    impl Write for FailsOnFlush {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Err(io::Error::other("no space left"))
+        }
+    }
+
+    /// Takes the header and the image data, and fails on the last bytes (the end chunk).
+    struct FailsAfter(usize);
+
+    impl Write for FailsAfter {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            if buf.len() > self.0 {
+                return Err(io::Error::other("no space left"));
+            }
+            self.0 -= buf.len();
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_failed_final_write_is_an_error() {
+        assert!(
+            encode_png(FailsOnFlush, &image()).is_err(),
+            "a failed flush is an error"
+        );
+        let mut whole = Vec::new();
+        encode_png(&mut whole, &image()).expect("encoded");
+        // IEND is the last 12 bytes: everything before it is taken.
+        assert!(
+            encode_png(FailsAfter(whole.len() - 12), &image()).is_err(),
+            "a failed end chunk is an error"
+        );
     }
 
     #[test]

@@ -1,12 +1,13 @@
 //! The `--screenshot` debug option: [`ShotState`] and the frame step that takes the picture, hands it to the link
 //! worker to save, and closes the window once the worker has answered. egui runs the screenshot callback on eframe's
 //! thread, the UI thread (inside a later frame's `Queue::submit`), so the callback only hands the image over; the
-//! save, a file and a PNG encode, runs on the link worker (`Job::SaveScreenshot`, ADR-0053).
+//! save, a file and a PNG encode, runs on the link worker (`Job::SaveScreenshot`, ADR-0053). A callback egui drops
+//! uncalled fails the screenshot, and the window closes too.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crossbeam_channel::{Receiver, bounded};
+use crossbeam_channel::{Receiver, TryRecvError, bounded};
 
 use super::link_worker::{Job, ScreenshotSaver};
 use super::{ClientApp, SaveScreenshot, Screenshot};
@@ -26,7 +27,8 @@ enum Stage {
     NotAsked,
     /// Still to be taken, `after` from start.
     Planned(Screenshot),
-    /// Asked of egui; its callback leaves the image in `image` for the next frame.
+    /// Asked of egui; its callback leaves the image in `image` for the next frame (or egui drops it uncalled, which
+    /// disconnects `image`).
     Taking {
         /// The save port, for the link worker.
         save: SaveScreenshot,
@@ -35,7 +37,7 @@ enum Stage {
     },
     /// Handed to the link worker, which has not answered yet.
     Saving,
-    /// The worker answered, saved or failed: the window closes.
+    /// The worker answered, saved or failed, or egui gave no picture: the window closes.
     Answered,
 }
 
@@ -56,7 +58,8 @@ impl ShotState {
 
 impl ClientApp {
     /// The screenshot's step this frame: take it when due, hand the image egui gave to the link worker, keep frames
-    /// coming while it is taken and saved, and close the window once the worker has answered.
+    /// coming while it is taken and saved, and close the window once the worker has answered (or at once when egui
+    /// gives no picture).
     pub(super) fn maybe_screenshot(&mut self) {
         let stage = std::mem::replace(&mut self.shot.stage, Stage::NotAsked);
         self.shot.stage = match stage {
@@ -81,7 +84,14 @@ impl ClientApp {
                         });
                         Stage::Saving
                     }
-                    Err(_) => Stage::Taking { save, image },
+                    Err(TryRecvError::Empty) => Stage::Taking { save, image },
+                    // egui dropped the callback uncalled (egui-wgpu does when it cannot read the picture back): no
+                    // picture will come.
+                    Err(TryRecvError::Disconnected) => {
+                        tracing::error!(error = "egui gave no picture", "screenshot failed");
+                        self.ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        Stage::Answered
+                    }
                 }
             }
             Stage::Saving => {

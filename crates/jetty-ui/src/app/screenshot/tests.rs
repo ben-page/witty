@@ -113,11 +113,28 @@ fn with_the_link_worker_off_the_window_still_closes() {
     app.link_worker = LinkWorker::new(|_| None);
     app.shot = shot(save);
     callback(&app.frame(FrameIn::idle())).complete(Arc::new(image()));
-    let first = app.frame(FrameIn::idle());
-    let second = app.frame(FrameIn::idle());
+    // This frame hands the image to the worker, which is off: the not-running answer waits for the next frame.
     assert!(
-        closes(&first) || closes(&second),
+        !closes(&app.frame(FrameIn::idle())),
+        "no answer has been drained yet"
+    );
+    assert!(
+        closes(&app.frame(FrameIn::idle())),
         "the not-running answer closes the window"
     );
     assert_eq!(saved(&seen), [], "nothing saves on the window's thread");
+}
+
+#[test]
+fn a_callback_egui_drops_uncalled_fails_the_screenshot_and_closes_the_window() {
+    let (save, seen) = recording_save(None);
+    let (mut app, held) = held_app(save);
+    // egui-wgpu drops the callback without calling it when it cannot read the picture back.
+    drop(callback(&app.frame(FrameIn::idle())));
+    assert!(
+        closes(&app.frame(FrameIn::idle())),
+        "no picture will come: the window closes"
+    );
+    assert!(!held.run_next(), "nothing went to the worker");
+    assert_eq!(saved(&seen), [], "nothing saved");
 }

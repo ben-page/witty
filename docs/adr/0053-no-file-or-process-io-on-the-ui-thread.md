@@ -42,8 +42,10 @@ ports.
   - `SaveScreenshot` (`crates/jetty-ui/src/app/options.rs`): writes the `--screenshot` debug option's PNG. Adapter:
     `screenshot_saver` (`apps/client/src/screenshot.rs`). egui runs its `ScreenshotCallback` on the UI thread (in
     wgpu's buffer-mapping callback, inside a later frame's `Queue::submit`), so the callback only hands the image
-    over; the next frame sends it to the link worker (`Job::SaveScreenshot`), and the window closes on the reply, so
-    the file is complete before the process exits.
+    over; the next frame sends it to the link worker (`Job::SaveScreenshot`), and the window closes on the reply. The
+    adapter writes a temporary file beside FILE and renames it into place, so FILE is never a partial PNG: it is
+    complete if the screenshot's own close ends the window, and absent (or an earlier run's file, untouched) if
+    another close ends it first.
 - **A test holds the crate side.** `layering` (`crates/jetty-ui/src/layering.rs`, test-only) scans the crate's
   non-test code and fails on any path into `std::fs`, `std::process`, `std::env::var*` or `jetty_config`'s file
   calls (`io`, `load`, `watch`, `write_settings`, `SettingsFile`, …), a renamed or glob import included.
