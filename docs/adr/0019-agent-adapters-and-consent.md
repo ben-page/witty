@@ -1,6 +1,6 @@
 # 0019. Agent adapters, status and consent
 
-- Status: Accepted (2026-12-07); superseded in part by 0042 (live config); amended by 0034 (resuming a session)
+- Status: Accepted (2026-12-07); superseded in part by 0042 (live config); revised 2026-12-13 (#490)
 - Date: 2026-12-07
 - Deciders: owner, Claude session
 
@@ -34,7 +34,7 @@ Spec §7.4 wants a per-terminal status (working, needs you, done, failed, gone q
 - **Activity reaches a window in batches (R26).** The host collects one step's activity for a terminal into one event (a replayed transcript of thousands of commands included), and the router answers it with one `Activity` message of the changed entries, each once, as the log keeps them (at most `MAX_ACTIVITY_ENTRIES` per message). One message per command could overflow a client's 4096-message queue and drop the window.
 - **The panel and the markers never reflow terminals needlessly.** A terminal's activity panel opens by default only once it has a detected agent, at least one activity entry, and `open_for_agents` set (R24): an agent detected by its status app alone (any program printing OSC 7501 `app=`, or a `claude` over ssh) has no activity source, and an empty panel would only take width from the terminal. Every tab reserves the status marker's width whether one shows or not (R25), so a marker appearing never moves a wrapped tab row.
 - **Tab title (D10, R19).** The agent step uses only the agent's session name; the adapter's display name never appears in the title. Order: custom title, session name, OSC 7501 `title`, OSC 0/2, folder.
-- **Security rules the host enforces.** Session ids must be safe file stems (`[A-Za-z0-9_-]`, no leading `-`). Transcript watches must resolve inside `projects/` (no `..`). Resuming a session is not built; when it is, the id goes as `--resume=<id>`, never a separate argv (R12).
+- **Security rules the host enforces.** Session ids must be safe file stems (`[A-Za-z0-9_-]`, no leading `-`). Transcript watches must resolve inside `projects/` (no `..`). Resuming a session (ADR-0034) passes the id as one argument, `--resume=<id>`, never a separate argv, and only for a safe id (`AgentAdapter::resume_command`).
   - Every monitor read and watch is confined to its adapter's `file_roots`, read once at start. The path is normalised lexically (`.` and `..` resolved without touching the filesystem) and compared by component, and the normalised path is the one opened. A read outside every root answers `FileMissing`; a watch outside is not started. An adapter with no roots reads nothing.
   - Every monitor read and watch (transcripts, pidfiles, folder listings) opens its path once with `O_NOFOLLOW | O_NONBLOCK` and checks what it opened with `fstat`. A symlink in the last component is never followed, a FIFO swapped in never stalls the host thread, and a folder is listed from the handle that was checked.
   - The user's settings file is read and written through its symlink (dotfiles often keep it elsewhere), still opened `O_NONBLOCK` and checked by `fstat`.
@@ -58,3 +58,9 @@ Spec §7.4 wants a per-terminal status (working, needs you, done, failed, gone q
 - A profile whose command is itself a shell (`bash`) reads as a program in the foreground: its bell raises Needs you and its busy flag is set (R22).
 - An agent's panel appears at its first command, not at detection (R24); every tab is 14 pt wider (R25).
 - A `projects` folder under Claude's config folder that is itself a symlink is not listed (the fallback scan); the encoded-folder lookup still reaches transcripts through it.
+
+## Revisions
+
+- 2026-12-13 (#490). Decision, "Security rules the host enforces", replaced: "Resuming a session is not built; when it
+  is, the id goes as `--resume=<id>`, never a separate argv (R12)." Why: ADR-0034 built the resume
+  (`AgentAdapter::resume_command`), as this rule asked.
