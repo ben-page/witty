@@ -63,4 +63,12 @@ mod tests {
         assert_eq!(total, entries().len());
         assert!(search("zzz").is_empty());
     }
+
+    #[test]
+    fn the_list_and_template_rows_are_found() {
+        assert!(found("fallback", "font.fallbacks"));
+        assert!(found("shell", "shell"));
+        assert!(found("editor", "links.editor"));
+        assert!(found("open files", "links.editor"));
+    }
 }
