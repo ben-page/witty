@@ -812,7 +812,7 @@ mod tests {
         app.frame(FrameIn::idle().focused(true).hidden());
         app.take_sent();
         let d = super::super::Dialog::Settings(Box::new(
-            super::super::settings_view::SettingsDialog::new(
+            super::super::settings_dialog::SettingsDialog::new(
                 app.settings.get().clone(),
                 app.settings.font_px(),
             ),

@@ -14,7 +14,7 @@ use jetty_config::WindowMode;
 use jetty_platform::raw_window_handle::HasDisplayHandle;
 use jetty_protocol::{AttachTo, ClientMsg, TabId, TerminalId, WorkspaceId};
 
-use super::commands::wire_index;
+use super::command::wire_index;
 use super::raise::{RaiseUi, TokenClaim};
 use super::{ClientApp, OpenWindow, WindowLaunch, WindowTarget};
 use crate::ConnState;

@@ -342,9 +342,9 @@ impl ClientApp {
             Some(_) => OpenDialog::Other,
         };
         if let Some(v) = self.consent_queue.arrive(open, v) {
-            self.open_dialog(super::Dialog::Consent(
-                super::consent_view::ConsentDialog::new(v),
-            ));
+            self.open_dialog(super::Dialog::Consent(super::consent::ConsentDialog::new(
+                v,
+            )));
         }
     }
 

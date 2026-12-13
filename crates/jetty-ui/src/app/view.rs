@@ -1,7 +1,7 @@
 //! Drawing: the menu bar, the "server stopped" banner, the tab bar, notices,
 //! and the panes (geometry, resizes, grid preparation, which pane the
 //! renderer dims, paint callbacks and separators). Open activity panels are carved from
-//! their panes here and drawn by `activity_view`. The scratch terminal is
+//! their panes here and drawn by `activity`. The scratch terminal is
 //! drawn over them (see `scratch`), then the search bar (see `search`) or
 //! select mode's hint (see `select_mode`), and the Overview last: a sheet
 //! over the whole window, chrome included, or all of the window under the

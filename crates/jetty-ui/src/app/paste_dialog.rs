@@ -5,7 +5,7 @@ use egui::{Context, Ui};
 use jetty_protocol::{MAX_PASTE, TerminalId, WireText};
 
 use super::dialog_frame::{self, WIDE};
-use super::reopen_view::question_and_text;
+use super::reopen::question_and_text;
 use super::{Dialog, PasteFrom};
 use crate::paste_check::{self, PasteKind, PasteReason};
 

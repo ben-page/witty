@@ -9,7 +9,7 @@
 //! back what ended ([`Ended`]): the window finishes them (a separator's last
 //! ratio to the server, a panel's width or the scratch height saved). A
 //! reconnect replaces the whole state. `app/pointer.rs`, `app/drags.rs`,
-//! `app/scrollbar_view.rs` and `app/scratch.rs` route the pointer's events
+//! `app/scrollbar.rs` and `app/scratch.rs` route the pointer's events
 //! here.
 
 use jetty_protocol::{Pos, TabId, TerminalId};
@@ -231,7 +231,7 @@ impl PointerState {
     /// window to finish (a separator's last ratio goes to its own tab).
     ///
     /// A thumb drag is not checked here: following it needs its lane, so
-    /// `drag_scroll` (`app/scrollbar_view.rs`) is the one place it ends when
+    /// `drag_scroll` (`app/scrollbar.rs`) is the one place it ends when
     /// its terminal has no pane, no screen, no lane or no bar.
     pub(crate) fn end_orphaned_drags(&mut self, mirror: &Mirror) -> Ended {
         let mut ended = Ended::default();

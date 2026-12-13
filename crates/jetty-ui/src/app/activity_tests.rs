@@ -9,7 +9,7 @@ use jetty_protocol::{
 };
 
 use super::ClientApp;
-use super::activity_view::pill_id;
+use super::activity::pill_id;
 use super::test_support::{FrameIn, shapes, split, term, term_view};
 use crate::test_events::primary;
 

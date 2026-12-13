@@ -4,7 +4,7 @@
 //! presses and motion to the drags (separators and the activity panel's
 //! edge in `drags`, the scratch terminal's bottom edge in `scratch`,
 //! scrollbar thumbs: a press on a pane's scrollbar lane is the bar's, see
-//! `scrollbar_view`), and the pointer's cell and Ctrl to the link under it
+//! `scrollbar`), and the pointer's cell and Ctrl to the link under it
 //! (`links`; hovering changes nothing a program is told). A Ctrl+click on an
 //! armed link is Jetty's alone: it opens the link, and neither its press nor
 //! its release reaches the program or starts a selection. The scratch

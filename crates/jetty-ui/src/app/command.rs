@@ -1,6 +1,6 @@
 //! Menu, tab-bar and palette commands: launching profiles, closing panes and
 //! tabs (asking first when a program is running), Reopen, copying and
-//! selecting all, and opening the command palette.
+//! selecting all, opening the command palette, and the window's facts for them ([`WindowFacts`]).
 
 use jetty_protocol::{
     ClientMsg, LaunchPlace, Pos, SessionId, SpanKind, SplitDir, TabId, TerminalId, WireText,
@@ -10,7 +10,10 @@ use jetty_protocol::{
 use super::dialogs::quit_all_dialog;
 use super::empty_window::attach_new_profile;
 use super::{ClientApp, Confirmed, Dialog};
-use crate::command::{Command, CommandKind, LaunchCommand, tab_terms};
+use crate::command::{
+    Command, CommandKind, LaunchCommand, PanelItem, WindowFacts, alone_in_tab, only_terminal,
+    tab_terms,
+};
 use crate::palette::{BuiltinSource, Palette, PaletteSource};
 use crate::paste_check::PasteKind;
 use crate::profiles::{ReopenError, launch_spec, reopen_launch, split_launch};
@@ -524,6 +527,94 @@ fn launch_of(cmd: Command, keys: Option<TerminalId>) -> Option<Launch> {
         CommandKind::Launch(LaunchCommand::NewWindow) => Launch::Window { cwd_from: keys },
         CommandKind::Workspace(_) | CommandKind::Other => return None,
     })
+}
+
+impl ClientApp {
+    /// What the menus and the palette need to know about the window.
+    pub(super) fn window_facts(&self) -> WindowFacts<'_> {
+        let ws = self.mirror.workspace();
+        WindowFacts {
+            focused: self.mirror.focused(),
+            key_target: self.key_target(),
+            closed: self.mirror.closed(),
+            tab_style: self.settings.tab_style(),
+            tab_position: self.settings.tab_position(),
+            has_selection: self.selection.is_some(),
+            active_tab: self.active_tab_id(),
+            tabs: ws.map_or(&[], |w| w.tabs.as_slice()),
+            has_scratch: ws.is_some_and(|w| w.scratch.is_some()),
+            bindings: &self.bindings,
+            profiles: &self.settings.get().profiles,
+            profile_bindings: &self.profiles.bindings,
+            workspaces: &self.workspaces.switcher,
+            focused_alone: ws
+                .zip(self.mirror.focused())
+                .is_some_and(|(w, t)| only_terminal(&w.tabs, t)),
+            focused_alone_in_tab: ws
+                .zip(self.mirror.focused())
+                .is_some_and(|(w, t)| alone_in_tab(&w.tabs, t)),
+            activity_panel: self
+                .mirror
+                .focused()
+                .map_or_else(PanelItem::default, |t| self.activity_panel_item(t)),
+            has_workspace: self.has_workspace(),
+            window_mode: self.settings.get().workspaces.window_mode,
+            workspace: ws.map(|w| w.id),
+            scratch_has_keys: self.scratch_has_keys(),
+        }
+    }
+
+    /// The window's facts aimed at the terminal `term`, for its context
+    /// menu. The scratch terminal: it has the keyboard. A pane: it is the
+    /// focused pane and has the keyboard, with its own place in the tabs
+    /// (its workspace's only terminal, its tab's only terminal) and its
+    /// activity panel.
+    pub(super) fn window_facts_for_pane(&self, term: TerminalId) -> WindowFacts<'_> {
+        let ws = self.mirror.workspace();
+        let window = self.window_facts();
+        if ws
+            .and_then(|w| w.scratch.as_ref())
+            .is_some_and(|s| s.term == term)
+        {
+            return WindowFacts {
+                key_target: Some(term),
+                scratch_has_keys: true,
+                ..window
+            };
+        }
+        WindowFacts {
+            focused: Some(term),
+            key_target: Some(term),
+            scratch_has_keys: false,
+            focused_alone: ws.is_some_and(|w| only_terminal(&w.tabs, term)),
+            focused_alone_in_tab: ws.is_some_and(|w| alone_in_tab(&w.tabs, term)),
+            activity_panel: self.activity_panel_item(term),
+            ..window
+        }
+    }
+
+    /// The window's facts aimed at `tab`, for its context menu: it is the
+    /// active tab, and its focused terminal the focused pane (see
+    /// [`Self::window_facts_for_pane`]). A tab that is gone has no target:
+    /// its menu's rows are disabled.
+    pub(super) fn window_facts_for_tab(&self, tab: TabId) -> WindowFacts<'_> {
+        let view = self
+            .mirror
+            .workspace()
+            .and_then(|w| w.tabs.iter().find(|t| t.id == tab));
+        match view {
+            Some(view) => WindowFacts {
+                active_tab: Some(tab),
+                ..self.window_facts_for_pane(view.focused)
+            },
+            None => WindowFacts {
+                focused: None,
+                key_target: None,
+                active_tab: None,
+                ..self.window_facts()
+            },
+        }
+    }
 }
 
 #[cfg(test)]

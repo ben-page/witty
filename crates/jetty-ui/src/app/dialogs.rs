@@ -1,18 +1,18 @@
 //! The modal dialogs' dispatcher: showing the open one (the command palette,
 //! a confirmation, the Reopen dialog, renaming a tab or a workspace, naming
 //! a new workspace, the paste dialog) and carrying out its choice. The
-//! consent dialog is `consent_view`, the Reopen model is `crate::reopen`.
+//! consent dialog is `consent`, the Reopen model is `crate::reopen`.
 
 use egui::Ui;
 use jetty_config::Action;
 use jetty_protocol::ClientMsg;
 
-use super::consent_view::{ConsentDialog, show_consent};
+use super::consent::{ConsentDialog, show_consent};
 use super::dialog_frame::{self, NARROW};
-use super::held_view::held_dialog;
-use super::name_view::{Named, name_dialog};
-use super::paste_view::{PastePick, paste_question, show_paste};
-use super::reopen_view::{HELD_BUTTONS, REOPEN_BUTTONS, ReopenPick, show_reopen};
+use super::held_dialog::held_dialog;
+use super::name_dialog::{Named, name_dialog};
+use super::paste_dialog::{PastePick, paste_question, show_paste};
+use super::reopen::{HELD_BUTTONS, REOPEN_BUTTONS, ReopenPick, show_reopen};
 use super::{ClientApp, Confirmed, Dialog, help};
 use crate::consent::{self, ConsentPick};
 use crate::palette::{self, PaletteOutcome, PaletteTarget};

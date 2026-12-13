@@ -11,7 +11,7 @@
 //! read of the file goes in through [`WindowSettings::reload`], which keeps
 //! a value whose write is pending. A change of the values in effect returns a
 //! [`Shown`]; what it sets off in the window (the renderer, the bindings,
-//! the chrome) is `app/settings_view.rs`'s. Menu and drag choices are saved
+//! the chrome) is `app/settings_dialog.rs`'s. Menu and drag choices are saved
 //! by catalogue key.
 
 use jetty_config::{FileRead, SettingEdit, Settings, TabPosition, TabStyle, entry};

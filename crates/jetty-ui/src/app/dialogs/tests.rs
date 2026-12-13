@@ -1,4 +1,4 @@
-use super::super::held_view::held_dialog;
+use super::super::held_dialog::held_dialog;
 use super::super::test_support::FrameIn;
 use super::*;
 use crate::app::test_support::{AREA, button, split, term, text};
