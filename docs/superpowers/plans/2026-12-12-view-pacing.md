@@ -214,3 +214,44 @@ channels; the router never blocks), ADR-0006 (vocabulary).
 - [ ] `scripts/land.sh`; then `gh issue close 467 --comment "landed in <sha>"` with the before/after numbers, a
   comment on #131 (the tray now gets at most about 60 Overviews a second in a flood; its 100 ms threshold is still
   #131's), remove the worktree and branch, and report the ledger.
+
+## Ledger of rulings
+
+Rulings the executing session made where the plan was silent or contradicted itself (deviation, reason, cost if wrong).
+
+1. **Only `term_events` is an output cause.** Agent hooks (`router/agents.rs`) and status timers and the busy poll
+   (`router/status.rs`) keep immediate views. Reason: the decisions table treats the poll and timers as immediate;
+   agent hooks are client messages. Cost if wrong: an agent-hook status flood is unpaced (bounded by the hook rate).
+2. **An immediate send clears a pending mark, and starts the interval, only when the key is pending.** Deviation:
+   the plan said `refresh` (any cause) calls `sent`. Reason: the plan's own tests contradict that rule. With it, the
+   attach view at `at(0)` starts the interval, so the title at `at(1)` would wait, and both
+   `the_harness_delivers_what_terminals_send` (unedited) and the burst test fail; three tests failed under the
+   literal rule. The same rule applies to the Overview. Cost if wrong: an output view or Overview may follow a
+   command's by less than 16 ms (at most one extra per client message).
+3. **Shell marks are output-caused.** `on_command_event` applies the mark's status and returns whether it changed.
+   `term_events` adds that to its turn's single `status_changed(.., Output)`. Prompt side effects (the context
+   refresh, re-run readiness) stay immediate. Found by the Task 2 review: marks went through `status_input`'s
+   immediate path, bypassing pacing and reading `/proc` for a pending window. Cost if wrong: none observed. A mark's
+   view now goes after the turn's batch, as reports and bells already did.
+4. **A `refresh` reached through output sets the paced Overview mark** (`refresh_by(ws, ViewCause::Output)` from
+   `refresh_from_output`, `flush_views` and `flush_all_views`). Without it, every paced view would publish an
+   immediate Overview. Cost if wrong: a few lines in `refresh_by`.
+5. **The paced Overview state is a `ViewPace<()>` inside `Overview`** (kept pure), not a `Router` field.
+6. **Review Focus 5's test premise is false.** A terminal exit goes through `apply`, whose immediate mark publishes
+   a pending Overview at once, so nothing can be stranded. `the_last_terminal_exiting_publishes_the_overview_at_once`
+   pins that, and `a_pending_overview_keeps_the_router_from_idling` pins the defensive `idle()` guard. Cost if wrong:
+   the strand path is guarded but only white-box tested.
+7. **The measurement baseline is `b7b2837a`** (main before the plan), built in a scratch `git worktree add
+   --detach` with its own target directory. The numbers are for the whole plan, not Task 3 alone.
+8. **The gate's one failure is the known flake #473.** `app::overview_tests::the_gap_above_a_card_takes_no_pointer`
+   (`jetty-ui`) failed once under load average 16–23, then passed 5 of 5 alone; this plan changes no `jetty-ui`
+   code. Cost if wrong: a real `jetty-ui` regression from `main` would also reproduce on `main`.
+
+Measured (`flood_echo`, release, 3 runs each, ~2.05 s phases, load average 16–23):
+
+| | title views | title Overviews | title CPU | bell CPU |
+|---|---|---|---|---|
+| `b7b2837a` | 15,862–20,395 | 15,762–20,330 | 4.03–4.86 s | 1.49–1.58 s |
+| after | 131–132 | 131–132 | 2.03–2.08 s | 1.45–1.53 s |
+
+The title phase still costs about 0.55 s of CPU above the bell phase (a follow-up for the owner to decide).
