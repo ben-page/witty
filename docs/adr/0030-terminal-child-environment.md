@@ -1,6 +1,6 @@
 # 0030. The terminal child's environment is defined in one function
 
-- Status: Accepted; amended 2026-12-10 (#304, protocol 18): windows send the four session variables on `Attach`; shells still ignore them (#294)
+- Status: Accepted; superseded in part by 0045 (windows send their session variables; the tray helper takes the bus)
 - Date: 2026-12-10
 - Deciders: owner, Claude session
 

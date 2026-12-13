@@ -1,6 +1,6 @@
 # 0037. A keeper holds the terminals, and an upgrade hands them to the new server
 
-- Status: Accepted (2026-12-10); amended 2026-12-11 (#372, the keeper as built): a background start that no working keeper takes (none found or answering within the start's 2 s, another protocol or user, a start over the 64 KiB packet cap) starts the server without one, with one warning line, and its terminals do not outlive a crash; a crashed server is restarted at most 3 times in 600 s, and past that the terminals stay held for the next server started; `SIGTERM` (logout) stops restarts, and once no server runs the keeper lets every terminal it holds go (its program gets its hangup) and exits; a server whose keeper goes runs on without one, tells each window once, and never uses a later keeper (not its parent); a terminal taken over after a crash refuses shell-integration marks until its shell restarts (#426); a connection speaks the lower of the two sides' keeper protocol versions, and a reader skips a packet it cannot decode
+- Status: Accepted (2026-12-10); superseded in part by 0050 (the keeper as built)
 - Date: 2026-12-10
 - Deciders: owner, Claude session
 

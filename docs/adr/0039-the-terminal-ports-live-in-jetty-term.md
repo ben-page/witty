@@ -1,6 +1,6 @@
 # 0039. The terminal ports live in jetty-term
 
-- Status: Accepted (2026-12-11); amended 2026-12-11 (#372): the keeper's `TerminalSpawner::adopt`, `AdoptSpec` and `TerminalIo::keeper_fds` carry OS handles yet live in `jetty_term::ports`, as `#[cfg(unix)]` items whose default methods answer `Unsupported`; `jetty-pty` overrides them for its PTYs, so a ConPTY terminal still needs nothing from its Unix code
+- Status: Accepted (2026-12-11); superseded in part by 0050 (the keeper's port methods)
 - Date: 2026-12-11
 - Deciders: owner, Claude session
 

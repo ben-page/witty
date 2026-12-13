@@ -3,7 +3,6 @@
 - Status: Accepted; wire evolution from 1.0 amended by 0029
 - Date: 2026-12-05
 - Deciders: owner, Claude session
-- Number: provisional. Plans take the next free ADR number at merge time; `plan/latency-probe` may claim numbers first, so this file may be renumbered when `plan/server-core` merges.
 
 ## Context
 Standards §8 left the update message shape and pacing open until the server-core plan. A terminal must show a keystroke's echo as soon as possible (latency). It must also survive floods (`cat` of 100 MB, `yes`) without drowning a client that draws slower than the server produces, or a minimized window. The spike used a fixed minimum interval plus an unacknowledged-update cap. A fixed interval adds up to one tick of latency to every echo (spec §4.2).

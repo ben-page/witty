@@ -1,6 +1,6 @@
 # 0025. The kitty keyboard switch and input methods
 
-- Status: Accepted; amended 2026-12-09: the server follows `[keyboard] kitty_protocol` live; a change applies to terminals started afterwards without a restart; amended 2026-12-12: the input method is off when no terminal has the keyboard; amended 2026-12-12: the search bar and the Overview's search box take input-method text (#161); amended 2026-12-12: the Overview's focused preview takes input-method text (#472)
+- Status: Accepted; superseded in part by 0042 (`[keyboard] kitty_protocol` follows the file live); superseded in part by 0051 (the input method's targets)
 - Date: 2026-12-09
 - Deciders: owner, Claude session
 

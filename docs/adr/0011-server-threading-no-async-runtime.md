@@ -3,7 +3,6 @@
 - Status: Accepted
 - Date: 2026-12-05
 - Deciders: owner, Claude session
-- Number: provisional. Plans take the next free ADR number at merge time; `plan/latency-probe` may claim numbers first, so this file may be renumbered when `plan/server-core` merges.
 
 ## Context
 Standards §8 left "async runtime in the server" open until the server-core plan. The v0 spike's server turned every small PTY read into an allocation plus a channel send to a central core loop. A flat `perf` profile of headless scrolling put about 47% of the time in cross-thread hand-offs (crossbeam send/recv/wake plus libc), against about 28% in actual emulation (spec §4.1, ADR-0009). The problem is too many hand-offs, not the scheduler.

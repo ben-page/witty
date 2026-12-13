@@ -3,7 +3,6 @@
 - Status: Proposed
 - Date: 2026-12-08
 - Deciders: owner, Claude session
-- Number: provisional; the next free number is taken when the branch lands.
 
 ## Context
 An agent in a Jetty terminal should start other agents in new tabs with a prompt, wait for them, read their results

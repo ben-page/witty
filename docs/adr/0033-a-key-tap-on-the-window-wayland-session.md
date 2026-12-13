@@ -1,7 +1,6 @@
 # 0033. A key tap on the window's Wayland session, with xkbcommon loaded at run time
 
-- Status: Accepted; amended 2026-12-10: application keypad mode follows xterm (the keypad's navigation keys stay
-  navigation keys with Num Lock off), and keypad `*` takes Shift, Alt and Ctrl from its record
+- Status: Accepted; superseded in part by 0049 (application keypad mode and keypad `*`)
 - Date: 2026-12-10
 - Deciders: owner, Claude session
 

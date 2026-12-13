@@ -1,6 +1,6 @@
 # 0016. Shell integration injected without dotfile edits; client-resolved profiles
 
-- Status: Accepted; amended 2026-12-09: the server now follows `config.toml` live, so the Context's "reads `config.toml` once at start" no longer holds
+- Status: Accepted; superseded in part by 0042 (the server follows `config.toml` live)
 - Date: 2026-12-06
 - Deciders: owner, Claude session
 

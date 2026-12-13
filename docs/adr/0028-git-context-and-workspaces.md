@@ -1,6 +1,6 @@
 # 0028. Git context from the git CLI on a context thread; free-form workspaces placed by repo
 
-- Status: Accepted; amended 2026-12-09: the server now follows `config.toml` live, so the Context's "reads `config.toml` once at start" no longer holds; amended 2026-12-09: a new workspace is named with a generated adjective-noun pair (`brave-otter`) in place of `workspace-N`; repo-adopted and per-repo workspaces still take the repo's name, and a renamed workspace keeps its name; amended 2026-12-10 (#370): a workspace with a repo re-adopts when its lone terminal enters another repo, so adoption is no longer once only
+- Status: Accepted; superseded in part by 0042 (the server follows `config.toml` live); superseded in part by 0044 (generated workspace names; adoption follows a lone terminal)
 - Date: 2026-12-07
 - Deciders: owner, Claude session
 
