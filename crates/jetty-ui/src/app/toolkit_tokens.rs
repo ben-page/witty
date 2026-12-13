@@ -7,6 +7,11 @@
 //! answer seen while more than one is outstanding as stale (dropped, one fewer outstanding), so it never hands a
 //! possibly stale answer to the newest request. In the rare case where two answers collapse, the newest request
 //! gets none, and its asker falls back after [`TOKEN_WAIT`](crate::token_wait::TOKEN_WAIT).
+//!
+//! When an asker gives up the source forgets its requests ([`ToolkitTokens::forget`]), so a lost answer cannot poison
+//! the count. A late answer to the forgotten request then meets no claim (dropped) or the next request. On X11
+//! every answer is a startup id carrying this window's last input time, so the worst case is an older time that the
+//! window manager may refuse; the raise then asks for attention.
 
 use jetty_platform::raw_window_handle::HasDisplayHandle;
 use jetty_platform::{ActivationToken, TokenSource};
@@ -34,10 +39,18 @@ impl ToolkitTokens {
         }
     }
 
+    /// Forgets the requests outstanding, sent or not (their asker gave up, or the window's claim ended), so an
+    /// answer lost for good cannot make every later answer stale.
+    pub(super) fn forget(&mut self) {
+        self.outstanding = 0;
+        self.to_send = false;
+        self.ready = None;
+    }
+
     /// The toolkit answered with `text`. An answer with no request is dropped; so is one seen while more than one
     /// request is outstanding (answers arrive in request order, so it is an older request's); an answer
     /// breaking the token rule is dropped, and still answers its request.
-    fn answered(&mut self, text: &str) {
+    pub(super) fn answered(&mut self, text: &str) {
         match self.outstanding {
             0 => tracing::debug!("a toolkit activation token no request waits for is dropped"),
             1 => {
@@ -129,5 +142,15 @@ mod tests {
             Some("good"),
             "the invalid answer used up its request"
         );
+    }
+
+    #[test]
+    fn a_lost_answer_is_forgotten_when_its_asker_gives_up() {
+        let mut tokens = ToolkitTokens::default();
+        request(&mut tokens);
+        tokens.forget();
+        request(&mut tokens);
+        tokens.answered("tok");
+        assert_eq!(polled(&mut tokens).as_deref(), Some("tok"));
     }
 }

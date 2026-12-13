@@ -94,6 +94,7 @@ impl RaiseUi {
         self.raise = None;
         self.reveal = RevealWait::default();
         self.claim = None;
+        self.toolkit.forget();
         self.window_focus = WindowFocusReport::default();
         self.focus_wait = None;
     }
@@ -180,6 +181,7 @@ impl RaiseUi {
     pub(super) fn give_up(&mut self, who: TokenClaim) {
         if self.claim == Some(Claim::Asked(who)) {
             self.claim = None;
+            self.toolkit.forget();
         }
     }
 
@@ -405,6 +407,7 @@ impl ClientApp {
         {
             // A request in flight on the session's token source goes with it.
             self.raise.claim = None;
+            self.raise.toolkit.forget();
             s.close(frame);
         }
     }
@@ -1390,6 +1393,22 @@ mod tests {
         assert_eq!(
             jetty_config::MAX_PROFILE_AGENT,
             jetty_protocol::MAX_AGENT_ID
+        );
+    }
+
+    #[test]
+    fn giving_up_forgets_the_toolkits_lost_request() {
+        let window = DisplayHandle::web();
+        let mut raise = RaiseUi::default();
+        raise.ask(TokenClaim::Reveal, &window);
+        raise.give_up(TokenClaim::Reveal);
+        raise.ask(TokenClaim::Reveal, &window);
+        raise.toolkit.answered("tok");
+        assert_eq!(
+            raise
+                .take_token(TokenClaim::Reveal, &window)
+                .map(|t| t.as_str().to_owned()),
+            Some("tok".to_owned())
         );
     }
 }
