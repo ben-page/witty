@@ -25,13 +25,19 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
   client's path. The keeper makes a `SOCK_SEQPACKET` socketpair and gives one end to the old server
   (`HandoffRequested`, with that path) and one to the new (`HandoffChannel`, naming the old server's pid, which the
   new server echoes in `TakeTerminals`). One upgrade runs at a time: a second `TakeOver` is answered `Busy`.
-- **Upgrade… is offered only for a server the keeper lists with a takeover version** (`ServerInfo`, which every
-  server sends once the keeper welcomes it); for any other the banner keeps Restart Now… (ADR-0015).
-- **A server that cannot hand over everything refuses at once.** A server started without its hook socket, without
-  the state lock, or without a layout codec, or whose descriptor copies fail, tells its windows `UpgradeAborted` and
-  drops the channel: the new server aborts (step 4), and the new window offers End Old Terminals… (Restart Now…'s
-  stop and start, after a confirmation listing the terminals) and Keep Old Build. Bound: such a server still says it
-  can hand over in `ServerInfo`, so the window offers Upgrade… first.
+- **Upgrade… is offered only for a server the keeper lists with a takeover version** (`ServerInfo`, which a server
+  sends once it knows whether it can hand itself over: as it starts serving, or, as an upgrade's new server, once it
+  took over); for any other the banner keeps Restart Now… (ADR-0015).
+- **A server that cannot hand over everything says so, and refuses at once.** A server without its hook socket,
+  the state lock or a layout codec, the checks it makes before an upgrade, says takeover version 0 in `ServerInfo`,
+  so a newer window offers Restart Now… for it, and the keeper never pairs it with a new server. One whose
+  descriptor copies fail when asked tells its windows `UpgradeAborted` and drops the channel: the new server aborts
+  (step 4), and the new window offers End Old Terminals… (Restart Now…'s stop and start, after a confirmation listing
+  the terminals) and Keep Old Build.
+- **Input a program has not read is never cut off.** The pause stops only the readers: after it, the old server waits
+  for every terminal's writer to have written the input it holds (`TerminalIo::input_waiting`), and one still
+  holding some aborts the upgrade before any window is told `Upgrading`, since what waits in a writer would be lost
+  when the old server exits. No re-run is typed while an upgrade runs.
 
 ### Windows return through the layout
 - **Every saved id is kept, in every restore.** Saved workspaces, tabs and terminals keep their ids (`Model::restore`),
@@ -41,6 +47,9 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
   (`Ready.kept_layout` false: the old workspace ids do not hold there). The active tab and focused terminal come
   from the layout. The window that chose Upgrade… attaches the Overview, since a default attach could take a workspace a
   relaunched window is returning to.
+- **The windows relaunch as the client beside the new server, never one from `PATH`**, which could be the older
+  build: without one the starter asks the keeper nothing and exits 1, and a `--take-over` server sends no `TakeOver`
+  (it starts as a plain server, which exits while an older one runs).
 - **The old server stops listening before it sends `Relaunch`**, keeping its socket files, so a window relaunched at
   once waits in the socket's queue for the new server and is never answered by the old build.
 - **A relaunched window starts no server** (`ServerStart::Never`) and waits for one up to `AWAIT_SERVER` (20 s).
@@ -63,10 +72,10 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
    After `Released` the new server waits for the old process to exit, then takes the locks and binds the sockets
    itself.
 4. **Nothing:** a terminal the old server sent a screen for that the keeper did not hand over, a list of terminals the
-   keeper did not finish, a terminal that cannot be built or placed, the restore panicking, a bound passing, a stop,
-   or any failure before `Released`. Before `Ready` the old server is told `Abort` and serves on, its windows warned
-   (ADR-0037, "Nothing runs unseen"). The new server tells the keeper (`TakeOverResult { ok: false }`) and exits 1
-   without dropping a terminal handle.
+   keeper did not finish (it leaves the list unfinished when it cannot copy a terminal's descriptors), a terminal that
+   cannot be built or placed, the restore panicking, a bound passing, a stop, or any failure before `Released`.
+   Before `Ready` the old server is told `Abort` and serves on, its windows warned (ADR-0037, "Nothing runs unseen").
+   The new server tells the keeper (`TakeOverResult { ok: false }`) and exits 1 without dropping a terminal handle.
 
 A program the old server had already reaped is closed in the keeper, from its pidfd, once the new server resumes it.
 
@@ -84,7 +93,8 @@ A program the old server had already reaped is closed in the keeper, from its pi
   survive, their screens do not, and the workspaces come from the layout saved as the upgrade began.
 
 ### Every bound
-- Old server: `PAUSE_WAIT` 2 s for each reader to park, all paused at once so the slowest bounds the wait;
+- Old server: `PAUSE_WAIT` 2 s for each reader to park, all paused at once so the slowest bounds the wait, then
+  `PAUSE_WAIT` again for every writer to have written its input, one bound for them all;
   `TAKEOVER_STATE_WAIT` 10 s (`Intervals::takeover_wait`) from the request to the state sent, then again to `Ready`;
   `STORE_WAIT` 5 s for its save before it answers `Hello`; `RELAUNCH_FLUSH` 2 s (`Intervals::relaunch_flush`) for
   the windows to read `Relaunch`; `RELEASED_WAIT` 1 s to send `Released`.
@@ -116,7 +126,7 @@ A new build keeps reading what an older build writes; each item changes only by 
   new server took over; the keeper's line, such as "The new build took over 2 terminals."), 75 (`TAKE_OVER_BUSY`,
   `EX_TEMPFAIL`: "an upgrade is already in progress"; ask again after it), 1 (it did not happen, the line says why; a
   server may still run, the old one or a plain new one, so the window connects without starting one) or 2 (any other
-  arguments: usage). Bound: with no state folder it exits 1 with no line.
+  arguments: usage). The one exception: with no state folder it exits 1 and prints no line.
 
 ## Alternatives considered
 - **A fixed handoff socket on the old server.** A second endpoint with its own peer checks and stale-file rules; the
@@ -157,6 +167,10 @@ A new build keeps reading what an older build writes; each item changes only by 
   `the_starter_tells_each_end_of_an_upgrade_apart` (`apps/server/src/daemon/keeper.rs`);
   `the_starters_exit_says_how_the_upgrade_went` (`apps/client/src/upgrade_port.rs`);
   `relaunch_builds_the_window_command_with_token_and_clipboard_fd` (`apps/client/src/relaunch.rs`);
+  `input_a_program_has_not_read_holds_an_upgrade_back`, `a_server_that_cannot_hand_over_is_listed_as_such` and
+  `a_new_build_without_its_client_does_not_take_over` (`apps/server/tests/upgrade.rs`);
+  `a_failed_copy_leaves_the_list_unended_and_the_abort_gives_the_terminals_back`
+  (`apps/keeper/src/keeper/tests/takeover.rs`);
   `carried_text_reads_back_and_refuses_what_it_cannot_read` and
   `a_relaunch_carries_the_clipboard_only_while_this_window_owns_it` (`crates/jetty-ui/src/app/upgrade/tests.rs`);
   `restore_keeps_saved_workspace_tab_and_terminal_ids` (`crates/jetty-core/src/lifecycle/restore/tests.rs`);

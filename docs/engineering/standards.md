@@ -71,8 +71,8 @@ crates/
   ui/          # the client window (egui): tabs, panes, menus, palette, Overview, activity panel; its connection to the server
   platform/    # OS integration by capability: src/unix/ (IPC, files, processes, paths, time; PTY plumbing, feature pty), Wayland session (feature wayland), desktop settings (feature desktop-settings); checked for Windows and macOS
 apps/
-  server/      # jetty-server: args, the background start (through the keeper on Linux), log, signals, locks, the keeper link, the agent hook client and the tray helper's launcher; lib.rs composes the services
-  client/      # jetty: args, the server start, single window mode's handoff, the settings port, GPU choice and logging; opens the window
+  server/      # jetty-server: args, the background start (through the keeper on Linux), the upgrade's take-over start and starter (`upgrade.rs`, `daemon::take_over`), log, signals, locks, the keeper link, the agent hook client and the tray helper's launcher; lib.rs composes the services
+  client/      # jetty: args, the server start, single window mode's handoff, the settings port, the upgrade port and the relaunch, GPU choice and logging; opens the window
   tray/        # jetty-tray (the name is part of the server's contract, ADR-0021): the desktop services on the session bus, settings, the launcher, icons, exit codes
   keeper/      # jetty-keeper (Linux): starts every server, holds each terminal's PTY master copy, reaps orphans, restarts a crashed server (ADR-0037); its table and role rules are a pure lib
 tools/         # dev binaries (benchmarks, latency probe, VT engine comparison); composition roots like apps/*, never shipped

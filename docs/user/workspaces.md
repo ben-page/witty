@@ -119,9 +119,11 @@ After you install a new build ([Installing](install.md)), the Jetty server that 
 The first window of the new build you open meets it and says the running server is older than this window. On Linux
 the banner then offers:
 
-- **Upgrade…**, when the old server can hand its terminals over: it was started by `jetty-keeper` and its build has
-  Upgrade… too. While the window asks the keeper which of the two to offer, the banner shows only **Later**.
-- **Restart Now…** otherwise (a build from before the keeper, or a server started without it). It ends every
+- **Upgrade…**, when the old server can hand its terminals over: it was started by `jetty-keeper`, its build has
+  Upgrade… too, and it holds its hook socket and its state lock. While the window asks the keeper which of the two
+  to offer, the banner shows only **Later**.
+- **Restart Now…** otherwise (a build from before the keeper, a server started without it, or one without its hook
+  socket or its state lock). It ends every
   terminal, and the next server brings the workspaces back with fresh shells (see [After a crash, a reboot or an
   upgrade](#after-a-crash-a-reboot-or-an-upgrade)).
 - **Later**, beside either: this window closes; the old server and your other windows keep working.
@@ -167,15 +169,18 @@ Upgrade… falls back a step at a time rather than failing:
     window is open, closing it, or any of its tabs or panes, always asks first with the list of what ends; New Window,
     switching workspace, moving a tab or pane to another workspace or window, and dragging a tab out are off and say
     so. Its terminals never run unseen: end them, or open a window of the new build and try Upgrade… again.
-  - A server started without its hook socket or its state lock always ends here: it cannot hand them over.
+  - A program that hasn't read what was typed or pasted into it (it is busy, and more waits than its terminal holds)
+    ends here too, saying so, rather than have that input cut off. Try again once the program has read it.
 - **Another upgrade is running** (two new windows chose Upgrade…): the second says "Another window is upgrading Jetty
   now. Try again once it has finished." with **Try Again** and **Later**.
 - **An old window hears nothing for 30 seconds:** it leaves the overlay and says "The upgrade did not finish in time.
   This window serves on with the build it runs on."
 - **A window can't reopen as the new build:** it says "Could not reopen this window as the new version: *why*. Its
   terminals run on in the new version; launching Jetty shows them."
-- **The new server fails after the old one let go** (rare): Jetty restarts a server as after a crash. Every program
-  keeps running, on a blank screen, in the workspaces saved as the upgrade began.
+- **The new server fails after the old one let go** (rare): Jetty restarts a server as after a crash, usually the old
+  build's, with the terminals given back to it. Every program keeps running, on a blank screen, in the workspaces
+  saved as the upgrade began. The reopened windows, now the new build, meet that older server and offer Upgrade…
+  again, so you can try again.
 
 ### Terminals held by an older build
 
