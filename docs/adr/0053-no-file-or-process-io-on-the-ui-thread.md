@@ -34,12 +34,14 @@ ports.
     its link worker's second thread, `jetty-launch` (`Job::Launch`), and its outcome comes back as a reply on the
     worker's one channel. That thread runs only the jobs that start or become a process (launches and an upgrade's
     relaunch), in the order sent, so a launch never waits behind the login-shell query that `jetty-links` runs at
-    start or behind a file check. On exit (`on_exit`, after the last frame), the window first tells the server it
-    goes (`Detach`), then waits up to `LAUNCH_EXIT_WAIT` (2 s) for the launches already handed to the worker, then
-    opens the ones still queued on the exiting thread, so they open oldest first: the worker's threads are detached,
-    and the process's exit would end them before they ran those launches. No frame follows, so nothing waits on the
-    exit. A quitting window (Quit and End Everything), and one whose server is gone or never answered, neither waits
-    nor opens any (`flush_on_exit`): the server is ending, or its ids mean nothing to the next one.
+    start or behind a file check. Jobs on the two threads are not ordered against each other: a relaunch can overtake
+    an open or a screenshot save still waiting on `jetty-links`, and its `exec` ends the window before they run. On
+    exit (`on_exit`, after the last frame), the window first tells the server it goes (`Detach`), then waits up to
+    `LAUNCH_EXIT_WAIT` (2 s) for the launches already handed to the worker, then opens the ones still queued on the
+    exiting thread, so they open oldest first: the worker's threads are detached, and the process's exit would end
+    them before they ran those launches. No frame follows, so nothing waits on the exit. A quitting window (Quit and
+    End Everything), and one whose server is gone or never answered, neither waits nor opens any (`flush_on_exit`):
+    the server is ending, or its ids mean nothing to the next one.
   - `SaveScreenshot` (`crates/jetty-ui/src/app/options.rs`): writes the `--screenshot` debug option's PNG. Adapter:
     `screenshot_saver` (`apps/client/src/screenshot.rs`). egui runs its `ScreenshotCallback` on the UI thread (in
     wgpu's buffer-mapping callback, inside a later frame's `Queue::submit`), so the callback only hands the image

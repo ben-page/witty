@@ -15,8 +15,12 @@ use crate::upgrade::{Relaunch, RelaunchTicket, UpgradePort};
 /// Why a job that needs an answer failed when no worker runs it.
 const NOT_RUNNING: &str = "Jetty's link worker is not running";
 
-/// Why a job that needs an answer failed when it panicked; the panic's text follows, when it has one.
-const PANICKED: &str = "Jetty's link worker panicked";
+/// Why a job that needs an answer failed when it panicked; the start of the panic's text follows, when it has one.
+/// The failure is told after the job's own words ("Could not open a new window: …").
+const PANICKED: &str = "an internal error stopped it";
+
+/// The most characters of a panic's text a failure carries; its full text is logged.
+const PANIC_TEXT_MAX: usize = 120;
 
 /// What a [`Job::Open`] opens.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -327,17 +331,35 @@ impl Awaited {
     }
 }
 
-/// Why a job that panicked with `payload` failed: [`PANICKED`], with the panic's text when it is a `&str` or a
-/// `String` (as `panic!` makes it).
-pub(super) fn panic_error(payload: &(dyn std::any::Any + Send)) -> String {
-    let text = payload
+/// The text of a panic's `payload` when it is a `&str` or a `String` (as `panic!` makes it).
+pub(super) fn panic_text(payload: &(dyn std::any::Any + Send)) -> Option<&str> {
+    payload
         .downcast_ref::<&str>()
         .copied()
-        .or_else(|| payload.downcast_ref::<String>().map(String::as_str));
-    match text {
-        Some(text) => format!("{PANICKED}: {text}"),
-        None => PANICKED.to_owned(),
+        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+}
+
+/// Why a job that panicked with `text` failed, for the user: [`PANICKED`], with the text's first line in brackets,
+/// cut to [`PANIC_TEXT_MAX`] characters; "…" marks text left out (a cut, or more lines).
+pub(super) fn panic_error(text: Option<&str>) -> String {
+    let Some(text) = text else {
+        return PANICKED.to_owned();
+    };
+    let mut lines = text.lines();
+    let first = lines.next().unwrap_or_default().trim_end();
+    if first.is_empty() {
+        return PANICKED.to_owned();
     }
+    let (kept, cut) = match first.char_indices().nth(PANIC_TEXT_MAX) {
+        Some((at, _)) => (&first[..at], true),
+        None => (first, false),
+    };
+    let more = if cut || lines.next().is_some() {
+        "…"
+    } else {
+        ""
+    };
+    format!("{PANICKED} ({kept}{more})")
 }
 
 /// Whether `url` is an `http://` or `https://` address (schemes are case-insensitive).

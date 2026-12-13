@@ -721,9 +721,9 @@ fn the_thread_runs_a_screenshot_save_off_the_callers_thread() {
 
 // A job that panics (#542).
 
-/// The answer a job that panicked with `message` gets.
+/// The answer a job that panicked with the one-line `message` gets.
 fn panicked(message: &str) -> String {
-    format!("Jetty's link worker panicked: {message}")
+    format!("an internal error stopped it ({message})")
 }
 
 /// The answer a job gets when no worker runs it.
@@ -868,7 +868,7 @@ fn a_panic_with_no_text_is_still_answered_inline() {
         worker.try_recv(),
         Some(Reply::Launched {
             shows: a_launch().target,
-            result: Err("Jetty's link worker panicked".into()),
+            result: Err("an internal error stopped it".into()),
         })
     );
     let open = OpenRecorder::working();
@@ -1172,4 +1172,126 @@ fn a_login_shell_query_that_panics_answers_the_jobs_queued_behind_it() {
         "the launch thread carries on"
     );
     assert!(save.calls().is_empty(), "the save never ran");
+}
+
+/// What a launch whose opener panics with `message` is answered with (inline).
+fn launch_panic_answer(message: String) -> Option<Reply> {
+    let mut worker = LinkWorker::inline(FakeFiles::with(&[]), Arc::new(FakeDesktop::default()));
+    worker.send(Job::Launch {
+        open: WindowOpener(Arc::new(move |_: WindowLaunch| -> io::Result<()> {
+            panic!("{message}")
+        })),
+        launch: a_launch(),
+    });
+    worker.try_recv()
+}
+
+fn launch_failed(error: String) -> Reply {
+    Reply::Launched {
+        shows: a_launch().target,
+        result: Err(error),
+    }
+}
+
+#[test]
+fn a_long_panic_message_is_cut_at_a_character() {
+    // 2-byte characters: a cut by bytes past the 120th would split one.
+    let long = "é".repeat(200);
+    assert_eq!(
+        launch_panic_answer(long),
+        Some(launch_failed(format!(
+            "an internal error stopped it ({}…)",
+            "é".repeat(120)
+        )))
+    );
+    let fits = "é".repeat(120);
+    assert_eq!(
+        launch_panic_answer(fits.clone()),
+        Some(launch_failed(panicked(&fits))),
+        "120 characters fit uncut"
+    );
+}
+
+#[test]
+fn a_panic_message_of_several_lines_keeps_its_first() {
+    assert_eq!(
+        launch_panic_answer("assertion `left == right` failed\n  left: 1\n right: 2".into()),
+        Some(launch_failed(
+            "an internal error stopped it (assertion `left == right` failed…)".into()
+        ))
+    );
+}
+
+/// An upgrade port whose relaunch panics.
+struct PanicsOnRelaunch;
+
+impl crate::upgrade::UpgradePort for PanicsOnRelaunch {
+    fn servers(&self) -> Vec<crate::upgrade::ServerSeen> {
+        Vec::new()
+    }
+
+    fn take_over(&self) -> crate::upgrade::TakeOver {
+        crate::upgrade::TakeOver::Failed("not in this test".into())
+    }
+
+    fn held_terminals(&self, _pid: u32) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn relaunch(&self, _relaunch: Relaunch) -> io::Error {
+        panic!("no exec");
+    }
+}
+
+#[test]
+fn a_relaunch_that_panics_is_answered_with_its_ticket() {
+    let mut worker = LinkWorker::inline(FakeFiles::with(&[]), Arc::new(FakeDesktop::default()));
+    let ticket = RelaunchTicket::default();
+    worker.send(Job::Relaunch {
+        port: UpgradeHandle(Arc::new(PanicsOnRelaunch)),
+        relaunch: Box::new(a_relaunch()),
+        ticket: ticket.clone(),
+    });
+    assert_eq!(
+        worker.try_recv(),
+        Some(relaunch_failed(&ticket, &panicked("no exec")))
+    );
+    let port = RelaunchRecorder::default();
+    worker.send(relaunch_job(&port, &ticket));
+    assert_eq!(
+        worker.try_recv(),
+        Some(relaunch_failed(&ticket, NOT_RUNNING)),
+        "the launch lane is off"
+    );
+    assert!(port.calls().is_empty(), "the next relaunch never ran");
+}
+
+#[test]
+fn a_held_worker_answers_the_jobs_it_holds_after_a_panic() {
+    let (mut worker, held) =
+        LinkWorker::held(FakeFiles::with(&[]), Arc::new(FakeDesktop::default()));
+    let open = OpenRecorder::working();
+    worker.send(panicking_launch_job("no fork"));
+    worker.send(open_url_job("https://a.example/"));
+    worker.send(facts_job("/a.txt"));
+    worker.send(launch_job(&open));
+    assert!(held.run_next(), "the launch ran, and panicked");
+    let replies: Vec<_> = std::iter::from_fn(|| worker.try_recv()).collect();
+    assert_eq!(
+        replies,
+        [
+            launch_failed(panicked("no fork")),
+            open_url_failed("https://a.example/", NOT_RUNNING),
+            launch_failed(NOT_RUNNING.into()),
+        ],
+        "the job that panicked, then each held job that needs an answer, as not run"
+    );
+    assert!(!held.run_next(), "nothing is left to run");
+    worker.send(open_url_job("https://b.example/"));
+    assert_eq!(
+        worker.try_recv(),
+        Some(open_url_failed("https://b.example/", NOT_RUNNING)),
+        "later jobs are given back"
+    );
+    assert!(open.calls().is_empty(), "the held launch never ran");
 }

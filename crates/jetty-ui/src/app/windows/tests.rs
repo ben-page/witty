@@ -606,6 +606,21 @@ fn the_exit_gives_up_on_an_unanswered_launch_after_its_bound() {
 }
 
 #[test]
+fn a_launch_that_panics_is_no_longer_awaited_and_shows_its_notice() {
+    let open: OpenWindow = Arc::new(|_: WindowLaunch| -> io::Result<()> { panic!("no fork") });
+    let (mut app, held) = held_app(open);
+    send_launch(&mut app, fresh());
+    assert_eq!(app.windows.in_flight, 1);
+    assert!(held.run_next(), "the launch ran, and panicked");
+    app.flush_worker();
+    assert_eq!(app.windows.in_flight, 0, "its answer came");
+    assert_eq!(
+        notice(&app),
+        Some("Could not open a new window: an internal error stopped it (no fork).")
+    );
+}
+
+#[test]
 fn a_launch_answered_in_a_frame_is_no_longer_awaited() {
     // The worker answers each in a frame's drain: Ok, Err, and not running at all.
     for (error, off) in [(None, false), (Some("no display"), false), (None, true)] {

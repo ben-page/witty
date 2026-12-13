@@ -10,6 +10,9 @@
 //!   upgrade's relaunch ([`Job::Relaunch`]). So neither waits behind the login shell or a file check, and one thread
 //!   keeps them in the order sent.
 //!
+//! Jobs on different threads are not ordered against each other: a relaunch can overtake an open or a screenshot save
+//! still waiting on `jetty-links`, and its `exec` then ends the window before they run.
+//!
 //! The window sends jobs and drains [`Reply`]s each frame, from the one channel both threads answer on; each thread
 //! wakes the window after each reply. Opening a link or the user guides is a [`Job::Open`], and its outcome comes back
 //! as a [`Reply::Opened`]. Before a file opens the worker checks it again ([`Open`]), so a file deleted or changed
@@ -47,7 +50,7 @@ use jetty_preview::{FileFacts, FileReader};
 mod jobs;
 mod worker_core;
 
-use jobs::{Awaited, Lane, panic_error, prune_superseded};
+use jobs::{Awaited, Lane, panic_error, panic_text, prune_superseded};
 pub(super) use jobs::{
     Job, Open, OpenFailure, Origin, Reply, ScreenshotSaver, UpgradeHandle, WindowOpener,
 };
@@ -105,16 +108,17 @@ fn run_caught(core: &mut WorkerCore, job: Job, now: Instant) -> Ran {
     }
 }
 
-/// Logs a panic in `during` on this worker thread, whose runner stops; the failure a job it stops answers with.
+/// Logs a panic in `during` on this worker thread, whose runner stops, with its full text; the failure a job it stops
+/// answers with ([`panic_error`]).
 fn log_panic(payload: &(dyn std::any::Any + Send), during: &str) -> String {
-    let error = panic_error(payload);
+    let text = panic_text(payload);
     tracing::error!(
         thread = std::thread::current().name(),
         during,
-        %error,
+        panic = text.unwrap_or("(no text)"),
         "the link worker panicked; this thread of it stops"
     );
-    error
+    panic_error(text)
 }
 
 /// The window's end of a worker thread's channel. The thread takes it away when a job panics ([`work`]), under the
