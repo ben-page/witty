@@ -106,4 +106,5 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 /// - 27: an upgrade hands the server to a newer build (ADR-0037): `ServerMsg::Upgrading`, `Relaunch` and
 ///   `UpgradeAborted`; the Overview lists the terminals the keeper holds for an older build (`OverviewView::older`)
 ///   and `ClientMsg::EndOlderTerminal` ends one.
-pub const PROTO_VERSION: u32 = 27;
+/// - 28: Jetty mode, app-wide: `ClientMsg::SetJettyMode` and `ServerMsg::JettyMode`.
+pub const PROTO_VERSION: u32 = 28;

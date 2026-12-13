@@ -206,7 +206,7 @@ pub enum ServerMsg {
         text: WireText<MAX_NOTICE>,
     },
     /// Jetty mode, as a window last set it; sent on every change and when a window attaches (once one has been set
-    /// since the server started). Never to the tray helper.
+    /// since the server started). Never to the tray helper. Added in `PROTO_VERSION` 28.
     JettyMode {
         /// Jetty mode is on.
         on: bool,

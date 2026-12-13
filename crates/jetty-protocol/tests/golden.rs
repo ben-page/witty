@@ -41,8 +41,16 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_27() {
-    assert_eq!(PROTO_VERSION, 27);
+fn proto_version_is_28() {
+    assert_eq!(PROTO_VERSION, 28);
+}
+
+#[test]
+fn jetty_mode_messages_are_pinned() {
+    // PROTO_VERSION 28: SetJettyMode is ClientMsg variant 61 (0x3d) and JettyMode ServerMsg variant 31 (0x1f), each
+    // carrying one bool.
+    assert_bytes(&ClientMsg::SetJettyMode { on: false }, "02 00 00 00 3d 00");
+    assert_bytes(&ServerMsg::JettyMode { on: true }, "02 00 00 00 1f 01");
 }
 
 /// The handshake's bytes never change shape (ADR-0029): a newer or older
@@ -129,7 +137,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "jetty".into(),
         },
-        "08 00 00 00 00 1b 05 6a 65 74 74 79",
+        "08 00 00 00 00 1c 05 6a 65 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).
