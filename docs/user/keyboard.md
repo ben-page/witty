@@ -7,6 +7,11 @@ Move Pane to Workspace row for each workspace the focused pane can move to. In a
 shows only the Overview), the palette lists only the commands that can run there. In a window with a workspace, a
 command that cannot act now is greyed; it still matches your search, but the arrows and Enter skip it.
 
+A name from the server (a tab, a workspace, a closed session) is cut to 48 terminal columns with "…" in the menus, the
+palette, the workspace switcher and the Quit All text; a closed session's folder is cut to 32 columns, keeping the end
+of the path. A tab's title on the tab bar is cut by width. No cut splits a character from its accents or a joined
+emoji.
+
 ## Jetty mode
 
 Jetty mode is the app-wide switch for Jetty's own keys. It is on by default.
@@ -148,6 +153,9 @@ starts on the terminal's cursor; every key belongs to the mode and nothing reach
 The mode also ends when you click in a pane (mouse selection takes over), the window loses focus, a dialog or the
 Overview opens, you switch terminal, or the program switches screen (for example starting `vim`). Scrolling the
 wheel keeps the mode on.
+
+Keys pressed while the view is still scrolling to the cursor wait and apply in order. At most eight wait; a key pressed
+beyond that is ignored until they have applied.
 
 A selection larger than 63 MiB, made with the keyboard or the mouse, is not copied; a notice says so.
 

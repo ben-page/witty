@@ -101,10 +101,15 @@ and never writes to it. It works with no setup.
   dialog asks: "Turn on instant activity updates for Claude Code?" It shows the exact file
   (`~/.claude/settings.json`) and the exact text it would add.
   - **Add** writes the hooks. A backup of the current file is saved next to it first, as
-    `settings.json.jetty-backup-<time>`. Your own hooks are kept. A symlinked settings file stays a symlink.
+    `settings.json.jetty-backup-<time>`; Jetty keeps the newest three backups and deletes older ones. Your own hooks
+    are kept. A symlinked settings file stays a symlink. If Add fails (the file is not valid JSON, or changed while
+    Jetty was writing it), Jetty says why, writes nothing, and asks again the next time it sees Claude Code.
   - **Not now** asks again after the Jetty server restarts.
   - **Never** never asks again.
   - Closing the dialog or pressing Esc counts as Not now. Nothing is written without Add.
+  - The dialog ignores keys and clicks for half a second after it appears, and until any key or button you were
+    already holding is let go (at most 2 seconds), so a key you were typing for the terminal cannot answer it. Its
+    buttons look disabled until then.
 
 The hooks Jetty adds do nothing outside Jetty: each one runs only when the terminal was started by Jetty and the
 Jetty server program still exists. So `claude` in another terminal, or after you uninstall Jetty, is unaffected.
