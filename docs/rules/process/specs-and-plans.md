@@ -30,9 +30,10 @@ Read when: writing, executing, amending or retiring a spec or plan.
 ## Retiring
 
 - **When a plan's work lands, retire the plan in the same session, and its spec once every plan of it has landed:
-  what shipped becomes rules, and every claim about the future becomes an issue; nothing else carries over.** Why: the
-  context is already loaded, and a retirement drops the future half by default. Homes for what shipped: the standards,
-  `docs/engineering/`, a new ADR, `docs/user/`, the product spec, a crate's module doc.
+  what shipped becomes rules, every claim about the future becomes an issue, and the file is deleted; nothing else
+  carries over, and nothing is archived.** Why: the context is already loaded, a retirement drops the future half by
+  default, and git keeps the file. Homes for what shipped: the standards, `docs/engineering/`, a new ADR,
+  `docs/user/`, the product spec, a crate's module doc.
 - **Retire only your own: a plan you executed and landed, or one the owner asks you to retire.**
 - **Walk the document section by section; never summarize from memory.** Why: the failure is judging a section
   "already covered" without opening the destination. The categories, in the order they get lost:
@@ -52,8 +53,9 @@ Read when: writing, executing, amending or retiring a spec or plan.
   the caveat doesn't, and an open question becomes false assurance.
 - **Send an effort's agent memory to the same homes at retiring time, then delete the memory.**
 - **De-link before deleting: `git grep -n <filename>` over the whole tree, and turn each live hit into the rule it
-  relied on or plain text naming `git show <sha>:<path>`.** Bound: accepted ADRs, results docs and the spike results
-  are records and keep the path they name (`git log --diff-filter=D --oneline -- <path>` recovers the file).
+  relied on or plain text naming `git show <sha>:<path>`.** Bound: accepted ADR bodies, specs and the spike results
+  are records and stay as written, with the plan paths they name (`git log --diff-filter=D --oneline -- <path>`
+  recovers the file).
 - **Never cite a plan-local id (`D12`, `R22`, `Task 9`, "plan 04") in code or a live doc; write the rule, or the ADR
   number.** Why: plans reuse ids with different meanings, and the plan is deleted.
 - **Close a retirement by reading each destination back: grep it for a distinctive run of the text you placed, and
