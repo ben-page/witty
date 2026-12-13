@@ -51,8 +51,9 @@ pub enum ServerMsg {
         text: WireText<MAX_NOTICE>,
     },
     /// This client's window was closed on purpose: its workspace ended and it has none to show (in window mode
-    /// always; in switcher and single window mode when no workspace is detached), or Quit and End Everything. Sent
-    /// last; the connection closes right after, and the client should exit instead of reporting a lost server.
+    /// always; in switcher and single window mode when no workspace is detached), Quit and End Everything, a restart
+    /// or the server's stop, or the server refused its `Attach`. Sent last; the connection closes right
+    /// after, and the client should exit instead of reporting a lost server.
     WindowClosed,
     /// Open a new window (a new client process) showing `workspace`.
     OpenWindow {

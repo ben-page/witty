@@ -272,8 +272,9 @@ impl Router {
 
     /// When `t` is the only terminal left in the tabs of the workspace a
     /// window shows, opens a shell tab in `t`'s folder first, so ending `t`
-    /// does not retire the workspace and close the window that was just told
-    /// why.
+    /// does not retire the workspace, which would close the window that was
+    /// just told why (a window in switcher or single window mode would be
+    /// switched to another workspace instead).
     fn keep_workspace_open(&mut self, t: TerminalId) {
         let Some(ws) = self
             .connections
