@@ -1,5 +1,10 @@
+use super::cache::{TITLE_MAX_W, measure_font, short_title_into, tab_width};
+use super::tab::{click_command, title_font};
 use super::*;
+use crate::chrome;
+use crate::new_button::PINNED_W;
 use crate::test_frame::HeadlessUi;
+use egui::{Color32, FontId, pos2};
 use jetty_protocol::StatusView;
 
 #[test]

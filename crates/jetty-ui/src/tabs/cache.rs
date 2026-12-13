@@ -1,0 +1,226 @@
+//! What the tab bar caches between frames and what it measures: the short
+//! titles, their widths and the rows they fill, and the row split itself
+//! ([`tab_rows_into`], pure and tested).
+
+use egui::{Color32, FontId, TextStyle, Ui};
+use jetty_config::TabStyle;
+use jetty_protocol::{TabId, TabView};
+
+use super::{GAP, MARK_W, PAD, TINT_W, TabBarCache, TabBarModel};
+use crate::chrome;
+use crate::context::TabDeco;
+use crate::new_button::{PINNED_W, button_width};
+use crate::tab_drag::Bounds;
+
+/// The widest a tab's title is drawn, in points, "…" included: wider
+/// titles are cut ([`short_title_into`]). Set so no Latin title shows fewer
+/// than the 32 letters a count-based cut showed: 32 of Inter Medium's widest
+/// Latin letter at the `Button` size (13.5 pt), "W" at 13.54 pt, is 433.3,
+/// and "…" (12.29) after them makes 445.6, rounded up.
+pub(super) const TITLE_MAX_W: f32 = 448.0;
+
+impl TabBarCache {
+    /// Brings the titles and widths up to date with `tabs` and their branch
+    /// labels in `decos` (one per tab; a missing one has no label).
+    /// `font_key` is a hash of what a measurement depends on besides the
+    /// text; `measure` gives a text's width and `glyph` a character's (the
+    /// title is cut by it), and both run only when something changed.
+    /// Returns whether anything was recomputed.
+    pub fn refresh(
+        &mut self,
+        tabs: &[TabView],
+        decos: &[TabDeco],
+        font_key: u64,
+        mut measure: impl FnMut(&str) -> f32,
+        glyph: impl Fn(char) -> f32,
+    ) -> bool {
+        let same = self.font_key == font_key
+            && self.key.len() == tabs.len()
+            && self
+                .key
+                .iter()
+                .zip(tabs)
+                .enumerate()
+                .all(|(i, (k, t))| *k == tab_key(t, branch_of(decos, i)));
+        if same {
+            return false;
+        }
+        self.font_key = font_key;
+        self.key.clear();
+        self.key.extend(
+            tabs.iter()
+                .enumerate()
+                .map(|(i, t)| tab_key(t, branch_of(decos, i))),
+        );
+        self.titles.resize_with(tabs.len(), String::new);
+        self.widths.clear();
+        for (i, (slot, t)) in self.titles.iter_mut().zip(tabs).enumerate() {
+            short_title_into(&t.title, &glyph, slot);
+            let label = branch_of(decos, i).map_or(0.0, |b| PAD / 2.0 + measure(b));
+            self.widths.push(tab_width(measure(slot) + label));
+        }
+        true
+    }
+}
+
+impl TabBarCache {
+    /// Brings the cache up to date for a frame of `model` in `ui`: the
+    /// titles and widths, and the rows in the room the new-tab buttons
+    /// leave (Scroll style's beside the row, Wrap style's at the end of the
+    /// bottom row). Returns that room, and whether to scroll the active tab
+    /// into view: only in the frame it becomes active, so a user who
+    /// scrolls away from it is not pulled back.
+    pub(super) fn prepare(&mut self, ui: &Ui, model: &TabBarModel<'_>) -> (Bounds, bool) {
+        let measure = measure_font(ui.style());
+        let font_key = font_hash(&measure, ui.ctx().pixels_per_point());
+        self.refresh(
+            model.tabs,
+            model.decos,
+            font_key,
+            |t| text_width(ui, t, &measure),
+            |c| char_width(ui, c, &measure),
+        );
+        let full = ui.available_width().max(1.0);
+        let wrap = model.style != TabStyle::Scroll;
+        let (width, last_width) = if wrap {
+            (full, (full - PINNED_W).max(1.0))
+        } else {
+            let w = (full - button_width(ui)).max(1.0);
+            (w, w)
+        };
+        tab_rows_into(
+            &self.widths,
+            width,
+            last_width,
+            model.style,
+            &mut self.order,
+            &mut self.rows,
+        );
+        let active_id = model.tabs.get(model.active).map(|t| t.id);
+        let reveal = self.shown_active != active_id;
+        self.shown_active = active_id;
+        let bounds = Bounds {
+            width,
+            last_width,
+            wrap,
+            max_rows: self.rows.len().max(1),
+        };
+        (bounds, reveal)
+    }
+}
+
+fn branch_of(decos: &[TabDeco], i: usize) -> Option<&str> {
+    decos.get(i).and_then(|d| d.branch.as_deref())
+}
+
+/// What a tab's cached title and width depend on: not its status, since
+/// every tab reserves the marker's width (see [`tab_width`]).
+fn tab_key(tab: &TabView, branch: Option<&str>) -> (TabId, usize, u64) {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    tab.title.hash(&mut h);
+    branch.hash(&mut h);
+    (tab.id, tab.title.len(), h.finish())
+}
+
+fn font_hash(font: &FontId, pixels_per_point: f32) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    font.size.to_bits().hash(&mut h);
+    font.family.hash(&mut h);
+    pixels_per_point.to_bits().hash(&mut h);
+    h.finish()
+}
+
+/// The font every title is measured in: Inter Medium at the `Button` size.
+/// Measuring in the widest weight keeps a tab's width the same whether it is
+/// selected (drawn medium) or not.
+pub(super) fn measure_font(style: &egui::Style) -> FontId {
+    chrome::medium(TextStyle::Button.resolve(style).size)
+}
+
+/// A tab's width, gap included, for a title `text_w` wide. Every tab
+/// reserves room for the tint dot and a status marker (or the hover close
+/// button) whether they show or not, so none appearing, and no change
+/// of state, alters a tab's width: a wrapped row never gains or loses a tab,
+/// which would resize every terminal.
+pub(super) fn tab_width(text_w: f32) -> f32 {
+    text_w + 2.0 * PAD + GAP + MARK_W + TINT_W
+}
+
+fn text_width(ui: &Ui, text: &str, font: &FontId) -> f32 {
+    ui.painter()
+        .layout_no_wrap(text.to_owned(), font.clone(), Color32::WHITE)
+        .size()
+        .x
+}
+
+/// The width of `c` in `font`. A character no font has is measured as
+/// drawn (egui draws a box for it; its glyph width reads 0): only then is a
+/// text laid out, and only when the titles change.
+fn char_width(ui: &Ui, c: char, font: &FontId) -> f32 {
+    let w = ui.ctx().fonts_mut(|f| f.glyph_width(font, c));
+    if w > 0.0 || crate::elide::zero_width(c) {
+        w
+    } else {
+        text_width(ui, c.encode_utf8(&mut [0; 4]), font)
+    }
+}
+
+/// The title cut to [`TITLE_MAX_W`] points, each character `glyph` wide
+/// ([`crate::elide::elide_into`]); an empty title shows as "Terminal".
+/// Written into `out`, which keeps its capacity.
+pub(super) fn short_title_into(title: &str, glyph: impl Fn(char) -> f32, out: &mut String) {
+    out.clear();
+    if title.is_empty() {
+        out.push_str("Terminal");
+        return;
+    }
+    crate::elide::elide_into(title, TITLE_MAX_W, glyph, out);
+}
+
+/// Splits tabs of the given widths into rows for a bar `available` wide
+/// whose bottom row is `last` wide: `order` gets the tab indices, `rows`
+/// the ranges of `order` that make each row. Both are cleared first and
+/// keep their capacity.
+///
+/// `Wrap` fills rows greedily, left to right; a tab wider than the bar gets
+/// a row of its own. If the bottom row is then wider than `last` (Wrap
+/// style's new-tab buttons sit at its end), its last tab moves to a row of
+/// its own. `Scroll` keeps every tab on one row (the bar scrolls). No tabs
+/// gives no rows. [`crate::tab_drag::flow`] lays out the same rows.
+pub fn tab_rows_into(
+    widths: &[f32],
+    available: f32,
+    last: f32,
+    style: TabStyle,
+    order: &mut Vec<usize>,
+    rows: &mut Vec<std::ops::Range<usize>>,
+) {
+    order.clear();
+    rows.clear();
+    if widths.is_empty() {
+        return;
+    }
+    order.extend(0..widths.len());
+    if style == TabStyle::Scroll {
+        rows.push(0..widths.len());
+        return;
+    }
+    let mut start = 0;
+    let mut used = 0.0;
+    for (i, &w) in widths.iter().enumerate() {
+        if i > start && used + w > available {
+            rows.push(start..i);
+            start = i;
+            used = 0.0;
+        }
+        used += w;
+    }
+    let end = widths.len();
+    if end - start > 1 && used > last {
+        rows.push(start..end - 1);
+        start = end - 1;
+    }
+    rows.push(start..end);
+}

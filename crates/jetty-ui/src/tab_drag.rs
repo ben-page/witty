@@ -195,7 +195,7 @@ pub const MIN_SLOT: f32 = 28.0;
 /// `bounds.width` (a tab wider than that gets a row of its own), then, if
 /// the bottom row is wider than `bounds.last_width`, its last tab moves to
 /// a row of its own; without, one row. This is how
-/// [`crate::tabs::tab_rows_into`] splits them. At most `bounds.max_rows`
+/// `crate::tabs::tab_rows_into` splits them. At most `bounds.max_rows`
 /// rows: the bottom row then takes whatever is left, past its width.
 ///
 /// With a [`Slot`], the dragged tab leaves its place, the others close up
