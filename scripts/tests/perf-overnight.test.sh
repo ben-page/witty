@@ -126,9 +126,10 @@ t_full_run_in_order_exits_0() {
 }
 t_criterion_runs_the_hot_path_benches_with_the_baseline() {
   setup c; PERF_OVERNIGHT_BASELINE=night1 run
-  [ "$(grep -c -- '--save-baseline night1' "$ORDER_LOG")" = 9 ] \
+  [ "$(grep -c -- '--save-baseline night1' "$ORDER_LOG")" = 10 ] \
     && grep -q '^cargo bench -p jetty-vt --bench state_vt ' "$ORDER_LOG" && grep -q '^cargo bench -p jetty-render --bench atlas ' "$ORDER_LOG" \
     && grep -q '^cargo bench -p jetty-term --bench pipeline ' "$ORDER_LOG" && grep -q '^cargo bench -p jetty-ui --bench grid_apply ' "$ORDER_LOG" \
+    && grep -q '^cargo bench -p jetty-ui --bench frame ' "$ORDER_LOG" \
     && grep -q '^cargo bench -p jetty-render --bench prepare ' "$ORDER_LOG" && grep -q '^cargo bench -p vt-diff --bench feed ' "$ORDER_LOG" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "log=$(cat "$ORDER_LOG")"
 }

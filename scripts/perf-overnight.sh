@@ -227,7 +227,7 @@ step_profile-headless() {
 step_criterion() {
   local pb rc=0
   for pb in "jetty-vt state_vt" "jetty-vt history" "jetty-vt search" "jetty-term pipeline" "jetty-ui grid_apply" \
-            "jetty-render prepare" "jetty-render build_row" "jetty-render atlas" "vt-diff feed"; do
+            "jetty-ui frame" "jetty-render prepare" "jetty-render build_row" "jetty-render atlas" "vt-diff feed"; do
     echo "== cargo bench -p ${pb% *} --bench ${pb#* } -- --save-baseline $BASELINE"
     $CARGO bench -p "${pb% *}" --bench "${pb#* }" -- --save-baseline "$BASELINE"; one "$?" || return 130
   done
