@@ -25,12 +25,13 @@
 //! The module has two children: `jobs` (what the window sends and gets back) and `worker_core` (running one
 //! job, with the facts cache).
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
-use jetty_platform::Desktop;
-use jetty_preview::FileReader;
+use jetty_platform::{Desktop, DesktopApp, ShellEditor};
+use jetty_preview::{FileFacts, FileReader};
 
 mod jobs;
 mod worker_core;
@@ -39,7 +40,28 @@ use jobs::prune_superseded;
 pub(super) use jobs::{
     Job, Open, OpenFailure, Origin, Reply, ScreenshotSaver, UpgradeHandle, WindowOpener,
 };
-use worker_core::WorkerCore;
+
+/// The worker's state and its jobs' work, without the thread.
+struct WorkerCore {
+    files: Arc<dyn FileReader>,
+    desktop: Arc<dyn Desktop>,
+    /// Each file's facts and when they were read.
+    facts: HashMap<String, (Instant, Option<FileFacts>)>,
+    /// Each type's default app, once asked (`text/plain` for every text file).
+    apps: HashMap<String, Option<DesktopApp>>,
+    /// The login shell's `$VISUAL` and `$EDITOR`.
+    login_editor: LoginEditor,
+}
+
+/// Whether the worker asks the login shell for `$VISUAL` and `$EDITOR`, and its answer.
+enum LoginEditor {
+    /// The window has its own: never ask.
+    NotWanted,
+    /// Wanted, not asked yet.
+    Unasked,
+    /// Asked once; the answer stays for the window's life.
+    Known(Option<ShellEditor>),
+}
 
 /// Runs the worker's jobs: a thread in production, the caller's thread in tests.
 pub(super) trait Executor {

@@ -6,7 +6,6 @@ use super::*;
 use std::io;
 use std::time::Duration;
 
-use jetty_platform::DesktopApp;
 use jetty_preview::{FileFacts, FileKind};
 use jetty_protocol::TerminalId;
 
@@ -71,7 +70,7 @@ fn the_facts_cache_is_capped() {
         let at = t0 + Duration::from_micros(u64::try_from(n).expect("small"));
         core.run(facts_job(path), at);
     }
-    assert_eq!(core.cached_files(), FACTS_CAP, "held to the cap");
+    assert_eq!(core.facts.len(), FACTS_CAP, "held to the cap");
     assert_eq!(files.calls(), FACTS_CAP + 1);
     let later = t0 + Duration::from_millis(10);
     core.run(facts_job(&paths[FACTS_CAP]), later);

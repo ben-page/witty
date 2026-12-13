@@ -12,6 +12,7 @@ use jetty_platform::{Desktop, DesktopApp, ShellEditor};
 use jetty_preview::{FileFacts, FileKind, FileReader, desktop_refusal, media_desktop_refusal};
 
 use super::jobs::{Job, Open, OpenFailure, Reply, is_web_url};
+use super::{LoginEditor, WorkerCore};
 
 /// How long a file's facts are reused: a file written after a check becomes a link this soon.
 pub(super) const FACTS_TTL: Duration = Duration::from_secs(2);
@@ -21,28 +22,6 @@ const FACTS_PRUNE_AT: usize = 64;
 
 /// The most files cached, fresh or not.
 pub(super) const FACTS_CAP: usize = 256;
-
-/// The worker's state and its jobs' work, without the thread.
-pub(super) struct WorkerCore {
-    files: Arc<dyn FileReader>,
-    desktop: Arc<dyn Desktop>,
-    /// Each file's facts and when they were read.
-    facts: HashMap<String, (Instant, Option<FileFacts>)>,
-    /// Each type's default app, once asked (`text/plain` for every text file).
-    apps: HashMap<String, Option<DesktopApp>>,
-    /// The login shell's `$VISUAL` and `$EDITOR`.
-    login_editor: LoginEditor,
-}
-
-/// Whether the worker asks the login shell for `$VISUAL` and `$EDITOR`, and its answer.
-enum LoginEditor {
-    /// The window has its own: never ask.
-    NotWanted,
-    /// Wanted, not asked yet.
-    Unasked,
-    /// Asked once; the answer stays for the window's life.
-    Known(Option<ShellEditor>),
-}
 
 impl WorkerCore {
     pub(super) fn new(
@@ -75,12 +54,6 @@ impl WorkerCore {
                 vars
             }
         }
-    }
-
-    /// How many files' facts are cached (tests only: the cap's check).
-    #[cfg(test)]
-    pub(super) fn cached_files(&self) -> usize {
-        self.facts.len()
     }
 
     /// Does `job` at `now`.
