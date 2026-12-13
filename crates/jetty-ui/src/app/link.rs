@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 use std::thread;
+use std::time::Instant;
 
 use crossbeam_channel::Receiver;
 use jetty_protocol::{AttachTo, ClientEnv, LaunchSpec};
@@ -114,8 +115,11 @@ impl ClientApp {
 
     /// Starts the server if needed and connects again, forgetting the old
     /// session's state.
+    /// Right after an upgrade this window was part of ended without a word, the connect starts no server (see
+    /// `upgrade`).
     pub(super) fn restart(&mut self) {
-        self.reconnect_to(&AttachTo::Default, ServerStart::IfNoneAnswers);
+        let start = self.upgrade.reconnect_start(Instant::now());
+        self.reconnect_to(&AttachTo::Default, start);
     }
 
     /// Connects again, attaching `attach` (a window with no workspace showing the Overview, for

@@ -204,6 +204,12 @@ impl ClientApp {
     /// New Workspace does (its tab in `cwd_from`'s folder, running the named
     /// profile or the default), and the Overview opens here.
     pub(super) fn queue_launch(&mut self, target: WindowTarget) {
+        // Under an upgrade's overlay no window opens: it would find no server listening and start one, taking the
+        // lock the new server needs.
+        if self.upgrade.holds_input() {
+            tracing::debug!(shows = ?target, "no new window during an upgrade");
+            return;
+        }
         if !self.single_window() {
             // After an aborted upgrade no window opens: its terminals would stay with the old build unseen.
             if self.upgrade.aborted() {

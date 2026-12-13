@@ -1,12 +1,12 @@
 //! Bytes handed to the program this process `exec`s, in an inherited memory file (Linux): a window carries the
 //! clipboard and primary-selection text it owns into the newer build's client that replaces it (ADR-0037).
-//! [`text_memfd`] makes the file and leaves it open across `exec`; the new program takes it back by number with
+//! [`text_memfd`] makes the file and leaves it open across `exec`; the new program reads it, by number, with
 //! [`take_text_memfd`]. A memory file, not an argument or a variable: `MAX_ARG_STRLEN` caps those at 128 KiB, and a
 //! variable leaks into every child.
 
-use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::os::fd::{FromRawFd, OwnedFd};
+use std::fs::{File, OpenOptions};
+use std::io::{self, Read, Write};
+use std::os::fd::OwnedFd;
 
 use rustix::fs::MemfdFlags;
 
@@ -28,13 +28,15 @@ pub fn text_memfd(bytes: &[u8]) -> io::Result<OwnedFd> {
     Ok(file.into())
 }
 
-/// Takes back the memory file [`text_memfd`] made in the process that `exec`ed this one, by its descriptor number
-/// `fd`, and reads it whole from its start: at most `max` bytes. The descriptor is closed once read, so no child
-/// inherits it. Call it once per number, early (before anything else could open a descriptor with that number).
+/// Reads the memory file [`text_memfd`] made in the process that `exec`ed this one, by its descriptor number `fd`:
+/// at most `max` bytes, from its start, then empties it. The file is read through its `/proc/self/fd` link, a new
+/// open of the same file: the inherited descriptor itself is never taken over (nothing here can tell which
+/// descriptor this process owns, and closing one another part owns would be a double close), so it stays open,
+/// holding nothing, for the life of the process. Call it early, once.
 ///
 /// # Errors
-/// `fd` is a standard stream, is not open, or is not such a memory file (`InvalidInput`; nothing is closed);
-/// the file holds more than `max` bytes (`InvalidData`); or the read failed.
+/// `fd` is a standard stream, is not open, or is not such a memory file (`InvalidInput`); the file holds more than
+/// `max` bytes (`InvalidData`, and it is emptied all the same); or the read failed.
 pub fn take_text_memfd(fd: i32, max: usize) -> io::Result<Vec<u8>> {
     if fd <= 2 {
         return Err(io::Error::new(
@@ -42,25 +44,23 @@ pub fn take_text_memfd(fd: i32, max: usize) -> io::Result<Vec<u8>> {
             "a standard stream is not a carried text",
         ));
     }
-    let link = std::fs::read_link(format!("/proc/self/fd/{fd}"))
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-    if link.as_os_str() != LINK {
+    let link = format!("/proc/self/fd/{fd}");
+    let name =
+        std::fs::read_link(&link).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+    if name.as_os_str() != LINK {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             format!("descriptor {fd} is not a carried text"),
         ));
     }
-    // SAFETY: `fd` is open, and it is the memory file `text_memfd` made in the process that exec'ed this one (its
-    // `/proc` link says so, checked just above): this process inherited it, and nothing in it owns the descriptor,
-    // since nothing but this call knows its number. Taking it here makes this call its one owner, which closes it.
-    #[allow(unsafe_code)]
-    let owned = unsafe { OwnedFd::from_raw_fd(fd) };
-    let mut file = File::from(owned);
-    // The writer's offset is shared across `exec`: it stands at the end.
-    file.seek(SeekFrom::Start(0))?;
+    // Close-on-exec, as every open in Rust.
+    let mut file = OpenOptions::new().read(true).write(true).open(&link)?;
     let mut bytes = Vec::new();
     let cap = u64::try_from(max).unwrap_or(u64::MAX).saturating_add(1);
-    file.take(cap).read_to_end(&mut bytes)?;
+    let read = (&mut file).take(cap).read_to_end(&mut bytes);
+    // Nothing of it outlives the read: the inherited descriptor stays open, holding nothing.
+    file.set_len(0)?;
+    read?;
     if bytes.len() > max {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -72,29 +72,27 @@ pub fn take_text_memfd(fd: i32, max: usize) -> io::Result<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use std::os::fd::{AsRawFd, IntoRawFd};
+    use std::os::fd::AsRawFd;
 
     use rustix::io::FdFlags;
 
     use super::*;
 
     #[test]
-    fn a_text_memfd_stays_open_across_exec_and_is_taken_back_once() {
+    fn a_text_memfd_stays_open_across_exec_and_is_read_once() {
         let fd = text_memfd(b"copied text").unwrap();
         let flags = rustix::io::fcntl_getfd(&fd).unwrap();
         assert!(!flags.contains(FdFlags::CLOEXEC), "{flags:?}");
-        let n = fd.into_raw_fd();
-        assert_eq!(take_text_memfd(n, 64).unwrap(), b"copied text");
-        // Taken and closed: the number names nothing now (or something else, never the text).
-        assert!(take_text_memfd(n, 64).is_err());
+        assert_eq!(take_text_memfd(fd.as_raw_fd(), 64).unwrap(), b"copied text");
+        // Emptied by the read; the descriptor is still the caller's.
+        assert_eq!(rustix::fs::fstat(&fd).unwrap().st_size, 0);
     }
 
     #[test]
-    fn only_a_carried_text_is_taken() {
+    fn only_a_carried_text_is_read() {
         let file = tempfile::tempfile().unwrap();
         let err = take_text_memfd(file.as_raw_fd(), 64).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
-        // Refused without closing it: the file is still ours.
         assert!(file.metadata().is_ok());
         assert_eq!(
             take_text_memfd(1, 64).unwrap_err().kind(),
@@ -103,11 +101,12 @@ mod tests {
     }
 
     #[test]
-    fn a_carried_text_over_the_cap_is_refused() {
-        let n = text_memfd(b"12345").unwrap().into_raw_fd();
+    fn a_carried_text_over_the_cap_is_refused_and_emptied() {
+        let fd = text_memfd(b"12345").unwrap();
         assert_eq!(
-            take_text_memfd(n, 4).unwrap_err().kind(),
+            take_text_memfd(fd.as_raw_fd(), 4).unwrap_err().kind(),
             io::ErrorKind::InvalidData
         );
+        assert_eq!(rustix::fs::fstat(&fd).unwrap().st_size, 0);
     }
 }

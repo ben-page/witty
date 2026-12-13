@@ -76,6 +76,8 @@ impl ClientApp {
     /// From `logic`: asks the keeper about an older server this window reached, once per connection, and takes up
     /// the keeper's answer and the end of an upgrade this window ran.
     pub(in crate::app) fn poll_upgrade(&mut self) {
+        self.leave_silent_upgrade(std::time::Instant::now());
+        self.say_refused();
         self.ask_about_older_server();
         if let Ask::Asking(rx) = &self.upgrade.ask {
             match rx.try_recv() {
@@ -232,7 +234,7 @@ impl ClientApp {
     /// The banner an upgrade puts up in place of the link's, if any.
     pub(in crate::app) fn upgrade_banner(&self) -> UpgradeBanner {
         match &self.upgrade.old {
-            Old::Upgrading | Old::Relaunching(_) => return UpgradeBanner::Hidden,
+            Old::Upgrading(_) | Old::Relaunching(_) => return UpgradeBanner::Hidden,
             Old::Aborted(text) if self.conn_state() == Some(ConnState::Ready) => {
                 return UpgradeBanner::Shows(
                     format!("{} {ABORTED_TAIL}", text.trim_end()),

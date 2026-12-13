@@ -279,7 +279,8 @@ impl ClientApp {
                 h: inner.height() * self.ppp,
             };
             let (cols, rows) = grid_dims(px, self.cell_px.0, self.cell_px.1);
-            if self.mirror.resize_changed(term, (cols, rows)) {
+            // Under an upgrade's overlay the server takes no size: it is sent once the upgrade aborts.
+            if !self.upgrade.holds_input() && self.mirror.resize_changed(term, (cols, rows)) {
                 self.send(ClientMsg::Resize { term, cols, rows });
             }
             let resp = ui.interact(outer, Id::unique(("jetty-pane", term.0)), Sense::CLICK);

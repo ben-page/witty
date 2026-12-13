@@ -422,6 +422,8 @@ fn a_relaunch_hands_the_new_client_its_target_token_and_clipboard() {
     app.drain();
     assert_eq!(app.current_banner(), None);
     assert!(app.upgrade.holds_input());
+    // The clipboard, read back, still holds what this window copied: the window owns it.
+    app.frame(vec![egui::Event::Paste("copied".into())]);
     let token = ActivationToken::new("tok-relaunch").expect("a token");
     app.relaunch_for_test(Some(token.clone()));
     assert_eq!(
@@ -430,9 +432,10 @@ fn a_relaunch_hands_the_new_client_its_target_token_and_clipboard() {
             exe: "/opt/jetty-new/jetty".into(),
             args: vec!["--attach-workspace".into(), "5".into()],
             activation_token: Some(token),
+            // The primary selection is never carried: egui cannot read it back to tell who owns it.
             carried: CarriedText {
                 clipboard: Some("copied".into()),
-                primary: Some("selected".into()),
+                primary: None,
             },
         }]
     );
@@ -542,6 +545,36 @@ fn new_window_and_detach_are_off_after_an_abort() {
         Some(Dialog::Confirm { text, .. }) if text.starts_with(ABORTED_CLOSE)
     ));
     assert!(!app.take_sent().contains(&ClientMsg::Detach));
+    app.close_dialog();
+
+    // Nothing else leaves its terminals in a workspace no window shows: moves to another workspace, a tab
+    // dropped outside the window, or (switcher mode) a workspace switch.
+    app.notice = None;
+    app.run(Command::MoveTabToWorkspace(
+        TabId::from(2),
+        crate::WorkspaceChoice::New,
+    ));
+    assert_eq!(app.take_sent(), Vec::new(), "no MoveTabToWorkspace");
+    app.poll_upgrade();
+    assert_eq!(
+        app.notice.as_ref().map(|(t, _)| t.as_str()),
+        Some(super::old_window::NO_DETACH)
+    );
+    app.run(Command::MovePaneToWorkspace(
+        term(1),
+        crate::WorkspaceChoice::New,
+    ));
+    app.send(ClientMsg::DropTabOutside {
+        tab: TabId::from(2),
+    });
+    app.settings.get_mut().workspaces.window_mode = jetty_config::WindowMode::Switcher;
+    app.run(Command::OpenWorkspace(WorkspaceId::from(9)));
+    app.run(Command::NewWorkspace);
+    app.send(ClientMsg::SwitchWorkspace {
+        to: AttachTo::Workspace(WorkspaceId::from(9)),
+        launch: None,
+    });
+    assert_eq!(app.take_sent(), Vec::new(), "no move, drop or switch");
 }
 
 // The new build's window: the run and its outcomes.
@@ -762,9 +795,8 @@ fn the_clipboard_fd_is_read_and_set_at_start() {
     // Once: the next frame sets nothing.
     let out = app.frame(FrameIn::idle());
     assert_eq!(out.platform_output.commands, []);
-    // Set by this window now: a later relaunch carries it on.
-    assert_eq!(app.upgrade.copied.clipboard.as_deref(), Some("copied"));
-    assert_eq!(app.upgrade.copied.primary.as_deref(), Some("selected"));
+    // Set by this window now: a later relaunch carries it on while the clipboard still holds it.
+    assert_eq!(app.upgrade.copied.as_deref(), Some("copied"));
 }
 
 #[test]
@@ -834,4 +866,231 @@ fn closing_a_pane_of_a_split_tab_names_its_tab() {
         panic!("a confirmation");
     };
     assert_eq!(text, &format!("{ABORTED_CLOSE} This ends:\n  editor\n"));
+}
+
+// Fix round 1.
+
+/// `app` copied `text` to the clipboard (the server's answer to its copy), then its server sent `Upgrading` and
+/// `Relaunch`.
+fn relaunching(app: &mut ClientApp, fake: &FakeUpgrade, text: &str) {
+    app.upgrader = Arc::new(fake.clone());
+    app.selection.copy_requested(CopyTarget::Clipboard);
+    app.deliver(ServerMsg::SelectedText {
+        text: WireText::cut(text),
+    });
+    app.deliver(ServerMsg::Upgrading);
+    app.deliver(ServerMsg::Relaunch {
+        exe: WirePath::new("/opt/jetty-new/jetty").expect("a path"),
+        args: WireVec::cut(vec![WireText::cut("--overview")]),
+    });
+}
+
+#[test]
+fn a_relaunch_carries_the_clipboard_only_while_this_window_owns_it() {
+    // Another program copied since: nothing is carried.
+    let fake = FakeUpgrade::default();
+    let mut app = showing();
+    relaunching(&mut app, &fake, "ours");
+    app.frame(vec![egui::Event::Paste("theirs".into())]);
+    app.relaunch_for_test(None);
+    // No answer from the clipboard (empty, or the window hidden): nothing either.
+    let mut app = showing();
+    relaunching(&mut app, &fake, "ours");
+    app.relaunch_for_test(None);
+    // Still ours (egui hands a paste over with `\n` line ends): carried.
+    let mut app = showing();
+    relaunching(&mut app, &fake, "line one\r\nline two");
+    app.frame(vec![egui::Event::Paste("line one\nline two".into())]);
+    app.relaunch_for_test(None);
+    let carried: Vec<_> = fake
+        .relaunched
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|r| r.carried.clone())
+        .collect();
+    assert_eq!(
+        carried,
+        [
+            CarriedText::default(),
+            CarriedText::default(),
+            CarriedText {
+                clipboard: Some("line one\r\nline two".into()),
+                primary: None,
+            },
+        ]
+    );
+}
+
+/// An update of terminal 1's 80 × 24 screen, numbered `seq`.
+fn update_of_1(seq: u64) -> ServerMsg {
+    let mut u = jetty_protocol::TermUpdate::default();
+    u.term = term(1);
+    u.seq = seq;
+    u.cols = 80;
+    u.rows = 24;
+    u.row_starts = Some(
+        (0..24)
+            .map(|l| jetty_protocol::Pos::new(jetty_protocol::ScreenView::Primary, l, 0))
+            .collect(),
+    );
+    ServerMsg::TermUpdate(u)
+}
+
+#[test]
+fn held_acks_pace_and_size_go_out_after_an_abort() {
+    // A window that has drawn nothing yet: its refresh rate and pane sizes are still to be sent.
+    let mut app = ClientApp::for_test();
+    let mut ws = tabs(&[(1, 1)], 0);
+    ws.id = WorkspaceId::from(5);
+    app.show(ws);
+    app.add_term(term(1), term_view(80, 24, 100, 0));
+    app.mirror.focus(term(1));
+    // An update arrives, then the upgrade starts; the window draws it under the overlay.
+    app.deliver(update_of_1(41));
+    app.deliver(ServerMsg::Upgrading);
+    app.frame(FrameIn::idle().screen(egui::Rect::from_min_size(
+        egui::Pos2::ZERO,
+        egui::vec2(900.0, 600.0),
+    )));
+    assert_eq!(app.take_sent(), Vec::new(), "the server would drop them");
+    // No user input meanwhile either.
+    app.frame(
+        FrameIn::new(vec![text("ls"), press(Key::Enter)]).screen(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(900.0, 600.0),
+        )),
+    );
+    assert_eq!(app.take_sent(), Vec::new());
+    app.deliver(ServerMsg::UpgradeAborted {
+        text: WireText::cut("The upgrade did not finish."),
+    });
+    app.frame(FrameIn::idle().screen(egui::Rect::from_min_size(
+        egui::Pos2::ZERO,
+        egui::vec2(900.0, 600.0),
+    )));
+    let sent = app.take_sent();
+    assert!(
+        sent.iter()
+            .any(|m| matches!(m, ClientMsg::FrameDone { seq: 41, .. })),
+        "the held ack goes: {sent:?}"
+    );
+    assert!(
+        sent.iter().any(|m| matches!(m, ClientMsg::Pace { .. })),
+        "{sent:?}"
+    );
+    assert!(
+        sent.iter()
+            .any(|m| matches!(m, ClientMsg::Resize { term: t, .. } if *t == term(1))),
+        "the size it took under the overlay: {sent:?}"
+    );
+    assert!(
+        !sent.iter().any(|m| matches!(
+            m,
+            ClientMsg::Text { .. } | ClientMsg::Key { .. } | ClientMsg::Paste { .. }
+        )),
+        "nothing typed under the overlay: {sent:?}"
+    );
+}
+
+#[test]
+fn a_server_gone_under_the_overlay_leaves_it_and_reconnects_without_starting_one() {
+    let mut app = showing();
+    app.deliver(ServerMsg::Upgrading);
+    app.peer().end(ConnState::ServerGone);
+    app.drain();
+    app.poll_upgrade();
+    assert!(!app.upgrade.holds_input(), "the overlay went");
+    assert_eq!(
+        app.current_banner(),
+        Some((
+            "The Jetty server stopped.".to_owned(),
+            BannerAction::Reconnect
+        ))
+    );
+    // Restart, right after: the keeper may be handing the terminals to the new server; none is started.
+    let asked = connects_to(&mut app, || Connection::pair().0);
+    app.banner_clicked(BannerAction::Reconnect, true, false);
+    app.await_connect();
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [(AttachTo::Default, crate::conn::ServerStart::Never)]
+    );
+    // Once [`AWAIT_SERVER`] has passed, a reconnect may start one again.
+    assert_eq!(
+        app.upgrade
+            .reconnect_start(std::time::Instant::now() + crate::AWAIT_SERVER),
+        crate::conn::ServerStart::IfNoneAnswers
+    );
+}
+
+#[test]
+fn a_silent_upgrade_leaves_the_overlay_after_its_bound() {
+    let mut app = showing();
+    app.deliver(ServerMsg::Upgrading);
+    let now = std::time::Instant::now();
+    app.leave_silent_upgrade(
+        now + super::old_window::UPGRADING_WAIT.saturating_sub(Duration::from_millis(1)),
+    );
+    assert!(app.upgrade.holds_input(), "not yet");
+    app.leave_silent_upgrade(now + super::old_window::UPGRADING_WAIT);
+    assert!(!app.upgrade.holds_input(), "the overlay went");
+    assert_eq!(
+        app.notice.as_ref().map(|(t, _)| t.as_str()),
+        Some(super::old_window::UPGRADE_SILENT)
+    );
+    assert_eq!(
+        super::old_window::UPGRADING_WAIT,
+        Duration::from_secs(30),
+        "past the server's 10 + 10 + 2 + 1 s"
+    );
+    // The window serves again.
+    app.frame(vec![text("ls")]);
+    assert!(
+        app.take_sent()
+            .iter()
+            .any(|m| matches!(m, ClientMsg::Text { .. }))
+    );
+}
+
+#[test]
+fn no_window_opens_during_an_upgrade() {
+    let mut app = showing();
+    // Queued just before: dropped with the old server's launches.
+    app.deliver(ServerMsg::OpenWindow {
+        workspace: WorkspaceId::from(9),
+    });
+    app.deliver(ServerMsg::Upgrading);
+    assert!(
+        app.windows
+            .next_launch_for_test(Some("tok".into()))
+            .is_none()
+    );
+    // Asked for under the overlay (a menu clicked in its first frame, the server's last word): refused.
+    app.run(Command::NewWindow);
+    app.queue_launch(crate::WindowTarget::Workspace(WorkspaceId::from(9)));
+    assert!(
+        app.windows
+            .next_launch_for_test(Some("tok".into()))
+            .is_none(),
+        "a window started now would find no server and start one"
+    );
+}
+
+#[test]
+fn restart_after_a_failed_relaunch_starts_no_server() {
+    let fake = FakeUpgrade::default();
+    let mut app = showing();
+    relaunching(&mut app, &fake, "x");
+    app.peer().end(ConnState::ServerGone);
+    app.drain();
+    app.relaunch_for_test(None);
+    let asked = connects_to(&mut app, || Connection::pair().0);
+    app.banner_clicked(BannerAction::Reconnect, true, false);
+    app.await_connect();
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [(AttachTo::Default, crate::conn::ServerStart::Never)],
+        "the new server may not listen yet"
+    );
 }

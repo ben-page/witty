@@ -19,6 +19,10 @@ impl ClientApp {
 
     /// Sends `Pace` when the display's refresh rate is first known or changes.
     pub(super) fn pace(&mut self) {
+        // Under an upgrade's overlay the server takes none: sent once it aborts (the window is relaunched else).
+        if self.upgrade.holds_input() {
+            return;
+        }
         let hz = self
             .ctx
             .input(|i| i.viewport().monitor_refresh_rate)
@@ -36,8 +40,10 @@ impl ClientApp {
     /// With the latency trace on, it also logs each update's arrival and
     /// this frame, and keeps the `seq`s for this frame's paint stamp, which
     /// the next frame's end logs (see [`crate::latency`]).
+    /// Under an upgrade's overlay nothing is acknowledged: the server drops every ack then, and its pacer would
+    /// wait on them for good; they go once the upgrade aborts.
     pub(super) fn frame_done(&mut self, frame_start: Instant) {
-        if self.seqs.is_empty() {
+        if self.seqs.is_empty() || self.upgrade.holds_input() {
             return;
         }
         let draw_ms = frame_start.elapsed().as_secs_f32() * 1000.0;

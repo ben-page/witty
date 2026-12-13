@@ -67,8 +67,6 @@ pub(crate) fn relaunch(relaunch: &Relaunch) -> io::Error {
 
 #[cfg(test)]
 mod tests {
-    use std::os::fd::IntoRawFd;
-
     use jetty_platform::ActivationToken;
 
     use super::*;
@@ -118,7 +116,7 @@ mod tests {
         let parsed_fd = parsed.relaunched.and_then(|r| r.clipboard_fd);
         assert_eq!(parsed_fd, Some(fd));
         assert_eq!(
-            handed_text(parsed_fd.map(|_| file.into_raw_fd())),
+            handed_text(parsed_fd.map(|_| file.as_raw_fd())),
             Some(relaunch.carried.clone())
         );
         // Nothing to carry: no memory file, no `--clipboard-fd`.
@@ -142,10 +140,9 @@ mod tests {
         assert_eq!(handed_text(Some(file.as_raw_fd())), None);
         assert!(file.metadata().is_ok());
         // Another format version.
-        let fd = jetty_platform::text_memfd(&[9, 0, 0, 0, 0, 0, 0, 0, 0])
-            .expect("a memory file")
-            .into_raw_fd();
-        assert_eq!(handed_text(Some(fd)), None);
+        let other =
+            jetty_platform::text_memfd(&[9, 0, 0, 0, 0, 0, 0, 0, 0]).expect("a memory file");
+        assert_eq!(handed_text(Some(other.as_raw_fd())), None);
     }
 
     #[test]

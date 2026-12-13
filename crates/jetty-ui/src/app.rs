@@ -398,8 +398,16 @@ impl ClientApp {
 
     /// Queues a message for the server (dropped when not connected). While the server hands its terminals to a
     /// newer build, only `Detach` goes (ADR-0037): nothing half-typed or half-dragged reaches a shell.
+    /// After an aborted upgrade, nothing that would leave this window's terminals in a workspace no window shows
+    /// goes either (the next frame says so).
     fn send(&self, msg: ClientMsg) {
         if self.upgrade.holds_input() && !matches!(msg, ClientMsg::Detach) {
+            return;
+        }
+        if self
+            .upgrade
+            .refuses(&msg, self.mirror.workspace().is_some())
+        {
             return;
         }
         if let Link::Live(c) = &self.link {

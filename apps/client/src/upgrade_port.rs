@@ -9,13 +9,18 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail};
 use jetty_platform::{
-    ProcFs, SeqStream, keeper_socket_in, launch, own_euid, recv_with_fds, send_with_fds,
-    seq_connect_at, wait_readable,
+    ProcFs, ProcessHandle, SeqStream, keeper_socket_in, launch, own_euid, recv_with_fds,
+    send_with_fds, seq_connect_at, wait_readable,
 };
 use jetty_protocol::keeper::{
     FromKeeper, KEEPER_MAX_FDS, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, ToKeeper, decode, encode,
 };
 use jetty_ui::{Relaunch, ServerSeen, TakeOver, UpgradePort};
+
+/// How long the window waits for the starter: past its own bounds (2 s to reach or start the keeper and have it start
+/// the new server, then 60 s for the upgrade to end), with room to spare. When it passes, the starter is killed and
+/// the upgrade counts as failed.
+const STARTER_WAIT: Duration = Duration::from_secs(75);
 
 /// How long one question to the keeper may take, its hello included.
 const KEEPER_ASK_WAIT: Duration = Duration::from_secs(2);
@@ -53,15 +58,9 @@ impl UpgradePort for KeeperUpgrade {
 
     fn take_over(&self) -> TakeOver {
         let starter = launch::sibling_binary(launch::SERVER_PROGRAM);
-        let out = Command::new(&starter)
-            .arg(launch::SERVER_TAKE_OVER)
-            .stdin(Stdio::null())
-            .stderr(Stdio::inherit())
-            .output();
-        match out {
-            Ok(out) => took_over(out.status.code(), &String::from_utf8_lossy(&out.stdout)),
-            Err(e) => TakeOver::Failed(format!("could not run {}: {e}", starter.display())),
-        }
+        let mut cmd = Command::new(&starter);
+        cmd.arg(launch::SERVER_TAKE_OVER);
+        run_starter(cmd, STARTER_WAIT)
     }
 
     fn held_terminals(&self, pid: u32) -> Vec<String> {
@@ -91,6 +90,33 @@ impl UpgradePort for KeeperUpgrade {
 
     fn relaunch(&self, relaunch: Relaunch) -> io::Error {
         crate::relaunch::relaunch(&relaunch)
+    }
+}
+
+/// Runs the starter `cmd` (stdin closed, its line read from stdout, its stderr ours) and waits up to `wait` for it
+/// to exit; past that it is killed (our own child) and the upgrade has failed.
+fn run_starter(mut cmd: Command, wait: Duration) -> TakeOver {
+    let what = cmd.get_program().to_string_lossy().into_owned();
+    let child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn();
+    let mut child = match child {
+        Ok(child) => child,
+        Err(e) => return TakeOver::Failed(format!("could not run {what}: {e}")),
+    };
+    // Unreaped until `wait` below, so the pid names this child: its pidfd waits with a deadline.
+    let exited = ProcessHandle::open(child.id()).and_then(|p| p.wait_exit(wait));
+    if let Ok(true) = exited {
+        match child.wait_with_output() {
+            Ok(out) => took_over(out.status.code(), &String::from_utf8_lossy(&out.stdout)),
+            Err(e) => TakeOver::Failed(format!("could not read {what}: {e}")),
+        }
+    } else {
+        let _ = child.kill();
+        let _ = child.wait();
+        TakeOver::Failed(format!("the upgrade did not end within {wait:?}"))
     }
 }
 
@@ -325,6 +351,48 @@ mod tests {
         // This test process stands in for the terminal's program: its command line names it.
         let argv0 = std::env::args().next().expect("argv[0]");
         assert!(got[0].starts_with(&argv0), "{got:?}");
+    }
+
+    #[test]
+    fn a_starter_is_run_and_killed_past_its_wait() {
+        let mut said = Command::new("sh");
+        said.args(["-c", "echo 'an upgrade is already in progress'; exit 75"]);
+        assert_eq!(
+            run_starter(said, Duration::from_secs(10)),
+            TakeOver::Busy("an upgrade is already in progress".into())
+        );
+        // A starter that never ends: killed once the wait passes (and reaped), and the upgrade failed.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let pid_file = dir.path().join("pid");
+        let mut silent = Command::new("sh");
+        silent.args([
+            "-c",
+            &format!("echo $$ > {}; exec sleep 600", pid_file.display()),
+        ]);
+        let started = Instant::now();
+        assert_eq!(
+            run_starter(silent, Duration::from_millis(500)),
+            TakeOver::Failed("the upgrade did not end within 500ms".into())
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "it did not wait for the sleep"
+        );
+        let pid = std::fs::read_to_string(&pid_file).expect("the stand-in wrote its pid");
+        assert!(
+            !Path::new(&format!("/proc/{}", pid.trim())).exists(),
+            "the stand-in was killed and reaped"
+        );
+        assert_eq!(
+            run_starter(
+                Command::new("/nonexistent/jetty-server"),
+                Duration::from_secs(1)
+            ),
+            TakeOver::Failed(
+                "could not run /nonexistent/jetty-server: No such file or directory (os error 2)"
+                    .into()
+            )
+        );
     }
 
     #[test]

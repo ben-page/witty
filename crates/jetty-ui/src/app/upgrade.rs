@@ -12,11 +12,16 @@
 //! upgrade in progress leaves the banner offering "Try Again".
 //!
 //! **An older server's window** gets `Upgrading`: its open dialog goes unanswered (the new server asks again where
-//! it needs an answer), its drags end, an overlay covers it and nothing it would send goes out but its `Detach`.
-//! `Relaunch` follows: the window asks for an activation token as a launch does, then replaces itself with the newer
-//! client ([`UpgradePort::relaunch`]), carrying the clipboard and primary-selection text it last set
-//! ([`CarriedText`]). `UpgradeAborted` instead drops the overlay and leaves a warning: the terminals stay with this
-//! build, closing the window ends them (each close confirms with the list), and no new window opens.
+//! it needs an answer), its drags end, its queued launches go, an overlay covers it, nothing it would send goes out
+//! but its `Detach`, no command runs and no window opens; frame acks, the refresh rate and pane sizes are held (the
+//! server would drop them) for after an abort. `Relaunch` follows: the window asks for an activation token as a
+//! launch does and reads the clipboard back, then replaces itself with the newer client ([`UpgradePort::relaunch`]),
+//! carrying the clipboard text it set only while the clipboard still holds it ([`CarriedText`]; the primary
+//! selection is not carried: egui cannot read it back). `UpgradeAborted` instead drops the overlay and leaves a
+//! warning: the terminals stay with this build, closing the window ends them (each close confirms with the list),
+//! and nothing leaves them unseen (no new window, workspace switch, move or tab dropped outside). A link that ends
+//! under the overlay, or `UPGRADING_WAIT` without a word, takes the overlay away too; for `AWAIT_SERVER` after that
+//! (or after a failed relaunch) a reconnect starts no server: the new one may be about to bind.
 //!
 //! A relaunched window sets the text it was handed on the clipboard and the primary selection in its first drawn
 //! frame.
@@ -27,19 +32,23 @@
 mod new_window;
 mod old_window;
 
+use std::cell::Cell;
 use std::io;
 use std::path::PathBuf;
+use std::time::Instant;
 
 use crossbeam_channel::Receiver;
 use jetty_platform::ActivationToken;
+use jetty_protocol::ClientMsg;
 
 use super::ClientApp;
 use crate::banner::UpgradeOffer;
+use crate::conn::ServerStart;
 use crate::selection::CopyTarget;
 use new_window::Ran;
 pub(super) use new_window::UpgradeBanner;
 pub(super) use old_window::NO_NEW_WINDOW;
-use old_window::RelaunchWait;
+use old_window::Relaunching;
 
 /// One server the keeper parents, as its `ListServers` answer names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -208,10 +217,10 @@ enum Run {
 enum Old {
     /// No upgrade.
     Serving,
-    /// `Upgrading`: the overlay is up and nothing is sent.
-    Upgrading,
-    /// `Relaunch`: waiting for the token, then the `exec`.
-    Relaunching(RelaunchWait),
+    /// `Upgrading` since this moment: the overlay is up and nothing is sent.
+    Upgrading(Instant),
+    /// `Relaunch`: waiting for the token and the clipboard's answer, then the `exec`.
+    Relaunching(Relaunching),
     /// `UpgradeAborted`: the server's text, for the warning.
     Aborted(String),
 }
@@ -221,10 +230,18 @@ pub(super) struct UpgradeUi {
     ask: Ask,
     run: Run,
     old: Old,
-    /// What this window last put on the clipboard and offered as the primary selection.
-    copied: CarriedText,
+    /// What this window last put on the clipboard (the primary selection is not carried: egui cannot read it back
+    /// to tell whether this window still owns it).
+    copied: Option<String>,
     /// Text handed over by the window this one replaced, set in the first drawn frame.
     handed: Option<CarriedText>,
+    /// Until this moment a reconnect starts no server: an upgrade this window was part of ended without a word,
+    /// and the keeper may be handing the terminals to the new server, which binds the socket only once the older
+    /// one let go of it ([`crate::AWAIT_SERVER`]).
+    no_start_until: Option<Instant>,
+    /// A message that would leave this window's terminals unseen was refused after an aborted upgrade; the next
+    /// frame says so (`send` cannot).
+    refused: Cell<bool>,
 }
 
 impl UpgradeUi {
@@ -234,15 +251,56 @@ impl UpgradeUi {
             ask: Ask::Unasked,
             run: Run::Idle,
             old: Old::Serving,
-            copied: CarriedText::default(),
+            copied: None,
             handed,
+            no_start_until: None,
+            refused: Cell::new(false),
         }
     }
 
     /// Whether the window sends nothing but its `Detach`: from `Upgrading` until it is relaunched or the upgrade
     /// aborted.
     pub(super) fn holds_input(&self) -> bool {
-        matches!(self.old, Old::Upgrading | Old::Relaunching(_))
+        matches!(self.old, Old::Upgrading(_) | Old::Relaunching(_))
+    }
+
+    /// Whether `msg` is held back after an aborted upgrade, from a window showing a workspace: it would leave this
+    /// window's terminals in a workspace no window shows, which no window of the new build can open (a workspace
+    /// switch, a tab dropped outside the window, a move to another workspace or a new window). Remembered, for
+    /// [`Self::take_refused`].
+    pub(super) fn refuses(&self, msg: &ClientMsg, shows_workspace: bool) -> bool {
+        let detaches = matches!(
+            msg,
+            ClientMsg::SwitchWorkspace { .. }
+                | ClientMsg::DropTabOutside { .. }
+                | ClientMsg::MoveTabToWorkspace { .. }
+                | ClientMsg::MoveTerminalToWorkspace { .. }
+                | ClientMsg::MoveTabToNewWindow { .. }
+        );
+        let refused = self.aborted() && shows_workspace && detaches;
+        if refused {
+            self.refused.set(true);
+        }
+        refused
+    }
+
+    /// Whether a message was refused since the last call.
+    fn take_refused(&self) -> bool {
+        self.refused.replace(false)
+    }
+
+    /// Whether a reconnect at `now` may start a server.
+    pub(super) fn reconnect_start(&self, now: Instant) -> ServerStart {
+        if self.no_start_until.is_some_and(|until| now < until) {
+            ServerStart::Never
+        } else {
+            ServerStart::IfNoneAnswers
+        }
+    }
+
+    /// No reconnect starts a server for [`crate::AWAIT_SERVER`] from `now`.
+    fn hold_server_start(&mut self, now: Instant) {
+        self.no_start_until = Some(now + crate::AWAIT_SERVER);
     }
 
     /// Whether an upgrade away from this window's server aborted: its closes end terminals and no window opens.
@@ -271,7 +329,7 @@ impl UpgradeUi {
     }
 
     /// The relaunch waiting for its token, taken out (the window serves meanwhile; put it back to go on waiting).
-    fn take_relaunch(&mut self) -> Option<RelaunchWait> {
+    fn take_relaunch(&mut self) -> Option<Relaunching> {
         match std::mem::replace(&mut self.old, Old::Serving) {
             Old::Relaunching(wait) => Some(wait),
             other => {
@@ -281,13 +339,10 @@ impl UpgradeUi {
         }
     }
 
-    /// Remembers `text` as what this window last set as `target`, to carry across a relaunch.
-    fn remember(&mut self, target: CopyTarget, text: &str) {
-        let slot = match target {
-            CopyTarget::Clipboard => &mut self.copied.clipboard,
-            CopyTarget::Primary => &mut self.copied.primary,
-        };
-        *slot = Some(text.to_owned());
+    /// Remembers `text` as what this window last put on the clipboard, to carry across a relaunch while it still
+    /// owns it.
+    fn remember(&mut self, text: &str) {
+        self.copied = Some(text.to_owned());
     }
 
     /// What the replaced window handed over, once.
@@ -297,16 +352,15 @@ impl UpgradeUi {
 }
 
 impl ClientApp {
-    /// Puts `text` on the clipboard or offers it as the primary selection, remembering it to carry across a
-    /// relaunch.
+    /// Puts `text` on the clipboard (remembering it, to carry across a relaunch) or offers it as the primary
+    /// selection.
     pub(in crate::app) fn set_clipboard(&mut self, target: CopyTarget, text: String) {
         match target {
             CopyTarget::Clipboard => {
-                self.upgrade.remember(target, &text);
+                self.upgrade.remember(&text);
                 self.ctx.copy_text(text);
             }
             CopyTarget::Primary => {
-                self.upgrade.remember(target, &text);
                 self.ctx
                     .send_cmd(egui::OutputCommand::TextSelectionSettled(text));
             }

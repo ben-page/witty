@@ -22,7 +22,8 @@ const _: () = assert!(jetty_config::MAX_WORD_CHARS_BYTES <= jetty_protocol::MAX_
 impl ClientApp {
     /// Carries out a command from a menu, the tab bar or a shortcut.
     pub(super) fn run(&mut self, cmd: Command) {
-        if self.after_abort(&cmd) {
+        // Under an upgrade's overlay nothing runs (a menu clicked in its first frame, before it takes clicks).
+        if self.upgrade.holds_input() || self.after_abort(&cmd) {
             return;
         }
         if !self.has_workspace()
