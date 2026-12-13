@@ -18,12 +18,12 @@ Time is passed in as `now`; the server reads the clock once per loop iteration.
   argument: an `Instant`, a `Duration` from an epoch the caller holds, or `UnixSeconds` for wall-clock stamps.
 - **The router reads both clocks once per turn**, as its wait ends: `Moment::read`
   (`crates/jetty-server/src/router/moment.rs`) returns the monotonic `Instant` (deadlines, the status clock) and the
-  wall clock as `UnixSeconds` (Recently closed stamps), and the turn hands that `Moment` to everything it calls. A
-  test chooses both clocks by building a `Moment`. Outside the turns the router reads the clock itself only where no
-  turn runs: the exit's bounded waits after the loop has ended (`router/exit.rs`) and the workspace-name seed, read
-  once before the first turn (`name_seed`, `router.rs`).
+  wall clock as `UnixSeconds` (Recently closed stamps). Everything the turn calls takes its time from that `Moment`;
+  nothing it calls reads a clock. A test chooses both clocks by building a `Moment`. Outside the turns the router may
+  read the clock itself only where no turn runs: the exit's bounded waits after the loop has ended
+  (`router/exit.rs`) and the workspace-name seed, read once before the first turn (`name_seed`, `router.rs`).
 - **The rule covers every server loop, not only the router's:** a window's session thread reads its clock once per
-  iteration and passes that `now` to its pacer and to every terminal it pushes.
+  iteration, and its pacer and every terminal it pushes in that iteration take that `now`.
 - **An adapter thread that times its own work** (a PTY reader, the context host, the git runner, the config writer)
   reads the clock on that thread. Where a test must choose the time, the seam belongs to the adapter, not to core:
   the PTY reader's `Source::now` (`crates/jetty-pty/src/feed.rs`) and `GitConfig::now`
@@ -47,3 +47,6 @@ Time is passed in as `now`; the server reads the clock once per loop iteration.
 - A test sets the time by building a `Moment` or passing `now`; none sleeps to move a clock.
 - A new clock read inside a server loop's iteration is a bug: the value comes from the iteration's reading.
 - A new timed component takes `now` in its methods; it does not get a clock.
+- Open breaches, recorded when this was accepted: #479 (the router reads the clock per terminal in
+  `PendingEvents::take` and per key for the latency trace's stamp; the session thread reads it per terminal pushed).
+  Whether a trace-only stamp is exempt is the owner's question in that issue; until a later ADR says so, it is not.

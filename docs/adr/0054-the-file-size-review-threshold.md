@@ -37,10 +37,11 @@ git ls-files -- crates apps tools | grep -E '\.rs$' | grep -vE '(^|/)(tests|benc
 ```
 
 The 17 files over 1,000 lines at 8a77f9d0: `crates/jetty-render/src/grid.rs` (1778),
-`crates/jetty-core/src/lifecycle.rs` (1647), `crates/jetty-ui/src/input_router.rs` (1543), `crates/jetty-context/src/host.rs` (1493),
-`crates/jetty-ui/src/layering.rs` (1471, a test-only module), `crates/jetty-ui/src/app/raise.rs` (1450),
-`crates/jetty-ui/src/select_mode.rs` (1441), `crates/jetty-server/src/session.rs` (1355), `crates/jetty-ui/src/app.rs`
-(1306), `tools/jetty-latency-probe/src/measure.rs` (1202), `crates/jetty-ui/src/app/keys.rs` (1181),
+`crates/jetty-core/src/lifecycle.rs` (1647), `crates/jetty-ui/src/input_router.rs` (1543),
+`crates/jetty-context/src/host.rs` (1493), `crates/jetty-ui/src/layering.rs` (1471, a test-only module),
+`crates/jetty-ui/src/app/raise.rs` (1450), `crates/jetty-ui/src/select_mode.rs` (1441),
+`crates/jetty-server/src/session.rs` (1355), `crates/jetty-ui/src/app.rs` (1306),
+`tools/jetty-latency-probe/src/measure.rs` (1202), `crates/jetty-ui/src/app/keys.rs` (1181),
 `crates/jetty-tray/src/policy.rs` (1126), `crates/jetty-render/src/atlas.rs` (1058), `crates/jetty-ui/src/search.rs`
 (1032), `crates/jetty-server/src/router/panics.rs` (1027), `crates/jetty-ui/src/app/test_support.rs` (1008, a
 test-only module) and `crates/jetty-agents/src/claude/monitor.rs` (1002).
@@ -52,12 +53,15 @@ Proposed; §1.3 is unchanged until the owner accepts one of these.
    lines reviews it for a split, and its commit or review says what the review found. A file already over is not
    debt by itself.
 2. **Raise it**, for example to ~800 lines.
-3. **Add a ceiling** (for example 1,000 lines, by the command above) above which a file needs an open issue naming
-   its split. One issue may name the splits of several files.
+3. **Add a ceiling** (for example 1,000 lines, by the whole-file command above) above which a file needs an open issue
+   naming its split. One issue may name the splits of several files. The ceiling counts every file that command
+   lists, test-only modules included (`crates/jetty-ui/src/layering.rs`, `crates/jetty-ui/src/app/test_support.rs`):
+   a test module that large is split like code (§3). Exempting test-only modules would need a third filter, by
+   reading each file's `#[cfg(test)]` declaration, and leaves 15 files over today.
 
 **Recommendation: 1 and 3 together.** The trigger keeps the review cheap and at the moment it is useful: the session
 that grows the file knows why it grew. The ceiling catches what the trigger lets through, with a fixed backlog: 17
-files at 8a77f9d0 (15 without the two test-only modules), each with an issue or a split. Raising the number alone
+files at 8a77f9d0, the two test-only modules included, each with an issue or a split. Raising the number alone
 (option 2) still leaves 39 files over 800 and keeps the rule's problem: no change is ever the one that must act.
 
 ## Alternatives considered

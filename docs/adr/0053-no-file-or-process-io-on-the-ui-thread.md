@@ -7,10 +7,11 @@
 ## Context
 Standards §1.1 said "The UI never touches PTYs, git or the filesystem". The client does touch files: it reads and
 writes `config.toml` and keeps its client state on disk (#192). What the rule protects is the render loop: a frame
-must never wait on the disk or on a process. `jetty-ui` had also built its own effects: it started the config
-watcher and a config-writing thread, and spawned `xdg-open` and new-window processes from the window (#214). The
-other way to honour the old sentence, moving config and client state behind the server, would be a wire change for
-files only the client uses.
+must never wait on the disk or on a process. `jetty-ui` also built its own effects: it started the config watcher and
+a config-writing thread, and spawned `xdg-open` and new-window processes from the window (#214). The work for #214
+moved the config file and `xdg-open` behind ports; when this ADR was accepted, the window still started a new window's
+process on the UI thread (#480). The other way to honour the old sentence, moving config and client state behind the
+server, would be a wire change for files only the client uses.
 
 ## Decision
 No file or process I/O on the UI thread; config and client state are client-side files reached through injected
@@ -29,7 +30,8 @@ ports.
     only on the window's link worker thread (`crates/jetty-ui/src/app/link_worker.rs`), which also makes every
     `Desktop` call (opening files, addresses and the user guides; adapter `jetty_platform::XdgDesktop`).
   - `OpenWindow` (`crates/jetty-ui/src/app.rs`): starts a new client process for a window. Adapter: `open_window`
-    (`apps/client/src/window_launch.rs`).
+    (`apps/client/src/window_launch.rs`). It blocks (a stat and a fork/exec), so the window calls it off the UI
+    thread.
 - **A test holds the crate side.** `layering` (`crates/jetty-ui/src/layering.rs`, test-only) scans the crate's
   non-test code and fails on any path into `std::fs`, `std::process`, `std::env::var*` or `jetty_config`'s file
   calls (`io`, `load`, `watch`, `write_settings`, `SettingsFile`, …), a renamed or glob import included.
@@ -48,3 +50,5 @@ ports.
   direct call.
 - The `layering` test sees only `jetty-ui`'s own code. Which thread an adapter's work runs on is held by the port's
   contract and its callers, not by the scan.
+- Open breaches, recorded when this was accepted: #480 (`open_launch` calls `OpenWindow` on the UI thread; the
+  `--screenshot` saver's PNG write may run on it too, not yet measured).
