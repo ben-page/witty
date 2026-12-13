@@ -116,8 +116,12 @@ impl Router {
     }
 
     /// When the pending re-runs next need a look: a deadline, or, for one
-    /// waiting on its line editor, the next mode poll.
+    /// waiting on its line editor, the next mode poll. None while an upgrade runs: a due re-run waits for its end
+    /// (see `takeover`), and a wake at once would spin the router.
     pub(super) fn next_rerun_wake(&self) -> Option<Instant> {
+        if self.takeover.is_active() {
+            return None;
+        }
         self.terminals.next_rerun_wake(self.now.at)
     }
 

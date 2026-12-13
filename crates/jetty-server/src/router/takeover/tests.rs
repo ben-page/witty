@@ -141,6 +141,80 @@ fn a_rerun_is_not_typed_while_a_handoff_runs() {
     assert_eq!(typed.matches(LAST).count(), 1, "{typed:?}");
 }
 
+/// A re-run that is due while a handoff runs does not make the router wake at once and spin until the handoff ends:
+/// the router waits for its next real deadline. After an abort the re-run is due again.
+#[test]
+fn a_due_rerun_does_not_pull_the_wake_into_the_past_while_a_handoff_runs() {
+    use jetty_core::{SessionId, SessionRecord, SessionStore, StoreError, UnixSeconds, WindowId};
+    use jetty_protocol::AttachTo;
+
+    use crate::router::test_support::{RouterHarness, config};
+
+    const LAST: &str = "echo RERUN-42";
+    struct Preloaded;
+    impl SessionStore for Preloaded {
+        fn load(&self) -> Result<Vec<SessionRecord>, StoreError> {
+            Ok(vec![SessionRecord {
+                id: SessionId::from(1),
+                cwd: None,
+                title: "bash".into(),
+                closed_at_unix: UnixSeconds(1),
+                last_command: Some(LAST.to_owned()),
+                agent: None,
+                profile: None,
+            }])
+        }
+        fn save(&self, _: &[SessionRecord]) -> Result<(), StoreError> {
+            Ok(())
+        }
+    }
+
+    let mut cfg = config();
+    cfg.store = Box::new(Preloaded);
+    let mut h = RouterHarness::new(cfg);
+    h.next_poll = RouterHarness::at(3_600_000).at;
+    h.attach(1, AttachTo::Default);
+    let before = h.r.connections.terms_of(WindowId::from(1)).clone();
+    h.from(
+        1,
+        ClientMsg::ReopenClosed {
+            session: SessionId::from(1).into(),
+            rerun: true,
+            launch: None,
+        },
+        RouterHarness::at(0),
+    );
+    let t =
+        *h.r.connections
+            .terms_of(WindowId::from(1))
+            .iter()
+            .find(|t| !before.contains(t))
+            .expect("the reopened terminal");
+    let shell = h.terminal(t);
+    // The prompt, with no bracketed paste: the re-run waits `editor_fallback` for the line editor.
+    shell.output(b"\x1b]133;A\x07$ ");
+    h.tick(RouterHarness::at(1));
+    assert!(shell.take_written().is_empty(), "typed before its time");
+
+    let far_poll = h.next_poll;
+    let due = RouterHarness::at(1 + ms(h.r.intervals.editor_fallback) + 1);
+    h.r.now = due;
+    assert!(h.r.next_wake(far_poll) <= due.at, "the re-run is due");
+
+    h.r.takeover.state = TakeoverState::Paused;
+    // The reopen left a layout save pending: its deadline, in the future, is the only thing the router waits for.
+    let save = h.r.layouts.deadline().expect("a layout save pending");
+    assert!(save > due.at, "the save is not yet due");
+    assert_eq!(
+        h.r.next_wake(far_poll),
+        save.min(far_poll),
+        "the router waits"
+    );
+
+    h.r.takeover.state = TakeoverState::Idle;
+    assert!(h.r.next_wake(far_poll) <= due.at, "due again after the end");
+}
+
 /// `d` as the milliseconds `RouterHarness::at` takes.
 fn ms(d: Duration) -> u64 {
     u64::try_from(d.as_millis()).expect("an interval in range")
