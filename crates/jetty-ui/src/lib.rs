@@ -11,34 +11,35 @@
 //! `tests/e2e` name something in it; the rest is exported by `pub use`
 //! below, or is private.
 //!
-//! # Modules The connection state machine (`conn`), key events and paste checks
-//! (`input`, `paste_check`), shortcut matching (`shortcuts`), tab branch labels
-//! and repo tints (`context`), input routing (`input_router`) over a frame's
-//! paired key units (`key_units`), the keyboard mode and who owns the input
-//! (`key_mode`), keypad records matched to egui's key presses (`key_tags`), the
-//! selection model and the window's selection state (`selection`), the
-//! pointer's drags, reported presses, click count and wheel remainder
-//! (`pointer`), focus reports (`focus_report`), the client's copy of each
-//! terminal's screen (`term_view`), the window's mirror of the server's model
-//! and its pane layout (`mirror`), input methods (`ime`), tab rows
-//! (`tabs::tab_rows_into`), split separators (`panes`), the window icon
-//! (`icon`), the scratch terminal's geometry and keyboard target (`scratch`),
-//! dragging tabs between windows (`tab_drag`), profiles resolved into launches
-//! (`profiles`), the menu bar as data with its chord letters (`menus::tree`),
-//! menu mode's keys (`menus::mode`), the workspace switcher's rules
-//! (`workspaces`), the activity panel's entries, row text and open state
-//! (`activity`), the Overview's rows, actions and outcomes (`overview`), the
-//! system's fonts for what the chrome's fonts lack (`system_fonts`), the
-//! single-line text field (`line_field`) and its text drawn with a preedit
-//! (`field_text`), the search bar's query, matches and requests (`search`),
-//! select mode's keyboard cursor and selection (`select_mode`), the latency
-//! trace's update stamps (`latency`), the window title (`window_title`), what a
-//! new window shows (`window_target`), the settings in effect with this
-//! window's overrides of them (`settings_state`), a launch's handoff to the
-//! window used most recently in single window mode (`handoff`, which connects
-//! before the window opens), a lost GPU device closing the window with a
-//! failure (`device_loss`), the GPU power preference a window asks for (`gpu`),
-//! and the link under the pointer with its pill's text (`links`).
+//! # Modules
+//! The connection state machine (`conn`), key events and paste checks (`input`,
+//! `paste_check`), shortcut matching (`shortcuts`), tab branch labels and repo
+//! tints (`context`), input routing (`input_router`) over a frame's paired key
+//! units (`key_units`), the keyboard mode and who owns the input (`key_mode`),
+//! keypad records matched to egui's key presses (`key_tags`), the selection
+//! model and the window's selection state (`selection`), the pointer's drags,
+//! reported presses, click count and wheel remainder (`pointer`), focus reports
+//! (`focus_report`), the client's copy of each terminal's screen (`term_view`),
+//! the window's mirror of the server's model and its pane layout (`mirror`),
+//! input methods (`ime`), tab rows (`tabs::tab_rows_into`), split separators
+//! (`panes`), the window icon (`icon`), the scratch terminal's geometry and
+//! keyboard target (`scratch`), dragging tabs between windows (`tab_drag`),
+//! profiles resolved into launches (`profiles`), the menu bar as data with its
+//! chord letters (`menus::tree`), menu mode's keys (`menus::mode`), the
+//! workspace switcher's rules (`workspaces`), the activity panel's entries, row
+//! text and open state (`activity`), the Overview's rows, actions and outcomes
+//! (`overview`), the system's fonts for what the chrome's fonts lack
+//! (`system_fonts`), the single-line text field (`line_field`) and its text
+//! drawn with a preedit (`field_text`), the search bar's query, matches and
+//! requests (`search`), select mode's keyboard cursor and selection
+//! (`select_mode`), the latency trace's update stamps (`latency`), the window
+//! title (`window_title`), what a new window shows (`window_target`), the
+//! settings in effect with this window's overrides of them (`settings_state`),
+//! a launch's handoff to the window used most recently in single window mode
+//! (`handoff`, which connects before the window opens), a lost GPU device
+//! closing the window with a failure (`device_loss`), the GPU power preference
+//! a window asks for (`gpu`), and the link under the pointer with its pill's
+//! text (`links`).
 //!
 //! Smaller models: the banner's rules (`banner`), the window's life
 //! (`window_life`: quitting, detached, the banner's Later), waiting for an
