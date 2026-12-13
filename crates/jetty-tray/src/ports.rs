@@ -60,7 +60,7 @@ impl ClickToken for NoClickToken {
     }
 }
 
-/// A notification client as the service takes it: the [`Notifier`], the receiving end of the events its
+/// A notification client as the service takes it: the `Notifier`, the receiving end of the events its
 /// subscription to the server's signals reports, and the server that answered for the notification service when
 /// that subscription started.
 ///

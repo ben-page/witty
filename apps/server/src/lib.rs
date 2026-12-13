@@ -255,7 +255,7 @@ fn hook_exe(exe: &Path, exists: impl Fn(&Path) -> bool) -> Option<PathBuf> {
 }
 
 /// The hook client's command line before the adapter id: `exe` by absolute
-/// path (ADR-0019), then `hook`, with `exe` from [`hook_exe`]. Empty, so no
+/// path (ADR-0019), then `hook`, with `exe` from `hook_exe`. Empty, so no
 /// hooks, when there is no `exe`, when it was removed, or when its path is
 /// not UTF-8.
 #[must_use]

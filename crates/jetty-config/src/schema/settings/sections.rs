@@ -55,7 +55,7 @@ pub struct FontSettings {
     /// later gets it too), else for "Noto Sans Mono". When that is not installed, an installed
     /// monospaced font nearest regular weight is used (a proportional font
     /// only if no monospaced font is installed). An empty name in the file
-    /// loads as `None` ([`family_or_default`]).
+    /// loads as `None` (`family_or_default`).
     pub family: Option<String>,
     /// Size in pixels (4.0 to 200.0). Default 14.0.
     pub size_px: f32,
@@ -668,7 +668,7 @@ pub struct Settings {
     pub scrollback_lines: usize,
     /// Emoji font family, at most [`MAX_FONT_FALLBACK_BYTES`] bytes with no
     /// NUL. An empty name in the file loads as the default
-    /// ([`emoji_font_or_default`]). Default `Noto Color Emoji`.
+    /// (`emoji_font_or_default`). Default `Noto Color Emoji`.
     pub emoji_font: String,
     /// Key binding overrides.
     pub keys: KeyOverrides,

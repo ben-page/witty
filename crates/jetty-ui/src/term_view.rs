@@ -134,7 +134,7 @@ impl TermView {
     }
 
     /// Shows `cells` on the cursor row (saving what they cover), or removes
-    /// the overlay (`None`). `caret` is the column [`crate::ime::layout`]
+    /// the overlay (`None`). `caret` is the column `crate::ime::layout`
     /// returned with them.
     ///
     /// Lay the cells out at [`program_cursor`](Self::program_cursor)'s column:

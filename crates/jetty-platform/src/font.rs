@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 /// --format=%{family[0]}`); each name once.
 ///
 /// [`MonospaceFamilies::ask`] starts both questions and returns at once; [`MonospaceFamilies::answer`] blocks
-/// until both answered or gave up, at most [`ASK_TIMEOUT`] after `ask` (the desktop's limit, 1 s, is shorter).
+/// until both answered or gave up, at most `ASK_TIMEOUT` after `ask` (the desktop's limit, 1 s, is shorter).
 /// Ask once at window start, never on the render loop's hot path. Dropped unanswered, it stops `fc-match`.
 #[derive(Debug)]
 pub struct MonospaceFamilies {

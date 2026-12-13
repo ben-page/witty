@@ -9,6 +9,7 @@ publish.workspace = true
 [[bin]]
 name = "jetty-tray"
 path = "src/main.rs"
+doc = false   # the library `jetty-tray` has the same doc name; its docs are the ones kept
 
 [dependencies]
 jetty-tray.workspace = true

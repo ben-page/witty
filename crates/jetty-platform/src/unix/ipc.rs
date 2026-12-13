@@ -40,7 +40,7 @@ fn bind(path: &Path) -> io::Result<Listener> {
 /// Binds a listener at `path`.
 ///
 /// Callers that may race with another server start-up must hold a
-/// [`ServerLock`] first (`bind` and `listen` are separate steps, so without
+/// [`crate::ServerLock`] first (`bind` and `listen` are separate steps, so without
 /// the lock a half-started server could be mistaken for a stale one).
 ///
 /// If the path is already bound, a connect is tried: success means a server is

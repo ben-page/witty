@@ -63,7 +63,7 @@ pub enum NotificationEvent {
     /// service reports, and the changes arrive in the order they happened, starting from the client's
     /// [`NotificationClient::owner`](crate::NotificationClient::owner).
     ServerChanged {
-        /// The new server ([`Shown::server`] names it in its answers); `None` when there is none.
+        /// The new server (`Shown::server` names it in its answers); `None` when there is none.
         owner: Option<String>,
     },
 }
@@ -128,7 +128,7 @@ pub enum TrayEvent {
     },
     /// An enabled menu action was clicked.
     Menu {
-        /// The action's id ([`MenuEntry::Action`]).
+        /// The action's id (`MenuEntry::Action`).
         id: u32,
         /// The XDG activation token provided for the click, if any.
         token: Option<String>,

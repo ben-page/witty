@@ -120,7 +120,7 @@ const COLLECT_FLOOR: usize = 1 << 16;
 
 /// The styles of one terminal, interned: equal styles share an id.
 ///
-/// The table has no fixed capacity. A collection (see [`Styles::collect`]) frees the styles no cell uses, and their
+/// The table has no fixed capacity. A collection (see `Styles::collect`) frees the styles no cell uses, and their
 /// ids are reused afterwards: read a cell's style while holding the terminal and never keep a [`StyleId`] across
 /// feeds.
 #[derive(Debug)]

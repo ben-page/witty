@@ -236,7 +236,7 @@ impl SettingsFile {
 
 impl Drop for SettingsFile {
     /// Flushes what is pending before the process exits (the one wait on
-    /// the UI thread, at shutdown). Asks with [`Job::Stop`], not by hanging
+    /// the UI thread, at shutdown). Asks with `Job::Stop`, not by hanging
     /// up: the watcher's reloader holds a sender too.
     fn drop(&mut self) {
         // No more reloads are wanted.

@@ -56,7 +56,7 @@ pub(crate) const MAX_QUEUED_BYTES: usize = 64 * 1024 * 1024;
 pub(crate) const MAX_QUEUED_MSGS: usize = 4096;
 
 /// How much a client may have queued before it is dropped. The default is
-/// the production budget ([`MAX_QUEUED_BYTES`], [`MAX_QUEUED_MSGS`]); tests
+/// the production budget (`MAX_QUEUED_BYTES`, `MAX_QUEUED_MSGS`); tests
 /// start a server with a small one so crossing it is cheap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct QueueBudget {

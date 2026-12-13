@@ -236,7 +236,7 @@ impl AgentAdapter for ClaudeCodeAdapter {
     }
 
     /// `claude --resume=<id>`, one argument so the id can never read as a flag (ADR-0019); `None` for an id that is
-    /// not [safe](is_safe_session_id).
+    /// not safe (`is_safe_session_id`).
     fn resume_command(&self, session: &AgentSessionId) -> Option<Vec<String>> {
         is_safe_session_id(session.as_str())
             .then(|| vec!["claude".to_owned(), format!("--resume={session}")])

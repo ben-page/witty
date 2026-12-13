@@ -112,7 +112,7 @@ fn message(err: &wgpu::Error) -> &str {
 
 /// The handler for `wgpu::Device::on_uncaptured_error`: logs `err` at `error` with wgpu's
 /// message, then panics if `policy` says so ([`ValidationPolicy`]). A message identical to the
-/// last logged one is not logged again within a minute ([`RepeatThrottle`]); the next line logged
+/// last logged one is not logged again within a minute (`RepeatThrottle`); the next line logged
 /// carries `suppressed_repeats`.
 ///
 /// # Panics

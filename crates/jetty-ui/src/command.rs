@@ -229,7 +229,7 @@ pub struct WindowFacts<'a> {
     /// Overview has none: what acts on a workspace is disabled there).
     pub has_workspace: bool,
     /// The window mode: single window mode hides the entries that open
-    /// another window (see [`opens_windows`]).
+    /// another window (see `opens_windows`).
     pub window_mode: WindowMode,
     /// The workspace the window shows, if any.
     pub workspace: Option<WorkspaceId>,

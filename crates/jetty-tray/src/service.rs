@@ -161,7 +161,7 @@ where
         self
     }
 
-    /// Sets how long [`TrayService::run`] waits at its end for the notification worker ([`EXIT_WAIT`] by default).
+    /// Sets how long [`TrayService::run`] waits at its end for the notification worker (`EXIT_WAIT` by default).
     #[must_use]
     pub fn with_exit_wait(mut self, wait: Duration) -> Self {
         self.exit_wait = wait;

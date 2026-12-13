@@ -129,7 +129,7 @@ pub struct AppOptions {
     /// (`JETTY_LATENCY_TRACE=1`; see [`crate::latency`]).
     pub latency_trace: bool,
     /// A connection already attached as this window (a single window mode
-    /// launch that found no window to hand off to, see [`crate::handoff`]);
+    /// launch that found no window to hand off to, see `crate::handoff`);
     /// `None`: the window connects (starting the server if needed) with
     /// `attach`, which must then be the same target.
     pub connection: Option<crate::handoff::PreConnected>,
@@ -161,7 +161,7 @@ pub struct AppOptions {
 /// `home` is the user's home folder, for a profile that starts in `~`.
 ///
 /// # Errors
-/// The profile's launch is over a wire cap (refused, never cut; see [`launch_spec`](crate::profiles::launch_spec)).
+/// The profile's launch is over a wire cap (refused, never cut; see `crate::profiles::launch_spec`).
 pub fn first_launch(
     settings: &Settings,
     first_profile: Option<&str>,

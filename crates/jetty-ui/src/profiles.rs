@@ -1,6 +1,6 @@
 //! Profiles in the UI: resolving a configured [`Profile`] into the
 //! [`LaunchSpec`] the server runs, the labels the tab bar's profile list and
-//! the Tab menu show, the command palette's "New Tab: <name>" entries, and the
+//! the Tab menu show, the command palette's "New Tab: `<name>`" entries, and the
 //! launch a command starts ([`Launch`], [`launch_of`]).
 
 use jetty_config::{Chord, Profile, ProfileCwd, ProfileSplit, profile_bindings};
@@ -212,9 +212,9 @@ pub fn profile_labels(profiles: &[Profile], bindings: &[(Chord, usize)]) -> Vec<
         .collect()
 }
 
-/// Command palette entries "New Tab: <name>", one per configured profile,
+/// Command palette entries "New Tab: `<name>`", one per configured profile,
 /// with the profile's shortcut, then (while a pane has focus in a workspace) "Split with
-/// Profile: <name>", splitting it right; a name is cut to
+/// Profile: `<name>`", splitting it right; a name is cut to
 /// `NAME_COLUMNS` (the keywords keep it
 /// whole). Registered by the composition root after the built-in actions.
 pub struct ProfileSource;

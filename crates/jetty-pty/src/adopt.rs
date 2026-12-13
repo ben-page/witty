@@ -33,7 +33,7 @@ impl TerminalHandle {
     /// `spec.paused`, with `spec.screen` or blank, when it then asks the PTY's foreground group to redraw.
     ///
     /// # Errors
-    /// The PTY's size could not be read, or the start failed ([`TerminalHandle::start`]). The program is left
+    /// The PTY's size could not be read, or the start failed (`TerminalHandle::start`). The program is left
     /// running.
     pub fn adopt(
         id: TerminalId,
