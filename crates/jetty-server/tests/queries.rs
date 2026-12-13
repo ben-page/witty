@@ -834,7 +834,8 @@ fn link_at_answers_once_for_a_gone_position() {
 
 /// A label for each message `synced_follows_every_earlier_reply`,
 /// `two_syncs_with_one_id_are_each_answered` and
-/// `a_window_closed_while_a_query_waits_answers_it_and_its_sync_first` follow; `None` for the rest.
+/// `a_window_closed_while_a_query_waits_answers_it_and_its_sync_first` follow;
+/// `None` for the rest.
 fn barrier_label(m: &ServerMsg) -> Option<String> {
     match m {
         ServerMsg::SearchResult { request, .. } => Some(format!("search {request}")),

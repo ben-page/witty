@@ -553,18 +553,98 @@ fn a_close_while_a_query_waits_for_its_lock_answers_it_first() {
     assert_eq!(f.read(), ServerMsg::WindowClosed);
 }
 
+/// A close that arrives while the session waits for a terminal's lock to
+/// push its output (no query's step) answers the query and the `Sync` in the
+/// line first, then writes the last message, without the lock.
+#[test]
+fn a_close_during_a_push_lock_wait_answers_what_waits_first() {
+    let mut f = fixture();
+    let t = TerminalId::from(1);
+    let state = terminal(b"x");
+    f.hand_over(Query::new(t, Some(state.clone()), search(1), 100));
+    // Stands in for a PTY reader holding the lock through a long batch.
+    let guard = state
+        .try_lock_for(Duration::from_secs(5))
+        .expect("the terminal is free");
+    assert!(f.out.sync(3));
+    f.out.close(ServerMsg::WindowClosed);
+    let (returned, waited) = std::thread::scope(|s| {
+        let (done_tx, done) = bounded(1);
+        let (session, state) = (&mut f.session, &state);
+        let waiter = s.spawn(move || {
+            let waited = lock_responsive(
+                state,
+                &mut session.stream,
+                &session.out,
+                &mut session.deferred,
+                &mut session.queries,
+                None,
+            )
+            .map(|g| g.is_some())
+            .map_err(|e| e.kind());
+            let _ = done_tx.send(());
+            waited
+        });
+        // Released before asserting, so a regression fails, not hangs.
+        let returned = done.recv_timeout(Duration::from_secs(10)).is_ok();
+        drop(guard);
+        (returned, waiter.join().expect("waiter"))
+    });
+    assert!(returned, "the close waited for the lock");
+    assert_eq!(waited, Err(io::ErrorKind::ConnectionAborted));
+    let first = f.read();
+    assert!(
+        matches!(
+            first,
+            ServerMsg::SearchResult {
+                request: 1,
+                outcome: SearchOutcome::Gone,
+                ..
+            }
+        ),
+        "{first:?}"
+    );
+    assert_eq!(f.read(), ServerMsg::Synced { id: 3 });
+    assert_eq!(f.read(), ServerMsg::WindowClosed);
+}
+
+/// A close that hands the window off answers the waiting query and `Sync`
+/// first, and ends with `HandedOff`.
+#[test]
+fn a_close_that_hands_off_answers_what_waits_before_handed_off() {
+    let mut f = fixture();
+    let state = terminal(b"x");
+    f.hand_over(Query::new(TerminalId::from(1), Some(state), search(1), 100));
+    assert!(f.out.sync(4));
+    f.out.close(ServerMsg::HandedOff);
+    let ended = f.session.turn_with(&mut Query::step);
+    assert!(
+        matches!(&ended, Err(e) if e.kind() == io::ErrorKind::ConnectionAborted),
+        "{ended:?}"
+    );
+    let first = f.read();
+    assert!(
+        matches!(
+            first,
+            ServerMsg::SearchResult {
+                request: 1,
+                outcome: SearchOutcome::Gone,
+                ..
+            }
+        ),
+        "{first:?}"
+    );
+    assert_eq!(f.read(), ServerMsg::Synced { id: 4 });
+    assert_eq!(f.read(), ServerMsg::HandedOff);
+}
+
 /// Adversarial: a close to a window that no longer reads ends the session
 /// with the failed write's error, and does not panic.
 #[test]
 fn a_close_to_a_window_that_stopped_reading_ends_the_session() {
     let mut f = fixture();
     let state = terminal(b"x");
-    f.hand_over(Query::new(
-        TerminalId::from(1),
-        Some(state.clone()),
-        search(1),
-        100,
-    ));
+    f.hand_over(Query::new(TerminalId::from(1), Some(state), search(1), 100));
     drop(f.peer);
     f.out.close(ServerMsg::WindowClosed);
     let ended = f.session.turn_with(&mut Query::step);

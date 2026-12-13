@@ -335,7 +335,11 @@ fn a_held_command_runs_at_once_when_the_shell_owns_the_foreground_before_the_fir
         "{:?}",
         c.notices
     );
-    let ws = c.wait_workspace(|_| true);
+    let ws = c.wait_workspace(|w| {
+        w.terminals
+            .iter()
+            .any(|v| v.id.0 == t && v.held_command.is_none())
+    });
     assert!(
         ws.terminals
             .iter()
