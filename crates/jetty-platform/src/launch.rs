@@ -161,6 +161,13 @@ pub fn sibling_binary(name: &str) -> PathBuf {
     sibling_in(std::env::current_exe(), name, Path::exists)
 }
 
+/// The program `name` beside the running executable, if it is there; never one from `PATH`. For a program that must
+/// be this build's: the client an upgrade relaunches the windows as.
+#[must_use]
+pub fn sibling_present(name: &str) -> Option<PathBuf> {
+    beside_in(std::env::current_exe(), name, Path::exists)
+}
+
 /// The running executable if its file still exists, else as [`sibling_binary`] finds `name`. For a program starting
 /// itself again (a client opening a window): after an upgrade or a rebuild replaced the running file (Linux then
 /// names it `<path> (deleted)`), the new `name` beside it is started; a newer client meets the old server through the
@@ -170,12 +177,20 @@ pub fn own_binary(name: &str) -> PathBuf {
     own_in(std::env::current_exe(), name, Path::exists)
 }
 
-/// [`sibling_binary`] given the running executable (`exe`) and what `exists`.
-fn sibling_in(exe: io::Result<PathBuf>, name: &str, exists: impl Fn(&Path) -> bool) -> PathBuf {
+/// [`sibling_present`] given the running executable (`exe`) and what `exists`.
+fn beside_in(
+    exe: io::Result<PathBuf>,
+    name: &str,
+    exists: impl Fn(&Path) -> bool,
+) -> Option<PathBuf> {
     exe.ok()
         .map(|p| p.with_file_name(name))
         .filter(|p| exists(p))
-        .unwrap_or_else(|| PathBuf::from(name))
+}
+
+/// [`sibling_binary`] given the running executable (`exe`) and what `exists`.
+fn sibling_in(exe: io::Result<PathBuf>, name: &str, exists: impl Fn(&Path) -> bool) -> PathBuf {
+    beside_in(exe, name, exists).unwrap_or_else(|| PathBuf::from(name))
 }
 
 /// [`own_binary`] given the running executable (`exe`) and what `exists`.
@@ -376,6 +391,20 @@ mod tests {
         assert_eq!(
             sibling_in(exe("/opt/j/jetty (deleted)"), "jetty-server", replaced),
             Path::new("/opt/j/jetty-server")
+        );
+
+        // Only beside it, never from `PATH`.
+        assert_eq!(
+            beside_in(exe("/opt/j/jetty-server (deleted)"), "jetty", installed),
+            Some(PathBuf::from("/opt/j/jetty"))
+        );
+        assert_eq!(
+            beside_in(exe("/opt/j/jetty-server"), "jetty", present(&[])),
+            None
+        );
+        assert_eq!(
+            beside_in(Err(io::Error::other("no /proc")), "jetty", installed),
+            None
         );
 
         // Replaced and no file beside it (removed, or a sibling never installed): the name, from `PATH`.

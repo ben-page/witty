@@ -17,7 +17,7 @@ use support::upgrade::{
     LIVENESS, Screen, Window, listed_takeover_proto, logs, old_server, server_at, starter, stdout,
     upgrade, wait_file,
 };
-use support::{held, keeper_log, require_keeper, runtime_dir};
+use support::{held, keeper_log, require_keeper, runtime_dir, server_command_at};
 
 /// The height the busy shell's terminal is given: room for what it prints (some hundreds of counts a second, five
 /// or six characters each, wrapping from row to row) for many seconds past the upgrade, so nothing it printed scrolls
@@ -388,6 +388,61 @@ fn a_server_that_cannot_hand_over_is_listed_as_such() {
         assert!(old.stop(LIVENESS), "the server kept running");
         assert!(keeper.exits_within(LIVENESS), "{}", keeper_log(tmp.path()));
     }
+}
+
+/// A newer build whose server has no client beside it would relaunch the windows as a bare `jetty` from `PATH`,
+/// which can be the old build. Its starter refuses before the keeper is asked: it exits 1 with a line saying why,
+/// and the old server serves on, its windows told nothing.
+#[test]
+fn a_new_build_without_its_client_does_not_take_over() {
+    require_keeper();
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let runtime = runtime_dir(tmp.path(), "run");
+    let (mut sandbox, old_pid, old, window) = old_server(tmp.path(), &runtime);
+    let keeper = sandbox.keeper();
+    // This build's server and keeper alone in a folder, linked (the target folder's file system): no `jetty` beside.
+    let bin = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a folder for the binaries");
+    let built = std::path::Path::new(env!("CARGO_BIN_EXE_jetty-server"));
+    for name in ["jetty-server", "jetty-keeper"] {
+        std::fs::hard_link(built.with_file_name(name), bin.path().join(name)).expect("link");
+    }
+    let out = server_command_at(&bin.path().join("jetty-server"), tmp.path(), &runtime)
+        .arg("--take-over")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .expect("run the starter");
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "{}{}",
+        stdout(&out),
+        logs(tmp.path())
+    );
+    assert!(
+        stdout(&out).contains("no `jetty` beside"),
+        "{}",
+        stdout(&out)
+    );
+    let told: Vec<_> = window
+        .read_for(std::time::Duration::from_millis(500))
+        .into_iter()
+        .filter(|m| {
+            matches!(
+                m,
+                ServerMsg::Upgrading
+                    | ServerMsg::UpgradeAborted { .. }
+                    | ServerMsg::Relaunch { .. }
+            )
+        })
+        .collect();
+    assert!(told.is_empty(), "the window was told {told:?}");
+    let answering = jetty_platform::connect_at(&support::upgrade::socket(&runtime))
+        .ok()
+        .and_then(|s| jetty_platform::peer_pid(&s));
+    assert_eq!(answering, Some(old_pid), "another server answers");
+    assert!(old.stop(LIVENESS), "the old server kept running");
+    assert!(keeper.exits_within(LIVENESS), "{}", keeper_log(tmp.path()));
 }
 
 /// The `Relaunch` each window gets names the workspace it showed (`--attach-workspace <id>`), or the Overview for a

@@ -3,6 +3,9 @@
 //! runs [`jetty_server::take_over`] on the channel it is given: the listeners and locks come from the older server, or
 //! are bound and taken here once it has let go of them ([`bind_own`]).
 //!
+//! It takes over only with this build's client beside it ([`new_client`]), which the windows relaunch as: a bare
+//! `jetty` from `PATH` could be the older build. Without one it does not ask the keeper, and starts as below.
+//!
 //! When there is nothing to take over from (no server runs, as when the keeper restarts a crashed server that was
 //! started with `--take-over`, or the keeper did not answer), it starts as a plain server does: its own locks and
 //! listeners, the terminals a crashed server left taken from the keeper. When another upgrade is in progress, it
@@ -44,9 +47,15 @@ pub(crate) fn serve(base: Base) -> anyhow::Result<()> {
         tracing::info!("no keeper to broker an upgrade; starting as a plain server");
         return serve_plain(base, services, None);
     };
-    let client = launch::sibling_binary(launch::CLIENT_PROGRAM)
-        .into_os_string()
-        .into_vec();
+    let client = match new_client() {
+        Ok(client) => client.into_os_string().into_vec(),
+        Err(why) => {
+            // No upgrade without it. With nothing to take over from (the keeper restarting this server after a
+            // crash) it serves as a plain server; with an older one running it exits, and the starter says so.
+            tracing::warn!(why, "not taking over; starting as a plain server");
+            return serve_plain(base, services, Some(&link));
+        }
+    };
     match link.take_over(client, TAKE_OVER_WAIT) {
         TakeOverAnswer::Channel { old, channel } => take_over(base, services, &link, old, channel),
         TakeOverAnswer::Busy => {
@@ -58,6 +67,21 @@ pub(crate) fn serve(base: Base) -> anyhow::Result<()> {
             serve_plain(base, services, Some(&link))
         }
     }
+}
+
+/// The client the windows relaunch as after an upgrade: the one beside this server, of its build. `Err`, a line for
+/// the user, when there is none: a bare `jetty` from `PATH` could be the older build, which would meet the new server
+/// and offer the upgrade again.
+pub(crate) fn new_client() -> Result<PathBuf, String> {
+    launch::sibling_present(launch::CLIENT_PROGRAM).ok_or_else(|| {
+        let here = std::env::current_exe().unwrap_or_default();
+        let folder = here.parent().unwrap_or(&here);
+        format!(
+            "no `{}` beside the new server in {}: the windows could not relaunch as the new build",
+            launch::CLIENT_PROGRAM,
+            folder.display()
+        )
+    })
 }
 
 /// Takes over from the older server `old` on `channel`.

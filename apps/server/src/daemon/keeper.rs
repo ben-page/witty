@@ -148,6 +148,10 @@ impl TookOver {
 /// ([`take_over_args`], with this process's whole environment and `log`), then waits, up to [`TAKE_OVER_WAIT`], for
 /// the upgrade to end ([`wait_took_over`]).
 pub(crate) fn take_over(runtime: &Path, state: &Path, log: &Path) -> TookOver {
+    // The windows relaunch as the client beside the new server (`upgrade::new_client`): without it nothing is asked.
+    if let Err(line) = crate::upgrade::new_client() {
+        return TookOver::Failed(line);
+    }
     let deadline = Instant::now() + super::DAEMON_WAIT;
     let started = std::env::current_exe()
         .context("locate own executable")
