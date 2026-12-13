@@ -14,7 +14,7 @@ use crate::key_units::KeyUnit;
 use crate::menus::mode::{ChordKeys, MenuBarMode, MenuInput, MenuKey, MenuNav, MenuOn, menu_event};
 use crate::menus::tree::TOP_MENUS;
 use crate::menus::{menu_popup_id, path_entries};
-use crate::overview::OVERVIEW_KEPT;
+use crate::overview::{KeyboardAt, OVERVIEW_KEPT};
 
 impl ClientApp {
     /// Gives `unit` to menu mode first: `true` when it belongs to menu mode
@@ -45,10 +45,7 @@ impl ClientApp {
                 bindings: &self.bindings,
                 alt_tap: self.settings.get().menus.alt_tap && self.chords_on(),
                 chords,
-                kept: match self.surface() {
-                    Over::Overview => OVERVIEW_KEPT,
-                    Over::Panes => &[],
-                },
+                kept: self.kept_chords(),
                 inside_menu: &inside,
             };
             route_in_menu_mode(&mut nav, &input, std::slice::from_ref(unit))
@@ -82,6 +79,23 @@ impl ClientApp {
             && !self.ime.showing()
             && !self.dialog.is_open()
             && !matches!(self.mode, KeyMode::Search(_) | KeyMode::Select(_))
+    }
+
+    /// The menu chords the surface under the keyboard keeps for itself: the
+    /// Overview's list and search box keep Ctrl+F (`OVERVIEW_KEPT`); its
+    /// preview, like a pane, keeps none.
+    fn kept_chords(&self) -> &'static [(egui::Key, egui::Modifiers)] {
+        match self.surface() {
+            Over::Overview
+                if self
+                    .overview
+                    .as_ref()
+                    .is_none_or(|ov| ov.keyboard() != KeyboardAt::Preview) =>
+            {
+                OVERVIEW_KEPT
+            }
+            Over::Overview | Over::Panes => &[],
+        }
     }
 
     /// The chord modifiers that open menus now (none while

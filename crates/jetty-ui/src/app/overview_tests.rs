@@ -177,6 +177,31 @@ fn jetty_mode_reaches_the_open_overview_s_preview() {
 }
 
 #[test]
+fn ctrl_f_opens_file_from_the_preview_and_searches_from_the_list() {
+    use crate::menus::mode::MenuBarMode;
+    let ctrl_f = || FrameIn::new(vec![press_with(Key::F, Modifiers::CTRL)]).after(0.1);
+    let mut app = with_preview();
+    move_keyboard(&mut app, KeyboardAt::Preview);
+    app.take_sent();
+    // Over the preview Ctrl+F is the menu chord, as over a pane.
+    app.frame(ctrl_f());
+    let open = app.mode.menu().map(|m| m.mode.clone());
+    assert_eq!(open, Some(MenuBarMode::Open(vec![0])), "File is open");
+    let sent = app.take_sent();
+    assert!(
+        !sent.iter().any(|m| matches!(m, ClientMsg::Key { .. })),
+        "nothing typed into the preview: {sent:?}"
+    );
+    app.end_mode();
+    // From the list it goes to the search box.
+    move_keyboard(&mut app, KeyboardAt::List);
+    app.frame(ctrl_f());
+    assert!(app.mode.menu().is_none(), "no menu from the list");
+    let ov = app.overview.as_ref().expect("open");
+    assert!(ov.searching(), "the search box has the keys");
+}
+
+#[test]
 fn the_toggle_works_under_the_overview() {
     let toggle = |repeat| {
         crate::test_events::key_event(Key::L, true, repeat, Modifiers::CTRL | Modifiers::SHIFT)

@@ -8,7 +8,8 @@
 //! Enter return to the list. Outside the preview Escape clears a search,
 //! else closes. In the preview every key is typed into the previewed
 //! terminal except the configured chords of the Overview and Paste (Paste's
-//! only while Jetty mode is on). The Jetty mode toggle's chord toggles it
+//! only while Jetty mode is on); the window's menu chords, Ctrl+F included,
+//! take theirs before this overlay sees them. The Jetty mode toggle's chord toggles it
 //! from every part, on or off, once per press.
 //! No F-keys. The keys go in this order: the Overview's own close chord,
 //! the search box's Paste chord, Ctrl+Tab, and the preview's routing come
@@ -33,8 +34,9 @@ use crate::menus::mode::is_kept;
 use crate::shortcuts::match_action;
 
 /// The chords the Overview keeps from the menu chords: Ctrl+F goes to its
-/// search box (it would open File). Menu mode over the Overview is given
-/// these as `MenuInput::kept`; the handler below reads the same list.
+/// search box (it would open File). Menu mode over the Overview's list and
+/// toolbar is given these as `MenuInput::kept` (over its preview, as over a
+/// pane, none); the handler below reads the same list.
 pub(crate) const OVERVIEW_KEPT: &[(Key, Modifiers)] = &[(Key::F, Modifiers::CTRL)];
 
 impl OverviewState {

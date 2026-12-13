@@ -1198,7 +1198,8 @@ fn typing_in_search_edits_the_query_and_sends_nothing() {
     // Text typed in the list is not a search.
     press(&mut s, &Event::Text("x".into()));
     assert_eq!(s.list_options().query, "cl");
-    // In the preview Ctrl+F is the terminal's.
+    // In the preview the overlay types Ctrl+F into the terminal (while
+    // Jetty mode is on, the window's menu chord takes it first).
     let mut s = previewing_3();
     press(&mut s, &ctrl_f());
     assert_eq!(s.keyboard(), KeyboardAt::Preview);
