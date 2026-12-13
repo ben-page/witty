@@ -688,14 +688,14 @@ impl ClientApp {
         )]));
     }
 
-    /// A primary press at `pos` with `modifiers` held.
+    /// A primary press at `pos` with `modifiers` held, in one frame.
     pub(super) fn press_with(&mut self, pos: Pos2, modifiers: Modifiers) {
-        self.feed(vec![events::button(
+        self.frame(FrameIn::new(vec![events::button(
             pos,
             PointerButton::Primary,
             true,
             modifiers,
-        )]);
+        )]));
     }
 
     /// A press of `button` at `pos` with `mods` held (from this frame on, as in egui).
