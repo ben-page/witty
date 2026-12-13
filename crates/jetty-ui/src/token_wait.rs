@@ -8,9 +8,9 @@
 //! - **How many wait.** Launches queue, oldest first, and only the oldest
 //!   asks: each opens a window, so none is dropped. A reveal is one slot:
 //!   the latest Open wins, and the one it replaces goes at once without a
-//!   token ([`super::raise::RevealWait::start`]).
+//!   token (`RevealWait::start` in `app/raise.rs`).
 //! - **Where the token comes from.** Both use the window's activator, and
-//!   share its one request ([`super::raise::RaiseUi::token_step`]). Without
+//!   share its one request (`RaiseUi::token_step` in `app/raise.rs`). Without
 //!   one, a launch asks eframe (on X11 its token is the new process's
 //!   startup id) and a reveal goes at once: its token serves only another
 //!   window's activator, which a window without one cannot feed. eframe
@@ -30,13 +30,13 @@ use jetty_platform::ActivationToken;
 
 /// How long an item waits for its activation token before going without
 /// one (some platforms never deliver one).
-pub(super) const TOKEN_WAIT: Duration = Duration::from_millis(300);
+pub(crate) const TOKEN_WAIT: Duration = Duration::from_millis(300);
 /// How often a frame runs while an item waits for its token.
-pub(super) const TOKEN_POLL: Duration = Duration::from_millis(50);
+pub(crate) const TOKEN_POLL: Duration = Duration::from_millis(50);
 
 /// The answer to a token request, as one frame sees it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Answer {
+pub(crate) enum Answer {
     /// None this frame.
     NotYet,
     /// A token.
@@ -48,7 +48,7 @@ pub(super) enum Answer {
 impl Answer {
     /// An answer as text that nothing has checked yet (eframe's): a token if
     /// it meets the rule.
-    pub(super) fn from_text(text: Option<&str>) -> Self {
+    pub(crate) fn from_text(text: Option<&str>) -> Self {
         match text {
             None => Self::NotYet,
             Some(t) => ActivationToken::new(t).map_or(Self::Refused, Self::Token),
@@ -78,7 +78,7 @@ impl From<Option<ActivationToken>> for Answer {
 
 /// One item waiting for its activation token, and when it asked.
 #[derive(Debug)]
-pub(super) struct TokenWait<T> {
+pub(crate) struct TokenWait<T> {
     item: T,
     /// When its token was asked for; `None`: not yet.
     asked: Option<Instant>,
@@ -86,18 +86,18 @@ pub(super) struct TokenWait<T> {
 
 impl<T> TokenWait<T> {
     /// `item`, not yet asking.
-    pub(super) fn new(item: T) -> Self {
+    pub(crate) fn new(item: T) -> Self {
         Self { item, asked: None }
     }
 
     /// Whether it has not asked for its token yet.
-    pub(super) fn to_ask(&self) -> bool {
+    pub(crate) fn to_ask(&self) -> bool {
         self.asked.is_none()
     }
 
     /// Marks it asked at `now`: `true` the first time (ask now), `false`
     /// once it has asked (one request per item).
-    pub(super) fn ask(&mut self, now: Instant) -> bool {
+    pub(crate) fn ask(&mut self, now: Instant) -> bool {
         let first = self.asked.is_none();
         self.asked.get_or_insert(now);
         first
@@ -106,7 +106,7 @@ impl<T> TokenWait<T> {
     /// Whether it goes now given `answer`: an answer arrived (even before
     /// it asked: see the module docs on eframe), or [`TOKEN_WAIT`] has
     /// passed since it asked. One that has not asked waits for its turn.
-    pub(super) fn due(&self, answer: &Answer, now: Instant) -> bool {
+    pub(crate) fn due(&self, answer: &Answer, now: Instant) -> bool {
         answer.arrived()
             || self
                 .asked
@@ -114,19 +114,19 @@ impl<T> TokenWait<T> {
     }
 
     /// The item as it goes, with `answer`'s token if it is one.
-    pub(super) fn go(self, answer: Answer) -> (T, Option<ActivationToken>) {
+    pub(crate) fn go(self, answer: Answer) -> (T, Option<ActivationToken>) {
         (self.item, answer.token())
     }
 
     /// The item, going without a token (replaced, or the window is closing).
-    pub(super) fn into_item(self) -> T {
+    pub(crate) fn into_item(self) -> T {
         self.item
     }
 }
 
 /// What waits on the window's activator: the launch queue or the reveal.
-/// [`super::raise::RaiseUi::token_step`] runs either the same way.
-pub(super) trait TokenWaiter {
+/// `RaiseUi::token_step` (in `app/raise.rs`) runs either the same way.
+pub(crate) trait TokenWaiter {
     /// What goes when an item's wait ends.
     type Out;
 

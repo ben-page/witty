@@ -26,10 +26,10 @@ use jetty_protocol::{
     valid_activation_token,
 };
 
-use super::token_wait::{Answer, TOKEN_POLL, TokenWait, TokenWaiter};
 use super::{ClientApp, WindowTarget};
 use crate::ConnState;
 use crate::focus_report::FocusReport;
+use crate::token_wait::{Answer, TOKEN_POLL, TokenWait, TokenWaiter};
 
 /// The window's side of raising.
 #[derive(Default)]
@@ -64,7 +64,7 @@ pub(super) enum TokenClaim {
 /// The activator's one token request, from the ask until its token is taken or its asker goes
 /// without. The activator answers with no id, so the claim says whose an answer is. A claim ends in
 /// bounded time: its asker takes the token, or goes without after
-/// [`TOKEN_WAIT`](super::token_wait::TOKEN_WAIT) and the claim ends then. An answer to that
+/// [`TOKEN_WAIT`](crate::token_wait::TOKEN_WAIT) and the claim ends then. An answer to that
 /// abandoned request reaches no one: one polled while no claim is held is dropped, and the next ask
 /// replaces the request, so the activator never returns its answer ([`Activator::request_token`]).
 /// No one asks while a claim is held, with one exception: a reveal that replaced a pending reveal
@@ -165,7 +165,7 @@ impl RaiseUi {
         }
     }
 
-    /// `who` went without its token ([`TOKEN_WAIT`](super::token_wait::TOKEN_WAIT) passed): its
+    /// `who` went without its token ([`TOKEN_WAIT`](crate::token_wait::TOKEN_WAIT) passed): its
     /// claim ends, and the next asker may ask at once. A later answer to the abandoned request
     /// reaches no one (see [`Claim`]).
     pub(super) fn give_up(&mut self, who: TokenClaim) {
@@ -208,7 +208,7 @@ impl RaiseUi {
     /// One frame of `waiter`'s wait on the activator for `who`, at `now`: takes a token that
     /// arrived for `who` ([`take_token`](Self::take_token), polled every frame, so a late answer
     /// never serves a later request); the item it serves goes, or goes without once
-    /// [`TOKEN_WAIT`](super::token_wait::TOKEN_WAIT) has passed since it asked (its claim is then
+    /// [`TOKEN_WAIT`](crate::token_wait::TOKEN_WAIT) has passed since it asked (its claim is then
     /// given up); then, if `who` [`may_ask`](Self::may_ask), the item whose turn it is asks.
     /// Returns what goes. The launch queue and the reveal run this same step.
     pub(super) fn token_step<W: TokenWaiter>(
@@ -233,7 +233,7 @@ impl RaiseUi {
     /// One frame of the reveal wait at `now` ([`token_step`](Self::token_step)):
     /// asks for a pending reveal's token when no launch holds the request.
     /// Returns the `Reveal` or `RaiseWorkspace` to send, with its token or
-    /// without after [`TOKEN_WAIT`](super::token_wait::TOKEN_WAIT).
+    /// without after [`TOKEN_WAIT`](crate::token_wait::TOKEN_WAIT).
     fn reveal_step(&mut self, window: &dyn HasDisplayHandle, now: Instant) -> Option<ClientMsg> {
         // Lent out while the step runs (moving it allocates nothing): the step reads the claim, and only a
         // launch's step reads the reveal ([`Self::may_ask`]).
@@ -329,7 +329,7 @@ impl Bring {
 
 /// A `Reveal` or `RaiseWorkspace` waiting for its activation token ([`TokenWait`]): asked for at
 /// the click or key, sent with the token when it arrives or without one after
-/// [`TOKEN_WAIT`](super::token_wait::TOKEN_WAIT). One at a time: a new one replaces it. A window
+/// [`TOKEN_WAIT`](crate::token_wait::TOKEN_WAIT). One at a time: a new one replaces it. A window
 /// with no workspace closes only after its message is sent (`CloseWindow` follows the reveal).
 #[derive(Default)]
 pub(super) struct RevealWait {
@@ -393,7 +393,7 @@ impl TokenWaiter for RevealWait {
     type Out = ClientMsg;
 
     /// The message to send: with the token once it arrives (an answer breaking the rule counts as
-    /// none, sent at once), without one once [`TOKEN_WAIT`](super::token_wait::TOKEN_WAIT) has
+    /// none, sent at once), without one once [`TOKEN_WAIT`](crate::token_wait::TOKEN_WAIT) has
     /// passed since asking. A token with nothing pending is dropped.
     fn poll(&mut self, answer: Answer, now: Instant) -> Option<ClientMsg> {
         if !self.pending.as_ref()?.due(&answer, now) {
@@ -476,7 +476,7 @@ impl ClientApp {
 
     /// From the end of `logic` and of `ui` (the frame of the click or key): takes a token that
     /// arrived, asks for a pending reveal's token, sends the `Reveal` or `RaiseWorkspace` (with its
-    /// token, or without after [`TOKEN_WAIT`](super::token_wait::TOKEN_WAIT)), and closes the
+    /// token, or without after [`TOKEN_WAIT`](crate::token_wait::TOKEN_WAIT)), and closes the
     /// window if it waited for that. Keeps frames coming while a token is awaited: the session sees
     /// its answer only when a frame pumps it.
     pub(super) fn reveal_tokens(&mut self, frame: &eframe::Frame) {
@@ -525,10 +525,10 @@ mod tests {
 
     use jetty_platform::raw_window_handle::DisplayHandle;
 
-    use super::super::token_wait::TOKEN_WAIT;
     use super::super::windows::{LaunchQueue, flush_launches, launch_step};
     use super::super::{OpenWindow, WindowLaunch};
     use super::*;
+    use crate::token_wait::TOKEN_WAIT;
 
     /// Nothing to send now.
     const NONE: Vec<ClientMsg> = Vec::new();

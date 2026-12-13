@@ -16,11 +16,11 @@ use jetty_protocol::{AttachTo, ClientMsg, TabId, TerminalId, WorkspaceId};
 
 use super::commands::wire_index;
 use super::raise::{RaiseUi, TokenClaim};
-use super::token_wait::{Answer, TOKEN_POLL, TokenWait, TokenWaiter};
 use super::{ClientApp, OpenWindow, WindowLaunch, WindowTarget};
 use crate::ConnState;
 use crate::tab_drag::{DropOffers, Release, classify_release, insert_index};
 use crate::tabs::TabDrag;
+use crate::token_wait::{Answer, TOKEN_POLL, TokenWait, TokenWaiter};
 use crate::workspaces::{WorkspaceOutcome, new_workspace};
 
 /// The window's side of opening windows and moving tabs between them.
@@ -114,7 +114,7 @@ impl TokenWaiter for LaunchQueue {
     type Out = WindowLaunch;
 
     /// The next launch to run: the oldest, with the token if one arrived, or without one once
-    /// [`TOKEN_WAIT`](super::token_wait::TOKEN_WAIT) has passed since it asked. A token with no
+    /// [`TOKEN_WAIT`](crate::token_wait::TOKEN_WAIT) has passed since it asked. A token with no
     /// launch waiting is dropped (tokens are single-use and expire). eframe's token that arrives
     /// after its launch went without goes to the next; the activator's is dropped
     /// (`RaiseUi::take_token`).
@@ -157,7 +157,7 @@ pub(super) fn flush_launches(open: &OpenWindow, queue: &mut LaunchQueue) {
 
 /// One frame of launches on a window with an activator, at `now` ([`RaiseUi::token_step`], the step
 /// a reveal runs too): the oldest launch takes a token that arrived for it, or goes without once
-/// [`TOKEN_WAIT`](super::token_wait::TOKEN_WAIT) has passed since it asked (its claim is then given
+/// [`TOKEN_WAIT`](crate::token_wait::TOKEN_WAIT) has passed since it asked (its claim is then given
 /// up); then, if no reveal holds or waits for the window's one request, the oldest launch not yet
 /// asking asks the activator. Returns the launch to run.
 pub(super) fn launch_step(
@@ -262,7 +262,7 @@ impl ClientApp {
     }
 
     /// From `logic`: runs the oldest launch when its token arrives or after
-    /// [`TOKEN_WAIT`](super::token_wait::TOKEN_WAIT) without one, then asks for the next launch's
+    /// [`TOKEN_WAIT`](crate::token_wait::TOKEN_WAIT) without one, then asks for the next launch's
     /// token (one request at a time), repainting every [`TOKEN_POLL`] while one waits. The token
     /// comes from the window's activator when it has one, sharing its one request with reveals
     /// ([`launch_step`]); else from eframe.

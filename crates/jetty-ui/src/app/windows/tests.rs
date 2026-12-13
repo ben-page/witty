@@ -6,9 +6,9 @@ use jetty_config::{Action, WindowMode};
 use jetty_protocol::{AttachTo, LaunchPlace, OverviewRequest, SplitDir};
 
 use super::super::test_support::split;
-use super::super::token_wait::TOKEN_WAIT;
 use super::*;
 use crate::command::Command;
+use crate::token_wait::TOKEN_WAIT;
 
 fn launch_of(workspace: u64) -> WindowLaunch {
     WindowLaunch {

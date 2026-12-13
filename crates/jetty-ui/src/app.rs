@@ -43,8 +43,7 @@
 //! line and the resize-mode hint), `render_changes` (what the renderer
 //! picks up when it is next locked), `scratch` (the drop-down scratch
 //! terminal), `windows` (opening
-//! windows, dragging tabs between them), `token_wait` (waiting for an
-//! activation token, shared by launches and reveals), `workspaces` (the workspace list,
+//! windows, dragging tabs between them), `workspaces` (the workspace list,
 //! workspace commands, renaming, and the preferences the server needs),
 //! `activity_view` (the activity panel beside agent terminals), `overview`
 //! (the Overview: a centred sheet over the whole dimmed window, or all of
@@ -134,7 +133,6 @@ mod tab_bar_tests;
 mod tab_id_tests;
 #[cfg(test)]
 mod test_support;
-mod token_wait;
 mod view;
 mod view_settings;
 mod windows;
