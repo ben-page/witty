@@ -90,7 +90,7 @@ fn setup(transcript: &[u8]) -> Setup {
         cx,
         transcript_len: transcript.len() as u64,
     };
-    // A replay that never reaches the transcript would time nothing worth a limit.
+    // A replay that never reaches the transcript's end would time nothing worth reporting.
     let r = s.replay();
     assert_eq!(
         r.read, s.transcript_len,

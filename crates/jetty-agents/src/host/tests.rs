@@ -1,8 +1,9 @@
 //! The host's unit tests: its configuration and file roots, then its step budget (#282).
 //!
 //! The budget's tests run on the host thread's own state with a clock the test moves: a monitor
-//! step "takes" the milliseconds its input names, and no test sleeps. They live in the crate, not in `tests/host.rs`, because the clock is not a public port
-//! (standards §1.1): only the host thread's private `clock` field takes the fake.
+//! step "takes" the milliseconds its input names, and no test sleeps. They live in the crate, not
+//! in `tests/host.rs`, because the clock is not a public port (standards §1.1): only the host
+//! thread's private `clock` field takes the fake.
 
 use std::collections::HashMap;
 use std::io;
