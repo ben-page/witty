@@ -1,16 +1,18 @@
 //! Input-method composition in the window. `Event::Ime` goes to what has the keyboard
 //! ([`ImeTarget`]): the keyboard's terminal (`key_target`, the scratch terminal when it has the
 //! keyboard), the open search bar, the Overview's search box, or the terminal the Overview's
-//! preview shows while the preview has the keys. In a terminal the preedit is drawn into its grid
-//! (the overlay of [`TermView::set_preedit`]) and a commit goes there as `ClientMsg::Text` (typed
-//! input; the server encodes it); for the preview, into the screen the preview paints (the
-//! window's own view of the terminal, else the streamed one), whose copy shows it through the
-//! crop, and a commit goes to the previewed terminal as the preview's typed text does. In a field
-//! the field draws the preedit after its text and a commit is typed into it. While a preedit
-//! shows no key press, repeat or text reaches the target. Once a frame the window tells egui
-//! where the caret is ([`IMEOutput`], purpose `Terminal` or `Normal`) while IME is allowed, and nothing otherwise, which turns the
-//! platform's IME off. The decisions are pure ([`ImeUi`](crate::ime::ImeUi), [`target_of`], [`allowed`],
-//! [`cursor_rect`], in `crate::ime`); the `ClientApp` methods apply them.
+//! preview shows while the preview has the keys. In a terminal the preedit is drawn into its
+//! grid (the overlay of [`TermView::set_preedit`](crate::term_view::TermView::set_preedit)) and
+//! a commit goes there as `ClientMsg::Text` (typed input; the server encodes it); for the
+//! preview, into the screen the preview paints (the window's own view of the terminal, else the
+//! streamed one), whose copy shows it through the crop, and a commit goes to the previewed
+//! terminal as the preview's typed text does. In a field the field draws the preedit after its
+//! text and a commit is typed into it. While a preedit shows no key press, repeat or text
+//! reaches the target. Once a frame the window tells egui where the caret is ([`IMEOutput`],
+//! purpose `Terminal` or `Normal`) while IME is allowed, and nothing otherwise, which turns the
+//! platform's IME off. The decisions are pure ([`ImeUi`](crate::ime::ImeUi),
+//! [`crate::ime::target_of`], [`crate::ime::allowed`], [`crate::ime::cursor_rect`]); the
+//! `ClientApp` methods apply them.
 
 use egui::Event;
 use egui::output::IMEOutput;
@@ -30,8 +32,9 @@ impl ClientApp {
     /// the previewed terminal as the preview's typed text, or is typed into the field. While
     /// IME is not allowed, what the platform still sends is neither shown nor typed. Nor is what
     /// it sends for a preedit shown in a target that has since lost the keyboard (the
-    /// composition ends there at the next unit), up to the frame's output, which carries the interrupt: winit
-    /// delivers the end of a composition as a batch (an empty preedit, then the commit).
+    /// composition ends there at the next unit), up to the frame's output, which carries the
+    /// interrupt: winit delivers the end of a composition as a batch (an empty preedit, then the
+    /// commit).
     pub(super) fn ime_event(&mut self, unit: &KeyUnit<'_>) -> bool {
         let ev = unit.event;
         // A preedit whose target lost the keys since the frame's boundary
@@ -223,8 +226,9 @@ impl ClientApp {
 
     /// Gives the preedit to what has the keys: drawn into the keyboard's terminal or the screen
     /// the preview paints (or removed when none shows); a field draws it from
-    /// [`ImeUi::preedit_in`](crate::ime::ImeUi::preedit_in). An overlay still in another terminal leaves it first, and one in a
-    /// screen the preview no longer paints (streamed to own or back) leaves that.
+    /// [`ImeUi::preedit_in`](crate::ime::ImeUi::preedit_in). An overlay still in another terminal
+    /// leaves it first, and one in a screen the preview no longer paints (streamed to own or
+    /// back) leaves that.
     fn ime_redraw(&mut self) {
         let target = self.ime_target();
         if let Some(old) = self.ime.other_than(target) {
