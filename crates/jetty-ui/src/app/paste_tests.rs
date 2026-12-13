@@ -5,7 +5,7 @@
 use egui::{Event, Key, PointerButton};
 use jetty_protocol::{ClientMsg, MAX_PASTE, SplitDir, TerminalId, WireText};
 
-use super::test_support::{AREA, button, split, term, term_view};
+use super::test_support::{AREA, FrameIn, button, split, term, term_view};
 use super::{ClientApp, Confirmed, Dialog};
 use crate::command::Command;
 use crate::paste_check::PasteKind;
@@ -236,10 +236,10 @@ fn middle_click_multi_line_asks() {
     app.press_button(p, PointerButton::Middle);
     // The press focuses the pane.
     app.take_sent();
-    app.feed(vec![Event::MiddleClickPaste {
+    app.frame(FrameIn::new(vec![Event::MiddleClickPaste {
         pos: p,
         text: "a\nb".to_owned(),
-    }]);
+    }]));
     assert_eq!(app.take_sent(), []);
     assert_eq!(
         paste_dialog(&app).map(|d| (d.0, d.1)),
