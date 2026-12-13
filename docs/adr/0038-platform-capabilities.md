@@ -36,12 +36,11 @@ functions. The capabilities now live in `src/unix/`, one file each, and the root
   (`DESKTOP_STARTUP_ID` on a new window's launch). The tray (feature `x11`: `server_time`, `click_token`) makes one
   only for a click it received and only when its display is X11 (`WAYLAND_DISPLAY` unset or empty, `DISPLAY` set),
   from the X server's current time read for that click: when its host gave no token with the click, or gave one with no
-  X server time (Plasma's tray host and notification server are Wayland clients and hand out Wayland tokens). A raise never sends
-  `_NET_ACTIVE_WINDOW` with `CurrentTime` (time 0): a made-up time defeats the window manager's focus-stealing rules,
-  which compare times. One known exception: a window that claims a dropped tab still sends `ViewportCommand::Focus`,
-  which winit sends with `CurrentTime`, until #477.
-  A raise the window manager refuses is not silent: a window that is not focused 500 ms after its activation asks for
-  attention.
+  X server time (Plasma's tray host and notification server are Wayland clients and hand out Wayland tokens). A raise
+  never sends `_NET_ACTIVE_WINDOW` with `CurrentTime` (time 0): a made-up time defeats the window manager's
+  focus-stealing rules, which compare times. One known exception: a window that claims a dropped tab still sends
+  `ViewportCommand::Focus`, which winit sends with `CurrentTime`, until #477. A raise the window manager refuses is
+  not silent: a window that is not focused 500 ms after its activation asks for attention.
 - **PTY plumbing is a feature module** (`src/unix/pty.rs`, feature `pty`, which only `jetty-pty` enables). It is Unix
   by nature; the gate's `cargo tree` check keeps `portable-pty` out of the client and the tray.
 - **Desktop modules** name the desktop's interfaces and may use `std::os::unix` for what they speak: `open.rs`
@@ -65,7 +64,7 @@ functions. The capabilities now live in `src/unix/`, one file each, and the root
   dependencies stay cached.
 - It proves one thing: no OS code outside `src/unix/` and the desktop modules, in those crates' libraries with
   default features and `window-session`, and no warning there on either target. It does not check their tests,
-  features `conformance`, `pty`, `wayland` or `desktop-settings`, or any other crate, and it proves nothing about
+  features `conformance`, `pty`, `wayland`, `x11` or `desktop-settings`, or any other crate, and it proves nothing about
   running on Windows or macOS.
 - On Windows the root holds the portable names only: `PlatformError`, `ActivationToken`, `MAX_ACTIVATION_TOKEN`,
   `launch`, `MonospaceFamilies`, the editor plan (`EditorEnv`, `EditorSetting`, `OpenPlan`, `plan_open`), the key
@@ -134,7 +133,7 @@ library crates that depend on `jetty-config` stop compiling for Windows through 
   >   today; an X11 window gets none and its raises only ask for attention. An X11 `WindowSession` with an `Activator`
   >   is required before the first public release (owner decision, 2026-12-11; #448).
 
-  and, in the Windows root's list:
+  and, in Decision, the Windows root's list:
   > feature `window-session` (checked), `WindowSession`, `Activator`, `window_session` and `raw_window_handle`.
 
   Why: X11 raises now activate with the input's time instead of only asking for attention, and only Wayland's session
