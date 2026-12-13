@@ -153,7 +153,7 @@ mod tests {
     use super::*;
     use crate::command::WindowFacts;
     use crate::menus::tree::Entry;
-    use egui::{Event, Key, Modifiers, Pos2};
+    use egui::{Color32, Event, Key, Modifiers, Pos2};
     use jetty_config::default_bindings;
     use jetty_protocol::TabId;
 
@@ -368,6 +368,85 @@ mod tests {
     fn click(app: &mut ClientApp, at: Pos2) {
         menu_frame(app, vec![Event::PointerMoved(at)]);
         menu_frame(app, crate::test_events::click_at(at));
+    }
+
+    /// Where the menu bar drew the title `title` (its text), and the fill of
+    /// the button behind it (transparent when it has none).
+    fn title_look(out: &egui::FullOutput, title: &str) -> (egui::Rect, Color32) {
+        let shapes = super::super::test_support::shapes(out);
+        let text = shapes
+            .iter()
+            .find_map(|s| match s {
+                egui::Shape::Text(t) if t.galley.text() == title => {
+                    Some(t.galley.rect.translate(t.pos.to_vec2()))
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{title:?} is drawn"));
+        let fill = shapes
+            .iter()
+            .filter_map(|s| match s {
+                egui::Shape::Rect(r)
+                    if r.fill != Color32::TRANSPARENT
+                        && r.rect.width() < 150.0 // a button, not the bar
+                        && r.rect.contains(text.center()) =>
+                {
+                    Some((r.rect.area(), r.fill))
+                }
+                _ => None,
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map_or(Color32::TRANSPARENT, |(_, fill)| fill);
+        (text, fill)
+    }
+
+    #[test]
+    fn menu_mode_s_bar_draws_the_selected_title_as_a_selected_button() {
+        use crate::test_events::key_event;
+        let mut app = two_tabs();
+        crate::chrome::install_fonts(&app.ctx);
+        let mut out = menu_frame(&mut app, Vec::new());
+        for _ in 0..3 {
+            out = menu_frame(&mut app, Vec::new());
+        }
+        let titles: Vec<&str> = TOP_MENUS.iter().map(|t| t.title).collect();
+        let before: Vec<_> = titles.iter().map(|t| title_look(&out, t)).collect();
+        assert!(
+            before.iter().all(|(_, fill)| *fill == Color32::TRANSPARENT),
+            "no title is selected outside menu mode: {before:?}"
+        );
+        // An Alt tap enters menu mode on the bar; an arrow moves along it.
+        menu_frame(
+            &mut app,
+            vec![
+                key_event(Key::AltLeft, true, false, Modifiers::ALT),
+                key_event(Key::AltLeft, false, false, Modifiers::NONE),
+            ],
+        );
+        for _ in 0..3 {
+            menu_frame(&mut app, Vec::new());
+        }
+        out = menu_frame(&mut app, vec![crate::test_events::press(Key::ArrowRight)]);
+        for _ in 0..3 {
+            out = menu_frame(&mut app, Vec::new());
+        }
+        let on = app.mode.menu().expect("menu mode");
+        assert_eq!(on.mode, MenuBarMode::Bar);
+        let selected = on.highlight.expect("an arrow selected a title");
+        let after: Vec<_> = titles.iter().map(|t| title_look(&out, t)).collect();
+        for (i, ((was, _), (now, fill))) in before.iter().zip(&after).enumerate() {
+            assert_eq!(
+                *fill != Color32::TRANSPARENT,
+                i == selected,
+                "{}: fill {fill:?}",
+                titles[i]
+            );
+            assert!(
+                (was.min - now.min).length() < 0.5,
+                "{} moved: {was:?} to {now:?}",
+                titles[i]
+            );
+        }
     }
 
     const TAB: usize = 3;
