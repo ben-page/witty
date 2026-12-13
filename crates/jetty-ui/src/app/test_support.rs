@@ -724,9 +724,14 @@ impl ClientApp {
         self.release_button(pos, PointerButton::Primary);
     }
 
-    /// A release of `button` at `pos`.
+    /// A release of `button` at `pos`, in one frame.
     pub(super) fn release_button(&mut self, pos: Pos2, button: PointerButton) {
-        self.feed(vec![events::button(pos, button, false, Modifiers::NONE)]);
+        self.frame(FrameIn::new(vec![events::button(
+            pos,
+            button,
+            false,
+            Modifiers::NONE,
+        )]));
     }
 
     /// egui sees the primary release at `pos`, the app does not: a release
