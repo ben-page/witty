@@ -7,7 +7,8 @@ use super::tab_terms;
 
 /// What a close ends on the server: the closed tabs' (or the pane's)
 /// terminals, and the scratch terminal when the close leaves the workspace
-/// with no tab (the server then ends the window and its scratch terminal).
+/// with no tab (the server then ends the workspace and its scratch terminal; the window does what the workspace's end
+/// decides).
 #[derive(Debug, PartialEq)]
 pub(crate) struct Ended {
     /// The closed tabs' terminals, or the closed pane.

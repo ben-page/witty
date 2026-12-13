@@ -415,6 +415,44 @@ fn a_workspace_view_ends_what_pointed_at_a_gone_terminal() {
     assert!(app.selection.current().is_none());
 }
 
+/// A window in switcher mode whose workspace ended is sent a view of another workspace: every terminal it showed is
+/// gone at once, and the window stays open on the new view.
+#[test]
+fn a_view_of_another_workspace_after_every_shown_terminal_ended_shows_it_in_place() {
+    let mut app = ClientApp::for_test();
+    let peer = app.peer();
+    let both = split(SplitDir::Right, term(1), term(2));
+    peer.deliver(ServerMsg::Workspace(both.clone()));
+    peer.deliver(update(term(1), 1));
+    peer.deliver(update(term(2), 2));
+    drain_frame(&mut app);
+    assert!(app.mirror.term(term(2)).is_some());
+    app.selection
+        .set(Some(Selection::new(term(1), Pos::default())));
+
+    let mut other = both;
+    other.id = WorkspaceId::from(9);
+    other.tabs[0].layout.nodes = [LayoutNode::Leaf(term(3))].into();
+    peer.deliver(ServerMsg::Workspace(other));
+    let out = app.frame(FrameIn::idle());
+
+    assert_eq!(
+        app.mirror.workspace().map(|w| w.id),
+        Some(WorkspaceId::from(9))
+    );
+    for t in [term(1), term(2)] {
+        assert!(app.mirror.term(t).is_none(), "its screen is forgotten");
+        assert!(app.removed.contains(&ViewKey::Terminal(t)));
+    }
+    assert!(app.selection.current().is_none(), "the selection ends");
+    assert!(
+        !viewport_commands(&out).contains(&egui::ViewportCommand::Close),
+        "the window stays open"
+    );
+    assert_eq!(app.conn_state(), Some(ConnState::Ready));
+    assert!(!any_sent(&peer.sent(), |m| matches!(m, ClientMsg::Detach)));
+}
+
 /// What a drag or a held press left behind after a reconnect, as the window
 /// shows it to the new server: the same split (terminal 1 scrolled back with
 /// its activity panel open, terminal 2 reporting the mouse) and the new
