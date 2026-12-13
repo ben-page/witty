@@ -1,24 +1,20 @@
-//! Menu, tab-bar and palette commands: launching profiles, closing panes and
-//! tabs (asking first when a program is running), Reopen, copying and
-//! selecting all, opening the command palette, and the window's facts for them ([`WindowFacts`]).
+//! Menu, tab-bar and palette commands: the dispatcher ([`ClientApp::run`]), closing panes and
+//! tabs (asking first when a program is running), Reopen, opening the command palette, and the
+//! window's facts for them ([`WindowFacts`]). Launching is in `profiles`, copying in `requests`.
 
-use jetty_protocol::{
-    ClientMsg, LaunchPlace, Pos, SessionId, SpanKind, SplitDir, TabId, TerminalId, WireText,
-    WorkspaceView,
-};
+use jetty_protocol::{ClientMsg, SessionId, TabId, TerminalId};
 
 use super::dialogs::quit_all_dialog;
 use super::empty_window::attach_new_profile;
 use super::{ClientApp, Confirmed, Dialog};
 use crate::command::{
-    Command, CommandKind, LaunchCommand, PanelItem, WindowFacts, alone_in_tab, only_terminal,
-    tab_terms,
+    Command, Ended, PanelItem, WindowFacts, alone_in_tab, close_question, only_terminal,
+    pane_close_ends, tabs_close_ends,
 };
 use crate::palette::{BuiltinSource, Palette, PaletteSource};
 use crate::paste_check::PasteKind;
-use crate::profiles::{ReopenError, launch_spec, reopen_launch, split_launch};
+use crate::profiles::{ReopenError, launch_of, reopen_launch};
 use crate::reopen::{Reopen, missing_profile_notice, reopen_request, rerun_choice, rerun_dialog};
-use crate::selection::{CopyTarget, SelKind, Selection};
 
 // A loaded `[selection] word_chars` always fits a `Span` request.
 const _: () = assert!(jetty_config::MAX_WORD_CHARS_BYTES <= jetty_protocol::MAX_WORD_CHARS);
@@ -145,59 +141,6 @@ impl ClientApp {
         }
     }
 
-    /// Starts what a launch command asked for.
-    fn start(&mut self, l: Launch) {
-        match l {
-            Launch::Terminal {
-                profile,
-                place,
-                cwd_from,
-            } => {
-                let index = profile.unwrap_or_else(|| self.settings.get().default_profile_index());
-                self.launch(index, cwd_from, place);
-            }
-            Launch::Split {
-                term,
-                dir,
-                cwd_from,
-            } => {
-                let spec = split_launch(
-                    &self.settings.get().profiles,
-                    profile_of(self.mirror.workspace(), term),
-                    self.settings.get().default_profile_index(),
-                    cwd_from,
-                    self.profiles.home.as_deref(),
-                    self.settings.get().shell_integration.enabled,
-                );
-                let place = LaunchPlace::Split { term, dir };
-                match spec {
-                    Ok(spec) => self.send(ClientMsg::Launch { spec, place }),
-                    Err(e) => self.show_notice(format!("Not launched: {e}")),
-                }
-            }
-            // Commands run in `ui`, after this frame's `logic`: the next
-            // frame asks for the activation token.
-            Launch::Window { cwd_from } => self.new_window(cwd_from, None),
-        }
-    }
-
-    /// Starts the profile at `index` at `place`; a `Current` folder is
-    /// `cwd_from`'s. An index the settings no longer have does nothing.
-    fn launch(&mut self, index: usize, cwd_from: Option<TerminalId>, place: LaunchPlace) {
-        let Some(profile) = self.settings.get().profiles.get(index) else {
-            return;
-        };
-        match launch_spec(
-            profile,
-            cwd_from,
-            self.profiles.home.as_deref(),
-            self.settings.get().shell_integration.enabled,
-        ) {
-            Ok(spec) => self.send(ClientMsg::Launch { spec, place }),
-            Err(e) => self.show_notice(format!("Not launched: {e}")),
-        }
-    }
-
     /// Reopens a recently closed session, asking first when it has a last
     /// command to run again.
     fn reopen(&mut self, session: SessionId) {
@@ -305,89 +248,6 @@ impl ClientApp {
         });
     }
 
-    /// Asks the server for the selected text; it is copied when it arrives.
-    /// The selection names positions, so output arriving meanwhile cannot
-    /// shift it.
-    pub(super) fn copy(&mut self) {
-        let Some(sel) = self.selection.current().cloned() else {
-            return;
-        };
-        self.request_text(&sel, CopyTarget::Clipboard);
-    }
-
-    /// Queues `target` for the answer and asks the server for the text of
-    /// `sel`. Every `SelectRange` goes through here: answers arrive once
-    /// each, in order, and `SelectedText` pops the queue.
-    pub(super) fn request_text(&mut self, sel: &Selection, target: CopyTarget) {
-        if self.mirror.term(sel.term).is_none() {
-            return;
-        }
-        let Some(v) = self.mirror.term(sel.term) else {
-            return;
-        };
-        // No range starts before what the engine still holds: it answers
-        // such a start with nothing.
-        let range = sel.range_within(v.oldest);
-        self.selection.copy_requested(target);
-        self.send(ClientMsg::SelectRange {
-            term: sel.term,
-            range,
-            block: sel.is_block(),
-        });
-    }
-
-    /// The id for the next `Span` or `LinkAt` request: each request this
-    /// window makes carries its own.
-    pub(super) fn next_request_id(&mut self) -> u32 {
-        let request = self.next_request;
-        self.next_request = request.wrapping_add(1);
-        request
-    }
-
-    /// Asks the server for the word around `at` with the configured word
-    /// characters (the loader caps them to fit the request);
-    /// the selection state remembers which answer is wanted
-    /// ([`SelectionState::span_requested`](crate::selection::SelectionState::span_requested)).
-    pub(super) fn request_span(&mut self, term: TerminalId, at: Pos) {
-        // The config keeps `word_chars` within the wire's cap.
-        let word_chars = match WireText::try_new(self.settings.get().selection.word_chars.as_str())
-        {
-            Ok(word_chars) => word_chars,
-            Err(e) => {
-                self.show_notice(format!("Not selected: {e}"));
-                return;
-            }
-        };
-        let request = self.next_request_id();
-        self.selection.span_requested(term, request);
-        self.send(ClientMsg::Span {
-            term,
-            request,
-            at,
-            kind: SpanKind::Word,
-            word_chars,
-        });
-    }
-
-    fn select_all(&mut self, term: TerminalId) {
-        let Some(v) = self.mirror.term(term) else {
-            return;
-        };
-        let Some(last) = v.row_starts.last() else {
-            return;
-        };
-        let sel = Selection {
-            term,
-            anchor: v.oldest,
-            head: Pos::new(last.screen, last.line, u32::MAX),
-            kind: SelKind::Line,
-            word: None,
-        };
-        self.selection.forget_span();
-        self.selection.set(Some(sel.clone()));
-        self.request_text(&sel, CopyTarget::Primary);
-    }
-
     /// Opens the command palette, listing the built-in commands then each
     /// registered source's entries. Built once per opening, and not while
     /// a dialog is open. A row resolves when it is picked.
@@ -408,125 +268,6 @@ impl ClientApp {
 /// A tab index as the protocol carries it.
 pub(super) fn wire_index(i: usize) -> u32 {
     u32::try_from(i).unwrap_or(u32::MAX)
-}
-
-/// What a close ends on the server: the closed tabs' (or the pane's)
-/// terminals, and the scratch terminal when the close leaves the workspace
-/// with no tab (the server then ends the window and its scratch terminal).
-#[derive(Debug, PartialEq)]
-pub(super) struct Ended {
-    /// The closed tabs' terminals, or the closed pane.
-    pub terms: Vec<TerminalId>,
-    /// The scratch terminal, if the close ends it too.
-    pub scratch: Option<TerminalId>,
-}
-
-/// What closing the tabs whose id passes `which` ends.
-pub(super) fn tabs_close_ends(ws: &WorkspaceView, which: &dyn Fn(TabId) -> bool) -> Ended {
-    let mut terms = Vec::new();
-    let mut closed = 0;
-    for tab in ws.tabs.iter().filter(|tab| which(tab.id)) {
-        terms.extend(tab_terms(tab));
-        closed += 1;
-    }
-    Ended {
-        terms,
-        scratch: scratch_if(ws, closed > 0 && closed == ws.tabs.len()),
-    }
-}
-
-/// What closing the pane (or scratch terminal) `term` ends.
-pub(super) fn pane_close_ends(ws: &WorkspaceView, term: TerminalId) -> Ended {
-    let last_pane = match ws.tabs.as_slice() {
-        [only] => tab_terms(only).eq([term]),
-        _ => false,
-    };
-    Ended {
-        terms: vec![term],
-        scratch: scratch_if(ws, last_pane),
-    }
-}
-
-/// The workspace's scratch terminal when `empties` (the close leaves no tab).
-fn scratch_if(ws: &WorkspaceView, empties: bool) -> Option<TerminalId> {
-    ws.scratch.as_ref().filter(|_| empties).map(|s| s.term)
-}
-
-/// Asked when a close would end a busy scratch terminal.
-const SCRATCH_BUSY: &str =
-    "A program is still running in the Scratch Terminal. Close the window's last tab and end it?";
-/// Asked when both the closed terminals and the scratch terminal are busy.
-const BOTH_BUSY: &str = "Programs are still running in this tab and in the Scratch Terminal. \
-     Close the window's last tab and end them?";
-
-/// The question a close asks before it runs, or `None` to close at once.
-/// `own` asks about a busy terminal among `ended.terms`.
-pub(super) fn close_question<'q>(
-    ended: &Ended,
-    busy: impl Fn(TerminalId) -> bool,
-    own: &'q str,
-) -> Option<&'q str> {
-    let own_busy = ended.terms.iter().any(|&t| busy(t));
-    match (own_busy, ended.scratch.is_some_and(&busy)) {
-        (_, false) => own_busy.then_some(own),
-        (false, true) => Some(SCRATCH_BUSY),
-        (true, true) => Some(BOTH_BUSY),
-    }
-}
-
-/// What a launch command starts.
-#[derive(Clone, Debug, PartialEq)]
-enum Launch {
-    /// The profile at `profile` (`None`: the default) at `place`; a
-    /// `Current` folder is `cwd_from`'s.
-    Terminal {
-        profile: Option<usize>,
-        place: LaunchPlace,
-        cwd_from: Option<TerminalId>,
-    },
-    /// A split of `term` that starts what [`split_launch`] picks for its
-    /// profile, in `cwd_from`'s folder.
-    Split {
-        term: TerminalId,
-        dir: SplitDir,
-        cwd_from: Option<TerminalId>,
-    },
-    /// A window on a new workspace whose tab starts in `cwd_from`'s folder.
-    Window { cwd_from: Option<TerminalId> },
-}
-
-/// The name of the profile terminal `t` of `ws` was launched from, if any.
-fn profile_of(ws: Option<&WorkspaceView>, t: TerminalId) -> Option<&str> {
-    ws?.terminals
-        .iter()
-        .find(|v| v.id == t)
-        .and_then(|v| v.profile.as_deref())
-}
-
-/// The launch `cmd` starts (`None` for a command that launches nothing).
-/// Its folder is the keyboard's terminal's, `keys`: the scratch terminal's
-/// while it has the keyboard. A split still goes beside the pane the
-/// command names.
-fn launch_of(cmd: Command, keys: Option<TerminalId>) -> Option<Launch> {
-    let terminal = |profile, place| Launch::Terminal {
-        profile,
-        place,
-        cwd_from: keys,
-    };
-    Some(match cmd.kind() {
-        CommandKind::Launch(LaunchCommand::NewTab) => terminal(None, LaunchPlace::NewTab),
-        CommandKind::Launch(LaunchCommand::NewTabWith(i)) => terminal(Some(i), LaunchPlace::NewTab),
-        CommandKind::Launch(LaunchCommand::Split(term, dir)) => Launch::Split {
-            term,
-            dir,
-            cwd_from: keys,
-        },
-        CommandKind::Launch(LaunchCommand::SplitWith(term, dir, i)) => {
-            terminal(Some(i), LaunchPlace::Split { term, dir })
-        }
-        CommandKind::Launch(LaunchCommand::NewWindow) => Launch::Window { cwd_from: keys },
-        CommandKind::Workspace(_) | CommandKind::Other => return None,
-    })
 }
 
 impl ClientApp {
@@ -620,8 +361,13 @@ impl ClientApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::command::{BOTH_BUSY, SCRATCH_BUSY};
+    use crate::profiles::{Launch, profile_of};
     use jetty_config::Action;
-    use jetty_protocol::{LayoutNode, Pos, PosRange, ScratchView, ScreenView, TabView};
+    use jetty_protocol::{
+        LaunchPlace, LayoutNode, Pos, PosRange, ScratchView, ScreenView, SplitDir, TabView,
+        WorkspaceView,
+    };
 
     use super::super::test_support::{split, with_scratch};
 

@@ -34,7 +34,8 @@
 //! the keyboard mode), `ime` (input-method
 //! composition), `menus` (the menu bar
 //! from the keyboard), `command` (menu and palette
-//! commands, and the window's facts for them), `dialogs` (the modal dialogs and their type), `dialog_slot` (the one owner
+//! commands, and the window's facts for them), `profiles` (starting a launch), `requests` (asking the server for
+//! the selected text and the word at a click), `dialogs` (the modal dialogs and their type), `dialog_slot` (the one owner
 //! of opening and closing them), `dialog_frame` (the frame they share),
 //! `help` (the Help menu's dialogs),
 //! `consent`, `held_dialog`, `name_dialog`, `paste_dialog` and `reopen`
@@ -130,9 +131,11 @@ mod paste_tests;
 mod pointer;
 #[cfg(test)]
 mod pointer_tests;
+mod profiles;
 mod raise;
 mod render_changes;
 mod reopen;
+mod requests;
 mod scratch;
 mod screenshot;
 mod scrollbar;

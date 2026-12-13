@@ -1,15 +1,16 @@
 //! Profiles in the UI: resolving a configured [`Profile`] into the
 //! [`LaunchSpec`] the server runs, the labels the tab bar's profile list and
-//! the Tab menu show, and the command palette's "New Tab: <name>" entries.
+//! the Tab menu show, the command palette's "New Tab: <name>" entries, and the
+//! launch a command starts ([`Launch`], [`launch_of`]).
 
 use jetty_config::{Chord, Profile, ProfileCwd, ProfileSplit, profile_bindings};
 use jetty_protocol::{
-    CapError, LaunchCwd, LaunchSpec, MAX_ARG, MAX_ARGS, SessionView, TerminalId, WireName,
-    WirePath, WireText, WireVec,
+    CapError, LaunchCwd, LaunchPlace, LaunchSpec, MAX_ARG, MAX_ARGS, SessionView, SplitDir,
+    TerminalId, WireName, WirePath, WireText, WireVec, WorkspaceView,
 };
 
 use crate::chords::profile_chord_label;
-use crate::command::{Command, WindowFacts};
+use crate::command::{Command, CommandKind, LaunchCommand, WindowFacts};
 use crate::elide::short_name;
 use crate::palette::{PaletteEntry, PaletteRow, PaletteSource, PaletteTarget};
 
@@ -249,6 +250,61 @@ impl PaletteSource for ProfileSource {
             );
         }
     }
+}
+
+/// What a launch command starts.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Launch {
+    /// The profile at `profile` (`None`: the default) at `place`; a
+    /// `Current` folder is `cwd_from`'s.
+    Terminal {
+        profile: Option<usize>,
+        place: LaunchPlace,
+        cwd_from: Option<TerminalId>,
+    },
+    /// A split of `term` that starts what [`split_launch`] picks for its
+    /// profile, in `cwd_from`'s folder.
+    Split {
+        term: TerminalId,
+        dir: SplitDir,
+        cwd_from: Option<TerminalId>,
+    },
+    /// A window on a new workspace whose tab starts in `cwd_from`'s folder.
+    Window { cwd_from: Option<TerminalId> },
+}
+
+/// The name of the profile terminal `t` of `ws` was launched from, if any.
+pub(crate) fn profile_of(ws: Option<&WorkspaceView>, t: TerminalId) -> Option<&str> {
+    ws?.terminals
+        .iter()
+        .find(|v| v.id == t)
+        .and_then(|v| v.profile.as_deref())
+}
+
+/// The launch `cmd` starts (`None` for a command that launches nothing).
+/// Its folder is the keyboard's terminal's, `keys`: the scratch terminal's
+/// while it has the keyboard. A split still goes beside the pane the
+/// command names.
+pub(crate) fn launch_of(cmd: Command, keys: Option<TerminalId>) -> Option<Launch> {
+    let terminal = |profile, place| Launch::Terminal {
+        profile,
+        place,
+        cwd_from: keys,
+    };
+    Some(match cmd.kind() {
+        CommandKind::Launch(LaunchCommand::NewTab) => terminal(None, LaunchPlace::NewTab),
+        CommandKind::Launch(LaunchCommand::NewTabWith(i)) => terminal(Some(i), LaunchPlace::NewTab),
+        CommandKind::Launch(LaunchCommand::Split(term, dir)) => Launch::Split {
+            term,
+            dir,
+            cwd_from: keys,
+        },
+        CommandKind::Launch(LaunchCommand::SplitWith(term, dir, i)) => {
+            terminal(Some(i), LaunchPlace::Split { term, dir })
+        }
+        CommandKind::Launch(LaunchCommand::NewWindow) => Launch::Window { cwd_from: keys },
+        CommandKind::Workspace(_) | CommandKind::Other => return None,
+    })
 }
 
 #[cfg(test)]
