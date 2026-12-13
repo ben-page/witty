@@ -1030,6 +1030,24 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
             },
         ),
         m("Synced", ServerMsg::Synced { id: 300 }),
+        m("Upgrading", ServerMsg::Upgrading),
+        m(
+            "Relaunch",
+            ServerMsg::Relaunch {
+                exe: jetty_protocol::WirePath::new("/j").expect("short"),
+                args: [
+                    jetty_protocol::WireText::cut("--attach-workspace"),
+                    jetty_protocol::WireText::cut("7"),
+                ]
+                .into(),
+            },
+        ),
+        m(
+            "UpgradeAborted",
+            ServerMsg::UpgradeAborted {
+                text: jetty_protocol::WireText::cut("no"),
+            },
+        ),
     ];
     WireEnum {
         name: "ServerMsg",
@@ -1062,6 +1080,9 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
             ("HandedOff", 25),
             ("Link", 26),
             ("Synced", 27),
+            ("Upgrading", 28),
+            ("Relaunch", 29),
+            ("UpgradeAborted", 30),
         ],
         samples,
         labels: labels!(
@@ -1095,6 +1116,9 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
                 ServerMsg::HandedOff => "HandedOff",
                 ServerMsg::Link { .. } => "Link",
                 ServerMsg::Synced { .. } => "Synced",
+                ServerMsg::Upgrading => "Upgrading",
+                ServerMsg::Relaunch { .. } => "Relaunch",
+                ServerMsg::UpgradeAborted { .. } => "UpgradeAborted",
             ]
         ),
     }

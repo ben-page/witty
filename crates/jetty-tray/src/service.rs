@@ -562,6 +562,10 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
             | ServerMsg::SearchMatches { .. }
             | ServerMsg::HandedOff
             | ServerMsg::Link { .. }
+            // An upgrade is told to windows only; the tray sees its server's connection end.
+            | ServerMsg::Upgrading
+            | ServerMsg::Relaunch { .. }
+            | ServerMsg::UpgradeAborted { .. }
             // Nothing in the tray sends `Sync`.
             | ServerMsg::Synced { .. } => {}
         }

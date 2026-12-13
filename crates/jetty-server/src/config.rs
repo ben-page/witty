@@ -3,6 +3,7 @@
 //! ([`LiveSettings`]), the exit path's waits, and the stand-ins for the
 //! services a test or tool does without.
 
+use std::os::fd::OwnedFd;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -78,6 +79,21 @@ pub struct ServerConfig {
     /// Settings that change while the server runs. The router applies the newest pending value;
     /// `crossbeam_channel::never()` for none.
     pub live: Receiver<LiveSettings>,
+    /// Copies of the locks the composition root holds for the server's run, which an upgrade hands to the newer
+    /// build's server (ADR-0037). `None`: this server cannot hand itself over, and refuses an upgrade.
+    pub locks: Option<ServerLocks>,
+}
+
+/// Copies of the descriptors of the locks a server holds for its run: an upgrade sends them to the newer build's
+/// server, and a passed descriptor keeps its `flock`, since the lock belongs to the open file every copy shares. The
+/// locks themselves stay with the composition root, which lets go of them when the server returns, as without an
+/// upgrade.
+#[derive(Debug)]
+pub struct ServerLocks {
+    /// `server.lock` in the runtime folder.
+    pub server: OwnedFd,
+    /// `state.lock` in the state folder.
+    pub state: OwnedFd,
 }
 
 /// Scrollback lines kept per terminal when nothing sets it: `config.toml`'s default `scrollback_lines`.
@@ -88,7 +104,7 @@ impl ServerConfig {
     /// `spawner` and applies `settings` at start. Every other field has its
     /// production default; the composition root, a tool or a test sets the
     /// fields it needs: no saved layouts, no shell integration scripts, no
-    /// host name, no context, no agents, no tray helper, no keeper and no reloads.
+    /// host name, no context, no agents, no tray helper, no keeper, no reloads and no locks to hand over.
     #[must_use]
     pub fn new(
         store: Box<dyn SessionStore>,
@@ -114,6 +130,7 @@ impl ServerConfig {
             keeper: Arc::new(NoKeeper),
             latency_trace: false,
             live: crossbeam_channel::never(),
+            locks: None,
         }
     }
 }

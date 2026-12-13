@@ -15,7 +15,12 @@
 //!   [`take_replies`](TerminalScript::take_replies));
 //! - [`exit`](TerminalScript::exit) ends the terminal, and so does
 //!   [`TerminalIo::kill`] unless the script [holds](TerminalScript::hold_kill)
-//!   it.
+//!   it;
+//! - [`TerminalIo::pause`] holds what the program writes, and its exit, until
+//!   [`TerminalIo::resume`], as a PTY's kernel buffer holds them while its
+//!   reader is parked; a terminal taken over paused starts so. The script can
+//!   [refuse](TerminalScript::refuse_pause) a pause, as a reader that does
+//!   not park in time makes it fail.
 //!
 //! The sink's ordering contract holds whoever ends the terminal: `exited` is
 //! called once, after the last `damaged` or `events`. Output and the end are

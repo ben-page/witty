@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded};
 use jetty_protocol::{AttachTo, ClientEnv, ServerMsg};
 use jetty_pty::testing::ScriptedSpawner;
-use jetty_server::{ServerConfig, ServerError, run_with_shutdown};
+use jetty_server::{Served, ServerConfig, ServerError, run_with_shutdown};
 use jetty_ui::latency::FrameStamps;
 use jetty_ui::{ConnState, ConnectRequest, Connection, Incoming, over_socket};
 use tempfile::TempDir;
@@ -41,7 +41,7 @@ pub struct Server {
     socket: PathBuf,
     terminals: Arc<ScriptedSpawner>,
     shutdown: Sender<()>,
-    done: Receiver<Result<(), ServerError>>,
+    done: Receiver<Result<Served, ServerError>>,
     /// The server's thread, joined once it has ended.
     thread: Option<thread::JoinHandle<()>>,
     /// Removed after the server returned (fields drop after [`Drop::drop`]).
@@ -108,7 +108,7 @@ impl Drop for Server {
             return;
         }
         match outcome {
-            Ok(Ok(())) => {
+            Ok(Ok(_)) => {
                 if let Some(t) = self.thread.take() {
                     let _ = t.join();
                 }

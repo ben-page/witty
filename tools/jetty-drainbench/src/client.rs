@@ -165,6 +165,9 @@ fn read_loop(
             | ServerMsg::SearchMatches { .. }
             | ServerMsg::HandedOff
             | ServerMsg::Link { .. }
+            | ServerMsg::Upgrading
+            | ServerMsg::Relaunch { .. }
+            | ServerMsg::UpgradeAborted { .. }
             // Nothing in the bench sends `Sync`.
             | ServerMsg::Synced { .. } => continue,
         };

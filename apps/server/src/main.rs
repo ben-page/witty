@@ -16,6 +16,11 @@
 //! no terminals and no clients remain; refusing to start because another
 //! server uses the state folder, it exits 3.
 //!
+//! A server the keeper started says which upgrades it can take part in, and
+//! when the keeper asks it to hand itself to a newer build's server
+//! (ADR-0037), it does; once handed over it exits 0 at once, before any lock,
+//! listener or terminal of its own drops.
+//!
 //! The server the keeper starts gets a hidden `--keeper` after `--foreground`
 //! (a plain start does not): it connects to the keeper as a server, registers
 //! each terminal it starts there, and closes the keeper's copy whenever a
@@ -63,6 +68,7 @@ mod signals;
 mod state_lock;
 mod tray_helper;
 
+use std::os::fd::{AsFd, BorrowedFd};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Instant;
@@ -70,11 +76,11 @@ use std::time::Instant;
 use anyhow::Context;
 use jetty_persist::{JsonLayoutStore, JsonSessionStore};
 use jetty_platform::{
-    PlatformError, config_path, connect_at, listen_at, lock_server, runtime_dir, socket_path_in,
-    state_dir,
+    PlatformError, ServerLock, StateLock, config_path, connect_at, listen_at, lock_server,
+    runtime_dir, socket_path_in, state_dir,
 };
 use jetty_pty::PtySpawner;
-use jetty_server::{ServerConfig, ServerError, run_with_shutdown};
+use jetty_server::{Served, ServerConfig, ServerError, ServerLocks, run_with_shutdown};
 use jetty_server_app::{Composition, OnFailure, Services, compose};
 
 use crate::daemon::{daemonize, serve_exit};
@@ -140,13 +146,13 @@ fn serve(run: &Foreground<'_>) -> anyhow::Result<()> {
         |d| pause_until(lock_deadline, d),
     )
     .context("take the server lock")?;
-    let Some(_lock) = lock else {
+    let Some(server_lock) = lock else {
         return Ok(());
     };
     // Before the listener, so no client reaches a server that will not run. Taken after the server
     // lock, so dropped before it: a server waiting for a finishing one's server lock finds the
     // state folder free.
-    let _state_lock = take_state_lock(&state)?;
+    let state_lock = take_state_lock(&state)?;
     let listener = match listen_at(&socket) {
         Ok(l) => l,
         Err(PlatformError::AlreadyRunning { .. }) => {
@@ -200,7 +206,14 @@ fn serve(run: &Foreground<'_>) -> anyhow::Result<()> {
     }
     cfg.latency_trace = latency_trace;
     cfg.live = live;
+    cfg.locks = handover_locks(&server_lock, state_lock.as_ref());
     let served = run_with_shutdown(listener, cfg, shutdown);
+    if matches!(served, Ok(Served::HandedOver)) {
+        // The newer build's server holds the terminals, the listeners and the locks now (ADR-0037): nothing else
+        // runs or drops here (no keeper finish, no lock or listener drop). The exit closes this process's copies.
+        tracing::info!("handed over to a newer build's server; exiting");
+        std::process::exit(0);
+    }
     // Every terminal is closed in the keeper by now: once it has handled that, it holds nothing for this server,
     // so it does not restart it when it exits. Not after a panic that left the terminals to the keeper: the
     // process exits at once, non-zero (the error below), and the keeper restarts the server, which takes them over.
@@ -210,7 +223,21 @@ fn serve(run: &Foreground<'_>) -> anyhow::Result<()> {
     {
         link.finish(keeper::FINISH_WAIT);
     }
-    served.context("server")?;
+    let _stopped = served.context("server")?;
     tracing::info!("server stopped");
     Ok(())
+}
+
+/// Copies of the locks' descriptors for an upgrade to hand over (`ServerConfig::locks`); `None`, so the server
+/// refuses an upgrade, without the state lock or when a copy fails (logged).
+fn handover_locks(server: &ServerLock, state: Option<&StateLock>) -> Option<ServerLocks> {
+    let copy = |fd: BorrowedFd<'_>| {
+        fd.try_clone_to_owned()
+            .inspect_err(|e| tracing::warn!(error = %e, "an upgrade cannot hand over the locks"))
+            .ok()
+    };
+    Some(ServerLocks {
+        server: copy(server.as_fd())?,
+        state: copy(state?.as_fd())?,
+    })
 }

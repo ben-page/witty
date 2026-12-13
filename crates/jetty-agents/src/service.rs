@@ -1,5 +1,7 @@
 //! What the server and the agent host say to each other.
 
+use std::os::fd::OwnedFd;
+
 use jetty_core::TerminalId;
 use jetty_core::{
     ActivityEvent, AdapterId, AgentSessionId, ConsentChoiceCore, GlobalIntegration, LaunchPlan,
@@ -125,6 +127,19 @@ pub trait AgentService: Send + Sync {
     /// thread. The default knows none.
     fn resume_command(&self, adapter: &AdapterId, session: &AgentSessionId) -> Option<Vec<String>> {
         let _ = (adapter, session);
+        None
+    }
+    /// A copy of the hook socket's listening descriptor, for an upgrade to hand to the new server (ADR-0037).
+    /// `None` without a hook socket, once it was released, or when the copy failed (logged). The default has none.
+    /// Callable on the router thread: it only copies a descriptor.
+    fn copy_hook_listener(&self) -> Option<OwnedFd> {
+        None
+    }
+    /// The upgrade is done: stops taking hook connections, keeping the socket file for the new server, which
+    /// listens on the same socket, and returns this process's descriptor of it to close. Waits for the hook accept
+    /// thread to end, which it does as soon as it is woken. `None` without a hook socket, or when the thread could
+    /// not be woken (logged; the socket is then kept open until the process exits). The default has none.
+    fn release_hooks(&self) -> Option<OwnedFd> {
         None
     }
 }

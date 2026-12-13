@@ -14,9 +14,10 @@ mod tests;
 
 use std::collections::{HashMap, VecDeque};
 use std::io;
+use std::os::fd::OwnedFd;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -244,7 +245,8 @@ pub(crate) enum HostMsg {
 pub struct AgentHost {
     tx: Sender<HostMsg>,
     adapters: Vec<Registered>,
-    _hooks: Option<HookListener>,
+    /// `None` without a hook socket, and once an upgrade released it.
+    hooks: Mutex<Option<HookListener>>,
 }
 
 impl AgentHost {
@@ -300,7 +302,7 @@ impl AgentHost {
         Ok(Arc::new(Self {
             tx,
             adapters,
-            _hooks: hooks,
+            hooks: Mutex::new(hooks),
         }))
     }
 }
@@ -339,6 +341,26 @@ impl AgentService for AgentHost {
     fn resume_command(&self, adapter: &AdapterId, session: &AgentSessionId) -> Option<Vec<String>> {
         let a = self.adapters.iter().find(|a| a.id == *adapter)?;
         guarded("resume command", || a.adapter.resume_command(session)).flatten()
+    }
+
+    fn copy_hook_listener(&self) -> Option<OwnedFd> {
+        let hooks = self.hooks.lock().unwrap_or_else(PoisonError::into_inner);
+        match hooks.as_ref()?.copy_fd() {
+            Ok(fd) => Some(fd),
+            Err(e) => {
+                tracing::warn!(error = %e, "could not copy the hook socket");
+                None
+            }
+        }
+    }
+
+    fn release_hooks(&self) -> Option<OwnedFd> {
+        let hooks = self
+            .hooks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        hooks?.release()
     }
 }
 

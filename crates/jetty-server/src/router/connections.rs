@@ -312,6 +312,11 @@ impl Connections {
         self.send_where(msg, |c| c.shows().is_none());
     }
 
+    /// Sends `msg` to every window, with a workspace or empty (not the tray).
+    pub(super) fn tell_windows(&mut self, msg: &ServerMsg) {
+        self.send_where(msg, Connection::is_window);
+    }
+
     /// Sends `msg` to every tray helper.
     pub(super) fn tell_trays(&mut self, msg: &ServerMsg) {
         self.send_where(msg, |c| matches!(c.role, Role::Tray));

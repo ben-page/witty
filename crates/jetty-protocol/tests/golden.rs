@@ -41,8 +41,8 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_26() {
-    assert_eq!(PROTO_VERSION, 26);
+fn proto_version_is_27() {
+    assert_eq!(PROTO_VERSION, 27);
 }
 
 /// The handshake's bytes never change shape (ADR-0029): a newer or older
@@ -129,7 +129,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "jetty".into(),
         },
-        "08 00 00 00 00 1a 05 6a 65 74 74 79",
+        "08 00 00 00 00 1b 05 6a 65 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).
@@ -927,5 +927,26 @@ fn paste_raw_is_pinned() {
             text: WireText::cut("a\u{1}b"),
         },
         "06 00 00 00 3b 01 03 61 01 62",
+    );
+}
+
+#[test]
+fn upgrade_messages_are_pinned() {
+    // PROTO_VERSION 27, after Synced: Upgrading is ServerMsg variant 28 (0x1c), Relaunch 29 (0x1d) and UpgradeAborted
+    // 30 (0x1e). Relaunch carries the program (a length-prefixed string) and the argument list (a length, then each
+    // length-prefixed string); UpgradeAborted its text.
+    assert_bytes(&ServerMsg::Upgrading, "01 00 00 00 1c");
+    assert_bytes(
+        &ServerMsg::Relaunch {
+            exe: WirePath::new("/j").expect("short"),
+            args: [WireText::cut("--overview")].into(),
+        },
+        "10 00 00 00 1d 02 2f 6a 01 0a 2d 2d 6f 76 65 72 76 69 65 77",
+    );
+    assert_bytes(
+        &ServerMsg::UpgradeAborted {
+            text: WireText::cut("no"),
+        },
+        "04 00 00 00 1e 02 6e 6f",
     );
 }

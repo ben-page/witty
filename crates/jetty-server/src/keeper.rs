@@ -8,7 +8,7 @@ use std::os::fd::OwnedFd;
 use crossbeam_channel::{Receiver, Sender};
 use jetty_core::TerminalId;
 
-use crate::router::RouterMsg;
+use crate::router::{RouterMsg, TakeoverMsg};
 
 /// What every window is told, once, when the keeper is gone while the server runs.
 pub const KEEPER_LOST_NOTICE: &str =
@@ -90,5 +90,15 @@ impl KeeperEvents {
     pub fn lost(&self) {
         // A server that is gone no longer cares.
         let _ = self.0.send(RouterMsg::KeeperLost);
+    }
+
+    /// The keeper asks this server to hand itself to a newer build's (`HandoffRequested`, ADR-0037): `client` is the
+    /// newer client program's path (OS bytes), each window's relaunch, and `channel` this server's end of the
+    /// socketpair the new server holds the other end of. The router answers on the channel (see `takeover`).
+    pub fn handoff_requested(&self, client: Vec<u8>, channel: OwnedFd) {
+        let _ = self.0.send(RouterMsg::Takeover(TakeoverMsg::Requested {
+            client,
+            channel,
+        }));
     }
 }

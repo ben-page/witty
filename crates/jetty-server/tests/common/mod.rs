@@ -31,7 +31,7 @@ use jetty_protocol::{
 use jetty_pty::PtySpawner;
 use jetty_pty::testing::ScriptedSpawner;
 use jetty_server::{
-    ExitWaits, HelperExit, HelperLauncher, LiveSettings, ServerConfig, ServerError,
+    ExitWaits, HelperExit, HelperLauncher, LiveSettings, Served, ServerConfig, ServerError,
     run_with_shutdown,
 };
 use jetty_term::ports::{PtyError, SpawnSpec, TerminalIo, TerminalSink, TerminalSpawner};
@@ -124,7 +124,7 @@ pub struct TestServer {
     /// whose caller holds the only sender (`start_with_shutdown`), so that
     /// dropping it really disconnects the channel.
     shutdown: Option<Sender<()>>,
-    done: Receiver<Result<(), ServerError>>,
+    done: Receiver<Result<Served, ServerError>>,
     exited: bool,
 }
 
@@ -142,7 +142,7 @@ impl TestServer {
         Self::start_inner(
             state,
             real_config(state),
-            |_| {},
+            |_, _| {},
             ExitWaits::default(),
             None,
         )
@@ -165,7 +165,7 @@ impl TestServer {
         let mut s = Self::start_inner(
             state.path(),
             real_config(state.path()),
-            tweak,
+            |cfg, _| tweak(cfg),
             waits,
             Some(rx),
         );
@@ -184,7 +184,13 @@ impl TestServer {
     /// while a [`GatedStore`] is closed).
     pub fn start_with_waits(tweak: impl FnOnce(&mut ServerConfig), waits: ExitWaits) -> Self {
         let state = tempfile::tempdir().expect("state dir");
-        let mut s = Self::start_inner(state.path(), real_config(state.path()), tweak, waits, None);
+        let mut s = Self::start_inner(
+            state.path(),
+            real_config(state.path()),
+            |cfg, _| tweak(cfg),
+            waits,
+            None,
+        );
         s.state_tmp = Some(state);
         s
     }
@@ -198,7 +204,7 @@ impl TestServer {
         let mut s = Self::start_inner(
             state.path(),
             real_config(state.path()),
-            |cfg| {
+            |cfg, _| {
                 tweak(cfg);
                 cfg.live = rx;
             },
@@ -219,7 +225,7 @@ impl TestServer {
     /// included).
     pub fn scripted_with(tweak: impl FnOnce(&mut ServerConfig)) -> (Self, Arc<ScriptedSpawner>) {
         let state = tempfile::tempdir().expect("state dir");
-        let (mut s, spawner) = Self::scripted_inner(state.path(), false, tweak, None);
+        let (mut s, spawner) = Self::scripted_inner(state.path(), false, |cfg, _| tweak(cfg), None);
         s.state_tmp = Some(state);
         (s, spawner)
     }
@@ -230,6 +236,15 @@ impl TestServer {
         state: &Path,
         tweak: impl FnOnce(&mut ServerConfig),
     ) -> (Self, Arc<ScriptedSpawner>) {
+        Self::scripted_inner(state, true, |cfg, _| tweak(cfg), None)
+    }
+
+    /// Like [`scripted_in`](Self::scripted_in), `tweak` also given the server's runtime folder, where its socket is,
+    /// so a test puts there what a real server holds beside it (the hook socket, the server lock).
+    pub fn scripted_in_runtime(
+        state: &Path,
+        tweak: impl FnOnce(&mut ServerConfig, &Path),
+    ) -> (Self, Arc<ScriptedSpawner>) {
         Self::scripted_inner(state, true, tweak, None)
     }
 
@@ -237,14 +252,14 @@ impl TestServer {
     /// sends.
     pub fn scripted_in_with_shutdown(state: &Path) -> (Self, Arc<ScriptedSpawner>, Sender<()>) {
         let (tx, rx) = bounded(1);
-        let (s, spawner) = Self::scripted_inner(state, true, |_| {}, Some(rx));
+        let (s, spawner) = Self::scripted_inner(state, true, |_, _| {}, Some(rx));
         (s, spawner, tx)
     }
 
     fn scripted_inner(
         state: &Path,
         stored: bool,
-        tweak: impl FnOnce(&mut ServerConfig),
+        tweak: impl FnOnce(&mut ServerConfig, &Path),
         caller_shutdown: Option<Receiver<()>>,
     ) -> (Self, Arc<ScriptedSpawner>) {
         let spawner = ScriptedSpawner::new();
@@ -254,9 +269,9 @@ impl TestServer {
             cfg.store = Box::new(JsonSessionStore::new(state));
             cfg.layouts = Box::new(JsonLayoutStore::new(state));
         }
-        tweak(&mut cfg);
+        // `start_inner` sets the waits before `tweak`, which may change them.
         let waits = cfg.exit_waits;
-        let s = Self::start_inner(state, cfg, |_| {}, waits, caller_shutdown);
+        let s = Self::start_inner(state, cfg, tweak, waits, caller_shutdown);
         (s, spawner)
     }
 
@@ -275,7 +290,7 @@ impl TestServer {
     fn start_inner(
         state: &Path,
         mut cfg: ServerConfig,
-        tweak: impl FnOnce(&mut ServerConfig),
+        tweak: impl FnOnce(&mut ServerConfig, &Path),
         waits: ExitWaits,
         caller_shutdown: Option<Receiver<()>>,
     ) -> Self {
@@ -293,7 +308,7 @@ impl TestServer {
         let sock = socket_path_in(&dir);
         let listener = listen_at(&sock).expect("listen_at");
         cfg.exit_waits = waits;
-        tweak(&mut cfg);
+        tweak(&mut cfg, &dir);
         let (tx, done) = unbounded();
         thread::Builder::new()
             .name("test-server".into())
@@ -327,9 +342,10 @@ impl TestServer {
         connect_at(&self.sock).expect("connect_at")
     }
 
-    /// Waits for `run` to return and asserts it returned `Ok`.
+    /// Waits for `run` to return and asserts it stopped as usual.
     pub fn wait_exit(&mut self) {
-        self.wait_result().expect("server returned an error");
+        let served = self.wait_result().expect("server returned an error");
+        assert_eq!(served, Served::Stopped);
     }
 
     /// Whether `run` is still running: has not returned. Never blocks.
@@ -338,7 +354,7 @@ impl TestServer {
     }
 
     /// Waits for `run` to return and returns what it returned.
-    pub fn wait_result(&mut self) -> Result<(), ServerError> {
+    pub fn wait_result(&mut self) -> Result<Served, ServerError> {
         match self.done.recv_timeout(LIVENESS) {
             Ok(r) => {
                 self.exited = true;

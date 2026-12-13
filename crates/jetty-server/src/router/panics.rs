@@ -62,7 +62,8 @@ pub(super) fn blamed(msg: &RouterMsg) -> Option<Blame> {
         | RouterMsg::Attach(_)
         | RouterMsg::ClientGone(_)
         | RouterMsg::HelperEnded(..)
-        | RouterMsg::KeeperLost => return None,
+        | RouterMsg::KeeperLost
+        | RouterMsg::Takeover(_) => return None,
     };
     Some(Blame {
         term,

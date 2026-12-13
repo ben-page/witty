@@ -179,7 +179,10 @@ fn serve<T>(
     // End whatever is left and wait for the server.
     let _ = session.client.send(&ClientMsg::QuitAll);
     match done.recv_timeout(STEP_TIMEOUT) {
-        Ok(r) => r.context("server")?,
+        // The bench's server never hands itself over: how it stopped does not matter.
+        Ok(r) => {
+            let _ = r.context("server")?;
+        }
         Err(_) => bail!("server did not exit"),
     }
     Ok(result)

@@ -88,6 +88,22 @@ impl LayoutSaver {
         save
     }
 
+    /// An upgrade begins (ADR-0037): `layout`, the layouts as it begins, is saved now, whatever was saved before
+    /// (a new server that cannot read the state part reads them from disk), and nothing more while it runs.
+    pub(crate) fn hold(&mut self, layout: &SavedLayout) {
+        self.due = None;
+        self.frozen = true;
+        self.ended_since_save = false;
+        self.last = Some(without_titles(layout));
+    }
+
+    /// The upgrade did not happen: saves go on, the first one due a delay after `now`, since the layouts may have
+    /// changed while they were held.
+    pub(crate) fn unhold(&mut self, now: Instant) {
+        self.frozen = false;
+        self.changed(now);
+    }
+
     /// The model can no longer be trusted (a panic ends everything): nothing more is saved, so the layouts last
     /// saved are the ones the next server restores, as after a crash.
     pub(crate) fn abandon(&mut self) {
@@ -191,6 +207,28 @@ mod tests {
             s.due(t0 + D * 3, || layout("/b", "x")),
             None,
             "nothing pending"
+        );
+    }
+
+    /// An upgrade saves the layouts once as it begins, whatever was saved before, and nothing while it runs; once it
+    /// is abandoned, saves go on, the first due a delay later.
+    #[test]
+    fn an_upgrade_holds_the_saves_and_an_abort_lets_them_go_on() {
+        let t0 = Instant::now();
+        let mut s = LayoutSaver::new(D);
+        s.changed(t0);
+        assert!(s.due(t0 + D, || layout("/a", "x")).is_some());
+        s.changed(t0 + D);
+        s.hold(&layout("/a", "x"));
+        assert_eq!(s.deadline(), None, "the pending save was dropped");
+        s.changed(t0 + D * 2);
+        assert_eq!(s.deadline(), None, "a change while held saves nothing");
+        assert_eq!(s.due(t0 + D * 9, || layout("/b", "x")), None);
+        s.unhold(t0 + D * 10);
+        assert_eq!(s.deadline(), Some(t0 + D * 11));
+        assert_eq!(
+            s.due(t0 + D * 11, || layout("/b", "x")),
+            Some(layout("/b", "x"))
         );
     }
 

@@ -20,6 +20,8 @@ pub const STORE_WAIT: Duration = Duration::from_secs(5);
 enum Save {
     Recent(Vec<SessionRecord>),
     Layout(SavedLayout),
+    /// Answered once every save queued before it is written.
+    Flush(Sender<()>),
 }
 
 /// Writes Recently closed lists to a [`SessionStore`] and saved workspace
@@ -60,11 +62,12 @@ impl PersistWriter {
                 // `recv` fails once the queue is closed and empty.
                 while let Ok(first) = rx.recv() {
                     // Only the newest save of each kind matters.
-                    let (mut recent, mut layout) = (None, None);
+                    let (mut recent, mut layout, mut flushes) = (None, None, Vec::new());
                     for save in std::iter::once(first).chain(rx.try_iter()) {
                         match save {
                             Save::Recent(items) => recent = Some(items),
                             Save::Layout(l) => layout = Some(l),
+                            Save::Flush(done) => flushes.push(done),
                         }
                     }
                     if let Some(items) = recent {
@@ -72,6 +75,9 @@ impl PersistWriter {
                     }
                     if let Some(l) = layout {
                         save_layout_logged(&*layouts, &newer_layouts, &l);
+                    }
+                    for done in flushes {
+                        let _ = done.send(());
                     }
                 }
             })?;
@@ -92,6 +98,14 @@ impl PersistWriter {
     /// Queues the workspace layouts to be written. Never blocks.
     pub(crate) fn save_layout(&self, layout: SavedLayout) {
         self.queue(Save::Layout(layout));
+    }
+
+    /// A receiver that gets one message once every save queued before this call is written (or failed, logged).
+    /// Disconnected instead when the writer is gone. Never blocks.
+    pub(crate) fn flushed(&self) -> Receiver<()> {
+        let (done, flushed) = bounded(1);
+        self.queue(Save::Flush(done));
+        flushed
     }
 
     fn queue(&self, save: Save) {
@@ -261,6 +275,32 @@ mod tests {
         w.finish();
         assert_eq!(*seen.lock().expect("seen"), vec![rec(1), rec(2)]);
         assert_eq!(*layouts.0.lock().expect("layouts"), vec![layout("b")]);
+    }
+
+    /// `flushed` answers once every save queued before it is written, and not before: an upgrade waits on it so a
+    /// new server that reads the layouts from disk reads the ones it began with.
+    #[test]
+    fn flushed_answers_once_what_was_queued_before_is_written() {
+        let (store, seen, started, gate) = store();
+        let layouts = Layouts::default();
+        let mut w =
+            PersistWriter::spawn(Box::new(store), Box::new(layouts.clone()), LONG).expect("spawn");
+        // Declared after the writer, so a failing assert drops it first: the writer's drop waits for the save it holds.
+        let gate = gate;
+        w.save(rec(1));
+        started.recv().expect("first save started");
+        w.save_layout(layout("a"));
+        let flushed = w.flushed();
+        assert!(flushed.try_recv().is_err(), "answered before the save ran");
+        gate.send(()).expect("release");
+        assert_eq!(flushed.recv_timeout(LIVENESS), Ok(()));
+        assert_eq!(*layouts.0.lock().expect("layouts"), vec![layout("a")]);
+        assert_eq!(*seen.lock().expect("seen"), vec![rec(1)]);
+        w.finish();
+        assert!(
+            w.flushed().recv_timeout(LIVENESS).is_err(),
+            "a finished writer answers nothing"
+        );
     }
 
     /// Refuses every layout save as a newer file refuses it.

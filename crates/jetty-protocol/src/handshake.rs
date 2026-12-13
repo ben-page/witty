@@ -156,7 +156,10 @@ where
         | ServerMsg::SearchMatches { .. }
         | ServerMsg::HandedOff
         | ServerMsg::Link { .. }
-        | ServerMsg::Synced { .. } => Err(HandshakeError::NotWelcome),
+        | ServerMsg::Synced { .. }
+        | ServerMsg::Upgrading
+        | ServerMsg::Relaunch { .. }
+        | ServerMsg::UpgradeAborted { .. } => Err(HandshakeError::NotWelcome),
     }
 }
 

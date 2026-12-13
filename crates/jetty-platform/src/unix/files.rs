@@ -3,7 +3,7 @@
 
 use std::fs::{File, OpenOptions};
 use std::io;
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -257,7 +257,16 @@ pub fn create_private_dir_all(path: &Path) -> io::Result<()> {
 /// OS if the process dies).
 #[derive(Debug)]
 pub struct ServerLock {
-    _file: File,
+    file: File,
+}
+
+/// The lock file's descriptor: a copy (`try_clone_to_owned`) passed to another process keeps the lock held while
+/// either is open, since an `flock` belongs to the open file, which every copy shares. An upgrade hands it to the new
+/// server this way (ADR-0037).
+impl AsFd for ServerLock {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.file.as_fd()
+    }
 }
 
 /// Takes the server lock `<runtime_dir>/server.lock` (mode 0600, never
@@ -269,7 +278,7 @@ pub struct ServerLock {
 pub fn lock_server(runtime_dir: &Path) -> Result<ServerLock, PlatformError> {
     let path = runtime_dir.join("server.lock");
     lock_exclusive(&path, PlatformError::AlreadyRunning { path: path.clone() })
-        .map(|file| ServerLock { _file: file })
+        .map(|file| ServerLock { file })
 }
 
 /// Exclusive lock on the state folder, held by the server for its whole run so
@@ -277,7 +286,14 @@ pub fn lock_server(runtime_dir: &Path) -> Result<ServerLock, PlatformError> {
 /// OS if the process dies).
 #[derive(Debug)]
 pub struct StateLock {
-    _file: File,
+    file: File,
+}
+
+/// The lock file's descriptor, as for [`ServerLock`].
+impl AsFd for StateLock {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.file.as_fd()
+    }
 }
 
 /// Takes the state lock `<state_dir>/state.lock` (mode 0600, never truncated)
@@ -289,7 +305,7 @@ pub fn lock_state(state_dir: &Path) -> Result<StateLock, PlatformError> {
     create_private_dir_all(state_dir).map_err(|e| PlatformError::io("create", state_dir, e))?;
     let path = state_dir.join("state.lock");
     lock_exclusive(&path, PlatformError::StateInUse { path: path.clone() })
-        .map(|file| StateLock { _file: file })
+        .map(|file| StateLock { file })
 }
 
 /// Opens `path` (mode 0600, never truncated) and locks it exclusively without

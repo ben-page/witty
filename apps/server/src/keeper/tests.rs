@@ -61,8 +61,26 @@ fn listener() -> (SeqListener, PathBuf, tempfile::TempDir) {
     (seq_listen_at(&path).expect("listen"), path, dir)
 }
 
-/// A link to a fake keeper that welcomed it, the fake, and what `lost` reports.
+/// A link to a fake keeper that welcomed it, the fake, and what `lost` reports. The link's `ServerInfo` is taken.
 fn linked() -> (KeeperLink, Fake, Receiver<()>, tempfile::TempDir) {
+    let (link, mut fake, lost, dir) = linked_at(KEEPER_PROTO, |_, _| {});
+    assert_eq!(
+        fake.recv_plain(),
+        ToKeeper::ServerInfo {
+            takeover_proto: TAKEOVER_PROTO,
+            build: env!("CARGO_PKG_VERSION").to_owned(),
+        },
+        "a server says what upgrades it takes part in once welcomed"
+    );
+    (link, fake, lost, dir)
+}
+
+/// A link to a fake keeper that welcomed it in version `proto`, handing each `HandoffRequested` to `handoff`; the
+/// fake, and what `lost` reports.
+fn linked_at(
+    proto: u32,
+    handoff: impl Fn(Vec<u8>, OwnedFd) + Send + Sync + 'static,
+) -> (KeeperLink, Fake, Receiver<()>, tempfile::TempDir) {
     let (listener, path, dir) = listener();
     let keeper = thread::spawn(move || {
         let mut fake = Fake {
@@ -76,20 +94,53 @@ fn linked() -> (KeeperLink, Fake, Receiver<()>, tempfile::TempDir) {
                 role: Role::Server
             }
         );
-        fake.send(
-            &FromKeeper::Welcome {
-                proto: KEEPER_PROTO,
-            },
-            &[],
-        );
+        fake.send(&FromKeeper::Welcome { proto }, &[]);
         fake
     });
     let (lost_tx, lost) = unbounded();
-    let link = connect(&path, move || {
-        let _ = lost_tx.send(());
-    })
+    let link = connect(
+        &path,
+        move || {
+            let _ = lost_tx.send(());
+        },
+        handoff,
+    )
     .expect("connect");
     (link, keeper.join().expect("the fake keeper"), lost, dir)
+}
+
+/// A keeper of version 1 has no `ServerInfo`: the server does not send it.
+#[test]
+fn a_server_says_nothing_of_upgrades_to_a_keeper_without_them() {
+    let (link, mut fake, _lost, _dir) = linked_at(1, |_, _| {});
+    link.close(t(1));
+    assert_eq!(fake.recv_plain(), ToKeeper::Close { terminal: wire(1) });
+}
+
+/// The keeper's `HandoffRequested` reaches the router with the newer client's path and this server's end of the
+/// channel, which talks to the other end.
+#[test]
+fn a_handoff_request_is_handed_on_with_its_channel() {
+    let (got_tx, got) = unbounded();
+    let (_link, mut fake, _lost, _dir) = linked_at(KEEPER_PROTO, move |client, channel| {
+        let _ = got_tx.send((client, channel));
+    });
+    let _info = fake.recv_plain();
+    let (ours, theirs) = jetty_platform::seq_pair().expect("pair");
+    let ours = OwnedFd::from(ours);
+    fake.send(
+        &FromKeeper::HandoffRequested {
+            client: b"/opt/new/jetty".to_vec(),
+        },
+        &[ours.as_fd()],
+    );
+    let (client, channel) = got.recv_timeout(LIVENESS).expect("handed on");
+    assert_eq!(client, b"/opt/new/jetty");
+    let channel = SeqStream::from(channel);
+    send_with_fds(&theirs, b"hi", &[]).expect("send");
+    let mut buf = [0u8; 8];
+    let (n, _) = recv_with_fds(&channel, &mut buf, 0).expect("receive");
+    assert_eq!(&buf[..n], b"hi");
 }
 
 /// A pipe as two owned descriptors, and a second copy of its read end to read what reaches it.
@@ -327,10 +378,10 @@ fn a_keeper_that_refuses_is_not_connected() {
         fake.send(&FromKeeper::Refused { keeper_proto: 99 }, &[]);
         fake
     });
-    let err = connect(&path, || {}).err().expect("refused");
+    let err = connect(&path, || {}, |_, _| {}).err().expect("refused");
     assert!(format!("{err:#}").contains("99"), "{err:#}");
     drop(keeper.join());
 
     let missing = path.with_file_name("none.sock");
-    assert!(connect(&missing, || {}).is_err());
+    assert!(connect(&missing, || {}, |_, _| {}).is_err());
 }

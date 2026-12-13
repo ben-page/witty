@@ -7,6 +7,7 @@
 
 use std::convert::Infallible;
 use std::io;
+use std::os::fd::{BorrowedFd, OwnedFd};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
@@ -14,7 +15,10 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, bounded};
 use jetty_core::WindowId;
-use jetty_platform::{Listener, Stream, accept, peer_is_us, set_read_timeout};
+use jetty_platform::{
+    Listener, Stream, accept, listener_fd, listener_into_fd, peer_is_us, set_read_timeout,
+    wake_accept,
+};
 use jetty_protocol::{
     ClientMsg, FrameReader, MAX_CLIENT_FRAME, MAX_HANDSHAKE_FRAME, PROTO_VERSION, SUPPORTED_PROTOS,
     ServerMsg, WireText, WireVersion, pick_proto, validate_client_msg, write_msg,
@@ -125,6 +129,7 @@ impl Welcoming {
 /// file by path: if the accept thread cannot be woken or joined, the
 /// listener is kept open until the process exits instead, so the thread can
 /// never drop it later and remove a newer server's file at the same path.
+/// An upgrade [releases](Self::release) it instead, the file kept.
 pub(crate) struct Listening {
     listener: Option<Arc<Listener>>,
     accept: Option<thread::JoinHandle<()>>,
@@ -222,6 +227,48 @@ impl Listening {
             Joined::TimedOut => {
                 tracing::error!("the accept thread did not stop; leaving it running");
                 held.keep_open();
+            }
+        }
+    }
+
+    /// The listening socket, while listening.
+    pub(crate) fn listener_fd(&self) -> Option<BorrowedFd<'_>> {
+        self.listener.as_deref().map(listener_fd)
+    }
+
+    /// An upgrade is done (ADR-0037): stops listening here while the socket goes on listening for the new server,
+    /// which holds a copy. As [`stop`](Self::stop), no handshake sends `Welcome` from here on and the accept thread
+    /// is joined (bounded), but it is woken without shutting the socket down, and the socket file is kept: the
+    /// socket's descriptor is returned for the caller to close. `None` when listening had stopped, or when the
+    /// accept thread could not be woken or did not end in time: the listener is then kept open until the process
+    /// exits (as `stop` keeps it), so no later drop removes the file.
+    pub(crate) fn release(mut self) -> Option<OwnedFd> {
+        let listener = self.listener.take()?;
+        let held = KeptUnlessReleased(Some(listener));
+        self.welcoming.close();
+        if let Err(e) = held.0.as_deref().map_or(Ok(()), wake_accept) {
+            tracing::error!(error = %e, "could not wake the accept loop; leaving it running");
+            held.keep_open();
+            return None;
+        }
+        match join_within(&self.ended, self.accept.take(), self.accept_wait) {
+            Joined::Ended { panicked } => {
+                if panicked {
+                    tracing::error!("the accept thread panicked");
+                }
+                match held.release().map(Arc::try_unwrap) {
+                    Some(Ok(listener)) => Some(listener_into_fd(listener)),
+                    Some(Err(shared)) => {
+                        keep_open(shared);
+                        None
+                    }
+                    None => None,
+                }
+            }
+            Joined::TimedOut => {
+                tracing::error!("the accept thread did not stop; leaving it running");
+                held.keep_open();
+                None
             }
         }
     }

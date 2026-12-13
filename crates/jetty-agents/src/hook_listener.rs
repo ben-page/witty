@@ -5,6 +5,7 @@
 //! silent or slow peer never delays another.
 
 use std::io::{self, Read};
+use std::os::fd::OwnedFd;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -15,7 +16,8 @@ use crossbeam_channel::Sender;
 use jetty_core::AdapterId;
 use jetty_core::TerminalId;
 use jetty_platform::{
-    Listener, Stream, accept, listen_at, peer_is_us, set_read_timeout, shutdown_listener,
+    Listener, Stream, accept, listen_at, listener_fd, listener_into_fd, peer_is_us,
+    set_read_timeout, shutdown_listener, wake_accept,
 };
 use serde_json::Value;
 
@@ -32,9 +34,11 @@ const ACCEPT_BACKOFF: Duration = Duration::from_millis(50);
 /// The accept thread's name.
 const THREAD_NAME: &str = "jetty-agents-hooks";
 
-/// The listening hook socket. Dropping it stops the accept thread and removes the socket file.
+/// The listening hook socket. Dropping it stops the accept thread and removes the socket file;
+/// [`release`](Self::release) stops the thread and keeps the file.
 pub(crate) struct HookListener {
-    listener: Arc<Listener>,
+    /// `None` once released.
+    listener: Option<Arc<Listener>>,
     stop: Arc<AtomicBool>,
     accept: Option<thread::JoinHandle<()>>,
 }
@@ -60,17 +64,60 @@ impl HookListener {
                 source,
             })?;
         Ok(Self {
-            listener,
+            listener: Some(listener),
             stop,
             accept: Some(accept),
         })
+    }
+
+    /// A copy of the listening socket's descriptor, for an upgrade to hand to the new server (ADR-0037).
+    ///
+    /// # Errors
+    /// The copy failed (no descriptors left), or the listener was released.
+    pub(crate) fn copy_fd(&self) -> io::Result<OwnedFd> {
+        let listener = self
+            .listener
+            .as_deref()
+            .ok_or(io::ErrorKind::NotConnected)?;
+        listener_fd(listener).try_clone_to_owned()
+    }
+
+    /// Stops taking connections while the socket goes on listening for whoever else holds it (an upgrade's new
+    /// server): the accept thread is woken without shutting the socket down and joined, and the socket's descriptor
+    /// is returned with its file left at its path. `None` when the thread could not be woken: it is left blocked,
+    /// and the listener kept open until the process exits, so no later drop removes the file.
+    pub(crate) fn release(mut self) -> Option<OwnedFd> {
+        let listener = self.listener.take()?;
+        self.stop.store(true, Ordering::Release);
+        if let Err(e) = wake_accept(&listener) {
+            tracing::warn!(error = %e, "could not wake the hook accept thread; leaving it");
+            // The thread holds a handle too: leaking this one means the last is never dropped.
+            std::mem::forget(listener);
+            drop(self.accept.take());
+            return None;
+        }
+        // Woken, the thread drops its handle once it has seen `stop`.
+        if let Some(t) = self.accept.take() {
+            let _ = t.join();
+        }
+        match Arc::try_unwrap(listener) {
+            Ok(l) => Some(listener_into_fd(l)),
+            Err(shared) => {
+                std::mem::forget(shared);
+                None
+            }
+        }
     }
 }
 
 impl Drop for HookListener {
     fn drop(&mut self) {
+        // Released: nothing is left to stop.
+        let Some(listener) = self.listener.take() else {
+            return;
+        };
         self.stop.store(true, Ordering::Release);
-        if let Err(e) = shutdown_listener(&self.listener) {
+        if let Err(e) = shutdown_listener(&listener) {
             tracing::debug!(error = %e, "hook listener shutdown");
         }
         // The accept thread wakes at once and drops its handle, so the socket file is gone when
@@ -263,6 +310,25 @@ mod tests {
         ] {
             assert_eq!(parse_line(bad), None, "{}", String::from_utf8_lossy(bad));
         }
+    }
+
+    /// Released, the hook socket stops being served here (its accept thread is joined) but keeps listening, its
+    /// file kept: the descriptor returned takes the next connection.
+    #[test]
+    fn a_released_listener_keeps_its_file_and_hands_its_socket_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("hooks.sock");
+        let (tx, _rx) = crossbeam_channel::unbounded();
+        let hooks = HookListener::start(&path, tx, HOOK_LINE_TIMEOUT).unwrap();
+        let fd = hooks.release().expect("released");
+        assert!(path.exists(), "the socket file was removed");
+        let _client = jetty_platform::connect_at(&path).unwrap();
+        let listener = std::os::unix::net::UnixListener::from(fd);
+        listener.set_nonblocking(true).unwrap();
+        assert!(
+            listener.accept().is_ok(),
+            "the released socket does not take the connection"
+        );
     }
 
     /// Sends `bytes` to a fresh listener and returns what `read_line` made of them.

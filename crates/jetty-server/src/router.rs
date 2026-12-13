@@ -44,6 +44,7 @@ mod rerun;
 mod restore;
 mod status;
 mod tab_drop;
+mod takeover;
 mod terminals;
 #[cfg(test)]
 pub(crate) mod test_support;
@@ -76,6 +77,8 @@ use overview::Overview;
 use placement::Placement;
 use queries::LinkLookup;
 use tab_drop::TabDrop;
+use takeover::Takeover;
+pub(crate) use takeover::TakeoverMsg;
 use terminals::{Shells, Terminals};
 use view_pace::{ViewCause, ViewPace};
 
@@ -108,6 +111,9 @@ pub(crate) enum RouterMsg {
     TermPanicked(TerminalId, &'static str),
     /// The keeper is gone while the server runs (see `crate::keeper`).
     KeeperLost,
+    /// An upgrade: the keeper asks this server to hand itself to a newer build's, or the takeover thread reports
+    /// (see `takeover`).
+    Takeover(TakeoverMsg),
 }
 
 /// How [`Router::run`] ended.
@@ -122,12 +128,17 @@ pub(crate) enum RouterEnd {
     /// (see `panics`). The process exits at once, without dropping anything
     /// more, so the keeper restarts the server.
     LeftToKeeper,
+    /// The server handed itself to a newer build's (see `takeover`): nothing
+    /// of the router was dropped, and the process exits at once.
+    HandedOver,
 }
 
 /// What a loop turn of the router came to.
 enum Turn {
     Continue,
     Exit,
+    /// The upgrade released everything to the newer build's server.
+    HandedOver,
 }
 
 /// Why the router's wait ended.
@@ -215,6 +226,8 @@ pub(crate) struct Router {
     links: LinkLookup,
     /// How often each window may be sent a view caused by terminal output (see `paced_refresh`).
     view_pace: ViewPace<WindowId>,
+    /// An upgrade to a newer build's server, while one runs (see `takeover`).
+    takeover: Takeover,
 }
 
 impl Router {
@@ -248,6 +261,7 @@ impl Router {
         // until then the helper is not wanted, no terminal has a shell and
         // the status limits are the defaults.
         let helper = Helper::new(cfg.helper, tx.clone(), false, cfg.intervals.helper_window);
+        let tx_takeover = tx.clone();
         let shells = Shells::new(cfg.integration_dir);
         let mut router = Self {
             listening: None,
@@ -281,6 +295,7 @@ impl Router {
                 jetty_platform::home_dir().and_then(|p| p.into_os_string().into_string().ok()),
             ),
             view_pace: ViewPace::new(cfg.intervals.view_pace),
+            takeover: Takeover::new(tx_takeover, cfg.locks),
         };
         router.apply_settings(cfg.settings);
         Ok(router)
@@ -297,7 +312,9 @@ impl Router {
     /// window is closed (those welcomed before the stop too), the store is
     /// flushed (bounded) and every terminal is killed before it returns,
     /// each step run even if one before it panicked
-    /// ([`finish_exit`](Self::finish_exit)).
+    /// ([`finish_exit`](Self::finish_exit)). Once it has handed itself to a
+    /// newer build's server (see `takeover`), it returns
+    /// [`RouterEnd::HandedOver`] at once, dropping nothing.
     pub(crate) fn run(mut self, listening: Listening) -> RouterEnd {
         let _span = tracing::info_span!("router").entered();
         self.listening = Some(listening);
@@ -322,6 +339,12 @@ impl Router {
             match turn {
                 Ok(Turn::Continue) => {}
                 Ok(Turn::Exit) => break RouterEnd::Clean,
+                Ok(Turn::HandedOver) => break RouterEnd::HandedOver,
+                // Past `Ready` everything is the new server's: nothing here may end it, panic or not.
+                Err(_) if self.takeover.handed_over() => {
+                    tracing::error!("a panic while handing over; exiting as handed over");
+                    break RouterEnd::HandedOver;
+                }
                 Err(p) => {
                     if !self.after_panic(blame, &*p) {
                         break RouterEnd::Panicked;
@@ -329,6 +352,14 @@ impl Router {
                 }
             }
         };
+        if end == RouterEnd::HandedOver {
+            // The newer build's server owns the terminals, the listeners and the locks now: nothing here may end,
+            // close or save anything on the way out. Dropping a terminal's handle would hang its program up, a
+            // listener's drop would remove the socket file, and the writer would save. So nothing of the router is
+            // dropped: the process exits next (`Served::HandedOver`), which closes this process's copies only.
+            std::mem::forget(self);
+            return end;
+        }
         if self.left_to_keeper {
             // As after a crash: no window is told it closed, and nothing new
             // is saved. Only the saves queued before the panic are waited for
@@ -375,15 +406,21 @@ impl Router {
                 self.shutdown = never();
             }
             Wake::Shutdown => {
+                // An upgrade under way ends first: its new server exits, and the terminals are this server's again.
+                self.abort_takeover("this server was asked to stop");
                 tracing::info!("shutdown requested; ending everything, keeping the layouts");
                 let fx = self.end_for_restart();
                 self.apply(fx);
                 return Turn::Exit;
             }
         }
+        if self.takeover.handed_over() {
+            return Turn::HandedOver;
+        }
         // The one point a turn lets overflowed connections go: after the
         // message, before the timers (see `connections`).
         self.drop_overflowed();
+        self.expire_takeover();
         self.expire_drop();
         self.expire_placements();
         self.service_reruns();
@@ -408,6 +445,10 @@ impl Router {
         self.publish_overview();
         if stale {
             self.publish_needs_you();
+        }
+        // An upgrade under way decides when this server ends: the new server holds copies of its listeners.
+        if self.takeover.is_active() {
+            return Turn::Continue;
         }
         if self.connections.had_client() && self.nothing_left() {
             tracing::info!("no terminals and no windows left; exiting");
@@ -458,13 +499,15 @@ impl Router {
 
     /// Nothing for the router to wake for but a message, the shutdown or the
     /// wait for a first client: no window, no tab waiting for placement, no
-    /// terminal, no save and no Overview waiting for its interval.
+    /// terminal, no save, no Overview waiting for its interval and no upgrade
+    /// waiting on the new server.
     fn idle(&self) -> bool {
         !self.connections.has_windows()
             && self.placement.is_empty()
             && self.terminals.is_empty()
             && self.layouts.deadline().is_none()
             && self.overview.deadline().is_none()
+            && self.takeover.deadline().is_none()
     }
 
     /// Quit and End Everything: stops listening (it always ends in an exit,
@@ -485,6 +528,10 @@ impl Router {
         self.layouts.changed(self.now.at);
         match msg {
             RouterMsg::Attach(link) => self.attach(link),
+            // While an upgrade runs, no input reaches a terminal and no terminal starts (see `takeover`).
+            RouterMsg::FromClient(w, m) if self.takeover.drops(&m) => {
+                tracing::debug!(window = w.get(), "a command during an upgrade; dropped");
+            }
             RouterMsg::FromClient(w, m) => self.command(w, m),
             RouterMsg::ClientGone(w) => self.detach(w),
             RouterMsg::TermEvents(t) => self.term_events(t),
@@ -494,6 +541,7 @@ impl Router {
             RouterMsg::HelperEnded(launch, end) => self.helper.ended(launch, end, self.now.at),
             RouterMsg::TermPanicked(t, what) => self.term_panicked(t, what),
             RouterMsg::KeeperLost => self.keeper_lost(),
+            RouterMsg::Takeover(m) => self.takeover_msg(m),
         }
     }
 
@@ -505,7 +553,11 @@ impl Router {
             .broadcast(&ServerMsg::notice(crate::KEEPER_LOST_NOTICE));
     }
 
-    fn attach(&mut self, mut link: ClientLink) {
+    fn attach(&mut self, link: ClientLink) {
+        // A window that comes while an upgrade runs is answered once it ends (see `takeover`).
+        let Some(mut link) = self.takeover.hold_attach(link) else {
+            return;
+        };
         // Every window says which session bus it lives on, whether or not a window carries its request out.
         if link.attach != AttachTo::Tray {
             self.helper

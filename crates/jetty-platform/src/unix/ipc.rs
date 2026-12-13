@@ -5,7 +5,7 @@ use interprocess::local_socket::{GenericFilePath, ListenerOptions, ToFsName, pre
 use rustix::net::sockopt::{Timeout, set_socket_timeout};
 use std::io;
 use std::net::Shutdown;
-use std::os::fd::AsFd;
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::Path;
 use std::time::Duration;
 
@@ -136,6 +136,34 @@ pub fn shutdown_listener(listener: &Listener) -> io::Result<()> {
     rustix::net::shutdown(l.as_fd(), rustix::net::Shutdown::Both).map_err(io::Error::from)
 }
 
+/// `listener`'s listening socket, to copy for another process (an upgrade's new server, ADR-0037).
+#[must_use]
+pub fn listener_fd(listener: &Listener) -> BorrowedFd<'_> {
+    let Listener::UdSocket(l) = listener;
+    l.as_fd()
+}
+
+/// `listener`'s socket as a plain descriptor, its socket file kept: closing it closes this process's copy only, and
+/// the file stays at its path for whoever else holds the socket. Dropping the [`Listener`] itself removes the file.
+#[must_use]
+pub fn listener_into_fd(listener: Listener) -> OwnedFd {
+    let Listener::UdSocket(l) = listener;
+    l.into()
+}
+
+/// Wakes a thread blocked in [`accept`] on `listener` while the socket goes on listening (unlike
+/// [`shutdown_listener`], after which no process can accept on it): connects to the listener's own address and hangs
+/// up at once. The woken thread accepts that connection, or one queued before it; a connection still queued goes to
+/// whoever accepts on the socket next.
+///
+/// # Errors
+/// The listener's address cannot be read, or the connect failed.
+pub fn wake_accept(listener: &Listener) -> io::Result<()> {
+    let Listener::UdSocket(l) = listener;
+    let addr = l.inner().local_addr()?;
+    std::os::unix::net::UnixStream::connect_addr(&addr).map(drop)
+}
+
 /// Sets the receive timeout (`SO_RCVTIMEO`) of `stream`; `None` clears it, so
 /// reads block again. A read that times out fails with `WouldBlock`.
 ///
@@ -240,6 +268,35 @@ mod tests {
             );
             std::thread::sleep(Duration::from_millis(1));
         }
+    }
+
+    /// A woken accept returns (with the waking connection) while the socket still listens: once the listener is
+    /// a plain descriptor, its file stays, and a copy of the socket takes the next connection.
+    #[test]
+    fn a_woken_accept_leaves_the_socket_listening_and_its_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s.sock");
+        let listener = std::sync::Arc::new(listen_at(&path).unwrap());
+        let copy = listener_fd(&listener).try_clone_to_owned().unwrap();
+        let accepting = std::sync::Arc::clone(&listener);
+        let (tid_tx, tid) = std::sync::mpsc::channel();
+        let woken = std::thread::spawn(move || {
+            tid_tx.send(own_tid()).unwrap();
+            accept(&accepting).map(drop)
+        });
+        wait_until_blocked(&tid.recv_timeout(WAIT).unwrap());
+        wake_accept(&listener).unwrap();
+        assert!(
+            woken.join().unwrap().is_ok(),
+            "the waking connection is accepted"
+        );
+        let listener = std::sync::Arc::into_inner(listener).unwrap();
+        drop(listener_into_fd(listener));
+        assert!(path.exists(), "the socket file was removed");
+        let _client = connect_at(&path).unwrap();
+        let copy = std::os::unix::net::UnixListener::from(copy);
+        copy.set_nonblocking(true).unwrap();
+        assert!(copy.accept().is_ok(), "the socket stopped listening");
     }
 
     #[test]

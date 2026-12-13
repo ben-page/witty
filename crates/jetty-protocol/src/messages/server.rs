@@ -1,11 +1,11 @@
 //! Messages from server to client.
 
 use crate::{
-    ActivityEntryView, ConsentView, LinkView, MAX_ACTIVITY_ENTRIES, MAX_ACTIVITY_OUTPUT,
-    MAX_CLOSED_SESSIONS, MAX_NOTICE, MAX_SELECTED_TEXT, MAX_VISIBLE_MATCHES, MAX_WORKSPACES,
-    NotificationView, OverviewRequest, OverviewView, PosRange, SearchOutcome, SessionView, TabId,
-    TermUpdate, TerminalId, WireName, WirePath, WireText, WireToken, WireVec, WireVersion,
-    WorkspaceId, WorkspaceSummary, WorkspaceView,
+    ActivityEntryView, ConsentView, LinkView, MAX_ACTIVITY_ENTRIES, MAX_ACTIVITY_OUTPUT, MAX_ARG,
+    MAX_ARGS, MAX_CLOSED_SESSIONS, MAX_NOTICE, MAX_SELECTED_TEXT, MAX_VISIBLE_MATCHES,
+    MAX_WORKSPACES, NotificationView, OverviewRequest, OverviewView, PosRange, SearchOutcome,
+    SessionView, TabId, TermUpdate, TerminalId, WireName, WirePath, WireText, WireToken, WireVec,
+    WireVersion, WorkspaceId, WorkspaceSummary, WorkspaceView,
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -185,6 +185,25 @@ pub enum ServerMsg {
     Synced {
         /// The `Sync`'s id.
         id: u64,
+    },
+    /// The server is handing itself to a newer build (ADR-0037): it reads no input from here on, and the window
+    /// blocks input and cancels its open dialogs unanswered until `Relaunch` or `UpgradeAborted` comes. Added in
+    /// `PROTO_VERSION` 27.
+    Upgrading,
+    /// The newer build's server has taken over: the window replaces itself with `exe` run with `args` (it adds its
+    /// activation token and the clipboard it owns). Sent last; the connection closes right after. Added in
+    /// `PROTO_VERSION` 27.
+    Relaunch {
+        /// The newer build's client program.
+        exe: WirePath,
+        /// What the window shows again: `--attach-workspace <id>`, or `--overview`.
+        args: WireVec<WireText<MAX_ARG>, MAX_ARGS>,
+    },
+    /// The upgrade did not happen: this server goes on serving the window, whose terminals stay with this build.
+    /// Added in `PROTO_VERSION` 27.
+    UpgradeAborted {
+        /// Why, for the window's warning (at most [`MAX_NOTICE`] bytes; the server cuts a longer one).
+        text: WireText<MAX_NOTICE>,
     },
 }
 

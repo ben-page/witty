@@ -158,6 +158,7 @@ impl Router {
         let wake = self.layouts.deadline().map_or(wake, |d| d.min(wake));
         let wake = self.view_pace.deadline().map_or(wake, |d| d.min(wake));
         let wake = self.overview.deadline().map_or(wake, |d| d.min(wake));
+        let wake = self.takeover.deadline().map_or(wake, |d| d.min(wake));
         self.status.wake().map_or(wake, |d| d.min(wake))
     }
 

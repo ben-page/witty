@@ -344,3 +344,57 @@ fn a_scripted_spawner_adopts_with_the_screen_handed_over() {
     assert_eq!(screen(&*io), old.viewport_text());
     assert_eq!(io.shared().with(|s| s.cursor()), old.cursor());
 }
+
+/// A scripted terminal pauses as a PTY one does: what the program writes, and its exit, wait until it resumes,
+/// then come once and in order; a refused pause fails and leaves it running.
+#[test]
+fn a_paused_scripted_terminal_holds_its_output_and_exit_until_resumed() {
+    let (_spawner, h, script) = scripted();
+    h.io.pause().expect("pause");
+    assert!(script.is_paused());
+    script.output(b"while paused");
+    script.exit(Some(3));
+    assert!(
+        h.sink.calls().is_empty(),
+        "read while paused: {:?}",
+        h.sink.calls()
+    );
+    assert!(!screen(&*h.io).contains("while paused"));
+    h.io.resume();
+    assert!(!script.is_paused());
+    assert!(
+        screen(&*h.io).starts_with("while paused"),
+        "{}",
+        screen(&*h.io)
+    );
+    assert_eq!(h.sink.calls(), [Call::Damaged, Call::Exited(Some(3))]);
+
+    let (_spawner, h, script) = scripted();
+    script.refuse_pause();
+    assert!(h.io.pause().is_err());
+    assert!(!script.is_paused());
+    script.output(b"running");
+    assert!(screen(&*h.io).starts_with("running"));
+}
+
+/// Taken over paused, as the new server of an upgrade takes terminals over, it reads nothing until resumed; a
+/// paused terminal dropped resumes and ends, as a PTY one does.
+#[test]
+fn a_scripted_terminal_taken_over_paused_reads_nothing_until_resumed() {
+    let spawner = ScriptedSpawner::new();
+    let (sink, exited, _events) = TestSink::new();
+    let (_exit, exit_rx) = unbounded();
+    let spec = jetty_term::ports::AdoptSpec {
+        paused: true,
+        ..adopt_spec(exit_rx)
+    };
+    let io = spawner
+        .adopt(TerminalId::from(ID), spec, sink)
+        .expect("adopt");
+    let script = spawner.terminal(TerminalId::from(ID)).expect("a script");
+    assert!(script.is_paused());
+    script.output(b"early");
+    assert!(!screen(&*io).contains("early"));
+    drop(io);
+    assert_eq!(exited.recv_timeout(PATIENCE), Ok(None));
+}

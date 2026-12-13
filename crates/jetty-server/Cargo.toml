@@ -12,6 +12,7 @@ testing = ["jetty-pty/testing"]
 
 [dependencies]
 jetty-agents.workspace = true
+jetty-persist.workspace = true
 jetty-core.workspace = true
 jetty-protocol.workspace = true
 jetty-term.workspace = true
@@ -27,7 +28,6 @@ tracing.workspace = true
 jetty-server = { path = ".", features = ["testing"] }
 tracing-subscriber.workspace = true
 jetty-core = { workspace = true, features = ["conformance"] }
-jetty-persist.workspace = true
 tempfile.workspace = true
 
 [lints]

@@ -32,7 +32,17 @@ pub struct Intervals {
     /// The shortest time between two views of one window, or of the Overview, sent because terminal output
     /// changed them.
     pub view_pace: Duration,
+    /// How long an upgrade waits for the new server at each stage, its `Hello` and the state part sent, then its
+    /// `Ready` (ADR-0037): past it, the upgrade is abandoned and this server serves on (`TAKEOVER_STATE_WAIT`).
+    pub takeover_wait: Duration,
+    /// How long the windows get to read their `Relaunch` before the server hands over (`RELAUNCH_FLUSH`).
+    pub relaunch_flush: Duration,
 }
+
+/// How long an upgrade waits for the new server at each stage (see [`Intervals::takeover_wait`]).
+pub const TAKEOVER_STATE_WAIT: Duration = Duration::from_secs(10);
+/// How long the windows get to read their `Relaunch` (see [`Intervals::relaunch_flush`]).
+pub const RELAUNCH_FLUSH: Duration = Duration::from_secs(2);
 
 impl Default for Intervals {
     fn default() -> Self {
@@ -48,6 +58,8 @@ impl Default for Intervals {
             notify_window: Duration::from_secs(10),
             helper_window: Duration::from_secs(600),
             view_pace: Duration::from_millis(16),
+            takeover_wait: TAKEOVER_STATE_WAIT,
+            relaunch_flush: RELAUNCH_FLUSH,
         }
     }
 }
@@ -71,5 +83,7 @@ mod tests {
         assert_eq!(i.notify_window, Duration::from_secs(10));
         assert_eq!(i.helper_window, Duration::from_secs(600));
         assert_eq!(i.view_pace, Duration::from_millis(16));
+        assert_eq!(i.takeover_wait, Duration::from_secs(10));
+        assert_eq!(i.relaunch_flush, Duration::from_secs(2));
     }
 }

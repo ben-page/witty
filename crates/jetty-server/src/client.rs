@@ -86,7 +86,10 @@ pub(crate) fn queued_size(msg: &ServerMsg) -> usize {
     QUEUED_OVERHEAD
         + match msg {
             ServerMsg::SelectedText { text } => text.len(),
-            ServerMsg::Notice { text } => text.len(),
+            ServerMsg::Notice { text } | ServerMsg::UpgradeAborted { text } => text.len(),
+            ServerMsg::Relaunch { exe, args } => {
+                exe.len() + args.iter().map(|a| a.len()).sum::<usize>()
+            }
             ServerMsg::TerminalNotification(n) => {
                 n.body.len() + n.title.as_ref().map_or(0, |t| t.len())
             }
@@ -115,7 +118,8 @@ pub(crate) fn queued_size(msg: &ServerMsg) -> usize {
             | ServerMsg::SearchMatches { .. }
             | ServerMsg::HandedOff
             | ServerMsg::Link { .. }
-            | ServerMsg::Synced { .. } => 0,
+            | ServerMsg::Synced { .. }
+            | ServerMsg::Upgrading => 0,
         }
 }
 
@@ -420,7 +424,10 @@ impl Outbox {
             | ServerMsg::NeedsYou { .. }
             | ServerMsg::SearchMatches { .. }
             | ServerMsg::HandedOff
-            | ServerMsg::Link { .. }) => {
+            | ServerMsg::Link { .. }
+            | ServerMsg::Upgrading
+            | ServerMsg::Relaunch { .. }
+            | ServerMsg::UpgradeAborted { .. }) => {
                 drop(slot);
                 if self.latest.over_budget() {
                     return false;

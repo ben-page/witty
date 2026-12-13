@@ -12,6 +12,19 @@ use crate::listener;
 use crate::router::{self, Router, RouterEnd};
 use crate::{ServerConfig, ServerError};
 
+/// How a server that returned without an error ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[must_use = "a server handed over must exit at once"]
+pub enum Served {
+    /// It stopped: its terminals ended, its windows closed and its state saved, as usual.
+    Stopped,
+    /// It handed itself to a newer build's server (ADR-0037): the windows were told to relaunch, the listeners
+    /// released with their socket files kept, and nothing ended or saved. The caller exits at once with success,
+    /// before anything else of the server drops or runs: the terminals, the locks and the socket files are the new
+    /// server's now (a dropped terminal would end its program).
+    HandedOver,
+}
+
 /// Serves clients on `listener` until the model says the server may exit (no
 /// live terminals and no clients, after at least one client attached), or
 /// until no client has reached it within `NO_CLIENT_EXIT` (its launch gave
@@ -34,7 +47,10 @@ use crate::{ServerConfig, ServerError};
 /// ([`TerminalKeeper::keeps`](crate::TerminalKeeper::keeps)), such a panic
 /// ends none: [`ServerError::TerminalsLeftToKeeper`], and the caller exits at
 /// once.
-pub fn run(listener: Listener, cfg: ServerConfig) -> Result<(), ServerError> {
+///
+/// A server the keeper asks to hand itself to a newer build (ADR-0037) returns [`Served::HandedOver`] once it has;
+/// otherwise [`Served::Stopped`].
+pub fn run(listener: Listener, cfg: ServerConfig) -> Result<Served, ServerError> {
     run_with_shutdown(listener, cfg, crossbeam_channel::never())
 }
 
@@ -51,7 +67,7 @@ pub fn run_with_shutdown(
     listener: Listener,
     cfg: ServerConfig,
     shutdown: Receiver<()>,
-) -> Result<(), ServerError> {
+) -> Result<Served, ServerError> {
     run_inner(listener, cfg, shutdown, shutdown_listener)
 }
 
@@ -62,7 +78,7 @@ fn run_inner(
     cfg: ServerConfig,
     shutdown: Receiver<()>,
     stop_accepting: listener::ShutdownListener,
-) -> Result<(), ServerError> {
+) -> Result<Served, ServerError> {
     let waits = cfg.exit_waits;
     let now = router::Moment::read();
     let epoch = now.at;
@@ -94,7 +110,8 @@ fn run_inner(
             source,
         })
         .and_then(|h| match h.join() {
-            Ok(RouterEnd::Clean) => Ok(()),
+            Ok(RouterEnd::Clean) => Ok(Served::Stopped),
+            Ok(RouterEnd::HandedOver) => Ok(Served::HandedOver),
             // Ended after a panic no terminal could be blamed for, or a
             // panic escaped the router's own containment.
             Ok(RouterEnd::Panicked) | Err(_) => Err(ServerError::RouterPanicked),

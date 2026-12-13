@@ -222,7 +222,10 @@ pub(super) fn handle(msg: ServerMsg, shared: &Shared, incoming: &Sender<Incoming
         | ServerMsg::SearchResult { .. }
         | ServerMsg::NeedsYou { .. }
         | ServerMsg::SearchMatches { .. }
-        | ServerMsg::Link { .. }) => {
+        | ServerMsg::Link { .. }
+        | ServerMsg::Upgrading
+        | ServerMsg::Relaunch { .. }
+        | ServerMsg::UpgradeAborted { .. }) => {
             if incoming.send(Incoming::Msg(other)).is_err() {
                 return Next::Stop;
             }

@@ -106,8 +106,8 @@ pub use unix::files::{
 #[cfg(unix)]
 pub use unix::ipc::{
     ConnectError, Listener, Stream, accept, connect, connect_at, connect_trusted_at, listen,
-    listen_at, own_euid, peer_is_us, peer_pid, set_read_timeout, shutdown_listener,
-    shutdown_stream, shutdown_stream_write,
+    listen_at, listener_fd, listener_into_fd, own_euid, peer_is_us, peer_pid, set_read_timeout,
+    shutdown_listener, shutdown_stream, shutdown_stream_write, wake_accept,
 };
 #[cfg(unix)]
 pub use unix::paths::{

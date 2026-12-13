@@ -1,0 +1,606 @@
+//! An older server hands itself to a newer build's (ADR-0037, "The handoff"), seen from the older server: the
+//! keeper's `HandoffRequested` reaches it as the keeper adapter delivers it (`KeeperEvents`), and the test plays the
+//! new server on the other end of the socketpair. The server runs scripted terminals, the real agent host with its
+//! hook socket, and holds real locks, as a server the keeper started does.
+#![allow(clippy::expect_used)]
+
+mod common;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::os::fd::OwnedFd;
+use std::os::unix::fs::MetadataExt;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use common::{ClientOptions, LIVENESS, TestClient, TestServer, leaves, script};
+use jetty_agents::AgentHost;
+use jetty_core::{LayoutStore, SavedLayout, SessionRecord, SessionStore, StoreError};
+use jetty_persist::{JsonConsentStore, JsonLayoutStore, decode_layout};
+use jetty_platform::{
+    SeqStream, ServerLock, StateLock, lock_server, lock_state, recv_with_fds, send_with_fds,
+    seq_pair, wait_readable,
+};
+use jetty_protocol::handoff::{TAKEOVER_MAX_FDS, TAKEOVER_PROTO, Takeover, decode, encode};
+use jetty_protocol::keeper::KEEPER_MAX_PACKET;
+use jetty_protocol::{AttachTo, ClientMsg, ServerMsg, WireText};
+use jetty_pty::testing::ScriptedSpawner;
+use jetty_server::{KeeperEvents, Served, ServerLocks};
+
+/// The newer client the keeper names: every window relaunches as it.
+const NEW_CLIENT: &str = "/opt/new/jetty";
+
+/// Counts the saves that reach a store it wraps.
+#[derive(Clone, Default)]
+struct Saves(Arc<AtomicUsize>);
+
+impl Saves {
+    fn count(&self) -> usize {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+/// The layouts in `state`, each save counted.
+struct CountedLayouts(JsonLayoutStore, Saves);
+
+impl LayoutStore for CountedLayouts {
+    fn load(&self) -> Result<SavedLayout, StoreError> {
+        self.0.load()
+    }
+    fn save(&self, layout: &SavedLayout) -> Result<(), StoreError> {
+        self.1.0.fetch_add(1, Ordering::SeqCst);
+        self.0.save(layout)
+    }
+}
+
+/// Recently closed, kept nowhere, each save counted.
+struct CountedSessions(Saves);
+
+impl SessionStore for CountedSessions {
+    fn load(&self) -> Result<Vec<SessionRecord>, StoreError> {
+        Ok(Vec::new())
+    }
+    fn save(&self, _items: &[SessionRecord]) -> Result<(), StoreError> {
+        self.0.0.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+/// An older server ready to be asked for an upgrade.
+struct Older {
+    server: TestServer,
+    spawner: Arc<ScriptedSpawner>,
+    keeper: KeeperEvents,
+    runtime: PathBuf,
+    layout_saves: Saves,
+    session_saves: Saves,
+    _locks: (ServerLock, StateLock),
+    state: tempfile::TempDir,
+}
+
+impl Older {
+    /// A server holding its locks and a hook socket, waiting `takeover_wait` for the new server at each stage.
+    fn start(takeover_wait: Duration) -> Self {
+        let state = tempfile::tempdir().expect("state dir");
+        let (layout_saves, session_saves) = (Saves::default(), Saves::default());
+        let mut keeper = None;
+        let mut locks = None;
+        let mut runtime = PathBuf::new();
+        let (server, spawner) = TestServer::scripted_in_runtime(state.path(), |cfg, dir| {
+            runtime = dir.to_path_buf();
+            cfg.layouts = Box::new(CountedLayouts(
+                JsonLayoutStore::new(state.path()),
+                layout_saves.clone(),
+            ));
+            cfg.store = Box::new(CountedSessions(session_saves.clone()));
+            cfg.intervals.takeover_wait = takeover_wait;
+            keeper = Some(cfg.inbox.keeper_events());
+            let host = AgentHost::start(
+                Vec::new(),
+                Box::new(JsonConsentStore::new(state.path())),
+                Some(dir.join("hooks.sock")),
+                Arc::new(cfg.inbox.agent_events()),
+            )
+            .expect("the agent host");
+            cfg.agents = host;
+            let (server, state_lock) = (
+                lock_server(dir).expect("server lock"),
+                lock_state(state.path()).expect("state lock"),
+            );
+            cfg.locks = Some(ServerLocks {
+                server: copy(&server),
+                state: copy(&state_lock),
+            });
+            locks = Some((server, state_lock));
+        });
+        Self {
+            server,
+            spawner,
+            keeper: keeper.expect("the keeper's events"),
+            runtime,
+            layout_saves,
+            session_saves,
+            _locks: locks.expect("the locks"),
+            state,
+        }
+    }
+
+    /// The keeper asks for an upgrade; the new server's end of the channel.
+    fn request(&self) -> Peer {
+        let (ours, theirs) = seq_pair().expect("pair");
+        self.keeper
+            .handoff_requested(NEW_CLIENT.as_bytes().to_vec(), OwnedFd::from(ours));
+        Peer {
+            stream: theirs,
+            buf: vec![0; KEEPER_MAX_PACKET],
+        }
+    }
+
+    fn hooks(&self) -> PathBuf {
+        self.runtime.join("hooks.sock")
+    }
+}
+
+fn copy(fd: &impl std::os::fd::AsFd) -> OwnedFd {
+    fd.as_fd().try_clone_to_owned().expect("copy")
+}
+
+/// The new server's end of the channel.
+struct Peer {
+    stream: SeqStream,
+    buf: Vec<u8>,
+}
+
+/// The state part, as the new server reads it.
+struct State {
+    build: String,
+    layout: Vec<u8>,
+    /// Each terminal's screen, by id.
+    screens: BTreeMap<u64, Vec<u8>>,
+    fds: Vec<OwnedFd>,
+}
+
+impl Peer {
+    fn send(&self, msg: &Takeover) {
+        send_with_fds(&self.stream, &encode(msg).expect("encode"), &[]).expect("send");
+    }
+
+    /// The old server's next message and its descriptors; `None` once it closed the channel.
+    fn recv(&mut self) -> Option<(Takeover, Vec<OwnedFd>)> {
+        assert!(
+            wait_readable(&self.stream, Some(LIVENESS)).expect("wait"),
+            "the old server sent nothing"
+        );
+        let (n, fds) = match recv_with_fds(&self.stream, &mut self.buf, TAKEOVER_MAX_FDS) {
+            Ok(got) => got,
+            // Closed with what this end sent unread.
+            Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => return None,
+            Err(e) => panic!("receive: {e}"),
+        };
+        if n == 0 && fds.is_empty() {
+            return None;
+        }
+        Some((decode(&self.buf[..n]).expect("decode"), fds))
+    }
+
+    fn recv_msg(&mut self) -> Takeover {
+        let (msg, fds) = self.recv().expect("a message");
+        assert!(fds.is_empty(), "{msg:?} carried descriptors");
+        msg
+    }
+
+    /// Says `Hello` and reads the state part to its end.
+    fn take_state(&mut self) -> State {
+        self.send(&Takeover::Hello {
+            proto: TAKEOVER_PROTO,
+        });
+        let Takeover::Welcome { proto, build } = self.recv_msg() else {
+            panic!("no Welcome");
+        };
+        assert_eq!(proto, TAKEOVER_PROTO);
+        let mut state = State {
+            build: build.into_string(),
+            layout: Vec::new(),
+            screens: BTreeMap::new(),
+            fds: Vec::new(),
+        };
+        let (mut layout_ended, mut ended) = (false, BTreeSet::new());
+        loop {
+            let (msg, fds) = self.recv().expect("the state part");
+            match msg {
+                Takeover::Layout { chunk, last } => {
+                    assert!(fds.is_empty());
+                    state.layout.extend_from_slice(&chunk);
+                    if last {
+                        layout_ended = true;
+                    }
+                }
+                Takeover::Screen {
+                    terminal,
+                    chunk,
+                    last,
+                } => {
+                    assert!(fds.is_empty());
+                    assert!(
+                        !ended.contains(&terminal.0),
+                        "terminal {} sent past its last chunk",
+                        terminal.0
+                    );
+                    state
+                        .screens
+                        .entry(terminal.0)
+                        .or_default()
+                        .extend_from_slice(&chunk);
+                    if last {
+                        ended.insert(terminal.0);
+                    }
+                }
+                Takeover::Listeners => state.fds = fds,
+                Takeover::StateDone => break,
+                other => panic!("{other:?} in the state part"),
+            }
+        }
+        assert!(layout_ended, "the layout ended");
+        assert_eq!(
+            ended.iter().copied().collect::<Vec<_>>(),
+            state.screens.keys().copied().collect::<Vec<_>>(),
+            "every screen ended"
+        );
+        state
+    }
+
+    /// Whether the old server closed the channel, its next read being its end.
+    fn closed(&mut self) -> bool {
+        self.recv().is_none()
+    }
+}
+
+/// A window on a new workspace.
+fn new_workspace(server: &TestServer) -> TestClient {
+    server.connect_with(ClientOptions {
+        attach: AttachTo::NewWorkspace {
+            cwd_from: None,
+            name: None,
+        },
+        ..ClientOptions::default()
+    })
+}
+
+/// A window showing only the Overview.
+fn overview_window(server: &TestServer) -> TestClient {
+    let mut c = server.connect_with(ClientOptions {
+        attach: AttachTo::Overview,
+        ..ClientOptions::default()
+    });
+    c.wait_overview(|_| true);
+    c
+}
+
+/// The first terminal of the window's workspace, and the workspace.
+fn first_terminal(c: &mut TestClient) -> (u64, u64) {
+    let ws = c.wait_workspace(|w| !w.tabs.is_empty());
+    (leaves(&ws.tabs[0])[0], ws.id.0)
+}
+
+/// The window's next `Upgrading`.
+fn upgrading(c: &mut TestClient) {
+    c.wait_for("Upgrading", |_, m| matches!(m, ServerMsg::Upgrading));
+}
+
+/// The text of the window's next `UpgradeAborted`.
+fn aborted(c: &mut TestClient) -> String {
+    match c
+        .wait_for("UpgradeAborted", |_, m| {
+            matches!(m, ServerMsg::UpgradeAborted { .. })
+        })
+        .msg
+    {
+        ServerMsg::UpgradeAborted { text } => text.into_string(),
+        _ => unreachable!(),
+    }
+}
+
+/// The window's `Relaunch`, as program and arguments, then the end of its connection.
+fn relaunch(c: &mut TestClient) -> (String, Vec<String>) {
+    let got = match c
+        .wait_for("Relaunch", |_, m| matches!(m, ServerMsg::Relaunch { .. }))
+        .msg
+    {
+        ServerMsg::Relaunch { exe, args } => (
+            exe.into_string(),
+            args.into_vec()
+                .into_iter()
+                .map(WireText::into_string)
+                .collect(),
+        ),
+        _ => unreachable!(),
+    };
+    c.wait_eof();
+    got
+}
+
+/// The file `fd` is open on, as device and inode.
+fn file_of(fd: OwnedFd) -> (u64, u64) {
+    let meta = std::fs::File::from(fd).metadata().expect("metadata");
+    (meta.dev(), meta.ino())
+}
+
+/// The file at `path`, as device and inode.
+fn file_at(path: &Path) -> (u64, u64) {
+    let meta = std::fs::metadata(path).expect("metadata");
+    (meta.dev(), meta.ino())
+}
+
+/// Step 1: the readers pause after their batch, every window (one without a workspace too) is told `Upgrading`,
+/// window input is dropped and nothing starts a terminal: what the program writes meanwhile waits, unread.
+#[test]
+fn a_takeover_request_pauses_terminals_and_tells_windows() {
+    let older = Older::start(LIVENESS);
+    let mut c = older.server.connect();
+    let (t, _) = first_terminal(&mut c);
+    let mut overview = overview_window(&older.server);
+    let term = script(&older.spawner, t);
+    let _peer = older.request();
+    upgrading(&mut c);
+    upgrading(&mut overview);
+    assert!(term.is_paused(), "the reader was not paused");
+    term.output(b"written-while-paused");
+    c.type_str(t, "typed-while-paused");
+    c.send(&ClientMsg::NewTab { cwd_from: None });
+    c.sync();
+    assert!(term.take_written().is_empty(), "input reached the terminal");
+    assert_eq!(older.spawner.specs().len(), 1, "a terminal started");
+    assert!(
+        !c.screen_text(t).contains("written-while-paused"),
+        "output was read while paused"
+    );
+}
+
+/// Step 2: `Welcome` with this build, the layout as jetty-persist bytes (every id kept), each terminal's screen as
+/// its emulator writes it, then the `server.sock` and `hooks.sock` listeners, `server.lock` and `state.lock`, and
+/// `StateDone`. The layout is on disk before the new server could read it from there.
+#[test]
+fn the_state_part_sends_the_layout_each_screen_and_four_fds() {
+    let older = Older::start(LIVENESS);
+    let mut c = older.server.connect();
+    let (t1, ws) = first_terminal(&mut c);
+    script(&older.spawner, t1).output(b"hello from one");
+    c.send(&ClientMsg::NewTab { cwd_from: None });
+    let view = c.wait_workspace(|w| w.tabs.len() == 2);
+    let t2 = leaves(&view.tabs[1])[0];
+    script(&older.spawner, t2).output(b"hello from two");
+    c.wait_screen(t2, "hello from two");
+    let mut peer = older.request();
+    let state = peer.take_state();
+
+    assert_eq!(state.build, env!("CARGO_PKG_VERSION"));
+    let layout = decode_layout(&state.layout).expect("jetty-persist's layout");
+    assert_eq!(layout.workspaces.len(), 1);
+    let saved = &layout.workspaces[0];
+    assert_eq!(saved.id.map(jetty_core::WorkspaceId::get), Some(ws));
+    let ids: Vec<u64> = saved
+        .tabs
+        .iter()
+        .flat_map(|tab| tab.tree.terminals())
+        .filter_map(|t| t.id.map(jetty_core::TerminalId::get))
+        .collect();
+    assert_eq!(ids, [t1, t2]);
+    let disk = JsonLayoutStore::new(older.state.path())
+        .load()
+        .expect("on disk");
+    assert_eq!(disk, layout, "the layout on disk is the one sent");
+
+    assert_eq!(state.screens.keys().copied().collect::<Vec<_>>(), [t1, t2]);
+    for t in [t1, t2] {
+        let written = script(&older.spawner, t).shared().with(|s| s.state_as_vt());
+        assert_eq!(state.screens[&t], written, "terminal {t}'s screen");
+    }
+
+    let [listener, hooks, lock_of_server, lock_of_state] =
+        <[OwnedFd; 4]>::try_from(state.fds).expect("four descriptors");
+    let addr = |fd: OwnedFd| {
+        UnixListener::from(fd)
+            .local_addr()
+            .expect("address")
+            .as_pathname()
+            .map(Path::to_path_buf)
+    };
+    assert_eq!(addr(listener).as_deref(), Some(older.server.sock.as_path()));
+    assert_eq!(addr(hooks), Some(older.hooks()));
+    assert_eq!(
+        file_of(lock_of_server),
+        file_at(&older.runtime.join("server.lock"))
+    );
+    assert_eq!(
+        file_of(lock_of_state),
+        file_at(&older.state.path().join("state.lock"))
+    );
+}
+
+/// Steps 4 and 6 (old side): on `Ready`, each window is sent `Relaunch` as its last message, the newer client with
+/// `--attach-workspace <id>` (`--overview` for a window without a workspace); then `Released`, and the server
+/// returns handed over, ending no terminal and saving nothing more.
+#[test]
+fn ready_relaunches_every_window_then_releases_and_exits_without_saving() {
+    let mut older = Older::start(LIVENESS);
+    let mut one = older.server.connect();
+    let (t1, ws1) = first_terminal(&mut one);
+    let mut two = new_workspace(&older.server);
+    let (t2, ws2) = first_terminal(&mut two);
+    let mut overview = overview_window(&older.server);
+    let mut peer = older.request();
+    let _state = peer.take_state();
+    let (layouts_before, sessions_before) =
+        (older.layout_saves.count(), older.session_saves.count());
+    peer.send(&Takeover::Ready { kept_layout: true });
+
+    let new = NEW_CLIENT.to_owned();
+    let attach = |ws: u64| vec!["--attach-workspace".to_owned(), ws.to_string()];
+    assert_eq!(relaunch(&mut one), (new.clone(), attach(ws1)));
+    assert_eq!(relaunch(&mut two), (new.clone(), attach(ws2)));
+    assert_eq!(
+        relaunch(&mut overview),
+        (new, vec!["--overview".to_owned()])
+    );
+    assert_eq!(peer.recv_msg(), Takeover::Released);
+    assert_eq!(
+        older.server.wait_result().expect("served"),
+        Served::HandedOver
+    );
+
+    for t in [t1, t2] {
+        assert_eq!(
+            script(&older.spawner, t).kills(),
+            0,
+            "terminal {t} was ended"
+        );
+    }
+    assert_eq!(
+        older.layout_saves.count(),
+        layouts_before,
+        "the layouts were saved"
+    );
+    assert_eq!(
+        older.session_saves.count(),
+        sessions_before,
+        "Recently closed was saved"
+    );
+}
+
+/// Step 6 (old side): the new server's `Abort` resumes the readers (what the program wrote meanwhile is read then),
+/// tells every window `UpgradeAborted`, and the server serves as before: input and new terminals again.
+#[test]
+fn abort_resumes_terminals_and_tells_windows() {
+    let older = Older::start(LIVENESS);
+    let mut c = older.server.connect();
+    let (t, _) = first_terminal(&mut c);
+    let term = script(&older.spawner, t);
+    let mut peer = older.request();
+    let _state = peer.take_state();
+    term.output(b"written-while-paused");
+    peer.send(&Takeover::Abort {
+        reason: WireText::cut("the test says no"),
+    });
+
+    let text = aborted(&mut c);
+    assert!(text.contains("the test says no"), "{text}");
+    assert!(!term.is_paused(), "the reader was not resumed");
+    c.wait_screen(t, "written-while-paused");
+    assert!(peer.closed(), "the channel stays open");
+    c.type_str(t, "typed-after");
+    c.send(&ClientMsg::NewTab { cwd_from: None });
+    c.wait_workspace(|w| w.tabs.len() == 2);
+    c.sync();
+    assert_eq!(term.take_written(), b"typed-after");
+}
+
+/// Every stage before `Ready` is bounded: a new server that never says `Hello`, or goes silent after the state
+/// part, is an abort once the bound passes; the channel is closed and the readers resume.
+#[test]
+fn a_peer_that_goes_silent_is_an_abort_after_the_bound() {
+    // Long enough for a loaded machine to send the state part in, which the second peer reads.
+    let older = Older::start(Duration::from_secs(1));
+    let mut c = older.server.connect();
+    let (t, _) = first_terminal(&mut c);
+    let term = script(&older.spawner, t);
+
+    let mut silent = older.request();
+    upgrading(&mut c);
+    let text = aborted(&mut c);
+    assert!(text.contains("did not answer"), "{text}");
+    assert!(silent.closed(), "the channel stays open");
+    assert!(!term.is_paused(), "the reader was not resumed");
+
+    let mut stalled = older.request();
+    let _state = stalled.take_state();
+    let text = aborted(&mut c);
+    assert!(text.contains("did not answer"), "{text}");
+    assert!(stalled.closed(), "the channel stays open");
+    assert!(!term.is_paused(), "the reader was not resumed");
+    c.type_str(t, "typed-after");
+    c.sync();
+    assert_eq!(term.take_written(), b"typed-after");
+}
+
+/// Step 4: once released, the server stops accepting but the socket files stay, and the listeners the new server
+/// received take the next connections, on both sockets.
+#[test]
+fn released_listeners_keep_their_socket_files() {
+    let mut older = Older::start(LIVENESS);
+    let mut c = older.server.connect();
+    let _ = first_terminal(&mut c);
+    let mut peer = older.request();
+    let state = peer.take_state();
+    peer.send(&Takeover::Ready { kept_layout: true });
+    let _ = relaunch(&mut c);
+    assert_eq!(peer.recv_msg(), Takeover::Released);
+    assert_eq!(
+        older.server.wait_result().expect("served"),
+        Served::HandedOver
+    );
+
+    let mut fds = state.fds.into_iter();
+    for path in [older.server.sock.clone(), older.hooks()] {
+        assert!(path.exists(), "{} was removed", path.display());
+        let listener = UnixListener::from(fds.next().expect("a listener"));
+        let _client = UnixStream::connect(&path).expect("connect");
+        listener
+            .set_nonblocking(true)
+            .expect("the connection is queued already");
+        listener.accept().unwrap_or_else(|e| {
+            panic!(
+                "{}: the received listener took no connection: {e}",
+                path.display()
+            )
+        });
+    }
+}
+
+/// The pauses run at once under one bound; one that fails resumes the terminals paused and aborts, before any
+/// window was told `Upgrading` and before the new server got anything.
+#[test]
+fn a_terminal_that_does_not_pause_aborts_and_resumes_the_rest() {
+    let older = Older::start(LIVENESS);
+    let mut c = older.server.connect();
+    let (t1, _) = first_terminal(&mut c);
+    c.send(&ClientMsg::NewTab { cwd_from: None });
+    let view = c.wait_workspace(|w| w.tabs.len() == 2);
+    let t2 = leaves(&view.tabs[1])[0];
+    script(&older.spawner, t2).refuse_pause();
+    let mut peer = older.request();
+    let text = aborted(&mut c);
+    assert!(
+        text.contains(&format!("terminal {t2} did not pause")),
+        "{text}"
+    );
+    assert!(
+        !script(&older.spawner, t1).is_paused(),
+        "terminal {t1} stays paused"
+    );
+    assert!(peer.closed(), "the channel stays open");
+}
+
+/// A window that attaches while an upgrade runs gets nothing until it ends: after an abort it attaches as asked.
+#[test]
+fn a_window_that_attaches_during_an_upgrade_waits_for_its_end() {
+    let older = Older::start(LIVENESS);
+    let mut c = older.server.connect();
+    let _ = first_terminal(&mut c);
+    let mut peer = older.request();
+    upgrading(&mut c);
+    let mut late = new_workspace(&older.server);
+    assert!(
+        late.next(Duration::from_millis(200)).is_none(),
+        "a window was served during the upgrade"
+    );
+    let _state = peer.take_state();
+    peer.send(&Takeover::Abort {
+        reason: WireText::cut("no"),
+    });
+    let _ = aborted(&mut c);
+    let (t, _) = first_terminal(&mut late);
+    assert_eq!(older.spawner.specs().len(), 2, "the late window's terminal");
+    assert!(!script(&older.spawner, t).is_paused());
+}

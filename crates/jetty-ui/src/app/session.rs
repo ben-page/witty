@@ -171,23 +171,30 @@ impl ClientApp {
             }
             ServerMsg::ConsentRequest(v) => self.consent_request(v),
             ServerMsg::Overview(view) => self.overview_view(view),
-            ServerMsg::NeedsYou { count } => {
-                self.mirror.set_needs_you(count);
-                self.ctx.request_repaint();
-            }
+            ServerMsg::NeedsYou { count } => self.needs_you(count),
             msg @ (ServerMsg::Raise { .. }
             | ServerMsg::OverviewRequest(_)
             | ServerMsg::OpenOverview { .. }) => self.summoned(msg),
             // The connection's reader takes these itself and never passes them on (`conn`: the handshake's answer,
             // and the ends, which arrive as `Incoming::End`); nothing in this window sends `Sync`, so a `Synced`
-            // answers nothing it asked; a program's notification is the tray's to show.
+            // answers nothing it asked; a program's notification is the tray's to show; and this window does not
+            // show an upgrade yet: it serves on until its connection ends.
             ServerMsg::Welcome { .. }
             | ServerMsg::Incompatible { .. }
             | ServerMsg::WindowClosed
             | ServerMsg::HandedOff
             | ServerMsg::Synced { .. }
-            | ServerMsg::TerminalNotification(_) => {}
+            | ServerMsg::TerminalNotification(_)
+            | ServerMsg::Upgrading
+            | ServerMsg::Relaunch { .. }
+            | ServerMsg::UpgradeAborted { .. } => {}
         }
+    }
+
+    /// The count of what needs the user, for the window to show.
+    fn needs_you(&mut self, count: u32) {
+        self.mirror.set_needs_you(count);
+        self.ctx.request_repaint();
     }
 
     /// Drops the link under the pointer, or the file still waiting on the link worker, when update

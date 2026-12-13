@@ -11,7 +11,7 @@ use jetty_platform::{SeqStream, recv_with_fds};
 use jetty_protocol::keeper::{FromKeeper, KEEPER_MAX_FDS, KEEPER_MAX_PACKET, decode};
 use jetty_server::Orphan;
 
-use super::{Loss, OrphanNews, Queue, Takeover};
+use super::{Handoff, Loss, OrphanNews, Queue, Takeover};
 
 /// What one receive from the keeper came to.
 pub(super) enum Received {
@@ -66,6 +66,8 @@ pub(super) struct Reader {
     /// The exit code senders of the orphans handed over, by terminal.
     pub(super) exits: HashMap<jetty_protocol::TerminalId, Sender<Option<i32>>>,
     pub(super) loss: Arc<Loss>,
+    /// Hands each `HandoffRequested` to the router.
+    pub(super) handoff: Handoff,
 }
 
 impl Reader {
@@ -127,6 +129,14 @@ impl Reader {
             },
             FromKeeper::Held { .. } => {
                 let _ = self.handled.try_send(());
+            }
+            FromKeeper::HandoffRequested { client } => {
+                let Ok([channel]) = <[OwnedFd; 1]>::try_from(fds) else {
+                    // `recv` checked the count.
+                    return;
+                };
+                tracing::info!("the keeper asks for an upgrade");
+                (self.handoff)(client, channel);
             }
             other => tracing::debug!(msg = other.name(), "an unexpected message from the keeper"),
         }

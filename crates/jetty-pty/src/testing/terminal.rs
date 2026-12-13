@@ -49,7 +49,17 @@ struct Life {
     /// A kill only counts (the program ignores the hangup).
     held: bool,
     events: EventBatch,
+    /// Paused ([`TerminalIo::pause`]): output waits in `waiting`, and an exit in `exit_waiting`, as a PTY's wait in
+    /// the kernel's buffer while its reader is parked, until [`TerminalIo::resume`].
+    paused: bool,
+    waiting: Vec<u8>,
+    exit_waiting: Option<WaitingExit>,
+    /// From now on a pause fails, as a reader that does not park in time makes it.
+    refuse_pause: bool,
 }
+
+/// An exit that came while paused, with its code (`None`: a signal).
+struct WaitingExit(Option<i32>);
 
 #[derive(Default)]
 struct Taken {
@@ -81,6 +91,10 @@ impl TerminalScript {
             life: Mutex::new(Life {
                 held: false,
                 events: EventBatch::new(),
+                paused: false,
+                waiting: Vec::new(),
+                exit_waiting: None,
+                refuse_pause: false,
             }),
             ended: AtomicBool::new(false),
             kills: AtomicUsize::new(0),
@@ -92,8 +106,7 @@ impl TerminalScript {
     }
 
     /// A terminal taken over from `spec` (its descriptors are dropped: a scripted terminal has no PTY), at
-    /// 80 x 24, with `spec.screen` or blank. `spec.paused` changes nothing: a scripted terminal has no reader to
-    /// pause. The exit code the keeper sends on `spec.exit` ends it, as [`exit`](Self::exit) does; a thread
+    /// 80 x 24, with `spec.screen` or blank, paused when `spec.paused` says so. The exit code the keeper sends on `spec.exit` ends it, as [`exit`](Self::exit) does; a thread
     /// waits for it until the terminal has ended or the keeper is gone.
     pub(super) fn adopt(
         id: TerminalId,
@@ -125,6 +138,7 @@ impl TerminalScript {
             );
             script.0.feeder.state.with(|s| *s = screen);
         }
+        script.0.life.lock().paused = spec.paused;
         let watched = script.clone();
         let exit = spec.exit;
         std::thread::Builder::new()
@@ -147,12 +161,22 @@ impl TerminalScript {
 
     /// The program writes `bytes`: they are parsed in batches of up to 1 MiB,
     /// each routed and signalled as a PTY terminal's reader does, before this
-    /// returns. Dropped, with no sink call, once the terminal has ended.
+    /// returns. While the terminal is paused they wait, unparsed, until it
+    /// resumes. Dropped, with no sink call, once the terminal has ended.
     pub fn output(&self, bytes: &[u8]) {
         let mut life = self.0.life.lock();
         if self.0.ended.load(Ordering::Acquire) {
             return;
         }
+        if life.paused {
+            life.waiting.extend_from_slice(bytes);
+            return;
+        }
+        self.feed(&mut life, bytes);
+    }
+
+    /// Parses `bytes` as [`output`](Self::output) does, under the held script lock `life`.
+    fn feed(&self, life: &mut Life, bytes: &[u8]) {
         let mut src = Bytes(bytes);
         let mut buf = vec![0; bytes.len().min(BATCH)];
         while !src.0.is_empty() {
@@ -174,10 +198,25 @@ impl TerminalScript {
     }
 
     /// The program exits with `code` (`None`: killed by a signal): the sink's
-    /// `exited` is called now, unless the terminal has already ended.
+    /// `exited` is called now, unless the terminal has already ended, or once
+    /// it resumes while it is paused.
     pub fn exit(&self, code: Option<i32>) {
-        let life = self.0.life.lock();
+        let mut life = self.0.life.lock();
+        if life.paused {
+            life.exit_waiting.get_or_insert(WaitingExit(code));
+            return;
+        }
         self.end(&life, code);
+    }
+
+    /// Whether the terminal is paused ([`TerminalIo::pause`]).
+    pub fn is_paused(&self) -> bool {
+        self.0.life.lock().paused
+    }
+
+    /// From now on [`TerminalIo::pause`] fails, as when a PTY terminal's reader does not park in time.
+    pub fn refuse_pause(&self) {
+        self.0.life.lock().refuse_pause = true;
     }
 
     /// From now on a kill (or dropping the terminal) only counts: the
@@ -240,11 +279,31 @@ impl TerminalScript {
         }
     }
 
-    /// A hangup: ends the terminal as killed, unless the script holds it.
+    /// A hangup: ends the terminal as killed, unless the script holds it; while it is paused, once it resumes.
     fn hang_up(&self) {
-        let life = self.0.life.lock();
-        if !life.held {
-            self.end(&life, None);
+        let mut life = self.0.life.lock();
+        if life.held {
+            return;
+        }
+        if life.paused {
+            life.exit_waiting.get_or_insert(WaitingExit(None));
+            return;
+        }
+        self.end(&life, None);
+    }
+
+    /// Lets a paused terminal go on: what waited is parsed, then a waiting exit ends it.
+    fn resume(&self) {
+        let mut life = self.0.life.lock();
+        if !std::mem::replace(&mut life.paused, false) {
+            return;
+        }
+        let waiting = std::mem::take(&mut life.waiting);
+        if !waiting.is_empty() && !self.0.ended.load(Ordering::Acquire) {
+            self.feed(&mut life, &waiting);
+        }
+        if let Some(WaitingExit(code)) = life.exit_waiting.take() {
+            self.end(&life, code);
         }
     }
 }
@@ -293,9 +352,32 @@ impl TerminalIo for ScriptedTerminal {
         self.0.0.cwd.lock().clone()
     }
 
+    /// Pauses the terminal once output running on another thread is parsed: from now on output and an exit wait
+    /// until [`resume`](TerminalIo::resume). Fails once the script [refuses](TerminalScript::refuse_pause) it,
+    /// leaving the terminal running. At once after the end.
+    fn pause(&self) -> Result<(), PtyError> {
+        let mut life = self.0.0.life.lock();
+        if life.refuse_pause {
+            return Err(PtyError::Io {
+                id: self.0.0.feeder.id,
+                op: "pause the reader",
+                source: io::ErrorKind::TimedOut.into(),
+            });
+        }
+        if !self.0.0.ended.load(Ordering::Acquire) {
+            life.paused = true;
+        }
+        Ok(())
+    }
+
+    /// Parses what waited while paused, then reports a waiting exit. Does nothing when not paused.
+    fn resume(&self) {
+        self.0.resume();
+    }
+
     /// Counts the kill, then ends the terminal (`exited(None)`, on this
     /// thread, after any output running on another) unless the script holds
-    /// it. Harmless after the end.
+    /// it; while paused, once it resumes. Harmless after the end.
     fn kill(&self) {
         self.0.0.kills.fetch_add(1, Ordering::SeqCst);
         self.0.hang_up();
@@ -303,7 +385,9 @@ impl TerminalIo for ScriptedTerminal {
 }
 
 impl Drop for ScriptedTerminal {
+    /// Resumes a paused terminal, as dropping a PTY terminal does, then hangs up.
     fn drop(&mut self) {
+        self.0.resume();
         self.0.hang_up();
     }
 }

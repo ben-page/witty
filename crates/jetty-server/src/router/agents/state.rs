@@ -104,6 +104,16 @@ impl Agents {
         self.service.launch_plan(adapter, req)
     }
 
+    /// A copy of the hook socket's listening descriptor, for an upgrade (see `AgentService::copy_hook_listener`).
+    pub(crate) fn copy_hook_listener(&self) -> Option<std::os::fd::OwnedFd> {
+        self.service.copy_hook_listener()
+    }
+
+    /// Stops taking hook connections, the socket file kept (see `AgentService::release_hooks`).
+    pub(crate) fn release_hooks(&self) -> Option<std::os::fd::OwnedFd> {
+        self.service.release_hooks()
+    }
+
     /// `adapter`'s command that resumes `session`, if it has one.
     pub(crate) fn resume_command(
         &self,
