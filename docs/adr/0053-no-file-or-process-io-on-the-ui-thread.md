@@ -1,6 +1,6 @@
 # 0053. No file or process I/O on the UI thread
 
-- Status: Accepted; revised 2026-12-13 (#480, #538, #539)
+- Status: Accepted; revised 2026-12-13 (#480, #538, #539, #495)
 - Date: 2026-12-12
 - Deciders: owner, Claude session
 
@@ -68,8 +68,9 @@ ports.
   direct call.
 - The `layering` test sees only `jetty-ui`'s own code. Which thread an adapter's work runs on is held by the port's
   contract and its callers, not by the scan.
-- `SettingsPort`, `OpenWindow`, `SaveScreenshot`, `FileReader` and `Desktop` are defined outside `jetty-core`, where
-  standards §1.1 puts ports: an open §1.1 breach (#495).
+- `SettingsPort`, `OpenWindow` and `SaveScreenshot` live in `jetty-ui`, their consumer; `FileReader` in
+  `jetty-preview` and `Desktop` in `jetty-platform`, beside the types they name. Each follows ADR-0056's rule for
+  where a port lives.
 
 ## Revisions
 - 2026-12-13 (#480). Context, replaced: "The work for #214 moved the config file and `xdg-open` behind ports; when
@@ -99,3 +100,6 @@ ports.
   login-shell query runs ahead of every job." Why: launches and relaunches waited behind the worker's start-up
   login-shell query (up to 3 s) and its file checks; they now run on a second worker thread of their own, and the
   exit wait is a plain 2 s again.
+- 2026-12-13 (#495). Consequences, replaced: "`SettingsPort`, `OpenWindow`, `SaveScreenshot`, `FileReader` and
+  `Desktop` are defined outside `jetty-core`, where standards §1.1 puts ports: an open §1.1 breach (#495)." Why:
+  ADR-0056 replaced §1.1's "ports are traits defined in core" with a rule these ports follow.

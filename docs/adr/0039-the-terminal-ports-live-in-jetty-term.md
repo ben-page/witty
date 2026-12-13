@@ -1,6 +1,6 @@
 # 0039. The terminal ports live in jetty-term
 
-- Status: Accepted (2026-12-11); superseded in part by 0050 (the keeper's port methods)
+- Status: Accepted (2026-12-11); superseded in part by 0050 (the keeper's port methods); revised 2026-12-13 (#495)
 - Date: 2026-12-11
 - Deciders: owner, Claude session
 
@@ -11,7 +11,7 @@ The server drives its terminals through three traits: `TerminalSpawner` starts o
 So the server's policy named an adapter crate, and a second implementation (the scripted terminals, a keeper's adopted
 PTYs, a Windows ConPTY) had to live in that adapter or depend on it.
 
-Standards §1.1 says ports are traits defined in `jetty-core`. These cannot be: they name `TermState` (inside
+Standards §1.1 said ports are traits defined in `jetty-core`. These cannot be: they name `TermState` (inside
 `SharedTerm`, which `TerminalIo::shared` returns) and `TermEvent` (in `TerminalSink::events`), both `jetty-term`'s,
 and `jetty-core` depends on no other workspace crate. Moving `TermState` and `TermEvent` into `jetty-core` would move
 the engine adapter with them.
@@ -33,7 +33,8 @@ The homes weighed:
 - **Callers import the ports from `jetty-term`;** only a composition root (`apps/*`, `tools/*`) or a test names
   `PtySpawner`. `jetty-server` keeps a normal dependency on `jetty-pty` for the shell integration (`config.rs`,
   `router/terminals/shells.rs`) and for `testing.rs`.
-- Standards §1.1 keeps "ports are traits defined in core", with this exception named beside it.
+- This is the first instance of ADR-0056's rule: a port that names more than `jetty-core` types lives beside the types
+  it names. Standards §1.1 states that rule and names these ports as an example of it.
 
 ## Alternatives considered
 - **A new ports crate.** One more crate and manifest for eight items, with no dependency `jetty-term` cannot take.
@@ -54,3 +55,9 @@ The homes weighed:
   keeper plan decides its shape (for example an extension trait in `jetty-pty`, or an opaque handle type). So a ConPTY
   terminal on Windows stays another implementation of the same ports and needs nothing from `jetty-pty`'s Unix code.
 - A new port that names only `jetty-core` types still belongs in `jetty-core`.
+
+## Revisions
+- 2026-12-13 (#495). Decision, replaced: "Standards §1.1 keeps "ports are traits defined in core", with this exception
+  named beside it." Context, replaced: "Standards §1.1 says ports are traits defined in `jetty-core`." Why: ADR-0056
+  generalised this decision into §1.1's rule for every port, so the terminal ports are an example of the rule, not an
+  exception to it.
