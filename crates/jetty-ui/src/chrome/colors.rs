@@ -97,7 +97,7 @@ pub fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
     Rgb(ch(a.0, b.0), ch(a.1, b.1), ch(a.2, b.2))
 }
 
-fn linear(v: u8) -> f32 {
+pub(super) fn linear(v: u8) -> f32 {
     let s = f32::from(v) / 255.0;
     if s <= 0.03928 {
         s / 12.92

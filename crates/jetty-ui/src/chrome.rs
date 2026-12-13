@@ -6,7 +6,9 @@
 //! separate the menu bar, tab bar and panes: surfaces differ by a shade.
 //!
 //! This file holds the fonts and the egui styles; the colours derived from a
-//! scheme are the child `colors`, whose names the parent re-exports.
+//! scheme are the child `colors`, whose names the parent re-exports. The child
+//! `oklab` converts between sRGB and the perceptual `OKLab` space the colours
+//! are built in.
 
 use egui::containers::menu::MenuConfig;
 use egui::style::StyleModifier;
@@ -18,6 +20,11 @@ use egui::{
 use std::sync::{Arc, LazyLock};
 
 mod colors;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the colour roles consume the conversion")
+)]
+mod oklab;
 
 pub use self::colors::{ChromeColors, chrome_colors, link_colors};
 pub(crate) use self::colors::{MIN_CONTRAST, color32, contrast32};
