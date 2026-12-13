@@ -138,7 +138,8 @@ impl ClientApp {
 
     /// Shows the open settings dialog for one frame and carries out what the
     /// user did: an edit previews; Save writes the draft; Cancel puts the
-    /// window back and closes, asking first when there are edits.
+    /// window back and closes, asking first when there are edits or a text
+    /// field has a problem.
     pub(super) fn show_settings_dialog(&mut self) {
         if self.apply_file_reads() {
             return;
@@ -161,8 +162,11 @@ impl ClientApp {
             SettingsOutcome::Changed => self.preview_settings(),
             SettingsOutcome::Save => self.save_settings(),
             // While its own Save is pending the edits are being saved, not
-            // lost: nothing to ask.
-            SettingsOutcome::Cancel if d.draft.is_dirty() && !d.saving => {
+            // lost: nothing to ask. A text with a problem is not in the
+            // draft, but closing would lose it too.
+            SettingsOutcome::Cancel
+                if (d.draft.is_dirty() || d.fields.first_problem().is_some()) && !d.saving =>
+            {
                 d.confirm_discard = true;
             }
             // Closing unsaved puts the window back (`close_dialog`'s duty),

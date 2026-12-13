@@ -27,10 +27,11 @@ use crate::settings_dialog::list_op::ListOp;
 pub(super) const MESSAGE_LINES: u8 = 2;
 /// The Fallback fonts row's add control.
 const ADD_FONT: &str = "+ Add font";
-/// A list row's buttons: move up, move down, remove.
-const UP: &str = "↑";
-const DOWN: &str = "↓";
-const REMOVE: &str = "×";
+/// A list row's buttons, move up, move down and remove, and their hover
+/// texts.
+const UP: (&str, &str) = ("↑", "Move up");
+const DOWN: (&str, &str) = ("↓", "Move down");
+const REMOVE: (&str, &str) = ("×", "Remove");
 /// A list row's buttons' least width, in points: the three glyphs differ.
 const LIST_BUTTON_W: f32 = 24.0;
 
@@ -103,8 +104,9 @@ pub(super) fn field_message(ui: &mut Ui, problem: Option<&str>, chrome: &ChromeC
 
 /// `items` as an ordered list across the control column: each a bordered
 /// row in the field fill, `cell`'s content (cut with "…" when too long),
-/// then ↑, ↓ and × buttons. ↑ is disabled on the first row and ↓ on the
-/// last, both still drawn, so nothing moves. The op the user clicked.
+/// then ↑, ↓ and × buttons, each saying what it does on hover. ↑ is disabled
+/// on the first row and ↓ on the last, both still drawn, so nothing moves.
+/// The op the user clicked.
 pub(super) fn list_rows<T>(
     ui: &mut Ui,
     id_salt: impl Hash + Debug,
@@ -128,7 +130,7 @@ pub(super) fn list_rows<T>(
                         ui.spacing_mut().item_spacing.x = 2.0;
                         ui.spacing_mut().button_padding.x = 4.0;
                         // Right to left: × first, so they read ↑ ↓ ×.
-                        for (glyph, enabled, row_op) in [
+                        for ((glyph, says), enabled, row_op) in [
                             (REMOVE, true, ListOp::Remove(i)),
                             (DOWN, i < last, ListOp::Down(i)),
                             (UP, i > 0, ListOp::Up(i)),
@@ -136,7 +138,11 @@ pub(super) fn list_rows<T>(
                             let button = Button::new(glyph)
                                 .frame_when_inactive(false)
                                 .min_size(vec2(LIST_BUTTON_W, 0.0));
-                            if ui.add_enabled(enabled, button).clicked() {
+                            let resp = ui
+                                .add_enabled(enabled, button)
+                                .on_hover_text(says)
+                                .on_disabled_hover_text(says);
+                            if resp.clicked() {
                                 op = Some(row_op);
                             }
                         }

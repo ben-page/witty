@@ -49,7 +49,8 @@ undoes another change to the file. Each window's dialog keeps its own edits.
 The dialog edits every single-value setting, `shell`, `links.editor` and `font.fallbacks`. `[keys]`, `[[profiles]]`
 and `menus.chord_modifiers` stay in the file for now.
 
-A text field with an error shows the loader's message under it, and Save waits until you fix it.
+A text field with an error shows what is wrong under it. Save waits until you fix it, and Cancel or Escape asks
+"Discard changes?" first.
 When the file has errors, a banner at the top of the dialog lists the first ten, then "and N more", until a reload has
 none. Save still works beside an error elsewhere in the file, and that text is kept as it is. It is refused only when
 the file is not TOML, or when a table (or top-level setting) that the Save changes still has an error afterwards: fix that one in the file.

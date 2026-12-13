@@ -15,7 +15,7 @@ use super::drop_down::{drop_down, names};
 use super::editors::{font_list, text_field};
 use crate::chrome::ChromeColors;
 use crate::settings_dialog::draft::Draft;
-use crate::settings_dialog::field_text::{FieldTexts, parse_entry_text};
+use crate::settings_dialog::field_text::{FieldTexts, has_field_text, parse_entry_text};
 
 /// Width of a free-text setting's field, in points.
 const TEXT_FIELD_WIDTH: f32 = 180.0;
@@ -114,7 +114,7 @@ pub(super) fn control(ui: &mut Ui, e: &'static Entry, cx: &mut RowCtx<'_>) -> bo
         }
         (Kind::Text { max_bytes }, SettingValue::Str(now)) => text_value(ui, now, max_bytes),
         (Kind::FontList { max }, SettingValue::List(now)) => font_list(ui, e, now, max, cx),
-        (Kind::Command { .. } | Kind::EditorTemplate, _) => {
+        (k, _) if has_field_text(k) => {
             let placeholder = placeholder(e.kind, cx.login_shell);
             let field = cx.fields.field(e, &value);
             let salt = ("jetty-settings", e.key);
@@ -132,12 +132,14 @@ pub(super) fn control(ui: &mut Ui, e: &'static Entry, cx: &mut RowCtx<'_>) -> bo
 }
 
 /// The hint an empty text field of `kind` shows: the login shell a blank
-/// command runs (named when known), or that the editor is automatic.
-fn placeholder(kind: Kind, login_shell: Option<&str>) -> Cow<'static, str> {
+/// command runs (named when known), or that the editor is automatic. Any
+/// other kind has none.
+pub(super) fn placeholder(kind: Kind, login_shell: Option<&str>) -> Cow<'static, str> {
     match (kind, login_shell) {
         (Kind::Command { .. }, Some(path)) => Cow::Owned(format!("{LOGIN_SHELL} ({path})")),
         (Kind::Command { .. }, None) => Cow::Borrowed(LOGIN_SHELL),
-        _ => Cow::Borrowed(AUTOMATIC),
+        (Kind::EditorTemplate, _) => Cow::Borrowed(AUTOMATIC),
+        _ => Cow::Borrowed(""),
     }
 }
 

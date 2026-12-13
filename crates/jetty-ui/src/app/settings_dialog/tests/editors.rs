@@ -2,7 +2,7 @@
 //! a message under each, and Save held back while a text has a problem. The
 //! Fallback fonts row: an ordered list with ↑ ↓ × per font and "+ Add font".
 
-use egui::{Event, Key, Modifiers, Rect};
+use egui::{Event, Key, Modifiers, Rect, Shape};
 
 use super::*;
 use crate::app::test_support::text;
@@ -287,6 +287,90 @@ fn a_reload_under_an_invalid_text_keeps_it() {
 }
 
 #[test]
+fn closing_with_an_invalid_text_asks_first() {
+    for how in ["Escape", "Cancel"] {
+        let mut app = terminal_app(Settings::default(), None);
+        type_into(&mut app, "Shell", vec![Event::Text("zsh '".into())]);
+        assert!(!the_dialog(&mut app).draft.is_dirty(), "{how}");
+        if how == "Escape" {
+            app.show_dialog(big(), 4, vec![press(Key::Escape)]);
+        } else {
+            click_button(&mut app, "Cancel");
+        }
+        assert!(app.dialog.is_open(), "{how} asks first");
+        let out = app.show_dialog(big(), 2, Vec::new());
+        assert!(drawn(&out, "Discard changes?"), "{how}");
+        // Keep editing gives the text back as typed.
+        click(&mut app, big(), button(&out, "Keep editing").center());
+        let seen = pane_texts(&mut app, big());
+        assert!(seen.iter().any(|t| t == "zsh '"), "{how}: {seen:?}");
+    }
+}
+
+/// The text shapes in `out` whose whole text is `t`, as drawn: the glyphs
+/// their rows hold (a cut text ends in "…"), and whether it was cut.
+fn drawn_as(out: &egui::FullOutput, t: &str) -> Vec<(String, bool, Rect)> {
+    shapes(out)
+        .into_iter()
+        .filter_map(|s| match s {
+            Shape::Text(x) if x.galley.text() == t => Some((
+                x.galley.rows.iter().map(|r| r.text()).collect(),
+                x.galley.elided,
+                x.galley.rect.translate(x.pos.to_vec2()),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_long_message_is_cut_and_shown_whole_on_hover() {
+    let mut app = terminal_app(Settings::default(), None);
+    // The loader's message quotes the text, so a long text gives a long
+    // message.
+    let long = format!("vim {}", ["--an-option"; 24].join(" "));
+    type_into(&mut app, "Open files in", vec![Event::Text(long)]);
+    let editor = entry("links.editor").expect("entry");
+    let message = the_dialog(&mut app)
+        .fields
+        .problem(editor)
+        .expect("a problem")
+        .to_owned();
+    let out = app.show_dialog(big(), 2, Vec::new());
+    let shown = drawn_as(&out, &message);
+    assert_eq!(shown.len(), 1, "{shown:?}");
+    let (glyphs, cut, area) = shown[0].clone();
+    assert!(cut && glyphs.ends_with('…'), "cut: {glyphs:?}");
+    app.show_dialog(big(), 1, vec![Event::PointerMoved(area.center())]);
+    let out = app.show_dialog(big(), 2, Vec::new());
+    let whole = drawn_as(&out, &message)
+        .into_iter()
+        .any(|(glyphs, cut, _)| !cut && !glyphs.contains('…'));
+    assert!(whole, "the hover shows it whole");
+}
+
+#[test]
+fn the_placeholder_is_named_for_each_text_kind() {
+    use super::super::controls::placeholder;
+    assert_eq!(
+        placeholder(Kind::EditorTemplate, Some("/bin/sh")),
+        "Automatic"
+    );
+    assert_eq!(
+        placeholder(
+            Kind::Command {
+                max_args: 8,
+                max_bytes: 8
+            },
+            Some("/bin/sh")
+        ),
+        "Your login shell (/bin/sh)"
+    );
+    // Any other kind has none, rather than reading "Automatic".
+    assert_eq!(placeholder(Kind::Text { max_bytes: 8 }, None), "");
+}
+
+#[test]
 fn open_settings_hands_the_login_shell_to_the_dialog() {
     let mut app = ClientApp::for_test();
     app.login_shell = Some("/bin/test-sh".into());
@@ -461,6 +545,41 @@ fn add_font_is_disabled_at_the_cap() {
     app.show_dialog(big(), 1, vec![Event::PointerMoved(add.center())]);
     let out = app.show_dialog(big(), 2, Vec::new());
     assert!(drawn(&out, "At most 16 fonts"), "the cap's hover text");
+}
+
+#[test]
+fn add_font_leaves_out_a_name_the_loader_refuses() {
+    let longest = format!(
+        "Yy{}",
+        "a".repeat(jetty_config::MAX_FONT_FALLBACK_BYTES - 2)
+    );
+    let too_long = format!(
+        "Zz{}",
+        "a".repeat(jetty_config::MAX_FONT_FALLBACK_BYTES - 1)
+    );
+    let mut app = fallbacks_app(&[], &["DejaVu Sans Mono", &longest, &too_long]);
+    let out = fallbacks_frame(&mut app);
+    click(&mut app, big(), button(&out, "+ Add font").center());
+    let out = app.show_dialog(big(), 2, Vec::new());
+    assert!(egui::Popup::is_any_open(&app.ctx), "the picker is open");
+    text(&out, "DejaVu Sans Mono");
+    assert!(drawn(&out, "Yyaaa"), "{} bytes is offered", longest.len());
+    assert!(!drawn(&out, "Zzaaa"), "{} bytes is not", too_long.len());
+}
+
+#[test]
+fn the_list_buttons_say_what_they_do_on_hover() {
+    let mut app = fallbacks_app(&["A", "B"], &[]);
+    let out = fallbacks_frame(&mut app);
+    let (_, row) = text(&out, "A");
+    for (glyph, says) in [("×", "Remove"), ("↓", "Move down"), ("↑", "Move up")] {
+        let at = button_on_row(&out, "A", glyph).center();
+        app.show_dialog(big(), 1, vec![Event::PointerMoved(at)]);
+        let hovered = app.show_dialog(big(), 2, Vec::new());
+        assert!(drawn(&hovered, says), "{glyph} says {says:?}");
+        assert_eq!(text(&hovered, "A").1, row, "nothing moves on hover");
+        assert_eq!(button_on_row(&hovered, "A", glyph).center(), at);
+    }
 }
 
 #[test]
