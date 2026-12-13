@@ -58,9 +58,14 @@ impl ClientApp {
             // on an idle screen.
             self.ctx.request_repaint();
         }
-        for seq in std::mem::take(&mut self.seqs) {
+        // Taken because `send` needs `&mut self`; put back empty, so the next
+        // frame's pushes reuse its allocation.
+        let mut seqs = std::mem::take(&mut self.seqs);
+        for &seq in &seqs {
             self.send(ClientMsg::FrameDone { seq, draw_ms });
         }
+        seqs.clear();
+        self.seqs = seqs;
     }
 
     /// The latency trace at the end of a frame, after its work and before

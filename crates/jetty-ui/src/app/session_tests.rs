@@ -20,7 +20,7 @@ use jetty_render::ViewKey;
 
 use super::overview_tests::with_two_cards;
 use super::panes::pane_lane;
-use super::test_support::{AREA, FrameIn, SavesTo, split, term, term_view, with_scratch};
+use super::test_support::{AREA, FrameIn, SavesTo, shapes, split, term, term_view, with_scratch};
 use super::{ClientApp, Server, WindowLaunch, WindowTarget, connection};
 use crate::banner::BannerAction;
 use crate::command::Command;
@@ -851,4 +851,42 @@ fn a_jetty_mode_message_sets_the_window() {
     peer.deliver(ServerMsg::JettyMode { on: true });
     app.drain();
     assert!(app.jetty_mode);
+}
+
+/// A frame that applied updates acknowledges each once, after drawing them,
+/// and keeps the buffer it gathered their `seq`s in (the next frame's pushes
+/// reuse its allocation). The shapes pin: the frame draws the panes, and the
+/// next frame of the same screens draws the same shapes.
+#[test]
+fn a_frame_acknowledges_what_it_applied_and_keeps_its_seq_buffer() {
+    let mut app = ClientApp::for_test();
+    let peer = app.peer();
+    app.show(split(SplitDir::Right, term(1), term(2)));
+    for n in [1, 2] {
+        app.add_term(term(n), term_view(80, 24, 0, 0));
+    }
+    app.settle();
+    peer.deliver(update(term(1), 1));
+    peer.deliver(update(term(2), 2));
+    peer.deliver(update(term(1), 3));
+    let out = app.frame(FrameIn::idle());
+    assert_eq!(acknowledged(&peer.sent()), [1, 2, 3]);
+    let drawn: Vec<String> = shapes(&out).iter().map(|s| format!("{s:?}")).collect();
+    assert!(
+        drawn
+            .iter()
+            .any(|s| s.contains("[600.0 77.0], [600.0 800.0]")),
+        "the panes' divider is drawn"
+    );
+    assert!(app.seqs.is_empty(), "each acknowledged once");
+    assert!(app.seqs.capacity() >= 3, "the buffer is kept");
+
+    // The next frame acknowledges only its own update.
+    peer.deliver(update(term(2), 4));
+    let next = app.frame(FrameIn::idle());
+    assert_eq!(acknowledged(&peer.sent()), [4]);
+    assert!(app.seqs.capacity() >= 3, "still kept");
+    // The same screens draw the same shapes: acknowledging changes nothing drawn.
+    let again: Vec<String> = shapes(&next).iter().map(|s| format!("{s:?}")).collect();
+    assert_eq!(drawn, again);
 }
