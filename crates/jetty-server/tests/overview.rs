@@ -421,7 +421,7 @@ fn key_events_and_text_reach_a_previewed_terminal_only() {
     );
 }
 
-/// The size a preview resizes to in these tests: not a window's default.
+/// The size a preview asks for in these tests: not a window's default.
 const BIG: (u16, u16) = (100, 40);
 
 fn resize(c: &TestClient, t: u64, (cols, rows): (u16, u16)) {

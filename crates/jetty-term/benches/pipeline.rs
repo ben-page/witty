@@ -209,7 +209,7 @@ fn frame(c: &mut Criterion) {
     // One changed row of a filled 200x50 screen, its header filled from the state as the
     // session's `snapshot` does. Its row starts did not change, so it carries none (#468), as
     // the session sends it; `_without_row_starts` is now the same frame, its id kept so runs
-    // before #468 (where it measured the starts' share, S3) compare with runs after.
+    // before #468 (where it measured the starts' share, #468) compare with runs after.
     let (mut state, writes) = one_row_state();
     let now = Instant::now();
     state.feed(&writes[0], now, &mut EventBatch::new());

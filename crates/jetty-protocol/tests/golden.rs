@@ -830,7 +830,7 @@ fn link_messages_are_pinned() {
     let term = TerminalId::from(7);
     let range = PosRange::new(at(300, 5), at(300, 9));
     // Appended in PROTO_VERSION 22, after MoveTerminalToNewWindow: LinkAt is ClientMsg variant 57 (0x39) since 24
-    // removed three before it: term, request, then a `Pos`.
+    // removed three before it (26's removal lies after it): term, request, then a `Pos`.
     assert_bytes(
         &ClientMsg::LinkAt {
             term,

@@ -7,8 +7,8 @@
 //! window's own view of the terminal, else the streamed one), whose copy shows it through the
 //! crop, and a commit goes to the previewed terminal as the preview's typed text does. In a field
 //! the field draws the preedit after its text and a commit is typed into it. While a preedit
-//! shows no key press, repeat or text reaches the target. Once a frame the window tells egui where the caret is ([`IMEOutput`],
-//! purpose `Terminal` or `Normal`) while IME is allowed, and nothing otherwise, which turns the
+//! shows no key press, repeat or text reaches the target. Once a frame the window tells egui
+//! where the caret is ([`IMEOutput`], purpose `Terminal` or `Normal`) while IME is allowed, and nothing otherwise, which turns the
 //! platform's IME off. The decisions are pure ([`ImeUi`], [`target_of`], [`allowed`],
 //! [`cursor_rect`]); the `ClientApp` methods apply them.
 
@@ -309,7 +309,7 @@ impl ClientApp {
     /// caret in the copy it paints (the cursor less the crop's first row and column, so the
     /// column follow keeps it inside). `area` (the panes area) stands in until it has a rect and
     /// a screen, and for a field until the field is drawn later in the frame
-    /// ([`Self::ime_field_drawn`]). Allocates nothing.
+    /// ([`Self::ime_field_drawn`]). Allocates only as the preview's copy does.
     pub(super) fn ime_output(
         &mut self,
         ui: &egui::Ui,
@@ -438,17 +438,6 @@ impl ClientApp {
                 }
             }
             Some(ImeTarget::SearchBar(_) | ImeTarget::OverviewSearch) | None => {}
-        }
-    }
-
-    /// The screen the Overview's preview paints changed (its terminal joined or left the
-    /// window's workspace): a preedit still the preview's leaves the old screen and is drawn
-    /// into the new. One whose target changed is left to the frame's boundary, which ends it.
-    pub(super) fn ime_preview_screen_changed(&mut self) {
-        if matches!(self.ime.target, Some(ImeTarget::Preview(_)))
-            && self.ime.target == self.ime_target()
-        {
-            self.ime_redraw();
         }
     }
 

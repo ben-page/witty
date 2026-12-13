@@ -189,7 +189,7 @@ how to run it: `docs/rules/process/releasing.md`.
 - Optional programming ligatures for punctuation runs (`font.ligatures`, default off; ADR-0023).
 - Kitty keyboard protocol (#58), so programs such as Claude Code and Neovim can tell keys like Shift+Enter from Enter.
 - IME input with the preedit text drawn in the terminal (#59), for CJK and other composed input.
-- *Note (2026-12-09, v1 input plan):* input methods compose in the grid at the cursor and only committed text is typed; the kitty keyboard protocol is on by default and `[keyboard] kitty_protocol` turns it off. See `docs/user/keyboard.md`.
+- *Note (2026-12-09, v1 input plan):* input methods compose in the grid at the cursor (in the Overview's preview too, while it has the keys) and only committed text is typed; the kitty keyboard protocol is on by default and `[keyboard] kitty_protocol` turns it off. See `docs/user/keyboard.md`.
 
 ### 7.3 Profiles
 - The client resolves a profile into full launch details (command, args, folder, environment) and sends them to the server; the server doesn't read or watch the settings file (owner decision). Profile commands start through the user's login shell so `claude` resolves when Jetty is launched from the desktop.
@@ -268,8 +268,8 @@ how to run it: `docs/rules/process/releasing.md`.
   - A single click selects a row and previews it, and never switches or raises anything; a double click or Enter
     opens it. A terminal row's **Move to New Window** (Shift+Enter) moves only that terminal, not its tab, into a new
     workspace with its own window (`MoveTerminalToNewWindow`, protocol 21), as Konsole, kitty, WezTerm and iTerm2 do;
-    the whole tab moves with Tab → Move Tab to New Window. While the keyboard is in the preview, the terminal takes the preview's size, and gets its own window's
-    size back when the preview lets go (ADR-0021).
+    the whole tab moves with Tab → Move Tab to New Window. The preview draws the terminal at its own size, cropped to
+    the box (following the cursor's column while it has the keys), and never resizes it (ADR-0021, protocol 26).
   - The menu bar has an **Overview** button with a Needs-you badge. User guide: `docs/user/notifications-and-tray.md`.
 
 ### 7.7 Workspaces, windows and context
