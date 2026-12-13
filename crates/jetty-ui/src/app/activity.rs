@@ -7,24 +7,24 @@
 //! Nothing here repaints on a timer except a visible running row, whose
 //! time so far is redrawn once a second.
 //!
-//! The module `rows_tests` tests that the rows, laid out only where the
-//! panel's view shows them, draw as the whole list does.
+//! The module `output` draws an expanded row's output, laid out only where
+//! its own view shows it. The module `rows_tests` tests that the rows, laid
+//! out only where the panel's view shows them, draw as the whole list does.
 
-use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use egui::text::{LayoutJob, TextWrapping};
 use egui::{
-    Align, Align2, CornerRadius, FontId, Frame, Galley, Label, Layout, Margin, Rect, RichText,
-    Role, ScrollArea, Sense, Stroke, TextStyle, Ui, UiBuilder, WidgetInfo, pos2, vec2,
+    Align, Align2, CornerRadius, FontId, Layout, Rect, RichText, Role, ScrollArea, Sense, Stroke,
+    TextStyle, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 use jetty_config::PanelSide;
 use jetty_protocol::{EntryStateView, ServerMsg, TerminalId};
 
-use super::galley_cache::{AtlasState, LayoutCache, LayoutKey};
+use super::galley_cache::AtlasState;
 use super::{ClientApp, Server};
 use crate::activity::{
-    ActivityPanel, OutputView, RowView, commands, commands_pill, row_text, running_duration,
+    ActivityPanel, RowView, commands, commands_pill, row_text, running_duration,
 };
 use crate::chrome::ChromeColors;
 use crate::command::{Command, PanelItem};
@@ -33,8 +33,6 @@ use crate::status::colours;
 
 /// The panel's header.
 const HEADER: &str = "Agent activity";
-/// Most height of an expanded entry's output, in points.
-const OUTPUT_MAX_H: f32 = 300.0;
 /// How often a visible running row's time so far is redrawn.
 const RUNNING_TICK: Duration = Duration::from_secs(1);
 /// Padding inside the panel, in points.
@@ -56,7 +54,8 @@ struct PanelFrame<'a> {
     now: u64,
     /// The shown scratch terminal's rect, drawn over the panel.
     covered: Option<Rect>,
-    galleys: &'a mut LayoutCache<Arc<Galley>>,
+    /// The expanded outputs' layouts and selections.
+    outputs: &'a mut OutputCache,
     out: PanelOutcome,
 }
 
@@ -172,10 +171,10 @@ impl ClientApp {
     /// close button); sends output requests for rows expanded this frame.
     pub(super) fn draw_activity_panels(&mut self, ui: &mut Ui) -> Option<Command> {
         let atlas = || AtlasState::of(ui);
-        let galleys = &mut self.activity_galleys;
-        galleys.begin_frame(atlas);
+        let outputs = &mut self.activity_outputs;
+        outputs.begin_frame(atlas);
         if self.mirror.panels().is_empty() {
-            galleys.end_frame(atlas);
+            outputs.end_frame(atlas);
             return None;
         }
         let now = unix_ms_now();
@@ -190,7 +189,7 @@ impl ClientApp {
                 term,
                 now,
                 covered,
-                galleys: &mut self.activity_galleys,
+                outputs: &mut self.activity_outputs,
                 out: PanelOutcome::default(),
             };
             panel_ui(ui, rect, side, panel, &mut frame);
@@ -208,7 +207,7 @@ impl ClientApp {
                 self.send(msg);
             }
         }
-        self.activity_galleys.end_frame(|| AtlasState::of(ui));
+        self.activity_outputs.end_frame(|| AtlasState::of(ui));
         if ticking {
             self.ctx.request_repaint_after(RUNNING_TICK);
         }
@@ -429,65 +428,6 @@ fn row_ui(
     clicked
 }
 
-/// An expanded row's output: selectable monospace text in its own scroll
-/// area, at most [`OUTPUT_MAX_H`] high, laid out once into a galley.
-fn output_ui(ui: &mut Ui, row: RowView<'_>, mono: &FontId, f: &mut PanelFrame<'_>) {
-    let term = f.term;
-    Frame::new()
-        .fill(ui.visuals().extreme_bg_color)
-        .inner_margin(Margin::same(4))
-        .corner_radius(CornerRadius::same(2))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            let Some(output) = row.output else {
-                ui.weak("Loading…");
-                return;
-            };
-            ScrollArea::vertical()
-                .id_salt(("jetty-activity-output", term.0, row.entry.id))
-                .max_height(OUTPUT_MAX_H)
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    if output.text.is_empty() {
-                        ui.weak("No output.");
-                    } else {
-                        let galley = output_galley(ui, term, row.entry.id, output, mono, f.galleys);
-                        ui.add(Label::new(galley).selectable(true));
-                    }
-                });
-            if output.truncated {
-                ui.weak("Output cut short.");
-            }
-        });
-    ui.add_space(2.0);
-}
-
-/// Entry `id`'s output laid out for this frame's width, scale, font and
-/// text color: the cached galley unless one of those (or the answer)
-/// changed.
-fn output_galley(
-    ui: &Ui,
-    term: TerminalId,
-    id: u64,
-    output: OutputView<'_>,
-    mono: &FontId,
-    galleys: &mut LayoutCache<Arc<Galley>>,
-) -> Arc<Galley> {
-    let key = LayoutKey {
-        fetch: output.fetch,
-        wrap_width: ui.available_width(),
-        ppp: ui.pixels_per_point(),
-        font: mono.clone(),
-        color: ui.visuals().text_color(),
-    };
-    let (width, color) = (key.wrap_width, key.color);
-    let galley = galleys.get_or_layout((term, id), key, || {
-        ui.painter()
-            .layout(output.text.to_owned(), mono.clone(), color, width)
-    });
-    Arc::clone(galley)
-}
-
 /// Paints a row's mark, `size` points across, centred on `c`: ✓ passed,
 /// ✗ failed, ■ interrupted, ⋯ running ([`row_text`]'s marks), in the tab
 /// markers' colors (Done, Failed, Gone quiet, Working). Painted rather than
@@ -519,6 +459,10 @@ fn paint_mark(painter: &egui::Painter, c: egui::Pos2, size: f32, state: EntrySta
         }
     }
 }
+
+mod output;
+pub(super) use output::OutputCache;
+use output::output_ui;
 
 #[cfg(test)]
 mod rows_tests;

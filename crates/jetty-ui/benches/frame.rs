@@ -16,7 +16,7 @@
 //!   500 (`jetty_core::MAX_ENTRIES`).
 //! - `activity_1mib_new_width`: an activity panel whose one entry is expanded with a 1 MiB output (the wire's cap),
 //!   while its edge is dragged: each frame moves the pointer, so the panel's width differs from the last frame's and
-//!   the output is laid out again.
+//!   the output's text in view is laid out again.
 //! - `font_dropdown_closed`, `font_dropdown_open`: an idle frame of the settings dialog with the "Emoji font"
 //!   drop-down closed or open, listing this machine's installed families (`FontFamilies::installed`, the list a window
 //!   reads from its atlas; "Emoji font" lists every family, the "Font" drop-down only the monospaced ones).
@@ -40,9 +40,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use criterion::measurement::WallTime;
-use criterion::{
-    Bencher, BenchmarkGroup, Criterion, SamplingMode, criterion_group, criterion_main,
-};
+use criterion::{Bencher, BenchmarkGroup, Criterion, criterion_group, criterion_main};
 use egui::{Event, FullOutput, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape, pos2};
 use jetty_config::{ConfigError, FileRead, SettingEdit, Settings};
 use jetty_core::{ClientState, ClientStateStore, StoreError};
@@ -539,12 +537,13 @@ fn output_text() -> String {
     s
 }
 
-/// The wrap width of the drawn 1 MiB output; fails the bench when it is not drawn.
+/// The wrap width of the drawn 1 MiB output (of its text in view, whose lines each start a build step); fails the
+/// bench when it is not drawn.
 fn output_width(out: &FullOutput) -> f32 {
     fn walk(s: &Shape) -> Option<f32> {
         match s {
             Shape::Vec(v) => v.iter().find_map(walk),
-            Shape::Text(t) if t.galley.text().len() == OUTPUT_BYTES => {
+            Shape::Text(t) if t.galley.text().starts_with("   Compiling crate-") => {
                 Some(t.galley.job.wrap.max_width)
             }
             _ => None,
@@ -664,14 +663,12 @@ fn update_window() -> (Window, u16, u16) {
     (w, cols, rows)
 }
 
-/// `activity_1mib_new_width`: a frame takes hundreds of milliseconds, so ten flat samples of one frame each.
+/// `activity_1mib_new_width`: a frame lays out the output's text in view (about 2.5 ms here), so 12 s fits its 100
+/// samples.
 fn drag(group: &mut BenchmarkGroup<'_, WallTime>) {
     let mut win = None;
     // The drag's step, kept across criterion's calls so no frame repeats the width before it.
     let mut step = 1u64;
-    // A frame takes hundreds of milliseconds: ten samples of one frame each.
-    group.sample_size(10);
-    group.sampling_mode(SamplingMode::Flat);
     group.measurement_time(Duration::from_secs(12));
     group.bench_function("activity_1mib_new_width", |b| {
         let (w, edge, y, last) = win.get_or_insert_with(activity_output);
@@ -693,8 +690,6 @@ fn drag(group: &mut BenchmarkGroup<'_, WallTime>) {
             },
         );
     });
-    group.sample_size(100);
-    group.sampling_mode(SamplingMode::Auto);
     group.measurement_time(Duration::from_secs(3));
 }
 

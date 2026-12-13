@@ -68,7 +68,7 @@ pub(super) fn atlas_was_reset(before: Option<AtlasState>, now: AtlasState) -> bo
     before.is_some_and(|b| now.fill_ratio < b.fill_ratio || now.text_options != b.text_options)
 }
 
-/// Laid-out texts (the activity panel's expanded outputs, the consent
+/// Laid-out texts (the chunks of the activity panel's outputs, the consent
 /// dialog's addition), laid out once (an `Arc<Galley>`) and kept while a
 /// frame draws them: a big text is not copied, hashed or laid out again
 /// every frame.
@@ -136,9 +136,9 @@ impl<T, K: Hash + Eq> LayoutCache<T, K> {
         &c.value
     }
 
-    /// How many outputs are cached.
+    /// How many texts are cached.
     #[cfg(test)]
-    fn len(&self) -> usize {
+    pub(super) fn len(&self) -> usize {
         self.map.len()
     }
 }

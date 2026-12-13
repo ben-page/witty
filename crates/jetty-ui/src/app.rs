@@ -308,8 +308,9 @@ pub struct ClientApp {
     mirror: Mirror,
     /// The window title, kept to the shown workspace's name.
     title: crate::window_title::WindowTitle,
-    /// The activity panels' expanded outputs laid out, kept while drawn.
-    activity_galleys: galley_cache::LayoutCache<Arc<egui::Galley>>,
+    /// The activity panels' expanded outputs: their layouts and selections,
+    /// kept while drawn.
+    activity_outputs: activity::OutputCache,
     /// Update sequence numbers applied this frame, acknowledged after drawing.
     seqs: Vec<u64>,
     /// Views (terminals, the Overview's preview) whose GPU state should be dropped.

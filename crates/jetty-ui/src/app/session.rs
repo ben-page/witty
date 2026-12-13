@@ -28,7 +28,7 @@ impl ClientApp {
         // The model, the layout and every per-terminal map, in one: the
         // needs-you count is 0 until the new server says.
         self.removed.extend(self.mirror.reset());
-        self.activity_galleys = super::galley_cache::LayoutCache::default();
+        self.activity_outputs = super::activity::OutputCache::default();
         self.seqs.clear();
         self.forget_sent_hz();
         // The selection and every request about it, in one: the new server

@@ -129,7 +129,7 @@ impl ClientApp {
             transparent: false,
             settings: SettingsState::new(settings, p.settings_port),
             mirror: crate::mirror::Mirror::default(),
-            activity_galleys: super::galley_cache::LayoutCache::default(),
+            activity_outputs: super::activity::OutputCache::default(),
             seqs: Vec::new(),
             removed: Vec::new(),
             sent_hz: None,

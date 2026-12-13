@@ -79,11 +79,11 @@ fn entries(ids: std::ops::RangeInclusive<u64>) -> ServerMsg {
     }
 }
 
-/// One side: a context, its panel and its output cache.
+/// One side: a context, its panel and its outputs' state.
 struct Side {
     ctx: Context,
     panel: ActivityPanel,
-    galleys: LayoutCache<Arc<Galley>>,
+    outputs: OutputCache,
 }
 
 /// The panel's rect in the window.
@@ -113,7 +113,7 @@ impl Twins {
             Side {
                 ctx,
                 panel,
-                galleys: LayoutCache::default(),
+                outputs: OutputCache::default(),
             }
         };
         Self {
@@ -147,15 +147,15 @@ impl Twins {
             let Side {
                 ctx,
                 panel,
-                galleys,
+                outputs,
             } = s;
             let mut out = ctx.run_ui(raw, |ui| {
-                galleys.begin_frame(|| AtlasState::of(ui));
+                outputs.begin_frame(|| AtlasState::of(ui));
                 let mut f = PanelFrame {
                     term: term(),
                     now: NOW,
                     covered: None,
-                    galleys,
+                    outputs,
                     out: PanelOutcome::default(),
                 };
                 let rect = panel_rect();
@@ -173,7 +173,7 @@ impl Twins {
                     },
                 );
                 report = (f.out.toggle, f.out.running_visible);
-                galleys.end_frame(|| AtlasState::of(ui));
+                outputs.end_frame(|| AtlasState::of(ui));
             });
             // No renderer takes the font atlas: its updates are dropped.
             out.textures_delta.clear();

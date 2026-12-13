@@ -21,8 +21,8 @@ use crate::selection::SelectionState;
 use crate::settings_state::SettingsState;
 
 use super::{
-    AppError, AppOptions, ClientApp, GridFit, ProfileState, ScratchUi, ShotState, connection,
-    dialog_slot, empty_window, galley_cache, help, link_worker, load_bindings, raise,
+    AppError, AppOptions, ClientApp, GridFit, ProfileState, ScratchUi, ShotState, activity,
+    connection, dialog_slot, empty_window, help, link_worker, load_bindings, raise,
     render_changes::RenderChanges, toggle_only, windows, workspaces,
 };
 
@@ -163,7 +163,7 @@ impl ClientApp {
             render_changes: RenderChanges::default(),
             transparent,
             mirror: Mirror::default(),
-            activity_galleys: galley_cache::LayoutCache::default(),
+            activity_outputs: activity::OutputCache::default(),
             seqs: Vec::new(),
             removed: Vec::new(),
             sent_hz: None,
