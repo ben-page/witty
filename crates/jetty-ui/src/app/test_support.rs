@@ -698,12 +698,13 @@ impl ClientApp {
         )]));
     }
 
-    /// A press of `button` at `pos` with `mods` held (from this frame on, as in egui).
+    /// A press of `button` at `pos` with `mods` held (from this frame on, as in egui), in one
+    /// frame.
     pub(super) fn press_button_with(&mut self, pos: Pos2, button: PointerButton, mods: Modifiers) {
-        self.feed(vec![
+        self.frame(FrameIn::new(vec![
             Event::ModifiersChanged(mods),
             events::button(pos, button, true, mods),
-        ]);
+        ]));
     }
 
     /// A release of `button` at `pos` with `mods` held.
