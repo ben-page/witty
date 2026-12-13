@@ -11,14 +11,23 @@
 //! the accent is the one role with a hue of its own.
 //!
 //! Pure arithmetic on scheme colours: the parent makes egui colours of the
-//! result and guards the text drawn on it.
+//! result and guards the text drawn on it. The child `headroom` holds the
+//! rules that keep room for the text drawn on a role; the child `accent`
+//! holds the accent and the gamut fit every role is painted with.
 
 use std::ops::Index;
 
 use jetty_config::Rgb;
 
-use super::colors::{MIN_CONTRAST, contrast};
-use super::oklab::{Oklab, from_oklab, in_gamut, lightness, to_oklab};
+use super::colors::contrast;
+use super::oklab::{lightness, to_oklab};
+
+mod accent;
+mod headroom;
+
+pub(crate) use self::accent::accent;
+use self::accent::fitted;
+use self::headroom::{cut, folded, lift_fills};
 
 /// The least `OKLab` ΔL between two surfaces that touch (a bar and the
 /// terminal, a tab and the tab bar, a thumb and its track). The medium well
@@ -69,10 +78,6 @@ const SETTLE_ROOM: f32 = 0.01;
 /// hovered tab, selected tab), so they stay apart where the background is
 /// near white.
 const WELL_ROOM: f32 = 0.09;
-
-/// The contrast the text extreme reaches on every text fill once [`lift_fills`] has
-/// moved them, a little above [`MIN_CONTRAST`] so the text guard has room.
-const FILL_HEADROOM: f32 = 5.0;
 
 /// A chrome colour role. [`Role::Bg`] is the terminal's background, the root
 /// every other role steps from.
@@ -441,79 +446,6 @@ fn place(spec: &Spec, ls: &[f32; COUNT], dark: bool) -> f32 {
     l
 }
 
-/// `l`, the target of a step toward the text on a fill that carries text,
-/// cut back toward its parent where the text extreme (white on a dark scheme,
-/// black on a light one) would read under [`FILL_HEADROOM`] on it, but never
-/// short of its gaps past the roles it keeps apart from. A step toward the
-/// text takes the fill toward the text's lightness, so on a mid tone it would
-/// leave the text guard nothing to reach; elsewhere it changes nothing.
-///
-/// Where even those gaps toward the text (and the role's room beyond them)
-/// leave the extreme under [`MIN_CONTRAST`], the step folds: it goes away
-/// from the text, past every role it keeps apart from, as a surface folds
-/// where it has no room.
-fn cut(
-    spec: &Spec,
-    l: f32,
-    ls: &[f32; COUNT],
-    dark: bool,
-    paint: &impl Fn(Role, f32) -> Rgb,
-) -> f32 {
-    let extreme = if dark {
-        Rgb(255, 255, 255)
-    } else {
-        Rgb(0, 0, 0)
-    };
-    let ratio = |l: f32| contrast(extreme, paint(spec.role, l));
-    let toward_text = spec.how == Move::Toward && spec.step > 0.0 && !folded(spec.parent, ls, dark);
-    if !toward_text || !spec.text || ratio(l) >= FILL_HEADROOM {
-        return l;
-    }
-    let parent = ls[spec.parent as usize];
-    let way = way(spec, l, parent, dark);
-    // The furthest point from the parent the text still reads on.
-    let (mut near, mut far) = (parent, l);
-    for _ in 0..16 {
-        let mid = f32::midpoint(near, far);
-        if ratio(mid) >= FILL_HEADROOM {
-            near = mid;
-        } else {
-            far = mid;
-        }
-    }
-    // Along `way`, the gaps put the role at least past the furthest role it
-    // keeps apart from; folded, at least past the nearest, the other way.
-    let need = spec.gap + SLACK;
-    let along = spec.apart.iter().map(|&other| way * ls[other as usize]);
-    let (Some(furthest), Some(nearest)) = (along.clone().reduce(f32::max), along.reduce(f32::min))
-    else {
-        return near;
-    };
-    let kept = way * (way * near).max(furthest + need);
-    // A state stepping on from another toward the text never folds on its
-    // own: the other kept room for it, or folded and took it along.
-    let stacked = TABLE
-        .get((spec.parent as usize).wrapping_sub(1))
-        .is_some_and(|p| p.how == Move::Toward && p.step > 0.0 && p.text);
-    if stacked || ratio((kept + way * spec.room).clamp(0.0, 1.0)) >= MIN_CONTRAST {
-        kept
-    } else {
-        (way * (nearest - need)).clamp(0.0, 1.0)
-    }
-}
-
-/// Whether `role` is a step toward the text that [`cut`] folded away from it
-/// (a state stepping on from it then goes the same way).
-fn folded(role: Role, ls: &[f32; COUNT], dark: bool) -> bool {
-    let Some(spec) = (role as usize).checked_sub(1).map(|i| &TABLE[i]) else {
-        return false;
-    };
-    let text_side = if dark { 1.0 } else { -1.0 };
-    spec.how == Move::Toward
-        && spec.step > 0.0
-        && text_side * (ls[role as usize] - ls[spec.parent as usize]) < 0.0
-}
-
 /// `parent` raised (`want` > 0) or recessed by `want`, as `how` says: a
 /// [`Move::Surface`] step whole or folded; a [`Move::Stack`] step whole, cut
 /// at the end of the range, or folded. A fold goes the other way by [`FOLD`]
@@ -538,119 +470,6 @@ fn elevate(parent: f32, want: f32, how: Move) -> f32 {
     } else {
         folded
     }
-}
-
-/// The colour at lightness `l` with `chroma` of `base`'s hue and chroma, the
-/// chroma reduced until it is an sRGB colour, so the lightness is kept.
-fn fitted(l: f32, base: Oklab, chroma: f32) -> Rgb {
-    let at = |k: f32| Oklab {
-        l,
-        a: base.a * k,
-        b: base.b * k,
-    };
-    if in_gamut(at(chroma)) {
-        return from_oklab(at(chroma));
-    }
-    let (mut lo, mut hi) = (0.0, chroma);
-    for _ in 0..12 {
-        let mid = f32::midpoint(lo, hi);
-        if in_gamut(at(mid)) {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
-    }
-    from_oklab(at(lo))
-}
-
-/// Moves every role away from the text extreme (toward black on a dark
-/// scheme, toward white on a light one) by one ΔL when the extreme does not
-/// reach [`MIN_CONTRAST`] on every text fill, just far enough that it reaches
-/// [`FILL_HEADROOM`]. On a mid grey the fills would otherwise sit where
-/// neither white nor black text reads on all of them, and the text guard
-/// could not succeed; elsewhere it changes nothing. One ΔL for all keeps the
-/// gaps between roles. Returns whether it moved them.
-fn lift_fills(ls: &mut [f32; COUNT], paint: &impl Fn(Role, f32) -> Rgb, dark: bool) -> bool {
-    let (extreme, away) = if dark {
-        (Rgb(255, 255, 255), -1.0)
-    } else {
-        (Rgb(0, 0, 0), 1.0)
-    };
-    let worst = |d: f32| {
-        TABLE
-            .iter()
-            .filter(|s| s.text)
-            .map(|s| {
-                contrast(
-                    extreme,
-                    paint(s.role, shifted(ls[s.role as usize], away * d)),
-                )
-            })
-            .fold(f32::INFINITY, f32::min)
-    };
-    if worst(0.0) >= MIN_CONTRAST {
-        return false;
-    }
-    let (mut lo, mut hi) = (0.0, 1.0);
-    for _ in 0..16 {
-        let mid = f32::midpoint(lo, hi);
-        if worst(mid) >= FILL_HEADROOM {
-            hi = mid;
-        } else {
-            lo = mid;
-        }
-    }
-    for l in ls.iter_mut().skip(1) {
-        *l = shifted(*l, away * hi);
-    }
-    true
-}
-
-fn shifted(l: f32, d: f32) -> f32 {
-    (l + d).clamp(0.0, 1.0)
-}
-
-/// The accent and the text on it: the scheme's blue (`blues[0]`, else
-/// `blues[1]` where only it carries white or black text at
-/// [`MIN_CONTRAST`]), moved in lightness, its chroma kept, until white or
-/// black text on it (whichever reads better) reaches [`MIN_CONTRAST`] and it
-/// keeps [`MIN_SURFACE_GAP`] from every one of `surfaces` it is drawn on.
-pub(crate) fn accent(blues: [Rgb; 2], surfaces: &[Rgb]) -> (Rgb, Rgb) {
-    let (white, black) = (Rgb(255, 255, 255), Rgb(0, 0, 0));
-    let reads = |c: Rgb| contrast(c, white).max(contrast(c, black)) >= MIN_CONTRAST;
-    let blue = if reads(blues[0]) || !reads(blues[1]) {
-        blues[0]
-    } else {
-        blues[1]
-    };
-    let lab = to_oklab(blue);
-    let stands_off = |c: Rgb| {
-        let l = lightness(c);
-        surfaces
-            .iter()
-            .all(|&s| (l - lightness(s)).abs() >= MIN_SURFACE_GAP + SLACK)
-    };
-    let mut texts = [white, black];
-    if contrast(blue, black) > contrast(blue, white) {
-        texts.reverse();
-    }
-    for text in texts {
-        // Away from the text: darker under white, lighter under black.
-        let away = if text == white { -1.0 } else { 1.0 };
-        for k in 0..=200_u8 {
-            let l = lab.l + away * f32::from(k) * 0.005;
-            if !(0.0..=1.0).contains(&l) {
-                break;
-            }
-            let c = fitted(l, lab, 1.0);
-            if contrast(text, c) >= MIN_CONTRAST && stands_off(c) {
-                return (c, text);
-            }
-        }
-    }
-    // Unreachable in practice: black under white text always reads and is a
-    // gap from any surface not near black, and white under black likewise.
-    (black, white)
 }
 
 #[cfg(test)]
