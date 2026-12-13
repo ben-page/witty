@@ -7,7 +7,8 @@
 //! grouping, Left and Right pick the workspace view's filter, and Down or
 //! Enter return to the list. Outside the preview Escape clears a search,
 //! else closes. In the preview every key is typed into the previewed
-//! terminal except the configured chords of the Overview and Paste.
+//! terminal except the configured chords of the Overview and Paste (Paste's
+//! only while Jetty mode is on).
 //! No F-keys. The keys go in this order: the Overview's own close chord,
 //! the search box's Paste chord, Ctrl+Tab, and the preview's routing come
 //! first; then the open row menu (`menu_state`) takes the rest.

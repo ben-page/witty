@@ -41,7 +41,7 @@ impl OverviewState {
         self.preview.route(
             unit,
             tagger,
-            &self.exempt,
+            &self.preview_exempt,
             &mut self.paste_for,
             &mut self.effects,
         );

@@ -19,7 +19,7 @@ use jetty_protocol::{ClientMsg, LaunchPlace};
 use jetty_render::FontFamilies;
 
 use super::render_changes::RenderChanges;
-use super::{ClientApp, Dialog, NewShortcuts, load_bindings, opacity_notice};
+use super::{ClientApp, Dialog, NewShortcuts, load_bindings, opacity_notice, toggle_only};
 use crate::settings_dialog::draft::Draft;
 use crate::settings_dialog::open_config::open_config_launch;
 use crate::settings_dialog::search::search;
@@ -396,9 +396,10 @@ impl ClientApp {
             font_list: false,
         };
         self.bindings = load_bindings(new);
+        self.toggle_only = toggle_only(&self.bindings);
         self.new_shortcuts = NewShortcuts::new(&self.bindings);
         if let Some(ov) = &mut self.overview {
-            ov.set_bindings(&self.bindings);
+            ov.set_bindings(&self.bindings, self.jetty_mode);
         }
         self.profiles.reload(new);
         if new.activity_panel != old.activity_panel {

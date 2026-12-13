@@ -198,13 +198,18 @@ impl ClientApp {
         }
     }
 
-    /// The count of what needs the user, for the window to show.
-    /// Applies Jetty mode `on` as the server sent it (no save, no send).
+    /// Applies Jetty mode `on` as the server sent it (no save, no send), and
+    /// tells the open Overview, whose preview takes the Paste chord only
+    /// while it is on.
     pub(super) fn set_jetty_mode(&mut self, on: bool) {
         self.jetty_mode = on;
+        if let Some(ov) = &mut self.overview {
+            ov.set_bindings(&self.bindings, on);
+        }
         self.ctx.request_repaint();
     }
 
+    /// The count of what needs the user, for the window to show.
     fn needs_you(&mut self, count: u32) {
         self.mirror.set_needs_you(count);
         self.ctx.request_repaint();

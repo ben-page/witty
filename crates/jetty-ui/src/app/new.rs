@@ -23,7 +23,7 @@ use crate::settings_state::SettingsState;
 use super::{
     AppError, AppOptions, ClientApp, GridFit, ProfileState, ScratchUi, ShotState, connection,
     dialog_slot, empty_window, galley_cache, help, link_worker, load_bindings, raise,
-    render_changes::RenderChanges, windows, workspaces,
+    render_changes::RenderChanges, toggle_only, windows, workspaces,
 };
 
 impl ClientApp {
@@ -93,6 +93,7 @@ impl ClientApp {
         let profiles = ProfileState::load(s, opts.home.clone());
         let bindings = load_bindings(s);
         let new_shortcuts = NewShortcuts::new(&bindings);
+        let toggle_only = toggle_only(&bindings);
         let settings_port = opts.settings_port;
         {
             let wake = ctx.clone();
@@ -151,6 +152,7 @@ impl ClientApp {
             link_press: false,
             server,
             chrome,
+            toggle_only,
             bindings,
             new_shortcuts,
             settings: SettingsState::new(opts.settings, settings_port),

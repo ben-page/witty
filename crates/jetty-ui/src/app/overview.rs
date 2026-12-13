@@ -47,6 +47,7 @@ impl ClientApp {
                 request,
                 self.key_target(),
                 &self.bindings,
+                self.jetty_mode,
                 self.overview_list.clone(),
             );
             ov.set_home(self.profiles.home.clone());

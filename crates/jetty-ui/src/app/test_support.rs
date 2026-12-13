@@ -77,7 +77,7 @@ use jetty_protocol::{AttachTo, ClientEnv, ClientMsg, SplitDir, TerminalId, Works
 use super::dialog_frame::modal_id;
 use super::{
     ClientApp, Dialog, ProfileState, RenderChanges, ScratchUi, Server, ShotState, empty_window,
-    load_bindings, raise, windows, workspaces,
+    load_bindings, raise, toggle_only, windows, workspaces,
 };
 use crate::conn::{Connection, Peer};
 pub(super) use crate::mirror::test_views::{split, tabs, term, term_view, with_scratch};
@@ -559,6 +559,7 @@ impl ClientApp {
             link_press: false,
             server: Server::Failed(String::new()),
             new_shortcuts: NewShortcuts::new(&bindings),
+            toggle_only: toggle_only(&bindings),
             bindings,
             profiles: ProfileState::load(&settings, None),
             settings_path: std::path::PathBuf::new(),

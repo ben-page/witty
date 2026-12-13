@@ -1322,6 +1322,7 @@ fn open_overview_quit_all(a: &mut ClientApp) {
         jetty_protocol::OverviewRequest::ConfirmQuitAll,
         None,
         &a.bindings,
+        true,
         a.overview_list.clone(),
     );
     ov.set_view(jetty_protocol::OverviewView::default());

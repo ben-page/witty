@@ -154,6 +154,7 @@ pub(super) fn open() -> OverviewState {
         OverviewRequest::Show,
         Some(t(1)),
         &default_bindings(),
+        true,
         by_workspace(),
     );
     s.set_own(own());

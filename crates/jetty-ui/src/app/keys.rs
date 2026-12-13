@@ -23,7 +23,9 @@ impl ClientApp {
     /// scratch terminal when it has the keyboard). Whoever takes a press takes its
     /// text. The search bar takes every unit after the input method (which
     /// types into it), select mode every unit; menu mode its keys; resize
-    /// mode its arrows, Enter and Escape.
+    /// mode its arrows, Enter and Escape. While Jetty mode is off, a unit
+    /// they leave matches only the toggle's chord ([`Self::key_bindings`]):
+    /// every other key goes to the program.
     pub(super) fn handle_keys(&mut self) {
         // Whoever has the keys, a paste the Overview asked for is answered
         // two drawn frames later or never (see `overview::paste_pin`).
@@ -112,13 +114,7 @@ impl ClientApp {
                     ResizeKey::Other => leaves = true,
                 }
             }
-            self.keys.route(
-                &unit,
-                &mut self.key_tags,
-                &self.bindings,
-                &self.profiles.bindings,
-                &mut routed,
-            );
+            self.route_key(&unit, &mut routed);
             // The mode's own chord toggles it off (in `run`) instead.
             if leaves
                 && !routed
@@ -142,6 +138,20 @@ impl ClientApp {
         self.keys.finish_frame(&mut self.key_tags, &mut routed);
         self.dispatch(&mut routed);
         self.put_back_events(events);
+    }
+
+    /// Gives `unit` to the key router: a shortcut (only the toggle's while
+    /// Jetty mode is off, see [`Self::key_bindings`]), else the keyboard's
+    /// terminal.
+    fn route_key(&mut self, unit: &KeyUnit<'_>, routed: &mut Vec<Routed>) {
+        let (bindings, profiles) = super::bindings::key_bindings(
+            self.jetty_mode,
+            &self.bindings,
+            &self.toggle_only,
+            &self.profiles.bindings,
+        );
+        self.keys
+            .route(unit, &mut self.key_tags, bindings, profiles, routed);
     }
 
     /// Lends out the frame's events (filled by [`Self::handle_keys`]) to a
@@ -1223,5 +1233,172 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
             let sent = app.take_sent();
             assert!(sent.iter().any(|m| key_to_1(m, c, true)), "{c}: {sent:?}");
         }
+    }
+
+    /// Whether `sent` holds a press of `key` for terminal 1 and nothing but
+    /// key events (no shortcut ran: a shortcut sends something else, or
+    /// nothing).
+    fn only_keys_with_a_press(sent: &[ClientMsg], key: jetty_protocol::KeyCode) -> bool {
+        sent.iter().all(|m| matches!(m, ClientMsg::Key { .. }))
+            && sent.iter().any(|m| {
+                matches!(m, ClientMsg::Key { term: t, event }
+                    if *t == term(1) && event.kind == KeyKind::Press && event.key == key)
+            })
+    }
+
+    /// A frame with a press and release of `key` with `mods`.
+    fn tap_with(key: Key, mods: egui::Modifiers) -> Vec<egui::Event> {
+        vec![
+            crate::test_events::press_with(key, mods),
+            crate::test_events::release(key, mods),
+        ]
+    }
+
+    /// Terminals 1 and 2 with the keyboard on 1, Jetty mode off.
+    fn off_on_1() -> ClientApp {
+        let mut app = ClientApp::keyboard_on_1();
+        app.deliver(jetty_protocol::ServerMsg::JettyMode { on: false });
+        app.take_sent();
+        app
+    }
+
+    #[test]
+    fn jetty_mode_off_sends_shortcuts_to_the_terminal() {
+        use egui::Modifiers;
+        use jetty_protocol::{KeyCode, KeyName};
+        let mut app = off_on_1();
+        let ctrl_shift = Modifiers::CTRL | Modifiers::SHIFT;
+        for (key, mods, code) in [
+            (Key::T, ctrl_shift, KeyCode::Char('t')),
+            (Key::F12, Modifiers::NONE, KeyCode::Named(KeyName::F(12))),
+            (
+                Key::PageUp,
+                Modifiers::SHIFT,
+                KeyCode::Named(KeyName::PageUp),
+            ),
+            (Key::P, ctrl_shift, KeyCode::Char('p')),
+        ] {
+            app.frame(tap_with(key, mods));
+            let sent = app.take_sent();
+            assert!(only_keys_with_a_press(&sent, code), "{key:?}: {sent:?}");
+            assert!(!app.dialog.is_open(), "{key:?} opened nothing");
+            assert!(!app.scratch_has_keyboard(), "{key:?}");
+        }
+    }
+
+    #[test]
+    fn jetty_mode_off_turns_off_menu_chords_and_the_alt_tap() {
+        use crate::test_events::text;
+        use egui::Modifiers;
+        let mut app = off_on_1();
+        app.frame(tap_with(Key::T, Modifiers::CTRL));
+        assert!(app.mode.menu().is_none(), "Ctrl+T opened no menu");
+        assert!(app.take_sent().iter().any(|m| key_to_1(m, 't', true)));
+        app.frame(vec![
+            crate::test_events::press_with(Key::T, Modifiers::ALT),
+            text("t"),
+            crate::test_events::release(Key::T, Modifiers::ALT),
+        ]);
+        assert!(app.mode.menu().is_none(), "Alt+T opened no menu");
+        let sent = app.take_sent();
+        assert!(sent.iter().any(|m| key_to_1(m, 't', false)), "{sent:?}");
+        app.frame(vec![
+            crate::test_events::key_event(Key::AltLeft, true, false, Modifiers::ALT),
+            crate::test_events::key_event(Key::AltLeft, false, false, Modifiers::NONE),
+        ]);
+        assert!(app.mode.menu().is_none(), "an Alt tap entered no menu mode");
+    }
+
+    #[test]
+    fn jetty_mode_off_keeps_the_toggle() {
+        let mut app = off_on_1();
+        app.frame(vec![toggle_chord(false)]);
+        assert!(app.jetty_mode);
+        let sent = app.take_sent();
+        assert!(
+            sent.contains(&ClientMsg::SetJettyMode { on: true }),
+            "{sent:?}"
+        );
+        assert!(
+            !sent.iter().any(|m| matches!(m, ClientMsg::Key { .. })),
+            "{sent:?}"
+        );
+    }
+
+    #[test]
+    fn a_rebound_toggle_works_while_jetty_mode_is_off() {
+        use egui::Modifiers;
+        use jetty_protocol::{KeyCode, KeyName};
+        let mut app = off_on_1();
+        let mut new = app.settings.get().clone();
+        new.keys
+            .0
+            .insert("toggle_jetty_mode".to_owned(), "f9".to_owned());
+        app.on_settings_loaded(new);
+        app.take_sent();
+        // The old chord is the program's now, and the other shortcuts stay off.
+        app.frame(vec![toggle_chord(false)]);
+        assert!(!app.jetty_mode);
+        let sent = app.take_sent();
+        assert!(
+            only_keys_with_a_press(&sent, KeyCode::Char('l')),
+            "{sent:?}"
+        );
+        app.frame(tap_with(Key::F12, Modifiers::NONE));
+        let sent = app.take_sent();
+        assert!(
+            only_keys_with_a_press(&sent, KeyCode::Named(KeyName::F(12))),
+            "{sent:?}"
+        );
+        // F9 turns it on.
+        app.frame(tap_with(Key::F9, Modifiers::NONE));
+        assert!(app.jetty_mode);
+        let sent = app.take_sent();
+        assert!(
+            sent.contains(&ClientMsg::SetJettyMode { on: true }),
+            "{sent:?}"
+        );
+    }
+
+    #[test]
+    fn jetty_mode_off_leaves_the_search_bar_its_keys() {
+        use egui::Modifiers;
+        let ctrl_shift = Modifiers::CTRL | Modifiers::SHIFT;
+        let mut app = off_on_1();
+        app.open_search(term(1));
+        // The bar's own Find chord closes it.
+        app.frame(tap_with(Key::F, ctrl_shift));
+        assert!(app.mode.search().is_none(), "Find closed the bar");
+        // So does Escape.
+        app.open_search(term(1));
+        app.frame(tap_with(Key::Escape, Modifiers::NONE));
+        assert!(app.mode.search().is_none(), "Escape closed the bar");
+        let sent = app.take_sent();
+        assert!(
+            !sent.iter().any(|m| matches!(m, ClientMsg::Key { .. })),
+            "{sent:?}"
+        );
+    }
+
+    #[test]
+    fn an_open_menu_survives_jetty_mode_turning_off_elsewhere() {
+        use crate::menus::mode::MenuBarMode;
+        use egui::Modifiers;
+        let mut app = ClientApp::keyboard_on_1();
+        app.frame(tap_with(Key::T, Modifiers::CTRL));
+        assert_eq!(
+            app.mode.menu().map(|m| &m.mode),
+            Some(&MenuBarMode::Open(vec![3])),
+            "Ctrl+T opened Tab"
+        );
+        app.deliver(jetty_protocol::ServerMsg::JettyMode { on: false });
+        app.take_sent();
+        app.frame(tap_with(Key::N, Modifiers::NONE));
+        let sent = app.take_sent();
+        assert!(
+            sent.iter().any(|m| matches!(m, ClientMsg::Launch { .. })),
+            "N ran New Tab: {sent:?}"
+        );
+        assert!(app.mode.menu().is_none(), "the menu ended as usual");
     }
 }

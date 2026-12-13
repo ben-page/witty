@@ -117,6 +117,65 @@ fn focusing_the_preview_sends_no_resize() {
     assert_eq!(size_msgs(sent.clone()), vec![], "{sent:?}");
 }
 
+/// Whether `sent` holds a press of Ctrl+Shift+V typed into terminal 1.
+fn paste_chord_typed(sent: &[ClientMsg]) -> bool {
+    sent.iter().any(|m| {
+        matches!(m, ClientMsg::Key { term: t, event }
+            if *t == term(1)
+                && event.kind == jetty_protocol::KeyKind::Press
+                && event.key == jetty_protocol::KeyCode::Char('v'))
+    })
+}
+
+/// A frame with a press and release of the Paste chord.
+fn paste_chord() -> FrameIn {
+    let mods = Modifiers::CTRL | Modifiers::SHIFT;
+    FrameIn::new(vec![
+        press_with(Key::V, mods),
+        crate::test_events::release(Key::V, mods),
+    ])
+    .after(0.1)
+}
+
+#[test]
+fn jetty_mode_reaches_the_open_overview_s_preview() {
+    let mut app = with_preview();
+    move_keyboard(&mut app, KeyboardAt::Preview);
+    app.take_sent();
+    // Turned off from another window: the preview types the Paste chord.
+    app.deliver(jetty_protocol::ServerMsg::JettyMode { on: false });
+    app.frame(paste_chord());
+    let sent = app.take_sent();
+    assert!(paste_chord_typed(&sent), "{sent:?}");
+    // A reload while off keeps it typed.
+    let mut reloaded = app.settings.get().clone();
+    reloaded
+        .keys
+        .0
+        .insert("toggle_jetty_mode".to_owned(), "f9".to_owned());
+    app.on_settings_loaded(reloaded);
+    app.frame(paste_chord());
+    let sent = app.take_sent();
+    assert!(paste_chord_typed(&sent), "{sent:?}");
+    // Opened while off, it types it too.
+    app.close_overview();
+    app.open_overview(OverviewRequest::Show);
+    let view = jetty_view(&app);
+    app.overview_view(view);
+    select_term(&mut app, term(1));
+    app.frame(FrameIn::idle().after(0.1));
+    move_keyboard(&mut app, KeyboardAt::Preview);
+    app.take_sent();
+    app.frame(paste_chord());
+    let sent = app.take_sent();
+    assert!(paste_chord_typed(&sent), "{sent:?}");
+    // On again: the chord asks for the clipboard instead.
+    app.deliver(jetty_protocol::ServerMsg::JettyMode { on: true });
+    app.frame(paste_chord());
+    let sent = app.take_sent();
+    assert!(!paste_chord_typed(&sent), "{sent:?}");
+}
+
 #[test]
 fn the_pane_pass_sends_its_own_size_while_its_terminal_is_previewed() {
     let mut app = with_preview();

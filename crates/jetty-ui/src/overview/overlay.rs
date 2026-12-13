@@ -60,10 +60,15 @@ pub(crate) struct OverviewState {
     /// What a requested paste is for (the preview when asked there), while
     /// its answer may arrive.
     paste_for: PastePin,
-    /// The configured chords the preview does not type: the Overview's and
-    /// Paste's, kept from the bindings. The Overview's closes it from any
-    /// part.
+    /// The configured chords of the Overview and Paste, kept from the
+    /// bindings: outside the preview the Overview's closes it and Paste's
+    /// pastes into the search box, whether Jetty mode is on or off (the
+    /// Overview owns the keyboard there).
     exempt: Vec<(Chord, Action)>,
+    /// The configured chords the preview does not type: the Overview's, and
+    /// Paste's while Jetty mode is on (off, that key would reach a terminal,
+    /// so the program gets it).
+    preview_exempt: Vec<(Chord, Action)>,
     /// The open row menu.
     menu: Option<RowMenu>,
     /// What the window must do, in order.
@@ -75,14 +80,16 @@ pub(crate) struct OverviewState {
 impl OverviewState {
     /// The overlay as it opens for `request`, with `focus` (the window's
     /// focused terminal) to select once the rows arrive, the configured
-    /// `bindings` and the `list` options it had when last closed. Its first
-    /// effect subscribes to the Overview; the next previews `focus`, so the
-    /// server counts the focused pane as looked at from the start (the
-    /// first selection sends a preview only if it differs).
+    /// `bindings` with whether Jetty mode is on (see [`Self::set_bindings`]),
+    /// and the `list` options it had when last closed. Its first effect
+    /// subscribes to the Overview; the next previews `focus`, so the server
+    /// counts the focused pane as looked at from the start (the first
+    /// selection sends a preview only if it differs).
     pub(crate) fn new(
         request: OverviewRequest,
         focus: Option<TerminalId>,
         bindings: &[(Chord, Action)],
+        jetty_mode: bool,
         list: ListOptions,
     ) -> Self {
         // A remembered query shows in the box and Backspace edits it.
@@ -97,6 +104,7 @@ impl OverviewState {
             quit_all: request == OverviewRequest::ConfirmQuitAll,
             paste_for: PastePin::default(),
             exempt: Vec::new(),
+            preview_exempt: Vec::new(),
             menu: None,
             effects: vec![Effect::Send(ClientMsg::SubscribeOverview { on: true })],
             homes: Vec::new(),
@@ -105,19 +113,28 @@ impl OverviewState {
             s.effects
                 .push(Effect::Send(ClientMsg::Preview { term: focus }));
         }
-        s.set_bindings(bindings);
+        s.set_bindings(bindings, jetty_mode);
         s.sync_query();
         s
     }
 
-    /// Keeps the chords the preview does not type (the Overview's and
-    /// Paste's) from the configured `bindings`; on open and on reload.
-    pub(crate) fn set_bindings(&mut self, bindings: &[(Chord, Action)]) {
+    /// Keeps the Overview's and Paste's chords from the configured
+    /// `bindings`, and the ones the preview does not type: the Overview's
+    /// always, Paste's only while `jetty_mode` is on. On open, on reload and
+    /// when Jetty mode changes.
+    pub(crate) fn set_bindings(&mut self, bindings: &[(Chord, Action)], jetty_mode: bool) {
         self.exempt.clear();
         self.exempt.extend(
             bindings
                 .iter()
                 .filter(|(_, a)| matches!(a, Action::OpenOverview | Action::Paste))
+                .cloned(),
+        );
+        self.preview_exempt.clear();
+        self.preview_exempt.extend(
+            self.exempt
+                .iter()
+                .filter(|(_, a)| jetty_mode || *a == Action::OpenOverview)
                 .cloned(),
         );
     }
@@ -178,8 +195,8 @@ impl OverviewState {
         self.effects.push(effect);
     }
 
-    /// The configured chords the preview does not type (the Overview's and
-    /// Paste's).
+    /// The Overview's and Paste's configured chords, which the list and the
+    /// search box keep whether Jetty mode is on or off.
     pub(super) fn exempt(&self) -> &[(Chord, Action)] {
         &self.exempt
     }

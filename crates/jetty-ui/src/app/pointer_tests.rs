@@ -898,6 +898,7 @@ fn drags_end_when_the_overview_opens() {
                 OverviewRequest::Show,
                 None,
                 &app.bindings,
+                true,
                 app.overview_list.clone(),
             );
             app.overview = Some(ov);
@@ -1393,6 +1394,7 @@ fn a_held_press_is_released_when_the_overview_opens() {
                 OverviewRequest::Show,
                 None,
                 &app.bindings,
+                true,
                 app.overview_list.clone(),
             );
             app.overview = Some(ov);

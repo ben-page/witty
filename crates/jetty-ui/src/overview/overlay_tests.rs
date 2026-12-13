@@ -211,7 +211,7 @@ fn preview_keys_go_to_the_terminal_except_overlay_chords() {
         parse_chord("shift+pageup").expect("chord"),
         Action::OpenOverview,
     ));
-    s.set_bindings(&rebound);
+    s.set_bindings(&rebound, true);
     press(&mut s, &press_with(Key::O, CTRL_SHIFT));
     press(&mut s, &press_with(Key::PageUp, Modifiers::SHIFT));
     assert_eq!(
@@ -260,6 +260,7 @@ fn selection_change_sends_preview_for_own_terminals_too() {
         OverviewRequest::Show,
         Some(t(1)),
         &default_bindings(),
+        true,
         by_workspace(),
     );
     s.set_own(own());
@@ -378,6 +379,7 @@ fn opening_and_closing_subscribe_and_unsubscribe() {
         OverviewRequest::Show,
         None,
         &default_bindings(),
+        true,
         by_workspace(),
     );
     assert_eq!(
@@ -401,6 +403,7 @@ fn opening_previews_the_focused_terminal_before_the_view_arrives() {
         OverviewRequest::Show,
         Some(t(1)),
         &default_bindings(),
+        true,
         by_workspace(),
     );
     s.set_own(own());
@@ -432,6 +435,7 @@ fn opening_previews_the_focused_terminal_before_the_view_arrives() {
         OverviewRequest::Show,
         Some(t(1)),
         &default_bindings(),
+        true,
         ListOptions {
             filter: StateFilter::Only(StatusView::NeedsYou),
             ..by_workspace()
@@ -452,6 +456,7 @@ fn a_connection_that_becomes_live_gets_the_subscription_and_preview_again() {
         OverviewRequest::Show,
         None,
         &default_bindings(),
+        true,
         by_workspace(),
     );
     assert_eq!(
@@ -478,6 +483,7 @@ fn overlay_never_sends_resize() {
         OverviewRequest::Show,
         Some(t(1)),
         &default_bindings(),
+        true,
         by_workspace(),
     );
     s.set_view(overlay_sample());
@@ -529,6 +535,7 @@ fn confirm_quit_all_request_opens_the_list_dialog() {
         OverviewRequest::ConfirmQuitAll,
         None,
         &default_bindings(),
+        true,
         by_workspace(),
     );
     // The list needs the view, which follows the subscription.
@@ -709,6 +716,7 @@ fn under_the_done_filter_only_the_dwelled_on_row_is_marked_seen_and_stays() {
         OverviewRequest::Show,
         Some(t(1)),
         &default_bindings(),
+        true,
         by_workspace(),
     );
     s.set_view(two_done(StatusView::Done));
@@ -949,7 +957,7 @@ fn paste_raws_chord_is_not_taken_in_the_preview() {
     let chord = parse_chord("ctrl+alt+v").expect("chord");
     let mut bindings = default_bindings();
     bindings.push((chord, Action::PasteRaw));
-    s.set_bindings(&bindings);
+    s.set_bindings(&bindings, true);
     let mods = Modifiers {
         alt: true,
         ctrl: true,
@@ -969,12 +977,53 @@ fn paste_raws_chord_is_not_taken_in_the_preview() {
 }
 
 #[test]
+fn the_preview_types_the_paste_chord_while_jetty_mode_is_off() {
+    let mut s = previewing_3();
+    s.set_bindings(&default_bindings(), false);
+    // The Paste chord would reach a terminal: it is the program's.
+    press(&mut s, &press_with(Key::V, CTRL_SHIFT));
+    assert_eq!(
+        s.take_effects(),
+        vec![send_key(3, key_press(Key::V, CTRL_SHIFT))]
+    );
+    press(&mut s, &Event::Paste("x".into()));
+    assert_eq!(s.take_effects(), vec![], "no paste was asked for");
+    // The Overview's own chord still closes it.
+    press(&mut s, &press_with(Key::O, CTRL_SHIFT));
+    assert_eq!(
+        s.take_effects(),
+        vec![Effect::RunAction(Action::OpenOverview)]
+    );
+    // On again: the preview takes the Paste chord.
+    s.set_bindings(&default_bindings(), true);
+    press(&mut s, &press_with(Key::V, CTRL_SHIFT));
+    assert_eq!(s.take_effects(), vec![Effect::RequestPaste]);
+}
+
+#[test]
+fn the_search_box_keeps_the_paste_chord_while_jetty_mode_is_off() {
+    // The box owns the keyboard: the chord never reaches a terminal there.
+    let mut s = open();
+    s.set_bindings(&default_bindings(), false);
+    press(&mut s, &ctrl_f());
+    s.take_effects();
+    frame(
+        &mut s,
+        &[press_with(Key::V, CTRL_SHIFT), Event::Text("V".into())],
+    );
+    assert_eq!(s.take_effects(), vec![Effect::RequestPaste]);
+    press(&mut s, &Event::Paste("claude".into()));
+    assert_eq!(s.list_options().query, "claude");
+}
+
+#[test]
 fn recently_closed_folds_from_the_keyboard() {
     let closed = [super::tests::session(7, "htop", Some("/tmp"), None)];
     let mut s = OverviewState::new(
         OverviewRequest::Show,
         Some(t(1)),
         &default_bindings(),
+        true,
         by_workspace(),
     );
     s.set_view(overlay_sample());
@@ -1020,6 +1069,7 @@ fn open_by_status() -> OverviewState {
         OverviewRequest::Show,
         Some(t(1)),
         &default_bindings(),
+        true,
         ListOptions::default(),
     );
     s.set_view(overlay_sample());
@@ -1225,6 +1275,7 @@ fn a_reopened_overview_edits_its_remembered_query() {
             OverviewRequest::Show,
             Some(t(1)),
             &default_bindings(),
+            true,
             ListOptions {
                 query: query.into(),
                 ..by_workspace()
@@ -1367,6 +1418,7 @@ fn list_options_survive_close_and_reopen() {
         OverviewRequest::Show,
         None,
         &default_bindings(),
+        true,
         kept.clone(),
     );
     assert_eq!(again.list_options(), kept);

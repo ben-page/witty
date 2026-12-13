@@ -194,7 +194,7 @@ use crate::pointer::PointerState;
 use crate::selection::SelectionState;
 use crate::settings_state::SettingsState;
 pub use crate::window_target::WindowTarget;
-use bindings::{ProfileState, load_bindings};
+use bindings::{ProfileState, load_bindings, toggle_only};
 use connection::Server;
 use dialogs::{Confirmed, Dialog, PasteFrom};
 use options::not_launched;
@@ -272,6 +272,10 @@ pub struct ClientApp {
     /// pending Save and the file's errors.
     settings: SettingsState,
     bindings: Vec<(Chord, Action)>,
+    /// The `toggle_jetty_mode` bindings alone: what a key that would reach a
+    /// terminal is matched against while Jetty mode is off. Rebuilt with
+    /// `bindings`.
+    toggle_only: Vec<(Chord, Action)>,
     /// The shortcut text of the New button's window and split rows.
     new_shortcuts: NewShortcuts,
     /// The profiles' shortcuts and tab bar rows, rebuilt with `bindings`.

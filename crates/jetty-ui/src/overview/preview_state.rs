@@ -318,7 +318,7 @@ impl PreviewState {
     }
 
     /// One unit typed into the preview: every key is the terminal's but the
-    /// `exempt` chords (the Overview's and Paste's).
+    /// `exempt` chords (the Overview's, and Paste's while Jetty mode is on).
     pub(super) fn route(
         &mut self,
         unit: &KeyUnit<'_>,
@@ -345,12 +345,13 @@ impl PreviewState {
     }
 
     /// In the preview every key is the terminal's, but the Overview's and
-    /// Paste's configured chords and Ctrl+Tab. The server's engine encodes
-    /// the keys, text and paste for the terminal's modes. A press that types
-    /// and text go after [`Effect::Typing`], as a pane's do after its return
-    /// to the live screen; releases and modifier keys are just sent. A Paste
-    /// pins the previewed terminal in `pin`; the clipboard's text goes only
-    /// to it (the window returns it to the live screen as it sends it).
+    /// (while Jetty mode is on) Paste's configured chords and Ctrl+Tab. The
+    /// server's engine encodes the keys, text and paste for the terminal's
+    /// modes. A press that types and text go after [`Effect::Typing`], as a
+    /// pane's do after its return to the live screen; releases and modifier
+    /// keys are just sent. A Paste pins the previewed terminal in `pin`; the
+    /// clipboard's text goes only to it (the window returns it to the live
+    /// screen as it sends it).
     fn take_routed(&mut self, routed: Vec<Routed>, pin: &mut PastePin, effects: &mut Vec<Effect>) {
         let term = self.term;
         for item in routed {

@@ -14,6 +14,53 @@ pub(super) fn load_bindings(s: &Settings) -> Vec<(Chord, Action)> {
     })
 }
 
+/// The bindings that still work while Jetty mode is off: the toggle's
+/// own ([`Action::ToggleJettyMode`]), however it is bound. Built where
+/// `bindings` is, so the key path never filters per frame.
+pub(super) fn toggle_only(bindings: &[(Chord, Action)]) -> Vec<(Chord, Action)> {
+    bindings
+        .iter()
+        .filter(|(_, a)| *a == Action::ToggleJettyMode)
+        .cloned()
+        .collect()
+}
+
+/// A window's shortcuts as slices: the actions' bindings, and the profiles'
+/// (chord, profile index).
+pub(super) type Shortcuts<'a> = (&'a [(Chord, Action)], &'a [(Chord, usize)]);
+
+/// The shortcuts a key that would reach a terminal is matched against: all
+/// of `bindings` and the `profiles`' shortcuts while Jetty mode is on, only
+/// `toggle_only` (and no profile) while it is off. A function of the fields,
+/// so a caller can lend them beside a mutable borrow of another field.
+pub(super) fn key_bindings<'a>(
+    jetty_mode: bool,
+    bindings: &'a [(Chord, Action)],
+    toggle_only: &'a [(Chord, Action)],
+    profiles: &'a [(Chord, usize)],
+) -> Shortcuts<'a> {
+    if jetty_mode {
+        (bindings, profiles)
+    } else {
+        (toggle_only, &[])
+    }
+}
+
+impl super::ClientApp {
+    /// The shortcuts a key that would reach a terminal is matched against
+    /// (see [`key_bindings`]). Surfaces that own the keyboard (dialogs, the
+    /// search bar, select mode, the Overview's list and box) match the full
+    /// `bindings` instead.
+    pub(super) fn key_bindings(&self) -> Shortcuts<'_> {
+        key_bindings(
+            self.jetty_mode,
+            &self.bindings,
+            &self.toggle_only,
+            &self.profiles.bindings,
+        )
+    }
+}
+
 /// The profiles' shortcuts, or none if they are bad (the settings loader
 /// rejects bad ones, so this only guards against a mismatch).
 fn load_profile_bindings(s: &Settings) -> Vec<(Chord, usize)> {
