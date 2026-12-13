@@ -13,9 +13,11 @@ use egui::{
     Context, Event, FullOutput, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, RawInput,
     TouchPhase,
 };
-use jetty_protocol::{ActivityEntryView, WireText, WireVec};
+use jetty_protocol::{ActivityEntryView, ServerMsg, TerminalId, WireText, WireVec};
 
+use super::super::{OutputCache, PanelOutcome};
 use super::*;
+use crate::app::galley_cache::AtlasState;
 use crate::app::test_support::{shapes, text, window};
 
 /// The rows' wall clock: running rows show their time from it.
