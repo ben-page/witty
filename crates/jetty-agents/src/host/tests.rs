@@ -1,10 +1,11 @@
-//! The host's step budget (#282), on the host thread's own state with a clock the test moves: a
-//! monitor step "takes" the milliseconds its input names, and no test sleeps.
+//! The host's unit tests: its configuration and file roots, then its step budget (#282).
 //!
-//! These live in the crate, not in `tests/host.rs`, because the clock is not a public port
+//! The budget's tests run on the host thread's own state with a clock the test moves: a monitor
+//! step "takes" the milliseconds its input names, and no test sleeps. They live in the crate, not in `tests/host.rs`, because the clock is not a public port
 //! (standards §1.1): only the host thread's private `clock` field takes the fake.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -15,8 +16,30 @@ use jetty_core::{
     DetectContext, Detection, ForegroundProcess, MonitorContext, StoreError, TerminalId,
 };
 
-use super::{AgentHostConfig, HostMsg, HostThread, ProcessLookup, Registered};
+use super::{
+    AgentHostConfig, HostMsg, HostThread, ProcessLookup, Registered, STEP_LIMIT, normalise_roots,
+};
 use crate::service::{AgentCmd, AgentEvent, AgentSink};
+
+#[test]
+fn config_defaults_are_the_documented_intervals() {
+    let cfg = AgentHostConfig::default();
+    assert_eq!(cfg.poll_interval, Duration::from_millis(250));
+    assert_eq!(cfg.tick_interval, Duration::from_secs(2));
+    assert_eq!(cfg.hook_line_timeout, Duration::from_secs(2));
+}
+
+#[test]
+fn the_step_limit_is_not_under_its_floor() {
+    assert!(STEP_LIMIT >= Duration::from_millis(250), "{STEP_LIMIT:?}");
+}
+
+#[test]
+fn roots_are_normalised_once_and_a_relative_one_is_dropped() {
+    let id = AdapterId::generic();
+    let roots = normalise_roots(&id, vec!["/c/x/../projects/".into(), "projects".into()]);
+    assert_eq!(&*roots, [PathBuf::from("/c/projects")]);
+}
 
 const MS: Duration = Duration::from_millis(1);
 const SLICE: Duration = Duration::from_millis(250);

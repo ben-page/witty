@@ -6,11 +6,11 @@
 //! nothing here runs on the router, a PTY reader or the render loop.
 
 mod budget;
-#[cfg(test)]
-mod budget_tests;
 mod consent;
 mod foreground;
 mod terminal;
+#[cfg(test)]
+mod tests;
 
 use std::collections::{HashMap, VecDeque};
 use std::io;
@@ -737,30 +737,5 @@ impl HostThread {
                 wait_behind(&mut self.deferred, terminal, driven);
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn config_defaults_are_the_documented_intervals() {
-        let cfg = AgentHostConfig::default();
-        assert_eq!(cfg.poll_interval, Duration::from_millis(250));
-        assert_eq!(cfg.tick_interval, Duration::from_secs(2));
-        assert_eq!(cfg.hook_line_timeout, Duration::from_secs(2));
-    }
-
-    #[test]
-    fn the_step_limit_is_not_under_its_floor() {
-        assert!(STEP_LIMIT >= Duration::from_millis(250), "{STEP_LIMIT:?}");
-    }
-
-    #[test]
-    fn roots_are_normalised_once_and_a_relative_one_is_dropped() {
-        let id = AdapterId::generic();
-        let roots = normalise_roots(&id, vec!["/c/x/../projects/".into(), "projects".into()]);
-        assert_eq!(&*roots, [PathBuf::from("/c/projects")]);
     }
 }
