@@ -75,7 +75,11 @@ fn paired(rig: &mut Rig) -> (Started, Started, [Program; 2]) {
             client: b"/new/jetty".to_vec()
         }
     );
-    assert_eq!(to_new.msg, FromKeeper::HandoffChannel);
+    assert_eq!(
+        to_new.msg,
+        FromKeeper::HandoffChannel { old: old.pid },
+        "the new server learns whom it takes over from"
+    );
     // The two ends are one channel.
     let (a, b) = (channel(to_old), channel(to_new));
     send_with_fds(&a, b"hello", &[]).expect("send");
@@ -118,7 +122,11 @@ fn a_second_takeover_is_busy() {
     );
     assert_eq!(rig.take_over(&second.server), Flow::Go);
     let got = second.server.msgs();
-    assert_eq!(got, [FromKeeper::HandoffChannel], "paired after the first");
+    assert_eq!(
+        got,
+        [FromKeeper::HandoffChannel { old: old.pid }],
+        "paired after the first"
+    );
     assert!(matches!(
         old.server.msgs().as_slice(),
         [FromKeeper::HandoffRequested { .. }]

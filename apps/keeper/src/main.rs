@@ -20,9 +20,9 @@
 //!
 //! An upgrade: a new server sends `TakeOver`. The keeper pairs it with the running server started first that said
 //! `ServerInfo` and is not on its way out, creates a `SOCK_SEQPACKET` socketpair, and sends the old server
-//! `HandoffRequested` (with the new client's path) and one end, the new server `HandoffChannel` and the other. One
-//! upgrade runs at a time: another `TakeOver` meanwhile is answered `Busy`, as is the starter that started its
-//! server, which retries after it. With no server to pair (or one not connected in protocol 2), the new server and
+//! `HandoffRequested` (with the new client's path) and one end, the new server `HandoffChannel` (with the old
+//! server's pid) and the other. One upgrade runs at a time: another `TakeOver` meanwhile is answered `Busy`, as is
+//! the starter that started its server, which retries after it. With no server to pair (or one not connected in protocol 2), the new server and
 //! its starter get `TakeOverDone` saying it failed. The new server takes the old one's terminals
 //! (`TakeTerminals`: an `Orphan` item for each, then `OrphansDone`; only the upgrade's new server, from its old
 //! one) and reports the end (`TakeOverResult`), which its starter gets as `TakeOverDone`. If the old server exits

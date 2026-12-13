@@ -105,8 +105,8 @@ pub enum ToKeeper {
         /// The new client binary's path (OS bytes), which the old server puts in each `Relaunch`.
         client: Vec<u8>,
     },
-    /// Take the terminals of server `from`, which has gone: answered with `Orphan` items, then `OrphansDone`
-    /// (version 2).
+    /// The upgrade's new server takes the terminals of server `from`, its old server (the pid `HandoffChannel`
+    /// named): answered with `Orphan` items, then `OrphansDone`, none for any other pair (version 2).
     TakeTerminals {
         /// The pid of the server whose terminals to take.
         from: u32,
@@ -196,7 +196,10 @@ pub enum FromKeeper {
         client: Vec<u8>,
     },
     /// The new server's end of the handoff socketpair (1 fd), answering `TakeOver` (version 2).
-    HandoffChannel,
+    HandoffChannel {
+        /// The pid of the server it takes over from, which the new server names in `TakeTerminals`.
+        old: u32,
+    },
     /// One server the keeper parents, answering `ListServers` (version 2).
     Server {
         /// The server's pid.
@@ -295,7 +298,7 @@ impl FromKeeper {
             Self::OrphansDone => "OrphansDone",
             Self::Held { .. } => "Held",
             Self::HandoffRequested { .. } => "HandoffRequested",
-            Self::HandoffChannel => "HandoffChannel",
+            Self::HandoffChannel { .. } => "HandoffChannel",
             Self::Server { .. } => "Server",
             Self::ServersDone => "ServersDone",
             Self::TakeOverDone { .. } => "TakeOverDone",
@@ -318,7 +321,7 @@ impl FromKeeper {
             | Self::OrphansDone
             | Self::Held { .. } => 1,
             Self::HandoffRequested { .. }
-            | Self::HandoffChannel
+            | Self::HandoffChannel { .. }
             | Self::Server { .. }
             | Self::ServersDone
             | Self::TakeOverDone { .. }
@@ -331,7 +334,7 @@ impl FromKeeper {
     pub fn fd_count(&self) -> usize {
         match self {
             Self::Orphan { .. } => 2,
-            Self::HandoffRequested { .. } | Self::HandoffChannel => 1,
+            Self::HandoffRequested { .. } | Self::HandoffChannel { .. } => 1,
             Self::Welcome { .. }
             | Self::Refused { .. }
             | Self::Started { .. }

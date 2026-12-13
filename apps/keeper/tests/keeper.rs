@@ -538,7 +538,11 @@ fn takeover_pairs_the_new_server_with_the_current_one() {
         sandbox.log()
     );
     let (channel, new_end) = recv_with(&new).expect("the new server is answered");
-    assert_eq!(channel, FromKeeper::HandoffChannel);
+    assert_eq!(
+        channel,
+        FromKeeper::HandoffChannel { old: old_pid },
+        "the new server learns whom it takes over from"
+    );
     let [old_end]: [OwnedFd; 1] = old_end.try_into().expect("one descriptor");
     let [new_end]: [OwnedFd; 1] = new_end.try_into().expect("one descriptor");
     let (old_end, new_end) = (SeqStream::from(old_end), SeqStream::from(new_end));
@@ -547,6 +551,15 @@ fn takeover_pairs_the_new_server_with_the_current_one() {
     let mut buf = [0u8; 8];
     let (n, _) = recv_with_fds(&old_end, &mut buf, 0).expect("receive");
     assert_eq!(&buf[..n], b"hello");
+
+    // The new server names the old one as the channel did: the keeper takes it (no terminal is held here).
+    send(&new, &ToKeeper::TakeTerminals { from: old_pid });
+    assert_eq!(
+        recv(&new),
+        Some(FromKeeper::OrphansDone),
+        "{}",
+        sandbox.log()
+    );
 
     send(
         &new,

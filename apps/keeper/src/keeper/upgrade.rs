@@ -87,7 +87,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             fds: vec![a.into()],
         });
         out.send(Out {
-            msg: FromKeeper::HandoffChannel,
+            msg: FromKeeper::HandoffChannel { old },
             fds: vec![b.into()],
         });
         self.takeover_starter = self.starters.get(&new).copied();

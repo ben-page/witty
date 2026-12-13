@@ -92,7 +92,7 @@ fn all_from() -> Vec<FromKeeper> {
         FromKeeper::HandoffRequested {
             client: b"/usr/bin/jetty".to_vec(),
         },
-        FromKeeper::HandoffChannel,
+        FromKeeper::HandoffChannel { old: 4321 },
         FromKeeper::Server {
             pid: 4321,
             takeover_proto: 1,
@@ -172,7 +172,11 @@ fn the_keeper_hello_is_still_frozen() {
         encode(&FromKeeper::Held { terminals: vec![] }).expect("encode"),
         [0x08, 0x00]
     );
-    assert_eq!(encode(&FromKeeper::HandoffChannel).expect("encode"), [0x0a]);
+    // The old server's pid, a varint: 300 is 0xac 0x02.
+    assert_eq!(
+        encode(&FromKeeper::HandoffChannel { old: 300 }).expect("encode"),
+        [0x0a, 0xac, 0x02]
+    );
     assert_eq!(encode(&FromKeeper::Busy).expect("encode"), [0x0e]);
 }
 
@@ -213,7 +217,7 @@ fn fd_counts_are_pinned() {
     for msg in all_from() {
         let want = match msg {
             FromKeeper::Orphan { .. } => 2,
-            FromKeeper::HandoffRequested { .. } | FromKeeper::HandoffChannel => 1,
+            FromKeeper::HandoffRequested { .. } | FromKeeper::HandoffChannel { .. } => 1,
             _ => 0,
         };
         assert_eq!(msg.fd_count(), want, "{msg:?}");
