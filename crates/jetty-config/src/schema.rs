@@ -6,6 +6,7 @@
 //! it); the I/O half ([`crate::io`]) reads, watches and writes the file.
 
 mod catalogue;
+mod command;
 mod edit;
 mod file_read;
 mod keys;
@@ -20,6 +21,7 @@ mod selection;
 mod settings;
 
 pub use catalogue::{Applies, Category, Entry, Kind, entries, entry};
+pub use command::{CommandSplitError, join_command, split_command};
 #[cfg(test)]
 pub(crate) use edit::COMMENTED;
 #[cfg(test)]

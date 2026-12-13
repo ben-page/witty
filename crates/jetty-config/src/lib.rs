@@ -37,6 +37,6 @@ pub use schema::{
     SCHEME_NAMES, SaveOutcome, SelectionSettings, SettingEdit, SettingValue, Settings,
     ShellIntegrationSettings, StatusSettings, TOP_MENU_LETTERS, TabPosition, TabSettings, TabStyle,
     TopMenuLetter, TraySettings, WindowMode, WindowSettings, WorkspaceSettings, bindings,
-    default_bindings, default_profiles, edit_text, entries, entry, menu_chord_menu, parse_chord,
-    profile_bindings, scheme,
+    default_bindings, default_profiles, edit_text, entries, entry, join_command, menu_chord_menu,
+    parse_chord, profile_bindings, scheme, split_command,
 };
