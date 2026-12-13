@@ -205,7 +205,7 @@ impl Bar {
         let mut bounds = Rect::NOTHING;
         for cs in &self.shapes {
             if let egui::Shape::LineSegment { points, stroke } = &cs.shape
-                && stroke.color == drag::slot_color(&self.colors)
+                && stroke.color == drag::shapes::slot_color(&self.colors)
             {
                 bounds = bounds.union(Rect::from_two_pos(points[0], points[1]));
             }
