@@ -201,3 +201,60 @@ fn a_focused_preview_follows_a_preedits_caret_under_a_hidden_cursor() {
     p.sync(t(3), &hidden, (80, 3), false, true);
     assert_eq!(row_texts(p.grid(), 0)[0], "0");
 }
+
+/// A 200-column, 1-row grid with a wide character at columns `c..c + 1` (a bold, coloured wide
+/// cell and its spacer), cursor at `cursor_col`.
+fn with_wide_at(c: usize, cursor_col: u16) -> GridView {
+    let mut g = wide(cursor_col);
+    let style = jetty_protocol::Style {
+        bg: jetty_protocol::Color::Indexed(4),
+        flags: jetty_protocol::flags::WIDE,
+        ..jetty_protocol::Style::default()
+    };
+    let row = g.row_mut(0);
+    row[c].text = "漢".into();
+    row[c].style = style;
+    row[c + 1].text.clear();
+    row[c + 1].style = style;
+    row[c + 1].wide_spacer = true;
+    g.mark_clean();
+    g
+}
+
+#[test]
+fn a_crop_starting_on_a_wide_spacer_shows_a_blank_there() {
+    let mut p = PreviewGrid::default();
+    // Cursor at 150 with 80 columns fit: the crop starts at 71. The wide char spans 70..71.
+    let src = with_wide_at(70, 150);
+    p.sync(t(3), &src, (80, 3), true, false);
+    let first = &p.grid().row(0)[0];
+    assert!(!first.wide_spacer, "no spacer at the left edge");
+    assert!(first.text.is_empty(), "blank, not a half glyph");
+    assert_eq!(
+        first.style.bg,
+        jetty_protocol::Color::Indexed(4),
+        "keeps its background"
+    );
+    assert_eq!(
+        first.style.flags & jetty_protocol::flags::WIDE,
+        0,
+        "not drawn double width"
+    );
+    assert_eq!(p.grid().row(0)[1].text, "72");
+
+    // Unchanged rows stay clean on the next stale sync.
+    p.grid_mut().mark_clean();
+    p.mark_stale();
+    p.sync(t(3), &src, (80, 3), true, false);
+    assert_eq!(p.grid().dirty_rows(), [] as [u16; 0]);
+}
+
+#[test]
+fn a_crop_starting_on_a_wide_character_keeps_it_whole() {
+    let mut p = PreviewGrid::default();
+    let src = with_wide_at(71, 150);
+    p.sync(t(3), &src, (80, 3), true, false);
+    let row = p.grid().row(0);
+    assert_eq!(row[0].text, "漢");
+    assert!(row[1].wide_spacer);
+}

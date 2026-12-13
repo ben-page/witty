@@ -4,7 +4,7 @@
 
 use std::ops::Range;
 
-use jetty_protocol::TerminalId;
+use jetty_protocol::{DecodedCell, Style, TerminalId, flags};
 use jetty_render::GridView;
 
 /// The rows drawn when a grid of `rows` rows is shown in `fit` rows: all of
@@ -53,6 +53,19 @@ pub fn visible_cols(cols: u16, fit: u16, cursor_col: Option<u16>, from: u16) -> 
     } else {
         from
     }
+}
+
+/// `style` as a blank cell wears it: the same colours and attributes, but not double width.
+fn blank_style(style: Style) -> Style {
+    Style {
+        flags: style.flags & !flags::WIDE,
+        ..style
+    }
+}
+
+/// Whether `d` is the blank that stands for the leading wide spacer `s`.
+fn is_blank_of(d: &DecodedCell, s: &DecodedCell) -> bool {
+    d.text.is_empty() && !d.wide_spacer && d.style == blank_style(s.style)
 }
 
 /// What a copy was made from: the terminal, the fit, the source's size
@@ -135,11 +148,32 @@ impl PreviewGrid {
             // Compare through the reading accessor: only a row that differs is taken for
             // writing, so an unchanged row stays clean and is not rebuilt on every frame.
             let src_row = &src.row(from)[from_col..];
-            if g.row(to).iter().zip(src_row).all(|(d, s)| d == s) {
+            // A crop that starts on the second half of a wide character shows a blank there.
+            let lead = src_row.first().is_some_and(|c| c.wide_spacer);
+            let same = |i: usize, d: &DecodedCell, s: &DecodedCell| {
+                if i == 0 && lead {
+                    is_blank_of(d, s)
+                } else {
+                    d == s
+                }
+            };
+            if g.row(to)
+                .iter()
+                .zip(src_row)
+                .enumerate()
+                .all(|(i, (d, s))| same(i, d, s))
+            {
                 continue;
             }
-            for (d, s) in g.row_mut(to).iter_mut().zip(src_row) {
-                if d != s {
+            for (i, (d, s)) in g.row_mut(to).iter_mut().zip(src_row).enumerate() {
+                if same(i, d, s) {
+                    continue;
+                }
+                if i == 0 && lead {
+                    d.text.clear();
+                    d.style = blank_style(s.style);
+                    d.wide_spacer = false;
+                } else {
                     d.text.clone_from(&s.text);
                     d.style = s.style;
                     d.wide_spacer = s.wide_spacer;
