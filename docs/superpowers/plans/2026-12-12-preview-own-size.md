@@ -284,3 +284,63 @@ changes (`ImeUi::moved`, `boundary`), and consumes keys during a preedit; `overv
 - [ ] `scripts/land.sh`; close #463, #468 and #472 with `landed in <sha>`; comment on #250 and #131 (a preview no longer
   resizes) and on #394 (previews no longer cause reflows; window resizes still do); remove the worktree and branch;
   report the ledger.
+
+## Ledger of rulings
+
+Each entry: the deviation or decision, why, and what it costs if wrong.
+
+1. **Protocol 26 is shared with `plan/upgrade-handoff`.** That branch, unlanded while this plan ran, also sets
+   `PROTO_VERSION` 26. This plan kept 26. Why: it started from `main` and lands first, and the plan says the second
+   to land rebases. Cost: `plan/upgrade-handoff` takes 27 with its own list line and re-pins its golden bytes after
+   this plan's renumbered variants.
+2. **Task 1 also edits `tools/jetty-drainbench`, and its grep covers `crates apps tools tests`.** Why: the drainbench
+   matched `SizeReleased` and the plan's file list missed it. Cost: none.
+3. **Task 3 edits every `row_starts` reader the compiler names, beyond the plan's list.** These are jetty-term's query,
+   tests and benches, the server's query tests, and about fifteen jetty-ui files. Readers of the client's set read
+   `TermView`'s. Why: the `Option` type makes each one a compile error. Cost: none.
+4. **The server records the starts it sent only for an update it wrote** (`Visible::written`, `out.written > 0`). A
+   dropped frame sets `needs_full`, so the next update is full and carries `Some`. Why: Review Focus 4; a record
+   advanced by a dropped frame would let the server send `None` to a client holding stale starts. Cost if wrong:
+   stale selection and link mapping after a scroll.
+5. **The byte test pins the measured numbers.** A one-row 200×50 update with unchanged starts is 1,434 bytes, 199
+   fewer than 1,633, and `Some(50 starts)` against `None` differs by 200. The plan said 198 and 199. Why: the plan's
+   arithmetic was off by one, and #468's own table (1,633 against 1,434) gives 199. Cost: none; the test pins real
+   encodings.
+6. **The byte test lives in `crates/jetty-term/tests/wire.rs`, not jetty-protocol.** Why: it needs a `TermState` to
+   build the bench's frame. Cost: none.
+7. **The time verdict for #468 is weak.** No case read "slower", and `frame/one_row_200x50` read "faster" (B/A
+   0.85). But the A/B ran at load about 47, against 28 to 37 for its A/A. Acceptance rests on the byte test, as the
+   plan allows. Cost: a small framing regression would go unseen until the performance wave.
+8. **The rebase onto `main` (for Task 4's arrival) was resolved by hand in four places:**
+   - `router.rs` `forget_connection` keeps `view_pace.forget` and drops the hold.
+   - `app.rs` keeps `system_fonts_tests` in the test-module list.
+   - `overview_tests.rs` imports both `Focus` and `SEEN_DWELL`.
+   - `overview/mod.rs` re-exports both `SEEN_DWELL` and `visible_cols`.
+
+   The gate after it: `scripts/check.sh` exit 0, cargo tests Passed: 5157, Failed: 0. Cost: none found.
+9. **A screen switch keeps the composition.** When the preview moves between the window's own screen and a streamed
+   one, an input-method composition goes on rather than being interrupted, as Review Focus 6's wording says. Why:
+   Task 4's decision ("the overlay leaves the old one and is drawn into the new") is more specific, and the terminal
+   did not change. Cost: a user sees the preedit move screens instead of losing it.
+10. **The column follow tracks the input method's caret while a preedit is drawn, even when the program hides its
+    cursor.** Why: coding-agent interfaces hide the cursor, and without this the preedit was cropped out of a
+    preview narrower than the terminal. It stays within the one allowed movement, the column follow. Cost: none
+    found.
+11. **`ime_preview_screen_changed` was removed after the final review.** Why: two reviewers traced that the per-frame
+    `ime_output` check already moves the preedit before any paint, and no test could fail for it. Cost: if the
+    per-frame check is ever removed, a stale preedit could show for one frame.
+12. **The final review's one fix wave took its Important (the product spec still said a preview resizes) and the cheap
+    minors.** It skipped the commit-scope nit (no history rewrite) and the style-only struct refactors. Two cosmetic
+    leftovers stay: the long module-doc line in `ime.rs:10` and a repeated #468 in a bench comment. Cost: two untidy
+    comment lines.
+13. **Some behaviour is NOT MEASURED or left for later:**
+    - Nothing was tried with a real fcitx5 or IBus. This is ADR-0025's standing limit.
+    - The input method in an empty window's Overview was checked only by reading the code.
+    - A preedit started in the preview does not scroll a scrolled-back terminal to live. ADR-0025 records this, and
+      it matches keys typed into the preview.
+    - A previewed terminal that leaves its window's workspace can get one partial update with no row starts into a
+      fresh stream before the session turns non-primary. It shows blank until the next output, the same class as the
+      cells' existing exposure.
+    - A crop that starts on a wide character's spacer shows half a glyph at the left edge.
+
+    The last three are filed as issues.
