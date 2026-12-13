@@ -69,3 +69,74 @@ fn no_terminal_starts_while_a_handoff_runs() {
         "the refused tab stays"
     );
 }
+
+/// A re-run that comes due while a handoff runs waits for its end: typed during the handoff it could still wait in
+/// the writer when the old server exits, and be cut off. After an abort it is typed, once.
+#[test]
+fn a_rerun_is_not_typed_while_a_handoff_runs() {
+    use jetty_core::{SessionId, SessionRecord, SessionStore, StoreError, UnixSeconds, WindowId};
+    use jetty_protocol::AttachTo;
+
+    use crate::router::test_support::{RouterHarness, config};
+
+    const LAST: &str = "echo RERUN-42";
+    struct Preloaded;
+    impl SessionStore for Preloaded {
+        fn load(&self) -> Result<Vec<SessionRecord>, StoreError> {
+            Ok(vec![SessionRecord {
+                id: SessionId::from(1),
+                cwd: None,
+                title: "bash".into(),
+                closed_at_unix: UnixSeconds(1),
+                last_command: Some(LAST.to_owned()),
+                agent: None,
+                profile: None,
+            }])
+        }
+        fn save(&self, _: &[SessionRecord]) -> Result<(), StoreError> {
+            Ok(())
+        }
+    }
+
+    let mut cfg = config();
+    cfg.store = Box::new(Preloaded);
+    let mut h = RouterHarness::new(cfg);
+    h.next_poll = RouterHarness::at(3_600_000).at;
+    h.attach(1, AttachTo::Default);
+    let before = h.r.connections.terms_of(WindowId::from(1)).clone();
+    h.from(
+        1,
+        ClientMsg::ReopenClosed {
+            session: SessionId::from(1).into(),
+            rerun: true,
+            launch: None,
+        },
+        RouterHarness::at(0),
+    );
+    let t =
+        *h.r.connections
+            .terms_of(WindowId::from(1))
+            .iter()
+            .find(|t| !before.contains(t))
+            .expect("the reopened terminal");
+    let shell = h.terminal(t);
+    // The prompt, with no bracketed paste: the re-run waits `editor_fallback` for the line editor.
+    shell.output(b"\x1b]133;A\x07$ ");
+    h.tick(RouterHarness::at(1));
+    assert!(shell.take_written().is_empty(), "typed before its time");
+
+    h.r.takeover.state = TakeoverState::Paused;
+    let i = h.r.intervals;
+    let past = u64::try_from((i.editor_fallback + i.editor_poll).as_millis()).expect("in range");
+    h.tick(RouterHarness::at(1 + past));
+    h.tick(RouterHarness::at(1 + 2 * past));
+    assert!(
+        shell.take_written().is_empty(),
+        "typed while the handoff ran"
+    );
+
+    h.r.takeover.state = TakeoverState::Idle;
+    h.tick(RouterHarness::at(1 + 3 * past));
+    let typed = String::from_utf8(shell.take_written()).expect("UTF-8");
+    assert_eq!(typed.matches(LAST).count(), 1, "{typed:?}");
+}

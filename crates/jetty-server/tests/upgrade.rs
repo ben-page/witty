@@ -594,6 +594,52 @@ fn a_terminal_that_does_not_pause_aborts_and_resumes_the_rest() {
     assert!(peer.closed(), "the channel stays open");
 }
 
+/// Input a terminal's program has not read yet, waiting in its writer, would be cut off when the old server exits:
+/// the upgrade waits for every writer under one bound (`PAUSE_WAIT`), and one still waiting then aborts it, before
+/// any window was told `Upgrading`. The input is kept and reaches the program once, when it reads; a writer that went
+/// idle lets the next upgrade run.
+#[test]
+fn input_a_program_has_not_read_aborts_the_upgrade_and_is_kept() {
+    let older = Older::start(LIVENESS);
+    let mut c = older.server.connect();
+    let (t1, _) = first_terminal(&mut c);
+    c.send(&ClientMsg::NewTab { cwd_from: None });
+    let view = c.wait_workspace(|w| w.tabs.len() == 2);
+    let t2 = leaves(&view.tabs[1])[0];
+    let (busy, idle) = (script(&older.spawner, t2), script(&older.spawner, t1));
+    busy.stall_input();
+    let paste = "p".repeat(200 * 1024);
+    c.type_str(t2, &paste);
+    c.type_str(t1, "read-at-once");
+    c.sync();
+    assert_eq!(idle.take_written(), b"read-at-once");
+
+    let mut peer = older.request();
+    let text = aborted(&mut c);
+    assert!(
+        text.contains(&format!("terminal {t2} has input it has not read")),
+        "{text}"
+    );
+    assert!(peer.closed(), "the channel stays open");
+    for (t, term) in [(t1, &idle), (t2, &busy)] {
+        assert!(!term.is_paused(), "terminal {t} stays paused");
+    }
+    assert_eq!(
+        String::from_utf8(busy.take_written()).expect("UTF-8"),
+        paste,
+        "the paste, whole and once"
+    );
+
+    // The program read it: nothing waits, and the upgrade runs.
+    let mut peer = older.request();
+    upgrading(&mut c);
+    let state = peer.take_state();
+    assert_eq!(
+        state.screens.keys().copied().collect::<BTreeSet<_>>(),
+        BTreeSet::from([t1, t2])
+    );
+}
+
 /// A window that attaches while an upgrade runs gets nothing until it ends: after an abort it attaches as asked.
 #[test]
 fn a_window_that_attaches_during_an_upgrade_waits_for_its_end() {

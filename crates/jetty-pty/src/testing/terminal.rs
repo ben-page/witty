@@ -37,6 +37,8 @@ struct Inner {
     life: Mutex<Life>,
     /// Set once, under `life`; read without it by the calls that only ask.
     ended: AtomicBool,
+    /// The program does not read its input: what the server writes waits ([`TerminalScript::stall_input`]).
+    input_stalled: AtomicBool,
     kills: AtomicUsize,
     shell_pid: u32,
     cwd: Mutex<Option<String>>,
@@ -97,6 +99,7 @@ impl TerminalScript {
                 refuse_pause: false,
             }),
             ended: AtomicBool::new(false),
+            input_stalled: AtomicBool::new(false),
             kills: AtomicUsize::new(0),
             shell_pid,
             cwd: Mutex::new(spec.cwd.clone()),
@@ -217,6 +220,14 @@ impl TerminalScript {
     /// From now on [`TerminalIo::pause`] fails, as when a PTY terminal's reader does not park in time.
     pub fn refuse_pause(&self) {
         self.0.life.lock().refuse_pause = true;
+    }
+
+    /// From now on the program does not read its input, as one busy with other work: what the server writes waits
+    /// in the writer's queue, and [`TerminalIo::input_waiting`] says so, until a take ([`take_written`]) reads it.
+    ///
+    /// [`take_written`]: Self::take_written
+    pub fn stall_input(&self) {
+        self.0.input_stalled.store(true, Ordering::Release);
     }
 
     /// From now on a kill (or dropping the terminal) only counts: the
@@ -350,6 +361,12 @@ impl TerminalIo for ScriptedTerminal {
             return None;
         }
         self.0.0.cwd.lock().clone()
+    }
+
+    /// While the script [stalls](TerminalScript::stall_input) the input, whether anything waits in the writer's
+    /// queue; otherwise the program reads at once, and nothing waits.
+    fn input_waiting(&self) -> bool {
+        self.0.0.input_stalled.load(Ordering::Acquire) && !self.0.0.queue.is_empty()
     }
 
     /// Pauses the terminal once output running on another thread is parsed: from now on output and an exit wait

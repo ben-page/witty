@@ -18,7 +18,8 @@
 //!   outlived the shell, would otherwise keep the writer, its fd and the PTY for
 //!   the server's lifetime. Woken while a write waits, the writer drops the rest
 //!   of its queue and ends; otherwise it ends when the channel closes or a write
-//!   fails.
+//!   fails. What it has not written yet (input queued or in a waiting write, and
+//!   replies) is what [`TerminalIo::input_waiting`] reports.
 //!
 //! The master is non-blocking (`O_NONBLOCK` belongs to the open file
 //! description, which the master and both threads' duplicates share). The
@@ -130,6 +131,8 @@ pub struct TerminalHandle {
     pidfd: Arc<ProcessHandle>,
     kill_started: AtomicBool,
     pending_reply: Arc<AtomicUsize>,
+    /// The input the writer has not written yet.
+    unwritten: Arc<Unwritten>,
     child_pid: u32,
     /// Wakes the writer out of a write waiting on a full tty input queue.
     waker: Arc<Waker>,
@@ -284,14 +287,16 @@ impl TerminalHandle {
         });
         let (writer_tx, writer_rx) = unbounded::<WriterMsg>();
         let pending_reply = Arc::new(AtomicUsize::new(0));
+        let unwritten = Arc::new(Unwritten::default());
         let pidfd = Arc::new(pidfd);
 
         let writer_thread = thread::Builder::new()
             .name(format!("jetty-pty-write-{}", id.get()))
             .spawn({
                 let pending = Arc::clone(&pending_reply);
+                let unwritten = Arc::clone(&unwritten);
                 let waker = Arc::clone(&waker);
-                move || write_loop(write_fd, &writer_rx, &pending, &waker)
+                move || write_loop(write_fd, &writer_rx, &pending, &unwritten, &waker)
             })
             .map_err(|e| io_err(id, "spawn writer thread", e))?;
         let reader = Reader {
@@ -340,6 +345,7 @@ impl TerminalHandle {
             pidfd,
             kill_started: AtomicBool::new(false),
             pending_reply,
+            unwritten,
             child_pid: pid,
             waker,
             gate,
@@ -374,8 +380,21 @@ impl TerminalIo for TerminalHandle {
     }
 
     fn write(&self, bytes: Vec<u8>) {
+        // Counted before it is queued, so it is never queued uncounted.
+        let len = bytes.len();
+        self.unwritten.input.fetch_add(len, Ordering::AcqRel);
         // Unbounded channel: never blocks. Fails only once the writer is gone.
-        let _ = self.writer_tx.send(WriterMsg::Input(bytes));
+        if self.writer_tx.send(WriterMsg::Input(bytes)).is_err() {
+            self.unwritten.input.fetch_sub(len, Ordering::AcqRel);
+        }
+    }
+
+    fn input_waiting(&self) -> bool {
+        // A writer that ended writes nothing more: there is nothing to wait for (a reply the reader queued after its
+        // last drain stays counted, see `abandon_queue`).
+        !self.unwritten.ended.load(Ordering::Acquire)
+            && (self.unwritten.input.load(Ordering::Acquire) > 0
+                || self.pending_reply.load(Ordering::Acquire) > 0)
     }
 
     fn resize(&self, cols: u16, rows: u16) -> Result<(), PtyError> {
@@ -548,21 +567,50 @@ fn wait_code(id: TerminalId, mut child: Box<dyn Child + Send + Sync>) -> Option<
     }
 }
 
+/// What a terminal's writer has not written yet ([`TerminalIo::input_waiting`]): the replies are counted apart, in
+/// the reader's cap (`pending_reply`).
+#[derive(Debug, Default)]
+struct Unwritten {
+    /// Bytes of input queued, or in a write under way: added before it is queued, taken off once written or
+    /// abandoned.
+    input: AtomicUsize,
+    /// The writer ended: nothing more is written.
+    ended: AtomicBool,
+}
+
 /// Writes the channel's messages to the non-blocking `pty` in order, until the
 /// channel closes, a write fails, or `waker` is woken while a write waits.
-/// Every reply leaves `pending` once written or abandoned.
-fn write_loop(mut pty: File, rx: &Receiver<WriterMsg>, pending: &AtomicUsize, waker: &Waker) {
+/// Every reply leaves `pending`, and every input `unwritten`, once written or
+/// abandoned; `unwritten` is marked ended when it returns.
+fn write_loop(
+    mut pty: File,
+    rx: &Receiver<WriterMsg>,
+    pending: &AtomicUsize,
+    unwritten: &Unwritten,
+    waker: &Waker,
+) {
+    write_queue(&mut pty, rx, pending, unwritten, waker);
+    unwritten.ended.store(true, Ordering::Release);
+}
+
+/// The body of [`write_loop`].
+fn write_queue(
+    pty: &mut File,
+    rx: &Receiver<WriterMsg>,
+    pending: &AtomicUsize,
+    unwritten: &Unwritten,
+    waker: &Waker,
+) {
     for msg in rx {
-        let (bytes, reply) = match msg {
-            WriterMsg::Input(b) => (b, false),
-            WriterMsg::Reply(b) => (b, true),
+        let (bytes, counted) = match msg {
+            WriterMsg::Input(b) => (b, &unwritten.input),
+            WriterMsg::Reply(b) => (b, pending),
         };
-        let written = write_all_or_woken(&mut pty, &bytes, waker);
-        if reply {
-            pending.fetch_sub(bytes.len(), Ordering::Relaxed);
-        }
+        let written = write_all_or_woken(pty, &bytes, waker);
+        // Taken off only now: until the PTY took it, it was waiting.
+        counted.fetch_sub(bytes.len(), Ordering::AcqRel);
         if !written {
-            abandon_queue(rx, pending);
+            abandon_queue(rx, pending, unwritten);
             return;
         }
     }
@@ -590,16 +638,19 @@ fn write_all_or_woken(pty: &mut File, mut bytes: &[u8], waker: &Waker) -> bool {
     true
 }
 
-/// Takes the replies still queued out of `pending` when the writer stops, so
-/// the count stays what is queued for a writer. A reply the reader queues after
-/// this drain is dropped with the receiver and stays counted. That is harmless:
-/// the count only gates the reader's later sends, which fail now that the
-/// receiver is gone (and uncount themselves).
-fn abandon_queue(rx: &Receiver<WriterMsg>, pending: &AtomicUsize) {
+/// Takes the replies still queued out of `pending`, and the input out of
+/// `unwritten`, when the writer stops, so the counts stay what is queued for a
+/// writer. A reply the reader queues after this drain is dropped with the
+/// receiver and stays counted. That is harmless: the count only gates the
+/// reader's later sends, which fail now that the receiver is gone (and uncount
+/// themselves), and [`TerminalIo::input_waiting`] reads no count once the
+/// writer ended. Input sent after it fails and uncounts itself.
+fn abandon_queue(rx: &Receiver<WriterMsg>, pending: &AtomicUsize, unwritten: &Unwritten) {
     for msg in rx.try_iter() {
-        if let WriterMsg::Reply(b) = msg {
-            pending.fetch_sub(b.len(), Ordering::Relaxed);
-        }
+        match msg {
+            WriterMsg::Reply(b) => pending.fetch_sub(b.len(), Ordering::AcqRel),
+            WriterMsg::Input(b) => unwritten.input.fetch_sub(b.len(), Ordering::AcqRel),
+        };
     }
 }
 
@@ -790,24 +841,51 @@ mod tests {
         (r, w)
     }
 
-    /// Runs `write_loop` on its own thread over `pty`; returns its channel, its
-    /// waker, the pending reply count and the thread.
-    fn writer(
-        pty: File,
-    ) -> (
-        Sender<WriterMsg>,
-        Arc<Waker>,
-        Arc<AtomicUsize>,
-        thread::JoinHandle<()>,
-    ) {
+    /// A writer running `write_loop` on its own thread over a pipe.
+    struct Writer {
+        tx: Sender<WriterMsg>,
+        waker: Arc<Waker>,
+        pending: Arc<AtomicUsize>,
+        unwritten: Arc<Unwritten>,
+        thread: thread::JoinHandle<()>,
+    }
+
+    impl Writer {
+        /// Queues `bytes` as input, counted as `TerminalHandle::write` counts it.
+        fn input(&self, bytes: &[u8]) {
+            self.unwritten
+                .input
+                .fetch_add(bytes.len(), Ordering::AcqRel);
+            self.tx.send(WriterMsg::Input(bytes.to_vec())).unwrap();
+        }
+
+        /// Bytes of input not written yet.
+        fn input_left(&self) -> usize {
+            self.unwritten.input.load(Ordering::Acquire)
+        }
+    }
+
+    /// Runs `write_loop` on its own thread over `pty`.
+    fn writer(pty: File) -> Writer {
         let (tx, rx) = unbounded();
         let waker = Arc::new(Waker::new().unwrap());
         let pending = Arc::new(AtomicUsize::new(0));
+        let unwritten = Arc::new(Unwritten::default());
         let thread = thread::spawn({
-            let (waker, pending) = (Arc::clone(&waker), Arc::clone(&pending));
-            move || write_loop(pty, &rx, &pending, &waker)
+            let (waker, pending, unwritten) = (
+                Arc::clone(&waker),
+                Arc::clone(&pending),
+                Arc::clone(&unwritten),
+            );
+            move || write_loop(pty, &rx, &pending, &unwritten, &waker)
         });
-        (tx, waker, pending, thread)
+        Writer {
+            tx,
+            waker,
+            pending,
+            unwritten,
+            thread,
+        }
     }
 
     fn reply(tx: &Sender<WriterMsg>, pending: &AtomicUsize, bytes: &[u8]) {
@@ -827,48 +905,76 @@ mod tests {
     #[test]
     fn messages_are_written_in_order_and_replies_uncounted() {
         let (mut r, w) = pipe_pty();
-        let (tx, _waker, pending, thread) = writer(w);
-        tx.send(WriterMsg::Input(b"ls".to_vec())).unwrap();
-        reply(&tx, &pending, b"\x1b[1;1R");
-        tx.send(WriterMsg::Input(b"\r".to_vec())).unwrap();
-        drop(tx);
-        thread.join().unwrap();
+        let wr = writer(w);
+        wr.input(b"ls");
+        reply(&wr.tx, &wr.pending, b"\x1b[1;1R");
+        wr.input(b"\r");
+        drop(wr.tx);
+        wr.thread.join().unwrap();
         let mut out = Vec::new();
         io::Read::read_to_end(&mut r, &mut out).unwrap();
         assert_eq!(out, b"ls\x1b[1;1R\r");
-        assert_eq!(pending.load(Ordering::Relaxed), 0);
+        assert_eq!(wr.pending.load(Ordering::Relaxed), 0);
+        assert_eq!(wr.unwritten.input.load(Ordering::Acquire), 0);
+        assert!(wr.unwritten.ended.load(Ordering::Acquire), "marked ended");
+    }
+
+    #[test]
+    fn input_stays_counted_until_the_pty_took_all_of_it() {
+        let (r, w) = pipe_pty();
+        let wr = writer(w);
+        // Far more than a pipe holds (64 KiB): nothing reads it yet, so the write waits.
+        let big = vec![b'p'; 1024 * 1024];
+        wr.input(&big);
+        thread::sleep(Duration::from_millis(100));
+        assert_eq!(wr.input_left(), big.len(), "counted while the write waits");
+        assert!(!wr.unwritten.ended.load(Ordering::Acquire));
+        let reading = thread::spawn(move || {
+            let mut out = Vec::new();
+            io::Read::read_to_end(&mut &r, &mut out).unwrap();
+            out.len()
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while wr.input_left() > 0 && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(wr.input_left(), 0, "taken off once written");
+        drop(wr.tx);
+        wr.thread.join().unwrap();
+        assert_eq!(reading.join().unwrap(), big.len());
     }
 
     #[test]
     fn a_write_larger_than_the_pipe_waits_and_completes() {
         let (r, w) = pipe_pty();
-        let (tx, _waker, _pending, thread) = writer(w);
+        let wr = writer(w);
         // Far more than a pipe holds (64 KiB): the writer waits for room several times.
         let big: Vec<u8> = (0..1024 * 1024).map(|i: u32| (i % 251) as u8).collect();
-        tx.send(WriterMsg::Input(big.clone())).unwrap();
-        drop(tx);
+        wr.input(&big);
+        drop(wr.tx);
         let reading = thread::spawn(move || {
             let mut out = Vec::new();
             io::Read::read_to_end(&mut &r, &mut out).unwrap();
             out
         });
-        thread.join().unwrap();
+        wr.thread.join().unwrap();
         assert!(reading.join().unwrap() == big, "every byte, in order");
     }
 
     #[test]
     fn a_blocked_write_ends_when_woken_and_uncounts_every_reply() {
         let (_r, w) = pipe_pty();
-        let (tx, waker, pending, thread) = writer(w);
+        let wr = writer(w);
         // Nothing reads the pipe: this reply blocks the writer, the rest stays queued.
-        reply(&tx, &pending, &vec![b'r'; 1024 * 1024]);
-        tx.send(WriterMsg::Input(b"queued input".to_vec())).unwrap();
-        reply(&tx, &pending, b"queued reply");
+        reply(&wr.tx, &wr.pending, &vec![b'r'; 1024 * 1024]);
+        wr.input(b"queued input");
+        reply(&wr.tx, &wr.pending, b"queued reply");
         // The channel stays open (`tx` lives): only the wake can end the loop.
-        waker.wake();
-        assert!(ends(&thread), "the woken writer ended");
-        assert_eq!(pending.load(Ordering::Relaxed), 0);
-        drop(tx);
+        wr.waker.wake();
+        assert!(ends(&wr.thread), "the woken writer ended");
+        assert_eq!(wr.pending.load(Ordering::Relaxed), 0);
+        assert_eq!(wr.input_left(), 0, "the input left is uncounted");
+        assert!(wr.unwritten.ended.load(Ordering::Acquire), "marked ended");
     }
 
     #[test]

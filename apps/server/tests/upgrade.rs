@@ -10,7 +10,7 @@
 
 mod support;
 
-use jetty_protocol::{AttachTo, ClientMsg, MouseMode, ServerMsg, WorkspaceId};
+use jetty_protocol::{AttachTo, ClientMsg, MouseMode, ServerMsg, WireText, WorkspaceId};
 use support::upgrade::{
     LIVENESS, Screen, Window, logs, old_server, server_at, starter, stdout, upgrade, wait_file,
 };
@@ -269,6 +269,83 @@ fn an_aborted_upgrade_leaves_the_old_server_working() {
         assert_ne!(term, window.first, "{stage}: the new tab is active");
     }
     assert!(old.stop(LIVENESS), "the old server kept running");
+    assert!(keeper.exits_within(LIVENESS), "{}", keeper_log(tmp.path()));
+}
+
+/// A program that does not read its input, with more pasted than its terminal's PTY holds: the paste waits in the old
+/// server's writer, which an upgrade would cut off when the old server exits. The old server waits for it, then
+/// aborts the upgrade and keeps it; the program, once it reads, gets every byte of it. Once nothing waits, the next
+/// upgrade goes through.
+#[test]
+fn input_a_program_has_not_read_holds_an_upgrade_back() {
+    const PASTE: usize = 256 * 1024;
+    require_keeper();
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let runtime = runtime_dir(tmp.path(), "run");
+    let (mut sandbox, old_pid, old, window) = old_server(tmp.path(), &runtime);
+    let keeper = sandbox.keeper();
+    let term = window.first;
+    let (go, got) = (tmp.path().join("go"), tmp.path().join("got"));
+    // Raw mode: nothing is cut at a line's end. The program reads only once `go` exists.
+    window.type_line(&format!(
+        "stty raw -echo; echo \"waiting-$((6*7))\"; while [ ! -e '{}' ]; do sleep 0.05; done; head -c {PASTE} > '{}'; \
+         stty sane; echo \"read-$((6*7))\"",
+        go.display(),
+        got.display()
+    ));
+    window.wait_screen(term, "the program waiting", |s| {
+        s.rows.iter().any(|r| r == "waiting-42")
+    });
+    window.send(&ClientMsg::Text {
+        term,
+        text: WireText::cut("p".repeat(PASTE)),
+    });
+    window.send(&ClientMsg::Sync { id: 7 });
+    window.wait("the paste handled", |m| {
+        matches!(m, ServerMsg::Synced { id: 7 })
+    });
+
+    let out = starter(tmp.path(), &runtime, &[]);
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "{}{}",
+        stdout(&out),
+        logs(tmp.path())
+    );
+    let ServerMsg::UpgradeAborted { text } = window.wait("UpgradeAborted", |m| {
+        matches!(m, ServerMsg::UpgradeAborted { .. })
+    }) else {
+        unreachable!("the predicate picked an UpgradeAborted")
+    };
+    let text = text.to_string();
+    assert!(
+        text.contains(&format!("terminal {} has input it has not read", term.0)),
+        "{text}"
+    );
+    assert!(!old.has_exited(), "the old server exited");
+
+    std::fs::write(&go, b"").expect("go");
+    // Raw mode wrote no carriage return after the line before: this one starts where that one ended.
+    window.wait_screen(term, "the program reading the paste", |s| {
+        s.rows.iter().any(|r| r.trim_start() == "read-42")
+    });
+    let read = std::fs::read(&got).expect("what the program read");
+    assert!(
+        read.len() == PASTE && read.iter().all(|&b| b == b'p'),
+        "the program read {} bytes of {PASTE}",
+        read.len()
+    );
+
+    upgrade(tmp.path(), &runtime, 1);
+    window.wait("Relaunch", |m| matches!(m, ServerMsg::Relaunch { .. }));
+    assert!(
+        old.exits_within(LIVENESS),
+        "the old server kept running; {}",
+        logs(tmp.path())
+    );
+    let (_new_pid, new) = server_at(&runtime, Some(old_pid));
+    assert!(new.stop(LIVENESS), "the new server kept running");
     assert!(keeper.exits_within(LIVENESS), "{}", keeper_log(tmp.path()));
 }
 

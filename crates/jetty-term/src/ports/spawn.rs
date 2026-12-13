@@ -203,6 +203,14 @@ pub trait TerminalIo: Send + Sync {
     /// Lets a paused reader read again; what waited in the PTY buffer is read then, once. Does nothing for a
     /// terminal not paused. Dropping a paused terminal resumes it too: it ends as any terminal does.
     fn resume(&self) {}
+    /// Whether input given to [`write`](Self::write) has not reached the PTY yet: queued for the writer, or in a
+    /// write that waits for the program to read (the tty's input queue is full). What the PTY took waits there for
+    /// the program and outlives this process; this does not, so a server that exits first loses it. Cheap (one
+    /// atomic load); does not block on the terminal. The default, for a terminal with no writer of its own, is
+    /// `false`.
+    fn input_waiting(&self) -> bool {
+        false
+    }
     /// Asks the child to terminate: sends SIGHUP now and, if it has not exited
     /// 2 s later, SIGKILL (via a pidfd, so a reaped child is never signalled).
     /// Idempotent and harmless after the child has exited. `exited` is

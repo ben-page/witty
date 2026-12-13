@@ -5,12 +5,14 @@ use std::convert::Infallible;
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
 use std::thread;
+use std::time::{Duration, Instant};
 
 use crossbeam_channel::{RecvTimeoutError, bounded};
 use jetty_core::TerminalId;
 use jetty_platform::SeqStream;
 use jetty_platform::launch::{LaunchTarget, args};
 use jetty_protocol::{ServerMsg, WirePath, WireText, WireVec};
+use jetty_pty::PAUSE_WAIT;
 
 use super::peer;
 use super::{Handoff, RELEASED_WAIT, TakeoverState};
@@ -18,10 +20,14 @@ use crate::listener::Listening;
 use crate::persist::STORE_WAIT;
 use crate::router::{Connection, Router};
 
+/// How often the wait for the writers looks again (see `Router::wait_for_writers`).
+const WRITER_POLL: Duration = Duration::from_millis(10);
+
 impl Router {
     /// The keeper asks this server to hand itself over on `channel`, its windows relaunching as `client`: checks it
-    /// can, pauses every terminal, holds the layout saver after one save, tells every window `Upgrading` and starts
-    /// the takeover thread. Anything that fails before the thread runs is an abort.
+    /// can, pauses every terminal, waits for every writer to have written its input, holds the layout saver after
+    /// one save, tells every window `Upgrading` and starts the takeover thread. Anything that fails before the thread
+    /// runs is an abort.
     pub(super) fn begin_takeover(&mut self, client: Vec<u8>, channel: SeqStream) {
         if self.takeover.state != TakeoverState::Idle || self.ending {
             // The keeper runs one upgrade at a time; dropping the channel tells the new server.
@@ -45,6 +51,10 @@ impl Router {
             Ok(paused) => paused,
             Err(why) => return self.tell_aborted(&why),
         };
+        if let Err(why) = self.wait_for_writers() {
+            self.resume(&paused);
+            return self.tell_aborted(&why);
+        }
         let layout = self.model.saved_layout();
         self.layouts.hold(&layout);
         self.persist.save_layout(layout.clone());
@@ -147,6 +157,28 @@ impl Router {
             return Err(format!("terminal {} did not pause ({why})", t.get()));
         }
         Ok(paused)
+    }
+
+    /// Waits until no terminal holds input its program has not taken (`TerminalIo::input_waiting`), under one bound
+    /// for them all (`PAUSE_WAIT`): what waits in a writer is lost when this server exits, while what the PTY took
+    /// waits there for the program. No more input comes meanwhile: this turn runs, and from the next on the windows'
+    /// input is dropped and the re-runs wait. `Err` names a terminal still waiting at the bound: its program is not
+    /// reading (busy, or stopped) and more is queued than the PTY holds.
+    fn wait_for_writers(&self) -> Result<(), String> {
+        let deadline = Instant::now() + PAUSE_WAIT;
+        loop {
+            let Some(t) = self
+                .terminals
+                .iter()
+                .find_map(|(t, io)| io.input_waiting().then_some(t))
+            else {
+                return Ok(());
+            };
+            if Instant::now() >= deadline {
+                return Err(format!("terminal {} has input it has not read", t.get()));
+            }
+            thread::sleep(WRITER_POLL);
+        }
     }
 
     /// Resumes the readers of `paused`.

@@ -752,3 +752,40 @@ fn a_terminal_whose_reader_ended_pauses_at_once() {
     );
     h.io.resume();
 }
+
+/// A program that does not read its input leaves a paste waiting in the terminal's writer, and the terminal says so
+/// (`input_waiting`) for as long as it waits; once the program reads, every byte reaches it and the writer is idle.
+#[test]
+fn input_waits_while_the_program_does_not_read_it() {
+    const PASTE: usize = 256 * 1024;
+    let dir = tempfile::tempdir().expect("a folder");
+    let (go, out) = (dir.path().join("go"), dir.path().join("out"));
+    // Raw mode: nothing is cut at a line's end, every byte is read as written. The program reads only once `go`
+    // exists.
+    let script = format!(
+        "stty raw -echo; echo ready; while [ ! -e '{}' ]; do sleep 0.05; done; head -c {PASTE} > '{}'; echo finished",
+        go.display(),
+        out.display()
+    );
+    let h = start(&["sh", "-c", &script]);
+    wait_until("the program to start", PATIENCE, || {
+        screen(&*h.io).contains("ready")
+    });
+    assert!(!h.io.input_waiting(), "nothing was written yet");
+    // Far more than the tty input queue (4 KiB) and the PTY buffer (64 KiB) hold.
+    h.io.write(vec![b'p'; PASTE]);
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(h.io.input_waiting(), "the paste waits in the writer");
+
+    std::fs::write(&go, b"").expect("go");
+    wait_until("the program to read the paste", PATIENCE, || {
+        screen(&*h.io).contains("finished")
+    });
+    assert_eq!(
+        std::fs::metadata(&out).expect("out").len(),
+        PASTE as u64,
+        "every byte reached the program"
+    );
+    assert!(!h.io.input_waiting(), "the writer is idle");
+    h.io.kill();
+}

@@ -124,8 +124,13 @@ impl Router {
     /// Types each re-run whose shell showed its prompt and whose line editor
     /// is reading (bracketed paste on, or `Intervals::editor_fallback` passed), in
     /// the terminal's current paste mode; drops, with a notice, each whose
-    /// shell showed no prompt in time.
+    /// shell showed no prompt in time. Nothing while an upgrade runs: what is
+    /// typed then could still wait in the writer when this server hands over
+    /// and exits (see `takeover`); after an abort the re-runs go on.
     pub(super) fn service_reruns(&mut self) {
+        if self.takeover.is_active() {
+            return;
+        }
         for t in self.terminals.service_reruns(self.now.at) {
             self.drop_rerun(t);
         }
