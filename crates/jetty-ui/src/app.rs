@@ -15,18 +15,25 @@
 //! window is drawn again. Pane sizes go out as `Resize` (at most one per
 //! terminal per frame); the display's refresh rate goes out as `Pace`.
 //!
-//! Nothing here waits on the socket: [`Connection`] queues outgoing messages
-//! and its reader thread wakes the UI with a repaint request. Connecting (and
+//! Nothing here waits on the socket: [`Connection`](crate::conn::Connection) queues outgoing
+//! messages and its reader thread wakes the UI with a repaint request. Connecting (and
 //! restarting the server) runs the injected [`Connect`] on a short-lived
 //! background thread; the window never connects itself.
 //!
-//! Submodules: `frame` (the two frame functions eframe calls, `logic_frame`
-//! and `ui_frame`), `session` (connection lifecycle and server messages),
+//! This file stays past 400 lines for two reasons: the module list below (the module-docs scan reads it)
+//! and the [`ClientApp`] struct (the field ratchet in `layering` reads its fields here).
+//!
+//! Submodules: `options` (what the composition root hands the app: [`AppOptions`],
+//! [`first_launch`], [`native_options`]), `new` ([`ClientApp::new`]), `bindings` (the configured
+//! key bindings and the profiles' state), `link` (the connection's lifecycle: connecting,
+//! restarting, the link's end), `pace` (`Pace`, `FrameDone` and the latency trace), `screenshot`
+//! (the `--screenshot` debug option), `frame` (the two frame functions eframe calls, `logic_frame`
+//! and `ui_frame`), `session` (the server's messages),
 //! `keys` (keyboard routing, shortcut actions), `modes` (entering and ending
 //! the keyboard mode), `ime` (input-method
 //! composition), `menus` (the menu bar
 //! from the keyboard), `command` (menu and palette
-//! commands, and the window's facts for them), `dialogs` (the modal dialogs), `dialog_slot` (the one owner
+//! commands, and the window's facts for them), `dialogs` (the modal dialogs and their type), `dialog_slot` (the one owner
 //! of opening and closing them), `dialog_frame` (the frame they share),
 //! `help` (the Help menu's dialogs),
 //! `consent`, `held_dialog`, `name_dialog`, `paste_dialog` and `reopen`
@@ -68,6 +75,7 @@ mod activity;
 #[cfg(test)]
 mod activity_tests;
 mod banner;
+mod bindings;
 mod client_state;
 mod command;
 mod consent;
@@ -96,6 +104,7 @@ mod key_text_tests;
 #[cfg(test)]
 mod keypad_tests;
 mod keys;
+mod link;
 mod link_worker;
 mod links;
 #[cfg(test)]
@@ -104,10 +113,13 @@ mod menu_settings;
 mod menus;
 mod modes;
 mod name_dialog;
+mod new;
 mod notice;
+mod options;
 mod overview;
 #[cfg(test)]
 mod overview_tests;
+mod pace;
 mod paste_dialog;
 #[cfg(test)]
 mod paste_tests;
@@ -118,6 +130,7 @@ mod raise;
 mod render_changes;
 mod reopen;
 mod scratch;
+mod screenshot;
 mod scrollbar;
 mod search;
 mod select_mode;
@@ -137,29 +150,21 @@ mod view;
 mod windows;
 mod workspaces;
 
-use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use crossbeam_channel::Receiver;
 use egui::Event;
-use jetty_config::{Action, Chord, Loaded, Settings};
+use jetty_config::{Action, Chord, Loaded};
 use jetty_core::{ClientState, ClientStateStore};
-use jetty_platform::{Desktop, KeyTap, NoKeyTap};
-use jetty_preview::FileReader;
-use jetty_protocol::{
-    AttachTo, CapError, ClientEnv, ClientMsg, LaunchSpec, MAX_PASTE, OverviewRequest, ServerMsg,
-    SessionId, TabId, TerminalId, WireText, WorkspaceId,
-};
-use jetty_render::{PaintStamp, RenderResources, RenderShared, ViewKey};
+use jetty_platform::KeyTap;
+use jetty_protocol::{ClientEnv, ClientMsg, OverviewRequest, ServerMsg, TerminalId};
+use jetty_render::{PaintStamp, ViewKey};
 
 use crate::chrome;
-use crate::conn::{ConnState, Connect, Connection, UiError};
-use crate::device_loss::{DeviceLoss, WindowFailure};
+use crate::conn::{ConnState, Connect};
+use crate::device_loss::DeviceLoss;
 use crate::focus_report::{ReportedFocus, focus_changes, remembered_focus};
-use crate::gpu::GpuPower;
 use crate::input_router::KeyRouter;
 use crate::key_mode::KeyMode;
 use crate::key_tags::{KeyTagger, KeypadTag};
@@ -167,365 +172,24 @@ use crate::latency::{FrameStamps, FrameTrace};
 use crate::menus::mode::MenuKeys;
 use crate::mirror::Mirror;
 use crate::new_button::NewShortcuts;
-use crate::palette::{Palette, PaletteSource};
-use crate::paste_check::{PasteKind, PasteReason};
+use crate::palette::PaletteSource;
 use crate::pointer::PointerState;
-use crate::profiles::{ProfileLabel, launch_spec, profile_labels};
 use crate::selection::SelectionState;
-use crate::settings_port::SettingsPort;
 use crate::settings_state::SettingsState;
 pub use crate::window_target::WindowTarget;
+use bindings::{ProfileState, load_bindings};
+use dialogs::{Confirmed, Dialog, PasteFrom};
+use link::Link;
+use options::not_launched;
+pub use options::{
+    AppError, AppOptions, EditorVars, OpenWindow, Screenshot, WindowLaunch, first_launch,
+    native_options,
+};
 use render_changes::RenderChanges;
-
-/// Opens a window as a new client process.
-pub struct WindowLaunch {
-    /// What the new window shows.
-    pub target: WindowTarget,
-    /// The windowing system's activation token, handed to the new process so
-    /// the compositor gives its window focus; `None` if none arrived in time
-    /// (or the answer broke the token rule).
-    pub activation_token: Option<jetty_platform::ActivationToken>,
-}
-
-/// Starts a new client process for a [`WindowLaunch`]; the UI spawns no
-/// process itself.
-pub type OpenWindow = Arc<dyn Fn(WindowLaunch) -> io::Result<()> + Send + Sync>;
-
-/// `$VISUAL` and `$EDITOR` as the client process sees them; read once in the
-/// composition root, since the UI reads no environment itself.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct EditorVars {
-    /// `$VISUAL`.
-    pub visual: Option<String>,
-    /// `$EDITOR`.
-    pub editor: Option<String>,
-}
-
-/// Saves a screenshot (debug option `--screenshot`).
-pub struct Screenshot {
-    /// How long after start to take it.
-    pub after: Duration,
-    /// Called with the image on eframe's thread; the window closes afterwards.
-    pub save: Box<dyn FnOnce(&egui::ColorImage) + Send>,
-}
-
-/// What the composition root hands the app.
-pub struct AppOptions {
-    /// The config file's path, for the Open config.toml launch; the window never opens it
-    /// itself (`settings_port` does the file work).
-    pub settings_path: PathBuf,
-    /// The settings loaded at start.
-    pub settings: Settings,
-    /// The settings file's thread, as the window reaches it: saves, reads and
-    /// the watch's reloads. The composition root builds the adapter; the
-    /// window starts no thread and no watch of its own.
-    pub settings_port: Box<dyn SettingsPort>,
-    /// The user's home folder, read once by the composition root: where a
-    /// profile's `~` goes and what the Overview shows as `~`.
-    pub home: Option<String>,
-    /// Every error in the settings file at start (each `ConfigError`'s
-    /// text, in file order): each cost its key, which runs on its default.
-    /// Empty: the file loaded whole.
-    pub settings_errors: Vec<String>,
-    /// Connects the window (and its restarts), starting the server when none
-    /// is running; called on a background thread. The window never connects
-    /// itself.
-    pub connect: Connect,
-    /// Take a screenshot and close (debugging and GUI checks).
-    pub screenshot: Option<Screenshot>,
-    /// Shortcut actions to run once the first screen arrives (debugging and
-    /// GUI checks).
-    pub debug_actions: Vec<Action>,
-    /// Size the window once at start so the first pane holds exactly this
-    /// many `(cols, rows)` (benchmarks compare terminals at one grid size).
-    pub grid: Option<(u16, u16)>,
-    /// The workspace this window opens. A restart after a lost server always
-    /// attaches by default: the old server's ids mean nothing.
-    /// `AttachTo::Overview` opens a window with no workspace, showing only
-    /// the Overview (pass `overview` too).
-    pub attach: AttachTo,
-    /// Open the Overview for this request once connected (`jetty
-    /// --overview`); `None`: closed.
-    pub overview: Option<OverviewRequest>,
-    /// Extra command palette entries, after the built-in actions. Empty
-    /// unless the composition root registers some.
-    pub palette_sources: Vec<Box<dyn PaletteSource>>,
-    /// Preferences remembered across launches (the scratch terminal's
-    /// height), loaded before the window opens.
-    pub client_state: ClientState,
-    /// Saves [`ClientState`] when it changes; called off the UI thread.
-    pub client_state_store: Arc<dyn ClientStateStore>,
-    /// Opens a window as a new client process (when the server asks, for
-    /// Move Tab to New Window or a tab dropped outside every window).
-    pub open_window: OpenWindow,
-    /// Opens addresses, files and programs on the desktop (Help › User Guides;
-    /// opened links), on the window's link worker; the UI thread spawns no
-    /// process itself.
-    pub desktop: Arc<dyn Desktop>,
-    /// `$VISUAL` and `$EDITOR`, for opening a link's file in an editor.
-    pub editor_env: EditorVars,
-    /// Checks and sniffs a link's file (on the window's link worker, never the UI thread).
-    pub files: Arc<dyn FileReader>,
-    /// The profile this window's first tab runs (a window opened by New Tab
-    /// with `new_terminal = "window"`); `None`, or a name no profile has:
-    /// the default profile.
-    pub first_profile: Option<String>,
-    /// Log the latency split trace's client half: each update's arrival and
-    /// drawn frame, at `info` on target `jetty_latency`
-    /// (`JETTY_LATENCY_TRACE=1`; see [`crate::latency`]).
-    pub latency_trace: bool,
-    /// A connection already attached as this window (a single window mode
-    /// launch that found no window to hand off to, see [`crate::handoff`]);
-    /// `None`: the window connects (starting the server if needed) with
-    /// `attach`, which must then be the same target.
-    pub connection: Option<crate::handoff::PreConnected>,
-    /// This client's session variables, sent with every attach (this window's connect and its restarts). The
-    /// composition root reads them from the process environment; this crate does not.
-    pub env: ClientEnv,
-    /// Set when the window closes because it failed (its GPU device was lost); the composition
-    /// root keeps a clone and exits non-zero when it is set.
-    pub failure: WindowFailure,
-    /// The power preference this window's adapter was requested with (the one given to
-    /// [`native_options`]), logged with the adapter it got.
-    pub gpu_power: GpuPower,
-}
-
-/// The launch for a window's first workspace: the profile named
-/// `first_profile` if there is one, else the default profile's (what a window
-/// opened with these settings starts; a launch's handoff sends it before the
-/// window exists).
-///
-/// `home` is the user's home folder, for a profile that starts in `~`.
-///
-/// # Errors
-/// The profile's launch is over a wire cap (refused, never cut; see [`launch_spec`]).
-pub fn first_launch(
-    settings: &Settings,
-    first_profile: Option<&str>,
-    home: Option<&str>,
-) -> Result<Option<LaunchSpec>, CapError> {
-    ProfileState::load(settings, home.map(str::to_owned)).first_launch(settings, first_profile)
-}
-
-/// The notice for a launch refused at a wire cap: the wording every UI refusal of a launch uses.
-pub(crate) fn not_launched(e: &CapError) -> String {
-    format!("Not launched: {e}")
-}
-
-/// Window options the app relies on: the wgpu renderer, the app id and icon
-/// that tie the window to `jetty.desktop`, and egui's
-/// clipboard shortcuts turned off so Ctrl+C, Ctrl+V and Ctrl+X reach the
-/// shell as keys (copy and paste are Ctrl+Shift+C/V, see `KeyRouter`), and
-/// eframe's system font fallback off: the window installs its own, guarded
-/// (`system_fonts`).
-///
-/// `transparent` creates the window with an alpha surface: pass `true` only when
-/// `[window] opacity` is below 1.0 at start, as an opaque surface is cheaper for the compositor.
-/// `gpu` is the power preference the window's adapter is requested with (see [`GpuPower`]);
-/// the rest of the wgpu setup is egui-wgpu's default.
-#[must_use]
-pub fn native_options(transparent: bool, gpu: GpuPower) -> eframe::NativeOptions {
-    let mut viewport = egui::ViewportBuilder::default()
-        .with_inner_size([1280.0, 800.0])
-        .with_min_inner_size([240.0, 160.0])
-        .with_title(crate::window_title::APP_TITLE)
-        .with_app_id(jetty_platform::APP_ID)
-        .with_transparent(transparent);
-    if let Some(icon) = crate::icon::window_icon() {
-        viewport = viewport.with_icon(icon);
-    }
-    eframe::NativeOptions {
-        renderer: eframe::Renderer::Wgpu,
-        viewport,
-        clipboard_shortcuts: false,
-        // The window installs the system font provider itself, guarded (`system_fonts`).
-        system_font_fallback: false,
-        wgpu_options: egui_wgpu::WgpuConfiguration {
-            wgpu_setup: crate::gpu::wgpu_setup(gpu),
-            ..Default::default()
-        },
-        ..Default::default()
-    }
-}
-
-/// Why the app could not start.
-#[derive(Debug, thiserror::Error)]
-#[non_exhaustive]
-pub enum AppError {
-    /// eframe was not started with the wgpu renderer.
-    #[error("the wgpu renderer is required")]
-    NoWgpu,
-}
+use screenshot::ShotState;
 
 /// How long a notice stays up.
 const NOTICE_TIME: Duration = Duration::from_secs(6);
-/// Refresh rate assumed when the monitor does not report one.
-const DEFAULT_HZ: f32 = 60.0;
-
-/// The connection's lifecycle as the app sees it.
-enum Link {
-    /// A background thread is connecting (and starting the server if needed).
-    Connecting(Receiver<Result<Connection, UiError>>),
-    /// Connected (the handshake may still be in progress).
-    Live(Connection),
-    /// The connection ended, and the window has taken its end
-    /// ([`crate::conn::Incoming::End`]) after every message before it. The
-    /// connection is kept: an incompatible server is stopped through it.
-    Ended(Connection, ConnState),
-    /// Connecting failed.
-    Failed(String),
-}
-
-impl Link {
-    /// The connection, live or ended.
-    fn conn(&self) -> Option<&Connection> {
-        match self {
-            Self::Live(c) | Self::Ended(c, _) => Some(c),
-            Self::Connecting(_) | Self::Failed(_) => None,
-        }
-    }
-
-    /// The connection's state as the window has taken it; `None` while
-    /// connecting or after a failure. An end counts once the window drained
-    /// it, after the messages that came first; until then the state stays
-    /// where it was before the end.
-    fn state(&self) -> Option<ConnState> {
-        match self {
-            Self::Live(c) => Some(match c.state() {
-                s @ (ConnState::Connecting | ConnState::Ready) => s,
-                ConnState::Incompatible { .. }
-                | ConnState::ServerGone
-                | ConnState::Closed
-                | ConnState::HandedOff => {
-                    if c.proto().is_some() {
-                        ConnState::Ready
-                    } else {
-                        ConnState::Connecting
-                    }
-                }
-            }),
-            Self::Ended(_, end) => Some(end.clone()),
-            Self::Connecting(_) | Self::Failed(_) => None,
-        }
-    }
-}
-
-/// What a confirmation dialog does when the user confirms.
-enum Confirmed {
-    /// Send these messages.
-    Send(Vec<ClientMsg>),
-    /// Quit and End Everything.
-    QuitAll,
-    /// Stop the older server and start this version's.
-    RestartServer,
-}
-
-/// A modal dialog.
-enum Dialog {
-    /// Asks before doing something that ends programs.
-    Confirm {
-        /// The question.
-        text: String,
-        /// The confirming button's label.
-        ok: &'static str,
-        /// Done if the user confirms.
-        then: Confirmed,
-    },
-    /// Renames a tab.
-    Rename {
-        /// The tab.
-        tab: TabId,
-        /// The text being edited.
-        text: String,
-    },
-    /// The command palette.
-    Palette(Palette),
-    /// The keyboard shortcuts, as (what, keys) rows built when it opened.
-    Shortcuts(Vec<(String, crate::help::ShortcutKeys)>),
-    /// The settings dialog (boxed: it is much larger than the rest).
-    Settings(Box<settings_dialog::SettingsDialog>),
-    /// Version and license.
-    About,
-    /// Asks before reopening a session and running its last command again.
-    Reopen {
-        /// The session to reopen.
-        session: SessionId,
-        /// The command as shown: in full, control characters made visible.
-        command: String,
-        /// The question, naming the session.
-        label: String,
-        /// The session's profile resolved, for starting it again.
-        launch: Option<LaunchSpec>,
-        /// A profile that no longer exists: its notice shows on reopening.
-        missing: Option<String>,
-    },
-    /// Asks before running the command a restored terminal holds (ADR-0034): the re-run dialog with Run and
-    /// Don't Run.
-    Held {
-        /// The restored terminal.
-        term: TerminalId,
-        /// The command as shown: in full, control characters made visible.
-        command: String,
-        /// The question, naming the tab.
-        label: String,
-    },
-    /// Names a new workspace before it is created (New Workspace).
-    NewWorkspace {
-        /// The text being edited.
-        text: String,
-    },
-    /// Renames a workspace.
-    RenameWorkspace {
-        /// The workspace.
-        workspace: WorkspaceId,
-        /// Its name when the dialog opened.
-        current: String,
-        /// The text being edited.
-        text: String,
-    },
-    /// Asks before Jetty adds hooks to an agent's global settings.
-    Consent(consent::ConsentDialog),
-    /// Asks before a paste that could run lines, is large, or (Paste Raw) holds control characters: the re-run
-    /// dialog's frame with Paste (or Paste Raw) and Cancel.
-    Paste {
-        /// The terminal that was the target when the paste was asked for.
-        term: TerminalId,
-        /// Which paste: it names the confirming button and the message sent.
-        kind: PasteKind,
-        /// Where the paste came from: where Paste looks up the terminal's paste mode again.
-        from: PasteFrom,
-        /// The text sent on Paste (trimmed, for an ordinary paste).
-        text: WireText<MAX_PASTE>,
-        /// The reasons the question shows.
-        reasons: Vec<PasteReason>,
-        /// The question: a first line, then one line per reason.
-        question: String,
-        /// The text as the dialog shows it, built once when it opened (`paste_check::preview`).
-        preview: String,
-    },
-}
-
-impl From<crate::reopen::ReopenQuestion> for Dialog {
-    fn from(q: crate::reopen::ReopenQuestion) -> Self {
-        Self::Reopen {
-            session: q.session,
-            command: q.command,
-            label: q.label,
-            launch: q.launch,
-            missing: q.missing,
-        }
-    }
-}
-
-/// Where a paste came from, which says where its terminal's paste mode is looked up.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PasteFrom {
-    /// The window: its own view of the terminal (off when it holds none).
-    Window,
-    /// The Overview's preview: the previewed screen (off when there is none).
-    OverviewPreview,
-}
-
 /// The notice for a changed `[window] opacity`: a window opened opaque cannot turn
 /// transparent, so a value below 1.0 waits for a new window. A transparent window applies
 /// every change live and needs no notice.
@@ -549,29 +213,6 @@ struct GridFit {
     /// asked until the window has changed size.
     asked_at: Option<egui::Vec2>,
     attempts: u8,
-}
-
-/// Progress of the `--screenshot` debug option.
-struct ShotState {
-    /// Still to be taken.
-    plan: Option<Screenshot>,
-    /// Requested and not saved yet.
-    in_flight: bool,
-    /// Set by the screenshot callback once the image is saved.
-    done: Arc<AtomicBool>,
-    started: Instant,
-}
-
-impl ShotState {
-    /// A screenshot to take `plan.after` from now, if any.
-    fn new(plan: Option<Screenshot>) -> Self {
-        Self {
-            plan,
-            in_flight: false,
-            done: Arc::new(AtomicBool::new(false)),
-            started: Instant::now(),
-        }
-    }
 }
 
 /// The Jetty client window.
@@ -717,190 +358,6 @@ pub struct ClientApp {
 }
 
 impl ClientApp {
-    /// Sets up the renderer and the window's state from `opts`. It does not
-    /// connect: the composition root's connector does.
-    ///
-    /// # Errors
-    /// [`AppError::NoWgpu`] if eframe runs without wgpu.
-    // One straight-line setup of every field; splitting it would only scatter the borrows.
-    #[allow(clippy::too_many_lines)]
-    pub fn new(cc: &eframe::CreationContext<'_>, opts: AppOptions) -> Result<Self, AppError> {
-        // The system's monospace font, asked now so its wait overlaps the font scan below; answered
-        // once, when the atlas is built, set `font.family` or not: a later clear needs the answer.
-        let monospace = jetty_platform::MonospaceFamilies::ask();
-        let ctx = cc.egui_ctx.clone();
-        // Ctrl+Plus/Minus/0 are font-size shortcuts here, not egui zoom.
-        ctx.options_mut(|o| o.zoom_with_keyboard = false);
-        chrome::install_fonts(&ctx);
-        let chrome = chrome::chrome_colors(&opts.settings.colors);
-        chrome::apply_style(&ctx, &chrome);
-        let rs = cc.wgpu_render_state.as_ref().ok_or(AppError::NoWgpu)?;
-        let gpu = rs.adapter.get_info();
-        tracing::info!(
-            adapter = %gpu.name,
-            device_type = ?gpu.device_type,
-            power_preference = ?opts.gpu_power.preference,
-            power_source = opts.gpu_power.source.name(),
-            "gpu adapter"
-        );
-        // What the window does with wgpu's errors (#309): a validation error is logged and panics
-        // a debug build only; a lost device closes the window with a failure.
-        let validation = jetty_render::ValidationPolicy::for_build(cfg!(debug_assertions));
-        rs.device
-            .on_uncaptured_error(Arc::new(jetty_render::uncaptured_error_handler(validation)));
-        let device_loss = DeviceLoss::new(opts.failure);
-        rs.device
-            .set_device_lost_callback(jetty_render::device_lost_callback(
-                device_loss.on_lost(&ctx),
-            ));
-        let ppp = ctx.pixels_per_point();
-        let s = &opts.settings;
-        let mut shared = RenderShared::new(
-            &rs.device,
-            rs.target_format,
-            &s.font,
-            &s.emoji_font,
-            &s.colors,
-            ppp,
-            // The desktop's monospace font, then fontconfig's, each as a family name to try.
-            move || monospace.answer(),
-        );
-        shared.set_cursor_style(s.cursor.style);
-        let (link_hover, link_armed) = chrome::link_colors(&chrome);
-        shared.set_link_colors(link_hover, link_armed);
-        let transparent = s.window.opacity < 1.0;
-        shared.set_opacity(s.window.opacity);
-        shared.set_unfocused_dim(s.panes.unfocused_dim);
-        let cell_px = shared.cell_size();
-        // One flag for the UI thread's trace: the paint stamp follows it.
-        let frame_trace = FrameTrace::new(opts.latency_trace);
-        let clock: fn() -> u64 = jetty_platform::monotonic_ns;
-        let paint_stamp = Arc::new(PaintStamp::new(frame_trace.on().then_some(clock)));
-        let mut resources = RenderResources::new(shared);
-        resources.set_paint_stamp(Arc::clone(&paint_stamp));
-        rs.renderer.write().callback_resources.insert(resources);
-
-        let profiles = ProfileState::load(s, opts.home.clone());
-        let bindings = load_bindings(s);
-        let new_shortcuts = NewShortcuts::new(&bindings);
-        let settings_port = opts.settings_port;
-        {
-            let wake = ctx.clone();
-            settings_port.set_wake(Box::new(move || wake.request_repaint()));
-        }
-
-        let empty = empty_window::EmptyWindow::new(&opts.attach);
-        // Also for a connection made before the window (a launch's handoff), which sent the same launch: a refusal
-        // is shown once the window is up.
-        let first = profiles.first_launch(s, opts.first_profile.as_deref());
-        let (rx, trace) = if let Some(pre) = opts.connection {
-            let wake = ctx.clone();
-            pre.conn
-                .set_repaint(Box::new(move || wake.request_repaint()));
-            (session::connected(pre.conn), pre.trace)
-        } else {
-            let trace = Arc::new(FrameStamps::new(opts.latency_trace));
-            let rx = session::spawn_connect(
-                &opts.connect,
-                opts.attach,
-                first.clone().unwrap_or_default(),
-                opts.env.clone(),
-                &ctx,
-                &trace,
-            );
-            (rx, trace)
-        };
-        let link = Link::Connecting(rx);
-        // A window started from the desktop never ran the shell's startup files, where `$EDITOR` is often set.
-        let ask_login_shell = opts.editor_env.visual.is_none() && opts.editor_env.editor.is_none();
-        let mut app = Self {
-            connect: opts.connect,
-            client_env: opts.env,
-            trace,
-            frame_trace,
-            paint_stamp,
-            open_window: opts.open_window,
-            link_worker: link_worker::LinkWorker::spawn(
-                opts.files,
-                opts.desktop,
-                ask_login_shell,
-                {
-                    let ctx = ctx.clone();
-                    move || ctx.request_repaint()
-                },
-            ),
-            editor_env: opts.editor_env,
-            links: crate::links::LinkState::default(),
-            link_pill: None,
-            link_press: false,
-            link,
-            chrome,
-            bindings,
-            new_shortcuts,
-            settings: SettingsState::new(opts.settings, settings_port),
-            profiles,
-            settings_path: opts.settings_path,
-            ppp,
-            cell_px,
-            render_changes: RenderChanges::default(),
-            transparent,
-            mirror: Mirror::default(),
-            activity_galleys: galley_cache::LayoutCache::default(),
-            seqs: Vec::new(),
-            removed: Vec::new(),
-            sent_hz: None,
-            inbox: Vec::new(),
-            events: Vec::new(),
-            key_tags: KeyTagger::default(),
-            tags: Vec::new(),
-            units: Vec::new(),
-            window_focus_lost: false,
-            other_key_tap: Box::new(NoKeyTap),
-            keys: KeyRouter::default(),
-            ime: crate::ime::ImeUi::default(),
-            system_fonts: crate::system_fonts::SystemFonts::start(),
-            reported_focus: ReportedFocus::default(),
-            selection: SelectionState::default(),
-            pointer: PointerState::default(),
-            next_request: 0,
-            mode: KeyMode::Normal,
-            menu: MenuKeys::default(),
-            search: crate::search::SearchSlot::default(),
-            scratch: ScratchUi::default(),
-            windows: windows::WindowsUi::default(),
-            client_state: opts.client_state,
-            client_state_store: opts.client_state_store,
-            client_state_newer: Arc::default(),
-            dialog: dialog_slot::DialogSlot::empty(),
-            about_icon: help::AboutIcon::default(),
-            consent_queue: crate::consent::ConsentQueue::default(),
-            held_asked: std::collections::HashSet::new(),
-            notice: None,
-            life: crate::window_life::WindowLife::default(),
-            shot: ShotState::new(opts.screenshot),
-            device_loss,
-            debug_actions: opts.debug_actions,
-            palette_sources: opts.palette_sources,
-            grid_fit: opts.grid.map(|target| GridFit {
-                target,
-                asked_at: None,
-                attempts: 0,
-            }),
-            workspaces: workspaces::WorkspacesUi::default(),
-            toasts: crate::toast::Toasts::default(),
-            overview: None,
-            overview_list: crate::overview::ListOptions::default(),
-            pending_overview: opts.overview,
-            empty,
-            raise: raise::RaiseUi::default(),
-            title: crate::window_title::WindowTitle::default(),
-            ctx,
-        };
-        app.take_startup_errors(opts.settings_errors);
-        app.note_refused_launch(first.err().as_ref());
-        Ok(app)
-    }
-
     /// Takes in the settings file's errors at start
     /// (`AppOptions::settings_errors`): the window opens with a notice, and
     /// the settings dialog lists them until a reload has none, as after a
@@ -1035,39 +492,6 @@ impl ClientApp {
             }
         }
     }
-
-    fn maybe_screenshot(&mut self) {
-        if self.shot.done.load(Ordering::Acquire) {
-            self.ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            return;
-        }
-        if self.shot.in_flight {
-            // The capture completes on a later frame; keep frames coming.
-            self.ctx.request_repaint_after(Duration::from_millis(50));
-            return;
-        }
-        let Some(plan) = &self.shot.plan else {
-            return;
-        };
-        let remaining = plan.after.saturating_sub(self.shot.started.elapsed());
-        if !remaining.is_zero() {
-            self.ctx.request_repaint_after(remaining);
-            return;
-        }
-        let Some(plan) = self.shot.plan.take() else {
-            return;
-        };
-        self.shot.in_flight = true;
-        let done = Arc::clone(&self.shot.done);
-        self.ctx
-            .send_viewport_cmd(egui::ViewportCommand::Screenshot(
-                egui::ScreenshotCallback::new(move |img| {
-                    (plan.save)(&img);
-                    done.store(true, Ordering::Release);
-                }),
-            ));
-        self.ctx.request_repaint_after(Duration::from_millis(50));
-    }
 }
 
 impl eframe::App for ClientApp {
@@ -1122,122 +546,9 @@ fn window_has_focus(ctx: &egui::Context) -> bool {
     ctx.input(|i| i.raw.focused)
 }
 
-/// The configured bindings, or the defaults if the configuration is bad.
-fn load_bindings(s: &Settings) -> Vec<(Chord, Action)> {
-    jetty_config::bindings(&s.keys).unwrap_or_else(|e| {
-        tracing::warn!(error = %e, "bad key bindings; using the defaults");
-        jetty_config::default_bindings()
-    })
-}
-
-/// The profiles' shortcuts, or none if they are bad (the settings loader
-/// rejects bad ones, so this only guards against a mismatch).
-fn load_profile_bindings(s: &Settings) -> Vec<(Chord, usize)> {
-    jetty_config::profile_bindings(&s.profiles, &load_bindings(s)).unwrap_or_else(|e| {
-        tracing::warn!(error = %e, "bad profile shortcuts; profiles have none");
-        Vec::new()
-    })
-}
-
-/// What a window derives from the profiles: their shortcuts and tab bar
-/// rows (rebuilt when the settings reload), and the home folder the composition root gave, for their folders.
-struct ProfileState {
-    /// The profiles' shortcuts (chord, profile index).
-    bindings: Vec<(Chord, usize)>,
-    /// The tab bar's profile list.
-    labels: Vec<ProfileLabel>,
-    /// The home folder given at start (`None` when unset or not UTF-8): for
-    /// profiles that start in `~` or `~/…`, and the paths the notices and the
-    /// Overview show with `~`.
-    home: Option<String>,
-}
-
-impl ProfileState {
-    /// The state for `s`, with the user's `home` folder (read by the composition root).
-    fn load(s: &Settings, home: Option<String>) -> Self {
-        let bindings = load_profile_bindings(s);
-        Self {
-            labels: profile_labels(&s.profiles, &bindings),
-            bindings,
-            home,
-        }
-    }
-
-    /// Rebuilds the shortcuts and rows from reloaded settings.
-    fn reload(&mut self, s: &Settings) {
-        self.bindings = load_profile_bindings(s);
-        self.labels = profile_labels(&s.profiles, &self.bindings);
-    }
-
-    /// The default profile's launch for a workspace this window's attach
-    /// creates. No focused terminal: a `Current` folder is left to the
-    /// attach's `cwd_from` (New Window) or the server's default.
-    fn default_launch(&self, s: &Settings) -> Result<Option<LaunchSpec>, CapError> {
-        self.first_launch(s, None)
-    }
-
-    /// The launch for this window's first workspace: the profile named
-    /// `first` if there is one, else the default's (an unknown name is
-    /// logged at `warn`); `Ok(None)` with no profile at all.
-    ///
-    /// # Errors
-    /// The profile's launch is over a wire cap ([`launch_spec`]); the caller says so.
-    fn first_launch(
-        &self,
-        s: &Settings,
-        first: Option<&str>,
-    ) -> Result<Option<LaunchSpec>, CapError> {
-        let named = first.and_then(|name| {
-            let found = s.profiles.iter().find(|p| p.name == name);
-            if found.is_none() {
-                tracing::warn!(profile = name, "unknown profile; using the default");
-            }
-            found
-        });
-        named
-            .or_else(|| s.profiles.get(s.default_profile_index()))
-            .map(|p| launch_spec(p, None, self.home.as_deref(), s.shell_integration.enabled))
-            .transpose()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A power preference from the setting, for tests that need one.
-    fn low_power() -> GpuPower {
-        GpuPower::resolve(None, jetty_config::PowerPreference::Low)
-    }
-
-    #[test]
-    fn native_options_open_at_1280_by_800() {
-        assert_eq!(
-            native_options(false, low_power()).viewport.inner_size,
-            Some(egui::vec2(1280.0, 800.0))
-        );
-        assert_eq!(
-            native_options(true, low_power()).viewport.inner_size,
-            Some(egui::vec2(1280.0, 800.0))
-        );
-    }
-
-    #[test]
-    fn native_options_request_the_adapter_with_the_chosen_preference() {
-        use egui_wgpu::wgpu::PowerPreference as Wgpu;
-        for preference in [Wgpu::LowPower, Wgpu::HighPerformance, Wgpu::None] {
-            let gpu = GpuPower {
-                preference,
-                source: crate::gpu::PowerSource::Env,
-            };
-            let native = native_options(false, gpu);
-            let egui_wgpu::WgpuSetup::CreateNew(setup) = native.wgpu_options.wgpu_setup else {
-                panic!("a new wgpu setup");
-            };
-            assert_eq!(setup.power_preference, preference);
-            assert_eq!(native.renderer, eframe::Renderer::Wgpu);
-        }
-    }
 
     #[test]
     fn opacity_change_needs_a_new_window_notice() {
@@ -1248,27 +559,6 @@ mod tests {
         // A transparent window applies every change live.
         assert_eq!(opacity_notice(true, 0.8), None);
         assert_eq!(opacity_notice(true, 1.0), None);
-    }
-
-    #[test]
-    fn first_profile_selects_the_launch() {
-        let s = Settings::default();
-        let state = ProfileState::load(&s, None);
-        let default = state
-            .default_launch(&s)
-            .expect("within the caps")
-            .expect("a default profile");
-        let named = state
-            .first_launch(&s, Some("Claude Code here"))
-            .expect("within the caps")
-            .expect("a launch");
-        assert_eq!(named.profile, "Claude Code here");
-        assert_ne!(named.profile, default.profile);
-        assert_eq!(
-            state.first_launch(&s, Some("No such profile")),
-            Ok(Some(default.clone()))
-        );
-        assert_eq!(state.first_launch(&s, None), Ok(Some(default)));
     }
 
     /// Settings whose default profile starts in `~/x`, and a home that takes the expanded folder over the wire's

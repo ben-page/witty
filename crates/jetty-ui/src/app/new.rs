@@ -1,0 +1,213 @@
+//! [`ClientApp::new`]: the window's setup, one straight line over every field.
+
+use std::sync::Arc;
+
+use jetty_render::{PaintStamp, RenderResources, RenderShared};
+
+use jetty_platform::NoKeyTap;
+
+use crate::chrome;
+use crate::device_loss::DeviceLoss;
+use crate::focus_report::ReportedFocus;
+use crate::input_router::KeyRouter;
+use crate::key_mode::KeyMode;
+use crate::key_tags::KeyTagger;
+use crate::latency::{FrameStamps, FrameTrace};
+use crate::menus::mode::MenuKeys;
+use crate::mirror::Mirror;
+use crate::new_button::NewShortcuts;
+use crate::pointer::PointerState;
+use crate::selection::SelectionState;
+use crate::settings_state::SettingsState;
+
+use super::{
+    AppError, AppOptions, ClientApp, GridFit, ProfileState, ScratchUi, ShotState, dialog_slot,
+    empty_window, galley_cache, help, link, link_worker, load_bindings, raise,
+    render_changes::RenderChanges, windows, workspaces,
+};
+
+impl ClientApp {
+    /// Sets up the renderer and the window's state from `opts`. It does not
+    /// connect: the composition root's connector does.
+    ///
+    /// # Errors
+    /// [`AppError::NoWgpu`] if eframe runs without wgpu.
+    // One straight-line setup of every field; splitting it would only scatter the borrows.
+    #[allow(clippy::too_many_lines)]
+    pub fn new(cc: &eframe::CreationContext<'_>, opts: AppOptions) -> Result<Self, AppError> {
+        // The system's monospace font, asked now so its wait overlaps the font scan below; answered
+        // once, when the atlas is built, set `font.family` or not: a later clear needs the answer.
+        let monospace = jetty_platform::MonospaceFamilies::ask();
+        let ctx = cc.egui_ctx.clone();
+        // Ctrl+Plus/Minus/0 are font-size shortcuts here, not egui zoom.
+        ctx.options_mut(|o| o.zoom_with_keyboard = false);
+        chrome::install_fonts(&ctx);
+        let chrome = chrome::chrome_colors(&opts.settings.colors);
+        chrome::apply_style(&ctx, &chrome);
+        let rs = cc.wgpu_render_state.as_ref().ok_or(AppError::NoWgpu)?;
+        let gpu = rs.adapter.get_info();
+        tracing::info!(
+            adapter = %gpu.name,
+            device_type = ?gpu.device_type,
+            power_preference = ?opts.gpu_power.preference,
+            power_source = opts.gpu_power.source.name(),
+            "gpu adapter"
+        );
+        // What the window does with wgpu's errors (#309): a validation error is logged and panics
+        // a debug build only; a lost device closes the window with a failure.
+        let validation = jetty_render::ValidationPolicy::for_build(cfg!(debug_assertions));
+        rs.device
+            .on_uncaptured_error(Arc::new(jetty_render::uncaptured_error_handler(validation)));
+        let device_loss = DeviceLoss::new(opts.failure);
+        rs.device
+            .set_device_lost_callback(jetty_render::device_lost_callback(
+                device_loss.on_lost(&ctx),
+            ));
+        let ppp = ctx.pixels_per_point();
+        let s = &opts.settings;
+        let mut shared = RenderShared::new(
+            &rs.device,
+            rs.target_format,
+            &s.font,
+            &s.emoji_font,
+            &s.colors,
+            ppp,
+            // The desktop's monospace font, then fontconfig's, each as a family name to try.
+            move || monospace.answer(),
+        );
+        shared.set_cursor_style(s.cursor.style);
+        let (link_hover, link_armed) = chrome::link_colors(&chrome);
+        shared.set_link_colors(link_hover, link_armed);
+        let transparent = s.window.opacity < 1.0;
+        shared.set_opacity(s.window.opacity);
+        shared.set_unfocused_dim(s.panes.unfocused_dim);
+        let cell_px = shared.cell_size();
+        // One flag for the UI thread's trace: the paint stamp follows it.
+        let frame_trace = FrameTrace::new(opts.latency_trace);
+        let clock: fn() -> u64 = jetty_platform::monotonic_ns;
+        let paint_stamp = Arc::new(PaintStamp::new(frame_trace.on().then_some(clock)));
+        let mut resources = RenderResources::new(shared);
+        resources.set_paint_stamp(Arc::clone(&paint_stamp));
+        rs.renderer.write().callback_resources.insert(resources);
+
+        let profiles = ProfileState::load(s, opts.home.clone());
+        let bindings = load_bindings(s);
+        let new_shortcuts = NewShortcuts::new(&bindings);
+        let settings_port = opts.settings_port;
+        {
+            let wake = ctx.clone();
+            settings_port.set_wake(Box::new(move || wake.request_repaint()));
+        }
+
+        let empty = empty_window::EmptyWindow::new(&opts.attach);
+        // Also for a connection made before the window (a launch's handoff), which sent the same launch: a refusal
+        // is shown once the window is up.
+        let first = profiles.first_launch(s, opts.first_profile.as_deref());
+        let (rx, trace) = if let Some(pre) = opts.connection {
+            let wake = ctx.clone();
+            pre.conn
+                .set_repaint(Box::new(move || wake.request_repaint()));
+            (link::connected(pre.conn), pre.trace)
+        } else {
+            let trace = Arc::new(FrameStamps::new(opts.latency_trace));
+            let rx = link::spawn_connect(
+                &opts.connect,
+                opts.attach,
+                first.clone().unwrap_or_default(),
+                opts.env.clone(),
+                &ctx,
+                &trace,
+            );
+            (rx, trace)
+        };
+        let link = link::Link::Connecting(rx);
+        // A window started from the desktop never ran the shell's startup files, where `$EDITOR` is often set.
+        let ask_login_shell = opts.editor_env.visual.is_none() && opts.editor_env.editor.is_none();
+        let mut app = Self {
+            connect: opts.connect,
+            client_env: opts.env,
+            trace,
+            frame_trace,
+            paint_stamp,
+            open_window: opts.open_window,
+            link_worker: link_worker::LinkWorker::spawn(
+                opts.files,
+                opts.desktop,
+                ask_login_shell,
+                {
+                    let ctx = ctx.clone();
+                    move || ctx.request_repaint()
+                },
+            ),
+            editor_env: opts.editor_env,
+            links: crate::links::LinkState::default(),
+            link_pill: None,
+            link_press: false,
+            link,
+            chrome,
+            bindings,
+            new_shortcuts,
+            settings: SettingsState::new(opts.settings, settings_port),
+            profiles,
+            settings_path: opts.settings_path,
+            ppp,
+            cell_px,
+            render_changes: RenderChanges::default(),
+            transparent,
+            mirror: Mirror::default(),
+            activity_galleys: galley_cache::LayoutCache::default(),
+            seqs: Vec::new(),
+            removed: Vec::new(),
+            sent_hz: None,
+            inbox: Vec::new(),
+            events: Vec::new(),
+            key_tags: KeyTagger::default(),
+            tags: Vec::new(),
+            units: Vec::new(),
+            window_focus_lost: false,
+            other_key_tap: Box::new(NoKeyTap),
+            keys: KeyRouter::default(),
+            ime: crate::ime::ImeUi::default(),
+            system_fonts: crate::system_fonts::SystemFonts::start(),
+            reported_focus: ReportedFocus::default(),
+            selection: SelectionState::default(),
+            pointer: PointerState::default(),
+            next_request: 0,
+            mode: KeyMode::Normal,
+            menu: MenuKeys::default(),
+            search: crate::search::SearchSlot::default(),
+            scratch: ScratchUi::default(),
+            windows: windows::WindowsUi::default(),
+            client_state: opts.client_state,
+            client_state_store: opts.client_state_store,
+            client_state_newer: Arc::default(),
+            dialog: dialog_slot::DialogSlot::empty(),
+            about_icon: help::AboutIcon::default(),
+            consent_queue: crate::consent::ConsentQueue::default(),
+            held_asked: std::collections::HashSet::new(),
+            notice: None,
+            life: crate::window_life::WindowLife::default(),
+            shot: ShotState::new(opts.screenshot),
+            device_loss,
+            debug_actions: opts.debug_actions,
+            palette_sources: opts.palette_sources,
+            grid_fit: opts.grid.map(|target| GridFit {
+                target,
+                asked_at: None,
+                attempts: 0,
+            }),
+            workspaces: workspaces::WorkspacesUi::default(),
+            toasts: crate::toast::Toasts::default(),
+            overview: None,
+            overview_list: crate::overview::ListOptions::default(),
+            pending_overview: opts.overview,
+            empty,
+            raise: raise::RaiseUi::default(),
+            title: crate::window_title::WindowTitle::default(),
+            ctx,
+        };
+        app.take_startup_errors(opts.settings_errors);
+        app.note_refused_launch(first.err().as_ref());
+        Ok(app)
+    }
+}

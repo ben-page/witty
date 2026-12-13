@@ -1,0 +1,297 @@
+//! The connection's lifecycle as the window sees it: [`Link`], connecting on a background thread, restarting the
+//! server and picking the connection up when it is made. [`ClientApp::poll_link`] and the writes to
+//! `ClientApp::link` are here; `session` applies what the live connection delivers.
+
+use std::sync::Arc;
+use std::thread;
+
+use crossbeam_channel::Receiver;
+use jetty_protocol::{AttachTo, ClientEnv, LaunchSpec};
+
+use super::ClientApp;
+use crate::conn::{ConnState, Connect, ConnectRequest, Connection, STOP_GRACE, UiError};
+use crate::latency::FrameStamps;
+use crate::overview::overlay::OverviewState;
+
+/// The connection's lifecycle as the app sees it.
+pub(super) enum Link {
+    /// A background thread is connecting (and starting the server if needed).
+    Connecting(Receiver<Result<Connection, UiError>>),
+    /// Connected (the handshake may still be in progress).
+    Live(Connection),
+    /// The connection ended, and the window has taken its end
+    /// ([`crate::conn::Incoming::End`]) after every message before it. The
+    /// connection is kept: an incompatible server is stopped through it.
+    Ended(Connection, ConnState),
+    /// Connecting failed.
+    Failed(String),
+}
+
+impl Link {
+    /// The connection, live or ended.
+    pub(super) fn conn(&self) -> Option<&Connection> {
+        match self {
+            Self::Live(c) | Self::Ended(c, _) => Some(c),
+            Self::Connecting(_) | Self::Failed(_) => None,
+        }
+    }
+
+    /// The connection's state as the window has taken it; `None` while
+    /// connecting or after a failure. An end counts once the window drained
+    /// it, after the messages that came first; until then the state stays
+    /// where it was before the end.
+    pub(super) fn state(&self) -> Option<ConnState> {
+        match self {
+            Self::Live(c) => Some(match c.state() {
+                s @ (ConnState::Connecting | ConnState::Ready) => s,
+                ConnState::Incompatible { .. }
+                | ConnState::ServerGone
+                | ConnState::Closed
+                | ConnState::HandedOff => {
+                    if c.proto().is_some() {
+                        ConnState::Ready
+                    } else {
+                        ConnState::Connecting
+                    }
+                }
+            }),
+            Self::Ended(_, end) => Some(end.clone()),
+            Self::Connecting(_) | Self::Failed(_) => None,
+        }
+    }
+}
+
+impl ClientApp {
+    /// Picks up a finished background connect.
+    pub(super) fn poll_link(&mut self) {
+        let Link::Connecting(rx) = &self.link else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(Ok(conn)) => {
+                self.forget_reported_focus();
+                self.empty.connected(conn.attach());
+                self.link = Link::Live(conn);
+                // An overlay opened while connecting: what it sent was
+                // dropped.
+                let again = self
+                    .overview
+                    .as_ref()
+                    .map_or_else(Vec::new, OverviewState::resubscribe);
+                for m in again {
+                    self.send(m);
+                }
+                // `jetty --overview`: queued after the attach.
+                if let Some(request) = self.pending_overview.take() {
+                    self.open_overview(request);
+                }
+            }
+            Ok(Err(e)) => {
+                tracing::warn!(error = %e, "could not connect");
+                self.link = Link::Failed(failure_text(&e));
+            }
+            Err(crossbeam_channel::TryRecvError::Empty) => {}
+            Err(crossbeam_channel::TryRecvError::Disconnected) => {
+                self.link = Link::Failed(
+                    "Could not reach the Jetty server: the connect thread ended.".into(),
+                );
+            }
+        }
+    }
+
+    /// The default profile's launch for a reconnect; a launch refused at a wire cap is said so and left out (the
+    /// reconnect goes on: the server starts the shell if it makes a workspace).
+    fn reconnect_launch(&mut self) -> Option<LaunchSpec> {
+        self.profiles
+            .default_launch(self.settings.get())
+            .unwrap_or_else(|e| {
+                self.show_notice(super::not_launched(&e));
+                None
+            })
+    }
+
+    /// Starts the server if needed and connects again, forgetting the old
+    /// session's state.
+    pub(super) fn restart(&mut self) {
+        let launch = self.reconnect_launch();
+        let rx = spawn_connect(
+            &self.connect,
+            AttachTo::Default,
+            launch,
+            self.client_env.clone(),
+            &self.ctx,
+            &self.trace,
+        );
+        self.reset(rx);
+    }
+
+    /// Stops the older, incompatible server this window reached, then
+    /// starts this version's and connects to it, forgetting the old
+    /// session's state. The live connection moves to the background thread,
+    /// so the server's pinned process handle outlives the closed socket.
+    pub(super) fn restart_server(&mut self) {
+        let link = std::mem::replace(&mut self.link, Link::Failed(String::new()));
+        let (Link::Live(conn) | Link::Ended(conn, _)) = link else {
+            // Nothing to stop (the banner offers this only with a connection).
+            self.link = link;
+            return;
+        };
+        let launch = self.reconnect_launch();
+        let rx = spawn_restart(
+            conn,
+            &self.connect,
+            launch,
+            self.client_env.clone(),
+            &self.ctx,
+            &self.trace,
+        );
+        self.reset(rx);
+    }
+
+    /// Waits on `rx` for the next connection: the link is connecting again.
+    pub(super) fn wait_for_connection(&mut self, rx: Receiver<Result<Connection, UiError>>) {
+        self.link = Link::Connecting(rx);
+    }
+
+    /// The live connection ended as `state`: the window now shows the end.
+    /// A link replaced meanwhile (a reconnect) is left alone.
+    pub(super) fn take_end(&mut self, state: ConnState) {
+        let link = std::mem::replace(&mut self.link, Link::Failed(String::new()));
+        self.link = match link {
+            Link::Live(conn) => Link::Ended(conn, state),
+            other @ (Link::Connecting(_) | Link::Ended(..) | Link::Failed(_)) => other,
+        };
+    }
+}
+
+/// A connection made before the window, as [`spawn_connect`]'s result, so
+/// [`ClientApp::poll_link`] takes it up like any other.
+pub(super) fn connected(conn: Connection) -> Receiver<Result<Connection, UiError>> {
+    let (tx, rx) = crossbeam_channel::bounded(1);
+    // Cannot fail: the receiver is alive and the channel empty.
+    let _ = tx.send(Ok(conn));
+    rx
+}
+
+/// What the window asks `connect` for: `attach`, `launch` and `env`, waking
+/// the window through `ctx`, stamping arrivals in `trace`.
+fn request(
+    attach: AttachTo,
+    launch: Option<LaunchSpec>,
+    env: ClientEnv,
+    ctx: &egui::Context,
+    trace: Arc<FrameStamps>,
+) -> ConnectRequest {
+    let wake = ctx.clone();
+    ConnectRequest {
+        attach,
+        launch,
+        env,
+        repaint: Box::new(move || wake.request_repaint()),
+        trace,
+    }
+}
+
+/// Connects with the window's `connect` (which starts the server if needed)
+/// on a background thread; `launch` starts a workspace the attach creates.
+pub(super) fn spawn_connect(
+    connect: &Connect,
+    attach: AttachTo,
+    launch: Option<LaunchSpec>,
+    env: ClientEnv,
+    ctx: &egui::Context,
+    trace: &Arc<FrameStamps>,
+) -> Receiver<Result<Connection, UiError>> {
+    let (tx, rx) = crossbeam_channel::bounded(1);
+    let (connect, ctx, trace) = (Arc::clone(connect), ctx.clone(), Arc::clone(trace));
+    let spawned = thread::Builder::new().name("jetty-connect".into()).spawn({
+        let tx = tx.clone();
+        move || {
+            let r = connect(request(attach, launch, env, &ctx, trace));
+            let _ = tx.send(r);
+            ctx.request_repaint();
+        }
+    });
+    if let Err(e) = spawned {
+        let _ = tx.send(Err(UiError::Io(e)));
+    }
+    rx
+}
+
+/// Stops the server `conn` reached, then connects with `connect` (starting
+/// this version's server) on a background thread; `launch` as for
+/// [`spawn_connect`].
+fn spawn_restart(
+    conn: Connection,
+    connect: &Connect,
+    launch: Option<LaunchSpec>,
+    env: ClientEnv,
+    ctx: &egui::Context,
+    trace: &Arc<FrameStamps>,
+) -> Receiver<Result<Connection, UiError>> {
+    let (tx, rx) = crossbeam_channel::bounded(1);
+    let (connect, ctx, trace) = (Arc::clone(connect), ctx.clone(), Arc::clone(trace));
+    let spawned = thread::Builder::new().name("jetty-restart".into()).spawn({
+        let tx = tx.clone();
+        move || {
+            let stopped = conn.stop_server(STOP_GRACE);
+            // The old server is gone (or was not stopped): let go of it.
+            drop(conn);
+            let r = match stopped {
+                Ok(()) => connect(request(AttachTo::Default, launch, env, &ctx, trace)),
+                Err(e) => {
+                    tracing::warn!(error = %e, "could not stop the old server");
+                    Err(UiError::StopServer(e))
+                }
+            };
+            let _ = tx.send(r);
+            ctx.request_repaint();
+        }
+    });
+    if let Err(e) = spawned {
+        let _ = tx.send(Err(UiError::Io(e)));
+    }
+    rx
+}
+
+/// The banner text for a failed connect or restart.
+fn failure_text(e: &UiError) -> String {
+    match e {
+        UiError::StopServer(cause) => format!("Could not stop the old Jetty server: {cause}."),
+        UiError::StartServer(cause) => format!("Could not start the Jetty server: {cause}."),
+        other @ (UiError::Connect(_) | UiError::UntrustedPeer | UiError::Io(_)) => {
+            format!("Could not reach the Jetty server: {other}.")
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::conn::StopError;
+
+    #[test]
+    fn a_stop_failure_is_not_called_unreachable() {
+        let text = failure_text(&UiError::StopServer(StopError::StillRunning));
+        assert_eq!(
+            text,
+            "Could not stop the old Jetty server: the server is still running after SIGKILL."
+        );
+        let text = failure_text(&UiError::UntrustedPeer);
+        assert_eq!(
+            text,
+            "Could not reach the Jetty server: the server socket belongs to another user."
+        );
+    }
+
+    #[test]
+    fn a_start_failure_says_so_once() {
+        let text = failure_text(&UiError::StartServer(std::io::Error::other(
+            "another server uses the state folder (/s/jetty)",
+        )));
+        assert_eq!(
+            text,
+            "Could not start the Jetty server: another server uses the state folder (/s/jetty)."
+        );
+    }
+}

@@ -47,7 +47,7 @@ impl ClientApp {
         }
         // Here rather than in `ui`: a hidden window closes too.
         self.device_loss.close_if_lost(ctx);
-        if self.shot.plan.is_some() || self.shot.in_flight {
+        if self.shot.pending() {
             // A screenshot run must draw even if the window is not on screen
             // (eframe skips the ui of hidden windows).
             ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);

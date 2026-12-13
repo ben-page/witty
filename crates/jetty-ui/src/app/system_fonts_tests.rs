@@ -14,7 +14,7 @@ use crate::test_events::text;
 #[test]
 fn eframe_installs_no_system_font_provider_of_its_own() {
     // The window installs its own, guarded one (`SystemFonts`).
-    let gpu = super::GpuPower::resolve(None, jetty_config::PowerPreference::Low);
+    let gpu = crate::gpu::GpuPower::resolve(None, jetty_config::PowerPreference::Low);
     assert!(!super::native_options(false, gpu).system_font_fallback);
 }
 

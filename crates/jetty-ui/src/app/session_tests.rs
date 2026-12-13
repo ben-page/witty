@@ -22,7 +22,7 @@ use jetty_render::ViewKey;
 use super::overview_tests::with_two_cards;
 use super::test_support::{AREA, FrameIn, split, term, term_view, with_scratch};
 use super::view::pane_lane;
-use super::{ClientApp, Link, WindowLaunch, WindowTarget, session};
+use super::{ClientApp, Link, WindowLaunch, WindowTarget, link};
 use crate::banner::BannerAction;
 use crate::command::Command;
 use crate::conn::{ConnState, Connection, Peer, UiError};
@@ -91,7 +91,7 @@ fn a_message_sent_while_ready_reaches_the_peer_and_one_sent_offline_does_not() {
     // Sent while still connecting: the connection that arrives never hears it.
     let mut app = ClientApp::for_test_offline();
     let (conn, peer) = Connection::pair();
-    app.link = Link::Connecting(session::connected(conn));
+    app.link = Link::Connecting(link::connected(conn));
     app.send(ClientMsg::Detach);
     assert_eq!(app.conn_state(), None);
     app.poll_link();

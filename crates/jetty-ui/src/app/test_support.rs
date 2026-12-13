@@ -905,7 +905,7 @@ impl ClientApp {
     /// server's end; the old one keeps only what reached it before.
     pub(super) fn reconnect(&mut self) -> Peer {
         let (conn, peer) = Connection::pair();
-        self.reset(super::session::connected(conn));
+        self.reset(super::link::connected(conn));
         self.poll_link();
         peer.ready(jetty_protocol::PROTO_VERSION);
         peer
