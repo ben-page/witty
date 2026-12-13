@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::agent::{AdapterId, AgentEvent};
+use crate::agent::{AdapterId, AgentEvent, ForegroundProcess};
 use crate::client_state::ClientState;
 use crate::context::{ContextFact, ContextKey, TerminalContext};
 use crate::ids::TerminalId;
@@ -250,11 +250,27 @@ pub trait ContextSpawner: Send {
     fn start(self: Box<Self>, sink: Arc<dyn ContextSink>) -> Box<dyn ContextService>;
 }
 
-/// Receives the agent host's events (`jetty-agents`). Called on the agent host thread; must not block (the
-/// server's impl sends on the router's unbounded channel).
+/// Receives the agent host's events.
+///
+/// Called on the agent host's thread; it must not block.
 pub trait AgentSink: Send + Sync {
     /// Takes one event.
     fn event(&self, ev: AgentEvent);
+}
+
+/// Looks up the processes of a terminal's foreground, for the agent host. Called on the host's thread only.
+pub trait ProcessLookup: Send {
+    /// The identity of process `pid` (no environment), or `None` if it is gone.
+    fn foreground(&self, pid: u32) -> Option<ForegroundProcess>;
+    /// The processes of process group `pgid`, its leader first. Default: the leader alone.
+    fn group(&self, pgid: u32) -> Vec<u32> {
+        vec![pgid]
+    }
+    /// Environment variable `name` of process `pid`, if set. Default: none.
+    fn env_var(&self, pid: u32, name: &str) -> Option<String> {
+        let _ = (pid, name);
+        None
+    }
 }
 
 /// The user's stored answer about adding an agent's global integration.

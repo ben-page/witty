@@ -64,7 +64,7 @@ pub use pacer::PushPacer;
 pub use ports::{
     AgentSink, ClientStateStore, ConsentState, ConsentStore, ContextProvider, ContextRetry,
     ContextService, ContextSink, ContextSpawner, LayoutCodec, LayoutDecodeError, LayoutStore,
-    NewerOnce, SessionStore, StoreCause, StoreError,
+    NewerOnce, ProcessLookup, SessionStore, StoreCause, StoreError,
 };
 pub use saved::{
     SavedAgent, SavedLayout, SavedPane, SavedTab, SavedTerminal, SavedWorkspace, shell_line,

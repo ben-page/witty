@@ -20,7 +20,7 @@ use common::{
     Call, ClientOptions, FakeContext, FakeLog, LIVENESS, TestClient, TestServer, leaves,
     poll_until, script,
 };
-use jetty_agents::AgentHost;
+use jetty_agents::{AgentHost, AgentHostConfig, SystemProcesses};
 use jetty_core::{ContextKey, LayoutStore, SavedLayout, SessionRecord, SessionStore, StoreError};
 use jetty_persist::{JsonConsentStore, JsonLayoutCodec, JsonLayoutStore, decode_layout};
 use jetty_platform::{
@@ -146,6 +146,8 @@ impl Older {
                 Box::new(JsonConsentStore::new(state.path())),
                 Some(dir.join("hooks.sock")),
                 Arc::new(cfg.inbox.agent_events()),
+                Box::new(SystemProcesses::default()),
+                AgentHostConfig::default(),
             )
             .expect("the agent host");
             cfg.agents = host;

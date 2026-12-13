@@ -25,9 +25,9 @@ use crossbeam_channel::{Receiver, Sender, never, select, tick, unbounded};
 use jetty_core::TerminalId;
 use jetty_core::{
     AdapterId, AgentAdapter, AgentInput, AgentSessionId, ConsentChoiceCore, DetectContext,
-    Detection, ForegroundProcess, LaunchPlan, LaunchRequest, MonitorContext,
+    Detection, LaunchPlan, LaunchRequest, MonitorContext,
 };
-use jetty_core::{AgentEvent, AgentSink, ConsentState, ConsentStore};
+use jetty_core::{AgentEvent, AgentSink, ConsentState, ConsentStore, ProcessLookup};
 use jetty_platform::{Listener, PlatformError};
 
 use self::budget::Budget;
@@ -111,56 +111,6 @@ pub enum AgentHostError {
         /// The cause.
         source: io::Error,
     },
-}
-
-/// Looks up the processes of a terminal's foreground. The host calls it on its own thread only.
-pub trait ProcessLookup: Send {
-    /// The identity of process `pid` (no environment), or `None` if it is gone.
-    fn foreground(&self, pid: u32) -> Option<ForegroundProcess>;
-    /// The processes of process group `pgid`, its leader first. Default: the leader alone.
-    fn group(&self, pgid: u32) -> Vec<u32> {
-        vec![pgid]
-    }
-    /// Environment variable `name` of process `pid`, if set. Default: none.
-    fn env_var(&self, pid: u32, name: &str) -> Option<String> {
-        let _ = (pid, name);
-        None
-    }
-}
-
-/// [`ProcessLookup`] from the OS (`/proc`).
-#[derive(Debug)]
-pub(crate) struct SystemProcesses {
-    proc: jetty_platform::ProcFs,
-}
-
-impl Default for SystemProcesses {
-    fn default() -> Self {
-        Self {
-            proc: jetty_platform::ProcFs::system(),
-        }
-    }
-}
-
-impl ProcessLookup for SystemProcesses {
-    fn foreground(&self, pid: u32) -> Option<ForegroundProcess> {
-        self.proc.identity(pid).map(|p| ForegroundProcess {
-            pid,
-            name: p.name,
-            argv: p.argv,
-            start_ticks: p.start_ticks,
-            exe: p.exe,
-            env: Vec::new(),
-        })
-    }
-
-    fn group(&self, pgid: u32) -> Vec<u32> {
-        self.proc.group(pgid)
-    }
-
-    fn env_var(&self, pid: u32, name: &str) -> Option<String> {
-        self.proc.env_var(pid, name)
-    }
 }
 
 /// An adapter with the id, name and file roots read once at start, so no later lookup can reach
@@ -253,34 +203,14 @@ pub struct AgentHost {
 
 impl AgentHost {
     /// Starts the host thread, and the hook socket at `hook_socket` if given. Foreground
-    /// processes are read from the OS.
+    /// processes come from `processes` (the composition root passes
+    /// [`SystemProcesses`](crate::SystemProcesses); a test fakes it) and the intervals from `cfg`.
+    /// An interval under 1 ms is raised to 1 ms.
     ///
     /// # Errors
     /// [`AgentHostError::Listen`] if the hook socket cannot be bound (another server holds it);
     /// [`AgentHostError::Thread`] if a thread cannot start.
     pub fn start(
-        adapters: Vec<Arc<dyn AgentAdapter>>,
-        consent: Box<dyn ConsentStore>,
-        hook_socket: Option<PathBuf>,
-        sink: Arc<dyn AgentSink>,
-    ) -> Result<Arc<Self>, AgentHostError> {
-        Self::start_with(
-            adapters,
-            consent,
-            hook_socket,
-            sink,
-            Box::new(SystemProcesses::default()),
-            AgentHostConfig::default(),
-        )
-    }
-
-    /// [`start`](Self::start) with the foreground processes from `processes` (the seam tests use
-    /// to put a claude in the foreground) and the intervals in `cfg`. An interval under 1 ms is
-    /// raised to 1 ms.
-    ///
-    /// # Errors
-    /// As [`start`](Self::start).
-    pub fn start_with(
         adapters: Vec<Arc<dyn AgentAdapter>>,
         consent: Box<dyn ConsentStore>,
         hook_socket: Option<PathBuf>,

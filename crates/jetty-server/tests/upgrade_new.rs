@@ -727,6 +727,8 @@ fn a_new_server_says_it_can_hand_over_once_it_took_over() {
             Box::new(jetty_persist::JsonConsentStore::new(&consent)),
             None,
             Arc::new(cfg.inbox.agent_events()),
+            Box::new(jetty_agents::SystemProcesses::default()),
+            jetty_agents::AgentHostConfig::default(),
         )
         .expect("the agent host");
     });

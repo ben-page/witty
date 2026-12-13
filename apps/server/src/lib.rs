@@ -24,7 +24,8 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use jetty_agents::{
-    AgentHost, AgentHostError, AgentService, ClaudeCodeAdapter, ClaudeConfig, GenericAdapter,
+    AgentHost, AgentHostConfig, AgentHostError, AgentService, ClaudeCodeAdapter, ClaudeConfig,
+    GenericAdapter, SystemProcesses,
 };
 use jetty_context::{GitProvider, HostConfig, HostSpawner};
 use jetty_core::{AgentAdapter, ContextSpawner};
@@ -183,6 +184,8 @@ fn start_agents(
             Box::new(JsonConsentStore::new(&c.state)),
             socket,
             Arc::new(events.clone()),
+            Box::new(SystemProcesses::default()),
+            AgentHostConfig::default(),
         )
     };
     if c.hook_socket == HookSocket::Later {
@@ -444,6 +447,8 @@ mod tests {
                 Box::new(JsonConsentStore::new(dir.path())),
                 socket,
                 Arc::new(RouterInbox::new().agent_events()),
+                Box::new(SystemProcesses::default()),
+                AgentHostConfig::default(),
             )
         };
         let unbindable = dir.path().join("missing-dir").join(HOOK_SOCKET);

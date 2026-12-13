@@ -1,7 +1,8 @@
 //! The agent host thread: detection, file feeds, consent, the settings write and the hook socket.
 //!
 //! Detection by process needs a claude in the foreground; the test binary is not one, so the
-//! host gets a fake [`ProcessLookup`] that names the test's own pid `claude` (or `bash`).
+//! host gets a fake [`ProcessLookup`](jetty_core::ProcessLookup) that names the test's own pid
+//! `claude` (or `bash`).
 #![allow(clippy::unwrap_used, clippy::match_wild_err_arm)]
 
 use std::collections::HashMap;
@@ -19,14 +20,13 @@ use crossbeam_channel::{Receiver, Sender, unbounded};
 use jetty_agents::{
     AgentCmd, AgentHost, AgentHostConfig, AgentService, CLAUDE_CODE_ID, ClaudeCodeAdapter,
     ClaudeConfig, GenericAdapter, MAX_COMMAND_TEXT_CHARS, MAX_OUTPUT_BYTES, MAX_TITLE_CHARS,
-    ProcessLookup,
 };
 use jetty_core::TerminalId;
 use jetty_core::{
     ActivityEvent, ActivityKey, AdapterId, AgentAdapter, AgentInput, AgentIntegration,
     AgentMonitor, AgentOutput, AgentSessionId, CommandOutcome, ConsentChoiceCore, DetectContext,
     Detection, ForegroundProcess, GlobalIntegration, IntegrationError, LaunchPlan, LaunchRequest,
-    MonitorContext,
+    MonitorContext, ProcessLookup,
 };
 use jetty_core::{AgentEvent, AgentSink, ConsentState, ConsentStore, StoreError};
 
@@ -212,7 +212,7 @@ fn start_adapters(
     cfg: AgentHostConfig,
 ) -> Host {
     let (tx, rx) = unbounded();
-    let host = AgentHost::start_with(
+    let host = AgentHost::start(
         adapters,
         Box::new(store.clone()),
         hook_socket,
@@ -1787,7 +1787,7 @@ impl AgentSink for PanicOnNotice {
 #[test]
 fn a_sink_that_panics_on_the_notice_does_not_abort_the_process() {
     let (tx, rx) = unbounded();
-    let host = AgentHost::start_with(
+    let host = AgentHost::start(
         vec![Arc::new(GenericAdapter::new())],
         Box::new(MemStore::default()),
         None,

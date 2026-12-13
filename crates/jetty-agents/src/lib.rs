@@ -47,13 +47,15 @@ mod guard;
 mod hook_listener;
 mod host;
 mod paths;
+mod processes;
 mod service;
 mod settings_write;
 
 pub use claude::{CLAUDE_CODE_ID, ClaudeCodeAdapter, ClaudeConfig};
 pub use generic::GenericAdapter;
 pub use hook_listener::{HOOK_LINE_MAX, hook_line};
-pub use host::{AgentHost, AgentHostConfig, AgentHostError, ProcessLookup};
+pub use host::{AgentHost, AgentHostConfig, AgentHostError};
+pub use processes::SystemProcesses;
 pub use service::{AgentCmd, AgentService};
 
 /// How often the host sends [`AgentInput::Tick`](jetty_core::AgentInput::Tick) by default
