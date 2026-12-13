@@ -93,7 +93,7 @@ pub(super) fn select(
             state.dragging = true;
             state.unsettled = true;
         }
-    } else if escape || ui.input(|i| i.pointer.any_pressed()) {
+    } else if escape || (ui.input(|i| i.pointer.any_pressed()) && !resp.hovered()) {
         state.selection = None;
         state.dragging = false;
     }

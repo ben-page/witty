@@ -1,8 +1,9 @@
 //! An expanded row's output: monospace text in its own scroll area, at most
 //! [`OUTPUT_MAX_H`] high, laid out only where that area's view shows it.
 //!
-//! An answer is split once into chunks of whole lines, at most
-//! [`CHUNK_BYTES`] each (a longer line is cut), whatever the width. A frame
+//! An answer is split once into chunks of whole lines (`chunks`), whatever
+//! the width; only a line far longer than any a log prints is cut, so every
+//! line wraps as it would in one galley of the whole text. A frame
 //! lays out (or takes from the cache) only the chunks in the view, and a row
 //! beyond each edge for a drag that scrolls. Every other chunk counts as its
 //! height when last laid out at this width, scale and font, or else as an
@@ -18,7 +19,8 @@
 //! `TextSelectionSettled`), copy that slice of the whole text. Escape or a
 //! press elsewhere ends it.
 //!
-//! The module `selection` holds the selection and what acts on it; `tests`
+//! The module `chunks` splits the text; `selection` holds the selection and
+//! what acts on it; `tests`
 //! draws an output alone and drives it with egui's events.
 
 use std::collections::HashMap;
@@ -45,66 +47,9 @@ use crate::app::galley_cache::{AtlasState, LayoutCache, LayoutKey};
 
 /// Most height of an expanded entry's output, in points.
 const OUTPUT_MAX_H: f32 = 300.0;
-/// Most bytes in one chunk: a few views' worth of lines at the panel's
-/// widths, so a frame lays out one to three.
-const CHUNK_BYTES: usize = 1024;
 
 /// An output: its terminal and entry.
 type OutputId = (TerminalId, u64);
-
-/// A run of whole lines of an output, or a piece of a line longer than
-/// [`CHUNK_BYTES`].
-struct Chunk {
-    /// Its bytes in the whole text. The newline between two chunks is in
-    /// neither.
-    bytes: Range<usize>,
-    /// Its lines' lengths, in [`OutputState::line_chars`].
-    lines: Range<usize>,
-}
-
-/// Splits `text` into chunks and its lines' lengths in characters (the
-/// newline not counted; a line cut between two chunks counts once in each).
-fn split(text: &str) -> (Vec<Chunk>, Vec<u32>) {
-    let count = |s: &str| u32::try_from(s.chars().count()).unwrap_or(u32::MAX);
-    let mut chunks = Vec::new();
-    let mut line_chars = Vec::new();
-    // The open chunk's first byte and first line; the next line's first byte.
-    let (mut start, mut first, mut at) = (0, 0, 0);
-    loop {
-        let eol = text[at..].find('\n').map_or(text.len(), |i| at + i);
-        if at > start && eol - start > CHUNK_BYTES {
-            // The line does not fit: the chunk ends before its newline.
-            chunks.push(Chunk {
-                bytes: start..at - 1,
-                lines: first..line_chars.len(),
-            });
-            (start, first) = (at, line_chars.len());
-        }
-        if eol - start > CHUNK_BYTES {
-            // One line longer than a chunk: cut at a character boundary.
-            let mut cut = start + CHUNK_BYTES;
-            while !text.is_char_boundary(cut) {
-                cut -= 1;
-            }
-            line_chars.push(count(&text[start..cut]));
-            chunks.push(Chunk {
-                bytes: start..cut,
-                lines: first..line_chars.len(),
-            });
-            (start, first, at) = (cut, line_chars.len(), cut);
-            continue;
-        }
-        line_chars.push(count(&text[at..eol]));
-        if eol == text.len() {
-            chunks.push(Chunk {
-                bytes: start..eol,
-                lines: first..line_chars.len(),
-            });
-            return (chunks, line_chars);
-        }
-        at = eol + 1;
-    }
-}
 
 /// What the chunks' heights are for: a change in any of it estimates them
 /// again.
@@ -139,6 +84,11 @@ struct OutputState {
     unsettled: bool,
     /// The chunks laid out this frame (kept for its capacity).
     shown: Vec<Shown>,
+    /// How far the next frame's scroll offset moves to keep the text in view
+    /// still: this frame corrected the heights above it by that much.
+    pending: f32,
+    /// Its scroll area, once drawn.
+    area: Option<egui::Id>,
     /// The frame that last drew it.
     frame: u64,
 }
@@ -157,8 +107,59 @@ impl OutputState {
             dragging: false,
             unsettled: false,
             shown: Vec::new(),
+            pending: 0.0,
+            area: None,
             frame: 0,
         }
+    }
+
+    /// The first chunk in a view whose top is `top` (in the content), and
+    /// its top; `None` while no chunk has a height.
+    fn anchor(&self, top: f32) -> Option<(usize, f32)> {
+        let mut y = 0.0;
+        for (i, h) in self.heights.iter().enumerate() {
+            if y + h > top {
+                return Some((i, y));
+            }
+            y += h;
+        }
+        None
+    }
+
+    /// Lays out (or takes from `galleys`) the chunks of output `id`'s
+    /// `text` in `view` moved down by `shift`, and a row beyond it, at `key`,
+    /// into `shown` (their tops less `shift`). Returns the content's height.
+    fn place(
+        &mut self,
+        ui: &Ui,
+        galleys: &mut LayoutCache<Arc<Galley>, (TerminalId, u64, usize)>,
+        (id, text): (OutputId, &str),
+        key: &LayoutKey,
+        view: Rect,
+        shift: f32,
+    ) -> f32 {
+        let lo = view.top() + shift - self.row_h;
+        let hi = view.bottom() + shift + self.row_h;
+        self.shown.clear();
+        let mut y = 0.0;
+        for (i, c) in self.chunks.iter().enumerate() {
+            if y <= hi && y + self.heights[i] >= lo {
+                let galley = galleys.get_or_layout((id.0, id.1, i), key.clone(), || {
+                    let part = text[c.bytes.clone()].to_owned();
+                    let (font, color) = (key.font.clone(), key.color);
+                    ui.painter().layout(part, font, color, key.wrap_width)
+                });
+                self.heights[i] = galley.size().y;
+                self.shown.push((i, y - shift, Arc::clone(galley)));
+            }
+            y += self.heights[i];
+        }
+        y
+    }
+
+    /// Chunk `i`'s top in the content.
+    fn top(&self, i: usize) -> f32 {
+        self.heights[..i].iter().sum()
     }
 
     /// Estimates every chunk's height for `fit` unless they are for it.
@@ -271,31 +272,37 @@ impl OutputCache {
             font: mono.clone(),
             color,
         };
-        state.refit(
-            ui,
-            Fit {
-                width,
-                ppp: key.ppp,
-                font: mono.clone(),
-            },
-        );
+        let fit = Fit {
+            width,
+            ppp: key.ppp,
+            font: mono.clone(),
+        };
 
         // Lay out the chunks in the view and a row beyond it, placing every
-        // chunk at its height: as laid out, or estimated.
-        let (lo, hi) = (view.top() - state.row_h, view.bottom() + state.row_h);
-        state.shown.clear();
+        // chunk at its height: as laid out, or estimated. The first chunk in
+        // view keeps its place on screen however the heights above it change
+        // (a new fit, a chunk above laid out): the text is drawn `shift`
+        // higher in the content this frame, and the next frame's offset moves
+        // by `shift`. A pass that changes the heights above that chunk again
+        // places the view again.
+        let anchor = state.anchor(view.top());
+        state.refit(ui, fit);
+        let moved = |s: &OutputState| anchor.map_or(0.0, |(k, y)| s.top(k) - y);
+        let mut shift = moved(state);
         let mut y = 0.0;
-        for (i, c) in state.chunks.iter().enumerate() {
-            if y <= hi && y + state.heights[i] >= lo {
-                let galley = galleys.get_or_layout((id.0, id.1, i), key.clone(), || {
-                    let part = text[c.bytes.clone()].to_owned();
-                    ui.painter().layout(part, mono.clone(), color, width)
-                });
-                state.heights[i] = galley.size().y;
-                state.shown.push((i, y, Arc::clone(galley)));
+        for _ in 0..3 {
+            y = state.place(ui, galleys, (id, text), &key, view, shift);
+            let now = moved(state);
+            if (now - shift).abs() < 0.01 {
+                break;
             }
-            y += state.heights[i];
+            shift = now;
         }
+        // The shift the shown chunks were placed with.
+        if let Some(&(i, top, _)) = state.shown.first() {
+            shift = state.top(i) - top;
+        }
+        state.pending += shift;
 
         // As a selectable label senses (a drag scrolls a touch screen).
         let touch = ui.input(egui::InputState::has_touch_screen);
@@ -304,12 +311,17 @@ impl OutputCache {
         } else {
             Sense::click_and_drag()
         } - Sense::FOCUSABLE;
-        // As wide as the widest text laid out, as a label is.
-        let wide = state
-            .shown
-            .iter()
-            .map(|(_, _, g)| g.size().x)
-            .fold(0.0, f32::max);
+        // One chunk is as wide as its text, as a label is; more span the
+        // width, so a press beside short lines in view lands on the text.
+        let wide = if state.chunks.len() > 1 {
+            width
+        } else {
+            state
+                .shown
+                .iter()
+                .map(|(_, _, g)| g.size().x)
+                .fold(0.0, f32::max)
+        };
         let (rect, resp) = ui.allocate_exact_size(vec2(wide, y), sense);
         let origin = rect.min;
         resp.widget_info(|| WidgetInfo::labeled(Role::Label, ui.is_enabled(), text));
@@ -341,6 +353,25 @@ impl OutputCache {
         }
     }
 
+    /// The scroll offset output `id`'s area takes this frame: its last one
+    /// moved by the heights corrected above its view, if any were.
+    fn take_offset(&mut self, ctx: &egui::Context, id: OutputId) -> Option<f32> {
+        let state = self.outputs.get_mut(&id)?;
+        if state.pending == 0.0 {
+            return None;
+        }
+        let area = egui::scroll_area::State::load(ctx, state.area?)?;
+        let offset = area.unclamped_offset().y + std::mem::take(&mut state.pending);
+        Some(offset)
+    }
+
+    /// Notes the scroll area output `id` was drawn in.
+    fn drawn_in(&mut self, id: OutputId, area: egui::Id) {
+        if let Some(state) = self.outputs.get_mut(&id) {
+            state.area = Some(area);
+        }
+    }
+
     /// How many chunk layouts are cached: those drawn in the last frame.
     #[cfg(test)]
     fn galleys(&self) -> usize {
@@ -369,7 +400,7 @@ pub(super) fn output_ui(ui: &mut Ui, row: RowView<'_>, mono: &FontId, f: &mut Pa
                 ui.weak("Loading…");
                 return;
             };
-            let area = ScrollArea::vertical()
+            let mut area = ScrollArea::vertical()
                 .id_salt(("jetty-activity-output", term.0, row.entry.id))
                 .max_height(OUTPUT_MAX_H)
                 .auto_shrink([false, true]);
@@ -377,9 +408,13 @@ pub(super) fn output_ui(ui: &mut Ui, row: RowView<'_>, mono: &FontId, f: &mut Pa
                 area.show(ui, |ui| ui.weak("No output."));
             } else {
                 let id = (term, row.entry.id);
-                area.show_viewport(ui, |ui, view| {
+                if let Some(offset) = f.outputs.take_offset(ui.ctx(), id) {
+                    area = area.vertical_scroll_offset(offset);
+                }
+                let shown = area.show_viewport(ui, |ui, view| {
                     f.outputs.text_ui(ui, view, id, output, mono);
                 });
+                f.outputs.drawn_in(id, shown.id);
             }
             if output.truncated {
                 ui.weak("Output cut short.");
@@ -388,6 +423,8 @@ pub(super) fn output_ui(ui: &mut Ui, row: RowView<'_>, mono: &FontId, f: &mut Pa
     ui.add_space(2.0);
 }
 
+mod chunks;
+use chunks::{Chunk, split};
 mod selection;
 use selection::{Selection, select};
 

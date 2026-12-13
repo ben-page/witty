@@ -663,13 +663,13 @@ fn update_window() -> (Window, u16, u16) {
     (w, cols, rows)
 }
 
-/// `activity_1mib_new_width`: a frame lays out the output's text in view (about 2.5 ms here), so 12 s fits its 100
-/// samples.
+/// `activity_1mib_new_width`: each frame lays out the output's text in view at a new width.
 fn drag(group: &mut BenchmarkGroup<'_, WallTime>) {
     let mut win = None;
     // The drag's step, kept across criterion's calls so no frame repeats the width before it.
     let mut step = 1u64;
-    group.measurement_time(Duration::from_secs(12));
+    // The group's 3 s: the ids before this one set their own.
+    group.measurement_time(Duration::from_secs(3));
     group.bench_function("activity_1mib_new_width", |b| {
         let (w, edge, y, last) = win.get_or_insert_with(activity_output);
         let (edge, y) = (*edge, *y);
@@ -690,7 +690,6 @@ fn drag(group: &mut BenchmarkGroup<'_, WallTime>) {
             },
         );
     });
-    group.measurement_time(Duration::from_secs(3));
 }
 
 /// `apply_one_update`.

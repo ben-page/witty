@@ -6,13 +6,14 @@ use std::fmt::Write as _;
 
 use egui::text::CCursor;
 use egui::{
-    Align, Context, Event, FullOutput, Layout, Modifiers, MouseWheelSource, MouseWheelUnit,
+    Align, Context, Event, FullOutput, Galley, Layout, Modifiers, MouseWheelSource, MouseWheelUnit,
     OutputCommand, PointerButton, Pos2, RawInput, Rect, Shape, TextStyle, TouchPhase, UiBuilder,
     pos2, vec2,
 };
 use jetty_protocol::{ActivityEntryView, TerminalId};
 
 use super::super::{PanelFrame, PanelOutcome};
+use super::chunks::{CHUNK_BYTES, CUT_LOOK_BACK, LINE_CUT_BYTES};
 use super::*;
 use crate::activity::RowView;
 use crate::app::galley_cache::AtlasState;
@@ -191,6 +192,30 @@ impl Out {
         self.view().contains(pos).then_some(pos)
     }
 
+    /// A line's first byte drawn in the view, well inside it, and its y.
+    fn line_in_view(&self, out: &FullOutput) -> (usize, f32) {
+        let all = self.text();
+        let (chunks, _) = split(all);
+        let view = self.view().shrink2(vec2(0.0, 60.0));
+        for t in drawn_chunks(out, all) {
+            let Some(c) = chunks
+                .iter()
+                .find(|c| &all[c.bytes.clone()] == t.galley.text())
+            else {
+                continue;
+            };
+            for (i, _) in all[c.bytes.clone()].match_indices('\n') {
+                let at = c.bytes.start + i + 1;
+                if let Some(p) = self.pos_of(out, at)
+                    && view.contains(p)
+                {
+                    return (at, p.y);
+                }
+            }
+        }
+        panic!("a line starts in the view");
+    }
+
     /// The byte where the line starting `prefix` starts.
     fn line_start(&self, prefix: &str) -> usize {
         self.text().find(prefix).expect("the line is in the text")
@@ -251,14 +276,33 @@ fn copied(out: &FullOutput) -> Vec<&OutputCommand> {
     out.platform_output.commands.iter().collect()
 }
 
+/// A line of `n` bytes of words.
+fn words(n: usize) -> String {
+    let mut s = String::new();
+    let mut k = 0;
+    while s.len() < n {
+        write!(
+            s,
+            "--extern crate_{k}=/target/debug/deps/libcrate_{k}.rlib "
+        )
+        .expect("a String takes it");
+        k += 1;
+    }
+    s.truncate(n);
+    s
+}
+
 #[test]
 fn chunks_are_whole_lines_that_cover_the_text() {
-    let long = "x".repeat(3 * CHUNK_BYTES + 17);
-    let multi = "é".repeat(CHUNK_BYTES);
+    let unbroken = "x".repeat(2 * LINE_CUT_BYTES + 17);
+    let multi = "é".repeat(LINE_CUT_BYTES);
+    let worded = words(2 * LINE_CUT_BYTES + 300);
     for text in [
         lines(500, 9),
-        format!("short\n{long}\nend\n"),
+        format!("short\n{}\nend\n", words(3 * CHUNK_BYTES)),
+        format!("short\n{unbroken}\nend\n"),
         format!("{multi}\n"),
+        format!("{worded}\nend"),
         "\n\n\n".to_owned(),
         "one line, no newline".to_owned(),
     ] {
@@ -268,12 +312,21 @@ fn chunks_are_whole_lines_that_cover_the_text() {
         for (i, c) in chunks.iter().enumerate() {
             assert_eq!(c.lines.start, lines_seen, "chunk {i}'s lines follow on");
             lines_seen = c.lines.end;
-            assert!(
-                c.bytes.len() <= CHUNK_BYTES,
-                "chunk {i} is {} bytes",
-                c.bytes.len()
-            );
             let part = &text[c.bytes.clone()];
+            // Whole lines up to a chunk's size, or one line up to the cut.
+            if c.lines.len() > 1 {
+                assert!(
+                    part.len() <= CHUNK_BYTES,
+                    "chunk {i} is {} bytes",
+                    part.len()
+                );
+            } else {
+                assert!(
+                    part.len() <= LINE_CUT_BYTES,
+                    "chunk {i} is {} bytes",
+                    part.len()
+                );
+            }
             let chars: u32 = line_chars[c.lines.clone()].iter().sum();
             assert_eq!(
                 chars as usize,
@@ -282,12 +335,18 @@ fn chunks_are_whole_lines_that_cover_the_text() {
             );
             assert_eq!(c.lines.len(), part.matches('\n').count() + 1);
             // A chunk follows the newline that ends the last one, or cuts a
-            // line too long for one chunk.
-            if c.bytes.start == at + 1 {
+            // line longer than the cut: after a space when one is near.
+            if i == 0 {
+                assert_eq!(c.bytes.start, 0, "the first chunk starts the text");
+            } else if c.bytes.start == at + 1 {
                 assert_eq!(&text[at..=at], "\n", "chunk {i} starts after a newline");
             } else {
                 assert_eq!(c.bytes.start, at, "chunk {i} starts where the last ended");
-                assert!(i == 0 || chunks[i - 1].bytes.len() > CHUNK_BYTES - 4);
+                let before = &text[chunks[i - 1].bytes.clone()];
+                assert!(before.len() > LINE_CUT_BYTES - CUT_LOOK_BACK, "chunk {i}");
+                if before.contains(' ') {
+                    assert!(before.ends_with(' '), "chunk {i} is cut after a space");
+                }
             }
             at = c.bytes.end;
         }
@@ -364,6 +423,89 @@ fn a_short_output_draws_as_the_whole_label_did() {
             }
         }
     }
+}
+
+#[test]
+fn a_line_of_a_few_kib_wraps_as_in_the_whole_text() {
+    let long = words(3 * CHUNK_BYTES + 100);
+    let all = format!("{}{long}\n{}", lines(60, 3), lines(60, 3));
+    let mut o = Out::new(Some(&all), 300.0, 1.25);
+    let at = o.line_start("--extern crate_0=");
+    let mut out = o.frame(&[]);
+    for _ in 0..100 {
+        if o.pos_of(&out, at).is_some() {
+            break;
+        }
+        out = o.wheel(-100.0);
+    }
+    assert!(o.pos_of(&out, at).is_some(), "the long line is in view");
+    let shape = drawn_chunks(&out, &all)
+        .into_iter()
+        .find(|t| t.galley.text().starts_with("--extern crate_0="))
+        .expect("the long line's chunk is drawn");
+    assert_eq!(shape.galley.text(), long, "the line is one chunk");
+    // Its rows are the whole text's rows of that line (a paragraph is laid
+    // out on its own).
+    let mono = TextStyle::Monospace.resolve(&o.ctx.global_style());
+    let wrap = shape.galley.job.wrap.max_width;
+    let whole = o
+        .ctx
+        .fonts_mut(|f| f.layout(long.clone(), mono, egui::Color32::WHITE, wrap));
+    let rows = |g: &Galley| -> Vec<(String, Rect)> {
+        g.rows.iter().map(|r| (r.row.text(), r.rect())).collect()
+    };
+    assert!(whole.rows.len() > 10, "the line wraps");
+    assert_eq!(rows(&shape.galley), rows(&whole));
+}
+
+#[test]
+fn text_in_view_stays_put_while_heights_above_it_are_corrected() {
+    let all = lines(3000, 9);
+    let mut o = Out::new(Some(&all), 300.0, 1.0);
+    o.frame(&[]);
+    o.wheel(-60_000.0);
+    // A new width: every height above the view is an estimate again.
+    o.width = 262.0;
+    o.frame(&[]);
+    let mut out = o.frame(&[]);
+    let mut checked = 0;
+    for step in 0..40 {
+        let (at, y) = o.line_in_view(&out);
+        out = o.wheel(37.0);
+        if let Some(p) = o.pos_of(&out, at) {
+            assert!(
+                (p.y - (y + 37.0)).abs() < 0.5,
+                "step {step}: a line at {y} moved to {}, not by the wheel's 37",
+                p.y
+            );
+            checked += 1;
+        }
+    }
+    assert!(checked > 30, "{checked} steps checked");
+}
+
+#[test]
+fn a_press_beside_short_lines_selects_and_a_right_click_keeps_it() {
+    let all = lines(400, 1);
+    let mut o = Out::new(Some(&all), 560.0, 1.0);
+    let out = o.frame(&[]);
+    let from = o.line_start("line 00002");
+    let to = o.line_end("line 00004");
+    let start = o.pos_of(&out, from).expect("in view");
+    let end = o.pos_of(&out, to).expect("in view");
+    // Blank space right of the line's end, short of the scroll bar.
+    let beside = pos2(o.view().right() - 40.0, end.y);
+    assert!(beside.x > end.x + 100.0);
+    o.frame(&[Event::PointerMoved(start), primary(start, true)]);
+    o.frame(&[Event::PointerMoved(beside)]);
+    o.frame(&[primary(beside, false)]);
+    let want = OutputCommand::CopyText(all[from..to].to_owned());
+    assert_eq!(copied(&o.frame(&[Event::Copy])), [&want]);
+    // A right-click on the text keeps the selection.
+    let secondary = |pressed| button(start, PointerButton::Secondary, pressed, Modifiers::NONE);
+    o.frame(&[Event::PointerMoved(start), secondary(true)]);
+    o.frame(&[secondary(false)]);
+    assert_eq!(copied(&o.frame(&[Event::Copy])), [&want]);
 }
 
 #[test]
