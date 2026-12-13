@@ -347,7 +347,7 @@ mod tests {
         u.cols = 5;
         u.rows = 2;
         u.full = full;
-        u.row_starts = vec![p(7, 0), p(8, 0)];
+        u.row_starts = Some(vec![p(7, 0), p(8, 0)]);
         u.changed = texts
             .iter()
             .map(|&(index, text)| {

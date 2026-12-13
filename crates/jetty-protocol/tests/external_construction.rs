@@ -108,7 +108,7 @@ fn server_builds_a_term_update() {
         },
         viewport_offset: 0,
         history: 10,
-        row_starts: vec![pos(4, 0)],
+        row_starts: Some(vec![pos(4, 0)]),
         oldest: pos(0, 0),
     };
     let msg = ServerMsg::TermUpdate(update);

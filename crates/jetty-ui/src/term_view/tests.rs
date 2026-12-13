@@ -152,7 +152,7 @@ fn view_with(texts: &[&str]) -> TermView {
         .map(|(i, t)| row(u16::try_from(i).unwrap(), t))
         .collect();
     let mut u = update(5, 3, true, changed);
-    u.row_starts = starts();
+    u.row_starts = Some(starts());
     let mut v = TermView::default();
     v.apply(&u);
     v
@@ -166,7 +166,7 @@ fn next(changed: &[(u16, &str)]) -> TermUpdate {
         false,
         changed.iter().map(|&(r, t)| row(r, t)).collect(),
     );
-    u.row_starts = starts();
+    u.row_starts = Some(starts());
     u
 }
 
@@ -267,7 +267,7 @@ fn selection_survives_output_that_scrolls() {
     // One line scrolled off: the rows now start one row later, text moved up.
     let mut u = next(&[(0, "fghij"), (1, "klmno"), (2, "pqrst")]);
     u.full = true;
-    u.row_starts = vec![p(7, 5), p(8, 0), p(9, 0)];
+    u.row_starts = Some(vec![p(7, 5), p(8, 0), p(9, 0)]);
     assert!(v.selection_survives(&s, &u));
 }
 
@@ -281,12 +281,12 @@ fn selection_survives_a_resize() {
         true,
         vec![row(0, "abcdefghij"), row(1, "klmno"), row(2, "")],
     );
-    u.row_starts = vec![p(7, 0), p(8, 0), p(9, 0)];
+    u.row_starts = Some(vec![p(7, 0), p(8, 0), p(9, 0)]);
     assert!(v.selection_survives(&s, &u));
     // A height change reflows too: a row that keeps its start but holds
     // other text is not a program's edit.
     let mut u = update(5, 2, true, vec![row(0, "abcde"), row(1, "ZZZZZ")]);
-    u.row_starts = vec![p(7, 0), p(7, 5)];
+    u.row_starts = Some(vec![p(7, 0), p(7, 5)]);
     assert!(v.selection_survives(&s, &u));
 }
 
@@ -317,9 +317,11 @@ fn a_selection_from_oldest_is_lost_on_a_screen_switch() {
     v.oldest = p(7, 3);
     let s = sel(p(7, 3), p(8, 2), SelKind::Line);
     let mut u = next(&[]);
-    u.row_starts = (0..3)
-        .map(|i| Pos::new(ScreenView::Alternate, i, 0))
-        .collect();
+    u.row_starts = Some(
+        (0..3)
+            .map(|i| Pos::new(ScreenView::Alternate, i, 0))
+            .collect(),
+    );
     u.oldest = Pos::new(ScreenView::Alternate, 0, 0);
     assert!(!v.selection_survives(&s, &u));
 }
@@ -340,9 +342,11 @@ fn selection_is_lost_on_a_screen_switch() {
     let mut v = view_with(&["abcde", "fghij", "klmno"]);
     let s = sel(p(7, 1), p(8, 2), SelKind::Cell);
     let mut u = next(&[]);
-    u.row_starts = (0..3)
-        .map(|r| Pos::new(ScreenView::Alternate, r, 0))
-        .collect();
+    u.row_starts = Some(
+        (0..3)
+            .map(|r| Pos::new(ScreenView::Alternate, r, 0))
+            .collect(),
+    );
     assert!(!v.selection_survives(&s, &u));
 }
 
@@ -372,9 +376,11 @@ fn a_range_is_lost_when_a_live_row_changes_under_it() {
     u.oldest = p(7, 7);
     assert!(!v.range_survives(m, &u));
     let mut u = next(&[]);
-    u.row_starts = (0..3)
-        .map(|r| Pos::new(ScreenView::Alternate, r, 0))
-        .collect();
+    u.row_starts = Some(
+        (0..3)
+            .map(|r| Pos::new(ScreenView::Alternate, r, 0))
+            .collect(),
+    );
     assert!(!v.range_survives(m, &u));
 }
 
@@ -398,18 +404,51 @@ fn an_empty_selection_survives_output() {
 }
 
 #[test]
+fn an_update_without_row_starts_keeps_the_last() {
+    let mut v = view_with(&["abcde", "fghij", "klmno"]);
+    let mut u = next(&[(1, "XXXXX")]);
+    u.row_starts = None;
+    v.apply(&u);
+    assert_eq!(v.row_starts, starts());
+    assert_eq!(v.pos_at(Cell { row: 2, col: 1 }), Some(p(8, 1)));
+    assert_eq!(v.live_bottom, Some(p(8, u32::MAX)));
+    // A client with none yet (a first update was lost) has none to keep:
+    // positions are unknown, not made up.
+    let mut fresh = TermView::default();
+    fresh.apply(&u);
+    assert_eq!(fresh.row_starts, Vec::<Pos>::new());
+    assert_eq!(fresh.pos_at(Cell { row: 2, col: 1 }), None);
+}
+
+#[test]
+fn a_selection_survives_an_update_without_row_starts() {
+    let mut v = view_with(&["abcde", "fghij", "klmno"]);
+    let s = sel(p(7, 1), p(7, 3), SelKind::Cell);
+    let mut u = next(&[(2, "zzzzz")]);
+    u.row_starts = None;
+    assert!(v.selection_survives(&s, &u), "another row");
+    // The rows start where they did, so an edit under the selection is
+    // still found.
+    let mut u = next(&[(0, "xbcde")]);
+    u.row_starts = None;
+    assert!(!v.selection_survives(&s, &u), "edited under it");
+    let click = sel(p(7, 1), p(7, 1), SelKind::Cell);
+    assert!(v.selection_survives(&click, &u));
+}
+
+#[test]
 fn live_bottom_follows_live_updates_only() {
     let mut v = view_with(&["abcde", "fghij", "klmno"]);
     assert_eq!(v.live_bottom, Some(p(8, u32::MAX)));
     // Scrolled back: the live bottom stays where it was last seen.
     let mut u = next(&[]);
     u.viewport_offset = 4;
-    u.row_starts = vec![p(3, 0), p(4, 0), p(5, 0)];
+    u.row_starts = Some(vec![p(3, 0), p(4, 0), p(5, 0)]);
     v.apply(&u);
     assert_eq!(v.live_bottom, Some(p(8, u32::MAX)));
     // Back at the bottom, after more output.
     let mut u = next(&[]);
-    u.row_starts = vec![p(9, 0), p(9, 5), p(10, 5)];
+    u.row_starts = Some(vec![p(9, 0), p(9, 5), p(10, 5)]);
     v.apply(&u);
     assert_eq!(v.live_bottom, Some(p(10, u32::MAX)));
     // Never live yet: unknown.

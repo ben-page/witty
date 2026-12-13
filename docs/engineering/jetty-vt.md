@@ -607,11 +607,12 @@ the router (`guarded`).
 
 **Positions on the wire.** `Pos { screen, line, offset }` mirrors `jetty_vt::Position`: the screen, a logical line
 number, and a cell offset within that line. `TermUpdate::row_starts` holds the position of every viewport row's first
-cell (always `rows` entries), and the client computes a cell's position as its row's start plus its column. That needs
+cell (`rows` entries), and the client computes a cell's position as its row's start plus its column. That needs
 the engine's numbering to count cells within a logical line, not rows; `positions_count_cells_within_a_logical_line`
 in `jetty-vt` pins it. `TermUpdate::oldest` is the first position the screen still holds, so the client sees eviction.
-Both cost about 7 bytes per viewport row per update. Selections are `PosRange`s, so they survive a resize, a reflow and
-scrolling, which absolute line numbers did not.
+The starts cost about 4 bytes per viewport row, so an update carries them only when they changed since the session's
+last update of the terminal, and with every full update; `None` otherwise, and the client keeps the last set (#468).
+Selections are `PosRange`s, so they survive a resize, a reflow and scrolling, which absolute line numbers did not.
 
 **Queries.** `SelectRange` (text), `Span` (word or line around a position) and `Search` are requests answered
 by the server. The router hands each to the asking window's session thread, which runs it in steps of at most

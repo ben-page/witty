@@ -100,5 +100,6 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 ///   `Notice`, versions); an empty activation token is refused.
 /// - 25: `ClientMsg::PasteRaw`, a paste that keeps control characters.
 /// - 26: the preview's two size-release messages (17) are removed: a preview never resizes its terminal again
-///   (#463). The variants after each move up by one.
+///   (#463). The variants after each move up by one. `TermUpdate::row_starts` is optional: `None` when they did
+///   not change since the session's last update of the terminal, and the client keeps the last set (#468).
 pub const PROTO_VERSION: u32 = 26;

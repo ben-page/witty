@@ -207,8 +207,9 @@ fn frame(c: &mut Criterion) {
     });
 
     // One changed row of a filled 200x50 screen, its header filled from the state as the
-    // session's `snapshot` does, row starts included; and the same update without them, so
-    // their share of the frame can be read (S3).
+    // session's `snapshot` does. Its row starts did not change, so it carries none (#468), as
+    // the session sends it; `_without_row_starts` is now the same frame, its id kept so runs
+    // before #468 (where it measured the starts' share, S3) compare with runs after.
     let (mut state, writes) = one_row_state();
     let now = Instant::now();
     state.feed(&writes[0], now, &mut EventBatch::new());
@@ -226,19 +227,20 @@ fn frame(c: &mut Criterion) {
     update.modes = state.modes();
     update.viewport_offset = state.viewport_offset();
     update.history = state.history();
-    state.row_starts(&mut update.row_starts);
     update.oldest = state.oldest();
-    assert_eq!(update.row_starts.len(), 50, "a row start per viewport row");
-    let mut bare = update.clone();
-    bare.row_starts.clear();
+    let mut starts = Vec::new();
+    state.row_starts(&mut starts);
+    assert_eq!(starts.len(), 50, "a row start per viewport row");
+    let mut changed = update.clone();
+    changed.row_starts = Some(starts);
     let one_row = ServerMsg::TermUpdate(update);
-    let one_row_bare = ServerMsg::TermUpdate(bare);
-    let (mut with, mut without) = (Vec::new(), Vec::new());
-    write_msg(&mut with, &one_row).unwrap();
-    write_msg(&mut without, &one_row_bare).unwrap();
+    let one_row_bare = one_row.clone();
+    let (mut without, mut with) = (Vec::new(), Vec::new());
+    write_msg(&mut without, &one_row).unwrap();
+    write_msg(&mut with, &ServerMsg::TermUpdate(changed)).unwrap();
     eprintln!(
-        "frame/one_row_200x50: {} bytes, {} of them row starts",
-        with.len(),
+        "frame/one_row_200x50: {} bytes; {} more when its row starts changed",
+        without.len(),
         with.len() - without.len()
     );
     c.bench_function("frame/one_row_200x50", |b| {

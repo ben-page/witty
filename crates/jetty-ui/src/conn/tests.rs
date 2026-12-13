@@ -610,7 +610,7 @@ fn attach_carries_the_clients_session_variables() {
 fn the_reader_stamps_each_update_on_arrival() {
     let mut update = jetty_protocol::TermUpdate::default();
     (update.seq, update.cols, update.rows) = (3, 10, 1);
-    update.row_starts = vec![jetty_protocol::Pos::default()];
+    update.row_starts = Some(vec![jetty_protocol::Pos::default()]);
     let (fake, _server) = scripted(vec![
         Ok(Some(welcome())),
         Ok(Some(ServerMsg::TermUpdate(update))),

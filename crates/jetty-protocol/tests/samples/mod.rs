@@ -196,9 +196,11 @@ fn term_update() -> TermUpdate {
     update.modes = modes;
     update.viewport_offset = 12;
     update.history = 3400;
-    update.row_starts = (0..24)
-        .map(|r| Pos::new(ScreenView::Alternate, 90 + r, 0))
-        .collect();
+    update.row_starts = Some(
+        (0..24)
+            .map(|r| Pos::new(ScreenView::Alternate, 90 + r, 0))
+            .collect(),
+    );
     update.oldest = Pos::new(ScreenView::Alternate, 7, 3);
     update
 }
@@ -856,6 +858,10 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
     consent.summary = jetty_protocol::WireText::cut("Jetty can add hooks.");
     let mut unset = term_update();
     unset.cursor.shape = CursorShape::Unset;
+    // Row starts unchanged since the session's last update of the terminal.
+    let mut unchanged = term_update();
+    unchanged.full = false;
+    unchanged.row_starts = None;
     let samples = vec![
         m(
             "Welcome",
@@ -874,6 +880,7 @@ pub fn server_msg() -> WireEnum<ServerMsg> {
         m("Workspace", ServerMsg::Workspace(workspace_view())),
         m("TermUpdate", ServerMsg::TermUpdate(term_update())),
         m("TermUpdate", ServerMsg::TermUpdate(unset)),
+        m("TermUpdate", ServerMsg::TermUpdate(unchanged)),
         m(
             "SelectedText",
             ServerMsg::SelectedText {

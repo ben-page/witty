@@ -96,25 +96,27 @@ fn f_key_out_of_range_is_refused() {
 }
 
 #[test]
-fn row_starts_must_match_rows() {
-    let update = |starts: usize| {
+fn row_starts_must_match_rows_when_present() {
+    let update = |starts: Option<usize>| {
         ServerMsg::TermUpdate(crate::TermUpdate {
             cols: 80,
             rows: 3,
-            row_starts: vec![crate::Pos::default(); starts],
+            row_starts: starts.map(|n| vec![crate::Pos::default(); n]),
             ..crate::TermUpdate::default()
         })
     };
-    assert!(validate_server_msg(&update(3)).is_ok());
+    assert!(validate_server_msg(&update(Some(3))).is_ok());
     assert_eq!(
-        validate_server_msg(&update(2)),
+        validate_server_msg(&update(Some(2))),
         Err(CapError::CountMismatch {
             field: "row starts",
             expected: 3,
             actual: 2
         })
     );
-    assert!(validate_server_msg(&update(4)).is_err());
+    assert!(validate_server_msg(&update(Some(4))).is_err());
+    // Unchanged since the last set: the client keeps that one.
+    assert_eq!(validate_server_msg(&update(None)), Ok(()));
 }
 
 #[test]
@@ -123,7 +125,7 @@ fn validate_server_rejects_bad_update() {
     let mut u = TermUpdate {
         cols: 80,
         rows: 24,
-        row_starts: vec![crate::Pos::default(); 24],
+        row_starts: Some(vec![crate::Pos::default(); 24]),
         ..TermUpdate::default()
     };
     assert!(validate_server_msg(&ServerMsg::TermUpdate(u.clone())).is_ok());
@@ -135,7 +137,7 @@ fn validate_server_rejects_bad_update() {
     assert!(validate_server_msg(&ServerMsg::TermUpdate(u.clone())).is_err());
     u.changed.clear();
     u.rows = 0;
-    u.row_starts.clear();
+    u.row_starts = Some(Vec::new());
     assert!(validate_server_msg(&ServerMsg::TermUpdate(u.clone())).is_err());
     u.rows = 2000;
     assert!(validate_server_msg(&ServerMsg::TermUpdate(u.clone())).is_err());

@@ -122,8 +122,9 @@ pub struct TermUpdate {
     /// Lines of scrollback available.
     pub history: u32,
     /// The position of each viewport row's first cell, one per row. A cell's position is its row's start plus its
-    /// column.
-    pub row_starts: Vec<Pos>,
+    /// column. `None` when they are the ones this session last sent for the terminal (a client keeps the last set
+    /// it received); every full update carries them (`Some`).
+    pub row_starts: Option<Vec<Pos>>,
     /// The oldest position the update's screen holds: its first history row, or its top row with no history. A
     /// selection starting before it has been evicted.
     pub oldest: Pos,

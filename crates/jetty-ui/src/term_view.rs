@@ -32,7 +32,8 @@ pub struct TermView {
     pub viewport_offset: u32,
     /// Lines of scrollback available.
     pub history: u32,
-    /// The position of every viewport row's first cell.
+    /// The position of every viewport row's first cell, from the last update
+    /// that carried them (empty until one does: positions are then unknown).
     pub row_starts: Vec<Pos>,
     /// The oldest position the terminal's screen still holds.
     pub oldest: Pos,
@@ -115,10 +116,14 @@ impl TermView {
         self.modes = u.modes;
         self.viewport_offset = u.viewport_offset;
         self.history = u.history;
-        self.row_starts.clone_from(&u.row_starts);
+        // `None`: unchanged, the last set stands (the server sends them with
+        // every full update, so a view's first update has them).
+        if let Some(starts) = &u.row_starts {
+            self.row_starts.clone_from(starts);
+        }
         self.oldest = u.oldest;
         if u.viewport_offset == 0
-            && let Some(last) = u.row_starts.last()
+            && let Some(last) = self.row_starts.last()
         {
             self.live_bottom = Some(Pos::new(last.screen, last.line, u32::MAX));
         }
@@ -197,6 +202,8 @@ impl TermView {
         if sel.is_empty() {
             return u
                 .row_starts
+                .as_deref()
+                .unwrap_or(&self.row_starts)
                 .first()
                 .is_none_or(|s| s.screen == sel.anchor.screen);
         }
@@ -220,7 +227,9 @@ impl TermView {
     /// A method because it reuses the decode buffer.
     #[must_use]
     pub fn range_survives(&mut self, range: PosRange, u: &TermUpdate) -> bool {
-        if u.row_starts
+        // `None`: the rows start where they did.
+        let starts = u.row_starts.as_deref().unwrap_or(&self.row_starts);
+        if starts
             .first()
             .is_some_and(|s| s.screen != range.start.screen)
         {
@@ -237,7 +246,7 @@ impl TermView {
             if r.index >= u.rows || u32::from(r.index) < u.viewport_offset {
                 continue;
             }
-            let Some(&start) = u.row_starts.get(usize::from(r.index)) else {
+            let Some(&start) = starts.get(usize::from(r.index)) else {
                 continue;
             };
             let last = cell_pos(start, u.cols.saturating_sub(1));

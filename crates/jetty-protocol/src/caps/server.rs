@@ -53,11 +53,14 @@ fn check_update(u: &TermUpdate) -> Result<(), CapError> {
             });
         }
     }
-    if u.row_starts.len() != usize::from(u.rows) {
+    // `None`: unchanged since the last set, which the client keeps.
+    if let Some(starts) = &u.row_starts
+        && starts.len() != usize::from(u.rows)
+    {
         return Err(CapError::CountMismatch {
             field: "row starts",
             expected: usize::from(u.rows),
-            actual: u.row_starts.len(),
+            actual: starts.len(),
         });
     }
     Ok(())

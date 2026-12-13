@@ -457,7 +457,7 @@ pub struct TestClient {
     /// The latest `ForegroundBusy` per terminal.
     pub busy: HashMap<u64, bool>,
     screens: HashMap<u64, Screen>,
-    /// The row starts of the latest update for each terminal.
+    /// The row starts each terminal's updates last carried (an update without them keeps the last set).
     pub row_starts: HashMap<u64, Vec<Pos>>,
     /// The first position each terminal's screen still holds, as of its latest update.
     pub oldest: HashMap<u64, Pos>,
@@ -686,7 +686,9 @@ impl TestClient {
             }
             ServerMsg::TermUpdate(u) => {
                 *self.updates.entry(u.term.0).or_default() += 1;
-                self.row_starts.insert(u.term.0, u.row_starts.clone());
+                if let Some(starts) = &u.row_starts {
+                    self.row_starts.insert(u.term.0, starts.clone());
+                }
                 self.oldest.insert(u.term.0, u.oldest);
                 let s = self.screens.entry(u.term.0).or_default();
                 s.cols = u.cols;

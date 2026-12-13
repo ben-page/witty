@@ -40,9 +40,11 @@ fn update(t: TerminalId, seq: u64) -> ServerMsg {
     u.seq = seq;
     u.cols = 80;
     u.rows = 24;
-    u.row_starts = (0..24)
-        .map(|l| Pos::new(ScreenView::Primary, l, 0))
-        .collect();
+    u.row_starts = Some(
+        (0..24)
+            .map(|l| Pos::new(ScreenView::Primary, l, 0))
+            .collect(),
+    );
     ServerMsg::TermUpdate(u)
 }
 

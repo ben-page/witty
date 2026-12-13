@@ -8,9 +8,16 @@ use std::fmt::Write as _;
 
 use jetty_protocol::{
     CaseMode, Direction, KeyCode, KeyEvent, KeyKind, KeyName, MouseEvent, MouseKind, PatternKind,
-    Pos, PosRange, ScreenView, SearchQuery, SpanKind,
+    Pos, PosRange, RowBuilder, ScreenView, SearchQuery, ServerMsg, SpanKind, TermUpdate, write_msg,
 };
-use jetty_term::{Chunk, QueryError, Search, SearchError, TermState};
+use jetty_term::{
+    Chunk, DamageKind, QueryError, RawRows, Search, SearchError, TermState, encode_rows,
+};
+
+// The bench's screen fill (`benches/pipeline.rs`), so a frame here is the bench's frame.
+#[allow(dead_code, missing_docs)]
+#[path = "../../jetty-vt/benches/support/payloads.rs"]
+mod payloads;
 
 fn term(cols: u16, rows: u16, scrollback: usize, input: &str) -> TermState {
     let mut t = TermState::new(cols, rows, scrollback);
@@ -595,4 +602,57 @@ fn scroll_to_offset_sets_the_viewport_and_clamps_to_history() {
     bottom.scroll(9);
     bottom.scroll_to_bottom();
     assert_eq!(row_starts(&t), row_starts(&bottom));
+}
+
+/// #468: a one-row update of a filled 200x50 screen, built as the bench's `frame/one_row_200x50` builds it. Its row
+/// starts did not change, so the session sends `None`: one byte in place of the 50 starts.
+#[test]
+fn unchanged_row_starts_cost_one_byte() {
+    let now = std::time::Instant::now();
+    let mut t = TermState::new(200, 50, 10_000);
+    let mut events = jetty_term::EventBatch::new();
+    t.feed(&b"\r\n".repeat(100), now, &mut events);
+    t.feed(&payloads::dense_cells(200, 50), now, &mut events);
+    t.take_damage(now, &mut Vec::new());
+    // Row 25 rewritten, every cell in its own colours as the fill's are.
+    let mut write = b"\x1b[25;1H".to_vec();
+    for column in 1..=200usize {
+        let fg = column % 156 + 100;
+        let bg = 255 - column % 156 + 100;
+        write.extend_from_slice(format!("\x1b[38;5;{fg};48;5;{bg};1;3;4m").as_bytes());
+        write.push(b'x');
+    }
+    t.feed(&write, now, &mut events);
+    let mut damage = Vec::new();
+    assert_eq!(t.take_damage(now, &mut damage), DamageKind::Partial);
+    assert_eq!(damage, [24]);
+    let mut raw = RawRows::new();
+    t.snapshot_rows(&damage, &mut raw);
+    let mut u = TermUpdate::default();
+    encode_rows(&raw, &mut RowBuilder::new(), &mut u.changed);
+    u.seq = 1;
+    u.cols = 200;
+    u.rows = 50;
+    u.cursor = t.cursor();
+    u.modes = t.modes();
+    u.viewport_offset = t.viewport_offset();
+    u.history = t.history();
+    u.oldest = t.oldest();
+    let mut unchanged = u.clone();
+    u.row_starts = Some(row_starts(&t));
+    let frame = |u: TermUpdate| {
+        let mut out = Vec::new();
+        write_msg(&mut out, &ServerMsg::TermUpdate(u)).expect("framed");
+        out.len()
+    };
+    let with = frame(u);
+    unchanged.row_starts = None;
+    let without = frame(unchanged);
+    // `None` alone: the frame's 4-byte length, then one byte.
+    let mut none = Vec::new();
+    write_msg(&mut none, &None::<Vec<Pos>>).expect("framed");
+    assert_eq!(none.len(), 4 + 1);
+    // Measured once and pinned: the frame without the starts (before #468 the same update with them was 1,633
+    // bytes: 199 bytes of starts, 12.2%), and what `Some` with the 50 starts adds (its tag, then those 199 bytes).
+    assert_eq!((without, with - without), (1434, 200));
 }

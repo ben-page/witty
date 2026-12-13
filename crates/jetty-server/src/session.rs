@@ -65,6 +65,31 @@ struct Visible {
     /// The value of `sync_releases` at this session's last snapshot of the
     /// terminal.
     seen_releases: u64,
+    /// The row starts of the last update of the terminal this session wrote
+    /// (a frame of it reached the writer): an update carries them only when
+    /// they differ, or when it is full. Its buffer is swapped with the
+    /// scratch's, so keeping it allocates nothing.
+    sent_starts: Vec<Pos>,
+}
+
+impl Visible {
+    /// After an update of this terminal went to the writer (`out`): the row
+    /// starts it carried become the last sent if any of its frames was
+    /// written (every frame of a split update carries the same ones), and a
+    /// dropped row asks for a full update, which carries them again. The
+    /// buffer not kept goes to `spare`, for the next snapshot.
+    fn written(&mut self, out: &mut WriteOutcome, spare: &mut Vec<Pos>) {
+        if let Some(starts) = out.row_starts.take() {
+            *spare = if out.written > 0 {
+                std::mem::replace(&mut self.sent_starts, starts)
+            } else {
+                starts
+            };
+        }
+        if out.dropped {
+            self.needs_full = true;
+        }
+    }
 }
 
 /// Buffers reused by every push; the encoded rows are encoded over (a one-row
@@ -79,7 +104,8 @@ struct Scratch {
     raw: RawRows,
     builder: RowBuilder,
     encoded: Vec<EncodedRow>,
-    /// Row starts, recycled from the update last written.
+    /// Row starts: the last snapshot's when its update carried none, else a
+    /// buffer recycled from an update written (see `Visible::written`).
     row_starts: Vec<Pos>,
 }
 
@@ -312,21 +338,32 @@ impl Session {
     /// Replaces the visible set; newly visible terminals get a full update.
     /// A terminal whose snapshot panicked stays out of it.
     fn show(&mut self, list: Vec<Shown>) {
-        let old = std::mem::take(&mut self.visible);
+        let mut old = std::mem::take(&mut self.visible);
         for s in list {
             if self.panicked.contains(&s.id) {
                 continue;
             }
-            let before = old.iter().find(|v| v.id == s.id);
+            let before = old.iter_mut().find(|v| v.id == s.id);
             if before.is_none() && !self.pending.contains(&s.id) {
                 self.pending.push(s.id);
             }
+            // A terminal still shown keeps what this session sent of it.
+            let (needs_full, primary, seen_releases, sent_starts) = match before {
+                Some(v) => (
+                    v.needs_full,
+                    v.primary,
+                    v.seen_releases,
+                    std::mem::take(&mut v.sent_starts),
+                ),
+                None => (true, false, 0, Vec::new()),
+            };
             self.visible.push(Visible {
                 id: s.id,
                 state: s.state,
-                needs_full: before.is_none_or(|v| v.needs_full),
-                primary: before.is_some_and(|v| v.primary),
-                seen_releases: before.map_or(0, |v| v.seen_releases),
+                needs_full,
+                primary,
+                seen_releases,
+                sent_starts,
             });
         }
         let visible = &self.visible;
@@ -414,7 +451,12 @@ impl Session {
             v.needs_full = true;
         }
         v.primary = primary;
-        let full = (&mut v.needs_full, &mut v.seen_releases, primary);
+        let full = (
+            &mut v.needs_full,
+            &mut v.seen_releases,
+            primary,
+            v.sent_starts.as_slice(),
+        );
         // Under the terminal's lock, before its state is read.
         let queued = self.latency.on().then(jetty_platform::monotonic_ns);
         let now = Instant::now();
@@ -457,12 +499,9 @@ impl Session {
         })?;
         // Keep the row buffer for the next push.
         self.scratch.encoded = rows;
-        self.scratch.row_starts = std::mem::take(&mut out.row_starts);
         *sent |= out.written > 0;
-        if out.dropped
-            && let Some(v) = self.visible.iter_mut().find(|v| v.id == id)
-        {
-            v.needs_full = true;
+        if let Some(v) = self.visible.iter_mut().find(|v| v.id == id) {
+            v.written(&mut out, &mut self.scratch.row_starts);
         }
         if let Some(queued) = queued
             && out.written > 0
@@ -534,8 +573,9 @@ struct WriteOutcome {
     dropped: bool,
     /// Frames written.
     written: u32,
-    /// The row-start buffer of the last update, for reuse.
-    row_starts: Vec<Pos>,
+    /// The row starts the update carried (`None` when it carried none),
+    /// handed back for reuse.
+    row_starts: Option<Vec<Pos>>,
 }
 
 /// Writes `update`, splitting it in halves while a frame is too large
@@ -699,7 +739,7 @@ trait Snapshot:
     FnMut(
     TermGuard<'_>,
     TerminalId,
-    (&mut bool, &mut u64, bool),
+    (&mut bool, &mut u64, bool, &[Pos]),
     u64,
     Instant,
     &mut Scratch,
@@ -711,7 +751,7 @@ impl<F> Snapshot for F where
     F: FnMut(
         TermGuard<'_>,
         TerminalId,
-        (&mut bool, &mut u64, bool),
+        (&mut bool, &mut u64, bool, &[Pos]),
         u64,
         Instant,
         &mut Scratch,
@@ -724,11 +764,13 @@ impl<F> Snapshot for F where
 /// session that is not the terminal's damage consumer (`primary`, see
 /// `crate::damage`) copies every row and leaves the damage alone.
 /// `seen_releases` is the session's last value of `sync_releases`; `now` is
-/// the time a synchronized update's deadline is measured against.
+/// the time a synchronized update's deadline is measured against. The update
+/// carries the row starts when it is full or they differ from `sent_starts`,
+/// the last this session wrote for the terminal; otherwise `None`.
 fn snapshot(
     mut st: TermGuard<'_>,
     id: TerminalId,
-    (needs_full, seen_releases, primary): (&mut bool, &mut u64, bool),
+    (needs_full, seen_releases, primary, sent_starts): (&mut bool, &mut u64, bool, &[Pos]),
     seq: u64,
     now: Instant,
     s: &mut Scratch,
@@ -769,6 +811,9 @@ fn snapshot(
     let oldest = st.oldest();
     drop(st);
     *needs_full = false;
+    // Compared outside the lock. Left in the scratch when unchanged.
+    let row_starts =
+        (full || s.row_starts != sent_starts).then(|| std::mem::take(&mut s.row_starts));
     // The rows of the update last written are encoded over, their storage reused.
     encode_rows(&s.raw, &mut s.builder, &mut s.encoded);
     Some(TermUpdate {
@@ -782,7 +827,7 @@ fn snapshot(
         modes,
         viewport_offset,
         history,
-        row_starts: std::mem::take(&mut s.row_starts),
+        row_starts,
         oldest,
     })
 }
@@ -817,7 +862,7 @@ mod tests {
         let _ = snapshot(
             lock(&state),
             t,
-            (&mut full, &mut seen, true),
+            (&mut full, &mut seen, true, &[]),
             1,
             now,
             &mut s,
@@ -828,7 +873,7 @@ mod tests {
         let u = snapshot(
             lock(&state),
             t,
-            (&mut full, &mut seen, false),
+            (&mut full, &mut seen, false, &[]),
             2,
             now,
             &mut s,
@@ -840,7 +885,7 @@ mod tests {
         let u = snapshot(
             lock(&state),
             t,
-            (&mut full, &mut seen, true),
+            (&mut full, &mut seen, true, &[]),
             3,
             now,
             &mut s,
@@ -851,7 +896,7 @@ mod tests {
             snapshot(
                 lock(&state),
                 t,
-                (&mut full, &mut seen, true),
+                (&mut full, &mut seen, true, &[]),
                 4,
                 now,
                 &mut s
@@ -873,7 +918,7 @@ mod tests {
         let _ = snapshot(
             lock(&state),
             t,
-            (&mut consumer_full, &mut consumer_seen, true),
+            (&mut consumer_full, &mut consumer_seen, true, &[]),
             1,
             at(0),
             &mut s,
@@ -883,7 +928,7 @@ mod tests {
             snapshot(
                 lock(&state),
                 t,
-                (&mut full, &mut seen, false),
+                (&mut full, &mut seen, false, &[]),
                 2,
                 at(3000),
                 &mut s
@@ -903,7 +948,7 @@ mod tests {
             snapshot(
                 lock(&state),
                 t,
-                (&mut consumer_full, &mut consumer_seen, true),
+                (&mut consumer_full, &mut consumer_seen, true, &[]),
                 3,
                 at(4500),
                 &mut s
@@ -913,7 +958,7 @@ mod tests {
         let u = snapshot(
             lock(&state),
             t,
-            (&mut full, &mut seen, false),
+            (&mut full, &mut seen, false, &[]),
             4,
             at(4500),
             &mut s,
@@ -924,7 +969,7 @@ mod tests {
             snapshot(
                 lock(&state),
                 t,
-                (&mut full, &mut seen, false),
+                (&mut full, &mut seen, false, &[]),
                 5,
                 at(4500),
                 &mut s
@@ -1014,6 +1059,230 @@ mod tests {
         })
         .expect("dropped, not an error");
         assert_eq!(sent, vec![String::new()]);
+    }
+
+    /// A terminal as `show` adds it, its damage consumed by this session:
+    /// its first update full.
+    fn visible(state: &SharedTerm) -> Visible {
+        Visible {
+            id: TerminalId::from(1),
+            state: state.clone(),
+            needs_full: true,
+            primary: true,
+            seen_releases: 0,
+            sent_starts: Vec::new(),
+        }
+    }
+
+    /// One push of `v`, as `push_terminal` and `write_pushed` take it, its
+    /// frames handed to `write`: the updates written, in order.
+    fn push_view(
+        v: &mut Visible,
+        s: &mut Scratch,
+        seq: u64,
+        write: &mut dyn FnMut(&mut Vec<TermUpdate>, &ServerMsg) -> io::Result<()>,
+    ) -> Vec<TermUpdate> {
+        let state = v.state.clone();
+        let snapped = snapshot(
+            lock(&state),
+            v.id,
+            (
+                &mut v.needs_full,
+                &mut v.seen_releases,
+                v.primary,
+                &v.sent_starts,
+            ),
+            seq,
+            Instant::now(),
+            s,
+        );
+        let Some(update) = snapped else {
+            return Vec::new();
+        };
+        let mut sent = Vec::new();
+        let mut out = WriteOutcome::default();
+        s.encoded = write_update(&mut sent, update, &mut out, write).expect("no write error");
+        v.written(&mut out, &mut s.row_starts);
+        sent
+    }
+
+    /// Writes every update.
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "a writer for `write_update`, which may fail"
+    )]
+    fn record(sent: &mut Vec<TermUpdate>, m: &ServerMsg) -> io::Result<()> {
+        if let ServerMsg::TermUpdate(u) = m {
+            sent.push(u.clone());
+        }
+        Ok(())
+    }
+
+    fn feed(state: &SharedTerm, bytes: &[u8]) {
+        state.with(|s| s.feed(bytes, Instant::now(), &mut EventBatch::new()));
+    }
+
+    /// The one update a push wrote.
+    fn only(mut sent: Vec<TermUpdate>) -> TermUpdate {
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        sent.remove(0)
+    }
+
+    #[test]
+    fn unchanged_row_starts_are_not_sent() {
+        let state = SharedTerm::new(TermState::new(10, 3, 0));
+        let (mut v, mut s) = (visible(&state), scratch());
+        let first = only(push_view(&mut v, &mut s, 1, &mut record));
+        assert!(first.full);
+        assert_eq!(first.row_starts.as_ref().map(Vec::len), Some(3));
+        // An edit in place: the rows still start where they did.
+        feed(&state, b"hi");
+        let second = only(push_view(&mut v, &mut s, 2, &mut record));
+        assert!(!second.full, "{second:?}");
+        assert_eq!(second.row_starts, None);
+    }
+
+    #[test]
+    fn a_scroll_sends_row_starts() {
+        let state = SharedTerm::new(TermState::new(10, 3, 0));
+        let (mut v, mut s) = (visible(&state), scratch());
+        let first = only(push_view(&mut v, &mut s, 1, &mut record)).row_starts;
+        // Down to the bottom row: nothing moved yet.
+        feed(&state, b"a\r\nb\r\nc");
+        let moved = only(push_view(&mut v, &mut s, 2, &mut record));
+        assert_eq!(moved.row_starts, None, "{moved:?}");
+        // A newline at the bottom scrolls: every row starts a line later.
+        feed(&state, b"\r\nd");
+        let scrolled = only(push_view(&mut v, &mut s, 3, &mut record)).row_starts;
+        assert!(scrolled.is_some() && scrolled != first, "{scrolled:?}");
+        // And the next edit in place is back to none.
+        feed(&state, b"e");
+        let edited = only(push_view(&mut v, &mut s, 4, &mut record));
+        assert_eq!(edited.row_starts, None, "{edited:?}");
+    }
+
+    #[test]
+    fn a_wrap_sends_row_starts() {
+        let state = SharedTerm::new(TermState::new(10, 3, 0));
+        let (mut v, mut s) = (visible(&state), scratch());
+        let first = only(push_view(&mut v, &mut s, 1, &mut record)).row_starts;
+        // Past the first row's end: the second row now continues the first line.
+        feed(&state, b"0123456789ab");
+        let wrapped = only(push_view(&mut v, &mut s, 2, &mut record));
+        assert!(
+            wrapped.row_starts.is_some() && wrapped.row_starts != first,
+            "{wrapped:?}"
+        );
+    }
+
+    #[test]
+    fn a_full_update_always_carries_row_starts() {
+        let state = SharedTerm::new(TermState::new(10, 3, 0));
+        let (mut v, mut s) = (visible(&state), scratch());
+        let first = only(push_view(&mut v, &mut s, 1, &mut record)).row_starts;
+        // A new view of the terminal: its first update is full, starts and all,
+        // though they did not change.
+        v.needs_full = true;
+        let new_view = only(push_view(&mut v, &mut s, 2, &mut record));
+        assert!(new_view.full);
+        assert_eq!(new_view.row_starts, first);
+        // A session that does not consume the damage sends every row, and the
+        // starts with them, each time.
+        v.primary = false;
+        for seq in 3..5 {
+            feed(&state, b"x");
+            let u = only(push_view(&mut v, &mut s, seq, &mut record));
+            assert!(u.full);
+            assert_eq!(u.row_starts, first);
+        }
+        // A dropped frame: the starts it carried never reached the client, so
+        // they are not the last sent, and the full update after it carries them.
+        v.primary = true;
+        feed(&state, b"\r\n\r\n\r\n");
+        let dropped = push_view(&mut v, &mut s, 5, &mut |_, _| {
+            Err(io::ErrorKind::InvalidData.into())
+        });
+        assert_eq!(dropped, Vec::new());
+        assert!(v.needs_full);
+        assert_eq!(Some(&v.sent_starts), first.as_ref(), "not advanced");
+        let resync = only(push_view(&mut v, &mut s, 6, &mut record));
+        assert!(resync.full);
+        assert!(
+            resync.row_starts.is_some() && resync.row_starts != first,
+            "{resync:?}"
+        );
+    }
+
+    #[test]
+    fn both_halves_of_a_split_update_agree_on_row_starts() {
+        for starts in [
+            Some(
+                (0..10)
+                    .map(|line| Pos::new(jetty_protocol::ScreenView::Primary, line, 0))
+                    .collect::<Vec<_>>(),
+            ),
+            None,
+        ] {
+            let mut u = fake_update(10);
+            u.full = false;
+            u.row_starts.clone_from(&starts);
+            let mut sent: Vec<TermUpdate> = Vec::new();
+            let mut out = WriteOutcome::default();
+            write_update(&mut sent, u, &mut out, &mut limited).expect("split");
+            assert!(sent.len() > 1, "split");
+            assert!(sent.iter().all(|u| u.row_starts == starts), "{sent:?}");
+            assert_eq!(out.row_starts, starts, "handed back for reuse");
+        }
+    }
+
+    /// The session records the starts it wrote: a second update of a terminal
+    /// whose rows start where they did carries none.
+    #[test]
+    fn a_session_sends_row_starts_only_when_they_changed() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("s.sock");
+        let listener = listen_at(&path).expect("listen");
+        let peer = connect_at(&path).expect("connect");
+        set_read_timeout(&peer, Some(Duration::from_secs(5))).expect("timeout");
+        let stream = SharedStream::new(accept(&listener).expect("accept"));
+        let (_out, inbox) = outbox(QueueBudget::default());
+        let (_ctl_tx, ctl_rx) = bounded(1);
+        let (wake_tx, wake_rx) = bounded(1);
+        let damage = Arc::new(ClientDamage::new(wake_tx));
+        let t = TerminalId::from(4);
+        // This session consumes the terminal's damage, as its window's does.
+        crate::damage::DamageMap::default().set_shown(&damage, &[], &[t], None);
+        let mut session = Session::new(
+            WindowId::from(1),
+            stream,
+            inbox,
+            ctl_rx,
+            wake_rx,
+            Arc::clone(&damage),
+            Instant::now(),
+            Arc::new(KeyStamps::new(false)),
+            unbounded().0,
+        );
+        let state = SharedTerm::new(TermState::new(10, 3, 0));
+        session.show(vec![Shown {
+            id: t,
+            state: state.clone(),
+        }]);
+        let mut reader = FrameReader::new(&peer);
+        let mut next_update = || match reader.read_msg::<ServerMsg>() {
+            Ok(Some(ServerMsg::TermUpdate(u))) => u,
+            other => panic!("expected a TermUpdate, got {other:?}"),
+        };
+        session.push(Duration::ZERO).expect("push");
+        let first = next_update();
+        assert!(first.full && first.row_starts.is_some(), "{first:?}");
+        feed(&state, b"hi");
+        damage.mark(t);
+        session.collect_damage();
+        session.push(Duration::from_millis(1)).expect("push");
+        let second = next_update();
+        assert!(!second.full, "{second:?}");
+        assert_eq!(second.row_starts, None);
     }
 
     #[test]
@@ -1161,7 +1430,7 @@ mod tests {
         let reads = std::cell::Cell::new(0_u32);
         let mut snap = |g: TermGuard<'_>,
                         id: TerminalId,
-                        full: (&mut bool, &mut u64, bool),
+                        full: (&mut bool, &mut u64, bool, &[Pos]),
                         seq: u64,
                         now: Instant,
                         s: &mut Scratch| {
@@ -1191,7 +1460,7 @@ mod tests {
         let u = next_update();
         assert_eq!((u.term, u.seq, u.full), (good.into(), 1, true), "{u:?}");
         assert_eq!(indices(&u), vec![0, 1, 2], "every row, nothing left over");
-        assert_eq!(u.row_starts.len(), 3);
+        assert_eq!(u.row_starts.as_ref().map(Vec::len), Some(3));
         assert!(
             u.changed
                 .iter()
@@ -1287,7 +1556,12 @@ mod tests {
         session
             .push_with(Duration::ZERO, &mut |_: TermGuard<'_>,
                                              _: TerminalId,
-                                             _: (&mut bool, &mut u64, bool),
+                                             _: (
+                &mut bool,
+                &mut u64,
+                bool,
+                &[Pos],
+            ),
                                              _: u64,
                                              _: Instant,
                                              _: &mut Scratch|

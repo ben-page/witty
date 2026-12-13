@@ -52,7 +52,7 @@ fn full_update() -> TermUpdate {
     u.rows = ROWS;
     u.full = true;
     u.changed = changed;
-    u.row_starts = (0..ROWS).map(|row| line_start(u64::from(row))).collect();
+    u.row_starts = Some((0..ROWS).map(|row| line_start(u64::from(row))).collect());
     u
 }
 

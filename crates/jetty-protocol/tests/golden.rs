@@ -271,6 +271,26 @@ fn notification() -> NotificationView {
     n
 }
 
+/// Since `PROTO_VERSION` 26 a screen update's row starts are optional: `01` before their count, and unchanged ones
+/// (`None`) are the one byte `00` (#468).
+#[test]
+fn optional_row_starts_are_pinned() {
+    let mut u = TermUpdate::default();
+    u.term = TerminalId::from(7);
+    u.cols = 4;
+    u.rows = 1;
+    u.row_starts = Some(vec![Pos::new(ScreenView::Primary, 300, 0)]);
+    assert_bytes(
+        &ServerMsg::TermUpdate(u.clone()),
+        "1d 00 00 00 03 07 00 04 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 01 00 ac 02 00 00 00 00",
+    );
+    u.row_starts = None;
+    assert_bytes(
+        &ServerMsg::TermUpdate(u),
+        "18 00 00 00 03 07 00 04 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+    );
+}
+
 #[test]
 fn server_messages_are_pinned() {
     let mut style = Style::default();
@@ -297,22 +317,22 @@ fn server_messages_are_pinned() {
     u.modes.bracketed_paste = true;
     u.viewport_offset = 0;
     u.history = 5;
-    u.row_starts = vec![
+    u.row_starts = Some(vec![
         Pos::new(ScreenView::Primary, 300, 0),
         Pos::new(ScreenView::Primary, 300, 80),
-    ];
+    ]);
     u.oldest = Pos::new(ScreenView::Primary, 12, 0);
     let mut unset = u.clone();
     assert_bytes(
         &ServerMsg::TermUpdate(u),
-        "32 00 00 00 03 07 ac 02 04 02 01 01 01 01 01 02 01 02 03 01 02 68 69 01 01 02 cc 81 00 01 02 01 00 00 00 01 00 00 00 00 00 05 02 00 ac 02 00 00 ac 02 50 00 0c 00",
+        "33 00 00 00 03 07 ac 02 04 02 01 01 01 01 01 02 01 02 03 01 02 68 69 01 01 02 cc 81 00 01 02 01 00 00 00 01 00 00 00 00 00 05 01 02 00 ac 02 00 00 ac 02 50 00 0c 00",
     );
     // Appended in PROTO_VERSION 6: `CursorShape::Unset` is variant 3, the
     // cursor's last byte (after row 1, col 2, visible).
     unset.cursor.shape = CursorShape::Unset;
     assert_bytes(
         &ServerMsg::TermUpdate(unset),
-        "32 00 00 00 03 07 ac 02 04 02 01 01 01 01 01 02 01 02 03 01 02 68 69 01 01 02 cc 81 00 01 02 01 03 00 00 01 00 00 00 00 00 05 02 00 ac 02 00 00 ac 02 50 00 0c 00",
+        "33 00 00 00 03 07 ac 02 04 02 01 01 01 01 01 02 01 02 03 01 02 68 69 01 01 02 cc 81 00 01 02 01 03 00 00 01 00 00 00 00 00 05 01 02 00 ac 02 00 00 ac 02 50 00 0c 00",
     );
     assert_bytes(&CursorShape::Unset, "01 00 00 00 03");
     assert_bytes(&ServerMsg::WindowClosed, "01 00 00 00 08");

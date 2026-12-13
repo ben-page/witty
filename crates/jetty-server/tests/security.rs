@@ -585,9 +585,9 @@ fn first_message_after_hello_must_be_attach() {
     );
 }
 
-/// The range from the oldest line `u` holds to the end of its last row (120 columns).
+/// The range from the oldest line `u` holds to the end of its last row (120 columns). `u` carries row starts.
 fn whole_history(u: &jetty_protocol::TermUpdate) -> PosRange {
-    let last = u.row_starts.last().expect("a row");
+    let last = u.row_starts.as_ref().and_then(|s| s.last()).expect("a row");
     PosRange::new(
         u.oldest,
         Pos::new(last.screen, last.line, last.offset + 119),
@@ -673,7 +673,7 @@ fn client_that_stops_reading_is_dropped_not_buffered() {
     let line = format!("{}\r\n", "a".repeat(100));
     script(&spawner, term).output(line.repeat(LINES as usize).as_bytes());
     let full = ack_until(&s, &mut reader, "the filled history", |u| {
-        u.history >= LINES - 50
+        u.history >= LINES - 50 && u.row_starts.is_some()
     });
     let whole = whole_history(&full);
 
