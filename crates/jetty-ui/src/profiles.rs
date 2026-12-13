@@ -195,7 +195,7 @@ pub fn item_text(profile: &Profile) -> String {
 pub struct ProfileLabel {
     /// The icon and name ([`item_text`]).
     pub text: String,
-    /// The profile's shortcut, as "Ctrl+Shift+L".
+    /// The profile's shortcut, as "Ctrl+Shift+K".
     pub shortcut: Option<String>,
 }
 
@@ -537,7 +537,7 @@ mod tests {
     fn profile_source_lists_each_profile_as_new_tab() {
         let mut s = Settings::default();
         s.profiles = default_profiles();
-        s.profiles[1].shortcut = Some("ctrl+shift+l".into());
+        s.profiles[1].shortcut = Some("ctrl+shift+k".into());
         let b = default_bindings();
         let cx = WindowFacts {
             profiles: &s.profiles,
@@ -560,7 +560,7 @@ mod tests {
                 ),
                 (
                     "New Tab: Claude Code here",
-                    Some("Ctrl+Shift+L"),
+                    Some("Ctrl+Shift+K"),
                     PaletteTarget::Command(Command::NewTabWith(1))
                 ),
             ]
@@ -652,13 +652,13 @@ mod tests {
     #[test]
     fn profile_labels_show_icon_name_and_shortcut() {
         let mut ps = default_profiles();
-        ps[1].shortcut = Some("ctrl+shift+l".into());
-        let chord = parse_chord("ctrl+shift+l").unwrap();
+        ps[1].shortcut = Some("ctrl+shift+k".into());
+        let chord = parse_chord("ctrl+shift+k").unwrap();
         let labels = profile_labels(&ps, &[(chord, 1)]);
         assert_eq!(labels[0].text, ">_  Shell");
         assert_eq!(labels[0].shortcut, None);
         assert_eq!(labels[1].text, "*  Claude Code here");
-        assert_eq!(labels[1].shortcut.as_deref(), Some("Ctrl+Shift+L"));
+        assert_eq!(labels[1].shortcut.as_deref(), Some("Ctrl+Shift+K"));
     }
 
     #[test]
