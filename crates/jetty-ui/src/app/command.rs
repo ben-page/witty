@@ -11,6 +11,7 @@ use crate::command::{
     Command, Ended, PanelItem, WindowFacts, alone_in_tab, close_question, only_terminal,
     pane_close_ends, tabs_close_ends,
 };
+use crate::menus::mode::ChordKeys;
 use crate::palette::{BuiltinSource, Palette, PaletteSource};
 use crate::paste_check::PasteKind;
 use crate::profiles::{ReopenError, launch_of, reopen_launch};
@@ -308,7 +309,7 @@ impl ClientApp {
             workspace: ws.map(|w| w.id),
             scratch_has_keyboard: self.scratch_has_keyboard(),
             jetty_mode: self.jetty_mode,
-            chords: crate::menus::mode::ChordKeys::of(&self.settings.get().menus),
+            chords: ChordKeys::of(&self.settings.get().menus),
         }
     }
 

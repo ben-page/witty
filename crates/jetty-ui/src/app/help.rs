@@ -92,7 +92,7 @@ pub(super) fn show_shortcuts(ctx: &Context, rows: &[(String, ShortcutKeys)]) -> 
 /// side: with the space glyph itself, 8 pt of `leading_space` leaves about 4 pt between boxes.
 fn keycaps(ui: &Ui, keys: &[String]) -> LayoutJob {
     const SEPARATOR_WIDTH: f32 = 8.0;
-    let format = keycap_format(ui, false);
+    let format = keycap_format(ui);
     let plain = TextFormat {
         background: Color32::TRANSPARENT,
         background_stroke: Stroke::NONE,

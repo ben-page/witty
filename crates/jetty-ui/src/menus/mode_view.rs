@@ -189,20 +189,14 @@ fn draw_level(
 }
 
 /// The box around a key: the keycap fill, a rounded 1 pt outline, and the
-/// text color of the widget it sits in. `strong` fills with the selection
-/// color. The shortcuts dialog's keycaps (the menus draw their badges as
-/// shapes, `bar`'s `BadgeLook`).
-pub(crate) fn keycap_format(ui: &Ui, strong: bool) -> TextFormat {
+/// text color of the widget it sits in. The shortcuts dialog's keycaps (the
+/// menus draw their badges as shapes, `bar`'s `BadgeLook`).
+pub(crate) fn keycap_format(ui: &Ui) -> TextFormat {
     let visuals = ui.visuals();
-    let (fill, color) = if strong {
-        (visuals.selection.bg_fill, visuals.selection.stroke.color)
-    } else {
-        (visuals.extreme_bg_color, Color32::PLACEHOLDER)
-    };
     TextFormat {
         font_id: egui::TextStyle::Button.resolve(ui.style()),
-        color,
-        background: fill,
+        color: Color32::PLACEHOLDER,
+        background: visuals.extreme_bg_color,
         background_margin: Margin::symmetric(3, 0),
         background_corner_radius: CornerRadius::same(3),
         background_stroke: Stroke::new(1.0, visuals.weak_text_color()),

@@ -99,7 +99,9 @@ fn menu_chord_keys(facts: &WindowFacts<'_>) -> String {
     let modifiers = match (facts.chords.ctrl, facts.chords.alt) {
         (true, true) => "Ctrl or Alt",
         (true, false) => "Ctrl",
-        (false, _) => "Alt",
+        (false, true) => "Alt",
+        // No chord modifier: `when_chords` does not list the row.
+        (false, false) => return String::new(),
     };
     format!("{modifiers} plus a menu's letter opens it; then the entry's letter")
 }
