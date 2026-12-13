@@ -226,9 +226,9 @@ impl Model {
         id
     }
 
-    /// Removes `ws` when it has no tabs left, reporting its end for the window
-    /// showing it (`WorkspaceEnded`) and ending its scratch terminal (recorded in Recently closed, which is
-    /// then saved). The one place that decides "this workspace is over".
+    /// Removes `ws` when it has no tabs left, reporting its end for the window showing it (`WorkspaceEnded`) and
+    /// ending its scratch terminal (recorded in Recently closed, which is then saved). The one place that decides
+    /// "this workspace is over".
     fn retire_if_empty(&mut self, ws: WorkspaceId, now_unix: UnixSeconds, fx: &mut Vec<Effect>) {
         let Some(wk) = self.workspaces.get(&ws) else {
             return;

@@ -7,7 +7,8 @@ use crate::time::UnixSeconds;
 impl Model {
     /// Ends workspace `ws`: every terminal of its tabs, then its scratch terminal, each recorded in Recently closed
     /// (their running command kept, as for a close). The workspace is removed; the window showing it, if any, gets
-    /// `WorkspaceEnded` (the adapter decides whether that window shows another workspace or closes). Unknown `ws`: no effects.
+    /// `WorkspaceEnded` (the adapter decides whether that window shows another workspace or closes). Unknown `ws`: no
+    /// effects.
     pub fn end_workspace(&mut self, ws: WorkspaceId, now_unix: UnixSeconds) -> Vec<Effect> {
         checked!(self, {
             let Some(wk) = self.workspaces.get(&ws) else {
