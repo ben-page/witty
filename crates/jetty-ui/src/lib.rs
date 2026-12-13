@@ -70,7 +70,8 @@
 //! - **Focus**, alone, is the tab's focused terminal: the server's model
 //!   (`TabView.focused`, `Mirror::focused`, `FocusDir`).
 //! - **The keyboard** is the terminal keystrokes go to (`key_target`): the
-//!   focused terminal, or the scratch terminal while it has the keyboard.
+//!   focused terminal, or the scratch terminal while it has the keyboard. Inside the Overview it is on one of the
+//!   Overview's parts (`overview::KeyboardAt`).
 //! - **Window focus** is the operating system's: the window is the active one
 //!   (`WindowFocusReport`, `WindowFocused`).
 //! - **A focus report** is what a program is told about its terminal

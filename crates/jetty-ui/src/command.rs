@@ -5,8 +5,8 @@
 //!
 //! The table's parts are modules: `specs` holds the table of built-in
 //! commands, `kind` the one exhaustive match over [`Command`] that sorts them
-//! into groups, `close` what a close ends and asks, `rules` the rules its rows share, and `fixed_keys` the keys
-//! no action binds.
+//! into groups, `close` what a close ends and asks, `rules` the rules its
+//! rows share, and `fixed_keys` the keys no action binds.
 
 use jetty_config::{Action, Chord, Profile, TabPosition, TabStyle, WindowMode};
 use jetty_core::FocusDir;

@@ -6,72 +6,74 @@
 //! `logic` runs before every frame and also while the window is hidden
 //! (eframe then skips `ui`): it drains the server's messages (workspace
 //! views, screen updates, Recently closed, busy flags) and applies screen
-//! updates to its [`TermView`](crate::term_view::TermView)s in place, so the inbox never grows while the
-//! window is hidden. `ui` routes keyboard and mouse input, draws the chrome
-//! (menu bar, banner, tab bar) and the panes, prepares the visible grids
-//! with `jetty-render`, and then acknowledges every applied update with
-//! `FrameDone`. Acknowledging only after drawing means a hidden window stops
-//! acknowledging, so the server's credit window pauses its pushes until the
-//! window is drawn again. Pane sizes go out as `Resize` (at most one per
-//! terminal per frame); the display's refresh rate goes out as `Pace`.
+//! updates to its [`TermView`](crate::term_view::TermView)s in place, so the
+//! inbox never grows while the window is hidden. `ui` routes keyboard and
+//! mouse input, draws the chrome (menu bar, banner, tab bar) and the panes,
+//! prepares the visible grids with `jetty-render`, and then acknowledges
+//! every applied update with `FrameDone`. Acknowledging only after drawing
+//! means a hidden window stops acknowledging, so the server's credit window
+//! pauses its pushes until the window is drawn again. Pane sizes go out as
+//! `Resize` (at most one per terminal per frame); the display's refresh rate
+//! goes out as `Pace`.
 //!
-//! Nothing here waits on the socket: [`Connection`](crate::conn::Connection) queues outgoing
-//! messages and its reader thread wakes the UI with a repaint request. Connecting (and
-//! restarting the server) runs the injected [`Connect`] on a short-lived
-//! background thread; the window never connects itself.
+//! Nothing here waits on the socket: [`Connection`](crate::conn::Connection)
+//! queues outgoing messages and its reader thread wakes the UI with a repaint
+//! request. Connecting (and restarting the server) runs the injected
+//! [`Connect`] on a short-lived background thread; the window never connects
+//! itself.
 //!
-//! This file stays past 400 lines for two reasons: the module list below (the module-docs scan reads it)
-//! and the [`ClientApp`] struct (the field ratchet in `layering` reads its fields here).
+//! This file stays past 400 lines for two reasons: the module list below (the
+//! module-docs scan reads it) and the [`ClientApp`] struct (the field ratchet
+//! in `layering` reads its fields here).
 //!
-//! Submodules: `options` (what the composition root hands the app: [`AppOptions`],
-//! [`first_launch`], [`native_options`]), `new` ([`ClientApp::new`]), `bindings` (the configured
-//! key bindings and the profiles' state), `link` (the connection's lifecycle: connecting,
-//! restarting, the link's end), `pace` (`Pace`, `FrameDone` and the latency trace), `screenshot`
-//! (the `--screenshot` debug option), `frame` (the two frame functions eframe calls, `logic_frame`
-//! and `ui_frame`), `session` (the server's messages),
-//! `keys` (keyboard routing, focus movement, tab cycling, scrolling), `shortcuts` (what a shortcut
-//! does and doing it), `paste_check` (a paste's route to a terminal), `modes` (entering and ending
-//! the keyboard mode), `ime` (input-method
-//! composition), `menus` (the menu bar
-//! from the keyboard), `command` (menu and palette
-//! commands, and the window's facts for them), `profiles` (starting a launch), `requests` (asking the server for
-//! the selected text and the word at a click), `dialogs` (the modal dialogs and their type), `dialog_slot` (the one owner
+//! Submodules: `options` (what the composition root hands the app:
+//! [`AppOptions`], [`first_launch`], [`native_options`]), `new`
+//! ([`ClientApp::new`]), `bindings` (the configured key bindings and the
+//! profiles' state), `link` (the connection's lifecycle: connecting,
+//! restarting, the link's end), `pace` (`Pace`, `FrameDone` and the latency
+//! trace), `screenshot` (the `--screenshot` debug option), `frame` (the two
+//! frame functions eframe calls, `logic_frame` and `ui_frame`), `session`
+//! (the server's messages), `keys` (keyboard routing, focus movement, tab
+//! cycling, scrolling), `shortcuts` (what a shortcut does and doing it),
+//! `paste_check` (a paste's route to a terminal), `modes` (entering and
+//! ending the keyboard mode), `ime` (input-method composition), `menus` (the
+//! menu bar from the keyboard), `command` (menu and palette commands, and the
+//! window's facts for them), `profiles` (starting a launch), `requests`
+//! (asking the server for the selected text and the word at a click),
+//! `dialogs` (the modal dialogs and their type), `dialog_slot` (the one owner
 //! of opening and closing them), `dialog_frame` (the frame they share),
-//! `help` (the Help menu's dialogs),
-//! `consent`, `held_dialog`, `name_dialog`, `paste_dialog` and `reopen`
-//! (those dialogs' views and builders), `galley_cache` (long text laid out
-//! once for the activity panel and the consent dialog),
-//! `client_state` (saving the scratch height and the Overview layout),
-//! `menu_settings` (zoom, tab style, tab position, saving the font size,
-//! through `crate::settings_state`), `settings_dialog` (the settings
-//! dialog's state and the one way settings reach the window), `pointer`
-//! (mouse and wheel), `drags`
-//! (separator and activity panel edge drags), `scrollbar` (the
-//! scrollbar in the window), `chrome` (the menu bar, banner and tab bar drawn, the window's title and opacity),
-//! `panes` (the panes drawn: geometry, grids, paint, separators), `banner` (the banner's glue: its link, its "Later", its drawing), `notice` (the notice
-//! line and the resize-mode hint), `render_changes` (what the renderer
-//! picks up when it is next locked), `scratch` (the drop-down scratch
-//! terminal), `windows` (opening
-//! windows, dragging tabs between them), `workspaces` (the workspace list,
-//! workspace commands, renaming, and the preferences the server needs),
-//! `activity` (the activity panel beside agent terminals), `overview`
-//! (the Overview: a centred sheet over the whole dimmed window, or all of
-//! the window under the menu bar when it has no workspace), `empty_window`
-//! (a window with no workspace, showing only the Overview), `raise`
-//! (raising this window and others with activation tokens, reporting window
-//! focus), `search` (the
-//! search bar: its keys, the server's answers, the highlights and the
-//! overlay),
-//! `select_mode` (keyboard select-and-copy: its keys, cursor and hint), `links`
-//! (the link under the pointer: its requests, underline and hand pointer), `link_pill`
-//! (the pill under an armed link),
+//! `help` (the Help menu's dialogs), `consent`, `held_dialog`, `name_dialog`,
+//! `paste_dialog` and `reopen` (those dialogs' views and builders),
+//! `galley_cache` (long text laid out once for the activity panel and the
+//! consent dialog), `client_state` (saving the scratch height and the
+//! Overview layout), `menu_settings` (zoom, tab style, tab position, saving
+//! the font size, through `crate::settings_state`), `settings_dialog` (the
+//! settings dialog's state and the one way settings reach the window),
+//! `pointer` (mouse and wheel), `drags` (separator and activity panel edge
+//! drags), `scrollbar` (the scrollbar in the window), `chrome` (the menu bar,
+//! banner and tab bar drawn, the window's title and opacity), `panes` (the
+//! panes drawn: geometry, grids, paint, separators), `banner` (the banner's
+//! glue: its link, its "Later", its drawing), `notice` (the notice line and
+//! the resize-mode hint), `render_changes` (what the renderer picks up when
+//! it is next locked), `scratch` (the drop-down scratch terminal), `windows`
+//! (opening windows, dragging tabs between them), `workspaces` (the workspace
+//! list, workspace commands, renaming, and the preferences the server needs),
+//! `activity` (the activity panel beside agent terminals), `overview` (the
+//! Overview: a centred sheet over the whole dimmed window, or all of the
+//! window under the menu bar when it has no workspace), `empty_window` (a
+//! window with no workspace, showing only the Overview), `raise` (raising
+//! this window and others with activation tokens, reporting window focus),
+//! `search` (the search bar: its keys, the server's answers, the highlights
+//! and the overlay), `select_mode` (keyboard select-and-copy: its keys,
+//! cursor and hint), `links` (the link under the pointer: its requests,
+//! underline and hand pointer), `link_pill` (the pill under an armed link),
 //! `link_worker` (the thread that checks a link's file, asks the desktop and
-//! opens links and the user guides),
-//! and in tests only `test_support` (a `ClientApp` without a window, over an
-//! in-memory connection), `session_tests` (the connection's production path),
-//! `pointer_tests`, `ime_tests`, `ime_field_tests`, `ime_preview_tests`, `activity_tests`, `links_tests`,
-//! `tab_id_tests`, `paste_tests`, `end_workspace_tests`, `key_tag_tests`,
-//! `key_text_tests`, `keypad_tests`, `overview_tests`,
+//! opens links and the user guides), and in tests only `test_support` (a
+//! `ClientApp` without a window, over an in-memory connection),
+//! `session_tests` (the connection's production path), `pointer_tests`,
+//! `ime_tests`, `ime_field_tests`, `ime_preview_tests`, `activity_tests`,
+//! `links_tests`, `tab_id_tests`, `paste_tests`, `end_workspace_tests`,
+//! `key_tag_tests`, `key_text_tests`, `keypad_tests`, `overview_tests`,
 //! `system_fonts_tests` and `tab_bar_tests`.
 
 mod activity;

@@ -1,11 +1,11 @@
-//! The modal dialogs' type ([`Dialog`], what [`Confirmed`] does, where a paste came from) and
-//! their dispatcher: showing the open one (the command palette,
-//! a confirmation, the Reopen dialog, renaming a tab or a workspace, naming
-//! a new workspace, the paste dialog) and carrying out its choice. The
+//! The modal dialogs' type ([`Dialog`], what [`Confirmed`] does, where a
+//! paste came from) and their dispatcher: showing the open one (the command
+//! palette, a confirmation, the Reopen dialog, renaming a tab or a workspace,
+//! naming a new workspace, the paste dialog) and carrying out its choice. The
 //! consent dialog is `consent`, the Reopen model is `crate::reopen`.
 //!
-//! This file stays past 400 lines: [`Dialog`]'s variants and the dispatcher's one `match` over them
-//! belong together.
+//! This file stays past 400 lines: [`Dialog`]'s variants and the dispatcher's
+//! one `match` over them belong together.
 
 use egui::Ui;
 use jetty_config::Action;

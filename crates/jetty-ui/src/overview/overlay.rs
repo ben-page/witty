@@ -1,20 +1,20 @@
-//! The overlay's state, [`OverviewState`]: the list (its rows and
-//! selection, [`ListState`] in `list_state`), the preview, which follows the
-//! selection ([`PreviewState`] in `preview_state`), the row menu
-//! ([`RowMenu`] in `menu_state`), the keyboard's part and toolbar item, the
-//! paste pin, and what the window must do ([`Effect`]s and an
-//! [`OverviewDialog`]). Its keys are in `keys` and what the pointer did, and
-//! how it is applied, in `feedback`. Every field is private: those files and
-//! the drawing (`frame`, `toolbar`, `rows`, `row_menu`) go through methods.
+//! The overlay's state, [`OverviewState`]: the list (its rows and selection,
+//! [`ListState`] in `list_state`), the preview, which follows the selection
+//! ([`PreviewState`] in `preview_state`), the row menu ([`RowMenu`] in
+//! `menu_state`), the keyboard's part and toolbar item, the paste pin, and
+//! what the window must do ([`Effect`]s and an [`OverviewDialog`]). Its keys
+//! are in `keys` and what the pointer did, and how it is applied, in
+//! `feedback`. Every field is private: those files and the drawing (`frame`,
+//! `toolbar`, `rows`, `row_menu`) go through methods.
 //!
 //! Its list (selection, clicks, filter, grouping, folds) is the child
-//! `listing`, its row menu (opening it, its keys, choosing a row action)
-//! the child `menu`, the previewed terminal (its keys, screen, stream and dwell) the
-//! child `previewed`.
+//! `listing`, its row menu (opening it, its keys, choosing a row action) the
+//! child `menu`, the previewed terminal (its keys, screen, stream and dwell)
+//! the child `previewed`.
 //!
-//! Logic only, tested without a window: the window feeds it views, keys
-//! and screen updates, draws it (`frame::draw`), applies what the pointer
-//! did (`apply`, after the draw) and carries out its effects.
+//! Logic only, tested without a window: the window feeds it views, keys and
+//! screen updates, draws it (`frame::draw`), applies what the pointer did
+//! (`apply`, after the draw) and carries out its effects.
 
 mod listing;
 mod menu;

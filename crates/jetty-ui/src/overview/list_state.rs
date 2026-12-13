@@ -1,19 +1,19 @@
-//! The Overview's list: its rows for one window, each with what it shows
-//! and where it sits ([`Entry`]); the grouping, filter, search and folds
-//! they are built with; the view they are built from and what the view
-//! says (each terminal's status, Clear all, the Show labels); the
-//! selection, and the pin that keeps a selected row in place; the click
-//! sequence that holds the rows; and the list's metrics as last drawn.
+//! The Overview's list: its rows for one window, each with what it shows and
+//! where it sits ([`Entry`]); the grouping, filter, search and folds they are
+//! built with; the view they are built from and what the view says (each
+//! terminal's status, Clear all, the Show labels); the selection, and the pin
+//! that keeps a selected row in place; the click sequence that holds the
+//! rows; and the list's metrics as last drawn.
 //!
 //! The click sequence is in the child `clicks`, the list's metrics (heights,
-//! spans, paging, the last draw) in `metrics` and the options and folds in `options`; each is an
-//! `impl ListState` block that read its private fields.
+//! spans, paging, the last draw) in `metrics` and the options and folds in
+//! `options`; each is an `impl ListState` block that read its private fields.
 //!
 //! Logic only. The overlay (`OverviewState`) owns one and follows what
 //! [`refresh`](ListState::refresh) and [`select`](ListState::select) report
 //! with the preview and the row menu. Rows are rebuilt when the view, the
-//! options, the folds or the window's inputs (Recently closed, its
-//! workspace) change, never per frame.
+//! options, the folds or the window's inputs (Recently closed, its workspace)
+//! change, never per frame.
 
 mod clicks;
 mod metrics;

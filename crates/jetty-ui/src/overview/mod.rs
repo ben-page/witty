@@ -1,34 +1,32 @@
-//! The Overview: one list of rows over every workspace, its grouping,
-//! filter and search, selection, row actions and what each action does (the
-//! model), and the overlay a window draws (a centred sheet over the dimmed
-//! window, or the whole pane area of a window with no workspace: the
-//! toolbar, rows, Clear all, a live preview you can type into, the row
-//! menu).
+//! The Overview: one list of rows over every workspace, its grouping, filter
+//! and search, selection, row actions and what each action does (the model),
+//! and the overlay a window draws (a centred sheet over the dimmed window, or
+//! the whole pane area of a window with no workspace: the toolbar, rows,
+//! Clear all, a live preview you can type into, the row menu).
 //!
 //! The model is pure data in, data out: `OverviewView` is the server's
 //! snapshot; [`rows`] (in `model`, with its children `status` and
 //! `workspace`) flattens it for one window into the rows `row_types` defines,
 //! [`row_actions`] (in `actions`, with its child `quit_all`, the Quit and End
-//! Everything list's text) says what a row offers and [`outcome`]
-//! what choosing an action does. The overlay's state is logic tested
-//! without a window: `overlay` (`OverviewState`: the parts below, the
-//! keyboard position, the effects and the dialog for the window) with
-//! `overlay_types` (its plain types: `KeyboardAt`, `ToolbarItem`, `Effect`)
-//! and its children `listing`, `menu` and `previewed`, `keys` (its keys),
-//! `list_state` (the list's rows and selection, with its children `clicks`,
-//! the click sequence on the rows, `metrics`, heights and paging, and
-//! `options`, its filter, grouping and folds), `preview_state` (the preview,
-//! the screen it shows and the keys typed into it, with its child `grid`, the
-//! part of the screen that fits),
-//! `menu_state` (the row menu) and `paste_pin` (where a requested paste
-//! goes, while it may arrive). `frame`, `toolbar`, `rows` (with its child
-//! `paint`, one row's painting, and `card`, the workspace grouping's cards), `row_menu` and `preview` draw it, from the
-//! text `row_text` builds, and return what the pointer did (`feedback`),
-//! which the state applies after the draw; the window carries out its
-//! effects and shows its dialogs (`dialogs`). The tests: `tests` (the
-//! model, and the fixtures the others share), `overlay_tests` (the whole
-//! overlay), `list_state_tests`, `preview_state_tests` and
-//! `row_text_tests`.
+//! Everything list's text) says what a row offers and [`outcome`] what
+//! choosing an action does. The overlay's state is logic tested without a
+//! window: `overlay` (`OverviewState`: the parts below, the keyboard
+//! position, the effects and the dialog for the window) with `overlay_types`
+//! (its plain types: `KeyboardAt`, `ToolbarItem`, `Effect`) and its children
+//! `listing`, `menu` and `previewed`, `keys` (its keys), `list_state` (the
+//! list's rows and selection, with its children `clicks`, the click sequence
+//! on the rows, `metrics`, heights and paging, and `options`, its filter,
+//! grouping and folds), `preview_state` (the preview, the screen it shows and
+//! the keys typed into it, with its child `grid`, the part of the screen that
+//! fits), `menu_state` (the row menu) and `paste_pin` (where a requested
+//! paste goes, while it may arrive). `frame`, `toolbar`, `rows` (with its
+//! child `paint`, one row's painting, and `card`, the workspace grouping's
+//! cards), `row_menu` and `preview` draw it, from the text `row_text` builds,
+//! and return what the pointer did (`feedback`), which the state applies
+//! after the draw; the window carries out its effects and shows its dialogs
+//! (`dialogs`). The tests: `tests` (the model, and the fixtures the others
+//! share), `overlay_tests` (the whole overlay), `list_state_tests`,
+//! `preview_state_tests` and `row_text_tests`.
 
 mod actions;
 mod card;
