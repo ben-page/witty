@@ -21,7 +21,7 @@ sandbox() {
 #!/bin/sh
 echo "\$*" >>"$D/cargo.log"
 case "\$*" in *"\${CARGO_FAILS:-#none#}"*) exit 101 ;; esac
-case "\$1" in tree) printf '%s\n' "\${CARGO_TREE_OUT:-}" ;; esac
+case "\$1" in tree) printf '%s\n' "\${CARGO_TREE_OUT:-}" ;; doc) echo "\$RUSTDOCFLAGS" >"$D/docflags" ;; esac
 exit 0
 STUB
   chmod +x "$D/bin/cargo"
@@ -110,6 +110,20 @@ t_a_macos_build_break_fails_the_gate() {
     && grep -q -e '--features jetty-platform/window-session -- -D warnings$' <<<"$line" \
     && ! grep -q -e '^test' "$D/cargo.log" && ! grep -q -e 'deny' "$D/cargo.log" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
+}
+t_the_docs_build_with_warnings_denied_before_the_tests() {
+  sandbox l; out="$(run)"; rc=$?
+  line="$(grep -e '^doc ' "$D/cargo.log")"
+  [ $rc -eq 0 ] && [ "$(wc -l <<<"$line")" -eq 1 ] && grep -q -e '--locked' <<<"$line" \
+    && grep -q -e '--workspace' <<<"$line" && grep -q -e '--no-deps' <<<"$line" \
+    && ! grep -q -e '--document-private-items' <<<"$line" && [ "$(cat "$D/docflags")" = "-D warnings" ] \
+    && [ "$(grep -n -e '^doc ' "$D/cargo.log" | cut -d: -f1)" -lt "$(grep -n -e '^test' "$D/cargo.log" | cut -d: -f1)" ] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
+}
+t_a_doc_error_fails_the_gate() {
+  sandbox m; out="$(CARGO_FAILS=doc run)"; rc=$?
+  [ $rc -ne 0 ] && grep -q -e '^doc ' "$D/cargo.log" && ! grep -q -e '^test' "$D/cargo.log" \
+    && ! grep -q -e 'deny' "$D/cargo.log" && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
 }
 
 for t in $(declare -F | awk '{print $3}' | grep '^t_'); do "$t"; done

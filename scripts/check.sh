@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Pre-commit gate: fmt, script tests, clippy (the workspace, then each shipped app alone), Windows and macOS checks,
-# tests, cargo-deny. Runs from the repo root. Every cargo command that resolves dependencies runs `--locked`, so a stale
+# docs, tests, cargo-deny. Runs from the repo root. Every cargo command that resolves dependencies runs `--locked`, so a stale
 # Cargo.lock fails here.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -34,5 +34,7 @@ cargo clippy --locked --target x86_64-pc-windows-gnu "${portable[@]}" --features
   -- -D warnings
 cargo clippy --locked --target aarch64-apple-darwin "${portable[@]}" -p jetty-config -p jetty-persist -p jetty-preview \
   -p jetty-render -p jetty-tray --features jetty-platform/window-session -- -D warnings
+# The public docs, as a reader sees them (no `--document-private-items`: only that build lacks the private-link lint).
+RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps
 cargo test --locked --workspace
 cargo deny --locked check
