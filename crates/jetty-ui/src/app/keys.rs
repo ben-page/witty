@@ -1220,7 +1220,10 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
             app.frame(vec![press_with(Key::T, mods), release(Key::T, mods)]);
             assert!(app.mode.menu().is_none(), "{mods:?} opened a menu");
             let sent = app.take_sent();
-            assert!(sent.iter().any(|m| key_to_1(m, 't', ctrl)), "{mods:?}: {sent:?}");
+            assert!(
+                sent.iter().any(|m| key_to_1(m, 't', ctrl)),
+                "{mods:?}: {sent:?}"
+            );
         }
     }
 

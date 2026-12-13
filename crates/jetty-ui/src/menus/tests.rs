@@ -2730,7 +2730,10 @@ fn a_window_that_fits_the_overview_button_but_not_the_pill_keeps_the_button() {
             let drawn = c.borrow();
             (drawn.has_text("Overview"), drawn.has_text(PILL_TEXT))
         });
-        assert!(button || !pill, "the pill shows without the button at {width}");
+        assert!(
+            button || !pill,
+            "the pill shows without the button at {width}"
+        );
         if button && !pill {
             button_only.push(width);
         }
