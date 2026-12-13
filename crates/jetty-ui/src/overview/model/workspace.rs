@@ -1,18 +1,16 @@
 //! The list by workspace: each workspace's section with its terminals,
-//! sub-grouped by worktree, then Recently closed, and the repo line of a
-//! workspace's header. A child of `model`, so it reaches the row builders
+//! sub-grouped by worktree, and the repo line of a workspace's header
+//! (Recently closed is in the status view). A child of `model`, so it reaches the row builders
 //! there.
 
-use jetty_protocol::{ContextView, OverviewTerminal, OverviewWorkspace, SessionView, WindowId};
+use jetty_protocol::{ContextView, OverviewTerminal, OverviewWorkspace, WindowId};
 
 use super::{Entry, SCRATCH_TITLE, terminal_matches, terminal_row, terminal_title};
 use crate::context::branch_label;
 use crate::overview::row_types::{Collapsed, Keep, ListOptions, Place, Row, StateFilter};
 
-#[allow(clippy::too_many_arguments)] // the row builder's inputs are separate borrows of the view and the UI state
 pub(super) fn workspace_view(
     order: &[&OverviewWorkspace],
-    closed: &[SessionView],
     opts: &ListOptions,
     query: &str,
     collapsed: &Collapsed,
@@ -37,28 +35,6 @@ pub(super) fn workspace_view(
             here,
             out,
         );
-    }
-
-    if filter != StateFilter::All {
-        return;
-    }
-    let lower = |s: &SessionView| s.title.to_lowercase().contains(query);
-    let sessions: Vec<&SessionView> = closed.iter().filter(|s| !searching || lower(s)).collect();
-    if sessions.is_empty() {
-        return;
-    }
-    let folded = collapsed.closed() && !searching;
-    out.push(Row::ClosedHeader {
-        count: sessions.len(),
-        collapsed: folded,
-    });
-    if !folded {
-        out.extend(sessions.into_iter().map(|s| Row::Closed {
-            session: s.id,
-            title: s.title.to_string(),
-            cwd: s.cwd.as_deref().map(str::to_owned),
-            has_command: s.last_command.as_deref().is_some_and(|c| !c.is_empty()),
-        }));
     }
 }
 

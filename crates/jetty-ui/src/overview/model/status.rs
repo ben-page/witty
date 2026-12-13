@@ -1,13 +1,14 @@
 //! The list by status: a heading per status, the quiet terminals folded
-//! under Quiet. A child of `model`, so it reaches the row builders there.
+//! under Quiet, then Recently closed. A child of `model`, so it reaches the row builders there.
 
-use jetty_protocol::{OverviewWorkspace, StatusView, WindowId};
+use jetty_protocol::{OverviewWorkspace, SessionView, StatusView, WindowId};
 
 use super::{SCRATCH_TITLE, terminal_matches, terminal_row, terminal_title};
 use crate::overview::row_types::{Collapsed, Keep, Row, STATUS_ORDER};
 
 pub(super) fn status_view(
     order: &[&OverviewWorkspace],
+    closed: &[SessionView],
     query: &str,
     collapsed: &Collapsed,
     here: Option<WindowId>,
@@ -70,5 +71,33 @@ pub(super) fn status_view(
         if !folded {
             out.extend(quiet.into_iter().cloned());
         }
+    }
+
+    closed_rows(closed, query, collapsed, out);
+}
+
+/// Recently closed: a header with its sessions whose title holds the
+/// lowercased `query`, folded unless searching; nothing when none is left.
+fn closed_rows(closed: &[SessionView], query: &str, collapsed: &Collapsed, out: &mut Vec<Row>) {
+    let searching = !query.is_empty();
+    let sessions: Vec<&SessionView> = closed
+        .iter()
+        .filter(|s| !searching || s.title.to_lowercase().contains(query))
+        .collect();
+    if sessions.is_empty() {
+        return;
+    }
+    let folded = collapsed.closed() && !searching;
+    out.push(Row::ClosedHeader {
+        count: sessions.len(),
+        collapsed: folded,
+    });
+    if !folded {
+        out.extend(sessions.into_iter().map(|s| Row::Closed {
+            session: s.id,
+            title: s.title.to_string(),
+            cwd: s.cwd.as_deref().map(str::to_owned),
+            has_command: s.last_command.as_deref().is_some_and(|c| !c.is_empty()),
+        }));
     }
 }

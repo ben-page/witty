@@ -22,7 +22,7 @@ tray, so everything below is reachable without one.
   a restart (in `client-state.json` under `~/.local/state/jetty`). Show and the search last only while the window is
   open, so a filter left on never hides a terminal that needs you the next time.
 - **Search** (Ctrl+F, or click the box) matches a terminal's title, workspace, folder and branch, case ignored, and a
-  Recently closed session's title (Recently closed is in the workspace view only). It also finds sessions in folded
+  Recently closed session's title (Recently closed is in the status view). It also finds sessions in folded
   sections. The box takes a paste (your Paste shortcut) and types nothing for a shortcut such as Alt+letter. Outside
   the preview, Escape clears a search; with none, it closes the Overview. With the keyboard in the
   preview, Escape goes to the terminal.
@@ -30,7 +30,7 @@ tray, so everything below is reachable without one.
   quiet, New output, in that order, each heading with its count. Empty headings are hidden. Idle sessions are under
   **Quiet**, folded until you open it. Within a heading, sessions keep their workspace, tab and pane order, so a row
   moves only when its status changes. A workspace's scratch terminal is listed after its tabs, titled "scratch".
-  Recently closed is listed only in the workspace view.
+  **Recently closed** follows Quiet, folded until you open it, and lists sessions you can restore.
 - In a wide list a row is one line: the workspace, the title, and at the right the folder (`~` for your home folder)
   and the branch. In a narrow list a row takes two lines: the title, then workspace · folder · branch. The
   [`[overview] rows`](settings.md#overview) setting can fix either.
@@ -38,8 +38,8 @@ tray, so everything below is reachable without one.
   header shows the workspace's name, its repository and branch (`jetty · main`), and its window, or "detached". The
   repository is left out when the workspace is named after it. Terminals in several worktrees are grouped under a
   heading per worktree, and the header names only the repository; all in one worktree, they get no heading. Terminals
-  of several repositories list the repositories' names. **Recently closed** lists sessions you can restore. **Show** narrows the list to one status (All, Needs you, Failed,
-  Done, Working, Gone quiet, New output).
+  of several repositories list the repositories' names. **Show** narrows the list to one status (All, Needs you,
+  Failed, Done, Working, Gone quiet, New output).
 - **Clear all**, under the list, marks every Done, Failed and New output session seen, in every workspace. It shows
   only when there is one.
 - The **preview** shows the selected terminal live. Move the keyboard into it (Ctrl+Tab cycles the list, the toolbar and

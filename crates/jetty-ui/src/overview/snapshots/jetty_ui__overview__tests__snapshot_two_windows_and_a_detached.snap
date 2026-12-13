@@ -11,5 +11,3 @@ expression: "render(&all_rows(&v, &closed, Some(2)))"
   psql staging  [Idle]  muted
 ▾ old  detached
   ssh box  [Idle]
-▾ Recently Closed (1)
-  htop  /tmp

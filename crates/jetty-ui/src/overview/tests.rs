@@ -454,31 +454,19 @@ fn snapshot_filter_needs_you() {
 #[test]
 fn snapshot_collapsed_and_closed() {
     let mut c = Collapsed::default();
-    c.toggle_workspace(WorkspaceId::from(1));
     c.toggle_closed();
     let closed = [
         session(9, "htop", Some("/tmp"), None),
         session(8, "npm start", Some("/web"), Some("npm start")),
     ];
-    let r = rows(
-        &sample(),
-        &closed,
-        &workspace_list(StateFilter::All),
-        &c,
-        None,
-        None,
-    );
-    insta::assert_snapshot!(render(&r));
+    let r = rows(&sample(), &closed, &status_list(""), &c, None, None);
+    insta::assert_snapshot!(render_status(&r));
     c.toggle_closed();
-    let r = rows(
-        &sample(),
-        &closed,
-        &workspace_list(StateFilter::All),
-        &c,
-        None,
-        None,
+    let r = rows(&sample(), &closed, &status_list(""), &c, None, None);
+    insta::assert_snapshot!(
+        "snapshot_collapsed_and_closed_open_closed",
+        render_status(&r)
     );
-    insta::assert_snapshot!("snapshot_collapsed_and_closed_open_closed", render(&r));
 }
 
 #[test]
@@ -692,7 +680,7 @@ fn single_worktree_workspace_has_no_group_row() {
 }
 
 /// Workspace 1 (shown here, two terminals), workspace 2 (one terminal,
-/// folded), workspace 3 (empty), and one recently closed session.
+/// folded), and workspace 3 (empty).
 fn card_rows() -> Vec<Row> {
     let v = view(vec![
         ws(
@@ -709,7 +697,7 @@ fn card_rows() -> Vec<Row> {
     c.toggle_workspace(WorkspaceId::from(2));
     rows(
         &v,
-        &[session(9, "htop", None, None)],
+        &[],
         &workspace_list(StateFilter::All),
         &c,
         Some(WindowId::from(1)),
@@ -730,8 +718,6 @@ fn card_parts_cover_each_workspace() {
             CardPart::Last,
             CardPart::HeaderOnly,
             CardPart::HeaderOnly,
-            CardPart::None,
-            CardPart::None,
         ]
     );
     // The status grouping has no cards.
@@ -761,12 +747,9 @@ fn cards_are_spaced_apart_and_padded_at_the_bottom() {
         h,
         2.0 * h,
         one,
-        // Each later card, and Recently closed after a card, starts after
-        // a gap.
+        // Each later card starts after a gap.
         one + CARD_GAP + h,
         one + 2.0 * (CARD_GAP + h),
-        one + 3.0 * (CARD_GAP + h),
-        one + 3.0 * (CARD_GAP + h) + h,
     ];
     assert_eq!(tops, want);
 }
@@ -854,11 +837,22 @@ fn select_next_skips_headers_and_clamps() {
     let closed = [session(9, "htop", None, None)];
     let mut v = sample();
     v.desktop = services(true, false, true);
-    let r = all_rows(&v, &closed, Some(1));
+    let r = by_status(
+        &v,
+        &closed,
+        &status_list(""),
+        &Collapsed::with_folds(true, false),
+        None,
+    );
     let sel: Vec<usize> = (0..r.len())
-        .filter(|&i| !matches!(r[i], Row::Notice { .. } | Row::Group { .. }))
+        .filter(|&i| {
+            !matches!(
+                r[i],
+                Row::Notice { .. } | Row::StatusHeader { .. } | Row::QuietHeader { .. }
+            )
+        })
         .collect();
-    // The notice at 0 is skipped; the first selectable row is the first workspace.
+    // The notice and the status headings are skipped; the first selectable row is the first terminal.
     assert_eq!(select_next(&r, None, 1), Some(sel[0]));
     assert_eq!(select_next(&r, None, -1), Some(*sel.last().unwrap()));
     assert_eq!(select_next(&r, Some(sel[0]), -1), Some(sel[0]));
@@ -969,7 +963,15 @@ fn move_to_new_window_is_offered_for_a_pane_of_a_single_tab_split() {
 fn row_actions_by_row_kind() {
     use RowAction::*;
     let v = sample();
-    let r = all_rows(&v, &[session(9, "x", None, Some("ls"))], Some(1));
+    let closed = [session(9, "x", None, Some("ls"))];
+    let r = all_rows(&v, &[], Some(1));
+    let by_status_rows = by_status(
+        &v,
+        &closed,
+        &status_list(""),
+        &Collapsed::with_folds(true, false),
+        None,
+    );
     // A needs-you terminal with a split-free tab among two tabs, four other workspaces' worth of targets.
     assert_eq!(
         row_actions(&row_of(&r, 1), &v, &[], WindowMode::Window),
@@ -1000,12 +1002,15 @@ fn row_actions_by_row_kind() {
         row_actions(&ws_row(&r, 1), &v, &[], WindowMode::Window),
         vec![EndWorkspace]
     );
-    let closed = r.iter().find(|x| matches!(x, Row::Closed { .. })).unwrap();
+    let closed = by_status_rows
+        .iter()
+        .find(|x| matches!(x, Row::Closed { .. }))
+        .unwrap();
     assert_eq!(
         row_actions(closed, &v, &[], WindowMode::Window),
         vec![Restore]
     );
-    let header = r
+    let header = by_status_rows
         .iter()
         .find(|x| matches!(x, Row::ClosedHeader { .. }))
         .unwrap();
@@ -1369,7 +1374,13 @@ fn restore_with_command_asks() {
         session(9, "htop", None, None),
         session(7, "idle", None, Some("")),
     ];
-    let r = all_rows(&v, &closed, Some(1));
+    let r = by_status(
+        &v,
+        &closed,
+        &status_list(""),
+        &Collapsed::with_folds(true, false),
+        None,
+    );
     let closed_rows: Vec<&Row> = r
         .iter()
         .filter(|x| matches!(x, Row::Closed { .. }))
@@ -1469,6 +1480,101 @@ fn by_status(
     keep: Option<Keep>,
 ) -> Vec<Row> {
     rows(v, closed, opts, c, Some(WindowId::from(1)), keep)
+}
+
+#[test]
+fn recently_closed_follows_quiet_in_the_status_view() {
+    let v = view(vec![ws(
+        1,
+        "w",
+        Some(1),
+        None,
+        vec![tab(
+            10,
+            "t",
+            vec![
+                term(1, "claude", StatusView::NeedsYou),
+                term(2, "zsh", StatusView::Idle),
+            ],
+        )],
+    )]);
+    let closed = [
+        session(9, "htop", None, None),
+        session(8, "vim", None, None),
+    ];
+    let r = by_status(
+        &v,
+        &closed,
+        &status_list(""),
+        &Collapsed::with_folds(false, false),
+        None,
+    );
+    let tail: Vec<&Row> = r.iter().rev().take(5).rev().collect();
+    assert!(matches!(tail[0], Row::QuietHeader { .. }), "{tail:?}");
+    assert!(matches!(tail[1], Row::Terminal { .. }), "{tail:?}");
+    assert!(
+        matches!(
+            tail[2],
+            Row::ClosedHeader {
+                count: 2,
+                collapsed: false
+            }
+        ),
+        "{tail:?}"
+    );
+    assert!(matches!(tail[3], Row::Closed { .. }), "{tail:?}");
+    assert!(matches!(tail[4], Row::Closed { .. }), "{tail:?}");
+}
+
+#[test]
+fn the_workspace_view_lists_no_recently_closed() {
+    let closed = [
+        session(9, "htop", None, None),
+        session(8, "vim", None, None),
+    ];
+    let r = all_rows(&sample(), &closed, Some(1));
+    assert!(
+        !r.iter()
+            .any(|x| matches!(x, Row::ClosedHeader { .. } | Row::Closed { .. }))
+    );
+}
+
+#[test]
+fn a_folded_quiet_still_shows_recently_closed_after_it() {
+    let closed = [session(9, "htop", None, None)];
+    let r = by_status(
+        &sample(),
+        &closed,
+        &status_list(""),
+        &Collapsed::default(),
+        None,
+    );
+    let quiet = r
+        .iter()
+        .position(|x| {
+            matches!(
+                x,
+                Row::QuietHeader {
+                    collapsed: true,
+                    ..
+                }
+            )
+        })
+        .expect("a folded Quiet");
+    assert!(matches!(r[quiet + 1], Row::ClosedHeader { .. }));
+}
+
+#[test]
+fn searching_the_status_view_finds_a_closed_session_by_title() {
+    let closed = [session(9, "htop", Some("/tmp"), None)];
+    let folded = Collapsed::with_folds(true, true);
+    let run = |q: &str| by_status(&sample(), &closed, &status_list(q), &folded, None);
+    assert!(
+        !run("htp")
+            .iter()
+            .any(|x| matches!(x, Row::ClosedHeader { .. } | Row::Closed { .. }))
+    );
+    assert!(run("htop").iter().any(|x| matches!(x, Row::Closed { .. })));
 }
 
 #[test]
@@ -1647,23 +1753,16 @@ fn search_opens_folded_workspaces_and_recently_closed() {
     c.toggle_workspace(WorkspaceId::from(1));
     c.toggle_closed();
     let closed = [session(9, "htop", Some("/tmp"), None)];
-    let opts = |q: &str| ListOptions {
-        group: GroupBy::Workspace,
-        query: q.to_owned(),
-        ..Default::default()
+    let run = |group: GroupBy, q: &str| {
+        let opts = ListOptions {
+            group,
+            query: q.to_owned(),
+            ..Default::default()
+        };
+        rows(&sample(), &closed, &opts, &c, Some(WindowId::from(1)), None)
     };
-    let run = |q: &str| {
-        rows(
-            &sample(),
-            &closed,
-            &opts(q),
-            &c,
-            Some(WindowId::from(1)),
-            None,
-        )
-    };
-    assert_eq!(ids(&run("plan")), vec![1]);
-    let r = run("htop");
+    assert_eq!(ids(&run(GroupBy::Workspace, "plan")), vec![1]);
+    let r = run(GroupBy::Status, "htop");
     assert!(r.iter().any(|x| matches!(x, Row::Closed { .. })));
     assert_eq!(ids(&r), Vec::<u64>::new());
 }

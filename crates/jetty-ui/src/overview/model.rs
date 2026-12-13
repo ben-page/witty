@@ -1,4 +1,4 @@
-//! The Overview's rows: notices, the older build's terminals, sections, sub-groups, terminals and Recently closed.
+//! The Overview's rows: notices, the older build's terminals, sections, sub-groups, terminals and, by status, Recently closed.
 //!
 //! `row_types` holds the row and option types. Here are the list's entry
 //! point and the row builders its children share: `status` (the list by
@@ -49,10 +49,10 @@ pub(crate) fn terminal_title(t: &OverviewTerminal, tab_title: &str) -> String {
 ///
 /// By workspace: every workspace (this window's first, then the other shown
 /// ones in the server's order, then detached ones, newest detached first)
-/// with its terminals, then Recently closed. A terminal shows when it
+/// with its terminals. A terminal shows when it
 /// matches `opts.filter` or is `keep` (the selected row, pinned while its
-/// status no longer matches), and matches the query; a workspace or
-/// Recently closed with nothing left disappears. Inside a workspace the
+/// status no longer matches), and matches the query; a workspace with
+/// nothing left disappears. Recently closed is not listed. Inside a workspace the
 /// terminals are grouped by worktree when its terminals are in more than one
 /// (those without context follow ungrouped); in one worktree or none they
 /// are listed in tab order with no group. The scratch terminal is last.
@@ -60,8 +60,9 @@ pub(crate) fn terminal_title(t: &OverviewTerminal, tab_title: &str) -> String {
 /// By status: a heading per status that has terminals (see
 /// [`STATUS_ORDER`](super::row_types::STATUS_ORDER)), its terminals in workspace, tab, then pane order (a
 /// workspace's scratch terminal after its tabs), and Quiet last for the idle
-/// ones; the filter and Recently closed are left out. `keep` lists its terminal under the status
-/// it was selected in.
+/// ones, then Recently closed (folded unless searching, its sessions matched
+/// by title, absent when none is left); the filter is left out. `keep` lists
+/// its terminal under the status it was selected in.
 ///
 /// A non-empty query opens every fold.
 #[must_use]
@@ -83,11 +84,9 @@ pub fn rows(
     let query = opts.query.trim().to_lowercase();
     match opts.group {
         GroupBy::Workspace => {
-            workspace_view(
-                &order, closed, opts, &query, collapsed, here, keep, &mut out,
-            );
+            workspace_view(&order, opts, &query, collapsed, here, keep, &mut out);
         }
-        GroupBy::Status => status_view(&order, &query, collapsed, here, keep, &mut out),
+        GroupBy::Status => status_view(&order, closed, &query, collapsed, here, keep, &mut out),
     }
     out
 }

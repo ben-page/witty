@@ -1070,7 +1070,7 @@ fn recently_closed_folds_from_the_keyboard() {
         Some(t(1)),
         &default_bindings(),
         true,
-        by_workspace(),
+        ListOptions::default(),
     );
     s.set_view(overlay_sample());
     s.refresh(&closed, mine());

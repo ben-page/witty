@@ -9,3 +9,5 @@ expression: render_status(&r)
 ## Working (1)
   cargo watch  [terminal-emulator · - · -]
 ▸ Quiet (2)
+▾ Recently Closed (1)
+  htop  /tmp
