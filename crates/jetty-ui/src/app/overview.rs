@@ -13,11 +13,11 @@ use jetty_protocol::{OverviewRequest, OverviewView, TermUpdate, TerminalId};
 use jetty_render::{GridView, RenderResources};
 
 use super::empty_window::{CloseStep, Toggle};
-use super::ime::ImeTarget;
 use super::raise::Bring;
 use super::{ClientApp, Confirmed, Dialog, PasteFrom, WindowTarget};
 use crate::chrome::color32;
 use crate::command::Command;
+use crate::ime::ImeTarget;
 use crate::key_mode::{InputOwner, Over};
 use crate::mirror::Mirror;
 use crate::overview::OverviewFacts;

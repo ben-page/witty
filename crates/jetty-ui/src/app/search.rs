@@ -10,8 +10,8 @@ use jetty_protocol::{Pos, PosRange, SearchOutcome, TermUpdate, TerminalId};
 use jetty_render::SelRange;
 
 use super::ClientApp;
-use super::ime::ImeTarget;
 use crate::field_text;
+use crate::ime::ImeTarget;
 use crate::key_mode::KeyMode;
 use crate::key_units::KeyUnit;
 use crate::paste_check::PasteKind;

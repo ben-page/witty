@@ -281,9 +281,9 @@ mod tests {
 
     #[test]
     fn opening_the_overview_by_any_route_ends_menu_mode() {
-        use super::super::ime::allowed;
         use super::super::pointer::covers_panes;
         use crate::command::Command;
+        use crate::ime::allowed;
         use crate::key_mode::Over;
         use crate::test_events::{key_event, press_with, release, tap};
         use egui::{Key, Modifiers};

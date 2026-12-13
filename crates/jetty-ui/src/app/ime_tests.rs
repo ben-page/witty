@@ -6,8 +6,8 @@ use egui::{Event, Key, Modifiers};
 use jetty_protocol::{ClientMsg, KeyKind, OverviewRequest, Pos, SplitDir, TermUpdate, TerminalId};
 
 use super::ClientApp;
-use super::ime::cursor_rect;
 use super::test_support::{CELL_PX, FrameIn, split, term, term_view, with_scratch};
+use crate::ime::cursor_rect;
 use crate::selection::Selection;
 use crate::term_view::TermView;
 use crate::test_events::{commit, key_event, preedit, primary, text};

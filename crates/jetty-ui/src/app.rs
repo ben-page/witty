@@ -655,7 +655,7 @@ pub struct ClientApp {
     other_key_tap: Box<dyn KeyTap>,
     keys: KeyRouter,
     /// Input-method composition: the preedit and the terminal it belongs to.
-    ime: ime::ImeUi,
+    ime: crate::ime::ImeUi,
     /// The system's fonts for what the chrome's fonts lack, until egui has them.
     system_fonts: crate::system_fonts::SystemFonts,
     /// The focus last reported to the server.
@@ -860,7 +860,7 @@ impl ClientApp {
             key_focus_lost: false,
             other_key_tap: Box::new(NoKeyTap),
             keys: KeyRouter::default(),
-            ime: ime::ImeUi::default(),
+            ime: crate::ime::ImeUi::default(),
             system_fonts: crate::system_fonts::SystemFonts::start(),
             focus: FocusState::default(),
             selection: SelectionState::default(),

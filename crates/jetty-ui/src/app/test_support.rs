@@ -572,7 +572,7 @@ impl ClientApp {
             key_focus_lost: false,
             other_key_tap: Box::new(jetty_platform::NoKeyTap),
             keys: crate::input_router::KeyRouter::default(),
-            ime: super::ime::ImeUi::default(),
+            ime: crate::ime::ImeUi::default(),
             system_fonts: crate::system_fonts::SystemFonts::none(),
             focus: crate::focus_report::FocusState::default(),
             selection: crate::selection::SelectionState::default(),
