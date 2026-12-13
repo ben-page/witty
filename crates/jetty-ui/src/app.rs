@@ -50,7 +50,7 @@
 //! the window under the menu bar when it has no workspace), `empty_window`
 //! (a window with no workspace, showing only the Overview), `raise`
 //! (raising this window and others with activation tokens, reporting
-//! focus), `life` (quitting, detached, the banner's Later), `search` (the
+//! focus), `search` (the
 //! search bar: its keys, the server's answers, the highlights and the
 //! overlay),
 //! `select_mode` (keyboard select-and-copy: its keys, cursor and hint), `links`
@@ -96,7 +96,6 @@ mod key_text_tests;
 #[cfg(test)]
 mod keypad_tests;
 mod keys;
-mod life;
 mod link_worker;
 mod links;
 #[cfg(test)]
@@ -693,7 +692,7 @@ pub struct ClientApp {
     held_asked: std::collections::HashSet<TerminalId>,
     notice: Option<(String, Instant)>,
     /// Quit sent, nothing to detach from, "Later" chosen on the banner.
-    life: life::WindowLife,
+    life: crate::window_life::WindowLife,
 
     shot: ShotState,
     /// A lost GPU device, handed over by wgpu's callback; it closes the window.
@@ -877,7 +876,7 @@ impl ClientApp {
             consent_queue: crate::consent::ConsentQueue::default(),
             held_asked: std::collections::HashSet::new(),
             notice: None,
-            life: life::WindowLife::default(),
+            life: crate::window_life::WindowLife::default(),
             shot: ShotState::new(opts.screenshot),
             device_loss,
             debug_actions: opts.debug_actions,

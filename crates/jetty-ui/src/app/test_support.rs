@@ -589,7 +589,7 @@ impl ClientApp {
             consent_queue: crate::consent::ConsentQueue::default(),
             held_asked: std::collections::HashSet::new(),
             notice: None,
-            life: super::life::WindowLife::default(),
+            life: crate::window_life::WindowLife::default(),
             shot: ShotState::new(None),
             device_loss: crate::device_loss::DeviceLoss::new(crate::WindowFailure::default()),
             debug_actions: Vec::new(),
