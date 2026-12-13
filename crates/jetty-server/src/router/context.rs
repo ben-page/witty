@@ -72,9 +72,12 @@ impl Router {
     }
 
     /// An answer from the context service. A terminal's changed context is
-    /// stored, and the workspace holding it gets a new view (if a window shows
-    /// it) and a new Overview, both paced as the terminal's output is: the
-    /// lookup was asked for by that output. A first context or a change of repo may make that workspace
+    /// stored, and the workspace holding it gets a new view (if a window
+    /// shows it) and a new Overview, both paced as the terminal's output is:
+    /// every terminal's context answer is treated as caused by output, since
+    /// most lookups are asked for by its output (a folder change, OSC 7, a
+    /// prompt), though some come from a terminal's start, the poll or a
+    /// detach. A first context or a change of repo may make that workspace
     /// adopt the repo (when the terminal is its only one), and a move into
     /// another repo is offered to the window showing the terminal (when it
     /// can move out) ([`maybe_adopt`](Self::maybe_adopt),

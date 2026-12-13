@@ -6,11 +6,12 @@
 //! output [from output](Overview::mark_stale_from_output), anything else
 //! [at once](Overview::mark_stale). The publish step at the end of each loop
 //! turn takes the marks ([`take_stale`](Overview::take_stale)) and builds one
-//! view for however many marks the turn made: at once for a mark at once;
-//! for output, paced by a [`ViewPace`] as a window's view is (`paced_refresh`), so a
-//! burst of output costs one Overview per interval. An Overview published at
-//! once while one waits for its interval is that one, sent early. It builds
-//! and sends nothing itself: the router does (`Router::publish_overview`).
+//! view for however many marks the turn made: at once for a mark at once; for
+//! output, paced by a [`ViewPace`] as a window's view is (`paced_refresh`),
+//! so a burst of output costs one Overview per interval. An Overview
+//! published at once while one waits for its interval is that one, sent
+//! early. It builds and sends nothing itself: the router does
+//! (`Router::publish_overview`).
 
 use std::time::{Duration, Instant};
 
