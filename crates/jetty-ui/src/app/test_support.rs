@@ -2,7 +2,9 @@
 //! drags) is tested through its real methods instead of reimplementations.
 //!
 //! [`ClientApp::for_test`] builds the app with no window, renderer, socket,
-//! thread or config file: the server connection is live and ready over an in-memory
+//! thread or config file, with the window's one headless constructor
+//! (`headless`, which the benches' window is built with too): the server
+//! connection is live and ready over an in-memory
 //! [`Connection::pair`], the settings port is the fake [`TestPort`], the cell
 //! size is the fixed [`CELL_PX`] at one pixel per point. The app runs its
 //! production `send`, `drain` and `handle`: [`ClientApp::peer`] is the
@@ -17,10 +19,11 @@
 //! to run a frame: egui runs a pass of a [`FrameIn`] (its events, when it
 //! runs, the window's size and focus, shown or hidden) and the window's own
 //! frame functions run in it, as eframe runs them (`logic_frame`, then
-//! `ui_frame` when shown), with no render state. The frame's time (`now`)
-//! is egui's clock for the pass ([`frame_instant`]), never the wall clock.
-//! [`ClientApp::frame_then`] also draws over the frame, as a popup drawn
-//! later would.
+//! `ui_frame` when shown), with no render state: a shown frame is
+//! `headless`'s `run_frame`, the frame the benches time. The frame's time
+//! (`now`) is egui's clock for the pass ([`frame_instant`]), never the wall
+//! clock. [`ClientApp::frame_then`] also draws over the frame, as a popup
+//! drawn later would.
 //! [`ClientApp::settle`] runs a frame and drops what a window's first frames
 //! send.
 //!
@@ -72,18 +75,14 @@ use jetty_config::{FileRead, Loaded, SettingEdit, SettingValue, Settings};
 use jetty_core::{ClientState, ClientStateStore, StoreError};
 use jetty_platform::{Desktop, DesktopApp, ShellEditor};
 use jetty_preview::{FileFacts, FileHead, FileReader, PreviewError};
-use jetty_protocol::{AttachTo, ClientEnv, ClientMsg, SplitDir, TerminalId, WorkspaceView};
+use jetty_protocol::{ClientMsg, SplitDir, TerminalId, WorkspaceView};
 
 use super::dialog_frame::modal_id;
-use super::{
-    ClientApp, Dialog, ProfileState, RenderChanges, ScratchUi, Server, ShotState, empty_window,
-    load_bindings, raise, toggle_only, windows, workspaces,
-};
+use super::headless::Parts;
+use super::{ClientApp, Dialog, Server};
 use crate::conn::{Connection, Peer};
 pub(super) use crate::mirror::test_views::{split, tabs, term, term_view, with_scratch};
-use crate::new_button::NewShortcuts;
 use crate::settings_port::fake::TestPort;
-use crate::settings_state::SettingsState;
 use crate::term_view::TermView;
 use crate::test_events as events;
 
@@ -282,7 +281,7 @@ impl FileReader for FakeFiles {
 }
 
 /// A client state store that keeps nothing.
-struct NoStore;
+pub(super) struct NoStore;
 
 impl ClientStateStore for NoStore {
     fn load(&self) -> Result<ClientState, StoreError> {
@@ -402,7 +401,7 @@ static EPOCH: LazyLock<Instant> = LazyLock::new(Instant::now);
 /// the window's logic, as eframe's `logic` reads the clock once per frame:
 /// timed state (the Overview preview's seen dwell) follows the time the
 /// test chose, however long the test takes to run.
-fn frame_instant(time: f64) -> Instant {
+pub(super) fn frame_instant(time: f64) -> Instant {
     *EPOCH + Duration::from_secs_f64(time)
 }
 
@@ -543,94 +542,25 @@ impl ClientApp {
         app
     }
 
-    /// [`Self::for_test`] with no connection: the server connection failed, so nothing
-    /// sent reaches anyone and the window is not live.
-    // One field per line, as `ClientApp::new` sets them; splitting it would
-    // only scatter the fields.
-    #[allow(clippy::too_many_lines)]
+    /// [`Self::for_test`] with no connection: the server connection failed,
+    /// so nothing sent reaches anyone and the window is not live. Built with
+    /// the window's one headless constructor (`headless`), as the benches'
+    /// window is, with egui's default fonts and style.
     pub(super) fn for_test_offline() -> Self {
-        let ctx = settled_ctx();
-        let settings = Settings::default();
-        let bindings = load_bindings(&settings);
-        Self {
-            chrome: crate::chrome::chrome_colors(&settings.colors),
+        Self::from_parts(Parts {
+            ctx: settled_ctx(),
+            settings: Settings::default(),
+            settings_port: Box::new(TestPort::default()),
+            server: Server::Failed(String::new()),
             connect: Arc::new(|_| Ok(Connection::pair().0)),
-            client_env: ClientEnv::default(),
-            trace: Arc::new(crate::latency::FrameStamps::new(false)),
-            frame_trace: crate::latency::FrameTrace::new(false),
-            paint_stamp: Arc::new(jetty_render::PaintStamp::new(None)),
-            open_window: Arc::new(|_| Ok(())),
-            search: crate::search::SearchSlot::default(),
-            mode: crate::key_mode::KeyMode::Normal,
-            editor_env: super::EditorVars::default(),
-            links: crate::links::LinkState::default(),
             link_worker: super::link_worker::LinkWorker::inline(
                 FakeFiles::with(&[]),
                 Arc::new(FakeDesktop::default()),
             ),
-            link_pill: None,
-            link_press: false,
-            server: Server::Failed(String::new()),
-            new_shortcuts: NewShortcuts::new(&bindings),
-            toggle_only: toggle_only(&bindings),
-            bindings,
-            profiles: ProfileState::load(&settings, None),
-            settings_path: std::path::PathBuf::new(),
-            ppp: 1.0,
-            cell_px: CELL_PX,
-            render_changes: RenderChanges::default(),
-            transparent: false,
-            settings: SettingsState::new(settings, Box::new(TestPort::default())),
-            mirror: crate::mirror::Mirror::default(),
-            activity_galleys: super::galley_cache::LayoutCache::default(),
-            seqs: Vec::new(),
-            removed: Vec::new(),
-            sent_hz: None,
-            inbox: Vec::new(),
-            events: Vec::new(),
-            key_tags: crate::key_tags::KeyTagger::default(),
-            tags: Vec::new(),
-            units: Vec::new(),
-            window_focus_lost: false,
-            other_key_tap: Box::new(jetty_platform::NoKeyTap),
-            keys: crate::input_router::KeyRouter::default(),
-            ime: crate::ime::ImeUi::default(),
-            system_fonts: crate::system_fonts::SystemFonts::none(),
-            reported_focus: crate::focus_report::ReportedFocus::default(),
-            selection: crate::selection::SelectionState::default(),
-            pointer: crate::pointer::PointerState::default(),
-            next_request: 0,
-            menu: crate::menus::mode::MenuKeys::default(),
-            hint_light: crate::menus::hints::HintLight::default(),
-            scratch: ScratchUi::default(),
-            windows: windows::WindowsUi::default(),
-            jetty_mode: ClientState::default().jetty_mode,
-            client_state: ClientState::default(),
             client_state_store: Arc::new(NoStore),
-            client_state_newer: Arc::default(),
-            dialog: super::dialog_slot::DialogSlot::empty(),
-            about_icon: super::help::AboutIcon::default(),
-            consent_queue: crate::consent::ConsentQueue::default(),
-            held_asked: std::collections::HashSet::new(),
-            notice: None,
-            life: crate::window_life::WindowLife::default(),
-            shot: ShotState::new(None),
-            device_loss: crate::device_loss::DeviceLoss::new(crate::WindowFailure::default()),
-            debug_actions: Vec::new(),
-            palette_sources: Vec::new(),
-            grid_fit: None,
-            workspaces: workspaces::WorkspacesUi::default(),
-            toasts: crate::toast::Toasts::default(),
-            overview: None,
-            overview_list: crate::overview::ListOptions::default(),
-            pending_overview: None,
-            empty: empty_window::EmptyWindow::new(&AttachTo::Default),
-            raise: raise::RaiseUi::default(),
-            title: crate::window_title::WindowTitle::default(),
-            upgrade: crate::upgrade::UpgradeUi::new(None),
-            upgrader: Arc::new(crate::upgrade::NoUpgrade),
-            ctx,
-        }
+            system_fonts: crate::system_fonts::SystemFonts::none(),
+            cell_px: CELL_PX,
+        })
     }
 
     /// Terminals 1 and 2 side by side with 80 × 24 screens (terminals 3 and
@@ -801,7 +731,7 @@ impl ClientApp {
     pub(super) fn frame_then(
         &mut self,
         input: impl Into<FrameIn>,
-        mut after: impl FnMut(&egui::Context),
+        after: impl FnMut(&egui::Context),
     ) -> FullOutput {
         let input = input.into();
         debug_assert!(
@@ -823,31 +753,14 @@ impl ClientApp {
                 .events
                 .push(egui::ViewportEvent::Close);
         }
-        let ctx = self.ctx.clone();
-        let mut frame = test_eframe();
         let now = frame_instant(time);
         if !input.shown {
+            let ctx = self.ctx.clone();
+            let mut frame = test_eframe();
             let _ = ctx.run_logic(&raw, |ctx| self.logic_frame(ctx, &mut frame, now));
             return FullOutput::default();
         }
-        self.run_pass(raw, |app, ui| {
-            app.logic_frame(&ui.ctx().clone(), &mut frame, now);
-            app.ui_frame(ui, &mut frame);
-            after(ui.ctx());
-        })
-    }
-
-    /// The one egui pass every test frame and pass runs: `draw` with the
-    /// root `Ui`; the textures it made are dropped (no renderer takes them).
-    fn run_pass(
-        &mut self,
-        input: RawInput,
-        mut draw: impl FnMut(&mut Self, &mut egui::Ui),
-    ) -> FullOutput {
-        let ctx = self.ctx.clone();
-        let mut out = ctx.run_ui(input, |ui| draw(self, ui));
-        out.textures_delta.clear();
-        out
+        self.run_frame(raw, now, after)
     }
 
     fn pass_with(

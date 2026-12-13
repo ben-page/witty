@@ -34,9 +34,10 @@
 //! [`Connection`] names no transport: its threads are generic over the one
 //! they are started with, and the handle keeps only what it calls itself:
 //! what closes the transport, and the server's pinned process. So the
-//! window holds a connection of one type, and a test holds the same type
-//! over an in-memory pair (`Connection::pair`, no thread): the window's
-//! `send`, `drain` and `handle` run as they do over the socket.
+//! window holds a connection of one type, and a test (or the benches'
+//! headless window) holds the same type over an in-memory pair
+//! (`Connection::pair`, no thread): the window's `send`, `drain` and
+//! `handle` run as they do over the socket.
 //!
 //! The window never connects itself: the composition root gives it a
 //! [`Connect`] (in `apps/client`, [`connect_or_start_server`] with the
@@ -77,9 +78,7 @@ pub use connect::{AWAIT_SERVER, connect_or_start_server};
 pub(crate) use server_process::STOP_GRACE;
 use server_process::ServerProcess;
 pub use server_process::StopError;
-#[cfg(test)]
-use threads::handle;
-use threads::{Ends, read_loop, write_loop};
+use threads::{Ends, handle, read_loop, write_loop};
 pub(crate) use transport::{Close, SocketTransport, Transport};
 
 /// Where the connection stands.
@@ -444,23 +443,24 @@ impl Repaint {
 }
 
 /// The test end of [`Connection::pair`]: plays the server's reader and
-/// writer threads. Clones share the same ends.
-#[cfg(test)]
+/// writer threads. Clones share the same ends. Public, unlisted, only for the
+/// benches' headless window (`ClientApp::headless`): it is not API.
+#[doc(hidden)]
 #[derive(Clone)]
-pub(crate) struct Peer {
+pub struct Peer {
     shared: Arc<Shared>,
     to_window: Sender<Incoming>,
     from_window: Receiver<ClientMsg>,
     repaint: Arc<Repaint>,
 }
 
-#[cfg(test)]
 impl Peer {
     /// The server sends `msg`: handled as the reader handles a message after
     /// the handshake (checked; `WindowClosed` and `HandedOff` end the
     /// connection; the rest wait for the window's `drain`). Once the
     /// connection ended it is dropped, as the reader has stopped.
-    pub(crate) fn deliver(&self, msg: ServerMsg) {
+    #[doc(hidden)]
+    pub fn deliver(&self, msg: ServerMsg) {
         // The reader stops at the end: nothing after it reaches the window.
         if !self.shared.live() {
             return;
@@ -486,6 +486,7 @@ impl Peer {
     /// The connection ends as `state`, as the reader ends it: the state,
     /// then [`Incoming::End`] behind what was delivered before. A connection
     /// that already ended stays as it ended, with its one end.
+    #[cfg(test)]
     pub(crate) fn end(&self, state: ConnState) {
         if !self.shared.live() {
             return;
@@ -495,21 +496,21 @@ impl Peer {
     }
 
     /// What the window sent since the last call, in order.
-    pub(crate) fn sent(&self) -> Vec<ClientMsg> {
+    #[doc(hidden)]
+    pub fn sent(&self) -> Vec<ClientMsg> {
         self.from_window.try_iter().collect()
     }
 }
 
-#[cfg(test)]
 impl Close for Peer {
     fn close(&self) {}
 }
 
-#[cfg(test)]
 impl Connection {
     /// A connection over an in-memory pair, connecting (call
     /// [`Peer::ready`]), with no thread and no wait: the window's side is
-    /// this `Connection`, the server's is the [`Peer`].
+    /// this `Connection`, the server's is the [`Peer`]. Tests and the
+    /// benches' headless window (`ClientApp::headless`) run over one.
     pub(crate) fn pair() -> (Self, Peer) {
         let (out, from_window) = unbounded();
         let (to_window, incoming) = unbounded();
@@ -536,6 +537,7 @@ impl Connection {
 
     /// The test end of a connection made by [`Self::pair`]; `None` for one
     /// over a real transport.
+    #[cfg(test)]
     pub(crate) fn peer(&self) -> Option<Peer> {
         (&*self.close as &dyn std::any::Any)
             .downcast_ref::<Peer>()

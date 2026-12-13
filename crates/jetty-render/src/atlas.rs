@@ -301,12 +301,7 @@ impl Atlas {
     /// I/O): each face's first family name.
     #[must_use]
     pub(crate) fn font_families(&self) -> FontFamilies {
-        FontFamilies::from_faces(
-            self.fonts
-                .db()
-                .faces()
-                .filter_map(|f| f.families.first().map(|(n, _)| (n.as_str(), f.monospaced))),
-        )
+        FontFamilies::from_db(self.fonts.db())
     }
 
     /// Glyphs rasterized since the last call.

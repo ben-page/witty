@@ -71,8 +71,9 @@
 //! opens links and the user guides, and runs an upgrade's relaunch),
 //! `upgrade` (the glue of an upgrade's two window sides: Upgrade… and the
 //! older server's offer, the overlay, the relaunch and the warnings,
-//! ADR-0037),
-//! and in tests only `test_support` (a
+//! ADR-0037), `headless` (a window with no render state: the one
+//! constructor and frame the tests' app and the benches' window run, and
+//! the benches' unlisted hook), and in tests only `test_support` (a
 //! `ClientApp` without a window, over an in-memory connection),
 //! `session_tests` (the connection's production path), `pointer_tests`,
 //! `ime_tests`, `ime_field_tests`, `ime_preview_tests`, `activity_tests`,
@@ -100,6 +101,7 @@ mod empty_window;
 mod end_workspace_tests;
 mod frame;
 mod galley_cache;
+mod headless;
 mod held_dialog;
 mod help;
 #[cfg(test)]
@@ -201,6 +203,8 @@ pub use crate::window_target::WindowTarget;
 use bindings::{ProfileState, load_bindings, toggle_only};
 use connection::Server;
 use dialogs::{Confirmed, Dialog, PasteFrom};
+#[doc(hidden)]
+pub use headless::HeadlessPorts;
 use options::not_launched;
 pub use options::{
     AppError, AppOptions, EditorVars, OpenWindow, Screenshot, WindowLaunch, first_launch,

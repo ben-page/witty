@@ -48,5 +48,9 @@ tempfile.workspace = true
 name = "grid_apply"
 harness = false
 
+[[bench]]
+name = "frame"
+harness = false
+
 [lints]
 workspace = true

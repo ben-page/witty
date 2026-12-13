@@ -164,6 +164,11 @@ pub use conn::{
     AWAIT_SERVER, ConnState, Connect, ConnectRequest, Connection, Incoming, ServerStart, StopError,
     UiError, connect_or_start_server, over_socket,
 };
+// The benches' headless window (`ClientApp::headless`) and its server end: not API.
+#[doc(hidden)]
+pub use app::HeadlessPorts;
+#[doc(hidden)]
+pub use conn::Peer;
 pub use device_loss::WindowFailure;
 pub use gpu::{GpuPower, PowerSource};
 pub use handoff::{Handoff, PreConnected, hand_off, handoff_request};
