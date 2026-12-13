@@ -1834,6 +1834,7 @@ name = "jetty-platform"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "criterion",
  "interprocess",
  "jetty-core",
  "jetty-dbus",

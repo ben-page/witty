@@ -64,6 +64,11 @@ tempfile.workspace = true
 # The settings portal's tests run on the in-process fake bus.
 jetty-dbus = { workspace = true, features = ["testing"] }
 anyhow.workspace = true
+criterion.workspace = true
+
+[[bench]]
+name = "proc_cwd"
+harness = false
 
 # Crate-local copy of the workspace lints, except `unsafe_code`: this crate
 # alone may contain `unsafe` (denied by default, allowed per item with a
