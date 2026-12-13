@@ -16,6 +16,8 @@
 # sandbox's processes. The server starts the tray beside itself, from the same environment, so `--x11` puts the tray
 # on X11 too. Window logs: $SANDBOX/window.log (every window process shares it); the server's, and the tray's:
 # $XDG_STATE_HOME/jetty/server.log.
+# The sandbox keeps the session D-Bus: the tray and notification checks need the desktop's real tray host and
+# notification server.
 # Exit: 0 done, 1 a start failed, 2 a bad argument or a missing binary.
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

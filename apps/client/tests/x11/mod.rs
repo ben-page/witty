@@ -51,7 +51,7 @@ use x11rb::wrapper::ConnectionExt as _;
 
 /// How long a window may take to appear: a debug `jetty` on lavapipe, which may first start the server.
 pub const APPEAR: Duration = Duration::from_secs(30);
-/// How long the window manager may take to activate a window after the request (the plan's bound).
+/// How long the window manager may take to activate a window after the request: a generous bound.
 pub const ACTIVATE: Duration = Duration::from_secs(5);
 /// How long a refused raise may take to set the urgency hint: the window's focus wait is 500 ms.
 pub const URGENT: Duration = Duration::from_secs(2);

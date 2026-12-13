@@ -11,7 +11,8 @@ pub(crate) const CHUNK: usize = 20;
 
 /// The X server time in `token`: the decimal digits after the last `_TIME`, which must run to the end of the token.
 /// `None` when there is no `_TIME`, no digit after it, anything but digits after it, a time that overflows `u32`, or
-/// a time of 0 (`CurrentTime`, which is no input's time). A Wayland token (no `_TIME`) has none.
+/// a time of 0 (`CurrentTime`, which is no input's time). A Wayland token (no `_TIME`) has none. The raw value is
+/// returned even near the `u32` wrap: Jetty compares no X server times, the window manager does.
 pub fn token_time(token: &str) -> Option<u32> {
     let (_, digits) = token.rsplit_once("_TIME")?;
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {

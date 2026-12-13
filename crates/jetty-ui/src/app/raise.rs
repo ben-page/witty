@@ -9,10 +9,10 @@
 //! [`TokenSource`] makes tokens that carry the latest input on this window (Wayland only; without one the
 //! window makes tokens through eframe, [`ToolkitTokens`]: on X11 winit's startup ids), and its [`Activator`]
 //! activates this window with a token another one obtained (`None` without `xdg_activation_v1`). Without an
-//! activator a `Raise` asks for attention through egui; after an activation the window sends no `Focus`, waits
-//! up to [`FOCUS_WAIT`] for focus, and asks for attention if none comes. The session runs on eframe's thread
-//! only, is pumped once per frame, and is closed when the window closes. It is also the window's key tap
-//! ([`RaiseUi::key_tap`], ADR-0033).
+//! activator, without a token, or with a token the activator refuses (on X11 one with no `_TIME`), a `Raise` asks
+//! for attention through egui; after an activation the window sends no `Focus`, waits up to [`FOCUS_WAIT`] for
+//! focus, and asks for attention if none comes. The session runs on eframe's thread only, is pumped once per
+//! frame, and is closed when the window closes. It is also the window's key tap ([`RaiseUi::key_tap`], ADR-0033).
 // A match on a wire enum names every variant, so a new variant is a compile error here (#198).
 #![deny(clippy::wildcard_enum_match_arm)]
 
@@ -30,7 +30,8 @@ use crate::raise::{Bring, RaisePlan, RevealWait, Summons, raise_plan, summons};
 use crate::token_wait::{Answer, TOKEN_POLL, TokenWaiter};
 
 /// How long an activated window waits for the toolkit to report focus before it asks for attention: the window
-/// manager grants or refuses an activation without telling the sender, so this bound stands for a refusal.
+/// manager grants or refuses an activation without telling the sender, so this bound stands for a refusal, and a
+/// grant slower than it also asks for attention (how often one is: NOT MEASURED).
 const FOCUS_WAIT: Duration = Duration::from_millis(500);
 
 /// The window's side of raising.

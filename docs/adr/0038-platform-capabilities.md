@@ -117,6 +117,12 @@ library crates that depend on `jetty-config` stop compiling for Windows through 
   fewer.
 - **`cargo check` with `RUSTFLAGS=-D warnings`.** Changed flags rebuild every dependency for the target; clippy's
   `-D warnings` reaches only the checked crates.
+- **An X11 raise stamped with the X server's current time** (or `CurrentTime`), all in `jetty-platform`. Rejected
+  (owner, #448): a made-up time wins the window manager's comparison, so a raise could take focus while the user types
+  in another program. The tray's server time is not such a time: the tray reads it for a click it received.
+- **X11 input times read by Jetty from the X server** (XInput2 raw events on a second connection). Rejected (owner,
+  #448): a second copy of the input stream that winit already reads, and raw events are server-wide, not this
+  window's.
 
 ## Consequences
 - A `use std::os::unix` (or a Unix-only crate) in a shared file of a checked crate fails the gate.
@@ -133,8 +139,10 @@ library crates that depend on `jetty-config` stop compiling for Windows through 
   >   today; an X11 window gets none and its raises only ask for attention. An X11 `WindowSession` with an `Activator`
   >   is required before the first public release (owner decision, 2026-12-11; #448).
 
-  and, in Decision, the Windows root's list:
+  and, in Decision, "The gate checks Windows and macOS builds, narrowly", the Windows root's list:
   > feature `window-session` (checked), `WindowSession`, `Activator`, `window_session` and `raw_window_handle`.
 
   Why: X11 raises now activate with the input's time instead of only asking for attention, and only Wayland's session
   makes tokens.
+  Added, replacing no text: the two X11 alternatives in Alternatives considered (from the design the owner approved
+  for #448).

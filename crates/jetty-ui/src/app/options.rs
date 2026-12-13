@@ -191,6 +191,8 @@ pub fn native_options(transparent: bool, gpu: GpuPower) -> eframe::NativeOptions
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size([1280.0, 800.0])
         .with_min_inner_size([240.0, 160.0])
+        // winit's X11 activation token panics when it cannot read `_NET_WM_NAME` as UTF-8: the title is set here,
+        // before any token request.
         .with_title(crate::window_title::APP_TITLE)
         .with_app_id(jetty_platform::APP_ID)
         .with_transparent(transparent);
