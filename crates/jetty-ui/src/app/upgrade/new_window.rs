@@ -1,6 +1,6 @@
 //! An upgrade as the new build's window sees it: what the banner offers an older server (the keeper's answer),
 //! the run on a background thread, and its outcomes: a takeover (connect on the Overview), another upgrade in
-//! progress (Try Again), or a failure (connect as a launch does; while the older server serves, decision 6's
+//! progress (Try Again), or a failure (connect as a launch does; while the older server serves, ADR-0037's
 //! End Old Terminals… and Keep Old Build). No connect after an upgrade starts a server.
 
 use std::thread;

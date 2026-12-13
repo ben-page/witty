@@ -155,7 +155,7 @@ fn offered(app: &mut ClientApp) -> Option<BannerAction> {
     app.banner_action()
 }
 
-// Decision 5: what the banner offers.
+// What the banner offers: Upgrade… only for a server the keeper lists with a takeover version.
 
 #[test]
 fn an_older_server_with_a_takeover_version_offers_upgrade() {
@@ -256,7 +256,7 @@ fn without_one_offers_restart_now() {
     );
 }
 
-// Review Focus 4 and 2: the older server's window while the upgrade runs.
+// The older server's window while the upgrade runs: open dialogs go unanswered and no input is sent.
 
 /// An app showing tab 1 (terminal 1, titled "build") of workspace 5, the keyboard on it.
 fn showing() -> ClientApp {
@@ -448,7 +448,7 @@ fn a_relaunch_hands_the_new_client_its_target_token_and_clipboard() {
     assert!(!app.upgrade.holds_input());
 }
 
-// An aborted upgrade (decision 6, the old windows).
+// An aborted upgrade, in the old windows (ADR-0037, "Nothing runs unseen").
 
 #[test]
 fn upgrade_aborted_shows_the_warning_and_closes_confirm_with_the_list() {
@@ -676,7 +676,8 @@ fn a_failed_upgrade_offers_end_old_terminals_and_keep_old_build() {
 
 #[test]
 fn a_failed_upgrade_that_left_this_builds_server_serving_shows_nothing() {
-    // Nothing could hand over, so the new server runs plain: the window is welcomed (R7-1).
+    // Nothing could hand over, so the new server runs plain: the window is welcomed (the starter's exit 1 covers
+    // both a failure and no server to take over from).
     let fake = FakeUpgrade::with_servers(&[ServerSeen {
         pid: OLD_PID,
         takeover_proto: 1,

@@ -44,7 +44,7 @@ pub enum Decision {
 /// Why [`Table::begin_takeover`] paired no server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TakeoverError {
-    /// Another upgrade is in progress: the asker tries again after it (Review Focus 5).
+    /// Another upgrade is in progress: the asker tries again after it (one upgrade at a time).
     Busy,
     /// No other server runs that said it can hand over (`ServerInfo`), or the only one is retiring.
     NoServer,

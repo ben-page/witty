@@ -694,8 +694,8 @@ fn probed(log: &FakeLog) -> bool {
     )
 }
 
-/// R4: a launch pending as the upgrade begins starts no terminal when its repo lookup is answered during it; the
-/// upgrade aborted, it is placed then.
+/// Nothing starts a terminal during an upgrade: a launch pending as the upgrade begins starts no terminal when its
+/// repo lookup is answered during it; the upgrade aborted, it is placed then.
 #[test]
 fn a_launch_pending_when_an_upgrade_begins_starts_no_terminal_until_it_ends() {
     let dir = tempfile::tempdir().expect("dir");
@@ -728,7 +728,8 @@ fn a_launch_pending_when_an_upgrade_begins_starts_no_terminal_until_it_ends() {
     assert_eq!(older.spawner.specs().len(), 2);
 }
 
-/// R4: a tab whose placement falls due during the upgrade waits for its end, and is placed once it aborted.
+/// Nothing starts a terminal during an upgrade: a tab whose placement falls due during it waits for its end, and is
+/// placed once it aborted.
 #[test]
 fn a_placement_due_during_an_upgrade_waits_for_its_end() {
     let dir = tempfile::tempdir().expect("dir");

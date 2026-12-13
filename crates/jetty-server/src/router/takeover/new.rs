@@ -15,6 +15,9 @@
 //!    be built or placed, the restore panicking, a bound passing, a stop asked, or anything failing before
 //!    `Released`: the older server is told `Abort` (before `Ready`), the keeper that the takeover failed, and the
 //!    router ends without dropping anything (`Served::Aborted`): a dropped terminal would hang its program up.
+//!    After `Ready` the older server cannot serve on (it relaunched its windows and exits): the keeper gives the
+//!    terminals back to it while it runs and restarts its start command once it exits (or this server's, if it
+//!    had gone already), which takes them as after a crash: the programs survive, their screens do not.
 //!
 //! `Ready.kept_layout` says whether the older server's workspace ids are valid here: true when a layout was restored
 //! and every one of its workspaces kept its id, unless every terminal had to go to "Recovered".

@@ -23,11 +23,12 @@ pub enum Served {
     /// before anything else of the server drops or runs: the terminals, the locks and the socket files are the new
     /// server's now (a dropped terminal would end its program).
     HandedOver,
-    /// It was an upgrade's new server ([`take_over`]) and did not take over: it gave up before the older server
-    /// released everything (the older server was told and serves on), or could not listen after. The keeper was
-    /// told (its `TakeOverResult`), and nothing was ended or saved. The caller exits at once with a failure, before
-    /// anything else of the server drops or runs: the terminals it built are the older server's, or the keeper's
-    /// for the next server it starts (a dropped terminal would end its program).
+    /// It was an upgrade's new server ([`take_over`]) and did not take over. Before `Ready` the older server was
+    /// told and serves on. After `Ready` it exits all the same: the keeper, told here (`TakeOverResult`), gives the
+    /// terminals back to it while it runs and restarts its start command once it exits; if it had exited already,
+    /// they stay with this server and the keeper restarts this server's command, which starts plain. Either way
+    /// the programs survive and their screens do not. Nothing was ended or saved here. The caller exits at once
+    /// with a failure, before anything else of the server drops or runs (a dropped terminal would end its program).
     Aborted,
 }
 

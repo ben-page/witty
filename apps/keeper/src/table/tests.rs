@@ -371,7 +371,7 @@ fn a_takeover_that_worked_retires_the_old_server() {
     assert_eq!(t.orphan_exited(100), Some((11, T1)));
 }
 
-/// Review Focus 3: the old server crashes mid-handoff. Nothing is restarted: its terminals go to the new server,
+/// The old server crashes mid-handoff (ADR-0037). Nothing is restarted: its terminals go to the new server,
 /// which takes them (processes only), and their exits are reported to it.
 #[test]
 fn the_old_server_dying_mid_takeover_gives_its_terminals_to_the_new_one() {

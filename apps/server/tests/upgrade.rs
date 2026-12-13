@@ -87,7 +87,7 @@ fn write_as_output_of(pid: u32, text: &str) {
 /// window is told `Upgrading` after the pause) the test writes to that terminal too. On the new server it is the same
 /// terminal: the screen's earlier lines are there (the line printed before the loop, and every count printed before
 /// the upgrade, in order), the counter goes on rising, and nothing written around the handover is lost or doubled:
-/// what was written while no server read the terminal waited in the kernel's buffer and shows once (Review Focus 1).
+/// what was written while no server read the terminal waited in the kernel's buffer and shows once.
 #[test]
 fn an_upgrade_keeps_a_busy_shell_and_its_screen() {
     require_keeper();

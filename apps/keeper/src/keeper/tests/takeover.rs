@@ -89,8 +89,8 @@ fn paired(rig: &mut Rig) -> (Started, Started, [Program; 2]) {
     (old, new, programs)
 }
 
-/// Review Focus 5: two new windows both press Upgrade. The second new server is answered `Busy` and nothing reaches
-/// the old server; once the first upgrade has ended, it may try again.
+/// Two new windows both press Upgrade (one upgrade at a time). The second new server is answered `Busy` and nothing
+/// reaches the old server; once the first upgrade has ended, it may try again.
 #[test]
 fn a_second_takeover_is_busy() {
     let mut rig = Rig::new();
@@ -216,8 +216,8 @@ fn the_new_servers_result_reaches_its_starter_and_the_old_server_retires() {
     );
 }
 
-/// Review Focus 3, through the keeper: the old server crashes mid-handoff. No server is restarted, and the new
-/// server takes the terminals from the dead one.
+/// The old server crashes mid-handoff, through the keeper. No server is restarted, and the new server takes the
+/// terminals from the dead one.
 #[test]
 fn the_old_server_crashing_mid_takeover_restarts_nothing() {
     let mut rig = Rig::new();
