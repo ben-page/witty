@@ -444,6 +444,88 @@ fn the_host_loop_runs_waiting_inputs_without_waiting_for_a_tick() {
     thread.join().unwrap();
 }
 
+/// Sends terminal 2 the hook `w 1` when terminal 2 reports the title `x`: a message that arrives
+/// while the host is taking the ones already there.
+struct SendsW {
+    inner: Arc<dyn AgentSink>,
+    tx: crossbeam_channel::Sender<HostMsg>,
+}
+
+impl AgentSink for SendsW {
+    fn event(&self, ev: AgentEvent) {
+        if matches!(&ev, AgentEvent::Title { terminal, title } if *terminal == t(2) && title == "x")
+        {
+            self.tx
+                .send(HostMsg::Hook {
+                    terminal: t(2),
+                    adapter: None,
+                    json: b"w 1".to_vec(),
+                })
+                .unwrap();
+        }
+        self.inner.event(ev);
+    }
+}
+
+/// Before a waiting terminal's next slice, the messages that had already arrived run: its inputs
+/// wait behind the other terminals' work, not one message per slice. One that arrives meanwhile
+/// waits for the next turn, so a stream of them cannot keep the waiting terminal from its slice.
+#[test]
+fn messages_that_arrived_run_before_a_waiting_terminals_next_slice() {
+    let (mut h, rx, _clock) = host(&[(1, &["a 200", "b 200", "c 200", "d 200", "e 200"])]);
+    let hour = Duration::from_secs(3600);
+    h.cfg = AgentHostConfig::new(hour, hour, hour);
+    let (tx, msgs) = unbounded();
+    h.sink = Arc::new(SendsW {
+        inner: Arc::clone(&h.sink),
+        tx: tx.clone(),
+    });
+    // All sent before the loop starts: when terminal 1's first drive uses its slice, terminal 2's
+    // start and three hooks have arrived.
+    for n in [1, 2] {
+        tx.send(HostMsg::Cmd(AgentCmd::TerminalStarted {
+            terminal: t(n),
+            cwd: None,
+            profile_adapter: None,
+        }))
+        .unwrap();
+        tx.send(HostMsg::Cmd(AgentCmd::Foreground {
+            terminal: t(n),
+            pid: Some(4242),
+            shell: false,
+        }))
+        .unwrap();
+    }
+    for x in ["x 1", "y 1", "z 1"] {
+        tx.send(HostMsg::Hook {
+            terminal: t(2),
+            adapter: None,
+            json: x.as_bytes().to_vec(),
+        })
+        .unwrap();
+    }
+    let thread = std::thread::spawn(move || h.run(&msgs));
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let mut titles = Vec::new();
+    while titles.len() < 9 {
+        match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok(AgentEvent::Title { terminal, title }) => {
+                titles.push(format!("{}:{title}", terminal.get()));
+            }
+            Ok(_) => {}
+            Err(_) => break,
+        }
+    }
+    tx.send(HostMsg::Stop).unwrap();
+    thread.join().unwrap();
+    assert_eq!(
+        titles,
+        [
+            "1:a", "1:b", "2:x", "2:y", "2:z", "1:c", "1:d", "2:w", "1:e"
+        ]
+    );
+}
+
 /// The budget's slice follows the poll interval, raised to the host's shortest interval.
 #[test]
 fn the_slice_is_the_poll_interval() {

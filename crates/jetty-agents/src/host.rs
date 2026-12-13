@@ -436,8 +436,9 @@ impl HostThread {
             let watching = self.terminals.values().any(Terminal::unrecognised_program);
             let poll = if monitors || rechecking { &poll } else { &idle };
             let wake = if monitors || watching { &wake } else { &idle };
-            // With inputs waiting the loop does not sleep: it takes what has arrived, then runs
-            // one waiting terminal's next slice.
+            // With inputs waiting the loop does not sleep: it takes one event if any is ready,
+            // then every message already there (`take_arrived`), then runs one waiting
+            // terminal's next slice.
             let event = if self.deferred.is_empty() {
                 select! {
                     recv(rx) -> msg => Wake::Msg(msg),
@@ -452,23 +453,61 @@ impl HostThread {
                     default => Wake::Deferred,
                 }
             };
-            match event {
-                Wake::Msg(Ok(HostMsg::Cmd(cmd))) => self.on_cmd(cmd),
-                Wake::Msg(Ok(HostMsg::Hook {
-                    terminal,
-                    adapter,
-                    json,
-                })) => self.on_hook(terminal, adapter.as_ref(), json),
-                Wake::Msg(Ok(HostMsg::Stop) | Err(_)) => break,
+            let go_on = match event {
+                Wake::Msg(Ok(msg)) => self.on_msg(msg),
+                Wake::Msg(Err(_)) => false,
                 Wake::Poll => {
                     self.recheck_foregrounds();
                     self.poll_watches();
+                    true
                 }
-                Wake::Tick => self.tick(),
-                Wake::Deferred => {}
+                Wake::Tick => {
+                    self.tick();
+                    true
+                }
+                Wake::Deferred => true,
+            };
+            if !go_on || !self.take_arrived(rx) {
+                break;
             }
             self.resume_next();
         }
+    }
+
+    /// Handles a command or a hook line; false for `Stop`.
+    fn on_msg(&mut self, msg: HostMsg) -> bool {
+        match msg {
+            HostMsg::Cmd(cmd) => self.on_cmd(cmd),
+            HostMsg::Hook {
+                terminal,
+                adapter,
+                json,
+            } => self.on_hook(terminal, adapter.as_ref(), json),
+            HostMsg::Stop => return false,
+        }
+        true
+    }
+
+    /// With a terminal's inputs waiting, handles the messages that have already arrived, so the
+    /// waiting inputs run behind the other terminals' work and not one message per slice. Only
+    /// those there now: messages arriving meanwhile wait for the next turn, so a flood cannot
+    /// keep the waiting terminal from its slice. False if one was `Stop` or the channel closed.
+    fn take_arrived(&mut self, rx: &Receiver<HostMsg>) -> bool {
+        if self.deferred.is_empty() {
+            return true;
+        }
+        for _ in 0..rx.len() {
+            match rx.try_recv() {
+                Ok(msg) => {
+                    if !self.on_msg(msg) {
+                        return false;
+                    }
+                }
+                Err(crossbeam_channel::TryRecvError::Empty) => return true,
+                Err(crossbeam_channel::TryRecvError::Disconnected) => return false,
+            }
+        }
+        true
     }
 
     fn on_cmd(&mut self, cmd: AgentCmd) {
