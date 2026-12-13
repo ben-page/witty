@@ -77,7 +77,10 @@ case "$mode" in
   x11)     CLIENT=(env -u WAYLAND_DISPLAY DISPLAY=:0 "${SBENV[@]}" "$bin_dir/jetty") ;;
   mutter)  CLIENT=(env -u DISPLAY "WAYLAND_DISPLAY=$MUTTER_DISPLAY" "${SBENV[@]}" "$bin_dir/jetty") ;;
 esac
-MUTTER=(env "WAYLAND_DISPLAY=$live_wayland" "${SBENV[@]}" mutter --wayland --no-x11 --devkit --wayland-display "$MUTTER_DISPLAY")
+# mutter's devkit viewer draws its screen through PipeWire, whose socket is in the live runtime dir; without it mutter
+# fails ("Failed to connect pipewire context"), and a check run so saw Jetty's connection end in Broken pipe.
+live_pipewire="${PIPEWIRE_RUNTIME_DIR:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}}"
+MUTTER=(env "WAYLAND_DISPLAY=$live_wayland" "PIPEWIRE_RUNTIME_DIR=$live_pipewire" "${SBENV[@]}" mutter --wayland --no-x11 --devkit --wayland-display "$MUTTER_DISPLAY")
 
 report() {
   echo "sandbox ($mode):  $SB"

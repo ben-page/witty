@@ -50,6 +50,11 @@ t_mutter_uses_its_own_wayland_display_in_the_sandbox() {
   [ $rc -eq 0 ] && grep -q 'mutter .*--devkit' <<<"$out" && grep -q 'WAYLAND_DISPLAY=jetty-wl' <<<"$out" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
 }
+t_mutter_reaches_the_live_pipewire() {
+  # The devkit viewer draws mutter's screen through PipeWire, whose socket is in the live runtime dir, not the sandbox's.
+  out="$(run --mutter --bin-dir "$TMP/bin" --dry-run)"
+  grep -qE 'env .*PIPEWIRE_RUNTIME_DIR=/run/user/1000 .* mutter ' <<<"$out" && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "out=$out"
+}
 t_mutter_itself_reaches_the_live_compositor_by_absolute_path() {
   out="$(run --mutter --bin-dir "$TMP/bin" --dry-run)"
   grep -qE 'env WAYLAND_DISPLAY=/run/user/1000/wayland-1 .* mutter ' <<<"$out" && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "out=$out"
