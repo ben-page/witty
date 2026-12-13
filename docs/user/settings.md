@@ -155,8 +155,9 @@ fixed points (padding, status slot, repo dot and close button). A tab is never w
 shares the tab's text room with the title, and the title always keeps at least 42 points, so near the 119-point low
 end a long branch label is left out.
 
-`repo_marker` picks how a tab in a git repo shows it: `dot` draws a small dot beside the title, `underline` draws a
-line under the title.
+`repo_marker` picks how a tab in a git repo shows it, in the repo's colour: `dot` draws a small dot just before the
+tab's close button, `underline` draws a line along the inside of the tab's bottom edge. A tab outside a repo draws no
+marker.
 
 With many tabs, `wrap` takes at most a third of the window's height and scrolls beyond that, so the panes always keep
 some height. `scroll` brings the active tab into view when it changes (scrolling away without changing tab is left

@@ -176,15 +176,16 @@ pub const TAB_MAX_WIDTH_MAX: f32 = 1200.0;
 /// status slot, repo dot and close button).
 pub const TAB_MAX_WIDTH_DEFAULT: f32 = 525.0;
 
-/// How a tab shows that its terminal is inside a git repo.
+/// How a tab shows that its focused terminal is inside a git repo, in the
+/// repo's tint; a tab outside a repo draws no marker.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 #[non_exhaustive]
 pub enum RepoMarker {
-    /// A small dot beside the tab's title (default).
+    /// A small dot just before the tab's close button (default).
     #[default]
     Dot,
-    /// A line under the tab's title.
+    /// A line along the inside of the tab's bottom edge.
     Underline,
 }
 
@@ -205,7 +206,8 @@ pub struct TabSettings {
     /// next or previous tab, stopping at the ends (default on). Shift+wheel
     /// or a sideways scroll still scrolls the bar.
     pub wheel_switches: bool,
-    /// How a tab shows its git repo.
+    /// How a tab marks its git repo: a dot before the close button or an
+    /// underline along its bottom edge (none outside a repo).
     pub repo_marker: RepoMarker,
 }
 
