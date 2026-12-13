@@ -20,7 +20,9 @@
 //! runs, the window's size and focus, shown or hidden) and the window's own
 //! frame functions run in it, as eframe runs them (`logic_frame`, then
 //! `ui_frame` when shown), with no render state: a shown frame is
-//! `headless`'s `run_frame`, the frame the benches time. The frame's time
+//! `headless`'s `run_frame`, the frame the benches time (`test_gpu`'s
+//! `ClientApp::gpu_frame` is a shown frame with a headless render state,
+//! for the tests that need a GPU). The frame's time
 //! (`now`) is egui's clock for the pass ([`frame_instant`]), never the wall
 //! clock. [`ClientApp::frame_then`] also draws over the frame, as a popup
 //! drawn later would.

@@ -109,7 +109,8 @@ impl ClientApp {
 
     /// Prepares every shown terminal's grid (and the Overview's preview) on
     /// the GPU and adds the panes' paint callbacks. Prepares again while an
-    /// atlas eviction left a terminal prepared before it behind.
+    /// atlas eviction left a terminal prepared before it behind, then
+    /// retires every view the frame did not prepare (#224).
     fn prepare_and_paint(
         &mut self,
         ui: &Ui,
@@ -141,6 +142,10 @@ impl ClientApp {
                     }
                 }
             });
+            // The frame's views are prepared: those it did not draw (a
+            // hidden tab's, a hidden scratch terminal's, a preview with
+            // nothing to show) give their buffers back.
+            res.retire_unprepared();
             if !current {
                 self.ctx.request_repaint();
             }

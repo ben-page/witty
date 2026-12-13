@@ -79,8 +79,10 @@
 //! `ime_tests`, `ime_field_tests`, `ime_preview_tests`, `activity_tests`,
 //! `links_tests`, `tab_id_tests`, `paste_tests`, `end_workspace_tests`,
 //! `key_tag_tests`, `key_text_tests`, `keypad_tests`, `overview_tests`,
-//! `preview_typing_tests`, `hints_tests`, `system_fonts_tests` and
-//! `tab_bar_tests`.
+//! `preview_typing_tests`, `hints_tests`, `system_fonts_tests`,
+//! `tab_bar_tests`, and `test_gpu` (a headless render state for the
+//! window's frames) with `gpu_tests` (what the frame's end gives back),
+//! which need a GPU.
 
 mod activity;
 #[cfg(test)]
@@ -101,6 +103,8 @@ mod empty_window;
 mod end_workspace_tests;
 mod frame;
 mod galley_cache;
+#[cfg(test)]
+mod gpu_tests;
 mod headless;
 mod held_dialog;
 mod help;
@@ -167,6 +171,8 @@ mod system_fonts_tests;
 mod tab_bar_tests;
 #[cfg(test)]
 mod tab_id_tests;
+#[cfg(test)]
+mod test_gpu;
 #[cfg(test)]
 mod test_support;
 mod upgrade;

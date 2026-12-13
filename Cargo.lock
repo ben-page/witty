@@ -2035,6 +2035,7 @@ dependencies = [
 name = "jetty-ui"
 version = "0.1.0"
 dependencies = [
+ "cosmic-text",
  "criterion",
  "crossbeam-channel",
  "eframe",

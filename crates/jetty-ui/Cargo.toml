@@ -38,6 +38,8 @@ jetty-platform = { workspace = true, features = ["wayland"] }
 
 [dev-dependencies]
 tracing-subscriber.workspace = true
+# The GPU tests' font database (`app/test_gpu.rs`): the font bundled for tests, for `RenderShared::with_font_db`.
+cosmic-text.workspace = true
 jetty-core = { workspace = true, features = ["conformance"] }
 jetty-platform = { workspace = true, features = ["conformance"] }
 criterion.workspace = true

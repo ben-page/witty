@@ -16,7 +16,7 @@ const STEP: f64 = 1.0 / 60.0;
 /// A window showing two one-terminal tabs (tab 1 with terminal 1, tab 2
 /// with terminal 2), tab 1 active, after the frames that lay out the bar;
 /// what those frames sent is taken.
-fn two_tabs() -> ClientApp {
+pub(super) fn two_tabs() -> ClientApp {
     with_tabs(&[(1, 1), (2, 2)])
 }
 
