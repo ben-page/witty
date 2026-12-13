@@ -39,6 +39,11 @@ impl ToolkitTokens {
         }
     }
 
+    /// Whether a request is asked for and waits for the next pump to be sent.
+    pub(super) fn unsent(&self) -> bool {
+        self.to_send
+    }
+
     /// Forgets the requests outstanding, sent or not (their asker gave up, or the window's claim ended), so an
     /// answer lost for good cannot make every later answer stale.
     pub(super) fn forget(&mut self) {
@@ -152,5 +157,15 @@ mod tests {
         request(&mut tokens);
         tokens.answered("tok");
         assert_eq!(polled(&mut tokens).as_deref(), Some("tok"));
+    }
+
+    #[test]
+    fn an_ask_is_unsent_until_the_pump_sends_it() {
+        let mut tokens = ToolkitTokens::default();
+        assert!(!tokens.unsent());
+        request(&mut tokens);
+        assert!(tokens.unsent());
+        tokens.forget();
+        assert!(!tokens.unsent());
     }
 }

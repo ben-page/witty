@@ -295,12 +295,14 @@ impl ClientApp {
     pub(super) fn launch_windows(&mut self, frame: &mut eframe::Frame) {
         // A relaunch (an upgrade's) holds the token request until it runs.
         if self.relaunch_step(frame) {
+            self.repaint_for_unsent_ask();
             return;
         }
         let now = Instant::now();
         if let Some(l) = launch_step(&mut self.windows.launches, &mut self.raise, frame, now) {
             self.open_launch(l);
         }
+        self.repaint_for_unsent_ask();
         if !self.windows.launches.is_empty() {
             self.ctx.request_repaint_after(TOKEN_POLL);
         }

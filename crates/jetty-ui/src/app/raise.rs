@@ -58,7 +58,8 @@ pub(super) struct RaiseUi {
 /// Who asked the window's token source for a token: a queued window launch
 /// (`windows.rs`) or a `Reveal`/`RaiseWorkspace`. The window has one token
 /// request in flight, and its token goes to whoever asked, never to the
-/// other (ADR-0021).
+/// other (ADR-0021), except after a request is forgotten as its asker gives up: see
+/// [`ToolkitTokens`] for the one case where a late toolkit answer reaches the next request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum TokenClaim {
     /// The oldest queued window launch.
@@ -72,7 +73,9 @@ pub(super) enum TokenClaim {
 /// bounded time: its asker takes the token, or goes without after
 /// [`TOKEN_WAIT`](crate::token_wait::TOKEN_WAIT) and the claim ends then. An answer to that
 /// abandoned request reaches no one: one polled while no claim is held is dropped, and the next ask
-/// replaces the request, so the token source never returns its answer ([`TokenSource::request_token`]).
+/// replaces the request, so the token source never returns its answer ([`TokenSource::request_token`]); the
+/// toolkit's source forgets requests when their asker gives up, and a late answer of it may reach the next
+/// request (see [`ToolkitTokens`]).
 /// No one asks while a claim is held, with one exception: a reveal that replaced a pending reveal
 /// asks again while `Asked(Reveal)` is held (the token source replaces the request; the token still
 /// goes to a reveal).
@@ -243,7 +246,7 @@ impl RaiseUi {
     /// toolkit's is the fallback), going without after [`TOKEN_WAIT`](crate::token_wait::TOKEN_WAIT)
     /// where none comes (see [`RevealWait::start`]).
     fn start_reveal(&mut self, target: Bring) -> Vec<ClientMsg> {
-        self.reveal.start(target, true)
+        self.reveal.start(target)
     }
 
     /// One frame of `waiter`'s wait on the token source for `who`, at `now`: takes a token that
@@ -251,7 +254,8 @@ impl RaiseUi {
     /// never serves a later request); the item it serves goes, or goes without once
     /// [`TOKEN_WAIT`](crate::token_wait::TOKEN_WAIT) has passed since it asked (its claim is then
     /// given up); then, if `who` [`may_ask`](Self::may_ask), the item whose turn it is asks.
-    /// Returns what goes. The launch queue and the reveal run this same step.
+    /// Returns what goes. The launch queue and the reveal run this same step. An answer to an abandoned
+    /// request reaches no one, except the toolkit's late answer to the next request (see [`ToolkitTokens`]).
     pub(super) fn token_step<W: TokenWaiter>(
         &mut self,
         who: TokenClaim,
@@ -362,6 +366,15 @@ impl ClientApp {
         }
     }
 
+    /// After an ask made in `ui` or late in `logic`: the toolkit sends its request only at the next frame's
+    /// pump, so asks for that frame at once instead of up to [`TOKEN_POLL`] later, which would eat into
+    /// [`TOKEN_WAIT`](crate::token_wait::TOKEN_WAIT).
+    pub(super) fn repaint_for_unsent_ask(&self) {
+        if self.raise.toolkit.unsent() {
+            self.ctx.request_repaint();
+        }
+    }
+
     /// Closes a window with no workspace once its `Reveal` or
     /// `RaiseWorkspace` (if one waits for its token) is sent.
     pub(super) fn close_after_reveal(&mut self) {
@@ -385,6 +398,7 @@ impl ClientApp {
         if self.raise.reveal.waiting() {
             self.ctx.request_repaint_after(TOKEN_POLL);
         }
+        self.repaint_for_unsent_ask();
     }
 
     /// From `logic`: tells the server when this window's focus changes, and

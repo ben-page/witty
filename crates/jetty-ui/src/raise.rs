@@ -106,22 +106,17 @@ pub(crate) struct RevealWait {
 }
 
 impl RevealWait {
-    /// Brings `target`. With `can_wait` (a session can ask for a token)
-    /// it waits for one; without, its message goes now with none. Returns
-    /// what to send now: also a pending one this replaces, without its
-    /// token (the session keeps one request in flight).
-    pub(crate) fn start(&mut self, target: Bring, can_wait: bool) -> Vec<ClientMsg> {
-        let mut now: Vec<ClientMsg> = self
+    /// Brings `target`: it waits for a token. Returns what to send now: a
+    /// pending one this replaces, without its token (the token source keeps
+    /// one request in flight).
+    pub(crate) fn start(&mut self, target: Bring) -> Vec<ClientMsg> {
+        let now: Vec<ClientMsg> = self
             .pending
             .take()
             .map(|w| w.into_item().msg(None))
             .into_iter()
             .collect();
-        if can_wait {
-            self.pending = Some(TokenWait::new(target));
-        } else {
-            now.push(target.msg(None));
-        }
+        self.pending = Some(TokenWait::new(target));
         now
     }
 
@@ -226,7 +221,7 @@ mod tests {
         let ms = Duration::from_millis;
         let mut w = RevealWait::default();
         // With activation: nothing goes until the token arrives.
-        assert_eq!(w.start(t(3), true), NONE);
+        assert_eq!(w.start(t(3)), NONE);
         assert!(w.waiting());
         assert_eq!(
             w.poll(Answer::NotYet, t0 + TOKEN_WAIT),
@@ -244,7 +239,7 @@ mod tests {
         assert_eq!(w.poll(answer("late"), t0 + ms(130)), None, "dropped");
 
         // No token in time: sent without one after TOKEN_WAIT.
-        assert_eq!(w.start(t(4), true), NONE);
+        assert_eq!(w.start(t(4)), NONE);
         assert!(w.token_request(t0));
         assert_eq!(
             w.poll(Answer::NotYet, t0 + TOKEN_WAIT.saturating_sub(ms(1))),
@@ -256,19 +251,14 @@ mod tests {
         );
 
         // A second reveal replaces the first, which goes without its token.
-        assert_eq!(w.start(t(6), true), NONE);
+        assert_eq!(w.start(t(6)), NONE);
         assert!(w.token_request(t0));
-        assert_eq!(w.start(t(7), true), vec![reveal(t(6), None)]);
+        assert_eq!(w.start(t(7)), vec![reveal(t(6), None)]);
         assert!(w.token_request(t0), "the new reveal asks again");
         assert_eq!(
             w.poll(answer("tok-7"), t0 + ms(5)),
             Some(reveal(t(7), Some("tok-7")))
         );
-
-        // No session (X11): at once, without a token.
-        assert_eq!(w.start(t(8), false), vec![reveal(t(8), None)]);
-        assert!(!w.waiting());
-        assert!(!w.token_request(t0));
     }
 
     #[test]
@@ -276,7 +266,7 @@ mod tests {
         let t0 = Instant::now();
         let mut w = RevealWait::default();
         let ws = Bring::Workspace(WorkspaceId::from(4));
-        assert_eq!(w.start(ws, true), NONE);
+        assert_eq!(w.start(ws), NONE);
         assert!(w.token_request(t0));
         assert_eq!(
             w.poll(answer("tok"), t0),
@@ -287,14 +277,6 @@ mod tests {
                 ),
             })
         );
-        // No session: at once, without a token.
-        assert_eq!(
-            w.start(ws, false),
-            vec![ClientMsg::RaiseWorkspace {
-                workspace: WorkspaceId::from(4),
-                activation_token: None,
-            }]
-        );
     }
 
     #[test]
@@ -303,7 +285,7 @@ mod tests {
         let mut w = RevealWait::default();
         // The Overview's Open on a terminal shown in another window, from a
         // window with no workspace: RevealWithToken, then CloseWindow.
-        assert_eq!(w.start(t(3), true), NONE);
+        assert_eq!(w.start(t(3)), NONE);
         assert!(!w.close_window(), "waits for the Reveal");
         assert!(!w.take_close());
         assert!(w.token_request(t0));
@@ -313,7 +295,7 @@ mod tests {
         assert!(!w.take_close(), "once");
 
         // Timed out: still closes after the Reveal.
-        assert_eq!(w.start(t(4), true), NONE);
+        assert_eq!(w.start(t(4)), NONE);
         assert!(!w.close_window());
         assert!(w.token_request(t0));
         assert_eq!(
@@ -321,11 +303,6 @@ mod tests {
             Some(reveal(t(4), None))
         );
         assert!(w.take_close());
-
-        // No session: the Reveal has gone, so it closes at once.
-        assert_eq!(w.start(t(5), false), vec![reveal(t(5), None)]);
-        assert!(w.close_window());
-        assert!(!w.take_close());
     }
 
     #[test]
