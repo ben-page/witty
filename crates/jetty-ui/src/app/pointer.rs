@@ -11,42 +11,23 @@
 //! terminal, when shown, is the topmost pane.
 //!
 //! `report` holds the mouse reports sent to programs and the release of held
-//! presses.
+//! presses; `hit` the hit tests (the layer, pane, separator and cell under the
+//! pointer).
 
+mod hit;
 mod report;
 
 use egui::{Event, LayerId, Modifiers, MouseWheelUnit, PointerButton, Pos2, Vec2};
-use jetty_protocol::{MouseKind, MouseMode, Pos, TabId, TerminalId};
+use jetty_protocol::{MouseKind, MouseMode, TabId};
 
+pub(super) use self::hit::covers_panes;
 use self::report::{REPORTED_BUTTONS, button_number, released_in};
 use super::ClientApp;
-use crate::cell::Cell;
-use crate::key_mode::{InputOwner, Over};
-use crate::mirror::PaneRect;
-use crate::panes::{Separator, drag_ratio};
+use crate::panes::drag_ratio;
 use crate::paste_check::PasteKind;
 use crate::pointer::ReportedPress;
-use crate::pointer::{WheelAction, cell_at, middle_paste_target, press_kind, wheel_action};
+use crate::pointer::{WheelAction, middle_paste_target, press_kind, wheel_action};
 use crate::selection::{CopyTarget, SelKind, Selection};
-
-/// Whether the panes take no pointer input under `owner`: a dialog, or the
-/// Overview (with menu mode over it or not), which covers them; its preview
-/// takes no mouse input either. A press leaves menu mode in the key pass, but
-/// motion and the wheel keep it on, so they reach here with menu mode over
-/// the Overview (egui finds the panes' layer under the overlay, so only this
-/// keeps them off the panes). Menu mode over the panes leaves them
-/// uncovered (a press there leaves the mode and reaches the pane).
-#[must_use]
-pub(super) fn covers_panes(owner: InputOwner) -> bool {
-    match owner {
-        InputOwner::Dialog | InputOwner::Menu(Over::Overview) | InputOwner::Overview => true,
-        InputOwner::Menu(Over::Panes)
-        | InputOwner::Mode
-        | InputOwner::Ime(_)
-        | InputOwner::Terminal(_)
-        | InputOwner::Nobody => false,
-    }
-}
 
 /// Mouse report button for "no button held" on motion events.
 const NO_BUTTON: u8 = 3;
@@ -123,63 +104,6 @@ impl ClientApp {
         self.put_back_events(events);
         self.resize_cursor(hover, layer);
         self.link_cursor();
-    }
-
-    pub(super) fn on_panes(&self, pos: Pos2, layer: LayerId) -> bool {
-        self.layer_at(pos) == Some(layer)
-    }
-
-    /// The layer a press at `pos` lands on: the window's one hit test by
-    /// layer. With a dialog open, egui's answer ([`egui::Context::layer_id_at`]):
-    /// its modal layer under everything above it. With none open, the
-    /// topmost layer there that takes presses: egui's modal layer is the last
-    /// pass's, so in the first pass after a dialog closes egui would still
-    /// answer the dialog's layer everywhere (#503; the closer lets presses
-    /// through the dialog's own layer, `let_presses_through`).
-    pub(super) fn layer_at(&self, pos: Pos2) -> Option<LayerId> {
-        if self.dialog.is_open() {
-            self.ctx.layer_id_at(pos)
-        } else {
-            self.ctx
-                .memory(|m| m.areas().layer_id_at(pos, &m.to_global))
-        }
-    }
-
-    /// The topmost pane whose whole rect contains `pos` (the scratch
-    /// terminal, if shown there): its terminal, grid rect and outer rect.
-    pub(super) fn top_pane(&self, pos: Pos2) -> Option<&PaneRect> {
-        self.mirror.top_pane(pos)
-    }
-
-    /// The topmost pane under `pos`: its terminal and grid rect.
-    pub(super) fn pane_at(&self, pos: Pos2) -> Option<(TerminalId, egui::Rect)> {
-        self.top_pane(pos).map(|p| (p.term, p.grid))
-    }
-
-    /// `term`'s grid rect, if it has a pane (the scratch terminal included).
-    pub(super) fn inner_of(&self, term: TerminalId) -> Option<egui::Rect> {
-        self.mirror.pane(term).map(|p| p.grid)
-    }
-
-    /// The separator under `pos`; none under the scratch terminal.
-    pub(super) fn separator_at(&self, pos: Pos2) -> Option<Separator> {
-        self.mirror.separator_at(pos)
-    }
-
-    /// The cell of `term` under `pos` (clamped to its grid).
-    pub(super) fn cell(&self, term: TerminalId, pos: Pos2) -> Option<Cell> {
-        let inner = self.inner_of(term)?;
-        let v = self.mirror.term(term)?;
-        let rel = (
-            (pos.x - inner.left()) * self.ppp,
-            (pos.y - inner.top()) * self.ppp,
-        );
-        Some(cell_at(rel, self.cell_px, v.grid.cols(), v.grid.rows()))
-    }
-
-    /// The position of cell `cell` of `term`.
-    pub(super) fn pos_of(&self, term: TerminalId, cell: Cell) -> Option<Pos> {
-        self.mirror.term(term)?.pos_at(cell)
     }
 
     fn press(
