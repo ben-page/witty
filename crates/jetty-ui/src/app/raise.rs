@@ -146,13 +146,11 @@ impl RaiseUi {
         self.reveal.start(target)
     }
 
-    /// Raises this window after it claims a dropped tab, unless it is `focused` already: with an activator it waits
-    /// for a token of its own, asked of its token source ([`self_raise_step`](Self::self_raise_step)); without one it
-    /// asks for attention at once.
-    fn start_self_raise(&mut self, focused: bool) -> Option<egui::ViewportCommand> {
-        if focused {
-            return None;
-        }
+    /// Raises this window after it claims a dropped tab, whether or not it has focus (under focus-follows-mouse the
+    /// claiming window can have focus and still sit below the window the tab came from; an activation of a focused
+    /// window starts no focus wait): with an activator it waits for a token of its own, asked of its token source
+    /// ([`self_raise_step`](Self::self_raise_step)); without one it asks for attention at once.
+    fn start_self_raise(&mut self) -> Option<egui::ViewportCommand> {
         if !self.can_activate() {
             return Some(ATTENTION_COMMAND);
         }
@@ -279,9 +277,11 @@ impl ClientApp {
     }
 
     /// Raises this window, which has just claimed a tab another window dropped (see
-    /// [`RaiseUi::start_self_raise`]); [`Self::carry_out_self_raise`] asks for its token in the same frame.
+    /// [`RaiseUi::start_self_raise`]); [`Self::carry_out_self_raise`] asks for its token in the same frame when the
+    /// window's token request is free. It raises even if the server then refuses the claim (another window claimed
+    /// the tab first, or the tab is gone): the server sends no answer to a claim.
     pub(super) fn raise_after_claim(&mut self) {
-        if let Some(cmd) = self.raise.start_self_raise(false) {
+        if let Some(cmd) = self.raise.start_self_raise() {
             self.ctx.send_viewport_cmd(cmd);
         }
     }
@@ -1358,15 +1358,7 @@ mod tests {
         let ms = Duration::from_millis;
         let script = Rc::new(RefCell::new(Script::default()));
         let mut raise = activating_window(&script);
-        // A window that already has focus is not raised (as `Focus` did nothing then).
-        assert_eq!(raise.start_self_raise(true), None);
-        assert_eq!(raise.self_raise_step(&window, t0, true), None);
-        assert_eq!(
-            script.borrow().requests,
-            0,
-            "a focused window asks for no token"
-        );
-        assert_eq!(raise.start_self_raise(false), None, "waits for its token");
+        assert_eq!(raise.start_self_raise(), None, "waits for its token");
         assert_eq!(raise.self_raise_step(&window, t0, false), None);
         assert_eq!(script.borrow().requests, 1, "asked of its own token source");
         assert_eq!(raise.self_raise_step(&window, t0 + ms(10), false), None);
@@ -1396,7 +1388,7 @@ mod tests {
         let t0 = Instant::now();
         let script = Rc::new(RefCell::new(Script::default()));
         let mut raise = activating_window(&script);
-        assert_eq!(raise.start_self_raise(false), None);
+        assert_eq!(raise.start_self_raise(), None);
         assert_eq!(raise.self_raise_step(&window, t0, false), None);
         assert_eq!(script.borrow().requests, 1);
         let just_before = TOKEN_WAIT.saturating_sub(Duration::from_millis(1));
@@ -1436,11 +1428,11 @@ mod tests {
             session: Some(ScriptedSession::with(&script, true, false)),
             ..RaiseUi::default()
         };
-        assert_eq!(raise.start_self_raise(false), Some(ATTENTION));
+        assert_eq!(raise.start_self_raise(), Some(ATTENTION));
         assert_eq!(raise.self_raise_step(&window, t0, false), None);
         assert_eq!(script.borrow().requests, 0, "no token is asked for");
         let mut raise = RaiseUi::default();
-        assert_eq!(raise.start_self_raise(false), Some(ATTENTION));
+        assert_eq!(raise.start_self_raise(), Some(ATTENTION));
         assert_eq!(raise.self_raise_step(&window, t0, false), None);
         assert_eq!(raise.claim, None, "the toolkit is not asked either");
     }
@@ -1457,7 +1449,7 @@ mod tests {
         // A reveal asks first; the claim's raise waits for that request, and does not take its token.
         assert_eq!(w.raise.start_reveal(t(3)), NONE);
         assert_eq!(w.reveal(t0), None);
-        assert_eq!(w.raise.start_self_raise(false), None);
+        assert_eq!(w.raise.start_self_raise(), None);
         assert_eq!(claim(&mut w, t0), None);
         assert_eq!(w.requests(), 1, "one request in flight: the raise waits");
         w.answer();
@@ -1476,7 +1468,7 @@ mod tests {
 
         // The other way round: the raise asks first; a reveal started now waits, and neither takes the other's.
         let t1 = t0 + ms(100);
-        assert_eq!(w.raise.start_self_raise(false), None);
+        assert_eq!(w.raise.start_self_raise(), None);
         assert_eq!(claim(&mut w, t1), None);
         assert_eq!(w.requests(), 3);
         assert_eq!(w.raise.start_reveal(t(4)), NONE);
@@ -1498,7 +1490,7 @@ mod tests {
 
         // A queued launch waits for the raise's request, and the raise's late token serves neither.
         let t2 = t1 + ms(100);
-        assert_eq!(w.raise.start_self_raise(false), None);
+        assert_eq!(w.raise.start_self_raise(), None);
         w.launches.push(ws(1));
         assert_eq!(w.launch(t2), None);
         assert_eq!(w.requests(), 4, "the raise asks before the launch");

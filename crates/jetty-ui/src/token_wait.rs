@@ -17,8 +17,9 @@
 //! - **When it asks.** A reveal asks in the frame of the click or key (the
 //!   end of `logic` and of `ui`), so its token carries that input; a launch
 //!   may come from a server message too, and asks in the next `logic`
-//!   (queuing it asks for that frame); the window's own raise asks in the `logic` that claims the tab, so its token
-//!   carries the pointer entering this window.
+//!   (queuing it asks for that frame); the window's own raise asks in the `logic` that claims the tab when no
+//!   other request holds the token source (else as soon as that request ends), so its token carries the pointer
+//!   entering this window or a later input of it.
 //! - **When the window closes.** Queued launches are opened without tokens
 //!   (a tab moved out waits for its window); a waiting reveal or own raise is dropped.
 
