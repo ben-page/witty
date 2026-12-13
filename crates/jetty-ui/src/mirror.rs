@@ -12,7 +12,9 @@
 //! replaces the whole mirror ([`Mirror::reset`]). The window (`app`) acts on
 //! what a view changed ([`ViewChange`]) and asks the rest through methods.
 //!
-//! The module `layout` lays out the pane geometry from the workspace view, and
+//! The module `layout` lays out the pane geometry from the workspace view,
+//! `statuses` holds the methods for the busy flags and statuses, `panels` those
+//! for the activity panels, `route` where a screen update goes, and
 //! `test_views` builds workspace views and screens for the tests of this
 //! module and the window's.
 
@@ -20,8 +22,7 @@ use std::collections::HashMap;
 
 use jetty_config::Rgb;
 use jetty_protocol::{
-    ClientMsg, LayoutNode, ScratchView, SessionView, TabId, TabView, TerminalId, TerminalView,
-    WorkspaceView,
+    LayoutNode, ScratchView, SessionView, TabId, TabView, TerminalId, TerminalView, WorkspaceView,
 };
 use jetty_render::ViewKey;
 
@@ -34,9 +35,13 @@ use crate::scrollbar::Fade;
 use crate::term_view::{ResizeTracker, TermView};
 
 mod layout;
+mod panels;
+mod route;
+mod statuses;
 
 use layout::Geometry;
 pub(crate) use layout::{LayoutInput, PaneRect};
+pub(crate) use route::UpdateRoute;
 
 /// What a workspace view changed that the window acts on.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -313,98 +318,6 @@ impl Mirror {
         self.needs_you = count;
     }
 
-    /// Whether the server last reported a program running in `term`.
-    pub(crate) fn is_busy(&self, term: TerminalId) -> bool {
-        self.busy.get(&term).copied().unwrap_or(false)
-    }
-
-    /// Takes the server's report of whether a program runs in `term`.
-    pub(crate) fn set_busy(&mut self, term: TerminalId, busy: bool) {
-        self.busy.insert(term, busy);
-    }
-
-    /// Each terminal's status, as the server last sent it.
-    pub(crate) fn statuses(&self) -> &HashMap<TerminalId, TerminalView> {
-        &self.statuses.terminals
-    }
-
-    /// The `MarkSeen`s due (see [`crate::status::seen_to_send`]) for the
-    /// terminals in view: the active tab's and the shown scratch terminal.
-    pub(crate) fn seen_to_send(&mut self, window_focused: bool) -> Vec<ClientMsg> {
-        let Some(ws) = &self.ws else {
-            return Vec::new();
-        };
-        let visible = &mut self.statuses.visible;
-        visible.clear();
-        if let Some(tab) = active_tab(ws) {
-            visible.extend(tab.layout.nodes.iter().filter_map(|n| match n {
-                LayoutNode::Leaf(t) => Some(*t),
-                LayoutNode::Split { .. } => None,
-            }));
-        }
-        if let Some(s) = ws.scratch.as_ref().filter(|s| s.shown) {
-            visible.push(s.term);
-        }
-        crate::status::seen_to_send(
-            window_focused,
-            visible,
-            &self.statuses.terminals,
-            &mut self.statuses.seen_sent,
-        )
-    }
-
-    /// Whether `term`'s activity panel is open in this window
-    /// (`open_for_agents`: the setting for agent terminals).
-    pub(crate) fn activity_panel_open(&self, term: TerminalId, open_for_agents: bool) -> bool {
-        self.activity.open.is_open(
-            term,
-            &self.statuses.terminals,
-            &self.activity.panels,
-            open_for_agents,
-        )
-    }
-
-    /// Every terminal's activity panel model.
-    pub(crate) fn activity_panels(&self) -> &HashMap<TerminalId, ActivityPanel> {
-        &self.activity.panels
-    }
-
-    /// `term`'s activity panel model, to change in place.
-    pub(crate) fn activity_panel_mut(&mut self, term: TerminalId) -> Option<&mut ActivityPanel> {
-        self.activity.panels.get_mut(&term)
-    }
-
-    /// `term`'s activity panel model, created by its first message.
-    pub(crate) fn activity_panel_entry(&mut self, term: TerminalId) -> &mut ActivityPanel {
-        self.activity
-            .panels
-            .entry(term)
-            .or_insert_with(|| ActivityPanel::new(term))
-    }
-
-    /// Opens or closes `term`'s activity panel and lays the panes out again
-    /// (see [`PanelOpen::toggle`]): for a terminal with an agent, returns the
-    /// new `open_for_agents` for the caller to set and save. The scratch
-    /// terminal has no panel: nothing changes.
-    pub(crate) fn toggle_activity_panel(
-        &mut self,
-        term: TerminalId,
-        open_for_agents: bool,
-    ) -> Option<bool> {
-        let scratch = self.ws.as_ref().and_then(|w| w.scratch.as_ref());
-        if scratch.is_some_and(|s| s.term == term) {
-            return None;
-        }
-        let chosen = self.activity.open.toggle(
-            term,
-            &self.statuses.terminals,
-            &self.activity.panels,
-            open_for_agents,
-        );
-        self.invalidate_layout();
-        chosen
-    }
-
     /// Records a dragged or stepped ratio for `sep` and applies it to the
     /// active tab now; the override stays until the server's view carries
     /// it.
@@ -465,84 +378,14 @@ impl Mirror {
             self.stopped_previews.push(term);
         }
     }
-
-    /// Where a screen update for `term` goes: the preview's screen for the
-    /// `streamed` terminal outside this workspace (not `terms`: a workspace
-    /// change prunes it there, and the server then sends only damage),
-    /// nowhere for a stopped preview's late updates.
-    pub(crate) fn update_route(
-        &self,
-        term: TerminalId,
-        streamed: Option<TerminalId>,
-    ) -> UpdateRoute {
-        route(
-            term,
-            self.in_workspace(term),
-            self.has_workspace(),
-            streamed,
-            &self.stopped_previews,
-        )
-    }
-}
-
-/// Where a screen update goes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum UpdateRoute {
-    /// The window's own copy (`Mirror`'s terms map).
-    Window,
-    /// The Overview's preview screen.
-    Preview,
-    /// Nowhere (still acknowledged): a preview the window stopped, whose
-    /// updates were in flight.
-    Drop,
-}
-
-/// Where an update for `term` goes: the window's copy when the terminal is
-/// in its workspace, the preview when it is the streamed one, nowhere when
-/// its stream was stopped (`stopped`, until the next workspace view) and
-/// the window `has_workspace` (whose copies a stale update must not
-/// replace), else the window's copy (a terminal whose workspace view has
-/// not arrived yet).
-///
-/// A window with no workspace keeps such an update: it has no copy to
-/// protect, and the update may be the first full one of a terminal joining
-/// the workspace it just chose. Where an update is dropped and later needed
-/// after all, the full update the server sends for the new pane's `Resize`
-/// heals the screen.
-fn route(
-    term: TerminalId,
-    in_workspace: bool,
-    has_workspace: bool,
-    streamed: Option<TerminalId>,
-    stopped: &[TerminalId],
-) -> UpdateRoute {
-    if in_workspace {
-        UpdateRoute::Window
-    } else if streamed == Some(term) {
-        UpdateRoute::Preview
-    } else if has_workspace && stopped.contains(&term) {
-        UpdateRoute::Drop
-    } else {
-        UpdateRoute::Window
-    }
 }
 
 /// What tests set up directly, where no server message says it.
 #[cfg(test)]
 impl Mirror {
-    /// Takes `v` as its terminal's status.
-    pub(crate) fn insert_status(&mut self, v: TerminalView) {
-        self.statuses.terminals.insert(v.id, v);
-    }
-
     /// Drops `t`'s screen.
     pub(crate) fn remove_term(&mut self, t: TerminalId) {
         self.terms.remove(&t);
-    }
-
-    /// Forgets every busy flag.
-    pub(crate) fn clear_busy(&mut self) {
-        self.busy.clear();
     }
 }
 
@@ -884,7 +727,11 @@ mod tests {
             (a, true, true, None, &[], Window),
         ];
         for (i, (t, inw, has, streamed, stopped, want)) in table.into_iter().enumerate() {
-            assert_eq!(route(t, inw, has, streamed, stopped), want, "row {i}");
+            assert_eq!(
+                route::route(t, inw, has, streamed, stopped),
+                want,
+                "row {i}"
+            );
         }
     }
 
