@@ -43,10 +43,10 @@
 #   clone>/target/bench-tools), MAX_LOAD, CASES, ROUNDS, RUNS, MAX_SECS, COLS, ROWS, SPIKE, SPIKE_BIN, SUMMARY_ONLY,
 #   TRAY_RUNS, IDLE_AGENT, BENCH_TRAY (as in the gate scripts), and
 #   RELEASE_GATE_LOAD_WAIT  seconds
-#   RELEASE_GATE_INHIBIT    command that blocks until killed; held for the whole run, from after the build to every
-#                           exit, to stop the screen locking (default: `kde-inhibit --power --screenSaver sleep
-#                           infinity`, else `systemd-inhibit --what=idle:sleep ... sleep infinity`, else none with a
-#                           warning); `none` disables it
+#   RELEASE_GATE_INHIBIT    a command that holds an inhibition while it runs the command given after it, held for
+#                           the whole run, from before the first gate to every exit, to stop the screen locking
+#                           (default: `kde-inhibit --power --screenSaver`, else `systemd-inhibit --what=idle:sleep
+#                           ...`, else none with a warning; scripts/inhibitor.sh); `none` disables it
 # Needs a graphical Wayland session and /dev/uinput access. While it runs it opens terminal windows and types
 # into them, so do not touch the keyboard or mouse until it finishes. It holds a screen-lock inhibitor (above); with
 # none available, turn off automatic screen locking first. The first latency run opens a screen-share dialog: approve
@@ -174,24 +174,8 @@ common() { ( BENCH_HEADLESS=1 OUT="$RUN/slice"; source "$SCRIPTS/bench-common.sh
   echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 } > "$RUN/env.txt" 2>&1
 
-# Screen-lock inhibitor for the whole run (it blocks until killed); its own session, so the kill takes its children too.
-INHIBIT_PID=""
-start_inhibitor() {
-  local cmd="${RELEASE_GATE_INHIBIT:-}"
-  if [ -z "$cmd" ]; then
-    if command -v kde-inhibit >/dev/null 2>&1; then cmd="kde-inhibit --power --screenSaver sleep infinity"
-    elif command -v systemd-inhibit >/dev/null 2>&1; then cmd='systemd-inhibit --what=idle:sleep --who=release-gate --why="release gate running" sleep infinity'
-    else echo "release-gate: no kde-inhibit or systemd-inhibit; turn off automatic screen locking and blanking for this run" >&2; return 0
-    fi
-  fi
-  [ "$cmd" != none ] || return 0
-  setsid bash -c "$cmd" >/dev/null 2>&1 </dev/null &
-  INHIBIT_PID=$!
-}
-stop_inhibitor() {
-  [ -z "$INHIBIT_PID" ] || { kill -- "-$INHIBIT_PID" 2>/dev/null || kill "$INHIBIT_PID" 2>/dev/null; wait "$INHIBIT_PID" 2>/dev/null; }
-  INHIBIT_PID=""
-}
+# Screen-lock inhibitor for the whole run, held before the first step.
+source "$SCRIPTS/inhibitor.sh"
 trap stop_inhibitor EXIT
 
 run_preflight() {
@@ -335,7 +319,7 @@ summary() {
   dbus_row
 }
 
-start_inhibitor
+start_inhibitor release-gate "release gate running" "${RELEASE_GATE_INHIBIT:-}"
 run_gate idle "$IDLE"
 run_gate slice "$SLICE"
 run_gate latency "$LATENCY"

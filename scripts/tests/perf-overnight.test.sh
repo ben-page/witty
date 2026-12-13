@@ -53,10 +53,17 @@ for s in release-gate bench-idle-mem bench-slice perf-latency profile-windowed b
 done
 for b in jetty-drainbench cargo; do cp "$STUBS/stub.sh" "$STUBS/bin/$b"; chmod +x "$STUBS/bin/$b"; done
 printf '#!/usr/bin/env bash\ntouch "$BUILD_MARKER"\nexit "${BUILD_RC:-0}"\n' > "$STUBS/build.sh"
+# A stub inhibitor: records its pid, then runs the command it is given (as kde-inhibit and systemd-inhibit do).
 cat > "$STUBS/inhibit.sh" <<'STUB'
 #!/usr/bin/env bash
 echo $$ > "$INHIBIT_PID_FILE"
-exec sleep 1000
+exec "$@"
+STUB
+# The same, slow to take its lock (as on a loaded machine).
+cat > "$STUBS/inhibit-slow.sh" <<'STUB'
+#!/usr/bin/env bash
+sleep 0.5; echo $$ > "$INHIBIT_PID_FILE"
+exec "$@"
 STUB
 # loginctl reports $LOCKED_HINT (default: unlocked).
 printf '#!/usr/bin/env bash\necho "${LOCKED_HINT:-no}"\n' > "$STUBS/path/loginctl"; chmod +x "$STUBS/path/loginctl"
@@ -179,6 +186,16 @@ t_inhibitor_held_for_every_step_then_released() {
   local pid; pid="$(cat "$INHIBIT_PID_FILE" 2>/dev/null)"
   [ $rc -eq 0 ] && [ -s "$INHIBIT_LOG" ] && ! grep -q ' dead$' "$INHIBIT_LOG" && [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$INHIBIT_LOG" 2>/dev/null)"
+}
+t_a_slow_inhibitor_is_held_before_the_first_step() {
+  setup l2; PERF_OVERNIGHT_INHIBIT="bash $STUBS/inhibit-slow.sh" run
+  [ $rc -eq 0 ] && [ -s "$INHIBIT_LOG" ] && ! grep -q ' dead$' "$INHIBIT_LOG" \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$INHIBIT_LOG" 2>/dev/null)"
+}
+t_an_inhibitor_that_never_holds_warns_and_the_run_goes_on() {
+  setup l3; PERF_OVERNIGHT_INHIBIT=false run
+  [ $rc -eq 0 ] && grep -q 'perf-overnight: the screen-lock inhibitor (false) did not take its lock' <<<"$ERR_TXT" \
+    && [ -n "$(row bench-headless)" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc err=$ERR_TXT"
 }
 t_a_noisy_step_is_marked() {
   setup m; LOADAVG_FILE="$T/load.high" run

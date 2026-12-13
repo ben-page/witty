@@ -86,15 +86,22 @@ cat > "$STUBS/preflight.sh" <<'STUB'
 echo x >> "$PREFLIGHT_LOG"
 [ "$(wc -l < "$PREFLIGHT_LOG")" != "${PREFLIGHT_FAIL_ON:-0}" ] || { echo "preflight: stub refusal" >&2; exit 2; }
 STUB
-# A stub inhibitor: records its pid and its child's pid, then blocks until killed.
+# A stub inhibitor: records its pid, runs the command it is given (as kde-inhibit and systemd-inhibit do) as a child
+# and records that child's pid, then waits for it.
 cat > "$STUBS/inhibit.sh" <<'STUB'
 #!/usr/bin/env bash
 echo $$ > "$INHIBIT_PID_FILE"
-sleep 1000 & echo $! > "$INHIBIT_PID_FILE.child"
+"$@" & echo $! > "$INHIBIT_PID_FILE.child"
 wait
 STUB
+# The same, slow to take its lock (as on a loaded machine).
+cat > "$STUBS/inhibit-slow.sh" <<'STUB'
+#!/usr/bin/env bash
+sleep 0.5; echo $$ > "$INHIBIT_PID_FILE"
+exec "$@"
+STUB
 mkdir -p "$STUBS/inh"
-printf '#!/usr/bin/env bash\necho "$*" > "$INHIBIT_ARGS_FILE"\nexec sleep 1000\n' > "$STUBS/inh/kde-inhibit"; chmod +x "$STUBS/inh/kde-inhibit"
+printf '#!/usr/bin/env bash\necho "$*" > "$INHIBIT_ARGS_FILE"\nexec "${@:3}"\n' > "$STUBS/inh/kde-inhibit"; chmod +x "$STUBS/inh/kde-inhibit"
 # A fake loginctl for the default preflight's lock check: the screen is unlocked.
 mkdir -p "$STUBS/bin"; printf '#!/usr/bin/env bash\necho no\n' > "$STUBS/bin/loginctl"; chmod +x "$STUBS/bin/loginctl"
 # The refusals before the build read the screen lock through loginctl: every test sees the unlocked one.
@@ -343,6 +350,11 @@ t_inhibitor_runs_during_gates_and_is_stopped() {
   [ $rc -eq 130 ] && [ "$(tr '\n' ' ' < "$INHIBIT_LOG")" = "idle alive " ] && gone "$INHIBIT_PID_FILE" && gone "$INHIBIT_PID_FILE.child" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "stop: rc=$rc log=$(cat "$INHIBIT_LOG") err=$ERR_TXT"
 }
+t_a_slow_inhibitor_is_held_before_the_first_gate() {
+  setup u3; RELEASE_GATE_INHIBIT="bash $STUBS/inhibit-slow.sh" gate
+  [ $rc -eq 0 ] && [ "$(tr '\n' ' ' < "$INHIBIT_LOG")" = "idle alive slice alive latency alive " ] \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$INHIBIT_LOG") err=$ERR_TXT"
+}
 t_inhibitor_not_started_when_refused_or_none() {
   setup v; REFRESH_HZ= RELEASE_GATE_INHIBIT="bash $STUBS/inhibit.sh" gate; refused_rc=$rc
   [ "$refused_rc" = 2 ] && [ ! -e "$INHIBIT_PID_FILE" ] || { bad "${FUNCNAME[0]}" "refused run started it"; return; }
@@ -351,7 +363,7 @@ t_inhibitor_not_started_when_refused_or_none() {
 }
 t_default_inhibitor_is_kde_inhibit_when_present() {
   setup w; unset RELEASE_GATE_INHIBIT; PATH="$STUBS/inh:$PATH" gate
-  [ $rc -eq 0 ] && [ "$(cat "$INHIBIT_ARGS_FILE")" = "--power --screenSaver sleep infinity" ] \
+  [ $rc -eq 0 ] && [[ "$(cat "$INHIBIT_ARGS_FILE")" == "--power --screenSaver sh -c "* ]] \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc args=$(cat "$INHIBIT_ARGS_FILE" 2>&1)"
 }
 

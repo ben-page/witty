@@ -47,8 +47,9 @@
 #
 # Before bed: `sudo cpupower frequency-set -g performance`; optionally `sudo sysctl -w kernel.perf_event_paranoid=1`;
 #   approve the screen-share dialog once with `LATENCY_TARGET=jetty REFRESH_HZ=<Hz> scripts/perf-latency.sh`; turn
-#   off automatic screen locking if neither kde-inhibit nor systemd-inhibit exists; start this script and leave the
-#   keyboard and mouse alone. Morning: restore the governor and `sudo sysctl -w kernel.perf_event_paranoid=2`.
+#   off automatic screen locking if neither kde-inhibit nor systemd-inhibit exists (or the run warns that its inhibitor
+#   did not take its lock; scripts/inhibitor.sh); start this script and leave the keyboard and mouse alone.
+#   Morning: restore the governor and `sudo sysctl -w kernel.perf_event_paranoid=2`.
 # To abort: Ctrl-C (exit 130); the folder and the summary are kept.
 set -uo pipefail
 
@@ -153,23 +154,8 @@ DATA="${PERF_OVERNIGHT_DATA:-$( (source "$SCRIPTS/bench-common.sh" >/dev/null 2>
   echo "allow_noisy: $NOISY"
 } > "$RUN/env.txt" 2>&1
 
-INHIBIT_PID=""
-start_inhibitor() {
-  local cmd="${PERF_OVERNIGHT_INHIBIT:-}"
-  if [ -z "$cmd" ]; then
-    if command -v kde-inhibit >/dev/null 2>&1; then cmd="kde-inhibit --power --screenSaver sleep infinity"
-    elif command -v systemd-inhibit >/dev/null 2>&1; then cmd='systemd-inhibit --what=idle:sleep --who=perf-overnight --why="overnight performance run" sleep infinity'
-    else echo "perf-overnight: no kde-inhibit or systemd-inhibit; turn off automatic screen locking and blanking for this run" >&2; return 0
-    fi
-  fi
-  [ "$cmd" != none ] || return 0
-  setsid bash -c "$cmd" >/dev/null 2>&1 </dev/null &
-  INHIBIT_PID=$!
-}
-stop_inhibitor() {
-  [ -z "$INHIBIT_PID" ] || { kill -- "-$INHIBIT_PID" 2>/dev/null || kill "$INHIBIT_PID" 2>/dev/null; wait "$INHIBIT_PID" 2>/dev/null; }
-  INHIBIT_PID=""
-}
+# Screen-lock inhibitor for the whole run, held before the first step.
+source "$SCRIPTS/inhibitor.sh"
 trap stop_inhibitor EXIT
 
 load_now() { cut -d' ' -f1 "${LOADAVG_FILE:-/proc/loadavg}" 2>/dev/null || echo 0; }
@@ -286,7 +272,7 @@ declare -A RESULT NOTE
 STOP=0          # 0, or the exit code that stopped the run
 WINDOWED_OFF=0  # 1 once the environment was refused for the windowed part
 i=0
-start_inhibitor
+start_inhibitor perf-overnight "overnight performance run" "${PERF_OVERNIGHT_INHIBIT:-}"
 for s in "${STEPS[@]}"; do
   part="${s% *}"; name="${s#* }"; i=$((i+1))
   [ "$STOP" = 0 ] || break
