@@ -31,15 +31,20 @@ ports.
     `Desktop` call (opening files, addresses and the user guides; adapter `jetty_platform::XdgDesktop`).
   - `OpenWindow` (`crates/jetty-ui/src/app/options.rs`): starts a new client process for a window. Adapter:
     `open_window` (`apps/client/src/window_launch.rs`). It blocks (a stat and a fork/exec), so the window calls it on
-    its link worker thread (`Job::Launch`), and its outcome comes back as a reply. On exit
-    (`ClientApp::flush_launches`), the launches still queued are opened on the exiting thread, and the exit then waits
-    up to `LAUNCH_EXIT_WAIT` (2 s) for the ones already handed to the worker: the worker is a detached thread that the
-    process's exit would end before it ran them. No frame follows, so nothing waits on the exit.
+    its link worker thread (`Job::Launch`), and its outcome comes back as a reply. On exit (`on_exit`, after the last
+    frame), the window first tells the server it goes (`Detach`), then waits up to `LAUNCH_EXIT_WAIT` for the
+    launches already handed to the worker, then opens the ones still queued on the exiting thread, so they open oldest
+    first: the worker is a detached thread that the process's exit would end before it ran them. The bound is
+    `jetty_platform::LOGIN_SHELL_TIMEOUT` plus 2 s, as the worker's start-up login-shell query runs ahead of every
+    job. No frame follows, so nothing waits on the exit. A quitting window (Quit and End Everything), and one whose
+    server is gone or never answered, neither waits nor opens any (`flush_on_exit`): the server is ending, or its
+    ids mean nothing to the next one.
 - **A test holds the crate side.** `layering` (`crates/jetty-ui/src/layering.rs`, test-only) scans the crate's
   non-test code and fails on any path into `std::fs`, `std::process`, `std::env::var*` or `jetty_config`'s file
   calls (`io`, `load`, `watch`, `write_settings`, `SettingsFile`, …), a renamed or glob import included.
 - **The thread is the adapter's contract.** A port the window calls from the UI thread queues and returns; a port
-  that blocks is called from a worker thread.
+  that blocks is called from a worker thread. The one exception is the exit: `on_exit` runs on the UI thread after
+  the last frame, and there `OpenWindow` is called and the worker's launches are awaited, bounded.
 
 ## Alternatives considered
 - **Config and client state behind the server.** The server would read and write files only the client uses, and

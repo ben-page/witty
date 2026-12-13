@@ -5,7 +5,7 @@ use std::time::Duration;
 use jetty_config::{Action, WindowMode};
 use jetty_protocol::{AttachTo, LaunchPlace, OverviewRequest, SplitDir};
 
-use super::super::link_worker::{HeldJobs, LinkWorker};
+use super::super::link_worker::{Executor, HeldJobs, Job, LinkWorker, Open, Origin, Reply};
 use super::super::test_support::{FakeDesktop, FakeFiles, split};
 use super::*;
 use crate::command::Command;
@@ -543,7 +543,7 @@ fn the_exit_flush_opens_every_launch_on_the_exiting_thread() {
         app.queue_window(WorkspaceId::from(3));
         app.new_window(None, None);
         assert!(app.windows.launches.token_request(Instant::now()));
-        app.flush_launches();
+        app.flush_launches(LAUNCH_EXIT_WAIT);
         assert_eq!(
             launches(&opened),
             [(ws(3), None), (fresh(), None)],
@@ -582,12 +582,13 @@ fn the_exit_waits_for_a_launch_the_worker_holds() {
         send_launch(&mut app, ws(3));
         assert_eq!(app.windows.in_flight, 1, "{error:?}");
         let worker = held.clone();
-        // The worker reaches the job only after the exit began waiting.
+        // The worker runs the job about 100 ms into the exit, most likely after the exit began waiting (the bound test
+        // shows the wait itself). Either way the exit returns only once the job's reply arrived.
         let runner = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(100));
             worker.run_next()
         });
-        app.flush_launches_within(Duration::from_secs(30));
+        app.flush_launches(Duration::from_secs(30));
         assert_eq!(
             launches(&opened),
             [(ws(3), Some("tok".to_owned()))],
@@ -610,7 +611,7 @@ fn the_exit_gives_up_on_an_unanswered_launch_after_its_bound() {
     send_launch(&mut app, ws(3));
     let bound = Duration::from_millis(50);
     let start = Instant::now();
-    app.flush_launches_within(bound);
+    app.flush_launches(bound);
     assert!(start.elapsed() >= bound, "it waited for the worker");
     assert_eq!(launches(&opened), []);
     assert_eq!(app.windows.in_flight, 1, "still unanswered");
@@ -627,11 +628,11 @@ fn a_launch_answered_in_a_frame_is_no_longer_awaited() {
         }
         send_launch(&mut app, fresh());
         assert_eq!(app.windows.in_flight, 1, "{error:?}, off: {off}");
-        held.run_next();
+        assert_eq!(held.run_next(), !off, "{error:?}, off: {off}");
         app.flush_worker();
         assert_eq!(app.windows.in_flight, 0, "{error:?}, off: {off}");
         let start = Instant::now();
-        app.flush_launches_within(Duration::from_secs(30));
+        app.flush_launches(Duration::from_secs(30));
         assert!(
             start.elapsed() < Duration::from_secs(5),
             "{error:?}, off: {off}: nothing to wait for"
@@ -646,11 +647,122 @@ fn a_quitting_window_does_not_wait_for_its_launches() {
     send_launch(&mut app, ws(3));
     app.life.quit();
     let start = Instant::now();
-    app.flush_launches_within(Duration::from_secs(30));
+    app.flush_launches(Duration::from_secs(30));
     assert!(
         start.elapsed() < Duration::from_secs(5),
         "Quit All exits at once"
     );
+}
+
+#[test]
+fn the_exit_waits_longer_than_the_link_workers_start_up_query() {
+    // The worker asks the login shell before any job: a launch sent at start waits behind it.
+    assert!(
+        LAUNCH_EXIT_WAIT > jetty_platform::LOGIN_SHELL_TIMEOUT,
+        "{LAUNCH_EXIT_WAIT:?}"
+    );
+}
+
+#[test]
+fn the_exit_opens_the_launches_the_worker_holds_before_the_queued_ones() {
+    let (open, opened) = recording_open(None);
+    let (mut app, held) = held_app(open);
+    send_launch(&mut app, ws(3));
+    app.queue_window(WorkspaceId::from(4));
+    let worker = held.clone();
+    // Run about 100 ms into the exit: before the change, the queued launch had opened by then.
+    let runner = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(100));
+        worker.run_next()
+    });
+    app.flush_launches(Duration::from_secs(30));
+    assert!(runner.join().expect("the runner"));
+    assert_eq!(
+        launches(&opened),
+        [(ws(3), Some("tok".to_owned())), (ws(4), None)],
+        "oldest first: the one the worker held, then the queued one"
+    );
+}
+
+#[test]
+fn the_exit_tells_the_server_before_it_waits_for_launches() {
+    let (open, opened) = recording_open(None);
+    let (mut app, held) = held_app(open);
+    send_launch(&mut app, ws(3));
+    assert_eq!(app.take_sent(), []);
+    let peer = app.peer();
+    let worker = held.clone();
+    // The worker runs the launch only once the window's `Detach` has reached the server.
+    let runner = std::thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut sent = Vec::new();
+        while !sent.contains(&ClientMsg::Detach) && Instant::now() < deadline {
+            sent.extend(peer.sent());
+            std::thread::yield_now();
+        }
+        sent.contains(&ClientMsg::Detach) && worker.run_next()
+    });
+    app.exit_within(Duration::from_millis(500));
+    assert_eq!(
+        launches(&opened),
+        [(ws(3), Some("tok".to_owned()))],
+        "the launch ran while the exit waited, after the Detach"
+    );
+    assert!(runner.join().expect("the runner"), "the Detach was sent");
+}
+
+/// An executor that keeps every job and runs none.
+struct Keeps;
+
+impl Executor for Keeps {
+    fn run(&mut self, _job: Job) -> Result<(), Job> {
+        Ok(())
+    }
+}
+
+#[test]
+fn the_exit_wait_skips_other_replies() {
+    let (open, _) = recording_open(None);
+    let mut app = app_in(WindowMode::Window);
+    app.open_window = open;
+    let mut replies = None;
+    app.link_worker = LinkWorker::new(|tx| {
+        replies = Some(tx);
+        Some(Box::new(Keeps) as Box<dyn Executor>)
+    });
+    let replies = replies.expect("the worker's reply sender");
+    send_launch(&mut app, ws(3));
+    for reply in [
+        Reply::Opened {
+            open: Open::Url("https://a.example/".into()),
+            origin: Origin::Link,
+            result: Ok(()),
+        },
+        Reply::Launched {
+            shows: ws(3),
+            result: Err("no display".into()),
+        },
+    ] {
+        replies.send(reply).expect("the window's channel");
+    }
+    app.flush_launches(Duration::from_secs(30));
+    assert_eq!(
+        app.windows.in_flight, 0,
+        "the wait went on past the other reply to the launch's"
+    );
+    assert_eq!(notice(&app), None);
+}
+
+#[test]
+fn a_launch_in_flight_across_a_server_change_is_still_counted() {
+    let (open, _) = recording_open(None);
+    let (mut app, held) = held_app(open);
+    send_launch(&mut app, ws(3));
+    app.reset_windows();
+    assert_eq!(app.windows.in_flight, 1, "its reply still comes");
+    assert!(held.run_next());
+    app.flush_worker();
+    assert_eq!(app.windows.in_flight, 0);
 }
 
 #[test]

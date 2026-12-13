@@ -153,8 +153,12 @@ fn flush_on_exit(quitting: bool, conn: Option<&ConnState>) -> bool {
 
 /// How long the window's exit waits for the launches it already handed to the link worker
 /// ([`ClientApp::flush_launches`]): the process's exit ends the worker, and a launch it has not run yet would never
-/// start. Bound: past it the window exits anyway, and a launch the worker still holds is lost (logged).
-pub(super) const LAUNCH_EXIT_WAIT: Duration = Duration::from_secs(2);
+/// start. The worker asks the login shell for `$VISUAL` and `$EDITOR` before any job, for up to
+/// [`LOGIN_SHELL_TIMEOUT`](jetty_platform::LOGIN_SHELL_TIMEOUT), so a launch sent just after the window started may
+/// wait behind it: the bound is that query's plus 2 s for the launch itself. Bound: past it the window exits anyway,
+/// and a launch the worker still holds is lost (logged).
+pub(super) const LAUNCH_EXIT_WAIT: Duration =
+    jetty_platform::LOGIN_SHELL_TIMEOUT.saturating_add(Duration::from_secs(2));
 
 /// Runs every queued launch through `open` on the calling thread (on exit, when no notice can be shown: a failure is
 /// logged). Not on the link worker: it is a detached thread, and the process's exit would end it before a launch
@@ -163,7 +167,7 @@ pub(super) fn flush_launches(open: &OpenWindow, queue: &mut LaunchQueue) {
     for l in queue.drain_all() {
         let shows = l.target.clone();
         if let Err(e) = open(l) {
-            let _ = launch_failed(&shows, &e.to_string());
+            log_launch_failure(&shows, &e.to_string());
         }
     }
 }
@@ -182,9 +186,13 @@ pub(super) fn launch_step(
     raise.token_step(TokenClaim::Launch, launches, window, now)
 }
 
-/// Logs that the window `shows` did not open, with `e`, and returns the notice to show.
-pub(super) fn launch_failed(shows: &WindowTarget, e: &str) -> String {
+/// Logs that the window `shows` did not open, with `e`.
+fn log_launch_failure(shows: &WindowTarget, e: &str) {
     tracing::warn!(error = %e, ?shows, "could not open a new window");
+}
+
+/// The notice that the window `shows` did not open, with `e`.
+pub(super) fn launch_notice(shows: &WindowTarget, e: &str) -> String {
     match shows {
         WindowTarget::Workspace(_) => format!(
             "Could not open a new window: {e}. The tab is in a detached workspace; \
@@ -331,14 +339,14 @@ impl ClientApp {
         });
     }
 
-    /// The link worker answered a launch: logs a failure and returns its notice.
+    /// The link worker answered a launch: it is no longer awaited, and a failure is logged and handed back.
     pub(super) fn launch_answered(
         &mut self,
         shows: &WindowTarget,
         result: Result<(), String>,
-    ) -> Option<String> {
+    ) -> Result<(), String> {
         self.windows.in_flight = self.windows.in_flight.saturating_sub(1);
-        result.err().map(|e| launch_failed(shows, &e))
+        result.inspect_err(|e| log_launch_failure(shows, e))
     }
 
     /// From `logic`: follows the pointer, and claims a tab another window
@@ -387,24 +395,27 @@ impl ClientApp {
         }
     }
 
-    /// From `on_exit`: opens every window still waiting for its token, so
-    /// a tab moved to a new window is not left in a detached workspace
-    /// (unless [`flush_on_exit`] says otherwise). On this, the exiting thread, not the link worker: the process's
-    /// exit would end the worker before it ran them (see [`flush_launches`]). Then it waits, up to
-    /// [`LAUNCH_EXIT_WAIT`], for the launches already handed to the worker, for the same reason.
-    pub(super) fn flush_launches(&mut self) {
-        self.flush_launches_within(LAUNCH_EXIT_WAIT);
-    }
-
-    /// [`Self::flush_launches`], waiting at most `bound` for the launches the link worker holds. The replies taken
-    /// meanwhile show no notice (no frame follows): a failed launch is logged, and any other reply is dropped.
-    /// Deliberate: a quitting window does not wait, as [`flush_on_exit`] skips its queue: the server is ending, so
-    /// a launch would only start a fresh one for a workspace that no longer exists.
-    pub(super) fn flush_launches_within(&mut self, bound: Duration) {
+    /// From `on_exit`, after the window told the server it goes: opens every window this one asked for, so a tab
+    /// moved to a new window is not left in a detached workspace (unless [`flush_on_exit`] says otherwise). First it
+    /// waits, up to `bound` ([`LAUNCH_EXIT_WAIT`] from `on_exit`), for the launches already handed to the link worker
+    /// (the older ones); then it opens those still waiting for their token on this, the exiting thread, not the
+    /// worker. Both because the process's exit would end the worker before it ran them (see [`flush_launches`]).
+    /// Oldest first either way. The replies taken meanwhile show no notice (no frame follows): a failed launch is
+    /// logged, and any other reply is dropped.
+    ///
+    /// Deliberate: a quitting window, or one whose server is gone or never answered, neither waits nor opens any
+    /// ([`flush_on_exit`]): a quitting window's server is ending, so a launch would only start a fresh one for a
+    /// workspace that no longer exists, and a gone server's ids mean nothing to the next one.
+    pub(super) fn flush_launches(&mut self, bound: Duration) {
         if !flush_on_exit(self.life.quitting(), self.conn_state().as_ref()) {
             return;
         }
+        self.await_launches(bound);
         flush_launches(&self.open_window, &mut self.windows.launches);
+    }
+
+    /// Takes the link worker's replies until it has answered every launch handed to it, or `bound` passes (logged).
+    fn await_launches(&mut self, bound: Duration) {
         let deadline = Instant::now() + bound;
         while self.windows.in_flight > 0 {
             let left = deadline.saturating_duration_since(Instant::now());

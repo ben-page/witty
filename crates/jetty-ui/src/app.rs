@@ -259,7 +259,8 @@ pub struct ClientApp {
     connect: Connect,
     /// The session variables every attach of this window sends ([`AppOptions::env`]).
     client_env: ClientEnv,
-    /// Starts a new window's process ([`AppOptions::open_window`]); called on the link worker.
+    /// Starts a new window's process ([`AppOptions::open_window`]); called on the link worker, or on exit on the
+    /// exiting thread (`on_exit`, after the last frame).
     open_window: OpenWindow,
     /// `$VISUAL` and `$EDITOR`, read once at start; they name the editor a link's file opens in.
     editor_env: EditorVars,
@@ -589,13 +590,21 @@ impl eframe::App for ClientApp {
     }
 
     fn on_exit(&mut self) {
-        self.flush_launches();
+        self.exit_within(windows::LAUNCH_EXIT_WAIT);
+    }
+}
+
+impl ClientApp {
+    /// `on_exit`, waiting at most `launch_wait` for the launches the link worker holds. The server hears first that
+    /// the window goes, so the wait delays no `Detach`; then the windows this one asked for open, oldest first.
+    fn exit_within(&mut self, launch_wait: std::time::Duration) {
         // Closing the window leaves the open dialog unanswered: a consent
         // dialog answers Not now.
         self.close_dialog();
         if self.life.detach() {
             self.send(ClientMsg::Detach);
         }
+        self.flush_launches(launch_wait);
     }
 }
 

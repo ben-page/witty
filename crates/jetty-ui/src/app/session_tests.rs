@@ -142,7 +142,7 @@ fn an_open_window_before_window_closed_is_carried_out() {
         viewport_commands(&out).contains(&egui::ViewportCommand::Close),
         "the window closes"
     );
-    app.flush_launches();
+    app.flush_launches(super::windows::LAUNCH_EXIT_WAIT);
     assert_eq!(
         *opened.lock().expect("lock"),
         [WindowTarget::Workspace(WorkspaceId::from(7))],

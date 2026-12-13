@@ -17,6 +17,7 @@ use jetty_protocol::{
 };
 
 use super::link_worker::{Job, Open, OpenFailure, Origin, Reply};
+use super::windows::launch_notice;
 use super::{ClientApp, EditorVars};
 use crate::cell::Cell;
 use crate::links::{Answer, Hover, not_for_desktop_notice, open_failure_notice};
@@ -126,8 +127,8 @@ impl ClientApp {
             match reply {
                 Reply::RelaunchFailed { ticket, error } => self.relaunch_failed(&ticket, &error),
                 Reply::Launched { shows, result } => {
-                    if let Some(notice) = self.launch_answered(&shows, result) {
-                        self.show_notice(notice);
+                    if let Err(e) = self.launch_answered(&shows, result) {
+                        self.show_notice(launch_notice(&shows, &e));
                     }
                 }
                 Reply::Facts {
