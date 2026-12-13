@@ -44,7 +44,7 @@ impl LaunchQueue {
             .collect()
     }
 
-    pub(in crate::app) fn is_empty(&self) -> bool {
+    pub(super) fn is_empty(&self) -> bool {
         self.waiting.is_empty()
     }
 }
@@ -81,16 +81,16 @@ impl TokenWaiter for LaunchQueue {
 /// to the next one. A window the server closed on purpose (`Closed`: its last
 /// terminal ended) still opens them: a tab moved out just before is waiting
 /// for its window.
-pub(in crate::app) fn flush_on_exit(quitting: bool, conn: Option<&ConnState>) -> bool {
+pub(super) fn flush_on_exit(quitting: bool, conn: Option<&ConnState>) -> bool {
     !quitting && matches!(conn, Some(ConnState::Ready | ConnState::Closed))
 }
 
 /// How long the window's exit waits for the launches it already handed to the link worker
-/// ([`ClientApp::flush_launches`](super::super::ClientApp::flush_launches)): the process's exit ends the worker, and a launch it has not run yet would never
-/// start. The worker asks the login shell for `$VISUAL` and `$EDITOR` before any job, for up to
-/// [`LOGIN_SHELL_TIMEOUT`](jetty_platform::LOGIN_SHELL_TIMEOUT), so a launch sent just after the window started may
-/// wait behind it: the bound is that query's plus 2 s for the launch itself. Bound: past it the window exits anyway,
-/// and a launch the worker still holds is lost (logged).
+/// ([`ClientApp::flush_launches`](super::super::ClientApp::flush_launches)): the process's exit ends the worker, and a
+/// launch it has not run yet would never start. The worker asks the login shell for `$VISUAL` and `$EDITOR` before any
+/// job, for up to [`LOGIN_SHELL_TIMEOUT`](jetty_platform::LOGIN_SHELL_TIMEOUT), so a launch sent just after the window
+/// started may wait behind it: the bound is that query's plus 2 s for the launch itself. Bound: past it the window
+/// exits anyway, and a launch the worker still holds is lost (logged).
 pub(in crate::app) const LAUNCH_EXIT_WAIT: Duration =
     jetty_platform::LOGIN_SHELL_TIMEOUT.saturating_add(Duration::from_secs(2));
 
@@ -121,7 +121,7 @@ pub(in crate::app) fn launch_step(
 }
 
 /// Logs that the window `shows` did not open, with `e`.
-pub(in crate::app) fn log_launch_failure(shows: &WindowTarget, e: &str) {
+pub(super) fn log_launch_failure(shows: &WindowTarget, e: &str) {
     tracing::warn!(error = %e, ?shows, "could not open a new window");
 }
 

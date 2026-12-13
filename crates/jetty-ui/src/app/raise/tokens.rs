@@ -11,11 +11,11 @@ use jetty_platform::raw_window_handle::HasDisplayHandle;
 use super::RaiseUi;
 use crate::token_wait::{Answer, TokenWaiter};
 
-/// Who asked the window's token source for a token: a queued window launch
-/// (`windows.rs`) or a `Reveal`/`RaiseWorkspace`. The window has one token
-/// request in flight, and its token goes to whoever asked, never to the
-/// other (ADR-0021), except after a request is forgotten as its asker gives up: see
-/// [`ToolkitTokens`](crate::app::toolkit_tokens::ToolkitTokens) for the one case where a late toolkit answer reaches the next request.
+/// Who asked the window's token source for a token: a queued window launch (`windows.rs`) or a
+/// `Reveal`/`RaiseWorkspace`. The window has one token request in flight, and its token goes to whoever asked, never to
+/// the other (ADR-0021), except after a request is forgotten as its asker gives up: see
+/// [`ToolkitTokens`](crate::app::toolkit_tokens::ToolkitTokens) for the one case where a late toolkit answer reaches
+/// the next request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in super::super) enum TokenClaim {
     /// The oldest queued window launch.
@@ -112,13 +112,13 @@ impl RaiseUi {
         }
     }
 
-    /// One frame of `waiter`'s wait on the token source for `who`, at `now`: takes a token that
-    /// arrived for `who` ([`take_token`](Self::take_token), polled every frame, so a late answer
-    /// never serves a later request); the item it serves goes, or goes without once
-    /// [`TOKEN_WAIT`](crate::token_wait::TOKEN_WAIT) has passed since it asked (its claim is then
-    /// given up); then, if `who` [`may_ask`](Self::may_ask), the item whose turn it is asks.
-    /// Returns what goes. The launch queue and the reveal run this same step. An answer to an abandoned
-    /// request reaches no one, except the toolkit's late answer to the next request (see [`ToolkitTokens`](crate::app::toolkit_tokens::ToolkitTokens)).
+    /// One frame of `waiter`'s wait on the token source for `who`, at `now`: takes a token that arrived for `who`
+    /// ([`take_token`](Self::take_token), polled every frame, so a late answer never serves a later request); the item
+    /// it serves goes, or goes without once [`TOKEN_WAIT`](crate::token_wait::TOKEN_WAIT) has passed since it asked
+    /// (its claim is then given up); then, if `who` [`may_ask`](Self::may_ask), the item whose turn it is asks. Returns
+    /// what goes. The launch queue and the reveal run this same step. An answer to an abandoned request reaches no one,
+    /// except the toolkit's late answer to the next request (see
+    /// [`ToolkitTokens`](crate::app::toolkit_tokens::ToolkitTokens)).
     pub(in super::super) fn token_step<W: TokenWaiter>(
         &mut self,
         who: TokenClaim,

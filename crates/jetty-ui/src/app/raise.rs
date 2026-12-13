@@ -6,10 +6,10 @@
 //! On Wayland a window cannot raise itself without a token, and winit's own tokens carry no input serial, so
 //! compositors with focus stealing prevention ignore them. The window keeps the platform's [`WindowSession`]
 //! ([`jetty_platform::window_session`], created at its first frame; the Wayland or the X11 session), whose
-//! [`TokenSource`](jetty_platform::TokenSource) makes tokens that carry the latest input on this window (Wayland only; without one the
-//! window makes tokens through eframe, [`ToolkitTokens`]: on X11 winit's startup ids), and its [`Activator`]
-//! activates this window with a token another one obtained (`None` without `xdg_activation_v1`). Without an
-//! activator, without a token, or with a token the activator refuses (on X11 one with no `_TIME`), a `Raise` asks
+//! [`TokenSource`](jetty_platform::TokenSource) makes tokens that carry the latest input on this window (Wayland only;
+//! without one the window makes tokens through eframe, [`ToolkitTokens`]: on X11 winit's startup ids), and its
+//! [`Activator`] activates this window with a token another one obtained (`None` without `xdg_activation_v1`). Without
+//! an activator, without a token, or with a token the activator refuses (on X11 one with no `_TIME`), a `Raise` asks
 //! for attention through egui; after an activation the window sends no `Focus`, waits up to
 //! [`FOCUS_WAIT`](crate::raise::FOCUS_WAIT) for focus, and asks for attention if none comes. The session runs on
 //! eframe's thread only, is pumped once per frame, and is closed when the window closes. It is also the window's key
@@ -125,8 +125,9 @@ impl RaiseUi {
         }
     }
 
-    /// One frame of the wait for focus at `now`, when the window `focused` or not: focus ends the wait (a
-    /// later loss does not restart it); [`FOCUS_WAIT`](crate::raise::FOCUS_WAIT) without it ends the wait with a request for attention.
+    /// One frame of the wait for focus at `now`, when the window `focused` or not: focus ends the wait (a later loss
+    /// does not restart it); [`FOCUS_WAIT`](crate::raise::FOCUS_WAIT) without it ends the wait with a request for
+    /// attention.
     fn focus_step(&mut self, now: Instant, focused: bool) -> Option<egui::ViewportCommand> {
         self.focus_wait
             .attention_due(now, focused)
@@ -204,11 +205,10 @@ impl ClientApp {
         self.raise.toolkit.pump(frame);
     }
 
-    /// From `logic`, after the server's messages (so the view a `Raise`
-    /// follows is applied): raises this window for a `Raise` that arrived
-    /// ([`raise_plan`]); a later `Raise` replaces an earlier one. After an activation it waits for the
-    /// window to have focus, asks for attention once [`FOCUS_WAIT`](crate::raise::FOCUS_WAIT) passes without it, and repaints at that
-    /// deadline so it is seen without input.
+    /// From `logic`, after the server's messages (so the view a `Raise` follows is applied): raises this window for a
+    /// `Raise` that arrived ([`raise_plan`]); a later `Raise` replaces an earlier one. After an activation it waits for
+    /// the window to have focus, asks for attention once [`FOCUS_WAIT`](crate::raise::FOCUS_WAIT) passes without it,
+    /// and repaints at that deadline so it is seen without input.
     pub(super) fn carry_out_raise(&mut self, frame: &eframe::Frame) {
         let now = Instant::now();
         let focused = super::window_has_focus(&self.ctx);
