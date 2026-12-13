@@ -33,8 +33,8 @@ The homes weighed:
 - **Callers import the ports from `jetty-term`;** only a composition root (`apps/*`, `tools/*`) or a test names
   `PtySpawner`. `jetty-server` keeps a normal dependency on `jetty-pty` for the shell integration (`config.rs`,
   `router/terminals/shells.rs`) and for `testing.rs`.
-- This is the first instance of ADR-0056's rule: a port that names more than `jetty-core` types lives beside the types
-  it names. Standards §1.1 states that rule and names these ports as an example of it.
+- This is the first instance of ADR-0056's rule for where a port lives; standards §1.1 states that rule and names these
+  ports as an example of it.
 
 ## Alternatives considered
 - **A new ports crate.** One more crate and manifest for eight items, with no dependency `jetty-term` cannot take.
