@@ -1,6 +1,6 @@
 # 0016. Shell integration injected without dotfile edits; client-resolved profiles
 
-- Status: Accepted; superseded in part by 0042 (the server follows `config.toml` live)
+- Status: Accepted; superseded in part by 0042 (live config)
 - Date: 2026-12-06
 - Deciders: owner, Claude session
 

@@ -1,6 +1,6 @@
 # 0021. The Overview, the tray helper and desktop notifications
 
-- Status: Accepted (2026-12-08); superseded in part by 0026 (helper restarts); superseded in part by 0035 (an empty window keeps the server); superseded in part by 0038 (the `Activator` is a trait behind feature `window-session`); superseded in part by 0042 (`[tray]` and `[notifications]` follow the file live); superseded in part by 0043 (a preview holds its terminal's size); superseded in part by 0046 (the tray item and the notifications); superseded in part by 0047 (windows read the desktop's settings); superseded in part by 0048 (activation tokens for new windows; raising on X11)
+- Status: Accepted (2026-12-08); superseded in part by 0026 (helper restarts); superseded in part by 0035 (what keeps the server); superseded in part by 0038 (the `Activator`); superseded in part by 0042 (live config); superseded in part by 0043 (preview size); superseded in part by 0046 (the tray item and the notifications); superseded in part by 0047 (desktop settings); superseded in part by 0048 (activation tokens for new windows; raising on X11)
 - Date: 2026-12-08
 - Deciders: owner, Claude session
 

@@ -35,8 +35,10 @@ the record of what ADR-0026's and ADR-0030's bodies say of these changes.
 - **A goodbye is forgotten** when a reload turns the file from wanting no helper to wanting one (`[tray] enabled` or
   `[notifications] enabled`; a reload that leaves it on changes nothing, ADR-0042), and, while the file wants a helper,
   when a window attaches naming any session bus address, before or during a launch that then says goodbye. A window
-  that names no address revives nothing. The helper is then started if a window with a workspace is open, else by the
-  next one; if the process that said goodbye still runs, when it ends.
+  that names no address revives nothing. After the reload, the helper is started if a window with a workspace is open,
+  else by the next one. After a window names a bus (an Overview-only window included), it is started if a window with
+  a workspace has attached at any time in the server's life, else by the next one. Either way, if the process that said
+  goodbye still runs, the start waits for it to end.
 - Every launch counts against ADR-0021's budget of 3 per 10 minutes, and `JETTY_TRAY=0` still wins.
 
 ## Alternatives considered
@@ -64,6 +66,10 @@ the record of what ADR-0026's and ADR-0030's bodies say of these changes.
   `reloads_that_leave_it_on_do_not_restart_the_helper` (`crates/jetty-server/tests/overview.rs`);
   `exit_code_follows_why_the_helper_ended` (`apps/tray/src/exit.rs`); `a_lost_bus_ends_the_loop_without_a_goodbye`
   (`crates/jetty-tray/src/service/tests.rs`).
+- The two revival paths check different things: the reload asks whether a window with a workspace is open now
+  (`Connections::has_windows`), the bus-naming path only whether one ever attached (`Helper::ensure`'s
+  `window_attached_once`). No test pins an Overview-only window's revival; it holds by `Router::attach`, which calls
+  `session_bus_seen` for every attach but the tray's.
 - Cost: with no tray host and notifications off, each window attach can start a helper that says goodbye again, at
   most the budget's 3 per 10 minutes.
 - A server that always sends a message the helper refuses uses up the budget; then the tray stays off.

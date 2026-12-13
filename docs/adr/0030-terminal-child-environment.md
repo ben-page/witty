@@ -1,6 +1,6 @@
 # 0030. The terminal child's environment is defined in one function
 
-- Status: Accepted; superseded in part by 0045 (windows send their session variables; the tray helper takes the bus)
+- Status: Accepted; superseded in part by 0045 (session variables on `Attach`)
 - Date: 2026-12-10
 - Deciders: owner, Claude session
 

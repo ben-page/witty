@@ -1,6 +1,6 @@
 # 0028. Git context from the git CLI on a context thread; free-form workspaces placed by repo
 
-- Status: Accepted; superseded in part by 0042 (the server follows `config.toml` live); superseded in part by 0044 (generated workspace names; adoption follows a lone terminal)
+- Status: Accepted; superseded in part by 0042 (live config); superseded in part by 0044 (workspace names and repo adoption)
 - Date: 2026-12-07
 - Deciders: owner, Claude session
 
