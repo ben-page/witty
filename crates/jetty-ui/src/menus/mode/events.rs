@@ -151,11 +151,13 @@ pub struct MenuInput<'a> {
     pub bindings: &'a [(Chord, Action)],
     /// A lone Alt tap enters menu mode (`[menus] alt_tap`).
     pub alt_tap: bool,
-    /// The chord modifiers that open menus ([`ChordKeys::NONE`] while an
-    /// input method shows a preedit).
+    /// The chord modifiers that open menus ([`ChordKeys::NONE`] while the
+    /// window's chords are off: Jetty mode off, a preedit showing, or a
+    /// dialog, the search bar or select mode open).
     pub chords: ChordKeys,
-    /// The chords the surface under the menus keeps for itself (the
-    /// Overview's Ctrl+F): with menu mode off they open no menu.
+    /// The chords the surface under the menus keeps for itself (Ctrl+F in
+    /// the Overview's list and search box): with menu mode off they open no
+    /// menu.
     pub kept: &'a [(Key, Modifiers)],
     /// Whether a point is inside an open menu (a click elsewhere leaves).
     pub inside_menu: &'a dyn Fn(Pos2) -> bool,
@@ -163,8 +165,9 @@ pub struct MenuInput<'a> {
 
 /// One unit of input (a key press with its text), seen before anything else
 /// routes it. `None`: not menu mode's, route it as usual. `Some`: menu mode
-/// used it (every key and `Text` while the mode is on, and the ones that
-/// enter it), a press's text with it.
+/// used it (while the mode is on, every key but a Ctrl or Alt one, which
+/// leaves the mode and goes on, and `Text`; and the ones that enter it), a
+/// press's text with it.
 ///
 /// Enters on a lone Alt tap (with `alt_tap`), or opens a menu on a menu
 /// chord ([`menu_chord`], unless the surface keeps it); the `menu_mode`

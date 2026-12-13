@@ -18,8 +18,9 @@ use crate::overview::{KeyboardAt, OVERVIEW_KEPT};
 
 impl ClientApp {
     /// Gives `unit` to menu mode first: `true` when it belongs to menu mode
-    /// (every key, with its text, and `Text` while the mode is on), and the
-    /// caller skips it. Runs the command an entry's letter picked.
+    /// (while the mode is on, every key but a Ctrl or Alt one, with its
+    /// text, and `Text`; a Ctrl or Alt key leaves the mode and goes on), and
+    /// the caller skips it. Runs the command an entry's letter picked.
     pub(super) fn menu_mode_event(&mut self, unit: &KeyUnit<'_>) -> bool {
         let on = self.mode.menu_mut().map(std::mem::take);
         let was_on = on.is_some();

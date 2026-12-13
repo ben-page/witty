@@ -199,7 +199,7 @@ fn is_separator(e: &Entry) -> bool {
     matches!(e.kind, EntryKind::Separator)
 }
 
-/// The entries of `items` for the window `cx` .
+/// The entries of `items` for the window `cx`.
 pub(super) fn build(items: &[Item], cx: &WindowFacts<'_>) -> Vec<Entry> {
     let mut v: Vec<Entry> = Vec::with_capacity(items.len());
     for item in items {

@@ -32,8 +32,9 @@ pub(super) type Shortcuts<'a> = (&'a [(Chord, Action)], &'a [(Chord, usize)]);
 /// The shortcuts a key that would reach a terminal is matched against: all
 /// of `bindings` and the `profiles`' shortcuts while Jetty mode is on, only
 /// `toggle_only` (and no profile) while it is off. Surfaces that own the
-/// keyboard (dialogs, an open menu, the search bar, select mode, the
-/// Overview) match the full `bindings` instead. A function of the fields, so
+/// keyboard (dialogs, an open menu, the search bar, select mode) match the
+/// full `bindings` instead; the Overview matches its own `exempt` chords
+/// (its own, Paste's and the toggle's). A function of the fields, so
 /// a caller can lend them beside a mutable borrow of another field.
 pub(super) fn key_bindings<'a>(
     jetty_mode: bool,
