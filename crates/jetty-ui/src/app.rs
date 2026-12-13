@@ -64,6 +64,7 @@
 //! window with no workspace, showing only the Overview), `raise` (raising
 //! this window and others with activation tokens, reporting window focus),
 //! `toolkit_tokens` (eframe's activation tokens as a window's token source),
+//! `focus_report` (what a program is told of focus: the glue of `crate::focus_report`),
 //! `search` (the search bar: its keys, the server's answers, the highlights
 //! and the overlay), `select_mode` (keyboard select-and-copy: its keys,
 //! cursor and hint), `links` (the link under the pointer: its requests,
@@ -103,6 +104,7 @@ mod drags;
 mod empty_window;
 #[cfg(test)]
 mod end_workspace_tests;
+mod focus_report;
 mod frame;
 mod galley_cache;
 #[cfg(test)]
@@ -195,7 +197,7 @@ use jetty_render::{PaintStamp, ViewKey};
 
 use crate::conn::{ConnState, Connect};
 use crate::device_loss::DeviceLoss;
-use crate::focus_report::{ReportedFocus, focus_changes, remembered_focus};
+use crate::focus_report::ReportedFocus;
 use crate::input_router::KeyRouter;
 use crate::key_mode::KeyMode;
 use crate::key_tags::{KeyTagger, KeypadTag};
@@ -449,40 +451,6 @@ impl ClientApp {
         if let Server::Live(c) = &self.server {
             c.send(msg);
         }
-    }
-
-    /// Tells the server which terminal gained or lost focus
-    /// this frame, once the connection is live. A release owed to a terminal is dropped on any change: it
-    /// must not go to another terminal. Runs in `logic` (a hidden window
-    /// too) and again at the end of `ui`, for a change the frame made; a
-    /// change is reported once.
-    fn send_focus_reports(&mut self) {
-        // While the Overview is open its preview has the keys, or nothing.
-        let target = self.overview.as_ref().map_or_else(
-            || self.key_target(),
-            crate::overview::overlay::OverviewState::typing_target,
-        );
-        let after = ReportedFocus {
-            window: window_has_focus(&self.ctx),
-            target,
-        };
-        let live = self.is_live();
-        let mut changes = Vec::new();
-        focus_changes(self.reported_focus, after, &mut changes);
-        self.reported_focus = remembered_focus(self.reported_focus, after, live);
-        if changes.is_empty() || !live {
-            return;
-        }
-        self.keys.forget();
-        for (term, focused) in changes {
-            self.send(ClientMsg::FocusReport { term, focused });
-        }
-    }
-
-    /// A new connection has heard no focus report: the next report tells it
-    /// the window's focus and its terminal's afresh (focus reports).
-    fn forget_reported_focus(&mut self) {
-        self.reported_focus = ReportedFocus::default();
     }
 
     /// The part of `logic` that needs no `eframe::Frame` and reads the
