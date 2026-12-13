@@ -19,7 +19,7 @@ follow the crate's model-and-glue rule; and every window file is under about 400
   passing: the field ratchet (each `ClientApp` field has one writer file), the hook scan, the I/O scan and the
   module-docs scan.
 - **Not changed:** what any key, click or message does; the wire; `jetty-render` (its `PaneFocus` keeps its name);
-  `src/overview/` beyond the names Task 5 applies; anything the two predecessor plans own.
+  `src/overview/` beyond the names Task 5 applies and Task 14's cuts; the rulings the two predecessor plans recorded.
 
 **Tech Stack:** Rust 1.100, edition 2024; eframe/egui 0.38. No new dependency.
 
@@ -57,14 +57,15 @@ count and path below is as of `e2722e68`, and is a candidate for Task 0 to check
   tests fail on a missing `target/debug/jetty-keeper.d`, that is #436: run `cargo build -p jetty-keeper-app` once and
   re-run.
 - Use Conventional Commits scoped by crate (`test(jetty-ui): …`, `refactor(jetty-ui): …`) and stage by path. Task 2's
-  commit says `Fixes #437`, Task 5's `Fixes #457` and Task 13's `Fixes #458`. The others say `Refs #<n>`.
+  commit says `Fixes #437`, Task 5's `Fixes #457` and Task 14's `Fixes #458`. The others say `Refs #<n>`.
 - Keep a ledger of rulings: each deviation, the reason, the cost if wrong. At the end, write it into this file as
   "## Ledger of rulings", the way plan 17 did, and report it.
 - **A restructuring.** No behaviour change beyond the decisions table. A user-visible difference found on the way is
   first pinned by a test of today's behaviour, then recorded as a ruling. A bug found becomes a new issue. From Task 3
-  on, every task is a move. A move changes no test body beyond paths (`use` lines, `super::` paths), and **leaves the
-  test count unchanged**. Count with `cargo test -p jetty-ui -- --list 2>/dev/null | grep -c ': test$'` before and
-  after. Only Tasks 1 and 2 change test bodies, in the ways they state.
+  on, every task is a move, but for Task 14's two tidy-ups. A move changes no test body beyond paths (`use` lines,
+  `super::` paths), and **leaves the test count unchanged**. Count with
+  `cargo test -p jetty-ui -- --list 2>/dev/null | grep -c ': test$'` before and after. Only Tasks 1 and 2 change test
+  bodies, in the ways they state.
 - **The measure**, called `NONTEST` below: GNU awk. It prints a file's lines before its top-level
   `#[cfg(test)] mod … {`, or the whole file when it has none:
   `awk '/^#\[cfg\(test\)\]$/{h=FNR;next} h&&/^(pub(\(crate\))? )?mod [a-z_]+ *\{/{print h-1,FILENAME;d=1;nextfile} {h=0} ENDFILE{if(!d)print FNR,FILENAME;d=0}' <files> | sort -rn`.
@@ -84,7 +85,7 @@ count and path below is as of `e2722e68`, and is a candidate for Task 0 to check
   blocks the render loop; no per-frame allocation added; no sleep as synchronisation in a test (wait on state: the
   frame entry, `settle`, channels with deadlines); ADR-0006 vocabulary.
 - The reviewer of a move reads `git diff main...HEAD --color-moved=dimmed-zebra`: code that only moved shows dimmed.
-- The closing task (Task 14): rebase onto `main` (look for other plans that touched the same files),
+- The closing task (Task 15): rebase onto `main` (look for other plans that touched the same files),
   `scripts/check.sh` green with counts, then the session lands itself with `scripts/land.sh`, comments on and closes
   the issues with the landed sha, and removes its worktree and branch.
 
@@ -107,14 +108,13 @@ count and path below is as of `e2722e68`, and is a candidate for Task 0 to check
 
 ## Out of scope
 
-- **Plan 18 and the loose-ends plan:** everything they own. A name of theirs that this plan would rename is a ruling,
+- **Plan 18 and the loose-ends plan:** their rulings stand. A name of theirs that this plan would rename is a ruling,
   not a silent change.
 - **Files past ~400 lines that #458 does not list.** At `e2722e68`: `tabs.rs`, `chrome.rs`, `links.rs`,
   `activity.rs`, `term_view.rs`, `mirror.rs`, `conn/mod.rs`, `panes.rs`, `tabs/drag.rs`, `window_settings.rs`,
   `app/activity_view.rs`, `app/settings_view.rs`, `app/settings_view/draw.rs`, `app/link_worker.rs`,
-  `app/test_support.rs`, `layering.rs`, `menus/layout.rs` (404), and `search.rs` and the files under `src/overview/`
-  (plan 18). Task 14 files one issue that
-  lists those still past the line.
+  `app/test_support.rs`, `layering.rs` and `menus/layout.rs` (404). Task 15 files one issue that lists those still
+  past the line. (`search.rs` and the files under `src/overview/` are Task 14's.)
 - `LaunchQueue` (`app/windows.rs`, under 400) stays: #457 does not list it. `RevealWait` moves only if Task 11's cut
   takes it.
 - `jetty-render`'s `PaneFocus`: the renderer's own word for a dimmed pane, outside this crate.
@@ -139,7 +139,7 @@ count and path below is as of `e2722e68`, and is a candidate for Task 0 to check
       below with a ruling for each item.
 - [ ] Measure: `NONTEST` over `find crates/jetty-ui/src -name '*.rs' ! -name '*tests*' ! -path '*/tests/*'`. Record
       the table. Each file on #458's list that is now under ~400 drops out of its task, with a ruling. Each file past
-      the line that #458 does not list goes on Task 14's issue list.
+      the line that #458 does not list, and that Task 14 does not take, goes on Task 15's issue list.
 - [ ] #437 census. Callers of each helper:
       `for h in feed feed_after press_button press_with press_button_with release_with press_at release_at release_button move_to hover_with lose_release; do git grep -c "\.$h(" -- crates/jetty-ui/src ':!crates/jetty-ui/src/app/test_support.rs'; done`.
       At `e2722e68` the app's `feed` is called from `links_tests`, `paste_tests`, `pointer_tests` and `session_tests`.
@@ -294,7 +294,7 @@ count and path below is as of `e2722e68`, and is a candidate for Task 0 to check
 - [ ] Run `cargo test -p jetty-ui` (count unchanged), the doc build, and `scripts/check.sh`. Commit:
       `refactor(jetty-ui): one word for each kind of focus` (`Fixes #457`).
 
-## Tasks 6 to 13: the splits (#458)
+## Tasks 6 to 14: the splits (#458)
 
 **The rule each split follows.** Cut along a seam the file already has. A seam is a type with its methods, a group
 of `impl ClientApp` methods that call one model, or a pure helper set. Glue goes under `app/` and named after its
@@ -314,7 +314,7 @@ failing check is `NONTEST` over ~400 before the cut.
 - [ ] Move. Run `cargo test -p jetty-ui` (count unchanged), `cargo test -p jetty-ui layering`, the doc build, and
       `NONTEST` on every file touched.
 - [ ] Run `scripts/check.sh`; record counts. Commit: `refactor(jetty-ui): split <file> along <seam>` (`Refs #458`,
-      `Fixes #458` on Task 13).
+      `Fixes #458` on Task 14).
 
 The candidates below are seams seen at `e2722e68`. Plan 18, the loose-ends plan and Tasks 3 to 5 will have moved
 some of them.
@@ -390,19 +390,52 @@ some of them.
   `SelectMode`, `SelectView`, `SelectInput`, `SelectOutcome`, `start_pos`. Its inline tests stay with `SelectMode`
   and reach the children through paths.
 
-### Task 13: `app/links.rs` (455) and `app/overview.rs` (439)
+### Task 13: `app/links.rs` (455)
 
-- **Pair:** both are just past the line. Plan 18 rewrites `app/overview.rs`, so it may already be under.
-- **Candidates in `app/links.rs`:** the pill (`PILL_GAP`, `PillCache`, `pill_job`, `pill_place`, `hover_pill_text`,
+- **Candidates:** the pill (`PILL_GAP`, `PillCache`, `pill_job`, `pill_place`, `hover_pill_text`,
   `draw_link_pill`) goes to `app/link_pill.rs`. If the loose-ends plan left `drain_link_worker` here, it goes next to
   `app/link_worker.rs`.
+
+### Task 14: the Overview (`src/overview/`, `app/overview.rs`) and `search.rs`
+
+- **Why here:** plan 18 owned these files while it ran. It landed in `260e250a`, and its review put them on #458
+  (the issue's comment). `NONTEST` at `260e250a`: `overview/overlay.rs` 805, `overview/model.rs` 783,
+  `overview/list_state.rs` 574, `search.rs` 511, `overview/preview_state.rs` 458, `app/overview.rs` 455,
+  `overview/rows.rs` 453, `overview/actions.rs` 412. Task 0's measure wins: a later fix may have moved lines (#466
+  moves `PasteFor` to `overview/paste_pin.rs`).
+- **The rule here:** `src/overview/` is one model with its drawing, so its new files stay under it, and `mod.rs`'s
+  `//!` list names each one (the module-docs scan reads `overview/`). The state types keep their fields private, as
+  plan 18 left them. Read plan 18's "Ledger of rulings" first.
+- **Candidates in `overview/overlay.rs`:** the plain types first (`Focus`, `ToolbarItem`, `SHOW_FILTERS`, `Effect`,
+  `RowKey`; about 180 lines). `RowKey` and `key_of` go with the list (`list_state.rs` or a child of it), not with the
+  overlay.
+- **Candidates in `overview/model.rs`:** the row and option types (`StateFilter`, `GroupBy`, `ListOptions`, `Keep`,
+  `STATUS_ORDER`, `Place`, `Row`, `Collapsed`) to their own file; the status grouping (`status_view`) and the
+  workspace grouping (`workspace_view`, `workspace_rows`, `worktree_groups`, `worktree_key`, `spans_worktrees`,
+  `repo_line`, `most_reported_branch`) to children. **Stays:** `rows`, `notices`, `matches`, `selectable`,
+  `select_next`.
+- **Candidates in `overview/list_state.rs`:** the click sequence (the press and its hold on the rows) and the list's
+  metrics (heights and paging).
+- **Candidates in `overview/preview_state.rs`:** `PreviewGrid` and `visible_rows`.
+- **Candidates in `overview/rows.rs`:** the painting of one row (`RowPaint`, `Cut`, `paint_row`, `fold_triangle`)
+  away from `rows` and `row_clicks`.
+- **Candidates in `overview/actions.rs`:** the Quit and End Everything list's text (`quit_all_text`, `line`) away from
+  `row_actions` and `outcome`.
 - **Candidates in `app/overview.rs`:** drawing (`overview_layout`, `preview_fit`, `prepare_overview`, `draw_overview`,
   `remember_overview_layout`) and effects (`overview_effects`, `show_overview_dialog`), each away from opening,
-  closing and routing. Re-read plan 18's ledger first: its shell may be shaped differently.
-- [ ] After this task, run `NONTEST` over every file on #458's list (with their new names) and every file the splits
-      created. Each must be under ~400, or carry its reason in its module doc. Record the table.
+  closing and routing.
+- **Candidates in `search.rs`:** the match model (`SearchEdges`, `SearchStatus`) away from `SearchBar`. `SearchBar`'s
+  own `impl` is about 300 lines, so the file may stay near the line: its reason then goes in its module doc.
+- **Two tidy-ups from #458's comment, not moves.** Each is its own commit, changes no test body beyond paths and
+  leaves the test count unchanged:
+  - The search box's text and the list's query are kept equal by convention (`field_mut()`, then `sync_query()`).
+    One `OverviewState` method edits the field and syncs the query, and every caller uses it.
+  - The thin `pub(super)` setters (`set_focus`, `push_effect`, `close_menu`): each one's doc says what a caller may
+    use it for, or a method named for that use replaces it.
+- [ ] After this task, run `NONTEST` over every file on #458's list and in its comment (with their new names), and
+      every file the splits created. Each must be under ~400, or carry its reason in its module doc. Record the table.
 
-## Task 14: Close the plan
+## Task 15: Close the plan
 
 - [ ] `git tag backup/ui-structure-pass-pre-rebase HEAD`, then `git -c rerere.enabled=false rebase main`. List the
       files both sides changed (`git diff --name-only <old-base>..main -- crates/jetty-ui apps/client tests/e2e`) and
@@ -410,8 +443,9 @@ some of them.
       every count, the `jetty-ui` test count beside Task 0's, and the doc build's warning count.
 - [ ] Run the "Done when" checks and record their output. #437: `git grep -n '\.pointer(' crates/jetty-ui/src` (one
       line) and `git grep -n 'fn feed\b\|fn feed_after' crates/jetty-ui/src/app` (nothing). #457: Task 3's and Task
-      4's greps (nothing), and Task 5's grep with each hit read. #458: the `NONTEST` table from Task 13.
-- [ ] File one issue for every `jetty-ui` file still past ~400 `NONTEST` lines that #458 did not list (Out of scope),
+      4's greps (nothing), and Task 5's grep with each hit read. #458: the `NONTEST` table from Task 14.
+- [ ] File one issue for every `jetty-ui` file still past ~400 `NONTEST` lines that neither #458 nor Task 14 took
+      (Out of scope),
       with its count and the seams you saw. File an issue for each bug a pinned test exposed.
 - [ ] Write "## Ledger of rulings" into this file and commit it
       (`docs(plans): the ui structure pass's ledger of rulings`, `Refs #458`).
