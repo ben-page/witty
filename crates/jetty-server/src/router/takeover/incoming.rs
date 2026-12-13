@@ -157,8 +157,12 @@ fn converse(
         }
         None => return Err("the old server closed the channel".to_owned()),
     };
-    // The older server starts no terminal from its handoff on: one take gets every one.
-    let terminals = cx.keeper.take_terminals(cx.old);
+    // The older server starts no terminal from its handoff on: one take gets every one. A list not known to be
+    // whole is an abort (fallback step 4): a terminal missing from it would be hung up when the older server exits.
+    let terminals = cx
+        .keeper
+        .take_terminals(cx.old)
+        .map_err(|e| e.to_string())?;
     report(IncomingEvent::Received(Box::new(Received {
         layout,
         screens,

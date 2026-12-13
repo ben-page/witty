@@ -39,11 +39,17 @@ pub trait TerminalKeeper: Send + Sync {
     fn keeps(&self) -> bool;
     /// The terminals of server `from`, the older server of an upgrade this server is the new one of (ADR-0037),
     /// each with what the keeper held for it: from now on this server's. Called once, on the takeover thread, after
-    /// the older server stopped starting terminals; waits a bounded time and returns what came by then. The
-    /// default (a keeper without upgrades) hands over none.
-    fn take_terminals(&self, from: u32) -> Vec<Orphan> {
+    /// the older server stopped starting terminals; waits a bounded time. `Err` when the list is not known to be
+    /// whole (the keeper did not end it in time, or is gone): the upgrade must not go on without terminals that may
+    /// be missing. The default (a keeper without upgrades) cannot hand any over.
+    ///
+    /// # Errors
+    /// [`TakeIncomplete`], as above.
+    fn take_terminals(&self, from: u32) -> Result<Vec<Orphan>, TakeIncomplete> {
         let _ = from;
-        Vec::new()
+        Err(TakeIncomplete(
+            "this keeper hands no terminals over".to_owned(),
+        ))
     }
     /// Tells the keeper how the upgrade this server ran as the new server ended: `ok` when it took over, and a
     /// line for the user saying so (`TakeOverResult`). Queues only, as [`register`](Self::register) does. The
@@ -52,6 +58,12 @@ pub trait TerminalKeeper: Send + Sync {
         let _ = (ok, text);
     }
 }
+
+/// The keeper's list of an upgrade's terminals is not known to be whole ([`TerminalKeeper::take_terminals`]), and
+/// why.
+#[derive(Debug, thiserror::Error)]
+#[error("the keeper's list of terminals is incomplete: {0}")]
+pub struct TakeIncomplete(pub String);
 
 /// A terminal a crashed server left with the keeper, handed to this server to take over.
 #[derive(Debug)]

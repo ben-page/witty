@@ -11,7 +11,7 @@ use jetty_platform::{SeqStream, recv_with_fds};
 use jetty_protocol::keeper::{FromKeeper, KEEPER_MAX_FDS, KEEPER_MAX_PACKET, decode};
 use jetty_server::Orphan;
 
-use super::{Handoff, Loss, OrphanNews, Queue, TakeOverAnswer, Takeover};
+use super::{Handoff, Late, Loss, OrphanNews, Queue, TakeOverAnswer, Takeover};
 
 /// What one receive from the keeper came to.
 pub(super) enum Received {
@@ -105,12 +105,12 @@ impl Reader {
                     pidfd,
                     exit,
                 };
-                self.takeover.with(|over| {
-                    if *over {
-                        self.queue.close_late(orphan);
-                    } else {
+                self.takeover.with(|late| {
+                    if *late == Late::Taking {
                         self.exits.insert(terminal, exit_tx);
                         let _ = self.orphans.send(OrphanNews::One(orphan));
+                    } else {
+                        self.queue.late(*late, orphan);
                     }
                 });
             }

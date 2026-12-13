@@ -30,8 +30,8 @@ use jetty_protocol::keeper::KEEPER_MAX_PACKET;
 use jetty_protocol::{AttachTo, FrameReader, ServerMsg, WireVec, WorkspaceId};
 use jetty_pty::testing::ScriptedSpawner;
 use jetty_server::{
-    BindOwn, Listeners, Orphan, Served, ServerConfig, ServerLocks, TakeoverStage, TerminalKeeper,
-    Upgrade,
+    BindOwn, Listeners, Orphan, Served, ServerConfig, ServerLocks, TakeIncomplete, TakeoverStage,
+    TerminalKeeper, Upgrade,
 };
 
 /// What the keeper was asked, in order.
@@ -49,6 +49,8 @@ enum Call {
 #[derive(Default)]
 struct Keeper {
     terminals: Mutex<Vec<Orphan>>,
+    /// The list is handed over without its end (`OrphansDone` never came: a slow or lost keeper).
+    incomplete: bool,
     calls: Mutex<Vec<Call>>,
     texts: Mutex<Vec<String>>,
 }
@@ -90,9 +92,13 @@ impl TerminalKeeper for Keeper {
         true
     }
 
-    fn take_terminals(&self, from: u32) -> Vec<Orphan> {
+    fn take_terminals(&self, from: u32) -> Result<Vec<Orphan>, TakeIncomplete> {
         self.call(Call::TakeTerminals(from));
-        std::mem::take(&mut *self.terminals.lock().expect("terminals"))
+        let taken = std::mem::take(&mut *self.terminals.lock().expect("terminals"));
+        if self.incomplete {
+            return Err(TakeIncomplete("no OrphansDone in time".to_owned()));
+        }
+        Ok(taken)
     }
 
     fn takeover_result(&self, ok: bool, text: &str) {
@@ -338,9 +344,20 @@ struct New {
 /// A new server taking over from `old`, the keeper holding terminals `ids` for it; `tweak` changes its
 /// configuration and the upgrade before it starts.
 fn start(old: &Old, ids: &[u64], tweak: impl FnOnce(&mut ServerConfig, &mut Upgrade)) -> New {
+    start_keeping(old, ids, false, tweak)
+}
+
+/// [`start`], the keeper handing the terminals over without the end of their list when `incomplete`.
+fn start_keeping(
+    old: &Old,
+    ids: &[u64],
+    incomplete: bool,
+    tweak: impl FnOnce(&mut ServerConfig, &mut Upgrade),
+) -> New {
     let (held, exits) = orphans(ids);
     let keeper = Arc::new(Keeper {
         terminals: Mutex::new(held),
+        incomplete,
         ..Keeper::default()
     });
     let spawner = ScriptedSpawner::new();
@@ -573,6 +590,32 @@ fn step_4_terminals_unobtainable_aborts_before_ready() {
     assert!(text.contains('6'), "{text}");
     assert_eq!(new.spawner.adopted(), ids(&[]));
     assert_eq!(new.peer.recv(), None, "the channel is closed");
+}
+
+/// Fallback step 4: a list of terminals the keeper did not end (it was slow, or went) may miss some, and with no
+/// state part (step 3) no screen names them. The takeover aborts before `Ready`, so the older server keeps them;
+/// going on would leave the missing ones to hang up when the older server exits.
+#[test]
+fn step_4_an_incomplete_list_of_terminals_aborts_before_ready() {
+    let mut old = Old::start();
+    JsonLayoutStore::new(old.state.path())
+        .save(&layout(7))
+        .expect("save");
+    let mut new = start_keeping(&old, &[5], true, |_, _| {});
+    new.peer.expect_hello();
+    new.peer.send(
+        &Takeover::Refused {
+            proto: TAKEOVER_PROTO + 1,
+        },
+        &[],
+    );
+    let reason = new.peer.abort();
+    assert!(reason.contains("incomplete"), "{reason}");
+    assert_eq!(new.server.wait_result().expect("served"), Served::Aborted);
+    let (ok, text) = new.keeper.result();
+    assert!(!ok, "{text}");
+    assert_eq!(new.spawner.adopted(), ids(&[]));
+    old.exit();
 }
 
 /// Fallback step 4 too: a terminal that cannot be built aborts. Those already built stay paused, never dropped

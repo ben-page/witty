@@ -59,7 +59,9 @@ pub use copy::MAX_SELECTION_BYTES;
 pub use error::ServerError;
 pub use helper::{HelperEnd, HelperExit, HelperLauncher};
 pub use intervals::{Intervals, RELAUNCH_FLUSH, TAKEOVER_STATE_WAIT};
-pub use keeper::{KEEPER_LOST_NOTICE, KeeperEvents, NoKeeper, Orphan, TerminalKeeper};
+pub use keeper::{
+    KEEPER_LOST_NOTICE, KeeperEvents, NoKeeper, Orphan, TakeIncomplete, TerminalKeeper,
+};
 pub use listener::HANDSHAKE_TIMEOUT;
 pub use persist::STORE_WAIT;
 pub use router::{AgentEvents, NoAgents, RouterInbox};

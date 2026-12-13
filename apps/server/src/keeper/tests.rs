@@ -475,7 +475,10 @@ fn take_terminals_returns_the_old_servers_terminals_and_the_result_follows() {
         &[master.as_fd(), pidfd.as_fd()],
     );
     fake.send(&FromKeeper::OrphansDone, &[]);
-    let terminals = taking.join().expect("take_terminals");
+    let terminals = taking
+        .join()
+        .expect("take_terminals")
+        .expect("a whole list");
     assert_eq!(terminals.len(), 1);
     assert_eq!((terminals[0].id, terminals[0].pid), (t(5), 77));
     fake.send(
@@ -495,4 +498,58 @@ fn take_terminals_returns_the_old_servers_terminals_and_the_result_follows() {
             text: "took over".into()
         }
     );
+}
+
+/// Without the keeper's `OrphansDone` by its wait, the upgrade's list of terminals is incomplete (the upgrade then
+/// aborts), and a terminal that comes after it is left with the keeper, not closed: the keeper gives it back to the
+/// older server. A keeper that is gone gives no whole list either.
+#[test]
+fn take_terminals_without_the_end_of_the_list_is_incomplete() {
+    let (link, mut fake, lost, _dir) = linked();
+    let (master, pidfd, _) = pipe();
+    fake.send(
+        &FromKeeper::Orphan {
+            terminal: wire(9),
+            pid: 90,
+        },
+        &[master.as_fd(), pidfd.as_fd()],
+    );
+    let deadline = Instant::now() + LIVENESS;
+    while link.orphans.is_empty() {
+        assert!(Instant::now() < deadline, "the orphan was never read");
+        thread::sleep(Duration::from_millis(5));
+    }
+    // No `OrphansDone`.
+    let taken = link.take_terminals_by(4321, Instant::now());
+    assert!(
+        matches!(&taken, Err(TakeIncomplete(why)) if why.contains("in time")),
+        "{taken:?}"
+    );
+    assert_eq!(fake.recv_plain(), ToKeeper::TakeTerminals { from: 4321 });
+
+    // A late one is not closed: the next thing the keeper hears is this close.
+    fake.send(
+        &FromKeeper::Orphan {
+            terminal: wire(10),
+            pid: 100,
+        },
+        &[master.as_fd(), pidfd.as_fd()],
+    );
+    fake.send(&FromKeeper::OrphansDone, &[]);
+    // The reader handles in order: once it has this answer, it has handled the late one.
+    fake.send(
+        &FromKeeper::Held {
+            terminals: Vec::new(),
+        },
+        &[],
+    );
+    link.handled
+        .recv_timeout(LIVENESS)
+        .expect("the reader got that far");
+    link.close(t(1));
+    assert_eq!(fake.recv_plain(), ToKeeper::Close { terminal: wire(1) });
+
+    drop(fake);
+    lost.recv_timeout(LIVENESS).expect("the keeper's loss");
+    assert!(matches!(link.take_terminals(4321), Err(TakeIncomplete(_))));
 }

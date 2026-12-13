@@ -19,7 +19,8 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, RecvTimeoutError, unbounded};
 use jetty_platform::{Stream, connect_at, peer_pid};
 use jetty_protocol::{
-    AttachTo, ClientMsg, FrameReader, PROTO_VERSION, ServerMsg, write_client_msg,
+    AttachTo, ClientMsg, FrameReader, LayoutNode, PROTO_VERSION, ServerMsg, TerminalId, WireText,
+    write_client_msg,
 };
 use support::{Stray, keeper_log, keeper_pid, require_keeper, runtime_dir, server_command};
 
@@ -146,6 +147,8 @@ fn config(tmp: &Path) {
 struct Window {
     stream: Arc<Stream>,
     msgs: Receiver<ServerMsg>,
+    /// The terminal of the first tab it was shown.
+    first: TerminalId,
     /// The sandbox, for the logs.
     tmp: PathBuf,
 }
@@ -161,6 +164,27 @@ impl Read for Shared {
 impl Window {
     /// Attaches to the default workspace of the server at `runtime`, and waits until it shows a tab.
     fn attach(runtime: &Path) -> Self {
+        let mut window = Self::connect(runtime);
+        let shown = window.wait(
+            "a workspace with a tab",
+            |m| matches!(m, ServerMsg::Workspace(w) if !w.tabs.is_empty()),
+        );
+        if let ServerMsg::Workspace(view) = shown {
+            window.first = view.tabs[0]
+                .layout
+                .nodes
+                .iter()
+                .find_map(|n| match n {
+                    LayoutNode::Leaf(t) => Some(*t),
+                    LayoutNode::Split { .. } => None,
+                })
+                .expect("a tab has a terminal");
+        }
+        window
+    }
+
+    /// Connects to the server at `runtime` and attaches to its default workspace.
+    fn connect(runtime: &Path) -> Self {
         let stream = Arc::new(connect_at(&socket(runtime)).expect("connect"));
         let (tx, msgs) = unbounded();
         let mut reader = FrameReader::new(Shared(Arc::clone(&stream)));
@@ -174,6 +198,7 @@ impl Window {
         let window = Self {
             stream,
             msgs,
+            first: TerminalId(0),
             tmp: runtime.parent().expect("the sandbox").to_path_buf(),
         };
         window.send(&ClientMsg::Hello {
@@ -185,11 +210,32 @@ impl Window {
             launch: None,
             env: Box::default(),
         });
-        window.wait(
-            "a workspace with a tab",
-            |m| matches!(m, ServerMsg::Workspace(w) if !w.tabs.is_empty()),
-        );
         window
+    }
+
+    /// The pid of the shell in the first tab: it writes it to `<sandbox>/<name>`.
+    fn shell_pid(&self, name: &str) -> u32 {
+        let file = self.tmp.join(name);
+        self.send(&ClientMsg::Text {
+            term: self.first,
+            text: WireText::cut(format!("echo $$ > '{}'\r", file.display())),
+        });
+        let deadline = Instant::now() + LIVENESS;
+        loop {
+            let pid = std::fs::read_to_string(&file)
+                .ok()
+                .and_then(|t| t.strip_suffix('\n')?.trim().parse().ok());
+            if let Some(pid) = pid {
+                return pid;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "no pid in {}; {}",
+                file.display(),
+                self.log()
+            );
+            thread::sleep(Duration::from_millis(20));
+        }
     }
 
     /// Every log, for a failure message.
@@ -281,6 +327,9 @@ fn an_upgrade_takes_the_old_servers_terminal_over() {
     let keeper = keeper(tmp.path());
     // After the keeper's handle, so it drops first, while the keeper still runs.
     let _cleanup = Cleanup(tmp.path().to_path_buf());
+    let term = window.first;
+    let shell_pid = window.shell_pid("before");
+    let shell = Stray::open(shell_pid, "sh").expect("the tab's shell runs");
 
     let out = starter(tmp.path(), &runtime, &[]);
     assert_eq!(
@@ -307,7 +356,15 @@ fn an_upgrade_takes_the_old_servers_terminal_over() {
         "{}",
         cmdline(new_pid)
     );
-    let _window = Window::attach(&runtime);
+    // The same terminal, running the same program: not a fresh shell under its id.
+    let window = Window::attach(&runtime);
+    assert_eq!(window.first, term, "the terminal kept its id");
+    assert!(!shell.has_exited(), "the shell ended in the upgrade");
+    assert_eq!(
+        window.shell_pid("after"),
+        shell_pid,
+        "the new server's terminal runs the shell from before the upgrade"
+    );
     assert!(new.stop(LIVENESS), "the new server kept running");
     assert!(keeper.exits_within(LIVENESS), "{}", keeper_log(tmp.path()));
 }
