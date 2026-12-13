@@ -31,6 +31,7 @@ The tray icon needs a D-Bus session bus.
 - [Rules index](docs/rules/README.md): how work, branches and landing are done here.
   [`CLAUDE.md`](CLAUDE.md) is for agent sessions.
 
-Report bugs as [GitHub issues](https://github.com/ben-page/jetty/issues).
+Report bugs as [GitHub issues](https://github.com/ben-page/jetty/issues), and vulnerabilities privately
+([security](SECURITY.md)).
 
 Licensed under either of [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option.
