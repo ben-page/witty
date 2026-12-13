@@ -1279,6 +1279,8 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
                 KeyCode::Named(KeyName::PageUp),
             ),
             (Key::P, ctrl_shift, KeyCode::Char('p')),
+            (Key::C, ctrl_shift, KeyCode::Char('c')),
+            (Key::V, ctrl_shift, KeyCode::Char('v')),
         ] {
             app.frame(tap_with(key, mods));
             let sent = app.take_sent();

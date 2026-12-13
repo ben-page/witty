@@ -171,9 +171,14 @@ fn jetty_mode_reaches_the_open_overview_s_preview() {
     assert!(paste_chord_typed(&sent), "{sent:?}");
     // On again: the chord asks for the clipboard instead.
     app.deliver(jetty_protocol::ServerMsg::JettyMode { on: true });
-    app.frame(paste_chord());
+    let out = app.frame(paste_chord());
     let sent = app.take_sent();
     assert!(!paste_chord_typed(&sent), "{sent:?}");
+    let commands = &out.viewport_output[&egui::ViewportId::ROOT].commands;
+    assert!(
+        commands.contains(&egui::ViewportCommand::RequestPaste),
+        "a paste was requested: {commands:?}"
+    );
 }
 
 #[test]
