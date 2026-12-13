@@ -7,12 +7,14 @@ use jetty_config::NotificationSettings;
 use jetty_protocol::OverviewView;
 
 use crate::dbus::item_model;
-use crate::menu::{MenuState, tray_model};
+use crate::menu::{MenuState, refresh_menu};
 use crate::model::TrayModel;
 use crate::policy::NotifyPolicy;
 
-/// The tray's update steps that need no bus: the notification policy's decision, the menu model and,
-/// when the model changed, the tray item's model with its badged pixmaps. Left out: sending the
+/// The tray's update steps that need no bus, through the functions `TrayService` and `SniTray`
+/// call: the notification policy's decision (`NotifyPolicy::on_view`), the menu refresh
+/// (`refresh_menu`, the service's `refresh_tray`) and, when the model changed, the tray item's
+/// model with its badged pixmaps (`item_model`, what `SniTray::set` sends). Left out: sending the
 /// notifications and the item over the bus, and the settings notice (it does work only while a
 /// settings error is held).
 #[doc(hidden)]
@@ -44,16 +46,16 @@ impl UpdateBench {
         let state = MenuState {
             paused: self.policy.paused(now),
         };
-        let (model, _menu_actions) = tray_model(view, &state);
+        let (_menu_actions, changed) = refresh_menu(view, &state, &mut self.model);
         let mut built = actions.len();
-        if self.model.as_ref() != Some(&model) {
-            let item = item_model(model.clone(), &self.icons);
+        // What `SniTray::set` builds from a changed model.
+        if let Some(model) = changed {
+            let item = item_model(model, &self.icons);
             built += item
                 .icon_pixmaps
                 .iter()
                 .map(|(_, p)| p.len())
                 .sum::<usize>();
-            self.model = Some(model);
         }
         built
     }

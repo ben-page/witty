@@ -27,7 +27,7 @@ use jetty_protocol::{
 
 use crate::Hints;
 use crate::launch::{Launch, Launcher};
-use crate::menu::{MenuActions, MenuState, TrayAction, tray_model};
+use crate::menu::{MenuActions, MenuState, TrayAction, refresh_menu, tray_model};
 use crate::model::{Notification, NotificationEvent, TrayEvent, TrayModel};
 use crate::policy::{NotifyAction, NotifyPolicy};
 use crate::ports::{ConfigWriter, HintStore, NotificationClient, Notifier, Starter, TrayIcon};
@@ -906,12 +906,10 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
         let state = MenuState {
             paused: self.policy.paused(now),
         };
-        let (model, actions) = tray_model(&self.view, &state);
-        // Always taken: equal labels can stand for other terminals.
+        let (actions, changed) = refresh_menu(&self.view, &state, &mut self.model);
         self.actions = actions;
-        if self.model.as_ref() != Some(&model) {
-            icon.set(model.clone());
-            self.model = Some(model);
+        if let Some(model) = changed {
+            icon.set(model);
         }
     }
 

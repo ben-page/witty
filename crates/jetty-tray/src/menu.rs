@@ -296,6 +296,22 @@ fn commands(state: &MenuState, a: &mut MenuActions, menu: &mut Vec<MenuEntry>) {
     menu.push(a.item(ids::CLOSE_ALL, "Close All…", TrayAction::CloseAll));
 }
 
+/// The tray's refresh for `view`: the menu's actions, always (equal labels can stand for other terminals), and the
+/// model to send when it differs from `shown`, which then holds it. The one step `TrayService` runs whenever the tray
+/// may have changed, and `UpdateBench` times.
+pub(crate) fn refresh_menu(
+    view: &OverviewView,
+    state: &MenuState,
+    shown: &mut Option<TrayModel>,
+) -> (MenuActions, Option<TrayModel>) {
+    let (model, actions) = tray_model(view, state);
+    if shown.as_ref() == Some(&model) {
+        return (actions, None);
+    }
+    *shown = Some(model.clone());
+    (actions, Some(model))
+}
+
 /// The tray item for `view` and what its menu ids do (stable across rebuilds; see the module docs).
 pub fn tray_model(view: &OverviewView, state: &MenuState) -> (TrayModel, MenuActions) {
     let count = needs_you_count(view);
