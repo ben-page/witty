@@ -174,13 +174,9 @@ impl Window {
                 cell_px: CELL_PX,
             },
         );
-        // As a window does, the window loads the system's fonts; setup waits for them, so no timed frame (nor
-        // warm-up) gives them to egui and rebuilds its font atlas.
+        // As a window does, the window loads the system's fonts; setup waits for them (and panics past the limit),
+        // so no timed frame (nor warm-up) gives them to egui and rebuilds its font atlas.
         app.headless_wait_for_system_fonts(FONT_SCAN_LIMIT);
-        assert!(
-            !app.headless_system_fonts_pending(),
-            "the system fonts are still pending: the window would load them during the timed frames"
-        );
         let mut w = Self {
             app,
             peer,

@@ -140,6 +140,7 @@ impl SystemFonts {
 
     /// Whether a provider may still come: its scan is running, or it is done and the provider not
     /// yet given to egui.
+    #[cfg(test)]
     pub(crate) const fn pending(&self) -> bool {
         self.ready.is_some()
     }

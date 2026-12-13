@@ -244,7 +244,9 @@ impl ClientApp {
     /// Waits up to `limit` for the system's fonts (started by
     /// [`Self::headless`], as a window starts them) and gives them to egui,
     /// as the window's frame does once they are ready: the frames after it
-    /// run in the state a window settles into. For the benches: not API.
+    /// run in the state a window settles into. Once it returns, nothing is
+    /// pending: no later frame gives egui system fonts. For the benches: not
+    /// API.
     ///
     /// # Panics
     /// If the system font scan has not finished within `limit`.
@@ -254,15 +256,6 @@ impl ClientApp {
             self.system_fonts.settle_within(&self.ctx, limit),
             "the system font scan did not finish within {limit:?}"
         );
-    }
-
-    /// Whether the system's fonts may still come: their scan is running, or
-    /// it is done and they are not yet given to egui. For the benches: not
-    /// API.
-    #[doc(hidden)]
-    #[must_use]
-    pub const fn headless_system_fonts_pending(&self) -> bool {
-        self.system_fonts.pending()
     }
 
     /// One shown frame: egui runs a pass of `input` and, as eframe does,
