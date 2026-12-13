@@ -5,9 +5,11 @@
 //! tested alone, without a window. `src/app/x.rs` is its glue: `impl
 //! ClientApp` blocks that call the model's methods and do the egui and
 //! connection work. A sibling module cannot write a model's fields, so the
-//! compiler holds the split. A module is `pub` only where `apps/client`, the
-//! benches or `tests/e2e` name something in it; the rest is exported by
-//! `pub use` below, or is private.
+//! compiler holds the split. `app/` also holds the window's drawing helpers
+//! and its workers, and a type that needs neither egui nor `ClientApp` lives
+//! in `src/`. A module is `pub` only where `apps/client`, the benches or
+//! `tests/e2e` name something in it; the rest is exported by `pub use`
+//! below, or is private.
 //!
 //! # Modules
 //! The connection state machine (`conn`), key events and paste checks
