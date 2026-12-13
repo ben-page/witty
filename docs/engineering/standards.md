@@ -41,7 +41,7 @@ no workspace dependency
   dbus   our own D-Bus client.
 ```
 
-- **Dependencies point inward.** A crate depends only on crates below it in the diagram; no crate depends on an app or a tool. `core`, `vt` and `dbus` depend on no workspace crate. `protocol` depends on `core`. `vt`, `dbus`, `preview`, `render` and `tray` do not depend on `core` directly. Apps depend on what they compose.
+- **Dependencies point inward.** A crate under `crates/` depends only on crates below it in the diagram, and on no app or tool. `core`, `vt` and `dbus` depend on no workspace crate. `protocol` depends on `core`. `vt`, `dbus`, `preview`, `render` and `tray` do not depend on `core` directly. Apps depend on what they compose and contain only wiring.
 - **`core` is pure.** It holds the workspace/tab/terminal/session model, the status state machine, lifecycle rules and context types. It does no I/O and spawns no threads. Behavior is tested with plain unit tests, with no PTYs or windows.
 - **Ports are traits defined in `core`** (e.g. `AgentAdapter`, `ContextProvider`, `SessionStore`, `ClientStateStore`). Concrete implementations live in adapter crates. One exception: the terminal ports (traits: `TerminalSpawner`, `TerminalIo`, `TerminalSink`) and the types they name (`SharedTerm`, `SpawnSpec`, …) depend on `jetty-term`'s `TermState` and `TermEvent`, so they live in `jetty_term::ports` and `jetty-pty` implements them (ADR-0039). Time is not a port: core reads no clock and takes the moment as an argument (`now`); the server reads the clock once per loop iteration. This is how new agents, context providers and (v3) plugins get added without touching existing code.
 - **The UI never touches PTYs or git.** It does no file or process I/O on the UI thread; config and client state go through injected ports. It talks to the server through `protocol` only.
@@ -162,7 +162,7 @@ A new crate needs a reason that its neighbors can't absorb. Prefer a module insi
 - **Formatting and lints:**
   - `cargo fmt` with the default config.
   - `[workspace.lints]` enables `clippy::pedantic` as warn, with a short, commented allow list. Also `clippy::unwrap_used`, `clippy::expect_used` (allowed in tests) and `missing_docs` on library crates.
-  - `cargo clippy --workspace --all-targets -- -D warnings` passes. The gate, `scripts/check.sh`, holds it and the other checks; `scripts/land.sh` runs the gate before it lands a branch. The pre-commit hook checks only that the commit is not on `main` and uses the public identity.
+  - `cargo clippy --workspace --all-targets -- -D warnings` passes. The gate, `scripts/check.sh`, holds it and the other checks; `scripts/land.sh` runs the gate before it lands a branch, except a docs-only one. The pre-commit hook checks only that the commit is not on `main` and uses the public identity.
 
 ## 3. Testing
 
