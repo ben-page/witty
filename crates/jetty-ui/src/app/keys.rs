@@ -27,10 +27,6 @@ impl ClientApp {
     /// types into it), select mode every unit; menu mode its keys; resize
     /// mode its arrows, Enter and Escape.
     pub(super) fn handle_keys(&mut self) {
-        // An interrupt `ime_output` did not send must not outlive the next
-        // frame. A window's frames always reach `ime_output`; this is for a
-        // pointer step run outside a frame (the tests' `feed`, #437).
-        self.ime.take_interrupt();
         // Whoever has the keys, a paste the Overview asked for is answered
         // two drawn frames later or never (see `overview::paste_pin`).
         let frame = self.ctx.cumulative_frame_nr();

@@ -401,19 +401,6 @@ fn select_mode_entered_while_composing_shows_its_cursor_at_once() {
 }
 
 #[test]
-fn an_interrupt_that_no_frame_sent_does_not_outlive_the_next_frame() {
-    let mut app = app();
-    app.frame(vec![preedit("ni")]);
-    // A press between frames (no `ime_output` ran) leaves the interrupt of
-    // an ended composition behind.
-    app.ime_pointer_press();
-    assert!(app.ime.interrupting());
-    let out = app.frame(Vec::new()).platform_output.ime.expect("IME on");
-    assert!(!out.should_interrupt_composition);
-    assert!(!app.ime.interrupting());
-}
-
-#[test]
 fn a_preedit_is_drawn_again_after_a_resize() {
     let mut app = app();
     app.frame(vec![preedit("ni")]);
