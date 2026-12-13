@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Pre-commit gate: fmt, script tests, clippy (the workspace, then each shipped app alone), Windows and macOS checks,
-# docs, tests, cargo-deny. Runs from the repo root. Every cargo command that resolves dependencies runs `--locked`, so a stale
-# Cargo.lock fails here.
+# docs, tests, cargo-deny. Runs from the repo root. Every cargo command that resolves dependencies runs `--locked`, so
+# a stale Cargo.lock fails here.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # shellcheck source=scripts/install.sh
