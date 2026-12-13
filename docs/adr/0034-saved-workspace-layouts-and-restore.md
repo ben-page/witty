@@ -1,6 +1,6 @@
 # 0034. Saved workspace layouts, restored detached with fresh shells
 
-- Status: Accepted (2026-12-10); amended by 0037: on Linux running programs survive a server crash or upgrade (a keeper holds their PTYs); restore with fresh shells still follows a reboot or logout, and on Windows
+- Status: Accepted (2026-12-10); amended by 0037 (running programs survive the server on Linux); superseded in part by 0055 (layout version 3, kept ids)
 - Date: 2026-12-10
 - Deciders: owner, Claude session
 

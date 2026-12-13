@@ -1,0 +1,166 @@
+# 0055. The upgrade as built
+
+- Status: Accepted
+- Date: 2026-12-13
+- Deciders: owner, Claude session
+
+## Context
+ADR-0037 decided that "Upgrade…" hands an older server's terminals, screens and workspaces to a newer build's server,
+with fallback steps instead of failure, and ADR-0034 decided the saved layout file. Building the upgrade (#373)
+settled what ADR-0037 left open (how the servers meet, what a relaunch carries, every wait's bound, what a failure
+after the commit leaves) and changed the layout file so that ids survive a restore.
+
+## Decision
+This supersedes, in ADR-0037: "The new server connects to the old server's handoff socket" (the keeper pairs them);
+"with the new client's path, the window's workspace, active tab and focused terminal, and the clipboard text the
+window owns" (a relaunch names the workspace alone, and carries the clipboard but not the primary selection); "On any
+failure before the commit, the new server exits; the old server resumes and its windows drop the overlay. Nothing is
+lost." (the commit has two sides, below); fallback step 3's "(the screens unreadable, or the old server gone after a
+crash)" (as shipped, below); and the list of cross-version contracts in its Consequences (it gains the relaunch and
+the starter). In ADR-0034 it supersedes the format's "`{"version":1,"workspaces":[…]}`" (now version 3), and adds to
+what is saved each workspace's, tab's and terminal's id, which every restore keeps.
+
+### How the servers meet
+- **The keeper pairs them; nothing listens for a handoff.** The new server sends the keeper `TakeOver` with the new
+  client's path. The keeper makes a `SOCK_SEQPACKET` socketpair and gives one end to the old server
+  (`HandoffRequested`, with that path) and one to the new (`HandoffChannel`, naming the old server's pid, which the
+  new server echoes in `TakeTerminals`). One upgrade runs at a time: a second `TakeOver` is answered `Busy`.
+- **Upgrade… is offered only for a server the keeper lists with a takeover version** (`ServerInfo`, which every
+  server sends once the keeper welcomes it); for any other the banner keeps Restart Now… (ADR-0015).
+- **A server that cannot hand over everything refuses at once.** A server started without its hook socket, without
+  the state lock, or without a layout codec, or whose descriptor copies fail, tells its windows `UpgradeAborted` and
+  drops the channel: the new server aborts (step 4), and the new window offers End Old Terminals… (Restart Now…'s
+  stop and start, after a confirmation listing the terminals) and Keep Old Build. Bound: such a server still says it
+  can hand over in `ServerInfo`, so the window offers Upgrade… first.
+
+### Windows return through the layout
+- **Every saved id is kept, in every restore.** Saved workspaces, tabs and terminals keep their ids (`Model::restore`),
+  unless an id is 0, at or past the id limit, live, or repeated; every id issued afterwards is past the largest kept.
+- **A relaunch names the workspace alone**: `--attach-workspace <id>` for a window that showed one, `--overview` for
+  one that showed only the Overview, and `--overview` for every window when the new server did not keep the layout
+  (`Ready.kept_layout` false: the old workspace ids do not hold there). The active tab and focused terminal come
+  from the layout. The window that chose Upgrade… attaches the Overview, since a default attach could take a workspace a
+  relaunched window is returning to.
+- **The old server stops listening before it sends `Relaunch`**, keeping its socket files, so a window relaunched at
+  once waits in the socket's queue for the new server and is never answered by the old build.
+- **A relaunched window starts no server** (`ServerStart::Never`) and waits for one up to `AWAIT_SERVER` (20 s).
+- **The clipboard text a window set is carried only while the clipboard still holds it**, read back within
+  `CLIPBOARD_READ_WAIT` (300 ms, `TOKEN_WAIT`); no answer carries nothing. The primary selection is not carried:
+  egui cannot read it back.
+- **A relaunched window keeps the old server's pid as its peer credential.** It connected while the socket still
+  named the old server; the new server calls `listen` again once released (`claim_listener`), so every later
+  connection names it. Harmless: the window pins its server through a pidfd, which never reaches a reused pid, and it
+  is the same build as the server it reaches, so neither Upgrade… nor Restart Now… is ever offered to it.
+
+### The fallback steps as shipped
+1. **Full:** `Welcome`, and the layout decodes (`LayoutCodec`): restored with every id, each terminal with its screen.
+   `kept_layout` is true when every saved workspace kept its id (none missing or repeated) and, with terminals, the
+   layout placed at least one.
+2. **No layout:** the layout bytes are `Newer` or `Corrupt`, or the server reads no layout as bytes: every terminal,
+   with its screen, is a tab of a detached workspace "Recovered"; `kept_layout` is false.
+3. **Processes only:** the old server speaks another `TAKEOVER_PROTO` (`Refused`) and sends no state: the layout comes
+   from disk (saved as the upgrade began), else "Recovered"; the screens start blank and each program gets `SIGWINCH`.
+   After `Released` the new server waits for the old process to exit, then takes the locks and binds the sockets
+   itself.
+4. **Nothing:** a terminal the old server sent a screen for that the keeper did not hand over, a list of terminals the
+   keeper did not finish, a terminal that cannot be built or placed, the restore panicking, a bound passing, a stop,
+   or any failure before `Released`. Before `Ready` the old server is told `Abort` and serves on, its windows warned
+   (ADR-0037, "Nothing runs unseen"). The new server tells the keeper (`TakeOverResult { ok: false }`) and exits 1
+   without dropping a terminal handle.
+
+A program the old server had already reaped is closed in the keeper, from its pidfd, once the new server resumes it.
+
+### A server failing mid-upgrade
+- **The old server crashing before `Ready`:** the keeper gives its terminals to the waiting new server and restarts
+  nothing; the new server, its channel closed, aborts, and its exit has the keeper restart its command, which starts
+  plain (no server to take over from) and takes the terminals as after a crash. The old server closing the channel
+  after `Ready` counts as its `Released` if its process exits within `OLD_EXIT_WAIT`.
+- **The new server failing after `Ready`** (no `Released` within its bound, a stop, or a listener it cannot start):
+  the old server cannot serve on, since it relaunches its windows and exits on `Ready`. The keeper, told
+  `TakeOverResult { ok: false }`, gives the moved terminals back to the old server while it still runs, then restarts
+  the old server's start command once it exits; if the old server had exited first, the terminals stay with the new
+  server, whose exit restarts its own command, which starts plain.
+- Either way the restarted server takes the terminals as after a crash (ADR-0037's processes-only step): the programs
+  survive, their screens do not, and the workspaces come from the layout saved as the upgrade began.
+
+### Every bound
+- Old server: `PAUSE_WAIT` 2 s for each reader to park, all paused at once so the slowest bounds the wait;
+  `TAKEOVER_STATE_WAIT` 10 s (`Intervals::takeover_wait`) from the request to the state sent, then again to `Ready`;
+  `STORE_WAIT` 5 s for its save before it answers `Hello`; `RELAUNCH_FLUSH` 2 s (`Intervals::relaunch_flush`) for
+  the windows to read `Relaunch`; `RELEASED_WAIT` 1 s to send `Released`.
+- New server: `TAKE_OVER_WAIT` 2 s for the keeper's answer to `TakeOver` (none: a plain start);
+  `TAKEOVER_STATE_WAIT` 10 s from its start to the state and terminals received, then again from `Ready` to
+  `Released`; `ORPHANS_WAIT` 2 s for the keeper's list of terminals; `STORE_WAIT` 5 s for the layout from disk
+  (step 3); `OLD_EXIT_WAIT` 5 s for the old process to exit; `LOCK_WAIT` 10 s (`STORE_WAIT` + 5 s) for the server
+  lock and `SOCKET_FREE_WAIT` 2 s for a stale socket that still answers. At most `MAX_LAYOUT_BYTES` 64 MiB of layout
+  and `MAX_SCREEN_BYTES` 128 MiB per screen; each chunk `TAKEOVER_CHUNK` 60 KiB; an abort reason or build text
+  `TAKEOVER_TEXT` 256 bytes; `Listeners` carries `TAKEOVER_MAX_FDS` 4 descriptors.
+- Starter: `DAEMON_WAIT` 2 s for the keeper and `Started`, then `TAKE_OVER_WAIT` 60 s for the upgrade's end.
+- Windows: `STARTER_WAIT` 75 s for the starter, then it is killed and the upgrade failed; `KEEPER_ASK_WAIT` 2 s per
+  question to the keeper; `UPGRADING_WAIT` 30 s under the overlay with no word; `AWAIT_SERVER` 20 s for a server
+  after a relaunch, a failed relaunch or a silent upgrade; `CarriedText::MAX_TEXT` 1 MiB per carried text.
+- Keeper: `KILL_WAIT` 2 s between an ended older terminal's `SIGHUP` and its `SIGKILL`.
+
+### A cross-build contract
+A new build keeps reading what an older build writes; each item changes only by addition:
+- **The takeover protocol's frozen part:** `Hello { proto }`, `Welcome { proto, build }`, `Refused { proto }`,
+  `Ready { kept_layout }`, `Abort { reason }` and `Released` keep their variant indices and fields, and the state
+  part's version is `TAKEOVER_PROTO`; a side that does not speak the other's state part answers `Refused`.
+- **The relaunch command line**, which an older server writes and a newer client parses: `--attach-workspace <id>` or
+  `--overview`, then `--relaunched` and, with text to carry, `--clipboard-fd N`; the activation token in
+  `XDG_ACTIVATION_TOKEN` and `DESKTOP_STARTUP_ID`.
+- **The carried text:** a memfd named `jetty-text`, inherited across `exec`, holding format v1: one version byte (1),
+  then the clipboard and the primary selection, each a little-endian `u32` length (0: none) and UTF-8 bytes, each at
+  most 1 MiB, else not carried. A reader refuses any other name or version and reads nothing.
+- **The starter, `jetty-server --take-over`**, run from a newer window: exactly one line on stdout, and exit 0 (the
+  new server took over; the keeper's line, such as "The new build took over 2 terminals."), 75 (`TAKE_OVER_BUSY`,
+  `EX_TEMPFAIL`: "an upgrade is already in progress"; ask again after it), 1 (it did not happen, the line says why; a
+  server may still run, the old one or a plain new one, so the window connects without starting one) or 2 (any other
+  arguments: usage). Bound: with no state folder it exits 1 with no line.
+
+## Alternatives considered
+- **A fixed handoff socket on the old server.** A second endpoint with its own peer checks and stale-file rules; the
+  keeper already knows both servers.
+- **Mapping old ids to new in the relaunch.** A table the old server would need from the new; keeping every id makes
+  `--attach-workspace` enough.
+- **Carrying the relaunch's text in environment variables.** `MAX_ARG_STRLEN` caps one at 128 KiB, and they leak into
+  every child.
+- **Spawning the new window, then exiting.** Two windows for a moment and a lost focus chain; `exec` keeps one
+  process per window (ADR-0014).
+
+## Consequences
+- Code: the takeover protocol (`crates/jetty-protocol/src/handoff.rs`) and the keeper's upgrade messages
+  (`crates/jetty-protocol/src/keeper.rs`); the keeper's pairing, `end_takeover` and `End`
+  (`apps/keeper/src/table.rs`, `apps/keeper/src/keeper/upgrade.rs`); both servers' sides
+  (`crates/jetty-server/src/router/takeover.rs` and its `old`, `peer`, `new` and `incoming` modules); the starter and
+  the new server's start (`apps/server/src/daemon.rs`, `apps/server/src/daemon/keeper.rs`,
+  `apps/server/src/upgrade.rs`); the relaunch flags and memfd (`crates/jetty-platform/src/launch.rs`,
+  `crates/jetty-platform/src/unix/memfd.rs`); the windows' sides (`crates/jetty-ui/src/app/upgrade.rs` and its
+  `old_window` and `new_window` modules, `apps/client/src/relaunch.rs`, `apps/client/src/upgrade_port.rs`); the layout
+  format, `encode_layout`, `decode_layout` and `JsonLayoutCodec` (`crates/jetty-persist/src/layouts.rs`); the
+  `LayoutCodec` port (`crates/jetty-core/src/ports.rs`) and the kept ids (`crates/jetty-core/src/lifecycle/restore.rs`).
+- `layouts.json` is at version 3: version 2 added each terminal's `id` and version 3 each workspace's and tab's; a
+  version 1 or 2 file migrates with no ids, and its restore issues new ones. `jetty-core`'s `LayoutCodec` port encodes
+  and decodes a layout as bytes in that format, so an upgrade sends it without a file; `jetty-persist` implements it
+  over `encode_layout` and `decode_layout`. A `ServerConfig` without one refuses upgrades.
+- Tests: `the_frozen_takeover_messages_keep_their_bytes` (`crates/jetty-protocol/tests/handoff.rs`);
+  `step_1_restores_the_layout_with_screens_and_keeps_ids`,
+  `step_2_a_rejected_layout_puts_every_terminal_in_recovered_with_screens`,
+  `step_3_a_version_mismatch_restores_from_disk_with_blank_screens`,
+  `step_4_terminals_unobtainable_aborts_before_ready`,
+  `step_4_an_incomplete_list_of_terminals_aborts_before_ready`, `an_abort_injected_at_each_stage_tells_the_old_server`
+  and `nothing_is_read_before_released` (`crates/jetty-server/tests/upgrade_new.rs`);
+  `an_upgrade_keeps_a_busy_shell_and_its_screen`, `an_upgrade_keeps_a_full_screen_programs_modes`,
+  `an_aborted_upgrade_leaves_the_old_server_working` and `a_relaunch_names_the_workspace_the_window_showed`
+  (`apps/server/tests/upgrade.rs`); `a_second_takeover_is_busy` (`apps/keeper/src/keeper/tests/takeover.rs`);
+  `a_failed_takeover_gives_the_terminals_back_and_retires_the_new_server` (`apps/keeper/src/table/tests.rs`);
+  `the_starter_tells_each_end_of_an_upgrade_apart` (`apps/server/src/daemon/keeper.rs`);
+  `the_starters_exit_says_how_the_upgrade_went` (`apps/client/src/upgrade_port.rs`);
+  `relaunch_builds_the_window_command_with_token_and_clipboard_fd` (`apps/client/src/relaunch.rs`);
+  `carried_text_reads_back_and_refuses_what_it_cannot_read` and
+  `a_relaunch_carries_the_clipboard_only_while_this_window_owns_it` (`crates/jetty-ui/src/app/upgrade/tests.rs`);
+  `restore_keeps_saved_workspace_tab_and_terminal_ids` (`crates/jetty-core/src/lifecycle/restore/tests.rs`);
+  `a_version_1_layout_migrates_with_no_ids` and `a_previous_version_layout_migrates_without_ids`
+  (`crates/jetty-persist/src/layouts/tests.rs`). The abort tests run with the `takeover-faults` feature of
+  `jetty-server-app`, which only its own tests enable (`JETTY_TAKEOVER_FAIL=<stage>`).
+- As after a crash, a terminal taken over has no shell-integration nonce, so its marks are never trusted (#426).

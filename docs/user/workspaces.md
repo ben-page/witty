@@ -91,6 +91,8 @@ scrollback.
   terminals through a crash; restart Jetty to restore it."), a crash ends every program as it did before.
 - **Shell integration marks stop working in a terminal taken over after a crash,** until its shell restarts: the
   terminal keeps running, but Jetty refuses its marks, so its command questions and agent session are not tracked.
+- **When a newer Jetty takes over with Upgrade… on Linux,** running programs keep running and keep their screens,
+  and every window reopens where it was: see [Upgrading to a new build](#upgrading-to-a-new-build).
 - **When the server stops any other way** (you logged out or rebooted, a newer Jetty restarted it with **Restart
   Now…**, or it crashed with no keeper), the next server brings every workspace back **detached**, with a fresh shell
   in each terminal's folder. They wait in the switcher and the [Overview](notifications-and-tray.md#the-overview) like any
@@ -110,6 +112,84 @@ scrollback.
 - The layouts live in `~/.local/state/jetty/layouts.json` (`$XDG_STATE_HOME/jetty`), readable only by you. A file
   Jetty cannot read is moved aside as `layouts.json.corrupt-…` and nothing is restored; one written by a newer Jetty
   is left as it is and nothing is restored.
+
+## Upgrading to a new build
+
+After you install a new build ([Installing](install.md)), the Jetty server that is running is still the old build.
+The first window of the new build you open meets it and says the running server is older than this window. On Linux
+the banner then offers:
+
+- **Upgrade…**, when the old server can hand its terminals over: it was started by `jetty-keeper` and its build has
+  Upgrade… too. While the window asks the keeper which of the two to offer, the banner shows only **Later**.
+- **Restart Now…** otherwise (a build from before the keeper, or a server started without it). It ends every
+  terminal, and the next server brings the workspaces back with fresh shells (see [After a crash, a reboot or an
+  upgrade](#after-a-crash-a-reboot-or-an-upgrade)).
+- **Later**, beside either: this window closes; the old server and your other windows keep working.
+
+### What Upgrade… does
+
+Jetty asks first: "Upgrade the running Jetty to this version? Every terminal keeps running, and every open window
+reopens as this version." Then:
+
+- This window's banner says "Upgrading Jetty to this version: the running server hands its terminals over…".
+- Every window of the old build is covered by "Upgrading Jetty…" and "This window reopens as the new version. Its
+  terminals keep running." Typing, clicks and commands do nothing there meanwhile, and a dialog open in it closes
+  unanswered; Jetty asks again later where it still needs an answer.
+- The new build's server takes every terminal over. Each program keeps running, and each terminal keeps its screen,
+  its scrollback and its modes: a full-screen program stays on its alternate screen, with its mouse and paste modes.
+  What a program writes during the upgrade appears afterwards, once, with nothing lost.
+- As after a crash, shell integration marks stop working in each terminal taken over, until its shell restarts: its
+  command questions and agent session are no longer tracked.
+- Each old window then reopens as the new build on the workspace it showed, with the same tab and pane focused. A
+  window that showed only the Overview reopens on the Overview, and the window where you chose Upgrade… opens the
+  Overview. Sizes and positions are not kept (see [Known limits](#known-limits)).
+- **The clipboard comes along:** text a window copied is put back on the clipboard when it reopens, as long as it was
+  still on the clipboard and is at most 1 MiB. The primary selection (select to copy, middle-click to paste) is not
+  carried; select the text again.
+
+### When the upgrade can't bring everything
+
+Upgrade… falls back a step at a time rather than failing:
+
+- **The layout can't be read** (the old build saved it in a newer format than this build reads, or it is damaged):
+  every terminal still comes across with its screen, as a tab of a detached workspace named "Recovered", and every
+  old window reopens on the Overview.
+- **The two builds can't pass screens** (they hand over in different formats): the workspaces come back from the
+  layout the old server saved as the upgrade began, and every program keeps running on a blank screen; a full-screen
+  program is asked to redraw. Without a readable layout, the terminals go to "Recovered".
+- **Nothing could move:** the old server keeps running everything, and nothing is lost.
+  - This window says "The new build couldn't take over: *why*. The old build keeps running its terminals." and offers
+    **End Old Terminals…** and **Keep Old Build**. End Old Terminals… asks first, listing the old build's terminals,
+    then stops the old server, which ends them all, and starts this version's, as Restart Now… does. Keep Old Build
+    closes this window.
+  - Each old window shows "The upgrade to the new build did not finish (*why*). This window and its terminals stay
+    with the build they run on. Closing this window ends its terminals, and New Window is off." For as long as that
+    window is open, closing it, or any of its tabs or panes, always asks first with the list of what ends; New Window,
+    switching workspace, moving a tab or pane to another workspace or window, and dragging a tab out are off and say
+    so. Its terminals never run unseen: end them, or open a window of the new build and try Upgrade… again.
+  - A server started without its hook socket or its state lock always ends here: it cannot hand them over.
+- **Another upgrade is running** (two new windows chose Upgrade…): the second says "Another window is upgrading Jetty
+  now. Try again once it has finished." with **Try Again** and **Later**.
+- **An old window hears nothing for 30 seconds:** it leaves the overlay and says "The upgrade did not finish in time.
+  This window serves on with the build it runs on."
+- **A window can't reopen as the new build:** it says "Could not reopen this window as the new version: *why*. Its
+  terminals run on in the new version; launching Jetty shows them."
+- **The new server fails after the old one let go** (rare): Jetty restarts a server as after a crash. Every program
+  keeps running, on a blank screen, in the workspaces saved as the upgrade began.
+
+### Terminals held by an older build
+
+When Jetty's keeper still holds terminals for an older build's server while this version's server runs, programs no
+window of this version can show, the [Overview](notifications-and-tray.md#the-overview) lists them first, after any
+notices, under "Held by an older build" with their count. Each row shows the program's command line (or
+`process <pid>` when it can't be read) and its pid. They show whatever the grouping, filter or search.
+
+- They can't be opened, only ended: press Delete on the row, or choose Close Terminal in its row menu. Jetty always
+  asks first: "*command* runs in an older build of Jetty, which no window of this version can show. End it?"
+- Ending one sends its program a hangup (`SIGHUP`) and, if it is still running 2 seconds later, kills it
+  (`SIGKILL`).
+- The list is read when the Overview opens and after each end; a program that exits on its own stays listed until
+  you open the Overview again.
 
 ## Branch label and tint
 

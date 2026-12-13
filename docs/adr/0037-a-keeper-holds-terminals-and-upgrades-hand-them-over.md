@@ -1,6 +1,6 @@
 # 0037. A keeper holds the terminals, and an upgrade hands them to the new server
 
-- Status: Accepted (2026-12-10); superseded in part by 0050 (the keeper as built)
+- Status: Accepted (2026-12-10); superseded in part by 0050 (the keeper as built) and 0055 (the upgrade as built)
 - Date: 2026-12-10
 - Deciders: owner, Claude session
 
