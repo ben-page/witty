@@ -274,6 +274,16 @@ impl SearchBar {
         }
     }
 
+    /// An input method's commit: typed into the query, which searches again
+    /// as typing does.
+    pub(crate) fn commit(&mut self, text: &str, edges: &SearchEdges) -> BarKey {
+        if self.field.insert(text) {
+            self.query_changed(edges)
+        } else {
+            BarKey::Consumed
+        }
+    }
+
     /// The field reads `unit`; a changed query searches again.
     fn edit(&mut self, unit: &KeyUnit<'_>, edges: &SearchEdges) -> BarKey {
         if self.field.key(unit) {

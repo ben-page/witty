@@ -53,6 +53,9 @@ pub(crate) struct ToolbarFeedback {
     pub(super) show: bool,
     /// The Close button was clicked.
     pub(super) close: bool,
+    /// Where the search box and its caret were drawn, while the keys are in
+    /// it: the platform's input method is told.
+    pub(super) caret: Option<(Rect, Rect)>,
 }
 
 /// What the pointer did to the rows, and the list's metrics this frame.
@@ -103,6 +106,14 @@ pub(crate) struct Feedback {
     /// Clear all was clicked.
     pub(super) clear_all: bool,
     pub(super) menu: MenuFeedback,
+}
+
+impl Feedback {
+    /// Where the search box and its caret were drawn, while the keys are in
+    /// it.
+    pub(crate) fn search_caret(&self) -> Option<(Rect, Rect)> {
+        self.toolbar.caret
+    }
 }
 
 impl OverviewState {

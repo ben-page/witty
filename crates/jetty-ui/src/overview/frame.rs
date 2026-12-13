@@ -13,6 +13,7 @@ use super::overlay::{Focus, OverviewState};
 use super::preview;
 use super::{row_menu, rows, toolbar};
 use crate::chrome::ChromeColors;
+use crate::ime::Preedit;
 
 /// Height of the toolbar's row, in points.
 const TOOLBAR_H: f32 = 32.0;
@@ -129,7 +130,8 @@ pub(crate) struct Look {
 }
 
 /// Draws the overlay: the scrim (taking every click the parts do not), the
-/// sheet, the toolbar, the rows, the footer, the preview (its grid in
+/// sheet, the toolbar (the search box with the input method's `preedit`
+/// after its text), the rows, the footer, the preview (its grid in
 /// `grid`, prepared by the window) and the row menu, which opens beside the
 /// selected row where this frame drew it. Writes nothing: returns what the
 /// pointer did, for `OverviewState::apply` after the frame.
@@ -139,6 +141,7 @@ pub(crate) fn draw(
     r: &OverlayRects,
     grid: Option<Rect>,
     look: &Look,
+    preedit: Option<&Preedit>,
 ) -> Feedback {
     let mut f = Feedback::default();
     let whole = r.scrim.unwrap_or(r.sheet);
@@ -171,7 +174,7 @@ pub(crate) fn draw(
                     f.backdrop = Some(Backdrop::Preview);
                 }
             }
-            f.toolbar = toolbar::toolbar(ui, r.toolbar, s, &look.chrome);
+            f.toolbar = toolbar::toolbar(ui, r.toolbar, s, &look.chrome, preedit);
             f.list = rows::rows(ui, r.list, s, &look.chrome);
             f.clear_all = toolbar::footer(ui, r.footer, s);
             let grid = grid.filter(|_| s.preview().term().is_some());

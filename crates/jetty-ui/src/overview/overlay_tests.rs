@@ -1699,3 +1699,23 @@ fn keys_on_an_empty_list_do_nothing() {
         assert_eq!(s.list_options().query, "zzz", "{k:?}");
     }
 }
+
+#[test]
+fn an_input_method_commit_types_only_into_the_search_box_with_the_keys() {
+    let mut s = open();
+    let query = |s: &OverviewState| s.list_options().query;
+    // The keys in the list, then in the preview: the commit is not the box's.
+    for focus in [Focus::List, Focus::Preview] {
+        s.set_focus(focus);
+        assert!(!s.searching());
+        s.type_commit("你");
+        assert_eq!(query(&s), "", "{focus:?}");
+    }
+    s.focus_toolbar(ToolbarItem::GroupBy);
+    s.type_commit("你");
+    assert_eq!(query(&s), "", "another toolbar item");
+    s.focus_toolbar(ToolbarItem::Search);
+    assert!(s.searching());
+    s.type_commit("你a\n");
+    assert_eq!(query(&s), "你a", "typed as text, its controls dropped");
+}

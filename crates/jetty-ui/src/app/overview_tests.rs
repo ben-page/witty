@@ -488,7 +488,7 @@ fn selected_terminal(app: &ClientApp) -> Option<TerminalId> {
 }
 
 /// The centre of row `i` in the list.
-fn row_center(app: &ClientApp, i: usize) -> Pos2 {
+pub(super) fn row_center(app: &ClientApp, i: usize) -> Pos2 {
     let ov = app.overview.as_ref().expect("open");
     let tops = ov.row_tops();
     let list = layout().list;

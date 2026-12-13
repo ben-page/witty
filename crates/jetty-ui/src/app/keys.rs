@@ -23,8 +23,9 @@ impl ClientApp {
     /// sees each unit (a key press with its text, see [`pair_keys`]) before
     /// the input method, shortcuts and the terminal the keyboard drives (the
     /// scratch terminal when it has focus). Whoever takes a press takes its
-    /// text. The search bar and select mode take every unit; menu mode its
-    /// keys; resize mode its arrows, Enter and Escape.
+    /// text. The search bar takes every unit after the input method (which
+    /// types into it), select mode every unit; menu mode its keys; resize
+    /// mode its arrows, Enter and Escape.
     pub(super) fn handle_keys(&mut self) {
         // An interrupt `ime_output` did not send must not outlive the next
         // frame. A window's frames always reach `ime_output`; this is for a
@@ -193,13 +194,13 @@ impl ClientApp {
 
     /// Gives `unit` to the keyboard mode first: `true` when the mode took it
     /// and nothing else sees it. The open search bar and select mode take
-    /// every unit; the press that closed the bar or left select mode (its
-    /// chord, say) types nothing, since its text is in its unit. Otherwise
-    /// menu mode sees the unit (its keys while on; the Alt tap that enters
-    /// it while off).
+    /// every unit (the bar after the input method, which types into it); the
+    /// press that closed the bar or left select mode (its chord, say) types
+    /// nothing, since its text is in its unit. Otherwise menu mode sees the
+    /// unit (its keys while on; the Alt tap that enters it while off).
     fn mode_event(&mut self, unit: &KeyUnit<'_>) -> bool {
         match self.mode {
-            KeyMode::Search(_) => self.search_event(unit),
+            KeyMode::Search(_) => self.ime_event(unit) || self.search_event(unit),
             KeyMode::Select(_) => self.select_event(unit),
             KeyMode::Normal | KeyMode::Menu(..) | KeyMode::Resize(_) => self.menu_mode_event(unit),
         }
@@ -1139,15 +1140,16 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
 
         // A preedit showing when a menu click begins a mode (Edit ▸ Find runs
         // the command): the mode owns the keys at once, and the frame's
-        // input-method pass ends the preedit.
+        // input-method pass ends the preedit, which the bar does not take.
         let mut app = ClientApp::keyboard_on_1();
         app.frame(vec![crate::test_events::preedit("ni")]);
         app.run(Command::Find(term(1)));
         assert_eq!(app.input_owner(), InputOwner::Mode);
+        let ime = app.frame(Vec::new()).platform_output.ime;
         assert_eq!(
-            app.frame(Vec::new()).platform_output.ime,
-            None,
-            "the input method is off"
+            ime.map(|o| (o.purpose, o.should_interrupt_composition)),
+            Some((egui::IMEPurpose::Normal, true)),
+            "the terminal's composition is interrupted; the bar's input method"
         );
         assert!(!app.ime.showing(), "the preedit ended");
         assert_eq!(app.input_owner(), InputOwner::Mode);

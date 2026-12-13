@@ -130,8 +130,18 @@ impl OverviewState {
         }
     }
 
-    /// Whether typing edits the search: the keys are in the search box.
-    fn searching(&self) -> bool {
+    /// An input method's commit: typed into the search box while the keys
+    /// are there, as a paste for it is.
+    pub(crate) fn type_commit(&mut self, text: &str) {
+        self.release_rows();
+        if self.searching() && self.field_mut().insert(text) {
+            self.sync_query();
+        }
+    }
+
+    /// Whether typing edits the search: the keys are in the search box
+    /// (where the window's input method types too).
+    pub(crate) fn searching(&self) -> bool {
         self.focus() == Focus::Toolbar
             && self.toolbar_item() == ToolbarItem::Search
             && self.menu().is_none()

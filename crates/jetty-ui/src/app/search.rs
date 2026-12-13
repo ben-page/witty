@@ -4,11 +4,14 @@
 //! grids' highlights, and drawing it over its terminal's pane (an overlay:
 //! it never resizes the panes). The model is [`crate::search`].
 
-use egui::{Event, RichText, Ui};
+use egui::text::{CCursor, TextFormat};
+use egui::{Event, RichText, TextStyle, Ui};
 use jetty_protocol::{Pos, PosRange, SearchOutcome, TermUpdate, TerminalId};
 use jetty_render::SelRange;
 
 use super::ClientApp;
+use super::ime::ImeTarget;
+use crate::field_text;
 use crate::key_mode::KeyMode;
 use crate::key_units::KeyUnit;
 use crate::paste_check::PasteKind;
@@ -59,6 +62,20 @@ impl ClientApp {
             BarKey::Copy => self.copy(),
         }
         true
+    }
+
+    /// Types an input method's commit into the open bar's query.
+    pub(super) fn search_commit(&mut self, text: &str) {
+        let edges = self
+            .mode
+            .search()
+            .map(|b| edges_of(self.mirror.term(b.term)));
+        let (Some(bar), Some(edges)) = (self.mode.search_mut(), edges) else {
+            return;
+        };
+        if let BarKey::Send(msg) = bar.commit(text, &edges) {
+            self.send(msg);
+        }
     }
 
     /// Takes the answer to a search (and sends the wrap or the reveal it
@@ -116,17 +133,40 @@ impl ClientApp {
         }
     }
 
-    /// Draws the search bar at its pane's top-right corner.
+    /// Draws the search bar at its pane's top-right corner: its query, the
+    /// input method's preedit after it ([`field_text::job`]) and the caret,
+    /// whose place the platform is told.
     pub(super) fn draw_search_bar(&self, ui: &Ui) {
         let Some(bar) = self.mode.search() else {
             return;
         };
+        let target = ImeTarget::SearchBar(bar.term);
+        let preedit = self.ime.preedit_in(target);
+        let mut placed = None;
         self.pane_overlay(ui, bar.term, "jetty-search-bar", |ui| {
             ui.horizontal(|ui| {
                 ui.label("Find");
-                let (cut, tail) = query_tail(bar.query(), SHOWN_QUERY_CHARS);
+                // The preedit shows whole; the query's end fills the rest.
+                let composing = preedit.map_or(0, |p| p.text.chars().count());
+                let max = SHOWN_QUERY_CHARS.saturating_sub(composing).max(1);
+                let (cut, tail) = query_tail(bar.query(), max);
                 let ellipsis = if cut { "…" } else { "" };
-                ui.label(RichText::new(format!("{ellipsis}{tail}\u{258f}")).monospace());
+                let format = TextFormat {
+                    font_id: TextStyle::Monospace.resolve(ui.style()),
+                    color: ui.visuals().text_color(),
+                    ..TextFormat::default()
+                };
+                let (job, caret) = field_text::job(
+                    &format!("{ellipsis}{tail}"),
+                    preedit,
+                    Some("\u{258f}"),
+                    &format,
+                    ui.visuals().selection.bg_fill,
+                );
+                let galley = ui.painter().layout_job(job);
+                let at = galley.pos_from_cursor(CCursor::new(caret));
+                let resp = ui.label(galley);
+                placed = Some((resp.rect, at.translate(resp.rect.min.to_vec2())));
                 if bar.regex {
                     ui.label(RichText::new(".*").monospace().strong());
                 }
@@ -136,6 +176,9 @@ impl ClientApp {
                 }
             });
         });
+        if let Some((rect, caret)) = placed {
+            self.ime_field_drawn(ui.ctx(), target, rect, caret);
+        }
     }
 }
 

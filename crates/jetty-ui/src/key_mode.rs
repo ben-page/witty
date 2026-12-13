@@ -27,7 +27,8 @@ pub(crate) enum KeyMode {
     Menu(MenuOn, Over),
     /// Resize mode: the arrows move pane edges, in the tab it began in.
     Resize(TabId),
-    /// The search bar, open on its terminal (it takes every event).
+    /// The search bar, open on its terminal (it takes every event the
+    /// input method does not: that types into it).
     Search(SearchBar),
     /// Select mode on its terminal (it takes every event).
     Select(SelectMode),

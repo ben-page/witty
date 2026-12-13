@@ -5,8 +5,8 @@ use egui::{Event, Key};
 
 use crate::key_units::KeyUnit;
 
-/// One line of text with a byte cap. Typed and pasted text enter through [`LineField::insert`]; Backspace removes
-/// one `char`. No `Ui`: the owner draws it.
+/// One line of text with a byte cap. Typed, pasted and input-method text enter through [`LineField::insert`];
+/// Backspace removes one `char`. No `Ui`: the owner draws it (with a preedit, through `field_text`).
 #[derive(Clone, Debug)]
 pub(crate) struct LineField {
     text: String,

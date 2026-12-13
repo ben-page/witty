@@ -61,7 +61,7 @@
 //! opens links and the user guides),
 //! and in tests only `test_support` (a `ClientApp` without a window, over an
 //! in-memory connection), `session_tests` (the connection's production path),
-//! `pointer_tests`, `ime_tests`, `activity_tests`, `links_tests`,
+//! `pointer_tests`, `ime_tests`, `ime_field_tests`, `activity_tests`, `links_tests`,
 //! `tab_id_tests`, `paste_tests`, `end_workspace_tests`, `key_tag_tests`,
 //! `key_text_tests`, `keypad_tests`, `overview_tests`, `preview_hold_tests`
 //! and `tab_bar_tests`.
@@ -85,6 +85,8 @@ mod galley_cache;
 mod held_view;
 mod help;
 mod ime;
+#[cfg(test)]
+mod ime_field_tests;
 #[cfg(test)]
 mod ime_tests;
 #[cfg(test)]

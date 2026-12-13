@@ -451,22 +451,25 @@ fn a_preedit_is_drawn_once_its_terminal_has_a_screen() {
 /// Turns on something that takes the keyboard from the terminal.
 type TurnOn = fn(&mut ClientApp);
 
+/// The search bar and the Overview's search box take text too: see
+/// `ime_field_tests`.
 #[test]
-fn the_input_method_runs_only_when_a_terminal_owns_the_keys() {
-    let cases: [(&str, TurnOn); 8] = [
+fn the_input_method_runs_only_when_a_terminal_or_a_field_owns_the_keys() {
+    let cases: [(&str, TurnOn); 7] = [
         ("setting off", |a| a.settings.get_mut().keyboard.ime = false),
         ("menu mode", ClientApp::toggle_menu_mode),
         ("menu mode over the Overview", |a| {
             a.open_overview(OverviewRequest::Show);
             a.toggle_menu_mode();
         }),
-        ("search bar", |a| a.open_search(term(1))),
         ("select mode", |a| a.enter_select_mode(term(1))),
         ("resize mode", ClientApp::toggle_resize_mode),
         ("dialog", |a| {
             assert!(a.open_dialog(super::view::restart_server_dialog()));
         }),
-        ("Overview", |a| a.open_overview(OverviewRequest::Show)),
+        ("Overview, the keys in its list", |a| {
+            a.open_overview(OverviewRequest::Show);
+        }),
     ];
     for (why, turn_on) in cases {
         let mut app = app();

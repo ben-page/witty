@@ -526,11 +526,12 @@ mod tests {
             InputOwner::Mode,
             "the mode owns the keys"
         );
-        // The next frame: the mode stays, the input method is off.
+        // The next frame: the mode stays, and the input method serves the
+        // bar (a text field), not the terminal.
         assert_eq!(
-            app.frame(Vec::new()).platform_output.ime,
-            None,
-            "the input method is off"
+            app.frame(Vec::new()).platform_output.ime.map(|o| o.purpose),
+            Some(egui::IMEPurpose::Normal),
+            "the bar's input method"
         );
         assert!(!app.ime.showing());
         assert_eq!(app.input_owner(), InputOwner::Mode);

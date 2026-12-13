@@ -1,6 +1,7 @@
 //! The toolbar, its search box and Show menu, and the footer: drawn from the
 //! overlay state, returning what the pointer did.
 
+use egui::text::{CCursor, TextFormat};
 use egui::{
     Align, Align2, CornerRadius, Layout, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2,
 };
@@ -11,6 +12,8 @@ use super::overlay::{Focus, OverviewState, SHOW_FILTERS, ToolbarItem};
 use super::row_text::ROW_H;
 use super::rows::{ICON_W, paint_marker};
 use crate::chrome::ChromeColors;
+use crate::field_text;
+use crate::ime::Preedit;
 use crate::status::marker;
 
 /// The search box's height, in points.
@@ -30,12 +33,15 @@ fn focus_outline(ui: &Ui, r: Rect, radius: u8) {
 
 /// The toolbar in `rect`: the search box, Group by, Show (the workspace
 /// view only) and a Close button at the right (the mouse's way out of a
-/// window that shows only the Overview). Returns what the pointer did.
+/// window that shows only the Overview). The input method's `preedit` shows
+/// in the search box. Returns what the pointer did, and where the box's
+/// caret is while the keys are in it.
 pub(super) fn toolbar(
     ui: &mut Ui,
     rect: Rect,
     s: &OverviewState,
     c: &ChromeColors,
+    preedit: Option<&Preedit>,
 ) -> ToolbarFeedback {
     let mut clicks = ToolbarFeedback::default();
     let focus = (s.focus() == Focus::Toolbar).then_some(s.toolbar_item());
@@ -52,7 +58,8 @@ pub(super) fn toolbar(
         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             let w = (ui.available_width() * 0.4).clamp(SEARCH_W.0, SEARCH_W.1);
-            clicks.search = search_box(ui, s, w, focus == Some(ToolbarItem::Search), c);
+            let focused = focus == Some(ToolbarItem::Search);
+            (clicks.search, clicks.caret) = search_box(ui, s, w, focused, c, preedit);
             ui.add_space(20.0);
             ui.colored_label(c.dim, "Group by");
             ui.add_space(4.0);
@@ -79,9 +86,18 @@ pub(super) fn toolbar(
 }
 
 /// The painted search box, `width` wide: a magnifier, the query (or the
-/// placeholder) and, with the keyboard in it, a caret. Returns whether it
-/// was clicked.
-fn search_box(ui: &mut Ui, s: &OverviewState, width: f32, focused: bool, c: &ChromeColors) -> bool {
+/// placeholder) with the input method's `preedit` after it
+/// ([`field_text::job`]) and, with the keyboard in it, a caret. Returns
+/// whether it was clicked, and with the keyboard in it, the box's rect and
+/// the caret's.
+fn search_box(
+    ui: &mut Ui,
+    s: &OverviewState,
+    width: f32,
+    focused: bool,
+    c: &ChromeColors,
+    preedit: Option<&Preedit>,
+) -> (bool, Option<(Rect, Rect)>) {
     let (r, resp) = ui.allocate_exact_size(vec2(width, SEARCH_H), Sense::click());
     let painter = ui.painter_at(r.expand(2.0));
     painter.rect_filled(r, CornerRadius::same(6), c.hover);
@@ -92,8 +108,10 @@ fn search_box(ui: &mut Ui, s: &OverviewState, width: f32, focused: bool, c: &Chr
     let text_left = r.left() + 28.0;
     let text_right = r.right() - 8.0;
     let font = egui::TextStyle::Body.resolve(ui.style());
+    let half = font.size * 0.6;
     let text = painter.with_clip_rect(Rect::from_x_y_ranges(text_left..=text_right, r.y_range()));
-    let caret_x = if s.list().options().query.is_empty() {
+    let query = &s.list().options().query;
+    let caret = if query.is_empty() && preedit.is_none() {
         text.text(
             pos2(text_left, r.center().y),
             Align2::LEFT_CENTER,
@@ -101,29 +119,43 @@ fn search_box(ui: &mut Ui, s: &OverviewState, width: f32, focused: bool, c: &Chr
             font.clone(),
             c.dim,
         );
-        text_left
+        Rect::from_x_y_ranges(
+            text_left..=text_left,
+            r.center().y - half..=r.center().y + half,
+        )
     } else {
-        let galley =
-            painter.layout_no_wrap(s.list().options().query.clone(), font.clone(), c.strong);
-        // A query longer than the box shows its end, where the caret is.
-        let start = text_left.min(text_right - galley.size().x - 2.0);
+        let format = TextFormat {
+            font_id: font.clone(),
+            color: c.strong,
+            ..TextFormat::default()
+        };
+        let (job, at) = field_text::job(
+            query,
+            preedit,
+            None,
+            &format,
+            ui.visuals().selection.bg_fill,
+        );
+        let galley = painter.layout_job(job);
+        // A query longer than the box shows its end, where the caret
+        // usually is; a caret further left (in a long preedit) stays in
+        // view.
+        let at = galley.pos_from_cursor(CCursor::new(at));
+        let end = text_left.min(text_right - galley.size().x - 2.0);
+        let start = end.max(text_left - at.left());
         let top = r.center().y - galley.size().y / 2.0;
-        let right = start + galley.size().x;
         text.galley(pos2(start, top), galley, c.strong);
-        right + 1.0
+        let x = start + at.left() + 1.0;
+        Rect::from_x_y_ranges(x..=x, r.center().y - half..=r.center().y + half)
     };
     if focused {
-        let half = font.size * 0.6;
         painter.line_segment(
-            [
-                pos2(caret_x, r.center().y - half),
-                pos2(caret_x, r.center().y + half),
-            ],
+            [caret.left_top(), caret.left_bottom()],
             Stroke::new(1.0, c.strong),
         );
         focus_outline(ui, r, 6);
     }
-    resp.clicked()
+    (resp.clicked(), focused.then_some((r, caret)))
 }
 
 /// The Show menu button and its menu: All, then the six statuses with

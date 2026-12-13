@@ -13,6 +13,7 @@ use jetty_protocol::{OverviewRequest, OverviewView, TermUpdate, TerminalId};
 use jetty_render::{GridView, RenderResources};
 
 use super::empty_window::{CloseStep, Toggle};
+use super::ime::ImeTarget;
 use super::raise::Bring;
 use super::{ClientApp, Confirmed, Dialog, PasteFrom, WindowTarget};
 use crate::chrome::color32;
@@ -251,7 +252,8 @@ impl ClientApp {
     /// owns the input under the Overview, asking [`Self::input_owner`] per
     /// unit: menu mode over the Overview takes its keys; with the Overview
     /// the owner, menu mode sees only the chords that enter it (an Alt tap,
-    /// Alt+letter, as in the window's own key pass), then the overlay takes
+    /// Alt+letter, as in the window's own key pass), then the input method
+    /// (its events, and keys while a preedit shows), then the overlay takes
     /// the unit. Any other owner (the overlay closed, a dialog opened) ends
     /// the frame's routing. Escape with a popup open (the Show menu) only
     /// closes the popup: egui does that when it draws it.
@@ -282,6 +284,11 @@ impl ClientApp {
             // Menu mode's keys while it owns the input; under the Overview,
             // only the chords that enter it (off, it takes nothing else).
             if self.menu_mode_event(&unit) {
+                continue;
+            }
+            // The input method's events (typed into the search box while
+            // the keys are there), and keys while a preedit shows.
+            if self.ime_event(&unit) {
                 continue;
             }
             if let Some(ov) = &mut self.overview {
@@ -363,9 +370,21 @@ impl ClientApp {
             bg,
         };
         let rows = self.settings.get().overview.rows;
+        let preedit = self.ime.preedit_in(ImeTarget::OverviewSearch);
         let Some(ov) = &mut self.overview else { return };
         ov.set_lines(rows, rects.list.width());
-        let f = frame::draw(&self.ctx, ov, rects, has_screen.then_some(grid), &look);
+        let f = frame::draw(
+            &self.ctx,
+            ov,
+            rects,
+            has_screen.then_some(grid),
+            &look,
+            preedit,
+        );
+        if let Some((rect, caret)) = f.search_caret() {
+            self.ime_field_drawn(&self.ctx, ImeTarget::OverviewSearch, rect, caret);
+        }
+        let Some(ov) = &mut self.overview else { return };
         if ov.apply(f, facts) {
             self.ctx.request_repaint();
         }

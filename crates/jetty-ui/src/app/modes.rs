@@ -292,7 +292,7 @@ mod tests {
         // The pointer's covered-ness and the input method's gate, by owner.
         let gates = |a: &ClientApp| {
             let owner = a.input_owner();
-            (covers_panes(owner), allowed(true, true, owner))
+            (covers_panes(owner), allowed(true, true, a.ime_target()))
         };
         // The route, and who owns the keys once it has run and a frame has.
         let routes: [(&str, Change, InputOwner); 4] = [
