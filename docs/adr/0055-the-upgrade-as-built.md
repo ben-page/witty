@@ -1,6 +1,6 @@
 # 0055. The upgrade as built
 
-- Status: Accepted; revised 2026-12-13 (#517)
+- Status: Accepted; revised 2026-12-13 (#517, #515)
 - Date: 2026-12-13
 - Deciders: owner, Claude session
 
@@ -114,7 +114,6 @@ A program the old server had already reaped is closed in the keeper, from its pi
   the window's link worker (ADR-0053), after which the window gives it up and the worker never runs it;
   `AWAIT_SERVER` 20 s for a server after a relaunch, a failed relaunch or a silent upgrade; `CarriedText::MAX_TEXT`
   1 MiB per carried text.
-- Keeper: `KILL_WAIT` 2 s between an ended older terminal's `SIGHUP` and its `SIGKILL`.
 
 ### A cross-build contract
 A new build keeps reading what an older build writes; each item changes only by addition:
@@ -127,6 +126,9 @@ A new build keeps reading what an older build writes; each item changes only by 
 - **The carried text:** a memfd named `jetty-text`, inherited across `exec`, holding format v1: one version byte (1),
   then the clipboard and the primary selection, each a little-endian `u32` length (0: none) and UTF-8 bytes, each at
   most 1 MiB, else not carried. A reader refuses any other name or version and reads nothing.
+- **The keeper protocol's retired `End`:** `ToKeeper::End { server, terminal }` keeps its variant index and fields,
+  and `KEEPER_PROTO` stays. No build sends it (#515) and a keeper ignores it; the slot stays because a running older
+  keeper reads by index, and removing the variant would make it read the next one, `TakeOverResult`, as `End`.
 - **The starter, `jetty-server --take-over`**, run from a newer window: exactly one line on stdout, and exit 0 (the
   new server took over; the keeper's line, such as "The new build took over 2 terminals."), 75 (`TAKE_OVER_BUSY`,
   `EX_TEMPFAIL`: "an upgrade is already in progress"; ask again after it), 1 (it did not happen, the line says why; a
@@ -145,7 +147,7 @@ A new build keeps reading what an older build writes; each item changes only by 
 
 ## Consequences
 - Code: the takeover protocol (`crates/jetty-protocol/src/handoff.rs`) and the keeper's upgrade messages
-  (`crates/jetty-protocol/src/keeper.rs`); the keeper's pairing, `end_takeover` and `End`
+  (`crates/jetty-protocol/src/keeper.rs`); the keeper's pairing and `end_takeover`
   (`apps/keeper/src/table.rs`, `apps/keeper/src/keeper/upgrade.rs`); both servers' sides
   (`crates/jetty-server/src/router/takeover.rs` and its `old`, `peer`, `new` and `incoming` modules); the starter and
   the new server's start (`apps/server/src/daemon.rs`, `apps/server/src/daemon/keeper.rs`,
@@ -188,3 +190,7 @@ A new build keeps reading what an older build writes; each item changes only by 
 - 2026-12-13 (#517). Decision, "Every bound", the Windows item, replaced: "`UPGRADING_WAIT` 30 s under the overlay
   with no word;". Why: the relaunch moved off the UI thread to the link worker, and the same bound now ends a wait
   for it.
+- 2026-12-13 (#515). Decision, "Every bound", the Keeper item, removed: "Keeper: `KILL_WAIT` 2 s between an ended
+  older terminal's `SIGHUP` and its `SIGKILL`." Consequences, "the keeper's pairing, `end_takeover` and `End`" lost
+  `End`. Why: no server ends an older build's terminals any more, so the keeper ignores `End` and has no kill timer;
+  the wire variant stays retired.

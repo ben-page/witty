@@ -51,8 +51,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             ChildExit::Signal(_) => None,
         };
         if !self.table.is_server(pid) {
-            let ended = self.ended_orphans.remove(&pid);
-            if let Some((server, terminal)) = self.table.orphan_exited(pid).or(ended) {
+            if let Some((server, terminal)) = self.table.orphan_exited(pid) {
                 if let Some(&conn) = self.server_conns.get(&server) {
                     self.send(conn, FromKeeper::Exited { terminal, code });
                 } else {

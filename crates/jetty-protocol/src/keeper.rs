@@ -115,7 +115,8 @@ pub enum ToKeeper {
     },
     /// Ask which servers the keeper parents: answered with `Server` items, then `ServersDone` (version 2).
     ListServers,
-    /// Stop holding one server's terminal (version 2).
+    /// Retired: no build sends it, and a keeper ignores it. The slot stays so later variants keep their index
+    /// (version 2).
     End {
         /// The pid of the server that registered it.
         server: u32,

@@ -441,16 +441,6 @@ impl<H> Table<H> {
         }
     }
 
-    /// Stops holding `terminal` of `server` to end it (`End`): what was held, for the keeper to signal its program
-    /// and drop, and the program's pid when it is the keeper's child (its exit is then the keeper's to report to
-    /// `server`). `None` when `server` does not own `terminal`.
-    pub fn end(&mut self, server: u32, terminal: TerminalId) -> Option<(H, Option<u32>)> {
-        let e = self.terminals.get(&terminal)?;
-        let orphan = e.orphaned.then_some(e.pid);
-        let held = self.close(server, terminal)?;
-        Some((held, orphan))
-    }
-
     /// Every held terminal, its owner and its program, in terminal order.
     #[must_use]
     pub fn held(&self) -> Vec<HeldTerminal> {

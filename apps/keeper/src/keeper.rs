@@ -23,7 +23,6 @@ mod exits;
 mod upgrade;
 
 pub use exits::{DECIDE_WAIT, UNCONNECTED_WAIT};
-pub use upgrade::KILL_WAIT;
 
 /// How long a keeper with nothing held and no server waits, after the last connection it saw, before it exits: a
 /// keeper started for a start that never came, or whose only callers listed and left. Three hello waits, so a
@@ -140,11 +139,6 @@ pub struct Keeper<H, P> {
     reaped: HashMap<u32, exits::Reaped>,
     /// The starter connection waiting for the upgrade in progress to end (`TakeOverDone`).
     takeover_starter: Option<u64>,
-    /// Programs told to hang up (`End`), each killed at its time unless it has exited (see `upgrade`).
-    ending: Vec<upgrade::Ending<H>>,
-    /// The keeper's children among the ended programs, by pid, with the server and terminal their exit is
-    /// reported to once reaped.
-    ended_orphans: HashMap<u32, (u32, TerminalId)>,
 }
 
 impl<H: Hold, P: Processes> Keeper<H, P> {
@@ -163,8 +157,6 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             connected: HashSet::new(),
             reaped: HashMap::new(),
             takeover_starter: None,
-            ending: Vec::new(),
-            ended_orphans: HashMap::new(),
         }
     }
 
@@ -173,7 +165,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
         let mut events = events;
         let term = self.term.clone();
         loop {
-            // With nothing held, no server and no kill due, the keeper exits once no connection has come for the
+            // With nothing held and no server, the keeper exits once no connection has come for the
             // grace.
             let idle = if self.is_empty() {
                 crossbeam_channel::at(self.last_seen + IDLE_GRACE)
@@ -184,8 +176,6 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             let decide = self
                 .next_decision()
                 .map_or_else(never, crossbeam_channel::at);
-            // An ended program that ignored its hangup is killed at its time.
-            let kill = self.next_kill().map_or_else(never, crossbeam_channel::at);
             let flow = select! {
                 recv(events) -> event => if let Ok(event) = event {
                     self.on_event(event, Instant::now())
@@ -197,7 +187,6 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                 },
                 recv(child) -> _ => self.reap(Instant::now()),
                 recv(decide) -> _ => self.decide_due(Instant::now()),
-                recv(kill) -> _ => self.kill_due(Instant::now()),
                 recv(term) -> _ => self.on_term(),
                 recv(idle) -> _ => {
                     tracing::info!("idle: nothing held, no server and no connection");
@@ -286,7 +275,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
                 let _ = verdict.send(accepted);
                 Flow::Go
             }
-            Event::Msg { conn, msg, fds } => self.on_msg(conn, msg, fds, now),
+            Event::Msg { conn, msg, fds } => self.on_msg(conn, msg, fds),
             Event::Gone { conn } => {
                 self.open.remove(&conn);
                 let Some(c) = self.conns.remove(&conn) else {
@@ -311,7 +300,7 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
         }
     }
 
-    fn on_msg(&mut self, conn: u64, msg: ToKeeper, fds: Vec<OwnedFd>, now: Instant) -> Flow {
+    fn on_msg(&mut self, conn: u64, msg: ToKeeper, fds: Vec<OwnedFd>) -> Flow {
         let Some(c) = self.conns.get(&conn) else {
             return Flow::Go;
         };
@@ -372,7 +361,8 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             ToKeeper::TakeOver { client } => self.take_over(peer, &out, client),
             ToKeeper::TakeTerminals { from } => self.take_terminals(peer, &out, from),
             ToKeeper::ListServers => self.list_servers(&out),
-            ToKeeper::End { server, terminal } => self.end(server, terminal, now),
+            // Retired: no build sends it any more, and an older one's is ignored.
+            ToKeeper::End { .. } => tracing::debug!("End is retired; ignored"),
             ToKeeper::TakeOverResult { ok, text } => self.take_over_result(peer, ok, text),
             // The reader lets no second hello through.
             ToKeeper::Hello { .. } => {}
@@ -446,9 +436,9 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
         }
     }
 
-    /// Whether the keeper has nothing left: nothing held, no server, and no program waiting to be killed.
+    /// Whether the keeper has nothing left: nothing held and no server.
     fn is_empty(&self) -> bool {
-        self.table.is_empty() && self.ending.is_empty()
+        self.table.is_empty()
     }
 
     fn exit_if_empty(&self) -> Flow {

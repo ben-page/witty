@@ -424,24 +424,3 @@ fn servers_are_listed_in_start_order_with_what_they_said() {
     assert_eq!(t.server_exited(20, Instant::now(), live), Decision::Wait);
     assert_eq!(t.servers(), vec![(11, 1, "b")]);
 }
-
-#[test]
-fn end_gives_back_what_its_server_owns_and_names_an_orphans_program() {
-    let now = Instant::now();
-    let mut t = two_servers();
-    assert!(t.end(11, T1).is_none(), "another server's");
-    assert!(t.end(10, TerminalId(9)).is_none(), "not held");
-    assert_eq!(
-        t.end(10, T1),
-        Some(("t1", None)),
-        "the program is server 10's child"
-    );
-    assert_eq!(t.begin_takeover(11), Ok(10));
-    assert_eq!(t.server_exited(10, now, live), Decision::Wait);
-    assert_eq!(
-        t.end(11, T2),
-        Some(("t2", Some(200))),
-        "the program is the keeper's child: its exit is the keeper's to report"
-    );
-    assert_eq!(t.held(), vec![]);
-}

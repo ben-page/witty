@@ -12,7 +12,7 @@ use super::exits::decide_server_exit;
 use super::*;
 use std::time::Duration;
 
-use crate::{DECIDE_WAIT, Decision, KILL_WAIT, MAX_RESTARTS, UNCONNECTED_WAIT};
+use crate::{DECIDE_WAIT, Decision, MAX_RESTARTS, UNCONNECTED_WAIT};
 use jetty_platform::Signal;
 
 /// Held as the keeper holds it, over any two descriptors: its program has exited once the second (standing in for
@@ -234,13 +234,10 @@ impl Rig {
         self.keeper.reap(self.now)
     }
 
-    /// `wait` later: the exits due by then are decided, and the kills due are done.
+    /// `wait` later: the exits due by then are decided.
     fn later(&mut self, wait: Duration) -> Flow {
         self.now += wait;
-        match self.keeper.decide_due(self.now) {
-            Flow::Go => self.keeper.kill_due(self.now),
-            Flow::Exit => Flow::Exit,
-        }
+        self.keeper.decide_due(self.now)
     }
 
     /// Connection `conn` ends.

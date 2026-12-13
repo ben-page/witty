@@ -2,7 +2,7 @@
 //! ended; and `End`, `ListServers`.
 
 use super::*;
-use jetty_platform::{SeqStream, Signal, recv_with_fds, send_with_fds};
+use jetty_platform::{SeqStream, recv_with_fds, send_with_fds};
 
 /// A server started by its own starter and connected, which said `ServerInfo` with `build`.
 struct Started {
@@ -354,105 +354,32 @@ fn servers_lists_each_with_its_takeover_version() {
     );
 }
 
+/// `End` is retired: an older build's server may still send it, and the keeper changes nothing for it.
 #[test]
-fn end_signals_then_kills_and_closes_the_copy() {
+fn a_retired_end_changes_nothing() {
     let mut rig = Rig::new();
     let old = rig.announced(1, "old");
-    let mut programs = [
-        rig.register(&old.server, 1, 500),
-        rig.register(&old.server, 2, 600),
-    ];
-    let new = rig.announced(3, "new");
-    for id in [1, 2] {
+    let program = rig.register(&old.server, 1, 500);
+    for server in [old.pid, old.pid + 1] {
         let end = ToKeeper::End {
-            server: old.pid,
-            terminal: TerminalId(id),
-        };
-        assert_eq!(rig.msg(&new.server, end, vec![]), Flow::Go);
-    }
-    assert_eq!(signals(), [Signal::Hup, Signal::Hup]);
-    assert!(
-        programs.iter().all(Program::hung_up),
-        "a copy is still open"
-    );
-    assert_eq!(
-        rig.msg(&old.starter, ToKeeper::List, vec![]),
-        Flow::Go,
-        "listed"
-    );
-    assert_eq!(old.starter.msgs(), [FromKeeper::Held { terminals: vec![] }]);
-
-    // The second program ends on its hangup; the first ignores it and is killed after the wait, never before.
-    programs[1].exit();
-    assert_eq!(
-        rig.later(KILL_WAIT.saturating_sub(Duration::from_millis(1))),
-        Flow::Go
-    );
-    assert_eq!(signals(), [Signal::Hup, Signal::Hup], "killed early");
-    assert_eq!(rig.later(Duration::from_millis(1)), Flow::Go);
-    assert_eq!(signals(), [Signal::Hup, Signal::Hup, Signal::Kill]);
-
-    // Another server's terminal, or one not held, is not ended.
-    let _program = rig.register(&old.server, 3, 700);
-    let end = ToKeeper::End {
-        server: new.pid,
-        terminal: TerminalId(3),
-    };
-    assert_eq!(rig.msg(&new.server, end, vec![]), Flow::Go);
-    assert_eq!(signals().len(), 3);
-}
-
-/// An ending program not yet killed keeps the keeper: it exits only once the kill is done.
-#[test]
-fn the_keeper_stays_for_a_kill_due() {
-    let mut rig = Rig::new();
-    let (pid, starter) = rig.start_server(1);
-    let (accepted, server) = rig.hello(2, Role::Server, pid);
-    assert!(accepted);
-    let _program = rig.register(&server, 1, 500);
-    let end = ToKeeper::End {
-        server: pid,
-        terminal: TerminalId(1),
-    };
-    assert_eq!(rig.msg(&server, end, vec![]), Flow::Go);
-    assert_eq!(
-        rig.exit(pid, Some(2), ChildExit::Code(0)),
-        Flow::Go,
-        "exited before the kill"
-    );
-    assert_eq!(rig.gone(starter.conn), Flow::Go);
-    assert_eq!(rig.later(KILL_WAIT), Flow::Exit);
-    assert_eq!(signals(), [Signal::Hup, Signal::Kill]);
-}
-
-/// A program the keeper parents (its server crashed; a restarted server took it), ended by another server: once
-/// reaped, its exit still reaches the server that owns the terminal.
-#[test]
-fn an_ended_orphans_exit_is_reported_to_its_owner() {
-    let mut rig = Rig::new();
-    let (pid, _starter) = rig.start_server(1);
-    let (accepted, crashed) = rig.hello(2, Role::Server, pid);
-    assert!(accepted);
-    let _program = rig.register(&crashed, 1, 500);
-    assert_eq!(rig.exit(pid, Some(2), ChildExit::Signal(9)), Flow::Go);
-    let restarted = rig.procs.spawned()[1].0;
-    let (accepted, owner) = rig.hello(3, Role::Server, restarted);
-    assert!(accepted);
-    assert_eq!(rig.msg(&owner, ToKeeper::TakeOrphans, vec![]), Flow::Go);
-    let _ = owner.received();
-
-    let other = rig.announced(4, "newer");
-    let end = ToKeeper::End {
-        server: restarted,
-        terminal: TerminalId(1),
-    };
-    assert_eq!(rig.msg(&other.server, end, vec![]), Flow::Go);
-    assert_eq!(rig.reap(500, ChildExit::Signal(1)), Flow::Go);
-    assert_eq!(
-        owner.msgs(),
-        [FromKeeper::Exited {
+            server,
             terminal: TerminalId(1),
-            code: None
+        };
+        assert_eq!(rig.msg(&old.server, end, vec![]), Flow::Go);
+    }
+    assert!(!program.hung_up(), "no hangup");
+    assert!(signals().is_empty(), "no signal");
+    assert_eq!(rig.later(Duration::from_secs(60)), Flow::Go, "no kill");
+    assert!(signals().is_empty(), "no kill signal");
+    assert_eq!(rig.msg(&old.starter, ToKeeper::List, vec![]), Flow::Go);
+    assert_eq!(
+        old.starter.msgs(),
+        [FromKeeper::Held {
+            terminals: vec![jetty_protocol::keeper::HeldTerminal {
+                terminal: TerminalId(1),
+                server: old.pid,
+                pid: 500
+            }]
         }]
     );
 }

@@ -31,9 +31,7 @@
 //! everything and the starter gets `TakeOverDone` saying it failed. The keeper waits on no peer: an upgrade whose new
 //! server never reports ends when that server exits.
 //!
-//! `End` (from a server) ends a terminal its owner names: its program gets `SIGHUP` through its pidfd, the keeper's
-//! copy of its master is closed at once, and the program is killed (`SIGKILL`) 2 s later unless it has exited. The
-//! keeper does not exit before such a kill is done.
+//! `End` is retired: no build sends it, and the keeper ignores one an older build's server does.
 //!
 //! A server runs with exactly its starter's environment (sent in `StartServer`), never the keeper's own, and in `/`,
 //! as the keeper itself does once its starter has started it there.
