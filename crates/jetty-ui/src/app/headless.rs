@@ -264,12 +264,24 @@ impl ClientApp {
         &mut self,
         input: RawInput,
         now: Instant,
+        after: impl FnMut(&egui::Context),
+    ) -> FullOutput {
+        self.run_frame_in(input, now, &mut eframe::Frame::_new_kittest(), after)
+    }
+
+    /// [`Self::run_frame`] in `frame`: the window's frame functions get
+    /// `frame`, so its render state (if any) is the one the panes' renderer
+    /// steps use.
+    pub(super) fn run_frame_in(
+        &mut self,
+        input: RawInput,
+        now: Instant,
+        frame: &mut eframe::Frame,
         mut after: impl FnMut(&egui::Context),
     ) -> FullOutput {
-        let mut frame = eframe::Frame::_new_kittest();
         self.run_pass(input, |app, ui| {
-            app.logic_frame(&ui.ctx().clone(), &mut frame, now);
-            app.ui_frame(ui, &mut frame);
+            app.logic_frame(&ui.ctx().clone(), frame, now);
+            app.ui_frame(ui, frame);
             after(ui.ctx());
         })
     }

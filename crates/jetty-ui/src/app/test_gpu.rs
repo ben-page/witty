@@ -6,15 +6,16 @@
 //! renderer steps are skipped; [`ClientApp::gpu_frame`] is the same shown
 //! frame with this render state, so they run.
 //!
-//! A test that uses it is `#[ignore = "needs a GPU"]` and runs with
-//! `scripts/check-ignored.sh gpu`. Without an adapter [`TestGpu::new`]
-//! panics, naming what is missing; it never skips.
+//! A test that uses it is `#[ignore = "needs a GPU"]` and lives in
+//! `gpu_tests`: `scripts/check-ignored.sh gpu` runs that module's tests
+//! (its filter is the module's name), and no GPU test elsewhere. Without an
+//! adapter [`TestGpu::new`] panics, naming what is missing; it never skips.
 
 use std::future::Future;
 use std::sync::Arc;
 use std::task::{Context, Poll, Wake, Waker};
 
-use egui::{FullOutput, RawInput, Rect};
+use egui::{FullOutput, Rect};
 use egui_wgpu::{RenderState, RendererOptions, WgpuConfiguration, wgpu};
 use jetty_config::{ColorScheme, FontSettings, Settings};
 use jetty_render::{
@@ -22,7 +23,7 @@ use jetty_render::{
 };
 
 use super::ClientApp;
-use super::test_support::{AREA, frame_instant};
+use super::test_support::FrameIn;
 
 /// The family of the font bundled for tests.
 const TEST_FAMILY: &str = "Liberation Mono";
@@ -30,14 +31,6 @@ const TEST_FAMILY: &str = "Liberation Mono";
 /// The font bundled for tests, as its file's bytes.
 const TEST_FONT: &[u8] =
     include_bytes!("../../../jetty-render/testdata/fonts/LiberationMono-Regular.ttf");
-
-/// The bytes of one view's instance buffer for a `cols` × `rows` grid, as
-/// `jetty-render` sizes it (#224): a slot for the clear, seven per cell and
-/// four for the cursor, plus an eighth, of 40 bytes each.
-pub(super) fn view_bytes(cols: u16, rows: u16) -> u64 {
-    let slots = 1 + u64::from(cols) * u64::from(rows) * 7 + 4;
-    (slots + slots / 8) * 40
-}
 
 /// Wakes the thread blocked in [`block_on`].
 struct ThreadWaker(std::thread::Thread);
@@ -215,25 +208,13 @@ impl TestGpu {
 }
 
 impl ClientApp {
-    /// One shown frame of no events, a second after the last pass, in a
-    /// focused window of [`AREA`]: [`ClientApp::frame`]'s shown frame
-    /// (`logic_frame` then `ui_frame`), with `gpu`'s render state, so the
-    /// panes are prepared on it and the frame's end retires what it did not
-    /// prepare. Returns what egui produced.
+    /// [`ClientApp::frame`] of [`FrameIn::idle`] (no events, a second after
+    /// the last pass, a shown, focused window), with `gpu`'s render state, so
+    /// the panes are prepared on it and the frame's end retires what it did
+    /// not prepare. Returns what egui produced.
     pub(super) fn gpu_frame(&mut self, gpu: &TestGpu) -> FullOutput {
-        let time = self.ctx.input(|i| i.time) + 1.0;
-        let input = RawInput {
-            screen_rect: Some(AREA),
-            time: Some(time),
-            focused: true,
-            ..RawInput::default()
-        };
-        let now = frame_instant(time);
         let mut frame = eframe::Frame::_new_kittest();
         frame.wgpu_render_state = Some(gpu.rs.clone());
-        self.run_pass(input, |app, ui| {
-            app.logic_frame(&ui.ctx().clone(), &mut frame, now);
-            app.ui_frame(ui, &mut frame);
-        })
+        self.frame_in(FrameIn::idle(), &mut frame, |_| {})
     }
 }

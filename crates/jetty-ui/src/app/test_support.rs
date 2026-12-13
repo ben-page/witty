@@ -15,14 +15,15 @@
 //! takes a server message as `drain` would; [`ClientApp::await_connect`]
 //! waits for a background connect and takes it up as a frame does.
 //!
-//! A test runs the window's frames with [`ClientApp::frame`], the one way
-//! to run a frame: egui runs a pass of a [`FrameIn`] (its events, when it
-//! runs, the window's size and focus, shown or hidden) and the window's own
-//! frame functions run in it, as eframe runs them (`logic_frame`, then
-//! `ui_frame` when shown), with no render state: a shown frame is
-//! `headless`'s `run_frame`, the frame the benches time (`test_gpu`'s
-//! `ClientApp::gpu_frame` is a shown frame with a headless render state,
-//! for the tests that need a GPU). The frame's time
+//! A test runs the window's frames with [`ClientApp::frame`], the way to
+//! run a frame without a GPU: egui runs a pass of a [`FrameIn`] (its events,
+//! when it runs, the window's size and focus, shown or hidden) and the
+//! window's own frame functions run in it, as eframe runs them
+//! (`logic_frame`, then `ui_frame` when shown), with no render state: a
+//! shown frame is `headless`'s `run_frame`, the frame the benches time.
+//! `test_gpu`'s `ClientApp::gpu_frame`, the way to run one with a GPU, is
+//! the same frame ([`ClientApp::frame_in`]) in a test frame with a headless
+//! render state. The frame's time
 //! (`now`) is egui's clock for the pass ([`frame_instant`]), never the wall
 //! clock. [`ClientApp::frame_then`] also draws over the frame, as a popup
 //! drawn later would.
@@ -735,6 +736,17 @@ impl ClientApp {
         input: impl Into<FrameIn>,
         after: impl FnMut(&egui::Context),
     ) -> FullOutput {
+        self.frame_in(input, &mut test_eframe(), after)
+    }
+
+    /// [`Self::frame_then`] in `frame`, which the window's frame functions
+    /// get: [`test_eframe`]'s, or one with a render state (`test_gpu`).
+    pub(super) fn frame_in(
+        &mut self,
+        input: impl Into<FrameIn>,
+        frame: &mut eframe::Frame,
+        after: impl FnMut(&egui::Context),
+    ) -> FullOutput {
         let input = input.into();
         debug_assert!(
             input.shown || input.events.is_empty(),
@@ -758,11 +770,10 @@ impl ClientApp {
         let now = frame_instant(time);
         if !input.shown {
             let ctx = self.ctx.clone();
-            let mut frame = test_eframe();
-            let _ = ctx.run_logic(&raw, |ctx| self.logic_frame(ctx, &mut frame, now));
+            let _ = ctx.run_logic(&raw, |ctx| self.logic_frame(ctx, frame, now));
             return FullOutput::default();
         }
-        self.run_frame(raw, now, after)
+        self.run_frame_in(raw, now, frame, after)
     }
 
     fn pass_with(
