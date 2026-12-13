@@ -324,3 +324,61 @@ fn a_pending_window_reads_no_folder_per_event() {
         "the last report's status"
     );
 }
+
+/// A tab named after its folder, whose program reports Working and whose shell then marks a command and the next
+/// prompt (which drops the report), in a loop: while its window's view waits, the shell marks send no view and read no folder; the view at
+/// the interval's end carries the last state.
+#[test]
+fn shell_marks_while_pending_send_no_view_and_read_no_folder() {
+    let (mut h, t, _) = two_tabs();
+    let program = h.terminal(t);
+    program.set_cwd(Some("/home/user/project".to_owned()));
+    let shell = h.r.terminals.get(t).expect("its terminal").shell_pid();
+    program.set_foreground(Some(shell + 1));
+    // Odd turns: the program reports Working; even turns: the shell marks a command start and the next prompt.
+    let output = |h: &mut RouterHarness, ms: u64| {
+        let osc: &[u8] = if ms % 2 == 1 {
+            b"\x1b]7501;state=working\x1b\\"
+        } else {
+            b"\x1b]133;C\x07\x1b]133;A\x07"
+        };
+        h.terminal(t).output(osc);
+        h.tick(at(ms));
+    };
+    output(&mut h, 1);
+    output(&mut h, 2);
+    let _ = h.sent(W);
+
+    let reads = program.cwd_reads();
+    for ms in 3..11 {
+        output(&mut h, ms);
+    }
+    assert_eq!(view_count(&h.sent(W)), 0, "views inside the interval");
+    assert_eq!(
+        program.cwd_reads(),
+        reads,
+        "folders read while the view waited"
+    );
+
+    h.tick(at(1 + PACE));
+    let sent = h.sent(W);
+    assert_eq!(
+        titles(&sent, t),
+        [Some("project".to_owned())],
+        "the interval's end"
+    );
+    let shown = jetty_protocol::TerminalId::from(t.get());
+    let tab_status = sent.iter().find_map(|m| match m {
+        ServerMsg::Workspace(v) => v
+            .tabs
+            .iter()
+            .find(|tab| tab.focused == shown)
+            .map(|tab| tab.status),
+        _ => None,
+    });
+    assert_eq!(
+        tab_status,
+        Some(jetty_protocol::StatusView::Idle),
+        "the last prompt's status"
+    );
+}

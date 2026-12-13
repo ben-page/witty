@@ -412,7 +412,7 @@ impl Router {
                     self.note_cwd_host(t, &host);
                     retitled |= self.reported_cwd(t, &host, path);
                 }
-                TermEvent::Shell(mark) => self.shell_mark(t, mark),
+                TermEvent::Shell(mark) => restatused |= self.shell_mark(t, mark),
                 TermEvent::ProgramStatus(r) => {
                     restatused |= self.status.apply(t, StatusInput::Report(r), now);
                     reported = true;

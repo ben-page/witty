@@ -205,33 +205,41 @@ impl Router {
         }
     }
 
-    /// A shell mark from terminal `t`, through the model to
-    /// [`on_command_event`](Self::on_command_event).
-    pub(super) fn shell_mark(&mut self, t: TerminalId, mark: ShellMark) {
+    /// A shell mark from terminal `t`'s output, through the model to
+    /// [`on_command_event`](Self::on_command_event). True when `t`'s status,
+    /// message or title changed: the caller publishes it, paced as the rest
+    /// of the terminal's events (`pacing`).
+    pub(super) fn shell_mark(&mut self, t: TerminalId, mark: ShellMark) -> bool {
         let mut events = Vec::new();
         self.model.shell_mark(t, mark, &mut events);
+        let mut changed = false;
         for ev in &events {
-            self.on_command_event(t, ev);
+            changed |= self.on_command_event(t, ev);
         }
+        changed
     }
 
     /// The single place command events land. Every event feeds `t`'s status
-    /// (trusted or not: a status only labels, it never runs anything); a
-    /// prompt asks for the terminal's context again (a command may have
-    /// switched branches) and readies a pending re-run.
-    pub(super) fn on_command_event(&mut self, t: TerminalId, ev: &CommandEvent) {
-        self.status_input(t, StatusInput::Command(ev.clone()));
+    /// (trusted or not: a status only labels, it never runs anything), which
+    /// the caller publishes (true when it changed); a prompt asks for the
+    /// terminal's context again (a command may have switched branches) and
+    /// readies a pending re-run, at once.
+    pub(super) fn on_command_event(&mut self, t: TerminalId, ev: &CommandEvent) -> bool {
+        let changed = self
+            .status
+            .apply(t, StatusInput::Command(ev.clone()), self.now.at);
         let CommandEvent::Prompt = ev else {
-            return;
+            return changed;
         };
         self.context.refresh(t);
         let Some(step) = self.terminals.rerun_prompt(t, self.now.at) else {
-            return;
+            return changed;
         };
         match step {
             RerunStep::Drop => self.drop_rerun(t),
             _ => self.service_reruns(),
         }
+        changed
     }
 
     /// Terminal `t` ended with `code`: a launched command that failed right
