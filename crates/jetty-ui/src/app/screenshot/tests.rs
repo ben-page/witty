@@ -138,3 +138,20 @@ fn a_callback_egui_drops_uncalled_fails_the_screenshot_and_closes_the_window() {
     assert!(!held.run_next(), "nothing went to the worker");
     assert_eq!(saved(&seen), [], "nothing saved");
 }
+
+#[test]
+fn a_save_that_panics_closes_the_window() {
+    let save: SaveScreenshot =
+        Arc::new(|_: &egui::ColorImage| -> io::Result<()> { panic!("no space") });
+    let (mut app, held) = held_app(save);
+    callback(&app.frame(FrameIn::idle())).complete(Arc::new(image()));
+    assert!(
+        !closes(&app.frame(FrameIn::idle())),
+        "the save waits on the worker"
+    );
+    assert!(held.run_next(), "the save ran, and panicked");
+    assert!(
+        closes(&app.frame(FrameIn::idle())),
+        "the panic's answer closes the window"
+    );
+}

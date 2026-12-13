@@ -22,11 +22,16 @@
 //! and a test drains it deterministically. An executor that gives a job back, or none at all,
 //! turns the worker off.
 //!
+//! A job that panics is answered with its failure, naming the panic, and stops the worker (logged): its state may be
+//! broken. The jobs already handed to it are answered as not run, and so is every later one, as for a worker that
+//! is off. Every executor runs its jobs through the one catch ([`run_caught`]).
+//!
 //! The module has two children: `jobs` (what the window sends and gets back) and `worker_core` (running one
 //! job, with the facts cache).
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
@@ -36,7 +41,7 @@ use jetty_preview::{FileFacts, FileReader};
 mod jobs;
 mod worker_core;
 
-use jobs::prune_superseded;
+use jobs::{Awaited, panic_error, prune_superseded};
 pub(super) use jobs::{
     Job, Open, OpenFailure, Origin, Reply, ScreenshotSaver, UpgradeHandle, WindowOpener,
 };
@@ -70,36 +75,141 @@ pub(super) trait Executor {
     fn run(&mut self, job: Job) -> Result<(), Job>;
 }
 
-/// Sends jobs to the worker thread.
-struct ThreadExecutor(Sender<Job>);
+/// What one job came to, run with its panic caught ([`run_caught`]).
+enum Ran {
+    /// It finished, with this answer.
+    Answered(Reply),
+    /// It panicked (logged): its failure, when it needs an answer. Its runner stops, as its state may be broken.
+    Panicked(Option<Reply>),
+}
 
-impl Executor for ThreadExecutor {
-    fn run(&mut self, job: Job) -> Result<(), Job> {
-        self.0
-            .send(job)
-            .map_err(crossbeam_channel::SendError::into_inner)
+/// Runs `job` through `core`, catching a panic: every executor runs its jobs through here, and stops after a
+/// [`Ran::Panicked`].
+fn run_caught(core: &mut WorkerCore, job: Job, now: Instant) -> Ran {
+    let awaited = Awaited::of(&job);
+    // `AssertUnwindSafe` is sound: after a panic its runner never uses `core` again (the thread ends, a test executor
+    // stops), so no change the panic left half done is ever seen. The job's ports are the window's too, but a panic
+    // leaves them the same whether it is caught here or ends the thread.
+    match catch_unwind(AssertUnwindSafe(|| core.run(job, now))) {
+        Ok(reply) => Ran::Answered(reply),
+        Err(payload) => {
+            let error = panic_error(payload.as_ref());
+            tracing::error!(
+                thread = std::thread::current().name(),
+                %error,
+                "a link worker job panicked; the worker stops"
+            );
+            Ran::Panicked(awaited.map(|awaited| awaited.failed(error)))
+        }
     }
 }
 
-/// Runs each job when it is sent, on the caller's thread (tests only).
+/// The window's end of a worker thread's channel. The thread takes it away when a job panics ([`work`]), under the
+/// lock a send holds: a job sent before is in the channel, where the thread answers it as not run, and one sent after
+/// is given back.
+type JobSender = Mutex<Option<Sender<Job>>>;
+
+/// Sends jobs to the worker thread.
+struct ThreadExecutor(Arc<JobSender>);
+
+impl Executor for ThreadExecutor {
+    fn run(&mut self, job: Job) -> Result<(), Job> {
+        match self
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+        {
+            Some(jobs) => jobs
+                .send(job)
+                .map_err(crossbeam_channel::SendError::into_inner),
+            None => Err(job),
+        }
+    }
+}
+
+/// A worker thread's loop: runs the jobs from `jobs` through `core`, answers each on `replies` and wakes the window,
+/// until the window drops its sender (`sender`) or its replies. A job that panics ends it: first it takes `sender`
+/// away, so nothing more is sent; then it answers that job, the rest of its batch and every job still in the channel
+/// (as not run).
+fn work(
+    mut core: WorkerCore,
+    jobs: &Receiver<Job>,
+    sender: &Weak<JobSender>,
+    replies: &Sender<Reply>,
+    wake: &dyn Fn(),
+) {
+    // Before any job: the shell is slow to start, and no one points at a link this early.
+    core.login_editor();
+    let mut batch = Vec::new();
+    while let Ok(first) = jobs.recv() {
+        batch.push(first);
+        batch.extend(jobs.try_iter());
+        prune_superseded(&mut batch);
+        let mut todo = batch.drain(..);
+        while let Some(job) = todo.next() {
+            match run_caught(&mut core, job, Instant::now()) {
+                Ran::Answered(reply) => {
+                    if replies.send(reply).is_err() {
+                        return;
+                    }
+                    wake();
+                }
+                Ran::Panicked(answer) => {
+                    if let Some(sender) = sender.upgrade() {
+                        sender.lock().unwrap_or_else(PoisonError::into_inner).take();
+                    }
+                    // With its sender gone, the channel ends after the jobs already in it.
+                    let unrun = todo
+                        .chain(jobs.try_iter())
+                        .filter_map(|job| Reply::not_run(&job));
+                    for reply in answer.into_iter().chain(unrun) {
+                        if replies.send(reply).is_err() {
+                            return;
+                        }
+                    }
+                    wake();
+                    return;
+                }
+            }
+        }
+    }
+}
+
+/// Runs each job when it is sent, on the caller's thread (tests only). It catches a job's panic as the thread does,
+/// then gives every later job back: `None` once stopped.
 #[cfg(test)]
 struct InlineExecutor {
-    core: WorkerCore,
+    core: Option<WorkerCore>,
     replies: Sender<Reply>,
 }
 
 #[cfg(test)]
 impl Executor for InlineExecutor {
     fn run(&mut self, job: Job) -> Result<(), Job> {
-        let _ = self.replies.send(self.core.run(job, Instant::now()));
+        let Some(core) = self.core.as_mut() else {
+            return Err(job);
+        };
+        let reply = match run_caught(core, job, Instant::now()) {
+            Ran::Answered(reply) => Some(reply),
+            Ran::Panicked(answer) => {
+                self.core = None;
+                answer
+            }
+        };
+        if let Some(reply) = reply {
+            let _ = self.replies.send(reply);
+        }
         Ok(())
     }
 }
 
-/// A held worker's state: its jobs wait until a test runs them (tests only).
+/// A held worker's state: its jobs wait until a test runs them (tests only). It catches a job's panic as the thread
+/// does: the jobs waiting are answered as not run, and every later job is given back (`core` is `None` once
+/// stopped).
 #[cfg(test)]
 struct Held {
-    core: WorkerCore,
+    core: Option<WorkerCore>,
     replies: Sender<Reply>,
     jobs: std::collections::VecDeque<Job>,
 }
@@ -116,11 +226,22 @@ impl HeldJobs {
         let Ok(mut held) = self.0.lock() else {
             return false;
         };
-        let Some(job) = held.jobs.pop_front() else {
+        let held = &mut *held;
+        let (Some(core), Some(job)) = (held.core.as_mut(), held.jobs.pop_front()) else {
             return false;
         };
-        let reply = held.core.run(job, Instant::now());
-        let _ = held.replies.send(reply);
+        match run_caught(core, job, Instant::now()) {
+            Ran::Answered(reply) => {
+                let _ = held.replies.send(reply);
+            }
+            Ran::Panicked(answer) => {
+                held.core = None;
+                let unrun = held.jobs.drain(..).filter_map(|job| Reply::not_run(&job));
+                for reply in answer.into_iter().chain(unrun) {
+                    let _ = held.replies.send(reply);
+                }
+            }
+        }
         true
     }
 }
@@ -129,11 +250,11 @@ impl HeldJobs {
 impl Executor for HeldJobs {
     fn run(&mut self, job: Job) -> Result<(), Job> {
         match self.0.lock() {
-            Ok(mut held) => {
+            Ok(mut held) if held.core.is_some() => {
                 held.jobs.push_back(job);
                 Ok(())
             }
-            Err(_) => Err(job),
+            Ok(_) | Err(_) => Err(job),
         }
     }
 }
@@ -175,28 +296,14 @@ impl LinkWorker {
     ) -> Self {
         Self::new(move |replies_tx| {
             let (jobs_tx, jobs_rx) = unbounded::<Job>();
-            let mut core = WorkerCore::new(files, desktop, ask_login_shell);
+            let sender = Arc::new(Mutex::new(Some(jobs_tx)));
+            let weak = Arc::downgrade(&sender);
+            let core = WorkerCore::new(files, desktop, ask_login_shell);
             let spawned = std::thread::Builder::new()
                 .name("jetty-links".into())
-                .spawn(move || {
-                    // Before any job: the shell is slow to start, and no one points at a link this early.
-                    core.login_editor();
-                    let mut batch = Vec::new();
-                    // Ends when the window drops its sender.
-                    while let Ok(first) = jobs_rx.recv() {
-                        batch.push(first);
-                        batch.extend(jobs_rx.try_iter());
-                        prune_superseded(&mut batch);
-                        for job in batch.drain(..) {
-                            if replies_tx.send(core.run(job, Instant::now())).is_err() {
-                                return;
-                            }
-                            wake();
-                        }
-                    }
-                });
+                .spawn(move || work(core, &jobs_rx, &weak, &replies_tx, &wake));
             match spawned {
-                Ok(_) => Some(Box::new(ThreadExecutor(jobs_tx)) as Box<dyn Executor>),
+                Ok(_) => Some(Box::new(ThreadExecutor(sender)) as Box<dyn Executor>),
                 Err(e) => {
                     tracing::warn!(error = %e, "the link worker did not start; file links will not show");
                     None
@@ -228,7 +335,7 @@ impl LinkWorker {
     ) -> Self {
         Self::new(|replies| {
             Some(Box::new(InlineExecutor {
-                core: WorkerCore::new(files, desktop, ask_login_shell),
+                core: Some(WorkerCore::new(files, desktop, ask_login_shell)),
                 replies,
             }))
         })
@@ -240,7 +347,7 @@ impl LinkWorker {
         let mut jobs = None;
         let worker = Self::new(|replies| {
             let held = HeldJobs(Arc::new(std::sync::Mutex::new(Held {
-                core: WorkerCore::new(files, desktop, false),
+                core: Some(WorkerCore::new(files, desktop, false)),
                 replies,
                 jobs: std::collections::VecDeque::new(),
             })));
@@ -264,7 +371,7 @@ impl LinkWorker {
             }),
             None => Some(job),
         };
-        if let Some(reply) = unsent.and_then(Reply::not_run) {
+        if let Some(reply) = unsent.and_then(|job| Reply::not_run(&job)) {
             let _ = self.not_run.send(reply);
         }
     }

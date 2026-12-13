@@ -15,6 +15,9 @@ use crate::upgrade::{Relaunch, RelaunchTicket, UpgradePort};
 /// Why a job that needs an answer failed when no worker runs it.
 const NOT_RUNNING: &str = "Jetty's link worker is not running";
 
+/// Why a job that needs an answer failed when it panicked; the panic's text follows, when it has one.
+const PANICKED: &str = "Jetty's link worker panicked";
+
 /// What a [`Job::Open`] opens.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::app) enum Open {
@@ -259,26 +262,64 @@ pub(in crate::app) enum Reply {
 
 impl Reply {
     /// The failed outcome of `job` when no worker runs it; `None` for a job that needs no answer.
-    pub(super) fn not_run(job: Job) -> Option<Self> {
+    pub(super) fn not_run(job: &Job) -> Option<Self> {
+        Awaited::of(job).map(|awaited| awaited.failed(NOT_RUNNING.to_owned()))
+    }
+}
+
+/// What a job's answer names, for a job that needs one: kept while the job runs, so a job that panics is still
+/// answered.
+pub(super) enum Awaited {
+    /// A [`Job::Open`]'s target and origin.
+    Open(Open, Origin),
+    /// A [`Job::Relaunch`]'s ticket.
+    Relaunch(RelaunchTicket),
+    /// What a [`Job::Launch`]'s window was to show.
+    Launch(WindowTarget),
+    /// A [`Job::SaveScreenshot`].
+    Screenshot,
+}
+
+impl Awaited {
+    /// What `job`'s answer names; `None` for a job that needs no answer.
+    pub(super) fn of(job: &Job) -> Option<Self> {
         match job {
             Job::Facts { .. } => None,
-            Job::Open { open, origin } => Some(Self::Opened {
+            Job::Open { open, origin } => Some(Self::Open(open.clone(), *origin)),
+            Job::Relaunch { ticket, .. } => Some(Self::Relaunch(ticket.clone())),
+            Job::Launch { launch, .. } => Some(Self::Launch(launch.target.clone())),
+            Job::SaveScreenshot { .. } => Some(Self::Screenshot),
+        }
+    }
+
+    /// The job's failed outcome, with `error`.
+    pub(super) fn failed(self, error: String) -> Reply {
+        match self {
+            Self::Open(open, origin) => Reply::Opened {
                 open,
                 origin,
-                result: Err(OpenFailure::Failed(NOT_RUNNING.to_owned())),
-            }),
-            Job::Relaunch { ticket, .. } => Some(Self::RelaunchFailed {
-                ticket,
-                error: NOT_RUNNING.to_owned(),
-            }),
-            Job::Launch { launch, .. } => Some(Self::Launched {
-                shows: launch.target,
-                result: Err(NOT_RUNNING.to_owned()),
-            }),
-            Job::SaveScreenshot { .. } => Some(Self::ScreenshotSaved {
-                result: Err(NOT_RUNNING.to_owned()),
-            }),
+                result: Err(OpenFailure::Failed(error)),
+            },
+            Self::Relaunch(ticket) => Reply::RelaunchFailed { ticket, error },
+            Self::Launch(shows) => Reply::Launched {
+                shows,
+                result: Err(error),
+            },
+            Self::Screenshot => Reply::ScreenshotSaved { result: Err(error) },
         }
+    }
+}
+
+/// Why a job that panicked with `payload` failed: [`PANICKED`], with the panic's text when it is a `&str` or a
+/// `String` (as `panic!` makes it).
+pub(super) fn panic_error(payload: &(dyn std::any::Any + Send)) -> String {
+    let text = payload
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| payload.downcast_ref::<String>().map(String::as_str));
+    match text {
+        Some(text) => format!("{PANICKED}: {text}"),
+        None => PANICKED.to_owned(),
     }
 }
 
