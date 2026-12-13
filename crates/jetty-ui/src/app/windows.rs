@@ -214,10 +214,9 @@ impl ClientApp {
         result.inspect_err(|e| log_launch_failure(shows, e))
     }
 
-    /// From `logic`: follows the pointer, and claims a tab another window
-    /// dropped if the pointer has just entered this window, at the place in
-    /// the tab bar under the pointer. The window then asks for focus
-    /// (compositors may refuse).
+    /// From `logic`: follows the pointer, and claims a tab another window dropped if the pointer has just entered
+    /// this window, at the place in the tab bar under the pointer. The window then raises itself with a token of its
+    /// own ([`Self::raise_after_claim`]): the pointer entering it is its latest input.
     pub(super) fn claim_dropped_tab(&mut self) {
         let now = Instant::now();
         let (pos, down) = self
@@ -234,7 +233,7 @@ impl ClientApp {
             tab,
             index: index.map(wire_index),
         });
-        self.ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        self.raise_after_claim();
     }
 
     /// From `chrome`, after the tab bar (which has taken the drag payload if

@@ -12,7 +12,7 @@ impl ClientApp {
     /// One pass of the window's logic at `now` (the frame's time, read once
     /// by its caller), in its order: the window session, the server connection, the
     /// server's messages, the link worker's replies, a `Raise`, the window
-    /// focus and settings work, the tokens and launches, a dropped tab, the
+    /// focus and settings work, the tokens and launches, a dropped tab and the raise after it, the
     /// title, then the closes.
     pub(super) fn logic_frame(
         &mut self,
@@ -32,6 +32,7 @@ impl ClientApp {
         self.reveal_tokens(frame);
         self.launch_windows(frame);
         self.claim_dropped_tab();
+        self.carry_out_self_raise(frame);
         self.sync_title();
         if matches!(
             self.conn_state(),

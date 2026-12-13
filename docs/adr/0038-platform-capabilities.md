@@ -1,6 +1,6 @@
 # 0038. Platform capabilities are cfg-selected modules, and the gate checks Windows and macOS builds
 
-- Status: Accepted (2026-12-11); revised 2026-12-13 (#448)
+- Status: Accepted (2026-12-11); revised 2026-12-13 (#448); revised 2026-12-13 (#477)
 - Date: 2026-12-11
 - Deciders: owner, Claude session
 - Related: ADR-0021
@@ -38,8 +38,9 @@ functions. The capabilities now live in `src/unix/`, one file each, and the root
   from the X server's current time read for that click: when its host gave no token with the click, or gave one with no
   X server time (Plasma's tray host and notification server are Wayland clients and hand out Wayland tokens). A raise
   never sends `_NET_ACTIVE_WINDOW` with `CurrentTime` (time 0): a made-up time defeats the window manager's
-  focus-stealing rules, which compare times. One known exception: a window that claims a dropped tab still sends
-  `ViewportCommand::Focus`, which winit sends with `CurrentTime`, until #477. A raise the window manager refuses is
+  focus-stealing rules, which compare times. A window that claims a tab another window dropped raises the same way:
+  it asks its own token source for the token (the pointer entering it is its latest input) and activates with it,
+  never with `ViewportCommand::Focus`, which winit sends with `CurrentTime`. A raise the window manager refuses is
   not silent: a window that is not focused 500 ms after its activation asks for attention.
 - **Deliberate (owner, 2026-12-13, #448):** the focus wait is 500 ms; no platform sends `ViewportCommand::Focus`
   after an activation; the tray's X11 token is read from the X server at the click; the X11 session connects to
@@ -151,3 +152,10 @@ library crates that depend on `jetty-config` stop compiling for Windows through 
   makes tokens.
   Added, replacing no text: the two X11 alternatives in Alternatives considered (from the design the owner approved
   for #448), and the Deliberate bullet in Decision (the owner's rulings on the design's bounds).
+- 2026-12-13 (#477): in Decision, "On X11 the toolkit makes the tokens", a window that claims a dropped tab raises
+  with its own token. Replaced:
+  > One known exception: a window that claims a dropped tab still sends
+  >   `ViewportCommand::Focus`, which winit sends with `CurrentTime`, until #477.
+
+  Why: the claim now raises through the window's token source and `Activator` like every other raise, so no raise
+  sends `CurrentTime`.

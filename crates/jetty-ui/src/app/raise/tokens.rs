@@ -11,17 +11,19 @@ use jetty_platform::raw_window_handle::HasDisplayHandle;
 use super::RaiseUi;
 use crate::token_wait::{Answer, TokenWaiter};
 
-/// Who asked the window's token source for a token: a queued window launch (`windows.rs`) or a
-/// `Reveal`/`RaiseWorkspace`. The window has one token request in flight, and its token goes to whoever asked, never to
-/// the other (ADR-0021), except after a request is forgotten as its asker gives up: see
-/// [`ToolkitTokens`](crate::app::toolkit_tokens::ToolkitTokens) for the one case where a late toolkit answer reaches
-/// the next request.
+/// Who asked the window's token source for a token: a queued window launch (`windows.rs`), a `Reveal` or
+/// `RaiseWorkspace`, or this window's own raise after it claims a dropped tab. The window has one token request in
+/// flight, and its token goes to whoever asked, never to another (ADR-0048), except after a request is forgotten as its
+/// asker gives up: see [`ToolkitTokens`](crate::app::toolkit_tokens::ToolkitTokens) for the one case where a late
+/// toolkit answer reaches the next request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in super::super) enum TokenClaim {
     /// The oldest queued window launch.
     Launch,
     /// The pending `Reveal` or `RaiseWorkspace`.
     Reveal,
+    /// This window's own raise, after it claims a tab another window dropped.
+    SelfRaise,
 }
 
 /// The token source's one token request, from the ask until its token is taken or its asker goes
@@ -83,15 +85,15 @@ impl RaiseUi {
         }
     }
 
-    /// Whether `who` may ask for a token now: no claim is held. A reveal
-    /// that replaced a pending one may ask again while its own kind's claim
-    /// is out (the token source replaces the request). A waiting reveal asks
-    /// before the next launch, so queued launches cannot hold it back for
-    /// more than one claim.
+    /// Whether `who` may ask for a token now: no claim is held. A reveal that replaced a pending one may ask again
+    /// while its own kind's claim is out (the token source replaces the request). A waiting reveal asks first, then
+    /// the window's own raise, then the next launch, so queued launches cannot hold either back for more than one
+    /// claim.
     pub(super) fn may_ask(&self, who: TokenClaim) -> bool {
         match (who, &self.claim) {
             (TokenClaim::Reveal, None | Some(Claim::Asked(TokenClaim::Reveal))) => true,
-            (TokenClaim::Launch, None) => !self.reveal.to_ask(),
+            (TokenClaim::SelfRaise, None) => !self.reveal.to_ask(),
+            (TokenClaim::Launch, None) => !self.reveal.to_ask() && !self.self_raise.to_ask(),
             _ => false,
         }
     }

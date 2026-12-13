@@ -1,6 +1,6 @@
 # 0048. A new window's activation token comes from the window that starts it
 
-- Status: Accepted; revised 2026-12-13 (#448)
+- Status: Accepted; revised 2026-12-13 (#448); revised 2026-12-13 (#477)
 - Date: 2026-12-12
 - Deciders: owner, Claude session
 
@@ -18,9 +18,11 @@ This supersedes ADR-0021's "(X11 asks for attention only)" and its Consequence "
 - **A window that starts another window asks its window's token source for the new window's token**: the window
   session's `TokenSource` (Wayland), or the toolkit's tokens where the session has none (X11, whose toolkit token is
   the new process's startup id and carries the last input time; ADR-0038).
-- **A window has one token request in flight.** Launches and reveals share it: a new request replaces the one in
-  flight, and the replaced request's answer is delivered to no one, so a launch and a reveal never take each other's
-  token. Launches queue, and only the oldest asks; a reveal is one slot, and a newer one replaces it. Each goes without
+- **A window has one token request in flight.** Launches, reveals and the window's own raise after it claims a tab
+  another window dropped share it: a new request replaces the one in flight, and the replaced request's answer is
+  delivered to no one, so none takes another's token. Launches queue, and only the oldest asks; a reveal is one slot,
+  and a newer one replaces it; the own raise is one slot, and a claim while it waits joins it. A waiting reveal asks
+  first, then the own raise, then the oldest launch. Each goes without
   a token after `TOKEN_WAIT` (300 ms); an answer that breaks the token rule is dropped and counts as none.
 - **Raising a window on X11 is required before the first public release** (#448). X11 windows raise through the X11
   session's `Activator` (ADR-0038).
@@ -42,6 +44,11 @@ This supersedes ADR-0021's "(X11 asks for attention only)" and its Consequence "
   (`raise.rs`); `a_launch_waits_for_its_token_then_goes_without` and `second_launch_waits_for_the_first_token`
   (`crates/jetty-ui/src/app/windows/tests.rs`);
   `an_invalid_answer_is_dropped_and_still_answers_its_request` (`toolkit_tokens.rs`).
+- A window that claims a dropped tab asks its own token source, not the dropping window's: on X11 its toolkit token
+  carries its connection's last input time (the pointer entering it as the drag's grab ends), on Wayland the session's
+  token carries the enter's serial. Tests: `a_claim_raise_and_a_reveal_never_share_a_token` and
+  `claiming_a_dropped_tab_raises_with_a_token_and_sends_no_focus` (`raise.rs`). Not yet checked by hand on a window
+  manager.
 - New Window, Move Tab to New Window and a tab dropped outside were checked by hand on KWin Wayland (focus stealing
   prevention at High), nested mutter, and KWin on X11 (#434, #448).
 
@@ -76,3 +83,12 @@ This supersedes ADR-0021's "(X11 asks for attention only)" and its Consequence "
 
   Why: the X11 session raises with the toolkit's startup id, whose time comes from the window's input; a window's
   launches take their token from its token source, not from whether it has an `Activator`.
+- 2026-12-13 (#477): a window that claims a dropped tab raises itself with a token from its own token source, sharing
+  the one request. Replaced, in Decision, second bullet:
+  > Launches and reveals share it: a new request replaces the one in
+  >   flight, and the replaced request's answer is delivered to no one, so a launch and a reveal never take each other's
+  >   token. Launches queue, and only the oldest asks; a reveal is one slot, and a newer one replaces it.
+
+  Added, replacing no text: the Consequences bullet on the claiming window's token.
+  Why: the claim sent `ViewportCommand::Focus`, which winit sends on X11 with `CurrentTime`; it now raises like every
+  other raise, so its token request joins the window's one request in flight.

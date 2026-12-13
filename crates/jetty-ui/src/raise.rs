@@ -1,9 +1,9 @@
 //! The pure decisions of raising windows ([`app::raise`](crate::app)): what a
 //! server message summons this window to do ([`summons`]), how a `Raise` is
 //! carried out ([`raise_plan`]), and a `Reveal` or `RaiseWorkspace` waiting for
-//! its activation token ([`Bring`], [`RevealWait`]), and an activated window waiting for window focus
-//! ([`FocusWait`]). No egui, no window, no I/O:
-//! the window's side (the activator, the key tap) stays in `app/raise.rs`.
+//! its activation token ([`Bring`], [`RevealWait`]), this window's own raise after it claims a dropped tab waiting for
+//! its token ([`SelfRaiseWait`]), and an activated window waiting for window focus ([`FocusWait`]). No egui, no
+//! window, no I/O: the window's side (the activator, the key tap) stays in `app/raise.rs`.
 // A match on a wire enum names every variant, so a new variant is a compile error here (#198).
 #![deny(clippy::wildcard_enum_match_arm)]
 
@@ -168,6 +168,53 @@ impl TokenWaiter for RevealWait {
 
     /// Whether to ask for a token now: a `Reveal` or `RaiseWorkspace` is
     /// pending and has not asked yet (marked asked at `now`).
+    fn token_request(&mut self, now: Instant) -> bool {
+        self.pending.as_mut().is_some_and(|w| w.ask(now))
+    }
+}
+
+/// This window's own raise (when it claims a tab another window dropped) waiting for its activation token
+/// ([`TokenWait`]): asked for of this window's token source, so the token carries this window's latest input (the
+/// pointer entering it after the release); it goes with the token when it arrives or without one after
+/// [`TOKEN_WAIT`](crate::token_wait::TOKEN_WAIT). One at a time: a raise started while one waits joins it.
+#[derive(Default)]
+pub(crate) struct SelfRaiseWait {
+    /// The raise, waiting for its token.
+    pending: Option<TokenWait<()>>,
+}
+
+impl SelfRaiseWait {
+    /// Raises this window once its token arrives (or its wait ends); one already waiting stays as it is.
+    pub(crate) fn start(&mut self) {
+        self.pending.get_or_insert_with(|| TokenWait::new(()));
+    }
+
+    /// Whether a raise is pending and has not asked for its token yet.
+    pub(crate) fn to_ask(&self) -> bool {
+        self.pending.as_ref().is_some_and(TokenWait::to_ask)
+    }
+
+    /// Whether a raise waits for its token.
+    pub(crate) fn waiting(&self) -> bool {
+        self.pending.is_some()
+    }
+}
+
+impl TokenWaiter for SelfRaiseWait {
+    /// The token the raise activates with; `None`: it goes without (the window asks for attention).
+    type Out = Option<jetty_platform::ActivationToken>;
+
+    /// The raise's token once it arrives, or none once [`TOKEN_WAIT`](crate::token_wait::TOKEN_WAIT) has passed
+    /// since asking.
+    fn poll(&mut self, answer: Answer, now: Instant) -> Option<Self::Out> {
+        if !self.pending.as_ref()?.due(&answer, now) {
+            return None;
+        }
+        let ((), token) = self.pending.take()?.go(answer);
+        Some(token)
+    }
+
+    /// Whether to ask for a token now: a raise is pending and has not asked yet (marked asked at `now`).
     fn token_request(&mut self, now: Instant) -> bool {
         self.pending.as_mut().is_some_and(|w| w.ask(now))
     }

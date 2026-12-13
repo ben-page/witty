@@ -1,7 +1,6 @@
-//! Raising windows: this window when the server asks (`Raise`), the window
-//! showing a terminal or workspace the Overview opens (`Reveal` or
-//! `RaiseWorkspace` with an activation token from this window), and
-//! reporting this window's focus (`WindowFocused`).
+//! Raising windows: this window when the server asks (`Raise`) or when it claims a tab another window dropped (with a
+//! token from its own token source), the window showing a terminal or workspace the Overview opens (`Reveal` or
+//! `RaiseWorkspace` with an activation token from this window), and reporting this window's focus (`WindowFocused`).
 //!
 //! On Wayland a window cannot raise itself without a token, and winit's own tokens carry no input serial, so
 //! compositors with focus stealing prevention ignore them. The window keeps the platform's [`WindowSession`]
@@ -32,7 +31,9 @@ use super::ClientApp;
 use super::toolkit_tokens::ToolkitTokens;
 use crate::ConnState;
 use crate::focus_report::WindowFocusReport;
-use crate::raise::{Bring, FocusWait, RaisePlan, RevealWait, Summons, raise_plan, summons};
+use crate::raise::{
+    Bring, FocusWait, RaisePlan, RevealWait, SelfRaiseWait, Summons, raise_plan, summons,
+};
 use crate::token_wait::TOKEN_POLL;
 use tokens::Claim;
 pub(super) use tokens::TokenClaim;
@@ -51,6 +52,8 @@ pub(super) struct RaiseUi {
     raise: Option<PendingRaise>,
     /// A `Reveal` or `RaiseWorkspace` waiting for its token.
     reveal: RevealWait,
+    /// This window's own raise (it claimed a dropped tab) waiting for its token.
+    self_raise: SelfRaiseWait,
     /// The one token request in flight on the token source (see [`Claim`]).
     claim: Option<Claim>,
     /// What was last reported with `WindowFocused`.
@@ -67,6 +70,7 @@ impl RaiseUi {
     pub(super) fn reset(&mut self) {
         self.raise = None;
         self.reveal = RevealWait::default();
+        self.self_raise = SelfRaiseWait::default();
         self.claim = None;
         self.toolkit.forget();
         self.window_focus = WindowFocusReport::default();
@@ -106,15 +110,11 @@ impl RaiseUi {
         let PendingRaise { token } = self.raise.take()?;
         self.focus_wait.clear();
         let plan = raise_plan(token, self.can_activate());
-        let activated = match (&plan, self.activator()) {
+        let activated = match &plan {
             // The protocol's token rule and the platform's are the same rule (their caps are tied by a test
             // below), so a planned token converts; one that did not would ask for attention.
-            (RaisePlan::Activate(t), Some(a)) => ActivationToken::new(t).is_some_and(|token| {
-                a.activate(window, &token)
-                    .inspect_err(|e| tracing::warn!(error = %e, "could not activate the window"))
-                    .is_ok()
-            }),
-            _ => false,
+            RaisePlan::Activate(t) => self.activate_with(window, ActivationToken::new(t).as_ref()),
+            RaisePlan::Attention => false,
         };
         tracing::debug!(?plan, activated, "raising the window");
         if activated {
@@ -144,6 +144,60 @@ impl RaiseUi {
     /// where none comes (see [`RevealWait::start`]).
     fn start_reveal(&mut self, target: Bring) -> Vec<ClientMsg> {
         self.reveal.start(target)
+    }
+
+    /// Raises this window after it claims a dropped tab, unless it is `focused` already: with an activator it waits
+    /// for a token of its own, asked of its token source ([`self_raise_step`](Self::self_raise_step)); without one it
+    /// asks for attention at once.
+    fn start_self_raise(&mut self, focused: bool) -> Option<egui::ViewportCommand> {
+        if focused {
+            return None;
+        }
+        if !self.can_activate() {
+            return Some(ATTENTION_COMMAND);
+        }
+        self.self_raise.start();
+        None
+    }
+
+    /// One frame of this window's own raise at `now`, when the window `focused` or not
+    /// ([`token_step`](Self::token_step)): asks for its token when no other request holds the token source; once the
+    /// token arrives activates with it and starts the wait for focus, as a `Raise` does; without a token after
+    /// [`TOKEN_WAIT`](crate::token_wait::TOKEN_WAIT), or when the activation fails, asks for attention.
+    fn self_raise_step(
+        &mut self,
+        window: &dyn HasDisplayHandle,
+        now: Instant,
+        focused: bool,
+    ) -> Option<egui::ViewportCommand> {
+        // Lent out while the step runs, as the reveal is ([`Self::reveal_step`]).
+        let mut wait = std::mem::take(&mut self.self_raise);
+        let token = self.token_step(TokenClaim::SelfRaise, &mut wait, window, now);
+        self.self_raise = wait;
+        let activated = self.activate_with(window, token?.as_ref());
+        tracing::debug!(activated, "raising the window that claimed a dropped tab");
+        if activated {
+            self.focus_wait.start(now, focused);
+            None
+        } else {
+            Some(ATTENTION_COMMAND)
+        }
+    }
+
+    /// Activates this window with `token` through the session's activator: `false` without a token, without an
+    /// activator (the X11 session drops its own after a failed activation), or when the activation fails.
+    fn activate_with(
+        &mut self,
+        window: &dyn HasDisplayHandle,
+        token: Option<&ActivationToken>,
+    ) -> bool {
+        match (token, self.activator()) {
+            (Some(token), Some(a)) => a
+                .activate(window, token)
+                .inspect_err(|e| tracing::warn!(error = %e, "could not activate the window"))
+                .is_ok(),
+            _ => false,
+        }
     }
 
     /// One frame of the reveal wait at `now` ([`token_step`](Self::token_step)):
@@ -224,6 +278,32 @@ impl ClientApp {
         }
     }
 
+    /// Raises this window, which has just claimed a tab another window dropped (see
+    /// [`RaiseUi::start_self_raise`]); [`Self::carry_out_self_raise`] asks for its token in the same frame.
+    pub(super) fn raise_after_claim(&mut self) {
+        if let Some(cmd) = self.raise.start_self_raise(false) {
+            self.ctx.send_viewport_cmd(cmd);
+        }
+    }
+
+    /// From `logic`, after a dropped tab is claimed: one frame of this window's own raise
+    /// ([`RaiseUi::self_raise_step`]). Keeps frames coming while its token is awaited (the token source is seen only
+    /// when a frame pumps it), and repaints at the focus wait's deadline after an activation.
+    pub(super) fn carry_out_self_raise(&mut self, frame: &eframe::Frame) {
+        let now = Instant::now();
+        let focused = super::window_has_focus(&self.ctx);
+        if let Some(cmd) = self.raise.self_raise_step(frame, now, focused) {
+            self.ctx.send_viewport_cmd(cmd);
+        }
+        if self.raise.self_raise.waiting() {
+            self.ctx.request_repaint_after(TOKEN_POLL);
+        }
+        if let Some(due) = self.raise.focus_due_in(now) {
+            self.ctx.request_repaint_after(due);
+        }
+        self.repaint_for_unsent_ask();
+    }
+
     /// Raises the window showing `target` (the Overview's Open): asks for an
     /// activation token now, at the click or key (once a window launch's
     /// request ends, if one is in flight), and sends the `Reveal` or
@@ -289,8 +369,9 @@ impl ClientApp {
         if ctx.input(|i| i.viewport().close_requested())
             && let Some(s) = self.raise.session.take()
         {
-            // A request in flight on the session's token source goes with it.
+            // A request in flight on the session's token source goes with it, and so does the window's own raise.
             self.raise.claim = None;
+            self.raise.self_raise = SelfRaiseWait::default();
             self.raise.toolkit.forget();
             s.close(frame);
         }
@@ -1266,6 +1347,216 @@ mod tests {
         assert_eq!(w.requests(), 3);
         w.answer();
         assert_eq!(w.launch(t0 + ms(30)), Some((ws(1), Some(tok(3)))));
+    }
+
+    #[test]
+    fn a_claim_raise_activates_with_its_own_token_and_sends_no_focus() {
+        // State: a window whose session has a token source and an activator that succeeds (`activating_window`,
+        // as `an_activated_raise_sends_no_focus_command` builds it).
+        let window = DisplayHandle::web();
+        let t0 = Instant::now();
+        let ms = Duration::from_millis;
+        let script = Rc::new(RefCell::new(Script::default()));
+        let mut raise = activating_window(&script);
+        // A window that already has focus is not raised (as `Focus` did nothing then).
+        assert_eq!(raise.start_self_raise(true), None);
+        assert_eq!(raise.self_raise_step(&window, t0, true), None);
+        assert_eq!(
+            script.borrow().requests,
+            0,
+            "a focused window asks for no token"
+        );
+        assert_eq!(raise.start_self_raise(false), None, "waits for its token");
+        assert_eq!(raise.self_raise_step(&window, t0, false), None);
+        assert_eq!(script.borrow().requests, 1, "asked of its own token source");
+        assert_eq!(raise.self_raise_step(&window, t0 + ms(10), false), None);
+        assert_eq!(script.borrow().requests, 1, "asks once");
+        script.borrow_mut().answer();
+        let sent = raise.self_raise_step(&window, t0 + ms(20), false);
+        assert_ne!(sent, Some(FOCUS), "no Focus");
+        assert_eq!(sent, None, "an activation sends nothing at once");
+        assert_eq!(script.borrow().activations, ["tok-1"]);
+        // The focus wait follows, as after a `Raise`.
+        assert_eq!(raise.focus_due_in(t0 + ms(20)), Some(FOCUS_WAIT));
+        assert_eq!(
+            raise.focus_step(t0 + ms(20) + FOCUS_WAIT, false),
+            Some(ATTENTION)
+        );
+        assert_eq!(
+            raise.self_raise_step(&window, t0 + ms(600), false),
+            None,
+            "once"
+        );
+    }
+
+    #[test]
+    fn a_claim_raise_with_no_token_in_time_asks_for_attention() {
+        // State: as `a_claim_raise_activates_with_its_own_token_and_sends_no_focus`; the token never comes.
+        let window = DisplayHandle::web();
+        let t0 = Instant::now();
+        let script = Rc::new(RefCell::new(Script::default()));
+        let mut raise = activating_window(&script);
+        assert_eq!(raise.start_self_raise(false), None);
+        assert_eq!(raise.self_raise_step(&window, t0, false), None);
+        assert_eq!(script.borrow().requests, 1);
+        let just_before = TOKEN_WAIT.saturating_sub(Duration::from_millis(1));
+        assert_eq!(
+            raise.self_raise_step(&window, t0 + just_before, false),
+            None
+        );
+        assert_eq!(
+            raise.self_raise_step(&window, t0 + TOKEN_WAIT, false),
+            Some(ATTENTION)
+        );
+        assert!(
+            script.borrow().activations.is_empty(),
+            "no token, no activation"
+        );
+        assert_eq!(raise.focus_due_in(t0 + TOKEN_WAIT), None, "no focus wait");
+        // Adversarial: the token arrives late; it is dropped and raises nothing.
+        script.borrow_mut().answer();
+        assert_eq!(
+            raise.self_raise_step(&window, t0 + TOKEN_WAIT * 2, false),
+            None
+        );
+        assert!(
+            script.borrow().activations.is_empty(),
+            "the late token raises nothing"
+        );
+    }
+
+    #[test]
+    fn a_claim_raise_without_an_activator_asks_for_attention_at_once() {
+        // State: a session with a token source and no activator (`a_session_with_tokens_but_no_activator_asks_for_
+        // attention`), and a window with no session.
+        let window = DisplayHandle::web();
+        let t0 = Instant::now();
+        let script = Rc::new(RefCell::new(Script::default()));
+        let mut raise = RaiseUi {
+            session: Some(ScriptedSession::with(&script, true, false)),
+            ..RaiseUi::default()
+        };
+        assert_eq!(raise.start_self_raise(false), Some(ATTENTION));
+        assert_eq!(raise.self_raise_step(&window, t0, false), None);
+        assert_eq!(script.borrow().requests, 0, "no token is asked for");
+        let mut raise = RaiseUi::default();
+        assert_eq!(raise.start_self_raise(false), Some(ATTENTION));
+        assert_eq!(raise.self_raise_step(&window, t0, false), None);
+        assert_eq!(raise.claim, None, "the toolkit is not asked either");
+    }
+
+    #[test]
+    fn a_claim_raise_and_a_reveal_never_share_a_token() {
+        // State: `OneRequest` (`a_launch_and_a_reveal_never_share_a_token`), its activations succeeding.
+        let t0 = Instant::now();
+        let ms = Duration::from_millis;
+        let mut w = OneRequest::new();
+        w.script.borrow_mut().activation_ok = true;
+        let claim = |w: &mut OneRequest, now| w.raise.self_raise_step(&w.window, now, false);
+
+        // A reveal asks first; the claim's raise waits for that request, and does not take its token.
+        assert_eq!(w.raise.start_reveal(t(3)), NONE);
+        assert_eq!(w.reveal(t0), None);
+        assert_eq!(w.raise.start_self_raise(false), None);
+        assert_eq!(claim(&mut w, t0), None);
+        assert_eq!(w.requests(), 1, "one request in flight: the raise waits");
+        w.answer();
+        assert_eq!(claim(&mut w, t0 + ms(10)), None);
+        assert!(
+            w.script.borrow().activations.is_empty(),
+            "not the reveal's token"
+        );
+        assert_eq!(w.requests(), 1, "nor asks while it is out");
+        assert_eq!(w.reveal(t0 + ms(10)), Some(reveal(t(3), Some("tok-1"))));
+        assert_eq!(claim(&mut w, t0 + ms(20)), None);
+        assert_eq!(w.requests(), 2, "then the raise asks");
+        w.answer();
+        assert_eq!(claim(&mut w, t0 + ms(30)), None);
+        assert_eq!(w.script.borrow().activations, [tok(2)]);
+
+        // The other way round: the raise asks first; a reveal started now waits, and neither takes the other's.
+        let t1 = t0 + ms(100);
+        assert_eq!(w.raise.start_self_raise(false), None);
+        assert_eq!(claim(&mut w, t1), None);
+        assert_eq!(w.requests(), 3);
+        assert_eq!(w.raise.start_reveal(t(4)), NONE);
+        assert_eq!(w.reveal(t1), None);
+        assert_eq!(w.requests(), 3, "the reveal waits for the raise's request");
+        w.answer();
+        assert_eq!(w.reveal(t1 + ms(10)), None, "not the raise's token");
+        assert_eq!(claim(&mut w, t1 + ms(10)), None);
+        assert_eq!(w.script.borrow().activations, [tok(2), tok(3)]);
+        assert_eq!(w.reveal(t1 + ms(20)), None);
+        assert_eq!(w.requests(), 4, "then the reveal asks");
+        w.answer();
+        assert_eq!(w.reveal(t1 + ms(30)), Some(reveal(t(4), Some("tok-4"))));
+        assert_eq!(
+            w.script.borrow().activations.len(),
+            2,
+            "the raise took one token"
+        );
+
+        // A queued launch waits for the raise's request, and the raise's late token serves neither.
+        let t2 = t1 + ms(100);
+        assert_eq!(w.raise.start_self_raise(false), None);
+        w.launches.push(ws(1));
+        assert_eq!(w.launch(t2), None);
+        assert_eq!(w.requests(), 4, "the raise asks before the launch");
+        assert_eq!(claim(&mut w, t2), None);
+        assert_eq!(w.requests(), 5);
+        assert_eq!(
+            claim(&mut w, t2 + TOKEN_WAIT),
+            Some(ATTENTION),
+            "no token in time"
+        );
+        assert_eq!(w.launch(t2 + TOKEN_WAIT), None);
+        assert_eq!(w.requests(), 6, "the launch asks at once");
+        w.answer();
+        assert_eq!(
+            w.launch(t2 + TOKEN_WAIT + ms(10)),
+            Some((ws(1), Some(tok(6)))),
+            "the launch takes its own token"
+        );
+        assert_eq!(w.script.borrow().activations.len(), 2);
+    }
+
+    #[test]
+    fn claiming_a_dropped_tab_raises_with_a_token_and_sends_no_focus() {
+        // State: a ready test app (`ClientApp::for_test`) given the scripted session at its first frame, as
+        // `pump_window_session` would give it the platform's, with another window's drop offered.
+        use egui::{Event, pos2};
+        let script = Rc::new(RefCell::new(Script::default()));
+        script.borrow_mut().activation_ok = true;
+        let mut app = ClientApp::for_test();
+        app.raise.tried = true;
+        app.raise.session = Some(ScriptedSession::boxed(&script, true));
+        // The window has no focus: the window the tab came from has it.
+        app.frame(FrameIn::new(vec![Event::PointerGone]).focused(false));
+        app.take_sent();
+        let commands = |out: &egui::FullOutput| {
+            out.viewport_output[&egui::ViewportId::ROOT]
+                .commands
+                .clone()
+        };
+        let tab = jetty_protocol::TabId::from(5);
+        app.tab_drop_offered(tab);
+        let out =
+            app.frame(FrameIn::new(vec![Event::PointerMoved(pos2(100.0, 100.0))]).focused(false));
+        assert!(
+            app.take_sent()
+                .contains(&ClientMsg::ClaimDroppedTab { tab, index: None }),
+            "the tab is claimed"
+        );
+        assert!(!commands(&out).contains(&FOCUS), "{:?}", commands(&out));
+        assert_eq!(
+            script.borrow().requests,
+            1,
+            "the claiming window asks for its token"
+        );
+        script.borrow_mut().answer();
+        let out = app.frame(FrameIn::idle().focused(false));
+        assert!(!commands(&out).contains(&FOCUS), "{:?}", commands(&out));
+        assert_eq!(script.borrow().activations, ["tok-1"]);
     }
 
     #[test]

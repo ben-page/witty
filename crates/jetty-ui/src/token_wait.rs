@@ -1,5 +1,5 @@
-//! Waiting for an activation token: the one machine a queued window launch
-//! (`windows.rs`) and a `Reveal` or `RaiseWorkspace` (`raise.rs`) share.
+//! Waiting for an activation token: the one machine a queued window launch (`windows.rs`), a `Reveal` or
+//! `RaiseWorkspace` and this window's own raise after it claims a dropped tab (`raise.rs`) share.
 //! An item asks for a token once; it goes with the token when an answer
 //! arrives, or without one [`TOKEN_WAIT`] after it asked. A token source drops an answer that
 //! breaks the token rule, so such an answer is no answer.
@@ -8,17 +8,19 @@
 //! - **How many wait.** Launches queue, oldest first, and only the oldest
 //!   asks: each opens a window, so none is dropped. A reveal is one slot:
 //!   the latest Open wins, and the one it replaces goes at once without a
-//!   token (`RevealWait::start` in `raise.rs`).
-//! - **Where the token comes from.** Both use the window's token source (the session's, else eframe's
+//!   token (`RevealWait::start` in `raise.rs`). The window's own raise is one slot too: a second claim while it
+//!   waits joins it (`SelfRaiseWait`).
+//! - **Where the token comes from.** All use the window's token source (the session's, else eframe's
 //!   `ToolkitTokens` in `app/toolkit_tokens.rs`), and share its one request
 //!   (`RaiseUi::token_step` in `app/raise/tokens.rs`). An answer that comes after its asker went without goes to no
 //!   one (see `Claim` in `app/raise/tokens.rs`).
 //! - **When it asks.** A reveal asks in the frame of the click or key (the
 //!   end of `logic` and of `ui`), so its token carries that input; a launch
 //!   may come from a server message too, and asks in the next `logic`
-//!   (queuing it asks for that frame).
+//!   (queuing it asks for that frame); the window's own raise asks in the `logic` that claims the tab, so its token
+//!   carries the pointer entering this window.
 //! - **When the window closes.** Queued launches are opened without tokens
-//!   (a tab moved out waits for its window); a waiting reveal is dropped.
+//!   (a tab moved out waits for its window); a waiting reveal or own raise is dropped.
 
 use std::time::{Duration, Instant};
 
