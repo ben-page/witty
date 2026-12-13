@@ -4,7 +4,7 @@
 //! ([`tab_rows_into`]), both pure and tested.
 
 use egui::{Color32, FontId, TextStyle, Ui};
-use jetty_config::TabStyle;
+use jetty_config::{TAB_MAX_WIDTH_MIN, TabStyle};
 use jetty_protocol::{TabId, TabView};
 
 use super::{GAP, MARK_W, PAD, TINT_W, TabBarCache, TabBarModel};
@@ -17,26 +17,35 @@ use crate::tab_drag::Bounds;
 /// room and the marker's. The rest of the longest tab is its text room.
 pub(super) const FIXED_W: f32 = 2.0 * PAD + MARK_W + TINT_W;
 
+/// The least text room a title keeps beside a branch label (when it needs
+/// that much): the whole text room at the narrowest longest tab, so even
+/// there a tab shows a few characters of its title.
+pub(super) const TITLE_FLOOR: f32 = TAB_MAX_WIDTH_MIN - FIXED_W;
+
 /// How a tab's text room `budget` is shared between a title `title_w` wide
 /// and a branch label `branch_w` wide (its `PAD / 2` lead included; 0
 /// without a label): `(title room, label room)`. Both whole when they fit;
 /// else a part at most half the budget keeps its width and the other gets
-/// the rest; else each gets half. A budget that is negative or not finite
-/// gives no room.
+/// the rest; else each gets half. Then the title keeps at least
+/// [`TITLE_FLOOR`] (no more than it needs or than the budget) and the label
+/// gets what is left. A budget that is negative or not finite gives no
+/// room.
 pub(super) fn split_room(budget: f32, title_w: f32, branch_w: f32) -> (f32, f32) {
     if !(budget.is_finite() && budget >= 0.0) {
         return (0.0, 0.0);
     }
     let half = budget / 2.0;
-    if title_w + branch_w <= budget {
-        (title_w, branch_w)
+    let title = if title_w + branch_w <= budget {
+        return (title_w, branch_w);
     } else if title_w <= half {
-        (title_w, budget - title_w)
+        title_w
     } else if branch_w <= half {
-        (budget - branch_w, branch_w)
+        budget - branch_w
     } else {
-        (half, half)
-    }
+        half
+    };
+    let title = title.max(title_w.min(TITLE_FLOOR).min(budget));
+    (title, budget - title)
 }
 
 /// The width of `text`, each character `glyph` wide, as the cut counts it
@@ -106,12 +115,16 @@ impl TabBarCache {
             let branch = branch_of(decos, i);
             let title_w = glyphs_width(shown, &glyph, budget);
             let branch_w = branch.map_or(0.0, |b| PAD / 2.0 + glyphs_width(b, &glyph, budget));
-            let (title_room, label_room) = split_room(budget, title_w, branch_w);
-            short_title_into(&t.title, title_room, &glyph, title);
+            let (mut title_room, label_room) = split_room(budget, title_w, branch_w);
             label.clear();
             if let Some(b) = branch {
                 crate::elide::elide_into(b, label_room - PAD / 2.0, &glyph, label);
+                if label.is_empty() {
+                    // Not even "…" fits: the label goes, its room to the title.
+                    title_room = budget;
+                }
             }
+            short_title_into(&t.title, title_room, &glyph, title);
             let label_w = if label.is_empty() {
                 0.0
             } else {
@@ -234,8 +247,8 @@ fn char_width(ui: &Ui, c: char, font: &FontId) -> f32 {
 const EMPTY_TITLE: &str = "Terminal";
 
 /// The title cut to `room` points, each character `glyph` wide
-/// ([`crate::elide::elide_into`]); an empty title shows as "Terminal".
-/// Written into `out`, which keeps its capacity.
+/// ([`crate::elide::elide_into`]); an empty title shows as "Terminal", cut
+/// the same way. Written into `out`, which keeps its capacity.
 pub(super) fn short_title_into(
     title: &str,
     room: f32,
@@ -243,11 +256,8 @@ pub(super) fn short_title_into(
     out: &mut String,
 ) {
     out.clear();
-    if title.is_empty() {
-        out.push_str(EMPTY_TITLE);
-        return;
-    }
-    crate::elide::elide_into(title, room, glyph, out);
+    let shown = if title.is_empty() { EMPTY_TITLE } else { title };
+    crate::elide::elide_into(shown, room, glyph, out);
 }
 
 /// Splits tabs of the given widths into rows for a bar `available` wide

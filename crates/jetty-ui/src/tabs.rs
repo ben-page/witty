@@ -20,8 +20,11 @@
 //! tint dot, marker, title and branch label. Its text room (the cap less
 //! the fixed parts) goes to the title and the label whole when they fit;
 //! else a part that needs at most half keeps its width and the other gets
-//! the rest, or each gets half. Each is cut to its room with "…"; a label
-//! with no room even for "…" is left out (see `cache::split_room`).
+//! the rest, or each gets half; then the title keeps at least the whole
+//! text room of the narrowest longest tab, so it always shows a few
+//! characters, and the label gets the rest. Each is cut to its room with
+//! "…" (an empty title's "Terminal" too); a label with no room even for "…"
+//! is left out and its room goes to the title (see `cache::split_room`).
 //!
 //! The bar's pieces are children: `cache` (what it keeps between frames and
 //! measures, and the row split), `styles` (Scroll and Wrap style's rows),

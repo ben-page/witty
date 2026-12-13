@@ -1,11 +1,11 @@
-use super::cache::{FIXED_W, measure_font, short_title_into, split_room, tab_width};
+use super::cache::{FIXED_W, TITLE_FLOOR, measure_font, short_title_into, split_room, tab_width};
 use super::tab::{click_command, title_font};
 use super::*;
 use crate::chrome;
 use crate::new_button::PINNED_W;
 use crate::test_frame::HeadlessUi;
 use egui::{Color32, FontId, pos2};
-use jetty_config::TAB_MAX_WIDTH_DEFAULT;
+use jetty_config::{TAB_MAX_WIDTH_DEFAULT, TAB_MAX_WIDTH_MIN};
 use jetty_protocol::{BranchView, StatusView};
 
 #[test]
@@ -1605,6 +1605,10 @@ fn scroll_style_is_single_row() {
 fn long_titles_are_cut_and_empty_ones_named() {
     assert_eq!(short_title(""), "Terminal");
     assert_eq!(short_title("zsh"), "zsh");
+    // An empty title's name is cut to its room like any title.
+    let mut s = String::new();
+    short_title_into("", 5.0, |_| 1.0, &mut s);
+    assert_eq!(s, "Term…");
     let long = "é".repeat(500);
     let cut = short_title(&long);
     // One point a character: the cut keeps the 448-point room less 1, then "…".
@@ -1724,9 +1728,43 @@ fn split_room_shares_the_text_room() {
     ] {
         assert_eq!(split_room(100.0, title, branch), want, "{title}, {branch}");
     }
+    // The title keeps its floor, the whole text room at the narrowest
+    // longest tab (or the budget, when that is less): the label gets the rest.
+    assert_eq!(TITLE_FLOOR, TAB_MAX_WIDTH_MIN - FIXED_W);
+    for (budget, (title, branch), want) in [
+        (42.0, (200.0, 200.0), (42.0, 0.0)),
+        (60.0, (200.0, 200.0), (42.0, 18.0)),
+        (60.0, (200.0, 20.0), (42.0, 18.0)),
+        (60.0, (20.0, 200.0), (20.0, 40.0)),
+        (30.0, (200.0, 200.0), (30.0, 0.0)),
+    ] {
+        assert_eq!(
+            split_room(budget, title, branch),
+            want,
+            "{budget}: {title}, {branch}"
+        );
+    }
     for budget in [f32::NAN, f32::INFINITY, -5.0] {
         assert_eq!(split_room(budget, 40.0, 30.0), (0.0, 0.0), "{budget}");
     }
+}
+
+#[test]
+#[allow(clippy::cast_precision_loss)] // test: char counts stand in for pixel widths
+fn a_dropped_label_gives_its_room_to_the_title() {
+    let measure = |s: &str| s.chars().count() as f32;
+    let mut cache = TabBarCache::default();
+    let t = tabs(&[&"x".repeat(500)]);
+    let deco = [TabDeco {
+        branch: Some("main".to_owned()),
+        tint: None,
+    }];
+    // Budget 46: the title keeps its floor of 42, which leaves the label 4,
+    // less than its lead and "…" (8): the label goes, the title takes 46.
+    assert!(cache.refresh(&t, &deco, 1, FIXED_W + 46.0, measure, |_| 1.0));
+    assert_eq!(cache.branches[0], "");
+    assert_eq!(cache.titles[0], format!("{}…", "x".repeat(45)));
+    assert_eq!(cache.widths[0], tab_width(46.0));
 }
 
 /// The default longest tab keeps the title room the bar had before the
@@ -1756,48 +1794,55 @@ fn long_branch() -> String {
 
 #[test]
 fn no_tab_is_wider_than_the_longest_tab() {
-    let t = tabs(&[&letters(300)]);
+    let t = tabs(&[&letters(300), ""]);
     let branch = long_branch();
     assert_eq!(branch.chars().count(), 25, "{branch}");
     for max in [96.0, 200.0, 502.0, 1200.0] {
         let mut bar = chrome_bar();
-        bar.decos = vec![TabDeco {
+        let deco = TabDeco {
             branch: Some(branch.clone()),
             tint: Some(jetty_config::Rgb(200, 80, 80)),
-        }];
+        };
+        bar.decos = vec![deco; t.len()];
         bar.max_width = max;
         bar.step(&t, Vec::new());
         bar.step(&t, Vec::new());
-        let w = bar.cache.widths[0] - GAP;
-        assert!(w <= max, "max {max}: the tab is {w} wide");
-        let tab = bar.rects[0];
-        assert!(tab.width() <= max + 0.01, "max {max}: drawn {tab:?}");
-        let (title, label) = (&bar.cache.titles[0], &bar.cache.branches[0]);
-        assert!(title.ends_with('…'), "max {max}: {title}");
-        let t_rect = bar.text_in(tab, title);
-        assert!(
-            t_rect.left() >= tab.left() + PAD,
-            "max {max}: the title starts at {}",
-            t_rect.left()
-        );
-        let end = if label.is_empty() {
-            t_rect.right()
-        } else {
-            assert_ne!(title, label, "max {max}: tell them apart");
-            let b = bar.text_in(tab, label);
+        assert!(bar.cache.titles[0].ends_with('…'), "max {max}");
+        // Tab 1's title is empty: it shows "Terminal", cut like any title.
+        for i in 0..t.len() {
+            let w = bar.cache.widths[i] - GAP;
+            assert!(w <= max, "max {max}, tab {i}: the tab is {w} wide");
+            let tab = bar.rects[i];
             assert!(
-                t_rect.right() <= b.left(),
-                "max {max}: title ends at {}, label starts at {}",
-                t_rect.right(),
-                b.left()
+                tab.width() <= max + 0.01,
+                "max {max}, tab {i}: drawn {tab:?}"
             );
-            b.right()
-        };
-        assert!(
-            end <= marker_slot(tab).left(),
-            "max {max}: the text ends at {end}, the marker slot starts at {}",
-            marker_slot(tab).left()
-        );
+            let (title, label) = (&bar.cache.titles[i], &bar.cache.branches[i]);
+            let t_rect = bar.text_in(tab, title);
+            assert!(
+                t_rect.left() >= tab.left() + PAD,
+                "max {max}, tab {i}: the title starts at {}",
+                t_rect.left()
+            );
+            let end = if label.is_empty() {
+                t_rect.right()
+            } else {
+                assert_ne!(title, label, "max {max}, tab {i}: tell them apart");
+                let b = bar.text_in(tab, label);
+                assert!(
+                    t_rect.right() <= b.left(),
+                    "max {max}, tab {i}: title ends at {}, label starts at {}",
+                    t_rect.right(),
+                    b.left()
+                );
+                b.right()
+            };
+            assert!(
+                end <= marker_slot(tab).left(),
+                "max {max}, tab {i}: the text ends at {end}, the marker slot starts at {}",
+                marker_slot(tab).left()
+            );
+        }
     }
 }
 
@@ -1835,6 +1880,27 @@ fn at_96_a_tab_shows_some_of_its_title() {
     assert!(cut.ends_with('…') && cut.chars().count() >= 2, "{cut:?}");
     assert!(bar.text_rect(&cut).is_some(), "{cut:?} drawn");
     assert!(bar.cache.widths[0] - GAP <= 96.0);
+    // Beside a long branch label too, even a title whose first letter is
+    // wide.
+    let t = tabs(&[&"W".repeat(300), "~/src/jetty", "", "Terminal"]);
+    let mut bar = chrome_bar();
+    bar.max_width = 96.0;
+    bar.decos = vec![
+        TabDeco {
+            branch: Some(long_branch()),
+            tint: None,
+        };
+        t.len()
+    ];
+    bar.step(&t, Vec::new());
+    bar.step(&t, Vec::new());
+    for (i, cut) in bar.cache.titles.iter().enumerate() {
+        assert!(
+            cut.ends_with('…') && cut.chars().count() >= 2,
+            "tab {i}: {cut:?}"
+        );
+        assert!(bar.cache.widths[i] - GAP <= 96.0, "tab {i}");
+    }
 }
 
 #[test]
