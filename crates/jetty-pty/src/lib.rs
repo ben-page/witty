@@ -7,7 +7,8 @@
 //! substitute fakes. With the `testing` feature, `testing::ScriptedSpawner`
 //! starts terminals whose output a test scripts. This crate depends on
 //! `jetty-term`, `jetty-platform` (feature `pty`) and `jetty-core` only; it
-//! must not depend on the server, `jetty-protocol` or the GUI.
+//! must not depend on `jetty-protocol` directly, nor on the server or the
+//! GUI.
 //!
 //! [`TerminalSpawner`]: jetty_term::ports::TerminalSpawner
 //! [`TerminalIo`]: jetty_term::ports::TerminalIo

@@ -50,11 +50,12 @@
 //! `tools/jetty-latency-probe` does through `rustix`). System calls go through
 //! `rustix` and peer credentials through `interprocess`; local time goes
 //! through the C library (`nix::libc`). Other crates use std's Unix extensions
-//! (`std::os::unix`, `std::os::fd`) for what std already wraps, behind
-//! `#[cfg(unix)]` in a crate the gate builds for Windows (standards §1.1): for
-//! example `jetty-pty` for the bytes of OS strings (and spawns through
-//! `portable-pty`), `jetty-dbus` for its Unix socket and `jetty-term` for the
-//! keeper's descriptors. The `unsafe` items
+//! (`std::os::unix`, `std::os::fd`) for what std already wraps (standards
+//! §1.1): behind `#[cfg(unix)]` in a crate the gate builds for Windows, as
+//! `jetty-dbus` does for its Unix socket and `jetty-term` for the keeper's
+//! descriptors; ungated in the Unix-only crates, such as `jetty-pty` for the
+//! bytes of OS strings (it spawns through `portable-pty`), `jetty-server` and
+//! `jetty-agents`. The `unsafe` items
 //! are [`dup_master_fd`], the `localtime_r`/`mktime` calls behind
 //! [`next_local_midnight`] and, with feature `wayland`, the two
 //! foreign-pointer adoptions behind `WaylandSession::new` (eframe's
