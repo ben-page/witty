@@ -1,54 +1,110 @@
 # Keyboard
 
-Everything in Jetty can be done from the keyboard. There are three ways in: shortcuts, menu mode, and the command
-palette (Ctrl+Shift+P). Every command in the menus is also in the palette, with or without a shortcut, along with a
+Everything in Jetty can be done from the keyboard. There are three ways in: shortcuts, menu chords, and the command
+palette (Ctrl+Shift+P). **Jetty mode** (Ctrl+Shift+L) switches Jetty's own keys on and off: while it is off, every
+key goes to the program. Every command in the menus is also in the palette, with or without a shortcut, along with a
 Move Pane to Workspace row for each workspace the focused pane can move to. In a window with no workspace (one that
 shows only the Overview), the palette lists only the commands that can run there. In a window with a workspace, a
 command that cannot act now is greyed; it still matches your search, but the arrows and Enter skip it.
 
-## Menu mode
+## Jetty mode
 
-Menu mode drives the menu bar with letters, with no mouse.
+Jetty mode is the app-wide switch for Jetty's own keys. It is on by default.
 
-1. Enter it with **Ctrl+Shift+Space**, or tap and release **Alt** on its own. (Alt together with another key, or
-   with Ctrl or Shift, is not a tap.)
-2. Each menu title now shows its letter in a box. Press a letter to open that menu: **f**ile, **e**dit, **p**ane,
-   **t**ab, **w**orkspace, wi**n**dow, **h**elp.
-3. Each entry shows its letter too. Press it to run the entry, or to open its submenu.
-4. A breadcrumb after the titles shows where you are. The arrow keys move the highlight and Enter runs it.
-5. **Esc** backs out one level; from the bar it leaves menu mode.
+- **On**: Jetty's shortcuts, menu chords and menu mode work.
+- **Off**: every key goes to the program, as in a plain terminal. Jetty's shortcuts, menu chords and the Alt tap do
+  nothing. What stays: the Jetty mode toggle itself, the mouse, and the Overview's search box, which keeps Paste. The
+  Overview's preview types the Paste chord into its terminal.
 
-While menu mode is on, every key belongs to it and nothing reaches the terminal. A held letter, digit, Enter or Esc
-does not repeat; held arrows keep moving the highlight.
+Turn it on or off with **Ctrl+Shift+L** (`toggle_jetty_mode`), with Edit > Jetty Mode, or by clicking the **Jetty
+mode** pill at the right of the menu bar, left of the Overview button. The pill is filled when Jetty mode is on and
+outlined and dim when it is off; its tooltip names the toggle's chord. It shows in every window when it fits.
 
-Menu mode also ends when you tap Alt again, press the menu-mode chord again, the window loses focus, a dialog opens,
-the Overview opens or closes (from the tray, for example), or you click outside the menus.
+The toggle works everywhere, including in the Overview (its list, search box and preview), in both states, once per
+press. The state is remembered between runs and applies to every window at once. A menu that was already open when
+Jetty mode turned off stays usable until it ends as usual.
 
-The mouse works in menu mode too: a click on a submenu entry opens it, and a click inside an open submenu runs the
+## Menu chords and menu mode
+
+A menu chord opens a menu from the keyboard: **Ctrl** or **Alt** plus the menu's letter. Then plain letters pick the
+entry, with no modifier.
+
+1. Press Ctrl or Alt with a menu's letter: **f**ile, **e**dit, **p**ane, **t**ab, **w**orkspace, **h**elp. Shift is
+   ignored, so Ctrl+Shift+E and Ctrl+E both open Edit.
+2. Each entry shows its letter. Press it to run the entry, or to open its submenu.
+3. The arrow keys move the highlight and Enter runs it.
+4. **Esc** backs out one level; from the bar it closes the menus.
+
+Rules:
+
+- A key with Ctrl or Alt that is not a menu chord goes to the program. **Ctrl+Alt** is never a chord (it is how some layouts type AltGr characters). **Ctrl+C, Ctrl+D and
+  Ctrl+Z** always reach the program.
+- While a menu is open, a Ctrl or Alt key closes it and goes on to the program or to the direct shortcuts; it never
+  switches to another menu. Pressing Ctrl, Alt, Shift or Super alone does not close a menu. A held chord does not
+  repeat, so a held Ctrl+T keeps its menu open.
+- No chord opens a menu while an input method shows a preedit.
+- Menu chords work over the Overview, except Ctrl+F, which is the Overview's search.
+- The Alt tap: tap and release **Alt** on its own to enter menu mode. (Alt together with another key, or with Ctrl or
+  Shift, is not a tap.) Each menu title then shows its letter in a box; press one to open that menu.
+- `menu_mode` is the same mode as an action. It has no default chord; bind it by hand if you want one (below).
+
+While a menu is open from a chord, the Alt tap or `menu_mode`, every key belongs to the menus and nothing reaches the
+terminal. A held letter, digit, Enter or Esc does not repeat; held arrows keep moving the highlight. A breadcrumb
+after the titles shows where you are in menu mode.
+
+The menus also close when you tap Alt again, press the `menu_mode` chord again, the window loses focus, a dialog
+opens, the Overview opens or closes (from the tray, for example), or you click outside the menus.
+
+The mouse works in the menus too: a click on a submenu entry opens it, and a click inside an open submenu runs the
 entry.
+
+### Letters
 
 Letters come from the labels and are the same every time you open a menu: an entry that cannot run now is shown
 greyed, not removed, so its letter stays. The built-in letters are pinned by a test.
 
-Settings, in the `[menus]` table of `config.toml` (see [settings](settings.md)):
+Menu letters: File **f**, Edit **e**, Pane **p**, Tab **t**, Workspace **w**, Help **h**. Entries, in the menu's
+order:
 
-- `alt_tap` (default `true`): an Alt tap enters menu mode. Set `false` to turn the tap off; Ctrl+Shift+Space still
-  works.
+- **File**: New Window **n**, Command Palette **p**, Settings **s**, Close Window **c**, Quit and End Everything
+  **q**.
+- **Edit**: Copy **c**, Paste **p**, Paste Raw **r**, Select All **a**, Find **f**, Select Mode **m**, Font Bigger
+  **b**, Font Smaller **s**, Font Reset **0**, Save Font Size as Default **d**, Jetty Mode **j**.
+- **Pane**: Split Right **s**, Split Down **d**, Split with Profile **w**, Resize Panes **r**, Promote Pane to Tab
+  **p**, Move Pane to Workspace **m**, Activity panel **a**, Close Pane **c**.
+- **Tab**: New Tab **n**, New Tab with Profile **w**, Rename Tab **r**, Close Tab **c**, Close Other Tabs **o**, Move
+  Tab Left **h**, Move Tab Right **l**, Move Tab to New Window **m**, Go to Tab **g**, Reopen Last Closed **e**,
+  Recently Closed **y**, Tab Style **s**, Tab Position **p**.
+- **Workspace**: New Workspace **n**, Rename Workspace **r**, End Workspace **e**, Switch to Workspace **w**, Open
+  Overview **o**, Move Tab to Workspace **m**, Scratch Terminal **s**, Promote Scratch to Tab **p**.
+- **Help**: Keyboard Shortcuts **k**, User Guides **u**, About Jetty **a**.
+
+In a submenu that lists items (profiles, tabs, workspaces, closed tabs), the letters are the digits 1 to 9. In Tab
+Style, **w** is Wrap and **s** is Scroll; in Tab Position, **t** is Top and **b** is Bottom.
+
+### Hints
+
+Faint letters show in the menu bar and in menus. They light up after you hold Ctrl or Alt alone for about 150 ms. A
+key press, a click, or leaving the window while Ctrl or Alt is held puts them out until you release Ctrl or Alt and
+press it again. No letters light while a dialog (the palette, Settings) is open. While Jetty mode is off the letters
+are hidden but keep their space, so nothing moves.
+
+### Settings
+
+In the `[menus]` table of `config.toml` (see [settings](settings.md)):
+
+- `alt_tap` (default `true`): an Alt tap enters menu mode. Set `false` to turn the tap off.
 - `chord_modifiers` (default `["ctrl", "alt"]`): Ctrl or Alt plus a menu's letter opens that menu. Give `["ctrl"]` to
   leave Alt to the shell, or `[]` for no menu chords.
-- `hints` (default `"always"`): `"never"` shows menu letters only in menus opened from the keyboard.
+- `hints` (default `"always"`): `"never"` shows no faint letters in the bar or in a menu opened with the mouse; menus
+  opened from the keyboard still show their letters.
 
-To enter menu mode with F10 as well, bind it by hand:
+To enter menu mode with F10, bind it by hand:
 
 ```toml
 [keys]
 menu_mode = "f10"
 ```
-
-This replaces Ctrl+Shift+Space: an action has one chord.
-
-If your input method switcher (fcitx5 or IBus) uses Ctrl+Shift+Space, it takes the chord before Jetty sees it. Tap
-Alt instead, or bind `menu_mode` to another chord.
 
 ## Search
 
@@ -122,7 +178,7 @@ The menus are by noun.
 - **File**: New Window, Command Palette, Settings (the [Settings dialog](settings.md#the-settings-dialog), shown with
   its shortcut Ctrl+Comma), Close Window, Quit and End Everything.
 - **Edit**: Copy, Paste, Paste Raw, Select All, Find, Select Mode, Font Bigger, Font Smaller, Font Reset, Save Font
-  Size as Default.
+  Size as Default, Jetty Mode (checked while on).
 - **Pane**: Split Right, Split Down, Split with Profile, Resize Panes, Promote Pane to Tab (moves the pane out of its
   split into a new tab after its own), Move Pane to Workspace, Activity panel, Close Pane.
 - **Tab**: New Tab, New Tab with Profile, Rename Tab, Close Tab, Close Other Tabs, Move Tab Left, Move Tab Right, Move
@@ -177,7 +233,7 @@ Every shortcut can be remapped with `[keys]` in `config.toml`; see below.
 | `open_settings` | Ctrl+Comma |
 | `toggle_scratch` | F12 |
 | `resize_mode` | Ctrl+Shift+R |
-| `menu_mode` | Ctrl+Shift+Space |
+| `menu_mode` | none (unbound) |
 | `toggle_jetty_mode` | Ctrl+Shift+L |
 | `go_to_tab_1` ... `go_to_tab_8` | Ctrl+Alt+1 ... Ctrl+Alt+8 |
 | `go_to_last_tab` | Ctrl+Alt+9 |
@@ -214,7 +270,7 @@ Jetty works with input methods such as fcitx5 and IBus, for Chinese, Japanese, K
   the input method is converting is shown inverted. The candidate window opens by the cursor.
 - Only committed text is typed. Committing (usually Space or Enter) types the text into the terminal; Esc cancels and
   types nothing. The preedit is never part of a selection or the clipboard.
-- While a preedit shows, key presses (Jetty's shortcuts included, except menu mode's) go to the input method, not to Jetty or the program.
+- While a preedit shows, key presses (Jetty's shortcuts and menu chords included) go to the input method, not to Jetty or the program.
 - Clicking in a terminal, or anything else that moves the keyboard to another terminal or field, cancels the
   composition.
 - The search bar and the Overview's search box take input methods too: the preedit shows after the query, and committing
@@ -285,6 +341,8 @@ close_tab = "ctrl+shift+q"
   profile shortcuts too.
 - `new_tab = "none"` removes that action's default chord (any case); the chord is then free for another action in the
   same file. A profile `shortcut` cannot be `"none"`: leave it out.
+- A chord that is a menu chord (Ctrl or Alt plus a menu's letter, following `chord_modifiers`; for example `alt+t`
+  while Alt is a chord modifier) clashes with the menu and is reported. Change `chord_modifiers` or pick another chord.
 - Two actions, or an action and a profile shortcut, cannot share a chord. An unknown action is an error.
 - Every problem in `[keys]` is reported, each at its own line: an unknown action, a bad or refused chord and every
   clash. `[keys]` with an error keeps its earlier bindings (the defaults at start) and the rest of the file loads; the
