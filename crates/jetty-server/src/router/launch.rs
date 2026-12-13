@@ -208,7 +208,7 @@ impl Router {
     /// A shell mark from terminal `t`'s output, through the model to
     /// [`on_command_event`](Self::on_command_event). True when `t`'s status,
     /// message or title changed: the caller publishes it, paced as the rest
-    /// of the terminal's events (`pacing`).
+    /// of the terminal's events (`paced_refresh`).
     pub(super) fn shell_mark(&mut self, t: TerminalId, mark: ShellMark) -> bool {
         let mut events = Vec::new();
         self.model.shell_mark(t, mark, &mut events);

@@ -7,7 +7,7 @@
 //! [at once](Overview::mark_stale). The publish step at the end of each loop
 //! turn takes the marks ([`take_stale`](Overview::take_stale)) and builds one
 //! view for however many marks the turn made: at once for a mark at once;
-//! for output, paced by a [`ViewPace`] as a window's view is (`pacing`), so a
+//! for output, paced by a [`ViewPace`] as a window's view is (`paced_refresh`), so a
 //! burst of output costs one Overview per interval. An Overview published at
 //! once while one waits for its interval is that one, sent early. It builds
 //! and sends nothing itself: the router does (`Router::publish_overview`).
@@ -16,8 +16,7 @@ use std::time::{Duration, Instant};
 
 use jetty_protocol::{MAX_OVERVIEW_TERMINALS, MAX_WORKSPACES};
 
-use super::pacing::ViewCause;
-use super::view_pace::{Offer, ViewPace};
+use super::view_pace::{Offer, ViewCause, ViewPace};
 use crate::view::CutWarning;
 
 /// The Overview's publishing state.
@@ -98,10 +97,7 @@ impl Overview {
         if from_output && self.pace.offer((), now) == Offer::SendNow {
             return true;
         }
-        // A `Vec<()>` never allocates.
-        let mut due = Vec::new();
-        self.pace.due(now, &mut due);
-        !due.is_empty()
+        self.pace.take_due((), now)
     }
 
     /// A client asked for the state at once (`Sync`): an Overview from

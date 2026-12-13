@@ -95,11 +95,69 @@ fn take_all_returns_every_pending_key() {
     pace.offer(1, t0 + ms(1));
     pace.offer(3, t0 + ms(1));
     let mut out = Vec::new();
-    pace.take_all(&mut out);
+    pace.take_all(t0 + ms(2), &mut out);
     out.sort_unstable();
     assert_eq!(out, vec![1, 3]);
     assert_eq!(pace.deadline(), None);
     assert!(!pace.is_pending(1));
+}
+
+#[test]
+fn take_all_starts_each_taken_keys_interval() {
+    let t0 = Instant::now();
+    let mut pace = ViewPace::new(PACE);
+    pace.offer(1, t0);
+    pace.offer(2, t0);
+    pace.offer(1, t0 + ms(1));
+    let mut out = Vec::new();
+    pace.take_all(t0 + ms(5), &mut out);
+    assert_eq!(out, vec![1]);
+    assert_eq!(
+        pace.offer(1, t0 + ms(6)),
+        Offer::Pending,
+        "a taken key was not sent"
+    );
+    assert_eq!(pace.deadline(), Some(t0 + ms(21)));
+    assert_eq!(
+        pace.offer(2, t0 + ms(16)),
+        Offer::SendNow,
+        "a key not taken was stamped"
+    );
+}
+
+#[test]
+fn take_due_takes_a_key_once_its_interval_ended() {
+    let t0 = Instant::now();
+    let mut pace = ViewPace::new(PACE);
+    assert!(!pace.take_due(1, t0), "a key never offered");
+    pace.offer(1, t0);
+    assert!(!pace.take_due(1, t0 + ms(1)), "a key sent, not pending");
+    pace.offer(1, t0 + ms(2));
+    assert!(!pace.take_due(1, t0 + ms(15)), "inside the interval");
+    assert!(pace.is_pending(1), "taking too early cleared the mark");
+    assert!(pace.take_due(1, t0 + ms(16)), "the interval's end");
+    assert!(!pace.is_pending(1));
+    assert_eq!(pace.deadline(), None);
+    assert!(!pace.take_due(1, t0 + ms(16)), "taken twice");
+    assert_eq!(
+        pace.offer(1, t0 + ms(17)),
+        Offer::Pending,
+        "the taken key's interval did not start at the take"
+    );
+    assert_eq!(pace.deadline(), Some(t0 + ms(32)));
+}
+
+#[test]
+fn take_due_leaves_other_keys_alone() {
+    let t0 = Instant::now();
+    let mut pace = ViewPace::new(PACE);
+    pace.offer(1, t0);
+    pace.offer(2, t0);
+    pace.offer(1, t0 + ms(1));
+    pace.offer(2, t0 + ms(1));
+    assert!(pace.take_due(1, t0 + ms(16)));
+    assert!(pace.is_pending(2));
+    assert_eq!(due_keys(&mut pace, t0 + ms(16)), vec![2]);
 }
 
 #[test]

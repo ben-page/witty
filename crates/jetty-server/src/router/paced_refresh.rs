@@ -13,16 +13,7 @@
 use jetty_core::{WindowId, WorkspaceId};
 
 use super::Router;
-use super::view_pace::Offer;
-
-/// What caused a change a window's view may show, which decides whether that view is paced.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum ViewCause {
-    /// A terminal's output: the view is paced.
-    Output,
-    /// Anything else: the view goes at once.
-    Immediate,
-}
+use super::view_pace::{Offer, ViewCause};
 
 impl Router {
     /// Offers the window showing `ws` a view caused by terminal output: sent now if its interval has ended, else
@@ -51,11 +42,10 @@ impl Router {
     /// Sends every pending window its view now, whatever is left of its interval (a `Sync` asked for the state).
     pub(super) fn flush_all_views(&mut self) {
         let mut pending = Vec::new();
-        self.view_pace.take_all(&mut pending);
+        self.view_pace.take_all(self.now.at, &mut pending);
         for w in pending {
             if let Some(ws) = self.connections.workspace_of(w) {
                 self.refresh_by(ws, ViewCause::Output);
-                self.view_pace.sent(w, self.now.at);
             }
         }
     }

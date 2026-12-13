@@ -8,7 +8,7 @@
 //! foreground process. Clear all (`MarkAllSeen`) samples the output
 //! counters too, before it marks them seen. A change refreshes the
 //! workspace showing the terminal only when a status it shows actually
-//! changed (a change caused by terminal output is paced: see `pacing`).
+//! changed (a change caused by terminal output is paced: see `paced_refresh`).
 //!
 //! The board, the clock it counts from and the poll's schedule are the
 //! [`StatusTracker`]'s (`tracker`); the board's engines are in `board`. What
@@ -20,7 +20,7 @@ use jetty_core::{Attention, StatusInput, TerminalId, TerminalNotification, Windo
 use jetty_protocol::ServerMsg;
 
 use super::Router;
-use super::pacing::ViewCause;
+use super::view_pace::ViewCause;
 use crate::view::status_parts;
 use jetty_protocol::convert::notification_view;
 
@@ -177,7 +177,7 @@ impl Router {
     /// refreshes each workspace holding one of `ts` whose shown statuses (tab
     /// statuses or terminal views) or tab titles (a status record's title
     /// names its tab) differ from the last view sent: at once, or paced when
-    /// `cause` is output (`pacing`). A window whose paced view waits is
+    /// `cause` is output (`paced_refresh`). A window whose paced view waits is
     /// skipped for output: that view carries the change, and comparing would
     /// read folders.
     pub(super) fn status_changed(&mut self, ts: &[TerminalId], cause: ViewCause) {

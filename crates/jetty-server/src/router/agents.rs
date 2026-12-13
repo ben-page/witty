@@ -17,7 +17,7 @@ pub(super) use state::Agents;
 pub use state::{AgentEvents, NoAgents};
 
 use super::Router;
-use super::pacing::ViewCause;
+use super::view_pace::ViewCause;
 
 /// `s` cut to a display name, as the wire carries it: the model keeps an agent's name and title no longer than a
 /// view can show.

@@ -36,7 +36,7 @@ mod moment;
 mod observers;
 mod overview;
 mod overview_actions;
-mod pacing;
+mod paced_refresh;
 mod panics;
 mod placement;
 mod preview_hold;
@@ -74,13 +74,12 @@ use context::ContextToRouter;
 use jetty_protocol::convert::session_views;
 use launch::{model_launch, path_of};
 use overview::Overview;
-use pacing::ViewCause;
 use placement::Placement;
 use preview_hold::PreviewHolds;
 use queries::LinkLookup;
 use tab_drop::TabDrop;
 use terminals::{Shells, Terminals};
-use view_pace::ViewPace;
+use view_pace::{ViewCause, ViewPace};
 
 /// Size of a new terminal until its client sends `Resize`.
 const INITIAL_SIZE: (u16, u16) = (80, 24);
@@ -218,7 +217,7 @@ pub(crate) struct Router {
     welcomed_wait: Duration,
     /// What answering `LinkAt` keeps between requests.
     links: LinkLookup,
-    /// How often each window may be sent a view caused by terminal output (see `pacing`).
+    /// How often each window may be sent a view caused by terminal output (see `paced_refresh`).
     view_pace: ViewPace<WindowId>,
 }
 

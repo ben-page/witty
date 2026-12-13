@@ -10,8 +10,8 @@ use jetty_term::{TermEvent, TermState};
 use super::Router;
 use super::launch::model_launch;
 use super::overview_actions::is_row_action;
-use super::pacing::ViewCause;
 use super::terminals::Called;
+use super::view_pace::ViewCause;
 use crate::query::Ask;
 
 /// Which terminals a command from a connection may reach.
@@ -443,7 +443,7 @@ impl Router {
         }
         // A tab shows its focused terminal's title, so only that terminal
         // can change the view, and only a changed title is offered; the view
-        // is paced (`pacing`), so a pane retitling itself in a loop costs one
+        // is paced (`paced_refresh`), so a pane retitling itself in a loop costs one
         // view per interval. A window whose paced view waits is not compared:
         // that view carries the title, and comparing would read folders.
         if retitled
