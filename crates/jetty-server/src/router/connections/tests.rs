@@ -451,6 +451,16 @@ fn jetty_mode_reaches_every_window_and_later_ones() {
     assert_eq!(jetty_modes(&h.sent(4)), [false]);
     h.attach(5, AttachTo::Overview);
     assert_eq!(jetty_modes(&h.sent(5)), [false]);
+    // Set from an empty window (the Overview's), it reaches every window too.
+    h.from(
+        2,
+        ClientMsg::SetJettyMode { on: true },
+        RouterHarness::at(0),
+    );
+    for n in [1, 2, 4, 5] {
+        assert_eq!(jetty_modes(&h.sent(n)), [true], "window {n}");
+    }
+    assert_eq!(jetty_modes(&h.sent(3)), Vec::<bool>::new(), "not the tray");
 }
 
 #[test]
