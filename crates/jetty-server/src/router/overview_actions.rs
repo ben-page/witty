@@ -301,11 +301,12 @@ impl Router {
     }
 
     /// Once per router iteration: when something the Overview shows may have
-    /// changed and anyone receives it, builds one view and sends it to every
+    /// changed (at once, or from output within its interval: see `overview`)
+    /// and anyone receives it, builds one view and sends it to every
     /// subscriber, unless it equals the last one sent; then only subscribers
     /// that asked for a fresh view get it.
     pub(super) fn publish_overview(&mut self) {
-        if !self.overview.take_stale() {
+        if !self.overview.take_stale(self.now.at) {
             return;
         }
         if !self.connections.has_subscribers() {

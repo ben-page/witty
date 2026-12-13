@@ -382,3 +382,5 @@ fn shell_marks_while_pending_send_no_view_and_read_no_folder() {
         "the last prompt's status"
     );
 }
+
+mod overview;

@@ -1,11 +1,14 @@
-//! Workspace views caused by terminal output, paced per window by [`ViewPace`](super::view_pace::ViewPace).
+//! Workspace views caused by terminal output, paced per window by [`ViewPace`](super::view_pace::ViewPace), and
+//! the Overview, paced the same way by its own (`overview`).
 //!
 //! A terminal's events (titles, folders, program status, bells, notifications) offer their window a view: the
 //! first after a quiet interval goes at once, the rest mark the window pending, and the turn's flush sends its one
 //! view with the latest state when the interval ends. While a window is pending, an event only changes the model: it
 //! reads no folder and builds no view. Everything else (a client's message, an agent hook, a status timer, the poll)
-//! sends at once, and a view sent at once to a pending window is its paced view, sent early. A `Sync` flushes every
-//! pending window before its answer; a window that leaves is forgotten.
+//! sends at once, and a view sent at once to a pending window is its paced view, sent early. The same events, and
+//! the views they send, mark the Overview stale from output, so it too is published once per interval; the
+//! needs-you count is not paced. A `Sync` flushes every pending window and the pending Overview before its answer;
+//! a window that leaves is forgotten.
 
 use jetty_core::{WindowId, WorkspaceId};
 
@@ -29,7 +32,7 @@ impl Router {
             return;
         };
         if self.view_pace.offer(w, self.now.at) == Offer::SendNow {
-            self.refresh(ws);
+            self.refresh_by(ws, ViewCause::Output);
         }
     }
 
@@ -40,7 +43,7 @@ impl Router {
         self.view_pace.due(self.now.at, &mut due);
         for w in due {
             if let Some(ws) = self.connections.workspace_of(w) {
-                self.refresh(ws);
+                self.refresh_by(ws, ViewCause::Output);
             }
         }
     }
@@ -51,7 +54,7 @@ impl Router {
         self.view_pace.take_all(&mut pending);
         for w in pending {
             if let Some(ws) = self.connections.workspace_of(w) {
-                self.refresh(ws);
+                self.refresh_by(ws, ViewCause::Output);
                 self.view_pace.sent(w, self.now.at);
             }
         }

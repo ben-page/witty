@@ -436,9 +436,10 @@ impl Router {
             // A status record's title names the tab.
             retitled = true;
         }
-        // The Overview shows every terminal's title and folder, attached or not.
+        // The Overview shows every terminal's title and folder, attached or
+        // not; it is paced as the view is.
         if retitled {
-            self.overview.mark_stale();
+            self.overview.mark_stale_from_output();
         }
         // A tab shows its focused terminal's title, so only that terminal
         // can change the view, and only a changed title is offered; the view

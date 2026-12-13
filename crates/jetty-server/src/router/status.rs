@@ -173,19 +173,20 @@ impl Router {
         changed
     }
 
-    /// Marks the Overview stale, and refreshes each workspace holding one of
-    /// `ts` whose shown statuses (tab statuses or terminal views) or tab
-    /// titles (a status record's title names its tab) differ from the last
-    /// view sent: at once, or paced when `cause` is output (`pacing`). A
-    /// window whose paced view waits is skipped for output: that view
-    /// carries the change, and comparing would read folders.
+    /// Marks the Overview stale (paced when `cause` is output), and
+    /// refreshes each workspace holding one of `ts` whose shown statuses (tab
+    /// statuses or terminal views) or tab titles (a status record's title
+    /// names its tab) differ from the last view sent: at once, or paced when
+    /// `cause` is output (`pacing`). A window whose paced view waits is
+    /// skipped for output: that view carries the change, and comparing would
+    /// read folders.
     pub(super) fn status_changed(&mut self, ts: &[TerminalId], cause: ViewCause) {
         if ts.is_empty() {
             return;
         }
         // The Overview shows every terminal, so it is stale even when no
         // window holds one of `ts`.
-        self.overview.mark_stale();
+        self.overview.mark_stale_by(cause);
         let stale: Vec<WorkspaceId> = self
             .connections
             .windows()

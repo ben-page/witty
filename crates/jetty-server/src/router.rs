@@ -74,6 +74,7 @@ use context::ContextToRouter;
 use jetty_protocol::convert::session_views;
 use launch::{model_launch, path_of};
 use overview::Overview;
+use pacing::ViewCause;
 use placement::Placement;
 use preview_hold::PreviewHolds;
 use queries::LinkLookup;
@@ -164,7 +165,8 @@ pub(crate) struct Router {
     /// Every window, empty window and tray helper, and what was last sent to
     /// whom.
     connections: Connections,
-    /// Whether the Overview is to be published, and its cut warnings.
+    /// Whether the Overview is to be published, how often output may publish
+    /// it, and its cut warnings.
     overview: Overview,
     /// Everything is ending (Quit All, a shutdown, a panic): an empty window
     /// no longer keeps the server (`keeping_alive`).
@@ -260,7 +262,7 @@ impl Router {
             to_restore: Some(to_restore),
             terminals: Terminals::new(cfg.spawner, cfg.keeper, shells, tx),
             connections: Connections::new(cfg.intervals.close_grace),
-            overview: Overview::default(),
+            overview: Overview::new(cfg.intervals.view_pace),
             ending: false,
             left_to_keeper: false,
             rx,
@@ -404,8 +406,10 @@ impl Router {
         }
         // After the timers, whose views carry a pending view early; before the Overview, which a flushed view marks.
         self.flush_views();
-        // `publish_overview` takes the mark, so read it first: attention and
-        // status changes set it, and they are what the count follows.
+        // `publish_overview` takes the marks, so read them first: attention and
+        // status changes set one, and they are what the count follows. Either
+        // mark counts, so an Overview waiting for its interval does not hold
+        // the count back.
         let stale = self.overview.is_stale();
         self.publish_overview();
         if stale {
@@ -437,11 +441,7 @@ impl Router {
         if self.connections.has_overflowed() {
             return Wake::Timeout;
         }
-        let idle = !self.connections.has_windows()
-            && self.placement.is_empty()
-            && self.terminals.is_empty()
-            && self.layouts.deadline().is_none();
-        let until = if idle {
+        let until = if self.idle() {
             self.no_client_wait()
         } else {
             Some(self.next_wake(next_poll))
@@ -460,6 +460,17 @@ impl Router {
             // A timer channel, so the wait reads no clock of its own.
             recv(at(until)) -> _ => Wake::Timeout,
         }
+    }
+
+    /// Nothing for the router to wake for but a message, the shutdown or the
+    /// wait for a first client: no window, no tab waiting for placement, no
+    /// terminal, no save and no Overview waiting for its interval.
+    fn idle(&self) -> bool {
+        !self.connections.has_windows()
+            && self.placement.is_empty()
+            && self.terminals.is_empty()
+            && self.layouts.deadline().is_none()
+            && self.overview.deadline().is_none()
     }
 
     /// Quit and End Everything: stops listening (it always ends in an exit,
@@ -759,8 +770,15 @@ impl Router {
     /// Sends workspace `ws`'s view to the client showing it and updates what
     /// that client sees. A workspace removed meanwhile is skipped.
     fn refresh(&mut self, ws: WorkspaceId) {
+        self.refresh_by(ws, ViewCause::Immediate);
+    }
+
+    /// [`refresh`](Self::refresh) for a view `cause`d: one caused by
+    /// terminal output marks the Overview stale from output, so it is paced
+    /// as the view is.
+    fn refresh_by(&mut self, ws: WorkspaceId, cause: ViewCause) {
         // Titles that follow a folder change through here without `apply`.
-        self.overview.mark_stale();
+        self.overview.mark_stale_by(cause);
         let Some(wk) = self.model.workspace(ws) else {
             return;
         };
