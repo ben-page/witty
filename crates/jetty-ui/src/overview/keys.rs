@@ -27,7 +27,13 @@ use super::row_types::{GroupBy, Place, Row};
 use crate::key_tags::KeyTagger;
 use crate::key_units::KeyUnit;
 use crate::line_field::LineField;
+use crate::menus::mode::is_kept;
 use crate::shortcuts::match_action;
+
+/// The chords the Overview keeps from the menu chords: Ctrl+F goes to its
+/// search box (it would open File). Menu mode over the Overview is given
+/// these as `MenuInput::kept`; the handler below reads the same list.
+pub(crate) const OVERVIEW_KEPT: &[(Key, Modifiers)] = &[(Key::F, Modifiers::CTRL)];
 
 impl OverviewState {
     /// Handles one unit of input (a key press with its text, its keypad
@@ -107,7 +113,7 @@ impl OverviewState {
             self.push_effect(Effect::RequestPaste);
         } else if self.menu().is_some() {
             self.menu_key(*key, facts);
-        } else if *key == Key::F && modifiers.ctrl && !modifiers.alt && !modifiers.shift {
+        } else if is_kept(OVERVIEW_KEPT, *key, *modifiers) {
             self.keyboard_to_toolbar(ToolbarItem::Search);
         } else if *key == Key::Escape {
             self.escape();

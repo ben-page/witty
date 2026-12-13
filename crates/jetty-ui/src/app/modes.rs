@@ -353,14 +353,13 @@ mod tests {
             }
         }
 
-        // The Overview's own chord with menu mode on: menu mode takes every
-        // key while on, the chord too, and the Overview does not open
-        // (today's, kept).
+        // The Overview's own chord with menu mode on: a Ctrl key leaves
+        // menu mode and goes on to the shortcuts, so the Overview opens.
         let mut app = ClientApp::keyboard_on_1();
         app.toggle_menu_mode();
         app.frame(vec![press_with(Key::O, Modifiers::CTRL | Modifiers::SHIFT)]);
-        assert!(app.overview.is_none(), "menu mode took the chord");
-        assert!(app.mode.menu().is_some(), "menu mode stays on");
+        assert!(app.overview.is_some(), "the chord reached the shortcuts");
+        assert!(app.mode.menu().is_none(), "menu mode left");
 
         // Menu mode entered inside the open Overview (an Alt tap) stays.
         let mut app = ClientApp::keyboard_on_1();

@@ -343,6 +343,41 @@ fn keys_do_not_leak_during_a_preedit() {
 }
 
 #[test]
+fn no_menu_chord_while_a_preedit_shows() {
+    let mut app = app();
+    app.frame(vec![preedit("ni")]);
+    app.take_sent();
+    // Ctrl+T and Alt+T: no menu opens; the input method has the keys.
+    for mods in [Modifiers::CTRL, Modifiers::ALT] {
+        app.frame(vec![
+            key_event(Key::T, true, false, mods),
+            text("t"),
+            key_event(Key::T, false, false, mods),
+        ]);
+        assert!(app.mode.menu().is_none(), "{mods:?}");
+        assert!(app.ime.showing(), "{mods:?}: the preedit stays");
+    }
+    // Nor does an Alt tap enter menu mode.
+    app.frame(vec![
+        key_event(Key::AltLeft, true, false, Modifiers::NONE),
+        key_event(Key::AltLeft, false, false, Modifiers::ALT),
+    ]);
+    assert!(app.mode.menu().is_none(), "the Alt tap");
+    let sent = app.take_sent();
+    assert!(
+        !sent.iter().any(|m| is_key(m, term(1), KeyKind::Press)),
+        "{sent:?}"
+    );
+    // After the commit, Ctrl+T opens Tab again.
+    app.frame(vec![commit("你")]);
+    app.frame(vec![key_event(Key::T, true, false, Modifiers::CTRL)]);
+    assert_eq!(
+        app.mode.menu().map(|m| &m.mode),
+        Some(&crate::menus::mode::MenuBarMode::Open(vec![3]))
+    );
+}
+
+#[test]
 fn ime_output_is_the_keyboard_terminals_cursor_cell() {
     let mut app = app();
     let out = app

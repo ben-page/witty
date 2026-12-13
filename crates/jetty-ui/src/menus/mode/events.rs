@@ -1,8 +1,9 @@
-//! Menu mode's raw events: the lone Alt tap, Alt plus a letter, and the
+//! Menu mode's raw events: the lone Alt tap, the menu chords (Ctrl or Alt
+//! plus a top menu's letter), a Ctrl or Alt key that leaves, and the
 //! pointer and focus events that enter or leave the mode.
 
 use egui::{Event, Key, Modifiers, Pos2};
-use jetty_config::{Action, Chord};
+use jetty_config::{Action, Chord, ChordModifier, MenuSettings};
 
 use super::{MenuKey, MenuNav, key_char, menu_key};
 use crate::key_units::KeyUnit;
@@ -88,15 +89,56 @@ fn other_modifier(m: Modifiers) -> bool {
     m.ctrl || m.shift || m.command || m.mac_cmd
 }
 
-/// With Alt a chord modifier, Alt plus a top menu's letter opens that menu:
-/// `Some(index)`. Alt only: with Ctrl or Shift as well it is a shortcut.
+/// Which chord modifiers open menus (`[menus] chord_modifiers`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ChordKeys {
+    /// Ctrl plus a top menu's letter opens it.
+    pub ctrl: bool,
+    /// Alt plus a top menu's letter opens it.
+    pub alt: bool,
+}
+
+impl ChordKeys {
+    /// No menu chords.
+    pub const NONE: Self = Self {
+        ctrl: false,
+        alt: false,
+    };
+
+    /// The chord modifiers `menus` configures.
+    #[must_use]
+    pub fn of(menus: &MenuSettings) -> Self {
+        Self {
+            ctrl: menus.has_chord_modifier(ChordModifier::Ctrl),
+            alt: menus.has_chord_modifier(ChordModifier::Alt),
+        }
+    }
+}
+
+/// A menu chord opens the top menu at `Some(index)`: Ctrl alone with
+/// `chords.ctrl`, or Alt alone with `chords.alt`, plus the logical key of a
+/// top menu's letter. Ctrl+Alt (`AltGr` on Windows), Shift and the Mac
+/// Command key make it no menu chord. (egui sets `command` with Ctrl off the
+/// Mac; it is ignored.)
 #[must_use]
-pub fn alt_letter_opens(tops: &[TopMenu], key: Key, mods: Modifiers) -> Option<usize> {
-    if !mods.alt || mods.ctrl || mods.shift || mods.mac_cmd {
+pub fn menu_chord(tops: &[TopMenu], chords: ChordKeys, key: Key, mods: Modifiers) -> Option<usize> {
+    let configured = if mods.ctrl {
+        chords.ctrl
+    } else {
+        mods.alt && chords.alt
+    };
+    if !configured || (mods.ctrl && mods.alt) || mods.shift || mods.mac_cmd {
         return None;
     }
     let c = key_char(key)?;
     tops.iter().position(|t| t.letter == c)
+}
+
+/// Whether `key` with `mods` is one of the `kept` chords (Ctrl matched
+/// with egui's `command` as egui matches shortcuts).
+#[must_use]
+pub(crate) fn is_kept(kept: &[(Key, Modifiers)], key: Key, mods: Modifiers) -> bool {
+    kept.iter().any(|&(k, m)| k == key && mods.matches_exact(m))
 }
 
 /// What [`menu_event`] needs besides the event.
@@ -109,8 +151,12 @@ pub struct MenuInput<'a> {
     pub bindings: &'a [(Chord, Action)],
     /// A lone Alt tap enters menu mode (`[menus] alt_tap`).
     pub alt_tap: bool,
-    /// Alt plus a top menu's letter opens it (on when Alt is in `[menus] chord_modifiers`).
-    pub alt_letters: bool,
+    /// The chord modifiers that open menus ([`ChordKeys::NONE`] while an
+    /// input method shows a preedit).
+    pub chords: ChordKeys,
+    /// The chords the surface under the menus keeps for itself (the
+    /// Overview's Ctrl+F): with menu mode off they open no menu.
+    pub kept: &'a [(Key, Modifiers)],
     /// Whether a point is inside an open menu (a click elsewhere leaves).
     pub inside_menu: &'a dyn Fn(Pos2) -> bool,
 }
@@ -120,10 +166,14 @@ pub struct MenuInput<'a> {
 /// used it (every key and `Text` while the mode is on, and the ones that
 /// enter it), a press's text with it.
 ///
-/// Enters on a lone Alt tap (with `alt_tap`) or Alt+letter (with
-/// the Alt chord modifier); the leader chord enters through the normal shortcut
-/// path. Leaves on the leader chord or an Alt tap while on, on focus loss,
-/// and on a pointer press outside the open menus.
+/// Enters on a lone Alt tap (with `alt_tap`), or opens a menu on a menu
+/// chord ([`menu_chord`], unless the surface keeps it); the `menu_mode`
+/// chord enters through the normal shortcut path. Leaves on the `menu_mode`
+/// chord or an Alt tap while on, on focus loss, and on a pointer press
+/// outside the open menus. While on, a press with Ctrl or Alt held (other
+/// than the `menu_mode` chord and the modifier keys themselves) leaves
+/// and is `None`: it goes on to the shortcuts and the terminal, and never
+/// opens a menu. Repeats come first: a held chord keeps its menu.
 pub(crate) fn menu_event(
     nav: &mut MenuNav,
     input: &MenuInput<'_>,
@@ -178,12 +228,15 @@ pub(crate) fn menu_event(
             if *repeat && !arrow {
                 return Some(MenuKey::Consumed);
             }
+            if !leader && (modifiers.ctrl || modifiers.alt) && !is_modifier_key(*key) {
+                // A Ctrl or Alt key goes on to the program: its repeats too.
+                nav.leave();
+                nav.drop_repeats = false;
+                return None;
+            }
             let out = if leader {
                 nav.leave();
                 MenuKey::Left
-            } else if let Some(i) = alt_letter(input, *key, *modifiers) {
-                nav.open(i);
-                MenuKey::Consumed
             } else {
                 menu_key(nav, input.tops, input.open_entries, *key, *modifiers)
             };
@@ -195,8 +248,26 @@ pub(crate) fn menu_event(
     }
 }
 
+/// A modifier key itself (Shift, Ctrl, Alt, Super): pressed while Ctrl or
+/// Alt is held, it is the start of a chord, not one, and stays menu mode's
+/// (ignored) while it is on. (Its own press carries its modifier on some
+/// platforms.)
+fn is_modifier_key(key: Key) -> bool {
+    matches!(
+        key,
+        Key::ShiftLeft
+            | Key::ShiftRight
+            | Key::ControlLeft
+            | Key::ControlRight
+            | Key::AltLeft
+            | Key::AltRight
+            | Key::SuperLeft
+            | Key::SuperRight
+    )
+}
+
 /// An event while menu mode is off: drops the repeats of the key that ended
-/// the mode, and opens a menu on Alt+letter (Alt a chord modifier).
+/// the mode, and opens a menu on a menu chord the surface does not keep.
 fn off_event(nav: &mut MenuNav, input: &MenuInput<'_>, ev: &Event) -> Option<MenuKey> {
     if nav.drop_repeats {
         match ev {
@@ -212,19 +283,11 @@ fn off_event(nav: &mut MenuNav, input: &MenuInput<'_>, ev: &Event) -> Option<Men
         modifiers,
         ..
     } = ev
-        && let Some(i) = alt_letter(input, *key, *modifiers)
+        && !is_kept(input.kept, *key, *modifiers)
+        && let Some(i) = menu_chord(input.tops, input.chords, *key, *modifiers)
     {
         nav.open(i);
         return Some(MenuKey::Consumed);
     }
     None
-}
-
-/// [`alt_letter_opens`] when `alt_letters` is set.
-fn alt_letter(input: &MenuInput<'_>, key: Key, mods: Modifiers) -> Option<usize> {
-    if input.alt_letters {
-        alt_letter_opens(input.tops, key, mods)
-    } else {
-        None
-    }
 }

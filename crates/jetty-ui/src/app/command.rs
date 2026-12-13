@@ -308,6 +308,7 @@ impl ClientApp {
             workspace: ws.map(|w| w.id),
             scratch_has_keyboard: self.scratch_has_keyboard(),
             jetty_mode: self.jetty_mode,
+            chords: crate::menus::mode::ChordKeys::of(&self.settings.get().menus),
         }
     }
 

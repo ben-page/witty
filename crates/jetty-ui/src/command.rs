@@ -14,6 +14,8 @@ use jetty_protocol::{
     LayoutNode, SessionId, SessionView, SplitDir, TabId, TabView, TerminalId, WorkspaceId,
 };
 
+use crate::menus::mode::ChordKeys;
+
 mod close;
 mod fixed_keys;
 mod kind;
@@ -236,6 +238,8 @@ pub struct WindowFacts<'a> {
     pub scratch_has_keyboard: bool,
     /// Whether Jetty mode is on (app-wide).
     pub jetty_mode: bool,
+    /// The chord modifiers that open menus (`[menus] chord_modifiers`).
+    pub chords: ChordKeys,
 }
 
 #[cfg(test)]
@@ -265,6 +269,7 @@ impl WindowFacts<'static> {
             workspace: None,
             scratch_has_keyboard: false,
             jetty_mode: false,
+            chords: ChordKeys::NONE,
         }
     }
 }

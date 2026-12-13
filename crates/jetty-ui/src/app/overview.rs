@@ -258,9 +258,10 @@ impl ClientApp {
 
     /// Gives this frame's units (a key press with its text) to whoever
     /// owns the input under the Overview, asking [`Self::input_owner`] per
-    /// unit: menu mode over the Overview takes its keys; with the Overview
-    /// the owner, menu mode sees only the chords that enter it (an Alt tap,
-    /// Alt+letter, as in the window's own key pass), then the input method
+    /// unit: menu mode over the Overview takes its keys (a Ctrl or Alt key
+    /// leaves it and goes on to the overlay); with the Overview the owner,
+    /// menu mode sees only the chords that enter it (an Alt tap, a menu
+    /// chord the Overview does not keep, `OVERVIEW_KEPT`), then the input method
     /// (its events, and keys while a preedit shows), then the overlay takes
     /// the unit. Any other owner (the overlay closed, a dialog opened) ends
     /// the frame's routing. Escape with a popup open (the Show menu) only

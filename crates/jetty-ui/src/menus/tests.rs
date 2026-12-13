@@ -102,6 +102,10 @@ fn full(f: &Fixture) -> WindowFacts<'_> {
         workspace: Some(WorkspaceId::from(1)),
         scratch_has_keyboard: false,
         jetty_mode: true,
+        chords: crate::menus::mode::ChordKeys {
+            ctrl: true,
+            alt: true,
+        },
     }
 }
 

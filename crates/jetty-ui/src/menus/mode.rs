@@ -1,14 +1,19 @@
 //! Menu mode's state machine: the menu bar driven from the keyboard.
 //!
-//! Pure: it reads egui's input types but draws nothing. The leader chord
-//! (`menu_mode`, Ctrl+Shift+Space by default) or a lone Alt tap enters menu
-//! mode; then a top menu's letter opens it, an entry's letter runs it (or
-//! opens its submenu), and Esc backs out one level. While menu mode is on,
+//! Pure: it reads egui's input types but draws nothing. A menu chord (Ctrl
+//! or Alt, as `[menus] chord_modifiers` sets, plus a top menu's letter)
+//! opens that menu; a lone Alt tap enters menu mode at the bar, and so does
+//! the `menu_mode` action when it is bound (it ships unbound). Then a top
+//! menu's letter opens it, an entry's plain letter (Shift ignored) runs it
+//! or opens its submenu, and Esc backs out one level. While menu mode is on,
 //! every key (with its text) and every `Text` event belongs to it, so
-//! nothing reaches a terminal.
+//! nothing reaches a terminal, except a key pressed with Ctrl or Alt: it
+//! ends menu mode and goes on to the shortcuts and the terminal, never
+//! opening a menu.
 //!
 //! The module `events` holds the raw events that enter or leave the mode: the
-//! lone Alt tap, Alt plus a letter, and the pointer and focus events.
+//! lone Alt tap, the menu chords, a Ctrl or Alt key, and the pointer and
+//! focus events.
 
 use egui::{Key, Modifiers};
 
@@ -18,9 +23,9 @@ use crate::menus::tree::{Entry, EntryKind, TopMenu};
 mod events;
 
 #[cfg(test)]
-pub use events::alt_letter_opens;
-pub(crate) use events::menu_event;
-pub use events::{AltTap, MenuInput};
+pub use events::menu_chord;
+pub use events::{AltTap, ChordKeys, MenuInput};
+pub(crate) use events::{is_kept, menu_event};
 
 /// Where menu mode is.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -159,8 +164,8 @@ fn step(entries: &[Entry], from: Option<usize>, back: bool) -> Option<usize> {
 /// disabled entry is `Consumed`. Esc goes back one level (`Open([i])` →
 /// `Bar`, `Bar` → `Off` = `Left`). Up/Down move `highlight` and Enter
 /// activates it; Left/Right switch top menus, or close/open a submenu.
-/// Every other key is `Consumed`. The leader chord, the Alt tap and key
-/// repeats (only the arrows' act) are [`menu_event`]'s.
+/// Every other key is `Consumed`. The `menu_mode` chord, the Alt tap, a Ctrl
+/// or Alt key and key repeats (only the arrows' act) are [`menu_event`]'s.
 ///
 /// `open_entries(path)` gives the entries of the level `path` opens.
 pub fn menu_key(

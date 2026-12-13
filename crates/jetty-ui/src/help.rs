@@ -200,6 +200,56 @@ mod tests {
     }
 
     #[test]
+    fn the_menu_chord_row_follows_chord_modifiers() {
+        use crate::menus::mode::ChordKeys;
+        let bound = bindings(&KeyOverrides::default()).unwrap();
+        let rows = |ctrl, alt| {
+            let f = WindowFacts {
+                chords: ChordKeys { ctrl, alt },
+                ..facts(&bound, &[], &[])
+            };
+            shortcut_rows(&f, true)
+        };
+        let at =
+            |rows: &[(String, ShortcutKeys)], what: &str| rows.iter().position(|(w, _)| w == what);
+        for (ctrl, alt, text) in [
+            (
+                true,
+                true,
+                "Ctrl or Alt plus a menu's letter opens it; then the entry's letter",
+            ),
+            (
+                true,
+                false,
+                "Ctrl plus a menu's letter opens it; then the entry's letter",
+            ),
+            (
+                false,
+                true,
+                "Alt plus a menu's letter opens it; then the entry's letter",
+            ),
+        ] {
+            let rows = rows(ctrl, alt);
+            let chords = at(&rows, "Menu chords");
+            assert_eq!(
+                chords.map(|i| &rows[i].1),
+                Some(&Prose(text.to_owned())),
+                "{ctrl} {alt}"
+            );
+            assert_eq!(
+                chords.map(|i| i + 1),
+                at(&rows, "Menu mode (Alt tap)"),
+                "the first of the fixed keys"
+            );
+        }
+        assert_eq!(
+            at(&rows(false, false), "Menu chords"),
+            None,
+            "no chord modifier"
+        );
+    }
+
+    #[test]
     fn the_overview_s_keys_are_listed() {
         let bound = bindings(&KeyOverrides::default()).unwrap();
         let text = |mode| {

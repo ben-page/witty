@@ -7,6 +7,7 @@ use jetty_config::Action;
 use super::WindowFacts;
 use super::rules::opens;
 use crate::chords::chord_text;
+use crate::menus::mode::ChordKeys;
 
 /// What a fixed-keys row shows.
 #[derive(Clone, Copy, Debug)]
@@ -39,12 +40,21 @@ fn when_alt_tap(_: &WindowFacts<'_>, alt_tap: bool) -> bool {
     alt_tap
 }
 
-/// The fixed keys of menu mode (the Alt tap), resize mode, the search bar,
-/// select mode and the Overview, in the order Help lists them, after the
-/// table's chords and the profiles'. The chord that enters menu mode, opens
-/// the search bar, turns select mode on or opens the Overview is a row of the
-/// table.
-pub const FIXED_KEYS: [FixedKeyRow; 7] = [
+fn when_chords(facts: &WindowFacts<'_>, _: bool) -> bool {
+    facts.chords != ChordKeys::NONE
+}
+
+/// The fixed keys of the menu chords, menu mode (the Alt tap), resize mode,
+/// the search bar, select mode and the Overview, in the order Help lists
+/// them, after the table's chords and the profiles'. The chord that enters
+/// menu mode, opens the search bar, turns select mode on or opens the
+/// Overview is a row of the table.
+pub const FIXED_KEYS: [FixedKeyRow; 8] = [
+    FixedKeyRow {
+        what: "Menu chords",
+        keys: FixedKeys::Built(menu_chord_keys),
+        shown: when_chords,
+    },
     FixedKeyRow {
         what: "Menu mode (Alt tap)",
         keys: FixedKeys::Chord(&["Alt"]),
@@ -83,6 +93,16 @@ pub const FIXED_KEYS: [FixedKeyRow; 7] = [
         shown: always,
     },
 ];
+
+/// The menu chords: the chord modifiers `[menus] chord_modifiers` sets.
+fn menu_chord_keys(facts: &WindowFacts<'_>) -> String {
+    let modifiers = match (facts.chords.ctrl, facts.chords.alt) {
+        (true, true) => "Ctrl or Alt",
+        (true, false) => "Ctrl",
+        (false, _) => "Alt",
+    };
+    format!("{modifiers} plus a menu's letter opens it; then the entry's letter")
+}
 
 /// Select mode's keys; the copy and select mode chords act in the mode too.
 fn select_mode_keys(facts: &WindowFacts<'_>) -> String {

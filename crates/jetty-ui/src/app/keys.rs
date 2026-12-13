@@ -197,7 +197,8 @@ impl ClientApp {
     /// every unit (the bar after the input method, which types into it); the
     /// press that closed the bar or left select mode (its chord, say) types
     /// nothing, since its text is in its unit. Otherwise menu mode sees the
-    /// unit (its keys while on; the Alt tap that enters it while off).
+    /// unit (its keys while on, but for a Ctrl or Alt key, which leaves and
+    /// goes on; the Alt tap and the menu chords that enter it while off).
     fn mode_event(&mut self, unit: &KeyUnit<'_>) -> bool {
         match self.mode {
             KeyMode::Search(_) => self.ime_event(unit) || self.search_event(unit),
@@ -805,19 +806,47 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
             "the second Escape closes the overlay"
         );
 
-        // Alt+E with menu mode off opens Edit; the overlay's search box sees
-        // neither the press nor its text.
+        // With the default chords, Ctrl+F is the Overview's own (it goes to
+        // the search box) while Ctrl+E and Alt+E open Edit; the overlay's
+        // search box sees neither the press nor its text.
         let mut app = overview();
-        app.frame(vec![press_with(Key::F, Modifiers::CTRL)]);
+        app.frame(vec![
+            press_with(Key::F, Modifiers::CTRL),
+            release(Key::F, Modifiers::CTRL),
+        ]);
+        assert!(app.mode.menu().is_none(), "Ctrl+F opened no menu");
         app.frame(vec![press(Key::B), text("b")]);
         assert_eq!(query(&app).as_deref(), Some("b"), "the search box types");
-        app.frame(vec![press_with(Key::E, Modifiers::ALT), text("e")]);
-        assert_eq!(
-            app.mode.menu().map(|m| &m.mode),
-            Some(&crate::menus::mode::MenuBarMode::Open(vec![1])),
-            "Alt+E opened Edit"
-        );
-        assert_eq!(query(&app).as_deref(), Some("b"), "the overlay saw neither");
+        for chord in [Modifiers::ALT, Modifiers::CTRL] {
+            app.frame(vec![
+                press_with(Key::E, chord),
+                text("e"),
+                release(Key::E, chord),
+            ]);
+            assert_eq!(
+                app.mode.menu().map(|m| &m.mode),
+                Some(&crate::menus::mode::MenuBarMode::Open(vec![1])),
+                "{chord:?}+E opened Edit"
+            );
+            assert_eq!(query(&app).as_deref(), Some("b"), "the overlay saw neither");
+            app.frame(tap(Key::Escape));
+            app.frame(tap(Key::Escape));
+            assert!(app.mode.menu().is_none());
+        }
+        // Ctrl+F with a menu open, the keyboard in the list: menu mode ends
+        // and the overlay has it.
+        app.frame(vec![press(Key::ArrowDown)]);
+        app.frame(vec![press(Key::C), text("c")]);
+        assert_eq!(query(&app).as_deref(), Some("b"), "the list has the keys");
+        app.frame(vec![
+            press_with(Key::E, Modifiers::ALT),
+            release(Key::E, Modifiers::ALT),
+        ]);
+        assert!(app.mode.menu().is_some(), "Alt+E opened Edit");
+        app.frame(vec![press_with(Key::F, Modifiers::CTRL)]);
+        assert!(app.mode.menu().is_none(), "Ctrl+F left menu mode");
+        app.frame(vec![press(Key::C), text("c")]);
+        assert_eq!(query(&app).as_deref(), Some("bc"), "back in the search box");
 
         // A menu letter that opens a dialog mid-frame (Help ▸ About): the
         // frame's later keys reach neither the overlay nor menu mode.
@@ -1115,5 +1144,84 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
             .filter(|m| matches!(m, jetty_protocol::ClientMsg::SetJettyMode { .. }))
             .count();
         assert_eq!(flips, 1, "{sent:?}");
+    }
+
+    /// Whether `m` is a key press sent to terminal 1 for the character `c`
+    /// with Ctrl (`ctrl`) or not.
+    fn key_to_1(m: &ClientMsg, c: char, ctrl: bool) -> bool {
+        matches!(m, ClientMsg::Key { term: t, event }
+            if *t == term(1)
+                && event.kind == KeyKind::Press
+                && event.key == jetty_protocol::KeyCode::Char(c)
+                && (event.mods & 4 != 0) == ctrl)
+    }
+
+    #[test]
+    fn alt_chord_text_never_reaches_the_terminal() {
+        use crate::menus::mode::MenuBarMode;
+        use crate::test_events::{press_with, release, text};
+        use egui::Modifiers;
+        let mut app = ClientApp::keyboard_on_1();
+        app.take_sent();
+        // Linux sends Alt+T as a press and the text it typed.
+        app.frame(vec![
+            press_with(Key::T, Modifiers::ALT),
+            text("t"),
+            release(Key::T, Modifiers::ALT),
+        ]);
+        assert_eq!(
+            app.mode.menu().map(|m| &m.mode),
+            Some(&MenuBarMode::Open(vec![3])),
+            "Alt+T opened Tab"
+        );
+        let sent = app.take_sent();
+        assert!(
+            !sent
+                .iter()
+                .any(|m| matches!(m, ClientMsg::Key { .. } | ClientMsg::Text { .. })),
+            "{sent:?}"
+        );
+        // The text alone in the next frame (a late `Text`) is menu mode's too.
+        app.frame(vec![text("t")]);
+        let sent = app.take_sent();
+        assert!(
+            !sent
+                .iter()
+                .any(|m| matches!(m, ClientMsg::Key { .. } | ClientMsg::Text { .. })),
+            "{sent:?}"
+        );
+    }
+
+    #[test]
+    fn ctrl_t_then_ctrl_c_sends_ctrl_c() {
+        use crate::menus::mode::MenuBarMode;
+        use crate::test_events::{press_with, release};
+        use egui::Modifiers;
+        let mut app = ClientApp::keyboard_on_1();
+        app.take_sent();
+        app.frame(vec![
+            press_with(Key::T, Modifiers::CTRL),
+            release(Key::T, Modifiers::CTRL),
+        ]);
+        assert_eq!(
+            app.mode.menu().map(|m| &m.mode),
+            Some(&MenuBarMode::Open(vec![3])),
+            "Ctrl+T opened Tab"
+        );
+        assert!(app.take_sent().iter().all(|m| !key_to_1(m, 't', true)));
+        app.frame(vec![press_with(Key::C, Modifiers::CTRL)]);
+        assert!(app.mode.menu().is_none(), "the menu closed");
+        let sent = app.take_sent();
+        assert!(sent.iter().any(|m| key_to_1(m, 'c', true)), "{sent:?}");
+        // Ctrl+C, Ctrl+D and Ctrl+Z with no menu open reach the program.
+        for (key, c) in [(Key::C, 'c'), (Key::D, 'd'), (Key::Z, 'z')] {
+            app.frame(vec![
+                release(Key::C, Modifiers::CTRL),
+                press_with(key, Modifiers::CTRL),
+            ]);
+            assert!(app.mode.menu().is_none());
+            let sent = app.take_sent();
+            assert!(sent.iter().any(|m| key_to_1(m, c, true)), "{c}: {sent:?}");
+        }
     }
 }

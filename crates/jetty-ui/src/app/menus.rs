@@ -9,11 +9,12 @@
 
 use super::ClientApp;
 use crate::command::Command;
-use crate::key_mode::KeyMode;
+use crate::key_mode::{KeyMode, Over};
 use crate::key_units::KeyUnit;
-use crate::menus::mode::{MenuBarMode, MenuInput, MenuKey, MenuNav, MenuOn, menu_event};
+use crate::menus::mode::{ChordKeys, MenuBarMode, MenuInput, MenuKey, MenuNav, MenuOn, menu_event};
 use crate::menus::tree::TOP_MENUS;
 use crate::menus::{menu_popup_id, path_entries};
+use crate::overview::OVERVIEW_KEPT;
 
 impl ClientApp {
     /// Gives `unit` to menu mode first: `true` when it belongs to menu mode
@@ -34,16 +35,24 @@ impl ClientApp {
                 self.layer_at(pos)
                     .is_some_and(|l| (0..depth).any(|d| l.id == menu_popup_id(d)))
             };
+            // While an input method shows a preedit, Ctrl and Alt keys are
+            // its own: no menu chord and no Alt tap.
+            let composing = self.ime.showing();
+            let menus = &self.settings.get().menus;
             let input = MenuInput {
                 tops: TOP_MENUS,
                 open_entries: &open,
                 bindings: &self.bindings,
-                alt_tap: self.settings.get().menus.alt_tap,
-                alt_letters: self
-                    .settings
-                    .get()
-                    .menus
-                    .has_chord_modifier(jetty_config::ChordModifier::Alt),
+                alt_tap: menus.alt_tap && !composing,
+                chords: if composing {
+                    ChordKeys::NONE
+                } else {
+                    ChordKeys::of(menus)
+                },
+                kept: match self.surface() {
+                    Over::Overview => OVERVIEW_KEPT,
+                    Over::Panes => &[],
+                },
                 inside_menu: &inside,
             };
             route_in_menu_mode(&mut nav, &input, std::slice::from_ref(unit))
@@ -134,7 +143,8 @@ mod tests {
             open_entries: &file_menu,
             bindings: &bindings,
             alt_tap: true,
-            alt_letters: false,
+            chords: ChordKeys::NONE,
+            kept: &[],
             inside_menu: &outside,
         };
         route_in_menu_mode(nav, &input, &units)

@@ -17,9 +17,9 @@ fn term() -> TerminalId {
 }
 
 /// The entries of one top menu: Terminal has a disabled Copy, a submenu
-/// at index 1, a separator and Paste; Tab has New Tab with Profile (two
-/// profiles keyed 1 and 2); Workspace has New Window keyed w (the letter
-/// that opens Workspace).
+/// at index 1, a separator and Paste; Edit has New Tab and New Tab with
+/// Profile (two profiles keyed 1 and 2); Tab has New Tab keyed n; Workspace
+/// has New Window keyed w (the letter that opens Workspace).
 fn menu(top: usize) -> Vec<Entry> {
     match top {
         0 => vec![
@@ -43,6 +43,7 @@ fn menu(top: usize) -> Vec<Entry> {
             )
             .letter('t'),
         ],
+        3 => vec![Entry::command("New Tab", Command::NewTab).letter('n')],
         4 => vec![
             Entry::command("New Window", Command::NewWindow).letter('w'),
             Entry::separator(),
@@ -242,7 +243,7 @@ fn arrows_and_enter_navigate() {
     assert_eq!((n.mode.clone(), n.highlight), (MenuBarMode::Bar, Some(1)));
 }
 
-// ---- Events: the leader chord, the Alt tap, Alt+letter ----
+// ---- Events: the `menu_mode` chord, the Alt tap, the menu chords ----
 
 fn bindings() -> Vec<(Chord, Action)> {
     // `menu_mode` ships unbound; these tests bind its old chord.
@@ -258,16 +259,23 @@ fn outside(_: Pos2) -> bool {
     false
 }
 
-fn input(bindings: &[(Chord, Action)], alt_tap: bool, alt_letters: bool) -> MenuInput<'_> {
+fn input(bindings: &[(Chord, Action)], alt_tap: bool, chords: ChordKeys) -> MenuInput<'_> {
     MenuInput {
         tops: TOP_MENUS,
         open_entries: &open,
         bindings,
         alt_tap,
-        alt_letters,
+        chords,
+        kept: &[],
         inside_menu: &outside,
     }
 }
+
+/// Both chord modifiers, as `[menus] chord_modifiers` ships.
+const BOTH: ChordKeys = ChordKeys {
+    ctrl: true,
+    alt: true,
+};
 
 fn key_ev(key: Key, pressed: bool, modifiers: Modifiers) -> Event {
     Event::Key {
@@ -295,7 +303,7 @@ fn ctrl_shift() -> Modifiers {
 #[test]
 fn leader_and_tap_toggle_off() {
     let b = bindings();
-    let inp = input(&b, true, false);
+    let inp = input(&b, true, ChordKeys::NONE);
     let leader = key_ev(Key::Space, true, ctrl_shift());
     assert_eq!(
         b.iter()
@@ -335,7 +343,7 @@ fn leader_and_tap_toggle_off() {
     assert_eq!(menu_event(&mut n, &inp, &alt_down()), None);
     assert_eq!(menu_event(&mut n, &inp, &alt_up()), Some(MenuKey::Consumed));
     assert_eq!(n.mode, MenuBarMode::Bar);
-    let no_tap = input(&b, false, false);
+    let no_tap = input(&b, false, ChordKeys::NONE);
     let mut n = MenuNav::default();
     assert_eq!(menu_event(&mut n, &no_tap, &alt_down()), None);
     assert_eq!(menu_event(&mut n, &no_tap, &alt_up()), None);
@@ -393,7 +401,7 @@ fn alt_tap_detects_only_a_lone_tap() {
 #[test]
 fn held_letters_and_enter_do_not_repeat_but_arrows_do() {
     let b = bindings();
-    let inp = input(&b, true, false);
+    let inp = input(&b, true, ChordKeys::NONE);
     let repeat = |key| Event::Key {
         key,
         physical_key: Some(key),
@@ -483,49 +491,285 @@ fn alt_tab_away_is_not_a_tap() {
 }
 
 #[test]
-fn alt_letter_opens_only_top_letters() {
-    assert_eq!(alt_letter_opens(TOP_MENUS, Key::T, Modifiers::ALT), Some(3));
-    assert_eq!(alt_letter_opens(TOP_MENUS, Key::W, Modifiers::ALT), Some(4));
-    assert_eq!(alt_letter_opens(TOP_MENUS, Key::N, Modifiers::ALT), None);
-    assert_eq!(alt_letter_opens(TOP_MENUS, Key::Q, Modifiers::ALT), None);
-    assert_eq!(
-        alt_letter_opens(TOP_MENUS, Key::T, Modifiers::ALT | Modifiers::SHIFT),
-        None
-    );
-    assert_eq!(
-        alt_letter_opens(TOP_MENUS, Key::T, Modifiers::ALT | Modifiers::CTRL),
-        None
-    );
-    assert_eq!(alt_letter_opens(TOP_MENUS, Key::T, none()), None);
-}
-
-#[test]
-fn alt_letters_open_the_new_menus() {
-    for (key, index) in [
-        (Key::F, Some(0)),
-        (Key::E, Some(1)),
-        (Key::P, Some(2)),
-        (Key::T, Some(3)),
-        (Key::V, None),
-        (Key::A, None),
-    ] {
+fn menu_chord_opens_on_ctrl_or_alt_and_a_top_letter() {
+    for (i, top) in TOP_MENUS.iter().enumerate() {
+        let key = key_of(top.letter);
+        for mods in [Modifiers::CTRL, Modifiers::ALT] {
+            assert_eq!(
+                menu_chord(TOP_MENUS, BOTH, key, mods),
+                Some(i),
+                "{mods:?} {key:?}"
+            );
+        }
+        // egui-winit reports Ctrl as Command too off the Mac.
         assert_eq!(
-            alt_letter_opens(TOP_MENUS, key, Modifiers::ALT),
-            index,
+            menu_chord(TOP_MENUS, BOTH, key, Modifiers::CTRL | Modifiers::COMMAND),
+            Some(i),
             "{key:?}"
         );
+        assert_eq!(menu_chord(TOP_MENUS, BOTH, key, none()), None, "{key:?}");
     }
 }
 
 #[test]
-fn alt_letters_open_menus_only_when_on() {
+fn menu_chord_needs_a_configured_modifier() {
+    let ctrl_only = ChordKeys {
+        ctrl: true,
+        alt: false,
+    };
+    let alt_only = ChordKeys {
+        ctrl: false,
+        alt: true,
+    };
+    assert_eq!(
+        menu_chord(TOP_MENUS, ctrl_only, Key::T, Modifiers::CTRL),
+        Some(3)
+    );
+    assert_eq!(
+        menu_chord(TOP_MENUS, ctrl_only, Key::T, Modifiers::ALT),
+        None
+    );
+    assert_eq!(
+        menu_chord(TOP_MENUS, alt_only, Key::T, Modifiers::ALT),
+        Some(3)
+    );
+    assert_eq!(
+        menu_chord(TOP_MENUS, alt_only, Key::T, Modifiers::CTRL),
+        None
+    );
+    for mods in [Modifiers::CTRL, Modifiers::ALT] {
+        assert_eq!(menu_chord(TOP_MENUS, ChordKeys::NONE, Key::T, mods), None);
+    }
+    // From the settings.
+    let mut menus = jetty_config::MenuSettings::default();
+    assert_eq!(ChordKeys::of(&menus), BOTH);
+    menus.chord_modifiers = vec![jetty_config::ChordModifier::Alt];
+    assert_eq!(ChordKeys::of(&menus), alt_only);
+    menus.chord_modifiers = vec![jetty_config::ChordModifier::Ctrl];
+    assert_eq!(ChordKeys::of(&menus), ctrl_only);
+    menus.chord_modifiers.clear();
+    assert_eq!(ChordKeys::of(&menus), ChordKeys::NONE);
+}
+
+#[test]
+fn ctrl_alt_and_shifted_letters_are_never_menu_chords() {
+    for mods in [
+        Modifiers::CTRL | Modifiers::ALT,
+        Modifiers::CTRL | Modifiers::SHIFT,
+        Modifiers::ALT | Modifiers::SHIFT,
+        Modifiers::CTRL | Modifiers::ALT | Modifiers::SHIFT,
+        Modifiers::CTRL | Modifiers::MAC_CMD,
+        Modifiers::MAC_CMD,
+    ] {
+        assert_eq!(menu_chord(TOP_MENUS, BOTH, Key::T, mods), None, "{mods:?}");
+    }
+}
+
+#[test]
+fn ctrl_c_d_z_and_other_letters_open_nothing() {
+    for (key, mods) in [
+        (Key::C, Modifiers::CTRL),
+        (Key::D, Modifiers::CTRL),
+        (Key::Z, Modifiers::CTRL),
+        (Key::A, Modifiers::CTRL),
+        (Key::X, Modifiers::ALT),
+        (Key::Num1, Modifiers::CTRL),
+        (Key::F1, Modifiers::CTRL),
+    ] {
+        assert_eq!(
+            menu_chord(TOP_MENUS, BOTH, key, mods),
+            None,
+            "{mods:?} {key:?}"
+        );
+        // Through the event path: nothing opens, the key goes on.
+        let b = bindings();
+        let mut n = MenuNav::default();
+        assert_eq!(
+            menu_event(&mut n, &input(&b, true, BOTH), &key_ev(key, true, mods)),
+            None
+        );
+        assert_eq!(n.mode, MenuBarMode::Off, "{mods:?} {key:?}");
+    }
+}
+
+#[test]
+fn a_chord_then_a_plain_letter_runs_the_entry() {
+    let b = bindings();
+    let inp = input(&b, true, BOTH);
+    for (chord, entry) in [
+        (Modifiers::CTRL, none()),
+        (Modifiers::ALT, none()),
+        (Modifiers::CTRL, Modifiers::SHIFT),
+    ] {
+        let mut n = MenuNav::default();
+        assert_eq!(
+            menu_event(&mut n, &inp, &key_ev(Key::T, true, chord)),
+            Some(MenuKey::Consumed)
+        );
+        assert_eq!(n.mode, opened(&[3]), "{chord:?}");
+        // The chord modifier is let go first.
+        assert_eq!(
+            menu_event(&mut n, &inp, &key_ev(Key::T, false, chord)),
+            Some(MenuKey::Consumed)
+        );
+        assert_eq!(
+            menu_event(&mut n, &inp, &key_ev(Key::N, true, entry)),
+            Some(MenuKey::Run(Command::NewTab)),
+            "{chord:?} then {entry:?}"
+        );
+        assert_eq!(n.mode, MenuBarMode::Off);
+    }
+}
+
+/// A repeat of `key` held with `mods`.
+fn repeat_ev(key: Key, mods: Modifiers) -> Event {
+    Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed: true,
+        repeat: true,
+        modifiers: mods,
+    }
+}
+
+#[test]
+fn a_ctrl_key_in_menu_mode_leaves_and_goes_on() {
+    let b = bindings();
+    let inp = input(&b, true, BOTH);
+    let ctrl = |key| key_ev(key, true, Modifiers::CTRL);
+
+    // Ctrl+T then Ctrl+C: the second leaves and goes on; its repeat goes on
+    // too (it is not dropped as a key that ended the mode by itself is).
+    let mut n = MenuNav::default();
+    assert_eq!(
+        menu_event(&mut n, &inp, &ctrl(Key::T)),
+        Some(MenuKey::Consumed)
+    );
+    assert_eq!(n.mode, opened(&[3]));
+    assert_eq!(menu_event(&mut n, &inp, &ctrl(Key::C)), None);
+    assert_eq!(n.mode, MenuBarMode::Off);
+    assert_eq!(
+        menu_event(&mut n, &inp, &repeat_ev(Key::C, Modifiers::CTRL)),
+        None
+    );
+
+    // The same from the Alt tap's bar, and from a submenu: Ctrl or Alt, a
+    // top letter included, never opens a menu.
+    for (mode, key, mods) in [
+        (MenuBarMode::Bar, Key::C, Modifiers::CTRL),
+        (MenuBarMode::Bar, Key::T, Modifiers::CTRL),
+        (MenuBarMode::Bar, Key::E, Modifiers::ALT),
+        (opened(&[1, 1]), Key::B, Modifiers::ALT),
+        (opened(&[4]), Key::ArrowDown, Modifiers::CTRL),
+        (opened(&[4]), Key::T, Modifiers::CTRL | Modifiers::SHIFT),
+    ] {
+        let mut n = nav(mode.clone());
+        assert_eq!(
+            menu_event(&mut n, &inp, &key_ev(key, true, mods)),
+            None,
+            "{mode:?} {mods:?} {key:?}"
+        );
+        assert_eq!(n.mode, MenuBarMode::Off, "{mode:?} {mods:?} {key:?}");
+    }
+
+    // Ctrl+P, Ctrl+P: the first opens Pane, the second goes on.
+    let mut n = MenuNav::default();
+    assert_eq!(
+        menu_event(&mut n, &inp, &ctrl(Key::P)),
+        Some(MenuKey::Consumed)
+    );
+    assert_eq!(n.mode, opened(&[2]));
+    assert_eq!(
+        menu_event(&mut n, &inp, &key_ev(Key::P, false, Modifiers::CTRL)),
+        Some(MenuKey::Consumed)
+    );
+    assert_eq!(menu_event(&mut n, &inp, &ctrl(Key::P)), None);
+    assert_eq!(n.mode, MenuBarMode::Off, "no menu open");
+
+    // The modifier keys themselves (pressed to start a chord, their own
+    // modifier set as some platforms report it) are menu mode's: they
+    // leave nothing.
+    for (key, mods) in [
+        (Key::ControlLeft, Modifiers::CTRL),
+        (Key::ControlRight, Modifiers::CTRL),
+        (Key::AltLeft, Modifiers::ALT),
+        (Key::AltRight, Modifiers::ALT),
+        (Key::ShiftLeft, Modifiers::CTRL | Modifiers::SHIFT),
+        (Key::SuperLeft, Modifiers::CTRL),
+    ] {
+        let mut n = nav(opened(&[3]));
+        assert_eq!(
+            menu_event(&mut n, &inp, &key_ev(key, true, mods)),
+            Some(MenuKey::Consumed),
+            "{key:?}"
+        );
+        assert_eq!(n.mode, opened(&[3]), "{key:?}");
+    }
+}
+
+#[test]
+fn a_held_chord_keeps_its_menu() {
+    let b = bindings();
+    let inp = input(&b, true, BOTH);
+    let mut n = MenuNav::default();
+    assert_eq!(
+        menu_event(&mut n, &inp, &key_ev(Key::T, true, Modifiers::CTRL)),
+        Some(MenuKey::Consumed)
+    );
+    for _ in 0..3 {
+        assert_eq!(
+            menu_event(&mut n, &inp, &repeat_ev(Key::T, Modifiers::CTRL)),
+            Some(MenuKey::Consumed)
+        );
+        assert_eq!(n.mode, opened(&[3]));
+    }
+}
+
+#[test]
+fn a_kept_chord_is_the_surfaces() {
+    let b = bindings();
+    let kept = [(Key::F, Modifiers::CTRL)];
+    let inp = MenuInput {
+        kept: &kept,
+        ..input(&b, true, BOTH)
+    };
+    let mut n = MenuNav::default();
+    // Off the Mac egui-winit sets Command with Ctrl: still the kept chord.
+    for mods in [Modifiers::CTRL, Modifiers::CTRL | Modifiers::COMMAND] {
+        assert_eq!(menu_event(&mut n, &inp, &key_ev(Key::F, true, mods)), None);
+        assert_eq!(n.mode, MenuBarMode::Off);
+    }
+    // Alt+F is not the kept chord: it opens File.
+    assert_eq!(
+        menu_event(&mut n, &inp, &key_ev(Key::F, true, Modifiers::ALT)),
+        Some(MenuKey::Consumed)
+    );
+    assert_eq!(n.mode, opened(&[0]));
+}
+
+#[test]
+fn an_alt_chord_opens_only_with_alt_configured() {
     let b = bindings();
     let alt_f = key_ev(Key::F, true, Modifiers::ALT);
     let mut n = MenuNav::default();
-    assert_eq!(menu_event(&mut n, &input(&b, true, false), &alt_f), None);
+    assert_eq!(
+        menu_event(&mut n, &input(&b, true, ChordKeys::NONE), &alt_f),
+        None
+    );
     assert_eq!(n.mode, MenuBarMode::Off);
     assert_eq!(
-        menu_event(&mut n, &input(&b, true, true), &alt_f),
+        menu_event(
+            &mut n,
+            &input(
+                &b,
+                true,
+                ChordKeys {
+                    ctrl: false,
+                    alt: true
+                }
+            ),
+            &alt_f
+        ),
         Some(MenuKey::Consumed)
     );
     assert_eq!(n.mode, opened(&[0]));
@@ -544,13 +788,16 @@ fn a_click_outside_the_menus_leaves() {
     let inside = |_: Pos2| true;
     let inp = MenuInput {
         inside_menu: &inside,
-        ..input(&b, true, false)
+        ..input(&b, true, ChordKeys::NONE)
     };
     // Inside: egui handles the click; the mode stays.
     assert_eq!(menu_event(&mut n, &inp, &click), None);
     assert_eq!(n.mode, opened(&[1]));
     // Outside: the mode ends, and the click goes on as usual.
-    assert_eq!(menu_event(&mut n, &input(&b, true, false), &click), None);
+    assert_eq!(
+        menu_event(&mut n, &input(&b, true, ChordKeys::NONE), &click),
+        None
+    );
     assert_eq!(n.mode, MenuBarMode::Off);
 }
 
