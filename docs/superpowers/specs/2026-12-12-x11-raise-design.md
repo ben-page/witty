@@ -209,8 +209,8 @@ Its setup, measured on 2026-12-12 on the owner's machine (KDE Plasma on Wayland)
 
 eframe drops winit's request serial and keeps one token, so by itself it cannot drop the answer to a replaced request.
 The eframe `TokenSource` emulates the contract instead of loosening it: it counts the requests in flight and drops
-answers until the newest request's answer arrives. winit answers X11 requests in order, on one channel. The existing
-conformance suite for the trait runs against it.
+answers until the newest request's answer arrives. winit answers X11 requests in order, on one channel. No conformance
+suite for the token contract exists today; the adapter's own tests pin it.
 
 ## Left to the plan
 
