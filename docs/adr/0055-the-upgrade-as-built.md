@@ -34,10 +34,13 @@ what is saved each workspace's, tab's and terminal's id, which every restore kee
   descriptor copies fail when asked tells its windows `UpgradeAborted` and drops the channel: the new server aborts
   (step 4), and the new window offers End Old Terminals… (Restart Now…'s stop and start, after a confirmation listing
   the terminals) and Keep Old Build.
-- **Input a program has not read is never cut off.** The pause stops only the readers: after it, the old server waits
-  for every terminal's writer to have written the input it holds (`TerminalIo::input_waiting`), and one still
-  holding some aborts the upgrade before any window is told `Upgrading`, since what waits in a writer would be lost
-  when the old server exits. No re-run is typed while an upgrade runs.
+- **Input typed or pasted that a terminal took before the upgrade began is never cut off; input that reaches the old
+  server once it has begun is dropped, even if the upgrade aborts, and a mouse release the server writes itself
+  during it is not held (#510).** The pause stops only the readers: after it, the old server waits for every
+  terminal's writer to have written the input it holds (`TerminalIo::input_waiting`), and one still holding some
+  aborts the upgrade before any window is told `Upgrading`, since what waits in a writer would be lost when the old
+  server exits. No re-run is typed while an upgrade runs, and one still pending when the upgrade succeeds is dropped,
+  not carried (#510).
 
 ### Windows return through the layout
 - **Every saved id is kept, in every restore.** Saved workspaces, tabs and terminals keep their ids (`Model::restore`),
