@@ -37,8 +37,11 @@ use crate::new_button::NewShortcuts;
 use crate::settings_port::SettingsPort;
 use crate::settings_state::SettingsState;
 
-/// What a window with no render state is built from: the parts
-/// `ClientApp::new` takes from its options and its renderer.
+/// What a window with no render state is built from: the parts that differ
+/// between the tests' app and a bench's window (the egui context, the
+/// settings and their port, the connection, the link worker, the client
+/// state's store, the system fonts and the cell size).
+/// `ClientApp::from_parts` says how it sets every other field.
 pub(super) struct Parts {
     /// The egui context the window runs in.
     pub(super) ctx: egui::Context,
@@ -81,9 +84,18 @@ pub struct HeadlessPorts {
 }
 
 impl ClientApp {
-    /// The window built from `p`, with no render state: every field as
-    /// `ClientApp::new` sets it, but the renderer's, the connection's and
-    /// the ports', which `p` gives.
+    /// The window built from `p`, with no render state. The fields `p`
+    /// names come from `p`; the chrome's colors, the bindings and the
+    /// profiles come from its settings, as `ClientApp::new` derives them.
+    /// Every other field is as `ClientApp::new` sets it for options with no
+    /// launch extras: no client or editor environment, home, settings path,
+    /// saved client state, open-window hook, latency trace, screenshot, debug
+    /// actions, palette sources, grid target, Overview to open or attach
+    /// target, a default window failure with no device to lose, and an
+    /// opaque window (`window.opacity` is not read) at one pixel per point.
+    /// Unlike `ClientApp::new`, it gives the settings port no wake (no
+    /// `set_wake`: a read the port finishes repaints nothing), starts no
+    /// connect and takes no startup settings errors or refused first launch.
     // One field per line, as `ClientApp::new` sets them; splitting it would
     // only scatter the fields.
     #[allow(clippy::too_many_lines)]

@@ -20,7 +20,8 @@
 //! when it runs, the window's size and focus, shown or hidden) and the
 //! window's own frame functions run in it, as eframe runs them
 //! (`logic_frame`, then `ui_frame` when shown), with no render state: a
-//! shown frame is `headless`'s `run_frame`, the frame the benches time.
+//! shown frame is `headless`'s `run_frame_in`, the body of the frame the
+//! benches time.
 //! `test_gpu`'s `ClientApp::gpu_frame`, the way to run one with a GPU, is
 //! the same frame ([`ClientApp::frame_in`]) in a test frame with a headless
 //! render state. The frame's time

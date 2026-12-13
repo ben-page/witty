@@ -3,7 +3,8 @@
 //! so the panes' renderer steps (`prepare`, timed by `jetty-render`'s benches) are left out, and so is what eframe does
 //! with the frame's output after the pass: tessellating its shapes (`ctx.tessellate`, which grows with what is drawn,
 //! such as an open drop-down's rows) and painting. The rest of a frame is in: draining the server's messages, the
-//! chrome, the panels, the Overview, the dialogs and the frame's acknowledgements. The window has the chrome's fonts and style and a 1280 × 800 point screen at one pixel per point.
+//! chrome, the panels, the Overview, the dialogs and the frame's acknowledgements. The window has the chrome's fonts
+//! and style and a 1280 × 800 point screen at one pixel per point.
 //! It loads the system's fonts (for characters the chrome's fonts lack) as a window does, on a background thread;
 //! each window's setup waits for them (`headless_wait_for_system_fonts`, failing the bench after 30 s) before its
 //! first frame, so every frame, warm-up and timed, runs with them given to egui, as a window settles.
@@ -24,8 +25,10 @@
 //!
 //! The setup, the input given to a frame and the checks of what it drew run outside the timed region; each timed
 //! iteration is one `headless_frame` call (its output is dropped untimed). A scenario whose precondition does not
-//! hold (the drop-down not open, the rows not there, the width not changed) fails the bench, saying which. This
-//! machine's installed fonts are read once, for the drop-down ids only; with none installed those ids fail.
+//! hold (the drop-down not open, the rows not there, the width not changed) fails the bench, saying which. Each id's
+//! setup runs once, when the id first runs, and reads this machine's fonts: its window's system font scan (above),
+//! and for the drop-down ids also the family list (`FontFamilies::installed`, a second read from disk, once per id).
+//! With no installed family that lacks a monospaced face, those ids fail.
 
 #![allow(missing_docs, clippy::unwrap_used, clippy::expect_used)]
 // Benchmarks fill wire structs from `Default` and set the fields a case needs.
