@@ -4,26 +4,28 @@
 //! and claiming a tab another window dropped when the pointer has just
 //! entered this one (see [`crate::tab_drag`]). Every window this one asks
 //! for goes through [`ClientApp::queue_launch`], which in single window mode
-//! shows the target here instead.
+//! shows the target here instead. The launch queue and its exit flush are in
+//! [`launch`].
 
-use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use egui::{DragAndDrop, Rect};
 use jetty_config::WindowMode;
-use jetty_platform::raw_window_handle::HasDisplayHandle;
 use jetty_protocol::{AttachTo, ClientMsg, TabId, TerminalId, WorkspaceId};
 
 use super::command::wire_index;
 use super::link_worker::{Job, Reply, WindowOpener};
-use super::raise::{RaiseUi, TokenClaim};
-use super::{ClientApp, OpenWindow, WindowLaunch, WindowTarget};
-use crate::ConnState;
+use super::{ClientApp, WindowLaunch, WindowTarget};
 use crate::tab_drag::{DropOffers, Release, classify_release, insert_index};
 use crate::tabs::TabDrag;
-use crate::token_wait::{Answer, TOKEN_POLL, TokenWait, TokenWaiter};
+use crate::token_wait::TOKEN_POLL;
 use crate::workspaces::{WorkspaceOutcome, new_workspace};
+
+pub(super) use launch::{
+    LAUNCH_EXIT_WAIT, LaunchQueue, flush_launches, launch_notice, launch_step,
+};
+use launch::{flush_on_exit, log_launch_failure};
 
 /// The window's side of opening windows and moving tabs between them.
 #[derive(Default)]
@@ -72,132 +74,11 @@ impl WindowsUi {
     /// first).
     #[cfg(test)]
     pub(super) fn next_launch_for_test(&mut self, token: Option<String>) -> Option<WindowLaunch> {
+        use crate::token_wait::{Answer, TokenWaiter};
         let now = Instant::now();
         self.launches.token_request(now);
         let answer = Answer::from(token.and_then(|t| jetty_platform::ActivationToken::new(&t)));
         self.launches.poll(answer, now)
-    }
-}
-
-/// Window launches, oldest first, run one at a time with an activation token
-/// each ([`TokenWait`]). The token comes from the window's token source (see
-/// [`launch_step`]), which replaces a request in flight: the replaced request's
-/// answer is never delivered. So only the oldest launch asks for one: the
-/// next asks once it has run.
-#[derive(Default)]
-pub(super) struct LaunchQueue {
-    /// Oldest first; only the oldest has asked.
-    waiting: VecDeque<TokenWait<WindowTarget>>,
-}
-
-impl LaunchQueue {
-    pub(super) fn push(&mut self, target: WindowTarget) {
-        self.waiting.push_back(TokenWait::new(target));
-    }
-
-    /// Every queued launch, oldest first, token or not: the window is
-    /// closing, so none can wait for one.
-    fn drain_all(&mut self) -> Vec<WindowLaunch> {
-        self.waiting
-            .drain(..)
-            .map(|w| WindowLaunch {
-                target: w.into_item(),
-                activation_token: None,
-            })
-            .collect()
-    }
-
-    fn is_empty(&self) -> bool {
-        self.waiting.is_empty()
-    }
-}
-
-impl TokenWaiter for LaunchQueue {
-    type Out = WindowLaunch;
-
-    /// The next launch to run: the oldest, with the token if one arrived, or without one once
-    /// [`TOKEN_WAIT`](crate::token_wait::TOKEN_WAIT) has passed since it asked. A token with no
-    /// launch waiting is dropped (tokens are single-use and expire); so is one that arrives after
-    /// its launch went without (`RaiseUi::take_token`).
-    fn poll(&mut self, answer: Answer, now: Instant) -> Option<WindowLaunch> {
-        if !self.waiting.front()?.due(&answer, now) {
-            return None;
-        }
-        let (target, activation_token) = self.waiting.pop_front()?.go(answer);
-        Some(WindowLaunch {
-            target,
-            activation_token,
-        })
-    }
-
-    /// Whether to ask for an activation token now: the oldest launch has
-    /// not asked yet (marked asked at `now`). Keeps one request in flight.
-    fn token_request(&mut self, now: Instant) -> bool {
-        self.waiting.front_mut().is_some_and(|w| w.ask(now))
-    }
-}
-
-/// Whether the launches still queued run when the window exits. Not after
-/// Quit and End Everything from this window (`quitting`): the server is
-/// ending, and a launch would start a fresh one for a workspace that no longer
-/// exists. Not when the server is gone or never answered: its ids mean nothing
-/// to the next one. A window the server closed on purpose (`Closed`: its last
-/// terminal ended) still opens them: a tab moved out just before is waiting
-/// for its window.
-fn flush_on_exit(quitting: bool, conn: Option<&ConnState>) -> bool {
-    !quitting && matches!(conn, Some(ConnState::Ready | ConnState::Closed))
-}
-
-/// How long the window's exit waits for the launches it already handed to the link worker
-/// ([`ClientApp::flush_launches`]): the process's exit ends the worker, and a launch it has not run yet would never
-/// start. The worker asks the login shell for `$VISUAL` and `$EDITOR` before any job, for up to
-/// [`LOGIN_SHELL_TIMEOUT`](jetty_platform::LOGIN_SHELL_TIMEOUT), so a launch sent just after the window started may
-/// wait behind it: the bound is that query's plus 2 s for the launch itself. Bound: past it the window exits anyway,
-/// and a launch the worker still holds is lost (logged).
-pub(super) const LAUNCH_EXIT_WAIT: Duration =
-    jetty_platform::LOGIN_SHELL_TIMEOUT.saturating_add(Duration::from_secs(2));
-
-/// Runs every queued launch through `open` on the calling thread (on exit, when no notice can be shown: a failure is
-/// logged). Not on the link worker: it is a detached thread, and the process's exit would end it before a launch
-/// handed to it ran, leaving a moved-out tab in a detached workspace. No frame follows, so nothing waits on it.
-pub(super) fn flush_launches(open: &OpenWindow, queue: &mut LaunchQueue) {
-    for l in queue.drain_all() {
-        let shows = l.target.clone();
-        if let Err(e) = open(l) {
-            log_launch_failure(&shows, &e.to_string());
-        }
-    }
-}
-
-/// One frame of launches at `now` ([`RaiseUi::token_step`], the step
-/// a reveal runs too): the oldest launch takes a token that arrived for it, or goes without once
-/// [`TOKEN_WAIT`](crate::token_wait::TOKEN_WAIT) has passed since it asked (its claim is then given
-/// up); then, if no reveal holds or waits for the window's one request, the oldest launch not yet
-/// asking asks the token source. Returns the launch to run.
-pub(super) fn launch_step(
-    launches: &mut LaunchQueue,
-    raise: &mut RaiseUi,
-    window: &dyn HasDisplayHandle,
-    now: Instant,
-) -> Option<WindowLaunch> {
-    raise.token_step(TokenClaim::Launch, launches, window, now)
-}
-
-/// Logs that the window `shows` did not open, with `e`.
-fn log_launch_failure(shows: &WindowTarget, e: &str) {
-    tracing::warn!(error = %e, ?shows, "could not open a new window");
-}
-
-/// The notice that the window `shows` did not open, with `e`.
-pub(super) fn launch_notice(shows: &WindowTarget, e: &str) -> String {
-    match shows {
-        WindowTarget::Workspace(_) => format!(
-            "Could not open a new window: {e}. The tab is in a detached workspace; \
-             launching Jetty opens it."
-        ),
-        WindowTarget::NewWorkspace { .. } | WindowTarget::Overview { .. } => {
-            format!("Could not open a new window: {e}.")
-        }
     }
 }
 
@@ -427,5 +308,6 @@ impl ClientApp {
     }
 }
 
+mod launch;
 #[cfg(test)]
 mod tests;

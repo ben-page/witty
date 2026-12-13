@@ -6,11 +6,13 @@ use jetty_config::{Action, WindowMode};
 use jetty_platform::ActivationToken;
 use jetty_protocol::{AttachTo, LaunchPlace, OverviewRequest, SplitDir};
 
+use super::super::OpenWindow;
 use super::super::link_worker::{Executor, HeldJobs, Job, LinkWorker, Open, Origin, Reply};
 use super::super::test_support::{FakeDesktop, FakeFiles, split};
 use super::*;
+use crate::ConnState;
 use crate::command::Command;
-use crate::token_wait::TOKEN_WAIT;
+use crate::token_wait::{Answer, TOKEN_WAIT, TokenWaiter};
 
 fn ws(n: u64) -> WindowTarget {
     WindowTarget::Workspace(WorkspaceId::from(n))
