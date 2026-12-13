@@ -12,7 +12,6 @@ use std::time::{Duration, Instant};
 
 use egui::{OutputCommand, pos2};
 use jetty_config::SettingValue;
-use jetty_core::{ClientState, ClientStateStore, StoreError};
 use jetty_protocol::{
     AttachTo, ClientMsg, LayoutNode, MouseKind, MouseMode, PROTO_VERSION, Pos, PosRange,
     ScreenView, ServerMsg, SplitDir, TermUpdate, TerminalId, WireText, WorkspaceId,

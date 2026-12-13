@@ -14,7 +14,8 @@ use crate::key_units::KeyUnit;
 use crate::menus::mode::{ChordKeys, MenuBarMode, MenuInput, MenuKey, MenuNav, MenuOn, menu_event};
 use crate::menus::tree::TOP_MENUS;
 use crate::menus::{menu_popup_id, path_entries};
-use crate::overview::{KeyboardAt, OVERVIEW_KEPT};
+use crate::overview::OVERVIEW_KEPT;
+use crate::overview::overlay::KeyboardAt;
 
 impl ClientApp {
     /// Gives `unit` to menu mode first: `true` when it belongs to menu mode
