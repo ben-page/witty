@@ -193,7 +193,7 @@ to resize.
 |---|---|---|
 | `alt_tap` | `true` | `true` or `false`; a lone Alt tap enters menu mode |
 | `chord_modifiers` | `["ctrl", "alt"]` | `["ctrl", "alt"]`, `["ctrl"]`, `["alt"]` or `[]`; Ctrl or Alt plus a menu letter opens that menu; edited in the file only |
-| `hints` | `"always"` | `"always"` or `"never"`; `never`: menu letters show only in menus opened from the keyboard |
+| `hints` | `"always"` | `"always"` or `"never"`; `never`: menu letters show only in menus opened from the keyboard and in the bar while menu mode is on |
 
 See [keyboard](keyboard.md).
 

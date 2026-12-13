@@ -108,8 +108,8 @@ In the `[menus]` table of `config.toml` (see [settings](settings.md)):
 - `chord_modifiers` (default `["ctrl", "alt"]`): Ctrl or Alt plus a menu's letter opens that menu. Give `["ctrl"]` to
   leave Alt to the shell, or `[]` for no menu chords.
 - `hints` (default `"always"`): `"never"` shows no faint letters in the bar or in a menu opened with the mouse; menus
-  opened from the keyboard still show their letters. With `"never"` no room is kept for the letters, so the titles
-  move aside when menu mode shows them.
+  opened from the keyboard still show their letters, and menu mode still lights the bar's. With `"never"` no room is
+  kept for the letters, so the titles move aside when menu mode shows them.
 
 To enter menu mode with F10, bind it by hand:
 
@@ -200,8 +200,9 @@ The menus are by noun.
   Tab to New Window, Go to Tab (marks the active tab), Reopen Last Closed, Recently Closed, Tab Style, Tab Position.
 - **Workspace**: New Workspace, Rename Workspace, End Workspace, Switch to Workspace, Open Overview, Move Tab to
   Workspace, Scratch Terminal, Promote Scratch to Tab.
-- **Help**: Keyboard Shortcuts (a dialog listing the shortcuts, with a row "In the Overview" for the Overview's keys;
-  single window mode leaves out New Window and Move Tab to New Window), User Guides (opens these guides), About
+- **Help**: Keyboard Shortcuts (a dialog listing the shortcuts, with a row "Menu chords" for Ctrl or Alt plus a
+  menu's letter, shown unless `chord_modifiers` is `[]`, and a row "In the Overview" for the Overview's keys; single
+  window mode leaves out New Window and Move Tab to New Window), User Guides (opens these guides), About
   Jetty.
 
 Font Bigger and Font Smaller change the size in this window only. Save Font Size as Default writes it to
@@ -255,6 +256,7 @@ Every shortcut can be remapped with `[keys]` in `config.toml`; see below.
 | `move_tab_left` | Ctrl+Shift+Left |
 | `move_tab_right` | Ctrl+Shift+Right |
 | `toggle_activity_panel` | Ctrl+Shift+Y |
+| `open_overview` | Ctrl+Shift+O |
 
 `move_tab_left` and `move_tab_right` take Ctrl+Shift+Left and Right from programs: nano and micro use them to select by
 word. Bind the two actions to other chords under `[keys]` to give them back.
@@ -285,7 +287,8 @@ Jetty works with input methods such as fcitx5 and IBus, for Chinese, Japanese, K
   the input method is converting is shown inverted. The candidate window opens by the cursor.
 - Only committed text is typed. Committing (usually Space or Enter) types the text into the terminal; Esc cancels and
   types nothing. The preedit is never part of a selection or the clipboard.
-- While a preedit shows, key presses (Jetty's shortcuts and menu chords included) go to the input method, not to Jetty or the program.
+- While a preedit shows, key presses (Jetty's shortcuts and menu chords included) go to the input method, not to Jetty
+  or the program.
 - An input method sees every key first, so a shortcut of its own never reaches Jetty, even with no preedit showing.
   IBus's Pinyin engine (ibus-libpinyin), for one, takes Ctrl+Shift+F (`find`) to switch between Simplified and
   Traditional Chinese. Remap the action under `[keys]` (see below), or change the input method's shortcut.
@@ -346,9 +349,9 @@ close_tab = "ctrl+shift+q"
 
 - A chord is modifiers and one key joined by `+`: `ctrl`, `shift`, `alt`, then a key. Case and modifier order do
   not matter.
-- Keys: `a` to `z`, `0` to `9`, `f1` to `f12`, `plus`, `minus`, `comma`, `equals`, `tab`, `pageup`, `pagedown`, `home`, `end`,
-  `insert`, `delete`, `left`, `right`, `up`, `down`, `space`, `enter`, `escape`, `backspace`. Write the plus key as
-  `ctrl+plus`.
+- Keys: `a` to `z`, `0` to `9`, `f1` to `f12`, `plus`, `minus`, `comma`, `equals`, `tab`, `pageup`, `pagedown`, `home`,
+  `end`, `insert`, `delete`, `left`, `right`, `up`, `down`, `space`, `enter`, `escape`,
+  `backspace`. Write the plus key as `ctrl+plus`.
 - `0` to `9` name a key by its place: the digit row (or keypad) key that types that digit on a US keyboard, whatever
   your layout prints on it. So `ctrl+shift+1` works where Shift+1 types `!`, and `ctrl+alt+6` where the key types `-`
   (AZERTY). A digit typed from another key still matches too. Letters follow your layout.
