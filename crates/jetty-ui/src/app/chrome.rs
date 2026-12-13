@@ -9,7 +9,7 @@ use jetty_config::TabPosition;
 use super::ClientApp;
 use crate::command::Command;
 use crate::menus::hints::HintFacts;
-use crate::menus::mode::MenuBarMode;
+use crate::menus::mode::{ChordKeys, MenuBarMode};
 use crate::menus::{MenuPick, OverviewButton, menu_bar};
 use crate::tabs::{TabBarModel, tab_bar};
 use crate::workspaces::workspace_switcher;
@@ -69,7 +69,8 @@ impl ClientApp {
 
     /// Feeds this frame's events to the hint light and returns what the
     /// badges show by. Armed and not yet lit, it asks for the frame that
-    /// lights it (Jetty mode on only: off, nothing lights).
+    /// lights it. Only while the chords can fire ([`Self::live_chords`]: not
+    /// with Jetty mode off, a preedit showing or a dialog open) does it light.
     fn light_hints(&mut self) -> HintFacts {
         let chords = self.live_chords();
         let light = &mut self.hint_light;
@@ -79,16 +80,15 @@ impl ClientApp {
             }
             i.time
         });
-        if self.jetty_mode
-            && let Some(secs) = self.hint_light.wake_in(now)
-        {
+        let live = chords != ChordKeys::NONE;
+        if live && let Some(secs) = self.hint_light.wake_in(now) {
             self.ctx
                 .request_repaint_after(std::time::Duration::from_secs_f64(secs));
         }
         HintFacts {
             jetty_mode: self.jetty_mode,
             hints: self.settings.get().menus.hints,
-            held: self.hint_light.lit(now),
+            held: live && self.hint_light.lit(now),
         }
     }
 

@@ -7,6 +7,7 @@ use egui::{Event, FullOutput, Modifiers, Rect, Shape};
 use jetty_config::MenuHints;
 
 use super::ClientApp;
+use super::dialogs::Dialog;
 use super::test_support::{FrameIn, shapes, text};
 use crate::menus::hints::HINT_LIGHT_DELAY;
 
@@ -115,4 +116,22 @@ fn holding_ctrl_asks_for_a_repaint_at_the_delay() {
         "{:?}",
         repaint(&off)
     );
+}
+
+#[test]
+fn no_light_while_a_dialog_owns_the_keyboard() {
+    let (mut app, now) = settled();
+    assert!(app.open_dialog(Dialog::About));
+    app.frame(FrameIn::idle().at(now + 1.0));
+    app.frame(FrameIn::new(vec![Event::ModifiersChanged(Modifiers::CTRL)]).at(now + 2.0));
+    app.frame(FrameIn::idle().at(now + 2.02));
+    let held = app.frame(FrameIn::idle().at(now + 2.05));
+    let later = app.frame(FrameIn::idle().at(now + 3.0));
+    assert_eq!(
+        lit_badges(&app, &later),
+        0,
+        "the chords cannot fire under a dialog"
+    );
+    let delay = held.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+    assert!(delay.as_secs_f64() > HINT_LIGHT_DELAY, "woke in {delay:?}");
 }

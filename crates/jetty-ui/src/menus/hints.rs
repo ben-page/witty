@@ -72,16 +72,20 @@ pub fn entry_badge(f: HintFacts, by_keyboard: bool, enabled: bool) -> Badge {
 
 /// Lights the bar's letters while a chord modifier is held alone: armed
 /// when the modifiers change to exactly Ctrl (a chord modifier) or exactly
-/// Alt (one), lit [`HINT_LIGHT_DELAY`] later. Any other modifier set, a key
-/// press other than a modifier key, a pointer press or the window's focus
-/// lost puts it out; put out by a press, it stays out until the modifiers
-/// change again.
+/// Alt (one), lit [`HINT_LIGHT_DELAY`] later. Any other modifier set puts it
+/// out. A key press other than a modifier key or a pointer press while Ctrl
+/// or Alt is down, or the window's focus lost, puts it out until Ctrl and
+/// Alt are released (a modifier report with neither) and pressed again: the
+/// letters never come on mid-chord, nor on an Alt+Tab back into the window.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct HintLight {
     /// The modifiers last reported.
     mods: Modifiers,
     /// While armed: when it lights (armed plus [`HINT_LIGHT_DELAY`]).
     lights_at: Option<f64>,
+    /// Put out by a press or focus loss: no arming until Ctrl and Alt are
+    /// both reported up.
+    blocked: bool,
 }
 
 impl HintLight {
@@ -89,23 +93,41 @@ impl HintLight {
     pub fn feed(&mut self, ev: &Event, now: f64, chords: ChordKeys) {
         match ev {
             Event::ModifiersChanged(m) => {
+                if !m.ctrl && !m.alt {
+                    self.blocked = false;
+                }
                 if *m != self.mods {
                     self.mods = *m;
-                    self.lights_at =
-                        lone_chord_modifier(*m, chords).then_some(now + HINT_LIGHT_DELAY);
+                    self.lights_at = (!self.blocked && lone_chord_modifier(*m, chords))
+                        .then_some(now + HINT_LIGHT_DELAY);
                 }
             }
             Event::Key {
-                key, pressed: true, ..
-            } if !is_modifier_key(*key) => self.lights_at = None,
-            Event::PointerButton { pressed: true, .. } => self.lights_at = None,
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } if !is_modifier_key(*key) => self.put_out(*modifiers),
+            Event::PointerButton {
+                pressed: true,
+                modifiers,
+                ..
+            } => self.put_out(*modifiers),
             Event::WindowFocused(false) => {
-                // What is held while the window lacks focus is unknown; its
-                // return reports the modifiers afresh.
-                *self = Self::default();
+                // What is held while the window lacks focus is unknown: wait
+                // for Ctrl and Alt to be reported up.
+                self.lights_at = None;
+                self.blocked = true;
             }
             _ => {}
         }
+    }
+
+    /// A press with `held` down: out, and blocked while Ctrl or Alt is down
+    /// (a key typed with neither held blocks nothing).
+    fn put_out(&mut self, held: Modifiers) {
+        self.lights_at = None;
+        self.blocked |= self.mods.ctrl || self.mods.alt || held.ctrl || held.alt;
     }
 
     /// Whether the letters are lit at `now`.
@@ -315,24 +337,60 @@ mod tests {
     }
 
     #[test]
-    fn focus_loss_and_a_pointer_press_put_it_out() {
+    fn focus_loss_and_a_pointer_press_put_it_out_until_release() {
         let mut light = HintLight::default();
         light.feed(&ctrl(), 0.0, BOTH);
         assert!(light.lit(1.0));
         light.feed(&Event::WindowFocused(false), 1.0, BOTH);
         assert!(!light.lit(2.0), "focus lost");
+        // Back with Ctrl reported down (another set than the window last saw).
+        light.feed(&Event::ModifiersChanged(Modifiers::ALT), 3.0, BOTH);
         light.feed(&ctrl(), 3.0, BOTH);
-        assert!(light.lit(4.0), "Ctrl reported again on return: armed");
+        assert!(!light.lit(4.0), "no release since the focus left");
+        light.feed(&released(), 4.0, BOTH);
+        light.feed(&ctrl(), 5.0, BOTH);
+        assert!(light.lit(6.0), "released and pressed again");
         let button = |pressed| Event::PointerButton {
             pos: Pos2::ZERO,
             button: PointerButton::Primary,
             pressed,
             modifiers: Modifiers::CTRL,
         };
-        light.feed(&button(true), 4.0, BOTH);
-        assert!(!light.lit(5.0), "a Ctrl+click");
+        light.feed(&button(true), 6.0, BOTH);
+        assert!(!light.lit(7.0), "a Ctrl+click");
         // The button's release does not re-arm it.
-        light.feed(&button(false), 5.0, BOTH);
-        assert!(!light.lit(6.0));
+        light.feed(&button(false), 7.0, BOTH);
+        assert!(!light.lit(8.0));
+    }
+
+    #[test]
+    fn alt_tab_back_into_the_window_does_not_light() {
+        let mut light = HintLight::default();
+        // Focus left with nothing held; Alt+Tab brings it back, Alt down.
+        light.feed(&Event::WindowFocused(false), 0.0, BOTH);
+        light.feed(&Event::WindowFocused(true), 1.0, BOTH);
+        light.feed(&Event::ModifiersChanged(Modifiers::ALT), 1.0, BOTH);
+        assert!(!light.lit(2.0));
+        assert_eq!(light.wake_in(1.0), Option::None);
+    }
+
+    #[test]
+    fn a_modifier_added_and_dropped_after_a_key_does_not_relight() {
+        let mut light = HintLight::default();
+        let ctrl_shift = Event::ModifiersChanged(Modifiers::CTRL | Modifiers::SHIFT);
+        light.feed(&ctrl(), 0.0, BOTH);
+        light.feed(&ctrl_shift, 0.05, BOTH);
+        light.feed(
+            &press_with(Key::V, Modifiers::CTRL | Modifiers::SHIFT),
+            0.1,
+            BOTH,
+        );
+        light.feed(&ctrl(), 0.2, BOTH);
+        assert!(!light.lit(1.0), "Ctrl+Shift+V typed, Ctrl never released");
+        // A key typed with nothing held blocks nothing.
+        light.feed(&released(), 2.0, BOTH);
+        light.feed(&press(Key::A), 2.1, BOTH);
+        light.feed(&ctrl(), 3.0, BOTH);
+        assert!(light.lit(3.0 + HINT_LIGHT_DELAY));
     }
 }

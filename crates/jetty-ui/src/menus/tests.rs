@@ -2409,6 +2409,111 @@ fn badge_lit(drawn: &Drawn, text: &str) -> Option<bool> {
     })
 }
 
+/// The menu bar with menu mode off and `hints`, for `cx`: `title` opened
+/// with a click, then (when given) its submenu `sub` opened by hovering,
+/// each drawn until it has faded in. What the last frame drew.
+fn mouse_menu(
+    cx: &WindowFacts<'_>,
+    hints: hints::HintFacts,
+    title: &str,
+    sub: Option<&str>,
+) -> Drawn {
+    let colors = crisp_dark();
+    let mut h = HeadlessUi::new(egui::vec2(1440.0, 900.0));
+    let frame = |h: &mut HeadlessUi, events: Vec<egui::Event>| {
+        h.frame(events, |ui| {
+            egui::Panel::top("jetty-menu")
+                .frame(crate::chrome::menu_frame(&colors))
+                .show_separator_line(false)
+                .show(ui, |ui| {
+                    let _ = menu_bar(ui, cx, &MenuBarMode::Off, None, &colors, NO_OVERVIEW, hints);
+                });
+        })
+    };
+    let settle = |h: &mut HeadlessUi, events: Vec<egui::Event>| {
+        let mut drawn = frame(h, events);
+        for _ in 0..12 {
+            drawn = frame(h, vec![]);
+        }
+        drawn
+    };
+    let at = settle(&mut h, vec![]).text_rect(title).center();
+    let mut drawn = settle(&mut h, click_at(at));
+    if let Some(sub) = sub {
+        let at = drawn.text_rect(sub).center();
+        drawn = settle(&mut h, vec![egui::Event::PointerMoved(at)]);
+    }
+    drawn
+}
+
+#[test]
+fn a_mouse_opened_menu_shows_faint_letters_and_keeps_their_room() {
+    let f = fixture();
+    let on_facts = WindowFacts {
+        closed: &[],
+        jetty_mode: true,
+        ..full(&f)
+    };
+    let off_facts = WindowFacts {
+        jetty_mode: false,
+        ..on_facts
+    };
+    let off_hints = hints::HintFacts {
+        jetty_mode: false,
+        ..HINTS_ON
+    };
+    let recent = Some("Recently Closed");
+    for (title, sub) in [("Tab", recent), ("Edit", None)] {
+        let on = mouse_menu(&on_facts, HINTS_ON, title, sub);
+        let off = mouse_menu(&off_facts, off_hints, title, sub);
+        let quiet = mouse_menu(&on_facts, QUIET, title, sub);
+        let entries = menu_entries(top(title), &on_facts);
+        let lettered: Vec<&Entry> = entries.iter().filter(|e| e.letter.is_some()).collect();
+        assert!(lettered.iter().any(|e| enabled(e)), "{title}");
+        for e in lettered {
+            // Faint whether or not the entry can run: a mouse-opened menu
+            // never lights its letters.
+            assert_eq!(
+                badge_lit(&on, &e.label),
+                Some(false),
+                "{title} › {:?}",
+                e.label
+            );
+            // Jetty mode off: hidden, its room kept.
+            assert!(badge_before(&off, &e.label).is_none(), "{:?} off", e.label);
+            assert_eq!(
+                on.text_rect(&e.label).left(),
+                off.text_rect(&e.label).left()
+            );
+            assert!(
+                on.text_rect(&e.label).left() > quiet.text_rect(&e.label).left() + 8.0,
+                "{:?}: the badge's room",
+                e.label
+            );
+        }
+    }
+    // A note (no letter) keeps the slot's room beside its menu's badges.
+    let note = "Nothing closed yet";
+    let (on, quiet) = (
+        mouse_menu(&on_facts, HINTS_ON, "Tab", recent),
+        mouse_menu(&on_facts, QUIET, "Tab", recent),
+    );
+    assert!(badge_before(&on, note).is_none());
+    assert!(on.text_rect(note).left() > quiet.text_rect(note).left() + 8.0);
+    // Edit's Jetty Mode is a check row like the others: its badge, then a
+    // mark beside its shortcut at the right.
+    let edit = mouse_menu(&on_facts, HINTS_ON, "Edit", None);
+    assert_eq!(badge_lit(&edit, "Jetty Mode"), Some(false));
+    assert!(drew(&edit, "✔ Ctrl+Shift+L"));
+    let row = edit.text_rect("Jetty Mode");
+    let copy = edit.text_rect("Copy");
+    assert_eq!(
+        row.left(),
+        copy.left(),
+        "Jetty Mode's label lines up with Copy's"
+    );
+}
+
 #[test]
 fn menu_mode_draws_each_open_level_with_its_badges_and_highlight() {
     let f = fixture();
