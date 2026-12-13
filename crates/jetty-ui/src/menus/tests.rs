@@ -2599,7 +2599,8 @@ fn the_tooltip_names_the_chord_when_bound() {
     use super::pill::pill_tooltip;
     assert_eq!(
         pill_tooltip(true, Some("Ctrl+Shift+L")),
-        "Jetty mode is on: Jetty's menu chords and shortcuts work. Click or press Ctrl+Shift+L to give every key to the program."
+        "Jetty mode is on: Jetty's menu chords and shortcuts work. \
+         Click or press Ctrl+Shift+L to give every key to the program."
     );
     assert_eq!(
         pill_tooltip(true, None),
