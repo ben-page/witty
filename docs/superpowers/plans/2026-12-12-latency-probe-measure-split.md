@@ -27,7 +27,8 @@ tool's command line, its output, the files it writes, and every existing test st
 `#![cfg(target_os = "linux")]`).
 
 **Spec:** issue #9, last bullet ("`measure.rs` and `target.rs` exceed ~400 lines including inline tests"); `target.rs`
-was split by `2026-12-12-latency-probe-split.md` (landed 758c95dc), whose shape this plan follows. **Binding:**
+was split by `2026-12-12-latency-probe-split.md` (retired; `git show
+758c95dc:docs/superpowers/plans/2026-12-12-latency-probe-split.md`), whose shape this plan follows. **Binding:**
 `docs/engineering/standards.md` §1.3, §2, §3 (line 87: a file over ~400 lines is reviewed for a split; line 165:
 when the tests outweigh the code, they move to `<module>/tests.rs`).
 

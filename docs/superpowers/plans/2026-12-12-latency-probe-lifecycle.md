@@ -25,7 +25,8 @@ targets already need.
   flag (fails safe as TargetExited)";
 - the test-gap bullet: "process-group kill of grandchildren";
 - `Children`'s documented order "last started first (a client before its server)" (`process.rs:84`), which no test
-  pins (ledger of `2026-12-12-latency-probe-split.md`, ruling 8).
+  pins (ledger of the retired `2026-12-12-latency-probe-split.md`, ruling 8; read it with
+  `git show 758c95dc:docs/superpowers/plans/2026-12-12-latency-probe-split.md`).
 
 **Binding:** `docs/engineering/standards.md` §2, §3.
 
