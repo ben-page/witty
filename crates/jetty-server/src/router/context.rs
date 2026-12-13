@@ -9,7 +9,7 @@
 //! come back as [`RouterMsg::Context`] through [`ContextToRouter`].
 
 use crossbeam_channel::Sender;
-use jetty_core::{ContextKey, ContextSink, Effect, GitContext, TerminalContext, TerminalId};
+use jetty_core::{ContextKey, ContextSink, GitContext, TerminalContext, TerminalId};
 use jetty_protocol::ServerMsg;
 
 use super::{Router, RouterMsg};
@@ -72,8 +72,9 @@ impl Router {
     }
 
     /// An answer from the context service. A terminal's changed context is
-    /// stored and the workspace holding it gets a new view (if a window shows
-    /// it). A first context or a change of repo may make that workspace
+    /// stored, and the workspace holding it gets a new view (if a window shows
+    /// it) and a new Overview, both paced as the terminal's output is: the
+    /// lookup was asked for by that output. A first context or a change of repo may make that workspace
     /// adopt the repo (when the terminal is its only one), and a move into
     /// another repo is offered to the window showing the terminal (when it
     /// can move out) ([`maybe_adopt`](Self::maybe_adopt),
@@ -94,7 +95,11 @@ impl Router {
                 let Some(ws) = holder else {
                     return;
                 };
-                self.apply(vec![Effect::WorkspaceChanged(ws)]);
+                // Asked for by the terminal's output, so paced like it; the Overview is marked here too, as no
+                // window may show `ws`. The workspace list, adoption and the offer go at once.
+                self.refresh_from_output(ws);
+                self.overview.mark_stale_from_output();
+                self.publish_workspaces();
                 if change.first || change.repo_changed {
                     self.maybe_adopt(ws);
                 }
