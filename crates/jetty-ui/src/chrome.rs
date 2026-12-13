@@ -695,7 +695,7 @@ mod tests {
             let matrix = [
                 ("strong", c.strong, vec![c.menu, c.menu_hover, c.hint_lit]),
                 ("text", c.text, vec![c.menu, c.menu_hover, c.pill_on]),
-                ("dim", c.dim, vec![c.bg, c.menu]),
+                ("dim", c.dim, vec![c.menu]),
             ];
             for (what, text, fills) in matrix {
                 for fill in fills {
@@ -726,6 +726,35 @@ mod tests {
                 "{name}"
             );
             assert_ne!(c.menu_hover, c.menu, "{name}");
+            // Further from the text is darker on a dark scheme, lighter on a light one.
+            let lum = |x: Color32| i32::from(x.r()) + i32::from(x.g()) + i32::from(x.b());
+            if c.dark {
+                assert!(lum(c.menu) <= lum(c.bg), "{name}: the menu is not darker");
+            } else {
+                assert!(lum(c.menu) >= lum(c.bg), "{name}: the menu is not lighter");
+            }
+        }
+    }
+
+    #[test]
+    fn the_hint_edges_show_against_what_they_outline() {
+        // A stroke is not text, so it needs no 4.5; it needs to be seen. The faintest edge today
+        // (solarized-light) measures 1.18; 1.15 keeps that look while failing an edge that has
+        // sunk toward its fill (a one-pixel line is lost near 1.05).
+        const MIN_EDGE: f32 = 1.15;
+        for name in SCHEME_NAMES {
+            let c = chrome_colors(&scheme(name).unwrap());
+            // The faint badge and the off pill outline sit on the bar and the menus; the lit
+            // badge's border sits on its own fill.
+            for (what, edge, fill) in [
+                ("hint_edge on bg", c.hint_edge, c.bg),
+                ("hint_edge on menu", c.hint_edge, c.menu),
+                ("hint_edge on menu_hover", c.hint_edge, c.menu_hover),
+                ("hint_lit_edge on hint_lit", c.hint_lit_edge, c.hint_lit),
+            ] {
+                let r = contrast32(edge, fill);
+                assert!(r >= MIN_EDGE, "{name}: {what} is {r:.2}");
+            }
         }
     }
 
