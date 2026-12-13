@@ -13,7 +13,7 @@ Read when: you find a bug, defer something, finish a plan, or need to know what'
   closes it when `main` reaches GitHub).**
 - **When a plan defers something (a review's minor finding, a follow-up check), file it as an issue that stands on its
   own (the item, its evidence and the ruling it relies on, written out) and names the plan's filename, without a
-  link.** Why: the plan is deleted when it retires, and a link to it dies. Bound: a plan's
-  checkboxes track the plan itself, not deferred work.
+  link.** Why: the plan is deleted when it retires, and a link to it dies. Bound: a plan's checkboxes track the plan
+  itself, not deferred work.
 - **Before `main` has been pushed, `Fixes #<n>` closes nothing: close the issue by hand with `gh issue close <n>
   --comment "landed in <sha>"` after `scripts/land.sh` prints the sha.**
