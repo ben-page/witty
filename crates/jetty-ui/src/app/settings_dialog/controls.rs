@@ -1,6 +1,6 @@
-//! One settings row's control: a switch, a segmented choice, a drop-down, a
-//! text field or a number, each showing the draft's value and returning a value
-//! only when the user picked one.
+//! One settings row's control: a switch, a segmented choice, a drop-down
+//! (drawn by [`super::drop_down`]), a text field or a number, each showing the
+//! draft's value and returning a value only when the user picked one.
 
 use egui::{DragValue, Frame, Margin, Response, Role, Sense, TextEdit, Ui, WidgetInfo, pos2, vec2};
 use jetty_config::{Entry, Kind, Profile, SettingValue};
@@ -174,6 +174,7 @@ fn segmented(
     picked
 }
 
+/// A whole number: a drag value (or typed) and its unit, snapped to the
 /// step within the range. A value outside the range is shown as it is
 /// until the user changes it.
 fn int_value(

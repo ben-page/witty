@@ -19,6 +19,7 @@ const FLOAT_OPACITY: f32 = 0.85;
 /// mockup's #6b6e76 on a #232428 bar).
 const SLOT_FADE: f32 = 0.3;
 
+/// Moves each tab's shapes from where it rests to `drawn_at` its index;
 /// the `dragged` tab's go too when `shown` (a drop's order), or are cleared.
 pub(super) fn move_tabs(
     ui: &Ui,
