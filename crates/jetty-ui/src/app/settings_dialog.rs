@@ -12,7 +12,7 @@
 //! The module `prompt` holds what the dialog says besides its settings: the
 //! error banner and the "Discard changes?" question. `save` is the Save path:
 //! the writer's answers and a failed Save. `page` draws the right-hand
-//! page of rows and `controls` one row's control.
+//! page of rows, `controls` one row's control and `drop_down` the drop-down of names.
 
 use jetty_config::{Category, Entry, Settings, entry};
 use jetty_protocol::{ClientMsg, LaunchPlace};
@@ -27,6 +27,7 @@ use crate::settings_state::{Preview, Shown, next_font_px};
 
 mod controls;
 mod draw;
+mod drop_down;
 mod page;
 mod prompt;
 mod save;
