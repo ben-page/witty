@@ -147,6 +147,7 @@ impl ClientApp {
                 },
             ),
             editor_env: opts.editor_env,
+            login_shell: opts.login_shell,
             links: crate::links::LinkState::default(),
             link_pill: None,
             link_press: false,

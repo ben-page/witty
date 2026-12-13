@@ -269,6 +269,8 @@ pub struct ClientApp {
     open_window: OpenWindow,
     /// `$VISUAL` and `$EDITOR`, read once at start; they name the editor a link's file opens in.
     editor_env: EditorVars,
+    /// The user's login shell, read once at start ([`AppOptions::login_shell`]); the settings dialog names it.
+    login_shell: Option<String>,
     /// The link under the pointer (see `crate::links`).
     links: crate::links::LinkState,
     /// Checks files and asks the desktop for links, and starts new windows' processes, off the UI thread.

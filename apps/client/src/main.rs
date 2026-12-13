@@ -161,6 +161,7 @@ fn main() -> anyhow::Result<ExitCode> {
         settings,
         settings_port,
         home,
+        login_shell: jetty_platform::login_shell(),
         settings_errors,
         connect,
         screenshot,

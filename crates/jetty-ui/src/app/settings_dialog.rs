@@ -12,7 +12,8 @@
 //! The module `prompt` holds what the dialog says besides its settings: the
 //! error banner and the "Discard changes?" question. `save` is the Save path:
 //! the writer's answers and a failed Save. `page` draws the right-hand
-//! page of rows, `controls` one row's control and `drop_down` the drop-down of names.
+//! page of rows, `controls` one row's control, `drop_down` the drop-down of
+//! names and `editors` the text fields kept as typed, with their messages.
 
 use jetty_config::{Category, Entry, Settings, entry};
 use jetty_protocol::{ClientMsg, LaunchPlace};
@@ -21,6 +22,7 @@ use jetty_render::FontFamilies;
 use super::render_changes::RenderChanges;
 use super::{ClientApp, Dialog, NewShortcuts, load_bindings, opacity_notice, toggle_only};
 use crate::settings_dialog::draft::Draft;
+use crate::settings_dialog::field_text::FieldTexts;
 use crate::settings_dialog::open_config::open_config_launch;
 use crate::settings_dialog::search::search;
 use crate::settings_state::{Preview, Shown, next_font_px};
@@ -28,6 +30,7 @@ use crate::settings_state::{Preview, Shown, next_font_px};
 mod controls;
 mod draw;
 mod drop_down;
+mod editors;
 mod page;
 mod prompt;
 mod save;
@@ -62,6 +65,11 @@ pub(super) struct SettingsDialog {
     pub(super) error: Option<String>,
     /// Asking whether to discard the edits.
     pub(super) confirm_discard: bool,
+    /// The text fields' texts as typed, and their problems.
+    pub(super) fields: FieldTexts,
+    /// The user's login shell, which a blank Shell runs; named in the Shell
+    /// row's placeholder.
+    pub(super) login_shell: Option<String>,
     /// The search result for `results_for`, recomputed only when the query
     /// changes.
     results: Vec<(Category, Vec<&'static Entry>)>,
@@ -82,6 +90,8 @@ impl SettingsDialog {
             saving: false,
             error: None,
             confirm_discard: false,
+            fields: FieldTexts::default(),
+            login_shell: None,
             results: search(""),
             results_for: String::new(),
         }
@@ -119,11 +129,9 @@ impl ClientApp {
         if self.dialog.is_open() {
             return;
         }
-        let d = Dialog::Settings(Box::new(SettingsDialog::new(
-            self.settings.get().clone(),
-            self.settings.font_px(),
-        )));
-        if self.open_dialog(d) {
+        let mut d = SettingsDialog::new(self.settings.get().clone(), self.settings.font_px());
+        d.login_shell.clone_from(&self.login_shell);
+        if self.open_dialog(Dialog::Settings(Box::new(d))) {
             self.want_font_list();
         }
     }

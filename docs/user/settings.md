@@ -46,8 +46,10 @@ If `config.toml` changes while the dialog is open (you edit it by hand, or anoth
 changed show the new values; your changed rows keep your edits. Save writes only the rows you changed, so it never
 undoes another change to the file. Each window's dialog keeps its own edits.
 
-The dialog edits every single-value setting but `links.editor`. `[keys]`, `[[profiles]]`, `font.fallbacks`, `menus.chord_modifiers`, `shell`
-and `links.editor` stay in the file.
+The dialog edits every single-value setting, `shell` and `links.editor`. `[keys]`, `[[profiles]]`, `font.fallbacks`
+and `menus.chord_modifiers` stay in the file for now.
+
+A text field with an error shows the loader's message under it, and Save waits until you fix it.
 When the file has errors, a banner at the top of the dialog lists the first ten, then "and N more", until a reload has
 none. Save still works beside an error elsewhere in the file, and that text is kept as it is. It is refused only when
 the file is not TOML, or when a table (or top-level setting) that the Save changes still has an error afterwards: fix that one in the file.
@@ -69,6 +71,12 @@ Settings are in tables. Top-level keys come first in the file, before any `[tabl
 | `shell` | none (your login shell) | a list: the program, then its arguments; the program must not be empty; up to 256 entries, each up to 4096 bytes with no NUL; applies to terminals started after a change |
 | `default_profile` | none (the first profile) | the `name` of a profile in `[[profiles]]` |
 | `new_terminal` | `"tab"` | `tab` or `window`; where New Tab opens a terminal ([workspaces](workspaces.md#settings)) |
+
+In the dialog, Shell is one line, split the way a shell splits it: spaces separate words, single and double quotes
+group them, and outside quotes a backslash escapes the next character. Nothing expands: `~`, `$HOME` and `*` stay as
+typed. A list from the file is shown joined back, with quotes around the words that need them. Blank uses your login
+shell. When the dialog changes the list, it writes it on one line: a comment after the list stays, but comments
+inside a multi-line list are lost.
 
 Scrollback keeps what scrolls off the top of the screen. Text scrolled inside a region smaller than the screen
 (a program that pins a status row, such as a status line under a pager) is not kept in scrollback. Narrowing a
@@ -290,8 +298,8 @@ as a GUI editor (#254 tracks forcing a tab).
 
 With `auto`, a `$VISUAL` or `$EDITOR` whose program Jetty doesn't know opens in a tab with the file only (no line),
 since those variables usually name terminal editors. emacs starts as a GUI editor, but with `-nw`, `-t`,
-`--no-window-system` or `--tty` among its arguments it opens in a tab. The settings dialog has no entry for `editor`
-yet (#253); set it in the file. See [Links](links.md) for what opens where.
+`--no-window-system` or `--tty` among its arguments it opens in a tab. In the settings dialog, `editor` is Open files
+in on the Terminal page: blank or `auto` is automatic. See [Links](links.md) for what opens where.
 
 ## `[notifications]` and `[tray]`
 

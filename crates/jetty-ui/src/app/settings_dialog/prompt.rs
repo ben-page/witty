@@ -7,9 +7,9 @@ use super::draw::TITLE_PT;
 use crate::chrome::ChromeColors;
 
 /// Error text on a dark chrome.
-const ERROR_ON_DARK: Color32 = Color32::from_rgb(0xf0, 0x6b, 0x6b);
+pub(super) const ERROR_ON_DARK: Color32 = Color32::from_rgb(0xf0, 0x6b, 0x6b);
 /// Error text on a light chrome: darker, so it reads.
-const ERROR_ON_LIGHT: Color32 = Color32::from_rgb(0xb0, 0x1e, 0x1e);
+pub(super) const ERROR_ON_LIGHT: Color32 = Color32::from_rgb(0xb0, 0x1e, 0x1e);
 /// The space under the notices, in points.
 const GAP: f32 = 8.0;
 /// Most config errors the banner lists; the rest are counted in one line, so
@@ -25,11 +25,7 @@ pub(super) fn notices(
     save_error: Option<&str>,
     chrome: &ChromeColors,
 ) {
-    let color = if chrome.dark {
-        ERROR_ON_DARK
-    } else {
-        ERROR_ON_LIGHT
-    };
+    let color = error_colour(chrome.dark);
     if !reload_errors.is_empty() {
         let frame = match reload_errors.len() {
             1 => "config.toml has an error; a change elsewhere in the file still saves, a change to a table or setting listed here is refused:".to_owned(),
@@ -51,6 +47,11 @@ pub(super) fn notices(
     if let Some(text) = save_error {
         notice(ui, "Not saved:", text, color);
     }
+}
+
+/// The colour errors are drawn in, on a dark chrome or a light one.
+pub(super) fn error_colour(dark: bool) -> Color32 {
+    if dark { ERROR_ON_DARK } else { ERROR_ON_LIGHT }
 }
 
 /// A line saying what the error is, over the error.

@@ -6,6 +6,8 @@
 //! Showing a frame never edits the draft: a control's value reaches the
 //! draft only when the user changed it.
 
+use std::cell::Cell;
+
 use egui::{
     Align, Button, Color32, Context, Layout, Popup, Response, Role, Sense, TextEdit, Ui,
     WidgetInfo, pos2, vec2,
@@ -50,7 +52,8 @@ pub(super) const TITLE_PT: f32 = 17.0;
 /// Shows the settings dialog for one frame and says what the user did.
 /// Escape is Cancel, unless it closes an open drop-down; on the "Discard
 /// changes?" prompt it is Keep editing. `save_pending` disables Save (any
-/// Save of the window's, this dialog's or an earlier one's); the pages are
+/// Save of the window's, this dialog's or an earlier one's), as does a text
+/// field whose text has a problem, on any page; the pages are
 /// read-only while this dialog's own Save is pending. `reload_errors` are the
 /// config file's errors at the last load, listed above the pages.
 pub(in crate::app) fn show_settings(
@@ -66,11 +69,15 @@ pub(in crate::app) fn show_settings(
     let asking = d.confirm_discard;
     let mut changed = false;
     let mut open_config = false;
+    // The first field with a problem, as the body leaves it: the buttons are
+    // drawn after it, in the same frame.
+    let problem = Cell::new(d.fields.first_problem());
     let body = |ui: &mut Ui| {
         if asking {
             prompt::discard_question(ui, chrome);
         } else {
             changed = body(ui, d, profiles, chrome, reload_errors);
+            problem.set(d.fields.first_problem());
         }
     };
     let left = |ui: &mut Ui| {
@@ -84,8 +91,15 @@ pub(in crate::app) fn show_settings(
             (keep, ui.button("Discard").clicked())
         } else {
             let cancel = ui.button("Cancel").clicked();
-            let save = ui.add_enabled(!save_pending, Button::new("Save")).clicked();
-            (cancel, save)
+            let problem = problem.get();
+            let save = ui.add_enabled(!save_pending && problem.is_none(), Button::new("Save"));
+            let save = match problem {
+                Some(e) => save.on_disabled_hover_ui(|ui| {
+                    ui.label(format!("{} has an error: fix it to save", e.label));
+                }),
+                None => save,
+            };
+            (cancel, save.clicked())
         }
     });
     let escape = !popup_open && dialog_frame::escape_pressed(ctx);

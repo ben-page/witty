@@ -16,10 +16,6 @@ pub(crate) struct FieldText {
     stands_for: SettingValue,
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "drawn by the settings dialog in the next task")
-)]
 impl FieldText {
     /// A field showing `text`, which stands for `shown_for`.
     pub(crate) fn new(text: String, shown_for: SettingValue) -> Self {
@@ -79,18 +75,10 @@ impl FieldText {
 
 /// The text fields of the dialog, by entry key.
 #[derive(Default)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "drawn by the settings dialog in the next task")
-)]
 pub(crate) struct FieldTexts {
     fields: HashMap<&'static str, FieldText>,
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "drawn by the settings dialog in the next task")
-)]
 impl FieldTexts {
     /// The field for `e`, made from [`entry_text`] of `value` on first use and
     /// following `value` afterwards.
@@ -103,6 +91,11 @@ impl FieldTexts {
         f
     }
 
+    /// The problem with `e`'s field, if it has one.
+    pub(crate) fn problem(&self, e: &Entry) -> Option<&str> {
+        self.fields.get(e.key).and_then(FieldText::problem)
+    }
+
     /// The first entry, in catalogue order, whose field has a problem.
     pub(crate) fn first_problem(&self) -> Option<&'static Entry> {
         entries().iter().find(|e| {
@@ -113,12 +106,14 @@ impl FieldTexts {
     }
 }
 
+/// Whether entries of `kind` are edited in a [`FieldText`]: a command and an
+/// editor template, whose text is kept as typed.
+pub(crate) fn has_field_text(kind: Kind) -> bool {
+    matches!(kind, Kind::Command { .. } | Kind::EditorTemplate)
+}
+
 /// The text that shows `v` for `e`: a command's words joined and quoted, an
 /// editor template with `"auto"` as blank, any other string as it is.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "drawn by the settings dialog in the next task")
-)]
 pub(crate) fn entry_text(e: &Entry, v: &SettingValue) -> String {
     match (e.kind, v) {
         (Kind::Command { .. }, SettingValue::List(words)) => join_command(words),
@@ -132,10 +127,6 @@ pub(crate) fn entry_text(e: &Entry, v: &SettingValue) -> String {
 /// A command is split into words; an editor template is trimmed, with blank or
 /// `"auto"` meaning automatic. Both are then checked as the loader would. Any
 /// other kind passes the plain string to the check.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "drawn by the settings dialog in the next task")
-)]
 pub(crate) fn parse_entry_text(e: &Entry, text: &str) -> Result<SettingValue, String> {
     let value = match e.kind {
         Kind::Command { .. } => {

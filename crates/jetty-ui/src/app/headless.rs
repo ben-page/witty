@@ -113,6 +113,7 @@ impl ClientApp {
             search: crate::search::SearchSlot::default(),
             mode: crate::key_mode::KeyMode::Normal,
             editor_env: super::EditorVars::default(),
+            login_shell: None,
             links: crate::links::LinkState::default(),
             link_worker: p.link_worker,
             link_pill: None,

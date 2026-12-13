@@ -5,14 +5,14 @@
 
 use egui::{Align, Color32, Frame, Label, Layout, Margin, RichText, ScrollArea, Sense, Ui, vec2};
 use jetty_config::{Applies, Category, Entry, Profile, entries, parse_chord};
-use jetty_render::FontFamilies;
 
 use super::SettingsDialog;
-use super::controls::control;
+use super::controls::{RowCtx, control};
 use super::draw::TITLE_PT;
+use super::editors::field_message;
 use crate::chords::chord_text;
 use crate::chrome::ChromeColors;
-use crate::settings_dialog::draft::Draft;
+use crate::settings_dialog::field_text::has_field_text;
 use crate::status::colours;
 
 /// The space above and below each row, in points.
@@ -26,7 +26,7 @@ const DOT_W: f32 = 8.0;
 /// The changed dot's radius, in points.
 const DOT_R: f32 = 3.0;
 /// Hint, heading and note text size, in points.
-const SMALL_PT: f32 = 12.0;
+pub(super) const SMALL_PT: f32 = 12.0;
 /// The scope pill's text size, in points.
 const PILL_PT: f32 = 11.0;
 /// The scope pill's amber on a dark chrome (Needs you's colour); the chrome
@@ -58,9 +58,19 @@ pub(super) fn pane(
                 let SettingsDialog {
                     results,
                     draft,
+                    fields,
                     fonts,
+                    login_shell,
                     ..
                 } = d;
+                let mut cx = RowCtx {
+                    draft,
+                    fields,
+                    fonts,
+                    profiles,
+                    login_shell: login_shell.as_deref(),
+                    chrome,
+                };
                 if results.is_empty() {
                     ui.label(RichText::new("No settings match.").color(chrome.dim));
                 }
@@ -70,7 +80,7 @@ pub(super) fn pane(
                     }
                     ui.label(RichText::new(c.label()).size(SMALL_PT).color(chrome.dim));
                     for e in es {
-                        changed |= row(ui, e, draft, fonts, profiles, chrome);
+                        changed |= row(ui, e, &mut cx);
                     }
                 }
             } else {
@@ -84,8 +94,16 @@ pub(super) fn pane(
                 if c == Category::Profiles {
                     profiles_page(ui, profiles, chrome);
                 }
+                let mut cx = RowCtx {
+                    draft: &mut d.draft,
+                    fields: &mut d.fields,
+                    fonts: &d.fonts,
+                    profiles,
+                    login_shell: d.login_shell.as_deref(),
+                    chrome,
+                };
                 for e in entries().iter().filter(|e| e.category == c) {
-                    changed |= row(ui, e, &mut d.draft, &d.fonts, profiles, chrome);
+                    changed |= row(ui, e, &mut cx);
                 }
                 if let Some(note) = page_note(c) {
                     ui.add_space(ROW_PAD);
@@ -101,7 +119,6 @@ pub(super) fn pane(
 fn page_note(c: Category) -> Option<&'static str> {
     match c {
         Category::Appearance => Some("Font fallbacks are in config.toml."),
-        Category::Terminal => Some("The shell command is in config.toml."),
         Category::Keyboard => Some("Shortcuts are in config.toml under [keys]."),
         Category::Profiles => Some("Profiles are edited in config.toml."),
         _ => None,
@@ -119,16 +136,11 @@ fn scope_text(a: Applies) -> Option<&'static str> {
 }
 
 /// One setting: the changed dot, the label (with its scope pill) and the
-/// hint under it on the left, the control on the right. Returns whether
-/// the user edited it.
-fn row(
-    ui: &mut Ui,
-    e: &'static Entry,
-    draft: &mut Draft,
-    fonts: &FontFamilies,
-    profiles: &[Profile],
-    chrome: &ChromeColors,
-) -> bool {
+/// hint under it on the left, the control on the right. A text field's row
+/// keeps the space for its message under them, from the label column on.
+/// Returns whether the user edited it.
+fn row(ui: &mut Ui, e: &'static Entry, cx: &mut RowCtx<'_>) -> bool {
+    let chrome = cx.chrome;
     let width = ui.available_width();
     let control_w = CONTROL_W.min(width * 0.45);
     let label_w = (width - control_w - ROW_GAP).max(0.0);
@@ -138,7 +150,7 @@ fn row(
         .horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             let (dot, _) = ui.allocate_exact_size(vec2(DOT_W, line), Sense::hover());
-            if draft.is_changed(e) {
+            if cx.draft.is_changed(e) {
                 ui.painter()
                     .circle_filled(dot.center(), DOT_R, chrome.strong);
             }
@@ -158,11 +170,18 @@ fn row(
             });
             let size = vec2(ui.available_width(), ui.spacing().interact_size.y);
             ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
-                control(ui, e, draft, fonts, profiles, chrome)
+                control(ui, e, cx)
             })
             .inner
         })
         .inner;
+    if has_field_text(e.kind) {
+        ui.horizontal_top(|ui| {
+            // In line with the label, after the dot column and its gap.
+            ui.add_space(DOT_W + 6.0);
+            field_message(ui, cx.fields.problem(e), chrome);
+        });
+    }
     ui.add_space(ROW_PAD);
     changed
 }

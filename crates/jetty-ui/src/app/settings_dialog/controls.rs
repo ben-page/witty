@@ -1,6 +1,9 @@
 //! One settings row's control: a switch, a segmented choice, a drop-down
-//! (drawn by [`super::drop_down`]), a text field or a number, each showing the
+//! (drawn by [`super::drop_down`]), a text field (a command's or an editor
+//! template's drawn by [`super::editors`]) or a number, each showing the
 //! draft's value and returning a value only when the user picked one.
+
+use std::borrow::Cow;
 
 use egui::{DragValue, Frame, Margin, Response, Role, Sense, TextEdit, Ui, WidgetInfo, pos2, vec2};
 use jetty_config::{Entry, Kind, Profile, SettingValue};
@@ -8,8 +11,10 @@ use jetty_render::FontFamilies;
 
 use super::draw::RADIUS;
 use super::drop_down::{drop_down, names};
+use super::editors::text_field;
 use crate::chrome::ChromeColors;
 use crate::settings_dialog::draft::Draft;
+use crate::settings_dialog::field_text::{FieldTexts, parse_entry_text};
 
 /// Width of a free-text setting's field, in points.
 const TEXT_FIELD_WIDTH: f32 = 180.0;
@@ -17,18 +22,33 @@ const TEXT_FIELD_WIDTH: f32 = 180.0;
 const SYSTEM_DEFAULT: &str = "System default";
 /// The empty profile name's entry in a profile drop-down.
 const FIRST_PROFILE: &str = "First profile";
+/// The empty Shell's placeholder, without the login shell's path.
+const LOGIN_SHELL: &str = "Your login shell";
+/// The automatic editor's placeholder.
+const AUTOMATIC: &str = "Automatic";
+
+/// What a row draws with: the draft it edits, the text fields' texts, and
+/// what the controls list or name.
+pub(super) struct RowCtx<'a> {
+    /// The edits.
+    pub(super) draft: &'a mut Draft,
+    /// The text fields' texts as typed.
+    pub(super) fields: &'a mut FieldTexts,
+    /// The installed font families, for the font drop-downs.
+    pub(super) fonts: &'a FontFamilies,
+    /// The profiles, for the profile drop-down.
+    pub(super) profiles: &'a [Profile],
+    /// The user's login shell, named in the empty Shell's placeholder.
+    pub(super) login_shell: Option<&'a str>,
+    /// The dialog's colours.
+    pub(super) chrome: &'a ChromeColors,
+}
 
 /// The control for `e`'s kind, showing the draft's value. A value the user
 /// picked goes into the draft; returns whether that changed it.
-pub(super) fn control(
-    ui: &mut Ui,
-    e: &'static Entry,
-    draft: &mut Draft,
-    fonts: &FontFamilies,
-    profiles: &[Profile],
-    chrome: &ChromeColors,
-) -> bool {
-    let value = draft.value(e);
+pub(super) fn control(ui: &mut Ui, e: &'static Entry, cx: &mut RowCtx<'_>) -> bool {
+    let chrome = cx.chrome;
+    let value = cx.draft.value(e);
     let picked = match (e.kind, &value) {
         (Kind::Switch, SettingValue::Bool(on)) => {
             let mut on = *on;
@@ -74,9 +94,9 @@ pub(super) fn control(
         ) => float_value(ui, *v, (min, max, step), percent),
         (Kind::Font { monospace }, SettingValue::Str(now)) => {
             let list = if monospace {
-                &fonts.monospace
+                &cx.fonts.monospace
             } else {
-                &fonts.all
+                &cx.fonts.all
             };
             names(
                 ui,
@@ -88,18 +108,34 @@ pub(super) fn control(
             )
         }
         (Kind::Profile, SettingValue::Str(now)) => {
-            let list = profiles.iter().map(|p| p.name.as_str());
+            let list = cx.profiles.iter().map(|p| p.name.as_str());
             names(ui, e.key, now, FIRST_PROFILE, list, chrome)
         }
         (Kind::Text { max_bytes }, SettingValue::Str(now)) => text_value(ui, now, max_bytes),
+        (Kind::Command { .. } | Kind::EditorTemplate, _) => {
+            let placeholder = placeholder(e.kind, cx.login_shell);
+            let field = cx.fields.field(e, &value);
+            let salt = ("jetty-settings", e.key);
+            text_field(ui, salt, field, &placeholder, |t| parse_entry_text(e, t))
+        }
         _ => None,
     };
     match picked {
         Some(v) if v != value => {
-            draft.set(e, v);
+            cx.draft.set(e, v);
             true
         }
         _ => false,
+    }
+}
+
+/// The hint an empty text field of `kind` shows: the login shell a blank
+/// command runs (named when known), or that the editor is automatic.
+fn placeholder(kind: Kind, login_shell: Option<&str>) -> Cow<'static, str> {
+    match (kind, login_shell) {
+        (Kind::Command { .. }, Some(path)) => Cow::Owned(format!("{LOGIN_SHELL} ({path})")),
+        (Kind::Command { .. }, None) => Cow::Borrowed(LOGIN_SHELL),
+        _ => Cow::Borrowed(AUTOMATIC),
     }
 }
 

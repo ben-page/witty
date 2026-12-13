@@ -77,6 +77,10 @@ pub struct AppOptions {
     /// The user's home folder, read once by the composition root: where a
     /// profile's `~` goes and what the Overview shows as `~`.
     pub home: Option<String>,
+    /// The user's login shell from the user database, read once by the
+    /// composition root: what a blank `shell` runs, named in the settings
+    /// dialog. `None`: unknown.
+    pub login_shell: Option<String>,
     /// Every error in the settings file at start (each `ConfigError`'s
     /// text, in file order): each cost its key, which runs on its default.
     /// Empty: the file loaded whole.
