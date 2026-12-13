@@ -9,13 +9,13 @@
 //!   asks: each opens a window, so none is dropped. A reveal is one slot:
 //!   the latest Open wins, and the one it replaces goes at once without a
 //!   token (`RevealWait::start` in `raise.rs`).
-//! - **Where the token comes from.** Both use the window's activator, and
+//! - **Where the token comes from.** Both use the window's token source, and
 //!   share its one request (`RaiseUi::token_step` in `app/raise.rs`). Without
 //!   one, a launch asks eframe (on X11 its token is the new process's
 //!   startup id) and a reveal goes at once: its token serves only another
-//!   window's activator, which a window without one cannot feed. eframe
+//!   window's token source, which a window without one cannot feed. eframe
 //!   cannot tell its answers apart, so its answer that comes after its
-//!   launch went without serves the next launch; the activator's goes to no
+//!   launch went without serves the next launch; the token source's goes to no
 //!   one (see `Claim` in `raise.rs`).
 //! - **When it asks.** A reveal asks in the frame of the click or key (the
 //!   end of `logic` and of `ui`), so its token carries that input; a launch
@@ -70,7 +70,7 @@ impl Answer {
 }
 
 impl From<Option<ActivationToken>> for Answer {
-    /// The activator's answer: its tokens meet the rule by construction.
+    /// The token source's answer: its tokens meet the rule by construction.
     fn from(token: Option<ActivationToken>) -> Self {
         token.map_or(Self::NotYet, Self::Token)
     }
@@ -124,7 +124,7 @@ impl<T> TokenWait<T> {
     }
 }
 
-/// What waits on the window's activator: the launch queue or the reveal.
+/// What waits on the window's token source: the launch queue or the reveal.
 /// `RaiseUi::token_step` (in `app/raise.rs`) runs either the same way.
 pub(crate) trait TokenWaiter {
     /// What goes when an item's wait ends.

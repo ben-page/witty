@@ -6,7 +6,7 @@
 //! `wl_seat` with its keyboard and pointer and learns the latest input serial on our surface; `xdg_activation_v1`
 //! (when the compositor offers it) turns that into a token, or uses a token to activate our surface. Each keyboard's
 //! keymap, modifiers and keys also feed the key tap, which [`WindowSession::keys`] hands out. The session is the
-//! window's [`WindowSession`], and its [`Activator`] when the compositor offers `xdg_activation_v1`.
+//! window's [`WindowSession`], and its [`TokenSource`] and [`Activator`] when the compositor offers `xdg_activation_v1`.
 //!
 //! eframe's event loop reads the shared socket; libwayland routes our objects' events to our queue, and
 //! [`WindowSession::pump`] only dispatches what is already there. It never reads the socket, so it never blocks and
@@ -42,12 +42,13 @@ use wayland_protocols::xdg::activation::v1::client::xdg_activation_v1::XdgActiva
 use self::keys::KeyTaps;
 use self::seat::{Seat, SerialTracker};
 use crate::keys::{KeyTap, NoKeyTap};
-use crate::{ActivationToken, Activator, PlatformError, WindowSession};
+use crate::{ActivationToken, Activator, PlatformError, TokenSource, WindowSession};
 
 /// Our own view of eframe's Wayland connection: a private event queue on the foreign display, our own `wl_seat`
 /// keyboard and pointer listeners (to learn the latest input serial on our surface, and to tap the keyboard), and,
 /// when the compositor offers it, `xdg_activation_v1`. The session is a [`WindowSession`] with two capabilities:
-/// activation (its [`Activator`], from [`activator`](WindowSession::activator) when the compositor offers it) and
+/// activation (its [`TokenSource`] and [`Activator`], from [`tokens`](WindowSession::tokens) and
+/// [`activator`](WindowSession::activator) when the compositor offers it) and
 /// the key tap ([`keys`](WindowSession::keys)).
 ///
 /// Every method takes the window's display handle (eframe's `Frame` implements `HasDisplayHandle`) and touches
@@ -100,7 +101,7 @@ struct State {
     /// The token request in flight, if any.
     pending: Option<XdgActivationTokenV1>,
     /// The token the compositor sent (already checked by the activation token rule, `ActivationToken`'s), until
-    /// [`Activator::poll_token`] takes it.
+    /// [`TokenSource::poll_token`] takes it.
     token: Option<ActivationToken>,
     /// The key tap, fed by every seat's keyboard.
     keys: KeyTaps,
@@ -211,6 +212,15 @@ impl WindowSession for WaylandSession {
         match self.session.as_mut() {
             Some(session) => &mut session.state.keys,
             None => &mut self.no_keys,
+        }
+    }
+
+    /// This session, when the compositor offers `xdg_activation_v1`.
+    fn tokens(&mut self) -> Option<&mut dyn TokenSource> {
+        if self.can_activate() {
+            Some(self)
+        } else {
+            None
         }
     }
 

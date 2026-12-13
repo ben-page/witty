@@ -32,7 +32,7 @@
 //!   replaced binary and the reaped spawn, for `apps/client` and `apps/tray`. [`ActivationToken`] (`token.rs`) is a
 //!   token only a valid one can build.
 //! - A client window's session (`window.rs`, feature `window-session`): the traits `WindowSession` (pumped per
-//!   frame, the key tap, closed with the window) and `Activator` (tokens and raising), and `window_session`,
+//!   frame, the key tap, closed with the window) and `TokenSource` (tokens) and `Activator` (raising), and `window_session`,
 //!   which makes the one that applies to a window: the Wayland session with feature `wayland`, none elsewhere.
 //! - Desktop modules (the font, opening files and URLs, the XDG settings portal, the Wayland session and its key
 //!   tap) name the desktop's interfaces and may use `std::os::unix` for what they speak.
@@ -56,7 +56,7 @@
 //! `wl_display` and the window's `wl_surface`) and the libxkbcommon calls of
 //! the key tap's xkb wrapper, each documented at its definition.
 //! `WaylandSession` is the window's Wayland connection, a `WindowSession`
-//! with both capabilities: activation (an `Activator`: tokens, raising) and
+//! with both capabilities: activation (a `TokenSource` for tokens, an `Activator` for raising) and
 //! the key tap (keypad keys and the full modifier set, through libxkbcommon
 //! loaded at run time).
 #![deny(unsafe_code)]
@@ -86,7 +86,7 @@ pub use font::MonospaceFamilies;
 pub use keys::{KeyAction, KeyMods, KeyRecord, KeyTap, KeypadKey, MAX_KEY_RECORDS, NoKeyTap};
 #[cfg(unix)]
 pub use open::{Desktop, DesktopApp, LOGIN_SHELL_TIMEOUT, ShellEditor, XdgDesktop};
-/// The window handle traits the `WindowSession` and `Activator` methods take, at the version this crate uses.
+/// The window handle traits the `WindowSession`, `TokenSource` and `Activator` methods take, at the version this crate uses.
 #[cfg(feature = "window-session")]
 pub use raw_window_handle;
 pub use token::{ActivationToken, MAX_ACTIVATION_TOKEN};
@@ -149,7 +149,7 @@ pub use unix::time::{monotonic_ns, next_local_midnight};
 #[cfg(feature = "wayland")]
 pub use wayland::WaylandSession;
 #[cfg(feature = "window-session")]
-pub use window::{Activator, WindowSession, window_session};
+pub use window::{Activator, TokenSource, WindowSession, window_session};
 
 /// The contract suites for this crate's ports, for adapter crates' own tests.
 #[cfg(any(test, feature = "conformance"))]

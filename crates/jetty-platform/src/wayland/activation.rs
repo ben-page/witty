@@ -2,10 +2,11 @@
 //!
 //! winit 0.30 on Wayland cannot raise an existing window: `focus_window` does nothing, and
 //! `request_activation_token` sends no input serial, so compositors with focus stealing prevention ignore the
-//! token. This capability of the [`WaylandSession`], its [`Activator`], turns the latest input serial on our
-//! surface (learned by the seats, [`super::seat`]) into an `xdg_activation_v1` token for another window to use, or
-//! uses a token to activate our surface. A compositor without `xdg_activation_v1` leaves the session without this
-//! capability ([`WindowSession::activator`](crate::WindowSession::activator) is `None`).
+//! token. This capability of the [`WaylandSession`], its [`TokenSource`], turns the latest input serial on our
+//! surface (learned by the seats, [`super::seat`]) into an `xdg_activation_v1` token for another window to use, and
+//! its [`Activator`] uses a token to activate our surface. A compositor without `xdg_activation_v1` leaves the
+//! session without either ([`WindowSession::tokens`](crate::WindowSession::tokens) and
+//! [`activator`](crate::WindowSession::activator) are `None`).
 
 use raw_window_handle::HasDisplayHandle;
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle};
@@ -15,11 +16,11 @@ use wayland_protocols::xdg::activation::v1::client::xdg_activation_token_v1::{
 use wayland_protocols::xdg::activation::v1::client::xdg_activation_v1::XdgActivationV1;
 
 use super::{State, WaylandSession};
-use crate::{ActivationToken, Activator, PlatformError};
+use crate::{ActivationToken, Activator, PlatformError, TokenSource};
 
-/// Without `xdg_activation_v1` (the session hands out no activator then) [`request_token`](Self::request_token)
-/// does nothing, [`poll_token`](Self::poll_token) is `None` and [`activate`](Self::activate) fails.
-impl Activator for WaylandSession {
+/// Without `xdg_activation_v1` (the session hands out no token source then) [`request_token`](Self::request_token)
+/// does nothing and [`poll_token`](Self::poll_token) is `None`.
+impl TokenSource for WaylandSession {
     /// Starts a token request for our surface with the latest input serial and its seat.
     ///
     /// Without an input serial on our surface the request goes out without one; the compositor then decides
@@ -65,7 +66,10 @@ impl Activator for WaylandSession {
         let _live = self.proof(display)?;
         self.session.as_mut()?.state.token.take()
     }
+}
 
+/// Without `xdg_activation_v1` (the session hands out no activator then) [`activate`](Self::activate) fails.
+impl Activator for WaylandSession {
     /// Activates our surface with a token another client obtained.
     ///
     /// # Errors
@@ -115,7 +119,7 @@ impl Dispatch<XdgActivationV1, ()> for State {
 }
 
 impl Dispatch<XdgActivationTokenV1, ()> for State {
-    /// The compositor's answer to [`Activator::request_token`]; answers to a replaced request are dropped.
+    /// The compositor's answer to [`TokenSource::request_token`]; answers to a replaced request are dropped.
     fn event(
         state: &mut Self,
         token: &XdgActivationTokenV1,

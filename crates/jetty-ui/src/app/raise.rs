@@ -8,10 +8,10 @@
 //! prevention ignore them. The window keeps the platform's
 //! [`WindowSession`] ([`jetty_platform::window_session`], created at its
 //! first frame; on Wayland the Wayland session, `None` on X11), whose
-//! [`Activator`] (`None` without `xdg_activation_v1`) makes tokens that carry
-//! the latest input on this window and activates this window with a token
-//! another one obtained. Without an activator a `Raise` asks for attention
-//! through egui. The session runs on eframe's thread only, is pumped once per
+//! [`TokenSource`] makes tokens that carry the latest input on this window, and
+//! its [`Activator`] activates this window with a token another one obtained
+//! (each `None` without `xdg_activation_v1`). Without an activator a `Raise`
+//! asks for attention through egui. The session runs on eframe's thread only, is pumped once per
 //! frame, and is closed when the window closes. It is also the window's key
 //! tap ([`RaiseUi::key_tap`], ADR-0033).
 // A match on a wire enum names every variant, so a new variant is a compile error here (#198).
@@ -20,7 +20,7 @@
 use std::time::Instant;
 
 use jetty_platform::raw_window_handle::HasDisplayHandle;
-use jetty_platform::{ActivationToken, Activator, KeyTap, WindowSession};
+use jetty_platform::{ActivationToken, Activator, KeyTap, TokenSource, WindowSession};
 use jetty_protocol::{ClientMsg, ServerMsg};
 
 use super::ClientApp;
@@ -41,13 +41,13 @@ pub(super) struct RaiseUi {
     raise: Option<PendingRaise>,
     /// A `Reveal` or `RaiseWorkspace` waiting for its token.
     reveal: RevealWait,
-    /// The one token request in flight on the activator (see [`Claim`]).
+    /// The one token request in flight on the token source (see [`Claim`]).
     claim: Option<Claim>,
     /// What was last reported with `WindowFocused`.
     window_focus: WindowFocusReport,
 }
 
-/// Who asked the window's activator for a token: a queued window launch
+/// Who asked the window's token source for a token: a queued window launch
 /// (`windows.rs`) or a `Reveal`/`RaiseWorkspace`. The window has one token
 /// request in flight, and its token goes to whoever asked, never to the
 /// other (ADR-0021).
@@ -59,14 +59,14 @@ pub(super) enum TokenClaim {
     Reveal,
 }
 
-/// The activator's one token request, from the ask until its token is taken or its asker goes
-/// without. The activator answers with no id, so the claim says whose an answer is. A claim ends in
+/// The token source's one token request, from the ask until its token is taken or its asker goes
+/// without. The token source answers with no id, so the claim says whose an answer is. A claim ends in
 /// bounded time: its asker takes the token, or goes without after
 /// [`TOKEN_WAIT`](crate::token_wait::TOKEN_WAIT) and the claim ends then. An answer to that
 /// abandoned request reaches no one: one polled while no claim is held is dropped, and the next ask
-/// replaces the request, so the activator never returns its answer ([`Activator::request_token`]).
+/// replaces the request, so the token source never returns its answer ([`TokenSource::request_token`]).
 /// No one asks while a claim is held, with one exception: a reveal that replaced a pending reveal
-/// asks again while `Asked(Reveal)` is held (the activator replaces the request; the token still
+/// asks again while `Asked(Reveal)` is held (the token source replaces the request; the token still
 /// goes to a reveal).
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Claim {
@@ -98,34 +98,44 @@ impl RaiseUi {
         }
     }
 
+    /// The window session's token source, when it has one.
+    fn tokens(&mut self) -> Option<&mut dyn TokenSource> {
+        self.session.as_deref_mut()?.tokens()
+    }
+
     /// The window session's activator, when it has one.
     fn activator(&mut self) -> Option<&mut dyn Activator> {
         self.session.as_deref_mut()?.activator()
     }
 
-    /// Whether this window can ask for and use activation tokens.
+    /// Whether this window can raise itself with a token.
     pub(super) fn can_activate(&mut self) -> bool {
         self.activator().is_some()
     }
 
-    /// The token that arrived for `who`, if any. Polls the activator first
+    /// Whether this window can ask for activation tokens.
+    pub(super) fn can_make_tokens(&mut self) -> bool {
+        self.tokens().is_some()
+    }
+
+    /// The token that arrived for `who`, if any. Polls the token source first
     /// (every step, so no answer lingers for a later request): an answer
     /// goes to the claim's asker, kept for it if `who` is the other; an
     /// answer with no claim (to a request its asker gave up) is dropped.
-    /// Every claim ends with the activator (the window is closing).
+    /// Every claim ends with the token source (the window is closing).
     pub(super) fn take_token(
         &mut self,
         who: TokenClaim,
         window: &dyn HasDisplayHandle,
     ) -> Option<ActivationToken> {
-        let Some(polled) = self.activator().map(|a| a.poll_token(window)) else {
+        let Some(polled) = self.tokens().map(|a| a.poll_token(window)) else {
             self.claim = None;
             return None;
         };
         if let Some(token) = polled {
             self.claim = match self.claim.take() {
                 Some(Claim::Asked(by)) => Some(Claim::Arrived(by, token)),
-                // The activator keeps one request in flight; a second answer is not this claim's.
+                // The token source keeps one request in flight; a second answer is not this claim's.
                 arrived @ Some(Claim::Arrived(..)) => arrived,
                 None => {
                     tracing::debug!("an activation token no one waits for is dropped");
@@ -144,7 +154,7 @@ impl RaiseUi {
 
     /// Whether `who` may ask for a token now: no claim is held. A reveal
     /// that replaced a pending one may ask again while its own kind's claim
-    /// is out (the activator replaces the request). A waiting reveal asks
+    /// is out (the token source replaces the request). A waiting reveal asks
     /// before the next launch, so queued launches cannot hold it back for
     /// more than one claim.
     pub(super) fn may_ask(&self, who: TokenClaim) -> bool {
@@ -155,9 +165,9 @@ impl RaiseUi {
         }
     }
 
-    /// `who` asks the activator for a token (after [`may_ask`](Self::may_ask)).
+    /// `who` asks the token source for a token (after [`may_ask`](Self::may_ask)).
     pub(super) fn ask(&mut self, who: TokenClaim, window: &dyn HasDisplayHandle) {
-        if let Some(a) = self.activator() {
+        if let Some(a) = self.tokens() {
             a.request_token(window);
             self.claim = Some(Claim::Asked(who));
         }
@@ -199,11 +209,11 @@ impl RaiseUi {
     /// Brings `target` in another window: waits for a token when this window
     /// can ask for one, else goes at once (see [`RevealWait::start`]).
     fn start_reveal(&mut self, target: Bring) -> Vec<ClientMsg> {
-        let can_wait = self.can_activate();
+        let can_wait = self.can_make_tokens();
         self.reveal.start(target, can_wait)
     }
 
-    /// One frame of `waiter`'s wait on the activator for `who`, at `now`: takes a token that
+    /// One frame of `waiter`'s wait on the token source for `who`, at `now`: takes a token that
     /// arrived for `who` ([`take_token`](Self::take_token), polled every frame, so a late answer
     /// never serves a later request); the item it serves goes, or goes without once
     /// [`TOKEN_WAIT`](crate::token_wait::TOKEN_WAIT) has passed since it asked (its claim is then
@@ -295,7 +305,7 @@ impl ClientApp {
     /// activation token now, at the click or key (once a window launch's
     /// request ends, if one is in flight), and sends the `Reveal` or
     /// `RaiseWorkspace` when it arrives (see
-    /// [`reveal_tokens`](Self::reveal_tokens)). With no activator (X11) it
+    /// [`reveal_tokens`](Self::reveal_tokens)). With no token source (X11) it
     /// goes at once without one.
     pub(super) fn reveal_with_token(&mut self, target: Bring) {
         for m in self.raise.start_reveal(target) {
@@ -647,18 +657,30 @@ mod tests {
         }
     }
 
-    /// A window session whose activator makes a token per request (answered when the test says) and fails every
-    /// activation; with `activation` false it has no activator.
+    /// A window session whose token source makes a token per request (answered when the test says) and whose
+    /// activator fails every activation; with `tokens` or `activation` false it offers no token source or no
+    /// activator.
     struct ScriptedSession {
         script: Rc<RefCell<Script>>,
+        tokens: bool,
         activation: bool,
         keys: jetty_platform::NoKeyTap,
     }
 
     impl ScriptedSession {
+        /// Both capabilities, or neither.
         fn boxed(script: &Rc<RefCell<Script>>, activation: bool) -> Box<dyn WindowSession> {
+            Self::with(script, activation, activation)
+        }
+
+        fn with(
+            script: &Rc<RefCell<Script>>,
+            tokens: bool,
+            activation: bool,
+        ) -> Box<dyn WindowSession> {
             Box::new(Self {
                 script: Rc::clone(script),
+                tokens,
                 activation,
                 keys: jetty_platform::NoKeyTap,
             })
@@ -672,6 +694,10 @@ mod tests {
             &mut self.keys
         }
 
+        fn tokens(&mut self) -> Option<&mut dyn TokenSource> {
+            if self.tokens { Some(self) } else { None }
+        }
+
         fn activator(&mut self) -> Option<&mut dyn Activator> {
             if self.activation { Some(self) } else { None }
         }
@@ -679,7 +705,7 @@ mod tests {
         fn close(self: Box<Self>, _window: &dyn HasDisplayHandle) {}
     }
 
-    impl Activator for ScriptedSession {
+    impl TokenSource for ScriptedSession {
         fn request_token(&mut self, _window: &dyn HasDisplayHandle) {
             let mut s = self.script.borrow_mut();
             // The replaced request: its answer never comes, and its token not yet taken is dropped. RaiseUi
@@ -696,7 +722,9 @@ mod tests {
             let token = self.script.borrow_mut().answered.pop_front()?;
             ActivationToken::new(&token)
         }
+    }
 
+    impl Activator for ScriptedSession {
         fn activate(
             &mut self,
             _window: &dyn HasDisplayHandle,
@@ -805,6 +833,39 @@ mod tests {
             "no request without an activator"
         );
         assert_eq!(script.borrow().activations.len(), 1, "no activation either");
+    }
+
+    #[test]
+    fn a_session_with_tokens_but_no_activator_asks_for_attention() {
+        let window = DisplayHandle::web();
+        let script = Rc::new(RefCell::new(Script::default()));
+        let mut raise = RaiseUi {
+            session: Some(ScriptedSession::with(&script, true, false)),
+            ..RaiseUi::default()
+        };
+        assert!(raise.can_make_tokens());
+        assert!(!raise.can_activate());
+        raise.raise = Some(PendingRaise {
+            token: Some("tok".into()),
+        });
+        assert_eq!(raise.raise_now(&window), Some(ATTENTION));
+        assert!(
+            script.borrow().activations.is_empty(),
+            "no activator, no activation"
+        );
+    }
+
+    #[test]
+    fn a_session_with_an_activator_but_no_tokens_sends_a_reveal_at_once() {
+        let script = Rc::new(RefCell::new(Script::default()));
+        let mut raise = RaiseUi {
+            session: Some(ScriptedSession::with(&script, false, true)),
+            ..RaiseUi::default()
+        };
+        assert!(!raise.can_make_tokens());
+        assert!(raise.can_activate());
+        assert_eq!(raise.start_reveal(t(6)), vec![reveal(t(6), None)]);
+        assert_eq!(script.borrow().requests, 0, "no token source, no request");
     }
 
     fn ws(n: u64) -> WindowTarget {
