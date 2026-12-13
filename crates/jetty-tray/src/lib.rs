@@ -83,18 +83,6 @@ pub enum TrayError {
 }
 
 #[cfg(test)]
-mod cap_pins {
-    /// `jetty-dbus` cannot depend on the protocol, so it repeats the token cap; the tray sees both.
-    #[test]
-    fn the_dbus_token_cap_is_the_protocols() {
-        assert_eq!(
-            jetty_dbus::MAX_ACTIVATION_TOKEN,
-            jetty_protocol::MAX_ACTIVATION_TOKEN
-        );
-    }
-}
-
-#[cfg(test)]
 mod fixtures {
     use jetty_protocol::{
         AttentionView, OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace, StatusView,

@@ -11,9 +11,6 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// The longest activation token accepted, in bytes; the same cap as Jetty's wire protocol
-/// (`jetty_protocol::MAX_ACTIVATION_TOKEN`, which this crate cannot depend on; a `jetty-tray` test pins the two).
-pub const MAX_ACTIVATION_TOKEN: usize = 256;
 /// The most tokens held while they wait for their actions; past that the oldest is dropped.
 const MAX_TOKENS: usize = 16;
 
@@ -25,12 +22,11 @@ pub(crate) fn system_clock() -> Clock {
     Arc::new(Instant::now)
 }
 
-/// Whether `token` may be passed on: 1 to [`MAX_ACTIVATION_TOKEN`] bytes of printable, non-space ASCII. This
-/// crate's own rule (it refuses the empty token). D-Bus input is untrusted; a token that breaks it is dropped.
+/// Whether `token` may be passed on: `jetty_core::valid_activation_token`, the rule every hop shares (1 to
+/// [`jetty_core::MAX_ACTIVATION_TOKEN`] bytes of UTF-8, no whitespace, control or format character). D-Bus input is untrusted;
+/// a token that breaks it is dropped.
 pub(crate) fn valid_token(token: &str) -> bool {
-    !token.is_empty()
-        && token.len() <= MAX_ACTIVATION_TOKEN
-        && token.bytes().all(|b| b.is_ascii_graphic())
+    jetty_core::valid_activation_token(token)
 }
 
 /// An action and the token paired with it (`None`: none came in time).
@@ -169,6 +165,8 @@ impl ManualClock {
 
 #[cfg(test)]
 mod tests {
+    use jetty_core::MAX_ACTIVATION_TOKEN;
+
     use super::*;
 
     const MS: Duration = Duration::from_millis(1);
@@ -184,14 +182,31 @@ mod tests {
     }
 
     #[test]
-    fn tokens_are_printable_ascii_and_capped() {
+    fn tokens_are_printable_utf8_and_capped() {
         assert!(valid_token("abc-123_XYZ:/="));
         assert!(valid_token(&"a".repeat(MAX_ACTIVATION_TOKEN)));
         assert!(!valid_token(&"a".repeat(MAX_ACTIVATION_TOKEN + 1)));
         assert!(!valid_token(""));
         assert!(!valid_token("a b"));
         assert!(!valid_token("a\nb"));
-        assert!(!valid_token("é"));
+        assert!(valid_token("h\u{f4}te-1_TIME2"));
+        assert!(valid_token(&"\u{e9}".repeat(MAX_ACTIVATION_TOKEN / 2)));
+        assert!(!valid_token(&format!(
+            "{}a",
+            "\u{e9}".repeat(MAX_ACTIVATION_TOKEN / 2)
+        )));
+        for bad in [
+            "\0",
+            "\x7f",
+            "\u{85}",
+            "\u{a0}",
+            "\u{2028}",
+            "\u{202e}",
+            "a\u{200b}",
+            "\t",
+        ] {
+            assert!(!valid_token(bad), "{bad:?}");
+        }
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! Jetty core: pure domain. Must not depend on I/O, threads, OS, GUI or serde.
 #![forbid(unsafe_code)]
 
+mod activation_token;
 mod activity;
 mod agent;
 mod client_state;
@@ -21,6 +22,7 @@ mod status;
 mod text;
 mod time;
 
+pub use activation_token::{MAX_ACTIVATION_TOKEN, valid_activation_token};
 pub use activity::{
     ActivityEntry, ActivityEntryId, ActivityLimits, ActivityLog, EntryState, MAX_COMMAND_CHARS,
     MAX_ENTRIES,

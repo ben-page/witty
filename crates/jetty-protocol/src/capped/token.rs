@@ -19,7 +19,7 @@ pub(crate) fn token_fault(token: &str) -> Option<CapError> {
             MAX_ACTIVATION_TOKEN,
             token.len(),
         ))
-    } else if token.is_empty() || !token.bytes().all(|b| b.is_ascii_graphic()) {
+    } else if !jetty_core::valid_activation_token(token) {
         Some(CapError::BadText {
             field: "activation token",
         })
@@ -28,8 +28,8 @@ pub(crate) fn token_fault(token: &str) -> Option<CapError> {
     }
 }
 
-/// A desktop activation token as it travels in either direction: 1 to [`MAX_ACTIVATION_TOKEN`] bytes of printable,
-/// non-space ASCII (`0x21..=0x7e`). A token is passed on literally, so another value is refused, never cut; a
+/// A desktop activation token as it travels in either direction: 1 to [`MAX_ACTIVATION_TOKEN`] bytes of UTF-8 with no
+/// whitespace, control or format character (`jetty_core::valid_activation_token`). A token is passed on literally, so another value is refused, never cut; a
 /// message with no token carries `None`.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct WireToken(String);
@@ -38,8 +38,8 @@ impl WireToken {
     /// `token` whole.
     ///
     /// # Errors
-    /// [`CapError::TooLarge`] over [`MAX_ACTIVATION_TOKEN`] bytes; [`CapError::BadText`] when it is empty or holds a
-    /// byte outside printable, non-space ASCII.
+    /// [`CapError::TooLarge`] over [`MAX_ACTIVATION_TOKEN`] bytes; [`CapError::BadText`] when it is empty or holds
+    /// whitespace, a control or a format character.
     pub fn try_new<'a>(token: impl Into<Cow<'a, str>>) -> Result<Self, CapError> {
         let token = token.into();
         match token_fault(&token) {

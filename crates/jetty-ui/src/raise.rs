@@ -251,8 +251,8 @@ mod tests {
         assert_eq!(raise_plan(None, false), RaisePlan::Attention);
         // A token but no session: attention.
         assert_eq!(raise_plan(Some("tok".into()), false), RaisePlan::Attention);
-        // A token breaking the protocol's rule, or empty: as none.
-        for bad in ["", "a b", "é", &"a".repeat(257)] {
+        // A token breaking the wire rule, or empty: as none.
+        for bad in ["", "a b", "a\u{a0}b", &"a".repeat(257)] {
             assert_eq!(
                 raise_plan(Some(bad.to_owned()), true),
                 RaisePlan::Attention,

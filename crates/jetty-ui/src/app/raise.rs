@@ -1270,12 +1270,8 @@ mod tests {
 
     #[test]
     fn the_caps_jetty_ui_alone_can_see_are_the_protocols() {
-        // jetty-platform and jetty-config cannot depend on the protocol or on core, so each repeats a number;
-        // this test, which sees all of them, ties the copies together.
-        assert_eq!(
-            jetty_platform::MAX_ACTIVATION_TOKEN,
-            jetty_protocol::MAX_ACTIVATION_TOKEN
-        );
+        // jetty-config cannot depend on the protocol or on core, so it repeats a number;
+        // this test, which sees both, ties the copies together.
         assert_eq!(
             jetty_config::MAX_PROFILE_AGENT,
             jetty_protocol::MAX_AGENT_ID

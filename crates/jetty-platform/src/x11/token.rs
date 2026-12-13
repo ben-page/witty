@@ -59,6 +59,9 @@ mod tests {
         assert_eq!(token_time("host123_TIME4567"), Some(4567));
         assert_eq!(token_time("a_TIME1_TIME99"), Some(99));
         assert_eq!(token_time("h_TIME4294967295"), Some(u32::MAX));
+        // A non-ASCII host name (an activation token may hold any printable UTF-8) leaves the suffix intact.
+        assert_eq!(token_time("h\u{f4}te-123_TIME4567"), Some(4567));
+        assert_eq!(token_time("\u{4e3b}\u{673a}_TIME1"), Some(1));
     }
 
     #[test]

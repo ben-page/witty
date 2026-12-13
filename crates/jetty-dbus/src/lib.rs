@@ -62,6 +62,7 @@ pub use bus::{
 #[cfg(unix)]
 pub use conn::{Connection, SIGNAL_QUEUE};
 pub use dbusmenu::{MAX_MENU_ID, MenuItem};
+pub use jetty_core::MAX_ACTIVATION_TOKEN;
 pub use message::{MAX_ARRAY, MAX_MESSAGE, MAX_VALUES, Message, MessageType};
 #[cfg(unix)]
 pub use notifications::{
@@ -73,7 +74,6 @@ pub use rule::MatchRule;
 pub use settings::read_setting;
 #[cfg(unix)]
 pub use sni::{MAX_PIXMAP_SIZE, StatusNotifier, TrayEvent, TrayModel, tray_host_present};
-pub use token::MAX_ACTIVATION_TOKEN;
 pub use value::{Signature, Value};
 pub use wire::{decode_body, encode_body};
 

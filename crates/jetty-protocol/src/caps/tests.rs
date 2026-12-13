@@ -680,8 +680,52 @@ fn the_largest_valid_message_fits_its_frame_cap() {
 }
 
 #[test]
+fn an_activation_token_may_hold_non_ascii_text_within_the_byte_cap() {
+    for good in [
+        "h\u{f4}te-123_TIME4567",
+        "\u{4e3b}\u{673a}-9_TIME1",
+        "\u{1f980}host_TIME2",
+        "kwin-535",
+        "host_TIME1",
+    ] {
+        assert!(valid_activation_token(good), "{good:?}");
+        assert!(crate::WireToken::try_new(good).is_ok(), "{good:?}");
+    }
+    // 128 two-byte chars are 256 bytes; one more byte is over, by bytes and not by chars.
+    let at_cap = "\u{e9}".repeat(MAX_ACTIVATION_TOKEN / 2);
+    assert_eq!(at_cap.len(), MAX_ACTIVATION_TOKEN);
+    assert!(valid_activation_token(&at_cap));
+    let over = format!("{at_cap}a");
+    assert!(!valid_activation_token(&over));
+    assert_eq!(
+        crate::WireToken::try_new(over),
+        Err(CapError::TooLarge {
+            field: "activation token",
+            limit: MAX_ACTIVATION_TOKEN,
+            actual: MAX_ACTIVATION_TOKEN + 1,
+        })
+    );
+    for bad in [
+        " ",
+        "a b",
+        "a\tb",
+        "a\nb",
+        "a\0b",
+        "\x7f",
+        "\u{85}",
+        "\u{a0}",
+        "\u{2028}",
+        "\u{202e}",
+        "a\u{200b}",
+    ] {
+        assert!(!valid_activation_token(bad), "{bad:?}");
+        assert!(crate::WireToken::try_new(bad).is_err(), "{bad:?}");
+    }
+}
+
+#[test]
 fn an_empty_activation_token_is_refused() {
-    // The one rule (#125): 1 to 256 bytes of printable, non-space ASCII.
+    // The one rule (#125, #549): 1 to 256 bytes of UTF-8, no whitespace, control or format character.
     assert!(!valid_activation_token(""));
     assert_eq!(
         crate::WireToken::try_new(""),
@@ -693,7 +737,7 @@ fn an_empty_activation_token_is_refused() {
         &"~!".repeat(MAX_ACTIVATION_TOKEN / 2)
     ));
     assert!(crate::WireToken::try_new("a".repeat(MAX_ACTIVATION_TOKEN)).is_ok());
-    for bad in ["a b", "a\nb", "\x7f", "caf\u{e9}"] {
+    for bad in ["a b", "a\nb", "\x7f"] {
         assert!(!valid_activation_token(bad), "{bad:?}");
         assert!(crate::WireToken::try_new(bad).is_err(), "{bad:?}");
     }

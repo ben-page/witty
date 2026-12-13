@@ -50,7 +50,7 @@ pub const MAX_NOTIFY_TITLE: usize = jetty_core::MAX_NOTIFY_TITLE;
 /// Longest notification body, in characters.
 pub const MAX_NOTIFY_BODY: usize = jetty_core::MAX_NOTIFY_BODY;
 /// Longest desktop activation token, in bytes.
-pub const MAX_ACTIVATION_TOKEN: usize = 256;
+pub const MAX_ACTIVATION_TOKEN: usize = jetty_core::MAX_ACTIVATION_TOKEN;
 /// Most terminals (and, separately, tabs) in one `ServerMsg::Overview`. The server stops its Overview here, in build
 /// order (#123); a test pins that an Overview at this count, every text at its cap, fits [`MAX_SERVER_FRAME`].
 pub const MAX_OVERVIEW_TERMINALS: usize = 1024;
@@ -163,8 +163,9 @@ pub(super) fn check_dim(field: &'static str, actual: u16) -> Result<(), CapError
 // The model cuts workspace names to `jetty_core::MAX_WORKSPACE_NAME`, so every name it holds fits a `WireName`.
 const _: () = assert!(jetty_core::MAX_WORKSPACE_NAME <= MAX_TITLE);
 
-/// Whether `token` is a valid desktop activation token on the wire: 1 to [`MAX_ACTIVATION_TOKEN`] bytes of printable,
-/// non-space ASCII (`0x21..=0x7e`), the rule [`crate::WireToken`] enforces. Clients use it before passing a token on.
+/// Whether `token` is a valid desktop activation token on the wire: 1 to [`MAX_ACTIVATION_TOKEN`] bytes of UTF-8 with
+/// no whitespace, control or format character (`jetty_core::valid_activation_token`, the one rule), the rule
+/// [`crate::WireToken`] enforces. Clients use it before passing a token on.
 #[must_use]
 pub fn valid_activation_token(token: &str) -> bool {
     crate::capped::token_fault(token).is_none()
