@@ -99,15 +99,22 @@ fn run_caught(core: &mut WorkerCore, job: Job, now: Instant) -> Ran {
     match catch_unwind(AssertUnwindSafe(|| core.run(job, now))) {
         Ok(reply) => Ran::Answered(reply),
         Err(payload) => {
-            let error = panic_error(payload.as_ref());
-            tracing::error!(
-                thread = std::thread::current().name(),
-                %error,
-                "a link worker job panicked; the worker stops"
-            );
+            let error = log_panic(payload.as_ref(), "a job");
             Ran::Panicked(awaited.map(|awaited| awaited.failed(error)))
         }
     }
+}
+
+/// Logs a panic in `during` on this worker thread, whose runner stops; the failure a job it stops answers with.
+fn log_panic(payload: &(dyn std::any::Any + Send), during: &str) -> String {
+    let error = panic_error(payload);
+    tracing::error!(
+        thread = std::thread::current().name(),
+        during,
+        %error,
+        "the link worker panicked; this thread of it stops"
+    );
+    error
 }
 
 /// The window's end of a worker thread's channel. The thread takes it away when a job panics ([`work`]), under the
@@ -134,10 +141,9 @@ impl Executor for ThreadExecutor {
     }
 }
 
-/// A worker thread's loop: runs the jobs from `jobs` through `core`, answers each on `replies` and wakes the window,
-/// until the window drops its sender (`sender`) or its replies. A job that panics ends it: first it takes `sender`
-/// away, so nothing more is sent; then it answers that job, the rest of its batch and every job still in the channel
-/// (as not run).
+/// A worker thread's loop: asks the login shell first when `core` wants it, then runs the jobs from `jobs` through
+/// `core`, answers each on `replies` and wakes the window, until the window drops its sender (`sender`) or its
+/// replies. A panic, in the query or in a job, ends it ([`stop`]).
 fn work(
     mut core: WorkerCore,
     jobs: &Receiver<Job>,
@@ -145,8 +151,13 @@ fn work(
     replies: &Sender<Reply>,
     wake: &dyn Fn(),
 ) {
-    // Before any job: the shell is slow to start, and no one points at a link this early.
-    core.login_editor();
+    // Before any job: the shell is slow to start, and no one points at a link this early. Under the same catch as a
+    // job, and as sound: after a panic the thread ends without using `core` again.
+    if let Err(payload) = catch_unwind(AssertUnwindSafe(|| core.login_editor())) {
+        log_panic(payload.as_ref(), "the login shell's query");
+        stop(sender, None, std::iter::empty(), jobs, replies, wake);
+        return;
+    }
     let mut batch = Vec::new();
     while let Ok(first) = jobs.recv() {
         batch.push(first);
@@ -162,24 +173,38 @@ fn work(
                     wake();
                 }
                 Ran::Panicked(answer) => {
-                    if let Some(sender) = sender.upgrade() {
-                        sender.lock().unwrap_or_else(PoisonError::into_inner).take();
-                    }
-                    // With its sender gone, the channel ends after the jobs already in it.
-                    let unrun = todo
-                        .chain(jobs.try_iter())
-                        .filter_map(|job| Reply::not_run(&job));
-                    for reply in answer.into_iter().chain(unrun) {
-                        if replies.send(reply).is_err() {
-                            return;
-                        }
-                    }
-                    wake();
+                    stop(sender, answer, todo, jobs, replies, wake);
                     return;
                 }
             }
         }
     }
+}
+
+/// Ends a worker thread after a panic, as its state may be broken: first it takes `sender` away, so nothing more is
+/// sent; then it answers `answer` (the failure of the job that panicked, when it needs one) and, as not run, `rest`
+/// (the rest of its batch) and every job still in the channel; then it wakes the window.
+fn stop(
+    sender: &Weak<JobSender>,
+    answer: Option<Reply>,
+    rest: impl Iterator<Item = Job>,
+    jobs: &Receiver<Job>,
+    replies: &Sender<Reply>,
+    wake: &dyn Fn(),
+) {
+    if let Some(sender) = sender.upgrade() {
+        sender.lock().unwrap_or_else(PoisonError::into_inner).take();
+    }
+    // With its sender gone, the channel ends after the jobs already in it.
+    let unrun = rest
+        .chain(jobs.try_iter())
+        .filter_map(|job| Reply::not_run(&job));
+    for reply in answer.into_iter().chain(unrun) {
+        if replies.send(reply).is_err() {
+            return;
+        }
+    }
+    wake();
 }
 
 /// Starts the worker thread `name`, which runs its jobs through `core` ([`work`]), answers on `replies` and calls

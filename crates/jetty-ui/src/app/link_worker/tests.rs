@@ -1098,3 +1098,78 @@ fn a_thread_that_stops_leaves_the_other_running() {
         Some(open_url_failed("https://b.example/", NOT_RUNNING))
     );
 }
+
+/// A desktop whose login shell query waits for the test's word, then panics.
+struct PanicsOnLoginShell {
+    gate: Receiver<()>,
+}
+
+impl Desktop for PanicsOnLoginShell {
+    fn open_url(&self, _url: &str) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn open_path(&self, _path: &std::path::Path) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn spawn_detached(&self, _argv: &[String]) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn default_app(&self, _mime: &str) -> Option<DesktopApp> {
+        None
+    }
+
+    fn file_type(&self, _path: &std::path::Path) -> Option<String> {
+        None
+    }
+
+    fn login_shell_editor(&self) -> Option<ShellEditor> {
+        let _ = self.gate.recv_timeout(Duration::from_secs(10));
+        panic!("no shell");
+    }
+}
+
+#[test]
+fn a_login_shell_query_that_panics_answers_the_jobs_queued_behind_it() {
+    let (gate_tx, gate) = unbounded();
+    let mut worker = LinkWorker::spawn(
+        FakeFiles::with(&[]),
+        Arc::new(PanicsOnLoginShell { gate }),
+        true,
+        || {},
+    );
+    // Queued behind the query, which holds the links thread until the gate opens.
+    let save = SaveRecorder::working();
+    worker.send(open_url_job("https://a.example/"));
+    worker.send(facts_job("/a.txt"));
+    worker.send(save_job(&save));
+    gate_tx.send(()).expect("the gate");
+    let wait = Duration::from_secs(10);
+    assert_eq!(
+        worker.recv_timeout(wait),
+        Some(open_url_failed("https://a.example/", NOT_RUNNING))
+    );
+    assert_eq!(
+        worker.recv_timeout(wait),
+        Some(Reply::ScreenshotSaved {
+            result: Err(NOT_RUNNING.into()),
+        }),
+        "the file check needs no answer; the save gets its own"
+    );
+    worker.send(open_url_job("https://b.example/"));
+    assert_eq!(
+        worker.recv_timeout(wait),
+        Some(open_url_failed("https://b.example/", NOT_RUNNING)),
+        "the links thread is off"
+    );
+    let open = OpenRecorder::working();
+    worker.send(launch_job(&open));
+    assert_eq!(
+        worker.recv_timeout(wait),
+        Some(launched()),
+        "the launch thread carries on"
+    );
+    assert!(save.calls().is_empty(), "the save never ran");
+}
