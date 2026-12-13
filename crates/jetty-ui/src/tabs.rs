@@ -51,7 +51,7 @@ use crate::profiles::ProfileLabel;
 use crate::status::{Marker, marker};
 use styles::{draw_rows, empty_space, uncover};
 use tab::{draw_marker, marker_slot, paint_tab_face, place_tab};
-use wheel::{TabWheel, wheel_notches};
+use wheel::TabWheel;
 
 #[cfg(test)]
 pub use cache::tab_rows_into;
@@ -275,7 +275,9 @@ pub fn tab_bar(
 /// The wheel over the bar (`tabs.wheel_switches`): with switching on, no
 /// tab dragged and the pointer over last frame's bar (and not over a popup
 /// or dialog above it), a plain vertical wheel's notches step from the
-/// active tab, stopping at the ends; the pick is the tab to select. The
+/// active tab (or the wheel's latest pick the server has not answered yet),
+/// stopping at the ends; the pick is the tab to select. A frame with a
+/// sideways or modified wheel event is a scroll, not a turn. The
 /// vertical scroll is then the switch's: before the rows draw, the frame's
 /// smoothed scroll keeps only its sideways part (Shift+wheel, which egui
 /// makes sideways, or a sideways scroll), along the strip in Scroll style,
@@ -294,19 +296,17 @@ fn wheel_switch(
     }
     let notch_points = ui.ctx().options(|o| o.input_options.line_scroll_speed);
     let scroll = model.style == TabStyle::Scroll;
-    let notches = ui.input_mut(|i| {
+    let wheel = &mut cache.wheel;
+    ui.input_mut(|i| {
         let sideways = i.smooth_scroll_delta.x;
         i.smooth_scroll_delta = if scroll {
             vec2(sideways, 0.0)
         } else {
             vec2(0.0, sideways)
         };
-        wheel_notches(&i.events, notch_points)
-    });
-    cache
-        .wheel
-        .step(notches, model.tabs, model.active)
-        .map(Command::SelectTab)
+        wheel.turn(&i.events, notch_points, model.tabs, model.active)
+    })
+    .map(Command::SelectTab)
 }
 
 /// What a style's rows report for a frame.

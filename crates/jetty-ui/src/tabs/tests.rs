@@ -2072,3 +2072,28 @@ fn no_switch_while_a_tab_is_dragged() {
     assert_eq!(dragged(&bar), Some(TabId::from(0)), "still dragged");
     assert_eq!(commands(picked), vec![]);
 }
+
+#[test]
+fn a_touchpad_swipe_sideways_does_not_finish_a_notch() {
+    let all = five_tabs();
+    let mut bar = Bar::new(TabStyle::Scroll, &[]);
+    bar.active = 2;
+    settle(&mut bar, &all);
+    let at = bar.rects[2].center();
+    let point = |x: f32, y: f32| egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(x, y),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Trackpad,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let mut picked = vec![
+        bar.step(&all, vec![egui::Event::PointerMoved(at)]),
+        // 0.95 of a notch up.
+        bar.step(&all, vec![point(0.0, 38.0)]),
+        // A sideways swipe: its start is a little vertical.
+        bar.step(&all, vec![point(12.0, 0.5), point(0.5, 3.0)]),
+    ];
+    picked.push(bar.step(&all, Vec::new()));
+    assert_eq!(commands(picked), vec![]);
+}

@@ -4,20 +4,36 @@
 //! Notches come from the raw wheel events, not egui's smoothed scroll,
 //! so a notch steps in the frame it arrives: a `Line` is a notch, a `Page`
 //! is a notch, and `Point`s count one notch per `notch_points` (egui's own
-//! line, `line_scroll_speed`). Only a plain vertical wheel counts: no
-//! modifier held (egui turns Shift+wheel into a sideways scroll, which
-//! scrolls the bar) and more vertical than sideways. Down is the next tab.
+//! line, `line_scroll_speed`). Only a plain vertical wheel counts: a frame
+//! with any wheel event that has a modifier held (egui turns Shift+wheel
+//! into a sideways scroll, which scrolls the bar) or is no more vertical
+//! than sideways is a sideways scroll, not a turn, and drops the notch
+//! fraction, so a touchpad swipe's slightly vertical start or end cannot
+//! finish a notch. Down is the next tab.
+//!
+//! Every notch moves one tab, however far the server's answers trail: the
+//! wheel keeps its picks in flight, oldest first, and the active tab they
+//! stepped on from. The server answers in order, so an active tab that is
+//! one of the picks answers it and every pick before it; while picks are
+//! left, the next notch steps from the latest. Any other active tab (a
+//! click, a key) forgets them.
 
-use egui::{Event, MouseWheelUnit};
+use egui::{Event, MouseWheelUnit, Vec2};
 use jetty_protocol::{TabId, TabView};
 
 use crate::command::tab_index;
 use crate::pointer::WheelAccum;
 
-/// The notches the plain vertical wheel events among `events` make,
-/// positive toward the next tab (wheel down); `notch_points` is a notch's
-/// worth of `Point` movement.
-pub(super) fn wheel_notches(events: &[Event], notch_points: f32) -> f32 {
+/// The most picks [`TabWheel`] keeps in flight; past it the oldest is
+/// dropped.
+const IN_FLIGHT: usize = 8;
+
+/// The notches the wheel events among `events` make, positive toward the
+/// next tab (wheel down); `notch_points` is a notch's worth of `Point`
+/// movement. `None` when one of them is a sideways scroll: a modifier held,
+/// or no more vertical than sideways. A wheel event with no movement, or a
+/// non-finite one, counts for nothing.
+pub(super) fn wheel_notches(events: &[Event], notch_points: f32) -> Option<f32> {
     let mut notches = 0.0;
     for e in events {
         let &Event::MouseWheel {
@@ -29,8 +45,11 @@ pub(super) fn wheel_notches(events: &[Event], notch_points: f32) -> f32 {
         else {
             continue;
         };
-        if modifiers.any() || !delta.is_finite() || delta.y.abs() <= delta.x.abs() {
+        if !delta.is_finite() || delta == Vec2::ZERO {
             continue;
+        }
+        if modifiers.any() || delta.y.abs() <= delta.x.abs() {
+            return None;
         }
         // egui's wheel down is a negative y: the content moves up.
         notches -= match unit {
@@ -38,39 +57,47 @@ pub(super) fn wheel_notches(events: &[Event], notch_points: f32) -> f32 {
             MouseWheelUnit::Line | MouseWheelUnit::Page => delta.y,
         };
     }
-    notches
+    Some(notches)
 }
 
 /// What the wheel keeps between frames: the fraction of a notch not yet
-/// stepped, and the tab it last picked before the server answered.
+/// stepped, and the tabs it picked that the server may not have answered.
 #[derive(Default)]
 pub(super) struct TabWheel {
     /// The notch fraction (touchpads).
     accum: WheelAccum,
-    /// The last pick: the active tab it stepped from, and the tab it
-    /// picked. While the active tab is still `from` (the server has not
-    /// answered) and `to` is still open, the next notch steps from `to`.
-    pending: Option<(TabId, TabId)>,
+    /// The active tab the picks in flight stepped on from: the last one
+    /// answered, or the tab the spin began on.
+    from: Option<TabId>,
+    /// The picks in flight, oldest first: the first `len` are set.
+    picks: [Option<TabId>; IN_FLIGHT],
+    /// How many of `picks` are set (at most [`IN_FLIGHT`]).
+    len: usize,
 }
 
 impl TabWheel {
-    /// Adds `notches` and returns the tab they step to from the active tab
-    /// (`tabs[active]`, or the tab picked before the server answered),
-    /// stopping at the first and last tab: notches past an end are dropped.
-    /// `None` when no whole notch is due, the step goes nowhere, or
-    /// `active` is out of range.
+    /// Adds `notches` and returns the tab they step to, stopping at the
+    /// first and last tab: notches past an end are dropped. The step is from
+    /// the latest pick in flight, or from the active tab (`tabs[active]`)
+    /// when none is left. An active tab that is a pick in flight answers it
+    /// and the picks before it; an active tab that is neither a pick nor
+    /// the tab they stepped on from (a click, a key) forgets them, as does a
+    /// latest pick that closed. `None` when no whole notch is due, the step
+    /// goes nowhere, or `active` is out of range.
     pub(super) fn step(&mut self, notches: f32, tabs: &[TabView], active: usize) -> Option<TabId> {
-        let from = tabs.get(active)?.id;
-        // The server answered, a click chose another tab, or the picked tab
-        // closed: step from the active tab.
-        let picked = self
-            .pending
-            .filter(|&(was, _)| was == from)
-            .and_then(|(_, to)| tab_index(tabs, to));
-        if picked.is_none() {
-            self.pending = None;
+        let now = tabs.get(active)?.id;
+        if self.from != Some(now) {
+            self.answered(now);
         }
-        let base = picked.unwrap_or(active);
+        let going_on = self.picks[..self.len.min(IN_FLIGHT)]
+            .last()
+            .copied()
+            .flatten()
+            .and_then(|latest| tab_index(tabs, latest));
+        if going_on.is_none() {
+            self.forget();
+        }
+        let base = going_on.unwrap_or(active);
         let n = self.accum.add(notches);
         if n == 0 {
             return None;
@@ -85,13 +112,74 @@ impl TabWheel {
             return None;
         }
         let id = tabs.get(to)?.id;
-        self.pending = Some((from, id));
+        if self.len == 0 {
+            self.from = Some(now);
+        }
+        self.push(id);
         Some(id)
     }
 
-    /// The pointer left the bar: the notch fraction is dropped.
+    /// Steps by this frame's wheel `events` (see [`wheel_notches`]): a frame
+    /// with a sideways or modified wheel event drops the fraction instead.
+    pub(super) fn turn(
+        &mut self,
+        events: &[Event],
+        notch_points: f32,
+        tabs: &[TabView],
+        active: usize,
+    ) -> Option<TabId> {
+        if let Some(notches) = wheel_notches(events, notch_points) {
+            return self.step(notches, tabs, active);
+        }
+        self.accum = WheelAccum::default();
+        None
+    }
+
+    /// The pointer left the bar: the notch fraction and the picks in flight
+    /// are dropped (the keyboard may select tabs before it comes back).
     pub(super) fn leave(&mut self) {
         self.accum = WheelAccum::default();
+        self.forget();
+    }
+
+    /// Adds `id` as the latest pick in flight, dropping the oldest when
+    /// [`IN_FLIGHT`] are kept.
+    fn push(&mut self, id: TabId) {
+        if self.len >= IN_FLIGHT {
+            self.picks.copy_within(1.., 0);
+            self.len = IN_FLIGHT - 1;
+        }
+        if let Some(slot) = self.picks.get_mut(self.len) {
+            *slot = Some(id);
+            self.len += 1;
+        }
+    }
+
+    /// The server answered with `now` active: a pick in flight and every
+    /// pick before it are done, and the rest step on from `now`; an active
+    /// tab that is none of them forgets them all.
+    fn answered(&mut self, now: TabId) {
+        let Some(k) = self
+            .picks
+            .iter()
+            .take(self.len)
+            .position(|&p| p == Some(now))
+        else {
+            self.forget();
+            return;
+        };
+        let done = k + 1;
+        self.picks.copy_within(done.., 0);
+        self.len -= done;
+        self.picks[self.len..].fill(None);
+        self.from = Some(now);
+    }
+
+    /// Forgets the picks in flight.
+    fn forget(&mut self) {
+        self.from = None;
+        self.picks = [None; IN_FLIGHT];
+        self.len = 0;
     }
 }
 
@@ -137,30 +225,37 @@ mod tests {
     fn wheel_notches_counts_plain_vertical_notches() {
         use MouseWheelUnit::{Line, Page, Point};
         let n = |e: Event| wheel_notches(&[e], 40.0);
-        assert_eq!(n(plain(Line, vec2(0.0, -1.0))), 1.0);
-        assert_eq!(n(plain(Line, vec2(0.0, 2.0))), -2.0);
-        assert_eq!(n(plain(Point, vec2(0.0, -40.0))), 1.0);
-        assert_eq!(n(plain(Point, vec2(0.0, -10.0))), 0.25);
-        assert_eq!(n(plain(Page, vec2(0.0, -1.0))), 1.0);
+        assert_eq!(n(plain(Line, vec2(0.0, -1.0))), Some(1.0));
+        assert_eq!(n(plain(Line, vec2(0.0, 2.0))), Some(-2.0));
+        assert_eq!(n(plain(Point, vec2(0.0, -40.0))), Some(1.0));
+        assert_eq!(n(plain(Point, vec2(0.0, -10.0))), Some(0.25));
+        assert_eq!(n(plain(Page, vec2(0.0, -1.0))), Some(1.0));
         let two = [plain(Line, vec2(0.0, -1.0)), plain(Point, vec2(0.0, -20.0))];
-        assert_eq!(wheel_notches(&two, 40.0), 1.5, "two events in a frame add");
+        assert_eq!(
+            wheel_notches(&two, 40.0),
+            Some(1.5),
+            "two events in a frame add"
+        );
     }
 
     #[test]
-    fn wheel_notches_ignores_what_is_not_a_plain_vertical_wheel() {
+    fn wheel_notches_ignores_what_is_not_a_wheel_turn() {
         use MouseWheelUnit::Line;
-        let down = vec2(0.0, -1.0);
         let n = |e: Event| wheel_notches(&[e], 40.0);
-        for m in [Modifiers::SHIFT, Modifiers::CTRL, Modifiers::ALT] {
-            assert_eq!(n(wheel(Line, down, m)), 0.0, "{m:?} held");
-        }
-        assert_eq!(n(plain(Line, vec2(-3.0, -1.0))), 0.0, "sideways-dominant");
-        assert_eq!(n(plain(Line, vec2(0.0, f32::NAN))), 0.0, "NaN");
-        assert_eq!(n(plain(Line, vec2(f32::NAN, -1.0))), 0.0, "NaN sideways");
-        assert_eq!(n(plain(Line, vec2(0.0, f32::INFINITY))), 0.0, "infinite");
+        assert_eq!(n(plain(Line, vec2(0.0, f32::NAN))), Some(0.0), "NaN");
+        assert_eq!(
+            n(plain(Line, vec2(f32::NAN, -1.0))),
+            Some(0.0),
+            "NaN sideways"
+        );
+        assert_eq!(
+            n(plain(Line, vec2(0.0, f32::INFINITY))),
+            Some(0.0),
+            "infinite"
+        );
         assert_eq!(
             n(plain(Line, vec2(0.0, f32::NEG_INFINITY))),
-            0.0,
+            Some(0.0),
             "infinite"
         );
         for phase in [TouchPhase::Start, TouchPhase::End] {
@@ -171,10 +266,47 @@ mod tests {
                 source: MouseWheelSource::Trackpad,
                 modifiers: Modifiers::NONE,
             };
-            assert_eq!(n(e), 0.0, "{phase:?}");
+            assert_eq!(n(e), Some(0.0), "{phase:?}");
         }
-        assert_eq!(n(Event::PointerGone), 0.0);
-        assert_eq!(n(Event::Zoom(2.0)), 0.0);
+        assert_eq!(n(Event::PointerGone), Some(0.0));
+        assert_eq!(n(Event::Zoom(2.0)), Some(0.0));
+    }
+
+    #[test]
+    fn a_sideways_or_modified_wheel_makes_the_frame_no_turn() {
+        use MouseWheelUnit::{Line, Point};
+        let down = vec2(0.0, -1.0);
+        let n = |e: &[Event]| wheel_notches(e, 40.0);
+        for m in [Modifiers::SHIFT, Modifiers::CTRL, Modifiers::ALT] {
+            assert_eq!(n(&[wheel(Line, down, m)]), None, "{m:?} held");
+        }
+        assert_eq!(n(&[plain(Line, vec2(-3.0, -1.0))]), None, "sideways");
+        assert_eq!(n(&[plain(Line, vec2(1.0, -1.0))]), None, "diagonal");
+        // A swipe's vertical-dominant event beside a sideways one.
+        let swipe = [plain(Point, vec2(12.0, 0.5)), plain(Point, vec2(0.5, -6.0))];
+        assert_eq!(n(&swipe), None, "one sideways event makes the frame none");
+    }
+
+    #[test]
+    fn a_sideways_or_modified_wheel_drops_the_fraction() {
+        use MouseWheelUnit::{Line, Point};
+        let tabs = four();
+        let swipe = [plain(Point, vec2(12.0, 0.5)), plain(Point, vec2(0.5, -6.0))];
+        let shifted = [wheel(Line, vec2(0.0, -1.0), Modifiers::SHIFT)];
+        for frame in [&swipe[..], &shifted[..]] {
+            let mut w = TabWheel::default();
+            // 0.9 of a notch down.
+            assert_eq!(
+                w.turn(&[plain(Point, vec2(0.0, -36.0))], 40.0, &tabs, 0),
+                None
+            );
+            assert_eq!(w.turn(frame, 40.0, &tabs, 0), None, "{frame:?}");
+            assert_eq!(
+                w.turn(&[plain(Point, vec2(0.0, -8.0))], 40.0, &tabs, 0),
+                None,
+                "the 0.9 is gone: {frame:?}"
+            );
+        }
     }
 
     #[test]
@@ -209,6 +341,70 @@ mod tests {
         assert_eq!(w.step(0.9, &tabs, 0), None);
         w.leave();
         assert_eq!(w.step(0.2, &tabs, 0), None);
+    }
+
+    /// Steps `w` a notch a frame over `tabs`, the active index of each
+    /// frame from `actives`; returns the tabs picked.
+    fn spin(w: &mut TabWheel, tabs: &[TabView], actives: &[usize]) -> Vec<TabId> {
+        actives
+            .iter()
+            .filter_map(|&a| w.step(1.0, tabs, a))
+            .collect()
+    }
+
+    #[test]
+    fn answers_trailing_a_spin_neither_repeat_nor_step_back() {
+        // Tabs A to F (ids 1 to 6); one notch a frame, each answer three
+        // frames behind its pick.
+        let tabs = ids(&[1, 2, 3, 4, 5, 6]);
+        let mut w = TabWheel::default();
+        let picked = spin(&mut w, &tabs, &[0, 0, 0, 1, 2, 3, 4]);
+        assert_eq!(picked, [2, 3, 4, 5, 6].map(tab), "every notch one tab");
+        // The last answer: F is active, the in-flight picks are done.
+        assert_eq!(w.step(-1.0, &tabs, 5), Some(tab(5)));
+    }
+
+    #[test]
+    fn answers_trailing_a_spin_that_turns_back_are_taken_in_order() {
+        // Tabs A to F (ids 1 to 6): down, down, up, then down while the
+        // answers (B, C, B, C) trail three frames behind.
+        let tabs = ids(&[1, 2, 3, 4, 5, 6]);
+        let mut w = TabWheel::default();
+        let mut picked = Vec::new();
+        for (active, notch) in [
+            (0, 1.0),
+            (0, 1.0),
+            (0, -1.0),
+            (1, 1.0),
+            (2, 1.0),
+            (1, 1.0),
+            (2, 1.0),
+        ] {
+            picked.extend(w.step(notch, &tabs, active));
+        }
+        assert_eq!(picked, [2, 3, 2, 3, 4, 5, 6].map(tab), "each from the last");
+    }
+
+    #[test]
+    fn a_long_spin_keeps_its_latest_picks() {
+        // Twelve tabs; ten notches before any answer, more than the
+        // in-flight picks kept.
+        let tabs = ids(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+        let mut w = TabWheel::default();
+        let picked = spin(&mut w, &tabs, &[0; 10]);
+        assert_eq!(picked, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(tab));
+        // A recent pick's answer: the next notch steps from the latest.
+        assert_eq!(w.step(1.0, &tabs, 7), Some(tab(12)));
+    }
+
+    #[test]
+    fn leaving_the_bar_forgets_the_picks() {
+        let tabs = four();
+        let mut w = TabWheel::default();
+        assert_eq!(w.step(1.0, &tabs, 0), Some(tab(2)));
+        // Off the bar, the keyboard selects tab 2 then tab 1 again.
+        w.leave();
+        assert_eq!(w.step(1.0, &tabs, 0), Some(tab(2)));
     }
 
     #[test]
