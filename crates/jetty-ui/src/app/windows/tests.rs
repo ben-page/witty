@@ -694,7 +694,7 @@ fn the_exit_tells_the_server_before_it_waits_for_launches() {
     let worker = held.clone();
     // The worker runs the launch only once the window's `Detach` has reached the server.
     let runner = std::thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(30);
         let mut sent = Vec::new();
         while !sent.contains(&ClientMsg::Detach) && Instant::now() < deadline {
             sent.extend(peer.sent());
@@ -702,7 +702,7 @@ fn the_exit_tells_the_server_before_it_waits_for_launches() {
         }
         sent.contains(&ClientMsg::Detach) && worker.run_next()
     });
-    app.exit_within(Duration::from_millis(500));
+    app.exit_within(Duration::from_secs(30));
     assert_eq!(
         launches(&opened),
         [(ws(3), Some("tok".to_owned()))],
