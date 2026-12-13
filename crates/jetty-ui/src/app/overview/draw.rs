@@ -56,7 +56,7 @@ impl ClientApp {
 
     /// The GPU-free half of [`Self::prepare_overview`]: the previewed
     /// terminal's grid, copied to fit `grid` from the screen the overlay
-    /// paints (see [`OverviewState::screen`]); `None` with nothing to show.
+    /// paints (see [`OverviewState::screen`](crate::overview::overlay::OverviewState::screen)); `None` with nothing to show.
     pub(in crate::app) fn preview_grid(&mut self, grid: Rect) -> Option<&mut GridView> {
         let term = self.previewed()?;
         let fit = self.preview_fit(grid);
