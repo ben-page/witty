@@ -406,11 +406,15 @@ fn a_new_build_without_its_client_does_not_take_over() {
     let runtime = runtime_dir(tmp.path(), "run");
     let (mut sandbox, old_pid, old, window) = old_server(tmp.path(), &runtime);
     let keeper = sandbox.keeper();
-    // This build's server and keeper alone in a folder, linked (the target folder's file system): no `jetty` beside.
+    // This build's server and keeper alone in a folder, linked (the target folder's file system), or copied where
+    // it has no hard links: no `jetty` beside.
     let bin = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a folder for the binaries");
     let built = std::path::Path::new(env!("CARGO_BIN_EXE_jetty-server"));
     for name in ["jetty-server", "jetty-keeper"] {
-        std::fs::hard_link(built.with_file_name(name), bin.path().join(name)).expect("link");
+        let (from, to) = (built.with_file_name(name), bin.path().join(name));
+        if std::fs::hard_link(&from, &to).is_err() {
+            std::fs::copy(&from, &to).expect("copy");
+        }
     }
     let out = server_command_at(&bin.path().join("jetty-server"), tmp.path(), &runtime)
         .arg("--take-over")
