@@ -15,6 +15,9 @@
 //! `PropertyChange` (the freedesktop startup-notification spec), naming as their window an unmapped `InputOnly`
 //! window this connection created for the purpose; it is destroyed with the connection.
 
+mod bounded;
+#[cfg(test)]
+mod hung_server_tests;
 mod token;
 
 use std::ffi::{c_int, c_void};
@@ -31,14 +34,18 @@ use x11rb::protocol::xproto::{
 };
 use x11rb::rust_connection::RustConnection;
 
+use self::bounded::{BoundedStream, Target};
 use self::token::startup_messages;
 pub use self::token::token_time;
 use crate::keys::{KeyTap, NoKeyTap};
 use crate::{ActivationToken, Activator, PlatformError, TokenSource, WindowSession};
 
-/// How long [`server_time`] waits for the X server to report the property change: a local server answers in well
-/// under a millisecond, so this only bounds a hung one.
-const SERVER_TIME_WAIT: Duration = Duration::from_secs(1);
+/// How long one call on our connection may take, every blocking step together: [`server_time`] and
+/// [`click_token`] from connecting to their last flush, [`X11Session::new`] and each
+/// [`activate`](Activator::activate). A local server answers the whole call in a few milliseconds and a busy one in
+/// tens; past this the server is taken as hung and the call fails, so the tray goes on without a token and a window
+/// thread without the raise.
+const X_DEADLINE: Duration = Duration::from_millis(500);
 
 /// `_NET_ACTIVE_WINDOW`'s source indication for a request from an application (EWMH).
 const SOURCE_APPLICATION: u32 = 1;
@@ -78,11 +85,12 @@ impl X11Session {
     /// `DISPLAY` (the Xlib handle does not name its display, and Jetty never opens a window on another one), using
     /// the screen the display handle names.
     ///
-    /// Call it on the window's thread. Blocks for the connection's setup and one roundtrip (the atoms).
+    /// Call it on the window's thread. Blocks for the connection's setup and one roundtrip (the atoms), at most
+    /// [`X_DEADLINE`] in all.
     ///
     /// # Errors
     /// [`PlatformError::X11`] when a handle is unavailable, the window handle names no X11 window, the connection
-    /// fails or the display has no such screen.
+    /// fails or is not set up within [`X_DEADLINE`], or the display has no such screen.
     pub fn new(
         handles: &(impl HasDisplayHandle + HasWindowHandle),
     ) -> Result<Option<Self>, PlatformError> {
@@ -106,7 +114,11 @@ impl X11Session {
             context: "screen",
             message: format!("the display handle names screen {}", display.screen),
         })?;
-        let link = Link::open(None, Some(screen))?;
+        let link = Link::open(
+            &Target::parse(None)?,
+            Some(screen),
+            Instant::now() + X_DEADLINE,
+        )?;
         Ok(Some(Self {
             link: Some(link),
             display,
@@ -157,12 +169,12 @@ impl WindowSession for X11Session {
 impl Activator for X11Session {
     /// Asks the window manager to activate the window with the time in `token` (`_NET_ACTIVE_WINDOW` to the root
     /// window: source indication 1, the time, no currently active window), then ends the token's startup
-    /// notification (`remove:`; for a token that started none it does nothing), and flushes.
+    /// notification (`remove:`; for a token that started none it does nothing), and flushes, within [`X_DEADLINE`].
     ///
     /// # Errors
     /// [`PlatformError::X11`] when `window` is not on the adopted display, the token carries no time (no `_TIME`
-    /// suffix, or a time of 0: the session never sends `CurrentTime`), the session is closed or the connection
-    /// failed.
+    /// suffix, or a time of 0: the session never sends `CurrentTime`), the session is closed, or the connection
+    /// failed or did not take the messages within [`X_DEADLINE`].
     fn activate(
         &mut self,
         window: &dyn HasDisplayHandle,
@@ -186,6 +198,7 @@ impl Activator for X11Session {
                 message: "the session is closed".to_owned(),
             });
         };
+        link.conn.stream().bound(Instant::now() + X_DEADLINE);
         let event = ClientMessageEvent::new(
             32,
             self.window,
@@ -208,21 +221,34 @@ impl Activator for X11Session {
 /// The X server's current time, read on a connection of its own to `display` (`None`: `DISPLAY`): a zero-length
 /// property append on a window of its own, and the time of the `PropertyNotify` it causes.
 ///
+/// Every blocking step, from the connect to the `PropertyNotify`, ends within [`X_DEADLINE`] in all.
+///
 /// # Errors
-/// [`PlatformError::X11`] when the connection fails, the server reports an error, or no `PropertyNotify` comes within
-/// a second.
+/// [`PlatformError::X11`] when the connection fails, the server reports an error, or the call does not finish within
+/// [`X_DEADLINE`].
 pub fn server_time(display: Option<&str>) -> Result<u32, PlatformError> {
-    Link::open(display, None)?.server_time()
+    server_time_at(&Target::parse(display)?)
+}
+
+/// [`server_time`] on `target`.
+fn server_time_at(target: &Target) -> Result<u32, PlatformError> {
+    Link::open(target, None, Instant::now() + X_DEADLINE)?.server_time()
 }
 
 /// A token for a click the tray received, when the host gave none: reads the X server's current time
 /// ([`server_time`]'s way) on a connection of its own to `display` (`None`: `DISPLAY`), starts a startup notification
-/// `new: ID=jetty-tray<pid>_TIME<time> NAME=<name> SCREEN=<screen>` and returns the ID.
+/// `new: ID=jetty-tray<pid>_TIME<time> NAME=<name> SCREEN=<screen>` and returns the ID. Every blocking step, from
+/// the connect to the message's flush, ends within [`X_DEADLINE`] in all.
 ///
 /// # Errors
 /// [`PlatformError::X11`] as [`server_time`], or when the message cannot be sent.
 pub fn click_token(display: Option<&str>, name: &str) -> Result<ActivationToken, PlatformError> {
-    let link = Link::open(display, None)?;
+    click_token_at(&Target::parse(display)?, name)
+}
+
+/// [`click_token`] on `target`.
+fn click_token_at(target: &Target, name: &str) -> Result<ActivationToken, PlatformError> {
+    let link = Link::open(target, None, Instant::now() + X_DEADLINE)?;
     let time = link.server_time()?;
     let id = format!("jetty-tray{}_TIME{time}", std::process::id());
     // Always valid (ASCII letters, digits, `-` and `_`); checked by the type all the same.
@@ -238,7 +264,8 @@ pub fn click_token(display: Option<&str>, name: &str) -> Result<ActivationToken,
 
 /// A connection of our own, with the root window of the screen we use, a window of our own and the atoms we name.
 struct Link {
-    conn: RustConnection,
+    /// Its waits end by a deadline ([`BoundedStream`]).
+    conn: RustConnection<BoundedStream>,
     /// The screen's number.
     screen: usize,
     /// The screen's root window.
@@ -250,10 +277,14 @@ struct Link {
 }
 
 impl Link {
-    /// Connects to `display` (`None`: `DISPLAY`) and makes our window on `screen` (`None`: the display's default).
-    fn open(display: Option<&str>, screen: Option<usize>) -> Result<Self, PlatformError> {
-        let (conn, default_screen) =
-            RustConnection::connect(display).map_err(|e| x11_error("connect", &e))?;
+    /// Connects to `target` and makes our window on `screen` (`None`: the display's default), by `deadline`, which
+    /// the connection keeps until [`BoundedStream::bound`] moves it.
+    fn open(
+        target: &Target,
+        screen: Option<usize>,
+        deadline: Instant,
+    ) -> Result<Self, PlatformError> {
+        let (conn, default_screen) = bounded::connect(target, deadline)?;
         let screen = screen.unwrap_or(default_screen);
         let root = conn
             .setup()
@@ -306,8 +337,8 @@ impl Link {
         Ok(())
     }
 
-    /// The server's current time: appends nothing to a property of our window and waits, at most
-    /// [`SERVER_TIME_WAIT`], for the `PropertyNotify` that reports it.
+    /// The server's current time: appends nothing to a property of our window and waits, until the connection's
+    /// deadline, for the `PropertyNotify` that reports it.
     fn server_time(&self) -> Result<u32, PlatformError> {
         let property = self.atoms._JETTY_SERVER_TIME;
         self.conn
@@ -322,30 +353,18 @@ impl Link {
             )
             .map_err(|e| x11_error("server time", &e))?;
         self.flush()?;
-        let deadline = Instant::now() + SERVER_TIME_WAIT;
         loop {
-            while let Some(event) = self
+            match self
                 .conn
-                .poll_for_event()
+                .wait_for_event()
                 .map_err(|e| x11_error("server time", &e))?
             {
-                match event {
-                    Event::PropertyNotify(e) if e.window == self.window && e.atom == property => {
-                        return Ok(e.time);
-                    }
-                    Event::Error(e) => return Err(x11_error("server time", &format!("{e:?}"))),
-                    _ => {}
+                Event::PropertyNotify(e) if e.window == self.window && e.atom == property => {
+                    return Ok(e.time);
                 }
+                Event::Error(e) => return Err(x11_error("server time", &format!("{e:?}"))),
+                _ => {}
             }
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return Err(PlatformError::X11 {
-                    context: "server time",
-                    message: format!("no PropertyNotify within {SERVER_TIME_WAIT:?}"),
-                });
-            }
-            crate::wait_readable(self.conn.stream(), Some(left))
-                .map_err(|e| x11_error("server time", &e))?;
         }
     }
 
@@ -356,7 +375,8 @@ impl Link {
 }
 
 impl Drop for Link {
-    /// Destroys our window (closing the connection would too) and flushes.
+    /// Destroys our window (closing the connection would too) and flushes; past the connection's deadline, only
+    /// what the socket takes at once.
     fn drop(&mut self) {
         let _ = self.conn.destroy_window(self.window);
         let _ = self.conn.flush();
