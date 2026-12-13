@@ -37,6 +37,7 @@
 //! `raising_under_xfwm4`), never a case: the cases share one desk.
 #![allow(clippy::expect_used)]
 
+mod sandbox;
 mod x11;
 
 use std::fmt::Write as _;
