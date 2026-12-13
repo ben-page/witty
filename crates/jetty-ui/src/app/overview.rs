@@ -265,8 +265,9 @@ impl ClientApp {
     /// chord the Overview does not keep: `OVERVIEW_KEPT` outside the
     /// preview, none in it), then the input method (its events, and keys
     /// while a preedit shows), then the overlay takes the unit. Any other
-    /// owner (the overlay closed, a dialog opened) ends the frame's routing. Escape with a popup open (the Show menu) only
-    /// closes the popup: egui does that when it draws it.
+    /// owner (the overlay closed, a dialog opened) ends the frame's routing.
+    /// Escape with a popup open (the Show menu) only closes the popup: egui
+    /// does that when it draws it.
     pub(super) fn overview_keys(&mut self) {
         let events = self.take_events();
         let facts = self.overview_facts();
