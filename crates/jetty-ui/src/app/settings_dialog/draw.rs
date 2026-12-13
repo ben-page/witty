@@ -611,7 +611,7 @@ pub(super) fn names<'a>(
 /// two on each side (so a key moves the focus along the list as before) and the
 /// widest row (the popup is as wide as its widest row); the rest are bare
 /// space of their height, so the popup's size and scroll range are the
-/// whole list's. `lead_focused`: a row above the list (the empty value's)
+/// whole list's, but a row not laid out gives no accessibility node. `lead_focused`: a row above the list (the empty value's)
 /// has the focus. Returns the name clicked.
 fn name_rows<'a>(
     ui: &mut Ui,

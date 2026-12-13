@@ -311,7 +311,8 @@ fn panel_ui(
 /// expanded row with its output (its height is known only by drawing it,
 /// and its cached layout is kept only while drawn); a run of collapsed rows
 /// out of view is bare space of its height, so the content height, the
-/// scroll bar and sticking to the bottom are the whole list's.
+/// scroll bar and sticking to the bottom are the whole list's, but a row not
+/// laid out gives no accessibility node.
 fn rows_ui(ui: &mut Ui, panel: &ActivityPanel, f: &mut PanelFrame<'_>) {
     let body = TextStyle::Body.resolve(ui.style());
     let mono = TextStyle::Monospace.resolve(ui.style());
