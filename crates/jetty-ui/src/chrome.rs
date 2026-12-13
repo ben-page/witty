@@ -39,6 +39,20 @@ pub struct ChromeColors {
     /// A hovered row in a drop-down menu: as far from `popup` as `hover`
     /// is from `bg`, so the row under the pointer shows.
     pub popup_hover: Color32,
+    /// Drop-downs and context menus: the terminal's background moved about
+    /// 8% away from the text extreme, darker than the bar on a dark chrome.
+    pub menu: Color32,
+    /// A hovered row in a menu: as far from `menu` as `popup_hover` is from `popup`.
+    pub menu_hover: Color32,
+    /// A faint badge's 1 px outline (no text): `bg` toward `text`.
+    pub hint_edge: Color32,
+    /// A lit badge's fill: `bg` a little toward the selection accent. Its letter is `strong`.
+    pub hint_lit: Color32,
+    /// A lit badge's 1 px border: `bg` well toward the selection accent.
+    pub hint_lit_edge: Color32,
+    /// The pill's fill when on: a shade off `bg` toward the accent. Its text is `text`;
+    /// off, the pill has no fill, a `hint_edge` outline and `dim` text.
+    pub pill_on: Color32,
     /// A framed button at rest (dialogs, toasts, the Overview's rows): a
     /// step past `popup`, so it shows on a dialog as well as on the bar.
     pub button: Color32,
@@ -170,10 +184,32 @@ pub(crate) fn contrast32(a: Color32, b: Color32) -> f32 {
     contrast(Rgb(a.r(), a.g(), a.b()), Rgb(b.r(), b.g(), b.b()))
 }
 
+/// The hint badges' and pill's fills on `bar`: `(hint_edge, hint_lit, hint_lit_edge, pill_on)`.
+/// The lit and pill colours step from `bar` toward the accent egui's visuals give selected text,
+/// as [`link_colors`] does.
+fn hint_fills(bar: Rgb, fg: Rgb, dark: bool) -> (Rgb, Rgb, Rgb, Rgb) {
+    let a = if dark {
+        Visuals::dark()
+    } else {
+        Visuals::light()
+    }
+    .selection
+    .stroke
+    .color;
+    let accent = Rgb(a.r(), a.g(), a.b());
+    (
+        mix(bar, fg, 0.16),
+        mix(bar, accent, 0.10),
+        mix(bar, accent, 0.62),
+        mix(bar, accent, 0.07),
+    )
+}
+
 /// The chrome's colours for `scheme`: the background a few percent toward the
 /// foreground (hover, active and pop-ups further along), text from the scheme's
 /// foreground and bright black, kept readable by [`ensure_contrast`].
 #[must_use]
+#[allow(clippy::too_many_lines)] // one role per line: the fill and guard lists name every colour
 pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
     let (bg, fg) = (scheme.background, scheme.foreground);
     let (bar, hover, active, popup) = (
@@ -194,7 +230,13 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
     let dark = contrast(bar, white) > contrast(bar, black);
     let (tab, tab_hover, tab_active) = (mix(bg, fg, 0.08), mix(bg, fg, 0.12), mix(bg, fg, 0.22));
     let (card, card_header) = (mix(bg, fg, 0.10), mix(bg, fg, 0.16));
+    // Menus sit further from the text than the bar; their hover step is the
+    // popup's (`popup_hover` is 0.05 of the way to the text past `popup`).
+    let menu = mix(bg, if dark { black } else { white }, 0.08);
+    let menu_hover = mix(menu, fg, 0.05);
     let [
+        menu,
+        menu_hover,
         bar,
         hover,
         active,
@@ -209,6 +251,8 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
         card_header,
     ] = lift_fills(
         [
+            menu,
+            menu_hover,
             bar,
             hover,
             active,
@@ -225,7 +269,14 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
         dark,
     );
     let guard = |c: Rgb, fills: &[Rgb]| ensure_contrast(c, fills, MIN_CONTRAST, dark);
+    let (hint_edge, hint_lit, hint_lit_edge, pill_on) = hint_fills(bar, fg, dark);
     ChromeColors {
+        menu: color32(menu),
+        menu_hover: color32(menu_hover),
+        hint_edge: color32(hint_edge),
+        hint_lit: color32(hint_lit),
+        hint_lit_edge: color32(hint_lit_edge),
+        pill_on: color32(pill_on),
         bg: color32(bar),
         hover: color32(hover),
         active: color32(active),
@@ -251,6 +302,9 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
                 tab_active,
                 card,
                 card_header,
+                menu,
+                menu_hover,
+                hint_lit,
             ],
         )),
         text: color32(guard(
@@ -265,9 +319,12 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
                 tab_active,
                 card,
                 card_header,
+                menu,
+                menu_hover,
+                pill_on,
             ],
         )),
-        dim: color32(guard(scheme.palette[8], &[bar, popup])),
+        dim: color32(guard(scheme.palette[8], &[bar, popup, menu])),
         card_dim: color32(guard(
             scheme.palette[8],
             &[card, card_header, tab_hover, tab_active],
@@ -423,10 +480,24 @@ pub fn switcher_style_to(style: &mut Style, colors: &ChromeColors) {
 }
 
 /// A drop-down menu's style: the menu bar's, with rows hovered in
-/// `popup_hover` (they sit on `popup`, not on the bar).
+/// `menu_hover` (they sit on the darker `menu` fill, not on the bar), a deep
+/// shadow and a faint 1 px edge.
 pub fn popup_menu_style_to(style: &mut Style, colors: &ChromeColors) {
     menu_bar_style_to(style, colors);
-    style.visuals.widgets.hovered.weak_bg_fill = colors.popup_hover;
+    let v = &mut style.visuals;
+    v.window_fill = colors.menu;
+    v.widgets.hovered.weak_bg_fill = colors.menu_hover;
+    v.popup_shadow = egui::Shadow {
+        offset: [0, 8],
+        blur: 22,
+        spread: 0,
+        color: Color32::from_black_alpha(179),
+    };
+    let extreme = if colors.dark { 255 } else { 0 };
+    v.window_stroke = Stroke::new(
+        1.0,
+        Color32::from_rgba_unmultiplied(extreme, extreme, extreme, 10),
+    );
 }
 
 /// The styles for egui's menus, which otherwise apply egui's own
@@ -618,6 +689,55 @@ mod tests {
     }
 
     #[test]
+    fn menu_hint_and_pill_text_is_readable_on_every_scheme() {
+        for name in SCHEME_NAMES {
+            let c = chrome_colors(&scheme(name).unwrap());
+            let matrix = [
+                ("strong", c.strong, vec![c.menu, c.menu_hover, c.hint_lit]),
+                ("text", c.text, vec![c.menu, c.menu_hover, c.pill_on]),
+                ("dim", c.dim, vec![c.bg, c.menu]),
+            ];
+            for (what, text, fills) in matrix {
+                for fill in fills {
+                    let r = contrast32(text, fill);
+                    assert!(r >= MIN_CONTRAST, "{name}: {what} on {fill:?} is {r:.2}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn menus_sit_further_from_the_text_than_the_bar() {
+        for name in SCHEME_NAMES {
+            let c = chrome_colors(&scheme(name).unwrap());
+            assert!(
+                contrast32(c.menu, c.text) >= contrast32(c.bg, c.text),
+                "{name}"
+            );
+            assert_ne!(c.menu_hover, c.menu, "{name}");
+        }
+    }
+
+    #[test]
+    fn the_popup_style_has_a_deep_shadow_and_a_faint_edge() {
+        let c = chrome_colors(&scheme("crisp-dark").unwrap());
+        let mut st = egui::Style::default();
+        apply_style_to(&mut st, &c);
+        popup_menu_style_to(&mut st, &c);
+        let v = &st.visuals;
+        assert_eq!(v.window_fill, c.menu);
+        assert_eq!(v.widgets.hovered.weak_bg_fill, c.menu_hover);
+        assert_eq!(v.popup_shadow.offset, [0, 8]);
+        assert_eq!(v.popup_shadow.blur, 22);
+        assert_eq!(v.popup_shadow.color, Color32::from_black_alpha(179));
+        assert_eq!(v.window_stroke.width, 1.0);
+        assert_eq!(
+            v.window_stroke.color,
+            Color32::from_rgba_unmultiplied(255, 255, 255, 10)
+        );
+    }
+
+    #[test]
     fn a_hovered_menu_row_stands_out_like_a_hovered_title() {
         for name in SCHEME_NAMES {
             let c = chrome_colors(&scheme(name).unwrap());
@@ -635,7 +755,7 @@ mod tests {
         let mut popup = bar.clone();
         menu_bar_style_to(&mut bar, &c);
         popup_menu_style_to(&mut popup, &c);
-        for (what, st, hover) in [("bar", &bar, c.hover), ("popup", &popup, c.popup_hover)] {
+        for (what, st, hover) in [("bar", &bar, c.hover), ("popup", &popup, c.menu_hover)] {
             assert_eq!(st.spacing.button_padding, egui::vec2(10.0, 5.0), "{what}");
             let w = &st.visuals.widgets;
             assert_eq!(w.inactive.weak_bg_fill, Color32::TRANSPARENT, "{what}");

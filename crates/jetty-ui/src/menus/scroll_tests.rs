@@ -353,8 +353,8 @@ fn reopening_menu_mode_brings_the_same_highlight_back_into_view() {
 #[test]
 fn in_menu_mode_a_short_list_is_drawn_as_before() {
     // Two tabs: Go to Tab's drop-down keeps the place and the size it had
-    // before lists could scroll (measured then): its first row 217 right of
-    // and 6 below Go to Tab, the drop-down 192 by 68.
+    // before lists could scroll (measured then, plus the 1 px popup edge): its first row 218 right of
+    // and 7 below Go to Tab, the drop-down 194 by 70.
     let tabs = tabs(2);
     let cx = facts(&tabs, &[]);
     let entries = menu_entries(&TOP_MENUS[TAB_MENU], &cx);
@@ -367,13 +367,13 @@ fn in_menu_mode_a_short_list_is_drawn_as_before() {
     }
     let parent = drawn.text_rect("GGo to Tab");
     let first = drawn.text_rect("1tab 0");
-    assert_eq!(first.min - parent.min, egui::vec2(217.0, 6.0));
+    assert_eq!(first.min - parent.min, egui::vec2(218.0, 7.0));
     let popup: Vec<Vec2> = area_rects(&h)
         .into_iter()
         .filter(|r| r.contains_rect(first) && r.width() < h.screen.x)
         .map(|r| r.size())
         .collect();
-    assert_eq!(popup, [egui::vec2(192.0, 68.0)]);
+    assert_eq!(popup, [egui::vec2(194.0, 70.0)]);
 }
 
 #[test]

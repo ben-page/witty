@@ -1683,7 +1683,7 @@ fn a_hovered_menu_row_gets_the_pop_up_fill_and_padding() {
     for _ in 0..10 {
         let _ = bar_frame(&mut h, &f, NO_OVERVIEW, vec![]);
     }
-    let fill = filled_rect_at(crisp_dark().popup_hover, row.center())
+    let fill = filled_rect_at(crisp_dark().menu_hover, row.center())
         .expect("no hovered row in the pop-up hover fill");
     assert!(
         fill.height() >= row.height() + 2.0 * 5.0,
