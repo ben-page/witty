@@ -286,6 +286,9 @@ Jetty works with input methods such as fcitx5 and IBus, for Chinese, Japanese, K
 - Only committed text is typed. Committing (usually Space or Enter) types the text into the terminal; Esc cancels and
   types nothing. The preedit is never part of a selection or the clipboard.
 - While a preedit shows, key presses (Jetty's shortcuts and menu chords included) go to the input method, not to Jetty or the program.
+- An input method sees every key first, so a shortcut of its own never reaches Jetty, even with no preedit showing.
+  IBus's Pinyin engine (ibus-libpinyin), for one, takes Ctrl+Shift+F (`find`) to switch between Simplified and
+  Traditional Chinese. Remap the action under `[keys]` (see below), or change the input method's shortcut.
 - Clicking in a terminal, or anything else that moves the keyboard to another terminal or field, cancels the
   composition.
 - The search bar and the Overview's search box take input methods too: the preedit shows after the query, and committing
