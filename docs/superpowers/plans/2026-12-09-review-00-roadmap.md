@@ -302,6 +302,7 @@ keeps a ledger of rulings, and lands itself with `scripts/land.sh`.
 | `2026-12-12-ui-structure-pass.md` | `ui-structure-pass` | #437, #457, #458 | after 18 and ui-loose-ends have landed |
 | `2026-12-12-latency-probe-measure-split.md` | `measure-split` | #9 (the `measure.rs` size bullet) | any time; `tools/jetty-latency-probe/src/measure*` only |
 | `2026-12-12-latency-probe-lifecycle.md` | `probe-lifecycle` | #9 (readiness flag, kill order, grandchild kill) | any time, in parallel with measure-split; `src/target/process*`, `spike.rs` |
+| `2026-12-13-ui-structure-pass-2.md` | `ui-structure-pass-2` | #505 | after ui-structure-pass; rebases over the link rename, #503 and #506 if they land first |
 
 Where 18 and ui-loose-ends meet (`app/modes.rs`, `crate::test_events`, `layering.rs`), the second to land rebases and
 re-reads.
