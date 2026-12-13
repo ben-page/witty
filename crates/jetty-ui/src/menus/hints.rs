@@ -73,18 +73,20 @@ pub fn entry_badge(f: HintFacts, by_keyboard: bool, enabled: bool) -> Badge {
 /// Lights the bar's letters while a chord modifier is held alone: armed
 /// when the modifiers change to exactly Ctrl (a chord modifier) or exactly
 /// Alt (one), lit [`HINT_LIGHT_DELAY`] later. Any other modifier set puts it
-/// out. A key press other than a modifier key or a pointer press while Ctrl
-/// or Alt is down, or the window's focus lost, puts it out until Ctrl and
-/// Alt are released (a modifier report with neither) and pressed again: the
-/// letters never come on mid-chord, nor on an Alt+Tab back into the window.
+/// out. A key press other than a modifier key, a pointer press or the
+/// window's focus lost puts it out; one while Ctrl or Alt is down keeps it
+/// out until Ctrl and Alt are released (a modifier report with neither) and
+/// pressed again: the letters never come on mid-chord, nor on an Alt+Tab
+/// back into the window. With neither down it blocks nothing, so a return
+/// to the window needs no modifier report.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct HintLight {
     /// The modifiers last reported.
     mods: Modifiers,
     /// While armed: when it lights (armed plus [`HINT_LIGHT_DELAY`]).
     lights_at: Option<f64>,
-    /// Put out by a press or focus loss: no arming until Ctrl and Alt are
-    /// both reported up.
+    /// Put out by a press or focus loss while Ctrl or Alt was down: no
+    /// arming until both are reported up.
     blocked: bool,
 }
 
@@ -113,18 +115,14 @@ impl HintLight {
                 modifiers,
                 ..
             } => self.put_out(*modifiers),
-            Event::WindowFocused(false) => {
-                // What is held while the window lacks focus is unknown: wait
-                // for Ctrl and Alt to be reported up.
-                self.lights_at = None;
-                self.blocked = true;
-            }
+            Event::WindowFocused(false) => self.put_out(Modifiers::NONE),
             _ => {}
         }
     }
 
-    /// A press with `held` down: out, and blocked while Ctrl or Alt is down
-    /// (a key typed with neither held blocks nothing).
+    /// A press with `held` down, or focus loss: out, and blocked if Ctrl or
+    /// Alt is down (in the last report or `held`); with neither, nothing is
+    /// blocked.
     fn put_out(&mut self, held: Modifiers) {
         self.lights_at = None;
         self.blocked |= self.mods.ctrl || self.mods.alt || held.ctrl || held.alt;
@@ -366,12 +364,27 @@ mod tests {
     #[test]
     fn alt_tab_back_into_the_window_does_not_light() {
         let mut light = HintLight::default();
-        // Focus left with nothing held; Alt+Tab brings it back, Alt down.
-        light.feed(&Event::WindowFocused(false), 0.0, BOTH);
+        // Alt+Tab away: Alt is down when the focus leaves.
+        light.feed(&Event::ModifiersChanged(Modifiers::ALT), 0.0, BOTH);
+        light.feed(&press_with(Key::Tab, Modifiers::ALT), 0.05, BOTH);
+        light.feed(&Event::WindowFocused(false), 0.05, BOTH);
+        // Alt+Tab back, Alt still down.
         light.feed(&Event::WindowFocused(true), 1.0, BOTH);
         light.feed(&Event::ModifiersChanged(Modifiers::ALT), 1.0, BOTH);
         assert!(!light.lit(2.0));
         assert_eq!(light.wake_in(1.0), Option::None);
+    }
+
+    #[test]
+    fn focus_lost_with_nothing_held_blocks_nothing() {
+        let mut light = HintLight::default();
+        light.feed(&ctrl(), 0.0, BOTH);
+        light.feed(&released(), 0.05, BOTH);
+        light.feed(&Event::WindowFocused(false), 1.0, BOTH);
+        // Back with no modifier report, then Ctrl held.
+        light.feed(&Event::WindowFocused(true), 2.0, BOTH);
+        light.feed(&ctrl(), 3.0, BOTH);
+        assert!(light.lit(3.0 + HINT_LIGHT_DELAY));
     }
 
     #[test]
