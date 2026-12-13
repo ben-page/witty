@@ -85,13 +85,13 @@ order:
   **p**, Move Pane to Workspace **m**, Activity panel **a**, Close Pane **c**.
 - **Tab**: New Tab **n**, New Tab with Profile **w**, Rename Tab **r**, Close Tab **c**, Close Other Tabs **o**, Move
   Tab Left **h**, Move Tab Right **l**, Move Tab to New Window **m**, Go to Tab **g**, Reopen Last Closed **e**,
-  Recently Closed **y**, Tab Style **s**, Tab Position **p**.
+  Recently Closed **y**, Tab Position **p**.
 - **Workspace**: New Workspace **n**, Rename Workspace **r**, End Workspace **e**, Switch to Workspace **w**, Open
   Overview **o**, Move Tab to Workspace **m**, Scratch Terminal **s**, Promote Scratch to Tab **p**.
 - **Help**: Keyboard Shortcuts **k**, User Guides **u**, About Jetty **a**.
 
 In a submenu that lists items (profiles, tabs, workspaces, closed tabs), the letters are the digits 1 to 9. In Tab
-Style, **w** is Wrap and **s** is Scroll; in Tab Position, **t** is Top and **b** is Bottom.
+Position, **t** is Top and **b** is Bottom.
 
 ### Hints
 
@@ -197,7 +197,7 @@ The menus are by noun.
 - **Pane**: Split Right, Split Down, Split with Profile, Resize Panes, Promote Pane to Tab (moves the pane out of its
   split into a new tab after its own), Move Pane to Workspace, Activity panel, Close Pane.
 - **Tab**: New Tab, New Tab with Profile, Rename Tab, Close Tab, Close Other Tabs, Move Tab Left, Move Tab Right, Move
-  Tab to New Window, Go to Tab (marks the active tab), Reopen Last Closed, Recently Closed, Tab Style, Tab Position.
+  Tab to New Window, Go to Tab (marks the active tab), Reopen Last Closed, Recently Closed, Tab Position.
 - **Workspace**: New Workspace, Rename Workspace, End Workspace, Switch to Workspace, Open Overview, Move Tab to
   Workspace, Scratch Terminal, Promote Scratch to Tab.
 - **Help**: Keyboard Shortcuts (a dialog listing the shortcuts, with a row "Menu chords" for Ctrl or Alt plus a

@@ -454,8 +454,8 @@ mod tests {
     #[test]
     fn a_click_opens_a_submenu_in_menu_mode() {
         let (mut app, out) = opened_at(&[TAB]);
-        let style = index_of(&app, &[TAB], "Tab Style");
-        click(&mut app, entry_at(&out, "Tab Style"));
+        let style = index_of(&app, &[TAB], "Tab Position");
+        click(&mut app, entry_at(&out, "Tab Position"));
         assert_eq!(
             app.mode.menu().map(|m| &m.mode),
             Some(&MenuBarMode::Open(vec![TAB, style]))
@@ -465,24 +465,24 @@ mod tests {
         // it), and nothing ran.
         menu_frame(&mut app, Vec::new());
         let out = menu_frame(&mut app, Vec::new());
-        let _ = entry_at(&out, "Scroll");
+        let _ = entry_at(&out, "Bottom");
         assert_eq!(app.take_saved(), vec![]);
     }
 
     #[test]
     fn a_click_runs_an_entry_inside_a_submenu() {
         let app = two_tabs();
-        let style = index_of(&app, &[TAB], "Tab Style");
-        let (other, label) = if app.settings.tab_style() == jetty_config::TabStyle::Wrap {
-            (jetty_config::TabStyle::Scroll, "Scroll")
+        let style = index_of(&app, &[TAB], "Tab Position");
+        let (other, label) = if app.settings.tab_position() == jetty_config::TabPosition::Top {
+            (jetty_config::TabPosition::Bottom, "Bottom")
         } else {
-            (jetty_config::TabStyle::Wrap, "Wrap")
+            (jetty_config::TabPosition::Top, "Top")
         };
         // The click lands on the second level: inside the menus, though
         // the top menu's drop-down does not hold it.
         let (mut app, out) = opened_at(&[TAB, style]);
         click(&mut app, entry_at(&out, label));
-        assert_eq!(app.settings.tab_style(), other);
+        assert_eq!(app.settings.tab_position(), other);
         assert_eq!(app.mode.menu(), None);
     }
 
@@ -513,17 +513,17 @@ mod tests {
     #[test]
     fn a_click_on_the_open_submenu_s_parent_keeps_it_open() {
         let app = two_tabs();
-        let style = index_of(&app, &[TAB], "Tab Style");
+        let style = index_of(&app, &[TAB], "Tab Position");
         let (mut app, out) = opened_at(&[TAB, style]);
         app.mode.menu_mut().expect("menu mode").highlight = Some(1);
-        click(&mut app, entry_at(&out, "Tab Style"));
+        click(&mut app, entry_at(&out, "Tab Position"));
         assert_eq!(
             app.mode.menu().map(|m| &m.mode),
             Some(&MenuBarMode::Open(vec![TAB, style]))
         );
         assert_eq!(app.mode.menu().and_then(|m| m.highlight), None);
         let out = menu_frame(&mut app, Vec::new());
-        let _ = entry_at(&out, "Scroll");
+        let _ = entry_at(&out, "Bottom");
         assert_eq!(app.take_saved(), vec![]);
     }
 

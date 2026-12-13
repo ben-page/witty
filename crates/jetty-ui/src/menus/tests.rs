@@ -13,7 +13,7 @@ use crate::test_events::click_at;
 use crate::test_frame::{Drawn, HeadlessUi};
 use egui::{Color32, Ui};
 use jetty_config::{
-    Action, Chord, Profile, TabPosition, TabStyle, WindowMode, default_bindings, default_profiles,
+    Action, Chord, Profile, TabPosition, WindowMode, default_bindings, default_profiles,
     parse_chord,
 };
 use jetty_protocol::{
@@ -81,7 +81,6 @@ fn full(f: &Fixture) -> WindowFacts<'_> {
         focused: Some(term()),
         key_target: Some(term()),
         closed: &f.closed,
-        tab_style: TabStyle::Wrap,
         tab_position: TabPosition::Top,
         has_selection: true,
         active_tab: Some(TabId::from(1)),
@@ -116,7 +115,6 @@ fn bare(f: &Fixture) -> WindowFacts<'_> {
         focused: None,
         key_target: None,
         closed: &[],
-        tab_style: TabStyle::Scroll,
         tab_position: TabPosition::Bottom,
         has_selection: false,
         active_tab: None,
@@ -462,8 +460,6 @@ fn every_old_item_is_still_in_the_menus() {
         ("Font Bigger", Command::FontBigger, true),
         ("Font Smaller", Command::FontSmaller, true),
         ("Font Reset", Command::FontReset, true),
-        ("Wrap", Command::SetTabStyle(TabStyle::Wrap), true),
-        ("Scroll", Command::SetTabStyle(TabStyle::Scroll), true),
         (
             "Move Tab to New Window",
             Command::MoveTabToNewWindow(TabId::from(1)),
@@ -485,8 +481,6 @@ fn every_old_item_is_still_in_the_menus() {
             .unwrap_or_else(|| panic!("{label} is missing"));
         assert_eq!(enabled(&e), on, "{label}");
     }
-    let (_, wrap) = find(&cx, Command::SetTabStyle(TabStyle::Wrap)).unwrap();
-    assert!(matches!(wrap.kind, EntryKind::Radio { selected: true, .. }));
 
     // The bare state: every built-in item is still there (letters never
     // depend on the window's state); what has no target or cannot act is
@@ -521,11 +515,6 @@ fn every_old_item_is_still_in_the_menus() {
         let (_, e) = find_label(&cx, label).unwrap_or_else(|| panic!("{label} is missing"));
         assert_eq!(enabled(&e), on, "{label}");
     }
-    let (_, scroll) = find(&cx, Command::SetTabStyle(TabStyle::Scroll)).unwrap();
-    assert!(matches!(
-        scroll.kind,
-        EntryKind::Radio { selected: true, .. }
-    ));
     let tab = menu_entries(top("Tab"), &cx);
     let closed = tab.iter().find(|e| e.label == "Recently Closed").unwrap();
     let EntryKind::Submenu(sub) = &closed.kind else {
@@ -663,7 +652,6 @@ fn items_sit_in_their_noun_menus() {
         ("File", Command::OpenSettings),
         ("File", Command::CloseWindow),
         ("File", Command::QuitAll),
-        ("Tab", Command::SetTabStyle(TabStyle::Wrap)),
         ("Tab", Command::SetTabPosition(TabPosition::Top)),
         ("Tab", Command::NewTab),
         ("Tab", Command::NewTabWith(0)),
@@ -870,8 +858,8 @@ fn every_entry_with_an_action_shows_its_shortcut() {
             );
         }
     }
-    // Every table command the bar places (43) was asked about.
-    assert_eq!(asked, 43);
+    // Every table command the bar places (41) was asked about.
+    assert_eq!(asked, 41);
 }
 
 /// The table commands no bar menu offers: the palette and shortcuts run
@@ -899,6 +887,8 @@ const PALETTE_ONLY: &[CommandId] = &[
     CommandId::GoToTab7,
     CommandId::GoToTab8,
     CommandId::GoToLastTab,
+    CommandId::TabStyleWrap,
+    CommandId::TabStyleScroll,
     CommandId::MenuMode,
 ];
 
@@ -977,7 +967,7 @@ fn a_command_in_two_places_or_none_is_misplaced() {
 }
 
 #[test]
-fn tab_menu_offers_tab_style_and_position() {
+fn tab_menu_offers_tab_position_only() {
     let f = fixture();
     for (cx, top_on, bottom_on) in [(full(&f), true, false), (bare(&f), false, true)] {
         let tab = menu_entries(top("Tab"), &cx);
@@ -1004,9 +994,8 @@ fn tab_menu_offers_tab_style_and_position() {
                 bottom_on
             )
         );
-        // Tab Style sits right above Tab Position.
-        let at = |l: &str| tab.iter().position(|e| e.label == l).unwrap();
-        assert_eq!(at("Tab Position"), at("Tab Style") + 1);
+        // Tab Style lives in Settings and the palette, not here.
+        assert!(tab.iter().all(|e| e.label != "Tab Style"));
     }
 }
 
@@ -1145,7 +1134,6 @@ fn tab_keyboard_entries_follow_the_active_tab_and_show_shortcuts() {
             "Go to Tab",
             "Reopen Last Closed",
             "Recently Closed",
-            "Tab Style",
             "Tab Position",
         ]
     );
@@ -2363,7 +2351,7 @@ fn in_menu_mode_a_click_opens_a_submenu_and_runs_an_entry_inside_one() {
     let cx = full(&f);
     assert_eq!(TOP_MENUS[TAB_MENU].title, "Tab");
     let (go, go_entry) = tab_entry(&cx, "Go to Tab");
-    let (style, style_entry) = tab_entry(&cx, "Tab Style");
+    let (style, style_entry) = tab_entry(&cx, "Tab Position");
     // A submenu's entry opens it, as its letter does.
     assert_eq!(
         mode_click(&cx, &[TAB_MENU], &style_entry.label),

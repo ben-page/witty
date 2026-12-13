@@ -196,8 +196,6 @@ pub struct WindowFacts<'a> {
     pub key_target: Option<TerminalId>,
     /// Recently closed sessions, newest first.
     pub closed: &'a [SessionView],
-    /// The current tab style.
-    pub tab_style: TabStyle,
     /// The current tab position.
     pub tab_position: TabPosition,
     /// Whether there is a selection to copy.
@@ -251,7 +249,6 @@ impl WindowFacts<'static> {
             focused: None,
             key_target: None,
             closed: &[],
-            tab_style: TabStyle::default(),
             tab_position: TabPosition::default(),
             has_selection: false,
             active_tab: None,

@@ -284,7 +284,6 @@ impl ClientApp {
             focused: self.mirror.focused(),
             key_target: self.key_target(),
             closed: self.mirror.closed(),
-            tab_style: self.settings.tab_style(),
             tab_position: self.settings.tab_position(),
             has_selection: self.selection.is_some(),
             active_tab: self.active_tab_id(),

@@ -63,9 +63,6 @@ Tab (t)
     1 vim — /tmp
     2 htop
   ---
-  s Tab Style ›
-    w Wrap (selected)
-    s Scroll
   p Tab Position ›
     t Top (selected)
     b Bottom

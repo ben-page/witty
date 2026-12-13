@@ -22,7 +22,7 @@ server and the tray log each error; with no window showing a workspace the tray 
 ([notifications](notifications-and-tray.md#when-configtoml-has-an-error)).
 
 `config.toml` may be a symlink, for example into a dotfiles repository: Jetty follows it and reloads when the file it
-points to changes. When Jetty writes the file itself (the Settings dialog's Save, Save Font Size as Default, Tab Style
+points to changes. When Jetty writes the file itself (the Settings dialog's Save, Save Font Size as Default, Tab Position
 and the other menu entries that save), it changes only those values and keeps the rest of the file as you wrote it,
 comments included. A symlink stays a symlink, and the file it points to is written. A hard link does not survive:
 the file is replaced by a new one. Jetty refuses to write a file that is not TOML, or a change after which a top-level
@@ -143,7 +143,8 @@ Colour overrides were removed: a file that still sets `foreground`, `background`
 | `style` | `"wrap"` | `wrap` (tabs wrap onto more rows) or `scroll` |
 | `position` | `"top"` | `top` or `bottom` (no vertical tabs yet) |
 
-The Tab menu has Tab Style and Tab Position entries that write these.
+The Tab menu's Tab Position entries write `position`; `style` is in Settings > Tabs & Windows and in the command
+palette (Tab Style: Wrap, Tab Style: Scroll).
 
 With many tabs, `wrap` takes at most a third of the window's height and scrolls beyond that, so the panes always keep
 some height. `scroll` brings the active tab into view when it changes (scrolling away without changing tab is left

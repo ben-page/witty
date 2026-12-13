@@ -14,7 +14,7 @@ mod lists;
 
 use lists::list_entry;
 
-use jetty_config::{TabPosition, TabStyle};
+use jetty_config::TabPosition;
 
 use super::context::panel_item_label;
 use crate::chords::chord_label;
@@ -124,7 +124,7 @@ const PANE: &[Item] = &[
 ];
 
 /// New tabs; the active tab; moving and choosing tabs; reopening; the tab
-/// bar's style and position.
+/// bar's position.
 const TAB: &[Item] = &[
     Id(C::NewTab),
     Item::List(List::NewTabWithProfile),
@@ -141,14 +141,6 @@ const TAB: &[Item] = &[
     Id(C::ReopenClosed),
     Item::List(List::RecentlyClosed),
     Sep,
-    Item::Submenu(
-        "Tab Style",
-        's',
-        &[
-            Item::Radio(C::TabStyleWrap, |f| f.tab_style == TabStyle::Wrap),
-            Item::Radio(C::TabStyleScroll, |f| f.tab_style == TabStyle::Scroll),
-        ],
-    ),
     Item::Submenu(
         "Tab Position",
         'p',
