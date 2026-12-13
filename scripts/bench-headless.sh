@@ -10,7 +10,9 @@
 #   env: ROUNDS=5 MAX_SECS=3 CASES="cat scrolling ..." (default: cat and every vtebench case) OUT=dir
 #        SERVICES=1 passes --services to every drainbench run (the server's context host, agent host and shell
 #        integration, as jetty-server composes them); 0 or unset: drainbench's lean default. A drainbench built before
-#        drain mode took --services (#243) rejects it, so SERVICES=1 needs a base at or after that change.
+#        drain mode took --services (#243) rejects it, so SERVICES=1 needs a base at or after that change. A drain
+#        verdict runs lean: on one binary SERVICES=1 read no different from lean on any case (#243), so only a verdict
+#        that lands near 1.10 on `cat` is rerun with SERVICES=1.
 #        PREVIEW=1 passes --preview to every drainbench run (a second client previews the drained terminal for the
 #        whole run, as an open Overview does); 0 or unset: no preview. A drainbench built before drain mode took
 #        --preview (#250) rejects it, so PREVIEW=1 needs a base at or after that change.
