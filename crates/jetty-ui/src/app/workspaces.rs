@@ -138,8 +138,9 @@ impl ClientApp {
         self.toasts.offer(term, repo_name, Instant::now(), auto_on);
     }
 
-    /// Draws the toast over the bottom right corner (it never reflows the
-    /// panes) from the copy cached when the offer arrived (nothing is
+    /// Draws the toast over the panes' bottom right corner (it never
+    /// reflows the panes, and never covers a bar at the window's bottom)
+    /// from the copy cached when the offer arrived (nothing is
     /// allocated here per frame), and asks for a repaint when it runs out
     /// or is dismissed. While a dialog is open its widgets are disabled (no
     /// focus, no clicks); tested in `app::dialogs`.
@@ -154,8 +155,13 @@ impl ClientApp {
         // A modal dialog blocks the rest of the window: the toast, drawn
         // above it, takes no focus and no click while one is open.
         let enabled = !self.dialog.is_open();
+        let panes = self
+            .mirror
+            .layout_area()
+            .unwrap_or_else(|| self.ctx.content_rect());
         egui::Area::new(egui::Id::unique("jetty-repo-toast"))
-            .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-12.0, -12.0))
+            .pivot(egui::Align2::RIGHT_BOTTOM)
+            .fixed_pos(panes.right_bottom() + egui::vec2(-12.0, -12.0))
             .order(egui::Order::Foreground)
             .show(&self.ctx, |ui| {
                 ui.add_enabled_ui(enabled, |ui| {

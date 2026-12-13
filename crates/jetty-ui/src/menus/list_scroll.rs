@@ -4,20 +4,29 @@
 //! egui keeps a drop-down's position inside the window but not its height:
 //! a drop-down taller than the window runs off its edge, and the rows past
 //! it cannot be reached. So a list (rows the window has, with no fixed
-//! count) scrolls inside the window's content height less one row. Fixed
-//! menus never scroll.
+//! count) scrolls inside the window's content height less one row; from a
+//! menu bar at the window's bottom, inside the room above the bar less one
+//! row. Fixed menus never scroll.
 
 use egui::style::{ScrollAnimation, ScrollStyle};
 use egui::{Context, Id, Response, ScrollArea, TextStyle, Ui};
 
+use super::bar::Opening;
+
 /// Draws a submenu's rows with `add_rows`: inside a vertical scroll area
-/// no taller than the window when `list`, as they are otherwise. A list
-/// shorter than that draws as it would without the scroll area.
-pub(super) fn list_rows<R>(ui: &mut Ui, list: bool, add_rows: impl FnOnce(&mut Ui) -> R) -> R {
+/// no taller than the room above `opening`'s floor when `list`, as they are
+/// otherwise. A list shorter than that draws as it would without the scroll
+/// area.
+pub(super) fn list_rows<R>(
+    ui: &mut Ui,
+    list: bool,
+    opening: Opening,
+    add_rows: impl FnOnce(&mut Ui) -> R,
+) -> R {
     if !list {
         return add_rows(ui);
     }
-    let max = max_list_height(ui);
+    let max = max_list_height(ui, opening);
     // A drop-down's room is its size last frame (at first egui's default
     // area size), and a scroll area is no taller than its room: give it
     // the room it may fill.
@@ -80,12 +89,14 @@ fn kept_id() -> Id {
     Id::unique("jetty-menu-list-kept")
 }
 
-/// The tallest a list's rows may be: the window's content height less one
-/// menu row, which leaves room for the drop-down's frame. egui then keeps
-/// the whole drop-down inside the window.
-fn max_list_height(ui: &Ui) -> f32 {
+/// The tallest a list's rows may be: the room between the window's top and
+/// `opening`'s floor (the window's bottom, or a bottom bar's top) less one menu
+/// row, which leaves room for the drop-down's frame. egui then keeps the
+/// whole drop-down inside the window.
+fn max_list_height(ui: &Ui, opening: Opening) -> f32 {
     let spacing = ui.spacing();
     let button = ui.text_style_height(&TextStyle::Button) + 2.0 * spacing.button_padding.y;
     let row = button.max(spacing.interact_size.y) + spacing.item_spacing.y;
-    (ui.ctx().content_rect().height() - row).max(row)
+    let window = ui.ctx().content_rect();
+    (opening.floor(window) - window.min.y - row).max(row)
 }

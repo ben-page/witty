@@ -683,6 +683,69 @@ fn the_longest_tab_slider_previews_and_cancel_restores() {
     assert_eq!(app.settings.get().tabs.max_width_px, before, "restored");
 }
 
+/// The text `choice` drawn on the row labelled `label`, right of it.
+fn choice_on_row(out: &egui::FullOutput, label: &str, choice: &str) -> Rect {
+    let (_, l) = text(out, label);
+    texts(out)
+        .into_iter()
+        .find(|(t, r)| {
+            t == choice
+                && r.left() > l.right()
+                && r.center().y > l.top()
+                && r.center().y < l.bottom()
+        })
+        .map_or_else(|| panic!("{choice:?} on the row {label:?}"), |(_, r)| r)
+}
+
+#[test]
+fn the_menu_bar_position_previews_and_cancel_restores() {
+    use jetty_config::MenuPosition;
+    let mut app = ClientApp::for_test();
+    app.show(crate::app::test_support::split(
+        jetty_protocol::SplitDir::Right,
+        crate::app::test_support::term(1),
+        crate::app::test_support::term(2),
+    ));
+    let open = dialog_with(app.settings.get().clone(), |d| {
+        d.category = Category::TabsAndWindows;
+    });
+    assert!(app.open_dialog(open));
+    let out = app.show_dialog(big(), 8, Vec::new());
+    assert!(
+        text(&out, "File").1.bottom() <= app.mirror.area().top(),
+        "the menu bar starts at the top"
+    );
+    let bottom = choice_on_row(&out, "Menu bar position", "Bottom");
+    click(&mut app, big(), bottom.center());
+    assert!(the_dialog(&mut app).draft.is_dirty());
+    assert_eq!(
+        app.settings.get().menus.position,
+        MenuPosition::Bottom,
+        "previewed"
+    );
+    let out = app.show_dialog(big(), 2, Vec::new());
+    let (file, area) = (text(&out, "File").1, app.mirror.area());
+    assert!(
+        file.top() >= area.bottom(),
+        "File {file:?} is below the panes {area:?}"
+    );
+    app.show_dialog(big(), 4, vec![crate::test_events::press(egui::Key::Escape)]);
+    assert!(app.dialog.is_open(), "Escape asks first");
+    click_button(&mut app, "Discard");
+    assert!(!app.dialog.is_open(), "Discard closes");
+    assert_eq!(
+        app.settings.get().menus.position,
+        MenuPosition::Top,
+        "restored"
+    );
+    let out = app.show_dialog(big(), 2, Vec::new());
+    let (file, area) = (text(&out, "File").1, app.mirror.area());
+    assert!(
+        file.bottom() <= area.top(),
+        "File {file:?} is back above the panes {area:?}"
+    );
+}
+
 #[test]
 fn the_longest_tab_slider_ends_where_the_other_controls_end() {
     for width in [502.0, 96.0, 1200.0] {

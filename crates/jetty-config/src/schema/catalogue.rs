@@ -626,6 +626,17 @@ static ENTRIES: &[Entry] = &[
         write: |s, v| set_f32(&mut s.tabs.max_width_px, v),
     },
     Entry {
+        key: "menus.position",
+        category: Category::TabsAndWindows,
+        label: "Menu bar position",
+        hint: None,
+        kind: Kind::Choice(&[("top", "Top"), ("bottom", "Bottom")]),
+        applies: Applies::Now,
+        previews: true,
+        read: |s| choice(s.menus.position),
+        write: |s, v| set_choice(&mut s.menus.position, v),
+    },
+    Entry {
         key: "new_terminal",
         category: Category::TabsAndWindows,
         label: "New Tab opens in",

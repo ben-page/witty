@@ -3,6 +3,7 @@
 
 use egui::{Button, Checkbox, Ui};
 
+use super::bar::Opening;
 use super::list_scroll;
 use crate::chrome::MenuStyles;
 use crate::command::{
@@ -18,7 +19,9 @@ use crate::workspaces::entry_label;
 fn list_submenu(ui: &mut Ui, label: &str, styles: &MenuStyles, add_contents: impl FnOnce(&mut Ui)) {
     egui::containers::menu::SubMenuButton::new(label)
         .config(styles.config())
-        .ui(ui, |ui| list_scroll::list_rows(ui, true, add_contents));
+        .ui(ui, |ui| {
+            list_scroll::list_rows(ui, true, Opening::DOWN, add_contents);
+        });
 }
 
 /// The destinations of a move: every workspace but this window's, then New

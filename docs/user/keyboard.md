@@ -69,6 +69,10 @@ opens, the Overview opens or closes (from the tray, for example), or you click o
 The mouse works in the menus too: a click on a submenu entry opens it, and a click inside an open submenu runs the
 entry.
 
+The menu bar sits at the top of the window, or at its bottom with `[menus] position = "bottom"` (Settings > Tabs &
+Windows > Menu bar position). At the bottom its menus open upward, their entries in the usual order, and the chords,
+menu mode and the letters work as at the top.
+
 ### Letters
 
 The letters are fixed (listed below) and stay put whatever the window shows: an entry that cannot run now is shown
@@ -110,6 +114,7 @@ In the `[menus]` table of `config.toml` (see [settings](settings.md)):
 - `hints` (default `"always"`): `"never"` shows no faint letters in the bar or in a menu opened with the mouse; menus
   opened from the keyboard still show their letters, and menu mode still lights the bar's. With `"never"` no room is
   kept for the letters, so the titles move aside when menu mode shows them.
+- `position` (default `"top"`): `"bottom"` puts the menu bar at the window's bottom edge, below a bottom tab bar.
 
 To enter menu mode with F10, bind it by hand:
 

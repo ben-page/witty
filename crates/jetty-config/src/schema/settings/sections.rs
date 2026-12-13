@@ -345,7 +345,19 @@ pub enum MenuHints {
     Never,
 }
 
-/// How the menu bar is reached from the keyboard. The `menu_mode`
+/// Which edge of the window holds the menu bar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+#[non_exhaustive]
+pub enum MenuPosition {
+    /// The window's top strip; menus open downward (default).
+    #[default]
+    Top,
+    /// The window's bottom strip, below a bottom tab bar; menus open upward.
+    Bottom,
+}
+
+/// How the menu bar is reached and placed. The `menu_mode`
 /// shortcut, when bound, always works; these add the Alt key's ways in and
 /// the menu chords.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -360,6 +372,8 @@ pub struct MenuSettings {
     pub chord_modifiers: Vec<ChordModifier>,
     /// When the bar shows menu letters. Default [`MenuHints::Always`].
     pub hints: MenuHints,
+    /// Which edge of the window holds the bar. Default [`MenuPosition::Top`].
+    pub position: MenuPosition,
 }
 
 impl MenuSettings {
@@ -376,6 +390,7 @@ impl Default for MenuSettings {
             alt_tap: true,
             chord_modifiers: vec![ChordModifier::Ctrl, ChordModifier::Alt],
             hints: MenuHints::Always,
+            position: MenuPosition::Top,
         }
     }
 }

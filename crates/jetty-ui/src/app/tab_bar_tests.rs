@@ -176,3 +176,79 @@ fn a_tab_pressed_in_the_first_frame_after_a_dialog_closes_is_selected() {
         );
     }
 }
+
+/// The rects of the drop-downs open last frame (the foreground areas).
+fn drop_downs(app: &ClientApp) -> Vec<Rect> {
+    app.ctx.memory(|m| {
+        m.areas()
+            .visible_layer_ids()
+            .into_iter()
+            .filter(|l| l.order == egui::Order::Foreground)
+            .filter_map(|l| m.area_rect(l.id))
+            .collect()
+    })
+}
+
+#[test]
+fn the_tab_bars_drop_downs_stay_inside_the_window_at_the_bottom() {
+    use super::test_support::text;
+    let mut app = two_tabs();
+    let settings = app.settings.get_mut();
+    settings.tabs.position = jetty_config::TabPosition::Bottom;
+    settings.menus.position = jetty_config::MenuPosition::Bottom;
+    settings.workspaces.window_mode = jetty_config::WindowMode::Switcher;
+    let mut ws = app.mirror.workspace().cloned().expect("a workspace");
+    ws.name = jetty_protocol::WireName::cut("main");
+    app.show(ws);
+    let mut out = app.frame(FrameIn::idle());
+    for _ in 0..3 {
+        out = app.frame(FrameIn::idle());
+    }
+    let window = app.ctx.content_rect();
+    // The tab bar's row: its tabs, the "▾" and the switcher.
+    let row_top = [
+        tab_rect(&app, 0),
+        tab_rect(&app, 1),
+        text(&out, "▾").1,
+        text(&out, "main").1,
+    ]
+    .iter()
+    .map(Rect::top)
+    .fold(f32::INFINITY, f32::min);
+    for (name, opener) in [
+        ("▾", text(&out, "▾").1),
+        ("the switcher", text(&out, "main").1),
+    ] {
+        let at = opener.center();
+        app.frame(FrameIn::new(vec![Event::PointerMoved(at)]));
+        app.frame(FrameIn::new(crate::test_events::click_at(at)));
+        for _ in 0..4 {
+            app.frame(FrameIn::idle());
+        }
+        let open = drop_downs(&app);
+        assert_eq!(open.len(), 1, "{name} opened one drop-down: {open:?}");
+        assert!(
+            window.contains_rect(open[0]),
+            "{name}: {:?} is outside {window:?}",
+            open[0]
+        );
+        // The switcher is egui's ComboBox, which places itself: only
+        // on-screen is pinned. Its list, wider than the button, covers the
+        // first tab's corner at either bar position, as on main.
+        if name == "▾" {
+            assert!(
+                open[0].bottom() <= row_top + 0.5,
+                "{name}: {:?} covers the tab bar's row, from {row_top}",
+                open[0]
+            );
+        }
+        // Closed again by Escape before the next.
+        app.frame(FrameIn::new(vec![crate::test_events::press(
+            egui::Key::Escape,
+        )]));
+        for _ in 0..2 {
+            app.frame(FrameIn::idle());
+        }
+        assert!(drop_downs(&app).is_empty(), "{name} closed");
+    }
+}

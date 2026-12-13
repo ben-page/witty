@@ -6,11 +6,9 @@
 
 use egui::style::StyleModifier;
 use egui::text::TextFormat;
-use egui::{
-    Align, Color32, CornerRadius, Layout, Margin, Popup, PopupAnchor, RectAlign, Stroke, Ui,
-};
+use egui::{Align, Color32, CornerRadius, Layout, Margin, Popup, PopupAnchor, Stroke, Ui};
 
-use super::bar::{BadgeLook, MenuPick, entry_button, menu_entries, menu_popup_id};
+use super::bar::{BadgeLook, MenuPick, Opening, entry_button, menu_entries, menu_popup_id};
 use super::list_scroll::{keep_in_view, list_rows};
 use crate::command::WindowFacts;
 use crate::menus::tree::{Entry, EntryKind, TOP_MENUS};
@@ -49,6 +47,8 @@ pub(super) struct OpenPath<'a> {
     pub style: &'a StyleModifier,
     /// The entries' badges.
     pub look: &'a BadgeLook,
+    /// Where the bar opens its menus.
+    pub opening: Opening,
 }
 
 /// One open level's place in the path.
@@ -87,7 +87,8 @@ fn breadcrumb(path: &[usize], root: Option<&[Entry]>) -> String {
 }
 
 /// Draws one drop-down per level of `path`: the top menu under its title,
-/// each submenu beside its entry. The deepest level shows `highlight`; the
+/// each submenu beside its entry (from a bar at the window's bottom, the top
+/// menu above its title and each submenu ending on its entry's bottom). The deepest level shows `highlight`; the
 /// levels above it mark the entry whose submenu is open. A list's level
 /// scrolls, its marked entry kept in view.
 fn draw_open_path(
@@ -102,11 +103,12 @@ fn draw_open_path(
         highlight,
         style,
         look,
+        mut opening,
     } = *open;
     let mut level = root;
     let mut list = false;
     let mut anchor = anchor;
-    let mut align = RectAlign::BOTTOM_START;
+    let mut align = opening.align();
     for depth in 0..path.len() {
         let child = path.get(depth + 1).copied();
         let at = Level {
@@ -126,9 +128,13 @@ fn draw_open_path(
         .layout(Layout::top_down_justified(Align::Min))
         .show(|ui| {
             ui.set_min_width(MIN_MENU_WIDTH);
-            list_rows(ui, list, |ui| draw_level(ui, level, look, at, picked))
+            list_rows(ui, list, opening, |ui| {
+                draw_level(ui, level, look, at, picked)
+            })
         });
-        let (Some(child), Some(Some(child_anchor))) = (child, shown.map(|r| r.inner)) else {
+        let (Some(child), Some(Some((child_anchor, child_bottom)))) =
+            (child, shown.map(|r| r.inner))
+        else {
             break;
         };
         let Some((EntryKind::Submenu(children), child_list)) =
@@ -139,21 +145,23 @@ fn draw_open_path(
         level = children;
         list = child_list;
         anchor = child_anchor;
-        align = RectAlign::RIGHT_START;
+        align = opening.submenu_align();
+        opening = opening.beside(child_bottom);
     }
 }
 
 /// The entries of the open level `at`, its marked entry highlighted (kept
 /// in view when the level is a scrolling list). A click runs an entry or
 /// opens a submenu, as its letter does; a disabled entry or a note takes no
-/// click. Returns where the entry whose submenu is open is, to anchor it.
+/// click. Returns where the entry whose submenu is open is, to anchor it,
+/// and its bottom.
 fn draw_level(
     ui: &mut Ui,
     entries: &[Entry],
     look: &BadgeLook,
     at: Level,
     picked: &mut Option<MenuPick>,
-) -> Option<PopupAnchor> {
+) -> Option<(PopupAnchor, f32)> {
     let Level {
         depth,
         marked,
@@ -179,7 +187,7 @@ fn draw_level(
             }
         }
         if child == Some(i) {
-            child_anchor = Some(PopupAnchor::from(&r));
+            child_anchor = Some((PopupAnchor::from(&r), r.interact_rect.max.y));
         }
         if list && selected {
             keep_in_view(ui, depth, i, &r);

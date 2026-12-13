@@ -589,6 +589,44 @@ fn the_repo_toast_takes_no_focus_while_a_dialog_is_open() {
 }
 
 #[test]
+fn the_repo_toast_clears_a_bottom_menu_bar() {
+    let mut app = ClientApp::for_test();
+    crate::chrome::install_fonts(&app.ctx);
+    let settings = app.settings.get_mut();
+    settings.workspaces.auto_per_repo = true;
+    settings.menus.position = jetty_config::MenuPosition::Bottom;
+    settings.tabs.position = jetty_config::TabPosition::Bottom;
+    app.show(split(SplitDir::Right, term(1), term(2)));
+    app.settle();
+    app.offer_repo_move(TerminalId::from(1), "jetty".into());
+    let mut out = egui::FullOutput::default();
+    for t in [0.0, 0.1, 0.2] {
+        out = dialog_and_toast_at(&mut app, T0 + t, Vec::new());
+    }
+    let toast = app
+        .ctx
+        .memory(|m| m.area_rect(egui::Id::unique("jetty-repo-toast")))
+        .expect("the toast is shown");
+    let window = app.ctx.content_rect();
+    assert!(
+        window.contains_rect(toast),
+        "{toast:?} is inside {window:?}"
+    );
+    // Both bars are below the panes: the menu bar's File title, the tabs.
+    let file = text(&out, "File").1;
+    assert!(
+        toast.bottom() <= file.top(),
+        "the toast {toast:?} covers the menu bar's File {file:?}"
+    );
+    for tab in app.windows.tab_rects() {
+        assert!(
+            toast.bottom() <= tab.top(),
+            "the toast {toast:?} covers the tab {tab:?}"
+        );
+    }
+}
+
+#[test]
 fn an_armed_consent_dialog_takes_tab_then_space() {
     let mut app = ClientApp::for_test();
     app.settle();

@@ -13,7 +13,8 @@
 //! chord modifier lights them, `layout` lists each bar menu's entries,
 //! `mode_view` draws menu mode, `overview_button` is the button at the bar's
 //! right end, `pill` the Jetty mode pill left of it, and `list_scroll` is the
-//! scroll a tall list submenu gets. `scroll_tests` tests that scroll.
+//! scroll a tall list submenu gets. `scroll_tests` tests that scroll, and
+//! `placement_tests` where a bottom bar's drop-downs open.
 
 mod bar;
 mod context;
@@ -37,6 +38,8 @@ pub use overview_button::badge_text;
 pub(crate) use bar::{closed_label, session_label};
 pub(crate) use mode_view::keycap_format;
 
+#[cfg(test)]
+mod placement_tests;
 #[cfg(test)]
 mod scroll_tests;
 #[cfg(test)]

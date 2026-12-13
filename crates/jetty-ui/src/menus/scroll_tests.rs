@@ -10,16 +10,17 @@ use crate::command::{Command, SwitcherEntry, WindowFacts};
 use crate::test_events::click_at;
 use crate::test_frame::{Drawn, HeadlessUi};
 use egui::{Event, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, Rect, Ui, Vec2};
+use jetty_config::MenuPosition;
 use jetty_protocol::{TabId, TabView, WorkspaceId};
 
 /// The bar tests' window.
-const SCREEN: Vec2 = egui::vec2(1440.0, 900.0);
+pub(super) const SCREEN: Vec2 = egui::vec2(1440.0, 900.0);
 
 /// The Tab menu's index in the bar.
-const TAB_MENU: usize = 3;
+pub(super) const TAB_MENU: usize = 3;
 
 /// `n` tabs, "tab 0" to "tab n-1".
-fn tabs(n: u64) -> Vec<TabView> {
+pub(super) fn tabs(n: u64) -> Vec<TabView> {
     (0..n)
         .map(|i| {
             let mut t = TabView::default();
@@ -45,7 +46,7 @@ fn workspaces(n: u64) -> Vec<SwitcherEntry> {
 }
 
 /// A window with a workspace, `tabs` (the first active) and `workspaces`.
-fn facts<'a>(tabs: &'a [TabView], workspaces: &'a [SwitcherEntry]) -> WindowFacts<'a> {
+pub(super) fn facts<'a>(tabs: &'a [TabView], workspaces: &'a [SwitcherEntry]) -> WindowFacts<'a> {
     WindowFacts {
         tabs,
         active_tab: tabs.first().map(|t| t.id),
@@ -60,10 +61,24 @@ fn crisp_dark() -> ChromeColors {
     crate::chrome::chrome_colors(&jetty_config::scheme("crisp-dark").unwrap())
 }
 
-/// One frame of the menu bar in `mode` with `highlight`: what it picked
-/// and what it drew.
+/// One frame of the menu bar in `mode` with `highlight`, at the window's
+/// top: what it picked and what it drew.
 fn bar_frame(
     h: &mut HeadlessUi,
+    cx: &WindowFacts<'_>,
+    mode: &MenuBarMode,
+    highlight: Option<usize>,
+    events: Vec<Event>,
+) -> (Option<MenuPick>, Drawn) {
+    bar_frame_at(h, MenuPosition::Top, cx, mode, highlight, events)
+}
+
+/// One frame of the menu bar in `mode` with `highlight`, as the window's
+/// strip on `side`: what it picked and what it drew. The bar's rect is
+/// kept for [`bar_rect`].
+pub(super) fn bar_frame_at(
+    h: &mut HeadlessUi,
+    side: MenuPosition,
     cx: &WindowFacts<'_>,
     mode: &MenuBarMode,
     highlight: Option<usize>,
@@ -77,7 +92,11 @@ fn bar_frame(
         shown: false,
     };
     let drawn = h.frame(events, |ui| {
-        egui::Panel::top("jetty-menu")
+        let panel = match side {
+            MenuPosition::Bottom => egui::Panel::bottom("jetty-menu"),
+            _ => egui::Panel::top("jetty-menu"),
+        };
+        let shown = panel
             .frame(crate::chrome::menu_frame(&colors))
             .show_separator_line(false)
             .show(ui, |ui| {
@@ -88,12 +107,26 @@ fn bar_frame(
                 };
                 picked = menu_bar(ui, cx, mode, highlight, &colors, overview, hints);
             });
+        let rect = shown.response.rect;
+        ui.data_mut(|d| d.insert_temp(bar_rect_id(), rect));
     });
     (picked, drawn)
 }
 
+/// Where [`bar_frame_at`] keeps the bar's rect.
+fn bar_rect_id() -> egui::Id {
+    egui::Id::unique("test-menu-bar-rect")
+}
+
+/// The menu bar's rect in the last [`bar_frame_at`] frame.
+pub(super) fn bar_rect(h: &HeadlessUi) -> Rect {
+    h.ctx
+        .data(|d| d.get_temp(bar_rect_id()))
+        .expect("a bar frame ran")
+}
+
 /// Whether the frame drew the text `text`.
-fn drew(drawn: &Drawn, text: &str) -> bool {
+pub(super) fn drew(drawn: &Drawn, text: &str) -> bool {
     drawn
         .shapes
         .iter()
@@ -102,7 +135,7 @@ fn drew(drawn: &Drawn, text: &str) -> bool {
 
 /// The rect of every area shown last frame: the panels and each open
 /// drop-down.
-fn area_rects(h: &HeadlessUi) -> Vec<Rect> {
+pub(super) fn area_rects(h: &HeadlessUi) -> Vec<Rect> {
     h.ctx.memory(|m| {
         m.areas()
             .visible_layer_ids()
@@ -113,7 +146,7 @@ fn area_rects(h: &HeadlessUi) -> Vec<Rect> {
 }
 
 /// Asserts every area shown last frame lies inside the window.
-fn assert_inside_the_window(h: &HeadlessUi) {
+pub(super) fn assert_inside_the_window(h: &HeadlessUi) {
     let screen = Rect::from_min_size(Pos2::ZERO, h.screen);
     for r in area_rects(h) {
         assert!(screen.contains_rect(r), "{r:?} is outside {screen:?}");
@@ -121,7 +154,7 @@ fn assert_inside_the_window(h: &HeadlessUi) {
 }
 
 /// A wheel turn of one page down, over `at`.
-fn page_down(at: Pos2) -> Vec<Event> {
+pub(super) fn page_down(at: Pos2) -> Vec<Event> {
     vec![
         Event::PointerMoved(at),
         Event::MouseWheel {

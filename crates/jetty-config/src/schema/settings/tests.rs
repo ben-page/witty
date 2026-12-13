@@ -9,7 +9,9 @@ use crate::ProfileCwd;
 use crate::io::{load, load_strict};
 use crate::schema::profiles::{MAX_PROFILE_ARGS, MAX_PROFILE_ENV, MAX_PROFILE_TEXT, Profile};
 use crate::schema::schemes;
-use crate::schema::{ChordModifier, MenuHints, REFUSED_TOP_LETTERS, TOP_MENU_LETTERS};
+use crate::schema::{
+    ChordModifier, MenuHints, MenuPosition, REFUSED_TOP_LETTERS, TOP_MENU_LETTERS,
+};
 
 fn write(dir: &tempfile::TempDir, text: &str) -> PathBuf {
     let p = dir.path().join("config.toml");
@@ -574,6 +576,13 @@ fn menus_defaults_and_values() {
     assert_eq!(s.menus.hints, MenuHints::Never);
     let s = load_strict(&write(&dir, "[menus]\nalt_tap = false\n")).unwrap();
     assert!(!s.menus.alt_tap);
+    assert_eq!(d.menus.position, MenuPosition::Top);
+    let s = load_strict(&write(&dir, "[menus]\nposition = \"bottom\"\n")).unwrap();
+    assert_eq!(s.menus.position, MenuPosition::Bottom);
+    assert!(matches!(
+        load_strict(&write(&dir, "[menus]\nposition = \"left\"\n")),
+        Err(ConfigError::Parse { .. })
+    ));
 
     // A problem at its own line: the value, an old key, an unknown key.
     for (text, line) in [

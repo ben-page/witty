@@ -32,9 +32,10 @@ takes); text it does not touch, an error included, stays as you wrote it.
 ## The Settings dialog
 
 Open it with File > Settings..., Ctrl+, or Open Settings in the command palette. Look-related changes preview in this
-window as you make them: colours, fonts, cursor, opacity, pane dimming, tabs, Overview rows and the activity panel. Everything else
-(workspace preferences, keyboard, notifications, tray and server settings) applies at Save. Save writes the file and
-every window follows. The GPU applies at Save too, but only to windows opened after it. Cancel or Escape puts this window back; with edits made, it asks "Discard changes?" first.
+window as you make them: colours, fonts, cursor, opacity, pane dimming, tabs, the menu bar's position, Overview rows and
+the activity panel. Everything else (workspace preferences, keyboard, notifications, tray and server settings) applies
+at Save. Save writes the file and every window follows. The GPU applies at Save too, but only to windows opened after
+it. Cancel or Escape puts this window back; with edits made, it asks "Discard changes?" first.
 
 While it saves, Jetty holds a hidden `.config.toml.jetty-lock` beside the file so that two windows (or a window and the
 tray) saving at once both land; the file stays afterwards and is safe to leave in place.
@@ -211,6 +212,7 @@ to resize.
 | `alt_tap` | `true` | `true` or `false`; a lone Alt tap enters menu mode |
 | `chord_modifiers` | `["ctrl", "alt"]` | `["ctrl", "alt"]`, `["ctrl"]`, `["alt"]` or `[]`; Ctrl or Alt plus a menu letter opens that menu; edited in the file only |
 | `hints` | `"always"` | `"always"` or `"never"`; `never`: menu letters show only in menus opened from the keyboard and in the bar while menu mode is on |
+| `position` | `"top"` | `"top"` or `"bottom"`; at the bottom the menu bar is the window's bottom strip and menus open upward |
 
 See [keyboard](keyboard.md).
 

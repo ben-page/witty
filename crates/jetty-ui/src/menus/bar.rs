@@ -3,10 +3,10 @@
 //! letter's badge (see `hints`), drawn here as its own shapes in a slot
 //! before the text, so the text never moves when the badge changes.
 
-use egui::containers::menu::MenuButton;
+use egui::containers::menu::MenuConfig;
 use egui::{
-    Align2, Atom, AtomExt, Atoms, Button, Color32, CornerRadius, FontId, PopupAnchor, Rect, Stroke,
-    StrokeKind, Ui, Vec2,
+    Align2, Atom, AtomExt, Atoms, Button, Color32, CornerRadius, FontId, Id, Popup, PopupAnchor,
+    Rect, RectAlign, Response, SetOpenCommand, Stroke, StrokeKind, Ui, UiKind, UiStackInfo, Vec2,
 };
 use jetty_protocol::SessionView;
 
@@ -61,9 +61,11 @@ pub fn menu_bar(
     };
     list_scroll::forget_kept(ui.ctx(), path.len());
     let styles = crate::chrome::menu_styles(ui.ctx(), colors);
+    let config = styles.config();
+    let opening = Opening::of(ui);
     let bar = egui::MenuBar::new()
         .style(styles.bar.clone())
-        .config(styles.config());
+        .config(config.clone());
     bar.ui(ui, |ui| {
         let look = BadgeLook {
             slot: BadgeSlot::of(ui),
@@ -76,12 +78,12 @@ pub fn menu_bar(
             // In `Bar` mode the arrows move a highlight over the titles.
             let marked = *mode == MenuBarMode::Bar && highlight == Some(i);
             let button = Button::new(look.labelled(badge, Some(top.letter), top.title));
-            let (r, _) = MenuButton::from_button(button.selected(marked)).ui(ui, |ui| {
+            let r = title_menu(ui, button.selected(marked), opening, &config, |ui| {
                 let entries = menu_entries(top, cx);
-                draw_menu(ui, &entries, &look, &mut picked);
+                draw_menu(ui, &entries, &look, opening, &mut picked);
             });
             if path.first() == Some(&i) {
-                anchor = Some(PopupAnchor::from(&r));
+                anchor = Some(opening.anchor(&r));
             }
         }
         if *mode != MenuBarMode::Off {
@@ -90,6 +92,7 @@ pub fn menu_bar(
                 highlight,
                 style: &styles.popup,
                 look: &look,
+                opening,
             };
             mode_view::keyboard_path(ui, cx, &open, anchor, &mut picked);
         }
@@ -98,6 +101,116 @@ pub fn menu_bar(
         }
     });
     picked
+}
+
+/// Whether a menu bar at `bar` in `window` opens its menus upward: when
+/// its centre is below the window's.
+pub(super) fn opens_upward(bar: Rect, window: Rect) -> bool {
+    bar.center().y > window.center().y
+}
+
+/// Where the bar's drop-downs open: under their titles, as egui opens them,
+/// or, from a bar in the window's lower half, above them, each drop-down's
+/// bottom edge on the bar's top and its rows in their usual order. There a
+/// submenu opens upward from its entry too, so a list fits above the entry
+/// and none covers the bar.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Opening {
+    /// When the bar opens its menus upward: the lowest a drop-down at this
+    /// level may reach (the bar's top, then each open entry's).
+    upward_from: Option<f32>,
+}
+
+impl Opening {
+    /// Where the bar drawn in `ui` opens its menus. The bar's panel clips
+    /// its contents to its own rect, so `ui`'s clip rect is the bar.
+    fn of(ui: &Ui) -> Self {
+        let bar = ui.clip_rect();
+        Self {
+            upward_from: opens_upward(bar, ui.ctx().content_rect()).then_some(bar.min.y),
+        }
+    }
+
+    /// A drop-down opened downward, from a bar at the window's top: where
+    /// the context menus open too.
+    pub(super) const DOWN: Self = Self { upward_from: None };
+
+    /// The rect a top menu's drop-down opens against: its title's, reaching
+    /// up to the bar's top when it opens upward.
+    fn anchor(self, title: &Response) -> PopupAnchor {
+        let r = title.interact_rect;
+        match self.upward_from {
+            Some(top) => PopupAnchor::from(Rect::from_min_max(egui::pos2(r.min.x, top), r.max)),
+            None => PopupAnchor::from(title),
+        }
+    }
+
+    /// How a top menu's drop-down is aligned to [`Self::anchor`].
+    pub(super) fn align(self) -> RectAlign {
+        match self.upward_from {
+            Some(_) => RectAlign::TOP_START,
+            None => RectAlign::BOTTOM_START,
+        }
+    }
+
+    /// How a submenu is aligned to its entry: beside it, its top on the
+    /// entry's, or, opening upward, its bottom on the entry's.
+    pub(super) fn submenu_align(self) -> RectAlign {
+        match self.upward_from {
+            Some(_) => RectAlign::RIGHT_END,
+            None => RectAlign::RIGHT_START,
+        }
+    }
+
+    /// Where a submenu opened from an entry reaching down to `entry_bottom`
+    /// opens: opening upward, no lower than that entry.
+    pub(super) fn beside(self, entry_bottom: f32) -> Self {
+        Self {
+            upward_from: self.upward_from.map(|y| y.min(entry_bottom)),
+        }
+    }
+
+    /// The lowest a list's drop-down may reach: [`Self::beside`]'s entry or
+    /// the bar's top when it opens upward, else the window's bottom.
+    pub(super) fn floor(self, window: Rect) -> f32 {
+        self.upward_from.unwrap_or(window.max.y)
+    }
+}
+
+/// A top menu's title and its drop-down, as egui's `MenuButton` draws them
+/// (once a menu is open, hovering another title opens that one instead),
+/// but placed by `opening`. Returns the title's response.
+fn title_menu<R>(
+    ui: &mut Ui,
+    button: Button<'_>,
+    opening: Opening,
+    config: &MenuConfig,
+    content: impl FnOnce(&mut Ui) -> R,
+) -> Response {
+    let response = ui.add(button);
+    let mut menu = Popup::menu(&response)
+        .anchor(opening.anchor(&response))
+        .align(opening.align());
+    let id = menu.get_id();
+    let open_title = Id::unique("jetty-menu-bar-open");
+    if response.hovered() && !response.clicked() {
+        let open = ui.data(|d| d.get_temp::<Id>(open_title));
+        if open.is_some_and(|o| o != id && Popup::is_id_open(ui.ctx(), o)) {
+            menu = menu.open_memory(Some(SetOpenCommand::Bool(true)));
+        }
+    }
+    let shown = menu
+        .close_behavior(config.close_behavior)
+        .style(config.style.clone())
+        .info(
+            UiStackInfo::new(UiKind::Menu)
+                .with_tag_value(MenuConfig::MENU_CONFIG_TAG, config.clone()),
+        )
+        .show(content);
+    if shown.is_some() {
+        ui.data_mut(|d| d.insert_temp(open_title, id));
+    }
+    response
 }
 
 /// The entries of the level `path` opens (see
@@ -150,10 +263,11 @@ pub(super) fn draw_menu(
     ui: &mut Ui,
     entries: &[Entry],
     look: &BadgeLook,
+    opening: Opening,
     picked: &mut Option<MenuPick>,
 ) {
     let mut run = None;
-    draw_entries(ui, entries, look, &mut run);
+    draw_entries(ui, entries, look, opening, &mut run);
     if let Some(command) = run {
         *picked = Some(MenuPick::Run(command));
     }
@@ -163,16 +277,27 @@ pub(super) fn draw_menu(
 /// `picked`. Rows look as in a menu opened from the keyboard
 /// ([`entry_button`]), so a menu does not change shape with the way it was
 /// opened; a submenu opens on hover, as egui's do.
-fn draw_entries(ui: &mut Ui, entries: &[Entry], look: &BadgeLook, picked: &mut Option<Command>) {
+fn draw_entries(
+    ui: &mut Ui,
+    entries: &[Entry],
+    look: &BadgeLook,
+    opening: Opening,
+    picked: &mut Option<Command>,
+) {
     for e in entries {
         match &e.kind {
             EntryKind::Separator => {
                 ui.separator();
             }
             EntryKind::Submenu(children) => {
+                // egui opens a submenu beside its entry, at the entry's top
+                // when it fits the window, else at its bottom. Opening
+                // upward, a list fits above its entry (whose top is the
+                // cursor's), so egui opens it there, clear of the bar.
+                let inner = opening.beside(ui.cursor().min.y);
                 ui.menu_button(look.entry(e, false), |ui| {
-                    list_scroll::list_rows(ui, e.list, |ui| {
-                        draw_entries(ui, children, look, picked);
+                    list_scroll::list_rows(ui, e.list, inner, |ui| {
+                        draw_entries(ui, children, look, inner, picked);
                     });
                 });
             }
