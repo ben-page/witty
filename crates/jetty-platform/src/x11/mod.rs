@@ -151,7 +151,8 @@ impl WindowSession for X11Session {
         None
     }
 
-    /// This session, while its connection is open.
+    /// This session, while its connection is open: not after [`close`](WindowSession::close), nor after an
+    /// activation failed on it.
     fn activator(&mut self) -> Option<&mut dyn Activator> {
         if self.link.is_some() {
             Some(self)
@@ -171,6 +172,10 @@ impl Activator for X11Session {
     /// window: source indication 1, the time, no currently active window), then ends the token's startup
     /// notification (`remove:`; for a token that started none it does nothing), and flushes, within [`X_DEADLINE`].
     ///
+    /// When the connection fails or does not take the messages in time, the session drops it: a request may be half
+    /// written, and a server that is hung would cost every later raise the deadline again. The session then has no
+    /// activator and does not reconnect, so the window's later raises ask for attention at once.
+    ///
     /// # Errors
     /// [`PlatformError::X11`] when `window` is not on the adopted display, the token carries no time (no `_TIME`
     /// suffix, or a time of 0: the session never sends `CurrentTime`), the session is closed, or the connection
@@ -186,6 +191,13 @@ impl Activator for X11Session {
                 message: "the window is not on the session's display".to_owned(),
             });
         }
+        self.raise(token)
+    }
+}
+
+impl X11Session {
+    /// [`activate`](Activator::activate) past its display check.
+    fn raise(&mut self, token: &ActivationToken) -> Result<(), PlatformError> {
         let Some(time) = token_time(token.as_str()) else {
             return Err(PlatformError::X11 {
                 context: "activate",
@@ -199,22 +211,11 @@ impl Activator for X11Session {
             });
         };
         link.conn.stream().bound(Instant::now() + X_DEADLINE);
-        let event = ClientMessageEvent::new(
-            32,
-            self.window,
-            link.atoms._NET_ACTIVE_WINDOW,
-            [SOURCE_APPLICATION, time, x11rb::NONE, 0, 0],
-        );
-        link.conn
-            .send_event(
-                false,
-                link.root,
-                EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
-                event,
-            )
-            .map_err(|e| x11_error("_NET_ACTIVE_WINDOW", &e))?;
-        link.send_startup("remove", &[("ID", token.as_str())])?;
-        link.flush()
+        let sent = link.activate(self.window, time, token);
+        if sent.is_err() {
+            self.link = None;
+        }
+        sent
     }
 }
 
@@ -366,6 +367,32 @@ impl Link {
                 _ => {}
             }
         }
+    }
+
+    /// Sends `_NET_ACTIVE_WINDOW` for `window` with `time`, then the `remove:` that ends `token`'s startup
+    /// notification, and flushes.
+    fn activate(
+        &self,
+        window: Window,
+        time: u32,
+        token: &ActivationToken,
+    ) -> Result<(), PlatformError> {
+        let event = ClientMessageEvent::new(
+            32,
+            window,
+            self.atoms._NET_ACTIVE_WINDOW,
+            [SOURCE_APPLICATION, time, x11rb::NONE, 0, 0],
+        );
+        self.conn
+            .send_event(
+                false,
+                self.root,
+                EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
+                event,
+            )
+            .map_err(|e| x11_error("_NET_ACTIVE_WINDOW", &e))?;
+        self.send_startup("remove", &[("ID", token.as_str())])?;
+        self.flush()
     }
 
     /// Sends our requests now.

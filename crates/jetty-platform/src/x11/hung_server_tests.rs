@@ -1,6 +1,7 @@
-//! [`server_time`](super::server_time) and [`click_token`](super::click_token) against X servers of our own on a
-//! Unix socket, never a real display: one that never answers, one that answers the setup and then never replies,
-//! and one that is gone. Every call ends within [`X_DEADLINE`] and a margin.
+//! [`server_time`](super::server_time), [`click_token`](super::click_token) and the session's raise against X
+//! servers of our own on a Unix socket, never a real display: one that never answers, one that answers the setup and
+//! then never replies, one that answers the atoms and then stops reading, and one that is gone. Every call ends
+//! within [`X_DEADLINE`] and a margin.
 
 use std::io::{Read as _, Write as _};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -9,12 +10,16 @@ use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use x11rb::protocol::xproto::{BackingStore, EventMask, ImageOrder, Screen, Setup};
+use x11rb::connection::Connection as _;
+use x11rb::protocol::xproto::{
+    AtomEnum, BackingStore, ConnectionExt as _, EventMask, ImageOrder, PropMode, Screen, Setup,
+};
 use x11rb::x11_utils::Serialize as _;
 
 use super::bounded::Target;
-use super::{X_DEADLINE, click_token_at, server_time_at};
-use crate::PlatformError;
+use super::{Link, X_DEADLINE, X11Session, XDisplay, click_token_at, server_time_at};
+use crate::keys::NoKeyTap;
+use crate::{ActivationToken, PlatformError};
 
 /// What a call may take past the deadline: scheduling slack on a loaded test machine.
 const MARGIN: Duration = Duration::from_secs(2);
@@ -26,13 +31,21 @@ enum Answer {
     Nothing,
     /// Answers the connection setup (one screen), then reads requests and answers none.
     SetupOnly,
+    /// Answers the setup and the session's four `InternAtom` requests, then reads nothing more until the test ends
+    /// ([`FakeServer::join`]), so the client's socket fills.
+    AtomsThenDeaf,
 }
+
+/// `InternAtom`'s opcode.
+const INTERN_ATOM: u8 = 16;
 
 /// A fake X server on a socket in a directory of its own; its thread ends when the client closes the connection.
 struct FakeServer {
     _dir: tempfile::TempDir,
     path: PathBuf,
     thread: JoinHandle<()>,
+    /// Dropped by [`join`](Self::join): a deaf server reads again from then on.
+    release: mpsc::Sender<()>,
 }
 
 impl FakeServer {
@@ -40,11 +53,16 @@ impl FakeServer {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("x");
         let listener = UnixListener::bind(&path).expect("bind");
+        let (release, released) = mpsc::channel::<()>();
         let thread = thread::spawn(move || {
             let (mut stream, _) = listener.accept().expect("accept");
-            if let Answer::SetupOnly = answer {
+            if let Answer::SetupOnly | Answer::AtomsThenDeaf = answer {
                 read_setup_request(&mut stream);
                 stream.write_all(&setup_reply()).expect("setup reply");
+            }
+            if let Answer::AtomsThenDeaf = answer {
+                answer_atoms(&mut stream, 4);
+                let _ = released.recv();
             }
             // Read until the client hangs up, answering nothing.
             let mut buf = [0u8; 4096];
@@ -54,6 +72,7 @@ impl FakeServer {
             _dir: dir,
             path,
             thread,
+            release,
         }
     }
 
@@ -63,6 +82,7 @@ impl FakeServer {
 
     /// Waits for the server's thread: it ends once the client closed its connection.
     fn join(self) {
+        drop(self.release);
         self.thread.join().expect("the fake server panicked");
     }
 }
@@ -87,6 +107,29 @@ fn read_setup_request(stream: &mut UnixStream) {
     stream
         .read_exact(&mut auth)
         .expect("setup request's authorization");
+}
+
+/// Reads requests (in the host's byte order) and answers each `InternAtom` with a distinct atom, until it has
+/// answered `count` of them.
+fn answer_atoms(stream: &mut UnixStream, count: usize) {
+    let mut sequence = 0u16;
+    let mut answered = 0;
+    while answered < count {
+        let mut head = [0u8; 4];
+        stream.read_exact(&mut head).expect("request header");
+        let units = usize::from(u16::from_ne_bytes([head[2], head[3]]));
+        let mut body = vec![0u8; units.saturating_sub(1) * 4];
+        stream.read_exact(&mut body).expect("request body");
+        sequence += 1;
+        if head[0] == INTERN_ATOM {
+            let mut reply = [0u8; 32];
+            reply[0] = 1;
+            reply[2..4].copy_from_slice(&sequence.to_ne_bytes());
+            reply[8..12].copy_from_slice(&(0x100 + u32::from(sequence)).to_ne_bytes());
+            stream.write_all(&reply).expect("InternAtom reply");
+            answered += 1;
+        }
+    }
 }
 
 /// A successful setup with one screen, in the host's byte order (the order x11rb's request names).
@@ -196,4 +239,54 @@ fn a_closed_socket_fails_at_once() {
     let (result, took) = bounded(move || click_token_at(&target, "Jetty"));
     assert!(result.is_err(), "a token from a closed socket: {result:?}");
     assert!(took < X_DEADLINE / 2, "a refused connection took {took:?}");
+}
+
+#[test]
+fn after_a_raise_times_out_the_next_fails_at_once() {
+    let server = FakeServer::start(Answer::AtomsThenDeaf);
+    let target = server.target();
+    let (result, _) = bounded(move || {
+        let link = Link::open(&target, None, Instant::now() + X_DEADLINE)?;
+        // Fill the socket: the server reads no more, so the writes stop at a short deadline of their own.
+        link.conn
+            .stream()
+            .bound(Instant::now() + Duration::from_millis(100));
+        let data = vec![0u8; 32 * 1024];
+        let filled = (0..1000).any(|_| {
+            link.conn
+                .change_property(
+                    PropMode::APPEND,
+                    link.window,
+                    link.atoms._JETTY_SERVER_TIME,
+                    AtomEnum::STRING,
+                    8,
+                    32 * 1024,
+                    &data,
+                )
+                .map(drop)
+                .and_then(|()| link.conn.flush())
+                .is_err()
+        });
+        assert!(filled, "the socket never filled");
+        let mut session = X11Session {
+            link: Some(link),
+            display: XDisplay {
+                connection: None,
+                screen: 0,
+            },
+            window: 0x0020_0001,
+            no_keys: NoKeyTap,
+        };
+        let token = ActivationToken::new("test_TIME42").expect("a valid token");
+        let first = session.raise(&token);
+        let start = Instant::now();
+        let second = session.raise(&token);
+        Ok((first, second, start.elapsed(), session.link.is_none()))
+    });
+    let (first, second, took, dropped) = result.expect("the session opened");
+    assert!(first.is_err(), "a raise on a full socket: {first:?}");
+    assert!(dropped, "the session kept the timed-out connection");
+    assert!(second.is_err(), "a raise after the timeout: {second:?}");
+    assert!(took < X_DEADLINE / 2, "the second raise took {took:?}");
+    server.join();
 }

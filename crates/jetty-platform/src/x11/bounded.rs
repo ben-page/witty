@@ -3,8 +3,9 @@
 //! request, reply and event), which goes through [`BoundedStream::poll`]. Past the deadline a wait fails with
 //! [`io::ErrorKind::TimedOut`], which x11rb returns as the failing call's error.
 //!
-//! One step is not bounded: the name lookup for a display on a named TCP host (`host:N`, and the `localhost`
-//! fallback after a display's Unix socket fails), which the system resolver does with no time limit.
+//! Bound: two steps are not. The name lookup for a display on a TCP host (`host:N`, and the `localhost` fallback after
+//! a display's Unix socket fails), which the system resolver does with no time limit; and the read of the
+//! authorization file (`XAUTHORITY`, else `~/.Xauthority`), a local file read with none.
 
 use std::cell::Cell;
 use std::io::{self, IoSlice};
