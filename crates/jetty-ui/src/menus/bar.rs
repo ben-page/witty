@@ -12,7 +12,7 @@ use jetty_protocol::SessionView;
 
 use super::hints::{Badge, HintFacts, entry_badge, title_badge};
 use super::mode::MenuBarMode;
-use super::overview_button::{OverviewButton, OverviewSizes, overview_button, overview_height};
+use super::overview_button::OverviewButton;
 use super::tree::{Entry, EntryKind, TOP_MENUS, TopMenu};
 use super::{layout, list_scroll, mode_view};
 use crate::chrome::ChromeColors;
@@ -93,21 +93,8 @@ pub fn menu_bar(
             };
             mode_view::keyboard_path(ui, cx, &open, anchor, &mut picked);
         }
-        if overview.shown {
-            let sizes = OverviewSizes::of(ui, overview.count);
-            // Drawn only beside the menus, never over them: in a window too
-            // narrow for it the menus keep their clicks.
-            if ui.available_width() >= sizes.width(ui) {
-                // One menu button's height, so the label shares the titles'
-                // line (the bar's row is taller; centring in it sits low).
-                let size = egui::vec2(ui.available_width(), overview_height(ui));
-                let layout = egui::Layout::right_to_left(egui::Align::Center);
-                ui.allocate_ui_with_layout(size, layout, |ui| {
-                    if overview_button(ui, colors, overview, sizes) {
-                        picked = Some(MenuPick::Run(Command::OpenOverview));
-                    }
-                });
-            }
+        if let Some(pick) = super::pill::right_end(ui, cx, colors, overview) {
+            picked = Some(pick);
         }
     });
     picked

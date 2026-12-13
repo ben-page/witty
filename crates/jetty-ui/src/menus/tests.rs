@@ -1517,6 +1517,17 @@ fn bar_frame_at(
     events: Vec<egui::Event>,
     width: f32,
 ) -> Option<Command> {
+    bar_frame_facts(h, &full(f), overview, events, width)
+}
+
+/// [`bar_frame_at`] for the given window facts.
+fn bar_frame_facts(
+    h: &mut HeadlessUi,
+    facts: &WindowFacts<'_>,
+    overview: OverviewButton,
+    events: Vec<egui::Event>,
+    width: f32,
+) -> Option<Command> {
     let colors = crisp_dark();
     let mut picked = None;
     h.screen = egui::vec2(width, 900.0);
@@ -1525,15 +1536,7 @@ fn bar_frame_at(
             .frame(crate::chrome::menu_frame(&colors))
             .show_separator_line(false)
             .show(ui, |ui| {
-                picked = menu_bar(
-                    ui,
-                    &full(f),
-                    &MenuBarMode::Off,
-                    None,
-                    &colors,
-                    overview,
-                    QUIET,
-                );
+                picked = menu_bar(ui, facts, &MenuBarMode::Off, None, &colors, overview, QUIET);
             });
     });
     LAST.with(|c| *c.borrow_mut() = drawn);
@@ -1619,7 +1622,11 @@ fn no_button_when_the_window_has_no_workspace() {
     let _ = bar_frame(&mut h, &f, hidden, vec![]);
     let at = egui::pos2(1400.0, 15.0);
     let _ = bar_frame(&mut h, &f, hidden, vec![egui::Event::PointerMoved(at)]);
-    assert_eq!(bar_frame(&mut h, &f, hidden, click_at(at)), None);
+    // The pill is there instead: a click at the right end opens no Overview.
+    assert_ne!(
+        bar_frame(&mut h, &f, hidden, click_at(at)),
+        Some(Command::OpenOverview)
+    );
 }
 
 /// The galley rect of the text `s` the last bar frame drew.
@@ -2559,4 +2566,114 @@ fn menu_mode_draws_each_open_level_with_its_badges_and_highlight() {
     // The active tab is marked beside its chord; the other keeps its chord.
     assert!(drew(&drawn, "✔ Ctrl+Alt+1"));
     assert!(drew(&drawn, "Ctrl+Alt+2"));
+}
+
+const PILL_TEXT: &str = "Jetty mode";
+
+#[test]
+fn the_tooltip_names_the_chord_when_bound() {
+    use super::pill::pill_tooltip;
+    assert_eq!(
+        pill_tooltip(true, Some("Ctrl+Shift+L")),
+        "Jetty mode is on: Jetty's menu chords and shortcuts work. Click or press Ctrl+Shift+L to give every key to the program."
+    );
+    assert_eq!(
+        pill_tooltip(true, None),
+        "Jetty mode is on: Jetty's menu chords and shortcuts work. Click to give every key to the program."
+    );
+    assert_eq!(
+        pill_tooltip(false, Some("Ctrl+Shift+L")),
+        "Jetty mode is off: every key goes to the program. Click or press Ctrl+Shift+L to turn Jetty's keys back on."
+    );
+    assert_eq!(
+        pill_tooltip(false, None),
+        "Jetty mode is off: every key goes to the program. Click to turn Jetty's keys back on."
+    );
+}
+
+#[test]
+fn the_pill_sits_left_of_the_overview_button() {
+    let f = fixture();
+    let mut h = HeadlessUi::new(egui::vec2(1440.0, 900.0));
+    // Open, so the button's own rectangle is filled and can be found.
+    let open = OverviewButton {
+        count: 0,
+        open: true,
+        shown: true,
+    };
+    let _ = bar_frame(&mut h, &f, open, vec![]);
+    let _ = bar_frame(&mut h, &f, open, vec![]);
+    let colors = crisp_dark();
+    let pill = filled_rect_at(colors.pill_on, text_rect(PILL_TEXT).center()).expect("pill fill");
+    let button = filled_rect_at(colors.active, text_rect("Overview").center()).expect("button");
+    assert!(
+        (pill.right() + 22.0 - button.left()).abs() <= 1.0,
+        "pill {pill:?}, button {button:?}"
+    );
+    assert!((pill.height() - button.height()).abs() <= 0.5);
+}
+
+#[test]
+fn clicking_the_pill_toggles_jetty_mode() {
+    let f = fixture();
+    let mut h = HeadlessUi::new(egui::vec2(1440.0, 900.0));
+    let shown = OverviewButton {
+        count: 0,
+        open: false,
+        shown: true,
+    };
+    let _ = bar_frame(&mut h, &f, shown, vec![]);
+    let at = text_rect(PILL_TEXT).center();
+    let _ = bar_frame(&mut h, &f, shown, vec![egui::Event::PointerMoved(at)]);
+    assert_eq!(
+        bar_frame(&mut h, &f, shown, click_at(at)),
+        Some(Command::ToggleJettyMode)
+    );
+}
+
+#[test]
+fn the_off_pill_has_no_fill_and_dim_text() {
+    let f = fixture();
+    let mut h = HeadlessUi::new(egui::vec2(1440.0, 900.0));
+    let facts = WindowFacts {
+        jetty_mode: false,
+        ..full(&f)
+    };
+    let _ = bar_frame_facts(&mut h, &facts, NO_OVERVIEW, vec![], 1440.0);
+    let _ = bar_frame_facts(&mut h, &facts, NO_OVERVIEW, vec![], 1440.0);
+    let colors = crisp_dark();
+    assert_eq!(text_color(PILL_TEXT), colors.dim);
+    assert!(filled_rect_at(colors.pill_on, text_rect(PILL_TEXT).center()).is_none());
+}
+
+#[test]
+fn the_pill_shows_in_a_window_with_no_workspace() {
+    let f = fixture();
+    let mut h = HeadlessUi::new(egui::vec2(1440.0, 900.0));
+    let _ = bar_frame(&mut h, &f, NO_OVERVIEW, vec![]);
+    let _ = bar_frame(&mut h, &f, NO_OVERVIEW, vec![]);
+    let colors = crisp_dark();
+    let rect = text_rect(PILL_TEXT);
+    assert_eq!(text_color(PILL_TEXT), colors.text);
+    assert!(
+        rect.right() > 1400.0,
+        "the pill is at the right edge: {rect:?}"
+    );
+}
+
+#[test]
+fn a_narrow_window_keeps_its_menus_and_drops_the_pill() {
+    let f = fixture();
+    let mut h = HeadlessUi::new(egui::vec2(300.0, 900.0));
+    let shown = OverviewButton {
+        count: 0,
+        open: false,
+        shown: true,
+    };
+    for _ in 0..2 {
+        let _ = bar_frame_at(&mut h, &f, shown, vec![], 300.0);
+    }
+    let drawn = LAST.with(|c| c.borrow().has_text(PILL_TEXT));
+    assert!(!drawn, "the pill does not fit beside the menus");
+    assert!(text_rect("Pane").width() > 0.0);
 }

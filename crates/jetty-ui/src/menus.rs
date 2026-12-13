@@ -11,7 +11,7 @@
 //! The modules: `bar` draws the menu bar and its drop-downs, `context` the
 //! right-click menus, `hints` decides each letter's badge and when holding a
 //! chord modifier lights them, `layout` lists each bar menu's entries,
-//! `mode_view` draws menu mode, `overview_button` is the button at the bar's right end, and
+//! `mode_view` draws menu mode, `overview_button` is the button at the bar's right end, `pill` the Jetty mode pill left of it, and
 //! `list_scroll` is the scroll a tall list submenu gets. `scroll_tests`
 //! tests that scroll.
 
@@ -23,6 +23,7 @@ mod list_scroll;
 pub mod mode;
 mod mode_view;
 mod overview_button;
+mod pill;
 pub mod tree;
 
 #[cfg(test)]

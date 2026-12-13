@@ -107,6 +107,14 @@ impl Drawn {
             .unwrap_or_else(|| panic!("no text {text:?} drawn"))
     }
 
+    /// Whether the frame drew exactly the text `text`.
+    #[must_use]
+    pub fn has_text(&self, text: &str) -> bool {
+        self.shapes
+            .iter()
+            .any(|cs| matches!(&cs.shape, Shape::Text(t) if t.galley.text() == text))
+    }
+
     /// The galley rect of the text `text` the frame drew.
     #[must_use]
     pub fn text_rect(&self, text: &str) -> Rect {
