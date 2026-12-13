@@ -18,17 +18,18 @@
 //! is skipped (logged at `warn`), and the connection goes on. A message of keeper protocol 2 is never sent on a
 //! connection that speaks 1.
 //!
-//! An upgrade: a new server sends `TakeOver`. The keeper pairs it with the running server started first that said
-//! `ServerInfo` and is not on its way out, creates a `SOCK_SEQPACKET` socketpair, and sends the old server
-//! `HandoffRequested` (with the new client's path) and one end, the new server `HandoffChannel` (with the old
-//! server's pid) and the other. One upgrade runs at a time: another `TakeOver` meanwhile is answered `Busy`, as is
-//! the starter that started its server, which retries after it. With no server to pair (or one not connected in protocol 2), the new server and
-//! its starter get `TakeOverDone` saying it failed. The new server takes the old one's terminals
-//! (`TakeTerminals`: an `Orphan` item for each, then `OrphansDone`; only the upgrade's new server, from its old
-//! one) and reports the end (`TakeOverResult`), which its starter gets as `TakeOverDone`. If the old server exits
-//! meanwhile, nothing is restarted: its terminals go to the new server. If the new server exits before it
-//! reports, the old server keeps everything and the starter gets `TakeOverDone` saying it failed. The keeper waits
-//! on no peer: an upgrade whose new server never reports ends when that server exits.
+//! An upgrade: a new server sends `TakeOver`. The keeper pairs it with the running server started first that said in
+//! `ServerInfo` it can hand over (a takeover protocol above 0) and is not on its way out, creates a `SOCK_SEQPACKET`
+//! socketpair, and sends the old server `HandoffRequested` (with the new client's path) and one end, the new server
+//! `HandoffChannel` (with the old server's pid) and the other. One upgrade runs at a time: another `TakeOver` meanwhile
+//! is answered `Busy`, as is the starter that started its server, which retries after it. With no server to pair (or
+//! one not connected in protocol 2), the new server and its starter get `TakeOverDone` saying it failed. The new server
+//! takes the old one's terminals (`TakeTerminals`: an `Orphan` item for each, then `OrphansDone`, left out when a copy
+//! failed so that the new server aborts; only the upgrade's new server, from its old one) and reports the end
+//! (`TakeOverResult`), which its starter gets as `TakeOverDone`. If the old server exits meanwhile, nothing is
+//! restarted: its terminals go to the new server. If the new server exits before it reports, the old server keeps
+//! everything and the starter gets `TakeOverDone` saying it failed. The keeper waits on no peer: an upgrade whose new
+//! server never reports ends when that server exits.
 //!
 //! `End` (from a server) ends a terminal its owner names: its program gets `SIGHUP` through its pidfd, the keeper's
 //! copy of its master is closed at once, and the program is killed (`SIGKILL`) 2 s later unless it has exited. The

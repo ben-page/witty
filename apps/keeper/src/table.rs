@@ -46,7 +46,8 @@ pub enum Decision {
 pub enum TakeoverError {
     /// Another upgrade is in progress: the asker tries again after it (one upgrade at a time).
     Busy,
-    /// No other server runs that said it can hand over (`ServerInfo`), or the only one is retiring.
+    /// No other server runs that said it can hand over (`ServerInfo`, a takeover protocol above 0), or the only one
+    /// is retiring.
     NoServer,
 }
 
@@ -66,11 +67,18 @@ struct Server {
     /// Its place in start order: an upgrade pairs with the server started first.
     seq: u64,
     /// What it said in `ServerInfo`: its takeover protocol and build. `None` until it says it (a server that never
-    /// does cannot hand over).
+    /// does cannot hand over, nor can one that says protocol 0).
     info: Option<(u32, String)>,
     /// It is on its way out: the old server of an upgrade that worked, or the new one of an upgrade that failed.
     /// No later upgrade pairs with it.
     retiring: bool,
+}
+
+impl Server {
+    /// Whether it said it can hand itself over: a takeover protocol above 0.
+    fn can_hand_over(&self) -> bool {
+        self.info.as_ref().is_some_and(|(proto, _)| *proto > 0)
+    }
 }
 
 /// The upgrade in progress: `new` takes over from `old`.
@@ -355,7 +363,7 @@ impl<H> Table<H> {
         let old = self
             .servers
             .iter()
-            .filter(|&(&pid, s)| pid != new && !s.retiring && s.info.is_some())
+            .filter(|&(&pid, s)| pid != new && !s.retiring && s.can_hand_over())
             .min_by_key(|(_, s)| s.seq)
             .map(|(&pid, _)| pid)
             .ok_or(TakeoverError::NoServer)?;

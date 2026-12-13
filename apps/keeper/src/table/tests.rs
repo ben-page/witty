@@ -302,6 +302,14 @@ fn begin_takeover_pairs_the_new_server_with_the_one_started_before() {
     let mut t = started(11);
     t.server_info(11, 1, "new".into());
     assert_eq!(t.begin_takeover(11), Err(TakeoverError::NoServer));
+    // Nor one that said it cannot (takeover protocol 0): asked, it could only refuse, and its windows would be told
+    // of an upgrade that never began.
+    let mut t = started(10);
+    t.server_started(11, exe(), args(), env(), log());
+    t.server_info(10, 0, "old".into());
+    t.server_info(11, 1, "new".into());
+    assert_eq!(t.begin_takeover(11), Err(TakeoverError::NoServer));
+    assert_eq!(t.takeover(), None);
 }
 
 #[test]
