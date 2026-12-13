@@ -1,12 +1,13 @@
 //! The pure decisions of raising windows ([`app::raise`](crate::app)): what a
 //! server message summons this window to do ([`summons`]), how a `Raise` is
 //! carried out ([`raise_plan`]), and a `Reveal` or `RaiseWorkspace` waiting for
-//! its activation token ([`Bring`], [`RevealWait`]). No egui, no window, no I/O:
+//! its activation token ([`Bring`], [`RevealWait`]), and an activated window waiting for window focus
+//! ([`FocusWait`]). No egui, no window, no I/O:
 //! the window's side (the activator, the key tap) stays in `app/raise.rs`.
 // A match on a wire enum names every variant, so a new variant is a compile error here (#198).
 #![deny(clippy::wildcard_enum_match_arm)]
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use jetty_protocol::{
     ClientMsg, OverviewRequest, ServerMsg, TerminalId, WireToken, WorkspaceId,
@@ -169,6 +170,55 @@ impl TokenWaiter for RevealWait {
     /// pending and has not asked yet (marked asked at `now`).
     fn token_request(&mut self, now: Instant) -> bool {
         self.pending.as_mut().is_some_and(|w| w.ask(now))
+    }
+}
+
+/// How long an activated window waits for the toolkit to report window focus before it asks for attention: the
+/// window manager grants or refuses an activation without telling the sender, so this bound stands for a refusal, and
+/// a grant slower than it also asks for attention (how often one is: NOT MEASURED).
+pub(crate) const FOCUS_WAIT: Duration = Duration::from_millis(500);
+
+/// An activated window's wait for window focus, with `now` passed in. Window focus ends the wait (a later loss
+/// does not restart it); [`FOCUS_WAIT`] without it ends the wait with a request for attention, which the
+/// window's glue maps to its command.
+#[derive(Default)]
+pub(crate) struct FocusWait {
+    /// When the wait began; `None` when no activation waits for window focus.
+    since: Option<Instant>,
+}
+
+impl FocusWait {
+    /// Ends the wait.
+    pub(crate) fn clear(&mut self) {
+        self.since = None;
+    }
+
+    /// An activation at `now`, when the window is `focused` or not: waits for window focus unless the window
+    /// already has it. Replaces a wait in progress.
+    pub(crate) fn start(&mut self, now: Instant, focused: bool) {
+        self.since = (!focused).then_some(now);
+    }
+
+    /// One frame of the wait at `now`: `true` when [`FOCUS_WAIT`] has passed without window focus (the wait
+    /// ends: ask for attention once). Window focus ends the wait without that.
+    pub(crate) fn attention_due(&mut self, now: Instant, focused: bool) -> bool {
+        let Some(since) = self.since else {
+            return false;
+        };
+        if focused {
+            self.since = None;
+            false
+        } else if now.saturating_duration_since(since) >= FOCUS_WAIT {
+            self.since = None;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// How long until the wait is due at `now`; `None` when none waits.
+    pub(crate) fn due_in(&self, now: Instant) -> Option<Duration> {
+        Some((self.since? + FOCUS_WAIT).saturating_duration_since(now))
     }
 }
 

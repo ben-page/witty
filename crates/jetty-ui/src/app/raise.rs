@@ -10,9 +10,10 @@
 //! window makes tokens through eframe, [`ToolkitTokens`]: on X11 winit's startup ids), and its [`Activator`]
 //! activates this window with a token another one obtained (`None` without `xdg_activation_v1`). Without an
 //! activator, without a token, or with a token the activator refuses (on X11 one with no `_TIME`), a `Raise` asks
-//! for attention through egui; after an activation the window sends no `Focus`, waits up to [`FOCUS_WAIT`] for
-//! focus, and asks for attention if none comes. The session runs on eframe's thread only, is pumped once per
-//! frame, and is closed when the window closes. It is also the window's key tap ([`RaiseUi::key_tap`], ADR-0033).
+//! for attention through egui; after an activation the window sends no `Focus`, waits up to
+//! [`FOCUS_WAIT`](crate::raise::FOCUS_WAIT) for focus, and asks for attention if none comes. The session runs on
+//! eframe's thread only, is pumped once per frame, and is closed when the window closes. It is also the window's key
+//! tap ([`RaiseUi::key_tap`], ADR-0033).
 // A match on a wire enum names every variant, so a new variant is a compile error here (#198).
 #![deny(clippy::wildcard_enum_match_arm)]
 
@@ -26,13 +27,8 @@ use super::ClientApp;
 use super::toolkit_tokens::ToolkitTokens;
 use crate::ConnState;
 use crate::focus_report::WindowFocusReport;
-use crate::raise::{Bring, RaisePlan, RevealWait, Summons, raise_plan, summons};
+use crate::raise::{Bring, FocusWait, RaisePlan, RevealWait, Summons, raise_plan, summons};
 use crate::token_wait::{Answer, TOKEN_POLL, TokenWaiter};
-
-/// How long an activated window waits for the toolkit to report focus before it asks for attention: the window
-/// manager grants or refuses an activation without telling the sender, so this bound stands for a refusal, and a
-/// grant slower than it also asks for attention (how often one is: NOT MEASURED).
-const FOCUS_WAIT: Duration = Duration::from_millis(500);
 
 /// The window's side of raising.
 #[derive(Default)]
@@ -52,8 +48,8 @@ pub(super) struct RaiseUi {
     claim: Option<Claim>,
     /// What was last reported with `WindowFocused`.
     window_focus: WindowFocusReport,
-    /// When the wait for focus after an activation began; `None` when no activation waits for focus.
-    focus_wait: Option<Instant>,
+    /// The wait for window focus after an activation.
+    focus_wait: FocusWait,
 }
 
 /// Who asked the window's token source for a token: a queued window launch
@@ -100,7 +96,7 @@ impl RaiseUi {
         self.claim = None;
         self.toolkit.forget();
         self.window_focus = WindowFocusReport::default();
-        self.focus_wait = None;
+        self.focus_wait.clear();
     }
 
     /// The key tap: the window session's when there is a session, else
@@ -201,7 +197,7 @@ impl RaiseUi {
         focused: bool,
     ) -> Option<egui::ViewportCommand> {
         let PendingRaise { token } = self.raise.take()?;
-        self.focus_wait = None;
+        self.focus_wait.clear();
         let plan = raise_plan(token, self.can_activate());
         let activated = match (&plan, self.activator()) {
             // The protocol's token rule and the platform's are the same rule (their caps are tied by a test
@@ -215,7 +211,7 @@ impl RaiseUi {
         };
         tracing::debug!(?plan, activated, "raising the window");
         if activated {
-            self.focus_wait = (!focused).then_some(now);
+            self.focus_wait.start(now, focused);
             None
         } else {
             Some(ATTENTION_COMMAND)
@@ -223,24 +219,16 @@ impl RaiseUi {
     }
 
     /// One frame of the wait for focus at `now`, when the window `focused` or not: focus ends the wait (a
-    /// later loss does not restart it); [`FOCUS_WAIT`] without it ends the wait with a request for attention.
+    /// later loss does not restart it); [`FOCUS_WAIT`](crate::raise::FOCUS_WAIT) without it ends the wait with a request for attention.
     fn focus_step(&mut self, now: Instant, focused: bool) -> Option<egui::ViewportCommand> {
-        let since = self.focus_wait?;
-        if focused {
-            self.focus_wait = None;
-            None
-        } else if now.saturating_duration_since(since) >= FOCUS_WAIT {
-            self.focus_wait = None;
-            Some(ATTENTION_COMMAND)
-        } else {
-            None
-        }
+        self.focus_wait
+            .attention_due(now, focused)
+            .then_some(ATTENTION_COMMAND)
     }
 
     /// How long until the wait for focus is due at `now`; `None` when none waits.
     fn focus_due_in(&self, now: Instant) -> Option<Duration> {
-        let since = self.focus_wait?;
-        Some((since + FOCUS_WAIT).saturating_duration_since(now))
+        self.focus_wait.due_in(now)
     }
 
     /// Brings `target` in another window: waits for a token (the window can always ask for one: the
@@ -338,7 +326,7 @@ impl ClientApp {
     /// From `logic`, after the server's messages (so the view a `Raise`
     /// follows is applied): raises this window for a `Raise` that arrived
     /// ([`raise_plan`]); a later `Raise` replaces an earlier one. After an activation it waits for the
-    /// window to have focus, asks for attention once [`FOCUS_WAIT`] passes without it, and repaints at that
+    /// window to have focus, asks for attention once [`FOCUS_WAIT`](crate::raise::FOCUS_WAIT) passes without it, and repaints at that
     /// deadline so it is seen without input.
     pub(super) fn carry_out_raise(&mut self, frame: &eframe::Frame) {
         let now = Instant::now();
@@ -445,6 +433,7 @@ mod tests {
 
     use super::*;
     use crate::WindowTarget;
+    use crate::raise::FOCUS_WAIT;
     use crate::token_wait::TOKEN_WAIT;
 
     /// Nothing to send now.
