@@ -8,7 +8,9 @@ Read when: changing a rule file, `CLAUDE.md`, the standards, an ADR, a user guid
   `docs/engineering/standards.md`; why an expensive decision was made in a new ADR; work for later in an issue.
 - **Keep `CLAUDE.md` a short router: what the repo is, where to look, and `core.md`.** Why: it's loaded into every
   session.
-- **Never edit an accepted ADR except its status line; supersede it with a new one.**
+- **Never edit an accepted ADR except its status line; a changed decision is a new ADR that names the sentences it
+  supersedes.** The status line carries only the status and pointers to the ADRs that supersede or amend it, in the
+  form `Accepted; superseded in part by NNNN (<what>)`; it never states a decision.
 
 ## The write rule
 
