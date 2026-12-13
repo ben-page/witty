@@ -31,9 +31,10 @@ ports.
     `Desktop` call (opening files, addresses and the user guides; adapter `jetty_platform::XdgDesktop`).
   - `OpenWindow` (`crates/jetty-ui/src/app/options.rs`): starts a new client process for a window. Adapter:
     `open_window` (`apps/client/src/window_launch.rs`). It blocks (a stat and a fork/exec), so the window calls it on
-    its link worker thread (`Job::Launch`), and its outcome comes back as a reply. On exit, the launches still queued
-    are opened on the exiting thread (`ClientApp::flush_launches`): the worker is a detached thread that the process's
-    exit would end before it ran them, and no frame follows, so nothing waits on them.
+    its link worker thread (`Job::Launch`), and its outcome comes back as a reply. On exit
+    (`ClientApp::flush_launches`), the launches still queued are opened on the exiting thread, and the exit then waits
+    up to `LAUNCH_EXIT_WAIT` (2 s) for the ones already handed to the worker: the worker is a detached thread that the
+    process's exit would end before it ran them. No frame follows, so nothing waits on the exit.
 - **A test holds the crate side.** `layering` (`crates/jetty-ui/src/layering.rs`, test-only) scans the crate's
   non-test code and fails on any path into `std::fs`, `std::process`, `std::env::var*` or `jetty_config`'s file
   calls (`io`, `load`, `watch`, `write_settings`, `SettingsFile`, …), a renamed or glob import included.
@@ -54,7 +55,7 @@ ports.
   contract and its callers, not by the scan.
 - Open breach: the `--screenshot` debug option's saver (`screenshot_saver`, `apps/client/src/screenshot.rs`) writes
   its PNG on the UI thread. egui's `ScreenshotCallback` runs in wgpu's buffer-mapping callback, which wgpu fires
-  inside a later frame's `Queue::submit` on eframe's event-loop thread (#TBD).
+  inside a later frame's `Queue::submit` on eframe's event-loop thread (#538).
 - `SettingsPort`, `OpenWindow`, `FileReader` and `Desktop` are defined outside `jetty-core`, where standards §1.1
   puts ports: an open §1.1 breach (#495).
 

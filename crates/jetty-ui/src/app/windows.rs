@@ -8,7 +8,7 @@
 
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use egui::{DragAndDrop, Rect};
 use jetty_config::WindowMode;
@@ -16,7 +16,7 @@ use jetty_platform::raw_window_handle::HasDisplayHandle;
 use jetty_protocol::{AttachTo, ClientMsg, TabId, TerminalId, WorkspaceId};
 
 use super::command::wire_index;
-use super::link_worker::{Job, WindowOpener};
+use super::link_worker::{Job, Reply, WindowOpener};
 use super::raise::{RaiseUi, TokenClaim};
 use super::{ClientApp, OpenWindow, WindowLaunch, WindowTarget};
 use crate::ConnState;
@@ -29,6 +29,8 @@ use crate::workspaces::{WorkspaceOutcome, new_workspace};
 #[derive(Default)]
 pub(super) struct WindowsUi {
     launches: LaunchQueue,
+    /// Launches handed to the link worker that it has not answered yet.
+    in_flight: usize,
     drops: DropOffers,
     /// Where each tab was drawn in the last frame, in index order; filled
     /// by the tab bar, which keeps its capacity (no allocation per frame).
@@ -148,6 +150,11 @@ impl TokenWaiter for LaunchQueue {
 fn flush_on_exit(quitting: bool, conn: Option<&ConnState>) -> bool {
     !quitting && matches!(conn, Some(ConnState::Ready | ConnState::Closed))
 }
+
+/// How long the window's exit waits for the launches it already handed to the link worker
+/// ([`ClientApp::flush_launches`]): the process's exit ends the worker, and a launch it has not run yet would never
+/// start. Bound: past it the window exits anyway, and a launch the worker still holds is lost (logged).
+pub(super) const LAUNCH_EXIT_WAIT: Duration = Duration::from_secs(2);
 
 /// Runs every queued launch through `open` on the calling thread (on exit, when no notice can be shown: a failure is
 /// logged). Not on the link worker: it is a detached thread, and the process's exit would end it before a launch
@@ -317,10 +324,21 @@ impl ClientApp {
             token = l.activation_token.is_some(),
             "opening a window"
         );
+        self.windows.in_flight += 1;
         self.link_worker.send(Job::Launch {
             open: WindowOpener(Arc::clone(&self.open_window)),
             launch: l,
         });
+    }
+
+    /// The link worker answered a launch: logs a failure and returns its notice.
+    pub(super) fn launch_answered(
+        &mut self,
+        shows: &WindowTarget,
+        result: Result<(), String>,
+    ) -> Option<String> {
+        self.windows.in_flight = self.windows.in_flight.saturating_sub(1);
+        result.err().map(|e| launch_failed(shows, &e))
     }
 
     /// From `logic`: follows the pointer, and claims a tab another window
@@ -372,10 +390,37 @@ impl ClientApp {
     /// From `on_exit`: opens every window still waiting for its token, so
     /// a tab moved to a new window is not left in a detached workspace
     /// (unless [`flush_on_exit`] says otherwise). On this, the exiting thread, not the link worker: the process's
-    /// exit would end the worker before it ran them (see [`flush_launches`]).
+    /// exit would end the worker before it ran them (see [`flush_launches`]). Then it waits, up to
+    /// [`LAUNCH_EXIT_WAIT`], for the launches already handed to the worker, for the same reason.
     pub(super) fn flush_launches(&mut self) {
-        if flush_on_exit(self.life.quitting(), self.conn_state().as_ref()) {
-            flush_launches(&self.open_window, &mut self.windows.launches);
+        self.flush_launches_within(LAUNCH_EXIT_WAIT);
+    }
+
+    /// [`Self::flush_launches`], waiting at most `bound` for the launches the link worker holds. The replies taken
+    /// meanwhile show no notice (no frame follows): a failed launch is logged, and any other reply is dropped.
+    /// Deliberate: a quitting window does not wait, as [`flush_on_exit`] skips its queue: the server is ending, so
+    /// a launch would only start a fresh one for a workspace that no longer exists.
+    pub(super) fn flush_launches_within(&mut self, bound: Duration) {
+        if !flush_on_exit(self.life.quitting(), self.conn_state().as_ref()) {
+            return;
+        }
+        flush_launches(&self.open_window, &mut self.windows.launches);
+        let deadline = Instant::now() + bound;
+        while self.windows.in_flight > 0 {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.link_worker.recv_timeout(left) {
+                Some(Reply::Launched { shows, result }) => {
+                    let _ = self.launch_answered(&shows, result);
+                }
+                Some(_) => {}
+                None => {
+                    tracing::warn!(
+                        unanswered = self.windows.in_flight,
+                        "the window exits before the link worker ran its launches; they may not open"
+                    );
+                    return;
+                }
+            }
         }
     }
 

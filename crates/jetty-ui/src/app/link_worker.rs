@@ -759,6 +759,11 @@ impl LinkWorker {
     pub(super) fn try_recv(&self) -> Option<Reply> {
         self.replies.try_recv().ok()
     }
+
+    /// The next reply, waiting at most `timeout` for one (only the window's exit waits).
+    pub(super) fn recv_timeout(&self, timeout: Duration) -> Option<Reply> {
+        self.replies.recv_timeout(timeout).ok()
+    }
 }
 
 #[cfg(test)]

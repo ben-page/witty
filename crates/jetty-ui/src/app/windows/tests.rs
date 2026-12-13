@@ -564,6 +564,95 @@ fn the_exit_flush_opens_every_launch_on_the_exiting_thread() {
     }
 }
 
+/// `app`'s one queued launch, sent to its link worker with the token `tok`.
+fn send_launch(app: &mut ClientApp, target: WindowTarget) {
+    app.queue_launch(target);
+    let l = app
+        .windows
+        .next_launch_for_test(Some("tok".into()))
+        .expect("a launch");
+    app.open_launch(l);
+}
+
+#[test]
+fn the_exit_waits_for_a_launch_the_worker_holds() {
+    for error in [None, Some("no display")] {
+        let (open, opened) = recording_open(error);
+        let (mut app, held) = held_app(open);
+        send_launch(&mut app, ws(3));
+        assert_eq!(app.windows.in_flight, 1, "{error:?}");
+        let worker = held.clone();
+        // The worker reaches the job only after the exit began waiting.
+        let runner = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            worker.run_next()
+        });
+        app.flush_launches_within(Duration::from_secs(30));
+        assert_eq!(
+            launches(&opened),
+            [(ws(3), Some("tok".to_owned()))],
+            "{error:?}: the exit returned once the worker ran it"
+        );
+        assert_eq!(app.windows.in_flight, 0, "{error:?}");
+        assert!(runner.join().expect("the runner"), "{error:?}");
+        assert_eq!(
+            notice(&app),
+            None,
+            "{error:?}: no frame follows: logged only"
+        );
+    }
+}
+
+#[test]
+fn the_exit_gives_up_on_an_unanswered_launch_after_its_bound() {
+    let (open, opened) = recording_open(None);
+    let (mut app, _held) = held_app(open);
+    send_launch(&mut app, ws(3));
+    let bound = Duration::from_millis(50);
+    let start = Instant::now();
+    app.flush_launches_within(bound);
+    assert!(start.elapsed() >= bound, "it waited for the worker");
+    assert_eq!(launches(&opened), []);
+    assert_eq!(app.windows.in_flight, 1, "still unanswered");
+}
+
+#[test]
+fn a_launch_answered_in_a_frame_is_no_longer_awaited() {
+    // The worker answers each in a frame's drain: Ok, Err, and not running at all.
+    for (error, off) in [(None, false), (Some("no display"), false), (None, true)] {
+        let (open, _) = recording_open(error);
+        let (mut app, held) = held_app(open);
+        if off {
+            app.link_worker = LinkWorker::new(|_| None);
+        }
+        send_launch(&mut app, fresh());
+        assert_eq!(app.windows.in_flight, 1, "{error:?}, off: {off}");
+        held.run_next();
+        app.flush_worker();
+        assert_eq!(app.windows.in_flight, 0, "{error:?}, off: {off}");
+        let start = Instant::now();
+        app.flush_launches_within(Duration::from_secs(30));
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "{error:?}, off: {off}: nothing to wait for"
+        );
+    }
+}
+
+#[test]
+fn a_quitting_window_does_not_wait_for_its_launches() {
+    let (open, _) = recording_open(None);
+    let (mut app, _held) = held_app(open);
+    send_launch(&mut app, ws(3));
+    app.life.quit();
+    let start = Instant::now();
+    app.flush_launches_within(Duration::from_secs(30));
+    assert!(
+        start.elapsed() < Duration::from_secs(5),
+        "Quit All exits at once"
+    );
+}
+
 #[test]
 fn quitting_or_a_gone_server_skips_the_flush() {
     assert!(flush_on_exit(false, Some(&ConnState::Ready)));
