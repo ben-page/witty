@@ -127,7 +127,9 @@ impl OverviewState {
         self.keyboard
     }
 
-    /// Moves the keys to `to` (the toolbar keeps its item).
+    /// Moves the keys to `to`, for a key handler or a row action that hands them over (Tab, Arrow Down, a row's
+    /// action). The toolbar keeps its item; to put them on a toolbar item use `keyboard_to_toolbar`. It does not
+    /// follow the list's selection or close a menu.
     pub(super) fn move_keyboard(&mut self, to: KeyboardAt) {
         self.keyboard = to;
     }
@@ -158,7 +160,8 @@ impl OverviewState {
         self.menu.as_mut()
     }
 
-    /// Closes the row menu, if open.
+    /// Closes the row menu, if open: for a handler that moves the keys off it (Tab) or runs one of its actions. It
+    /// sends nothing; the menu's own keys and clicks go through the menu.
     pub(super) fn close_menu(&mut self) {
         self.menu = None;
     }
@@ -168,7 +171,9 @@ impl OverviewState {
         self.dialog.take()
     }
 
-    /// Asks the window for `effect`.
+    /// Queues `effect` for the window, which takes the queue with `take_effects` once a frame, in order. For a
+    /// handler that needs something outside the state (a message to the server, closing the Overview); the state
+    /// itself changes through its own methods.
     pub(super) fn push_effect(&mut self, effect: Effect) {
         self.effects.push(effect);
     }
