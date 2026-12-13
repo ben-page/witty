@@ -13,7 +13,6 @@ use jetty_protocol::{OverviewRequest, OverviewView, TermUpdate, TerminalId};
 use jetty_render::{GridView, RenderResources};
 
 use super::empty_window::{CloseStep, Toggle};
-use super::raise::Bring;
 use super::{ClientApp, Confirmed, Dialog, PasteFrom, WindowTarget};
 use crate::chrome::color32;
 use crate::command::Command;
@@ -27,6 +26,7 @@ use crate::overview::overlay::{Effect, OverviewState};
 use crate::overview::preview::{PREVIEW_PAD, preview_key};
 use crate::panes::grid_rect;
 use crate::paste_check::PasteKind;
+use crate::raise::Bring;
 use crate::term_view::TermView;
 
 /// Whether `ev` is the Escape key (pressed or released).

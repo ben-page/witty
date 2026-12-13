@@ -8,7 +8,7 @@
 //! - **How many wait.** Launches queue, oldest first, and only the oldest
 //!   asks: each opens a window, so none is dropped. A reveal is one slot:
 //!   the latest Open wins, and the one it replaces goes at once without a
-//!   token (`RevealWait::start` in `app/raise.rs`).
+//!   token (`RevealWait::start` in `raise.rs`).
 //! - **Where the token comes from.** Both use the window's activator, and
 //!   share its one request (`RaiseUi::token_step` in `app/raise.rs`). Without
 //!   one, a launch asks eframe (on X11 its token is the new process's

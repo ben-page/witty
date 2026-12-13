@@ -48,7 +48,9 @@
 //! the window tells it (`command`), the consent dialog's copy and queue
 //! (`consent`), text cut to a width (`elide`), End Workspace's question
 //! (`end_workspace`), the Help menu's content (`help`), the tab bar's New
-//! button (`new_button`), the command palette (`palette`), what Reopen does
+//! button (`new_button`), the command palette (`palette`), what raising a
+//! window does (`raise`: summons, the raise plan, a reveal waiting for its
+//! token), what Reopen does
 //! (`reopen`), the scrollbar's geometry (`scrollbar`), the Settings dialog's
 //! draft (`settings_dialog`), tab status markers (`status`) and the
 //! move-to-workspace toast (`toast`).
@@ -117,6 +119,7 @@ mod panes;
 mod paste_check;
 mod pointer;
 mod profiles;
+mod raise;
 mod reopen;
 mod scratch;
 mod scrollbar;
