@@ -2,8 +2,8 @@
 
 Jetty is an agent-aware terminal emulator written in Rust. A background server owns the terminals, so they keep
 running when a window closes. Client windows attach to it, and Jetty knows which agents (Claude Code, for example)
-run in which terminal and what each one needs from you. Windows and tabs are grouped into workspaces; an Overview
-and a tray icon show every terminal's status.
+run in which terminal and what each one needs from you. Tabs are grouped into workspaces, and each window shows one;
+an Overview and a tray icon show every terminal's status.
 
 **Status.** Pre-release. The current build is a release candidate its author uses daily on Linux. There is no tagged
 release and no package: install from a checkout. Windows and macOS are planned, in that order.
@@ -20,8 +20,9 @@ The tray icon needs a D-Bus session bus.
 
 ## Contribute
 
-`scripts/check.sh` is the gate every change passes. It needs, besides the above, `cargo-deny`, `pkg-config`, libclang
-and the PipeWire and SPA development files (`libpipewire-0.3`, `libspa-0.2`; `tools/jetty-latency-probe` links them).
+`scripts/check.sh` is the gate every change passes. It needs, besides the above, `cargo-deny`, `pkg-config`, `python3`
+(the script tests run it), libclang and the PipeWire and SPA development files (`libpipewire-0.3`, `libspa-0.2`;
+`tools/jetty-latency-probe` links them).
 
 ## Where to look
 
