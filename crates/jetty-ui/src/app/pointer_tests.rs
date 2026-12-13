@@ -1365,6 +1365,42 @@ fn the_panes_are_covered_by_a_dialog_or_the_overview() {
 }
 
 #[test]
+fn pointer_input_under_menu_mode_over_the_overview_reaches_no_terminal() {
+    use crate::key_mode::{InputOwner, Over};
+    let mut app = stacked_with_panel();
+    all_report(&mut app);
+    app.mirror.focus(term(1));
+    app.open_overview(OverviewRequest::Show);
+    app.toggle_menu_mode();
+    assert_eq!(app.input_owner(), InputOwner::Menu(Over::Overview));
+    let _ = app.take_sent();
+    let over_2 = app.pane_rects(term(2)).0.center();
+    // Motion and the wheel leave menu mode on (only a press leaves it, in the key pass), so they
+    // reach the pointer pass with menu mode over the Overview: the panes under the overlay are
+    // covered there too (`covers_panes`), though egui finds their layer at `over_2`.
+    app.frame(vec![
+        egui::Event::PointerMoved(over_2),
+        egui::Event::PointerMoved(over_2 + egui::vec2(30.0, 20.0)),
+        egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0.0, 3.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+            source: egui::MouseWheelSource::Wheel,
+        },
+    ]);
+    assert!(app.mode.menu().is_some(), "menu mode is still on");
+    let sent = app.take_sent();
+    assert_eq!(reports(&sent), [], "no motion or wheel report");
+    let links: Vec<_> = sent
+        .iter()
+        .filter(|m| matches!(m, ClientMsg::LinkAt { .. }))
+        .collect();
+    assert_eq!(links, [] as [&ClientMsg; 0], "no link asked about");
+    assert_eq!(app.mirror.focused(), Some(term(1)), "no focus change");
+}
+
+#[test]
 fn a_press_over_a_pane_reaches_no_terminal_under_menu_mode_over_the_overview() {
     use crate::key_mode::{InputOwner, Over};
     let mut app = stacked_with_panel();
@@ -1375,15 +1411,10 @@ fn a_press_over_a_pane_reaches_no_terminal_under_menu_mode_over_the_overview() {
     assert_eq!(app.input_owner(), InputOwner::Menu(Over::Overview));
     let _ = app.take_sent();
     let over_2 = app.pane_rects(term(2)).0.center();
-    // Motion alone, every terminal reporting all motion: menu mode stays on
-    // through the pointer pass.
-    app.move_to(over_2);
-    app.move_to(over_2 + egui::vec2(30.0, 20.0));
-    assert!(app.mode.menu().is_some(), "motion leaves menu mode on");
-    assert_eq!(reports(&app.take_sent()), [], "no motion report");
     app.press_at(over_2);
     // A press in a frame leaves menu mode (`menu_event`, in the key pass); the Overview still
-    // covers the panes (#437's ledger: a bare pointer step left menu mode on).
+    // covers the panes. Input that keeps menu mode on:
+    // `pointer_input_under_menu_mode_over_the_overview_reaches_no_terminal`.
     assert_eq!(app.input_owner(), InputOwner::Overview);
     app.move_to(over_2 + egui::vec2(30.0, 20.0));
     app.release_at(over_2);

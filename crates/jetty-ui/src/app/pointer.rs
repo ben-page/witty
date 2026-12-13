@@ -31,7 +31,10 @@ use crate::selection::{CopyTarget, SelKind, Selection};
 
 /// Whether the panes take no pointer input under `owner`: a dialog, or the
 /// Overview (with menu mode over it or not), which covers them; its preview
-/// takes no mouse input either. Menu mode over the panes leaves them
+/// takes no mouse input either. A press leaves menu mode in the key pass, but
+/// motion and the wheel keep it on, so they reach here with menu mode over
+/// the Overview (egui finds the panes' layer under the overlay, so only this
+/// keeps them off the panes). Menu mode over the panes leaves them
 /// uncovered (a press there leaves the mode and reaches the pane).
 #[must_use]
 pub(super) fn covers_panes(owner: InputOwner) -> bool {
