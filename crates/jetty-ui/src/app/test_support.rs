@@ -29,9 +29,10 @@
 //! the mirror's geometry for [`AREA`]; a frame lays it out again in the
 //! space the chrome leaves), adds terminals with [`ClientApp::add_term`],
 //! and drives the pointer with [`ClientApp::press_at`], [`ClientApp::move_to`]
-//! and [`ClientApp::release_at`], which run the real `pointer` on the panes'
-//! layer after an egui pass that draws nothing (a pointer step, not a
-//! frame; moving the pointer tests onto the frame is #437). The egui
+//! and [`ClientApp::release_at`], each one frame ([`ClientApp::frame`]) of
+//! the window, so the press meets what the frame draws (the tab bar, panels,
+//! widgets). A test reads a position after a frame has laid the window out
+//! ([`ClientApp::settle`] after `show`), not from `show`'s layout. The egui
 //! context has run two passes over [`AREA`], so `layer_id_at` finds the
 //! panes' (background) layer there, as in a drawn window, and egui asks
 //! for no repaint of its own. [`ClientApp::pass`] and
@@ -42,12 +43,15 @@
 //! [`ClientApp::reload_file`] queues a reload of the config file as the
 //! watcher does.
 //!
-//! Every pointer call ([`ClientApp::feed`] and those built on it) advances the
-//! clock one second, so repeated presses on one spot are separate clicks, not
-//! a double click; [`ClientApp::pass`] and [`ClientApp::hover`] take their own
-//! time, which must stay ahead of it.
+//! Every pointer helper runs its frame a second after the last pass (as
+//! [`FrameIn::new`] does), so repeated presses on one spot are separate
+//! clicks, not a double click; a test that wants a multi-click runs its
+//! frames with [`FrameIn::after`]. [`ClientApp::pass`] and
+//! [`ClientApp::hover`] take their own time, which must stay ahead of it.
+//! [`ClientApp::lose_release`] alone is an egui pass, not a frame: the
+//! release the window lost.
 //!
-//! [`ClientApp::hover_with`] runs a pointer step with modifiers held (Ctrl arms a
+//! [`ClientApp::hover_with`] runs a frame with modifiers held (Ctrl arms a
 //! link) and returns the cursor it set; [`ClientApp::press_with`] and
 //! [`ClientApp::release_with`] press and release with modifiers held. The link worker runs inline over a
 //! [`FakeFiles`] that knows no file; [`ClientApp::flush_worker`] applies its
@@ -660,24 +664,6 @@ impl ClientApp {
             .expect("the terminal has a pane")
     }
 
-    /// Runs the real `pointer` on this frame's `events`, over the panes'
-    /// layer. egui sees the same events first, so its button state (what
-    /// `pointer` checks for a lost release) is the window's.
-    pub(super) fn feed(&mut self, events: Vec<Event>) {
-        // Each frame is a second after the last, past the double-click window,
-        // so two presses on one spot are two single clicks.
-        self.feed_after(1.0, events);
-    }
-
-    /// [`feed`](Self::feed) `dt` seconds after the last frame: a `dt` inside
-    /// the double-click window makes presses on one spot multi-clicks.
-    pub(super) fn feed_after(&mut self, dt: f64, events: Vec<Event>) {
-        let time = self.ctx.input(|i| i.time) + dt;
-        self.pass_with(time, events.clone(), |_, _| {});
-        self.events = events;
-        self.pointer(LayerId::background());
-    }
-
     /// A press of `button` at `pos`, in one frame.
     pub(super) fn press_button(&mut self, pos: Pos2, button: PointerButton) {
         self.frame(FrameIn::new(vec![events::button(
@@ -736,7 +722,8 @@ impl ClientApp {
     }
 
     /// egui sees the primary release at `pos`, the app does not: a release
-    /// the window lost. The next `feed` is the next frame.
+    /// the window lost. It is an egui pass, not a frame: the next helper
+    /// call is the next frame.
     pub(super) fn lose_release(&mut self, pos: Pos2) {
         let time = self.ctx.input(|i| i.time);
         let release = events::primary(pos, false);
@@ -968,18 +955,13 @@ impl ClientApp {
         app
     }
 
-    /// One pass where the modifiers become `mods` (held from then on, as in egui) and the pointer
-    /// moves to `pos` at `time`; the real `pointer` runs on the panes' layer (a pointer step).
-    /// Returns the cursor the pass set.
+    /// One frame at `time` where the modifiers become `mods` (held from then on, as in egui) and
+    /// the pointer moves to `pos`. Returns the cursor the frame set (its [`FullOutput`]'s).
     pub(super) fn hover_with(&mut self, time: f64, pos: Pos2, mods: Modifiers) -> egui::CursorIcon {
         let events = vec![Event::ModifiersChanged(mods), Event::PointerMoved(pos)];
-        let mut icon = egui::CursorIcon::Default;
-        self.pass_in(AREA, time, events.clone(), |app, ui| {
-            app.events.clone_from(&events);
-            app.pointer(LayerId::background());
-            icon = ui.ctx().output(|o| o.cursor_icon);
-        });
-        icon
+        self.frame(FrameIn::new(events).at(time))
+            .platform_output
+            .cursor_icon
     }
 
     /// Applies every reply the (inline) link worker has ready.
