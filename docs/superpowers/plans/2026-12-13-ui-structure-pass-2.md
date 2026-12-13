@@ -19,7 +19,7 @@ along a seam it already has, or its module doc says why it stays.
   parent re-exports what its importers name today, as `mirror.rs` and `app/settings_dialog.rs` already do, so a cut's
   diff stays in its folder.
 - **Two test-only modules are cut like code:** `src/layering.rs` (the source scans) and `app/test_support.rs` (the
-  test harness). #505 lists both; ADR-0054 (proposed) counts test-only modules too.
+  test harness). #505 lists both, and standards §1.3 names files, not production files only.
 - **One tidy-up, not a move:** `Flight` in `src/select_mode/queue.rs` gains `Flight::new` and `Flight::deadline`, so its
   fields become private (the first pass left them `pub(super)`, T12).
 - **Not changed:** behaviour, the wire, user-visible copy, any file under ~400 lines except as an importer or a cut's
@@ -30,7 +30,7 @@ along a seam it already has, or its module doc says why it stays.
 **Spec:** issue #505 (`gh issue view 505 --comments`); the issue wins where this plan is silent. Precedent:
 `docs/superpowers/plans/2026-12-12-ui-structure-pass.md`, read whole, its ledger included. **Binding:**
 `docs/engineering/standards.md` §1.1, §1.3 (a file over ~400 lines is reviewed for a split), §3; ADR-0006
-(vocabulary); ADR-0054 (proposed; why the test-only modules count).
+(vocabulary). ADR-0054 (the file-size threshold) is Rejected: §1.3 stands as written.
 
 **Other branches in flight** when this plan was written (2026-12-13, main `4e08fee0`), each from `35499ef0`:
 `plan/link-rename` (`app/link.rs` becomes `app/connection.rs`, `Link` becomes `Server`), `plan/dialog-stale-layer`
@@ -84,7 +84,7 @@ No file on #505's list has dropped under the line; none past it is missing from 
 
 | Decision | Today | This plan's choice, and why | Cost of choosing otherwise |
 |---|---|---|---|
-| The test-only modules (`layering.rs` 1468, `app/test_support.rs` 1032) | Each is one file. ADR-0054 (proposed) counts test-only modules, and #505 lists both. | **Cut them like code.** Each scan becomes a child of `layering` with its finder and its tests; the harness splits into its fakes, its frame runner and its pointer helpers. A test-only module is read as often as code: every new window test reads the harness. | Exempt test-only modules in their module docs: the two largest files in the crate stay, and ADR-0054's ceiling (if accepted) names them again. |
+| The test-only modules (`layering.rs` 1468, `app/test_support.rs` 1032) | Each is one file. §1.3 names files, not production files only, and #505 lists both. | **Cut them like code.** Each scan becomes a child of `layering` with its finder and its tests; the harness splits into its fakes, its frame runner and its pointer helpers. A test-only module is read as often as code: every new window test reads the harness. | Exempt test-only modules in their module docs: the two largest files in the crate stay past the line. |
 | `app/dialogs.rs` (448), the optional cut | Its module doc says it stays: `Dialog`'s variants and the dispatcher's `match` belong together. A review noted `Dialog`, `Confirmed` and `PasteFrom` (about 130 lines) could take their own file. | **Take it.** `Dialog`, `Confirmed`, `PasteFrom`, `From<ReopenQuestion>` and `quit_all_dialog` go to `app/dialog.rs`, named for the type it holds. `app/dialogs.rs` keeps the dispatcher and drops its "stays" sentence. The variants are data; the dispatcher reads them, as every opener does. | Keep the module-doc reason: no cost now, and the next variant crosses further. |
 | Files at 404 (`panes.rs`, `menus/layout.rs`) | 4 lines past the line. | **Cut them.** Each has a clean seam (`RatioOverrides`; the window's list rows), and the next change that grows either would have to cut it anyway. | A module-doc sentence each: cheaper now; the next change pays it. |
 | Where moved code goes, for a model with private fields (`Mirror`, `SettingsState`, `TabBarCache`'s users) | — | **Child modules hold `impl` blocks** of the parent's type; a child sees its ancestor's private fields, so no field widens (the first pass's T14 ruling). | Accessors or `pub(super)` fields: more surface for a move, against the first pass's rule. |
