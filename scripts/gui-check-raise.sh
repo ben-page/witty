@@ -48,7 +48,10 @@ while [ $# -gt 0 ]; do
       mode="${1#--}" ;;
     --bin-dir) [ $# -ge 2 ] || die "--bin-dir needs a directory"; bin_dir="$2"; shift ;;
     --dry-run) dry=1 ;;
-    --stop) [ $# -ge 2 ] || die "--stop needs the sandbox directory a run printed"; stop="$2"; shift ;;
+    --stop)
+      [ $# -ge 2 ] && [ -n "$2" ] || die "--stop needs the sandbox directory a run printed"
+      stop="$2"; shift
+      while [ "${#stop}" -gt 1 ] && [ "${stop%/}" != "$stop" ]; do stop="${stop%/}"; done ;;
     *) die "unknown argument: $1 (see --help)" ;;
   esac
   shift
@@ -74,7 +77,7 @@ case "$mode" in
   x11)     CLIENT=(env -u WAYLAND_DISPLAY DISPLAY=:0 "${SBENV[@]}" "$bin_dir/jetty") ;;
   mutter)  CLIENT=(env -u DISPLAY "WAYLAND_DISPLAY=$MUTTER_DISPLAY" "${SBENV[@]}" "$bin_dir/jetty") ;;
 esac
-MUTTER=(env "${SBENV[@]}" mutter --wayland --no-x11 --devkit --wayland-display "$MUTTER_DISPLAY")
+MUTTER=(env "WAYLAND_DISPLAY=$live_wayland" "${SBENV[@]}" mutter --wayland --no-x11 --devkit --wayland-display "$MUTTER_DISPLAY")
 
 report() {
   echo "sandbox ($mode):  $SB"

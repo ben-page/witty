@@ -50,6 +50,22 @@ t_mutter_uses_its_own_wayland_display_in_the_sandbox() {
   [ $rc -eq 0 ] && grep -q 'mutter .*--devkit' <<<"$out" && grep -q 'WAYLAND_DISPLAY=jetty-wl' <<<"$out" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
 }
+t_mutter_itself_reaches_the_live_compositor_by_absolute_path() {
+  out="$(run --mutter --bin-dir "$TMP/bin" --dry-run)"
+  grep -qE 'env WAYLAND_DISPLAY=/run/user/1000/wayland-1 .* mutter ' <<<"$out" && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "out=$out"
+}
+t_stop_with_an_empty_argument_exits_two() {
+  out="$(run --stop "" --bin-dir "$TMP/bin" --dry-run)"; rc=$?
+  [ $rc -eq 2 ] && ! grep -q 'dry run' <<<"$out" && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
+}
+t_stop_accepts_trailing_slashes() {
+  S="$TMP/sbslash"; mkdir -p "$S/run"
+  env XDG_RUNTIME_DIR="$S/run" sleep 60 & mine=$!; PIDS+=("$mine")
+  sleep 0.2
+  out="$(run --stop "$S//")"; rc=$?
+  sleep 0.2
+  [ $rc -eq 0 ] && ! kill -0 "$mine" 2>/dev/null && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
+}
 t_the_sandbox_is_private_short_and_not_the_live_one() {
   out="$(run --bin-dir "$TMP/bin" --dry-run)"
   rd="$(sed -n 's/^ *XDG_RUNTIME_DIR=//p' <<<"$out" | head -n1)"

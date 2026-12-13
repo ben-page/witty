@@ -35,8 +35,10 @@ functions. The capabilities now live in `src/unix/`, one file each, and the root
   where the session has none, and the platform only activates. A token travels between windows as that startup ID
   (`DESKTOP_STARTUP_ID` on a new window's launch). The tray (feature `x11`: `server_time`, `click_token`) makes one
   only for a click its host gave no token with, and only when its display is X11 (`WAYLAND_DISPLAY` unset or empty,
-  `DISPLAY` set), from the X server's current time read for that click. No Jetty window sends `_NET_ACTIVE_WINDOW`
-  with `CurrentTime` (time 0): a made-up time defeats the window manager's focus-stealing rules, which compare times.
+  `DISPLAY` set), from the X server's current time read for that click. A raise never sends
+  `_NET_ACTIVE_WINDOW` with `CurrentTime` (time 0): a made-up time defeats the window manager's focus-stealing rules,
+  which compare times. One known exception: a window that claims a dropped tab still sends `ViewportCommand::Focus`,
+  which winit sends with `CurrentTime`, until #477.
   A raise the window manager refuses is not silent: a window that is not focused 500 ms after its activation asks for
   attention.
 
