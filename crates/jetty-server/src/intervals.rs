@@ -29,6 +29,9 @@ pub struct Intervals {
     pub notify_window: Duration,
     /// The span over which the tray helper's launches are counted.
     pub helper_window: Duration,
+    /// The shortest time between two views of one window, or of the Overview, sent because terminal output
+    /// changed them.
+    pub view_pace: Duration,
 }
 
 impl Default for Intervals {
@@ -44,6 +47,7 @@ impl Default for Intervals {
             close_grace: Duration::from_secs(2),
             notify_window: Duration::from_secs(10),
             helper_window: Duration::from_secs(600),
+            view_pace: Duration::from_millis(16),
         }
     }
 }
@@ -66,5 +70,6 @@ mod tests {
         assert_eq!(i.close_grace, Duration::from_secs(2));
         assert_eq!(i.notify_window, Duration::from_secs(10));
         assert_eq!(i.helper_window, Duration::from_secs(600));
+        assert_eq!(i.view_pace, Duration::from_millis(16));
     }
 }

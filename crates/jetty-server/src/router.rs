@@ -47,6 +47,7 @@ mod tab_drop;
 mod terminals;
 #[cfg(test)]
 pub(crate) mod test_support;
+mod view_pace;
 mod windows;
 mod workspaces;
 
