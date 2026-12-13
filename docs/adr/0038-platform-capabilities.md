@@ -41,6 +41,11 @@ functions. The capabilities now live in `src/unix/`, one file each, and the root
   focus-stealing rules, which compare times. One known exception: a window that claims a dropped tab still sends
   `ViewportCommand::Focus`, which winit sends with `CurrentTime`, until #477. A raise the window manager refuses is
   not silent: a window that is not focused 500 ms after its activation asks for attention.
+- **Deliberate (owner, 2026-12-13, #448):** the focus wait is 500 ms; no platform sends `ViewportCommand::Focus`
+  after an activation; the tray's X11 token is read from the X server at the click; the X11 session connects to
+  `DISPLAY`, not the window handle's display, since Jetty opens no window on another; and the toolkit's one token slot
+  stays as it is: an answer seen while more than one request is outstanding is dropped (a 300 ms wait, then attention),
+  never handed to the wrong window.
 - **PTY plumbing is a feature module** (`src/unix/pty.rs`, feature `pty`, which only `jetty-pty` enables). It is Unix
   by nature; the gate's `cargo tree` check keeps `portable-pty` out of the client and the tray.
 - **Desktop modules** name the desktop's interfaces and may use `std::os::unix` for what they speak: `open.rs`
@@ -145,4 +150,4 @@ library crates that depend on `jetty-config` stop compiling for Windows through 
   Why: X11 raises now activate with the input's time instead of only asking for attention, and only Wayland's session
   makes tokens.
   Added, replacing no text: the two X11 alternatives in Alternatives considered (from the design the owner approved
-  for #448).
+  for #448), and the Deliberate bullet in Decision (the owner's rulings on the design's bounds).
