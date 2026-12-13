@@ -167,9 +167,6 @@ impl ClientApp {
             self.mirror.adopt_term(t, v);
         }
         ov.set_own(self.mirror.workspace_terms());
-        // The screen the preview paints may have changed (streamed to own or
-        // back): a preedit leaves the old one and is drawn into the new.
-        self.ime_preview_screen_changed();
     }
 
     /// Whether the previewed `term` has bracketed paste on: its screen as

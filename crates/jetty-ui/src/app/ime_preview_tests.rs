@@ -294,9 +294,10 @@ fn the_preedit_follows_the_preview_from_the_windows_screen_to_the_streamed_one()
     // 9 leaves this window's layout: the preview streams it now.
     app.show(split(SplitDir::Right, term(1), term(2)));
     app.refresh_overview();
+    // The window's copy of 9 is pruned when 9 leaves the layout, so the preedit left with it.
     assert!(
-        !app.mirror.term(term(9)).is_some_and(TermView::has_preedit),
-        "the preedit left the window's copy"
+        app.mirror.term(term(9)).is_none(),
+        "the window's copy is gone"
     );
     let mut u = update(9, 1);
     u.cols = 40;

@@ -432,6 +432,7 @@ impl ResizeTracker {
     }
 
     /// The size last sent for `term`, if any.
+    #[cfg(test)]
     #[must_use]
     pub fn last(&self, term: TerminalId) -> Option<(u16, u16)> {
         self.0.get(&term).copied()

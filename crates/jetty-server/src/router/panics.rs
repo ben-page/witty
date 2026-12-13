@@ -999,17 +999,16 @@ mod tests {
         assert!(r.contain(blame, &*panicked), "a row close names it by id");
         assert!(r.terminals.is_stopped(term));
 
-        let resize = || {
-            from_1(ClientMsg::Resize {
+        let paste = || {
+            from_1(ClientMsg::Paste {
                 term: WireId::from(term.get()),
-                cols: 80,
-                rows: 24,
+                text: jetty_protocol::WireText::try_new("x".to_owned()).expect("within the cap"),
             })
         };
         r.terminals.stopped_mut().clear();
-        assert!(!r.contain(blamed(&resize()), &*panicked), "not shown to 1");
+        assert!(!r.contain(blamed(&paste()), &*panicked), "not shown to 1");
         r.connections.set_preview(WindowId::from(1), Some(term));
-        assert!(r.contain(blamed(&resize()), &*panicked), "1 previews it");
+        assert!(r.contain(blamed(&paste()), &*panicked), "1 previews it");
         assert!(r.terminals.is_stopped(term));
     }
 
