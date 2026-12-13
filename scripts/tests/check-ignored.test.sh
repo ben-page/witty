@@ -12,8 +12,9 @@ ok()  { PASS=$((PASS+1)); echo "PASS $1"; }
 bad() { FAIL=$((FAIL+1)); FAILED+=("$1"); echo "FAIL $1: $2"; }
 # Points D at a fresh sandbox: $D/bin holds the stand-ins, $D/cargo.log one line per cargo call. The stand-in cargo
 # prints $D/render.out for a call naming jetty-render, $D/ui.out for one naming jetty-ui (5 passed unless a test
-# writes it), $D/dbus.out for one naming jetty-dbus and $D/x11.out for one naming jetty-client-app (2 passed unless a
-# test writes it), then exits with $CARGO_RC (default 0), or with $BUILD_RC (default 0) for a `cargo build`.
+# writes it), $D/dbus.out for one naming jetty-dbus and $D/x11.out for one naming jetty-client-app (the x11 and
+# wayland sets; 2 passed unless a test writes it), then exits with $CARGO_RC (default 0), or with $BUILD_RC
+# (default 0) for a `cargo build`.
 # $D/bin/dbus-daemon is a stand-in too; $D/nodbus is a PATH with every tool but dbus-daemon.
 sandbox() {
   D="$TMP/$1"; mkdir -p "$D/bin" "$D/nodbus"
@@ -81,7 +82,9 @@ t_the_sets_run_locked_with_the_headers_flags() {
 test --locked -p jetty-ui --lib -- --ignored gpu_tests
 test --locked -p jetty-dbus --test real_daemon -- --ignored --test-threads=1
 build --locked -p jetty-server-app -p jetty-keeper-app
-test --locked -p jetty-client-app --test x11_raise -- --ignored"
+test --locked -p jetty-client-app --test x11_raise -- --ignored
+build --locked -p jetty-server-app -p jetty-keeper-app
+test --locked -p jetty-client-app --test wayland_raise -- --ignored"
   [ $rc -eq 0 ] && [ "$(cat "$D/cargo.log")" = "$want" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
 }
 t_missing_dbus_daemon_is_refused() {
@@ -108,6 +111,20 @@ t_a_failed_build_fails_the_x11_set() {
   out="$(BUILD_RC=101 run x11)"; rc=$?
   [ $rc -eq 1 ] && grep -q 'x11: `cargo build .*` failed' <<<"$out" && grep -q '^x11: Passed: 2, Failed: 0' <<<"$out" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
+}
+t_wayland_alone_builds_the_desks_binaries_then_runs_its_test() {
+  sandbox m
+  out="$(run wayland)"; rc=$?
+  want="build --locked -p jetty-server-app -p jetty-keeper-app
+test --locked -p jetty-client-app --test wayland_raise -- --ignored"
+  [ $rc -eq 0 ] && grep -q '^wayland: Passed: 2, Failed: 0' <<<"$out" && ! grep -q '^gpu:\|^dbus:\|^x11:' <<<"$out" \
+    && [ "$(cat "$D/cargo.log")" = "$want" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
+}
+t_a_failed_build_fails_the_wayland_set() {
+  sandbox n
+  out="$(BUILD_RC=101 run wayland)"; rc=$?
+  [ $rc -eq 1 ] && grep -q 'wayland: `cargo build .*` failed' <<<"$out" \
+    && grep -q '^wayland: Passed: 2, Failed: 0' <<<"$out" && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
 }
 t_unknown_set_is_refused() {
   sandbox i; out="$(run gpu bogus)"; rc=$?

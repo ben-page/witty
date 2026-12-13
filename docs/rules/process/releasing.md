@@ -26,7 +26,8 @@ Read when: preparing a release, installing, or running the windowed gates.
    `version` in the root `Cargo.toml` (every member inherits it), run `cargo update --workspace` to refresh
    `Cargo.lock`, and land it. The locked gate fails a bump that forgot the lockfile.
 2. Choose the commit on `main` and the version to tag it with. The tree is clean.
-3. Run `scripts/check-ignored.sh` (the GPU, D-Bus and X11 raise tests the gate skips); a red set blocks the release.
+3. Run `scripts/check-ignored.sh` (the GPU, D-Bus, X11 raise and Wayland raise tests the gate skips); a red set blocks
+   the release.
 4. Run `scripts/bench-setup.sh` once (again after a pin in `scripts/bench-common.sh` changes): the gate refuses
    reference tools that are missing or off the pins; the vtebench pin is its commit only, so a checkout with local
    edits passes (#272).

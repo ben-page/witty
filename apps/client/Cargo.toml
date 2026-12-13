@@ -32,6 +32,8 @@ jetty-ui = { workspace = true, features = ["conformance"] }
 # The X11 raising test (tests/x11_raise.rs): the tray's click tokens, and XTEST input on a connection of its own.
 jetty-platform = { workspace = true, features = ["x11"] }
 x11rb = { workspace = true, features = ["xtest"] }
+# The Wayland raising test (tests/wayland_raise.rs): key presses through headless mutter's RemoteDesktop D-Bus API.
+jetty-dbus.workspace = true
 
 [lints]
 workspace = true

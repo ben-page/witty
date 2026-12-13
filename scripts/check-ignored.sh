@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Owner-run: the `#[ignore]`d tests the gate skips, because they need a GPU, a real D-Bus daemon or an X11 desk.
-# Usage: scripts/check-ignored.sh [gpu] [dbus] [x11]   (no argument runs all three)
+# Owner-run: the `#[ignore]`d tests the gate skips, because they need a GPU, a real D-Bus daemon, an X11 desk or mutter.
+# Usage: scripts/check-ignored.sh [gpu] [dbus] [x11] [wayland]   (no argument runs all four)
 #   gpu   jetty-render's tests/gpu_smoke.rs (renders offscreen and sends a real validation error through the window's
 #         uncaptured-error handler) and jetty-ui's app/gpu_tests.rs (the window's frames on a headless render state:
 #         what the end of a frame gives back); both need a GPU adapter
@@ -8,6 +8,9 @@
 #   x11   jetty-client-app's tests/x11_raise.rs (raising Jetty's windows on Xvfb under Openbox and xfwm4; needs Xvfb,
 #         openbox, xfwm4, dbus-run-session and lavapipe, and fails naming one that is missing); builds jetty-server
 #         and jetty-keeper first, which it needs beside jetty
+#   wayland jetty-client-app's tests/wayland_raise.rs (raising Jetty's windows under headless mutter; needs mutter,
+#         dbus-run-session and lavapipe, and fails naming one that is missing); builds jetty-server and jetty-keeper
+#         first, as x11 does
 # Prints `<set>: Passed: N, Failed: M` per set, summed over its commands. Exit 0 when every command of every requested
 # set ran tests and none failed; 1 when a set failed, one of its commands ran zero tests (a filter that matches
 # nothing exits 0 in cargo; named), a build failed (named) or cargo failed; 2 on a bad argument or a missing
@@ -16,11 +19,11 @@ set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 sets=("$@")
-[ ${#sets[@]} -gt 0 ] || sets=(gpu dbus x11)
+[ ${#sets[@]} -gt 0 ] || sets=(gpu dbus x11 wayland)
 for set in "${sets[@]}"; do
   case "$set" in
-    gpu|dbus|x11) ;;
-    *) echo "usage: scripts/check-ignored.sh [gpu] [dbus] [x11]" >&2; exit 2 ;;
+    gpu|dbus|x11|wayland) ;;
+    *) echo "usage: scripts/check-ignored.sh [gpu] [dbus] [x11] [wayland]" >&2; exit 2 ;;
   esac
 done
 for set in "${sets[@]}"; do
@@ -70,6 +73,10 @@ for set in "${sets[@]}"; do
     x11)
       run_build cargo build --locked -p jetty-server-app -p jetty-keeper-app
       run_command cargo test --locked -p jetty-client-app --test x11_raise -- --ignored
+      ;;
+    wayland)
+      run_build cargo build --locked -p jetty-server-app -p jetty-keeper-app
+      run_command cargo test --locked -p jetty-client-app --test wayland_raise -- --ignored
       ;;
   esac
   echo "$set: Passed: $passed, Failed: $failed"

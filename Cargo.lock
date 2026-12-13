@@ -1733,6 +1733,7 @@ dependencies = [
  "egui",
  "jetty-config",
  "jetty-core",
+ "jetty-dbus",
  "jetty-persist",
  "jetty-platform",
  "jetty-preview",
