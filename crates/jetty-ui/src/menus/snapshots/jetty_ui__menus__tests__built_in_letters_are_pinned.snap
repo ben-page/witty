@@ -23,6 +23,8 @@ Edit (e)
   s Font Smaller [Ctrl+Minus]
   0 Font Reset [Ctrl+0]
   d Save Font Size as Default
+  ---
+  j Jetty Mode [Ctrl+Shift+L] (checked)
 Pane (p)
   s Split Right [Alt+Shift+Right]
   d Split Down [Alt+Shift+Down]
@@ -43,7 +45,7 @@ Tab (t)
   n New Tab [Ctrl+Shift+T]
   w New Tab with Profile ›
     1 >_  Shell
-    2 *  Claude Code here [Ctrl+Shift+L]
+    2 *  Claude Code here [Ctrl+Shift+K]
   ---
   r Rename Tab…
   c Close Tab

@@ -73,6 +73,7 @@ actions! {
     ResizeUp => "resize_up", "Move the focused pane's edge up.";
     ResizeDown => "resize_down", "Move the focused pane's edge down.";
     MenuMode => "menu_mode", "Drive the menu bar from the keyboard: letters pick menus and items.";
+    ToggleJettyMode => "toggle_jetty_mode", "Turn Jetty mode on or off: off, every key goes to the program.";
     CloseTab => "close_tab", "Close the active tab.";
     CloseOtherTabs => "close_other_tabs", "Close every tab but the active one (unbound by default).";
     RenameTab => "rename_tab", "Rename the active tab.";
@@ -246,6 +247,7 @@ pub fn default_bindings() -> Vec<(Chord, Action)> {
         (chord(true, true, false, "o"), OpenOverview),
         (chord(true, true, false, "f"), Find),
         (chord(true, true, false, "m"), SelectMode),
+        (chord(true, true, false, "l"), ToggleJettyMode),
         (chord(true, false, false, "comma"), OpenSettings),
     ]
 }
@@ -581,6 +583,7 @@ mod tests {
             ("ctrl+shift+o", Action::OpenOverview),
             ("ctrl+shift+f", Action::Find),
             ("ctrl+shift+m", Action::SelectMode),
+            ("ctrl+shift+l", Action::ToggleJettyMode),
             ("ctrl+comma", Action::OpenSettings),
         ];
         let expected: Vec<_> = table
@@ -589,7 +592,7 @@ mod tests {
             .collect();
         assert_eq!(default_bindings(), expected);
         assert_eq!(bindings(&KeyOverrides::default()).unwrap(), expected);
-        assert_eq!(Action::ALL.len(), 64);
+        assert_eq!(Action::ALL.len(), 65);
         for a in Action::ALL {
             assert_eq!(a.name().parse::<Action>().unwrap(), *a);
         }
@@ -782,7 +785,7 @@ mod tests {
     #[test]
     fn override_replaces_and_conflicts_rejected() {
         let b = bindings(&ov(&[("new_tab", "ctrl+shift+k")])).unwrap();
-        assert_eq!(b.len(), 38);
+        assert_eq!(b.len(), 39);
         assert!(b.contains(&(parse_chord("ctrl+shift+k").unwrap(), Action::NewTab)));
         assert!(
             !b.iter()
@@ -796,9 +799,9 @@ mod tests {
 
     #[test]
     fn unbound_actions_can_be_bound() {
-        let b = bindings(&ov(&[("move_tab_to_new_window", "ctrl+shift+l")])).unwrap();
+        let b = bindings(&ov(&[("move_tab_to_new_window", "ctrl+shift+k")])).unwrap();
         assert!(b.contains(&(
-            parse_chord("ctrl+shift+l").unwrap(),
+            parse_chord("ctrl+shift+k").unwrap(),
             Action::MoveTabToNewWindow
         )));
         assert!(bindings(&ov(&[("toggle_scratch", "ctrl+shift+t")])).is_err());
@@ -940,7 +943,7 @@ mod tests {
     #[test]
     fn none_unbinds_a_default() {
         let b = bindings(&ov(&[("new_tab", "none")])).unwrap();
-        assert_eq!(b.len(), 37);
+        assert_eq!(b.len(), 38);
         assert!(!b.iter().any(|(_, a)| *a == Action::NewTab));
         // Capitals, and an action that ships unbound.
         assert!(bindings(&ov(&[("copy", "None")])).is_ok());
@@ -1005,7 +1008,7 @@ mod tests {
     #[test]
     fn every_shipped_binding_and_shortcut_is_bindable() {
         let defaults = default_bindings();
-        assert_eq!(defaults.len(), 38);
+        assert_eq!(defaults.len(), 39);
         for (c, a) in &defaults {
             assert!(check_bindable(c, a.name()).is_ok(), "{}: {c:?}", a.name());
         }

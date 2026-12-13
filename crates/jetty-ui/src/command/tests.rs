@@ -142,6 +142,7 @@ const ACTION_NAMES: &[(Action, &str)] = &[
     (Action::ResizeUp, "Resize Pane Up"),
     (Action::ResizeDown, "Resize Pane Down"),
     (Action::MenuMode, "Menu Mode"),
+    (Action::ToggleJettyMode, "Toggle Jetty Mode"),
     (Action::CloseTab, "Close Tab"),
     (Action::CloseOtherTabs, "Close Other Tabs"),
     (Action::RenameTab, "Rename Tab"),

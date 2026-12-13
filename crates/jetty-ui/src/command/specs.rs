@@ -301,6 +301,10 @@ commands! {
         |f| focus(f).map(|_| Command::Resize(FocusDir::Down));
     /// Drive the menu bar from the keyboard.
     MenuMode: "Menu Mode", Action::MenuMode, |_| Some(Command::ToggleMenuMode);
+    /// Turn Jetty mode on or off.
+    ToggleJettyMode: "Jetty Mode", Action::ToggleJettyMode,
+        |_| Some(Command::ToggleJettyMode) =>
+        named("Toggle Jetty Mode"), letter('j');
     /// Close the active tab.
     CloseTab: "Close Tab", Action::CloseTab, |f| tab(f).map(Command::CloseTab) =>
         short("Close"), letter('c');

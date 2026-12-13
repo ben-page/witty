@@ -127,9 +127,15 @@ impl ClientApp {
             {
                 self.end_mode();
             }
-            // Holding the chord that just closed the palette must not reopen it.
+            // Holding the chord that just closed the palette must not reopen
+            // it, and one press of the Jetty mode chord flips it once.
             if matches!(unit.event, egui::Event::Key { repeat: true, .. }) {
-                routed.retain(|r| !matches!(r, Routed::Action(Action::CommandPalette)));
+                routed.retain(|r| {
+                    !matches!(
+                        r,
+                        Routed::Action(Action::CommandPalette | Action::ToggleJettyMode)
+                    )
+                });
             }
             self.dispatch(&mut routed);
         }
@@ -611,6 +617,7 @@ find                   -                      -                      Find(t(1)) 
 select_mode            -                      -                      SelectMode(t(1))               SelectMode(t(1))               SelectMode(t(1))               SelectMode(t(99))               SelectMode(t(1))               SelectMode(t(1))               SelectMode(t(1))
 show_shortcuts         ShowShortcuts          ShowShortcuts          ShowShortcuts                  ShowShortcuts                  ShowShortcuts                  ShowShortcuts                   ShowShortcuts                  ShowShortcuts                  ShowShortcuts
 open_user_guides       OpenUserGuides         OpenUserGuides         OpenUserGuides                 OpenUserGuides                 OpenUserGuides                 OpenUserGuides                  OpenUserGuides                 OpenUserGuides                 OpenUserGuides
+toggle_jetty_mode      ToggleJettyMode        ToggleJettyMode        ToggleJettyMode                ToggleJettyMode                ToggleJettyMode                ToggleJettyMode                 ToggleJettyMode                ToggleJettyMode                ToggleJettyMode
 show_about             ShowAbout              ShowAbout              ShowAbout                      ShowAbout                      ShowAbout                      ShowAbout                       ShowAbout                      ShowAbout                      ShowAbout
 ";
 
@@ -1064,5 +1071,49 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
         assert_eq!(app.input_owner(), InputOwner::Menu(Over::Panes));
         assert!(app.open_dialog(super::super::Dialog::About));
         assert_eq!(app.input_owner(), InputOwner::Dialog);
+    }
+
+    /// Ctrl+Shift+L, `repeat` or not.
+    fn toggle_chord(repeat: bool) -> egui::Event {
+        crate::test_events::key_event(
+            egui::Key::L,
+            true,
+            repeat,
+            egui::Modifiers::CTRL | egui::Modifiers::SHIFT,
+        )
+    }
+
+    #[test]
+    fn the_toggle_flips_keeps_and_tells_the_server() {
+        let mut app = ClientApp::keyboard_on_1();
+        assert!(app.jetty_mode && app.client_state.jetty_mode);
+        app.take_sent();
+        app.frame(vec![toggle_chord(false)]);
+        assert!(!app.jetty_mode);
+        assert!(!app.client_state.jetty_mode, "kept for the save");
+        assert!(
+            app.take_sent()
+                .contains(&jetty_protocol::ClientMsg::SetJettyMode { on: false })
+        );
+    }
+
+    #[test]
+    fn holding_the_toggle_flips_once() {
+        let mut app = ClientApp::keyboard_on_1();
+        app.take_sent();
+        app.frame(vec![
+            toggle_chord(false),
+            toggle_chord(true),
+            toggle_chord(true),
+            toggle_chord(true),
+        ]);
+        app.frame(vec![toggle_chord(true), toggle_chord(true)]);
+        assert!(!app.jetty_mode, "flipped once, not back and forth");
+        let sent = app.take_sent();
+        let flips = sent
+            .iter()
+            .filter(|m| matches!(m, jetty_protocol::ClientMsg::SetJettyMode { .. }))
+            .count();
+        assert_eq!(flips, 1, "{sent:?}");
     }
 }

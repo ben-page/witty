@@ -69,6 +69,7 @@ fn a_window_with_no_workspace_lists_only_what_can_run() {
             "Close Window",
             "Quit and End Everything",
             "Menu Mode",
+            "Toggle Jetty Mode",
             "Tab Style: Wrap",
             "Tab Style: Scroll",
             "Tab Position: Top",

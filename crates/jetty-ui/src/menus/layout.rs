@@ -32,6 +32,9 @@ pub(super) enum Item {
     /// A table command that is one choice of several, marked when the
     /// window's facts say it is the current one.
     Radio(CommandId, fn(&WindowFacts<'_>) -> bool),
+    /// A table command that is a switch, checked when the window's facts
+    /// say it is on.
+    Check(CommandId, fn(&WindowFacts<'_>) -> bool),
     /// The focused pane's activity panel: a table command shown checked
     /// while the panel is open.
     ActivityPanel,
@@ -68,7 +71,7 @@ impl Item {
     /// test reads it).
     pub(super) fn id(self) -> Option<CommandId> {
         match self {
-            Item::Command(id) | Item::Radio(id, _) => Some(id),
+            Item::Command(id) | Item::Radio(id, _) | Item::Check(id, _) => Some(id),
             Item::ActivityPanel => Some(CommandId::ToggleActivityPanel),
             Item::Separator | Item::Submenu(..) | Item::List(_) => None,
         }
@@ -100,6 +103,8 @@ const EDIT: &[Item] = &[
     Id(C::FontSmaller),
     Id(C::FontReset),
     Id(C::SaveFontSize),
+    Sep,
+    Item::Check(C::ToggleJettyMode, |f| f.jetty_mode),
 ];
 
 /// The focused pane: split, resize, promote to a tab, move to a workspace,
@@ -206,6 +211,11 @@ pub(super) fn build(items: &[Item], cx: &WindowFacts<'_>) -> Vec<Entry> {
                     // A choice that cannot be made now is disabled, like any
                     // entry.
                     None => Entry::command(label, None),
+                }));
+            }
+            Item::Check(id, checked) => {
+                v.extend(from_spec(id, cx, |label, command| {
+                    Entry::check(label, command, checked(cx))
                 }));
             }
             Item::ActivityPanel => {

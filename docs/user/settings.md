@@ -329,5 +329,5 @@ icon = ">_"
 name = "Notes"
 command = ["nvim", "notes.md"]
 cwd = "~/notes"
-shortcut = "ctrl+shift+l"
+shortcut = "ctrl+shift+k"
 ```

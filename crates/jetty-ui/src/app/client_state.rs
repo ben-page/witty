@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::thread;
 
 use jetty_core::{ClientState, OverviewLayout, StoreError};
+use jetty_protocol::ClientMsg;
 
 use super::ClientApp;
 use super::scratch::save_logged;
@@ -37,6 +38,17 @@ impl ClientApp {
             self.client_state.overview = layout;
             self.save_client_state(move |s| s.overview = layout);
         }
+    }
+
+    /// Flips Jetty mode for the whole app: keeps it for the next window's
+    /// start (saved off the render thread), and tells the server, which
+    /// sends it to every window.
+    pub(super) fn toggle_jetty_mode(&mut self) {
+        let on = !self.jetty_mode;
+        self.set_jetty_mode(on);
+        self.client_state.jetty_mode = on;
+        self.save_client_state(move |s| s.jetty_mode = on);
+        self.send(ClientMsg::SetJettyMode { on });
     }
 
     /// Saves the client state on a short-lived thread (the UI never touches

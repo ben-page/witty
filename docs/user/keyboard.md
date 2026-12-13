@@ -178,6 +178,7 @@ Every shortcut can be remapped with `[keys]` in `config.toml`; see below.
 | `toggle_scratch` | F12 |
 | `resize_mode` | Ctrl+Shift+R |
 | `menu_mode` | Ctrl+Shift+Space |
+| `toggle_jetty_mode` | Ctrl+Shift+L |
 | `go_to_tab_1` ... `go_to_tab_8` | Ctrl+Alt+1 ... Ctrl+Alt+8 |
 | `go_to_last_tab` | Ctrl+Alt+9 |
 | `move_tab_left` | Ctrl+Shift+Left |

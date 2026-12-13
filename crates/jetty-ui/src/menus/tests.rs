@@ -66,7 +66,7 @@ fn fixture() -> Fixture {
     Fixture {
         bindings: default_bindings(),
         profiles: default_profiles(),
-        profile_bindings: vec![(parse_chord("ctrl+shift+l").unwrap(), 1)],
+        profile_bindings: vec![(parse_chord("ctrl+shift+k").unwrap(), 1)],
         closed: vec![
             closed_session(7, "vim", Some("/tmp")),
             closed_session(8, "htop", None),
@@ -101,6 +101,7 @@ fn full(f: &Fixture) -> WindowFacts<'_> {
         window_mode: WindowMode::Window,
         workspace: Some(WorkspaceId::from(1)),
         scratch_has_keyboard: false,
+        jetty_mode: true,
     }
 }
 
@@ -617,6 +618,27 @@ fn promote_pane_is_disabled_while_the_scratch_terminal_has_the_keyboard() {
 }
 
 #[test]
+fn the_edit_menu_checks_jetty_mode() {
+    let f = fixture();
+    for on in [true, false] {
+        let cx = WindowFacts {
+            jetty_mode: on,
+            ..full(&f)
+        };
+        let edit = menu_entries(top("Edit"), &cx);
+        let last = edit.last().expect("Edit has entries");
+        assert_eq!(last.label, "Jetty Mode");
+        assert_eq!(last.letter, Some('j'));
+        assert_eq!(last.shortcut.as_deref(), Some("Ctrl+Shift+L"));
+        assert!(
+            matches!(last.kind, EntryKind::Check { checked, command: Some(Command::ToggleJettyMode) } if checked == on),
+            "{:?}",
+            last.kind
+        );
+    }
+}
+
+#[test]
 fn items_sit_in_their_noun_menus() {
     let t = term();
     let f = fixture();
@@ -818,8 +840,8 @@ fn every_entry_with_an_action_shows_its_shortcut() {
             );
         }
     }
-    // Every table command the bar places (42) was asked about.
-    assert_eq!(asked, 42);
+    // Every table command the bar places (43) was asked about.
+    assert_eq!(asked, 43);
 }
 
 /// The table commands no bar menu offers: the palette and shortcuts run
@@ -1004,7 +1026,7 @@ fn profiles_and_closed_sessions_use_list_keys() {
     }
     let profiles = sub("New Tab with Profile");
     assert_eq!(profiles[0].shortcut, None);
-    assert_eq!(profiles[1].shortcut.as_deref(), Some("Ctrl+Shift+L"));
+    assert_eq!(profiles[1].shortcut.as_deref(), Some("Ctrl+Shift+K"));
 }
 
 #[test]

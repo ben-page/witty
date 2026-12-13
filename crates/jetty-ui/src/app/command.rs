@@ -126,6 +126,7 @@ impl ClientApp {
             Command::CycleTab { forward } => self.cycle_tab(forward),
             Command::ScrollPage { term, up } => self.scroll_page(term, up),
             Command::ToggleMenuMode => self.toggle_menu_mode(),
+            Command::ToggleJettyMode => self.toggle_jetty_mode(),
             Command::RenameTab(tab) => self.ask_rename_tab(tab),
         }
     }
@@ -306,6 +307,7 @@ impl ClientApp {
             window_mode: self.settings.get().workspaces.window_mode,
             workspace: ws.map(|w| w.id),
             scratch_has_keyboard: self.scratch_has_keyboard(),
+            jetty_mode: self.jetty_mode,
         }
     }
 

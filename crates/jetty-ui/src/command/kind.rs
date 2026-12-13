@@ -109,7 +109,8 @@ impl Command {
             | Self::FocusPane(_)
             | Self::CycleTab { .. }
             | Self::ScrollPage { .. }
-            | Self::ToggleMenuMode => Other,
+            | Self::ToggleMenuMode
+            | Self::ToggleJettyMode => Other,
         }
     }
 }
@@ -180,6 +181,7 @@ mod tests {
             (Command::FocusPane(FocusDir::Left), Other),
             (Command::CycleTab { forward: true }, Other),
             (Command::ToggleMenuMode, Other),
+            (Command::ToggleJettyMode, Other),
         ];
         for (cmd, kind) in table {
             assert_eq!(cmd.kind(), kind, "{cmd:?}");

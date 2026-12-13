@@ -160,6 +160,8 @@ pub enum Command {
     },
     /// Enter menu mode, or leave it.
     ToggleMenuMode,
+    /// Turn Jetty mode on or off.
+    ToggleJettyMode,
 }
 
 /// Where a tab or pane moved from a menu goes.
@@ -232,6 +234,8 @@ pub struct WindowFacts<'a> {
     /// Whether the shown scratch terminal has the keyboard (then
     /// `key_target` is the scratch terminal, not a pane).
     pub scratch_has_keyboard: bool,
+    /// Whether Jetty mode is on (app-wide).
+    pub jetty_mode: bool,
 }
 
 #[cfg(test)]
@@ -260,6 +264,7 @@ impl WindowFacts<'static> {
             window_mode: WindowMode::default(),
             workspace: None,
             scratch_has_keyboard: false,
+            jetty_mode: false,
         }
     }
 }

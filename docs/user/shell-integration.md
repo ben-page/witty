@@ -136,7 +136,7 @@ command = ["tail", "-f", "app.log"] # optional; absent runs your shell
 cwd = "~/project"                   # "current" (default), "~", "~/...", or an absolute path
 env = { RUST_LOG = "debug" }        # extra environment variables
 icon = "L"                          # optional, at most 4 characters
-shortcut = "ctrl+shift+l"           # optional chord
+shortcut = "ctrl+shift+k"           # optional chord
 agent = "claude-code"               # optional agent id: a-z, 0-9, _ and -, up to 64
 ```
 

@@ -271,7 +271,7 @@ fn user_profiles_replace_the_defaults() {
     let dir = tempfile::tempdir().unwrap();
     let p = write(
         &dir,
-        "[[profiles]]\nname = \"Logs\"\ncommand = [\"tail\", \"-f\", \"/var/log/x\"]\ncwd = \"~/logs\"\nenv = { A = \"1\" }\nshortcut = \"ctrl+shift+l\"\n",
+        "[[profiles]]\nname = \"Logs\"\ncommand = [\"tail\", \"-f\", \"/var/log/x\"]\ncwd = \"~/logs\"\nenv = { A = \"1\" }\nshortcut = \"ctrl+shift+k\"\n",
     );
     let s = load_strict(&p).unwrap();
     assert_eq!(s.profiles.len(), 1);
@@ -280,7 +280,7 @@ fn user_profiles_replace_the_defaults() {
     assert_eq!(l.command.as_deref().map(<[String]>::len), Some(3));
     assert_eq!(l.cwd, ProfileCwd::Fixed("~/logs".to_owned()));
     assert_eq!(l.env.get("A").map(String::as_str), Some("1"));
-    assert_eq!(l.shortcut.as_deref(), Some("ctrl+shift+l"));
+    assert_eq!(l.shortcut.as_deref(), Some("ctrl+shift+k"));
 }
 
 #[test]
@@ -337,7 +337,7 @@ fn profile_validation_rejects() {
             "new_tab",
         ),
         (
-            "[[profiles]]\nname = \"A\"\nshortcut = \"ctrl+shift+l\"\n[[profiles]]\nname = \"B\"\nshortcut = \"ctrl+shift+l\"\n".to_owned(),
+            "[[profiles]]\nname = \"A\"\nshortcut = \"ctrl+shift+k\"\n[[profiles]]\nname = \"B\"\nshortcut = \"ctrl+shift+k\"\n".to_owned(),
             "same shortcut",
         ),
         ("default_profile = \"Nope\"\n".to_owned(), "default_profile"),
@@ -432,7 +432,7 @@ fn profile_bindings_resolve_chords_to_indexes() {
     let dir = tempfile::tempdir().unwrap();
     let p = write(
         &dir,
-        "[[profiles]]\nname = \"A\"\n[[profiles]]\nname = \"B\"\nshortcut = \"ctrl+shift+l\"\n",
+        "[[profiles]]\nname = \"A\"\n[[profiles]]\nname = \"B\"\nshortcut = \"ctrl+shift+k\"\n",
     );
     let s = load_strict(&p).unwrap();
     let actions = crate::bindings(&s.keys).unwrap();
@@ -440,7 +440,7 @@ fn profile_bindings_resolve_chords_to_indexes() {
     // B's own shortcut replaces its place's; A keeps Ctrl+Shift+1.
     assert_eq!(
         crate::profile_bindings(&s.profiles, &actions).unwrap(),
-        vec![(chord("ctrl+shift+l"), 1), (chord("ctrl+shift+1"), 0)]
+        vec![(chord("ctrl+shift+k"), 1), (chord("ctrl+shift+1"), 0)]
     );
 }
 

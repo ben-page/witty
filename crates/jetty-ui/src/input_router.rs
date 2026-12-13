@@ -931,11 +931,11 @@ mod tests {
     #[test]
     fn profile_shortcut_routes_to_profile() {
         let b = default_bindings();
-        let profiles = [(jetty_config::parse_chord("ctrl+shift+l").unwrap(), 1)];
+        let profiles = [(jetty_config::parse_chord("ctrl+shift+k").unwrap(), 1)];
         let ctrl_shift = Modifiers::CTRL | Modifiers::SHIFT;
         let out = run_bound(
             &[
-                press_with(Key::L, ctrl_shift),
+                press_with(Key::K, ctrl_shift),
                 press_with(Key::T, ctrl_shift),
             ],
             &b,
