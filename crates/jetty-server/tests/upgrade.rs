@@ -2,11 +2,12 @@
 //! keeper's `HandoffRequested` reaches it as the keeper adapter delivers it (`KeeperEvents`), and the test plays the
 //! new server on the other end of the socketpair. The server runs scripted terminals, the real agent host with its
 //! hook socket, and holds real locks, as a server the keeper started does.
-#![allow(clippy::expect_used)]
+#![allow(clippy::expect_used, clippy::field_reassign_with_default)]
 
 mod common;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::io::Read;
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -15,19 +16,24 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use common::{ClientOptions, LIVENESS, TestClient, TestServer, leaves, script};
+use common::{
+    Call, ClientOptions, FakeContext, FakeLog, LIVENESS, TestClient, TestServer, leaves, script,
+};
 use jetty_agents::AgentHost;
-use jetty_core::{LayoutStore, SavedLayout, SessionRecord, SessionStore, StoreError};
-use jetty_persist::{JsonConsentStore, JsonLayoutStore, decode_layout};
+use jetty_core::{ContextKey, LayoutStore, SavedLayout, SessionRecord, SessionStore, StoreError};
+use jetty_persist::{JsonConsentStore, JsonLayoutCodec, JsonLayoutStore, decode_layout};
 use jetty_platform::{
     SeqStream, ServerLock, StateLock, lock_server, lock_state, recv_with_fds, send_with_fds,
     seq_pair, wait_readable,
 };
 use jetty_protocol::handoff::{TAKEOVER_MAX_FDS, TAKEOVER_PROTO, Takeover, decode, encode};
 use jetty_protocol::keeper::KEEPER_MAX_PACKET;
-use jetty_protocol::{AttachTo, ClientMsg, ServerMsg, WireText};
+use jetty_protocol::{
+    AttachTo, ClientMsg, ClientPrefs, LaunchCwd, LaunchPlace, LaunchSpec, ServerMsg, WirePath,
+    WireText, write_msg,
+};
 use jetty_pty::testing::ScriptedSpawner;
-use jetty_server::{KeeperEvents, Served, ServerLocks};
+use jetty_server::{KeeperEvents, Served, ServerConfig, ServerLocks};
 
 /// The newer client the keeper names: every window relaunches as it.
 const NEW_CLIENT: &str = "/opt/new/jetty";
@@ -83,6 +89,11 @@ struct Older {
 impl Older {
     /// A server holding its locks and a hook socket, waiting `takeover_wait` for the new server at each stage.
     fn start(takeover_wait: Duration) -> Self {
+        Self::start_with(takeover_wait, |_| {})
+    }
+
+    /// Like [`start`](Self::start), the configuration then changed by `tweak`.
+    fn start_with(takeover_wait: Duration, tweak: impl FnOnce(&mut ServerConfig)) -> Self {
         let state = tempfile::tempdir().expect("state dir");
         let (layout_saves, session_saves) = (Saves::default(), Saves::default());
         let mut keeper = None;
@@ -96,6 +107,7 @@ impl Older {
             ));
             cfg.store = Box::new(CountedSessions(session_saves.clone()));
             cfg.intervals.takeover_wait = takeover_wait;
+            cfg.layout_codec = Some(Arc::new(JsonLayoutCodec));
             keeper = Some(cfg.inbox.keeper_events());
             let host = AgentHost::start(
                 Vec::new(),
@@ -114,6 +126,7 @@ impl Older {
                 state: copy(&state_lock),
             });
             locks = Some((server, state_lock));
+            tweak(cfg);
         });
         Self {
             server,
@@ -451,11 +464,10 @@ fn ready_relaunches_every_window_then_releases_and_exits_without_saving() {
     );
 
     for t in [t1, t2] {
-        assert_eq!(
-            script(&older.spawner, t).kills(),
-            0,
-            "terminal {t} was ended"
-        );
+        let term = script(&older.spawner, t);
+        assert_eq!(term.kills(), 0, "terminal {t} was killed");
+        // Dropping a terminal's handle resumes and hangs it up: still paused, no handle was dropped.
+        assert!(term.is_paused(), "terminal {t}'s handle was dropped");
     }
     assert_eq!(
         older.layout_saves.count(),
@@ -603,4 +615,147 @@ fn a_window_that_attaches_during_an_upgrade_waits_for_its_end() {
     let (t, _) = first_terminal(&mut late);
     assert_eq!(older.spawner.specs().len(), 2, "the late window's terminal");
     assert!(!script(&older.spawner, t).is_paused());
+}
+
+/// Step 4: the old server stops listening before any window is told to relaunch, so a window that relaunches at once
+/// is never welcomed by the old server in its protocol: its connection waits in the socket's queue, and the new
+/// server, holding the listener it was sent, takes it with its `Hello` unanswered.
+#[test]
+fn a_window_relaunched_at_once_waits_for_the_new_server() {
+    let mut older = Older::start(LIVENESS);
+    let mut c = older.server.connect();
+    let _ = first_terminal(&mut c);
+    let mut peer = older.request();
+    let state = peer.take_state();
+    peer.send(&Takeover::Ready { kept_layout: true });
+    c.wait_for("Relaunch", |_, m| matches!(m, ServerMsg::Relaunch { .. }));
+    // The window relaunched: its new client connects and says Hello at once.
+    let relaunched = UnixStream::connect(&older.server.sock).expect("connect");
+    write_msg(&mut &relaunched, &common::hello()).expect("Hello");
+    assert_eq!(peer.recv_msg(), Takeover::Released);
+    assert_eq!(
+        older.server.wait_result().expect("served"),
+        Served::HandedOver
+    );
+    relaunched
+        .set_read_timeout(Some(Duration::from_millis(200)))
+        .expect("timeout");
+    let mut byte = [0u8; 1];
+    let read = (&relaunched).read(&mut byte);
+    assert!(
+        matches!(&read, Err(e) if e.kind() == std::io::ErrorKind::WouldBlock),
+        "the old server answered a relaunched window: {read:?}"
+    );
+    let listener = UnixListener::from(state.fds.into_iter().next().expect("the listener"));
+    listener.set_nonblocking(true).expect("nonblocking");
+    let mut want = Vec::new();
+    write_msg(&mut want, &common::hello()).expect("encode");
+    // The queue may hold the connection that woke the old accept thread, closed with nothing sent, before it.
+    let hello = loop {
+        let (mut conn, _) = listener
+            .accept()
+            .expect("the relaunched window waits in the queue");
+        conn.set_nonblocking(false).expect("blocking");
+        conn.set_read_timeout(Some(LIVENESS)).expect("timeout");
+        let mut buf = vec![0u8; want.len()];
+        if conn.read_exact(&mut buf).is_ok() {
+            break buf;
+        }
+    };
+    assert_eq!(
+        hello, want,
+        "the queued connection is the relaunched window's"
+    );
+}
+
+/// A launch in a folder, as a new tab of a window with auto workspace per repo on: it waits for its folder's repo
+/// lookup before it is placed.
+fn launch_in(c: &TestClient, dir: &Path) {
+    let mut prefs = ClientPrefs::default();
+    prefs.auto_workspace_per_repo = true;
+    c.send(&ClientMsg::SetPrefs(prefs));
+    let mut spec = LaunchSpec::default();
+    spec.cwd = LaunchCwd::Path(WirePath::new(dir.to_string_lossy()).expect("short"));
+    c.send(&ClientMsg::Launch {
+        spec,
+        place: LaunchPlace::NewTab,
+    });
+}
+
+/// Whether the router asked where a pending tab's folder is.
+fn probed(log: &FakeLog) -> bool {
+    log.wait_for(
+        |calls| {
+            calls
+                .iter()
+                .any(|c| matches!(c, Call::Locate(ContextKey::Probe(_), _)))
+        },
+        LIVENESS,
+    )
+}
+
+/// R4: a launch pending as the upgrade begins starts no terminal when its repo lookup is answered during it; the
+/// upgrade aborted, it is placed then.
+#[test]
+fn a_launch_pending_when_an_upgrade_begins_starts_no_terminal_until_it_ends() {
+    let dir = tempfile::tempdir().expect("dir");
+    let (mut fake, log) = FakeContext::new(HashMap::new());
+    fake.gate_probes = true;
+    let gate = fake.gate();
+    gate.close();
+    let older = Older::start_with(LIVENESS, |cfg| {
+        cfg.context = Box::new(fake);
+        cfg.intervals.placement_wait = LIVENESS * 3;
+    });
+    let mut c = older.server.connect();
+    let _ = first_terminal(&mut c);
+    launch_in(&c, dir.path());
+    assert!(probed(&log), "the launch never waited for its lookup");
+    let peer = older.request();
+    upgrading(&mut c);
+    // The lookup's answer reaches the router before this window's next message.
+    gate.release();
+    c.sync();
+    c.sync();
+    assert_eq!(
+        older.spawner.specs().len(),
+        1,
+        "a terminal started during the upgrade"
+    );
+    drop(peer);
+    let _ = aborted(&mut c);
+    c.wait_workspace(|w| w.tabs.len() == 2);
+    assert_eq!(older.spawner.specs().len(), 2);
+}
+
+/// R4: a tab whose placement falls due during the upgrade waits for its end, and is placed once it aborted.
+#[test]
+fn a_placement_due_during_an_upgrade_waits_for_its_end() {
+    let dir = tempfile::tempdir().expect("dir");
+    let (mut fake, log) = FakeContext::new(HashMap::new());
+    fake.answer_probes = false;
+    let wait = Duration::from_millis(300);
+    let older = Older::start_with(LIVENESS, |cfg| {
+        cfg.context = Box::new(fake);
+        cfg.intervals.placement_wait = wait;
+    });
+    let mut c = older.server.connect();
+    let _ = first_terminal(&mut c);
+    launch_in(&c, dir.path());
+    assert!(probed(&log), "the launch never waited for its lookup");
+    let peer = older.request();
+    upgrading(&mut c);
+    // Past the placement's deadline: a timer, so time must pass.
+    std::thread::sleep(wait * 2);
+    c.sync();
+    c.sync();
+    assert_eq!(
+        older.spawner.specs().len(),
+        1,
+        "a terminal started during the upgrade"
+    );
+    drop(peer);
+    let _ = aborted(&mut c);
+    c.wait_workspace(|w| w.tabs.len() == 2);
+    assert_eq!(older.spawner.specs().len(), 2);
 }

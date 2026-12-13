@@ -31,8 +31,13 @@ impl Router {
             return;
         }
         tracing::info!("the keeper asks this server to hand itself to a newer build");
-        let ready = exe_of(client).and_then(|exe| Ok((exe, self.handover_fds()?)));
-        let (exe, fds) = match ready {
+        let codec = self
+            .takeover
+            .codec
+            .clone()
+            .ok_or("this server cannot write its layouts as bytes");
+        let ready = exe_of(client).and_then(|exe| Ok((exe, codec?, self.handover_fds()?)));
+        let (exe, codec, fds) = match ready {
             Ok(ready) => ready,
             Err(why) => return self.tell_aborted(&why),
         };
@@ -51,7 +56,7 @@ impl Router {
             .collect();
         screens.sort_unstable_by_key(|(t, _)| *t);
         let out = peer::Outgoing {
-            layout: jetty_persist::encode_layout(&layout),
+            layout: codec.encode(&layout),
             screens,
             fds,
             saved,
@@ -162,7 +167,8 @@ impl Router {
     }
 
     /// The upgrade does not happen, `why`: the channel is shut down (the new server exits), the readers resume, the
-    /// saver goes on, the windows that waited attach, and every window is told `UpgradeAborted`. Nothing when no
+    /// saver goes on, the windows that waited attach, the tabs that waited are placed, and every window is told
+    /// `UpgradeAborted`. Nothing when no
     /// handoff runs, or once it handed over.
     pub(in crate::router) fn abort_takeover(&mut self, why: &str) {
         if !self.takeover.is_active() {
@@ -180,6 +186,10 @@ impl Router {
         for link in std::mem::take(&mut self.takeover.waiting) {
             self.attach(link);
         }
+        // Those whose lookup was not answered are placed by their deadline, from the next turn on.
+        for (p, ctx) in std::mem::take(&mut self.takeover.placements) {
+            self.place_tab(p, Some(ctx));
+        }
     }
 
     /// Tells every window the upgrade did not happen, `why`.
@@ -194,8 +204,8 @@ impl Router {
         });
     }
 
-    /// `Ready` came: relaunches every window as the new build, gives them `RELAUNCH_FLUSH` to read it, stops the
-    /// listeners with their socket files kept, cuts the windows that waited (they reach the new server), and has
+    /// `Ready` came: stops the listeners with their socket files kept, cuts the windows that waited (they reach the
+    /// new server), then relaunches every window as the new build, gives them `RELAUNCH_FLUSH` to read it, and has
     /// the thread send `Released` (bounded). The router ends after this turn.
     pub(super) fn release_to_new_server(&mut self, kept_layout: bool) {
         let Some(handoff) = self.takeover.current.take() else {
@@ -203,16 +213,18 @@ impl Router {
         };
         self.takeover.state = TakeoverState::Released;
         tracing::info!(kept_layout, "the new server is ready; handing over");
-        self.relaunch_windows(&handoff.exe, kept_layout);
-        self.flush_relaunches();
-        for link in std::mem::take(&mut self.takeover.waiting) {
-            link.hangup.shutdown();
-        }
-        // This process's copies close here; the socket files stay for the new server.
+        // Listening stops first: a window that relaunches from here on waits in the socket's queue for the new
+        // server, which holds a copy of it, and is never welcomed here in this build's protocol. This process's
+        // copies close here; the socket files stay for the new server.
         if let Some(listening) = self.listening.take() {
             drop(listening.release());
         }
         drop(self.agents.release_hooks());
+        for link in std::mem::take(&mut self.takeover.waiting) {
+            link.hangup.shutdown();
+        }
+        self.relaunch_windows(&handoff.exe, kept_layout);
+        self.flush_relaunches();
         let _ = handoff.thread.release.send(());
         match handoff.thread.released.recv_timeout(RELEASED_WAIT) {
             Ok(true) => tracing::info!("handed over to the new build's server"),

@@ -278,7 +278,11 @@ impl Router {
     }
 
     /// The earliest deadline of a pending tab.
+    /// None while an upgrade runs: the tabs wait for its end (see `takeover`).
     pub(super) fn next_placement(&self) -> Option<Instant> {
+        if self.takeover.is_active() {
+            return None;
+        }
         self.placement.next_deadline()
     }
 

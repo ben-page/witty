@@ -388,3 +388,24 @@ fn encode_then_decode_is_identity() {
     assert_eq!(v["workspaces"][0]["id"], 7);
     assert_eq!(v["workspaces"][0]["tabs"][0]["id"], 56);
 }
+
+/// The codec port is `encode_layout` and `decode_layout`: it round-trips, and tells a newer layout from bytes that
+/// are not one (an upgrade's fallback steps 1 and 2).
+#[test]
+fn the_layout_codec_round_trips_and_tells_newer_from_corrupt() {
+    let codec = JsonLayoutCodec;
+    let layout = with_ids();
+    assert_eq!(codec.encode(&layout), encode_layout(&layout));
+    assert_eq!(codec.decode(&codec.encode(&layout)), Ok(layout));
+    assert_eq!(
+        codec.decode(br#"{"version":4,"workspaces":[]}"#),
+        Err(LayoutDecodeError::Newer {
+            found: 4,
+            supported: 3
+        })
+    );
+    assert!(matches!(
+        codec.decode(b"not json"),
+        Err(LayoutDecodeError::Corrupt(_))
+    ));
+}

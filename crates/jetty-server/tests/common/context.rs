@@ -151,6 +151,8 @@ pub struct FakeContext {
     gate: FakeGate,
     /// Whether `locate` for a `Probe` key is answered (default `true`).
     pub answer_probes: bool,
+    /// Whether a `Probe` key's answer waits at the gate as a terminal's does (default `false`: at once).
+    pub gate_probes: bool,
 }
 
 impl FakeContext {
@@ -162,6 +164,7 @@ impl FakeContext {
             log: log.clone(),
             gate: FakeGate::new(),
             answer_probes: true,
+            gate_probes: false,
         };
         (fake, log)
     }
@@ -184,6 +187,7 @@ impl ContextSpawner for FakeContext {
             log,
             gate,
             answer_probes,
+            gate_probes,
         } = *self;
         gate.0.lock().expect("fake gate").sink = Some(Arc::clone(&sink));
         Box::new(FakeService {
@@ -191,6 +195,7 @@ impl ContextSpawner for FakeContext {
             log,
             gate,
             answer_probes,
+            gate_probes,
             sink,
             located: Mutex::new(HashMap::new()),
         })
@@ -202,6 +207,7 @@ struct FakeService {
     log: FakeLog,
     gate: FakeGate,
     answer_probes: bool,
+    gate_probes: bool,
     sink: Arc<dyn ContextSink>,
     /// Each terminal's last located folder.
     located: Mutex<HashMap<TerminalId, String>>,
@@ -218,10 +224,11 @@ impl ContextService for FakeService {
                     .expect("fake located")
                     .insert(t, cwd.clone());
             }
-            ContextKey::Probe(_) => {
+            ContextKey::Probe(_) if !self.gate_probes => {
                 self.sink.context(key, self.map.get(&cwd));
                 return;
             }
+            ContextKey::Probe(_) => {}
         }
         self.gate.answer(key, self.map.get(&cwd));
     }

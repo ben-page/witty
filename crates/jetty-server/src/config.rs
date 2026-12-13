@@ -10,7 +10,7 @@ use std::time::Duration;
 use crossbeam_channel::Receiver;
 use jetty_agents::AgentService;
 use jetty_core::{
-    ContextKey, ContextService, ContextSink, ContextSpawner, LayoutStore, SavedLayout,
+    ContextKey, ContextService, ContextSink, ContextSpawner, LayoutCodec, LayoutStore, SavedLayout,
     SessionStore, StatusThresholds, StoreError, TerminalId,
 };
 use jetty_pty::IntegrationDir;
@@ -82,6 +82,9 @@ pub struct ServerConfig {
     /// Copies of the locks the composition root holds for the server's run, which an upgrade hands to the newer
     /// build's server (ADR-0037). `None`: this server cannot hand itself over, and refuses an upgrade.
     pub locks: Option<ServerLocks>,
+    /// The layouts as bytes in the stored format, which an upgrade sends to the newer build's server (ADR-0037).
+    /// `None`: this server cannot hand itself over, and refuses an upgrade.
+    pub layout_codec: Option<Arc<dyn LayoutCodec>>,
 }
 
 /// Copies of the descriptors of the locks a server holds for its run: an upgrade sends them to the newer build's
@@ -104,7 +107,7 @@ impl ServerConfig {
     /// `spawner` and applies `settings` at start. Every other field has its
     /// production default; the composition root, a tool or a test sets the
     /// fields it needs: no saved layouts, no shell integration scripts, no
-    /// host name, no context, no agents, no tray helper, no keeper, no reloads and no locks to hand over.
+    /// host name, no context, no agents, no tray helper, no keeper, no reloads, and no locks or layout codec to hand over.
     #[must_use]
     pub fn new(
         store: Box<dyn SessionStore>,
@@ -131,6 +134,7 @@ impl ServerConfig {
             latency_trace: false,
             live: crossbeam_channel::never(),
             locks: None,
+            layout_codec: None,
         }
     }
 }

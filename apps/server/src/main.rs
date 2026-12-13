@@ -74,7 +74,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::Context;
-use jetty_persist::{JsonLayoutStore, JsonSessionStore};
+use jetty_persist::{JsonLayoutCodec, JsonLayoutStore, JsonSessionStore};
 use jetty_platform::{
     PlatformError, ServerLock, StateLock, config_path, connect_at, listen_at, lock_server,
     runtime_dir, socket_path_in, state_dir,
@@ -193,6 +193,7 @@ fn serve(run: &Foreground<'_>) -> anyhow::Result<()> {
     let spawner = jetty_server_app::test_hooks::spawner(spawner);
     let mut cfg = ServerConfig::new(Box::new(JsonSessionStore::new(&state)), spawner, at_start);
     cfg.layouts = Box::new(JsonLayoutStore::new(&state));
+    cfg.layout_codec = Some(Arc::new(JsonLayoutCodec));
     cfg.integration_dir = integration_dir;
     cfg.host_name = jetty_platform::host_name();
     cfg.context = context;

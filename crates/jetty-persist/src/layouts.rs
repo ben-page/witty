@@ -1,8 +1,9 @@
 //! The JSON-backed [`LayoutStore`]: the saved workspace layouts (ADR-0034).
 
 use jetty_core::{
-    AdapterId, AgentSessionId, ID_LIMIT, LayoutStore, RepoId, SavedAgent, SavedLayout, SavedPane,
-    SavedTab, SavedTerminal, SavedWorkspace, SplitDir, StoreError, TabId, TerminalId, WorkspaceId,
+    AdapterId, AgentSessionId, ID_LIMIT, LayoutCodec, LayoutDecodeError, LayoutStore, RepoId,
+    SavedAgent, SavedLayout, SavedPane, SavedTab, SavedTerminal, SavedWorkspace, SplitDir,
+    StoreError, TabId, TerminalId, WorkspaceId,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -329,6 +330,27 @@ pub fn encode_layout(layout: &SavedLayout) -> Vec<u8> {
 /// are not a layout.
 pub fn decode_layout(bytes: &[u8]) -> Result<SavedLayout, StoreError> {
     decode::<LayoutFormat>(bytes, "layout bytes").map(layout_of)
+}
+
+/// The [`LayoutCodec`] of `layouts.json`'s format: [`encode_layout`] and [`decode_layout`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct JsonLayoutCodec;
+
+impl LayoutCodec for JsonLayoutCodec {
+    fn encode(&self, layout: &SavedLayout) -> Vec<u8> {
+        encode_layout(layout)
+    }
+
+    fn decode(&self, bytes: &[u8]) -> Result<SavedLayout, LayoutDecodeError> {
+        decode_layout(bytes).map_err(|e| match e {
+            StoreError::Newer {
+                found, supported, ..
+            } => LayoutDecodeError::Newer { found, supported },
+            StoreError::Corrupt(why) => LayoutDecodeError::Corrupt(why),
+            // Decoding touches no storage; were it ever to, the bytes are still unread.
+            other @ StoreError::Io { .. } => LayoutDecodeError::Corrupt(other.to_string()),
+        })
+    }
 }
 
 impl LayoutStore for JsonLayoutStore {

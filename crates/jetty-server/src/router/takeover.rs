@@ -8,13 +8,15 @@
 //! - **`Paused`**: the keeper asked (`HandoffRequested`). Every terminal's reader was paused after its batch, under one
 //!   shared bound (each pause runs on its own thread: the slowest bounds the wait, `PAUSE_WAIT`); the layouts were
 //!   saved once and their saver is held; every window was told `Upgrading`. From here on no window input reaches a
-//!   terminal and nothing starts one: every command but `Sync` and `Detach` is dropped, and a window that attaches
-//!   waits until the upgrade ends. The thread answers the new server's `Hello` and sends the state part.
+//!   terminal and nothing starts one: every command but `Sync` and `Detach` is dropped, a window that attaches
+//!   waits until the upgrade ends, a tab waiting for its placement waits too (its deadline and its repo lookup's
+//!   answer are held), and any other start is refused (`Router::apply`). The thread answers the new server's `Hello` and sends the state part.
 //! - **`AwaitingReady`**: the state part is sent; the new server takes the terminals from the keeper and builds them.
-//! - **`Released`**: `Ready` came. Every window was sent `Relaunch` and given `RELAUNCH_FLUSH` to read it, the
-//!   listeners stopped accepting with their socket files kept, and `Released` sent (bounded); the router then ends
+//! - **`Released`**: `Ready` came. The listeners stopped accepting with their socket files kept, then every window
+//!   was sent `Relaunch` and given `RELAUNCH_FLUSH` to read it (one that relaunches at once waits in the socket's
+//!   queue for the new server), and `Released` sent (bounded); the router then ends
 //!   without dropping anything (`RouterEnd::HandedOver`), and the process exits 0: no terminal is ended, no state
-//!   saved.
+//!   saved, and a tab still waiting for its placement is not placed.
 //!
 //! Every stage before `Ready` is bounded by `Intervals::takeover_wait` (`TAKEOVER_STATE_WAIT`), from the request to
 //! the state part sent, then to `Ready`. An abort (a bound passing, the new server's `Abort`, the channel closing or
@@ -32,10 +34,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::Sender;
-use jetty_core::TerminalId;
+use jetty_core::{LayoutCodec, TerminalContext, TerminalId};
 use jetty_platform::SeqStream;
 use jetty_protocol::{ClientMsg, WirePath};
 
+use super::placement::PendingTab;
 use super::{Router, RouterMsg};
 use crate::ServerLocks;
 use crate::client::ClientLink;
@@ -79,10 +82,14 @@ pub(super) struct Takeover {
     last_id: u64,
     /// Windows that attached while a handoff ran, answered once it ends.
     waiting: Vec<ClientLink>,
+    /// Tabs whose repo lookup was answered while a handoff ran, placed once it ends.
+    placements: Vec<(PendingTab, TerminalContext)>,
     /// What the takeover thread reports into: the router's inbox.
     tx: Sender<RouterMsg>,
     /// The locks to hand over; `None`: this server refuses an upgrade.
     locks: Option<ServerLocks>,
+    /// The layouts as bytes; `None`: this server refuses an upgrade.
+    codec: Option<Arc<dyn LayoutCodec>>,
 }
 
 /// A handoff under way.
@@ -100,14 +107,20 @@ struct Handoff {
 }
 
 impl Takeover {
-    pub(super) fn new(tx: Sender<RouterMsg>, locks: Option<ServerLocks>) -> Self {
+    pub(super) fn new(
+        tx: Sender<RouterMsg>,
+        locks: Option<ServerLocks>,
+        codec: Option<Arc<dyn LayoutCodec>>,
+    ) -> Self {
         Self {
             state: TakeoverState::Idle,
             current: None,
             last_id: 0,
             waiting: Vec::new(),
+            placements: Vec::new(),
             tx,
             locks,
+            codec,
         }
     }
 
@@ -149,6 +162,20 @@ impl Takeover {
             return None;
         }
         Some(link)
+    }
+
+    /// Tab `p` and its repo lookup's answer `ctx` to place now, or `None` when they wait for the handoff under way
+    /// to end.
+    pub(super) fn hold_placement(
+        &mut self,
+        p: PendingTab,
+        ctx: TerminalContext,
+    ) -> Option<(PendingTab, TerminalContext)> {
+        if self.is_active() {
+            self.placements.push((p, ctx));
+            return None;
+        }
+        Some((p, ctx))
     }
 
     /// The handoff `id` names, if it is the one under way.

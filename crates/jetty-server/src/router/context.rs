@@ -112,7 +112,10 @@ impl Router {
             }
             ContextKey::Probe(id) => {
                 if let Some(p) = self.placement.answered(id) {
-                    self.place_tab(p, Some(ctx));
+                    // Placed once an upgrade under way ends, if it does not hand over (see `takeover`).
+                    if let Some((p, ctx)) = self.takeover.hold_placement(p, ctx) {
+                        self.place_tab(p, Some(ctx));
+                    }
                 }
             }
         }

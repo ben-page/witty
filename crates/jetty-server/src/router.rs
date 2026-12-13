@@ -295,7 +295,7 @@ impl Router {
                 jetty_platform::home_dir().and_then(|p| p.into_os_string().into_string().ok()),
             ),
             view_pace: ViewPace::new(cfg.intervals.view_pace),
-            takeover: Takeover::new(tx_takeover, cfg.locks),
+            takeover: Takeover::new(tx_takeover, cfg.locks, cfg.layout_codec),
         };
         router.apply_settings(cfg.settings);
         Ok(router)
@@ -422,7 +422,10 @@ impl Router {
         self.drop_overflowed();
         self.expire_takeover();
         self.expire_drop();
-        self.expire_placements();
+        // A tab waiting for its placement waits out an upgrade too (see `takeover`).
+        if !self.takeover.is_active() {
+            self.expire_placements();
+        }
         self.service_reruns();
         self.save_layouts_if_due();
         // After the message and the timers above, any of which can move a
@@ -744,6 +747,16 @@ impl Router {
         let mut persisted = false;
         while let Some(effect) = queue.pop_front() {
             match effect {
+                // While an upgrade runs nothing starts a terminal, whatever asks (a tab placed late, a workspace
+                // kept open): one started now would be missing from what the new server takes over, and read by
+                // both servers after the handover. It is refused, as a spawn that failed.
+                Effect::SpawnTerminal { id, .. } if self.takeover.is_active() => {
+                    tracing::warn!(
+                        terminal = id.get(),
+                        "a terminal would start during an upgrade; refused"
+                    );
+                    queue.extend(self.model.terminal_exited(id, self.now.unix));
+                }
                 Effect::SpawnTerminal { id, cwd, launch } => {
                     self.track_status(id);
                     match self.spawn(id, cwd.as_deref(), &launch) {

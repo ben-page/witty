@@ -120,6 +120,46 @@ pub trait LayoutStore: Send {
     fn save(&self, layout: &SavedLayout) -> Result<(), StoreError>;
 }
 
+/// Why [`LayoutCodec::decode`] gave no layout.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum LayoutDecodeError {
+    /// The bytes are a layout of a newer version than this build reads (an upgrade from a newer build, or a
+    /// downgrade). Nothing in them was read.
+    #[error("the layout is version {found}; this build reads up to version {supported}")]
+    Newer {
+        /// The version the bytes carry. A number too large for `u64` is shown as `u64::MAX`.
+        found: u64,
+        /// The newest version this build reads.
+        supported: u32,
+    },
+    /// The bytes are not a layout.
+    #[error("the layout cannot be read: {0}")]
+    Corrupt(String),
+}
+
+/// The saved layouts as bytes, in the stored format and its versions (ADR-0034), so they can travel without a file:
+/// an upgrade sends the older server's layouts to the newer one in them (ADR-0037).
+///
+/// Contract, for every implementation:
+/// - **Thread.** Shared as `Arc<dyn LayoutCodec>`, so it is [`Send`] and [`Sync`]; any thread may call either method.
+/// - **Blocking.** Neither touches storage; both are pure transformations of their input.
+/// - **Round trip.** `decode(&encode(layout))` gives `layout` back, up to what [`LayoutStore::load`] would drop of a
+///   saved one.
+/// - **Versions.** `decode` reads the bytes of this build's version and of every older one (migrated); bytes of a
+///   newer version are [`LayoutDecodeError::Newer`], anything else that is not a layout
+///   [`LayoutDecodeError::Corrupt`].
+pub trait LayoutCodec: Send + Sync {
+    /// `layout` as bytes of this build's version.
+    fn encode(&self, layout: &SavedLayout) -> Vec<u8>;
+
+    /// The layout in `bytes`.
+    ///
+    /// # Errors
+    /// [`LayoutDecodeError::Newer`] for a newer version, [`LayoutDecodeError::Corrupt`] for bytes that are not a
+    /// layout.
+    fn decode(&self, bytes: &[u8]) -> Result<SavedLayout, LayoutDecodeError>;
+}
+
 /// Persistence of [`ClientState`]. A missing store loads as the default.
 ///
 /// Contract, for every implementation:
