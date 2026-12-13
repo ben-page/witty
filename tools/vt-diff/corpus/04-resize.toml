@@ -251,7 +251,7 @@ steps = [ { bytes = 'a\r\nbcdefgh' }, { resize = [10, 2] } ]
 principle = 4
 sources = [
   "kitty kitty/screen.c, screen_resize() (https://github.com/kovidgoyal/kitty, master e970d21 read 2026-12-08): 'if (is_main && OPT(scrollback_fill_enlarged_window))' guards pulling history lines onto an enlarged screen, and kitty/options/definition.py declares 'scrollback_fill_enlarged_window' with default 'no': by default kitty does not pull scrollback down on a resize",
-  "Ghostty src/terminal/PageList.zig, resizeCols() (line 1424): \"The active area is always the last `rows` rows, so a reflow that changes the number of rows our text needs slides the active area over the content.\" with 'pull_scrollback: bool = true' (Resize options, line 1264): by default Ghostty pulls scrollback onto the screen (the two disagree, so the plan's rule stands: the screen top stays)",
+  "Ghostty src/terminal/PageList.zig, resizeCols() (line 1424): \"The active area is always the last `rows` rows, so a reflow that changes the number of rows our text needs slides the active area over the content.\" with 'pull_scrollback: bool = true' (Resize options, line 1264): by default Ghostty pulls scrollback onto the screen (the two disagree, so jetty-vt's rule stands: the screen top stays)",
   "jetty-vt inventory (docs/engineering/vt-inventory.md), Resize: columns: \"Reflow the primary screen by soft wraps; alternate screen truncates\" - \"The cursor reflows with its text; the saved cursor is only clamped.\"",
 ]
 [case.expect]
