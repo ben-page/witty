@@ -1101,7 +1101,7 @@ fn overview_preview_paste_sends_when_bracketed() {
 /// window holds a screen for 9. `streamed`: an update streamed for 9 reached
 /// the preview (4 columns wide, unlike the window's 80); the preview keeps it
 /// only while it streams 9.
-fn previewing_nine(in_workspace: bool, own: bool, streamed: bool) -> ClientApp {
+pub(super) fn previewing_nine(in_workspace: bool, own: bool, streamed: bool) -> ClientApp {
     let mut app = ClientApp::for_test();
     let other = if in_workspace { term(9) } else { term(2) };
     app.show(split(SplitDir::Right, term(1), other));

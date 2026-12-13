@@ -1,10 +1,13 @@
 //! Input-method composition in the window. `Event::Ime` goes to what has the keyboard
 //! ([`ImeTarget`]): the keyboard's terminal (`key_target`, the scratch terminal when it has the
-//! keyboard), the open search bar or the Overview's search box. In a terminal the preedit is drawn
-//! into its grid (the overlay of [`TermView::set_preedit`]) and a commit goes there as
-//! `ClientMsg::Text` (typed input; the server encodes it); in a field the field draws the preedit
-//! after its text and a commit is typed into it. While a preedit shows no key press, repeat or text
-//! reaches the target. Once a frame the window tells egui where the caret is ([`IMEOutput`],
+//! keyboard), the open search bar, the Overview's search box, or the terminal the Overview's
+//! preview shows while the preview has the keys. In a terminal the preedit is drawn into its grid
+//! (the overlay of [`TermView::set_preedit`]) and a commit goes there as `ClientMsg::Text` (typed
+//! input; the server encodes it); for the preview, into the screen the preview paints (the
+//! window's own view of the terminal, else the streamed one), whose copy shows it through the
+//! crop, and a commit goes to the previewed terminal as the preview's typed text does. In a field
+//! the field draws the preedit after its text and a commit is typed into it. While a preedit
+//! shows no key press, repeat or text reaches the target. Once a frame the window tells egui where the caret is ([`IMEOutput`],
 //! purpose `Terminal` or `Normal`) while IME is allowed, and nothing otherwise, which turns the
 //! platform's IME off. The decisions are pure ([`ImeUi`], [`target_of`], [`allowed`],
 //! [`cursor_rect`]); the `ClientApp` methods apply them.
@@ -28,6 +31,8 @@ pub(crate) enum ImeTarget {
     SearchBar(TerminalId),
     /// The Overview's search box, with the keys in it.
     OverviewSearch,
+    /// The terminal the Overview's preview shows, with the keys in the preview.
+    Preview(TerminalId),
 }
 
 impl ImeTarget {
@@ -35,7 +40,7 @@ impl ImeTarget {
     #[must_use]
     pub(super) const fn purpose(self) -> egui::IMEPurpose {
         match self {
-            Self::Terminal(_) => egui::IMEPurpose::Terminal,
+            Self::Terminal(_) | Self::Preview(_) => egui::IMEPurpose::Terminal,
             Self::SearchBar(_) | Self::OverviewSearch => egui::IMEPurpose::Normal,
         }
     }
@@ -161,7 +166,8 @@ impl ImeUi {
 
 /// What the input method serves for `owner` ([`InputOwner`]): the terminal that owns the keys,
 /// the open search bar (`bar`, the terminal it searches: of the keyboard modes it alone takes
-/// text), or the Overview's search box while the keys are in it (`box_has_keys`). Nothing for a
+/// text), the Overview's search box while the keys are in it (`box_has_keys`), or the Overview's
+/// typing target (`typing`: the previewed terminal while the preview has the keys). Nothing for a
 /// dialog (its text fields are egui's, which set the input method themselves), menu mode,
 /// another keyboard mode, the rest of the Overview or an empty window.
 #[must_use]
@@ -169,10 +175,12 @@ pub(super) fn target_of(
     owner: InputOwner,
     bar: Option<TerminalId>,
     box_has_keys: bool,
+    typing: Option<TerminalId>,
 ) -> Option<ImeTarget> {
     match owner {
         InputOwner::Dialog | InputOwner::Menu(_) | InputOwner::Nobody => None,
-        InputOwner::Overview => box_has_keys.then_some(ImeTarget::OverviewSearch),
+        InputOwner::Overview if box_has_keys => Some(ImeTarget::OverviewSearch),
+        InputOwner::Overview => typing.map(ImeTarget::Preview),
         InputOwner::Mode => bar.map(ImeTarget::SearchBar),
         InputOwner::Ime(t) | InputOwner::Terminal(t) => Some(ImeTarget::Terminal(t)),
     }
@@ -206,9 +214,10 @@ pub(super) fn cursor_rect(
 impl ClientApp {
     /// Handles a unit of `Event::Ime` (always consumed), and while a preedit shows, consumes
     /// key presses and repeats (with their text) and `Text` (releases pass). The preedit is
-    /// drawn into the keyboard's terminal, or by the field that has the keys; a commit goes to
-    /// the terminal as `ClientMsg::Text` through `send_text` (typed input: it returns the
-    /// terminal to the live screen and clears the selection), or is typed into the field. While
+    /// drawn into the keyboard's terminal, the screen the preview paints, or by the field that
+    /// has the keys; a commit goes to the terminal as `ClientMsg::Text` through `send_text`
+    /// (typed input: it returns the terminal to the live screen and clears the selection), to
+    /// the previewed terminal as the preview's typed text, or is typed into the field. While
     /// IME is not allowed, what the platform still sends is neither shown nor typed. Nor is what
     /// it sends for a preedit shown in a target that has since lost the keyboard (the
     /// composition ends there at the next unit), up to the frame's output, which carries the interrupt: winit
@@ -256,6 +265,9 @@ impl ClientApp {
             self.overview
                 .as_ref()
                 .is_some_and(crate::overview::overlay::OverviewState::searching),
+            self.overview
+                .as_ref()
+                .and_then(crate::overview::overlay::OverviewState::typing_target),
         )
     }
 
@@ -266,7 +278,9 @@ impl ClientApp {
         allowed(self.settings.get().keyboard.ime, focused, self.ime_target())
     }
 
-    /// Types a commit into what has the keys: the terminal as text, a field into its query.
+    /// Types a commit into what has the keys: the terminal as text, the previewed terminal as
+    /// the preview's text (never `send_text`, which aims at the window's keyboard terminal), a
+    /// field into its query.
     fn ime_commit(&mut self, text: String) {
         match self.ime_target() {
             Some(ImeTarget::Terminal(_)) => self.send_text(text),
@@ -276,19 +290,32 @@ impl ClientApp {
                     ov.type_commit(&text);
                 }
             }
+            Some(ImeTarget::Preview(_)) => {
+                if let Some(ov) = &mut self.overview {
+                    ov.type_text_into_preview(text);
+                }
+            }
             None => {}
         }
     }
 
     /// Once a frame, after the pointer (the keyboard's target and the cursor are this
     /// frame's): ends a preedit IME may no longer show or whose target lost the keyboard,
-    /// draws the preedit again into a terminal's view that dropped it (a new size) or had none,
-    /// and sets `PlatformOutput::ime` while IME is allowed. Otherwise `ime` stays as it is
-    /// (`None`, or a dialog's text field's), and egui-winit turns the platform's IME off. For a
-    /// terminal the rect is its grid and the caret its cursor cell; `area` (the panes area)
-    /// stands in until it has a rect and a screen, and for a field until the field is drawn
-    /// later in the frame ([`Self::ime_field_drawn`]). Allocates nothing.
-    pub(super) fn ime_output(&mut self, ui: &egui::Ui, area: egui::Rect) {
+    /// draws the preedit again into a terminal's view (or the preview's screen) that dropped it
+    /// (a new size) or had none, and sets `PlatformOutput::ime` while IME is allowed. Otherwise
+    /// `ime` stays as it is (`None`, or a dialog's text field's), and egui-winit turns the
+    /// platform's IME off. For a terminal the rect is its grid and the caret its cursor cell;
+    /// for the preview, the preview's grid rect (`preview`, the Overview's this frame) and the
+    /// caret in the copy it paints (the cursor less the crop's first row and column, so the
+    /// column follow keeps it inside). `area` (the panes area) stands in until it has a rect and
+    /// a screen, and for a field until the field is drawn later in the frame
+    /// ([`Self::ime_field_drawn`]). Allocates nothing.
+    pub(super) fn ime_output(
+        &mut self,
+        ui: &egui::Ui,
+        area: egui::Rect,
+        preview: Option<egui::Rect>,
+    ) {
         let allowed = self.ime_allowed();
         let target = self.ime_target();
         if let Some(t) = self.ime.boundary(target, allowed) {
@@ -300,29 +327,16 @@ impl ClientApp {
         let Some(target) = target.filter(|_| allowed) else {
             return;
         };
-        let term = match target {
-            ImeTarget::Terminal(t) => Some(t),
-            ImeTarget::SearchBar(_) | ImeTarget::OverviewSearch => None,
-        };
-        if self.ime.showing()
-            && term
-                .and_then(|t| self.mirror.term(t))
-                .is_some_and(|v| !v.has_preedit())
-        {
+        if self.ime.showing() && self.ime_screen(target).is_some_and(|v| !v.has_preedit()) {
             self.ime_redraw();
         }
-        let grid = term.and_then(|t| self.inner_of(t));
-        let view = term.and_then(|t| self.mirror.term(t));
-        let (rect, cursor) = match (grid, view) {
-            (Some(grid), Some(v)) => {
-                // The drawn cursor: the caret while composing. Kept on the grid.
-                let c = v.grid.cursor;
-                let col = c.col.min(v.grid.cols().saturating_sub(1));
-                let row = c.row.min(v.grid.rows().saturating_sub(1));
-                (grid, cursor_rect(grid, self.cell_px, self.ppp, col, row))
-            }
-            _ => (area, egui::Rect::from_min_size(area.min, egui::Vec2::ZERO)),
+        let placed = match target {
+            ImeTarget::Terminal(t) => self.terminal_caret(t),
+            ImeTarget::Preview(_) => preview.and_then(|grid| self.preview_caret(grid)),
+            ImeTarget::SearchBar(_) | ImeTarget::OverviewSearch => None,
         };
+        let (rect, cursor) =
+            placed.unwrap_or((area, egui::Rect::from_min_size(area.min, egui::Vec2::ZERO)));
         self.ime.output_for = Some(target);
         ui.output_mut(|o| {
             o.ime = Some(IMEOutput {
@@ -332,6 +346,40 @@ impl ClientApp {
                 should_interrupt_composition: interrupt,
             });
         });
+    }
+
+    /// The screen a preedit for `target` is drawn into: the terminal's view, or the screen the
+    /// preview paints ([`OverviewState::screen`](crate::overview::overlay::OverviewState::screen));
+    /// none for a field.
+    fn ime_screen(&self, target: ImeTarget) -> Option<&TermView> {
+        match target {
+            ImeTarget::Terminal(t) => self.mirror.term(t),
+            ImeTarget::Preview(t) => {
+                let own = Self::own_screen(&self.mirror, t);
+                self.overview.as_ref()?.screen(own)
+            }
+            ImeTarget::SearchBar(_) | ImeTarget::OverviewSearch => None,
+        }
+    }
+
+    /// A terminal's grid rect and its drawn cursor cell (the caret while composing), kept on
+    /// the grid; `None` until it has a rect and a screen.
+    fn terminal_caret(&self, t: TerminalId) -> Option<(egui::Rect, egui::Rect)> {
+        let grid = self.inner_of(t)?;
+        let g = &self.mirror.term(t)?.grid;
+        let col = g.cursor.col.min(g.cols().saturating_sub(1));
+        let row = g.cursor.row.min(g.rows().saturating_sub(1));
+        Some((grid, cursor_rect(grid, self.cell_px, self.ppp, col, row)))
+    }
+
+    /// The preview's grid rect `grid` and the caret's cell in the copy it paints (synced here
+    /// as the frame prepares it, so the crop and the column follow are this frame's), kept on
+    /// the copy; `None` with no screen to paint.
+    fn preview_caret(&mut self, grid: egui::Rect) -> Option<(egui::Rect, egui::Rect)> {
+        let shown = self.preview_grid(grid)?;
+        let col = shown.cursor.col.min(shown.cols().saturating_sub(1));
+        let row = shown.cursor.row.min(shown.rows().saturating_sub(1));
+        Some((grid, cursor_rect(grid, self.cell_px, self.ppp, col, row)))
     }
 
     /// A field drawn this frame (`target`, at `rect`, its caret at `caret`) gives the platform
@@ -362,29 +410,71 @@ impl ClientApp {
         }
     }
 
-    /// Gives the preedit to what has the keys: drawn into the keyboard's terminal (or removed
-    /// when none shows); a field draws it from [`ImeUi::preedit_in`]. An overlay still in
-    /// another terminal leaves it first.
+    /// Gives the preedit to what has the keys: drawn into the keyboard's terminal or the screen
+    /// the preview paints (or removed when none shows); a field draws it from
+    /// [`ImeUi::preedit_in`]. An overlay still in another terminal leaves it first, and one in a
+    /// screen the preview no longer paints (streamed to own or back) leaves that.
     fn ime_redraw(&mut self) {
         let target = self.ime_target();
         if let Some(old) = self.ime.target.filter(|t| Some(*t) != target) {
             self.ime_remove(old);
         }
         self.ime.target = if self.ime.showing() { target } else { None };
-        if let Some(ImeTarget::Terminal(t)) = target
-            && let Some(v) = self.mirror.term_mut(t)
-        {
-            self.ime.draw(v);
+        match target {
+            Some(ImeTarget::Terminal(t)) => {
+                if let Some(v) = self.mirror.term_mut(t) {
+                    self.ime.draw(v);
+                }
+            }
+            Some(ImeTarget::Preview(t)) => {
+                self.ime_remove(ImeTarget::Preview(t));
+                if let Some(v) =
+                    Self::previewed_screen_mut(&mut self.mirror, self.overview.as_mut(), t)
+                {
+                    self.ime.draw(v);
+                }
+                if let Some(ov) = &mut self.overview {
+                    ov.screen_changed(t);
+                }
+            }
+            Some(ImeTarget::SearchBar(_) | ImeTarget::OverviewSearch) | None => {}
         }
     }
 
-    /// Removes the preedit overlay from a terminal's view; a field drew it from the
-    /// composition, so it has nothing to remove.
-    fn ime_remove(&mut self, target: ImeTarget) {
-        if let ImeTarget::Terminal(term) = target
-            && let Some(v) = self.mirror.term_mut(term)
+    /// The screen the Overview's preview paints changed (its terminal joined or left the
+    /// window's workspace): a preedit still the preview's leaves the old screen and is drawn
+    /// into the new. One whose target changed is left to the frame's boundary, which ends it.
+    pub(super) fn ime_preview_screen_changed(&mut self) {
+        if matches!(self.ime.target, Some(ImeTarget::Preview(_)))
+            && self.ime.target == self.ime_target()
         {
-            v.set_preedit(None);
+            self.ime_redraw();
+        }
+    }
+
+    /// Removes the preedit overlay from a terminal's view, or from every screen of the
+    /// previewed terminal (the window's copy and the streamed one: the preview may paint
+    /// another than the one it was drawn into); a field drew it from the composition, so it has
+    /// nothing to remove.
+    fn ime_remove(&mut self, target: ImeTarget) {
+        match target {
+            ImeTarget::Terminal(term) => {
+                if let Some(v) = self.mirror.term_mut(term) {
+                    v.set_preedit(None);
+                }
+            }
+            ImeTarget::Preview(term) => {
+                if let Some(v) = self.mirror.term_mut(term) {
+                    v.set_preedit(None);
+                }
+                if let Some(ov) = &mut self.overview {
+                    if let Some(v) = ov.streamed_screen_mut(term) {
+                        v.set_preedit(None);
+                    }
+                    ov.screen_changed(term);
+                }
+            }
+            ImeTarget::SearchBar(_) | ImeTarget::OverviewSearch => {}
         }
     }
 }
@@ -544,7 +634,63 @@ mod tests {
             ),
         ];
         for (why, owner, bar, box_has_keys, want) in cases {
-            assert_eq!(target_of(owner, bar, box_has_keys), want, "{why}");
+            assert_eq!(target_of(owner, bar, box_has_keys, None), want, "{why}");
+        }
+    }
+
+    #[test]
+    fn the_overview_serves_its_preview_while_the_preview_has_the_keys() {
+        // Why, the owner, whether the search box has the keys, the typing
+        // target, and the target.
+        type Case = (
+            &'static str,
+            InputOwner,
+            bool,
+            Option<TerminalId>,
+            Option<ImeTarget>,
+        );
+        let nine = TerminalId::from(9);
+        let typing = Some(nine);
+        let cases: [Case; 6] = [
+            (
+                "the preview has the keys",
+                InputOwner::Overview,
+                false,
+                typing,
+                Some(ImeTarget::Preview(nine)),
+            ),
+            (
+                "the list has the keys",
+                InputOwner::Overview,
+                false,
+                None,
+                None,
+            ),
+            (
+                "the search box has the keys",
+                InputOwner::Overview,
+                true,
+                None,
+                Some(ImeTarget::OverviewSearch),
+            ),
+            (
+                "menu mode over the Overview",
+                InputOwner::Menu(Over::Overview),
+                false,
+                typing,
+                None,
+            ),
+            ("dialog", InputOwner::Dialog, false, typing, None),
+            (
+                "a terminal: the typing target is the Overview's",
+                InputOwner::Terminal(t1()),
+                false,
+                typing,
+                on(t1()),
+            ),
+        ];
+        for (why, owner, box_has_keys, typing, want) in cases {
+            assert_eq!(target_of(owner, None, box_has_keys, typing), want, "{why}");
         }
     }
 
@@ -571,17 +717,22 @@ mod tests {
             ImeTarget::OverviewSearch.purpose(),
             egui::IMEPurpose::Normal
         );
+        assert_eq!(
+            ImeTarget::Preview(t1()).purpose(),
+            egui::IMEPurpose::Terminal,
+            "the preview types into a terminal"
+        );
     }
 
     #[test]
     fn menu_mode_disallows_ime() {
         let owner = InputOwner::Menu(Over::Panes);
-        assert!(!allowed(true, true, target_of(owner, None, false)));
+        assert!(!allowed(true, true, target_of(owner, None, false, None)));
         // Menu mode starting while composing ends the preedit and asks for an interrupt.
         let term = TerminalId::from(1);
         let mut v = view(20, 4, 3, 1);
         let mut ime = composing("ni", term, &mut v);
-        let allowed_now = allowed(true, true, target_of(owner, None, false));
+        let allowed_now = allowed(true, true, target_of(owner, None, false, None));
         assert_eq!(ime.boundary(on(term), allowed_now), on(term));
         assert!(!ime.showing());
         assert!(ime.take_interrupt());

@@ -215,12 +215,15 @@ Jetty works with input methods such as fcitx5 and IBus, for Chinese, Japanese, K
   composition.
 - The search bar and the Overview's search box take input methods too: the preedit shows after the query, and committing
   types into the query.
+- In the Overview, with the keys in the preview, the preedit shows in the preview at the previewed terminal's cursor
+  (and in its pane, when this window shows that terminal), and committing types into the previewed terminal. Selecting
+  another row, moving the keys out of the preview or closing the Overview cancels the composition.
 - Input methods are off in terminals while a dialog, menu mode, resize mode, select mode, the search bar or the Overview
   is open, when no terminal is open, and while the window does not have focus. In the Overview they work only in its
-  search box. Text fields in dialogs and the palette take input methods as usual.
+  search box and its preview. Text fields in dialogs and the palette take input methods as usual.
 
-Set `ime = false` in the `[keyboard]` table of `config.toml` to turn input methods off in terminals and in the search
-bar and the Overview's search box (see [settings](settings.md)). The setting applies at once.
+Set `ime = false` in the `[keyboard]` table of `config.toml` to turn input methods off in terminals, the search bar
+and the Overview's search box and preview (see [settings](settings.md)). The setting applies at once.
 
 ## Programs that read keys precisely
 

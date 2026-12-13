@@ -322,7 +322,7 @@ impl ClientApp {
         self.update_search_highlights();
         self.update_select_cursor();
         // After the geometry, the pointer and the cursor: they are this frame's.
-        self.ime_output(ui, area);
+        self.ime_output(ui, area, overview.as_ref().map(|(_, grid)| *grid));
         // Ending a preedit above put the program's cursor back over select mode's.
         self.update_select_cursor();
         LaidOut { overview, picked }

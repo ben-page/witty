@@ -18,7 +18,10 @@
 //! the part that fits, at the window's font size: the columns from the left
 //! and the rows [`visible_rows`] picks. It is copied only when the
 //! terminal's screen, the terminal or the fit changed, and only changed
-//! rows are marked for the renderer.
+//! rows are marked for the renderer. An input method's preedit drawn into
+//! the source is copied with its cells, and the copy's cursor (the caret
+//! while a preedit shows) is the source's less the crop's first row and
+//! column: the window places the platform's caret from it.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -301,6 +304,27 @@ impl PreviewState {
         self.shown.mark_stale();
     }
 
+    /// The streamed screen of `term`, to draw the input method's preedit
+    /// into (the screen [`source`](Self::source) reads when the window has
+    /// no copy of `term`); `None` when `term` is not streamed or no update
+    /// arrived yet. The copy follows at the next sync.
+    pub(crate) fn streamed_screen_mut(&mut self, term: TerminalId) -> Option<&mut TermView> {
+        let stream = self.stream.as_mut().filter(|s| s.term == term)?;
+        self.shown.mark_stale();
+        stream.screen.as_mut()
+    }
+
+    /// Types `text` into the previewed terminal as `ClientMsg::Text`, the
+    /// path a key's text takes (an input method's commit).
+    pub(super) fn type_text(&mut self, text: String, effects: &mut Vec<Effect>) {
+        let Some(term) = self.term else { return };
+        self.typed = Some(term);
+        effects.push(match WireText::try_new(text) {
+            Ok(text) => Effect::Send(ClientMsg::Text { term, text }),
+            Err(e) => Effect::Notice(format!("Not typed: {e}")),
+        });
+    }
+
     /// Takes the streamed screen (a streamed terminal that joined the
     /// window's workspace: its updates go to the window's copy now).
     pub(super) fn take_screen(&mut self) -> Option<TermView> {
@@ -482,15 +506,7 @@ impl PreviewState {
                         effects.push(Effect::Send(ClientMsg::Key { term, event }));
                     }
                 }
-                Routed::Text(text) => {
-                    if let Some(term) = term {
-                        self.typed = Some(term);
-                        effects.push(match WireText::try_new(text) {
-                            Ok(text) => Effect::Send(ClientMsg::Text { term, text }),
-                            Err(e) => Effect::Notice(format!("Not typed: {e}")),
-                        });
-                    }
-                }
+                Routed::Text(text) => self.type_text(text, effects),
                 Routed::Paste(text) => {
                     // Only into the terminal it was asked for, still
                     // previewed; otherwise dropped.

@@ -167,6 +167,9 @@ impl ClientApp {
             self.mirror.adopt_term(t, v);
         }
         ov.set_own(self.mirror.workspace_terms());
+        // The screen the preview paints may have changed (streamed to own or
+        // back): a preedit leaves the old one and is drawn into the new.
+        self.ime_preview_screen_changed();
     }
 
     /// Whether the previewed `term` has bracketed paste on: its screen as
@@ -187,12 +190,28 @@ impl ClientApp {
     /// The window's own copy of `term`, only while it is in this workspace
     /// (a copy of any other terminal would be stale). An associated function of
     /// the mirror, so the overlay can be borrowed mutably beside it.
-    fn own_screen(mirror: &Mirror, term: TerminalId) -> Option<&TermView> {
+    pub(super) fn own_screen(mirror: &Mirror, term: TerminalId) -> Option<&TermView> {
         if mirror.in_workspace(term) {
             mirror.term(term)
         } else {
             None
         }
+    }
+
+    /// The screen the preview paints for `term`, to draw the input
+    /// method's preedit into: the window's own copy while `term` is in its
+    /// workspace and the window has one, else the streamed screen (the rule
+    /// of [`OverviewState::screen`]). An associated function, so the input
+    /// method's state can be borrowed beside it.
+    pub(super) fn previewed_screen_mut<'a>(
+        mirror: &'a mut Mirror,
+        overview: Option<&'a mut OverviewState>,
+        term: TerminalId,
+    ) -> Option<&'a mut TermView> {
+        if Self::own_screen(mirror, term).is_some() {
+            return mirror.term_mut(term);
+        }
+        overview?.streamed_screen_mut(term)
     }
 
     /// Rebuilds the rows if their inputs changed and carries out what that

@@ -336,6 +336,18 @@ impl OverviewState {
         );
     }
 
+    /// Types an input method's commit into the previewed terminal (see
+    /// [`PreviewState::type_text`]).
+    pub(crate) fn type_text_into_preview(&mut self, text: String) {
+        self.preview.type_text(text, &mut self.effects);
+    }
+
+    /// The streamed screen of `term`, to draw a preedit into (see
+    /// [`PreviewState::streamed_screen_mut`]).
+    pub(crate) fn streamed_screen_mut(&mut self, term: TerminalId) -> Option<&mut TermView> {
+        self.preview.streamed_screen_mut(term)
+    }
+
     /// A paste asked for in the preview arrived after the keyboard left it:
     /// dropped, and the pin with it.
     pub(super) fn drop_paste(&mut self) {

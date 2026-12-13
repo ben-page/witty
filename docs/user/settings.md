@@ -195,7 +195,7 @@ See [keyboard](keyboard.md).
 | Setting | Default | Range |
 |---|---|---|
 | `kitty_protocol` | `true` | `true` or `false`; programs may use the kitty keyboard protocol. Applies to terminals started after a change. Off: programs see a terminal without the protocol and get the old key encoding |
-| `ime` | `true` | `true` or `false`; applied at once. Off: no input method composes in terminals, the search bar or the Overview's search box (text fields in dialogs and the palette still do) |
+| `ime` | `true` | `true` or `false`; applied at once. Off: no input method composes in terminals, the search bar or the Overview's search box and preview (text fields in dialogs and the palette still do) |
 
 A running terminal keeps the `kitty_protocol` it started with. See [keyboard](keyboard.md).
 

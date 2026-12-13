@@ -218,7 +218,7 @@ fn the_platform_is_told_where_the_search_boxs_caret_is() {
 }
 
 #[test]
-fn the_overview_runs_the_input_method_only_in_its_search_box() {
+fn the_overview_runs_the_input_method_only_in_its_search_box_and_preview() {
     let mut app = with_overview();
     assert_eq!(
         app.frame(Vec::new()).platform_output.ime,
