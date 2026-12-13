@@ -34,9 +34,10 @@
 //! - A client window's session (`window.rs`, feature `window-session`): the traits `WindowSession` (pumped per
 //!   frame, the key tap, closed with the window) and `TokenSource` (tokens) and `Activator` (raising), and
 //!   `window_session`, which makes the one that applies to a window: the Wayland session with feature `wayland`,
-//!   none elsewhere.
+//!   the X11 session with feature `x11` (`X11Session`, on a pure-Rust `x11rb` connection of its own, which also
+//!   serves the tray's `server_time` and `click_token`), none elsewhere.
 //! - Desktop modules (the font, opening files and URLs, the XDG settings portal, the Wayland session and its key
-//!   tap) name the desktop's interfaces and may use `std::os::unix` for what they speak.
+//!   tap, the X11 session) name the desktop's interfaces and may use `std::os::unix` for what they speak.
 //!
 //! On a target with no implementation yet (Windows) the root holds only the portable names: the error, the
 //! activation token, `launch`, the font question, the editor plan, the key tap's types and the window session
@@ -78,6 +79,8 @@ mod unix;
 mod wayland;
 #[cfg(feature = "window-session")]
 mod window;
+#[cfg(feature = "x11")]
+mod x11;
 #[cfg(feature = "wayland")]
 mod xkb;
 
@@ -152,6 +155,8 @@ pub use unix::time::{monotonic_ns, next_local_midnight};
 pub use wayland::WaylandSession;
 #[cfg(feature = "window-session")]
 pub use window::{Activator, TokenSource, WindowSession, window_session};
+#[cfg(feature = "x11")]
+pub use x11::{X11Session, click_token, server_time, token_time};
 
 /// The contract suites for this crate's ports, for adapter crates' own tests.
 #[cfg(any(test, feature = "conformance"))]

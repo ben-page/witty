@@ -16,6 +16,9 @@ thiserror.workspace = true
 wayland-client = { workspace = true, optional = true }
 wayland-backend = { workspace = true, optional = true, features = ["client_system", "dlopen"] }
 wayland-protocols = { workspace = true, optional = true, features = ["client", "staging"] }
+# Feature `x11` (the X11 session for client windows, and the tray's click tokens): its own connection through
+# x11rb's pure-Rust `RustConnection` (no libxcb, no `unsafe`), never the toolkit's.
+x11rb = { workspace = true, optional = true }
 # Feature `window-session` (the window handles the window session traits take).
 raw-window-handle = { workspace = true, optional = true }
 # Feature `desktop-settings` (the desktop's settings, read through the XDG settings portal on the session bus).
@@ -40,7 +43,7 @@ conformance = []
 ## `portable-pty`.
 pty = ["dep:portable-pty"]
 ## A client window's session (`window.rs`): the `WindowSession` and `Activator` traits and the `window_session`
-## factory, which finds no session unless an implementation's feature (`wayland`) is on. Names only
+## factory, which finds no session unless an implementation's feature (`wayland`, `x11`) is on. Names only
 ## `raw-window-handle`, so it builds on every target.
 window-session = ["dep:raw-window-handle"]
 ## eframe's Wayland connection as a session (`WaylandSession`, a `WindowSession`): xdg-activation (its `Activator`:
@@ -53,6 +56,11 @@ wayland = [
     "dep:wayland-protocols",
     "dep:xkbcommon-dl",
 ]
+## The X11 session (`X11Session`, a `WindowSession`) on a connection of its own to `DISPLAY`: its `Activator` sends
+## `_NET_ACTIVE_WINDOW` with the time in the token's `_TIME` suffix, and ends the token's startup notification. Also
+## `server_time` and `click_token`, which the tray uses to make a token for a click it received. jetty-ui turns it on
+## only for Unix targets other than macOS. Unix only (the server time's bounded wait polls the socket).
+x11 = ["window-session", "dep:x11rb"]
 ## The desktop's settings through the XDG settings portal (`jetty-dbus`): the desktop's monospace font for
 ## `MonospaceFamilies`. Only jetty-ui enables it; the server never links D-Bus (ADR-0021). The desktop and Pango
 ## tests run only with it: `cargo test -p jetty-platform` alone skips them, and the gate's `cargo test --workspace`

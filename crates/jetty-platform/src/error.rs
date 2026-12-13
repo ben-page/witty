@@ -55,6 +55,14 @@ pub enum PlatformError {
         /// The underlying error, as text (the Wayland crates' error types stay out of this API).
         message: String,
     },
+    /// An X11 request or the X11 connection failed.
+    #[error("x11 {context}: {message}")]
+    X11 {
+        /// What was being attempted.
+        context: &'static str,
+        /// The underlying error, as text (x11rb's error types stay out of this API).
+        message: String,
+    },
 }
 
 impl PlatformError {

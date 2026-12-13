@@ -32,9 +32,10 @@ tracing.workspace = true
 # Preedit cell widths: the server engine's width table (jetty-vt pins the same version).
 unicode-width.workspace = true
 
-# The Wayland session (`wayland`) only where Wayland exists; elsewhere `window_session` finds none.
+# The Wayland (`wayland`) and X11 (`x11`) sessions only where Wayland and X11 exist; elsewhere `window_session` finds
+# none.
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
-jetty-platform = { workspace = true, features = ["wayland"] }
+jetty-platform = { workspace = true, features = ["wayland", "x11"] }
 
 [dev-dependencies]
 tracing-subscriber.workspace = true

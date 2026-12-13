@@ -6,7 +6,8 @@
 //! obtaining tokens that let another window come to the front, and an [`Activator`], raising the window with a
 //! token another window obtained (ADR-0021).
 //! [`window_session`] makes the one that applies to a window: the Wayland session on Wayland (feature `wayland`),
-//! none elsewhere (X11, or a build without an implementation), where the client asks the toolkit for attention.
+//! the X11 session on X11 (feature `x11`), none elsewhere (a build without an implementation), where the client asks
+//! the toolkit for attention.
 //!
 //! Every method takes the window's display handle, so an implementation can prove the display it adopted is still
 //! live before touching it.
@@ -63,8 +64,9 @@ pub trait WindowSession {
     fn close(self: Box<Self>, window: &dyn HasDisplayHandle);
 }
 
-/// The window session that applies to `window`, made on the window's thread; `Ok(None)` where none does (X11, or
-/// a build without an implementation for this platform). The Wayland one blocks for one registry roundtrip.
+/// The window session that applies to `window`, made on the window's thread: Wayland's (feature `wayland`), else
+/// X11's (feature `x11`); `Ok(None)` where none does (a build without an implementation for this platform). The
+/// Wayland one blocks for one registry roundtrip; the X11 one for its connection's setup and one roundtrip.
 ///
 /// # Errors
 /// [`PlatformError`] when the window is the platform's but its session cannot be made (a handle is unavailable,
@@ -76,7 +78,11 @@ pub fn window_session(
     if let Some(session) = crate::wayland::WaylandSession::new(window)? {
         return Ok(Some(Box::new(session)));
     }
-    #[cfg(not(feature = "wayland"))]
+    #[cfg(feature = "x11")]
+    if let Some(session) = crate::x11::X11Session::new(window)? {
+        return Ok(Some(Box::new(session)));
+    }
+    #[cfg(not(any(feature = "wayland", feature = "x11")))]
     let _ = window;
     Ok(None)
 }

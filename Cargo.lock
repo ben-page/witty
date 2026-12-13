@@ -1886,6 +1886,7 @@ dependencies = [
  "wayland-backend",
  "wayland-client",
  "wayland-protocols",
+ "x11rb",
  "xkbcommon-dl",
 ]
 
