@@ -5,8 +5,8 @@
 
 use std::time::Duration;
 
-use jetty_core::{TabId, WindowId, WorkspaceId};
-use jetty_protocol::{AttachTo, ClientMsg, ServerMsg};
+use jetty_core::{TabId, TerminalId, WindowId, WorkspaceId};
+use jetty_protocol::{AttachTo, ClientMsg, ClientPrefs, ServerMsg, WindowModeView, WireText};
 
 use crate::router::Moment;
 use crate::router::test_support::{RouterHarness, config};
@@ -247,4 +247,101 @@ fn source_leaving_cancels_the_drop() {
         "{sent:?}"
     );
     assert_eq!(tabs_of(&h, ws), before, "the tab left its workspace");
+}
+
+/// [`harness`]`(2)` with window 2 in `mode`; with `detached`, window 3 attached and detached first, its workspace
+/// returned.
+fn switching(mode: WindowModeView, detached: bool) -> (RouterHarness, Option<WorkspaceId>) {
+    let mut h = harness(2);
+    let d = detached.then(|| {
+        h.attach(3, AttachTo::Default);
+        let d = h.r.connections.workspace_of(w(3)).expect("a window");
+        h.from(3, ClientMsg::Detach, RouterHarness::at(0));
+        d
+    });
+    h.from(
+        2,
+        ClientMsg::SetPrefs(ClientPrefs {
+            window_mode: mode,
+            auto_workspace_per_repo: false,
+        }),
+        RouterHarness::at(0),
+    );
+    for n in 1..=3 {
+        let _ = h.sent(n);
+    }
+    (h, d)
+}
+
+/// Whether window `by` types into terminal `t`: the router writes it there.
+fn types(h: &mut RouterHarness, by: u64, t: TerminalId, now: Moment) -> bool {
+    let _ = h.terminal(t).take_written();
+    h.from(
+        by,
+        ClientMsg::Text {
+            term: t.get().into(),
+            text: WireText::cut("typed"),
+        },
+        now,
+    );
+    h.terminal(t).take_written() == b"typed"
+}
+
+#[test]
+fn a_claimed_drop_of_a_switching_window_s_only_tab_shows_a_detached_workspace_there() {
+    for mode in [WindowModeView::Switcher, WindowModeView::Single] {
+        let (mut h, d) = switching(mode, true);
+        let d = d.expect("a detached workspace");
+        let tab = tabs(&h, 2)[0];
+        let moved = h.r.connections.terms_of(w(2))[0];
+
+        drop_tab(&mut h, 2, tab);
+        let last_chance = RouterHarness::at(deadline(&h) - 1);
+        claim(&mut h, 1, tab, None, last_chance);
+
+        let sent = h.sent(2);
+        assert!(
+            !sent.iter().any(|m| matches!(m, ServerMsg::WindowClosed)),
+            "{mode:?}: window 2 closed: {sent:?}"
+        );
+        assert_eq!(h.r.connections.workspace_of(w(2)), Some(d), "{mode:?}");
+        assert!(
+            tabs(&h, 1).contains(&tab),
+            "{mode:?}: window 1 lacks the tab"
+        );
+        assert!(
+            !types(&mut h, 2, moved, last_chance),
+            "{mode:?}: window 2 reached the moved terminal"
+        );
+        assert!(
+            types(&mut h, 1, moved, last_chance),
+            "{mode:?}: window 1 did not"
+        );
+        let shown = tabs_of(&h, d)[0];
+        let term = h.r.model.workspace(d).expect("a workspace").tabs[0]
+            .layout
+            .terminals()[0];
+        assert_eq!(tabs(&h, 2), vec![shown], "{mode:?}");
+        assert!(
+            types(&mut h, 2, term, last_chance),
+            "{mode:?}: window 2 did not reach its new workspace"
+        );
+    }
+}
+
+#[test]
+fn a_claimed_drop_of_a_switching_window_s_only_tab_closes_it_with_nothing_detached() {
+    let (mut h, _) = switching(WindowModeView::Switcher, false);
+    let tab = tabs(&h, 2)[0];
+
+    drop_tab(&mut h, 2, tab);
+    let last_chance = RouterHarness::at(deadline(&h) - 1);
+    claim(&mut h, 1, tab, None, last_chance);
+
+    let sent = h.sent(2);
+    assert!(
+        sent.iter().any(|m| matches!(m, ServerMsg::WindowClosed)),
+        "window 2 stayed: {sent:?}"
+    );
+    assert!(tabs(&h, 1).contains(&tab), "window 1 lacks the tab");
 }

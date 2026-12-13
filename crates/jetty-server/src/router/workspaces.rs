@@ -359,7 +359,7 @@ impl Router {
     }
 
     /// Records that client `w` now shows workspace `ws`.
-    fn set_client_workspace(&mut self, w: WindowId, ws: WorkspaceId) {
+    pub(super) fn set_client_workspace(&mut self, w: WindowId, ws: WorkspaceId) {
         if let Some(s) = self.connections.shows_mut(w) {
             s.workspace = ws;
         }

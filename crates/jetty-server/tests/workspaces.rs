@@ -749,3 +749,19 @@ fn end_workspace_in_single_mode_keeps_the_window() {
     assert!(!a.window_closed && !a.eof);
     assert_eq!(shown_id(&a), d);
 }
+
+#[test]
+fn exit_in_the_last_tab_in_single_mode_shows_the_detached_workspace() {
+    let (server, spawner) = TestServer::scripted();
+    let (mut a, t) = attach(&server);
+    let own = shown_id(&a);
+    let (d, _) = detached_workspace(&server);
+    set_mode(&a, WindowModeView::Single);
+    wait_entry(&mut a, d, |s| !s.shown);
+    script(&spawner, t).exit(Some(0));
+    a.wait_workspace(|w| w.id == d);
+    wait_gone(&mut a, own);
+    flush(&mut a);
+    assert!(!a.window_closed && !a.eof);
+    assert_eq!(shown_id(&a), d);
+}

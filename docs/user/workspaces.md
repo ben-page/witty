@@ -56,8 +56,9 @@ A split (Split Right, Split Down, their shortcuts) opens a shell in the same pla
 - **Drag a tab out** of the window and let go outside any Jetty window: the tab opens in a new window of its own.
 - **Drop a tab on another Jetty window** and it moves there, where you drop it in the tab bar, or at the end.
 - **A window's only tab** stays where it is when you let go outside every Jetty window. Dropped on another window, it
-  moves there and its old window closes, ending that window's scratch terminal. If the scratch terminal is running a
-  program, Jetty keeps the tab and says so; close the scratch terminal or promote it to a tab first.
+  moves there and its old workspace ends, with its scratch terminal; the old window then does what [a window whose
+  workspace ends](#closing-and-opening-windows) does. If the scratch terminal is running a program, Jetty keeps the
+  tab and says so; close the scratch terminal or promote it to a tab first.
 - **The scratch terminal** (**F12**, `toggle_scratch`) drops down over the current tab, below the tab bar, at 40% of
   the height. Drag its bottom edge to resize it (15% to 90%); Jetty remembers the height for next time. Hiding it
   (F12 again, or **Hide** in its right-click menu) keeps it running. **Promote to Tab** in its right-click menu, or
@@ -68,6 +69,9 @@ A split (Split Right, Split Down, their shortcuts) opens a shell in the same pla
 
 - **Closing a window detaches its workspace.** Its terminals keep running in the Jetty server, and the workspace stays
   in the switcher and the [Overview](notifications-and-tray.md#the-overview), ready to open again.
+- **When a window's workspace ends** (its last tab or pane closes, its last terminal exits, you end it, or its only
+  tab is dropped on another window), a window in window mode closes. In switcher and single window mode it shows the
+  workspace detached most recently and stays open; it closes only when no workspace is detached.
 - **Running `jetty`** opens the workspace you detached most recently, or a new workspace when none is detached. (In
   [single window mode](#window-modes) it raises the window you used last instead.) When other workspaces are still
   detached, a notice at the bottom says so, for example "Reattached brave-otter (2 more detached)"; find them in the
@@ -280,9 +284,8 @@ switcher, the menus and the Overview.
 - **Jetty always asks first.** The question names the workspace and lists what ends: its tabs (from the Overview, its
   terminals) with "(running)" after each one running a program, then the Scratch Terminal if it has one. **End
   Workspace** ends it; Cancel ends nothing.
-- **The window that shows it.** In window mode it closes, as when its last tab closes. In switcher mode it switches
-  to the workspace detached most recently and stays open; with no detached workspace left, it closes. A detached
-  workspace closes no window. Your other windows are not touched.
+- **The window that shows it** does what [a window whose workspace ends](#closing-and-opening-windows) does. A
+  detached workspace closes no window. Your other windows are not touched.
 
 ## Window modes
 
