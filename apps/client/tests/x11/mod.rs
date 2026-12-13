@@ -230,12 +230,18 @@ impl Reaped {
     /// `SIGTERM`, so Xvfb removes its lock and socket (`/tmp/.X<N>-lock`, `/tmp/.X11-unix/X<N>`), then `SIGKILL`
     /// after [`STOP_WAIT`] if it still runs; then reaps it.
     fn stop(&mut self) {
-        if let Ok(None) = self.0.try_wait()
-            && let Ok(h) = ProcessHandle::open(self.0.id())
-        {
-            let _ = h.send_signal(Signal::Term);
-            if !h.wait_exit(STOP_WAIT).unwrap_or(false) {
-                let _ = self.0.kill();
+        if let Ok(None) = self.0.try_wait() {
+            match ProcessHandle::open(self.0.id()) {
+                Ok(h) => {
+                    let _ = h.send_signal(Signal::Term);
+                    if !h.wait_exit(STOP_WAIT).unwrap_or(false) {
+                        let _ = self.0.kill();
+                    }
+                }
+                // No pidfd: killed outright, so the wait below cannot block.
+                Err(_) => {
+                    let _ = self.0.kill();
+                }
             }
         }
         let _ = self.0.wait();

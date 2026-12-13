@@ -324,7 +324,14 @@ fn a_click_token_reveals(desk: &mut X11Desk, w: &Windows) -> Result<()> {
             .and_then(|tab| tab.terminals.first())
             .map(|t| t.view.id)
     })?;
+    // `click` waits for B to be active; checked again here, since A (active after case 4) staying active
+    // would otherwise pass this case with Reveal doing nothing.
     desk.click(b.xid)?;
+    let before = desk.active()?;
+    ensure!(
+        before == Some(b.xid),
+        "window B is not active after the click (the active window is {before:?})"
+    );
     let token = desk.click_token()?;
     desk.reveal(term, Some(&token))?;
     desk.wait_active(
