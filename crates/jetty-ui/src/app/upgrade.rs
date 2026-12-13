@@ -11,17 +11,18 @@
 //! keeper holds for it, then Restart Now's stop and start) and "Keep Old Build" (this window closes). Another
 //! upgrade in progress leaves the banner offering "Try Again".
 //!
-//! **An older server's window** gets `Upgrading`: its open dialog goes unanswered (the new server asks again where
-//! it needs an answer), its drags end, its queued launches go, an overlay covers it, nothing it would send goes out
-//! but its `Detach`, no command runs and no window opens; frame acks, the refresh rate and pane sizes are held (the
-//! server would drop them) for after an abort. `Relaunch` follows: the window asks for an activation token as a
-//! launch does and reads the clipboard back, then replaces itself with the newer client ([`UpgradePort::relaunch`]),
-//! carrying the clipboard text it set only while the clipboard still holds it ([`CarriedText`]; the primary
-//! selection is not carried: egui cannot read it back). `UpgradeAborted` instead drops the overlay and leaves a
-//! warning: the terminals stay with this build, closing the window ends them (each close confirms with the list),
-//! and nothing leaves them unseen (no new window, workspace switch, move or tab dropped outside). A link that ends
-//! under the overlay, or `UPGRADING_WAIT` without a word, takes the overlay away too; for `AWAIT_SERVER` after that
-//! (or after a failed relaunch) a reconnect starts no server: the new one may be about to bind.
+//! **An older server's window** gets `Upgrading`: its open dialog goes unanswered (the new server asks again where it
+//! needs an answer), its drags end, its queued launches go, an overlay covers it, nothing it would send goes out but
+//! its `Detach`, no command runs and no window opens; frame acks, the refresh rate and pane sizes are held, so nothing
+//! the window sends under the overlay is lost, and sent after an abort. `Relaunch` follows: the window asks for an
+//! activation token as a launch does and reads the clipboard back, then replaces itself with the newer client
+//! ([`UpgradePort::relaunch`]), carrying the clipboard text it set only while the clipboard still holds it
+//! ([`CarriedText`]; the primary selection is not carried: egui cannot read it back). `UpgradeAborted` instead drops
+//! the overlay and leaves a warning: the terminals stay with this build, closing the window ends them (each close
+//! confirms with the list), and nothing leaves them unseen (no new window, workspace switch, move or tab dropped
+//! outside). A link that ends under the overlay, or `UPGRADING_WAIT` without a word, takes the overlay away too; for
+//! `AWAIT_SERVER` after that (or after a failed relaunch) a reconnect starts no server: the new one may be about to
+//! bind.
 //!
 //! A relaunched window sets the text it was handed on the clipboard and the primary selection in its first drawn
 //! frame.

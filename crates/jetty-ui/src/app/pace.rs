@@ -19,7 +19,8 @@ impl ClientApp {
 
     /// Sends `Pace` when the display's refresh rate is first known or changes.
     pub(super) fn pace(&mut self) {
-        // Under an upgrade's overlay the server takes none: sent once it aborts (the window is relaunched else).
+        // Under an upgrade's overlay the window sends nothing but `Detach`: the rate is held, so it is not lost, and
+        // sent once the upgrade aborts (the window is relaunched else).
         if self.upgrade.holds_input() {
             return;
         }
@@ -40,8 +41,9 @@ impl ClientApp {
     /// With the latency trace on, it also logs each update's arrival and
     /// this frame, and keeps the `seq`s for this frame's paint stamp, which
     /// the next frame's end logs (see [`crate::latency`]).
-    /// Under an upgrade's overlay nothing is acknowledged: the server drops every ack then, and its pacer would
-    /// wait on them for good; they go once the upgrade aborts.
+    /// Under an upgrade's overlay nothing is acknowledged: the window sends nothing but `Detach` then, so it holds
+    /// the acks rather than lose them (the server's pacer would wait on them for good), and sends them once the
+    /// upgrade aborts.
     pub(super) fn frame_done(&mut self, frame_start: Instant) {
         if self.seqs.is_empty() || self.upgrade.holds_input() {
             return;

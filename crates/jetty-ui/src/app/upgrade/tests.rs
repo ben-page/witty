@@ -953,7 +953,7 @@ fn held_acks_pace_and_size_go_out_after_an_abort() {
         egui::Pos2::ZERO,
         egui::vec2(900.0, 600.0),
     )));
-    assert_eq!(app.take_sent(), Vec::new(), "the server would drop them");
+    assert_eq!(app.take_sent(), Vec::new(), "held under the overlay");
     // No user input meanwhile either.
     app.frame(
         FrameIn::new(vec![text("ls"), press(Key::Enter)]).screen(egui::Rect::from_min_size(
