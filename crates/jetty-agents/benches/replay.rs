@@ -36,7 +36,8 @@ use jetty_core::{
 const BASH: &str = include_str!("../tests/fixtures/claude/bash.jsonl");
 /// The long transcript's size.
 const LONG_BYTES: usize = 16 * 1024 * 1024;
-/// Most new bytes one watch poll delivers (the host's `WATCH_CHUNK`).
+/// Most new bytes one watch poll delivers: a copy of `WATCH_CHUNK` in src/files.rs (private to
+/// the crate), which it must equal.
 const WATCH_CHUNK: u64 = 8 * 1024 * 1024;
 
 /// A Claude config folder whose pidfile names session `s-1` in `/w/p` and whose transcript holds

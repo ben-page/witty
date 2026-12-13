@@ -56,7 +56,8 @@ const THREAD_NAME: &str = "jetty-agents";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct AgentHostConfig {
-    /// How often watched files are checked.
+    /// How often watched files are checked. Also the slice one terminal's monitor may use in a
+    /// row: past it, that terminal's remaining inputs wait behind the other terminals' work.
     pub poll_interval: Duration,
     /// How often the host sends `AgentInput::Tick`.
     pub tick_interval: Duration,
@@ -749,6 +750,11 @@ mod tests {
         assert_eq!(cfg.poll_interval, Duration::from_millis(250));
         assert_eq!(cfg.tick_interval, Duration::from_secs(2));
         assert_eq!(cfg.hook_line_timeout, Duration::from_secs(2));
+    }
+
+    #[test]
+    fn the_step_limit_is_not_under_its_floor() {
+        assert!(STEP_LIMIT >= Duration::from_millis(250), "{STEP_LIMIT:?}");
     }
 
     #[test]

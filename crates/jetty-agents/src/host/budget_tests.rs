@@ -27,6 +27,8 @@ const HARD_LIMIT: Duration = Duration::from_secs(1);
 struct FakeClock {
     base: Instant,
     nanos: Arc<AtomicU64>,
+    /// Time that passes right after the next read: whatever the host does after it took that long.
+    jump: Arc<AtomicU64>,
     reads: Arc<AtomicUsize>,
 }
 
@@ -35,18 +37,28 @@ impl FakeClock {
         Self {
             base: Instant::now(),
             nanos: Arc::default(),
+            jump: Arc::default(),
             reads: Arc::default(),
         }
     }
 
     fn now(&self) -> Instant {
         self.reads.fetch_add(1, Ordering::SeqCst);
-        self.base + Duration::from_nanos(self.nanos.load(Ordering::SeqCst))
+        let now = self.base + Duration::from_nanos(self.nanos.load(Ordering::SeqCst));
+        let jump = self.jump.swap(0, Ordering::SeqCst);
+        self.nanos.fetch_add(jump, Ordering::SeqCst);
+        now
     }
 
     fn advance(&self, d: Duration) {
         let n = u64::try_from(d.as_nanos()).unwrap();
         self.nanos.fetch_add(n, Ordering::SeqCst);
+    }
+
+    /// Whatever the host does after its next read of the clock takes `d`.
+    fn jump_after_next_read(&self, d: Duration) {
+        let n = u64::try_from(d.as_nanos()).unwrap();
+        self.jump.store(n, Ordering::SeqCst);
     }
 
     fn reads(&self) -> usize {
@@ -83,10 +95,13 @@ impl AgentMonitor for TimedMonitor {
 
 /// Claims a terminal whose foreground is `scripted`; its monitor starts by asking to read the
 /// scripts the test gave that terminal (no file roots: each read answers `FileMissing` at once,
-/// with no I/O, and the monitor takes it as its next step).
+/// with no I/O, and the monitor takes it as its next step). For a terminal in `slow_start`, the
+/// host's acting on those first reads takes that many milliseconds: the clock jumps right after
+/// the host reads it as the drive begins, before any input reaches the monitor.
 struct Timed {
     clock: FakeClock,
     first: HashMap<TerminalId, Vec<&'static str>>,
+    slow_start: HashMap<TerminalId, u64>,
 }
 
 impl AgentAdapter for Timed {
@@ -113,6 +128,9 @@ impl AgentAdapter for Timed {
                 max_bytes: 0,
             })
             .collect();
+        if let Some(ms) = self.slow_start.get(&cx.terminal) {
+            self.clock.jump_after_next_read(Duration::from_millis(*ms));
+        }
         let m = TimedMonitor {
             clock: self.clock.clone(),
         };
@@ -160,10 +178,19 @@ fn t(n: u64) -> TerminalId {
 /// A host thread (not started) whose terminals' monitors start with `first`'s scripts, on a fake
 /// clock, with a 250 ms slice and a 1 s hard limit.
 fn host(first: &[(u64, &[&'static str])]) -> (HostThread, Receiver<AgentEvent>, FakeClock) {
+    host_with(first, &[])
+}
+
+/// [`host`], with the first act of each terminal in `slow_start` taking that many milliseconds.
+fn host_with(
+    first: &[(u64, &[&'static str])],
+    slow_start: &[(u64, u64)],
+) -> (HostThread, Receiver<AgentEvent>, FakeClock) {
     let clock = FakeClock::new();
     let timed = Timed {
         clock: clock.clone(),
         first: first.iter().map(|(n, s)| (t(*n), s.to_vec())).collect(),
+        slow_start: slow_start.iter().map(|(n, ms)| (t(*n), *ms)).collect(),
     };
     let adapters = vec![Registered::read(Arc::new(timed)).unwrap()];
     let (tx, rx) = unbounded();
@@ -242,12 +269,14 @@ fn a_step_over_the_hard_limit_ends_only_its_terminal() {
     assert_eq!(seen(&rx), ["2:again"]);
 }
 
+/// The new monitor's first step is the host acting on its first outputs (the reads it asks for
+/// as it starts): over the limit, the monitor ends before any input reaches it.
 #[test]
 fn the_slow_first_step_of_a_new_monitor_ends_it() {
-    let (mut h, rx, _clock) = host(&[(1, &["replay 1500", "next 1"])]);
+    let (mut h, rx, _clock) = host_with(&[(1, &["next 1"])], &[(1, 1500)]);
     start(&mut h, 1);
     start(&mut h, 2);
-    assert_eq!(seen(&rx), ["1:replay", "1:ended"]);
+    assert_eq!(seen(&rx), ["1:ended"]);
     assert!(!has_monitor(&h, 1));
     assert!(
         h.deferred.is_empty(),
@@ -304,7 +333,7 @@ fn a_waiting_terminal_takes_one_slice_at_a_time_in_turn() {
 }
 
 #[test]
-fn a_clock_that_does_not_advance_defers_and_ends_nothing() {
+fn a_clock_that_does_not_advance_neither_defers_nor_ends() {
     let (mut h, rx, clock) = host(&[(1, &["a 0", "b 0", "c 0", "d 0"])]);
     start(&mut h, 1);
     hook(&mut h, 1, "e 0");
