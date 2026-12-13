@@ -1,6 +1,6 @@
 # Releasing
 
-Read when: preparing a release, or running the windowed gates.
+Read when: preparing a release, installing, or running the windowed gates.
 
 ## The windowed gates
 
@@ -8,10 +8,13 @@ Read when: preparing a release, or running the windowed gates.
   it; a change to a bar changes both in one commit.
 - **The owner runs `scripts/release-gate.sh`; an agent never starts it.** It opens windows and types into them. Its
   header is the reference for refusals, outcomes, exit codes and the run folder.
+- **The owner runs `scripts/install.sh` and `scripts/install-desktop.sh`; an agent never does.** Why: they replace the
+  owner's installed Jetty. `scripts/tests/install.test.sh` and `install-desktop.test.sh` run them in a sandbox.
 - **An agent may prepare (`build_release_apps` in `scripts/bench-common.sh`: `cargo build --release --locked -p <app>`
   for each app alone) and record the results.** Why: one build of several packages unifies features and links other
   binaries than the gate runs.
-- **A gate run records every variable the caller set, and refuses test seams outside a test run.** `env.txt` and the
+- **A gate run records every variable the gate scripts read from the caller, and refuses test seams outside a test
+  run; it does not record variables the measured binaries read, such as `JETTY_LOG` (#273).** `env.txt` and the
   summary's first line name the knobs set (`CASES=scrolling` shows); the header lists the seams.
 - **A release is a commit on `main`.** The script runs on any clean commit, so the owner can also bisect a regression
   by running it from a worktree of an older commit that contains `scripts/release-gate.sh`; it measures the checkout it
@@ -25,7 +28,8 @@ Read when: preparing a release, or running the windowed gates.
 2. Choose the commit on `main` and the version to tag it with. The tree is clean.
 3. Run `scripts/check-ignored.sh` (the GPU and D-Bus tests the gate skips); a red set blocks the release.
 4. Run `scripts/bench-setup.sh` once (again after a pin in `scripts/bench-common.sh` changes): the gate refuses
-   reference tools that are missing or off the pins.
+   reference tools that are missing or off the pins; the vtebench pin is its commit only, so a checkout with local
+   edits passes (#272).
 5. Stop other work, including other agent sessions' builds; set the governor to `performance`; unlock the screen. The
    script holds a screen-lock inhibitor; if neither `kde-inhibit` nor `systemd-inhibit` exists, turn off automatic
    screen locking and blanking for the run. Approve the latency probe's screen-share dialog once beforehand with a

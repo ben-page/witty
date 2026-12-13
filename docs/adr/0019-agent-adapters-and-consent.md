@@ -1,6 +1,6 @@
 # 0019. Agent adapters, status and consent
 
-- Status: Accepted (2026-12-07); superseded in part by 0042 (live config)
+- Status: Accepted (2026-12-07); superseded in part by 0042 (live config); amended by 0034 (resuming a session)
 - Date: 2026-12-07
 - Deciders: owner, Claude session
 
