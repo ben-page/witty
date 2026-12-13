@@ -2,11 +2,13 @@
 //! a workspace, and the derived sets. Focus 1 is in `overflow_tests`.
 
 use jetty_core::{TerminalId, WindowId, WorkspaceId};
-use jetty_protocol::{AttachTo, ClientMsg, ClientPrefs, WindowModeView};
+use jetty_protocol::{
+    AttachTo, ClientMsg, ClientPrefs, ServerMsg, WindowModeView, WorkspaceTarget,
+};
 
 use super::connection::{shown_set, streamed_set};
 use crate::ServerConfig;
-use crate::router::test_support::RouterHarness;
+use crate::router::test_support::{LIVENESS, RouterHarness};
 
 /// What a window streams, counts as shown, and streams as preview only.
 type Sets = (Vec<TerminalId>, Vec<TerminalId>, Option<TerminalId>);
@@ -268,4 +270,89 @@ fn focus_is_stamped_with_the_turns_now() {
 
     let at = h.r.connections.get(w(1)).expect("window 1").focus.at;
     assert_eq!(at, Some(RouterHarness::at(7).at));
+}
+
+/// A window whose Overview previews a terminal of its own workspace, which
+/// then leaves the workspace, stops consuming the terminal's damage before
+/// its view without the terminal is queued (#483). Its session asks whether
+/// it consumes the damage as it snapshots: the first update it writes after
+/// that view must be full, for the window, no longer holding a copy of the
+/// terminal, starts the preview's screen from nothing. The view's slot is
+/// held while the router moves the tab, so the router waits at the view.
+#[test]
+fn a_previewed_terminal_that_leaves_the_workspace_is_handed_over_before_the_view() {
+    let mut h = RouterHarness::new(ServerConfig::for_tests());
+    h.attach(1, AttachTo::Default);
+    let at = RouterHarness::at;
+    h.from(
+        1,
+        ClientMsg::SetPrefs(ClientPrefs {
+            window_mode: WindowModeView::Switcher,
+            auto_workspace_per_repo: false,
+        }),
+        at(0),
+    );
+    h.from(1, ClientMsg::NewTab { cwd_from: None }, at(0));
+    let ws = workspace_of(&h, 1);
+    let tab = h.r.model.workspace(ws).expect("workspace").tabs[1].id;
+    let (visible, _, _) = inputs(&h, 1);
+    let t = visible[0];
+    h.from(1, ClientMsg::SubscribeOverview { on: true }, at(0));
+    h.from(
+        1,
+        ClientMsg::Preview {
+            term: Some(t.into()),
+        },
+        at(0),
+    );
+    let damage = std::sync::Arc::clone(&h.r.connections.get(w(1)).expect("window 1").link.damage);
+    assert!(
+        damage.is_primary(t),
+        "window 1 consumes its own terminal's damage"
+    );
+    let latest = h.latest(1).expect("window 1's inbox");
+
+    let handed_over = std::thread::scope(|s| {
+        let held = latest.hold();
+        let router = s.spawn(|| {
+            h.from(
+                1,
+                ClientMsg::MoveTabToWorkspace {
+                    tab: tab.into(),
+                    to: WorkspaceTarget::New,
+                },
+                at(1),
+            );
+        });
+        let deadline = std::time::Instant::now() + LIVENESS;
+        let handed_over = loop {
+            if !damage.is_primary(t) {
+                break true;
+            }
+            if std::time::Instant::now() >= deadline {
+                break false;
+            }
+            std::thread::yield_now();
+        };
+        drop(held);
+        router.join().expect("the router's turn");
+        handed_over
+    });
+
+    assert!(
+        handed_over,
+        "window 1 still consumed the damage of a terminal its queued view no longer shows"
+    );
+    assert!(!terms_of(&h, 1).contains(&t), "the tab left window 1");
+    assert_eq!(
+        sets(&h, 1).2,
+        Some(t),
+        "window 1 streams it as preview only"
+    );
+    let view = h.sent(1).into_iter().rev().find_map(|m| match m {
+        ServerMsg::Workspace(v) => Some(v),
+        _ => None,
+    });
+    let view = view.expect("window 1's view");
+    assert!(view.terminals.iter().all(|v| TerminalId::from(v.id) != t));
 }

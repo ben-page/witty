@@ -326,6 +326,13 @@ impl Latest {
         self.queued_msgs.fetch_sub(1, Ordering::Relaxed);
     }
 
+    /// Holds the slot until the returned guard drops: a router that queues a
+    /// view, list, Overview or message meanwhile waits for it.
+    #[cfg(test)]
+    pub(crate) fn hold(&self) -> impl Sized + '_ {
+        self.slot.lock()
+    }
+
     /// How many counted messages and queries are queued.
     #[cfg(test)]
     pub(crate) fn queued_msgs(&self) -> usize {

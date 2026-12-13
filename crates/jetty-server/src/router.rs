@@ -911,7 +911,12 @@ impl Router {
         let change = self.connections.sync_visibility(w);
         // Before the view, so a status timer this lets fire is in it.
         self.publish_shown(w, &change);
+        // Before the view too: a terminal the view drops but the window
+        // still previews is not consumed by it once the view can be written
+        // (see `Terminals::route`).
+        self.route_damage(w, &change);
         let (Some(wk), Some(c)) = (self.model.workspace(ws), self.connections.get_mut(w)) else {
+            self.show_streamed(w, &change);
             return;
         };
         let Connection {
@@ -920,6 +925,7 @@ impl Router {
             ..
         } = c
         else {
+            self.show_streamed(w, &change);
             return;
         };
         let terminals = &self.terminals;
@@ -939,8 +945,9 @@ impl Router {
             .collect();
         s.terms = terms;
         self.view_sent(w);
-        self.stream(w, &change);
-        // After the view, so the window knows the terminals first.
+        self.show_streamed(w, &change);
+        // After the view, so the window knows the terminals first (and
+        // before their first full update).
         self.terminals_entered(w, &entered);
         if reshown {
             self.poll_busy(w);
@@ -959,18 +966,37 @@ impl Router {
     /// preview only (when only previewed) in full (see
     /// `connections::streamed_set`). Statuses are the caller's
     /// ([`publish_shown`](Self::publish_shown)).
-    fn stream(&mut self, w: WindowId, change: &VisibilityChange) {
+    fn stream(&self, w: WindowId, change: &VisibilityChange) {
+        self.route_damage(w, change);
+        self.show_streamed(w, change);
+    }
+
+    /// The damage routing half of [`stream`](Self::stream)
+    /// (`Terminals::route`).
+    fn route_damage(&self, w: WindowId, change: &VisibilityChange) {
         if !change.restreams() {
             return;
         }
         let Some(c) = self.connections.get(w) else {
             return;
         };
-        self.terminals.stream(
+        self.terminals.route(
             &c.link,
             (&change.old.streamed, &change.new.streamed),
             change.new.preview_only,
         );
+    }
+
+    /// The session half of [`stream`](Self::stream) (`Terminals::show`),
+    /// after [`route_damage`](Self::route_damage).
+    fn show_streamed(&self, w: WindowId, change: &VisibilityChange) {
+        if !change.restreams() {
+            return;
+        }
+        let Some(c) = self.connections.get(w) else {
+            return;
+        };
+        self.terminals.show(&c.link, &change.new.streamed);
     }
 
     /// Sends `ForegroundBusy` for every terminal in client `w`'s workspace

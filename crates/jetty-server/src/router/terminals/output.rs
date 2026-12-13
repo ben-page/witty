@@ -45,19 +45,28 @@ impl Terminals {
         self.damage.mark(t);
     }
 
-    /// Tells connection `link`'s damage routing and session that it streams
-    /// `new` instead of `old`: newly streamed terminals get a full update,
-    /// then updates on damage. It consumes the damage of each except
-    /// `preview_only` (see `crate::damage`). The damage map learns it before
-    /// the session, so no damage is missed: the session treats newly shown
-    /// terminals as fully dirty anyway.
-    pub(in crate::router) fn stream(
+    /// Tells connection `link`'s damage routing that it streams `new` instead
+    /// of `old`, consuming the damage of each except `preview_only` (see
+    /// `crate::damage`). Before its session is told ([`show`](Self::show)),
+    /// so no damage is missed: the session treats newly shown terminals as
+    /// fully dirty anyway. Before a workspace view that changes what it
+    /// consumes is queued, too: a session asks whether it consumes a
+    /// terminal's damage as it snapshots, so an update it writes after that
+    /// view is full for a terminal it no longer consumes (one the view no
+    /// longer holds, whose preview starts from nothing in the window).
+    pub(in crate::router) fn route(
         &self,
         link: &ClientLink,
         (old, new): (&[TerminalId], &[TerminalId]),
         preview_only: Option<TerminalId>,
     ) {
         self.damage.set_shown(&link.damage, old, new, preview_only);
+    }
+
+    /// Tells connection `link`'s session that it streams `new`: newly
+    /// streamed terminals get a full update, then updates on damage. After
+    /// [`route`](Self::route).
+    pub(in crate::router) fn show(&self, link: &ClientLink, new: &[TerminalId]) {
         let shown = new
             .iter()
             .filter_map(|t| {

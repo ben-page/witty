@@ -20,7 +20,7 @@ use jetty_term::ports::{
 };
 
 use super::{Moment, Router, RouterMsg, Wake};
-use crate::client::{ClientLink, Hangup, Inbox, Outgoing, outbox};
+use crate::client::{ClientLink, Hangup, Inbox, Latest, Outgoing, outbox};
 use crate::damage::ClientDamage;
 use crate::{LiveSettings, Orphan, QueueBudget, ServerConfig, TerminalKeeper};
 
@@ -441,6 +441,13 @@ impl RouterHarness {
             }
         }
         got
+    }
+
+    /// What window `w`'s session writes as [`Outgoing::Latest`] (its views,
+    /// lists and Overview); `None` for a window the harness did not attach.
+    pub(crate) fn latest(&self, w: u64) -> Option<Arc<Latest>> {
+        let inbox = self.inboxes.get(&WindowId::from(w))?;
+        Some(Arc::clone(&inbox.latest))
     }
 
     /// How many times the router cut window `w`'s connection; 0 for a window
