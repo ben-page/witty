@@ -221,7 +221,8 @@ const TABLE: [Spec; COUNT - 1] = [
     stack(R::TabHover, R::Tab, 0.025).apart(&[R::Tab]),
     stack(R::TabActive, R::TabHover, 0.075).apart(&[R::TabHover]),
     stack(R::Card, R::Well, 0.07).apart(&[R::Well]),
-    stack(R::CardHeader, R::Card, 0.018),
+    // Toward the text from the card: lighter on a dark scheme, darker on a light one.
+    toward(R::CardHeader, R::Card, 0.018).apart(&[R::Card]),
     stack(R::Button, R::Popup, 0.048).apart(&[R::Popup, R::MenuBar]),
     toward(R::ButtonHover, R::Button, 0.04),
     // A faint hint badge's outline, on the bar and in menus.
@@ -233,10 +234,10 @@ const TABLE: [Spec; COUNT - 1] = [
     edge(R::FieldEdge, 0.163, &[R::Field, R::Well, R::Popup]),
     edge(R::CardEdge, 0.125, &[R::Card, R::Well]),
     edge(R::PreviewEdge, 0.163, &[R::Bg, R::Well]),
-    // The × button's hover fill, clear of every tab fill it shows on.
+    // The × button's hover fill, clear of every tab fill it shows on; its
+    // glyph is text.
     Spec {
         light: LIGHT_CLOSE,
-        text: false,
         ..toward(R::CloseHover, R::Bg, 0.215).apart(&[R::Tab, R::TabHover, R::TabActive])
     },
     // Scroll bars: a quiet track clear of the surfaces it is drawn on, a strong thumb.
@@ -282,7 +283,7 @@ pub(crate) fn roles(bg: Rgb) -> Roles {
     };
     let mut ls = [base.l; COUNT];
     for spec in &TABLE {
-        let start = place(spec, &ls, dark);
+        let start = cut(spec, place(spec, &ls, dark), &ls, dark, &paint);
         ls[spec.role as usize] = settle(spec, start, &ls, dark, &paint);
     }
     if lift_fills(&mut ls, &paint, dark) {
@@ -395,6 +396,50 @@ fn place(spec: &Spec, ls: &[f32; COUNT], dark: bool) -> f32 {
         }
     }
     l
+}
+
+/// `l`, the target of a step toward the text on a fill that carries text,
+/// cut back toward its parent where the text extreme (white on a dark scheme,
+/// black on a light one) would read under [`FILL_HEADROOM`] on it, but never
+/// short of its gaps past the roles it keeps apart from. A step toward the
+/// text takes the fill toward the text's lightness, so on a mid tone it would
+/// leave the text guard nothing to reach; elsewhere it changes nothing.
+fn cut(
+    spec: &Spec,
+    l: f32,
+    ls: &[f32; COUNT],
+    dark: bool,
+    paint: &impl Fn(Role, f32) -> Rgb,
+) -> f32 {
+    let extreme = if dark {
+        Rgb(255, 255, 255)
+    } else {
+        Rgb(0, 0, 0)
+    };
+    let reads = |l: f32| contrast(extreme, paint(spec.role, l)) >= FILL_HEADROOM;
+    if spec.how != Move::Toward || spec.step <= 0.0 || !spec.text || reads(l) {
+        return l;
+    }
+    let parent = ls[spec.parent as usize];
+    let way = way(spec, l, parent, dark);
+    // The furthest point from the parent the text still reads on.
+    let (mut near, mut far) = (parent, l);
+    for _ in 0..16 {
+        let mid = f32::midpoint(near, far);
+        if reads(mid) {
+            near = mid;
+        } else {
+            far = mid;
+        }
+    }
+    let need = spec.gap + SLACK;
+    spec.apart
+        .iter()
+        .map(|&other| ls[other as usize] + way * need)
+        .fold(
+            near,
+            |l, least| if way * (least - l) > 0.0 { least } else { l },
+        )
 }
 
 /// `parent` raised (`want` > 0) or recessed by `want`, as `how` says: a

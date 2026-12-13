@@ -70,11 +70,13 @@ pub struct ChromeColors {
     pub tab_hover_edge: Color32,
     /// The selected tab's 1-point border.
     pub tab_active_edge: Color32,
-    /// The tab's × button's fill under the pointer.
+    /// The tab's × button's fill under the pointer; its glyph, in `strong`,
+    /// reads on it.
     pub close_hover: Color32,
     /// An Overview card's body: raised from the well.
     pub card: Color32,
-    /// An Overview card's header strip: raised from `card`.
+    /// An Overview card's header strip: a step from `card` toward the text
+    /// (lighter on a dark chrome, darker on a light one).
     pub card_header: Color32,
     /// An Overview card's 1-point border.
     pub card_edge: Color32,
@@ -94,7 +96,7 @@ pub struct ChromeColors {
     pub tab_text: Color32,
     /// Emphasised text; readable on `menu_bar`, `well`, `field`, `tab`,
     /// `hover`, `active`, `popup_hover`, `button`, `button_hover`,
-    /// `tab_active`, `card` and `card_header`, and never weaker than `text`
+    /// `tab_active`, `card`, `card_header` and `close_hover`, and never weaker than `text`
     /// on `menu_bar`, `well`, `popup` and `menu`.
     pub strong: Color32,
     /// Ordinary chrome text; readable on `menu_bar`, `well`, `field`, `tab`,
@@ -272,6 +274,7 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
         card_header,
         button,
         button_hover,
+        close_hover,
     ] = [
         Role::MenuBar,
         Role::Hover,
@@ -289,6 +292,7 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
         Role::CardHeader,
         Role::Button,
         Role::ButtonHover,
+        Role::CloseHover,
     ]
     .map(|role| r[role]);
     let edge = |role: Role| color32(r[role]);
@@ -318,6 +322,7 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
             menu,
             menu_hover,
             hint_lit,
+            close_hover,
         ],
     );
     let text = guard(
@@ -365,7 +370,7 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
         tab_edge: edge(Role::TabEdge),
         tab_hover_edge: edge(Role::TabHoverEdge),
         tab_active_edge: edge(Role::TabActiveEdge),
-        close_hover: edge(Role::CloseHover),
+        close_hover: color32(close_hover),
         card: color32(card),
         card_header: color32(card_header),
         card_edge: edge(Role::CardEdge),

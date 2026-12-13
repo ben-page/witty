@@ -103,6 +103,8 @@ fn text_matrix(c: &ChromeColors) -> Vec<(&'static str, Color32, Vec<Color32>)> {
                 c.menu,
                 c.menu_hover,
                 c.hint_lit,
+                // The × glyph under the pointer.
+                c.close_hover,
             ],
         ),
         (
@@ -196,6 +198,32 @@ fn raised_is_lighter_where_there_is_room() {
         assert!(l(c.well) < lb, "{name}: well is not recessed");
     }
     assert!(checked >= 8, "checked {checked} schemes");
+}
+
+#[test]
+fn the_card_header_steps_toward_the_text_from_the_card() {
+    // As in the mockups: lighter than the card on a dark scheme, darker on a light one,
+    // wherever the card leaves room that way.
+    let mut checked = 0;
+    for (name, s) in all_schemes() {
+        let c = chrome_colors(&s);
+        let (card, header) = (l(c.card), l(c.card_header));
+        if c.dark && card < 0.95 {
+            assert!(
+                header > card,
+                "{name}: header {header:.3} not above card {card:.3}"
+            );
+        } else if !c.dark && card > 0.05 {
+            assert!(
+                header < card,
+                "{name}: header {header:.3} not below card {card:.3}"
+            );
+        } else {
+            continue;
+        }
+        checked += 1;
+    }
+    assert!(checked >= 12, "checked {checked} schemes");
 }
 
 #[test]
@@ -512,7 +540,7 @@ fn the_text_roles_are_pinned_on_four_schemes() {
     let hex = |c: Color32| format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b());
     for (name, roles) in [
         ("crisp-dark", ["#8e9099", "#aaabab", "#dadada", "#9fa0a8"]),
-        ("crisp-light", ["#5e5e60", "#515254", "#1c1e22", "#6a6b6c"]),
+        ("crisp-light", ["#5e5e60", "#515254", "#1c1e22", "#69696b"]),
         ("jetty-dark", ["#8c8c8c", "#a8a8a8", "#d8d8d8", "#9c9c9c"]),
         ("gruvbox-dark", ["#a89c90", "#beb397", "#ebdbb2", "#bab1a7"]),
     ] {
