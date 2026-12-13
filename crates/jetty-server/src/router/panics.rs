@@ -12,8 +12,7 @@
 use std::any::Any;
 use std::panic::{self, AssertUnwindSafe};
 
-use jetty_agents::AgentEvent;
-use jetty_core::{ContextKey, TerminalId, WindowId};
+use jetty_core::{AgentEvent, ContextKey, TerminalId, WindowId};
 use jetty_protocol::{ClientMsg, ServerMsg};
 
 use super::{Router, RouterMsg};

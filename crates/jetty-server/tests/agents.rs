@@ -18,10 +18,10 @@ use common::{
     script, spec_of,
 };
 use crossbeam_channel::{Receiver, Sender, unbounded};
-use jetty_agents::{AgentCmd, AgentEvent, AgentService, AgentSink};
+use jetty_agents::{AgentCmd, AgentService};
 use jetty_core::{
-    ActivityEvent, ActivityKey, AdapterId, AgentSessionId, CommandOutcome, ConsentChoiceCore,
-    GlobalIntegration, LaunchPlan, LaunchRequest,
+    ActivityEvent, ActivityKey, AdapterId, AgentEvent, AgentSessionId, AgentSink, CommandOutcome,
+    ConsentChoiceCore, GlobalIntegration, LaunchPlan, LaunchRequest,
 };
 use jetty_protocol::{
     AttachTo, ClientMsg, ConsentChoice, EntryStateView, LaunchPlace, LaunchSpec, TerminalId,

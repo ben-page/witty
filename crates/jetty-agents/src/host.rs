@@ -27,7 +27,7 @@ use jetty_core::{
     AdapterId, AgentAdapter, AgentInput, AgentSessionId, ConsentChoiceCore, DetectContext,
     Detection, ForegroundProcess, LaunchPlan, LaunchRequest, MonitorContext,
 };
-use jetty_core::{ConsentState, ConsentStore};
+use jetty_core::{AgentEvent, AgentSink, ConsentState, ConsentStore};
 use jetty_platform::{Listener, PlatformError};
 
 use self::budget::Budget;
@@ -38,7 +38,7 @@ use crate::guard::guarded;
 use crate::hook_listener::HOOK_LINE_TIMEOUT;
 use crate::hook_listener::HookListener;
 use crate::paths::lexical;
-use crate::service::{AgentCmd, AgentEvent, AgentService, AgentSink};
+use crate::service::{AgentCmd, AgentService};
 use crate::{TICK_INTERVAL, settings_write};
 
 /// How often watched files are checked. Also a drive's slice: one terminal's monitor holds the

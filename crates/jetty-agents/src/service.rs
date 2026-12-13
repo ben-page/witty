@@ -1,12 +1,10 @@
-//! What the server and the agent host say to each other.
+//! What the server sends the agent host, and the host as the server sees it. The host's answers are
+//! [`AgentEvent`](jetty_core::AgentEvent)s through an [`AgentSink`](jetty_core::AgentSink).
 
 use std::os::fd::OwnedFd;
 
 use jetty_core::TerminalId;
-use jetty_core::{
-    ActivityEvent, AdapterId, AgentSessionId, ConsentChoiceCore, GlobalIntegration, LaunchPlan,
-    LaunchRequest,
-};
+use jetty_core::{AdapterId, AgentSessionId, ConsentChoiceCore, LaunchPlan, LaunchRequest};
 use jetty_platform::Listener;
 
 /// A fact or request the server sends the agent host.
@@ -49,72 +47,6 @@ pub enum AgentCmd {
         /// The answer.
         choice: ConsentChoiceCore,
     },
-}
-
-/// What the agent host tells the server.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum AgentEvent {
-    /// An adapter claimed the terminal.
-    Detected {
-        /// The terminal.
-        terminal: TerminalId,
-        /// The adapter.
-        adapter: AdapterId,
-        /// The adapter's name for the user.
-        name: String,
-    },
-    /// No adapter claims the terminal any more.
-    Ended {
-        /// The terminal.
-        terminal: TerminalId,
-    },
-    /// The agent's name for the terminal.
-    Title {
-        /// The terminal.
-        terminal: TerminalId,
-        /// The title.
-        title: String,
-    },
-    /// The agent's session id.
-    Session {
-        /// The terminal.
-        terminal: TerminalId,
-        /// The agent session.
-        session: AgentSessionId,
-    },
-    /// Commands the agent ran: what one step of the host learned for the terminal, in order
-    /// (a long transcript replayed at once is one event, not one per command).
-    Activity {
-        /// The terminal.
-        terminal: TerminalId,
-        /// The events, oldest first.
-        events: Vec<ActivityEvent>,
-    },
-    /// The terminal's activity log starts over.
-    ActivityReset {
-        /// The terminal.
-        terminal: TerminalId,
-    },
-    /// Ask the user whether to add an adapter's global integration.
-    ConsentNeeded {
-        /// The terminal the agent was detected in.
-        terminal: TerminalId,
-        /// The adapter.
-        adapter: AdapterId,
-        /// The agent's name for the user.
-        agent_name: String,
-        /// The exact file and text the dialog shows.
-        integration: GlobalIntegration,
-    },
-    /// A message for the user (a failed settings write).
-    Notice(String),
-}
-
-/// Receives the host's events. Called on the agent host thread; must not block (the server's
-/// impl sends on the router's unbounded channel).
-pub trait AgentSink: Send + Sync {
-    /// Takes one event.
-    fn event(&self, ev: AgentEvent);
 }
 
 /// The agent host as the server sees it.

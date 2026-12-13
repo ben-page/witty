@@ -26,10 +26,10 @@ pub use activity::{
     MAX_ENTRIES,
 };
 pub use agent::{
-    ActivityEvent, ActivityKey, AdapterId, AgentAdapter, AgentError, AgentInput, AgentIntegration,
-    AgentMonitor, AgentOutput, AgentSessionId, CommandOutcome, ConsentChoiceCore, DetectContext,
-    Detection, ForegroundProcess, GlobalIntegration, IntegrationError, LaunchPlan, LaunchRequest,
-    MAX_ADAPTER_ID, MAX_HOOK_PAYLOAD, MAX_KEY_LEN, MonitorContext,
+    ActivityEvent, ActivityKey, AdapterId, AgentAdapter, AgentError, AgentEvent, AgentInput,
+    AgentIntegration, AgentMonitor, AgentOutput, AgentSessionId, CommandOutcome, ConsentChoiceCore,
+    DetectContext, Detection, ForegroundProcess, GlobalIntegration, IntegrationError, LaunchPlan,
+    LaunchRequest, MAX_ADAPTER_ID, MAX_HOOK_PAYLOAD, MAX_KEY_LEN, MonitorContext,
 };
 pub use client_state::{
     ClientState, DEFAULT_SCRATCH_HEIGHT, MAX_SCRATCH_HEIGHT, MIN_SCRATCH_HEIGHT, OverviewGrouping,
@@ -62,9 +62,9 @@ pub use notify::{
 };
 pub use pacer::PushPacer;
 pub use ports::{
-    ClientStateStore, ConsentState, ConsentStore, ContextProvider, ContextRetry, ContextService,
-    ContextSink, ContextSpawner, LayoutCodec, LayoutDecodeError, LayoutStore, NewerOnce,
-    SessionStore, StoreCause, StoreError,
+    AgentSink, ClientStateStore, ConsentState, ConsentStore, ContextProvider, ContextRetry,
+    ContextService, ContextSink, ContextSpawner, LayoutCodec, LayoutDecodeError, LayoutStore,
+    NewerOnce, SessionStore, StoreCause, StoreError,
 };
 pub use saved::{
     SavedAgent, SavedLayout, SavedPane, SavedTab, SavedTerminal, SavedWorkspace, shell_line,

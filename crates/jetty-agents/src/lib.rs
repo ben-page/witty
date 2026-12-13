@@ -6,7 +6,7 @@
 //! answers back as [`AgentInput`](jetty_core::AgentInput)s. The [`AgentHost`] is the one
 //! thread that does that I/O, takes hook events from the hook socket, and writes an adapter's
 //! global integration after the user's consent. The server sees it as an [`AgentService`] and
-//! hears from it through an [`AgentSink`]. This crate depends on `jetty-core` and
+//! hears from it through an [`AgentSink`](jetty_core::AgentSink). This crate depends on `jetty-core` and
 //! `jetty-platform` only, never on the server, protocol or UI.
 //!
 //! # Host contract
@@ -54,7 +54,7 @@ pub use claude::{CLAUDE_CODE_ID, ClaudeCodeAdapter, ClaudeConfig};
 pub use generic::GenericAdapter;
 pub use hook_listener::{HOOK_LINE_MAX, hook_line};
 pub use host::{AgentHost, AgentHostConfig, AgentHostError, ProcessLookup};
-pub use service::{AgentCmd, AgentEvent, AgentService, AgentSink};
+pub use service::{AgentCmd, AgentService};
 
 /// How often the host sends [`AgentInput::Tick`](jetty_core::AgentInput::Tick) by default
 /// ([`AgentHostConfig`]). The Claude Code monitor re-reads its pidfile on every tick.

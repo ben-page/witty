@@ -7,9 +7,11 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crossbeam_channel::Sender;
-use jetty_agents::{AgentCmd, AgentEvent, AgentService, AgentSink};
+use jetty_agents::{AgentCmd, AgentService};
 use jetty_core::{ActivityEntryId, ActivityLimits, ActivityLog, TerminalId};
-use jetty_core::{ActivityEvent, AdapterId, AgentSessionId, LaunchPlan, LaunchRequest};
+use jetty_core::{
+    ActivityEvent, AdapterId, AgentEvent, AgentSessionId, AgentSink, LaunchPlan, LaunchRequest,
+};
 use jetty_protocol::{ActivityEntryView, ConsentView, MAX_ACTIVITY_OUTPUT, WireText};
 
 use crate::router::RouterMsg;

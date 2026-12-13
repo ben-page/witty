@@ -17,9 +17,9 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use jetty_agents::{
-    AgentCmd, AgentEvent, AgentHost, AgentHostConfig, AgentService, AgentSink, CLAUDE_CODE_ID,
-    ClaudeCodeAdapter, ClaudeConfig, GenericAdapter, MAX_COMMAND_TEXT_CHARS, MAX_OUTPUT_BYTES,
-    MAX_TITLE_CHARS, ProcessLookup,
+    AgentCmd, AgentHost, AgentHostConfig, AgentService, CLAUDE_CODE_ID, ClaudeCodeAdapter,
+    ClaudeConfig, GenericAdapter, MAX_COMMAND_TEXT_CHARS, MAX_OUTPUT_BYTES, MAX_TITLE_CHARS,
+    ProcessLookup,
 };
 use jetty_core::TerminalId;
 use jetty_core::{
@@ -28,7 +28,7 @@ use jetty_core::{
     Detection, ForegroundProcess, GlobalIntegration, IntegrationError, LaunchPlan, LaunchRequest,
     MonitorContext,
 };
-use jetty_core::{ConsentState, ConsentStore, StoreError};
+use jetty_core::{AgentEvent, AgentSink, ConsentState, ConsentStore, StoreError};
 
 /// Generous: the machine running the suite is often heavily loaded.
 const WAIT: Duration = Duration::from_secs(15);

@@ -14,15 +14,16 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, unbounded};
 use jetty_core::{
-    AdapterId, AgentAdapter, AgentInput, AgentMonitor, AgentOutput, ConsentState, ConsentStore,
-    DetectContext, Detection, ForegroundProcess, MonitorContext, StoreError, TerminalId,
+    AdapterId, AgentAdapter, AgentEvent, AgentInput, AgentMonitor, AgentOutput, AgentSink,
+    ConsentState, ConsentStore, DetectContext, Detection, ForegroundProcess, MonitorContext,
+    StoreError, TerminalId,
 };
 
 use super::terminal::MAX_STEPS;
 use super::{
     AgentHostConfig, HostMsg, HostThread, ProcessLookup, Registered, SLOW_STEP, normalise_roots,
 };
-use crate::service::{AgentCmd, AgentEvent, AgentSink};
+use crate::service::AgentCmd;
 
 #[test]
 fn config_defaults_are_the_documented_intervals() {

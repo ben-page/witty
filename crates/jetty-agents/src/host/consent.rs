@@ -5,14 +5,13 @@ use std::collections::HashSet;
 use std::io;
 use std::path::Path;
 
-use jetty_core::AdapterId;
 use jetty_core::TerminalId;
+use jetty_core::{AdapterId, AgentEvent};
 use jetty_core::{ConsentState, ConsentStore, NewerOnce};
 
 use super::Registered;
 use crate::files::{Symlink, read_regular};
 use crate::guard::guarded;
-use crate::service::AgentEvent;
 
 /// The user's consent answers: stored (`Added`, `Never`) and for this run ("not now", asked,
 /// and the questions not yet answered).

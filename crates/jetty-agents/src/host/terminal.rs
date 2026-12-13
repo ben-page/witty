@@ -7,14 +7,14 @@ use std::time::Instant;
 
 use jetty_core::TerminalId;
 use jetty_core::{
-    ActivityEvent, AdapterId, AgentInput, AgentMonitor, AgentOutput, Detection, ForegroundProcess,
+    ActivityEvent, AdapterId, AgentEvent, AgentInput, AgentMonitor, AgentOutput, AgentSink,
+    Detection, ForegroundProcess,
 };
 use jetty_core::{truncate_bytes, truncate_chars};
 
 use super::budget::{Budget, Spent};
 use crate::files::{self, Watch};
 use crate::guard::guarded;
-use crate::service::{AgentEvent, AgentSink};
 use crate::{MAX_COMMAND_TEXT_CHARS, MAX_OUTPUT_BYTES, MAX_TITLE_CHARS};
 
 /// Most monitor steps one drive may take (each answered read is a step), counted across its slices

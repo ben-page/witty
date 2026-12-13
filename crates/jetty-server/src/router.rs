@@ -104,7 +104,7 @@ pub(crate) enum RouterMsg {
     /// An answer from the context service.
     Context(ContextKey, TerminalContext),
     /// An event from the agent host.
-    Agent(jetty_agents::AgentEvent),
+    Agent(jetty_core::AgentEvent),
     /// The tray helper process of a launch ended.
     HelperEnded(u64, HelperEnd),
     /// Work on a terminal off the router thread panicked (a session's
