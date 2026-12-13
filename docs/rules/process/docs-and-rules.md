@@ -10,8 +10,9 @@ Read when: changing a rule file, `CLAUDE.md`, the standards, an ADR, a user guid
   session.
 - **Never edit an accepted ADR except its status line; a changed decision is a new ADR that names the sentences it
   supersedes.** The status line carries only the status and pointers to the ADRs that supersede or amend it, in the
-  form `Accepted; superseded in part by NNNN (<what>)`, where `<what>` names the topic superseded in a few words
-  (`(live config)`); it never states a decision.
+  form `Accepted; superseded in part by NNNN (<what>)`, or `amended by NNNN (<what>)` for an ADR that records or
+  extends a decision without replacing a sentence of it. `<what>` names the topic in a few words (`(live config)`);
+  the line never states a decision.
 
 ## The write rule
 
