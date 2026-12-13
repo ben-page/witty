@@ -69,6 +69,8 @@ struct Bar {
     decos: Vec<TabDeco>,
     /// The longest tab, in points (the default unless set).
     max_width: f32,
+    /// Whether the wheel switches tabs (on unless set).
+    wheel_switches: bool,
     /// The active tab of every [`Bar::step`] frame.
     active: usize,
     /// Where each tab was drawn in the last frame, in index order.
@@ -106,6 +108,7 @@ impl Bar {
             style,
             decos: decos.to_vec(),
             max_width: TAB_MAX_WIDTH_DEFAULT,
+            wheel_switches: true,
             active: 0,
             rects: Vec::new(),
             shapes: Vec::new(),
@@ -135,7 +138,7 @@ impl Bar {
         };
         let mut picked = None;
         let max_height = self.ui.screen.y / 3.0;
-        let max_width = self.max_width;
+        let (max_width, wheel_switches) = (self.max_width, self.wheel_switches);
         let (decos, style, cache, rects) =
             (&self.decos, self.style, &mut self.cache, &mut self.rects);
         let drawn = self.ui.frame_at(f.time, f.events, |ui| {
@@ -146,6 +149,7 @@ impl Bar {
                 style,
                 max_height,
                 max_width,
+                wheel_switches,
                 profiles: &[],
                 shortcuts: &shortcuts,
                 facts,
@@ -1436,6 +1440,8 @@ fn a_wrap_style_drag_moves_the_new_buttons_to_the_right_end() {
 fn scrolled_wrap_rows_keep_the_new_buttons_in_view() {
     let all = numbered(40);
     let mut bar = Bar::new(TabStyle::Wrap, &[]);
+    // A plain wheel scrolls the rows only with switching off.
+    bar.wheel_switches = false;
     settle(&mut bar, &all);
     let max_height = bar.ui.screen.y / 3.0;
     // The rows' most height, with half a point for rounding.
@@ -1913,4 +1919,156 @@ fn no_tabs_give_no_rows() {
         tab_rows(&[], 100.0, TabStyle::Scroll),
         Vec::<Vec<usize>>::new()
     );
+}
+
+/// A wheel turn of whole lines (a mouse's notches), `delta` lines, with
+/// `modifiers` held: (0, −1) is one notch down.
+fn notches(delta: egui::Vec2, modifiers: egui::Modifiers) -> egui::Event {
+    egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers,
+    }
+}
+
+/// One plain notch down: toward the next tab.
+fn notch_down() -> egui::Event {
+    notches(vec2(0.0, -1.0), egui::Modifiers::NONE)
+}
+
+/// Moves the pointer to `at`, sends `wheel` there, then steps `bar` for
+/// half a second of egui's clock (a scroll's animation ends); returns the
+/// commands given.
+fn wheel_at(bar: &mut Bar, list: &[TabView], at: egui::Pos2, wheel: egui::Event) -> Vec<Command> {
+    let mut picked = vec![
+        bar.step(list, vec![egui::Event::PointerMoved(at)]),
+        bar.step(list, vec![wheel]),
+    ];
+    for _ in 0..30 {
+        picked.push(bar.step(list, Vec::new()));
+    }
+    commands(picked)
+}
+
+/// Where tab `i` rests (scrolled, not cut to the part in view).
+fn resting(bar: &Bar, i: usize) -> Rect {
+    bar.cache.placed[i].rect
+}
+
+/// A Wrap bar 600 × 150 (its rows get 50 points: one row in view) of 60
+/// tabs, tab `active` active, settled.
+fn overflowing_wrap(active: usize) -> (Bar, Vec<TabView>) {
+    let all = numbered(60);
+    let mut bar = Bar::new(TabStyle::Wrap, &[]);
+    bar.ui.screen = vec2(600.0, 150.0);
+    bar.active = active;
+    settle(&mut bar, &all);
+    assert!(
+        bar.rows().len() > 2 && !bar.rects[if active == 0 { 59 } else { 0 }].is_positive(),
+        "the rows overflow, for this to mean anything"
+    );
+    (bar, all)
+}
+
+#[test]
+fn a_notch_over_the_bar_selects_the_next_tab() {
+    let all = five_tabs();
+    let mut bar = Bar::new(TabStyle::Scroll, &[]);
+    settle(&mut bar, &all);
+    let at = bar.rects[0].center();
+    // At the first tab, the wheel up goes nowhere.
+    let up = notches(vec2(0.0, 1.0), egui::Modifiers::NONE);
+    assert_eq!(wheel_at(&mut bar, &all, at, up), vec![]);
+    assert_eq!(
+        wheel_at(&mut bar, &all, at, notch_down()),
+        vec![Command::SelectTab(TabId::from(1))]
+    );
+}
+
+#[test]
+fn the_wheel_off_the_bar_or_with_switching_off_selects_nothing() {
+    let all = five_tabs();
+    let mut bar = Bar::new(TabStyle::Scroll, &[]);
+    settle(&mut bar, &all);
+    let below = pos2(300.0, 300.0);
+    assert!(!bar.rects.iter().any(|r| r.contains(below)), "off the bar");
+    assert_eq!(wheel_at(&mut bar, &all, below, notch_down()), vec![]);
+    bar.wheel_switches = false;
+    let at = bar.rects[0].center();
+    assert_eq!(wheel_at(&mut bar, &all, at, notch_down()), vec![]);
+}
+
+#[test]
+fn shift_wheel_scrolls_the_strip_and_selects_nothing() {
+    let all = numbered(30);
+    let mut bar = Bar::new(TabStyle::Scroll, &[]);
+    settle(&mut bar, &all);
+    let before = resting(&bar, 0);
+    let shift_down = notches(vec2(0.0, -1.0), egui::Modifiers::SHIFT);
+    let at = bar.rects[0].center();
+    assert_eq!(wheel_at(&mut bar, &all, at, shift_down), vec![]);
+    let after = resting(&bar, 0);
+    assert!(
+        after.left() < before.left() - 1.0,
+        "the strip scrolled: tab 0 {before:?} to {after:?}"
+    );
+}
+
+#[test]
+fn a_plain_wheel_over_overflowing_wrap_rows_does_not_scroll_them() {
+    let (mut bar, all) = overflowing_wrap(59);
+    let before = resting(&bar, 59);
+    let at = bar.rects[59].center();
+    // At the last tab a notch down goes nowhere, and the rows stay.
+    assert_eq!(wheel_at(&mut bar, &all, at, notch_down()), vec![]);
+    assert_eq!(resting(&bar, 59), before);
+    // A notch up selects the tab before it; the rows stay.
+    let up = notches(vec2(0.0, 1.0), egui::Modifiers::NONE);
+    assert_eq!(
+        wheel_at(&mut bar, &all, at, up),
+        vec![Command::SelectTab(TabId::from(58))]
+    );
+    assert_eq!(resting(&bar, 59), before);
+}
+
+#[test]
+fn shift_wheel_scrolls_overflowing_wrap_rows() {
+    let (mut bar, all) = overflowing_wrap(0);
+    let before = resting(&bar, 0);
+    let at = bar.rects[0].center();
+    let shift_down = notches(vec2(0.0, -1.0), egui::Modifiers::SHIFT);
+    assert_eq!(wheel_at(&mut bar, &all, at, shift_down), vec![]);
+    let after = resting(&bar, 0);
+    assert!(
+        after.top() < before.top() - 1.0,
+        "the first row moved up: {before:?} to {after:?}"
+    );
+}
+
+#[test]
+fn with_switching_off_the_wheel_scrolls_wrap_rows_as_before() {
+    let (mut bar, all) = overflowing_wrap(0);
+    bar.wheel_switches = false;
+    let before = resting(&bar, 0);
+    let at = bar.rects[0].center();
+    assert_eq!(wheel_at(&mut bar, &all, at, notch_down()), vec![]);
+    let after = resting(&bar, 0);
+    assert!(
+        after.top() < before.top() - 1.0,
+        "the first row moved up: {before:?} to {after:?}"
+    );
+}
+
+#[test]
+fn no_switch_while_a_tab_is_dragged() {
+    let all = five_tabs();
+    let mut bar = bar_of(&all);
+    let onto = bar.rects[2].center();
+    let mut picked = start_drag(&mut bar, &all, 0, onto);
+    picked.push(bar.step(&all, vec![notch_down()]));
+    picked.push(bar.step(&all, vec![notch_down()]));
+    assert_eq!(dragged(&bar), Some(TabId::from(0)), "still dragged");
+    assert_eq!(commands(picked), vec![]);
 }

@@ -626,6 +626,17 @@ static ENTRIES: &[Entry] = &[
         write: |s, v| set_f32(&mut s.tabs.max_width_px, v),
     },
     Entry {
+        key: "tabs.wheel_switches",
+        category: Category::TabsAndWindows,
+        label: "Mouse wheel switches tabs",
+        hint: Some("Over the tab bar"),
+        kind: Kind::Switch,
+        applies: Applies::Now,
+        previews: false,
+        read: |s| SettingValue::Bool(s.tabs.wheel_switches),
+        write: |s, v| set_bool(&mut s.tabs.wheel_switches, v),
+    },
+    Entry {
         key: "menus.position",
         category: Category::TabsAndWindows,
         label: "Menu bar position",

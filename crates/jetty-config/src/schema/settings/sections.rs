@@ -188,6 +188,10 @@ pub struct TabSettings {
     /// branch label ([`TAB_MAX_WIDTH_MIN`]..=[`TAB_MAX_WIDTH_MAX`]). A longer
     /// title ends in "…". Default [`TAB_MAX_WIDTH_DEFAULT`].
     pub max_width_px: f32,
+    /// Whether a plain vertical wheel notch over the tab bar selects the
+    /// next or previous tab, stopping at the ends (default on). Shift+wheel
+    /// or a sideways scroll still scrolls the bar.
+    pub wheel_switches: bool,
 }
 
 impl Default for TabSettings {
@@ -196,6 +200,7 @@ impl Default for TabSettings {
             style: TabStyle::default(),
             position: TabPosition::default(),
             max_width_px: TAB_MAX_WIDTH_DEFAULT,
+            wheel_switches: true,
         }
     }
 }

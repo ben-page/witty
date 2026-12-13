@@ -26,9 +26,15 @@
 //! "…" (an empty title's "Terminal" too); a label with no room even for "…"
 //! is left out and its room goes to the title (see `cache::split_room`).
 //!
+//! With `tabs.wheel_switches` on, a plain vertical wheel notch over the bar
+//! selects the next tab (down) or the previous one (up), stopping at the
+//! ends; the bar then scrolls only by Shift+wheel or a sideways scroll (see
+//! `wheel_switch`).
+//!
 //! The bar's pieces are children: `cache` (what it keeps between frames and
 //! measures, and the row split), `styles` (Scroll and Wrap style's rows),
-//! `tab` (one tab) and `drag` (a tab being dragged).
+//! `tab` (one tab), `drag` (a tab being dragged) and `wheel` (the wheel's
+//! notches and the tab they step to).
 
 use std::collections::HashMap;
 use std::hash::BuildHasher;
@@ -45,6 +51,7 @@ use crate::profiles::ProfileLabel;
 use crate::status::{Marker, marker};
 use styles::{draw_rows, empty_space, uncover};
 use tab::{draw_marker, marker_slot, paint_tab_face, place_tab};
+use wheel::{TabWheel, wheel_notches};
 
 #[cfg(test)]
 pub use cache::tab_rows_into;
@@ -107,6 +114,11 @@ pub struct TabBarCache {
     placed: Vec<Placed>,
     /// What a tab drag keeps between frames.
     drag: drag::DragState,
+    /// What the wheel keeps between frames (`tabs.wheel_switches`).
+    wheel: TabWheel,
+    /// The bar's rect last frame (none before the first): the wheel
+    /// switches tabs only over it.
+    area: Option<Rect>,
 }
 
 /// What the tab bar draws this frame.
@@ -124,6 +136,10 @@ pub struct TabBarModel<'a> {
     /// The longest tab, in points (`tabs.max_width_px`): no tab, branch
     /// label included, is drawn wider (nor wider than the row).
     pub max_width: f32,
+    /// Whether a plain vertical wheel notch over the bar selects the next
+    /// or previous tab (`tabs.wheel_switches`); Shift+wheel or a sideways
+    /// scroll then scrolls the bar.
+    pub wheel_switches: bool,
     /// The rows of the "▾" list, one per profile, in order.
     pub profiles: &'a [ProfileLabel],
     /// The shortcuts of the list's New Window and split rows.
@@ -169,6 +185,7 @@ pub fn tab_bar(
     let (bounds, reveal) = cache.prepare(ui, model);
     let none = TabDeco::default();
     let dragging = drag::dragged_tab(ui.ctx(), tabs);
+    let wheeled = wheel_switch(ui, model, cache, dragging.is_some());
     let hover = ui.input(|i| i.pointer.hover_pos());
     let TabBarCache {
         titles,
@@ -178,6 +195,7 @@ pub fn tab_bar(
         order,
         placed,
         drag,
+        area: last_area,
         ..
     } = cache;
     drag.begin();
@@ -227,6 +245,7 @@ pub fn tab_bar(
     }
     // The bar: its full width, the height its rows took.
     let area = Rect::from_x_y_ranges(ui.max_rect().x_range(), ui.min_rect().y_range());
+    *last_area = Some(area);
     let over = drag::drag_over(ui.ctx(), tab_rects, area);
     let (dropped, slot) = drag::drop_or_slot(ui.ctx(), tabs, over);
     if let Some(painter) = rows_painter {
@@ -249,8 +268,45 @@ pub fn tab_bar(
         drag.finish(ui, &bar, slot.zip(over), dropped);
     }
     TabBarResponse {
-        picked: dropped.or(drawn.picked),
+        picked: dropped.or(drawn.picked).or(wheeled),
     }
+}
+
+/// The wheel over the bar (`tabs.wheel_switches`): with switching on, no
+/// tab dragged and the pointer over last frame's bar (and not over a popup
+/// or dialog above it), a plain vertical wheel's notches step from the
+/// active tab, stopping at the ends; the pick is the tab to select. The
+/// vertical scroll is then the switch's: before the rows draw, the frame's
+/// smoothed scroll keeps only its sideways part (Shift+wheel, which egui
+/// makes sideways, or a sideways scroll), along the strip in Scroll style,
+/// down the rows in Wrap style. Anywhere else the notch fraction is dropped
+/// and the scroll is left alone.
+fn wheel_switch(
+    ui: &Ui,
+    model: &TabBarModel<'_>,
+    cache: &mut TabBarCache,
+    dragging: bool,
+) -> Option<Command> {
+    let over = cache.area.is_some_and(|a| ui.rect_contains_pointer(a));
+    if !model.wheel_switches || dragging || !over {
+        cache.wheel.leave();
+        return None;
+    }
+    let notch_points = ui.ctx().options(|o| o.input_options.line_scroll_speed);
+    let scroll = model.style == TabStyle::Scroll;
+    let notches = ui.input_mut(|i| {
+        let sideways = i.smooth_scroll_delta.x;
+        i.smooth_scroll_delta = if scroll {
+            vec2(sideways, 0.0)
+        } else {
+            vec2(0.0, sideways)
+        };
+        wheel_notches(&i.events, notch_points)
+    });
+    cache
+        .wheel
+        .step(notches, model.tabs, model.active)
+        .map(Command::SelectTab)
 }
 
 /// What a style's rows report for a frame.
@@ -368,3 +424,4 @@ mod styles;
 mod tab;
 #[cfg(test)]
 mod tests;
+mod wheel;

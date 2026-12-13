@@ -183,6 +183,9 @@ A selection larger than 63 MiB, made with the keyboard or the mouse, is not copi
 - **The wheel** scrolls the scrollback, three lines a notch. On the alternate screen (`less`, `man`, an editor) it
   sends arrow keys to the program instead. A program that asked for the mouse gets the wheel itself; outside the
   alternate screen, Shift+wheel still scrolls the scrollback. **Shift+PageUp** and **Shift+PageDown** scroll a page.
+- **The wheel over the tab bar** selects the next tab a notch down and the previous tab a notch up, stopping at the
+  first and last tab ([`[tabs] wheel_switches`](settings.md#tabs), on by default). **Shift+wheel** or a sideways
+  scroll there scrolls the bar: a Scroll-style strip, or Wrap rows that overflow.
 - **The scrollbar** sits in a thin lane at the right edge of each pane. It shows while you are scrolled back, while
   you scroll, and when the pointer is near the right edge, then fades out about a second later. A terminal on the
   alternate screen, or with no scrollback yet, has none.

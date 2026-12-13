@@ -1077,6 +1077,14 @@ fn tab_settings_validate() {
             e => panic!("max_width_px = {bad}: unexpected {e:?}"),
         }
     }
+    assert!(Settings::default().tabs.wheel_switches);
+    let p = write(&dir, "[tabs]\nwheel_switches = false\n");
+    assert!(!load_strict(&p).unwrap().tabs.wheel_switches);
+    let p = write(&dir, "[tabs]\nwheel_switches = \"yes\"\n");
+    assert!(
+        matches!(load_strict(&p), Err(ConfigError::Parse { .. })),
+        "wheel_switches = \"yes\" should not parse"
+    );
 }
 
 #[test]

@@ -159,6 +159,7 @@ impl ClientApp {
             style: self.settings.tab_style(),
             max_height,
             max_width: self.settings.get().tabs.max_width_px,
+            wheel_switches: self.settings.get().tabs.wheel_switches,
             profiles: &self.profiles.labels,
             shortcuts: &self.new_shortcuts,
             facts: self.window_facts(),
