@@ -187,7 +187,7 @@ A new crate needs a reason that its neighbors can't absorb. Prefer a module insi
 - Every public item in library crates has rustdoc (`missing_docs` enforced). Every crate's `lib.rs` opens with a module doc that explains its role and what it must not depend on.
 - **ADRs** live in `docs/adr/NNNN-kebab-title.md`, using the template in `docs/adr/0000-template.md`.
   - Write one for any decision that's expensive to reverse, or that a future session might reasonably second-guess.
-  - ADRs are never edited after acceptance, except their status line. To change one, write a new ADR that supersedes it.
+  - A changed decision revises its ADR in place, quoting the replaced text in a `## Revisions` section; an obsolete ADR keeps its body and changes only its status (`docs/rules/process/docs-and-rules.md`).
 - Specs and plans live under `docs/superpowers/` while their work is in flight. When code deliberately deviates from a plan, record it in the plan's ledger of rulings (`docs/rules/process/specs-and-plans.md`, "Executing"). Code and live docs never cite a plan's ids (`D12`, `R22`, `Task 9`): they state the rule or an ADR number (`docs/rules/process/specs-and-plans.md`, "Retiring").
 - **Settings catalogue.** A new single-value setting is one entry in `jetty_config::entries` (`catalogue.rs`) and one row in `docs/user/settings.md`'s table for its section; a list or map (`font.fallbacks`, `shell`, `[keys]`, `[[profiles]]`) gets no entry (the dialog points to the file) but is still documented in the guide.
   - The Settings dialog renders from the catalogue: no hand-written page or per-key widget code.

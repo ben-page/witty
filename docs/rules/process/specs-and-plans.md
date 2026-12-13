@@ -53,7 +53,7 @@ Read when: writing, executing, amending or retiring a spec or plan.
   the caveat doesn't, and an open question becomes false assurance.
 - **Send an effort's agent memory to the same homes at retiring time, then delete the memory.**
 - **De-link before deleting: `git grep -n <filename>` over the whole tree, and turn each live hit into the rule it
-  relied on or plain text naming `git show <sha>:<path>`.** Bound: accepted ADR bodies, specs and the spike results
+  relied on or plain text naming `git show <sha>:<path>`.** Bound: accepted ADR bodies (outside a revision), specs and the spike results
   are records and stay as written, with the plan paths they name (`git log --diff-filter=D --oneline -- <path>`
   recovers the file).
 - **Never cite a plan-local id (`D12`, `R22`, `Task 9`, "plan 04") in code or a live doc; write the rule, or the ADR

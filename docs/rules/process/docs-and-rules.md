@@ -8,18 +8,21 @@ Read when: changing a rule file, `CLAUDE.md`, the standards, an ADR, a user guid
   `docs/engineering/standards.md`; why an expensive decision was made in a new ADR; work for later in an issue.
 - **Keep `CLAUDE.md` a short router: what the repo is, where to look, and `core.md`.** Why: it's loaded into every
   session.
-- **Never edit an accepted ADR except its status line; a changed decision is a new ADR that names the sentences it
-  supersedes.** The status line carries only the status and pointers to the ADRs that supersede or amend it, in the
-  form `Accepted; superseded in part by NNNN (<what>)`, or `amended by NNNN (<what>)` for an ADR that records or
-  extends a decision without replacing a sentence of it. `<what>` names the topic in a few words (`(live config)`);
-  the line never states a decision.
+- **A changed decision revises its ADR in place, keeping the replaced text; an obsolete one keeps its body and changes
+  only its status.** A revision rewrites the body so it reads as the current decision, adds `; revised <date> (#N)` to
+  the status line, and adds an entry to a `## Revisions` section at the end: the date, the issue, the replaced text
+  quoted verbatim with the section it stood in, and one line on why it changed. An ADR the project no longer follows
+  keeps its body untouched and takes the status `Superseded by NNNN (<what>)` when a new ADR replaces it, or
+  `Deprecated (<date>): <why, in one line>` when nothing does. `<what>` names the topic in a few words. Why: the ADR
+  stays the one place a decision is read, and its record of what changed stays beside it.
+  Deliberate: older status lines that say `superseded in part by` or `amended by` stay as written; new ones don't.
 
 ## The write rule
 
 - **State the rule, not its story; the story goes in the commit message.**
 - **Replace or tighten existing text before adding.** A new rule that overlaps an old one rewrites it.
 - **Write a doc as its current state, never a timeline: no "revised on" blocks or "used to" notes.** Git is the
-  timeline. A spec or results doc may carry one "as of <date>" line.
+  timeline. A spec or results doc may carry one "as of <date>" line; an ADR keeps its `## Revisions` section.
 - **Write each rule as: the rule, one imperative sentence; Why, when it isn't obvious; Bound, a known gap or limit;
   Deliberate, when the design looks wrong and isn't; Rejected, an alternative that must not come back; Enforced by, the
   test, hook or check that holds it.**
