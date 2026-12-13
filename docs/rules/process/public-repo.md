@@ -6,7 +6,8 @@ anything borrowed.
 - **Commit as `Ben Page <744035+ben-page@users.noreply.github.com>`; the repo's local git config sets it.** Enforced by: the `pre-commit` hook
   refuses another `user.email`, and `scripts/land.sh` refuses any commit not authored and committed with it.
 - **Push only histories whose every author and committer email is `744035+ben-page@users.noreply.github.com`.** Enforced by: the `pre-push` hook.
-  Bound: `main`'s history carries only that address; a branch started elsewhere may not.
+  Bound: `main`'s history carries only that address; a branch started elsewhere may not, and is rewritten
+  (`git filter-repo`) before it is pushed; only the owner rewrites history.
 - **Put nothing from any employer or private project in the repo or its issues:** no work email, internal hostnames,
   product names, or text copied from private repositories. Ideas may be borrowed; their wording is our own.
 - **Write agent transcript and settings fixtures by hand from the format's shape; never copy them from a real
