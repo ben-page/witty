@@ -1000,6 +1000,52 @@ fn the_preview_types_the_paste_chord_while_jetty_mode_is_off() {
     assert_eq!(s.take_effects(), vec![Effect::RequestPaste]);
 }
 
+/// The Jetty mode toggle's chord, Ctrl+Shift+L, `repeat` or not.
+fn toggle_chord(repeat: bool) -> Event {
+    crate::test_events::key_event(Key::L, true, repeat, CTRL_SHIFT)
+}
+
+#[test]
+fn the_toggle_works_in_every_part_of_the_overview() {
+    let toggles = vec![Effect::RunAction(Action::ToggleJettyMode)];
+    for jetty_mode in [true, false] {
+        for at in [KeyboardAt::List, KeyboardAt::Toolbar, KeyboardAt::Preview] {
+            let mut s = previewing_3();
+            s.set_bindings(&default_bindings(), jetty_mode);
+            if at == KeyboardAt::Toolbar {
+                press(&mut s, &ctrl_f());
+            } else {
+                keyboard_on(&mut s, at);
+            }
+            s.take_effects();
+            let why = format!("{at:?}, Jetty mode {jetty_mode}");
+            // One toggle per press: its repeats do nothing, and nothing is typed.
+            frame(&mut s, &[toggle_chord(false), Event::Text("L".into())]);
+            assert_eq!(s.take_effects(), toggles, "{why}");
+            frame(&mut s, &[toggle_chord(true), Event::Text("L".into())]);
+            assert_eq!(s.take_effects(), vec![], "{why}");
+            press(&mut s, &release(Key::L, CTRL_SHIFT));
+            assert_eq!(s.take_effects(), vec![], "{why}");
+            assert_eq!(s.list_options().query, "", "{why}");
+        }
+    }
+    // Rebound to F9: F9 toggles in the preview, and Ctrl+Shift+L is typed.
+    let mut rebound: Vec<(Chord, Action)> = default_bindings()
+        .into_iter()
+        .filter(|(_, a)| *a != Action::ToggleJettyMode)
+        .collect();
+    rebound.push((parse_chord("f9").expect("chord"), Action::ToggleJettyMode));
+    let mut s = previewing_3();
+    s.set_bindings(&rebound, false);
+    press(&mut s, &press_with(Key::F9, Modifiers::NONE));
+    assert_eq!(s.take_effects(), toggles);
+    press(&mut s, &toggle_chord(false));
+    assert_eq!(
+        s.take_effects(),
+        vec![send_key(3, key_press(Key::L, CTRL_SHIFT))]
+    );
+}
+
 #[test]
 fn the_search_box_keeps_the_paste_chord_while_jetty_mode_is_off() {
     // The box owns the keyboard: the chord never reaches a terminal there.

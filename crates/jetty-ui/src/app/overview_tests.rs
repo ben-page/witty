@@ -177,6 +177,46 @@ fn jetty_mode_reaches_the_open_overview_s_preview() {
 }
 
 #[test]
+fn the_toggle_works_under_the_overview() {
+    let toggle = |repeat| {
+        crate::test_events::key_event(Key::L, true, repeat, Modifiers::CTRL | Modifiers::SHIFT)
+    };
+    let flips = |sent: &[ClientMsg]| {
+        sent.iter()
+            .filter(|m| matches!(m, ClientMsg::SetJettyMode { .. }))
+            .count()
+    };
+    let mut app = with_preview();
+    move_keyboard(&mut app, KeyboardAt::Preview);
+    app.take_sent();
+    // Held: one flip, nothing typed into the previewed terminal.
+    let ctrl_shift = Modifiers::CTRL | Modifiers::SHIFT;
+    app.frame(
+        FrameIn::new(vec![
+            toggle(false),
+            toggle(true),
+            toggle(true),
+            crate::test_events::release(Key::L, ctrl_shift),
+        ])
+        .after(0.1),
+    );
+    assert!(!app.jetty_mode);
+    let sent = app.take_sent();
+    assert_eq!(flips(&sent), 1, "{sent:?}");
+    assert!(
+        !sent.iter().any(|m| matches!(m, ClientMsg::Key { .. })),
+        "{sent:?}"
+    );
+    // Off, from the list: on again.
+    move_keyboard(&mut app, KeyboardAt::List);
+    app.take_sent();
+    app.frame(FrameIn::new(vec![toggle(false)]).after(0.1));
+    assert!(app.jetty_mode);
+    assert_eq!(flips(&app.take_sent()), 1);
+    assert!(app.overview.is_some(), "the Overview stays open");
+}
+
+#[test]
 fn the_pane_pass_sends_its_own_size_while_its_terminal_is_previewed() {
     let mut app = with_preview();
     move_keyboard(&mut app, KeyboardAt::Preview);

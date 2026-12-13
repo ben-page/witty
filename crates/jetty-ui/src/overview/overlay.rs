@@ -60,10 +60,11 @@ pub(crate) struct OverviewState {
     /// What a requested paste is for (the preview when asked there), while
     /// its answer may arrive.
     paste_for: PastePin,
-    /// The configured chords of the Overview and Paste, kept from the
-    /// bindings: outside the preview the Overview's closes it and Paste's
-    /// pastes into the search box, whether Jetty mode is on or off (the
-    /// Overview owns the keyboard there).
+    /// The configured chords of the Overview, Paste and the Jetty mode
+    /// toggle, kept from the bindings: the toggle's toggles from every part,
+    /// and outside the preview the Overview's closes it and Paste's pastes
+    /// into the search box, whether Jetty mode is on or off (the Overview
+    /// owns the keyboard there).
     exempt: Vec<(Chord, Action)>,
     /// The configured chords the preview does not type: the Overview's, and
     /// Paste's while Jetty mode is on (off, that key would reach a terminal,
@@ -118,16 +119,22 @@ impl OverviewState {
         s
     }
 
-    /// Keeps the Overview's and Paste's chords from the configured
-    /// `bindings`, and the ones the preview does not type: the Overview's
-    /// always, Paste's only while `jetty_mode` is on. On open, on reload and
-    /// when Jetty mode changes.
+    /// Keeps the Overview's, Paste's and the Jetty mode toggle's chords from
+    /// the configured `bindings`, and the ones the preview does not type: the
+    /// Overview's always, Paste's only while `jetty_mode` is on (the toggle's
+    /// is taken before the preview sees a key). On open, on reload and when
+    /// Jetty mode changes.
     pub(crate) fn set_bindings(&mut self, bindings: &[(Chord, Action)], jetty_mode: bool) {
         self.exempt.clear();
         self.exempt.extend(
             bindings
                 .iter()
-                .filter(|(_, a)| matches!(a, Action::OpenOverview | Action::Paste))
+                .filter(|(_, a)| {
+                    matches!(
+                        a,
+                        Action::OpenOverview | Action::Paste | Action::ToggleJettyMode
+                    )
+                })
                 .cloned(),
         );
         self.preview_exempt.clear();
@@ -195,8 +202,8 @@ impl OverviewState {
         self.effects.push(effect);
     }
 
-    /// The Overview's and Paste's configured chords, which the list and the
-    /// search box keep whether Jetty mode is on or off.
+    /// The Overview's, Paste's and the toggle's configured chords, which the
+    /// list and the search box keep whether Jetty mode is on or off.
     pub(super) fn exempt(&self) -> &[(Chord, Action)] {
         &self.exempt
     }

@@ -37,14 +37,15 @@ impl ClientApp {
             };
             // While an input method shows a preedit, Ctrl and Alt keys are
             // its own, and while Jetty mode is off they are the program's: no
-            // menu chord and no Alt tap. (A menu already open stays until it
-            // ends as usual.)
+            // menu chord and no Alt tap. A menu already open owns the keyboard
+            // until it ends as usual, the `menu_mode` chord included: it is
+            // matched against the full bindings.
             let chords_on = self.jetty_mode && !self.ime.showing();
             let menus = &self.settings.get().menus;
             let input = MenuInput {
                 tops: TOP_MENUS,
                 open_entries: &open,
-                bindings: self.key_bindings().0,
+                bindings: &self.bindings,
                 alt_tap: menus.alt_tap && chords_on,
                 chords: if chords_on {
                     ChordKeys::of(menus)

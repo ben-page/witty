@@ -8,7 +8,8 @@
 //! Enter return to the list. Outside the preview Escape clears a search,
 //! else closes. In the preview every key is typed into the previewed
 //! terminal except the configured chords of the Overview and Paste (Paste's
-//! only while Jetty mode is on).
+//! only while Jetty mode is on). The Jetty mode toggle's chord toggles it
+//! from every part, on or off, once per press.
 //! No F-keys. The keys go in this order: the Overview's own close chord,
 //! the search box's Paste chord, Ctrl+Tab, and the preview's routing come
 //! first; then the open row menu (`menu_state`) takes the rest.
@@ -54,6 +55,9 @@ impl OverviewState {
         // The key router's order: a release owed to the preview, whatever
         // the keyboard is at.
         self.owed_release(ev, tagger);
+        if self.toggle_key(ev) {
+            return;
+        }
         if let Event::Paste(text) = ev
             && self.paste_is_for_search()
         {
@@ -129,6 +133,32 @@ impl OverviewState {
         if !closes && !pastes {
             self.type_in_box(unit);
         }
+    }
+
+    /// The Jetty mode toggle's chord, wherever the keyboard is (list, search
+    /// box or preview) and whether Jetty mode is on or off: `true` when `ev`
+    /// is a press of it, which takes the unit (its text with it). One toggle
+    /// per press: its repeats take the unit and do nothing.
+    fn toggle_key(&mut self, ev: &Event) -> bool {
+        let Event::Key {
+            key,
+            physical_key,
+            pressed: true,
+            repeat,
+            modifiers,
+        } = ev
+        else {
+            return false;
+        };
+        if match_action(self.exempt(), *key, *physical_key, *modifiers)
+            != Some(Action::ToggleJettyMode)
+        {
+            return false;
+        }
+        if !*repeat {
+            self.push_effect(Effect::RunAction(Action::ToggleJettyMode));
+        }
+        true
     }
 
     /// A unit of input outside the preview: the search box takes it while

@@ -24,7 +24,7 @@ impl ClientApp {
     /// text. The search bar takes every unit after the input method (which
     /// types into it), select mode every unit; menu mode its keys; resize
     /// mode its arrows, Enter and Escape. While Jetty mode is off, a unit
-    /// they leave matches only the toggle's chord ([`Self::key_bindings`]):
+    /// they leave matches only the toggle's chord ([`Self::route_key`]):
     /// every other key goes to the program.
     pub(super) fn handle_keys(&mut self) {
         // Whoever has the keys, a paste the Overview asked for is answered
@@ -141,7 +141,7 @@ impl ClientApp {
     }
 
     /// Gives `unit` to the key router: a shortcut (only the toggle's while
-    /// Jetty mode is off, see [`Self::key_bindings`]), else the keyboard's
+    /// Jetty mode is off, see [`super::bindings::key_bindings`]), else the keyboard's
     /// terminal.
     fn route_key(&mut self, unit: &KeyUnit<'_>, routed: &mut Vec<Routed>) {
         let (bindings, profiles) = super::bindings::key_bindings(
@@ -1373,6 +1373,27 @@ show_about             ShowAbout              ShowAbout              ShowAbout  
         app.open_search(term(1));
         app.frame(tap_with(Key::Escape, Modifiers::NONE));
         assert!(app.mode.search().is_none(), "Escape closed the bar");
+        let sent = app.take_sent();
+        assert!(
+            !sent.iter().any(|m| matches!(m, ClientMsg::Key { .. })),
+            "{sent:?}"
+        );
+    }
+
+    #[test]
+    fn the_menu_mode_chord_ends_a_menu_jetty_mode_turned_off_under() {
+        use egui::Modifiers;
+        let mut app = ClientApp::keyboard_on_1();
+        app.bindings.push((
+            jetty_config::parse_chord("f10").expect("chord"),
+            Action::MenuMode,
+        ));
+        app.frame(tap_with(Key::T, Modifiers::CTRL));
+        assert!(app.mode.menu().is_some(), "Ctrl+T opened Tab");
+        app.deliver(jetty_protocol::ServerMsg::JettyMode { on: false });
+        app.take_sent();
+        app.frame(tap_with(Key::F10, Modifiers::NONE));
+        assert!(app.mode.menu().is_none(), "F10 ended menu mode");
         let sent = app.take_sent();
         assert!(
             !sent.iter().any(|m| matches!(m, ClientMsg::Key { .. })),

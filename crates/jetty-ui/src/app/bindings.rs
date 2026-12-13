@@ -31,8 +31,10 @@ pub(super) type Shortcuts<'a> = (&'a [(Chord, Action)], &'a [(Chord, usize)]);
 
 /// The shortcuts a key that would reach a terminal is matched against: all
 /// of `bindings` and the `profiles`' shortcuts while Jetty mode is on, only
-/// `toggle_only` (and no profile) while it is off. A function of the fields,
-/// so a caller can lend them beside a mutable borrow of another field.
+/// `toggle_only` (and no profile) while it is off. Surfaces that own the
+/// keyboard (dialogs, an open menu, the search bar, select mode, the
+/// Overview) match the full `bindings` instead. A function of the fields, so
+/// a caller can lend them beside a mutable borrow of another field.
 pub(super) fn key_bindings<'a>(
     jetty_mode: bool,
     bindings: &'a [(Chord, Action)],
@@ -43,21 +45,6 @@ pub(super) fn key_bindings<'a>(
         (bindings, profiles)
     } else {
         (toggle_only, &[])
-    }
-}
-
-impl super::ClientApp {
-    /// The shortcuts a key that would reach a terminal is matched against
-    /// (see [`key_bindings`]). Surfaces that own the keyboard (dialogs, the
-    /// search bar, select mode, the Overview's list and box) match the full
-    /// `bindings` instead.
-    pub(super) fn key_bindings(&self) -> Shortcuts<'_> {
-        key_bindings(
-            self.jetty_mode,
-            &self.bindings,
-            &self.toggle_only,
-            &self.profiles.bindings,
-        )
     }
 }
 
