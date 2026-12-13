@@ -379,7 +379,7 @@ fn hello_goes_first_and_welcome_makes_the_connection_ready() {
 }
 
 /// A window queues messages before `Welcome` arrives: none is written before it, and then they follow `Attach`,
-/// in order.
+/// in order (`Attach` itself waits for the `Welcome`).
 #[test]
 fn messages_queued_before_welcome_follow_attach_in_order() {
     let (fake, server) = scripted(vec![]);
@@ -390,27 +390,25 @@ fn messages_queued_before_welcome_follow_attach_in_order() {
     );
     c.send(first.clone());
     c.send(second.clone());
-    let handshake: Vec<Seen> = (0..2).map(|_| server.next()).collect();
+    let handshake = server.next();
     assert!(
-        matches!(
-            handshake.as_slice(),
-            [
-                Seen::Sent(ClientMsg::Hello { .. }),
-                Seen::Sent(ClientMsg::Attach { .. })
-            ]
-        ),
+        matches!(handshake, Seen::Sent(ClientMsg::Hello { .. })),
         "{handshake:?}"
     );
     assert_eq!(c.state(), ConnState::Connecting);
     server.push(Ok(Some(welcome())));
     woken.wait_for(&c, "Ready", |s| *s == ConnState::Ready);
     // Nothing is written before Welcome: the next thing the fake sees is the reader taking it.
-    let after: Vec<Seen> = (0..3).map(|_| server.next()).collect();
+    let after: Vec<Seen> = (0..4).map(|_| server.next()).collect();
     assert!(
         matches!(
             after.as_slice(),
-            [Seen::Gave(ServerMsg::Welcome { .. }), Seen::Sent(a), Seen::Sent(b)]
-                if *a == first && *b == second
+            [
+                Seen::Gave(ServerMsg::Welcome { .. }),
+                Seen::Sent(ClientMsg::Attach { .. }),
+                Seen::Sent(a),
+                Seen::Sent(b)
+            ] if *a == first && *b == second
         ),
         "{after:?}"
     );
@@ -479,7 +477,7 @@ fn welcome_at_an_unsupported_version_is_incompatible() {
     ));
 }
 
-/// The server refused and closed before `Attach` was written: the window
+/// The server refused and closed before `Hello` was written: the window
 /// shows the refusal, not a hang-up.
 #[test]
 fn a_refusal_behind_a_failed_write_is_incompatible() {
@@ -993,17 +991,14 @@ fn a_bad_message_closes_the_transport_and_ends_sends() {
         let closes = seen.iter().filter(|s| matches!(s, Seen::Closed)).count();
         assert_eq!(closes, 1, "{what}: {seen:?}");
         c.send(ClientMsg::Pace { refresh_hz: 60.0 });
-        // The handshake wrote `Hello` and `Attach` before it read the
-        // answer; nothing queued, before or after the end, is written.
+        // The handshake wrote `Hello` and read the refused answer, so no `Attach`;
+        // nothing queued, before or after the end, is written.
         let sent: Vec<&ClientMsg> = seen
             .iter()
             .filter_map(|s| if let Seen::Sent(m) = s { Some(m) } else { None })
             .collect();
         assert!(
-            matches!(
-                sent.as_slice(),
-                [ClientMsg::Hello { .. }, ClientMsg::Attach { .. }]
-            ),
+            matches!(sent.as_slice(), [ClientMsg::Hello { .. }]),
             "{what}: nothing after the end is written; sent {sent:?}"
         );
     }
@@ -1119,14 +1114,15 @@ fn dropping_the_connection_stops_the_threads() {
     server.until_released();
 }
 
-/// Accepts one client on `listener` and reads its handshake, `Hello` then
-/// `Attach`, as the server does before it closes a connection: closing with
-/// the client's `Attach` unread would fail the client's write of it (#423).
+/// Accepts one client on `listener` and serves its handshake in the server's order: reads `Hello`, writes `Welcome`,
+/// then reads `Attach` (the client sends it only after an accepted `Welcome`).
 fn accept_handshake(listener: &jetty_platform::Listener) -> (FrameReader<SharedStream>, AttachTo) {
     let stream: Stream = jetty_platform::accept(listener).expect("accept");
-    let mut reader = FrameReader::new(SharedStream(Arc::new(stream)));
+    let stream = Arc::new(stream);
+    let mut reader = FrameReader::new(SharedStream(Arc::clone(&stream)));
     let mut read = || reader.read_msg::<ClientMsg>().expect("read").expect("msg");
     assert!(matches!(read(), ClientMsg::Hello { .. }));
+    write_msg(&mut &*stream, &welcome()).expect("welcome");
     let ClientMsg::Attach { to, .. } = read() else {
         panic!("no Attach");
     };
@@ -1140,7 +1136,6 @@ fn serve_once(path: &Path) -> thread::JoinHandle<AttachTo> {
     thread::spawn(move || {
         let (reader, to) = accept_handshake(&listener);
         let stream = Arc::clone(&reader.get_ref().0);
-        write_msg(&mut &*stream, &welcome()).expect("welcome");
         write_msg(&mut &*stream, &ServerMsg::WindowClosed).expect("closed");
         to
     })
@@ -1175,7 +1170,6 @@ fn a_frame_over_the_handshake_cap_arrives_once_welcomed() {
     let server = thread::spawn(move || {
         let (mut reader, _) = accept_handshake(&listener);
         let stream = Arc::clone(&reader.get_ref().0);
-        write_msg(&mut &*stream, &welcome()).expect("welcome");
         let big = ServerMsg::SelectedText {
             text: jetty_protocol::WireText::cut(sent),
         };

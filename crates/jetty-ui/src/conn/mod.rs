@@ -4,8 +4,8 @@
 //! # Threads and the send path
 //!
 //! A [`Connection`] runs two threads (`threads`). The reader first runs the
-//! handshake ([`client_handshake`]: `Hello`, `Attach`, then the server's
-//! answer), then pulls messages with `recv_timeout`, validates them, queues
+//! handshake ([`client_handshake`]: `Hello`, the server's `Welcome`, then
+//! `Attach` only if the `Welcome` is accepted), then pulls messages with `recv_timeout`, validates them, queues
 //! them for the UI and calls the repaint callback. The writer drains an unbounded queue of
 //! outgoing messages once the handshake succeeded, so what a window queued
 //! before `Welcome` follows `Attach`, in order. [`Connection::send`] only
@@ -264,18 +264,17 @@ impl Connection {
     }
 
     /// Starts the reader and writer threads. The reader runs the handshake:
-    /// `Hello`, then `Attach { to: attach, launch, env }` (`launch` starts a
-    /// workspace the attach creates; the app passes the default profile; `env`
-    /// is this client's session variables), then it waits for `Welcome`.
+    /// `Hello`, waits for `Welcome`, then `Attach { to: attach, launch, env }`
+    /// (`launch` starts a workspace the attach creates; the app passes the
+    /// default profile; `env` is this client's session variables).
     /// `repaint` runs after each message or state change (the app passes
     /// `ctx.request_repaint`). Messages sent before `Welcome` are queued and
     /// written after it.
     ///
-    /// `Attach` goes right behind `Hello`, which only a client that speaks one
-    /// version may do (the server reads `Attach` after it sent `Welcome`).
-    /// ADR-0029's rule: a client that speaks more than one version sends
-    /// nothing after `Hello` until `Welcome` arrives, since the negotiated
-    /// version decides how later messages are encoded.
+    /// `Attach` follows only a `Welcome` this client accepts, so a server that
+    /// cannot serve it never acts on an `Attach` (ADR-0029: nothing follows
+    /// `Hello` until `Welcome` arrives, since the negotiated version decides
+    /// how later messages are encoded).
     ///
     /// The reader stamps each update's arrival in `trace` (the latency
     /// trace, see [`crate::latency`]).

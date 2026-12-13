@@ -122,13 +122,65 @@ fn hello_then_attach_then_welcome() {
                 proto: PROTO_VERSION,
                 client_version: "1.2.3".into(),
             }),
+            Step::Read,
             Step::Sent(ClientMsg::Attach {
                 to: attach,
                 launch,
                 env: Box::new(env),
             }),
-            Step::Read,
         ]
+    );
+}
+
+#[test]
+fn a_client_sends_attach_only_after_an_accepted_welcome() {
+    let refused = [
+        welcome(PROTO_VERSION + 1),
+        welcome(PROTO_VERSION - 1),
+        refusal(),
+    ];
+    for reply in refused {
+        let (result, steps) = run(
+            Script::replying(vec![Ok(Some(reply.clone()))]),
+            &[PROTO_VERSION],
+        );
+        assert!(
+            matches!(result, Err(HandshakeError::Incompatible { .. })),
+            "{reply:?}: {result:?}"
+        );
+        assert!(
+            !steps
+                .iter()
+                .any(|s| matches!(s, Step::Sent(ClientMsg::Attach { .. }))),
+            "{reply:?}: {steps:?}"
+        );
+    }
+    // A reply that is not a `Welcome` at all is refused without an `Attach` too.
+    let (result, steps) = run(
+        Script::replying(vec![Ok(Some(ServerMsg::notice("hi")))]),
+        &[PROTO_VERSION],
+    );
+    assert!(
+        matches!(result, Err(HandshakeError::NotWelcome)),
+        "{result:?}"
+    );
+    assert_eq!(steps.len(), 2, "{steps:?}");
+    // An accepted `Welcome` is followed by `Attach`, after the read.
+    let (result, steps) = run(
+        Script::replying(vec![Ok(Some(welcome(PROTO_VERSION)))]),
+        &[PROTO_VERSION],
+    );
+    result.unwrap();
+    assert!(
+        matches!(
+            steps.as_slice(),
+            [
+                Step::Sent(ClientMsg::Hello { .. }),
+                Step::Read,
+                Step::Sent(ClientMsg::Attach { .. })
+            ]
+        ),
+        "{steps:?}"
     );
 }
 
@@ -171,37 +223,35 @@ fn a_long_client_version_is_cut_to_the_cap() {
 
 #[test]
 fn a_refusal_outranks_a_failed_write() {
-    // The server refused and closed: `Attach` (or even `Hello`) meets a broken pipe, and the refusal still wins.
-    for sends_ok in [0, 1] {
-        let (result, steps) = run(
-            Script::replying(vec![Ok(Some(refusal()))]).sends_ok(sends_ok),
-            &[PROTO_VERSION],
-        );
-        assert!(
-            matches!(&result, Err(HandshakeError::Incompatible { server_proto, server_version })
-                if *server_proto == PROTO_VERSION + 1 && server_version == "9.9.9"),
-            "{sends_ok}: {result:?}"
-        );
-        // Nothing is written after a failed write.
-        assert_eq!(steps.len(), sends_ok + 2, "{steps:?}");
-        assert_eq!(steps.last(), Some(&Step::Read));
-    }
+    // The server refused and closed: `Hello` meets a broken pipe, and the refusal still wins.
+    let (result, steps) = run(
+        Script::replying(vec![Ok(Some(refusal()))]).sends_ok(0),
+        &[PROTO_VERSION],
+    );
+    assert!(
+        matches!(&result, Err(HandshakeError::Incompatible { server_proto, server_version })
+            if *server_proto == PROTO_VERSION + 1 && server_version == "9.9.9"),
+        "{result:?}"
+    );
+    // Nothing is written after a failed write.
+    assert_eq!(steps.len(), 2, "{steps:?}");
+    assert_eq!(steps.last(), Some(&Step::Read));
     // A reset on the read behind a failed write is still a hang-up.
     let (result, _) = run(
-        Script::replying(vec![Err(io::ErrorKind::ConnectionReset.into())]).sends_ok(1),
+        Script::replying(vec![Err(io::ErrorKind::ConnectionReset.into())]).sends_ok(0),
         &[PROTO_VERSION],
     );
     assert!(matches!(result, Err(HandshakeError::HungUp)), "{result:?}");
-    // A welcome does not: the server never got the whole handshake.
+    // A welcome does not: the server never got the `Hello`.
     let (result, _) = run(
-        Script::replying(vec![Ok(Some(welcome(PROTO_VERSION)))]).sends_ok(1),
+        Script::replying(vec![Ok(Some(welcome(PROTO_VERSION)))]).sends_ok(0),
         &[PROTO_VERSION],
     );
     assert!(matches!(result, Err(HandshakeError::HungUp)), "{result:?}");
     // A write that fails for another reason than a hang-up is reported at once, with nothing read.
     let (result, steps) = run(
         Script::replying(vec![Ok(Some(refusal()))])
-            .sends_ok(1)
+            .sends_ok(0)
             .failing_with(io::ErrorKind::InvalidData),
         &[PROTO_VERSION],
     );
@@ -290,4 +340,14 @@ fn a_hang_up_is_reported() {
         matches!(&result, Err(HandshakeError::Io(e)) if e.kind() == io::ErrorKind::WouldBlock),
         "{result:?}"
     );
+}
+
+#[test]
+fn a_failed_attach_write_after_welcome_is_a_hang_up() {
+    let (result, steps) = run(
+        Script::replying(vec![Ok(Some(welcome(PROTO_VERSION)))]).sends_ok(1),
+        &[PROTO_VERSION],
+    );
+    assert!(matches!(result, Err(HandshakeError::HungUp)), "{result:?}");
+    assert_eq!(steps.len(), 3, "{steps:?}");
 }

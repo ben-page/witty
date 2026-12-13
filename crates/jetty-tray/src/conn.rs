@@ -58,8 +58,8 @@ impl Read for SharedStream {
     }
 }
 
-/// Attaches to the server on `stream` as the tray: checks the server runs as this user, sends `Hello` and
-/// `Attach { to: Tray }`, waits up to 5 s for `Welcome`, then starts the reader and writer threads.
+/// Attaches to the server on `stream` as the tray: checks the server runs as this user, sends `Hello`,
+/// waits up to 5 s for `Welcome`, sends `Attach { to: Tray }`, then starts the reader and writer threads.
 ///
 /// # Errors
 /// [`TrayError::UntrustedPeer`] when another user owns the socket; [`TrayError::Incompatible`] when the server

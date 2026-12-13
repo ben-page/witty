@@ -151,8 +151,8 @@ mod tests {
     use super::*;
     use crate::conn::Incoming;
 
-    /// A one-shot server: reads `Hello` and `Attach`, answers `Welcome` then
-    /// `replies`, and returns the attach and the connection (open until
+    /// A one-shot server: reads `Hello`, answers `Welcome`, reads `Attach`, then
+    /// sends `replies`, and returns the attach and the connection (open until
     /// dropped).
     fn serve_once(path: &Path, replies: Vec<ServerMsg>) -> thread::JoinHandle<(AttachTo, Stream)> {
         let listener = jetty_platform::listen_at(path).expect("listen");
@@ -161,14 +161,14 @@ mod tests {
             let mut reader = FrameReader::new(&stream);
             let mut read = || reader.read_msg::<ClientMsg>().expect("read").expect("msg");
             assert!(matches!(read(), ClientMsg::Hello { .. }));
-            let ClientMsg::Attach { to, .. } = read() else {
-                panic!("no Attach");
-            };
             let welcome = ServerMsg::Welcome {
                 proto: PROTO_VERSION,
                 server_version: "0.1.0".into(),
             };
             write_msg(&mut &stream, &welcome).expect("welcome");
+            let ClientMsg::Attach { to, .. } = read() else {
+                panic!("no Attach");
+            };
             for m in replies {
                 write_msg(&mut &stream, &m).expect("reply");
             }

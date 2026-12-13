@@ -1,5 +1,5 @@
-//! The client half of the handshake, shared by every client (#196): write `Hello`, then `Attach`, then read the
-//! server's one answer (ADR-0029's order for a client that speaks one version).
+//! The client half of the handshake, shared by every client (#196): write `Hello`, read the server's `Welcome`, and
+//! only then write `Attach` (ADR-0029's order, so a server that cannot serve this client never sees an `Attach`).
 //!
 //! It works on messages, through two callbacks, so a client's own transport (a socket, or a test's script) drives it.
 //! What stays with the caller: checking the server's peer uid before calling, any read timeout (set on its socket
@@ -56,11 +56,11 @@ pub enum HandshakeError {
     Io(#[source] io::Error),
 }
 
-/// Runs the client half of the handshake: writes `Hello` (announcing the newest of `supported`) and then `Attach`
-/// through `send`, stopping at the first failed write, then reads one message through `recv` (`Ok(None)`: the peer
-/// closed). A `Welcome` at a version in `supported` is accepted.
+/// Runs the client half of the handshake: writes `Hello` (announcing the newest of `supported`) through `send`, reads
+/// one message through `recv` (`Ok(None)`: the peer closed), and writes `Attach` only after a `Welcome` at a version in
+/// `supported`. A refused client never writes `Attach`.
 ///
-/// A refusal already received outranks a failed write: when a write fails because the server hung up, the answer is
+/// A refusal already received outranks a failed write: when the `Hello` write fails because the server hung up, the answer is
 /// still read, and an `Incompatible` (or a `Welcome` at a version this client does not speak) is reported as
 /// [`HandshakeError::Incompatible`], not as the hang-up.
 ///
@@ -94,10 +94,10 @@ where
         launch,
         env: Box::new(env),
     };
-    // A server that refuses may close before the handshake is all written: the write then fails as a hang-up, but the
+    // A server that refuses may close before `Hello` is all written: the write then fails as a hang-up, but the
     // refusal is already on its way, so it is read before the failed write is reported. Any other write failure is
     // reported at once.
-    let written = match send(&hello).and_then(|()| send(&attach)) {
+    let written = match send(&hello) {
         Err(e) if !hung_up(&e) => return Err(HandshakeError::Io(e)),
         written => written,
     };
@@ -113,6 +113,8 @@ where
         } if accepts(supported, proto) => {
             // Only a refusal outranks a failed write: a server that welcomed half a handshake is still gone.
             written.map_err(io_error)?;
+            // `Attach` follows only an accepted `Welcome`: a server that cannot serve this client must never act on it.
+            send(&attach).map_err(io_error)?;
             Ok(Welcomed {
                 proto,
                 server_version: server_version.into_string(),
