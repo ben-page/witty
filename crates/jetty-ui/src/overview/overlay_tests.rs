@@ -984,7 +984,7 @@ fn the_preview_types_the_paste_chord_while_jetty_mode_is_off() {
     press(&mut s, &press_with(Key::V, CTRL_SHIFT));
     assert_eq!(
         s.take_effects(),
-        vec![send_key(3, key_press(Key::V, CTRL_SHIFT))]
+        vec![typing(3), send_key(3, key_press(Key::V, CTRL_SHIFT))]
     );
     press(&mut s, &Event::Paste("x".into()));
     assert_eq!(s.take_effects(), vec![], "no paste was asked for");
@@ -1042,7 +1042,7 @@ fn the_toggle_works_in_every_part_of_the_overview() {
     press(&mut s, &toggle_chord(false));
     assert_eq!(
         s.take_effects(),
-        vec![send_key(3, key_press(Key::L, CTRL_SHIFT))]
+        vec![typing(3), send_key(3, key_press(Key::L, CTRL_SHIFT))]
     );
 }
 
