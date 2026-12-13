@@ -25,8 +25,9 @@ server and the tray log each error; with no window showing a workspace the tray 
 points to changes. When Jetty writes the file itself (the Settings dialog's Save, Save Font Size as Default, Tab Style
 and the other menu entries that save), it changes only those values and keeps the rest of the file as you wrote it,
 comments included. A symlink stays a symlink, and the file it points to is written. A hard link does not survive:
-the file is replaced by a new one. Jetty refuses to write a file that is not TOML, or a change that leaves a setting it
-touches with an error; text it does not touch, an error included, stays as you wrote it.
+the file is replaced by a new one. Jetty refuses to write a file that is not TOML, or a change after which a top-level
+table it touches has an error, or another table gets an error it did not have (a profile whose shortcut a `[keys]` edit
+takes); text it does not touch, an error included, stays as you wrote it.
 
 ## The Settings dialog
 

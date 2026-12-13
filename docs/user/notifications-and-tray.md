@@ -108,7 +108,8 @@ An unknown key or value is an error, like every other setting. Both tables follo
   At most 10 per terminal per 10 seconds are forwarded.
 - Text from terminals is shown as plain text, cut to a safe length. Control characters, bidi controls and zero-width
   characters are removed from it, here and in the tray menu, because they are invisible and can make a title read as
-  something else; so an emoji sequence joined by zero-width joiners (a family, some flags) shows as its separate emoji.
+  something else; so an emoji sequence joined by zero-width joiners (a family, some flags) shows as its separate
+  emoji.
 
 ## The tray
 
@@ -164,7 +165,8 @@ opens.
 ## When the helper stops
 
 The server starts the helper again at once if it crashes or its connection to the session bus ends, and whenever a
-window opens while none is running; at most 3 times in 10 minutes. The helper's errors go to the server's log, `~/.local/state/jetty/server.log`.
+window opens while none is running; at most 3 times in 10 minutes. The helper's errors go to the server's log,
+`~/.local/state/jetty/server.log`.
 
 If the helper ends unexpectedly, the notifications it left on screen have no one to answer a click, so the next helper
 closes them when it starts. It knows them from a record each helper keeps in its own file under
