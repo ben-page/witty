@@ -71,12 +71,17 @@ pub fn require_client() {
 }
 
 /// Fails unless the executable `name` sits beside the server under test and, when cargo's dep-info for it
-/// (`<name>.d`) sits beside it too, is newer than every source file that build read.
+/// (`<name>.d`) sits beside it too, is newer than every source file that file lists and that still exists.
 /// `cargo test --workspace` (the gate) builds the keeper and the client fresh, because each has an integration test
 /// of its own (`apps/keeper/tests`, `apps/client/tests`) and cargo builds a package's binaries for those, but it
 /// writes no `.d` file there, only `cargo build` does, so without the file only the binary's presence is checked.
 /// `cargo test -p jetty-server-app` alone builds neither, so after a `cargo build` one can be stale, and the server
 /// would then run an old keeper or one from `PATH`.
+///
+/// Only `cargo build` rewrites a `.d` file, and only when its list changes, so the file can be older than a binary
+/// that `cargo test` has built since. It can then list a source that is gone, which [`newer_sources`] leaves out,
+/// or one the binary no longer reads. An edit to such a source fails here though the binary is current, until the
+/// named command rewrites the file.
 fn require_built(name: &str, command: &str) {
     let exe = Path::new(env!("CARGO_BIN_EXE_jetty-server")).with_file_name(name);
     let built = std::fs::metadata(&exe)
@@ -98,7 +103,9 @@ fn require_built(name: &str, command: &str) {
 }
 
 /// The sources a dep-info file lists (`<target>: <source> <source> ...`; no workspace path holds a space) that
-/// were changed after `built`. A source that is gone counts as changed.
+/// were changed after `built`. A source that is gone is left out: the list may be older than the binary (see
+/// [`require_built`]), and a tree that still builds after losing a source has an edit in the listed file that named
+/// it (its `mod` line), which is reported.
 fn newer_sources(dep_info: &str, built: SystemTime) -> Vec<PathBuf> {
     let Some((_, sources)) = dep_info.lines().next().and_then(|l| l.split_once(": ")) else {
         return Vec::new();
@@ -109,7 +116,7 @@ fn newer_sources(dep_info: &str, built: SystemTime) -> Vec<PathBuf> {
         .filter(|p| {
             std::fs::metadata(p)
                 .and_then(|m| m.modified())
-                .map_or(true, |changed| changed > built)
+                .is_ok_and(|changed| changed > built)
         })
         .collect()
 }
@@ -232,5 +239,53 @@ pub fn held(runtime: &Path) -> Vec<jetty_protocol::keeper::HeldTerminal> {
     match ask(&ToKeeper::List) {
         FromKeeper::Held { terminals } => terminals,
         other => panic!("the list answered {other:?}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// When the binary these tests ask about was built.
+    fn built() -> SystemTime {
+        SystemTime::UNIX_EPOCH + Duration::from_secs(2_000_000_000)
+    }
+
+    /// A file `name` in `dir`, last changed at `at`.
+    fn source(dir: &Path, name: &str, at: SystemTime) -> PathBuf {
+        let path = dir.join(name);
+        std::fs::File::create(&path)
+            .and_then(|file| file.set_modified(at))
+            .expect("a source file with its time");
+        path
+    }
+
+    /// A dep-info file's text for a binary that read `sources`.
+    fn dep_info(sources: &[&Path]) -> String {
+        let listed: Vec<_> = sources.iter().map(|s| s.display().to_string()).collect();
+        format!("/target/debug/jetty: {}\n", listed.join(" "))
+    }
+
+    #[test]
+    fn a_listed_source_that_is_gone_is_not_a_change() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let kept = source(dir.path(), "kept.rs", built() - Duration::from_secs(60));
+        let gone = dir.path().join("gone.rs");
+
+        let newer = newer_sources(&dep_info(&[&kept, &gone]), built());
+
+        assert_eq!(newer, Vec::<PathBuf>::new());
+    }
+
+    #[test]
+    fn a_source_changed_after_the_build_is_reported_though_another_is_gone() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let gone = dir.path().join("gone.rs");
+        let kept = source(dir.path(), "kept.rs", built() - Duration::from_secs(60));
+        let edited = source(dir.path(), "edited.rs", built() + Duration::from_secs(60));
+
+        let newer = newer_sources(&dep_info(&[&gone, &kept, &edited]), built());
+
+        assert_eq!(newer, vec![edited]);
     }
 }
