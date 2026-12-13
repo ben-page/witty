@@ -29,7 +29,8 @@
 //! restarting, the link's end), `pace` (`Pace`, `FrameDone` and the latency trace), `screenshot`
 //! (the `--screenshot` debug option), `frame` (the two frame functions eframe calls, `logic_frame`
 //! and `ui_frame`), `session` (the server's messages),
-//! `keys` (keyboard routing, shortcut actions), `modes` (entering and ending
+//! `keys` (keyboard routing, focus movement, tab cycling, scrolling), `shortcuts` (what a shortcut
+//! does and doing it), `paste_check` (a paste's route to a terminal), `modes` (entering and ending
 //! the keyboard mode), `ime` (input-method
 //! composition), `menus` (the menu bar
 //! from the keyboard), `command` (menu and palette
@@ -122,6 +123,7 @@ mod overview;
 mod overview_tests;
 mod pace;
 mod panes;
+mod paste_check;
 mod paste_dialog;
 #[cfg(test)]
 mod paste_tests;
@@ -140,6 +142,7 @@ mod session;
 #[cfg(test)]
 mod session_tests;
 mod settings_dialog;
+mod shortcuts;
 #[cfg(test)]
 mod system_fonts_tests;
 #[cfg(test)]

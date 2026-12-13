@@ -1,19 +1,17 @@
-//! Keyboard routing and shortcut actions: resize mode, key events, paste,
-//! pane focus, tab cycling and scrolling.
+//! Keyboard routing: resize mode, key events, pane focus, tab cycling and
+//! scrolling. Shortcuts are in `shortcuts`, pastes in `paste_check`.
 
 use egui::Key;
 use jetty_config::Action;
 use jetty_core::FocusDir;
-use jetty_protocol::{ClientMsg, KeyEvent, KeyKind, MAX_PASTE, TerminalId, WireText};
+use jetty_protocol::{ClientMsg, KeyEvent, KeyKind, TerminalId, WireText};
 
-use super::paste_dialog::paste_dialog;
-use super::{ClientApp, PasteFrom};
-use crate::command::{Command, CommandId};
-use crate::input::{PasteError, is_modifier};
+use super::ClientApp;
+use crate::command::Command;
+use crate::input::is_modifier;
 use crate::input_router::{ResizeKey, Routed, resize_key};
 use crate::key_mode::{InputOwner, KeyMode, Over};
 use crate::key_units::{KeyUnit, covers, pair_keys, tag_bare_texts};
-use crate::paste_check::{self, PasteCheck, PasteKind};
 
 impl ClientApp {
     /// Routes this frame's keyboard events by who owns the input
@@ -316,113 +314,6 @@ impl ClientApp {
         }
     }
 
-    /// Clipboard text arrived; it is pasted only if the paste action asked
-    /// for it.
-    fn paste_text(&mut self, text: &str) {
-        let Some((term, kind)) = self.selection.queued_paste_due() else {
-            return;
-        };
-        self.paste_to(term, text, kind);
-    }
-
-    /// Asks the clipboard for its text, to be pasted into `term` as `kind` when it arrives.
-    pub(super) fn request_paste(&mut self, term: TerminalId, kind: PasteKind) {
-        self.selection.queue_paste(term, kind);
-        self.ctx
-            .send_viewport_cmd(egui::ViewportCommand::RequestPaste);
-    }
-
-    /// Pastes `text` into `term` from the window, as [`Self::paste_from`] does.
-    pub(super) fn paste_to(&mut self, term: TerminalId, text: &str, kind: PasteKind) {
-        self.paste_from(term, text, kind, PasteFrom::Window);
-    }
-
-    /// `term`'s paste mode as a paste `from` there sees it: the window's view of it, or the Overview's previewed
-    /// screen; off with none.
-    pub(super) fn paste_mode(&self, term: TerminalId, from: PasteFrom) -> bool {
-        match from {
-            PasteFrom::Window => self
-                .mirror
-                .term(term)
-                .is_some_and(|v| v.modes.bracketed_paste),
-            PasteFrom::OverviewPreview => self.previewed_bracketed(term),
-        }
-    }
-
-    /// The one way a paste reaches a terminal: trims and checks `text` against `[paste]` and `term`'s paste mode (as
-    /// [`Self::paste_mode`] looks it up for `from`), then sends it at once or opens the paste dialog. A paste that must
-    /// ask while another dialog is open is not sent; one over `MAX_PASTE` never is.
-    pub(super) fn paste_from(
-        &mut self,
-        term: TerminalId,
-        text: &str,
-        kind: PasteKind,
-        from: PasteFrom,
-    ) {
-        let bracketed = self.paste_mode(term, from);
-        match paste_check::check(text, kind, bracketed, &self.settings.get().paste) {
-            Ok(PasteCheck::Send(text)) => self.send_paste(term, kind, text),
-            Ok(PasteCheck::Ask { text, reasons }) => {
-                if !self.open_dialog(paste_dialog(term, kind, from, text, reasons)) {
-                    self.show_notice("Not pasted: another dialog is open.".to_owned());
-                }
-            }
-            Err(e @ PasteError::TooLarge { .. }) => self.show_notice(format!("Not pasted: {e}")),
-        }
-    }
-
-    /// Returns `term` to its live screen and sends it `text` as a `kind` paste; the server frames it for the
-    /// program.
-    pub(super) fn send_paste(
-        &mut self,
-        term: TerminalId,
-        kind: PasteKind,
-        text: WireText<MAX_PASTE>,
-    ) {
-        self.scroll_to_live(term);
-        self.send(match kind {
-            PasteKind::Plain => ClientMsg::Paste { term, text },
-            PasteKind::Raw => ClientMsg::PasteRaw { term, text },
-        });
-    }
-
-    /// Carries out a shortcut (see [`Self::shortcut_outcome`]).
-    pub(super) fn run_action(&mut self, action: Action) {
-        self.carry_out_shortcut(self.shortcut_outcome(action));
-    }
-
-    /// Carries out a built-in command picked now (a palette row), as its
-    /// chord would (see [`Self::builtin_outcome`]).
-    pub(super) fn run_builtin(&mut self, id: CommandId) {
-        self.carry_out_shortcut(self.builtin_outcome(id));
-    }
-
-    /// Runs the command, shows the notice, or does nothing.
-    fn carry_out_shortcut(&mut self, outcome: Shortcut) {
-        match outcome {
-            Shortcut::Run(c) => self.run(c),
-            Shortcut::Notice(text) => self.show_notice(text),
-            Shortcut::Nothing => {}
-        }
-    }
-
-    /// What a shortcut does: what its command does (see
-    /// [`Self::builtin_outcome`]).
-    pub(super) fn shortcut_outcome(&self, action: Action) -> Shortcut {
-        CommandId::for_action(action).map_or(Shortcut::Nothing, |id| self.builtin_outcome(id))
-    }
-
-    /// What a built-in command does now: the command its spec resolves to
-    /// in this window, else the spec's refusal notice, if any.
-    pub(super) fn builtin_outcome(&self, id: CommandId) -> Shortcut {
-        let facts = self.window_facts();
-        let spec = id.spec();
-        if let Some(c) = (spec.resolve)(&facts) {
-            return Shortcut::Run(c);
-        }
-        (spec.refusal)(&facts).map_or(Shortcut::Nothing, Shortcut::Notice)
-    }
-
     /// Moves pane focus; does nothing while the scratch terminal has the
     /// keyboard.
     pub(super) fn move_focus(&mut self, dir: FocusDir) {
@@ -493,19 +384,9 @@ impl ClientApp {
     }
 }
 
-/// What a shortcut does.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Shortcut {
-    /// Run this command.
-    Run(Command),
-    /// Refused: show this notice.
-    Notice(&'static str),
-    /// Nothing.
-    Nothing,
-}
-
 #[cfg(test)]
 mod tests {
+    use super::super::shortcuts::Shortcut;
     use super::*;
     use jetty_config::WindowMode;
     use jetty_protocol::{AttachTo, SessionId, SessionView, SplitDir, WorkspaceView};
