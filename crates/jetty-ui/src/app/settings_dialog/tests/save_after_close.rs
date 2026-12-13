@@ -233,7 +233,10 @@ fn a_failed_save_after_the_dialog_closed_is_not_silent() {
     );
     hang_up(&mut app);
     settings_frame(&mut app);
-    assert_eq!(notice_text(&app).as_deref(), Some(super::WRITER_STOPPED));
+    assert_eq!(
+        notice_text(&app).as_deref(),
+        Some(super::super::save::WRITER_STOPPED)
+    );
     assert!(!app.settings.is_saving());
     assert_eq!(
         app.settings.font_px().to_bits(),
@@ -401,7 +404,10 @@ fn a_stopped_writer_keeps_a_reload_applied_while_its_save_was_pending() {
     hang_up(&mut app);
     settings_frame(&mut app);
     assert!(!app.settings.is_saving());
-    assert_eq!(notice_text(&app).as_deref(), Some(super::WRITER_STOPPED));
+    assert_eq!(
+        notice_text(&app).as_deref(),
+        Some(super::super::save::WRITER_STOPPED)
+    );
     assert_eq!(*app.settings.get(), edited_file(), "the file as it is now");
     assert_eq!(app.settings.tab_style(), TabStyle::Scroll, "the reload's");
 }
@@ -430,7 +436,10 @@ fn a_stopped_writer_keeps_a_menu_choice_made_while_its_save_was_pending() {
     hang_up(&mut app);
     settings_frame(&mut app);
     assert!(!app.settings.is_saving());
-    assert_eq!(notice_text(&app).as_deref(), Some(super::WRITER_STOPPED));
+    assert_eq!(
+        notice_text(&app).as_deref(),
+        Some(super::super::save::WRITER_STOPPED)
+    );
     assert_eq!(
         app.settings.get().colors,
         base.colors,
@@ -456,7 +465,10 @@ fn a_stopped_writer_rebases_a_newer_dialog_onto_what_it_puts_back() {
     hang_up(&mut app);
     settings_frame(&mut app);
     assert!(!app.settings.is_saving());
-    assert_eq!(notice_text(&app).as_deref(), Some(super::WRITER_STOPPED));
+    assert_eq!(
+        notice_text(&app).as_deref(),
+        Some(super::super::save::WRITER_STOPPED)
+    );
     assert!(app.dialog.is_open(), "the newer dialog stays");
     let mut restored = base;
     restored.tabs.style = TabStyle::Scroll;
@@ -524,7 +536,11 @@ fn a_port_that_cannot_write_says_so() {
         the_dialog(&mut app).error = None;
         click_button(&mut app, "Save");
         let d = the_dialog(&mut app);
-        assert_eq!(d.error.as_deref(), Some(super::WRITER_STOPPED), "{attempt}");
+        assert_eq!(
+            d.error.as_deref(),
+            Some(super::super::save::WRITER_STOPPED),
+            "{attempt}"
+        );
         assert!(!d.saving, "{attempt}: Save is enabled again");
         assert!(d.draft.is_dirty(), "{attempt}: the draft is kept");
         assert!(!app.settings.is_saving(), "{attempt}");
