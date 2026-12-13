@@ -199,7 +199,7 @@ mod tests {
     fn raise_without_token_asks_for_attention() {
         assert_eq!(raise_plan(None, true), RaisePlan::Attention);
         assert_eq!(raise_plan(None, false), RaisePlan::Attention);
-        // A token but no session (X11): attention.
+        // A token but no session: attention.
         assert_eq!(raise_plan(Some("tok".into()), false), RaisePlan::Attention);
         // A token breaking the protocol's rule, or empty: as none.
         for bad in ["", "a b", "é", &"a".repeat(257)] {

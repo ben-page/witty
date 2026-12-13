@@ -37,7 +37,7 @@ const FOCUS_WAIT: Duration = Duration::from_millis(500);
 #[derive(Default)]
 pub(super) struct RaiseUi {
     /// The window's platform session; `None` until the first frame, where
-    /// the platform has none (X11), or once closed.
+    /// no implementation applies, or once closed.
     session: Option<Box<dyn WindowSession>>,
     /// Whether creating the session was tried (once per window).
     tried: bool,

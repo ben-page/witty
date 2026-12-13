@@ -1,6 +1,6 @@
 # 0038. Platform capabilities are cfg-selected modules, and the gate checks Windows and macOS builds
 
-- Status: Accepted (2026-12-11)
+- Status: Accepted (2026-12-11); amended 2026-12-12 (#448): `WindowSession` offers a `TokenSource` and an `Activator` apart, and X11 has a session
 - Date: 2026-12-11
 - Deciders: owner, Claude session
 - Related: ADR-0021
@@ -20,10 +20,26 @@ functions. The capabilities now live in `src/unix/`, one file each, and the root
   nonces (`src/unix/*.rs`). The ports that need fakes already sit above them (`jetty-pty`'s `Source`, `jetty-core`'s
   ports), so a trait here would have no second implementation to check it against. For IPC and private files a trait
   would also let a caller supply an implementation that skips the peer check or the file mode.
-- **A capability chosen at run time, or that a caller fakes, is a trait**: `WindowSession` and `Activator`
-  (`window.rs`, feature `window-session`). Which session a window gets depends on its display. Only Wayland has one
-  today; an X11 window gets none and its raises only ask for attention. An X11 `WindowSession` with an `Activator`
-  is required before the first public release (owner decision, 2026-12-11; #448).
+- **A capability chosen at run time, or that a caller fakes, is a trait**: `WindowSession`, `TokenSource` and
+  `Activator` (`window.rs`, feature `window-session`). Which session a window gets depends on its display
+  (`window_session`): Wayland's (feature `wayland`), X11's (feature `x11`), none elsewhere.
+- **A window session offers two capabilities apart (amended 2026-12-12, #448).** A `TokenSource` makes tokens that
+  carry the latest input on the window; an `Activator` raises a window with a token another window made. A session
+  returns either, both or neither (`WindowSession::tokens`, `activator`); a window with no activator asks the toolkit
+  for attention. Wayland's session offers both. The X11 session (`src/x11/`, feature `x11`, on a connection of its own
+  to `DISPLAY` through x11rb's pure-Rust connection, never the toolkit's) offers an `Activator` only: it sends
+  `_NET_ACTIVE_WINDOW` with source indication 1 (application) and the time of the input behind the token, then ends the
+  token's startup notification.
+- **On X11 the toolkit makes the tokens (amended 2026-12-12, #448).** eframe and winit already make X11 startup IDs
+  whose `_TIME<t>` carries the window's last input time, so `jetty-ui`'s `ToolkitTokens` serves as the token source
+  where the session has none, and the platform only activates. A token travels between windows as that startup ID
+  (`DESKTOP_STARTUP_ID` on a new window's launch). The tray (feature `x11`: `server_time`, `click_token`) makes one
+  only for a click its host gave no token with, and only when its display is X11 (`WAYLAND_DISPLAY` unset or empty,
+  `DISPLAY` set), from the X server's current time read for that click. No Jetty window sends `_NET_ACTIVE_WINDOW`
+  with `CurrentTime` (time 0): a made-up time defeats the window manager's focus-stealing rules, which compare times.
+  A raise the window manager refuses is not silent: a window that is not focused 500 ms after its activation asks for
+  attention.
+
 - **PTY plumbing is a feature module** (`src/unix/pty.rs`, feature `pty`, which only `jetty-pty` enables). It is Unix
   by nature; the gate's `cargo tree` check keeps `portable-pty` out of the client and the tray.
 - **Desktop modules** name the desktop's interfaces and may use `std::os::unix` for what they speak: `open.rs`
@@ -52,7 +68,8 @@ functions. The capabilities now live in `src/unix/`, one file each, and the root
 - On Windows the root holds the portable names only: `PlatformError`, `ActivationToken`, `MAX_ACTIVATION_TOKEN`,
   `launch`, `MonospaceFamilies`, the editor plan (`EditorEnv`, `EditorSetting`, `OpenPlan`, `plan_open`), the key
   tap's types (`KeyTap`, `NoKeyTap`, `KeyAction`, `KeyMods`, `KeyRecord`, `KeypadKey`, `MAX_KEY_RECORDS`) and, with
-  feature `window-session` (checked), `WindowSession`, `Activator`, `window_session` and `raw_window_handle`.
+  feature `window-session` (checked), `WindowSession`, `TokenSource`, `Activator`, `window_session` and
+  `raw_window_handle`.
 
 ### What a port must supply
 A port (`src/windows/`, `src/macos/`) is a sibling of `src/unix/` that the root re-exports under its own `cfg`. It
