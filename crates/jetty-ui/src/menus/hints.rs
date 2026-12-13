@@ -39,9 +39,9 @@ pub struct HintFacts {
 }
 
 /// The badge of the top menu at `index` with menu mode at `mode`. Menu mode
-/// lights the bar, and an open menu its own title; outside menu mode the
-/// letters are faint, lit while held, hidden in place while Jetty mode is
-/// off, and absent with `hints = "never"`.
+/// lights the bar, and an open menu its own title; the other titles are
+/// faint (lit while held and no menu is open), hidden in place while Jetty
+/// mode is off (an open menu included), and absent with `hints = "never"`.
 #[must_use]
 pub fn title_badge(f: HintFacts, mode: &MenuBarMode, index: usize) -> Badge {
     let never = f.hints == MenuHints::Never;
@@ -49,7 +49,7 @@ pub fn title_badge(f: HintFacts, mode: &MenuBarMode, index: usize) -> Badge {
         MenuBarMode::Bar => Badge::Lit,
         MenuBarMode::Open(path) if path.first() == Some(&index) => Badge::Lit,
         _ if never => Badge::None,
-        MenuBarMode::Off if !f.jetty_mode => Badge::Space,
+        _ if !f.jetty_mode => Badge::Space,
         MenuBarMode::Off if f.held => Badge::Lit,
         MenuBarMode::Off | MenuBarMode::Open(_) => Badge::Faint,
     }
@@ -211,10 +211,11 @@ mod tests {
         let never = MenuHints::Never;
         assert_eq!(row(facts(true, always, false)), [Faint, Lit, Lit, Faint]);
         assert_eq!(row(facts(true, always, true)), [Lit, Lit, Lit, Faint]);
-        // Jetty mode off, held or not: hidden in place, so letters lit by a
-        // held Ctrl go out at once when another window turns it off.
-        assert_eq!(row(facts(false, always, false)), [Space, Lit, Lit, Faint]);
-        assert_eq!(row(facts(false, always, true)), [Space, Lit, Lit, Faint]);
+        // Jetty mode off, held or not, and beside an open menu too: hidden in
+        // place, so letters lit by a held Ctrl go out at once when another
+        // window turns it off.
+        assert_eq!(row(facts(false, always, false)), [Space, Lit, Lit, Space]);
+        assert_eq!(row(facts(false, always, true)), [Space, Lit, Lit, Space]);
         for (on, held) in [(true, false), (true, true), (false, false), (false, true)] {
             assert_eq!(
                 row(facts(on, never, held)),
