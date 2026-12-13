@@ -46,7 +46,7 @@ If `config.toml` changes while the dialog is open (you edit it by hand, or anoth
 changed show the new values; your changed rows keep your edits. Save writes only the rows you changed, so it never
 undoes another change to the file. Each window's dialog keeps its own edits.
 
-The dialog edits every single-value setting, `shell` and `links.editor`. `[keys]`, `[[profiles]]`, `font.fallbacks`
+The dialog edits every single-value setting, `shell`, `links.editor` and `font.fallbacks`. `[keys]`, `[[profiles]]`
 and `menus.chord_modifiers` stay in the file for now.
 
 A text field with an error shows the loader's message under it, and Save waits until you fix it.
@@ -113,8 +113,11 @@ opens, whether or not `family` is set, so clearing `family` while it is open giv
 asked at once and take at most 2 seconds together: the portal gets 1 second (no session bus, no portal or no answer in
 time is no answer) and `fc-match` 2 seconds.
 
-`fallbacks` are tried in order for a character the main family cannot draw, before the platform's own fallback. A
-family that is not installed is skipped, with a warning in the log.
+`fallbacks` are tried in order for a character the main family cannot draw, before the platform's own fallback. A family
+that is not installed is skipped, with a warning in the log. In the dialog, Fallback fonts on the Appearance page lists
+them in order: "+ Add font" offers the installed families, ↑ and ↓ reorder, × removes, and it holds at most 16. A name
+that is not installed stays in the list as it is. When the dialog changes the list, it writes it on one line: a comment
+after the list stays, but comments inside a multi-line list are lost.
 
 `ligatures` joins runs of 2 to 16 punctuation characters with one style (`->`, `=>`, `!=`, `===`) into the font's
 ligature glyph, if the font has one (JetBrains Mono, Fira Code). Letters and digits never join (`fi`, `www`, `0x`),

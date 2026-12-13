@@ -3,7 +3,8 @@
 //! The module `save_after_close` tests a Save whose reply comes after the
 //! dialog that saved has gone; `drop_down` tests that the names drop-down,
 //! which lays out only the rows in its view, draws and picks as the whole
-//! list does; `editors` tests the Shell and Open files in rows.
+//! list does; `editors` tests the Shell, Open files in and Fallback fonts
+//! rows.
 
 use jetty_config::{Loaded, SettingValue, TabStyle, entry};
 use jetty_protocol::ClientMsg;

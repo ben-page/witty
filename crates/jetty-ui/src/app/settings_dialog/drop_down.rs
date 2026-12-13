@@ -1,7 +1,7 @@
-//! The drop-down control: its shell, and the drop-down of names (fonts,
-//! profiles) whose popup lays out only the rows in view.
+//! The drop-down control: its shell, the drop-down of names (fonts,
+//! profiles) and the name picker, whose popups lay out only the rows in view.
 
-use egui::{Color32, ComboBox, Ui};
+use egui::{Color32, ComboBox, Ui, UiBuilder};
 use jetty_config::SettingValue;
 
 use crate::chrome::{ChromeColors, menu_styles};
@@ -10,13 +10,13 @@ use crate::chrome::{ChromeColors, menu_styles};
 const DROP_W: f32 = 190.0;
 
 /// A drop-down showing `shown`; `add` fills its list and returns a pick.
-pub(super) fn drop_down(
+pub(super) fn drop_down<R>(
     ui: &mut Ui,
     key: &'static str,
     shown: &str,
     chrome: &ChromeColors,
-    add: impl FnOnce(&mut Ui) -> Option<SettingValue>,
-) -> Option<SettingValue> {
+    add: impl FnOnce(&mut Ui) -> Option<R>,
+) -> Option<R> {
     let popup = menu_styles(ui.ctx(), chrome).popup;
     ComboBox::from_id_salt(("jetty-settings", key))
         .selected_text(shown)
@@ -60,6 +60,29 @@ pub(super) fn names<'a>(
             .or(picked)
             .map(SettingValue::Str)
     })
+}
+
+/// A drop-down labelled `shown` whose popup holds only `list`, none of it
+/// selected; the name picked. Its rows are laid out as [`names`]'s are, only
+/// those in view.
+pub(super) fn pick_name<'a>(
+    ui: &mut Ui,
+    key: &'static str,
+    shown: &str,
+    list: impl Iterator<Item = &'a str> + Clone,
+    chrome: &ChromeColors,
+) -> Option<String> {
+    drop_down(ui, key, shown, chrome, |ui| {
+        let row_h = row_height(ui);
+        name_rows(ui, list, "", row_h, false)
+    })
+}
+
+/// The height of one row of a drop-down's popup: a row laid out in an
+/// invisible child, which takes no space in `ui`.
+fn row_height(ui: &mut Ui) -> f32 {
+    let mut probe = ui.new_child(UiBuilder::new().invisible());
+    probe.selectable_label(false, "Ag").rect.height()
 }
 
 /// The rows of `list` in a drop-down's popup, each one line `row_h` high.

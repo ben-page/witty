@@ -1,7 +1,8 @@
 //! One settings row's control: a switch, a segmented choice, a drop-down
-//! (drawn by [`super::drop_down`]), a text field (a command's or an editor
-//! template's drawn by [`super::editors`]) or a number, each showing the
-//! draft's value and returning a value only when the user picked one.
+//! (drawn by [`super::drop_down`]), a text field or a list of fonts (a
+//! command's, an editor template's and the font list drawn by
+//! [`super::editors`]) or a number, each showing the draft's value and
+//! returning a value only when the user picked one.
 
 use std::borrow::Cow;
 
@@ -11,7 +12,7 @@ use jetty_render::FontFamilies;
 
 use super::draw::RADIUS;
 use super::drop_down::{drop_down, names};
-use super::editors::text_field;
+use super::editors::{font_list, text_field};
 use crate::chrome::ChromeColors;
 use crate::settings_dialog::draft::Draft;
 use crate::settings_dialog::field_text::{FieldTexts, parse_entry_text};
@@ -112,6 +113,7 @@ pub(super) fn control(ui: &mut Ui, e: &'static Entry, cx: &mut RowCtx<'_>) -> bo
             names(ui, e.key, now, FIRST_PROFILE, list, chrome)
         }
         (Kind::Text { max_bytes }, SettingValue::Str(now)) => text_value(ui, now, max_bytes),
+        (Kind::FontList { max }, SettingValue::List(now)) => font_list(ui, e, now, max, cx),
         (Kind::Command { .. } | Kind::EditorTemplate, _) => {
             let placeholder = placeholder(e.kind, cx.login_shell);
             let field = cx.fields.field(e, &value);

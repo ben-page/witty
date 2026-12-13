@@ -4,7 +4,7 @@
 //! Profiles page.
 
 use egui::{Align, Color32, Frame, Label, Layout, Margin, RichText, ScrollArea, Sense, Ui, vec2};
-use jetty_config::{Applies, Category, Entry, Profile, entries, parse_chord};
+use jetty_config::{Applies, Category, Entry, Kind, Profile, entries, parse_chord};
 
 use super::SettingsDialog;
 use super::controls::{RowCtx, control};
@@ -118,7 +118,6 @@ pub(super) fn pane(
 /// dialog does not edit.
 fn page_note(c: Category) -> Option<&'static str> {
     match c {
-        Category::Appearance => Some("Font fallbacks are in config.toml."),
         Category::Keyboard => Some("Shortcuts are in config.toml under [keys]."),
         Category::Profiles => Some("Profiles are edited in config.toml."),
         _ => None,
@@ -136,7 +135,8 @@ fn scope_text(a: Applies) -> Option<&'static str> {
 }
 
 /// One setting: the changed dot, the label (with its scope pill) and the
-/// hint under it on the left, the control on the right. A text field's row
+/// hint under it on the left, the control on the right. A list's control is
+/// a column from the row's top, as tall as the list. A text field's row
 /// keeps the space for its message under them, from the label column on.
 /// Returns whether the user edited it.
 fn row(ui: &mut Ui, e: &'static Entry, cx: &mut RowCtx<'_>) -> bool {
@@ -168,11 +168,15 @@ fn row(ui: &mut Ui, e: &'static Entry, cx: &mut RowCtx<'_>) -> bool {
                     ui.add(Label::new(RichText::new(hint).size(SMALL_PT).color(chrome.dim)).wrap());
                 }
             });
-            let size = vec2(ui.available_width(), ui.spacing().interact_size.y);
-            ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
-                control(ui, e, cx)
-            })
-            .inner
+            let (height, layout) = if is_list(e.kind) {
+                (0.0, Layout::top_down(Align::Max))
+            } else {
+                let h = ui.spacing().interact_size.y;
+                (h, Layout::right_to_left(Align::Center))
+            };
+            let size = vec2(ui.available_width(), height);
+            ui.allocate_ui_with_layout(size, layout, |ui| control(ui, e, cx))
+                .inner
         })
         .inner;
     if has_field_text(e.kind) {
@@ -184,6 +188,11 @@ fn row(ui: &mut Ui, e: &'static Entry, cx: &mut RowCtx<'_>) -> bool {
     }
     ui.add_space(ROW_PAD);
     changed
+}
+
+/// Whether `kind`'s control is a list, drawn top-down from the row's top.
+fn is_list(kind: Kind) -> bool {
+    matches!(kind, Kind::FontList { .. })
 }
 
 /// The small amber pill after a label: when a change applies.

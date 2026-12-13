@@ -2,10 +2,6 @@
 
 /// One move or removal of a row in an editable list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "drawn by the settings dialog in the next task")
-)]
 pub(crate) enum ListOp {
     /// Move the row at the index one place earlier.
     Up(usize),
@@ -15,17 +11,13 @@ pub(crate) enum ListOp {
     Remove(usize),
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "drawn by the settings dialog in the next task")
-)]
 impl ListOp {
     /// Applies the op to `items`. False, with `items` unchanged, for an index
     /// out of range, `Up(0)` or `Down` of the last row.
     pub(crate) fn apply<T>(self, items: &mut Vec<T>) -> bool {
         match self {
             Self::Up(i) if i > 0 && i < items.len() => items.swap(i - 1, i),
-            Self::Down(i) if i + 1 < items.len() => items.swap(i, i + 1),
+            Self::Down(i) if i.saturating_add(1) < items.len() => items.swap(i, i + 1),
             Self::Remove(i) if i < items.len() => {
                 items.remove(i);
             }
@@ -58,7 +50,12 @@ mod tests {
 
     #[test]
     fn edge_and_out_of_range_ops_do_nothing() {
-        for op in [ListOp::Up(0), ListOp::Down(2), ListOp::Remove(3)] {
+        for op in [
+            ListOp::Up(0),
+            ListOp::Down(2),
+            ListOp::Down(usize::MAX),
+            ListOp::Remove(3),
+        ] {
             let mut v = abc();
             assert!(!op.apply(&mut v), "{op:?}");
             assert_eq!(v, abc(), "{op:?}");

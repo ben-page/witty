@@ -721,7 +721,9 @@ mod tests {
         let mut h = crate::test_frame::HeadlessUi::unstyled(egui::Vec2::splat(100.0));
         h.frame(Vec::new(), |_| {});
         let ctx = &h.ctx;
-        let mut glyphs = vec!["▾".to_owned(), "×".to_owned(), "+ New".to_owned()];
+        let mut glyphs: Vec<String> = ["▾", "×", "+ New", "↑", "↓", "+ Add font"]
+            .map(str::to_owned)
+            .into();
         glyphs.extend(
             jetty_config::default_profiles()
                 .into_iter()

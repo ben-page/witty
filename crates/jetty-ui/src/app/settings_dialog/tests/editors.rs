@@ -1,5 +1,6 @@
 //! The Shell and Open files in rows: text fields whose text is kept as typed,
-//! a message under each, and Save held back while a text has a problem.
+//! a message under each, and Save held back while a text has a problem. The
+//! Fallback fonts row: an ordered list with ↑ ↓ × per font and "+ Add font".
 
 use egui::{Event, Key, Modifiers, Rect};
 
@@ -293,5 +294,204 @@ fn open_settings_hands_the_login_shell_to_the_dialog() {
     assert_eq!(
         the_dialog(&mut app).login_shell.as_deref(),
         Some("/bin/test-sh")
+    );
+}
+
+// The Fallback fonts row: an ordered list with ↑ ↓ × per font and a
+// "+ Add font" picker.
+
+fn fallbacks() -> &'static jetty_config::Entry {
+    entry("font.fallbacks").expect("entry")
+}
+
+fn names(n: &[&str]) -> Vec<String> {
+    n.iter().map(|s| (*s).to_owned()).collect()
+}
+
+/// An app with the dialog open on the Appearance page over fallbacks `base`,
+/// the installed families being `all`.
+fn fallbacks_app(base: &[&str], all: &[&str]) -> ClientApp {
+    let mut settings = Settings::default();
+    settings.font.fallbacks = names(base);
+    let mut app = ClientApp::for_test();
+    assert!(app.open_dialog(dialog_with(settings, |d| {
+        d.category = Category::Appearance;
+        d.fonts = FontFamilies {
+            monospace: vec!["DejaVu Sans Mono".into()],
+            all: names(all),
+        };
+    })));
+    app
+}
+
+/// A frame of the Appearance page scrolled to its end, where Fallback fonts
+/// and the rows after it are.
+fn fallbacks_frame(app: &mut ClientApp) -> egui::FullOutput {
+    scroll_to_end(app);
+    app.show_dialog(big(), 2, Vec::new())
+}
+
+/// The drawn `glyph` text on `name`'s line, right of the name's start.
+fn button_on_row(out: &egui::FullOutput, name: &str, glyph: &str) -> Rect {
+    let (_, row) = text(out, name);
+    texts(out)
+        .into_iter()
+        .find(|(t, r)| {
+            t == glyph
+                && r.left() > row.left()
+                && r.center().y > row.top()
+                && r.center().y < row.bottom()
+        })
+        .map_or_else(|| panic!("{glyph:?} on {name:?}'s line"), |(_, r)| r)
+}
+
+/// Clicks the `glyph` button on `name`'s row.
+fn click_on_row(app: &mut ClientApp, name: &str, glyph: &str) {
+    let out = fallbacks_frame(app);
+    let at = button_on_row(&out, name, glyph).center();
+    click(app, big(), at);
+}
+
+fn fallbacks_now(app: &mut ClientApp) -> SettingValue {
+    the_dialog(app).draft.value(fallbacks())
+}
+
+#[test]
+fn the_fallback_list_shows_each_font_with_its_buttons() {
+    let base = ["Symbols Nerd Font Mono", "Noto Sans CJK JP"];
+    let mut app = fallbacks_app(&base, &base);
+    let out = fallbacks_frame(&mut app);
+    let (_, label) = text(&out, "Fallback fonts");
+    let (_, first) = text(&out, base[0]);
+    let (_, second) = text(&out, base[1]);
+    assert!(first.left() > label.right(), "in the control column");
+    assert!(second.left() > label.right(), "in the control column");
+    assert!(
+        first.bottom() <= second.top(),
+        "in order: {first:?} {second:?}"
+    );
+    for name in base {
+        for glyph in ["↑", "↓", "×"] {
+            button_on_row(&out, name, glyph);
+        }
+    }
+    let (_, add) = text(&out, "+ Add font");
+    assert!(add.top() >= second.bottom(), "{add:?} below {second:?}");
+    assert!(!drawn(&out, "Font fallbacks are in config.toml."));
+    let (_, cursor) = text(&out, "Cursor shape");
+    assert!(cursor.top() > add.bottom(), "{cursor:?} under {add:?}");
+}
+
+#[test]
+fn moving_and_removing_fonts_edits_and_previews() {
+    let mut app = fallbacks_app(&["A", "B", "C"], &[]);
+    click_on_row(&mut app, "A", "↓");
+    assert_eq!(fallbacks_now(&mut app), list(&["B", "A", "C"]));
+    assert_eq!(app.settings.get().font.fallbacks, names(&["B", "A", "C"]));
+    click_on_row(&mut app, "C", "×");
+    assert_eq!(fallbacks_now(&mut app), list(&["B", "A"]));
+    assert_eq!(app.settings.get().font.fallbacks, names(&["B", "A"]));
+}
+
+#[test]
+fn moving_back_clears_the_edit() {
+    let mut app = fallbacks_app(&["A", "B", "C"], &[]);
+    click_on_row(&mut app, "A", "↓");
+    assert!(the_dialog(&mut app).draft.is_dirty());
+    click_on_row(&mut app, "A", "↑");
+    assert!(!the_dialog(&mut app).draft.is_dirty());
+    let out = fallbacks_frame(&mut app);
+    let (_, l) = text(&out, "Fallback fonts");
+    let dot = shapes(&out).into_iter().any(|s| match s {
+        Shape::Circle(c) => {
+            c.center.x < l.left() && c.center.y > l.top() && c.center.y < l.bottom()
+        }
+        _ => false,
+    });
+    assert!(!dot, "no changed dot");
+}
+
+#[test]
+fn the_first_up_and_last_down_do_nothing() {
+    let mut app = fallbacks_app(&["A", "B", "C"], &[]);
+    click_on_row(&mut app, "A", "↑");
+    click_on_row(&mut app, "C", "↓");
+    assert!(!the_dialog(&mut app).draft.is_dirty());
+    assert_eq!(fallbacks_now(&mut app), list(&["A", "B", "C"]));
+}
+
+#[test]
+fn add_font_offers_unlisted_families_and_appends_the_pick() {
+    let all = [
+        "DejaVu Sans Mono",
+        "Noto Sans CJK JP",
+        "Symbols Nerd Font Mono",
+    ];
+    let mut app = fallbacks_app(&["Symbols Nerd Font Mono"], &all);
+    let out = fallbacks_frame(&mut app);
+    click(&mut app, big(), button(&out, "+ Add font").center());
+    let out = app.show_dialog(big(), 2, Vec::new());
+    assert!(egui::Popup::is_any_open(&app.ctx), "the picker is open");
+    text(&out, "DejaVu Sans Mono");
+    let (_, noto) = text(&out, "Noto Sans CJK JP");
+    let listed = texts(&out)
+        .iter()
+        .filter(|(t, _)| t == "Symbols Nerd Font Mono")
+        .count();
+    assert_eq!(listed, 1, "only the list's row, not the picker's");
+    click(&mut app, big(), noto.center());
+    assert_eq!(
+        fallbacks_now(&mut app),
+        list(&["Symbols Nerd Font Mono", "Noto Sans CJK JP"])
+    );
+}
+
+#[test]
+fn add_font_is_disabled_at_the_cap() {
+    let full: Vec<String> = (1..=16).map(|i| format!("Font {i:02}")).collect();
+    let full: Vec<&str> = full.iter().map(String::as_str).collect();
+    let mut app = fallbacks_app(&full, &["DejaVu Sans Mono"]);
+    let out = fallbacks_frame(&mut app);
+    let add = button(&out, "+ Add font");
+    click(&mut app, big(), add.center());
+    let out = app.show_dialog(big(), 2, Vec::new());
+    assert!(!egui::Popup::is_any_open(&app.ctx), "no picker at the cap");
+    assert!(!the_dialog(&mut app).draft.is_dirty());
+    assert!(!drawn(&out, "DejaVu Sans Mono"));
+    app.show_dialog(big(), 1, vec![Event::PointerMoved(add.center())]);
+    let out = app.show_dialog(big(), 2, Vec::new());
+    assert!(drawn(&out, "At most 16 fonts"), "the cap's hover text");
+}
+
+#[test]
+fn an_uninstalled_fallback_is_shown_and_kept() {
+    let mut app = fallbacks_app(&["Nope Fallback", "Noto Sans"], &["Noto Sans"]);
+    let out = fallbacks_frame(&mut app);
+    let (_, nope) = text(&out, "Nope Fallback");
+    assert!(nope.left() > pane_left(&app), "{nope:?}");
+    assert!(!the_dialog(&mut app).draft.is_dirty());
+    click_on_row(&mut app, "Nope Fallback", "↓");
+    assert_eq!(
+        fallbacks_now(&mut app),
+        list(&["Noto Sans", "Nope Fallback"])
+    );
+    let out = fallbacks_frame(&mut app);
+    text(&out, "Nope Fallback");
+}
+
+#[test]
+fn save_writes_the_fallbacks() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let file = "[font]\nfallbacks = [\"A\", \"B\"] # mine\n";
+    let (mut app, path) = saving_app(dir.path(), Some(file));
+    app.on_settings_loaded(read_back(&path));
+    the_dialog(&mut app).category = Category::Appearance;
+    click_on_row(&mut app, "A", "↓");
+    click_button(&mut app, "Save");
+    assert!(closes(&mut app), "closes on the writer's reply");
+    let written = std::fs::read_to_string(&path).expect("written");
+    assert!(
+        written.contains("fallbacks = [\"B\", \"A\"] # mine"),
+        "{written}"
     );
 }
