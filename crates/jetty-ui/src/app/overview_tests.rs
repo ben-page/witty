@@ -218,7 +218,7 @@ fn the_gap_above_a_card_takes_no_pointer() {
     // The preview's seen dwell ends first, on the frames' clock, so its
     // `MarkSeen` is not among what the clicks send.
     app.frame(FrameIn::idle().after(SEEN_DWELL.as_secs_f64()));
-    app.take_sent();
+    assert_eq!(app.take_sent(), vec![ClientMsg::MarkSeen { term: term(2) }]);
     let ov = app.overview.as_ref().expect("open");
     assert!(
         matches!(ov.rows()[3], Row::Workspace { .. }),
