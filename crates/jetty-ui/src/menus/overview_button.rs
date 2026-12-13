@@ -34,13 +34,13 @@ pub(super) fn overview_height(ui: &Ui) -> f32 {
     (text + ui.spacing().button_padding.y * 2.0).max(ui.spacing().interact_size.y)
 }
 
-/// The badge text's colour: the chrome background or strong text, whichever
-/// contrasts more with the Needs-you marker's colour (the background alone
-/// is unreadable on a light scheme), else black or white.
+/// The badge text's colour: the menu bar's fill or strong text, whichever
+/// contrasts more with the Needs-you marker's colour (the fill alone is
+/// unreadable on a light scheme), else black or white.
 pub(super) fn badge_text_color(colors: &ChromeColors, marker: Color32) -> Color32 {
     let ratio = |c: Color32| crate::chrome::contrast32(c, marker);
-    let best = if ratio(colors.bg) >= ratio(colors.strong) {
-        colors.bg
+    let best = if ratio(colors.menu_bar) >= ratio(colors.strong) {
+        colors.menu_bar
     } else {
         colors.strong
     };

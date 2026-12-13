@@ -29,7 +29,7 @@ pub(super) fn draw_rows(
             // Wrap style's buttons wait at the bar's right end while a tab
             // is dragged.
             follow: drag::dragged_tab(ui.ctx(), m.tabs).is_none(),
-            fill: m.colors.bg,
+            fill: m.colors.well,
         };
         wrap_rows(ui, &rows, place, &pinned)
     } else {

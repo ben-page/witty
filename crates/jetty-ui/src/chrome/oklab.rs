@@ -34,34 +34,37 @@ pub(crate) fn to_oklab(c: Rgb) -> Oklab {
 }
 
 /// The sRGB colour nearest `c`; channels outside the gamut are clamped.
+pub(crate) fn from_oklab(c: Oklab) -> Rgb {
+    let (r, g, b) = linear_rgb(c);
+    Rgb(encode(r), encode(g), encode(b))
+}
+
+/// Whether `c` is an sRGB colour: every linear channel within 0..=1 (a hair
+/// of float error allowed), so [`from_oklab`] clamps nothing.
+pub(crate) fn in_gamut(c: Oklab) -> bool {
+    const EPS: f32 = 1e-4;
+    let (r, g, b) = linear_rgb(c);
+    [r, g, b].iter().all(|v| (-EPS..=1.0 + EPS).contains(v))
+}
+
+/// `c`'s linear-light sRGB channels, unclamped.
 #[expect(
     clippy::many_single_char_names,
     reason = "the published matrices name their terms l, m, s, r, g, b"
 )]
-pub(crate) fn from_oklab(c: Oklab) -> Rgb {
+fn linear_rgb(c: Oklab) -> (f32, f32, f32) {
     let l = (c.l + 0.396_337_78 * c.a + 0.215_803_76 * c.b).powi(3);
     let m = (c.l - 0.105_561_346 * c.a - 0.063_854_17 * c.b).powi(3);
     let s = (c.l - 0.089_484_18 * c.a - 1.291_485_5 * c.b).powi(3);
     let r = 4.076_741_7 * l - 3.307_711_6 * m + 0.230_969_94 * s;
     let g = -1.268_438 * l + 2.609_757_4 * m - 0.341_319_38 * s;
     let b = -0.004_196_086_3 * l - 0.703_418_6 * m + 1.707_614_7 * s;
-    Rgb(encode(r), encode(g), encode(b))
+    (r, g, b)
 }
 
 /// The `OKLab` lightness of `c`.
 pub(crate) fn lightness(c: Rgb) -> f32 {
     to_oklab(c).l
-}
-
-/// `c` with its lightness moved by `dl` (the result clamped to 0..=1) and its
-/// `a` and `b` scaled by `chroma`: 1.0 keeps the hue's chroma, 0.0 is grey.
-pub(crate) fn shift(c: Rgb, dl: f32, chroma: f32) -> Rgb {
-    let lab = to_oklab(c);
-    from_oklab(Oklab {
-        l: (lab.l + dl).clamp(0.0, 1.0),
-        a: lab.a * chroma,
-        b: lab.b * chroma,
-    })
 }
 
 /// Linear light to an sRGB byte, clamped; NaN becomes 0.
@@ -116,6 +119,20 @@ mod tests {
     }
 
     #[test]
+    fn gamut_holds_srgb_and_rejects_what_it_clamps() {
+        for c in [
+            Rgb(0, 0, 0),
+            Rgb(255, 255, 255),
+            Rgb(255, 0, 0),
+            Rgb(0, 0, 255),
+        ] {
+            assert!(in_gamut(to_oklab(c)), "{c:?}");
+        }
+        let blue = to_oklab(Rgb(0, 0, 255));
+        assert!(!in_gamut(Oklab { l: 0.9, ..blue }));
+    }
+
+    #[test]
     fn out_of_range_input_is_clamped_not_nan() {
         // Valid Rgb is by type; the point is that these do not panic or wrap.
         let hi = from_oklab(Oklab {
@@ -135,9 +152,14 @@ mod tests {
         });
         assert_eq!(nan, Rgb(0, 0, 0));
         assert!(hi.0 > 0 && lo.0 < 255);
-        assert_eq!(shift(Rgb(255, 255, 255), 0.2, 1.0), Rgb(255, 255, 255));
-        assert_eq!(shift(Rgb(0, 0, 0), -0.2, 1.0), Rgb(0, 0, 0));
-        let grey = shift(Rgb(255, 0, 0), 0.0, 0.0);
+        let grey = |l: f32| from_oklab(Oklab { l, a: 0.0, b: 0.0 });
+        assert_eq!(grey(1.2), Rgb(255, 255, 255));
+        assert_eq!(grey(-0.2), Rgb(0, 0, 0));
+        let grey = from_oklab(Oklab {
+            a: 0.0,
+            b: 0.0,
+            ..to_oklab(Rgb(255, 0, 0))
+        });
         assert!(grey.0.abs_diff(grey.1) <= 1 && grey.1.abs_diff(grey.2) <= 1);
     }
 }

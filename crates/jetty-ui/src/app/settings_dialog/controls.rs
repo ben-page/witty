@@ -207,7 +207,7 @@ fn segmented(
 ) -> Option<SettingValue> {
     let mut picked = None;
     Frame::new()
-        .fill(chrome.bg)
+        .fill(chrome.field)
         .corner_radius(RADIUS)
         .inner_margin(Margin::same(2))
         .show(ui, |ui| {

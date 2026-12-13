@@ -155,9 +155,9 @@ pub(crate) fn draw(
             if r.scrim.is_some() {
                 painter.rect_filled(whole, 0.0, Color32::from_black_alpha(SCRIM_ALPHA));
                 painter.add(SHADOW.as_shape(r.sheet, CornerRadius::same(RADIUS)));
-                painter.rect_filled(r.sheet, CornerRadius::same(RADIUS), look.chrome.bg);
+                painter.rect_filled(r.sheet, CornerRadius::same(RADIUS), look.chrome.well);
             } else {
-                painter.rect_filled(r.sheet, 0.0, look.chrome.bg);
+                painter.rect_filled(r.sheet, 0.0, look.chrome.well);
             }
             // Allocated first, so the parts drawn after it take their own
             // clicks and this takes every other one (nothing reaches the

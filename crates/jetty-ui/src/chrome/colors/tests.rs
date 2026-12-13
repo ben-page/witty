@@ -1,0 +1,530 @@
+use super::super::oklab::lightness;
+use super::super::roles::{MIN_EDGE_GAP, MIN_SURFACE_GAP};
+use super::*;
+use jetty_config::{SCHEME_NAMES, scheme};
+
+/// The synthetic backgrounds every role property also holds on: the ends of
+/// the range, two mid greys and two saturated hues.
+const EXTREMES: [(&str, Rgb); 6] = [
+    ("black", Rgb(0, 0, 0)),
+    ("white", Rgb(255, 255, 255)),
+    ("#808080", Rgb(0x80, 0x80, 0x80)),
+    ("#999999", Rgb(0x99, 0x99, 0x99)),
+    ("red", Rgb(255, 0, 0)),
+    ("blue", Rgb(0, 0, 255)),
+];
+
+/// crisp-dark with its background replaced by `bg`.
+fn on(bg: Rgb) -> ColorScheme {
+    let mut s = scheme("crisp-dark").unwrap();
+    s.background = bg;
+    s
+}
+
+/// Every bundled scheme, then every synthetic extreme.
+fn all_schemes() -> Vec<(String, ColorScheme)> {
+    let bundled = SCHEME_NAMES
+        .iter()
+        .map(|n| ((*n).to_owned(), scheme(n).unwrap()));
+    let extremes = EXTREMES.iter().map(|&(n, bg)| (n.to_owned(), on(bg)));
+    bundled.chain(extremes).collect()
+}
+
+fn l(c: Color32) -> f32 {
+    lightness(Rgb(c.r(), c.g(), c.b()))
+}
+
+fn gap(a: Color32, b: Color32) -> f32 {
+    (l(a) - l(b)).abs()
+}
+
+/// The surfaces that touch, each pair `(what, a, b)`.
+fn surface_pairs(c: &ChromeColors, bg: Color32) -> Vec<(&'static str, Color32, Color32)> {
+    vec![
+        ("menu_bar/terminal", c.menu_bar, bg),
+        ("well/terminal", c.well, bg),
+        ("menu_bar/well", c.menu_bar, c.well),
+        ("tab/well", c.tab, c.well),
+        ("tab_hover/tab", c.tab_hover, c.tab),
+        ("tab_active/tab_hover", c.tab_active, c.tab_hover),
+        ("button/popup", c.button, c.popup),
+        ("field/well", c.field, c.well),
+        ("card/well", c.card, c.well),
+        ("popup/terminal", c.popup, bg),
+        ("scroll_thumb/scroll_track", c.scroll_thumb, c.scroll_track),
+    ]
+}
+
+/// Each edge with the fill inside it and the surface outside it.
+fn edge_pairs(c: &ChromeColors, bg: Color32) -> Vec<(&'static str, Color32, Color32)> {
+    vec![
+        ("tab_edge/tab", c.tab_edge, c.tab),
+        ("tab_edge/well", c.tab_edge, c.well),
+        ("tab_hover_edge/tab_hover", c.tab_hover_edge, c.tab_hover),
+        ("tab_hover_edge/well", c.tab_hover_edge, c.well),
+        (
+            "tab_active_edge/tab_active",
+            c.tab_active_edge,
+            c.tab_active,
+        ),
+        ("tab_active_edge/well", c.tab_active_edge, c.well),
+        ("button_edge/button", c.button_edge, c.button),
+        ("button_edge/popup", c.button_edge, c.popup),
+        ("button_edge/menu_bar", c.button_edge, c.menu_bar),
+        ("field_edge/field", c.field_edge, c.field),
+        ("field_edge/well", c.field_edge, c.well),
+        ("field_edge/popup", c.field_edge, c.popup),
+        ("card_edge/card", c.card_edge, c.card),
+        ("card_edge/well", c.card_edge, c.well),
+        ("preview_edge/terminal", c.preview_edge, bg),
+        ("preview_edge/well", c.preview_edge, c.well),
+    ]
+}
+
+/// Each text colour with every fill it is drawn on: `(what, text, fills)`.
+fn text_matrix(c: &ChromeColors) -> Vec<(&'static str, Color32, Vec<Color32>)> {
+    vec![
+        (
+            "strong",
+            c.strong,
+            vec![
+                c.menu_bar,
+                c.well,
+                c.field,
+                c.tab,
+                c.tab_active,
+                c.hover,
+                c.active,
+                c.popup_hover,
+                c.button,
+                c.button_hover,
+                c.card,
+                c.card_header,
+                c.menu,
+                c.menu_hover,
+                c.hint_lit,
+            ],
+        ),
+        (
+            "text",
+            c.text,
+            vec![
+                c.menu_bar,
+                c.well,
+                c.field,
+                c.tab,
+                c.tab_active,
+                c.hover,
+                c.popup,
+                c.active,
+                c.popup_hover,
+                c.button,
+                c.card,
+                c.card_header,
+                c.menu,
+                c.menu_hover,
+                c.pill_on,
+            ],
+        ),
+        ("dim", c.dim, vec![c.menu_bar, c.well, c.popup, c.menu]),
+        ("tab_text", c.tab_text, vec![c.tab, c.tab_hover]),
+        (
+            "card_dim",
+            c.card_dim,
+            vec![c.card, c.card_header, c.tab_hover, c.tab_active],
+        ),
+        ("accent_text", c.accent_text, vec![c.accent]),
+    ]
+}
+
+fn assert_surfaces_keep_their_gap(name: &str, c: &ChromeColors, bg: Color32) {
+    for (what, a, b) in surface_pairs(c, bg) {
+        let d = gap(a, b);
+        assert!(d >= MIN_SURFACE_GAP, "{name}: {what} ΔL {d:.4}");
+    }
+}
+
+fn assert_edges_stand_off(name: &str, c: &ChromeColors, bg: Color32) {
+    for (what, a, b) in edge_pairs(c, bg) {
+        let d = gap(a, b);
+        assert!(d >= MIN_EDGE_GAP, "{name}: {what} ΔL {d:.4}");
+    }
+}
+
+fn assert_text_reads(name: &str, c: &ChromeColors) {
+    for (what, text, fills) in text_matrix(c) {
+        for fill in fills {
+            let r = contrast32(text, fill);
+            assert!(r >= MIN_CONTRAST, "{name}: {what} on {fill:?} is {r:.2}");
+        }
+    }
+}
+
+#[test]
+fn adjacent_surfaces_keep_their_gap() {
+    for (name, s) in all_schemes() {
+        let c = chrome_colors(&s);
+        assert_surfaces_keep_their_gap(&name, &c, color32(s.background));
+    }
+}
+
+#[test]
+fn edges_stand_off_both_sides() {
+    for (name, s) in all_schemes() {
+        let c = chrome_colors(&s);
+        assert_edges_stand_off(&name, &c, color32(s.background));
+    }
+}
+
+#[test]
+fn raised_is_lighter_where_there_is_room() {
+    // Room for the menu bar's raise (about 0.06) under 0.95, and for the well's recess (about
+    // 0.02, folded where the background is near black) above 0.05.
+    const RAISE_ROOM: f32 = 0.06;
+    const RECESS_ROOM: f32 = 0.03;
+    let mut checked = 0;
+    for (name, s) in all_schemes() {
+        let c = chrome_colors(&s);
+        let bg = color32(s.background);
+        let lb = l(bg);
+        if lb + RAISE_ROOM > 0.95 || lb - RECESS_ROOM < 0.05 {
+            continue;
+        }
+        checked += 1;
+        assert!(l(c.menu_bar) > lb, "{name}: menu_bar is not raised");
+        assert!(l(c.popup) > lb, "{name}: popup is not raised");
+        assert!(l(c.well) < lb, "{name}: well is not recessed");
+    }
+    assert!(checked >= 8, "checked {checked} schemes");
+}
+
+#[test]
+fn chrome_text_is_readable_on_every_fill() {
+    for (name, s) in all_schemes() {
+        assert_text_reads(&name, &chrome_colors(&s));
+    }
+}
+
+#[test]
+fn roles_hold_on_synthetic_extremes() {
+    for (name, bg) in EXTREMES {
+        let s = on(bg);
+        let c = chrome_colors(&s);
+        assert_eq!(c, chrome_colors(&s), "{name}: not deterministic");
+        let bg = color32(bg);
+        assert_surfaces_keep_their_gap(name, &c, bg);
+        assert_edges_stand_off(name, &c, bg);
+        assert_text_reads(name, &c);
+    }
+}
+
+#[test]
+fn the_accent_reads_when_the_blues_are_the_background() {
+    for (name, mut s) in all_schemes() {
+        s.palette[4] = s.background;
+        s.palette[12] = s.background;
+        let c = chrome_colors(&s);
+        let d = gap(c.accent, c.popup);
+        assert!(d >= MIN_SURFACE_GAP, "{name}: accent/popup ΔL {d:.4}");
+        let r = contrast32(c.accent_text, c.accent);
+        assert!(r >= MIN_CONTRAST, "{name}: accent_text is {r:.2}");
+    }
+}
+
+#[test]
+fn the_accent_is_the_schemes_blue_where_it_reads() {
+    // crisp-dark's blue already carries black text at 4.5 and stands off the dialog fill.
+    let s = scheme("crisp-dark").unwrap();
+    let c = chrome_colors(&s);
+    assert_eq!(c.accent, color32(s.palette[4]));
+    assert_eq!(c.accent_text, Color32::BLACK);
+}
+
+/// The approved mockups' ΔL from the terminal background (spec "Roles and
+/// calibration"): `(role, colour, dark, light)`.
+type Calibration = (&'static str, fn(&ChromeColors) -> Color32, f32, f32);
+
+const CALIBRATION: [Calibration; 18] = [
+    ("menu bar", |c| c.menu_bar, 0.057, -0.030),
+    ("tab bar", |c| c.well, -0.018, -0.084),
+    ("tab at rest", |c| c.tab, 0.020, -0.048),
+    ("tab edge", |c| c.tab_edge, 0.112, -0.164),
+    ("active tab", |c| c.tab_active, 0.116, 0.000),
+    ("active tab edge", |c| c.tab_active_edge, 0.255, -0.265),
+    ("× hover", |c| c.close_hover, 0.224, -0.124),
+    ("dialog fill", |c| c.popup, 0.046, -0.039),
+    ("settings pane", |c| c.well, -0.018, -0.087),
+    ("Overview sheet", |c| c.well, -0.018, -0.084),
+    ("Overview card", |c| c.card, 0.035, 0.000),
+    ("card header", |c| c.card_header, 0.050, -0.020),
+    ("field", |c| c.field, 0.000, 0.000),
+    ("field edge", |c| c.field_edge, 0.165, -0.186),
+    ("framed button", |c| c.button, 0.094, 0.000),
+    ("button edge", |c| c.button_edge, 0.187, -0.195),
+    ("scroll track", |c| c.scroll_track, 0.069, -0.087),
+    ("scroll thumb", |c| c.scroll_thumb, 0.255, -0.265),
+];
+
+/// How far a role may land from its mockup value.
+const CALIBRATION_TOLERANCE: f32 = 0.025;
+
+#[test]
+fn calibration_matches_the_mockups() {
+    let mut night = scheme("crisp-dark").unwrap();
+    night.background = Rgb(0x1d, 0x1f, 0x21);
+    night.foreground = Rgb(0xc5, 0xc8, 0xc6);
+    let mut day = scheme("crisp-light").unwrap();
+    day.background = Rgb(0xff, 0xff, 0xff);
+    day.foreground = Rgb(0x4d, 0x4d, 0x4c);
+    let mut misses = Vec::new();
+    for (s, dark) in [(night, true), (day, false)] {
+        let c = chrome_colors(&s);
+        assert_eq!(c.dark, dark);
+        let lb = lightness(s.background);
+        for (what, role, d, li) in CALIBRATION {
+            let want = if dark { d } else { li };
+            let got = l(role(&c)) - lb;
+            if (got - want).abs() > CALIBRATION_TOLERANCE {
+                misses.push(format!("{what} ({dark}): {got:+.3}, want {want:+.3}"));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{misses:#?}");
+}
+
+#[test]
+fn tab_and_card_text_is_readable_on_every_scheme() {
+    for name in SCHEME_NAMES {
+        let c = chrome_colors(&scheme(name).unwrap());
+        for fill in [c.tab, c.tab_hover] {
+            assert!(
+                contrast32(c.tab_text, fill) >= MIN_CONTRAST,
+                "{name} tab_text"
+            );
+        }
+        for fill in [c.tab_active, c.card, c.card_header] {
+            assert!(contrast32(c.strong, fill) >= MIN_CONTRAST, "{name} strong");
+            assert!(contrast32(c.text, fill) >= MIN_CONTRAST, "{name} text");
+        }
+        for fill in [c.card, c.card_header, c.tab_hover, c.tab_active] {
+            let ratio = contrast32(c.card_dim, fill);
+            assert!(ratio >= MIN_CONTRAST, "{name} card_dim {ratio:.2}");
+        }
+    }
+}
+
+#[test]
+fn tab_fills_step_away_from_the_well_in_order() {
+    for name in SCHEME_NAMES {
+        let c = chrome_colors(&scheme(name).unwrap());
+        let (a, b, d) = (
+            contrast32(c.tab, c.well),
+            contrast32(c.tab_hover, c.well),
+            contrast32(c.tab_active, c.well),
+        );
+        assert!(a < b && b < d, "{name}: {a} {b} {d}");
+    }
+}
+
+#[test]
+fn chrome_follows_an_overridden_background() {
+    let s = on(Rgb(0, 0, 0));
+    let c = chrome_colors(&s);
+    assert_ne!(c, chrome_colors(&scheme("crisp-dark").unwrap()));
+    let d = l(c.menu_bar) - lightness(Rgb(0, 0, 0));
+    assert!(
+        (MIN_SURFACE_GAP..0.1).contains(&d),
+        "menu_bar sits {d:.4} off black"
+    );
+}
+
+#[test]
+fn menu_hint_and_pill_text_is_readable_on_every_scheme() {
+    for name in SCHEME_NAMES {
+        let c = chrome_colors(&scheme(name).unwrap());
+        let matrix = [
+            ("strong", c.strong, vec![c.menu, c.menu_hover, c.hint_lit]),
+            ("text", c.text, vec![c.menu, c.menu_hover, c.pill_on]),
+            ("dim", c.dim, vec![c.menu]),
+        ];
+        for (what, text, fills) in matrix {
+            for fill in fills {
+                let r = contrast32(text, fill);
+                assert!(r >= MIN_CONTRAST, "{name}: {what} on {fill:?} is {r:.2}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_lit_and_on_fills_tint_blue_on_the_default_scheme() {
+    let c = chrome_colors(&scheme("crisp-dark").unwrap());
+    for (what, f) in [("hint_lit", c.hint_lit), ("pill_on", c.pill_on)] {
+        assert!(
+            i16::from(f.b()) - i16::from(f.r()) >= 12,
+            "{what} {f:?} is not tinted"
+        );
+    }
+}
+
+#[test]
+fn menus_sit_further_from_the_text_than_the_bar() {
+    for name in SCHEME_NAMES {
+        let c = chrome_colors(&scheme(name).unwrap());
+        assert!(
+            contrast32(c.menu, c.text) >= contrast32(c.menu_bar, c.text),
+            "{name}"
+        );
+        assert_ne!(c.menu_hover, c.menu, "{name}");
+        // Further from the text is darker on a dark scheme, lighter on a light one.
+        if c.dark {
+            assert!(l(c.menu) <= l(c.menu_bar), "{name}: the menu is not darker");
+        } else {
+            assert!(
+                l(c.menu) >= l(c.menu_bar),
+                "{name}: the menu is not lighter"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_hint_edges_show_against_what_they_outline() {
+    // A stroke is not text, so it needs no 4.5; it needs to be seen. The faintest edge today
+    // (solarized-light) measures 1.18; 1.15 keeps that look while failing an edge that has
+    // sunk toward its fill (a one-pixel line is lost near 1.05).
+    const MIN_EDGE: f32 = 1.15;
+    for name in SCHEME_NAMES {
+        let c = chrome_colors(&scheme(name).unwrap());
+        // The faint badge and the off pill outline sit on the bar and the menus; the lit
+        // badge's border sits on its own fill.
+        for (what, edge, fill) in [
+            ("hint_edge on menu_bar", c.hint_edge, c.menu_bar),
+            ("hint_edge on menu", c.hint_edge, c.menu),
+            ("hint_edge on menu_hover", c.hint_edge, c.menu_hover),
+            ("hint_lit_edge on hint_lit", c.hint_lit_edge, c.hint_lit),
+        ] {
+            let r = contrast32(edge, fill);
+            assert!(r >= MIN_EDGE, "{name}: {what} is {r:.2}");
+        }
+    }
+}
+
+#[test]
+fn a_hovered_menu_row_stands_out_like_a_hovered_title() {
+    for name in SCHEME_NAMES {
+        let c = chrome_colors(&scheme(name).unwrap());
+        let row = contrast32(c.menu_hover, c.menu);
+        let title = contrast32(c.hover, c.menu_bar);
+        assert!(row >= title, "{name}: row {row:.3} < title {title:.3}");
+    }
+}
+
+#[test]
+fn chrome_text_is_readable_on_every_grey_background() {
+    // The text matrix of `chrome_text_is_readable_on_every_fill`, for each of
+    // the 256 greys from #000000 to #ffffff.
+    for g in 0..=255_u8 {
+        let c = chrome_colors(&on(Rgb(g, g, g)));
+        let name = format!("#{g:02x}{g:02x}{g:02x}");
+        // Each state steps the same way from the fill it changes.
+        let same_way = |w: &[Color32]| {
+            let up = w.windows(2).all(|p| l(p[1]) >= l(p[0]));
+            let down = w.windows(2).all(|p| l(p[1]) <= l(p[0]));
+            up || down
+        };
+        for steps in [
+            &[c.menu_bar, c.hover, c.active][..],
+            &[c.popup, c.popup_hover],
+            &[c.button, c.button_hover],
+            &[c.menu, c.menu_hover],
+        ] {
+            assert!(same_way(steps), "{name}: states out of order {steps:?}");
+        }
+        assert_text_reads(&name, &c);
+    }
+}
+
+#[test]
+fn the_text_roles_read_in_order_on_every_scheme() {
+    // `card_dim` is guarded on `tab_active`, where `text` already sits at MIN_CONTRAST, so it
+    // reads level with `text` in a card: card_dim/text measures 0.994 to 1.000 on crisp-dark,
+    // crisp-light, jetty-dark and gruvbox-dark. 2% keeps them while failing a card_dim that
+    // reads clearly stronger than the text beside it.
+    const CARD_DIM_SLACK: f32 = 1.02;
+    for name in SCHEME_NAMES {
+        let c = chrome_colors(&scheme(name).unwrap());
+        for fill in [c.menu_bar, c.well, c.popup, c.menu] {
+            let (d, t, s) = (
+                contrast32(c.dim, fill),
+                contrast32(c.text, fill),
+                contrast32(c.strong, fill),
+            );
+            assert!(d >= MIN_CONTRAST, "{name}: dim on {fill:?} is {d:.2}");
+            assert!(
+                d <= t,
+                "{name}: dim {d:.2} outreads text {t:.2} on {fill:?}"
+            );
+            assert!(
+                t <= s,
+                "{name}: text {t:.2} outreads strong {s:.2} on {fill:?}"
+            );
+        }
+        for fill in [c.card, c.card_header, c.tab_hover, c.tab_active] {
+            let (d, t) = (contrast32(c.card_dim, fill), contrast32(c.text, fill));
+            assert!(
+                d / t <= CARD_DIM_SLACK,
+                "{name}: card_dim {d:.2} outreads text {t:.2} on {fill:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn strong_moves_until_it_reads_at_least_as_strongly_as_text() {
+    // No bundled scheme needs it (their strong already outreads their text), so the rule is
+    // checked on its own: a dark chrome whose strong is greyer than its text.
+    let (fills, text) = ([Rgb(30, 30, 30), Rgb(20, 20, 20)], Rgb(200, 200, 200));
+    let strong = outread(Rgb(150, 150, 150), text, &fills, true);
+    for f in fills {
+        assert!(
+            contrast(strong, f) >= contrast(text, f),
+            "{strong:?} on {f:?}"
+        );
+    }
+    let already = Rgb(230, 230, 230);
+    assert_eq!(outread(already, text, &fills, true), already);
+}
+
+#[test]
+fn the_guard_lifts_a_dim_colour_that_is_the_background() {
+    let s = scheme("solarized-dark").unwrap();
+    let c = chrome_colors(&s);
+    assert!(contrast32(color32(s.palette[8]), c.menu_bar) < MIN_CONTRAST);
+    assert_ne!(c.dim, color32(s.palette[8]));
+}
+
+#[test]
+fn the_text_roles_are_pinned_on_four_schemes() {
+    // (dim, text, strong, card_dim). crisp-dark, jetty-dark and gruvbox-dark guard their bright
+    // black up to the raised menu bar; crisp-light's bright black outreads its text, so its dim
+    // is the text moved toward the background.
+    let hex = |c: Color32| format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b());
+    for (name, roles) in [
+        ("crisp-dark", ["#8e9099", "#aaabab", "#dadada", "#9fa0a8"]),
+        ("crisp-light", ["#5e5e60", "#515254", "#1c1e22", "#6a6b6c"]),
+        ("jetty-dark", ["#8c8c8c", "#a8a8a8", "#d8d8d8", "#9c9c9c"]),
+        ("gruvbox-dark", ["#a89c90", "#beb397", "#ebdbb2", "#bab1a7"]),
+    ] {
+        let c = chrome_colors(&scheme(name).unwrap());
+        let got = [c.dim, c.text, c.strong, c.card_dim].map(hex);
+        assert_eq!(got, roles, "{name}");
+    }
+}
+
+#[test]
+fn the_guard_leaves_a_readable_dim_colour_alone() {
+    // crisp-dark's bright black reads on the fills of a black terminal.
+    let s = on(Rgb(0, 0, 0));
+    assert_eq!(chrome_colors(&s).dim, color32(s.palette[8]));
+}

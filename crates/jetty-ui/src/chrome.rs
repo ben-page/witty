@@ -7,8 +7,8 @@
 //!
 //! This file holds the fonts and the egui styles; the colours derived from a
 //! scheme are the child `colors`, whose names the parent re-exports. The child
-//! `oklab` converts between sRGB and the perceptual `OKLab` space the colours
-//! are built in.
+//! `roles` steps each fill and edge from the terminal's background in the
+//! perceptual `OKLab` space, which the child `oklab` converts to and from.
 
 use egui::containers::menu::MenuConfig;
 use egui::style::StyleModifier;
@@ -20,11 +20,8 @@ use egui::{
 use std::sync::{Arc, LazyLock};
 
 mod colors;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the colour roles consume the conversion")
-)]
 mod oklab;
+mod roles;
 
 pub use self::colors::{ChromeColors, chrome_colors, link_colors};
 pub(crate) use self::colors::{MIN_CONTRAST, color32, contrast32};
@@ -117,7 +114,7 @@ pub fn apply_style_to(style: &mut Style, colors: &ChromeColors) {
     } else {
         Visuals::light()
     };
-    v.panel_fill = colors.bg;
+    v.panel_fill = colors.menu_bar;
     v.window_fill = colors.popup;
     v.window_stroke = Stroke::NONE;
     v.menu_corner_radius = egui::CornerRadius::same(6);
@@ -229,24 +226,23 @@ pub fn apply_style(ctx: &Context, colors: &ChromeColors) {
     ctx.all_styles_mut(|s| apply_style_to(s, colors));
 }
 
-/// The menu bar's frame: the chrome fill, 10 horizontal by 6 vertical.
+/// The menu bar's frame: the raised bar fill, 10 horizontal by 6 vertical.
 pub fn menu_frame(colors: &ChromeColors) -> Frame {
     Frame::new()
-        .fill(colors.bg)
+        .fill(colors.menu_bar)
         .inner_margin(Margin::symmetric(10, 6))
 }
 
-/// The tab bar's frame: the chrome fill and the margin the panel's default
+/// The tab bar's frame: the recessed well and the margin the panel's default
 /// frame plus two points above and below gave.
 pub fn bar_frame(colors: &ChromeColors) -> Frame {
     Frame::new()
-        .fill(colors.bg)
+        .fill(colors.well)
         .inner_margin(Margin::symmetric(8, 4))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::colors::{contrast, mix, outread};
     use super::*;
     use egui::{Color32, FontId};
     use jetty_config::{Rgb, SCHEME_NAMES, scheme};
@@ -258,26 +254,6 @@ mod tests {
             panic!("not a named family");
         };
         assert!(Arc::ptr_eq(&a, &b), "medium() must not allocate a name");
-    }
-
-    #[test]
-    fn crisp_dark_chrome_is_a_shade_off_the_terminal() {
-        let c = chrome_colors(&scheme("crisp-dark").unwrap());
-        assert_eq!(c.bg, Color32::from_rgb(0x21, 0x22, 0x25));
-        assert_eq!(c.active, Color32::from_rgb(0x2e, 0x2f, 0x32));
-        assert_eq!(c.strong, Color32::from_rgb(0xda, 0xda, 0xda));
-    }
-
-    #[test]
-    fn crisp_dark_tab_and_card_fills() {
-        let c = chrome_colors(&scheme("crisp-dark").unwrap());
-        let rgb = |c: Color32| (c.r(), c.g(), c.b());
-        assert_eq!(rgb(c.tab), (0x2a, 0x2b, 0x2e));
-        assert_eq!(rgb(c.tab_hover), (0x32, 0x33, 0x35));
-        assert_eq!(rgb(c.tab_active), (0x45, 0x46, 0x48));
-        assert_eq!(rgb(c.card), (0x2e, 0x2f, 0x32));
-        assert_eq!(rgb(c.card_header), (0x3a, 0x3a, 0x3d));
-        assert_eq!(rgb(c.tab_text), (0xc7, 0xc7, 0xc7));
     }
 
     #[test]
@@ -300,49 +276,6 @@ mod tests {
     }
 
     #[test]
-    fn tab_and_card_text_is_readable_on_every_scheme() {
-        for name in SCHEME_NAMES {
-            let c = chrome_colors(&scheme(name).unwrap());
-            for fill in [c.tab, c.tab_hover] {
-                assert!(
-                    contrast32(c.tab_text, fill) >= MIN_CONTRAST,
-                    "{name} tab_text"
-                );
-            }
-            for fill in [c.tab_active, c.card, c.card_header] {
-                assert!(contrast32(c.strong, fill) >= MIN_CONTRAST, "{name} strong");
-                assert!(contrast32(c.text, fill) >= MIN_CONTRAST, "{name} text");
-            }
-            for fill in [c.card, c.card_header, c.tab_hover, c.tab_active] {
-                let ratio = contrast32(c.card_dim, fill);
-                assert!(ratio >= MIN_CONTRAST, "{name} card_dim {ratio:.2}");
-            }
-        }
-    }
-
-    #[test]
-    fn fills_step_away_from_the_bar_in_order() {
-        for name in SCHEME_NAMES {
-            let c = chrome_colors(&scheme(name).unwrap());
-            let (a, b, d) = (
-                contrast32(c.tab, c.bg),
-                contrast32(c.tab_hover, c.bg),
-                contrast32(c.tab_active, c.bg),
-            );
-            assert!(a < b && b < d, "{name}: {a} {b} {d}");
-        }
-    }
-
-    #[test]
-    fn chrome_follows_an_overridden_background() {
-        let mut s = scheme("crisp-dark").unwrap();
-        s.background = Rgb(0, 0, 0);
-        let c = chrome_colors(&s);
-        assert_eq!(c.bg, color32(mix(Rgb(0, 0, 0), s.foreground, 0.03)));
-        assert_eq!(c.bg, Color32::from_rgb(7, 7, 7));
-    }
-
-    #[test]
     fn chrome_follows_a_light_scheme() {
         let c = chrome_colors(&scheme("crisp-light").unwrap());
         assert!(!c.dark);
@@ -352,112 +285,6 @@ mod tests {
         let mut st = egui::Style::default();
         apply_style_to(&mut st, &chrome_colors(&scheme("crisp-dark").unwrap()));
         assert!(st.visuals.dark_mode);
-    }
-
-    #[test]
-    fn chrome_text_is_readable_on_every_scheme() {
-        // Fill matrix: strong on bg, hover, active, popup_hover, button,
-        // button_hover; text on bg, hover, popup, active, popup_hover,
-        // button; dim on bg and popup only (never on a hover or active fill).
-        for name in SCHEME_NAMES {
-            let c = chrome_colors(&scheme(name).unwrap());
-            let matrix = [
-                (
-                    "strong",
-                    c.strong,
-                    vec![
-                        c.bg,
-                        c.hover,
-                        c.active,
-                        c.popup_hover,
-                        c.button,
-                        c.button_hover,
-                    ],
-                ),
-                (
-                    "text",
-                    c.text,
-                    vec![c.bg, c.hover, c.popup, c.active, c.popup_hover, c.button],
-                ),
-                ("dim", c.dim, vec![c.bg, c.popup]),
-            ];
-            for (what, text, fills) in matrix {
-                for fill in fills {
-                    let r = contrast32(text, fill);
-                    assert!(r >= 4.5, "{name}: {what} on {fill:?} is {r:.2}");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn menu_hint_and_pill_text_is_readable_on_every_scheme() {
-        for name in SCHEME_NAMES {
-            let c = chrome_colors(&scheme(name).unwrap());
-            let matrix = [
-                ("strong", c.strong, vec![c.menu, c.menu_hover, c.hint_lit]),
-                ("text", c.text, vec![c.menu, c.menu_hover, c.pill_on]),
-                ("dim", c.dim, vec![c.menu]),
-            ];
-            for (what, text, fills) in matrix {
-                for fill in fills {
-                    let r = contrast32(text, fill);
-                    assert!(r >= MIN_CONTRAST, "{name}: {what} on {fill:?} is {r:.2}");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn the_lit_and_on_fills_tint_blue_on_the_default_scheme() {
-        let c = chrome_colors(&scheme("crisp-dark").unwrap());
-        for (what, f) in [("hint_lit", c.hint_lit), ("pill_on", c.pill_on)] {
-            assert!(
-                i16::from(f.b()) - i16::from(f.r()) >= 12,
-                "{what} {f:?} is not tinted"
-            );
-        }
-    }
-
-    #[test]
-    fn menus_sit_further_from_the_text_than_the_bar() {
-        for name in SCHEME_NAMES {
-            let c = chrome_colors(&scheme(name).unwrap());
-            assert!(
-                contrast32(c.menu, c.text) >= contrast32(c.bg, c.text),
-                "{name}"
-            );
-            assert_ne!(c.menu_hover, c.menu, "{name}");
-            // Further from the text is darker on a dark scheme, lighter on a light one.
-            let lum = |x: Color32| i32::from(x.r()) + i32::from(x.g()) + i32::from(x.b());
-            if c.dark {
-                assert!(lum(c.menu) <= lum(c.bg), "{name}: the menu is not darker");
-            } else {
-                assert!(lum(c.menu) >= lum(c.bg), "{name}: the menu is not lighter");
-            }
-        }
-    }
-
-    #[test]
-    fn the_hint_edges_show_against_what_they_outline() {
-        // A stroke is not text, so it needs no 4.5; it needs to be seen. The faintest edge today
-        // (solarized-light) measures 1.18; 1.15 keeps that look while failing an edge that has
-        // sunk toward its fill (a one-pixel line is lost near 1.05).
-        const MIN_EDGE: f32 = 1.15;
-        for name in SCHEME_NAMES {
-            let c = chrome_colors(&scheme(name).unwrap());
-            // The faint badge and the off pill outline sit on the bar and the menus; the lit
-            // badge's border sits on its own fill.
-            for (what, edge, fill) in [
-                ("hint_edge on bg", c.hint_edge, c.bg),
-                ("hint_edge on menu", c.hint_edge, c.menu),
-                ("hint_edge on menu_hover", c.hint_edge, c.menu_hover),
-                ("hint_lit_edge on hint_lit", c.hint_lit_edge, c.hint_lit),
-            ] {
-                let r = contrast32(edge, fill);
-                assert!(r >= MIN_EDGE, "{name}: {what} is {r:.2}");
-            }
-        }
     }
 
     #[test]
@@ -477,16 +304,6 @@ mod tests {
             v.window_stroke.color,
             Color32::from_rgba_unmultiplied(255, 255, 255, 10)
         );
-    }
-
-    #[test]
-    fn a_hovered_menu_row_stands_out_like_a_hovered_title() {
-        for name in SCHEME_NAMES {
-            let c = chrome_colors(&scheme(name).unwrap());
-            let row = contrast32(c.menu_hover, c.menu);
-            let title = contrast32(c.hover, c.bg);
-            assert!(row >= title, "{name}: row {row:.3} < title {title:.3}");
-        }
     }
 
     #[test]
@@ -515,10 +332,10 @@ mod tests {
             assert_ne!(w.inactive.weak_bg_fill, Color32::TRANSPARENT, "{name}");
             // As visible as a hovered title on the bar: on the bar, on a
             // dialog (popup), and when hovered.
-            let step = contrast32(c.hover, c.bg) - 0.005;
+            let step = contrast32(c.hover, c.menu_bar) - 0.005;
             let rest = w.inactive.weak_bg_fill;
             for (what, a, b) in [
-                ("rest on bg", rest, c.bg),
+                ("rest on menu_bar", rest, c.menu_bar),
                 ("rest on popup", rest, c.popup),
                 ("hover on rest", w.hovered.weak_bg_fill, rest),
             ] {
@@ -544,9 +361,9 @@ mod tests {
         s.background = Rgb(0x99, 0x99, 0x99);
         let c = chrome_colors(&s);
         let matrix = [
-            ("strong", c.strong, vec![c.bg, c.hover, c.active]),
-            ("text", c.text, vec![c.bg, c.hover, c.popup, c.active]),
-            ("dim", c.dim, vec![c.bg, c.popup]),
+            ("strong", c.strong, vec![c.menu_bar, c.hover, c.active]),
+            ("text", c.text, vec![c.menu_bar, c.hover, c.popup, c.active]),
+            ("dim", c.dim, vec![c.menu_bar, c.popup]),
         ];
         for (what, text, fills) in matrix {
             for fill in fills {
@@ -558,159 +375,6 @@ mod tests {
         let mut st = egui::Style::default();
         apply_style_to(&mut st, &c);
         assert!(!st.visuals.dark_mode);
-    }
-
-    #[test]
-    fn chrome_text_is_readable_on_every_grey_background() {
-        // The same fill matrix as `chrome_text_is_readable_on_every_scheme`,
-        // for each of the 256 greys from #000000 to #ffffff.
-        for g in 0..=255_u8 {
-            let mut s = scheme("crisp-dark").unwrap();
-            s.background = Rgb(g, g, g);
-            let c = chrome_colors(&s);
-            // The fills keep their order: each a step further from the bar, all
-            // on the same side of it.
-            let steps = [
-                c.bg,
-                c.popup,
-                c.hover,
-                c.active,
-                c.popup_hover,
-                c.button,
-                c.button_hover,
-            ];
-            let lum = |x: Color32| i32::from(x.r()) + i32::from(x.g()) + i32::from(x.b());
-            let up = steps.windows(2).all(|w| lum(w[1]) >= lum(w[0]));
-            let down = steps.windows(2).all(|w| lum(w[1]) <= lum(w[0]));
-            assert!(
-                up || down,
-                "#{g:02x}{g:02x}{g:02x}: fills out of order {steps:?}"
-            );
-            let matrix = [
-                (
-                    "strong",
-                    c.strong,
-                    vec![
-                        c.bg,
-                        c.hover,
-                        c.active,
-                        c.popup_hover,
-                        c.button,
-                        c.button_hover,
-                        c.menu,
-                        c.menu_hover,
-                        c.hint_lit,
-                    ],
-                ),
-                (
-                    "text",
-                    c.text,
-                    vec![
-                        c.bg,
-                        c.hover,
-                        c.popup,
-                        c.active,
-                        c.popup_hover,
-                        c.button,
-                        c.menu,
-                        c.menu_hover,
-                        c.pill_on,
-                    ],
-                ),
-                ("dim", c.dim, vec![c.bg, c.popup, c.menu]),
-            ];
-            for (what, text, fills) in matrix {
-                for fill in fills {
-                    let r = contrast32(text, fill);
-                    assert!(
-                        r >= 4.5,
-                        "#{g:02x}{g:02x}{g:02x}: {what} on {fill:?} is {r:.2}"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn the_text_roles_read_in_order_on_every_scheme() {
-        // `card_dim` is guarded on `tab_active`, where `text` already sits at MIN_CONTRAST, so it
-        // reads level with `text` in a card: card_dim/text measures 0.994 to 1.000 on crisp-dark,
-        // crisp-light, jetty-dark and gruvbox-dark. 2% keeps them while failing a card_dim that
-        // reads clearly stronger than the text beside it.
-        const CARD_DIM_SLACK: f32 = 1.02;
-        for name in SCHEME_NAMES {
-            let c = chrome_colors(&scheme(name).unwrap());
-            for fill in [c.bg, c.popup, c.menu] {
-                let (d, t, s) = (
-                    contrast32(c.dim, fill),
-                    contrast32(c.text, fill),
-                    contrast32(c.strong, fill),
-                );
-                assert!(d >= MIN_CONTRAST, "{name}: dim on {fill:?} is {d:.2}");
-                assert!(
-                    d <= t,
-                    "{name}: dim {d:.2} outreads text {t:.2} on {fill:?}"
-                );
-                assert!(
-                    t <= s,
-                    "{name}: text {t:.2} outreads strong {s:.2} on {fill:?}"
-                );
-            }
-            for fill in [c.card, c.card_header, c.tab_hover, c.tab_active] {
-                let (d, t) = (contrast32(c.card_dim, fill), contrast32(c.text, fill));
-                assert!(
-                    d / t <= CARD_DIM_SLACK,
-                    "{name}: card_dim {d:.2} outreads text {t:.2} on {fill:?}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn strong_moves_until_it_reads_at_least_as_strongly_as_text() {
-        // No bundled scheme needs it (their strong already outreads their text), so the rule is
-        // checked on its own: a dark chrome whose strong is greyer than its text.
-        let (fills, text) = ([Rgb(30, 30, 30), Rgb(20, 20, 20)], Rgb(200, 200, 200));
-        let strong = outread(Rgb(150, 150, 150), text, &fills, true);
-        for f in fills {
-            assert!(
-                contrast(strong, f) >= contrast(text, f),
-                "{strong:?} on {f:?}"
-            );
-        }
-        let already = Rgb(230, 230, 230);
-        assert_eq!(outread(already, text, &fills, true), already);
-    }
-
-    #[test]
-    fn the_ordered_schemes_keep_their_text_roles() {
-        // (dim, text, strong, card_dim): these schemes' bright black already reads weaker than
-        // their text, so the ordering leaves them as they were.
-        let hex = |c: Color32| format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b());
-        for (name, roles) in [
-            ("crisp-dark", ["#8b8d96", "#b3b3b3", "#dadada", "#b1b3b9"]),
-            ("crisp-light", ["#4e5157", "#4e4f51", "#1c1e22", "#4c4f55"]),
-            ("jetty-dark", ["#8b8b8b", "#aeaeae", "#d8d8d8", "#aeaeae"]),
-            ("gruvbox-dark", ["#a6998d", "#c9c0a8", "#ebdbb2", "#c7c0b8"]),
-        ] {
-            let c = chrome_colors(&scheme(name).unwrap());
-            let got = [c.dim, c.text, c.strong, c.card_dim].map(hex);
-            assert_eq!(got, roles, "{name}");
-        }
-    }
-
-    #[test]
-    fn the_guard_lifts_a_dim_colour_that_is_the_background() {
-        let s = scheme("solarized-dark").unwrap();
-        let c = chrome_colors(&s);
-        assert!(contrast32(color32(s.palette[8]), c.bg) < 4.5);
-        assert_ne!(c.dim, color32(s.palette[8]));
-    }
-
-    #[test]
-    fn the_guard_leaves_a_readable_dim_colour_alone() {
-        let c = chrome_colors(&scheme("crisp-dark").unwrap());
-        assert_eq!(c.dim, Color32::from_rgb(0x8b, 0x8d, 0x96));
     }
 
     #[test]

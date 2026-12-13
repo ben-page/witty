@@ -83,7 +83,7 @@ pub(super) fn paint_floating(
 
 /// The open slot's outline colour: muted, a little quieter than `dim`.
 pub(in crate::tabs) fn slot_color(colors: &ChromeColors) -> Color32 {
-    colors.dim.lerp_to_gamma(colors.bg, SLOT_FADE)
+    colors.dim.lerp_to_gamma(colors.well, SLOT_FADE)
 }
 
 /// The closed outline of `rect` with corners of `radius`, each
