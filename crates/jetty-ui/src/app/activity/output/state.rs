@@ -1,0 +1,177 @@
+//! One expanded output's state, kept while a frame draws it: its chunks, their
+//! heights (as laid out, or estimated for a width, scale and font), the laid
+//! out chunks in view, and the selection with what the pointer is doing.
+
+use std::ops::Range;
+use std::sync::Arc;
+
+use egui::text_selection::text_cursor_state::byte_index_from_char_index;
+use egui::{FontId, Galley, Pos2, Rect, Ui, vec2};
+use jetty_protocol::TerminalId;
+
+use super::chunks::{Chunk, split};
+use super::selection::Selection;
+use super::{OutputId, OutputView};
+use crate::app::galley_cache::{LayoutCache, LayoutKey};
+
+/// What the chunks' heights are for: a change in any of it estimates them
+/// again.
+#[derive(Clone, PartialEq)]
+pub(super) struct Fit {
+    pub(super) width: f32,
+    pub(super) ppp: f32,
+    pub(super) font: FontId,
+}
+
+/// A chunk laid out this frame: its index, its top in the content and its
+/// galley.
+pub(super) type Shown = (usize, f32, Arc<Galley>);
+
+/// One output's state, kept while a frame draws it.
+pub(super) struct OutputState {
+    /// The answer it is for.
+    pub(super) fetch: u64,
+    pub(super) chunks: Vec<Chunk>,
+    pub(super) line_chars: Vec<u32>,
+    /// Each chunk's height at `fit`: as laid out, or estimated.
+    pub(super) heights: Vec<f32>,
+    /// What `heights` are for; `None` before the first frame.
+    pub(super) fit: Option<Fit>,
+    /// The font's row height at `fit`.
+    pub(super) row_h: f32,
+    pub(super) selection: Option<Selection>,
+    /// A press on the text is held: the selection's head follows the pointer.
+    pub(super) dragging: bool,
+    /// The selection changed since it was last given as the primary
+    /// selection.
+    pub(super) unsettled: bool,
+    /// The chunks laid out this frame (kept for its capacity).
+    pub(super) shown: Vec<Shown>,
+    /// How far the next frame's scroll offset moves to keep the text in view
+    /// still: this frame corrected the heights above it by that much.
+    pub(super) pending: f32,
+    /// Its scroll area, once drawn.
+    pub(super) area: Option<egui::Id>,
+    /// The frame that last drew it.
+    pub(super) frame: u64,
+}
+
+impl OutputState {
+    pub(super) fn new(output: OutputView<'_>) -> Self {
+        let (chunks, line_chars) = split(output.text);
+        Self {
+            fetch: output.fetch,
+            heights: vec![0.0; chunks.len()],
+            chunks,
+            line_chars,
+            fit: None,
+            row_h: 0.0,
+            selection: None,
+            dragging: false,
+            unsettled: false,
+            shown: Vec::new(),
+            pending: 0.0,
+            area: None,
+            frame: 0,
+        }
+    }
+
+    /// The first chunk in a view whose top is `top` (in the content), and
+    /// its top; `None` while no chunk has a height.
+    pub(super) fn anchor(&self, top: f32) -> Option<(usize, f32)> {
+        let mut y = 0.0;
+        for (i, h) in self.heights.iter().enumerate() {
+            if y + h > top {
+                return Some((i, y));
+            }
+            y += h;
+        }
+        None
+    }
+
+    /// Lays out (or takes from `galleys`) the chunks of output `id`'s
+    /// `text` in `view` moved down by `shift`, and a row beyond it, at `key`,
+    /// into `shown` (their tops less `shift`). Returns the content's height.
+    pub(super) fn place(
+        &mut self,
+        ui: &Ui,
+        galleys: &mut LayoutCache<Arc<Galley>, (TerminalId, u64, usize)>,
+        (id, text): (OutputId, &str),
+        key: &LayoutKey,
+        view: Rect,
+        shift: f32,
+    ) -> f32 {
+        let lo = view.top() + shift - self.row_h;
+        let hi = view.bottom() + shift + self.row_h;
+        self.shown.clear();
+        let mut y = 0.0;
+        for (i, c) in self.chunks.iter().enumerate() {
+            if y <= hi && y + self.heights[i] >= lo {
+                let galley = galleys.get_or_layout((id.0, id.1, i), key.clone(), || {
+                    let part = text[c.bytes.clone()].to_owned();
+                    let (font, color) = (key.font.clone(), key.color);
+                    ui.painter().layout(part, font, color, key.wrap_width)
+                });
+                self.heights[i] = galley.size().y;
+                self.shown.push((i, y - shift, Arc::clone(galley)));
+            }
+            y += self.heights[i];
+        }
+        y
+    }
+
+    /// Chunk `i`'s top in the content.
+    pub(super) fn top(&self, i: usize) -> f32 {
+        self.heights[..i].iter().sum()
+    }
+
+    /// Estimates every chunk's height for `fit` unless they are for it.
+    // A line's characters as a float: far below f32's exact range.
+    #[allow(clippy::cast_precision_loss)]
+    pub(super) fn refit(&mut self, ui: &Ui, fit: Fit) {
+        if self.fit.as_ref() == Some(&fit) {
+            return;
+        }
+        let (advance, row_h) = ui
+            .ctx()
+            .fonts_mut(|f| (f.glyph_width(&fit.font, '0'), f.row_height(&fit.font)));
+        let row_h = (row_h * fit.ppp).round() / fit.ppp;
+        let cols = (fit.width / advance.max(0.1)).floor().max(1.0);
+        for (h, c) in self.heights.iter_mut().zip(&self.chunks) {
+            let rows: f32 = self.line_chars[c.lines.clone()]
+                .iter()
+                .map(|&n| (n as f32 / cols).ceil().max(1.0))
+                .sum();
+            *h = rows * row_h;
+        }
+        self.row_h = row_h;
+        self.fit = Some(fit);
+    }
+
+    /// The byte offset at `p` (in the content, from its top left) in the
+    /// chunks laid out this frame, and the cursor's rect there (in the
+    /// content); above them their start, below them their end.
+    pub(super) fn locate(&self, text: &str, p: Pos2) -> Option<(usize, Rect)> {
+        let (first, last) = (self.shown.first()?, self.shown.last()?);
+        let (i, top, galley) = if p.y < first.1 {
+            first
+        } else {
+            self.shown
+                .iter()
+                .find(|(_, top, g)| p.y < top + g.size().y)
+                .unwrap_or(last)
+        };
+        let bytes = &self.chunks[*i].bytes;
+        let cursor = galley.cursor_from_pos(vec2(p.x, p.y - top));
+        let at = bytes.start + byte_index_from_char_index(&text[bytes.clone()], cursor.index).0;
+        let rect = galley.pos_from_cursor(cursor).translate(vec2(0.0, *top));
+        Some((at, rect))
+    }
+
+    /// The selection's bytes, if any are selected.
+    pub(super) fn selected(&self) -> Option<Range<usize>> {
+        self.selection
+            .map(Selection::range)
+            .filter(|r| !r.is_empty())
+    }
+}

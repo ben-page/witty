@@ -13,7 +13,7 @@ use egui::{
 use jetty_protocol::{ActivityEntryView, TerminalId};
 
 use super::super::{PanelFrame, PanelOutcome};
-use super::chunks::{CHUNK_BYTES, CUT_LOOK_BACK, LINE_CUT_BYTES};
+use super::chunks::{CHUNK_BYTES, CUT_LOOK_BACK, LINE_CUT_BYTES, split};
 use super::*;
 use crate::activity::RowView;
 use crate::app::galley_cache::AtlasState;
