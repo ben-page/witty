@@ -2,9 +2,9 @@
 //!
 //! A terminal has focus when its window has focus and it is the keyboard's
 //! target. The server relays each change to the program, which asked for focus
-//! reports or did not.
+//! reports or did not. [`FocusReport`] is the window's own record of what it told the server.
 
-use jetty_protocol::TerminalId;
+use jetty_protocol::{ClientMsg, TerminalId};
 
 /// The keyboard's focus: whether the window has it, and the terminal it
 /// drives.
@@ -41,6 +41,26 @@ pub fn focus_changes(before: FocusState, after: FocusState, out: &mut Vec<(Termi
 #[must_use]
 pub fn remembered_focus(before: FocusState, after: FocusState, live: bool) -> FocusState {
     if live { after } else { before }
+}
+
+/// `WindowFocused`, sent once per change of focus and once after each
+/// connection is ready.
+#[derive(Default)]
+pub(crate) struct FocusReport {
+    /// What the server was last told; `None` on a new connection.
+    sent: Option<bool>,
+}
+
+impl FocusReport {
+    /// The message for `focused`, when the connection is `ready` and the
+    /// server has not been told this yet.
+    pub(crate) fn update(&mut self, focused: bool, ready: bool) -> Option<ClientMsg> {
+        if !ready || self.sent == Some(focused) {
+            return None;
+        }
+        self.sent = Some(focused);
+        Some(ClientMsg::WindowFocused { focused })
+    }
 }
 
 #[cfg(test)]

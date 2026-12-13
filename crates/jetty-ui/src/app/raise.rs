@@ -29,6 +29,7 @@ use jetty_protocol::{
 use super::token_wait::{Answer, TOKEN_POLL, TokenWait, TokenWaiter};
 use super::{ClientApp, WindowTarget};
 use crate::ConnState;
+use crate::focus_report::FocusReport;
 
 /// The window's side of raising.
 #[derive(Default)]
@@ -407,26 +408,6 @@ impl TokenWaiter for RevealWait {
     /// pending and has not asked yet (marked asked at `now`).
     fn token_request(&mut self, now: Instant) -> bool {
         self.pending.as_mut().is_some_and(|w| w.ask(now))
-    }
-}
-
-/// `WindowFocused`, sent once per change of focus and once after each
-/// connection is ready.
-#[derive(Default)]
-pub(super) struct FocusReport {
-    /// What the server was last told; `None` on a new connection.
-    sent: Option<bool>,
-}
-
-impl FocusReport {
-    /// The message for `focused`, when the connection is `ready` and the
-    /// server has not been told this yet.
-    pub(super) fn update(&mut self, focused: bool, ready: bool) -> Option<ClientMsg> {
-        if !ready || self.sent == Some(focused) {
-            return None;
-        }
-        self.sent = Some(focused);
-        Some(ClientMsg::WindowFocused { focused })
     }
 }
 
