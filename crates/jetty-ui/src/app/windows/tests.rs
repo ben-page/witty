@@ -501,7 +501,7 @@ fn a_launch_with_the_link_worker_off_fails_with_its_notice() {
     let (open, opened) = recording_open(None);
     let mut app = app_in(WindowMode::Window);
     app.open_window = open;
-    app.link_worker = LinkWorker::new(|_| None);
+    app.link_worker = LinkWorker::off();
     app.queue_window(WorkspaceId::from(3));
     let l = app
         .windows
@@ -526,7 +526,7 @@ fn the_exit_flush_opens_every_launch_on_the_exiting_thread() {
         let (open, opened) = recording_open(None);
         let (mut app, held) = held_app(open);
         if off {
-            app.link_worker = LinkWorker::new(|_| None);
+            app.link_worker = LinkWorker::off();
         }
         app.queue_window(WorkspaceId::from(3));
         app.new_window(None, None);
@@ -612,7 +612,7 @@ fn a_launch_answered_in_a_frame_is_no_longer_awaited() {
         let (open, _) = recording_open(error);
         let (mut app, held) = held_app(open);
         if off {
-            app.link_worker = LinkWorker::new(|_| None);
+            app.link_worker = LinkWorker::off();
         }
         send_launch(&mut app, fresh());
         assert_eq!(app.windows.in_flight, 1, "{error:?}, off: {off}");
@@ -643,12 +643,25 @@ fn a_quitting_window_does_not_wait_for_its_launches() {
 }
 
 #[test]
-fn the_exit_waits_longer_than_the_link_workers_start_up_query() {
-    // The worker asks the login shell before any job: a launch sent at start waits behind it.
-    assert!(
-        LAUNCH_EXIT_WAIT > jetty_platform::LOGIN_SHELL_TIMEOUT,
-        "{LAUNCH_EXIT_WAIT:?}"
-    );
+fn a_launch_is_answered_while_a_file_job_waits() {
+    let (open, opened) = recording_open(None);
+    let mut app = app_in(WindowMode::Window);
+    app.open_window = open;
+    let (worker, links, launch) =
+        LinkWorker::held_apart(FakeFiles::with(&[]), Arc::new(FakeDesktop::default()));
+    app.link_worker = worker;
+    // The links thread is stuck on an open (or the login shell, or a file on a hung mount).
+    app.link_worker.send(Job::Open {
+        open: Open::Url("https://a.example/".into()),
+        origin: Origin::Link,
+    });
+    send_launch(&mut app, ws(3));
+    assert!(launch.run_next(), "the launch waits on its own thread");
+    app.flush_worker();
+    assert_eq!(launches(&opened), [(ws(3), Some("tok".to_owned()))]);
+    assert_eq!(app.windows.in_flight, 0, "answered");
+    assert!(!launch.run_next(), "nothing else went to the launch thread");
+    assert!(links.run_next(), "the open still waits on the links thread");
 }
 
 #[test]
@@ -714,10 +727,13 @@ fn the_exit_wait_skips_other_replies() {
     let mut app = app_in(WindowMode::Window);
     app.open_window = open;
     let mut replies = None;
-    app.link_worker = LinkWorker::new(|tx| {
-        replies = Some(tx);
-        Some(Box::new(Keeps) as Box<dyn Executor>)
-    });
+    app.link_worker = LinkWorker::new(
+        Box::new(|_| Some(Box::new(Keeps))),
+        Box::new(|tx| {
+            replies = Some(tx);
+            Some(Box::new(Keeps))
+        }),
+    );
     let replies = replies.expect("the worker's reply sender");
     send_launch(&mut app, ws(3));
     for reply in [

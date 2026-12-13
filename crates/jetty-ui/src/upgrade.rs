@@ -60,9 +60,9 @@ pub(crate) use text::{ABORTED_TAIL, BUSY, UPGRADING, failed_text};
 /// How long a window stays under the overlay with no word from its server: past the older server's own bounds
 /// from its `Upgrading` to its `Relaunch` (the state part's two waits of 10 s, the windows' relaunch flush of 2 s and
 /// the `Released` send's 1 s), with room to spare. When it passes, the window leaves the overlay and serves on. It
-/// bounds a relaunch handed to the link worker too, which may wait there behind file checks and desktop calls (a
-/// file check on a hung mount has no bound); when it passes, the window gives the relaunch up, and the worker never
-/// runs it.
+/// bounds a relaunch handed to the link worker too, which may wait there on its launch thread behind the launches
+/// sent before it (a launch's stat of the binary on a hung mount has no bound); when it passes, the window gives the
+/// relaunch up, and the worker never runs it.
 pub(crate) const UPGRADING_WAIT: Duration = Duration::from_secs(30);
 
 /// What the starter's run came to, with what the window shows after a failure.

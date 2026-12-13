@@ -210,6 +210,23 @@ impl Job {
     pub(super) fn supersedes(&self, older: &Self) -> bool {
         matches!((self, older), (Self::Facts { .. }, Self::Facts { .. }))
     }
+
+    /// Which of the worker's threads runs it.
+    pub(super) fn lane(&self) -> Lane {
+        match self {
+            Self::Facts { .. } | Self::Open { .. } | Self::SaveScreenshot { .. } => Lane::Links,
+            Self::Launch { .. } | Self::Relaunch { .. } => Lane::Launch,
+        }
+    }
+}
+
+/// Which of the link worker's two threads runs a job ([`Job::lane`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Lane {
+    /// `jetty-links`: file checks, desktop calls and the screenshot save, after the login shell's answer.
+    Links,
+    /// `jetty-launch`: the jobs that start or become a process (a launch, a relaunch), in the order sent.
+    Launch,
 }
 
 /// What the worker answers.

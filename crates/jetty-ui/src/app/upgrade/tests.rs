@@ -1118,7 +1118,7 @@ fn a_relaunch_runs_once_on_the_link_worker_while_the_overlay_waits() {
 fn a_relaunch_with_its_link_worker_off_fails_at_once_and_serves_on() {
     let fake = FakeUpgrade::default();
     let mut app = showing();
-    app.link_worker = LinkWorker::new(|_| None);
+    app.link_worker = LinkWorker::off();
     relaunching(&mut app, &fake, "x");
     app.relaunch_for_test(None);
     app.flush_worker();
@@ -1155,10 +1155,13 @@ fn a_relaunch_the_worker_never_answers_fails_after_the_overlays_bound() {
     let kept = Arc::new(Mutex::new(Vec::new()));
     let keeps = Arc::clone(&kept);
     let (replies_tx, replies) = bounded(1);
-    app.link_worker = LinkWorker::new(move |tx| {
-        let _ = replies_tx.send(tx);
-        Some(Box::new(Keeps(keeps)) as Box<dyn Executor>)
-    });
+    app.link_worker = LinkWorker::new(
+        Box::new(|_| Some(Box::new(Keeps(Arc::clone(&kept))))),
+        Box::new(move |tx| {
+            let _ = replies_tx.send(tx);
+            Some(Box::new(Keeps(keeps)))
+        }),
+    );
     let replies: Sender<Reply> = replies.recv().expect("the worker's reply sender");
     relaunching(&mut app, &fake, "x");
     app.relaunch_for_test(None);
@@ -1211,7 +1214,8 @@ fn a_relaunch_the_window_gave_up_on_never_runs() {
     app.link_worker = worker;
     relaunching(&mut app, &fake, "x");
     app.relaunch_for_test(None);
-    // The worker is stuck (a file check on a hung mount) past the bound: the window gives up and serves on.
+    // The worker's launch thread is stuck (a launch's stat on a hung mount) past the bound: the window gives up and
+    // serves on.
     let sent = app
         .upgrade
         .relaunch_sent_at()

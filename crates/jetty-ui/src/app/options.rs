@@ -34,7 +34,7 @@ pub struct WindowLaunch {
 
 /// Starts a new client process for a [`WindowLaunch`]; the UI spawns no
 /// process itself. It may block (the adapter checks the binary and `fork`s and
-/// `exec`s), so the window calls it on its link worker thread, never the UI
+/// `exec`s), so the window calls it on its link worker's launch thread, never the UI
 /// thread; only the launches still queued when the window exits are opened on
 /// the exiting thread, as no frame follows (ADR-0053).
 pub type OpenWindow = Arc<dyn Fn(WindowLaunch) -> io::Result<()> + Send + Sync>;

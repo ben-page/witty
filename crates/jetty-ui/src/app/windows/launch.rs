@@ -87,12 +87,11 @@ pub(super) fn flush_on_exit(quitting: bool, conn: Option<&ConnState>) -> bool {
 
 /// How long the window's exit waits for the launches it already handed to the link worker
 /// ([`ClientApp::flush_launches`](super::super::ClientApp::flush_launches)): the process's exit ends the worker, and a
-/// launch it has not run yet would never start. The worker asks the login shell for `$VISUAL` and `$EDITOR` before any
-/// job, for up to [`LOGIN_SHELL_TIMEOUT`](jetty_platform::LOGIN_SHELL_TIMEOUT), so a launch sent just after the window
-/// started may wait behind it: the bound is that query's plus 2 s for the launch itself. Bound: past it the window
-/// exits anyway, and a launch the worker still holds is lost (logged).
-pub(in crate::app) const LAUNCH_EXIT_WAIT: Duration =
-    jetty_platform::LOGIN_SHELL_TIMEOUT.saturating_add(Duration::from_secs(2));
+/// launch it has not run yet would never start. Launches run on the worker's own launch thread, behind only the
+/// launches and relaunches sent before them, never behind the login shell's start-up query or a file check, so the
+/// bound need not cover the query's `LOGIN_SHELL_TIMEOUT`. Bound: past it the window exits anyway, and a launch the
+/// worker still holds is lost (logged).
+pub(in crate::app) const LAUNCH_EXIT_WAIT: Duration = Duration::from_secs(2);
 
 /// Runs every queued launch through `open` on the calling thread (on exit, when no notice can be shown: a failure is
 /// logged). Not on the link worker: it is a detached thread, and the process's exit would end it before a launch

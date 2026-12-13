@@ -1,6 +1,6 @@
 # 0053. No file or process I/O on the UI thread
 
-- Status: Accepted; revised 2026-12-13 (#480, #538)
+- Status: Accepted; revised 2026-12-13 (#480, #538, #539)
 - Date: 2026-12-12
 - Deciders: owner, Claude session
 
@@ -27,18 +27,19 @@ ports.
     `JsonClientStateStore` (`jetty-persist`). `apps/client` loads the state before the window opens; the window
     saves it on a short-lived thread (`save_client_state`, `crates/jetty-ui/src/app/client_state.rs`).
   - `FileReader` (`jetty-preview`): checks and sniffs a link's file. Adapter: `jetty_preview::LocalFiles`. Called
-    only on the window's link worker thread (`crates/jetty-ui/src/app/link_worker.rs`), which also makes every
-    `Desktop` call (opening files, addresses and the user guides; adapter `jetty_platform::XdgDesktop`).
+    only on the window's link worker's `jetty-links` thread (`crates/jetty-ui/src/app/link_worker.rs`), which also
+    makes every `Desktop` call (opening files, addresses and the user guides; adapter `jetty_platform::XdgDesktop`).
   - `OpenWindow` (`crates/jetty-ui/src/app/options.rs`): starts a new client process for a window. Adapter:
     `open_window` (`apps/client/src/window_launch.rs`). It blocks (a stat and a fork/exec), so the window calls it on
-    its link worker thread (`Job::Launch`), and its outcome comes back as a reply. On exit (`on_exit`, after the last
-    frame), the window first tells the server it goes (`Detach`), then waits up to `LAUNCH_EXIT_WAIT` for the
-    launches already handed to the worker, then opens the ones still queued on the exiting thread, so they open oldest
-    first: the worker is a detached thread that the process's exit would end before it ran them. The bound is
-    `jetty_platform::LOGIN_SHELL_TIMEOUT` plus 2 s, as the worker's start-up login-shell query runs ahead of every
-    job. No frame follows, so nothing waits on the exit. A quitting window (Quit and End Everything), and one whose
-    server is gone or never answered, neither waits nor opens any (`flush_on_exit`): the server is ending, or its
-    ids mean nothing to the next one.
+    its link worker's second thread, `jetty-launch` (`Job::Launch`), and its outcome comes back as a reply on the
+    worker's one channel. That thread runs only the jobs that start or become a process (launches and an upgrade's
+    relaunch), in the order sent, so a launch never waits behind the login-shell query that `jetty-links` runs at
+    start or behind a file check. On exit (`on_exit`, after the last frame), the window first tells the server it
+    goes (`Detach`), then waits up to `LAUNCH_EXIT_WAIT` (2 s) for the launches already handed to the worker, then
+    opens the ones still queued on the exiting thread, so they open oldest first: the worker's threads are detached,
+    and the process's exit would end them before they ran those launches. No frame follows, so nothing waits on the
+    exit. A quitting window (Quit and End Everything), and one whose server is gone or never answered, neither waits
+    nor opens any (`flush_on_exit`): the server is ending, or its ids mean nothing to the next one.
   - `SaveScreenshot` (`crates/jetty-ui/src/app/options.rs`): writes the `--screenshot` debug option's PNG. Adapter:
     `screenshot_saver` (`apps/client/src/screenshot.rs`). egui runs its `ScreenshotCallback` on the UI thread (in
     wgpu's buffer-mapping callback, inside a later frame's `Queue::submit`), so the callback only hands the image
@@ -85,3 +86,14 @@ ports.
   `FileReader` and `Desktop` are defined outside `jetty-core`, where standards §1.1 puts ports: an open §1.1 breach
   (#495)." Decision: the `SaveScreenshot` item added. Why: the screenshot callback now only hands the image over, and
   the link worker writes the PNG through the new `SaveScreenshot` port.
+- 2026-12-13 (#539). Decision, the `FileReader` item, replaced: "Called only on the window's link worker thread
+  (`crates/jetty-ui/src/app/link_worker.rs`), which also makes every `Desktop` call (opening files, addresses and
+  the user guides; adapter `jetty_platform::XdgDesktop`)." Decision, the `OpenWindow` item, replaced: "It blocks (a
+  stat and a fork/exec), so the window calls it on its link worker thread (`Job::Launch`), and its outcome comes back
+  as a reply. On exit (`on_exit`, after the last frame), the window first tells the server it goes (`Detach`), then
+  waits up to `LAUNCH_EXIT_WAIT` for the launches already handed to the worker, then opens the ones still queued on
+  the exiting thread, so they open oldest first: the worker is a detached thread that the process's exit would end
+  before it ran them. The bound is `jetty_platform::LOGIN_SHELL_TIMEOUT` plus 2 s, as the worker's start-up
+  login-shell query runs ahead of every job." Why: launches and relaunches waited behind the worker's start-up
+  login-shell query (up to 3 s) and its file checks; they now run on a second worker thread of their own, and the
+  exit wait is a plain 2 s again.

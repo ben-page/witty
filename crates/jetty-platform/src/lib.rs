@@ -89,7 +89,7 @@ pub use error::PlatformError;
 pub use font::MonospaceFamilies;
 pub use keys::{KeyAction, KeyMods, KeyRecord, KeyTap, KeypadKey, MAX_KEY_RECORDS, NoKeyTap};
 #[cfg(unix)]
-pub use open::{Desktop, DesktopApp, LOGIN_SHELL_TIMEOUT, ShellEditor, XdgDesktop};
+pub use open::{Desktop, DesktopApp, ShellEditor, XdgDesktop};
 /// The window handle traits the `WindowSession`, `TokenSource` and `Activator` methods take, at the version this
 /// crate uses.
 #[cfg(feature = "window-session")]

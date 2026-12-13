@@ -149,9 +149,8 @@ impl Desktop for XdgDesktop {
 }
 
 /// How long the login shell may take to start and print its environment: an interactive shell's startup files
-/// (a framework, a prompt) can take a second or more. The window's link worker asks it first, before any job, and
-/// the window's exit wait for the launches the worker holds (`jetty-ui`'s `LAUNCH_EXIT_WAIT`) is derived from it.
-pub const LOGIN_SHELL_TIMEOUT: Duration = Duration::from_secs(3);
+/// (a framework, a prompt) can take a second or more.
+const LOGIN_SHELL_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// How long an `xdg-mime` query may take before it is killed and counts as no answer: a hung one must not
 /// hold up the link worker and every job behind it.

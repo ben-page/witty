@@ -1,30 +1,36 @@
-//! The window's link worker: a thread that does what links need from the file system and the desktop,
-//! so none of it runs on the UI thread. It checks and sniffs files (through a [`FileReader`], cached by
-//! path for [`FACTS_TTL`](worker_core::FACTS_TTL)) and names the desktop's apps (through a [`Desktop`]: the default
-//! `text/plain` app once, a media type's default app once per type).
+//! The window's link worker: two threads that do what links need from the file system and the desktop, and start
+//! the window's processes, so none of it runs on the UI thread. Each [`Job`] runs on one of them ([`Lane`]):
 //!
-//! The window sends [`Job`]s and drains [`Reply`]s each frame; the thread wakes the window after each
-//! reply. Every `Desktop` call the window makes goes through here: opening a link or the user guides
-//! is a [`Job::Open`], and its outcome comes back as a [`Reply::Opened`]. Before a file opens the
-//! worker checks it again ([`Open`]), so a file deleted or changed since its hover fails with an error
-//! instead of opening; a text file reaches the desktop opener only if it is no script, `.desktop`
-//! file or executable, and its type's default app is the text app ([`desktop_refusal`](jetty_preview::desktop_refusal)). A terminal editor's tab is checked here too, and the
-//! window sends its `Launch` on the reply. An upgrade's relaunch runs here as well ([`Job::Relaunch`]): its `exec`
-//! ends the window, and only its failure comes back. So does a new window's process ([`Job::Launch`], through the
-//! window's [`OpenWindow`](super::OpenWindow)), whose outcome comes back as a [`Reply::Launched`]; only the
-//! launches still queued when the window exits start on the exiting thread instead (`ClientApp::flush_launches`).
-//! The `--screenshot` image is saved here too ([`Job::SaveScreenshot`], through the window's
-//! [`SaveScreenshot`](super::SaveScreenshot): a file and a PNG encode), and its outcome comes back as a
-//! [`Reply::ScreenshotSaved`], on which the window closes.
+//! - `jetty-links` checks and sniffs files (through a [`FileReader`], cached by path for
+//!   [`FACTS_TTL`](worker_core::FACTS_TTL)), names the desktop's apps (through a [`Desktop`]: the default `text/plain`
+//!   app once, a media type's default app once per type), makes every `Desktop` call and saves the `--screenshot`
+//!   image. Before any job it may ask the login shell for `$VISUAL` and `$EDITOR`, and a file check on a slow mount
+//!   holds every job behind it.
+//! - `jetty-launch` runs the jobs that start or become a process: a new window's process ([`Job::Launch`]) and an
+//!   upgrade's relaunch ([`Job::Relaunch`]). So neither waits behind the login shell or a file check, and one thread
+//!   keeps them in the order sent.
 //!
-//! A worker hands each job to an [`Executor`]: in production a thread, and in tests one that runs
+//! The window sends jobs and drains [`Reply`]s each frame, from the one channel both threads answer on; each thread
+//! wakes the window after each reply. Opening a link or the user guides is a [`Job::Open`], and its outcome comes back
+//! as a [`Reply::Opened`]. Before a file opens the worker checks it again ([`Open`]), so a file deleted or changed
+//! since its hover fails with an error instead of opening; a text file reaches the desktop opener only if it is no
+//! script, `.desktop` file or executable, and its type's default app is the text app
+//! ([`desktop_refusal`](jetty_preview::desktop_refusal)). A terminal editor's tab is checked here too, and the window
+//! sends its `Launch` on the reply. A relaunch's `exec` ends the window, and only its failure comes back. A new
+//! window's process starts through the window's [`OpenWindow`](super::OpenWindow), and its outcome comes back as a
+//! [`Reply::Launched`]; only the launches still queued when the window exits start on the exiting thread instead
+//! (`ClientApp::flush_launches`). The screenshot is saved through the window's
+//! [`SaveScreenshot`](super::SaveScreenshot) (a file and a PNG encode; [`Job::SaveScreenshot`]), and its outcome comes
+//! back as a [`Reply::ScreenshotSaved`], on which the window closes.
+//!
+//! A worker hands each job to its lane's [`Executor`]: in production a thread, and in tests one that runs
 //! the job when it is sent (see [`inline`](LinkWorker::inline)), so its reply waits in the channel
 //! and a test drains it deterministically. An executor that gives a job back, or none at all,
-//! turns the worker off.
+//! turns its lane off; the other lane runs on.
 //!
-//! A job that panics is answered with its failure, naming the panic, and stops the worker (logged): its state may be
-//! broken. The jobs already handed to it are answered as not run, and so is every later one, as for a worker that
-//! is off. Every executor runs its jobs through the one catch ([`run_caught`]).
+//! A job that panics is answered with its failure, naming the panic, and stops its thread (logged): its state may be
+//! broken. The jobs already handed to that thread are answered as not run, and so is every later job of its lane, as
+//! for a lane that is off. Every executor runs its jobs through the one catch ([`run_caught`]).
 //!
 //! The module has two children: `jobs` (what the window sends and gets back) and `worker_core` (running one
 //! job, with the facts cache).
@@ -41,7 +47,7 @@ use jetty_preview::{FileFacts, FileReader};
 mod jobs;
 mod worker_core;
 
-use jobs::{Awaited, panic_error, prune_superseded};
+use jobs::{Awaited, Lane, panic_error, prune_superseded};
 pub(super) use jobs::{
     Job, Open, OpenFailure, Origin, Reply, ScreenshotSaver, UpgradeHandle, WindowOpener,
 };
@@ -176,6 +182,29 @@ fn work(
     }
 }
 
+/// Starts the worker thread `name`, which runs its jobs through `core` ([`work`]), answers on `replies` and calls
+/// `wake` after each answer; its executor, or `None` when it cannot start (logged).
+fn spawn_thread(
+    name: &str,
+    core: WorkerCore,
+    replies: Sender<Reply>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+) -> Option<Box<dyn Executor>> {
+    let (jobs_tx, jobs_rx) = unbounded::<Job>();
+    let sender = Arc::new(Mutex::new(Some(jobs_tx)));
+    let weak = Arc::downgrade(&sender);
+    let spawned = std::thread::Builder::new()
+        .name(name.to_owned())
+        .spawn(move || work(core, &jobs_rx, &weak, &replies, &*wake));
+    match spawned {
+        Ok(_) => Some(Box::new(ThreadExecutor(sender))),
+        Err(e) => {
+            tracing::warn!(thread = name, error = %e, "a link worker thread did not start; its jobs will fail");
+            None
+        }
+    }
+}
+
 /// Runs each job when it is sent, on the caller's thread (tests only). It catches a job's panic as the thread does,
 /// then gives every later job back: `None` once stopped.
 #[cfg(test)]
@@ -221,6 +250,15 @@ pub(super) struct HeldJobs(Arc<std::sync::Mutex<Held>>);
 
 #[cfg(test)]
 impl HeldJobs {
+    /// Jobs held for `core`, answered on `replies`.
+    fn new(core: WorkerCore, replies: Sender<Reply>) -> Self {
+        Self(Arc::new(Mutex::new(Held {
+            core: Some(core),
+            replies,
+            jobs: std::collections::VecDeque::new(),
+        })))
+    }
+
     /// Runs the oldest job waiting, as the worker would now; whether one waited.
     pub(super) fn run_next(&self) -> bool {
         let Ok(mut held) = self.0.lock() else {
@@ -261,58 +299,67 @@ impl Executor for HeldJobs {
 
 /// The window's handle on the worker; see the module docs.
 pub(super) struct LinkWorker {
-    /// `None`: no worker runs (it did not start, or stopped): jobs are dropped (file links never hover).
-    executor: Option<Box<dyn Executor>>,
+    /// The `Links` lane's executor. `None`: it does not run (it did not start, or stopped): its file checks are
+    /// dropped (file links never hover), and its other jobs fail.
+    links: Option<Box<dyn Executor>>,
+    /// The `Launch` lane's executor; `None` as for `links`.
+    launch: Option<Box<dyn Executor>>,
     replies: Receiver<Reply>,
-    /// Answers a job no worker runs (an open's, a relaunch's, a launch's or a screenshot save's failure), so the window
-    /// still hears of it.
+    /// Answers a job no executor runs (an open's, a relaunch's, a launch's or a screenshot save's failure), so the
+    /// window still hears of it.
     not_run: Sender<Reply>,
 }
 
+/// What builds one lane's executor, given the sender its replies go to; `None` when nothing could start.
+pub(super) type Start<'a> = Box<dyn FnOnce(Sender<Reply>) -> Option<Box<dyn Executor>> + 'a>;
+
 impl LinkWorker {
-    /// A worker whose jobs run on what `start` builds, given the sender its replies go to. `start`
-    /// returns `None` when nothing could start: the worker is off.
-    pub(super) fn new(start: impl FnOnce(Sender<Reply>) -> Option<Box<dyn Executor>>) -> Self {
+    /// A worker whose `Links` jobs run on what `links` builds and whose `Launch` jobs run on what `launch` builds
+    /// ([`Lane`]). A lane whose start returns `None` is off.
+    pub(super) fn new(links: Start<'_>, launch: Start<'_>) -> Self {
         let (not_run, replies) = unbounded();
         Self {
-            executor: start(not_run.clone()),
+            links: links(not_run.clone()),
+            launch: launch(not_run.clone()),
             replies,
             not_run,
         }
     }
 
-    /// Starts the worker thread; `wake` runs after each reply (a repaint request). If the thread
-    /// cannot start, the worker is off (logged): file links never hover, and opens, relaunches, launches and screenshot
-    /// saves fail.
+    /// A worker with neither lane running: every job that needs an answer fails at once (tests only).
+    #[cfg(test)]
+    pub(super) fn off() -> Self {
+        Self::new(Box::new(|_| None), Box::new(|_| None))
+    }
+
+    /// Starts the worker's two threads, `jetty-links` and `jetty-launch`; `wake` runs after each reply (a repaint
+    /// request). A thread that cannot start leaves its lane off (logged): with no `jetty-links`, file links never
+    /// hover, and opens and screenshot saves fail; with no `jetty-launch`, launches and relaunches fail.
     ///
     /// With `ask_login_shell` (the window's own environment has neither `$VISUAL` nor `$EDITOR`),
-    /// the thread first asks the login shell for them ([`Desktop::login_shell_editor`]), and text
+    /// `jetty-links` first asks the login shell for them ([`Desktop::login_shell_editor`]), and text
     /// files' facts carry the answer.
     pub(super) fn spawn(
         files: Arc<dyn FileReader>,
         desktop: Arc<dyn Desktop>,
         ask_login_shell: bool,
-        wake: impl Fn() + Send + 'static,
+        wake: impl Fn() + Send + Sync + 'static,
     ) -> Self {
-        Self::new(move |replies_tx| {
-            let (jobs_tx, jobs_rx) = unbounded::<Job>();
-            let sender = Arc::new(Mutex::new(Some(jobs_tx)));
-            let weak = Arc::downgrade(&sender);
-            let core = WorkerCore::new(files, desktop, ask_login_shell);
-            let spawned = std::thread::Builder::new()
-                .name("jetty-links".into())
-                .spawn(move || work(core, &jobs_rx, &weak, &replies_tx, &wake));
-            match spawned {
-                Ok(_) => Some(Box::new(ThreadExecutor(sender)) as Box<dyn Executor>),
-                Err(e) => {
-                    tracing::warn!(error = %e, "the link worker did not start; file links will not show");
-                    None
-                }
-            }
-        })
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake);
+        // The launch thread's jobs use neither port: its core only runs them.
+        let launch_core = WorkerCore::new(Arc::clone(&files), Arc::clone(&desktop), false);
+        let links_core = WorkerCore::new(files, desktop, ask_login_shell);
+        let launch_wake = Arc::clone(&wake);
+        Self::new(
+            Box::new(move |replies| spawn_thread("jetty-links", links_core, replies, wake)),
+            Box::new(move |replies| {
+                spawn_thread("jetty-launch", launch_core, replies, launch_wake)
+            }),
+        )
     }
 
-    /// A worker that runs each job when it is sent, on the caller's thread (tests only).
+    /// A worker that runs each job when it is sent, on the caller's thread (tests only). Each lane has its own
+    /// executor and core, as each thread does.
     #[cfg(test)]
     pub(super) fn inline(files: Arc<dyn FileReader>, desktop: Arc<dyn Desktop>) -> Self {
         Self::inline_with(files, desktop, false)
@@ -333,41 +380,72 @@ impl LinkWorker {
         desktop: Arc<dyn Desktop>,
         ask_login_shell: bool,
     ) -> Self {
-        Self::new(|replies| {
-            Some(Box::new(InlineExecutor {
-                core: Some(WorkerCore::new(files, desktop, ask_login_shell)),
-                replies,
-            }))
-        })
+        let launch_core = WorkerCore::new(Arc::clone(&files), Arc::clone(&desktop), false);
+        let links_core = WorkerCore::new(files, desktop, ask_login_shell);
+        Self::new(
+            Box::new(|replies| {
+                Some(Box::new(InlineExecutor {
+                    core: Some(links_core),
+                    replies,
+                }))
+            }),
+            Box::new(|replies| {
+                Some(Box::new(InlineExecutor {
+                    core: Some(launch_core),
+                    replies,
+                }))
+            }),
+        )
     }
 
-    /// A worker whose jobs wait until the test runs them through the returned [`HeldJobs`] (tests only).
+    /// A worker whose jobs, of both lanes, wait in one queue until the test runs them through the returned
+    /// [`HeldJobs`], oldest first (tests only). The lanes share one core, so a job that panics stops both; see
+    /// [`held_apart`](Self::held_apart) for a worker whose lanes stop apart, as the threads do.
     #[cfg(test)]
     pub(super) fn held(files: Arc<dyn FileReader>, desktop: Arc<dyn Desktop>) -> (Self, HeldJobs) {
-        let mut jobs = None;
-        let worker = Self::new(|replies| {
-            let held = HeldJobs(Arc::new(std::sync::Mutex::new(Held {
-                core: Some(WorkerCore::new(files, desktop, false)),
-                replies,
-                jobs: std::collections::VecDeque::new(),
-            })));
-            jobs = Some(held.clone());
-            Some(Box::new(held) as Box<dyn Executor>)
-        });
-        let Some(jobs) = jobs else {
-            unreachable!("`new` runs its start at once");
+        let (not_run, replies) = unbounded();
+        let held = HeldJobs::new(WorkerCore::new(files, desktop, false), not_run.clone());
+        let worker = Self {
+            links: Some(Box::new(held.clone())),
+            launch: Some(Box::new(held.clone())),
+            replies,
+            not_run,
         };
-        (worker, jobs)
+        (worker, held)
     }
 
-    /// Hands `job` to the worker; its reply comes from [`try_recv`](Self::try_recv). With no worker
-    /// running, an open, a relaunch, a launch or a screenshot save fails at once (its reply says so)
-    /// and a file check is dropped.
+    /// A [`held`](Self::held) worker with a queue per lane: the `Links` jobs', then the `Launch` jobs' (tests only).
+    #[cfg(test)]
+    pub(super) fn held_apart(
+        files: Arc<dyn FileReader>,
+        desktop: Arc<dyn Desktop>,
+    ) -> (Self, HeldJobs, HeldJobs) {
+        let (not_run, replies) = unbounded();
+        let launch_core = WorkerCore::new(Arc::clone(&files), Arc::clone(&desktop), false);
+        let links = HeldJobs::new(WorkerCore::new(files, desktop, false), not_run.clone());
+        let launch = HeldJobs::new(launch_core, not_run.clone());
+        let worker = Self {
+            links: Some(Box::new(links.clone())),
+            launch: Some(Box::new(launch.clone())),
+            replies,
+            not_run,
+        };
+        (worker, links, launch)
+    }
+
+    /// Hands `job` to its lane's executor; its reply comes from [`try_recv`](Self::try_recv). With the lane not
+    /// running, an open, a relaunch, a launch or a screenshot save fails at once (its reply says so) and a file check
+    /// is dropped.
     pub(super) fn send(&mut self, job: Job) {
-        let unsent = match self.executor.as_mut() {
-            Some(executor) => executor.run(job).err().inspect(|_| {
-                tracing::warn!("the link worker stopped; file links will not show");
-                self.executor = None;
+        let lane = job.lane();
+        let executor = match lane {
+            Lane::Links => &mut self.links,
+            Lane::Launch => &mut self.launch,
+        };
+        let unsent = match executor.as_mut() {
+            Some(running) => running.run(job).err().inspect(|_| {
+                tracing::warn!(?lane, "a link worker thread stopped; its jobs will fail");
+                *executor = None;
             }),
             None => Some(job),
         };

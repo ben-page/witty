@@ -236,7 +236,7 @@ fn a_file_is_checked_again_before_it_opens() {
 
 #[test]
 fn an_open_with_no_worker_fails_at_once() {
-    let mut worker = LinkWorker::new(|_| None);
+    let mut worker = LinkWorker::off();
     worker.send(facts_job("/a.txt"));
     let open = Open::Url("https://a.example/".into());
     worker.send(Job::Open {
@@ -266,12 +266,20 @@ impl Executor for GivesBack {
     }
 }
 
+/// A worker whose lanes each give every job back, counting the calls in `calls`.
+fn giving_back(calls: &Arc<std::sync::atomic::AtomicUsize>) -> LinkWorker {
+    let launch_calls = Arc::clone(calls);
+    let links_calls = Arc::clone(calls);
+    LinkWorker::new(
+        Box::new(move |_| Some(Box::new(GivesBack(links_calls)))),
+        Box::new(move |_| Some(Box::new(GivesBack(launch_calls)))),
+    )
+}
+
 #[test]
 fn a_job_the_executor_gives_back_fails_and_the_worker_stays_off() {
     let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let counted = calls.clone();
-    let mut worker =
-        LinkWorker::new(move |_| Some(Box::new(GivesBack(counted)) as Box<dyn Executor>));
+    let mut worker = giving_back(&calls);
     // The first job given back is a file check: no answer, and the worker is off.
     worker.send(facts_job("/a.txt"));
     assert_eq!(worker.try_recv(), None, "a file check needs no answer");
@@ -315,12 +323,15 @@ fn the_thread_answers_and_wakes_the_window() {
     assert_eq!(facts, Some(text()));
 }
 
-/// An upgrade port whose relaunch fails, recording each relaunch and the thread it ran on.
+/// A recording port's calls, each with the name of the thread it ran on.
+type Calls<T> = Arc<std::sync::Mutex<Vec<(Option<String>, T)>>>;
+
+/// An upgrade port whose relaunch fails, recording each relaunch and the name of the thread it ran on.
 #[derive(Clone, Default)]
-struct RelaunchRecorder(Arc<std::sync::Mutex<Vec<(std::thread::ThreadId, Relaunch)>>>);
+struct RelaunchRecorder(Calls<Relaunch>);
 
 impl RelaunchRecorder {
-    fn calls(&self) -> Vec<(std::thread::ThreadId, Relaunch)> {
+    fn calls(&self) -> Vec<(Option<String>, Relaunch)> {
         self.0.lock().expect("relaunch calls lock").clone()
     }
 }
@@ -342,7 +353,7 @@ impl crate::upgrade::UpgradePort for RelaunchRecorder {
         self.0
             .lock()
             .expect("relaunch calls lock")
-            .push((std::thread::current().id(), relaunch));
+            .push((std::thread::current().name().map(str::to_owned), relaunch));
         io::Error::other("no exec in a test")
     }
 }
@@ -410,7 +421,7 @@ fn a_relaunch_the_window_gave_up_on_never_reaches_the_port() {
 fn a_relaunch_with_no_worker_fails_at_once() {
     let port = RelaunchRecorder::default();
     let ticket = RelaunchTicket::default();
-    let mut off = LinkWorker::new(|_| None);
+    let mut off = LinkWorker::off();
     off.send(relaunch_job(&port, &ticket));
     assert_eq!(
         off.try_recv(),
@@ -420,9 +431,7 @@ fn a_relaunch_with_no_worker_fails_at_once() {
         ))
     );
     let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let counted = calls.clone();
-    let mut gives_back =
-        LinkWorker::new(move |_| Some(Box::new(GivesBack(counted)) as Box<dyn Executor>));
+    let mut gives_back = giving_back(&calls);
     gives_back.send(relaunch_job(&port, &ticket));
     assert_eq!(
         gives_back.try_recv(),
@@ -456,17 +465,18 @@ fn the_thread_runs_a_relaunch_off_the_callers_thread() {
     );
     let calls = port.calls();
     assert_eq!(calls.len(), 1);
-    assert_ne!(
-        calls[0].0,
-        std::thread::current().id(),
-        "the relaunch ran on the worker's thread"
+    assert_eq!(
+        calls[0].0.as_deref(),
+        Some("jetty-launch"),
+        "the relaunch ran on the worker's `jetty-launch` thread"
     );
 }
 
-/// A window opener that fails with `error` (or succeeds, with `None`), recording each launch and the thread it ran on.
+/// A window opener that fails with `error` (or succeeds, with `None`), recording each launch and the name of the
+/// thread it ran on.
 #[derive(Clone)]
 struct OpenRecorder {
-    calls: Arc<std::sync::Mutex<Vec<(std::thread::ThreadId, WindowLaunch)>>>,
+    calls: Calls<WindowLaunch>,
     error: Option<&'static str>,
 }
 
@@ -491,12 +501,12 @@ impl OpenRecorder {
             me.calls
                 .lock()
                 .expect("open calls lock")
-                .push((std::thread::current().id(), l));
+                .push((std::thread::current().name().map(str::to_owned), l));
             me.error.map_or(Ok(()), |e| Err(io::Error::other(e)))
         }))
     }
 
-    fn calls(&self) -> Vec<(std::thread::ThreadId, WindowLaunch)> {
+    fn calls(&self) -> Vec<(Option<String>, WindowLaunch)> {
         self.calls.lock().expect("open calls lock").clone()
     }
 }
@@ -550,13 +560,11 @@ fn a_launch_with_no_worker_fails_at_once() {
         shows: a_launch().target,
         result: Err("Jetty's link worker is not running".into()),
     });
-    let mut off = LinkWorker::new(|_| None);
+    let mut off = LinkWorker::off();
     off.send(launch_job(&open));
     assert_eq!(off.try_recv(), not_running);
     let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let counted = calls.clone();
-    let mut gives_back =
-        LinkWorker::new(move |_| Some(Box::new(GivesBack(counted)) as Box<dyn Executor>));
+    let mut gives_back = giving_back(&calls);
     gives_back.send(launch_job(&open));
     assert_eq!(gives_back.try_recv(), not_running);
     assert!(open.calls().is_empty(), "the port is never called");
@@ -586,17 +594,18 @@ fn the_thread_runs_a_launch_off_the_callers_thread() {
     );
     let calls = open.calls();
     assert_eq!(calls.len(), 1);
-    assert_ne!(
-        calls[0].0,
-        std::thread::current().id(),
-        "the launch ran on the worker's thread"
+    assert_eq!(
+        calls[0].0.as_deref(),
+        Some("jetty-launch"),
+        "the launch ran on the worker's `jetty-launch` thread"
     );
 }
 
-/// A screenshot saver that fails with `error` (or saves, with `None`), recording each image and the thread it ran on.
+/// A screenshot saver that fails with `error` (or saves, with `None`), recording each image and the name of the
+/// thread it ran on.
 #[derive(Clone)]
 struct SaveRecorder {
-    calls: Arc<std::sync::Mutex<Vec<(std::thread::ThreadId, egui::ColorImage)>>>,
+    calls: Calls<egui::ColorImage>,
     error: Option<&'static str>,
 }
 
@@ -618,15 +627,15 @@ impl SaveRecorder {
     fn saver(&self) -> ScreenshotSaver {
         let me = self.clone();
         ScreenshotSaver(Arc::new(move |img: &egui::ColorImage| {
-            me.calls
-                .lock()
-                .expect("save calls lock")
-                .push((std::thread::current().id(), img.clone()));
+            me.calls.lock().expect("save calls lock").push((
+                std::thread::current().name().map(str::to_owned),
+                img.clone(),
+            ));
             me.error.map_or(Ok(()), |e| Err(io::Error::other(e)))
         }))
     }
 
-    fn calls(&self) -> Vec<(std::thread::ThreadId, egui::ColorImage)> {
+    fn calls(&self) -> Vec<(Option<String>, egui::ColorImage)> {
         self.calls.lock().expect("save calls lock").clone()
     }
 }
@@ -672,13 +681,11 @@ fn a_screenshot_save_with_no_worker_fails_at_once() {
     let not_running = Some(Reply::ScreenshotSaved {
         result: Err("Jetty's link worker is not running".into()),
     });
-    let mut off = LinkWorker::new(|_| None);
+    let mut off = LinkWorker::off();
     off.send(save_job(&save));
     assert_eq!(off.try_recv(), not_running);
     let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let counted = calls.clone();
-    let mut gives_back =
-        LinkWorker::new(move |_| Some(Box::new(GivesBack(counted)) as Box<dyn Executor>));
+    let mut gives_back = giving_back(&calls);
     gives_back.send(save_job(&save));
     assert_eq!(gives_back.try_recv(), not_running);
     assert!(save.calls().is_empty(), "the port is never called");
@@ -705,10 +712,10 @@ fn the_thread_runs_a_screenshot_save_off_the_callers_thread() {
     );
     let calls = save.calls();
     assert_eq!(calls.len(), 1);
-    assert_ne!(
-        calls[0].0,
-        std::thread::current().id(),
-        "the save ran on the worker's thread"
+    assert_eq!(
+        calls[0].0.as_deref(),
+        Some("jetty-links"),
+        "the save ran on the worker's `jetty-links` thread"
     );
 }
 
@@ -864,12 +871,17 @@ fn a_panic_with_no_text_is_still_answered_inline() {
             result: Err("Jetty's link worker panicked".into()),
         })
     );
-    worker.send(open_url_job("https://a.example/"));
+    let open = OpenRecorder::working();
+    worker.send(launch_job(&open));
     assert_eq!(
         worker.try_recv(),
-        Some(open_url_failed("https://a.example/", NOT_RUNNING)),
-        "the worker is off"
+        Some(Reply::Launched {
+            shows: a_launch().target,
+            result: Err(NOT_RUNNING.into()),
+        }),
+        "the launch lane is off"
     );
+    assert!(open.calls().is_empty(), "the launch never ran");
 }
 
 /// A file reader that panics.
@@ -901,5 +913,188 @@ fn a_file_check_that_panics_needs_no_answer_and_stops_the_worker() {
         worker.try_recv(),
         Some(open_url_failed("https://a.example/", NOT_RUNNING)),
         "the worker is off"
+    );
+}
+
+// Launches and relaunches run on their own thread (#539).
+
+/// A desktop whose login shell query and `open_url` each wait for the test's word (one per call, at most 30 s), then
+/// answer: no editor, and opened.
+struct GatedDesktop {
+    gate: Receiver<()>,
+}
+
+impl Desktop for GatedDesktop {
+    fn open_url(&self, _url: &str) -> io::Result<()> {
+        let _ = self.gate.recv_timeout(Duration::from_secs(30));
+        Ok(())
+    }
+
+    fn open_path(&self, _path: &std::path::Path) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn spawn_detached(&self, _argv: &[String]) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn default_app(&self, _mime: &str) -> Option<DesktopApp> {
+        None
+    }
+
+    fn file_type(&self, _path: &std::path::Path) -> Option<String> {
+        None
+    }
+
+    fn login_shell_editor(&self) -> Option<ShellEditor> {
+        let _ = self.gate.recv_timeout(Duration::from_secs(30));
+        None
+    }
+}
+
+fn launched() -> Reply {
+    Reply::Launched {
+        shows: a_launch().target,
+        result: Ok(()),
+    }
+}
+
+#[test]
+fn a_launch_is_not_held_behind_the_links_thread() {
+    // The links thread is busy: asking the login shell at start, or opening an address.
+    for ask_login_shell in [true, false] {
+        let (gate_tx, gate) = unbounded();
+        let mut worker = LinkWorker::spawn(
+            FakeFiles::with(&[]),
+            Arc::new(GatedDesktop { gate }),
+            ask_login_shell,
+            || {},
+        );
+        if !ask_login_shell {
+            worker.send(open_url_job("https://a.example/"));
+        }
+        let open = OpenRecorder::working();
+        worker.send(launch_job(&open));
+        let wait = Duration::from_secs(10);
+        assert_eq!(
+            worker.recv_timeout(wait),
+            Some(launched()),
+            "login shell: {ask_login_shell}; the launch ran while the links thread waited"
+        );
+        gate_tx.send(()).expect("the gate");
+        if !ask_login_shell {
+            assert_eq!(
+                worker.recv_timeout(wait),
+                Some(Reply::Opened {
+                    open: Open::Url("https://a.example/".into()),
+                    origin: Origin::Link,
+                    result: Ok(()),
+                })
+            );
+        }
+    }
+}
+
+#[test]
+fn the_launch_thread_keeps_launches_and_relaunches_in_the_order_sent() {
+    let mut worker = LinkWorker::spawn(
+        FakeFiles::with(&[]),
+        Arc::new(FakeDesktop::default()),
+        false,
+        || {},
+    );
+    let open = OpenRecorder::working();
+    let port = RelaunchRecorder::default();
+    let ticket = RelaunchTicket::default();
+    let later = WindowLaunch {
+        target: WindowTarget::Workspace(jetty_protocol::WorkspaceId::from(4)),
+        activation_token: jetty_platform::ActivationToken::new("tok"),
+    };
+    worker.send(launch_job(&open));
+    worker.send(relaunch_job(&port, &ticket));
+    worker.send(Job::Launch {
+        open: open.opener(),
+        launch: later.clone(),
+    });
+    let wait = Duration::from_secs(10);
+    let replies: Vec<_> = (0..3).map(|_| worker.recv_timeout(wait)).collect();
+    assert_eq!(
+        replies,
+        [
+            Some(launched()),
+            Some(relaunch_failed(&ticket, "no exec in a test")),
+            Some(Reply::Launched {
+                shows: later.target.clone(),
+                result: Ok(()),
+            }),
+        ]
+    );
+    let opened: Vec<_> = open.calls().into_iter().map(|(_, l)| l).collect();
+    assert_eq!(opened, [a_launch(), later]);
+}
+
+#[test]
+fn a_thread_that_stops_leaves_the_other_running() {
+    let wait = Duration::from_secs(10);
+    // The launch thread stops: opens still run, and launches are not run.
+    let mut worker = LinkWorker::spawn(
+        FakeFiles::with(&[]),
+        Arc::new(FakeDesktop::default()),
+        false,
+        || {},
+    );
+    worker.send(panicking_launch_job("no fork"));
+    assert_eq!(
+        worker.recv_timeout(wait),
+        Some(Reply::Launched {
+            shows: a_launch().target,
+            result: Err(panicked("no fork")),
+        })
+    );
+    worker.send(open_url_job("https://a.example/"));
+    assert_eq!(
+        worker.recv_timeout(wait),
+        Some(Reply::Opened {
+            open: Open::Url("https://a.example/".into()),
+            origin: Origin::Link,
+            result: Ok(()),
+        }),
+        "the links thread carries on"
+    );
+    let open = OpenRecorder::working();
+    worker.send(launch_job(&open));
+    assert_eq!(
+        worker.recv_timeout(wait),
+        Some(Reply::Launched {
+            shows: a_launch().target,
+            result: Err(NOT_RUNNING.into()),
+        })
+    );
+    // The links thread stops: launches still run, and opens are not run.
+    let (gate_tx, gate) = unbounded();
+    let desktop = Arc::new(PanicsOnOpen {
+        gate,
+        opened: std::sync::Mutex::default(),
+    });
+    let mut worker = LinkWorker::spawn(FakeFiles::with(&[]), desktop, false, || {});
+    worker.send(open_url_job("https://a.example/"));
+    gate_tx.send(()).expect("the gate");
+    assert_eq!(
+        worker.recv_timeout(wait),
+        Some(open_url_failed(
+            "https://a.example/",
+            &panicked("cannot open https://a.example/")
+        ))
+    );
+    worker.send(launch_job(&open));
+    assert_eq!(
+        worker.recv_timeout(wait),
+        Some(launched()),
+        "the launch thread carries on"
+    );
+    worker.send(open_url_job("https://b.example/"));
+    assert_eq!(
+        worker.recv_timeout(wait),
+        Some(open_url_failed("https://b.example/", NOT_RUNNING))
     );
 }

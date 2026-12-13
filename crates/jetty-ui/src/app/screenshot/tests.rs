@@ -110,7 +110,7 @@ fn a_failed_save_closes_the_window() {
 fn with_the_link_worker_off_the_window_still_closes() {
     let (save, seen) = recording_save(None);
     let mut app = ClientApp::for_test();
-    app.link_worker = LinkWorker::new(|_| None);
+    app.link_worker = LinkWorker::off();
     app.shot = shot(save);
     callback(&app.frame(FrameIn::idle())).complete(Arc::new(image()));
     // This frame hands the image to the worker, which is off: the not-running answer waits for the next frame.
