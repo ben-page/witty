@@ -1,0 +1,302 @@
+//! What the window sends the link worker and gets back: [`Job`]s, [`Reply`]s, what a [`Job::Open`] opens
+//! ([`Open`]), who asked ([`Origin`]) and why an open failed ([`OpenFailure`]). A child of
+//! [`link_worker`](super), which holds the thread and its executors.
+
+use std::io;
+use std::sync::Arc;
+
+use jetty_platform::{DesktopApp, ShellEditor};
+use jetty_preview::{FileFacts, FileKind};
+use jetty_protocol::TerminalId;
+
+use crate::app::{OpenWindow, SaveScreenshot, WindowLaunch, WindowTarget};
+use crate::upgrade::{Relaunch, RelaunchTicket, UpgradePort};
+
+/// Why a job that needs an answer failed when no worker runs it.
+const NOT_RUNNING: &str = "Jetty's link worker is not running";
+
+/// What a [`Job::Open`] opens.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::app) enum Open {
+    /// An address, in the browser. Only `http://` and `https://` reach the desktop.
+    Url(String),
+    /// A file or folder the link's check found to be `kind`, with the desktop's opener. The worker
+    /// checks it again first: it must still be there and still be `kind`, and never `Other`.
+    Path {
+        /// The file or folder.
+        path: String,
+        /// What the hover's check found.
+        kind: FileKind,
+    },
+    /// A GUI editor's `argv`, started detached, opening the text file `file` (checked again as for
+    /// [`Open::Path`]).
+    Editor {
+        /// Program and arguments, `file` one of them.
+        argv: Vec<String>,
+        /// The text file.
+        file: String,
+    },
+    /// A terminal editor's `argv` on the text file `file`, for a new tab in `term`'s folder. The
+    /// worker only checks `file` again (as for [`Open::Path`]); on success the window sends the
+    /// `Launch`.
+    InTab {
+        /// Program and arguments, `file` one of them.
+        argv: Vec<String>,
+        /// The text file.
+        file: String,
+        /// The clicked terminal, whose folder the tab starts in.
+        term: TerminalId,
+    },
+}
+
+impl Open {
+    /// What a failure's notice names: the address or the file.
+    pub(in crate::app) fn target(&self) -> &str {
+        match self {
+            Self::Url(url) => url,
+            Self::Path { path, .. } => path,
+            Self::Editor { file, .. } | Self::InTab { file, .. } => file,
+        }
+    }
+}
+
+/// Why a [`Job::Open`] did not open.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::app) enum OpenFailure {
+    /// It failed; the error's text.
+    Failed(String),
+    /// A file the desktop opener could run (a script, a `.desktop` file, an executable): never handed
+    /// to it. `text`: a text file, which an editor may open instead.
+    NotForDesktop {
+        /// It is a text file.
+        text: bool,
+    },
+}
+
+impl From<io::Error> for OpenFailure {
+    fn from(e: io::Error) -> Self {
+        Self::Failed(e.to_string())
+    }
+}
+
+impl std::fmt::Display for OpenFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Failed(e) => f.write_str(e),
+            Self::NotForDesktop { .. } => f.write_str("Jetty won't hand it to the desktop"),
+        }
+    }
+}
+
+/// Who asked to open, which says how a failure is told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::app) enum Origin {
+    /// A Ctrl+click on a link.
+    Link,
+    /// Help › User Guides.
+    UserGuides,
+}
+
+/// The window's upgrade port, as a [`Job::Relaunch`] carries it; two are equal when they are the same port.
+#[derive(Clone)]
+pub(in crate::app) struct UpgradeHandle(pub(in crate::app) Arc<dyn UpgradePort>);
+
+impl std::fmt::Debug for UpgradeHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("UpgradeHandle")
+    }
+}
+
+impl PartialEq for UpgradeHandle {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for UpgradeHandle {}
+
+/// The window's [`OpenWindow`], as a [`Job::Launch`] carries it; two are equal when they are the same port.
+#[derive(Clone)]
+pub(in crate::app) struct WindowOpener(pub(in crate::app) OpenWindow);
+
+impl std::fmt::Debug for WindowOpener {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("WindowOpener")
+    }
+}
+
+impl PartialEq for WindowOpener {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for WindowOpener {}
+
+/// The window's [`SaveScreenshot`], as a [`Job::SaveScreenshot`] carries it; two are equal when they are the same
+/// port.
+#[derive(Clone)]
+pub(in crate::app) struct ScreenshotSaver(pub(in crate::app) SaveScreenshot);
+
+impl std::fmt::Debug for ScreenshotSaver {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ScreenshotSaver")
+    }
+}
+
+impl PartialEq for ScreenshotSaver {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for ScreenshotSaver {}
+
+/// Work for the worker.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::app) enum Job {
+    /// Check and sniff `path`, the file the server answered to request `request` in `term`, and name
+    /// the app for its type.
+    Facts {
+        /// The terminal the link is in.
+        term: TerminalId,
+        /// The `LinkAt` request the link answered.
+        request: u32,
+        /// The file.
+        path: String,
+    },
+    /// Open `open` on the desktop, for `origin`.
+    Open {
+        /// What to open.
+        open: Open,
+        /// Who asked.
+        origin: Origin,
+    },
+    /// Replace this process with `relaunch`'s client through `port` ([`UpgradePort::relaunch`]: it writes the
+    /// carried text's memory file and `exec`s), unless the window gave `ticket` up. Done, it never returns; only a
+    /// failure is answered.
+    Relaunch {
+        /// The window's upgrade port.
+        port: UpgradeHandle,
+        /// Where the window goes, with its token and text (boxed: the largest job by far).
+        relaunch: Box<Relaunch>,
+        /// The window's hold on it.
+        ticket: RelaunchTicket,
+    },
+    /// Start a new client process for `launch` through `open` ([`OpenWindow`]: it checks the binary and
+    /// `fork`s and `exec`s). Its outcome is answered.
+    Launch {
+        /// The window's port.
+        open: WindowOpener,
+        /// What the new window shows, with its token.
+        launch: WindowLaunch,
+    },
+    /// Write the `--screenshot` image through `save` ([`SaveScreenshot`]: it creates the file and encodes the PNG).
+    /// Its outcome is answered.
+    SaveScreenshot {
+        /// The window's port.
+        save: ScreenshotSaver,
+        /// The picture egui took.
+        image: Arc<egui::ColorImage>,
+    },
+}
+
+impl Job {
+    /// Whether a newer `self` makes `older` pointless: only the newest file check matters, as the
+    /// window wants the file under the pointer now.
+    pub(super) fn supersedes(&self, older: &Self) -> bool {
+        matches!((self, older), (Self::Facts { .. }, Self::Facts { .. }))
+    }
+}
+
+/// What the worker answers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::app) enum Reply {
+    /// The answer to [`Job::Facts`].
+    Facts {
+        /// The job's terminal.
+        term: TerminalId,
+        /// The job's request.
+        request: u32,
+        /// `None`: missing, unreadable, or neither a regular file nor a folder.
+        facts: Option<FileFacts>,
+        /// The desktop's app for it: the default `text/plain` app for text, the type's default
+        /// app for an image, audio or video; `None` otherwise or when unknown.
+        app: Option<DesktopApp>,
+        /// For a text file, `$VISUAL` and `$EDITOR` as the login shell sets them, when the worker was
+        /// told to ask ([`LinkWorker::spawn`](super::LinkWorker::spawn)) and the shell answered.
+        editor: Option<ShellEditor>,
+    },
+    /// The outcome of [`Job::Open`].
+    Opened {
+        /// The job's target.
+        open: Open,
+        /// The job's origin.
+        origin: Origin,
+        /// Why it did not open, when it did not.
+        result: Result<(), OpenFailure>,
+    },
+    /// A [`Job::Relaunch`] failed, or did not run.
+    RelaunchFailed {
+        /// The job's ticket.
+        ticket: RelaunchTicket,
+        /// Why.
+        error: String,
+    },
+    /// The outcome of [`Job::Launch`].
+    Launched {
+        /// What the new window was to show.
+        shows: WindowTarget,
+        /// Why it did not start, when it did not.
+        result: Result<(), String>,
+    },
+    /// The outcome of [`Job::SaveScreenshot`].
+    ScreenshotSaved {
+        /// Why it was not saved, when it was not.
+        result: Result<(), String>,
+    },
+}
+
+impl Reply {
+    /// The failed outcome of `job` when no worker runs it; `None` for a job that needs no answer.
+    pub(super) fn not_run(job: Job) -> Option<Self> {
+        match job {
+            Job::Facts { .. } => None,
+            Job::Open { open, origin } => Some(Self::Opened {
+                open,
+                origin,
+                result: Err(OpenFailure::Failed(NOT_RUNNING.to_owned())),
+            }),
+            Job::Relaunch { ticket, .. } => Some(Self::RelaunchFailed {
+                ticket,
+                error: NOT_RUNNING.to_owned(),
+            }),
+            Job::Launch { launch, .. } => Some(Self::Launched {
+                shows: launch.target,
+                result: Err(NOT_RUNNING.to_owned()),
+            }),
+            Job::SaveScreenshot { .. } => Some(Self::ScreenshotSaved {
+                result: Err(NOT_RUNNING.to_owned()),
+            }),
+        }
+    }
+}
+
+/// Whether `url` is an `http://` or `https://` address (schemes are case-insensitive).
+pub(super) fn is_web_url(url: &str) -> bool {
+    ["https://", "http://"].iter().any(|prefix| {
+        url.get(..prefix.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+            && url.len() > prefix.len()
+    })
+}
+
+/// Drops every job a later one in `jobs` supersedes, keeping the order of the rest.
+pub(super) fn prune_superseded(jobs: &mut Vec<Job>) {
+    let mut kept: Vec<Job> = Vec::with_capacity(jobs.len());
+    for job in jobs.drain(..) {
+        kept.retain(|older| !job.supersedes(older));
+        kept.push(job);
+    }
+    *jobs = kept;
+}
