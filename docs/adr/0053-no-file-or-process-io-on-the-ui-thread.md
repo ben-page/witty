@@ -1,0 +1,50 @@
+# 0053. No file or process I/O on the UI thread
+
+- Status: Accepted
+- Date: 2026-12-12
+- Deciders: owner, Claude session
+
+## Context
+Standards §1.1 said "The UI never touches PTYs, git or the filesystem". The client does touch files: it reads and
+writes `config.toml` and keeps its client state on disk (#192). What the rule protects is the render loop: a frame
+must never wait on the disk or on a process. `jetty-ui` had also built its own effects: it started the config
+watcher and a config-writing thread, and spawned `xdg-open` and new-window processes from the window (#214). The
+other way to honour the old sentence, moving config and client state behind the server, would be a wire change for
+files only the client uses.
+
+## Decision
+No file or process I/O on the UI thread; config and client state are client-side files reached through injected
+ports.
+
+- **PTYs and git stay on the server.** The UI talks to the server through `protocol` only.
+- **`jetty-ui` names no file or process call.** Its effects are ports; `apps/client` builds every adapter and hands
+  it to the window in `AppOptions` (`apps/client/src/main.rs`):
+  - `SettingsPort` (`crates/jetty-ui/src/settings_port.rs`): saves the window's settings edits and hands back every
+    read of `config.toml`. A call queues and returns. Adapter: `SettingsFilePort`
+    (`apps/client/src/settings_port.rs`), over `jetty_config::SettingsFile`, which owns the file's thread and watch.
+  - `ClientStateStore` (`jetty-core`, `crates/jetty-core/src/ports.rs`): the client state. Adapter:
+    `JsonClientStateStore` (`jetty-persist`). `apps/client` loads the state before the window opens; the window
+    saves it on a short-lived thread (`save_client_state`, `crates/jetty-ui/src/app/client_state.rs`).
+  - `FileReader` (`jetty-preview`): checks and sniffs a link's file. Adapter: `jetty_preview::LocalFiles`. Called
+    only on the window's link worker thread (`crates/jetty-ui/src/app/link_worker.rs`), which also makes every
+    `Desktop` call (opening files, addresses and the user guides; adapter `jetty_platform::XdgDesktop`).
+  - `OpenWindow` (`crates/jetty-ui/src/app.rs`): starts a new client process for a window. Adapter: `open_window`
+    (`apps/client/src/window_launch.rs`).
+- **A test holds the crate side.** `layering` (`crates/jetty-ui/src/layering.rs`, test-only) scans the crate's
+  non-test code and fails on any path into `std::fs`, `std::process`, `std::env::var*` or `jetty_config`'s file
+  calls (`io`, `load`, `watch`, `write_settings`, `SettingsFile`, …), a renamed or glob import included.
+- **The thread is the adapter's contract.** A port the window calls from the UI thread queues and returns; a port
+  that blocks is called from a worker thread.
+
+## Alternatives considered
+- **Config and client state behind the server.** The server would read and write files only the client uses, and
+  every settings change and remembered value would cross the wire. Nothing on the server needs them.
+- **Keep "never touches the filesystem".** It is false for every client that saves a setting, so sessions either
+  break it or route files through the server for no gain.
+
+## Consequences
+- Standards §1.1 states this rule.
+- A new effect in the window is a new port with its adapter built in `apps/client`; the `layering` test fails on a
+  direct call.
+- The `layering` test sees only `jetty-ui`'s own code. Which thread an adapter's work runs on is held by the port's
+  contract and its callers, not by the scan.
