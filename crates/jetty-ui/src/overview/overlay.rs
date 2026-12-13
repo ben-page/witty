@@ -30,14 +30,14 @@ use super::actions::quit_all_text;
 use super::dialogs::OverviewDialog;
 use super::list_state::ListState;
 use super::menu_state::RowMenu;
-use super::model::ListOptions;
-#[cfg(test)]
-use super::model::{Collapsed, Row};
 pub(crate) use super::overlay_types::Effect;
 pub use super::overlay_types::KeyboardAt;
 use super::overlay_types::ToolbarItem;
 use super::paste_pin::{PasteFor, PastePin};
 use super::preview_state::PreviewState;
+use super::row_types::ListOptions;
+#[cfg(test)]
+use super::row_types::{Collapsed, Row};
 use crate::line_field::LineField;
 
 /// The Overview overlay of one window.

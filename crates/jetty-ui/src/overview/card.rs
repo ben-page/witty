@@ -8,7 +8,7 @@
 
 use egui::{Color32, CornerRadius, Painter, Rect, vec2};
 
-use super::model::Row;
+use super::row_types::Row;
 use crate::chrome::ChromeColors;
 
 /// The space before each card but the first (and before Recently closed

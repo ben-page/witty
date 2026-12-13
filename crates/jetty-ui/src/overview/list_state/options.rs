@@ -8,8 +8,8 @@ use jetty_core::OverviewLayout;
 use jetty_protocol::WorkspaceId;
 
 use super::ListState;
-use crate::overview::model::{Collapsed, GroupBy, StateFilter};
 use crate::overview::row_text;
+use crate::overview::row_types::{Collapsed, GroupBy, StateFilter};
 
 impl ListState {
     /// Shows only the terminals `filter` matches.

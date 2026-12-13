@@ -20,9 +20,10 @@ use jetty_config::Action;
 
 use super::actions::RowAction;
 use super::feedback::OverviewFacts;
-use super::model::{GroupBy, Place, Row, select_next};
+use super::model::select_next;
 use super::overlay::{Effect, KeyboardAt, OverviewState};
 use super::overlay_types::{SHOW_FILTERS, ToolbarItem};
+use super::row_types::{GroupBy, Place, Row};
 use crate::key_tags::KeyTagger;
 use crate::key_units::KeyUnit;
 use crate::shortcuts::match_action;

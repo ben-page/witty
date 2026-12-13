@@ -11,9 +11,9 @@ use jetty_protocol::StatusView;
 use super::card::{self, CARD_GAP, CardPart, RowLook};
 use super::feedback::ListFeedback;
 use super::list_state::Entry;
-use super::model::Row;
 use super::overlay::{KeyboardAt, OverviewState};
 use super::row_text::{ROW_H, RowText, rows_in_view, two_lines};
+use super::row_types::Row;
 use crate::chrome::ChromeColors;
 use crate::status::{Marker, marker};
 

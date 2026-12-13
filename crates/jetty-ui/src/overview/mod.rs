@@ -6,7 +6,8 @@
 //! menu).
 //!
 //! The model is pure data in, data out: `OverviewView` is the server's
-//! snapshot; [`rows`] (in `model`) flattens it for one window,
+//! snapshot; [`rows`] (in `model`, with its children `status` and
+//! `workspace`) flattens it for one window into the rows `row_types` defines,
 //! [`row_actions`] (in `actions`) says what a row offers and [`outcome`]
 //! what choosing an action does. The overlay's state is logic tested
 //! without a window: `overlay` (`OverviewState`: the parts below, the
@@ -51,6 +52,7 @@ mod row_menu;
 mod row_text;
 #[cfg(test)]
 mod row_text_tests;
+mod row_types;
 mod rows;
 #[cfg(test)]
 mod tests;
@@ -61,15 +63,17 @@ pub use actions::{Outcome, RowAction, outcome, quit_all_text, row_actions};
 #[cfg(test)]
 pub(crate) use card::CARD_GAP;
 pub(crate) use feedback::OverviewFacts;
-#[cfg(test)]
-pub(crate) use model::GroupBy;
-pub(crate) use model::ListOptions;
 pub(crate) use model::terminal_title;
 #[cfg(test)]
-pub use model::{Collapsed, Keep, Place, Row, StateFilter, rows, select_next};
+pub use model::{rows, select_next};
 #[cfg(test)]
 pub use overlay::KeyboardAt;
 #[cfg(test)]
 pub(crate) use preview_state::SEEN_DWELL;
 #[cfg(test)]
 pub use preview_state::{visible_cols, visible_rows};
+#[cfg(test)]
+pub(crate) use row_types::GroupBy;
+pub(crate) use row_types::ListOptions;
+#[cfg(test)]
+pub use row_types::{Collapsed, Keep, Place, Row, StateFilter};

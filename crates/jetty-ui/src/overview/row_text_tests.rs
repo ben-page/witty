@@ -6,8 +6,8 @@ use jetty_protocol::{
 };
 
 use super::list_state::Entry;
-use super::model::{GroupBy, Place, Row};
 use super::row_text::*;
+use super::row_types::{GroupBy, Place, Row};
 
 #[test]
 fn one_line_breakpoint() {

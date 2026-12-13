@@ -10,8 +10,8 @@ use crate::overview::actions::{Outcome, RowAction, outcome};
 use crate::overview::dialogs::OverviewDialog;
 use crate::overview::feedback::{MenuFeedback, OverviewFacts};
 use crate::overview::menu_state::{MenuStep, RowMenu};
-use crate::overview::model::Row;
 use crate::overview::overlay_types::Effect;
+use crate::overview::row_types::Row;
 
 impl OverviewState {
     /// Opens the selected row's menu (at `at` when asked with the mouse),

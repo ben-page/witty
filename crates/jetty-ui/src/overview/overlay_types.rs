@@ -7,7 +7,7 @@
 use jetty_config::Action;
 use jetty_protocol::{AttachTo, ClientMsg, StatusView, TerminalId, WorkspaceId};
 
-use super::model::{GroupBy, StateFilter};
+use super::row_types::{GroupBy, StateFilter};
 use crate::window_target::WindowTarget;
 
 /// Where the overlay's keys go.

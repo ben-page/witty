@@ -7,7 +7,8 @@ use jetty_protocol::{
     WorkspaceTarget,
 };
 
-use super::model::{Place, Row, SCRATCH_TITLE, ordered_workspaces, terminal_title};
+use super::model::{SCRATCH_TITLE, ordered_workspaces, terminal_title};
+use super::row_types::{Place, Row};
 use crate::elide::short_name;
 use crate::status::clears_on_sight;
 use crate::window_target::WindowTarget;

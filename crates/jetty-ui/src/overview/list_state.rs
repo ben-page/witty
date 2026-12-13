@@ -24,8 +24,9 @@ use jetty_protocol::{
 };
 use std::collections::HashMap;
 
-use super::model::{Collapsed, GroupBy, Keep, ListOptions, Row, STATUS_ORDER, rows, select_next};
+use super::model::{rows, select_next};
 use super::row_text::{self, RowText};
+use super::row_types::{Collapsed, GroupBy, Keep, ListOptions, Row, STATUS_ORDER};
 use crate::pointer::ClickCounter;
 use crate::status::clears_on_sight;
 

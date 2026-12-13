@@ -12,8 +12,9 @@ use jetty_protocol::{ClientMsg, WorkspaceId};
 use super::OverviewState;
 use crate::overview::feedback::ListFeedback;
 use crate::overview::list_state::key_of;
-use crate::overview::model::{GroupBy, ListOptions, Row, StateFilter, select_next};
+use crate::overview::model::select_next;
 use crate::overview::overlay_types::{Effect, ToolbarItem};
+use crate::overview::row_types::{GroupBy, ListOptions, Row, StateFilter};
 
 impl OverviewState {
     /// Ends a click sequence's hold: the next refresh rebuilds what waited

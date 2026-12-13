@@ -13,8 +13,8 @@ use jetty_protocol::{OverviewView, WorkspaceSummary};
 use super::actions::{RowAction, row_actions};
 use super::feedback::MenuFeedback;
 use super::list_state::{RowKey, key_of};
-use super::model::Row;
 use super::row_text;
+use super::row_types::Row;
 
 /// The open row menu.
 pub(crate) struct RowMenu {
