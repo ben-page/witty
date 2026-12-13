@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Tests for scripts/gui-check-raise.sh: argument handling, the plan `--dry-run` prints per mode, and `--stop`. Nothing
+# here opens a window or starts Jetty, mutter or an X server.
+# Run: bash scripts/tests/gui-check-raise.test.sh   (prints PASS/FAIL per test and `Passed: N, Failed: M`; exits non-zero on any failure)
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+SCRIPT="$HERE/scripts/gui-check-raise.sh"
+TMP="$(mktemp -d)"
+PIDS=()
+cleanup() { for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null; done; rm -rf "$TMP"; }
+trap cleanup EXIT
+PASS=0; FAIL=0
+
+ok()  { PASS=$((PASS+1)); echo "PASS $1"; }
+bad() { FAIL=$((FAIL+1)); echo "FAIL $1: $2"; }
+# Stand-in binaries, so no build is needed.
+mkdir -p "$TMP/bin"
+for b in jetty jetty-server jetty-tray; do printf '#!/bin/sh\n' >"$TMP/bin/$b"; chmod +x "$TMP/bin/$b"; done
+run() { XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 bash "$SCRIPT" "$@" 2>&1; }
+
+t_help_exits_zero_and_names_the_modes() {
+  out="$(run --help)"; rc=$?
+  [ $rc -eq 0 ] && grep -q -- '--x11' <<<"$out" && grep -q -- '--mutter' <<<"$out" && grep -q -- '--stop' <<<"$out" \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
+}
+t_unknown_argument_exits_two() {
+  out="$(run --nonsense)"; rc=$?
+  [ $rc -eq 2 ] && grep -q -- '--nonsense' <<<"$out" && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
+}
+t_two_modes_exit_two() {
+  out="$(run --x11 --mutter --bin-dir "$TMP/bin" --dry-run)"; rc=$?
+  [ $rc -eq 2 ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
+}
+t_missing_binary_is_named() {
+  mkdir -p "$TMP/empty"
+  out="$(run --bin-dir "$TMP/empty" --dry-run)"; rc=$?
+  [ $rc -eq 2 ] && grep -q "$TMP/empty/jetty" <<<"$out" && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
+}
+t_default_is_wayland_on_the_live_compositor() {
+  out="$(run --bin-dir "$TMP/bin" --dry-run)"; rc=$?
+  [ $rc -eq 0 ] && grep -q 'WAYLAND_DISPLAY=/run/user/1000/wayland-1' <<<"$out" && ! grep -q 'DISPLAY=:0' <<<"$out" \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
+}
+t_x11_unsets_wayland_and_sets_display() {
+  out="$(run --x11 --bin-dir "$TMP/bin" --dry-run)"; rc=$?
+  [ $rc -eq 0 ] && grep -q 'env -u WAYLAND_DISPLAY DISPLAY=:0' <<<"$out" && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
+}
+t_mutter_uses_its_own_wayland_display_in_the_sandbox() {
+  out="$(run --mutter --bin-dir "$TMP/bin" --dry-run)"; rc=$?
+  [ $rc -eq 0 ] && grep -q 'mutter .*--devkit' <<<"$out" && grep -q 'WAYLAND_DISPLAY=jetty-wl' <<<"$out" \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
+}
+t_the_sandbox_is_private_short_and_not_the_live_one() {
+  out="$(run --bin-dir "$TMP/bin" --dry-run)"
+  rd="$(sed -n 's/^ *XDG_RUNTIME_DIR=//p' <<<"$out" | head -n1)"
+  ok_=1
+  [ -n "$rd" ] && [ "$rd" != /run/user/1000 ] && [ ${#rd} -le 40 ] || ok_=0
+  grep -q "$rd/jetty/server.sock" <<<"$out" || ok_=0
+  grep -q 'XDG_STATE_HOME=' <<<"$out" && grep -q 'XDG_CONFIG_HOME=' <<<"$out" && grep -q 'JETTY_LOG=debug' <<<"$out" || ok_=0
+  grep -q 'server.log' <<<"$out" && grep -q 'window.log' <<<"$out" || ok_=0
+  # A dry run makes no directory.
+  [ -z "$rd" ] || [ ! -e "$rd" ] || ok_=0
+  [ $ok_ -eq 1 ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "runtime=$rd out=$out"
+}
+t_never_runs_the_installed_binaries() {
+  out="$(run --bin-dir "$TMP/bin" --dry-run)"
+  grep -q "$TMP/bin/jetty" <<<"$out" && ! grep -q '\.cargo/bin' <<<"$out" && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "out=$out"
+}
+t_stop_ends_only_the_sandboxs_processes() {
+  S="$TMP/sb"; mkdir -p "$S/run"
+  env XDG_RUNTIME_DIR="$S/run" sleep 60 & mine=$!; PIDS+=("$mine")
+  env XDG_RUNTIME_DIR="$TMP/other" sleep 60 & other=$!; PIDS+=("$other")
+  sleep 0.2
+  out="$(run --stop "$S")"; rc=$?
+  sleep 0.2
+  if [ $rc -eq 0 ] && ! kill -0 "$mine" 2>/dev/null && kill -0 "$other" 2>/dev/null; then ok "${FUNCNAME[0]}"
+  else bad "${FUNCNAME[0]}" "rc=$rc mine-alive=$(kill -0 "$mine" 2>/dev/null && echo y || echo n) other-alive=$(kill -0 "$other" 2>/dev/null && echo y || echo n) out=$out"; fi
+}
+t_stop_without_a_sandbox_exits_two() {
+  out="$(run --stop)"; rc=$?
+  [ $rc -eq 2 ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
+}
+
+for t in $(declare -F | awk '{print $3}' | grep '^t_'); do "$t"; done
+echo "Passed: $PASS, Failed: $FAIL"
+[ "$FAIL" -eq 0 ]
