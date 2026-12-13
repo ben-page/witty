@@ -92,6 +92,13 @@ t_stop_ends_only_the_sandboxs_processes() {
   if [ $rc -eq 0 ] && ! kill -0 "$mine" 2>/dev/null && kill -0 "$other" 2>/dev/null; then ok "${FUNCNAME[0]}"
   else bad "${FUNCNAME[0]}" "rc=$rc mine-alive=$(kill -0 "$mine" 2>/dev/null && echo y || echo n) other-alive=$(kill -0 "$other" 2>/dev/null && echo y || echo n) out=$out"; fi
 }
+t_stop_says_nothing_of_processes_it_cannot_read() {
+  # Another user's /proc/<pid>/environ is unreadable (pid 1's is root's); stop passes over it in silence.
+  S="$TMP/quiet"; mkdir -p "$S/run"
+  [ -r /proc/1/environ ] && { ok "${FUNCNAME[0]} (skipped: running as root)"; return; }
+  err="$(XDG_RUNTIME_DIR=/run/user/1000 bash "$SCRIPT" --stop "$S" 2>&1 >/dev/null)"; rc=$?
+  [ $rc -eq 0 ] && [ -z "$err" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc stderr-lines=$(wc -l <<<"$err") first=$(head -1 <<<"$err")"
+}
 t_stop_without_a_sandbox_exits_two() {
   out="$(run --stop)"; rc=$?
   [ $rc -eq 2 ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"

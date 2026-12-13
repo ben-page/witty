@@ -26,13 +26,13 @@ die() { echo "gui-check-raise: $*" >&2; exit 2; }
 
 # Stops every process of this user whose environment holds XDG_RUNTIME_DIR=$1/run, and nothing else.
 stop_sandbox() {
-  local run="$1/run" env pid vars
+  local run="$1/run" env pid
   [ -d "$1" ] || die "no such sandbox: $1"
   for env in /proc/[0-9]*/environ; do
     pid="${env#/proc/}"; pid="${pid%/environ}"
     [ "$pid" = "$$" ] && continue
-    vars="$(tr '\0' '\n' <"$env" 2>/dev/null)"
-    if grep -qxF "XDG_RUNTIME_DIR=$run" <<<"$vars"; then
+    # Another user's environ is unreadable, and a process can exit mid-loop: both are passed over in silence.
+    if grep -qzxF "XDG_RUNTIME_DIR=$run" "$env" 2>/dev/null; then
       kill "$pid" 2>/dev/null && echo "stopped $pid"
     fi
   done
@@ -97,8 +97,18 @@ report() {
 if [ "$dry" -eq 1 ]; then echo "dry run: nothing started"; report; exit 0; fi
 
 mkdir -p "$STATE" "$CONF" && install -d -m 0700 "$RUN" || { echo "gui-check-raise: cannot make $SB" >&2; exit 1; }
-trap 'echo; echo "stopping the sandbox"; stop_sandbox "$SB"; exit 0' INT TERM
-trap 'stop_sandbox "$SB" >/dev/null' EXIT
+# The sandbox is stopped once, by whichever comes first: Enter, Ctrl-C, TERM or exit. A second Ctrl-C while it stops is
+# ignored rather than starting the sweep again.
+stopped=0
+finish() {
+  trap '' INT TERM
+  [ "$stopped" -eq 1 ] && return 0
+  stopped=1
+  echo; echo "stopping the sandbox"
+  stop_sandbox "$SB"
+}
+trap 'finish; exit 0' INT TERM
+trap finish EXIT
 report
 
 if [ "$mode" = mutter ]; then
