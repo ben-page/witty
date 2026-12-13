@@ -100,13 +100,15 @@ fn main() -> anyhow::Result<ExitCode> {
         tracing::warn!(error = %e, "the keeper stays in its starter's session");
     }
     become_subreaper().context("become a child subreaper")?;
+    // The handlers come before the socket: a starter may signal the keeper as soon as it can connect, and a
+    // `SIGTERM` before them would end it by the default action, leaving `keeper.sock` behind.
+    let (child_tx, child_rx) = bounded(1);
+    let (term_tx, term_rx) = bounded(1);
+    spawn_signals(child_tx, term_tx)?;
     let socket = keeper_socket_in(&runtime);
     let listener = seq_listen_at(&socket)?;
 
     let (events_tx, events_rx) = unbounded();
-    let (child_tx, child_rx) = bounded(1);
-    let (term_tx, term_rx) = bounded(1);
-    spawn_signals(child_tx, term_tx)?;
     thread::Builder::new()
         .name("jetty-keeper-accept".into())
         .spawn(move || accept_loop(&listener, &events_tx))
