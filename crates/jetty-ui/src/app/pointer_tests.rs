@@ -8,7 +8,7 @@ use jetty_protocol::{
     TerminalId, WorkspaceView,
 };
 
-use super::test_support::{split, tabs, term, term_view, with_scratch};
+use super::test_support::{FrameIn, split, tabs, term, term_view, with_scratch};
 use super::view::pane_lane;
 use super::{ClientApp, Dialog};
 use crate::cell::Cell;
@@ -24,6 +24,9 @@ fn stacked_with_panel() -> ClientApp {
     app.add_term(term(1), term_view(80, 24, 0, 0));
     app.add_term(term(2), term_view(80, 24, 0, 0));
     app.open_panel(term(1));
+    // A frame lays the window out (its chrome included), as positions are read from it; what
+    // the first frame sends by itself is dropped.
+    app.settle();
     app
 }
 
@@ -294,10 +297,10 @@ fn after_a_focus_loss_mid_selection_a_move_with_no_button_extends_it() {
     app.press_at(p);
     app.move_to(p - egui::vec2(40.0, 0.0));
     let before = app.selection.current().expect("a selection").range();
-    app.feed(vec![egui::Event::WindowFocused(false)]);
+    app.frame(FrameIn::new(vec![egui::Event::WindowFocused(false)]));
     // The release happened elsewhere; the window finds the button up.
     app.lose_release(p);
-    app.feed(Vec::new());
+    app.frame(FrameIn::idle());
     assert_eq!(
         app.pointer.selection_drag(),
         Some(term(2)),
@@ -322,7 +325,7 @@ fn drags_end_when(open: fn(&mut ClientApp), close: fn(&mut ClientApp)) {
     app.press_at(e.center());
     app.move_to(pos2(650.0, e.center().y));
     open(&mut app);
-    app.feed(Vec::new());
+    app.frame(FrameIn::idle());
     assert!(app.pointer.panel_drag().is_none(), "the panel drag goes on");
     assert_eq!(
         app.take_saved(),
@@ -337,12 +340,14 @@ fn drags_end_when(open: fn(&mut ClientApp), close: fn(&mut ClientApp)) {
     assert!(app.pointer.scroll_drag().is_some());
     app.take_sent();
     open(&mut app);
-    app.feed(Vec::new());
+    app.frame(FrameIn::idle());
     assert!(
         app.pointer.scroll_drag().is_none(),
         "the thumb drag goes on"
     );
     close(&mut app);
+    // What the frames send by themselves (the Overview's subscription) is dropped.
+    app.settle();
     app.move_to(t.center() - egui::vec2(0.0, 100.0));
     assert_eq!(app.take_sent(), []);
     assert_eq!(app.settings.get().activity_panel.width_px, 550.0);
@@ -572,14 +577,20 @@ fn a_lost_release_ends_the_separator_drag_like_its_release() {
     app.move_to(g.center() + egui::vec2(0.0, 40.0));
     assert_eq!(app.take_sent(), []);
     app.lose_release(g.center());
-    app.feed(Vec::new());
+    app.frame(FrameIn::idle());
     assert!(
         app.pointer.sep_drag().is_none(),
         "the separator drag goes on"
     );
     let sent = app.take_sent();
+    // The frame first lays the panes out at the dragged ratio and sends their new sizes (#437's
+    // ledger: a bare pointer step sent no sizes).
     assert!(
-        matches!(sent.as_slice(), [ClientMsg::SetRatio { .. }]),
+        matches!(
+            sent.as_slice(),
+            [ClientMsg::Resize { term: a, .. }, ClientMsg::Resize { term: b, .. }, ClientMsg::SetRatio { .. }]
+                if *a == term(1) && *b == term(2)
+        ),
         "{sent:?}"
     );
     app.move_to(g.center() + egui::vec2(0.0, 80.0));
@@ -607,7 +618,7 @@ fn a_lost_release_ends_the_scratch_edge_drag() {
     app.press_at(p);
     assert!(app.pointer.edge_drag().is_some());
     app.lose_release(p);
-    app.feed(Vec::new());
+    app.frame(FrameIn::idle());
     assert!(app.pointer.edge_drag().is_none(), "the edge drag goes on");
 }
 
@@ -619,7 +630,7 @@ fn a_lost_release_ends_the_panel_drag_and_saves_once() {
     app.move_to(pos2(650.0, e.center().y));
     app.lose_release(pos2(650.0, e.center().y));
     // The frame that delivers the late release also saves once.
-    app.feed(Vec::new());
+    app.frame(FrameIn::idle());
     assert!(app.pointer.panel_drag().is_none(), "the panel drag goes on");
     assert_eq!(
         app.take_saved(),
@@ -641,7 +652,7 @@ fn a_lost_release_ends_the_thumb_drag() {
     let t = thumb_of(&app, term(1));
     app.press_at(t.center());
     app.lose_release(t.center());
-    app.feed(Vec::new());
+    app.frame(FrameIn::idle());
     assert!(
         app.pointer.scroll_drag().is_none(),
         "the thumb drag goes on"
@@ -675,7 +686,7 @@ fn losing_focus_ends_a_panel_drag_and_saves_once() {
     app.press_at(e.center());
     app.move_to(pos2(650.0, e.center().y));
     assert_eq!(app.take_saved(), []);
-    app.feed(vec![egui::Event::WindowFocused(false)]);
+    app.frame(FrameIn::new(vec![egui::Event::WindowFocused(false)]));
     assert!(app.pointer.panel_drag().is_none(), "the panel drag goes on");
     assert_eq!(
         app.take_saved(),
@@ -700,7 +711,7 @@ fn losing_focus_ends_a_thumb_drag() {
     let t = thumb_of(&app, term(1));
     app.press_at(t.center());
     assert!(app.pointer.scroll_drag().is_some());
-    app.feed(vec![egui::Event::WindowFocused(false)]);
+    app.frame(FrameIn::new(vec![egui::Event::WindowFocused(false)]));
     assert!(
         app.pointer.scroll_drag().is_none(),
         "the thumb drag goes on"
@@ -718,10 +729,10 @@ fn a_move_in_the_frame_of_the_release_still_drags_the_panel() {
     app.press_at(e.center());
     app.move_to(pos2(650.0, e.center().y));
     let end = pos2(600.0, e.center().y);
-    app.feed(vec![
+    app.frame(FrameIn::new(vec![
         egui::Event::PointerMoved(end),
         crate::test_events::primary(end, false),
-    ]);
+    ]));
     assert_eq!(
         app.take_saved(),
         vec![ClientApp::catalogue_edit(
@@ -738,14 +749,20 @@ fn a_move_in_the_frame_of_the_release_still_drags_the_separator() {
     app.press_at(g.center());
     app.move_to(g.center() + egui::vec2(0.0, 20.0));
     let end = g.center() + egui::vec2(0.0, 40.0);
-    app.feed(vec![
+    app.frame(FrameIn::new(vec![
         egui::Event::PointerMoved(end),
         crate::test_events::primary(end, false),
-    ]);
+    ]));
     let sent = app.take_sent();
     let expected = crate::panes::drag_ratio(&app.mirror.separators()[0], (end.x, end.y));
+    // The frame first lays the panes out at the ratio of the last move and sends their new sizes
+    // (#437's ledger: a bare pointer step sent no sizes).
     assert!(
-        matches!(sent.as_slice(), [ClientMsg::SetRatio { ratio, .. }] if (*ratio - expected).abs() < 1e-4),
+        matches!(
+            sent.as_slice(),
+            [ClientMsg::Resize { term: a, .. }, ClientMsg::Resize { term: b, .. }, ClientMsg::SetRatio { ratio, .. }]
+                if *a == term(1) && *b == term(2) && (*ratio - expected).abs() < 1e-4
+        ),
         "{sent:?} expected {expected}"
     );
 }
@@ -761,10 +778,10 @@ fn a_move_in_the_frame_of_the_release_still_drags_the_thumb() {
     let end = t.center() - egui::vec2(0.0, 100.0);
     let target = drag_target(&app, term(1), end.y);
     assert!(target > 0, "{target}");
-    app.feed(vec![
+    app.frame(FrameIn::new(vec![
         egui::Event::PointerMoved(end),
         crate::test_events::primary(end, false),
-    ]);
+    ]));
     assert_eq!(app.take_sent(), vec![scroll_to_offset(target)]);
 }
 
@@ -890,10 +907,10 @@ fn a_middle_click_paste_on_the_lane_pastes() {
     app.add_term(term(1), term_view(80, 24, 100, 0));
     let p = lane(&app, term(1)).center();
     app.press_button(p, egui::PointerButton::Middle);
-    app.feed(vec![egui::Event::MiddleClickPaste {
+    app.frame(FrameIn::new(vec![egui::Event::MiddleClickPaste {
         pos: p,
         text: "hi".to_owned(),
-    }]);
+    }]));
     let sent = app.take_sent();
     assert!(
         sent.contains(&ClientMsg::Paste {
@@ -917,14 +934,14 @@ fn a_triple_click_on_a_partly_evicted_line_starts_at_oldest() {
     app.take_sent();
     for pressed in [true, false, true, false, true, false] {
         // Inside the multi-click window.
-        app.feed_after(
-            0.1,
-            vec![egui::Event::PointerButton {
+        app.frame(
+            FrameIn::new(vec![egui::Event::PointerButton {
                 pos: p,
                 button: egui::PointerButton::Primary,
                 pressed,
                 modifiers: egui::Modifiers::NONE,
-            }],
+            }])
+            .after(0.1),
         );
     }
     let kind = app.selection.current().map(|s| s.kind);
@@ -955,14 +972,14 @@ fn double_click_held(app: &mut ClientApp, col: u16) -> u32 {
     app.take_sent();
     for pressed in [true, false, true] {
         // Inside the multi-click window.
-        app.feed_after(
-            0.1,
-            vec![egui::Event::PointerButton {
+        app.frame(
+            FrameIn::new(vec![egui::Event::PointerButton {
                 pos: p,
                 button: egui::PointerButton::Primary,
                 pressed,
                 modifiers: egui::Modifiers::NONE,
-            }],
+            }])
+            .after(0.1),
         );
     }
     let requests: Vec<u32> = app
@@ -1213,7 +1230,7 @@ fn held_press_released_when(open: fn(&mut ClientApp), close: fn(&mut ClientApp))
     terminal_2_reports(&mut app);
     let last = hold_over_2(&mut app);
     open(&mut app);
-    app.feed(Vec::new());
+    app.frame(FrameIn::idle());
     assert_eq!(
         reports(&app.take_sent()),
         vec![(term(2), MouseKind::Release, 0, last)]
@@ -1351,7 +1368,7 @@ fn a_held_press_whose_release_is_lost_is_released_at_its_last_cell() {
     let last = hold_over_2(&mut app);
     // egui saw the release somewhere else; this frame finds the button up.
     app.lose_release(app.pane_rects(term(1)).0.center());
-    app.feed(Vec::new());
+    app.frame(FrameIn::idle());
     assert_eq!(
         reports(&app.take_sent()),
         vec![(term(2), MouseKind::Release, 0, last)]
@@ -1363,7 +1380,7 @@ fn a_held_press_is_released_when_focus_is_lost() {
     let mut app = stacked_with_panel();
     terminal_2_reports(&mut app);
     let last = hold_over_2(&mut app);
-    app.feed(vec![egui::Event::WindowFocused(false)]);
+    app.frame(FrameIn::new(vec![egui::Event::WindowFocused(false)]));
     assert_eq!(
         reports(&app.take_sent()),
         vec![(term(2), MouseKind::Release, 0, last)]
@@ -1387,7 +1404,7 @@ fn held_presses_in_two_terminals_are_released_each_at_its_last_cell() {
     let last_2 = hold_over_2(&mut app);
     let ws = on_other_tab(app.mirror.workspace().cloned().expect("a workspace"));
     app.show(ws);
-    app.feed(Vec::new());
+    app.frame(FrameIn::idle());
     assert_eq!(
         reports(&app.take_sent()),
         vec![
@@ -1539,7 +1556,11 @@ fn a_plain_drag_still_copies_a_stream() {
 /// window, in one frame.
 fn double_click(app: &mut ClientApp, p: egui::Pos2) {
     use crate::test_events::primary;
-    app.feed(vec![primary(p, true), primary(p, false), primary(p, true)]);
+    app.frame(FrameIn::new(vec![
+        primary(p, true),
+        primary(p, false),
+        primary(p, true),
+    ]));
 }
 
 #[test]
@@ -1588,12 +1609,12 @@ fn mouse_reports_carry_no_platform_bits() {
     app.frame(Vec::new());
     app.take_sent();
     let at = lane(&app, term(1)).center();
-    app.feed(vec![egui::Event::PointerButton {
+    app.frame(FrameIn::new(vec![egui::Event::PointerButton {
         pos: at,
         button: PointerButton::Primary,
         pressed: true,
         modifiers: egui::Modifiers::ALT,
-    }]);
+    }]));
     let mods: Vec<u8> = app
         .take_sent()
         .iter()
