@@ -14,7 +14,7 @@ switching window stays open and shows the most recently detached workspace, and 
 window in window mode closes. The owner ruled on 2026-12-13 that the rule covers a dropped only tab too.
 
 ## Decision
-- **Every way a workspace ends goes through `Model::retire_if_empty`** (`crates/jetty-core/src/lifecycle.rs`): a
+- **Every way a single workspace ends goes through `Model::retire_if_empty`** (`crates/jetty-core/src/lifecycle.rs`): a
   terminal exits or is closed, a tab or pane closes, End Workspace, a tab moved out of the workspace.
 - **The core reports, the router decides.** `retire_if_empty` emits `Effect::WorkspaceEnded { workspace, window }` for
   the window that showed the workspace. `jetty-core` stays ignorant of window modes. Quit and End Everything and a
@@ -27,8 +27,9 @@ window in window mode closes. The owner ruled on 2026-12-13 that the rule covers
   the connection step a switch takes (its `Shows` names that workspace; a drop pending from the window is cancelled).
   The queued `WorkspaceChanged` sends the view through `Router::refresh`, which resets the connection's terminal sets.
   It does not tell the tray helper a window attached: this window was open all along. Otherwise the window closes.
-- **A connection that is gone or marked overflowed takes no workspace:** it closes (a no-op for one already gone), so
-  the detached workspace stays detached rather than shown in a window being let go.
+- **A connection that is gone or marked overflowed takes no workspace:** it is not given one and is let go at
+  the turn's detach point (one already gone has nothing to close), so the detached workspace stays detached rather
+  than shown in a window being let go.
 - **End Workspace goes through the same effect:** `Router::end_workspace` no longer switches before ending.
 - **The client needs no protocol change.** The server already switches windows without their asking (End Workspace
   from another window's Overview, a placed tab followed, the tray in single window mode), and the client takes a view
