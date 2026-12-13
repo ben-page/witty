@@ -10,6 +10,7 @@ use jetty_term::{TermEvent, TermState};
 use super::Router;
 use super::launch::model_launch;
 use super::overview_actions::is_row_action;
+use super::pacing::ViewCause;
 use super::terminals::Called;
 use crate::query::Ask;
 
@@ -428,7 +429,7 @@ impl Router {
         }
         self.terminals.reuse(events);
         if restatused {
-            self.status_changed(&[t]);
+            self.status_changed(&[t], ViewCause::Output);
         }
         if reported {
             self.sync_status_app(t);
@@ -440,15 +441,18 @@ impl Router {
             self.overview.mark_stale();
         }
         // A tab shows its focused terminal's title, so only that terminal
-        // can change the view, and only a changed title is sent (a pane
-        // retitling itself in a loop must not flood the client with views).
+        // can change the view, and only a changed title is offered; the view
+        // is paced (`pacing`), so a pane retitling itself in a loop costs one
+        // view per interval. A window whose paced view waits is not compared:
+        // that view carries the title, and comparing would read folders.
         if retitled
             && let Some(w) = self.connections.holder_of(t)
+            && !self.view_pace.is_pending(w)
             && let Some(ws) = self.connections.workspace_of(w)
             && self.is_focused(ws, t)
             && self.titles_changed(w)
         {
-            self.refresh(ws);
+            self.refresh_from_output(ws);
         }
     }
 

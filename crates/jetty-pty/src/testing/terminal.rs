@@ -40,6 +40,8 @@ struct Inner {
     kills: AtomicUsize,
     shell_pid: u32,
     cwd: Mutex<Option<String>>,
+    /// How many times [`TerminalIo::cwd`] was called.
+    cwd_reads: AtomicUsize,
     foreground: Mutex<Option<u32>>,
 }
 
@@ -84,6 +86,7 @@ impl TerminalScript {
             kills: AtomicUsize::new(0),
             shell_pid,
             cwd: Mutex::new(spec.cwd.clone()),
+            cwd_reads: AtomicUsize::new(0),
             foreground: Mutex::new(Some(shell_pid)),
         }))
     }
@@ -178,6 +181,11 @@ impl TerminalScript {
         *self.0.cwd.lock() = cwd;
     }
 
+    /// How many times [`TerminalIo::cwd`] was called (a PTY terminal's call reads `/proc`).
+    pub fn cwd_reads(&self) -> usize {
+        self.0.cwd_reads.load(Ordering::SeqCst)
+    }
+
     /// The foreground process [`TerminalIo::foreground_pid`] reports from now
     /// on (at first, the shell's pid; [`TerminalIo::foreground_is_shell`]
     /// compares it with that).
@@ -262,6 +270,7 @@ impl TerminalIo for ScriptedTerminal {
     }
 
     fn cwd(&self) -> Option<String> {
+        self.0.0.cwd_reads.fetch_add(1, Ordering::SeqCst);
         if self.0.0.ended.load(Ordering::Acquire) {
             return None;
         }

@@ -29,19 +29,11 @@ struct Slot {
 
 /// Paces the views of the keys offered to it.
 #[derive(Debug)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the router uses it from the next task")
-)]
 pub(crate) struct ViewPace<K: Copy + Eq + Hash> {
     interval: Duration,
     slots: HashMap<K, Slot>,
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the router uses it from the next task")
-)]
 impl<K: Copy + Eq + Hash> ViewPace<K> {
     /// A rule that lets each key send one view per `interval`.
     pub(crate) fn new(interval: Duration) -> Self {

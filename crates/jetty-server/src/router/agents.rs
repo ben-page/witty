@@ -17,6 +17,7 @@ pub(super) use state::Agents;
 pub use state::{AgentEvents, NoAgents};
 
 use super::Router;
+use super::pacing::ViewCause;
 
 /// `s` cut to a display name, as the wire carries it: the model keeps an agent's name and title no longer than a
 /// view can show.
@@ -124,12 +125,12 @@ impl Router {
                     session: None,
                 };
                 self.model.set_detected_agent(terminal, Some(info));
-                self.status_changed(&[terminal]);
+                self.status_changed(&[terminal], ViewCause::Immediate);
             }
             AgentEvent::Ended { terminal } => {
                 if self.detected(terminal).is_some() {
                     self.model.set_detected_agent(terminal, None);
-                    self.status_changed(&[terminal]);
+                    self.status_changed(&[terminal], ViewCause::Immediate);
                 }
             }
             AgentEvent::Title { terminal, title } => {
@@ -139,7 +140,7 @@ impl Router {
                     .is_some_and(|a| a.title.as_deref() != Some(title.as_str()))
                 {
                     self.model.set_agent_title(terminal, title);
-                    self.status_changed(&[terminal]);
+                    self.status_changed(&[terminal], ViewCause::Immediate);
                 }
             }
             AgentEvent::Session { terminal, session } => {
@@ -148,7 +149,7 @@ impl Router {
                     .is_some_and(|a| a.session.as_ref() != Some(&session))
                 {
                     self.model.set_agent_session(terminal, session);
-                    self.status_changed(&[terminal]);
+                    self.status_changed(&[terminal], ViewCause::Immediate);
                 }
             }
             AgentEvent::Activity { terminal, events } => {

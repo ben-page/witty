@@ -36,6 +36,7 @@ mod moment;
 mod observers;
 mod overview;
 mod overview_actions;
+mod pacing;
 mod panics;
 mod placement;
 mod preview_hold;
@@ -78,6 +79,7 @@ use preview_hold::PreviewHolds;
 use queries::LinkLookup;
 use tab_drop::TabDrop;
 use terminals::{Shells, Terminals};
+use view_pace::ViewPace;
 
 /// Size of a new terminal until its client sends `Resize`.
 const INITIAL_SIZE: (u16, u16) = (80, 24);
@@ -214,6 +216,8 @@ pub(crate) struct Router {
     welcomed_wait: Duration,
     /// What answering `LinkAt` keeps between requests.
     links: LinkLookup,
+    /// How often each window may be sent a view caused by terminal output (see `pacing`).
+    view_pace: ViewPace<WindowId>,
 }
 
 impl Router {
@@ -280,6 +284,7 @@ impl Router {
             links: LinkLookup::new(
                 jetty_platform::home_dir().and_then(|p| p.into_os_string().into_string().ok()),
             ),
+            view_pace: ViewPace::new(cfg.intervals.view_pace),
         };
         router.apply_settings(cfg.settings);
         Ok(router)
@@ -343,8 +348,9 @@ impl Router {
 
     /// One loop turn: handles `wake`, lets go of the connections whose queue
     /// refused a message ([`drop_overflowed`](Self::drop_overflowed)), then
-    /// runs the timers. While a message is handled, `blame` names the
-    /// terminal a panic would be blamed on.
+    /// runs the timers and sends the paced views whose interval ended
+    /// ([`flush_views`](Self::flush_views)). While a message is handled,
+    /// `blame` names the terminal a panic would be blamed on.
     fn turn(
         &mut self,
         wake: Wake,
@@ -396,6 +402,8 @@ impl Router {
             self.observe_unshown_cwds();
             *next_poll = next;
         }
+        // After the timers, whose views carry a pending view early; before the Overview, which a flushed view marks.
+        self.flush_views();
         // `publish_overview` takes the mark, so read it first: attention and
         // status changes set it, and they are what the count follows.
         let stale = self.overview.is_stale();
@@ -634,9 +642,10 @@ impl Router {
     }
 
     /// Connection `w`, just forgotten, shows nothing any more: its preview
-    /// size holds end, its damage routing stops and the status board learns
-    /// what it no longer shows.
+    /// size holds end, its damage routing stops, the status board learns
+    /// what it no longer shows and a view waiting for its interval is dropped.
     fn forget_connection(&mut self, w: WindowId, c: &Connection) {
+        self.view_pace.forget(w);
         self.end_preview_holds_of(w);
         self.terminals.stop_streaming(&c.link.damage, c.streamed());
         let elsewhere = self.connections.shown_elsewhere(w);
@@ -799,6 +808,7 @@ impl Router {
             .copied()
             .collect();
         s.terms = terms;
+        self.view_sent(w);
         self.stream(w, &change);
         // After the view, so the window knows the terminals first.
         self.terminals_entered(w, &entered);

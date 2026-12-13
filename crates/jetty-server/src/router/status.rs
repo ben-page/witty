@@ -20,6 +20,7 @@ use jetty_core::{Attention, StatusInput, TerminalId, TerminalNotification, Windo
 use jetty_protocol::ServerMsg;
 
 use super::Router;
+use super::pacing::ViewCause;
 use crate::view::status_parts;
 use jetty_protocol::convert::notification_view;
 
@@ -78,7 +79,7 @@ impl Router {
     /// Applies `input` to `t`'s status and publishes a change.
     pub(super) fn status_input(&mut self, t: TerminalId, input: StatusInput) {
         if self.status.apply(t, input, self.now.at) {
-            self.status_changed(&[t]);
+            self.status_changed(&[t], ViewCause::Immediate);
         }
     }
 
@@ -101,7 +102,7 @@ impl Router {
                 self.status.apply(*t, StatusInput::Seen, now) | sampled
             })
             .collect();
-        self.status_changed(&changed);
+        self.status_changed(&changed, ViewCause::Immediate);
     }
 
     /// Every poll: samples the output counter and the foreground process of
@@ -133,13 +134,13 @@ impl Router {
                 changed.push(t);
             }
         }
-        self.status_changed(&changed);
+        self.status_changed(&changed, ViewCause::Immediate);
     }
 
     /// Between polls: lets status timers fire once one is due.
     pub(super) fn tick_status(&mut self) {
         let changed = self.status.tick_due(self.now.at);
-        self.status_changed(&changed);
+        self.status_changed(&changed, ViewCause::Immediate);
     }
 
     /// A notification from terminal `t`'s program: it feeds `t`'s status
@@ -175,8 +176,10 @@ impl Router {
     /// Marks the Overview stale, and refreshes each workspace holding one of
     /// `ts` whose shown statuses (tab statuses or terminal views) or tab
     /// titles (a status record's title names its tab) differ from the last
-    /// view sent.
-    pub(super) fn status_changed(&mut self, ts: &[TerminalId]) {
+    /// view sent: at once, or paced when `cause` is output (`pacing`). A
+    /// window whose paced view waits is skipped for output: that view
+    /// carries the change, and comparing would read folders.
+    pub(super) fn status_changed(&mut self, ts: &[TerminalId], cause: ViewCause) {
         if ts.is_empty() {
             return;
         }
@@ -187,6 +190,7 @@ impl Router {
             .connections
             .windows()
             .filter(|(_, c)| ts.iter().any(|t| c.terms.contains(t)))
+            .filter(|(w, _)| cause == ViewCause::Immediate || !self.view_pace.is_pending(*w))
             .filter(|(w, c)| {
                 self.model.workspace(c.workspace).is_some_and(|wk| {
                     status_parts(wk, &self.model, self.status.board()) != c.sent_status
@@ -195,7 +199,10 @@ impl Router {
             .map(|(_, c)| c.workspace)
             .collect();
         for ws in stale {
-            self.refresh(ws);
+            match cause {
+                ViewCause::Output => self.refresh_from_output(ws),
+                ViewCause::Immediate => self.refresh(ws),
+            }
         }
     }
 }
