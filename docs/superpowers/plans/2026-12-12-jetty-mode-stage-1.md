@@ -636,4 +636,43 @@ Ctrl+F still focuses the overlay's search and Alt+E still opens Edit.
 
 ## Ledger of rulings
 
-(Filled by the executing session.)
+Executed 2026-12-13 in `jetty-jetty-mode-1`, subagent-driven, rebased onto `main` at `fece099e` before the close.
+Each ruling: what was decided — why — what it costs if wrong.
+
+| # | Ruling | Why | Cost if wrong |
+|---|---|---|---|
+| R1 | The plan's `app/menu_mode.rs` and `app/commands.rs` are `app/menus.rs` and `app/command.rs`. | The UI structure pass (`b31ca72d`) renamed them after this plan was written. | An implementer edits the wrong file; review catches it. |
+| R2 | Task 1's RED was shown by reverting the implementation after writing it. | The tests did fail against the code before it. | A process lapse only. |
+| R3 | `docs/user/keyboard.md`'s Ctrl+Shift+Space lines stayed until Task 10. | Task 10 rewrites the guide. | A stale guide between tasks on the branch only. |
+| R4 | The two new wire messages bump `PROTO_VERSION` 27 → 28 with a history line. | ADR-0012/0029 bump on every wire change; "no compatibility machinery" means no negotiation, not no bump. | One number, trivially reverted. |
+| R5 | Pressing Ctrl, Alt, Shift or Super alone does not end menu mode. | Otherwise pressing Ctrl to start the next chord, or the Alt tap, would end the menu it begins. | One guard in `menu_event`. |
+| R6 | Ctrl or Alt plus a letter with a menu open closes it and goes on (never switches menus); Ctrl+Shift+O in menu mode leaves it and opens the Overview. | The owner decision: ends menu mode, goes on as if no menu were open, never opens a menu. | Chaining Ctrl+T, Ctrl+P needs one more press. |
+| R7 | With Jetty mode off, the Overview's search box keeps Paste; only the preview types the Paste chord into its terminal. | The search box owns the keyboard (spec). | One list entry. |
+| R8 | The toggle works under the Overview (list, search box, preview) in both states, once per press. | Spec: the toggle works in both states, app-wide; the Overview swallowed or typed it. | The Overview cannot use Ctrl+Shift+L itself (it has no use for it). |
+| R9 | `MenuInput.bindings` stays the full bindings while Jetty mode is off, overruling Task 6's Interfaces line. | The field is read only while a menu is open, which owns the keyboard (review focus 5); entering menu mode by `menu_mode` is still off via `toggle_only`. | None found. |
+| R10 | The `menu`/`menu_hover` text guards stay though no test can fail them. | `menu` sits further from the text than the guarded bar. | A guard that never moves anything. |
+| R11 | Mouse-opened check and radio rows draw as menu mode's (✔ beside the shortcut when checked), not egui's checkbox/radio. | Badges line up, and a menu keeps one shape however it was opened. **For the owner to look at.** | Restoring egui's indicators breaks the badge column in those rows. |
+| R12 | A faint letter is `dim` at rest and `text` while its title is hovered or open. | `dim` on `hover` measures 4.40–4.47, under `MIN_CONTRAST`. | A faint letter brightens slightly under the pointer. |
+| R13 | In menu mode's Bar state the arrow-selected title shows as a selected button. | Every badge is lit there, so the badge cannot mark it. | A different highlight from the old filled keycap. |
+| R14 | The light is fed the live chords: none while Jetty mode is off, a preedit shows, or a dialog, the search bar or select mode owns the keyboard. | Letters light only where a chord can fire. | Turning Jetty mode on with Ctrl already down lights nothing until Ctrl is pressed again. |
+| R15 | (Overturned by R18.) Focus loss forgot the modifiers and re-armed on return. | — | — |
+| R16 | Badge geometry: letter 0.8 × the button font, padding 2 × 1 pt, radius 3, slot at least as wide as tall, 2 pt extra gap. | The mockups bind no px. | A visual tweak. |
+| R17 | Each badge allocates a paint closure and a letter `String` per drawn frame; the slot is measured once per font size. | As egui's labels allocate; features first. | Kept galleys per letter in the performance wave (issue filed). |
+| R18 | A key press, a pointer press or focus loss puts the light out until Ctrl/Alt is released and pressed again. | The owner decision's wording wins over the brief's "until the modifiers change again". | After Alt+Tab back with Alt held, the user re-presses Alt. |
+| R19 | No light while a dialog owns the keyboard. | The chords cannot fire there. | None visible. |
+| R20 | Focus loss blocks the light only if Ctrl or Alt is down when focus leaves. | Keeps Alt+Tab out until a release without depending on a platform report on return. | None found. |
+| R21 | `jetty_pill` takes a tooltip closure, not `&str`. | The text is built only while the tooltip shows. | None (a signature). |
+| R22 | The GUI check ran on a private Xvfb display with XTEST, not the desktop's X11. | No xdotool; XTEST on the desktop could type into the owner's windows. | Lavapipe rendering may differ slightly from the GPU's. |
+| R23 | No light and no menu chords while the search bar or select mode owns the keyboard. | R19's reason. | None visible. |
+| R24 | The saved Jetty mode follows the server: a window saves a `JettyMode` value that differs from its last saved; the toggle itself does not save. | Two windows, or a quick double toggle, could leave the file on a value other than the server's last. | One save per window per change, all the same value. |
+| R25 | Ctrl+F over the Overview's preview opens File, as over a pane; the Overview's list and search box keep Ctrl+F. | Spec anti-goal: a chord that changes with the focused terminal. | Ctrl+F no longer reaches a previewed terminal's program. |
+| R26 | A keyboard-opened menu while Jetty mode is off shows the other titles' badges faint (the plan's table). | Transient; plan-mandated. | A brief faint badge. |
+| R27 | Two final-fix commits do not build alone (the next commit fixes their imports); history left as is. | Splitting one fix across two fixups for bisect only. | Two non-building commits for a bisect. |
+
+GUI check (R22), at `59f501d6`: the bar at rest (faint letters, the pill on), Ctrl held 3 s (letters lit), Ctrl+T (Tab
+open, enabled entries lit, disabled ones faint, no `t` typed), Jetty mode off with Ctrl held (badges hidden, titles
+unmoved, the pill outlined and dim, no light), Ctrl+Shift+L while off (back on; `client-state.json` saved), and Ctrl+T
+then Alt+X (the menu closes, no `x` typed). Sampled against the mockups: the lit badge's fill `#2d3a41` and edge `#8497ac`
+(mockup `#2c3742`, `#7d9bb8`), the faint edge `#3f3f42` (`#3d3e43`); both pill states match. Held Ctrl and Ctrl+T
+re-checked at `322b71c4`, after the final fixes. Not checked live: focus returning with no modifier report (Xvfb has no
+window manager).
