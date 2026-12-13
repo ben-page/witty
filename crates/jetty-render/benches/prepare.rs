@@ -103,7 +103,7 @@ fn prepare(c: &mut Criterion) {
     }
     group.finish();
 
-    // The ids added by plan 19 (Task 8), timed as its other benches are.
+    // The viewport-only and cold-renderer ids, timed as the atlas benches are.
     let mut group = c.benchmark_group("prepare");
     group.warm_up_time(Duration::from_secs(1));
     group.measurement_time(Duration::from_secs(3));
