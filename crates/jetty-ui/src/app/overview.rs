@@ -1,33 +1,25 @@
 //! The Overview overlay in the window: opening, closing and toggling it,
-//! feeding it server messages and keys, preparing and drawing it (a sheet
-//! over the whole window, or all of an empty window under its menu bar),
-//! and carrying out what it asks for. The overlay never changes
+//! and feeding it server messages and keys. `draw` prepares and draws it (a
+//! sheet over the whole window, or all of an empty window under its menu
+//! bar); `effects` carries out what it asks for. The overlay never changes
 //! pane geometry, so nothing here sends `Scroll`, `Mouse` or `Resize`: a
 //! preview never resizes the terminal it shows.
 
 use std::time::Instant;
 
-use egui::Rect;
-use jetty_core::grid_dims;
 use jetty_protocol::{OverviewRequest, OverviewView, TermUpdate, TerminalId};
-use jetty_render::{GridView, RenderResources};
 
+use super::ClientApp;
 use super::empty_window::{CloseStep, Toggle};
-use super::{ClientApp, Confirmed, Dialog, PasteFrom, WindowTarget};
-use crate::chrome::color32;
-use crate::command::Command;
-use crate::ime::ImeTarget;
 use crate::key_mode::{InputOwner, Over};
 use crate::mirror::Mirror;
 use crate::overview::OverviewFacts;
-use crate::overview::dialogs::OverviewDialog;
-use crate::overview::frame::{self, Look, OverlayRects};
-use crate::overview::overlay::{Effect, OverviewState};
-use crate::overview::preview::{PREVIEW_PAD, preview_key};
-use crate::panes::grid_rect;
-use crate::paste_check::PasteKind;
-use crate::raise::Bring;
+use crate::overview::overlay::OverviewState;
+use crate::overview::preview::preview_key;
 use crate::term_view::TermView;
+
+mod draw;
+mod effects;
 
 /// Whether `ev` is the Escape key (pressed or released).
 fn is_escape(ev: &egui::Event) -> bool {
@@ -317,174 +309,5 @@ impl ClientApp {
         self.put_back_events(events);
         // A filter or fold changed by a key shows in this frame's drawing.
         self.refresh_overview();
-    }
-
-    /// The overlay's layout and the preview's grid rect (snapped like a
-    /// pane's), for the whole window `window` and the pane area `area`.
-    pub(super) fn overview_layout(&self, window: Rect, area: Rect) -> Option<(OverlayRects, Rect)> {
-        self.overview.as_ref()?;
-        let rects = frame::layout(window, area, self.has_workspace());
-        let inset = PREVIEW_PAD - crate::panes::PANE_PAD;
-        Some((rects, grid_rect(rects.preview.shrink(inset), self.ppp)))
-    }
-
-    /// The grid size `(cols, rows)` that fits the preview's grid rect
-    /// `grid`: the most of the terminal the preview shows.
-    pub(super) fn preview_fit(&self, grid: Rect) -> (u16, u16) {
-        let core = jetty_core::Rect {
-            x: 0.0,
-            y: 0.0,
-            w: grid.width() * self.ppp,
-            h: grid.height() * self.ppp,
-        };
-        grid_dims(core, self.cell_px.0, self.cell_px.1)
-    }
-
-    /// Copies the part of the previewed grid that fits `grid` and prepares
-    /// it for drawing (under its own renderer key).
-    pub(super) fn prepare_overview(
-        &mut self,
-        res: &mut RenderResources,
-        rs: &egui_wgpu::RenderState,
-        grid: Rect,
-    ) {
-        let px = [grid.width() * self.ppp, grid.height() * self.ppp];
-        let Some(shown) = self.preview_grid(grid) else {
-            return;
-        };
-        res.prepare(preview_key(), &rs.device, &rs.queue, shown, px);
-    }
-
-    /// The GPU-free half of [`Self::prepare_overview`]: the previewed
-    /// terminal's grid, copied to fit `grid` from the screen the overlay
-    /// paints (see [`OverviewState::screen`]); `None` with nothing to show.
-    pub(super) fn preview_grid(&mut self, grid: Rect) -> Option<&mut GridView> {
-        let term = self.previewed()?;
-        let fit = self.preview_fit(grid);
-        let own = Self::own_screen(&self.mirror, term);
-        self.overview.as_mut()?.sync_shown(own, fit)
-    }
-
-    /// Draws the overlay, then applies what the pointer did, repainting so
-    /// a change shows without further input, and carries out its effects.
-    pub(super) fn draw_overview(&mut self, rects: &OverlayRects, grid: Rect) {
-        let facts = self.overview_facts();
-        let bg =
-            color32(self.settings.get().colors.background).gamma_multiply(self.window_opacity());
-        let term = self.previewed();
-        let own = term.and_then(|t| Self::own_screen(&self.mirror, t));
-        let has_screen = term.is_some()
-            && self
-                .overview
-                .as_ref()
-                .is_some_and(|ov| ov.screen(own).is_some());
-        let look = Look {
-            chrome: self.chrome,
-            bg,
-        };
-        let rows = self.settings.get().overview.rows;
-        let preedit = self.ime.preedit_in(ImeTarget::OverviewSearch);
-        let Some(ov) = &mut self.overview else { return };
-        ov.set_lines(rows, rects.list.width());
-        let f = frame::draw(
-            &self.ctx,
-            ov,
-            rects,
-            has_screen.then_some(grid),
-            &look,
-            preedit,
-        );
-        if let Some((rect, caret)) = f.search_caret() {
-            self.ime_field_drawn(&self.ctx, ImeTarget::OverviewSearch, rect, caret);
-        }
-        let Some(ov) = &mut self.overview else { return };
-        if ov.apply(f, facts) {
-            self.ctx.request_repaint();
-        }
-        self.overview_effects();
-        // Rebuild now what a click changed, repainting so it shows.
-        self.refresh_overview();
-    }
-
-    /// Saves the open overlay's layout when the user changed it (the
-    /// grouping or a Quiet or Recently closed fold), so the next window opens
-    /// with it.
-    fn remember_overview_layout(&mut self) {
-        let Some(layout) = self.overview.as_ref().map(OverviewState::layout) else {
-            return;
-        };
-        self.keep_overview_layout(layout);
-    }
-
-    /// Carries out the overlay's effects, then shows its dialog when no
-    /// other dialog is open.
-    fn overview_effects(&mut self) {
-        self.remember_overview_layout();
-        let effects = self
-            .overview
-            .as_mut()
-            .map_or_else(Vec::new, OverviewState::take_effects);
-        // `AttachHere` then `Close`: the overlay waits for the new view.
-        let mut attached = false;
-        for e in effects {
-            match e {
-                Effect::Send(m) => self.send(m),
-                Effect::Close => self.close_overlay(attached),
-                Effect::RunAction(a) => self.run_action(a),
-                Effect::RequestPaste => self
-                    .ctx
-                    .send_viewport_cmd(egui::ViewportCommand::RequestPaste),
-                Effect::Paste { term, text } => {
-                    self.paste_from(term, &text, PasteKind::Plain, PasteFrom::OverviewPreview);
-                }
-                Effect::Notice(text) => self.show_notice(text),
-                Effect::Reveal(term) => self.reveal_with_token(Bring::Terminal(term)),
-                Effect::RaiseWorkspace(ws) => self.reveal_with_token(Bring::Workspace(ws)),
-                Effect::AttachHere(to) => {
-                    attached = true;
-                    self.attach_here(to);
-                }
-                Effect::Launch(target) => {
-                    // Single window mode shows a detached workspace here
-                    // instead: the Overview closes, as for this window's own.
-                    let here = self.single_window() && matches!(target, WindowTarget::Workspace(_));
-                    self.queue_launch(target);
-                    if here {
-                        self.close_overlay(attached);
-                    }
-                }
-                Effect::CloseWindow => self.close_after_reveal(),
-                Effect::StreamStopped(t) => self.mirror.stop_preview(t),
-            }
-        }
-        self.show_overview_dialog();
-    }
-
-    /// Shows the overlay's dialog as one of the window's own (so the rename,
-    /// confirmation and re-run dialogs are the existing ones). Taken from
-    /// the overlay either way: refused while a dialog is open, it is
-    /// dropped, never shown later out of context.
-    pub(super) fn show_overview_dialog(&mut self) {
-        let Some(d) = self.overview.as_mut().and_then(OverviewState::take_dialog) else {
-            return;
-        };
-        let d = match d {
-            OverviewDialog::ConfirmEnd { text, then } => Dialog::Confirm {
-                text,
-                ok: crate::end_workspace::ok_label(&then),
-                then: Confirmed::Send(vec![then]),
-            },
-            OverviewDialog::Rename { tab, title } => Dialog::Rename { tab, text: title },
-            OverviewDialog::QuitAll { text } => Dialog::Confirm {
-                text,
-                ok: "Quit and End Everything",
-                then: Confirmed::QuitAll,
-            },
-            OverviewDialog::Reopen(session) => {
-                self.run(Command::ReopenClosed(session));
-                return;
-            }
-        };
-        self.open_dialog(d);
     }
 }
