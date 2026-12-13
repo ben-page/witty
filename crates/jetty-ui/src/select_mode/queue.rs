@@ -107,16 +107,31 @@ impl MoveQueue {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Flight {
     /// Rows asked for (positive: back into history).
-    pub(super) rows: i32,
+    rows: i32,
     /// The viewport's first row start then.
-    pub(super) top: Option<Pos>,
+    top: Option<Pos>,
     /// Its display offset then.
-    pub(super) viewport_offset: u32,
+    viewport_offset: u32,
     /// When it expires unseen.
-    pub(super) deadline: f64,
+    deadline: f64,
 }
 
 impl Flight {
+    /// A flight of `rows` asked for in `v`, expiring unseen at `deadline`.
+    pub(super) fn new(rows: i32, v: &SelectView<'_>, deadline: f64) -> Self {
+        Self {
+            rows,
+            top: v.row_starts.first().copied(),
+            viewport_offset: v.viewport_offset,
+            deadline,
+        }
+    }
+
+    /// When the flight expires unseen.
+    pub(super) fn deadline(&self) -> f64 {
+        self.deadline
+    }
+
     /// Whether `v` shows the scroll landed, or that it never will. Output
     /// cannot fake a landing: at the live bottom it leaves the offset at 0
     /// (an upward scroll from there makes it positive), and a scrolled-back

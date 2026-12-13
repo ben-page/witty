@@ -313,7 +313,7 @@ impl SelectMode {
     /// asks for a frame then.
     #[must_use]
     pub fn deadline(&self) -> Option<f64> {
-        let flight = self.flight.map(|f| f.deadline);
+        let flight = self.flight.map(|f| f.deadline());
         match (flight, self.revealing) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
@@ -328,7 +328,7 @@ impl SelectMode {
         if let Some(f) = self.flight {
             if f.settled(v) {
                 self.flight = None;
-            } else if now >= f.deadline {
+            } else if now >= f.deadline() {
                 self.flight = None;
                 expired = true;
             }
@@ -407,12 +407,7 @@ impl SelectMode {
                                 return SelectOutcome::Consumed;
                             }
                             let rows = scroll_needed(target, v);
-                            self.flight = Some(Flight {
-                                rows,
-                                top: v.row_starts.first().copied(),
-                                viewport_offset: v.viewport_offset,
-                                deadline: now + SETTLE_SECS,
-                            });
+                            self.flight = Some(Flight::new(rows, v, now + SETTLE_SECS));
                             return SelectOutcome::Scroll(rows);
                         }
                     }
