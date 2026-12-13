@@ -2,7 +2,7 @@
 //! drags) is tested through its real methods instead of reimplementations.
 //!
 //! [`ClientApp::for_test`] builds the app with no window, renderer, socket,
-//! thread or config file: the link is live and ready over an in-memory
+//! thread or config file: the server connection is live and ready over an in-memory
 //! [`Connection::pair`], the settings port is the fake [`TestPort`], the cell
 //! size is the fixed [`CELL_PX`] at one pixel per point. The app runs its
 //! production `send`, `drain` and `handle`: [`ClientApp::peer`] is the
@@ -76,7 +76,7 @@ use jetty_protocol::{AttachTo, ClientEnv, ClientMsg, SplitDir, TerminalId, Works
 
 use super::dialog_frame::modal_id;
 use super::{
-    ClientApp, Dialog, Link, ProfileState, RenderChanges, ScratchUi, ShotState, empty_window,
+    ClientApp, Dialog, ProfileState, RenderChanges, ScratchUi, Server, ShotState, empty_window,
     load_bindings, raise, windows, workspaces,
 };
 use crate::conn::{Connection, Peer};
@@ -526,11 +526,11 @@ impl ClientApp {
         let (conn, peer) = Connection::pair();
         peer.ready(jetty_protocol::PROTO_VERSION);
         let mut app = Self::for_test_offline();
-        app.link = Link::Live(conn);
+        app.server = Server::Live(conn);
         app
     }
 
-    /// [`Self::for_test`] with no connection: the link failed, so nothing
+    /// [`Self::for_test`] with no connection: the server connection failed, so nothing
     /// sent reaches anyone and the window is not live.
     // One field per line, as `ClientApp::new` sets them; splitting it would
     // only scatter the fields.
@@ -557,7 +557,7 @@ impl ClientApp {
             ),
             link_pill: None,
             link_press: false,
-            link: Link::Failed(String::new()),
+            server: Server::Failed(String::new()),
             new_shortcuts: NewShortcuts::new(&bindings),
             bindings,
             profiles: ProfileState::load(&settings, None),
@@ -930,21 +930,21 @@ impl ClientApp {
     }
 
     /// The server's end of the app's in-memory connection. Panics when the
-    /// link is not live over one ([`Self::for_test_offline`]).
+    /// the connection is not live over one ([`Self::for_test_offline`]).
     pub(super) fn peer(&self) -> Peer {
-        match &self.link {
-            Link::Live(c) => c.peer().expect("an in-memory connection"),
+        match &self.server {
+            Server::Live(c) => c.peer().expect("an in-memory connection"),
             _ => panic!("the test app has no connection"),
         }
     }
 
     /// A reconnect as the window makes one: `reset` onto a new in-memory
-    /// connection, taken up (`poll_link`) and welcomed. Returns the new
+    /// connection, taken up (`poll_server`) and welcomed. Returns the new
     /// server's end; the old one keeps only what reached it before.
     pub(super) fn reconnect(&mut self) -> Peer {
         let (conn, peer) = Connection::pair();
-        self.reset(super::link::connected(conn));
-        self.poll_link();
+        self.reset(super::connection::connected(conn));
+        self.poll_server();
         peer.ready(jetty_protocol::PROTO_VERSION);
         peer
     }
@@ -953,22 +953,22 @@ impl ClientApp {
     /// is sent is queued for the server), but not welcomed yet.
     pub(super) fn for_test_connecting() -> Self {
         let mut app = Self::for_test_offline();
-        app.link = Link::Live(Connection::pair().0);
+        app.server = Server::Live(Connection::pair().0);
         app
     }
 
     /// Waits for the background connect (`restart`, `restart_server`) to
-    /// answer, then takes it up as a frame does (`poll_link`). No sleep: it
+    /// answer, then takes it up as a frame does (`poll_server`). No sleep: it
     /// waits on the connect's own channel, for at most ten seconds.
     pub(super) fn await_connect(&mut self) {
-        if let Link::Connecting(rx) = &self.link {
+        if let Server::Connecting(rx) = &self.server {
             let mut ready = crossbeam_channel::Select::new();
             ready.recv(rx);
             ready
                 .ready_timeout(Duration::from_secs(10))
                 .expect("the connect thread answers");
         }
-        self.poll_link();
+        self.poll_server();
     }
 
     /// Takes `msg` from the server as `logic` does, before this frame's keys,
@@ -1010,8 +1010,8 @@ impl ClientApp {
     /// The messages that reached the server's end since the last call;
     /// none with no connection.
     pub(super) fn take_sent(&self) -> Vec<ClientMsg> {
-        match &self.link {
-            Link::Live(c) => c.peer().map_or_else(Vec::new, |p| p.sent()),
+        match &self.server {
+            Server::Live(c) => c.peer().map_or_else(Vec::new, |p| p.sent()),
             _ => Vec::new(),
         }
     }

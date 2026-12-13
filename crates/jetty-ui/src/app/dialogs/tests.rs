@@ -371,7 +371,7 @@ fn enter_does_nothing_in_confirm_consent_or_rerun() {
         assert_eq!(app.take_sent(), Vec::new(), "{name}");
         assert!(app.dialog.is_open(), "{name}: still open");
         // Quit not started: `quit_all` sets `quitting` when connected and
-        // otherwise (the test app's link has failed) closes the window
+        // otherwise (the test app's server connection has failed) closes the window
         // with `ViewportCommand::Close`.
         assert!(!app.life.quitting(), "{name}");
         let commands = &out.viewport_output[&egui::ViewportId::ROOT].commands;
@@ -466,7 +466,7 @@ fn a_dialog_takes_the_keyboard_from_the_terminal_area() {
     frame(&mut app, 5.0, vec![press(Key::Tab)]);
     let out = frame(&mut app, 6.0, vec![press(Key::Enter)]);
     assert!(!app.dialog.is_open(), "Cancel closed it");
-    // Quit not started (the test app's failed link would close the window).
+    // Quit not started (the test app's failed connection would close the window).
     assert!(!app.life.quitting());
     let commands = &out.viewport_output[&egui::ViewportId::ROOT].commands;
     assert!(

@@ -1,4 +1,4 @@
-//! The banner's glue: [`ClientApp::current_banner`] reads the window's link, asks the model
+//! The banner's glue: [`ClientApp::current_banner`] reads the window's server connection, asks the model
 //! (`crate::banner`) what to show, [`ClientApp::draw_banner`] draws it, and [`ClientApp::later`]
 //! answers the "Later" button. An older server offers "Upgrade…" when the
 //! keeper says it can hand its terminals over, else "Restart Now…", and
@@ -7,19 +7,19 @@
 
 use egui::{Align, Color32, Frame, Layout, Margin, RichText, Stroke, Ui};
 
-use super::{ClientApp, Confirmed, Dialog, Link};
-use crate::banner::{BannerAction, LinkStatus, banner};
+use super::{ClientApp, Confirmed, Dialog, Server};
+use crate::banner::{BannerAction, ServerStatus, banner};
 use crate::conn::Connection;
 use crate::upgrade::UpgradeBanner;
 
-/// The window's link as the banner sees it.
-pub(super) fn link_status(link: &Link) -> LinkStatus<'_> {
-    match link {
-        Link::Connecting(_) => LinkStatus::Connecting,
-        Link::Failed(e) => LinkStatus::Failed(e),
-        Link::Live(_) | Link::Ended(..) => link
+/// The window's server connection as the banner sees it.
+pub(super) fn server_status(server: &Server) -> ServerStatus<'_> {
+    match server {
+        Server::Connecting(_) => ServerStatus::Connecting,
+        Server::Failed(e) => ServerStatus::Failed(e),
+        Server::Live(_) | Server::Ended(..) => server
             .state()
-            .map_or(LinkStatus::Connecting, LinkStatus::Conn),
+            .map_or(ServerStatus::Connecting, ServerStatus::Conn),
     }
 }
 
@@ -109,16 +109,16 @@ impl ClientApp {
         }
     }
 
-    /// The banner for this window: an upgrade's, else its link's.
+    /// The banner for this window: an upgrade's, else its connection's.
     pub(super) fn current_banner(&self) -> Option<(String, BannerAction)> {
         match self.upgrade_banner() {
-            UpgradeBanner::Link => {}
+            UpgradeBanner::Connection => {}
             UpgradeBanner::Hidden => return None,
             UpgradeBanner::Shows(text, action) => return Some((text, action)),
         }
-        let negotiated = self.link.conn().and_then(Connection::proto);
+        let negotiated = self.server.conn().and_then(Connection::proto);
         banner(
-            &link_status(&self.link),
+            &server_status(&self.server),
             negotiated,
             self.life.later_chosen(),
             self.upgrade_offer(),
@@ -265,7 +265,7 @@ mod tests {
         let screen = window(600.0, 400.0);
         let mut app = ClientApp::for_test();
         crate::chrome::install_fonts(&app.ctx);
-        app.link = super::super::Link::Failed("The Jetty server could not start. ".repeat(6));
+        app.server = super::super::Server::Failed("The Jetty server could not start. ".repeat(6));
         let mut out = None;
         for t in 1..=3 {
             out = Some(app.pass_in(screen, f64::from(t), Vec::new(), |app, ui| {

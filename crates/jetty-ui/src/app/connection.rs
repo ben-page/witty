@@ -1,6 +1,6 @@
-//! The connection's lifecycle as the window sees it: [`Link`], connecting on a background thread, restarting the
-//! server and picking the connection up when it is made. [`ClientApp::poll_link`] and the writes to
-//! `ClientApp::link` are here; `session` applies what the live connection delivers.
+//! The connection's lifecycle as the window sees it: [`Server`], connecting on a background thread, restarting the
+//! server and picking the connection up when it is made. [`ClientApp::poll_server`] and the writes to
+//! `ClientApp::server` are here; `session` applies what the live connection delivers.
 
 use std::sync::Arc;
 use std::thread;
@@ -17,7 +17,7 @@ use crate::latency::FrameStamps;
 use crate::overview::overlay::OverviewState;
 
 /// The connection's lifecycle as the app sees it.
-pub(super) enum Link {
+pub(super) enum Server {
     /// A background thread is connecting (and starting the server if needed).
     Connecting(Receiver<Result<Connection, UiError>>),
     /// Connected (the handshake may still be in progress).
@@ -30,7 +30,7 @@ pub(super) enum Link {
     Failed(String),
 }
 
-impl Link {
+impl Server {
     /// The connection, live or ended.
     pub(super) fn conn(&self) -> Option<&Connection> {
         match self {
@@ -66,15 +66,15 @@ impl Link {
 
 impl ClientApp {
     /// Picks up a finished background connect.
-    pub(super) fn poll_link(&mut self) {
-        let Link::Connecting(rx) = &self.link else {
+    pub(super) fn poll_server(&mut self) {
+        let Server::Connecting(rx) = &self.server else {
             return;
         };
         match rx.try_recv() {
             Ok(Ok(conn)) => {
                 self.forget_reported_focus();
                 self.empty.connected(conn.attach());
-                self.link = Link::Live(conn);
+                self.server = Server::Live(conn);
                 // An overlay opened while connecting: what it sent was
                 // dropped.
                 let again = self
@@ -91,11 +91,11 @@ impl ClientApp {
             }
             Ok(Err(e)) => {
                 tracing::warn!(error = %e, "could not connect");
-                self.link = Link::Failed(failure_text(&e));
+                self.server = Server::Failed(failure_text(&e));
             }
             Err(crossbeam_channel::TryRecvError::Empty) => {}
             Err(crossbeam_channel::TryRecvError::Disconnected) => {
-                self.link = Link::Failed(
+                self.server = Server::Failed(
                     "Could not reach the Jetty server: the connect thread ended.".into(),
                 );
             }
@@ -142,9 +142,9 @@ impl ClientApp {
         }
     }
 
-    /// The link failed for the reason `text` says, as the banner shows it.
-    pub(super) fn link_failed(&mut self, text: String) {
-        self.link = Link::Failed(text);
+    /// The connection failed for the reason `text` says, as the banner shows it.
+    pub(super) fn connection_failed(&mut self, text: String) {
+        self.server = Server::Failed(text);
     }
 
     /// Stops the older, incompatible server this window reached, then
@@ -152,10 +152,10 @@ impl ClientApp {
     /// session's state. The live connection moves to the background thread,
     /// so the server's pinned process handle outlives the closed socket.
     pub(super) fn restart_server(&mut self) {
-        let link = std::mem::replace(&mut self.link, Link::Failed(String::new()));
-        let (Link::Live(conn) | Link::Ended(conn, _)) = link else {
+        let server = std::mem::replace(&mut self.server, Server::Failed(String::new()));
+        let (Server::Live(conn) | Server::Ended(conn, _)) = server else {
             // Nothing to stop (the banner offers this only with a connection).
-            self.link = link;
+            self.server = server;
             return;
         };
         // The older server goes, and an upgrade that failed against it with it.
@@ -172,24 +172,24 @@ impl ClientApp {
         self.reset(rx);
     }
 
-    /// Waits on `rx` for the next connection: the link is connecting again.
+    /// Waits on `rx` for the next connection: the connection is connecting again.
     pub(super) fn wait_for_connection(&mut self, rx: Receiver<Result<Connection, UiError>>) {
-        self.link = Link::Connecting(rx);
+        self.server = Server::Connecting(rx);
     }
 
     /// The live connection ended as `state`: the window now shows the end.
-    /// A link replaced meanwhile (a reconnect) is left alone.
+    /// A connection replaced meanwhile (a reconnect) is left alone.
     pub(super) fn take_end(&mut self, state: ConnState) {
-        let link = std::mem::replace(&mut self.link, Link::Failed(String::new()));
-        self.link = match link {
-            Link::Live(conn) => Link::Ended(conn, state),
-            other @ (Link::Connecting(_) | Link::Ended(..) | Link::Failed(_)) => other,
+        let server = std::mem::replace(&mut self.server, Server::Failed(String::new()));
+        self.server = match server {
+            Server::Live(conn) => Server::Ended(conn, state),
+            other @ (Server::Connecting(_) | Server::Ended(..) | Server::Failed(_)) => other,
         };
     }
 }
 
 /// A connection made before the window, as [`spawn_connect`]'s result, so
-/// [`ClientApp::poll_link`] takes it up like any other.
+/// [`ClientApp::poll_server`] takes it up like any other.
 pub(super) fn connected(conn: Connection) -> Receiver<Result<Connection, UiError>> {
     let (tx, rx) = crossbeam_channel::bounded(1);
     // Cannot fail: the receiver is alive and the channel empty.

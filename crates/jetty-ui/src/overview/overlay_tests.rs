@@ -434,8 +434,8 @@ fn opening_previews_the_focused_terminal_before_the_view_arrives() {
 }
 
 #[test]
-fn a_link_that_becomes_live_gets_the_subscription_and_preview_again() {
-    // Opened before the link was live: the opening subscribe was dropped.
+fn a_connection_that_becomes_live_gets_the_subscription_and_preview_again() {
+    // Opened before the connection was live: the opening subscribe was dropped.
     let s = OverviewState::new(
         OverviewRequest::Show,
         None,

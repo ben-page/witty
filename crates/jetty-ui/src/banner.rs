@@ -1,5 +1,5 @@
 //! The banner's rules: what it says and which buttons it offers for each
-//! state of the link, as a pure decision ([`banner`]) the view draws. An
+//! state of the server connection, as a pure decision ([`banner`]) the view draws. An
 //! older server offers "Upgrade…" when the keeper says it can hand its
 //! terminals over, else "Restart Now…", and "Later" (the window's glue is in
 //! `app/banner.rs`, where an upgrade's own banners come first).
@@ -9,8 +9,8 @@ use std::cmp::Ordering;
 
 use crate::conn::ConnState;
 
-/// The link as the banner sees it, so [`banner`] needs no socket.
-pub(crate) enum LinkStatus<'a> {
+/// The server connection as the banner sees it, so [`banner`] needs no socket.
+pub(crate) enum ServerStatus<'a> {
     Connecting,
     Failed(&'a str),
     Conn(ConnState),
@@ -50,46 +50,46 @@ pub(crate) enum BannerAction {
     EndOldOrKeep,
 }
 
-/// Whether `link` (welcomed at `negotiated`) reached an older server: one
+/// Whether `server` (welcomed at `negotiated`) reached an older server: one
 /// that refused this window as older, or welcomed it at an older protocol.
-pub(crate) fn older_server(link: &LinkStatus, negotiated: Option<u32>) -> bool {
-    match link {
-        LinkStatus::Conn(ConnState::Incompatible { server_proto, .. }) => {
+pub(crate) fn older_server(server: &ServerStatus, negotiated: Option<u32>) -> bool {
+    match server {
+        ServerStatus::Conn(ConnState::Incompatible { server_proto, .. }) => {
             *server_proto < PROTO_VERSION
         }
-        LinkStatus::Conn(ConnState::Ready) => negotiated.is_some_and(|n| n < PROTO_VERSION),
-        LinkStatus::Connecting | LinkStatus::Failed(_) | LinkStatus::Conn(_) => false,
+        ServerStatus::Conn(ConnState::Ready) => negotiated.is_some_and(|n| n < PROTO_VERSION),
+        ServerStatus::Connecting | ServerStatus::Failed(_) | ServerStatus::Conn(_) => false,
     }
 }
 
-/// What the banner shows for `link`, given the negotiated protocol version
+/// What the banner shows for `server`, given the negotiated protocol version
 /// (`None` before `Welcome`), whether the user chose Later on a connected
 /// window, and what the keeper said about an older server (`offer`).
 pub(crate) fn banner(
-    link: &LinkStatus,
+    server: &ServerStatus,
     negotiated: Option<u32>,
     later: bool,
     offer: UpgradeOffer,
 ) -> Option<(String, BannerAction)> {
-    match link {
-        LinkStatus::Connecting | LinkStatus::Conn(ConnState::Connecting) => {
+    match server {
+        ServerStatus::Connecting | ServerStatus::Conn(ConnState::Connecting) => {
             Some(("Connecting to the Jetty server…".into(), BannerAction::None))
         }
-        LinkStatus::Failed(text) => Some(((*text).to_owned(), BannerAction::Reconnect)),
-        LinkStatus::Conn(ConnState::ServerGone) => {
+        ServerStatus::Failed(text) => Some(((*text).to_owned(), BannerAction::Reconnect)),
+        ServerStatus::Conn(ConnState::ServerGone) => {
             Some(("The Jetty server stopped.".into(), BannerAction::Reconnect))
         }
-        LinkStatus::Conn(ConnState::Incompatible {
+        ServerStatus::Conn(ConnState::Incompatible {
             server_version,
             server_proto,
         }) => Some(incompatible_banner(server_version, *server_proto, offer)),
         // Unreachable while one protocol version is supported: the window
         // works, and the server is older than this build.
-        LinkStatus::Conn(ConnState::Ready) => match negotiated {
+        ServerStatus::Conn(ConnState::Ready) => match negotiated {
             Some(n) if n < PROTO_VERSION && !later => Some(older_connected_banner(n, offer)),
             _ => None,
         },
-        LinkStatus::Conn(ConnState::Closed | ConnState::HandedOff) => None,
+        ServerStatus::Conn(ConnState::Closed | ConnState::HandedOff) => None,
     }
 }
 
@@ -203,8 +203,8 @@ mod tests {
     /// The keeper offers no upgrade: the banner as before the keeper.
     const R: UpgradeOffer = UpgradeOffer::RestartNow;
 
-    fn incompatible(server_proto: u32) -> LinkStatus<'static> {
-        LinkStatus::Conn(ConnState::Incompatible {
+    fn incompatible(server_proto: u32) -> ServerStatus<'static> {
+        ServerStatus::Conn(ConnState::Incompatible {
             server_version: "0.0.9".into(),
             server_proto,
         })
@@ -248,7 +248,7 @@ mod tests {
     fn a_server_of_this_version_is_told_apart_by_its_protocol() {
         let ours = env!("CARGO_PKG_VERSION");
         let same = |server_proto| {
-            LinkStatus::Conn(ConnState::Incompatible {
+            ServerStatus::Conn(ConnState::Incompatible {
                 server_version: ours.into(),
                 server_proto,
             })
@@ -277,7 +277,7 @@ mod tests {
 
     #[test]
     fn connected_on_an_older_protocol_offers_later_that_hides() {
-        let ready = || LinkStatus::Conn(ConnState::Ready);
+        let ready = || ServerStatus::Conn(ConnState::Ready);
         let (text, action) = banner(&ready(), Some(P - 1), false, R).expect("banner");
         assert_eq!(
             action,
@@ -298,7 +298,7 @@ mod tests {
 
     #[test]
     fn connected_on_this_protocol_shows_nothing() {
-        let ready = LinkStatus::Conn(ConnState::Ready);
+        let ready = ServerStatus::Conn(ConnState::Ready);
         assert_eq!(banner(&ready, Some(P), false, R), None);
         assert_eq!(banner(&ready, None, false, R), None);
     }
@@ -306,19 +306,19 @@ mod tests {
     #[test]
     fn the_other_states_keep_their_actions() {
         assert_eq!(
-            banner(&LinkStatus::Conn(ConnState::ServerGone), None, false, R).map(|b| b.1),
+            banner(&ServerStatus::Conn(ConnState::ServerGone), None, false, R).map(|b| b.1),
             Some(BannerAction::Reconnect)
         );
         assert_eq!(
-            banner(&LinkStatus::Failed("x"), None, false, R),
+            banner(&ServerStatus::Failed("x"), None, false, R),
             Some(("x".to_owned(), BannerAction::Reconnect))
         );
         assert_eq!(
-            banner(&LinkStatus::Connecting, None, false, R).map(|b| b.1),
+            banner(&ServerStatus::Connecting, None, false, R).map(|b| b.1),
             Some(BannerAction::None)
         );
         assert_eq!(
-            banner(&LinkStatus::Conn(ConnState::Closed), None, false, R),
+            banner(&ServerStatus::Conn(ConnState::Closed), None, false, R),
             None
         );
     }

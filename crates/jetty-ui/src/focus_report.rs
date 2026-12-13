@@ -40,9 +40,9 @@ pub fn focus_changes(
     out.extend(is.map(|t| (t, true)));
 }
 
-/// The focus to remember after a frame that observed `after`. While the link
+/// The focus to remember after a frame that observed `after`. While the connection
 /// is not `live` a report would be dropped, so the state stays at `before`
-/// and the change is reported once the link is up.
+/// and the change is reported once the connection is up.
 #[must_use]
 pub fn remembered_focus(before: ReportedFocus, after: ReportedFocus, live: bool) -> ReportedFocus {
     if live { after } else { before }
@@ -139,7 +139,7 @@ mod tests {
     }
 
     #[test]
-    fn focus_is_not_remembered_while_the_link_is_down() {
+    fn focus_is_not_remembered_while_the_connection_is_down() {
         let (before, after) = (ReportedFocus::default(), state(true, Some(1)));
         assert_eq!(remembered_focus(before, after, false), before);
         assert_eq!(remembered_focus(before, after, true), after);

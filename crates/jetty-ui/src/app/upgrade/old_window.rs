@@ -44,14 +44,14 @@ impl ClientApp {
         self.ctx.request_repaint();
     }
 
-    /// From `logic`, at `now`: a window under the overlay whose link ended (the older server gone without a word)
-    /// or that has waited [`UPGRADING_WAIT`] leaves it; the link's banner shows again, and for
+    /// From `logic`, at `now`: a window under the overlay whose connection ended (the older server gone without a word)
+    /// or that has waited [`UPGRADING_WAIT`] leaves it; the connection's banner shows again, and for
     /// [`crate::AWAIT_SERVER`] a reconnect starts no server. Asks for a frame when the bound is due.
     pub(in crate::app) fn leave_silent_upgrade(&mut self, now: Instant) {
         let Some(since) = self.upgrade.upgrading_since() else {
             return;
         };
-        let ended = !matches!(self.link, super::super::Link::Live(_));
+        let ended = !matches!(self.server, super::super::Server::Live(_));
         let waited = now.saturating_duration_since(since);
         if !ended && waited < UPGRADING_WAIT {
             self.ctx
@@ -161,7 +161,7 @@ impl ClientApp {
         tracing::warn!(error = %e, "could not relaunch as the new build");
         self.upgrade.serve();
         self.upgrade.hold_server_start(Instant::now());
-        self.link_failed(format!(
+        self.connection_failed(format!(
             "Could not reopen this window as the new version: {e}. Its terminals run on in the new \
              version; launching Jetty shows them."
         ));

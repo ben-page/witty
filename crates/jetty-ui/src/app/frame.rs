@@ -10,7 +10,7 @@ use crate::conn::ConnState;
 
 impl ClientApp {
     /// One pass of the window's logic at `now` (the frame's time, read once
-    /// by its caller), in its order: the window session, the link, the
+    /// by its caller), in its order: the window session, the server connection, the
     /// server's messages, the link worker's replies, a `Raise`, the window
     /// focus and settings work, the tokens and launches, a dropped tab, the
     /// title, then the closes.
@@ -21,7 +21,7 @@ impl ClientApp {
         now: Instant,
     ) {
         self.pump_window_session(frame);
-        self.poll_link();
+        self.poll_server();
         // Here rather than in `ui`: eframe calls only `logic` while the
         // window is hidden, and the reader thread keeps delivering.
         self.drain();

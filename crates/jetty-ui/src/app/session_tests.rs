@@ -22,7 +22,7 @@ use jetty_render::ViewKey;
 use super::overview_tests::with_two_cards;
 use super::panes::pane_lane;
 use super::test_support::{AREA, FrameIn, split, term, term_view, with_scratch};
-use super::{ClientApp, Link, WindowLaunch, WindowTarget, link};
+use super::{ClientApp, Server, WindowLaunch, WindowTarget, connection};
 use crate::banner::BannerAction;
 use crate::command::Command;
 use crate::conn::{ConnState, Connection, Peer, UiError};
@@ -80,7 +80,7 @@ fn a_message_sent_while_ready_reaches_the_peer_and_one_sent_offline_does_not() {
     app.send(ClientMsg::Detach);
     assert_eq!(peer.sent(), [ClientMsg::Detach]);
 
-    // The server goes: the link stays, and what is sent goes nowhere.
+    // The server goes: the connection stays, and what is sent goes nowhere.
     peer.end(ConnState::ServerGone);
     app.send(ClientMsg::Detach);
     // The window takes the end in-band, as its frame's drain does.
@@ -91,16 +91,16 @@ fn a_message_sent_while_ready_reaches_the_peer_and_one_sent_offline_does_not() {
     // Sent while still connecting: the connection that arrives never hears it.
     let mut app = ClientApp::for_test_offline();
     let (conn, peer) = Connection::pair();
-    app.link = Link::Connecting(link::connected(conn));
+    app.server = Server::Connecting(connection::connected(conn));
     app.send(ClientMsg::Detach);
     assert_eq!(app.conn_state(), None);
-    app.poll_link();
+    app.poll_server();
     peer.ready(PROTO_VERSION);
     assert_eq!(app.conn_state(), Some(ConnState::Ready));
     assert_eq!(
         peer.sent(),
         [],
-        "nothing was queued before the link was live"
+        "nothing was queued before the connection was live"
     );
     app.send(ClientMsg::Detach);
     assert_eq!(peer.sent(), [ClientMsg::Detach]);
@@ -162,12 +162,12 @@ fn an_incompatible_end_taken_in_band_can_restart_the_server() {
     });
     app.drain();
     assert!(matches!(
-        app.link,
-        Link::Ended(_, ConnState::Incompatible { .. })
+        app.server,
+        Server::Ended(_, ConnState::Incompatible { .. })
     ));
     app.restart_server();
     assert!(
-        matches!(app.link, Link::Connecting(_)),
+        matches!(app.server, Server::Connecting(_)),
         "the ended connection went to the restart"
     );
 }

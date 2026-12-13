@@ -21,8 +21,8 @@ use crate::selection::SelectionState;
 use crate::settings_state::SettingsState;
 
 use super::{
-    AppError, AppOptions, ClientApp, GridFit, ProfileState, ScratchUi, ShotState, dialog_slot,
-    empty_window, galley_cache, help, link, link_worker, load_bindings, raise,
+    AppError, AppOptions, ClientApp, GridFit, ProfileState, ScratchUi, ShotState, connection,
+    dialog_slot, empty_window, galley_cache, help, link_worker, load_bindings, raise,
     render_changes::RenderChanges, windows, workspaces,
 };
 
@@ -107,7 +107,7 @@ impl ClientApp {
             let wake = ctx.clone();
             pre.conn
                 .set_repaint(Box::new(move || wake.request_repaint()));
-            (link::connected(pre.conn), pre.trace)
+            (connection::connected(pre.conn), pre.trace)
         } else {
             let trace = Arc::new(FrameStamps::new(opts.latency_trace));
             let start = if opts.relaunched {
@@ -115,7 +115,7 @@ impl ClientApp {
             } else {
                 crate::ServerStart::IfNoneAnswers
             };
-            let rx = link::spawn_connect(
+            let rx = connection::spawn_connect(
                 &opts.connect,
                 opts.attach,
                 first.clone().unwrap_or_default(),
@@ -126,7 +126,7 @@ impl ClientApp {
             );
             (rx, trace)
         };
-        let link = link::Link::Connecting(rx);
+        let server = connection::Server::Connecting(rx);
         // A window started from the desktop never ran the shell's startup files, where `$EDITOR` is often set.
         let ask_login_shell = opts.editor_env.visual.is_none() && opts.editor_env.editor.is_none();
         let mut app = Self {
@@ -149,7 +149,7 @@ impl ClientApp {
             links: crate::links::LinkState::default(),
             link_pill: None,
             link_press: false,
-            link,
+            server,
             chrome,
             bindings,
             new_shortcuts,

@@ -19,7 +19,7 @@ use jetty_config::PanelSide;
 use jetty_protocol::{EntryStateView, ServerMsg, TerminalId};
 
 use super::galley_cache::{AtlasState, LayoutCache, LayoutKey};
-use super::{ClientApp, Link};
+use super::{ClientApp, Server};
 use crate::activity::{
     ActivityPanel, OutputView, RowView, commands, commands_pill, row_text, running_duration,
 };
@@ -78,7 +78,7 @@ impl ClientApp {
         let panel = self.mirror.activity_panel_entry(term);
         panel.apply(msg);
         let requests = panel.take_requests();
-        if let Link::Live(c) = &self.link {
+        if let Server::Live(c) = &self.server {
             requests.for_each(|m| c.send(m));
         } else {
             requests.for_each(drop);

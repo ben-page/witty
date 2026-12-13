@@ -1,4 +1,4 @@
-//! The server's messages (the connection itself is `link`): workspace views, screen updates, copied
+//! The server's messages (the connection itself is `connection`): workspace views, screen updates, copied
 //! text, Recently closed, busy flags, notices, windows to open, tabs other windows dropped,
 //! search answers (for the search bar), the link under the pointer (see
 //! `links`) and activity; the Overview's views, requests and preview updates;
@@ -13,7 +13,7 @@ use jetty_protocol::{AttachTo, PosRange, ServerMsg, TerminalId, WorkspaceView};
 use jetty_render::ViewKey;
 
 use super::scratch::selection_survives_scratch;
-use super::{ClientApp, Link};
+use super::{ClientApp, Server};
 use crate::conn::{Connection, Incoming, UiError};
 use crate::consent::OpenDialog;
 use crate::mirror::UpdateRoute;
@@ -78,7 +78,7 @@ impl ClientApp {
     /// arrives after every message before it.
     pub(super) fn drain(&mut self) {
         let mut end = None;
-        if let Link::Live(c) = &self.link {
+        if let Server::Live(c) = &self.server {
             for item in c.try_iter() {
                 match item {
                     Incoming::Msg(msg) => self.inbox.push(msg),

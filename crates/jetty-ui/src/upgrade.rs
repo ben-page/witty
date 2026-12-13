@@ -21,7 +21,7 @@
 //! ([`CarriedText`]; the primary selection is not carried: egui cannot read it back). `UpgradeAborted` instead drops
 //! the overlay and leaves a warning: the terminals stay with this build, closing the window ends them (each close
 //! confirms with the list), and nothing leaves them unseen (no new window, workspace switch, move or tab dropped
-//! outside). A link that ends under the overlay, or [`UPGRADING_WAIT`] without a word, takes the overlay away too;
+//! outside). A connection that ends under the overlay, or [`UPGRADING_WAIT`] without a word, takes the overlay away too;
 //! for [`crate::AWAIT_SERVER`] after that (or after a failed relaunch) a reconnect starts no server: the new one may
 //! be about to bind.
 //!
@@ -67,11 +67,11 @@ pub(crate) struct Ran {
 /// What an upgrade does to the banner.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum UpgradeBanner {
-    /// Nothing: the link's banner shows.
-    Link,
+    /// Nothing: the connection's banner shows.
+    Connection,
     /// No banner: the overlay speaks for the window.
     Hidden,
-    /// This banner, in place of the link's.
+    /// This banner, in place of the connection's.
     Shows(String, BannerAction),
 }
 
@@ -282,7 +282,7 @@ impl UpgradeUi {
         }
     }
 
-    /// The banner an upgrade puts up in place of the link's, for a window whose link is `ready` (welcomed) and
+    /// The banner an upgrade puts up in place of the connection's, for a window whose connection is `ready` (welcomed) and
     /// reached an `older` server.
     pub(crate) fn banner(&self, ready: bool, older: bool) -> UpgradeBanner {
         match &self.old {
@@ -305,7 +305,7 @@ impl UpgradeUi {
             Run::Failed { line, .. } if older => {
                 UpgradeBanner::Shows(text::failed_text(line), BannerAction::EndOldOrKeep)
             }
-            Run::Idle | Run::Busy | Run::Failed { .. } => UpgradeBanner::Link,
+            Run::Idle | Run::Busy | Run::Failed { .. } => UpgradeBanner::Connection,
         }
     }
 

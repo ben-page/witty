@@ -8,7 +8,7 @@ use std::thread;
 use crossbeam_channel::bounded;
 use jetty_protocol::AttachTo;
 
-use super::super::banner::link_status;
+use super::super::banner::server_status;
 use super::super::{ClientApp, Confirmed, Dialog};
 use crate::banner::{UpgradeOffer, older_server};
 use crate::conn::{ConnState, Connection, ServerStart};
@@ -35,10 +35,10 @@ impl ClientApp {
         }
     }
 
-    /// Whether this window's link is to an older server: refused by it, or welcomed at an older protocol.
+    /// Whether this window's server connection is to an older server: refused by it, or welcomed at an older protocol.
     fn reached_older_server(&self) -> bool {
-        let negotiated = self.link.conn().and_then(Connection::proto);
-        older_server(&link_status(&self.link), negotiated)
+        let negotiated = self.server.conn().and_then(Connection::proto);
+        older_server(&server_status(&self.server), negotiated)
     }
 
     /// Starts asking the keeper whether the older server this window reached can hand over.
@@ -46,7 +46,7 @@ impl ClientApp {
         if !self.upgrade.unasked() || !self.reached_older_server() {
             return;
         }
-        let Some(pid) = self.link.conn().and_then(Connection::server_pid) else {
+        let Some(pid) = self.server.conn().and_then(Connection::server_pid) else {
             // Not identified: it cannot be matched to the keeper's list.
             self.upgrade.offer_known(UpgradeOffer::RestartNow);
             return;
@@ -85,7 +85,7 @@ impl ClientApp {
 
     /// Runs the upgrade on a background thread; the banner says so until it ends.
     pub(in crate::app) fn start_upgrade(&mut self) {
-        let old = self.link.conn().and_then(Connection::server_pid);
+        let old = self.server.conn().and_then(Connection::server_pid);
         let (tx, rx) = bounded(1);
         let port = std::sync::Arc::clone(&self.upgrader);
         let ctx = self.ctx.clone();
@@ -109,7 +109,7 @@ impl ClientApp {
     }
 
     /// The upgrade ended: after a takeover the window connects on the Overview; after a failure it connects as a
-    /// launch does; neither starts a server. Another upgrade in progress leaves the link as it is.
+    /// launch does; neither starts a server. Another upgrade in progress leaves the connection as it is.
     fn upgrade_ran(&mut self, ran: Ran) {
         tracing::info!(outcome = ?ran.outcome, "the upgrade ended");
         match ran.outcome {
@@ -147,7 +147,7 @@ impl ClientApp {
         self.upgrade.forget_run();
     }
 
-    /// The banner an upgrade puts up in place of the link's, if any.
+    /// The banner an upgrade puts up in place of the connection's, if any.
     pub(in crate::app) fn upgrade_banner(&self) -> UpgradeBanner {
         let ready = self.conn_state() == Some(ConnState::Ready);
         self.upgrade.banner(ready, self.reached_older_server())

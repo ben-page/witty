@@ -202,7 +202,7 @@ impl OverviewState {
         ]
     }
 
-    /// What the overlay asks of a link that just became live: the window
+    /// What the overlay asks of a connection that just became live: the window
     /// drops messages while it is not, so a subscribe (and preview) sent
     /// while connecting never reached the server.
     pub(crate) fn resubscribe(&self) -> Vec<ClientMsg> {

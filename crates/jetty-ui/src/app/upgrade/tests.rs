@@ -17,7 +17,7 @@ use jetty_protocol::{
 };
 
 use super::super::test_support::{AREA, FrameIn, split, tabs, term, term_view};
-use super::super::{ClientApp, Confirmed, Dialog, Link};
+use super::super::{ClientApp, Confirmed, Dialog, Server};
 use crate::banner::BannerAction;
 use crate::command::Command;
 use crate::conn::{ConnState, ConnectRequest, Connection};
@@ -98,7 +98,7 @@ impl UpgradePort for FakeUpgrade {
 fn refused_by_older(fake: &FakeUpgrade) -> ClientApp {
     let mut app = ClientApp::for_test_offline();
     app.upgrader = Arc::new(fake.clone());
-    app.link = Link::Live(refusing_older());
+    app.server = Server::Live(refusing_older());
     app.drain();
     app
 }
@@ -235,7 +235,7 @@ fn without_one_offers_restart_now() {
         server_version: "0.0.9".into(),
         server_proto: P - 1,
     });
-    app.link = Link::Live(conn);
+    app.server = Server::Live(conn);
     app.drain();
     app.poll_upgrade();
     assert_eq!(

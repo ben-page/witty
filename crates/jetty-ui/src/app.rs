@@ -29,8 +29,8 @@
 //! Submodules: `options` (what the composition root hands the app:
 //! [`AppOptions`], [`first_launch`], [`native_options`]), `new`
 //! ([`ClientApp::new`]), `bindings` (the configured key bindings and the
-//! profiles' state), `link` (the connection's lifecycle: connecting,
-//! restarting, the link's end), `pace` (`Pace`, `FrameDone` and the latency
+//! profiles' state), `connection` (the connection's lifecycle: connecting,
+//! restarting, the connection's end), `pace` (`Pace`, `FrameDone` and the latency
 //! trace), `screenshot` (the `--screenshot` debug option), `frame` (the two
 //! frame functions eframe calls, `logic_frame` and `ui_frame`), `session`
 //! (the server's messages), `keys` (keyboard routing, focus movement, tab
@@ -53,7 +53,7 @@
 //! drags), `scrollbar` (the scrollbar in the window), `chrome` (the menu bar,
 //! banner and tab bar drawn, the window's title and opacity), `panes` (the
 //! panes drawn: geometry, grids, paint, separators), `banner` (the banner's
-//! glue: its link, its "Later", its drawing), `notice` (the notice line and
+//! glue: its connection, its "Later", its drawing), `notice` (the notice line and
 //! the resize-mode hint), `render_changes` (what the renderer picks up when
 //! it is next locked), `scratch` (the drop-down scratch terminal), `windows`
 //! (opening windows, dragging tabs between them), `workspaces` (the workspace
@@ -87,6 +87,7 @@ mod bindings;
 mod chrome;
 mod client_state;
 mod command;
+mod connection;
 mod consent;
 mod dialog_frame;
 mod dialog_slot;
@@ -113,7 +114,6 @@ mod key_text_tests;
 #[cfg(test)]
 mod keypad_tests;
 mod keys;
-mod link;
 mod link_pill;
 mod link_worker;
 mod links;
@@ -192,8 +192,8 @@ use crate::selection::SelectionState;
 use crate::settings_state::SettingsState;
 pub use crate::window_target::WindowTarget;
 use bindings::{ProfileState, load_bindings};
+use connection::Server;
 use dialogs::{Confirmed, Dialog, PasteFrom};
-use link::Link;
 use options::not_launched;
 pub use options::{
     AppError, AppOptions, EditorVars, OpenWindow, Screenshot, WindowLaunch, first_launch,
@@ -250,7 +250,7 @@ pub struct ClientApp {
     /// A Ctrl+click opened a link: its primary release is Jetty's too, never reported or ending a
     /// selection.
     link_press: bool,
-    link: Link,
+    server: Server,
     /// The latency trace's arrival stamps, shared with every connection's
     /// reader.
     trace: Arc<FrameStamps>,
@@ -385,13 +385,13 @@ impl ClientApp {
         self.settings.set_errors(errors);
     }
 
-    /// The connection state as this window has taken it ([`Link::state`]);
+    /// The connection state as this window has taken it ([`Server::state`]);
     /// `None` while connecting or after a failure.
     fn conn_state(&self) -> Option<ConnState> {
-        self.link.state()
+        self.server.state()
     }
 
-    /// Whether the link is live (the handshake may still be in progress).
+    /// Whether the server connection is live (the handshake may still be in progress).
     fn is_live(&self) -> bool {
         self.conn_state().is_some()
     }
@@ -410,13 +410,13 @@ impl ClientApp {
         {
             return;
         }
-        if let Link::Live(c) = &self.link {
+        if let Server::Live(c) = &self.server {
             c.send(msg);
         }
     }
 
     /// Tells the server which terminal gained or lost focus
-    /// this frame, once the link is live. A release owed to a terminal is dropped on any change: it
+    /// this frame, once the connection is live. A release owed to a terminal is dropped on any change: it
     /// must not go to another terminal. Runs in `logic` (a hidden window
     /// too) and again at the end of `ui`, for a change the frame made; a
     /// change is reported once.
