@@ -27,6 +27,14 @@ struct FakeHeld {
 thread_local! {
     /// Every signal a [`FakeHeld`] on this thread was asked to send, in order.
     static SIGNALS: RefCell<Vec<Signal>> = const { RefCell::new(Vec::new()) };
+    /// How many more copies a [`FakeHeld`] on this thread makes before every copy fails; `None`: no limit.
+    static COPIES_LEFT: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+/// From now on, on this test's thread, `n` more copies of held descriptors succeed and every later one fails (out
+/// of descriptors, say).
+fn copies_fail_after(n: usize) {
+    COPIES_LEFT.with(|left| left.set(Some(n)));
 }
 
 /// Every signal sent to a held program on this test's thread so far.
@@ -43,6 +51,11 @@ impl Hold for FakeHeld {
     }
 
     fn copies(&self) -> io::Result<[OwnedFd; 2]> {
+        let left = COPIES_LEFT.with(std::cell::Cell::get);
+        if left == Some(0) {
+            return Err(io::Error::from_raw_os_error(24));
+        }
+        COPIES_LEFT.with(|l| l.set(left.map(|n| n - 1)));
         let master = self
             .master
             .as_ref()

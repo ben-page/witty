@@ -357,7 +357,8 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             }
             ToKeeper::TakeOrphans => {
                 let taken = self.table.take_orphans(peer);
-                send_terminals(&out, peer, taken);
+                send_copies(&out, peer, taken);
+                out.send(Out::plain(FromKeeper::OrphansDone));
             }
             ToKeeper::List => {
                 out.send(Out::plain(FromKeeper::Held {
@@ -459,8 +460,11 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
     }
 }
 
-/// Sends server `server` (on `out`) copies of each terminal it was given, as `Orphan` items, then `OrphansDone`.
-fn send_terminals<H: Hold>(out: &Outbox, server: u32, taken: Vec<(TerminalId, u32, &H)>) {
+/// Sends server `server` (on `out`) copies of each terminal it was given, as `Orphan` items, and no end of the list
+/// (`OrphansDone`): the caller decides that. `false` when a terminal's copies could not be made (logged), so the list
+/// misses it.
+fn send_copies<H: Hold>(out: &Outbox, server: u32, taken: Vec<(TerminalId, u32, &H)>) -> bool {
+    let mut whole = true;
     for (terminal, pid, held) in taken {
         match held.copies() {
             Ok(fds) => {
@@ -472,10 +476,11 @@ fn send_terminals<H: Hold>(out: &Outbox, server: u32, taken: Vec<(TerminalId, u3
             }
             Err(e) => {
                 tracing::error!(terminal = terminal.0, error = %e, "a terminal's descriptors cannot be copied");
+                whole = false;
             }
         }
     }
-    out.send(Out::plain(FromKeeper::OrphansDone));
+    whole
 }
 
 #[cfg(test)]

@@ -185,6 +185,47 @@ fn take_terminals_moves_ownership_and_returns_the_fds() {
     assert_eq!(other.server.msgs(), [FromKeeper::OrphansDone]);
 }
 
+/// A terminal whose descriptors cannot be copied would run unseen: given to the new server but never sent to it, and
+/// with no screen to name it (fallback step 3) the new server could not tell. The list is left without its end, so
+/// the new server takes it as incomplete and aborts; its failed result gives every terminal back to the old server.
+#[test]
+fn a_failed_copy_leaves_the_list_unended_and_the_abort_gives_the_terminals_back() {
+    let mut rig = Rig::new();
+    let (old, new, programs) = paired(&mut rig);
+    // The first terminal's copies are made (master and pidfd), then every copy fails.
+    super::copies_fail_after(1);
+    let take = ToKeeper::TakeTerminals { from: old.pid };
+    assert_eq!(rig.msg(&new.server, take, vec![]), Flow::Go);
+    assert_eq!(
+        new.server.msgs(),
+        [FromKeeper::Orphan {
+            terminal: TerminalId(1),
+            pid: 500
+        }],
+        "the list ends without OrphansDone"
+    );
+
+    let result = ToKeeper::TakeOverResult {
+        ok: false,
+        text: "the keeper's list of terminals is incomplete".into(),
+    };
+    assert_eq!(rig.msg(&new.server, result, vec![]), Flow::Go);
+    let _ = old.starter.received();
+    assert_eq!(rig.msg(&old.starter, ToKeeper::List, vec![]), Flow::Go);
+    let Some(FromKeeper::Held { terminals }) = old.starter.msgs().pop() else {
+        panic!("no list");
+    };
+    assert_eq!(terminals.len(), 2, "{terminals:?}");
+    assert!(
+        terminals.iter().all(|t| t.server == old.pid),
+        "given back: {terminals:?}"
+    );
+    assert!(
+        programs.iter().all(|p| !p.hung_up()),
+        "a program was hung up"
+    );
+}
+
 #[test]
 fn the_new_servers_result_reaches_its_starter_and_the_old_server_retires() {
     let mut rig = Rig::new();

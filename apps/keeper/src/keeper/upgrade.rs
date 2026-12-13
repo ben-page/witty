@@ -12,7 +12,7 @@ use jetty_protocol::TerminalId;
 use jetty_protocol::handoff::TAKEOVER_TEXT;
 use jetty_protocol::keeper::FromKeeper;
 
-use super::{Hold, Keeper, Outbox, Processes, send_terminals};
+use super::{Hold, Keeper, Outbox, Processes, send_copies};
 use crate::conn::Out;
 use crate::{Flow, TakeoverError};
 
@@ -104,7 +104,10 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
     }
 
     /// Server `peer` (on `out`) takes server `from`'s terminals, as the upgrade's new server; any other asker is
-    /// sent none.
+    /// sent none. A terminal whose copies cannot be made leaves the list without its end (`OrphansDone`): the new
+    /// server, which owns it now but cannot read it, takes the list as incomplete and aborts, and its failed result
+    /// gives every terminal back to the old server (`end_takeover`). Ended, the list would let the program run with
+    /// no server reading it.
     pub(super) fn take_terminals(&mut self, peer: u32, out: &Outbox, from: u32) {
         if self.table.takeover() != Some((from, peer)) {
             tracing::warn!(
@@ -114,7 +117,15 @@ impl<H: Hold, P: Processes> Keeper<H, P> {
             );
         }
         let taken = self.table.take_terminals(from, peer);
-        send_terminals(out, peer, taken);
+        if send_copies(out, peer, taken) {
+            out.send(Out::plain(FromKeeper::OrphansDone));
+        } else {
+            tracing::warn!(
+                server = peer,
+                from,
+                "a terminal could not be handed over; the list stays unended, so the upgrade aborts"
+            );
+        }
     }
 
     /// Server `peer` reports its upgrade's end: the table settles who owns what, and the starter is told.
