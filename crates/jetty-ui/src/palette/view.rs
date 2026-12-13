@@ -24,6 +24,11 @@ pub(super) fn shortcut_color(visuals: &egui::Visuals, highlighted: bool) -> egui
     }
 }
 
+/// The palette's modal (an egui `Area`, in egui's memory).
+pub(crate) fn modal_id() -> Id {
+    Id::unique("jetty-palette")
+}
+
 /// What the keys of this frame asked for.
 struct Keys {
     close: bool,
@@ -152,7 +157,7 @@ pub fn show(
     let mut query = std::mem::take(&mut p.query);
     let mut changed = false;
     let mut mouse = RowMouse::default();
-    let res = Modal::new(Id::unique("jetty-palette")).show(ctx, |ui| {
+    let res = Modal::new(modal_id()).show(ctx, |ui| {
         ui.set_width(width);
         let edit = ui.add(
             TextEdit::singleline(&mut query)

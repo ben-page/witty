@@ -146,7 +146,7 @@ impl ClientApp {
     fn draw_bars(&mut self, ui: &Ui, scratch: bool) {
         let (now, hover) = ui.input(|i| (i.time, i.pointer.hover_pos()));
         let layer = ui.layer_id();
-        let hover = hover.filter(|p| self.ctx.layer_id_at(*p) == Some(layer));
+        let hover = hover.filter(|p| self.layer_at(*p) == Some(layer));
         let hover_term = hover.and_then(|p| self.top_pane(p)).map(|p| p.term);
         let visuals = ui.visuals();
         let (thumb_color, track_color) = (visuals.weak_text_color(), visuals.extreme_bg_color);

@@ -356,9 +356,7 @@ fn drags_end_when(open: fn(&mut ClientApp), close: fn(&mut ClientApp)) {
         )]
     );
     close(&mut app);
-    // A frame with the dialog gone: until one runs, egui still finds the dialog's layer over
-    // the thumb, and it takes the press (#437's ledger).
-    app.settle();
+    // The first frame after the close (#503).
     let t = thumb_of(&app, term(1));
     app.press_at(t.center());
     assert!(app.pointer.scroll_drag().is_some());
@@ -906,6 +904,91 @@ fn drags_end_when_the_overview_opens() {
         },
         |app| app.overview = None,
     );
+}
+
+// --- The first frame after a dialog closes (#503) ---
+//
+// egui still finds the closed dialog's layer there; a press reaches what is under it now. Each
+// test closes the dialog both ways: between frames, and by its own button in a frame of its own.
+
+#[test]
+fn a_thumb_pressed_in_the_first_frame_after_a_dialog_closes_drags() {
+    for by_button in [false, true] {
+        let mut app = stacked_with_panel();
+        app.add_term(term(1), term_view(80, 24, 100, 0));
+        app.settle();
+        let t = thumb_of(&app, term(1));
+        app.close_a_dialog_over(t.center(), by_button);
+        app.press_at(t.center());
+        assert!(
+            app.pointer.scroll_drag().is_some(),
+            "the thumb took no press (closed by its button: {by_button})"
+        );
+        let up = t.center() - egui::vec2(0.0, 100.0);
+        let target = drag_target(&app, term(1), up.y);
+        app.move_to(up);
+        assert!(
+            app.take_sent().contains(&scroll_to_offset(target)),
+            "the drag scrolled (closed by its button: {by_button})"
+        );
+    }
+}
+
+#[test]
+fn a_pane_pressed_in_the_first_frame_after_a_dialog_closes_takes_the_keyboard() {
+    for by_button in [false, true] {
+        let mut app = stacked_with_panel();
+        app.mirror.focus(term(2));
+        app.settle();
+        let p = app.pane_rects(term(1)).0.center();
+        app.close_a_dialog_over(p, by_button);
+        app.press_at(p);
+        let sent = app.take_sent();
+        assert!(
+            sent.contains(&ClientMsg::Focus { term: term(1) }),
+            "closed by its button: {by_button}: {sent:?}"
+        );
+    }
+}
+
+#[test]
+fn a_pane_pressed_where_the_palette_was_in_the_first_frame_after_it_closes_takes_the_keyboard() {
+    let mut app = stacked_with_panel();
+    app.mirror.focus(term(2));
+    app.settle();
+    app.run(crate::command::Command::OpenPalette);
+    assert!(app.dialog.is_open());
+    app.show_dialog(super::test_support::AREA, 3, Vec::new());
+    let id = crate::palette::modal_id();
+    let p = app
+        .ctx
+        .memory(|m| m.area_rect(id))
+        .expect("the palette is shown")
+        .center();
+    assert_eq!(app.pane_at(p).map(|(t, _)| t), Some(term(1)));
+    app.close_dialog();
+    assert_eq!(app.ctx.layer_id_at(p).map(|l| l.id), Some(id));
+    app.take_sent();
+    app.press_at(p);
+    let sent = app.take_sent();
+    assert!(
+        sent.contains(&ClientMsg::Focus { term: term(1) }),
+        "{sent:?}"
+    );
+}
+
+#[test]
+fn a_separator_pressed_in_the_first_frame_after_a_dialog_closes_drags() {
+    for by_button in [false, true] {
+        let mut app = stacked_with_panel();
+        let g = grab(&app).center();
+        app.close_a_dialog_over(g, by_button);
+        app.press_at(g);
+        assert!(
+            app.pointer.sep_drag().is_some(),
+            "the separator took no press (closed by its button: {by_button})"
+        );
+    }
 }
 
 #[test]

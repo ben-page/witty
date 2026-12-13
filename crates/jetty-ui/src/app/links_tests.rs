@@ -734,6 +734,21 @@ fn a_dialog_drops_the_hover() {
     assert!(app.links.hover().is_none());
 }
 
+/// #503: in the first frame after a dialog closes egui still finds the
+/// dialog's layer; a move over a cell there asks about its link. (No link is
+/// armed in that frame: opening the dialog dropped the hover, and arming
+/// takes the reply to this request.)
+#[test]
+fn a_move_in_the_first_frame_after_a_dialog_closes_asks_about_the_link() {
+    for by_button in [false, true] {
+        let mut app = app();
+        let here = at(&app, 3, 2);
+        app.close_a_dialog_over(here, by_button);
+        app.move_to(here);
+        assert_eq!(requests(&app).len(), 1, "closed by its button: {by_button}");
+    }
+}
+
 #[test]
 fn a_hover_on_a_terminal_no_longer_drawn_is_dropped() {
     let mut app = app();

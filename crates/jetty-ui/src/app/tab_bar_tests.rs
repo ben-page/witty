@@ -156,3 +156,23 @@ fn a_middle_click_on_the_only_tab_closes_it() {
     );
     assert!(!app.dialog.is_open());
 }
+
+/// #503: in the first frame after a dialog closes egui still finds the
+/// dialog's layer over the bar; a press there reaches the tab under it.
+#[test]
+fn a_tab_pressed_in_the_first_frame_after_a_dialog_closes_is_selected() {
+    for by_button in [false, true] {
+        let mut app = two_tabs();
+        let at = tab_rect(&app, 1).center();
+        app.close_a_dialog_over(at, by_button);
+        step(&mut app, vec![primary(at, true)]);
+        step(&mut app, vec![primary(at, false)]);
+        let sent = app.take_sent();
+        assert!(
+            sent.contains(&ClientMsg::SelectTab {
+                tab: TabId::from(2)
+            }),
+            "closed by its button: {by_button}: {sent:?}"
+        );
+    }
+}

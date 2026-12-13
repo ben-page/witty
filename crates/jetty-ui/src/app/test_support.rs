@@ -901,6 +901,27 @@ impl ClientApp {
         out
     }
 
+    /// Opens About, shows it until it is laid out, and closes it: between
+    /// frames, or (`by_button`) by a click on its Close button. The next
+    /// frame is the first after the close, where egui still finds the
+    /// dialog's layer at `over`: it reads the last pass's layers (#503).
+    pub(super) fn close_a_dialog_over(&mut self, over: Pos2, by_button: bool) {
+        assert!(self.open_dialog(Dialog::About));
+        let out = self.show_dialog(AREA, 3, Vec::new());
+        if by_button {
+            self.click_dialog(button(&out, "Close").center());
+        } else {
+            self.close_dialog();
+        }
+        assert!(!self.dialog.is_open(), "the dialog closed");
+        assert_eq!(
+            self.ctx.layer_id_at(over).map(|l| l.id),
+            Some(modal_id()),
+            "egui finds the closed dialog at {over:?}"
+        );
+        self.take_sent();
+    }
+
     /// Queues `settings` as the writer does after a good reload of the
     /// config file.
     pub(super) fn reload_file(&self, settings: Settings) {

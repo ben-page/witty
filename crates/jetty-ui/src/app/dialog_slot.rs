@@ -12,7 +12,9 @@
 //! carried out (Save, a confirmation's OK, Rename, a re-run pick, a palette
 //! entry, a consent answer), runs none;
 //! [`ClientApp::drop_dialog_on_reconnect`] restores the settings (on the same
-//! terms) but answers nothing, since the new server never asked.
+//! terms) but answers nothing, since the new server never asked. Every way
+//! also lets presses through the closed dialog's layer, which egui still
+//! finds for one pass ([`let_presses_through`]).
 //!
 //! A dialog the user did not open (the consent dialog, which only the
 //! server's request opens, and a restored terminal's held-command dialog)
@@ -37,8 +39,9 @@
 
 use std::time::Duration;
 
-use egui::{Event, InputState, Key, NUM_POINTER_BUTTONS, PointerButton};
+use egui::{AreaState, Event, InputState, Key, LayerId, NUM_POINTER_BUTTONS, Order, PointerButton};
 
+use super::dialog_frame::modal_id;
 use super::{ClientApp, Dialog};
 use crate::ConnState;
 
@@ -74,6 +77,33 @@ fn is_tab(e: &Event) -> bool {
 /// Where egui's memory counts the dialogs opened so far.
 fn opening_id() -> egui::Id {
     egui::Id::unique("jetty-dialog-opening")
+}
+
+/// Lets presses through the dialogs' modal layers (the framed dialogs' and
+/// the palette's) until a dialog is drawn on one again; called as a dialog
+/// closes. egui's hit test reads the last pass's layers, so without this
+/// the first press after a dialog closes lands on its layer (#503). Drawing
+/// the modal again makes it take presses: egui's `Area` sets its own
+/// `interactable` each pass it is shown.
+fn let_presses_through(ctx: &egui::Context) {
+    for id in [modal_id(), crate::palette::modal_id()] {
+        let layer = LayerId::new(Order::Foreground, id);
+        let Some(state) = AreaState::load(ctx, id) else {
+            continue;
+        };
+        ctx.memory_mut(|m| {
+            // A modal long gone is already ignored; only one egui still finds is changed.
+            if m.areas().is_visible(&layer) {
+                m.areas_mut().set_state(
+                    layer,
+                    AreaState {
+                        interactable: false,
+                        ..state
+                    },
+                );
+            }
+        });
+    }
 }
 
 /// Which opening the open dialog is: 1 for the first dialog this window
@@ -210,10 +240,13 @@ impl DialogSlot {
         self.dialog.as_mut()
     }
 
-    /// Empties the slot.
-    fn clear(&mut self) {
+    /// Empties the slot, and lets the next press through the closed
+    /// dialog's layer, which egui still finds for a pass
+    /// ([`let_presses_through`]).
+    fn clear(&mut self, ctx: &egui::Context) {
         self.dialog = None;
         self.arming = Arming::Armed;
+        let_presses_through(ctx);
     }
 }
 
@@ -294,7 +327,7 @@ impl ClientApp {
             }
             _ => {}
         }
-        self.dialog.clear();
+        self.dialog.clear(&self.ctx);
         self.repaint_for_waiting_consent();
     }
 
@@ -305,7 +338,7 @@ impl ClientApp {
         if matches!(self.dialog.as_ref(), Some(Dialog::Settings(_))) {
             self.settings.keep_preview();
         }
-        self.dialog.clear();
+        self.dialog.clear(&self.ctx);
         self.repaint_for_waiting_consent();
     }
 
@@ -319,7 +352,7 @@ impl ClientApp {
             Some(Dialog::Settings(_)) => self.settings.keep_preview(),
             _ => {}
         }
-        self.dialog.clear();
+        self.dialog.clear(&self.ctx);
     }
 
     /// The next consent dialog opens next frame, not on next input.

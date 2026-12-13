@@ -30,9 +30,8 @@ impl ClientApp {
                 MenuBarMode::Open(path) => path.len(),
                 _ => 0,
             };
-            let ctx = &self.ctx;
             let inside = |pos| {
-                ctx.layer_id_at(pos)
+                self.layer_at(pos)
                     .is_some_and(|l| (0..depth).any(|d| l.id == menu_popup_id(d)))
             };
             let input = MenuInput {

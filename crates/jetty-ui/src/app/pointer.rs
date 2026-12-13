@@ -126,7 +126,23 @@ impl ClientApp {
     }
 
     pub(super) fn on_panes(&self, pos: Pos2, layer: LayerId) -> bool {
-        self.ctx.layer_id_at(pos) == Some(layer)
+        self.layer_at(pos) == Some(layer)
+    }
+
+    /// The layer a press at `pos` lands on: the window's one hit test by
+    /// layer. With a dialog open, egui's answer ([`egui::Context::layer_id_at`]):
+    /// its modal layer under everything above it. With none open, the
+    /// topmost layer there that takes presses: egui's modal layer is the last
+    /// pass's, so in the first pass after a dialog closes egui would still
+    /// answer the dialog's layer everywhere (#503; the closer lets presses
+    /// through the dialog's own layer, `let_presses_through`).
+    pub(super) fn layer_at(&self, pos: Pos2) -> Option<LayerId> {
+        if self.dialog.is_open() {
+            self.ctx.layer_id_at(pos)
+        } else {
+            self.ctx
+                .memory(|m| m.areas().layer_id_at(pos, &m.to_global))
+        }
     }
 
     /// The topmost pane whose whole rect contains `pos` (the scratch

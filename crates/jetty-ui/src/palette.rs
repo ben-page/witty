@@ -340,6 +340,7 @@ pub enum PaletteOutcome {
 }
 
 mod view;
+pub(crate) use view::modal_id;
 pub use view::show;
 
 #[cfg(test)]
