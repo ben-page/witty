@@ -1,6 +1,6 @@
 # 0055. The upgrade as built
 
-- Status: Accepted
+- Status: Accepted; revised 2026-12-13 (#517)
 - Date: 2026-12-13
 - Deciders: owner, Claude session
 
@@ -110,8 +110,10 @@ A program the old server had already reaped is closed in the keeper, from its pi
   `TAKEOVER_TEXT` 256 bytes; `Listeners` carries `TAKEOVER_MAX_FDS` 4 descriptors.
 - Starter: `DAEMON_WAIT` 2 s for the keeper and `Started`, then `TAKE_OVER_WAIT` 60 s for the upgrade's end.
 - Windows: `STARTER_WAIT` 75 s for the starter, then it is killed and the upgrade failed; `KEEPER_ASK_WAIT` 2 s per
-  question to the keeper; `UPGRADING_WAIT` 30 s under the overlay with no word; `AWAIT_SERVER` 20 s for a server
-  after a relaunch, a failed relaunch or a silent upgrade; `CarriedText::MAX_TEXT` 1 MiB per carried text.
+  question to the keeper; `UPGRADING_WAIT` 30 s under the overlay with no word, and again for a relaunch handed to
+  the window's link worker (ADR-0053), after which the window gives it up and the worker never runs it;
+  `AWAIT_SERVER` 20 s for a server after a relaunch, a failed relaunch or a silent upgrade; `CarriedText::MAX_TEXT`
+  1 MiB per carried text.
 - Keeper: `KILL_WAIT` 2 s between an ended older terminal's `SIGHUP` and its `SIGKILL`.
 
 ### A cross-build contract
@@ -181,3 +183,8 @@ A new build keeps reading what an older build writes; each item changes only by 
   (`crates/jetty-persist/src/layouts/tests.rs`). The abort tests run with the `takeover-faults` feature of
   `jetty-server-app`, which only its own tests enable (`JETTY_TAKEOVER_FAIL=<stage>`).
 - As after a crash, a terminal taken over has no shell-integration nonce, so its marks are never trusted (#426).
+
+## Revisions
+- 2026-12-13 (#517). Decision, "Every bound", the Windows item, replaced: "`UPGRADING_WAIT` 30 s under the overlay
+  with no word;". Why: the relaunch moved off the UI thread to the link worker, and the same bound now ends a wait
+  for it.

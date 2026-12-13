@@ -28,7 +28,7 @@ use jetty_platform::{Desktop, DesktopApp, ShellEditor};
 use jetty_preview::{FileFacts, FileKind, FileReader, desktop_refusal, media_desktop_refusal};
 use jetty_protocol::TerminalId;
 
-use crate::upgrade::{Relaunch, UpgradePort};
+use crate::upgrade::{Relaunch, RelaunchTicket, UpgradePort};
 
 /// How long a file's facts are reused: a file written after a check becomes a link this soon.
 pub(super) const FACTS_TTL: Duration = Duration::from_secs(2);
@@ -163,12 +163,15 @@ pub(super) enum Job {
         origin: Origin,
     },
     /// Replace this process with `relaunch`'s client through `port` ([`UpgradePort::relaunch`]: it writes the
-    /// carried text's memory file and `exec`s). Done, it never returns; only a failure is answered.
+    /// carried text's memory file and `exec`s), unless the window gave `ticket` up. Done, it never returns; only a
+    /// failure is answered.
     Relaunch {
         /// The window's upgrade port.
         port: UpgradeHandle,
         /// Where the window goes, with its token and text (boxed: the largest job by far).
         relaunch: Box<Relaunch>,
+        /// The window's hold on it.
+        ticket: RelaunchTicket,
     },
 }
 
@@ -207,8 +210,13 @@ pub(super) enum Reply {
         /// Why it did not open, when it did not.
         result: Result<(), OpenFailure>,
     },
-    /// A [`Job::Relaunch`] failed: why.
-    RelaunchFailed(String),
+    /// A [`Job::Relaunch`] failed, or did not run.
+    RelaunchFailed {
+        /// The job's ticket.
+        ticket: RelaunchTicket,
+        /// Why.
+        error: String,
+    },
 }
 
 impl Reply {
@@ -221,7 +229,10 @@ impl Reply {
                 origin,
                 result: Err(OpenFailure::Failed(NOT_RUNNING.to_owned())),
             }),
-            Job::Relaunch { .. } => Some(Self::RelaunchFailed(NOT_RUNNING.to_owned())),
+            Job::Relaunch { ticket, .. } => Some(Self::RelaunchFailed {
+                ticket,
+                error: NOT_RUNNING.to_owned(),
+            }),
         }
     }
 }
@@ -327,8 +338,19 @@ impl WorkerCore {
                     result,
                 }
             }
-            Job::Relaunch { port, relaunch } => {
-                Reply::RelaunchFailed(port.0.relaunch(*relaunch).to_string())
+            Job::Relaunch {
+                port,
+                relaunch,
+                ticket,
+            } => {
+                // Bound: a job past this check runs even if the window gives up meanwhile; its answer names its
+                // ticket, so it is told only to the relaunch it belongs to.
+                let error = if ticket.cancelled() {
+                    "the window gave up on it".to_owned()
+                } else {
+                    port.0.relaunch(*relaunch).to_string()
+                };
+                Reply::RelaunchFailed { ticket, error }
             }
         }
     }
@@ -518,6 +540,48 @@ impl Executor for InlineExecutor {
     }
 }
 
+/// A held worker's state: its jobs wait until a test runs them (tests only).
+#[cfg(test)]
+struct Held {
+    core: WorkerCore,
+    replies: Sender<Reply>,
+    jobs: std::collections::VecDeque<Job>,
+}
+
+/// The jobs of a [`LinkWorker::held`] worker, run when the test says (tests only): a worker that is busy, or stuck.
+#[cfg(test)]
+#[derive(Clone)]
+pub(super) struct HeldJobs(Arc<std::sync::Mutex<Held>>);
+
+#[cfg(test)]
+impl HeldJobs {
+    /// Runs the oldest job waiting, as the worker would now; whether one waited.
+    pub(super) fn run_next(&self) -> bool {
+        let Ok(mut held) = self.0.lock() else {
+            return false;
+        };
+        let Some(job) = held.jobs.pop_front() else {
+            return false;
+        };
+        let reply = held.core.run(job, Instant::now());
+        let _ = held.replies.send(reply);
+        true
+    }
+}
+
+#[cfg(test)]
+impl Executor for HeldJobs {
+    fn run(&mut self, job: Job) -> Result<(), Job> {
+        match self.0.lock() {
+            Ok(mut held) => {
+                held.jobs.push_back(job);
+                Ok(())
+            }
+            Err(_) => Err(job),
+        }
+    }
+}
+
 /// The window's handle on the worker; see the module docs.
 pub(super) struct LinkWorker {
     /// `None`: no worker runs (it did not start, or stopped): jobs are dropped (file links never hover).
@@ -610,6 +674,25 @@ impl LinkWorker {
                 replies,
             }))
         })
+    }
+
+    /// A worker whose jobs wait until the test runs them through the returned [`HeldJobs`] (tests only).
+    #[cfg(test)]
+    pub(super) fn held(files: Arc<dyn FileReader>, desktop: Arc<dyn Desktop>) -> (Self, HeldJobs) {
+        let mut jobs = None;
+        let worker = Self::new(|replies| {
+            let held = HeldJobs(Arc::new(std::sync::Mutex::new(Held {
+                core: WorkerCore::new(files, desktop, false),
+                replies,
+                jobs: std::collections::VecDeque::new(),
+            })));
+            jobs = Some(held.clone());
+            Some(Box::new(held) as Box<dyn Executor>)
+        });
+        let Some(jobs) = jobs else {
+            unreachable!("`new` runs its start at once");
+        };
+        (worker, jobs)
     }
 
     /// Hands `job` to the worker; its reply comes from [`try_recv`](Self::try_recv). With no worker

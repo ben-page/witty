@@ -45,7 +45,7 @@ use jetty_protocol::ClientMsg;
 use crate::banner::{BannerAction, UpgradeOffer};
 use crate::conn::ServerStart;
 pub use port::{CarriedText, NoUpgrade, Relaunch, ServerSeen, TakeOver, UpgradePort};
-pub(crate) use relaunch::{RelaunchTo, Relaunching, carried};
+pub(crate) use relaunch::{RelaunchTicket, RelaunchTo, Relaunching, carried};
 pub(crate) use text::{
     ABORTED_CLOSE, NO_DETACH, NO_NEW_WINDOW, OVERLAY_TEXT, OVERLAY_TITLE, UPGRADE_QUESTION,
     UPGRADE_SILENT, close_list, end_old_question,
@@ -56,7 +56,9 @@ pub(crate) use text::{ABORTED_TAIL, BUSY, UPGRADING, failed_text};
 /// How long a window stays under the overlay with no word from its server: past the older server's own bounds
 /// from its `Upgrading` to its `Relaunch` (the state part's two waits of 10 s, the windows' relaunch flush of 2 s and
 /// the `Released` send's 1 s), with room to spare. When it passes, the window leaves the overlay and serves on. It
-/// bounds a relaunch handed to the link worker too, which may wait there behind desktop calls.
+/// bounds a relaunch handed to the link worker too, which may wait there behind file checks and desktop calls (a
+/// file check on a hung mount has no bound); when it passes, the window gives the relaunch up, and the worker never
+/// runs it.
 pub(crate) const UPGRADING_WAIT: Duration = Duration::from_secs(30);
 
 /// What the starter's run came to, with what the window shows after a failure.
@@ -108,7 +110,7 @@ enum Old {
     /// `Relaunch`: waiting for the token and the clipboard's answer, then for the link worker.
     Relaunching(Relaunching),
     /// The relaunch went to the link worker at this moment: its `exec` ends the window, or its failure comes back.
-    RelaunchSent(Instant),
+    RelaunchSent(Instant, RelaunchTicket),
     /// `UpgradeAborted`: the server's text, for the warning.
     Aborted(String),
 }
@@ -151,7 +153,7 @@ impl UpgradeUi {
     pub(crate) fn holds_input(&self) -> bool {
         matches!(
             self.old,
-            Old::Upgrading(_) | Old::Relaunching(_) | Old::RelaunchSent(_)
+            Old::Upgrading(_) | Old::Relaunching(_) | Old::RelaunchSent(..)
         )
     }
 
@@ -293,7 +295,7 @@ impl UpgradeUi {
     /// reached an `older` server.
     pub(crate) fn banner(&self, ready: bool, older: bool) -> UpgradeBanner {
         match &self.old {
-            Old::Upgrading(_) | Old::Relaunching(_) | Old::RelaunchSent(_) => {
+            Old::Upgrading(_) | Old::Relaunching(_) | Old::RelaunchSent(..) => {
                 return UpgradeBanner::Hidden;
             }
             Old::Aborted(text) if ready => {
@@ -329,21 +331,37 @@ impl UpgradeUi {
     pub(crate) fn upgrading_since(&self) -> Option<Instant> {
         match self.old {
             Old::Upgrading(since) => Some(since),
-            Old::Serving | Old::Relaunching(_) | Old::RelaunchSent(_) | Old::Aborted(_) => None,
+            Old::Serving | Old::Relaunching(_) | Old::RelaunchSent(..) | Old::Aborted(_) => None,
         }
     }
 
-    /// The relaunch went to the link worker at `now`: the overlay stays until its `exec` or its failure.
-    pub(crate) fn relaunch_sent(&mut self, now: Instant) {
-        self.old = Old::RelaunchSent(now);
+    /// The relaunch goes to the link worker at `now`, with the returned ticket: the overlay stays until its `exec` or
+    /// its failure.
+    pub(crate) fn relaunch_sent(&mut self, now: Instant) -> RelaunchTicket {
+        let ticket = RelaunchTicket::default();
+        self.old = Old::RelaunchSent(now, ticket.clone());
+        ticket
     }
 
     /// When the relaunch went to the link worker, while it is in flight.
     pub(crate) fn relaunch_sent_at(&self) -> Option<Instant> {
-        match self.old {
-            Old::RelaunchSent(at) => Some(at),
+        match &self.old {
+            Old::RelaunchSent(at, _) => Some(*at),
             Old::Serving | Old::Upgrading(_) | Old::Relaunching(_) | Old::Aborted(_) => None,
         }
+    }
+
+    /// Whether `ticket`'s relaunch is the one in flight.
+    pub(crate) fn relaunch_in_flight(&self, ticket: &RelaunchTicket) -> bool {
+        matches!(&self.old, Old::RelaunchSent(_, t) if t == ticket)
+    }
+
+    /// Gives up on the relaunch in flight: the worker never runs it. The window serves on ([`Self::serve`]).
+    pub(crate) fn give_up_relaunch(&mut self) {
+        if let Old::RelaunchSent(_, ticket) = &self.old {
+            ticket.cancel();
+        }
+        self.serve();
     }
 
     /// The overlay goes and the window serves on (an upgrade gone silent, or a relaunch that failed).

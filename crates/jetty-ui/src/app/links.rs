@@ -124,7 +124,7 @@ impl ClientApp {
     pub(super) fn drain_link_worker(&mut self) {
         while let Some(reply) = self.link_worker.try_recv() {
             match reply {
-                Reply::RelaunchFailed(e) => self.relaunch_failed(&e),
+                Reply::RelaunchFailed { ticket, error } => self.relaunch_failed(&ticket, &error),
                 Reply::Facts {
                     term,
                     request,

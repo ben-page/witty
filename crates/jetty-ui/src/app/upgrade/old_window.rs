@@ -18,8 +18,8 @@ use super::super::{ClientApp, Confirmed, Dialog};
 use crate::command::Command;
 use crate::token_wait::{Answer, TOKEN_POLL, TokenWaiter};
 use crate::upgrade::{
-    ABORTED_CLOSE, NO_DETACH, NO_NEW_WINDOW, OVERLAY_TEXT, OVERLAY_TITLE, RelaunchTo, Relaunching,
-    UPGRADE_SILENT, UPGRADING_WAIT, carried, close_list,
+    ABORTED_CLOSE, NO_DETACH, NO_NEW_WINDOW, OVERLAY_TEXT, OVERLAY_TITLE, RelaunchTicket,
+    RelaunchTo, Relaunching, UPGRADE_SILENT, UPGRADING_WAIT, carried, close_list,
 };
 
 /// The text of the last paste in `events` (the clipboard's answer to a relaunch's read).
@@ -48,9 +48,9 @@ impl ClientApp {
 
     /// From `logic`, at `now`: a window under the overlay whose connection ended (the older server gone without a
     /// word) or that has waited [`UPGRADING_WAIT`] leaves it; the connection's banner shows again, and for
-    /// [`crate::AWAIT_SERVER`] a reconnect starts no server. A relaunch with the link worker fails once it has waited
-    /// [`UPGRADING_WAIT`] (a connection that ends meanwhile does not end the wait: the `exec` may yet come). Asks for
-    /// a frame when the bound is due.
+    /// [`crate::AWAIT_SERVER`] a reconnect starts no server. A relaunch with the link worker is given up once it has
+    /// waited [`UPGRADING_WAIT`], and the worker never runs it (a connection that ends meanwhile does not end the
+    /// wait: the `exec` may yet come). Asks for a frame when the bound is due.
     pub(in crate::app) fn leave_silent_upgrade(&mut self, now: Instant) {
         if let Some(sent) = self.upgrade.relaunch_sent_at() {
             let waited = now.saturating_duration_since(sent);
@@ -58,10 +58,13 @@ impl ClientApp {
                 self.ctx
                     .request_repaint_after(UPGRADING_WAIT.saturating_sub(waited));
             } else {
-                self.relaunch_failed(&format!(
-                    "the new version did not start within {} s",
+                let e = format!(
+                    "the relaunch did not run within {} s",
                     UPGRADING_WAIT.as_secs()
-                ));
+                );
+                tracing::warn!(error = %e, "giving up on the relaunch");
+                self.upgrade.give_up_relaunch();
+                self.relaunch_failure_shown(&e);
             }
             return;
         }
@@ -172,28 +175,36 @@ impl ClientApp {
 
     /// Hands the relaunch to the link worker, which replaces this window with the newer client, carrying the
     /// clipboard text it set while the clipboard (`read`) still holds it. The overlay stays meanwhile; a failure comes
-    /// back to [`Self::relaunch_failed`], and none within [`UPGRADING_WAIT`] fails it all the same.
+    /// back to [`Self::relaunch_failed`], and with none within [`UPGRADING_WAIT`] the window gives it up
+    /// ([`Self::leave_silent_upgrade`]).
     fn relaunch(&mut self, to: RelaunchTo, token: Option<ActivationToken>, read: Option<&str>) {
         let relaunch = to.relaunch(token, carried(self.upgrade.copied(), read));
         // First: a worker that is off answers at once, and its answer finds the relaunch in flight.
-        self.upgrade.relaunch_sent(Instant::now());
+        let ticket = self.upgrade.relaunch_sent(Instant::now());
         self.link_worker.send(Job::Relaunch {
             port: UpgradeHandle(Arc::clone(&self.upgrader)),
             relaunch: Box::new(relaunch),
+            ticket,
         });
         self.ctx.request_repaint();
     }
 
-    /// The link worker's answer to the relaunch: it failed with `e`. Says why where the banner shows a failed connect
-    /// (the old server is gone; the terminals are the new server's), and for [`crate::AWAIT_SERVER`] a reconnect
-    /// starts no server. An answer to a relaunch no longer in flight (its bound passed) is only logged.
-    pub(in crate::app) fn relaunch_failed(&mut self, e: &str) {
-        if self.upgrade.relaunch_sent_at().is_none() {
-            tracing::warn!(error = %e, "a relaunch failed after the window gave up on it");
+    /// The link worker's answer to the relaunch of `ticket`: it failed with `e`, and the window serves on
+    /// ([`Self::relaunch_failure_shown`]). An answer to a relaunch no longer in flight (given up, or an earlier one) is
+    /// only logged.
+    pub(in crate::app) fn relaunch_failed(&mut self, ticket: &RelaunchTicket, e: &str) {
+        if !self.upgrade.relaunch_in_flight(ticket) {
+            tracing::warn!(error = %e, "a relaunch the window gave up on answered");
             return;
         }
         tracing::warn!(error = %e, "could not relaunch as the new build");
         self.upgrade.serve();
+        self.relaunch_failure_shown(e);
+    }
+
+    /// A relaunch failed with `e`: says why where the banner shows a failed connect (the old server is gone; the
+    /// terminals are the new server's), and for [`crate::AWAIT_SERVER`] a reconnect starts no server.
+    fn relaunch_failure_shown(&mut self, e: &str) {
         self.upgrade.hold_server_start(Instant::now());
         self.connection_failed(format!(
             "Could not reopen this window as the new version: {e}. Its terminals run on in the new \

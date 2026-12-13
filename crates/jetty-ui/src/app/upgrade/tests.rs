@@ -1162,10 +1162,10 @@ fn a_relaunch_the_worker_never_answers_fails_after_the_overlays_bound() {
     let replies: Sender<Reply> = replies.recv().expect("the worker's reply sender");
     relaunching(&mut app, &fake, "x");
     app.relaunch_for_test(None);
-    assert!(
-        matches!(kept.lock().unwrap().as_slice(), [Job::Relaunch { .. }]),
-        "the relaunch went to the worker"
-    );
+    let ticket = match kept.lock().unwrap().as_slice() {
+        [Job::Relaunch { ticket, .. }] => ticket.clone(),
+        jobs => panic!("the relaunch went to the worker: {jobs:?}"),
+    };
     assert!(fake.relaunched.lock().unwrap().is_empty());
     // The older server hangs up meanwhile: the overlay stays, as the `exec` may yet come.
     app.peer().end(ConnState::ServerGone);
@@ -1182,18 +1182,62 @@ fn a_relaunch_the_worker_never_answers_fails_after_the_overlays_bound() {
     app.leave_silent_upgrade(sent + UPGRADING_WAIT);
     assert!(!app.upgrade.holds_input(), "the overlay went");
     let text = relaunch_failure(&app);
-    assert!(
-        text.contains("the new version did not start within 30 s."),
-        "{text}"
+    assert_eq!(
+        text,
+        "Could not reopen this window as the new version: the relaunch did not run within 30 s. Its \
+         terminals run on in the new version; launching Jetty shows them."
     );
+    assert!(ticket.cancelled(), "the worker is told not to run it");
     assert_eq!(
         app.upgrade.reconnect_start(Instant::now()),
         crate::conn::ServerStart::Never
     );
     // The worker's answer, after the window gave up on it: only logged.
     replies
-        .send(Reply::RelaunchFailed("late".into()))
+        .send(Reply::RelaunchFailed {
+            ticket,
+            error: "late".into(),
+        })
         .expect("the window's channel");
     app.flush_worker();
     assert_eq!(relaunch_failure(&app), text);
+}
+
+#[test]
+fn a_relaunch_the_window_gave_up_on_never_runs() {
+    let fake = FakeUpgrade::default();
+    let mut app = showing();
+    let (worker, held) = LinkWorker::held(FakeFiles::with(&[]), Arc::new(FakeDesktop::default()));
+    app.link_worker = worker;
+    relaunching(&mut app, &fake, "x");
+    app.relaunch_for_test(None);
+    // The worker is stuck (a file check on a hung mount) past the bound: the window gives up and serves on.
+    let sent = app
+        .upgrade
+        .relaunch_sent_at()
+        .expect("a relaunch in flight");
+    app.leave_silent_upgrade(sent + UPGRADING_WAIT);
+    assert!(relaunch_failure(&app).contains("the relaunch did not run within 30 s."));
+    // A later upgrade's relaunch, over a new connection, is in flight when the worker comes back.
+    app.server = Server::Live(Connection::pair().0);
+    relaunching(&mut app, &fake, "y");
+    app.relaunch_for_test(None);
+    assert!(app.upgrade.holds_input());
+    assert!(held.run_next(), "the first relaunch's job");
+    app.flush_worker();
+    assert!(
+        fake.relaunched.lock().unwrap().is_empty(),
+        "a relaunch the window gave up on never runs"
+    );
+    assert!(
+        app.upgrade.holds_input(),
+        "its answer is not the later relaunch's"
+    );
+    assert_eq!(app.current_banner(), None);
+    // The later one runs, and its own failure is told.
+    assert!(held.run_next(), "the second relaunch's job");
+    app.flush_worker();
+    assert_eq!(fake.relaunched.lock().unwrap().len(), 1);
+    assert!(!app.upgrade.holds_input());
+    assert!(relaunch_failure(&app).contains("no exec in a test."));
 }

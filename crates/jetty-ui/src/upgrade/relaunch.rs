@@ -1,8 +1,10 @@
 //! A relaunch on its way ([`Relaunching`]): where the window goes, its wait for an activation token (as a launch
 //! waits), the clipboard's text read back to tell whether this window still owns what it set, and what it carries
-//! ([`carried`]).
+//! ([`carried`]); then, with the link worker, its [`RelaunchTicket`].
 
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use jetty_platform::ActivationToken;
@@ -149,6 +151,31 @@ impl Relaunching {
         (to, read)
     }
 }
+
+/// One relaunch handed to the link worker, shared by the window and the worker's job: the window cancels it when it
+/// gives up on it, and the worker then never runs it. Equal only to its own clones, so an answer names its relaunch.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct RelaunchTicket(Arc<AtomicBool>);
+
+impl RelaunchTicket {
+    /// The window gave up on this relaunch: the worker must not run it.
+    pub(crate) fn cancel(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether the window gave up on this relaunch.
+    pub(crate) fn cancelled(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+impl PartialEq for RelaunchTicket {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for RelaunchTicket {}
 
 /// What a relaunch carries: the clipboard text this window set, only while the clipboard still holds it (`read`,
 /// as egui hands a paste over: line ends made `\n`). The primary selection is never carried: egui cannot read it
