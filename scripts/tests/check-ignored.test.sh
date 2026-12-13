@@ -11,8 +11,9 @@ SYS_PATH="/usr/local/bin:/usr/bin:/bin"
 ok()  { PASS=$((PASS+1)); echo "PASS $1"; }
 bad() { FAIL=$((FAIL+1)); FAILED+=("$1"); echo "FAIL $1: $2"; }
 # Points D at a fresh sandbox: $D/bin holds the stand-ins, $D/cargo.log one line per cargo call. The stand-in cargo
-# prints $D/render.out for a call naming jetty-render and $D/dbus.out for one naming jetty-dbus, then exits with
-# $CARGO_RC (default 0). $D/bin/dbus-daemon is a stand-in too; $D/nodbus is a PATH with every tool but dbus-daemon.
+# prints $D/render.out for a call naming jetty-render, $D/ui.out for one naming jetty-ui (5 passed unless a test
+# writes it) and $D/dbus.out for one naming jetty-dbus, then exits with $CARGO_RC (default 0). $D/bin/dbus-daemon is
+# a stand-in too; $D/nodbus is a PATH with every tool but dbus-daemon.
 sandbox() {
   D="$TMP/$1"; mkdir -p "$D/bin" "$D/nodbus"
   cat >"$D/bin/cargo" <<STUB
@@ -20,6 +21,7 @@ sandbox() {
 echo "\$*" >>"$D/cargo.log"
 case "\$*" in
   *jetty-render*) cat "$D/render.out" ;;
+  *jetty-ui*) cat "$D/ui.out" ;;
   *jetty-dbus*) cat "$D/dbus.out" ;;
 esac
 exit \${CARGO_RC:-0}
@@ -29,29 +31,32 @@ STUB
   for tool in bash dirname grep awk sed cat; do ln -s "$(PATH="$SYS_PATH" command -v "$tool")" "$D/nodbus/$tool"; done
   ln -s "$D/bin/cargo" "$D/nodbus/cargo"
   result() { printf 'test result: %s. %s passed; %s failed; %s ignored; 0 measured; 0 filtered out; finished in 0.01s\n' "$@"; }
+  result ok 5 0 0 >"$D/ui.out"
 }
 run() { PATH="$D/bin:$SYS_PATH" bash "$HERE/scripts/check-ignored.sh" "$@" 2>&1; }
 
 t_zero_tests_run_fails() {
-  sandbox a; result ok 0 0 5 >"$D/render.out"; result ok 7 0 0 >"$D/dbus.out"
+  sandbox a; result ok 0 0 5 >"$D/render.out"; result ok 0 0 5 >"$D/ui.out"; result ok 7 0 0 >"$D/dbus.out"
   out="$(run)"; rc=$?
   [ $rc -ne 0 ] && grep -q '^gpu: Passed: 0, Failed: 0' <<<"$out" && grep -q '^dbus: Passed: 7, Failed: 0' <<<"$out" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
 }
 t_counts_are_summed_across_binaries() {
-  sandbox b; { result ok 3 0 0; result ok 2 0 1; } >"$D/render.out"; result ok 7 0 0 >"$D/dbus.out"
+  sandbox b; { result ok 3 0 0; result ok 2 0 1; } >"$D/render.out"; result ok 4 0 0 >"$D/ui.out"
+  result ok 7 0 0 >"$D/dbus.out"
   out="$(run gpu)"; rc=$?
-  [ $rc -eq 0 ] && grep -q '^gpu: Passed: 5, Failed: 0' <<<"$out" && ! grep -q '^dbus:' <<<"$out" \
+  [ $rc -eq 0 ] && grep -q '^gpu: Passed: 9, Failed: 0' <<<"$out" && ! grep -q '^dbus:' <<<"$out" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
 }
 t_a_failed_test_fails_the_run() {
-  sandbox c; { result ok 3 0 0; result FAILED 1 2 0; } >"$D/render.out"; result ok 7 0 0 >"$D/dbus.out"
+  sandbox c; { result ok 3 0 0; result FAILED 1 2 0; } >"$D/render.out"; result ok 1 0 0 >"$D/ui.out"
+  result ok 7 0 0 >"$D/dbus.out"
   out="$(run)"; rc=$?
-  [ $rc -ne 0 ] && grep -q '^gpu: Passed: 4, Failed: 2' <<<"$out" && grep -q '^dbus: Passed: 7, Failed: 0' <<<"$out" \
+  [ $rc -ne 0 ] && grep -q '^gpu: Passed: 5, Failed: 2' <<<"$out" && grep -q '^dbus: Passed: 7, Failed: 0' <<<"$out" \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
 }
 t_a_cargo_failure_with_no_result_line_fails() {
-  sandbox d; : >"$D/render.out"
+  sandbox d; : >"$D/render.out"; : >"$D/ui.out"
   out="$(CARGO_RC=101 run gpu)"; rc=$?
   [ $rc -ne 0 ] && grep -q '^gpu: Passed: 0, Failed: 0' <<<"$out" && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
 }
@@ -60,10 +65,17 @@ t_cargo_exit_code_fails_a_set_that_counts_green() {
   out="$(CARGO_RC=101 run gpu)"; rc=$?
   [ $rc -ne 0 ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
 }
+t_one_command_of_a_set_running_no_tests_fails_it() {
+  sandbox j; result ok 5 0 0 >"$D/render.out"; result ok 0 0 0 >"$D/ui.out"
+  out="$(run gpu)"; rc=$?
+  [ $rc -ne 0 ] && grep -q '^gpu: Passed: 5, Failed: 0' <<<"$out" && grep -q 'jetty-ui.*ran no tests' <<<"$out" \
+    && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
+}
 t_the_sets_run_locked_with_the_headers_flags() {
   sandbox f; result ok 5 0 0 >"$D/render.out"; result ok 7 0 0 >"$D/dbus.out"
   out="$(run)"; rc=$?
   want="test --locked -p jetty-render --test gpu_smoke -- --ignored
+test --locked -p jetty-ui --lib -- --ignored gpu_tests
 test --locked -p jetty-dbus --test real_daemon -- --ignored --test-threads=1"
   [ $rc -eq 0 ] && [ "$(cat "$D/cargo.log")" = "$want" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$D/cargo.log") out=$out"
 }
@@ -76,7 +88,7 @@ t_missing_dbus_daemon_is_refused() {
 t_gpu_alone_does_not_need_dbus_daemon() {
   sandbox h; result ok 5 0 0 >"$D/render.out"
   out="$(PATH="$D/nodbus" bash "$HERE/scripts/check-ignored.sh" gpu 2>&1)"; rc=$?
-  [ $rc -eq 0 ] && grep -q '^gpu: Passed: 5, Failed: 0' <<<"$out" && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
+  [ $rc -eq 0 ] && grep -q '^gpu: Passed: 10, Failed: 0' <<<"$out" && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc out=$out"
 }
 t_unknown_set_is_refused() {
   sandbox i; out="$(run gpu bogus)"; rc=$?
