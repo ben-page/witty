@@ -233,6 +233,88 @@ fn every_command_in_every_menu_has_a_unique_letter() {
     }
 }
 
+/// Every table command a layout places, recursively.
+fn placed_ids(items: &[layout::Item], out: &mut Vec<CommandId>) {
+    for item in items {
+        match item {
+            layout::Item::Submenu(_, _, sub) => placed_ids(sub, out),
+            other => out.extend(other.id()),
+        }
+    }
+}
+
+#[test]
+fn every_placed_command_has_a_letter() {
+    let mut ids = Vec::new();
+    for m in TOP_MENUS {
+        placed_ids(layout::layout(m.id), &mut ids);
+    }
+    assert!(ids.len() > 30, "the walk found {} commands", ids.len());
+    for id in ids {
+        assert!(id.spec().key.is_some(), "{id:?} has no letter");
+    }
+}
+
+/// Each level (recursively) holds no letter twice, over the full window.
+#[test]
+fn letters_are_unique_in_every_level() {
+    let f = fixture();
+    for m in TOP_MENUS {
+        check_levels(&menu_entries(m, &full(&f)), m.title);
+    }
+}
+
+#[test]
+fn top_menu_letters_match_the_config() {
+    assert_eq!(TOP_MENUS.len(), jetty_config::TOP_MENU_LETTERS.len());
+    for (menu, config) in TOP_MENUS.iter().zip(jetty_config::TOP_MENU_LETTERS) {
+        assert_eq!(menu.letter, config.letter, "{}", menu.title);
+        assert_eq!(menu.title, config.title);
+    }
+}
+
+/// Every (label, letter) of a menu's fixed entries, recursively.
+fn label_letters(entries: &[Entry], out: &mut Vec<(String, Option<char>)>) {
+    for e in entries {
+        if matches!(e.kind, EntryKind::Separator | EntryKind::Note) {
+            continue;
+        }
+        out.push((e.label.clone(), e.letter));
+        if let EntryKind::Submenu(sub) = &e.kind
+            && !DYNAMIC.contains(&e.label.as_str())
+        {
+            label_letters(sub, out);
+        }
+    }
+}
+
+#[test]
+fn letters_do_not_depend_on_the_window() {
+    let f = fixture();
+    let single = WindowFacts {
+        window_mode: WindowMode::Single,
+        ..full(&f)
+    };
+    let maps = [bare(&f), full(&f), single].map(|cx| {
+        let mut v = Vec::new();
+        for m in TOP_MENUS {
+            label_letters(&menu_entries(m, &cx), &mut v);
+        }
+        v
+    });
+    for a in &maps {
+        for b in &maps {
+            for (label, letter) in a {
+                for (other, letter2) in b {
+                    if label == other {
+                        assert_eq!(letter, letter2, "{label}");
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn every_top_menu_has_entries() {
     let f = fixture();
@@ -848,7 +930,7 @@ fn tab_menu_offers_tab_style_and_position() {
     for (cx, top_on, bottom_on) in [(full(&f), true, false), (bare(&f), false, true)] {
         let tab = menu_entries(top("Tab"), &cx);
         let pos = tab.iter().find(|e| e.label == "Tab Position").unwrap();
-        assert_eq!(pos.letter, Some('o'));
+        assert_eq!(pos.letter, Some('p'));
         let EntryKind::Submenu(sub) = &pos.kind else {
             panic!("Tab Position is not a submenu");
         };
@@ -917,12 +999,8 @@ fn profiles_and_closed_sessions_use_list_keys() {
     };
     for label in ["New Tab with Profile", "Recently Closed"] {
         let sub = sub(label);
-        let keys: Vec<_> = sub.iter().map(|e| (e.key, e.letter)).collect();
-        assert_eq!(
-            keys,
-            [(Some('1'), Some('1')), (Some('2'), Some('2'))],
-            "{label}"
-        );
+        let keys: Vec<_> = sub.iter().map(|e| e.letter).collect();
+        assert_eq!(keys, [Some('1'), Some('2')], "{label}");
     }
     let profiles = sub("New Tab with Profile");
     assert_eq!(profiles[0].shortcut, None);

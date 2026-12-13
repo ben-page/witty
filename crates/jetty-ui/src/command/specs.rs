@@ -188,19 +188,22 @@ macro_rules! commands {
 
 commands! {
     /// Open a tab.
-    NewTab: "New Tab", Action::NewTab, |_| Some(Command::NewTab);
+    NewTab: "New Tab", Action::NewTab, |_| Some(Command::NewTab) =>
+        letter('n');
     /// Open a window on a new workspace (single window mode: start one here).
     NewWindow: "New Window", Action::NewWindow, |_| Some(Command::NewWindow) =>
-        offered(opens);
+        offered(opens), letter('n');
     /// Close the keyboard's terminal.
     ClosePane: "Close Pane", Action::ClosePane, |f| keys(f).map(Command::CloseTerminal) =>
-        short("Close");
+        short("Close"), letter('c');
     /// Split the focused pane side by side.
     SplitRight: "Split Right", Action::SplitRight,
-        |f| focus(f).map(|t| Command::Split(t, SplitDir::Right));
+        |f| focus(f).map(|t| Command::Split(t, SplitDir::Right)) =>
+        letter('s');
     /// Split the focused pane top and bottom.
     SplitDown: "Split Down", Action::SplitDown,
-        |f| focus(f).map(|t| Command::Split(t, SplitDir::Down));
+        |f| focus(f).map(|t| Command::Split(t, SplitDir::Down)) =>
+        letter('d');
     /// Focus the pane to the left.
     FocusLeft: "Focus Left", Action::FocusLeft,
         |f| focus(f).map(|_| Command::FocusPane(FocusDir::Left));
@@ -221,12 +224,14 @@ commands! {
         |f| (f.has_workspace && f.tabs.len() > 1).then_some(Command::CycleTab { forward: false });
     /// Copy the selection.
     Copy: "Copy", Action::Copy,
-        |f| (f.has_workspace && f.has_selection).then_some(Command::Copy);
+        |f| (f.has_workspace && f.has_selection).then_some(Command::Copy) =>
+        letter('c');
     /// Paste into the keyboard's terminal.
-    Paste: "Paste", Action::Paste, |f| keys(f).map(Command::Paste);
+    Paste: "Paste", Action::Paste, |f| keys(f).map(Command::Paste) =>
+        letter('p');
     /// Paste the clipboard into the keyboard's terminal with its control characters kept.
     PasteRaw: "Paste Raw", Action::PasteRaw, |f| keys(f).map(Command::PasteRaw) =>
-        letter('w');
+        letter('r');
     /// Scroll the keyboard's terminal a page up.
     ScrollPageUp: "Scroll Page Up", Action::ScrollPageUp,
         |f| keys(f).map(|term| Command::ScrollPage { term, up: true });
@@ -234,23 +239,28 @@ commands! {
     ScrollPageDown: "Scroll Page Down", Action::ScrollPageDown,
         |f| keys(f).map(|term| Command::ScrollPage { term, up: false });
     /// Font size up.
-    FontBigger: "Font Bigger", Action::FontBigger, |_| Some(Command::FontBigger);
+    FontBigger: "Font Bigger", Action::FontBigger, |_| Some(Command::FontBigger) =>
+        letter('b');
     /// Font size down.
-    FontSmaller: "Font Smaller", Action::FontSmaller, |_| Some(Command::FontSmaller);
+    FontSmaller: "Font Smaller", Action::FontSmaller, |_| Some(Command::FontSmaller) =>
+        letter('s');
     /// Font size back to the configured one.
-    FontReset: "Font Reset", Action::FontReset, |_| Some(Command::FontReset);
+    FontReset: "Font Reset", Action::FontReset, |_| Some(Command::FontReset) =>
+        letter('0');
     /// Write this window's font size to the config file as the default.
     SaveFontSize: "Save Font Size as Default", Action::SaveFontSize,
         |_| Some(Command::SaveFontSize) =>
         letter('d');
     /// Select all of the keyboard's terminal.
-    SelectAll: "Select All", Action::SelectAll, |f| keys(f).map(Command::SelectAll);
+    SelectAll: "Select All", Action::SelectAll, |f| keys(f).map(Command::SelectAll) =>
+        letter('a');
     /// Open the command palette.
     CommandPalette: "Command Palette…", Action::CommandPalette,
-        |_| Some(Command::OpenPalette);
+        |_| Some(Command::OpenPalette) =>
+        letter('p');
     /// Open the settings.
     OpenSettings: "Settings…", Action::OpenSettings, |_| Some(Command::OpenSettings) =>
-        named("Open Settings");
+        named("Open Settings"), letter('s');
     /// Show or hide the scratch terminal.
     ToggleScratch: "Scratch Terminal", Action::ToggleScratch,
         |f| in_workspace(f, Command::ToggleScratch) =>
@@ -262,17 +272,21 @@ commands! {
     /// Turn the keyboard's pane into a tab: not the scratch terminal, not a
     /// pane alone in its tab.
     PromotePane: "Promote Pane to Tab", Action::PromotePane,
-        |f| promotable_pane(f).map(Command::PromotePane);
+        |f| promotable_pane(f).map(Command::PromotePane) =>
+        letter('p');
     /// Move the active tab to a new window.
     MoveTabToNewWindow: "Move Tab to New Window", Action::MoveTabToNewWindow,
         |f| tab_to_new_window(f).map(Command::MoveTabToNewWindow) =>
-        short("Move to New Window"), offered(opens), refused(only_tab_refusal);
+        short("Move to New Window"), offered(opens), refused(only_tab_refusal), letter('m');
     /// Close this window.
-    CloseWindow: "Close Window", Action::CloseWindow, |_| Some(Command::CloseWindow);
+    CloseWindow: "Close Window", Action::CloseWindow, |_| Some(Command::CloseWindow) =>
+        letter('c');
     /// End every terminal and stop the server.
-    QuitAll: "Quit and End Everything", Action::QuitAll, |_| Some(Command::QuitAll);
+    QuitAll: "Quit and End Everything", Action::QuitAll, |_| Some(Command::QuitAll) =>
+        letter('q');
     /// Resize panes with the arrow keys.
-    ResizeMode: "Resize Panes", Action::ResizeMode, |f| focus(f).map(|_| Command::ResizeMode);
+    ResizeMode: "Resize Panes", Action::ResizeMode, |f| focus(f).map(|_| Command::ResizeMode) =>
+        letter('r');
     /// Move the focused pane's edge left.
     ResizeLeft: "Resize Pane Left", Action::ResizeLeft,
         |f| focus(f).map(|_| Command::Resize(FocusDir::Left));
@@ -289,17 +303,18 @@ commands! {
     MenuMode: "Menu Mode", Action::MenuMode, |_| Some(Command::ToggleMenuMode);
     /// Close the active tab.
     CloseTab: "Close Tab", Action::CloseTab, |f| tab(f).map(Command::CloseTab) =>
-        short("Close");
+        short("Close"), letter('c');
     /// Close every tab but the active one.
     CloseOtherTabs: "Close Other Tabs", Action::CloseOtherTabs,
         |f| tab(f).filter(|_| !only_tab(f.tabs)).map(Command::CloseOtherTabs) =>
-        short("Close Others");
+        short("Close Others"), letter('o');
     /// Rename the active tab.
     RenameTab: "Rename Tab…", Action::RenameTab, |f| tab(f).map(Command::RenameTab) =>
-        short("Rename");
+        short("Rename"), letter('r');
     /// Reopen the most recently closed session.
     ReopenClosed: "Reopen Last Closed", Action::ReopenClosed,
-        |f| f.closed.first().map(|s| Command::ReopenClosed(s.id));
+        |f| f.closed.first().map(|s| Command::ReopenClosed(s.id)) =>
+        letter('e');
     /// Go to tab 1.
     GoToTab1: "Go to Tab 1", Action::GoToTab1, |f| go_to(f, 0);
     /// Go to tab 2.
@@ -330,43 +345,51 @@ commands! {
     /// Tabs that do not fit wrap onto more rows.
     TabStyleWrap: "Wrap", Action::TabStyleWrap,
         |_| Some(Command::SetTabStyle(TabStyle::Wrap)) =>
-        named("Tab Style: Wrap");
+        named("Tab Style: Wrap"), letter('w');
     /// Tabs that do not fit scroll.
     TabStyleScroll: "Scroll", Action::TabStyleScroll,
         |_| Some(Command::SetTabStyle(TabStyle::Scroll)) =>
-        named("Tab Style: Scroll");
+        named("Tab Style: Scroll"), letter('s');
     /// The tab bar at the top of the window.
     TabPositionTop: "Top", Action::TabPositionTop,
         |_| Some(Command::SetTabPosition(TabPosition::Top)) =>
-        named("Tab Position: Top");
+        named("Tab Position: Top"), letter('t');
     /// The tab bar at the bottom of the window.
     TabPositionBottom: "Bottom", Action::TabPositionBottom,
         |_| Some(Command::SetTabPosition(TabPosition::Bottom)) =>
-        named("Tab Position: Bottom");
+        named("Tab Position: Bottom"), letter('b');
     /// Start a new workspace (asks for its name).
     NewWorkspace: "New Workspace…", Action::NewWorkspace, |_| Some(Command::NewWorkspace) =>
-        named("New Workspace…");
+        named("New Workspace…"), letter('n');
     /// Rename this window's workspace.
     RenameWorkspace: "Rename Workspace…", Action::RenameWorkspace,
-        |f| in_workspace(f, Command::RenameWorkspace);
+        |f| in_workspace(f, Command::RenameWorkspace) =>
+        letter('r');
     /// End this window's workspace.
     EndWorkspace: "End Workspace…", Action::EndWorkspace,
-        |f| f.workspace.filter(|_| f.has_workspace).map(Command::EndWorkspace);
+        |f| f.workspace.filter(|_| f.has_workspace).map(Command::EndWorkspace) =>
+        letter('e');
     /// Show or hide the focused pane's activity panel.
     ToggleActivityPanel: "Activity panel", Action::ToggleActivityPanel,
         |f| focus(f).map(Command::ToggleActivityPanel) =>
         named("Toggle Activity Panel"), letter('a');
     /// Open or close the Overview.
-    OpenOverview: "Open Overview", Action::OpenOverview, |_| Some(Command::OpenOverview);
+    OpenOverview: "Open Overview", Action::OpenOverview, |_| Some(Command::OpenOverview) =>
+        letter('o');
     /// Search the keyboard's terminal.
-    Find: "Find…", Action::Find, |f| keys(f).map(Command::Find);
+    Find: "Find…", Action::Find, |f| keys(f).map(Command::Find) =>
+        letter('f');
     /// Select and copy text in the keyboard's terminal with the keyboard.
-    SelectMode: "Select Mode", Action::SelectMode, |f| keys(f).map(Command::SelectMode);
+    SelectMode: "Select Mode", Action::SelectMode, |f| keys(f).map(Command::SelectMode) =>
+        letter('m');
     /// Show the list of keyboard shortcuts.
     ShowShortcuts: "Keyboard Shortcuts", Action::ShowShortcuts,
-        |_| Some(Command::ShowShortcuts);
+        |_| Some(Command::ShowShortcuts) =>
+        letter('k');
     /// Open the user guides in the browser.
-    OpenUserGuides: "User Guides", Action::OpenUserGuides, |_| Some(Command::OpenUserGuides);
+    OpenUserGuides: "User Guides", Action::OpenUserGuides, |_| Some(Command::OpenUserGuides) =>
+        letter('u');
     /// Show the About dialog.
-    ShowAbout: "About Jetty", Action::ShowAbout, |_| Some(Command::ShowAbout);
+    ShowAbout: "About Jetty", Action::ShowAbout, |_| Some(Command::ShowAbout) =>
+        letter('a');
 }

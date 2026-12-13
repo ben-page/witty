@@ -7,7 +7,7 @@ use jetty_protocol::SessionView;
 
 use super::mode::MenuBarMode;
 use super::overview_button::{OverviewButton, OverviewSizes, overview_button, overview_height};
-use super::tree::{Entry, EntryKind, TOP_MENUS, TopMenu, assign_letters, letter_span};
+use super::tree::{Entry, EntryKind, TOP_MENUS, TopMenu, letter_span};
 use super::{layout, list_scroll, mode_view};
 use crate::chrome::ChromeColors;
 use crate::command::{Command, WindowFacts};
@@ -116,7 +116,7 @@ pub fn menu_popup_id(depth: usize) -> egui::Id {
     egui::Id::unique(("jetty-menu-mode", depth))
 }
 
-/// The entries of one top menu, with letters assigned.
+/// The entries of one top menu.
 ///
 /// A table command's spec decides its entry: one that is not `available`
 /// is left out (single window mode leaves out New Window and Move Tab to
@@ -128,9 +128,7 @@ pub fn menu_popup_id(depth: usize) -> egui::Id {
 /// Closed, workspaces) vary in length.
 #[must_use]
 pub fn menu_entries(menu: &TopMenu, cx: &WindowFacts<'_>) -> Vec<Entry> {
-    let mut entries = layout::build(layout::layout(menu.id), cx);
-    assign_letters(&mut entries);
-    entries
+    layout::build(layout::layout(menu.id), cx)
 }
 
 /// Draws `entries` into a menu opened with the mouse, recording the

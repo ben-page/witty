@@ -116,12 +116,10 @@ mod tests {
     use jetty_protocol::TabId;
 
     fn file_menu(path: &[usize]) -> Vec<Entry> {
-        let mut v = match path {
-            [0] => vec![Entry::command("New Window", Command::NewWindow)],
+        match path {
+            [0] => vec![Entry::command("New Window", Command::NewWindow).letter('n')],
             _ => Vec::new(),
-        };
-        crate::menus::tree::assign_letters(&mut v);
-        v
+        }
     }
 
     /// Routes `events`, paired into units as the window pairs a frame's.

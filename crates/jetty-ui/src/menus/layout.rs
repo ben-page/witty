@@ -38,7 +38,7 @@ pub(super) enum Item {
     /// A line between groups (none at either end of a menu, none twice).
     Separator,
     /// A submenu of table commands: its title, its letter, its items.
-    Submenu(&'static str, Option<char>, &'static [Item]),
+    Submenu(&'static str, char, &'static [Item]),
     /// A submenu listing what the window has.
     List(List),
 }
@@ -137,7 +137,7 @@ const TAB: &[Item] = &[
     Sep,
     Item::Submenu(
         "Tab Style",
-        None,
+        's',
         &[
             Item::Radio(C::TabStyleWrap, |f| f.tab_style == TabStyle::Wrap),
             Item::Radio(C::TabStyleScroll, |f| f.tab_style == TabStyle::Scroll),
@@ -145,7 +145,7 @@ const TAB: &[Item] = &[
     ),
     Item::Submenu(
         "Tab Position",
-        Some('o'),
+        'p',
         &[
             Item::Radio(C::TabPositionTop, |f| f.tab_position == TabPosition::Top),
             Item::Radio(C::TabPositionBottom, |f| {
@@ -194,7 +194,7 @@ fn is_separator(e: &Entry) -> bool {
     matches!(e.kind, EntryKind::Separator)
 }
 
-/// The entries of `items` for the window `cx` (letters not yet assigned).
+/// The entries of `items` for the window `cx` .
 pub(super) fn build(items: &[Item], cx: &WindowFacts<'_>) -> Vec<Entry> {
     let mut v: Vec<Entry> = Vec::with_capacity(items.len());
     for item in items {
@@ -220,7 +220,7 @@ pub(super) fn build(items: &[Item], cx: &WindowFacts<'_>) -> Vec<Entry> {
                 }
             }
             Item::Submenu(title, key, items) => {
-                v.push(Entry::submenu(title, build(items, cx)).key(key));
+                v.push(Entry::submenu(title, build(items, cx)).letter(key));
             }
             Item::List(list) => v.push(list_entry(list, cx)),
         }
@@ -240,21 +240,25 @@ fn from_spec(
 ) -> Option<Entry> {
     let Offer { spec, command } = id.offer(cx)?;
     let shortcut = chord_label(cx.bindings, spec.action);
-    Some(make(spec.label, command).key(spec.key).shortcut(shortcut))
+    Some(
+        make(spec.label, command)
+            .letter(spec.key)
+            .shortcut(shortcut),
+    )
 }
 
 /// The submenu of a list, its rows from the window's facts.
 fn list_entry(list: List, cx: &WindowFacts<'_>) -> Entry {
     let (title, key, rows) = match list {
-        List::NewTabWithProfile => ("New Tab with Profile", None, new_tab_rows(cx)),
-        List::SplitWithProfile => ("Split with Profile", None, split_rows(cx)),
-        List::MovePaneToWorkspace => ("Move Pane to Workspace", None, move_pane_rows(cx)),
-        List::GoToTab => ("Go to Tab", None, go_to_rows(cx)),
-        List::RecentlyClosed => ("Recently Closed", None, closed_rows(cx)),
-        List::SwitchToWorkspace => ("Switch to Workspace", Some('w'), switch_rows(cx)),
-        List::MoveTabToWorkspace => ("Move Tab to Workspace", None, move_tab_rows(cx)),
+        List::NewTabWithProfile => ("New Tab with Profile", 'w', new_tab_rows(cx)),
+        List::SplitWithProfile => ("Split with Profile", 'w', split_rows(cx)),
+        List::MovePaneToWorkspace => ("Move Pane to Workspace", 'm', move_pane_rows(cx)),
+        List::GoToTab => ("Go to Tab", 'g', go_to_rows(cx)),
+        List::RecentlyClosed => ("Recently Closed", 'y', closed_rows(cx)),
+        List::SwitchToWorkspace => ("Switch to Workspace", 'w', switch_rows(cx)),
+        List::MoveTabToWorkspace => ("Move Tab to Workspace", 'm', move_tab_rows(cx)),
     };
-    Entry::list(title, rows).key(key)
+    Entry::list(title, rows).letter(key)
 }
 
 /// A new tab with each profile, with the profile's shortcut.
@@ -264,7 +268,7 @@ fn new_tab_rows(cx: &WindowFacts<'_>) -> Vec<Entry> {
         .enumerate()
         .map(|(i, p)| {
             Entry::command(crate::profiles::item_text(p), Command::NewTabWith(i))
-                .key(list_key(i))
+                .letter(list_key(i))
                 .shortcut(profile_chord_label(cx.profile_bindings, i))
         })
         .collect()
@@ -277,7 +281,8 @@ fn split_rows(cx: &WindowFacts<'_>) -> Vec<Entry> {
         .iter()
         .enumerate()
         .map(|(i, p)| {
-            Entry::command(crate::profiles::item_text(p), cx.split_with_profile(i)).key(list_key(i))
+            Entry::command(crate::profiles::item_text(p), cx.split_with_profile(i))
+                .letter(list_key(i))
         })
         .collect()
 }
@@ -337,7 +342,7 @@ fn go_to_rows(cx: &WindowFacts<'_>) -> Vec<Entry> {
             } else {
                 Entry::command(tab_label(t), None)
             };
-            row.key(list_key(i))
+            row.letter(list_key(i))
                 .shortcut(go_to_action(i).and_then(|a| chord_label(cx.bindings, a)))
         })
         .collect()
@@ -352,7 +357,9 @@ fn closed_rows(cx: &WindowFacts<'_>) -> Vec<Entry> {
     cx.closed
         .iter()
         .enumerate()
-        .map(|(i, s)| Entry::command(closed_label(s), Command::ReopenClosed(s.id)).key(list_key(i)))
+        .map(|(i, s)| {
+            Entry::command(closed_label(s), Command::ReopenClosed(s.id)).letter(list_key(i))
+        })
         .collect()
 }
 
@@ -365,7 +372,7 @@ fn switch_rows(cx: &WindowFacts<'_>) -> Vec<Entry> {
         .iter()
         .enumerate()
         .map(|(i, e)| {
-            Entry::radio(entry_label(e), Command::OpenWorkspace(e.id), e.here).key(list_key(i))
+            Entry::radio(entry_label(e), Command::OpenWorkspace(e.id), e.here).letter(list_key(i))
         })
         .collect()
 }
@@ -393,12 +400,12 @@ fn move_choices(
                 entry_label(e).into_owned(),
                 make(WorkspaceChoice::Existing(e.id)),
             )
-            .key(list_key(i))
+            .letter(list_key(i))
         })
         .collect();
     if !v.is_empty() {
         v.push(Entry::separator());
     }
-    v.push(Entry::command("New Workspace", make(WorkspaceChoice::New)).key('n'));
+    v.push(Entry::command("New Workspace", make(WorkspaceChoice::New)).letter('n'));
     v
 }

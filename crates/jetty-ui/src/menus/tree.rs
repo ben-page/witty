@@ -4,9 +4,9 @@
 //! Pure: no egui types. `menus` builds the entries from the window's state
 //! and draws them; menu mode walks the same tree with letters.
 //!
-//! Letters are auto-derived and stable: an explicit `key` wins, then the
-//! first free word-start letter of the label, then any free letter, then a
-//! free digit. A snapshot test in `menus` pins every built-in letter.
+//! Every letter is set explicitly where the entry is built (a command's
+//! spec, a submenu's or list's layout row) and never depends on the window;
+//! a snapshot test in `menus` pins every built-in letter.
 
 use std::ops::Range;
 
@@ -82,10 +82,8 @@ pub const TOP_MENUS: &[TopMenu] = &[
 pub struct Entry {
     /// What the entry says.
     pub label: String,
-    /// An explicit letter, which wins over the derived one unless an
-    /// earlier entry already claimed it.
-    pub key: Option<char>,
-    /// The letter that picks the entry, filled by [`assign_letters`].
+    /// The lowercase letter or digit that picks the entry; separators and
+    /// notes have none.
     pub letter: Option<char>,
     /// The direct shortcut, as "Ctrl+Shift+T".
     pub shortcut: Option<String>,
@@ -133,7 +131,6 @@ impl Entry {
     fn new(label: impl Into<String>, kind: EntryKind) -> Self {
         Self {
             label: label.into(),
-            key: None,
             letter: None,
             shortcut: None,
             kind,
@@ -202,10 +199,10 @@ impl Entry {
         Self::new(label, EntryKind::Note)
     }
 
-    /// Sets an explicit letter (`None` leaves it derived).
+    /// Sets the letter that picks the entry.
     #[must_use]
-    pub fn key(mut self, key: impl Into<Option<char>>) -> Self {
-        self.key = key.into();
+    pub fn letter(mut self, letter: impl Into<Option<char>>) -> Self {
+        self.letter = letter.into();
         self
     }
 
@@ -214,55 +211,6 @@ impl Entry {
     pub fn shortcut(mut self, shortcut: Option<String>) -> Self {
         self.shortcut = shortcut;
         self
-    }
-
-    /// Whether the entry can carry a letter (not a separator or a note).
-    fn takes_letter(&self) -> bool {
-        !matches!(self.kind, EntryKind::Separator | EntryKind::Note)
-    }
-}
-
-/// Fills `letter` for every entry, recursively: explicit `key`s first (a
-/// repeated explicit key falls back to auto), then for each entry in order
-/// the first free character among its words' first letters, then any letter
-/// of the label, then digits 1–9, 0. Letters are lowercase ASCII;
-/// separators and notes get none. Past 36 entries a level can run out, and
-/// the rest get none.
-pub fn assign_letters(entries: &mut [Entry]) {
-    let mut taken: Vec<char> = Vec::with_capacity(entries.len());
-    for e in entries.iter_mut() {
-        e.letter = None;
-        if !e.takes_letter() {
-            continue;
-        }
-        let key = e
-            .key
-            .map(|k| k.to_ascii_lowercase())
-            .filter(|k| k.is_ascii_lowercase() || k.is_ascii_digit());
-        if let Some(k) = key.filter(|k| !taken.contains(k)) {
-            e.letter = Some(k);
-            taken.push(k);
-        }
-    }
-    for e in entries.iter_mut() {
-        if let EntryKind::Submenu(sub) = &mut e.kind {
-            assign_letters(sub);
-        }
-        if e.letter.is_some() || !e.takes_letter() {
-            continue;
-        }
-        let word_starts = e.label.split_whitespace().filter_map(|w| w.chars().next());
-        let letters = e.label.chars();
-        let digits = "1234567890".chars();
-        e.letter = word_starts
-            .chain(letters)
-            .filter(char::is_ascii_alphabetic)
-            .map(|c| c.to_ascii_lowercase())
-            .chain(digits)
-            .find(|c| !taken.contains(c));
-        if let Some(c) = e.letter {
-            taken.push(c);
-        }
     }
 }
 

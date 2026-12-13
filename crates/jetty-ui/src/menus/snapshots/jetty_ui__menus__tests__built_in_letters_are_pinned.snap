@@ -5,23 +5,23 @@ expression: out
 File (f)
   n New Window [Ctrl+Shift+N]
   ---
-  c Command Palette… [Ctrl+Shift+P]
+  p Command Palette… [Ctrl+Shift+P]
   s Settings… [Ctrl+Comma]
   ---
-  w Close Window
+  c Close Window
   q Quit and End Everything
 Edit (e)
   c Copy [Ctrl+Shift+C]
   p Paste [Ctrl+Shift+V]
-  w Paste Raw
-  s Select All [Ctrl+Shift+A]
+  r Paste Raw
+  a Select All [Ctrl+Shift+A]
   ---
   f Find… [Ctrl+Shift+F]
   m Select Mode [Ctrl+Shift+M]
   ---
   b Font Bigger [Ctrl+Plus]
-  o Font Smaller [Ctrl+Minus]
-  r Font Reset [Ctrl+0]
+  s Font Smaller [Ctrl+Minus]
+  0 Font Reset [Ctrl+0]
   d Save Font Size as Default
 Pane (p)
   s Split Right [Alt+Shift+Right]
@@ -41,13 +41,13 @@ Pane (p)
   c Close Pane [Ctrl+Shift+W]
 Tab (t)
   n New Tab [Ctrl+Shift+T]
-  t New Tab with Profile ›
+  w New Tab with Profile ›
     1 >_  Shell
     2 *  Claude Code here [Ctrl+Shift+L]
   ---
   r Rename Tab…
   c Close Tab
-  s Close Other Tabs
+  o Close Other Tabs
   ---
   h Move Tab Left [Ctrl+Shift+Left] (disabled)
   l Move Tab Right [Ctrl+Shift+Right]
@@ -61,10 +61,10 @@ Tab (t)
     1 vim — /tmp
     2 htop
   ---
-  a Tab Style ›
+  s Tab Style ›
     w Wrap (selected)
     s Scroll
-  o Tab Position ›
+  p Tab Position ›
     t Top (selected)
     b Bottom
 Workspace (w)

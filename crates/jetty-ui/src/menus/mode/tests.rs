@@ -2,7 +2,7 @@
 //! Pane 2, Tab 3, Workspace 4, Help 5) with test entries.
 
 use super::*;
-use crate::menus::tree::{TOP_MENUS, assign_letters};
+use crate::menus::tree::TOP_MENUS;
 use egui::{Event, Pos2};
 use jetty_config::{Action, Chord, default_bindings, parse_chord};
 use jetty_protocol::TerminalId;
@@ -21,35 +21,35 @@ fn term() -> TerminalId {
 /// profiles keyed 1 and 2); Workspace has New Window keyed w (the letter
 /// that opens Workspace).
 fn menu(top: usize) -> Vec<Entry> {
-    let mut v = match top {
+    match top {
         0 => vec![
-            Entry::command("Copy", None),
+            Entry::command("Copy", None).letter('c'),
             Entry::submenu(
                 "More",
-                vec![Entry::command("Select All", Command::SelectAll(term()))],
-            ),
+                vec![Entry::command("Select All", Command::SelectAll(term())).letter('s')],
+            )
+            .letter('m'),
             Entry::separator(),
-            Entry::command("Paste", Command::Paste(term())),
+            Entry::command("Paste", Command::Paste(term())).letter('p'),
         ],
         1 => vec![
-            Entry::command("New Tab", Command::NewTab),
+            Entry::command("New Tab", Command::NewTab).letter('n'),
             Entry::submenu(
                 "New Tab with Profile",
                 vec![
-                    Entry::command("Shell", Command::NewTabWith(0)).key('1'),
-                    Entry::command("Claude Code", Command::NewTabWith(1)).key('2'),
+                    Entry::command("Shell", Command::NewTabWith(0)).letter('1'),
+                    Entry::command("Claude Code", Command::NewTabWith(1)).letter('2'),
                 ],
-            ),
+            )
+            .letter('t'),
         ],
         4 => vec![
-            Entry::command("New Window", Command::NewWindow).key('w'),
+            Entry::command("New Window", Command::NewWindow).letter('w'),
             Entry::separator(),
-            Entry::command("Close Window", Command::CloseWindow),
+            Entry::command("Close Window", Command::CloseWindow).letter('c'),
         ],
-        _ => vec![Entry::command("Font Bigger", Command::FontBigger)],
-    };
-    assign_letters(&mut v);
-    v
+        _ => vec![Entry::command("Font Bigger", Command::FontBigger).letter('f')],
+    }
 }
 
 /// The entries of the level `path` opens.
