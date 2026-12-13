@@ -400,7 +400,8 @@ The ring and the line index give the extra room back once fewer rows need it, an
 exactly the rows held, so neither grows. A held row costs 48 bytes beyond its cells (its 40-byte slot and at most one
 8-byte line entry; measured), plus the allocator's overhead on its own cell buffer: with glibc up to 16 bytes (24 for
 rows of 3 columns or fewer), an estimate no test measures. So four caps of the largest `scrollback_lines` hold about
-64 bytes a row, 244.1 MiB of headers. The multiple stays 4 while four caps of the largest `scrollback_lines` at 48
+64 bytes a row, 244.1 MiB of headers, and with rows of 3 columns or fewer up to 72 bytes a row, 274.7 MiB, past
+256 MiB. The multiple stays 4 while four caps of the largest `scrollback_lines` at 48
 bytes a row (the allocator's share left out) fit in 256 MiB; past that it becomes 2
 (`a_held_row_costs_the_bytes_the_multiple_assumes`). Tests: `a_push_while_over_the_cap_evicts_one_row`,
 `a_reflow_keeps_at_most_four_caps`, `narrowing_then_widening_a_full_history_loses_nothing`, and for the round trip
@@ -435,7 +436,10 @@ it holds, and resumes at the next line's first cell.
 reverse one that, bounded by the forward start, finds its start. Both are stepped over cells' UTF-8 bytes. Caches are
 created per search call, so `Search` is immutable, `Send` and `Sync`. Rejected: caches kept in `Search` behind `&mut`,
 which would save re-determinizing states between calls but break the `&Search` contract. Bound: a Unicode word
-boundary (`\b`, `\B`) cannot be stepped byte by byte, so such a pattern is refused; `(?-u:\b)` works. A match never crosses a hard line break and is never
+boundary (`\b`, `\B`) cannot be stepped byte by byte, so such a pattern is refused; `(?-u:\b)` works. Bound: a
+pattern whose compiled automaton (either direction) needs more than 10 MiB is refused as `SearchError::Pattern`
+("pattern too large") before that memory is used; the largest literal the wire allows (4,096 bytes, case-insensitive)
+still compiles. A match never crosses a hard line break and is never
 empty.
 
 **Spans** classify cells as blanks, word characters (alphanumerics plus the host's set) or single-character

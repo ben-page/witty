@@ -118,15 +118,16 @@ A new crate needs a reason that its neighbors can't absorb. Prefer a module insi
 - PTY input is written on its own thread, never on the thread that drains PTY output (deadlock found in the v0 spike).
 - Cross-thread communication uses channels (`crossbeam-channel`), not shared mutable state. Where shared state is unavoidable, keep it behind one owner type with a narrow API.
 - Agent, context and plugin work runs off the hot path. It reaches the server event loop as messages, and has time limits.
+- The router thread runs no long job under a terminal's lock, and a terminal's output cannot grow its inbox: a query of terminal text (a selection, span or search) runs in steps on the asking window's session thread, each step taking the lock once for a bounded number of rows, and a terminal's events reach the router through one bounded pending slot per terminal. So a flooding terminal or a deep search delays no other window.
 - The PTY reader's only agent-related work is one relaxed atomic increment per batch (the output-activity counter).
 - No async runtime: the server uses threads and channels (ADR-0011).
 
 ### 1.5 Security of the local server
 - The server can type into every shell the user owns, so its IPC endpoint counts as a credential.
-- Unix sockets go in a per-user directory (`$XDG_RUNTIME_DIR`, mode 0700). Windows named pipes get an ACL restricted to the current user.
+- Unix sockets go in a per-user directory under `$XDG_RUNTIME_DIR`, which must be absolute, a directory, owned by the user and without group or other permission bits (else `PlatformError::UnsafeRuntimeDir`); Jetty's own folder in it is 0700 and never a symlink. Windows named pipes get an ACL restricted to the current user.
 - **Every** accepted connection checks the peer's user ID (`SO_PEERCRED` / pipe client token) and is rejected unless it matches the server's own.
 - Clients verify the **server's** peer user ID too, so a squatted socket name can't capture keystrokes.
-- Every size or length from the peer (frame length, grid dimensions) is capped before it's used for an allocation.
+- Every size or length from the peer (frame length, grid dimensions) is capped before it's used for an allocation. A wire field that holds text or a list is a capped type (`WireName`, `WireText`, `WirePath`, `WireVec`, …; `crates/jetty-protocol/src/capped.rs`): it cannot hold more than its cap, and decoding refuses more before it allocates past it. Display text the server builds is cut on a character boundary; a path over its cap is absent, never cut; a payload a client sends is refused, never cut. Frame caps go by direction (handshake, client to server, server to client).
 - Handshakes run off the accept loop and have a timeout, so a silent or slow client can never block other clients.
 - Never log terminal input or output content at levels above `trace`.
 
@@ -147,10 +148,11 @@ A new crate needs a reason that its neighbors can't absorb. Prefer a module insi
   - Newtypes for IDs (`TerminalId`, `TabId`, `WorkspaceId`, `WindowId`, `AgentSessionId`), never bare `u64` or `String`. Time has types too: a moment is `UnixSeconds`, a time since server start is a `Duration`.
   - Enums over booleans for states.
   - `#[non_exhaustive]` on public enums and structs in `config`; `protocol`'s types carry none, because both peers are built from this workspace and another version is refused at the handshake.
+  - A match over a wire enum names every variant: `clippy::wildcard_enum_match_arm` is denied in `jetty-protocol`, in `jetty-term/src/wire.rs` and in each module that dispatches a received message (on the server, the tray and the window), so a new variant fails to compile where it is not handled. A function that picks out only some variants may allow the lint, with a comment naming the exhaustive match that guards it.
   - Make invalid states unrepresentable where cheap.
 - **Visibility:** default to private, `pub(crate)` next, and `pub` only for the crate's API. Each crate's `lib.rs` is a short, curated list of re-exports.
 - **Logging:** `tracing` everywhere, using spans per terminal and per client. No `println!` or `eprintln!` outside `apps/*` argument handling and tool binaries (`tools/*/src/main.rs`, which print their results).
-- **Serde:** only in `protocol`, `config`, `persist` and `jetty-agents`, which parses agents' JSON formats, and in `tools/*`, which never ship (for example `vt-diff` loading its TOML corpus). `core` types are converted at the boundary, so wire and file formats can evolve without rippling into the domain.
+- **Serde:** only in `protocol`, `config`, `persist` and `jetty-agents`, which parses agents' JSON formats, and in `tools/*`, which never ship (for example `vt-diff` loading its TOML corpus). `core` types are converted at the boundary, so wire and file formats can evolve without rippling into the domain. Core and wire values convert in one module, `jetty_protocol::convert`, and wire and engine values in `jetty-term/src/wire.rs`; `jetty-server` only assembles views from the model and calls them.
 - **Store files** carry a `version`. A change to a store's format bumps it and adds one migrate step from the version before; a store never writes over a file from a newer version (`StoreError::Newer`). One server holds a state folder at a time (`state.lock`).
 - **License:** `MIT OR Apache-2.0` (ADR-0008). Set `license.workspace = true` in every crate. Copyleft dependencies are forbidden, and `deny.toml` holds the allowlist.
 - **Dependencies:**
@@ -181,6 +183,7 @@ A new crate needs a reason that its neighbors can't absorb. Prefer a module insi
 - **Ignored tests:** the GPU (`jetty-render`, and `jetty-ui`'s `app/gpu_tests.rs`) and real-daemon D-Bus (`jetty-dbus`) tests are `#[ignore]`d, so the gate skips them. The owner runs `scripts/check-ignored.sh` before a release and in any plan that touches the wgpu path or `jetty-dbus`; it fails when a set fails or runs no tests.
 - **A test that lacks what it needs never prints and returns:** it fails, naming what is missing. It is `#[ignore = "needs X"]` only where the gate cannot be expected to have X (a GPU, a font not in `crates/jetty-render/testdata/fonts/`), and then fails when run with `--ignored` without X.
 - Tests are deterministic: no sleeps for synchronization (use channels and timeouts), and time comes in as an argument (`now`), so a test chooses it (ADR-0052).
+- **Server tests run on scripted terminals; a real shell only proves a property of a real PTY, shell or process.** `ServerConfig::for_tests()` and `jetty_pty::testing` give terminals that run no program and take scripted output through the production feed path. A test keeps a real shell only if it asserts the tty line discipline, a real program's bytes, a signal or exit status, `/proc`, or the shell integration scripts. A test waits for the server with a `Sync` barrier or on state, never on a quiet window: absence is shown by syncing the sender, then the observer, then asserting, and a timer that must not fire is a unit test with a chosen `now`.
 
 ## 4. Documentation
 
