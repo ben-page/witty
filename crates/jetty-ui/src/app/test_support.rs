@@ -707,12 +707,12 @@ impl ClientApp {
         ]));
     }
 
-    /// A release of `button` at `pos` with `mods` held.
+    /// A release of `button` at `pos` with `mods` held, in one frame.
     pub(super) fn release_with(&mut self, pos: Pos2, button: PointerButton, mods: Modifiers) {
-        self.feed(vec![
+        self.frame(FrameIn::new(vec![
             Event::ModifiersChanged(mods),
             events::button(pos, button, false, mods),
-        ]);
+        ]));
     }
 
     /// A primary press at `pos`.
