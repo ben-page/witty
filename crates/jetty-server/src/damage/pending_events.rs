@@ -1,6 +1,6 @@
 //! Each terminal's events not yet applied by the router: one bounded
 //! pending slot per terminal, and one router wake per empty-to-pending
-//! change (standards §3: a terminal that floods events must not grow the
+//! change (standards §1.4: a terminal that floods events must not grow the
 //! router's inbox or delay every window).
 //!
 //! What a slot keeps, whatever arrives: one bell, the newest title (a

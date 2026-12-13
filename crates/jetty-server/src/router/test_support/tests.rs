@@ -52,9 +52,8 @@ fn status_in(sent: &[ServerMsg], t: TerminalId) -> Option<StatusView> {
         })
 }
 
-/// The roadmap's first "Done when": output scripted into a hidden terminal
-/// becomes New output at the poll, judged at the turn's fake `now`. No turn
-/// sleeps or reads the clock.
+/// Output scripted into a hidden terminal becomes New output at the poll,
+/// judged at the turn's fake `now`. No turn sleeps or reads the clock.
 #[test]
 fn a_router_turns_scripted_output_into_new_output_at_a_fake_now() {
     let (mut h, hidden) = two_tabs();
