@@ -452,3 +452,68 @@ some of them.
 - [ ] Land: run `scripts/land.sh` from the worktree and record the `land: LANDED <sha> on main` line. Comment on
       #437, #457 and #458 with that sha (`gh issue comment <n> --body "Landed in <sha>."`). Confirm each issue closed
       (`gh issue view <n> --json state`), and close any that `Fixes` did not. Remove the worktree and the branch.
+
+## Ledger of rulings
+
+Executed 2026-12-12/13 (base main 4c83f43c; rebased onto main 6c456ea8 before landing). Each ruling: what, why, cost
+if wrong. Follow-ups filed: #503 (a press right after a dialog closes), #504 (a load-sensitive script test), #505
+(files past 400 lines that #458 did not list), #506 (the pointer step's menu-mode refusal). Gate at the start: scripts
+210 passed, cargo 5116 passed, 0 failed; `jetty-ui` 1385 tests; 16 doc warnings (the `-D warnings` doc build fails at
+baseline, so each task checked "no more than 16"). Gate before landing: scripts 210, cargo 5167 passed, 0 failed;
+`jetty-ui` 1400 (main 1401, less Task 2's deleted test); 16 doc warnings (main's 16).
+
+- Pre-flight: both predecessors had landed. `WindowTarget` was already `src/window_target.rs` (Task 6 drops it). The
+  IME gate moved with the loose-ends signature (`target: Option<ImeTarget>`). The roadmap's Kickoff says a session does
+  not land; the owner's prompt says land, and wins. Task 5's focus grep needs `--` before its path.
+- R0-5 / T5-1: the Overview's own "focus" (which part takes keys) takes the keyboard word: `Focus`→`KeyboardAt`,
+  `set_focus`→`move_keyboard` (`give_keyboard` is `ClientApp`'s), `focus_toolbar`→`keyboard_to_toolbar`,
+  `list_focus`→`list_has_keyboard`, drawn `focused` flags→`has_keyboard`. Cost: renames back.
+- Task 1 (census of failures: 54 positions from the old layout, the tab bar taking the top 77 points; 7 extra frame
+  messages; 2 presses a widget or the frame took; 0 timing). Changed expectations, each pinned: L1 a frame that ends a
+  separator drag sends both panes' sizes before `SetRatio`; L2 a press that moves the keyboard sends focus reports in
+  the same frame; L3 a press leaves menu mode in the key pass, so the menu-mode-over-Overview test re-enters it once for
+  its last part (T1-1; the pointer pass's own refusal is no longer reached by a frame: #506); L4 a press in the first
+  frame after a dialog closes hits the dialog's stale layer: the test settles a frame, the bug is #503; L5
+  `reconnected_while` lays its split out with a frame, not `settle`. Review Focus 1: eight positive assertions added;
+  the reconnect thumb case had passed for the wrong reason (its press missed the thumb).
+- T2-1: no frame sets the interrupt and misses `ime_output`, so the guard went, and with it
+  `an_interrupt_that_no_frame_sent_does_not_outlive_the_next_frame`, which drove `ime_pointer_press` between frames and
+  pinned only the guard. Count 1385→1384. `ime_output`'s comment carries the invariant. Cost: a future early return
+  before `ime_output` goes uncaught.
+- T3: `ImeTarget` and `target_of` moved with `ImeUi`; the glue's field accesses became `other_than`, `belong_to`,
+  `clear_output_for`, `set_output_for`, `output_is_for` (the overlay order kept); `LinkStatus::of` became the glue's
+  `link_status`; `held_dialog` stays in `app/` (it builds the app's `Dialog`). `src/ime.rs` reached 418 and Task 14 cut
+  it (`ime/ui.rs`).
+- T4: `menu_settings` serves `SettingsState` and the zoom and tab-bar menus; `command.rs` serves `Command` and
+  `WindowFacts`. `a_context_menu_s_facts_aim_at_what_was_clicked` stays in `app/menus.rs`'s tests (its `two_tabs`
+  helper). A dated spec that names `app/menu_mode.rs` stays as written.
+- T5-2: UI copy and the egui id string `jetty-terminal-focus` are unchanged; `layering.rs`'s synthetic scan samples
+  follow the identifiers they imitate.
+- T6: `Link` and the connection half of `session.rs` moved together (`app/link.rs`); ratchet methods
+  `wait_for_connection`, `take_end`, `forget_sent_hz`, `ShotState::pending`. `ProfileState`'s fields keep their
+  `pub(super)` (same scope as in `app.rs`). `app.rs` (558) and `app/dialogs.rs` (445) say why in their module docs; a
+  review noted `Dialog`'s types could take their own file (#505).
+- T7: `app/view.rs` became `app/panes.rs`, `app/chrome.rs`, the banner's drawing in `app/banner.rs`, and
+  `apply_render_changes` in `app/render_changes.rs`; `use crate::chrome` became `crate::chrome::` paths.
+- T8–T11: `ResizeKey` stays in `input_router.rs` (no modes model); wheel and clicks are `src/pointer/` children; the
+  reporting glue is `app/pointer/report.rs`; the paste glue is `app/paste_check.rs` (its model); close questions are
+  `src/command/close.rs` and launch building joins `src/profiles.rs` (`app/profiles.rs` its glue); `next_request` keeps
+  one writer in `app/requests.rs`; item-level `#[cfg(test)]` re-exports are allowed (as `OVERVIEW_KEYS` was);
+  `src/raise.rs` takes the pure decisions; ten lines of trivial raise test fixtures are duplicated rather than widen a
+  test module; `Bring::msg` is `pub(crate)` for a test helper.
+- T12: `Flight` and `Move` fields are `pub(super)` (their old scope; `MoveQueue`, the type with an invariant, keeps
+  private fields); `select_mode.rs` 451 says why (one state machine).
+- T13: `drain_link_worker` stays in `app/links.rs`: the pill cut alone brought it under the line, and
+  `app/link_worker.rs` (601) does not grow.
+- T14: run in five reviewed parts. Children hold `impl` blocks so no field widens; methods used across the Overview are
+  `pub(in crate::overview)`; plain-types files many siblings import are siblings (`overlay_types.rs`, `row_types.rs`);
+  `PreviewGrid::grid_mut` is the one accessor added; `search.rs` lost its visible-matches half (`search/visible.rs`)
+  after a review found its "would widen" reason false; one `edit_query` method edits the search box and syncs the
+  list's query (the paste path's sync is now conditional, a no-op change: `set_query` ignores an equal query); the
+  three setters' docs say what they are for. The four files past 400 that Task 14 found (`settings_dialog/draw.rs`,
+  `settings_state.rs`, `app/activity.rs`, `app/settings_dialog.rs`) are Task 4 renames, not splits: #505.
+- T15: rebased onto 6c456ea8 with 13 commits resolved by hand, each commit build-checked
+  (`cargo check -p jetty-ui --all-targets`); main's preview input-method work, column follow, system fonts and the
+  removal of `preview_hold` were carried into the moved files; main's new `focused` preview flag is `has_keyboard`
+  (R15-1), its `set_focus` test helper `move_keyboard` (R15-2). A script test failed twice under load and passed alone:
+  #504.
