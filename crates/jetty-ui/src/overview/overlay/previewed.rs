@@ -65,10 +65,10 @@ impl OverviewState {
         self.paste_for.clear();
     }
 
-    /// A drawn frame's keys begin, egui's frame `frame`: a paste pin lasts
-    /// only until the frame that can carry its answer (see
-    /// [`PastePin::new_frame`](crate::overview::paste_pin::PastePin::new_frame)). The window calls it in every drawn pass,
-    /// whoever has the keys.
+    /// A drawn frame's keys begin, egui's frame `frame`: a paste pin lasts only
+    /// until the frame that can carry its answer (see
+    /// [`PastePin::new_frame`](crate::overview::paste_pin::PastePin::new_frame)).
+    /// The window calls it in every drawn pass, whoever has the keys.
     pub(crate) fn begin_keys(&mut self, frame: u64) {
         self.paste_for.new_frame(frame);
     }
