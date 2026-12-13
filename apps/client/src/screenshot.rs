@@ -1,13 +1,15 @@
-//! `--screenshot`: saving the PNG, and the exit code once the window has closed.
+//! `--screenshot`: saving the PNG (the window's [`SaveScreenshot`] port, which the window calls on its link worker
+//! thread, not the UI thread), and the exit code once the window has closed.
 
 use std::fs::File;
-use std::io::BufWriter;
+use std::io::{self, BufWriter};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Context;
+use jetty_ui::SaveScreenshot;
 
 fn save_png(path: &Path, img: &egui::ColorImage) -> anyhow::Result<()> {
     let [w, h] = img.resolution();
@@ -20,17 +22,14 @@ fn save_png(path: &Path, img: &egui::ColorImage) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The closure `--screenshot` saves with: writes the PNG and records success.
-pub(crate) fn screenshot_saver(
-    path: PathBuf,
-    taken: Arc<AtomicBool>,
-) -> Box<dyn FnOnce(&egui::ColorImage) + Send> {
-    Box::new(move |img| match save_png(&path, img) {
-        Ok(()) => {
-            taken.store(true, Ordering::SeqCst);
-            tracing::info!(path = %path.display(), "screenshot saved");
-        }
-        Err(e) => tracing::error!(error = %e, "screenshot failed"),
+/// The port `--screenshot` saves with: writes the PNG to `path` and records success in `taken`. A failure is
+/// returned, with its cause; the window logs it.
+pub(crate) fn screenshot_saver(path: PathBuf, taken: Arc<AtomicBool>) -> SaveScreenshot {
+    Arc::new(move |img| {
+        save_png(&path, img).map_err(|e| io::Error::other(format!("{e:#}")))?;
+        taken.store(true, Ordering::SeqCst);
+        tracing::info!(path = %path.display(), "screenshot saved");
+        Ok(())
     })
 }
 
@@ -67,7 +66,12 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("jetty-shot-{}", std::process::id()));
         let missing = dir.join("no-such-dir").join("shot.png");
         let taken = Arc::new(AtomicBool::new(false));
-        screenshot_saver(missing, taken.clone())(&image());
+        let err = screenshot_saver(missing.clone(), taken.clone())(&image())
+            .expect_err("no folder to write in");
+        assert!(
+            err.to_string().contains(&missing.display().to_string()),
+            "the error names the file: {err}"
+        );
         assert!(
             !taken.load(Ordering::SeqCst),
             "a failed save is not a success"
@@ -81,7 +85,7 @@ mod tests {
         std::fs::create_dir_all(&dir).expect("dir");
         let path = dir.join("shot.png");
         let taken = Arc::new(AtomicBool::new(false));
-        screenshot_saver(path.clone(), taken.clone())(&image());
+        screenshot_saver(path.clone(), taken.clone())(&image()).expect("saved");
         assert!(path.exists());
         assert_eq!(screenshot_exit(true, &taken), ExitCode::SUCCESS);
         std::fs::remove_dir_all(&dir).ok();

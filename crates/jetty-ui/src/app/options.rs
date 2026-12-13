@@ -49,12 +49,18 @@ pub struct EditorVars {
     pub editor: Option<String>,
 }
 
+/// Writes the `--screenshot` image; the UI writes no file itself. It blocks
+/// (the adapter creates the file and encodes the PNG), so the window calls it
+/// on its link worker thread, never the UI thread (ADR-0053).
+pub type SaveScreenshot = Arc<dyn Fn(&egui::ColorImage) -> io::Result<()> + Send + Sync>;
+
 /// Saves a screenshot (debug option `--screenshot`).
 pub struct Screenshot {
     /// How long after start to take it.
     pub after: Duration,
-    /// Called with the image on eframe's thread; the window closes afterwards.
-    pub save: Box<dyn FnOnce(&egui::ColorImage) + Send>,
+    /// Called once with the image, on the window's link worker thread; the
+    /// window closes once it has returned, whether it saved or failed.
+    pub save: SaveScreenshot,
 }
 
 /// What the composition root hands the app.

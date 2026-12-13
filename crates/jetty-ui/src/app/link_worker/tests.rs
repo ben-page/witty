@@ -106,9 +106,10 @@ fn the_text_app_is_asked_once_and_media_apps_once_per_type() {
     let now = Instant::now();
     let app_of = |r: Reply| match r {
         Reply::Facts { app, .. } => app.map(|a| a.name),
-        Reply::Opened { .. } | Reply::RelaunchFailed { .. } | Reply::Launched { .. } => {
-            panic!("a facts reply")
-        }
+        Reply::Opened { .. }
+        | Reply::RelaunchFailed { .. }
+        | Reply::Launched { .. }
+        | Reply::ScreenshotSaved { .. } => panic!("a facts reply"),
     };
     for path in ["/a.txt", "/b.txt", "/a.txt"] {
         assert_eq!(app_of(core.run(facts_job(path), now)), Some("Kate".into()));
@@ -145,9 +146,10 @@ fn open_with(core: &mut WorkerCore, open: Open) -> Result<(), OpenFailure> {
     };
     match core.run(job, Instant::now()) {
         Reply::Opened { result, .. } => result,
-        Reply::Facts { .. } | Reply::RelaunchFailed { .. } | Reply::Launched { .. } => {
-            panic!("an open reply")
-        }
+        Reply::Facts { .. }
+        | Reply::RelaunchFailed { .. }
+        | Reply::Launched { .. }
+        | Reply::ScreenshotSaved { .. } => panic!("an open reply"),
     }
 }
 
@@ -579,5 +581,124 @@ fn the_thread_runs_a_launch_off_the_callers_thread() {
         calls[0].0,
         std::thread::current().id(),
         "the launch ran on the worker's thread"
+    );
+}
+
+/// A screenshot saver that fails with `error` (or saves, with `None`), recording each image and the thread it ran on.
+#[derive(Clone)]
+struct SaveRecorder {
+    calls: Arc<std::sync::Mutex<Vec<(std::thread::ThreadId, egui::ColorImage)>>>,
+    error: Option<&'static str>,
+}
+
+impl SaveRecorder {
+    fn failing(error: &'static str) -> Self {
+        Self {
+            calls: Arc::default(),
+            error: Some(error),
+        }
+    }
+
+    fn working() -> Self {
+        Self {
+            calls: Arc::default(),
+            error: None,
+        }
+    }
+
+    fn saver(&self) -> ScreenshotSaver {
+        let me = self.clone();
+        ScreenshotSaver(Arc::new(move |img: &egui::ColorImage| {
+            me.calls
+                .lock()
+                .expect("save calls lock")
+                .push((std::thread::current().id(), img.clone()));
+            me.error.map_or(Ok(()), |e| Err(io::Error::other(e)))
+        }))
+    }
+
+    fn calls(&self) -> Vec<(std::thread::ThreadId, egui::ColorImage)> {
+        self.calls.lock().expect("save calls lock").clone()
+    }
+}
+
+fn an_image() -> egui::ColorImage {
+    egui::ColorImage::new([2, 1], vec![egui::Color32::RED, egui::Color32::BLUE])
+}
+
+fn save_job(save: &SaveRecorder) -> Job {
+    Job::SaveScreenshot {
+        save: save.saver(),
+        image: Arc::new(an_image()),
+    }
+}
+
+#[test]
+fn a_screenshot_save_runs_through_the_port_and_answers_its_outcome() {
+    let mut core = WorkerCore::new(
+        FakeFiles::with(&[]),
+        Arc::new(FakeDesktop::default()),
+        false,
+    );
+    let failing = SaveRecorder::failing("disk full");
+    assert_eq!(
+        core.run(save_job(&failing), Instant::now()),
+        Reply::ScreenshotSaved {
+            result: Err("disk full".into()),
+        }
+    );
+    let saved: Vec<_> = failing.calls().into_iter().map(|(_, i)| i).collect();
+    assert_eq!(saved, [an_image()], "once, with the image");
+    let working = SaveRecorder::working();
+    assert_eq!(
+        core.run(save_job(&working), Instant::now()),
+        Reply::ScreenshotSaved { result: Ok(()) }
+    );
+    assert_eq!(working.calls().len(), 1);
+}
+
+#[test]
+fn a_screenshot_save_with_no_worker_fails_at_once() {
+    let save = SaveRecorder::working();
+    let not_running = Some(Reply::ScreenshotSaved {
+        result: Err("Jetty's link worker is not running".into()),
+    });
+    let mut off = LinkWorker::new(|_| None);
+    off.send(save_job(&save));
+    assert_eq!(off.try_recv(), not_running);
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = calls.clone();
+    let mut gives_back =
+        LinkWorker::new(move |_| Some(Box::new(GivesBack(counted)) as Box<dyn Executor>));
+    gives_back.send(save_job(&save));
+    assert_eq!(gives_back.try_recv(), not_running);
+    assert!(save.calls().is_empty(), "the port is never called");
+}
+
+#[test]
+fn the_thread_runs_a_screenshot_save_off_the_callers_thread() {
+    let save = SaveRecorder::working();
+    let (woke_tx, woke) = unbounded();
+    let mut worker = LinkWorker::spawn(
+        FakeFiles::with(&[]),
+        Arc::new(FakeDesktop::default()),
+        false,
+        move || {
+            let _ = woke_tx.send(());
+        },
+    );
+    worker.send(save_job(&save));
+    woke.recv_timeout(Duration::from_secs(10))
+        .expect("the worker woke the window");
+    assert_eq!(
+        worker.try_recv(),
+        Some(Reply::ScreenshotSaved { result: Ok(()) })
+    );
+    let calls = save.calls();
+    assert_eq!(calls.len(), 1);
+    assert_ne!(
+        calls[0].0,
+        std::thread::current().id(),
+        "the save ran on the worker's thread"
     );
 }

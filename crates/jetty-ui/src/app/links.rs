@@ -126,6 +126,7 @@ impl ClientApp {
         while let Some(reply) = self.link_worker.try_recv() {
             match reply {
                 Reply::RelaunchFailed { ticket, error } => self.relaunch_failed(&ticket, &error),
+                Reply::ScreenshotSaved { result } => self.screenshot_saved(result),
                 Reply::Launched { shows, result } => {
                     if let Err(e) = self.launch_answered(&shows, result) {
                         self.show_notice(launch_notice(&shows, &e));

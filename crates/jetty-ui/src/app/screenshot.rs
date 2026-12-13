@@ -1,70 +1,124 @@
-//! The `--screenshot` debug option: [`ShotState`] and the frame step that takes the picture and closes the window.
+//! The `--screenshot` debug option: [`ShotState`] and the frame step that takes the picture, hands it to the link
+//! worker to save, and closes the window once the worker has answered. egui runs the screenshot callback on eframe's
+//! thread, the UI thread (inside a later frame's `Queue::submit`), so the callback only hands the image over; the
+//! save, a file and a PNG encode, runs on the link worker (`Job::SaveScreenshot`, ADR-0053).
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use super::{ClientApp, Screenshot};
+use crossbeam_channel::{Receiver, bounded};
+
+use super::link_worker::{Job, ScreenshotSaver};
+use super::{ClientApp, SaveScreenshot, Screenshot};
+
+/// How often a frame comes while the picture is taken and saved.
+const SHOT_POLL: Duration = Duration::from_millis(50);
 
 /// Progress of the `--screenshot` debug option.
 pub(super) struct ShotState {
-    /// Still to be taken.
-    plan: Option<Screenshot>,
-    /// Requested and not saved yet.
-    in_flight: bool,
-    /// Set by the screenshot callback once the image is saved.
-    done: Arc<AtomicBool>,
+    stage: Stage,
     started: Instant,
+}
+
+/// Where a screenshot is.
+enum Stage {
+    /// None was asked for.
+    NotAsked,
+    /// Still to be taken, `after` from start.
+    Planned(Screenshot),
+    /// Asked of egui; its callback leaves the image in `image` for the next frame.
+    Taking {
+        /// The save port, for the link worker.
+        save: SaveScreenshot,
+        /// Where egui's callback sends the image.
+        image: Receiver<Arc<egui::ColorImage>>,
+    },
+    /// Handed to the link worker, which has not answered yet.
+    Saving,
+    /// The worker answered, saved or failed: the window closes.
+    Answered,
 }
 
 impl ShotState {
     /// A screenshot to take `plan.after` from now, if any.
     pub(super) fn new(plan: Option<Screenshot>) -> Self {
         Self {
-            plan,
-            in_flight: false,
-            done: Arc::new(AtomicBool::new(false)),
+            stage: plan.map_or(Stage::NotAsked, Stage::Planned),
             started: Instant::now(),
         }
     }
 
-    /// Whether a screenshot is still to be taken or saved.
+    /// Whether a screenshot was asked for: it is still to be taken or saved, or the window closes after it.
     pub(super) fn pending(&self) -> bool {
-        self.plan.is_some() || self.in_flight
+        !matches!(self.stage, Stage::NotAsked)
     }
 }
 
 impl ClientApp {
+    /// The screenshot's step this frame: take it when due, hand the image egui gave to the link worker, keep frames
+    /// coming while it is taken and saved, and close the window once the worker has answered.
     pub(super) fn maybe_screenshot(&mut self) {
-        if self.shot.done.load(Ordering::Acquire) {
-            self.ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            return;
-        }
-        if self.shot.in_flight {
-            // The capture completes on a later frame; keep frames coming.
-            self.ctx.request_repaint_after(Duration::from_millis(50));
-            return;
-        }
-        let Some(plan) = &self.shot.plan else {
-            return;
+        let stage = std::mem::replace(&mut self.shot.stage, Stage::NotAsked);
+        self.shot.stage = match stage {
+            Stage::NotAsked => Stage::NotAsked,
+            Stage::Planned(plan) => {
+                let remaining = plan.after.saturating_sub(self.shot.started.elapsed());
+                if remaining.is_zero() {
+                    self.take_screenshot(plan.save)
+                } else {
+                    self.ctx.request_repaint_after(remaining);
+                    Stage::Planned(plan)
+                }
+            }
+            Stage::Taking { save, image } => {
+                // The capture completes on a later frame; keep frames coming.
+                self.ctx.request_repaint_after(SHOT_POLL);
+                match image.try_recv() {
+                    Ok(image) => {
+                        self.link_worker.send(Job::SaveScreenshot {
+                            save: ScreenshotSaver(save),
+                            image,
+                        });
+                        Stage::Saving
+                    }
+                    Err(_) => Stage::Taking { save, image },
+                }
+            }
+            Stage::Saving => {
+                // The worker's answer wakes the window too; this keeps a hidden window's frames coming.
+                self.ctx.request_repaint_after(SHOT_POLL);
+                Stage::Saving
+            }
+            Stage::Answered => {
+                self.ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                Stage::Answered
+            }
         };
-        let remaining = plan.after.saturating_sub(self.shot.started.elapsed());
-        if !remaining.is_zero() {
-            self.ctx.request_repaint_after(remaining);
-            return;
-        }
-        let Some(plan) = self.shot.plan.take() else {
-            return;
-        };
-        self.shot.in_flight = true;
-        let done = Arc::clone(&self.shot.done);
+    }
+
+    /// Asks egui for the picture; its callback, run on this thread inside a later frame's paint, only hands the
+    /// image over.
+    fn take_screenshot(&self, save: SaveScreenshot) -> Stage {
+        let (tx, image) = bounded(1);
         self.ctx
             .send_viewport_cmd(egui::ViewportCommand::Screenshot(
                 egui::ScreenshotCallback::new(move |img| {
-                    (plan.save)(&img);
-                    done.store(true, Ordering::Release);
+                    let _ = tx.try_send(img);
                 }),
             ));
-        self.ctx.request_repaint_after(Duration::from_millis(50));
+        self.ctx.request_repaint_after(SHOT_POLL);
+        Stage::Taking { save, image }
+    }
+
+    /// The link worker's answer to the save: logged when it failed, and the window closes either way (the
+    /// composition root's exit code tells the failure).
+    pub(super) fn screenshot_saved(&mut self, result: Result<(), String>) {
+        if let Err(e) = result {
+            tracing::error!(error = %e, "screenshot failed");
+        }
+        self.shot.stage = Stage::Answered;
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -215,8 +215,8 @@ use dialogs::{Confirmed, Dialog, PasteFrom};
 pub use headless::HeadlessPorts;
 use options::not_launched;
 pub use options::{
-    AppError, AppOptions, EditorVars, OpenWindow, Screenshot, WindowLaunch, first_launch,
-    native_options,
+    AppError, AppOptions, EditorVars, OpenWindow, SaveScreenshot, Screenshot, WindowLaunch,
+    first_launch, native_options,
 };
 use render_changes::RenderChanges;
 use screenshot::ShotState;

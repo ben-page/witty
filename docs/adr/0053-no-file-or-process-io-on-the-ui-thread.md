@@ -1,6 +1,6 @@
 # 0053. No file or process I/O on the UI thread
 
-- Status: Accepted; revised 2026-12-13 (#480)
+- Status: Accepted; revised 2026-12-13 (#480, #538)
 - Date: 2026-12-12
 - Deciders: owner, Claude session
 
@@ -9,9 +9,9 @@ Standards §1.1 said "The UI never touches PTYs, git or the filesystem". The cli
 writes `config.toml` and keeps its client state on disk (#192). What the rule protects is the render loop: a frame
 must never wait on the disk or on a process. `jetty-ui` also built its own effects: it started the config watcher and
 a config-writing thread, and spawned `xdg-open` and new-window processes from the window (#214). The work for #214
-moved the config file and `xdg-open` behind ports, and #480 moved the start of a new window's process off the UI
-thread. The other way to honour the old sentence, moving config and client state behind the server, would be a wire
-change for files only the client uses.
+moved the config file and `xdg-open` behind ports, #480 moved the start of a new window's process off the UI thread,
+and #538 moved the `--screenshot` debug option's PNG write off it. The other way to honour the old sentence, moving
+config and client state behind the server, would be a wire change for files only the client uses.
 
 ## Decision
 No file or process I/O on the UI thread; config and client state are client-side files reached through injected
@@ -39,6 +39,11 @@ ports.
     job. No frame follows, so nothing waits on the exit. A quitting window (Quit and End Everything), and one whose
     server is gone or never answered, neither waits nor opens any (`flush_on_exit`): the server is ending, or its
     ids mean nothing to the next one.
+  - `SaveScreenshot` (`crates/jetty-ui/src/app/options.rs`): writes the `--screenshot` debug option's PNG. Adapter:
+    `screenshot_saver` (`apps/client/src/screenshot.rs`). egui runs its `ScreenshotCallback` on the UI thread (in
+    wgpu's buffer-mapping callback, inside a later frame's `Queue::submit`), so the callback only hands the image
+    over; the next frame sends it to the link worker (`Job::SaveScreenshot`), and the window closes on the reply, so
+    the file is complete before the process exits.
 - **A test holds the crate side.** `layering` (`crates/jetty-ui/src/layering.rs`, test-only) scans the crate's
   non-test code and fails on any path into `std::fs`, `std::process`, `std::env::var*` or `jetty_config`'s file
   calls (`io`, `load`, `watch`, `write_settings`, `SettingsFile`, …), a renamed or glob import included.
@@ -58,11 +63,8 @@ ports.
   direct call.
 - The `layering` test sees only `jetty-ui`'s own code. Which thread an adapter's work runs on is held by the port's
   contract and its callers, not by the scan.
-- Open breach: the `--screenshot` debug option's saver (`screenshot_saver`, `apps/client/src/screenshot.rs`) writes
-  its PNG on the UI thread. egui's `ScreenshotCallback` runs in wgpu's buffer-mapping callback, which wgpu fires
-  inside a later frame's `Queue::submit` on eframe's event-loop thread (#538).
-- `SettingsPort`, `OpenWindow`, `FileReader` and `Desktop` are defined outside `jetty-core`, where standards §1.1
-  puts ports: an open §1.1 breach (#495).
+- `SettingsPort`, `OpenWindow`, `SaveScreenshot`, `FileReader` and `Desktop` are defined outside `jetty-core`, where
+  standards §1.1 puts ports: an open §1.1 breach (#495).
 
 ## Revisions
 - 2026-12-13 (#480). Context, replaced: "The work for #214 moved the config file and `xdg-open` behind ports; when
@@ -73,3 +75,11 @@ ports.
   accepted: #480 (`open_launch` calls `OpenWindow` on the UI thread; the `--screenshot` saver's PNG write may run on
   it too, not yet measured)." Why: the window now starts a new window's process on its link worker, and the
   screenshot saver's thread was measured.
+- 2026-12-13 (#538). Context, replaced: "The work for #214 moved the config file and `xdg-open` behind ports, and #480
+  moved the start of a new window's process off the UI thread." Consequences, removed: "Open breach: the
+  `--screenshot` debug option's saver (`screenshot_saver`, `apps/client/src/screenshot.rs`) writes its PNG on the UI
+  thread. egui's `ScreenshotCallback` runs in wgpu's buffer-mapping callback, which wgpu fires inside a later frame's
+  `Queue::submit` on eframe's event-loop thread (#538)." Consequences, replaced: "`SettingsPort`, `OpenWindow`,
+  `FileReader` and `Desktop` are defined outside `jetty-core`, where standards §1.1 puts ports: an open §1.1 breach
+  (#495)." Decision: the `SaveScreenshot` item added. Why: the screenshot callback now only hands the image over, and
+  the link worker writes the PNG through the new `SaveScreenshot` port.

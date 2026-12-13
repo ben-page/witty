@@ -12,7 +12,9 @@
 //! window sends its `Launch` on the reply. An upgrade's relaunch runs here as well ([`Job::Relaunch`]): its `exec`
 //! ends the window, and only its failure comes back. So does a new window's process ([`Job::Launch`], through the
 //! window's [`OpenWindow`]), whose outcome comes back as a [`Reply::Launched`]; only the launches still queued when
-//! the window exits start on the exiting thread instead (`ClientApp::flush_launches`).
+//! the window exits start on the exiting thread instead (`ClientApp::flush_launches`). The `--screenshot` image is
+//! saved here too ([`Job::SaveScreenshot`], through the window's [`SaveScreenshot`]: a file and a PNG encode), and its
+//! outcome comes back as a [`Reply::ScreenshotSaved`], on which the window closes.
 //!
 //! A worker hands each job to an [`Executor`]: in production a thread, and in tests one that runs
 //! the job when it is sent (see [`inline`](LinkWorker::inline)), so its reply waits in the channel
@@ -30,7 +32,7 @@ use jetty_platform::{Desktop, DesktopApp, ShellEditor};
 use jetty_preview::{FileFacts, FileKind, FileReader, desktop_refusal, media_desktop_refusal};
 use jetty_protocol::TerminalId;
 
-use super::{OpenWindow, WindowLaunch, WindowTarget};
+use super::{OpenWindow, SaveScreenshot, WindowLaunch, WindowTarget};
 use crate::upgrade::{Relaunch, RelaunchTicket, UpgradePort};
 
 /// How long a file's facts are reused: a file written after a check becomes a link this soon.
@@ -163,6 +165,25 @@ impl PartialEq for WindowOpener {
 
 impl Eq for WindowOpener {}
 
+/// The window's [`SaveScreenshot`], as a [`Job::SaveScreenshot`] carries it; two are equal when they are the same
+/// port.
+#[derive(Clone)]
+pub(super) struct ScreenshotSaver(pub(super) SaveScreenshot);
+
+impl std::fmt::Debug for ScreenshotSaver {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ScreenshotSaver")
+    }
+}
+
+impl PartialEq for ScreenshotSaver {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for ScreenshotSaver {}
+
 /// Work for the worker.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Job {
@@ -201,6 +222,14 @@ pub(super) enum Job {
         open: WindowOpener,
         /// What the new window shows, with its token.
         launch: WindowLaunch,
+    },
+    /// Write the `--screenshot` image through `save` ([`SaveScreenshot`]: it creates the file and encodes the PNG).
+    /// Its outcome is answered.
+    SaveScreenshot {
+        /// The window's port.
+        save: ScreenshotSaver,
+        /// The picture egui took.
+        image: Arc<egui::ColorImage>,
     },
 }
 
@@ -253,6 +282,11 @@ pub(super) enum Reply {
         /// Why it did not start, when it did not.
         result: Result<(), String>,
     },
+    /// The outcome of [`Job::SaveScreenshot`].
+    ScreenshotSaved {
+        /// Why it was not saved, when it was not.
+        result: Result<(), String>,
+    },
 }
 
 impl Reply {
@@ -271,6 +305,9 @@ impl Reply {
             }),
             Job::Launch { launch, .. } => Some(Self::Launched {
                 shows: launch.target,
+                result: Err(NOT_RUNNING.to_owned()),
+            }),
+            Job::SaveScreenshot { .. } => Some(Self::ScreenshotSaved {
                 result: Err(NOT_RUNNING.to_owned()),
             }),
         }
@@ -397,6 +434,9 @@ impl WorkerCore {
                 let result = (open.0)(launch).map_err(|e| e.to_string());
                 Reply::Launched { shows, result }
             }
+            Job::SaveScreenshot { save, image } => Reply::ScreenshotSaved {
+                result: (save.0)(&image).map_err(|e| e.to_string()),
+            },
         }
     }
 
@@ -632,7 +672,8 @@ pub(super) struct LinkWorker {
     /// `None`: no worker runs (it did not start, or stopped): jobs are dropped (file links never hover).
     executor: Option<Box<dyn Executor>>,
     replies: Receiver<Reply>,
-    /// Answers a job no worker runs (an open's, a relaunch's or a launch's failure), so the window still hears of it.
+    /// Answers a job no worker runs (an open's, a relaunch's, a launch's or a screenshot save's failure), so the window
+    /// still hears of it.
     not_run: Sender<Reply>,
 }
 
@@ -649,7 +690,8 @@ impl LinkWorker {
     }
 
     /// Starts the worker thread; `wake` runs after each reply (a repaint request). If the thread
-    /// cannot start, the worker is off (logged): file links never hover, and opens, relaunches and launches fail.
+    /// cannot start, the worker is off (logged): file links never hover, and opens, relaunches, launches and screenshot
+    /// saves fail.
     ///
     /// With `ask_login_shell` (the window's own environment has neither `$VISUAL` nor `$EDITOR`),
     /// the thread first asks the login shell for them ([`Desktop::login_shell_editor`]), and text
@@ -741,7 +783,8 @@ impl LinkWorker {
     }
 
     /// Hands `job` to the worker; its reply comes from [`try_recv`](Self::try_recv). With no worker
-    /// running, an open, a relaunch or a launch fails at once (its reply says so) and a file check is dropped.
+    /// running, an open, a relaunch, a launch or a screenshot save fails at once (its reply says so)
+    /// and a file check is dropped.
     pub(super) fn send(&mut self, job: Job) {
         let unsent = match self.executor.as_mut() {
             Some(executor) => executor.run(job).err().inspect(|_| {

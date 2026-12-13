@@ -152,8 +152,8 @@ mod window_title;
 mod workspaces;
 
 pub use app::{
-    AppError, AppOptions, ClientApp, EditorVars, OpenWindow, Screenshot, WindowLaunch,
-    WindowTarget, first_launch, native_options,
+    AppError, AppOptions, ClientApp, EditorVars, OpenWindow, SaveScreenshot, Screenshot,
+    WindowLaunch, WindowTarget, first_launch, native_options,
 };
 pub use cell::Cell;
 pub use command::{
