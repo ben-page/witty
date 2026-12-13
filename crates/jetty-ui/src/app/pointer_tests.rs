@@ -115,10 +115,14 @@ fn lane_press_beats_the_pane() {
     app.add_term(term(1), v);
     // The keyboard on pane 2: a press on pane 1's lane focuses it.
     app.mirror.focus(term(2));
+    // What the frame sends by itself for the keyboard's move (focus reports) is dropped.
+    app.settle();
     let lane = lane(&app, term(1));
     let thumb = thumb_of(&app, term(1));
     // Above the thumb: a page up, not a mouse report.
     app.press_at(pos2(lane.center().x, lane.top() + 2.0));
+    // The frame reports the keyboard's move to the two programs (#437's ledger: a bare pointer
+    // step sent no focus reports).
     assert_eq!(
         app.take_sent(),
         vec![
@@ -126,6 +130,14 @@ fn lane_press_beats_the_pane() {
             ClientMsg::Scroll {
                 term: term(1),
                 delta: 24
+            },
+            ClientMsg::FocusReport {
+                term: term(2),
+                focused: false
+            },
+            ClientMsg::FocusReport {
+                term: term(1),
+                focused: true
             },
         ]
     );
@@ -146,6 +158,8 @@ fn scratch_edge_beats_a_panel_edge_under_it() {
         term(9),
     ));
     app.add_term(term(9), term_view(80, 10, 0, 0));
+    // Positions are read from the layout a frame draws.
+    app.settle();
     let scratch = app
         .mirror
         .scratch_rect()
@@ -165,6 +179,8 @@ fn panel_edge_press_inside_the_scratch_terminal_goes_to_the_scratch_terminal() {
         term(9),
     ));
     app.add_term(term(9), term_view(80, 10, 0, 0));
+    // Positions are read from the layout a frame draws.
+    app.settle();
     // The keyboard back on the panes: only the press can give it to the
     // scratch terminal.
     app.scratch.focus = false;
@@ -335,6 +351,9 @@ fn drags_end_when(open: fn(&mut ClientApp), close: fn(&mut ClientApp)) {
         )]
     );
     close(&mut app);
+    // A frame with the dialog gone: until one runs, egui still finds the dialog's layer over
+    // the thumb, and it takes the press (#437's ledger).
+    app.settle();
     let t = thumb_of(&app, term(1));
     app.press_at(t.center());
     assert!(app.pointer.scroll_drag().is_some());
@@ -616,6 +635,8 @@ fn a_lost_release_ends_the_scratch_edge_drag() {
         term(9),
     ));
     app.add_term(term(9), term_view(80, 10, 0, 0));
+    // Positions are read from the layout a frame draws.
+    app.settle();
     let scratch = app
         .mirror
         .scratch_rect()
@@ -797,11 +818,25 @@ fn thumb_drag_sends_an_absolute_offset_only_when_it_changes() {
     app.add_term(term(1), term_view(80, 24, 100, 0));
     // The keyboard on pane 2: a press on pane 1's thumb focuses it.
     app.mirror.focus(term(2));
+    // What the frame sends by itself for the keyboard's move (focus reports) is dropped.
+    app.settle();
     let t = thumb_of(&app, term(1));
     app.press_at(t.center());
+    // The frame reports the keyboard's move to the two programs (#437's ledger: a bare pointer
+    // step sent no focus reports).
     assert_eq!(
         app.take_sent(),
-        vec![ClientMsg::Focus { term: term(1) }],
+        vec![
+            ClientMsg::Focus { term: term(1) },
+            ClientMsg::FocusReport {
+                term: term(2),
+                focused: false
+            },
+            ClientMsg::FocusReport {
+                term: term(1),
+                focused: true
+            },
+        ],
         "a press on the thumb focuses and scrolls nothing"
     );
     // A still pointer sends nothing.
@@ -1197,6 +1232,8 @@ fn a_cell_is_row_then_column_everywhere() {
     v.program_cursor.visible = true;
     app.add_term(term(1), v);
     app.mirror.focus(term(1));
+    // Positions are read from the layout a frame draws.
+    app.settle();
     let inner = app.pane_rects(term(1)).0;
     let at = pos2(
         inner.left() + f32::from(cell.col) * 8.0 + 4.0,
@@ -1334,6 +1371,9 @@ fn a_press_over_a_pane_reaches_no_terminal_under_menu_mode_over_the_overview() {
     assert!(app.mode.menu().is_some(), "motion leaves menu mode on");
     assert_eq!(reports(&app.take_sent()), [], "no motion report");
     app.press_at(over_2);
+    // A press in a frame leaves menu mode (`menu_event`, in the key pass); the Overview still
+    // covers the panes (#437's ledger: a bare pointer step left menu mode on).
+    assert_eq!(app.input_owner(), InputOwner::Overview);
     app.move_to(over_2 + egui::vec2(30.0, 20.0));
     app.release_at(over_2);
     assert_eq!(reports(&app.take_sent()), [], "no report");
@@ -1351,7 +1391,9 @@ fn a_press_over_a_pane_reaches_no_terminal_under_menu_mode_over_the_overview() {
     // A press in a whole frame also leaves menu mode (`menu_event`, in the
     // key pass): the pointer pass after it still finds the panes covered.
     all_report(&mut app);
-    assert!(app.mode.menu().is_some(), "menu mode is still on");
+    // Menu mode again: the first press above left it.
+    app.toggle_menu_mode();
+    assert!(app.mode.menu().is_some(), "menu mode is on");
     let _ = app.take_sent();
     app.frame(vec![
         egui::Event::PointerMoved(over_2),

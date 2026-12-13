@@ -516,6 +516,8 @@ fn reconnect_mid_scratch_edge_drag() -> Vec<String> {
             term(9),
         ));
         app.add_term(term(9), term_view(80, 10, 0, 0));
+        // Positions are read from the layout a frame draws.
+        app.settle();
         app.mirror
             .scratch_rect()
             .expect("the scratch terminal is shown")

@@ -678,9 +678,14 @@ impl ClientApp {
         self.pointer(LayerId::background());
     }
 
-    /// A press of `button` at `pos`.
+    /// A press of `button` at `pos`, in one frame.
     pub(super) fn press_button(&mut self, pos: Pos2, button: PointerButton) {
-        self.feed(vec![events::button(pos, button, true, Modifiers::NONE)]);
+        self.frame(FrameIn::new(vec![events::button(
+            pos,
+            button,
+            true,
+            Modifiers::NONE,
+        )]));
     }
 
     /// A primary press at `pos` with `modifiers` held.
