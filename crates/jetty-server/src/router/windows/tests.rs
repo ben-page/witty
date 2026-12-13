@@ -331,17 +331,22 @@ fn a_claimed_drop_of_a_switching_window_s_only_tab_shows_a_detached_workspace_th
 
 #[test]
 fn a_claimed_drop_of_a_switching_window_s_only_tab_closes_it_with_nothing_detached() {
-    let (mut h, _) = switching(WindowModeView::Switcher, false);
-    let tab = tabs(&h, 2)[0];
+    for mode in [WindowModeView::Switcher, WindowModeView::Single] {
+        let (mut h, _) = switching(mode, false);
+        let tab = tabs(&h, 2)[0];
 
-    drop_tab(&mut h, 2, tab);
-    let last_chance = RouterHarness::at(deadline(&h) - 1);
-    claim(&mut h, 1, tab, None, last_chance);
+        drop_tab(&mut h, 2, tab);
+        let last_chance = RouterHarness::at(deadline(&h) - 1);
+        claim(&mut h, 1, tab, None, last_chance);
 
-    let sent = h.sent(2);
-    assert!(
-        sent.iter().any(|m| matches!(m, ServerMsg::WindowClosed)),
-        "window 2 stayed: {sent:?}"
-    );
-    assert!(tabs(&h, 1).contains(&tab), "window 1 lacks the tab");
+        let sent = h.sent(2);
+        assert!(
+            sent.iter().any(|m| matches!(m, ServerMsg::WindowClosed)),
+            "{mode:?}: window 2 stayed: {sent:?}"
+        );
+        assert!(
+            tabs(&h, 1).contains(&tab),
+            "{mode:?}: window 1 lacks the tab"
+        );
+    }
 }
