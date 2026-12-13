@@ -487,6 +487,6 @@ fn a_clear_between_two_lookups_forgets_the_rows_and_keeps_numbering() {
 
 #[test]
 fn a_held_rows_start_costs_no_bytes() {
-    // The start fills padding that `Row`'s other fields leave; plan 19's D10 counts the bytes of a held row.
+    // The start fills padding that `Row`'s other fields leave; `History::HEADER_BYTES_PER_ROW` counts a held row.
     assert_eq!(size_of::<Row>(), 40);
 }

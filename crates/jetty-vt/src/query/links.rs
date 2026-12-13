@@ -18,9 +18,9 @@ pub struct LinkAt<'a> {
 /// A run of cells carrying one link: its first and last cell.
 type Run = (Point, Point);
 
-/// The most rows the run holding the position is followed before and after the queried row: the plan's detection
-/// bound. The query runs under the terminal lock, so a link wrapped through the whole scrollback must not make every
-/// hover walk it; the highlight is cut there.
+/// The most rows the run holding the position is followed before and after the queried row: link detection's
+/// bound (ADR-0036). The query runs under the terminal lock, so a link wrapped through the whole scrollback must not
+/// make every hover walk it; the highlight is cut there.
 const MAX_RUN_ROWS: i64 = 16;
 
 /// The link at `at`, if its cell carries one.

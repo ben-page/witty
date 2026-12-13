@@ -225,7 +225,7 @@ fn reflow_state(held: usize, cap: usize, width: usize) -> Terminal {
     terminal
 }
 
-/// The largest history `resize/narrow_widen_<n>k` runs; see the plan's Part A measurements for its memory.
+/// The largest history `resize/narrow_widen_<n>k` runs, small enough that the run peaks under 512 MiB of RSS.
 const LARGE_HISTORY: usize = 100_000;
 
 fn resize(c: &mut Criterion) {

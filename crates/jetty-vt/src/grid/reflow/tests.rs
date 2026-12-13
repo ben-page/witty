@@ -363,7 +363,7 @@ fn full_history() -> Grid {
     grid(10, 1, 2, &["abcdefghij", "klmnopqrst", "u"])
 }
 
-/// D10: a reflow keeps every row it produced, over the cap, up to `History::REFLOW_CAP_MULTIPLE` caps.
+/// A reflow keeps every row it produced, over the cap, up to `History::REFLOW_CAP_MULTIPLE` caps.
 #[test]
 fn reflow_respects_the_history_cap() {
     let mut grid = grid(10, 1, 2, &["abcdefghij", "k"]);
@@ -464,8 +464,8 @@ fn a_held_row_costs_the_bytes_the_multiple_assumes() {
     // its cell buffer is not counted here (see `History::HEADER_BYTES_PER_ROW`).
     let per_row = History::HEADER_BYTES_PER_ROW;
     assert_eq!(per_row, 48, "a held row's header");
-    // `scrollback_lines` allows up to 1,000,000 (docs/user/settings.md); D10 allows 256 MiB of headers at the
-    // multiple.
+    // `scrollback_lines` allows up to 1,000,000 (docs/user/settings.md); the multiple holds while its headers fit
+    // in 256 MiB.
     let worst = History::REFLOW_CAP_MULTIPLE * 1_000_000 * per_row;
     assert!(
         worst <= 256 << 20,

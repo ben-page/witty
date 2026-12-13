@@ -35,7 +35,7 @@ fn random_feeds_round_trip_through_the_state_writer() {
     for n in 1..=SEEDS {
         run(SEED_BASE + n, |terminal, index| {
             if (index + 1) % ROUND_TRIP_EVERY == 0 {
-                // A history a reflow left over its cap round trips as its newest cap rows (D10).
+                // A history a reflow left over its cap round trips as its newest cap rows.
                 assert_terminal_round_trips_to_cap(terminal, b"(the seed's steps)");
             }
         });

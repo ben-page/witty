@@ -39,8 +39,8 @@ pub struct History {
 
 impl History {
     /// A reflow keeps the rows it produced up to this many times the cap; pushes then evict one row for each they add,
-    /// so the excess neither grows nor is trimmed (decision D10 of `docs/superpowers/plans/2026-12-10-review-19-perf.md`,
-    /// where the bytes per held row that bound it are measured).
+    /// so the excess neither grows nor is trimmed. The multiple holds while four caps of the largest `scrollback_lines`
+    /// fit in 256 MiB of row headers (`a_held_row_costs_the_bytes_the_multiple_assumes`).
     pub const REFLOW_CAP_MULTIPLE: usize = 4;
 
     pub(crate) fn new(cap: usize) -> Self {

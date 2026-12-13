@@ -284,7 +284,7 @@ pub(crate) fn assert_terminal_round_trips(source: &Terminal, input: &[u8]) -> Te
     target
 }
 
-/// [`assert_terminal_round_trips`], except that a primary history over its cap (only a reflow leaves one: D10) is
+/// [`assert_terminal_round_trips`], except that a primary history over its cap (only a reflow leaves one) is
 /// compared as its newest cap rows, which is what the target, reading the rows into a history held to its cap, keeps.
 #[track_caller]
 pub(crate) fn assert_terminal_round_trips_to_cap(source: &Terminal, input: &[u8]) {
