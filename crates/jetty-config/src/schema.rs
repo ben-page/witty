@@ -10,6 +10,7 @@ mod edit;
 mod file_read;
 mod keys;
 mod links;
+mod menu_chords;
 mod notifications;
 mod panes;
 mod paste;
@@ -25,11 +26,9 @@ pub(crate) use edit::COMMENTED;
 pub(crate) use edit::test_support;
 pub use edit::{SettingEdit, SettingValue, edit_text};
 pub use file_read::{FileRead, SaveOutcome};
-pub use keys::{
-    Action, Chord, REFUSED_TOP_LETTERS, TOP_MENU_LETTERS, TopMenuLetter, bindings,
-    default_bindings, menu_chord_menu, parse_chord,
-};
+pub use keys::{Action, Chord, bindings, default_bindings, parse_chord};
 pub use links::LinksSettings;
+pub use menu_chords::{REFUSED_TOP_LETTERS, TOP_MENU_LETTERS, TopMenuLetter, menu_chord_menu};
 pub use notifications::{NotificationSettings, NotifyWhen, TraySettings};
 pub use panes::{DEFAULT_UNFOCUSED_DIM, PaneSettings};
 pub use paste::{MAX_CONFIRM_OVER_KIB, PasteSettings};

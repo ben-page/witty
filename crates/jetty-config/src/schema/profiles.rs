@@ -6,6 +6,7 @@ use serde::{Deserialize, Deserializer};
 
 use crate::ConfigError;
 use crate::schema::keys::{self, Action, Chord};
+use crate::schema::menu_chords;
 use crate::schema::settings::{MenuSettings, Problem};
 
 /// Where a profile's terminal starts.
@@ -331,7 +332,7 @@ pub(crate) fn menu_clash(profiles: &[Profile], menus: &MenuSettings) -> Vec<Prob
         .iter()
         .enumerate()
         .filter_map(|(i, p)| {
-            let message = keys::menu_clash_for(p.shortcut.as_deref()?, menus)?;
+            let message = menu_chords::menu_clash_for(p.shortcut.as_deref()?, menus)?;
             Some(
                 Problem::new(format!("profile {:?}: {message}", p.name))
                     .under(i)

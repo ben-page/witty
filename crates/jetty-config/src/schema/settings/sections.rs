@@ -979,7 +979,7 @@ impl Pair {
                 .map(|name| Problem::new(format!("default_profile {name:?} names no profile")))
                 .into_iter()
                 .collect(),
-            Self::MenusKeys => keys::menu_clashes(&s.keys, &s.menus)
+            Self::MenusKeys => crate::schema::menu_chords::menu_clashes(&s.keys, &s.menus)
                 .into_iter()
                 .map(|(action, message)| Problem::new(message).at(action.as_str()))
                 .collect(),
