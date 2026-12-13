@@ -199,7 +199,7 @@ fn keypad_multiply_tapped_with_alt_while_keypad_begin_repeats_goes_with_alt() {
 
 #[test]
 fn a_text_no_record_matches_after_a_keypad_begin_repeat_is_typed() {
-    // The same repeat, then a `Text("x")` that no record matches (T8-a): typed as bare text.
+    // The same repeat, then a `Text("x")` that no record matches: typed as bare text.
     let tap = FakeTap::default();
     let mut app = ClientApp::with_key_tap(&tap);
     tap.push(KeyRecord {

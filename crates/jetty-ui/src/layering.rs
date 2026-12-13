@@ -1037,14 +1037,13 @@ fn assigns_at(t: &[&str], j: usize) -> bool {
 
 /// The fields of `fields` that the tokens `t` assign: `self.f = …`,
 /// `self.f.x[i] = …`, an operator assignment (`+=`, `-=`, `|=`, `<<=`,
-/// `>>=` and the like), an in-place
-/// write on the place (`self.f.x.take()`, `.replace(`, `.insert(`,
-/// `.get_or_insert(`, `.get_or_insert_with(`), or `mem::take`,
-/// `mem::replace` or `mem::swap` of `&mut self.f…`. A take-and-put-back
-/// buffer counts. NOT MEASURED: other method calls (`self.f.push(x)`), a
-/// write through a method's result (`self.f.get_mut(k).unwrap().x = …`),
-/// and a write through a binding (`let x = &mut self.f; x.y = …`): no
-/// token scan can tell those from reads.
+/// `>>=` and the like), an in-place write on the place (`self.f.x.take()`,
+/// `.replace(`, `.insert(`, `.get_or_insert(`, `.get_or_insert_with(`), or
+/// `mem::take`, `mem::replace` or `mem::swap` of `&mut self.f…`. A
+/// take-and-put-back buffer counts. NOT MEASURED: other method calls
+/// (`self.f.push(x)`), a write through a method's result
+/// (`self.f.get_mut(k).unwrap().x = …`), and a write through a binding
+/// (`let x = &mut self.f; x.y = …`): no token scan can tell those from reads.
 fn assigned_fields(t: &[&str], fields: &[String]) -> BTreeSet<String> {
     let field_at = |i: usize| -> Option<&str> {
         (t.get(i) == Some(&"self") && t.get(i + 1) == Some(&"."))
