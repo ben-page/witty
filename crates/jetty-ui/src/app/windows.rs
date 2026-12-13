@@ -7,6 +7,7 @@
 //! shows the target here instead.
 
 use std::collections::VecDeque;
+use std::sync::Arc;
 use std::time::Instant;
 
 use egui::{DragAndDrop, Rect};
@@ -15,6 +16,7 @@ use jetty_platform::raw_window_handle::HasDisplayHandle;
 use jetty_protocol::{AttachTo, ClientMsg, TabId, TerminalId, WorkspaceId};
 
 use super::command::wire_index;
+use super::link_worker::{Job, WindowOpener};
 use super::raise::{RaiseUi, TokenClaim};
 use super::{ClientApp, OpenWindow, WindowLaunch, WindowTarget};
 use crate::ConnState;
@@ -147,11 +149,15 @@ fn flush_on_exit(quitting: bool, conn: Option<&ConnState>) -> bool {
     !quitting && matches!(conn, Some(ConnState::Ready | ConnState::Closed))
 }
 
-/// Runs every queued launch through `open` (on exit, when no notice can be
-/// shown: `launch` logs a failure).
+/// Runs every queued launch through `open` on the calling thread (on exit, when no notice can be shown: a failure is
+/// logged). Not on the link worker: it is a detached thread, and the process's exit would end it before a launch
+/// handed to it ran, leaving a moved-out tab in a detached workspace. No frame follows, so nothing waits on it.
 pub(super) fn flush_launches(open: &OpenWindow, queue: &mut LaunchQueue) {
     for l in queue.drain_all() {
-        let _ = launch(open, l);
+        let shows = l.target.clone();
+        if let Err(e) = open(l) {
+            let _ = launch_failed(&shows, &e.to_string());
+        }
     }
 }
 
@@ -169,22 +175,16 @@ pub(super) fn launch_step(
     raise.token_step(TokenClaim::Launch, launches, window, now)
 }
 
-/// Runs `open`; on failure returns the notice to show.
-fn launch(open: &OpenWindow, l: WindowLaunch) -> Option<String> {
-    let shows = l.target.clone();
-    match open(l) {
-        Ok(()) => None,
-        Err(e) => {
-            tracing::warn!(error = %e, ?shows, "could not open a new window");
-            Some(match shows {
-                WindowTarget::Workspace(_) => format!(
-                    "Could not open a new window: {e}. The tab is in a detached workspace; \
-                     launching Jetty opens it."
-                ),
-                WindowTarget::NewWorkspace { .. } | WindowTarget::Overview { .. } => {
-                    format!("Could not open a new window: {e}.")
-                }
-            })
+/// Logs that the window `shows` did not open, with `e`, and returns the notice to show.
+pub(super) fn launch_failed(shows: &WindowTarget, e: &str) -> String {
+    tracing::warn!(error = %e, ?shows, "could not open a new window");
+    match shows {
+        WindowTarget::Workspace(_) => format!(
+            "Could not open a new window: {e}. The tab is in a detached workspace; \
+             launching Jetty opens it."
+        ),
+        WindowTarget::NewWorkspace { .. } | WindowTarget::Overview { .. } => {
+            format!("Could not open a new window: {e}.")
         }
     }
 }
@@ -309,16 +309,18 @@ impl ClientApp {
         }
     }
 
-    /// Opens the window `l` asks for; a failure shows a notice.
+    /// Opens the window `l` asks for: the link worker starts its process ([`Job::Launch`]), and a failure shows a
+    /// notice when its reply arrives (`drain_link_worker`).
     fn open_launch(&mut self, l: WindowLaunch) {
         tracing::debug!(
             shows = ?l.target,
             token = l.activation_token.is_some(),
             "opening a window"
         );
-        if let Some(notice) = launch(&self.open_window, l) {
-            self.show_notice(notice);
-        }
+        self.link_worker.send(Job::Launch {
+            open: WindowOpener(Arc::clone(&self.open_window)),
+            launch: l,
+        });
     }
 
     /// From `logic`: follows the pointer, and claims a tab another window
@@ -369,7 +371,8 @@ impl ClientApp {
 
     /// From `on_exit`: opens every window still waiting for its token, so
     /// a tab moved to a new window is not left in a detached workspace
-    /// (unless [`flush_on_exit`] says otherwise).
+    /// (unless [`flush_on_exit`] says otherwise). On this, the exiting thread, not the link worker: the process's
+    /// exit would end the worker before it ran them (see [`flush_launches`]).
     pub(super) fn flush_launches(&mut self) {
         if flush_on_exit(self.life.quitting(), self.conn_state().as_ref()) {
             flush_launches(&self.open_window, &mut self.windows.launches);

@@ -259,12 +259,13 @@ pub struct ClientApp {
     connect: Connect,
     /// The session variables every attach of this window sends ([`AppOptions::env`]).
     client_env: ClientEnv,
+    /// Starts a new window's process ([`AppOptions::open_window`]); called on the link worker.
     open_window: OpenWindow,
     /// `$VISUAL` and `$EDITOR`, read once at start; they name the editor a link's file opens in.
     editor_env: EditorVars,
     /// The link under the pointer (see `crate::links`).
     links: crate::links::LinkState,
-    /// Checks files and asks the desktop for links, off the UI thread.
+    /// Checks files and asks the desktop for links, and starts new windows' processes, off the UI thread.
     link_worker: link_worker::LinkWorker,
     /// The armed link's pill, as last laid out.
     link_pill: Option<link_pill::PillCache>,

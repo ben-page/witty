@@ -106,7 +106,9 @@ fn the_text_app_is_asked_once_and_media_apps_once_per_type() {
     let now = Instant::now();
     let app_of = |r: Reply| match r {
         Reply::Facts { app, .. } => app.map(|a| a.name),
-        Reply::Opened { .. } | Reply::RelaunchFailed { .. } => panic!("a facts reply"),
+        Reply::Opened { .. } | Reply::RelaunchFailed { .. } | Reply::Launched { .. } => {
+            panic!("a facts reply")
+        }
     };
     for path in ["/a.txt", "/b.txt", "/a.txt"] {
         assert_eq!(app_of(core.run(facts_job(path), now)), Some("Kate".into()));
@@ -143,7 +145,9 @@ fn open_with(core: &mut WorkerCore, open: Open) -> Result<(), OpenFailure> {
     };
     match core.run(job, Instant::now()) {
         Reply::Opened { result, .. } => result,
-        Reply::Facts { .. } | Reply::RelaunchFailed { .. } => panic!("an open reply"),
+        Reply::Facts { .. } | Reply::RelaunchFailed { .. } | Reply::Launched { .. } => {
+            panic!("an open reply")
+        }
     }
 }
 
@@ -445,5 +449,135 @@ fn the_thread_runs_a_relaunch_off_the_callers_thread() {
         calls[0].0,
         std::thread::current().id(),
         "the relaunch ran on the worker's thread"
+    );
+}
+
+/// A window opener that fails with `error` (or succeeds, with `None`), recording each launch and the thread it ran on.
+#[derive(Clone)]
+struct OpenRecorder {
+    calls: Arc<std::sync::Mutex<Vec<(std::thread::ThreadId, WindowLaunch)>>>,
+    error: Option<&'static str>,
+}
+
+impl OpenRecorder {
+    fn failing(error: &'static str) -> Self {
+        Self {
+            calls: Arc::default(),
+            error: Some(error),
+        }
+    }
+
+    fn working() -> Self {
+        Self {
+            calls: Arc::default(),
+            error: None,
+        }
+    }
+
+    fn opener(&self) -> WindowOpener {
+        let me = self.clone();
+        WindowOpener(Arc::new(move |l: WindowLaunch| {
+            me.calls
+                .lock()
+                .expect("open calls lock")
+                .push((std::thread::current().id(), l));
+            me.error.map_or(Ok(()), |e| Err(io::Error::other(e)))
+        }))
+    }
+
+    fn calls(&self) -> Vec<(std::thread::ThreadId, WindowLaunch)> {
+        self.calls.lock().expect("open calls lock").clone()
+    }
+}
+
+fn a_launch() -> WindowLaunch {
+    WindowLaunch {
+        target: WindowTarget::Workspace(jetty_protocol::WorkspaceId::from(3)),
+        activation_token: jetty_platform::ActivationToken::new("tok"),
+    }
+}
+
+fn launch_job(open: &OpenRecorder) -> Job {
+    Job::Launch {
+        open: open.opener(),
+        launch: a_launch(),
+    }
+}
+
+#[test]
+fn a_launch_runs_through_the_window_opener_and_answers_its_outcome() {
+    let mut core = WorkerCore::new(
+        FakeFiles::with(&[]),
+        Arc::new(FakeDesktop::default()),
+        false,
+    );
+    let failing = OpenRecorder::failing("no display");
+    assert_eq!(
+        core.run(launch_job(&failing), Instant::now()),
+        Reply::Launched {
+            shows: a_launch().target,
+            result: Err("no display".into()),
+        }
+    );
+    let opened: Vec<_> = failing.calls().into_iter().map(|(_, l)| l).collect();
+    assert_eq!(opened, [a_launch()], "once, with its target and token");
+    let working = OpenRecorder::working();
+    assert_eq!(
+        core.run(launch_job(&working), Instant::now()),
+        Reply::Launched {
+            shows: a_launch().target,
+            result: Ok(()),
+        }
+    );
+    assert_eq!(working.calls().len(), 1);
+}
+
+#[test]
+fn a_launch_with_no_worker_fails_at_once() {
+    let open = OpenRecorder::working();
+    let not_running = Some(Reply::Launched {
+        shows: a_launch().target,
+        result: Err("Jetty's link worker is not running".into()),
+    });
+    let mut off = LinkWorker::new(|_| None);
+    off.send(launch_job(&open));
+    assert_eq!(off.try_recv(), not_running);
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = calls.clone();
+    let mut gives_back =
+        LinkWorker::new(move |_| Some(Box::new(GivesBack(counted)) as Box<dyn Executor>));
+    gives_back.send(launch_job(&open));
+    assert_eq!(gives_back.try_recv(), not_running);
+    assert!(open.calls().is_empty(), "the port is never called");
+}
+
+#[test]
+fn the_thread_runs_a_launch_off_the_callers_thread() {
+    let open = OpenRecorder::working();
+    let (woke_tx, woke) = unbounded();
+    let mut worker = LinkWorker::spawn(
+        FakeFiles::with(&[]),
+        Arc::new(FakeDesktop::default()),
+        false,
+        move || {
+            let _ = woke_tx.send(());
+        },
+    );
+    worker.send(launch_job(&open));
+    woke.recv_timeout(Duration::from_secs(10))
+        .expect("the worker woke the window");
+    assert_eq!(
+        worker.try_recv(),
+        Some(Reply::Launched {
+            shows: a_launch().target,
+            result: Ok(()),
+        })
+    );
+    let calls = open.calls();
+    assert_eq!(calls.len(), 1);
+    assert_ne!(
+        calls[0].0,
+        std::thread::current().id(),
+        "the launch ran on the worker's thread"
     );
 }

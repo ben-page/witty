@@ -5,44 +5,11 @@ use std::time::Duration;
 use jetty_config::{Action, WindowMode};
 use jetty_protocol::{AttachTo, LaunchPlace, OverviewRequest, SplitDir};
 
-use super::super::test_support::split;
+use super::super::link_worker::{HeldJobs, LinkWorker};
+use super::super::test_support::{FakeDesktop, FakeFiles, split};
 use super::*;
 use crate::command::Command;
 use crate::token_wait::TOKEN_WAIT;
-
-fn launch_of(workspace: u64) -> WindowLaunch {
-    WindowLaunch {
-        target: WindowTarget::Workspace(WorkspaceId::from(workspace)),
-        activation_token: None,
-    }
-}
-
-#[test]
-fn open_window_failure_shows_a_notice() {
-    let failing: OpenWindow = Arc::new(|_| Err(io::Error::other("no display")));
-    assert_eq!(
-        launch(&failing, launch_of(3)).as_deref(),
-        Some(
-            "Could not open a new window: no display. The tab is in a detached \
-             workspace; launching Jetty opens it."
-        )
-    );
-    let working: OpenWindow = Arc::new(|_| Ok(()));
-    assert_eq!(launch(&working, launch_of(3)), None);
-    // New Window moved no tab: the notice says only that it failed.
-    let fresh = WindowLaunch {
-        target: WindowTarget::NewWorkspace {
-            cwd_from: None,
-            profile: None,
-            name: None,
-        },
-        activation_token: None,
-    };
-    assert_eq!(
-        launch(&failing, fresh).as_deref(),
-        Some("Could not open a new window: no display.")
-    );
-}
 
 fn ws(n: u64) -> WindowTarget {
     WindowTarget::Workspace(WorkspaceId::from(n))
@@ -240,7 +207,7 @@ fn pending_launches_flush_on_exit() {
         "every launch, oldest first, token or not"
     );
     assert!(q.is_empty());
-    assert!(q.drain_all().is_empty());
+    assert_eq!(q.drain_all(), []);
 }
 
 /// A test app in `mode`.
@@ -439,6 +406,162 @@ fn single_mode_shortcuts_switch_or_do_nothing() {
             .next_launch_for_test(Some("tok".into()))
             .is_none()
     );
+}
+
+/// What a [`recording_open`] was called with: each launch as a pair, and the thread it ran on.
+type Opened = Arc<Mutex<Vec<((WindowTarget, Option<String>), std::thread::ThreadId)>>>;
+
+/// An `OpenWindow` that fails with `error` (`None`: it opens), and what it was called with.
+fn recording_open(error: Option<&'static str>) -> (OpenWindow, Opened) {
+    let opened: Opened = Arc::default();
+    let seen = Arc::clone(&opened);
+    let open: OpenWindow = Arc::new(move |l: WindowLaunch| {
+        seen.lock()
+            .expect("lock")
+            .push((as_pair(l), std::thread::current().id()));
+        error.map_or(Ok(()), |e| Err(io::Error::other(e)))
+    });
+    (open, opened)
+}
+
+/// The launches `opened` saw, in order.
+fn launches(opened: &Opened) -> Vec<(WindowTarget, Option<String>)> {
+    opened
+        .lock()
+        .expect("lock")
+        .iter()
+        .map(|(l, _)| l.clone())
+        .collect()
+}
+
+/// A test app in window mode that opens windows through `open`, its link worker held.
+fn held_app(open: OpenWindow) -> (ClientApp, HeldJobs) {
+    let mut app = app_in(WindowMode::Window);
+    app.open_window = open;
+    let (worker, held) = LinkWorker::held(FakeFiles::with(&[]), Arc::new(FakeDesktop::default()));
+    app.link_worker = worker;
+    (app, held)
+}
+
+fn notice(app: &ClientApp) -> Option<&str> {
+    app.notice.as_ref().map(|(t, _)| t.as_str())
+}
+
+fn fresh() -> WindowTarget {
+    WindowTarget::NewWorkspace {
+        cwd_from: None,
+        profile: None,
+        name: None,
+    }
+}
+
+#[test]
+fn a_launch_opens_only_when_the_link_worker_runs_it() {
+    let (open, opened) = recording_open(None);
+    let (mut app, held) = held_app(open);
+    app.queue_window(WorkspaceId::from(3));
+    let l = app
+        .windows
+        .next_launch_for_test(Some("tok".into()))
+        .expect("a launch");
+    app.open_launch(l);
+    assert!(launches(&opened).is_empty(), "not on the window's thread");
+    assert!(held.run_next(), "the launch waits on the worker");
+    app.flush_worker();
+    assert_eq!(
+        launches(&opened),
+        [(ws(3), Some("tok".to_owned()))],
+        "once, with its target and token"
+    );
+    assert!(!held.run_next(), "nothing else went to the worker");
+    assert_eq!(notice(&app), None, "it opened: nothing to say");
+}
+
+#[test]
+fn a_failed_launch_shows_its_notice_once_the_worker_answers() {
+    for (target, text) in [
+        (
+            ws(3),
+            "Could not open a new window: no display. The tab is in a detached \
+             workspace; launching Jetty opens it.",
+        ),
+        // New Window moved no tab: the notice says only that it failed.
+        (fresh(), "Could not open a new window: no display."),
+    ] {
+        let (open, opened) = recording_open(Some("no display"));
+        let (mut app, held) = held_app(open);
+        app.queue_launch(target.clone());
+        let l = app
+            .windows
+            .next_launch_for_test(Some("tok".into()))
+            .expect("a launch");
+        app.open_launch(l);
+        app.flush_worker();
+        assert_eq!(notice(&app), None, "{target:?}: no answer yet");
+        assert!(held.run_next(), "{target:?}");
+        app.flush_worker();
+        assert_eq!(
+            launches(&opened),
+            [(target.clone(), Some("tok".to_owned()))]
+        );
+        assert_eq!(notice(&app), Some(text), "{target:?}");
+    }
+}
+
+#[test]
+fn a_launch_with_the_link_worker_off_fails_with_its_notice() {
+    let (open, opened) = recording_open(None);
+    let mut app = app_in(WindowMode::Window);
+    app.open_window = open;
+    app.link_worker = LinkWorker::new(|_| None);
+    app.queue_window(WorkspaceId::from(3));
+    let l = app
+        .windows
+        .next_launch_for_test(Some("tok".into()))
+        .expect("a launch");
+    app.open_launch(l);
+    app.flush_worker();
+    assert!(launches(&opened).is_empty(), "never on the window's thread");
+    assert_eq!(
+        notice(&app),
+        Some(
+            "Could not open a new window: Jetty's link worker is not running. The tab is in a \
+             detached workspace; launching Jetty opens it."
+        )
+    );
+}
+
+#[test]
+fn the_exit_flush_opens_every_launch_on_the_exiting_thread() {
+    // The worker is a detached thread the process's exit ends: a launch handed to it might never run.
+    for off in [false, true] {
+        let (open, opened) = recording_open(None);
+        let (mut app, held) = held_app(open);
+        if off {
+            app.link_worker = LinkWorker::new(|_| None);
+        }
+        app.queue_window(WorkspaceId::from(3));
+        app.new_window(None, None);
+        assert!(app.windows.launches.token_request(Instant::now()));
+        app.flush_launches();
+        assert_eq!(
+            launches(&opened),
+            [(ws(3), None), (fresh(), None)],
+            "off: {off}; every launch, oldest first, token or not"
+        );
+        assert!(
+            opened
+                .lock()
+                .expect("lock")
+                .iter()
+                .all(|(_, thread)| *thread == std::thread::current().id()),
+            "off: {off}; on the exiting thread"
+        );
+        assert!(!held.run_next(), "off: {off}; nothing went to the worker");
+        app.flush_worker();
+        assert_eq!(notice(&app), None, "off: {off}");
+        assert!(app.windows.launches.is_empty());
+    }
 }
 
 #[test]

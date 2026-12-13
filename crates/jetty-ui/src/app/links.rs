@@ -17,6 +17,7 @@ use jetty_protocol::{
 };
 
 use super::link_worker::{Job, Open, OpenFailure, Origin, Reply};
+use super::windows::launch_failed;
 use super::{ClientApp, EditorVars};
 use crate::cell::Cell;
 use crate::links::{Answer, Hover, not_for_desktop_notice, open_failure_notice};
@@ -125,6 +126,13 @@ impl ClientApp {
         while let Some(reply) = self.link_worker.try_recv() {
             match reply {
                 Reply::RelaunchFailed { ticket, error } => self.relaunch_failed(&ticket, &error),
+                Reply::Launched {
+                    shows,
+                    result: Err(e),
+                } => {
+                    let notice = launch_failed(&shows, &e);
+                    self.show_notice(notice);
+                }
                 Reply::Facts {
                     term,
                     request,
@@ -175,7 +183,7 @@ impl ClientApp {
                         Err(e) => self.show_notice(format!("Not launched: {e}")),
                     }
                 }
-                Reply::Opened { result: Ok(()), .. } => {}
+                Reply::Opened { result: Ok(()), .. } | Reply::Launched { result: Ok(()), .. } => {}
                 Reply::Opened {
                     open,
                     origin: Origin::Link,

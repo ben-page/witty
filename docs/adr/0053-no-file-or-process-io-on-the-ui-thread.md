@@ -1,6 +1,6 @@
 # 0053. No file or process I/O on the UI thread
 
-- Status: Accepted
+- Status: Accepted; revised 2026-12-13 (#480)
 - Date: 2026-12-12
 - Deciders: owner, Claude session
 
@@ -9,9 +9,9 @@ Standards §1.1 said "The UI never touches PTYs, git or the filesystem". The cli
 writes `config.toml` and keeps its client state on disk (#192). What the rule protects is the render loop: a frame
 must never wait on the disk or on a process. `jetty-ui` also built its own effects: it started the config watcher and
 a config-writing thread, and spawned `xdg-open` and new-window processes from the window (#214). The work for #214
-moved the config file and `xdg-open` behind ports; when this ADR was accepted, the window still started a new window's
-process on the UI thread (#480). The other way to honour the old sentence, moving config and client state behind the
-server, would be a wire change for files only the client uses.
+moved the config file and `xdg-open` behind ports, and #480 moved the start of a new window's process off the UI
+thread. The other way to honour the old sentence, moving config and client state behind the server, would be a wire
+change for files only the client uses.
 
 ## Decision
 No file or process I/O on the UI thread; config and client state are client-side files reached through injected
@@ -29,9 +29,11 @@ ports.
   - `FileReader` (`jetty-preview`): checks and sniffs a link's file. Adapter: `jetty_preview::LocalFiles`. Called
     only on the window's link worker thread (`crates/jetty-ui/src/app/link_worker.rs`), which also makes every
     `Desktop` call (opening files, addresses and the user guides; adapter `jetty_platform::XdgDesktop`).
-  - `OpenWindow` (`crates/jetty-ui/src/app.rs`): starts a new client process for a window. Adapter: `open_window`
-    (`apps/client/src/window_launch.rs`). It blocks (a stat and a fork/exec), so the window is to call it off the UI
-    thread; today it does not (#480).
+  - `OpenWindow` (`crates/jetty-ui/src/app/options.rs`): starts a new client process for a window. Adapter:
+    `open_window` (`apps/client/src/window_launch.rs`). It blocks (a stat and a fork/exec), so the window calls it on
+    its link worker thread (`Job::Launch`), and its outcome comes back as a reply. On exit, the launches still queued
+    are opened on the exiting thread (`ClientApp::flush_launches`): the worker is a detached thread that the process's
+    exit would end before it ran them, and no frame follows, so nothing waits on them.
 - **A test holds the crate side.** `layering` (`crates/jetty-ui/src/layering.rs`, test-only) scans the crate's
   non-test code and fails on any path into `std::fs`, `std::process`, `std::env::var*` or `jetty_config`'s file
   calls (`io`, `load`, `watch`, `write_settings`, `SettingsFile`, …), a renamed or glob import included.
@@ -50,7 +52,18 @@ ports.
   direct call.
 - The `layering` test sees only `jetty-ui`'s own code. Which thread an adapter's work runs on is held by the port's
   contract and its callers, not by the scan.
-- Open breaches, recorded when this was accepted: #480 (`open_launch` calls `OpenWindow` on the UI thread; the
-  `--screenshot` saver's PNG write may run on it too, not yet measured).
+- Open breach: the `--screenshot` debug option's saver (`screenshot_saver`, `apps/client/src/screenshot.rs`) writes
+  its PNG on the UI thread. egui's `ScreenshotCallback` runs in wgpu's buffer-mapping callback, which wgpu fires
+  inside a later frame's `Queue::submit` on eframe's event-loop thread (#TBD).
 - `SettingsPort`, `OpenWindow`, `FileReader` and `Desktop` are defined outside `jetty-core`, where standards §1.1
   puts ports: an open §1.1 breach (#495).
+
+## Revisions
+- 2026-12-13 (#480). Context, replaced: "The work for #214 moved the config file and `xdg-open` behind ports; when
+  this ADR was accepted, the window still started a new window's process on the UI thread (#480)." Decision, the
+  `OpenWindow` item, replaced: "`OpenWindow` (`crates/jetty-ui/src/app.rs`): starts a new client process for a window.
+  Adapter: `open_window` (`apps/client/src/window_launch.rs`). It blocks (a stat and a fork/exec), so the window is to
+  call it off the UI thread; today it does not (#480)." Consequences, replaced: "Open breaches, recorded when this was
+  accepted: #480 (`open_launch` calls `OpenWindow` on the UI thread; the `--screenshot` saver's PNG write may run on
+  it too, not yet measured)." Why: the window now starts a new window's process on its link worker, and the
+  screenshot saver's thread was measured.
