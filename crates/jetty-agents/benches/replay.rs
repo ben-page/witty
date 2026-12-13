@@ -13,6 +13,10 @@
 //!
 //! `largest_fixture` replays the largest transcript fixture (`tests/fixtures/claude/bash.jsonl`);
 //! `long_transcript` replays a valid transcript of 16 MiB built by repeating that fixture's lines.
+//! `long_line` replays a transcript with one line just under the longest the parser keeps
+//! (`MAX_LINE`, 16 MiB): a tool result carrying a base64 image, as a pasted image or a
+//! screenshot is stored. Its newline falls in the third watch chunk, which then fills with the
+//! fixture's lines, so one step parses the whole long line and a chunk of short ones.
 //! Setup (the files) stays outside the timed region; ids are compared across plans, so do not
 //! rename them.
 
@@ -36,6 +40,9 @@ use jetty_core::{
 const BASH: &str = include_str!("../tests/fixtures/claude/bash.jsonl");
 /// The long transcript's size.
 const LONG_BYTES: usize = 16 * 1024 * 1024;
+/// The longest transcript line the parser keeps: a copy of `MAX_LINE` in
+/// src/claude/transcript.rs (private to the crate), which it must equal.
+const MAX_LINE: usize = 16 * 1024 * 1024;
 /// Most new bytes one watch poll delivers: a copy of `WATCH_CHUNK` in src/files.rs (private to
 /// the crate), which it must equal.
 const WATCH_CHUNK: u64 = 8 * 1024 * 1024;
@@ -109,6 +116,73 @@ fn long_transcript() -> Vec<u8> {
         }
     }
     out
+}
+
+/// Starts the Bash call whose result carries the long line's image.
+const IMAGE_CALL: &str = r#"{"type":"assistant","isSidechain":false,"timestamp":"2026-01-02T04:00:00.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_image","name":"Bash","input":{"command":"./screenshot.sh","description":"Take a screenshot"}}]}}"#;
+
+/// The fixture once and [`IMAGE_CALL`]; then the call's result, a line of `line` bytes or a little
+/// under (its base64 is a whole number of 4-character groups) carrying an image; then the
+/// fixture's lines, whole, a little over one watch chunk of them.
+fn long_line_transcript(line: usize) -> Vec<u8> {
+    const HEAD: &str = r#"{"type":"user","isSidechain":false,"timestamp":"2026-01-02T04:00:09.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_image","content":[{"type":"text","text":"Saved screenshot.png"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":""#;
+    const TAIL: &str = r#""}}],"is_error":false}]}}"#;
+    const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let chunk = usize::try_from(WATCH_CHUNK).unwrap();
+    let data = (line - HEAD.len() - TAIL.len()) / 4 * 4;
+    let mut out = Vec::with_capacity(line + chunk + 2 * BASH.len());
+    out.extend_from_slice(BASH.as_bytes());
+    out.extend_from_slice(IMAGE_CALL.as_bytes());
+    out.push(b'\n');
+    out.extend_from_slice(HEAD.as_bytes());
+    // A fixed xorshift: the same pseudo-random image bytes every run.
+    let mut x: u32 = 0x9E37_79B9;
+    out.extend((0..data).map(|_| {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        B64[(x >> 26) as usize]
+    }));
+    out.extend_from_slice(TAIL.as_bytes());
+    out.push(b'\n');
+    let suffix = out.len();
+    'fill: loop {
+        for l in BASH.lines() {
+            if out.len() - suffix > chunk {
+                break 'fill;
+            }
+            out.extend_from_slice(l.as_bytes());
+            out.push(b'\n');
+        }
+    }
+    out
+}
+
+/// [`long_line_transcript`] with its line just under [`MAX_LINE`], set up and checked: its line
+/// ends in the third watch chunk, and the parser keeps it (the replay finds the image call's
+/// result, as it does with a small image).
+fn long_line() -> Setup {
+    let chunk = usize::try_from(WATCH_CHUNK).unwrap();
+    let bytes = long_line_transcript(MAX_LINE - 1);
+    let starts = BASH.len() + IMAGE_CALL.len() + 1;
+    let end = starts + bytes[starts..].iter().position(|&b| b == b'\n').unwrap();
+    assert!(
+        end - starts > MAX_LINE - 8 && end - starts <= MAX_LINE,
+        "the long line is {} bytes, not just under {MAX_LINE}",
+        end - starts
+    );
+    assert!(
+        end >= 2 * chunk && bytes.len() - end > chunk,
+        "the long line does not end in the third watch chunk, before a full chunk of short lines"
+    );
+    let s = setup(&bytes);
+    let small = setup(&long_line_transcript(4096));
+    assert_eq!(
+        s.replay().activity,
+        small.replay().activity,
+        "the parser did not keep the long line: its Bash result is missing"
+    );
+    s
 }
 
 /// What one replay took.
@@ -274,6 +348,7 @@ fn timed(s: &Setup, iters: u64, pick: fn(&Replayed) -> Duration) -> Duration {
 fn replay(c: &mut Criterion) {
     let fixture = setup(BASH.as_bytes());
     let long = setup(&long_transcript());
+    let long_line = long_line();
     let mut g = c.benchmark_group("replay");
     g.bench_function("largest_fixture_step", |b| {
         b.iter_custom(|iters| timed(&fixture, iters, |r| r.slowest_step));
@@ -287,6 +362,12 @@ fn replay(c: &mut Criterion) {
     });
     g.bench_function("long_transcript_total", |b| {
         b.iter_custom(|iters| timed(&long, iters, |r| r.total));
+    });
+    g.bench_function("long_line_step", |b| {
+        b.iter_custom(|iters| timed(&long_line, iters, |r| r.slowest_step));
+    });
+    g.bench_function("long_line_total", |b| {
+        b.iter_custom(|iters| timed(&long_line, iters, |r| r.total));
     });
     g.finish();
 }
