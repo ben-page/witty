@@ -56,8 +56,8 @@ impl Router {
     /// ask for the Overview and reopen a closed session; the tray reports
     /// desktop services; an empty window also previews and types into
     /// terminals, takes row actions, chooses a workspace and may quit
-    /// everything. The rest is ignored: it has no workspace. An empty window
-    /// also resizes its preview and releases that size.
+    /// everything. The rest is ignored: it has no workspace, so a resize from
+    /// it is dropped.
     pub(super) fn observer_command(&mut self, w: WindowId, msg: ClientMsg) {
         let Some(tray) = self
             .connections

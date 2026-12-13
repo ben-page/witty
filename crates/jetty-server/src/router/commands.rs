@@ -240,11 +240,11 @@ impl Router {
     }
 
     /// Commands aimed at one terminal's PTY, emulator state or activity log,
-    /// the answer to a consent request, and Clear all. Typing, pasting,
-    /// marking seen and resizing reach the terminals connection `w` shows (its
+    /// the answer to a consent request, and Clear all. Typing, pasting
+    /// and marking seen reach the terminals connection `w` shows (its
     /// workspace's and its preview); Clear all reaches every terminal;
-    /// everything else only its workspace's, so a preview never scrolls or
-    /// clicks the real terminal.
+    /// everything else, resizing included, only its workspace's, so a preview
+    /// never resizes, scrolls or clicks the real terminal.
     #[allow(clippy::too_many_lines)] // one arm per message: the match names every variant
     pub(super) fn terminal_command(&mut self, w: WindowId, msg: ClientMsg) {
         match msg {

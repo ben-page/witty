@@ -4,8 +4,8 @@
 //! a slow reader, and workspace-less connections neither keep the server
 //! alive nor act on a workspace beyond what the Overview offers.
 //!
-//! What the Overview offers: previewing, typing into and resizing any
-//! terminal (the window showing it is told when the preview lets go),
+//! What the Overview offers: previewing and typing into any terminal (a
+//! preview never resizes it),
 //! revealing one (raising the window that shows it), raising a workspace's
 //! window as it is, attention, row actions by id, Clear all (every
 //! workspace), an empty window choosing a workspace, and the tray receiving
@@ -448,6 +448,7 @@ fn a_preview_resize_of_a_shown_terminal_is_dropped() {
     let (mut a, _) = attach(&server);
     preview_shown(&mut a, tb);
     resize(&a, tb, BIG);
+    flush(&mut a);
     // An update that follows the resize, were it applied, carries the new size.
     script(&spawner, tb).output(b"after-resize\r\n");
     a.wait_screen(tb, "after-resize");
@@ -459,12 +460,15 @@ fn a_preview_resize_of_a_shown_terminal_is_dropped() {
 #[test]
 fn a_preview_resize_of_a_terminal_no_window_shows_is_dropped() {
     let (server, spawner) = TestServer::scripted();
-    let (_, t) = detached_workspace(&server);
+    // `a` attaches first: a window attached after the detach would take the
+    // detached workspace and own its terminal.
     let (mut a, _) = attach(&server);
+    let (_, t) = detached_workspace(&server);
     preview_shown(&mut a, t);
     let size = a.size_of(t).expect("first update");
     assert_ne!(size, BIG, "the test's size is the default");
     resize(&a, t, BIG);
+    flush(&mut a);
     script(&spawner, t).output(b"after-resize\r\n");
     a.wait_screen(t, "after-resize");
     assert_eq!(a.size_of(t), Some(size), "the last window's size stays");
