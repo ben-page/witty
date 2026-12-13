@@ -25,6 +25,8 @@ cat > "$STUBS/stub.sh" <<'STUB'
 name="$(basename "$0" .sh)"; var="$(tr 'a-z.-' 'A-Z__' <<<"$name")_RC"
 echo "$name $* CALLGRAPH=${CALLGRAPH:-}" >> "$ORDER_LOG"
 if [ -n "${INHIBIT_PID_FILE:-}" ]; then
+  # The inhibitor is a background process that writes its pid once it runs; when a test expects one, give it up to 5 s.
+  if [ -n "${INHIBIT_EXPECTED:-}" ]; then for _ in $(seq 100); do [ -s "$INHIBIT_PID_FILE" ] && break; sleep 0.05; done; fi
   if [ -s "$INHIBIT_PID_FILE" ] && kill -0 "$(cat "$INHIBIT_PID_FILE")" 2>/dev/null; then echo "$name alive" >> "$INHIBIT_LOG"; else echo "$name dead" >> "$INHIBIT_LOG"; fi
 fi
 case "$name" in
@@ -182,7 +184,7 @@ t_callgraph_follows_paranoid() {
   [ "$on" = 5 ] && [ "$off" = 5 ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "on=$on off=$off"
 }
 t_inhibitor_held_for_every_step_then_released() {
-  setup l; PERF_OVERNIGHT_INHIBIT="bash $STUBS/inhibit.sh" run
+  setup l; INHIBIT_EXPECTED=1 PERF_OVERNIGHT_INHIBIT="bash $STUBS/inhibit.sh" run
   local pid; pid="$(cat "$INHIBIT_PID_FILE" 2>/dev/null)"
   [ $rc -eq 0 ] && [ -s "$INHIBIT_LOG" ] && ! grep -q ' dead$' "$INHIBIT_LOG" && [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null \
     && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc log=$(cat "$INHIBIT_LOG" 2>/dev/null)"
