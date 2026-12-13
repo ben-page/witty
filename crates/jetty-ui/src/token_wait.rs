@@ -11,8 +11,8 @@
 //!   token (`RevealWait::start` in `raise.rs`).
 //! - **Where the token comes from.** Both use the window's token source (the session's, else eframe's
 //!   `ToolkitTokens` in `app/toolkit_tokens.rs`), and share its one request
-//!   (`RaiseUi::token_step` in `app/raise.rs`). An answer that comes after its asker went without goes to no
-//!   one (see `Claim` in `raise.rs`).
+//!   (`RaiseUi::token_step` in `app/raise/tokens.rs`). An answer that comes after its asker went without goes to no
+//!   one (see `Claim` in `app/raise/tokens.rs`).
 //! - **When it asks.** A reveal asks in the frame of the click or key (the
 //!   end of `logic` and of `ui`), so its token carries that input; a launch
 //!   may come from a server message too, and asks in the next `logic`
@@ -110,7 +110,7 @@ impl<T> TokenWait<T> {
 }
 
 /// What waits on the window's token source: the launch queue or the reveal.
-/// `RaiseUi::token_step` (in `app/raise.rs`) runs either the same way.
+/// `RaiseUi::token_step` (in `app/raise/tokens.rs`) runs either the same way.
 pub(crate) trait TokenWaiter {
     /// What goes when an item's wait ends.
     type Out;
