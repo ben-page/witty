@@ -330,6 +330,7 @@ impl Router {
             if incoming.taken.len() == 1 { "" } else { "s" }
         );
         tracing::info!(terminals = incoming.taken.len(), "took over; serving");
+        self.tell_keeper_what_it_can_hand_over();
         self.terminals.keeper().takeover_result(true, &text);
     }
 

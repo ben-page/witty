@@ -91,10 +91,12 @@ pub enum ToKeeper {
     TakeOrphans,
     /// Ask which terminals the keeper holds, and their servers.
     List,
-    /// A server says what it speaks, once after its `Hello`: its [`TAKEOVER_PROTO`](crate::handoff::TAKEOVER_PROTO)
-    /// and its build, so the keeper can match an upgrade to a server (version 2).
+    /// A server says what it speaks, once after its `Hello`, when it knows: its
+    /// [`TAKEOVER_PROTO`](crate::handoff::TAKEOVER_PROTO) and its build, so the keeper can match an upgrade to a
+    /// server (version 2).
     ServerInfo {
-        /// The server's `TAKEOVER_PROTO`.
+        /// The server's `TAKEOVER_PROTO`; 0 when it cannot hand itself over (it lacks its hook socket, a lock or its
+        /// layouts as bytes), so no window offers it an upgrade.
         takeover_proto: u32,
         /// The server's build text.
         build: String,

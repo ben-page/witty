@@ -11,9 +11,10 @@
 //! ever show it.
 //!
 //! The link speaks the lower of the keeper's version and its own (`Welcome`), and sends only messages that version
-//! has. A packet it cannot read (a newer keeper's message, say) is skipped with a `warn`. Once welcomed it says which
-//! takeover protocol and build it is (`ServerInfo`), so a newer build can offer an upgrade; the keeper's
-//! `HandoffRequested` (an upgrade's channel to the new server) goes to the router.
+//! has. A packet it cannot read (a newer keeper's message, say) is skipped with a `warn`. When the router knows
+//! whether the server can hand itself over ([`TerminalKeeper::can_hand_over`]), the link says which takeover protocol
+//! and build it is (`ServerInfo`; protocol 0 when it cannot), so a newer build offers an upgrade only for a server
+//! that can; the keeper's `HandoffRequested` (an upgrade's channel to the new server) goes to the router.
 //!
 //! When the keeper goes while the server runs, or a send to it fails, the link logs it at `warn`, reports it once
 //! (the router tells every window open then) and shuts the connection down; from then on
@@ -65,8 +66,7 @@ pub(crate) enum TakeOverAnswer {
 }
 
 /// Connects to the keeper listening at `socket`, says `Hello` as a server and waits up to [`HELLO_WAIT`] for its
-/// `Welcome`, then starts the link's threads and says what upgrades this server can take part in (`ServerInfo`,
-/// when the keeper's version has it). `lost` is called, once, if the keeper goes (or a send to it fails) while the
+/// `Welcome`, then starts the link's threads. `lost` is called, once, if the keeper goes (or a send to it fails) while the
 /// server runs; `handoff` with each `HandoffRequested`: the newer client's path and this server's end of the channel
 /// to the new server (ADR-0037); `older` with each answer to a `List`: the terminals the keeper holds for other
 /// servers than this process, each with its program's command line.
@@ -111,17 +111,8 @@ pub(crate) fn connect(
             bail!("the keeper closed the connection: it did not start this server")
         }
     };
-    let link = KeeperLink::start(stream, proto, lost, handoff, older)
-        .context("start the keeper link's threads")?;
-    // Only a version that has it sends it (`Queue::send`).
-    link.queue(
-        ToKeeper::ServerInfo {
-            takeover_proto: TAKEOVER_PROTO,
-            build: BUILD.to_owned(),
-        },
-        Vec::new(),
-    );
-    Ok(link)
+    KeeperLink::start(stream, proto, lost, handoff, older)
+        .context("start the keeper link's threads")
 }
 
 /// This server's build, as `ServerInfo` says it.
@@ -563,6 +554,17 @@ impl TerminalKeeper for KeeperLink {
             ToKeeper::TakeOverResult {
                 ok,
                 text: text.to_owned(),
+            },
+            Vec::new(),
+        );
+    }
+
+    fn can_hand_over(&self, can: bool) {
+        // Only a version that has it sends it (`Queue::send`).
+        self.queue(
+            ToKeeper::ServerInfo {
+                takeover_proto: if can { TAKEOVER_PROTO } else { 0 },
+                build: BUILD.to_owned(),
             },
             Vec::new(),
         );

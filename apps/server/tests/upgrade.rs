@@ -10,9 +10,12 @@
 
 mod support;
 
+use std::os::unix::fs::DirBuilderExt;
+
 use jetty_protocol::{AttachTo, ClientMsg, MouseMode, ServerMsg, WireText, WorkspaceId};
 use support::upgrade::{
-    LIVENESS, Screen, Window, logs, old_server, server_at, starter, stdout, upgrade, wait_file,
+    LIVENESS, Screen, Window, listed_takeover_proto, logs, old_server, server_at, starter, stdout,
+    upgrade, wait_file,
 };
 use support::{held, keeper_log, require_keeper, runtime_dir};
 
@@ -347,6 +350,44 @@ fn input_a_program_has_not_read_holds_an_upgrade_back() {
     let (_new_pid, new) = server_at(&runtime, Some(old_pid));
     assert!(new.stop(LIVENESS), "the new server kept running");
     assert!(keeper.exits_within(LIVENESS), "{}", keeper_log(tmp.path()));
+}
+
+/// A server that cannot hand itself over (here its hook socket cannot be bound) tells the keeper so, and the keeper
+/// lists it with takeover protocol 0: a newer window offers Restart Now… for it, not an Upgrade… that could only
+/// fail. A server that can is listed with the protocol it speaks.
+#[test]
+fn a_server_that_cannot_hand_over_is_listed_as_such() {
+    require_keeper();
+    for (blocked, want) in [(true, 0), (false, jetty_protocol::handoff::TAKEOVER_PROTO)] {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let runtime = runtime_dir(tmp.path(), "run");
+        if blocked {
+            // A folder where the hook socket goes: it cannot be bound, and the server runs without it.
+            let jetty = runtime.join("jetty");
+            std::fs::DirBuilder::new()
+                .mode(0o700)
+                .create(&jetty)
+                .expect("the runtime folder");
+            std::fs::create_dir(jetty.join("hooks.sock")).expect("a folder in the way");
+        }
+        let (mut sandbox, old_pid, old, _window) = old_server(tmp.path(), &runtime);
+        let keeper = sandbox.keeper();
+        let deadline = std::time::Instant::now() + LIVENESS;
+        let listed = loop {
+            if let Some(listed) = listed_takeover_proto(&runtime, old_pid) {
+                break listed;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the server said nothing; {}",
+                logs(tmp.path())
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
+        assert_eq!(listed, want, "hook socket blocked: {blocked}");
+        assert!(old.stop(LIVENESS), "the server kept running");
+        assert!(keeper.exits_within(LIVENESS), "{}", keeper_log(tmp.path()));
+    }
 }
 
 /// The `Relaunch` each window gets names the workspace it showed (`--attach-workspace <id>`), or the Overview for a

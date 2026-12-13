@@ -332,6 +332,7 @@ impl Router {
     pub(crate) fn run(mut self, listening: Listening) -> RouterEnd {
         let _span = tracing::info_span!("router").entered();
         self.listening = Some(listening);
+        self.tell_keeper_what_it_can_hand_over();
         // Before the restore, which places them, and before any window is served.
         self.take_orphans();
         self.restore_layouts();

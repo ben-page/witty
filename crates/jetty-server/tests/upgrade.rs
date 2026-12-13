@@ -17,7 +17,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use common::{
-    Call, ClientOptions, FakeContext, FakeLog, LIVENESS, TestClient, TestServer, leaves, script,
+    Call, ClientOptions, FakeContext, FakeLog, LIVENESS, TestClient, TestServer, leaves,
+    poll_until, script,
 };
 use jetty_agents::AgentHost;
 use jetty_core::{ContextKey, LayoutStore, SavedLayout, SessionRecord, SessionStore, StoreError};
@@ -33,7 +34,9 @@ use jetty_protocol::{
     WireText, write_msg,
 };
 use jetty_pty::testing::ScriptedSpawner;
-use jetty_server::{KeeperEvents, Served, ServerConfig, ServerLocks};
+use jetty_server::{
+    KeeperEvents, NoAgents, Orphan, Served, ServerConfig, ServerLocks, TerminalKeeper,
+};
 
 /// The newer client the keeper names: every window relaunches as it.
 const NEW_CLIENT: &str = "/opt/new/jetty";
@@ -74,6 +77,31 @@ impl SessionStore for CountedSessions {
     }
 }
 
+/// A keeper that records what the server says it can hand over (`ServerInfo`), and holds nothing.
+#[derive(Clone, Default)]
+struct InfoKeeper(Arc<std::sync::Mutex<Vec<bool>>>);
+
+impl InfoKeeper {
+    /// What the server said, in order.
+    fn said(&self) -> Vec<bool> {
+        self.0.lock().expect("said").clone()
+    }
+}
+
+impl TerminalKeeper for InfoKeeper {
+    fn register(&self, _id: jetty_core::TerminalId, _pid: u32, _fds: (OwnedFd, OwnedFd)) {}
+    fn close(&self, _id: jetty_core::TerminalId) {}
+    fn take_orphans(&self) -> Vec<Orphan> {
+        Vec::new()
+    }
+    fn keeps(&self) -> bool {
+        false
+    }
+    fn can_hand_over(&self, can: bool) {
+        self.0.lock().expect("said").push(can);
+    }
+}
+
 /// An older server ready to be asked for an upgrade.
 struct Older {
     server: TestServer,
@@ -84,6 +112,8 @@ struct Older {
     session_saves: Saves,
     _locks: (ServerLock, StateLock),
     state: tempfile::TempDir,
+    /// What it told the keeper it can hand over.
+    info: InfoKeeper,
 }
 
 impl Older {
@@ -99,7 +129,9 @@ impl Older {
         let mut keeper = None;
         let mut locks = None;
         let mut runtime = PathBuf::new();
+        let info = InfoKeeper::default();
         let (server, spawner) = TestServer::scripted_in_runtime(state.path(), |cfg, dir| {
+            cfg.keeper = Arc::new(info.clone());
             runtime = dir.to_path_buf();
             cfg.layouts = Box::new(CountedLayouts(
                 JsonLayoutStore::new(state.path()),
@@ -137,6 +169,7 @@ impl Older {
             session_saves,
             _locks: locks.expect("the locks"),
             state,
+            info,
         }
     }
 
@@ -638,6 +671,37 @@ fn input_a_program_has_not_read_aborts_the_upgrade_and_is_kept() {
         state.screens.keys().copied().collect::<BTreeSet<_>>(),
         BTreeSet::from([t1, t2])
     );
+}
+
+/// A change to a server's configuration before it starts.
+type Tweak = fn(&mut ServerConfig);
+
+/// A server tells the keeper, once, as it starts serving, whether it can hand itself over: only with its hook
+/// socket, its locks and a layout codec. One that cannot says so, and a newer window offers Restart Now… for it,
+/// not an Upgrade… that could only fail (ADR-0037).
+#[test]
+fn a_server_tells_the_keeper_whether_it_can_hand_over() {
+    let said = |older: &Older| {
+        poll_until("the server's word to the keeper", || {
+            !older.info.said().is_empty()
+        });
+        // Said once: a second word would come with this window's attach, if at all.
+        let _c = older.server.connect();
+        older.info.said()
+    };
+    assert_eq!(said(&Older::start(LIVENESS)), [true], "with everything");
+    let without: [(&str, Tweak); 3] = [
+        ("locks", |cfg| cfg.locks = None),
+        ("a layout codec", |cfg| cfg.layout_codec = None),
+        ("a hook socket", |cfg| cfg.agents = Arc::new(NoAgents)),
+    ];
+    for (what, tweak) in without {
+        assert_eq!(
+            said(&Older::start_with(LIVENESS, tweak)),
+            [false],
+            "without {what}"
+        );
+    }
 }
 
 /// A window that attaches while an upgrade runs gets nothing until it ends: after an abort it attaches as asked.

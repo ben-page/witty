@@ -94,6 +94,12 @@ impl Router {
         self.takeover.state = TakeoverState::Paused;
     }
 
+    /// Whether this server could hand itself over now: what [`begin_takeover`](Self::begin_takeover) checks before
+    /// it pauses anything (a layout codec, and copies of the listeners and the locks).
+    pub(super) fn can_hand_over(&self) -> bool {
+        self.takeover.codec.is_some() && self.handover_fds().is_ok()
+    }
+
     /// Copies of what the new server takes besides the terminals: the `server.sock` listener, the `hooks.sock`
     /// listener, `server.lock` and `state.lock`, in that order. `Err` says which this server cannot hand over.
     fn handover_fds(&self) -> Result<[OwnedFd; 4], String> {

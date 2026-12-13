@@ -57,6 +57,50 @@ pub fn stdout(out: &Output) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
+/// The takeover protocol the keeper in `runtime` lists for server `pid`, asked as a window asks (`ListServers`);
+/// `None` until that server has said it (`ServerInfo`). Each answer within [`LIVENESS`].
+pub fn listed_takeover_proto(runtime: &Path, pid: u32) -> Option<u32> {
+    use jetty_platform::{
+        keeper_socket_in, recv_with_fds, send_with_fds, seq_connect_at, wait_readable,
+    };
+    use jetty_protocol::keeper::{
+        FromKeeper, KEEPER_MAX_PACKET, KEEPER_PROTO, Role, ToKeeper, decode, encode,
+    };
+    let stream =
+        seq_connect_at(&keeper_socket_in(&runtime.join("jetty"))).expect("connect to the keeper");
+    let mut buf = vec![0u8; KEEPER_MAX_PACKET];
+    let mut recv = || -> FromKeeper {
+        assert!(
+            wait_readable(&stream, Some(LIVENESS)).expect("wait"),
+            "no answer"
+        );
+        let (n, _) = recv_with_fds(&stream, &mut buf, 0).expect("receive");
+        decode(&buf[..n]).expect("decode")
+    };
+    let send = |msg: &ToKeeper| {
+        send_with_fds(&stream, &encode(msg).expect("encode"), &[]).expect("send");
+    };
+    send(&ToKeeper::Hello {
+        proto: KEEPER_PROTO,
+        role: Role::Starter,
+    });
+    assert!(matches!(recv(), FromKeeper::Welcome { .. }));
+    send(&ToKeeper::ListServers);
+    let mut listed = None;
+    loop {
+        match recv() {
+            FromKeeper::Server {
+                pid: p,
+                takeover_proto,
+                build,
+            } if p == pid && !build.is_empty() => listed = Some(takeover_proto),
+            FromKeeper::Server { .. } => {}
+            FromKeeper::ServersDone => return listed,
+            other => panic!("the servers' list answered {other:?}"),
+        }
+    }
+}
+
 /// Runs the starter and checks that the new server took over `terminals` terminal(s).
 pub fn upgrade(tmp: &Path, runtime: &Path, terminals: usize) {
     let out = starter(tmp, runtime, &[]);

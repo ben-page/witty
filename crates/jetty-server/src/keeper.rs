@@ -57,6 +57,13 @@ pub trait TerminalKeeper: Send + Sync {
     fn takeover_result(&self, ok: bool, text: &str) {
         let _ = (ok, text);
     }
+    /// Tells the keeper whether this server can hand itself to a newer build's server (`ServerInfo`): a newer
+    /// window offers Upgrade… only for one that can, and Restart Now… for any other (ADR-0037). Called once, when
+    /// the server knows: as it starts serving, or, as an upgrade's new server, once it took over. Queues only, as
+    /// [`register`](Self::register) does. The default does nothing.
+    fn can_hand_over(&self, can: bool) {
+        let _ = can;
+    }
     /// Asks the keeper which terminals it holds for servers other than this one: an older build's, which no
     /// window of this build can show (ADR-0037, "Nothing runs unseen"). The answer comes later, through
     /// [`KeeperEvents::older`]. Queues only, as [`register`](Self::register) does. The default (a keeper without

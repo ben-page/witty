@@ -61,18 +61,9 @@ fn listener() -> (SeqListener, PathBuf, tempfile::TempDir) {
     (seq_listen_at(&path).expect("listen"), path, dir)
 }
 
-/// A link to a fake keeper that welcomed it, the fake, and what `lost` reports. The link's `ServerInfo` is taken.
+/// A link to a fake keeper that welcomed it, the fake, and what `lost` reports.
 fn linked() -> (KeeperLink, Fake, Receiver<()>, tempfile::TempDir) {
-    let (link, mut fake, lost, dir) = linked_at(KEEPER_PROTO, |_, _| {});
-    assert_eq!(
-        fake.recv_plain(),
-        ToKeeper::ServerInfo {
-            takeover_proto: TAKEOVER_PROTO,
-            build: env!("CARGO_PKG_VERSION").to_owned(),
-        },
-        "a server says what upgrades it takes part in once welcomed"
-    );
-    (link, fake, lost, dir)
+    linked_at(KEEPER_PROTO, |_, _| {})
 }
 
 /// A link to a fake keeper that welcomed it in version `proto`, handing each `HandoffRequested` to `handoff`; the
@@ -119,10 +110,37 @@ fn linked_with(
     (link, keeper.join().expect("the fake keeper"), lost, dir)
 }
 
+/// The server says what upgrades it takes part in (`ServerInfo`) when the router tells the link, not as it connects:
+/// the router knows whether it can hand itself over. One that cannot says takeover protocol 0, so a newer window
+/// offers Restart Now… for it.
+#[test]
+fn a_server_says_whether_it_can_hand_over_when_told() {
+    let (link, mut fake, _lost, _dir) = linked();
+    link.close(t(1));
+    assert_eq!(
+        fake.recv_plain(),
+        ToKeeper::Close { terminal: wire(1) },
+        "nothing said as it connected"
+    );
+    let build = env!("CARGO_PKG_VERSION").to_owned();
+    for (can, takeover_proto) in [(false, 0), (true, TAKEOVER_PROTO)] {
+        link.can_hand_over(can);
+        assert_eq!(
+            fake.recv_plain(),
+            ToKeeper::ServerInfo {
+                takeover_proto,
+                build: build.clone(),
+            },
+            "can hand over: {can}"
+        );
+    }
+}
+
 /// A keeper of version 1 has no `ServerInfo`: the server does not send it.
 #[test]
 fn a_server_says_nothing_of_upgrades_to_a_keeper_without_them() {
     let (link, mut fake, _lost, _dir) = linked_at(1, |_, _| {});
+    link.can_hand_over(true);
     link.close(t(1));
     assert_eq!(fake.recv_plain(), ToKeeper::Close { terminal: wire(1) });
 }
@@ -132,10 +150,9 @@ fn a_server_says_nothing_of_upgrades_to_a_keeper_without_them() {
 #[test]
 fn a_handoff_request_is_handed_on_with_its_channel() {
     let (got_tx, got) = unbounded();
-    let (_link, mut fake, _lost, _dir) = linked_at(KEEPER_PROTO, move |client, channel| {
+    let (_link, fake, _lost, _dir) = linked_at(KEEPER_PROTO, move |client, channel| {
         let _ = got_tx.send((client, channel));
     });
-    let _info = fake.recv_plain();
     let (ours, theirs) = jetty_platform::seq_pair().expect("pair");
     let ours = OwnedFd::from(ours);
     fake.send(
@@ -585,7 +602,6 @@ fn the_keepers_list_reaches_the_router_as_the_older_terminals() {
             let _ = got_tx.send(older);
         },
     );
-    let _info = fake.recv_plain();
     link.list_older();
     assert_eq!(fake.recv_plain(), ToKeeper::List);
     let me = std::process::id();
@@ -642,7 +658,6 @@ fn finish_waits_for_the_answer_to_its_own_list() {
             let _ = got_tx.send(older);
         },
     );
-    let _info = fake.recv_plain();
     link.list_older();
     assert_eq!(fake.recv_plain(), ToKeeper::List);
     fake.send(&FromKeeper::Held { terminals: vec![] }, &[]);

@@ -219,6 +219,19 @@ impl Takeover {
 }
 
 impl Router {
+    /// Tells the keeper, once, whether this server can hand itself over (`ServerInfo`), so a newer window offers
+    /// Upgrade… only for a server that can, and Restart Now… for any other: as it starts serving, or, as an
+    /// upgrade's new server, once it took over (it holds nothing to hand over before).
+    pub(in crate::router) fn tell_keeper_what_it_can_hand_over(&self) {
+        let can = self.can_hand_over();
+        if !can {
+            tracing::info!(
+                "this server cannot hand itself to a newer build: windows offer Restart Now"
+            );
+        }
+        self.terminals.keeper().can_hand_over(can);
+    }
+
     /// Handles an upgrade's message (see the module docs).
     pub(in crate::router) fn takeover_msg(&mut self, msg: TakeoverMsg) {
         match msg {

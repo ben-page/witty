@@ -43,6 +43,8 @@ enum Call {
     TakeTerminals(u32),
     /// `TakeOverResult`, and whether the takeover succeeded.
     Result(bool),
+    /// `ServerInfo`: whether the server can hand itself over.
+    CanHandOver(bool),
 }
 
 /// A keeper holding the older server's terminals for the new one, recording what it is asked.
@@ -104,6 +106,10 @@ impl TerminalKeeper for Keeper {
     fn takeover_result(&self, ok: bool, text: &str) {
         self.texts.lock().expect("texts").push(text.to_owned());
         self.call(Call::Result(ok));
+    }
+
+    fn can_hand_over(&self, can: bool) {
+        self.call(Call::CanHandOver(can));
     }
 }
 
@@ -588,6 +594,13 @@ fn step_4_terminals_unobtainable_aborts_before_ready() {
     let (ok, text) = new.keeper.result();
     assert!(!ok);
     assert!(text.contains('6'), "{text}");
+    assert!(
+        !new.keeper
+            .calls()
+            .iter()
+            .any(|c| matches!(c, Call::CanHandOver(_))),
+        "a server that did not take over said what it can hand over"
+    );
     assert_eq!(new.spawner.adopted(), ids(&[]));
     assert_eq!(new.peer.recv(), None, "the channel is closed");
 }
@@ -698,6 +711,49 @@ fn released_starts_accepting_on_the_received_listener() {
     assert!(old.sock.exists(), "the socket file is the one handed over");
     let mut c = window_on(&new.server, 7);
     c.wait_screen(6, "hello six");
+}
+
+/// An upgrade's new server says nothing of handing itself over until it took over (it holds nothing to hand over
+/// before), then says it can, holding what the older server handed it: the listeners, the locks and the hook
+/// socket.
+#[test]
+fn a_new_server_says_it_can_hand_over_once_it_took_over() {
+    let mut old = Old::start();
+    let consent = old.state.path().to_path_buf();
+    let mut new = start(&old, &[5, 6], |cfg, _| {
+        // Its hook socket comes later, from the older server, as a keeper-started server's does.
+        cfg.agents = jetty_agents::AgentHost::start(
+            Vec::new(),
+            Box::new(jetty_persist::JsonConsentStore::new(&consent)),
+            None,
+            Arc::new(cfg.inbox.agent_events()),
+        )
+        .expect("the agent host");
+    });
+    new.peer.expect_hello();
+    new.peer.hand_over(
+        &JsonLayoutCodec.encode(&layout(7)),
+        &SCREENS,
+        &old.handed_fds(),
+    );
+    assert!(new.peer.ready());
+    assert!(
+        !new.keeper
+            .calls()
+            .iter()
+            .any(|c| matches!(c, Call::CanHandOver(_))),
+        "said before it took over"
+    );
+    release(&mut old, &new.peer);
+    let (ok, text) = new.keeper.result();
+    assert!(ok, "{text}");
+    let said: Vec<_> = new
+        .keeper
+        .calls()
+        .into_iter()
+        .filter(|c| matches!(c, Call::CanHandOver(_) | Call::Result(_)))
+        .collect();
+    assert_eq!(said, [Call::CanHandOver(true), Call::Result(true)]);
 }
 
 /// The older server gone after `Ready` without a word (it exited before sending `Released`) counts as released:
