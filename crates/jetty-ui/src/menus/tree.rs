@@ -6,7 +6,15 @@
 //!
 //! Every letter is set explicitly where the entry is built (a command's
 //! spec, a submenu's or list's layout row) and never depends on the window;
-//! a snapshot test in `menus` pins every built-in letter.
+//! a snapshot test in `menus` pins every built-in letter. Letters are menu
+//! chords (Ctrl+T, then N), so users learn them: changing a built-in one is
+//! the owner's call. Choosing one for a new entry: a word start of its label
+//! where one is free in its menu, else a key users already know (`0` for
+//! Font Reset, as Ctrl+0; `h` and `l` to move a tab left and right); the
+//! same verb takes the same letter in every menu (`c` Close, `n` New, `r`
+//! Rename, `w` with Profile). `c`, `d` and `z` are never a top menu's letter
+//! (`jetty_config::REFUSED_TOP_LETTERS`): Ctrl+C, Ctrl+D and Ctrl+Z always
+//! reach the program.
 
 use crate::command::Command;
 

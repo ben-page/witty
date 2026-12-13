@@ -3,6 +3,13 @@
 //! window process shares the file, so a save applies its one change to what
 //! the file holds then, never this window's whole copy: another window's
 //! change survives.
+//!
+//! Jetty mode is app-wide, so it has two stores: the server's memory while
+//! it runs (it sends `JettyMode` to every window on each change and to each
+//! window that attaches) and this file across restarts, which a window reads
+//! only to start with a value before the server answers. The toggle saves
+//! nothing; each window saves the server's answer, so the file ends on the
+//! server's last value even when two windows toggle at once.
 
 use std::sync::Arc;
 use std::thread;

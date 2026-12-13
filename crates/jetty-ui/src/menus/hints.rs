@@ -211,7 +211,8 @@ mod tests {
         let never = MenuHints::Never;
         assert_eq!(row(facts(true, always, false)), [Faint, Lit, Lit, Faint]);
         assert_eq!(row(facts(true, always, true)), [Lit, Lit, Lit, Faint]);
-        // Jetty mode off, held or not: hidden in place (Review Focus 5).
+        // Jetty mode off, held or not: hidden in place, so letters lit by a
+        // held Ctrl go out at once when another window turns it off.
         assert_eq!(row(facts(false, always, false)), [Space, Lit, Lit, Faint]);
         assert_eq!(row(facts(false, always, true)), [Space, Lit, Lit, Faint]);
         for (on, held) in [(true, false), (true, true), (false, false), (false, true)] {

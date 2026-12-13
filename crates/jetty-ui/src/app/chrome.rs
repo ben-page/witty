@@ -71,7 +71,9 @@ impl ClientApp {
     /// badges show by. Armed and not yet lit, it asks for the frame that
     /// lights it. Only while the chords can fire ([`Self::live_chords`]: not
     /// with Jetty mode off, a preedit showing, or a dialog, the search bar or
-    /// select mode open) does it light.
+    /// select mode open) does it light. A chord modifier already held when
+    /// the chords come back (Jetty mode turned on with Ctrl down, a dialog
+    /// closed with Alt down) lights nothing until it is pressed again.
     fn light_hints(&mut self) -> HintFacts {
         let chords = self.live_chords();
         let light = &mut self.hint_light;
