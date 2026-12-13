@@ -690,3 +690,65 @@ fn keeper_fds_are_close_on_exec_copies_of_the_master_and_the_process() {
         "the copy does not name the killed process"
     );
 }
+
+/// How long a pause test waits for something another thread or the program does before failing.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+#[test]
+fn a_paused_terminal_reads_nothing_until_resumed() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let written = dir.path().join("written");
+    // The file is made only after the output's write returned, so the output is in the PTY by then.
+    let script = format!(
+        "stty -echo; echo ready; read x; echo \"got-$x\"; : > '{}'; read y",
+        written.display()
+    );
+    let h = start(&["sh", "-c", &script]);
+    wait_until("the program to start", PATIENCE, || {
+        screen(&*h.io).contains("ready")
+    });
+    h.io.pause().expect("the reader parks");
+    // Input still reaches the program, and it answers while nothing reads.
+    h.io.write(b"go\n".to_vec());
+    wait_until("the program's answer", PATIENCE, || written.exists());
+    let (master, _pidfd) = h.io.keeper_fds().expect("copies");
+    assert!(
+        jetty_platform::wait_readable(&master, Some(Duration::ZERO)).expect("poll"),
+        "the answer waits in the PTY"
+    );
+    assert!(!screen(&*h.io).contains("got-go"), "read while paused");
+
+    h.io.resume();
+    wait_until("the answer, read after the resume", PATIENCE, || {
+        screen(&*h.io).contains("got-go")
+    });
+    assert_eq!(screen(&*h.io).matches("got-go").count(), 1, "read once");
+    h.io.kill();
+}
+
+#[test]
+fn a_dropped_paused_terminal_still_ends_and_reports_its_exit() {
+    let h = start(&["sh", "-c", "echo ready; sleep 30"]);
+    wait_until("the program to start", PATIENCE, || {
+        screen(&*h.io).contains("ready")
+    });
+    h.io.pause().expect("the reader parks");
+    h.io.pause().expect("a second pause returns at once");
+    let exited = h.exited;
+    drop(h.io);
+    assert_eq!(exited.recv_timeout(PATIENCE).expect("exited"), None);
+}
+
+#[test]
+fn a_terminal_whose_reader_ended_pauses_at_once() {
+    let h = start(&["sh", "-c", "exit 0"]);
+    h.exited.recv_timeout(PATIENCE).expect("exited");
+    let asked = Instant::now();
+    h.io.pause().expect("nothing reads");
+    assert!(
+        asked.elapsed() < Duration::from_secs(1),
+        "{:?}",
+        asked.elapsed()
+    );
+    h.io.resume();
+}

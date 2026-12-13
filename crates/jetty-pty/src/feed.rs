@@ -17,6 +17,8 @@ use jetty_core::TerminalId;
 use jetty_term::ports::{SharedTerm, TerminalSink};
 use jetty_term::{EventBatch, TermEvent};
 
+use crate::gate::Gate;
+
 /// Most bytes read (and parsed) per batch, that is per damage signal.
 pub(crate) const BATCH: usize = 1024 * 1024;
 /// Most output drained after the child has exited (a background job may keep
@@ -43,6 +45,8 @@ pub(crate) enum Wait {
     Ready { pty: bool, child: bool },
     /// The timeout passed with neither.
     TimedOut,
+    /// The reader's waker was woken (a pause asks the reader back to its gate); the wake is taken back.
+    Woken,
     /// The wait itself failed (an interrupted wait is retried, not this).
     Failed(io::Error),
 }
@@ -70,8 +74,8 @@ pub(crate) trait Source {
     /// More output can be read now without blocking.
     fn ready(&mut self) -> bool;
     /// Waits until output is readable or the child has exited, or `timeout`
-    /// passes (`None` waits without a timeout). An interrupted wait is
-    /// retried with the time that remains.
+    /// passes (`None` waits without a timeout), or the reader is woken. An
+    /// interrupted wait is retried with the time that remains.
     fn wait(&mut self, timeout: Option<Duration>) -> Wait;
     /// The time now, given to the terminal with every parse and used for the
     /// wait's timeout.
@@ -129,12 +133,16 @@ impl Feeder {
     /// exited and its output is drained, or a wait fails. Never writes to the
     /// PTY itself.
     ///
+    /// Before each wait, so between batches, it passes `gate`: while the
+    /// terminal is paused it parks there, and reads nothing until resumed
+    /// (see `gate`). A woken wait goes back to the gate.
+    ///
     /// The wait lasts no longer than the pending synchronized-update deadline,
     /// and without a timeout when none is pending. The terminal ends an
     /// overdue update itself when output is parsed, so steady output needs no
     /// timeout; when the wait times out the reader ends the update and
     /// signals damage once, so an idle program's held frame is shown.
-    pub(crate) fn run(&self, src: &mut impl Source) -> End {
+    pub(crate) fn run(&self, src: &mut impl Source, gate: &Gate) -> End {
         let mut buf = vec![0u8; BATCH];
         let mut events = EventBatch::new();
         // Pending synchronized-update deadline, read under the same lock that fed.
@@ -142,9 +150,11 @@ impl Feeder {
         // Output still drained after the child has been seen to exit.
         let mut drained = 0usize;
         loop {
+            gate.pass();
             let timeout = deadline.map(|d| d.saturating_duration_since(src.now()));
             let (pty, child) = match src.wait(timeout) {
                 Wait::Ready { pty, child } => (pty, child),
+                Wait::Woken => continue,
                 Wait::TimedOut => {
                     deadline = self.state.with(|s| {
                         s.flush_sync();
@@ -280,12 +290,13 @@ impl Feeder {
 mod tests {
     use std::collections::VecDeque;
 
-    use crossbeam_channel::{Receiver, unbounded};
+    use crossbeam_channel::{Receiver, Sender, unbounded};
 
     use jetty_term::{DamageKind, TermState};
     use parking_lot::Mutex;
 
     use super::*;
+    use crate::gate::PAUSE_WAIT;
 
     #[derive(Default)]
     struct CountingSink {
@@ -320,6 +331,8 @@ mod tests {
         Spurious,
         /// The wait itself failed.
         Failed,
+        /// The reader's waker was woken (a pause asked for it).
+        Woken,
     }
 
     /// One scripted wait: it returns at `start + at` with `answer`.
@@ -459,6 +472,7 @@ mod tests {
                     }
                 }
                 Answer::Failed => Wait::Failed(io::Error::other("scripted wait failure")),
+                Answer::Woken => Wait::Woken,
             }
         }
 
@@ -536,7 +550,7 @@ mod tests {
         }
 
         fn run(&self, src: &mut Script) -> End {
-            self.feeder.run(src)
+            self.feeder.run(src, &Gate::new(false))
         }
 
         fn damaged(&self) -> usize {
@@ -987,5 +1001,114 @@ mod tests {
             DamageKind::None
         );
         assert_eq!(f.damaged(), 1, "only the batch signalled damage");
+    }
+
+    #[test]
+    fn a_woken_wait_reads_nothing_and_waits_again() {
+        let f = fixture();
+        let mut src = f.waits(vec![step(0, Answer::Woken), step(0, Answer::End)]);
+        assert!(matches!(f.run(&mut src), End::Eof));
+        assert_eq!(src.timeouts.len(), 2);
+        assert_eq!(src.reads, 1, "only the read that saw the end");
+        assert_eq!(f.damaged(), 0);
+    }
+
+    /// How long a test waits for another thread before failing.
+    const PATIENCE: Duration = Duration::from_secs(10);
+
+    /// A source whose reads the test hands in one at a time: each read says it has started on `entered`, then
+    /// waits for its bytes on `chunks` (empty is the end of the stream). `ready` promises `more` reads.
+    struct Held {
+        entered: Sender<()>,
+        chunks: Receiver<Vec<u8>>,
+        more: usize,
+        waits: Arc<AtomicUsize>,
+    }
+
+    impl Source for Held {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.entered.send(()).expect("the test listens");
+            let chunk = self
+                .chunks
+                .recv()
+                .expect("the test sends every read's bytes");
+            buf[..chunk.len()].copy_from_slice(&chunk);
+            Ok(chunk.len())
+        }
+
+        fn ready(&mut self) -> bool {
+            let ready = self.more > 0;
+            self.more = self.more.saturating_sub(1);
+            ready
+        }
+
+        fn wait(&mut self, _timeout: Option<Duration>) -> Wait {
+            self.waits.fetch_add(1, Ordering::SeqCst);
+            Wait::Ready {
+                pty: true,
+                child: false,
+            }
+        }
+
+        fn now(&self) -> Instant {
+            Instant::now()
+        }
+
+        fn recheck(&mut self) -> bool {
+            false
+        }
+    }
+
+    #[test]
+    fn pause_waits_for_the_batch_in_flight() {
+        let f = fixture();
+        let gate = Gate::new(false);
+        let (entered_tx, entered) = unbounded();
+        let (chunk, chunks) = unbounded();
+        let waits = Arc::new(AtomicUsize::new(0));
+        let mut src = Held {
+            entered: entered_tx,
+            chunks,
+            more: 1,
+            waits: Arc::clone(&waits),
+        };
+        let (f, gate) = (&f, &gate);
+        std::thread::scope(|s| {
+            let reader = s.spawn(move || f.feeder.run(&mut src, gate));
+            entered.recv_timeout(PATIENCE).expect("the first read");
+            chunk.send(b"one ".to_vec()).expect("the reader reads");
+            // The batch's second read has started: the batch is in flight.
+            entered.recv_timeout(PATIENCE).expect("the second read");
+            let (paused_tx, paused) = unbounded();
+            s.spawn(move || {
+                let parked = gate.pause(PAUSE_WAIT, || {});
+                // What the batch had done by the time the pause returned.
+                let seen = (f.screen(), f.damaged());
+                paused_tx.send((parked, seen)).expect("the test listens");
+            });
+            while !gate.is_paused() {
+                std::thread::yield_now();
+            }
+            assert!(
+                paused.recv_timeout(Duration::from_millis(100)).is_err(),
+                "the pause returned mid-batch"
+            );
+            chunk.send(b"two".to_vec()).expect("the reader reads");
+            let (parked, (screen, damaged)) =
+                paused.recv_timeout(PATIENCE).expect("the pause returns");
+            assert!(parked, "the reader parked within the bound");
+            // The whole batch was parsed and signalled before it parked, and it waited for nothing more.
+            assert!(screen.starts_with("one two"), "{screen}");
+            assert_eq!(damaged, 1);
+            assert_eq!(waits.load(Ordering::SeqCst), 1);
+
+            gate.resume();
+            entered
+                .recv_timeout(PATIENCE)
+                .expect("a read after the resume");
+            chunk.send(Vec::new()).expect("the reader reads");
+            assert!(matches!(reader.join().expect("the reader"), End::Eof));
+            assert_eq!(waits.load(Ordering::SeqCst), 2);
+        });
     }
 }

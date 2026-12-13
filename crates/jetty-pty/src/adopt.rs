@@ -1,9 +1,12 @@
-//! Taking over a terminal a crashed server left (ADR-0037, fallback step 3, "Processes only"): its program runs
-//! on a PTY another server opened, which the keeper held, and the keeper hands over a copy of the master and a
-//! pidfd. The terminal runs on the same reader, writer and kill as a spawned one ([`TerminalHandle::start`]);
-//! only its start and its exit code differ:
-//! - its emulator starts blank at the PTY's size, and its program is sent `SIGWINCH` once the reader runs, so a
-//!   full-screen program redraws into it;
+//! Taking over a terminal another server started (ADR-0037): one a crashed server left (fallback step 3,
+//! "Processes only"), or one an older server hands over in an upgrade. Its program runs on a PTY the other server
+//! opened, which the keeper held, and the keeper hands over a copy of the master and a pidfd. The terminal runs on
+//! the same reader, writer and kill as a spawned one ([`TerminalHandle::start`]); only its start and its exit code
+//! differ:
+//! - its emulator starts at the PTY's size with the screen the old server handed over, parsed from VT; or blank,
+//!   and then its program is sent `SIGWINCH`, so a full-screen program redraws into it;
+//! - in an upgrade its reader starts paused, and reads nothing until the old server has let go of the PTY
+//!   ([`TerminalIo::resume`](jetty_term::ports::TerminalIo::resume));
 //! - its program is not this server's child, so its exit code comes from the keeper, which reaps it. After the end
 //!   of its output the reader waits up to [`EXIT_CODE_WAIT`] for it, then reports `None`.
 
@@ -26,8 +29,8 @@ pub const EXIT_CODE_WAIT: Duration = Duration::from_secs(2);
 const UNSIZED: (u16, u16) = (80, 24);
 
 impl TerminalHandle {
-    /// Takes over terminal `id` (see the module docs): starts its threads on `spec.master`, then asks the PTY's
-    /// foreground group to redraw.
+    /// Takes over terminal `id` (see the module docs): starts its threads on `spec.master`, the reader paused if
+    /// `spec.paused`, with `spec.screen` or blank, when it then asks the PTY's foreground group to redraw.
     ///
     /// # Errors
     /// The PTY's size could not be read, or the start failed ([`TerminalHandle::start`]). The program is left
@@ -44,6 +47,8 @@ impl TerminalHandle {
             scrollback,
             kitty_keyboard,
             exit,
+            paused,
+            screen,
         } = spec;
         let (cols, rows) = match pty_size(master.as_fd()) {
             Ok((cols, rows)) if cols > 0 && rows > 0 => (cols, rows),
@@ -66,9 +71,14 @@ impl TerminalHandle {
                 kitty_keyboard,
             },
             exit_code: Box::new(move || keeper_code(id, &exit)),
+            paused,
+            screen,
         };
+        let redraw = started.screen.is_none();
         let handle = Self::start(id, started, sink)?;
-        handle.redraw(id);
+        if redraw {
+            handle.redraw(id);
+        }
         Ok(handle)
     }
 

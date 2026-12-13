@@ -370,3 +370,21 @@ fn a_reused_row_builder_encodes_the_same_rows() {
         assert_eq!(out, fresh);
     }
 }
+
+#[test]
+fn from_vt_recreates_the_state_as_vt_output() {
+    // History, both screens, a title, a pen, the kitty stack and a cursor away from the text's end.
+    let mut t = TermState::with_kitty_keyboard(20, 5, 50, true);
+    for i in 0..8 {
+        feed(&mut t, &format!("line {i}\r\n"));
+    }
+    feed(
+        &mut t,
+        "\x1b]2;build\x07\x1b[1;31mred\x1b[0m plain\x1b[>1u\x1b[?1049h\x1b[2;3Halt\x1b[?1049l\x1b[4m\x1b[3;7H",
+    );
+    let written = t.state_as_vt();
+    let restored = TermState::from_vt(20, 5, 50, true, &written, std::time::Instant::now());
+    assert_eq!(restored.state_as_vt(), written);
+    assert_eq!(screen_text(&restored, 20, 5), screen_text(&t, 20, 5));
+    assert_eq!(restored.cursor(), t.cursor());
+}

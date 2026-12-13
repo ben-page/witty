@@ -1,6 +1,6 @@
-//! The PTY master's descriptor, its size and foreground group, and the wake-up the PTY writer waits on. Its public
-//! signatures name a descriptor type, because a PTY master is nothing else (as do `fdpass`'s, whose packets carry
-//! descriptors).
+//! The PTY master's descriptor, its size and foreground group, and the wake-up the PTY writer and reader wait on.
+//! Its public signatures name a descriptor type, because a PTY master is nothing else (as do `fdpass`'s, whose
+//! packets carry descriptors).
 
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
@@ -11,10 +11,12 @@ use rustix::fs::OFlags;
 use rustix::io::Errno;
 
 use super::child::retry_interrupted;
+#[cfg(target_os = "linux")]
+use super::child::{ProcessHandle, Ready};
 
-/// A one-shot wake-up that another thread's [`poll_writable_or_woken`] waits on, backed by an
-/// `eventfd` (close-on-exec). Once woken it stays woken: a wake before the wait is not lost,
-/// and every later wait sees it at once.
+/// A wake-up that another thread's [`poll_writable_or_woken`] or [`poll_readable_exit_or_woken`] waits on,
+/// backed by an `eventfd` (close-on-exec). Once woken it stays woken until [`reset`](Self::reset): a wake before
+/// the wait is not lost, and every later wait sees it at once.
 #[cfg(target_os = "linux")]
 #[derive(Debug)]
 pub struct Waker(OwnedFd);
@@ -39,6 +41,20 @@ impl Waker {
             // EAGAIN (the counter is full) means it is already woken; nothing else can fail
             // for an 8-byte write to an eventfd we own.
             match rustix::io::write(&self.0, &1u64.to_ne_bytes()) {
+                Err(Errno::INTR) => {}
+                _ => return,
+            }
+        }
+    }
+
+    /// Takes every wake back: later waits block again until the next [`wake`](Self::wake). Never blocks. The
+    /// reader resets its own waker once a wait saw it woken; the writer's is never reset.
+    pub fn reset(&self) {
+        let mut count = [0u8; 8];
+        loop {
+            // Reading the counter zeroes it. EAGAIN (it is zero) means there is nothing to take back; nothing
+            // else can fail for an 8-byte read of an eventfd we own.
+            match rustix::io::read(&self.0, &mut count) {
                 Err(Errno::INTR) => {}
                 _ => return,
             }
@@ -90,6 +106,53 @@ pub fn poll_writable_or_woken(
                 Writable::Ready
             } else {
                 Writable::TimedOut
+            }
+        })
+    })
+}
+
+/// What a [`poll_readable_exit_or_woken`] saw.
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Readable {
+    /// The reader can be read (or hung up / errored, so a read reports it), the process has exited, or both.
+    Ready(Ready),
+    /// The waker was woken; this wins over `Ready` when both hold.
+    Woken,
+    /// The timeout passed with none of them.
+    TimedOut,
+}
+
+/// Waits until `reader` is readable, `child` has exited or `waker` has been woken, or `timeout` passes (`None`
+/// waits forever): [`wait_readable_or_exit`](super::child::wait_readable_or_exit) that another thread can
+/// interrupt. EINTR is retried with the remaining time. A wake stays until [`Waker::reset`].
+///
+/// # Errors
+/// Any other `poll` failure.
+#[cfg(target_os = "linux")]
+pub fn poll_readable_exit_or_woken(
+    reader: impl AsFd,
+    child: &ProcessHandle,
+    waker: &Waker,
+    timeout: Option<Duration>,
+) -> io::Result<Readable> {
+    retry_interrupted(timeout, |ts| {
+        let mut fds = [
+            PollFd::new(&reader, PollFlags::IN),
+            PollFd::new(&child.0, PollFlags::IN),
+            PollFd::new(&waker.0, PollFlags::IN),
+        ];
+        poll(&mut fds, ts).map(|_| {
+            let ready = Ready {
+                readable: !fds[0].revents().is_empty(),
+                exited: !fds[1].revents().is_empty(),
+            };
+            if !fds[2].revents().is_empty() {
+                Readable::Woken
+            } else if ready.readable || ready.exited {
+                Readable::Ready(ready)
+            } else {
+                Readable::TimedOut
             }
         })
     })
@@ -280,6 +343,42 @@ mod tests {
             poll_writable_or_woken(&w, &waker, Some(Duration::ZERO)).unwrap(),
             Writable::Woken
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_reset_waker_waits_again_until_the_next_wake() {
+        let (r, w) = rustix::pipe::pipe().unwrap();
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let pidfd = ProcessHandle::open(child.id()).unwrap();
+        let waker = Waker::new().unwrap();
+        let poll = |timeout| poll_readable_exit_or_woken(&r, &pidfd, &waker, timeout).unwrap();
+        assert_eq!(poll(Some(Duration::ZERO)), Readable::TimedOut);
+        waker.reset(); // nothing to take back
+        waker.wake();
+        assert_eq!(poll(None), Readable::Woken);
+        assert_eq!(poll(Some(Duration::ZERO)), Readable::Woken, "it stays");
+        waker.reset();
+        assert_eq!(poll(Some(Duration::ZERO)), Readable::TimedOut);
+        File::from(w).write_all(b"x").unwrap();
+        let readable = Ready {
+            readable: true,
+            exited: false,
+        };
+        assert_eq!(poll(None), Readable::Ready(readable));
+        waker.wake();
+        assert_eq!(poll(None), Readable::Woken, "woken wins over readable");
+        waker.reset();
+        child.kill().unwrap();
+        child.wait().unwrap();
+        let both = Ready {
+            readable: true,
+            exited: true,
+        };
+        assert_eq!(poll(Some(Duration::from_secs(10))), Readable::Ready(both));
     }
 
     #[cfg(target_os = "linux")]

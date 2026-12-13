@@ -56,8 +56,9 @@ pub struct SpawnSpec {
     pub env: Vec<(String, String)>,
 }
 
-/// What a server takes over: a terminal whose program and PTY a server that crashed started, which the keeper
-/// held (ADR-0037). The terminal starts blank, at the PTY's size.
+/// What a server takes over (ADR-0037): a terminal whose program and PTY another server started, which the keeper
+/// held, after that server crashed or while it hands itself over to a newer build. The terminal starts at the PTY's
+/// size, with `screen` or blank.
 #[cfg(unix)]
 #[derive(Debug)]
 pub struct AdoptSpec {
@@ -74,6 +75,13 @@ pub struct AdoptSpec {
     /// The program's exit code, from the keeper: its parent died with the old server, so only the keeper reaps
     /// it. `None` for a program a signal ended; disconnected without a code when the keeper is gone.
     pub exit: Receiver<Option<i32>>,
+    /// The terminal starts paused: its reader reads nothing until [`TerminalIo::resume`], so a server taking over
+    /// from one that still runs never reads the PTY while the other may.
+    pub paused: bool,
+    /// The screen the old server handed over: its `TermState::state_as_vt`, for an emulator built with this
+    /// spec's scrollback and kitty keyboard setting at the PTY's size. `None` starts it blank, and its program is
+    /// asked to redraw (`SIGWINCH`); with a screen it is not.
+    pub screen: Option<Vec<u8>>,
 }
 
 /// Errors from starting or controlling a terminal's PTY.
@@ -181,6 +189,20 @@ pub trait TerminalIo: Send + Sync {
     /// process has exited, the OS does not say, or the path is not UTF-8.
     /// Cheap (one system call); does not block on the terminal.
     fn cwd(&self) -> Option<String>;
+    /// Stops the terminal's reader once it has parsed the batch in flight, and returns once it is parked: from
+    /// then on nothing reads the PTY, and what the program writes waits in the kernel's PTY buffer until
+    /// [`resume`](Self::resume). Input is still written. Returns at once when the reader is already parked or has
+    /// ended. The default, for a terminal with no reader thread of its own (a scripted one), does
+    /// nothing.
+    ///
+    /// # Errors
+    /// The reader did not park within a bound (2 s for a PTY terminal): the terminal is left running, as it was.
+    fn pause(&self) -> Result<(), PtyError> {
+        Ok(())
+    }
+    /// Lets a paused reader read again; what waited in the PTY buffer is read then, once. Does nothing for a
+    /// terminal not paused. Dropping a paused terminal resumes it too: it ends as any terminal does.
+    fn resume(&self) {}
     /// Asks the child to terminate: sends SIGHUP now and, if it has not exited
     /// 2 s later, SIGKILL (via a pidfd, so a reaped child is never signalled).
     /// Idempotent and harmless after the child has exited. `exited` is
@@ -216,8 +238,10 @@ pub trait TerminalSpawner: Send + Sync {
         sink: Arc<dyn TerminalSink>,
     ) -> Result<Box<dyn TerminalIo>, PtyError>;
 
-    /// Takes over terminal `id` (ADR-0037): starts its reader and writer threads on `spec.master`, with a blank
-    /// emulator at the PTY's size, then asks its program to redraw (`SIGWINCH` to the PTY's foreground group).
+    /// Takes over terminal `id` (ADR-0037): starts its reader and writer threads on `spec.master`, with an
+    /// emulator at the PTY's size holding `spec.screen`, or blank, when it then asks its program to redraw
+    /// (`SIGWINCH` to the PTY's foreground group). With `spec.paused` the reader reads nothing until
+    /// [`TerminalIo::resume`].
     /// The terminal works as a spawned one does, except that its exit code is the one `spec.exit` brings: after the
     /// end of its output the reader waits a bounded time for it, then reports `None`. `sink` is notified from
     /// the reader thread, `exited` once and last.

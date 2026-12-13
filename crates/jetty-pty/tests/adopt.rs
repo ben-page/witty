@@ -15,6 +15,7 @@ use jetty_core::TerminalId;
 use jetty_platform::{ProcessHandle, dup_master_fd, pty_size};
 use jetty_pty::{EXIT_CODE_WAIT, PtySpawner};
 use jetty_term::ports::{AdoptSpec, TerminalIo, TerminalSpawner};
+use jetty_term::{EventBatch, TermState};
 use portable_pty::{Child, CommandBuilder, PtySize, native_pty_system};
 
 /// How long a test waits for something another thread does before failing.
@@ -61,6 +62,8 @@ fn orphan(argv: &[&str], cols: u16, rows: u16) -> Orphaned {
             scrollback: 100,
             kitty_keyboard: true,
             exit: exit_rx,
+            paused: false,
+            screen: None,
         },
         master,
         child,
@@ -232,4 +235,41 @@ fn an_adopted_terminal_whose_keeper_is_gone_reports_none_at_once() {
     let ended = Instant::now();
     assert_eq!(exited.recv_timeout(PATIENCE).expect("exited"), None);
     assert!(ended.elapsed() < EXIT_CODE_WAIT, "{:?}", ended.elapsed());
+}
+
+#[test]
+fn an_adopted_terminal_starts_with_its_screen() {
+    // The old server's screen: some history, colour, and a prompt with the cursor after it.
+    let mut old = TermState::with_kitty_keyboard(80, 24, 100, true);
+    let mut events = EventBatch::new();
+    for i in 0..30 {
+        old.feed(
+            format!("line {i}\r\n").as_bytes(),
+            Instant::now(),
+            &mut events,
+        );
+    }
+    old.feed(
+        b"\x1b[1;32mbuilt in 3s\x1b[0m\r\n$ ",
+        Instant::now(),
+        &mut events,
+    );
+    let mut o = orphan(&["cat"], 80, 24);
+    o.spec.screen = Some(old.state_as_vt());
+    o.spec.paused = true;
+    let (io, _sink, _exited) = adopt(o.spec);
+
+    // Already there when the adoption returns, its reader still paused.
+    assert_eq!(screen(&*io), old.viewport_text());
+    assert_eq!(io.shared().with(|s| s.cursor()), old.cursor());
+    assert_eq!(io.shared().with(|s| s.state_as_vt()), old.state_as_vt());
+
+    // Resumed, it runs on from there.
+    io.resume();
+    io.write(b"ping\n".to_vec());
+    wait_until("cat's echo after the prompt", PATIENCE, || {
+        screen(&*io).contains("$ ping")
+    });
+    io.kill();
+    drop(o.child);
 }

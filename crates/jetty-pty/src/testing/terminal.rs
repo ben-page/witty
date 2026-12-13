@@ -92,7 +92,8 @@ impl TerminalScript {
     }
 
     /// A terminal taken over from `spec` (its descriptors are dropped: a scripted terminal has no PTY), at
-    /// 80 x 24. The exit code the keeper sends on `spec.exit` ends it, as [`exit`](Self::exit) does; a thread
+    /// 80 x 24, with `spec.screen` or blank. `spec.paused` changes nothing: a scripted terminal has no reader to
+    /// pause. The exit code the keeper sends on `spec.exit` ends it, as [`exit`](Self::exit) does; a thread
     /// waits for it until the terminal has ended or the keeper is gone.
     pub(super) fn adopt(
         id: TerminalId,
@@ -109,6 +110,21 @@ impl TerminalScript {
             ..SpawnSpec::default()
         };
         let script = Self::start(id, &started, sink);
+        if let Some(vt) = spec.screen {
+            let EmulatorSettings {
+                scrollback,
+                kitty_keyboard,
+            } = started.emulator;
+            let screen = TermState::from_vt(
+                started.cols,
+                started.rows,
+                scrollback,
+                kitty_keyboard,
+                &vt,
+                Instant::now(),
+            );
+            script.0.feeder.state.with(|s| *s = screen);
+        }
         let watched = script.clone();
         let exit = spec.exit;
         std::thread::Builder::new()

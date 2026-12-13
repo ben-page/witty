@@ -151,7 +151,7 @@ pub fn signal_group(pgrp: u32, sig: Signal) -> io::Result<()> {
 /// the pid.
 #[cfg(target_os = "linux")]
 #[derive(Debug)]
-pub struct ProcessHandle(OwnedFd);
+pub struct ProcessHandle(pub(super) OwnedFd);
 
 #[cfg(target_os = "linux")]
 impl ProcessHandle {

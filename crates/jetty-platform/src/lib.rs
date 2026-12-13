@@ -21,9 +21,9 @@
 //! - The server socket (`unix/ipc.rs`) and its paths (`unix/paths.rs`), the clock and local midnight
 //!   (`unix/time.rs`) and random nonces (`unix/random.rs`).
 //! - The PTY's descriptor (`unix/pty.rs`, feature `pty`, which only `jetty-pty` enables): `dup_master_fd`,
-//!   `set_nonblocking`, the writer's `Waker` and the master's size and foreground group (`pty_size`,
-//!   `set_pty_size`, `pty_foreground_group`). Its signatures name a descriptor type, because a PTY master is
-//!   nothing else; so do the keeper's socket's, whose packets carry descriptors, and
+//!   `set_nonblocking`, the `Waker` the writer and the reader wait on, and the master's size and foreground group
+//!   (`pty_size`, `set_pty_size`, `pty_foreground_group`). Its signatures name a descriptor type, because a PTY
+//!   master is nothing else; so do the keeper's socket's, whose packets carry descriptors, and
 //!   [`ProcessHandle::from_owned`] and [`ProcessHandle::try_clone`], which hand a pidfd across it.
 //! - Starting Jetty's programs ([`launch`], std and `tracing` only, so it builds on every platform): the client's
 //!   command line for a [`launch::LaunchTarget`], the activation token's variables, the lookup of a sibling or
@@ -124,7 +124,9 @@ pub use unix::procfs::{
     MAX_GROUP_MEMBERS, ProcFs, ProcIdentity, proc_cwd, proc_identity, process_name,
 };
 #[cfg(all(unix, target_os = "linux", feature = "pty"))]
-pub use unix::pty::{Waker, Writable, poll_writable_or_woken};
+pub use unix::pty::{
+    Readable, Waker, Writable, poll_readable_exit_or_woken, poll_writable_or_woken,
+};
 #[cfg(all(unix, feature = "pty"))]
 pub use unix::pty::{dup_master_fd, pty_foreground_group, pty_size, set_nonblocking, set_pty_size};
 #[cfg(unix)]

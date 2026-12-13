@@ -287,6 +287,8 @@ fn adopt_spec(exit: crossbeam_channel::Receiver<Option<i32>>) -> jetty_term::por
         scrollback: 10,
         kitty_keyboard: true,
         exit,
+        paused: false,
+        screen: None,
     }
 }
 
@@ -318,4 +320,27 @@ fn a_scripted_spawner_can_refuse_an_adoption() {
     assert!(spawner.adopt(id, adopt_spec(exit_rx), sink).is_err());
     assert_eq!(spawner.adopted(), [id], "recorded, refused or not");
     assert!(spawner.terminal(id).is_none());
+}
+
+/// A scripted terminal taken over with a screen starts with it, as a PTY one does.
+#[test]
+fn a_scripted_spawner_adopts_with_the_screen_handed_over() {
+    let spawner = ScriptedSpawner::new();
+    let (sink, _exited, _events) = TestSink::new();
+    let (_exit, exit_rx) = unbounded();
+    let mut old = jetty_term::TermState::with_kitty_keyboard(80, 24, 10, true);
+    old.feed(
+        b"old screen\r\n$ ",
+        std::time::Instant::now(),
+        &mut jetty_term::EventBatch::new(),
+    );
+    let spec = jetty_term::ports::AdoptSpec {
+        screen: Some(old.state_as_vt()),
+        ..adopt_spec(exit_rx)
+    };
+    let io = spawner
+        .adopt(TerminalId::from(ID), spec, sink)
+        .expect("adopt");
+    assert_eq!(screen(&*io), old.viewport_text());
+    assert_eq!(io.shared().with(|s| s.cursor()), old.cursor());
 }

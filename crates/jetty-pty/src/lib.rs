@@ -28,6 +28,7 @@
 mod adopt;
 mod env;
 mod feed;
+mod gate;
 mod integration;
 mod io;
 #[cfg(feature = "testing")]
@@ -39,6 +40,8 @@ pub use integration::{
 };
 // Public only so the integration tests (`tests/pty.rs`) can wait out the grace period.
 pub use adopt::EXIT_CODE_WAIT;
+// The bound of `TerminalIo::pause`, for the handoff that pauses every terminal.
+pub use gate::PAUSE_WAIT;
 #[doc(hidden)]
 pub use io::KILL_GRACE;
 pub use io::{PtySpawner, TerminalHandle};

@@ -261,6 +261,8 @@ impl Terminals {
             scrollback: emulator.scrollback,
             kitty_keyboard: emulator.kitty_keyboard,
             exit,
+            paused: false,
+            screen: None,
         };
         match self.spawner.adopt(id, spec, Arc::clone(&self.sink)) {
             Ok(handle) => {

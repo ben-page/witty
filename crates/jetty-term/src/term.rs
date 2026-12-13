@@ -89,6 +89,27 @@ impl TermState {
         }
     }
 
+    /// A terminal whose state is `bytes`, another terminal's [`state_as_vt`](Self::state_as_vt), parsed at `now`
+    /// into a fresh one built as [`with_kitty_keyboard`](Self::with_kitty_keyboard) builds it: the size,
+    /// scrollback and kitty keyboard setting are the ones the bytes were written for, which they do not carry.
+    ///
+    /// The events the parse makes (the title, the working directory, replayed shell marks) are dropped: whoever
+    /// takes a terminal over knows them from elsewhere. A synchronized update the bytes begin holds the frame from
+    /// `now`, as a fresh one would.
+    #[must_use]
+    pub fn from_vt(
+        cols: u16,
+        rows: u16,
+        scrollback: usize,
+        kitty_keyboard: bool,
+        bytes: &[u8],
+        now: Instant,
+    ) -> Self {
+        let mut state = Self::with_kitty_keyboard(cols, rows, scrollback, kitty_keyboard);
+        state.feed(bytes, now, &mut EventBatch::new());
+        state
+    }
+
     /// Parses `bytes` from the PTY, read at `now`, and writes the resulting [`TermEvent`]s and
     /// query replies into `out`, within its bounds: the events in the byte order of what caused
     /// them, the replies in the order of their queries. Several reads of one batch go into the
