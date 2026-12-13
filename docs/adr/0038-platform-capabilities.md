@@ -1,6 +1,6 @@
 # 0038. Platform capabilities are cfg-selected modules, and the gate checks Windows and macOS builds
 
-- Status: Accepted (2026-12-11); amended 2026-12-12 (#448): `WindowSession` offers a `TokenSource` and an `Activator` apart, and X11 has a session
+- Status: Accepted (2026-12-11); revised 2026-12-13 (#448)
 - Date: 2026-12-11
 - Deciders: owner, Claude session
 - Related: ADR-0021
@@ -23,25 +23,25 @@ functions. The capabilities now live in `src/unix/`, one file each, and the root
 - **A capability chosen at run time, or that a caller fakes, is a trait**: `WindowSession`, `TokenSource` and
   `Activator` (`window.rs`, feature `window-session`). Which session a window gets depends on its display
   (`window_session`): Wayland's (feature `wayland`), X11's (feature `x11`), none elsewhere.
-- **A window session offers two capabilities apart (amended 2026-12-12, #448).** A `TokenSource` makes tokens that
+- **A window session offers two capabilities apart.** A `TokenSource` makes tokens that
   carry the latest input on the window; an `Activator` raises a window with a token another window made. A session
   returns either, both or neither (`WindowSession::tokens`, `activator`); a window with no activator asks the toolkit
   for attention. Wayland's session offers both. The X11 session (`src/x11/`, feature `x11`, on a connection of its own
   to `DISPLAY` through x11rb's pure-Rust connection, never the toolkit's) offers an `Activator` only: it sends
   `_NET_ACTIVE_WINDOW` with source indication 1 (application) and the time of the input behind the token, then ends the
   token's startup notification.
-- **On X11 the toolkit makes the tokens (amended 2026-12-12, #448).** eframe and winit already make X11 startup IDs
+- **On X11 the toolkit makes the tokens.** eframe and winit already make X11 startup IDs
   whose `_TIME<t>` carries the window's last input time, so `jetty-ui`'s `ToolkitTokens` serves as the token source
   where the session has none, and the platform only activates. A token travels between windows as that startup ID
   (`DESKTOP_STARTUP_ID` on a new window's launch). The tray (feature `x11`: `server_time`, `click_token`) makes one
-  only for a click its host gave no token with, and only when its display is X11 (`WAYLAND_DISPLAY` unset or empty,
-  `DISPLAY` set), from the X server's current time read for that click. A raise never sends
+  only for a click it received and only when its display is X11 (`WAYLAND_DISPLAY` unset or empty, `DISPLAY` set),
+  from the X server's current time read for that click: when its host gave no token with the click, or gave one with no
+  X server time (Plasma's tray host and notification server are Wayland clients and hand out Wayland tokens). A raise never sends
   `_NET_ACTIVE_WINDOW` with `CurrentTime` (time 0): a made-up time defeats the window manager's focus-stealing rules,
   which compare times. One known exception: a window that claims a dropped tab still sends `ViewportCommand::Focus`,
   which winit sends with `CurrentTime`, until #477.
   A raise the window manager refuses is not silent: a window that is not focused 500 ms after its activation asks for
   attention.
-
 - **PTY plumbing is a feature module** (`src/unix/pty.rs`, feature `pty`, which only `jetty-pty` enables). It is Unix
   by nature; the gate's `cargo tree` check keeps `portable-pty` out of the client and the tray.
 - **Desktop modules** name the desktop's interfaces and may use `std::os::unix` for what they speak: `open.rs`
@@ -125,3 +125,17 @@ library crates that depend on `jetty-config` stop compiling for Windows through 
   fails offline on a fresh machine until then. Each cross check takes about 2 s on a warm cache.
 - A cross check does not link and runs no test: Windows and macOS behaviour stays untested until #21 and #22.
 - A crate that is not checked can regress for Windows unseen; it joins the check when its port lands.
+
+## Revisions
+- 2026-12-13 (#448): in Decision, a window session offers a token source and an activator apart, X11 has a session,
+  and the tray makes X11 tokens. Replaced:
+  > - **A capability chosen at run time, or that a caller fakes, is a trait**: `WindowSession` and `Activator`
+  >   (`window.rs`, feature `window-session`). Which session a window gets depends on its display. Only Wayland has one
+  >   today; an X11 window gets none and its raises only ask for attention. An X11 `WindowSession` with an `Activator`
+  >   is required before the first public release (owner decision, 2026-12-11; #448).
+
+  and, in the Windows root's list:
+  > feature `window-session` (checked), `WindowSession`, `Activator`, `window_session` and `raw_window_handle`.
+
+  Why: X11 raises now activate with the input's time instead of only asking for attention, and only Wayland's session
+  makes tokens.
