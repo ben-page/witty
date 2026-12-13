@@ -490,3 +490,31 @@ checks) and `crates/jetty-ui/src/settings_dialog/search.rs` (its tests).
     them (check each plan's landing in `git log --oneline main -- docs/superpowers/plans/`). Otherwise leave it.
 - [ ] Remove the worktree and the branch (`git worktree remove ../jetty-settings-small-editors`,
       `git branch -d plan/settings-small-editors`). Re-read `git status` in the primary clone.
+
+## Ledger of rulings
+
+Each: what was decided, why, and what it costs if wrong.
+
+- Task 3 dropped the `("shell", "shell = [\"zsh\"]\n")` row from the renamed refusal test: a top-level string array is
+  now one setting. `special_characters_in_a_list_round_trip` writes through `to_toml`, because `edit_text` runs the
+  loader, which refuses `""`. Cost: none.
+- Task 4's new Shell row collided with two jetty-ui tests (the Profiles page lists a built-in profile named "Shell";
+  Shell's "new terminals" pill came before Scrollback's). The tests were narrowed, not weakened, and the fix was folded
+  into the catalogue commit so every commit passes the gate. Cost: none.
+- `text_field` and `list_rows` take `id_salt: impl Hash + Debug`, not `impl Hash`: egui 0.38's `id_salt` and
+  `push_id` need `Debug`. Plans 4 and 5 pass a `Debug` salt. Cost: none.
+- Added beyond the interfaces: `FieldTexts::problem(e)` (a row reads the problem without cloning the value),
+  `prompt::error_colour(dark)` beside the now `pub(super)` banner colours, `MESSAGE_LINES: u8`, and `drop_down` made
+  generic over what it returns so `pick_name` returns a `String`. Cost: small internal API surface.
+- The final review's fix wave also took six small findings rather than filing them: `apply` refuses a top-level array
+  only when it holds an inline table, so a malformed `shell = ["zsh", 1]` can be repaired from the dialog; the
+  placeholder names `EditorTemplate` explicitly and the text-field kinds are listed once (`has_field_text`); Cancel and
+  Escape ask "Discard changes?" while a field holds an invalid text, even with a clean draft; ↑ ↓ × carry the hover
+  text "Move up", "Move down", "Remove"; and tests for the over-long name filter and the message cut. Cost: none.
+- Not fixed here: inserting a new key into an inline table writes `{ style = "wrap" , position = "bottom" }`. It
+  predates this plan (the insert path in `apply` is unchanged, and a plain scalar key shows it too); filed as an issue.
+- Task 8's done-when greps were scoped: the notes grep to non-test files (tests assert the notes are not drawn), and
+  the exclusions grep to the `excluded` array (new tests name the keys). Cost: none.
+- The two boundaries this plan set without an owner ruling (the two-line message cut; the font picker's exclusions)
+  were brought to the owner in the closing report, and the plan retired in the same session. Cost: a later small
+  change to `MESSAGE_LINES` or the picker filter.
