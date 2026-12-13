@@ -1,4 +1,4 @@
-# NNNN. A workspace that ends leaves a switching window showing another
+# 0057. A workspace that ends leaves a switching window showing another
 
 - Status: Accepted
 - Date: 2026-12-13
