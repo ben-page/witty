@@ -80,7 +80,7 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 ///   count as hidden except its preview (#128).
 /// - 15: `PromotePane`.
 /// - 16: `EndWorkspace`; servers negotiate (ADR-0029).
-/// - 17: a preview may resize its terminal: `ReleasePreviewSize` and `ServerMsg::SizeReleased`;
+/// - 17: a preview may resize its terminal (a release message each way, removed in 26);
 ///   `WindowModeView::Single`; a launch's handoff (`AttachTo::Handoff`, `ServerMsg::HandedOff`);
 ///   `RaiseWorkspace`.
 /// - 18: `Attach.env` (`ClientEnv`): the launching client's session variables; the server starts the tray
@@ -99,4 +99,6 @@ pub use version::{SUPPORTED_PROTOS, accepts, pick_proto};
 ///   fields that were unchecked are now capped (tab titles, agent fields, a closed session's title and cwd,
 ///   `Notice`, versions); an empty activation token is refused.
 /// - 25: `ClientMsg::PasteRaw`, a paste that keeps control characters.
-pub const PROTO_VERSION: u32 = 25;
+/// - 26: the preview's two size-release messages (17) are removed: a preview never resizes its terminal again
+///   (#463). The variants after each move up by one.
+pub const PROTO_VERSION: u32 = 26;

@@ -431,13 +431,6 @@ fn resize(c: &TestClient, t: u64, (cols, rows): (u16, u16)) {
         rows,
     });
 }
-
-fn release(c: &TestClient, t: u64) {
-    c.send(&ClientMsg::ReleasePreviewSize {
-        term: TerminalId::from(t),
-    });
-}
-
 /// `c` opens its Overview, previews `t` and has the preview's first update.
 fn preview_shown(c: &mut TestClient, t: u64) {
     c.send(&ClientMsg::SubscribeOverview { on: true });
@@ -445,177 +438,36 @@ fn preview_shown(c: &mut TestClient, t: u64) {
     c.wait_until("the preview's first update", |c| c.size_of(t).is_some());
 }
 
-/// `a` previews terminal `t` and resizes it to `BIG`, and sees the new size.
-fn hold(a: &mut TestClient, t: u64) {
-    preview_shown(a, t);
-    resize(a, t, BIG);
-    a.wait_until("the preview at its size", |c| c.size_of(t) == Some(BIG));
-}
-
-/// `b` showing `tb`, and `a` holding a preview resize on it; both see the new size.
-fn held(server: &TestServer) -> (TestClient, TestClient, u64) {
-    let (mut b, tb) = attach(server);
-    let (mut a, _) = attach(server);
-    hold(&mut a, tb);
-    b.wait_until("the window at the preview's size", |c| {
-        c.size_of(tb) == Some(BIG)
-    });
-    (a, b, tb)
-}
-
 #[test]
-fn a_preview_resize_reaches_the_terminal() {
-    let (server, _) = TestServer::scripted();
+fn a_preview_resize_of_a_shown_terminal_is_dropped() {
+    let (server, spawner) = TestServer::scripted();
     let (mut b, tb) = attach(&server);
     b.wait_until("first update", |c| c.size_of(tb).is_some());
-    assert_ne!(b.size_of(tb), Some(BIG), "the test's size is the default");
+    let size = b.size_of(tb).expect("first update");
+    assert_ne!(size, BIG, "the test's size is the default");
     let (mut a, _) = attach(&server);
-    hold(&mut a, tb);
-    b.wait_until("the window at the preview's size", |c| {
-        c.size_of(tb) == Some(BIG)
-    });
+    preview_shown(&mut a, tb);
+    resize(&a, tb, BIG);
+    // An update that follows the resize, were it applied, carries the new size.
+    script(&spawner, tb).output(b"after-resize\r\n");
+    a.wait_screen(tb, "after-resize");
+    b.wait_screen(tb, "after-resize");
+    assert_eq!(a.size_of(tb), Some(size), "the preview resized");
+    assert_eq!(b.size_of(tb), Some(size), "the window's terminal resized");
 }
 
 #[test]
-fn releasing_tells_the_owner() {
-    let (server, _) = TestServer::scripted();
-    let (mut a, mut b, tb) = held(&server);
-    release(&a, tb);
-    b.wait_until("SizeReleased", |c| !c.size_released.is_empty());
-    flush(&mut b);
-    assert_eq!(b.size_released, [tb]);
-    flush(&mut a);
-    assert!(a.size_released.is_empty(), "{:?}", a.size_released);
-}
-
-#[test]
-fn moving_the_preview_releases() {
-    let (server, _) = TestServer::scripted();
-    let (mut a, mut b, tb) = held(&server);
-    let ta = active_terms(a.workspace.as_ref().expect("view"))[0];
-    preview(&a, Some(ta));
-    b.wait_until("SizeReleased", |c| !c.size_released.is_empty());
-    flush(&mut b);
-    assert_eq!(b.size_released, [tb]);
-    flush(&mut a);
-    assert!(a.size_released.is_empty(), "{:?}", a.size_released);
-}
-
-#[test]
-fn disconnecting_releases() {
-    let (server, _) = TestServer::scripted();
-    let (a, mut b, tb) = held(&server);
-    a.disconnect();
-    b.wait_until("SizeReleased", |c| !c.size_released.is_empty());
-    flush(&mut b);
-    assert_eq!(b.size_released, [tb]);
-}
-
-#[test]
-fn closing_the_holders_window_releases() {
-    let (server, _) = TestServer::scripted();
-    let (mut a, mut b, tb) = held(&server);
-    a.send(&ClientMsg::EndWorkspace {
-        workspace: ws_of(&a),
-    });
-    a.wait_until("WindowClosed", |c| c.window_closed);
-    b.wait_until("SizeReleased", |c| !c.size_released.is_empty());
-    flush(&mut b);
-    assert_eq!(b.size_released, [tb]);
-}
-
-#[test]
-fn a_release_from_a_former_holder_is_ignored() {
-    let (server, _) = TestServer::scripted();
-    let (mut a, mut b, tb) = held(&server);
-    let (mut c, _) = attach(&server);
-    preview_shown(&mut c, tb);
-    resize(&c, tb, (90, 30));
-    b.wait_until("the second preview's size", |b| {
-        b.size_of(tb) == Some((90, 30))
-    });
-    release(&a, tb);
-    flush(&mut a);
-    flush(&mut b);
-    assert!(b.size_released.is_empty(), "{:?}", b.size_released);
-
-    release(&c, tb);
-    b.wait_until("SizeReleased", |b| !b.size_released.is_empty());
-    flush(&mut b);
-    assert_eq!(b.size_released, [tb]);
-}
-
-#[test]
-fn hold_follows_the_owner_at_release() {
-    let (server, _) = TestServer::scripted();
-    let (mut b, tb) = attach_two_tabs(&server);
-    let (mut a, _) = attach(&server);
-    hold(&mut a, tb);
-    let tab = b.workspace.as_ref().expect("view").tabs[0].id;
-    b.send(&ClientMsg::MoveTabToNewWindow { tab });
-    b.wait_until("OpenWindow", |c| !c.opened.is_empty());
-    let mut d = server.connect_with(ClientOptions {
-        attach: AttachTo::Workspace(WorkspaceId::from(b.opened[0])),
-        ..ClientOptions::default()
-    });
-    let view = d.wait_workspace(|w| !w.tabs.is_empty());
-    assert_eq!(active_terms(&view), [tb]);
-
-    release(&a, tb);
-    d.wait_until("SizeReleased", |c| !c.size_released.is_empty());
-    flush(&mut d);
-    assert_eq!(d.size_released, [tb]);
-    flush(&mut b);
-    assert!(b.size_released.is_empty(), "{:?}", b.size_released);
-}
-
-#[test]
-fn exited_terminal_clears_its_hold() {
+fn a_preview_resize_of_a_terminal_no_window_shows_is_dropped() {
     let (server, spawner) = TestServer::scripted();
-    let (mut b, tb) = attach_two_tabs(&server);
-    let (mut a, _) = attach(&server);
-    hold(&mut a, tb);
-    script(&spawner, tb).exit(Some(0));
-    b.wait_workspace(|w| w.tabs.len() == 1);
-    // The exit ends the hold as any end of it does: the window that showed
-    // the terminal is told once; the holder is not.
-    b.wait_until("SizeReleased", |c| !c.size_released.is_empty());
-    release(&a, tb);
-    flush(&mut a);
-    flush(&mut b);
-    assert!(a.size_released.is_empty(), "{:?}", a.size_released);
-    assert_eq!(b.size_released, [tb]);
-}
-
-#[test]
-fn a_detached_terminal_resizes_and_releases_quietly() {
-    let (server, _) = TestServer::scripted();
     let (_, t) = detached_workspace(&server);
     let (mut a, _) = attach(&server);
-    hold(&mut a, t);
-    release(&a, t);
-    flush(&mut a);
-    assert!(a.size_released.is_empty(), "{:?}", a.size_released);
-}
-
-#[test]
-fn an_empty_window_preview_resizes_releases_and_leaves() {
-    let (server, _) = TestServer::scripted();
-    let (mut b, tb) = attach(&server);
-    let mut e = attach_with(&server, AttachTo::Overview);
-    preview(&e, Some(tb));
-    e.wait_until("the preview's first update", |c| c.size_of(tb).is_some());
-    resize(&e, tb, BIG);
-    b.wait_until("the preview's size", |c| c.size_of(tb) == Some(BIG));
-    release(&e, tb);
-    b.wait_until("SizeReleased", |c| c.size_released.len() == 1);
-
-    resize(&e, tb, (90, 30));
-    b.wait_until("the preview's size", |c| c.size_of(tb) == Some((90, 30)));
-    e.disconnect();
-    b.wait_until("SizeReleased", |c| c.size_released.len() == 2);
-    flush(&mut b);
-    assert_eq!(b.size_released, [tb, tb]);
+    preview_shown(&mut a, t);
+    let size = a.size_of(t).expect("first update");
+    assert_ne!(size, BIG, "the test's size is the default");
+    resize(&a, t, BIG);
+    script(&spawner, t).output(b"after-resize\r\n");
+    a.wait_screen(t, "after-resize");
+    assert_eq!(a.size_of(t), Some(size), "the last window's size stays");
 }
 
 #[test]

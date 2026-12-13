@@ -560,7 +560,6 @@ impl<L: Launcher, W: ConfigWriter> Loop<'_, L, W> {
             | ServerMsg::SearchResult { .. }
             | ServerMsg::NeedsYou { .. }
             | ServerMsg::SearchMatches { .. }
-            | ServerMsg::SizeReleased { .. }
             | ServerMsg::HandedOff
             | ServerMsg::Link { .. }
             // Nothing in the tray sends `Sync`.

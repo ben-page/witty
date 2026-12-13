@@ -112,8 +112,7 @@ fn command_terminal(msg: &ClientMsg) -> Option<TerminalId> {
         | ClientMsg::SearchVisible { term, .. }
         | ClientMsg::ScrollTo { term, .. }
         | ClientMsg::ScrollToOffset { term, .. }
-        | ClientMsg::PromotePane { term }
-        | ClientMsg::ReleasePreviewSize { term } => *term,
+        | ClientMsg::PromotePane { term } => *term,
         // These add a terminal: a split spawns one, and a move puts the
         // terminal into another (maybe new) workspace. A panic may leave a
         // half-made terminal or model entry that killing the named terminal
@@ -168,7 +167,7 @@ fn command_terminal(msg: &ClientMsg) -> Option<TerminalId> {
 /// `w`, for a command whose handler checks that window `w` can reach the
 /// terminal it names (`owned`, `shown_to` or `Reach::*`). `None` for the
 /// commands that name a terminal in any workspace by design (a row's
-/// `CloseTerminal`, `SetAttention`, `Reveal`, `Preview`, `ReleasePreviewSize`)
+/// `CloseTerminal`, `SetAttention`, `Reveal`, `Preview`)
 /// or act on the window's workspace through the model (`Focus`,
 /// `PromotePane`): their panics keep
 /// the blame on the named terminal.
@@ -229,7 +228,6 @@ fn command_window(msg: &ClientMsg, w: WindowId) -> Option<WindowId> {
         | ClientMsg::MarkAllSeen
         | ClientMsg::PromotePane { .. }
         | ClientMsg::EndWorkspace { .. }
-        | ClientMsg::ReleasePreviewSize { .. }
         | ClientMsg::RaiseWorkspace { .. }
         | ClientMsg::AnswerHeld { .. }
         | ClientMsg::MoveTerminalToNewWindow { .. }

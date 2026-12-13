@@ -428,13 +428,9 @@ impl Mirror {
     }
 
     /// The size last sent for `term`.
+    #[cfg(test)]
     pub(crate) fn last_resize(&self, term: TerminalId) -> Option<(u16, u16)> {
         self.resizes.last(term)
-    }
-
-    /// Forgets the size sent for `term`: the next pane pass sends one.
-    pub(crate) fn forget_resize(&mut self, term: TerminalId) {
-        self.resizes.forget(term);
     }
 
     /// `term`'s scrollbar fade and the offset it last saw (`offset` for a

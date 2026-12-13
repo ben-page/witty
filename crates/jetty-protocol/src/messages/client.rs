@@ -381,12 +381,6 @@ pub enum ClientMsg {
         /// The workspace to end, shown or detached.
         workspace: WorkspaceId,
     },
-    /// The window's preview lets go of the size it gave `term` with [`ClientMsg::Resize`] (the keyboard left the
-    /// preview). The window showing `term`, if another, gets [`ServerMsg::SizeReleased`](crate::ServerMsg::SizeReleased).
-    ReleasePreviewSize {
-        /// The previewed terminal.
-        term: TerminalId,
-    },
     /// Bring the window showing `workspace` to the front and change nothing in it: not its tab, its focused pane or its
     /// scratch terminal (the Overview opening a workspace row; [`ClientMsg::Reveal`] focuses a terminal). A detached
     /// workspace is delivered as `Reveal` delivers one.

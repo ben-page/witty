@@ -113,7 +113,6 @@ pub(crate) fn queued_size(msg: &ServerMsg) -> usize {
             | ServerMsg::SearchResult { .. }
             | ServerMsg::NeedsYou { .. }
             | ServerMsg::SearchMatches { .. }
-            | ServerMsg::SizeReleased { .. }
             | ServerMsg::HandedOff
             | ServerMsg::Link { .. }
             | ServerMsg::Synced { .. } => 0,
@@ -420,7 +419,6 @@ impl Outbox {
             | ServerMsg::SearchResult { .. }
             | ServerMsg::NeedsYou { .. }
             | ServerMsg::SearchMatches { .. }
-            | ServerMsg::SizeReleased { .. }
             | ServerMsg::HandedOff
             | ServerMsg::Link { .. }) => {
                 drop(slot);
@@ -723,7 +721,6 @@ fn read_loop(
             | ClientMsg::MarkAllSeen
             | ClientMsg::PromotePane { .. }
             | ClientMsg::EndWorkspace { .. }
-            | ClientMsg::ReleasePreviewSize { .. }
             | ClientMsg::RaiseWorkspace { .. }
             | ClientMsg::AnswerHeld { .. }
             | ClientMsg::MoveTerminalToNewWindow { .. }

@@ -20,8 +20,8 @@ pub(super) enum Reach {
     /// Those of its window's workspace: scrolling, clicking and selecting.
     Workspace,
     /// Those it shows: its workspace's and its preview. Typing (keys, text
-    /// and raw input), pasting, focus reports, marking seen and resizing (a
-    /// preview's resize holds the size, see `preview_hold`).
+    /// and raw input), pasting, focus reports and marking seen. Resizing is
+    /// not among them: a preview never resizes its terminal.
     Shown,
 }
 
@@ -233,7 +233,6 @@ impl Router {
             | ClientMsg::ScrollTo { .. }
             | ClientMsg::ScrollToOffset { .. }
             | ClientMsg::MarkAllSeen
-            | ClientMsg::ReleasePreviewSize { .. }
             | ClientMsg::MoveTerminalToNewWindow { .. }
             | ClientMsg::LinkAt { .. }) => return self.terminal_command(w, other),
         };
@@ -266,7 +265,6 @@ impl Router {
             }
             ClientMsg::MarkAllSeen => self.mark_all_seen(),
             ClientMsg::Resize { term, cols, rows } => self.resize(w, term.into(), cols, rows),
-            ClientMsg::ReleasePreviewSize { term } => self.end_preview_hold(w, term.into()),
             ClientMsg::Scroll { term, delta } => {
                 let t = term.into();
                 let done = self.guarded(w, t, "scroll", |h| h.shared().with(|s| s.scroll(delta)));
@@ -457,22 +455,17 @@ impl Router {
         }
     }
 
-    /// Resizes terminal `t` for connection `w`: one of its window's workspace,
-    /// or its preview. A preview's resize makes `w` the holder of `t`'s size
-    /// ([`hold_preview_size`](Self::hold_preview_size)); a workspace's holds
-    /// nothing and leaves any hold in place.
+    /// Resizes terminal `t` for connection `w`: one of its window's
+    /// workspace. A preview never resizes the terminal it shows, so a resize
+    /// of any other terminal is dropped.
     fn resize(&mut self, w: WindowId, t: TerminalId, cols: u16, rows: u16) {
-        let previewed = self.owned(w, t).is_none();
-        let done = self.guarded_in(Reach::Shown, w, t, "resize", |h| {
+        let done = self.guarded(w, t, "resize", |h| {
             if let Err(e) = h.resize(cols, rows) {
                 tracing::warn!(terminal = t.get(), error = %e, "resize failed");
             }
         });
         if done.is_some() {
             self.terminals.mark_damaged(t);
-            if previewed {
-                self.hold_preview_size(w, t);
-            }
         }
     }
 

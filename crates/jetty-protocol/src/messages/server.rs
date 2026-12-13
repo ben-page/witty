@@ -153,12 +153,6 @@ pub enum ServerMsg {
         /// The matches, both ends included.
         matches: WireVec<PosRange, MAX_VISIBLE_MATCHES>,
     },
-    /// Another window's preview let go of the size it gave `term`, a terminal of this window's workspace: the window
-    /// sends `term`'s size again.
-    SizeReleased {
-        /// The terminal.
-        term: TerminalId,
-    },
     /// The answer to an [`AttachTo::Handoff`](crate::AttachTo::Handoff) attach when the server carried out the request in another window: the
     /// connection closes right after, and the launching process exits without showing a window.
     HandedOff,

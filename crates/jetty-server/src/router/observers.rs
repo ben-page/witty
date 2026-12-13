@@ -11,12 +11,12 @@
 //!
 //! A preview streams a terminal to a connection that does not show it: a
 //! window with its Overview open, or an empty window. The terminal then counts
-//! as visible, and the connection may type into it and resize it, but
-//! never scrolls or clicks it: those stay with the window showing it. A window
+//! as visible, and the connection may type into it, but never resizes,
+//! scrolls or clicks it: those stay with the window showing it. A window
 //! may also preview a terminal of its own workspace; one it shows is not
 //! streamed again. While a window's Overview is open, its panes count as
-//! hidden and only its preview as shown (#128). A preview's resize may hold
-//! the terminal's size (see `preview_hold`).
+//! hidden and only its preview as shown (#128). A preview never resizes its
+//! terminal: the window that shows it gives it its size (ADR-0021).
 // A match on a wire enum names every variant, so a new variant is a compile error here (#198).
 #![deny(clippy::wildcard_enum_match_arm)]
 
@@ -153,7 +153,6 @@ impl Router {
             | ClientMsg::MarkAllSeen
             | ClientMsg::PromotePane { .. }
             | ClientMsg::EndWorkspace { .. }
-            | ClientMsg::ReleasePreviewSize { .. }
             | ClientMsg::AnswerHeld { .. }
             | ClientMsg::MoveTerminalToNewWindow { .. }
             | ClientMsg::LinkAt { .. }) => {
@@ -185,7 +184,7 @@ impl Router {
                 let fx = self.quit_all_clearing();
                 self.apply(fx);
             }
-            // Limited to its preview there, except Clear all; a release ends only its own hold.
+            // Limited to its preview there, except Clear all; a resize is dropped (it owns no terminal).
             msg @ (ClientMsg::Paste { .. }
             | ClientMsg::PasteRaw { .. }
             | ClientMsg::Key { .. }
@@ -193,8 +192,7 @@ impl Router {
             | ClientMsg::FocusReport { .. }
             | ClientMsg::MarkSeen { .. }
             | ClientMsg::MarkAllSeen
-            | ClientMsg::Resize { .. }
-            | ClientMsg::ReleasePreviewSize { .. }) => {
+            | ClientMsg::Resize { .. }) => {
                 self.terminal_command(w, msg);
             }
             // A row action applies wherever its tab or terminal is; the rest are ignored: it has no workspace (a
@@ -357,8 +355,7 @@ impl Router {
     /// Connection `w` previews `term` (or nothing): a subscribed window or an
     /// empty window. Its session streams the terminal (a full update, then
     /// damage) unless its window shows it already, and the terminal counts
-    /// as visible. An unknown or exited terminal clears the preview. A preview
-    /// that moves away ends the window's hold on its old terminal's size.
+    /// as visible. An unknown or exited terminal clears the preview.
     pub(super) fn set_preview(&mut self, w: WindowId, term: Option<TerminalId>) {
         let term = term.filter(|t| self.terminals.contains(*t));
         let Some(c) = self.connections.get(w) else {
@@ -377,11 +374,21 @@ impl Router {
         let change = self.connections.sync_visibility(w);
         self.publish_shown(w, &change);
         self.stream(w, &change);
-        if let Some(old) = old.filter(|o| term != Some(*o)) {
-            self.end_preview_hold(w, old);
-        }
         // Whether someone looks at it may have changed.
         self.overview.mark_stale();
+    }
+
+    /// Terminal `t` ended: no connection previews it any more.
+    pub(super) fn forget_previews(&mut self, t: TerminalId) {
+        let previewing: Vec<WindowId> = self
+            .connections
+            .iter()
+            .filter(|(_, c)| c.preview() == Some(t))
+            .map(|(w, _)| w)
+            .collect();
+        for w in previewing {
+            self.set_preview(w, None);
+        }
     }
 
     /// Window `w` (with or without a workspace) gained or lost focus.

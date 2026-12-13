@@ -41,8 +41,8 @@ fn assert_bytes<T: serde::Serialize>(msg: &T, want: &str) {
 }
 
 #[test]
-fn proto_version_is_25() {
-    assert_eq!(PROTO_VERSION, 25);
+fn proto_version_is_26() {
+    assert_eq!(PROTO_VERSION, 26);
 }
 
 /// The handshake's bytes never change shape (ADR-0029): a newer or older
@@ -129,7 +129,7 @@ fn client_messages_are_pinned() {
             proto: PROTO_VERSION,
             client_version: "jetty".into(),
         },
-        "08 00 00 00 00 19 05 6a 65 74 74 79",
+        "08 00 00 00 00 1a 05 6a 65 74 74 79",
     );
     // Appended in PROTO_VERSION 3: Attach is ClientMsg variant 20 (0x14),
     // ClaimDroppedTab variant 23 (0x17).
@@ -685,25 +685,6 @@ fn promote_pane_is_pinned() {
 }
 
 #[test]
-fn preview_size_messages_are_pinned() {
-    // Appended in PROTO_VERSION 17, after EndWorkspace: ReleasePreviewSize is ClientMsg variant 54 (0x36),
-    // with one TerminalId field (a varint).
-    assert_bytes(
-        &ClientMsg::ReleasePreviewSize {
-            term: TerminalId::from(3),
-        },
-        "02 00 00 00 36 03",
-    );
-    // After SearchMatches: SizeReleased is ServerMsg variant 25 (0x19), with one TerminalId field.
-    assert_bytes(
-        &ServerMsg::SizeReleased {
-            term: TerminalId::from(3),
-        },
-        "02 00 00 00 19 03",
-    );
-}
-
-#[test]
 fn single_window_mode_is_pinned() {
     // Appended in PROTO_VERSION 17, after Switcher: WindowModeView::Single is 2. SetPrefs is ClientMsg variant
     // 27 (0x1b); auto workspace per repo off is 0.
@@ -764,52 +745,52 @@ fn launch_handoff_is_pinned() {
         },
         "0a 00 00 00 14 05 02 07 00 00 00 00 00 00",
     );
-    // After SizeReleased: HandedOff is ServerMsg variant 26 (0x1a), with no fields.
-    assert_bytes(&ServerMsg::HandedOff, "01 00 00 00 1a");
+    // After SearchMatches: HandedOff is ServerMsg variant 25 (0x19), with no fields.
+    assert_bytes(&ServerMsg::HandedOff, "01 00 00 00 19");
 }
 
 #[test]
 fn move_terminal_to_new_window_is_pinned() {
-    // Appended in PROTO_VERSION 21, after AnswerHeld: MoveTerminalToNewWindow is ClientMsg variant 57
-    // (0x39), with one TerminalId field (a varint).
+    // Appended in PROTO_VERSION 21, after AnswerHeld: MoveTerminalToNewWindow is ClientMsg variant 56
+    // (0x38), with one TerminalId field (a varint).
     assert_bytes(
         &ClientMsg::MoveTerminalToNewWindow {
             term: TerminalId::from(5),
         },
-        "02 00 00 00 39 05",
+        "02 00 00 00 38 05",
     );
 }
 
 #[test]
 fn raise_workspace_is_pinned() {
-    // Appended in PROTO_VERSION 17, after ReleasePreviewSize: RaiseWorkspace is ClientMsg variant 55
-    // (0x37), a WorkspaceId (a varint) then an Option<String> token.
+    // Appended in PROTO_VERSION 17, after EndWorkspace: RaiseWorkspace is ClientMsg variant 54
+    // (0x36), a WorkspaceId (a varint) then an Option<String> token.
     assert_bytes(
         &ClientMsg::RaiseWorkspace {
             workspace: WorkspaceId::from(7),
             activation_token: Some(WireToken::try_new("tok").expect("a valid token")),
         },
-        "07 00 00 00 37 07 01 03 74 6f 6b",
+        "07 00 00 00 36 07 01 03 74 6f 6b",
     );
     assert_bytes(
         &ClientMsg::RaiseWorkspace {
             workspace: WorkspaceId::from(7),
             activation_token: None,
         },
-        "03 00 00 00 37 07 00",
+        "03 00 00 00 36 07 00",
     );
 }
 
 #[test]
 fn held_commands_are_pinned() {
-    // Appended in PROTO_VERSION 20, after RaiseWorkspace: AnswerHeld is ClientMsg variant 56 (0x38), a
+    // Appended in PROTO_VERSION 20, after RaiseWorkspace: AnswerHeld is ClientMsg variant 55 (0x37), a
     // TerminalId (a varint) then a bool.
     assert_bytes(
         &ClientMsg::AnswerHeld {
             term: TerminalId::from(3),
             run: true,
         },
-        "03 00 00 00 38 03 01",
+        "03 00 00 00 37 03 01",
     );
     // TerminalView's `held_command` follows `profile`: Some is 01, then the length-prefixed string.
     let mut term = TerminalView::default();
@@ -828,7 +809,7 @@ fn held_commands_are_pinned() {
 fn link_messages_are_pinned() {
     let term = TerminalId::from(7);
     let range = PosRange::new(at(300, 5), at(300, 9));
-    // Appended in PROTO_VERSION 22, after MoveTerminalToNewWindow: LinkAt is ClientMsg variant 58 (0x3a) since 24
+    // Appended in PROTO_VERSION 22, after MoveTerminalToNewWindow: LinkAt is ClientMsg variant 57 (0x39) since 24
     // removed three before it: term, request, then a `Pos`.
     assert_bytes(
         &ClientMsg::LinkAt {
@@ -836,9 +817,9 @@ fn link_messages_are_pinned() {
             request: 3,
             at: at(300, 5),
         },
-        "07 00 00 00 3a 07 03 00 ac 02 05",
+        "07 00 00 00 39 07 03 00 ac 02 05",
     );
-    // After HandedOff: Link is ServerMsg variant 27 (0x1b): term, request, then an Option<LinkView>; a
+    // After HandedOff: Link is ServerMsg variant 26 (0x1a): term, request, then an Option<LinkView>; a
     // LinkView is its ranges (a length, then each range) and its target (the variant, then its fields).
     let link = |ranges: Vec<PosRange>, target| ServerMsg::Link {
         term,
@@ -850,7 +831,7 @@ fn link_messages_are_pinned() {
             vec![range],
             LinkTargetView::Url(jetty_protocol::WireText::cut("ab")),
         ),
-        "11 00 00 00 1b 07 03 01 01 00 ac 02 05 00 ac 02 09 00 02 61 62",
+        "11 00 00 00 1a 07 03 01 01 00 ac 02 05 00 ac 02 09 00 02 61 62",
     );
     assert_bytes(
         &link(
@@ -861,21 +842,21 @@ fn link_messages_are_pinned() {
                 col: None,
             },
         ),
-        "0c 00 00 00 1b 07 03 01 00 01 02 2f 70 01 03 00",
+        "0c 00 00 00 1a 07 03 01 00 01 02 2f 70 01 03 00",
     );
     assert_bytes(
         &link(
             vec![],
             LinkTargetView::RefusedScheme(jetty_protocol::WireText::cut("x")),
         ),
-        "08 00 00 00 1b 07 03 01 00 02 01 78",
+        "08 00 00 00 1a 07 03 01 00 02 01 78",
     );
     assert_bytes(
         &link(
             vec![],
             LinkTargetView::RefusedHost(jetty_protocol::WireText::cut("h")),
         ),
-        "08 00 00 00 1b 07 03 01 00 03 01 68",
+        "08 00 00 00 1a 07 03 01 00 03 01 68",
     );
     assert_bytes(
         &ServerMsg::Link {
@@ -883,7 +864,7 @@ fn link_messages_are_pinned() {
             request: 3,
             link: None,
         },
-        "04 00 00 00 1b 07 03 00",
+        "04 00 00 00 1a 07 03 00",
     );
 }
 
@@ -908,23 +889,23 @@ fn tab_by_id_commands_are_pinned() {
 
 #[test]
 fn sync_and_synced_are_pinned() {
-    // PROTO_VERSION 24, after LinkAt: Sync is ClientMsg variant 59 (0x3b); after Link: Synced is ServerMsg variant
-    // 28 (0x1c). Each carries its id, a u64 varint.
-    assert_bytes(&ClientMsg::Sync { id: 5 }, "02 00 00 00 3b 05");
-    assert_bytes(&ClientMsg::Sync { id: 300 }, "03 00 00 00 3b ac 02");
-    assert_bytes(&ServerMsg::Synced { id: 5 }, "02 00 00 00 1c 05");
-    assert_bytes(&ServerMsg::Synced { id: 300 }, "03 00 00 00 1c ac 02");
+    // PROTO_VERSION 24, after LinkAt: Sync is ClientMsg variant 58 (0x3a); after Link: Synced is ServerMsg variant
+    // 27 (0x1b). Each carries its id, a u64 varint.
+    assert_bytes(&ClientMsg::Sync { id: 5 }, "02 00 00 00 3a 05");
+    assert_bytes(&ClientMsg::Sync { id: 300 }, "03 00 00 00 3a ac 02");
+    assert_bytes(&ServerMsg::Synced { id: 5 }, "02 00 00 00 1b 05");
+    assert_bytes(&ServerMsg::Synced { id: 300 }, "03 00 00 00 1b ac 02");
 }
 
 #[test]
 fn paste_raw_is_pinned() {
-    // PROTO_VERSION 25, after Sync: PasteRaw is ClientMsg variant 60 (0x3c). Like Paste it carries the terminal id
+    // PROTO_VERSION 25, after Sync: PasteRaw is ClientMsg variant 59 (0x3b). Like Paste it carries the terminal id
     // (a u64 varint) and the text (a length-prefixed string).
     assert_bytes(
         &ClientMsg::PasteRaw {
             term: TerminalId(1),
             text: WireText::cut("a\u{1}b"),
         },
-        "06 00 00 00 3c 01 03 61 01 62",
+        "06 00 00 00 3b 01 03 61 01 62",
     );
 }

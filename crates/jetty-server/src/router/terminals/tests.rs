@@ -2,7 +2,7 @@
 //! everything else still refers to it.
 
 use jetty_core::{TerminalId, WindowId};
-use jetty_protocol::{AttachTo, ClientMsg, MouseEvent, MouseKind, ServerMsg};
+use jetty_protocol::{AttachTo, ClientMsg, MouseEvent, MouseKind};
 
 use crate::router::test_support::{self, KeeperCall, LIVENESS, RouterHarness};
 use crate::router::{Moment, RouterMsg};
@@ -11,17 +11,10 @@ fn w(n: u64) -> WindowId {
     WindowId::from(n)
 }
 
-/// The `SizeReleased` messages in `sent`.
-fn size_releases(sent: &[ServerMsg]) -> usize {
-    sent.iter()
-        .filter(|m| matches!(m, ServerMsg::SizeReleased { .. }))
-        .count()
-}
-
 /// Every place the router keeps terminal `t`: its handle, the stopped set,
 /// its pending events slot, a re-run, a launched command's start, a held
-/// press, a preview and a preview's size hold.
-fn references(h: &RouterHarness, t: TerminalId) -> [bool; 8] {
+/// press and a preview.
+fn references(h: &RouterHarness, t: TerminalId) -> [bool; 7] {
     [
         h.r.terminals.contains(t),
         h.r.terminals.is_stopped(t),
@@ -32,18 +25,14 @@ fn references(h: &RouterHarness, t: TerminalId) -> [bool; 8] {
         h.r.connections
             .get(w(2))
             .is_some_and(|c| c.preview() == Some(t)),
-        h.r.preview_holds.held_by(t, w(2)),
     ]
 }
 
 /// Window 1 shows terminal `t` (beside a second tab, so its workspace
-/// survives `t`) with a mouse press held on it; window 2 previews `t` and
-/// holds its size; `t` waits to re-run a command, was stopped after a panic
+/// survives `t`) with a mouse press held on it; window 2 previews `t`; `t` waits to re-run a command, was stopped after a panic
 /// (its kill held, so it is still running), and has events left in its slot
 /// (as `a_stopped_terminals_events_are_dropped_until_its_exit` leaves them).
-/// Its exit clears every reference: ending the preview releases its size
-/// hold, so window 1, which still showed `t`, is sent one `SizeReleased`,
-/// and the held press is dropped unwritten.
+/// Its exit clears every reference, and the held press is dropped unwritten.
 #[test]
 fn an_exit_clears_a_stopped_previewed_terminal_with_a_rerun_and_a_held_press() {
     let mut h = RouterHarness::new(test_support::config());
@@ -78,15 +67,9 @@ fn an_exit_clears_a_stopped_previewed_terminal_with_a_rerun_and_a_held_press() {
     );
     assert_eq!(script.take_written(), b"\x1b[<0;1;1M", "the press");
 
-    // Window 2 previews it and holds its size.
+    // Window 2 previews it.
     h.from(2, ClientMsg::SubscribeOverview { on: true }, now);
     h.from(2, ClientMsg::Preview { term: Some(wire) }, now);
-    let resize = ClientMsg::Resize {
-        term: wire,
-        cols: 100,
-        rows: 30,
-    };
-    h.from(2, resize, now);
 
     // A re-run waiting for its prompt.
     h.r.type_at_first_prompt(t, "make".to_owned());
@@ -105,7 +88,7 @@ fn an_exit_clears_a_stopped_previewed_terminal_with_a_rerun_and_a_held_press() {
     assert_eq!(
         references(&h, t),
         // A shell, not a launched command: no start time is kept.
-        [true, true, true, true, false, true, true, true],
+        [true, true, true, true, false, true, true],
         "the state before the exit"
     );
     let _ = (h.sent(1), h.sent(2));
@@ -116,18 +99,10 @@ fn an_exit_clears_a_stopped_previewed_terminal_with_a_rerun_and_a_held_press() {
 
     assert_eq!(
         references(&h, t),
-        [false; 8],
+        [false; 7],
         "something still refers to it"
     );
     assert!(h.r.model.terminal(t).is_none(), "the model forgot it");
-    // The preview's end releases the hold, as any other end of it does: the
-    // window showing `t` hears of it once; the previewing window does not.
-    let (one, two) = (h.sent(1), h.sent(2));
-    assert_eq!(
-        (size_releases(&one), size_releases(&two)),
-        (1, 0),
-        "one size release, to the window showing the terminal"
-    );
     assert!(script.take_written().is_empty(), "the press was released");
     assert!(
         h.r.connections.terms_of(w(1)).len() == 1,

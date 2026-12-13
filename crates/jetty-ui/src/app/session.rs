@@ -121,7 +121,6 @@ impl ClientApp {
         // needs-you count is 0 until the new server says.
         self.removed.extend(self.mirror.reset());
         self.activity_galleys = super::galley_cache::LayoutCache::default();
-        self.forget_preview_hold();
         self.seqs.clear();
         self.sent_hz = None;
         // The selection and every request about it, in one: the new server
@@ -281,7 +280,6 @@ impl ClientApp {
             msg @ (ServerMsg::Raise { .. }
             | ServerMsg::OverviewRequest(_)
             | ServerMsg::OpenOverview { .. }) => self.summoned(msg),
-            ServerMsg::SizeReleased { term } => self.size_released(term),
             // The connection's reader takes these itself and never passes them on (`conn`: the handshake's answer,
             // and the ends, which arrive as `Incoming::End`); nothing in this window sends `Sync`, so a `Synced`
             // answers nothing it asked; a program's notification is the tray's to show.

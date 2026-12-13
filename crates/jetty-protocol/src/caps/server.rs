@@ -103,7 +103,6 @@ pub fn validate_server_msg(msg: &ServerMsg) -> Result<(), CapError> {
         }
         | ServerMsg::NeedsYou { .. }
         | ServerMsg::SearchMatches { .. }
-        | ServerMsg::SizeReleased { .. }
         | ServerMsg::HandedOff
         | ServerMsg::Link { .. }
         | ServerMsg::Synced { .. } => Ok(()),

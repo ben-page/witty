@@ -12,10 +12,9 @@
 //! while the preview has them, with the chords it must not type and the
 //! overlay's paste pin.
 //!
-//! The previewed terminal keeps the size its own window gave it until the
-//! keyboard moves into the preview; then the window resizes it to the
-//! preview's fit until the keyboard leaves (see `app::preview_hold`). Until
-//! then its grid is usually larger than the preview. [`PreviewGrid`] holds
+//! The previewed terminal keeps the size its own window gave it: a preview
+//! never resizes it, focused or not. Its grid is usually larger than the
+//! preview. [`PreviewGrid`] holds
 //! the part that fits, at the window's font size: the columns from the left
 //! and the rows [`visible_rows`] picks. It is copied only when the
 //! terminal's screen, the terminal or the fit changed, and only changed

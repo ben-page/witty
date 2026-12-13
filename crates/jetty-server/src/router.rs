@@ -39,7 +39,6 @@ mod overview_actions;
 mod paced_refresh;
 mod panics;
 mod placement;
-mod preview_hold;
 mod queries;
 mod rerun;
 mod restore;
@@ -75,7 +74,6 @@ use jetty_protocol::convert::session_views;
 use launch::{model_launch, path_of};
 use overview::Overview;
 use placement::Placement;
-use preview_hold::PreviewHolds;
 use queries::LinkLookup;
 use tab_drop::TabDrop;
 use terminals::{Shells, Terminals};
@@ -207,8 +205,6 @@ pub(crate) struct Router {
     helper: Helper,
     /// The latency trace's key stamps (see `crate::latency`).
     latency: Arc<KeyStamps>,
-    /// Who holds a previewed terminal's size (see `preview_hold`).
-    preview_holds: PreviewHolds,
     /// Mouse presses reported to terminals and not yet released: released
     /// by the router once their window cannot reach their terminal.
     held_presses: HeldPresses,
@@ -279,7 +275,6 @@ impl Router {
             agents: Agents::new(cfg.agents, cfg.hook_socket),
             helper,
             latency,
-            preview_holds: PreviewHolds::default(),
             held_presses: HeldPresses::default(),
             welcomed_wait: waits.handshake,
             links: LinkLookup::new(
@@ -651,12 +646,11 @@ impl Router {
         self.connections.close(w, c.link, ServerMsg::WindowClosed);
     }
 
-    /// Connection `w`, just forgotten, shows nothing any more: its preview
-    /// size holds end, its damage routing stops, the status board learns
-    /// what it no longer shows and a view waiting for its interval is dropped.
+    /// Connection `w`, just forgotten, shows nothing any more: its damage
+    /// routing stops, the status board learns what it no longer shows and a
+    /// view waiting for its interval is dropped.
     fn forget_connection(&mut self, w: WindowId, c: &Connection) {
         self.view_pace.forget(w);
-        self.end_preview_holds_of(w);
         self.terminals.stop_streaming(&c.link.damage, c.streamed());
         let elsewhere = self.connections.shown_elsewhere(w);
         self.status

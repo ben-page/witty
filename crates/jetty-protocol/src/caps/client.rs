@@ -187,7 +187,6 @@ pub fn validate_client_msg(msg: &ClientMsg) -> Result<(), CapError> {
         | ClientMsg::Sync { .. }
         | ClientMsg::PromotePane { .. }
         | ClientMsg::EndWorkspace { .. }
-        | ClientMsg::ReleasePreviewSize { .. }
         | ClientMsg::AnswerHeld { .. }
         | ClientMsg::MoveTerminalToNewWindow { .. }
         | ClientMsg::LinkAt { .. } => Ok(()),

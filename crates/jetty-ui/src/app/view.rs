@@ -298,7 +298,7 @@ impl ClientApp {
     }
 
     /// Input and layout, which need no renderer: the keyboard focus hold,
-    /// the geometry, the preview's hold, the panels, the pane widgets, the
+    /// the geometry, the panels, the pane widgets, the
     /// pointer, the selection, the highlights and the input method, in that
     /// order. Returns what the later steps draw.
     fn pane_input(&mut self, ui: &mut Ui, area: egui::Rect) -> LaidOut {
@@ -309,9 +309,6 @@ impl ClientApp {
         }
         self.fit_grid();
         let overview = self.overview_layout(self.ctx.content_rect(), area);
-        // Before the pane widgets, which leave a held terminal alone and
-        // send the pane's size for one just let go.
-        self.sync_preview_hold(overview.map(|(_, grid)| grid));
 
         // Before the pane widgets, so the scratch terminal's (registered
         // last) takes the clicks where it covers a panel.
@@ -541,8 +538,8 @@ impl ClientApp {
         self.mirror.lay_out(area, &input);
     }
 
-    /// Sends resizes for panes whose grid size changed (not for one the
-    /// Overview's preview holds, see `preview_hold`) and attaches the pane
+    /// Sends resizes for panes whose grid size changed (the Overview's preview
+    /// never resizes a terminal) and attaches the pane
     /// menus (the scratch terminal's last, so it is on top). Returns a
     /// command picked from a menu.
     pub(super) fn pane_widgets(&mut self, ui: &mut Ui) -> Option<Command> {
@@ -565,8 +562,7 @@ impl ClientApp {
                 h: inner.height() * self.ppp,
             };
             let (cols, rows) = grid_dims(px, self.cell_px.0, self.cell_px.1);
-            // The preview holds its terminal at the preview's size.
-            if !self.holds_size(term) && self.mirror.resize_changed(term, (cols, rows)) {
+            if self.mirror.resize_changed(term, (cols, rows)) {
                 self.send(ClientMsg::Resize { term, cols, rows });
             }
             let resp = ui.interact(outer, Id::unique(("jetty-pane", term.0)), Sense::CLICK);

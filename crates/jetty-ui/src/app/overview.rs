@@ -2,8 +2,8 @@
 //! feeding it server messages and keys, preparing and drawing it (a sheet
 //! over the whole window, or all of an empty window under its menu bar),
 //! and carrying out what it asks for. The overlay never changes
-//! pane geometry, so nothing here sends `Scroll` or `Mouse`; the preview's
-//! `Resize` while it has the keyboard is `preview_hold`'s.
+//! pane geometry, so nothing here sends `Scroll`, `Mouse` or `Resize`: a
+//! preview never resizes the terminal it shows.
 
 use std::time::Instant;
 
@@ -73,7 +73,6 @@ impl ClientApp {
         let Some(ov) = self.overview.take() else {
             return;
         };
-        self.end_preview_hold();
         self.overview_list = ov.list_options();
         // Its updates still in flight are dropped, not kept as a stray copy
         // (only while the window has a workspace: see
@@ -314,8 +313,7 @@ impl ClientApp {
     }
 
     /// The grid size `(cols, rows)` that fits the preview's grid rect
-    /// `grid`: what the preview shows, and the size it gives the terminal
-    /// while it holds the keyboard (see `preview_hold`).
+    /// `grid`: the most of the terminal the preview shows.
     pub(super) fn preview_fit(&self, grid: Rect) -> (u16, u16) {
         let core = jetty_core::Rect {
             x: 0.0,

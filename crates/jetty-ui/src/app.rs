@@ -48,8 +48,7 @@
 //! workspace commands, renaming, and the preferences the server needs),
 //! `activity_view` (the activity panel beside agent terminals), `overview`
 //! (the Overview: a centred sheet over the whole dimmed window, or all of
-//! the window under the menu bar when it has no workspace), `preview_hold`
-//! (the Overview preview's hold on its terminal's size), `empty_window`
+//! the window under the menu bar when it has no workspace), `empty_window`
 //! (a window with no workspace, showing only the Overview), `raise`
 //! (raising this window and others with activation tokens, reporting
 //! focus), `life` (quitting, detached, the banner's Later), `search` (the
@@ -63,7 +62,7 @@
 //! in-memory connection), `session_tests` (the connection's production path),
 //! `pointer_tests`, `ime_tests`, `ime_field_tests`, `activity_tests`, `links_tests`,
 //! `tab_id_tests`, `paste_tests`, `end_workspace_tests`, `key_tag_tests`,
-//! `key_text_tests`, `keypad_tests`, `overview_tests`, `preview_hold_tests`,
+//! `key_text_tests`, `keypad_tests`, `overview_tests`,
 //! `system_fonts_tests` and `tab_bar_tests`.
 
 #[cfg(test)]
@@ -114,9 +113,6 @@ mod paste_view;
 mod pointer;
 #[cfg(test)]
 mod pointer_tests;
-mod preview_hold;
-#[cfg(test)]
-mod preview_hold_tests;
 mod raise;
 mod render_changes;
 mod reopen_view;
@@ -713,10 +709,6 @@ pub struct ClientApp {
     /// The Overview's grouping, filter and search while it is closed: they
     /// last for the window's life (never saved), Status by default.
     overview_list: crate::overview::ListOptions,
-    /// The terminal the Overview's preview holds at its own size while it
-    /// has the keyboard, with the size last sent for it (see
-    /// `preview_hold`).
-    preview_hold: Option<(TerminalId, (u16, u16))>,
     /// The Overview request to open once connected (`AppOptions::overview`).
     pending_overview: Option<OverviewRequest>,
     /// Whether this window still has no workspace.
@@ -899,7 +891,6 @@ impl ClientApp {
             toasts: crate::toast::Toasts::default(),
             overview: None,
             overview_list: crate::overview::ListOptions::default(),
-            preview_hold: None,
             pending_overview: opts.overview,
             empty,
             raise: raise::RaiseUi::default(),
@@ -1117,9 +1108,6 @@ impl eframe::App for ClientApp {
         // Closing the window leaves the open dialog unanswered: a consent
         // dialog answers Not now.
         self.close_dialog();
-        // Before leaving: a terminal of another window gets its size back
-        // now (the server would also end the hold when the connection goes).
-        self.end_preview_hold();
         if self.life.detach() {
             self.send(ClientMsg::Detach);
         }

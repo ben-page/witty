@@ -495,8 +495,6 @@ pub struct TestClient {
     pub overview_requests: Vec<OverviewRequest>,
     /// Requests of `OpenOverview`s, in order.
     pub open_overviews: Vec<OverviewRequest>,
-    /// Terminals named by `SizeReleased`, in arrival order.
-    pub size_released: Vec<u64>,
     /// `HandedOff` arrived (a handoff attach was carried out in another window).
     pub handed_off: bool,
     /// The ids of every `Synced` that arrived, in order.
@@ -567,7 +565,6 @@ impl TestClient {
             raises: Vec::new(),
             overview_requests: Vec::new(),
             open_overviews: Vec::new(),
-            size_released: Vec::new(),
             handed_off: false,
             synced: Vec::new(),
             next_sync: 1,
@@ -682,7 +679,6 @@ impl TestClient {
             ServerMsg::OverviewRequest(r) => self.overview_requests.push(*r),
             ServerMsg::OpenOverview { request } => self.open_overviews.push(*request),
             ServerMsg::NeedsYou { count } => self.needs_you = Some(*count),
-            ServerMsg::SizeReleased { term } => self.size_released.push(term.0),
             ServerMsg::HandedOff => self.handed_off = true,
             ServerMsg::Synced { id } => self.synced.push(*id),
             ServerMsg::ForegroundBusy { term, busy } => {

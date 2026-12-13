@@ -6,18 +6,145 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use egui::{Event, Id, Key, LayerId, Modifiers, Order, PointerButton, Popup, Pos2, pos2};
+use egui::{Event, Id, Key, LayerId, Modifiers, Order, PointerButton, Popup, Pos2, Rect, pos2};
+use jetty_core::grid_dims;
 use jetty_protocol::{
-    ClientMsg, OverviewRequest, OverviewTab, OverviewTerminal, OverviewView, OverviewWorkspace,
-    SplitDir, StatusView, TabId, TerminalId, WindowId, WorkspaceId,
+    ClientMsg, LayoutNode, OverviewRequest, OverviewTab, OverviewTerminal, OverviewView,
+    OverviewWorkspace, SplitDir, StatusView, TabId, TerminalId, WindowId, WorkspaceId,
 };
 
 use super::ClientApp;
-use super::preview_hold_tests::{other_workspace, select_term};
-use super::test_support::{AREA, FrameIn, callback_rects, split, term, term_view};
+use super::test_support::{AREA, CELL_PX, FrameIn, callback_rects, split, term, term_view};
 use crate::mirror::test_views::update;
-use crate::overview::{CARD_GAP, GroupBy, Row, SEEN_DWELL, frame};
+use crate::overview::{CARD_GAP, Focus, GroupBy, Row, SEEN_DWELL, frame};
 use crate::test_events::press_with;
+
+/// The grid size a rect of points holds (one pixel per point in tests).
+fn dims(r: Rect) -> (u16, u16) {
+    let px = jetty_core::Rect {
+        x: 0.0,
+        y: 0.0,
+        w: r.width(),
+        h: r.height(),
+    };
+    grid_dims(px, CELL_PX.0, CELL_PX.1)
+}
+
+/// `t`'s pane grid size.
+pub(super) fn pane_size(app: &ClientApp, t: TerminalId) -> (u16, u16) {
+    dims(app.pane_rects(t).0)
+}
+
+pub(super) fn resize(t: TerminalId, (cols, rows): (u16, u16)) -> ClientMsg {
+    ClientMsg::Resize {
+        term: t,
+        cols,
+        rows,
+    }
+}
+
+/// The sent messages about terminal sizes.
+pub(super) fn size_msgs(sent: Vec<ClientMsg>) -> Vec<ClientMsg> {
+    sent.into_iter()
+        .filter(|m| matches!(m, ClientMsg::Resize { .. }))
+        .collect()
+}
+
+/// A workspace `other` with terminal 9, shown in window 2 (not this one).
+pub(super) fn other_workspace() -> OverviewWorkspace {
+    let mut tab = OverviewTab::default();
+    tab.id = TabId::from(12);
+    tab.terminals = [overview_term(term(9), StatusView::Idle)].into();
+    let mut other = OverviewWorkspace::default();
+    other.id = WorkspaceId::from(98);
+    other.name = jetty_protocol::WireName::cut("other");
+    other.window = Some(WindowId::from(2));
+    other.tabs = [tab].into();
+    other
+}
+
+/// Selects `t`'s row in the Overview, so the preview shows `t`.
+pub(super) fn select_term(app: &mut ClientApp, t: TerminalId) {
+    let ov = app.overview.as_mut().expect("open");
+    // Grouped by workspace every terminal has a row (by status the idle
+    // ones fold away).
+    ov.set_group(GroupBy::Workspace);
+    app.refresh_overview();
+    let ov = app.overview.as_mut().expect("open");
+    let row = ov
+        .rows()
+        .iter()
+        .position(|r| matches!(r, Row::Terminal { id, .. } if *id == t))
+        .expect("the terminal's row");
+    ov.select(row);
+    assert_eq!(app.previewed(), Some(t));
+}
+
+/// Moves the Overview's keys to `focus` as the user does: a frame with
+/// Ctrl+Tab, or Ctrl+Shift+Tab when `focus` is the previous one.
+pub(super) fn set_focus(app: &mut ClientApp, focus: Focus) {
+    let now = app.overview.as_ref().expect("open").focus();
+    if now == focus {
+        return;
+    }
+    let mods = if now.next() == focus {
+        Modifiers::CTRL
+    } else {
+        Modifiers::CTRL | Modifiers::SHIFT
+    };
+    app.frame(FrameIn::new(vec![press_with(Key::Tab, mods)]).after(0.1));
+    assert_eq!(app.overview.as_ref().expect("open").focus(), focus);
+}
+
+/// [`with_overview`] (terminals 1 and 2, the Overview open previewing 1)
+/// after one more window frame. `with_overview`'s frames ran the pane pass,
+/// which sent both panes' sizes, so this one sends none.
+pub(super) fn with_preview() -> ClientApp {
+    let mut app = with_overview();
+    select_term(&mut app, term(1));
+    app.frame(FrameIn::idle().after(0.1));
+    assert_eq!(size_msgs(app.take_sent()), vec![]);
+    app
+}
+
+#[test]
+fn focusing_the_preview_sends_no_resize() {
+    let mut app = with_preview();
+    set_focus(&mut app, Focus::Preview);
+    app.frame(FrameIn::idle().after(0.1));
+    // The frame also reports terminal 1 gaining the keyboard.
+    let sent = app.take_sent();
+    assert_eq!(size_msgs(sent.clone()), vec![], "{sent:?}");
+}
+
+#[test]
+fn the_pane_pass_sends_its_own_size_while_its_terminal_is_previewed() {
+    let mut app = with_preview();
+    set_focus(&mut app, Focus::Preview);
+    app.frame(FrameIn::idle().after(0.1));
+    app.take_sent();
+    // The panes change size under the Overview (the split moves): both
+    // terminals' sizes go out, terminal 1's, which the preview shows, too.
+    let mut ws = split(SplitDir::Right, term(1), term(2));
+    ws.tabs[0].layout.nodes = [
+        LayoutNode::Split {
+            dir: SplitDir::Right,
+            ratio: 0.3,
+        },
+        LayoutNode::Leaf(term(1)),
+        LayoutNode::Leaf(term(2)),
+    ]
+    .into();
+    app.show(ws);
+    for _ in 0..2 {
+        app.frame(FrameIn::idle().after(0.1));
+    }
+    let (one, two) = (pane_size(&app, term(1)), pane_size(&app, term(2)));
+    assert_eq!(
+        size_msgs(app.take_sent()),
+        vec![resize(term(1), one), resize(term(2), two)]
+    );
+}
 
 /// A spot on the scrim, outside the sheet.
 const ON_SCRIM: Pos2 = pos2(20.0, 20.0);
@@ -894,7 +1021,7 @@ fn paste_into_the_preview(bracketed: bool, text: &str) -> ClientApp {
         .position(|r| matches!(r, Row::Terminal { id, .. } if *id == term(3)))
         .expect("terminal 3's row");
     ov.select(row);
-    super::preview_hold_tests::set_focus(&mut app, crate::overview::overlay::Focus::Preview);
+    set_focus(&mut app, Focus::Preview);
     let ov = app.overview.as_mut().expect("open");
     let mut u = update(3, 1);
     u.modes.bracketed_paste = bracketed;

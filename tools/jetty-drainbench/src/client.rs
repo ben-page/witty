@@ -163,7 +163,6 @@ fn read_loop(
             | ServerMsg::SearchResult { .. }
             | ServerMsg::NeedsYou { .. }
             | ServerMsg::SearchMatches { .. }
-            | ServerMsg::SizeReleased { .. }
             | ServerMsg::HandedOff
             | ServerMsg::Link { .. }
             // Nothing in the bench sends `Sync`.
