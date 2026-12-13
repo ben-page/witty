@@ -34,8 +34,17 @@
 //!
 //! Every key, `Text`, `Paste` and IME event goes to the mode while it is on:
 //! none reaches a terminal.
+//!
+//! # Modules
+//! - `queue`: the queued motions, their bounded queue and the scroll in flight.
+//! - `motion`: row and word geometry, and the scroll a move needs.
+//!
+//! This file stays above 400 lines: the mode's one `impl` (key handling and view settling) is a single state machine.
 
-use egui::{Event, Key, Modifiers};
+mod motion;
+mod queue;
+
+use egui::{Event, Key};
 use jetty_config::{Action, Chord};
 use jetty_protocol::{DecodedCell, Pos, TerminalId};
 
@@ -43,6 +52,8 @@ use crate::cell::Cell;
 use crate::selection::{SelKind, Selection};
 use crate::shortcuts::match_action;
 use crate::term_view::{cell_of, cell_pos, pos_at};
+use motion::{along_row, motion, row_bounds, scroll_needed, step_off_spacer};
+use queue::{Flight, Motion, Move, MoveQueue};
 
 /// How long a scroll or reveal may go unseen before it expires, in seconds.
 pub const SETTLE_SECS: f64 = 0.25;
@@ -129,137 +140,6 @@ pub enum SelectOutcome {
     Consumed,
 }
 
-/// A cursor move.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Motion {
-    Left,
-    Right,
-    WordLeft,
-    WordRight,
-    Home,
-    End,
-    /// Viewport rows down (negative: up).
-    Rows(i32),
-}
-
-/// A move as pressed: the motion and whether Shift extended the selection.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Move {
-    motion: Motion,
-    extend: bool,
-}
-
-/// The moves waiting for the viewport, oldest first, at most
-/// [`MAX_QUEUED_MOVES`] (fixed capacity: pressing keys allocates nothing).
-/// Once a press is dropped, every later press is too until the queue
-/// empties, so what applies is always the first moves pressed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct MoveQueue {
-    moves: [Move; MAX_QUEUED_MOVES],
-    len: usize,
-    /// A press was dropped since the queue was last empty.
-    overflowed: bool,
-}
-
-impl MoveQueue {
-    const EMPTY: Self = Self {
-        moves: [Move {
-            motion: Motion::Rows(0),
-            extend: false,
-        }; MAX_QUEUED_MOVES],
-        len: 0,
-        overflowed: false,
-    };
-
-    fn is_empty(&self) -> bool {
-        self.len == 0
-    }
-
-    fn front(&self) -> Option<Move> {
-        self.moves[..self.len].first().copied()
-    }
-
-    /// Adds `m` behind the others; rows join the rows pressed just before
-    /// them alike (Shift held or not). False, and `m` dropped, when full or
-    /// when an earlier press was dropped (a join included).
-    fn push(&mut self, m: Move) -> bool {
-        if self.overflowed {
-            return false;
-        }
-        if let (Motion::Rows(n), Some(last)) = (m.motion, self.moves[..self.len].last_mut())
-            && let Motion::Rows(prev) = last.motion
-            && last.extend == m.extend
-        {
-            last.motion = Motion::Rows(prev.saturating_add(n));
-            return true;
-        }
-        let Some(slot) = self.moves.get_mut(self.len) else {
-            self.overflowed = true;
-            return false;
-        };
-        *slot = m;
-        self.len += 1;
-        true
-    }
-
-    /// Replaces the first move's rows (clamped to what can still be moved).
-    fn set_front_rows(&mut self, n: i32) {
-        if let Some(first) = self.moves[..self.len].first_mut() {
-            first.motion = Motion::Rows(n);
-        }
-    }
-
-    fn pop_front(&mut self) -> Option<Move> {
-        let first = self.front()?;
-        self.moves[..self.len].rotate_left(1);
-        self.len -= 1;
-        if self.len == 0 {
-            self.overflowed = false;
-        }
-        Some(first)
-    }
-
-    fn clear(&mut self) {
-        self.len = 0;
-        self.overflowed = false;
-    }
-}
-
-/// A scroll asked for and not yet seen in a view: where the viewport was
-/// when it was asked, and when it expires.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Flight {
-    /// Rows asked for (positive: back into history).
-    rows: i32,
-    /// The viewport's first row start then.
-    top: Option<Pos>,
-    /// Its display offset then.
-    viewport_offset: u32,
-    /// When it expires unseen.
-    deadline: f64,
-}
-
-impl Flight {
-    /// Whether `v` shows the scroll landed, or that it never will. Output
-    /// cannot fake a landing: at the live bottom it leaves the offset at 0
-    /// (an upward scroll from there makes it positive), and a scrolled-back
-    /// viewport stays on the text at its top. A viewport moved by the wheel
-    /// counts as landed, so the owed rows are measured afresh.
-    fn settled(&self, v: &SelectView<'_>) -> bool {
-        let moved = if self.viewport_offset == 0 {
-            v.viewport_offset > 0
-        } else {
-            v.row_starts.first().copied() != self.top
-        };
-        let no_room = if self.rows > 0 {
-            v.up_room() == 0
-        } else {
-            v.viewport_offset == 0
-        };
-        moved || no_room
-    }
-}
-
 /// Select mode on one terminal.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SelectMode {
@@ -291,15 +171,6 @@ pub fn start_pos(row_starts: &[Pos], cols: u16, cursor: Option<Cell>) -> Option<
     cursor
         .and_then(|cell| pos_at(row_starts, cols, cell))
         .or_else(|| row_starts.last().copied())
-}
-
-/// Whether `cell` belongs to a word: a letter or digit, or one of
-/// `word_chars` (the rule the server's word spans use).
-fn is_word_cell(cell: &DecodedCell, word_chars: &str) -> bool {
-    cell.text
-        .chars()
-        .next()
-        .is_some_and(|c| c.is_alphanumeric() || word_chars.contains(c))
 }
 
 impl SelectMode {
@@ -578,172 +449,11 @@ impl SelectMode {
     }
 }
 
-/// Where a move along the row (`Rows` excepted) from `at` lands.
-fn along_row(m: Motion, at: Cell, v: &SelectView<'_>) -> Cell {
-    let Cell { row, col } = at;
-    let cols = v.cols;
-    let on_row = |col| Cell { row, col };
-    match m {
-        Motion::Left => on_row(step_off_spacer(v, row, col.saturating_sub(1), false)),
-        Motion::Right => on_row(step_off_spacer(v, row, (col + 1).min(cols - 1), true)),
-        Motion::Home => on_row(0),
-        Motion::End => on_row(
-            (0..cols)
-                .rev()
-                .find(|&c| v.cell(row, c).is_some_and(|x| !x.text.trim().is_empty()))
-                .unwrap_or(0),
-        ),
-        Motion::WordLeft => word_left(v, at),
-        Motion::WordRight => word_right(v, at),
-        Motion::Rows(_) => at,
-    }
-}
-
-/// The move a key makes in a view of `rows` rows; `None` for any other key.
-/// Ctrl makes Left and Right word moves; Alt is no move.
-fn motion(key: Key, mods: Modifiers, rows: u16) -> Option<Motion> {
-    if mods.alt || mods.mac_cmd {
-        return None;
-    }
-    let page = i32::from(rows.max(1));
-    Some(match key {
-        Key::ArrowLeft if mods.ctrl => Motion::WordLeft,
-        Key::ArrowRight if mods.ctrl => Motion::WordRight,
-        Key::ArrowLeft => Motion::Left,
-        Key::ArrowRight => Motion::Right,
-        Key::ArrowUp => Motion::Rows(-1),
-        Key::ArrowDown => Motion::Rows(1),
-        Key::PageUp => Motion::Rows(-page),
-        Key::PageDown => Motion::Rows(page),
-        Key::Home => Motion::Home,
-        Key::End => Motion::End,
-        _ => return None,
-    })
-}
-
-/// How far rows may be owed from viewport row `row`: up to the oldest row of
-/// history, down to the live bottom. Scrolling does not change these bounds
-/// (it moves the row and the room together).
-fn row_bounds(row: u16, v: &SelectView<'_>) -> (i32, i32) {
-    let up_room = i64::from(v.up_room());
-    let down_room = i64::from(v.viewport_offset);
-    let last = i64::from(v.rows().saturating_sub(1));
-    let row = i64::from(row);
-    let clamp = |x: i64| i32::try_from(x).unwrap_or(if x < 0 { i32::MIN } else { i32::MAX });
-    (clamp(-(row + up_room)), clamp(last - row + down_room))
-}
-
-/// The scroll (positive: back into history) that brings viewport row
-/// `target` on screen, within the history and down to the live bottom.
-fn scroll_needed(target: i64, v: &SelectView<'_>) -> i32 {
-    let last = i64::from(v.rows().saturating_sub(1));
-    let rows = if target < 0 {
-        (-target).min(i64::from(v.up_room()))
-    } else if target > last {
-        -(target - last).min(i64::from(v.viewport_offset))
-    } else {
-        0
-    };
-    i32::try_from(rows).unwrap_or(0)
-}
-
-/// `col`, or its neighbour when it is a wide character's spacer: the next
-/// cell when moving `forward` (unless at the row's end), else the
-/// character's first cell.
-fn step_off_spacer(v: &SelectView<'_>, row: u16, col: u16, forward: bool) -> u16 {
-    if !v.cell(row, col).is_some_and(|c| c.wide_spacer) {
-        return col;
-    }
-    if forward && col + 1 < v.cols {
-        col + 1
-    } else {
-        col.saturating_sub(1)
-    }
-}
-
-/// Whether the viewport cell at flat index `i` (row-major) is part of a word;
-/// a spacer takes its wide character's class.
-fn word_at(v: &SelectView<'_>, i: usize) -> bool {
-    let cell = |i: usize| v.cells.get(i);
-    match cell(i) {
-        Some(c) if c.wide_spacer && i > 0 => {
-            cell(i - 1).is_some_and(|c| is_word_cell(c, v.word_chars))
-        }
-        Some(c) => is_word_cell(c, v.word_chars),
-        None => false,
-    }
-}
-
-/// Whether flat cells `i` and `i + 1` belong to one logical line: on the same
-/// row, or across a row edge the line wraps over (the next row continues
-/// the same line). A word never spans a hard line break, as the server's
-/// word spans never do.
-fn joined(v: &SelectView<'_>, i: usize) -> bool {
-    let cols = usize::from(v.cols.max(1));
-    if !(i + 1).is_multiple_of(cols) {
-        return true;
-    }
-    let row = i / cols;
-    match (v.row_starts.get(row), v.row_starts.get(row + 1)) {
-        (Some(this), Some(next)) => this.screen == next.screen && this.line == next.line,
-        _ => false,
-    }
-}
-
-/// The viewport cell at flat index `i`.
-fn cell_at(v: &SelectView<'_>, i: usize) -> Cell {
-    let cols = usize::from(v.cols.max(1));
-    Cell {
-        row: u16::try_from(i / cols).unwrap_or(u16::MAX),
-        col: u16::try_from(i % cols).unwrap_or(0),
-    }
-}
-
-/// The flat index (row-major) of viewport cell `at`.
-fn index_of(v: &SelectView<'_>, at: Cell) -> usize {
-    usize::from(at.row) * usize::from(v.cols) + usize::from(at.col)
-}
-
-/// The start of the next word after `at`, going on across the visible rows;
-/// the last cell when no word follows.
-fn word_right(v: &SelectView<'_>, at: Cell) -> Cell {
-    let n = usize::from(v.rows()) * usize::from(v.cols);
-    let mut i = index_of(v, at);
-    // The rest of the word under the cursor, up to its line's end.
-    while i < n && word_at(v, i) {
-        let goes_on = joined(v, i);
-        i += 1;
-        if !goes_on {
-            break;
-        }
-    }
-    while i < n && !word_at(v, i) {
-        i += 1;
-    }
-    cell_at(v, i.min(n.saturating_sub(1)))
-}
-
-/// The start of the word before `at` (or of the word it is in), going back
-/// across the visible rows; the first cell when none precedes.
-fn word_left(v: &SelectView<'_>, at: Cell) -> Cell {
-    let mut i = index_of(v, at);
-    if i == 0 {
-        return Cell::default();
-    }
-    i -= 1;
-    while i > 0 && !word_at(v, i) {
-        i -= 1;
-    }
-    while i > 0 && word_at(v, i - 1) && joined(v, i - 1) {
-        i -= 1;
-    }
-    cell_at(v, i)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::test_events::press_with;
+    use egui::Modifiers;
     use jetty_protocol::ScreenView;
 
     const COLS: u16 = 10;
