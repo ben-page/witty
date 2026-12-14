@@ -490,6 +490,7 @@ impl ClientApp {
         self.refresh_overview();
         self.send_seen(ctx, now);
         self.report_window_focus(ctx);
+        self.close_menus_on_focus_loss(ctx);
         // A keypad record must not outlive window focus: no
         // press can claim it, and it must not tag one after window focus returns
         // (`tag_keys` also drops what it drains next).

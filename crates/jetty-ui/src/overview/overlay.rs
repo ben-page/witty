@@ -184,9 +184,9 @@ impl OverviewState {
         self.menu.as_mut()
     }
 
-    /// Closes the row menu, if open: for a handler that moves the keys off it (Tab) or runs one of its actions. It
-    /// sends nothing; the menu's own keys and clicks go through the menu.
-    pub(super) fn close_menu(&mut self) {
+    /// Closes the row menu, if open: for a handler that moves the keys off it (Tab) or runs one of its actions, and
+    /// for the window losing focus. It sends nothing; the menu's own keys and clicks go through the menu.
+    pub(crate) fn close_menu(&mut self) {
         self.menu = None;
     }
 

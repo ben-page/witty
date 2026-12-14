@@ -6,6 +6,14 @@
 //! Overview, `ClientApp::surface`), and ends when the window loses focus, a
 //! dialog opens, or that surface changes: the Overview opened under it, by
 //! any route, or closed under it (`ClientApp::end_stale_mode`).
+//!
+//! A window losing focus closes every menu open in it before anything is
+//! drawn: egui's popups (the bar's menus and their submenus, the context
+//! menus, the tab bar's lists, a dialog's drop-downs) and the Overview's row
+//! menu; the Overview stays (`ClientApp::close_menus_on_focus_loss`). The
+//! signal is the pass's `WindowFocused(false)` event, not the window's
+//! unfocused state: a menu opened by the click that focuses the window stays
+//! open if the focus arrives a pass late. `focus_tests` holds its tests.
 
 use super::ClientApp;
 use crate::command::Command;
@@ -70,6 +78,24 @@ impl ClientApp {
             self.run(c);
         }
         consumed > 0
+    }
+
+    /// Closes every menu open in the window when this pass's events hold
+    /// `WindowFocused(false)`: egui's popups and the Overview's row menu (the
+    /// Overview stays). From `frame_free_logic`, before anything is drawn.
+    pub(super) fn close_menus_on_focus_loss(&mut self, ctx: &egui::Context) {
+        let lost = ctx.input(|i| {
+            i.events
+                .iter()
+                .any(|e| matches!(e, egui::Event::WindowFocused(false)))
+        });
+        if !lost {
+            return;
+        }
+        egui::Popup::close_all(ctx);
+        if let Some(ov) = &mut self.overview {
+            ov.close_menu();
+        }
     }
 
     /// Whether the menu chords and the Alt tap work now: while an input
@@ -147,6 +173,8 @@ pub(super) fn route_in_menu_mode(
     (commands, consumed)
 }
 
+#[cfg(test)]
+mod focus_tests;
 #[cfg(test)]
 mod tests {
     use super::super::test_support::FrameIn;
@@ -304,7 +332,7 @@ mod tests {
     /// A window with two tabs: tab 0 splits terminals 1 and 2 (1 focused),
     /// tab 1 holds terminal 3 alone; terminal 99 is the shown scratch
     /// terminal.
-    fn two_tabs() -> ClientApp {
+    pub(super) fn two_tabs() -> ClientApp {
         use super::super::test_support::{split, term, with_scratch};
         use jetty_protocol::{LayoutNode, SplitDir, TabView};
         let mut ws = with_scratch(split(SplitDir::Right, term(1), term(2)), term(99));
@@ -320,7 +348,7 @@ mod tests {
     }
 
     /// One window frame a second after the last, with `events`.
-    fn menu_frame(app: &mut ClientApp, events: Vec<Event>) -> egui::FullOutput {
+    pub(super) fn menu_frame(app: &mut ClientApp, events: Vec<Event>) -> egui::FullOutput {
         app.frame(events)
     }
 
@@ -344,7 +372,7 @@ mod tests {
     }
 
     /// Where menu mode drew the entry `label` (after its key badge).
-    fn entry_at(out: &egui::FullOutput, label: &str) -> Pos2 {
+    pub(super) fn entry_at(out: &egui::FullOutput, label: &str) -> Pos2 {
         super::super::test_support::shapes(out)
             .into_iter()
             .find_map(|s| match s {
@@ -365,7 +393,7 @@ mod tests {
     }
 
     /// The pointer moves to `at` in one frame and clicks there in the next.
-    fn click(app: &mut ClientApp, at: Pos2) {
+    pub(super) fn click(app: &mut ClientApp, at: Pos2) {
         menu_frame(app, vec![Event::PointerMoved(at)]);
         menu_frame(app, crate::test_events::click_at(at));
     }
