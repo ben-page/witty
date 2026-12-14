@@ -10,7 +10,9 @@
 
 use std::borrow::Cow;
 
-use egui::{Frame, Margin, Response, Role, Sense, Stroke, TextEdit, Ui, WidgetInfo, pos2, vec2};
+use egui::{
+    Button, Frame, Margin, Response, Role, Sense, Stroke, TextEdit, Ui, WidgetInfo, pos2, vec2,
+};
 use jetty_config::{Entry, Kind, SettingValue};
 use jetty_render::FontFamilies;
 
@@ -93,7 +95,7 @@ pub(super) fn control(ui: &mut Ui, e: &'static Entry, cx: &mut RowCtx<'_>) -> bo
                 .then_some(SettingValue::Bool(on))
         }
         (Kind::Choice(choices), SettingValue::Str(now)) if choices.len() <= 3 => {
-            segmented(ui, choices, now, chrome)
+            segmented(ui, choices, now, None, chrome).map(|v| SettingValue::Str(v.to_owned()))
         }
         (Kind::Choice(choices), SettingValue::Str(now)) => {
             let shown = choices
@@ -294,14 +296,18 @@ fn toggle(ui: &mut Ui, on: &mut bool, chrome: &ChromeColors) -> Response {
 }
 
 /// A segmented control: each choice's display name in a field's trough and
-/// border, the current one filled in the accent with `accent_text`; a hovered
-/// choice is filled in `hover`. The choices have no border of their own.
-fn segmented(
+/// border, the current one (`now`) filled in the accent with
+/// `accent_text`; a hovered choice is filled in `hover`. The choices have no
+/// border of their own. `disabled`: a choice's value, drawn disabled, and
+/// what it says on hover. Laid out right to left, as the control column is.
+/// The value of the choice clicked.
+pub(super) fn segmented(
     ui: &mut Ui,
     choices: &[(&'static str, &'static str)],
     now: &str,
+    disabled: Option<(&str, &str)>,
     chrome: &ChromeColors,
-) -> Option<SettingValue> {
+) -> Option<&'static str> {
     let mut picked = None;
     Frame::new()
         .fill(chrome.field)
@@ -324,8 +330,15 @@ fn segmented(
             // The control column is right to left: the last choice is
             // added first, so they read left to right.
             for &(value, name) in choices.iter().rev() {
-                if ui.selectable_label(value == now, name).clicked() {
-                    picked = Some(SettingValue::Str(value.to_owned()));
+                let off = disabled.filter(|(v, _)| *v == value);
+                let choice = Button::selectable(value == now, name);
+                let resp = ui.add_enabled(off.is_none(), choice);
+                let resp = match off {
+                    Some((_, why)) => resp.on_disabled_hover_text(why),
+                    None => resp,
+                };
+                if resp.clicked() {
+                    picked = Some(value);
                 }
             }
         });

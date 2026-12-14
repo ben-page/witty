@@ -1,6 +1,9 @@
 //! The drop-down control: its shell, the drop-down of names (fonts,
 //! profiles) and the name picker, whose popups lay out only the rows in view.
 
+use std::fmt::Debug;
+use std::hash::Hash;
+
 use egui::emath::GuiRounding as _;
 use egui::{Color32, ComboBox, FontSelection, Margin, TextStyle, Ui};
 use jetty_config::SettingValue;
@@ -10,17 +13,18 @@ use crate::chrome::{ChromeColors, field_look, menu_styles};
 /// A drop-down's width, in points.
 const DROP_W: f32 = 190.0;
 
-/// A drop-down showing `shown`, in a field's look; `add` fills its list and
-/// returns a pick.
+/// A drop-down showing `shown`, in a field's look, its id from `id_salt`
+/// (a setting's key, or what names a profile's field); `add` fills its list
+/// and returns a pick.
 pub(super) fn drop_down<R>(
     ui: &mut Ui,
-    key: &'static str,
+    id_salt: impl Hash + Debug,
     shown: &str,
     chrome: &ChromeColors,
     add: impl FnOnce(&mut Ui) -> Option<R>,
 ) -> Option<R> {
     let popup = menu_styles(ui.ctx(), chrome).popup;
-    let combo = ComboBox::from_id_salt(("jetty-settings", key))
+    let combo = ComboBox::from_id_salt(("jetty-settings", id_salt))
         .selected_text(shown)
         .width(DROP_W)
         .truncate()

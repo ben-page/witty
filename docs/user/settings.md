@@ -94,6 +94,20 @@ changes while the dialog is open, a profile you edited (matched by name) keeps y
 if the file's change clashes with your edit, the edit is undone and the page says so. The dialog's search finds the
 page by "profile" or "launch".
 
+A profile's page edits its keys, a dot marking each field that differs from the file. Name, Icon (up to 4 characters,
+shown in menus) and Command (the program and its arguments, quoted as a shell would; blank runs your shell) are text
+fields. Starts in is This terminal's folder or A folder, with the folder's path under it (`~`, `~/…` or an absolute
+path); picking A folder starts at `~`. Environment lists the profile's variables, a name and a value each, in the order
+you give them; × removes one and + Add variable adds one. Shortcut shows the profile's shortcut; change it in
+`config.toml`. Agent is None, an agent Jetty knows (Claude Code), or an id Jetty doesn't list, shown as is and kept. A
+split starts is Automatic (the same profile when it runs your shell, else the default profile), The same profile or The
+default profile; The same profile is not offered with an agent, nor an agent while a split starts the same profile.
+Each field is checked as the file is: a text the file would refuse (a duplicate name, a fifth icon character, a
+relative folder, an empty or repeated variable name) shows the file's own error message under the field, and Save
+waits until you fix it. Save changes only the changed lines of an edited profile. Adding, deleting, duplicating or
+moving a profile rewrites the `[[profiles]]` tables where they were, and comments inside them are lost (the comment
+above the first one stays).
+
 A text field with an error shows what is wrong under it. Save waits until you fix it, and Cancel or Escape asks
 "Discard changes?" first.
 When the file has errors, a banner at the top of the dialog lists the first ten, then "and N more", until a reload has

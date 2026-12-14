@@ -35,7 +35,7 @@ pub(super) const DOWN: (&str, &str) = ("↓", "Move down");
 /// A list row's remove button: its glyph and what it does.
 const REMOVE: (&str, &str) = ("×", "Remove");
 /// A list row's buttons' least width, in points: the three glyphs differ.
-const LIST_BUTTON_W: f32 = 24.0;
+pub(super) const LIST_BUTTON_W: f32 = 24.0;
 
 /// A one-line monospace text field showing `field`'s text, as wide as the
 /// control column, with `placeholder` while it is empty, in a field's look
@@ -54,9 +54,34 @@ pub(super) fn text_field(
     chrome: &ChromeColors,
     parse: impl FnOnce(&str) -> Result<SettingValue, String>,
 ) -> Option<SettingValue> {
-    let mut text = field.text().to_owned();
-    let width = ui.available_width();
     let problem = field.problem().is_some();
+    let text = text_input(ui, id_salt, field.text(), problem, placeholder, chrome)?;
+    let value = field.edit(text, parse);
+    problem_moved(ui, problem, field.problem().is_some());
+    value
+}
+
+/// Asks for the next frame when a field's problem came or went (`before`,
+/// `after`): its border was chosen before the text was checked.
+pub(super) fn problem_moved(ui: &Ui, before: bool, after: bool) {
+    if before != after {
+        ui.ctx().request_repaint();
+    }
+}
+
+/// The text field [`text_field`] draws, showing `text`, as wide as the
+/// space `ui` has, bordered in the error colour while `problem`. The text
+/// as the user edited it, in a frame they changed it.
+pub(super) fn text_input(
+    ui: &mut Ui,
+    id_salt: impl Hash + Debug,
+    text: &str,
+    problem: bool,
+    placeholder: &str,
+    chrome: &ChromeColors,
+) -> Option<String> {
+    let mut text = text.to_owned();
+    let width = ui.available_width();
     let changed = field_look(ui, chrome, |ui| {
         if problem {
             let stroke = Stroke::new(1.0, error_colour(ui.visuals().dark_mode));
@@ -74,14 +99,7 @@ pub(super) fn text_field(
             .desired_width(width);
         ui.add(edit).changed()
     });
-    if !changed {
-        return None;
-    }
-    let value = field.edit(text, parse);
-    if field.problem().is_some() != problem {
-        ui.ctx().request_repaint();
-    }
-    value
+    changed.then_some(text)
 }
 
 /// The message area under a text field's row: [`MESSAGE_LINES`] lines of

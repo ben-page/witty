@@ -231,3 +231,18 @@ fn retain_drops_fields_of_gone_rows() {
     fields.retain(|_| false);
     assert!(fields.texts.is_empty() && fields.envs.is_empty());
 }
+
+#[test]
+fn reset_forgets_a_text_with_a_problem() {
+    let (id, p) = first_id();
+    let s = state();
+    let mut fields = ProfileFields::default();
+    assert_eq!(
+        fields.edit(id, ProfileText::Folder, "relative".into(), &s, 0),
+        None
+    );
+    assert_eq!(fields.first_problem([id]), Some(id));
+    fields.reset(id, ProfileText::Folder);
+    assert_eq!(fields.first_problem([id]), None);
+    assert_eq!(fields.text(id, ProfileText::Folder, &p).text(), "");
+}

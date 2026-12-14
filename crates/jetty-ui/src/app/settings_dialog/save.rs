@@ -22,7 +22,8 @@ const SAVE_BACKSTOP: Duration = Duration::from_millis(100);
 impl ClientApp {
     /// Save: hands the draft to the writer thread. An empty draft closes
     /// without writing. Does nothing while a Save is pending, or while a
-    /// text field's text has a problem (its button is disabled then): the
+    /// text field's text has a problem, a profile's included (its button is
+    /// disabled then): the
     /// window waits for one answer at a time, and never saves a value other
     /// than the one a field shows.
     pub(super) fn save_settings(&mut self) {
@@ -32,7 +33,7 @@ impl ClientApp {
         let Some(Dialog::Settings(d)) = self.dialog.as_mut() else {
             return;
         };
-        if d.fields.first_problem().is_some() {
+        if d.field_problem().is_some() {
             return;
         }
         let edits = d.draft.edits();

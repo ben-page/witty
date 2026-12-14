@@ -45,12 +45,12 @@ fn wheel_at(at: Pos2, dy: f32) -> Vec<Event> {
 }
 
 /// A page scroll far enough to reach the page's end.
-const TO_END: f32 = -5000.0;
+pub(super) const TO_END: f32 = -5000.0;
 /// A page scroll far enough to reach the page's top.
 const TO_TOP: f32 = 5000.0;
 
 /// Scrolls the page by `dy` points (negative: down), then lets it settle.
-fn scroll(app: &mut ClientApp, dy: f32) {
+pub(super) fn scroll(app: &mut ClientApp, dy: f32) {
     app.show_dialog(big(), 2, Vec::new());
     let d = dialog_rect(app);
     let at = Pos2::new(pane_left(app) + 100.0, d.center().y);
@@ -81,7 +81,7 @@ fn type_into(app: &mut ClientApp, label: &str, events: Vec<Event>) -> egui::Full
 
 /// Selects the whole text of the focused field, then types `t` over it
 /// (nothing typed for an empty `t`: the text is deleted).
-fn replace_with(t: &str) -> Vec<Event> {
+pub(super) fn replace_with(t: &str) -> Vec<Event> {
     let mut events = vec![press_with(Key::A, Modifiers::COMMAND)];
     if t.is_empty() {
         events.push(press(Key::Backspace));
@@ -92,7 +92,7 @@ fn replace_with(t: &str) -> Vec<Event> {
 }
 
 /// Whether a text holding `part` is drawn in `out`.
-fn drawn(out: &egui::FullOutput, part: &str) -> bool {
+pub(super) fn drawn(out: &egui::FullOutput, part: &str) -> bool {
     texts(out).iter().any(|(t, _)| t.contains(part))
 }
 

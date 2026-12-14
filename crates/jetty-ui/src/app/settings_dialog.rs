@@ -18,8 +18,8 @@
 //! `shortcuts_page` the Shortcuts page, `recorder` the recording of a
 //! shortcut from the keyboard: the recorder, its chord button and the
 //! question asked under a row, `menu_keys` the Menu shortcut keys row's
-//! own rule, and `profiles_page` the Profiles page: the list, and a
-//! profile's own page.
+//! own rule, `profiles_page` the Profiles page: the list, and a
+//! profile's own page, and `profile_page` that page's fields.
 
 use jetty_config::{Category, Entry, Settings, entry};
 use jetty_protocol::{ClientMsg, LaunchPlace};
@@ -44,6 +44,7 @@ mod editors;
 mod menu_keys;
 mod numbers;
 mod page;
+mod profile_page;
 mod profiles_page;
 mod prompt;
 mod recorder;
@@ -176,6 +177,25 @@ impl SettingsDialog {
         }
     }
 
+    /// Why Save is held back by a text: the first catalogue field with a
+    /// problem says `<label> has an error: fix it to save`, else the first
+    /// profile in the list with a field problem says `Profile "<name>" has
+    /// an error: fix it to save`, `<name>` being the draft's. `None` while
+    /// every text is a value.
+    pub(super) fn field_problem(&self) -> Option<String> {
+        if let Some(e) = self.fields.first_problem() {
+            return Some(format!("{} has an error: fix it to save", e.label));
+        }
+        let profiles = self.draft.profiles();
+        let order = (0..profiles.list().len()).filter_map(|i| profiles.id_at(i));
+        let id = self.profile_fields.first_problem(order)?;
+        let name = profiles
+            .index_of(id)
+            .and_then(|i| profiles.list().get(i))
+            .map_or("", |p| p.name.as_str());
+        Some(format!("Profile \"{name}\" has an error: fix it to save"))
+    }
+
     /// Whether a shortcut row is recording: the window then sends no
     /// clipboard request for a press, which the row records instead.
     pub(super) fn is_recording(&self) -> bool {
@@ -249,7 +269,7 @@ impl ClientApp {
             // lost: nothing to ask. A text with a problem is not in the
             // draft, but closing would lose it too.
             SettingsOutcome::Cancel
-                if (d.draft.is_dirty() || d.fields.first_problem().is_some()) && !d.saving =>
+                if (d.draft.is_dirty() || d.field_problem().is_some()) && !d.saving =>
             {
                 d.confirm_discard = true;
             }

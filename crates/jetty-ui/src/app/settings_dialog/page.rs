@@ -24,11 +24,11 @@ use crate::settings_dialog::shortcuts::{LockedBy, ShortcutQuestion};
 use crate::settings_state::SettingsFileError;
 
 /// The space above and below each row, in points.
-const ROW_PAD: f32 = 9.0;
+pub(super) const ROW_PAD: f32 = 9.0;
 /// The widest a row's control column gets, in points.
 const CONTROL_W: f32 = 230.0;
 /// The space between a row's label column and its control, in points.
-const ROW_GAP: f32 = 16.0;
+pub(super) const ROW_GAP: f32 = 16.0;
 /// The width kept before each label for the changed dot, in points.
 pub(super) const DOT_W: f32 = 8.0;
 /// The changed dot's radius, in points.

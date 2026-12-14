@@ -11,7 +11,8 @@
 //! `Duplicate` ×, the row buttons ([`list_button`]). ↑ is disabled on the
 //! first row, ↓ on the last and × while one profile is left, all still
 //! drawn. A click on a name or a command opens the profile's page: `‹
-//! Profiles`, back to the list, then its name.
+//! Profiles`, back to the list, then its name, then its fields
+//! ([`super::profile_page`]).
 //!
 //! While `[keys]` or `[[profiles]]` has an error, the list and every
 //! profile's page show the read-only line with Open config.toml above them,
@@ -24,11 +25,11 @@ use egui::{
 };
 use jetty_config::{Category, Profile, join_command};
 
-use super::SettingsDialog;
 use super::draw::{RADIUS, TITLE_PT};
 use super::editors::{DOWN, UP, list_button};
 use super::page::{DOT_R, DOT_W, PaneOutcome, SMALL_PT, page_title};
 use super::prompt::{error_colour, read_only_notice};
+use super::{SettingsDialog, profile_page};
 use crate::chrome::{ChromeColors, EDGE_W};
 use crate::settings_dialog::list_op::ListOp;
 use crate::settings_dialog::profiles::{RowId, shortcut_texts};
@@ -67,8 +68,8 @@ pub(super) fn profiles_page(
     let open = d
         .profile_page
         .and_then(|id| Some((id, d.draft.profiles().index_of(id)?)));
-    if let Some((_, i)) = open {
-        profile_page(ui, d, i, locked, chrome)
+    if let Some((id, i)) = open {
+        profile_page(ui, d, (id, i), locked, chrome)
     } else {
         d.profile_page = None;
         list(ui, d, locked, chrome)
@@ -327,13 +328,13 @@ fn carry_out(d: &mut SettingsDialog, did: &ListDid, editable: bool) -> bool {
     changed
 }
 
-/// The page of the profile at `i`: `‹ Profiles` (back to the list) and the
-/// profile's name, then the read-only line while `locked`. What the user
-/// did.
+/// The page of the profile at `i` (the row `id`): `‹ Profiles` (back to
+/// the list) and the profile's name, then the read-only line while
+/// `locked`, then its fields ([`profile_page::fields`]). What the user did.
 fn profile_page(
     ui: &mut Ui,
     d: &mut SettingsDialog,
-    i: usize,
+    (id, i): (RowId, usize),
     locked: Option<LockedBy>,
     chrome: &ChromeColors,
 ) -> PaneOutcome {
@@ -357,7 +358,9 @@ fn profile_page(
     ui.add_space(4.0);
     if let Some(l) = locked {
         out.open_config = read_only_notice(ui, l.read_only_line(), chrome);
+        ui.add_space(4.0);
     }
+    out.changed = profile_page::fields(ui, d, id, i, locked.is_none(), chrome);
     if back {
         d.profile_page = None;
     }

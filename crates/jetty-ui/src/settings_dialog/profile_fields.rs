@@ -4,10 +4,6 @@
 //! ([`profile_problems`]); otherwise the first message shows under the field
 //! and the text stays as typed. A check runs when a text changes, never every
 //! frame. Pure.
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the profile's page and Save use it next")
-)]
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -269,6 +265,13 @@ impl ProfileFields {
             Ok(value)
         });
         applied
+    }
+
+    /// Forgets the text of `which` of the row `id`, problem and all: the
+    /// field shows the profile's value again (a folder field the folder
+    /// choice has just disabled).
+    pub(crate) fn reset(&mut self, id: RowId, which: ProfileText) {
+        self.texts.remove(&(id, which));
     }
 
     /// The environment rows of the row `id`, following `p`.

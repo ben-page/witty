@@ -3,13 +3,17 @@
 //! profile`, a profile's page and the ways back to the list, the read-only
 //! state while `[keys]` or `[[profiles]]` has an error (the Default profile
 //! row's too), a reload under the page, the search's link, and a Save of
-//! the built-ins.
+//! the built-ins. A profile's page: its fields, each checked as the loader
+//! checks it, Save held back while one has an error, and a Save that edits
+//! the profile in place.
 
-use jetty_config::Profile;
+use egui::{Event, Key};
+use jetty_config::{Profile, ProfileCwd, ProfileSplit};
 
-use super::editors::button_on_row;
+use super::editors::{TO_END, button_on_row, drawn, replace_with, scroll};
 use super::*;
 use crate::settings_dialog::shortcuts::LockedBy;
+use crate::test_events::press;
 
 /// The line above the list while `[[profiles]]` has an error.
 const PROFILES_ERROR: &str =
@@ -445,4 +449,345 @@ fn built_ins_show_and_one_edit_writes_them_all() {
         .map(|p| p.name)
         .collect();
     assert_eq!(back, ["Claude Code here", "Shell"]);
+}
+
+/// Notes' page's state: [`base`], with Notes' `icon = "N"`, `cwd =
+/// "~/notes"` and `env = { EDITOR = "nvim", "A B" = "x y" }`.
+fn notes_settings() -> Settings {
+    let mut s = base();
+    let notes = &mut s.profiles[1];
+    notes.icon = Some("N".into());
+    notes.cwd = ProfileCwd::Fixed("~/notes".into());
+    notes.env.insert("EDITOR".into(), "nvim".into());
+    notes.env.insert("A B".into(), "x y".into());
+    s
+}
+
+/// An app with the dialog open on the page of `settings`' profile `name`.
+fn page_app(settings: Settings, name: &str) -> ClientApp {
+    let mut app = profiles_app(settings);
+    open_page(&mut app, name);
+    app
+}
+
+/// Opens the page of the draft's profile `name`.
+fn open_page(app: &mut ClientApp, name: &str) {
+    let d = the_dialog(app);
+    let profiles = d.draft.profiles();
+    let i = profiles.list().iter().position(|p| p.name == name);
+    d.profile_page = i.and_then(|i| profiles.id_at(i));
+    assert!(d.profile_page.is_some(), "{name}'s row");
+}
+
+/// The draft's profile at `i`.
+fn profile(app: &mut ClientApp, i: usize) -> Profile {
+    the_dialog(app).draft.profiles().list()[i].clone()
+}
+
+/// Clicks at `at`, then gives the frame after it `events`; that frame's
+/// output, once settled.
+fn type_at(app: &mut ClientApp, at: egui::Pos2, events: Vec<Event>) -> egui::FullOutput {
+    click(app, big(), at);
+    app.show_dialog(big(), 2, events);
+    frame(app)
+}
+
+/// Clicks into the field on the row labelled `label`, then gives it
+/// `events`.
+fn type_into(app: &mut ClientApp, label: &str, events: Vec<Event>) -> egui::FullOutput {
+    let out = frame(app);
+    let at = control(&out, label).center();
+    type_at(app, at, events)
+}
+
+/// Clicks into the field showing `shown`, then gives it `events`.
+fn type_over(app: &mut ClientApp, shown: &str, events: Vec<Event>) -> egui::FullOutput {
+    let out = frame(app);
+    let at = text(&out, shown).1.center();
+    type_at(app, at, events)
+}
+
+/// The path field's placeholder.
+const FOLDER_HINT: &str = "~, ~/… or an absolute path";
+/// The control under the environment's rows.
+const ADD_VARIABLE: &str = "+ Add variable";
+
+/// Whether the smallest rect drawn around `label` is filled in the
+/// accent: a selected segment.
+fn selected(app: &ClientApp, out: &egui::FullOutput, label: &str) -> bool {
+    let at = button(out, label);
+    shapes(out).into_iter().any(|s| match s {
+        Shape::Rect(r) => r.rect == at && r.fill == app.chrome.accent,
+        _ => false,
+    })
+}
+
+#[test]
+fn the_page_shows_every_field() {
+    let mut app = page_app(notes_settings(), "Notes");
+    let out = frame(&mut app);
+    assert!(selected(&app, &out, "A folder"), "A folder is selected");
+    assert!(!selected(&app, &out, "This terminal's folder"));
+    let seen = pane_texts(&mut app, big());
+    for t in [
+        BACK,
+        "Notes",
+        "N",
+        "nvim notes.md",
+        "A folder",
+        "~/notes",
+        "A B",
+        "x y",
+        "EDITOR",
+        "nvim",
+        ADD_VARIABLE,
+        "Ctrl+Shift+K",
+        "None",
+        "Automatic",
+        "Name",
+        "Icon",
+        "Up to 4 characters, shown in menus",
+        "Command",
+        "Program and arguments; blank runs your shell",
+        "Starts in",
+        "Environment",
+        "Set for this profile's terminals",
+        "Shortcut",
+        "Backspace sets Automatic",
+        "Agent",
+        "A split starts",
+        "Automatic: the same profile when it runs your shell, else the default profile",
+    ] {
+        assert!(seen.iter().any(|s| s == t), "{t:?} in {seen:?}");
+    }
+    // The file's variables in the order the rows show them.
+    let at = |t: &str| seen.iter().position(|s| s == t);
+    assert!(at("A B") < at("EDITOR"), "{seen:?}");
+    assert!(!the_dialog(&mut app).draft.is_dirty());
+}
+
+#[test]
+fn typing_a_name_renames_the_profile_and_the_heading() {
+    let mut settings = notes_settings();
+    settings.default_profile = Some("Notes".into());
+    let mut app = page_app(settings, "Notes");
+    let out = type_into(&mut app, "Name", replace_with("Work"));
+    assert_eq!(names(&mut app), ["Shell", "Work", "Box"]);
+    assert!(on_line(&out, BACK, "Work"), "the heading");
+    let default = entry("default_profile").expect("entry");
+    assert_eq!(
+        the_dialog(&mut app).draft.value(default),
+        SettingValue::Str("Work".into())
+    );
+    click_text(&mut app, BACK);
+    let out = frame(&mut app);
+    assert!(in_pane(&app, &out, "Work"), "the list");
+}
+
+#[test]
+fn a_duplicate_name_is_refused_and_moves_nothing() {
+    let mut app = page_app(notes_settings(), "Shell");
+    let out = frame(&mut app);
+    let icon = text(&out, "Icon").1;
+    let out = type_into(&mut app, "Name", replace_with("Notes"));
+    assert!(
+        drawn(&out, "duplicate profile name \"Notes\""),
+        "the message"
+    );
+    assert_eq!(text(&out, "Icon").1, icon, "the rows below stay");
+    assert!(!the_dialog(&mut app).draft.is_dirty());
+    // Save is disabled, and says why.
+    let at = button(&out, "Save").center();
+    app.show_dialog(big(), 1, vec![Event::PointerMoved(at)]);
+    let out = app.show_dialog(big(), 2, Vec::new());
+    assert!(
+        drawn(&out, "Profile \"Shell\" has an error: fix it to save"),
+        "the disabled Save says why"
+    );
+    click_button(&mut app, "Save");
+    assert!(app.dialog.is_open(), "Save is disabled");
+    app.save_settings();
+    assert!(!app.settings.is_saving(), "save_settings sends nothing");
+    // Closing asks first: the text would be lost.
+    app.show_dialog(big(), 4, vec![press(Key::Escape)]);
+    let out = frame(&mut app);
+    assert!(drawn(&out, "Discard changes?"), "Escape asks first");
+    click(&mut app, big(), button(&out, "Keep editing").center());
+    // Cleared, then typed again.
+    type_into(&mut app, "Name", replace_with(""));
+    app.show_dialog(big(), 2, vec![Event::Text("Sh".into())]);
+    let out = frame(&mut app);
+    assert_eq!(names(&mut app), ["Sh", "Notes", "Box"]);
+    let field = control(&out, "Name");
+    let left = pane_left(&app);
+    let between = texts(&out)
+        .into_iter()
+        .filter(|(_, r)| r.left() >= left && r.top() >= field.bottom() && r.bottom() <= icon.top())
+        .collect::<Vec<_>>();
+    assert!(between.is_empty(), "no message: {between:?}");
+    assert_eq!(text(&out, "Icon").1, icon, "the rows below stay");
+}
+
+#[test]
+fn the_field_checks_reach_the_page() {
+    for (label, typed, message) in [
+        ("Icon", "abcde", "longer than 4 characters"),
+        ("Command", "''", "command must name a program"),
+    ] {
+        let mut app = page_app(notes_settings(), "Notes");
+        let out = type_into(&mut app, label, replace_with(typed));
+        assert!(drawn(&out, message), "{label}: {message}");
+        assert!(!the_dialog(&mut app).draft.is_dirty(), "{label}");
+    }
+    let mut app = page_app(notes_settings(), "Notes");
+    let out = type_over(&mut app, "~/notes", replace_with("relative"));
+    assert!(drawn(&out, "invalid cwd"), "the folder's message");
+    assert!(!the_dialog(&mut app).draft.is_dirty(), "folder");
+    let mut app = page_app(notes_settings(), "Notes");
+    type_into(&mut app, "Command", replace_with("ssh 'my box'"));
+    assert_eq!(
+        profile(&mut app, 1).command,
+        Some(vec!["ssh".into(), "my box".into()])
+    );
+}
+
+#[test]
+fn starts_in_switches_and_keeps_the_path_row() {
+    let mut app = page_app(notes_settings(), "Notes");
+    let out = frame(&mut app);
+    let path = button(&out, "~/notes");
+    click_text(&mut app, "This terminal's folder");
+    assert_eq!(profile(&mut app, 1).cwd, ProfileCwd::Current);
+    let out = frame(&mut app);
+    assert!(selected(&app, &out, "This terminal's folder"));
+    assert_eq!(button(&out, FOLDER_HINT), path, "the path field stays");
+    // Disabled: typing into it does nothing.
+    let out = type_at(&mut app, path.center(), vec![Event::Text("/srv".into())]);
+    assert!(!drawn(&out, "/srv"), "nothing typed");
+    assert_eq!(profile(&mut app, 1).cwd, ProfileCwd::Current);
+    click_text(&mut app, "A folder");
+    assert_eq!(profile(&mut app, 1).cwd, ProfileCwd::Fixed("~".into()));
+    let out = frame(&mut app);
+    assert_eq!(button(&out, "~"), path, "the path field shows ~");
+}
+
+#[test]
+fn environment_rows_on_the_page() {
+    let mut app = page_app(notes_settings(), "Notes");
+    scroll(&mut app, TO_END);
+    click_text(&mut app, ADD_VARIABLE);
+    // The new row has no name: Save waits (with no edit, it would close).
+    click_button(&mut app, "Save");
+    assert!(app.dialog.is_open(), "Save is disabled");
+    type_over(&mut app, "NAME", vec![Event::Text("FOO".into())]);
+    let out = type_over(&mut app, "value", vec![Event::Text("1".into())]);
+    let order = tops(&out, &["A B", "EDITOR", "FOO"]);
+    assert!(ascending(&order), "{order:?}");
+    let env = profile(&mut app, 1).env;
+    assert_eq!(env.len(), 3, "{env:?}");
+    assert_eq!(env.get("FOO").map(String::as_str), Some("1"));
+    let at = button_on_row(&out, "A B", "×").center();
+    click(&mut app, big(), at);
+    let env = profile(&mut app, 1).env;
+    assert_eq!(
+        env.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["EDITOR", "FOO"]
+    );
+    let out = frame(&mut app);
+    assert!(!texts(&out).iter().any(|(t, _)| t == "A B"), "A B is gone");
+}
+
+/// Opens the Agent drop-down, at the page's end, and clicks `entry` in it.
+fn pick_agent(app: &mut ClientApp, entry: &str) {
+    scroll(app, TO_END);
+    let out = frame(app);
+    click(app, big(), control(&out, "Agent").center());
+    let out = frame(app);
+    let at = texts(&out)
+        .into_iter()
+        .filter(|(t, _)| t == entry)
+        .map(|(_, r)| r)
+        .max_by(|a, b| a.top().total_cmp(&b.top()))
+        .unwrap_or_else(|| panic!("{entry:?} in the drop-down"));
+    click(app, big(), at.center());
+}
+
+#[test]
+fn agent_and_split_exclude_each_other() {
+    let mut app = page_app(notes_settings(), "Notes");
+    pick_agent(&mut app, "Claude Code");
+    assert_eq!(profile(&mut app, 1).agent.as_deref(), Some("claude-code"));
+    scroll(&mut app, TO_END);
+    click_text(&mut app, "The same profile");
+    assert_eq!(
+        profile(&mut app, 1).split,
+        None,
+        "not offered with an agent"
+    );
+    // And the other way.
+    let mut settings = notes_settings();
+    settings.profiles[1].split = Some(ProfileSplit::Duplicate);
+    let mut app = page_app(settings, "Notes");
+    pick_agent(&mut app, "Claude Code");
+    assert_eq!(profile(&mut app, 1).agent, None, "disabled");
+    assert!(!the_dialog(&mut app).draft.is_dirty());
+}
+
+#[test]
+fn an_unknown_agent_is_shown_and_kept() {
+    let mut settings = notes_settings();
+    settings.profiles[1].agent = Some("my-agent".into());
+    let mut app = page_app(settings, "Notes");
+    scroll(&mut app, TO_END);
+    let out = frame(&mut app);
+    text(&out, "my-agent");
+    assert!(!the_dialog(&mut app).draft.is_dirty());
+    pick_agent(&mut app, "None");
+    assert_eq!(profile(&mut app, 1).agent, None);
+    pick_agent(&mut app, "my-agent");
+    assert_eq!(profile(&mut app, 1).agent.as_deref(), Some("my-agent"));
+    assert!(!the_dialog(&mut app).draft.is_dirty());
+}
+
+/// Task 3's two hand-written profiles: `Shell`, then `Notes` with a
+/// command, a shortcut and a `[profiles.env]` sub-table; then `[font]`.
+const TWO: &str = "# profiles\n[[profiles]]\nname = \"Shell\" # shell\n\n[[profiles]]\nname = \"Notes\"\ncommand = [\"notes\"]\nshortcut = \"ctrl+shift+k\" # k\n\n[profiles.env]\nA = \"1\" # a\n\n[font]\nsize_px = 15.0\n";
+
+#[test]
+fn save_edits_a_profile_in_place() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (mut app, path) = saving_app(dir.path(), Some(TWO));
+    app.on_settings_loaded(read_back(&path), &[]);
+    the_dialog(&mut app).category = Category::Profiles;
+    open_page(&mut app, "Notes");
+    type_into(&mut app, "Icon", vec![Event::Text("M".into())]);
+    type_into(&mut app, "Command", replace_with("nvim notes.md"));
+    click_button(&mut app, "Save");
+    assert!(closes(&mut app), "closes on the writer's reply");
+    let written = std::fs::read_to_string(&path).expect("the file");
+    let want = TWO
+        .replace(
+            "command = [\"notes\"]\n",
+            "command = [\"nvim\", \"notes.md\"]\n",
+        )
+        .replace("# k\n", "# k\nicon = \"M\"\n");
+    assert_eq!(written, want);
+}
+
+#[test]
+fn a_profile_s_page_is_read_only_while_profiles_are_locked() {
+    for key in ["keys", "profiles"] {
+        let mut app = page_app(notes_settings(), "Notes");
+        let error = load_error(3, key, &format!("{key} is broken"));
+        app.settings
+            .set_errors(vec![SettingsFileError::from(&error)]);
+        type_into(&mut app, "Name", replace_with("Work"));
+        scroll(&mut app, TO_END);
+        click_text(&mut app, ADD_VARIABLE);
+        click_text(&mut app, "The default profile");
+        let out = frame(&mut app);
+        assert!(!drawn(&out, "NAME"), "{key}: no row added");
+        assert_eq!(profile(&mut app, 1), notes_settings().profiles[1], "{key}");
+        assert!(!the_dialog(&mut app).draft.is_dirty(), "{key}");
+    }
 }

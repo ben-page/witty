@@ -60,7 +60,9 @@ pub(super) const TITLE_PT: f32 = 17.0;
 /// row's open question; on the "Discard changes?" prompt it is Keep editing.
 /// `save_pending` disables Save (any Save of the window's, this dialog's or
 /// an earlier one's), as does a text field whose text has a problem, on any
-/// page; the pages are read-only while this dialog's own Save is pending.
+/// page or profile's page ([`SettingsDialog::field_problem`], which its
+/// hover says); the pages are read-only while this dialog's own Save is
+/// pending.
 /// `reload_errors` are the config file's errors at the last load, listed
 /// above the pages.
 pub(in crate::app) fn show_settings(
@@ -86,9 +88,9 @@ pub(in crate::app) fn show_settings(
     }
     let mut open_config = false;
     let mut page_open_config = false;
-    // The first field with a problem, as the body leaves it: the buttons are
+    // Why a field holds Save back, as the body leaves it: the buttons are
     // drawn after it, in the same frame.
-    let problem = Cell::new(d.fields.first_problem());
+    let problem = Cell::new(d.field_problem());
     let body = |ui: &mut Ui| {
         if asking {
             prompt::discard_question(ui, chrome);
@@ -96,7 +98,7 @@ pub(in crate::app) fn show_settings(
             let did = body(ui, d, chrome, reload_errors);
             changed |= did.changed;
             page_open_config = did.open_config;
-            problem.set(d.fields.first_problem());
+            problem.set(d.field_problem());
         }
     };
     let left = |ui: &mut Ui| {
@@ -110,16 +112,14 @@ pub(in crate::app) fn show_settings(
             (keep, ui.button("Discard").clicked())
         } else {
             let cancel = ui.button("Cancel").clicked();
-            let problem = problem.get();
+            let problem = problem.take();
             let save = ui
                 .add_enabled_ui(!save_pending && problem.is_none(), |ui| {
                     dialog_frame::primary_button(ui, "Save", chrome)
                 })
                 .inner;
             let save = match problem {
-                Some(e) => save.on_disabled_hover_ui(|ui| {
-                    ui.label(format!("{} has an error: fix it to save", e.label));
-                }),
+                Some(why) => save.on_disabled_hover_text(why),
                 None => save,
             };
             (cancel, save.clicked())

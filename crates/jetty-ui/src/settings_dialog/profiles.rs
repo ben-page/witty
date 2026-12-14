@@ -124,10 +124,6 @@ impl ProfilesDraft {
 
     /// The profile the file has for the row `id`; `None` for a row added in
     /// the dialog (or kept after the file removed it).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "a profile's page dots its fields from it next")
-    )]
     pub(crate) fn was(&self, id: RowId) -> Option<&Profile> {
         self.rows
             .iter()
