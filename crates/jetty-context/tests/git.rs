@@ -390,3 +390,106 @@ fn watch_names_only_the_git_dir_of_the_last_resolve() {
     assert_eq!(p.watch(&f2), vec![format!("{linked}/HEAD")]);
     assert!(!p.watch(&f1).iter().any(|f| f.contains("worktrees/wt/HEAD")));
 }
+
+/// Sets `path`'s modification time one hour back.
+fn back_date(path: &Path) {
+    let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    std::fs::File::open(path)
+        .unwrap()
+        .set_modified(hour_ago)
+        .unwrap();
+}
+
+/// A repo `r` with a stray `.git` made by `make_stray` at `r/a`, and the
+/// folder `r/a/b`.
+fn repo_with_stray(
+    tmp: &Path,
+    make_stray: impl FnOnce(&Path),
+) -> (std::path::PathBuf, std::path::PathBuf) {
+    let root = tmp.join("r");
+    repo_with_commit(&root);
+    let deep = root.join("a/b");
+    std::fs::create_dir_all(&deep).unwrap();
+    make_stray(&root.join("a"));
+    (root, deep)
+}
+
+#[test]
+fn a_folder_under_an_empty_git_folder_is_served_from_the_cache() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, deep) = repo_with_stray(tmp.path(), |a| {
+        std::fs::create_dir(a.join(".git")).unwrap();
+        back_date(&a.join(".git"));
+    });
+    let count = tmp.path().join("count");
+    let program = counting_git(tmp.path(), &count);
+    let mut p = GitProvider::with_config(config(&program, &FakeClock::new()));
+    assert_eq!(
+        ctx(&mut p, &deep).repo.as_str(),
+        format!("{}/.git", canon(&root))
+    );
+    assert_eq!(line_count(&count), 1);
+    assert_eq!(
+        ctx(&mut p, &deep).repo.as_str(),
+        format!("{}/.git", canon(&root))
+    );
+    assert_eq!(line_count(&count), 1, "the second resolve starts no git");
+}
+
+#[test]
+fn a_stray_git_folder_with_a_bad_head_is_served_from_the_cache() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (_root, deep) = repo_with_stray(tmp.path(), |a| {
+        let stray = a.join(".git");
+        std::fs::create_dir(&stray).unwrap();
+        std::fs::write(stray.join("HEAD"), "junk\n").unwrap();
+        back_date(&stray.join("HEAD"));
+        back_date(&stray);
+    });
+    let count = tmp.path().join("count");
+    let program = counting_git(tmp.path(), &count);
+    let mut p = GitProvider::with_config(config(&program, &FakeClock::new()));
+    assert_eq!(ctx(&mut p, &deep).branch, named("main"));
+    assert_eq!(ctx(&mut p, &deep).branch, named("main"));
+    assert_eq!(line_count(&count), 1, "the second resolve starts no git");
+}
+
+#[test]
+fn git_init_in_a_stray_git_folder_is_seen() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, deep) = repo_with_stray(tmp.path(), |a| {
+        std::fs::create_dir(a.join(".git")).unwrap();
+        back_date(&a.join(".git"));
+    });
+    let count = tmp.path().join("count");
+    let program = counting_git(tmp.path(), &count);
+    let mut p = GitProvider::with_config(config(&program, &FakeClock::new()));
+    assert_eq!(
+        ctx(&mut p, &deep).repo.as_str(),
+        format!("{}/.git", canon(&root))
+    );
+    ctx(&mut p, &deep);
+    git(&root.join("a"), &["init", "-q"]);
+    git(
+        &root.join("a"),
+        &["commit", "-q", "--allow-empty", "-m", "inner"],
+    );
+    assert_eq!(
+        ctx(&mut p, &deep).repo.as_str(),
+        format!("{}/a/.git", canon(&root))
+    );
+}
+
+#[test]
+fn a_stray_git_modified_just_now_is_not_trusted() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (_root, deep) = repo_with_stray(tmp.path(), |a| {
+        std::fs::create_dir(a.join(".git")).unwrap();
+    });
+    let count = tmp.path().join("count");
+    let program = counting_git(tmp.path(), &count);
+    let mut p = GitProvider::with_config(config(&program, &FakeClock::new()));
+    ctx(&mut p, &deep);
+    ctx(&mut p, &deep);
+    assert_eq!(line_count(&count), 2, "a fresh stray is asked about again");
+}

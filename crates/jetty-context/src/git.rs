@@ -4,8 +4,9 @@
 //! Discovery runs one `git rev-parse` through [`GitRunner`] and is cached per
 //! folder. The branch is read from `<git dir>/HEAD`, which also revalidates
 //! the cache, so a folder already known costs one small file read and no
-//! process, plus the nested `.git` walk: one `lstat` per level from the
-//! canonical folder up to, not including, the worktree root. `resolve` also
+//! process, plus the `.git` walk: one `lstat` per level (and one more for the
+//! `HEAD` of a `.git` folder found) from the canonical folder up to, not
+//! including, the worktree root. `resolve` also
 //! checks for the reftable stack lists that `watch` names. Only reftable's
 //! placeholder `HEAD` asks git for the branch.
 //!
@@ -27,7 +28,7 @@ use std::fmt;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use jetty_core::{Branch, ContextFact, ContextProvider, ContextRetry, GitContext, RepoId};
 
@@ -58,6 +59,11 @@ pub(crate) const MAX_GIT_CHILDREN: usize = 1;
 const _: () = assert!(MAX_GIT_CHILDREN == 1, "GitRunner runs one child at a time");
 /// Discovered folders kept; the cache is cleared when it reaches this.
 const MAX_DISCOVERIES: usize = 256;
+
+/// A `.git` entry (or its `HEAD`) whose modification time is this close to now
+/// is not trusted: a change in the same timestamp tick as the snapshot, or
+/// between git's run and the walk, could go unseen.
+const RACY_WINDOW: Duration = Duration::from_secs(2);
 
 /// The discovery call's arguments after `rev-parse`.
 const DISCOVER_ARGS: [&str; 6] = [
@@ -125,14 +131,37 @@ impl fmt::Debug for GitConfig {
     }
 }
 
+/// What `symlink_metadata` says about a file or folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Stamp {
+    is_dir: bool,
+    len: u64,
+    modified: SystemTime,
+}
+
+/// A `.git` entry between a folder and its worktree root, which git skipped
+/// (it is not a valid repo): the entry's stamp and, for a folder, its `HEAD`'s
+/// (`None` when absent).
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct GitEntry {
+    path: PathBuf,
+    stamp: Stamp,
+    head: Option<Stamp>,
+}
+
 /// A folder's discovery, and where to look for a repo made since.
 struct Cached {
     /// What git found for the folder.
     discovery: Discovery,
     /// The canonical folder, set only when it is strictly under the
     /// discovery's worktree: a `.git` between it and the worktree (excluded)
-    /// is a repo or linked worktree made after the discovery.
+    /// is a repo or linked worktree made after the discovery, unless it was
+    /// already there and skipped.
     walk_from: Option<String>,
+    /// The `.git` entries the walk found at discovery, all skipped by git.
+    /// `None`: the walk could not be trusted, so the folder is discovered
+    /// again on every lookup.
+    entries: Option<Vec<GitEntry>>,
 }
 
 /// Resolves a folder's git context by running only `git rev-parse`, under the
@@ -206,8 +235,8 @@ impl GitProvider {
     }
 
     /// The folder's discovery and `HEAD`: from the cache while its `HEAD` is
-    /// readable and the nested `.git` walk finds nothing (the `HEAD` read and
-    /// the whole walk are one probe each), otherwise from git. `Ok(None)`: not
+    /// readable and the `.git` walk finds what it found at discovery (the
+    /// `HEAD` read and the whole walk are one probe each), otherwise from git. `Ok(None)`: not
     /// a repository. `Err`: git or the filesystem could not tell (the
     /// discovery stays cached).
     fn discover(&mut self, cwd: &str) -> Result<Option<(Discovery, HeadRef)>, ContextRetry> {
@@ -244,13 +273,15 @@ impl GitProvider {
         };
         self.runner.succeeded(&key);
         let (dir, top) = (cwd.to_owned(), d.worktree.clone());
-        let walk_from = self.probe(&key, cwd, move || walk_start(&dir, top.as_deref()))?;
+        let (walk_from, entries) =
+            self.probe(&key, cwd, move || walk_at_discovery(&dir, top.as_deref()))?;
         if self.discoveries.len() >= MAX_DISCOVERIES {
             self.discoveries.clear();
         }
         let cached = Cached {
             discovery: d.clone(),
             walk_from,
+            entries,
         };
         self.discoveries.insert(cwd.to_owned(), cached);
         let git_dir = d.git_dir.clone();
@@ -260,8 +291,10 @@ impl GitProvider {
     }
 
     /// The cached folder's discovery and `HEAD` when the cache still answers:
-    /// `HEAD` is readable and, for a folder under its worktree, no `.git` has
-    /// appeared between them. Two probes: `HEAD` (on the git dir), then the
+    /// `HEAD` is readable and, for a folder under its worktree, the `.git`
+    /// entries between them are the ones, with the stamps, recorded at
+    /// discovery (a new, removed or changed one, and an untrusted walk, are a
+    /// miss). Two probes: `HEAD` (on the git dir), then the
     /// walk (on the folder it starts from). `Ok(None)`: discover again.
     fn cache_hit(
         &mut self,
@@ -273,13 +306,18 @@ impl GitProvider {
         };
         let discovery = c.discovery.clone();
         let walk = c.walk_from.clone().zip(discovery.worktree.clone());
+        let known = c.entries.clone();
         let git_dir = discovery.git_dir.clone();
         let Some(head) = self.probe(key, &discovery.git_dir, move || read_head(&git_dir))? else {
             return Ok(None);
         };
         if let Some((from, top)) = walk {
+            let Some(known) = known else {
+                return Ok(None);
+            };
             let path = from.clone();
-            if self.probe(key, &path, move || nested_repo_between(&from, &top))? {
+            let now = self.probe(key, &path, move || git_entries_between(&from, &top))?;
+            if now.as_ref() != Some(&known) {
                 return Ok(None);
             }
         }
@@ -433,10 +471,23 @@ fn watch_files(git_dir: &str, common_dir: &str) -> Vec<String> {
     files
 }
 
+/// The walk at discovery: the canonical `cwd` when it lies strictly under
+/// `top` (the worktree as git printed it), and the `.git` entries between
+/// them. Both are `None` otherwise (nothing to walk).
+fn walk_at_discovery(cwd: &str, top: Option<&str>) -> (Option<String>, Option<Vec<GitEntry>>) {
+    let Some(top) = top else {
+        return (None, None);
+    };
+    let Some(canonical) = walk_start(cwd, top) else {
+        return (None, None);
+    };
+    let entries = git_entries_between(&canonical, top);
+    (Some(canonical), entries)
+}
+
 /// The canonical `cwd`, when it lies strictly under `top` (the worktree as
 /// git printed it, which is canonical); else `None`.
-fn walk_start(cwd: &str, top: Option<&str>) -> Option<String> {
-    let top = top?;
+fn walk_start(cwd: &str, top: &str) -> Option<String> {
     let canonical = std::fs::canonicalize(cwd)
         .ok()?
         .into_os_string()
@@ -448,23 +499,51 @@ fn walk_start(cwd: &str, top: Option<&str>) -> Option<String> {
     under.then_some(canonical)
 }
 
-/// Whether a folder from `from` up to `top` (excluded) has a `.git` entry (a
-/// folder, or the file of a linked worktree). A folder that cannot be checked
-/// counts as yes, so it is discovered again.
-fn nested_repo_between(from: &str, top: &str) -> bool {
+/// The stamp of `meta`; `None` when its modification time cannot be read,
+/// is later than now or is within [`RACY_WINDOW`] of it.
+fn stamp(meta: &std::fs::Metadata, now: SystemTime) -> Option<Stamp> {
+    let modified = meta.modified().ok()?;
+    let age = now.duration_since(modified).ok()?;
+    (age >= RACY_WINDOW).then_some(Stamp {
+        is_dir: meta.is_dir(),
+        len: meta.len(),
+        modified,
+    })
+}
+
+/// The `.git` entries (and the `HEAD` of each folder) in every folder from
+/// `from` up to `top` (excluded), nearest first. `None` when the walk cannot be
+/// trusted: an error other than `NotFound`, a modification time that cannot be
+/// read or is racy (see [`RACY_WINDOW`]), or a symlink, whose target can change
+/// unseen.
+fn git_entries_between(from: &str, top: &str) -> Option<Vec<GitEntry>> {
+    let now = SystemTime::now();
+    let mut entries = Vec::new();
     let mut dir = Path::new(from);
     let top = Path::new(top);
     while dir != top {
-        match std::fs::symlink_metadata(dir.join(".git")) {
+        let path = dir.join(".git");
+        match std::fs::symlink_metadata(&path) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Ok(_) | Err(_) => return true,
+            Err(_) => return None,
+            Ok(meta) if meta.file_type().is_symlink() => return None,
+            Ok(meta) => {
+                let stamp = stamp(&meta, now)?;
+                let head = if stamp.is_dir {
+                    match std::fs::symlink_metadata(path.join("HEAD")) {
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                        Err(_) => return None,
+                        Ok(h) => Some(self::stamp(&h, now)?),
+                    }
+                } else {
+                    None
+                };
+                entries.push(GitEntry { path, stamp, head });
+            }
         }
-        match dir.parent() {
-            Some(parent) => dir = parent,
-            None => return false,
-        }
+        dir = dir.parent()?;
     }
-    false
+    Some(entries)
 }
 
 /// The bytes of `<git_dir>/HEAD`, at most one past [`MAX_HEAD_BYTES`] (so an

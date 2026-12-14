@@ -27,9 +27,12 @@ on 2026-12-07.
   detached). For reftable's placeholder `ref: refs/heads/.invalid`, the branch comes from
   `git rev-parse --abbrev-ref HEAD` (`HEAD` means detached; then `git rev-parse --short=7 HEAD`; exit 128 means an
   unborn branch, shown as unknown). Discovery is cached per folder (256 entries, cleared when full). An entry is
-  used only while its `HEAD` reads and no folder from the cached folder's canonical path up to, but not including,
-  the worktree root has a `.git` entry (a nested repo or submodule created since); a folder whose canonical path is
-  not under the worktree root is not walked. So a refresh in a known repo is a few small file reads and no process.
+  used only while its `HEAD` reads and the `.git` entries in the folders from the cached folder's canonical path up to,
+  but not including, the worktree root are the ones (with the same stamps) found at discovery: a `.git` created since
+  (a nested repo or submodule) or any change to a stamp is a miss, while a stray `.git` that git skipped (an empty or
+  broken folder) is served from the cache. A walk that cannot be trusted (an error other than not found, an unreadable
+  or racy modification time, a symlink) is a miss; a folder whose canonical path is not under the worktree root is not
+  walked. So a refresh in a known repo is a few small file reads and no process.
   - Evidence (git 2.56.1, 2026-12-07): 50 runs of the discovery call took 47 ms in all, about 0.94 ms each (warm
     cache, load average 1.1). In a bare repo and inside `.git`, rev-parse prints the first four lines and then exits
     128 at `--show-toplevel`, so one call covers every case. A `git init --ref-format=reftable` repo has the
@@ -51,7 +54,7 @@ on 2026-12-07.
     counting the one reap thread that a spawn which outlived its probe starts when it returns a child; at 16, `git` is
     not started, and spawning is held for 5 s for every folder (no folder's back-off grows), until one exits.
   - **Filesystem probes have a deadline.** Every filesystem call the provider makes (the folder checks, the `HEAD` read,
-    the nested `.git` walk, the reftable checks) and the host's poll of watched files run on a kept worker thread, one
+    the `.git` walk, the reftable checks) and the host's poll of watched files run on a kept worker thread, one
     per prober (the provider's and the host's), and the caller waits at most 1 s. A call that has not returned is
     abandoned: the provider's answer is `Err(retry)`, and the poll skips that file. Its path, and every path under it,
     is then refused at once until the call returns, and for a cool-down after: 5 s, doubling each time the path times
@@ -217,3 +220,14 @@ on 2026-12-07.
   Why: a cached folder kept its old repo after a nested repo or submodule appeared under it (#92), and a stuck
   filesystem call (a dead mount) held the context thread, and so every terminal's context, for as long as it hung
   (#281).
+
+- 2026-12-14 (#608): in Decision, "Discovery through the installed `git`", the nested `.git` rule is now a comparison.
+  Replaced:
+
+  > used only while its `HEAD` reads and no folder from the cached folder's canonical path up to, but not including,
+  > the worktree root has a `.git` entry (a nested repo or submodule created since)
+
+  Why: git skips an invalid `.git` (an empty folder, a folder with a bad `HEAD`), so such a folder was discovered
+  again, starting `git`, on every lookup. The stamp is the type, length and modification time of each entry and of its
+  `HEAD`; a change that keeps all of them is not seen until the cache is cleared. An entry modified within 2 s of the
+  walk is not trusted, so a stray touched just now costs one more `git` run.

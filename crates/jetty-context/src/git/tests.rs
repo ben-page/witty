@@ -109,6 +109,7 @@ fn seed_cache(p: &mut GitProvider, d: &str, git_dir: &str) {
                 worktree: Some(d.to_owned()),
             },
             walk_from: None,
+            entries: None,
         },
     );
 }
