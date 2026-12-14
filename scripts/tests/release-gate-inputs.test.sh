@@ -139,17 +139,18 @@ t_knobs_are_recorded_and_named_in_the_summary() {
 }
 # Every BINARY_ENV name set (the empty string too) is written to env.txt as `binary env: NAME=value` (quoted as a knob
 # is) and named on the summary's first line; with none set both say so. The session's and Jetty's handoff
-# variables are not recorded: a run started from a Jetty terminal carries JETTY_TERMINAL_ID.
+# variables are not recorded: a run started from a Jetty terminal carries JETTY_TERMINAL_ID. DRI_PRIME stands for the
+# names listed by hand (read inside a library).
 t_binary_env_is_recorded_and_named_in_the_summary() {
   local msg="" lines first
   setup be1; gate
   lines="$(grep '^binary env' "$RUN/env.txt")"; first="$(head -1 "$RUN/summary.txt")"
   { [ $rc -eq 0 ] && [ "$lines" = 'binary env: none set' ] && [[ "$first" == *'; binary env: none' ]]; } \
     || msg+=" [none: rc=$rc lines=$lines first=$first]"
-  setup be2; JETTY_LOG='debug,jetty=trace' WGPU_POWER_PREF=high gate
+  setup be2; DRI_PRIME=1 JETTY_LOG='debug,jetty=trace' WGPU_POWER_PREF=high gate
   lines="$(grep '^binary env' "$RUN/env.txt")"; first="$(head -1 "$RUN/summary.txt")"
-  { [ $rc -eq 0 ] && [ "$lines" = $'binary env: JETTY_LOG=debug,jetty=trace\nbinary env: WGPU_POWER_PREF=high' ] \
-    && [[ "$first" == *'; binary env: JETTY_LOG=debug,jetty=trace WGPU_POWER_PREF=high' ]]; } \
+  { [ $rc -eq 0 ] && [ "$lines" = $'binary env: DRI_PRIME=1\nbinary env: JETTY_LOG=debug,jetty=trace\nbinary env: WGPU_POWER_PREF=high' ] \
+    && [[ "$first" == *'; binary env: DRI_PRIME=1 JETTY_LOG=debug,jetty=trace WGPU_POWER_PREF=high' ]]; } \
     || msg+=" [set: rc=$rc lines=$lines first=$first]"
   setup be3; JETTY_TERMINAL_ID=7 HOME=/x gate
   lines="$(grep '^binary env' "$RUN/env.txt")"; first="$(head -1 "$RUN/summary.txt")"
