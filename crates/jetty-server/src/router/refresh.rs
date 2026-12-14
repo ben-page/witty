@@ -23,6 +23,8 @@ impl Router {
         let changed = self.send_view(ws, cause);
         // After the view: the window refreshed is not refreshed twice, and
         // the others hear of a status its visibility change fired.
+        // No test observes this call (the window's own view already carries the
+        // status); it stays for consistency with the other `publish_shown` callers.
         self.status_changed(&changed, ViewCause::Immediate);
     }
 

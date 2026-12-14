@@ -138,7 +138,7 @@ fn a_full_reset_drops_the_programs_status_and_frees_the_bell() {
     program.set_foreground(Some(shell + 1));
     program.output(b"\x1b]7501;state=working\x1b\\");
     h.tick(RouterHarness::at(ms(poll)));
-    assert_ne!(h.r.status.board().status(t), Status::GoneQuiet);
+    assert_eq!(h.r.status.board().status(t), Status::Working);
 
     program.output(b"\x1bc");
     h.tick(RouterHarness::at(ms(2 * poll)));
