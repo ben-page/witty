@@ -544,6 +544,20 @@ fn a_failed_end_heard_before_its_trays_detach_launches_once_that_tray_detaches()
 }
 
 #[test]
+fn a_failed_end_after_its_tray_left_launches_when_the_other_tray_leaves() {
+    let (mut h, fake, rx) = helper();
+    let t0 = Instant::now();
+    attach(&mut h, None, t0);
+    h.tray_attached(); // the helper's own
+    h.tray_attached(); // one started by hand
+    h.tray_detached(t0); // the helper's own leaves first
+    end_latest(&mut h, &fake, &rx, failed(), t0);
+    assert_eq!(fake.launches(), 1, "the hand-started tray still serves");
+    h.tray_detached(t0);
+    assert_eq!(fake.launches(), 2, "its leaving launches what was owed");
+}
+
+#[test]
 fn a_clean_end_heard_before_its_trays_detach_owes_nothing_when_that_tray_detaches() {
     let (mut h, fake, rx) = helper();
     let t0 = Instant::now();
