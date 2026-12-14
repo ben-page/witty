@@ -17,6 +17,33 @@ t_refuses_allow_noisy() {
   setup_refusal j; ALLOW_NOISY=1 gate
   refused && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc err=$ERR_TXT"
 }
+# bench-idle-mem.sh sets BENCH_TRAY from TRAY_RUNS and the other gates need it off, so a caller's value other than
+# empty or 0 is refused before the build, naming why. 0 runs, and env.txt records it as a knob.
+t_refuses_bench_tray() {
+  local msg="" v
+  for v in 1 yes; do
+    setup_refusal "bt$v"; BENCH_TRAY=$v gate
+    { refused && grep -qF "BENCH_TRAY=$v" <<<"$ERR_TXT" && grep -qF 'bench-idle-mem.sh sets it from TRAY_RUNS' <<<"$ERR_TXT"; } \
+      || msg+=" [$v: rc=$rc err=$ERR_TXT]"
+  done
+  setup bt0; BENCH_TRAY=0 gate
+  { [ $rc -eq 0 ] && grep -qx 'knob: BENCH_TRAY=0' "$RUN/env.txt"; } || msg+=" [0: rc=$rc err=$ERR_TXT env=$(grep knob "$RUN/env.txt" 2>&1)]"
+  [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
+}
+# A tray run (TRAY_RUNS unset or 1) needs the idle gate's private bus daemon (BENCH_DBUS_DAEMON's program, else
+# dbus-daemon) on PATH: without it the run is refused before the build, naming the program and TRAY_RUNS=0, which
+# skips the tray and runs.
+t_refuses_a_missing_bus_daemon() {
+  local msg="" tray
+  for tray in unset 1; do
+    setup_refusal "bd$tray"; [ "$tray" = unset ] || export TRAY_RUNS=$tray
+    BENCH_DBUS_DAEMON=no-such-daemon gate
+    { refused && grep -qF no-such-daemon <<<"$ERR_TXT" && grep -qF 'TRAY_RUNS=0' <<<"$ERR_TXT"; } || msg+=" [$tray: rc=$rc err=$ERR_TXT]"
+  done
+  setup bd0; TRAY_RUNS=0 BENCH_DBUS_DAEMON=no-such-daemon gate
+  [ $rc -eq 0 ] || msg+=" [TRAY_RUNS=0: rc=$rc err=$ERR_TXT]"
+  [ -z "$msg" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$msg"
+}
 t_preflight_refusal_before_a_gate_stops() {
   setup k; RELEASE_GATE_PREFLIGHT="bash $STUBS/preflight.sh" PREFLIGHT_FAIL_ON=2 gate
   [ $rc -eq 2 ] && [ "$(order)" = "idle" ] && row slice | grep -q '^slice NOT RUN stopped: exit 2, preflight refused (' && row latency | grep -q '^latency NOT RUN (' \

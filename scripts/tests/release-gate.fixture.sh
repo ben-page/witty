@@ -127,7 +127,10 @@ STUB
 chmod +x "$STUBS/inh/kde-inhibit"
 # A fake loginctl for the default preflight's lock check: the screen is unlocked.
 mkdir -p "$STUBS/bin"; printf '#!/usr/bin/env bash\necho no\n' > "$STUBS/bin/loginctl"; chmod +x "$STUBS/bin/loginctl"
-# The refusals before the build read the screen lock through loginctl: every test sees the unlocked one.
+# A dbus-daemon for the refusal of a tray run without one: only looked up on PATH (the stub gates start no bus).
+printf '#!/usr/bin/env bash\nexit 1\n' > "$STUBS/bin/dbus-daemon"; chmod +x "$STUBS/bin/dbus-daemon"
+# The refusals before the build read the screen lock through loginctl and look up dbus-daemon: every test sees the
+# unlocked screen and the stub daemon.
 export PATH="$STUBS/bin:$PATH"
 
 # The reference tools, pinned in bench-common.sh (read from there, so the tests follow a pin change). Stub tools under
@@ -174,10 +177,11 @@ stage() {
   export RELEASE_GATE_DBUS="bash $STUBS/dbus.sh" RELEASE_GATE_DBUS_DAEMON=sh
   export RELEASE_GATE_IDLE="$STUBS/idle.sh" RELEASE_GATE_SLICE="$STUBS/slice.sh" RELEASE_GATE_LATENCY="$STUBS/latency.sh"
   export RELEASE_GATE_BUILD="bash $STUBS/build.sh" RELEASE_GATE_PREFLIGHT=true RELEASE_GATE_LOAD_WAIT=0
+  unset BENCH_DBUS_DAEMON # the remaining seam: the run looks up dbus-daemon, the stub on PATH
   export RELEASE_GATE_INHIBIT=none INHIBIT_PID_FILE="$T/inhibit.pid" INHIBIT_LOG="$T/inhibit.log" INHIBIT_ARGS_FILE="$T/inhibit.args"
   export REFRESH_HZ=120 LOADAVG_FILE="$T/load.ok" GOVERNOR_FILE="$T/governor" RELEASE_GATE_TEST=1
   unset CASES ROUNDS RUNS MAX_SECS COLS ROWS SPIKE_BIN SPIKE SUMMARY_ONLY TRAY_RUNS IDLE_AGENT BENCH_TRAY MAX_LOAD
-  unset DBUS_RC ALLOW_NOISY IDLE_RC SLICE_RC LATENCY_RC IDLE_QUIET SLICE_READY SLICE_HOLD PREFLIGHT_FAIL_ON MAX_LOAD IDLE_FAILLINE SLICE_FAILING
+  unset DBUS_RC ALLOW_NOISY IDLE_RC SLICE_RC LATENCY_RC IDLE_QUIET SLICE_READY SLICE_HOLD PREFLIGHT_FAIL_ON IDLE_FAILLINE SLICE_FAILING
   unset "${BINARY_ENV_NAMES[@]}"
 }
 # setup NAME: a fresh repo of its own, clean tree.

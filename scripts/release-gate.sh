@@ -13,11 +13,13 @@
 #   It runs on any clean commit and does not check the branch (a release is a commit on main). It measures the
 #   checkout the script lives in (as the gate scripts do), so run it from that checkout's own copy.
 # Refuses (exit 2, before building anything): uncommitted changes, REFRESH_HZ unset or empty, ALLOW_NOISY=1
-#   (a noisy run is not gate-grade; use the individual scripts for those), being run from inside a different git
-#   checkout than the script's own, a CPU governor other than `performance`, a locked screen, and reference tools
-#   (Alacritty, hyperfine, vtebench, the 100 MB test file) that are missing or off the pins in bench-common.sh: it
-#   names each with what it found and points to scripts/bench-setup.sh, which installs them (the pin check is last,
-#   so a refused run builds nothing).
+#   (a noisy run is not gate-grade; use the individual scripts for those), BENCH_TRAY set to anything but empty or 0
+#   (bench-idle-mem.sh sets it from TRAY_RUNS, and the other gates need it off), a tray run (TRAY_RUNS unset or 1)
+#   without the idle gate's bus daemon on PATH (BENCH_DBUS_DAEMON's program, else dbus-daemon; TRAY_RUNS=0 skips the
+#   tray), being run from inside a different git checkout than the script's own, a CPU governor other than
+#   `performance`, a locked screen, and reference tools (Alacritty, hyperfine, vtebench, the 100 MB test file) that
+#   are missing or off the pins in bench-common.sh: it names each with what it found and points to
+#   scripts/bench-setup.sh, which installs them (the pin check is last, so a refused run builds nothing).
 # Before each gate it waits up to RELEASE_GATE_LOAD_WAIT seconds (default 300, polling every 10 s) for the 1-minute
 # load average to fall under MAX_LOAD (default 1.0), then runs the preflight (governor, load, screen lock).
 # Gate outcomes: exit 0 is PASS only with the gate's pass line present and no fail line (slice `PASS: every case`,
@@ -43,7 +45,7 @@
 #   Knobs change how a run measures or waits: each one set (a default value too) is written to env.txt and named on
 #   the summary's first line, so a stale `CASES=scrolling` shows. BENCH_TOOLS (the reference tools; default <primary
 #   clone>/target/bench-tools), MAX_LOAD, CASES, ROUNDS, RUNS, MAX_SECS, COLS, ROWS, SPIKE, SPIKE_BIN, SUMMARY_ONLY,
-#   TRAY_RUNS, IDLE_AGENT, BENCH_TRAY (as in the gate scripts), and
+#   TRAY_RUNS, IDLE_AGENT (as in the gate scripts), BENCH_TRAY (only empty or 0; refused above), and
 #   RELEASE_GATE_LOAD_WAIT  seconds
 #   RELEASE_GATE_INHIBIT    a command that holds an inhibition while it runs the command given after it, held for
 #                           the whole run, from before the first gate to every exit, to stop the screen locking
@@ -153,6 +155,18 @@ if [ "${RELEASE_GATE_TEST:-}" != 1 ]; then
     echo "release-gate: ${used[*]} replace(s) what the gate measures or judges; refused unless RELEASE_GATE_TEST=1 (a test run)" >&2
     exit 2
   }
+fi
+# The tray. bench-idle-mem.sh sets BENCH_TRAY from TRAY_RUNS, and the other gates start no private bus and refuse it
+# on, so a caller's value would stop the run at the slice gate, after the idle gate has run.
+case ${BENCH_TRAY:-0} in
+  0 | "") ;;
+  *) echo "release-gate: refuses BENCH_TRAY=$BENCH_TRAY: bench-idle-mem.sh sets it from TRAY_RUNS, and the other gates need it off; unset it (TRAY_RUNS=0 runs the idle gate without the tray)" >&2; exit 2 ;;
+esac
+# A tray run needs the program the idle gate runs as its private session bus (bench-common.sh's private_bus_start).
+if [ "${TRAY_RUNS:-1}" != 0 ]; then
+  BUS_DAEMON="${BENCH_DBUS_DAEMON:-dbus-daemon}"
+  command -v "$BUS_DAEMON" >/dev/null \
+    || { echo "release-gate: $BUS_DAEMON is not on PATH; the idle gate runs the tray on a private bus it starts (TRAY_RUNS=0 skips the tray)" >&2; exit 2; }
 fi
 # Run from a checkout other than the script's own: refuse (a git work tree's toplevel from the original directory).
 CWD_TOP="$(git -C "$START" rev-parse --show-toplevel 2>/dev/null)" || CWD_TOP=""
