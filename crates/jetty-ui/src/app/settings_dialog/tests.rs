@@ -4,7 +4,8 @@
 //! dialog that saved has gone; `drop_down` tests that the names drop-down,
 //! which lays out only the rows in its view, draws and picks as the whole
 //! list does; `editors` tests the Shell, Open files in and Fallback fonts
-//! rows.
+//! rows; `look` tests the dialog's fills, borders and accent in the
+//! chrome's style.
 
 use jetty_config::{Loaded, SettingValue, TabStyle, entry};
 use jetty_protocol::ClientMsg;
@@ -881,6 +882,7 @@ use crate::settings_port::fake::TestPort;
 
 mod drop_down;
 mod editors;
+mod look;
 mod save_after_close;
 
 /// An app with the dialog open over a real writer on `dir`'s config file,

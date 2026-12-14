@@ -3,7 +3,7 @@
 //! scope pill beside its control ([`super::controls`]), and the read-only
 //! Profiles page.
 
-use egui::{Align, Color32, Frame, Label, Layout, Margin, RichText, ScrollArea, Sense, Ui, vec2};
+use egui::{Align, Frame, Label, Layout, Margin, RichText, ScrollArea, Sense, Ui, vec2};
 use jetty_config::{Applies, Category, Entry, Kind, Profile, entries, parse_chord};
 
 use super::SettingsDialog;
@@ -13,7 +13,6 @@ use super::editors::field_message;
 use crate::chords::chord_text;
 use crate::chrome::ChromeColors;
 use crate::settings_dialog::field_text::has_field_text;
-use crate::status::colours;
 
 /// The space above and below each row, in points.
 const ROW_PAD: f32 = 9.0;
@@ -29,11 +28,6 @@ const DOT_R: f32 = 3.0;
 pub(super) const SMALL_PT: f32 = 12.0;
 /// The scope pill's text size, in points.
 const PILL_PT: f32 = 11.0;
-/// The scope pill's amber on a dark chrome (Needs you's colour); the chrome
-/// palette has none.
-const AMBER_ON_DARK: Color32 = colours::NEEDS_YOU;
-/// The scope pill's amber on a light chrome: darker, so small text reads.
-const AMBER_ON_LIGHT: Color32 = Color32::from_rgb(0x9a, 0x67, 0x00);
 
 /// The right pane, scrolling: the selected category's page, or the search's
 /// matches under their category headings. Returns whether an edit happened.
@@ -196,17 +190,12 @@ fn is_list(kind: Kind) -> bool {
 
 /// The small amber pill after a label: when a change applies.
 fn scope_pill(ui: &mut Ui, text: &str, chrome: &ChromeColors) {
-    let amber = if chrome.dark {
-        AMBER_ON_DARK
-    } else {
-        AMBER_ON_LIGHT
-    };
     Frame::new()
-        .fill(amber.gamma_multiply(0.16))
+        .fill(chrome.scope_fill)
         .corner_radius(8)
         .inner_margin(Margin::symmetric(6, 1))
         .show(ui, |ui| {
-            ui.label(RichText::new(text).size(PILL_PT).color(amber));
+            ui.label(RichText::new(text).size(PILL_PT).color(chrome.scope_text));
         });
 }
 

@@ -9,15 +9,15 @@
 use std::cell::Cell;
 
 use egui::{
-    Align, Button, Color32, Context, Layout, Popup, Response, Role, Sense, TextEdit, Ui,
-    WidgetInfo, pos2, vec2,
+    Align, Color32, Context, Frame, Layout, Popup, Response, Role, Sense, Stroke, StrokeKind,
+    TextEdit, Ui, WidgetInfo, pos2, vec2,
 };
 use jetty_config::{Category, Profile};
 
 use super::page::pane;
 use super::{SettingsDialog, prompt};
 use crate::app::dialog_frame;
-use crate::chrome::{ChromeColors, text_field};
+use crate::chrome::{ChromeColors, EDGE_W, text_field};
 
 /// What the user did in the settings dialog this frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,8 +44,11 @@ pub(super) const SIDEBAR_W: f32 = 190.0;
 pub(super) const SIDEBAR_GAP: f32 = 16.0;
 /// A category pill's height, in points.
 const PILL_H: f32 = 28.0;
-/// The corner radius of pills and segmented controls, in points.
+/// The corner radius of pills, segmented controls and the well, in points.
 pub(super) const RADIUS: u8 = 6;
+/// The well's padding around the page, in points: the rows keep it from the
+/// well's edge, and the scroll bar sits inside it.
+pub(super) const WELL_PAD: i8 = 12;
 /// A page title's size, in points.
 pub(super) const TITLE_PT: f32 = 17.0;
 
@@ -92,7 +95,11 @@ pub(in crate::app) fn show_settings(
         } else {
             let cancel = ui.button("Cancel").clicked();
             let problem = problem.get();
-            let save = ui.add_enabled(!save_pending && problem.is_none(), Button::new("Save"));
+            let save = ui
+                .add_enabled_ui(!save_pending && problem.is_none(), |ui| {
+                    dialog_frame::primary_button(ui, "Save", chrome)
+                })
+                .inner;
             let save = match problem {
                 Some(e) => save.on_disabled_hover_ui(|ui| {
                     ui.label(format!("{} has an error: fix it to save", e.label));
@@ -125,8 +132,9 @@ pub(in crate::app) fn show_settings(
     }
 }
 
-/// The sidebar and the right pane, side by side. Returns whether an edit
-/// happened.
+/// The sidebar and the right pane, side by side: the sidebar on the dialog's
+/// fill, the pane's page in a rounded well under the notices. Returns whether
+/// an edit happened.
 fn body(
     ui: &mut Ui,
     d: &mut SettingsDialog,
@@ -149,10 +157,18 @@ fn body(
         ui.allocate_ui_with_layout(rest, Layout::top_down(Align::Min), |ui| {
             ui.set_min_size(rest);
             prompt::notices(ui, reload_errors, d.error.as_deref(), chrome);
-            // The pages are read-only while a Save is pending.
-            ui.add_enabled_ui(!d.saving, |ui| {
-                changed = pane(ui, d, profiles, chrome);
-            });
+            // The well is drawn outside the pages' disabled scope, so a
+            // pending Save does not fade it.
+            Frame::new()
+                .fill(chrome.well)
+                .corner_radius(RADIUS)
+                .inner_margin(WELL_PAD)
+                .show(ui, |ui| {
+                    // The pages are read-only while a Save is pending.
+                    ui.add_enabled_ui(!d.saving, |ui| {
+                        changed = pane(ui, d, profiles, chrome);
+                    });
+                });
         });
     });
     changed
@@ -194,7 +210,7 @@ fn sidebar(ui: &mut Ui, d: &mut SettingsDialog, chrome: &ChromeColors) {
 /// How a category pill is drawn.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PillLook {
-    /// The page shown: filled.
+    /// The page shown: filled and bordered.
     Selected,
     /// Another page: dim text.
     Quiet,
@@ -219,7 +235,13 @@ fn pill(ui: &mut Ui, label: &str, look: PillLook, chrome: &ChromeColors) -> Resp
         } else {
             Color32::TRANSPARENT
         };
-        ui.painter().rect_filled(rect, RADIUS, fill);
+        let edge = if selected {
+            Stroke::new(EDGE_W, chrome.button_edge)
+        } else {
+            Stroke::NONE
+        };
+        ui.painter()
+            .rect(rect, RADIUS, fill, edge, StrokeKind::Inside);
         // `dim` reads on the dialog only, not on a hover fill.
         let color = match look {
             PillLook::Selected => chrome.strong,

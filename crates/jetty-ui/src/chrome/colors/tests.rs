@@ -154,6 +154,7 @@ fn text_matrix(c: &ChromeColors) -> Vec<(&'static str, Color32, Vec<Color32>)> {
             vec![c.card, c.card_header, c.tab_hover, c.tab_active],
         ),
         ("accent_text", c.accent_text, vec![c.accent]),
+        ("scope_text", c.scope_text, vec![c.scope_fill]),
     ]
 }
 

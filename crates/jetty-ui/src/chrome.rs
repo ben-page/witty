@@ -206,20 +206,35 @@ pub fn check_box_style_to(style: &mut Style, colors: &ChromeColors) {
     }
 }
 
-/// Adds `edit`, a text field, with its own border: `field_edge` at rest and
-/// under the pointer (egui outlines a focused field in the selection's
-/// colour). egui borders a field with the widgets' `bg_stroke`, the framed
-/// buttons' `button_edge` ([`apply_style_to`]), so every chrome text field
-/// is added through this.
-pub fn text_field(ui: &mut Ui, colors: &ChromeColors, edit: TextEdit<'_>) -> Response {
+/// A field's look on `visuals`: text fields, drop-downs and numbers are
+/// filled in `field` and bordered in `field_edge` at rest and under the
+/// pointer. egui draws a drop-down or a number like a framed button
+/// (`button`, `button_edge`, [`apply_style_to`]) and borders a text field
+/// with the same `bg_stroke`; a pressed field or an open drop-down keeps the
+/// framed button's `active` look, and egui outlines a focused text field (a
+/// number being typed into too) in the selection's colour.
+fn field_visuals_to(visuals: &mut Visuals, colors: &ChromeColors) {
+    let edge = Stroke::new(EDGE_W, colors.field_edge);
+    let w = &mut visuals.widgets;
+    for v in [&mut w.inactive, &mut w.hovered] {
+        v.weak_bg_fill = colors.field;
+        v.bg_stroke = edge;
+    }
+}
+
+/// Runs `add` in a field's look ([`field_visuals_to`]), scoped to what it
+/// adds: every chrome text field, drop-down and number is added through it.
+pub fn field_look<R>(ui: &mut Ui, colors: &ChromeColors, add: impl FnOnce(&mut Ui) -> R) -> R {
     ui.scope(|ui| {
-        let w = &mut ui.visuals_mut().widgets;
-        let edge = Stroke::new(EDGE_W, colors.field_edge);
-        w.inactive.bg_stroke = edge;
-        w.hovered.bg_stroke = edge;
-        ui.add(edit)
+        field_visuals_to(ui.visuals_mut(), colors);
+        add(ui)
     })
     .inner
+}
+
+/// Adds `edit`, a text field, in a field's look ([`field_look`]).
+pub fn text_field(ui: &mut Ui, colors: &ChromeColors, edit: TextEdit<'_>) -> Response {
+    field_look(ui, colors, |ui| ui.add(edit))
 }
 
 /// The menu bar's style: egui's menu style (frameless buttons) with the

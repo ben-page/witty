@@ -5,12 +5,13 @@ use egui::emath::GuiRounding as _;
 use egui::{Color32, ComboBox, FontSelection, Margin, TextStyle, Ui};
 use jetty_config::SettingValue;
 
-use crate::chrome::{ChromeColors, menu_styles};
+use crate::chrome::{ChromeColors, field_look, menu_styles};
 
 /// A drop-down's width, in points.
 const DROP_W: f32 = 190.0;
 
-/// A drop-down showing `shown`; `add` fills its list and returns a pick.
+/// A drop-down showing `shown`, in a field's look; `add` fills its list and
+/// returns a pick.
 pub(super) fn drop_down<R>(
     ui: &mut Ui,
     key: &'static str,
@@ -19,14 +20,13 @@ pub(super) fn drop_down<R>(
     add: impl FnOnce(&mut Ui) -> Option<R>,
 ) -> Option<R> {
     let popup = menu_styles(ui.ctx(), chrome).popup;
-    ComboBox::from_id_salt(("jetty-settings", key))
+    let combo = ComboBox::from_id_salt(("jetty-settings", key))
         .selected_text(shown)
         .width(DROP_W)
         .truncate()
-        .popup_style(popup)
-        .show_ui(ui, add)
-        .inner
-        .flatten()
+        .popup_style(popup);
+    // The scope reaches the button only: the list is its own area.
+    field_look(ui, chrome, |ui| combo.show_ui(ui, add).inner.flatten())
 }
 
 /// A drop-down of names: `empty` (the empty value) first, then the current

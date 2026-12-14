@@ -7,9 +7,14 @@ use egui::{Color32, Visuals};
 use jetty_config::{ColorScheme, Rgb};
 
 use super::roles::{self, Role};
+use crate::status::colours::NEEDS_YOU;
 
 /// Minimum WCAG contrast ratio of chrome text against the chrome fills.
 pub(crate) const MIN_CONTRAST: f32 = 4.5;
+
+/// How far the scope pill's fill moves from the well toward its amber, in
+/// percent, at most.
+const SCOPE_TINT: u8 = 16;
 
 /// The chrome's colours, derived from a colour scheme by [`chrome_colors`].
 /// Fills and edges are steps in perceived lightness from the surface they sit
@@ -91,6 +96,11 @@ pub struct ChromeColors {
     pub accent: Color32,
     /// Text on `accent`: white or black, whichever reads better.
     pub accent_text: Color32,
+    /// A settings row's scope pill ("new terminals", "after restart"): a
+    /// faint amber over `well`.
+    pub scope_fill: Color32,
+    /// The scope pill's amber text; readable on `scope_fill`.
+    pub scope_text: Color32,
     /// Title and branch text of an unselected tab; readable on `tab` and
     /// `tab_hover`.
     pub tab_text: Color32,
@@ -215,6 +225,25 @@ fn dim_text(bright_black: Rgb, text: Rgb, (bar, bg): (Rgb, Rgb), fills: &[Rgb], 
         .take_while(|&c| ok(c))
         .last()
         .unwrap_or(text)
+}
+
+/// The scope pill's fill and text on `well`: the fill moved from `well`
+/// toward `amber` by [`SCOPE_TINT`] percent, or less where white (`dark`
+/// chrome) or black text would not read on it (on a mid grey well, a step
+/// toward a bright amber would leave no room); the text `amber` guarded on
+/// the fill by [`ensure_contrast`].
+fn scope_colors(well: Rgb, amber: Rgb, dark: bool) -> (Rgb, Rgb) {
+    let extreme = if dark {
+        Rgb(255, 255, 255)
+    } else {
+        Rgb(0, 0, 0)
+    };
+    let fill = (0..=SCOPE_TINT)
+        .rev()
+        .map(|k| mix(well, amber, f32::from(k) / 100.0))
+        .find(|&f| contrast(extreme, f) >= MIN_CONTRAST)
+        .unwrap_or(well);
+    (fill, ensure_contrast(amber, &[fill], MIN_CONTRAST, dark))
 }
 
 /// A scheme colour as egui's.
@@ -349,6 +378,14 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
         ],
     );
     let unfilled = [menu_bar, well, popup, menu];
+    // Needs you's amber on a dark chrome; a darker one on a light chrome.
+    let amber = if dark {
+        let a = NEEDS_YOU;
+        Rgb(a.r(), a.g(), a.b())
+    } else {
+        Rgb(0x9a, 0x67, 0x00)
+    };
+    let (scope_fill, scope_text) = scope_colors(well, amber, dark);
     ChromeColors {
         menu_bar: color32(menu_bar),
         well: color32(well),
@@ -382,6 +419,8 @@ pub fn chrome_colors(scheme: &ColorScheme) -> ChromeColors {
         scroll_thumb: edge(Role::ScrollThumb),
         accent: color32(accent),
         accent_text: color32(accent_text),
+        scope_fill: color32(scope_fill),
+        scope_text: color32(scope_text),
         tab_text: color32(guard(mix(fg, bg, 0.10), &[tab, tab_hover])),
         strong: color32(outread(strong, text, &unfilled, dark)),
         text: color32(text),

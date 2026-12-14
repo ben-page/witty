@@ -53,8 +53,8 @@ pub(super) fn name_dialog(
 }
 
 /// A name dialog for one frame: `prompt`, the text field (focused), then
-/// the `ok` button (Rename, Create; or Enter in the field) and Cancel (or
-/// Escape). Sets `close` when the user is done; returns the confirmed name,
+/// the `ok` button, the dialog's primary one (Rename, Create; or Enter in
+/// the field), and Cancel (or Escape). Sets `close` when the user is done; returns the confirmed name,
 /// cut by [`cut_name`] (empty when the field was left empty).
 fn rename_dialog(
     ctx: &Context,
@@ -78,7 +78,7 @@ fn rename_dialog(
         enter = edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
     };
     let (rename, cancel) = dialog_frame::dialog(ctx, NARROW, body, |ui| {
-        let rename = ui.button(ok).clicked();
+        let rename = dialog_frame::primary_button(ui, ok, chrome).clicked();
         (rename, ui.button("Cancel").clicked())
     });
     if rename || enter {

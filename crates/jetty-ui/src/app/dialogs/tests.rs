@@ -1913,3 +1913,85 @@ fn the_name_dialog_s_field_takes_the_field_fill_and_edge() {
         "the field's frame, unfocused"
     );
 }
+
+/// The fill of the button labelled `label`, and the colour of its label.
+fn button_look(out: &egui::FullOutput, label: &str) -> (egui::Color32, egui::Color32) {
+    let at = button(out, label);
+    let all = super::super::test_support::shapes(out);
+    let fill = all
+        .iter()
+        .find_map(|s| match s {
+            egui::Shape::Rect(r) if r.rect == at => Some(r.fill),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{label:?} has a frame"));
+    let ink = all
+        .iter()
+        .find_map(|s| match s {
+            egui::Shape::Text(t) if t.galley.text() == label => {
+                Some(t.override_text_color.unwrap_or_else(|| {
+                    match t.galley.job.sections[0].format.color {
+                        egui::Color32::PLACEHOLDER => t.fallback_color,
+                        own => own,
+                    }
+                }))
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{label:?} is drawn"));
+    (fill, ink)
+}
+
+#[test]
+fn rename_is_the_accent() {
+    // A name dialog's confirm is its main action and not destructive.
+    for (d, ok) in [
+        (
+            Dialog::Rename {
+                tab: jetty_protocol::TabId::from(7),
+                text: "logs".into(),
+            },
+            "Rename",
+        ),
+        (Dialog::NewWorkspace { text: "api".into() }, "Create"),
+    ] {
+        let mut app = ClientApp::for_test();
+        crate::chrome::apply_style(&app.ctx, &app.chrome);
+        assert!(app.open_dialog(d));
+        let out = app.show_dialog(AREA, 4, Vec::new());
+        let c = app.chrome;
+        assert_eq!(button_look(&out, ok), (c.accent, c.accent_text), "{ok}");
+        let (cancel, _) = button_look(&out, "Cancel");
+        assert_eq!(cancel, c.button, "{ok}: Cancel");
+    }
+}
+
+#[test]
+fn a_destructive_confirm_is_not_the_accent() {
+    // The accent never invites a risky click: no shape of a destructive
+    // confirm's dialog takes it.
+    let openers: [(&str, Opener); 3] = [
+        ("Restart server", ClientApp::ask_restart_server),
+        ("Quit and End Everything", |a| {
+            assert!(a.open_dialog(quit_all_dialog()));
+        }),
+        ("Reopen and Run", |a| {
+            let d = rerun_dialog(&closed(1, Some("make")), "make", None, None);
+            assert!(a.open_dialog(d));
+        }),
+    ];
+    for (ok, open) in openers {
+        let mut app = ClientApp::for_test();
+        crate::chrome::apply_style(&app.ctx, &app.chrome);
+        open(&mut app);
+        let out = app.show_dialog(AREA, 4, Vec::new());
+        let c = app.chrome;
+        let (fill, _) = button_look(&out, ok);
+        assert_eq!(fill, c.button, "{ok}");
+        let accented = super::super::test_support::shapes(&out)
+            .into_iter()
+            .filter(|s| matches!(s, egui::Shape::Rect(r) if r.fill == c.accent))
+            .count();
+        assert_eq!(accented, 0, "{ok}");
+    }
+}

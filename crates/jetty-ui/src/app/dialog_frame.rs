@@ -12,7 +12,9 @@
 //! left-aligned. egui centres the modal by last frame's size, so a frame that
 //! changes the size asks for another.
 
-use egui::{Align, Frame, Id, Layout, Modal, ScrollArea, TextWrapMode, Ui, Vec2, vec2};
+use egui::{Align, Frame, Id, Layout, Modal, ScrollArea, Stroke, TextWrapMode, Ui, Vec2, vec2};
+
+use crate::chrome::{ChromeColors, EDGE_W};
 
 /// The frame's inner margin, in points.
 pub(super) const PAD: f32 = 20.0;
@@ -40,6 +42,30 @@ pub(super) fn safe_button(ui: &mut Ui, label: &str, focus: bool) -> egui::Respon
         button.request_focus();
     }
     button
+}
+
+/// A dialog's primary button, labelled `label`: its main action, filled in
+/// `accent` with `accent_text`. Under the pointer or with the keyboard focus
+/// it takes an `accent_text` border; at rest its border is the accent's own.
+/// Only a main action that is not destructive is primary (the settings
+/// dialog's Save, a name dialog's Rename or Create): a destructive confirm
+/// (Discard, Restart server, End workspace, the paste check's Paste) stays a
+/// plain button, so the accent never invites a risky click.
+pub(super) fn primary_button(ui: &mut Ui, label: &str, chrome: &ChromeColors) -> egui::Response {
+    ui.scope(|ui| {
+        let w = &mut ui.visuals_mut().widgets;
+        for (v, edge) in [
+            (&mut w.inactive, chrome.accent),
+            (&mut w.hovered, chrome.accent_text),
+            (&mut w.active, chrome.accent_text),
+        ] {
+            v.weak_bg_fill = chrome.accent;
+            v.bg_stroke = Stroke::new(EDGE_W, edge);
+            v.fg_stroke.color = chrome.accent_text;
+        }
+        ui.button(label)
+    })
+    .inner
 }
 
 /// The widest a dialog with width cap `cap` may be in a window

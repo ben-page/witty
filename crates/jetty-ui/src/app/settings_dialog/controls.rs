@@ -7,7 +7,7 @@
 use std::borrow::Cow;
 
 use egui::{
-    Align, DragValue, Frame, Layout, Margin, Response, Role, Sense, Slider, SliderClamping,
+    Align, DragValue, Frame, Layout, Margin, Response, Role, Sense, Slider, SliderClamping, Stroke,
     TextEdit, Ui, WidgetInfo, pos2, vec2,
 };
 use jetty_config::{Entry, Kind, Profile, SettingValue};
@@ -16,7 +16,7 @@ use jetty_render::FontFamilies;
 use super::draw::RADIUS;
 use super::drop_down::{drop_down, names};
 use super::editors::{font_list, text_field};
-use crate::chrome::ChromeColors;
+use crate::chrome::{ChromeColors, EDGE_W, field_look};
 use crate::settings_dialog::draft::Draft;
 use crate::settings_dialog::field_text::{FieldTexts, has_field_text, parse_entry_text};
 
@@ -89,7 +89,7 @@ pub(super) fn control(ui: &mut Ui, e: &'static Entry, cx: &mut RowCtx<'_>) -> bo
                 unit,
             },
             SettingValue::Int(n),
-        ) => int_value(ui, *n, (min, max, step), unit),
+        ) => int_value(ui, *n, (min, max, step), unit, chrome),
         (
             Kind::Float {
                 min,
@@ -103,7 +103,7 @@ pub(super) fn control(ui: &mut Ui, e: &'static Entry, cx: &mut RowCtx<'_>) -> bo
             if slider {
                 slider_value(ui, *v, (min, max, step), chrome)
             } else {
-                float_value(ui, *v, (min, max, step), percent)
+                float_value(ui, *v, (min, max, step), percent, chrome)
             }
         }
         (Kind::Font { monospace }, SettingValue::Str(now)) => {
@@ -180,6 +180,7 @@ fn text_value(
 }
 
 /// An on/off switch: a rounded track with a knob, the knob right when on.
+/// On, the track is the accent and the knob `accent_text`.
 fn toggle(ui: &mut Ui, on: &mut bool, chrome: &ChromeColors) -> Response {
     let height = ui.spacing().interact_size.y;
     let size = vec2(height * 1.8, height);
@@ -195,7 +196,7 @@ fn toggle(ui: &mut Ui, on: &mut bool, chrome: &ChromeColors) -> Response {
         let radius = rect.height() / 2.0;
         let lit = resp.hovered() || resp.has_focus();
         let (track, knob) = if now {
-            (chrome.strong, chrome.popup)
+            (chrome.accent, chrome.accent_text)
         } else if lit {
             (chrome.button_hover, chrome.text)
         } else {
@@ -209,7 +210,9 @@ fn toggle(ui: &mut Ui, on: &mut bool, chrome: &ChromeColors) -> Response {
     resp
 }
 
-/// A segmented control: each choice's display name, the current one filled.
+/// A segmented control: each choice's display name in a field's trough and
+/// border, the current one filled in the accent with `accent_text`; a hovered
+/// choice is filled in `hover`. The choices have no border of their own.
 fn segmented(
     ui: &mut Ui,
     choices: &[(&'static str, &'static str)],
@@ -219,14 +222,22 @@ fn segmented(
     let mut picked = None;
     Frame::new()
         .fill(chrome.field)
+        .stroke(Stroke::new(EDGE_W, chrome.field_edge))
         .corner_radius(RADIUS)
         .inner_margin(Margin::same(2))
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             let v = ui.visuals_mut();
-            v.selection.bg_fill = chrome.button;
-            v.selection.stroke.color = chrome.strong;
+            v.selection.bg_fill = chrome.accent;
+            v.selection.stroke.color = chrome.accent_text;
             v.widgets.hovered.weak_bg_fill = chrome.hover;
+            for w in [
+                &mut v.widgets.inactive,
+                &mut v.widgets.hovered,
+                &mut v.widgets.active,
+            ] {
+                w.bg_stroke = Stroke::NONE;
+            }
             // The control column is right to left: the last choice is
             // added first, so they read left to right.
             for &(value, name) in choices.iter().rev() {
@@ -238,14 +249,15 @@ fn segmented(
     picked
 }
 
-/// A whole number: a drag value (or typed) and its unit, snapped to the
-/// step within the range. A value outside the range is shown as it is
-/// until the user changes it.
+/// A whole number: a drag value (or typed) in a field's look, and its unit,
+/// snapped to the step within the range. A value outside the range is shown
+/// as it is until the user changes it.
 fn int_value(
     ui: &mut Ui,
     n: i64,
     (min, max, step): (i64, i64, i64),
     unit: &str,
+    chrome: &ChromeColors,
 ) -> Option<SettingValue> {
     if !unit.is_empty() {
         ui.label(unit);
@@ -253,25 +265,25 @@ fn int_value(
     let mut v = n;
     #[allow(clippy::cast_precision_loss)] // a drag speed: precision is irrelevant
     let speed = step as f64 / 4.0;
-    let resp = ui.add(
-        DragValue::new(&mut v)
-            .range(min..=max)
-            .clamp_existing_to_range(false)
-            .update_while_editing(false)
-            .speed(speed),
-    );
+    let drag = DragValue::new(&mut v)
+        .range(min..=max)
+        .clamp_existing_to_range(false)
+        .update_while_editing(false)
+        .speed(speed);
+    let resp = field_look(ui, chrome, |ui| ui.add(drag));
     resp.changed()
         .then(|| SettingValue::Int(snap_int(v, min, max, step)))
 }
 
-/// A number: a drag value (or typed), a percentage ×100 with "%" when
-/// `percent`, snapped to the step within the range. A value outside the
-/// range is shown as it is until the user changes it.
+/// A number: a drag value (or typed) in a field's look, a percentage ×100
+/// with "%" when `percent`, snapped to the step within the range. A value
+/// outside the range is shown as it is until the user changes it.
 fn float_value(
     ui: &mut Ui,
     v: f64,
     (min, max, step): (f64, f64, f64),
     percent: bool,
+    chrome: &ChromeColors,
 ) -> Option<SettingValue> {
     let k = if percent { 100.0 } else { 1.0 };
     let mut shown = v * k;
@@ -284,7 +296,7 @@ fn float_value(
     if percent {
         drag = drag.suffix("%");
     }
-    let resp = ui.add(drag);
+    let resp = field_look(ui, chrome, |ui| ui.add(drag));
     resp.changed()
         .then(|| SettingValue::Float(snap_float(shown / k, min, max, step)))
 }

@@ -19,7 +19,7 @@ use super::draw::RADIUS;
 use super::drop_down::pick_name;
 use super::page::SMALL_PT;
 use super::prompt::error_colour;
-use crate::chrome::ChromeColors;
+use crate::chrome::{ChromeColors, field_look};
 use crate::settings_dialog::field_text::FieldText;
 use crate::settings_dialog::list_op::ListOp;
 
@@ -37,9 +37,9 @@ const REMOVE: (&str, &str) = ("×", "Remove");
 const LIST_BUTTON_W: f32 = 24.0;
 
 /// A one-line monospace text field showing `field`'s text, as wide as the
-/// control column, with `placeholder` while it is empty and a border in
-/// `field_edge` ([`chrome::text_field`]), in the error colour while the text
-/// has a problem. When the user changed the
+/// control column, with `placeholder` while it is empty, in a field's look
+/// ([`field_look`]) with its border in the error colour while the text has
+/// a problem. When the user changed the
 /// text, `parse` turns it into a value ([`FieldText::edit`]): the value if
 /// it parsed, else `None` with the problem kept. Nothing is parsed in a
 /// frame the text did not change. The border is chosen before the text is
@@ -56,29 +56,23 @@ pub(super) fn text_field(
     let mut text = field.text().to_owned();
     let width = ui.available_width();
     let problem = field.problem().is_some();
-    let changed = ui
-        .scope(|ui| {
-            let edge = Stroke::new(crate::chrome::EDGE_W, chrome.field_edge);
-            let w = &mut ui.visuals_mut().widgets;
-            w.inactive.bg_stroke = edge;
-            w.hovered.bg_stroke = edge;
-            if problem {
-                let stroke = Stroke::new(1.0, error_colour(ui.visuals().dark_mode));
-                let v = ui.visuals_mut();
-                v.widgets.inactive.bg_stroke = stroke;
-                v.widgets.hovered.bg_stroke = stroke;
-                v.widgets.active.bg_stroke = stroke;
-                // A focused field is outlined in the selection's stroke.
-                v.selection.stroke = stroke;
-            }
-            let edit = TextEdit::singleline(&mut text)
-                .id_salt(id_salt)
-                .font(TextStyle::Monospace)
-                .hint_text(placeholder)
-                .desired_width(width);
-            ui.add(edit).changed()
-        })
-        .inner;
+    let changed = field_look(ui, chrome, |ui| {
+        if problem {
+            let stroke = Stroke::new(1.0, error_colour(ui.visuals().dark_mode));
+            let v = ui.visuals_mut();
+            v.widgets.inactive.bg_stroke = stroke;
+            v.widgets.hovered.bg_stroke = stroke;
+            v.widgets.active.bg_stroke = stroke;
+            // A focused field is outlined in the selection's stroke.
+            v.selection.stroke = stroke;
+        }
+        let edit = TextEdit::singleline(&mut text)
+            .id_salt(id_salt)
+            .font(TextStyle::Monospace)
+            .hint_text(placeholder)
+            .desired_width(width);
+        ui.add(edit).changed()
+    });
     if !changed {
         return None;
     }
