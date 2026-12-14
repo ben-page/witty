@@ -10,6 +10,11 @@ const BASE64: GeneralPurpose = GeneralPurpose::new(
     GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent),
 );
 
+/// Whether `b` is in the alphabet [`base64_decode`] accepts, padding aside.
+pub(crate) fn is_base64_char(b: u8) -> bool {
+    alphabet::STANDARD.as_str().as_bytes().contains(&b)
+}
+
 /// Decodes `%HH` escapes; `None` on a truncated or non-hex escape.
 pub(crate) fn percent_decode(encoded: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(encoded.len());

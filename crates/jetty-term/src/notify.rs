@@ -11,7 +11,7 @@ use jetty_core::{
     MAX_NOTIFY_BODY, MAX_NOTIFY_TITLE, NotifySource, Occasion, TerminalNotification, Urgency,
 };
 
-use crate::decode::base64_decode;
+use crate::decode::{base64_decode, is_base64_char};
 
 /// The most OSC 99 ids with chunks pending per terminal; opening another drops the oldest.
 const MAX_PENDING: usize = 4;
@@ -97,23 +97,26 @@ impl<'a> Osc99Chunk<'a> {
 }
 
 /// An OSC 99 id whose chunks are still arriving. Text is kept sanitised and capped, so chunks
-/// cannot grow memory past the final event's size. Each part carries the start of a UTF-8
-/// character and of a base64 group cut at the end of its last chunk; a carried base64 group is
-/// flushed as a final, unpadded one before an unencoded chunk of its part and when the id
-/// completes.
-#[derive(Debug, Default)]
+/// cannot grow memory past the final event's size.
+#[derive(Debug)]
 struct Pending {
     id: Vec<u8>,
-    title: String,
-    title_chars: usize,
-    title_carry: Carry,
-    title_base64: Base64Carry,
-    body: String,
-    body_chars: usize,
-    body_carry: Carry,
-    body_base64: Base64Carry,
+    title: PartText,
+    body: PartText,
     urgency: Option<Urgency>,
     occasion: Option<Occasion>,
+}
+
+impl Default for Pending {
+    fn default() -> Self {
+        Self {
+            id: Vec::new(),
+            title: PartText::new(MAX_NOTIFY_TITLE),
+            body: PartText::new(MAX_NOTIFY_BODY),
+            urgency: None,
+            occasion: None,
+        }
+    }
 }
 
 impl Pending {
@@ -124,31 +127,35 @@ impl Pending {
         }
     }
 
+    /// The text of `part`; `None` for [`Part::Unused`].
+    fn part(&self, part: Part) -> Option<&PartText> {
+        match part {
+            Part::Title => Some(&self.title),
+            Part::Body => Some(&self.body),
+            Part::Unused => None,
+        }
+    }
+
+    /// The text of `part`; `None` for [`Part::Unused`].
+    fn part_mut(&mut self, part: Part) -> Option<&mut PartText> {
+        match part {
+            Part::Title => Some(&mut self.title),
+            Part::Body => Some(&mut self.body),
+            Part::Unused => None,
+        }
+    }
+
     /// Adds a chunk's decoded `data` to its part, and `base64`, the characters of a group it cut,
     /// as the part's base64 carry. The part's bytes decode as one stream: a character cut at the
     /// end of a non-final chunk (`chunk.done` false) waits for the next. An unencoded chunk
     /// flushes the part's carried base64 group first.
     fn add(&mut self, chunk: &Osc99Chunk<'_>, data: &[u8], base64: Base64Carry) {
-        if !chunk.base64 {
-            self.flush_base64(chunk.part);
-        }
-        match chunk.part {
-            Part::Title => append(
-                &mut self.title,
-                &mut self.title_chars,
-                &decode(&mut self.title_carry, data, chunk.done),
-                MAX_NOTIFY_TITLE,
-            ),
-            Part::Body => append(
-                &mut self.body,
-                &mut self.body_chars,
-                &decode(&mut self.body_carry, data, chunk.done),
-                MAX_NOTIFY_BODY,
-            ),
-            Part::Unused => {}
-        }
-        if let Some(carry) = self.base64_carry(chunk.part) {
-            *carry = base64;
+        if let Some(text) = self.part_mut(chunk.part) {
+            if !chunk.base64 {
+                text.flush_base64();
+            }
+            text.push(data, chunk.done);
+            text.base64 = base64;
         }
         // The last value given wins, an unknown one included.
         if let Some(u) = chunk.urgency {
@@ -159,82 +166,86 @@ impl Pending {
         }
     }
 
-    /// The most decoded bytes a chunk of `part` can still contribute: four per character that
-    /// fits (the longest UTF-8 form), less the bytes already carried for that part.
+    /// The most decoded bytes a chunk of `part` can still contribute (see [`PartText::room`]).
     fn room(&self, part: Part) -> usize {
-        let (chars, carried) = match part {
-            Part::Title => (MAX_NOTIFY_TITLE - self.title_chars, self.title_carry.len),
-            Part::Body => (MAX_NOTIFY_BODY - self.body_chars, self.body_carry.len),
-            Part::Unused => (0, 0),
-        };
-        (chars * 4).saturating_sub(carried)
-    }
-
-    /// The base64 carry of `part`; `None` for [`Part::Unused`].
-    fn base64_carry(&mut self, part: Part) -> Option<&mut Base64Carry> {
-        match part {
-            Part::Title => Some(&mut self.title_base64),
-            Part::Body => Some(&mut self.body_base64),
-            Part::Unused => None,
-        }
-    }
-
-    /// Decodes `part`'s carried base64 characters as a final, unpadded group into its text.
-    fn flush_base64(&mut self, part: Part) {
-        let (out, chars, carry, base64, max) = match part {
-            Part::Title => (
-                &mut self.title,
-                &mut self.title_chars,
-                &mut self.title_carry,
-                &mut self.title_base64,
-                MAX_NOTIFY_TITLE,
-            ),
-            Part::Body => (
-                &mut self.body,
-                &mut self.body_chars,
-                &mut self.body_carry,
-                &mut self.body_base64,
-                MAX_NOTIFY_BODY,
-            ),
-            Part::Unused => return,
-        };
-        if base64.len > 0 {
-            let bytes = flush(base64);
-            append(out, chars, &decode(carry, &bytes, false), max);
-        }
+        self.part(part).map_or(0, PartText::room)
     }
 
     fn finish(mut self) -> Option<TerminalNotification> {
-        // A base64 group still cut, in a part its last chunk did not carry; its bytes may complete
-        // a cut character.
-        self.flush_base64(Part::Title);
-        self.flush_base64(Part::Body);
-        // A character still cut when the id completes, in a part its last chunk did not carry.
-        for (out, chars, carry, max) in [
-            (
-                &mut self.title,
-                &mut self.title_chars,
-                &self.title_carry,
-                MAX_NOTIFY_TITLE,
-            ),
-            (
-                &mut self.body,
-                &mut self.body_chars,
-                &self.body_carry,
-                MAX_NOTIFY_BODY,
-            ),
-        ] {
-            if carry.len > 0 {
-                append(out, chars, "\u{fffd}", max);
-            }
-        }
+        self.title.finish();
+        self.body.finish();
         TerminalNotification::new(
             NotifySource::Osc99,
-            Some(&self.title),
-            &self.body,
+            Some(&self.title.text),
+            &self.body.text,
             self.urgency,
             self.occasion,
         )
+    }
+}
+
+/// One part's text (title or body) of a pending id, at most `max` characters, with the start of
+/// a UTF-8 character and of a base64 group cut at the end of its last chunk. A carried base64
+/// group is flushed as a final, unpadded one before an unencoded chunk and when the id completes.
+#[derive(Debug)]
+struct PartText {
+    text: String,
+    /// The characters in `text`.
+    chars: usize,
+    max: usize,
+    utf8: Carry,
+    base64: Base64Carry,
+}
+
+impl PartText {
+    fn new(max: usize) -> Self {
+        Self {
+            text: String::new(),
+            chars: 0,
+            max,
+            utf8: Carry::default(),
+            base64: Base64Carry::default(),
+        }
+    }
+
+    /// The most decoded bytes a chunk can still contribute: four per character that fits (the
+    /// longest UTF-8 form), less the bytes already carried.
+    fn room(&self) -> usize {
+        ((self.max - self.chars) * 4).saturating_sub(self.utf8.len)
+    }
+
+    /// Decodes `data` after the carried UTF-8 bytes and appends it (see [`decode`]).
+    fn push(&mut self, data: &[u8], last: bool) {
+        let text = decode(&mut self.utf8, data, last);
+        self.append(&text);
+    }
+
+    /// Appends `text` without control characters, keeping at most `max` characters.
+    fn append(&mut self, text: &str) {
+        for c in text.chars().filter(|c| !c.is_control()) {
+            if self.chars >= self.max {
+                break;
+            }
+            self.text.push(c);
+            self.chars += 1;
+        }
+    }
+
+    /// Decodes the carried base64 characters as a final, unpadded group into the text.
+    fn flush_base64(&mut self) {
+        if self.base64.len > 0 {
+            let bytes = self.base64.decode_final();
+            self.push(&bytes, false);
+        }
+    }
+
+    /// Ends the text once the id completes: a base64 group still cut is flushed (its bytes may
+    /// complete a cut character), then a character still cut is one U+FFFD.
+    fn finish(&mut self) {
+        self.flush_base64();
+        if self.utf8.len > 0 {
+            self.append("\u{fffd}");
+        }
     }
 }
 
@@ -301,6 +312,15 @@ struct Base64Carry {
     len: usize,
 }
 
+impl Base64Carry {
+    /// Decodes the characters held as a final, unpadded group and empties the carry: 2 or 3 give
+    /// 1 or 2 bytes; 1, or a group that does not decode, gives none.
+    fn decode_final(&mut self) -> Vec<u8> {
+        let len = std::mem::take(&mut self.len);
+        base64_decode(&self.chars[..len]).unwrap_or_default()
+    }
+}
+
 /// Decodes base64 `data` after the characters `carry` holds, cut to the whole groups that decode
 /// to at least `room` bytes (at most two more), so a character that fits is never split. Unless
 /// `last` or the text has padding, the characters of a group cut at the end move into `carry`; a
@@ -322,34 +342,13 @@ fn decode_base64(carry: &mut Base64Carry, data: &[u8], room: usize, last: bool) 
         text.len() % 4
     };
     let (whole, cut) = text.split_at(text.len() - tail);
-    if !cut
-        .iter()
-        .all(|&b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/')
-    {
+    if !cut.iter().copied().all(is_base64_char) {
         return None;
     }
     let decoded = base64_decode(whole)?;
     carry.chars[..tail].copy_from_slice(cut);
     carry.len = tail;
     Some(decoded)
-}
-
-/// Decodes the characters `carry` holds as a final, unpadded group and empties it: 2 or 3 give 1
-/// or 2 bytes; 1, or a group that does not decode, gives none.
-fn flush(carry: &mut Base64Carry) -> Vec<u8> {
-    let len = std::mem::take(&mut carry.len);
-    base64_decode(&carry.chars[..len]).unwrap_or_default()
-}
-
-/// Appends `text` without control characters to `out`, keeping at most `max` characters.
-fn append(out: &mut String, chars: &mut usize, text: &str, max: usize) {
-    for c in text.chars().filter(|c| !c.is_control()) {
-        if *chars >= max {
-            break;
-        }
-        out.push(c);
-        *chars += 1;
-    }
 }
 
 /// OSC 99 chunk assembly for one terminal.
@@ -384,11 +383,11 @@ impl Osc99 {
         let mut base64 = Base64Carry::default();
         let data = if chunk.base64 {
             // The part's carried characters lead; taken out, so an invalid chunk clears them.
-            if let Some(carry) = at
+            if let Some(text) = at
                 .and_then(|i| self.pending.get_mut(i))
-                .and_then(|p| p.base64_carry(chunk.part))
+                .and_then(|p| p.part_mut(chunk.part))
             {
-                base64 = std::mem::take(carry);
+                base64 = std::mem::take(&mut text.base64);
             }
             // The character cap then trims what decodes past `room`.
             decoded = decode_base64(&mut base64, data, room, chunk.done)?;

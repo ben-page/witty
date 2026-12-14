@@ -10,8 +10,8 @@ fn pending_text_is_capped_while_accumulating() {
         assert_eq!(osc99.feed(b"i=a:d=0", title.as_bytes()), None);
     }
     let p = &osc99.pending[0];
-    assert_eq!(p.body.chars().count(), MAX_NOTIFY_BODY);
-    assert_eq!(p.title.chars().count(), MAX_NOTIFY_TITLE);
+    assert_eq!(p.body.text.chars().count(), MAX_NOTIFY_BODY);
+    assert_eq!(p.title.text.chars().count(), MAX_NOTIFY_TITLE);
 }
 
 fn text_of(n: Option<TerminalNotification>) -> (String, String) {
@@ -59,7 +59,7 @@ fn a_non_final_ignored_chunk_with_a_new_id_opens_a_pending_entry() {
     let ids: Vec<&[u8]> = osc99.pending.iter().map(|p| p.id.as_slice()).collect();
     assert_eq!(ids, [&b"2"[..], b"3", b"4", b"n"]);
     let p = &osc99.pending[MAX_PENDING - 1];
-    assert_eq!((p.title.as_str(), p.body.as_str()), ("", ""));
+    assert_eq!((p.title.text.as_str(), p.body.text.as_str()), ("", ""));
     assert_eq!(p.urgency, Some(Urgency::Critical));
     // A later chunk of the id finishes it with the icon chunk's keys.
     let n = osc99.feed(b"i=n", b"Hi").expect("delivered");
@@ -164,7 +164,7 @@ fn a_cut_character_never_joins_another_part_or_id() {
 fn an_unfinished_character_at_the_end_is_one_replacement() {
     let mut osc99 = Osc99::default();
     assert_eq!(osc99.feed(b"i=a:d=0", b"x\xe2\x82"), None);
-    assert_eq!(osc99.pending[0].title_carry.len, 2);
+    assert_eq!(osc99.pending[0].title.utf8.len, 2);
     let (title, _) = text_of(osc99.feed(b"i=a", b""));
     assert_eq!(title, "x\u{fffd}");
     assert_eq!(osc99.feed(b"i=b:d=0", b"\xc3"), None);
@@ -306,7 +306,7 @@ fn an_oversize_joined_text_is_cut_to_the_room() {
     // "aG" waits; the rest of the text joins it and is cut to the room.
     assert_eq!(osc99.feed(b"i=a:d=0:e=1", &encoded.as_bytes()[..2]), None);
     assert_eq!(osc99.feed(b"i=a:d=0:e=1", &encoded.as_bytes()[2..]), None);
-    assert_eq!(osc99.pending[0].title_base64.len, 0);
+    assert_eq!(osc99.pending[0].title.base64.len, 0);
     let (title, _) = text_of(osc99.feed(b"i=a:e=1", b"aGk="));
     assert_eq!(
         title,
