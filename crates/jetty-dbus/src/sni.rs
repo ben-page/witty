@@ -15,10 +15,9 @@ use std::sync::{Arc, Mutex, TryLockError};
 use std::thread;
 use std::time::Duration;
 
-use crossbeam_channel::{Receiver, Sender, TrySendError, bounded, select};
+use crossbeam_channel::{Sender, TrySendError, bounded};
 
 use self::objects::{Item, ItemObject, MenuObject, Rendered, item_properties};
-use crate::bus::OwnerChange;
 use crate::conn::bus_method;
 use crate::dbusmenu::{DBUSMENU_INTERFACE, MENU_PATH, MenuBar};
 use crate::proxy::Proxy;
@@ -26,7 +25,7 @@ use crate::sync::lock;
 use crate::token::{Clock, Pairing, system_clock};
 use crate::{
     AppIdentity, Connection, DbusError, MenuItem, PROPERTIES_INTERFACE, RequestNameReply, Value,
-    name_has_owner, name_owner_changes, release_name, request_name,
+    name_owner_changes, release_name, request_name,
 };
 
 /// The item's object path.
@@ -322,37 +321,6 @@ impl Drop for StatusNotifier {
     }
 }
 
-/// Whether a tray host is present: a `StatusNotifierWatcher` owns its name and says a host (a panel that shows
-/// items) has registered with it (`IsStatusNotifierHostRegistered`). Blocks for its bus calls (up to 5 s each
-/// against a hung peer).
-///
-/// # Errors
-/// What [`Connection::call`] returns (a watcher that does not answer the property among them);
-/// [`DbusError::Malformed`] for a reply that is not a boolean.
-pub fn tray_host_present(c: &Connection) -> Result<bool, DbusError> {
-    if !name_has_owner(c, WATCHER_NAME)? {
-        return Ok(false);
-    }
-    let reply = WATCHER_PROPERTIES.call(
-        c,
-        "Get",
-        "ss",
-        vec![
-            Value::Str(WATCHER_NAME.to_owned()),
-            Value::Str(HOST_REGISTERED.to_owned()),
-        ],
-    )?;
-    match reply.body.first() {
-        Some(Value::Variant(v)) => match **v {
-            Value::Bool(b) => Ok(b),
-            _ => Err(DbusError::Malformed(
-                "a host-registered property that is not a boolean",
-            )),
-        },
-        _ => Err(DbusError::Malformed("a property reply without its variant")),
-    }
-}
-
 /// Takes the item's name.
 fn own_name(c: &Connection, name: &str) -> Result<(), DbusError> {
     match request_name(c, name)? {
@@ -370,51 +338,13 @@ fn release_without_reply(c: &Connection, name: &str) {
     }
 }
 
-/// Registers the item `name` with the watcher. A failure is not an error: no tray host runs yet, and the item
-/// registers when one appears.
-fn register(c: &Connection, name: &str) {
-    match WATCHER.call(
-        c,
-        "RegisterStatusNotifierItem",
-        "s",
-        vec![Value::Str(name.to_owned())],
-    ) {
-        Ok(_) => tracing::debug!(name, "registered the tray item with the watcher"),
-        Err(e) => tracing::debug!(error = %e, "no StatusNotifierWatcher took the tray item yet"),
-    }
-}
-
-/// Registers the item `name` with the watcher when the item is shown. Called when the watcher's name gets a new
-/// owner.
-fn watcher_appeared(c: &Connection, name: &str, shown: &Mutex<bool>) {
-    let shown = lock(shown);
-    if *shown {
-        register(c, name);
-    }
-}
-
-/// The watching thread: registers again each time the watcher's name gets a new owner, until `stop` is dropped
-/// or the connection ends.
-fn watch_the_watcher(
-    c: &Connection,
-    name: &str,
-    shown: &Mutex<bool>,
-    changes: &Receiver<OwnerChange>,
-    stop: &Receiver<()>,
-) {
-    loop {
-        select! {
-            recv(changes) -> change => match change {
-                Ok((_, Some(_))) => watcher_appeared(c, name, shown),
-                Ok((_, None)) => tracing::debug!("the StatusNotifierWatcher went away"),
-                Err(_) => return,
-            },
-            recv(stop) -> _ => return,
-        }
-    }
-}
-
 mod objects;
+mod watcher;
+
+pub use self::watcher::tray_host_present;
+#[cfg(test)]
+use self::watcher::watcher_appeared;
+use self::watcher::{register, watch_the_watcher};
 
 #[cfg(test)]
 mod tests;
