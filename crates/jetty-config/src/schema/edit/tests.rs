@@ -672,6 +672,27 @@ fn a_profile_edit_changes_only_that_profile() {
 }
 
 #[test]
+fn a_shortcut_added_to_a_middle_profile_stays_in_its_table() {
+    // The blank line and `# notes` belong to the next table's header.
+    let text = "[[profiles]]\nname = \"Logs\" # logs\n\n# notes\n[[profiles]]\nname = \"Notes\"\n";
+    let out = done(
+        text,
+        &[SettingEdit::in_profile(
+            "Logs",
+            "profiles.shortcut",
+            Some(str_value("alt+f2")),
+        )],
+    );
+    assert_eq!(
+        out,
+        "[[profiles]]\nname = \"Logs\" # logs\nshortcut = \"alt+f2\"\n\n# notes\n[[profiles]]\nname = \"Notes\"\n"
+    );
+    let profiles = loaded(&out).profiles;
+    assert_eq!(profiles[0].shortcut.as_deref(), Some("alt+f2"));
+    assert_eq!(profiles[1].shortcut, None);
+}
+
+#[test]
 fn a_profile_edit_for_a_missing_profile_is_refused() {
     for text in [TWO_PROFILES, COMMENTED, ""] {
         for value in [None, Some(str_value("alt+f2"))] {
