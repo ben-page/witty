@@ -32,6 +32,8 @@ mod escape;
 mod exit;
 mod handoff;
 mod held_presses;
+#[cfg(test)]
+mod helper_tests;
 mod inbox;
 mod input;
 mod launch;

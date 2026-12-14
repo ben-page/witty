@@ -65,11 +65,12 @@ the record of what ADR-0026's and ADR-0030's bodies say of these changes.
   `a_windows_session_bus_reaches_the_helper_launch`, `tray_off_then_on_restarts_the_helper_once` and
   `reloads_that_leave_it_on_do_not_restart_the_helper` (`crates/jetty-server/tests/overview.rs`);
   `exit_code_follows_why_the_helper_ended` (`apps/tray/src/exit.rs`); `a_lost_bus_ends_the_loop_without_a_goodbye`
-  (`crates/jetty-tray/src/service/tests.rs`).
+  (`crates/jetty-tray/src/service/tests/ends.rs`).
 - The two revival paths check different things: the reload asks whether a window with a workspace is open now
   (`Connections::has_windows`), the bus-naming path only whether one ever attached (`Helper::ensure`'s
-  `window_attached_once`). No test pins an Overview-only window's revival; it holds by `Router::attach`, which calls
-  `session_bus_seen` for every attach but the tray's.
+  `window_attached_once`). `an_overview_window_naming_a_bus_revives_a_helper_that_said_goodbye`
+  (`crates/jetty-server/src/router/helper_tests.rs`) pins an Overview-only window's revival; it holds by
+  `Router::attach`, which calls `session_bus_seen` for every attach but the tray's.
 - Cost: with no tray host and notifications off, each window attach can start a helper that says goodbye again, at
   most the budget's 3 per 10 minutes.
 - A server that always sends a message the helper refuses uses up the budget; then the tray stays off.
