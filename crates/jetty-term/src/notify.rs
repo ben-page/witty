@@ -1,7 +1,8 @@
 //! The notification policy: OSC 9 (iTerm2), OSC 777 (urxvt `notify`) and OSC 99 (kitty, the
 //! title/body subset) as the engine delivers them, turned into [`TerminalNotification`]s.
 //!
-//! Text that is not valid UTF-8 is replaced lossily; [`TerminalNotification::new`] then strips
+//! Text that is not valid UTF-8 is replaced lossily (a character cut between OSC 99 chunks is
+//! joined first); [`TerminalNotification::new`] then strips
 //! control characters and caps it.
 
 use std::borrow::Cow;
@@ -38,8 +39,8 @@ pub(crate) fn osc777(title: &[u8], body: &[u8]) -> Option<TerminalNotification> 
 enum Part {
     Title,
     Body,
-    /// A payload type that belongs to a notification but adds no text (`icon`, `buttons`); its
-    /// other keys still apply.
+    /// A payload type that belongs to a notification but adds no text (`icon`, `buttons`, or one
+    /// not known yet); its other keys still apply.
     Unused,
 }
 
@@ -57,8 +58,8 @@ struct Osc99Chunk<'a> {
 }
 
 impl<'a> Osc99Chunk<'a> {
-    /// Parses `k=v:k=v`; `None` when the chunk is a control (`close`, `alive`, `?`) or unknown
-    /// payload type, or its id is too long.
+    /// Parses `k=v:k=v`; `None` when the chunk is a control (`close`, `alive`, `?`) or its id is
+    /// too long. An unknown payload type is [`Part::Unused`].
     fn parse(meta: &'a [u8]) -> Option<Self> {
         let mut chunk = Osc99Chunk {
             id: b"",
@@ -80,8 +81,9 @@ impl<'a> Osc99Chunk<'a> {
                     chunk.part = match value {
                         b"title" => Part::Title,
                         b"body" => Part::Body,
-                        b"icon" | b"buttons" => Part::Unused,
-                        _ => return None,
+                        b"close" | b"alive" | b"?" => return None,
+                        // Icon, buttons and any type not known yet: no text, other keys apply.
+                        _ => Part::Unused,
                     }
                 }
                 b"e" => chunk.base64 = value == b"1",
@@ -101,8 +103,10 @@ struct Pending {
     id: Vec<u8>,
     title: String,
     title_chars: usize,
+    title_carry: Carry,
     body: String,
     body_chars: usize,
+    body_carry: Carry,
     urgency: Option<Urgency>,
     occasion: Option<Occasion>,
 }
@@ -115,15 +119,22 @@ impl Pending {
         }
     }
 
-    fn add(&mut self, chunk: &Osc99Chunk<'_>, text: &str) {
+    /// Adds a chunk's decoded `data` to its part. The part's bytes decode as one stream: a
+    /// character cut at the end of a non-final chunk (`chunk.done` false) waits for the next.
+    fn add(&mut self, chunk: &Osc99Chunk<'_>, data: &[u8]) {
         match chunk.part {
             Part::Title => append(
                 &mut self.title,
                 &mut self.title_chars,
-                text,
+                &decode(&mut self.title_carry, data, chunk.done),
                 MAX_NOTIFY_TITLE,
             ),
-            Part::Body => append(&mut self.body, &mut self.body_chars, text, MAX_NOTIFY_BODY),
+            Part::Body => append(
+                &mut self.body,
+                &mut self.body_chars,
+                &decode(&mut self.body_carry, data, chunk.done),
+                MAX_NOTIFY_BODY,
+            ),
             Part::Unused => {}
         }
         // The last value given wins, an unknown one included.
@@ -136,17 +147,36 @@ impl Pending {
     }
 
     /// The most decoded bytes a chunk of `part` can still contribute: four per character that
-    /// fits (the longest UTF-8 form).
+    /// fits (the longest UTF-8 form), less the bytes already carried for that part.
     fn room(&self, part: Part) -> usize {
-        let chars = match part {
-            Part::Title => MAX_NOTIFY_TITLE - self.title_chars,
-            Part::Body => MAX_NOTIFY_BODY - self.body_chars,
-            Part::Unused => 0,
+        let (chars, carried) = match part {
+            Part::Title => (MAX_NOTIFY_TITLE - self.title_chars, self.title_carry.len),
+            Part::Body => (MAX_NOTIFY_BODY - self.body_chars, self.body_carry.len),
+            Part::Unused => (0, 0),
         };
-        chars * 4
+        (chars * 4).saturating_sub(carried)
     }
 
-    fn finish(self) -> Option<TerminalNotification> {
+    fn finish(mut self) -> Option<TerminalNotification> {
+        // A character still cut when the id completes, in a part its last chunk did not carry.
+        for (out, chars, carry, max) in [
+            (
+                &mut self.title,
+                &mut self.title_chars,
+                &self.title_carry,
+                MAX_NOTIFY_TITLE,
+            ),
+            (
+                &mut self.body,
+                &mut self.body_chars,
+                &self.body_carry,
+                MAX_NOTIFY_BODY,
+            ),
+        ] {
+            if carry.len > 0 {
+                append(out, chars, "\u{fffd}", max);
+            }
+        }
         TerminalNotification::new(
             NotifySource::Osc99,
             Some(&self.title),
@@ -175,6 +205,44 @@ fn parse_occasion(v: &[u8]) -> Option<Occasion> {
     }
 }
 
+/// The start of a UTF-8 character cut at the end of a chunk: at most 3 bytes.
+#[derive(Debug, Default)]
+struct Carry {
+    bytes: [u8; 3],
+    len: usize,
+}
+
+/// The length of the incomplete, so far valid, UTF-8 sequence that ends `data` (0 to 3).
+fn incomplete_tail(data: &[u8]) -> usize {
+    (1..=data.len().min(3))
+        .rev()
+        .find(|&n| {
+            std::str::from_utf8(&data[data.len() - n..])
+                .is_err_and(|e| e.valid_up_to() == 0 && e.error_len().is_none())
+        })
+        .unwrap_or(0)
+}
+
+/// Decodes `data` after the bytes `carry` holds. Unless `last`, a character cut at the end moves
+/// into `carry`; a cut one still there at the last chunk, or broken by the next bytes, is one
+/// U+FFFD. Allocates only when `carry` was not empty.
+fn decode<'a>(carry: &mut Carry, data: &'a [u8], last: bool) -> Cow<'a, str> {
+    fn run<'b>(carry: &mut Carry, data: &'b [u8], last: bool) -> Cow<'b, str> {
+        let tail = if last { 0 } else { incomplete_tail(data) };
+        let (whole, cut) = data.split_at(data.len() - tail);
+        carry.bytes[..tail].copy_from_slice(cut);
+        carry.len = tail;
+        lossy(whole)
+    }
+    if carry.len == 0 {
+        return run(carry, data, last);
+    }
+    let mut joined = Vec::with_capacity(carry.len + data.len());
+    joined.extend_from_slice(&carry.bytes[..carry.len]);
+    joined.extend_from_slice(data);
+    Cow::Owned(run(carry, &joined, last).into_owned())
+}
+
 /// Appends `text` without control characters to `out`, keeping at most `max` characters.
 fn append(out: &mut String, chars: &mut usize, text: &str, max: usize) {
     for c in text.chars().filter(|c| !c.is_control()) {
@@ -196,8 +264,9 @@ pub(crate) struct Osc99 {
 impl Osc99 {
     /// Takes one chunk's `key=value` metadata and its payload; returns the notification once an
     /// id's last chunk (`d=1`, the default) arrives. An `icon` or `buttons` chunk adds no text, but
-    /// its `d`, `u` and `o` apply, so a final one delivers the notification. Controls (`close`,
-    /// `alive`, `?` queries) and unknown payload types are ignored and never answered.
+    /// its `d`, `u` and `o` apply, so a final one delivers the notification; so does one of a
+    /// payload type not known yet. A character cut between two chunks of one part and id is joined.
+    /// Controls (`close`, `alive`, `?` queries) are ignored and never answered.
     pub(crate) fn feed(&mut self, metadata: &[u8], data: &[u8]) -> Option<TerminalNotification> {
         let chunk = Osc99Chunk::parse(metadata)?;
         let at = self.pending.iter().position(|p| p.id == chunk.id);
@@ -215,23 +284,22 @@ impl Osc99 {
         } else {
             data
         };
-        let text = lossy(data);
         if !chunk.done {
             if let Some(p) = at.and_then(|i| self.pending.get_mut(i)) {
-                p.add(&chunk, &text);
+                p.add(&chunk, data);
             } else {
                 if self.pending.len() == MAX_PENDING {
                     self.pending.remove(0);
                 }
                 let mut p = Pending::new(chunk.id);
-                p.add(&chunk, &text);
+                p.add(&chunk, data);
                 self.pending.push(p);
             }
             return None;
         }
         // A last chunk with no pending id is a whole notification; it evicts nothing.
         let mut p = at.map_or_else(|| Pending::new(chunk.id), |i| self.pending.remove(i));
-        p.add(&chunk, &text);
+        p.add(&chunk, data);
         p.finish()
     }
 }
@@ -371,5 +439,69 @@ mod tests {
             .chain(std::iter::repeat_n(crab, MAX_NOTIFY_BODY - 1))
             .collect();
         assert_eq!(body, want);
+    }
+
+    #[test]
+    fn a_character_cut_between_chunks_is_joined() {
+        use base64::Engine as _;
+        let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+        let mut osc99 = Osc99::default();
+        assert_eq!(osc99.feed(b"i=a:d=0:p=body", b"caf\xc3"), None);
+        let (_, body) = text_of(osc99.feed(b"i=a:p=body", b"\xa9"));
+        assert_eq!(body, "caf\u{e9}");
+        assert_eq!(
+            osc99.feed(b"i=b:d=0:e=1", b64(b"\xf0\x9f").as_bytes()),
+            None
+        );
+        let (title, _) = text_of(osc99.feed(b"i=b:e=1", b64(b"\xa6\x80!").as_bytes()));
+        assert_eq!(title, "\u{1f980}!");
+        assert!(osc99.pending.is_empty());
+    }
+
+    #[test]
+    fn a_cut_character_never_joins_another_part_or_id() {
+        let mut osc99 = Osc99::default();
+        assert_eq!(osc99.feed(b"i=a:d=0", b"x\xc3"), None);
+        let (title, body) = text_of(osc99.feed(b"i=a:p=body", b"\xa9"));
+        assert_eq!((title.as_str(), body.as_str()), ("x\u{fffd}", "\u{fffd}"));
+        assert_eq!(osc99.feed(b"i=a:d=0", b"\xc3"), None);
+        assert_eq!(osc99.feed(b"i=b:d=0", b"\xa9"), None);
+        let (title, _) = text_of(osc99.feed(b"i=a", b""));
+        assert_eq!(title, "\u{fffd}");
+        let (title, _) = text_of(osc99.feed(b"i=b", b""));
+        assert_eq!(title, "\u{fffd}");
+    }
+
+    #[test]
+    fn an_unfinished_character_at_the_end_is_one_replacement() {
+        let mut osc99 = Osc99::default();
+        assert_eq!(osc99.feed(b"i=a:d=0", b"x\xe2\x82"), None);
+        assert_eq!(osc99.pending[0].title_carry.len, 2);
+        let (title, _) = text_of(osc99.feed(b"i=a", b""));
+        assert_eq!(title, "x\u{fffd}");
+        assert_eq!(osc99.feed(b"i=b:d=0", b"\xc3"), None);
+        let (title, _) = text_of(osc99.feed(b"i=b", b"A"));
+        assert_eq!(title, "\u{fffd}A");
+        let (title, _) = text_of(osc99.feed(b"i=c", b"a\xffb"));
+        assert_eq!(title, "a\u{fffd}b");
+    }
+
+    #[test]
+    fn a_final_chunk_of_an_unknown_type_completes_its_id() {
+        let mut osc99 = Osc99::default();
+        assert_eq!(osc99.feed(b"i=a:d=0", b"T"), None);
+        let n = osc99.feed(b"i=a:p=future:u=2", b"x").expect("delivered");
+        assert_eq!((n.title(), n.body()), (Some("T"), ""));
+        assert_eq!(n.urgency(), Some(Urgency::Critical));
+        assert!(osc99.pending.is_empty());
+        // Alone, it has no text to deliver.
+        assert_eq!(osc99.feed(b"p=future", b"x"), None);
+        // Not final, it opens an entry like `icon` and evicts the oldest.
+        for id in 1..=MAX_PENDING {
+            assert_eq!(osc99.feed(format!("i={id}:d=0").as_bytes(), b"T"), None);
+        }
+        assert_eq!(osc99.feed(b"i=n:d=0:p=future", b"x"), None);
+        let ids: Vec<&[u8]> = osc99.pending.iter().map(|p| p.id.as_slice()).collect();
+        assert_eq!(ids, [&b"2"[..], b"3", b"4", b"n"]);
     }
 }
