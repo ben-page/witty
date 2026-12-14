@@ -128,10 +128,22 @@ impl RaiseUi {
     /// One frame of the wait for focus at `now`, when the window `focused` or not: focus ends the wait (a later loss
     /// does not restart it); [`FOCUS_WAIT`](crate::raise::FOCUS_WAIT) without it ends the wait with a request for
     /// attention.
+    ///
+    /// Logs how the wait ended and after how long, to measure how long a window manager takes to grant a raise.
     fn focus_step(&mut self, now: Instant, focused: bool) -> Option<egui::ViewportCommand> {
-        self.focus_wait
-            .attention_due(now, focused)
-            .then_some(ATTENTION_COMMAND)
+        let waited = self.focus_wait.waited(now);
+        let due = self.focus_wait.attention_due(now, focused);
+        if let Some(waited) = waited {
+            if due {
+                tracing::debug!(
+                    ?waited,
+                    "no window focus after the activation: asking for attention"
+                );
+            } else if focused {
+                tracing::debug!(?waited, "the activation brought window focus");
+            }
+        }
+        due.then_some(ATTENTION_COMMAND)
     }
 
     /// How long until the wait for focus is due at `now`; `None` when none waits.

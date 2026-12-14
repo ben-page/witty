@@ -263,6 +263,11 @@ impl FocusWait {
         }
     }
 
+    /// How long the wait has run at `now`; `None` when none waits.
+    pub(crate) fn waited(&self, now: Instant) -> Option<Duration> {
+        Some(now.saturating_duration_since(self.since?))
+    }
+
     /// How long until the wait is due at `now`; `None` when none waits.
     pub(crate) fn due_in(&self, now: Instant) -> Option<Duration> {
         Some((self.since? + FOCUS_WAIT).saturating_duration_since(now))
@@ -400,6 +405,20 @@ mod tests {
             Some(reveal(t(4), None))
         );
         assert!(w.take_close());
+    }
+
+    #[test]
+    fn a_focus_wait_says_how_long_it_has_waited() {
+        let t0 = Instant::now();
+        let mut w = FocusWait::default();
+        assert_eq!(w.waited(t0), None, "no wait");
+        w.start(t0, true);
+        assert_eq!(w.waited(t0), None, "a focused window does not wait");
+        w.start(t0, false);
+        let ms = Duration::from_millis(37);
+        assert_eq!(w.waited(t0 + ms), Some(ms));
+        assert!(!w.attention_due(t0 + ms, true));
+        assert_eq!(w.waited(t0 + ms), None, "focus ended the wait");
     }
 
     #[test]
