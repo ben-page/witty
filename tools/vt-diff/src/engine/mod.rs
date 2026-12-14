@@ -104,7 +104,10 @@ impl Snap {
     pub fn diff(a: &Snap, b: &Snap, a_name: &str, b_name: &str) -> Vec<String> {
         let width = a_name.len().max(b_name.len());
         let mut out = Vec::new();
-        let (screen_a, screen_b) = (a.lines.len() - a.history, b.lines.len() - b.history);
+        let (screen_a, screen_b) = (
+            a.lines.len().saturating_sub(a.history),
+            b.lines.len().saturating_sub(b.history),
+        );
         if screen_a == screen_b && a.history != b.history {
             out.push(format!(
                 "history: {a_name} {} {b_name} {}",
@@ -351,5 +354,14 @@ mod tests {
         );
         let none: Vec<String> = Vec::new();
         assert_eq!(Snap::diff(&x, &x, "left", "right"), none);
+    }
+
+    #[test]
+    fn a_history_longer_than_the_lines_is_a_size_difference() {
+        let (bad, good) = (snap(2, &["x"]), snap(0, &["x"]));
+        assert_eq!(
+            Snap::diff(&bad, &good, "a", "b"),
+            ["size: history a 2 b 0; lines a 1 b 1"]
+        );
     }
 }

@@ -9,13 +9,7 @@ use serde::Deserialize;
 use super::{CaseResult, EngineUnderTest};
 use crate::Error;
 use crate::inventory::{self, INVENTORY, Row, Tier};
-use crate::spec::{self, SpecCase};
-
-/// The file, in a case directory, that lists the cases each engine is known to fail.
-pub const KNOWN_FAILURES_FILE: &str = "known-failures.toml";
-
-/// The file, in a case directory, that lists the v1 rows whose home is not the engine.
-pub const NOT_ENGINE_FILE: &str = "not-engine.toml";
+use crate::spec::{self, KNOWN_FAILURES_FILE, NOT_ENGINE_FILE, SpecCase};
 
 /// A case an engine is known to fail, from `known-failures.toml`.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -187,12 +181,26 @@ pub fn load_not_engine(text: &str) -> Result<Vec<String>, Error> {
 /// Any error from loading the cases or `known-failures.toml`.
 pub fn problems(dir: &Path, engines: &[Box<dyn EngineUnderTest>]) -> Result<Vec<String>, Error> {
     let cases = spec::load_dir(dir)?;
+    let names: Vec<&str> = engines.iter().map(|e| e.name()).collect();
+    problems_in(dir, &super::run(&cases, engines), &names)
+}
+
+/// [`problems`] for `results`, the corpus in `dir` already run on the engines `names` names, so a caller that
+/// prints the results runs the corpus once.
+///
+/// # Errors
+///
+/// Any error from loading `known-failures.toml`.
+pub fn problems_in(
+    dir: &Path,
+    results: &[CaseResult],
+    names: &[&str],
+) -> Result<Vec<String>, Error> {
     let path = dir.join(KNOWN_FAILURES_FILE);
     let text = std::fs::read_to_string(&path).map_err(|source| Error::Read { path, source })?;
     let known = load_known_failures(&text)?;
-    let names: Vec<&str> = engines.iter().map(|e| e.name()).collect();
     let mut found = require_exact(&known);
-    found.extend(audit(&known, &super::run(&cases, engines), &names));
+    found.extend(audit(&known, results, names));
     Ok(found)
 }
 

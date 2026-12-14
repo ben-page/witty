@@ -5,11 +5,11 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use vt_diff::conformance::{
-    EngineUnderTest, KNOWN_FAILURES_FILE, NOT_ENGINE_FILE, load_not_engine, problems, uncovered_v1,
+    EngineUnderTest, load_not_engine, problems, problems_in, run, uncovered_v1,
 };
 use vt_diff::engine::JettyVtUnderTest;
 use vt_diff::inventory::{INVENTORY, Tier, parse};
-use vt_diff::spec::{SpecCase, load_dir};
+use vt_diff::spec::{KNOWN_FAILURES_FILE, NOT_ENGINE_FILE, SpecCase, load_dir};
 
 fn corpus_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("corpus")
@@ -105,6 +105,21 @@ fn problems_reports_an_unexcused_failure() -> anyhow::Result<()> {
     )?;
     let found = problems(&guard.0, &jetty_vt())?;
     assert!(found.is_empty(), "{found:?}");
+    Ok(())
+}
+
+#[test]
+fn problems_in_results_already_run_are_the_problems() -> anyhow::Result<()> {
+    let guard =
+        TempDir(std::env::temp_dir().join(format!("vt-diff-problems-in-{}", std::process::id())));
+    std::fs::create_dir_all(&guard.0)?;
+    std::fs::write(guard.0.join("case.toml"), FAILING_CASE)?;
+    std::fs::write(guard.0.join(KNOWN_FAILURES_FILE), "")?;
+    let engines = jetty_vt();
+    let results = run(&load_dir(&guard.0)?, &engines);
+    let found = problems_in(&guard.0, &results, &["jetty-vt"])?;
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found, problems(&guard.0, &engines)?);
     Ok(())
 }
 

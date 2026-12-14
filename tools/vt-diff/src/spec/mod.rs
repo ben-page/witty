@@ -14,7 +14,6 @@ use jetty_vt::ReplyKind;
 use serde::Deserialize;
 
 use crate::Error;
-use crate::conformance::{KNOWN_FAILURES_FILE, NOT_ENGINE_FILE};
 use crate::engine::attr;
 
 pub use escape::{escape, unescape};
@@ -24,6 +23,12 @@ pub use expect::{
 };
 pub use query::{At, Query, QueryResult};
 pub use steps::{SpecStep, ViewportScroll};
+
+/// The file, in a case directory, that lists the cases each engine is known to fail.
+pub const KNOWN_FAILURES_FILE: &str = "known-failures.toml";
+
+/// The file, in a case directory, that lists the v1 rows whose home is not the engine.
+pub const NOT_ENGINE_FILE: &str = "not-engine.toml";
 
 /// Files in a case directory that are not case files.
 const RESERVED_FILES: [&str; 2] = [KNOWN_FAILURES_FILE, NOT_ENGINE_FILE];

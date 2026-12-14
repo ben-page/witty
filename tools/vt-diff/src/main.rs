@@ -15,6 +15,7 @@ use std::path::Path;
 
 use anyhow::Result;
 use vt_diff::Command;
+use vt_diff::conformance::EngineUnderTest;
 use vt_diff::engine::JettyVtUnderTest;
 use vt_diff::measure;
 
@@ -52,7 +53,8 @@ fn bench() {
 fn conformance() -> Result<()> {
     let corpus = Path::new(vt_diff::CORPUS_DIR);
     let cases = vt_diff::spec::load_dir(corpus)?;
-    let results = vt_diff::conformance::run(&cases, &[Box::new(JettyVtUnderTest)]);
+    let engines: [Box<dyn EngineUnderTest>; 1] = [Box::new(JettyVtUnderTest)];
+    let results = vt_diff::conformance::run(&cases, &engines);
     for r in &results {
         if r.failures.is_empty() {
             println!("PASS  {}", r.name);
@@ -67,7 +69,8 @@ fn conformance() -> Result<()> {
     }
     let passing = results.iter().filter(|r| r.passes("jetty-vt")).count();
     println!("cases: {}, passing on jetty-vt: {passing}", results.len());
-    let problems = vt_diff::conformance::problems(corpus, &[Box::new(JettyVtUnderTest)])?;
+    let names: Vec<&str> = engines.iter().map(|e| e.name()).collect();
+    let problems = vt_diff::conformance::problems_in(corpus, &results, &names)?;
     for p in &problems {
         println!("PROBLEM  {p}");
     }
