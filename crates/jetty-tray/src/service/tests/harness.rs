@@ -134,6 +134,16 @@ pub(super) fn notifiers(
     (first, starter, ends)
 }
 
+/// The fake local midnight: the first is `wall0() + MIDNIGHT`; after it, the next day's.
+fn next_midnight(after: SystemTime) -> SystemTime {
+    let first = wall0() + MIDNIGHT;
+    if after < first {
+        first
+    } else {
+        first + Duration::from_hours(24)
+    }
+}
+
 pub(super) fn start(mut o: Options) -> Harness {
     let (out_tx, out) = unbounded();
     let (server_tx, server) = unbounded();
@@ -187,7 +197,6 @@ pub(super) fn start(mut o: Options) -> Harness {
     thread::spawn(move || {
         let clock = move || *clock_now.lock().unwrap();
         let wall = move || *clock_wall.lock().unwrap();
-        let midnight = move |_| Some(wall0() + MIDNIGHT);
         let why = service.run(
             out_tx,
             Inputs {
@@ -201,7 +210,7 @@ pub(super) fn start(mut o: Options) -> Harness {
             },
             &clock,
             &wall,
-            &midnight,
+            &|after| Some(next_midnight(after)),
         );
         let _ = ended_tx.send(why);
     });

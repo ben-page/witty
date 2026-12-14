@@ -16,8 +16,8 @@
 //! The pause ends at a wall-clock time, by the loop's check and by a timer. After every `select!` the loop ends a
 //! pause whose end has passed ([`NotifyPolicy::end_pause_if_due`]) before it decides anything. The timer makes the
 //! menu offer Pause again with no other event: [`TrayService::with_timer`] takes the function that makes it (by
-//! default `crossbeam_channel::at`), and the loop arms it for the policy's pause end whenever that changes and
-//! disarms it when there is none, so the loop only selects on the returned channel and never blocks on it. The
+//! default `crossbeam_channel::at`), and the loop arms it for the next slice of the policy's pause (at most
+//! [`PAUSE_RECHECK`]) whenever the pause end changes or the timer fires, and disarms it when there is none, so the loop only selects on the returned channel and never blocks on it. The
 //! timer is monotonic, and the monotonic clock stops while the machine sleeps, so it never waits more than
 //! [`PAUSE_RECHECK`] at once: it wakes at most that much awake time after a resume, and the loop compares the pause
 //! end with the wall clock. A wake before the pause ends changes nothing and the timer is armed again for the next

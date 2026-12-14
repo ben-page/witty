@@ -67,7 +67,11 @@ fn a_pause_until_tomorrow_ends_at_the_local_midnight() {
     h.menu(&v, false, &TrayAction::PauseUntilTomorrow, None);
     h.taken(&v, true);
     assert_eq!(h.next_timer(), t0 + PAUSE_RECHECK);
-    h.advance(MIDNIGHT);
+    // Half a recheck before midnight: still paused, and the timer waits exactly the rest.
+    h.advance(MIDNIGHT.checked_sub(PAUSE_RECHECK / 2).unwrap());
+    assert!(h.fire(), "the loop took the wake");
+    assert_eq!(h.next_timer(), t0 + MIDNIGHT);
+    h.advance(PAUSE_RECHECK / 2);
     assert!(h.fire(), "the loop took the wake");
     h.taken(&v, false);
 }
