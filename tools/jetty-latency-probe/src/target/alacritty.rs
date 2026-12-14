@@ -16,6 +16,14 @@ pub const BUNDLED_ALACRITTY: &str = "spike/target/bench/tools/bin/alacritty";
 const ALACRITTY_NO_BLINK: &str = "cursor.style.blinking=\"Never\"";
 /// Alacritty option: start maximized.
 const ALACRITTY_MAXIMIZED: &str = "window.startup_mode=\"Maximized\"";
+/// Alacritty's config file: `/dev/null`, so the run uses Alacritty's defaults and
+/// not the user's font or opacity, and runs are reproducible across machines.
+const ALACRITTY_CONFIG_FILE: &str = "/dev/null";
+/// Alacritty option: no live config reload. Its config watcher watches the
+/// config file's parent directory, which for `/dev/null` is `/dev`, and wakes on
+/// every event there (every open and close of `/dev/null`), so the watcher would
+/// wake throughout a latency run.
+const ALACRITTY_NO_LIVE_RELOAD: &str = "general.live_config_reload=false";
 
 /// True if `bin` is an existing file, or a bare name found on `PATH`.
 fn program_exists(bin: &Path) -> bool {
@@ -48,9 +56,17 @@ fn first_line(output: &[u8]) -> String {
         .to_owned()
 }
 
-/// Alacritty running [`SHELL`], cursor blink off, optionally maximized.
+/// Alacritty on its defaults ([`ALACRITTY_CONFIG_FILE`]), running [`SHELL`], cursor
+/// blink off, optionally maximized.
 fn alacritty_line(bin: &Path, maximized: bool) -> CommandLine {
-    let mut args = vec!["-o", ALACRITTY_NO_BLINK];
+    let mut args = vec![
+        "--config-file",
+        ALACRITTY_CONFIG_FILE,
+        "-o",
+        ALACRITTY_NO_LIVE_RELOAD,
+        "-o",
+        ALACRITTY_NO_BLINK,
+    ];
     if maximized {
         args.extend(["-o", ALACRITTY_MAXIMIZED]);
     }
@@ -130,6 +146,10 @@ mod tests {
             strings(&line),
             [
                 "/bin/alacritty",
+                "--config-file",
+                "/dev/null",
+                "-o",
+                "general.live_config_reload=false",
                 "-o",
                 "cursor.style.blinking=\"Never\"",
                 "-o",
@@ -149,6 +169,10 @@ mod tests {
             strings(&line),
             [
                 "alacritty",
+                "--config-file",
+                "/dev/null",
+                "-o",
+                "general.live_config_reload=false",
                 "-o",
                 "cursor.style.blinking=\"Never\"",
                 "-e",
