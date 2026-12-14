@@ -1,6 +1,6 @@
 # 0058. The chrome's colours are perceptual roles
 
-- Status: Accepted; revised 2026-12-13
+- Status: Accepted; revised 2026-12-13 (#582)
 - Date: 2026-12-13
 - Deciders: owner, Claude session
 
@@ -19,17 +19,31 @@ colours that look equally strong on dark and light schemes and across hues (prod
   per scheme change by the role engine (`chrome/roles.rs`, `roles/headroom.rs`, `roles/accent.rs`) over OKLab
   (`chrome/oklab.rs`, Björn Ottosson's published matrices; no dependency). Painters read roles; they never mix colours.
 - **A role is a signed lightness step from its parent surface**, with the background's hue kept at reduced chroma (0.5
-  for surfaces, 0.35 for edges): raised is lighter, recessed darker, on dark and light schemes alike. Light schemes
-  scale edges and scroll bars by 1.15.
+  for surfaces, 0.35 for edges): raised is lighter, recessed darker. A role whose look differs by polarity takes its
+  own step on a light scheme, opposite in sign where it must be (the bar shade). Edges and scroll bars step toward the
+  text side; on a light scheme they take the dark step × 1.15, except the tab and picker edges, which set their own.
 - **Fold:** a step with no room (raised past lightness 0.97 on a near-white surface, recessed on near-black) goes the
   other way, smaller. Near-white schemes (crisp-light, solarized-light) fold like white: the menu bar and dialogs sit
   slightly darker than the terminal.
-- **Minimum gaps:** each role keeps an OKLab ΔL of at least 0.015 (`MIN_SURFACE_GAP`) from the surfaces it must stand
-  apart from (its `apart` list), and each edge at least 0.06 (`MIN_EDGE_GAP`) from the fill inside it and the surface
-  outside it; edges step toward the text side. Pointer states keep the gap from their rest fill, folding away from the
-  text where there is no room toward it.
-- **One recessed depth** for the tab bar, the settings pane and the Overview sheet (owner: about −0.018 ΔL on dark
-  schemes). The Overview's scrim is derived per scheme so the sheet keeps the gap from every surface it dims.
+- **Minimum gaps:** each surface keeps an OKLab ΔL of at least 0.015 (`MIN_SURFACE_GAP`) from its parent and from the
+  surfaces it must stand apart from, and each edge at least 0.06 (`MIN_EDGE_GAP`) from the fill inside it and the
+  surface outside it. A tab's edges are quiet: 0.02 (`QUIET_EDGE_GAP`) from their own fill and from the edge of the
+  state before, and `MIN_EDGE_GAP` from the bar shade, which is what outlines the tab. A role keeps each gap one of
+  three ways: past the other role its own way (`apart`, and `quiet` for the tab edges), on either side of it
+  (`beside`), or its own way only where the range has room past it (`apart_if_room`: the workspace picker from the
+  selected tab, which it meets at white on a white terminal).
+- **Pointer states** keep the gap from their rest fill, stepping toward the text, or away from it where the text would
+  not read there. The hovered or open workspace picker instead steps lighter on both polarities and, with no room under
+  white, goes to the far side of the picker, clear of every tab fill and the bar shade on either side. A hovered row in
+  an Overview card keeps apart, on either side, from the card header a selected row takes.
+- **One bar shade** (`well`) for the tab bar, the settings pane and the Overview sheet, following the polarity: lighter
+  than the terminal on a dark scheme, clearly darker on a light one. The menu bar and dialogs are raised from the
+  terminal: clear of the bar shade on a dark scheme, lighter than the terminal on a mid-light one, and slightly darker
+  where they fold on a near-white one. Overview cards stay raised from the shade. The activity pill and the Overview's
+  selection keep the earlier tab fills, stepped from an unpainted recess (`sunk`), so the bar shade does not move them.
+  The Overview's scrim is derived per scheme so the sheet keeps the gap from every surface it dims.
+- **The selected tab is the terminal's own colour** (`tab_active`, `Move::Terminal`): no step, never pushed, and never
+  moved by the mid-tone shift (`lift_fills`), so it reads as the window into the pane below.
 - **Text keeps WCAG 4.5** on every fill it is drawn on: the guards (`ensure_contrast`, `outread`, `dim_text`) run on the
   roles; mid-grey schemes get one lightness shift (`lift_fills`) where neither extreme text would read.
 - **Hues:** a role never invents a hue, with two exceptions: the accent (primary buttons, a switch that is on, the
@@ -49,8 +63,9 @@ colours that look equally strong on dark and light schemes and across hues (prod
 
 - Steps read the same on every bundled scheme and on synthetic extremes (a few saturated and near-black backgrounds
   miss a gap by a hair, #568); property tests pin the gaps and the text guards over every bundled scheme, the extremes
-  (pure black, white, #808080, #999999, saturated red and blue) and 256 greys, and a calibration test holds the two
-  mockup schemes within 0.025 of the approved mockups.
+  (pure black, white, #808080, #999999, saturated red and blue) and 256 greys, and a calibration test holds the
+  mockups' two schemes (Tomorrow Night and Tomorrow) within 0.025 of the approved mockups: the contrast pass's, and
+  the tab bar feedback's for the bar shade, the menu bar, the tabs, the workspace picker and the dialog fill.
 - A new chrome surface adds a role (parent, step, `apart` list) and its pairs to the tests; it never mixes colours in a
   painter.
 - egui's style knobs are global: the scroll thumb is `widgets.*.bg_fill` and the track `extreme_bg_color`, so widgets
@@ -65,17 +80,24 @@ colours that look equally strong on dark and light schemes and across hues (prod
 
 ## Revisions
 
-### 2026-12-13: the bar shade follows the polarity
+- 2026-12-13 (#582): the bar shade follows the polarity, the selected tab is the terminal's colour, and the tab edges
+  are quiet. Replaced, in Decision, the second bullet:
 
-Replaced, in Decision:
+  > - **A role is a signed lightness step from its parent surface**, with the background's hue kept at reduced chroma (0.5
+  >   for surfaces, 0.35 for edges): raised is lighter, recessed darker, on dark and light schemes alike. Light schemes
+  >   scale edges and scroll bars by 1.15.
 
-> - **One recessed depth** for the tab bar, the settings pane and the Overview sheet (owner: about −0.018 ΔL on dark
->   schemes). The Overview's scrim is derived per scheme so the sheet keeps the gap from every surface it dims.
+  the fourth bullet:
 
-The tab bar, the settings pane and the Overview sheet now share one bar shade (`well`) that follows the polarity:
-lighter than the terminal on a dark scheme and clearly darker on a light one, with the menu bar and dialogs a step off
-the terminal the same way. The recessed fill barely separated the tab bar from the terminal on dark schemes, and the
-selected tab is now the terminal's own colour (`tab_active`), with a workspace picker role set (`picker`,
-`picker_hover`, `picker_edge`) and the old tab chain kept for the activity pill and Overview selection (`pill`,
-`pill_hover`, `selection`) on an unpainted `sunk` role. The scrim is still derived per scheme so the sheet keeps the gap
-from every surface it dims.
+  > - **Minimum gaps:** each role keeps an OKLab ΔL of at least 0.015 (`MIN_SURFACE_GAP`) from the surfaces it must stand
+  >   apart from (its `apart` list), and each edge at least 0.06 (`MIN_EDGE_GAP`) from the fill inside it and the surface
+  >   outside it; edges step toward the text side. Pointer states keep the gap from their rest fill, folding away from the
+  >   text where there is no room toward it.
+
+  and the fifth bullet:
+
+  > - **One recessed depth** for the tab bar, the settings pane and the Overview sheet (owner: about −0.018 ΔL on dark
+  >   schemes). The Overview's scrim is derived per scheme so the sheet keeps the gap from every surface it dims.
+
+  Why: the owner's feedback on the contrast pass: the tab bar was too dark on dark schemes and too close to the tabs on
+  light ones, and the resting borders were too strong.

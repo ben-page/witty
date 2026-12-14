@@ -164,7 +164,7 @@ how to run it: `docs/rules/process/releasing.md`.
 - Each tab shows a status marker (working, waiting, done, error), the agent/session title, and a git branch label. Tabs from the same repo share a color tint.
 - Drag tabs to reorder them. Drag a tab out to make a new window. Drop a tab on another window to merge it there.
 - A setting controls whether new terminals open in a new tab or a new window by default.
-- Workspace switcher dropdown to the left of the tab bar (when window mode is "switcher", §7.7).
+- A workspace picker at the start of the tab bar's first row (when window mode is "switcher" or "single", §7.7).
 - Split panes, resizable by dragging. A split is a shell in the same place: in the focused terminal's folder, it starts the focused terminal's profile again when that profile runs a shell (no command, no agent), else the default profile; it never starts a second agent. A profile's `split = "duplicate" | "default"` overrides that (an ssh profile can connect again). "Split with Profile" picks the profile. The client learns each terminal's profile from `TerminalView.profile` (protocol 19).
 - **Scratch terminal** (owner decision, issue #17; replaces floating panes in v1): one drop-down terminal per window, Quake/Yakuake-style, toggled by a shortcut (F12), dropping over the current tab below the tab bar at ~40% height, resizable, kept running while hidden, "Promote to tab" from its context menu. Per-tab floating layers may come later.
 - **One client process per window** (owner decision): each OS window is its own client process and server connection; dragging a tab out opens a new client process.
@@ -278,7 +278,7 @@ how to run it: `docs/rules/process/releasing.md`.
 - **Auto workspace per repo** (setting, off/on): a new terminal started in a repo goes into that repo's workspace, which is created if needed and named after the repo. Terminals outside any repo go into the current workspace. This applies automatically only when a terminal is created. If a terminal later `cd`s into a **different repo** (moving between worktrees of the same repo doesn't count), it is **not** moved automatically (owner's decision: moving it would be confusing). Instead a small **toast** says "This terminal is now in *<repo>*" and offers a **Move to <repo> workspace** button. My calls: the toast appears only when auto workspace per repo is on; it dismisses itself after a few seconds; and it isn't shown again for that terminal until it changes repo again. **Exception (owner, 2026-12-07; ADR 0028 ruling R7):** a terminal alone in its workspace (one tab holding only it; the scratch terminal doesn't count) gets no toast. Instead, when no other workspace has that repo, its workspace adopts it (taking the repo's name unless the user renamed the workspace); otherwise nothing happens. A workspace follows its lone terminal: when that terminal enters another repo, the workspace adopts that one under the same rules; leaving every repo keeps the last (owner, 2026-12-10, issue #370).
 - **Window mode** (setting):
   - **One workspace per window:** opening a workspace opens its own window.
-  - **Workspace switcher:** a dropdown to the left of the tab bar switches the window between workspaces, Zellij-style. Workspaces shown elsewhere are marked, and choosing one moves it here.
+  - **Workspace switcher:** a workspace picker at the start of the tab bar's first row switches the window between workspaces, Zellij-style. Workspaces shown elsewhere are marked, and choosing one moves it here.
 - A new window with no workspace gets a new auto-named workspace, which can be renamed.
 - *Note (2026-12-09, UI feedback round):* new workspaces are named with two words, adjective-noun (`brave-otter`), not `workspace-N`; repo-adopted and per-repo workspaces still take the repo's name, and a renamed workspace keeps its name. A third window mode, `single` (`[workspaces] window_mode`; default stays `window`), is the switcher with no second window: what would open a window uses the window used most recently instead, a tab dragged outside the window moves to a new detached workspace, and launching `jetty` again hands its request to that window and exits. Details: `docs/user/workspaces.md`.
 - **Working-folder tracking:** OSC 7 from shell integration first, with platform process-cwd polling as the fallback (Linux `/proc`, macOS libproc; on Windows shell integration is effectively required). An OSC 7 folder counts only when its host is empty, `localhost` or this machine's host name; one from another host (a shell over ssh) is ignored, so the terminal keeps its last local folder.
@@ -313,10 +313,11 @@ how to run it: `docs/rules/process/releasing.md`.
 - **Tabs are bordered pills.** Every tab has a border at rest, hovered and selected, quiet at rest and stronger at each
   state, strongest on the selected tab. The status marker is on the left, the × is always shown, and a repo shows as a
   dot or an underline in the repo's colour (`tabs.repo_marker`). The selected tab is the terminal's own colour, so it
-  reads as the terminal's lid. Quiet pills are for small labels and counts.
+  reads as the window into the pane below. Quiet pills are for small labels and counts.
 - **One bar shade.** The tab bar, the settings pane and the Overview sheet share one fill, which follows the
   scheme's polarity: lighter than the terminal on a dark scheme, clearly darker on a light one. The menu bar and
-  dialogs are a step off the terminal the same way, and cards stay raised from the shade.
+  dialogs are raised from the terminal (lighter) on dark and mid-light schemes, and fold slightly darker than it on
+  near-white ones; cards stay raised from the shade.
 - **The workspace picker** (switcher and single window mode) is a raised, bordered button as tall as a tab: lighter
   than a tab, squarer corners, a workspace glyph, the workspace's name in semibold, and `▾`. It is the start of the tab
   bar's first row; wrapped rows run under it, and it scrolls away with that row.

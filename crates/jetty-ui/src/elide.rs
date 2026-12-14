@@ -17,8 +17,9 @@ use std::borrow::Cow;
 use unicode_width::UnicodeWidthChar;
 
 /// The most terminal columns a name from the server takes where it is
-/// listed: the menus' lists, the palette's rows, the switcher button and
-/// the Quit All text.
+/// listed: the menus' lists, the palette's rows, the workspace picker's list
+/// and the Quit All text. (The workspace picker's button cuts the name by
+/// width.)
 pub(crate) const NAME_COLUMNS: f32 = 48.0;
 
 /// The most terminal columns a closed session's folder takes in a menu: the

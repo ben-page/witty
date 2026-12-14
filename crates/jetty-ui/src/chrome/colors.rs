@@ -92,8 +92,10 @@ pub struct ChromeColors {
     /// raised from `tab`; on a white terminal it stops at white. Its glyph,
     /// name and arrow are `strong` (`text` is not guarded on it).
     pub picker: Color32,
-    /// The workspace picker hovered or open: a step from `picker` toward the
-    /// text.
+    /// The workspace picker hovered or open: a step lighter than `picker`
+    /// on both polarities (away from the text on a light scheme) or, with no
+    /// room under white, on the far side of `picker`; clear of every tab
+    /// fill and `well` on either side.
     pub picker_hover: Color32,
     /// The workspace picker's 1-point border, at rest, hovered and open.
     pub picker_edge: Color32,
@@ -308,8 +310,7 @@ fn scrimmed(c: Rgb, alpha: u8) -> Rgb {
 /// keeps [`MIN_SURFACE_GAP`] from the `sheet` drawn over it, so the sheet
 /// never merges with the window behind it; opaque where no opacity does.
 /// Only a surface that the default scrim leaves just above the sheet needs
-/// more: darker still, it moves away. (Since the bar shade sits above the
-/// terminal on a dark scheme, no bundled scheme needs more.)
+/// more: darker still, it moves away.
 fn scrim_alpha(sheet: Rgb, dimmed: &[Rgb]) -> u8 {
     let l = lightness(sheet);
     (SCRIM_ALPHA..=255)

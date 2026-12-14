@@ -33,9 +33,11 @@ use self::accent::fitted;
 use self::headroom::{cut, folded, lift_fills};
 
 /// The least `OKLab` ΔL between two surfaces that touch (a bar and the
-/// terminal, a tab and the tab bar, a thumb and its track). The quietest
-/// steps the owner picked set it: an Overview card on its sheet, a hovered
-/// tab beside the selected one on a light scheme (about 0.02 each).
+/// terminal, a tab and the tab bar, a thumb and its track). It sits just
+/// under the quietest steps in the role table (about 0.02: a card's header
+/// strip off its body, an Overview card off its sheet on a dark scheme, a
+/// hovered tab off a resting one on a light scheme), so those steps keep
+/// their size; a larger gap would push them apart.
 pub(crate) const MIN_SURFACE_GAP: f32 = 0.015;
 
 /// The least `OKLab` ΔL between an edge and both the fill inside it and the
