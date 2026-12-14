@@ -205,8 +205,10 @@ pub(super) fn draw_menu(
 /// ([`entry_button`]), so a menu does not change shape with the way it was
 /// opened. A submenu opens on hover, as egui's do: from a bar that opens
 /// downward it is egui's, beside its entry and downward; from one that
-/// opens upward it is [`submenu::upward_submenu`], beside its entry and
-/// upward, so it never covers the bar.
+/// opens upward it is [`submenu::upward_submenu`], beside its entry (over
+/// its parent when the window has no room on either side) and upward,
+/// ending level with its entry's row, so it stays above the bar unless it
+/// is taller than the room above that entry.
 fn draw_entries(
     ui: &mut Ui,
     entries: &[Entry],

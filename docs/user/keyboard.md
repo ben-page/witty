@@ -71,8 +71,9 @@ entry.
 
 The menu bar sits at the top of the window, or at its bottom with `[menus] position = "bottom"` (Settings > Tabs &
 Windows > Menu bar position). At the bottom its menus open upward, their entries in the usual order, and the chords,
-menu mode and the letters work as at the top. A submenu opens beside its entry and upward, ending on its entry's
-bottom.
+menu mode and the letters work as at the top. A submenu opens beside its entry and upward, ending level with its
+entry, except in a small window: with no room for it on either side of its menu it opens over the menu, and with
+under about two rows of room above its entry it is moved down over the bar.
 
 ### Letters
 

@@ -119,21 +119,30 @@ fn draw_open_path(
             child,
             list,
         };
-        let shown = Popup::new(
+        // From a bar that opens upward a submenu falls back only to its
+        // mirror image on the left: egui's other alignments, its default,
+        // reach below the entry. A top menu and a top bar's submenus keep
+        // egui's.
+        let mirror = [align.flipped_x()];
+        let mut popup = Popup::new(
             menu_popup_id(depth),
             ui.ctx().clone(),
             anchor,
             ui.layer_id(),
         )
-        .align(align)
-        .style(style.clone())
-        .layout(Layout::top_down_justified(Align::Min))
-        .show(|ui| {
-            ui.set_min_width(MIN_MENU_WIDTH);
-            list_rows(ui, list, opening, |ui| {
-                draw_level(ui, level, look, at, picked)
-            })
-        });
+        .align(align);
+        if depth > 0 && opening.is_upward() {
+            popup = popup.align_alternatives(&mirror);
+        }
+        let shown = popup
+            .style(style.clone())
+            .layout(Layout::top_down_justified(Align::Min))
+            .show(|ui| {
+                ui.set_min_width(MIN_MENU_WIDTH);
+                list_rows(ui, list, opening, |ui| {
+                    draw_level(ui, level, look, at, picked)
+                })
+            });
         let (Some(child), Some(Some((child_anchor, child_bottom)))) =
             (child, shown.map(|r| r.inner))
         else {

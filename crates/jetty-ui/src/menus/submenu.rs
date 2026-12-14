@@ -1,11 +1,14 @@
-//! A submenu of a drop-down opened with the mouse from a menu bar that opens
-//! upward: beside its entry with its bottom on the entry's bottom, or the
-//! mirror image on the entry's left when the window has no room on its
-//! right, and never reaching below its entry, so it never covers the bar.
-//! With no room on either side it stays on its entry's line and egui moves
-//! it sideways into the window, over its parent. A list is no taller than
-//! the room above its entry (`list_scroll`); a fixed submenu taller than
-//! that room (none is) would be moved down into the window by egui.
+//! A submenu of a drop-down opened with the mouse from a menu bar that
+//! opens upward. It opens beside its entry, on the left when the window has
+//! no room on the right, and upward: its last row on the entry's line and
+//! its frame ending one frame margin below the entry's row, level with its
+//! parent's frame. So it stays above the bar, unless it is taller than the
+//! room above its entry (a fixed submenu taller than that, which none is,
+//! or a list in a window with under about two rows of room above the
+//! entry, since `list_scroll` keeps a list at least one row tall); egui then
+//! moves it down into the window, over the bar. With no room on either side
+//! it stays on its entry's line and egui moves it sideways into the window,
+//! over its parent.
 //!
 //! egui's `SubMenu` places a submenu with `RIGHT_START` first (its top on
 //! the entry's top) and falls back to alignments that reach down, so it is
@@ -38,6 +41,11 @@ use super::opening::Opening;
 /// submenu placed by `opening` (a bar that opens upward), its rows drawn by
 /// `add_contents` with where the submenu's own submenus open. Returns what
 /// `add_contents` returned, when the submenu was shown.
+///
+/// It must be drawn inside a drop-down (a popup menu whose `MenuConfig` is
+/// not a bar's): the submenu takes on that config as it is, and egui keeps
+/// the field that marks a bar private, so it cannot clear it as egui's
+/// `SubMenu` does. Inside a `MenuBar` row the submenu would count as a bar.
 pub(super) fn upward_submenu<'a, R>(
     ui: &mut Ui,
     atoms: impl IntoAtoms<'a>,
@@ -92,7 +100,7 @@ fn show<R>(
     let align = opening.submenu_align();
     // Only the mirror image: egui's other alignments reach below the entry.
     let mirror = [align.flipped_x()];
-    let shown = Popup::from_response(&anchor)
+    let mut popup = Popup::from_response(&anchor)
         .id(id)
         .kind(PopupKind::Menu)
         .open(open.is_open)
@@ -102,18 +110,22 @@ fn show<R>(
         .gap(gap)
         .style(parent.config.style.clone())
         // The clicks are handled in `Decision::closes`, as egui's are.
-        .close_behavior(PopupCloseBehavior::IgnoreClicks)
-        .info(
+        .close_behavior(PopupCloseBehavior::IgnoreClicks);
+    // Built only while open: a closed popup never uses it, and it is a map
+    // insert for every submenu entry of an open drop-down each frame.
+    if open.is_open {
+        popup = popup.info(
             UiStackInfo::new(UiKind::Menu)
                 .with_tag_value(MenuConfig::MENU_CONFIG_TAG, parent.config.clone()),
-        )
-        .show(|ui| {
-            // A click on the entry keeps the submenu on top.
-            if button.clicked() || button.is_pointer_button_down_on() {
-                ui.ctx().move_to_top(ui.layer_id());
-            }
-            content(ui)
-        });
+        );
+    }
+    let shown = popup.show(|ui| {
+        // A click on the entry keeps the submenu on top.
+        if button.clicked() || button.is_pointer_button_down_on() {
+            ui.ctx().move_to_top(ui.layer_id());
+        }
+        content(ui)
+    });
 
     if let Some(popup) = &shown
         && open.closes(ui, button, id, &parent, &popup.response)
