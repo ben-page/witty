@@ -33,7 +33,8 @@ pub(crate) const CONTEXT_NICE: i32 = 10;
 /// The context host thread's name.
 const THREAD_NAME: &str = "jetty-context";
 
-/// How long dropping the host waits for its thread: above the 2 s `git` timeout, so a lookup in progress ends first.
+/// How long dropping the host waits for its thread: it covers a typical lookup (the 2 s `git` timeout and a few
+/// filesystem probes). A longer one is detached with a warning, as the [`ContextHost`] doc says.
 const DEFAULT_STOP_WAIT: Duration = Duration::from_secs(3);
 
 /// The shortest refresh interval and watch poll the host uses. It bounds the loop at about 1000 resolves or polls a
@@ -178,11 +179,14 @@ enum Msg {
 ///
 /// Every method sends and returns at once; a host that has stopped ignores them. Dropping it sends a stop and
 /// waits at most [`HostConfig::stop_wait`] for the thread; one that has not ended by then is detached with a
-/// warning and ends when its resolve returns. The `git` child is bounded by its own timeout and every filesystem
-/// call by [`HostConfig::probe_timeout`], including the poll's checks of watched files: a stuck file is skipped
-/// and the other terminals keep their updates. With too many calls stuck (16) every probe is refused, so context
-/// pauses for every terminal until one returns. Two waits have no deadline: the reap of a `git` child after
-/// `SIGKILL` and the `PATH` search while spawning it, so a thread stuck in one can outlive the host.
+/// warning and ends when its resolve returns. The `git` child is bounded by its own timeout. The poll's checks of
+/// watched files are bounded by [`HostConfig::probe_timeout`]: a stuck file is skipped and the other terminals keep
+/// their updates. The git provider's filesystem calls are bounded by `GitConfig::probe_timeout`; one that gives no
+/// answer makes the lookup `Err(retry)`, and the host asks again. Each of the two probers refuses every call once 16
+/// of its calls are stuck (up to 32 abandoned threads with one git provider): a full poll prober stops change
+/// detection, a full provider prober stops every resolve, until a stuck call returns. Two waits have no deadline: the
+/// reap of a `git` child after `SIGKILL` and the `PATH` search while spawning it, so a thread stuck in one can
+/// outlive the host.
 pub struct ContextHost {
     tx: Sender<Msg>,
     /// The thread and the channel that disconnects when its body ends.
