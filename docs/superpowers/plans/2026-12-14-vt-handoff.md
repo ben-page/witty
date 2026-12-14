@@ -457,3 +457,60 @@ None is left for the owner. One to know: Task 6 changes the window protocol (`PR
   - delete the file, naming the sha that holds its last version in the commit message;
   - land that commit with `scripts/land.sh`.
 - [ ] Remove the worktree and the `plan/vt-handoff` branch. Report: the ledger, the counts, and any NOT MEASURED.
+
+## Ledger of rulings
+
+Base 9d392348, rebased onto 5196d6d7. Task 0 gate: `scripts/check.sh` exit 0, cargo Passed: 6265, Failed: 0, Ignored:
+40; vt-reference Passed: 27, Failed: 0. Final gate after the rebase: cargo Passed: 6334, Failed: 0, Ignored: 40;
+script tests Passed: 253, Failed: 0; cargo deny ok; vt-reference Passed: 35, Failed: 0. `PROTO_VERSION` 29 → 30
+(main still at 29).
+
+Pre-flight: every claim held. No fed sequence resizes (only `Terminal::resize`), so `Step::Resize` is the only
+exempt step. Commits since aba7ddb1 moved no task. The #117 masking, doc-column and `USAGE` items were already done.
+
+Each ruling: what was decided — why — cost if wrong.
+- Task 1: state_vt's `shared.rs` cut would be ~430 lines, so its tail is `carried.rs`; `all_text` and
+  `assert_text_round_trips` became shared `pub(super)` helpers — the ~400-line rule binds over the suggested cuts — a
+  file rename.
+- Task 2: the random test's bound reads the primary screen's history, not `terminal.grid()` (which follows the active
+  screen) — the bound is about the primary — none. An extra test, a mark on a wide cell, stands for the adversarial
+  case — explicit beats implicit — one small test.
+- Task 3: the plain skip (`held_rows`) passed every cut case; no other writer change. § "The cap after a reflow" was
+  left until the fix wave, which edited its round-trip sentence.
+- Task 5: `Terminal::search` takes `from: impl Into<SearchFrom>` with `From<Position>` — the untouched bench
+  `crates/jetty-vt/benches/search.rs` passes a `Position` — a signature shim to revert later (issue filed). A `from`
+  that makes the search cover its whole line counts that line toward the budget — the budget-1 resume needs it —
+  none. The engine's new tests are `tests/search/edges.rs` — `tests/search.rs` would pass 400 lines — none.
+- Task 6: `jetty_term::Chunk<T, M = Pos>`, and `search_chunk`'s `More` carries `SearchFrom::At` — the untouched bench
+  `crates/jetty-term/benches/pipeline.rs` loops `from = query.from … More(next) => from = next` — a defaulted type
+  parameter to revert later (same issue). A no-match search at the live bottom wraps once before "No matches" — the
+  decision table accepts this cost — one round trip.
+- Task 7: vt-diff's per-step bound skips a step that toggles an alternate-screen mode and takes its snapshot as the
+  new baseline — a `Snap` shows only the active screen, so leaving the alternate shows the primary's older history
+  (the brief's check failed 6 seeds) — a push regression confined to a switching step is missed by the fuzz; jetty-vt's
+  random test still bounds the primary every step.
+- Task 9 / final review: `Class::Intended` first matched any history-only surplus; the final review measured a
+  non-reflow lead (`\x1b[?1049h\x1b[?47l\x1b[S` at 16x5) filed as intended. It now needs a narrowing resize, the
+  references at their cap and jetty-vt holding more on every line, and the fuzz report prints and counts it. A probe
+  confirmed a real narrowing of a full history is still Intended.
+- Closing rule (owner, relayed by the orchestrator): related follow-ups done before landing. Done: the fix wave's
+  items (pin CRLF-proof unescape and message; a dropped row's owed tab-start shift; `checked_sub`; `observe.rs` and
+  jetty-server query tests split; a forward past-cell test; driver, jetty-ui and vt-diff docs; `saturating_sub`;
+  corpus file names owned by `spec`; the corpus run once; every "Review focus N" in apps/, the router tests and
+  jetty-drainbench). The untouched list's apps/ and router entries were relaxed for those comment lines only — the
+  wave-1 branches they guarded had landed and no in-flight or queued plan touches them — a comment-line conflict at
+  worst.
+- Deferred to issues, not done: jetty-ui `app/keys.rs` and overview plan ids (#446, #488; the queued UI structure
+  pass rewrites them); `host_config_defaults_to_the_plan_values` (#488; in-flight context follow-ups own that file);
+  jetty-ui `search/tests.rs` at 572 lines (the UI structure pass's Task 14 owns search.rs splits); a corpus case for
+  the past-cell and `Edge` rule (the corpus is the docs batch's).
+- `docs/engineering/jetty-vt.md` took two lines beyond the plan's three spots (a pin's legitimate break; the round
+  trip sentence at "The cap after a reflow") — the docs batch #497 is an open issue, not a branch — a two-line
+  conflict for it.
+- A pin's legitimate break: the doc states the rule (record an exception beside the pin, never delete it); the
+  per-pin excused-fields mechanism is not built (`Observed` is not `Clone` and the check ends in a full `assert_eq`)
+  — an issue tracks it.
+- No repo-root `.gitattributes`: a repo-wide file is the owner's, and the unescape fix makes the pin CRLF-proof.
+- The fix wave ran `scripts/check.sh` once per batch of commits; the rebased tree's gate above is the evidence. One
+  flake seen once: `jetty-keeper-app keeper::tests::per_terminal_lines_are_not_logged_at_info` (6 of 6 reruns pass;
+  issue filed).
