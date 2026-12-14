@@ -43,8 +43,9 @@ conformance = []
 ## `portable-pty`.
 pty = ["dep:portable-pty"]
 ## A client window's session (`window.rs`): the `WindowSession` and `Activator` traits, the `window_session`
-## factory and `compositing`, which finds no session unless an implementation's feature (`wayland`, `x11`) is on. Names only
-## `raw-window-handle`, so it builds on every target.
+## factory, which finds no session unless an implementation's feature (`wayland`, `x11`) is on, and `compositing`,
+## which answers `Unknown` for an X11 display without `x11`. Names only `raw-window-handle`, so it builds on every
+## target.
 window-session = ["dep:raw-window-handle"]
 ## eframe's Wayland connection as a session (`WaylandSession`, a `WindowSession`): xdg-activation (its `Activator`:
 ## tokens with input serials, and activation) and the key tap (keypad keys and the full modifier set, through xkb).
