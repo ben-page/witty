@@ -338,3 +338,50 @@ hot-path rules (no per-frame allocation); ADR-0033 and ADR-0049.
   - Num Lock on, Ctrl+Shift+Keypad 4: the tab moves left.
 - [ ] Remove the worktree and the `plan/key-handling` branch. Report the ledger, the counts, and Review Focus 5 as NOT
       MEASURED.
+
+## Ledger of rulings
+
+Base: `1a01e569` (rebased onto `77d49795` before closing; main touched none of the Allowed paths in between).
+Task 0 counts: `scripts/check.sh` exit 0, Passed: 6149, Failed: 0, Ignored: 40. jetty-ui `shortcuts::` 68 (the filter
+also matches `app::settings_dialog::tests::shortcuts`), `input_router::` 36, `key_tags::` 35, `settings_dialog::recorder`
+1; jetty-platform `--features wayland` `keys::` 26. All of Task 0's re-located lines matched the plan; no change on the
+plan's paths since `aba7ddb1`; the settings profiles editor had landed and adds no `is_digit`/`key_name` caller.
+
+Rulings (deviation — reason — cost if wrong):
+
+- R1: twin tests would go in `input_router/tests/twins.rs` if `keypad.rs` passed ~400 lines — §1.3 — moot after R10.
+- R2: (PageUp, Num9) is `GoToLastTab` before the fix, not "GoToTab9" — the default binding of `ctrl+alt+9` — none.
+- R3: the router's test helpers keep the plan's `pub(super)`, though children already see an ancestor's private items —
+  the plan's text — 11 redundant visibility words.
+- R4: `input_router/tests.rs` gained a `//!` doc beyond the pure move — the module-docs scan in `check.sh` requires
+  it — none.
+- R5: Task 2's RED was behavioural (4 failing tests), not the compile failure the plan names; every named break was
+  shown failing — `held.rs` was written before the first run — none to the code.
+- R6: `the_record_queue_keeps_the_newest` alternates a press and a release of one code: 65 events, `events[1..]` kept —
+  the plan's adjustment — none.
+- R7: `RUSTDOCFLAGS="-D warnings" cargo doc -p jetty-platform --no-deps` fails alone on `lib.rs:59` (`dup_master_fd`),
+  a line this branch does not touch; the gate's workspace doc passes — not this plan's — see the closing report.
+- R8: the `lib.rs` re-export is one `pub use` statement that rustfmt wraps — "one re-export line" read as one
+  statement — none.
+- R9: `ctrl_shift_keypad_left_moves_the_tab_not_profile_four` passed before the fix: actions match before profiles, so
+  the logical `ArrowLeft` already fired `MoveTabLeft`; the plan's "today it gives `Profile(3)`" was wrong. Kept as a
+  regression guard — none.
+- R10: Task 4 (#363) descoped; #363 stays open. egui 0.38 rewrites `repeat = !keys_down.insert(key)`
+  (`input_state/mod.rs:409-414`), so the second of two held twins reaches the router as a repeat (measured through
+  `egui::Context::run_ui`); the planned slots never both fill. The fixes that remain (tagging a repeat a record
+  predicts; the tap recording every press's code) change the tagger's or the tap's contract — an owner fork, put to
+  #363 — #363 waits for a follow-up plan. Task 5 left the twins' rule out of ADR-0033; #496's twin step was dropped.
+- R11: `docs/user/keyboard.md` states #365's rule though the plan kept it untouched — the tab-bar branch that owned it
+  landed (`654e14fe`) — a one-paragraph conflict for a branch editing that section.
+- Final review: `7c1809f3`'s body stated #364's case backwards; reworded on the unlanded branch (now the
+  `fix(jetty-platform)` commit) — the commit message records why — none.
+- Final review: a press of a held code whose keysym is no longer a keypad keysym keeps the stale entry — unreachable on
+  a version-5 seat (no `repeated`; leave and tap-off clear), and forgetting it would strand Keypad `*`'s tagger entry,
+  which pairs by code — a stale release name after a missed release.
+- Final review: `HeldKeypadKeys` stays `pub` with `holds()` though only tests call `holds` — the plan made it the port's
+  type; #363's follow-up and #361 consume it — an unused public method until then.
+- Final review: kept `#[derive(Clone)]` (a clone would not keep the reserved capacity; nothing clones it), the release
+  trace line's `keysym=None`, and no cross-reference from `digit_by_position` to the Begin guard (ADR-0033 states
+  both) — none.
+
+Not measured: every behaviour here was read or unit-tested, never seen in a running window (#496's rerun covers it).
