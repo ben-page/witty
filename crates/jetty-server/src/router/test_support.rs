@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Sender, bounded, never};
 use jetty_core::{TerminalId, UnixSeconds, WindowId};
-use jetty_protocol::{AttachTo, ClientMsg, ServerMsg};
+use jetty_protocol::{AttachTo, ClientMsg, LaunchSpec, ServerMsg};
 use jetty_pty::testing::{ScriptedSpawner, TerminalScript};
 use jetty_term::TermState;
 use jetty_term::ports::{
@@ -361,6 +361,18 @@ impl RouterHarness {
         let w = WindowId::from(w);
         let cuts = Arc::new(AtomicUsize::new(0));
         let (link, inbox) = memory_link(w, to, self.budget, Arc::clone(&cuts));
+        self.inboxes.insert(w, inbox);
+        self.cuts.insert(w, cuts);
+        let now = self.r.now;
+        self.msg(RouterMsg::Attach(link), now);
+    }
+
+    /// Like [`attach`](Self::attach), the window launched for `launch`.
+    pub(crate) fn attach_launching(&mut self, w: u64, to: AttachTo, launch: LaunchSpec) {
+        let w = WindowId::from(w);
+        let cuts = Arc::new(AtomicUsize::new(0));
+        let (mut link, inbox) = memory_link(w, to, self.budget, Arc::clone(&cuts));
+        link.launch = Some(Box::new(launch));
         self.inboxes.insert(w, inbox);
         self.cuts.insert(w, cuts);
         let now = self.r.now;

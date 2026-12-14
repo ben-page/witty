@@ -10,10 +10,12 @@
 //!   bounds). An attach naming a workspace, a new workspace, the Overview or the tray runs at once: none can take a
 //!   returning window's workspace. A workspace awaits until a window shows it, or until it is gone.
 //! - **Released**: once no workspace awaits, the waiting attaches run in arrival order, then what their windows sent.
-//! - **Expired**: at the bound, each waiting attach opens as an Overview window and is asked to show the Overview
-//!   (`OverviewRequest::Show`); the workspaces still awaiting stay detached for a window that comes later.
+//! - **Expired**: at the bound, each waiting attach that carries a launch opens a new workspace with it (it cannot
+//!   take an awaited workspace); each other opens as an Overview window and is asked to show the Overview
+//!   (`OverviewRequest::Show`). The workspaces still awaiting stay detached for a window that comes later.
 //!
-//! A waiting window that goes is dropped with what it sent. A server that exits while windows wait closes them.
+//! A waiting window that goes is dropped with what it sent. A server that exits while windows wait closes them; one
+//! that hands itself to a newer build's relaunches them with its other windows (`takeover`), dropping what they sent.
 
 use std::collections::BTreeSet;
 use std::time::Instant;
@@ -156,6 +158,13 @@ impl Router {
             let w = link.window;
             if returned {
                 self.attach_released(link);
+            } else if link.launch.is_some() {
+                // What it was launched for still runs, in a workspace of its own.
+                link.attach = AttachTo::NewWorkspace {
+                    cwd_from: None,
+                    name: None,
+                };
+                self.attach_released(link);
             } else {
                 link.attach = AttachTo::Overview;
                 self.attach_released(link);
@@ -168,6 +177,16 @@ impl Router {
         for (w, msg) in commands.take().commands {
             self.handle(RouterMsg::FromClient(w, msg));
         }
+    }
+
+    /// This server hands itself to a newer build's: the plain attaches waiting, in arrival order, to be relaunched
+    /// with its other windows; what they sent is dropped, as the commands a handoff held are on success.
+    pub(in crate::router) fn take_reattach_waiting(&mut self) -> Vec<ClientLink> {
+        let Some(r) = self.reattach.take() else {
+            return Vec::new();
+        };
+        drop(r.commands);
+        r.held
     }
 
     /// A server that exits while plain attaches wait closes their windows.
@@ -185,3 +204,6 @@ impl Router {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

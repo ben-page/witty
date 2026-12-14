@@ -39,7 +39,7 @@ impl Held {
     }
 
     /// Holds window `w`'s `msg` behind those it holds, unless it passes `HELD_COMMANDS` commands or `MAX_PASTE` bytes of
-    /// text for `w`: then it and every later one of `w` are dropped, as before an upgrade held anything, and the drop
+    /// text for `w`: then it and every later one of `w` are dropped, as if nothing held them, and the drop
     /// is logged once for `w`. Dropping the rest, not only what does not fit, keeps a later command from running
     /// without one sent before it.
     pub(in crate::router) fn hold(&mut self, w: WindowId, msg: ClientMsg) {
@@ -50,7 +50,7 @@ impl Held {
                 tracing::warn!(
                     window = w.get(),
                     held = h.commands,
-                    "a window sent more during an upgrade than is held; the rest is dropped"
+                    "a window sent more while it waited than is held; the rest is dropped"
                 );
             }
             return;
