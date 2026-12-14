@@ -88,7 +88,7 @@ pub(super) fn shortcuts_page(
     // A question asked before the draft changed, or before the page became
     // read-only, has lost its basis.
     if d.open_question().is_some() && read_only.is_some() {
-        d.question = None;
+        d.take_question();
     }
     if let Some(line) = read_only {
         out.open_config = read_only_notice(ui, line, chrome);
@@ -144,7 +144,7 @@ pub(super) fn on_press(d: &mut SettingsDialog, owner: ShortcutOwner, press: Reco
 /// first. Only an action's row is edited here (a profile's shortcut is the
 /// Profiles page's). Whether the draft changed.
 fn offer(d: &mut SettingsDialog, owner: ShortcutOwner, chord: Option<Chord>) -> bool {
-    d.question = None;
+    d.take_question();
     let ShortcutOwner::Action(a) = owner else {
         d.recorder.cancel();
         return false;
@@ -320,12 +320,12 @@ fn rows(ui: &mut Ui, d: &mut SettingsDialog, editable: bool, chrome: &ChromeColo
     }
     if started {
         // Starting another recording closes an open question.
-        d.question = None;
+        d.take_question();
     }
     if let Some(a) = reset {
         offer(d, ShortcutOwner::Action(a), default_chord(a))
     } else if let Some(yes) = answer {
-        let q = d.question.take();
+        let q = d.take_question();
         yes && q.is_some_and(|q| replace(d, &q))
     } else {
         false

@@ -160,7 +160,7 @@ fn close_unshown_question(d: &mut SettingsDialog, searching: bool, locked: bool)
         None => true,
     };
     if !shown {
-        d.question = None;
+        d.take_question();
     }
 }
 

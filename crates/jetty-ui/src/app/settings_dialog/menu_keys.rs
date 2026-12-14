@@ -132,7 +132,7 @@ impl MenuKeys {
         let Some(yes) = self.answer else {
             return false;
         };
-        match d.question.take() {
+        match d.take_question() {
             Some(ShortcutQuestion::ClearMenuChords { modifiers, .. }) if yes => {
                 clear_menu_chords(&mut d.draft, &modifiers);
                 true

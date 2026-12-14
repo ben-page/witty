@@ -396,17 +396,25 @@ fn a_reload_keeps_a_ticked_alt_unless_it_would_make_menu_chords() {
         d.note(NoteRow::Entry(MENU_CHORD_MODIFIERS)),
         Some(MENU_CHORDS_NOTE)
     );
-    let _ = loaded(
-        &edit_text(
-            Path::new("config.toml"),
-            &fixture_with("find = \"alt+f\"", None, r#"["ctrl"]"#),
-            &d.edits(),
-        )
-        .expect("the edit"),
-    );
+    // What Save writes loads to the draft's candidate.
+    let text = fixture_with("find = \"alt+f\"", None, r#"["ctrl"]"#);
+    let written = edit_text(Path::new("config.toml"), &text, &d.edits()).expect("the edit");
+    assert_eq!(loaded(&written), d.candidate(), "{written}");
     // The note clears on the row's next edit.
     d.set(e, modifiers(&[]));
     assert_eq!(d.note(NoteRow::Entry(MENU_CHORD_MODIFIERS)), None);
+}
+
+#[test]
+fn a_file_in_another_order_gives_no_edit_on_an_untick_and_re_tick() {
+    let e = modifiers_entry();
+    let mut d = Draft::new(loaded(&fixture_with("", None, r#"["alt", "ctrl"]"#)));
+    assert_eq!(d.value(e), modifiers(&["ctrl", "alt"]), "the set's order");
+    d.set(e, modifiers(&["alt"]));
+    assert!(d.is_dirty());
+    // The control picks in the set's order.
+    d.set(e, modifiers(&["ctrl", "alt"]));
+    assert!(!d.is_dirty(), "{:?}", d.edits());
 }
 
 #[test]
