@@ -293,6 +293,7 @@ mod tests {
         let tab_a = tab_ids(&m, a)[0];
         let tab_c = tab_ids(&m, c)[0];
         let before = [a, b, c].map(|id| m.workspace(id).unwrap().clone());
+        let count = m.workspaces().count();
         assert_eq!(
             m.move_tab_to_workspace(a, tab_a, a, None, UnixSeconds(5)),
             NONE
@@ -308,6 +309,7 @@ mod tests {
         for (id, was) in [a, b, c].into_iter().zip(&before) {
             assert_eq!(m.workspace(id).unwrap(), was);
         }
+        assert_eq!(m.workspaces().count(), count);
     }
 
     #[test]

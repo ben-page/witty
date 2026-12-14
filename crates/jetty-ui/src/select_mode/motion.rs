@@ -227,10 +227,10 @@ mod tests {
 
         let mut f = fixture(&["ab 漢", "", ""]);
         // The wide character's text sits at col 3 ("漢" is one cell here);
-        // its spacer at col 4 has no text.
+        // its spacer at col 4 carries text too, so only `wide_spacer` marks it.
         let row = &mut f.cells[..usize::from(COLS)];
         row[3].text = "漢".to_owned();
-        row[4].text.clear();
+        row[4].text = "漢".to_owned();
         row[4].wide_spacer = true;
         assert_eq!(right(&f, at(0, 3)), at(0, 3));
     }

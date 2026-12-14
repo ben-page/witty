@@ -35,7 +35,7 @@ fn select_on_2(app: &mut ClientApp) -> (Pos2, PosRange) {
 fn ended_as_released(app: &ClientApp, before: PosRange) {
     assert_eq!(app.pointer.selection_drag(), None, "the drag goes on");
     let sent = app.take_sent();
-    assert_eq!(offers(&sent, term(2)).len(), 1, "{sent:?}");
+    assert_eq!(offers(&sent, term(2)), vec![before], "{sent:?}");
     assert_eq!(
         app.selection
             .current()

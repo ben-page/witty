@@ -13,7 +13,13 @@
 //! menu; the Overview stays (`ClientApp::close_menus_on_focus_loss`). The
 //! signal is the pass's `WindowFocused(false)` event, not the window's
 //! unfocused state: a menu opened by the click that focuses the window stays
-//! open if the focus arrives a pass late. `focus_tests` holds its tests.
+//! open if the focus arrives a pass late. A menu opened by a click in the
+//! same pass as the focus loss stays open: the close runs in `logic`, before
+//! `ui` handles that pass's click. On a hidden window's logic-only pass the
+//! events are the last drawn pass's, so a stale `WindowFocused(false)` runs
+//! the close again (nothing opens without a `ui` pass); a focus loss that
+//! arrives while hidden applies on the next drawn pass, before drawing.
+//! `focus_tests` holds its tests.
 
 use super::ClientApp;
 use crate::command::Command;

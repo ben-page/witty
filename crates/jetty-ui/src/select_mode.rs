@@ -445,7 +445,7 @@ impl SelectMode {
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+mod tests {
     use super::*;
     use crate::test_events::press_with;
     use egui::Modifiers;

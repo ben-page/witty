@@ -33,8 +33,9 @@ pub enum WheelAction {
 /// the wheel never reaches the program: the main screen scrolls the
 /// scrollback ([`LINES_PER_NOTCH`] lines per notch, whatever the mouse mode
 /// and Shift), the alternate screen does nothing. Otherwise, with mouse
-/// reporting on and Shift not held, report the wheel. With reporting off on the alternate screen, send [`LINES_PER_NOTCH`]
-/// wheel steps per notch for the engine's alternate scroll. With reporting on,
+/// reporting on and Shift not held, report the wheel. With reporting off on
+/// the alternate screen, send [`LINES_PER_NOTCH`] wheel steps per notch for
+/// the engine's alternate scroll. With reporting on,
 /// Shift held and the alternate screen, do nothing: the engine's alternate
 /// scroll only runs with reporting off, so steps would reach the program as
 /// shifted wheel reports. Otherwise scroll the scrollback. `notches` > 0 is

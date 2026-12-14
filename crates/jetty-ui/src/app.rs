@@ -481,7 +481,9 @@ impl ClientApp {
 
     /// The part of `logic` that needs no `eframe::Frame` and reads the
     /// window focus or the settings, in its order: the Overview's rows, the
-    /// seen marks, the window focus report, then the settings and the focus
+    /// seen marks, the window focus report, the menus a focus loss closes
+    /// ([`Self::close_menus_on_focus_loss`]), the keypad record a focus loss
+    /// drops ([`Self::lose_window_focus`]), then the settings and the focus
     /// reports ([`Self::sync_settings_and_focus`]). In `logic` because eframe
     /// calls only `logic` for a hidden window; the steps `logic` runs after it
     /// (tokens, launches, a dropped tab, the title) read neither. The tests'

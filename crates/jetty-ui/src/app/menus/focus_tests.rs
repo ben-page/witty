@@ -129,6 +129,8 @@ fn a_focus_loss_closes_every_open_menu() {
     }
 }
 
+/// The reopened-submenu check pins egui's own reset of the open submenu
+/// (`MenuState`), not Jetty code.
 #[test]
 fn a_reopened_menu_does_not_reopen_the_submenu_a_focus_loss_closed() {
     let (mut app, entry) = opened("Tab ▸ Tab Position", tab_position);
