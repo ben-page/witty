@@ -172,10 +172,11 @@ A program the old server had already reaped is closed in the keeper, from its pi
   `TAKEOVER_TEXT` 256 bytes; `Listeners` carries `TAKEOVER_MAX_FDS` 4 descriptors.
 - Starter: `DAEMON_WAIT` 2 s for the keeper and `Started`, then `TAKE_OVER_WAIT` 60 s for the upgrade's end.
 - Keeper: `TAKEOVER_BOUND` 60 s from `TakeOver` to the upgrade's end, the starter's `TAKE_OVER_WAIT`: past the new
-  server's own bounds from `TakeOver` to listening (`TAKEOVER_STATE_WAIT` twice, `STORE_WAIT`, `LOCK_WAIT`,
-  `SOCKET_FREE_WAIT`: 10 + 10 + 5 + 10 + 2 s), and the starter has reported a failure by then. At the bound the
-  upgrade fails and the new server is killed; one merely slowed past it (a hung disk) is killed too, and its terminals
-  are recovered as after a crash.
+  server's own bounds from `TakeOver` to listening, end to end (`TAKE_OVER_WAIT` 2 s, `TAKEOVER_STATE_WAIT` 10 s,
+  `ORPHANS_WAIT` 2 s, `STORE_WAIT` 5 s, `TAKEOVER_STATE_WAIT` 10 s, `OLD_EXIT_WAIT` 5 s, `LOCK_WAIT` 10 s,
+  `SOCKET_FREE_WAIT` 2 s: 46 s), and the starter has reported a failure by then. At the bound the upgrade fails and
+  the new server is killed; one merely slowed past it (a hung disk) is killed too, and its terminals are recovered as
+  after a crash.
 - Windows: `STARTER_WAIT` 75 s for the starter, then it is killed and the upgrade failed; `KEEPER_ASK_WAIT` 2 s per
   question to the keeper; `UPGRADING_WAIT` 30 s under the overlay with no word, and again for a relaunch handed to
   the window's link worker (ADR-0053), after which the window gives it up and the worker never runs it;

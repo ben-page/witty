@@ -441,6 +441,49 @@ fn a_failed_takeover_gives_nothing_to_a_server_that_reused_the_old_pid() {
     );
 }
 
+/// A server that reused the old one's pid exits mid-takeover: its terminal is its own orphan, never moved to the
+/// upgrade's new server as the old server's would be.
+#[test]
+fn a_server_that_reused_the_old_pid_exiting_mid_takeover_moves_nothing() {
+    let now = Instant::now();
+    let mut t = two_servers();
+    assert_eq!(t.begin_takeover(11), Ok(10));
+    assert_eq!(t.server_exited(10, now, live), Decision::Wait);
+    t.server_started(10, exe(), args(), env(), log());
+    assert!(t.register(10, TerminalId(3), 300, "t3").is_ok());
+    assert_eq!(t.server_exited(10, now, live), Decision::Wait);
+    assert_eq!(
+        t.held(),
+        vec![
+            held(T1, 11, 100),
+            held(T2, 11, 200),
+            held(TerminalId(3), 10, 300)
+        ],
+        "the stranger's terminal went to the new server"
+    );
+}
+
+/// An upgrade that worked retires its old server, never a server that reused its pid: that one can still hand over
+/// in a later upgrade.
+#[test]
+fn a_takeover_that_worked_does_not_retire_a_server_that_reused_the_old_pid() {
+    let now = Instant::now();
+    let mut t = two_servers();
+    assert_eq!(t.begin_takeover(11), Ok(10));
+    assert_eq!(t.server_exited(10, now, live), Decision::Wait);
+    t.server_started(10, exe(), args(), env(), log());
+    t.server_info(10, 1, "stranger".into());
+    assert_eq!(t.end_takeover(true), Some((10, 11)));
+    // The upgrade's new server exits; the next server to ask pairs with the stranger, the only one left.
+    assert_eq!(t.server_exited(11, now, live), Decision::Wait);
+    t.server_started(12, exe(), args(), env(), log());
+    assert_eq!(
+        t.begin_takeover(12),
+        Ok(10),
+        "the stranger was retired with the old server"
+    );
+}
+
 #[test]
 fn servers_are_listed_in_start_order_with_what_they_said() {
     let mut t = started(20);

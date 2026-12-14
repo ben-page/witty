@@ -30,8 +30,8 @@
 //! (`TakeOverResult`), which its starter gets as `TakeOverDone`. If the old server exits meanwhile, nothing is
 //! restarted: its terminals go to the new server. If the new server exits before it reports, the old server keeps
 //! everything and the starter gets `TakeOverDone` saying it failed. The keeper waits on no peer: an upgrade whose new
-//! server never reports ends when that server exits, or 60 s after its `TakeOver` (`TAKEOVER_BOUND`), when it fails as
-//! above and the keeper sends the new server `SIGKILL`. The old server is known by its start, not its pid alone: a
+//! server never reports ends when that server exits, or `TAKEOVER_BOUND` after its `TakeOver`, when it fails as above
+//! and the keeper sends the new server `SIGKILL`. The old server is known by its start, not its pid alone: a
 //! server started later with the old one's pid takes nothing from the upgrade and is given nothing back.
 //!
 //! After a crash, the restarted server takes the terminals held (`TakeOrphans`: an `Orphan` item for each, then
