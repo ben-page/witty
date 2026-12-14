@@ -267,3 +267,18 @@ fn ris_returns_a_scrolled_viewport_to_live() {
     feed(&mut t, b"a\r\nb\r\nc\r\nd\r\ne");
     assert_eq!(t.viewport_offset(), 0);
 }
+
+#[test]
+fn ris_keeps_the_synchronized_update_release_count() {
+    use std::time::Instant;
+
+    use crate::support::feed_at;
+
+    let mut t = terminal(10, 3);
+    feed_at(&mut t, b"\x1b[?2026h", Instant::now());
+    t.flush_sync();
+    assert_eq!(t.sync_releases(), 1);
+    // A reader compares the count with the last one it saw: a count that went back could equal a stale one.
+    feed(&mut t, b"\x1bc");
+    assert_eq!(t.sync_releases(), 1);
+}
