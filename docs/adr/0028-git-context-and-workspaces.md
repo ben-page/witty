@@ -1,6 +1,6 @@
 # 0028. Git context from the git CLI on a context thread; free-form workspaces placed by repo
 
-- Status: Accepted; superseded in part by 0042 (live config); superseded in part by 0044 (workspace names and repo adoption)
+- Status: Accepted; superseded in part by 0042 (live config); superseded in part by 0044 (workspace names and repo adoption); revised 2026-12-10 (#370)
 - Date: 2026-12-07
 - Deciders: owner, Claude session
 
@@ -151,3 +151,15 @@ on 2026-12-07.
 - **The router locates a terminal after its `SpawnTerminal` effect succeeds and forgets it on `KillTerminal` and
   `TermExited`.** A new path that starts or ends a terminal outside those effects must do the same, or its context
   stays empty or its host entry leaks.
+
+## Revisions
+
+- 2026-12-10 (#370): a lone terminal's workspace follows it into another repo. Replaced, in Decision, in the "Offers
+  and adoption" bullet, the sentence:
+
+  > A workspace
+  > without a repo *adopts* its only terminal's repo (takes it as its own and, unless the user renamed it, the repo's
+  > name, `-2`, `-3`, … when taken) when no other workspace has that repo.
+
+  Why: a workspace adopted at most once, so when its only terminal moved into another repo it kept the first repo and
+  its name, and nothing told the user the workspace and its only terminal disagreed.

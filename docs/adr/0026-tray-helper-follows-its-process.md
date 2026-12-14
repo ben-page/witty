@@ -1,6 +1,6 @@
 # 0026. The server restarts the tray helper by its process, not its connection
 
-- Status: Accepted (2026-12-08, at the owner's request); superseded in part by 0045 (the helper's restarts, revivals and session bus)
+- Status: Accepted (2026-12-08, at the owner's request); superseded in part by 0045 (the helper's restarts, revivals and session bus); revised 2026-12-10 (#233, #250, #304)
 - Date: 2026-12-08
 - Deciders: owner, Claude session
 
@@ -50,3 +50,20 @@ This supersedes ADR-0021's "starts it once … starts it again when it disconnec
   goodbye again, at most the budget's 3 per 10 minutes.
 - `HelperLauncher::launch` takes a `HelperExit` to report on; a launcher that never reports leaves the helper counted
   as running.
+
+## Revisions
+
+- 2026-12-10 (#233): added, in Decision, the bullet "The helper ends unsuccessfully, without a goodbye, when its
+  session bus connection ends". Why: a helper whose bus connection ended kept running and served nothing, and exiting
+  unsuccessfully lets the restart rule bring it back.
+- 2026-12-10 (#250): a helper whose connection the server dropped is started again when it ends. Replaced, in
+  Consequences, the second bullet:
+
+  > - A helper that exits successfully without a goodbye is started again only by the next window.
+
+  Why: the architectural review found that a helper the server itself dropped (its queue overflowed) exits
+  successfully, so the tray and notifications stayed off until another window attached.
+- 2026-12-10 (#304): added, in Consequences, the third bullet ("a window's `Attach` carries its
+  `DBUS_SESSION_BUS_ADDRESS`"). Why: a helper restarted after a login's bus died said goodbye with the stale address
+  and stayed off for the server's life; a window naming a bus revives it, whatever the address, because on systemd
+  every login has the same path.

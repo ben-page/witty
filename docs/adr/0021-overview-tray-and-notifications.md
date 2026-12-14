@@ -1,6 +1,6 @@
 # 0021. The Overview, the tray helper and desktop notifications
 
-- Status: Accepted (2026-12-08); superseded in part by 0026 (helper restarts); superseded in part by 0035 (what keeps the server); superseded in part by 0038 (the `Activator`); amended by 0042 (live config); superseded in part by 0043 (a preview never resizes); amended by 0046 (the tray item and the notifications); superseded in part by 0047 (desktop settings); superseded in part by 0048 (activation tokens for new windows; raising on X11); revised 2026-12-13 (#549)
+- Status: Accepted (2026-12-08); superseded in part by 0026 (helper restarts); superseded in part by 0035 (what keeps the server); superseded in part by 0038 (the `Activator`); amended by 0042 (live config); superseded in part by 0043 (a preview never resizes); amended by 0046 (the tray item and the notifications); superseded in part by 0047 (desktop settings); superseded in part by 0048 (activation tokens for new windows; raising on X11); revised 2026-12-08 (#157); revised 2026-12-10 (#232, #233, #236, #305, #353); revised 2026-12-11 (#448); revised 2026-12-13 (#549)
 - Date: 2026-12-08
 - Deciders: owner, Claude session
 
@@ -57,4 +57,49 @@ Spec §7.6 wants one Overview (inbox and session manager), a tray icon with a "n
 
 ## Revisions
 
+- 2026-12-08 (#157): the Overview's looked-at rule and Clear all are stated. Replaced, in Consequences, the last
+  bullet:
+
+  > - An open overlay still counts the panes behind it as looking at them; the fix is tracked (#128).
+
+  Why: #128 was fixed: while a window's Overview is open, only the terminal it previews counts as looked at.
+- 2026-12-10 (#232, #233, #236, #305, #353): the tray helper follows the file, the notification server and the bus;
+  every tray menu id is the caller's; `jetty-dbus` carries the settings portal. Added, in Decision, the tray helper's
+  sub-bullet "The helper follows the notification server and the bus" (#233, #236, #305). Replaced, in Decision, the
+  tray helper's second sub-bullet:
+
+  > - `JETTY_TRAY=0` in the server's environment disables it; tests and private environments use it so they register nothing on the real bus. `[tray] enabled` is read when the helper starts, so changing it needs a restart; `[notifications]` follows the file live.
+
+  in its third sub-bullet, the sentence:
+
+  > Status notifications fire on transitions seen after the helper's first view (never at start); each event is its own notification and they stack.
+
+  its fifth sub-bullet:
+
+  > - **Tray menu ids are stable.** Fixed actions have reserved ids and a terminal's Reveal id derives from its `TerminalId`, because a dbusmenu `Event` carries no layout revision: sequential ids would let a stale host menu click run a different action (Hide Permanently writes the config). An unknown id is ignored. The disabled header is a non-action with its own id (R22, amended).
+
+  in the `jetty-dbus` bullet, the words:
+
+  > and carries Notifications, StatusNotifierItem and dbusmenu.
+
+  and, in Consequences, the bullet:
+
+  > - A `[tray] enabled` change applies at the next helper start.
+
+  Why: the helper follows `config.toml` live (ADR-0042) and switching notifications back on must not replay what
+  changed while they were off (#233); a host keeps the properties of an item it already holds, so a generated id
+  reused across kinds broke the menu (#232); a notification answered across a notification-server change must be
+  tracked by the server that answered it (#305), and the architectural review asked for the exit and `ay` rules
+  (#236); windows read the desktop's settings through `jetty-dbus` (#353, ADR-0047).
+- 2026-12-11 (#448): X11 raising is required before the first public release; the feature is named as built.
+  Replaced, in Decision, in the "Wayland activation with input-serial tokens" bullet, the words:
+
+  > `jetty-platform` (feature `wayland-activation`)
+
+  and, in Consequences, the bullet:
+
+  > - Raising a window across processes needs a Wayland compositor with xdg-activation; X11 gets attention only.
+
+  Why: the platform seam plan merged the feature into `wayland`, and the owner ruled that X11 only asking for
+  attention may not ship in the first public release (#448).
 - 2026-12-13 (#549), Decision: "**Tokens are bounded wherever they travel**: at most 256 bytes of printable ASCII (`MAX_ACTIVATION_TOKEN`), validated on every hop (server, tray, window)." Why: winit's X11 startup IDs begin with the host name, so a non-ASCII host name made every X11 token fail the rule. One rule in `jetty-core` (`valid_activation_token`) now serves every hop.

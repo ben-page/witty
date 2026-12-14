@@ -1,6 +1,6 @@
 # 0030. The terminal child's environment is defined in one function
 
-- Status: Accepted; superseded in part by 0045 (session variables on `Attach`)
+- Status: Accepted; superseded in part by 0045 (session variables on `Attach`); revised 2026-12-10 (#304)
 - Date: 2026-12-10
 - Deciders: owner, Claude session
 
@@ -60,3 +60,9 @@ PTY is opened, so the server's retry without a folder (`router/launch.rs`) runs.
   (a user's `KITTY_FOO` goes; the exempt configuration names stay), or it is `GIT_ASKPASS` beside VS Code's marker.
 - A program that read an outer terminal's variables (`TMUX`, `KITTY_WINDOW_ID`) no longer misdetects its terminal.
 - Tests of the function never set a process variable.
+
+## Revisions
+
+- 2026-12-10 (#304): added, in Decision, to the "Session variables pass through as the server has them" bullet, the
+  sentences from "Amended 2026-12-10 (#304)" to its end. Why: the deferred wire change was made so that the tray
+  helper takes the bus address of the window that starts it; shells still take the server's (#294).
