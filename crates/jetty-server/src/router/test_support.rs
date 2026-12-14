@@ -235,6 +235,7 @@ pub(super) fn link(w: WindowId, attach: AttachTo) -> (ClientLink, LinkGuard) {
         attach,
         launch: None,
         session_bus: None,
+        show_overview: false,
         session,
     };
     let guard = LinkGuard {
@@ -264,6 +265,7 @@ pub(super) fn memory_link(
         attach,
         launch: None,
         session_bus: None,
+        show_overview: false,
         session: thread::spawn(|| {}),
     };
     (link, inbox)

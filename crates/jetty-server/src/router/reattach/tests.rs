@@ -21,7 +21,7 @@ fn awaiting_one() -> (RouterHarness, WorkspaceId) {
     (h, ws)
 }
 
-/// The `Relaunch` arguments of what `w` was sent last; `None` when it was sent no `Relaunch`.
+/// The arguments of the first `Relaunch` `w` was sent; `None` when it was sent no `Relaunch`.
 fn relaunch_args(h: &mut RouterHarness, w: u64) -> Option<Vec<String>> {
     h.sent(w).into_iter().find_map(|m| match m {
         ServerMsg::Relaunch { args, .. } => {

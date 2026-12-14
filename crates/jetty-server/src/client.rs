@@ -548,6 +548,9 @@ pub(crate) struct ClientLink {
     pub(crate) launch: Option<Box<LaunchSpec>>,
     /// The client's `DBUS_SESSION_BUS_ADDRESS`, if it sent one: where the tray helper connects.
     pub(crate) session_bus: Option<String>,
+    /// Asked to show the Overview once it attaches as an Overview window, wherever that attach runs: a plain attach
+    /// whose wait for the relaunched windows ended without them (`router::reattach`).
+    pub(crate) show_overview: bool,
     /// The session thread, so the router can wait for a closing client's last
     /// message to be written before the server exits.
     pub(crate) session: thread::JoinHandle<()>,
@@ -598,6 +601,7 @@ pub(crate) fn start(
         attach,
         launch: launch.map(Box::new),
         session_bus,
+        show_overview: false,
         session,
     };
     if router.send(RouterMsg::Attach(link)).is_err() {

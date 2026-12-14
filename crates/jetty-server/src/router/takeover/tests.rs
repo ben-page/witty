@@ -2,7 +2,7 @@
 
 use jetty_protocol::{ClientMsg, TerminalId};
 
-use super::old::exe_of;
+use super::old::{exe_of, survivor};
 use super::*;
 
 #[test]
@@ -496,4 +496,98 @@ fn a_due_placement_waits_until_the_held_commands_are_replayed() {
         .position(|m| matches!(m, ServerMsg::UpgradeAborted { .. }))
         .expect("told of the abort");
     assert!(synced < told, "told before the held commands ran: {sent:?}");
+}
+
+/// The writer wait after the pause looks once more, one poll after its deadline passed: a reply the emulator queued
+/// as a reader parked, written a moment past the deadline, does not abort the upgrade. A wait with no last look
+/// fails at the deadline.
+#[test]
+fn the_writer_wait_after_the_pause_looks_once_more_past_its_deadline() {
+    use jetty_protocol::AttachTo;
+
+    use crate::router::test_support::{RouterHarness, config};
+
+    let mut h = RouterHarness::new(config());
+    h.attach(1, AttachTo::Default);
+    let t = h.r.connections.terms_of(WindowId::from(1))[0];
+    let script = h.terminal(t);
+    // The writer holds the reply for three looks; two are taken here, so it is written by the next but one.
+    let reply_waits_one_more_look = |h: &RouterHarness| {
+        script.read_input_only_while_unpaused();
+        let io = h.r.terminals.get(t).expect("the terminal");
+        io.write(b"reply".to_vec());
+        assert!(io.input_waiting() && io.input_waiting(), "the reply waits");
+    };
+
+    reply_waits_one_more_look(&h);
+    assert_eq!(
+        h.r.wait_for_writers(Instant::now(), true),
+        Ok(()),
+        "the last look"
+    );
+    assert_eq!(script.take_written(), b"reply");
+
+    reply_waits_one_more_look(&h);
+    let failed = h.r.wait_for_writers(Instant::now(), false);
+    assert!(
+        failed.is_err_and(|why| why.contains("has input it has not read")),
+        "no last look"
+    );
+}
+
+/// The window that reopens when the layout was not kept: the one focused last, only if it is among the windows;
+/// else the lowest id; `None` only with no window.
+#[test]
+fn the_survivor_is_the_focused_window_only_if_it_is_among_them() {
+    let w = WindowId::from;
+    let ids = || [w(3), w(2), w(5)].into_iter();
+    assert_eq!(survivor(Some(w(5)), ids()), Some(w(5)));
+    assert_eq!(survivor(None, ids()), Some(w(2)), "the oldest");
+    assert_eq!(
+        survivor(Some(w(9)), ids()),
+        Some(w(2)),
+        "the focused window is gone"
+    );
+    assert_eq!(survivor(Some(w(9)), std::iter::empty()), None);
+    assert_eq!(survivor(None, std::iter::empty()), None);
+}
+
+/// A plain attach whose wait for the relaunched windows ends while a handoff runs waits for that handoff; after an
+/// abort it opens as an Overview window and is still asked to show the Overview.
+#[test]
+fn a_reattach_bound_passed_during_a_handoff_still_asks_for_the_overview() {
+    use std::collections::BTreeSet;
+
+    use jetty_protocol::{AttachTo, OverviewRequest, ServerMsg};
+
+    use crate::router::test_support::{RouterHarness, config};
+
+    let mut h = RouterHarness::new(config());
+    h.next_poll = RouterHarness::at(3_600_000).at;
+    h.attach(1, AttachTo::Default);
+    let ws =
+        h.r.connections
+            .workspace_of(WindowId::from(1))
+            .expect("a workspace");
+    h.from(1, ClientMsg::Detach, RouterHarness::at(0));
+    h.r.begin_reattach(BTreeSet::from([ws]));
+    h.attach(2, AttachTo::Default);
+    h.r.takeover.state = TakeoverState::Paused;
+    let bound = ms(h.r.intervals.reattach_wait);
+    h.tick(RouterHarness::at(bound));
+    assert!(h.r.reattach.is_none(), "the wait ended");
+    assert!(h.sent(2).is_empty(), "answered during the handoff");
+
+    h.r.takeover.state = TakeoverState::Idle;
+    h.msg(
+        RouterMsg::Takeover(TakeoverMsg::Replayed {
+            why: "a test".to_owned(),
+        }),
+        RouterHarness::at(bound + 1),
+    );
+    let sent = h.sent(2);
+    assert!(
+        sent.contains(&ServerMsg::OverviewRequest(OverviewRequest::Show)),
+        "{sent:?}"
+    );
 }

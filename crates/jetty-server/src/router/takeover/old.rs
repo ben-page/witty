@@ -28,8 +28,9 @@ impl Router {
     /// can and that no re-run waits to be typed, tells every window `Upgrading` (so each shows the overlay while this
     /// turn blocks), writes the mouse releases owed, waits for every writer to have written its input, pauses every
     /// terminal, waits for the writers again (a reply queued while a reader parked), holds the layout saver after one
-    /// save and starts the takeover thread. Both writer waits share one `PAUSE_WAIT` deadline and the pause ends by
-    /// `PAUSE_WAIT` after it, so the turn blocks at most twice `PAUSE_WAIT`. Anything that fails before the thread runs
+    /// save and starts the takeover thread. Both writer waits share one `PAUSE_WAIT` deadline, the second taking one
+    /// last look a `WRITER_POLL` past it, and the pause ends by `PAUSE_WAIT` after it, so the turn blocks at most
+    /// twice `PAUSE_WAIT` and one `WRITER_POLL`. Anything that fails before the thread runs
     /// is an abort.
     pub(super) fn begin_takeover(&mut self, client: Vec<u8>, channel: SeqStream) {
         if self.takeover.state != TakeoverState::Idle || self.ending {
@@ -62,7 +63,7 @@ impl Router {
         // Written now, before the writers are waited for; from the next turn on, none is (see `router::input`).
         self.release_lost_presses();
         let deadline = self.now.at + PAUSE_WAIT;
-        if let Err(why) = self.wait_for_writers(deadline) {
+        if let Err(why) = self.wait_for_writers(deadline, false) {
             return self.tell_aborted(&why);
         }
         // The readers have `PAUSE_WAIT` past the writers' deadline: at least `PAUSE_WAIT` each, the writers' wait
@@ -71,7 +72,9 @@ impl Router {
             Ok(paused) => paused,
             Err(why) => return self.tell_aborted(&why),
         };
-        if let Err(why) = self.wait_for_writers(deadline) {
+        // The first wait or the pause may have used the deadline up: a reply queued as a reader parked still gets one
+        // look after its writer had a poll's time to write it.
+        if let Err(why) = self.wait_for_writers(deadline, true) {
             self.resume(&paused);
             return self.tell_aborted(&why);
         }
@@ -172,8 +175,15 @@ impl Router {
     /// `deadline` for them all: what waits in a writer is lost when this server exits, while what the PTY took waits
     /// there for the program. No more input comes meanwhile: this turn runs, and from the next on the windows' input
     /// is dropped and the re-runs wait. `Err` names a terminal still waiting at the deadline: its program is not
-    /// reading (busy, stopped, or blocked writing to a paused reader) and more is queued than the PTY holds.
-    fn wait_for_writers(&self, deadline: Instant) -> Result<(), String> {
+    /// reading (busy, stopped, or blocked writing to a paused reader) and more is queued than the PTY holds. With
+    /// `last_look`, a terminal still waiting at the deadline gets one more look a `WRITER_POLL` later, with no clock
+    /// read of its own.
+    pub(super) fn wait_for_writers(
+        &self,
+        deadline: Instant,
+        last_look: bool,
+    ) -> Result<(), String> {
+        let mut looked_last = false;
         loop {
             let Some(t) = self
                 .terminals
@@ -182,9 +192,12 @@ impl Router {
             else {
                 return Ok(());
             };
-            if Instant::now() >= deadline {
+            // The last look reads no clock.
+            let passed = looked_last || Instant::now() >= deadline;
+            if passed && (looked_last || !last_look) {
                 return Err(format!("terminal {} has input it has not read", t.get()));
             }
+            looked_last = passed;
             thread::sleep(WRITER_POLL);
         }
     }
@@ -327,9 +340,17 @@ const OVERVIEW: LaunchTarget = LaunchTarget::Overview {
 
 /// Of the windows `ids`, the one that reopens when the layout was not kept: `focused`, the window that reported
 /// focus most recently (where the user was, and its relaunch takes the activation token, so it comes back in front),
-/// else the lowest id, the oldest. `None` only with no window.
-fn survivor(focused: Option<WindowId>, ids: impl Iterator<Item = WindowId>) -> Option<WindowId> {
-    focused.or_else(|| ids.min())
+/// if it is among `ids`; else the lowest id, the oldest. `None` only with no window.
+pub(super) fn survivor(
+    focused: Option<WindowId>,
+    ids: impl Iterator<Item = WindowId>,
+) -> Option<WindowId> {
+    let (mut lowest, mut focused_among) = (None, false);
+    for id in ids {
+        focused_among |= focused == Some(id);
+        lowest = Some(lowest.map_or(id, |l: WindowId| l.min(id)));
+    }
+    if focused_among { focused } else { lowest }
 }
 
 /// The workspace a window's attach names, if any.

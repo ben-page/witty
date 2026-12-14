@@ -21,7 +21,7 @@
 #![deny(clippy::wildcard_enum_match_arm)]
 
 use jetty_core::{TerminalId, WindowId, WorkspaceId};
-use jetty_protocol::{AttachTo, ClientMsg, LaunchSpec, ServerMsg};
+use jetty_protocol::{AttachTo, ClientMsg, LaunchSpec, OverviewRequest, ServerMsg};
 
 use super::Router;
 use super::connections::{Connection, Role};
@@ -33,13 +33,15 @@ use jetty_protocol::convert::session_views;
 impl Router {
     /// A connection without a workspace attached: no model change. It gets
     /// the Recently closed list, a first Overview at the end of this router
-    /// iteration, and (an empty window) a held desktop hint; it is
+    /// iteration, and (an empty window) a held desktop hint, then, if its link
+    /// asks (`ClientLink::show_overview`), `OverviewRequest::Show`; it is
     /// subscribed from now on. It counts as a client for the server's start;
     /// an empty window, never the tray, keeps a server without terminals
     /// alive while it is open (ADR-0035, `Router::keeping_alive`).
     pub(super) fn attach_observer(&mut self, link: ClientLink) {
         let w = link.window;
         let tray = link.attach == AttachTo::Tray;
+        let show_overview = link.show_overview && !tray;
         let role = if tray { Role::Tray } else { Role::EmptyWindow };
         self.connections.insert(w, Connection::new(link, role));
         tracing::info!(window = w.get(), tray, "observer attached");
@@ -49,6 +51,10 @@ impl Router {
         if !tray {
             self.connections.give_held_hint(w);
             self.connections.give_jetty_mode(w);
+        }
+        if show_overview {
+            self.connections
+                .send(w, ServerMsg::OverviewRequest(OverviewRequest::Show));
         }
     }
 

@@ -21,7 +21,7 @@ use std::collections::BTreeSet;
 use std::time::Instant;
 
 use jetty_core::{WindowId, WorkspaceId};
-use jetty_protocol::{AttachTo, ClientMsg, OverviewRequest, ServerMsg};
+use jetty_protocol::{AttachTo, ClientMsg, ServerMsg};
 
 use super::takeover::held::Held;
 use super::{Router, RouterMsg};
@@ -120,8 +120,8 @@ impl Router {
     }
 
     /// Each turn: a workspace a window shows, or one gone, no longer awaits. Once none does, the waiting attaches run
-    /// in arrival order; at the bound, each opens as an Overview window asked to show it. Then what their windows sent
-    /// is handled, in arrival order.
+    /// in arrival order; at the bound, each that carries a launch opens a new workspace with it, and each other opens
+    /// as an Overview window asked to show it. Then what their windows sent is handled, in arrival order.
     pub(super) fn settle_reattach(&mut self) {
         let Some(r) = self.reattach.as_mut() else {
             return;
@@ -151,11 +151,11 @@ impl Router {
             tracing::warn!(
                 waiting = held.len(),
                 missing = awaiting.len(),
-                "a relaunched window did not come back in time; the plain attaches open the Overview"
+                "a relaunched window did not come back in time; the plain attaches with a launch open a new workspace, \
+                 the others the Overview"
             );
         }
         for mut link in held {
-            let w = link.window;
             if returned {
                 self.attach_released(link);
             } else if link.launch.is_some() {
@@ -166,12 +166,10 @@ impl Router {
                 };
                 self.attach_released(link);
             } else {
+                // Asked when it attaches: now, or once a handoff under way that holds it again ends.
                 link.attach = AttachTo::Overview;
+                link.show_overview = true;
                 self.attach_released(link);
-                if self.connections.any(w).is_some() {
-                    self.connections
-                        .send(w, ServerMsg::OverviewRequest(OverviewRequest::Show));
-                }
             }
         }
         for (w, msg) in commands.take().commands {
