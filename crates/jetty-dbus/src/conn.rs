@@ -4,10 +4,13 @@
 //! Threads and locks:
 //! - `dbus-read` owns the read half. It reads one frame at a time (the 16-byte prefix, then the rest, never
 //!   allocating past [`MAX_MESSAGE`](crate::MAX_MESSAGE)) and routes it: a reply to the waiting caller (by
-//!   `reply_serial`), a signal to every subscription whose rule matches (bounded channels, dropped with a warning
-//!   when full), a method call to the dispatch thread (a bounded queue; when full the call is refused with
-//!   `LimitsExceeded`). It never waits for a consumer; the only writes it makes are that refusal and a
-//!   `RemoveMatch` for a dropped receiver.
+//!   `reply_serial`), a signal to every subscription whose rule matches (bounded channels; when one is full the
+//!   signal is dropped, with a warning at the first drop of a run and the run's count once delivery resumes), a
+//!   method call to the dispatch thread (a bounded queue; when full the call is refused with `LimitsExceeded`).
+//!   A reply it cannot read fails its caller at once: one over `MAX_MESSAGE` (skipped unread, its reply serial
+//!   taken from its header fields) with [`DbusError::TooLarge`], one that does not decode with the decode error.
+//!   It never waits for a consumer; the only writes it makes are that refusal and a `RemoveMatch` for a dropped
+//!   receiver.
 //! - `dbus-dispatch` runs handlers one call at a time and writes their replies, so a slow handler never
 //!   delays the delivery of replies to the connection's own calls.
 //! - Writes go through one mutex-held stream clone, with a write timeout; a failed write shuts the socket down.
@@ -20,6 +23,7 @@
 //! [`Connection`] clone is dropped (or [`Connection::close`] is called). Ending fails every pending call with
 //! [`DbusError::Disconnected`], closes every signal channel and drops every exported handler.
 
+mod drops;
 mod handshake;
 mod owners;
 mod shared;
@@ -36,6 +40,7 @@ use std::{fmt, thread};
 
 use crossbeam_channel::{Receiver, TrySendError, bounded};
 
+use self::drops::DropLog;
 use self::handshake::{authenticate, connect, handshake_error, hello};
 pub(crate) use self::shared::{Delivery, Sink};
 use self::shared::{Shared, State, Subscription};
@@ -48,7 +53,8 @@ use crate::{
     session_addresses,
 };
 
-/// How many signals a subscription's channel holds before further ones are dropped (with a warning).
+/// How many signals a subscription's channel holds before further ones are dropped (with a warning per run of
+/// drops).
 pub const SIGNAL_QUEUE: usize = 256;
 /// How many method calls may wait for the dispatch thread before further ones are refused.
 const DISPATCH_QUEUE: usize = 256;
@@ -207,8 +213,9 @@ impl Connection {
     ///
     /// # Errors
     /// [`DbusError::Remote`] for an error reply; [`DbusError::Timeout`] when no reply comes in time (a later one is
-    /// dropped); [`DbusError::Disconnected`] when the connection ends first or has ended; what encoding the
-    /// message returns.
+    /// dropped); [`DbusError::TooLarge`] for a reply over [`MAX_MESSAGE`](crate::MAX_MESSAGE); a decode error for
+    /// a reply that does not decode; [`DbusError::Disconnected`] when the connection ends first or has ended; what
+    /// encoding the message returns.
     pub fn call(&self, mut msg: Message, timeout: Duration) -> Result<Message, DbusError> {
         let shared = self.shared();
         msg.no_reply = false;
@@ -227,7 +234,8 @@ impl Connection {
             return Err(e);
         }
         match rx.recv_timeout(timeout) {
-            Ok(reply) => reply_result(reply),
+            Ok(Ok(reply)) => reply_result(reply),
+            Ok(Err(unreadable)) => Err(unreadable),
             Err(crossbeam_channel::RecvTimeoutError::Timeout) => {
                 lock(&shared.state).pending.remove(&serial);
                 Err(DbusError::Timeout(describe(&msg)))
@@ -295,7 +303,12 @@ impl Connection {
             if state.closed {
                 (false, None)
             } else {
-                state.subscriptions.push(Subscription { id, rule, sink });
+                state.subscriptions.push(Subscription {
+                    id,
+                    rule,
+                    sink,
+                    drops: DropLog::default(),
+                });
                 let owner = owner_of
                     .and_then(|name| state.owners.get(name))
                     .and_then(|watch| watch.owner.clone());
@@ -421,27 +434,4 @@ fn reply_result(reply: Message) -> Result<Message, DbusError> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn serials_skip_zero() {
-        let (shared, _peer) = Shared::for_test(u32::MAX);
-        assert_eq!(shared.next_serial(), u32::MAX);
-        assert_eq!(shared.next_serial(), 1);
-    }
-
-    #[cfg(feature = "testing")]
-    #[test]
-    fn a_timed_out_call_leaves_no_pending_entry() {
-        let bus = crate::testing::FakeBus::new();
-        let peer = bus.peer("org.example.Svc");
-        peer.handle("/svc", |_: &Message| crate::Reply::Ignore);
-        let c = bus.connect();
-        let mut m = Message::method_call("/svc", "Hold");
-        m.destination = Some("org.example.Svc".into());
-        let err = c.call(m, Duration::from_millis(50)).unwrap_err();
-        assert!(matches!(err, DbusError::Timeout(_)), "{err:?}");
-        assert!(lock(&c.shared().state).pending.is_empty());
-    }
-}
+mod tests;

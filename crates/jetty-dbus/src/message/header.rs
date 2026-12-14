@@ -1,9 +1,9 @@
 //! The fixed 16 bytes of a message's header, checked, and the header fields' codes and types.
 
-use super::MAX_MESSAGE;
+use super::{MAX_MESSAGE, MessageType};
 use crate::value::Type;
 use crate::wire::Decoder;
-use crate::{DbusError, Signature};
+use crate::{DbusError, Signature, Value};
 
 /// The fixed part of the header: everything before the header fields' contents.
 pub(super) const FIXED_HEADER: usize = 16;
@@ -103,14 +103,52 @@ impl RawHeader {
     }
 }
 
-/// A frame's whole length from its first 16 bytes, without the [`MAX_MESSAGE`] cap, so a reader can skip a frame
+/// A frame's lengths, as its first 16 bytes give them.
+pub(crate) struct FrameLength {
+    /// The whole frame's length.
+    pub(crate) total: u64,
+    /// Where its header fields end (before the padding to the body).
+    pub(crate) fields_end: u64,
+}
+
+/// A frame's lengths from its first 16 bytes, without the [`MAX_MESSAGE`] cap, so a reader can skip a frame
 /// too large to decode without storing it.
 ///
 /// # Errors
 /// [`DbusError::Truncated`] below 16 bytes; [`DbusError::Malformed`] for an unknown byte order or protocol version
 /// (nothing after such a prefix can be trusted to start a frame).
-pub(crate) fn frame_length(prefix: &[u8]) -> Result<u64, DbusError> {
-    RawHeader::read(prefix).map(|h| h.total)
+pub(crate) fn frame_length(prefix: &[u8]) -> Result<FrameLength, DbusError> {
+    RawHeader::read(prefix).map(|h| FrameLength {
+        total: h.total,
+        fields_end: h.fields_end,
+    })
+}
+
+/// The reply serial of a `MethodReturn` or `Error`, from `header`: the message's bytes through the end of its
+/// header fields (bytes after that are ignored). `None` for any other type, or when the fields do not decode.
+pub(crate) fn reply_serial_in(header: &[u8]) -> Option<u32> {
+    let raw = RawHeader::read(header).ok()?;
+    let reply = MessageType::from_code(raw.kind)
+        .is_some_and(|kind| matches!(kind, MessageType::MethodReturn | MessageType::Error));
+    if !reply {
+        return None;
+    }
+    let fields = header.get(..usize::try_from(raw.fields_end).ok()?)?;
+    let mut decoder = Decoder::new(fields, 12, raw.big_endian);
+    let Value::Array(_, fields) = decoder.value(&header_fields_type()).ok()? else {
+        return None;
+    };
+    decoder.finish().ok()?;
+    fields.iter().find_map(|field| match field {
+        Value::Struct(parts) => match parts.as_slice() {
+            [Value::Byte(FIELD_REPLY_SERIAL), Value::Variant(value)] => match **value {
+                Value::U32(serial) => Some(serial),
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    })
 }
 
 /// `a(yv)`
@@ -121,4 +159,31 @@ pub(super) fn header_fields_type() -> Type {
 /// `(yv)`
 pub(super) fn header_field_signature() -> Signature {
     Signature::of(&Type::Struct(vec![Type::Byte, Type::Variant]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Message;
+
+    /// `msg` encoded, and where its header fields end.
+    fn encoded(mut msg: Message) -> (Vec<u8>, usize) {
+        msg.serial = 1;
+        let bytes = msg.encode().unwrap();
+        let fields_end = FixedHeader::read(&bytes).unwrap().fields_end;
+        (bytes, fields_end)
+    }
+
+    #[test]
+    fn reply_serial_in_reads_only_replies() {
+        let (reply, reply_end) = encoded(Message::method_return(7));
+        assert_eq!(reply_serial_in(&reply[..reply_end]), Some(7));
+        let (signal, signal_end) = encoded(Message::signal("/a", "org.example.I", "M"));
+        assert_eq!(reply_serial_in(&signal[..signal_end]), None);
+        assert_eq!(
+            reply_serial_in(&reply[..reply_end - 1]),
+            None,
+            "truncated fields"
+        );
+    }
 }

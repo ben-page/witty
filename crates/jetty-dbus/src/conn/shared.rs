@@ -12,6 +12,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use crossbeam_channel::{Receiver, Sender};
 
 use super::bus_method;
+use super::drops::DropLog;
 use crate::rule::{BUS_NAME, owner_rule};
 use crate::sync::lock;
 use crate::{DbusError, MatchRule, Message, ObjectHandler, Value};
@@ -33,6 +34,8 @@ pub(super) struct Subscription {
     pub(super) id: u64,
     pub(super) rule: MatchRule,
     pub(super) sink: Sink,
+    /// The current run of signals dropped because the consumer is not keeping up.
+    pub(super) drops: DropLog,
 }
 
 pub(super) type Handler = Arc<Mutex<Box<dyn ObjectHandler>>>;
@@ -75,7 +78,8 @@ impl OwnerWatch {
 #[derive(Default)]
 pub(super) struct State {
     pub(super) closed: bool,
-    pub(super) pending: HashMap<u32, Sender<Message>>,
+    /// Serial → the caller waiting for its reply: the reply, or why it cannot be read.
+    pub(super) pending: HashMap<u32, Sender<Result<Message, DbusError>>>,
     pub(super) subscriptions: Vec<Subscription>,
     /// Well-known name → its tracked owner.
     pub(super) owners: HashMap<String, OwnerWatch>,
@@ -169,8 +173,9 @@ impl Shared {
         let _ = self.control.shutdown(Shutdown::Both);
     }
 
-    /// Ends the connection: fails pending calls, closes signal channels, drops handlers. Called once, by the
-    /// reader, when it stops.
+    /// Ends the connection: fails pending calls (their channels close, which the caller reads as
+    /// [`DbusError::Disconnected`]), closes signal channels, drops handlers. Called once, by the reader, when it
+    /// stops.
     pub(super) fn end(&self, why: &DbusError) {
         tracing::debug!(reason = %why, "bus connection ended");
         let (pending, subscriptions) = {

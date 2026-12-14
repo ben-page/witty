@@ -6,13 +6,13 @@
 mod header;
 mod names;
 
-#[cfg(unix)]
-pub(crate) use self::header::frame_length;
 use self::header::{
     FIELD_DESTINATION, FIELD_ERROR_NAME, FIELD_INTERFACE, FIELD_MEMBER, FIELD_PATH,
     FIELD_REPLY_SERIAL, FIELD_SENDER, FIELD_SIGNATURE, FIELD_UNIX_FDS, FIXED_HEADER, FixedHeader,
     NO_REPLY_EXPECTED, header_field_signature, header_fields_type,
 };
+#[cfg(unix)]
+pub(crate) use self::header::{FrameLength, frame_length, reply_serial_in};
 use self::names::{is_bus_name, is_interface_name, is_member_name};
 use crate::value::is_object_path;
 use crate::wire::{Decoder, Encoder, decode_values, encode_body, too_large};
