@@ -92,6 +92,34 @@ t_final_total_counts_a_broken_suite_as_failed() {
   [ -z "$why" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$why"
 }
 
+t_a_hung_suite_times_out_and_fails() {
+  stubs l; stub one.test.sh 'echo "Passed: 2, Failed: 0"'; stub two.test.sh 'echo started; exec sleep 300'
+  local start=$SECONDS
+  OUT="$(JETTY_SUITE_TIMEOUT=1 timeout 30 bash "$HERE/scripts/tests/run-all.sh" "$D" 2>&1)"; rc=$?
+  local took=$((SECONDS - start))
+  [ $rc -ne 0 ] && [ $took -lt 15 ] && grep -q 'two.test.sh: timed out after 1s' <<<"$OUT" && grep -q 'started' <<<"$OUT" \
+    && [ "$(tail -n 1 <<<"$OUT")" = 'Passed: 2, Failed: 1' ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "rc=$rc took=$took out=$OUT"
+}
+
+t_a_suite_that_ignores_term_is_killed() {
+  stubs m; stub one.test.sh "trap '' TERM; sleep 300 & wait"
+  local start=$SECONDS
+  OUT="$(JETTY_SUITE_TIMEOUT=1 timeout 40 bash "$HERE/scripts/tests/run-all.sh" "$D" 2>&1)"; rc=$?
+  local took=$((SECONDS - start))
+  [ $rc -ne 0 ] && [ $took -lt 15 ] && grep -q 'one.test.sh: timed out after 1s' <<<"$OUT" && ok "${FUNCNAME[0]}" \
+    || bad "${FUNCNAME[0]}" "rc=$rc took=$took out=$OUT"
+}
+
+t_the_suite_timeout_must_be_a_positive_integer() {
+  local v why=""
+  stubs n; stub one.test.sh 'touch "$(dirname "$0")/ran"; echo "Passed: 1, Failed: 0"'
+  for v in abc 0 -1 ''; do
+    OUT="$(JETTY_SUITE_TIMEOUT="$v" bash "$HERE/scripts/tests/run-all.sh" "$D" 2>&1)"; rc=$?
+    { [ $rc -eq 2 ] && grep -q JETTY_SUITE_TIMEOUT <<<"$OUT" && [ ! -e "$D/ran" ]; } || why+="[value='$v' rc=$rc ran=$([ -e "$D/ran" ] && echo yes || echo no) out=$OUT] "
+  done
+  [ -z "$why" ] && ok "${FUNCNAME[0]}" || bad "${FUNCNAME[0]}" "$why"
+}
+
 for t in $(declare -F | awk '$3 ~ /^t_/ {print $3}'); do "$t"; done
 echo "Passed: $PASS, Failed: $FAIL"
 [ "$FAIL" -eq 0 ] || { echo "failed: ${FAILED[*]}"; exit 1; }

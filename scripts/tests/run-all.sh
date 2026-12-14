@@ -3,7 +3,11 @@
 # Usage: bash scripts/tests/run-all.sh [dir]
 # A suite counts only through its last line of the exact form `Passed: N, Failed: M`. The run fails when a suite exits
 # non-zero, prints no such line, or the run executes zero tests. A failing suite's output is printed in full.
+# Each suite runs under `timeout -k 10 $JETTY_SUITE_TIMEOUT` (a positive integer of seconds, default 300; read here and
+# never passed to a suite). A suite that exceeds it prints `<name>: timed out after <limit>s` and counts as one failure.
 set -uo pipefail
+limit="${JETTY_SUITE_TIMEOUT-300}"
+[[ "$limit" =~ ^[1-9][0-9]*$ ]] || { echo "run-all: JETTY_SUITE_TIMEOUT must be a positive integer of seconds, got '$limit'" >&2; exit 2; }
 dir="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
 
 # Each suite starts from an allow list, so no GIT_* variable (a hook's GIT_DIR) and no knob (JETTY_GATE,
@@ -25,7 +29,11 @@ suites=("$dir"/*.test.sh)
 total_pass=0; total_fail=0; broken=0
 for suite in "${suites[@]}"; do
   name="$(basename "$suite")"
-  out="$(scrubbed_env bash "$suite" 2>&1 </dev/null)"; rc=$?
+  out="$(scrubbed_env timeout -k 10 "$limit" bash "$suite" 2>&1 </dev/null)"; rc=$?
+  if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+    echo "$name: timed out after ${limit}s"; printf '%s\n' "$out" | sed 's/^/    /'; broken=1
+    total_fail=$((total_fail + 1)); continue
+  fi
   line="$(grep -E '^Passed: [0-9]+, Failed: [0-9]+$' <<<"$out" | tail -n 1)"
   if [ -z "$line" ]; then
     echo "$name: no total line (exit $rc)"; printf '%s\n' "$out" | sed 's/^/    /'; broken=1
